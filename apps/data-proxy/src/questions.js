@@ -411,9 +411,9 @@ async function answerQuestion(request, env, ctx, publicCities, { visitorIp, dead
     const catalog = JSON.parse(cities.body);
     const receiptsRevision = catalog.record_receipts_revision;
     delete catalog.record_receipts_revision;
-    catalog.providers = catalog.providers.map(({ record_receipts: _, ...provider }) => ({
+    catalog.providers = catalog.providers.map(({ basemap_url, record_receipts: _, ...provider }) => ({
       ...provider,
-      basemap_v2_url: publicBasemapUrl(provider.id, provider.basemap_url),
+      basemap_v2_url: publicBasemapUrl(provider.id, basemap_url),
     }));
     const response = publicAnswer(JSON.stringify(catalog), "application/json", cities);
     if (typeof receiptsRevision === "string" && /^[a-f0-9]{64}$/.test(receiptsRevision)) {
