@@ -25,6 +25,19 @@
           "operator": "STM"
         }
       }
+    },
+    {
+      "id": "sto",
+      "labels": {
+        "en": {
+          "city": "Gatineau",
+          "operator": "STO"
+        },
+        "fr": {
+          "city": "Gatineau",
+          "operator": "STO"
+        }
+      }
     }
   ],
   "outputs": {
@@ -49,6 +62,7 @@
     "/og/pages/stop-detail.en.png": "a6ee54e8ab79987920e60201e5af7e81452f6042468675fcc4f3b37fd23ac5c6",
     "/og/home/octranspo.en.png": "40e015c6d4948cdade23bb90e2db16d936644573ac7956532d50fcb318696d5a",
     "/og/home/stm.en.png": "73fd0323e72ccbddedc29687c4e249b1bac8586c21968d97c0266552bb36d411",
+    "/og/home/sto.en.png": "96750da0fe1478bbd546fc6ec42c85c695486987acede5f71561790496051367",
     "/og/fr.png": "a3e5e85d076d6cf1d514d7cebd9edcff9e1f3f54029a89aeee21009f5388b22b",
     "/og/pages/map.fr.png": "16783951d31b0da66e10bb8f12471db3f23a3f83dbaf266f7f20eb653e9dc516",
     "/og/pages/lines.fr.png": "5e111a5cfc2a9d62e4a505007b45a20b99d270a54ed1f3cb9f9eef9f42c542a9",
@@ -69,6 +83,7 @@
     "/og/pages/lines-detail.fr.png": "dd081f9b55c2e2cd21387214d9ef1140a4540965a14bcf231ecec72b260e530b",
     "/og/pages/stop-detail.fr.png": "b41beb923bb72473edc9aca11ba4741cc6ae3b5d2df9db2416db155c309ca047",
     "/og/home/octranspo.fr.png": "a8136067ed77f02e15c4e3d5645372aaa5ecb7325d5ba71e47e4695cd7455577",
-    "/og/home/stm.fr.png": "0757d1e5ac408fee48df010c04db22a9076bd1cd5f3ef142f120d743117fa81e"
+    "/og/home/stm.fr.png": "0757d1e5ac408fee48df010c04db22a9076bd1cd5f3ef142f120d743117fa81e",
+    "/og/home/sto.fr.png": "86212cef7973c5527861a57a8a63fb46af19d7d94645e01353db097e35e5cfec"
   }
 }
