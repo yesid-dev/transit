@@ -57,8 +57,10 @@ test('switches Live and Record in place while the Record answer is pending', asy
 	await openMapControls(page);
 	await view.getByRole('radio', { name: 'Live now', exact: true }).click();
 	await expect(page).toHaveURL(/frameMode=live/);
+	await expect(page).toHaveTitle(/^Live map\b/u);
 	await page.goBack();
 	await expect(page).toHaveURL(/mapLayer=stops/);
+	await expect(page).toHaveTitle(/^Record map\b/u);
 	await expect(stage).toHaveAttribute('data-map-attempt', '1');
 	expect(await canvas?.evaluate((element) => element.isConnected)).toBe(true);
 	expect(pageLoads).toEqual([]);

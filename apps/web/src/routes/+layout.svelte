@@ -216,7 +216,7 @@
 
 	const seo = $derived(
 		resolveRouteSeo(
-			new URL(page.url.href),
+			isFullBleed ? currentMirrorUrl() : new URL(page.url.href),
 			locale,
 			!data.discoveryError && data.provider
 				? {
