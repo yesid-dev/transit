@@ -5,17 +5,15 @@ import type {
 	MapMouseEvent,
 } from 'maplibre-gl';
 import {
+	RECORD_DETAIL_MIN_ZOOM,
+	RECORD_UNDERLAY_MIN_ZOOM,
 	recordCorridorWidths,
 	recordStopRadii,
 	recordUnmeasuredLine,
 	type RecordFeatures,
 	type RecordUnderlay,
 } from './recordMap';
-import {
-	RECORD_EXTRUSION_CAP_ID,
-	RECORD_EXTRUSION_ID,
-	type RecordExtrusions,
-} from './recordExtrusions';
+import { pickCorridorMesh } from './corridorMeshLayer';
 
 const sourceId = 'record-map';
 const underlaySourceId = 'record-map-underlay';
@@ -31,13 +29,7 @@ const segmentIds = [
 	'record-map-no-live',
 	'record-map-measured',
 ];
-const allIds = [
-	RECORD_EXTRUSION_ID,
-	RECORD_EXTRUSION_CAP_ID,
-	pointDetailId,
-	pointsId,
-	...segmentIds,
-];
+const allIds = [pointDetailId, pointsId, ...segmentIds];
 const recordOrder: ExpressionSpecification = [
 	'+',
 	['*', ['get', 'state'], 5],
@@ -45,6 +37,16 @@ const recordOrder: ExpressionSpecification = [
 ];
 
 const measured: ExpressionSpecification = ['==', ['get', 'state'], 3];
+const showAtOverview: ExpressionSpecification = ['!=', ['get', 'overview'], false];
+const corridorOpacity: ExpressionSpecification = [
+	'interpolate',
+	['linear'],
+	['zoom'],
+	RECORD_DETAIL_MIN_ZOOM - 0.5,
+	['case', showAtOverview, 1, 0],
+	RECORD_DETAIL_MIN_ZOOM,
+	1,
+];
 
 function rampSize(
 	[first, second, third, fourth, fifth]: readonly [number, number, number, number, number],
@@ -87,16 +89,14 @@ export function attachRecordMap(
 		network,
 		waits,
 		outline,
-		extrusions,
-		capColour,
+		corridorOverview,
 		underlay,
 		underlayColour,
 	}: {
 		network: boolean;
 		waits: boolean;
 		outline: string;
-		extrusions?: RecordExtrusions;
-		capColour: string;
+		corridorOverview?: boolean;
 		/** The rest of a capped overview, drawn thin and neutral under the coloured worst. */
 		underlay?: RecordUnderlay;
 		underlayColour?: string;
@@ -123,6 +123,32 @@ export function attachRecordMap(
 			});
 		}
 		map.addSource(sourceId, { type: 'geojson', data: features });
+		if (corridorOverview && underlayColour) {
+			map.addLayer({
+				id: underlayLineId,
+				type: 'line',
+				source: sourceId,
+				filter: ['==', ['get', 'overview'], false],
+				layout: { 'line-cap': 'round', 'line-join': 'round' },
+				paint: {
+					'line-color': underlayColour,
+					'line-width': 0.75,
+					'line-opacity': [
+						'interpolate',
+						['linear'],
+						['zoom'],
+						RECORD_UNDERLAY_MIN_ZOOM - 0.25,
+						0,
+						RECORD_UNDERLAY_MIN_ZOOM,
+						0.55,
+						RECORD_DETAIL_MIN_ZOOM - 0.5,
+						0.55,
+						RECORD_DETAIL_MIN_ZOOM,
+						0,
+					],
+				},
+			});
+		}
 		for (const [state, id] of segmentIds.entries()) {
 			const dash = recordUnmeasuredLine.dashes[state];
 			const layer: LineLayerSpecification = {
@@ -133,6 +159,7 @@ export function attachRecordMap(
 				layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': recordOrder },
 				paint: {
 					'line-color': ['get', 'colour'],
+					...(corridorOverview ? { 'line-opacity': corridorOpacity } : {}),
 					'line-width': dash
 						? ['interpolate', ['linear'], ['zoom'], 10, 2.5, 16, recordUnmeasuredLine.width]
 						: corridorWidth(network),
@@ -158,6 +185,7 @@ export function attachRecordMap(
 			filter: ['==', ['get', 'approximate'], true],
 			paint: {
 				'line-color': outline,
+				...(corridorOverview ? { 'line-opacity': corridorOpacity } : {}),
 				'line-width': 1.5,
 				'line-offset': network
 					? ['interpolate', ['linear'], ['zoom'], 12, 5, 15, 8, 16, 10]
@@ -218,37 +246,23 @@ export function attachRecordMap(
 				'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 1.5, 15, 2.25],
 			},
 		});
-		if (extrusions?.features.length) {
-			map.addSource(RECORD_EXTRUSION_ID, { type: 'geojson', data: extrusions });
-			map.addLayer({
-				id: RECORD_EXTRUSION_ID,
-				type: 'fill-extrusion',
-				source: RECORD_EXTRUSION_ID,
-				paint: {
-					'fill-extrusion-color': ['get', 'colour'],
-					'fill-extrusion-height': ['get', 'bodyHeight'],
-					'fill-extrusion-vertical-gradient': false,
-				},
-			});
-			map.addLayer({
-				id: RECORD_EXTRUSION_CAP_ID,
-				type: 'fill-extrusion',
-				source: RECORD_EXTRUSION_ID,
-				filter: ['==', ['get', 'capped'], true],
-				paint: {
-					'fill-extrusion-color': capColour,
-					'fill-extrusion-base': ['get', 'bodyHeight'],
-					'fill-extrusion-height': ['get', 'height'],
-					'fill-extrusion-vertical-gradient': false,
-				},
-			});
-		}
 	}
 	function pick(event: MapMouseEvent) {
+		const raised = pickCorridorMesh(map, event.point);
+		if (raised !== undefined) {
+			onpick(raised);
+			return;
+		}
 		const layers = allIds.filter((id) => map.getLayer(id));
 		if (!layers.length) return;
 		const { x, y } = event.point;
-		const exact = network ? map.queryRenderedFeatures(event.point, { layers })[0] : undefined;
+		const options = {
+			layers,
+			...(corridorOverview && map.getZoom() < RECORD_DETAIL_MIN_ZOOM - 0.5
+				? { filter: showAtOverview }
+				: {}),
+		};
+		const exact = network ? map.queryRenderedFeatures(event.point, options)[0] : undefined;
 		const hit =
 			exact ??
 			map.queryRenderedFeatures(
@@ -256,7 +270,7 @@ export function attachRecordMap(
 					[x - 5, y - 5],
 					[x + 5, y + 5],
 				],
-				{ layers },
+				options,
 			)[0];
 		const id = hit?.properties?.id;
 		if (typeof id === 'string') onpick(id);
@@ -272,9 +286,8 @@ export function attachRecordMap(
 		for (const id of allIds) if (map.getLayer(id)) map.removeLayer(id);
 		if (map.getLayer(outlineId)) map.removeLayer(outlineId);
 		if (map.getLayer(approximateId)) map.removeLayer(approximateId);
-		if (map.getSource(RECORD_EXTRUSION_ID)) map.removeSource(RECORD_EXTRUSION_ID);
-		if (map.getSource(sourceId)) map.removeSource(sourceId);
 		for (const id of [underlayLineId, underlayPointId]) if (map.getLayer(id)) map.removeLayer(id);
+		if (map.getSource(sourceId)) map.removeSource(sourceId);
 		if (map.getSource(underlaySourceId)) map.removeSource(underlaySourceId);
 	};
 }

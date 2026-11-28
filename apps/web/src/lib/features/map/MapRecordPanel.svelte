@@ -31,7 +31,8 @@
 	import { measureMapFocusInset } from './mapFocusInset';
 	import { isMarkInCapturedView } from './recordMarkInView';
 	import { attachRecordMap } from './recordMapLayers';
-	import { recordExtrusions, recordHeightScale } from './recordExtrusions';
+	import { attachCorridorMesh } from './corridorMeshLayer';
+	import { corridorHeightReference, corridorProfiles } from './recordExtrusions';
 	import {
 		RECORD_DETAIL_MIN_ZOOM,
 		RECORD_OVERVIEW_LIMIT,
@@ -44,6 +45,7 @@
 		recordFeatures,
 		recordLayerMarks,
 		recordMapSampleText,
+		recordRampStep,
 		recordStops,
 		recordUnderlay,
 		type RecordMapLayer,
@@ -71,7 +73,6 @@
 		reportCamera?: MapReportCamera | null;
 		threeD?: boolean;
 		oncount?: (count: number | null) => void;
-		onheightlimit?: (seconds: number | null) => void;
 		onapproximate?: (shown: boolean) => void;
 		/** How many marks a capped overview colours; null when every mark is drawn. */
 		oncap?: (count: number | null) => void;
@@ -98,7 +99,6 @@
 		reportCamera,
 		threeD = false,
 		oncount,
-		onheightlimit,
 		onapproximate,
 		oncap,
 		children,
@@ -111,6 +111,7 @@
 	const pointLayer = $derived(stopLayer || waitLayer);
 	const additionalReading = $derived(isReadingsLayer(layer));
 	const corridorLayer = $derived(layer === 'corridors' || layer === 'clear-run');
+	const timetableCorridors = $derived(layer === 'corridors');
 	const network = $derived(corridorLayer && !line);
 	let corridorResult = $state.raw<{ city: string; paths: CorridorIndex | null } | null>(null);
 	const corridorPending = $derived(network && corridorResult?.city !== city);
@@ -221,11 +222,10 @@
 			([route]) => route,
 			() => null,
 		);
-		void edition.then(async (route) => {
+		void shaped.then(async (mapRoute) => {
+			const route = mapRoute ?? (await edition);
 			if (controller.signal.aborted) return;
 			routeResult = { id, route };
-			const mapRoute = await shaped;
-			if (mapRoute && !controller.signal.aborted) routeResult = { id, route: mapRoute };
 		});
 		return () => controller.abort();
 	});
@@ -247,7 +247,8 @@
 				answer,
 				scopedDirection,
 				scheduleOnly,
-				network ? corridorResult?.paths : undefined,
+				corridorResult?.city === city ? corridorResult.paths : undefined,
+				line,
 			);
 		return recordStops(stops, answer, (stop) =>
 			Boolean(
@@ -259,6 +260,11 @@
 	const markById = $derived(new Map(marks.map((mark) => [mark.id, mark])));
 	const selected = $derived(selectedId === null ? null : (markById.get(selectedId) ?? null));
 	const corridorOverview = $derived(network ? overviewCorridors(marks) : marks);
+	const corridorOverviewIds = $derived(
+		timetableCorridors && corridorOverview.length < marks.length
+			? new Set(corridorOverview.map(({ id }) => id))
+			: undefined,
+	);
 	const waitsByStop = $derived(waitLayer ? highestWaitsByStop(marks) : []);
 	const waitOverview = $derived(overviewWaits(waitsByStop));
 	const atOverview = $derived((reportCamera?.zoom ?? 0) < RECORD_DETAIL_MIN_ZOOM);
@@ -283,15 +289,6 @@
 		return marks.filter((mark) => inView(camera, mark)).sort(byValue);
 	});
 	const leader = $derived(listed.find((mark) => mark.state === 3 && mark.value !== null));
-	const heightScale = $derived.by(() => {
-		const camera = reportCamera;
-		if (!threeD || layer !== 'corridors' || !camera) return null;
-		return recordHeightScale(
-			drawn.filter((mark) => inView(camera, mark)),
-			camera,
-		);
-	});
-	$effect(() => onheightlimit?.(heightScale?.seconds ?? null));
 	const leaderStop = $derived(
 		leader?.stop ? (stops.find((stop) => stop.id === leader.stop)?.code ?? leader.stop) : null,
 	);
@@ -311,8 +308,7 @@
 					.slice(0, 12)
 			: [],
 	);
-	$effect(() => {
-		if (!map || !drawn.length) return;
+	const paint = $derived.by(() => {
 		const palette = theme.current === 'dark' ? 'dark' : 'light';
 		const mutedInk = resolveColor(
 			'var(--muted-foreground)',
@@ -322,26 +318,50 @@
 		const canvas = document.createElement('canvas');
 		canvas.width = canvas.height = 1;
 		const context = canvas.getContext('2d', { willReadFrequently: true });
-		const resolvedRamp = recordColours.map((colour) => {
-			if (!context) return mutedInk;
+		const ramp = recordColours.map((colour) => {
+			if (!context) return [0, 0, 0] as const;
 			context.fillStyle = resolveColor(colour, mutedInk);
 			context.fillRect(0, 0, 1, 1);
 			const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
-			return `rgb(${red}, ${green}, ${blue})`;
+			return [red, green, blue] as const;
 		});
-		const features = recordFeatures(drawn, resolvedRamp, stopLayer, mutedInk);
-		const valuesInView = heightScale ? new Map(listed.map(({ id, value }) => [id, value])) : null;
+		return {
+			ramp,
+			css: context
+				? ramp.map(([r, g, b]) => `rgb(${r}, ${g}, ${b})`)
+				: recordColours.map(() => mutedInk),
+			mutedInk,
+			outline: resolveColor('var(--foreground)', mutedInk),
+		};
+	});
+	const flatMarks = $derived(timetableCorridors ? marks : drawn);
+	$effect(() => {
+		if (!map || !flatMarks.length) return;
+		const { css, mutedInk, outline } = paint;
+		const features = recordFeatures(flatMarks, css, stopLayer, mutedInk, corridorOverviewIds);
 		return attachRecordMap(map, features, (id) => (selectedId = id), {
 			network,
 			waits: waitLayer,
-			underlay: underlaid ? recordUnderlay(mapped, drawn) : undefined,
+			corridorOverview: corridorOverviewIds !== undefined,
+			underlay: !timetableCorridors && underlaid ? recordUnderlay(mapped, drawn) : undefined,
 			underlayColour: mutedInk,
-			outline: resolveColor('var(--foreground)', mutedInk),
-			extrusions: heightScale
-				? recordExtrusions(features, (id) => valuesInView?.get(id), heightScale)
-				: undefined,
-			capColour: resolveColor('var(--map-corridor-cap)', mutedInk),
+			outline,
 		});
+	});
+	$effect(() => {
+		if (!map || !timetableCorridors || !threeD) return;
+		const reference = corridorHeightReference(marks);
+		if (reference === null) return;
+		const profiles = corridorProfiles(marks);
+		if (!profiles.length) return;
+		const colours = new Map(
+			marks.map(({ id, value, state }) => {
+				const step = recordRampStep(state, value, false) ?? 0;
+				const [r, g, b] = paint.ramp[step]!;
+				return [id, [r / 255, g / 255, b / 255] as const];
+			}),
+		);
+		return attachCorridorMesh(map, profiles, colours, reference, corridorOverviewIds);
 	});
 	$effect(() => {
 		const instance = map;

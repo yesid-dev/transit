@@ -9,7 +9,7 @@
 	import { OCCUPANCY_CODES } from '#lib/v1/schemas/types.ts';
 	import { OCCUPANCY_LABELS } from '#lib/v1/enumLabels.ts';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import { mapRecordReading, searchCount } from '#lib/site/presenter.ts';
+	import { searchCount } from '#lib/site/presenter.ts';
 	import { ON_TIME_LIMITS_S } from '#lib/v1/live/statusBands.ts';
 	import {
 		mapLegend,
@@ -30,7 +30,6 @@
 		railName,
 		scheduleOnlyLines = true,
 		threeD = false,
-		heightLimit = null,
 		approximate = false,
 		capped = null,
 	}: {
@@ -43,7 +42,6 @@
 		/** False hides the rail key for a city that declares no line without live data. */
 		scheduleOnlyLines?: boolean;
 		threeD?: boolean;
-		heightLimit?: number | null;
 		approximate?: boolean;
 		/** How many marks a capped overview colours; null when every mark is drawn. */
 		capped?: number | null;
@@ -110,19 +108,7 @@
 						},
 					]
 				: [];
-			if (layer !== 'corridors' || !threeD || heightLimit === null) return reading;
-			return [
-				...reading,
-				{
-					title: `${tr('Top of height scale', 'Sommet de l’échelle')} · ${mapRecordReading(heightLimit, false, locale)}`,
-					items: [
-						{
-							label: tr('Taller than the scale: capped', 'Au-delà\u00a0: hauteur plafonnée'),
-							symbol: cappedHeightMark,
-						},
-					],
-				},
-			];
+			return reading;
 		}
 		const network = {
 			title: tr('The network', 'Le réseau'),
@@ -295,13 +281,6 @@
 {#snippet noSampleMark()}{@render unmeasuredMark(0)}{/snippet}
 {#snippet scheduleMark()}{@render unmeasuredMark(2)}{/snippet}
 {#snippet approximateMark()}{@render networkLine('var(--foreground)', '1 3')}{/snippet}
-{#snippet cappedHeightMark()}
-	<span
-		class="size-3 shrink-0 rounded-sm border border-current bg-[var(--map-corridor-cap)]"
-		data-corridor-cap-swatch
-		aria-hidden="true"
-	></span>
-{/snippet}
 
 <ChartDetails
 	label={stepsTitle}
@@ -330,6 +309,14 @@
 			{collapsible}
 			persistKey={collapsible ? 'transit:map-legend-open' : undefined}
 		/>
+		{#if open && layer === 'corridors' && threeD}
+			<p class="mt-2 text-muted-foreground" data-corridor-height-note>
+				{tr(
+					'Taller corridors show more time lost. Large values are compressed.',
+					'Plus le corridor est haut, plus le temps perdu est grand. Les grandes valeurs sont comprimées.',
+				)}
+			</p>
+		{/if}
 		{#if open && layer !== 'live' && capped !== null}
 			<p class="mt-2 text-muted-foreground" data-record-cap-legend-note>
 				{recordCapNote(searchCount(capped, locale), locale)}

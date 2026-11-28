@@ -50,6 +50,7 @@ export type RecordFeatures = {
 			step: number | null;
 			offset: number;
 			approximate?: boolean;
+			overview?: boolean;
 		};
 	}[];
 };
@@ -253,7 +254,7 @@ function shapeSection(path: unknown, from: Coordinate, to: Coordinate): Coordina
 	const last = nearest(to);
 	// GTFS shapes travel in trip order. A mismatched or looped shape can fall back to a chord.
 	if (first.index + first.offset >= last.index + last.offset) return undefined;
-	return [from, first.point, ...points.slice(first.index + 1, last.index + 1), last.point, to];
+	return [first.point, ...points.slice(first.index + 1, last.index + 1), last.point];
 }
 
 type Reading = Pick<RecordMark, 'state' | 'sample' | 'value' | 'lines'>;
@@ -299,6 +300,7 @@ export function recordCorridors(
 	direction: string,
 	scheduleOnly: boolean,
 	paths?: CorridorIndex | null,
+	line?: string,
 ): RecordMark[] {
 	const rows = readings(answer);
 	const byId = new Map(
@@ -314,10 +316,10 @@ export function recordCorridors(
 		const to = byId.get(toId);
 		if (!from || !to || fromId === toId || pairs.has(id)) return;
 		const reading = rows.get(id);
+		const lines = line ? [line] : reading?.lines;
 		const section =
-			dir === null
-				? corridorPath(paths, fromId, toId, reading?.lines, direction)
-				: shapeSection(variant?.shape?.coordinates, location(from), location(to));
+			corridorPath(paths, fromId, toId, lines, dir == null ? direction : String(dir)) ??
+			shapeSection(variant?.shape?.coordinates, location(from), location(to));
 		pairs.set(id, {
 			id,
 			name: `${from.name} → ${to.name}`,
@@ -325,6 +327,7 @@ export function recordCorridors(
 			fromStop: from.id,
 			toName: to.name,
 			direction: dir,
+			...(line ? { line, lines } : {}),
 			...(!section ? { approximate: true } : {}),
 			geometry: {
 				type: 'LineString',
@@ -353,6 +356,7 @@ export function recordFeatures(
 	colours: readonly string[],
 	stops: boolean,
 	mutedInk: string,
+	overview?: ReadonlySet<string>,
 ): RecordFeatures {
 	return {
 		type: 'FeatureCollection',
@@ -365,6 +369,7 @@ export function recordFeatures(
 					id,
 					state,
 					...(approximate ? { approximate: true } : {}),
+					...(overview ? { overview: overview.has(id) } : {}),
 					step,
 					colour: step === null ? mutedInk : colours[step]!,
 					offset: direction == null ? 0 : 3,

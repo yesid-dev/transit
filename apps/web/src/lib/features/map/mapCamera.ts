@@ -12,7 +12,8 @@ import { duration } from '@yesid/motion/tokens';
 import type { RouteFile } from '#lib/v1/index.ts';
 import { routeBoundsFromFile } from './mapGeo';
 import { deferMapFocusInset } from './mapFocusInset';
-import { RECORD_EXTRUSION_ID } from './recordExtrusions';
+import { renderedCorridorHeights } from './corridorMeshLayer';
+import { RECORD_DETAIL_MIN_ZOOM } from './recordMap';
 
 const FOCUS_EVENT_DATA = { cameraIntent: 'focus' } as const;
 
@@ -37,12 +38,12 @@ export function setRecordPerspective(
 /** Read the renderer's submitted route and stop state without exposing the map instance. */
 export function attachMapRenderReceipt(root: HTMLElement, instance: MapLibreMap): () => void {
 	const key = Symbol.for('transit.map.renderReceipt');
+	const visible = ({ properties }: { properties: Record<string, unknown> }) =>
+		instance.getZoom() > RECORD_DETAIL_MIN_ZOOM - 0.5 || properties.overview !== false;
 	const inspect = () => ({
 		center: instance.getCenter().toArray(),
 		pitch: instance.getPitch(),
-		raisedCorridors: instance.getSource(RECORD_EXTRUSION_ID)
-			? instance.querySourceFeatures(RECORD_EXTRUSION_ID).map((feature) => feature.properties)
-			: [],
+		raisedCorridors: renderedCorridorHeights(instance),
 		routeLines: instance.getSource('route-lines')
 			? instance.querySourceFeatures('route-lines').map((feature) => feature.properties)
 			: [],
@@ -63,6 +64,7 @@ export function attachMapRenderReceipt(root: HTMLElement, instance: MapLibreMap)
 					.queryRenderedFeatures({
 						layers: ['record-map-measured', 'record-map-stops'],
 					})
+					.filter(visible)
 					.map(({ properties }) => properties)
 			: [],
 	});
@@ -74,6 +76,20 @@ export function attachMapRenderReceipt(root: HTMLElement, instance: MapLibreMap)
 
 /** Called only inside MapStage's development/e2e build gate. */
 export function exposeCameraProbe(instance: MapLibreMap): () => void {
+	const recordObjects = () => [
+		instance.getSource('record-map'),
+		instance.getLayer('record-map-measured'),
+		instance.getSource('record-map-extrusions'),
+		instance.getLayer('record-map-corridor-mesh'),
+	];
+	let objects = recordObjects();
+	let recordUpdates = 0;
+	const observe = () => {
+		const next = recordObjects();
+		recordUpdates += next.filter((item, index) => item !== objects[index]).length;
+		objects = next;
+	};
+	instance.on('styledata', observe);
 	function recordMarks(kind: 'stops' | 'corridors') {
 		const id = kind === 'stops' ? 'record-map-stops' : 'record-map-measured';
 		const layer = instance.getLayer(id);
@@ -90,12 +106,18 @@ export function exposeCameraProbe(instance: MapLibreMap): () => void {
 			zoom: instance.getZoom(),
 			roadLayers: layers.filter((entry) => entry.id.startsWith('roads-')).length,
 			aboveRoads: layers.slice(layerIndex + 1).every((entry) => !entry.id.startsWith('roads-')),
-			marks: instance.queryRenderedFeatures({ layers: [id] }).map((feature) => ({
-				id: feature.properties.id as string,
-				state: feature.properties.state as number,
-				step: feature.properties.step as number | null,
-				size: size.evaluate(feature, {}),
-			})),
+			marks: instance
+				.queryRenderedFeatures({ layers: [id] })
+				.filter(
+					({ properties }) =>
+						instance.getZoom() > RECORD_DETAIL_MIN_ZOOM - 0.5 || properties.overview !== false,
+				)
+				.map((feature) => ({
+					id: feature.properties.id as string,
+					state: feature.properties.state as number,
+					step: feature.properties.step as number | null,
+					size: size.evaluate(feature, {}),
+				})),
 		};
 	}
 	const inspectMap = () => ({
@@ -105,10 +127,17 @@ export function exposeCameraProbe(instance: MapLibreMap): () => void {
 		bearing: instance.getBearing(),
 		pitch: instance.getPitch(),
 		recordMarks,
+		recordUpdates: () => {
+			observe();
+			return recordUpdates;
+		},
+		zoomTo: (zoom: number, duration = 350) => instance.zoomTo(zoom, { duration }),
+		setCenter: (center: [number, number], zoom: number) => instance.jumpTo({ center, zoom }),
 		setOrientation: (bearing: number, pitch: number) => instance.jumpTo({ bearing, pitch }),
 	});
 	Object.defineProperty(window, '__transitMap', { configurable: true, get: inspectMap });
 	return () => {
+		instance.off('styledata', observe);
 		if (Object.getOwnPropertyDescriptor(window, '__transitMap')?.get === inspectMap)
 			Reflect.deleteProperty(window, '__transitMap');
 	};

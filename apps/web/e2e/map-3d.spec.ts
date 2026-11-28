@@ -9,6 +9,13 @@ import {
 } from './map-frame-controls';
 import { recordMapFixture, recordMapPeriod } from './map-record-fixture';
 
+interface CorridorCamera {
+	zoomTo: (zoom: number) => void;
+	moving: boolean;
+	loaded: boolean;
+	recordUpdates: () => number;
+}
+
 interface RecordRender {
 	pitch: number;
 	raisedCorridors: { height: number }[];
@@ -28,11 +35,10 @@ for (const provider of ['stm', 'octranspo']) {
 		}, info) => {
 			const fr = locale === 'fr';
 			await page.emulateMedia({ reducedMotion: 'reduce' });
-			await recordMapFixture(page, true, provider);
+			const requests = await recordMapFixture(page, true, provider, 'complete');
 			const params = new URLSearchParams(recordMapPeriod);
 			params.set('provider', provider);
 			params.set('mapLayer', 'corridors');
-			params.set('recordLine', '24');
 			const reading = page.getByRole('region', { name: /^0[.,]7\s+min\b/u });
 			const switchName = fr ? 'Vue 3D' : '3D view';
 
@@ -75,42 +81,11 @@ for (const provider of ['stm', 'octranspo']) {
 					await openMapLegend(page);
 				}
 				const legend = page.locator('[data-map-legend]:visible');
-				await expect(legend).toContainText(
-					fr ? 'Au-delà : hauteur plafonnée' : 'Taller than the scale: capped',
+				await expect(legend.locator('[data-corridor-height-note]')).toContainText(
+					fr ? 'plus le temps perdu est grand' : 'show more time lost',
 				);
 				if (phone) await closeMapInView(page);
 				else {
-					const cap = await legend.evaluate((element) => {
-						const cap = element.querySelector('[data-corridor-cap-swatch]')!;
-						const steps = [...element.querySelectorAll('[data-record-step]')];
-						const canvas = document.createElement('canvas');
-						const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-						function luminance(swatch: Element) {
-							ctx.fillStyle = getComputedStyle(swatch).backgroundColor;
-							ctx.fillRect(0, 0, 1, 1);
-							return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)].reduce(
-								(sum, channel, index) => {
-									const value = channel / 255;
-									const linear =
-										value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-									return sum + linear * [0.2126, 0.7152, 0.0722][index]!;
-								},
-								0,
-							);
-						}
-						const capLight = luminance(cap);
-						return {
-							followsScale: Boolean(
-								steps.at(-1)!.compareDocumentPosition(cap) & Node.DOCUMENT_POSITION_FOLLOWING,
-							),
-							ratios: steps.map((swatch) => {
-								const light = luminance(swatch);
-								return (Math.max(light, capLight) + 0.05) / (Math.min(light, capLight) + 0.05);
-							}),
-						};
-					});
-					expect(cap.followsScale).toBe(true);
-					expect(Math.min(...cap.ratios)).toBeGreaterThanOrEqual(3);
 					const [legendBounds, railBounds] = await Promise.all([
 						legend.boundingBox(),
 						page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)').boundingBox(),
@@ -118,6 +93,30 @@ for (const provider of ['stm', 'octranspo']) {
 					expect(legendBounds!.y + legendBounds!.height).toBeLessThanOrEqual(
 						railBounds!.y + railBounds!.height + 1,
 					);
+				}
+
+				await page.waitForFunction(() => Reflect.get(window, '__transitMap')?.loaded);
+				const before = await page.evaluate(() =>
+					(Reflect.get(window, '__transitMap') as CorridorCamera).recordUpdates(),
+				);
+				const requestCount = requests.length;
+				for (const zoom of [13.4, 11.8, 13.4]) {
+					await page.evaluate(
+						(next) => (Reflect.get(window, '__transitMap') as CorridorCamera).zoomTo(next),
+						zoom,
+					);
+					await page.waitForFunction(() => {
+						const map = Reflect.get(window, '__transitMap') as CorridorCamera;
+						return !map.moving && map.loaded;
+					});
+				}
+				expect(
+					await page.evaluate(() =>
+						(Reflect.get(window, '__transitMap') as CorridorCamera).recordUpdates(),
+					),
+				).toBe(before);
+				expect(requests).toHaveLength(requestCount);
+				if (!phone) {
 					await toggle.press('Enter');
 					await expect(toggle).toHaveAttribute('aria-checked', 'false');
 					await expect.poll(async () => (await readRecordRender(page))?.pitch).toBe(0);

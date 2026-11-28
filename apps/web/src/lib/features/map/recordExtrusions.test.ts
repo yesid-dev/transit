@@ -1,65 +1,63 @@
 import { expect, it, vi } from 'vitest';
 import { setRecordPerspective } from './mapCamera';
-import { recordExtrusions, recordHeightScale } from './recordExtrusions';
-import { recordFeatures, type RecordMark } from './recordMap';
+import { corridorHeightReference, corridorProfiles } from './recordExtrusions';
+import type { RecordMark } from './recordMap';
 
-it('raises stretches in proportion to time lost and reuses the flat map colours', () => {
-	const measured: RecordMark = {
-		id: 'short',
-		name: 'First stretch',
-		value: 9,
+const a: [number, number] = [-73.6, 45.5];
+const bend: [number, number] = [-73.59, 45.51];
+const b: [number, number] = [-73.58, 45.5];
+const c: [number, number] = [-73.57, 45.5];
+
+function corridor(
+	from: string,
+	to: string,
+	value: number,
+	coordinates: [number, number][],
+): RecordMark {
+	return {
+		id: from + to,
+		name: from + to,
+		fromStop: from,
+		stop: to,
+		direction: 0,
+		lines: ['1'],
+		value,
 		sample: 24,
 		state: 3,
-		geometry: {
-			type: 'LineString',
-			coordinates: [
-				[-73.6, 45.5],
-				[-73.6, 45.5],
-				[-73.59, 45.51],
-				[-73.58, 45.52],
-			],
-		},
+		geometry: { type: 'LineString', coordinates },
 	};
-	const marks: RecordMark[] = [
-		measured,
-		{ ...measured, id: 'long', value: 36 },
-		{ ...measured, id: 'outlier', value: 360 },
-		{ ...measured, id: 'no-loss', value: 0 },
-		{ ...measured, id: 'not-measured', value: null, state: 0 },
-	];
-	const flat = recordFeatures(marks, ['#aaa', '#888', '#666', '#444', '#222'], false, '#555');
-	const values = new Map(marks.map(({ id, value }) => [id, value]));
-	const raised = recordExtrusions(flat, (id) => values.get(id), {
-		seconds: 36,
-		metres: 144,
-	}).features;
-	expect(raised.map(({ properties }) => properties.id)).toEqual(['short', 'long', 'outlier']);
-	expect(raised.map(({ properties }) => properties.height)).toEqual([36, 144, 144]);
-	expect(raised.map(({ properties }) => properties.capped)).toEqual([false, false, true]);
-	expect(raised[2]!.properties.bodyHeight).toBeLessThan(144);
-	expect(raised.map(({ properties }) => properties.colour)).toEqual(
-		flat.features.slice(0, 3).map(({ properties }) => properties.colour),
-	);
-	expect(raised[0].geometry.coordinates).toHaveLength(2);
-	for (const [ring] of raised[0].geometry.coordinates) {
-		expect(ring).toHaveLength(5);
-		expect(ring.at(-1)).toEqual(ring[0]);
-	}
+}
+
+it('keeps the GTFS bend and joins different readings across their shared stop', () => {
+	const marks = [corridor('a', 'b', 12, [a, a, bend, b]), corridor('b', 'c', 60, [b, c])];
+	const [first, second] = corridorProfiles(marks);
+	expect(first.stations[0].height).toBe(12);
+	expect(second.stations.at(-1)?.height).toBe(60);
+	expect(first.stations.at(-1)).toEqual(second.stations[0]);
+	expect(first.stations.at(-1)?.height).toBe(36);
+	expect(first.endJoined).toBe(true);
+	expect(second.startJoined).toBe(true);
+	expect(first.stations.some(({ height }) => height > 12 && height < 36)).toBe(true);
+	expect(
+		first.stations.some(
+			({ left, right }) => (left[1] + right[1]) / 2 < first.stations[0].left[1] - 0.00002,
+		),
+	).toBe(true);
 });
 
-it('uses the 95th percentile of measured positives and adjusts the height for zoom', () => {
-	const camera = { center: [-73.6, 45.5] as const, zoom: 10, height: 600 };
-	const marks = [
-		...Array.from({ length: 19 }, () => ({ value: 15, state: 3 as const })),
-		{ value: 500, state: 3 as const },
-		{ value: 0, state: 3 as const },
-		{ value: null, state: 1 as const },
-	];
-	const scale = recordHeightScale(marks, camera)!;
-	expect(scale.seconds).toBe(15);
-	expect(scale.metres).toBeGreaterThan(0);
-	expect(recordHeightScale(marks, { ...camera, zoom: 11 })?.metres).toBeCloseTo(scale.metres / 2);
-	expect(recordHeightScale(marks.slice(-2), camera)).toBeNull();
+it('keeps opposite and unrelated lines separate, and leaves unshaped readings on the flat map', () => {
+	const first = corridor('a', 'b', 20, [a, b]);
+	const reverse = corridor('b', 'a', 65, [b, a]);
+	const other = { ...corridor('b', 'c', 40, [b, c]), lines: ['2'] };
+	const withoutShape = { ...corridor('c', 'd', 10_000, [c, a]), approximate: true };
+	const profiles = corridorProfiles([first, reverse, other, withoutShape]);
+	expect(profiles.map(({ id, startJoined, endJoined }) => [id, startJoined, endJoined])).toEqual([
+		['ab', false, false],
+		['ba', false, false],
+		['bc', false, false],
+	]);
+	expect(profiles[0].stations[0].left).not.toEqual(profiles[1].stations.at(-1)?.left);
+	expect(corridorHeightReference([first, reverse, other, withoutShape])).toBe(65);
 });
 
 it('changes pitch without animating when reduced motion is on', () => {

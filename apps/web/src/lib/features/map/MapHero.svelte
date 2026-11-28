@@ -876,7 +876,6 @@
 	let pendingViewHint: MapViewHint | null = null;
 	let ingestedViewHint = false;
 	let recordCount = $state<number | null>(null);
-	let recordHeightLimit = $state<number | null>(null);
 	let recordApproximate = $state(false);
 	let recordCap = $state<number | null>(null);
 	const colourBy = $derived(colourDimension(filters.state));
@@ -1609,7 +1608,6 @@
 		{locale}
 		layer={recordLayer}
 		threeD={recordThreeD}
-		heightLimit={recordHeightLimit}
 		approximate={recordApproximate}
 		capped={recordCap}
 		{colourBy}
@@ -1625,7 +1623,6 @@
 		{locale}
 		layer={recordLayer}
 		threeD={recordThreeD}
-		heightLimit={recordHeightLimit}
 		approximate={recordApproximate}
 		capped={recordCap}
 		{colourBy}
@@ -2052,7 +2049,6 @@
 		onsourcedate={(date) => (recordSourceDate = date)}
 		ondata={(settled) => (recordDataSettled = settled)}
 		oncount={(count) => (recordCount = count)}
-		onheightlimit={(seconds) => (recordHeightLimit = seconds)}
 		onapproximate={(shown) => (recordApproximate = shown)}
 		oncap={(count) => (recordCap = count)}
 		{reportCamera}
