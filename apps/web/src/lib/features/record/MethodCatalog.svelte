@@ -309,7 +309,7 @@
 			view.dataUsers,
 		)}
 	{/snippet}
-	<section class="method-section py-4 print:py-2" aria-labelledby={id + '-title'}>
+	<section data-record-group class="method-section py-4 print:py-2" aria-labelledby={id + '-title'}>
 		{@render foldedSection(
 			id,
 			name,
@@ -402,196 +402,203 @@
 	/>
 {/snippet}
 
-	<DetailFrame
-		class="reading-detail"
-		style="--detail-center-max: 100%; --space-page-x: min(calc(6 * var(--spacing)), 7vw)"
-		aria-labelledby="method-title"
-		measure="var(--measure-listing)"
-		rule="none"
-		bind:activeId
-		toc={{
-			entries: visibleEntries,
-			navigation,
-			onNavigate: jump,
-			openAria: contentsLabel,
-			closeAria: choose(locale, 'Close', 'Fermer'),
-			counter: false,
-		}}
-	>
-		{#snippet header()}
-			<div class="method-header transit-article-boundary">
-				<ArticleHeader
-					{title}
-					titleId="method-title"
-					{category}
-					backHref={localizeHref('/', locale, city)}
-					backLabel={choose(locale, 'Overview', 'Aperçu')}
-					meta={updated ? [{ datetime: updated, text: longDate(updated, locale) }] : []}
-					metaPending={!views}
-				>
-					{#snippet controls()}
-						<Button
-							variant="outline"
-							size="cta-sm"
-							wrap
-							class="min-h-11 print:hidden"
-							title={bulkExpanded ? toggle.collapseTitle : toggle.expandTitle}
-							onclick={() => setAll(!bulkExpanded)}
-						>
-							{bulkExpanded ? toggle.collapse : toggle.expand}
-						</Button>
-					{/snippet}
-				</ArticleHeader>
+<DetailFrame
+	class="reading-detail"
+	style="--detail-center-max: 100%; --space-page-x: min(calc(6 * var(--spacing)), 7vw)"
+	aria-labelledby="method-title"
+	measure="var(--measure-listing)"
+	rule="none"
+	bind:activeId
+	toc={{
+		entries: visibleEntries,
+		navigation,
+		onNavigate: jump,
+		openAria: contentsLabel,
+		closeAria: choose(locale, 'Close', 'Fermer'),
+		counter: false,
+	}}
+>
+	{#snippet header()}
+		<div class="method-header transit-article-boundary">
+			<ArticleHeader
+				{title}
+				titleId="method-title"
+				{category}
+				backHref={localizeHref('/', locale, city)}
+				backLabel={choose(locale, 'Overview', 'Aperçu')}
+				meta={updated ? [{ datetime: updated, text: longDate(updated, locale) }] : []}
+				metaPending={!views}
+			>
+				{#snippet controls()}
+					<Button
+						variant="outline"
+						size="cta-sm"
+						wrap
+						class="min-h-11 print:hidden"
+						title={bulkExpanded ? toggle.collapseTitle : toggle.expandTitle}
+						onclick={() => setAll(!bulkExpanded)}
+					>
+						{bulkExpanded ? toggle.collapse : toggle.expand}
+					</Button>
+				{/snippet}
+			</ArticleHeader>
+		</div>
+	{/snippet}
+
+	<div class="method-content article-body" data-record-screen bind:this={reading}>
+		<p class="method-lede">{copy.intro}</p>
+
+		<div class="method-contents">
+			<nav class="method-contents-nav print:hidden" aria-label={contentsLabel}>
+				<p class="method-contents-title">{contentsLabel}</p>
+				<ul role="list">
+					{#each tocEntries as entry (entry.id)}
+						<li>
+							{#if entry.id === 'more-methods' && !hasMore}
+								<span class="method-contents-link invisible" aria-hidden="true">{entry.title}</span>
+							{:else}
+								<a
+									class="method-link method-contents-link"
+									href={'#' + entry.id}
+									aria-current={activeId === entry.id ? 'location' : undefined}
+									onclick={(event) => {
+										if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+										event.preventDefault();
+										jump(entry.id);
+									}}>{entry.title}</a
+								>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			</nav>
+			<p class="method-archive">{@render archiveLink()}</p>
+		</div>
+
+		<section
+			data-record-group
+			class="method-section py-4 print:py-2"
+			aria-labelledby="method-heading-title"
+		>
+			<div data-toc="method-heading">
+				{@render heading('method-heading', copy.heading, 2)}
 			</div>
-		{/snippet}
-
-		<div class="method-content article-body" bind:this={reading}>
-			<p class="method-lede">{copy.intro}</p>
-
-			<div class="method-contents">
-				<nav class="method-contents-nav print:hidden" aria-label={contentsLabel}>
-					<p class="method-contents-title">{contentsLabel}</p>
-					<ul role="list">
-						{#each tocEntries as entry (entry.id)}
-							<li>
-								{#if entry.id === 'more-methods' && !hasMore}
-									<span class="method-contents-link invisible" aria-hidden="true"
-										>{entry.title}</span
-									>
-								{:else}
-									<a
-										class="method-link method-contents-link"
-										href={'#' + entry.id}
-										aria-current={activeId === entry.id ? 'location' : undefined}
-										onclick={(event) => {
-											if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-											event.preventDefault();
-											jump(entry.id);
-										}}>{entry.title}</a
-									>
-								{/if}
-							</li>
-						{/each}
-					</ul>
-				</nav>
-				<p class="method-archive">{@render archiveLink()}</p>
-			</div>
-
-			<section class="method-section py-4 print:py-2" aria-labelledby="method-heading-title">
-				<div data-toc="method-heading">
-					{@render heading('method-heading', copy.heading, 2)}
-				</div>
-				{#await catalogue}
-					{#key catalog}<RecordPending
-							shape={{ shape: 'tiles', count: 16 }}
-							{locale}
-							answer={catalog}
-						/>{/key}
-				{:then { result }}
-					{#if result.kind === 'busy'}<RecordPending {locale} busy />
-					{:else if result.kind !== 'answer'}
-						<RecordAnswer value={null} sentence={recordConnection[result.kind][locale]} {locale} />
+			{#await catalogue}
+				{#key catalog}<RecordPending
+						shape={{ shape: 'tiles', count: 16 }}
+						{locale}
+						answer={catalog}
+					/>{/key}
+			{:then { result }}
+				{#if result.kind === 'busy'}<RecordPending {locale} busy />
+				{:else if result.kind !== 'answer'}
+					<RecordAnswer value={null} sentence={recordConnection[result.kind][locale]} {locale} />
+				{:else}
+					{#if result.answer.length}{@render actions(result.answer)}{/if}
+					{#if result.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
+					{#if !result.answer.length}
+						<p>
+							{choose(
+								locale,
+								'No measures are listed yet.',
+								'Aucune mesure n’est encore répertoriée.',
+							)}
+						</p>
 					{:else}
-						{#if result.answer.length}{@render actions(result.answer)}{/if}
-						{#if result.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
-						{#if !result.answer.length}
-							<p>
-								{choose(
-									locale,
-									'No measures are listed yet.',
-									'Aucune mesure n’est encore répertoriée.',
-								)}
-							</p>
-						{:else}
-							<p>
-								{copy.files}
-								<a class="method-link" href={localizeHref('/download', locale, city)}
-									>{copy.downloadPage}</a
-								>.
-							</p>
-						{/if}
+						<p>
+							{copy.files}
+							<a class="method-link" href={localizeHref('/download', locale, city)}
+								>{copy.downloadPage}</a
+							>.
+						</p>
 					{/if}
-				{/await}
-			</section>
+				{/if}
+			{/await}
+		</section>
 
-			{#if views}
-				{@const { groups, extra } = views}
-				{@const allViews = buildMethodViews([...groups, ...extra], locale)}
-				{@const byId = new Map(
-					[...groups, ...extra].flatMap(({ entries }) =>
-						entries.map((entry) => [entry.id, entry] as const),
-					),
-				)}
-				{#each allViews.slice(0, groups.length) as view (view.group.id)}
+		{#if views}
+			{@const { groups, extra } = views}
+			{@const allViews = buildMethodViews([...groups, ...extra], locale)}
+			{@const byId = new Map(
+				[...groups, ...extra].flatMap(({ entries }) =>
+					entries.map((entry) => [entry.id, entry] as const),
+				),
+			)}
+			{#each allViews.slice(0, groups.length) as view (view.group.id)}
+				{@render familySection(view, byId)}
+			{/each}
+			{#if extra.length}
+				<section
+					data-record-group
+					class="method-section py-4 print:py-2"
+					aria-labelledby="more-methods-title"
+					data-toc="more-methods"
+				>
+					{@render heading('more-methods', copy.more, 2)}
+				</section>
+				{#each allViews.slice(groups.length) as view (view.group.id)}
 					{@render familySection(view, byId)}
 				{/each}
-				{#if extra.length}
-					<section
-						class="method-section py-4 print:py-2"
-						aria-labelledby="more-methods-title"
-						data-toc="more-methods"
-					>
-						{@render heading('more-methods', copy.more, 2)}
-					</section>
-					{#each allViews.slice(groups.length) as view (view.group.id)}
-						{@render familySection(view, byId)}
-					{/each}
-				{/if}
 			{/if}
+		{/if}
 
-			<section
-				class="method-section py-4 print:py-2"
-				aria-labelledby="ranking-range-title"
-				data-toc="ranking-range"
-			>
-				{@render foldedSection('ranking-range', copy.range.title, rankingRange, 2)}
-			</section>
-			<section
-				class="method-section py-4 print:py-2"
-				aria-labelledby="reading-states-title"
-				data-toc="reading-states"
-			>
-				{@render heading('reading-states', copy.statesTitle, 2)}
-				<dl class="method-parts">
-					{#each methodReferenceStates as state (state)}
-						<div>
-							<dt><StateMark {state} {locale} /></dt>
-							<dd>{copy.states[state]}</dd>
-						</div>
-					{/each}
-				</dl>
-				<p>{copy.unknown}</p>
-				<p>{copy.statesNote}</p>
-			</section>
-			<section
-				class="method-section py-4 print:py-2"
-				aria-labelledby="record-limits-heading-title"
-				data-toc="record-limits-heading"
-			>
-				{@render heading('record-limits-heading', copy.limitsTitle, 2)}
-				<ul class="method-limits list-outside list-disc">
-					{#each copy.recordLimits as line (line)}<li>{line}</li>{/each}
-				</ul>
-			</section>
-			<section
-				class="method-section pt-4 print:pt-2"
-				aria-labelledby="about-transit-title"
-				data-toc="about-transit"
-			>
-				{@render foldedSection(
-					'about-transit',
-					copy.about.title,
-					aboutTransit,
-					2,
-					copy.about.summary,
-				)}
-			</section>
-			<p class="site-print-citation hidden print:block">
-				{choose(locale, 'Source: Transit.', 'Source : Transit.')}
-				{url.href}
-			</p>
-		</div>
-	</DetailFrame>
+		<section
+			data-record-group
+			class="method-section py-4 print:py-2"
+			aria-labelledby="ranking-range-title"
+			data-toc="ranking-range"
+		>
+			{@render foldedSection('ranking-range', copy.range.title, rankingRange, 2)}
+		</section>
+		<section
+			data-record-group
+			class="method-section py-4 print:py-2"
+			aria-labelledby="reading-states-title"
+			data-toc="reading-states"
+		>
+			{@render heading('reading-states', copy.statesTitle, 2)}
+			<dl class="method-parts">
+				{#each methodReferenceStates as state (state)}
+					<div>
+						<dt><StateMark {state} {locale} /></dt>
+						<dd>{copy.states[state]}</dd>
+					</div>
+				{/each}
+			</dl>
+			<p>{copy.unknown}</p>
+			<p>{copy.statesNote}</p>
+		</section>
+		<section
+			data-record-group
+			class="method-section py-4 print:py-2"
+			aria-labelledby="record-limits-heading-title"
+			data-toc="record-limits-heading"
+		>
+			{@render heading('record-limits-heading', copy.limitsTitle, 2)}
+			<ul class="method-limits list-outside list-disc">
+				{#each copy.recordLimits as line (line)}<li>{line}</li>{/each}
+			</ul>
+		</section>
+		<section
+			data-record-group
+			class="method-section pt-4 print:pt-2"
+			aria-labelledby="about-transit-title"
+			data-toc="about-transit"
+		>
+			{@render foldedSection(
+				'about-transit',
+				copy.about.title,
+				aboutTransit,
+				2,
+				copy.about.summary,
+			)}
+		</section>
+		<p class="site-print-citation hidden print:block">
+			{choose(locale, 'Source: Transit.', 'Source : Transit.')}
+			{url.href}
+		</p>
+	</div>
+</DetailFrame>
 
 <style>
 	.method-header {
@@ -606,11 +613,6 @@
 		max-width: calc(var(--measure-listing) - 2 * var(--space-card-gap) - var(--spacing));
 		margin-inline: auto;
 		min-inline-size: 0;
-	}
-	@media screen {
-		.method-section + .method-section {
-			border-block-start: 1px solid var(--page-boundary-color);
-		}
 	}
 	.method-contents,
 	.method-lede {

@@ -563,15 +563,9 @@ for (const { screen, provider, locale, key, href } of designPassCases) {
 		}
 		if (reading) await expectReadingStructure(page, provider, locale, key);
 		if (cohesionScreens.has(screen)) {
-			const layout = page.locator(
-				screen === 'how-we-measure'
-					? 'main .method-content'
-					: 'main [data-record-screen]',
-			);
+			const layout = page.locator('main [data-record-screen]');
 			await expect.soft(layout).toHaveCount(1);
-			const groups = layout.locator(
-				screen === 'how-we-measure' ? ':scope > .method-section' : '[data-record-group]',
-			);
+			const groups = layout.locator('[data-record-group]');
 			await expect
 				.configure({ soft: true })
 				.poll(

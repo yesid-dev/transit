@@ -321,6 +321,7 @@ for (const width of [390, 1024, 1440]) {
 			const statesGroup = main.locator('.method-section:has(#reading-states)');
 			await expect(statesGroup).toHaveCSS('border-top-width', '1px');
 			await expect(statesGroup).toHaveCSS('border-top-style', 'solid');
+			await expect(main.locator('.method-content .hand-drawn-line')).toHaveCount(0);
 			await expect(statesGroup).toHaveCSS(
 				'border-top-color',
 				await header.evaluate((element) => getComputedStyle(element).borderBottomColor),
