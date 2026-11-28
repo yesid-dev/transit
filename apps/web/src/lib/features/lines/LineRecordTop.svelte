@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { heldWhileLoading, releaseWhenDrawn } from '#lib/features/record/heldReading.ts';
 	import { Skeleton } from '@yesid/ui/skeleton';
 	import type { Ready } from '#lib/site/ready.ts';
 	import FactList from '#lib/features/record/FactList.svelte';
@@ -291,6 +292,8 @@
 			<RecordCard title={bands} {stamp} stampRule>
 				<div
 					class="reading-body"
+					data-held={heldWhileLoading(punctualityAnswer)}
+					{@attach releaseWhenDrawn(punctualityAnswer)}
 					style:--slot-wide={chartSlots.bands?.wide}
 					style:--slot-phone={chartSlots.bands?.phone}
 				>
@@ -382,9 +385,18 @@
 			</RecordCard>
 
 			<div id="daily" class="grid min-w-0">
-				<RecordCard interactive title={title('daily')} {stamp} reserve="trend" stampRule>
+				<RecordCard
+					interactive
+					title={title('daily')}
+					{stamp}
+					reserve="trend"
+					reserveFor={dailyAnswer}
+					stampRule
+				>
 					<div
 						class="reading-body"
+						data-held={heldWhileLoading(dailyAnswer)}
+						{@attach releaseWhenDrawn(dailyAnswer)}
 						style:--slot-wide={chartSlots.trend?.wide}
 						style:--slot-phone={chartSlots.trend?.phone}
 					>
@@ -442,10 +454,18 @@
 	</div>
 
 	<div id="hourly" data-slot="line-hour-grid" class="min-w-0">
-		<RecordCard interactive title={title('hourly')} {stamp} reserve="grid">
+		<RecordCard
+			interactive
+			title={title('hourly')}
+			{stamp}
+			reserve="grid"
+			reserveFor={hourlyAnswer}
+		>
 			{@render directionControl()}
 			<div
 				class="reading-body"
+				data-held={heldWhileLoading(hourlyAnswer)}
+				{@attach releaseWhenDrawn(hourlyAnswer)}
 				style:--slot-wide={chartSlots.grid?.wide}
 				style:--slot-phone={chartSlots.grid?.phone}
 			>
@@ -486,11 +506,12 @@
 {/if}
 
 <style>
-	.reading-body {
+	/* A chart keeps its slot only while its reading loads (heldReading.ts). */
+	.reading-body[data-held]:not([data-released]) {
 		min-block-size: var(--slot-wide);
 	}
 	@media (width < 40rem) {
-		.reading-body {
+		.reading-body[data-held]:not([data-released]) {
 			min-block-size: var(--slot-phone);
 		}
 	}

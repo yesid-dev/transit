@@ -8,6 +8,8 @@
 	import { readRecordPageStamp } from '#lib/site/recordPageStampContext.ts';
 	import RecordSkeleton from './RecordSkeleton.svelte';
 	import { skeletonBlockSize, type RecordWaiting } from './recordWaiting.ts';
+	import { heldWhileLoading, releaseWhenDrawn } from './heldReading.ts';
+	import type { Awaitable } from '#lib/site/ready.ts';
 
 	let {
 		title,
@@ -29,6 +31,7 @@
 		edge,
 		waiting,
 		reserve,
+		reserveFor,
 		stampRule = false,
 	}: {
 		title: string;
@@ -59,6 +62,11 @@
 		waiting?: RecordWaiting;
 		/** A body that ends in a short honest state keeps this shape's height, the state on top. */
 		reserve?: RecordWaiting;
+		/**
+		 * The answer the reserve waits for. With it, the reserve holds only while that answer loads
+		 * and is given back once it is drawn (heldReading.ts); without it, the reserve always holds.
+		 */
+		reserveFor?: Awaitable<unknown>;
 		/**
 		 * The stamp sits under the title whenever the card is narrower than 560 px, so two cards of a
 		 * row start their bodies at the same height (holistic pass F1.2); wider, it keeps its corner.
@@ -109,7 +117,10 @@
 		data-slot="record-card-body"
 		data-record-pending={waiting ? '' : undefined}
 		aria-busy={waiting ? 'true' : undefined}
-		style:min-block-size={reservedSize}
+		style:min-block-size={reserveFor === undefined ? reservedSize : undefined}
+		style:--held-size={reserveFor === undefined ? undefined : reservedSize}
+		data-held={reserveFor === undefined ? undefined : heldWhileLoading(reserveFor)}
+		{@attach releaseWhenDrawn(reserveFor)}
 	>
 		{#if waiting}<RecordSkeleton shape={waiting} />{/if}
 		{@render children()}
@@ -201,6 +212,10 @@
 {/if}
 
 <style>
+	/* A reserve tied to its answer holds only while the answer loads (heldReading.ts). */
+	[data-slot='record-card-body'][data-held]:not([data-released]) {
+		min-block-size: var(--held-size);
+	}
 	article {
 		display: flex;
 		flex: 1;

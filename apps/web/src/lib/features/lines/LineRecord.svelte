@@ -15,6 +15,7 @@
 	import AboutFigures from '#lib/features/record/AboutFigures.svelte';
 	import RecordCard from '#lib/features/record/RecordCard.svelte';
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
+	import { heldWhileLoading, releaseWhenDrawn } from '#lib/features/record/heldReading.ts';
 	import RecordSkeleton from '#lib/features/record/RecordSkeleton.svelte';
 	import RecordUnavailable from '#lib/features/record/RecordUnavailable.svelte';
 
@@ -150,7 +151,12 @@
 	const shapes = $derived({
 		stops: { shape: 'ladder', count: stopRows },
 		delivery: 'line',
-		late: { shape: 'rows', count: 8, lines: 2, lead: 'none' },
+		// A departure ranks only on several observed service dates, so one day can never rank one:
+		// its card waits as the one-line message it will show.
+		late:
+			record.period.from === record.period.to
+				? 'line'
+				: { shape: 'rows', count: 8, lines: 2, lead: 'none' },
 		waiting: { shape: 'facts', count: 4 },
 		offered: { shape: 'table', rows: 7 },
 		crowding: { shape: 'table', rows: 6 },
@@ -191,24 +197,8 @@
 
 	const sectionAnswer = (section: LineSection) =>
 		record.sections.find((item) => item.section === section)?.answer;
-	/**
-	 * A disclosure drawn with a short state (no reading, not tracked, unavailable). One that streams
-	 * in after the first screen keeps its held height, so the screen does not move under the reader.
-	 */
-	function settledShort(section: (typeof failures)[number]) {
-		const answer = sectionAnswer(section);
-		if (answer === undefined || !isSettled(answer)) return false;
-		const result = answer;
-		if (result.kind === 'busy') return false;
-		if (result.kind !== 'answer') return true;
-		const { answer: reading } = result;
-		if ('cells' in reading) return !reading.cells.some(({ state }) => state === 'measured');
-		return 'state' in reading && reading.state !== 'measured';
-	}
-
+	/** The room a disclosure keeps while its reading loads (see heldReading.ts). */
 	function disclosureBlockSize(section: (typeof failures)[number]) {
-		// The height is held for the reading only: a one-line state gives it back once settled.
-		if (settledShort(section)) return undefined;
 		const body = pendingBlockSize(shapes[section])?.wide;
 		const chart = skeletonBlockSize('trend');
 		return section === 'offered' && body && chart ? `calc(${chart} + 1rem + ${body})` : body;
@@ -327,7 +317,13 @@
 					expandable
 					bind:open={() => opened(section), (open) => (chosen[section] = open ?? false)}
 				>
-					<div data-slot="line-disclosure-body" style:min-block-size={disclosureBlockSize(section)}>
+					<div
+						data-slot="line-disclosure-body"
+						class="held-reading"
+						data-held={heldWhileLoading(sectionAnswer(section))}
+						style:--held-size={disclosureBlockSize(section)}
+						{@attach releaseWhenDrawn(sectionAnswer(section))}
+					>
 						{@render reading(section)}
 					</div>
 					{#snippet evidence()}
@@ -510,6 +506,10 @@
 </div>
 
 <style>
+	/* A disclosure keeps its room only while its reading loads (heldReading.ts). */
+	.held-reading[data-held]:not([data-released]) {
+		min-block-size: var(--held-size);
+	}
 	.line-record-content {
 		overflow-anchor: none;
 	}
