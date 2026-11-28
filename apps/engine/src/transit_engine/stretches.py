@@ -29,6 +29,7 @@ from importlib.metadata import distribution
 from pathlib import Path
 from stat import S_ISREG
 from threading import Lock
+from time import monotonic
 from typing import Any
 
 import duckdb
@@ -40,6 +41,8 @@ STRETCH_VERSION = "13"
 TABLES = ("stretches", "stretch_passes", "stretch_summary")
 MIN_PASSES = 20
 MAX_GAP_SECONDS = 90
+# Keep an answer available for retries even when its source revision is unknown.
+STRETCH_ANSWER_TTL_S = 60
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
@@ -237,7 +240,7 @@ def month_rollup(
 
 
 def stretch_stamp(store: Store, city: str) -> tuple[str, str, str]:
-    """What a cached stretch answer depends on: the day, and the local stretch and v12 copies."""
+    """Coarse local stamp for stretch retries; it cannot track remote receipt repairs."""
 
     def changed(path: Path) -> str:
         try:
@@ -256,22 +259,26 @@ def stretch_stamp(store: Store, city: str) -> tuple[str, str, str]:
 
 
 class AnswerCache:
-    """A small, bounded, per-process cache of finished stretch answers, kept compressed."""
+    """Keep finished stretch answers briefly so a reader can retry a slow query."""
 
     def __init__(self, max_bytes: int = 64 * 1024 * 1024, max_entries: int = 32) -> None:
         self._max_bytes = max_bytes
         self._max_entries = max_entries
-        self._data: OrderedDict[tuple[str, ...], bytes] = OrderedDict()
+        self._data: OrderedDict[tuple[str, ...], tuple[float, bytes]] = OrderedDict()
         self._bytes = 0
         self._lock = Lock()
 
     def get(self, key: tuple[str, ...]) -> dict[str, Any] | None:
         with self._lock:
-            payload = self._data.get(key)
-            if payload is not None:
-                self._data.move_to_end(key)
-        if payload is None:
-            return None
+            entry = self._data.get(key)
+            if entry is None:
+                return None
+            expires, payload = entry
+            if monotonic() >= expires:
+                del self._data[key]
+                self._bytes -= len(payload)
+                return None
+            self._data.move_to_end(key)
         answer: dict[str, Any] = json.loads(zlib.decompress(payload))
         return answer
 
@@ -280,10 +287,11 @@ class AnswerCache:
         if len(payload) > self._max_bytes:
             return
         with self._lock:
-            self._bytes += len(payload) - len(self._data.pop(key, b""))
-            self._data[key] = payload
+            previous = self._data.pop(key, None)
+            self._bytes += len(payload) - (len(previous[1]) if previous else 0)
+            self._data[key] = (monotonic() + STRETCH_ANSWER_TTL_S, payload)
             while self._bytes > self._max_bytes or len(self._data) > self._max_entries:
-                _, oldest = self._data.popitem(last=False)
+                _, (_, oldest) = self._data.popitem(last=False)
                 self._bytes -= len(oldest)
 
 

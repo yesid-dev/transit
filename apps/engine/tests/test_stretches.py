@@ -1,5 +1,6 @@
 import asyncio
 import json
+import shutil
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from math import floor
@@ -12,11 +13,11 @@ import duckdb
 import pytest
 from test_engine import FRIDAY, THURSDAY, Trip, _build_store, http, query
 
-from transit_engine import server
+from transit_engine import server, stretches
 from transit_engine.clean_manifest import SEGMENT_RUNS
 from transit_engine.server import Engine
 from transit_engine.store import Store
-from transit_engine.stretches import receipt_tables, stretch_directory
+from transit_engine.stretches import STRETCH_ANSWER_TTL_S, receipt_tables, stretch_directory
 
 ZONE = ZoneInfo("America/Toronto")
 NOON = datetime(2026, 11, 19, 17, tzinfo=UTC)  # 12:00 in Montréal
@@ -430,6 +431,49 @@ def test_a_slow_stretch_question_says_busy_then_answers_the_retry(
     direct = query(store, **LAYER)
     for column in ("from_stop", "passes", "clear_run_seconds", "value", "state"):
         assert answer[column] == direct[column], column
+
+
+def test_stretch_retry_cache_expires_after_a_stretch_only_repair(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    passes = _passes()
+    store = _store(tmp_path, passes)
+    ordinary = store.record_receipts("stm")
+    day_folder = Path(stretch_directory(store, "stm", THURSDAY))
+    original_receipt = (day_folder / "manifest.json").read_bytes()
+    stamp = stretches.stretch_stamp(store, "stm")
+    tick = 0.0
+    monkeypatch.setattr(stretches, "monotonic", lambda: tick)
+    app = Engine(store, concurrency=1, queue_size=1, queue_wait_ms=50)
+    params = urlencode({
+        "city": "stm", "from": THURSDAY, "to": THURSDAY, "view": "map",
+        "measure": "stretch_time_lost", "group": "stretch",
+    })  # fmt: skip
+
+    async def value() -> float:
+        status, _, raw = await http(app, "/measure", params)
+        assert status == 200, raw
+        return float(_row(json.loads(raw), ("a", "b", 2, 1))["value"])
+
+    async def run() -> None:
+        nonlocal tick
+        before = await value()
+        repaired_passes = [p._replace(seconds=p.seconds * 2) for p in passes]
+        repair = _write_day(tmp_path / "repair", THURSDAY, repaired_passes, {"A": 3, "B": 0})
+        for table in repair.glob("*.parquet"):
+            shutil.copyfile(table, day_folder / table.name)
+        repaired_receipt = (repair / "manifest.json").read_bytes()
+        assert repaired_receipt != original_receipt
+        (day_folder / "manifest.json").write_bytes(repaired_receipt)
+        assert store.record_receipts("stm") == ordinary
+        assert stretches.stretch_stamp(store, "stm") == stamp
+
+        tick = STRETCH_ANSWER_TTL_S - 1
+        assert await value() == before
+        tick = STRETCH_ANSWER_TTL_S
+        assert await value() == 2 * before
+
+    asyncio.run(run())
 
 
 def test_the_vm_release_installs_the_r2_reader_its_unit_turns_on() -> None:
