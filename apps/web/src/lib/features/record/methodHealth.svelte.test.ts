@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import type {
 	DataHealthAnswer,
 	EngineResult,
@@ -14,6 +14,9 @@ import catalog from '../../../../e2e/method-catalog.json';
 import MethodCatalog from './MethodCatalog.svelte';
 import RecordDataHealth from './RecordDataHealth.svelte';
 import { recordState } from './recordStates';
+import { observePhoneSwitch } from './__fixtures__/observePhoneSwitch.ts';
+
+afterEach(() => vi.unstubAllGlobals());
 
 const period = { from: health.from, to: health.to };
 // The agency's figures stay pending so these tests read the days in the record alone.
@@ -365,6 +368,7 @@ it.each([
 });
 
 it('renders absent readings and both not-measured reasons while methods can fail independently', async () => {
+	observePhoneSwitch(640);
 	const url = new URL('https://transit1.yesid.dev/status');
 	const answer = health as DataHealthAnswer;
 	let finish!: (result: EngineResult<DataHealthAnswer>) => void;
@@ -412,6 +416,7 @@ it.each([
 	['en', '/status', 'Not measured (Transit could not read the archived timetable)'],
 	['fr', '/fr/status', 'Non mesuré (Transit n’a pas pu lire l’horaire archivé)'],
 ] as const)('renders the unreadable schedule archive reason in %s', async (locale, path, label) => {
+	observePhoneSwitch(640);
 	const answer: DataHealthAnswer = {
 		city: health.city,
 		...period,

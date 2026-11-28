@@ -1,7 +1,8 @@
 import { render, screen, within } from '@testing-library/svelte';
 import { page } from '$app/state';
-import type { ComponentProps } from 'svelte';
-import { expect, it, vi } from 'vitest';
+import { tick, type ComponentProps } from 'svelte';
+import { afterEach, expect, it, vi } from 'vitest';
+import { observePhoneSwitch } from '#lib/features/record/__fixtures__/observePhoneSwitch.ts';
 import VehicleFleet from './VehicleFleet.svelte';
 import { fleetView, projectVehicleFleet } from './vehicleFleet.ts';
 
@@ -9,10 +10,12 @@ vi.mock('$app/state', () => ({
 	page: { url: new URL('https://transit.test/vehicles?reporting=reported&q=40061'), data: {} },
 }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), replaceState: vi.fn() }));
+afterEach(() => vi.unstubAllGlobals());
 
 type FleetData = ComponentProps<typeof VehicleFleet>['data'];
 
 it('keeps the filtered rows when the outgoing fleet receives vehicle detail data', async () => {
+	observePhoneSwitch(640);
 	const date = '2026-11-08';
 	const view = fleetView(new URLSearchParams('reporting=reported&q=40061'));
 	const data = {
@@ -52,6 +55,7 @@ it('keeps the filtered rows when the outgoing fleet receives vehicle detail data
 		},
 	} as FleetData;
 	const { rerender } = render(VehicleFleet, { data });
+	await tick();
 	const row = () => within(screen.getByRole('table')).getByRole('link', { name: /^40061$/ });
 	const outgoingRow = row();
 	const outgoingLink = outgoingRow.getAttribute('href');

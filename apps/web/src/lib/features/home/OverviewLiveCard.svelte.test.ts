@@ -1,5 +1,7 @@
 import { render, screen, within } from '@testing-library/svelte';
-import { expect, it, vi } from 'vitest';
+import { tick } from 'svelte';
+import { afterEach, expect, it, vi } from 'vitest';
+import { observePhoneSwitch } from '#lib/features/record/__fixtures__/observePhoneSwitch.ts';
 import { ManifestSchema } from '#lib/v1/schemas/index.ts';
 import { overviewCopy } from './overviewRecord.copy';
 import { lateLines } from './overviewRecord';
@@ -10,6 +12,7 @@ vi.mock('#lib/v1/live/store.svelte.ts', async (importOriginal) => ({
 	...(await importOriginal<typeof import('#lib/v1/live/store.svelte.ts')>()),
 	createLiveStore,
 }));
+afterEach(() => vi.unstubAllGlobals());
 
 const generated = '2026-11-25T04:05:00Z';
 const manifest = ManifestSchema.parse({
@@ -75,8 +78,10 @@ it.each([
 	['fr', /^sur 1\s?306 trajets prévus en ce moment$/u, '2 sur 3', 'Ligne', 'En retard'],
 ] as const)(
 	'renders the localized silent trips and late lines in %s',
-	(locale, detail, ratio, line, late) => {
+	async (locale, detail, ratio, line, late) => {
+		observePhoneSwitch(640);
 		const row = renderLive(locale, { non_responding: 44, scheduled_now: 1306 });
+		await tick();
 		expect(row.getByText('44')).toBeVisible();
 		expect(row.getByText(detail)).toHaveClass('text-muted-foreground');
 		expect(screen.getByRole('heading', { name: overviewCopy[locale].lateLines })).toBeVisible();

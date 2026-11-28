@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import RecordDataTableHarness from './RecordDataTableHarness.svelte';
+import { observePhoneSwitch } from './__fixtures__/observePhoneSwitch.ts';
 
 it.each([
 	[
@@ -41,16 +43,17 @@ it.each([
 	},
 );
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => vi.unstubAllGlobals());
 
 it.each([
 	['en', 'Measured stops', 'Station 3', '3 readings'],
 	['fr', 'Arrêts mesurés', 'Station 3', '3 passages'],
 ] as const)(
 	'shows one phone row per entry: name, bold value, one sentence, no column names, in %s',
-	(locale, title, name, line) => {
-		vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(320);
+	async (locale, title, name, line) => {
+		observePhoneSwitch(320);
 		const { container } = render(RecordDataTableHarness, { locale, phone: true });
+		await tick();
 		expect(screen.getAllByRole('table')).toHaveLength(1);
 		const table = within(screen.getByRole('table', { name: title }));
 		expect(table.getAllByRole('columnheader')).toHaveLength(1);
@@ -62,8 +65,10 @@ it.each([
 	},
 );
 
-it('keeps the wide table while the frame has no width yet', () => {
+it('keeps the wide table when the observer reports no width', async () => {
+	observePhoneSwitch(0);
 	render(RecordDataTableHarness, { locale: 'en', phone: true });
+	await tick();
 	expect(screen.getAllByRole('table')).toHaveLength(1);
 	expect(screen.getAllByRole('columnheader')).toHaveLength(2);
 });
