@@ -84,7 +84,7 @@ export function corridorProfiles(marks: readonly RecordMark[]): CorridorProfile[
 	const starts = new Map<string, Corridor[]>();
 	const ends = new Map<string, Corridor[]>();
 	for (const mark of marks) {
-		const { id, fromStop: from, stop: to, direction, geometry } = mark;
+		const { id, fromStop: from, toStop: to, direction, geometry } = mark;
 		if (
 			geometry.type !== 'LineString' ||
 			mark.approximate ||

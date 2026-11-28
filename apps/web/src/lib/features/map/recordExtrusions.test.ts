@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { setRecordPerspective } from './mapCamera';
 import { corridorHeightReference, corridorProfiles } from './recordExtrusions';
-import type { RecordMark } from './recordMap';
+import { indexCorridorPaths } from './corridorMap';
+import { recordCorridors, type RecordMark } from './recordMap';
 
 const a: [number, number] = [-73.6, 45.5];
 const bend: [number, number] = [-73.59, 45.51];
@@ -18,7 +19,7 @@ function corridor(
 		id: from + to,
 		name: from + to,
 		fromStop: from,
-		stop: to,
+		toStop: to,
 		direction: 0,
 		lines: ['1'],
 		value,
@@ -29,7 +30,32 @@ function corridor(
 }
 
 it('keeps the GTFS bend and joins different readings across their shared stop', () => {
-	const marks = [corridor('a', 'b', 12, [a, a, bend, b]), corridor('b', 'c', 60, [b, c])];
+	const marks = recordCorridors(
+		[a, b, c].map(([lon, lat], index) => {
+			const id = 'abc'[index]!;
+			return { id, name: id, lon, lat };
+		}),
+		[],
+		{
+			measure: 'mean_time_lost',
+			from_stop: ['a', 'b'],
+			to_stop: ['b', 'c'],
+			lines: [['1'], ['1']],
+			sample: [24, 24],
+			state: [3, 3],
+			value: [12, 60],
+			evidence: { days_not_measured: [] },
+		},
+		'',
+		false,
+		indexCorridorPaths({
+			date: '2026-11-27',
+			paths: [
+				['1', 0, 'a', 'b', [a, a, bend, b]],
+				['1', 0, 'b', 'c', [b, c]],
+			],
+		}),
+	);
 	const [first, second] = corridorProfiles(marks);
 	expect(first.stations[0].height).toBe(12);
 	expect(second.stations.at(-1)?.height).toBe(60);

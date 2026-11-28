@@ -22,6 +22,7 @@ export interface RecordMark {
 	fromName?: string;
 	fromStop?: string;
 	toName?: string;
+	toStop?: string;
 	stop?: string;
 	line?: string;
 	direction?: number | null;
@@ -326,6 +327,7 @@ export function recordCorridors(
 			fromName: from.name,
 			fromStop: from.id,
 			toName: to.name,
+			toStop: to.id,
 			direction: dir,
 			...(line ? { line, lines } : {}),
 			...(!section ? { approximate: true } : {}),
