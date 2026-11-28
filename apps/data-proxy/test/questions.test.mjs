@@ -370,6 +370,47 @@ function fixture(t, respond = () => Response.json(ANSWER, {
   return { fetch, env, answers, saved, requests, cityRequests, cities, visitors, engine };
 }
 
+test("only authenticated warming bypasses visitor admission and fills the public cache", async (t) => {
+  const f = fixture(t);
+  let visitorAdmissions = 0;
+  f.env.QUESTION_LIMIT.limit = async () => {
+    visitorAdmissions++;
+    return { success: false };
+  };
+  const warm = (path) => path.replace("/v2/", "/v2/internal/warm/");
+  const valid = { authorization: "Bearer fixture-token" };
+
+  assert.equal((await f.fetch(warm(MEASURE))).status, 401);
+  assert.equal((await f.fetch(warm(MEASURE), { authorization: "Bearer wrong" })).status, 401);
+  assert.equal((await f.fetch(warm(MEASURE), valid, "POST")).status, 405);
+  assert.equal((await f.fetch(warm(MEASURE.replace("/demo/", "/private/")), valid)).status, 404);
+  assert.equal((await f.fetch(warm("/v2/demo/live"), valid)).status, 404);
+  assert.equal(f.cityRequests.length + f.requests.length + visitorAdmissions, 0);
+
+  assert.equal((await f.fetch(MEASURE, valid)).status, 503);
+  assert.equal(visitorAdmissions, 1);
+  assert.deepEqual(await (await f.fetch(warm(MEASURE), valid)).json(), ANSWER);
+  assert.equal(f.cityRequests.length, 1);
+  assert.equal(f.requests.length, 1);
+  assert.equal(visitorAdmissions, 1);
+  const fromPublicCache = await f.fetch(MEASURE);
+  assert.equal(fromPublicCache.headers.get("cache-status"), "Transit; hit");
+  assert.deepEqual(await fromPublicCache.json(), ANSWER);
+  assert.equal(visitorAdmissions, 1);
+});
+
+test("warming is still subject to engine backpressure", async (t) => {
+  const f = fixture(t, () => Response.json({ message: "busy" }, {
+    status: 503, headers: { "retry-after": "3" },
+  }));
+  const result = await f.fetch(MEASURE.replace("/v2/", "/v2/internal/warm/"), {
+    authorization: "Bearer fixture-token",
+  });
+  assert.equal(result.status, 503);
+  assert.equal(result.headers.get("retry-after"), "3");
+  assert.equal(f.visitors.length, 0);
+});
+
 test("dated public routes accept the same query names as the engine HTTP parser", () => {
   const source = readFileSync(
     new URL("../../engine/src/transit_engine/server.py", import.meta.url), "utf8",

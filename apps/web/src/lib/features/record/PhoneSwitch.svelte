@@ -16,21 +16,24 @@
 	let frame = $state<HTMLDivElement>();
 	$effect(() => {
 		const element = frame;
-		if (!element) return;
+		if (!element || typeof ResizeObserver === 'undefined') return;
 		const railTier = includeRailTier ? window.matchMedia('(1024px <= width < 1280px)') : null;
-		const measure = () => {
-			const width = element.clientWidth;
-			const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-			layout = railTier?.matches || (width && width <= 28 * rem) ? 'phone' : 'wide';
+		let phoneWidth: boolean | undefined;
+		const updateLayout = () => {
+			if (phoneWidth !== undefined) layout = railTier?.matches || phoneWidth ? 'phone' : 'wide';
 		};
-		measure();
-		if (typeof ResizeObserver === 'undefined') return;
-		const observer = new ResizeObserver(measure);
+		const observer = new ResizeObserver(([entry]) => {
+			if (!entry) return;
+			const { width } = entry.contentRect;
+			const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+			phoneWidth = width > 0 && width <= 28 * rem;
+			updateLayout();
+		});
 		observer.observe(element);
-		railTier?.addEventListener('change', measure);
+		railTier?.addEventListener('change', updateLayout);
 		return () => {
 			observer.disconnect();
-			railTier?.removeEventListener('change', measure);
+			railTier?.removeEventListener('change', updateLayout);
 		};
 	});
 </script>

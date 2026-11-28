@@ -29,7 +29,7 @@ export function receiptScope(from, to, receipts, purges) {
   return JSON.stringify(days.map((day) => [receipts?.[day] ?? null, purges[day] ?? null]));
 }
 
-async function authorized(request, token) {
+export async function hasEngineBearer(request, token) {
   const header = request.headers.get("authorization");
   if (!token || !header) return false;
   const encoder = new TextEncoder();
@@ -44,7 +44,7 @@ export async function purgeRecord(request, env, publicCities) {
     status, headers: { "cache-control": "no-store", ...headers },
   });
   if (request.method !== "POST") return reply(405, { message: "use POST" }, { allow: "POST" });
-  if (!await authorized(request, env.TRANSIT1_ENGINE_ACCESS_TOKEN)) {
+  if (!await hasEngineBearer(request, env.TRANSIT1_ENGINE_ACCESS_TOKEN)) {
     return reply(401, { message: "unauthorized" });
   }
   const { searchParams: params } = new URL(request.url);

@@ -22,15 +22,15 @@
 	let scrolls = $state(false);
 
 	function measureScroll(root: HTMLElement) {
-		if (typeof ResizeObserver === 'undefined') return;
-		const check = () => {
-			const table = root.querySelector('table');
-			const frame = table?.parentElement;
-			scrolls = Boolean(frame && frame.scrollWidth > frame.clientWidth + 1);
-		};
-		const observer = new ResizeObserver(check);
-		observer.observe(root);
-		check();
+		if (!scrollCue || typeof ResizeObserver === 'undefined') return;
+		const table = root.querySelector('table');
+		const frame = table?.parentElement;
+		if (!table || !frame) return;
+		const observer = new ResizeObserver(() => {
+			scrolls = frame.scrollWidth > frame.clientWidth + 1;
+		});
+		observer.observe(frame);
+		observer.observe(table);
 		return () => observer.disconnect();
 	}
 </script>

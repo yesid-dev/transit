@@ -3,7 +3,7 @@ import { CleanObjectChanged, cleanDownloadStore } from "./clean-download-store.j
 import { CORS_HEADERS, PREFLIGHT_HEADERS } from "./cors.js";
 import { readLiveTrips } from "./live-trips.js";
 import { parseQuestion } from "./question-params.js";
-import { readPurgeState, receiptScope } from "./record-cache.js";
+import { hasEngineBearer, readPurgeState, receiptScope } from "./record-cache.js";
 
 export const CLOSED_TTL = 7 * 24 * 60 * 60;
 export const OPEN_TTL = 30;
@@ -270,13 +270,26 @@ async function readSharedAnswer(bucket, key, cache, cacheKey, ctx) {
 }
 
 export function serveQuestion(request, env, ctx, publicCities) {
-  return answerQuestion(request, env, ctx, publicCities, request.headers.get("cf-connecting-ip"));
+  return answerQuestion(request, env, ctx, publicCities, {
+    visitorIp: request.headers.get("cf-connecting-ip"),
+  });
+}
+
+export const WARM_ROUTE_PREFIX = "/v2/internal/warm/";
+const WARM_ROUTES = new Set(["cities", "how-we-measure", "schedule-index", "measure", "ranking", "data-health"]);
+
+export async function serveWarmQuestion(request, env, ctx, publicCities) {
+  if (request.method !== "GET") return message(405, "use GET", { allow: "GET" });
+  if (!await hasEngineBearer(request, env.TRANSIT1_ENGINE_ACCESS_TOKEN)) return message(401, "unauthorized");
+  return answerQuestion(request, env, ctx, publicCities, { warm: true });
 }
 
 export function serveBoundQuestion(request, env, ctx, publicCities) {
   const deadline = Number(request.headers.get("x-transit-record-deadline"));
-  return answerQuestion(request, env, ctx, publicCities, request.headers.get("x-transit-visitor-ip"),
-    deadline > Date.now() ? Math.min(deadline, Date.now() + MAX_RECORD_BUDGET_MS) : undefined);
+  return answerQuestion(request, env, ctx, publicCities, {
+    visitorIp: request.headers.get("x-transit-visitor-ip"),
+    deadline: deadline > Date.now() ? Math.min(deadline, Date.now() + MAX_RECORD_BUDGET_MS) : undefined,
+  });
 }
 
 export async function probeEngine(env, signal) {
@@ -343,8 +356,9 @@ async function serveLive(env, ctx, origin, question, visitorIp) {
   }
 }
 
-async function answerQuestion(request, env, ctx, publicCities, visitorIp, deadline) {
+async function answerQuestion(request, env, ctx, publicCities, { visitorIp, deadline, warm = false }) {
   const url = new URL(request.url);
+  if (warm) url.pathname = `/v2/${url.pathname.slice(WARM_ROUTE_PREFIX.length)}`;
   if (request.method === "OPTIONS") {
     return new Response(null, {
       status: 204,
@@ -360,6 +374,8 @@ async function answerQuestion(request, env, ctx, publicCities, visitorIp, deadli
     return message(400, error instanceof URIError ? "invalid query encoding" : error.message);
   }
   if (!question) return message(404, "not found");
+  if (warm && (!WARM_ROUTES.has(question.route) ||
+      (question.city !== null && !publicCities?.has(question.city)))) return message(404, "not found");
   if (question.route === "live" || question.route === "live-trips") {
     if (!publicCities?.has(question.city)) return message(404, "not found");
     return serveLive(env, ctx, url.origin, question, visitorIp);
@@ -375,7 +391,8 @@ async function answerQuestion(request, env, ctx, publicCities, visitorIp, deadli
   }
 
   let admission;
-  const authorize = () => admission ??= admit(env, visitorIp);
+  // The warmer uses the same cache key and engine queue as public requests.
+  const authorize = () => warm ? null : admission ??= admit(env, visitorIp);
 
   const [cities, purges] = await Promise.all([
     loadPublicCities(
