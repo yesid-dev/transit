@@ -113,14 +113,18 @@ for (const provider of ['stm', 'octranspo']) {
 					exact: true,
 				});
 				let current = first;
-				for (let i = 0; i < 5 && current.zoom < 14; i++) {
-					current = await zoomWith(page, zoomIn);
-					expect(current.recordUpdates).toBe(first.recordUpdates);
-				}
-				expect(current.zoom).toBeGreaterThanOrEqual(14);
-				for (const control of [zoomOut, zoomOut, zoomIn]) {
-					current = await zoomWith(page, control);
-					expect(current.recordUpdates).toBe(first.recordUpdates);
+				const detail = (zoom: number) => zoom >= 13;
+				const overview = (zoom: number) => zoom <= 12;
+				for (const [control, reached] of [
+					[zoomIn, detail],
+					[zoomOut, overview],
+					[zoomIn, detail],
+				] as const) {
+					for (let i = 0; i < 6 && !reached(current.zoom); i++) {
+						current = await zoomWith(page, control);
+						expect(current.recordUpdates).toBe(first.recordUpdates);
+					}
+					expect(reached(current.zoom)).toBe(true);
 				}
 				expect(requests).toHaveLength(requestCount);
 				if (!phone) {
