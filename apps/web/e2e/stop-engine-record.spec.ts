@@ -289,10 +289,19 @@ test('the Stop answer streams while the per-line breakdown and hour grid are hel
 	await expect(page.locator('#byLine')).toContainText('Too few to judge');
 	await expect(page.locator('#hourly [data-slot="hour-grid"]')).toBeVisible();
 	await expect(delivery).toContainText('96.0%');
-	expect((await delivery.boundingBox())?.height).toBe(deliveryHeight);
-	expect((await page.locator('#hourly [data-slot="card"]').boundingBox())?.height).toBe(
-		pendingHeight,
-	);
+	// A held card keeps its room while giving it back would move what is on screen; it gives the
+	// room back only where the band that closes ends below the screen (heldReading.ts).
+	const view = page.viewportSize()!.height;
+	for (const [card, held] of [
+		[delivery, deliveryHeight],
+		[page.locator('#hourly [data-slot="card"]'), pendingHeight],
+	] as const) {
+		const box = (await card.boundingBox())!;
+		if (box.height !== held) {
+			expect(box.height).toBeLessThan(held!);
+			expect(box.y + box.height).toBeGreaterThanOrEqual(view - 1);
+		}
+	}
 });
 
 test('Stop delivery distinguishes a measured stop from a stop with too few known trips', async ({

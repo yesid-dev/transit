@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { expect, it } from 'vitest';
 import type { RecordMeasure } from '#lib/server/engine.ts';
 import StopDelivered from './StopDelivered.svelte';
@@ -52,7 +52,7 @@ it.each([
 	},
 );
 
-it('gives back the held height when it is drawn on a short state, never after it streams', async () => {
+it('holds the card room only while the answer loads', async () => {
 	const tooFew: RecordMeasure = {
 		...reading,
 		state: 'too_few_to_judge',
@@ -65,13 +65,18 @@ it('gives back the held height when it is drawn on a short state, never after it
 	const drawn = render(StopDelivered, { locale: 'en', stamp, answer: result });
 	const body = (container: HTMLElement) =>
 		container.querySelector<HTMLElement>('[data-slot="record-card-body"]')!;
+	// Drawn with its answer, the card never reserves room.
 	expect(body(drawn.container).style.minBlockSize).toBe('');
+	expect(body(drawn.container).hasAttribute('data-held')).toBe(false);
 	expect(drawn.container.querySelector('[data-settled-empty]')).not.toBeNull();
 	drawn.unmount();
-	// Streamed in after the first screen, shrinking would move the screen: the card keeps its room.
+	// Streamed, it holds the reading's room while the answer loads, then gives it back once giving
+	// it back moves nothing on screen (here nothing is laid out, so at once).
 	const streamed = render(StopDelivered, { locale: 'en', stamp, answer: Promise.resolve(result) });
+	expect(body(streamed.container).hasAttribute('data-held')).toBe(true);
+	expect(body(streamed.container).style.getPropertyValue('--held-size')).not.toBe('');
 	const card = within(screen.getByRole('article', { name: 'Trips that ran at this stop' }));
 	expect(await card.findByText('Too few to judge')).toBeVisible();
-	expect(body(streamed.container).style.minBlockSize).not.toBe('');
+	await waitFor(() => expect(body(streamed.container).hasAttribute('data-released')).toBe(true));
 	expect(streamed.container.querySelector('[data-settled-empty]')).toBeNull();
 });

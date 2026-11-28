@@ -17,6 +17,7 @@
 	import { chartState } from '../record/charts/recordCharts.ts';
 	import FactList from '../record/FactList.svelte';
 	import FactRow from '../record/FactRow.svelte';
+	import { heldWhileLoading, releaseWhenDrawn } from '#lib/features/record/heldReading.ts';
 	import RecordCard from '../record/RecordCard.svelte';
 	import RecordPending from '../record/RecordPending.svelte';
 	import StateMark from '../record/StateMark.svelte';
@@ -55,10 +56,11 @@
 </script>
 
 <section id="delivery" class="grid min-w-0">
-	<RecordCard title={heading} {stamp} reserve={empty ? undefined : shape}>
+	<RecordCard title={heading} {stamp} reserve={shape} reserveFor={answer}>
 		<div
 			class="reading"
-			class:held={!empty}
+			data-held={heldWhileLoading(answer)}
+			{@attach releaseWhenDrawn(answer)}
 			data-settled-empty={empty ? '' : undefined}
 			style:--delivery-wide={block?.wide}
 			style:--delivery-phone={block?.phone}
@@ -136,12 +138,13 @@
 </section>
 
 <style>
-	.held {
+	/* The trip facts keep their room only while they load (heldReading.ts). */
+	.reading[data-held]:not([data-released]) {
 		min-block-size: var(--delivery-wide);
 	}
 
 	@media (width < 40rem) {
-		.held {
+		.reading[data-held]:not([data-released]) {
 			min-block-size: var(--delivery-phone);
 		}
 	}

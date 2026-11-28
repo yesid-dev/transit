@@ -23,7 +23,7 @@
 		min-block-size: 13.75rem;
 	}
 
-	.stop-timing-cards:lang(fr):not(:has([data-settled-empty])) {
+	.stop-timing-cards:lang(fr):has([data-held]:not([data-released])) {
 		min-block-size: 27.125rem;
 	}
 }
@@ -44,57 +44,65 @@
 			min-block-size: 16.75rem;
 		}
 
-		.stop-timing-cards:not(:has([data-settled-empty])) {
+		.stop-timing-cards:has([data-held]:not([data-released])) {
 			min-block-size: 35.375rem;
 		}
 
-		.stop-timing-cards:lang(fr):not(:has([data-settled-empty])) {
+		.stop-timing-cards:lang(fr):has([data-held]:not([data-released])) {
 			min-block-size: 38.125rem;
 		}
 	}
 }
 
 /* The shared body shapes exclude the card header, evidence and chart controls.
-   Leave room for those here, including the wrapped legend and notes on a phone. A card that
-   settles on a short state (nothing measured here) gives that room back. */
-.stop-timing-cards > [data-slot='card']:first-child:not(:has([data-settled-empty])) {
+   Leave room for those here, including the wrapped legend and notes on a phone, while the
+   reading loads: once it is drawn the card takes its own height (heldReading.ts). */
+.stop-timing-cards > [data-slot='card']:first-child:has([data-held]:not([data-released])) {
 	min-block-size: 23.5rem;
 }
 
-.stop-timing-cards > [data-slot='card']:last-child:not(:has([data-settled-empty])) {
+.stop-timing-cards > [data-slot='card']:last-child:has([data-held]:not([data-released])) {
 	min-block-size: 24rem;
 }
 
-.stop-record #hourly > [data-grid-space] > [data-slot='card'] {
+.stop-record
+	#hourly
+	> [data-grid-space]
+	> [data-slot='card']:has([data-held]:not([data-released])) {
 	min-block-size: 36.5rem;
 }
 
-.stop-record #daily > [data-slot='card'] {
+.stop-record #daily > [data-slot='card']:has([data-held]:not([data-released])) {
 	min-block-size: 28.25rem;
 }
 
 @media (width < 40rem) {
-	.stop-timing-cards > [data-slot='card']:first-child:not(:has([data-settled-empty])) {
+	.stop-timing-cards > [data-slot='card']:first-child:has([data-held]:not([data-released])) {
 		min-block-size: 27.25rem;
 	}
 
-	.stop-timing-cards > [data-slot='card']:last-child:not(:has([data-settled-empty])) {
+	.stop-timing-cards > [data-slot='card']:last-child:has([data-held]:not([data-released])) {
 		min-block-size: 28.75rem;
 	}
 
-	.stop-timing-cards > [data-slot='card']:first-child:lang(fr):not(:has([data-settled-empty])) {
+	.stop-timing-cards
+		> [data-slot='card']:first-child:lang(fr):has([data-held]:not([data-released])) {
 		min-block-size: 31.75rem;
 	}
 
-	.stop-timing-cards > [data-slot='card']:last-child:lang(fr):not(:has([data-settled-empty])) {
+	.stop-timing-cards
+		> [data-slot='card']:last-child:lang(fr):has([data-held]:not([data-released])) {
 		min-block-size: 32.5rem;
 	}
 
-	.stop-record #hourly > [data-grid-space] > [data-slot='card'] {
+	.stop-record
+		#hourly
+		> [data-grid-space]
+		> [data-slot='card']:has([data-held]:not([data-released])) {
 		min-block-size: 51.25rem;
 	}
 
-	.stop-record #daily > [data-slot='card'] {
+	.stop-record #daily > [data-slot='card']:has([data-held]:not([data-released])) {
 		min-block-size: 34.5rem;
 	}
 }
@@ -105,13 +113,13 @@
 	}
 
 	/* Beside delivery, the daily chart has a stacked stamp and a wrapped reading. */
-	.stop-record #daily > [data-slot='card'] {
+	.stop-record #daily > [data-slot='card']:has([data-held]:not([data-released])) {
 		min-block-size: 31.125rem;
 	}
 
 	/* The wider chart column keeps its stamp beside the title when the pair has room. */
 	@container stop-record (inline-size >= 66rem) {
-		.stop-record #daily > [data-slot='card'] {
+		.stop-record #daily > [data-slot='card']:has([data-held]:not([data-released])) {
 			min-block-size: 29rem;
 		}
 	}

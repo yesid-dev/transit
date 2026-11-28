@@ -314,7 +314,8 @@
 			result.answer.state === 'measured'}
 		title={bands}
 		{stamp}
-		reserve={drawnEmpty(answers.punctuality, result) ? undefined : 'bands'}
+		reserve="bands"
+		reserveFor={answers.punctuality}
 	>
 		{#if result === undefined}
 			{@render pending(answers.punctuality, 'bands')}
@@ -430,11 +431,7 @@
 				{@render bandsCard(result)}
 			{/await}
 			{#snippet delayCard(result?: EngineResult<EngineAnswer>)}
-				<RecordCard
-					title={titleFor('delay')}
-					{stamp}
-					reserve={drawnEmpty(answers.delay, result) ? undefined : 'facts'}
-				>
+				<RecordCard title={titleFor('delay')} {stamp} reserve="facts" reserveFor={answers.delay}>
 					{#snippet evidence()}
 						{@render evidenceFooter('delay')}
 					{/snippet}
@@ -580,6 +577,7 @@
 						title={hourly}
 						{stamp}
 						reserve={reserveGrid ? 'grid' : undefined}
+						reserveFor={record.grid}
 					>
 						{#if result === undefined}
 							{@render pending(record.grid, 'grid')}
@@ -660,6 +658,7 @@
 						title={titleFor('daily')}
 						{stamp}
 						reserve="trend"
+						reserveFor={answers.daily}
 					>
 						{#if result === undefined}
 							{@render pending(answers.daily, 'trend')}
