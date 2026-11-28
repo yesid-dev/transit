@@ -374,6 +374,13 @@
 	const recordUrl = $derived(new URL(currentMapHref()));
 	const recordLayer = $derived(mapLayerFor(recordUrl.searchParams));
 	const isRecordLayer = $derived(recordLayer !== 'live');
+	let previousRecordView: boolean | undefined;
+	$effect.pre(() => {
+		const record = isRecordLayer;
+		// Changing views keeps the current camera through the new layer and panel layout.
+		if (previousRecordView !== undefined && previousRecordView !== record) camera.interact();
+		previousRecordView = record;
+	});
 	function toggleRecordPerspective(): void {
 		if (!map || recovering) return;
 		recordThreeD = !recordThreeD;
@@ -383,6 +390,7 @@
 	$effect(() => {
 		if (recordLayer === 'corridors' || !recordThreeD) return;
 		recordThreeD = false;
+		if (recordLayer === 'live') return;
 		const instance = map;
 		if (instance) untrack(() => setRecordPerspective(instance, false, true));
 	});
@@ -445,6 +453,7 @@
 	}
 
 	$effect(() => {
+		if (isRecordLayer) return;
 		const choice = liveChoice;
 		const tripVehicle = chosenTripVehicle;
 		if (choice && (!map || !hasFirstIdle)) return;
@@ -491,6 +500,7 @@
 
 	let fittedLine: { map: MapLibreMap; id: string } | null = null;
 	$effect(() => {
+		if (isRecordLayer) return;
 		const choice = chosenLine;
 		const target = map;
 		const route = routeLineRoutes.find((entry) => entry.id === choice?.id);

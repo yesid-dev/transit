@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Locator } from '@playwright/test';
+import { captureFixture, captureUrl, captureVehicle } from './capture-fixture';
 import { recordMapFixture, recordMapPeriod } from './map-record-fixture';
 import {
 	closeMapControls,
@@ -18,6 +19,12 @@ async function pickLine(page: Page, input: Locator, code: string) {
 
 test('switches Live and Record in place while the Record answer is pending', async ({ page }) => {
 	await recordMapFixture(page);
+	const reportTime = Date.parse('2026-11-23T15:59:23Z');
+	await page.route(captureUrl, (route) =>
+		route.fulfill({
+			json: captureFixture(reportTime, { vehicle_positions: [captureVehicle(reportTime)] }),
+		}),
+	);
 	let releaseAnswer = () => {};
 	const answerHeld = new Promise<void>((resolve) => (releaseAnswer = resolve));
 	await page.route('**/api/map-record?**', async (route) => {
@@ -32,6 +39,13 @@ test('switches Live and Record in place while the Record answer is pending', asy
 	const canvas = await stage.locator('canvas.maplibregl-canvas').elementHandle();
 	const surface = stage.locator('[data-slot="map-surface"]');
 	const initialBounds = await surface.boundingBox();
+	const camera = () =>
+		stage.locator('[data-map-runtime]').evaluate((element) => {
+			const read = Reflect.get(element, Symbol.for('transit.map.renderReceipt'));
+			const { center, pitch } = read();
+			return { center, pitch };
+		});
+	const initialCamera = await camera();
 	const pageLoads: string[] = [];
 	page.on('request', (request) => {
 		if (new URL(request.url()).pathname === '/map/__data.json') pageLoads.push(request.url());
@@ -49,6 +63,7 @@ test('switches Live and Record in place while the Record answer is pending', asy
 		);
 		expect(await canvas?.evaluate((element) => element.isConnected)).toBe(true);
 		expect(await surface.boundingBox()).toEqual(initialBounds);
+		expect(await camera()).toEqual(initialCamera);
 	} finally {
 		releaseAnswer();
 	}
@@ -63,6 +78,7 @@ test('switches Live and Record in place while the Record answer is pending', asy
 	await expect(page).toHaveTitle(/^Record map\b/u);
 	await expect(stage).toHaveAttribute('data-map-attempt', '1');
 	expect(await canvas?.evaluate((element) => element.isConnected)).toBe(true);
+	expect(await camera()).toEqual(initialCamera);
 	expect(pageLoads).toEqual([]);
 });
 
