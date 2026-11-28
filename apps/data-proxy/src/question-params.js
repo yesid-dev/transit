@@ -100,9 +100,10 @@ export function parseQuestion(url) {
     params.set("lines", JSON.stringify([...new Set(ids)].sort()));
   }
 
+  const start = params.get("from");
   const end = params.get("to");
   if (required.includes("to")) {
-    const days = (serviceDate(end) - serviceDate(params.get("from"))) / 86_400_000 + 1;
+    const days = (serviceDate(end) - serviceDate(start)) / 86_400_000 + 1;
     if (!(days >= 1 && days <= 400)) {
       throw new Error("provide an ordered YYYY-MM-DD range of at most 400 days");
     }
@@ -195,5 +196,5 @@ export function parseQuestion(url) {
   }
   const networkCorridors = map && params.get("measure") === "mean_time_lost" &&
     params.get("group") === "segment" && !params.has("line");
-  return { city, route, end, csv, key, upstream, scope, map, networkCorridors, delayDistribution, cacheOnly, layerMap };
+  return { city, route, start, end, csv, key, upstream, scope, map, networkCorridors, delayDistribution, cacheOnly, layerMap };
 }

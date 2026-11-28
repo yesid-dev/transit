@@ -1245,6 +1245,73 @@ test("a second edge can read a settled R2 answer immediately without engine admi
   assert.equal(objects.size, 3);
 });
 
+test("replacing one clean receipt invalidates only the answers that use that date", async (t) => {
+  let value = 1;
+  let revision = "d".repeat(64);
+  const f = fixture(t, () => Response.json({ value }, { headers: {
+    "x-transit-days-pending": "0", "x-transit-record-receipts": revision,
+  } }));
+  const unaffected = MEASURE.replace("2020-01-01&to=2020-01-02", "2020-01-03&to=2020-01-04");
+  const receipts = { "2020-01-02": "a".repeat(64), "2020-01-03": "b".repeat(64) };
+  f.cities.providers[0].record_receipts = receipts;
+  f.cities.record_receipts_revision = revision;
+  assert.deepEqual(await (await f.fetch(MEASURE)).json(), { value: 1 });
+  assert.deepEqual(await (await f.fetch(unaffected)).json(), { value: 1 });
+  value = 2;
+  receipts["2020-01-02"] = "c".repeat(64);
+  f.cities.record_receipts_revision = "e".repeat(64);
+  const publication = await f.fetch("/v2/cities", { "cache-control": "no-cache" });
+  assert.equal(publication.headers.get("x-transit-record-receipts"), f.cities.record_receipts_revision);
+  assert.equal((await publication.json()).providers[0].record_receipts, undefined);
+  // A fallback engine with a different mirror can answer, but cannot refill this cache key.
+  assert.deepEqual(await (await f.fetch(MEASURE)).json(), { value: 2 });
+  revision = f.cities.record_receipts_revision;
+  assert.deepEqual(await (await f.fetch(MEASURE)).json(), { value: 2 });
+  assert.deepEqual(await (await f.fetch(unaffected)).json(), { value: 1 });
+  await f.fetch(MEASURE);
+  assert.equal(f.requests.length, 4);
+});
+
+test("only an authorized purge rotates overlapping answers, even behind a local hit", async (t) => {
+  let value = 1;
+  const f = fixture(t, () => Response.json({ value }, { headers: { "x-transit-days-pending": "0" } }));
+  const objects = new Map();
+  f.env.QUESTION_ANSWERS = {
+    async get(key) {
+      const saved = objects.get(key);
+      if (!saved) return null;
+      const response = new Response(saved.body);
+      return { ...saved, body: response.body, json: () => response.json() };
+    },
+    async put(key, body, { onlyIf, httpMetadata }) {
+      const old = objects.get(key);
+      if ((onlyIf?.etagDoesNotMatch === "*" && old) ||
+          (onlyIf?.etagMatches && onlyIf.etagMatches !== old?.etag)) return null;
+      const entry = { body, httpMetadata, uploaded: new Date(), etag: crypto.randomUUID() };
+      objects.set(key, entry);
+      return entry;
+    },
+  };
+  await f.fetch(MEASURE);
+  const unrelated = MEASURE.replace("2020-01-01&to=2020-01-02", "2020-01-03&to=2020-01-04");
+  await f.fetch(unrelated);
+  const purge = "/v2/admin/purge-record?city=demo&from=2020-01-02&to=2020-01-02";
+  const headers = { authorization: "Bearer fixture-token" };
+  assert.equal((await f.fetch(purge)).status, 405);
+  assert.equal((await f.fetch(purge, { authorization: "Bearer wrong" }, "POST")).status, 401);
+  assert.equal((await f.fetch(purge.replace("=demo", "=private-city"), headers, "POST")).status, 400);
+  assert.equal((await f.fetch(`${purge}&to=2020-01-03`, headers, "POST")).status, 400);
+  assert.equal(objects.size, 2);
+
+  const result = await f.fetch(purge, headers, "POST");
+  assert.equal(result.status, 200);
+  assert.equal((await result.json()).days, 1);
+  value = 2;
+  assert.deepEqual(await (await f.fetch(MEASURE)).json(), { value: 2 });
+  assert.deepEqual(await (await f.fetch(unrelated)).json(), { value: 1 });
+  assert.equal(f.requests.length, 3);
+});
+
 test("a settled period reuses a shared answer after edge eviction without spending admission", async (t) => {
   const f = fixture(t);
   await f.fetch(MEASURE);

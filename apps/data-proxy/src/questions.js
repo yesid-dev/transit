@@ -3,6 +3,7 @@ import { CleanObjectChanged, cleanDownloadStore } from "./clean-download-store.j
 import { CORS_HEADERS, PREFLIGHT_HEADERS } from "./cors.js";
 import { readLiveTrips } from "./live-trips.js";
 import { parseQuestion } from "./question-params.js";
+import { readPurgeState, receiptScope } from "./record-cache.js";
 
 export const CLOSED_TTL = 7 * 24 * 60 * 60;
 export const OPEN_TTL = 30;
@@ -44,12 +45,13 @@ const LAST_GOOD_TTL = 30 * 24 * 60 * 60;
 const CITY_CATALOG_KEY = "transit-city-catalog";
 const VERSION_HEADER = "x-transit-cleaning-version";
 const REVISION_HEADER = "x-transit-answer-revision";
+const RECEIPTS_HEADER = "x-transit-record-receipts";
 const PENDING_DAYS_HEADER = "x-transit-days-pending";
 const MAX_RECORD_BUDGET_MS = 45_000;
 const PUBLIC_HEADERS = {
   ...CORS_HEADERS,
   "access-control-expose-headers":
-    `${CORS_HEADERS["access-control-expose-headers"]}, Retry-After, X-Transit-Answer, X-Transit-Cache, Server-Timing`,
+    `${CORS_HEADERS["access-control-expose-headers"]}, Retry-After, X-Transit-Answer, X-Transit-Cache, X-Transit-Record-Receipts, Server-Timing`,
   "cache-control": "no-store",
 };
 
@@ -375,20 +377,31 @@ async function answerQuestion(request, env, ctx, publicCities, visitorIp, deadli
   let admission;
   const authorize = () => admission ??= admit(env, visitorIp);
 
-  const cities = await loadPublicCities(
-    env, cache, url.origin, authorize, ctx,
-    // The mirror's warm-up revalidates the public catalog immediately after copying.
-    question.route === "cities" &&
-      /(?:^|,)\s*no-cache\s*(?:,|$)/i.test(request.headers.get("cache-control") ?? ""),
-  );
+  const [cities, purges] = await Promise.all([
+    loadPublicCities(
+      env, cache, url.origin, authorize, ctx,
+      // The mirror's warm-up revalidates the public catalog immediately after copying.
+      question.route === "cities" &&
+        /(?:^|,)\s*no-cache\s*(?:,|$)/i.test(request.headers.get("cache-control") ?? ""),
+    ),
+    question.start && publicCities?.has(question.city) && env.QUESTION_ANSWERS
+      ? readPurgeState(env.QUESTION_ANSWERS, question.city).then(({ days }) => days).catch(() => null)
+      : {},
+  ]);
   if (question.route === "cities") {
     if (cities.error) return cities.error;
     const catalog = JSON.parse(cities.body);
-    catalog.providers = catalog.providers.map((provider) => ({
+    const receiptsRevision = catalog.record_receipts_revision;
+    delete catalog.record_receipts_revision;
+    catalog.providers = catalog.providers.map(({ record_receipts: _, ...provider }) => ({
       ...provider,
       basemap_v2_url: publicBasemapUrl(provider.id, provider.basemap_url),
     }));
-    return publicAnswer(JSON.stringify(catalog), "application/json", cities);
+    const response = publicAnswer(JSON.stringify(catalog), "application/json", cities);
+    if (typeof receiptsRevision === "string" && /^[a-f0-9]{64}$/.test(receiptsRevision)) {
+      response.headers.set(RECEIPTS_HEADER, receiptsRevision);
+    }
+    return response;
   }
   const catalog = cities.body && JSON.parse(cities.body);
   const index = INDEX_ROUTES.has(question.route);
@@ -397,7 +410,13 @@ async function answerQuestion(request, env, ctx, publicCities, visitorIp, deadli
 
   const version = cleaningVersion(catalog?.cleaning_version);
   const revision = answerRevision(catalog?.answer_revision);
-  const key = version && revision ? `${version}/${revision}${question.key}` : null;
+  // Check one shared purge receipt before the local cache. A purge must change the key even in
+  // locations that cached the old answer, including those where an old query is still running.
+  const scope = question.start && purges
+    ? receiptScope(question.start, question.end, city?.record_receipts, purges) : null;
+  const edition = scope ? `/${await hash(scope)}` : "";
+  const key = version && revision && purges !== null
+    ? `${version}/${revision}${edition}${question.key}` : null;
   const cacheKey = key && new Request(`${url.origin}/__transit_question_cache/v2/${key}`);
   const today = question.end && city && serviceToday(city.timezone);
   const closed = !!today && question.end < today;
@@ -510,7 +529,9 @@ async function answerQuestion(request, env, ctx, publicCities, visitorIp, deadli
     }
     if (question.map && !Array.isArray(json.state)) return lastGood(env, key);
     settled = registry || response.headers.get(PENDING_DAYS_HEADER) === "0";
-    matchesCatalog = response.headers.get(VERSION_HEADER) === version && reportedRevision === revision;
+    const receiptRevision = question.start && catalog?.record_receipts_revision;
+    matchesCatalog = response.headers.get(VERSION_HEADER) === version && reportedRevision === revision &&
+      (!receiptRevision || response.headers.get(RECEIPTS_HEADER) === receiptRevision);
   } catch {
     return lastGood(env, key);
   }
