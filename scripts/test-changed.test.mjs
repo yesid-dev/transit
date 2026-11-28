@@ -124,7 +124,7 @@ test('changed Vitest arguments preserve existing worker limits without duplicate
     assert.equal(changedUnitArgs('vitest run', 'abc').filter(arg => arg.startsWith('--maxWorkers')).length, 1);
 });
 
-test('Transit generated schemas and direct proxy imports select their real web consumer', () => {
+test('Transit generated schemas and proxy changes select web tests', () => {
 	const packages = ['apps/web', 'apps/data-proxy'].map(path => ({
 		path, ...JSON.parse(readFileSync(new URL(`../${path}/package.json`, import.meta.url), 'utf8')),
 	}));
@@ -132,7 +132,7 @@ test('Transit generated schemas and direct proxy imports select their real web c
 		const selected = selectUnits([path], packages, false, config.generatedInputs, config.consumerInputs);
 		assert.equal(selected.find(pkg => pkg.path === 'apps/web')?.fullTest, true, path);
 	}
-	const shared = selectUnits(['apps/data-proxy/src/snapshot-response.js'], packages, false, config.generatedInputs, config.consumerInputs);
+	const shared = selectUnits(['apps/data-proxy/src/questions.js'], packages, false, config.generatedInputs, config.consumerInputs);
 	assert.deepEqual(shared.map(pkg => pkg.path).sort(), ['apps/data-proxy', 'apps/web']);
 	assert.equal(shared.find(pkg => pkg.path === 'apps/web').fullTest, undefined);
 });

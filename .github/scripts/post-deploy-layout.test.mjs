@@ -8,7 +8,7 @@ import { report, verifyDeployedSha, verifySitePolicy } from "./post-deploy-layou
 test("post-deploy policy verifies both hosts and checks analytics without sending an event", async () => {
   const canonical = "https://transit.yesid.dev";
   const alias = "https://transit1.yesid.dev";
-  const check = ({ relay = 404, extraHtml = "", aliasHeader = "noindex, nofollow", aliasSitemap = false } = {}) =>
+  const check = ({ canonicalRelay = 400, aliasRelay = 404, extraHtml = "", aliasHeader = "noindex, nofollow", aliasSitemap = false } = {}) =>
     verifySitePolicy(async (url, options) => {
       const { origin, pathname, search } = new URL(url);
       assert.equal(options.redirect, "error");
@@ -30,13 +30,14 @@ test("post-deploy policy verifies both hosts and checks analytics without sendin
       if (pathname === "/sitemap.xml") {
         return new Response(indexable || aliasSitemap ? `<urlset><loc>${canonical}/</loc></urlset>` : "<urlset/>");
       }
-      assert.equal(url, alias + "/relay/e");
+      assert.equal(pathname, "/relay/e");
       assert.equal(options.method, "POST");
       assert.deepEqual(JSON.parse(options.body), {});
-      return new Response(null, { status: relay });
+      return new Response(null, { status: indexable ? canonicalRelay : aliasRelay });
     });
   await check();
-  await assert.rejects(check({ relay: 400 }), /disabled transit1 analytics relay/);
+  await assert.rejects(check({ canonicalRelay: 404 }), /transit\.yesid\.dev to return 400/);
+  await assert.rejects(check({ aliasRelay: 400 }), /transit1\.yesid\.dev to return 404/);
   for (const src of ["https://static.cloudflareinsights.com/beacon.min.js", "/cdn-cgi/rum"]) {
     await assert.rejects(check({ extraHtml: `<script src="${src}"></script>` }), /Cloudflare Web Analytics beacon/);
   }

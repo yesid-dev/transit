@@ -88,13 +88,15 @@ export async function verifySitePolicy(fetcher = fetch) {
   }
 
   // An empty object cannot pass the relay's event schema or reach Plausible.
-  const relay = await request(WEB_ORIGIN, "/relay/e", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: "{}",
-  });
-  if (relay.status !== 404)
-    throw new Error(`Expected disabled transit1 analytics relay to return 404, got ${relay.status}`);
+  for (const [origin, expected] of [[CANONICAL_ORIGIN, 400], [WEB_ORIGIN, 404]]) {
+    const relay = await request(origin, "/relay/e", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    if (relay.status !== expected)
+      throw new Error(`Expected analytics relay on ${origin} to return ${expected}, got ${relay.status}`);
+  }
 }
 
 export function report(

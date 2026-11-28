@@ -31,7 +31,7 @@ simple = { limit = 60, period = 60 }
 [vars]
 PUBLIC_SITE_ORIGIN = "https://transit.yesid.dev"
 PUBLIC_INDEXING = "true"
-PUBLIC_PLAUSIBLE_DOMAIN = ""
+PUBLIC_PLAUSIBLE_DOMAIN = "transit.yesid.dev"
 PUBLIC_CF_BEACON_TOKEN = ""
 PUBLIC_VITALS_ENABLED = ""
 # Default-provider SEO identity when the selected city is unavailable.

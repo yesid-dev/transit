@@ -117,6 +117,19 @@ def test_deploy_workflow_runs_worker_tests_then_wrangler_action() -> None:
     )
 
 
+def test_basemap_refresh_runs_without_legacy_storage() -> None:
+    path = REPO_ROOT / ".github" / "workflows" / "refresh-basemap.yml"
+    source = path.read_text(encoding="utf-8")
+    workflow = yaml.safe_load(source)
+
+    assert _workflow_triggers(workflow)["schedule"]
+    assert "copy_current" not in _workflow_triggers(workflow)["workflow_dispatch"]["inputs"]
+    assert "transit-snapshots" not in source
+    assert "aws s3api put-object" in source
+    assert "--bucket transit-clean" in source
+    assert "aws s3api get-object" in source
+
+
 def test_legacy_publish_and_web_do_not_share_snapshot_configuration() -> None:
     publish_env = yaml.safe_load(PUBLISH_WORKFLOW.read_text(encoding="utf-8"))["jobs"]["publish"][
         "env"
