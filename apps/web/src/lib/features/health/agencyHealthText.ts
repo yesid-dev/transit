@@ -432,6 +432,8 @@ export function vehicleReportRows(answer: ScorecardAnswer, locale: Locale) {
 				state === 'measured' && value != null
 					? recordPercent(value, locale)
 					: publishStateText(recordStateFor(state), locale),
+			// A share that is a state reads as a state (its mark and its word), not as a figure.
+			state: state === 'measured' && value != null ? null : recordStateFor(state),
 		};
 	});
 	const reporting = number(object(counts.position).reporting_us);
@@ -482,6 +484,8 @@ export function predictionReadings(answer: ScorecardAnswer, locale: Locale) {
 					? recordPercent(share, locale)
 					: publishStateText(recordStateFor(state), locale),
 			share: state === 'measured' ? share : null,
+			// The reading that is a state reads as a state (its mark and its word), not as a figure.
+			state: state === 'measured' && share != null ? null : recordStateFor(state),
 			checked: tally(sample, locale),
 		};
 	});

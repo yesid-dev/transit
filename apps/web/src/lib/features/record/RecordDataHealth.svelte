@@ -69,6 +69,7 @@
 	import RecordPending from './RecordPending.svelte';
 	import ScreenTitle from './ScreenTitle.svelte';
 	import StateMark from './StateMark.svelte';
+	import type { RecordState } from './recordStates.ts';
 	import { recordSectionLinks } from './recordLinks.ts';
 	import { choose, lastGoodNote, recordConnection, tally } from './recordText.ts';
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
@@ -304,8 +305,13 @@
 	{:else if row.state === 'unavailable'}{publishStateText(row.state, locale)}
 	{:else}<StateMark state={row.state} {locale} />{/if}
 {/snippet}
-{#snippet shareCell(row: RecordTableRow & { share: string })}{row.share}{/snippet}
-{#snippet rightCell(row: RecordTableRow & { right: string })}{row.right}{/snippet}
+<!-- A figure in the figure font; a reading that is a state, as its mark and its word. -->
+{#snippet shareCell(
+	row: RecordTableRow & { share: string; state: RecordState | null },
+)}{#if row.state}<StateMark state={row.state} {locale} />{:else}{row.share}{/if}{/snippet}
+{#snippet rightCell(
+	row: RecordTableRow & { right: string; state: RecordState | null },
+)}{#if row.state}<StateMark state={row.state} {locale} />{:else}{row.right}{/if}{/snippet}
 <!-- A feed the agency does not publish reads as its state, not as a figure. -->
 {#snippet answeredCell(
 	row: RecordTableRow & { answered: string },

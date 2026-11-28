@@ -483,7 +483,9 @@ for (const width of [390, 1024, 1440]) {
 				await expect(table.getByRole('cell', { name: state, exact: true }).first()).toBeAttached();
 			}
 			await expect(main.getByRole('link', { name: /CSV/ })).toHaveCount(0);
-			// Download offers the scorecard's five measure CSVs for the same dates.
+			// Download offers the scorecard's five measure CSVs for the same dates. Before hydration
+			// the button submits to the Download page, so wait for the window it opens in place.
+			await expect(page.locator('html[data-hydrated]')).toBeAttached();
 			await main
 				.getByRole('button', { name: fr ? 'Télécharger' : 'Download', exact: true })
 				.click();

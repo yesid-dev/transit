@@ -411,6 +411,7 @@ describe('the agency scorecard in plain words', () => {
 		const readings = predictionReadings(predictions, 'en');
 		expect(readings.sentence).toBeNull();
 		expect(readings.rows[0].right).toBe('Too few to judge');
+		expect(readings.rows[0].state).toBe('too_few_to_judge');
 	});
 
 	it('reads live trip coverage with both counts', () => {
@@ -555,6 +556,7 @@ describe('the agency scorecard in plain words', () => {
 			id: 'occupancy',
 			label: 'Occupation du véhicule',
 			share: '99,9\u00a0%',
+			state: null,
 		});
 		expect(spaces(sample)).toBe(spaces('72\u202f598\u00a0h de données des véhicules, 7 jours'));
 	});

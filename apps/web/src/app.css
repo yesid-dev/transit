@@ -120,6 +120,8 @@ html {
 }
 
 @theme inline {
+	/* `font-sans` is the body font, not Tailwind's system stack: words read in Inter everywhere. */
+	--font-sans: var(--font-body);
 	--color-dataviz-status-early: var(--dataviz-status-early);
 	--color-dataviz-status-on-time: var(--dataviz-status-on-time);
 	--color-dataviz-status-late: var(--dataviz-status-late);
