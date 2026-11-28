@@ -116,7 +116,8 @@
 			if (mode === 'live') target.searchParams.delete('mapLayer');
 			else target.searchParams.set('mapLayer', 'stops');
 		}
-		void navigate(target, !frame.usesFrameRecord && !frame.map);
+		// The mounted map reads its layers and Record answers from the displayed URL.
+		void navigate(target, frame.map || !frame.usesFrameRecord);
 	}
 
 	function selectPeriod(period: NonNullable<typeof frame.period>) {

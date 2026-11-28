@@ -13,7 +13,7 @@
 		mapSourceCreditContext,
 	} from '#lib/site/mapRecordSourceDate.ts';
 	import { page } from '$app/state';
-	import { ChevronToggle, SegmentedChoice, Stamp } from '@yesid/ui/brand';
+	import { ChevronToggle, SegmentedChoice, Stamp, StatusDot } from '@yesid/ui/brand';
 	import { MapFrame } from '@yesid/ui/map';
 	import { Tabs, TabsContent, TabsList, TabsTrigger } from '@yesid/ui/tabs';
 	import type { SurfaceRailContext } from '@yesid/ui/layout';
@@ -870,6 +870,15 @@
 			? tickingLiveStamp(new Date(liveTime.generatedUtc), locale, { label: liveStampLabel })
 			: { kind: 'live' as const, label: liveStampLabel, late: presentation.stamp.isStale },
 	);
+	const desktopStampText = $derived.by(() => {
+		if (!('updatedAt' in liveStampProps) || !liveStampProps.updatedAt || !liveStampProps.agoLabel)
+			return liveStampProps.label;
+		const age = Math.max(
+			0,
+			Math.floor((clock.serverNow - liveStampProps.updatedAt.getTime()) / 1000),
+		);
+		return liveStampProps.agoLabel(age);
+	});
 
 	let mapFiltersOpen = $state(false);
 	let reportCamera = $state.raw<MapReportCamera | null>(null);
@@ -1638,15 +1647,29 @@
 {#snippet liveStampContent()}
 	<span
 		class="inline-flex min-w-0"
+		class:map-stamp-chip-wrap={wide}
 		data-slot="freshness-stamp"
 		data-form="live"
 		data-age-seconds={liveTime.ageSeconds ?? undefined}
 		data-stale={presentation.stamp.isStale}
-		title={liveStampLabel}
+		title={wide ? desktopStampText : liveStampLabel}
 	>
-		<time class="min-w-0 whitespace-normal" datetime={liveTime.generatedUtc ?? undefined}>
-			<Stamp {...liveStampProps} />
-		</time>
+		{#if wide}
+			<time
+				class="map-stamp-chip"
+				data-slot="stamp"
+				data-kind="live"
+				data-late={presentation.stamp.isStale}
+				datetime={liveTime.generatedUtc ?? undefined}
+			>
+				<StatusDot color={presentation.stamp.isStale ? 'caution' : 'green'} aria-hidden="true" />
+				<span class="map-stamp-label">{desktopStampText}</span>
+			</time>
+		{:else}
+			<time class="min-w-0 whitespace-normal" datetime={liveTime.generatedUtc ?? undefined}>
+				<Stamp {...liveStampProps} />
+			</time>
+		{/if}
 	</span>
 {/snippet}
 
@@ -2219,6 +2242,29 @@
 		gap: var(--spacing);
 		min-width: 0;
 		font-variant-numeric: tabular-nums;
+	}
+	.map-stamp-chip-wrap {
+		flex: 1 1 0;
+	}
+	.map-stamp-chip {
+		display: flex;
+		align-items: center;
+		gap: 0.5em;
+		inline-size: 100%;
+		min-inline-size: 0;
+		min-block-size: var(--size-tap-min);
+		padding-inline: 0.5em;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-sm);
+		background: var(--muted);
+		color: var(--muted-foreground);
+		font-size: var(--text-caption);
+	}
+	.map-stamp-label {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		text-box: trim-both cap alphabetic;
 	}
 	.map-camera-actions {
 		position: absolute;
