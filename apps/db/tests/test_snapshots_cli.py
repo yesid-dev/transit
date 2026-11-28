@@ -123,7 +123,7 @@ def test_publish_all_cmd_loops_every_active_provider(monkeypatch):
     result = CliRunner().invoke(cli.app, ["publish-all", "--tier", "static"])
 
     assert result.exit_code == 0, result.output
-    assert calls == ["octranspo", "stm"]
+    assert calls == ["octranspo", "stm", "sto"]
     assert "manifest.json" in result.output
 
 
