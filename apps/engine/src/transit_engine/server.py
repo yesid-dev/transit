@@ -8,6 +8,7 @@ import re
 import sys
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
+from hashlib import sha256
 from hmac import compare_digest
 from pathlib import Path
 from time import monotonic
@@ -16,7 +17,7 @@ from urllib.parse import parse_qs
 from uuid import uuid4
 
 import uvicorn
-from uvicorn._types import ASGIReceiveCallable, ASGISendCallable, HTTPScope, Scope
+from uvicorn._types import ASGIReceiveCallable, ASGISendCallable, ASGISendEvent, HTTPScope, Scope
 
 from transit_engine.cancellation import QueryCancellation, check_query, current_query
 from transit_engine.cities import (
@@ -388,17 +389,35 @@ class Engine:
         if (
             self._cities is None
             or stamp != self._mirror_stamp
-            or (stamp is None and monotonic() >= self._cities_refresh_at)
+            or monotonic() >= self._cities_refresh_at
         ):
             catalog = city_catalog()
             for provider in catalog["providers"]:
                 provider["record_through"] = self.store.record_through(provider["id"])
+                if not self.store.s3_endpoint:
+                    provider["record_receipts"] = self.store.record_receipts(provider["id"])
+            if not self.store.s3_endpoint:
+                receipts = {row["id"]: row["record_receipts"] for row in catalog["providers"]}
+                catalog["record_receipts_revision"] = sha256(
+                    json.dumps(receipts, sort_keys=True).encode()
+                ).hexdigest()
             catalog["cleaning_version"] = self.store.cleaning_version
             self._cities = catalog
             self._mirror_stamp = stamp
-            # Direct stores without a mirror publisher refresh on the catalog's open TTL.
+            # A repaired receipt can be replaced without the scheduled mirror touching its stamp.
             self._cities_refresh_at = monotonic() + 30
         return self._cities
+
+    def _published_receipts_revision(self) -> str | None:
+        if self._cities is None or self.store.s3_endpoint:
+            return None
+        try:
+            stamp = self.store.mirror_stamp().stat().st_mtime_ns
+        except FileNotFoundError:
+            stamp = None
+        if stamp != self._mirror_stamp:
+            return None
+        return cast(str, self._cities["record_receipts_revision"])
 
     async def __call__(
         self, scope: Scope, receive: ASGIReceiveCallable, send: ASGISendCallable
@@ -413,11 +432,25 @@ class Engine:
         if scope["method"] != "GET":
             await respond(send, 405, {"message": "use GET"})
             return
+        if scope["path"] in {"/measure", "/ranking", "/data-health"}:
+            revision = self._published_receipts_revision()
+        else:
+            revision = None
+
+        async def send_answer(message: ASGISendEvent) -> None:
+            if (message["type"] == "http.response.start" and revision is not None
+                and revision == self._published_receipts_revision()):
+                message["headers"] = [
+                    *message.get("headers", []),
+                    (b"x-transit-record-receipts", revision.encode("ascii")),
+                ]
+            await send(message)
+
         if scope["path"] in SCHEDULE_ROUTES | {"/measure", "/ranking", "/data-health", "/cities"}:
             cancellation = QueryCancellation()
             token = current_query.set(cancellation)
             try:
-                request = asyncio.create_task(self._get(scope, send))
+                request = asyncio.create_task(self._get(scope, send_answer if revision else send))
             finally:
                 current_query.reset(token)
             gone = asyncio.create_task(disconnected(receive))

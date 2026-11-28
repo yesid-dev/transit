@@ -815,7 +815,8 @@ def methods() -> list[dict[str, Any]]:
 
 
 def _cuts(
-    question: Question, hour_sql: str | None, *, departure_sql: str = _DEPARTURE_SECONDS
+    question: Question, hour_sql: str | None, *, departure_sql: str = _DEPARTURE_SECONDS,
+    stop_sql: str | None = "stop_id",
 ) -> tuple[str, list[object]]:
     filters = []
     parameters: list[object] = []
@@ -827,7 +828,7 @@ def _cuts(
         expression = {
             "line": "route_id",
             "direction": "direction_id",
-            "stop": "stop_id",
+            "stop": stop_sql,
             "departure": departure_sql,
             "hour": hour_sql,
             "from_stop": "from_stop",
@@ -2470,7 +2471,10 @@ def _waiting_rows(
     version: str,
     group: EntityKind | None,
 ) -> dict[EntityKey, Batch]:
-    scope, scope_params = _cuts(replace(question, hour=None, departure=None), None)
+    trip_cut, trip_cut_params = _cuts(
+        replace(question, hour=None, departure=None), None, stop_sql=None
+    )
+    stop_cut = "AND s.stop_id = ?" if question.stop is not None else ""
     cut, cut_params = _cuts(question, "local_hour")
     window = [question.city, version, question.start, question.end]
     entity = _entity_sql(group, question.group, "local_hour")
@@ -2609,13 +2613,12 @@ def _waiting_rows(
                     FROM read_parquet(?, hive_partitioning = false)
                     WHERE provider = ? AND cleaning_version = ?
                         AND service_date BETWEEN ? AND ? AND route_id IS NOT NULL
-                        {trip_type}
+                        AND ({trip_cut}) {trip_type}
                 ) t
                     USING (provider, cleaning_version, service_date, trip_id)
                 WHERE s.provider = ? AND s.cleaning_version = ?
-                    AND s.service_date BETWEEN ? AND ?
+                    AND s.service_date BETWEEN ? AND ? {stop_cut}
             )
-            WHERE {scope}
         ), scheduled_periods AS NOT MATERIALIZED (
             SELECT service_date, trip_order, stop_id, stop_sequence, route_id, direction_id,
                 scheduled_start_utc, route_has_live_data,
@@ -2747,9 +2750,10 @@ def _waiting_rows(
             paths[STOP_EVENTS],
             paths[TRIP_DAYS],
             *window,
+            *trip_cut_params,
             *trip_type_params,
             *window,
-            *scope_params,
+            *([question.stop] if stop_cut else []),
             paths[FEED_POLLS],
             *window,
             *schedule_cut_params,
@@ -4641,7 +4645,8 @@ def read_window(
     window = ReadWindow({table: [] for table in tables}, batch_days=batch_days)
     uses_poll_coverage = FEED_POLLS in tables and family.query is not None
     cacheable = (
-        store.partial_results is not None and store.s3_endpoint is None and group is None
+        store.partial_results is not None and store.s3_endpoint is None
+        and (group is None or (family.id == _WAITING_ID and group == "line"))
         and _partial_scope(question, family)
     )
     if (uses_poll_coverage or cacheable) and receipts is None:

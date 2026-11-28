@@ -1,50 +1,20 @@
-import { getRecordAnswer, type RecordQuery, type EnginePeriod } from './engine.ts';
+import { getRecordAnswer, type EnginePeriod } from './engine.ts';
 import type { DateWindow } from '#lib/v1/history/window.ts';
-import { alertDetailsAllowed } from '#lib/features/alerts/alertDetailsAllowed.ts';
+import {
+	lineDirectionalFrequency,
+	lineRecordQueries,
+	lineRecordQuery,
+	lineScheduleQueries,
+	lineScreenQuery,
+	type LineDirection,
+	type LineSection,
+} from './lineQuestions.ts';
 
-const record = {
-	punctuality: { measure: 'punctuality' },
-	daily: { measure: 'on_time', group: 'day' },
-	hourly: { measure: 'late', group: 'weekday_hour' },
-	directions: { measure: 'punctuality', group: 'direction' },
-	stops: { measure: 'punctuality', group: 'stop' },
-	waiting: { measure: 'waiting_and_gaps' },
-	offered: { measure: 'scheduled_frequency', group: 'hour' },
-	delivery: { measure: 'trips_run', group: 'departure' },
-	late: { measure: 'late', kind: 'departure', limit: '8' },
-	crowding: { measure: 'crowding' },
-	alerts: { measure: 'alert_counts' },
-} as const;
-
-const schedule = {
-	frequency: { measure: 'scheduled_frequency' },
-	boundaries: { measure: 'service_delivered', group: 'day_type' },
-} as const;
-
-export const lineRecordQueries = { ...record, ...schedule };
-export type LineSection = keyof typeof lineRecordQueries;
-export type LineDirection = '0' | '1' | null;
+export { lineRecordQueries, lineRecordQuery, type LineDirection, type LineSection };
 
 export function lineDirection(params: URLSearchParams): LineDirection {
 	const direction = params.get('direction');
 	return direction === '0' || direction === '1' ? direction : null;
-}
-
-export function lineRecordQuery(
-	section: LineSection,
-	line: string,
-	direction: LineDirection,
-): RecordQuery {
-	const parameters = lineRecordQueries[section];
-	return {
-		path: 'kind' in parameters ? '/ranking' : '/measure',
-		parameters: {
-			...parameters,
-			line,
-			// The comparison always shows both directions. Alerts have only a line cut.
-			...(direction && section !== 'alerts' && section !== 'directions' ? { direction } : {}),
-		},
-	};
 }
 
 export function loadLineRecord(
@@ -58,18 +28,11 @@ export function loadLineRecord(
 ) {
 	const scope = { ...period, city, ...(visitorIp ? { visitorIp } : {}) };
 	const sections = (
-		scheduleOnly ? Object.keys(schedule) : Object.keys(lineRecordQueries)
+		scheduleOnly ? Object.keys(lineScheduleQueries) : Object.keys(lineRecordQueries)
 	) as LineSection[];
 	const include = (section: string) => !only || only.has(section);
-	const ask = (section: LineSection) => {
-		const query = lineRecordQuery(section, line, direction);
-		return getRecordAnswer(
-			section === 'alerts' && alertDetailsAllowed(period)
-				? { ...query, parameters: { ...query.parameters, alert_details: '1' } }
-				: query,
-			scope,
-		);
-	};
+	const ask = (section: LineSection) =>
+		getRecordAnswer(lineScreenQuery(section, line, direction, period), scope);
 	// The answer at the top of the screen reaches the engine first.
 	const punctuality =
 		sections.includes('punctuality') && include('punctuality')
@@ -88,13 +51,7 @@ export function loadLineRecord(
 		direction,
 		directionalFrequency:
 			!direction && include('directionalFrequency')
-				? getRecordAnswer(
-						{
-							path: '/measure',
-							parameters: { ...schedule.frequency, line, group: 'direction' },
-						},
-						scope,
-					)
+				? getRecordAnswer(lineDirectionalFrequency(line), scope)
 				: null,
 		network,
 		networkDaily:

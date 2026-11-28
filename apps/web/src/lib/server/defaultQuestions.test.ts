@@ -14,7 +14,12 @@ import {
 	warmQuestions,
 	warmUntilAnswered,
 } from '../../../scripts/warm-default-views.ts';
-import { defaultCityQuestions, defaultPeriod, sharedDefaultQuestion } from './defaultQuestions.ts';
+import {
+	defaultCityQuestions,
+	defaultPeriod,
+	extendedCityQuestions,
+	sharedDefaultQuestion,
+} from './defaultQuestions.ts';
 import { frameClock, frameHref, presetPeriod } from '#lib/site/frameState.ts';
 import { getScheduleEdition } from './engine.ts';
 import { GET as mapRecord } from '../../routes/api/map-record/+server.ts';
@@ -165,6 +170,67 @@ it('warms the same ranges and questions overnight and in the afternoon on the sa
 			.find(({ pathname }) => pathname === '/v2/fixture/data-health')
 			?.searchParams.get('to'),
 	).toBe('2026-11-23');
+});
+
+it('plans every published preset, ranking measure and map reading using the rider question keys', () => {
+	const city = {
+		...providers[0],
+		record_through: '2026-11-27',
+		lines_without_live_data: [{ route_ids: ['B'], route_types: [] }],
+	};
+	const clock = frameClock(city, new Date('2026-11-29T10:00:00Z'));
+	const plan = extendedCityQuestions(city, clock, [{ id: 'A' }, { id: 'B' }, { id: 'A' }]);
+	const screens = plan.screens.map((url) => new URL(url));
+	const lines = plan.lines.map((url) => new URL(url));
+	const ranges = [
+		['2026-11-21', '2026-11-27'],
+		['2026-11-27', '2026-11-27'],
+		['2026-10-31', '2026-11-27'],
+		['2026-11-01', '2026-11-27'],
+		['2026-10-13', '2026-10-31'],
+	];
+	for (const [from, to] of ranges) {
+		for (const [measure, group] of [
+			['excess_wait_time', 'line_stop'],
+			['clear_run_time_lost', 'segment'],
+		]) {
+			expect(
+				screens.some(
+					({ searchParams: p }) =>
+						p.get('measure') === measure &&
+						p.get('group') === group &&
+						p.get('view') === 'map' &&
+						p.get('from') === from &&
+						p.get('to') === to,
+				),
+			).toBe(true);
+		}
+		expect(
+			screens.filter(
+				({ pathname, searchParams: p }) =>
+					pathname.endsWith('/ranking') &&
+					p.get('limit') === '500' &&
+					p.get('from') === from &&
+					p.get('to') === to,
+			),
+		).toHaveLength(16);
+	}
+	expect(plan.lines).toHaveLength(5 * (14 + 3));
+	expect(
+		lines
+			.filter(({ searchParams: p }) => p.get('line') === 'B')
+			.every(({ searchParams: p }) =>
+				['scheduled_frequency', 'service_delivered'].includes(p.get('measure') ?? ''),
+			),
+	).toBe(true);
+	expect(
+		lines.some(
+			({ searchParams: p }) =>
+				p.get('line') === 'A' &&
+				p.get('measure') === 'alert_counts' &&
+				p.get('alert_details') === '1',
+		),
+	).toBe(true);
 });
 
 it.each([

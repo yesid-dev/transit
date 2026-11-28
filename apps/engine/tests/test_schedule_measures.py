@@ -83,6 +83,46 @@ def test_waiting_at_a_stop_groups_lines_without_mixing_their_intervals(tmp_path:
     assert unsupported["stop"] == []
 
 
+def test_excess_wait_ranking_reuses_days_and_reconciles_the_network_reference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    trips = (
+        *(_trip("A", i, i * 5, 120 if i % 2 else 0) for i in range(32)),
+        *(_trip("B", i, 1 + i * 6) for i in range(32)),
+        *(_trip("C", i, i * 20) for i in range(8)),
+    )
+    store = _build_store(tmp_path, 9, {THURSDAY: trips, FRIDAY: trips}, {
+        THURSDAY: _polls(0, 14400), FRIDAY: _polls(0, 14400),
+    })
+    cache = PartialResults()
+    cached = replace(store, partial_results=cache)
+    read_or_compute = cache.read_or_compute
+    computed = 0
+
+    def counted(key: tuple[str | None, ...], compute: Any) -> Any:
+        def miss() -> Any:
+            nonlocal computed
+            computed += 1
+            return compute()
+
+        return read_or_compute(key, miss)
+
+    monkeypatch.setattr(cache, "read_or_compute", counted)
+    options = {"measure": "excess_wait_time", "class": "all", "limit": "1"}
+    rank_first = _json(cached, **{**options, "to": str(THURSDAY)})
+    rank_both = _json(cached, **options)
+    assert computed == 2
+    assert len(rank_both["rows"]) == 1
+    for rank, end in [(rank_first, THURSDAY), (rank_both, FRIDAY)]:
+        network = query(store, measure="excess_wait_time", end=end)
+        reference = rank["reference"]
+        assert reference["state"] == network["state"]
+        assert reference["value"] == pytest.approx(network["value"])
+        for answer in (reference, network):
+            answer["evidence"].pop("query_ms")
+        assert reference["evidence"] == network["evidence"]
+
+
 def test_waiting_and_rankings_require_sustained_service(tmp_path: Path) -> None:
     trips = (
         *(_trip("S", i, minute) for i, minute in enumerate((57, 60, 62, 65))),

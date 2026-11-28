@@ -3,7 +3,7 @@ import os
 import re
 from dataclasses import dataclass
 from datetime import date
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 from pathlib import Path
 from stat import S_ISREG
 from typing import Self
@@ -115,6 +115,28 @@ class Store:
 
     def mirror_stamp(self) -> Path:
         return Path(self.root) / f".record-v{self.cleaning_version}"
+
+    def record_receipts(self, city: str) -> dict[str, str]:
+        """Identify the published facts by date, including editions used as fallbacks."""
+        if not CITY.fullmatch(city):
+            raise ValueError("Invalid city")
+        editions: dict[str, list[str]] = {}
+        for marker in sorted((Path(self.root) / city).glob("*/v*/manifest.json")):
+            day = marker.parent.parent.name
+            version = marker.parent.name[1:]
+            if not version.isdigit() or not 1 <= int(version) <= self.cleaning_version:
+                continue
+            try:
+                if date.fromisoformat(day).isoformat() != day:
+                    continue
+                payload = marker.read_bytes()
+            except (ValueError, FileNotFoundError, IsADirectoryError):
+                continue
+            editions.setdefault(day, []).append(f"{version}:{sha256(payload).hexdigest()}")
+        return {
+            day: sha256("\n".join(receipts).encode()).hexdigest()
+            for day, receipts in sorted(editions.items())
+        }
 
     def record_through(self, city: str) -> str | None:
         """Find the last complete date. Earlier gaps do not shorten the record."""

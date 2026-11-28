@@ -19,6 +19,10 @@ try {
       constructor(...args) { super(...(args.length ? args : ['2026-11-27T12:00:00Z'])); }
     };
     globalThis.fetch = async (url) => {
+      const path = new URL(url).pathname;
+      if (path === '/v2/first/schedule-index' || path === '/v2/second/schedule-index') {
+        return Response.json({ schedule: { routes: [{ id: 'A', type: 3 }] } });
+      }
       if (String(url) !== 'https://data.yesid.dev/v2/cities') {
         throw new Error('Unexpected request in the archive smoke test');
       }
@@ -44,6 +48,18 @@ try {
   }
   assert.ok(defaults.every((index) => index >= 0), 'both default periods are present');
   assert.ok(followUps.every((index) => index > Math.max(...defaults)), 'both defaults run first');
+
+  const extended = execFileSync(bun, ['--no-install', '--preload', stub, runner, '--dry-run', '--extended'], {
+    cwd: release, encoding: 'utf8',
+  }).trim().split('\n').map((url) => new URL(url));
+  assert.equal(new Set(extended.map(String)).size, extended.length);
+  for (const city of ['first', 'second']) {
+    const questions = extended.filter(({ pathname }) => pathname.startsWith(`/v2/${city}/`));
+    assert.equal(questions.filter(({ searchParams: p }) =>
+      p.get('line') === 'A' && p.get('measure') === 'waiting_and_gaps').length, 5);
+    assert.equal(questions.filter(({ searchParams: p }) =>
+      p.get('view') === 'map' && p.get('measure') === 'clear_run_time_lost').length, 5);
+  }
 } finally {
   rmSync(release, { recursive: true, force: true });
 }

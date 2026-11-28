@@ -1,0 +1,62 @@
+import { alertDetailsAllowed } from '#lib/features/alerts/alertDetailsAllowed.ts';
+import type { DateWindow } from '#lib/v1/history/window.ts';
+import type { RecordQuery } from './engineQuestion.ts';
+
+const record = {
+	punctuality: { measure: 'punctuality' },
+	daily: { measure: 'on_time', group: 'day' },
+	hourly: { measure: 'late', group: 'weekday_hour' },
+	directions: { measure: 'punctuality', group: 'direction' },
+	stops: { measure: 'punctuality', group: 'stop' },
+	waiting: { measure: 'waiting_and_gaps' },
+	offered: { measure: 'scheduled_frequency', group: 'hour' },
+	delivery: { measure: 'trips_run', group: 'departure' },
+	late: { measure: 'late', kind: 'departure', limit: '8' },
+	crowding: { measure: 'crowding' },
+	alerts: { measure: 'alert_counts' },
+} as const;
+
+export const lineScheduleQueries = {
+	frequency: { measure: 'scheduled_frequency' },
+	boundaries: { measure: 'service_delivered', group: 'day_type' },
+} as const;
+
+export const lineRecordQueries = { ...record, ...lineScheduleQueries };
+export type LineSection = keyof typeof lineRecordQueries;
+export type LineDirection = '0' | '1' | null;
+
+export function lineRecordQuery(
+	section: LineSection,
+	line: string,
+	direction: LineDirection,
+): RecordQuery {
+	const parameters = lineRecordQueries[section];
+	return {
+		path: 'kind' in parameters ? '/ranking' : '/measure',
+		parameters: {
+			...parameters,
+			line,
+			// The comparison always shows both directions. Alerts have only a line cut.
+			...(direction && section !== 'alerts' && section !== 'directions' ? { direction } : {}),
+		},
+	};
+}
+
+export function lineScreenQuery(
+	section: LineSection,
+	line: string,
+	direction: LineDirection,
+	period: DateWindow,
+) {
+	const query = lineRecordQuery(section, line, direction);
+	return section === 'alerts' && alertDetailsAllowed(period)
+		? { ...query, parameters: { ...query.parameters, alert_details: '1' } }
+		: query;
+}
+
+export function lineDirectionalFrequency(line: string): RecordQuery {
+	return {
+		path: '/measure',
+		parameters: { ...lineScheduleQueries.frequency, line, group: 'direction' },
+	};
+}

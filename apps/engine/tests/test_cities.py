@@ -208,3 +208,32 @@ def test_record_through_tracks_the_latest_complete_edition_after_a_mirror_copy(
     shutil.copyfile(original / "v9/feed_polls.parquet", city / "2026-11-27/v9/feed_polls.parquet")
     (tmp_path / ".record-v9").touch()
     assert anchors() == {"stm": "2026-11-27", "octranspo": None}
+
+
+def test_catalog_refreshes_a_republished_receipt_without_a_mirror_stamp_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = _build_store(tmp_path, cleaning_version=9)
+    store.mirror_stamp().touch()
+    app = Engine(store, concurrency=1, queue_size=0, queue_wait_ms=10)
+    tick = 0.0
+    monkeypatch.setattr("transit_engine.server.monotonic", lambda: tick)
+
+    def receipts() -> dict[str, str]:
+        status, _, body = asyncio.run(http(app, "/cities"))
+        assert status == 200
+        return next(row["record_receipts"] for row in json.loads(body)["providers"]
+                    if row["id"] == "stm")
+
+    initial = receipts()
+    assert len(initial) > 1
+    replaced = next(iter(initial))
+    receipt = tmp_path / "stm" / replaced / "v9" / "manifest.json"
+    manifest = json.loads(receipt.read_bytes())
+    manifest["source_date"] = "2026-11-18"
+    receipt.write_text(json.dumps(manifest), encoding="utf-8")
+    assert receipts() == initial
+    tick = 30.0
+    updated = receipts()
+    assert updated.keys() == initial.keys()
+    assert [day for day, digest in updated.items() if digest != initial[day]] == [replaced]

@@ -8,12 +8,15 @@ from bisect import bisect_right
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
+from functools import partial
+from itertools import batched
 from math import sqrt
 from time import perf_counter
 from typing import Any, NamedTuple
 
 import duckdb
 
+from transit_engine.cancellation import check_query
 from transit_engine.cities import service_query
 from transit_engine.clean_manifest import ALERTS, STOP_EVENTS, TRIP_DAYS
 from transit_engine.measures import (
@@ -29,6 +32,7 @@ from transit_engine.measures import (
     _VEHICLE_COMPLETION_IDS,
     _VEHICLES_ID,
     _WAITING_ID,
+    DAYS_PER_QUERY_BATCH,
     VEHICLE_RANKING_DEFAULT,
     Batch,
     EntityKey,
@@ -41,6 +45,7 @@ from transit_engine.measures import (
     Text,
     _coverage_evidence,
     _csv_columns,
+    _daily_partial,
     _info,
     _punctuality_evidence,
     _punctuality_values,
@@ -422,6 +427,12 @@ def _rank_batches(
             results = _vehicle_rows(
                 conn, family, batch, question, version, ranking.kind, include_network=True
             )
+        elif family.id == _WAITING_ID and window.partial_receipts:
+            results = _daily_partial(
+                store, window, family, question, window.included[offset],
+                f"ranking/{ranking.kind}/{question.measure}",
+                partial(family.query, conn, family, batch, question, version, ranking.kind),
+            )
         else:
             results = family.query(conn, family, batch, question, version, ranking.kind)
         window.record_vehicle_tracking(family, offset, results)
@@ -465,10 +476,17 @@ def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict
                 historical=historical, include_network=include_network,
             )
         if not by_vehicle:
-            for batch in window.batches():
-                _line_schedules(conn, batch[TRIP_DAYS], store, question, lines)
+            for paths in batched(window.paths[TRIP_DAYS], DAYS_PER_QUERY_BATCH):
+                check_query()
+                _line_schedules(conn, list(paths), store, question, lines)
 
     network = totals.pop((), Batch()) if include_network else None
+    if with_reference and family.id == _WAITING_ID and ranking.kind == "line":
+        # Trips and matched headways belong to one route. Sum the counts and weighted wait
+        # terms before class/limit filtering to obtain the same network comparison in one scan.
+        network = Batch()
+        for result in totals.values():
+            network.update(result)
     classes = {route: schedule.service_class for route, schedule in lines.items()}
     class_sizes: Counter[str] = Counter()
     frequent_class_sizes: Counter[str] = Counter()
