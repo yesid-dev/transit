@@ -308,7 +308,8 @@ it('describes closed families in plain words and keeps their measures', async ()
 		.getElementById('family-vehicles')!
 		.closest<HTMLElement>('.method-disclosure')!;
 	const more = family.closest('[aria-labelledby="more-methods"]');
-	expect(more?.previousElementSibling).toHaveAttribute('data-slot', 'page-section-boundary');
+	expect(more).toHaveAttribute('data-record-group');
+	expect(more?.previousElementSibling).toHaveAttribute('data-record-group');
 	const trigger = within(family).getByRole('button', {
 		description: 'The on-time, early, late and delay measures, counted for one vehicle.',
 	});
