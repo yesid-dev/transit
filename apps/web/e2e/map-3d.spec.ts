@@ -109,12 +109,12 @@ for (const provider of ['stm', 'octranspo']) {
 						const map = Reflect.get(window, '__transitMap') as CorridorCamera;
 						return !map.moving && map.loaded;
 					});
+					expect(
+						await page.evaluate(() =>
+							(Reflect.get(window, '__transitMap') as CorridorCamera).recordUpdates(),
+						),
+					).toBe(before);
 				}
-				expect(
-					await page.evaluate(() =>
-						(Reflect.get(window, '__transitMap') as CorridorCamera).recordUpdates(),
-					),
-				).toBe(before);
 				expect(requests).toHaveLength(requestCount);
 				if (!phone) {
 					await toggle.press('Enter');

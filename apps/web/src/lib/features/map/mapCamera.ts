@@ -84,19 +84,12 @@ export function exposeCameraProbe(instance: MapLibreMap): () => void {
 	const recordObjects = () => [
 		instance.getSource('record-map'),
 		instance.getLayer('record-map-measured'),
-		instance.getSource('record-map-extrusions'),
 		instance.getLayer('record-map-corridor-mesh'),
 		instance.getSource(RECORD_CORRIDOR_DETAIL_SOURCE),
 		instance.getLayer(RECORD_CORRIDOR_DETAIL_LAYER),
 	];
-	let objects = recordObjects();
+	let objects: ReturnType<typeof recordObjects> | undefined;
 	let recordUpdates = 0;
-	const observe = () => {
-		const next = recordObjects();
-		recordUpdates += next.filter((item, index) => item !== objects[index]).length;
-		objects = next;
-	};
-	instance.on('styledata', observe);
 	function recordMarks(kind: 'stops' | 'corridors') {
 		const id = kind === 'stops' ? 'record-map-stops' : 'record-map-measured';
 		const layer = instance.getLayer(id);
@@ -136,7 +129,10 @@ export function exposeCameraProbe(instance: MapLibreMap): () => void {
 		pitch: instance.getPitch(),
 		recordMarks,
 		recordUpdates: () => {
-			observe();
+			const previous = objects;
+			objects = recordObjects();
+			if (previous)
+				recordUpdates += objects.filter((item, index) => item !== previous[index]).length;
 			return recordUpdates;
 		},
 		zoomTo: (zoom: number, duration = 350) => instance.zoomTo(zoom, { duration }),
@@ -145,7 +141,6 @@ export function exposeCameraProbe(instance: MapLibreMap): () => void {
 	});
 	Object.defineProperty(window, '__transitMap', { configurable: true, get: inspectMap });
 	return () => {
-		instance.off('styledata', observe);
 		if (Object.getOwnPropertyDescriptor(window, '__transitMap')?.get === inspectMap)
 			Reflect.deleteProperty(window, '__transitMap');
 	};
