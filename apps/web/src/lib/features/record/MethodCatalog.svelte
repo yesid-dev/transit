@@ -190,7 +190,10 @@
 {/snippet}
 
 {#snippet archiveLink()}
-	<a class="method-link" href={localizeHref('/metrics/archive', locale, city)}>{copy.archive}</a>
+	<a
+		class="method-link inline-flex min-h-11 items-center"
+		href={localizeHref('/metrics/archive', locale, city)}>{copy.archive}</a
+	>
 {/snippet}
 
 {#snippet fieldList(
@@ -595,6 +598,7 @@
 	}
 
 	.method-content.article-body {
+		container-type: inline-size;
 		inline-size: calc(100% - var(--spacing));
 		max-width: calc(var(--measure-listing) - 2 * var(--space-card-gap) - var(--spacing));
 		margin-inline: auto;
