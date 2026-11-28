@@ -26,6 +26,6 @@
 	}
 </script>
 
-<div class="transit-article-header" use:headline={props.title}>
+<div class="transit-article-header transit-article-boundary" use:headline={props.title}>
 	<ArticleHeader {...props} {meta} />
 </div>

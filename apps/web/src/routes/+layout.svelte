@@ -521,7 +521,7 @@
 					</p>
 				{/snippet}
 				<SiteFooter
-					edge={seoPath === '/' ? 'hazard' : 'none'}
+					edge="hazard"
 					tagline={footerWords.tagline}
 					groups={footerGroups}
 					statusStart={legalRoute ? legalStatus : undefined}

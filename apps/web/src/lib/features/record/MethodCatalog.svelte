@@ -438,7 +438,7 @@
 		}}
 	>
 		{#snippet summary()}
-			<div class="method-header">
+			<div class="method-header transit-article-boundary">
 				<ArticleHeader
 					{title}
 					subtitle={copy.intro}

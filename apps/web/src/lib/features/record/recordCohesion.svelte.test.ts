@@ -4,10 +4,10 @@ import { expect, it } from 'vitest';
 import RecordCard from './RecordCard.svelte';
 import RecordCohesionHarness from './RecordCohesionHarness.svelte';
 
-it('reserves hand-drawn strokes for section boundaries and uses hairlines inside cards', () => {
+it('keeps the Record groups and the hairlines inside cards', () => {
 	const { container } = render(RecordCohesionHarness);
 	const page = container.querySelector('[data-record-screen]')!;
-	expect(page.querySelectorAll('[data-slot="page-section-boundary"]')).toHaveLength(2);
+	expect(page.querySelectorAll(':scope > [data-record-group]')).toHaveLength(3);
 	expect(page.lastElementChild).toHaveAttribute('data-slot', 'page-section');
 	const link = screen.getByRole('link', { name: 'Network record' });
 	const card = link.closest('[data-slot="card"]')!;

@@ -1,18 +1,28 @@
+<script lang="ts" module>
+	export const recordSectionsContext = Symbol('record-sections');
+</script>
+
 <script lang="ts">
 	import { page } from '$app/state';
 	import { getLocale } from '#lib/i18n/index.ts';
-	import { PageSections, type PageSectionsProps } from '@yesid/ui/layout';
+	import type { PageSectionsProps } from '@yesid/ui/layout';
+	import { setContext } from 'svelte';
 
 	const locale = getLocale();
 	const address = $derived(page.url?.href);
 	const daily = $derived(/\/receipt\/?$/.test(page.url?.pathname ?? ''));
-	let { children, ...rest }: Omit<PageSectionsProps, 'divider' | 'stroke'> = $props();
+	let {
+		children,
+		class: className,
+		...rest
+	}: Omit<PageSectionsProps, 'divider' | 'stroke'> = $props();
+	setContext(recordSectionsContext, true);
 </script>
 
-<!-- Place once inside Surface. RecordGroup owns each logical section of the screen. -->
-<PageSections {...rest} divider="hand-drawn" stroke="continuous" data-record-screen>
+<!-- PageSections has no plain hairline option. RecordGroup owns the section edges here. -->
+<div {...rest} class={['page-sections', className]} data-slot="page-sections" data-record-screen>
 	{@render children()}
-</PageSections>
+</div>
 {#if address && !daily}
 	<p class="hidden print:block site-print-citation">
 		{locale === 'fr' ? 'Source\u00a0: Transit.' : 'Source: Transit.'}

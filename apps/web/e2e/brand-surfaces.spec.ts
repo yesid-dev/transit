@@ -95,17 +95,16 @@ test('Record listings keep the title, answer and results before the page edge', 
 	] as const) {
 		await page.goto(`${path}?provider=stm`);
 		const screen = page.getByRole('main').locator('[data-record-screen]');
-		const firstGroup = screen.locator('[data-page-section-edges]').first();
+		const groups = screen.locator('[data-record-group]');
+		const firstGroup = groups.first();
 		const heading = firstGroup.getByRole('heading', { level: 1, name: title, exact: true });
 		await expect(heading).toBeVisible();
-		const edge = screen.locator('[data-slot="page-section-boundary"]').first();
-		await expect(edge).toHaveAttribute('data-variant', 'hand-drawn');
-		await expect(edge).toHaveAttribute('data-stroke-segments', '1');
-		await expect(edge.locator('svg')).toBeVisible();
-		await expect(edge.locator('svg')).toHaveCSS('clip-path', 'none');
+		await expect(firstGroup).toHaveCSS('border-top-width', '0px');
+		await expect(groups.nth(1)).toHaveCSS('border-top-width', '1px');
+		await expect(groups.nth(1)).toHaveCSS('border-top-style', 'solid');
 		const order = await screen.evaluate((element) => {
 			const title = element.querySelector('h1')!;
-			const boundary = element.querySelector('[data-slot="page-section-boundary"]')!;
+			const [, nextSection] = element.querySelectorAll('[data-record-group]');
 			const answer = element.querySelector('[data-slot="screen-answer"]')!;
 			const precedes = (first: Element, second: Element) =>
 				Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -117,7 +116,7 @@ test('Record listings keep the title, answer and results before the page edge', 
 				section.contains(listing) &&
 				precedes(title, answer) &&
 				precedes(answer, listing) &&
-				precedes(listing, boundary)
+				precedes(listing, nextSection)
 			);
 		});
 		expect(order).toBe(true);

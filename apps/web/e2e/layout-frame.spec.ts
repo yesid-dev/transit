@@ -225,11 +225,15 @@ for (const locale of ['en', 'fr'] as const) {
 			for (const href of ['/', '/?frameMode=live', '/map']) {
 				await open(page, localizeHref(href, locale, city));
 				const footer = page.getByRole('contentinfo');
+				if (href !== '/map') {
+					await expect(footer.locator('[data-slot="footer-hazard-edge"]')).toBeVisible();
+				}
 				await expect(footer.locator('[data-slot="source-credit"]')).toHaveText(licences[locale]);
 				await expect(footer.locator('[data-slot="agency-disclaimer"]')).toHaveText(disclaimer);
 			}
 			await open(page, localizeHref('/privacy', locale, city));
 			const legal = page.getByTestId('footer');
+			await expect(legal.locator('[data-slot="footer-hazard-edge"]')).toBeVisible();
 			await expect(legal.getByText(taglines[locale], { exact: true })).toBeVisible();
 			await expect(legal.locator('[data-slot="agency-disclaimer"]')).toHaveText(disclaimer);
 			await expect(legal.locator('[data-slot="source-credit"]')).toHaveCount(0);

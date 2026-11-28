@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import config from '../../../kit.config.js';
 import { decideFreshnessReload, VERSION_POLL_INTERVAL_MS } from './appVersion';
 
 describe('decideFreshnessReload', () => {
@@ -47,9 +48,7 @@ describe('version poll cadence contract', () => {
 		expect(VERSION_POLL_INTERVAL_MS).toBeGreaterThan(0);
 	});
 
-	it('matches kit.version.pollInterval in kit.config.js', async () => {
-		const { default: config } = await import('../../../kit.config.js');
-
+	it('matches kit.version.pollInterval in kit.config.js', () => {
 		expect(config.version?.pollInterval).toBe(VERSION_POLL_INTERVAL_MS);
 	});
 });

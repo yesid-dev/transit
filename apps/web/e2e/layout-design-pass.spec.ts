@@ -565,29 +565,23 @@ for (const { screen, provider, locale, key, href } of designPassCases) {
 		if (cohesionScreens.has(screen)) {
 			const layout = page.locator('main [data-record-screen]');
 			await expect.soft(layout).toHaveCount(1);
-			const groups = layout.locator('[data-page-section-edges]');
-			// Read both counts in one pass, so a section group drawn meanwhile counts on both sides.
+			const groups = layout.locator('[data-record-group]');
 			await expect
 				.configure({ soft: true })
 				.poll(
 					() =>
-						layout.evaluate(
-							(root) =>
-								root.querySelectorAll('[data-slot="page-section-boundary"]').length -
-								root.querySelectorAll('[data-page-section-edges]').length,
+						groups.evaluateAll(
+							(sections) =>
+								sections.length > 0 &&
+								sections.every(
+									(section, index) =>
+										getComputedStyle(section).borderTopWidth === (index === 0 ? '0px' : '1px'),
+								),
 						),
 					{ message: 'one boundary between each pair of section groups' },
 				)
-				.toBe(-1);
+				.toBe(true);
 			await expect.soft(groups.last()).toHaveCSS('padding-bottom', '0px');
-			expect
-				.soft(
-					await layout
-						.locator('[data-page-section-edges], [data-slot="page-section-boundary"]')
-						.last()
-						.getAttribute('data-slot'),
-				)
-				.toBe('page-section');
 			await expect.soft(layout.locator('table .hand-drawn-line')).toHaveCount(0);
 			if (alerts)
 				await expect.soft(layout.locator('[data-slot="card"] [data-slot="card"]')).toHaveCount(0);

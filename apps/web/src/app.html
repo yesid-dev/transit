@@ -21,11 +21,14 @@
 			id="app-reload-notice"
 			data-version="%transit.appVersion%"
 			data-version-url="%sveltekit.assets%/_app/version.json"
-			class="fixed inset-x-3 bottom-3 z-[200] mx-auto max-w-sm rounded-md border border-border bg-background p-3 text-foreground shadow-lg"
+			class="fixed inset-x-[max(--spacing(3),env(safe-area-inset-left),env(safe-area-inset-right))] bottom-[max(--spacing(3),env(safe-area-inset-bottom))] z-[200] mx-auto max-w-[416px] flex-wrap items-center justify-center gap-3 rounded-md border border-border bg-background p-3 text-center text-small text-foreground shadow-lg max-[21rem]:flex-col [&:not([hidden])]:flex"
 			hidden
 		>
 			<span data-reload-message role="status"></span>
-			<button type="button" class="ml-2 min-h-11 rounded-md px-3 font-semibold underline">
+			<button
+				type="button"
+				class="inline-flex min-h-(--size-tap-min) max-w-full items-center justify-center rounded-lg border border-transparent bg-primary bg-clip-padding px-5 py-2.5 font-semibold text-primary-foreground hover:bg-primary-hover"
+			>
 				Reload
 			</button>
 		</aside>

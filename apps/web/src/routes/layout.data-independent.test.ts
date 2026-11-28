@@ -35,7 +35,7 @@ it.each(['en', 'fr'] as const)(
 				name: locale === 'en' ? 'Rankings and reports' : 'Classements et rapports',
 			}),
 		).toBeInTheDocument();
-		expect(footer.querySelector('[data-slot="footer-hazard-edge"]')).toBeNull();
+		expect(footer.querySelectorAll('[data-slot="footer-hazard-edge"]')).toHaveLength(1);
 		expect(footer.querySelector('[data-slot="footer-street-edge"]')).toBeNull();
 	},
 );

@@ -50,9 +50,9 @@
 
 		{#each document.sections as section, index (section.id)}
 			{#if index > 0}<Separator
-					variant="hand-drawn"
+					decorative
 					class="my-6 @max-[12rem]:my-4"
-					style="color: var(--page-boundary-color)"
+					style="background-color: var(--page-boundary-color)"
 				/>{/if}
 			<section class="legal-section grid gap-3" aria-labelledby={`legal-${section.id}`}>
 				<h2 id={`legal-${section.id}`}>{section.title}</h2>

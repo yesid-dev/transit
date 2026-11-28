@@ -74,10 +74,7 @@ for (const locale of ['en', 'fr'] as const) {
 		await expect(expand).toBeVisible();
 		const more = main.locator('[data-slot="page-section"]:has(#more-methods)');
 		await expect(more).toHaveCount(1);
-		await expect(more.locator('xpath=preceding-sibling::*[1]')).toHaveAttribute(
-			'data-slot',
-			'page-section-boundary',
-		);
+		await expect(more).toHaveCSS('border-top-width', '1px');
 		await expand.click();
 		await expect(open).toHaveCount(await cards.count());
 		await collapse.click();
@@ -303,15 +300,14 @@ for (const width of [390, 1024, 1440]) {
 			);
 			const intro = await lede.boundingBox();
 			expect(intro!.x).toBeCloseTo(heading!.x);
-			const boundary = await main.locator('[data-slot="article-header-boundary"]').boundingBox();
+			const header = main.locator('.method-header');
+			await expect(header).toHaveCSS('border-bottom-width', '1px');
+			const boundary = await header.boundingBox();
 			const column = await main.locator('.method-content').boundingBox();
 			expect(boundary!.x).toBeCloseTo(column!.x, 0);
 			expect(boundary!.width).toBeCloseTo(column!.width, 0);
 			const statesGroup = main.locator('[data-slot="page-section"]:has(#reading-states)');
-			await expect(statesGroup.locator('xpath=preceding-sibling::*[1]')).toHaveAttribute(
-				'data-slot',
-				'page-section-boundary',
-			);
+			await expect(statesGroup).toHaveCSS('border-top-width', '1px');
 			const disclosureStyles = await main
 				.locator('.method-disclosure-heading')
 				.evaluateAll((headings) =>
