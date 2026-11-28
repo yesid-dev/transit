@@ -4,10 +4,8 @@ import { GET } from './+server';
 const query = vi.hoisted(() => vi.fn());
 vi.mock('#lib/server/engine.ts', () => ({ query }));
 
-function request(search: string) {
-	const url = new URL(
-		'https://transit.yesid.dev/api/map-record?city=stm&layer=corridors&' + search,
-	);
+function request(search: string, layer = 'corridors') {
+	const url = new URL(`https://transit.yesid.dev/api/map-record?city=stm&layer=${layer}&${search}`);
 	return GET({ url, request: new Request(url) } as Parameters<typeof GET>[0]);
 }
 
@@ -65,5 +63,45 @@ it('passes the complete selected map scope to the engine', async () => {
 		}),
 		expect.anything(),
 		null,
+		true,
+		expect.any(AbortSignal),
 	);
+});
+
+it.each([
+	['corridors', 'mean_time_lost', { from_stop: [], to_stop: [], lines: [] }],
+	[
+		'clear-run',
+		'clear_run_time_lost',
+		{ from_stop: [], to_stop: [], clear_run_seconds: [], median_run_seconds: [] },
+	],
+	['waits', 'excess_wait_time', { stop: [] }],
+] as const)('keeps the engine’s dated gap evidence for %s', async (layer, measure, idColumns) => {
+	const evidence = {
+		days_measured: [],
+		days_not_measured: ['2026-10-13'],
+		days_not_measured_reasons: { '2026-10-13': 'no_schedule_edition' },
+	};
+	query.mockImplementationOnce(async (_question, schema) => ({
+		kind: 'answer',
+		answer: schema.parse({
+			measure,
+			...(layer === 'corridors'
+				? {}
+				: { minimum_sample: 20, line: [], direction: [], low_coverage: [] }),
+			...idColumns,
+			state: [],
+			sample: [],
+			value: [],
+			evidence,
+		}),
+	}));
+	const response = await request('from=2026-10-13&to=2026-10-13', layer);
+	expect(response.status).toBe(200);
+	expect(await response.json()).toMatchObject({ measure, evidence });
+	expect(query.mock.lastCall?.[0].parameters).toMatchObject({
+		from: '2026-10-13',
+		to: '2026-10-13',
+	});
+	expect(query.mock.lastCall?.slice(2)).toEqual([null, true, expect.any(AbortSignal)]);
 });

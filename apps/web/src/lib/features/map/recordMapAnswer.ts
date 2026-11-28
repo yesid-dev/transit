@@ -1,15 +1,19 @@
 import { z } from 'zod';
 
 const count = z.number().int().nonnegative();
+export const mapRecordEvidence = z.object({
+	days_measured: z.array(z.iso.date()).optional(),
+	days_not_measured: z.array(z.iso.date()),
+	days_not_measured_reasons: z.record(z.iso.date(), z.string()).optional(),
+	source_date: z.iso.date().optional(),
+	method_version: z.string().optional(),
+	cleaning_versions: z.array(count).optional(),
+});
+
 const columns = {
 	sample: z.array(count),
 	state: z.array(z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)])),
-	evidence: z.object({
-		days_not_measured: z.array(z.iso.date()),
-		source_date: z.iso.date().optional(),
-		method_version: z.string().optional(),
-		cleaning_versions: z.array(count).optional(),
-	}),
+	evidence: mapRecordEvidence,
 };
 
 export const mapRecordAnswer = z

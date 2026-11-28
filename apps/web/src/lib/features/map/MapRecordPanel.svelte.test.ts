@@ -155,6 +155,45 @@ function answerWith(body: unknown) {
 	);
 }
 
+it.each([
+	['en', 'Transit has no archived timetable for 13 to 15 October 2026.'],
+	['fr', 'Transit n’a pas d’horaire archivé pour la période du 13 au 15 octobre 2026.'],
+] as const)(
+	'shows a dated archive gap once when the October selection has no readings (%s)',
+	async (locale, note) => {
+		const days = ['2026-10-13', '2026-10-14', '2026-10-15'];
+		answerWith({
+			measure: 'mean_time_lost',
+			lines: [],
+			from_stop: [],
+			to_stop: [],
+			state: [],
+			sample: [],
+			value: [],
+			evidence: {
+				days_measured: [],
+				days_not_measured: days,
+				days_not_measured_reasons: Object.fromEntries(
+					days.map((day) => [day, 'no_schedule_edition']),
+				),
+			},
+		});
+		const view = render(MapRecordPanelHarness, {
+			props: {
+				...panelProps,
+				layer: 'corridors',
+				locale,
+				stops: [],
+				period: { from: days[0], to: days[2], preset: null },
+			} as never,
+		});
+		expect(await view.findByText(note)).toBeVisible();
+		expect(view.container.querySelector('[data-slot="map-record-gaps"]')?.children).toHaveLength(1);
+		expect(view.container.querySelector('[data-slot="map-in-view"]')).toBeNull();
+		expect(view.queryByText(/No locations|Aucun emplacement/u)).toBeNull();
+	},
+);
+
 for (const locale of ['en', 'fr'] as const) {
 	it(`answers Waits with its worst reading in view and colours only the worst at network zoom (${locale})`, async () => {
 		const stops = columns(301, (i) => ({ id: `s${i}`, name: `Stop ${i}`, lon: -73.6, lat: 45.5 }));

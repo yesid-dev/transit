@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { mapRecordEvidence } from './recordMapAnswer';
 
 const count = z.number().int().nonnegative();
 const seconds = z.number();
@@ -19,10 +20,7 @@ const columns = {
 	sample: z.array(count),
 	state: z.array(state),
 	low_coverage: z.array(z.boolean()),
-	evidence: z.object({
-		days_not_measured: z.array(z.iso.date()),
-		source_date: z.iso.date().optional(),
-	}),
+	evidence: mapRecordEvidence,
 };
 
 export const recordLayerAnswer = z

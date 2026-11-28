@@ -45,6 +45,7 @@
 		recordCorridors,
 		recordFeatures,
 		recordLayerMarks,
+		recordMapGapNotes,
 		recordMapSampleText,
 		recordRampStep,
 		recordStops,
@@ -169,6 +170,10 @@
 		chooseLine?: boolean;
 	} | null>(null);
 	const answer = $derived(request?.key === scope ? request.answer : null);
+	const gapNotes = $derived(answer ? recordMapGapNotes(answer.evidence, locale) : []);
+	const noMeasuredDays = $derived(
+		gapNotes.length > 0 && answer?.evidence.days_measured?.length === 0,
+	);
 	$effect(() => onsourcedate(answer?.evidence.source_date ?? null));
 	const pending = $derived(Boolean(scope && scope !== request?.key));
 	const chooseLine = $derived(
@@ -232,7 +237,7 @@
 	});
 
 	const marks = $derived.by(() => {
-		if (!answer || corridorPending) return [];
+		if (!answer || corridorPending || noMeasuredDays) return [];
 		if (answer.measure === 'clear_run_time_lost' || answer.measure === 'excess_wait_time') {
 			return recordLayerMarks(
 				stops,
@@ -582,13 +587,10 @@
 			{#if answer.stale}
 				<p>{tr('Showing the last available answer.', 'Dernier résultat disponible.')}</p>
 			{/if}
-			{#if answer.evidence.days_not_measured.length > 0}
-				<p>
-					{tr(
-						'Some days in this period have no measurements.',
-						'Certaines journées de cette période n’ont aucune mesure.',
-					)}
-				</p>
+			{#if gapNotes.length > 0}
+				<div role="status" data-slot="map-record-gaps">
+					{#each gapNotes as note (note)}<p>{note}</p>{/each}
+				</div>
 			{/if}
 			{#if marks.length > 0}
 				{#if additionalReading || reportCamera}
@@ -682,7 +684,7 @@
 						{/each}
 					</ul>
 				{/if}
-			{:else}
+			{:else if !noMeasuredDays}
 				<p>
 					{tr(
 						'No locations are available for this selection.',

@@ -65,10 +65,13 @@ export const GET: RequestHandler = async ({ url, request }) => {
 		vehicleType,
 		hours,
 	});
+	// Corridor and wait readings can scan a long Record period.
 	const result = await query(
 		question,
 		mapRecordAnswer.or(recordLayerAnswer),
 		request.headers.get('cf-connecting-ip'),
+		question.parameters.measure !== 'late',
+		request.signal,
 	);
 	if (result.kind === 'unreachable') {
 		if (network && result.reason) return json({ state: 'choose_line' }, { status: 409 });

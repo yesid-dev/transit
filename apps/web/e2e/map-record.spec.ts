@@ -249,6 +249,87 @@ test('the corridor layer still asks for a line when the engine refuses the netwo
 	await expect(page.getByRole('searchbox', { name: 'Find a segment' })).toBeVisible();
 });
 
+test('October dates reach all three Record layers and explain a missing timetable', async ({
+	page,
+}) => {
+	await recordMapFixture(page, true, 'stm', 'complete');
+	const earlyDay = '2026-10-13';
+	const measuredDay = '2026-10-16';
+	const selections: string[] = [];
+	await page.route('**/api/map-record?**', (route) => {
+		const params = new URL(route.request().url()).searchParams;
+		const layer = params.get('layer');
+		const from = params.get('from');
+		const measured = from === measuredDay && params.get('to') === measuredDay;
+		if (measured) selections.push(layer ?? '');
+		const column = <T>(value: T): T[] => (measured ? [value] : []);
+		const pair = { from_stop: column('MR1'), to_stop: column('MR2') };
+		const evidence = {
+			days_measured: column(measuredDay),
+			days_not_measured: measured ? [] : [earlyDay],
+			days_not_measured_reasons: measured ? {} : { [earlyDay]: 'no_schedule_edition' },
+		};
+		const common = { evidence, value: column(42), sample: column(24) };
+		if (layer === 'corridors') {
+			return route.fulfill({
+				json: {
+					...common,
+					...pair,
+					measure: 'mean_time_lost',
+					lines: column(['24']),
+					state: column(3),
+				},
+			});
+		}
+		return route.fulfill({
+			json: {
+				...common,
+				...(layer === 'waits'
+					? { measure: 'excess_wait_time', stop: column('MR1') }
+					: {
+							...pair,
+							measure: 'clear_run_time_lost',
+							clear_run_seconds: column(30),
+							median_run_seconds: column(72),
+						}),
+				minimum_sample: 20,
+				line: column('24'),
+				direction: column(0),
+				low_coverage: column(false),
+				state: column('measured'),
+			},
+		});
+	});
+	await page.goto(
+		`/map?provider=stm&frameMode=record&mapLayer=corridors&recordFrom=${earlyDay}&recordTo=${earlyDay}`,
+	);
+	await openMapInView(page);
+	await expect(
+		page.getByText('Transit has no archived timetable for 13 October 2026.'),
+	).toBeVisible();
+	await closeMapInView(page);
+	await openMapControls(page);
+	await page.getByRole('button', { name: 'Choose other dates', exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: 'Choose dates' });
+	await expect(dialog.getByLabel('From', { exact: true })).toHaveAttribute('min', earlyDay);
+	await dialog.getByLabel('From', { exact: true }).fill(measuredDay);
+	await dialog.getByLabel('To', { exact: true }).fill(measuredDay);
+	await dialog.getByRole('button', { name: 'Show these dates' }).click();
+	for (const [label, reading] of [
+		['Corridors', 'Corridors in view'],
+		['Clear run', 'Stretches in view'],
+		['Waits', 'Waits in view'],
+	] as const) {
+		await openMapControls(page);
+		await page.getByRole('radio', { name: label, exact: true }).click();
+		await closeMapControls(page);
+		await openMapInView(page);
+		await expect(page.getByRole('region', { name: reading, exact: true })).toBeVisible();
+		await closeMapInView(page);
+	}
+	expect(selections).toEqual(expect.arrayContaining(['corridors', 'clear-run', 'waits']));
+});
+
 test('an old Reports address preserves the city, period, layer and active line', async ({
 	request,
 }) => {

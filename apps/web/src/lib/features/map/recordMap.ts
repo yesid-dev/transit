@@ -4,6 +4,7 @@ import type { Locale } from '#lib/i18n/index.ts';
 import { choose, lowCoverageLabel, tally } from '#lib/features/record/recordText.ts';
 import { GOOD_TO_BAD_LEVELS, goodToBadStep } from '#lib/components/dataviz/goodToBadScale.ts';
 import { stopDisplayName } from '#lib/site/transitDisplay.ts';
+import { recordNoticeDates } from '#lib/site/presenter.ts';
 import { corridorPath, type CorridorIndex } from './corridorMap';
 import type { RecordLayerAnswer, RecordLayerState } from './recordLayerAnswer';
 import type { RecordMapLayer } from '#lib/site/mapFrame.ts';
@@ -97,6 +98,51 @@ export function recordMapSampleText(
 		: choose(locale, 'observed runs', 'parcours observés');
 	const reading = `${count} ${unit}`;
 	return state === 0 ? `${lowCoverageLabel[locale]} · ${reading}` : reading;
+}
+
+export function recordMapGapNotes(evidence: MapRecordAnswer['evidence'], locale: Locale): string[] {
+	const ranges: { from: string; to: string; reason: string | undefined }[] = [];
+	for (const day of [...new Set(evidence.days_not_measured)].sort()) {
+		const reason = evidence.days_not_measured_reasons?.[day];
+		const previous = ranges.at(-1);
+		if (
+			previous &&
+			previous.reason === reason &&
+			Date.parse(day) - Date.parse(previous.to) === 86_400_000
+		)
+			previous.to = day;
+		else ranges.push({ from: day, to: day, reason });
+	}
+	return ranges.map(({ from, to, reason }) => {
+		const dates = recordNoticeDates({ from, to }, locale, true);
+		const when = `${from === to ? 'pour le' : 'pour la période'} ${dates}`;
+		switch (reason) {
+			case 'no_schedule_edition':
+				return choose(
+					locale,
+					`Transit has no archived timetable for ${dates}.`,
+					`Transit n’a pas d’horaire archivé ${when}.`,
+				);
+			case 'schedule_archive_unreadable':
+				return choose(
+					locale,
+					`Transit couldn’t read its archived timetable for ${dates}.`,
+					`Transit n’a pas pu lire son horaire archivé ${when}.`,
+				);
+			case 'no_raw_captures':
+				return choose(
+					locale,
+					`Transit has no saved live readings for ${dates}.`,
+					`Transit n’a aucun relevé en direct archivé ${when}.`,
+				);
+			default:
+				return choose(
+					locale,
+					`Transit couldn’t verify readings for ${dates}.`,
+					`Transit n’a pas pu vérifier les relevés ${when}.`,
+				);
+		}
+	});
 }
 
 const pairId = (dir: number | null, from: string, to: string) => JSON.stringify([dir, from, to]);
