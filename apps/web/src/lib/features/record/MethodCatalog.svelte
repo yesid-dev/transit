@@ -398,7 +398,7 @@
 
 	<DetailFrame
 		class="reading-detail"
-		style="--detail-center-max: 100%; --space-page-x: min(var(--space-card-gap), 7vw)"
+		style="--detail-center-max: 100%; --space-page-x: min(calc(6 * var(--spacing)), 7vw)"
 		aria-labelledby="method-title"
 		measure="var(--measure-listing)"
 		rule="none"
@@ -667,6 +667,9 @@
 		margin-block-start: var(--space-card-gap);
 	}
 	@media print {
+		.method-header {
+			--manifesto: var(--background);
+		}
 		.method-contents-nav {
 			display: none;
 		}
