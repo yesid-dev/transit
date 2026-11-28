@@ -180,7 +180,7 @@ test('a retained Live reading says it is stale and agrees with the French singul
 	await page.route(captureUrl, (route) => route.fulfill({ json: captureFixture(now - 180_000) }));
 	await page.goto('/fr' + recordHref);
 	const live = page.getByRole('article', { name: 'En direct' });
-	await expect(live.getByText(/mis à jour il y a 3 minutes · pas à jour/u)).toBeVisible();
+	await expect(live.getByText(/mis à jour il y a 3\sminutes · pas à jour/u)).toBeVisible();
 	await expect(live.getByText('véhicule transmet sa position.')).toBeVisible();
 	await expect(live.getByText('Retard inconnu')).toBeVisible();
 	await expect(live.getByText('Non mesuré', { exact: true })).toBeVisible();

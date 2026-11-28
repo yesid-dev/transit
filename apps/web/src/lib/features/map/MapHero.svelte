@@ -108,7 +108,7 @@
 		resetNorth,
 		setRecordPerspective,
 	} from './mapCamera';
-	import { vehicleFrame } from './mapCameraFraming';
+	import { vehicleFrame } from './mapVehicleFrame';
 	import {
 		buildNearTargetSearch,
 		clearNearTargetSearch,

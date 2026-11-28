@@ -248,7 +248,7 @@ test('data health distinguishes an aged capture from an unavailable response', a
 	await page.clock.runFor(21_000);
 	await expect(
 		// A cell on wide screens, the row's value on a phone.
-		page.getByText(/^Late: last received \d+ min ago$/u).first(),
+		page.getByText(/^Late: last received \d+\smin ago$/u).first(),
 	).toBeVisible();
 	missing = true;
 	await page.clock.runFor(21_000);

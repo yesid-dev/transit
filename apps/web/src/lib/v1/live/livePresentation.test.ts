@@ -158,7 +158,9 @@ describe.each(['en', 'fr'] as const)('Live notice in %s', (locale) => {
 	it('reports a whole-feed stall with known or unknown age', () => {
 		const known = present({ vehicles: stale() }, { locale });
 		expect(known.notice.kind).toBe('whole-feed-stall');
-		expect(known.notice.message).toContain(locale === 'en' ? '5 minutes ago' : 'il y a 5 minutes');
+		expect(known.notice.message).toContain(
+			locale === 'en' ? '5\u00a0minutes ago' : 'il y a 5\u00a0minutes',
+		);
 		expect(known.stamp.ageText).toBe(mapCopy[locale].feedNotRespondingShort);
 		const unknown = present({ vehicles: family({ ageSeconds: null, isStale: true }) }, { locale });
 		expect(unknown.notice.message).toBe(mapCopy[locale].feedAgeUnknown);
@@ -269,7 +271,7 @@ it('propagates unknown age instead of recomputing from a valid publication', () 
 
 it('formats historic publication ages outside the rendering components', () => {
 	expect(publicationPresentation(timestamp, Date.parse(timestamp) + 120000, 'en').ageText).toBe(
-		'2 minutes ago',
+		'2\u00a0minutes ago',
 	);
 	expect(publicationPresentation('2099-01-01T00:00:00Z', Date.parse(timestamp), 'fr').ageText).toBe(
 		'inconnu',
@@ -281,7 +283,7 @@ it.each(['en', 'fr'] as const)(
 	(locale) => {
 		const options = { page: 'network' as const, locale, networkFeedAgeAtPublication: 100 };
 		expect(present({ network: family({ ageSeconds: 20 }) }, options).networkFeedAgeText).toBe(
-			locale === 'en' ? '2 minutes ago' : 'il y a 2 minutes',
+			locale === 'en' ? '2\u00a0minutes ago' : 'il y a 2\u00a0minutes',
 		);
 		expect(
 			present({ network: family({ ageSeconds: null }) }, options).networkFeedAgeText,

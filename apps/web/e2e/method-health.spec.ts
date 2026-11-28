@@ -237,7 +237,7 @@ test('Data health reads late feed details, expected cadence and the schedule', a
 	await expect(main.locator('[data-slot="screen-answer"]')).toContainText(
 		'live feeds are fresh. Late: Service alerts.',
 	);
-	await expect(main.getByRole('cell', { name: 'Late: last received 2 min ago' })).toBeVisible();
+	await expect(main.getByRole('cell', { name: /^Late: last received 2\smin ago$/u })).toBeVisible();
 	const capture = main.getByRole('table', { name: 'Each feed, at its last capture' });
 	await expect(capture.getByRole('columnheader')).toHaveText([
 		'Feed',

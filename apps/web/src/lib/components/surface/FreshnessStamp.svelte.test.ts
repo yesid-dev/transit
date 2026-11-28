@@ -23,8 +23,8 @@ it.each(['en', 'fr'] as const)(
 		expect(stamp).toHaveAttribute('data-state', 'current');
 		expect(stamp.querySelector('time')?.textContent).toMatch(
 			locale === 'en'
-				? /^Live · updated 5 minutes ago$/
-				: /^En direct · mis à jour il y a 5 minutes$/,
+				? /^Live · updated 5\u00a0minutes ago$/u
+				: /^En direct · mis à jour il y a 5\u00a0minutes$/u,
 		);
 	},
 );

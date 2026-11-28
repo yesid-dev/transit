@@ -119,14 +119,14 @@ describe('metrics.content — EN/FR parity', () => {
 		}
 	});
 
-	it('names the map’s Positions setting and its options as the map shows them', () => {
+	it('names the map’s Position setting and its options as the map shows them', () => {
 		const text = (locale: 'en' | 'fr') => {
 			const s = metricsCopy[locale].livePositions;
 			return [s.lede, ...s.points.flatMap((p) => [p.heading, p.body])].join(' ');
 		};
 		const [en, fr] = [text('en'), text('fr')];
-		expect(en).toContain('the “Positions” setting');
-		expect(fr).toContain('le réglage « Positions »');
+		expect(en).toContain('the “Position” setting');
+		expect(fr).toContain('le réglage « Position »');
 		for (const [locale, said, open, close] of [
 			['en', en, '“', '”'],
 			['fr', fr, '« ', ' »'],

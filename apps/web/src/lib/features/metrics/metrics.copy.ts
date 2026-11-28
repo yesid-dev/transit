@@ -71,7 +71,7 @@ export const metricsCopy = defineCopy({
 		},
 		livePositions: {
 			title: 'Positions des véhicules en direct, presque en temps réel, pas en temps réel',
-			lede: 'Sur la carte en direct, chaque véhicule est dessiné à partir du flux GTFS temps réel. Mais ce flux n’est pas continu\u00a0: voici, honnêtement, comment la carte décide où placer un véhicule entre deux relevés, et le choix que vous contrôlez avec le réglage « Positions ».',
+			lede: 'Sur la carte en direct, chaque véhicule est dessiné à partir du flux GTFS temps réel. Mais ce flux n’est pas continu\u00a0: voici, honnêtement, comment la carte décide où placer un véhicule entre deux relevés, et le choix que vous contrôlez avec le réglage « Position ».',
 			points: [
 				{
 					heading: 'Un relevé de position arrive seulement toutes les ~20 à 60 secondes',
@@ -212,7 +212,7 @@ export const metricsCopy = defineCopy({
 		},
 		livePositions: {
 			title: 'Live vehicle positions, almost real-time, not real-time',
-			lede: 'On the live map, every vehicle is drawn from the live GTFS-realtime feed. But that feed is not continuous: here, honestly, is how the map decides where to draw a vehicle between reports, and the choice you control with the “Positions” setting.',
+			lede: 'On the live map, every vehicle is drawn from the live GTFS-realtime feed. But that feed is not continuous: here, honestly, is how the map decides where to draw a vehicle between reports, and the choice you control with the “Position” setting.',
 			points: [
 				{
 					heading: 'Each vehicle reports its position only every ~20-60 seconds',
