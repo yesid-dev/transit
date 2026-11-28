@@ -542,10 +542,14 @@ for (const { screen, provider, locale, key, href } of designPassCases) {
 			screen === 'daily' ||
 			screen === 'line-live' ||
 			screen === 'stop-live';
-		if (redesignedDetail)
+		if (redesignedDetail) {
 			await expect(
 				page.locator('[data-slot="screen-answer"] [data-slot="answer-lead"]'),
 			).toBeVisible();
+			// A Live detail waits in a placeholder shape with its own answer line; the page's
+			// sections are complete once nothing in main still waits.
+			await expect(page.locator('main [data-record-pending]')).toHaveCount(0);
+		}
 		if (rankings) {
 			const main = page.getByRole('main');
 			if (screen === 'rankings-vehicles' && provider === 'octranspo')
@@ -562,8 +566,19 @@ for (const { screen, provider, locale, key, href } of designPassCases) {
 			const layout = page.locator('main [data-record-screen]');
 			await expect.soft(layout).toHaveCount(1);
 			const groups = layout.locator('[data-page-section-edges]');
-			const boundaries = layout.locator('[data-slot="page-section-boundary"]');
-			await expect.soft(boundaries).toHaveCount((await groups.count()) - 1);
+			// Read both counts in one pass, so a section group drawn meanwhile counts on both sides.
+			await expect
+				.configure({ soft: true })
+				.poll(
+					() =>
+						layout.evaluate(
+							(root) =>
+								root.querySelectorAll('[data-slot="page-section-boundary"]').length -
+								root.querySelectorAll('[data-page-section-edges]').length,
+						),
+					{ message: 'one boundary between each pair of section groups' },
+				)
+				.toBe(-1);
 			await expect.soft(groups.last()).toHaveCSS('padding-bottom', '0px');
 			expect
 				.soft(
