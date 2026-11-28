@@ -413,6 +413,10 @@ for (const { screen, provider, locale, key, href } of designPassCases) {
 		const reading = (readingScreens as readonly Screen[]).includes(screen);
 		if (alerts) await page.setExtraHTTPHeaders({ 'x-transit-fixture-scope': 'alerts' });
 		if (screen === 'stops') await page.setExtraHTTPHeaders({ 'x-transit-fixture-scope': 'stops' });
+		if (screen === 'how-we-measure') {
+			// The article height budget measures its first-visit layout.
+			await page.addInitScript(() => localStorage.removeItem('sections-choice'));
+		}
 		await setWidth(page, 1440);
 		const liveAlerts = screen === 'alerts-live' && provider === 'stm';
 		if (liveAlerts) await page.clock.install({ time });

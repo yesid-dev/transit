@@ -9,6 +9,64 @@ test.beforeEach(({ browserName }, info) => {
 	test.skip(browserName !== 'chromium' || info.project.name !== 'desktop');
 });
 
+test('How we measure remembers the shared section choice before hydration and after reload', async ({
+	page,
+}) => {
+	const path = '/metrics?provider=stm';
+	await page.goto(path);
+	await expect(page.locator('html[data-hydrated]')).toBeAttached();
+	const main = page.getByRole('main');
+	const collapse = main.getByRole('button', { name: 'Collapse all' });
+	const expand = main.getByRole('button', { name: 'Expand all' });
+	const note = main.locator('#fixture_delay-notes button');
+	await note.click();
+	await collapse.click();
+	await expect(note).toHaveAttribute('aria-expanded', 'true');
+	await expand.click();
+	await expect(note).toHaveAttribute('aria-expanded', 'true');
+	await collapse.click();
+	expect(await page.evaluate(() => localStorage.getItem('sections-choice'))).toBe('collapsed');
+
+	await page.goto('/metrics/archive?provider=stm');
+	await expect(page.getByTestId('sections-toggle').filter({ visible: true })).toHaveAccessibleName(
+		'Expand all',
+	);
+
+	async function checkFirstPaint(choice: 'collapsed' | 'expanded', id: string) {
+		const scripts = '**/_app/immutable/**/*.js';
+		let release = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		await page.route(scripts, (route) => held.then(() => route.fallback()));
+		const section = main.locator(`[data-method-disclosure="${id}"]`);
+		const content = section.locator(':scope > [data-slot="collapsible-content"]');
+		const opacity = choice === 'expanded' ? '1' : '0';
+		try {
+			if (choice === 'collapsed') await page.goto(path, { waitUntil: 'commit' });
+			else await page.reload({ waitUntil: 'commit' });
+			await expect(page.locator('html')).toHaveAttribute('data-sections-choice', choice);
+			await expect(page.locator('html[data-hydrated]')).toHaveCount(0);
+			await expect(content).toHaveCSS('opacity', opacity);
+			const height = await content.evaluate((element) => element.getBoundingClientRect().height);
+			expect(height > 0).toBe(choice === 'expanded');
+		} finally {
+			release();
+			await page.unroute(scripts);
+		}
+		await expect(page.locator('html[data-hydrated]')).toBeAttached();
+		await expect(section.getByRole('button').first()).toHaveAttribute(
+			'aria-expanded',
+			String(choice === 'expanded'),
+		);
+		await expect(content).toHaveCSS('opacity', opacity);
+		await expect(note).toHaveAttribute('aria-expanded', 'false');
+	}
+
+	await checkFirstPaint('collapsed', 'family-on_time');
+	await expand.click();
+	expect(await page.evaluate(() => localStorage.getItem('sections-choice'))).toBe('expanded');
+	await checkFirstPaint('expanded', 'ranking-range');
+});
+
 for (const locale of ['en', 'fr'] as const) {
 	const fr = locale === 'fr';
 	test(`How we measure contents stays in place while the catalogue loads in ${locale}`, async ({
@@ -315,6 +373,7 @@ for (const width of [390, 1024, 1440]) {
 				expect(prose.width).toBeLessThanOrEqual(688);
 			}
 			const header = main.locator('.method-header');
+			await expect(header.locator('time')).toHaveCount(0);
 			await expect(header).toHaveCSS('border-bottom-width', '1px');
 			await expect(header).toHaveCSS('border-bottom-style', 'solid');
 			await expect(header).toHaveCSS('--page-boundary-color', 'transparent');

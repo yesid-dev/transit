@@ -278,6 +278,26 @@ body {
 	margin-inline: auto;
 }
 
+@media screen {
+	/* Paint the kit's saved choice until the article takes over the bulk sections. */
+	html[data-sections-saved] .method-content:not([data-method-ready]) .method-bulk-content {
+		transition: none;
+	}
+
+	html[data-sections-saved][data-sections-choice='collapsed']
+		.method-content:not([data-method-ready]) .method-bulk-content {
+		grid-template-rows: 0fr;
+		opacity: 0;
+		visibility: hidden;
+	}
+
+	html[data-sections-saved][data-sections-choice='expanded']
+		.method-content:not([data-method-ready]) .method-bulk-content {
+		grid-template-rows: 1fr;
+		opacity: 1;
+	}
+}
+
 .reading-detail .method-content :is(h2, h3, h4) > [data-slot='heading-permalink'] {
 	display: inline-grid;
 	place-items: center;

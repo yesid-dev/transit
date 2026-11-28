@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { isSettled, whenAll, type Awaitable } from '#lib/site/ready.ts';
-	import { untrack, type Snippet } from 'svelte';
+	import { onMount, untrack, type Snippet } from 'svelte';
 	import { afterNavigate } from '$app/navigation';
 	import { ChevronToggle, HeadingPermalink, useSectionJump, type TocEntry } from '@yesid/ui/brand';
 	import { Button } from '@yesid/ui/button';
 	import * as Collapsible from '@yesid/ui/collapsible';
 	import { ArticleHeader, DetailFrame } from '@yesid/ui/layout';
+	import { sections } from '@yesid/ui/state';
 	import { sectionsToggleCopy } from '#lib/components/shared/sectionsToggle.copy.ts';
 	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
 	import type { EngineResult, MethodEntry } from '#lib/server/engine.ts';
@@ -71,10 +72,16 @@
 	let reading = $state<HTMLElement>();
 	let openSections = $state<Record<string, boolean>>({});
 	let bulkOpen = $state<boolean>();
+	let ready = $state(false);
 	const bulkExpanded = $derived(bulkOpen ?? true);
 	const supportingSections = new Set(['ranking-range', 'about-transit']);
 	const isOpen = (id: string, level: number) =>
 		openSections[id] ?? (level === 2 && (bulkOpen ?? !supportingSections.has(id)));
+	onMount(() => {
+		const { sectionsSaved, sectionsChoice } = document.documentElement.dataset;
+		if (sectionsSaved !== undefined) bulkOpen = sectionsChoice === 'expanded';
+		ready = true;
+	});
 	type Catalogue = Awaited<typeof catalogue>;
 	let delivered = $state<{ request: Promise<Catalogue>; value: Catalogue }>();
 	const views = $derived(
@@ -92,11 +99,6 @@
 		};
 	});
 	const toggle = $derived(sectionsToggleCopy[locale]);
-	const updated = $derived(
-		views?.result.kind === 'answer'
-			? views.result.answer.reduce((latest, { since }) => (since > latest ? since : latest), '')
-			: '',
-	);
 	const category = $derived(choose(locale, 'Methodology', 'Méthodologie'));
 	const hasMore = $derived(Boolean(views?.extra.length));
 	const tocEntries: TocEntry[] = $derived([
@@ -122,6 +124,8 @@
 		openSections = Object.fromEntries(
 			Object.entries(openSections).filter(([id]) => id.endsWith('-notes')),
 		);
+		if (next) sections.expandAll();
+		else sections.collapseAll();
 	}
 
 	const jump = (id: string) => void navigation.jump(id, { beforeReveal: revealSection });
@@ -186,7 +190,7 @@
 			<HeadingPermalink target={id} label={permalinkLabel} />
 		</svelte:element>
 		{#if summary}<p id={id + '-summary'}>{summary}</p>{/if}
-		<Collapsible.Content>
+		<Collapsible.Content class={level === 2 ? 'method-bulk-content' : undefined}>
 			<div class="method-fold-body">{@render details()}</div>
 		</Collapsible.Content>
 	</Collapsible.Root>
@@ -426,8 +430,6 @@
 				{category}
 				backHref={localizeHref('/', locale, city)}
 				backLabel={choose(locale, 'Overview', 'Aperçu')}
-				meta={updated ? [{ datetime: updated, text: longDate(updated, locale) }] : []}
-				metaPending={!views}
 			>
 				{#snippet controls()}
 					<Button
@@ -445,7 +447,12 @@
 		</div>
 	{/snippet}
 
-	<div class="method-content article-body" data-record-screen bind:this={reading}>
+	<div
+		class="method-content article-body"
+		data-record-screen
+		data-method-ready={ready ? '' : undefined}
+		bind:this={reading}
+	>
 		<p class="method-lede">{copy.intro}</p>
 
 		<div class="method-contents">
