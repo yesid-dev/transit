@@ -766,24 +766,24 @@
 </Surface>
 
 <style>
-	/* The head keeps the answer's rows while it waits: figure and sentence, stamp, counted line and
-	   the actions, which wrap under the sentence below 80rem. */
+	/* The answer keeps its rows while it waits: figure and sentence, stamp, counted line and the
+	   actions, which wrap under the sentence below 80rem. The title sits above, on its own row. */
 	.departure-answer {
-		min-block-size: 26.75rem;
+		min-block-size: 19.8125rem;
 	}
 	@media (width >= 40rem) {
 		.departure-answer {
-			min-block-size: 14.25rem;
+			min-block-size: 10.625rem;
 		}
 	}
 	@media (width >= 64rem) {
 		.departure-answer {
-			min-block-size: 17rem;
+			min-block-size: 12.125rem;
 		}
 	}
 	@media (width >= 80rem) {
 		.departure-answer {
-			min-block-size: 11rem;
+			min-block-size: 10.25rem;
 		}
 	}
 	/* Paper holds the answer itself; nothing waits there. */
