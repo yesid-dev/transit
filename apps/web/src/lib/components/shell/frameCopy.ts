@@ -42,6 +42,7 @@ export const frameCopy = {
 		missing: 'Enter both dates.',
 		bounds: 'Choose dates between the start of the record and today.',
 		completeBounds: 'Choose dates between the start of the record and yesterday.',
+		publishedBounds: (date: string) => `Choose dates from the start of the record through ${date}.`,
 		order: 'The end date must be on or after the start date.',
 		tooLong: (days: number) => `Choose a period of at most ${days} days.`,
 	},
@@ -86,6 +87,8 @@ export const frameCopy = {
 		missing: 'Entrez les deux dates.',
 		bounds: 'Choisissez des dates entre le début du bilan et aujourd’hui.',
 		completeBounds: 'Choisissez des dates entre le début du bilan et hier.',
+		publishedBounds: (date: string) =>
+			`Choisissez des dates entre le début du bilan et le ${date}.`,
 		order: 'La date de fin doit être égale ou postérieure à la date de début.',
 		tooLong: (days: number) => `Choisissez une période d’au plus ${days} jours.`,
 	},

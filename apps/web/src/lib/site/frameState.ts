@@ -76,6 +76,10 @@ export function frameDateLimit({ today, recordThrough }: FrameClock) {
 	return recordThrough ? shiftDay(today, -1) : today;
 }
 
+export function recordPickerDateLimit(clock: FrameClock) {
+	return lastBuiltDay(clock) ?? frameDateLimit(clock);
+}
+
 function isDay(key: string): boolean {
 	const date = new Date(key + 'T00:00:00Z');
 	return Number.isFinite(date.getTime()) && isoDay(date) === key;

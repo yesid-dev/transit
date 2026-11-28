@@ -34,6 +34,7 @@
 		periodError,
 		presetPeriod,
 		PRESETS,
+		recordPickerDateLimit,
 		RECORD_START,
 		type FrameClock,
 		type FrameMode,
@@ -61,7 +62,14 @@
 	const uid = $props.id();
 	const copy = $derived(frameCopy[locale]);
 	const { today, recordThrough } = $derived(clock);
-	const dateLimit = $derived(frameDateLimit(clock));
+	const dateLimit = $derived(recordPickerDateLimit(clock));
+	const dateBounds = $derived(
+		dateLimit < frameDateLimit(clock)
+			? copy.publishedBounds(longDate(dateLimit, locale))
+			: dateLimit === today
+				? copy.bounds
+				: copy.completeBounds,
+	);
 	const summary = $derived(framePeriodSummary(frame.period, locale));
 	const start = $derived(clock.recordStart ?? RECORD_START);
 	const startLabel = $derived(longDate(start, locale));
@@ -236,7 +244,7 @@
 						end: copy.to,
 						apply: copy.apply,
 						missing: copy.missing,
-						bounds: dateLimit === today ? copy.bounds : copy.completeBounds,
+						bounds: dateBounds,
 						order: copy.order,
 					}}
 					onValueChange={applyDates}

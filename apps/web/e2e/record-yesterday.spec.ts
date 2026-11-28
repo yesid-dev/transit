@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { closeCompactFrameControls, openFrameControls } from './frame-controls';
+import { frameCopy } from '../src/lib/components/shell/frameCopy';
 
 const cases = [
 	{ screen: '/', city: 'stm', locale: 'en', width: 1440, theme: 'light' },
@@ -10,6 +11,62 @@ const cases = [
 	{ screen: '/lines/51', city: 'stm', locale: 'en', width: 1440, theme: 'light' },
 	{ screen: '/lines/51', city: 'stm', locale: 'fr', width: 1440, theme: 'dark' },
 ] as const;
+
+test.describe('custom Record dates', () => {
+	for (const { city, locale, width, theme } of cases.slice(0, 4)) {
+		test(`selects an October day and blocks an unpublished day in ${locale} at ${width}px`, async ({
+			page,
+			browserName,
+		}, info) => {
+			test.skip(browserName !== 'chromium' || info.project.name !== 'desktop');
+			const copy = frameCopy[locale];
+			const fr = locale === 'fr';
+			await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+			await page.emulateMedia({ colorScheme: theme });
+			await page.addInitScript((value) => localStorage.setItem('theme', value), theme);
+			await page.setExtraHTTPHeaders({ 'x-transit-fixture-scope': 'record-yesterday' });
+			await page.clock.setFixedTime(new Date('2026-11-27T05:05:00Z'));
+			await page.goto(`${fr ? '/fr' : '/'}?provider=${city}&frameMode=record`);
+
+			const controls = await openFrameControls(page, locale);
+			await controls.getByRole('button', { name: copy.custom }).click();
+			const picker = page.getByRole('dialog', { name: copy.datesTitle });
+			const from = picker.getByLabel(copy.from, { exact: true });
+			const to = picker.getByLabel(copy.to, { exact: true });
+			const apply = picker.getByRole('button', { name: copy.apply });
+			await expect(from).toHaveAttribute('min', '2026-10-13');
+			await expect(to).toHaveAttribute('max', '2026-11-25');
+			await from.fill('2026-11-26');
+			await to.fill('2026-11-26');
+			await apply.click();
+			await expect(from).toHaveAccessibleDescription(
+				fr
+					? 'Choisissez des dates entre le début du bilan et le 25 novembre 2026.'
+					: 'Choose dates from the start of the record through 25 November 2026.',
+			);
+			await expect(page).not.toHaveURL(/recordFrom=2026-11-26/);
+
+			await from.fill('2026-10-20');
+			await to.fill('2026-10-20');
+			await info.attach(`record-date-picker-${city}-${locale}-${width}-${theme}`, {
+				body: await page.screenshot({ animations: 'disabled' }),
+				contentType: 'image/png',
+			});
+			await apply.click();
+			await expect(page).toHaveURL(/recordFrom=2026-10-20&recordTo=2026-10-20/);
+			await expect(picker).toBeHidden();
+			await closeCompactFrameControls(page, locale);
+			await expect(
+				page
+					.getByRole('main')
+					.getByText(fr ? 'Bilan · 20 oct. 2026' : 'Record · 20 Oct 2026', {
+						exact: true,
+					})
+					.first(),
+			).toBeVisible();
+		});
+	}
+});
 
 test.describe('unpublished Yesterday', () => {
 	test.beforeEach(({ browserName }, info) => {
