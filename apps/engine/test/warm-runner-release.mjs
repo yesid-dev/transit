@@ -56,7 +56,7 @@ try {
   for (const city of ['first', 'second']) {
     const questions = extended.filter(({ pathname }) => pathname.startsWith(`/v2/${city}/`));
     assert.equal(questions.filter(({ searchParams: p }) =>
-      p.get('line') === 'A' && p.get('measure') === 'waiting_and_gaps').length, 5);
+      p.get('line') === 'A' && p.get('measure') === 'waiting_and_gaps').length, 2);
     assert.equal(questions.filter(({ searchParams: p }) =>
       p.get('view') === 'map' && p.get('measure') === 'clear_run_time_lost').length, 5);
   }

@@ -130,10 +130,10 @@ export function extendedCityQuestions(city: WarmCity, clock: FrameClock, routes:
 	const periods = warmPresets.flatMap((preset) => {
 		const period = recordAnswerPeriod(presetPeriod(preset, clock), clock);
 		return period && clock.recordThrough && period.to <= clock.recordThrough
-			? [{ ...period, city: city.id }]
+			? [{ preset, scope: { ...period, city: city.id } }]
 			: [];
 	});
-	for (const scope of periods) {
+	for (const { scope } of periods) {
 		for (const layer of ['waits', 'clear-run'] as const) {
 			screens.add(canonicalUrl(mapRecordQuestion(scope, undefined, undefined, layer)));
 		}
@@ -150,6 +150,7 @@ export function extendedCityQuestions(city: WarmCity, clock: FrameClock, routes:
 			}
 		}
 	}
+	const linePeriods = periods.filter(({ preset }) => preset === '7-days' || preset === 'yesterday');
 	// Keep a line's overlapping ranges together while its daily results are still in memory.
 	for (const { id, type } of routes) {
 		const scheduleOnly = lineIsScheduleOnly(
@@ -160,7 +161,7 @@ export function extendedCityQuestions(city: WarmCity, clock: FrameClock, routes:
 		const sections = Object.keys(
 			scheduleOnly ? lineScheduleQueries : lineRecordQueries,
 		) as LineSection[];
-		for (const scope of periods) {
+		for (const { scope } of linePeriods) {
 			for (const { path, parameters } of [
 				...sections.map((section) => lineScreenQuery(section, id, null, scope)),
 				lineDirectionalFrequency(id),

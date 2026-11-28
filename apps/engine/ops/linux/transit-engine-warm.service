@@ -8,6 +8,8 @@ ConditionPathExists=/opt/transit-engine/current/apps/web/scripts/warm-default-vi
 Type=oneshot
 DynamicUser=yes
 EnvironmentFile=/etc/transit-engine/engine.env
+LoadCredential=engine-token:/etc/transit-engine/engine-token
+Environment=ENGINE_ACCESS_TOKEN_FILE=%d/engine-token
 ExecStart=/opt/transit-engine/bin/bun --no-install /opt/transit-engine/current/apps/web/scripts/warm-default-views.ts
 StateDirectory=transit-engine-warm
 MemoryMax=256M
