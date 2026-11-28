@@ -68,14 +68,12 @@ it('renders localized registry content and marks a last-good catalog', async () 
 			lastGood: true,
 		}),
 	});
-	const trigger = await screen.findByRole('button', {
+	const heading = await screen.findByRole('heading', {
 		name: /^Retard typique aux arrêts observés/u,
+		level: 3,
 	});
-	const entry = document
-		.getElementById(fixtureDelay.id)!
-		.closest<HTMLElement>('.method-disclosure')!;
-	expect(entry).toContainElement(trigger);
-	expect(trigger).toHaveAttribute('aria-expanded', 'false');
+	const entry = heading.closest('section')!;
+	expect(entry).toBeVisible();
 	expect(entry).toHaveTextContent(fixtureDelay.text.fr.exclusions);
 	expect(entry).toHaveTextContent(fixtureDelay.text.fr.limits);
 	expect(entry).toHaveTextContent(/45/);
@@ -90,7 +88,7 @@ it.each(['en', 'fr'] as const)('uses the shared state marks in %s', async (local
 		period,
 		catalog: Promise.resolve<EngineResult<MethodEntry[]>>({ kind: 'answer', answer: catalog }),
 	});
-	const card = await screen.findByRole('article', {
+	const card = await screen.findByRole('region', {
 		name: locale === 'fr' ? 'Signification des états' : 'What the status labels mean',
 	});
 	const states = [
@@ -129,8 +127,9 @@ it('puts shared family prose in one reading and links to it from its siblings', 
 		}),
 	});
 	expect(await screen.findAllByText(/Each stop with a reading counts once\./)).toHaveLength(1);
-	const early = document.getElementById('early')!.closest<HTMLElement>('.method-disclosure')!;
-	await fireEvent.click(within(early).getByRole('button', { name: 'Early share' }));
+	const early = (await screen.findByRole('heading', { name: 'Early share', level: 3 })).closest(
+		'section',
+	)!;
 	expect(early).toHaveTextContent('The same as the on-time share.');
 	for (const link of within(early).getAllByRole('link', { name: 'the on-time share' })) {
 		expect(link).toHaveAttribute('href', '#on_time');
@@ -141,7 +140,7 @@ it.each([
 	['en', 'For data users', 'The method registry does not specify this.'],
 	['fr', 'Pour les utilisateurs de données', 'Le registre des méthodes ne le précise pas.'],
 ] as const)(
-	'routes histograms to %s "For data users", hides empty fields and caps strokes per card',
+	'routes histograms to %s "For data users", and hides empty fields',
 	async (locale, notesTitle, placeholder) => {
 		const entries: MethodEntry[] = [
 			{
@@ -218,7 +217,7 @@ it.each([
 				},
 			},
 		];
-		const { container } = render(MethodCatalog, {
+		render(MethodCatalog, {
 			locale,
 			url: new URL(
 				locale === 'fr'
@@ -234,17 +233,19 @@ it.each([
 
 		const percentiles = document
 			.getElementById('delay-percentiles')!
-			.closest<HTMLElement>('.method-disclosure')!;
+			.closest<HTMLElement>('[data-method-disclosure]')!;
 		expect(percentiles).toHaveTextContent(
 			locale === 'fr' ? 'Comme pour la part à l’heure.' : 'The same as the on-time share.',
 		);
 		const percentilesNotes = document
 			.getElementById('delay-percentiles-notes')!
-			.closest<HTMLElement>('.method-disclosure')!;
+			.closest<HTMLElement>('[data-method-disclosure]')!;
 		expect(percentilesNotes).toHaveTextContent(locale === 'fr' ? 'tranches de 15' : '15-s steps');
 		expect(percentilesNotes).toHaveTextContent(locale === 'fr' ? 'Calcul' : 'How it is calculated');
 
-		const onTime = document.getElementById('on_time')!.closest<HTMLElement>('.method-disclosure')!;
+		const onTime = document
+			.getElementById('on_time')!
+			.closest<HTMLElement>('[data-method-disclosure]')!;
 		for (const [label, value] of [
 			[locale === 'fr' ? 'Échantillon minimal' : 'Minimum sample', '30'],
 			[
@@ -263,7 +264,7 @@ it.each([
 
 		const rankingNotes = document
 			.getElementById('ranking-range-notes')!
-			.closest<HTMLElement>('.method-disclosure')!;
+			.closest<HTMLElement>('[data-method-disclosure]')!;
 		expect(rankingNotes).toHaveTextContent(
 			locale === 'fr' ? 'Ordre du classement' : 'How rows are ordered',
 		);
@@ -277,20 +278,15 @@ it.each([
 
 		const crowding = document
 			.getElementById('family-crowding')!
-			.closest<HTMLElement>('.method-disclosure')!;
+			.closest<HTMLElement>('[data-method-disclosure]')!;
 		expect(crowding).not.toHaveTextContent(
 			locale === 'fr' ? 'Ce que la mesure exclut' : 'What it leaves out',
 		);
 		expect(crowding.querySelectorAll('#family-crowding-notes')).toHaveLength(1);
-
-		const topCards = container.querySelectorAll<HTMLElement>('[data-slot="card"]');
-		for (const card of topCards) {
-			expect(card.querySelectorAll('[data-slot="separator"]').length).toBeLessThanOrEqual(6);
-		}
 	},
 );
 
-it('describes closed families in plain words and keeps their measures', async () => {
+it('describes article families and keeps the measures at their existing anchors', async () => {
 	const entries = ['early', 'late', 'vehicle_early', 'vehicle_late'].map((id) => ({
 		...fixtureDelay,
 		id,
@@ -306,17 +302,19 @@ it('describes closed families in plain words and keeps their measures', async ()
 	await screen.findByText(/Early is more than 1 minute ahead.*Late is more than 5 minutes/);
 	const family = document
 		.getElementById('family-vehicles')!
-		.closest<HTMLElement>('.method-disclosure')!;
-	const more = family.closest('[aria-labelledby="more-methods"]');
-	expect(more).toHaveAttribute('data-record-group');
-	expect(more?.previousElementSibling).toHaveAttribute('data-record-group');
+		.closest<HTMLElement>('[data-method-disclosure]')!;
+	const more = document.getElementById('more-methods')!.closest('.method-section');
+	expect(more?.previousElementSibling).toHaveClass('method-section');
+	expect(family.closest('.method-section')?.previousElementSibling).toBe(more);
 	const trigger = within(family).getByRole('button', {
 		description: 'The on-time, early, late and delay measures, counted for one vehicle.',
 	});
+	expect(trigger).toHaveAttribute('aria-expanded', 'true');
+	const measure = within(family).getByRole('heading', { level: 3, name: /early/iu });
+	expect(measure).toHaveAttribute('id', 'vehicle_early');
+	await fireEvent.click(trigger);
 	expect(trigger).toHaveAttribute('aria-expanded', 'false');
-	const content = document.getElementById(trigger.getAttribute('aria-controls')!);
-	expect(content).toContainElement(document.getElementById('vehicle_early'));
-	expect(content).toHaveAttribute('aria-hidden', 'true');
+	expect(document.getElementById('vehicle_early')).toBeInTheDocument();
 });
 
 it('renders an honest empty catalog', async () => {
