@@ -289,8 +289,7 @@ test('the Stop answer streams while the per-line breakdown and hour grid are hel
 	await expect(page.locator('#byLine')).toContainText('Too few to judge');
 	await expect(page.locator('#hourly [data-slot="hour-grid"]')).toBeVisible();
 	await expect(delivery).toContainText('96.0%');
-	// A held card keeps its room while giving it back would move what is on screen; it gives the
-	// room back only where the band that closes ends below the screen (heldReading.ts).
+	// Small reserves only close below the screen. Large empty bands can close in view.
 	const view = page.viewportSize()!.height;
 	for (const [card, held] of [
 		[delivery, deliveryHeight],
@@ -299,7 +298,7 @@ test('the Stop answer streams while the per-line breakdown and hour grid are hel
 		const box = (await card.boundingBox())!;
 		if (box.height !== held) {
 			expect(box.height).toBeLessThan(held!);
-			expect(box.y + box.height).toBeGreaterThanOrEqual(view - 1);
+			if (held! - box.height <= 90) expect(box.y + box.height).toBeGreaterThanOrEqual(view - 1);
 		}
 	}
 });

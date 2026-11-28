@@ -308,9 +308,10 @@ const registeredScheduleLines = new Set();
 
 // A Record question carries the hold its test named (x-transit-fixture-hold); only that test's
 // questions wait, whatever other tests ask for the same dates.
-function activeTestHold(request, question) {
+function activeTestHold(request, question, group) {
 	const key = request.headers['x-transit-fixture-hold'];
 	if (typeof key !== 'string' || !fixtureHolds.has(key)) return undefined;
+	if (key.endsWith(':hour-grid')) return group === 'weekday_hour' ? key : undefined;
 	// A hold named "...:measure" keeps only measure questions waiting, such as a ranking's network
 	// reference, while the ranking itself answers.
 	return !key.endsWith(':measure') || question === 'measure' ? key : undefined;
@@ -1009,7 +1010,7 @@ const server = createServer((request, response) => {
 										: url.searchParams.has('departure')
 											? departureDailyEngine(url)
 											: url.searchParams.has('stop')
-												? stopEngine(url)
+												? stopEngine(url, { shortHourGrid: scope === 'held-reading-stop' })
 												: url.searchParams.has('line')
 													? lineEngine(url)
 													: question[2] === 'ranking' && url.searchParams.get('limit') === '500'
@@ -1040,7 +1041,9 @@ const server = createServer((request, response) => {
 		const heldBy = holdStopSearch
 			? scope
 			: (richMessageHold ??
-				(departureIdentity ? undefined : activeTestHold(request, question[2])) ??
+				(departureIdentity
+					? undefined
+					: activeTestHold(request, question[2], url.searchParams.get('group'))) ??
 				(hold === true ? 'overview' : hold));
 		response.writeHead(status, { 'content-type': 'application/json', ...headers });
 		sendFixtureResponse(response, heldBy, () => response.end(JSON.stringify(body)));

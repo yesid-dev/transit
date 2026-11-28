@@ -645,6 +645,133 @@ for (const city of ['stm', 'octranspo'] as const)
 				expect(score, JSON.stringify(shifts)).toBeLessThanOrEqual(0.01);
 			});
 
+for (const { screen, locale, height, above } of [
+	{ screen: 'stop', locale: 'en', height: 900, above: false },
+	{ screen: 'stop', locale: 'fr', height: 950, above: false },
+	{ screen: 'stop', locale: 'fr', height: 1080, above: false },
+	{ screen: 'line', locale: 'en', height: 1300, above: false },
+	{ screen: 'line', locale: 'fr', height: 1300, above: false },
+	{ screen: 'line', locale: 'en', height: 1300, above: true },
+] as const) {
+	test(`short ${screen} hour reading ${locale} 1440×${height} ${above ? 'above' : 'in'} view @layout`, async ({
+		page,
+		request,
+		browserName,
+	}, info) => {
+		const key = `${randomUUID()}:hour-grid`;
+		const port = process.env.TRANSIT_E2E_DATA_PORT ?? '4318';
+		const endpoint = (action: string) =>
+			`http://127.0.0.1:${port}/__overview/${action}?fixture=${key}`;
+		const stop = screen === 'stop';
+		const dates = stop
+			? 'period=7-days&recordFrom=2026-11-04&recordTo=2026-11-10'
+			: 'period=yesterday&recordFrom=2026-11-13&recordTo=2026-11-13';
+		const path = localizeHref(
+			`/${stop ? 'stop/S1' : 'lines/24'}?frameMode=record&${dates}`,
+			locale,
+			'stm',
+		);
+		const headers: Record<string, string> = stop
+			? { 'x-transit-fixture-scope': 'held-reading-stop' }
+			: {};
+		await page.setViewportSize({ width: 1440, height });
+		if (stop) await page.emulateMedia({ reducedMotion: 'reduce' });
+		await observeShifts(page);
+		await page.setExtraHTTPHeaders({ ...headers, 'x-transit-fixture-hold': key });
+		expect((await request.post(endpoint('hold'))).ok()).toBe(true);
+		const card = page.locator('#hourly [data-slot="card"]').first();
+		const pending = card.locator('[data-waiting-shape="grid"]');
+		const readerAnchor = page.locator('#line-failures-heading');
+		let anchorTop: number | undefined;
+		let reservedHeight: number;
+		try {
+			await page.goto(path, { waitUntil: 'commit' });
+			await expect(pending).toBeVisible();
+			await expect
+				.poll(async () => (await (await request.get(endpoint('hold'))).json()).waiting)
+				.toBeGreaterThan(0);
+			await expect(page.locator('html[data-hydrated]')).toBeAttached();
+			await page.evaluate(() => document.fonts.ready);
+			await settled(page);
+			if (above) {
+				await card.evaluate((node) => {
+					window.scrollTo({
+						top: window.scrollY + node.getBoundingClientRect().bottom + 8,
+						behavior: 'instant',
+					});
+				});
+				await settled(page);
+				anchorTop = (await readerAnchor.boundingBox())!.y;
+			} else if ((await card.boundingBox())!.y >= height) {
+				await card.evaluate((node) =>
+					window.scrollBy({
+						top: node.getBoundingClientRect().top - window.innerHeight + 150,
+						behavior: 'instant',
+					}),
+				);
+				await settled(page);
+			}
+			const box = (await card.boundingBox())!;
+			reservedHeight = box.height;
+			if (above) expect(box.y + box.height).toBeLessThan(0);
+			else expect(box.y).toBeLessThan(height);
+		} finally {
+			expect((await request.post(endpoint('release'))).ok()).toBe(true);
+		}
+
+		await expect(pending).toHaveCount(0);
+		if (stop) {
+			await expect(card).toContainText(
+				locale === 'fr'
+					? 'Aucun passage n’a été observé, à aucune heure, à ces dates.'
+					: 'No stop arrival was observed in any hour on these dates.',
+			);
+		} else await expect(card.locator('[data-slot="hour-grid"]')).toBeVisible();
+		await expect
+			.poll(async () => (await card.boundingBox())!.height)
+			.toBeLessThan(stop ? 175 : 400);
+		await settled(page);
+		const coldHeight = (await card.boundingBox())!.height;
+		expect(reservedHeight - coldHeight).toBeGreaterThan(90);
+		const anchorDrift =
+			anchorTop === undefined ? undefined : (await readerAnchor.boundingBox())!.y - anchorTop;
+		if (anchorDrift !== undefined) expect(Math.abs(anchorDrift)).toBeLessThanOrEqual(1);
+		const coldShifts = await page.evaluate(() => (window as ShiftWindow).steadyShifts);
+		expect(
+			coldShifts.reduce((sum, entry) => sum + entry.value, 0),
+			JSON.stringify(coldShifts),
+		).toBeLessThan(0.1);
+
+		await page.setExtraHTTPHeaders(headers);
+		await page.goto(path);
+		await expect(card.locator('[data-held]')).toHaveCount(0);
+		await page.evaluate(() => document.fonts.ready);
+		await settled(page);
+		const warmHeight = (await card.boundingBox())!.height;
+		expect(Math.abs(coldHeight - warmHeight)).toBeLessThanOrEqual(1);
+		const warmShifts = await page.evaluate(() => (window as ShiftWindow).steadyShifts);
+		expect(
+			warmShifts.reduce((sum, entry) => sum + entry.value, 0),
+			JSON.stringify(warmShifts),
+		).toBeLessThan(0.1);
+		await info.attach('held-reading', {
+			contentType: 'application/json',
+			body: JSON.stringify({
+				browserName,
+				viewport: page.viewportSize(),
+				locale,
+				above,
+				anchorDrift,
+				reservedHeight,
+				coldHeight,
+				warmHeight,
+				coldShifts,
+				warmShifts,
+			}),
+		});
+	});
+}
+
 test('steady footer is keyboard reachable after ten seconds while the engine is still held @layout', async ({
 	page,
 	request,

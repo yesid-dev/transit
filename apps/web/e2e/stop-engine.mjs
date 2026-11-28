@@ -1,6 +1,6 @@
 import { waitingEngine } from './waiting-engine.mjs';
 
-export function stopEngine(url) {
+export function stopEngine(url, { shortHourGrid = false } = {}) {
 	const get = (key) => url.searchParams.get(key);
 	const from = get('from');
 	const to = get('to');
@@ -176,7 +176,15 @@ export function stopEngine(url) {
 				},
 			],
 			hour: [cell({ hour: 7 })],
-			weekday_hour: grid,
+			weekday_hour: shortHourGrid
+				? [
+						{
+							...cell({ weekday: 1, hour: 7 }, { late: null }, { classified: 0 }),
+							state: 'not_measured',
+							state_text: { en: 'Not measured', fr: 'Non mesuré' },
+						},
+					]
+				: grid,
 			day: days.map((day, index) => {
 				if (index === 2 || (from === '2026-11-08' && to === '2026-11-11')) {
 					return {
