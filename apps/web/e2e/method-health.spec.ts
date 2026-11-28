@@ -62,7 +62,13 @@ for (const locale of ['en', 'fr'] as const) {
 		const collapse = main.getByRole('button', { name: fr ? 'Tout replier' : 'Collapse all' });
 		const expand = main.getByRole('button', { name: fr ? 'Tout déplier' : 'Expand all' });
 		await expect(main).not.toContainText(fr ? 'méthode v' : 'method v');
-		await expect(open).toHaveCount(await cards.count());
+		await expect(open).toHaveCount((await cards.count()) - 2);
+		for (const id of ['ranking-range', 'about-transit']) {
+			await expect(main.locator(`[data-method-disclosure="${id}"]`)).toHaveAttribute(
+				'data-state',
+				'closed',
+			);
+		}
 		await expect(main.locator('#on_time')).toHaveRole('heading');
 		await expect(main.locator('#family-on_time')).toHaveRole('heading');
 		await expect(

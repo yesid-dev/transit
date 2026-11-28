@@ -70,8 +70,11 @@
 	let activeId = $state('method-heading');
 	let reading = $state<HTMLElement>();
 	let openSections = $state<Record<string, boolean>>({});
-	let bulkOpen = $state(true);
-	const isOpen = (id: string, level: number) => openSections[id] ?? (level === 2 && bulkOpen);
+	let bulkOpen = $state<boolean>();
+	const bulkExpanded = $derived(bulkOpen ?? true);
+	const supportingSections = new Set(['ranking-range', 'about-transit']);
+	const isOpen = (id: string, level: number) =>
+		openSections[id] ?? (level === 2 && (bulkOpen ?? !supportingSections.has(id)));
 	type Catalogue = Awaited<typeof catalogue>;
 	let delivered = $state<{ request: Promise<Catalogue>; value: Catalogue }>();
 	const views = $derived(
@@ -432,10 +435,10 @@
 							size="cta-sm"
 							wrap
 							class="min-h-11 print:hidden"
-							title={bulkOpen ? toggle.collapseTitle : toggle.expandTitle}
-							onclick={() => setAll(!bulkOpen)}
+							title={bulkExpanded ? toggle.collapseTitle : toggle.expandTitle}
+							onclick={() => setAll(!bulkExpanded)}
 						>
-							{bulkOpen ? toggle.collapse : toggle.expand}
+							{bulkExpanded ? toggle.collapse : toggle.expand}
 						</Button>
 					{/snippet}
 				</ArticleHeader>
