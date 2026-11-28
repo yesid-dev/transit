@@ -22,6 +22,7 @@
 		vehiclesInView,
 		notReporting,
 		scheduleOnly,
+		nextStopFeedGap = null,
 	}: {
 		detail: MapSelectionDetail;
 		locale: Locale;
@@ -31,6 +32,8 @@
 		vehiclesInView: number | null;
 		notReporting?: boolean;
 		scheduleOnly?: boolean;
+		/** The agency's own gap, said when the city's feed gives no next stop at all. */
+		nextStopFeedGap?: string | null;
 	} = $props();
 	const display = transitDisplay();
 	const { line, readName } = display;
@@ -85,13 +88,21 @@
 			</p>{/if}
 		{#if detail.nextStops.length}
 			<div data-slot="map-next-stops-panel">
-				<p class="font-semibold">{tr('Next stops', 'Prochains arrêts')}</p>
+				<p class="font-semibold">
+					{tr('Next stops', 'Prochains arrêts')}{#if detail.nextStopsFromTimetable}<span
+							class="font-normal text-muted-foreground"
+							data-slot="map-next-stops-source"
+							>{tr(' (from the timetable)', ' (selon l’horaire)')}</span
+						>{/if}
+				</p>
 				<ol class="list-decimal ps-5">
 					{#each detail.nextStops.slice(0, 5) as stop, index (`${stop.id}:${index}`)}
-						<li>{stop.name}</li>
+						<li>{stopDisplayName(stop.name)}</li>
 					{/each}
 				</ol>
 			</div>
+		{:else if !detail.nextStop && nextStopFeedGap && !notReporting}
+			<p data-slot="next-stop-feed-gap">{nextStopFeedGap}</p>
 		{:else}
 			<p>
 				{tr('Next stop:', 'Prochain arr\u00eat\u00a0:')}

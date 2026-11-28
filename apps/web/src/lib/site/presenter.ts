@@ -1430,6 +1430,15 @@ export function noHeadingNote(agency: AgencyName, locale: Locale, nextStop = fal
 }
 
 /**
+ * Said where a vehicle's next stop would be when the city's live feed gives no next stop for any
+ * vehicle: the gap is the agency's, not Transit's.
+ */
+export function noNextStopNote(agency: AgencyName, locale: Locale) {
+	if (locale === 'fr') return `Le flux ${frenchAgency(agency).of} n’indique pas le prochain arrêt.`;
+	return `${agency.name}’s feed does not give the next stop.`;
+}
+
+/**
  * When a predicted vehicle is expected: "in 9 min" within the hour, the clock time alone past it
  * ("19:45", "19 h 45").
  */

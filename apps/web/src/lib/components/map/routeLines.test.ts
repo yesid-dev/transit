@@ -6,6 +6,7 @@ import {
 	ROUTE_LINE_CASING_LAYER,
 	ROUTE_LINE_HIT_LAYER,
 	ROUTE_LINE_LAYER,
+	ROUTE_LINE_RAIL_LAYER,
 	ROUTE_LINE_SOURCE,
 	toRouteLineFeatures,
 } from './routeLines';
@@ -208,7 +209,7 @@ describe('addRouteLineLayers', () => {
 
 		addRouteLineLayers(map, 'first-label');
 
-		expect(beforeIds).toEqual(['first-label', 'first-label', 'first-label']);
+		expect(beforeIds).toEqual(['first-label', 'first-label', 'first-label', 'first-label']);
 	});
 
 	it('reserves accent ink for selection and draws unselected schedule-only rail dashed', () => {
@@ -225,6 +226,7 @@ describe('addRouteLineLayers', () => {
 		expect(layers.map((layer) => layer.id)).toEqual([
 			ROUTE_LINE_CASING_LAYER,
 			ROUTE_LINE_LAYER,
+			ROUTE_LINE_RAIL_LAYER,
 			ROUTE_LINE_HIT_LAYER,
 		]);
 		expect(layers[0]).toMatchObject({
@@ -242,20 +244,29 @@ describe('addRouteLineLayers', () => {
 					'rgb(255, 182, 39)',
 					'rgb(112, 120, 134)',
 				],
-				'line-dasharray': [
-					'case',
-					['all', ['==', ['get', 'schedule_only'], true], ['==', ['get', 'selected'], 0]],
-					['literal', [1.5, 2]],
-					['literal', [1, 0]],
-				],
 			},
+		});
+		const railOnly = [
+			'all',
+			['==', ['get', 'schedule_only'], true],
+			['==', ['get', 'selected'], 0],
+		];
+		expect(layers[1]).toMatchObject({ filter: ['!', railOnly], layout: { 'line-cap': 'round' } });
+		expect(layers[1].paint).not.toHaveProperty('line-dasharray');
+		// Round caps add half a width to both ends of a dash and close the gap at the network view.
+		expect(layers[2]).toMatchObject({
+			type: 'line',
+			source: ROUTE_LINE_SOURCE,
+			filter: railOnly,
+			layout: { 'line-cap': 'butt' },
+			paint: { 'line-dasharray': [2, 3] },
 		});
 		const routePaint = (layers[1].paint ?? {}) as Record<string, unknown>;
 		expect(JSON.stringify(routePaint['line-width'])).toContain('selected');
 		expect(usesTopLevelZoomExpression(routePaint['line-width'])).toBe(true);
 		const casingPaint = (layers[0].paint ?? {}) as Record<string, unknown>;
 		expect(usesTopLevelZoomExpression(casingPaint['line-width'])).toBe(true);
-		expect(layers[2]).toMatchObject({
+		expect(layers[3]).toMatchObject({
 			type: 'line',
 			source: ROUTE_LINE_SOURCE,
 			paint: { 'line-opacity': 0 },

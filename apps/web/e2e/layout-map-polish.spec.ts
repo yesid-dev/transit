@@ -88,7 +88,7 @@ for (const provider of ['stm', 'octranspo'])
 						expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
 						expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
 					}
-					const heading = panel.getByRole('heading', { name: 'Positions' });
+					const heading = panel.getByRole('heading', { name: 'Position', exact: true });
 					const h = (await heading.boundingBox())!;
 					const row = (await sw.boundingBox())!;
 					expect(row.y).toBeGreaterThanOrEqual(h.y + h.height);

@@ -23,9 +23,11 @@
 	interface Props {
 		peek: MapHoverPeek;
 		locale: Locale;
+		/** The agency's own gap, said when the city's feed gives no next stop at all. */
+		feedGap?: string | null;
 	}
 
-	let { peek, locale }: Props = $props();
+	let { peek, locale, feedGap = null }: Props = $props();
 	const absenceContext = readLiveAbsenceContext();
 	const t = $derived(MAP_SELECTION_DETAIL_COPY[locale]);
 	const kindLabel = $derived(
@@ -121,6 +123,8 @@
 						{:else}
 							{peek.nextStop.name}
 						{/if}
+					{:else if feedGap && peek.notReportingAgeS == null}
+						<span class="map-peek-gap" data-slot="next-stop-feed-gap">{feedGap}</span>
 					{:else}
 						<AbsentValue
 							reason={liveAbsenceReason('next-stop', {

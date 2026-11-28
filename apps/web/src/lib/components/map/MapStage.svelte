@@ -108,6 +108,8 @@
 		maxBounds?: readonly number[];
 		fitPadding?: MapFitPadding;
 		label?: string;
+		/** False inside a frame that already names the map region: one landmark per map. */
+		landmark?: boolean;
 		interactive?: boolean;
 		onready?: (map: MapLibreMap, reportSetupFailure: () => void) => void;
 		onorientation?: (orientation: { bearing: number; pitch: number }) => void;
@@ -135,6 +137,7 @@
 		maxBounds,
 		fitPadding = 40,
 		label = 'Transit map',
+		landmark = true,
 		interactive = true,
 		onready,
 		onorientation,
@@ -822,8 +825,8 @@
 			bind:this={container}
 			class={cn('map-stage', className)}
 			class:map-preview={!interactive}
-			role="region"
-			aria-label={label}
+			role={landmark ? 'region' : undefined}
+			aria-label={landmark ? label : undefined}
 			data-ripple-exempt
 			data-slot="map-stage"
 		></div>

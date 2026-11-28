@@ -149,9 +149,7 @@ for (const locale of ['en', 'fr'] as const) {
 					expect.objectContaining({ route_id: 'rail-fixture', selected: 0, schedule_only: true }),
 				]),
 			);
-		expect((await mapReceipt(page)).railDash).toEqual(
-			expect.arrayContaining([['literal', [1.5, 2]]]),
-		);
+		expect((await mapReceipt(page)).railDash).toEqual({ dash: [2, 3], cap: 'butt' });
 		await picture('rail');
 		const row = page.locator('[data-in-view-vehicle="40061"]');
 		await row.click();

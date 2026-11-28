@@ -55,6 +55,14 @@
 	const legendClass =
 		'gap-0 p-2 text-sm leading-tight [--text-small:var(--text-caption)] [&_ol>li>span]:min-h-[16px]';
 	const live = $derived(mapLegend(locale, { colourBy, staleCutoffS }));
+	const staleLabel = $derived.by(() => {
+		const total = Math.max(0, Math.round(staleCutoffS));
+		const m = Math.floor(total / 60);
+		const sec = total % 60;
+		const nb = '\u00a0';
+		const span = [m ? `${m}${nb}min` : '', sec ? `${sec}${nb}s` : ''].filter(Boolean).join(nb);
+		return tr(`No position for ${span} or more`, `Aucune position depuis ${span} ou plus`);
+	});
 	const early = -ON_TIME_LIMITS_S.from / 60;
 	const late = ON_TIME_LIMITS_S.through / 60;
 	const detail = $derived({
@@ -120,13 +128,7 @@
 			title: tr('The network', 'Le réseau'),
 			items: [
 				{ label: tr('Line with live data', 'Ligne avec données en direct'), symbol: lineMark },
-				{
-					label: tr(
-						'Line number, on its line or beside it',
-						'Numéro de la ligne, sur son tracé ou à côté',
-					),
-					symbol: numberMark,
-				},
+				{ label: tr('Line number', 'Numéro de ligne'), symbol: numberMark },
 				...(scheduleOnlyLines
 					? [
 							{
@@ -141,6 +143,8 @@
 				{ label: tr('Selected', 'Sélection'), symbol: selectedMark },
 				{ label: copy[locale].legend.stop, symbol: stopMark },
 				{ label: copy[locale].legend.heading, symbol: headingMark },
+				// The mark a vehicle takes when it stops reporting, at the map's own cutoff.
+				{ label: staleLabel, symbol: staleMark },
 			] satisfies MapLegendItem[],
 		};
 		if (colourBy === 'occupancy') return [network];
@@ -237,12 +241,19 @@
 	</svg>
 {/snippet}
 {#snippet lineMark()}{@render networkLine('var(--muted-foreground)')}{/snippet}
-{#snippet railMark()}{@render networkLine('var(--muted-foreground)', '4 3')}{/snippet}
+{#snippet railMark()}{@render networkLine('var(--muted-foreground)', '4 6')}{/snippet}
 {#snippet selectedMark()}{@render networkLine('var(--accent-text)')}{/snippet}
 {#snippet stopMark()}
 	<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
 		<path d="M8 14C7 12 3 9 3 6a5 5 0 1 1 10 0c0 3-4 6-5 8Z" fill="var(--map-stop-fill)" />
 		<circle cx="8" cy="6" r="1.5" fill="var(--card)" />
+	</svg>
+{/snippet}
+{#snippet staleMark()}
+	<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+		<rect x="2" y="2" width="12" height="12" rx="3.5" fill="var(--foreground)" />
+		<path d="M8 4.6v4.2" stroke="var(--background)" stroke-width="2" stroke-linecap="round" />
+		<circle cx="8" cy="11.2" r="1.1" fill="var(--background)" />
 	</svg>
 {/snippet}
 {#snippet headingMark()}

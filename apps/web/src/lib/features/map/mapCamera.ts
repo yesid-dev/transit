@@ -46,8 +46,11 @@ export function attachMapRenderReceipt(root: HTMLElement, instance: MapLibreMap)
 		routeLines: instance.getSource('route-lines')
 			? instance.querySourceFeatures('route-lines').map((feature) => feature.properties)
 			: [],
-		railDash: instance.getLayer('route-lines')
-			? instance.getPaintProperty('route-lines', 'line-dasharray')
+		railDash: instance.getLayer('route-lines-rail')
+			? {
+					dash: instance.getPaintProperty('route-lines-rail', 'line-dasharray'),
+					cap: instance.getLayoutProperty('route-lines-rail', 'line-cap'),
+				}
 			: null,
 		upcomingStops: instance.getSource('stops')
 			? instance

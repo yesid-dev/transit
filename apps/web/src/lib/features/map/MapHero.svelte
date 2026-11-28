@@ -26,6 +26,7 @@
 	import {
 		agencyName,
 		alertsNotPublished,
+		noNextStopNote,
 		tickingLiveStamp,
 		recordStamp,
 		searchCount,
@@ -107,6 +108,7 @@
 		resetNorth,
 		setRecordPerspective,
 	} from './mapCamera';
+	import { vehicleFrame } from './mapCameraFraming';
 	import {
 		buildNearTargetSearch,
 		clearNearTargetSearch,
@@ -171,8 +173,16 @@
 		return alertsAvailable ? state : { ...state, alerts: [] };
 	}
 
-	let mapWidthPx = $state(1280);
-	let remWidth = $state(16);
+	// Seeded from the window before the first render, so the first painted layout is the final one:
+	// an assumed 1280 px drew the desktop panel at 844 px, then swapped it for the compact launcher
+	// when the resize observer reported, detaching what a reader was about to click. Neither read
+	// lays out the page; the observers below keep both exact from then on.
+	let mapWidthPx = $state(typeof window === 'undefined' ? 1280 : window.innerWidth);
+	let remWidth = $state(
+		typeof window === 'undefined'
+			? 16
+			: Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16,
+	);
 	const wide = $derived(
 		mapWidthPx > 0 && remWidth > 0 ? mapWidthPx >= 64 * remWidth : desktop.current,
 	);
@@ -710,6 +720,30 @@
 			wide,
 		);
 	});
+	// The first live view frames where the vehicles are (S1), decided once from the first vehicle
+	// set so a refresh never moves the map; "Whole network" returns to the service area for good.
+	let vehicleBounds = $state.raw<[number, number, number, number] | null>(null);
+	let vehicleFrameDecided = false;
+	$effect(() => {
+		if (vehicleFrameDecided || isRecordLayer) return;
+		const base = fitFraming;
+		const vehicles = live.vehicles?.vehicles;
+		if (!base || !vehicles?.length) return;
+		vehicleFrameDecided = true;
+		vehicleBounds = vehicleFrame(vehicles, base.bounds);
+	});
+	const cameraFraming = $derived(
+		fitFraming && vehicleBounds && !isRecordLayer
+			? {
+					...fitFraming,
+					bounds: vehicleBounds,
+					center: [
+						(vehicleBounds[0] + vehicleBounds[2]) / 2,
+						(vehicleBounds[1] + vehicleBounds[3]) / 2,
+					] as [number, number],
+				}
+			: fitFraming,
+	);
 	const readingDirections = $derived.by(() => {
 		if (readingLineIds.length !== 1) return [];
 		const id = readingLineIds[0]!;
@@ -862,6 +896,13 @@
 	const providerName = $derived(
 		v1.provider?.labels[locale].operator ?? manifest.city ?? manifest.provider,
 	);
+	// Whose gap a missing next stop is: when no vehicle in the city's feed carries one, the feed does
+	// not give it, and the card says so instead of "Unknown".
+	const nextStopFeedGap = $derived.by(() => {
+		const vehicles = live.vehicles?.vehicles ?? [];
+		if (!vehicles.length || vehicles.some((vehicle) => vehicle.next_stop)) return null;
+		return noNextStopNote(agencyName(providerName, v1.provider), locale);
+	});
 	const reportView = $derived.by(() => {
 		const health = live.familyStates.vehicles.health;
 		return buildMapReportView({
@@ -1248,7 +1289,7 @@
 	// Opening/resizing detail surfaces refits only while the camera is fit-owned.
 	$effect(() => {
 		const instance = map;
-		const target = fitFraming;
+		const target = cameraFraming;
 		void detailOpen;
 		void wide;
 		if (!instance) return;
@@ -1285,6 +1326,7 @@
 	});
 	function wholeNetwork(): void {
 		if (!map || !fitFraming) return;
+		vehicleBounds = null;
 		const inset = measureMapFocusInset(map);
 		camera.update(
 			map,
@@ -1316,10 +1358,10 @@
 		class="map-hero-stage"
 		basemapLoader={({ signal }) => getBasemap({ signal })}
 		theme={theme.current}
-		center={fitFraming?.center}
-		bounds={fitFraming?.bounds}
-		maxBounds={fitFraming?.maxBounds}
-		fitPadding={fitFraming?.fitPadding}
+		center={cameraFraming?.center}
+		bounds={cameraFraming?.bounds}
+		maxBounds={cameraFraming?.maxBounds}
+		fitPadding={cameraFraming?.fitPadding}
 		onready={onMapReady}
 		onorientation={onMapOrientation}
 		onrecovering={onMapRecovering}
@@ -1338,6 +1380,7 @@
 			'AttributionControl.ToggleAttribution': t.attributionToggle,
 		}}
 		label={regionLabel}
+		landmark={false}
 	/>
 {/snippet}
 
@@ -1385,6 +1428,7 @@
 		{#if selectedDetail}
 			<MapSelectionSummary
 				detail={selectedDetail}
+				{nextStopFeedGap}
 				{locale}
 				{timeZone}
 				url={recordUrl}
@@ -1434,7 +1478,8 @@
 
 {#snippet readingFilterHeader()}
 	<div class="grid min-w-0 grid-cols-1 gap-2">
-		<div data-map-reading-line-picker>
+		<div class="grid gap-1" data-map-reading-line-picker>
+			<span class="text-sm font-medium" aria-hidden="true">{tr('Line', 'Ligne')}</span>
 			<MapLinePicker
 				routes={session.routesIndex.filter(
 					(route) =>
@@ -1443,7 +1488,7 @@
 				)}
 				{locale}
 				label={tr('Add a line filter', 'Ajouter une ligne au filtre')}
-				placeholder={tr('Add a line', 'Ligne')}
+				placeholder={tr('Add a line', 'Ajouter')}
 				additive
 				onchange={(value) => {
 					if (value) addReadingLine(value);
@@ -1523,16 +1568,9 @@
 						onclear={clearReadingFilters}
 						header={readingFilterHeader}
 					/>
-					{#if !isRecordLayer}
-						<ul class="grid list-none gap-1 p-0 text-sm text-muted-foreground">
-							{#each legendDetails.groups.slice(1).flatMap((group) => group.rows) as row (row.id)}
-								<li>{row.label}{row.definition ? ` · ${row.definition}` : ''}</li>
-							{/each}
-						</ul>
-						{#if legendDetails.note}<p class="text-sm text-muted-foreground">
-								{legendDetails.note}
-							</p>{/if}
-					{/if}
+					{#if !isRecordLayer && legendDetails.note}<p class="text-sm text-muted-foreground">
+							{legendDetails.note}
+						</p>{/if}
 				</Collapsible.Content>
 			</Collapsible.Root>
 		</div>
@@ -1745,7 +1783,9 @@
 				{#if wide}<MapFeedStallBanner {presentation} />{/if}
 				{#if hoverPeek && wide && !peekRepeatsDetail(hoverPeek, detailOpen ? session.selected : null)}
 					<div class="map-peek" data-slot="map-hover-peek">
-						<Card edge="neutral" class="p-3"><MapHoverPeek peek={hoverPeek} {locale} /></Card>
+						<Card edge="neutral" class="p-3"
+							><MapHoverPeek peek={hoverPeek} {locale} feedGap={nextStopFeedGap} /></Card
+						>
 					</div>
 				{/if}
 			{/if}

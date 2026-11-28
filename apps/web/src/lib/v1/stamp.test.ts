@@ -107,8 +107,8 @@ it.each(['en', 'fr'] as const)('uses the network current year for dates in %s', 
 });
 
 it.each([
-	['en', 'Live · updated 30 s ago'],
-	['fr', 'En direct · mis à jour il y a 30 s'],
+	['en', 'Live · updated 30\u00a0s ago'],
+	['fr', 'En direct · mis à jour il y a 30\u00a0s'],
 ] as const)('prints a current live stamp in %s', (locale, text) => {
 	expect(stampText(liveStamp({ ageSeconds: 30 }), locale, undefined)).toBe(text);
 });
@@ -117,8 +117,8 @@ it.each([
 	[
 		'says live data is not current when it is behind',
 		{ ageSeconds: 240, isStale: true },
-		'Live · updated 4 minutes ago · not current',
-		'En direct · mis à jour il y a 4 minutes · pas à jour',
+		'Live · updated 4\u00a0minutes ago · not current',
+		'En direct · mis à jour il y a 4\u00a0minutes · pas à jour',
 	],
 	[
 		'says the update time is unknown',
@@ -135,13 +135,13 @@ it.each([
 	[
 		'names alerts as the subject',
 		{ ageSeconds: 720, subject: 'alerts' },
-		'Live notices · updated 12 minutes ago',
-		'Avis en direct · mis à jour il y a 12 minutes',
+		'Live notices · updated 12\u00a0minutes ago',
+		'Avis en direct · mis à jour il y a 12\u00a0minutes',
 	],
 	[
 		'keeps a relative age past one day',
 		{ ageSeconds: 172800 },
-		'Live · updated 2 days ago',
+		'Live · updated 2\u00a0days ago',
 		'En direct · mis à jour avant-hier',
 	],
 ] as const)('%s', (_name, input, en, fr) => {

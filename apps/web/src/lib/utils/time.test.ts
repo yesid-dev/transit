@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatClock, formatLocalClock } from './time';
+import { formatClock, formatLocalClock, formatRelativeSeconds } from './time';
 
 const at = (iso: string) => new Date(iso);
 
@@ -32,5 +32,15 @@ describe('formatLocalClock', () => {
 	it('leaves the machine clock as parseable 24-hour HH:mm', () => {
 		expect(formatClock(at('2026-07-14T23:21:00Z'), 'en', 'America/Toronto')).toBe('19:21');
 		expect(formatClock(at('2026-11-14T05:00:00Z'), 'fr', 'America/Toronto')).toBe('00:00');
+	});
+});
+
+describe('formatRelativeSeconds', () => {
+	it.each([
+		['en', 41, '41\u00a0s'],
+		['fr', 41, 'il y a 41\u00a0s'],
+		['fr', 120, 'il y a 2\u00a0minutes'],
+	] as const)('keeps the number with its unit in %s (%i s)', (lang, seconds, part) => {
+		expect(formatRelativeSeconds(seconds, lang)).toContain(part);
 	});
 });

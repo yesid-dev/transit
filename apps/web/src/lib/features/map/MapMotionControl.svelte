@@ -110,7 +110,7 @@
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
-		font-family: var(--font-mono);
+		font-family: var(--font-sans);
 		font-size: var(--text-caption);
 		font-weight: 600;
 		margin: 0;
@@ -139,7 +139,7 @@
 		gap: 0.375rem;
 		min-height: 44px;
 		padding: 0;
-		font-family: var(--font-mono);
+		font-family: var(--font-sans);
 		font-size: var(--text-caption);
 		font-weight: 600;
 		color: var(--foreground);
@@ -167,7 +167,7 @@
 	}
 	:global(.map-motion-hint) {
 		margin: 0;
-		font-family: var(--font-mono);
+		font-family: var(--font-sans);
 		font-size: var(--text-micro);
 		line-height: 1.4;
 		color: var(--muted-foreground);
@@ -183,7 +183,7 @@
 		align-items: center;
 		justify-self: start;
 		min-height: 44px;
-		font-family: var(--font-mono);
+		font-family: var(--font-sans);
 		font-size: var(--text-micro);
 		color: var(--primary);
 		text-decoration: none;

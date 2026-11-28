@@ -593,6 +593,7 @@
 	}
 
 	:global(.mf-chip) {
+		font-family: var(--font-sans);
 		display: flex;
 		align-items: center;
 		justify-content: flex-start;

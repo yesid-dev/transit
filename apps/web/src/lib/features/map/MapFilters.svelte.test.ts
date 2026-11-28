@@ -105,7 +105,7 @@ describe('MapFilters', () => {
 
 		expect(getByText('Status')).toBeTruthy();
 		expect(getByText('Room on board')).toBeTruthy();
-		expect(getByText('Markers')).toBeTruthy();
+		expect(getByText('Show')).toBeTruthy();
 		expect(getAllByText('Notices').length).toBeGreaterThan(0);
 		expect(
 			getByRole('checkbox', { name: 'With notices Show markers with notices' }),
@@ -120,7 +120,7 @@ describe('MapFilters', () => {
 				group.getAttribute('data-filter-group'),
 			),
 		).toEqual(['markers', 'alerts', 'status', 'crowding']);
-		for (const name of ['Markers', 'Notices', 'Status', 'Room on board']) {
+		for (const name of ['Show', 'Notices', 'Status', 'Room on board']) {
 			expect(getByRole('button', { name })).toHaveAttribute('aria-expanded', 'true');
 		}
 		expect(queryByRole('button', { name: /^Active/ })).not.toBeInTheDocument();
@@ -224,7 +224,7 @@ describe('MapFilters', () => {
 		expect([...store.trips]).toEqual([]);
 		expect(pushed).toBe('');
 		expect(queryByRole('button', { name: /^Active/ })).not.toBeInTheDocument();
-		expect(getByRole('button', { name: 'Markers' })).toHaveFocus();
+		expect(getByRole('button', { name: 'Show' })).toHaveFocus();
 	});
 
 	it.each(['en', 'fr'] as const)(

@@ -110,10 +110,14 @@ export function ageSeconds(iso: string, now: Date | number = Date.now()): number
 	return Math.round((nowMs - date.getTime()) / 1000);
 }
 
+/** "41 s", "2 minutes": a number never wraps away from its unit. */
 export function formatRelativeSeconds(seconds: number, lang: TimeLang): string {
 	return Number.isNaN(seconds)
 		? '·'
-		: intl.relativeTime(lang, -seconds).replace(/\b(?:seconds?|secondes?)\b/u, 's');
+		: intl
+				.relativeTime(lang, -seconds)
+				.replace(/\b(?:seconds?|secondes?)\b/u, 's')
+				.replace(/(\d)[ \u202f](?=\p{L})/gu, '$1\u00a0');
 }
 
 export function formatRelative(iso: string, lang: TimeLang, now: Date = new Date()): string {

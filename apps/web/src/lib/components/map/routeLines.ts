@@ -11,6 +11,10 @@ import { resolveColor } from './vehicleSprites';
 export const ROUTE_LINE_SOURCE = 'route-lines';
 export const ROUTE_LINE_CASING_LAYER = 'route-lines-casing';
 export const ROUTE_LINE_LAYER = 'route-lines';
+/** Schedule-only rail (métro, O-Train) when not selected: dashes need butt caps to stay dashes. */
+export const ROUTE_LINE_RAIL_LAYER = 'route-lines-rail';
+/** Dash and gap in line widths: butt caps keep the gap open at the network view. */
+export const RAIL_DASH = Object.freeze([2, 3] as const);
 export const ROUTE_LINE_HIT_LAYER = 'route-lines-hit';
 
 interface LineStringGeometry {
@@ -147,9 +151,15 @@ const CASING_WIDTH = [
 ];
 const HIT_WIDTH = ['interpolate', ['linear'], ['zoom'], 9, 16, 12, 20, 15, 26];
 
-function lineLayout(): LayerSpecification['layout'] {
-	return { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 'selected'] };
+function lineLayout(cap: 'round' | 'butt' = 'round'): LayerSpecification['layout'] {
+	return { 'line-cap': cap, 'line-join': 'round', 'line-sort-key': ['get', 'selected'] };
 }
+
+const RAIL_UNSELECTED = [
+	'all',
+	['==', ['get', 'schedule_only'], true],
+	['==', ['get', 'selected'], 0],
+] as unknown as ExpressionSpecification;
 
 function routeInk(): ExpressionSpecification {
 	const selected = resolveColor('var(--accent-text)', 'rgb(255, 182, 39)');
@@ -179,21 +189,31 @@ export function addRouteLineLayers(map: MapLibreMap, beforeId?: string): void {
 		beforeId,
 	);
 
+	const ink = routeInk();
+	const opacity = ['case', ['==', ['get', 'muted'], true], 0.28, 0.95];
 	map.addLayer(
 		{
 			id: ROUTE_LINE_LAYER,
 			type: 'line',
 			source: ROUTE_LINE_SOURCE,
+			filter: ['!', RAIL_UNSELECTED],
 			layout: lineLayout(),
+			paint: { 'line-color': ink, 'line-opacity': opacity, 'line-width': LINE_WIDTH },
+		} as unknown as LayerSpecification,
+		beforeId,
+	);
+
+	map.addLayer(
+		{
+			id: ROUTE_LINE_RAIL_LAYER,
+			type: 'line',
+			source: ROUTE_LINE_SOURCE,
+			filter: RAIL_UNSELECTED,
+			layout: lineLayout('butt'),
 			paint: {
-				'line-color': routeInk(),
-				'line-opacity': ['case', ['==', ['get', 'muted'], true], 0.28, 0.95],
-				'line-dasharray': [
-					'case',
-					['all', ['==', ['get', 'schedule_only'], true], ['==', ['get', 'selected'], 0]],
-					['literal', [1.5, 2]],
-					['literal', [1, 0]],
-				],
+				'line-color': ink,
+				'line-opacity': opacity,
+				'line-dasharray': [...RAIL_DASH],
 				'line-width': LINE_WIDTH,
 			},
 		} as unknown as LayerSpecification,
@@ -218,7 +238,10 @@ export function addRouteLineLayers(map: MapLibreMap, beforeId?: string): void {
 function retintRouteLineLayers(map: MapLibreMap): void {
 	const casing = resolveColor('var(--background)', 'rgb(20, 20, 20)');
 	map.setPaintProperty(ROUTE_LINE_CASING_LAYER, 'line-color', casing);
-	map.setPaintProperty(ROUTE_LINE_LAYER, 'line-color', routeInk());
+	const ink = routeInk();
+	map.setPaintProperty(ROUTE_LINE_LAYER, 'line-color', ink);
+	if (map.getLayer(ROUTE_LINE_RAIL_LAYER))
+		map.setPaintProperty(ROUTE_LINE_RAIL_LAYER, 'line-color', ink);
 }
 
 export function setRouteLines(

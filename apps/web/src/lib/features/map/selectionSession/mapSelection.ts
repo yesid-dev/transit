@@ -104,6 +104,8 @@ export interface VehicleMapDetail {
 	readonly nextStopAbsence: AbsenceReasonKey;
 	readonly pastStops: readonly MapStopRef[];
 	readonly nextStops: readonly MapStopRef[];
+	/** True when the next stops follow the line's published stop order, not the feed's trip. */
+	readonly nextStopsFromTimetable: boolean;
 	readonly alerts: readonly Alert[] | null;
 	readonly routeType: number | null;
 }
@@ -267,7 +269,7 @@ function buildVehicleStopProgress(
 	trip: Trip | null,
 	routeDirection: RouteDirection | null,
 	stops: readonly StopIndexEntry[],
-): { pastStops: MapStopRef[]; nextStops: MapStopRef[] } {
+): { pastStops: MapStopRef[]; nextStops: MapStopRef[]; fromTimetable: boolean } {
 	const ordered = orderedRouteStops(routeDirection);
 	const routeStopById = new Map(ordered.map((stop) => [stop.id, stop]));
 	const tripStops = trip?.stops ?? [];
@@ -285,6 +287,7 @@ function buildVehicleStopProgress(
 			nextStops: tripStops.map((eta) =>
 				toStopRef(eta.stop, stops, routeStopById.get(eta.stop) ?? null, eta),
 			),
+			fromTimetable: false,
 		};
 	}
 
@@ -292,10 +295,11 @@ function buildVehicleStopProgress(
 		return {
 			pastStops,
 			nextStops: ordered.slice(anchorIndex).map((stop) => toStopRef(stop.id, stops, stop)),
+			fromTimetable: true,
 		};
 	}
 
-	return { pastStops, nextStops: [] };
+	return { pastStops, nextStops: [], fromTimetable: false };
 }
 
 function minutesOfDay(value: string): number | null {
@@ -407,7 +411,7 @@ export function resolveMapSelection(
 			context.nameSeparators,
 		);
 		const routeDirection = routeDirectionVariant?.direction ?? null;
-		const { pastStops, nextStops } = buildVehicleStopProgress(
+		const { pastStops, nextStops, fromTimetable } = buildVehicleStopProgress(
 			vehicle,
 			trip,
 			routeDirection,
@@ -431,6 +435,7 @@ export function resolveMapSelection(
 			nextStopAbsence,
 			pastStops,
 			nextStops,
+			nextStopsFromTimetable: fromTimetable,
 			alerts:
 				context.alerts == null
 					? null

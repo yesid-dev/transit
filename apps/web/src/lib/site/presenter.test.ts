@@ -225,14 +225,14 @@ it.each([
 		'Record · 16 to 22 Nov 2026',
 		'1 stop',
 		'1,234 of 2,000 stop arrivals',
-		'Live · updated 20 s ago',
+		'Live · updated 20\u00a0s ago',
 	],
 	[
 		'fr',
 		'Bilan · du 16 au 22 nov. 2026',
 		'1 arrêt',
 		'1 234 sur 2 000 passages aux arrêts',
-		'En direct · mis à jour il y a 20 s',
+		'En direct · mis à jour il y a 20\u00a0s',
 	],
 ] as const)('presents record and live readings in %s', (locale, stamp, stop, counts, age) => {
 	expect(recordStamp({ from: '2026-11-16', to: '2026-11-22' }, locale)).toBe(stamp);
@@ -242,7 +242,9 @@ it.each([
 	);
 	expect(liveStampAge(20, locale)).toBe(age);
 	expect(liveStampAge(75, locale)).toBe(
-		locale === 'en' ? 'Live · updated 1 minute ago' : 'En direct · mis à jour il y a 1 minute',
+		locale === 'en'
+			? 'Live · updated 1\u00a0minute ago'
+			: 'En direct · mis à jour il y a 1\u00a0minute',
 	);
 });
 
@@ -509,8 +511,12 @@ it.each([
 );
 
 it.each([
-	['en', 'Paused · updated 2 minutes ago', 'Live · updated 2 minutes ago'],
-	['fr', 'En pause · mis à jour il y a 2 minutes', 'En direct · mis à jour il y a 2 minutes'],
+	['en', 'Paused · updated 2\u00a0minutes ago', 'Live · updated 2\u00a0minutes ago'],
+	[
+		'fr',
+		'En pause · mis à jour il y a 2\u00a0minutes',
+		'En direct · mis à jour il y a 2\u00a0minutes',
+	],
 ] as const)(
 	'says a paused live stamp is paused and stops its ticking, in %s',
 	(locale, paused, live) => {

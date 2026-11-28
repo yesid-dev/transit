@@ -27,8 +27,8 @@ describe('map copy', () => {
 	});
 
 	it('uses vernacular marker labels', () => {
-		expect(copy.en.legendTitle).toBe('Markers');
-		expect(copy.fr.legendTitle).toBe('Marqueurs');
+		expect(copy.en.legendTitle).toBe('Show');
+		expect(copy.fr.legendTitle).toBe('Afficher');
 		expect(copy.en.entityBus).toBe('Vehicle');
 		expect(copy.fr.entityBus).toBe('Véhicule');
 		expect(copy.fr.modeOccupancy).toBe('Places à bord');

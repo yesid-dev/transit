@@ -103,7 +103,7 @@
 
 	:global(.mf-group-label) {
 		min-width: 0;
-		font-family: var(--font-mono);
+		font-family: var(--font-sans);
 		font-size: var(--text-caption);
 		font-weight: 600;
 	}

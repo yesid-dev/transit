@@ -24,7 +24,6 @@
 	import { Button } from '@yesid/ui/button';
 	import { getContext, onDestroy, onMount } from 'svelte';
 	import { getLocale } from '#lib/i18n/index.ts';
-	import { theme } from '@yesid/ui/state';
 	import { INITIAL_MAP_GLYPHS } from '#lib/components/map/mapGlyphs.ts';
 	import { prefersReducedMotion } from '@yesid/motion/stores/reducedMotion';
 	import { mapCopy } from './map.copy';
@@ -54,15 +53,16 @@
 	}>('/static/map/*-posters.json', { eager: true, import: 'default' });
 	const selected = receipts[`/static${v1.provider?.posters_url}`];
 	const receipt = selected?.provider_id === v1.manifest.provider ? selected : undefined;
-	const posterTheme = $derived(theme.current);
-	const posterMobile = $derived(
-		receipt?.posters.find((p) => p.theme === posterTheme && p.width === 390),
-	);
-	const posterDesktop = $derived(
-		receipt?.posters.find((p) => p.theme === posterTheme && p.width === 1280),
-	);
+	// Both themes are drawn and the document's theme, set before the first paint, shows one. The
+	// script's theme is not known on the server, so choosing here flashed the dark poster in light.
+	// Lazy loading keeps the hidden theme's picture from downloading.
+	const posterSets = (['light', 'dark'] as const).flatMap((posterTheme) => {
+		const mobile = receipt?.posters.find((p) => p.theme === posterTheme && p.width === 390);
+		const desktop = receipt?.posters.find((p) => p.theme === posterTheme && p.width === 1280);
+		return mobile && desktop ? [{ theme: posterTheme, mobile, desktop }] : [];
+	});
 	let posterFailed = $state(false);
-	const hasPoster = $derived(Boolean(posterMobile && posterDesktop && !posterFailed));
+	const hasPoster = $derived(posterSets.length === 2 && !posterFailed);
 
 	let root = $state<HTMLDivElement | null>(null);
 	let phase = $state<ProgressiveState>('static');
@@ -243,24 +243,27 @@
 		style:transition={$prefersReducedMotion ? 'none' : undefined}
 	>
 		{#if hasPoster}
-			<picture class="map-progressive-picture">
-				<source
-					media="(min-width: 1024px)"
-					type="image/avif"
-					srcset={`/map/${posterDesktop!.filename}`}
-					width="1280"
-					height="720"
-				/>
-				<img
-					src={`/map/${posterMobile!.filename}`}
-					onerror={() => (posterFailed = true)}
-					width="390"
-					height="844"
-					alt=""
-					fetchpriority="high"
-					decoding="async"
-				/>
-			</picture>
+			{#each posterSets as poster (poster.theme)}
+				<picture class="map-progressive-picture" data-poster-theme={poster.theme}>
+					<source
+						media="(min-width: 1024px)"
+						type="image/avif"
+						srcset={`/map/${poster.desktop.filename}`}
+						width="1280"
+						height="720"
+					/>
+					<img
+						src={`/map/${poster.mobile.filename}`}
+						onerror={() => (posterFailed = true)}
+						width="390"
+						height="844"
+						alt=""
+						loading="lazy"
+						fetchpriority="high"
+						decoding="async"
+					/>
+				</picture>
+			{/each}
 		{/if}
 		<div class="map-progressive-shade" aria-hidden="true"></div>
 
@@ -357,6 +360,12 @@
 
 	.map-progressive-picture img {
 		object-fit: cover;
+	}
+
+	/* The theme attribute is set before the first paint; a hidden lazy picture never loads. */
+	:global(html:not([data-theme='light'])) .map-progressive-picture[data-poster-theme='light'],
+	:global(html[data-theme='light']) .map-progressive-picture[data-poster-theme='dark'] {
+		display: none;
 	}
 
 	.map-progressive-shade {
