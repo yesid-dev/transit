@@ -305,7 +305,7 @@
 	] as const;
 </script>
 
-{#snippet hours(row: PeriodRow)}<span class="font-mono">{row.hours}</span>{/snippet}
+{#snippet hours(row: PeriodRow)}{row.hours}{/snippet}
 {#snippet phoneLate(row: PeriodRow)}
 	{#if row.value != null}{row.value}{:else if row.state}<StateMark
 			state={row.state}

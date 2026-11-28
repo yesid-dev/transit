@@ -416,8 +416,9 @@
 			key: 'line',
 			header: headings ? t('Line and direction', 'Ligne et direction') : t('Line', 'Ligne'),
 			cell: lineCell,
+			font: 'body',
 		},
-		{ key: 'status', header: t('Status', 'État'), cell: statusCell, width: '1%' },
+		{ key: 'status', header: t('Status', 'État'), cell: statusCell, width: '1%', font: 'body' },
 		{
 			key: 'report',
 			header: t('Last report', 'Dernier signalement'),

@@ -474,11 +474,12 @@
 														`${agencyFr.start} ne déclare pas l’accessibilité en fauteuil roulant pour cet arrêt.`,
 													)
 												: undefined}
+											font="body"
 										>
 											{#if notPublished}
 												<StateMark state="not_published" {locale} />
 											{:else}
-												<span class="font-sans">{stopAccessibility(result.answer, locale)}</span>
+												{stopAccessibility(result.answer, locale)}
 											{/if}
 										</FactRow>
 									{:else}

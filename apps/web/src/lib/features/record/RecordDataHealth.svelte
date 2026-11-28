@@ -298,18 +298,14 @@
 {/snippet}
 
 {#snippet stateCell(row: RecordTableRow & HealthRow)}
-	{#if row.state === 'published'}<span class="font-sans font-semibold"
+	{#if row.state === 'published'}<span class="font-semibold"
 			>{publishStateText(row.state, locale)}</span
 		>
-	{:else if row.state === 'unavailable'}<span class="font-sans"
-			>{publishStateText(row.state, locale)}</span
-		>
+	{:else if row.state === 'unavailable'}{publishStateText(row.state, locale)}
 	{:else}<StateMark state={row.state} {locale} />{/if}
 {/snippet}
-{#snippet shareCell(row: RecordTableRow & { share: string })}<span class="reading">{row.share}</span
-	>{/snippet}
-{#snippet rightCell(row: RecordTableRow & { right: string })}<span class="reading">{row.right}</span
-	>{/snippet}
+{#snippet shareCell(row: RecordTableRow & { share: string })}{row.share}{/snippet}
+{#snippet rightCell(row: RecordTableRow & { right: string })}{row.right}{/snippet}
 <!-- A feed the agency does not publish reads as its state, not as a figure. -->
 {#snippet answeredCell(
 	row: RecordTableRow & { answered: string },
@@ -585,7 +581,9 @@
 									title={titles.publishes}
 									rowHeader={t('What riders rely on', 'Ce dont les usagers ont besoin')}
 									rows={rows.map((row) => ({ ...row, detail: row.note ?? undefined }))}
-									columns={[{ key: 'state', header: t('State', 'État'), cell: stateCell }]}
+									columns={[
+										{ key: 'state', header: t('State', 'État'), cell: stateCell, font: 'body' },
+									]}
 									value="state"
 								/>
 							{/if}
@@ -831,9 +829,3 @@
 		{/if}
 	</div>
 </RecordScreen>
-
-<style>
-	.reading {
-		font-family: var(--font-body);
-	}
-</style>

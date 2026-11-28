@@ -227,7 +227,9 @@
 				<span class="phone-after">{@render phone.after(row)}</span>{/if}{#if empty && line}
 				<span class="phone-line">{line}</span>{/if}
 		</div>
-		{#if valued}<span class="phone-value">{@render phoneValue(row)}</span>{/if}
+		{#if valued}<span class="phone-value" class:phone-value-body={valueColumn?.font === 'body'}
+				>{@render phoneValue(row)}</span
+			>{/if}
 		{#if !empty && (line || phone?.reserveLine)}
 			<p class="phone-line phone-under" class:reserve-line={phone?.reserveLine}>{line}</p>
 		{/if}
@@ -465,6 +467,10 @@
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
 		text-align: end;
+	}
+	/* A phone row reads its value in the column's own font: words in the body font. */
+	.phone-value-body {
+		font-family: var(--font-body);
 	}
 	/* The name wraps inside the text column, and plates follow it as words. */
 	.phone-link {

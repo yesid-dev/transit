@@ -449,7 +449,7 @@
 		},
 	]);
 	const stateColumns = $derived<DataTableColumn<Row>[]>([
-		{ key: 'status', header: statusHeader, cell: stateCell },
+		{ key: 'status', header: statusHeader, cell: stateCell, font: 'body' },
 	]);
 	// The page's counts are the sum of its three lists, so they match every other screen.
 	const totals = $derived(
@@ -604,9 +604,9 @@
 		{@const state = reason.state}
 		<StateMark {state} {locale} />
 		{#if reason.text}
-			<p class="font-sans text-muted-foreground">{reason.text[locale]}</p>
+			<p class="text-muted-foreground">{reason.text[locale]}</p>
 		{:else if state === 'too_few_to_judge' && row.timing?.evidence.counts.classified != null}
-			<p class="font-sans text-muted-foreground">
+			<p class="text-muted-foreground">
 				{countedUnit(row.timing.evidence.counts.classified, 'event', locale)}{minimum == null
 					? '.'
 					: t(
@@ -615,14 +615,14 @@
 						)}
 			</p>
 		{:else if row.timing?.evidence.coverage_reason === 'insufficient_coverage'}
-			<p class="font-sans text-muted-foreground">
+			<p class="text-muted-foreground">
 				{t(
 					'There were too few readings to cover the scheduled stops.',
 					'Il y avait trop peu de relevés pour couvrir les arrêts prévus.',
 				)}
 			</p>
 		{:else if row.timing?.state_text[locale] && row.timing.state_text[locale] !== recordState(state)[locale]}
-			<p class="font-sans text-muted-foreground">{row.timing.state_text[locale]}</p>
+			<p class="text-muted-foreground">{row.timing.state_text[locale]}</p>
 		{/if}
 	{/if}
 {/snippet}

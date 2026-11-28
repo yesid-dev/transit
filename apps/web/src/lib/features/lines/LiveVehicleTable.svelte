@@ -47,8 +47,17 @@
 	);
 	type TableRow = (typeof tableRows)[number];
 	const columns = $derived<DataTableColumn<TableRow>[]>([
-		{ key: 'status', header: t('Status', 'État'), cell: status },
-		...(stops ? [{ key: 'next', header: t('Next stop', 'Prochain arrêt'), cell: next }] : []),
+		{ key: 'status', header: t('Status', 'État'), cell: status, font: 'body' },
+		...(stops
+			? [
+					{
+						key: 'next',
+						header: t('Next stop', 'Prochain arrêt'),
+						cell: next,
+						font: 'body' as const,
+					},
+				]
+			: []),
 		{ key: 'last', header: t('Last report', 'Dernier signalement'), cell: last, numeric: true },
 	]);
 	const report = (row: Row) =>
@@ -56,18 +65,16 @@
 </script>
 
 {#snippet status(row: Row)}
-	<span class="font-sans">
-		<StatusMark
-			status={row.status}
-			{...liveStatusWords(row.status, liveDelayLabels(locale)[row.status], row.delay, locale)}
-		/>
-	</span>
+	<StatusMark
+		status={row.status}
+		{...liveStatusWords(row.status, liveDelayLabels(locale)[row.status], row.delay, locale)}
+	/>
 {/snippet}
 
 {#snippet next(row: Row)}
 	{#if row.nextStop}
 		<a
-			class="inline-flex min-h-11 min-w-11 items-center font-sans text-primary underline"
+			class="inline-flex min-h-11 min-w-11 items-center text-primary underline"
 			href={row.nextStop.href}
 		>
 			{stopDisplayName(row.nextStop.name)}

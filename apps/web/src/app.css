@@ -18,6 +18,8 @@ html {
 :root {
 	/* Keep this fallback until the design tokens provide the listing measure. */
 	--transit-measure-listing: var(--measure-listing, 46rem);
+	/* Table column names are words: the body font. Figures and codes stay mono in their cells. */
+	--data-table-header-font: var(--font-body);
 	--transit-early-light: #7a3f84;
 	--transit-early-dark: #d78cdb;
 	--text-stat-value: 1.75rem;

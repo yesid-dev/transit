@@ -385,19 +385,20 @@
 					<RecordCard interactive title={t('What it is running', 'Son service en cours')}>
 						<div class="vehicle-running">
 							<FactList leading={false} class="[--fact-row-columns:max-content_minmax(0,1fr)]">
-								<FactRow label={t('Line', 'Ligne')}>
+								<FactRow label={t('Line', 'Ligne')} font="body">
 									{#if running.route}
 										{@const line = display.lineName(running.route)}
 										<span class="service-line flex min-w-0 items-center justify-end gap-x-2">
 											<RoutePlate code={line.number ?? running.route} />
 											<a
-												class="inline-flex min-h-11 min-w-min items-center font-sans text-primary underline [overflow-wrap:normal] [word-break:normal]"
+												class="inline-flex min-h-11 min-w-min items-center text-primary underline [overflow-wrap:normal] [word-break:normal]"
 												href={href(routeFor({ kind: 'line', id: running.route }))}
 												>{line.name ?? line.label}</a
 											>
 										</span>
-									{:else}<span class="font-sans">{unknown}</span>{/if}
+									{:else}{unknown}{/if}
 								</FactRow>
+								<!-- A time and words: the time keeps the figure font, the words the body font. -->
 								<FactRow label={t('Scheduled departure', 'Départ prévu')}>
 									{#if departure.time}
 										{@const from = departureOrigin
@@ -420,33 +421,29 @@
 										>
 									{/if}
 								</FactRow>
-								<FactRow label={t('Status', 'État')}>
-									<span class="font-sans">
-										{#if running.status === 'unknown'}<StateMark state="delay_unknown" {locale} />
-										{:else}<StatusMark
-												status={running.status}
-												{...liveStatusWords(
-													running.status,
-													vehicleStatus(running, locale),
-													running.delay_min == null ? null : running.delay_min * 60,
-													locale,
-												)}
-											/>{/if}
-									</span>
+								<FactRow label={t('Status', 'État')} font="body">
+									{#if running.status === 'unknown'}<StateMark state="delay_unknown" {locale} />
+									{:else}<StatusMark
+											status={running.status}
+											{...liveStatusWords(
+												running.status,
+												vehicleStatus(running, locale),
+												running.delay_min == null ? null : running.delay_min * 60,
+												locale,
+											)}
+										/>{/if}
 								</FactRow>
-								<FactRow label={t('Next stop', 'Prochain arrêt')}>
+								<FactRow label={t('Next stop', 'Prochain arrêt')} font="body">
 									{#if running.next_stop}<a
-											class="inline-flex min-h-11 items-center font-sans text-primary underline"
+											class="inline-flex min-h-11 items-center text-primary underline"
 											href={href(routeFor({ kind: 'stop', id: running.next_stop }))}>{nextStop}</a
 										>
-									{:else}<span class="font-sans">{unknown}</span>{/if}
+									{:else}{unknown}{/if}
 								</FactRow>
-								<FactRow label={t('Room on board', 'Places à bord')}
-									><span class="font-sans"
-										>{running.occupancy
-											? OCCUPANCY_LABELS[locale][running.occupancy]
-											: unknown}</span
-									></FactRow
+								<FactRow label={t('Room on board', 'Places à bord')} font="body"
+									>{running.occupancy
+										? OCCUPANCY_LABELS[locale][running.occupancy]
+										: unknown}</FactRow
 								>
 								<FactRow label={t('Last report', 'Dernier signalement')}
 									>{@render reportedAt()}</FactRow

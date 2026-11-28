@@ -22,6 +22,7 @@
 		locale,
 		pageSize = 8,
 		numeric = true,
+		fonts,
 		fitReadings = false,
 	}: {
 		title: string;
@@ -30,6 +31,8 @@
 		locale: Locale;
 		pageSize?: number;
 		numeric?: boolean;
+		/** Each value column's font: figures, times and codes mono, words the body font. */
+		fonts?: readonly ('mono' | 'body')[];
 		fitReadings?: boolean;
 	} = $props();
 	type Row = LineReadingRow & { id: string; href?: string };
@@ -45,6 +48,7 @@
 			key: String(index),
 			header,
 			numeric,
+			font: fonts?.[index] ?? (numeric ? 'mono' : 'body'),
 			cell: [first, second, third, fourth][index],
 		})),
 	);
@@ -74,8 +78,8 @@
 {#snippet phoneValue(row: Row)}{row.phone?.value ?? text(row.values[0])}{/snippet}
 {#snippet reading(item: Reading)}
 	<span class:fit-reading={fitReadings}>
-		{#if typeof item === 'string'}<span class:font-sans={!numeric}>{item}</span>{:else}
-			<span class="font-sans">{item.value}</span>
+		{#if typeof item === 'string'}{item}{:else}
+			{item.value}
 			{#if item.detail}<span class="reading-detail block font-sans text-small text-muted-foreground"
 					>{item.detail}</span
 				>{/if}

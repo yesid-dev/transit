@@ -63,7 +63,7 @@
 	type SilentTrip = NonNullable<ReturnType<typeof selectSilentTripRows>>[number] & RecordTableRow;
 	const columns = $derived<DataTableColumn<SilentTrip>[]>([
 		{ key: 'departure', header: t('Departure', 'Départ'), cell: departure },
-		{ key: 'toward', header: t('Toward', 'Vers'), cell: toward },
+		{ key: 'toward', header: t('Toward', 'Vers'), cell: toward, font: 'body' },
 		{
 			key: 'silent',
 			header: t('Silent for', 'Sans signalement depuis'),
@@ -180,10 +180,7 @@
 {/snippet}
 {#snippet departure(row: SilentTrip)}{row.departure}{/snippet}
 {#snippet toward(row: SilentTrip)}
-	{#if row.toward}<span class="font-sans">{row.toward}</span>{:else}<StateMark
-			state="unknown"
-			{locale}
-		/>{/if}
+	{#if row.toward}{row.toward}{:else}<StateMark state="unknown" {locale} />{/if}
 {/snippet}
 {#snippet silent(row: SilentTrip)}{row.silentFor}{/snippet}
 

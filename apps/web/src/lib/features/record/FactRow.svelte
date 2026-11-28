@@ -9,6 +9,7 @@
 		detail,
 		labelDetail,
 		emphasis = false,
+		font = 'mono',
 		note,
 		children,
 	}: {
@@ -19,6 +20,8 @@
 		/** A muted line under the label, so a long label keeps the row's width. */
 		labelDetail?: string;
 		emphasis?: boolean;
+		/** As a table column: `mono` for figures, times and codes, `body` for a value in words. */
+		font?: 'mono' | 'body';
 		/** Explanation that needs the width of the whole row. */
 		note?: Snippet;
 		children: Snippet;
@@ -33,7 +36,10 @@
 		{label}
 		{#if labelDetail}<span class="block text-small text-muted-foreground">{labelDetail}</span>{/if}
 	</dt>
-	<dd class="py-2 font-mono tabular-nums print:py-0" aria-busy={busy}>
+	<dd
+		class={['py-2 tabular-nums print:py-0', font === 'body' ? 'font-sans' : 'font-mono']}
+		aria-busy={busy}
+	>
 		{#if emphasis}
 			<strong class="font-heading text-heading font-extrabold">{@render children()}</strong>
 		{:else}

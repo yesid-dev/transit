@@ -125,6 +125,7 @@
 			title={t('Planned frequency', 'Fréquence prévue')}
 			{locale}
 			numeric={false}
+			fonts={['mono', 'body']}
 			headers={[
 				t('Part of the day', 'Moment de la journée'),
 				t('Hours', 'Heures'),

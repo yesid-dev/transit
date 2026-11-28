@@ -91,16 +91,15 @@
 	};
 	const feedColumns = $derived<DataTableColumn<FeedRow>[]>([
 		{ key: 'age', header: t('Last capture', 'Dernière collecte'), cell: ageCell },
-		{ key: 'cadence', header: t('Expected', 'Fréquence prévue'), cell: cadenceCell },
-		{ key: 'state', header: t('State', 'État'), cell: stateCell },
+		{ key: 'cadence', header: t('Expected', 'Fréquence prévue'), cell: cadenceCell, font: 'body' },
+		{ key: 'state', header: t('State', 'État'), cell: stateCell, font: 'body' },
 	]);
 	const feedShape = { shape: 'table', rows: 4 } as const;
 </script>
 
 {#snippet ageCell(row: FeedRow)}{row.age}{/snippet}
-<!-- Words in the feed table read in the body face; only the age is a figure. -->
-{#snippet cadenceCell(row: FeedRow)}<span class="font-sans">{row.cadence}</span>{/snippet}
-{#snippet stateCell(row: FeedRow)}<span class="font-sans">{row.state}</span>{/snippet}
+{#snippet cadenceCell(row: FeedRow)}{row.cadence}{/snippet}
+{#snippet stateCell(row: FeedRow)}{row.state}{/snippet}
 
 <!-- An agency that publishes no notices says so inside the feed card, beside its other feeds. -->
 {#snippet alertsGap()}

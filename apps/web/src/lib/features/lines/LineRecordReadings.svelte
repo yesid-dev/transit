@@ -299,6 +299,7 @@
 			{locale}
 			pageSize={7}
 			fitReadings
+			fonts={['body']}
 			headers={[t('Local time', 'Heure locale'), tripsPerHour]}
 			rows={answer.cells.map((cell) => {
 				const hour = Number(cell.key.hour);

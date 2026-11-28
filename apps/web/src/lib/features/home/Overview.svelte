@@ -296,12 +296,12 @@
 					<FactRow
 						label={previousLabel}
 						detail={share == null ? range : `${recordPercent(share, locale)}, ${range}`}
+						font="body"
 					>
 						{#if share == null}
 							{@render gap(previous)}
 						{:else}
-							<strong class="font-sans"
-								>{comparisonText(current, previous, locale) ?? t.comparisonUnavailable}</strong
+							<strong>{comparisonText(current, previous, locale) ?? t.comparisonUnavailable}</strong
 							>
 						{/if}
 						{#if previous.kind === 'answer' && previous.lastGood}<p>

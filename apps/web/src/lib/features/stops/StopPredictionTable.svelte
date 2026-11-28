@@ -81,16 +81,16 @@
 		// A feed that gives no trip a direction gets one sentence under the table, not a column of
 		// "Unavailable".
 		...(rows.some((row) => row.toward)
-			? [{ key: 'toward', header: t('Toward', 'Vers'), cell: toward }]
+			? [{ key: 'toward', header: t('Toward', 'Vers'), cell: toward, font: 'body' as const }]
 			: []),
 		{ key: 'scheduled', header: t('Scheduled', 'Horaire'), cell: scheduled },
 		{ key: 'expected', header: t('Expected', 'Attendu'), cell: expected },
-		{ key: 'status', header: t('Status', 'État'), cell: statusCell },
+		{ key: 'status', header: t('Status', 'État'), cell: statusCell, font: 'body' },
 	]);
 </script>
 
 {#snippet toward(row: Row)}
-	<span class="prediction-cell font-sans wrap-normal"
+	<span class="prediction-cell wrap-normal"
 		>{riderToward(display, row, locale, 'cell', patterns) ?? t('Unavailable', 'Indisponible')}</span
 	>
 {/snippet}
@@ -120,7 +120,6 @@
 {#snippet status(row: StopPrediction)}
 	{@const band = classifyDelay(row.delay)}
 	<StatusMark
-		class="font-sans"
 		status={band}
 		{...liveStatusWords(band, liveDelayLabels(locale)[band], row.delay, locale)}
 	/>
