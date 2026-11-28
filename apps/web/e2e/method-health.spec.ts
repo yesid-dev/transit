@@ -38,6 +38,8 @@ for (const locale of ['en', 'fr'] as const) {
 			await page.evaluate(() => document.fonts.ready);
 			await expect(more).toHaveCount(0);
 			const before = await positions();
+			// The held result must land after the client is listening for streamed data.
+			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 			expect((await hold('release')).ok()).toBe(true);
 			await expect(more).toBeVisible();
 			const after = await positions();

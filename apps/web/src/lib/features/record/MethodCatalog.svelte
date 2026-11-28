@@ -398,7 +398,7 @@
 
 	<DetailFrame
 		class="reading-detail"
-		style="--detail-center-max: 100%"
+		style="--detail-center-max: 100%; --space-page-x: min(var(--space-card-gap), 7vw)"
 		aria-labelledby="method-title"
 		measure="var(--measure-listing)"
 		rule="none"
@@ -429,6 +429,7 @@
 							size="cta-sm"
 							wrap
 							class="min-h-11 print:hidden"
+							title={bulkOpen ? toggle.collapseTitle : toggle.expandTitle}
 							onclick={() => setAll(!bulkOpen)}
 						>
 							{bulkOpen ? toggle.collapse : toggle.expand}
@@ -579,7 +580,7 @@
 					copy.about.summary,
 				)}
 			</section>
-			<p class="hidden print:block">
+			<p class="site-print-citation hidden print:block">
 				{choose(locale, 'Source: Transit.', 'Source : Transit.')}
 				{url.href}
 			</p>
@@ -660,6 +661,10 @@
 	}
 	.method-link[aria-current='location'] {
 		font-weight: 700;
+	}
+	.site-print-citation {
+		--reading-prose-size: var(--text-small);
+		margin-block-start: var(--space-card-gap);
 	}
 	@media print {
 		.method-contents-nav {

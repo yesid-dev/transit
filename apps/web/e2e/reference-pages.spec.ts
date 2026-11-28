@@ -51,7 +51,9 @@ test('dark Daily report and How we measure print with readable ink and no site c
 		await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 		if (path === '/metrics') {
 			await expect(main.getByRole('heading', { level: 1, name: 'How we measure' })).toBeVisible();
-			await expect(main.getByRole('button', { name: 'On-time share', exact: true })).toBeVisible();
+			await expect(
+				main.getByRole('heading', { level: 3, name: 'On-time share', exact: true }),
+			).toBeVisible();
 		} else {
 			await expect(main.locator('[data-slot="record-card"]').first()).toBeVisible();
 		}
