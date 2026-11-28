@@ -1,9 +1,10 @@
-"""Interrupt the DuckDB connections owned by a disconnected request."""
+"""Stop DuckDB work owned by a disconnected request."""
 
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from threading import Lock
+from typing import Any, Self, cast
 
 import duckdb
 
@@ -42,6 +43,23 @@ class QueryCancellation:
                 self._connections.remove(conn)
 
 
+class _CheckedConnection:
+    def __init__(
+        self, connection: duckdb.DuckDBPyConnection, cancellation: QueryCancellation
+    ) -> None:
+        self._connection = connection
+        self._cancellation = cancellation
+
+    def execute(self, query: duckdb.Statement | str, parameters: object | None = None) -> Self:
+        # DuckDB can clear an interrupt issued while the connection was idle.
+        self._cancellation.check()
+        self._connection.execute(query, parameters)
+        return self
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._connection, name)
+
+
 current_query: ContextVar[QueryCancellation | None] = ContextVar("current_query", default=None)
 
 
@@ -58,4 +76,5 @@ def track_connection(conn: duckdb.DuckDBPyConnection) -> Iterator[duckdb.DuckDBP
             yield conn
         else:
             with cancellation.track(conn):
-                yield conn
+                # The proxy preserves the connection methods used by engine callers.
+                yield cast(duckdb.DuckDBPyConnection, _CheckedConnection(conn, cancellation))

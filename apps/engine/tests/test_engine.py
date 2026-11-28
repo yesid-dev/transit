@@ -18,7 +18,7 @@ import pytest
 from uvicorn._types import ASGIReceiveEvent, ASGISendEvent, HTTPScope
 
 from transit_engine import timing
-from transit_engine.cancellation import track_connection
+from transit_engine.cancellation import QueryAbandoned, track_connection
 from transit_engine.clean_manifest import (
     ALERTS,
     FEED_POLLS,
@@ -1352,32 +1352,67 @@ def _accessibility_trips() -> tuple[Trip, ...]:
     )
 
 
-@pytest.mark.parametrize("route", ["/schedule-index", "/measure"])
-def test_short_queries_bypass_record_work_and_disconnects_reclaim_slots(
-    store: Store, monkeypatch: pytest.MonkeyPatch, route: str
+def _wait_for_sql_interrupt(
+    conn: duckdb.DuckDBPyConnection, reached_sql: Callable[[], None]
 ) -> None:
+    # A first row proves DuckDB started the statement. Leave its stream open at the gate.
+    conn.execute("SELECT i FROM range(4096) t(i)")
+    assert conn.fetchone() == (0,)
+    reached_sql()
+    conn.complete()
+
+
+def _observe_waiting_slot(
+    slots: asyncio.BoundedSemaphore, monkeypatch: pytest.MonkeyPatch
+) -> asyncio.Event:
+    waiting = asyncio.Event()
+    acquire = slots.acquire
+
+    async def observed_acquire() -> bool:
+        if slots.locked():
+            waiting.set()
+        return await acquire()
+
+    monkeypatch.setattr(slots, "acquire", observed_acquire)
+    return waiting
+
+
+@pytest.mark.parametrize("route", ["/schedule-index", "/measure"])
+@pytest.mark.parametrize("before_sql", [False, True], ids=["in-flight", "before-first-sql"])
+def test_short_queries_bypass_record_work_and_disconnects_reclaim_slots(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str, before_sql: bool
+) -> None:
+    first_statement_output = tmp_path / "first-statement.csv"
+
     async def exercise() -> None:
         app = Engine(store, concurrency=1, queue_size=1, queue_wait_ms=2000)
         loop = asyncio.get_running_loop()
-        started = asyncio.Event()
-        interrupted = asyncio.Event()
+        at_gate = asyncio.Event()
+        waiting = _observe_waiting_slot(app.record.slots, monkeypatch)
+        release = Event()
+        outcome: asyncio.Future[type[Exception] | None] = loop.create_future()
+
+        def wait_at_gate() -> None:
+            loop.call_soon_threadsafe(at_gate.set)
+            release.wait()
 
         def long_query(source: Store, question: Question) -> dict[str, Any]:
             if question.measure != "punctuality":
                 return ask(source, question)
-            with track_connection(source.connect()) as conn:
-                loop.call_soon_threadsafe(started.set)
-                try:
-                    conn.execute(
-                        """
-                        SELECT sum(sin(i))
-                        FROM range(500000000) t(i)
-                        """
-                    )
-                except duckdb.InterruptException:
-                    loop.call_soon_threadsafe(interrupted.set)
-                    raise
-            raise AssertionError("the long query should have been interrupted")
+            try:
+                with track_connection(source.connect()) as conn:
+                    if before_sql:
+                        wait_at_gate()
+                        conn.execute(
+                            "COPY (SELECT 1) TO ? (FORMAT CSV)", [str(first_statement_output)]
+                        )
+                    else:
+                        _wait_for_sql_interrupt(conn, wait_at_gate)
+            except Exception as error:
+                loop.call_soon_threadsafe(outcome.set_result, type(error))
+                raise
+            loop.call_soon_threadsafe(outcome.set_result, None)
+            raise AssertionError("the disconnected query completed")
 
         monkeypatch.setattr("transit_engine.server.ask", long_query)
         monkeypatch.setattr("transit_engine.server.schedule_index", lambda *_a, **_kw: {})
@@ -1399,22 +1434,30 @@ def test_short_queries_bypass_record_work_and_disconnects_reclaim_slots(
 
         first_gone = asyncio.Event()
         first = asyncio.create_task(abandoned(first_gone))
-        await asyncio.wait_for(started.wait(), 3)
         queued_gone = asyncio.Event()
-        queued = asyncio.create_task(abandoned(queued_gone))
-        async with asyncio.timeout(3):
-            while app.record.waiting != 1:
-                await asyncio.sleep(0)
-        queued_gone.set()
-        await asyncio.wait_for(queued, 3)
-        assert app.record.waiting == 0
-        quick = "city=stm" if route == "/schedule-index" else query + "&measure=alert_counts"
-        status, headers, _ = await asyncio.wait_for(http(app, route, quick), 3)
-        assert status == 200 and headers[b"x-engine-queued"] == b"false"
-        assert not first.done()
-        first_gone.set()
-        await asyncio.wait_for(first, 3)
-        await asyncio.wait_for(interrupted.wait(), 3)
+        try:
+            await asyncio.wait_for(at_gate.wait(), 3)
+            queued = asyncio.create_task(abandoned(queued_gone))
+            await asyncio.wait_for(waiting.wait(), 3)
+            assert app.record.waiting == 1
+            queued_gone.set()
+            await asyncio.wait_for(queued, 3)
+            assert app.record.waiting == 0
+            quick = "city=stm" if route == "/schedule-index" else query + "&measure=alert_counts"
+            status, headers, _ = await asyncio.wait_for(http(app, route, quick), 3)
+            assert status == 200 and headers[b"x-engine-queued"] == b"false"
+            assert not first.done()
+            first_gone.set()
+            await asyncio.wait_for(first, 3)
+            assert app.record.slots.locked()
+        finally:
+            first_gone.set()
+            queued_gone.set()
+            release.set()
+
+        expected = QueryAbandoned if before_sql else duckdb.InterruptException
+        assert await asyncio.wait_for(outcome, 3) is expected
+        assert not first_statement_output.exists()
         status, _, _ = await http(app, "/measure", query + "&measure=on_time")
         assert status == 200
 
@@ -1429,14 +1472,19 @@ def test_quick_lane_bounds_waiters_and_keeps_record_capacity(
         loop = asyncio.get_running_loop()
         started = asyncio.Event()
         stopped = asyncio.Event()
+        waiting = _observe_waiting_slot(app.quick.slots, monkeypatch)
+        release = Event()
+
+        def wait_at_gate() -> None:
+            loop.call_soon_threadsafe(started.set)
+            release.wait()
 
         def alert_query(source: Store, question: Question) -> dict[str, Any]:
             if question.measure != "alert_counts":
                 return ask(source, question)
             with track_connection(source.connect()) as conn:
-                loop.call_soon_threadsafe(started.set)
                 try:
-                    conn.execute("SELECT sum(sin(i)) FROM range(500000000) t(i)")
+                    _wait_for_sql_interrupt(conn, wait_at_gate)
                 except duckdb.InterruptException:
                     loop.call_soon_threadsafe(stopped.set)
                     raise
@@ -1459,30 +1507,37 @@ def test_quick_lane_bounds_waiters_and_keeps_record_capacity(
                 "query_string": alert.encode(),
             }), receive, send)
 
-        async with asyncio.timeout(3):
-            active_gone = asyncio.Event()
-            active = asyncio.create_task(abandon(active_gone))
-            await started.wait()
-            queued_gone = asyncio.Event()
-            queued = asyncio.create_task(abandon(queued_gone))
-            while app.quick.waiting != 1:
-                await asyncio.sleep(0)
-            status, headers, _ = await http(app, "/measure", alert)
-            assert status == 503
-            assert headers[b"server-timing"] == b"queue;dur=0.00"
-            status, headers, _ = await http(app, "/measure", query + "&measure=punctuality")
-            assert status == 200
-            assert headers[b"x-engine-queued"] == b"false"
-            assert headers[b"server-timing"].startswith(b"queue;dur=0.00, engine;dur=")
-            queued_gone.set()
-            await queued
-            assert app.quick.waiting == 0
+        active_gone = asyncio.Event()
+        queued_gone = asyncio.Event()
+        try:
+            async with asyncio.timeout(3):
+                active = asyncio.create_task(abandon(active_gone))
+                await started.wait()
+                queued = asyncio.create_task(abandon(queued_gone))
+                await waiting.wait()
+                assert app.quick.waiting == 1
+                status, headers, _ = await http(app, "/measure", alert)
+                assert status == 503
+                assert headers[b"server-timing"] == b"queue;dur=0.00"
+                status, headers, _ = await http(app, "/measure", query + "&measure=punctuality")
+                assert status == 200
+                assert headers[b"x-engine-queued"] == b"false"
+                assert headers[b"server-timing"].startswith(b"queue;dur=0.00, engine;dur=")
+                queued_gone.set()
+                await queued
+                assert app.quick.waiting == 0
+                active_gone.set()
+                await active
+                assert app.quick.slots.locked()
+                release.set()
+                await stopped.wait()
+                monkeypatch.setattr("transit_engine.server.ask", ask)
+                status, _, _ = await http(app, "/measure", alert)
+                assert status == 200
+        finally:
             active_gone.set()
-            await active
-            await stopped.wait()
-            monkeypatch.setattr("transit_engine.server.ask", ask)
-            status, _, _ = await http(app, "/measure", alert)
-            assert status == 200
+            queued_gone.set()
+            release.set()
 
     asyncio.run(exercise())
 
