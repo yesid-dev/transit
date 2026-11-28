@@ -8,6 +8,7 @@ import {
 	vehicleReading,
 	vehicleReportDays,
 	vehicleServiceDays,
+	vehicleSilentDaysNote,
 } from './vehicleText.ts';
 
 it('leads with the published status even when the numerical offset is behind schedule', () => {
@@ -175,3 +176,69 @@ it.each([
 		expect(days[1].dateLabel).toContain(said);
 	},
 );
+
+// Fable final review MUST 4: Ottawa vehicle 2101, 21 to 27 Nov, "5 of 7" with two measured days
+// that have no row; the sentence must count those days as the strip does.
+const week = { from: '2026-11-21', to: '2026-11-27' };
+const weekDays = ['21', '22', '23', '24', '25', '26', '27'].map((day) => `2026-11-${day}`);
+function weekWith(silent: readonly string[]) {
+	return vehicleReportDays(
+		{
+			evidence: {
+				...evidence,
+				start_date: week.from,
+				end_date: week.to,
+				days_included: weekDays,
+				days_measured: weekDays,
+				days_not_measured: [],
+			},
+			coverage_note: null,
+			// A silent day has no row at all, as on the live site.
+			cells: weekDays.filter((day) => !silent.includes(day)).map((day) => dailyCell(day, 1)),
+		},
+		week,
+		'en',
+	);
+}
+
+it.each([
+	['en', 0, null],
+	['en', 1, 'On the other day it did not report. That is not the same as out of service.'],
+	['en', 2, 'On the other 2 days it did not report. That is not the same as out of service.'],
+	['en', 7, 'It did not report on any of these days. That is not the same as out of service.'],
+	['fr', 0, null],
+	[
+		'fr',
+		1,
+		'Le jour restant, il n’a transmis aucun signalement. Cela ne veut pas dire qu’il était hors service.',
+	],
+	[
+		'fr',
+		2,
+		'Les 2 autres jours, il n’a transmis aucun signalement. Cela ne veut pas dire qu’il était hors service.',
+	],
+	[
+		'fr',
+		7,
+		'Il n’a transmis aucun signalement ces jours-là. Cela ne veut pas dire qu’il était hors service.',
+	],
+] as const)(
+	'says the days with no report as the strip counts them, %s with %i',
+	(locale, count, said) => {
+		const days = weekWith(weekDays.slice(weekDays.length - count));
+		expect(days.filter(({ state }) => state === 'not_reporting')).toHaveLength(count);
+		expect(vehicleSilentDaysNote(days, locale)).toBe(said);
+	},
+);
+
+it('leaves an unmeasured day out of the days it did not report', () => {
+	const days = vehicleReportDays(
+		{ evidence, coverage_note: null, cells: [dailyCell('2026-11-08', 1)] },
+		period,
+		'en',
+	);
+	// 9 Nov is measured with no row; 10 and 11 Nov were not measured.
+	expect(vehicleSilentDaysNote(days, 'en')).toBe(
+		'On the other day it did not report. That is not the same as out of service.',
+	);
+});

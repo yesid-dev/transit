@@ -132,8 +132,10 @@ export function vehicleEngine(url) {
 		const cells = [];
 		for (const [index, day] of days.entries()) {
 			if (vehicle === '40064' && !measuredDays.includes(day)) continue;
+			// Like Ottawa vehicle 2101: two measured days come back with no row at all.
+			if (vehicle === '2101' && (index === 3 || index === 4)) continue;
 			const measured = measuredDays.includes(day);
-			const active = measured && index < activeDays;
+			const active = measured && (vehicle === '2101' || index < activeDays);
 			cells.push({
 				key: { day },
 				...cell(

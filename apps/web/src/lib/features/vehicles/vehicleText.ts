@@ -141,6 +141,42 @@ export function vehicleReportDays(
 	return entries;
 }
 
+type VehicleReportDay = ReturnType<typeof vehicleReportDays>[number];
+
+/**
+ * The days a vehicle sent no report, said once under its record answer. It counts with the day
+ * strip's rule, so the sentence and the strip always name the same days.
+ */
+export function vehicleSilentDaysNote(days: readonly VehicleReportDay[], locale: Locale) {
+	const silent = days.filter(({ state }) => state === 'not_reporting').length;
+	const measured = days.filter(({ state }) => state !== 'not_measured').length;
+	if (!silent) return null;
+	const caution = choose(
+		locale,
+		'That is not the same as out of service.',
+		'Cela ne veut pas dire qu’il était hors service.',
+	);
+	const said =
+		silent === measured
+			? choose(
+					locale,
+					'It did not report on any of these days.',
+					'Il n’a transmis aucun signalement ces jours-là.',
+				)
+			: silent === 1
+				? choose(
+						locale,
+						'On the other day it did not report.',
+						'Le jour restant, il n’a transmis aucun signalement.',
+					)
+				: choose(
+						locale,
+						`On the other ${tally(silent, locale)} days it did not report.`,
+						`Les ${tally(silent, locale)} autres jours, il n’a transmis aucun signalement.`,
+					);
+	return `${said} ${caution}`;
+}
+
 export function vehicleServiceDays(answer: RecordMeasure, locale: Locale) {
 	const active = answer.value.vehicle_days_in_service;
 	const { start_date, end_date, days_included } = answer.evidence;

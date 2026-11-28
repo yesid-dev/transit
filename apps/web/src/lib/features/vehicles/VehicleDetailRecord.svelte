@@ -59,10 +59,10 @@
 		didNotReport,
 		notTracked,
 		sectionTitles,
-		vehicleDayState,
 		vehicleLines,
 		vehicleReportDays,
 		vehicleServiceDays,
+		vehicleSilentDaysNote,
 		vehicleReading,
 	} from './vehicleText.ts';
 
@@ -306,23 +306,9 @@
 					</RecordAnswer>
 					{#await dailyAnswer then daily}
 						{#if daily?.kind === 'answer' && 'cells' in daily.answer}
-							{@const missing = daily.answer.cells.filter(
-								(cell) =>
-									typeof cell.key.day === 'string' &&
-									answer.evidence.days_included.includes(cell.key.day) &&
-									vehicleDayState(cell) === 'not_reporting',
-							).length}
-							{#if missing}<p class="mt-2">
-									{missing === 1
-										? t(
-												'On the other day it did not report. That is not the same as out of service.',
-												'Le jour restant, il n’a transmis aucun signalement. Cela ne veut pas dire qu’il était hors service.',
-											)
-										: t(
-												`On the other ${tally(missing, locale)} days it did not report. That is not the same as out of service.`,
-												`Les ${tally(missing, locale)} autres jours, il n’a transmis aucun signalement. Cela ne veut pas dire qu’il était hors service.`,
-											)}
-								</p>{/if}
+							<!-- The strip's own days, so the sentence and the strip name the same days. -->
+							{@const silentNote = vehicleSilentDaysNote(days(daily.answer), locale)}
+							{#if silentNote}<p class="mt-2">{silentNote}</p>{/if}
 						{/if}
 					{/await}
 					{#if result.lastGood}<p>{lastGoodNote[locale]}</p>{/if}

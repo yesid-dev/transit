@@ -616,6 +616,24 @@ test('a vehicle without reports has a state in both languages', async ({ page })
 for (const locale of ['en', 'fr'] as const) {
 	const fr = locale === 'fr';
 	const prefix = fr ? '/fr' : '';
+	test(`${locale} Vehicle says the days with no report as its day strip counts them`, async ({
+		page,
+	}) => {
+		// Fable final review MUST 4: "5 of 7" and two measured days with no row.
+		await page.goto(`${prefix}/vehicle/2101?provider=octranspo&frameMode=record&${dates}`);
+		await expect(page.locator('html[data-hydrated]')).toBeAttached();
+		const answer = page.locator('[data-slot="screen-answer"]');
+		await expect(answer).toContainText(fr ? '5 sur 7' : '5 of 7');
+		await expect(answer).toContainText(
+			fr
+				? 'Les 2 autres jours, il n’a transmis aucun signalement.'
+				: 'On the other 2 days it did not report.',
+		);
+		await expect(answer).not.toContainText(fr ? 'Le jour restant' : 'On the other day ');
+		const days = page.getByRole('article', { name: fr ? 'Jour par jour' : 'Day by day' });
+		// Two days with no report in the strip, and the strip's own note about them.
+		await expect(days.getByText('◇', { exact: true }).filter({ visible: true })).toHaveCount(3);
+	});
 	test(`${locale} Vehicle distinguishes an unpublished day from a measured day without a report`, async ({
 		page,
 	}) => {
