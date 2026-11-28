@@ -724,14 +724,13 @@ def test_refresh_basemap_workflow_uses_generous_provider_extracts() -> None:
         assert extract.min_latitude <= pan.min_latitude < pan.max_latitude <= extract.max_latitude
 
 
-def test_refresh_basemap_copy_is_read_only_on_legacy_storage() -> None:
-    workflow = yaml.safe_load(
-        (REPO_ROOT / ".github/workflows/refresh-basemap.yml").read_text(encoding="utf-8")
-    )
+def test_refresh_basemap_publishes_only_to_clean_storage() -> None:
+    source = (REPO_ROOT / ".github/workflows/refresh-basemap.yml").read_text(encoding="utf-8")
+    workflow = yaml.safe_load(source)
     triggers = workflow.get("on", workflow.get(True))
-    copy_input = triggers["workflow_dispatch"]["inputs"]["copy_current"]
-    assert copy_input["type"] == "boolean"
-    assert copy_input["default"] is False
+    assert triggers["schedule"]
+    assert "copy_current" not in triggers["workflow_dispatch"]["inputs"]
+    assert "transit-snapshots" not in source
 
     job = workflow["jobs"]["refresh-basemap"]
     steps = {step["name"]: step for step in job["steps"] if "name" in step}
@@ -740,17 +739,12 @@ def test_refresh_basemap_copy_is_read_only_on_legacy_storage() -> None:
         "Extract provider area from the latest Protomaps daily build",
         "Verify the extract (fail loudly on regress)",
     ):
-        assert steps[name]["if"] == "${{ !inputs.copy_current }}"
-    # A clean-only city's extract never reaches the legacy public bucket.
-    replace = steps["Replace the stable R2 object with verified backup and readback"]
-    assert replace["if"] == "${{ !inputs.copy_current && matrix.legacy }}"
-    copy = steps["Read the current legacy basemap"]
-    assert copy["if"] == "${{ inputs.copy_current }}"
-    assert 'https://transit.yesid.dev/data/${R2_KEY}' in copy["run"]
+        assert "if" not in steps[name]
 
     upload = steps["Upload the clean basemap and verify its readback"]
     assert "if" not in upload
     assert "basemapKey" in upload["run"]
+    assert "--bucket transit-clean" in upload["run"]
     assert "aws s3api put-object" in upload["run"]
     assert "aws s3api get-object" in upload["run"]
     assert 'test "$(stat -c%s "${readback}")" = "${SIZE}"' in upload["run"]
