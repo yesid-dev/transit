@@ -999,7 +999,7 @@
 				url,
 				value: query,
 				label: t('Line number or name', 'Numéro ou nom de ligne'),
-				placeholder: t('Line number or name', 'Numéro ou nom de ligne'),
+				placeholder: t('Line number or name', 'Numéro ou nom'),
 				hint: t('The lists narrow as you type.', 'Les listes se précisent pendant la saisie.'),
 				testId: 'lines-filter-input',
 				onInput: queueQuery,
