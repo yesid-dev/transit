@@ -171,12 +171,16 @@ function mesh(
 	return { origin, vertices, indices: indices.subarray(0, index), ranges, overviewCount };
 }
 
-const rendered = new WeakMap<MapLibreMap, readonly { height: number }[]>();
+const rendered = new WeakMap<MapLibreMap, readonly CorridorProfile[]>();
 type ScreenPoint = { x: number; y: number };
 const pickers = new WeakMap<MapLibreMap, (point: ScreenPoint) => string | undefined>();
 
 export function renderedCorridorHeights(map: MapLibreMap) {
-	return rendered.get(map) ?? [];
+	return (
+		rendered.get(map)?.map(({ stations }) => ({
+			height: stations.reduce((highest, station) => Math.max(highest, station.height), 0),
+		})) ?? []
+	);
 }
 
 export function pickCorridorMesh(map: MapLibreMap, point: ScreenPoint) {
@@ -197,7 +201,6 @@ export function attachCorridorMesh(
 		overview,
 	);
 	const matrix = new Float32Array(16);
-	let receipt: { height: number }[] | undefined;
 	let gpu: DrawData | undefined;
 	let heightScale = 0;
 	let detail = 0;
@@ -338,19 +341,12 @@ export function attachCorridorMesh(
 			gl.uniform1f(gpu.heightScale, heightScale);
 			gl.uniform1f(gpu.detail, detail);
 			gl.disable(gl.CULL_FACE);
-			gl.drawElements(
-				gl.TRIANGLES,
-				detail > 0 ? indices.length : overviewCount,
-				gl.UNSIGNED_INT,
-				0,
-			);
+			const count = detail > 0 ? indices.length : overviewCount;
+			gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
 			gl.bindVertexArray(null);
-			pickers.set(map, pick);
-			if (import.meta.env.MODE === 'e2e' && !receipt) {
-				receipt = profiles.map(({ stations }) => ({
-					height: stations.reduce((highest, station) => Math.max(highest, station.height), 0),
-				}));
-				rendered.set(map, receipt);
+			if (count > 0 && !rendered.has(map)) {
+				rendered.set(map, profiles);
+				pickers.set(map, pick);
 			}
 		},
 		onRemove(_instance, gl) {
@@ -360,7 +356,6 @@ export function attachCorridorMesh(
 				gl.deleteProgram(gpu.program);
 			}
 			gpu = undefined;
-			receipt = undefined;
 			rendered.delete(map);
 			pickers.delete(map);
 		},

@@ -36,12 +36,41 @@ export function setRecordPerspective(
 	else map.easeTo({ ...view, duration: duration.slower }, intent);
 }
 
+function recordLayerObserver(instance: MapLibreMap) {
+	const recordObjects = () => [
+		instance.getSource('record-map'),
+		instance.getLayer('record-map-measured'),
+		instance.getLayer('record-map-corridor-mesh'),
+		instance.getSource(RECORD_CORRIDOR_DETAIL_SOURCE),
+		instance.getLayer(RECORD_CORRIDOR_DETAIL_LAYER),
+	];
+	let objects: ReturnType<typeof recordObjects> | undefined;
+	let updates = 0;
+	return () => {
+		const previous = objects;
+		objects = recordObjects();
+		if (previous) updates += objects.filter((item, index) => item !== previous[index]).length;
+		return updates;
+	};
+}
+
 /** Read the renderer's submitted route and stop state without exposing the map instance. */
 export function attachMapRenderReceipt(root: HTMLElement, instance: MapLibreMap): () => void {
 	const key = Symbol.for('transit.map.renderReceipt');
-	const inspect = () => ({
+	const recordUpdates = recordLayerObserver(instance);
+	const inspect = (readCamera = false) => ({
 		center: instance.getCenter().toArray(),
 		pitch: instance.getPitch(),
+		...(readCamera
+			? {
+					camera: {
+						zoom: instance.getZoom(),
+						moving: instance.isMoving(),
+						ready: instance.loaded(),
+						recordUpdates: recordUpdates(),
+					},
+				}
+			: {}),
 		raisedCorridors: renderedCorridorHeights(instance),
 		routeLines: instance.getSource('route-lines')
 			? instance.querySourceFeatures('route-lines').map((feature) => feature.properties)
@@ -81,15 +110,7 @@ export function attachMapRenderReceipt(root: HTMLElement, instance: MapLibreMap)
 
 /** Called only inside MapStage's development/e2e build gate. */
 export function exposeCameraProbe(instance: MapLibreMap): () => void {
-	const recordObjects = () => [
-		instance.getSource('record-map'),
-		instance.getLayer('record-map-measured'),
-		instance.getLayer('record-map-corridor-mesh'),
-		instance.getSource(RECORD_CORRIDOR_DETAIL_SOURCE),
-		instance.getLayer(RECORD_CORRIDOR_DETAIL_LAYER),
-	];
-	let objects: ReturnType<typeof recordObjects> | undefined;
-	let recordUpdates = 0;
+	const recordUpdates = recordLayerObserver(instance);
 	function recordMarks(kind: 'stops' | 'corridors') {
 		const id = kind === 'stops' ? 'record-map-stops' : 'record-map-measured';
 		const layer = instance.getLayer(id);
@@ -128,13 +149,7 @@ export function exposeCameraProbe(instance: MapLibreMap): () => void {
 		bearing: instance.getBearing(),
 		pitch: instance.getPitch(),
 		recordMarks,
-		recordUpdates: () => {
-			const previous = objects;
-			objects = recordObjects();
-			if (previous)
-				recordUpdates += objects.filter((item, index) => item !== previous[index]).length;
-			return recordUpdates;
-		},
+		recordUpdates,
 		zoomTo: (zoom: number, duration = 350) => instance.zoomTo(zoom, { duration }),
 		setCenter: (center: [number, number], zoom: number) => instance.jumpTo({ center, zoom }),
 		setOrientation: (bearing: number, pitch: number) => instance.jumpTo({ bearing, pitch }),

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { join } from 'node:path';
 import {
 	closeMapControls,
@@ -9,23 +9,29 @@ import {
 } from './map-frame-controls';
 import { recordMapFixture, recordMapPeriod } from './map-record-fixture';
 
-interface CorridorCamera {
-	zoomTo: (zoom: number) => void;
-	moving: boolean;
-	loaded: boolean;
-	recordUpdates: () => number;
-}
-
 interface RecordRender {
 	pitch: number;
 	raisedCorridors: { height: number }[];
+	camera: { zoom: number; moving: boolean; ready: boolean; recordUpdates: number };
 }
 
 function readRecordRender(page: Page): Promise<RecordRender | null> {
 	return page.locator('[data-map-runtime]').evaluate((element) => {
 		const inspect = Reflect.get(element, Symbol.for('transit.map.renderReceipt'));
-		return typeof inspect === 'function' ? inspect() : null;
+		return typeof inspect === 'function' ? inspect(true) : null;
 	});
+}
+
+async function zoomWith(page: Page, button: Locator) {
+	const before = (await readRecordRender(page))!.camera.zoom;
+	await button.click();
+	await expect
+		.poll(async () => {
+			const camera = (await readRecordRender(page))?.camera;
+			return Boolean(camera?.ready && !camera.moving && camera.zoom !== before);
+		})
+		.toBe(true);
+	return (await readRecordRender(page))!.camera;
 }
 
 for (const provider of ['stm', 'octranspo']) {
@@ -95,25 +101,26 @@ for (const provider of ['stm', 'octranspo']) {
 					);
 				}
 
-				await page.waitForFunction(() => Reflect.get(window, '__transitMap')?.loaded);
-				const before = await page.evaluate(() =>
-					(Reflect.get(window, '__transitMap') as CorridorCamera).recordUpdates(),
-				);
+				await expect.poll(async () => (await readRecordRender(page))?.camera.ready).toBe(true);
+				const first = (await readRecordRender(page))!.camera;
 				const requestCount = requests.length;
-				for (const zoom of [13.4, 11.8, 13.4]) {
-					await page.evaluate(
-						(next) => (Reflect.get(window, '__transitMap') as CorridorCamera).zoomTo(next),
-						zoom,
-					);
-					await page.waitForFunction(() => {
-						const map = Reflect.get(window, '__transitMap') as CorridorCamera;
-						return !map.moving && map.loaded;
-					});
-					expect(
-						await page.evaluate(() =>
-							(Reflect.get(window, '__transitMap') as CorridorCamera).recordUpdates(),
-						),
-					).toBe(before);
+				const zoomIn = page.getByRole('button', {
+					name: fr ? 'Zoom avant' : 'Zoom in',
+					exact: true,
+				});
+				const zoomOut = page.getByRole('button', {
+					name: fr ? 'Zoom arrière' : 'Zoom out',
+					exact: true,
+				});
+				let current = first;
+				for (let i = 0; i < 5 && current.zoom < 14; i++) {
+					current = await zoomWith(page, zoomIn);
+					expect(current.recordUpdates).toBe(first.recordUpdates);
+				}
+				expect(current.zoom).toBeGreaterThanOrEqual(14);
+				for (const control of [zoomOut, zoomOut, zoomIn]) {
+					current = await zoomWith(page, control);
+					expect(current.recordUpdates).toBe(first.recordUpdates);
 				}
 				expect(requests).toHaveLength(requestCount);
 				if (!phone) {
