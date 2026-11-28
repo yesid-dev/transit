@@ -174,9 +174,10 @@
 	.name-cell.with-plate.plate-on-name:not(.schedule-only) .detail {
 		grid-column: 2;
 	}
+	/* A short name (a vehicle number) is still a whole touch target: the column grows to it. */
 	a.name-cell {
 		min-block-size: var(--size-tap-min);
-		min-inline-size: min(var(--size-tap-min), 100%);
+		min-inline-size: var(--size-tap-min);
 	}
 	a .name-label {
 		color: var(--primary);
