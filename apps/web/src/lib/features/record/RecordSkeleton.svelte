@@ -14,13 +14,11 @@
 
 	let {
 		shape,
-		heading,
 		liveAnswer = false,
 		fullWidthContext = false,
 		answerStatus,
 	}: {
 		shape: RecordWaiting;
-		heading?: Snippet;
 		liveAnswer?: boolean;
 		fullWidthContext?: boolean;
 		answerStatus?: Snippet;
@@ -90,7 +88,7 @@
 	class="waiting-shape"
 	data-waiting-shape={s.shape}
 	data-waiting-count={s.shape === 'table' ? s.rows : s.count}
-	aria-hidden={heading || answerStatus ? undefined : true}
+	aria-hidden={answerStatus ? undefined : true}
 	aria-busy="true"
 	style:block-size={blockSize}
 	style:min-block-size={minRowBlockSize}
@@ -102,12 +100,8 @@
 			class="answer-layout"
 			class:with-actions={s.shape === 'answer'}
 			class:short-context={!s.comparison && !fullWidthContext}
-			class:with-heading={Boolean(heading)}
 			class:live-answer={liveAnswer}
 		>
-			{#if heading}<div class="answer-heading" data-record-heading-row>
-					{@render heading()}
-				</div>{/if}
 			<div class="answer-statement">
 				<Skeleton class="answer-figure-waiting w-32 max-w-full" />
 				<Skeleton class="h-5 w-96 max-w-full" />
@@ -427,30 +421,6 @@
 			inline-size: 6.5rem;
 		}
 	}
-	@container (inline-size < 36rem) {
-		/* Match the space taken by Copy link, Download and Cite in their reading order. */
-		.with-heading:not(.short-context, .live-answer) .answer-action-placeholder:nth-child(1) {
-			inline-size: 6.875rem;
-		}
-		.with-heading:not(.short-context, .live-answer) .answer-action-placeholder:nth-child(2) {
-			inline-size: 7.1875rem;
-		}
-		.with-heading:not(.short-context, .live-answer) .answer-action-placeholder:nth-child(3) {
-			inline-size: 4.4375rem;
-		}
-		.with-heading:lang(fr):not(.short-context, .live-answer)
-			.answer-action-placeholder:nth-child(1) {
-			inline-size: 8.5625rem;
-		}
-		.with-heading:lang(fr):not(.short-context, .live-answer)
-			.answer-action-placeholder:nth-child(2) {
-			inline-size: 8.0625rem;
-		}
-		.with-heading:lang(fr):not(.short-context, .live-answer)
-			.answer-action-placeholder:nth-child(3) {
-			inline-size: 4.8125rem;
-		}
-	}
 	.answer-context {
 		display: flex;
 		flex-wrap: wrap;
@@ -469,12 +439,6 @@
 				grid-template-areas: 'statement statement' 'context actions';
 				grid-template-columns: minmax(0, 1fr) auto;
 			}
-			.with-heading.with-actions:where(.short-context) {
-				grid-template-areas: 'heading heading' 'statement statement' 'context actions';
-			}
-			.with-heading.with-actions:where(.short-context) > .answer-heading {
-				grid-area: heading;
-			}
 			.with-actions.short-context > .answer-statement {
 				grid-area: statement;
 			}
@@ -491,12 +455,6 @@
 		.with-actions {
 			grid-template-areas: 'statement actions' 'context context';
 		}
-		.with-heading.with-actions {
-			grid-template-areas: 'heading heading' 'statement actions' 'context context';
-		}
-		.with-heading.with-actions > .answer-heading {
-			grid-area: heading;
-		}
 		.with-actions > .answer-statement {
 			grid-area: statement;
 		}
@@ -512,32 +470,6 @@
 		.with-actions {
 			grid-template-areas: 'statement stamp actions' 'evidence evidence evidence';
 			grid-template-columns: minmax(0, 1fr) auto auto;
-		}
-		/* As RecordAnswer: the stamp and the actions wrap under a title they do not fit beside. */
-		.with-heading.with-actions {
-			display: flex;
-			flex-wrap: wrap;
-			align-items: center;
-			gap: 0.75rem 1rem;
-		}
-		.with-heading.with-actions > .answer-heading {
-			flex: 1 1 auto;
-		}
-		.with-heading.with-actions .answer-stamp {
-			display: flex;
-			flex: 1 0 auto;
-			justify-content: flex-end;
-		}
-		.with-heading.with-actions > .answer-actions {
-			margin-inline-start: auto;
-		}
-		.with-heading.with-actions > .answer-statement {
-			flex: 1 1 100%;
-			order: 1;
-		}
-		.with-heading.with-actions .answer-evidence {
-			flex: 1 1 100%;
-			order: 2;
 		}
 		.live-answer.with-actions {
 			grid-template-areas: 'statement stamp actions';

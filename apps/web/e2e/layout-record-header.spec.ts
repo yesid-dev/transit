@@ -127,20 +127,24 @@ for (const { name, path, section } of pages)
 										.evaluate((answer) => {
 											const box = (selector: string) =>
 												answer.querySelector(selector)!.getBoundingClientRect();
-											const title = box('[data-slot="screen-title"]');
+											// One head for every detail page: the title on its own row above the
+											// answer, the stamp and the actions on the figure row, one centre line.
+											const title = document
+												.querySelector('main [data-slot="screen-title"]')!
+												.getBoundingClientRect();
 											const stamp = box('.answer-stamp');
 											const actions = box('.answer-actions');
 											const evidence = box('[data-slot="answer-evidence"]');
+											const centre = (rect: DOMRect) => rect.top + rect.height / 2;
 											return {
 												separateEvidence: evidence.top >= stamp.bottom,
-												titleBesideStamp: title.top < stamp.bottom && title.bottom > stamp.top,
-												actionsBesideStamp:
-													actions.top < stamp.bottom && actions.bottom > stamp.top,
+												titleAboveAnswer: title.bottom <= answer.getBoundingClientRect().top,
+												actionsBesideStamp: Math.abs(centre(actions) - centre(stamp)) <= 2,
 											};
 										});
 									expect(geometry).toEqual({
 										separateEvidence: true,
-										titleBesideStamp: true,
+										titleAboveAnswer: true,
 										actionsBesideStamp: true,
 									});
 								}

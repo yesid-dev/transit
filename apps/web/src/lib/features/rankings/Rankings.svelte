@@ -478,6 +478,7 @@
 			time={stamp}
 			{actions}
 			evidence={lastGood ? { sample: '', lastGood } : undefined}
+			fullStatement
 		>
 			{#snippet statement()}
 				<p class="ranking-reading">

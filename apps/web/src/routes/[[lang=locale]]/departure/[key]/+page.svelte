@@ -245,9 +245,11 @@
 
 {#snippet recordBody(observed: DepartureAnswer)}
 	<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)">
+		<!-- The title on its own row, as on the Live view and every other detail page. -->
+		<div data-screen-intro class="min-[1280px]:-mb-4">{@render heading()}</div>
 		<div data-slot="screen-answer" class="departure-answer min-[1280px]:-mb-4">
 			{#await observed.answer}
-				<RecordPending {heading} locale={data.lang} shape="answer" answer={observed.answer} />
+				<RecordPending locale={data.lang} shape="answer" answer={observed.answer} />
 			{:then result}
 				{#if result.kind === 'answer' && 'cells' in result.answer}
 					{@const answer = result.answer}
@@ -258,7 +260,6 @@
 					{@const tooFew = days.observed > 0 && lateShare.share == null}
 					<div id="observed">
 						<RecordAnswer
-							{heading}
 							value={lateShare.share == null ? null : recordPercent(lateShare.share, data.lang)}
 							state={tooFew ? 'too_few_to_judge' : absent}
 							locale={data.lang}
@@ -334,10 +335,9 @@
 						</RecordActionGroup>
 					{/snippet}
 				{:else if result.kind === 'busy'}
-					<RecordPending {heading} locale={data.lang} busy shape="answer" />
+					<RecordPending locale={data.lang} busy shape="answer" />
 				{:else}
 					<RecordAnswer
-						{heading}
 						value={null}
 						state="unknown"
 						sentence={result.kind === 'answer'

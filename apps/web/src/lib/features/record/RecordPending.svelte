@@ -9,7 +9,6 @@
 
 	let {
 		locale,
-		heading,
 		liveAnswer = false,
 		fullWidthContext = false,
 		busy = false,
@@ -18,7 +17,6 @@
 		skeleton,
 	}: {
 		locale: Locale;
-		heading?: Snippet;
 		/** Live answers show a stamp and two actions without a Record evidence row. */
 		liveAnswer?: boolean;
 		fullWidthContext?: boolean;
@@ -93,7 +91,6 @@
 			{shape}
 			{liveAnswer}
 			{fullWidthContext}
-			heading={answerShape ? heading : undefined}
 			answerStatus={inlineWords ? pendingWords : undefined}
 		/>
 	{/if}

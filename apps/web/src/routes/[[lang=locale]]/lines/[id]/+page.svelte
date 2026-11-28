@@ -115,7 +115,6 @@
 		{:else if record}
 			<LineRecord
 				{heading}
-				outsideTimetable={data.outsideCurrentTimetable}
 				name={data.seed.name}
 				scheduleOnly={data.scheduleOnly}
 				{locale}

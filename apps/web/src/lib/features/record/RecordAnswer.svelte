@@ -9,7 +9,6 @@
 	import type { RecordState } from './recordStates';
 
 	let {
-		heading,
 		listing = false,
 		value,
 		sentence,
@@ -22,9 +21,9 @@
 		meta,
 		evidence,
 		fullWidthContext = false,
+		fullStatement = false,
 		size = 'lg',
 	}: {
-		heading?: Snippet;
 		listing?: boolean;
 		value: string | null;
 		sentence: string;
@@ -37,6 +36,11 @@
 		meta?: Snippet;
 		evidence?: { sample: string; lastGood?: boolean };
 		fullWidthContext?: boolean;
+		/**
+		 * A long statement (a ranking's leader, with its link) takes the whole first row; the stamp
+		 * and the actions share the next one, on one centre line.
+		 */
+		fullStatement?: boolean;
 		size?: 'md' | 'lg';
 	} = $props();
 	const context = $derived(Boolean(time || comparison || evidence || meta));
@@ -57,15 +61,14 @@
 <div class="record-answer" class:listing-answer={listing} data-slot="record-answer">
 	<div
 		class="answer-grid"
-		class:with-heading={Boolean(heading)}
 		class:has-actions={Boolean(actions)}
 		class:has-statement={Boolean(statement)}
+		class:full-statement={fullStatement}
 		class:aside
 		class:one-row={!secondRow}
 		class:bare={!context}
 		class:short-context={!comparison && !fullWidthContext && value !== null}
 	>
-		{#if heading}<div class="answer-heading" data-record-heading-row>{@render heading()}</div>{/if}
 		<div class="answer-statement">
 			{#if statement}{@render statement()}{:else}<AnswerLead
 					{value}
@@ -112,7 +115,6 @@
 		gap: 0.75rem 1.5rem;
 		min-inline-size: 0;
 	}
-	.answer-heading,
 	.answer-statement {
 		min-inline-size: 0;
 	}
@@ -154,12 +156,6 @@
 				grid-template-areas: 'statement statement' 'context actions';
 				grid-template-columns: minmax(0, 1fr) auto;
 			}
-			.with-heading.has-actions:where(.short-context) {
-				grid-template-areas: 'heading heading' 'statement statement' 'context actions';
-			}
-			.with-heading.has-actions:where(.short-context) .answer-heading {
-				grid-area: heading;
-			}
 			.has-actions:where(.short-context) .answer-statement {
 				grid-area: statement;
 			}
@@ -195,15 +191,6 @@
 		.has-actions.bare {
 			grid-template-areas: 'statement actions';
 		}
-		.with-heading.has-actions {
-			grid-template-areas: 'heading heading' 'statement actions' 'context context';
-		}
-		.with-heading.has-actions.bare {
-			grid-template-areas: 'heading heading' 'statement actions';
-		}
-		.with-heading.has-actions .answer-heading {
-			grid-area: heading;
-		}
 	}
 	/* On a wide desktop answer the stamp joins the actions at the right of the figure, and the
 	   comparison and what was counted share the row under it. A Live answer with only a stamp is
@@ -219,37 +206,6 @@
 		.aside.one-row:not(.has-actions) {
 			grid-template-areas: 'statement stamp';
 			grid-template-columns: minmax(0, 1fr) auto;
-		}
-		/* The title keeps the width it needs on one line. The stamp and the actions sit beside it when
-		   they fit, and wrap under it at the right when they do not (a French line title beside four
-		   French buttons), so the title is never squeezed into a narrow column. The figure and the
-		   context line keep the full width under them. */
-		.with-heading.aside {
-			display: flex;
-			flex-wrap: wrap;
-			align-items: center;
-			gap: 0.75rem 1rem;
-		}
-		.with-heading.aside .answer-heading {
-			flex: 1 1 auto;
-		}
-		/* The stamp takes the free space and sits at its end, so the stamp and the actions pack at
-		   the right on whichever line they land; actions alone on a line keep to the right too. */
-		.with-heading.aside .answer-stamp {
-			display: flex;
-			flex: 1 0 auto;
-			justify-content: flex-end;
-		}
-		.with-heading.aside .answer-actions {
-			margin-inline-start: auto;
-		}
-		.with-heading.aside .answer-statement {
-			flex: 1 1 100%;
-			order: 1;
-		}
-		.with-heading.aside .answer-details {
-			flex: 1 1 100%;
-			order: 2;
 		}
 		.aside .answer-statement {
 			grid-area: statement;
@@ -267,6 +223,41 @@
 			align-self: center;
 		}
 		.aside .answer-details {
+			grid-area: details;
+			display: flex;
+			flex-wrap: wrap;
+			align-items: baseline;
+			gap: 0.375rem 1rem;
+			min-inline-size: 0;
+		}
+	}
+	/* A long statement keeps the full width, so it reads in two or three lines instead of a narrow
+	   column; the stamp (left) and the actions (right) then share one row on one centre line. */
+	@container (min-width: 52rem) {
+		.answer-grid.full-statement.has-actions {
+			grid-template-areas: 'statement statement' 'stamp actions' 'details details';
+			grid-template-columns: minmax(0, 1fr) auto;
+			align-items: center;
+		}
+		.answer-grid.full-statement.has-actions:is(.one-row, .bare) {
+			grid-template-areas: 'statement statement' 'stamp actions';
+		}
+		.answer-grid.full-statement .answer-statement {
+			grid-area: statement;
+		}
+		.answer-grid.full-statement .answer-context {
+			display: contents;
+		}
+		.answer-grid.full-statement .answer-stamp {
+			grid-area: stamp;
+			justify-self: start;
+			white-space: nowrap;
+		}
+		.answer-grid.full-statement .answer-actions {
+			grid-area: actions;
+			align-self: center;
+		}
+		.answer-grid.full-statement .answer-details {
 			grid-area: details;
 			display: flex;
 			flex-wrap: wrap;
