@@ -108,6 +108,9 @@ export async function loadRankingsRecord(
 			? () =>
 					getRecordAnswer({ path: '/measure', parameters: { measure: selection.measure } }, scope)
 			: null;
+	const bundledReference =
+		selection.kind === 'vehicle' ||
+		(selection.kind === 'line' && selection.measure === 'excess_wait_time');
 	return {
 		selection,
 		period,
@@ -124,9 +127,10 @@ export async function loadRankingsRecord(
 				};
 			}) ?? null,
 		reference:
-			ranking && selection.kind === 'vehicle' && readReference
+			ranking && bundledReference && readReference
 				? ranking.then((result) => {
-						if (result.kind !== 'answer') return result;
+						if (result.kind !== 'answer')
+							return selection.kind === 'vehicle' ? result : readReference();
 						return result.answer.reference
 							? { ...result, answer: result.answer.reference }
 							: readReference();

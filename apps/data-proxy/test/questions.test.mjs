@@ -913,9 +913,9 @@ test("the engine owns the CSV and bilingual registry representations", async (t)
   const stale = await f.fetch(exportPath);
   assert.equal(stale.headers.get("x-transit-answer"), "last-good");
   assert.equal(await stale.text(), csv);
-  const staleCatalog = await f.fetch(catalogPath);
-  assert.equal(staleCatalog.headers.get("x-transit-answer"), "last-good");
-  assert.deepEqual(await staleCatalog.json(), methods);
+  const savedCatalog = await f.fetch(catalogPath);
+  assert.equal(savedCatalog.headers.get("server-timing"), "src;desc=kv, cache;desc=hit");
+  assert.deepEqual(await savedCatalog.json(), methods);
 });
 
 test("engine busy keeps Retry-After even with a last good answer", async (t) => {
@@ -1209,6 +1209,42 @@ test("the deployment probe accepts an aging catalogue until a refill actually fa
   assert.deepEqual(await probe(), []);
 });
 
+test("a second edge can read a settled R2 answer immediately without engine admission", async (t) => {
+  const f = fixture(t);
+  const objects = new Map();
+  f.env.QUESTION_ANSWERS = {
+    async get(key) {
+      const stored = objects.get(key);
+      return stored && { ...stored, body: new Response(stored.body).body };
+    },
+    async put(key, body, { httpMetadata }) {
+      assert.match(key, /^settled\/v1\/[a-f0-9]{64}$/);
+      objects.set(key, { body, httpMetadata, uploaded: new Date() });
+    },
+  };
+
+  assert.deepEqual(await (await f.fetch(MEASURE)).json(), ANSWER);
+  assert.equal(objects.size, 1);
+  assert.deepEqual([...f.saved.keys()], ["transit-city-catalog"]);
+  // Another location has neither this answer's edge entry nor a visible KV write.
+  f.answers.clear();
+  const fromShared = await f.fetch(`${MEASURE}&include_method=1`);
+  assert.equal(fromShared.headers.get("server-timing"), "src;desc=r2, cache;desc=hit");
+  assert.deepEqual(await fromShared.json(), ANSWER);
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.visitors.length, 1);
+
+  const differentQuestion = await f.fetch(`${MEASURE}&group=day`);
+  assert.match(differentQuestion.headers.get("server-timing"), /cache;desc=miss/);
+  assert.equal(objects.size, 2);
+
+  f.cities.cleaning_version = f.engine.version = 7;
+  await f.fetch("/v2/cities", { "cache-control": "no-cache" });
+  const fromNewData = await f.fetch(MEASURE);
+  assert.match(fromNewData.headers.get("server-timing"), /cache;desc=miss.*store;desc=r2/);
+  assert.equal(objects.size, 3);
+});
+
 test("a settled period reuses a shared answer after edge eviction without spending admission", async (t) => {
   const f = fixture(t);
   await f.fetch(MEASURE);
@@ -1220,6 +1256,17 @@ test("a settled period reuses a shared answer after edge eviction without spendi
   assert.equal(f.requests.length, 1);
   assert.equal(f.visitors.length, 1);
   assert.equal((await f.fetch(MEASURE)).headers.get("cache-status"), "Transit; hit");
+});
+
+test("the versioned method registry survives the live catalog TTL", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const f = fixture(t, () => Response.json([{ id: "on_time" }]));
+  const url = "/v2/how-we-measure";
+  assert.deepEqual(await (await f.fetch(url)).json(), [{ id: "on_time" }]);
+  t.mock.timers.tick(60_000);
+  const shared = await f.fetch(url);
+  assert.equal(shared.headers.get("cache-status"), "Transit; hit");
+  assert.equal(f.requests.length, 1);
 });
 
 test("indexes retain the last response while an updated revision refreshes", async (t) => {

@@ -407,6 +407,15 @@ for (const [prefix, by, compare, all, frequent, late] of [
 	});
 }
 
+test('draws the excess-wait ranking and comparison from one answer', async ({ page }) => {
+	await page.goto(`/rankings?provider=stm&measure=excess_wait_time&${dates}`);
+	const main = page.getByRole('main');
+	await expect(main.getByRole('table', { name: 'Lines', exact: true })).toContainText(
+		/0\.7\s*min/u,
+	);
+	await expect(main.getByText(/Network \(0\.6\s*min\)/u)).toBeVisible();
+});
+
 test('pages in groups of twenty and withholds a mismatched reference', async ({ page }) => {
 	await page.goto('/rankings?provider=stm&recordFrom=2026-10-28&recordTo=2026-11-03');
 	const main = page.getByRole('main');

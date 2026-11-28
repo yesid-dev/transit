@@ -10,6 +10,7 @@ export function rankingsEngine(url, city) {
 		return { status: 400, body: { message: 'Vehicle rankings require reporting gaps' } };
 	}
 	const wait = measure === 'excess_wait_time';
+	const reference = wait && city === 'stm' ? rankingReferenceFixture(url)?.body : undefined;
 	const early = measure === 'early';
 	const median = measure === 'median_delay';
 	const floorGated = kind === 'departure' && from === get('to');
@@ -59,6 +60,7 @@ export function rankingsEngine(url, city) {
 	return {
 		hold: from === '2026-11-09' ? 'rankings' : false,
 		body: {
+			...(reference && { reference }),
 			kind,
 			measure,
 			class: serviceClass,

@@ -9,6 +9,8 @@ export const OPEN_TTL = 30;
 const LIVE_TTL = 5;
 // Timetables and vehicle IDs can change when the mirror updates without a code revision.
 const INDEX_REFRESH_MS = 60 * 60 * 1000;
+// Scope the shared objects to a cache-only prefix with a matching bucket lifecycle rule.
+const SHARED_ANSWER_PREFIX = "settled/v1/";
 const FRESH_UNTIL = "x-transit-cache-fresh-until";
 const INDEX_REVISION = "x-transit-cache-index-revision";
 const INDEX_ROUTES = new Set(["schedule-index", "schedule-map", "corridor-map", "search-index"]);
@@ -243,6 +245,28 @@ async function remember(cache, key, ttl, body, contentType, headers = {}) {
   await cache.put(key, answer);
 }
 
+async function readSharedAnswer(bucket, key, cache, cacheKey, ctx) {
+  try {
+    const object = await bucket.get(`${SHARED_ANSWER_PREFIX}${key}`);
+    if (!object) return null;
+    const contentType = object.httpMetadata?.contentType;
+    const remaining = Math.ceil((object.uploaded.getTime() + LAST_GOOD_TTL * 1000 - Date.now()) / 1000);
+    if (!contentType || remaining <= 0) {
+      await object.body.cancel();
+      return null;
+    }
+    const response = publicAnswer(object.body, contentType, { cached: true, source: "r2" });
+    if (cache) ctx.waitUntil(remember(
+      cache, cacheKey, Math.min(CLOSED_TTL, remaining), response.clone().body, contentType,
+    )
+      .catch(() => console.warn("Transit question cache write failed")));
+    return response;
+  } catch {
+    console.warn("Shared transit answer read failed");
+    return null;
+  }
+}
+
 export function serveQuestion(request, env, ctx, publicCities) {
   return answerQuestion(request, env, ctx, publicCities, request.headers.get("cf-connecting-ip"));
 }
@@ -377,6 +401,9 @@ async function answerQuestion(request, env, ctx, publicCities, visitorIp, deadli
   const cacheKey = key && new Request(`${url.origin}/__transit_question_cache/v2/${key}`);
   const today = question.end && city && serviceToday(city.timezone);
   const closed = !!today && question.end < today;
+  // The method registry is built from the same engine code as the answer revision.
+  const registry = question.route === "how-we-measure";
+  const reusable = closed || registry;
   if (index && key) {
     return serveIndex(env, ctx, cache, url.origin, question, version, revision, city, authorize);
   }
@@ -386,8 +413,13 @@ async function answerQuestion(request, env, ctx, publicCities, visitorIp, deadli
     cached: true, source: "edge",
   });
 
-  const storageKey = key && env.QUESTION_LAST_GOOD && await hash(key);
-  if (closed && storageKey) {
+  const shared = reusable ? env.QUESTION_ANSWERS : undefined;
+  const storageKey = key && (shared || env.QUESTION_LAST_GOOD) && await hash(key);
+  if (reusable && storageKey) {
+    if (shared) {
+      const response = await readSharedAnswer(shared, storageKey, cache, cacheKey, ctx);
+      if (response) return response;
+    }
     const saved = await savedAnswer(env, storageKey);
     if (saved?.value != null && saved.metadata?.settled === true && saved.metadata.contentType) {
       const { value, metadata: { contentType } } = saved;
@@ -477,20 +509,33 @@ async function answerQuestion(request, env, ctx, publicCities, visitorIp, deadli
       return lastGood(env, key);
     }
     if (question.map && !Array.isArray(json.state)) return lastGood(env, key);
-    settled = response.headers.get(PENDING_DAYS_HEADER) === "0";
+    settled = registry || response.headers.get(PENDING_DAYS_HEADER) === "0";
     matchesCatalog = response.headers.get(VERSION_HEADER) === version && reportedRevision === revision;
   } catch {
     return lastGood(env, key);
   }
 
   if (cacheKey && matchesCatalog) {
-    const ttl = closed && settled ? CLOSED_TTL : OPEN_TTL;
+    const ttl = reusable && settled ? CLOSED_TTL : OPEN_TTL;
     ctx.waitUntil(remember(cache, cacheKey, ttl, body, contentType)
       .catch(() => console.warn("Transit question cache write failed")));
-    if (storageKey) {
+    let sharedStored = false;
+    if (shared && storageKey && settled) {
+      // Wait for the globally visible write before calling this request complete. A failed cache
+      // write must never turn a successful engine answer into an error.
+      try {
+        const started = performance.now();
+        await shared.put(`${SHARED_ANSWER_PREFIX}${storageKey}`, body, { httpMetadata: { contentType } });
+        sharedStored = true;
+        timing += `, store;desc=r2;dur=${(performance.now() - started).toFixed(2)}`;
+      } catch {
+        console.warn("Shared transit answer write failed");
+      }
+    }
+    if (storageKey && env.QUESTION_LAST_GOOD && !sharedStored) {
       ctx.waitUntil(env.QUESTION_LAST_GOOD.put(storageKey, body, {
         expirationTtl: LAST_GOOD_TTL,
-        metadata: { contentType, settled: closed && settled },
+        metadata: { contentType, settled: reusable && settled },
       }).catch(() => console.warn("Last-good transit answer write failed")));
     }
   }

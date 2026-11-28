@@ -19,6 +19,11 @@ watch_dir = ["../db/config/providers", "scripts"]
 binding = "SNAPSHOTS"
 bucket_name = "transit-snapshots"
 
+# Dedicated cache. Provision the settled/v1/ 30-day expiration rule before deployment.
+[[r2_buckets]]
+binding = "QUESTION_ANSWERS"
+bucket_name = "transit-question-answers"
+
 [[services]]
 binding = "ENGINE"
 service = "transit-engine"
