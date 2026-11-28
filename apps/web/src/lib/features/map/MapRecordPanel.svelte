@@ -34,6 +34,7 @@
 	import { attachCorridorMesh } from './corridorMeshLayer';
 	import { corridorHeightReference, corridorProfiles } from './recordExtrusions';
 	import {
+		RECORD_CORRIDOR_BLEND_ZOOM,
 		RECORD_DETAIL_MIN_ZOOM,
 		RECORD_OVERVIEW_LIMIT,
 		RECORD_UNDERLAY_MIN_ZOOM,
@@ -267,7 +268,11 @@
 	);
 	const waitsByStop = $derived(waitLayer ? highestWaitsByStop(marks) : []);
 	const waitOverview = $derived(overviewWaits(waitsByStop));
-	const atOverview = $derived((reportCamera?.zoom ?? 0) < RECORD_DETAIL_MIN_ZOOM);
+	const atOverview = $derived(
+		timetableCorridors
+			? (reportCamera?.zoom ?? 0) <= RECORD_CORRIDOR_BLEND_ZOOM
+			: (reportCamera?.zoom ?? 0) < RECORD_DETAIL_MIN_ZOOM,
+	);
 	const drawn = $derived(
 		atOverview ? (waitLayer ? waitOverview : corridorOverview) : waitLayer ? waitsByStop : marks,
 	);

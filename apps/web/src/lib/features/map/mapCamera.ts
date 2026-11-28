@@ -13,7 +13,8 @@ import type { RouteFile } from '#lib/v1/index.ts';
 import { routeBoundsFromFile } from './mapGeo';
 import { deferMapFocusInset } from './mapFocusInset';
 import { renderedCorridorHeights } from './corridorMeshLayer';
-import { RECORD_DETAIL_MIN_ZOOM } from './recordMap';
+import { RECORD_CORRIDOR_BLEND_ZOOM } from './recordMap';
+import { RECORD_CORRIDOR_DETAIL_LAYER, RECORD_CORRIDOR_DETAIL_SOURCE } from './recordMapLayers';
 
 const FOCUS_EVENT_DATA = { cameraIntent: 'focus' } as const;
 
@@ -38,8 +39,6 @@ export function setRecordPerspective(
 /** Read the renderer's submitted route and stop state without exposing the map instance. */
 export function attachMapRenderReceipt(root: HTMLElement, instance: MapLibreMap): () => void {
 	const key = Symbol.for('transit.map.renderReceipt');
-	const visible = ({ properties }: { properties: Record<string, unknown> }) =>
-		instance.getZoom() > RECORD_DETAIL_MIN_ZOOM - 0.5 || properties.overview !== false;
 	const inspect = () => ({
 		center: instance.getCenter().toArray(),
 		pitch: instance.getPitch(),
@@ -62,9 +61,15 @@ export function attachMapRenderReceipt(root: HTMLElement, instance: MapLibreMap)
 		recordMarks: instance.getSource('record-map')
 			? instance
 					.queryRenderedFeatures({
-						layers: ['record-map-measured', 'record-map-stops'],
+						layers: [
+							'record-map-measured',
+							'record-map-stops',
+							...(instance.getZoom() > RECORD_CORRIDOR_BLEND_ZOOM &&
+							instance.getLayer(RECORD_CORRIDOR_DETAIL_LAYER)
+								? [RECORD_CORRIDOR_DETAIL_LAYER]
+								: []),
+						],
 					})
-					.filter(visible)
 					.map(({ properties }) => properties)
 			: [],
 	});
@@ -81,6 +86,8 @@ export function exposeCameraProbe(instance: MapLibreMap): () => void {
 		instance.getLayer('record-map-measured'),
 		instance.getSource('record-map-extrusions'),
 		instance.getLayer('record-map-corridor-mesh'),
+		instance.getSource(RECORD_CORRIDOR_DETAIL_SOURCE),
+		instance.getLayer(RECORD_CORRIDOR_DETAIL_LAYER),
 	];
 	let objects = recordObjects();
 	let recordUpdates = 0;
@@ -101,23 +108,24 @@ export function exposeCameraProbe(instance: MapLibreMap): () => void {
 		};
 		const size = paint.get(kind === 'stops' ? 'circle-radius' : 'line-width');
 		const layers = instance.getStyle().layers;
+		const rendered: string[] = [id];
+		if (
+			kind === 'corridors' &&
+			instance.getZoom() > RECORD_CORRIDOR_BLEND_ZOOM &&
+			instance.getLayer(RECORD_CORRIDOR_DETAIL_LAYER)
+		)
+			rendered.push(RECORD_CORRIDOR_DETAIL_LAYER);
 		const layerIndex = layers.findIndex((entry) => entry.id === id);
 		return {
 			zoom: instance.getZoom(),
 			roadLayers: layers.filter((entry) => entry.id.startsWith('roads-')).length,
 			aboveRoads: layers.slice(layerIndex + 1).every((entry) => !entry.id.startsWith('roads-')),
-			marks: instance
-				.queryRenderedFeatures({ layers: [id] })
-				.filter(
-					({ properties }) =>
-						instance.getZoom() > RECORD_DETAIL_MIN_ZOOM - 0.5 || properties.overview !== false,
-				)
-				.map((feature) => ({
-					id: feature.properties.id as string,
-					state: feature.properties.state as number,
-					step: feature.properties.step as number | null,
-					size: size.evaluate(feature, {}),
-				})),
+			marks: instance.queryRenderedFeatures({ layers: rendered }).map((feature) => ({
+				id: feature.properties.id as string,
+				state: feature.properties.state as number,
+				step: feature.properties.step as number | null,
+				size: size.evaluate(feature, {}),
+			})),
 		};
 	}
 	const inspectMap = () => ({

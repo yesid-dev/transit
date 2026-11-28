@@ -1,6 +1,6 @@
 import type { CustomLayerInterface, Map as MapLibreMap } from 'maplibre-gl';
 import type { CorridorProfile } from './recordExtrusions';
-import { RECORD_DETAIL_MIN_ZOOM } from './recordMap';
+import { RECORD_CORRIDOR_BLEND_ZOOM, RECORD_DETAIL_MIN_ZOOM } from './recordMap';
 
 const layerId = 'record-map-corridor-mesh';
 const stride = 7;
@@ -324,7 +324,14 @@ export function attachCorridorMesh(
 			const zoom = map.getZoom();
 			heightScale =
 				Math.min(125, (gl.drawingBufferHeight / map.getPixelRatio()) * 0.23) / (512 * 2 ** zoom);
-			detail = Math.max(0, Math.min(1, 1 + 2 * (zoom - RECORD_DETAIL_MIN_ZOOM)));
+			detail = Math.max(
+				0,
+				Math.min(
+					1,
+					(zoom - RECORD_CORRIDOR_BLEND_ZOOM) /
+						(RECORD_DETAIL_MIN_ZOOM - RECORD_CORRIDOR_BLEND_ZOOM),
+				),
+			);
 			gl.useProgram(gpu.program);
 			gl.bindVertexArray(gpu.vao);
 			gl.uniformMatrix4fv(gpu.matrix, false, matrix);
