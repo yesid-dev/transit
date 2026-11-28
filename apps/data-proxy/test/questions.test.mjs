@@ -523,6 +523,62 @@ test("forwards stretch timing layers and falls back for engines without them", a
   }
 });
 
+test("stretch-only repairs bypass old answers while Record keeps shared reuse", async (t) => {
+  const measures = ["stretch_timing", "stretch_time_lost", "stretch_clear_run_speed"];
+  const answer = (measure, passes) => ({ measure, passes: [passes], state: ["measured"] });
+  const receiptsRevision = "d".repeat(64);
+  const headers = { "x-transit-days-pending": "0", "x-transit-record-receipts": receiptsRevision };
+  let stretchReceipt = { passes: 30 };
+  const f = fixture(t, (request) => {
+    const measure = new URL(request.url).searchParams.get("measure");
+    return Response.json(measures.includes(measure) ? answer(measure, stretchReceipt.passes) : ANSWER, { headers });
+  });
+  const ordinaryReceipts = { "2020-01-01": "a".repeat(64), "2020-01-02": "b".repeat(64) };
+  f.cities.providers[0].record_receipts = ordinaryReceipts;
+  f.cities.record_receipts_revision = receiptsRevision;
+  const objects = new Map();
+  f.env.QUESTION_ANSWERS = {
+    async get(key) {
+      const saved = objects.get(key);
+      if (saved) return { ...saved, body: new Response(saved.body).body };
+      return null;
+    },
+    async put(key, body, { httpMetadata }) {
+      objects.set(key, { body, httpMetadata, uploaded: new Date() });
+    },
+  };
+
+  assert.deepEqual(await (await f.fetch(MEASURE)).json(), ANSWER);
+  const origin = "https://data.yesid.dev";
+  const ordinaryKey = parseQuestion(new URL(MEASURE, origin)).key;
+  const prefix = [...f.answers.keys()].find((key) => key.endsWith(ordinaryKey)).slice(0, -ordinaryKey.length);
+  const paths = measures.map((measure) => `/v2/demo/measure?${WINDOW}&view=map&group=stretch&measure=${measure}`);
+  for (const [index, path] of paths.entries()) {
+    // A previous Worker could leave a closed answer under the ordinary receipt identity.
+    const legacyKey = prefix + parseQuestion(new URL(path, origin)).key;
+    f.answers.set(legacyKey, { expiresAt: Date.now() + 60_000, response: Response.json(answer(measures[index], 20)) });
+    const first = await f.fetch(path);
+    assert.deepEqual(await first.json(), answer(measures[index], 30));
+    assert.equal(first.headers.get("cache-control"), "no-store");
+  }
+
+  // Only the stretch source is published again. The ordinary manifest and both revisions stay put.
+  stretchReceipt = { passes: 42 };
+  for (const [index, path] of paths.entries()) {
+    const repaired = await f.fetch(path);
+    assert.match(repaired.headers.get("server-timing"), /src;desc=engine, cache;desc=miss/);
+    assert.deepEqual(await repaired.json(), answer(measures[index], 42));
+  }
+  assert.equal(objects.size, 1);
+  assert.deepEqual([...f.saved.keys()], ["transit-city-catalog"]);
+
+  f.answers.clear();
+  const ordinary = await f.fetch(MEASURE);
+  assert.equal(ordinary.headers.get("server-timing"), "src;desc=r2, cache;desc=hit");
+  assert.deepEqual(await ordinary.json(), ANSWER);
+  assert.equal(f.requests.length, 1 + 2 * measures.length);
+});
+
 test("only the bound entrypoint uses the forwarded visitor IP", async (t) => {
   const f = fixture(t);
   const edge = "192.0.2.1";

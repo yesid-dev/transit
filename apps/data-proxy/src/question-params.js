@@ -196,5 +196,5 @@ export function parseQuestion(url) {
   }
   const networkCorridors = map && params.get("measure") === "mean_time_lost" &&
     params.get("group") === "segment" && !params.has("line");
-  return { city, route, start, end, csv, key, upstream, scope, map, networkCorridors, delayDistribution, cacheOnly, layerMap };
+  return { city, route, start, end, csv, key, upstream, scope, map, networkCorridors, delayDistribution, cacheOnly, layerMap, stretch };
 }

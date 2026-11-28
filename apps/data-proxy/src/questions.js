@@ -401,7 +401,7 @@ async function answerQuestion(request, env, ctx, publicCities, { visitorIp, dead
       question.route === "cities" &&
         /(?:^|,)\s*no-cache\s*(?:,|$)/i.test(request.headers.get("cache-control") ?? ""),
     ),
-    question.start && publicCities?.has(question.city) && env.QUESTION_ANSWERS
+    question.start && !question.stretch && publicCities?.has(question.city) && env.QUESTION_ANSWERS
       ? readPurgeState(env.QUESTION_ANSWERS, question.city).then(({ days }) => days).catch(() => null)
       : {},
   ]);
@@ -429,10 +429,12 @@ async function answerQuestion(request, env, ctx, publicCities, { visitorIp, dead
   const revision = answerRevision(catalog?.answer_revision);
   // Check one shared purge receipt before the local cache. A purge must change the key even in
   // locations that cached the old answer, including those where an old query is still running.
-  const scope = question.start && purges
+  const scope = question.start && !question.stretch && purges
     ? receiptScope(question.start, question.end, city?.record_receipts, purges) : null;
   const edition = scope ? `/${await hash(scope)}` : "";
-  const key = version && revision && purges !== null
+  // Stretch days and month rollups have separate receipts that this catalog does not identify.
+  // Leave their answers with the engine, including when an older proxy saved a copy.
+  const key = !question.stretch && version && revision && purges !== null
     ? `${version}/${revision}${edition}${question.key}` : null;
   const cacheKey = key && new Request(`${url.origin}/__transit_question_cache/v2/${key}`);
   const today = question.end && city && serviceToday(city.timezone);
