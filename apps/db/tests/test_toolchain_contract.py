@@ -78,6 +78,7 @@ COMPATIBILITY_PROOFS = {
 }
 PUBLIC_RECEIPTS = {
     ".github/scripts/layout-duration-baseline.json",
+    "apps/web/static/map/basemap-gatineau-posters.json",
     "apps/web/static/map/basemap-montreal-posters.json",
     "apps/web/static/map/basemap-ottawa-posters.json",
     "apps/web/wrangler.toml",

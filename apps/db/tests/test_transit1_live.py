@@ -16,7 +16,14 @@ NOW = datetime(2026, 11, 23, 0, 0, 5, tzinfo=UTC)
 def test_private_live_publisher_refuses_destination(tmp_path):
     raw = LocalBronzeStorage(storage_backend="local", root=tmp_path / "raw")
     destination = LocalBronzeStorage(storage_backend="local", root=tmp_path / "destination")
-    publisher = LivePublisher(declaration_for("sto"), raw, "")
+    manifest = declaration_for("sto")
+    private = manifest.model_copy(
+        update={
+            "provider": manifest.provider.model_copy(update={"is_active": False}),
+            "public": manifest.public.model_copy(update={"enabled": False}),
+        }
+    )
+    publisher = LivePublisher(private, raw, "")
     with pytest.raises(ValueError, match="requires an active public city"):
         publisher.run(destination, "", once=True)
     assert not destination.root.exists()

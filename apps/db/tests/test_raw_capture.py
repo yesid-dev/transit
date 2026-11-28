@@ -155,6 +155,12 @@ def test_capture_restart_partial_failure_and_private_consumers(
     feeds, tmp_path, caplog, capsys, monkeypatch
 ):
     manifest, clock, calls, failed, paths, base = feeds
+    manifest = manifest.model_copy(
+        update={
+            "provider": manifest.provider.model_copy(update={"is_active": False}),
+            "public": manifest.public.model_copy(update={"enabled": False}),
+        }
+    )
     raw = tmp_path / "raw"
     raw.mkdir()
     storage = LocalBronzeStorage("local", raw)
