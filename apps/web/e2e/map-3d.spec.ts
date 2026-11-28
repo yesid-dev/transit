@@ -82,7 +82,7 @@ for (const provider of ['stm', 'octranspo']) {
 				else {
 					const cap = await legend.evaluate((element) => {
 						const cap = element.querySelector('[data-corridor-cap-swatch]')!;
-						const steps = [...element.querySelectorAll('ol > li > [aria-hidden="true"]')];
+						const steps = [...element.querySelectorAll('[data-record-step]')];
 						const canvas = document.createElement('canvas');
 						const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
 						function luminance(swatch: Element) {

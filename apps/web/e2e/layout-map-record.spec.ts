@@ -221,8 +221,18 @@ for (const locale of ['en', 'fr'] as const) {
 				await expectUnbrokenWords(legend, `${width}px at 100%`);
 			}
 			const theme = info.project.use.colorScheme === 'dark' ? 'dark' : 'light';
-			const swatches = legend.locator('ol > li > [aria-hidden="true"]');
+			const swatches = legend.locator('[data-record-step]');
 			await expect(swatches).toHaveCount(5);
+			// One swatch and its whole label per row; no step label wraps, in either language.
+			const stepLines = await legend.locator('li:has([data-record-step])').evaluateAll((rows) =>
+				rows.map((row) => {
+					const label = row.lastElementChild!;
+					const range = document.createRange();
+					range.selectNodeContents(label);
+					return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+				}),
+			);
+			expect(stepLines).toEqual([1, 1, 1, 1, 1]);
 			for (const [level, swatch] of (await swatches.all()).entries()) {
 				await expect(swatch).toHaveCSS(
 					'background-color',
@@ -251,8 +261,8 @@ for (const locale of ['en', 'fr'] as const) {
 				);
 			}
 			if (layer !== 'stops') {
-				const labels = (await legend.locator('ol > li').allTextContents()).map((label) =>
-					label.trim(),
+				const labels = (await legend.locator('li:has([data-record-step])').allTextContents()).map(
+					(label) => label.trim(),
 				);
 				expect(labels).toEqual(
 					fr

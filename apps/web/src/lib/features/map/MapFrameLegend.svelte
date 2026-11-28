@@ -88,8 +88,23 @@
 
 	const groups = $derived.by(() => {
 		if (layer !== 'live') {
-			if (layer !== 'corridors' || !threeD || heightLimit === null) return [];
+			// One swatch and its whole label per row: five labels under five narrow swatches wrap.
+			const reading = recordScale
+				? [
+						{
+							title: recordScale.title,
+							items: [
+								...recordScale.steps.map(
+									({ label, swatch }): MapLegendItem => ({ label, symbol: stepMark(swatch) }),
+								),
+								...recordScale.states,
+							],
+						},
+					]
+				: [];
+			if (layer !== 'corridors' || !threeD || heightLimit === null) return reading;
 			return [
+				...reading,
 				{
 					title: `${tr('Top of height scale', 'Sommet de l’échelle')} · ${mapRecordReading(heightLimit, false, locale)}`,
 					items: [
@@ -153,16 +168,17 @@
 		];
 	});
 	const scale = $derived.by((): MapLegendProps['scale'] => {
-		if (layer === 'live') {
-			if (colourBy !== 'occupancy') return undefined;
-			return {
-				title: tr('Room on board', 'Places à bord'),
-				steps: OCCUPANCY_CODES.map((code) => ({
-					label: OCCUPANCY_LABELS[locale][code],
-					swatch: mapOccupancyColour(code),
-				})),
-			};
-		}
+		if (layer !== 'live' || colourBy !== 'occupancy') return undefined;
+		return {
+			title: tr('Room on board', 'Places à bord'),
+			steps: OCCUPANCY_CODES.map((code) => ({
+				label: OCCUPANCY_LABELS[locale][code],
+				swatch: mapOccupancyColour(code),
+			})),
+		};
+	});
+	const recordScale = $derived.by(() => {
+		if (layer === 'live') return null;
 		const labels =
 			layer === 'stops'
 				? [
@@ -201,9 +217,18 @@
 							},
 						]
 					: []),
-			],
+			] satisfies MapLegendItem[],
 		};
 	});
+	const steps = $derived(recordScale?.steps ?? scale?.steps ?? []);
+	const stepsTitle = $derived(recordScale?.title ?? scale?.title ?? copy[locale].legend.title);
+	/** A step's swatch, as wide as the state marks beside it. */
+	function stepMark(swatch: string) {
+		return createRawSnippet(() => ({
+			render: () =>
+				`<span data-record-step style="display:block;inline-size:2rem;block-size:0.75rem;border-radius:2px;background-color:${swatch}"></span>`,
+		}));
+	}
 </script>
 
 {#snippet networkLine(ink: string, dash?: string)}
@@ -268,12 +293,12 @@
 {/snippet}
 
 <ChartDetails
-	label={scale?.title ?? copy[locale].legend.title}
-	targets="ol[aria-label] > li"
+	label={stepsTitle}
+	targets={recordScale ? 'li:has([data-record-step])' : 'ol[aria-label] > li'}
 	readings={open
-		? (scale?.steps ?? []).map((step) => ({
+		? steps.map((step) => ({
 				key: step.label,
-				heading: scale!.title,
+				heading: stepsTitle,
 				rows: [{ label: tr('Range', 'Plage'), value: step.label, colorVar: step.swatch }],
 			}))
 		: []}
@@ -328,10 +353,6 @@
 
 	:global([data-record-legend] .group-title) {
 		margin-block: 0.375rem 0.25rem;
-	}
-
-	:global([data-record-legend] .ramp) {
-		margin-block-end: 0.375rem;
 	}
 
 	:global([data-record-legend] .items) {
