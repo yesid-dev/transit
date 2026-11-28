@@ -284,6 +284,14 @@ body {
 	min-inline-size: var(--size-tap-min);
 	min-block-size: var(--size-tap-min);
 	inset-block-start: 0;
+	inset-inline-end: 0;
+	margin-inline-end: 0;
+}
+
+@media (--desktop-min) {
+	.method-content :is(h2, h3, h4):has(> [data-slot='heading-permalink']) {
+		padding-inline-end: var(--size-tap-min);
+	}
 }
 
 @media (--desktop-max) {

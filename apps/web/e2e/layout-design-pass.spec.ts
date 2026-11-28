@@ -619,6 +619,7 @@ for (const { screen, provider, locale, key, href } of designPassCases) {
 						screen === 'download' ||
 						screen === 'roadmap' ||
 						reading ||
+						screen === 'how-we-measure' ||
 						screen.startsWith('search') ||
 						screen === 'line-record' ||
 						screen === 'lines' ||
