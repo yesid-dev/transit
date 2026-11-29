@@ -15,7 +15,13 @@
 	const operator = $derived(data.provider?.labels[locale].operator ?? city);
 	const readings = recoverReadings(
 		() => data.record,
-		({ period: { from, to } }) => ({ screen: 'overview', from, to, city: data.providerId }),
+		({ period: { from, to } }) => ({
+			screen: 'overview',
+			from,
+			to,
+			city: data.providerId,
+			page: page.url.searchParams.toString() || undefined,
+		}),
 	);
 	const record = $derived(readings());
 </script>

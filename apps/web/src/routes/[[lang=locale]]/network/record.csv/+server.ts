@@ -22,5 +22,6 @@ export const GET: RequestHandler = ({ params, url, request }) => {
 		request,
 		lang,
 		`network-${section.replaceAll('_', '-')}.csv`,
+		Object.hasOwn(networkServiceQueries, section) ? { cuts: 'all' } : undefined,
 	);
 };

@@ -28,14 +28,20 @@
 	const subtitle = $derived(display.directory.subtitle(data.seed.id));
 	const readings = recoverReadings(
 		() => data.record,
-		({ city, line, direction, period: { from, to } }) => ({
-			screen: 'line',
-			from,
-			to,
-			city,
-			id: line,
-			page: direction ? `direction=${direction}` : undefined,
-		}),
+		({ city, line, direction, period: { from, to } }) => {
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- one-shot query copy for recovery
+			const query = new URLSearchParams(url.searchParams);
+			if (direction) query.set('direction', direction);
+			else query.delete('direction');
+			return {
+				screen: 'line',
+				from,
+				to,
+				city,
+				id: line,
+				page: query.toString() || undefined,
+			};
+		},
 	);
 	const record = $derived(readings());
 	const operator = $derived(data.provider?.labels[locale].operator ?? data.providerId);

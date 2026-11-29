@@ -32,4 +32,13 @@ describe('about figures right rail registration', () => {
 		expect(main.querySelector('[data-about-rail-source]')).toBeNull();
 		expect(within(rail).getByTestId('rail-empty')).toBeVisible();
 	});
+
+	it('omits the duplicate inline card once hydrated into the wide right rail', () => {
+		render(AboutRailHarness, { props: { active: true, renderInline: false } });
+		const main = screen.getByTestId('main-column');
+		const rail = screen.getByTestId('right-rail');
+		expect(main.querySelector('[data-about-rail-source]')).not.toBeNull();
+		expect(within(main).queryByRole('article')).toBeNull();
+		expect(within(rail).getByRole('article', { name: 'About these figures' })).toBeVisible();
+	});
 });

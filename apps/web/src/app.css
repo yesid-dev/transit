@@ -99,13 +99,68 @@ html {
 }
 
 @media screen and (min-width: 90rem) {
-	[data-slot='app-shell'][data-about-rail='true']
+	:root:not([data-app-frame-rails='compact'])
+		[data-slot='app-shell'][data-about-rail='true']
 		[data-slot='app-frame']:not([data-rail-layout='compact'])
-		[data-record-group]:has([data-about-rail-source]),
+		[data-record-group]:has(> [data-about-rail-source]):not(:has(> :not([data-about-rail-source]))),
 	[data-slot='app-shell'][data-about-rail='true']
+		[data-slot='app-frame'][data-rail-layout='paired']
+		[data-record-group]:has(> [data-about-rail-source]):not(:has(> :not([data-about-rail-source]))),
+	:root:not([data-app-frame-rails='compact'])
+		[data-slot='app-shell'][data-about-rail='true']
 		[data-slot='app-frame']:not([data-rail-layout='compact'])
-		[data-about-rail-source]:not([data-record-group] *) {
+		[data-about-rail-source],
+	[data-slot='app-shell'][data-about-rail='true']
+		[data-slot='app-frame'][data-rail-layout='paired']
+		[data-about-rail-source] {
 		display: none;
+	}
+
+	/* Keep all 24 service-day hours inside their card alongside the docked right rail at 1440px. */
+	:root:not([data-app-frame-rails='compact'])
+		[data-slot='app-shell'][data-about-rail='true']
+		[data-slot='app-frame']:not([data-rail-layout='compact'])
+		[data-slot='hour-grid']
+		.scroll-wrap,
+	[data-slot='app-shell'][data-about-rail='true']
+		[data-slot='app-frame'][data-rail-layout='paired']
+		[data-slot='hour-grid']
+		.scroll-wrap {
+		--hour-grid-column-gap: 1px;
+	}
+	:root:not([data-app-frame-rails='compact'])
+		[data-slot='app-shell'][data-about-rail='true']
+		[data-slot='app-frame']:not([data-rail-layout='compact'])
+		[data-slot='hour-grid']
+		table,
+	[data-slot='app-shell'][data-about-rail='true']
+		[data-slot='app-frame'][data-rail-layout='paired']
+		[data-slot='hour-grid']
+		table {
+		font-size: var(--text-caption);
+	}
+	:root:not([data-app-frame-rails='compact'])
+		[data-slot='app-shell'][data-about-rail='true']
+		[data-slot='app-frame']:not([data-rail-layout='compact'])
+		[data-slot='hour-grid']
+		th,
+	[data-slot='app-shell'][data-about-rail='true']
+		[data-slot='app-frame'][data-rail-layout='paired']
+		[data-slot='hour-grid']
+		th {
+		padding-inline: 0.125rem;
+	}
+	:root:not([data-app-frame-rails='compact'])
+		[data-slot='app-shell'][data-about-rail='true']
+		[data-slot='app-frame']:not([data-rail-layout='compact'])
+		[data-slot='hour-grid']
+		.cell,
+	[data-slot='app-shell'][data-about-rail='true']
+		[data-slot='app-frame'][data-rail-layout='paired']
+		[data-slot='hour-grid']
+		.cell {
+		min-inline-size: 1.75em;
+		padding-inline: 0.125em;
 	}
 }
 
@@ -114,6 +169,7 @@ html {
 		[data-slot='app-frame']:not([data-rail-layout='compact'])
 		.overview-record-readings {
 		min-block-size: 36.75rem;
+		--fact-row-columns: minmax(min(6rem, 36%), 1fr) minmax(0, max-content);
 	}
 }
 
@@ -420,6 +476,8 @@ body {
 		--muted-foreground: #545e75;
 		--secondary-foreground: #454f63;
 		--primary: var(--accent-text);
+		--primary-hover: #6b4c00;
+		--primary-foreground: #fff;
 		--accent-text: #815d00;
 		--accent-surface: #faeecc;
 		--border: #b5becd;

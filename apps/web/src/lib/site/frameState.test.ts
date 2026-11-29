@@ -279,9 +279,9 @@ it('parses, carries, and updates day_type and time_band cuts across frame URLs',
 	expect(kept.searchParams.get('day_type')).toBe('weekday');
 	expect(kept.searchParams.get('time_band')).toBe('afternoon');
 
-	// Explicitly clearing day_type or time_band removes them (and any time alias).
+	// Explicitly clearing day_type or time_band removes them (and any time/hour alias).
 	const cleared = url(
-		frameHref(url('/lines?day_type=weekday&time=evening&time_band=evening'), {
+		frameHref(url('/lines?day_type=weekday&time=evening&hour=06-09&time_band=evening'), {
 			mode: 'record',
 			period,
 			day_type: '',
@@ -291,4 +291,5 @@ it('parses, carries, and updates day_type and time_band cuts across frame URLs',
 	expect(cleared.searchParams.has('day_type')).toBe(false);
 	expect(cleared.searchParams.has('time_band')).toBe(false);
 	expect(cleared.searchParams.has('time')).toBe(false);
+	expect(cleared.searchParams.has('hour')).toBe(false);
 });

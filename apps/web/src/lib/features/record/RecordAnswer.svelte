@@ -176,7 +176,7 @@
 		}
 	}
 	/* On a desktop they move up beside the figure, and the context line takes the full width. */
-	@container (min-width: 52rem) {
+	@container (min-width: 50rem) {
 		.has-actions {
 			grid-template-areas: 'statement actions' 'context context';
 			grid-template-columns: minmax(0, 1fr) auto;
@@ -197,6 +197,42 @@
 		}
 		.has-actions.bare {
 			grid-template-areas: 'statement actions';
+		}
+	}
+	/* Between 50rem and 64rem (for example alongside the docked right rail at 1440px), keep the
+	   statement full width so French answers never squeeze between the stamp and four action buttons,
+	   and place the stamp and actions on one centre line above the evidence row. */
+	@container (min-width: 50rem) and (max-width: 63.99rem) {
+		.answer-grid.aside.has-actions {
+			grid-template-areas: 'statement statement' 'stamp actions' 'details details';
+			grid-template-columns: minmax(0, 1fr) auto;
+			align-items: center;
+		}
+		.answer-grid.aside.has-actions:is(.one-row, .bare) {
+			grid-template-areas: 'statement statement' 'stamp actions';
+		}
+		.answer-grid.aside.has-actions .answer-statement {
+			grid-area: statement;
+		}
+		.answer-grid.aside.has-actions .answer-context {
+			display: contents;
+		}
+		.answer-grid.aside.has-actions .answer-stamp {
+			grid-area: stamp;
+			justify-self: start;
+			white-space: nowrap;
+		}
+		.answer-grid.aside.has-actions .answer-actions {
+			grid-area: actions;
+			align-self: center;
+		}
+		.answer-grid.aside.has-actions .answer-details {
+			grid-area: details;
+			display: flex;
+			flex-wrap: wrap;
+			align-items: baseline;
+			gap: 0.375rem 1rem;
+			min-inline-size: 0;
 		}
 	}
 	/* On a wide desktop answer the stamp joins the actions at the right of the figure, and the
@@ -240,7 +276,7 @@
 	}
 	/* A long statement keeps the full width, so it reads in two or three lines instead of a narrow
 	   column; the stamp (left) and the actions (right) then share one row on one centre line. */
-	@container (min-width: 52rem) {
+	@container (min-width: 50rem) {
 		.answer-grid.full-statement.has-actions {
 			grid-template-areas: 'statement statement' 'stamp actions' 'details details';
 			grid-template-columns: minmax(0, 1fr) auto;

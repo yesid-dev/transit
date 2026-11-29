@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { closeCompactFrameControls, openFrameControls } from './frame-controls';
+import { closeCompactFrameControls, customDatesPanel, openFrameControls } from './frame-controls';
 import { frameCopy } from '../src/lib/components/shell/frameCopy';
 
 const cases = [
@@ -30,7 +30,7 @@ test.describe('custom Record dates', () => {
 
 			const controls = await openFrameControls(page, locale);
 			await controls.getByRole('button', { name: copy.custom }).click();
-			const picker = page.getByRole('dialog', { name: copy.datesTitle });
+			const picker = await customDatesPanel(page, locale);
 			const from = picker.getByLabel(copy.from, { exact: true });
 			const to = picker.getByLabel(copy.to, { exact: true });
 			const apply = picker.getByRole('button', { name: copy.apply });

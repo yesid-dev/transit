@@ -19,7 +19,13 @@
 	const names = $derived(providerDisplayNames(data.provider, locale, data.providerId));
 	const readings = recoverReadings(
 		() => (data.view === 'record' ? data.networkRecord : null),
-		({ period: { from, to }, city }) => ({ screen: 'network', from, to, city }),
+		({ period: { from, to }, city }) => ({
+			screen: 'network',
+			from,
+			to,
+			city,
+			page: page.url.searchParams.toString() || undefined,
+		}),
 	);
 	const healthLink = $derived(
 		carryFrameState(localizeHref('/status', locale, data.providerId), url),

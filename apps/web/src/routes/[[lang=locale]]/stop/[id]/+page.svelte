@@ -23,7 +23,14 @@
 	let { data }: { data: PageData } = $props();
 	const readings = recoverReadings(
 		() => data.record,
-		({ period: { from, to }, city }) => ({ screen: 'stop', from, to, city, id: data.seed.id }),
+		({ period: { from, to }, city }) => ({
+			screen: 'stop',
+			from,
+			to,
+			city,
+			id: data.seed.id,
+			page: url.searchParams.toString() || undefined,
+		}),
 	);
 	const stopRecord = $derived(readings());
 	const locale = getLocale();

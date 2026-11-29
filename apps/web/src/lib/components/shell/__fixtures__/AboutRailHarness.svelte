@@ -6,12 +6,14 @@
 
 	let {
 		active = true,
+		renderInline = true,
 		waiting = false,
 		compactPrint = false,
 		show = true,
 		title = 'About these figures',
 	}: {
 		active?: boolean;
+		renderInline?: boolean;
 		waiting?: boolean;
 		compactPrint?: boolean;
 		show?: boolean;
@@ -21,6 +23,7 @@
 	let cards = $state.raw<{ card: Snippet }[]>([]);
 	setContext<AboutRailContext>(aboutRailContext, {
 		active: () => active,
+		renderInline: () => renderInline,
 		register: (card) => {
 			const entry = { card };
 			cards = [...cards, entry];

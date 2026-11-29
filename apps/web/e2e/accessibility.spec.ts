@@ -284,7 +284,7 @@ for (const locale of PUBLISHED_LOCALES) {
 			await expect(main).toBeFocused();
 			await page.keyboard.press('Tab');
 			if (search) await expect(main.getByRole('textbox')).toBeFocused();
-			else await expect(main.locator(':focus')).toHaveCount(1);
+			else await expect(page.locator('#main :focus, .app-frame-evidence :focus')).toHaveCount(1);
 			await expect(page.getByRole('banner')).toHaveCount(1);
 			await expect(main).toHaveAttribute('id', 'main');
 			const footer = page.getByRole('contentinfo');

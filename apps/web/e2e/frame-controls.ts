@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { frameCopy } from '../src/lib/components/shell/frameCopy';
 
 export async function waitForFrameRailLayout(page: Page) {
 	await expect(page.locator('html[data-hydrated]')).toHaveCount(1);
@@ -39,4 +40,19 @@ export async function closeCompactFrameControls(page: Page, locale: 'en' | 'fr' 
 		exact: true,
 	});
 	if (await sheet.isVisible()) await page.keyboard.press('Escape');
+}
+
+export async function customDatesPanel(page: Page, locale: 'en' | 'fr' = 'en') {
+	const layout = await waitForFrameRailLayout(page);
+	if (layout === 'paired') {
+		const inline = page.locator('[data-slot="inline-date-range"]');
+		await expect(inline).toBeVisible();
+		return inline;
+	}
+	const dialog = page.getByRole('dialog', {
+		name: frameCopy[locale].datesTitle,
+		exact: true,
+	});
+	await expect(dialog).toBeVisible();
+	return dialog;
 }

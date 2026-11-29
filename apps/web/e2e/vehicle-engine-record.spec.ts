@@ -363,7 +363,13 @@ for (const width of [390, 1440]) {
 			await expect(
 				main.getByRole('article', { name: fr ? 'Trajets non terminés' : 'Unfinished trips' }),
 			).toHaveCount(0);
-			await expect(main).toContainText(
+			const aboutScope =
+				width === 1440
+					? page.getByRole('complementary', {
+							name: fr ? 'À propos de ces chiffres' : 'About these figures',
+						})
+					: main;
+			await expect(aboutScope).toContainText(
 				fr
 					? 'les flux en direct n’indiquent pas de façon fiable qu’un trajet se termine plus tôt'
 					: 'Not tracked: the live feeds do not show reliably when a trip ends early.',
@@ -555,7 +561,18 @@ for (const width of [390, 1440]) {
 					name: fr ? 'Le bilan de ce véhicule' : 'This vehicle’s record',
 				}),
 			).toHaveAttribute('href', /frameMode=record/);
-			await expect(main.getByRole('article')).toHaveCount(2);
+			if (width === 1440) {
+				await expect(main.getByRole('article')).toHaveCount(1);
+				await expect(
+					page
+						.getByRole('complementary', {
+							name: fr ? 'À propos des chiffres en direct' : 'About live figures',
+						})
+						.getByRole('article'),
+				).toHaveCount(1);
+			} else {
+				await expect(main.getByRole('article')).toHaveCount(2);
+			}
 		});
 	}
 }

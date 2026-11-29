@@ -159,8 +159,16 @@ for (const width of [390, 1440]) {
 			await expect(main.locator('#delay')).toContainText(fr ? '6 min de retard' : '6 min late');
 			await expect(main.locator('#alerts')).toContainText(fr ? 'Non publié' : '3');
 			await expect(main.locator('#accessibility')).toContainText(fr ? 'Non publié' : 'Accessible');
+			const aboutScope =
+				width === 1440
+					? page.getByRole('complementary', {
+							name: fr ? 'À propos de ces chiffres' : 'About these figures',
+						})
+					: main;
 			await expect(
-				main.getByRole('link', { name: fr ? 'Vous avez vu une erreur\u00a0?' : 'Seen an error?' }),
+				aboutScope.getByRole('link', {
+					name: fr ? 'Vous avez vu une erreur\u00a0?' : 'Seen an error?',
+				}),
 			).toHaveAttribute('href', /\/metrics\?.*#about-transit$/u);
 
 			const waiting = main.locator('#waiting');

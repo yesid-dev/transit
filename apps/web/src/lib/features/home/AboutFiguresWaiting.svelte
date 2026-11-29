@@ -108,5 +108,7 @@
      links and every sentence that needs no answer already drawn, pulsing lines where a sentence
      waits for the answer. The screen's one live region speaks for it. -->
 <div class="contents" data-about-rail-source={docked ? '' : undefined}>
-	{@render waitingCard('17rem', undefined, false)}
+	{#if !docked || (aboutRail?.renderInline?.() ?? true)}
+		{@render waitingCard('17rem', undefined, false)}
+	{/if}
 </div>

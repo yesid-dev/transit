@@ -126,5 +126,7 @@
 {/snippet}
 
 <div class="contents" data-about-rail-source={docked ? '' : undefined}>
-	{@render aboutCard('max(17rem, 30%)', className, false)}
+	{#if !docked || (aboutRail?.renderInline?.() ?? true)}
+		{@render aboutCard('max(17rem, 30%)', className, false)}
+	{/if}
 </div>

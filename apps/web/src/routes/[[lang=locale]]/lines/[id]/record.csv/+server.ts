@@ -23,6 +23,7 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 		lang,
 		`line-${params.id}-${section}.csv`,
 		{
+			cuts: 'all',
 			identity: {
 				code: 'LINE_NOT_FOUND',
 				check: async (provider, scope) =>

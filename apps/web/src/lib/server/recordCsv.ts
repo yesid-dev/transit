@@ -41,6 +41,7 @@ const missingStop = {
 };
 type CsvOptions = {
 	selectPeriod?: (period: DateWindow) => DateWindow;
+	cuts?: 'all' | 'day';
 	identity?: {
 		code: DetailCode;
 		check: (provider: PublicCity, scope: IdentityScope) => Promise<EntityIdentity>;
@@ -98,7 +99,7 @@ export async function recordCsvResponse(
 	request: Request,
 	lang: 'en' | 'fr',
 	filename: string,
-	{ selectPeriod, identity }: CsvOptions = {},
+	{ selectPeriod, cuts: cutMode, identity }: CsvOptions = {},
 ) {
 	const search = url.searchParams;
 	const city = search.get('provider') ?? '';
@@ -124,7 +125,9 @@ export async function recordCsvResponse(
 		if (identity.canonicalHref)
 			return new Response(null, { status: 308, headers: { location: identity.canonicalHref } });
 	}
-	const cuts = parseFrameCuts(search);
+	const parsedCuts = cutMode ? parseFrameCuts(search) : {};
+	const cuts =
+		cutMode === 'day' ? (parsedCuts.day_type ? { day_type: parsedCuts.day_type } : {}) : parsedCuts;
 	const upstream = await getRecordCsv(
 		query,
 		{ ...selected, ...scope, ...cuts },

@@ -12,8 +12,21 @@ export type EnginePeriod = DateWindow &
 export type EngineQuestion = { path: string; parameters: Record<string, string> };
 export type RecordQuery = EngineQuestion & { path: '/measure' | '/ranking' };
 
+const ALERT_MEASURES = new Set([
+	'alert_counts',
+	'alerts',
+	'notices',
+	'alert_hours',
+	'alert_versions',
+]);
 const BOUNDARY_MEASURES = new Set(['first_trip', 'last_trip']);
-const FEED_SCORECARD_MEASURES = new Set(['poll_success', 'feed_age_at_capture', 'scorecard']);
+const FEED_SCORECARD_MEASURES = new Set([
+	'poll_success',
+	'feed_update_interval',
+	'feed_age_at_capture',
+	'open_data_scorecard',
+]);
+const SCORECARD_VEHICLE_MEASURES = new Set(['vehicle_field_completeness', 'vehicles_without_trip']);
 
 function frameCutParameters(
 	{ day_type, time_band }: FrameCuts,
@@ -22,11 +35,12 @@ function frameCutParameters(
 ): Record<string, string> {
 	if ((path !== '/measure' && path !== '/ranking') || parameters.view === 'map') return {};
 	const measure = parameters.measure ?? '';
-	if (measure === 'alert_counts') return {};
+	if (ALERT_MEASURES.has(measure)) return {};
 	const cuts: Record<string, string> = {};
 	if (day_type && !parameters.day_type) cuts.day_type = day_type;
 	const vehicleMeasure =
-		measure === 'vehicles' || measure.startsWith('vehicle_') || parameters.kind === 'vehicle';
+		!SCORECARD_VEHICLE_MEASURES.has(measure) &&
+		(measure === 'vehicles' || measure.startsWith('vehicle_') || parameters.kind === 'vehicle');
 	if (
 		time_band &&
 		!parameters.time_band &&

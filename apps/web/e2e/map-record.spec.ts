@@ -399,11 +399,14 @@ test('October dates reach all three Record layers and explain a missing timetabl
 	await closeMapInView(page);
 	await openMapControls(page);
 	await page.getByRole('button', { name: 'Choose other dates', exact: true }).click();
-	const dialog = page.getByRole('dialog', { name: 'Choose dates' });
-	await expect(dialog.getByLabel('From', { exact: true })).toHaveAttribute('min', earlyDay);
-	await dialog.getByLabel('From', { exact: true }).fill(measuredDay);
-	await dialog.getByLabel('To', { exact: true }).fill(measuredDay);
-	await dialog.getByRole('button', { name: 'Show these dates' }).click();
+	const picker =
+		page.viewportSize()!.width >= 1024
+			? page.locator('[data-slot="inline-date-range"]')
+			: page.getByRole('dialog', { name: 'Choose dates' });
+	await expect(picker.getByLabel('From', { exact: true })).toHaveAttribute('min', earlyDay);
+	await picker.getByLabel('From', { exact: true }).fill(measuredDay);
+	await picker.getByLabel('To', { exact: true }).fill(measuredDay);
+	await picker.getByRole('button', { name: 'Show these dates' }).click();
 	for (const [label, reading] of [
 		['Schedule delay', 'Schedule delay in view'],
 		['Traffic delay', 'Traffic delay in view'],

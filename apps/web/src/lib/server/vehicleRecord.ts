@@ -174,6 +174,7 @@ export function vehicleCsv(
 		id ? `vehicle-${id}-${section}.csv` : `vehicles-${section}.csv`,
 		id
 			? {
+					cuts: 'day',
 					identity: {
 						code: 'VEHICLE_NOT_FOUND',
 						check: (provider, scope) =>
@@ -187,6 +188,6 @@ export function vehicleCsv(
 							),
 					},
 				}
-			: undefined,
+			: { cuts: 'day' },
 	);
 }

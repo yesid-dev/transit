@@ -52,6 +52,7 @@
 		frame,
 		context,
 		extension,
+		beforeCuts,
 	}: {
 		locale: Locale;
 		url: URL;
@@ -59,6 +60,7 @@
 		frame: ReturnType<typeof frameControlsState>;
 		context: SurfaceRailContext;
 		extension?: FrameControlsExtension;
+		beforeCuts?: Snippet;
 	} = $props();
 
 	const uid = $props.id();
@@ -358,6 +360,7 @@
 				{@render periodContent()}
 			</ControlsRail>
 		{/if}
+		{@render beforeCuts?.()}
 		{#if frame.showDayCut}
 			<ControlsRail label={copy.days} style={railCardStyle}>
 				<SegmentedChoice

@@ -74,7 +74,11 @@ export async function readScreenAgain(again: ScreenAgain, only: ReadonlySet<stri
 	const timetable = () => getScheduleEdition(city, visitorIp);
 	switch (screen) {
 		case 'overview':
-			return readOverviewRecord(cutScope, timetable, only);
+			return readOverviewRecord(
+				page.get('frameMode') === 'live' ? scope : cutScope,
+				timetable,
+				only,
+			);
 		case 'lines':
 			return readLinesRecord(cutScope, only);
 		case 'line':

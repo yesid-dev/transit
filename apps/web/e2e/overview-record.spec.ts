@@ -1,5 +1,5 @@
 import { csvText } from '../src/tests/csv';
-import { closeCompactFrameControls, openFrameControls } from './frame-controls';
+import { closeCompactFrameControls, customDatesPanel, openFrameControls } from './frame-controls';
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import {
@@ -219,9 +219,9 @@ test('a client period change streams the shell before the engine answers', async
 	await page.setExtraHTTPHeaders({ 'x-transit-fixture-scope': 'overview-stream' });
 	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
 	await (await openFrameControls(page)).getByRole('button', { name: 'Choose other dates' }).click();
-	const dialog = page.getByRole('dialog', { name: 'Choose dates', exact: true });
-	await dialog.getByLabel('From', { exact: true }).fill('2026-11-10');
-	await dialog.getByLabel('To', { exact: true }).fill('2026-11-16');
+	const picker = await customDatesPanel(page);
+	await picker.getByLabel('From', { exact: true }).fill('2026-11-10');
+	await picker.getByLabel('To', { exact: true }).fill('2026-11-16');
 	const dataPort = process.env.TRANSIT_E2E_DATA_PORT ?? '4318';
 	const release = `http://127.0.0.1:${dataPort}/__overview/release?fixture=overview-stream`;
 	const sent = page.waitForResponse(
@@ -231,10 +231,10 @@ test('a client period change streams the shell before the engine answers', async
 	let shellMs: number;
 	let releasedMs: number;
 	try {
-		await dialog.getByRole('button', { name: 'Show these dates' }).click();
+		await picker.getByRole('button', { name: 'Show these dates' }).click();
 		const response = await sent;
 		expect(response.ok()).toBe(true);
-		await expect(dialog).toBeHidden();
+		await expect(picker).toBeHidden();
 		await closeCompactFrameControls(page);
 		const record = page.getByRole('article', { name: 'Record', exact: true });
 		await expect(record.getByText('Record · 10 to 16 Nov 2026').first()).toBeVisible();
@@ -276,8 +276,11 @@ for (const width of [390, 1440]) {
 						: 'Réseau d’Ottawa'
 					: `${city} network`;
 				const record = main.getByRole('article', { name: fr ? 'Bilan' : 'Record', exact: true });
-				const about = main.getByRole('article', {
-					name: fr ? 'À propos de ces chiffres' : 'About these figures',
+				const aboutName = fr ? 'À propos de ces chiffres' : 'About these figures';
+				const about = (
+					width === 1440 ? page.getByRole('complementary', { name: aboutName }) : main
+				).getByRole('article', {
+					name: aboutName,
 				});
 				await expect(main.getByRole('heading', { level: 1 })).toHaveAccessibleName(title);
 				await expect(
@@ -316,16 +319,17 @@ for (const width of [390, 1440]) {
 
 				const firstLink = record.getByRole('link').first();
 				const copy = record.getByRole('button', { name: fr ? 'Copier le lien' : 'Copy link' });
-				const frameEnd = page.getByRole('button', {
-					name:
-						width === 390
-							? fr
-								? /^Options.*Ouvrir les options/
-								: /^Controls.*Open controls/
-							: fr
-								? 'Choisir d’autres dates'
-								: 'Choose other dates',
-				});
+				const frameEnd =
+					width === 390
+						? page.getByRole('button', {
+								name: fr ? /^Options.*Ouvrir les options/ : /^Controls.*Open controls/,
+							})
+						: page
+								.getByRole('radiogroup', {
+									name: fr ? 'Moment de la journée' : 'Time of day',
+									exact: true,
+								})
+								.getByRole('radio', { checked: true });
 				await frameEnd.focus();
 				await expect(frameEnd).toBeFocused();
 				await page.keyboard.press('Tab');
@@ -495,7 +499,7 @@ test('Live and Record show the same punctuality for the same week (OV1)', async 
 	await expect(cards.nth(0)).toHaveAccessibleName('Live now');
 	await expect(cards.nth(1)).toHaveAccessibleName('Record');
 	await expect(reading).toBeVisible();
-	await expect(main.getByRole('heading', { name: 'About live figures' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'About live figures' })).toBeVisible();
 	await expect(main.getByText('Read more', { exact: true })).toHaveCount(0);
 	await expect(main.getByText('Search for your line or stop', { exact: true })).toHaveCount(0);
 	expect(snapshots).toEqual([]);
@@ -539,11 +543,11 @@ test('changing the custom period updates the Record card and Back restores the v
 	const record = main.getByRole('article', { name: 'Record', exact: true });
 	await expect(record.getByText('Record · 8 to 14 Nov 2026').first()).toBeVisible();
 	await (await openFrameControls(page)).getByRole('button', { name: 'Choose other dates' }).click();
-	const dialog = page.getByRole('dialog', { name: 'Choose dates', exact: true });
-	await dialog.getByLabel('From', { exact: true }).fill('2026-11-08');
-	await dialog.getByLabel('To', { exact: true }).fill('2026-11-08');
-	await dialog.getByRole('button', { name: 'Show these dates' }).click();
-	await expect(dialog).toBeHidden();
+	const picker = await customDatesPanel(page);
+	await picker.getByLabel('From', { exact: true }).fill('2026-11-08');
+	await picker.getByLabel('To', { exact: true }).fill('2026-11-08');
+	await picker.getByRole('button', { name: 'Show these dates' }).click();
+	await expect(picker).toBeHidden();
 	await closeCompactFrameControls(page);
 	await expect(record.getByText('Record · 8 Nov 2026').first()).toBeVisible();
 	await expect(page).toHaveURL(/recordTo=2026-11-08/);
@@ -598,6 +602,6 @@ test('the header carries the Live view and dates through city and language chang
 	await expect(main.getByRole('heading', { level: 1 })).toHaveAccessibleName('Réseau d’Ottawa');
 	await expect(main.getByRole('article').first()).toHaveAccessibleName('En direct');
 	await expect(
-		main.getByRole('heading', { name: 'À propos des chiffres en direct' }),
+		page.getByRole('heading', { name: 'À propos des chiffres en direct' }),
 	).toBeVisible();
 });

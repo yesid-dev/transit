@@ -117,3 +117,48 @@ it('names two downloads of different pages, dates or languages apart', () => {
 		'stm-stop-Cote-Vertu-2-delay-2026-11-19-to-2026-11-25-en.csv',
 	);
 });
+
+it('forwards frame cuts only when a CSV route opts into them', async () => {
+	const cutUrl = new URL(
+		'https://transit.yesid.dev/record.csv?provider=stm&recordFrom=2026-11-15&recordTo=2026-11-15&day_type=weekday&time_band=morning',
+	);
+	const okCsv = () =>
+		new Response('Measure,Value\r\non_time,0.8', { headers: { 'content-type': 'text/csv' } });
+
+	engine.getRecordCsv.mockResolvedValueOnce(okCsv());
+	await recordCsvResponse(
+		{ path: '/measure', parameters: { measure: 'on_time' } },
+		cutUrl,
+		new Request(cutUrl),
+		'en',
+		'daily.csv',
+	);
+	expect(engine.getRecordCsv.mock.calls[0]?.[1]).not.toHaveProperty('day_type');
+	expect(engine.getRecordCsv.mock.calls[0]?.[1]).not.toHaveProperty('time_band');
+
+	engine.getRecordCsv.mockResolvedValueOnce(okCsv());
+	await recordCsvResponse(
+		{ path: '/measure', parameters: { measure: 'on_time' } },
+		cutUrl,
+		new Request(cutUrl),
+		'en',
+		'vehicle.csv',
+		{ cuts: 'day' },
+	);
+	expect(engine.getRecordCsv.mock.calls[1]?.[1]).toMatchObject({ day_type: 'weekday' });
+	expect(engine.getRecordCsv.mock.calls[1]?.[1]).not.toHaveProperty('time_band');
+
+	engine.getRecordCsv.mockResolvedValueOnce(okCsv());
+	await recordCsvResponse(
+		{ path: '/measure', parameters: { measure: 'on_time' } },
+		cutUrl,
+		new Request(cutUrl),
+		'en',
+		'overview.csv',
+		{ cuts: 'all' },
+	);
+	expect(engine.getRecordCsv.mock.calls[2]?.[1]).toMatchObject({
+		day_type: 'weekday',
+		time_band: 'morning',
+	});
+});

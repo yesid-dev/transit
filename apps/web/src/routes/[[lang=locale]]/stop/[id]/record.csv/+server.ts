@@ -19,6 +19,7 @@ export const GET: RequestHandler = ({ params, url, request }) => {
 		lang,
 		`stop-${params.id}-${section}.csv`,
 		{
+			cuts: 'all',
 			identity: {
 				code: 'STOP_NOT_FOUND',
 				check: async (provider, scope) =>

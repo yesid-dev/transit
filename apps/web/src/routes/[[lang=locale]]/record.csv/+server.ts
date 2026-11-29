@@ -24,6 +24,9 @@ export const GET: RequestHandler = ({ url, request, params }) => {
 		request,
 		lang,
 		`overview-${section}.csv`,
-		{ selectPeriod: section === 'previous' ? previousPeriod : undefined },
+		{
+			selectPeriod: section === 'previous' ? previousPeriod : undefined,
+			cuts: url.searchParams.get('frameMode') === 'live' ? undefined : 'all',
+		},
 	);
 };

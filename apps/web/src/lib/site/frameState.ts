@@ -301,6 +301,7 @@ export function frameHref(
 	}
 	if ('time_band' in state) {
 		target.searchParams.delete('time');
+		target.searchParams.delete('hour');
 		if (state.time_band) target.searchParams.set('time_band', state.time_band);
 		else target.searchParams.delete('time_band');
 	}

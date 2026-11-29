@@ -22,7 +22,7 @@ export const load: PageServerLoad = async ({ url, parent, request, locals }) => 
 			? getScheduleEdition(city, visitorIp)
 			: (locals.overviewSchedule ?? null);
 	const readings = readOverviewRecord(
-		{ ...period, city, visitorIp, day_type, time_band },
+		{ ...period, city, visitorIp, ...(mode === 'record' ? { day_type, time_band } : {}) },
 		edition,
 	) as Complete<ReturnType<typeof readOverviewRecord>>;
 	return readyAnswers({

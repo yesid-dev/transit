@@ -159,7 +159,7 @@ for (const [width, height] of [
 	}) => {
 		await page.setViewportSize({ width, height });
 		await page.goto(`/alerts?${period}`);
-		const rail = page.locator('[data-slot="surface-rail"]');
+		const rail = page.locator('.app-frame-controls-rail[data-slot="surface-rail"]');
 		// Nothing in the rail is cut off: every period and the custom dates stay in reach.
 		await expect(rail.getByRole('button', { name: 'Choose other dates' })).toBeInViewport({
 			ratio: 1,

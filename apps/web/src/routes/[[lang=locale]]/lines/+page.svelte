@@ -18,7 +18,13 @@
 	const sort = $derived(page.shallow ? lineSort(url.searchParams) : data.sort);
 	const readings = recoverReadings(
 		() => data.finderRecord,
-		({ period: { from, to }, city }) => ({ screen: 'lines', from, to, city }),
+		({ period: { from, to }, city }) => ({
+			screen: 'lines',
+			from,
+			to,
+			city,
+			page: url.searchParams.toString() || undefined,
+		}),
 	);
 	const record = $derived(readings());
 

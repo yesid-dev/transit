@@ -30,6 +30,7 @@
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
+	import AboutFiguresWaiting from '../home/AboutFiguresWaiting.svelte';
 	import RecordActionGroup from '../record/RecordActionGroup.svelte';
 	import CiteBlock from '../record/CiteBlock.svelte';
 	import RecordAnswer from '../record/RecordAnswer.svelte';
@@ -983,9 +984,42 @@
 					</RecordGroup>
 					<RecordGroup class="ranking-below gap-(--space-card-gap)">
 						{#await record.answer}
-							<RecordCard title={aboutTitle}
-								><RecordPending {locale} shape={{ shape: 'facts', count: 4 }} /></RecordCard
-							>
+							<AboutFiguresWaiting
+								title={aboutTitle}
+								fields={[
+									{
+										key: 'period',
+										label: t('Period', 'Période'),
+										text: record.period ? dateRange(record.period, locale) : null,
+									},
+									{
+										key: 'counted',
+										label: t('Counted', 'Ce qui est compté'),
+										text: null,
+										waiting: 2,
+									},
+									{ key: 'means', label: measureLabel, text: null, waiting: 3 },
+									{
+										key: 'method',
+										label: t('Method', 'Méthode'),
+										text: null,
+										link: {
+											href: entityHref('/metrics'),
+											label: t('How we measure', 'Comment on mesure'),
+										},
+									},
+									{
+										key: 'error',
+										label: t('Seen an error?', 'Vous avez vu une erreur\u00a0?'),
+										text: null,
+										link: {
+											href: entityHref('/metrics') + '#about-transit',
+											label: t('About Transit', 'À propos de Transit'),
+										},
+									},
+									{ key: 'source', label: t('Source', 'Source'), text: operator ?? record.city },
+								]}
+							/>
 						{:then result}
 							{#if result?.kind === 'answer' && result.answer.state !== 'not_tracked'}
 								{@render about(result.answer)}

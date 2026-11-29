@@ -59,13 +59,19 @@ for (const provider of ['stm', 'octranspo'] as const) {
 						await expect(main.getByRole('table')).toHaveCount(0);
 					} else {
 						const table = main.getByRole('table', { name: fr ? frList : enList, exact: true });
+						const aboutScope =
+							width === 1440
+								? page.getByRole('complementary', {
+										name: fr ? 'À propos de ces chiffres' : 'About these figures',
+									})
+								: main;
 						await expect(
-							main.getByText(fr ? 'Vous avez vu une erreur\u00a0?' : 'Seen an error?', {
+							aboutScope.getByText(fr ? 'Vous avez vu une erreur\u00a0?' : 'Seen an error?', {
 								exact: true,
 							}),
 						).toBeVisible();
 						await expect(
-							main.getByRole('link', {
+							aboutScope.getByRole('link', {
 								name: fr ? 'À propos de Transit' : 'About Transit',
 								exact: true,
 							}),
@@ -271,11 +277,11 @@ test('uses the desktop rail to select a line class and explains it', async ({ pa
 	await expect(main.getByRole('combobox')).toHaveCount(0);
 	const classes = choices.getByRole('combobox', { name: 'Compare lines' });
 	await expect(classes).toContainText('All lines');
-	await expect(main.getByText('Includes every service class.')).toBeVisible();
+	await expect(page.getByText('Includes every service class.')).toBeVisible();
 	await pick(page, 'Compare lines', 'Frequent lines');
 	await expect(page).toHaveURL(/class=3%3Afrequent/u);
 	await expect(classes).toContainText('Frequent lines');
-	await expect(main.getByText('10 minutes or less.', { exact: false })).toBeVisible();
+	await expect(page.getByText('10 minutes or less.', { exact: false })).toBeVisible();
 	// The chosen class is said in the title block and in the answer's count.
 	await expect(main.getByText('frequent lines, by on-time share', { exact: false })).toBeVisible();
 	await expect(main.locator('[data-slot="screen-answer"]')).toContainText(
@@ -413,7 +419,7 @@ test('draws the excess-wait ranking and comparison from one answer', async ({ pa
 	await expect(main.getByRole('table', { name: 'Lines', exact: true })).toContainText(
 		/0\.7\s*min/u,
 	);
-	await expect(main.getByText(/Network \(0\.6\s*min\)/u)).toBeVisible();
+	await expect(page.getByText(/Network \(0\.6\s*min\)/u)).toBeVisible();
 });
 
 test('pages in groups of twenty and withholds a mismatched reference', async ({ page }) => {
@@ -422,7 +428,7 @@ test('pages in groups of twenty and withholds a mismatched reference', async ({ 
 	const rows = main.getByRole('table', { name: 'Lines', exact: true }).locator('tbody tr');
 	await expect(rows).toHaveCount(20);
 	await expect(
-		main.getByText('A comparable reference is unavailable for these dates.'),
+		page.getByText('A comparable reference is unavailable for these dates.'),
 	).toBeVisible();
 	await expect(main.locator('[data-slot="range-mark"] [aria-describedby]')).toHaveCount(0);
 	await main.getByRole('button', { name: 'Show 1 more', exact: true }).click();
@@ -437,7 +443,7 @@ test('the ranking streams before its readings complete', async ({ page, request 
 	expect(response?.headers()['cache-control']).toBe('no-store, no-transform');
 	await expect(page.getByRole('heading', { name: 'Worst lines', exact: true })).toBeVisible();
 	await expect(page.getByText('Still calculating the record')).toBeVisible();
-	const cards = page.getByRole('main').locator('[data-slot="card"]');
+	const cards = page.locator('#main [data-slot="card"], .app-frame-evidence [data-slot="card"]');
 	await expect(cards).toHaveCount(3);
 	await expect(cards.locator('[data-waiting-shape="rows"]')).toBeVisible();
 	const port = process.env.TRANSIT_E2E_DATA_PORT ?? '4318';

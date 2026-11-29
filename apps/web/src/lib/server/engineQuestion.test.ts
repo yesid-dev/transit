@@ -37,12 +37,14 @@ describe('periodQuestion day_type and time_band cuts', () => {
 		});
 	});
 
-	it('omits both day_type and time_band on alert_counts, data-health, and map readings', () => {
-		expect(periodQuestion(cutPeriod, '/measure', { measure: 'alert_counts' }).parameters).toEqual({
-			from: '2026-11-08',
-			to: '2026-11-14',
-			measure: 'alert_counts',
-		});
+	it('omits both day_type and time_band on alert measures, data-health, and map readings', () => {
+		for (const measure of ['alert_counts', 'alerts', 'notices', 'alert_hours', 'alert_versions']) {
+			expect(periodQuestion(cutPeriod, '/measure', { measure }).parameters).toEqual({
+				from: '2026-11-08',
+				to: '2026-11-14',
+				measure,
+			});
+		}
 		expect(dataHealthQuestion(cutPeriod).parameters).toEqual({
 			from: '2026-11-08',
 			to: '2026-11-14',
@@ -51,10 +53,14 @@ describe('periodQuestion day_type and time_band cuts', () => {
 		expect(mapRecordQuestion(cutPeriod).parameters).not.toHaveProperty('time_band');
 	});
 
-	it('omits time_band while keeping day_type on first_trip, last_trip, and vehicle measures', () => {
+	it('omits time_band while keeping day_type on boundaries, feed scorecard measures, and vehicle measures', () => {
 		for (const measure of [
 			'first_trip',
 			'last_trip',
+			'poll_success',
+			'feed_update_interval',
+			'feed_age_at_capture',
+			'open_data_scorecard',
 			'vehicles',
 			'vehicle_days_in_service',
 			'vehicle_trips_run',
@@ -70,6 +76,14 @@ describe('periodQuestion day_type and time_band cuts', () => {
 		}).parameters;
 		expect(vehicleRanking.day_type).toBe('weekday');
 		expect(vehicleRanking).not.toHaveProperty('time_band');
+	});
+
+	it('keeps time_band on open_data_scorecard vehicle-field measures that support hourly cuts', () => {
+		for (const measure of ['vehicle_field_completeness', 'vehicles_without_trip']) {
+			const params = periodQuestion(cutPeriod, '/measure', { measure }).parameters;
+			expect(params.day_type).toBe('weekday');
+			expect(params.time_band).toBe('morning');
+		}
 	});
 
 	it('omits time_band when an explicit single hour parameter is already present', () => {

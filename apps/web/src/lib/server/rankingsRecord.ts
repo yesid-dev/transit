@@ -152,5 +152,6 @@ export function rankingsCsv(path: RankingPath, url: URL, request: Request, local
 		request,
 		locale,
 		`rankings-${selection.kind}-${selection.measure}${selection.serviceClass ? `-${selection.serviceClass}` : ''}.csv`,
+		{ cuts: selection.kind === 'vehicle' ? 'day' : 'all' },
 	);
 }
