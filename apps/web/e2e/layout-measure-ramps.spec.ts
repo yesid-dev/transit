@@ -200,7 +200,9 @@ test('Data health cells keep >= 4.5:1 ink contrast on present, incomplete, and m
 	await page.goto(
 		'/status?provider=stm&frameMode=record&recordFrom=2026-11-11&recordTo=2026-11-14',
 	);
-	const grid = page.locator('#days-in-record [data-slot="hour-grid"]');
+	await expect(page.locator('#days-in-record .phone-switch[data-layout="both"]')).toHaveCount(0);
+	const grid = page.locator('#days-in-record [data-slot="hour-grid"]:visible');
+	await expect(grid).toHaveCount(1);
 	const cells = grid.locator('tbody [data-level]');
 	await expect(cells.first()).toBeVisible();
 	const pairs = await cells.evaluateAll((nodes) => {
@@ -208,10 +210,12 @@ test('Data health cells keep >= 4.5:1 ink contrast on present, incomplete, and m
 		canvas.width = canvas.height = 1;
 		const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
 		function lum(value: string) {
+			ctx.clearRect(0, 0, 1, 1);
 			ctx.fillStyle = value;
 			ctx.fillRect(0, 0, 1, 1);
-			const rgb = [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
-			return rgb.reduce((sum, channel, i) => {
+			const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+			if (a! < 255) throw new Error(`Transparent colour: ${value}`);
+			return [r!, g!, b!].reduce((sum, channel, i) => {
 				const s = channel / 255;
 				const linear = s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
 				return sum + linear * [0.2126, 0.7152, 0.0722][i]!;
