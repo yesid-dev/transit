@@ -74,7 +74,7 @@
 		<ReadingFrame
 			title={t.heading}
 			titleId="metrics-title"
-			style="--reading-measure: var(--transit-measure-listing); padding-block: 0"
+			style="--reading-measure: var(--measure-listing); padding-block: 0"
 		>
 			{#snippet summary()}
 				<a

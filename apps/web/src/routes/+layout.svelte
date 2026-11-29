@@ -432,7 +432,7 @@
 	{/if}
 </svelte:head>
 
-<SiteRoot lang={locale}>
+<SiteRoot lang={locale} family="app">
 	<SeoHead {...head} />
 
 	<AppShell
@@ -508,10 +508,8 @@
 			{:else}
 				{#if seoPath === '/'}
 					{#key page.url.pathname}
-						<!-- The ground opens with the props, and nothing in view moves (yesid.design). -->
-						<div class="home-construction">
-							<ConstructionGround layout="spread" floodlight />
-						</div>
+						<!-- The ground reserves its full height on top of the footer so scrolling never shifts it. -->
+						<ConstructionGround layout="spread" floodlight />
 					{/key}
 				{/if}
 				{#snippet legalStatus()}
@@ -598,16 +596,6 @@
 			--space-page-x: var(--space-card-gap);
 			--detail-column-gap: var(--space-card-gap);
 			--layout-control-rail-width: min(16rem, 25%);
-		}
-	}
-	/* The props' live ground: 240 px, 100 px on phones and tablets. */
-	.home-construction {
-		--construction-ground-height: 240px;
-		flex-shrink: 0;
-	}
-	@media (--tablet-max) {
-		.home-construction {
-			--construction-ground-height: 100px;
 		}
 	}
 	.footer-disclaimer {

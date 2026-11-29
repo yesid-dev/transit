@@ -567,185 +567,181 @@
 	<div class="glance-column print:hidden">{@render glanceCard(false)}</div>
 {/snippet}
 
-<div data-family="marketing">
-	<PageSections divider="hand-drawn">
-		<PageSection>
-			<DetailFrame
-				class="reading-detail"
-				rule="none"
-				measure="min(var(--transit-measure-story), (100% - 2 * var(--detail-grid-gap)) / 2)"
-				railScroll
-				right={railPaired ? glanceRail : undefined}
-				aria-labelledby="method-title"
-				bind:activeId
-				toc={{
-					entries: visibleEntries,
-					navigation,
-					onNavigate: jump,
-					openAria: contentsLabel,
-					closeAria: choose(locale, 'Close', 'Fermer'),
-					counter: false,
-					landFragments: true,
-				}}
-			>
-				{#snippet header()}
-					<div class="method-header">
-						<ArticleHeader
-							{title}
-							titleId="method-title"
-							backHref={localizeHref('/', locale, city)}
-							backLabel={choose(locale, 'Overview', 'Aperçu')}
-							accent="var(--primary)"
-						>
-							{#snippet controls()}
-								<SectionsToggle copy={toggle} activeEffect="none" class="print:hidden" />
-							{/snippet}
-						</ArticleHeader>
-					</div>
-				{/snippet}
-
-				{#snippet left()}
-					<div class="toc-column print:hidden">
-						<TocNav
-							entries={visibleEntries}
-							{activeId}
-							{navigation}
-							onNavigate={jump}
-							heading={contentsLabel}
-							counter={false}
-						/>
-						<div class="toc-archive-stack">
-							<CollapsibleSection
-								title={copy.glance.previousMethod}
-								open={true}
-								independent
-								collapsible={false}
-								textSize="inherit"
-							>
-								{#snippet icon()}
-									<SectionIcon name="list" class="h-4 w-4 shrink-0 text-primary" />
-								{/snippet}
-								<div class="reading-support">
-									<p class="method-archive">{@render archiveLink()}</p>
-								</div>
-							</CollapsibleSection>
-						</div>
-					</div>
-				{/snippet}
-
-				<div
-					class="sections-column method-content"
-					data-method-ready={ready ? '' : undefined}
-					bind:this={reading}
-				>
-					<div
-						class={railPaired
-							? 'section-block lg:hidden print:hidden'
-							: 'section-block print:hidden'}
+<PageSections family="marketing" divider="hand-drawn">
+	<PageSection>
+		<DetailFrame
+			class="reading-detail"
+			rule="none"
+			measure="story"
+			railScroll
+			right={railPaired ? glanceRail : undefined}
+			aria-labelledby="method-title"
+			bind:activeId
+			toc={{
+				entries: visibleEntries,
+				navigation,
+				onNavigate: jump,
+				openAria: contentsLabel,
+				closeAria: choose(locale, 'Close', 'Fermer'),
+				counter: false,
+				landFragments: true,
+			}}
+		>
+			{#snippet header()}
+				<div class="method-header">
+					<ArticleHeader
+						{title}
+						titleId="method-title"
+						backHref={localizeHref('/', locale, city)}
+						backLabel={choose(locale, 'Overview', 'Aperçu')}
+						accent="var(--primary)"
 					>
-						{@render glanceCard(true)}
+						{#snippet controls()}
+							<SectionsToggle copy={toggle} activeEffect="none" class="print:hidden" />
+						{/snippet}
+					</ArticleHeader>
+				</div>
+			{/snippet}
+
+			{#snippet left()}
+				<div class="toc-column print:hidden">
+					<TocNav
+						entries={visibleEntries}
+						{activeId}
+						{navigation}
+						onNavigate={jump}
+						heading={contentsLabel}
+						counter={false}
+					/>
+					<div class="toc-archive-stack">
+						<CollapsibleSection
+							title={copy.glance.previousMethod}
+							open={true}
+							independent
+							collapsible={false}
+							textSize="inherit"
+						>
+							{#snippet icon()}
+								<SectionIcon name="list" class="h-4 w-4 shrink-0 text-primary" />
+							{/snippet}
+							<div class="reading-support">
+								<p class="method-archive">{@render archiveLink()}</p>
+							</div>
+						</CollapsibleSection>
 					</div>
+				</div>
+			{/snippet}
 
-					{#snippet overviewBody()}
-						<p class="method-lede">{copy.intro}</p>
-						{#each copy.overview.paragraphs as paragraph (paragraph)}
-							<p>{paragraph}</p>
-						{/each}
-					{/snippet}
-					{@render sectionCard('method-overview', copy.overview.title, overviewBody)}
+			<div
+				class="sections-column method-content"
+				data-method-ready={ready ? '' : undefined}
+				bind:this={reading}
+			>
+				<div
+					class={railPaired ? 'section-block lg:hidden print:hidden' : 'section-block print:hidden'}
+				>
+					{@render glanceCard(true)}
+				</div>
 
-					{#snippet registryBody()}
-						{#await catalogue}
-							{#key catalog}<RecordPending
-									shape={{ shape: 'tiles', count: 16 }}
-									{locale}
-									answer={catalog}
-								/>{/key}
-						{:then { result }}
-							{#if result.kind === 'busy'}<RecordPending {locale} busy />
-							{:else if result.kind !== 'answer'}
-								<RecordAnswer
-									value={null}
-									sentence={recordConnection[result.kind][locale]}
-									{locale}
-								/>
+				{#snippet overviewBody()}
+					<p class="method-lede">{copy.intro}</p>
+					{#each copy.overview.paragraphs as paragraph (paragraph)}
+						<p>{paragraph}</p>
+					{/each}
+				{/snippet}
+				{@render sectionCard('method-overview', copy.overview.title, overviewBody)}
+
+				{#snippet registryBody()}
+					{#await catalogue}
+						{#key catalog}<RecordPending
+								shape={{ shape: 'tiles', count: 16 }}
+								{locale}
+								answer={catalog}
+							/>{/key}
+					{:then { result }}
+						{#if result.kind === 'busy'}<RecordPending {locale} busy />
+						{:else if result.kind !== 'answer'}
+							<RecordAnswer
+								value={null}
+								sentence={recordConnection[result.kind][locale]}
+								{locale}
+							/>
+						{:else}
+							{#if result.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
+							{#if !result.answer.length}
+								<p>
+									{choose(
+										locale,
+										'No measures are listed yet.',
+										'Aucune mesure n’est encore répertoriée.',
+									)}
+								</p>
 							{:else}
-								{#if result.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
-								{#if !result.answer.length}
-									<p>
-										{choose(
-											locale,
-											'No measures are listed yet.',
-											'Aucune mesure n’est encore répertoriée.',
-										)}
-									</p>
-								{:else}
-									<p>
-										{copy.files}
-										<a class="method-link" href={localizeHref('/download', locale, city)}
-											>{copy.downloadPage}</a
-										>.
-									</p>
-									{#if views}
-										{#each allViews.slice(0, views.groups.length) as view (view.group.id)}
-											<div class="method-family-item">
-												<Separator decorative class="my-2 print:hidden" />
-												{@render familySection(view, byId)}
-											</div>
-										{/each}
-									{/if}
+								<p>
+									{copy.files}
+									<a class="method-link" href={localizeHref('/download', locale, city)}
+										>{copy.downloadPage}</a
+									>.
+								</p>
+								{#if views}
+									{#each allViews.slice(0, views.groups.length) as view (view.group.id)}
+										<div class="method-family-item">
+											<Separator decorative class="my-2 print:hidden" />
+											{@render familySection(view, byId)}
+										</div>
+									{/each}
 								{/if}
 							{/if}
-						{/await}
+						{/if}
+					{/await}
+				{/snippet}
+				{@render sectionCard('method-heading', copy.heading, registryBody)}
+
+				{#if views && views.extra.length}
+					{#snippet moreMethodsBody()}
+						{#each allViews.slice(views.groups.length) as view, index (view.group.id)}
+							<div class="method-family-item">
+								{#if index > 0}<Separator decorative class="my-2 print:hidden" />{/if}
+								{@render familySection(view, byId)}
+							</div>
+						{/each}
 					{/snippet}
-					{@render sectionCard('method-heading', copy.heading, registryBody)}
+					{@render sectionCard('more-methods', copy.more, moreMethodsBody)}
+				{/if}
 
-					{#if views && views.extra.length}
-						{#snippet moreMethodsBody()}
-							{#each allViews.slice(views.groups.length) as view, index (view.group.id)}
-								<div class="method-family-item">
-									{#if index > 0}<Separator decorative class="my-2 print:hidden" />{/if}
-									{@render familySection(view, byId)}
-								</div>
-							{/each}
-						{/snippet}
-						{@render sectionCard('more-methods', copy.more, moreMethodsBody)}
-					{/if}
+				{@render sectionCard('ranking-range', copy.range.title, rankingRange)}
 
-					{@render sectionCard('ranking-range', copy.range.title, rankingRange)}
+				{#snippet statesBody()}
+					<dl class="method-parts">
+						{#each methodReferenceStates as state (state)}
+							<div>
+								<dt><StateMark {state} {locale} /></dt>
+								<dd>{copy.states[state]}</dd>
+							</div>
+						{/each}
+					</dl>
+					<p>{copy.unknown}</p>
+					<p>{copy.statesNote}</p>
+				{/snippet}
+				{@render sectionCard('reading-states', copy.statesTitle, statesBody)}
 
-					{#snippet statesBody()}
-						<dl class="method-parts">
-							{#each methodReferenceStates as state (state)}
-								<div>
-									<dt><StateMark {state} {locale} /></dt>
-									<dd>{copy.states[state]}</dd>
-								</div>
-							{/each}
-						</dl>
-						<p>{copy.unknown}</p>
-						<p>{copy.statesNote}</p>
-					{/snippet}
-					{@render sectionCard('reading-states', copy.statesTitle, statesBody)}
+				{#snippet limitsBody()}
+					<ul class="method-limits list-outside list-disc ps-5">
+						{#each copy.recordLimits as line (line)}<li>{line}</li>{/each}
+					</ul>
+				{/snippet}
+				{@render sectionCard('record-limits-heading', copy.limitsTitle, limitsBody)}
 
-					{#snippet limitsBody()}
-						<ul class="method-limits list-outside list-disc ps-5">
-							{#each copy.recordLimits as line (line)}<li>{line}</li>{/each}
-						</ul>
-					{/snippet}
-					{@render sectionCard('record-limits-heading', copy.limitsTitle, limitsBody)}
+				{@render sectionCard('about-transit', copy.about.title, aboutTransit, copy.about.summary)}
 
-					{@render sectionCard('about-transit', copy.about.title, aboutTransit, copy.about.summary)}
-
-					<p class="site-print-citation hidden print:block">
-						{choose(locale, 'Source: Transit.', 'Source\u00a0: Transit.')}
-						{url.href}
-					</p>
-				</div>
-			</DetailFrame>
-		</PageSection>
-	</PageSections>
-</div>
+				<p class="site-print-citation hidden print:block">
+					{choose(locale, 'Source: Transit.', 'Source\u00a0: Transit.')}
+					{url.href}
+				</p>
+			</div>
+		</DetailFrame>
+	</PageSection>
+</PageSections>
 
 <style>
 	@media (--desktop-min) {
@@ -770,7 +766,7 @@
 
 	.toc-column,
 	.glance-column {
-		max-inline-size: var(--transit-detail-rail-max);
+		max-inline-size: var(--size-detail-rail-max);
 		padding-block-end: var(--space-card-gap);
 	}
 

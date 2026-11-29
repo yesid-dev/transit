@@ -24,12 +24,19 @@ const footerTop = (page: Page) =>
 	page
 		.getByTestId('footer')
 		.evaluate((footer) => Math.round(footer.getBoundingClientRect().top + window.scrollY));
-/** How far each prop's artwork sits below its resting place, in px (the kit lifts it with `translate`). */
+/** Distance between the ground floor's bottom edge and the footer's top edge, in px. */
+const footerGap = (page: Page) =>
+	page.evaluate(() => {
+		const floor = document.querySelector('[data-slot="construction-ground-floor"]')!;
+		const footer = document.querySelector('[data-testid="footer"]')!;
+		return Math.abs(footer.getBoundingClientRect().top - floor.getBoundingClientRect().bottom);
+	});
+/** How far each prop's artwork sits below its resting place, in px (the kit lifts it with `transform`). */
 const lifts = (page: Page) =>
 	page.locator('[data-construction-prop] > svg').evaluateAll((all) =>
 		all.map((svg) => {
-			const translate = getComputedStyle(svg).translate;
-			return translate === 'none' ? 0 : parseFloat(translate.split(' ')[1] ?? '0');
+			const transform = getComputedStyle(svg).transform;
+			return transform === 'none' ? 0 : new DOMMatrix(transform).m42;
 		}),
 	);
 /** The ground's reveal from 0 to 1, as the kit publishes it on the floor. */
@@ -39,16 +46,17 @@ const progress = (page: Page) =>
 	);
 
 /**
- * Scroll to `share` of the reveal: the reveal starts when the collapsed floor reaches the viewport's
- * bottom edge and ends one ground height later. Negative shares stop above the ground.
+ * Scroll to `share` of the reveal: the reveal starts when the footer top (ground bottom) enters
+ * 95% of the viewport and completes over the kit's reveal range. Negative shares stop above it.
  */
 async function revealTo(page: Page, share: number) {
 	await page.evaluate((share) => {
 		const floor = document.querySelector('[data-slot="construction-ground-floor"]')!;
-		const stage = document.querySelector('[data-slot="construction-ground-stage"]')!;
-		const top = floor.getBoundingClientRect().top + window.scrollY;
-		const height = stage.getBoundingClientRect().height;
-		window.scrollTo(0, top - document.documentElement.clientHeight + share * height);
+		const vh = document.documentElement.clientHeight;
+		const footerTopDoc = floor.getBoundingClientRect().bottom + window.scrollY;
+		const remaining = document.documentElement.scrollHeight - footerTopDoc - vh * 0.05;
+		const range = Math.min(vh * 0.25, Math.max(48, remaining));
+		window.scrollTo(0, footerTopDoc - vh * 0.95 + share * range);
 	}, share);
 }
 
@@ -109,10 +117,6 @@ for (const locale of ['en', 'fr'] as const) {
 	});
 }
 
-/** The footer's top in the viewport: the reveal may only run while it is below the screen. */
-const footerInView = (page: Page) =>
-	page.getByTestId('footer').evaluate((footer) => footer.getBoundingClientRect().top);
-
 /** Wheel from the top of the page to its end, collecting the layout shifts on the way. */
 async function scrollToEnd(page: Page) {
 	await page.evaluate(() => {
@@ -149,65 +153,79 @@ async function scrollToEnd(page: Page) {
 	return page.evaluate(() => (window as unknown as { homeShifts: unknown[] }).homeShifts);
 }
 
-test('the ground opens with the props while the footer is still below the screen', async ({
+test('the ground reserves its height flush on the footer and reveals props when the footer enters view', async ({
 	page,
 }) => {
 	await page.emulateMedia({ reducedMotion: 'no-preference' });
-	await page.setViewportSize({ width: 1440, height: 900 });
-	await open(page, 'en');
-	// Far above the ground: no props and no empty space under the last card.
-	await expect.poll(() => progress(page)).toBe(0);
-	expect(await floorHeight(page)).toBe(0);
+	for (const [width, expectedHeight, theme] of [
+		[1440, 240, 'dark'],
+		[1024, 240, 'light'],
+		[390, 100, 'dark'],
+	] as const) {
+		await page.addInitScript((value) => localStorage.setItem('theme', value), theme);
+		await page.setViewportSize({ width, height: 900 });
+		await open(page, 'en');
+		const initialFooterTop = await footerTop(page);
+		// Far above the footer: ground keeps full static height flush on the footer, props hidden at 0.
+		await expect.poll(() => progress(page)).toBe(0);
+		expect(await floorHeight(page)).toBe(expectedHeight);
+		expect(await footerGap(page)).toBeLessThanOrEqual(1);
 
-	// The reveal follows the scroll while the art is on screen, and the footer stays below the
-	// screen until the ground is whole.
-	for (const share of [0.2, 0.4, 0.6, 0.8]) {
-		await revealTo(page, share);
-		await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
-		await expect.poll(() => progress(page), `reveal at ${share}`).toBeCloseTo(share, 1);
-		expect(await footerInView(page), `footer at ${share} of the reveal`).toBeGreaterThanOrEqual(
-			900 - 1,
-		);
+		// Reveal starts when footer top enters 95% viewport and progresses smoothly without shifting the footer.
+		for (const share of [0.2, 0.5, 0.8]) {
+			await revealTo(page, share);
+			await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
+			await expect
+				.poll(() => progress(page), `${width}px reveal at ${share}`)
+				.toBeCloseTo(share, 1);
+			expect(await floorHeight(page)).toBe(expectedHeight);
+			expect(await footerTop(page)).toBe(initialFooterTop);
+			expect(await footerGap(page)).toBeLessThanOrEqual(1);
+		}
+
+		// Halfway: props are partially risen inside the fixed-height stage.
+		await revealTo(page, 0.5);
+		await expect.poll(() => progress(page)).toBeGreaterThan(0.3);
+		expect(await progress(page)).toBeLessThan(0.7);
+		await expect.poll(async () => Math.min(...(await lifts(page)))).toBeGreaterThan(0);
+
+		await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+		await expect.poll(() => progress(page)).toBe(1);
+		expect(await floorHeight(page)).toBe(expectedHeight);
+		expect(await footerTop(page)).toBe(initialFooterTop);
+		expect(await footerGap(page)).toBeLessThanOrEqual(1);
+		await expect.poll(async () => [...new Set(await lifts(page))]).toEqual([0]);
+
+		if (width === 1440) {
+			const widths = await page
+				.locator('[data-construction-prop]')
+				.evaluateAll((all) =>
+					Object.fromEntries(
+						all.map((el) => [
+							el.getAttribute('data-construction-prop'),
+							el.getBoundingClientRect().width,
+						]),
+					),
+				);
+			expect(widths).toEqual({ sign: 167, helmet: 60, barricade: 200, balise: 156 });
+		}
+
+		await page.evaluate(() => window.scrollTo(0, 0));
+		await expect.poll(() => progress(page)).toBe(0);
+		expect(await floorHeight(page)).toBe(expectedHeight);
 	}
-
-	// Halfway: the props are half risen and the ground half open.
-	await revealTo(page, 0.5);
-	await expect.poll(() => progress(page)).toBeGreaterThan(0.3);
-	expect(await progress(page)).toBeLessThan(0.7);
-	expect(Math.min(...(await lifts(page)))).toBeGreaterThan(0);
-	const half = await floorHeight(page);
-	expect(half).toBeGreaterThan(60);
-	expect(half).toBeLessThan(180);
-
-	await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-	await expect.poll(() => progress(page)).toBe(1);
-	expect(await floorHeight(page)).toBe(240);
-	expect(new Set(await lifts(page))).toEqual(new Set([0]));
-	const widths = await page
-		.locator('[data-construction-prop]')
-		.evaluateAll((all) =>
-			Object.fromEntries(
-				all.map((el) => [
-					el.getAttribute('data-construction-prop'),
-					el.getBoundingClientRect().width,
-				]),
-			),
-		);
-	expect(widths).toEqual({ sign: 167, helmet: 60, barricade: 200, balise: 156 });
-
-	await page.evaluate(() => window.scrollTo(0, 0));
-	await expect.poll(() => progress(page)).toBe(0);
-	expect(await floorHeight(page)).toBe(0);
 });
 
-for (const [width, height, locale] of [
-	[1440, 900, 'en'],
-	[390, 844, 'fr'],
+for (const [width, height, locale, theme] of [
+	[1440, 900, 'en', 'light'],
+	[1024, 900, 'en', 'dark'],
+	[390, 844, 'fr', 'light'],
 ] as const) {
-	test(`wheeling to the footer moves nothing in view (${width} px, ${locale})`, async ({
+	test(`wheeling to the footer moves nothing in view (${width} px, ${locale}, ${theme})`, async ({
 		page,
 	}) => {
 		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await page.addInitScript((value) => localStorage.setItem('theme', value), theme);
 		await page.setViewportSize({ width, height });
 		await open(page, locale);
 		await expect(page.getByRole('main').locator('[data-record-pending]')).toHaveCount(0);

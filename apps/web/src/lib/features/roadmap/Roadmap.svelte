@@ -35,7 +35,7 @@
 		title={roadmapTitle[locale]}
 		titleId="roadmap-title"
 		aria-labelledby="roadmap-title"
-		style="--reading-gutter: 0; --reading-measure: var(--transit-measure-listing); padding-block: 0"
+		style="--reading-gutter: 0; --reading-measure: var(--measure-listing); padding-block: 0"
 	>
 		<RecordScreen>
 			<div class="roadmap-content min-w-0" data-slot="screen-content">

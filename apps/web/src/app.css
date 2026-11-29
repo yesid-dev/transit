@@ -16,12 +16,6 @@ html {
 }
 
 :root {
-	/* Keep these fallbacks until @yesid/tokens provides them. */
-	--transit-measure-listing: var(--measure-listing, 46rem);
-	--transit-measure-story: var(--measure-story, 48rem);
-	--transit-detail-rail-max: var(--size-detail-rail-max, 36rem);
-	/* Table column names are words: the body font. Figures and codes stay mono in their cells. */
-	--data-table-header-font: var(--font-body);
 	--transit-early-light: #7a3f84;
 	--transit-early-dark: #d78cdb;
 	--text-stat-value: 1.75rem;
@@ -30,11 +24,10 @@ html {
 	--size-detail-rail: 3.7rem;
 	--shadow-detail-panel:
 		-12px 0 28px -20px rgb(0 0 0 / 0.45), inset 1px 0 0 var(--edge-highlight);
-	--layout-control-rail-width: clamp(16rem, 24vw, 22rem);
-	--layout-support-rail-width: clamp(16rem, 18vw, 20rem);
+	--layout-control-rail-width: var(--size-control-rail-width);
+	--layout-support-rail-width: var(--size-support-rail-width);
 	--layout-article-main-min: 40rem;
 	--layout-article-top-space: var(--space-card-gap);
-	--segmented-choice-font: var(--font-body);
 	--transit-page-boundary-color: color-mix(in srgb, var(--muted-foreground) 60%, var(--background));
 	--page-boundary-color: var(--transit-page-boundary-color);
 	--transit-scrollbar: color-mix(in srgb, var(--muted-foreground) 75%, var(--background));
@@ -296,7 +289,7 @@ body {
 
 .reading-column {
 	inline-size: 100%;
-	max-inline-size: var(--transit-measure-listing);
+	max-inline-size: var(--measure-listing);
 	min-inline-size: 0;
 	margin-inline: auto;
 }
