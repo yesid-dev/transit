@@ -110,6 +110,21 @@ test("markJsonStale injects stale: true structurally while preserving exact inte
   assert.throws(() => markJsonStale("not-json"), SyntaxError);
 });
 
+test("markJsonStale falls back cleanly when JSON.rawJSON is absent in older runtimes", () => {
+  const original = JSON.rawJSON;
+  Object.defineProperty(JSON, "rawJSON", { configurable: true, writable: true, value: undefined });
+  try {
+    assert.equal(
+      markJsonStale('{"value":42,"state":"measured"}'),
+      '{"stale":true,"value":42,"state":"measured"}',
+    );
+    assert.equal(markJsonStale('{"stale":false,"ok":1}'), '{"stale":true,"ok":1}');
+    assert.equal(markJsonStale('[{"id":"on_time"}]'), '[{"id":"on_time"}]');
+  } finally {
+    Object.defineProperty(JSON, "rawJSON", { configurable: true, writable: true, value: original });
+  }
+});
+
 test("versioned cache serves Edge, then R2 with Edge backfill, then settled KV with Edge backfill", async () => {
   const a = createAdapters();
   const edgeKey = new Request("https://data.yesid.dev/__cache/v2/answer-1");

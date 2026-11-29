@@ -1627,3 +1627,40 @@ test("accepts day_type=weekend on measure, ranking, map layers, and delay distri
   assert.deepEqual([forwarded[3].get("hour_from"), forwarded[3].get("hour_to")], ["0", "6"]);
   assert.deepEqual([forwarded[4].get("hour_from"), forwarded[4].get("hour_to")], ["19", "24"]);
 });
+
+test("accepts time_band and hour_from/hour_to on non-map measure and ranking and rejects conflicts", async (t) => {
+  const f = fixture(t);
+  for (const path of [
+    `${MEASURE}&time_band=morning&day_type=weekend`,
+    `${MEASURE}&hour_from=06&hour_to=09`,
+    `${MEASURE}&hour_from=22&hour_to=06`,
+    `${RANKING}&time_band=afternoon&day_type=weekday`,
+    `${RANKING}&hour_from=19&hour_to=24`,
+    `/v2/demo/measure?measure=delay_distribution&${WINDOW}&time_band=overnight`,
+  ]) {
+    assert.equal((await f.fetch(path)).status, 200, path);
+  }
+  const forwarded = f.requests.map((request) => new URL(request.url).searchParams);
+  assert.equal(forwarded[0].get("time_band"), "morning");
+  assert.deepEqual([forwarded[1].get("hour_from"), forwarded[1].get("hour_to")], ["6", "9"]);
+  assert.deepEqual([forwarded[2].get("hour_from"), forwarded[2].get("hour_to")], ["22", "6"]);
+  assert.equal(forwarded[3].get("time_band"), "afternoon");
+  assert.deepEqual([forwarded[4].get("hour_from"), forwarded[4].get("hour_to")], ["19", "24"]);
+  assert.equal(forwarded[5].get("time_band"), "overnight");
+
+  const countBefore = f.requests.length;
+  for (const invalid of [
+    `${MEASURE}&hour=7&time_band=morning`,
+    `${MEASURE}&hour=7&hour_from=6&hour_to=9`,
+    `${MEASURE}&time_band=morning&hour_from=6&hour_to=9`,
+    `${MEASURE}&hour_from=7`,
+    `${MEASURE}&hour_from=7&hour_to=7`,
+    `${MEASURE}&time_band=rush`,
+    `${RANKING}&hour=7&time_band=midday`,
+    `${RANKING}&hour_from=8&hour_to=8`,
+    `${RANKING}&hour_to=9`,
+  ]) {
+    assert.equal((await f.fetch(invalid)).status, 400, invalid);
+  }
+  assert.equal(f.requests.length, countBefore);
+});

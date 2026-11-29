@@ -398,9 +398,25 @@ class Question:
             ("late", "stop_id"),
             ("mean_time_lost", "segment"),
         }
-        layer_cuts = {"lines", "route_type", "time_band", "hour_from", "hour_to"}
+        if self.time_band is not None and (
+            self.time_band != "all" and self.time_band not in {period.id for period in PERIODS}
+        ):
+            raise ValueError("invalid time_band")
+        has_range = self.hour_from is not None or self.hour_to is not None
+        if has_range and (
+            self.hour_from is None
+            or self.hour_to is None
+            or not (0 <= self.hour_from <= 23 and 0 <= self.hour_to <= 24)
+            or self.hour_from == self.hour_to
+        ):
+            raise ValueError("provide different start and end hours")
+        if sum((has_range, self.hour is not None, self.time_band is not None)) > 1:
+            raise ValueError("choose hour, time_band, or a custom hour range")
+        layer_cuts = {"lines", "route_type"}
         if self.layer_map or map_readings:
-            allowed = layer_cuts | {"line", "direction", "hour", "day_type"}
+            allowed = layer_cuts | {
+                "line", "direction", "hour", "time_band", "hour_from", "hour_to", "day_type",
+            }
             if self.group == "line_stop":
                 allowed.add("stop")
             if self.cuts().keys() - allowed:
@@ -409,20 +425,6 @@ class Question:
                 raise ValueError("choose line or lines")
             if self.route_type is not None and not 0 <= self.route_type <= 9999:
                 raise ValueError("invalid route_type")
-            if self.time_band is not None and (
-                self.time_band != "all" and self.time_band not in {period.id for period in PERIODS}
-            ):
-                raise ValueError("invalid time_band")
-            has_range = self.hour_from is not None or self.hour_to is not None
-            if has_range and (
-                self.hour_from is None
-                or self.hour_to is None
-                or not (0 <= self.hour_from <= 23 and 0 <= self.hour_to <= 24)
-                or self.hour_from == self.hour_to
-            ):
-                raise ValueError("provide different start and end hours")
-            if sum((has_range, self.hour is not None, self.time_band is not None)) > 1:
-                raise ValueError("choose hour, time_band, or a custom hour range")
         elif self.cuts().keys() & layer_cuts:
             raise ValueError("layer filters require a map reading")
         if self.measure == _DELAY_DISTRIBUTION_ID and (ranking or self.group is not None):
@@ -461,7 +463,9 @@ class Question:
         if family.id == SCORECARD:
             allowed = {"day_type"}
             if self.measure not in (*FEED_MEASURES, SCORECARD):
-                allowed.update(("line", "direction", "stop", "hour"))
+                allowed.update(
+                    ("line", "direction", "stop", "hour", "time_band", "hour_from", "hour_to")
+                )
             if self.cuts().keys() - allowed:
                 raise ValueError(
                     f"{self.measure} supports only {', '.join(sorted(allowed))}"
@@ -503,7 +507,15 @@ class Question:
         if family.id == _ALERT_COUNTS_ID:
             if any(
                 cut is not None
-                for cut in (self.direction, self.departure, self.hour, self.day_type)
+                for cut in (
+                    self.direction,
+                    self.departure,
+                    self.hour,
+                    self.time_band,
+                    self.hour_from,
+                    self.hour_to,
+                    self.day_type,
+                )
             ):
                 raise ValueError("alert counts support line, stop, effect and cause")
         elif self.effect is not None or self.cause is not None:
@@ -521,7 +533,7 @@ class Question:
                 self.day_type is None and self.group is None
             ):
                 raise ValueError("first and last trip require line and day_type")
-            if self.hour is not None or self.departure is not None:
+            if self.has_time_cut or self.departure is not None:
                 raise ValueError("first and last trip use the full day, without hour or departure")
         if self.departure is not None and (self.line is None or self.direction is None):
             raise ValueError("departure requires line and direction")
@@ -541,13 +553,29 @@ class Question:
             or (self.measure == "excess_wait_time" and self.group == "line_stop")
         )
 
-    def layer_hours(self) -> tuple[int, int] | None:
+    @property
+    def has_time_cut(self) -> bool:
+        return (
+            self.hour is not None
+            or self.time_band is not None
+            or self.hour_from is not None
+            or self.hour_to is not None
+        )
+
+    def hour_range(self) -> tuple[int, int] | None:
         if self.hour_from is not None and self.hour_to is not None:
             return self.hour_from, self.hour_to
         if self.time_band is not None:
             return next(
                 ((p.start_hour, p.end_hour) for p in PERIODS if p.id == self.time_band), None
             )
+        return None
+
+    def layer_hours(self) -> tuple[int, int] | None:
+        if (hours := self.hour_range()) is not None:
+            return hours
+        if self.time_band == "all":
+            return None
         if self.hour is not None:
             return (self.hour, self.hour + 1) if self.measure in STRETCH_MEASURES else None
         timed = self.measure == CLEAR_RUN_TIME_LOST or self.measure in STRETCH_MEASURES
@@ -824,6 +852,17 @@ def methods() -> list[dict[str, Any]]:
     ]
 
 
+def _hour_range_sql(hour_sql: str, hours: tuple[int, int]) -> tuple[str, list[object]]:
+    start, end = hours
+    joiner = "AND" if start < end else "OR"
+    return f"(({hour_sql}) >= ? {joiner} ({hour_sql}) < ?)", [start, end]
+
+
+def _hour_in_range(hour: int, hours: tuple[int, int]) -> bool:
+    start, end = hours
+    return start <= hour < end if start < end else (hour >= start or hour < end)
+
+
 def _cuts(
     question: Question, hour_sql: str | None, *, departure_sql: str = _DEPARTURE_SECONDS,
     stop_sql: str | None = "stop_id",
@@ -851,11 +890,11 @@ def _cuts(
                 parameters.append(hour * 3600 + minute * 60 + second)
             else:
                 parameters.append(value)
-    if question.map_view and hour_sql is not None and (hours := question.layer_hours()):
-        start, end = hours
-        joiner = "AND" if start < end else "OR"
-        filters.append(f"(({hour_sql}) >= ? {joiner} ({hour_sql}) < ?)")
-        parameters.extend(hours)
+    hours = question.layer_hours() if question.map_view else question.hour_range()
+    if hour_sql is not None and hours is not None:
+        clause, bounds = _hour_range_sql(hour_sql, hours)
+        filters.append(clause)
+        parameters.extend(bounds)
     return " AND ".join(filters) or "true", parameters
 
 
@@ -1108,7 +1147,7 @@ def _punctuality_query(
     by_trip = (
         not with_histogram
         and group in {"line", "departure"}
-        and question.hour is None
+        and not question.has_time_cut
         and question.stop is None
     )
     stop_read_opts = (
@@ -1731,7 +1770,7 @@ def _service_delivered_rows(
         boundaries
         and question.group != "departure"
         and (question.day_type or question.group)
-        and question.hour is None
+        and not question.has_time_cut
         and question.departure is None
     ):
         partition = ", route_id" if group == "line" else ""
@@ -2102,6 +2141,14 @@ def _crowding_rows(
         weight = vehicle_hour_weight_sql(segment_hour)
         reading_cut = f"matches AND {start_hour} = ?"
         arguments.extend([question.hour] * 2)
+    elif (hours := question.hour_range()) is not None:
+        start_hour = _LOCAL_HOUR.format("captured_at_utc")
+        segment_hour = _LOCAL_HOUR.format("hour_start")
+        seg_predicate, seg_bounds = _hour_range_sql(segment_hour, hours)
+        start_predicate, start_bounds = _hour_range_sql(start_hour, hours)
+        weight = vehicle_hour_weight_sql(segment_hour, predicate=seg_predicate)
+        reading_cut = f"matches AND {start_predicate}"
+        arguments.extend([*seg_bounds, *start_bounds])
     tail = vehicle_tail_sql("v.next_start", "v.last_seen_at_utc", "cadence.cadence_us")
     rows = conn.execute(
         f"""
@@ -2716,7 +2763,7 @@ def _waiting_rows(
     if (
         group in (None, "line")
         and question.group in (None, "line_stop")
-        and question.hour is None
+        and not question.has_time_cut
         and question.departure is None
         and question.layer_hours() is None
     ):
@@ -3110,6 +3157,19 @@ def _offered_rows(
         count += " FILTER (local_hour = ?)"
         parameters.append(question.hour)
         period_hours = "1"
+    elif (hours := question.hour_range()) is not None:
+        clause, bounds = _hour_range_sql("local_hour", hours)
+        count += f" FILTER ({clause})"
+        parameters.extend(bounds)
+        period_hours = (
+            "CASE period "
+            + " ".join(
+                f"WHEN '{p.id}' THEN "
+                f"{sum(1 for h in range(p.start_hour, p.end_hour) if _hour_in_range(h, hours))}"
+                for p in PERIODS
+            )
+            + " END"
+        )
     entity = _entity_sql(None, question.group, "local_hour")
     rows = conn.execute(
         f"""
@@ -4357,6 +4417,10 @@ def _accessibility_rows(
                     " AND s.stop_id = ?)"
                 )
                 parameters.extend([paths[SCHEDULED_STOP_TIMES], value])
+        if (hours := question.hour_range()) is not None:
+            clause, bounds = _hour_range_sql(_LOCAL_HOUR.format("t.scheduled_start_utc"), hours)
+            filters.append(clause)
+            parameters.extend(bounds)
         trips = conn.execute(
             f"""
             SELECT count(*),
@@ -5054,6 +5118,7 @@ def evaluate(
     window: ReadWindow,
     *,
     hour: int | None = None,
+    hour_range: tuple[int, int] | None = None,
 ) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]:
     if family.id == _CORRIDORS_ID:
         return _corridor_answer(family, selected, totals, window)
@@ -5061,7 +5126,8 @@ def evaluate(
         return _waiting_answer(family, selected, totals, window)
     if family.id == _SERVICE_OFFERED_ID:
         return _offered_answer(
-            selected, totals.offered, window.included, window.no_days_measured, hour
+            selected, totals.offered, window.included, window.no_days_measured, hour,
+            hour_range=hour_range,
         )
     if family.id == _CROWDING_ID:
         return _crowding_answer(selected, totals.counts, window)
@@ -5198,6 +5264,7 @@ def _offered_answer(
     missing_days: bool,
     hour: int | None,
     *,
+    hour_range: tuple[int, int] | None = None,
     schedule_units: set[tuple[str, str, int | None]] | None = None,
 ) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]:
     if schedule_units is None:
@@ -5218,9 +5285,20 @@ def _offered_answer(
     periods: list[dict[str, Any]] = []
     counts: Counter[str] = Counter()
     for p in PERIODS:
-        if hour is not None and not p.start_hour <= hour < p.end_hour:
-            continue
-        hours = 1 if hour is not None else p.end_hour - p.start_hour
+        if hour is not None:
+            if not p.start_hour <= hour < p.end_hour:
+                continue
+            hours = 1
+            start_hour, end_hour = hour, hour + 1
+        elif hour_range is not None:
+            overlap = [h for h in range(p.start_hour, p.end_hour) if _hour_in_range(h, hour_range)]
+            if not overlap:
+                continue
+            hours = len(overlap)
+            start_hour, end_hour = overlap[0], overlap[-1] + 1
+        else:
+            hours = p.end_hour - p.start_hour
+            start_hour, end_hour = p.start_hour, p.end_hour
         for day_type, days in days_by_type.items():
             key = (day_type, p.id)
             assessed = (
@@ -5238,8 +5316,8 @@ def _offered_answer(
                 {
                     "period": p.id,
                     "period_text": {"en": p.en, "fr": p.fr},
-                    "start_hour": p.start_hour if hour is None else hour,
-                    "end_hour": p.end_hour if hour is None else hour + 1,
+                    "start_hour": start_hour,
+                    "end_hour": end_hour,
                     "day_type": day_type,
                     "days": days,
                     **period_counts,
@@ -5343,7 +5421,7 @@ def _scorecard_answer(
                         vehicle_counts, conn,
                         paths[VEHICLE_POSITIONS], paths[FEED_POLLS], paths.get(TRIP_DAYS),
                         question.city, [str(window.versions[day])], filters, arguments,
-                        question.hour,
+                        question.hour, question.hour_range(),
                     ),
                 )
                 without_trip.update(ids)
@@ -5608,7 +5686,12 @@ def measure_answer(
 ) -> dict[str, Any]:
     distribution = question.measure == _DELAY_DISTRIBUTION_ID
     state, values, family_evidence, _ = evaluate(
-        family, () if distribution else selected, totals, window, hour=question.hour
+        family,
+        () if distribution else selected,
+        totals,
+        window,
+        hour=question.hour,
+        hour_range=question.hour_range(),
     )
     if family.id == _SERVICE_DELIVERED_ID and _single_day_departure(question):
         family_evidence["trip_ids"] = sorted(totals.trip_ids)
@@ -6038,12 +6121,20 @@ def _series_answer(
         terminal_keys = {
             k for keys in direction_keys.values() if keys for k in (keys[0], keys[-1])
         }
+    hour_range = question.hour_range()
     for key in ordered_keys:
         cell_hour = key[-1] if hourly else question.hour
         assert cell_hour is None or isinstance(cell_hour, int)
-        in_cut = (not hourly or question.hour is None or cell_hour == question.hour) and (
-            group != "direction" or question.direction is None or key[0] == question.direction
-        )
+        in_cut = (
+            not hourly
+            or (
+                (question.hour is None or cell_hour == question.hour)
+                and (
+                    hour_range is None
+                    or (cell_hour is not None and _hour_in_range(cell_hour, hour_range))
+                )
+            )
+        ) and (group != "direction" or question.direction is None or key[0] == question.direction)
         included = (
             window.included
             if group == "stop_id"
@@ -6062,13 +6153,24 @@ def _series_answer(
                 if group == "direction" else schedule_units
             )
             state, values, evidence, _ = _offered_answer(
-                selected, part.offered, included, not included, cell_hour, schedule_units=units
+                selected,
+                part.offered,
+                included,
+                not included,
+                cell_hour,
+                hour_range=None if hourly else hour_range,
+                schedule_units=units,
             )
         else:
             if hourly and occupancy_days.intersection(included):
                 part.counts["published_intervals"] = 1
             state, values, evidence, _ = evaluate(
-                family, selected, part, cell_window, hour=cell_hour
+                family,
+                selected,
+                part,
+                cell_window,
+                hour=cell_hour,
+                hour_range=None if hourly else hour_range,
             )
         if _departure_stop_order(question):
             evidence["observed_delay_seconds"] = (

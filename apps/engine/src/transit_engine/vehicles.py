@@ -69,16 +69,20 @@ def vehicle_duration_us_sql(start: str, last_seen: str, tail: str, cadence_us: s
 
 
 def vehicle_hour_weight_sql(
-    hour: str, bucket: str = LOCAL_HOUR_BUCKET.format("captured_at_utc")
+    hour: str,
+    bucket: str = LOCAL_HOUR_BUCKET.format("captured_at_utc"),
+    *,
+    predicate: str | None = None,
 ) -> str:
     # Intersect elapsed-hour segments with the local clock hour, including a repeated hour.
+    condition = predicate or f"{hour} = ?"
     return f"""
         (SELECT coalesce(sum(
             least(epoch_us(ends_at), epoch_us(hour_start) + 3600000000)
             - greatest(epoch_us(captured_at_utc), epoch_us(hour_start))
         ), 0)::BIGINT
         FROM generate_series({bucket}, ends_at, INTERVAL '1 hour') AS hours(hour_start)
-        WHERE {hour} = ?)
+        WHERE {condition})
     """
 
 

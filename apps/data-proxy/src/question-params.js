@@ -1,7 +1,7 @@
 const COMMON_CUTS = [
-  "line", "direction", "hour", "day_type", "effect", "cause", "format", "lang", "from_stop", "to_stop", "include_method",
+  "line", "direction", "hour", "time_band", "hour_from", "hour_to", "day_type", "effect", "cause", "format", "lang", "from_stop", "to_stop", "include_method",
 ];
-const LAYER_CUTS = ["lines", "route_type", "time_band", "hour_from", "hour_to"];
+const LAYER_CUTS = ["lines", "route_type"];
 const STRETCH_MEASURES = ["stretch_timing", "stretch_time_lost", "stretch_clear_run_speed"];
 
 export const QUESTION_PARAMS = {
@@ -147,23 +147,24 @@ export function parseQuestion(url) {
       "clear runs, stretch timing, waits by line and stop, and layer filters require a map reading",
     );
   }
-  if (mapReading) {
-    const range = params.has("hour_from") || params.has("hour_to");
-    const start = Number(params.get("hour_from"));
-    const end = Number(params.get("hour_to"));
-    if (range && (!params.has("hour_from") || !params.has("hour_to") ||
-        start === end)) {
+  const range = params.has("hour_from") || params.has("hour_to");
+  if (range) {
+    const rangeStart = Number(params.get("hour_from"));
+    const rangeEnd = Number(params.get("hour_to"));
+    if (!params.has("hour_from") || !params.has("hour_to") || rangeStart === rangeEnd) {
       throw new Error("provide different start and end hours");
     }
-    if ([range, params.has("hour"), params.has("time_band")].filter(Boolean).length > 1 ||
-        (params.has("line") && params.has("lines"))) {
-      throw new Error("choose one time cut and either line or lines");
-    }
+  }
+  if ([range, params.has("hour"), params.has("time_band")].filter(Boolean).length > 1) {
+    throw new Error("choose one time cut");
+  }
+  if (mapReading && params.has("line") && params.has("lines")) {
+    throw new Error("choose one time cut and either line or lines");
   }
   if (map) {
     const scope = [...params.keys()].filter((key) =>
       !["from", "to", "measure", "group", "view", "format", "lang", "include_method"].includes(key));
-    const mapCuts = [...LAYER_CUTS, "line", "direction", "hour", "day_type", ...(waits ? ["stop"] : [])];
+    const mapCuts = [...LAYER_CUTS, "line", "direction", "hour", "time_band", "hour_from", "hour_to", "day_type", ...(waits ? ["stop"] : [])];
     if (csv || !mapReading || scope.some((key) => !mapCuts.includes(key))) {
       throw new Error("invalid map measure");
     }

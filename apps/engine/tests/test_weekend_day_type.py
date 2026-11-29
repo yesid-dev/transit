@@ -10,7 +10,18 @@ from typing import Any
 from urllib.parse import urlencode
 
 import pytest
-from test_engine import FRIDAY, SATURDAY, SUNDAY, THURSDAY, Trip, _build_store, http, query
+from test_engine import (
+    FRIDAY,
+    SATURDAY,
+    SUNDAY,
+    THURSDAY,
+    Poll,
+    StopTiming,
+    Trip,
+    _build_store,
+    http,
+    query,
+)
 from test_historical_measures import _write_table, utc
 from test_stretches import LAYER, Pass, _complete_v12, _roll_up, _row, _write_day
 
@@ -363,3 +374,257 @@ def test_weekend_day_type_matches_saturday_plus_sunday_on_vehicles_and_http(
 
     with pytest.raises(ValueError, match="day_type"):
         Question("on_time", "stm", THURSDAY, SUNDAY, day_type="holiday")
+
+
+def test_time_band_and_hour_range_on_non_map_measures_and_rankings(tmp_path: Path) -> None:
+    # Build trips across morning (07:00 = +0m), midday (11:00 = +240m), evening (20:00 = +780m).
+    # In _build_store, offset_minutes=0 starts at 07:00 local (12:00 UTC in America/Toronto Nov).
+    stop_times = (
+        StopTiming("s1", 0, 0),
+        StopTiming("s2", 180, 180),
+        StopTiming("s3", 360, 360),
+    )
+    morning_trips = tuple(
+        Trip(
+            f"m-{line}-{i}",
+            line,
+            0,
+            "ran",
+            None,
+            True,
+            (0, 10, 20) if line == "A" else (350, 360, 370),
+            offset_minutes=5 * i,
+            route_type=3,
+            stop_ids=("s1", "s2", "s3"),
+            stop_times=stop_times,
+            wheelchair=1,
+            stop_wheelchair=(1, 1),
+        )
+        for line in ("A", "B")
+        for i in range(18)
+    )
+    midday_trips = tuple(
+        Trip(
+            f"d-{line}-{i}",
+            line,
+            0,
+            "ran" if i != 0 else "cancelled",
+            None,
+            True,
+            (400, 410, 420) if line == "A" else (0, 0, 0),
+            offset_minutes=240 + 5 * i,
+            route_type=3,
+            stop_ids=("s1", "s2", "s3"),
+            stop_times=stop_times,
+            wheelchair=2,
+            stop_wheelchair=(2, 2),
+        )
+        for line in ("A", "B")
+        for i in range(18)
+    )
+    evening_trips = tuple(
+        Trip(
+            f"e-{line}-{i}",
+            line,
+            0,
+            "ran",
+            None,
+            True,
+            (-120, -90, 0),
+            offset_minutes=780 + 5 * i,
+            route_type=3,
+            stop_ids=("s1", "s2", "s3"),
+            stop_times=stop_times,
+            wheelchair=1,
+            stop_wheelchair=(1, 1),
+        )
+        for line in ("A", "B")
+        for i in range(18)
+    )
+    day_trips = (*morning_trips, *midday_trips, *evening_trips)
+    day_polls = tuple(
+        Poll(feed, sec)
+        for feed in ("trip_updates", "vehicle_positions")
+        for sec in range(-300, 15 * 3600, 60)
+    )
+    store = _build_store(
+        tmp_path,
+        9,
+        {THURSDAY: day_trips, FRIDAY: day_trips},
+        {THURSDAY: day_polls, FRIDAY: day_polls},
+    )
+
+    # Punctuality: time_band="morning" (5..9) matches hour_from=5, hour_to=9.
+    p_band = ask(store, Question("punctuality", "stm", THURSDAY, FRIDAY, time_band="morning"))
+    p_range = ask(store, Question("punctuality", "stm", THURSDAY, FRIDAY, hour_from=5, hour_to=9))
+    p_all = ask(store, Question("punctuality", "stm", THURSDAY, FRIDAY, time_band="all"))
+    p_full = ask(store, Question("punctuality", "stm", THURSDAY, FRIDAY))
+    assert _strip_timing(p_band) == _strip_timing(p_range)
+    assert _strip_timing(p_all) == _strip_timing(p_full)
+    assert p_band["evidence"]["counts"]["classified"] < p_full["evidence"]["counts"]["classified"]
+    assert p_band["evidence"]["cuts"] == {"time_band": "morning"}
+
+    # Overnight wrap-around hour_from=19, hour_to=9 captures evening + morning (not midday).
+    p_wrap = ask(store, Question("punctuality", "stm", THURSDAY, FRIDAY, hour_from=19, hour_to=9))
+    p_mid = ask(store, Question("punctuality", "stm", THURSDAY, FRIDAY, time_band="midday"))
+    assert (
+        p_wrap["evidence"]["counts"]["classified"] + p_mid["evidence"]["counts"]["classified"]
+        == p_full["evidence"]["counts"]["classified"]
+    )
+
+    # delay_distribution supports time_band and hour_from/hour_to.
+    dist_band = ask(
+        store, Question("delay_distribution", "stm", THURSDAY, FRIDAY, time_band="morning")
+    )
+    dist_range = ask(
+        store, Question("delay_distribution", "stm", THURSDAY, FRIDAY, hour_from=5, hour_to=9)
+    )
+    assert _strip_timing(dist_band) == _strip_timing(dist_range)
+    assert dist_band["state"] == "measured"
+
+    # Service delivered, service offered, waiting & gaps, corridors, accessibility, scorecard.
+    for measure in (
+        "service_delivered",
+        "service_offered",
+        "waiting_and_gaps",
+        "corridors",
+        "accessibility",
+        "live_trip_coverage",
+    ):
+        band = ask(store, Question(measure, "stm", THURSDAY, FRIDAY, time_band="morning"))
+        hr = ask(store, Question(measure, "stm", THURSDAY, FRIDAY, hour_from=5, hour_to=9))
+        assert _strip_timing(band) == _strip_timing(hr), measure
+        assert band["state"] == "measured", measure
+    offered_mid = ask(
+        store, Question("service_offered", "stm", THURSDAY, FRIDAY, time_band="midday")
+    )
+    assert all(p["period"] == "midday" for p in offered_mid["evidence"]["periods"])
+    # Accessibility: morning trips are all wheelchair=1 (100%), midday are all wheelchair=2 (0%).
+    acc_morning = ask(
+        store, Question("accessible_trips", "stm", THURSDAY, FRIDAY, time_band="morning")
+    )
+    acc_midday = ask(
+        store, Question("accessible_trips", "stm", THURSDAY, FRIDAY, time_band="midday")
+    )
+    assert acc_morning["value"]["accessible_trips"] == 1.0
+    assert acc_midday["value"]["accessible_trips"] == 0.0
+
+    # Rankings (line, stop, departure, segment) support time_band and hour_from/hour_to.
+    ranking_cases: tuple[tuple[str, EntityKind], ...] = (
+        ("on_time", "line"),
+        ("late", "stop"),
+        ("median_time_lost", "segment"),
+    )
+    for measure, kind in ranking_cases:
+        r_band = rank(
+            store, Ranking(Question(measure, "stm", THURSDAY, FRIDAY, time_band="morning"), kind)
+        )
+        r_range = rank(
+            store, Ranking(Question(measure, "stm", THURSDAY, FRIDAY, hour_from=5, hour_to=9), kind)
+        )
+        assert _strip_timing(r_band) == _strip_timing(r_range), (measure, kind)
+        assert r_band["rows"], (measure, kind)
+    dep_band = rank(
+        store,
+        Ranking(Question("on_time", "stm", THURSDAY, FRIDAY, time_band="morning"), "departure"),
+    )
+    dep_range = rank(
+        store,
+        Ranking(Question("on_time", "stm", THURSDAY, FRIDAY, hour_from=5, hour_to=9), "departure"),
+    )
+    assert _strip_timing(dep_band) == _strip_timing(dep_range)
+    # Line A is on-time in morning (0s delay) and late in midday (400s delay); line B is opposite.
+    morning_rank = rank(
+        store,
+        Ranking(Question("late", "stm", THURSDAY, FRIDAY, time_band="morning"), "line", "all"),
+    )
+    midday_rank = rank(
+        store,
+        Ranking(Question("late", "stm", THURSDAY, FRIDAY, time_band="midday"), "line", "all"),
+    )
+    assert morning_rank["rows"][0]["id"] == "B"
+    assert midday_rank["rows"][0]["id"] == "A"
+
+    # HTTP /measure and /ranking accept time_band & hour_from/hour_to, reject unsupported families.
+    app = Engine(store, concurrency=1, queue_size=1, queue_wait_ms=50)
+    span = {"city": "stm", "from": THURSDAY, "to": FRIDAY}
+    for path, params in (
+        ("/measure", {**span, "measure": "on_time", "time_band": "morning"}),
+        ("/measure", {**span, "measure": "on_time", "hour_from": "19", "hour_to": "9"}),
+        ("/ranking", {**span, "kind": "line", "measure": "late", "time_band": "midday"}),
+        ("/ranking", {**span, "kind": "stop", "measure": "late", "hour_from": "5", "hour_to": "9"}),
+    ):
+        status, _, raw = asyncio.run(http(app, path, urlencode(params)))
+        assert status == 200, (path, params, raw)
+
+    # Rejected on alert_counts, first_trip/last_trip, vehicles, and conflicting time cuts.
+    bad_cuts: tuple[dict[str, Any], ...] = (
+        {"measure": "alert_counts", "time_band": "morning"},
+        {"measure": "alert_counts", "hour_from": 6, "hour_to": 9},
+        {"measure": "first_trip", "line": "A", "day_type": "weekday", "time_band": "morning"},
+        {
+            "measure": "last_trip", "line": "A", "day_type": "weekday",
+            "hour_from": 19, "hour_to": 24,
+        },
+        {"measure": "vehicles", "time_band": "morning"},
+        {"measure": "vehicle_hours_in_service", "hour_from": 6, "hour_to": 9},
+        {"measure": "on_time", "hour": 7, "time_band": "morning"},
+        {"measure": "on_time", "hour": 7, "hour_from": 6, "hour_to": 9},
+        {"measure": "on_time", "hour_from": 7, "hour_to": 7},
+        {"measure": "on_time", "hour_from": 7},
+        {"measure": "on_time", "time_band": "rush"},
+    )
+    for bad in bad_cuts:
+        with pytest.raises(ValueError):
+            Question(city="stm", start=THURSDAY, end=FRIDAY, **bad)
+
+
+def test_crowding_supports_time_band_and_hour_range(tmp_path: Path) -> None:
+    store = _build_store(
+        tmp_path, 6, {THURSDAY: (Trip("placeholder", "A", 0, "ran", None, True, (0,)),)}
+    )
+    # 07:00 local = 12:00 UTC (morning: 1.5h empty); 11:00 local = 16:00 UTC (midday: 2h full).
+    morning_start = utc(THURSDAY, 12)
+    midday_start = utc(THURSDAY, 16)
+    positions = [
+        (
+            "v1", "t1", "A", morning_start, morning_start,
+            morning_start + timedelta(hours=1, minutes=30), 10, 0,
+        ),
+        ("v1", "t2", "A", midday_start, midday_start, midday_start + timedelta(hours=2), 10, 5),
+    ]
+    polls = [
+        (
+            "vehicle_positions",
+            morning_start + timedelta(seconds=sec),
+            morning_start + timedelta(seconds=sec),
+            "ok",
+            1,
+        )
+        for sec in range(0, 6 * 3600 + 60, 20)
+    ]
+    with store.connect() as conn:
+        _write_table(
+            conn, store, THURSDAY, VEHICLE_POSITIONS,
+            "vehicle_id VARCHAR, trip_id VARCHAR, route_id VARCHAR, "
+            "observed_at_utc TIMESTAMPTZ, captured_at_utc TIMESTAMPTZ, "
+            "last_seen_at_utc TIMESTAMPTZ, readings BIGINT, occupancy_status INTEGER, "
+            "occupancy_percentage BIGINT, stop_id VARCHAR",
+            [(*row, None, None) for row in positions],
+        )
+        _write_table(
+            conn, store, THURSDAY, FEED_POLLS,
+            "feed VARCHAR, captured_at_utc TIMESTAMPTZ, feed_timestamp_utc TIMESTAMPTZ, "
+            "result VARCHAR, entity_count BIGINT",
+            polls,
+        )
+    morning = ask(store, Question("crowding", "stm", THURSDAY, THURSDAY, time_band="morning"))
+    midday = ask(store, Question("crowding", "stm", THURSDAY, THURSDAY, time_band="midday"))
+    custom = ask(store, Question("crowding", "stm", THURSDAY, THURSDAY, hour_from=5, hour_to=9))
+    assert morning["state"] == "measured"
+    assert morning["value"]["crowding_empty"] == 1.0
+    assert morning["value"]["crowding_full"] == 0.0
+    assert midday["state"] == "measured"
+    assert midday["value"]["crowding_full"] == 1.0
+    assert midday["value"]["crowding_empty"] == 0.0
+    assert _strip_timing(morning) == _strip_timing(custom)
