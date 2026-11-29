@@ -1,7 +1,11 @@
 import type { CustomLayerInterface, Map as MapLibreMap } from 'maplibre-gl';
 import type { CorridorProfile } from './recordExtrusions';
 import { RECORD_CORRIDOR_BLEND_ZOOM, RECORD_DETAIL_MIN_ZOOM } from './recordMap';
-import { recordCorridorSideShade } from './recordMarkSizes';
+import {
+	recordCorridorHeightFraction,
+	recordCorridorHeightPixels,
+	recordCorridorSideShade,
+} from './recordMarkSizes';
 
 const layerId = 'record-map-corridor-mesh';
 const stride = 7;
@@ -70,11 +74,15 @@ type RGB = readonly [number, number, number];
 function mesh(
 	profiles: readonly CorridorProfile[],
 	colours: ReadonlyMap<string, RGB>,
-	reference: number,
 	overview: ReadonlySet<string> | undefined,
 ) {
 	const origin = profiles[0]!.stations[0]!.left;
-	const rows = profiles.reduce((total, profile) => total + profile.stations.length, 0);
+	let rows = 0;
+	let maximum = 0;
+	for (const { stations } of profiles) {
+		rows += stations.length;
+		for (const { height } of stations) maximum = Math.max(maximum, height);
+	}
 	const vertices = new Float32Array(rows * 4 * stride);
 	const indices = new Uint32Array(rows * 18);
 	const ranges: {
@@ -108,8 +116,7 @@ function mesh(
 			south = -Infinity;
 		for (const [i, { left, right, height }] of stations.entries()) {
 			const base = row++ * 4;
-			// A monotone compression leaves even the largest readings at distinct heights.
-			const raised = height / (height + reference);
+			const raised = recordCorridorHeightFraction(height, maximum);
 			const [lx, ly] = [left[0] - origin[0], left[1] - origin[1]];
 			const [rx, ry] = [right[0] - origin[0], right[1] - origin[1]];
 			west = Math.min(west, lx, rx);
@@ -192,15 +199,9 @@ export function attachCorridorMesh(
 	map: MapLibreMap,
 	profiles: readonly CorridorProfile[],
 	colours: ReadonlyMap<string, RGB>,
-	reference: number,
 	overview?: ReadonlySet<string>,
 ) {
-	const { origin, vertices, indices, ranges, overviewCount } = mesh(
-		profiles,
-		colours,
-		reference,
-		overview,
-	);
+	const { origin, vertices, indices, ranges, overviewCount } = mesh(profiles, colours, overview);
 	const matrix = new Float32Array(16);
 	let gpu: DrawData | undefined;
 	let heightScale = 0;
@@ -326,8 +327,13 @@ export function attachCorridorMesh(
 				matrix[12 + i] =
 					projection[i]! * origin[0] + projection[4 + i]! * origin[1] + projection[12 + i]!;
 			const zoom = map.getZoom();
-			heightScale =
-				Math.min(125, (gl.drawingBufferHeight / map.getPixelRatio()) * 0.23) / (512 * 2 ** zoom);
+			const ratio = map.getPixelRatio();
+			const pixels = recordCorridorHeightPixels(
+				gl.drawingBufferWidth / ratio,
+				gl.drawingBufferHeight / ratio,
+				zoom,
+			);
+			heightScale = pixels / (512 * 2 ** zoom);
 			detail = Math.max(
 				0,
 				Math.min(

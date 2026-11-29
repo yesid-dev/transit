@@ -94,6 +94,9 @@ for (const provider of ['stm', 'octranspo']) {
 				await expect(legend.locator('[data-corridor-height-note]')).toContainText(
 					fr ? 'plus le temps perdu est grand' : 'show more time lost',
 				);
+				await expect(legend.locator('[data-corridor-height-note]')).toContainText(
+					fr ? 'L’échelle des hauteurs est comprimée.' : 'The height scale is compressed.',
+				);
 				if (phone) await closeMapInView(page);
 				else {
 					const [legendBounds, railBounds] = await Promise.all([

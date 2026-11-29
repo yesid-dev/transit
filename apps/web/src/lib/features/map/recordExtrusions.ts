@@ -176,12 +176,3 @@ export function corridorProfiles(marks: readonly RecordMark[]): CorridorProfile[
 	}
 	return profiles;
 }
-
-export function corridorHeightReference(marks: readonly RecordMark[]): number | null {
-	const losses = marks
-		.flatMap(({ approximate, state, value }) =>
-			!approximate && state === 3 && value != null && value > 0 ? [value] : [],
-		)
-		.sort((a, b) => a - b);
-	return losses[Math.ceil(losses.length * 0.95) - 1] ?? null;
-}

@@ -32,7 +32,7 @@
 	import { isMarkInCapturedView } from './recordMarkInView';
 	import { attachRecordMap } from './recordMapLayers';
 	import { attachCorridorMesh } from './corridorMeshLayer';
-	import { corridorHeightReference, corridorProfiles } from './recordExtrusions';
+	import { corridorProfiles } from './recordExtrusions';
 	import {
 		RECORD_CORRIDOR_BLEND_ZOOM,
 		RECORD_DETAIL_MIN_ZOOM,
@@ -360,8 +360,6 @@
 	});
 	$effect(() => {
 		if (!map || !timetableCorridors || !threeD) return;
-		const reference = corridorHeightReference(marks);
-		if (reference === null) return;
 		const profiles = corridorProfiles(marks);
 		if (!profiles.length) return;
 		const colours = new Map(
@@ -371,7 +369,7 @@
 				return [id, [r / 255, g / 255, b / 255] as const];
 			}),
 		);
-		return attachCorridorMesh(map, profiles, colours, reference, corridorOverviewIds);
+		return attachCorridorMesh(map, profiles, colours, corridorOverviewIds);
 	});
 	$effect(() => {
 		const instance = map;

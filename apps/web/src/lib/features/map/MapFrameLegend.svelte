@@ -315,8 +315,8 @@
 		{#if open && layer === 'corridors' && threeD}
 			<p class="mt-2 text-muted-foreground" data-corridor-height-note>
 				{tr(
-					'Taller corridors show more time lost. Large values are compressed.',
-					'Plus le corridor est haut, plus le temps perdu est grand. Les grandes valeurs sont comprimées.',
+					'Taller corridors show more time lost. The height scale is compressed.',
+					'Plus le corridor est haut, plus le temps perdu est grand. L’échelle des hauteurs est comprimée.',
 				)}
 			</p>
 		{/if}

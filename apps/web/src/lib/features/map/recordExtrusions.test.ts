@@ -1,8 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import { setRecordPerspective } from './mapCamera';
-import { corridorHeightReference, corridorProfiles } from './recordExtrusions';
+import { corridorProfiles } from './recordExtrusions';
 import { indexCorridorPaths } from './corridorMap';
 import { recordCorridors, type RecordMark } from './recordMap';
+import { recordCorridorHeightFraction, recordCorridorHeightPixels } from './recordMarkSizes';
 
 const a: [number, number] = [-73.6, 45.5];
 const bend: [number, number] = [-73.59, 45.51];
@@ -83,7 +84,39 @@ it('keeps opposite and unrelated lines separate, and leaves unshaped readings on
 		['bc', false, false],
 	]);
 	expect(profiles[0].stations[0].left).not.toEqual(profiles[1].stations.at(-1)?.left);
-	expect(corridorHeightReference([first, reverse, other, withoutShape])).toBe(65);
+	expect(
+		profiles.map(({ stations }) => [...new Set(stations.map(({ height }) => height))]),
+	).toEqual([[20], [65], [40]]);
+});
+
+it('joins equal readings without inventing a slope', () => {
+	const [first, second] = corridorProfiles([
+		corridor('a', 'b', 30, [a, bend, b]),
+		corridor('b', 'c', 30, [b, c]),
+	]);
+	expect(first.stations.at(-1)).toEqual(second.stations[0]);
+	for (const profile of [first, second]) {
+		expect(profile.stations.every(({ height }) => height === 30)).toBe(true);
+	}
+});
+
+it('keeps heights ordered and limits the display at both viewport sizes', () => {
+	const losses = [0, 1, 20, 60, 180, 238];
+	const heights = losses.map((seconds) => recordCorridorHeightFraction(seconds, 238));
+	expect(heights[0]).toBe(0);
+	expect(heights.at(-1)).toBe(1);
+	for (const [index, height] of heights.slice(1).entries())
+		expect(height).toBeGreaterThan(heights[index]!);
+
+	const zooms = [8, 10, 12, 13, 14.5, 16];
+	const desktop = zooms.map((zoom) => recordCorridorHeightPixels(1440, 900, zoom));
+	const phone = zooms.map((zoom) => recordCorridorHeightPixels(390, 844, zoom));
+	expect(desktop[0]).toBe(22);
+	expect(desktop.at(-1)).toBe(56);
+	expect(phone[0]).toBe(19.5);
+	expect(phone.at(-1)).toBe(39);
+	expect(desktop).toEqual([...desktop].sort((a, b) => a - b));
+	expect(phone).toEqual([...phone].sort((a, b) => a - b));
 });
 
 it('changes pitch without animating when reduced motion is on', () => {

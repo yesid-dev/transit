@@ -15,6 +15,19 @@ export const recordCorridorWidths = {
 /** Keep shaded corridor sides readable against the dark basemap. */
 export const recordCorridorSideShade = 0.8;
 
+/** A nominal height budget in CSS pixels. Use shorter roofs in a pitched overview. */
+export function recordCorridorHeightPixels(width: number, height: number, zoom: number): number {
+	const street = Math.min(56, width * 0.1, height * 0.1);
+	const overview = Math.min(22, street * 0.5);
+	const t = Math.max(0, Math.min(1, (zoom - 10) / 4.5));
+	return overview + (street - overview) * t * t * (3 - 2 * t);
+}
+
+/** Normalize height to the largest shaped reading in the selected record. */
+export function recordCorridorHeightFraction(seconds: number, maximum: number): number {
+	return Math.sqrt(seconds / maximum);
+}
+
 export const recordUnmeasuredLine = {
 	width: 2,
 	dashes: [
