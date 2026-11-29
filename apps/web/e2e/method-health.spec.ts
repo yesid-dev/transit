@@ -129,9 +129,10 @@ for (const locale of ['en', 'fr'] as const) {
 		}
 		await expect(main.locator('#on_time')).toHaveRole('heading');
 		await expect(main.locator('#family-on_time')).toHaveRole('heading');
+		await expect(main.locator('[data-slot="record-card"]')).toHaveCount(0);
 		await expect(
-			main.locator('[data-slot="record-card"], [data-slot="detail-shell-left"]'),
-		).toHaveCount(0);
+			main.locator('[data-slot="detail-shell-left"] [data-slot="card"].method-contents'),
+		).toHaveCount(1);
 		await expect(main.locator('#more-methods')).toBeVisible();
 		await collapse.click();
 		await expect(expand).toBeVisible();

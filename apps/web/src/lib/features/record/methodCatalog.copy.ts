@@ -13,6 +13,21 @@ export const methodCopy = {
 	en: {
 		intro:
 			'On time means between 1 minute early and 5 minutes late, counted at each scheduled stop. Every screen, every file and this page use the same definitions.',
+		project: {
+			seeing: {
+				title: 'What riders are seeing',
+				text: 'Live shows the agency’s latest reports. Record shows what could be measured for the dates you choose.',
+			},
+			counting: 'How it is counted',
+			matters: {
+				title: 'Why it matters',
+				text: 'Before comparing figures, check how many arrivals were counted and what service is missing from the feed.',
+			},
+			evidence: {
+				title: 'Evidence and limits',
+				text: 'Dates and counts show what a figure is based on. The status labels explain when a value is missing or the sample is too small.',
+			},
+		},
 		heading: 'The measures',
 		more: 'More measures',
 		counts: 'What it counts',
@@ -99,6 +114,21 @@ export const methodCopy = {
 	fr: {
 		intro:
 			'Un passage prévu est à l’heure s’il a lieu entre 1 minute d’avance et 5 minutes de retard. Les écrans, les fichiers et cette page utilisent les mêmes définitions.',
+		project: {
+			seeing: {
+				title: 'Ce que vous voyez',
+				text: 'En direct, Transit affiche les derniers signalements de la société de transport. Le bilan présente ce qui a pu être mesuré aux dates choisies.',
+			},
+			counting: 'Comment les chiffres sont calculés',
+			matters: {
+				title: 'Pourquoi c’est utile',
+				text: 'Avant de comparer des chiffres, vérifiez combien de passages ont été comptés et quel service est absent du flux.',
+			},
+			evidence: {
+				title: 'Données et limites',
+				text: 'Les dates et les nombres de passages indiquent sur quoi repose un chiffre. Les états précisent quand une valeur manque ou quand l’échantillon est trop petit.',
+			},
+		},
 		heading: 'Les mesures',
 		more: 'Autres mesures',
 		counts: 'Ce que la mesure compte',

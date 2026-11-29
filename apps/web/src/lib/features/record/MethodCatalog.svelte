@@ -4,6 +4,7 @@
 	import { afterNavigate } from '$app/navigation';
 	import { ChevronToggle, HeadingPermalink, useSectionJump, type TocEntry } from '@yesid/ui/brand';
 	import { Button } from '@yesid/ui/button';
+	import { Card } from '@yesid/ui/card';
 	import * as Collapsible from '@yesid/ui/collapsible';
 	import { ArticleHeader, DetailFrame } from '@yesid/ui/layout';
 	import { sections } from '@yesid/ui/state';
@@ -73,6 +74,7 @@
 	let openSections = $state<Record<string, boolean>>({});
 	let bulkOpen = $state<boolean>();
 	let ready = $state(false);
+	let railPaired = $state(true);
 	const bulkExpanded = $derived(bulkOpen ?? true);
 	const supportingSections = new Set(['ranking-range', 'about-transit']);
 	const isOpen = (id: string, level: number) =>
@@ -81,6 +83,14 @@
 		const { sectionsSaved, sectionsChoice } = document.documentElement.dataset;
 		if (sectionsSaved !== undefined) bulkOpen = sectionsChoice === 'expanded';
 		ready = true;
+		const frame = reading?.closest<HTMLElement>('[data-slot="app-frame"]');
+		if (!frame) return;
+		// Keep enough room for the article when the frame compacts at larger text sizes.
+		const sync = () => (railPaired = frame.dataset.railLayout !== 'compact');
+		const observer = new MutationObserver(sync);
+		observer.observe(frame, { attributeFilter: ['data-rail-layout'] });
+		sync();
+		return () => observer.disconnect();
 	});
 	type Catalogue = Awaited<typeof catalogue>;
 	let delivered = $state<{ request: Promise<Catalogue>; value: Catalogue }>();
@@ -99,7 +109,6 @@
 		};
 	});
 	const toggle = $derived(sectionsToggleCopy[locale]);
-	const category = $derived(choose(locale, 'Methodology', 'Méthodologie'));
 	const hasMore = $derived(Boolean(views?.extra.length));
 	const tocEntries: TocEntry[] = $derived([
 		{ id: 'method-heading', title: copy.heading, level: 2, children: [] },
@@ -273,6 +282,22 @@
 	{/if}
 {/snippet}
 
+{#snippet methodCard(id: string, content: Snippet, tocId?: string, interactive = true)}
+	<Card
+		edge="neutral"
+		textSize="inherit"
+		{interactive}
+		data-record-group
+		data-toc={tocId}
+		class={[
+			'method-section section-card px-(--method-card-inset) py-3 pt-3! sm:px-6 print:border-0 print:p-0!',
+			id === 'about-transit' && 'pb-0',
+		]}
+	>
+		<section aria-labelledby={id + '-title'}>{@render content()}</section>
+	</Card>
+{/snippet}
+
 {#snippet familySection(view: GroupView, byId: Map<string, MethodEntry>)}
 	{@const id = view.group.id === 'on_time' ? 'family-on_time' : view.group.id}
 	{@const name =
@@ -313,7 +338,7 @@
 			view.dataUsers,
 		)}
 	{/snippet}
-	<section data-record-group class="method-section py-4 print:py-2" aria-labelledby={id + '-title'}>
+	{#snippet family()}
 		{@render foldedSection(
 			id,
 			name,
@@ -321,7 +346,8 @@
 			2,
 			view.measures.length > 1 ? view.group.summary : undefined,
 		)}
-	</section>
+	{/snippet}
+	{@render methodCard(id, family)}
 {/snippet}
 
 {#snippet rankingRange()}
@@ -406,9 +432,28 @@
 	/>
 {/snippet}
 
+{#snippet evidenceGuide(mobile = false)}
+	<Card
+		edge="neutral"
+		textSize="inherit"
+		interactive={mobile}
+		class="method-evidence section-card reading-support px-4 py-3 sm:px-5 print:border-0 print:p-0"
+	>
+		<h2 class="method-evidence-title">{copy.project.evidence.title}</h2>
+		<p>{copy.project.evidence.text}</p>
+		{#if mobile}<p class="method-archive">{@render archiveLink()}</p>{/if}
+	</Card>
+{/snippet}
+
+{#snippet evidenceRail()}
+	<div class="print:hidden">{@render evidenceGuide()}</div>
+{/snippet}
+
 <DetailFrame
 	class="reading-detail"
-	style="--detail-center-max: 100%; --space-page-x: min(calc(6 * var(--spacing)), 7vw)"
+	style="--space-page-x: min(calc(6 * var(--spacing)), 7vw)"
+	railScroll
+	right={railPaired ? evidenceRail : undefined}
 	aria-labelledby="method-title"
 	measure="var(--measure-listing)"
 	rule="none"
@@ -427,7 +472,6 @@
 			<ArticleHeader
 				{title}
 				titleId="method-title"
-				{category}
 				backHref={localizeHref('/', locale, city)}
 				backLabel={choose(locale, 'Overview', 'Aperçu')}
 			>
@@ -447,15 +491,8 @@
 		</div>
 	{/snippet}
 
-	<div
-		class="method-content article-body"
-		data-record-screen
-		data-method-ready={ready ? '' : undefined}
-		bind:this={reading}
-	>
-		<p class="method-lede">{copy.intro}</p>
-
-		<div class="method-contents">
+	{#snippet left()}
+		<Card edge="neutral" interactive class="method-contents px-4 sm:px-5 print:hidden">
 			<nav class="method-contents-nav print:hidden" aria-label={contentsLabel}>
 				<p class="method-contents-title">{contentsLabel}</p>
 				<ul role="list">
@@ -480,13 +517,34 @@
 				</ul>
 			</nav>
 			<p class="method-archive">{@render archiveLink()}</p>
+		</Card>
+	{/snippet}
+
+	<div
+		class="method-content article-body"
+		data-record-screen
+		data-method-ready={ready ? '' : undefined}
+		bind:this={reading}
+	>
+		<section data-record-group aria-labelledby="method-project-opening">
+			<Card
+				edge="neutral"
+				textSize="inherit"
+				class="method-narrative section-card gap-2 px-(--method-card-inset) py-3 sm:px-6 print:border-0 print:p-0"
+			>
+				<h2 id="method-project-opening" class="section-title">{copy.project.seeing.title}</h2>
+				<p>{copy.project.seeing.text}</p>
+				<h3 class="method-narrative-label">{copy.project.counting}</h3>
+				<p class="method-lede">{copy.intro}</p>
+				<h3 class="method-narrative-label">{copy.project.matters.title}</h3>
+				<p>{copy.project.matters.text}</p>
+			</Card>
+		</section>
+		<div class={railPaired ? 'lg:hidden print:block' : undefined}>
+			{@render evidenceGuide(true)}
 		</div>
 
-		<section
-			data-record-group
-			class="method-section py-4 print:py-2"
-			aria-labelledby="method-heading-title"
-		>
+		{#snippet registry()}
 			<div data-toc="method-heading">
 				{@render heading('method-heading', copy.heading, 2)}
 			</div>
@@ -521,7 +579,8 @@
 					{/if}
 				{/if}
 			{/await}
-		</section>
+		{/snippet}
+		{@render methodCard('method-heading', registry)}
 
 		{#if views}
 			{@const { groups, extra } = views}
@@ -535,34 +594,21 @@
 				{@render familySection(view, byId)}
 			{/each}
 			{#if extra.length}
-				<section
-					data-record-group
-					class="method-section py-4 print:py-2"
-					aria-labelledby="more-methods-title"
-					data-toc="more-methods"
-				>
+				{#snippet moreMethods()}
 					{@render heading('more-methods', copy.more, 2)}
-				</section>
+				{/snippet}
+				{@render methodCard('more-methods', moreMethods, 'more-methods')}
 				{#each allViews.slice(groups.length) as view (view.group.id)}
 					{@render familySection(view, byId)}
 				{/each}
 			{/if}
 		{/if}
 
-		<section
-			data-record-group
-			class="method-section py-4 print:py-2"
-			aria-labelledby="ranking-range-title"
-			data-toc="ranking-range"
-		>
+		{#snippet range()}
 			{@render foldedSection('ranking-range', copy.range.title, rankingRange, 2)}
-		</section>
-		<section
-			data-record-group
-			class="method-section py-4 print:py-2"
-			aria-labelledby="reading-states-title"
-			data-toc="reading-states"
-		>
+		{/snippet}
+		{@render methodCard('ranking-range', range, 'ranking-range')}
+		{#snippet states()}
 			{@render heading('reading-states', copy.statesTitle, 2)}
 			<dl class="method-parts">
 				{#each methodReferenceStates as state (state)}
@@ -574,24 +620,16 @@
 			</dl>
 			<p>{copy.unknown}</p>
 			<p>{copy.statesNote}</p>
-		</section>
-		<section
-			data-record-group
-			class="method-section py-4 print:py-2"
-			aria-labelledby="record-limits-heading-title"
-			data-toc="record-limits-heading"
-		>
+		{/snippet}
+		{@render methodCard('reading-states', states, 'reading-states')}
+		{#snippet limits()}
 			{@render heading('record-limits-heading', copy.limitsTitle, 2)}
 			<ul class="method-limits list-outside list-disc">
 				{#each copy.recordLimits as line (line)}<li>{line}</li>{/each}
 			</ul>
-		</section>
-		<section
-			data-record-group
-			class="method-section pt-4 print:pt-2"
-			aria-labelledby="about-transit-title"
-			data-toc="about-transit"
-		>
+		{/snippet}
+		{@render methodCard('record-limits-heading', limits, 'record-limits-heading')}
+		{#snippet about()}
 			{@render foldedSection(
 				'about-transit',
 				copy.about.title,
@@ -599,7 +637,8 @@
 				2,
 				copy.about.summary,
 			)}
-		</section>
+		{/snippet}
+		{@render methodCard('about-transit', about, 'about-transit')}
 		<p class="site-print-citation hidden print:block">
 			{choose(locale, 'Source: Transit.', 'Source : Transit.')}
 			{url.href}
@@ -609,29 +648,39 @@
 
 <style>
 	.method-header {
-		--chrome-offset: 0px;
-		--chrome-gap: 0px;
 		--article-title-size: clamp(1.75rem, 4vw, 2.5rem);
+	}
+	@media (--desktop-min) {
+		/* The server clearance covers the nav pill. AppFrame also reserves its trailing gap. */
+		:global(html:not([data-hydrated])) .method-header {
+			--chrome-offset: var(
+				--app-frame-chrome-height,
+				calc(var(--nav-clearance) + var(--chrome-gap))
+			);
+		}
 	}
 
 	.method-content.article-body {
+		--method-card-inset: min(calc(4 * var(--spacing)), 4vw);
 		container-type: inline-size;
-		inline-size: calc(100% - var(--spacing));
-		max-width: calc(var(--measure-listing) - 2 * var(--space-card-gap) - var(--spacing));
+		display: grid;
+		gap: calc(2 * var(--spacing));
+		inline-size: 100%;
+		max-width: var(--measure-listing);
 		margin-inline: auto;
 		min-inline-size: 0;
 	}
-	.method-contents,
-	.method-lede {
-		margin-block-end: 1em;
+	.method-content .method-narrative-label {
+		font-size: var(--reading-prose-size);
+		font-weight: 600;
+		margin-block: calc(2 * var(--spacing)) 0;
+	}
+	.method-evidence-title {
+		font-size: var(--text-subheading);
+		font-weight: 600;
 	}
 	.method-contents-title {
 		font-weight: 600;
-	}
-	.method-contents ul {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		column-gap: var(--space-card-gap);
 	}
 	.method-contents-link {
 		display: inline-flex;
