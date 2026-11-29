@@ -137,16 +137,18 @@ html {
 		[data-slot='app-frame'][data-rail-layout='paired']
 		[data-slot='hour-grid']
 		table {
-		font-size: var(--text-caption);
+		font-size: var(--text-detail-kicker);
 	}
 	:root:not([data-app-frame-rails='compact'])
 		[data-slot='app-shell'][data-about-rail='true']
 		[data-slot='app-frame']:not([data-rail-layout='compact'])
 		[data-slot='hour-grid']
+		tbody
 		th,
 	[data-slot='app-shell'][data-about-rail='true']
 		[data-slot='app-frame'][data-rail-layout='paired']
 		[data-slot='hour-grid']
+		tbody
 		th {
 		padding-inline: 0.125rem;
 	}
@@ -159,8 +161,8 @@ html {
 		[data-slot='app-frame'][data-rail-layout='paired']
 		[data-slot='hour-grid']
 		.cell {
-		min-inline-size: 1.75em;
-		padding-inline: 0.125em;
+		min-inline-size: 1.5em;
+		padding-inline: 0.0625em;
 	}
 }
 

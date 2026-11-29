@@ -201,32 +201,33 @@
 	}
 	/* Between 50rem and 64rem (for example alongside the docked right rail at 1440px), keep the
 	   statement full width so French answers never squeeze between the stamp and four action buttons,
-	   and place the stamp and actions on one centre line above the evidence row. */
+	   and place the stamp and actions on one centre line above the evidence row. Listing screens own
+	   their own subgrid row layout via .listing-answer. */
 	@container (min-width: 50rem) and (max-width: 63.99rem) {
-		.answer-grid.aside.has-actions {
+		.record-answer:not(.listing-answer) .answer-grid.aside.has-actions {
 			grid-template-areas: 'statement statement' 'stamp actions' 'details details';
 			grid-template-columns: minmax(0, 1fr) auto;
 			align-items: center;
 		}
-		.answer-grid.aside.has-actions:is(.one-row, .bare) {
+		.record-answer:not(.listing-answer) .answer-grid.aside.has-actions:is(.one-row, .bare) {
 			grid-template-areas: 'statement statement' 'stamp actions';
 		}
-		.answer-grid.aside.has-actions .answer-statement {
+		.record-answer:not(.listing-answer) .answer-grid.aside.has-actions .answer-statement {
 			grid-area: statement;
 		}
-		.answer-grid.aside.has-actions .answer-context {
+		.record-answer:not(.listing-answer) .answer-grid.aside.has-actions .answer-context {
 			display: contents;
 		}
-		.answer-grid.aside.has-actions .answer-stamp {
+		.record-answer:not(.listing-answer) .answer-grid.aside.has-actions .answer-stamp {
 			grid-area: stamp;
 			justify-self: start;
 			white-space: nowrap;
 		}
-		.answer-grid.aside.has-actions .answer-actions {
+		.record-answer:not(.listing-answer) .answer-grid.aside.has-actions .answer-actions {
 			grid-area: actions;
 			align-self: center;
 		}
-		.answer-grid.aside.has-actions .answer-details {
+		.record-answer:not(.listing-answer) .answer-grid.aside.has-actions .answer-details {
 			grid-area: details;
 			display: flex;
 			flex-wrap: wrap;
