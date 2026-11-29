@@ -903,6 +903,26 @@ def _grouped_batches(
     return groups
 
 
+def _packed_batches(
+    rows: list[tuple[Any, ...]], counters: Iterable[str], grouped: bool
+) -> dict[EntityKey, Batch]:
+    names = tuple(counters)
+    groups: dict[EntityKey, Batch] = {}
+    for key, edges, counts, routes, *values in rows:
+        entity = tuple(key) if grouped else ()
+        result = groups.get(entity)
+        if result is None:
+            result = groups[entity] = Batch()
+        result.counts.update(dict(zip(names, values, strict=True)))
+        if edges:
+            histogram = result.histogram
+            for edge, count in zip(edges, counts, strict=True):
+                histogram[edge] += count
+        if routes:
+            result.scheduled_routes.update(routes)
+    return groups
+
+
 def _punctuality_rows(
     conn: duckdb.DuckDBPyConnection,
     family: Family,
@@ -919,7 +939,7 @@ def _punctuality_rows(
         if int(version) < STOP_ELIGIBILITY_VERSION and question.group in HOUR_GROUPS
         else None
     )
-    sql, parameters, counters = _punctuality_query(
+    sql, parameters, counters, packed = _punctuality_query(
         family, paths, question, version, group, hour_sql=hour_sql, by_exact_delay=by_exact_delay
     )
     try:
@@ -927,9 +947,14 @@ def _punctuality_rows(
     except duckdb.OutOfMemoryException:
         if not by_exact_delay:
             raise
-        sql, parameters, counters = _punctuality_query(family, paths, question, version, group)
+        sql, parameters, counters, packed = _punctuality_query(
+            family, paths, question, version, group
+        )
         rows = conn.execute(sql, parameters).fetchall()
-    return _grouped_batches(rows, counters, "classified", bool(group or question.group))
+    grouped = bool(group or question.group)
+    if packed:
+        return _packed_batches(rows, counters, grouped)
+    return _grouped_batches(rows, counters, "classified", grouped)
 
 
 def _punctuality_query(
@@ -942,7 +967,7 @@ def _punctuality_query(
     for_vehicles: bool = False,
     hour_sql: str | None = None,
     by_exact_delay: bool = False,
-) -> tuple[str, list[object], dict[str, str]]:
+) -> tuple[str, list[object], dict[str, str], bool]:
     clean_events = int(version) >= STOP_ELIGIBILITY_VERSION
     hour = (
         "scheduled_local_hour"
@@ -1033,10 +1058,8 @@ def _punctuality_query(
         WHERE s.provider = ? AND s.cleaning_version = ? AND s.service_date BETWEEN ? AND ?
         {type_cut}
     """
-    rank_by_band = not with_histogram and (
-        group == "stop" or (clean_events and group in {"line", "departure"})
-    )
-    by_delay_bin = rank_by_band or (
+    rank_by_bin = group in {"line", "stop", "departure"} and (clean_events or not by_trip)
+    by_delay_bin = rank_by_bin or (
         group is None and not for_vehicles and question.group != "stop"
     )
     stop_status = """
@@ -1145,6 +1168,7 @@ def _punctuality_query(
             """,
             parameters,
             counters,
+            False,
         )
     else:
         ctes += f""", stops AS (SELECT * {stop_scan} {vehicle_filter}), events AS (
@@ -1158,8 +1182,6 @@ def _punctuality_query(
         FROM stops s JOIN trips t USING (service_date)
         WHERE s.trip_id IS NOT DISTINCT FROM t.trip_id
     )"""
-    ranking_join = ""
-    ranking_projection = ""
     # The Lines list applies the ranking floors itself, so the network-wide line series
     # carries the same observed-trip count a line ranking reads.
     line_series = (
@@ -1171,28 +1193,30 @@ def _punctuality_query(
         and by_delay_bin
         and not for_vehicles
     )
+    sample_columns: tuple[str, ...] = ()
     if group in {"line", "departure"} or line_series:
         sample_key = (
             "observed_trips" if group == "line" or line_series else "observed_service_dates"
         )
         distinct = "service_date" if group == "departure" else "(service_date, trip_id)"
+        sample_columns = (
+            ("route_id", "direction_id", "departure_seconds")
+            if group == "departure"
+            else ("route_id",)
+        )
+        sample_group = ", ".join(sample_columns)
         counters[sample_key] = ""
+        # Both bins and ranking_samples aggregate directly from events so DuckDB can
+        # stream one Parquet scan into both hash tables without materializing raw stops.
         ctes += f""", ranking_samples AS (
-            SELECT {entity} AS sample_entity, count(DISTINCT {distinct}) AS ranking_sample
+            SELECT {sample_group}, count(DISTINCT {distinct}) AS ranking_sample
             FROM events
             WHERE {cut_sql} AND scheduled AND NOT capture_gap AND delay_seconds IS NOT NULL
-            GROUP BY sample_entity
+            GROUP BY {sample_group}
         )"""
         parameters.extend(filters)
-        # The series rolls its bins up by the entity column, not the route column.
-        ranking_join = (
-            "LEFT JOIN ranking_samples ON entity = sample_entity"
-            if line_series
-            else f"LEFT JOIN ranking_samples ON ({entity}) = sample_entity"
-        )
-        ranking_projection = ", coalesce(max(ranking_sample), 0)"
     if by_delay_bin:
-        # Delay bins are multiples of 15. Reserve 1–6 for unclassified stops, and
+        # Delay bins are multiples of 15. Reserve 1 to 6 for unclassified stops, and
         # separate exactly +300 from its late neighbors until the final rollup.
         delay_bucket = (
             f"WHEN delay_seconds = {LATE_LIMIT_SECONDS} THEN {LATE_LIMIT_SECONDS + 1} ELSE {edge}"
@@ -1224,7 +1248,7 @@ def _punctuality_query(
         select_entity = f"{entity} AS entity, " if question.group else ""
         bin_group = final_group = "entity, " if question.group else ""
         result_entity = "entity" if question.group else entity
-        bin_live = final_live = ""
+        bin_live = ""
         bin_routes = "NULL"
         bin_source = f"events WHERE {cut_sql}"
         bin_count = "count(*)"
@@ -1253,7 +1277,10 @@ def _punctuality_query(
             )
             select_entity = bin_group = final_group = f"{keys}, "
             result_entity = f"row({keys})"
-        if rank_by_band:
+        elif line_series:
+            select_entity = bin_group = final_group = "route_id, "
+            result_entity = "row(route_id)"
+        if rank_by_bin:
             assert group_columns is not None
             final_group = f"{group_columns}, "
             result_entity = entity
@@ -1268,51 +1295,108 @@ def _punctuality_query(
                     "THEN [route_id] END"
                 )
             bin_live = ", count(*) FILTER (NOT added AND route_has_live_data) AS live"
-            final_live = ", sum(live)"
-        final_bases = ", ".join(
-            f"coalesce(sum({name}) FILTER (bucket NOT BETWEEN 1 AND 6), 0)"
+        count_expressions = [
+            (
+                "scheduled",
+                "coalesce(sum(n) FILTER (bucket IN (4, 5) OR bucket NOT BETWEEN 1 AND 6), 0)",
+            ),
+            ("classified", "coalesce(sum(n) FILTER (bucket NOT BETWEEN 1 AND 6), 0)"),
+            ("added", "coalesce(sum(n) FILTER (bucket = 1), 0)"),
+            ("cancelled", "coalesce(sum(n) FILTER (bucket = 2), 0)"),
+            ("route_without_live_data", "coalesce(sum(n) FILTER (bucket = 3), 0)"),
+            ("capture_gap", "coalesce(sum(n) FILTER (bucket = 4), 0)"),
+            ("unclassified", "coalesce(sum(n) FILTER (bucket = 5), 0)"),
+            ("early", f"coalesce(sum(n) FILTER (bucket < {EARLY_LIMIT_SECONDS}), 0)"),
+            (
+                "on_time",
+                f"coalesce(sum(n) FILTER (bucket NOT BETWEEN 1 AND 6 "
+                f"AND bucket BETWEEN {EARLY_LIMIT_SECONDS} AND {LATE_LIMIT_SECONDS - 1} "
+                f"OR bucket = {LATE_LIMIT_SECONDS + 1}), 0)",
+            ),
+            (
+                "late",
+                f"coalesce(sum(n) FILTER (bucket >= {LATE_LIMIT_SECONDS} "
+                f"AND bucket <> {LATE_LIMIT_SECONDS + 1}), 0)",
+            ),
+        ]
+        if rank_by_bin:
+            count_expressions.append(("live_candidates", "sum(live)"))
+        count_expressions.extend(
+            (name, f"coalesce(sum({name}) FILTER (bucket NOT BETWEEN 1 AND 6), 0)")
             for name in _PUNCTUALITY_BASES
         )
-        return (
-            f"""
-            {ctes}, bins AS (
+        rollup_counts = ", ".join(f"{expr} AS {name}" for name, expr in count_expressions)
+        packed_histogram = with_histogram and not distribution
+        if packed_histogram:
+            # Pack each entity's delay histogram into parallel lists so DuckDB returns
+            # one row per entity instead of one row per (entity, delay bin).
+            edge_select = (
+                f"list(CASE WHEN bucket = {LATE_LIMIT_SECONDS + 1} THEN {LATE_LIMIT_SECONDS} "
+                "ELSE bucket END) FILTER (bucket NOT BETWEEN 1 AND 6) AS hist_edges, "
+                "list(n) FILTER (bucket NOT BETWEEN 1 AND 6) AS hist_counts"
+            )
+            outer_edge_select = "t.hist_edges, t.hist_counts"
+            rollup_group_by = (
+                f"GROUP BY {final_group[:-2]}" if final_group else "HAVING count(*) > 0"
+            )
+        else:
+            edge_select = f"{normalized_edge} AS lower_edge"
+            outer_edge_select = "t.lower_edge"
+            rollup_group_by = f"GROUP BY {final_group}lower_edge"
+        bins_cte = f"""
+            bins AS (
                 SELECT {select_entity}
                     CASE WHEN delay_seconds IS NULL OR {excluded}
                         THEN {reason} {delay_bucket} END AS bucket,
                     {bin_count} AS n {bin_live}, {bin_bases}
                 FROM {bin_source}
                 GROUP BY {bin_group}bucket
+            )"""
+        if sample_columns:
+            sample_group = ", ".join(sample_columns)
+            join_on = " AND ".join(
+                f"t.{col} IS NOT DISTINCT FROM r.{col}" for col in sample_columns
             )
-            SELECT {result_entity} AS entity, {normalized_edge} AS lower_edge, {bin_routes},
-                coalesce(sum(n) FILTER (bucket IN (4, 5) OR bucket NOT BETWEEN 1 AND 6), 0),
-                coalesce(sum(n) FILTER (bucket NOT BETWEEN 1 AND 6), 0),
-                coalesce(sum(n) FILTER (bucket = 1), 0),
-                coalesce(sum(n) FILTER (bucket = 2), 0),
-                coalesce(sum(n) FILTER (bucket = 3), 0),
-                coalesce(sum(n) FILTER (bucket = 4), 0),
-                coalesce(sum(n) FILTER (bucket = 5), 0),
-                coalesce(sum(n) FILTER (bucket < {EARLY_LIMIT_SECONDS}), 0),
-                coalesce(sum(n) FILTER (bucket NOT BETWEEN 1 AND 6
-                    AND bucket BETWEEN {EARLY_LIMIT_SECONDS} AND {LATE_LIMIT_SECONDS - 1}
-                    OR bucket = {LATE_LIMIT_SECONDS + 1}), 0),
-                coalesce(sum(n) FILTER (bucket >= {LATE_LIMIT_SECONDS}
-                    AND bucket <> {LATE_LIMIT_SECONDS + 1}), 0)
-                {final_live}, {final_bases} {ranking_projection}
-            FROM bins {ranking_join} GROUP BY {final_group}lower_edge
+            outer_counts = ", ".join(f"t.{name}" for name, _ in count_expressions)
+            return (
+                f"""
+                {ctes}, {bins_cte}, totals AS (
+                    SELECT {sample_group}, {result_entity} AS entity, {edge_select},
+                        {bin_routes} AS routes, {rollup_counts}
+                    FROM bins
+                    {rollup_group_by}
+                )
+                SELECT t.entity, {outer_edge_select}, t.routes, {outer_counts},
+                    coalesce(r.ranking_sample, 0)
+                FROM totals t
+                LEFT JOIN ranking_samples r ON {join_on}
+                """,
+                parameters,
+                counters,
+                packed_histogram,
+            )
+        return (
+            f"""
+            {ctes}, {bins_cte}
+            SELECT {result_entity} AS entity, {edge_select}, {bin_routes}, {rollup_counts}
+            FROM bins
+            {rollup_group_by}
             """,
             parameters,
             counters,
+            packed_histogram,
         )
     return (
         f"""
         {ctes}
         SELECT {entity} AS entity,
-            {edge} AS lower_edge, {routes}, {aggregates} {ranking_projection}
-        FROM events {ranking_join} WHERE {cut_sql}
+            {edge} AS lower_edge, {routes}, {aggregates}
+        FROM events WHERE {cut_sql}
         {group_by}
         """,
         parameters,
         counters,
+        False,
     )
 
 
@@ -3193,7 +3277,7 @@ def _vehicle_rows(
     if group is None and (
         question.measure == family.id or question.measure in _VEHICLE_PUNCTUALITY_IDS
     ):
-        timing, timing_params, timing_counters = _punctuality_query(
+        timing, timing_params, timing_counters, _ = _punctuality_query(
             _PUNCTUALITY, paths, question, version, None, for_vehicles=True
         )
         timing_columns = ", ".join(("entity", "edge", "routes", *timing_counters))

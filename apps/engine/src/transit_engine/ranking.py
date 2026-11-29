@@ -69,6 +69,7 @@ PEAK_START_HOUR = 7
 PEAK_END_HOUR = 9
 MAX_LIMIT = 500
 DEFAULT_LIMIT = 100
+_PERCENTILE_RANKING_BATCH_DAYS = 7
 _Z_95 = 1.959963984540054
 _IDENTITY_ENCODER = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"))
 
@@ -471,9 +472,17 @@ def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict
             except duckdb.OutOfMemoryException:
                 totals = _rank_batches(conn, store, ranking, family, window)
         else:
+            # Percentile rankings group stop events into delay bins and count distinct
+            # trips or service dates. Bound the raw events held by each DuckDB query.
+            # Disjoint service-date batches keep bins, routes, and sample counts exact.
+            days = _PERCENTILE_RANKING_BATCH_DAYS if (
+                family is _PUNCTUALITY
+                and measure.percentile is not None
+                and ranking.kind in {"line", "stop", "departure"}
+            ) else None
             totals = _rank_batches(
                 conn, store, ranking, family, window,
-                historical=historical, include_network=include_network,
+                historical=historical, days=days, include_network=include_network,
             )
         if not by_vehicle:
             for paths in batched(window.paths[TRIP_DAYS], DAYS_PER_QUERY_BATCH):

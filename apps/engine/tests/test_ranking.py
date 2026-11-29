@@ -2,15 +2,28 @@ import asyncio
 import csv
 import json
 from collections import Counter, defaultdict
-from datetime import timedelta
+from collections.abc import Iterator
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
 import pytest
 from test_engine import FRIDAY, THURSDAY, Trip, _build_store, http
+from test_health import unmeasured_receipt
 
-from transit_engine.measures import Question, ask, methods
+from transit_engine.cities import service_query
+from transit_engine.clean_manifest import STOP_EVENTS
+from transit_engine.measures import (
+    _PUNCTUALITY,
+    EntityKind,
+    Question,
+    ReadWindow,
+    _punctuality_query,
+    ask,
+    methods,
+    read_window,
+)
 from transit_engine.ranking import Ranking, rank, wilson_interval
 from transit_engine.server import Engine
 from transit_engine.store import Store
@@ -261,3 +274,247 @@ def test_low_coverage_lines_are_excluded_and_unrankable_classes_are_not_offered(
     stops = _json(store, kind="stop")
     assert stops["rows"]
     assert all(row["share_observed"] >= 0.5 for row in stops["rows"])
+
+
+def _build_multiweek_percentile_store(tmp_path: Path, version: int = 9) -> tuple[Store, date, date]:
+    start = THURSDAY + timedelta(days=4)
+    end = start + timedelta(days=10)
+    a_stops = ("shared", "a-only") * 4
+    b_stops = ("shared", *(f"b-thin-{index}" for index in range(1, 8)))
+    trips_by_day: dict[date, tuple[Trip, ...]] = {}
+    for offset in range(11):
+        if offset in {5, 6}:
+            continue
+        day = start + timedelta(days=offset)
+        a_delays = (300,) * 8 if offset < 4 else (-61, -60, 0, 30, 60, 90, 300, 301)
+        b_delays = (15,) * 8 if offset in {0, 1, 8, 9} else (None,) * 8
+        day_trips: list[Trip] = [
+            *(
+                trip._replace(stop_ids=a_stops)
+                for trip in _service("A", 4, a_delays)
+            ),
+            *(
+                trip._replace(stop_ids=b_stops)
+                for trip in _service("B", 4, b_delays)
+            ),
+            Trip(
+                f"A-nodir-{offset}",
+                "A",
+                None,
+                "ran",
+                None,
+                True,
+                (120, 300, 301, 60),
+                offset_minutes=50,
+                duration_minutes=35,
+                stop_ids=("shared", "a-only", "shared", "a-only"),
+            ),
+            Trip(
+                f"A-added-{offset}",
+                "A",
+                0,
+                "added",
+                None,
+                True,
+                (0, 0),
+                offset_minutes=70,
+                duration_minutes=35,
+                stop_ids=("shared", "added-only"),
+            ),
+        ]
+        # Route C serves the shared stop only in the second week batch with a different class.
+        if offset >= 9:
+            day_trips.append(
+                Trip(
+                    f"C-late-{offset}",
+                    "C",
+                    0,
+                    "ran",
+                    None,
+                    True,
+                    (45,) * 4,
+                    offset_minutes=90,
+                    duration_minutes=35,
+                    route_type=1,
+                    stop_ids=("shared",) * 4,
+                )
+            )
+        trips_by_day[day] = tuple(day_trips)
+    store = _build_store(tmp_path, version, trips_by_day)
+    if version == 9:
+        unmeasured_receipt(tmp_path, start + timedelta(days=5), "no_schedule_edition")
+    return store, start, end
+
+
+@pytest.mark.parametrize("kind", ["line", "stop", "departure"])
+@pytest.mark.parametrize("measure", ["median_delay", "p90_delay"])
+def test_percentile_ranking_pools_bins_and_evidence_across_week_batches(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: EntityKind,
+    measure: str,
+) -> None:
+    store, start, end = _build_multiweek_percentile_store(tmp_path, version=9)
+    ranking = Ranking(Question(measure, "stm", start, end), kind)
+    batches = ReadWindow.batches
+
+    def unbatched(window: ReadWindow, *, days: int | None = None) -> Iterator[dict[str, list[str]]]:
+        return batches(window)
+
+    with monkeypatch.context() as original:
+        original.setattr(ReadWindow, "batches", unbatched)
+        expected = rank(store, ranking)
+
+    sizes: list[int] = []
+
+    def tracked(window: ReadWindow, *, days: int | None = None) -> Iterator[dict[str, list[str]]]:
+        for batch in batches(window, days=days):
+            sizes.append(len(batch[STOP_EVENTS]))
+            yield batch
+
+    monkeypatch.setattr(ReadWindow, "batches", tracked)
+    answer = rank(store, ranking)
+    assert sizes == [7, 2]
+    del answer["evidence"]["query_ms"], expected["evidence"]["query_ms"]
+    assert answer == expected
+    unmeasured_day = str(start + timedelta(days=5))
+    missing_day = str(start + timedelta(days=6))
+    assert answer["evidence"]["days_not_measured"] == [unmeasured_day, missing_day]
+    assert answer["evidence"]["days_not_measured_reasons"] == {
+        unmeasured_day: "no_schedule_edition",
+    }
+    if kind == "line":
+        assert answer["ranked_count"] == 1
+        assert answer["rows"][0]["id"] == "A"
+        assert answer["rows"][0]["counts"]["observed_trips"] == 45
+        assert {row["id"]: row["counts"]["observed_trips"] for row in answer["excluded"]} == {
+            "B": 16,
+        }
+        assert {row["reason"] for row in answer["excluded"]} == {"too_few_to_judge"}
+    elif kind == "stop":
+        rows_by_id = {row["id"]: row for row in answer["rows"]}
+        excluded_by_id = {row["id"]: row for row in answer["excluded"]}
+        assert set(rows_by_id) == {"shared", "a-only"}
+        assert "added-only" not in rows_by_id and "added-only" not in excluded_by_id
+        assert rows_by_id["shared"]["classes"] == ["1:regular", "3:regular"]
+        assert rows_by_id["shared"]["counts"]["classified"] == 186
+        assert rows_by_id["a-only"]["counts"]["classified"] == 162
+        assert {row["reason"] for row in excluded_by_id.values()} == {"too_few_to_judge"}
+        assert {row["counts"]["classified"] for row in excluded_by_id.values()} == {16}
+    else:
+        assert answer["ranked_count"] == 5
+        assert {row["counts"]["observed_service_dates"] for row in answer["rows"]} == {9}
+        null_dir = [row for row in answer["rows"] if row["direction"] is None]
+        assert len(null_dir) == 1
+        assert null_dir[0]["counts"]["observed_service_dates"] == 9
+        assert {row["reason"] for row in answer["excluded"]} == {"too_few_to_judge"}
+        assert {row["counts"]["observed_service_dates"] for row in answer["excluded"]} == {2, 4}
+
+
+@pytest.mark.parametrize("kind", ["line", "stop", "departure"])
+def test_percentile_ranking_legacy_cleaning_matches_unbatched(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: EntityKind,
+) -> None:
+    store, start, end = _build_multiweek_percentile_store(tmp_path, version=8)
+    ranking = Ranking(Question("median_delay", "stm", start, end), kind)
+    batches = ReadWindow.batches
+
+    def unbatched(window: ReadWindow, *, days: int | None = None) -> Iterator[dict[str, list[str]]]:
+        return batches(window)
+
+    with monkeypatch.context() as original:
+        original.setattr(ReadWindow, "batches", unbatched)
+        expected = rank(store, ranking)
+
+    answer = rank(store, ranking)
+    del answer["evidence"]["query_ms"], expected["evidence"]["query_ms"]
+    assert answer == expected
+
+
+def test_punctuality_query_uses_single_parquet_scan_and_streaming_fanout(tmp_path: Path) -> None:
+    fixture_root = Path(__file__).parent / "fixtures" / "real-measures"
+    real_day = date(2026, 11, 20)
+    store = Store(fixture_root.as_posix(), cleaning_version=11, memory_mib=1024, threads=2)
+
+    def collect_ctes(node: dict[str, Any], found: list[dict[str, Any]]) -> None:
+        if node.get("type") == "CTE":
+            found.append(node.get("extra_info", {}))
+        for child in node.get("children", []):
+            collect_ctes(child, found)
+
+    cases: list[tuple[str, Question, EntityKind | None]] = [
+        ("line-median", Question("median_delay", "stm", real_day, real_day), "line"),
+        ("stop-median", Question("median_delay", "stm", real_day, real_day), "stop"),
+        ("dep-median", Question("median_delay", "stm", real_day, real_day), "departure"),
+        ("line-ontime", Question("on_time", "stm", real_day, real_day), "line"),
+        ("dep-ontime", Question("on_time", "stm", real_day, real_day), "departure"),
+        (
+            "line-series-median",
+            Question("median_delay", "stm", real_day, real_day, group="line"),
+            None,
+        ),
+        ("line-series-ontime", Question("on_time", "stm", real_day, real_day, group="line"), None),
+    ]
+    selected = (_PUNCTUALITY.measures[0],)
+    with service_query(store, "stm") as conn:
+        for label, question, group in cases:
+            window = read_window(conn, store, question, _PUNCTUALITY, selected, group)
+            batch = next(window.batches(days=7))
+            sql, params, _, _ = _punctuality_query(_PUNCTUALITY, batch, question, "11", group)
+            plan = "\n".join(row[1] for row in conn.execute("EXPLAIN " + sql, params).fetchall())
+            assert plan.count("READ_PARQUET") == 1, f"{label} scanned Parquet more than once"
+            profile_file = tmp_path / f"{label}.json"
+            conn.execute("PRAGMA enable_profiling = 'json'")
+            conn.execute(f"PRAGMA profiling_output = '{profile_file.as_posix()}'")
+            conn.execute(sql, params).fetchall()
+            conn.execute("PRAGMA disable_profiling")
+            profile = json.loads(profile_file.read_text(encoding="utf-8"))
+            ctes: list[dict[str, Any]] = []
+            for operator in profile.get("operator", []):
+                collect_ctes(operator, ctes)
+            for info in ctes:
+                assert info.get("Execution Mode") == "STREAMING_FANOUT", (label, info)
+                assert info.get("Chunk Storage") == "NONE", (label, info)
+
+    # Verify v8 (clean_events=False) scans trip_days once and stop_events once (total 2).
+    legacy_store, start, end = _build_multiweek_percentile_store(tmp_path / "v8", version=8)
+    with service_query(legacy_store, "stm") as conn:
+        for kind in ("line", "stop", "departure"):
+            question = Question("median_delay", "stm", start, end)
+            window = read_window(conn, legacy_store, question, _PUNCTUALITY, selected, kind)
+            batch = next(window.batches(days=7))
+            sql, params, _, _ = _punctuality_query(_PUNCTUALITY, batch, question, "8", kind)
+            plan = "\n".join(row[1] for row in conn.execute("EXPLAIN " + sql, params).fetchall())
+            assert plan.count("READ_PARQUET") == 2, (
+                f"v8 {kind} should scan trip_days and stop_events once each"
+            )
+
+
+def test_line_series_percentiles_match_line_ranking_and_memory_cap(tmp_path: Path) -> None:
+    store, start, end = _build_multiweek_percentile_store(tmp_path, version=9)
+    capped = Store(store.root, cleaning_version=9, memory_mib=1024, threads=2)
+    series = ask(capped, Question("median_delay", "stm", start, end, group="line"))
+    ranking = rank(
+        capped,
+        Ranking(Question("median_delay", "stm", start, end), "line", service_class="all"),
+    )
+    ranked_by_id = {row["id"]: row for row in (*ranking["rows"], *ranking["excluded"])}
+    cells_by_id = {cell["key"]["line"]: cell for cell in series["cells"]}
+    assert set(cells_by_id) == set(ranked_by_id)
+    for line_id, cell in cells_by_id.items():
+        ranked = ranked_by_id[line_id]
+        assert cell["evidence"]["counts"]["observed_trips"] == ranked["counts"]["observed_trips"]
+        assert cell["evidence"]["counts"]["classified"] == ranked["counts"]["classified"]
+        if "value" in ranked:
+            assert cell["value"]["median_delay"] == ranked["value"]
+
+    # Confirm all three percentile ranking kinds succeed under the production
+    # 1024 MiB / 2 threads / no-spill DuckDB configuration.
+    for kind in ("line", "stop", "departure"):
+        ans = rank(capped, Ranking(Question("median_delay", "stm", start, end), kind))
+        assert ans["ranked_count"] > 0
+        assert ans["evidence"]["days_included"] == [
+            str(start + timedelta(days=offset)) for offset in range(11) if offset not in {5, 6}
+        ]
