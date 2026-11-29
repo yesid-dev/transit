@@ -194,7 +194,7 @@ export function lineEngine(url, { stableRanking = false } = {}) {
 						direction,
 						stop_sequence: 1,
 						stop: 'First stop',
-						...(from === '2026-11-08' && { timepoint: true }),
+						timepoint: true,
 					}),
 					cell(
 						{ direction, stop_sequence: 2, stop: 'Second stop' },

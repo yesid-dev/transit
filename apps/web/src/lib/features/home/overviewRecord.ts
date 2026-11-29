@@ -127,7 +127,12 @@ export function overviewLead(
 	sentence: string,
 	locale: Locale,
 ) {
-	return presentRecordLead(result, 'on_time', { sentence, countsInFooter: true }, locale);
+	return presentRecordLead(
+		result,
+		'on_time',
+		{ sentence, countsInFooter: true, coverageInAbout: true },
+		locale,
+	);
 }
 
 export function overviewState(result: EngineResult<MeasureAnswer>, locale: Locale) {

@@ -190,6 +190,7 @@ export function presentRecordLead(
 		sentence: string;
 		sample?: readonly (string | null)[];
 		countsInFooter?: boolean;
+		coverageInAbout?: boolean;
 	},
 	locale: Locale,
 ) {
@@ -210,7 +211,10 @@ export function presentRecordLead(
 	const sample = scope.countsInFooter
 		? ''
 		: [...(scope.sample ?? []), countedDays].filter(Boolean).join(', ');
-	const coverage = share !== null && evidence.low_coverage ? coverageText(evidence, locale) : '';
+	const coverage =
+		share !== null && evidence.low_coverage && !scope.coverageInAbout
+			? coverageText(evidence, locale)
+			: '';
 	return {
 		value: share === null ? null : recordPercent(share, locale),
 		sentence: share !== null ? scope.sentence : rateStateText(answer, locale),

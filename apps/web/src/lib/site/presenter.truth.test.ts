@@ -53,6 +53,17 @@ it('keeps a measured low-coverage share, dated stamp, counted days and older-ans
 			coverage: '40,0\u00a0% des 200 passages prévus observés · Faible couverture',
 		},
 	});
+	const compact = presentRecordLead(
+		{ kind: 'answer', answer: leadAnswer },
+		'on_time',
+		{ sentence: 'Arrivaient à l’heure.', countsInFooter: true, coverageInAbout: true },
+		'fr',
+	);
+	expect(compact).toMatchObject({
+		value: '75,0\u00a0%',
+		countedDays: '2 des 3 jours',
+		evidence: undefined,
+	});
 });
 
 it('keeps an insufficient-coverage answer distinct from an unavailable answer and a measured one', () => {
