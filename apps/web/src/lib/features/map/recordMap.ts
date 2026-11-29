@@ -38,6 +38,15 @@ export interface RecordMark {
 	minimumSample?: number;
 	reference?: number | null;
 	median?: number | null;
+	clearRunSeconds?: number | null;
+	medianSeconds?: number | null;
+	timeLostSeconds?: number | null;
+	totalTimeLostSeconds?: number | null;
+	clearRunSpeedKmh?: number | null;
+	typicalSpeedKmh?: number | null;
+	lengthM?: number;
+	piece?: number;
+	pieces?: number;
 	geometry: Geometry;
 }
 
@@ -64,21 +73,34 @@ export { recordCorridorWidths, recordStopRadii, recordUnmeasuredLine } from './r
 
 const stopLateShareCuts = [100, 150, 200, 250];
 const corridorLossCuts = [30, 60, 120];
+const speedWorstCuts = [12, 18, 25, 35];
 
-export function recordRampStep(state: MapRecordState, value: number | null, stops: boolean) {
+export type RecordRampMode = boolean | 'speed';
+
+export function recordRampStep(state: MapRecordState, value: number | null, mode: RecordRampMode) {
 	if (state !== 3 || value === null) return null;
+	if (mode === 'speed') {
+		const slot = speedWorstCuts.findIndex((cut) => value < cut);
+		return GOOD_TO_BAD_LEVELS[slot === -1 ? 0 : speedWorstCuts.length - slot]!;
+	}
+	const stops = mode;
 	if (!stops && value <= 0) return 0;
 	const cuts = stops ? stopLateShareCuts : corridorLossCuts;
 	const slot = cuts.findIndex((cut) => value < cut);
 	return GOOD_TO_BAD_LEVELS[(slot === -1 ? cuts.length : slot) + (stops ? 0 : 1)]!;
 }
 
-/** Keep the most time lost legible when neighbouring corridors overlap. */
-export function overviewCorridors(marks: readonly RecordMark[]): readonly RecordMark[] {
+/** Keep the worst readings legible when neighbouring stretches overlap. */
+export function overviewCorridors(
+	marks: readonly RecordMark[],
+	ascending = false,
+): readonly RecordMark[] {
 	if (marks.length <= RECORD_OVERVIEW_LIMIT) return marks;
 	const measured = marks.filter((mark) => mark.state === 3 && mark.value !== null);
 	if (!measured.length) return marks;
-	return measured.sort((a, b) => b.value! - a.value!).slice(0, RECORD_OVERVIEW_LIMIT);
+	return measured
+		.sort((a, b) => (ascending ? a.value! - b.value! : b.value! - a.value!))
+		.slice(0, RECORD_OVERVIEW_LIMIT);
 }
 
 export function recordMapSampleText(
@@ -135,6 +157,12 @@ export function recordMapGapNotes(evidence: MapRecordAnswer['evidence'], locale:
 					`Transit has no saved live readings for ${dates}.`,
 					`Transit n’a aucun relevé en direct archivé ${when}.`,
 				);
+			case 'stretch_timing_missing':
+				return choose(
+					locale,
+					`Transit has no stretch timing published yet for ${dates}.`,
+					`Transit n’a pas encore de temps par tronçon publié ${when}.`,
+				);
 			default:
 				return choose(
 					locale,
@@ -157,25 +185,155 @@ const layerState: Record<RecordLayerState, MapRecordState> = {
 	unknown: 0,
 };
 
+/** Slice a street polyline proportionally across [startFraction, endFraction] in [0, 1]. */
+export function slicePathFraction(
+	points: readonly Coordinate[],
+	startFraction: number,
+	endFraction: number,
+): Coordinate[] {
+	if (points.length < 2) return [...points];
+	const clampedStart = Math.max(0, Math.min(1, startFraction));
+	const clampedEnd = Math.max(clampedStart, Math.min(1, endFraction));
+	if (clampedStart <= 0 && clampedEnd >= 1) return [...points];
+	const distances = [0];
+	for (let i = 1; i < points.length; i++) {
+		const a = points[i - 1]!;
+		const b = points[i]!;
+		const scale = Math.cos((((a[1] + b[1]) / 2) * Math.PI) / 180);
+		distances.push(distances[i - 1]! + Math.hypot((b[0] - a[0]) * scale, b[1] - a[1]));
+	}
+	const total = distances.at(-1)!;
+	if (total <= 0) return [points[0]!, points.at(-1)!];
+	const targetStart = clampedStart * total;
+	const targetEnd = clampedEnd * total;
+	const pointAt = (target: number): Coordinate => {
+		if (target <= 0) return points[0]!;
+		if (target >= total) return points.at(-1)!;
+		for (let i = 1; i < distances.length; i++) {
+			if (distances[i]! >= target) {
+				const span = distances[i]! - distances[i - 1]!;
+				const t = span > 0 ? (target - distances[i - 1]!) / span : 0;
+				const a = points[i - 1]!;
+				const b = points[i]!;
+				return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+			}
+		}
+		return points.at(-1)!;
+	};
+	const sliced: Coordinate[] = [pointAt(targetStart)];
+	for (let i = 1; i < points.length - 1; i++) {
+		if (distances[i]! > targetStart + 1e-12 && distances[i]! < targetEnd - 1e-12) {
+			sliced.push(points[i]!);
+		}
+	}
+	sliced.push(pointAt(targetEnd));
+	return sliced;
+}
+
 export function recordLayerMarks(
 	stops: readonly StopIndexEntry[],
 	answer: RecordLayerAnswer,
 	shapes?: { line: string; directions: readonly RouteDirection[] },
 	paths?: CorridorIndex | null,
+	filter?: { line?: string; lines?: readonly string[]; direction?: string },
 ): RecordMark[] {
 	const byStop = new Map(
 		stops.map((stop) => [stop.id, { ...stop, name: stopDisplayName(stop.name) }]),
 	);
 	const shapeBySection = new Map<string, unknown>();
+	const shapeByPair = new Map<string, unknown>();
 	for (const variant of shapes?.directions ?? []) {
 		if (!variant.shape) continue;
 		const ordered = variant.stops ?? [];
 		for (let i = 1; i < ordered.length; i++) {
-			const id = pairId(variant.dir, ordered[i - 1]!.id, ordered[i]!.id);
+			const fromId = ordered[i - 1]!.id;
+			const toId = ordered[i]!.id;
+			const id = pairId(variant.dir, fromId, toId);
 			if (!shapeBySection.has(id)) shapeBySection.set(id, variant.shape.coordinates);
+			const anyDir = pairId(null, fromId, toId);
+			if (!shapeByPair.has(anyDir)) shapeByPair.set(anyDir, variant.shape.coordinates);
 		}
 	}
 	const marks: RecordMark[] = [];
+	if (answer.measure === 'stretch_time_lost' || answer.measure === 'stretch_clear_run_speed') {
+		const activeLine = filter?.line || undefined;
+		const activeLines = activeLine
+			? [activeLine]
+			: filter?.lines?.length
+				? filter.lines
+				: undefined;
+		const activeDir = filter?.direction ?? '';
+		const activeDirNum = activeDir === '0' ? 0 : activeDir === '1' ? 1 : null;
+		for (const [index, readingState] of answer.state.entries()) {
+			const fromId = answer.from_stop[index]!;
+			const toId = answer.to_stop[index]!;
+			if (fromId === toId) continue;
+			const from = byStop.get(fromId);
+			const to = byStop.get(toId);
+			const fromName = from?.name ?? fromId;
+			const toName = to?.name ?? toId;
+			const pieces = answer.pieces[index]!;
+			const piece = answer.piece[index]!;
+			const lengthM = answer.length_m[index]!;
+			const fromCoord: Coordinate = [answer.from_lon[index]!, answer.from_lat[index]!];
+			const toCoord: Coordinate = [answer.to_lon[index]!, answer.to_lat[index]!];
+			const section =
+				shapes && (!activeLine || shapes.line === activeLine)
+					? ((activeDirNum != null
+							? shapeBySection.get(pairId(activeDirNum, fromId, toId))
+							: undefined) ?? shapeByPair.get(pairId(null, fromId, toId)))
+					: undefined;
+			const basePath =
+				corridorPath(paths, fromId, toId, activeLines, activeDir) ??
+				(from && to ? shapeSection(section, location(from), location(to)) : undefined);
+			const coordinates = basePath
+				? pieces > 1
+					? slicePathFraction(basePath, (piece - 1) / pieces, piece / pieces)
+					: basePath
+				: [fromCoord, toCoord];
+			const clearRunSeconds = answer.clear_run_seconds[index]!;
+			const medianSeconds = answer.median_seconds[index]!;
+			const timeLostSeconds = answer.time_lost_seconds[index]!;
+			const totalTimeLostSeconds = answer.total_time_lost_seconds[index]!;
+			const clearRunSpeedKmh = answer.clear_run_speed_kmh[index]!;
+			const typicalSpeedKmh =
+				lengthM > 0 && medianSeconds != null && medianSeconds > 0
+					? Math.round((lengthM * 3.6) / medianSeconds)
+					: null;
+			marks.push({
+				id: JSON.stringify([fromId, toId, pieces, piece]),
+				name: `${fromName} → ${toName}`,
+				fromName,
+				fromStop: fromId,
+				toName,
+				toStop: toId,
+				...(activeLine ? { line: activeLine } : {}),
+				...(activeDirNum != null ? { direction: activeDirNum } : {}),
+				...(activeLines ? { lines: activeLines } : {}),
+				value: answer.value[index]!,
+				sample: answer.passes[index]!,
+				state: layerState[readingState],
+				readingState,
+				minimumSample: answer.minimum_sample,
+				reference: clearRunSeconds,
+				median: medianSeconds,
+				clearRunSeconds,
+				medianSeconds,
+				timeLostSeconds,
+				totalTimeLostSeconds,
+				clearRunSpeedKmh,
+				typicalSpeedKmh,
+				lengthM,
+				piece,
+				pieces,
+				geometry: {
+					type: 'LineString',
+					coordinates,
+				},
+			});
+		}
+		return marks;
+	}
 	for (const [index, readingState] of answer.state.entries()) {
 		const line = answer.line[index]!;
 		const direction = answer.direction[index]!;
@@ -216,6 +374,7 @@ export function recordLayerMarks(
 			fromName: from.name,
 			fromStop: from.id,
 			toName: to.name,
+			toStop: to.id,
 			reference: answer.clear_run_seconds[index]!,
 			median: answer.median_run_seconds[index]!,
 			...(!coordinates ? { approximate: true } : {}),
@@ -403,14 +562,14 @@ export function recordCorridors(
 export function recordFeatures(
 	marks: readonly RecordMark[],
 	colours: readonly string[],
-	stops: boolean,
+	mode: RecordRampMode,
 	mutedInk: string,
 	overview?: ReadonlySet<string>,
 ): RecordFeatures {
 	return {
 		type: 'FeatureCollection',
 		features: marks.map(({ id, geometry, state, value, direction, approximate }) => {
-			const step = recordRampStep(state, value, stops);
+			const step = recordRampStep(state, value, mode);
 			return {
 				type: 'Feature',
 				geometry,
@@ -450,6 +609,8 @@ export function recordPeekReading(
 			return fr
 				? `${compact ? 'Attente en plus' : 'Plus longue attente en plus'}${colon}${reading}`
 				: `Longest extra wait${inView}${colon}${reading}`;
+		case 'speed':
+			return fr ? `Plus lent${inView}${colon}${reading}` : `Slowest${inView}${colon}${reading}`;
 		default:
 			return fr
 				? `Pire${inView}${colon}${reading} perdues`

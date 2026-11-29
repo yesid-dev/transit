@@ -371,7 +371,7 @@
 			)
 		);
 	}
-	@media (max-height: 54rem) {
+	@media (max-height: 58rem) {
 		.app-shell-root[data-full-viewport='true']
 			:global(.app-frame-controls-rail[data-slot='surface-rail']:not(.surface-rail--mobile)) {
 			max-block-size: max(
@@ -385,6 +385,11 @@
 	}
 	.map-rail.desktop:has(:global([data-record-legend])) {
 		--map-rail-gap: 0.5rem;
+	}
+	@media (max-height: 52rem) {
+		.map-rail.desktop:has(:global([data-record-legend])) {
+			--map-rail-gap: 0.375rem;
+		}
 	}
 	.map-rail-scroll-cue {
 		position: sticky;

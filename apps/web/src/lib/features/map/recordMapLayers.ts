@@ -84,6 +84,11 @@ function corridorWidth(network: boolean, extra = 0): ExpressionSpecification {
 		: rampSize(recordCorridorWidths.detail, extra);
 }
 
+export interface RecordHoverHit {
+	id: string;
+	point: { x: number; y: number };
+}
+
 export function attachRecordMap(
 	map: MapLibreMap,
 	features: RecordFeatures,
@@ -95,6 +100,7 @@ export function attachRecordMap(
 		corridorOverview,
 		underlay,
 		underlayColour,
+		onhover,
 	}: {
 		network: boolean;
 		waits: boolean;
@@ -103,6 +109,7 @@ export function attachRecordMap(
 		/** The rest of a capped overview, drawn thin and neutral under the coloured worst. */
 		underlay?: RecordUnderlay;
 		underlayColour?: string;
+		onhover?: (hit: RecordHoverHit | null) => void;
 	},
 ) {
 	const overview = corridorOverview
@@ -292,19 +299,16 @@ export function attachRecordMap(
 			},
 		});
 	}
-	function pick(event: MapMouseEvent) {
-		const raised = pickCorridorMesh(map, event.point);
-		if (raised !== undefined) {
-			onpick(raised);
-			return;
-		}
+	function hitIdAt(point: { x: number; y: number }): string | undefined {
+		const raised = pickCorridorMesh(map, point);
+		if (raised !== undefined) return raised;
 		const candidates =
 			map.getZoom() > RECORD_CORRIDOR_BLEND_ZOOM ? [...allIds, ...detailSegmentIds] : allIds;
 		const layers = candidates.filter((id) => map.getLayer(id));
-		if (!layers.length) return;
-		const { x, y } = event.point;
+		if (!layers.length) return undefined;
+		const { x, y } = point;
 		const options = { layers };
-		const exact = network ? map.queryRenderedFeatures(event.point, options)[0] : undefined;
+		const exact = network ? map.queryRenderedFeatures([x, y], options)[0] : undefined;
 		const hit =
 			exact ??
 			map.queryRenderedFeatures(
@@ -315,18 +319,54 @@ export function attachRecordMap(
 				options,
 			)[0];
 		const id = hit?.properties?.id;
-		if (typeof id === 'string') onpick(id);
+		return typeof id === 'string' ? id : undefined;
+	}
+	function pick(event: MapMouseEvent) {
+		const id = hitIdAt(event.point);
+		if (id !== undefined) onpick(id);
+	}
+	let touchPointer = false;
+	const canvas = map.getCanvas?.();
+	function setCursor(active: boolean) {
+		if (canvas) canvas.style.cursor = active ? 'pointer' : '';
+	}
+	function clearHover() {
+		setCursor(false);
+		onhover?.(null);
+	}
+	function onPointerType(event: PointerEvent) {
+		touchPointer = event.pointerType === 'touch';
+		if (touchPointer) clearHover();
+	}
+	function hover(event: MapMouseEvent) {
+		if (touchPointer) return;
+		const id = hitIdAt(event.point);
+		setCursor(id !== undefined);
+		onhover?.(id !== undefined ? { id, point: { x: event.point.x, y: event.point.y } } : null);
 	}
 	if (map.isStyleLoaded()) draw();
 	map.on('style.load', draw);
 	map.on('idle', draw);
 	if (corridorOverview) map.on('idle', drawCorridorDetail);
 	map.on('click', pick);
+	map.on('mousemove', hover);
+	map.on('dragstart', clearHover);
+	map.on('movestart', clearHover);
+	canvas?.addEventListener('pointerdown', onPointerType, { passive: true });
+	canvas?.addEventListener('pointermove', onPointerType, { passive: true });
+	canvas?.addEventListener('mouseleave', clearHover);
 	return () => {
 		map.off('style.load', draw);
 		map.off('idle', draw);
 		map.off('idle', drawCorridorDetail);
 		map.off('click', pick);
+		map.off('mousemove', hover);
+		map.off('dragstart', clearHover);
+		map.off('movestart', clearHover);
+		canvas?.removeEventListener('pointerdown', onPointerType);
+		canvas?.removeEventListener('pointermove', onPointerType);
+		canvas?.removeEventListener('mouseleave', clearHover);
+		clearHover();
 		for (const id of [
 			...allIds,
 			...detailSegmentIds,

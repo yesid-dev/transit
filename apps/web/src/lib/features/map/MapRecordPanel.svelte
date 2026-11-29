@@ -8,6 +8,7 @@
 	import { untrack, type Snippet } from 'svelte';
 	import { Separator } from '@yesid/ui/separator';
 	import { theme } from '@yesid/ui/state';
+	import { intl } from '#lib/i18n/copy.ts';
 	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
 	import { choose, lowCoverageLabel, notMeasuredLabel } from '#lib/features/record/recordText.ts';
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
@@ -15,7 +16,7 @@
 	import MapPanelRow from './MapPanelRow.svelte';
 	import { Button } from '@yesid/ui/button';
 	import { frameHref, type parseFrameState } from '#lib/site/frameState.ts';
-	import { isReadingsLayer } from '#lib/site/mapFrame.ts';
+	import { isReadingsLayer, isStretchLayer } from '#lib/site/mapFrame.ts';
 	import { lineIsScheduleOnly } from '#lib/site/providerCapabilities.ts';
 	import { getRoute } from '#lib/v1/repositories/static.ts';
 	import { getMapRoutes } from '#lib/v1/repositories/scheduleShapes.ts';
@@ -30,9 +31,11 @@
 	import type { MapReportCamera } from './mapReportCamera';
 	import { measureMapFocusInset } from './mapFocusInset';
 	import { isMarkInCapturedView } from './recordMarkInView';
-	import { attachRecordMap } from './recordMapLayers';
+	import { attachRecordMap, type RecordHoverHit } from './recordMapLayers';
 	import { attachCorridorMesh } from './corridorMeshLayer';
-	import { corridorProfiles } from './recordExtrusions';
+	import { corridorProfiles, pointProfiles, speedExtrusionHeight } from './recordExtrusions';
+	import { buildRecordHoverPeek, type MapHoverPoint, type RecordHoverPeek } from './mapHoverPeek';
+	import { recordLayerListLabels } from './map.copy';
 	import {
 		RECORD_CORRIDOR_BLEND_ZOOM,
 		RECORD_DETAIL_MIN_ZOOM,
@@ -78,6 +81,7 @@
 		onapproximate?: (shown: boolean) => void;
 		/** How many marks a capped overview colours; null when every mark is drawn. */
 		oncap?: (count: number | null) => void;
+		onhover?: (hover: { peek: RecordHoverPeek; point: MapHoverPoint } | null) => void;
 		children: Snippet<[Snippet<[Snippet | undefined]> | undefined, string | null]>;
 	}
 	let {
@@ -103,6 +107,7 @@
 		oncount,
 		onapproximate,
 		oncap,
+		onhover,
 		children,
 	}: Props = $props();
 	const { provider } = getV1Context();
@@ -110,11 +115,14 @@
 	const tr = (en: string, fr: string) => choose(locale, en, fr);
 	const stopLayer = $derived(layer === 'stops');
 	const waitLayer = $derived(layer === 'waits');
+	const speedLayer = $derived(layer === 'speed');
+	const stretchLayer = $derived(isStretchLayer(layer));
 	const pointLayer = $derived(stopLayer || waitLayer);
 	const additionalReading = $derived(isReadingsLayer(layer));
-	const corridorLayer = $derived(layer === 'corridors' || layer === 'clear-run');
+	const corridorLayer = $derived(layer === 'corridors' || stretchLayer);
 	const timetableCorridors = $derived(layer === 'corridors');
 	const network = $derived(corridorLayer && !line);
+	const rampMode = $derived(speedLayer ? ('speed' as const) : stopLayer);
 	let corridorResult = $state.raw<{ city: string; paths: CorridorIndex | null } | null>(null);
 	const corridorPending = $derived(network && corridorResult?.city !== city);
 	$effect(() => {
@@ -158,6 +166,7 @@
 					...(readings?.vehicleType !== undefined
 						? { route_type: String(readings.vehicleType) }
 						: {}),
+					...(readings?.dayType ? { day_type: readings.dayType } : {}),
 					...(hours ? { hour_from: String(hours[0]), hour_to: String(hours[1]) } : {}),
 				}).toString()
 			: '',
@@ -238,12 +247,22 @@
 
 	const marks = $derived.by(() => {
 		if (!answer || corridorPending || noMeasuredDays) return [];
-		if (answer.measure === 'clear_run_time_lost' || answer.measure === 'excess_wait_time') {
+		if (
+			answer.measure === 'stretch_time_lost' ||
+			answer.measure === 'stretch_clear_run_speed' ||
+			answer.measure === 'clear_run_time_lost' ||
+			answer.measure === 'excess_wait_time'
+		) {
 			return recordLayerMarks(
 				stops,
 				answer,
 				route && line ? { line, directions: route.directions ?? [] } : undefined,
-				network ? corridorResult?.paths : undefined,
+				corridorResult?.city === city ? corridorResult.paths : undefined,
+				{
+					line: line || undefined,
+					lines: lines.length ? lines : undefined,
+					direction: scopedDirection || undefined,
+				},
 			);
 		}
 		if (!stopLayer)
@@ -265,14 +284,29 @@
 	});
 	const markById = $derived(new Map(marks.map((mark) => [mark.id, mark])));
 	const selected = $derived(selectedId === null ? null : (markById.get(selectedId) ?? null));
-	const corridorOverview = $derived(network ? overviewCorridors(marks) : marks);
+	const corridorOverview = $derived(network ? overviewCorridors(marks, speedLayer) : marks);
 	const corridorOverviewIds = $derived(
 		timetableCorridors && corridorOverview.length < marks.length
 			? new Set(corridorOverview.map(({ id }) => id))
 			: undefined,
 	);
+	const stretchOverviewIds = $derived(
+		stretchLayer && corridorOverview.length < marks.length
+			? new Set(corridorOverview.map(({ id }) => id))
+			: undefined,
+	);
+	const stopOverviewIds = $derived(
+		stopLayer && marks.length > RECORD_OVERVIEW_LIMIT
+			? new Set(overviewCorridors(marks, false).map(({ id }) => id))
+			: undefined,
+	);
 	const waitsByStop = $derived(waitLayer ? highestWaitsByStop(marks) : []);
 	const waitOverview = $derived(overviewWaits(waitsByStop));
+	const waitOverviewIds = $derived(
+		waitLayer && waitOverview.length < waitsByStop.length
+			? new Set(waitOverview.map(({ id }) => id))
+			: undefined,
+	);
 	const atOverview = $derived(
 		timetableCorridors
 			? (reportCamera?.zoom ?? 0) <= RECORD_CORRIDOR_BLEND_ZOOM
@@ -289,7 +323,12 @@
 	const underlaid = $derived(limited && (reportCamera?.zoom ?? 0) >= RECORD_UNDERLAY_MIN_ZOOM);
 	$effect(() => oncap?.(capped ? drawn.length : null));
 	$effect(() => onapproximate?.(drawn.some(({ approximate }) => approximate === true)));
-	const byValue = (a: RecordMark, b: RecordMark) => (b.value ?? -Infinity) - (a.value ?? -Infinity);
+	const byValue = (a: RecordMark, b: RecordMark) => {
+		if (a.value == null && b.value == null) return 0;
+		if (a.value == null) return 1;
+		if (b.value == null) return -1;
+		return speedLayer ? a.value - b.value : b.value - a.value;
+	};
 	const inView = (camera: MapReportCamera, { geometry }: RecordMark) =>
 		isMarkInCapturedView(camera, geometry);
 	// Every reading in view, coloured on the map or not: the list, its count and the answer.
@@ -345,10 +384,46 @@
 		};
 	});
 	const flatMarks = $derived(timetableCorridors ? marks : drawn);
+	function emitRecordHover(hit: RecordHoverHit | null) {
+		if (!hit || layer === 'live') {
+			onhover?.(null);
+			return;
+		}
+		const mark = markById.get(hit.id);
+		if (!mark) {
+			onhover?.(null);
+			return;
+		}
+		const lineId = measuredLine(mark);
+		const lineNumber = lineId
+			? (display.lineName(lineId, routeNames.get(lineId)).number ?? lineId)
+			: null;
+		const lineBadge = lineNumber
+			? tr(`Line ${lineNumber}`, `Ligne ${lineNumber}`)
+			: !pointLayer && mark.lines && mark.lines.length > 1
+				? tr(`${mark.lines.length} lines`, `${mark.lines.length} lignes`)
+				: null;
+		const stopCode = mark.stop ? (stopCodes.get(mark.stop) ?? mark.stop) : null;
+		const directionText = readingDirection(mark) || null;
+		onhover?.({
+			peek: buildRecordHoverPeek(mark, {
+				layer,
+				locale,
+				stateLabel: stateLabel(mark) ?? '',
+				stopCode,
+				lineBadge,
+				directionLabel: directionText,
+			}),
+			point: hit.point,
+		});
+	}
 	$effect(() => {
-		if (!map || !flatMarks.length) return;
+		if (!map || !flatMarks.length) {
+			onhover?.(null);
+			return;
+		}
 		const { css, mutedInk, outline } = paint;
-		const features = recordFeatures(flatMarks, css, stopLayer, mutedInk, corridorOverviewIds);
+		const features = recordFeatures(flatMarks, css, rampMode, mutedInk, corridorOverviewIds);
 		return attachRecordMap(map, features, (id) => (selectedId = id), {
 			network,
 			waits: waitLayer,
@@ -356,20 +431,34 @@
 			underlay: !timetableCorridors && underlaid ? recordUnderlay(mapped, drawn) : undefined,
 			underlayColour: mutedInk,
 			outline,
+			onhover: emitRecordHover,
 		});
 	});
 	$effect(() => {
-		if (!map || !timetableCorridors || !threeD) return;
-		const profiles = corridorProfiles(marks);
+		if (!map || layer === 'live' || !threeD) return;
+		const sourceMarks = waitLayer ? waitsByStop : marks;
+		const profiles = pointLayer
+			? pointProfiles(sourceMarks, waitLayer ? 'waits' : 'stops')
+			: corridorProfiles(
+					sourceMarks,
+					speedLayer ? { heightValue: (mark) => speedExtrusionHeight(mark.value!) } : undefined,
+				);
 		if (!profiles.length) return;
 		const colours = new Map(
-			marks.map(({ id, value, state }) => {
-				const step = recordRampStep(state, value, false) ?? 0;
+			sourceMarks.map(({ id, value, state }) => {
+				const step = recordRampStep(state, value, rampMode) ?? 0;
 				const [r, g, b] = paint.ramp[step]!;
 				return [id, [r / 255, g / 255, b / 255] as const];
 			}),
 		);
-		return attachCorridorMesh(map, profiles, colours, corridorOverviewIds);
+		const overviewIds = stopLayer
+			? stopOverviewIds
+			: waitLayer
+				? waitOverviewIds
+				: timetableCorridors
+					? corridorOverviewIds
+					: stretchOverviewIds;
+		return attachCorridorMesh(map, profiles, colours, overviewIds);
 	});
 	$effect(() => {
 		const instance = map;
@@ -417,15 +506,7 @@
 	const stopNames = $derived(new Map(stops.map(({ id, name }) => [id, name])));
 	const shownCount = (value: number) => searchCount(value, locale);
 	const sampleLabel = (value: number) => shownCount(value) + ' ' + tr('stop arrivals', 'passages');
-	const listLabel = $derived(
-		waitLayer
-			? tr('Waits in view', 'Attentes en vue')
-			: layer === 'clear-run'
-				? tr('Stretches in view', 'Tronçons en vue')
-				: stopLayer
-					? tr('Stops in view', 'Arrêts en vue')
-					: tr('Corridors in view', 'Corridors en vue'),
-	);
+	const listLabel = $derived(layer === 'live' ? '' : recordLayerListLabels[locale][layer]);
 	function stateLabel(mark: RecordMark) {
 		if (mark.readingState === 'no_frequent_periods') return tr('Infrequent', 'Peu fréquent');
 		if (mark.readingState === 'unknown') return tr('Unknown', 'Inconnu');
@@ -459,8 +540,12 @@
 		]
 			.filter(Boolean)
 			.join(', ');
+		const piece =
+			mark.pieces && mark.pieces > 1 && mark.piece
+				? tr(`part ${mark.piece}/${mark.pieces}`, `tronçon ${mark.piece}/${mark.pieces}`)
+				: '';
 		const missingSample = mark.readingState === 'too_few_to_judge' ? requiredSample(mark) : '';
-		return [place, missingSample].filter(Boolean).join(' · ');
+		return [place, piece, missingSample].filter(Boolean).join(' · ');
 	}
 	function readingName(mark: RecordMark) {
 		if (!mark.line) return undefined;
@@ -468,7 +553,9 @@
 		const place = mark.toName
 			? tr(`${mark.fromName} to ${mark.toName}`, `${mark.fromName} à ${mark.toName}`)
 			: mark.name;
-		return [place, tr(`line ${id}`, `ligne ${id}`), readingDirection(mark)].join(' · ');
+		return [place, tr(`line ${id}`, `ligne ${id}`), readingDirection(mark)]
+			.filter(Boolean)
+			.join(' · ');
 	}
 	function requiredSample(mark: RecordMark) {
 		if (mark.sample == null || mark.minimumSample == null) return '';
@@ -479,7 +566,15 @@
 					`${observed} of ${required} intervals needed`,
 					`${observed} intervalles sur ${required} requis`,
 				)
-			: tr(`${observed} of ${required} runs needed`, `${observed} parcours sur ${required} requis`);
+			: stretchLayer
+				? tr(
+						`${observed} of ${required} passes needed`,
+						`${observed} passages sur ${required} requis`,
+					)
+				: tr(
+						`${observed} of ${required} runs needed`,
+						`${observed} parcours sur ${required} requis`,
+					);
 	}
 	function corridorReading(mark: RecordMark) {
 		const id = measuredLine(mark);
@@ -518,11 +613,17 @@
 		if (selected.readingState === 'too_few_to_judge') return requiredSample(selected);
 		const unit = waitLayer
 			? tr('observed intervals', 'intervalles observés')
-			: tr('observed runs', 'parcours observés');
+			: stretchLayer
+				? tr('observed passes', 'passages observés')
+				: tr('observed runs', 'parcours observés');
 		const reading = `${shownCount(selected.sample ?? 0)} ${unit}`;
 		return selected.lowCoverage ? `${lowCoverageLabel[locale]} · ${reading}` : reading;
 	});
+	function speedText(kmh: number) {
+		return `${intl.number(locale, { maximumFractionDigits: 0 }).format(Math.round(kmh))}\u00a0km/h`;
+	}
 	function valueText(value: number) {
+		if (speedLayer) return speedText(value);
 		return additionalReading
 			? mapRecordDuration(value, locale)
 			: mapRecordReading(value, stopLayer, locale);
@@ -547,10 +648,16 @@
 						`est la plus longue attente en plus en vue\u00a0: à ${leader.name}.`,
 					);
 		}
+		if (speedLayer) {
+			return tr(
+				`is the slowest clean speed in view: ${corridorReading(leader)}.`,
+				`est la vitesse libre la plus lente en vue\u00a0: ${corridorReading(leader)}.`,
+			);
+		}
 		return layer === 'clear-run'
 			? tr(
-					`is the most time lost against a clear run in view: ${corridorReading(leader)}.`,
-					`est le plus grand temps perdu par rapport à un parcours fluide en vue\u00a0: ${corridorReading(leader)}.`,
+					`is the most traffic delay in view: ${corridorReading(leader)}.`,
+					`est le plus grand ralentissement en vue\u00a0: ${corridorReading(leader)}.`,
 				)
 			: tr(
 					`is the most time lost between two stops in view: ${corridorReading(leader)}.`,
@@ -668,10 +775,15 @@
 									'How much longer riders wait than scheduled during frequent service. A negative reading means a shorter wait.',
 									'Attente en plus par rapport à l’horaire en service fréquent. Une valeur négative indique une attente plus courte.',
 								)
-							: tr(
-									'The median trip time is compared with the fastest 10% of observed trips. The comparison needs at least 20 trips on the same line and in the same direction.',
-									'On compare la durée médiane aux 10\u00a0% de trajets observés les plus rapides. Il faut au moins 20 trajets sur la même ligne et dans le même sens.',
-								)}
+							: speedLayer
+								? tr(
+										'How fast vehicles move on this stretch when nothing holds them up. Time stopped is not counted. Needs at least 20 observed passes.',
+										'Vitesse des véhicules sur ce tronçon quand rien ne les retient. Le temps d’arrêt n’est pas compté. Il faut au moins 20 passages observés.',
+									)
+								: tr(
+										'Extra time a typical pass takes on this stretch, compared with the fastest 10% of passes. Needs at least 20 observed passes.',
+										'Temps supplémentaire d’un passage typique sur ce tronçon, par rapport aux 10\u00a0% de passages les plus rapides. Il faut au moins 20 passages observés.',
+									)}
 					</p>
 				{/if}
 				<label class="find">
@@ -727,9 +839,19 @@
 				{#if selected.approximate}
 					<p>{tr('Shown straight between stops', 'Tracé direct entre les arrêts')}</p>
 				{/if}
+				{#if selected.clearRunSpeedKmh != null}
+					<p>{tr('Clean speed', 'Vitesse libre')} · {speedText(selected.clearRunSpeedKmh)}</p>
+				{/if}
+				{#if selected.typicalSpeedKmh != null}
+					<p>{tr('Run speed', 'Vitesse réelle')} · {speedText(selected.typicalSpeedKmh)}</p>
+				{/if}
 				{#if selected.reference != null && selected.median != null}
-					<p>{tr('Clear run', 'Parcours fluide')} · {valueText(selected.reference)}</p>
-					<p>{tr('Median trip', 'Trajet médian')} · {valueText(selected.median)}</p>
+					<p>
+						{tr('Clean pass', 'Passage fluide')} · {mapRecordDuration(selected.reference, locale)}
+					</p>
+					<p>
+						{tr('Typical pass', 'Passage typique')} · {mapRecordDuration(selected.median, locale)}
+					</p>
 				{/if}
 			{/if}
 		</div>

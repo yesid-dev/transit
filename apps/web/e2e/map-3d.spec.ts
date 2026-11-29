@@ -162,3 +162,47 @@ for (const provider of ['stm', 'octranspo']) {
 		});
 	}
 }
+
+test('3D view raises Late stops columns and hover peek appears near cursor without covering it', async ({
+	page,
+}) => {
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await recordMapFixture(page, true, 'stm', 'complete');
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const params = new URLSearchParams(recordMapPeriod);
+	params.set('provider', 'stm');
+	params.set('mapLayer', 'stops');
+	params.set('mapview', '-73.621,45.547,13.5,0,0');
+	await page.goto(`/map?${params}`);
+	await openMapControls(page);
+
+	const toggle = page.getByRole('switch', { name: '3D view' });
+	await expect(toggle).toBeVisible();
+	await toggle.click();
+	await expect(toggle).toHaveAttribute('aria-checked', 'true');
+	await expect.poll(async () => (await readRecordRender(page))?.pitch).toBe(50);
+	await expect
+		.poll(async () => (await readRecordRender(page))?.raisedCorridors.length ?? 0)
+		.toBeGreaterThan(0);
+
+	const legend = page.locator('[data-map-legend="desktop"]');
+	await expect(legend.locator('[data-corridor-height-note]')).toContainText('higher late share');
+
+	// Hover the centre of the map where MR5 (Jean-Talon, 55% late) sits in 3D and verify cursor-anchored peek.
+	const surface = page.locator('.map-surface');
+	const box = (await surface.boundingBox())!;
+	const cursorX = box.x + box.width / 2;
+	const cursorY = box.y + box.height / 2;
+	await page.mouse.move(cursorX, cursorY);
+	const peek = page.locator('[data-slot="map-hover-peek"]');
+	await expect(peek).toBeVisible();
+	await expect(peek).toContainText('Jean-Talon');
+	await expect(peek).toContainText('55.0%');
+	const peekBox = (await peek.boundingBox())!;
+	const coversCursor =
+		cursorX >= peekBox.x &&
+		cursorX <= peekBox.x + peekBox.width &&
+		cursorY >= peekBox.y &&
+		cursorY <= peekBox.y + peekBox.height;
+	expect(coversCursor).toBe(false);
+});

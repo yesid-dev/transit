@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { setRecordPerspective } from './mapCamera';
-import { corridorProfiles } from './recordExtrusions';
+import { corridorProfiles, pointProfiles, speedExtrusionHeight } from './recordExtrusions';
 import { indexCorridorPaths } from './corridorMap';
 import { recordCorridors, type RecordMark } from './recordMap';
 import { recordCorridorHeightFraction, recordCorridorHeightPixels } from './recordMarkSizes';
@@ -172,4 +172,99 @@ it('changes pitch without animating when reduced motion is on', () => {
 	setRecordPerspective(map, false, true);
 	expect(map.jumpTo.mock.calls.map(([options]) => options)).toEqual([{ pitch: 50 }, { pitch: 0 }]);
 	expect(map.easeTo).not.toHaveBeenCalled();
+});
+
+it('joins consecutive multi-piece stretches by endpoint coordinate and raises slower speeds taller', () => {
+	const mid: [number, number] = [-73.59, 45.5];
+	const piece1: RecordMark = {
+		id: '["a","b",2,1]',
+		name: 'Alpha → Bravo',
+		fromStop: 'a',
+		toStop: 'b',
+		value: 10,
+		sample: 40,
+		state: 3,
+		piece: 1,
+		pieces: 2,
+		geometry: { type: 'LineString', coordinates: [a, mid] },
+	};
+	const piece2: RecordMark = {
+		id: '["a","b",2,2]',
+		name: 'Alpha → Bravo',
+		fromStop: 'a',
+		toStop: 'b',
+		value: 35,
+		sample: 40,
+		state: 3,
+		piece: 2,
+		pieces: 2,
+		geometry: { type: 'LineString', coordinates: [mid, b] },
+	};
+	const [first, second] = corridorProfiles([piece1, piece2], {
+		heightValue: (mark) => speedExtrusionHeight(mark.value!),
+	});
+	expect(first?.endJoined).toBe(true);
+	expect(second?.startJoined).toBe(true);
+	expect(first?.stations.at(-1)).toEqual(second?.stations[0]);
+	const peak1 = Math.max(...first!.stations.map(({ height }) => height));
+	const peak2 = Math.max(...second!.stations.map(({ height }) => height));
+	expect(peak1).toBeGreaterThan(peak2);
+	expect(speedExtrusionHeight(10)).toBe(140);
+	expect(speedExtrusionHeight(45)).toBe(4);
+});
+
+it('builds closed 8-sided 3D prisms for stops and extra waits', () => {
+	const stopMarks: RecordMark[] = [
+		{
+			id: 'stop-high',
+			stop: 'stop-high',
+			name: 'Sherbrooke',
+			value: 250,
+			sample: 60,
+			state: 3,
+			geometry: { type: 'Point', coordinates: a },
+		},
+		{
+			id: 'stop-zero',
+			stop: 'stop-zero',
+			name: 'Calm',
+			value: 0,
+			sample: 60,
+			state: 3,
+			geometry: { type: 'Point', coordinates: b },
+		},
+		{
+			id: 'stop-unmeasured',
+			stop: 'stop-unmeasured',
+			name: 'Missing',
+			value: null,
+			sample: 2,
+			state: 1,
+			geometry: { type: 'Point', coordinates: c },
+		},
+	];
+	const stopProfiles = pointProfiles(stopMarks, 'stops');
+	expect(stopProfiles).toHaveLength(1);
+	expect(stopProfiles[0]?.id).toBe('stop-high');
+	expect(stopProfiles[0]?.stations).toHaveLength(4);
+	expect(stopProfiles[0]?.startJoined).toBe(false);
+	expect(stopProfiles[0]?.endJoined).toBe(false);
+	expect(stopProfiles[0]?.stations.every(({ height }) => height === 120)).toBe(true);
+
+	const waitProfiles = pointProfiles(
+		[
+			{
+				id: 'wait-1',
+				stop: 's1',
+				name: 'Atwater',
+				value: 75,
+				sample: 30,
+				state: 3,
+				geometry: { type: 'Point', coordinates: a },
+			},
+		],
+		'waits',
+	);
+	expect(waitProfiles).toHaveLength(1);
+	expect(waitProfiles[0]?.stations[0]?.height).toBe(75);
 });

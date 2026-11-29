@@ -4,7 +4,7 @@ import { recordLayerAnswer } from '#lib/features/map/recordLayerAnswer.ts';
 import { mapRecordQuestion } from '#lib/server/engineQuestion.ts';
 import { query } from '#lib/server/engine.ts';
 import { frameClock, periodError } from '#lib/site/frameState.ts';
-import { readMapHours, readMapVehicleType } from '#lib/filters/mapReadings.ts';
+import { readMapDayType, readMapHours, readMapVehicleType } from '#lib/filters/mapReadings.ts';
 import { readScheduleLineIds } from '#lib/server/scheduleLineIds.ts';
 import { isReadingsLayer } from '#lib/site/mapFrame.ts';
 
@@ -26,6 +26,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
 			'layer',
 			'lines',
 			'route_type',
+			'day_type',
 			'hour_from',
 			'hour_to',
 		].some((key) => url.searchParams.getAll(key).length > 1) ||
@@ -39,6 +40,8 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	const lines = rawLines !== null ? readScheduleLineIds(rawLines) : undefined;
 	const rawType = url.searchParams.get('route_type');
 	const vehicleType = readMapVehicleType(rawType);
+	const rawDayType = url.searchParams.get('day_type');
+	const dayType = readMapDayType(rawDayType);
 	const hourFrom = url.searchParams.get('hour_from');
 	const hourTo = url.searchParams.get('hour_to');
 	const hours = readMapHours(hourFrom, hourTo);
@@ -53,6 +56,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	if (
 		(rawLines !== null && (lines === null || line !== undefined || url.search.length > 4096)) ||
 		(rawType !== null && vehicleType === undefined) ||
+		(rawDayType !== null && dayType === undefined) ||
 		((hourFrom !== null || hourTo !== null) && hours === undefined)
 	) {
 		return json({ state: 'invalid_filters' }, { status: 400 });
@@ -63,6 +67,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	const question = mapRecordQuestion({ city, from, to }, line, direction, layer ?? undefined, {
 		lines: lines ?? undefined,
 		vehicleType,
+		dayType,
 		hours,
 	});
 	// Corridor and wait readings can scan a long Record period.

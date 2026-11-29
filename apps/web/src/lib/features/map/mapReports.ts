@@ -284,6 +284,7 @@ export function mapReportFilterTokens(filter: FilterState): string[] {
 	const readings = filter.mapReadings;
 	if (readings?.vehicleType !== undefined) tokens.push(`vehicle_type:${readings.vehicleType}`);
 	if (readings?.timeOfDay !== undefined) tokens.push(`time_of_day:${readings.timeOfDay}`);
+	if (readings?.dayType !== undefined) tokens.push(`day_type:${readings.dayType}`);
 	if (readings?.direction !== undefined) tokens.push(`direction:${readings.direction}`);
 	return tokens;
 }

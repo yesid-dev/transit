@@ -1,4 +1,66 @@
 import { defineCopy, type Locale } from '#lib/i18n/copy.ts';
+import type { RecordMapLayer } from '#lib/site/mapFrame.ts';
+
+export type RecordLayerKey = Exclude<RecordMapLayer, 'live'>;
+
+export const RECORD_LAYER_KEYS: readonly RecordLayerKey[] = [
+	'stops',
+	'corridors',
+	'clear-run',
+	'speed',
+	'waits',
+];
+
+export const recordLayerLabels: Record<Locale, Record<RecordLayerKey, string>> = {
+	en: {
+		stops: 'Late stops',
+		corridors: 'Schedule delay',
+		'clear-run': 'Traffic delay',
+		speed: 'Clean speed',
+		waits: 'Extra wait',
+	},
+	fr: {
+		stops: 'Arrêts en retard',
+		corridors: 'Retard à l’horaire',
+		'clear-run': 'Ralentissements',
+		speed: 'Vitesse libre',
+		waits: 'Attente en plus',
+	},
+};
+
+export const recordLayerTitles: Record<Locale, Record<RecordLayerKey, string>> = {
+	en: {
+		stops: 'Share of recorded stop arrivals that were late',
+		corridors: 'Time lost between two stops, against the timetable',
+		'clear-run': 'Time lost between two stops, against the fastest passes',
+		speed: 'Vehicle speed between two stops when traffic is clear',
+		waits: 'Extra wait at each stop',
+	},
+	fr: {
+		stops: 'Part des passages enregistrés en retard',
+		corridors: 'Temps perdu entre deux arrêts, par rapport à l’horaire',
+		'clear-run': 'Temps perdu entre deux arrêts, par rapport aux passages les plus rapides',
+		speed: 'Vitesse des véhicules entre deux arrêts lorsque la circulation est fluide',
+		waits: 'Attente en plus à chaque arrêt',
+	},
+};
+
+export const recordLayerListLabels: Record<Locale, Record<RecordLayerKey, string>> = {
+	en: {
+		stops: 'Late stops in view',
+		corridors: 'Schedule delay in view',
+		'clear-run': 'Traffic delay in view',
+		speed: 'Clean speed in view',
+		waits: 'Extra wait in view',
+	},
+	fr: {
+		stops: 'Arrêts en retard en vue',
+		corridors: 'Retards à l’horaire en vue',
+		'clear-run': 'Ralentissements en vue',
+		speed: 'Vitesses libres en vue',
+		waits: 'Attentes en plus en vue',
+	},
+};
 
 const NB = ' ';
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

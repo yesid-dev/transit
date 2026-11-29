@@ -178,15 +178,23 @@
 						tr('20 to under 25%', '20 à moins de 25\u00a0%'),
 						tr('25% and over', '25\u00a0% et plus'),
 					]
-				: [
-						layer === 'waits'
-							? tr('No extra wait', 'Aucune attente en plus')
-							: tr('No time lost', 'Aucun temps perdu'),
-						tr('Under 30\u00a0s', 'Moins de 30\u00a0s'),
-						tr('30 to under 60\u00a0s', '30 à moins de 60\u00a0s'),
-						tr('1 to under 2\u00a0min', '1 à moins de 2\u00a0min'),
-						tr('2\u00a0min and over', '2\u00a0min et plus'),
-					];
+				: layer === 'speed'
+					? [
+							tr('35\u00a0km/h and over', '35\u00a0km/h et plus'),
+							tr('25 to under 35\u00a0km/h', '25 à moins de 35\u00a0km/h'),
+							tr('18 to under 25\u00a0km/h', '18 à moins de 25\u00a0km/h'),
+							tr('12 to under 18\u00a0km/h', '12 à moins de 18\u00a0km/h'),
+							tr('Under 12\u00a0km/h', 'Moins de 12\u00a0km/h'),
+						]
+					: [
+							layer === 'waits'
+								? tr('No extra wait', 'Aucune attente en plus')
+								: tr('No time lost', 'Aucun temps perdu'),
+							tr('Under 30\u00a0s', 'Moins de 30\u00a0s'),
+							tr('30 to under 60\u00a0s', '30 à moins de 60\u00a0s'),
+							tr('1 to under 2\u00a0min', '1 à moins de 2\u00a0min'),
+							tr('2\u00a0min and over', '2\u00a0min et plus'),
+						];
 		return {
 			title: recordLayerTitle(layer, locale),
 			steps: labels.map((label, index) => ({ label, swatch: recordColours[index]! })),
@@ -199,7 +207,7 @@
 							{ label: tr('No live data', 'Aucune donnée en direct'), symbol: scheduleMark },
 						]
 					: []),
-				...((layer === 'corridors' || layer === 'clear-run') && approximate
+				...((layer === 'corridors' || layer === 'clear-run' || layer === 'speed') && approximate
 					? [
 							{
 								label: tr('Straight between stops', 'Tracé direct entre les arrêts'),
@@ -312,12 +320,27 @@
 		{#if open && recordScale}
 			<div class="good-to-bad-ramp mt-1.5" aria-hidden="true"></div>
 		{/if}
-		{#if open && layer === 'corridors' && threeD}
+		{#if open && layer !== 'live' && threeD}
 			<p class="legend-note mt-1.5 text-muted-foreground" data-corridor-height-note>
-				{tr(
-					'Taller corridors show more time lost. Large values are compressed.',
-					'Plus le corridor est haut, plus le temps perdu est grand. Les grandes valeurs sont comprimées.',
-				)}
+				{layer === 'stops'
+					? tr(
+							'Taller columns show a higher late share. Large values are compressed.',
+							'Plus la colonne est haute, plus la part en retard est grande. Les grandes valeurs sont comprimées.',
+						)
+					: layer === 'waits'
+						? tr(
+								'Taller columns show longer extra wait. Large values are compressed.',
+								'Plus la colonne est haute, plus l’attente en plus est longue. Les grandes valeurs sont comprimées.',
+							)
+						: layer === 'speed'
+							? tr(
+									'Taller stretches show slower vehicle speed. Large values are compressed.',
+									'Plus le tronçon est haut, plus la vitesse des véhicules est lente. Les grandes valeurs sont comprimées.',
+								)
+							: tr(
+									'Taller stretches show more time lost. Large values are compressed.',
+									'Plus le tronçon est haut, plus le temps perdu est grand. Les grandes valeurs sont comprimées.',
+								)}
 			</p>
 		{/if}
 		{#if open && layer !== 'live' && capped !== null}
@@ -365,15 +388,22 @@
 		line-height: 1.3;
 	}
 
-	@media (max-height: 54rem) {
+	@media (max-height: 58rem) {
 		:global([data-map-legend='desktop'][data-record-legend]) {
-			padding-block: 0.375rem;
+			padding-block: 0.125rem 0.375rem;
 		}
 		:global([data-map-legend='desktop'][data-record-legend] .group-title) {
-			margin-block: 0.25rem 0.125rem;
+			margin-block: 0 0.125rem;
+			line-height: 1.2;
 		}
 		:global([data-map-legend='desktop'][data-record-legend] .items) {
 			gap: 0.0625rem;
+			line-height: 1.18;
+		}
+		:global([data-map-legend='desktop'][data-record-legend]) .good-to-bad-ramp,
+		:global([data-map-legend='desktop'][data-record-legend]) .legend-note {
+			margin-block-start: 0.25rem;
+			line-height: 1.2;
 		}
 	}
 

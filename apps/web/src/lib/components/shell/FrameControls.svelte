@@ -272,7 +272,7 @@
 	{#if extension}
 		<ControlsRail
 			label={copy.view}
-			style={`padding: calc(var(--spacing) * 2); gap: calc(var(--spacing) * ${frame.mode === 'record' && context.presentation === 'desktop' ? 1 : 2});`}
+			style={`padding: calc(var(--spacing) * ${frame.mode === 'record' && context.presentation === 'desktop' ? 1.5 : 2}) calc(var(--spacing) * 2); gap: calc(var(--spacing) * ${frame.mode === 'record' && context.presentation === 'desktop' ? 1 : 2});`}
 		>
 			{@render viewContent()}
 			{@render extension.between?.()}

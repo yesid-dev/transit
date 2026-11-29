@@ -120,18 +120,24 @@ describe('rail legend name', () => {
 });
 
 describe('Record layer titles', () => {
-	it('says how Corridors and Clear run differ, in both languages', () => {
+	it('says how each Record layer differs, in both languages', () => {
 		expect(recordLayerTitle('corridors', 'en')).toBe(
 			'Time lost between two stops, against the timetable',
 		);
 		expect(recordLayerTitle('clear-run', 'en')).toBe(
-			'Time lost between two stops, against the fastest trips',
+			'Time lost between two stops, against the fastest passes',
+		);
+		expect(recordLayerTitle('speed', 'en')).toBe(
+			'Vehicle speed between two stops when traffic is clear',
 		);
 		expect(recordLayerTitle('corridors', 'fr')).toBe(
 			'Temps perdu entre deux arrêts, par rapport à l’horaire',
 		);
 		expect(recordLayerTitle('clear-run', 'fr')).toBe(
-			'Temps perdu entre deux arrêts, par rapport aux trajets les plus rapides',
+			'Temps perdu entre deux arrêts, par rapport aux passages les plus rapides',
+		);
+		expect(recordLayerTitle('speed', 'fr')).toBe(
+			'Vitesse des véhicules entre deux arrêts lorsque la circulation est fluide',
 		);
 	});
 

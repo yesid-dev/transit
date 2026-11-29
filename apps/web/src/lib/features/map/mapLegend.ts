@@ -5,7 +5,7 @@ import { ON_TIME_LIMITS_S } from '#lib/v1/live/statusBands.ts';
 import { OCCUPANCY_CODES, STATUS_CODES } from '#lib/v1/schemas/types.ts';
 import type { OccupancyCode, StatusCode } from '#lib/v1/schemas/index.ts';
 import type { RecordMapLayer } from '#lib/site/mapFrame.ts';
-import { copy, type MapCopy } from './map.copy';
+import { copy, recordLayerTitles, type MapCopy } from './map.copy';
 import { mapStatusLabel } from './mapStatusLabels';
 
 /** What the vehicle markers are coloured by; the legend explains only that. */
@@ -142,26 +142,10 @@ export function railLegendName(
 
 /**
  * What each Record layer colours, in one line: the legend's title and the line under the layer
- * choice, so Corridors and Clear run say how they differ where the rider picks one.
+ * choice, so each layer explains what it measures where the rider picks it.
  */
 export function recordLayerTitle(layer: Exclude<RecordMapLayer, 'live'>, locale: Locale): string {
-	const fr = locale === 'fr';
-	switch (layer) {
-		case 'stops':
-			return fr
-				? 'Part des passages enregistrés en retard'
-				: 'Share of recorded stop arrivals that were late';
-		case 'waits':
-			return fr ? 'Attente en plus à chaque arrêt' : 'Extra wait at each stop';
-		case 'clear-run':
-			return fr
-				? 'Temps perdu entre deux arrêts, par rapport aux trajets les plus rapides'
-				: 'Time lost between two stops, against the fastest trips';
-		case 'corridors':
-			return fr
-				? 'Temps perdu entre deux arrêts, par rapport à l’horaire'
-				: 'Time lost between two stops, against the timetable';
-	}
+	return recordLayerTitles[locale][layer];
 }
 
 /** The legend note for a capped overview; the count is what the map actually colours. */

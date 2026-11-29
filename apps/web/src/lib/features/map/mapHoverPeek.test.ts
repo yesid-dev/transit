@@ -7,7 +7,14 @@ import {
 	type RouteFile,
 	type RouteIndexEntry,
 } from '#lib/v1/schemas/index.ts';
-import { peekRepeatsDetail, resolveMapHoverPeek, type MapHoverPeekContext } from './mapHoverPeek';
+import {
+	buildRecordHoverPeek,
+	peekRepeatsDetail,
+	placeMapHoverPeek,
+	resolveMapHoverPeek,
+	type MapHoverPeekContext,
+} from './mapHoverPeek';
+import type { RecordMark } from './recordMap';
 
 const now = Date.parse('2026-07-31T12:00:00Z');
 const vehicles = [
@@ -297,5 +304,150 @@ describe('peekRepeatsDetail', () => {
 	it('never hides the peek without both a peek and an open panel selection', () => {
 		expect(peekRepeatsDetail(null, vehicle)).toBe(false);
 		expect(peekRepeatsDetail(vehicle, null)).toBe(false);
+	});
+});
+
+describe('placeMapHoverPeek', () => {
+	const safe = { left: 260, top: 80, right: 1080, bottom: 820 };
+	const card = { width: 280, height: 160 };
+
+	it('offsets right and below the cursor when room exists', () => {
+		expect(placeMapHoverPeek({ x: 500, y: 400 }, card, safe)).toEqual({ x: 516, y: 416 });
+	});
+
+	it('flips left near the right safe edge and above near the bottom safe edge', () => {
+		expect(placeMapHoverPeek({ x: 960, y: 740 }, card, safe)).toEqual({ x: 664, y: 564 });
+	});
+
+	it('clamps cleanly inside the safe area when the cursor is near a margin', () => {
+		const placed = placeMapHoverPeek({ x: 100, y: 40 }, card, safe);
+		expect(placed.x).toBeGreaterThanOrEqual(safe.left);
+		expect(placed.y).toBeGreaterThanOrEqual(safe.top);
+		expect(placed.x + card.width).toBeLessThanOrEqual(safe.right);
+		expect(placed.y + card.height).toBeLessThanOrEqual(safe.bottom);
+	});
+});
+
+describe('buildRecordHoverPeek', () => {
+	const stretchMark: RecordMark = {
+		id: '["A","B",2,1]',
+		name: 'Sherbrooke → Atwater',
+		fromStop: 'A',
+		toStop: 'B',
+		value: 9,
+		sample: 42,
+		state: 3,
+		clearRunSeconds: 9,
+		medianSeconds: 18,
+		timeLostSeconds: 9,
+		totalTimeLostSeconds: 840,
+		clearRunSpeedKmh: 28,
+		typicalSpeedKmh: 18,
+		lengthM: 101,
+		piece: 1,
+		pieces: 2,
+		geometry: {
+			type: 'LineString',
+			coordinates: [
+				[-73.6, 45.5],
+				[-73.59, 45.5],
+			],
+		},
+	};
+
+	it('formats Traffic delay and Clean speed stretch peeks in English and French', () => {
+		const delayEn = buildRecordHoverPeek(stretchMark, {
+			layer: 'clear-run',
+			locale: 'en',
+			stateLabel: 'Measured',
+			lineBadge: 'Line 24',
+		});
+		expect(delayEn.kindLabel).toBe('Traffic delay');
+		expect(delayEn.lineCode).toBe('Line 24');
+		expect(delayEn.subtitle).toBe('Part 1 of 2');
+		expect(delayEn.facts.map((fact) => [fact.label, fact.value, fact.detail])).toEqual([
+			['Traffic delay', '+9\u00a0s', '14\u00a0min total'],
+			['Run speed', '18\u00a0km/h', 'vs 28\u00a0km/h clean'],
+			['Pass time', '18\u00a0s', 'vs 9\u00a0s clean · 101\u00a0m'],
+			['Observed', '42 observed passes', undefined],
+		]);
+
+		const speedFr = buildRecordHoverPeek(
+			{ ...stretchMark, value: 28 },
+			{ layer: 'speed', locale: 'fr', stateLabel: 'Mesuré' },
+		);
+		expect(speedFr.kindLabel).toBe('Vitesse libre');
+		expect(speedFr.facts[0]).toMatchObject({
+			label: 'Vitesse libre',
+			value: '28\u00a0km/h',
+			detail: 'vitesse réelle 18\u00a0km/h',
+		});
+	});
+
+	it('formats Late stops, Schedule delay, and Extra wait peeks honestly', () => {
+		const stopPeek = buildRecordHoverPeek(
+			{
+				id: 'MR1',
+				stop: 'MR1',
+				name: 'Mont-Royal',
+				value: 185,
+				sample: 90,
+				state: 3,
+				geometry: { type: 'Point', coordinates: [-73.58, 45.51] },
+			},
+			{ layer: 'stops', locale: 'en', stateLabel: 'Measured', stopCode: '51234' },
+		);
+		expect(stopPeek.kindLabel).toBe('Late stops');
+		expect(stopPeek.subtitle).toBe('Stop 51234');
+		expect(stopPeek.facts[0]?.value).toBe('18.5%');
+
+		const waitPeek = buildRecordHoverPeek(
+			{
+				id: '["24",0,"MR1"]',
+				stop: 'MR1',
+				line: '24',
+				direction: 0,
+				name: 'Mont-Royal',
+				value: 46,
+				sample: 35,
+				state: 3,
+				readingState: 'measured',
+				geometry: { type: 'Point', coordinates: [-73.58, 45.51] },
+			},
+			{
+				layer: 'waits',
+				locale: 'fr',
+				stateLabel: 'Mesuré',
+				stopCode: '51234',
+				lineBadge: 'Ligne 24',
+			},
+		);
+		expect(waitPeek.kindLabel).toBe('Attente en plus');
+		expect(waitPeek.lineCode).toBe('Ligne 24');
+		expect(waitPeek.facts[0]?.value).toBe('+46\u00a0s');
+		expect(waitPeek.facts[1]?.value).toBe('35 intervalles observés');
+
+		const corridorPeek = buildRecordHoverPeek(
+			{
+				id: '[0,"A","B"]',
+				name: 'Alpha → Bravo',
+				fromStop: 'A',
+				toStop: 'B',
+				value: 42,
+				sample: 34,
+				state: 3,
+				geometry: {
+					type: 'LineString',
+					coordinates: [
+						[-73.6, 45.5],
+						[-73.59, 45.5],
+					],
+				},
+			},
+			{ layer: 'corridors', locale: 'en', stateLabel: 'Measured', lineBadge: 'Line 24' },
+		);
+		expect(corridorPeek.kindLabel).toBe('Schedule delay');
+		expect(corridorPeek.facts[0]?.value).toBe('+42\u00a0s');
+		expect(corridorPeek.facts[1]?.value).toBe('34 observed runs');
 	});
 });

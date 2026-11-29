@@ -201,6 +201,8 @@ export function installMapInteractions(
 		click: (event: MapMouseEvent) => void;
 		mousemove: (event: MapMouseEvent) => void;
 		mouseleave: () => void;
+		dragstart?: () => void;
+		movestart?: () => void;
 		webglcontextrestored?: () => void;
 		styleload?: () => void;
 	}>,
@@ -233,6 +235,18 @@ export function installMapInteractions(
 			() => canvas.addEventListener('mouseleave', handlers.mouseleave),
 			() => canvas.removeEventListener('mouseleave', handlers.mouseleave),
 		);
+		if (handlers.dragstart) {
+			register(
+				() => map.on('dragstart', handlers.dragstart!),
+				() => map.off('dragstart', handlers.dragstart!),
+			);
+		}
+		if (handlers.movestart) {
+			register(
+				() => map.on('movestart', handlers.movestart!),
+				() => map.off('movestart', handlers.movestart!),
+			);
+		}
 		if (handlers.webglcontextrestored) {
 			register(
 				() => map.on('webglcontextrestored', handlers.webglcontextrestored!),

@@ -267,7 +267,7 @@ describe('MapHoverPeek', () => {
 		const unnamedNextStop: MapHoverPeekModel = {
 			...vehicleFresh,
 			nextStop: { id: 'stop-unnamed', name: 'stop-unnamed', nameAbsent: true },
-			nextStopAbsence: 'not-in-schedule',
+			nextStopAbsence: 'not-in-schedule' as const,
 		};
 
 		const { container } = render(MapHoverPeek, {

@@ -1254,9 +1254,10 @@ describe('MapHero base-parity navigation and isolated teardown (M6H)', () => {
 		'style.load': 0,
 		'canvas:mouseleave': 0,
 	};
-	const activeListeners = Object.fromEntries(
-		Object.keys(releasedListeners).map((type) => [type, 1]),
-	);
+	const activeListeners = {
+		...Object.fromEntries(Object.keys(releasedListeners).map((type) => [type, 1])),
+		movestart: 2,
+	};
 	const activeSources = {
 		stops: 1,
 		'route-lines': 1,

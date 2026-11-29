@@ -134,7 +134,7 @@ export function extendedCityQuestions(city: WarmCity, clock: FrameClock, routes:
 			: [];
 	});
 	for (const { scope } of periods) {
-		for (const layer of ['waits', 'clear-run'] as const) {
+		for (const layer of ['waits', 'clear-run', 'speed'] as const) {
 			screens.add(canonicalUrl(mapRecordQuestion(scope, undefined, undefined, layer)));
 		}
 		for (const url of defaultCityQuestions(city, scope, scope)) screens.add(url);

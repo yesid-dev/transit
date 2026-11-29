@@ -50,7 +50,12 @@
 	import MapNorthControl from './MapNorthControl.svelte';
 	import MapHoverPeek from './MapHoverPeek.svelte';
 	import { mapLegend, railLegendName, recordLayerTitle } from './mapLegend';
-	import { peekRepeatsDetail } from './mapHoverPeek';
+	import {
+		peekRepeatsDetail,
+		placeMapHoverPeek,
+		type MapHoverPoint,
+		type RecordHoverPeek,
+	} from './mapHoverPeek';
 	import { frameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
 	import { isReadingsLayer, mapLayerFor } from '#lib/site/mapFrame.ts';
 	import MapRecordPanel from './MapRecordPanel.svelte';
@@ -118,7 +123,7 @@
 	import { createMapNearMeController, type NearMeOrigin } from './mapNearMeController.svelte';
 	import { createMapFocusController } from './mapFocusController.svelte';
 	import { createMapUrlCoordinator, MAP_URL_REWRITE } from './mapUrlCoordinator';
-	import { mapCopy } from './map.copy';
+	import { mapCopy, RECORD_LAYER_KEYS, recordLayerLabels } from './map.copy';
 	import { Combobox } from '@yesid/ui/combobox';
 	import {
 		readLiveMapChoice,
@@ -365,15 +370,23 @@
 			),
 		},
 	);
+	let liveHoverPoint = $state.raw<MapHoverPoint | null>(null);
+	let recordHover = $state.raw<{ peek: RecordHoverPeek; point: MapHoverPoint } | null>(null);
+	let peekCardWidth = $state(0);
+	let peekCardHeight = $state(0);
 	const runtime = createMapRuntime({
 		selection: session,
 		readFeed: readMapFeed,
 		onpick: selectPickedFeature,
+		onhoverpoint: (point) => (liveHoverPoint = point),
 	});
 	const map = $derived(runtime.map);
 	const recordUrl = $derived(new URL(currentMapHref()));
 	const recordLayer = $derived(mapLayerFor(recordUrl.searchParams));
 	const isRecordLayer = $derived(recordLayer !== 'live');
+	$effect(() => {
+		if (!isRecordLayer) recordHover = null;
+	});
 	let previousRecordView: boolean | undefined;
 	$effect.pre(() => {
 		const record = isRecordLayer;
@@ -388,9 +401,8 @@
 		setRecordPerspective(map, recordThreeD, $prefersReducedMotion);
 	}
 	$effect(() => {
-		if (recordLayer === 'corridors' || !recordThreeD) return;
+		if (isRecordLayer || !recordThreeD) return;
 		recordThreeD = false;
-		if (recordLayer === 'live') return;
 		const instance = map;
 		if (instance) untrack(() => setRecordPerspective(instance, false, true));
 	});
@@ -526,12 +538,8 @@
 		publishRecordSourceDate?.(isRecordLayer ? recordSourceDate : null);
 		return () => publishRecordSourceDate?.(null);
 	});
-	const recordOptions: { key: Exclude<RecordMapLayer, 'live'>; label: string }[] = [
-		{ key: 'stops', label: locale === 'fr' ? 'Arrêts' : 'Stops' },
-		{ key: 'corridors', label: 'Corridors' },
-		{ key: 'clear-run', label: locale === 'fr' ? 'Parcours fluide' : 'Clear run' },
-		{ key: 'waits', label: locale === 'fr' ? 'Attentes' : 'Waits' },
-	];
+	const recordOptions: { key: Exclude<RecordMapLayer, 'live'>; label: string }[] =
+		RECORD_LAYER_KEYS.map((key) => ({ key, label: recordLayerLabels[locale][key] }));
 	const recordPeriod = $derived(
 		parseAnswerFrameState(
 			recordUrl.searchParams,
@@ -842,6 +850,32 @@
 	const selectionSourceHealth = $derived(session.sourceHealth);
 	const selectedVehicleAbsence = $derived(session.vehicleAbsence);
 	const hoverPeek = $derived(session.hoverPeek);
+	const activeHover = $derived.by(() => {
+		if (!wide) return null;
+		if (isRecordLayer) return recordHover;
+		if (hoverPeek && !peekRepeatsDetail(hoverPeek, detailOpen ? session.selected : null)) {
+			return { peek: hoverPeek, point: liveHoverPoint };
+		}
+		return null;
+	});
+	const hoverPeekPosition = $derived.by(() => {
+		const point = activeHover?.point;
+		const instance = map;
+		if (!point || !instance) return null;
+		const inset = measureMapFocusInset(instance);
+		if (!inset.containerWidth || !inset.containerHeight) return null;
+		const safe = {
+			left: inset.fitPadding.left,
+			top: inset.fitPadding.top,
+			right: Math.max(inset.fitPadding.left, inset.containerWidth - inset.fitPadding.right),
+			bottom: Math.max(inset.fitPadding.top, inset.containerHeight - inset.fitPadding.bottom),
+		};
+		return placeMapHoverPeek(
+			point,
+			{ width: peekCardWidth || 280, height: peekCardHeight || 160 },
+			safe,
+		);
+	});
 	const routeList = $derived(session.routeList);
 	const railName = $derived(railLegendName(locale, page.data.provider, session.routesIndex));
 	const routeLineRoutes = $derived.by(() => {
@@ -985,7 +1019,7 @@
 		isReadingsLayer(recordLayer)
 			? tr('Results', 'Résultats')
 			: recordLayer === 'corridors'
-				? tr('Corridors', 'Corridors')
+				? tr('Stretches', 'Tronçons')
 				: isRecordLayer || nearMeController.open || nearMeController.origin
 					? tr('Stops', 'Arrêts')
 					: tr('Vehicles', 'Véhicules'),
@@ -1009,8 +1043,8 @@
 			const noun =
 				recordLayer === 'corridors'
 					? one
-						? 'corridor'
-						: 'corridors'
+						? tr('stretch', 'tronçon')
+						: tr('stretches', 'tronçons')
 					: recordLayer === 'stops'
 						? one
 							? tr('stop', 'arrêt')
@@ -1619,6 +1653,7 @@
 {#snippet layerChoice()}
 	{#if recordLayer !== 'live'}
 		<SegmentedChoice
+			class="record-layer-choice"
 			options={recordOptions}
 			value={recordLayer}
 			label={tr('Layer', 'Couche')}
@@ -1629,17 +1664,15 @@
 		<p class="record-layer-title text-sm text-muted-foreground" data-record-layer-title>
 			{recordLayerTitle(recordLayer, locale)}
 		</p>
-		{#if recordLayer === 'corridors'}
-			<SwitchRow
-				type="button"
-				class="w-full min-h-11 justify-between"
-				checked={recordThreeD}
-				disabled={!map || recovering}
-				onclick={toggleRecordPerspective}
-			>
-				{tr('3D view', 'Vue 3D')}
-			</SwitchRow>
-		{/if}
+		<SwitchRow
+			type="button"
+			class="w-full min-h-11 justify-between"
+			checked={recordThreeD}
+			disabled={!map || recovering}
+			onclick={toggleRecordPerspective}
+		>
+			{tr('3D view', 'Vue 3D')}
+		</SwitchRow>
 	{/if}
 {/snippet}
 
@@ -1830,15 +1863,24 @@
 					>
 				</div>
 			{/if}
-			{#if !isRecordLayer}
-				{#if wide}<MapFeedStallBanner {presentation} />{/if}
-				{#if hoverPeek && wide && !peekRepeatsDetail(hoverPeek, detailOpen ? session.selected : null)}
-					<div class="map-peek" data-slot="map-hover-peek">
-						<Card edge="neutral" class="p-3"
-							><MapHoverPeek peek={hoverPeek} {locale} feedGap={nextStopFeedGap} /></Card
-						>
-					</div>
-				{/if}
+			{#if !isRecordLayer && wide}
+				<MapFeedStallBanner {presentation} />
+			{/if}
+			{#if activeHover}
+				<div
+					class="map-peek"
+					data-slot="map-hover-peek"
+					data-placed={hoverPeekPosition ? 'cursor' : undefined}
+					style={hoverPeekPosition
+						? `transform: translate3d(${hoverPeekPosition.x}px, ${hoverPeekPosition.y}px, 0)`
+						: undefined}
+					{@attach observedSize('clientWidth', (value) => (peekCardWidth = value))}
+					{@attach observedSize('clientHeight', (value) => (peekCardHeight = value))}
+				>
+					<Card edge="neutral" class="p-3"
+						><MapHoverPeek peek={activeHover.peek} {locale} feedGap={nextStopFeedGap} /></Card
+					>
+				</div>
 			{/if}
 		{/if}
 	</div>
@@ -2125,6 +2167,7 @@
 		oncount={(count) => (recordCount = count)}
 		onapproximate={(shown) => (recordApproximate = shown)}
 		oncap={(count) => (recordCap = count)}
+		onhover={(hover) => (recordHover = hover)}
 		{reportCamera}
 		{map}
 		layer={recordLayer}
@@ -2148,6 +2191,16 @@
 	/* The desktop rail shows the legend, titled with the same words, right under the choice. */
 	:global([data-frame-controls='desktop']) .record-layer-title {
 		display: none;
+	}
+	:global(.record-layer-choice[data-segment-count='5'] .segmented-choice-segment:last-child) {
+		grid-column: 1 / -1;
+	}
+	:global([data-frame-controls='desktop'] .record-layer-choice) {
+		grid-auto-rows: minmax(var(--size-tap-min), auto);
+	}
+	:global([data-frame-controls='desktop'] .record-layer-choice .segmented-choice-segment) {
+		min-height: var(--size-tap-min);
+		padding-block: 0.25rem;
 	}
 	.map-missing-vehicle {
 		position: absolute;
@@ -2338,6 +2391,13 @@
 		inset-block-end: var(--map-north-clearance);
 		max-width: min(20rem, 38%);
 		pointer-events: none;
+	}
+	.map-peek[data-placed='cursor'] {
+		inset-block-start: 0;
+		inset-inline-start: 0;
+		inset-inline-end: auto;
+		inset-block-end: auto;
+		will-change: transform;
 	}
 	.map-stage-error {
 		position: absolute;

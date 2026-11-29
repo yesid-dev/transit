@@ -122,7 +122,9 @@ for (const locale of ['en', 'fr'] as const) {
 					.getByRole('tab', { name: fr ? 'Options' : 'Controls' }),
 			).toHaveAttribute('aria-selected', 'true');
 		}
-		await expect(layers.getByRole('radio', { name: fr ? 'Arrêts' : 'Stops' })).toBeChecked();
+		await expect(
+			layers.getByRole('radio', { name: fr ? 'Arrêts en retard' : 'Late stops' }),
+		).toBeChecked();
 		await closeMapControls(page);
 		const title = fr ? 'Carte du bilan' : 'Record map';
 		await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
@@ -164,7 +166,7 @@ for (const locale of ['en', 'fr'] as const) {
 
 		await closeMapInView(page);
 		await openMapControls(page);
-		await layers.getByRole('radio', { name: 'Corridors' }).click();
+		await layers.getByRole('radio', { name: fr ? 'Retard à l’horaire' : 'Schedule delay' }).click();
 		await closeMapControls(page);
 		if (phone) await openMapLegend(page);
 		await expect(
@@ -208,7 +210,9 @@ for (const locale of ['en', 'fr'] as const) {
 		await openMapInView(page);
 		await expect.poll(() => received.at(-1)?.get('direction')).toBe('0');
 		await expect(
-			page.getByRole('heading', { name: fr ? 'Corridors en vue' : 'Corridors in view' }),
+			page.getByRole('heading', {
+				name: fr ? 'Retards à l’horaire en vue' : 'Schedule delay in view',
+			}),
 		).toBeVisible();
 		await page
 			.getByRole('searchbox', { name: fr ? 'Trouver un segment' : 'Find a segment' })
@@ -297,7 +301,7 @@ for (const [label, params] of [
 			page.getByRole('radiogroup', { name: 'View' }).getByRole('radio', { name: 'Record' }),
 		).toBeChecked();
 		await expect(
-			page.getByRole('radiogroup', { name: 'Layer' }).getByRole('radio', { name: 'Stops' }),
+			page.getByRole('radiogroup', { name: 'Layer' }).getByRole('radio', { name: 'Late stops' }),
 		).toBeChecked();
 	});
 }
@@ -347,17 +351,36 @@ test('October dates reach all three Record layers and explain a missing timetabl
 				},
 			});
 		}
+		if (layer === 'clear-run' || layer === 'speed') {
+			return route.fulfill({
+				json: {
+					...pair,
+					measure: layer === 'speed' ? 'stretch_clear_run_speed' : 'stretch_time_lost',
+					minimum_sample: 20,
+					pieces: column(1),
+					piece: column(1),
+					length_m: column(220),
+					from_lat: column(45.51),
+					from_lon: column(-73.583),
+					to_lat: column(45.525),
+					to_lon: column(-73.585),
+					passes: column(24),
+					clear_run_seconds: column(30),
+					median_seconds: column(72),
+					time_lost_seconds: column(42),
+					total_time_lost_seconds: column(1008),
+					clear_run_speed_kmh: column(22),
+					value: column(layer === 'speed' ? 22 : 42),
+					state: column('measured'),
+					evidence,
+				},
+			});
+		}
 		return route.fulfill({
 			json: {
 				...common,
-				...(layer === 'waits'
-					? { measure: 'excess_wait_time', stop: column('MR1') }
-					: {
-							...pair,
-							measure: 'clear_run_time_lost',
-							clear_run_seconds: column(30),
-							median_run_seconds: column(72),
-						}),
+				measure: 'excess_wait_time',
+				stop: column('MR1'),
 				minimum_sample: 20,
 				line: column('24'),
 				direction: column(0),
@@ -382,9 +405,10 @@ test('October dates reach all three Record layers and explain a missing timetabl
 	await dialog.getByLabel('To', { exact: true }).fill(measuredDay);
 	await dialog.getByRole('button', { name: 'Show these dates' }).click();
 	for (const [label, reading] of [
-		['Corridors', 'Corridors in view'],
-		['Clear run', 'Stretches in view'],
-		['Waits', 'Waits in view'],
+		['Schedule delay', 'Schedule delay in view'],
+		['Traffic delay', 'Traffic delay in view'],
+		['Clean speed', 'Clean speed in view'],
+		['Extra wait', 'Extra wait in view'],
 	] as const) {
 		await openMapControls(page);
 		await page.getByRole('radio', { name: label, exact: true }).click();
@@ -393,7 +417,7 @@ test('October dates reach all three Record layers and explain a missing timetabl
 		await expect(page.getByRole('region', { name: reading, exact: true })).toBeVisible();
 		await closeMapInView(page);
 	}
-	expect(selections).toEqual(expect.arrayContaining(['corridors', 'clear-run', 'waits']));
+	expect(selections).toEqual(expect.arrayContaining(['corridors', 'clear-run', 'speed', 'waits']));
 });
 
 test('an old Reports address preserves the city, period, layer and active line', async ({

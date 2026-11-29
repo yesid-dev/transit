@@ -188,7 +188,8 @@ it('plans every published preset, ranking measure and map reading using the ride
 	for (const [from, to] of ranges) {
 		for (const [measure, group] of [
 			['excess_wait_time', 'line_stop'],
-			['clear_run_time_lost', 'segment'],
+			['stretch_time_lost', 'stretch'],
+			['stretch_clear_run_speed', 'stretch'],
 		]) {
 			expect(
 				screens.some(

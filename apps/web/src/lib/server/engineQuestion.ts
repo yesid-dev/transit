@@ -95,25 +95,29 @@ export function mapRecordQuestion(
 	period: EnginePeriod,
 	line?: string,
 	direction?: string,
-	layer?: 'corridors' | 'clear-run' | 'waits',
-	cuts?: { lines?: readonly string[]; vehicleType?: number; hours?: readonly [number, number] },
+	layer?: 'corridors' | 'clear-run' | 'speed' | 'waits',
+	cuts?: {
+		lines?: readonly string[];
+		vehicleType?: number;
+		hours?: readonly [number, number];
+		dayType?: 'weekday' | 'saturday' | 'sunday';
+	},
 ) {
 	return periodQuestion(period, '/measure', {
 		view: 'map',
 		...(layer === 'clear-run'
-			? { measure: 'clear_run_time_lost', group: 'segment' }
-			: layer === 'waits'
-				? { measure: 'excess_wait_time', group: 'line_stop' }
-				: line || layer === 'corridors'
-					? { measure: 'mean_time_lost', group: 'segment' }
-					: { measure: 'late', group: 'stop_id' }),
+			? { measure: 'stretch_time_lost', group: 'stretch' }
+			: layer === 'speed'
+				? { measure: 'stretch_clear_run_speed', group: 'stretch' }
+				: layer === 'waits'
+					? { measure: 'excess_wait_time', group: 'line_stop' }
+					: line || layer === 'corridors'
+						? { measure: 'mean_time_lost', group: 'segment' }
+						: { measure: 'late', group: 'stop_id' }),
 		...(line ? { line } : cuts?.lines ? { lines: JSON.stringify(cuts.lines) } : {}),
 		...(direction ? { direction } : {}),
 		...(cuts?.vehicleType !== undefined ? { route_type: String(cuts.vehicleType) } : {}),
-		...(cuts?.hours
-			? { hour_from: String(cuts.hours[0]), hour_to: String(cuts.hours[1]) }
-			: layer === 'clear-run'
-				? { time_band: 'all' }
-				: {}),
+		...(cuts?.dayType ? { day_type: cuts.dayType } : {}),
+		...(cuts?.hours ? { hour_from: String(cuts.hours[0]), hour_to: String(cuts.hours[1]) } : {}),
 	});
 }

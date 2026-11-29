@@ -22,6 +22,7 @@ it.each([
 	dates + '&hour_from=7',
 	dates + '&hour_from=7&hour_to=7',
 	dates + '&route_type=1703',
+	dates + '&day_type=holiday',
 ])('rejects invalid map parameters before querying the engine: %s', async (search) => {
 	const response = await request(search);
 	expect(response.status).toBe(400);
@@ -50,12 +51,15 @@ it.each([
 it('passes the complete selected map scope to the engine', async () => {
 	query.mockResolvedValueOnce({ kind: 'busy' });
 	const lines = encodeURIComponent('["51","24","51"]');
-	await request(dates + `&lines=${lines}&route_type=0&direction=1&hour_from=22&hour_to=06`);
+	await request(
+		dates + `&lines=${lines}&route_type=0&day_type=weekday&direction=1&hour_from=22&hour_to=06`,
+	);
 	expect(query).toHaveBeenCalledWith(
 		expect.objectContaining({
 			parameters: expect.objectContaining({
 				lines: '["24","51"]',
 				route_type: '0',
+				day_type: 'weekday',
 				direction: '1',
 				hour_from: '22',
 				hour_to: '6',
@@ -68,14 +72,33 @@ it('passes the complete selected map scope to the engine', async () => {
 	);
 });
 
+const emptyStretch = {
+	from_stop: [],
+	to_stop: [],
+	pieces: [],
+	piece: [],
+	length_m: [],
+	from_lat: [],
+	from_lon: [],
+	to_lat: [],
+	to_lon: [],
+	passes: [],
+	clear_run_seconds: [],
+	median_seconds: [],
+	time_lost_seconds: [],
+	total_time_lost_seconds: [],
+	clear_run_speed_kmh: [],
+};
+
 it.each([
-	['corridors', 'mean_time_lost', { from_stop: [], to_stop: [], lines: [] }],
+	['corridors', 'mean_time_lost', { from_stop: [], to_stop: [], lines: [], sample: [] }],
+	['clear-run', 'stretch_time_lost', { minimum_sample: 20, ...emptyStretch }],
+	['speed', 'stretch_clear_run_speed', { minimum_sample: 20, ...emptyStretch }],
 	[
-		'clear-run',
-		'clear_run_time_lost',
-		{ from_stop: [], to_stop: [], clear_run_seconds: [], median_run_seconds: [] },
+		'waits',
+		'excess_wait_time',
+		{ minimum_sample: 20, line: [], direction: [], low_coverage: [], sample: [], stop: [] },
 	],
-	['waits', 'excess_wait_time', { stop: [] }],
 ] as const)('keeps the engine’s dated gap evidence for %s', async (layer, measure, idColumns) => {
 	const evidence = {
 		days_measured: [],
@@ -86,12 +109,8 @@ it.each([
 		kind: 'answer',
 		answer: schema.parse({
 			measure,
-			...(layer === 'corridors'
-				? {}
-				: { minimum_sample: 20, line: [], direction: [], low_coverage: [] }),
 			...idColumns,
 			state: [],
-			sample: [],
 			value: [],
 			evidence,
 		}),

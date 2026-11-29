@@ -64,3 +64,72 @@ it('lets the overview paint before attaching the full detail and keeps both sour
 	expect(sources.size).toBe(0);
 	expect(idle.size).toBe(0);
 });
+
+it('tracks hover hits with pointer cursor, clears on leave or move, and ignores touch pointers', () => {
+	const handlers = new Map<string, Set<(event: unknown) => void>>();
+	const canvas = Object.assign(new EventTarget(), { style: { cursor: '' } });
+	const layers = new Set<string>(['record-map-stops']);
+	const map = {
+		isStyleLoaded: () => true,
+		isSourceLoaded: () => true,
+		getZoom: () => 13,
+		getCanvas: () => canvas,
+		getSource: () => undefined,
+		getLayer: (id: string) => layers.has(id),
+		addSource: vi.fn(),
+		addLayer: vi.fn(),
+		removeSource: vi.fn(),
+		removeLayer: vi.fn(),
+		queryRenderedFeatures: vi.fn(() => [{ properties: { id: 'MR1' } }]),
+		on: (name: string, run: (event: unknown) => void) => {
+			const group = handlers.get(name) ?? new Set();
+			group.add(run);
+			handlers.set(name, group);
+		},
+		off: (name: string, run: (event: unknown) => void) => {
+			handlers.get(name)?.delete(run);
+		},
+	};
+	const onhover = vi.fn();
+	const features: RecordFeatures = {
+		type: 'FeatureCollection',
+		features: [
+			{
+				type: 'Feature',
+				geometry: { type: 'Point', coordinates: [-73.58, 45.51] },
+				properties: { id: 'MR1', state: 3, step: 2, offset: 0, colour: '#f00' },
+			},
+		],
+	};
+	const detach = attachRecordMap(map as unknown as MapLibreMap, features, vi.fn(), {
+		network: false,
+		waits: false,
+		outline: '#fff',
+		onhover,
+	});
+	const emit = (name: string, payload?: unknown) => {
+		for (const run of handlers.get(name) ?? []) run(payload);
+	};
+
+	emit('mousemove', { point: { x: 120, y: 180 } });
+	expect(canvas.style.cursor).toBe('pointer');
+	expect(onhover).toHaveBeenLastCalledWith({ id: 'MR1', point: { x: 120, y: 180 } });
+
+	emit('movestart');
+	expect(canvas.style.cursor).toBe('');
+	expect(onhover).toHaveBeenLastCalledWith(null);
+
+	canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch' }));
+	onhover.mockClear();
+	emit('mousemove', { point: { x: 120, y: 180 } });
+	expect(onhover).not.toHaveBeenCalled();
+
+	canvas.dispatchEvent(Object.assign(new Event('pointermove'), { pointerType: 'mouse' }));
+	emit('mousemove', { point: { x: 140, y: 200 } });
+	expect(onhover).toHaveBeenLastCalledWith({ id: 'MR1', point: { x: 140, y: 200 } });
+
+	canvas.dispatchEvent(new Event('mouseleave'));
+	expect(canvas.style.cursor).toBe('');
+	expect(onhover).toHaveBeenLastCalledWith(null);
+	detach();
+});

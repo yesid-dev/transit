@@ -1,7 +1,12 @@
 import { expect, it } from 'vitest';
 import type { Vehicle } from '#lib/v1/schemas/vehicles.ts';
 import { isoUtc } from '#lib/v1/schemas/types.ts';
-import { mapReadingHours, matchMapVehicleReading } from './mapReadings';
+import {
+	mapReadingHours,
+	matchMapVehicleReading,
+	readMapReadingFilters,
+	writeMapReadingFilters,
+} from './mapReadings';
 
 const reading: Vehicle = {
 	id: 'vehicle-1',
@@ -29,4 +34,24 @@ it('matches a live reading by published route type, direction and local reportin
 	expect(matches({ ...reading, route: '1' })).toBe(false);
 	expect(matches({ ...reading, direction_id: 1 })).toBe(false);
 	expect(matches({ ...reading, reported_utc: isoUtc().parse('2026-11-27T11:00:00Z') })).toBe(false);
+});
+
+it('round-trips dayType in URL params and filters live vehicles by local service weekday', () => {
+	const params = new URLSearchParams();
+	writeMapReadingFilters(params, { dayType: 'saturday' });
+	expect(params.get('dayType')).toBe('saturday');
+	expect(readMapReadingFilters(params)).toEqual({ dayType: 'saturday' });
+	expect(readMapReadingFilters(new URLSearchParams('dayType=invalid'))).toBeUndefined();
+
+	// 2026-11-28 is a Saturday in America/Toronto; 2026-11-29 is Sunday; 2026-11-27 is Friday.
+	const saturdayMatch = matchMapVehicleReading({ dayType: 'saturday' }, () => 3, 'America/Toronto');
+	expect(saturdayMatch({ ...reading, reported_utc: isoUtc().parse('2026-11-28T15:00:00Z') })).toBe(
+		true,
+	);
+	expect(saturdayMatch({ ...reading, reported_utc: isoUtc().parse('2026-11-29T15:00:00Z') })).toBe(
+		false,
+	);
+	expect(saturdayMatch({ ...reading, reported_utc: isoUtc().parse('2026-11-27T15:00:00Z') })).toBe(
+		false,
+	);
 });

@@ -244,38 +244,92 @@ for (const locale of ['en', 'fr'] as const) {
 		expect(list.compareDocumentPosition(method) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 	});
 
-	it(`answers Clear run with its stretch and lists a shared stretch without a plate (${locale})`, async () => {
+	it(`answers Traffic delay and Clean speed stretches and lists a shared stretch without a plate (${locale})`, async () => {
 		const stops = [
 			{ id: 'a', name: 'Alpha', code: '61263', lon: -73.6, lat: 45.5 },
 			{ id: 'b', name: 'Bravo', lon: -73.59, lat: 45.5 },
 		];
 		answerWith({
-			measure: 'clear_run_time_lost',
+			measure: 'stretch_time_lost',
 			minimum_sample: 20,
-			line: ['24'],
-			direction: [0],
 			from_stop: ['a'],
 			to_stop: ['b'],
+			pieces: [1],
+			piece: [1],
+			length_m: [250],
+			from_lat: [45.5],
+			from_lon: [-73.6],
+			to_lat: [45.5],
+			to_lon: [-73.59],
+			passes: [30],
 			clear_run_seconds: [120],
-			median_run_seconds: [396],
+			median_seconds: [396],
+			time_lost_seconds: [276],
+			total_time_lost_seconds: [8280],
+			clear_run_speed_kmh: [24],
 			value: [276],
-			sample: [30],
 			state: ['measured'],
-			low_coverage: [false],
 			evidence: { days_not_measured: [] },
 		});
 		const fr = locale === 'fr';
+		const onhover = vi.fn();
 		const clear = render(MapRecordPanelHarness, {
-			props: { ...panelProps, layer: 'clear-run', locale, stops } as never,
+			props: { ...panelProps, layer: 'clear-run', locale, stops, onhover } as never,
 		});
 		await waitFor(() =>
 			expect(clear.container.querySelector('[data-slot="screen-answer"]')?.textContent).toContain(
 				fr
-					? 'est le plus grand temps perdu par rapport à un parcours fluide en vue : ligne 24, de Alpha à Bravo.'
-					: 'is the most time lost against a clear run in view: line 24, Alpha to Bravo.',
+					? 'est le plus grand ralentissement en vue : de Alpha à Bravo.'
+					: 'is the most traffic delay in view: Alpha to Bravo.',
 			),
 		);
+		const hoverCallback = vi.mocked(attachRecordMap).mock.lastCall?.[3].onhover;
+		hoverCallback?.({ id: '["a","b",1,1]', point: { x: 240, y: 180 } });
+		expect(onhover).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				point: { x: 240, y: 180 },
+				peek: expect.objectContaining({
+					kind: 'record',
+					title: 'Alpha → Bravo',
+				}),
+			}),
+		);
 		clear.unmount();
+
+		answerWith({
+			measure: 'stretch_clear_run_speed',
+			minimum_sample: 20,
+			from_stop: ['a'],
+			to_stop: ['b'],
+			pieces: [1],
+			piece: [1],
+			length_m: [250],
+			from_lat: [45.5],
+			from_lon: [-73.6],
+			to_lat: [45.5],
+			to_lon: [-73.59],
+			passes: [30],
+			clear_run_seconds: [40],
+			median_seconds: [60],
+			time_lost_seconds: [20],
+			total_time_lost_seconds: [600],
+			clear_run_speed_kmh: [14],
+			value: [14],
+			state: ['measured'],
+			evidence: { days_not_measured: [] },
+		});
+		const speed = render(MapRecordPanelHarness, {
+			props: { ...panelProps, layer: 'speed', locale, stops } as never,
+		});
+		await waitFor(() =>
+			expect(speed.getByTestId('record-headline')).toHaveTextContent(/14\s+km\/h/u),
+		);
+		expect(speed.container.querySelector('[data-slot="screen-answer"]')?.textContent).toContain(
+			fr
+				? 'est la vitesse libre la plus lente en vue : de Alpha à Bravo.'
+				: 'is the slowest clean speed in view: Alpha to Bravo.',
+		);
+		speed.unmount();
 
 		answerWith({
 			measure: 'mean_time_lost',

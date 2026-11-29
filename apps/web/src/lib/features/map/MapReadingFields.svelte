@@ -2,8 +2,10 @@
 	import type { FilterStore } from '#lib/filters/index.ts';
 	import { Combobox } from '@yesid/ui/combobox';
 	import {
+		MAP_DAY_TYPES,
 		MAP_TIME_BANDS,
 		mapReadingHours,
+		readMapDayType,
 		readMapVehicleType,
 		type MapTimeChoice,
 	} from '#lib/filters/mapReadings.ts';
@@ -36,6 +38,7 @@
 	const directionHintId = $props.id();
 	const readings = $derived(store.state.mapReadings);
 	const vehicleType = $derived(readings?.vehicleType ?? '');
+	const dayTypeValue = $derived(readings?.dayType ?? '');
 	const directionValue = $derived(readings?.direction ?? direction);
 	const directionChoices = $derived([
 		{ value: 'both', label: tr('Both directions', 'Les deux sens') },
@@ -154,6 +157,23 @@
 			</label>
 		</div>
 	{/if}
+	<label class="grid min-w-0 grid-cols-1 gap-1 text-sm">
+		<span>{tr('Days', 'Jours')}</span>
+		<select
+			class={selectClass}
+			value={dayTypeValue}
+			onchange={(event) =>
+				store.setMapReadings({
+					...readings,
+					dayType: readMapDayType(event.currentTarget.value),
+				})}
+		>
+			<option value="">{tr('All days', 'Tous les jours')}</option>
+			{#each MAP_DAY_TYPES as choice (choice.id)}
+				<option value={choice.id}>{choice[locale]}</option>
+			{/each}
+		</select>
+	</label>
 	<div class="grid min-w-0 grid-cols-1 gap-1 text-sm" data-map-direction-filter>
 		<span>{tr('Direction', 'Sens')}</span>
 		{#if hasOneLine}

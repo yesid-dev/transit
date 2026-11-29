@@ -308,7 +308,7 @@ test('Record sends the chosen period and reading filters for Stops and Corridors
 	await expect.poll(() => keys.map((key) => received.at(-1)?.get(key))).toEqual(filters);
 	expect(received.at(-1)?.get('from')).toBe('2026-11-18');
 	expect(received.at(-1)?.get('to')).toBe('2026-11-21');
-	await page.getByRole('radio', { name: 'Corridors' }).click();
+	await page.getByRole('radio', { name: 'Schedule delay' }).click();
 	await expect.poll(() => received.at(-1)?.get('layer')).toBe('corridors');
 	await expect.poll(() => keys.map((key) => received.at(-1)?.get(key))).toEqual(filters);
 	await page.locator('[data-map-filter-trigger]').click();

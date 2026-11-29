@@ -27,6 +27,7 @@ export function createMapRuntime(options: {
 	selection: Pick<MapSelectionSession, 'selected' | 'hovered' | 'setHovered'>;
 	readFeed: () => MapRuntimeFeed;
 	onpick: (selection: MapSelection) => void;
+	onhoverpoint?: (point: { x: number; y: number } | null) => void;
 }) {
 	let map = $state.raw<MapLibreMap | null>(null);
 	let vehicleMotion = $state<VehicleMotionController | null>(null);
@@ -131,10 +132,15 @@ export function createMapRuntime(options: {
 						if (options.selection.setHovered(next)) {
 							m.getCanvas().style.cursor = next ? 'pointer' : '';
 						}
+						options.onhoverpoint?.(next ? { x: event.point.x, y: event.point.y } : null);
 					},
 					mouseleave: () => {
-						options.selection.setHovered(null);
-						m.getCanvas().style.cursor = '';
+						if (options.selection.setHovered(null)) m.getCanvas().style.cursor = '';
+						options.onhoverpoint?.(null);
+					},
+					movestart: () => {
+						if (options.selection.setHovered(null)) m.getCanvas().style.cursor = '';
+						options.onhoverpoint?.(null);
 					},
 					webglcontextrestored: () => {
 						if (map !== m) return;

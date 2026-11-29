@@ -6,16 +6,28 @@ export const MAP_TIME_BANDS = [
 	{ id: 'evening', from: 19, to: 24, en: 'Evening', fr: 'Soirée' },
 ] as const;
 
+export const MAP_DAY_TYPES = [
+	{ id: 'weekday', en: 'Weekdays', fr: 'Jours de semaine' },
+	{ id: 'saturday', en: 'Saturday', fr: 'Samedi' },
+	{ id: 'sunday', en: 'Sunday', fr: 'Dimanche' },
+] as const;
+
 export type MapTimeBand = (typeof MAP_TIME_BANDS)[number]['id'];
 export type MapTimeChoice = MapTimeBand | `${number}-${number}`;
+export type MapDayType = (typeof MAP_DAY_TYPES)[number]['id'];
 
 export interface MapReadingFilters {
 	readonly vehicleType?: number;
 	readonly timeOfDay?: MapTimeChoice;
+	readonly dayType?: MapDayType;
 	readonly direction?: 0 | 1;
 }
 
-export const MAP_READING_KEYS = ['vehicleType', 'timeOfDay', 'mapDirection'] as const;
+export const MAP_READING_KEYS = ['vehicleType', 'timeOfDay', 'dayType', 'mapDirection'] as const;
+
+export function readMapDayType(value: string | null): MapDayType | undefined {
+	return MAP_DAY_TYPES.find((item) => item.id === value)?.id;
+}
 
 export function readMapVehicleType(value: string | null): number | undefined {
 	if (value === null || !/^\d{1,4}$/u.test(value)) return undefined;
@@ -47,6 +59,7 @@ export function hasMapReadingFilters(filters?: MapReadingFilters): boolean {
 	return (
 		filters?.vehicleType !== undefined ||
 		filters?.timeOfDay !== undefined ||
+		filters?.dayType !== undefined ||
 		filters?.direction !== undefined
 	);
 }
@@ -58,15 +71,17 @@ export function readMapReadingFilters(params: URLSearchParams): MapReadingFilter
 	const [from, to] = value?.split('-') ?? [];
 	const hours = from && to && `${from}-${to}` === value ? readMapHours(from, to) : undefined;
 	const timeOfDay = band?.id ?? (hours ? (`${hours[0]}-${hours[1]}` as const) : undefined);
+	const dayType = readMapDayType(params.get('dayType'));
 	const rawDirection = params.get('mapDirection');
 	const direction = rawDirection === '0' ? 0 : rawDirection === '1' ? 1 : undefined;
-	const filters: MapReadingFilters = { vehicleType, timeOfDay, direction };
+	const filters: MapReadingFilters = { vehicleType, timeOfDay, dayType, direction };
 	return hasMapReadingFilters(filters) ? filters : undefined;
 }
 
 export function writeMapReadingFilters(params: URLSearchParams, filters?: MapReadingFilters): void {
 	if (filters?.vehicleType !== undefined) params.set('vehicleType', String(filters.vehicleType));
 	if (filters?.timeOfDay !== undefined) params.set('timeOfDay', filters.timeOfDay);
+	if (filters?.dayType !== undefined) params.set('dayType', filters.dayType);
 	if (filters?.direction !== undefined) params.set('mapDirection', String(filters.direction));
 }
 import type { Vehicle } from '#lib/v1/schemas/vehicles.ts';
@@ -80,6 +95,9 @@ export function matchMapVehicleReading(
 	const localHour = range
 		? new Intl.DateTimeFormat('en', { hour: 'numeric', hourCycle: 'h23', timeZone })
 		: undefined;
+	const localWeekday = filters.dayType
+		? new Intl.DateTimeFormat('en', { weekday: 'short', timeZone })
+		: undefined;
 	return (vehicle) => {
 		if (
 			filters.vehicleType !== undefined &&
@@ -87,9 +105,15 @@ export function matchMapVehicleReading(
 		)
 			return false;
 		if (filters.direction !== undefined && vehicle.direction_id !== filters.direction) return false;
-		if (!range || !localHour) return true;
+		if (!range && !localWeekday) return true;
 		const time = Date.parse(vehicle.reported_utc ?? vehicle.updated_utc);
 		if (!Number.isFinite(time)) return false;
+		if (localWeekday && filters.dayType) {
+			const day = localWeekday.format(time);
+			const kind: MapDayType = day === 'Sat' ? 'saturday' : day === 'Sun' ? 'sunday' : 'weekday';
+			if (kind !== filters.dayType) return false;
+		}
+		if (!range || !localHour) return true;
 		const hour = Number(localHour.format(time));
 		const [from, to] = range;
 		return from < to ? hour >= from && hour < to : hour >= from || hour < to;

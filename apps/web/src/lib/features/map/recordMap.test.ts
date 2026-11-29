@@ -17,6 +17,7 @@ import {
 	recordPeekReading,
 	recordStops,
 	recordUnderlay,
+	slicePathFraction,
 	type RecordMark,
 } from './recordMap';
 
@@ -353,4 +354,126 @@ it('draws small stops without a ring under zoom 11 and full circles from zoom 12
 		true,
 	);
 	expect(Math.max(...recordStopRadii.overview)).toBeLessThanOrEqual(3);
+});
+
+it('maps stretch_time_lost and stretch_clear_run_speed pieces along a sliced street path', () => {
+	const raw = {
+		measure: 'stretch_time_lost' as const,
+		minimum_sample: 20,
+		from_stop: ['A', 'A', 'B'],
+		to_stop: ['B', 'B', 'C'],
+		pieces: [2, 2, 1],
+		piece: [1, 2, 1],
+		length_m: [100, 100, 150],
+		from_lat: [45.5, 45.5, 45.5],
+		from_lon: [-73.6, -73.595, -73.59],
+		to_lat: [45.5, 45.5, 45.5],
+		to_lon: [-73.595, -73.59, -73.58],
+		passes: [42, 35, 8],
+		clear_run_seconds: [9, 10, null],
+		median_seconds: [18, 22, null],
+		time_lost_seconds: [9, 12, null],
+		total_time_lost_seconds: [378, 420, null],
+		clear_run_speed_kmh: [36, 30, null],
+		value: [9, 12, null],
+		state: ['measured', 'measured', 'too_few_to_judge'] as const,
+		evidence,
+	};
+	const paths = indexCorridorPaths({
+		date: '2026-11-21',
+		paths: [
+			[
+				'24',
+				0,
+				'A',
+				'B',
+				[
+					[-73.6, 45.5],
+					[-73.595, 45.5],
+					[-73.59, 45.5],
+				],
+			],
+		],
+	});
+	const marks = recordLayerMarks(stops, recordLayerAnswer.parse(raw), undefined, paths, {
+		line: '24',
+		direction: '0',
+	});
+	expect(marks).toHaveLength(3);
+	expect(marks[0]).toMatchObject({
+		id: '["A","B",2,1]',
+		name: 'Alpha → Bravo',
+		line: '24',
+		direction: 0,
+		value: 9,
+		sample: 42,
+		clearRunSeconds: 9,
+		medianSeconds: 18,
+		timeLostSeconds: 9,
+		totalTimeLostSeconds: 378,
+		clearRunSpeedKmh: 36,
+		typicalSpeedKmh: 20,
+		lengthM: 100,
+		piece: 1,
+		pieces: 2,
+	});
+	expect(marks[0]?.geometry.coordinates).toEqual([
+		[-73.6, 45.5],
+		[-73.595, 45.5],
+	]);
+	expect(marks[1]?.geometry.coordinates).toEqual([
+		[-73.595, 45.5],
+		[-73.59, 45.5],
+	]);
+	expect(marks[2]?.geometry.coordinates).toEqual([
+		[-73.59, 45.5],
+		[-73.58, 45.5],
+	]);
+	expect(marks[2]?.state).toBe(1);
+	expect(marks[2]?.readingState).toBe('too_few_to_judge');
+	expect(
+		slicePathFraction(
+			[
+				[0, 0],
+				[10, 0],
+			],
+			0.25,
+			0.75,
+		),
+	).toEqual([
+		[2.5, 0],
+		[7.5, 0],
+	]);
+});
+
+it('scores lower speeds as worse steps, ranks slowest bottlenecks first, and formats speed peek', () => {
+	expect([8, 12, 17.9, 18, 25, 35, 45].map((kmh) => recordRampStep(3, kmh, 'speed'))).toEqual([
+		4, 3, 3, 2, 1, 0, 0,
+	]);
+	expect(recordRampStep(1, null, 'speed')).toBeNull();
+	const marks = Array.from(
+		{ length: 305 },
+		(_, index): RecordMark => ({
+			id: String(index),
+			name: String(index),
+			value: 5 + index * 0.2,
+			sample: 30,
+			state: 3,
+			geometry: {
+				type: 'LineString',
+				coordinates: [
+					[-73.6, 45.5],
+					[-73.59, 45.5],
+				],
+			},
+		}),
+	);
+	const slowest = overviewCorridors(marks, true);
+	expect(slowest).toHaveLength(300);
+	expect(slowest[0]?.id).toBe('0');
+	expect(slowest.at(-1)?.id).toBe('299');
+	expect(recordPeekReading('speed', '11\u00a0km/h', 'en')).toBe('Slowest in view: 11\u00a0km/h');
+	expect(recordPeekReading('speed', '11\u00a0km/h', 'fr')).toBe(
+		'Plus lent en vue\u00a0: 11\u00a0km/h',
+	);
 });

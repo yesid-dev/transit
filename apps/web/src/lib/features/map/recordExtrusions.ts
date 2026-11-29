@@ -29,6 +29,10 @@ const EARTH_CIRCUMFERENCE_METRES = 40_075_017;
 const HALF_WIDTH_METRES = 5.5;
 // Keep two-way readings side by side even where GTFS uses the same centre line.
 const DIRECTION_OFFSET_METRES = 6;
+// Crisp 8-sided prism radius for 3D stop and extra-wait columns.
+const POINT_RADIUS_METRES = 20;
+const OCTAGON_MAJOR = Math.cos(Math.PI / 8);
+const OCTAGON_MINOR = Math.sin(Math.PI / 8);
 // Clamp acute bends and bevel sharper corners so turns never splay wide triangles.
 const MAX_MITER = 1.35;
 const MIN_MITER_COS = 1 / MAX_MITER;
@@ -36,6 +40,10 @@ const MIN_MITER_COS = 1 / MAX_MITER;
 const DEAD_END_TAPER_FRACTION = 0.16;
 const DEAD_END_TIP_SCALE = 0.25;
 const radians = Math.PI / 180;
+
+export function speedExtrusionHeight(speedKmh: number): number {
+	return Math.max(4, (45 - speedKmh) * 4);
+}
 
 function mercator([longitude, latitude]: Point): Point {
 	const y = Math.log(Math.tan(Math.PI / 4 + (latitude * radians) / 2));
@@ -75,8 +83,8 @@ function crossSection(point: Point, height: number, before: Point, after: Point)
 	};
 }
 
-function stopKey(stop: string, [x, y]: Point) {
-	return `${stop}:${x.toFixed(9)}:${y.toFixed(9)}`;
+function endpointKey([x, y]: Point) {
+	return `${x.toFixed(8)}:${y.toFixed(8)}`;
 }
 
 function continuation(before: Corridor, after: Corridor): boolean {
@@ -92,12 +100,16 @@ function smooth(a: number, b: number, t: number): number {
 }
 
 // Each measurement anchors the middle of its own GTFS section. Compatible pairs share a
-// cross-section at the stop; multi-branch arterial stops blend to a shared junction elevation;
-// unconnected dead-end caps taper smoothly instead of dropping off a vertical cliff.
-export function corridorProfiles(marks: readonly RecordMark[]): CorridorProfile[] {
+// cross-section at the stop or piece boundary; multi-branch arterial stops blend to a shared
+// junction elevation; unconnected dead-end caps taper smoothly instead of dropping off a cliff.
+export function corridorProfiles(
+	marks: readonly RecordMark[],
+	options?: { heightValue?: (mark: RecordMark) => number },
+): CorridorProfile[] {
 	const corridors: Corridor[] = [];
 	const starts = new Map<string, Corridor[]>();
 	const ends = new Map<string, Corridor[]>();
+	const heightOf = options?.heightValue ?? ((mark: RecordMark) => Math.max(0, mark.value!));
 	for (const mark of marks) {
 		const { id, fromStop: from, toStop: to, direction, geometry } = mark;
 		if (
@@ -114,19 +126,21 @@ export function corridorProfiles(marks: readonly RecordMark[]): CorridorProfile[
 			.filter(([x, y], i, path) => i === 0 || x !== path[i - 1]![0] || y !== path[i - 1]![1])
 			.map(mercator);
 		if (points.length < 2) continue;
+		const rawHeight = heightOf(mark);
+		if (!Number.isFinite(rawHeight)) continue;
 		const corridor = {
 			id,
 			from,
 			to,
 			direction,
 			lines: mark.lines,
-			value: Math.max(0, mark.value),
+			value: Math.max(0, rawHeight),
 			points,
 		};
 		corridors.push(corridor);
 		for (const [index, key] of [
-			[starts, stopKey(from, points[0]!)],
-			[ends, stopKey(to, points.at(-1)!)],
+			[starts, endpointKey(points[0]!)],
+			[ends, endpointKey(points.at(-1)!)],
 		] as const) {
 			const existing = index.get(key);
 			if (existing) existing.push(corridor);
@@ -248,6 +262,45 @@ export function corridorProfiles(marks: readonly RecordMark[]): CorridorProfile[
 			}
 		}
 		profiles.push({ id, stations, startJoined: Boolean(from), endJoined: Boolean(to) });
+	}
+	return profiles;
+}
+
+/**
+ * Build a crisp 8-sided 3D prism around each measured stop or extra-wait point.
+ * Four parallel cross-sections form all 8 walls and a closed octagonal roof in the corridor mesh.
+ */
+export function pointProfiles(
+	marks: readonly RecordMark[],
+	kind: 'stops' | 'waits',
+): CorridorProfile[] {
+	const profiles: CorridorProfile[] = [];
+	for (const mark of marks) {
+		if (
+			mark.geometry.type !== 'Point' ||
+			mark.state !== 3 ||
+			mark.value == null ||
+			!Number.isFinite(mark.value)
+		)
+			continue;
+		const height = kind === 'stops' ? Math.max(0, mark.value) * 0.48 : Math.max(0, mark.value);
+		if (height <= 0) continue;
+		const [cx, cy] = mercator(mark.geometry.coordinates);
+		const metres = Math.cosh(Math.PI * (1 - 2 * cy)) / EARTH_CIRCUMFERENCE_METRES;
+		const radius = POINT_RADIUS_METRES * metres;
+		const major = radius * OCTAGON_MAJOR;
+		const minor = radius * OCTAGON_MINOR;
+		profiles.push({
+			id: mark.id,
+			stations: [
+				{ left: [cx - minor, cy - major], right: [cx + minor, cy - major], height },
+				{ left: [cx - major, cy - minor], right: [cx + major, cy - minor], height },
+				{ left: [cx - major, cy + minor], right: [cx + major, cy + minor], height },
+				{ left: [cx - minor, cy + major], right: [cx + minor, cy + major], height },
+			],
+			startJoined: false,
+			endJoined: false,
+		});
 	}
 	return profiles;
 }

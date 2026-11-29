@@ -31,7 +31,13 @@
 	const absenceContext = readLiveAbsenceContext();
 	const t = $derived(MAP_SELECTION_DETAIL_COPY[locale]);
 	const kindLabel = $derived(
-		peek.kind === 'vehicle' ? t.vehicle : peek.kind === 'route' ? t.route : t.stop,
+		peek.kind === 'record'
+			? peek.kindLabel
+			: peek.kind === 'vehicle'
+				? t.vehicle
+				: peek.kind === 'route'
+					? t.route
+					: t.stop,
 	);
 	const title = $derived(
 		peek.kind === 'stop' && peek.nameAbsent ? stopNameFallback(peek.id, locale) : peek.title,
@@ -56,7 +62,32 @@
 		<h2 class="peek-title">{title}</h2>
 	</header>
 
-	{#if peek.kind === 'vehicle'}
+	{#if peek.kind === 'record'}
+		{#if peek.lineCode || peek.subtitle}
+			<p class="peek-lede" data-slot="peek-lede">
+				{#if peek.lineCode}
+					<Badge variant="tag" size="xs" class="peek-route-tag">{peek.lineCode}</Badge>
+				{/if}
+				{#if peek.subtitle}
+					<span class="peek-lede-item">{peek.subtitle}</span>
+				{/if}
+			</p>
+		{/if}
+		<Separator decorative />
+		<dl class="peek-facts">
+			{#each peek.facts as fact (fact.label)}
+				<div>
+					<dt>{fact.label}</dt>
+					<dd class="map-peek-status">
+						<span class:peek-data={fact.mono}>{fact.value}</span>
+						{#if fact.detail}
+							<span class="map-peek-delay">{fact.detail}</span>
+						{/if}
+					</dd>
+				</div>
+			{/each}
+		</dl>
+	{:else if peek.kind === 'vehicle'}
 		<p class="peek-lede" data-slot="peek-lede">
 			{#if peek.route}
 				<Badge variant="tag" size="xs" class="peek-route-tag">{t.route} {line(peek.route.id)}</Badge
