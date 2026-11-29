@@ -22,6 +22,7 @@ test('groups the same trend at 21 days and keeps the chart height', async ({ pag
 	const href = '/?provider=stm&frameMode=record&recordFrom=2026-11-01&recordTo=';
 	const grouping = page.getByRole('radiogroup', { name: 'Trend grouping' });
 	await page.goto(href + '2026-11-21');
+	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
 	await expect(grouping.getByRole('radio')).toHaveCount(2);
 
 	const chart = page.locator('#overview-record-trend');

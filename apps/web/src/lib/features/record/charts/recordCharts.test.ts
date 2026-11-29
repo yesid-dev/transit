@@ -130,22 +130,22 @@ it('carries timing points from evidence.timepoint and schedule metadata with an 
 		true,
 		false,
 	]);
-	expect(ladder.table.columns.detail).toBe('Timing point');
+	expect(ladder.table.columns.detail).toBeUndefined();
 	expect(ladder.table.rows.map(({ detail }) => detail)).toEqual([
 		'Scheduled timing point',
-		'',
+		undefined,
 		'Scheduled timing point',
 		'Scheduled timing point',
-		'',
+		undefined,
 	]);
 
 	const frLadder = stopLadderChart(data, 'Arrêts', 'fr', (name) => ({
 		name,
 		timingPoint: name === '2' || name === '3' || name === '4',
 	}));
-	expect(frLadder.table.columns.detail).toBe('Point de régulation');
+	expect(frLadder.table.columns.detail).toBeUndefined();
 	expect(frLadder.table.rows[0]?.detail).toBe('Point de régulation prévu à l’horaire');
-	expect(frLadder.table.rows[1]?.detail).toBe('');
+	expect(frLadder.table.rows[1]?.detail).toBeUndefined();
 });
 
 describe('record charts', () => {

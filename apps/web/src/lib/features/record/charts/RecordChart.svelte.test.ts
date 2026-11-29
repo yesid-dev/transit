@@ -109,4 +109,76 @@ describe('RecordChart trend grouping', () => {
 			'false',
 		);
 	});
+
+	it('places timing-point labels on the stop row header and keeps delay cells numeric', () => {
+		const stops: RecordSeries = {
+			state: 'measured',
+			state_text: { en: 'Measured', fr: 'Mesuré' },
+			coverage_note: null,
+			evidence: {
+				start_date: '2026-11-08',
+				end_date: '2026-11-14',
+				days_measured: ['2026-11-08'],
+				days_included: ['2026-11-08'],
+				days_not_measured: [],
+				method_version: 'punctuality-v2',
+				cleaning_versions: [6],
+				query_ms: 4,
+			},
+			cells: [
+				{
+					key: { stop: 'S1', stop_sequence: 1 },
+					state: 'measured',
+					state_text: { en: 'Measured', fr: 'Mesuré' },
+					value: { median_delay: 37.5 },
+					evidence: {
+						counts: { classified: 100 },
+						days_included: ['2026-11-08'],
+						timepoint: true,
+					},
+				},
+				{
+					key: { stop: 'S2', stop_sequence: 2 },
+					state: 'measured',
+					state_text: { en: 'Measured', fr: 'Mesuré' },
+					value: { median_delay: 337.5 },
+					evidence: {
+						counts: { classified: 100 },
+						days_included: ['2026-11-08'],
+						timepoint: false,
+					},
+				},
+			],
+		};
+		const view = render(RecordChart, {
+			props: {
+				id: 'ladder-table',
+				title: 'Delay along the line',
+				locale: 'en',
+				table: true,
+				input: {
+					kind: 'ladder',
+					answer: stops,
+					stop: (id) => ({ name: id === 'S1' ? 'First stop' : 'Second stop' }),
+				},
+			},
+		});
+
+		const tables = [...view.container.querySelectorAll('table')];
+		const desktopHeaders = [...tables[0]!.querySelectorAll('tbody th[scope="row"]')].map((cell) =>
+			cell.textContent?.replace(/\s+/g, ' ').trim(),
+		);
+		const delayCells = [...tables[0]!.querySelectorAll('tbody td')].map((cell) =>
+			cell.textContent?.trim(),
+		);
+		const phoneRows = [...tables[1]!.querySelectorAll('tbody th[scope="row"]')].map((cell) =>
+			cell.textContent?.replace(/\s+/g, ' ').trim(),
+		);
+		expect(desktopHeaders).toEqual(['First stop Scheduled timing point', 'Second stop']);
+		expect(delayCells).toEqual(['0.5 min late', '5.5 min late']);
+		expect(phoneRows).toEqual([
+			'First stop 0.5 min late Scheduled timing point',
+			'Second stop 5.5 min late',
+		]);
+	});
 });

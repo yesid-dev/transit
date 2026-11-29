@@ -3,6 +3,7 @@
 	/** `phone` replaces the generic phone row (first value, then the others as one sentence). */
 	export type LineReadingRow = {
 		label: string;
+		detail?: string;
 		href?: string | null;
 		values: Reading[];
 		phone?: { value: string; line: string | null };
@@ -59,6 +60,7 @@
 		const first = row.values[0];
 		return rowSentence(
 			[
+				row.detail,
 				typeof first === 'object' && first.detail,
 				...row.values
 					.slice(1)

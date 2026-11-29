@@ -178,10 +178,9 @@
 			headers={[reading.props.columns.stop, reading.props.columns.value]}
 			rows={reading.props.stops.map((stop) => ({
 				label: stop.name,
+				detail: stop.timingPoint ? timingPoint : undefined,
 				href: stop.href,
-				values: [
-					stop.timingPoint ? { value: stop.valueLabel, detail: timingPoint } : stop.valueLabel,
-				],
+				values: [stop.valueLabel],
 			}))}
 		/>
 	{:else if reading.props.stops.length > short.length && !showAll}

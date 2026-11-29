@@ -123,9 +123,13 @@
 			text: tooFewHours(total, input.answer.evidence.days_included.length, minimum, locale),
 		};
 	});
-	// The count stays in its own column, not under the name.
+	// A count stays in its own column; a stop-ladder detail belongs on the stop's row header.
 	const tableRows = $derived(
-		reading.table.rows.map(({ detail, ...row }) => ({ ...row, count: detail })),
+		reading.table.rows.map(({ detail, ...row }) => ({
+			...row,
+			detail: reading.kind === 'ladder' ? detail : undefined,
+			count: reading.kind === 'ladder' ? undefined : detail,
+		})),
 	);
 	type Row = (typeof tableRows)[number];
 	const columns = $derived<DataTableColumn<Row>[]>([
@@ -135,7 +139,7 @@
 					{
 						key: 'detail',
 						header: reading.table.columns.detail,
-						numeric: reading.kind !== 'ladder',
+						numeric: true,
 						cell: detail,
 					},
 				]
@@ -172,7 +176,7 @@
 			pageSize={reading.table.pageSize && reading.table.rows.length > reading.table.pageSize
 				? reading.table.pageSize
 				: undefined}
-			phone={{ line: (row) => row.count ?? null }}
+			phone={{ line: (row) => row.count ?? row.detail ?? null }}
 		/>
 	{:else if reading.kind === 'bands'}
 		<RecordBandBar {...reading.props}>
