@@ -37,6 +37,8 @@
 		recordPickerDateLimit,
 		RECORD_START,
 		type FrameClock,
+		type FrameDayType,
+		type FrameTimeBand,
 		type FrameMode,
 		type Preset,
 	} from '#lib/site/frameState.ts';
@@ -60,6 +62,7 @@
 	} = $props();
 
 	const uid = $props.id();
+	const datesPanelId = `${uid}-dates`;
 	const copy = $derived(frameCopy[locale]);
 	const { today, recordThrough } = $derived(clock);
 	const dateLimit = $derived(recordPickerDateLimit(clock));
@@ -92,6 +95,19 @@
 			disabled: !presetPeriod(key, clock),
 		})),
 	);
+	const dayOptions = $derived([
+		{ key: '' as const, label: copy.dayTypes.all },
+		{ key: 'weekday' as const, label: copy.dayTypes.weekday },
+		{ key: 'weekend' as const, label: copy.dayTypes.weekend },
+	]);
+	const timeOptions = $derived([
+		{ key: '' as const, label: copy.timeBands.all },
+		{ key: 'morning' as const, label: copy.timeBands.morning },
+		{ key: 'midday' as const, label: copy.timeBands.midday },
+		{ key: 'afternoon' as const, label: copy.timeBands.afternoon },
+		{ key: 'evening' as const, label: copy.timeBands.evening },
+		{ key: 'overnight' as const, label: copy.timeBands.overnight },
+	]);
 	let open = $state(false);
 	let tooLong = $state(false);
 	const windowLayout = actionSheetLayout();
@@ -130,7 +146,7 @@
 
 	function selectPeriod(period: NonNullable<typeof frame.period>) {
 		void navigate(
-			frameHref(url, { ...frame, period }),
+			frameHref(url, { mode: frame.mode, period }),
 			!frame.map && (!frame.usesFrameRecord || frame.mode === 'live'),
 		);
 	}
@@ -141,6 +157,16 @@
 		if (period) selectPeriod(period);
 	}
 
+	function selectDayType(day_type: FrameDayType | '') {
+		if ((frame.day_type ?? '') === day_type) return;
+		void navigate(frameHref(url, { mode: frame.mode, period: frame.period, day_type }), false);
+	}
+
+	function selectTimeBand(time_band: FrameTimeBand | '') {
+		if ((frame.time_band ?? '') === time_band) return;
+		void navigate(frameHref(url, { mode: frame.mode, period: frame.period, time_band }), false);
+	}
+
 	function applyDates({ start, end }: { start: string; end: string }) {
 		const period = { from: start, to: end, preset: null };
 		tooLong = periodError(period, dateLimit, start) === 'tooLong';
@@ -149,6 +175,28 @@
 		selectPeriod(period);
 	}
 </script>
+
+{#snippet datePicker()}
+	<DateRangePicker
+		presets={[]}
+		value={{ start: frame.period?.from ?? '', end: frame.period?.to ?? '' }}
+		min={start}
+		max={dateLimit}
+		labels={{
+			legend: copy.custom,
+			presets: copy.period,
+			custom: copy.custom,
+			start: copy.from,
+			end: copy.to,
+			apply: copy.apply,
+			missing: copy.missing,
+			bounds: dateBounds,
+			order: copy.order,
+		}}
+		onValueChange={applyDates}
+	/>
+	{#if tooLong}<p role="alert">{copy.tooLong(MAX_RECORD_DAYS)}</p>{/if}
+{/snippet}
 
 {#snippet viewContent()}
 	<SegmentedChoice
@@ -185,41 +233,23 @@
 			<span>{summary.dates} · {summary.duration}</span>
 		</p>
 	{/if}
-	<Sheet.Root
-		bind:open
-		onOpenChange={(value) => {
-			if (value) tooLong = false;
-		}}
-	>
-		<Sheet.Trigger {...windowLayout.trigger}>
-			{#snippet child({ props })}
-				<Button {...props} variant="outline" size="cta-sm" wrap class="min-h-11 max-w-full">
-					{copy.custom}
-				</Button>
-			{/snippet}
-		</Sheet.Trigger>
-		<Sheet.Content
-			side={windowLayout.side}
-			closeLabel={windowLayout.centered ? copy.closeDates : copy.close}
-			class={windowLayout.centered ? undefined : 'overflow-y-auto p-4'}
-			data-lenis-prevent
-			onOpenAutoFocus={(event) => windowLayout.focusTitle(event, datesTitle)}
+	{#if context.presentation === 'desktop'}
+		<Button
+			variant="outline"
+			size="cta-sm"
+			wrap
+			class="min-h-11 max-w-full"
+			aria-expanded={open}
+			aria-controls={datesPanelId}
+			onclick={() => {
+				open = !open;
+				if (open) tooLong = false;
+			}}
 		>
-			<Sheet.Header class={windowLayout.centered ? undefined : 'mx-auto w-full max-w-xl p-0 pr-8'}>
-				<Sheet.Title
-					bind:ref={datesTitle}
-					tabindex={windowLayout.centered ? -1 : undefined}
-					class={windowLayout.titleClass}
-				>
-					{copy.datesTitle}
-				</Sheet.Title>
-			</Sheet.Header>
-			<Sheet.Body
-				class={windowLayout.centered
-					? 'grid gap-4'
-					: 'mx-auto grid w-full max-w-xl gap-4 px-0 pr-8'}
-			>
-				<Sheet.Description>{copy.note(startLabel)}</Sheet.Description>
+			{copy.custom}
+		</Button>
+		{#if open}
+			<div id={datesPanelId} class="grid w-full min-w-0 gap-3 pt-1" data-slot="inline-date-range">
 				{#if extension}
 					<SegmentedChoice
 						options={presets}
@@ -232,39 +262,75 @@
 						variant="joined-grid"
 					/>
 				{/if}
-				<DateRangePicker
-					presets={[]}
-					value={{ start: frame.period?.from ?? '', end: frame.period?.to ?? '' }}
-					min={start}
-					max={dateLimit}
-					labels={{
-						legend: copy.custom,
-						presets: copy.period,
-						custom: copy.custom,
-						start: copy.from,
-						end: copy.to,
-						apply: copy.apply,
-						missing: copy.missing,
-						bounds: dateBounds,
-						order: copy.order,
-					}}
-					onValueChange={applyDates}
-				/>
-				{#if tooLong}<p role="alert">{copy.tooLong(MAX_RECORD_DAYS)}</p>{/if}
-			</Sheet.Body>
-			{#if windowLayout.centered}
-				<Sheet.Footer class="items-end">
-					<Sheet.Close>
-						{#snippet child({ props })}
-							<Button {...props} variant="outline" size="cta-sm" class="min-h-11">
-								{copy.closeDates}
-							</Button>
-						{/snippet}
-					</Sheet.Close>
-				</Sheet.Footer>
-			{/if}
-		</Sheet.Content>
-	</Sheet.Root>
+				{@render datePicker()}
+			</div>
+		{/if}
+	{:else}
+		<Sheet.Root
+			bind:open
+			onOpenChange={(value) => {
+				if (value) tooLong = false;
+			}}
+		>
+			<Sheet.Trigger {...windowLayout.trigger}>
+				{#snippet child({ props })}
+					<Button {...props} variant="outline" size="cta-sm" wrap class="min-h-11 max-w-full">
+						{copy.custom}
+					</Button>
+				{/snippet}
+			</Sheet.Trigger>
+			<Sheet.Content
+				side={windowLayout.side}
+				closeLabel={windowLayout.centered ? copy.closeDates : copy.close}
+				class={windowLayout.centered ? undefined : 'overflow-y-auto p-4'}
+				data-lenis-prevent
+				onOpenAutoFocus={(event) => windowLayout.focusTitle(event, datesTitle)}
+			>
+				<Sheet.Header
+					class={windowLayout.centered ? undefined : 'mx-auto w-full max-w-xl p-0 pr-8'}
+				>
+					<Sheet.Title
+						bind:ref={datesTitle}
+						tabindex={windowLayout.centered ? -1 : undefined}
+						class={windowLayout.titleClass}
+					>
+						{copy.datesTitle}
+					</Sheet.Title>
+				</Sheet.Header>
+				<Sheet.Body
+					class={windowLayout.centered
+						? 'grid gap-4'
+						: 'mx-auto grid w-full max-w-xl gap-4 px-0 pr-8'}
+				>
+					<Sheet.Description>{copy.note(startLabel)}</Sheet.Description>
+					{#if extension}
+						<SegmentedChoice
+							options={presets}
+							value={frame.period?.preset ?? ''}
+							label={copy.period}
+							onSelect={(key) => {
+								open = false;
+								selectPreset(key);
+							}}
+							variant="joined-grid"
+						/>
+					{/if}
+					{@render datePicker()}
+				</Sheet.Body>
+				{#if windowLayout.centered}
+					<Sheet.Footer class="items-end">
+						<Sheet.Close>
+							{#snippet child({ props })}
+								<Button {...props} variant="outline" size="cta-sm" class="min-h-11">
+									{copy.closeDates}
+								</Button>
+							{/snippet}
+						</Sheet.Close>
+					</Sheet.Footer>
+				{/if}
+			</Sheet.Content>
+		</Sheet.Root>
+	{/if}
 	{#if !extension}<p class="w-full text-sm text-muted-foreground">{copy.note(startLabel)}</p>{/if}
 {/snippet}
 
@@ -290,6 +356,28 @@
 		{#if frame.mode !== 'live'}
 			<ControlsRail label={copy.period} style={railCardStyle}>
 				{@render periodContent()}
+			</ControlsRail>
+		{/if}
+		{#if frame.showDayCut}
+			<ControlsRail label={copy.days} style={railCardStyle}>
+				<SegmentedChoice
+					options={dayOptions}
+					value={frame.day_type ?? ''}
+					label={copy.days}
+					onSelect={selectDayType}
+					variant="joined-grid"
+				/>
+			</ControlsRail>
+		{/if}
+		{#if frame.showHourCut}
+			<ControlsRail label={copy.timeOfDay} style={railCardStyle}>
+				<SegmentedChoice
+					options={timeOptions}
+					value={frame.time_band ?? ''}
+					label={copy.timeOfDay}
+					onSelect={selectTimeBand}
+					variant="joined-grid"
+				/>
 			</ControlsRail>
 		{/if}
 	{/if}

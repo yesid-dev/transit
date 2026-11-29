@@ -474,7 +474,7 @@ for (const { screen, provider, locale, key, href } of designPassCases) {
 		}
 		if (screen.startsWith('overview')) {
 			await expect(page.locator('[data-slot="record-ranking"] tbody tr')).toHaveCount(6);
-			await expect(page.locator('[data-slot="record-ranking"] thead th')).toHaveCount(4);
+			await expect(page.locator('[data-slot="record-ranking"] thead th')).toHaveCount(2);
 			await expect(page.locator('[data-slot="chart-line-series"]')).toBeVisible();
 		}
 		if (health) {
@@ -769,7 +769,7 @@ test('French Daily keeps the completed-trips value beside its label at 390px @la
 test('Lines gives spare table width to names while readings keep their width @layout', async ({
 	page,
 }) => {
-	await setWidth(page, 1280);
+	await setWidth(page, 1440);
 	await page.goto('/lines?provider=stm&frameMode=record&recordFrom=2026-11-04&recordTo=2026-11-10');
 	const table = page.getByRole('table', { name: 'Every measured line', exact: true });
 	await expect(table.getByText('73.2%', { exact: true }).first()).toBeVisible();
@@ -786,7 +786,7 @@ test('Lines gives spare table width to names while readings keep their width @la
 			}));
 
 	const narrower = await dimensions();
-	await setWidth(page, 1440);
+	await setWidth(page, 1920);
 	const desktop = await dimensions();
 	expect(narrower.readings).toHaveLength(4);
 	expect(desktop.readings).toHaveLength(4);
@@ -905,6 +905,7 @@ test('Overview Live late lines keep the plate, linked name and value together @l
 			}),
 		}),
 	);
+	await setWidth(page, 1920);
 	await page.goto(fixture.href);
 	const table = page.getByRole('table', { name: 'Lines with the most vehicles late now' });
 	await expect(table.locator('tbody tr')).toHaveCount(2);

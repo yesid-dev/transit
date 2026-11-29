@@ -15,15 +15,21 @@ export function readLinesRecord(scope: EnginePeriod, only?: ReadonlySet<string>)
 }
 
 export function loadLinesRecord(url: URL, city: string, request: Request, clock: FrameClock) {
-	const period = parseAnswerFrameState(url.searchParams, clock).period;
+	const { period, day_type, time_band } = parseAnswerFrameState(url.searchParams, clock);
 	const visitorIp = request.headers.get('cf-connecting-ip');
 	if (!period) return null;
-	const { punctuality, trips } = readLinesRecord({ ...period, city, visitorIp });
+	const { punctuality, trips } = readLinesRecord({
+		...period,
+		city,
+		visitorIp,
+		day_type,
+		time_band,
+	});
 	return { period, city, punctuality: punctuality!, trips: trips! };
 }
 
 export function loadStopsRecord(url: URL, city: string, request: Request, clock: FrameClock) {
-	const period = parseAnswerFrameState(url.searchParams, clock).period;
+	const { period, day_type, time_band } = parseAnswerFrameState(url.searchParams, clock);
 	const visitorIp = request.headers.get('cf-connecting-ip');
 	return period
 		? {
@@ -31,7 +37,7 @@ export function loadStopsRecord(url: URL, city: string, request: Request, clock:
 				city,
 				punctuality: getFinderSeries(
 					finderQuestions.stops.punctuality,
-					{ ...period, city, visitorIp },
+					{ ...period, city, visitorIp, day_type, time_band },
 					request.signal,
 				),
 			}

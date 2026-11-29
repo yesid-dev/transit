@@ -254,3 +254,41 @@ it('opens the Daily report on one day, never a week', () => {
 	});
 	expect(dailyReportPeriod(null, clock(RECORD_START))).toBeNull();
 });
+
+it('parses, carries, and updates day_type and time_band cuts across frame URLs', () => {
+	const current = clock(today);
+	expect(
+		parseFrameState(new URLSearchParams({ day_type: 'weekend', time_band: 'morning' }), current),
+	).toMatchObject({ day_type: 'weekend', time_band: 'morning' });
+	// Accepts legacy time or hour range aliases and normalizes to time_band.
+	expect(
+		parseFrameState(new URLSearchParams({ day_type: 'weekday', hour: '06-09' }), current),
+	).toMatchObject({ day_type: 'weekday', time_band: 'morning' });
+	expect(parseFrameState(new URLSearchParams({ time: 'evening' }), current)).toMatchObject({
+		time_band: 'evening',
+	});
+
+	const source = url('/lines?frameMode=record&day_type=weekday&time_band=afternoon');
+	expect(carryFrameState('/lines/24', source)).toBe(
+		'/lines/24?frameMode=record&day_type=weekday&time_band=afternoon',
+	);
+
+	// Changing period preserves existing day_type and time_band cuts.
+	const period = presetPeriod('28-days', current);
+	const kept = url(frameHref(source, { mode: 'record', period }));
+	expect(kept.searchParams.get('day_type')).toBe('weekday');
+	expect(kept.searchParams.get('time_band')).toBe('afternoon');
+
+	// Explicitly clearing day_type or time_band removes them (and any time alias).
+	const cleared = url(
+		frameHref(url('/lines?day_type=weekday&time=evening&time_band=evening'), {
+			mode: 'record',
+			period,
+			day_type: '',
+			time_band: '',
+		}),
+	);
+	expect(cleared.searchParams.has('day_type')).toBe(false);
+	expect(cleared.searchParams.has('time_band')).toBe(false);
+	expect(cleared.searchParams.has('time')).toBe(false);
+});

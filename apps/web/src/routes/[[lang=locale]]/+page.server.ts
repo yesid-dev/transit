@@ -9,7 +9,10 @@ import { readyAnswers } from '#lib/server/readyAnswers.ts';
 
 export const load: PageServerLoad = async ({ url, parent, request, locals }) => {
 	const { providerId: city, provider, lang, schedule } = await parent();
-	const { mode, period } = parseAnswerFrameState(url.searchParams, frameClock(provider));
+	const { mode, period, day_type, time_band } = parseAnswerFrameState(
+		url.searchParams,
+		frameClock(provider),
+	);
 	if (!period) return { mode, record: null };
 
 	const visitorIp = request.headers.get('cf-connecting-ip');
@@ -18,9 +21,10 @@ export const load: PageServerLoad = async ({ url, parent, request, locals }) => 
 		locals.overviewSchedule === undefined && provider
 			? getScheduleEdition(city, visitorIp)
 			: (locals.overviewSchedule ?? null);
-	const readings = readOverviewRecord({ ...period, city, visitorIp }, edition) as Complete<
-		ReturnType<typeof readOverviewRecord>
-	>;
+	const readings = readOverviewRecord(
+		{ ...period, city, visitorIp, day_type, time_band },
+		edition,
+	) as Complete<ReturnType<typeof readOverviewRecord>>;
 	return readyAnswers({
 		mode,
 		record: {

@@ -180,4 +180,32 @@ describe('frame control state', () => {
 			expect(frameControlsState(url, lateClock).afterRecord).toBeNull();
 		},
 	);
+
+	it.each([
+		['/', true, true, true],
+		['/network?frameMode=record', true, true, true],
+		['/lines', true, true, true],
+		['/lines/24?frameMode=record', true, true, true],
+		['/stops', true, true, true],
+		['/stop/S1?frameMode=record', true, true, true],
+		['/rankings', true, true, true],
+		['/vehicles?frameMode=record', true, true, false],
+		['/vehicle/40061?frameMode=record', true, true, false],
+		['/alerts?frameMode=record', true, false, false],
+		['/status?frameMode=record', true, false, false],
+		['/departure/24:0:08:00:00', true, false, false],
+		['/?frameMode=live', true, false, false],
+		['/map?frameMode=record&mapLayer=stops', false, false, false],
+		['/receipt', false, false, false],
+		['/download', false, false, false],
+		['/metrics', false, false, false],
+		['/roadmap', false, false, false],
+		['/search?q=24', false, false, false],
+		['/privacy', false, false, false],
+	] as const)(
+		'computes about rail and cut controls for %s',
+		(href, usesAboutRail, showDayCut, showHourCut) => {
+			expect(state(href)).toMatchObject({ usesAboutRail, showDayCut, showHourCut });
+		},
+	);
 });

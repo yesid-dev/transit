@@ -2,6 +2,7 @@ import type { RecoveryScreen } from '#lib/features/record/recordReadings.ts';
 import { rankingPath } from '#lib/features/rankings/rankingSelection.ts';
 import { fleetView, projectFleetAnswer } from '#lib/features/vehicles/vehicleFleet.ts';
 import type { Locale } from '#lib/i18n/index.ts';
+import { parseFrameCuts } from '#lib/site/frameState.ts';
 import { departureFromKey } from '#lib/features/record/departureIdentity.ts';
 import {
 	getCityCatalog,
@@ -67,12 +68,15 @@ const samePeriod = (period: { from: string; to: string } | null, scope: EnginePe
 export async function readScreenAgain(again: ScreenAgain, only: ReadonlySet<string>) {
 	const { screen, scope, id, page, lang, request } = again;
 	const { city, visitorIp } = scope;
+	const cuts = parseFrameCuts(page);
+	const cutScope = { ...scope, ...cuts };
+	const dayCutScope = { ...scope, ...(cuts.day_type ? { day_type: cuts.day_type } : {}) };
 	const timetable = () => getScheduleEdition(city, visitorIp);
 	switch (screen) {
 		case 'overview':
-			return readOverviewRecord(scope, timetable, only);
+			return readOverviewRecord(cutScope, timetable, only);
 		case 'lines':
-			return readLinesRecord(scope, only);
+			return readLinesRecord(cutScope, only);
 		case 'line':
 			return loadLineRecord(
 				{ from: scope.from, to: scope.to },
@@ -82,11 +86,12 @@ export async function readScreenAgain(again: ScreenAgain, only: ReadonlySet<stri
 				visitorIp,
 				false,
 				only,
+				cuts,
 			);
 		case 'stop':
-			return loadStopRecord(scope, id, only);
+			return loadStopRecord(cutScope, id, only);
 		case 'vehicle':
-			return readVehicleSections(scope, id, only);
+			return readVehicleSections(dayCutScope, id, only);
 		case 'departure': {
 			const identity = departureFromKey(id);
 			return {
@@ -96,11 +101,11 @@ export async function readScreenAgain(again: ScreenAgain, only: ReadonlySet<stri
 			};
 		}
 		case 'vehicles': {
-			const fleet = readVehicleSections(scope, undefined, only).sections[0]?.answer;
+			const fleet = readVehicleSections(dayCutScope, undefined, only).sections[0]?.answer;
 			return { fleet: fleet?.then((result) => projectFleetAnswer(result, fleetView(page), lang)) };
 		}
 		case 'network':
-			return loadNetworkRecord(scope, only);
+			return loadNetworkRecord(cutScope, only);
 		case 'alerts':
 			return { sections: loadAlertRecord(scope, only) };
 		case 'metrics':

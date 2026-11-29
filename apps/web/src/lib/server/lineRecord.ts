@@ -1,3 +1,4 @@
+import type { FrameCuts } from '#lib/site/frameState.ts';
 import { getRecordAnswer, type EnginePeriod } from './engine.ts';
 import type { DateWindow } from '#lib/v1/history/window.ts';
 import {
@@ -25,8 +26,9 @@ export function loadLineRecord(
 	visitorIp?: EnginePeriod['visitorIp'],
 	scheduleOnly = false,
 	only?: ReadonlySet<string>,
+	cuts?: FrameCuts,
 ) {
-	const scope = { ...period, city, ...(visitorIp ? { visitorIp } : {}) };
+	const scope = { ...period, ...cuts, city, ...(visitorIp ? { visitorIp } : {}) };
 	const sections = (
 		scheduleOnly ? Object.keys(lineScheduleQueries) : Object.keys(lineRecordQueries)
 	) as LineSection[];

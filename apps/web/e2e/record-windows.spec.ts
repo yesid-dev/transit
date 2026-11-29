@@ -37,6 +37,19 @@ for (const locale of ['en', 'fr'] as const) {
 			await test.step(action.trigger, async () => {
 				const scope = action.dates ? await openFrameControls(page, locale, 'keyboard') : actions;
 				const opener = scope.getByRole('button', { name: action.trigger, exact: true });
+				if (action.dates && width >= 1024) {
+					await opener.press('Enter');
+					await expect(opener).toHaveAttribute('aria-expanded', 'true');
+					await expect(page.getByRole('dialog', { name: action.title, exact: true })).toHaveCount(
+						0,
+					);
+					await expect(scope.getByLabel(fr ? 'Du' : 'From', { exact: true })).toBeVisible();
+					await expect(scope.getByLabel(fr ? 'Au' : 'To', { exact: true })).toBeVisible();
+					await opener.press('Enter');
+					await expect(opener).toHaveAttribute('aria-expanded', 'false');
+					await expect(opener).toBeFocused();
+					return;
+				}
 				const dialog = page.getByRole('dialog', { name: action.title, exact: true });
 				await opener.press('Enter');
 				await expect(dialog).toBeVisible();

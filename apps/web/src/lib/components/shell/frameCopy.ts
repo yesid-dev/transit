@@ -1,5 +1,5 @@
 import type { Locale } from '#lib/i18n/index.ts';
-import type { Preset } from '#lib/site/frameState.ts';
+import type { FrameDayType, FrameTimeBand, Preset } from '#lib/site/frameState.ts';
 
 // Plain words for the frame controls, free of app imports so browser tests can read them.
 export const frameCopy = {
@@ -7,6 +7,8 @@ export const frameCopy = {
 		controls: 'Controls',
 		open: 'Open controls',
 		close: 'Close controls',
+		aboutFigures: 'About these figures',
+		aboutLiveFigures: 'About live figures',
 		view: 'View',
 		live: 'Live now',
 		record: 'Record',
@@ -17,6 +19,21 @@ export const frameCopy = {
 		recordOnly: 'This screen is a record. It has no live view.',
 		liveOnly: 'This screen shows the trip in progress.',
 		period: 'Period',
+		days: 'Days',
+		dayTypes: {
+			all: 'All days',
+			weekday: 'Weekdays',
+			weekend: 'Weekends',
+		},
+		timeOfDay: 'Time of day',
+		timeBands: {
+			all: 'All day',
+			morning: 'Morning',
+			midday: 'Midday',
+			afternoon: 'Afternoon',
+			evening: 'Evening',
+			overnight: 'Overnight',
+		},
 		waitingForMonth: 'This month’s first complete day is not in the record yet.',
 		waitingForDay: (date: string) => `${date} is not in the record yet.`,
 		waitingForDates: (dates: string) => `The dates ${dates} are not in the record yet.`,
@@ -50,6 +67,8 @@ export const frameCopy = {
 		controls: 'Options',
 		open: 'Ouvrir les options',
 		close: 'Fermer les options',
+		aboutFigures: 'À propos de ces chiffres',
+		aboutLiveFigures: 'À propos des chiffres en direct',
 		view: 'Vue',
 		live: 'En direct',
 		record: 'Bilan',
@@ -60,6 +79,21 @@ export const frameCopy = {
 		recordOnly: 'Cet écran présente un bilan. Il n’a pas de vue en direct.',
 		liveOnly: 'Cet écran montre le trajet en cours.',
 		period: 'Période',
+		days: 'Jours',
+		dayTypes: {
+			all: 'Tous les jours',
+			weekday: 'Semaine',
+			weekend: 'Fins de semaine',
+		},
+		timeOfDay: 'Moment de la journée',
+		timeBands: {
+			all: 'Toute la journée',
+			morning: 'Matin',
+			midday: 'Milieu de journée',
+			afternoon: 'Après-midi',
+			evening: 'Soirée',
+			overnight: 'Nuit',
+		},
 		waitingForMonth: 'Le premier jour complet de ce mois-ci ne figure pas encore au bilan.',
 		waitingForDay: (date: string) => `Le ${date} ne figure pas encore au bilan.`,
 		waitingForDates: (dates: string) => `La période ${dates} ne figure pas encore au bilan.`,
@@ -92,4 +126,12 @@ export const frameCopy = {
 		order: 'La date de fin doit être égale ou postérieure à la date de début.',
 		tooLong: (days: number) => `Choisissez une période d’au plus ${days} jours.`,
 	},
-} satisfies Record<Locale, { presets: Record<Preset, string>; [key: string]: unknown }>;
+} satisfies Record<
+	Locale,
+	{
+		presets: Record<Preset, string>;
+		dayTypes: Record<'all' | FrameDayType, string>;
+		timeBands: Record<'all' | FrameTimeBand, string>;
+		[key: string]: unknown;
+	}
+>;

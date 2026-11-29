@@ -78,7 +78,7 @@ export const load: PageServerLoad = async (event) => {
 				provider?.inputs.vehicle_positions === false &&
 				provider.inputs.trip_updates === false));
 	const stops = (schedule?.stops ?? []).filter((stop) => stop.routes?.includes(id));
-	const { period } = parseAnswerFrameState(url.searchParams, clock);
+	const { period, day_type, time_band } = parseAnswerFrameState(url.searchParams, clock);
 	const canPredict = !!provider?.inputs.trip_updates && !scheduleOnly;
 	const capture =
 		showLiveReadings && !scheduleOnly && provider
@@ -114,6 +114,7 @@ export const load: PageServerLoad = async (event) => {
 										: ['frequency', 'directionalFrequency', 'boundaries', 'punctuality'],
 								)
 							: undefined,
+						frameLive ? undefined : { day_type, time_band },
 					)
 				: null,
 		frameLive,

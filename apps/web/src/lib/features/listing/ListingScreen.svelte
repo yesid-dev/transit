@@ -224,7 +224,7 @@
 	}
 
 	/* The answer follows the title in the DOM. Subgrid lets the stamp and actions share the title row. */
-	@container listing-screen (min-width: 64rem) {
+	@container listing-screen (min-width: 50rem) {
 		:global(.listing-group) {
 			grid-template-columns: minmax(0, 1fr) max-content max-content;
 			grid-template-rows: auto auto auto;

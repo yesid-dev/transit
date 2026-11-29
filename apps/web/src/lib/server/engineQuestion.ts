@@ -1,14 +1,44 @@
 import type { MapDayType } from '#lib/filters/mapReadings.ts';
+import type { FrameCuts } from '#lib/site/frameState.ts';
 import type { DateWindow } from '#lib/v1/history/window.ts';
 
 export const QUESTION_ORIGIN = 'https://data.yesid.dev';
 
-export type EnginePeriod = DateWindow & {
-	city: string;
-	visitorIp?: string | null;
-};
+export type EnginePeriod = DateWindow &
+	FrameCuts & {
+		city: string;
+		visitorIp?: string | null;
+	};
 export type EngineQuestion = { path: string; parameters: Record<string, string> };
 export type RecordQuery = EngineQuestion & { path: '/measure' | '/ranking' };
+
+const BOUNDARY_MEASURES = new Set(['first_trip', 'last_trip']);
+const FEED_SCORECARD_MEASURES = new Set(['poll_success', 'feed_age_at_capture', 'scorecard']);
+
+function frameCutParameters(
+	{ day_type, time_band }: FrameCuts,
+	path: string,
+	parameters: Record<string, string>,
+): Record<string, string> {
+	if ((path !== '/measure' && path !== '/ranking') || parameters.view === 'map') return {};
+	const measure = parameters.measure ?? '';
+	if (measure === 'alert_counts') return {};
+	const cuts: Record<string, string> = {};
+	if (day_type && !parameters.day_type) cuts.day_type = day_type;
+	const vehicleMeasure =
+		measure === 'vehicles' || measure.startsWith('vehicle_') || parameters.kind === 'vehicle';
+	if (
+		time_band &&
+		!parameters.time_band &&
+		!parameters.hour &&
+		!vehicleMeasure &&
+		!BOUNDARY_MEASURES.has(measure) &&
+		!FEED_SCORECARD_MEASURES.has(measure)
+	) {
+		cuts.time_band = time_band;
+	}
+	return cuts;
+}
 
 export function questionUrl({ path, parameters }: EngineQuestion, origin = QUESTION_ORIGIN) {
 	const url = new URL(`/v2${path}`, origin);
@@ -21,11 +51,19 @@ export function cityQuestion(city: string, path: string): EngineQuestion {
 }
 
 export function periodQuestion(
-	{ city, from, to }: EnginePeriod,
+	{ city, from, to, day_type, time_band }: EnginePeriod,
 	path: string,
 	parameters: Record<string, string> = {},
 ): EngineQuestion {
-	return { ...cityQuestion(city, path), parameters: { from, to, ...parameters } };
+	return {
+		...cityQuestion(city, path),
+		parameters: {
+			from,
+			to,
+			...frameCutParameters({ day_type, time_band }, path, parameters),
+			...parameters,
+		},
+	};
 }
 
 export function measureQuestion(

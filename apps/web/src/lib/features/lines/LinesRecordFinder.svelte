@@ -646,7 +646,7 @@
 
 {#snippet waitingActions()}
 	<div
-		class="flex h-11 w-[28rem] max-w-full gap-2"
+		class="flex h-11 w-[22rem] max-w-full gap-2"
 		class:waiting-actions-fr={locale === 'fr'}
 		aria-hidden="true"
 	>
@@ -1053,10 +1053,10 @@
 	}
 
 	.waiting-actions-fr {
-		inline-size: 30rem;
+		inline-size: 24rem;
 	}
 
-	@container listing-screen (min-width: 64rem) {
+	@container listing-screen (min-width: 50rem) {
 		/* The shared wide rows stay in place while the first reading and its actions arrive. */
 		:global(.listing-group:has(> .line-listing-await)) {
 			grid-template-rows: auto minmax(3.5rem, auto) minmax(1.5rem, auto);

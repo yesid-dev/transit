@@ -1,5 +1,11 @@
 import { citationSource, citationSourceText } from '#lib/site/presenter.ts';
-import { frameDateLimit, frameClock, periodError, recordStart } from '#lib/site/frameState.ts';
+import {
+	frameDateLimit,
+	frameClock,
+	parseFrameCuts,
+	periodError,
+	recordStart,
+} from '#lib/site/frameState.ts';
 import type { DateWindow } from '#lib/v1/history/window.ts';
 import { getCityCatalog, getRecordCsv, type RecordQuery } from './engine.ts';
 import type { EntityIdentity, IdentityScope } from './entityIdentity.ts';
@@ -118,9 +124,13 @@ export async function recordCsvResponse(
 		if (identity.canonicalHref)
 			return new Response(null, { status: 308, headers: { location: identity.canonicalHref } });
 	}
-	const upstream = await getRecordCsv(query, { ...selected, ...scope }, lang, request.signal).catch(
-		() => null,
-	);
+	const cuts = parseFrameCuts(search);
+	const upstream = await getRecordCsv(
+		query,
+		{ ...selected, ...scope, ...cuts },
+		lang,
+		request.signal,
+	).catch(() => null);
 	if (
 		!upstream?.ok ||
 		!upstream.body ||

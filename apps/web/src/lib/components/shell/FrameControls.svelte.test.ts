@@ -74,27 +74,121 @@ it.each([
 	['en', true, 'Choose dates', 'Close'],
 	['fr', false, 'Choisir des dates', 'Fermer les options'],
 	['fr', true, 'Choisir des dates', 'Fermer'],
-] as const)('names the %s custom date picker (window: %s)', async (locale, wide, title, close) => {
-	vi.spyOn(window, 'matchMedia').mockImplementation(
-		(query) =>
-			Object.assign(new EventTarget(), {
-				matches: wide && query === '(min-width: 768px)',
-			}) as MediaQueryList,
-	);
-	const url = new URL('https://transit.example/?frameMode=record');
+] as const)(
+	'opens the %s custom date picker modal sheet on mobile (window: %s)',
+	async (locale, wide, title, close) => {
+		vi.spyOn(window, 'matchMedia').mockImplementation(
+			(query) =>
+				Object.assign(new EventTarget(), {
+					matches: wide && query === '(min-width: 768px)',
+				}) as MediaQueryList,
+		);
+		const url = new URL('https://transit.example/?frameMode=record');
+		const clock = frameClock(null, new Date('2026-11-25T12:00:00Z'));
+		render(FrameControls, {
+			props: {
+				locale,
+				url,
+				clock,
+				frame: frameControlsState(url, clock),
+				context: { presentation: 'mobile', closeSheet: vi.fn() },
+			},
+		});
+		await fireEvent.click(screen.getByRole('button', { name: frameCopy[locale].custom }));
+		const dialog = await screen.findByRole('dialog', { name: title });
+		expect(within(dialog).getAllByRole('button', { name: close })).toHaveLength(wide ? 2 : 1);
+	},
+);
+
+it.each(['en', 'fr'] as const)(
+	'toggles custom date inputs inline inside the desktop Period card in %s',
+	async (locale) => {
+		const url = new URL('https://transit.example/?frameMode=record');
+		const clock = frameClock(null, new Date('2026-11-25T12:00:00Z'));
+		const copy = frameCopy[locale];
+		render(FrameControls, {
+			props: {
+				locale,
+				url,
+				clock,
+				frame: frameControlsState(url, clock),
+				context: { presentation: 'desktop', closeSheet: vi.fn() },
+			},
+		});
+		const period = screen.getByRole('group', { name: copy.period });
+		const trigger = within(period).getByRole('button', { name: copy.custom });
+		expect(trigger).toHaveAttribute('aria-expanded', 'false');
+		expect(within(period).queryByLabelText(copy.from)).toBeNull();
+		await fireEvent.click(trigger);
+		expect(trigger).toHaveAttribute('aria-expanded', 'true');
+		expect(screen.queryByRole('dialog')).toBeNull();
+		const fromInput = within(period).getByLabelText(copy.from) as HTMLInputElement;
+		const toInput = within(period).getByLabelText(copy.to) as HTMLInputElement;
+		await fireEvent.input(fromInput, { target: { value: '2026-11-10' } });
+		await fireEvent.input(toInput, { target: { value: '2026-11-12' } });
+		await fireEvent.click(within(period).getByRole('button', { name: copy.apply }));
+		await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalledOnce());
+		const target = new URL(String(navigation.goto.mock.calls[0]![0]), url);
+		expect(target.searchParams.get('recordFrom')).toBe('2026-11-10');
+		expect(target.searchParams.get('recordTo')).toBe('2026-11-12');
+		expect(trigger).toHaveAttribute('aria-expanded', 'false');
+	},
+);
+
+it('renders Days and Time of day cuts on multi-day Record screens and navigates with day_type and time_band', async () => {
+	const url = new URL('https://transit.example/lines?frameMode=record');
 	const clock = frameClock(null, new Date('2026-11-25T12:00:00Z'));
 	render(FrameControls, {
 		props: {
-			locale,
+			locale: 'en',
 			url,
 			clock,
 			frame: frameControlsState(url, clock),
 			context: { presentation: 'desktop', closeSheet: vi.fn() },
 		},
 	});
-	await fireEvent.click(screen.getByRole('button', { name: frameCopy[locale].custom }));
-	const dialog = await screen.findByRole('dialog', { name: title });
-	expect(within(dialog).getAllByRole('button', { name: close })).toHaveLength(wide ? 2 : 1);
+	const days = screen.getByRole('group', { name: 'Days' });
+	const timeOfDay = screen.getByRole('group', { name: 'Time of day' });
+	await fireEvent.click(within(days).getByRole('radio', { name: 'Weekdays' }));
+	await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalledTimes(1));
+	expect(new URL(String(navigation.goto.mock.calls[0]![0]), url).searchParams.get('day_type')).toBe(
+		'weekday',
+	);
+	await fireEvent.click(within(timeOfDay).getByRole('radio', { name: 'Morning' }));
+	await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalledTimes(2));
+	expect(
+		new URL(String(navigation.goto.mock.calls[1]![0]), url).searchParams.get('time_band'),
+	).toBe('morning');
+});
+
+it('shows Days only on daily-grain vehicle Record screens and hides both on receipt and live mode', () => {
+	const clock = frameClock(null, new Date('2026-11-25T12:00:00Z'));
+	const vehiclesUrl = new URL('https://transit.example/vehicles?frameMode=record');
+	const { unmount } = render(FrameControls, {
+		props: {
+			locale: 'en',
+			url: vehiclesUrl,
+			clock,
+			frame: frameControlsState(vehiclesUrl, clock),
+			context: { presentation: 'desktop', closeSheet: vi.fn() },
+		},
+	});
+	expect(screen.getByRole('group', { name: 'Days' })).toBeVisible();
+	expect(screen.queryByRole('group', { name: 'Time of day' })).toBeNull();
+	unmount();
+
+	const receiptUrl = new URL('https://transit.example/receipt?frameMode=record');
+	render(FrameControls, {
+		props: {
+			locale: 'en',
+			url: receiptUrl,
+			clock,
+			frame: frameControlsState(receiptUrl, clock),
+			context: { presentation: 'desktop', closeSheet: vi.fn() },
+		},
+	});
+	expect(screen.queryByRole('group', { name: 'Days' })).toBeNull();
+	expect(screen.queryByRole('group', { name: 'Time of day' })).toBeNull();
 });
 
 it.each([

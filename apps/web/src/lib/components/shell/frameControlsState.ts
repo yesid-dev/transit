@@ -36,9 +36,12 @@ export function frameControlsState(url: URL, clock: FrameClock, errorPage = fals
 		isRankingPath(path) || ['/lines', '/stops', '/receipt', '/download'].includes(path);
 	const line = /^\/lines\/[^/]+$/.test(path);
 	const stop = /^\/stop\/[^/]+$/.test(path);
+	const vehicle = path === '/vehicles' || path.startsWith('/vehicle/');
 	const map = path === '/map';
 	const liveOnly = path.startsWith('/trip/');
 	const showRail = !errorPage && !readingPaths.includes(path);
+	const multiDayCutPath =
+		isRankingPath(path) || line || stop || ['/', '/network', '/lines', '/stops'].includes(path);
 	const params =
 		path === '/receipt' ? receiptFrameParams(url.searchParams, clock) : url.searchParams;
 	const parsed = parseFrameState(params, clock);
@@ -56,6 +59,15 @@ export function frameControlsState(url: URL, clock: FrameClock, errorPage = fals
 		path.startsWith('/departure/') ||
 		['/', '/alerts', '/network', '/status', '/vehicles'].includes(path) ||
 		path.startsWith('/vehicle/');
+	const usesAboutRail =
+		!errorPage &&
+		(multiDayCutPath ||
+			vehicle ||
+			path === '/alerts' ||
+			path === '/status' ||
+			path.startsWith('/departure/'));
+	const showDayCut = !errorPage && mode === 'record' && (multiDayCutPath || vehicle);
+	const showHourCut = !errorPage && mode === 'record' && multiDayCutPath;
 	const period =
 		mode === 'record' && path !== '/download' && (usesFrameRecord || map)
 			? recordAnswerPeriod(parsed.period, clock)
@@ -73,6 +85,9 @@ export function frameControlsState(url: URL, clock: FrameClock, errorPage = fals
 		period,
 		mode,
 		showRail,
+		usesAboutRail,
+		showDayCut,
+		showHourCut,
 		// The map explains each mode itself: Record names what its layer draws. A second line
 		// would push the legend down.
 		showViewHint: showRail && !recordOnly && !liveOnly && !map,

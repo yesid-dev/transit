@@ -123,19 +123,20 @@ export function loadVehiclePage(
 	clock: FrameClock,
 	id?: string,
 ) {
-	const { mode, period } = parseAnswerFrameState(url.searchParams, clock);
-	const scope = period && {
+	const { mode, period, day_type } = parseAnswerFrameState(url.searchParams, clock);
+	const baseScope = period && {
 		...period,
 		city,
 		visitorIp: request.headers.get('cf-connecting-ip'),
 	};
-	const record = mode === 'record' && scope ? readVehicleSections(scope, id) : null;
+	const recordScope = baseScope && { ...baseScope, day_type };
+	const record = mode === 'record' && recordScope ? readVehicleSections(recordScope, id) : null;
 	const assignments = record?.sections.find(({ section }) => section === 'lines')?.answer;
 	const lineBenchmark =
-		scope && assignments
+		recordScope && assignments
 			? Promise.all([
 					assignments,
-					getRecordSeries({ measure: 'on_time', group: 'line' }, scope),
+					getRecordSeries({ measure: 'on_time', group: 'line' }, recordScope),
 				]).then(([lines, network]) =>
 					lines.kind === 'answer' && 'cells' in lines.answer && network.kind === 'answer'
 						? vehicleLineBenchmark(lines.answer, network.answer)
@@ -149,7 +150,7 @@ export function loadVehiclePage(
 		id,
 		...(record ?? { sections: [], days: null }),
 		lineBenchmark,
-		lastSeen: mode === 'live' && scope && id ? readVehicleLastSeen(scope, id) : null,
+		lastSeen: mode === 'live' && baseScope && id ? readVehicleLastSeen(baseScope, id) : null,
 	};
 }
 

@@ -15,17 +15,58 @@ export const PRESETS = [
 export type Preset = (typeof PRESETS)[number];
 export type FrameMode = 'live' | 'record';
 export type PeriodError = 'invalidDate' | 'reversed' | 'beforeRecord' | 'future' | 'tooLong';
+export const FRAME_DAY_TYPES = ['weekday', 'weekend'] as const;
+export type FrameDayType = (typeof FRAME_DAY_TYPES)[number];
+export const FRAME_TIME_BANDS = ['morning', 'midday', 'afternoon', 'evening', 'overnight'] as const;
+export type FrameTimeBand = (typeof FRAME_TIME_BANDS)[number];
+
+export interface FrameCuts {
+	day_type?: FrameDayType;
+	time_band?: FrameTimeBand;
+}
 
 interface FramePeriod extends DateWindow {
 	preset: Preset | null;
 }
 
-interface FrameState {
+interface FrameState extends FrameCuts {
 	mode: FrameMode;
 	period: FramePeriod | null;
 }
 
-const KEYS = ['frameMode', 'period', 'recordFrom', 'recordTo'] as const;
+const KEYS = ['frameMode', 'period', 'recordFrom', 'recordTo', 'day_type', 'time_band'] as const;
+const HOUR_BAND_ALIASES: Record<string, FrameTimeBand> = {
+	'06-09': 'morning',
+	'09-15': 'midday',
+	'15-19': 'afternoon',
+	'19-24': 'evening',
+	'00-06': 'overnight',
+};
+
+export function parseFrameDayType(value: string | null): FrameDayType | undefined {
+	return FRAME_DAY_TYPES.find((option) => option === value);
+}
+
+export function parseFrameTimeBand(params: URLSearchParams): FrameTimeBand | undefined {
+	for (const key of ['time_band', 'time', 'hour'] as const) {
+		const raw = params.get(key);
+		if (!raw) continue;
+		const exact = FRAME_TIME_BANDS.find((band) => band === raw);
+		if (exact) return exact;
+		const alias = HOUR_BAND_ALIASES[raw];
+		if (alias) return alias;
+	}
+	return undefined;
+}
+
+export function parseFrameCuts(params: URLSearchParams): FrameCuts {
+	const day_type = parseFrameDayType(params.get('day_type'));
+	const time_band = parseFrameTimeBand(params);
+	return {
+		...(day_type ? { day_type } : {}),
+		...(time_band ? { time_band } : {}),
+	};
+}
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
 const chosenPreset = (params: URLSearchParams) =>
 	PRESETS.find((option) => option === params.get('period'));
@@ -139,6 +180,7 @@ export function presetPeriod(preset: Preset, clock: FrameClock): FramePeriod | n
 
 export function parseFrameState(params: URLSearchParams, clock: FrameClock): FrameState {
 	const mode = params.get('frameMode') === 'live' ? 'live' : 'record';
+	const cuts = parseFrameCuts(params);
 	const requested = chosenPreset(params);
 	const from = params.get('recordFrom') ?? '';
 	const to = params.get('recordTo') ?? '';
@@ -153,13 +195,14 @@ export function parseFrameState(params: URLSearchParams, clock: FrameClock): Fra
 		!periodError(period, frameDateLimit(clock), clock.recordStart) &&
 		(!unpublishedRecordDates(params, clock) || unpublishedYesterday(period, clock))
 	)
-		return { mode, period };
+		return { mode, period, ...cuts };
 	return {
 		mode,
 		period:
 			(!from && !to && requested ? presetPeriod(requested, clock) : null) ??
 			presetPeriod('7-days', clock) ??
 			presetPeriod(clock.recordThrough ? '12-months' : 'yesterday', clock),
+		...cuts,
 	};
 }
 
@@ -225,21 +268,41 @@ export function carryFrameState(href: string, source: URL): string {
 		const value = source.searchParams.get(key);
 		if (value !== null) target.searchParams.set(key, value);
 	}
+	if (!target.searchParams.has('time_band')) {
+		const normalized = parseFrameTimeBand(source.searchParams);
+		if (normalized) target.searchParams.set('time_band', normalized);
+	}
 	return target.pathname + target.search + target.hash;
 }
 
-export function frameHref(url: URL, { mode, period }: FrameState): string {
+export function frameHref(
+	url: URL,
+	state: Omit<FrameState, 'day_type' | 'time_band'> & {
+		day_type?: FrameDayType | '';
+		time_band?: FrameTimeBand | '';
+	},
+): string {
+	const { mode, period } = state;
 	const target = new URL(url);
 	const sameDates =
 		period?.from === target.searchParams.get('recordFrom') &&
 		period?.to === target.searchParams.get('recordTo');
 	const preset = period?.preset ?? (sameDates ? chosenPreset(target.searchParams) : undefined);
 	target.searchParams.set('frameMode', mode);
-	for (const key of KEYS.slice(1)) target.searchParams.delete(key);
+	for (const key of ['period', 'recordFrom', 'recordTo'] as const) target.searchParams.delete(key);
 	if (period) {
 		if (preset) target.searchParams.set('period', preset);
 		target.searchParams.set('recordFrom', period.from);
 		target.searchParams.set('recordTo', period.to);
+	}
+	if ('day_type' in state) {
+		if (state.day_type) target.searchParams.set('day_type', state.day_type);
+		else target.searchParams.delete('day_type');
+	}
+	if ('time_band' in state) {
+		target.searchParams.delete('time');
+		if (state.time_band) target.searchParams.set('time_band', state.time_band);
+		else target.searchParams.delete('time_band');
 	}
 	return target.pathname + target.search + target.hash;
 }

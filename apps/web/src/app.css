@@ -31,7 +31,35 @@ html {
 	--transit-page-boundary-color: color-mix(in srgb, var(--muted-foreground) 60%, var(--background));
 	--page-boundary-color: var(--transit-page-boundary-color);
 	--transit-scrollbar: color-mix(in srgb, var(--muted-foreground) 75%, var(--background));
-	--transit-selection: color-mix(in srgb, var(--foreground) 14%, var(--background));
+	--transit-selection: var(--accent-surface);
+	--primary: var(--accent);
+	--primary-hover: var(--accent-hover);
+	--primary-foreground: var(--accent-foreground);
+	--primary-rgb: 255 182 39;
+	--ring: var(--accent);
+}
+
+:root[data-theme='dark'],
+:root.theme-dark,
+[data-theme='dark'],
+.theme-dark {
+	--primary: var(--accent);
+	--primary-hover: var(--accent-hover);
+	--primary-foreground: var(--accent-foreground);
+	--primary-rgb: 255 182 39;
+	--ring: var(--accent);
+	--transit-selection: var(--accent-surface);
+}
+
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) {
+		--primary: var(--accent);
+		--primary-hover: var(--accent-hover);
+		--primary-foreground: var(--accent-foreground);
+		--primary-rgb: 255 182 39;
+		--ring: var(--accent);
+		--transit-selection: var(--accent-surface);
+	}
 }
 
 /* Marketing surfaces (How we measure) restore the @yesid/tokens marketing treatment. */
@@ -70,14 +98,29 @@ html {
 	}
 }
 
+@media screen and (min-width: 90rem) {
+	[data-slot='app-shell'][data-about-rail='true']
+		[data-slot='app-frame']:not([data-rail-layout='compact'])
+		[data-record-group]:has([data-about-rail-source]),
+	[data-slot='app-shell'][data-about-rail='true']
+		[data-slot='app-frame']:not([data-rail-layout='compact'])
+		[data-about-rail-source]:not([data-record-group] *) {
+		display: none;
+	}
+}
+
+@media screen and (min-width: 90rem) and (max-width: 109.99rem) {
+	[data-slot='app-shell'][data-about-rail='true']
+		[data-slot='app-frame']:not([data-rail-layout='compact'])
+		.overview-record-readings {
+		min-block-size: 36.75rem;
+	}
+}
+
 /* ArticleHeader always renders a drawn edge. Mute its ink through the kit token. */
 .transit-article-boundary {
 	--page-boundary-color: transparent;
 	border-block-end: 1px solid var(--transit-page-boundary-color);
-}
-
-[data-slot='answer-lead'] .answer-value {
-	--accent-text: var(--foreground);
 }
 
 ::selection {
@@ -102,9 +145,11 @@ html {
 	--dataviz-status-early: light-dark(var(--transit-early-light), var(--transit-early-dark));
 }
 
-/* Light Transit surfaces use warm paper tones alongside the existing orange links. */
+/* Light Transit surfaces use warm paper tones alongside WCAG-AA yellow links and accents. */
 :root[data-theme='light'],
-:root.theme-light {
+:root.theme-light,
+[data-theme='light'],
+.theme-light {
 	--background: #f7f5f0;
 	--card: #fdfbf7;
 	--popover: var(--card);
@@ -115,6 +160,33 @@ html {
 	--border: #c9c1b3;
 	--border-subtle: #d8d0c3;
 	--terminal: var(--background);
+	--primary: var(--accent-text);
+	--primary-hover: color-mix(in srgb, var(--accent-text) 82%, black);
+	--primary-foreground: var(--background);
+	--primary-rgb: 129 93 0;
+	--ring: var(--accent-text);
+	--transit-selection: var(--accent-surface);
+}
+
+@media (prefers-color-scheme: light) {
+	:root:not([data-theme='dark']) {
+		--primary: var(--accent-text);
+		--primary-hover: color-mix(in srgb, var(--accent-text) 82%, black);
+		--primary-foreground: var(--background);
+		--primary-rgb: 129 93 0;
+		--ring: var(--accent-text);
+		--transit-selection: var(--accent-surface);
+	}
+}
+
+/* Filled primary buttons keep vivid signage yellow with dark ink in both light and dark themes. */
+[data-slot='button'].bg-primary {
+	background-color: var(--accent);
+	color: var(--signage-bg);
+}
+
+[data-slot='button'].bg-primary:hover {
+	background-color: var(--accent-hover);
 }
 
 :is([data-theme='light'], .theme-light) [data-slot='route-plate'] {
@@ -347,7 +419,7 @@ body {
 		--skeleton: #dce2ec;
 		--muted-foreground: #545e75;
 		--secondary-foreground: #454f63;
-		--primary: #985000;
+		--primary: var(--accent-text);
 		--accent-text: #815d00;
 		--accent-surface: #faeecc;
 		--border: #b5becd;

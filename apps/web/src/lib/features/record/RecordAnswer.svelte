@@ -275,7 +275,7 @@
 	}
 
 	/* ListingScreen owns the title. Its reading spans the title, statement and evidence rows. */
-	@container listing-screen (min-width: 64rem) {
+	@container listing-screen (min-width: 50rem) {
 		.listing-answer {
 			display: grid;
 			grid-column: 1 / -1;

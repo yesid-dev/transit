@@ -54,7 +54,7 @@
 	.live-action-shape {
 		display: none;
 	}
-	@container listing-screen (min-width: 64rem) {
+	@container listing-screen (min-width: 50rem) {
 		.embedded-ready,
 		.embedded-pending {
 			display: contents;

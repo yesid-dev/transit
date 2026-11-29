@@ -256,13 +256,16 @@ test('the reading rail shares the content gutter and clears the header', async (
 			const chrome = element
 				.querySelector('[data-slot="app-frame-chrome"]')!
 				.getBoundingClientRect();
+			const evidence = element.querySelector('.app-frame-evidence:not(.surface-rail--mobile)');
+			const evidenceVisible = evidence && getComputedStyle(evidence).display !== 'none';
 			const surface = element.querySelector('main [data-slot="surface"]')!;
 			return {
 				start: rail.left - bounds.left,
-				end:
-					bounds.right -
-					surface.getBoundingClientRect().right +
-					parseFloat(getComputedStyle(surface).paddingInlineEnd),
+				end: evidenceVisible
+					? bounds.right - evidence.getBoundingClientRect().right
+					: bounds.right -
+						surface.getBoundingClientRect().right +
+						parseFloat(getComputedStyle(surface).paddingInlineEnd),
 				top: rail.top - chrome.bottom,
 			};
 		});

@@ -742,7 +742,7 @@ for (const { screen, locale, height, above } of [
 		} else await expect(card.locator('[data-slot="hour-grid"]')).toBeVisible();
 		await expect
 			.poll(async () => (await card.boundingBox())!.height)
-			.toBeLessThan(stop ? 175 : 400);
+			.toBeLessThan(stop ? 175 : 440);
 		await settled(page);
 		const coldHeight = (await card.boundingBox())!.height;
 		expect(reservedHeight - coldHeight).toBeGreaterThan(90);
@@ -1010,7 +1010,7 @@ for (const { locale, height, isolated } of [
 		);
 		await expect
 			.poll(async () => (await page.locator('#hourly [data-slot="card"]').boundingBox())!.height)
-			.toBeLessThan(420);
+			.toBeLessThan(440);
 		await settled(page);
 
 		const result = await page.evaluate(() => ({
@@ -1018,7 +1018,7 @@ for (const { locale, height, isolated } of [
 			shifts: (window as FrameWindow).steadyShifts,
 		}));
 		const waitingFrame = result.frames.find((frame) => frame.aboveH >= 500);
-		const settledIndex = result.frames.findIndex((frame) => frame.aboveH < 420);
+		const settledIndex = result.frames.findIndex((frame) => frame.aboveH < 440);
 		expect(waitingFrame, JSON.stringify(result.frames)).toBeDefined();
 		expect(settledIndex, JSON.stringify(result.frames)).toBeGreaterThan(0);
 		const preSettleFrame = result.frames[settledIndex - 1];

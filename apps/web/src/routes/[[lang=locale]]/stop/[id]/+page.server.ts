@@ -49,7 +49,8 @@ export const load: PageServerLoad = async (event) => {
 	const live = frameLive && !outsideCurrentTimetable && provider;
 	const signal = event.request.signal;
 	const clock = frameClock(provider);
-	const period = !frameLive ? parseAnswerFrameState(url.searchParams, clock).period : null;
+	const answerFrame = !frameLive ? parseAnswerFrameState(url.searchParams, clock) : null;
+	const period = answerFrame?.period ?? null;
 	const scope = { city: providerId, visitorIp: event.request.headers.get('cf-connecting-ip') };
 	let stopIdentity: Promise<EntityIdentity> | undefined;
 	if (!scheduledStop) {
@@ -84,7 +85,19 @@ export const load: PageServerLoad = async (event) => {
 		hasAlerts,
 		...(name ? { seoTitle: stopPageTitle(stopDisplayName(name), scheduledStop?.code, lang) } : {}),
 		stopIdentity,
-		record: period ? loadStopRecord({ ...scope, ...period }, id, undefined, stopIdentity) : null,
+		record: period
+			? loadStopRecord(
+					{
+						...scope,
+						...period,
+						day_type: answerFrame?.day_type,
+						time_band: answerFrame?.time_band,
+					},
+					id,
+					undefined,
+					stopIdentity,
+				)
+			: null,
 		capture:
 			live && (hasAlerts || (tripUpdatesPublished && !scheduleOnly))
 				? streamed(fetchCaptureSnapshot(providerId, signal, event.fetch).catch(() => null))
