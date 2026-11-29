@@ -66,6 +66,63 @@ activate() {
   mv -Tf -- "$next" "$current"
 }
 
+prune_releases() {
+  local keep=3
+  local releases_dir=$root/releases
+  local active_unit state
+  for active_unit in transit-engine-warm.service transit-engine-sync.service; do
+    state=$(systemctl is-active "$active_unit" 2>/dev/null || true)
+    case $state in
+      inactive | failed) ;;
+      *)
+        echo "Skipping release pruning while $active_unit is ${state:-unknown}" >&2
+        return 0
+        ;;
+    esac
+  done
+  [[ -d $releases_dir && ! -L $releases_dir ]] || return 0
+  local current_target release_target previous_target=
+  if ! current_target=$(readlink -e -- "$current") || ! release_target=$(readlink -e -- "$release"); then
+    echo "Skipping release pruning: could not resolve active release" >&2
+    return 0
+  fi
+  if [[ -n $previous ]]; then
+    previous_target=$(readlink -e -- "$previous" 2>/dev/null || true)
+  fi
+  local kept=0
+  local prunable=()
+  local entry resolved
+  for entry in "$releases_dir"/*.*; do
+    [[ -d $entry && ! -L $entry ]] || continue
+    resolved=$(readlink -e -- "$entry" 2>/dev/null || true)
+    [[ -n $resolved ]] || continue
+    if [[ $resolved == "$current_target" || $resolved == "$release_target" || \
+      ( -n $previous_target && $resolved == "$previous_target" ) ]]; then
+      kept=$((kept + 1))
+    else
+      prunable+=("$entry")
+    fi
+  done
+  if (( kept + ${#prunable[@]} <= keep )); then
+    return 0
+  fi
+  local mtime _mtime path
+  while IFS=$'\t' read -r -d '' _mtime path; do
+    if (( kept < keep )); then
+      kept=$((kept + 1))
+      continue
+    fi
+    if ! rm -rf -- "$path"; then
+      echo "Warning: could not remove old release $path" >&2
+    fi
+  done < <(
+    for entry in "${prunable[@]}"; do
+      mtime=$(stat -c '%.9Y' -- "$entry" 2>/dev/null) || continue
+      printf '%s\t%s\0' "$mtime" "$entry"
+    done | LC_ALL=C sort -z -t $'\t' -k1,1nr -k2,2r
+  )
+}
+
 cleanup() {
   local result=$?
   trap - EXIT
@@ -123,6 +180,7 @@ systemctl restart "$service"
 revision=$(healthy)
 switch_attempted=false
 printf 'Installed Transit engine commit %s\n' "$commit"
+prune_releases || echo "Warning: could not prune old releases" >&2
 if [[ -f $release/$warm_runner && ( -f $release/apps/engine/ops/linux/build-warm-runner.sh || \
   ( -n $revision && $revision != "$previous_revision" ) ) ]]; then
   # Let the public proxy's 30-second city catalog expire before warming answers.

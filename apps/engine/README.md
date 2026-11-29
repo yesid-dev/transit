@@ -454,8 +454,9 @@ and restarts and checks the engine. It restores the previous release if activati
 Read the active commit in `/opt/transit-engine/current/.revision`. When adopting the updater on
 a VM that still runs directly from `/opt/transit-engine/apps`, first create the
 `current` symlink with `sudo ln -s . /opt/transit-engine/current`, then install the updated
-engine and sync units and reload systemd. Keep the previous working release for rollback and
-prune older unused releases as needed to preserve the disk reserve.
+engine and sync units and reload systemd. After a healthy switch, the updater keeps the
+3 newest releases (always preserving the active and previous releases) and prunes older
+release directories when no sync or warm job is running.
 
 Install a release and run the first sync before enabling the tunnel. The sync lists completed days and
 checks disk capacity before writing. It verifies each day's files against the cleaner's
