@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import yaml
-from test_readiness import CONFIG
+from capture_fixtures import CONFIG
 
 from transit_ops.capture_freshness import check_capture_freshness
 from transit_ops.ingestion.common import build_bronze_object_storage_path

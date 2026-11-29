@@ -1,5 +1,5 @@
 import { defineCopy, type Locale } from '#lib/i18n/index.ts';
-import type { AlertMessageProvenance } from './schemas/alert_history';
+import type { AlertMessageProvenance } from './schemas/alerts';
 
 const FALLBACK = defineCopy({
 	fr: {

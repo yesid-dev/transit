@@ -1,8 +1,7 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import type { EngineResult, FinderCell, FinderSeries, RecordEvidence } from '#lib/server/engine.ts';
 import { frameHref } from '#lib/site/frameState.ts';
-import { csvCell } from '#lib/features/lines/reliability/recordCsv.ts';
-import { csvDataHref } from '#lib/utils/csvDownload.ts';
+import { csvCell, csvDataHref } from '#lib/utils/csvDownload.ts';
 import {
 	choose,
 	emptyRecord,

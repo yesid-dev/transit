@@ -8,9 +8,9 @@ const evaluated = vi.hoisted(() => ({
 	static: 0,
 }));
 
-vi.mock('#lib/v1/schemas/data_health.ts', async (importOriginal) => {
+vi.mock('#lib/v1/schemas/vehicles.ts', async (importOriginal) => {
 	evaluated.live += 1;
-	return importOriginal<typeof import('#lib/v1/schemas/data_health.ts')>();
+	return importOriginal<typeof import('#lib/v1/schemas/vehicles.ts')>();
 });
 
 vi.mock('#lib/v1/schemas/routes_index.ts', async (importOriginal) => {

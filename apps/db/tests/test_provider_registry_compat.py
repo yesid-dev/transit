@@ -43,41 +43,6 @@ def test_registry_loads_a_declaration_beside_an_old_format_file(tmp_path):
     ]
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-@pytest.mark.parametrize("lag", [0, 37])
-def test_declared_accessors_read_either_format(tmp_path, monkeypatch, legacy, lag):
-    from transit_ops.providers import declared
-
-    gaps = [
-        {"gap_id": "rail", "route_ids": ["Z", "A"], "route_types": [2, 1]},
-        {"gap_id": "bus", "route_ids": ["9"], "route_types": []},
-    ]
-    path = write_provider(tmp_path, legacy=legacy)
-    payload = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if legacy:
-        payload["provider"]["live_source_lag_seconds"] = lag
-        payload["realtime"] = {"lines_without_live_data": gaps}
-    else:
-        payload.update(
-            live_source_lag_seconds=lag,
-            lines_without_live_data=[
-                {**g, "labels": {"en": {"short": "Rail"}, "fr": {"short": "Train"}}} for g in gaps
-            ],
-        )
-    path.write_text(yaml.safe_dump(payload), encoding="utf-8")
-    monkeypatch.setattr(
-        ProviderRegistry,
-        "from_project_root",
-        classmethod(lambda cls: cls(tmp_path, Settings(_env_file=None))),
-    )
-    assert declared.reading_population("fixture_city") is None
-    assert declared.live_source_lag_seconds("fixture_city") == lag
-    assert declared.lines_without_live_data_json("fixture_city") == (
-        '[{"gap_id": "rail", "route_ids": ["Z", "A"], "route_types": [2, 1]}, '
-        '{"gap_id": "bus", "route_ids": ["9"], "route_types": []}]'
-    )
-
-
 @pytest.mark.parametrize(
     "changes,match",
     [

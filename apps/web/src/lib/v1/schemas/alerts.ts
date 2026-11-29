@@ -1,4 +1,8 @@
 export {
+	AlertActivePeriodSchema,
+	type AlertActivePeriod,
+	AlertMessageProvenanceSchema,
+	type AlertMessageProvenance,
 	AlertSchema,
 	type Alert,
 	AlertsFileSchema,

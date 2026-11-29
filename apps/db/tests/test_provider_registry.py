@@ -449,12 +449,7 @@ def test_provider_rejects_invalid_live_source_lag(lag):
         ProviderManifest.model_validate(payload)
 
 
-def test_reading_population_is_read_from_each_declaration():
-    from transit_ops.providers.declared import reading_population
-
-    assert reading_population("stm") == "vehicle_evidence"
-    assert reading_population("octranspo") == "vehicle_evidence"
-    assert reading_population("sto") is None
+def test_show_provider_prints_reading_population():
     result = runner.invoke(app, ["show-provider", "stm"])
     assert result.exit_code == 0, result.output
     assert '"reading_population": "vehicle_evidence"' in result.stdout
@@ -467,34 +462,3 @@ def test_unknown_reading_population_value_is_rejected():
         ProviderManifest.model_validate(payload)
     del payload["provider"]["reading_population"]
     assert ProviderManifest.model_validate(payload).provider.reading_population is None
-
-
-def test_declared_gaps_json_reads_provider_declarations():
-    from transit_ops.providers.declared import lines_without_live_data_json
-
-    assert lines_without_live_data_json("stm") == (
-        '[{"gap_id": "metro_realtime", "route_ids": [], "route_types": [1]}]'
-    )
-    assert lines_without_live_data_json("octranspo") == (
-        '[{"gap_id": "otrain_realtime", "route_ids": [], "route_types": [0]}]'
-    )
-    assert lines_without_live_data_json("sto") == "[]"
-
-
-@pytest.mark.parametrize("provider_id, expected", [("stm", 0), ("octranspo", 60)])
-def test_live_source_lag_seconds_is_read_from_each_declaration(provider_id, expected):
-    from transit_ops.providers.declared import live_source_lag_seconds
-
-    assert live_source_lag_seconds(provider_id) == expected
-
-
-def test_declared_accessors_refuse_an_unknown_provider():
-    from transit_ops.providers.declared import (
-        lines_without_live_data_json,
-        live_source_lag_seconds,
-        reading_population,
-    )
-
-    for accessor in (reading_population, live_source_lag_seconds, lines_without_live_data_json):
-        with pytest.raises(KeyError, match="no_such_provider"):
-            accessor("no_such_provider")

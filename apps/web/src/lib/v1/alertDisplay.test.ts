@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AlertMessageProvenanceSchema } from './schemas/alert_history';
+import { AlertMessageProvenanceSchema } from './schemas/alerts';
 import {
 	alertDisplayText,
 	alertDisplayUrl,

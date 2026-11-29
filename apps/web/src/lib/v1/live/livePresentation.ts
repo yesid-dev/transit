@@ -3,8 +3,12 @@ import { formatRelativeSeconds, formatUtc } from '#lib/utils/time.ts';
 import { freshnessAgeSeconds } from '#lib/v1/freshness.ts';
 import { copy as mapCopy } from '#lib/features/map/map.copy.ts';
 import { tripCopy } from '#lib/features/trips/trips.copy.ts';
-import { networkReliabilityCopy } from '#lib/features/network/reliability/network-reliability.copy.ts';
 import type { LiveFamily, LiveFamilyState } from './store.svelte';
+
+const SNAPSHOT_REFRESH_FAILED: Record<Locale, string> = {
+	en: 'Snapshot refresh failed',
+	fr: 'Actualisation de l’instantané échouée',
+};
 
 export type LiveAgeSource = 'publication' | 'serving-capture';
 export type LiveNoticeKind =
@@ -303,7 +307,7 @@ export function livePresentation(input: LivePresentationInput): LivePresentation
 			stamp: {
 				...stamp,
 				degraded,
-				label: degraded ? networkReliabilityCopy[input.locale].snapshotRefreshFailed : undefined,
+				label: degraded ? SNAPSHOT_REFRESH_FAILED[input.locale] : undefined,
 			},
 			...noticeResult('none'),
 		};

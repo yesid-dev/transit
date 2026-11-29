@@ -9,7 +9,7 @@ from botocore.exceptions import BotoCoreError
 
 from transit_ops.settings import Settings
 
-type BucketSetting = Literal["BRONZE_S3_BUCKET", "SNAPSHOT_R2_BUCKET"]
+type BucketSetting = Literal["BRONZE_S3_BUCKET"]
 
 
 class ObjectStorageError(ValueError):
@@ -40,9 +40,8 @@ def validated_s3_target(
         if not value
     ]
     if missing:
-        domain = "Bronze" if bucket_setting == "BRONZE_S3_BUCKET" else "snapshot"
         raise ObjectStorageError(
-            f"S3-compatible {domain} storage requires these settings: {', '.join(missing)}."
+            f"S3-compatible Bronze storage requires these settings: {', '.join(missing)}."
         )
     parts = urlsplit((settings.BRONZE_S3_ENDPOINT or "").strip())
     if parts.scheme not in {"http", "https"} or not parts.netloc:

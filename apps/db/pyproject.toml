@@ -9,21 +9,15 @@ description = "Provider-driven GTFS and GTFS-Realtime capture, clean Parquet bui
 readme = {text = "Transit captures GTFS and GTFS-Realtime feeds to R2, builds daily clean Parquet editions and stretch-timing tables, and publishes live snapshots with no PostgreSQL database.", content-type = "text/markdown"}
 requires-python = ">=3.12,<3.13"
 dependencies = [
-  "alembic>=1.18.5,<2.0",
   "boto3>=1.43.59,<2.0",
   "duckdb==2.0.0",
   "gtfs-realtime-bindings>=2.2.0,<4.0",
   "pydantic>=2.13.4,<3.0",
   "pydantic-settings>=2.14.2,<3.0",
-  "psycopg[binary]>=3.3.4,<4.0",
   "pyyaml>=6.0,<7.0",
   "python-dotenv>=1.0,<2.0",
-  "sqlalchemy>=2.0.51,<2.1",
   "typer>=0.27.0,<1.0",
   "tzdata",
-  "pyshp>=3.1.6,<4.0",
-  "httpx>=0.28.1",
-  "fastapi>=0.141.1",
 ]
 
 [project.scripts]
@@ -41,9 +35,6 @@ dev = [
   "pytest-xdist>=3.8,<4",
   "pytest>=9.1.1,<10.0",
   "ruff>=0.16.0,<0.18",
-]
-health = [
-    "uvicorn[standard]>=0.52.0",
 ]
 
 [tool.setuptools]
@@ -72,13 +63,10 @@ files = [
     "src/transit_ops/clean_days_plan.py",
     "src/transit_ops/gtfs/static_rows.py",
     "src/transit_ops/gtfs/vehicle_instance_rule.py",
-    "src/transit_ops/providers/declared.py",
     "src/transit_ops/providers/declaration.py",
     "src/transit_ops/history",
     "src/transit_ops/lake",
     "src/transit_ops/s3.py",
-    "src/transit_ops/control/protocols.py",
-    "src/transit_ops/control/storage.py",
     "src/transit_ops/capture_coverage",
 ]
 follow_imports = "silent"

@@ -10,8 +10,8 @@ from zipfile import ZipFile
 
 import duckdb
 import pytest
+from capture_fixtures import CONFIG, NOW, write_samples
 from google.transit.gtfs_realtime_pb2 import FeedMessage
-from test_readiness import CONFIG, NOW, write_samples
 
 from transit_ops import clean_days
 from transit_ops.clean_days import run_clean_days

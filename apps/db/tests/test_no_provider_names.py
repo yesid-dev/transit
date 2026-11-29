@@ -37,13 +37,6 @@ LEGACY = {
             r"octranspo: 'Contains information licensed under the Open Government Licence .*',",
         ),
     ),
-    "apps/web/src/lib/features/network/reliability/network-reliability.copy.ts": (
-        "Exclusion labels for the v1 snapshot Network view.",
-        (
-            r"stm: \{ en: 'Metro is excluded\.', fr: 'Le métro est exclu\.' \},",
-            r"octranspo: \{ en: 'O-Train is excluded\.', fr: 'L’O-Train est exclu\.' \},",
-        ),
-    ),
     "apps/web/src/lib/features/roadmap/roadmap.copy.ts": (
         "Roadmap names the city whose record is in progress; editorial copy, not a code path; "
         "it moves to Available at the switch.",

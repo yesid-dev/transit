@@ -26,16 +26,6 @@ const families = [
 	['live_trips', s.TripsFileSchema],
 	['live_stop_departures', s.StopDeparturesFileSchema],
 	['providers', PublicProviderCatalogSchema],
-	['historic_availability_index', s.HistoricAvailabilityIndexSchema],
-	['historic_collection_index', s.HistoricCollectionIndexSchema],
-	['historic_entity_directory_index', s.HistoricEntityDirectoryIndexSchema],
-	['historic_network_history_partition', s.NetworkHistoryPartitionSchema],
-	['historic_line_history_partition', s.LineHistoryPartitionSchema],
-	['historic_stop_history_partition', s.StopHistoryPartitionSchema],
-	['historic_hotspots', s.HotspotsSchema],
-	['historic_hotspots_day', s.HistoricHotspotsDaySchema],
-	['historic_repeat_offenders', s.RepeatOffendersSchema],
-	['historic_repeat_offenders_day', s.HistoricRepeatOffendersDaySchema],
 ] as const;
 const mirror = (family: string): Node =>
 	JSON.parse(readFileSync(new URL(`./json/${family}.schema.json`, import.meta.url), 'utf8'));
@@ -117,12 +107,5 @@ describe('hand-written production schema conformance', () => {
 		expect(differences(PublicProviderCatalogSchema, root)).toContain(
 			'providers[].inputs: required',
 		);
-	});
-
-	it('detects an extension hiding a mirror-required NetworkHistoryDay.delay', () => {
-		const root = mirror('historic_network_history_partition');
-		const day = root.$defs!.NetworkHistoryDay;
-		day.required = [...day.required!, 'delay'];
-		expect(differences(s.NetworkHistoryPartitionSchema, root)).toContain('days[].delay: required');
 	});
 });
