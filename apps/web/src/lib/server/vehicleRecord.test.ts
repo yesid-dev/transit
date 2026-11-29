@@ -1,10 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
-const { getRecordAnswer, getVehicleDayAnswers } = vi.hoisted(() => ({
+const { getRecordAnswer, getRecordSeries, getVehicleDayAnswers } = vi.hoisted(() => ({
 	getRecordAnswer: vi.fn(),
+	getRecordSeries: vi.fn(),
 	getVehicleDayAnswers: vi.fn(),
 }));
-vi.mock('./engine.ts', () => ({ getRecordAnswer, getVehicleDayAnswers }));
+vi.mock('./engine.ts', () => ({ getRecordAnswer, getRecordSeries, getVehicleDayAnswers }));
 vi.mock('./recordCsv.ts', () => ({ recordCsvResponse: vi.fn() }));
 
 import { frameClock } from '#lib/site/frameState.ts';
@@ -27,6 +28,7 @@ const load = (path: string, id?: string) =>
 
 beforeEach(() => {
 	getRecordAnswer.mockReset().mockResolvedValue({ kind: 'unreachable' });
+	getRecordSeries.mockReset().mockResolvedValue({ kind: 'unreachable' });
 	getVehicleDayAnswers.mockReset();
 });
 
@@ -65,6 +67,10 @@ it('starts all detail sections without awaiting the slow line breakdown', async 
 		{ vehicle: '40061', measure: 'vehicle_reporting_gaps_per_100_hours' },
 		{ vehicle: '40061', measure: 'vehicle_on_time' },
 	]);
+	expect(getRecordSeries).toHaveBeenCalledExactlyOnceWith(
+		{ measure: 'on_time', group: 'line' },
+		expect.objectContaining(scope),
+	);
 	for (const [, period] of getRecordAnswer.mock.calls) expect(period).toMatchObject(scope);
 });
 
@@ -75,6 +81,7 @@ it('skips the engine for the live fleet', () => {
 		lastSeen: null,
 	});
 	expect(getRecordAnswer).not.toHaveBeenCalled();
+	expect(getRecordSeries).not.toHaveBeenCalled();
 	expect(getVehicleDayAnswers).not.toHaveBeenCalled();
 });
 
@@ -86,6 +93,29 @@ const measured = (key: Record<string, string>, value: Record<string, number>) =>
 const series = (cells: unknown[]) => ({
 	kind: 'answer',
 	answer: { cells, evidence: { days_measured: ['2026-11-08'] } },
+});
+
+it('weights the same-window benchmark by assigned trips on measured lines only', async () => {
+	getVehicleDayAnswers.mockReturnValue({
+		service: Promise.resolve({ kind: 'answer' }),
+		days: null,
+	});
+	getRecordAnswer.mockResolvedValueOnce(
+		series([
+			measured({ line: '1' }, { vehicle_trips_run: 2 }),
+			measured({ line: '2' }, { vehicle_trips_run: 8 }),
+			measured({ line: '3' }, { vehicle_trips_run: 90 }),
+			measured({ line: '4' }, { vehicle_trips_run: 90 }),
+		]),
+	);
+	getRecordSeries.mockResolvedValueOnce(
+		series([
+			measured({ line: '1' }, { on_time: 0 }),
+			measured({ line: '2' }, { on_time: 1 }),
+			{ ...measured({ line: '3' }, { on_time: 0.2 }), state: 'too_few_to_judge' },
+		]),
+	);
+	await expect(load(`/vehicle/40061?${dates}`, '40061').lineBenchmark).resolves.toBe(0.8);
 });
 
 it('reads when a live vehicle was last in service and its busiest line that day', async () => {

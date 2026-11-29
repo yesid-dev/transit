@@ -56,6 +56,8 @@
 	import { vehicleHref } from './vehicleLinks.ts';
 	import {
 		assignmentCaution,
+		longestSilence,
+		vehicleBenchmarkText,
 		didNotReport,
 		notTracked,
 		sectionTitles,
@@ -568,6 +570,8 @@
 								{@const counts = reading.evidence.counts}
 								{#if result.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
 								{#if reading.state === 'measured'}
+									{@const longest = longestSilence(reading.evidence, locale)}
+									{@const rate = reading.value.vehicle_reporting_gaps_per_100_hours}
 									{#if counts.reporting_gaps != null}<strong class="block text-title tabular-nums"
 											>{tally(counts.reporting_gaps, locale)}</strong
 										>{/if}
@@ -579,6 +583,20 @@
 											counts.silent_hours,
 										) ?? vehicleReading(reading, 'vehicle_reporting_gaps_per_100_hours', locale)}
 									</p>
+									{#if rate != null}
+										{@const shownRate = vehicleReading(
+											reading,
+											'vehicle_reporting_gaps_per_100_hours',
+											locale,
+										)}
+										<p>
+											{t(
+												`${shownRate} per 100 hours in service`,
+												`${shownRate} par 100 heures de service`,
+											)}
+										</p>
+									{/if}
+									{#if longest}<p>{longest}</p>{/if}
 								{:else}{@render absent(result, serviceFacts)}{/if}
 							{:else}{@render absent(result, serviceFacts)}{/if}
 						{/await}
@@ -607,7 +625,12 @@
 			<div id="punctuality">
 				<RecordCard title={timing.title} stamp={time} stampRule>
 					<DashboardGrid gutter={false} minTile="18rem">
-						<p class="font-semibold">{assignmentCaution[locale]}</p>
+						<div class="grid content-start gap-2">
+							<p class="font-semibold">{assignmentCaution[locale]}</p>
+							{#await data.lineBenchmark then share}
+								{#if share != null}<p>{vehicleBenchmarkText(share, locale)}</p>{/if}
+							{/await}
+						</div>
 						<div class="grid min-w-0 gap-2">
 							{#await timing.answer}<RecordPending {locale} shape="bands" answer={timing.answer} />
 							{:then result}

@@ -20,6 +20,7 @@ import {
 	sampleWithMinimum,
 	readerClock,
 	recordDate,
+	presentHourCell,
 	recordPercent,
 	stopTrendGap,
 	stopTrendNone,
@@ -32,6 +33,8 @@ export type ChartTable = {
 	rows: { id: string; label: string; value: string; detail?: string }[];
 	pageSize?: number;
 };
+
+export type RecordLadderStop = StopLadderStop & { sample?: string; timepoint?: boolean };
 
 type ChartReading<Props> = { props: Props; table: ChartTable };
 type SeriesCell = RecordSeries['cells'][number];
@@ -104,8 +107,6 @@ export function bandChart(
 		},
 	};
 }
-
-const hourLevels = [0.1, 0.15, 0.2, 0.25] as const;
 
 export function histogramChart(
 	answer: {
@@ -314,14 +315,12 @@ export function hourChart(
 					const tableDetail = count == null ? undefined : tally(count, locale);
 					const separator = choose(locale, ': ', '\u00a0: ');
 					if (value !== null) {
-						const share = recordPercent(value, locale);
+						const { text, share, level } = presentHourCell(value, locale);
 						const status = choose(locale, `${share} late`, `${share} en retard`);
 						tableRows.push({ id: context, label: context, value: share, detail: tableDetail });
 						return {
-							text: tally(value * 100, locale),
-							level: hourLevels.filter((floor) => value >= floor).length as NonNullable<
-								HourGridCell['level']
-							>,
+							text,
+							level,
 							name: [context + separator + status, detail].filter(Boolean).join(', '),
 						};
 					}
@@ -405,33 +404,124 @@ type TrendProps = {
 	gapNote?: string;
 };
 
+export type TrendBucket = 'day' | 'week' | 'month';
+
+const dayMs = 86_400_000;
+
+export function trendBuckets({ start_date, end_date }: RecordSeries['evidence']): TrendBucket[] {
+	const days = (Date.parse(end_date) - Date.parse(start_date)) / dayMs + 1;
+	return days >= 60 ? ['day', 'week', 'month'] : days >= 21 ? ['day', 'week'] : ['day'];
+}
+
+function trendBucketKey(day: string, bucket: TrendBucket) {
+	if (bucket === 'month') return `${day.slice(0, 7)}-01`;
+	if (bucket === 'week') {
+		const date = new Date(day);
+		const offset = (date.getUTCDay() + 6) % 7;
+		return new Date(date.getTime() - offset * dayMs).toISOString().slice(0, 10);
+	}
+	return day;
+}
+
+type TrendReduction =
+	| { count: string }
+	| { numerator: string; denominator: string; scale?: number };
+
+/** Group published daily readings without changing which samples the engine could measure. */
+export function aggregateTrend(
+	series: RecordSeries,
+	measure: string,
+	bucket: TrendBucket,
+	reduction: TrendReduction,
+) {
+	const groups = new Map<
+		string,
+		{ total: number; sample: number; readings: number; state?: SeriesCell['state'] }
+	>();
+	const groupFor = (day: string) => {
+		const key = trendBucketKey(day, bucket);
+		const group = groups.get(key) ?? { total: 0, sample: 0, readings: 0 };
+		groups.set(key, group);
+		return group;
+	};
+	for (const day of series.evidence.days_not_measured) groupFor(day);
+	for (const cell of series.cells) {
+		if (typeof cell.key.day !== 'string') continue;
+		const group = groupFor(cell.key.day);
+		const counts = cell.evidence.counts;
+		const value = cell.state === 'measured' ? (cell.value[measure] ?? null) : null;
+		const sample = 'denominator' in reduction ? counts[reduction.denominator] : null;
+		if (
+			value === null ||
+			(bucket !== 'day' && 'denominator' in reduction && !(sample && sample > 0))
+		) {
+			if (!group.state || cell.state === 'too_few_to_judge') group.state = cell.state;
+			if (bucket === 'day') group.sample = sample ?? 0;
+			continue;
+		}
+		const numerator =
+			'count' in reduction
+				? (counts[reduction.count] ?? value)
+				: (counts[reduction.numerator] ?? (value * (sample ?? 0)) / (reduction.scale ?? 1));
+		group.total += bucket === 'day' ? value : numerator;
+		group.sample += sample ?? 0;
+		group.readings++;
+	}
+	return new Map(
+		[...groups]
+			.sort(([a], [b]) => a.localeCompare(b))
+			.map(([date, group]) => [
+				date,
+				{
+					value: group.readings
+						? bucket !== 'day' && 'denominator' in reduction
+							? (group.total / group.sample) * (reduction.scale ?? 1)
+							: group.total
+						: null,
+					sample: group.sample || undefined,
+					state: group.state,
+				},
+			]),
+	);
+}
+
+function trendDate(day: string, bucket: TrendBucket, locale: Locale, compact = false) {
+	if (bucket === 'month')
+		return intl
+			.dateTime(locale, {
+				month: compact ? 'short' : 'long',
+				year: compact ? undefined : 'numeric',
+				timeZone: 'UTC',
+			})
+			.format(new Date(day));
+	const date = recordDate(day, locale);
+	if (compact) return date.replace(/ \d{4}$/u, '');
+	return bucket === 'week' ? choose(locale, `Week of ${date}`, `Semaine du ${date}`) : date;
+}
+
 export function trendChart(
 	series: RecordSeries,
 	title: string,
 	locale: Locale,
 	network?: RecordSeries,
 	stop = false,
+	bucket: TrendBucket = 'day',
 ): ChartReading<TrendProps> {
-	const keyed = (cells: SeriesCell[]) =>
-		new Map(
-			cells.flatMap((cell) =>
-				typeof cell.key.day === 'string' ? [[cell.key.day, cell] as const] : [],
-			),
-		);
-	const daily = keyed(series.cells);
-	const referenceDaily = keyed(network?.cells ?? []);
-	const dates = [...new Set([...daily.keys(), ...series.evidence.days_not_measured])].sort();
-	const points = dates.map((day, x) => ({ x, y: measuredShare(daily.get(day), 'on_time') }));
+	const reduction = { numerator: 'on_time', denominator: 'classified' };
+	const readings = aggregateTrend(series, 'on_time', bucket, reduction);
+	const referenceReadings = network && aggregateTrend(network, 'on_time', bucket, reduction);
+	const dates = [...readings.keys()];
+	const points = dates.map((day, x) => ({ x, y: readings.get(day)?.value ?? null }));
 	const reference = network
-		? dates.map((day, x) => ({ x, y: measuredShare(referenceDaily.get(day), 'on_time') }))
+		? dates.map((day, x) => ({ x, y: referenceReadings?.get(day)?.value ?? null }))
 		: [];
-	const reading = (value: number | null, cell?: SeriesCell) =>
+	const reading = (value: number | null, cell?: { state?: SeriesCell['state'] }) =>
 		value === null ? recordState(chartState(cell?.state))[locale] : recordPercent(value, locale);
 	const rows = dates.map((day, index) => ({
 		id: day,
-		label: recordDate(day, locale),
-		value: reading(points[index].y, daily.get(day)),
-		detail: network ? reading(reference[index].y, referenceDaily.get(day)) : undefined,
+		label: trendDate(day, bucket, locale),
+		value: reading(points[index].y, readings.get(day)),
+		detail: network ? reading(reference[index].y, referenceReadings?.get(day)) : undefined,
 	}));
 	const values = [...points, ...reference].flatMap(({ y }) => (y === null ? [] : [y]));
 	const low = Math.min(...values, 1);
@@ -469,8 +559,8 @@ export function trendChart(
 			points,
 			reference,
 			samples: dates.map((date) => {
-				const own = daily.get(date)?.evidence.counts.classified;
-				const compare = referenceDaily.get(date)?.evidence.counts.classified;
+				const own = readings.get(date)?.sample;
+				const compare = referenceReadings?.get(date)?.sample;
 				return [
 					...(own == null
 						? []
@@ -490,7 +580,7 @@ export function trendChart(
 					? [
 							{
 								value: index,
-								label: recordDate(day, locale).replace(/ \d{4}$/u, ''),
+								label: trendDate(day, bucket, locale, true),
 							},
 						]
 					: [],
@@ -509,7 +599,11 @@ export function trendChart(
 		},
 		table: {
 			columns: {
-				label: choose(locale, 'Service date', 'Date de service'),
+				label: {
+					day: choose(locale, 'Service date', 'Date de service'),
+					week: choose(locale, 'Service week', 'Semaine de service'),
+					month: choose(locale, 'Service month', 'Mois de service'),
+				}[bucket],
 				value: choose(locale, 'On-time share', 'Part à l’heure'),
 				detail: networkLabel,
 			},
@@ -577,11 +671,13 @@ export function stopLadderChart(
 	locale: Locale,
 	stop: (id: string) => Pick<StopLadderStop, 'name' | 'code' | 'href' | 'timingPoint'>,
 	observed = false,
-): ChartReading<
-	Omit<StopLadderProps, 'stops'> & { stops: readonly (StopLadderStop & { sample?: string })[] }
-> {
+): ChartReading<Omit<StopLadderProps, 'stops'> & { stops: readonly RecordLadderStop[] }> {
 	const stops = series.cells.flatMap((cell, index) => {
 		if (typeof cell.key.stop !== 'string') return [];
+		const stopInfo = stop(cell.key.stop);
+		const timepoint = Boolean(
+			cell.evidence.counts.timepoint ?? cell.key.timepoint ?? stopInfo.timingPoint,
+		);
 		const median = cell.state === 'measured' ? (cell.value.median_delay ?? null) : null;
 		const value = observed ? (cell.evidence.observed_delay_seconds ?? median) : median;
 		const mark = recordState(chartState(cell.state));
@@ -599,7 +695,9 @@ export function stopLadderChart(
 				: undefined;
 		return [
 			{
-				...stop(cell.key.stop),
+				...stopInfo,
+				timepoint,
+				timingPoint: timepoint,
 				id: `${cell.key.stop}/${index}`,
 				// A stop that reads "On schedule" (under a quarter minute either way) draws no bar.
 				value: value !== null && Math.abs(value) < 15 ? 0 : value,

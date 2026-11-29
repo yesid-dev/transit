@@ -2,8 +2,11 @@ import { intl, type Locale } from '#lib/i18n/index.ts';
 import type { Ready } from '#lib/site/ready.ts';
 import {
 	choose,
+	countedRecordDays,
+	insufficientRecordCoverage,
 	lastGoodNote,
 	measuredShare,
+	presentRecordLead,
 	rateStateText,
 	withCoverage,
 	tally,
@@ -30,8 +33,7 @@ export function stopLowCoverage(result: EngineResult<RecordAnswer>) {
 	return (
 		result.kind === 'answer' &&
 		'value' in result.answer &&
-		result.answer.state === 'not_measured' &&
-		result.answer.evidence.coverage_reason === 'insufficient_coverage'
+		insufficientRecordCoverage(result.answer)
 	);
 }
 
@@ -83,7 +85,6 @@ export function stopEvidenceSample(
 		'value' in answer
 			? (answer.evidence.trip_ids?.length ?? answer.evidence.counts.observed_trips)
 			: null;
-	const days = answer.evidence.days_included.length;
 	const intervals =
 		total === null
 			? null
@@ -107,7 +108,36 @@ export function stopEvidenceSample(
 	].filter(Boolean);
 	// A foot says what was counted over the days; the days alone say nothing.
 	if (!counted.length) return '';
-	return [...counted, days ? countedUnit(days, 'day', locale) : null].filter(Boolean).join(', ');
+	return [...counted, countedRecordDays(answer.evidence, locale)].filter(Boolean).join(', ');
+}
+
+export function presentStopLead(
+	result: Extract<EngineResult<RecordMeasure>, { kind: 'answer' }>,
+	sentence: string,
+	locale: Locale,
+) {
+	const { answer } = result;
+	const { classified, observed_trips } = answer.evidence.counts;
+	const trips = answer.evidence.trip_ids?.length ?? observed_trips;
+	const lead = presentRecordLead(
+		result,
+		'on_time',
+		{
+			sentence,
+			sample: [
+				classified == null ? null : countedUnit(classified, 'event', locale),
+				trips == null ? null : countedUnit(trips, 'trip-observed', locale),
+			],
+		},
+		locale,
+	);
+	if (!lead.insufficientCoverage) return lead;
+	const minimum = (answer.info?.find(({ id }) => id === 'on_time') ?? answer.info?.[0])
+		?.minimum_coverage;
+	return {
+		...lead,
+		sentence: stopCoverageGap(answer, locale, false, minimum) ?? lead.sentence,
+	};
 }
 
 export function stopAnswer(answer: RecordMeasure, locale: Locale, withDates = true): string {

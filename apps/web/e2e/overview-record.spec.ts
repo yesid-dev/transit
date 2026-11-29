@@ -18,6 +18,27 @@ test.beforeEach(({ browserName }, info) => {
 const period = 'recordFrom=2026-11-08&recordTo=2026-11-14';
 const recordHref = '/?provider=stm&frameMode=record&' + period;
 
+test('groups the same trend at 21 days and keeps the chart height', async ({ page }) => {
+	const href = '/?provider=stm&frameMode=record&recordFrom=2026-11-01&recordTo=';
+	const grouping = page.getByRole('radiogroup', { name: 'Trend grouping' });
+	await page.goto(href + '2026-11-21');
+	await expect(grouping.getByRole('radio')).toHaveCount(2);
+
+	const chart = page.locator('#overview-record-trend');
+	const daily = grouping.getByRole('radio', { name: 'Day by day' });
+	const weekly = grouping.getByRole('radio', { name: 'Week by week' });
+	await expect(daily).toHaveAttribute('aria-checked', 'true');
+	await expect(chart.locator('svg').first()).toBeVisible();
+	const height = (await chart.boundingBox())!.height;
+	await daily.focus();
+	await daily.press('ArrowRight');
+	await expect(weekly).toHaveAttribute('aria-checked', 'true');
+	expect((await chart.boundingBox())!.height).toBe(height);
+
+	await page.locator('button[aria-controls="overview-record-trend"]').click();
+	await expect(chart.getByText('Week of 26 Oct 2026', { exact: true })).toBeVisible();
+});
+
 for (const [prefix, controls, open, layout, columns] of [
 	['', 'Controls', 'Open controls', 'See the layout and files', 'Parquet columns'],
 	[

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DelayDistribution, RecordCell, RecordSeries } from '#lib/server/engine.ts';
 import {
+	aggregateTrend,
 	bandChart,
 	histogramChart,
 	hourChart,
@@ -8,6 +9,7 @@ import {
 	hourGridEmpty,
 	rangeChart,
 	stopLadderChart,
+	trendBuckets,
 	trendChart,
 } from './recordCharts.ts';
 
@@ -23,6 +25,113 @@ const cell = (key: Record<string, string | number>, patch: Partial<RecordCell> =
 
 const series = (...cells: RecordSeries['cells']) =>
 	({ cells, evidence: { days_not_measured: [] } }) as unknown as RecordSeries;
+
+describe('trend grouping', () => {
+	it.each([
+		['2026-03-20', ['day']],
+		['2026-03-21', ['day', 'week']],
+		['2026-04-28', ['day', 'week']],
+		['2026-04-29', ['day', 'week', 'month']],
+	] as const)('uses the inclusive calendar span through %s', (end_date, expected) => {
+		expect(trendBuckets({ ...series().evidence, start_date: '2026-03-01', end_date })).toEqual(
+			expected,
+		);
+	});
+
+	it('pools unequal samples in Monday weeks across month and year boundaries', () => {
+		const day = (date: string, onTime: number, classified: number) =>
+			cell(
+				{ day: date },
+				{
+					value: { on_time: onTime / classified },
+					evidence: { counts: { on_time: onTime, classified }, days_included: [date] },
+				},
+			);
+		const data = series(
+			day('2027-01-01', 6, 10),
+			day('2026-12-31', 90, 100),
+			day('2027-01-04', 0, 20),
+		);
+		data.evidence.days_not_measured = ['2027-01-12'];
+		const network = series(day('2027-01-01', 1, 10), day('2026-12-31', 54, 60));
+		const week = trendChart(data, 'Trend', 'en', network, false, 'week');
+		expect(week.props.points.map(({ y }) => y)).toEqual([96 / 110, 0, null]);
+		expect(week.props.reference.map(({ y }) => y)).toEqual([55 / 70, null, null]);
+		expect(week.props.samples[0].map(({ value }) => value)).toEqual([
+			'110 stop arrivals',
+			'70 stop arrivals',
+		]);
+		expect(week.table.rows[0]).toMatchObject({
+			id: '2026-12-28',
+			label: 'Week of 28 Dec 2026',
+			value: '87.3%',
+		});
+
+		const month = trendChart(data, 'Tendance', 'fr', undefined, false, 'month');
+		expect(month.props.points.map(({ y }) => y)).toEqual([0.9, 0.2]);
+		expect(month.table.columns.label).toBe('Mois de service');
+		expect(month.table.rows.map(({ label }) => label)).toEqual(['décembre 2026', 'janvier 2027']);
+	});
+
+	it('sums counts and uses each ratio’s denominator and unit scale', () => {
+		const gap = (day: string, reporting_gaps: number, hours_in_service: number) =>
+			cell(
+				{ day },
+				{
+					value: {
+						vehicle_reporting_gaps: reporting_gaps,
+						rate: (100 * reporting_gaps) / hours_in_service,
+					},
+					evidence: { counts: { reporting_gaps, hours_in_service }, days_included: [day] },
+				},
+			);
+		const data = series(gap('2026-11-02', 1, 2), gap('2026-11-03', 9, 30));
+		expect(
+			aggregateTrend(data, 'vehicle_reporting_gaps', 'week', { count: 'reporting_gaps' }).get(
+				'2026-11-02',
+			)?.value,
+		).toBe(10);
+		expect(
+			aggregateTrend(data, 'rate', 'week', {
+				numerator: 'reporting_gaps',
+				denominator: 'hours_in_service',
+				scale: 100,
+			}).get('2026-11-02'),
+		).toMatchObject({ value: 31.25, sample: 32 });
+	});
+
+	it('keeps a bucket with only thin or missing days unmeasured', () => {
+		const data = series(
+			cell({ day: '2026-11-02' }, { state: 'too_few_to_judge' }),
+			cell({ day: '2026-11-03' }, { state: 'not_measured' }),
+		);
+		expect(trendChart(data, 'Trend', 'en', undefined, false, 'week').table.rows).toEqual([
+			expect.objectContaining({ value: 'Too few to judge' }),
+		]);
+	});
+});
+
+it('carries timing points from counts, keys and schedule metadata with an explicit false override', () => {
+	const data = series(
+		cell({ stop: '1' }, { evidence: { counts: { timepoint: 1 }, days_included: [] } }),
+		cell({ stop: '2', timepoint: 1 }),
+		cell({ stop: '3' }),
+		cell(
+			{ stop: '4', timepoint: 1 },
+			{ evidence: { counts: { timepoint: 0 }, days_included: [] } },
+		),
+	);
+	const ladder = stopLadderChart(data, 'Stops', 'en', (name) => ({
+		name,
+		timingPoint: name === '3',
+	}));
+	expect(ladder.props.stops.map(({ timingPoint }) => timingPoint)).toEqual([
+		true,
+		true,
+		true,
+		false,
+	]);
+});
 
 describe('record charts', () => {
 	it.each([

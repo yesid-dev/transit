@@ -190,7 +190,12 @@ export function lineEngine(url, { stableRanking = false } = {}) {
 					: [cell({ weekday: 1, hour: 7 })],
 				direction: [cell({ direction: 0 }), cell({ direction: 1 })],
 				stop: [
-					cell({ direction, stop_sequence: 1, stop: 'First stop' }),
+					cell({
+						direction,
+						stop_sequence: 1,
+						stop: 'First stop',
+						...(from === '2026-11-08' && { timepoint: true }),
+					}),
 					cell(
 						{ direction, stop_sequence: 2, stop: 'Second stop' },
 						{ ...values, median_delay: 337.5 },

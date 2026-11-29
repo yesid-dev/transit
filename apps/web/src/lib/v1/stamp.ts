@@ -1,8 +1,10 @@
 import type { Locale } from '#lib/i18n/copy.ts';
 import { livePause } from '#lib/live/livePause.ts';
-import { formatRelativeSeconds, formatDateKey } from '#lib/utils/time.ts';
+import { formatRelativeSeconds } from '#lib/utils/time.ts';
+import { recordStamp } from '#lib/site/presenter.ts';
 import { stampCopy, type LiveState } from './stamp.copy';
 export type { LiveState } from './stamp.copy';
+export { stampDate } from '#lib/site/presenter.ts';
 
 export interface LiveStamp {
 	readonly form: 'live';
@@ -43,13 +45,6 @@ export interface RecordStamp {
 	readonly warning: boolean;
 }
 
-export function stampDate(key: string, locale: Locale, timeZone: string | undefined): string {
-	const year = timeZone
-		? new Intl.DateTimeFormat('en', { year: 'numeric', timeZone }).format(new Date())
-		: null;
-	return formatDateKey(key, locale, key.slice(0, 4) !== year);
-}
-
 export function stampText(
 	stamp: LiveStamp | RecordStamp,
 	locale: Locale,
@@ -62,7 +57,5 @@ export function stampText(
 			stamp.ageSeconds == null ? null : formatRelativeSeconds(stamp.ageSeconds, locale),
 			livePause.paused,
 		);
-	if (!stamp.dataThrough && !stamp.publishedOn) return '';
-	const date = (key: string | null) => (key ? stampDate(key, locale, timeZone) : null);
-	return stampCopy[locale].record(date(stamp.dataThrough), date(stamp.publishedOn), stamp.scope);
+	return recordStamp(stamp, locale, timeZone);
 }

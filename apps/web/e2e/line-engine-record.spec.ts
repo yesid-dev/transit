@@ -90,6 +90,17 @@ for (const width of [390, 1440]) {
 				.click();
 			await expect(page).toHaveURL(/#delivery$/);
 			await expect(main.locator('#stops [data-highlighted]')).toHaveCount(2);
+			const ladder = main.locator('#line-stop-ladder [data-slot="stop-ladder"]:visible');
+			const ring = ladder.locator('[data-timing-point] .point');
+			const dot = ladder.locator('li:not([data-timing-point]) .point');
+			await expect(ring).toHaveCSS('width', '15px');
+			await expect(ring).toHaveCSS('border-top-width', '3px');
+			await expect(dot).toHaveCSS('width', '9px');
+			await expect(main.locator('#line-stop-ladder')).toContainText(
+				fr
+					? 'Les grands anneaux indiquent les points de régulation'
+					: 'Larger rings mark scheduled timing points.',
+			);
 			// On a phone each departure is one row: ran of scheduled, then cancelled and missing.
 			if (width === 390)
 				await expect(main.locator('#delivery')).toContainText(fr ? '6 manquants' : '6 missing');

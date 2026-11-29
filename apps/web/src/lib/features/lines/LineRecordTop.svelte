@@ -24,6 +24,7 @@
 	import {
 		choose,
 		measuredShare,
+		presentRecordLead,
 		rateStateText,
 		recordMessage,
 	} from '#lib/features/record/recordText.ts';
@@ -47,7 +48,7 @@
 		lineTimetableOnly,
 		lineViewHref,
 	} from './lineRecordText.ts';
-	import LineRecordEvidence, { lineEvidenceSample } from './LineRecordEvidence.svelte';
+	import LineRecordEvidence from './LineRecordEvidence.svelte';
 
 	let {
 		name,
@@ -201,23 +202,31 @@
 	/>
 {/snippet}
 
-{#snippet lead(answer: RecordMeasure, lastGood: boolean, comparison?: string)}
-	{@const share = measuredShare(answer, 'on_time')}
+{#snippet lead(answer: RecordMeasure, lastGood: true | undefined, comparison?: string)}
+	{@const { classified, observed_trips } = answer.evidence.counts}
+	{@const trips = answer.evidence.trip_ids?.length ?? observed_trips}
+	{@const view = presentRecordLead(
+		{ kind: 'answer', answer, lastGood },
+		'on_time',
+		{
+			sentence: t(
+				'of recorded stop arrivals on this line were on time.',
+				'des passages enregistrés aux arrêts de cette ligne étaient à l’heure.',
+			),
+			sample: [
+				classified == null ? null : countedUnit(classified, 'event', locale),
+				trips == null ? null : countedUnit(trips, 'trip', locale),
+			],
+		},
+		locale,
+	)}
 	<RecordAnswer
-		value={share === null ? null : recordPercent(share, locale)}
-		sentence={share === null
-			? rateStateText(answer, locale)
-			: t(
-					'of recorded stop arrivals on this line were on time.',
-					'des passages enregistrés aux arrêts de cette ligne étaient à l’heure.',
-				)}
-		state={chartState(answer.state)}
-		time={stamp}
+		value={view.value}
+		sentence={view.sentence}
+		state={view.state}
+		time={view.time}
 		{locale}
-		evidence={{
-			sample: lineEvidenceSample(answer.evidence, locale),
-			lastGood,
-		}}
+		evidence={view.evidence}
 		{actions}
 		{comparison}
 	/>
@@ -270,11 +279,11 @@
 					/>
 				{:else}
 					{#await networkAnswer}
-						{@render lead(answer, !!result.lastGood)}
+						{@render lead(answer, result.lastGood)}
 					{:then network}
 						{@render lead(
 							answer,
-							!!result.lastGood,
+							result.lastGood,
 							network ? stopComparison(answer, network, locale) : undefined,
 						)}
 					{/await}

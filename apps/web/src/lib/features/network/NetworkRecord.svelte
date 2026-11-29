@@ -43,6 +43,7 @@
 		measuredShare,
 		pooledDays,
 		punctualityWeighting,
+		presentRecordLead,
 		recordConnection,
 		tally,
 		timingBasis,
@@ -321,24 +322,30 @@
 							/>
 						{:else if 'value' in result.answer}
 							{@const answer = result.answer}
-							{@const share = measuredShare(answer, 'on_time')}
+							{@const lead = presentRecordLead(
+								{ ...result, answer },
+								'on_time',
+								{
+									sentence: t(
+										'of recorded stop arrivals were on time across the network.',
+										'des passages enregistrés aux arrêts étaient à l’heure sur le réseau.',
+									),
+									sample: [
+										answer.evidence.counts.classified == null
+											? null
+											: countedUnit(answer.evidence.counts.classified, 'event', locale),
+									],
+								},
+								locale,
+							)}
 							<RecordAnswer
 								{locale}
-								value={share == null ? null : recordPercent(share, locale)}
-								state={share == null ? chartState(answer.state) : undefined}
-								sentence={share == null
-									? recordState(chartState(answer.state))[locale]
-									: t(
-											'of recorded stop arrivals were on time across the network.',
-											'des passages enregistrés aux arrêts étaient à l’heure sur le réseau.',
-										)}
-								time={stamp}
+								value={lead.value}
+								state={lead.state}
+								sentence={lead.sentence}
+								time={lead.time}
+								evidence={lead.evidence}
 							>
-								{#snippet meta()}
-									{#if answer.evidence.counts.classified != null}
-										<p>{term.counted}{t(':', '\u00a0:')} {sample(answer)}</p>
-									{/if}
-								{/snippet}
 								{#snippet actions()}
 									<RecordActionGroup {locale} href={pinned.href} files={csv}>
 										{#snippet citation()}

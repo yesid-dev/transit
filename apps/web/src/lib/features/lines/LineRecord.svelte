@@ -9,7 +9,8 @@
 	import { isSettled, isWaitingResult, type Awaitable, type Ready } from '#lib/site/ready.ts';
 	import { page } from '$app/state';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
-	import { Button } from '@yesid/ui/button';
+	import { SectionsToggle } from '@yesid/ui/brand';
+	import { sectionsToggleCopy } from '#lib/components/shared/sectionsToggle.copy.ts';
 
 	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
 	import AboutFigures from '#lib/features/record/AboutFigures.svelte';
@@ -347,9 +348,12 @@
 			<h2 id="line-failures-heading" class="text-heading font-bold">
 				{t('Where and when it fails', 'Où et quand le service fait défaut')}
 			</h2>
-			<Button variant="outline" size="sm" class="min-h-11" onclick={toggleAll}
-				>{anyOpen ? t('Collapse all', 'Tout replier') : t('Expand all', 'Tout déplier')}</Button
-			>
+			<SectionsToggle
+				copy={sectionsToggleCopy[locale]}
+				collapsed={!anyOpen}
+				onToggle={toggleAll}
+				class="inline-flex! [&_.sections-toggle]:[font-family:var(--font-body)]!"
+			/>
 		</div>
 		{#each failures as section (section)}
 			<div

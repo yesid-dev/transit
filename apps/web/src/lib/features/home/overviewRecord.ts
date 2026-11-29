@@ -11,7 +11,13 @@ import { intl, type Locale } from '#lib/i18n/index.ts';
 import type { EngineResult, MeasureAnswer, RankingAnswer } from '#lib/server/engine.ts';
 import type { DateWindow } from '#lib/v1/history/window.ts';
 
-import { rateStateText, coverageText, recordConnection, tally } from '../record/recordText.ts';
+import {
+	rateStateText,
+	coverageText,
+	presentRecordLead,
+	recordConnection,
+	tally,
+} from '../record/recordText.ts';
 import { comparePeriods, periodDays } from './periodComparison.ts';
 import { recordState, recordStateFor, type RecordState } from '../record/recordStates';
 export { dateRange, tally };
@@ -116,6 +122,14 @@ export function overviewValue(result: EngineResult<MeasureAnswer>, measure: stri
 		: null;
 }
 
+export function overviewLead(
+	result: EngineResult<MeasureAnswer>,
+	sentence: string,
+	locale: Locale,
+) {
+	return presentRecordLead(result, 'on_time', { sentence, countsInFooter: true }, locale);
+}
+
 export function overviewState(result: EngineResult<MeasureAnswer>, locale: Locale) {
 	if (result.kind !== 'answer') return { sentence: recordConnection[result.kind][locale] };
 	const { answer } = result;
@@ -127,7 +141,8 @@ export function overviewState(result: EngineResult<MeasureAnswer>, locale: Local
 	)?.minimum_sample;
 	return {
 		state,
-		sentence: recordState(state)[locale],
+		sentence:
+			answer.state === 'measured' ? recordState(state)[locale] : rateStateText(answer, locale),
 		detail:
 			state === 'too_few_to_judge' && count != null
 				? sampleDetails([count], isTrips ? 'trip' : 'event', minimum, locale)

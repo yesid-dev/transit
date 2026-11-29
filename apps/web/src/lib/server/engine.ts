@@ -346,7 +346,12 @@ export function getRanking(kind: RankingAnswer['kind'], period: EnginePeriod) {
 	return recordQuery(overviewRankingQuestion(kind, period), rankingAnswer, period.visitorIp);
 }
 
-const recordCounts = z.record(z.string(), z.number().nullable().catch(null));
+const numericRecordCount = z.number().nullable().catch(null);
+const recordCounts = z
+	.object({
+		timepoint: z.union([z.boolean().transform(Number), numericRecordCount]).optional(),
+	})
+	.catchall(numericRecordCount);
 const translatedMessage = z.object({ en: z.string().nullable(), fr: z.string().nullable() });
 const recordStateName = engineState.or(z.literal('not_published'));
 const waitingStateName = recordStateName.or(z.literal('no_frequent_periods'));
@@ -442,7 +447,19 @@ const recordMethod = z.object({
 });
 const recordMeasure = recordEnvelope.extend({
 	...recordCell.shape,
-	evidence: evidence.extend(recordCell.shape.evidence.shape),
+	evidence: evidence
+		.extend({
+			...recordCell.shape.evidence.shape,
+			counts: recordCounts.extend({
+				longest_silent_seconds: numericRecordCount.optional(),
+				longest_silent_date: z.iso.date().nullish().catch(undefined),
+			}),
+		})
+		.transform(({ counts: { longest_silent_date, ...counts }, ...rest }) => ({
+			...rest,
+			counts,
+			...(longest_silent_date === undefined ? {} : { longest_silent_date }),
+		})),
 	info: z.array(recordMethod).optional(),
 });
 const recordSeries = recordEnvelope.extend({
@@ -457,7 +474,10 @@ const recordSeries = recordEnvelope.extend({
 		.optional(),
 	cells: z.array(
 		recordCell.extend({
-			key: z.record(z.string(), z.union([z.string(), z.number(), z.null()])),
+			key: z.record(
+				z.string(),
+				z.union([z.string(), z.number(), z.null(), z.boolean().transform(Number)]),
+			),
 		}),
 	),
 });

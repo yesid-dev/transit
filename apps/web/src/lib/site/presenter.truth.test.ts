@@ -1,13 +1,117 @@
 import { expect, it } from 'vitest';
+import { presentRecordLead } from '#lib/features/record/recordText.ts';
+import { presentStopLead } from '#lib/features/stops/stopRecordText.ts';
+import type { RecordMeasure } from '#lib/server/engine.ts';
+import { stampText } from '#lib/v1/stamp.ts';
 import {
 	citationSource,
 	citationSourceText,
 	missDirection,
 	pageCitation,
+	presentHourCell,
+	recordStamp,
 	reportingGapLength,
 	reportingGapsReading,
 	unconfirmedTripsRange,
 } from './presenter.ts';
+
+const leadAnswer = {
+	state: 'measured',
+	coverage_note: null,
+	state_text: { en: 'Measured', fr: 'Mesuré' },
+	value: { on_time: 0.75 },
+	evidence: {
+		start_date: '2026-11-01',
+		end_date: '2026-11-03',
+		days_included: ['2026-11-01', '2026-11-03'],
+		days_measured: ['2026-11-01', '2026-11-03'],
+		days_not_measured: ['2026-11-02'],
+		method_version: 'punctuality-v2',
+		cleaning_versions: [6],
+		query_ms: 1,
+		counts: { classified: 80, on_time: 60, scheduled: 200 },
+		share_observed: 0.4,
+		low_coverage: true,
+	},
+} satisfies RecordMeasure;
+
+it('keeps a measured low-coverage share, dated stamp, counted days and older-answer notice', () => {
+	const lead = presentRecordLead(
+		{ kind: 'answer', answer: leadAnswer, lastGood: true },
+		'on_time',
+		{ sentence: 'Arrivaient à l’heure.', sample: ['80 passages aux arrêts'] },
+		'fr',
+	);
+	expect(lead).toMatchObject({
+		value: '75,0\u00a0%',
+		sentence: 'Arrivaient à l’heure.',
+		countedDays: '2 des 3 jours',
+		time: { kind: 'record', label: recordStamp({ from: '2026-11-01', to: '2026-11-03' }, 'fr') },
+		evidence: {
+			lastGood: true,
+			sample: '80 passages aux arrêts, 2 des 3 jours',
+			coverage: '40,0\u00a0% des 200 passages prévus observés · Faible couverture',
+		},
+	});
+});
+
+it('keeps an insufficient-coverage answer distinct from an unavailable answer and a measured one', () => {
+	const answer = {
+		...leadAnswer,
+		state: 'not_measured' as const,
+		state_text: { en: 'Not measured', fr: 'Non mesuré' },
+		evidence: { ...leadAnswer.evidence, coverage_reason: 'insufficient_coverage' as const },
+	};
+	const scope = { sentence: 'Were on time.', countsInFooter: true };
+	const lead = presentRecordLead({ kind: 'answer', answer }, 'on_time', scope, 'en');
+	expect(lead).toMatchObject({
+		value: null,
+		state: 'not_measured',
+		countedDays: '2 of the 3 days',
+	});
+	expect(lead.sentence).toBe(
+		'Not measured: too little observed · 40.0% of 200 scheduled stops observed',
+	);
+	expect(lead.evidence).toBeUndefined();
+	const stop = presentStopLead({ kind: 'answer', answer }, scope.sentence, 'en');
+	expect(stop.sentence).toBe(
+		'80 of 200 scheduled stop arrivals were observed here on these dates.',
+	);
+	expect(stop.evidence?.sample).toContain('2 of the 3 days');
+	expect(presentRecordLead({ kind: 'timeout' }, 'on_time', scope, 'en')).toMatchObject({
+		value: null,
+		state: undefined,
+		time: undefined,
+		sentence: 'The record is temporarily unavailable.',
+	});
+});
+
+it.each([
+	[0.096, 'en', { text: '9.6', share: '9.6%', level: 0 }],
+	[0.096, 'fr', { text: '9,6', share: '9,6\u00a0%', level: 0 }],
+	[0.0999, 'en', { text: '<10', share: '<10%', level: 0 }],
+	[0.1, 'en', { text: '10', share: '10.0%', level: 1 }],
+	[0.149, 'en', { text: '14.9', share: '14.9%', level: 1 }],
+	[0.25, 'fr', { text: '25', share: '25,0\u00a0%', level: 4 }],
+] as const)(
+	'keeps hour-grid readings on their side of the threshold at %s in %s',
+	(value, locale, expected) => {
+		expect(presentHourCell(value, locale)).toEqual(expected);
+	},
+);
+
+it('routes archive freshness stamp dates through the same presenter', () => {
+	const stamp = {
+		form: 'record',
+		scope: 'window',
+		dataThrough: '2026-11-03',
+		publishedOn: null,
+		nextUpdateUtc: null,
+		warning: false,
+	} as const;
+	expect(stampText(stamp, 'en', undefined)).toBe(recordStamp(stamp, 'en'));
+	expect(stampText({ ...stamp, dataThrough: null }, 'fr', undefined)).toBe('');
+});
 
 // Figures from the published STM and OC Transpo answers of 19 to 25 November 2026, as recomputed
 // by the truth pass from the public day files.

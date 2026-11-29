@@ -16,6 +16,7 @@ import { stampCopy, type LiveState } from '#lib/v1/stamp.copy.ts';
 import { compassSign, signKey, type LinePattern } from './linePatterns';
 import { livePause } from '#lib/live/livePause.ts';
 import type { StampProps } from '@yesid/ui/brand';
+import type { HourGridCell } from '@yesid/ui/chart';
 
 export function searchCount(value: number, locale: Locale): string {
 	return intl.number(locale).format(value);
@@ -694,8 +695,55 @@ export function registryUnitText(text: string, locale: Locale) {
 	return presenterCopy[locale].registryUnitText(text);
 }
 
-export function recordStamp(period: { from: string; to: string }, locale: Locale) {
-	return `${locale === 'fr' ? 'Bilan' : 'Record'} · ${dateRange(period, locale)}`;
+export function recordStamp(
+	period:
+		| { from: string; to: string }
+		| {
+				scope: 'window' | 'day';
+				dataThrough: string | null;
+				publishedOn: string | null;
+		  },
+	locale: Locale,
+	timeZone?: string,
+) {
+	if ('from' in period)
+		return `${locale === 'fr' ? 'Bilan' : 'Record'} · ${dateRange(period, locale)}`;
+	if (!period.dataThrough && !period.publishedOn) return '';
+	const date = (key: string | null) => (key ? stampDate(key, locale, timeZone) : null);
+	return stampCopy[locale].record(date(period.dataThrough), date(period.publishedOn), period.scope);
+}
+
+export function stampDate(key: string, locale: Locale, timeZone: string | undefined): string {
+	const year = timeZone
+		? new Intl.DateTimeFormat('en', { year: 'numeric', timeZone }).format(new Date())
+		: null;
+	return formatDateKey(key, locale, key.slice(0, 4) !== year);
+}
+
+export function presentHourCell(value: number, locale: Locale) {
+	const floors = [0.1, 0.15, 0.2, 0.25];
+	const level = floors.filter((floor) => value >= floor).length as NonNullable<
+		HourGridCell['level']
+	>;
+	const upper = floors[level];
+	const percent = value * 100;
+	const crosses = upper !== undefined && Math.round(percent) >= upper * 100;
+	const text = crosses
+		? `<${intl.number(locale).format(upper * 100)}`
+		: intl.number(locale, { maximumFractionDigits: 0 }).format(percent);
+	const rounded = Math.round(percent * 10) / 10;
+	const share =
+		upper !== undefined && rounded >= upper * 100
+			? `<${intl.number(locale, { style: 'percent' }).format(upper)}`
+			: recordPercent(value, locale);
+	return {
+		level,
+		share,
+		text:
+			crosses && rounded < upper * 100
+				? intl.number(locale, { maximumFractionDigits: 1 }).format(percent)
+				: text,
+	};
 }
 
 export function recordPercent(value: number, locale: Locale) {

@@ -67,6 +67,7 @@
 		citationText,
 		comparisonText,
 		dateRange,
+		overviewLead,
 		overviewState,
 		overviewValue,
 		recordCounts,
@@ -206,13 +207,14 @@
 {/snippet}
 
 {#snippet lead(current: EngineResult<MeasureAnswer>)}
-	{@const value = overviewValue(current, 'on_time')}
+	{@const lead = overviewLead(current, t.answer, locale)}
 	{@const gap = overviewState(current, locale)}
 	<RecordAnswer
 		{locale}
-		value={value == null ? null : recordPercent(value, locale)}
-		sentence={value != null ? t.answer : gap.sentence}
-		state={gap.state}
+		value={lead.value}
+		sentence={lead.sentence}
+		state={lead.state}
+		evidence={lead.evidence}
 		{actions}
 	>
 		{#snippet meta()}{#if gap.detail}<p>{gap.detail}</p>{/if}{/snippet}
@@ -240,11 +242,10 @@
 				delivery.kind === 'answer' && delivery.answer.state === 'measured'
 					? delivery.answer.evidence.counts.ran
 					: null}
-			{@const sample = current.kind === 'answer' ? current.answer.evidence : undefined}
 			{@const counted = recordCounts(
 				events,
 				trips,
-				sample ? countedRecordDays(sample, locale) : '',
+				overviewLead(current, t.answer, locale).countedDays,
 				locale,
 			)}
 			{#if counted}
@@ -275,7 +276,6 @@
 					{@render actions()}
 				{:else}
 					{@render lead(current)}
-					{#if current.kind === 'answer' && current.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
 				{/if}
 				<FactList class="mt-4">
 					{#if current.kind === 'answer' && overviewValue(current, 'on_time') != null}

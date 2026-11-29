@@ -34,7 +34,7 @@
 		comparison?: string;
 		actions?: Snippet;
 		meta?: Snippet;
-		evidence?: { sample: string; lastGood?: boolean };
+		evidence?: { sample: string; coverage?: string; lastGood?: boolean };
 		fullWidthContext?: boolean;
 		/**
 		 * A long statement (a ranking's leader, with its link) takes the whole first row; the stamp
@@ -93,6 +93,7 @@
 								{#if evidence?.sample}<p>
 										{`${countedLabel(locale)} ${evidence.sample}`}
 									</p>{/if}
+								{#if evidence?.coverage}<p>{evidence.coverage}</p>{/if}
 								{#if evidence?.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
 								{@render meta?.()}
 							</div>

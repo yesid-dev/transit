@@ -30,8 +30,6 @@
 	import { recordSectionLinks } from '#lib/features/record/recordLinks.ts';
 	import {
 		choose,
-		measuredShare,
-		rateStateText,
 		recordMessage,
 		tally,
 		timingBasis,
@@ -68,7 +66,7 @@
 		stopBoardingNotPublished,
 		stopCitation,
 		stopComparison,
-		stopCoverageGap,
+		presentStopLead,
 		stopEvidenceSample,
 		stopLowCoverage,
 		stopSectionTitles,
@@ -376,45 +374,28 @@
 			{:then result}
 				{#if result.kind === 'answer' && 'value' in result.answer}
 					{@const data = result.answer}
-					{@const share = measuredShare(data, 'on_time')}
-					{@const reading =
-						share !== null
-							? sentence
-							: stopLowCoverage(result)
-								? (stopCoverageGap(
-										data,
-										locale,
-										false,
-										(data.info?.find(({ id }) => id === 'on_time') ?? data.info?.[0])
-											?.minimum_coverage,
-									) ?? rateStateText(data, locale))
-								: rateStateText(data, locale)}
-					{@const evidence = {
-						sample: counted(data),
-						record: data.evidence,
-						lastGood: result.lastGood,
-					}}
+					{@const lead = presentStopLead({ ...result, answer: data }, sentence, locale)}
 					{#snippet comparisonActions()}
 						<RecordActionGroup {locale} href={pinned.href} {files} {citation} {figures} />
 					{/snippet}
 					{#await record.network}
 						<RecordAnswer
-							value={share === null ? null : recordPercent(share, locale)}
-							sentence={reading}
-							state={chartState(data.state)}
-							time={stamp}
+							value={lead.value}
+							sentence={lead.sentence}
+							state={lead.state}
+							time={lead.time}
 							{locale}
-							{evidence}
+							evidence={lead.evidence}
 							actions={comparisonActions}
 						/>
 					{:then network}
 						<RecordAnswer
-							value={share === null ? null : recordPercent(share, locale)}
-							sentence={reading}
-							state={chartState(data.state)}
-							time={stamp}
+							value={lead.value}
+							sentence={lead.sentence}
+							state={lead.state}
+							time={lead.time}
 							{locale}
-							{evidence}
+							evidence={lead.evidence}
 							actions={comparisonActions}
 							comparison={stopComparison(data, network, locale)}
 						/>

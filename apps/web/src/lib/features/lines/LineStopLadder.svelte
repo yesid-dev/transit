@@ -24,6 +24,7 @@
 		headsigns,
 		stopNames,
 		stopCodes,
+		stopTimepoints,
 		pinned,
 		city,
 		table,
@@ -34,6 +35,7 @@
 		headsigns: Record<number, string>;
 		stopNames: Record<string, string>;
 		stopCodes: Record<string, string>;
+		stopTimepoints?: Record<string, boolean>;
 		pinned: URL;
 		city: string;
 		table: boolean;
@@ -55,6 +57,7 @@
 		stopLadderChart({ ...series, cells: rows }, title, locale, (id) => ({
 			name: stopNames[id] ? stopDisplayName(stopNames[id]) : id,
 			code: stopCodes[id],
+			timingPoint: stopTimepoints?.[id],
 			href: stopNames[id]
 				? carryFrameState(localizeHref(routeFor({ kind: 'stop', id }), locale, city), pinned)
 				: undefined,
@@ -122,6 +125,7 @@
 		: reading.props.stops}
 	<RecordStopLadder
 		{...reading.props}
+		{locale}
 		stops={shown}
 		max={ladderMax}
 		{threshold}
@@ -176,7 +180,7 @@
 	{:else if reading.props.stops.length > short.length && !showAll}
 		<PhoneSwitch wide={fullLadder}>
 			{#snippet narrow()}
-				<RecordStopLadder {...reading.props} stops={short} max={ladderMax} {threshold} />
+				<RecordStopLadder {...reading.props} stops={short} max={ladderMax} {threshold} {locale} />
 				{@render showAllButton()}
 			{/snippet}
 		</PhoneSwitch>

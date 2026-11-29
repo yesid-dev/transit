@@ -7,6 +7,8 @@ import {
 	hoursReading,
 	liveStatusWords,
 	longDate,
+	minuteReading,
+	recordDate,
 	recordRatio,
 	serviceWeekday,
 } from '#lib/site/presenter.ts';
@@ -24,6 +26,35 @@ export const assignmentCaution = {
 	en: 'A vehicle’s lateness mostly reflects the lines and hours it is assigned to.',
 	fr: 'Le retard d’un véhicule reflète surtout les lignes et les heures qu’on lui confie.',
 };
+
+export function vehicleBenchmarkText(share: number, locale: Locale) {
+	const percent = recordPercent(share, locale);
+	return choose(
+		locale,
+		`Over the same dates, the lines it ran were on time ${percent} of the time.`,
+		`Aux mêmes dates, les lignes qu’il a assurées étaient à l’heure ${percent} du temps.`,
+	);
+}
+
+export function longestSilence(evidence: RecordMeasure['evidence'], locale: Locale) {
+	const {
+		counts: { longest_silent_seconds: seconds },
+		longest_silent_date: day,
+	} = evidence;
+	if (seconds == null || seconds <= 0 || !day) return null;
+	const duration =
+		seconds < 120
+			? `${tally(seconds, locale)}\u00a0s`
+			: seconds >= 3600
+				? hoursReading(seconds / 3600, locale)
+				: minuteReading(seconds / 60, locale);
+	const date = recordDate(day, locale);
+	return choose(
+		locale,
+		`Longest: ${duration} on ${date}`,
+		`Plus longue\u00a0: ${duration} le ${date}`,
+	);
+}
 
 export const sectionTitles = {
 	fleet: ['Days in service by vehicle', 'Jours en service par véhicule'],

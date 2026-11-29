@@ -1,5 +1,6 @@
 import { intl, type Locale } from '#lib/i18n/index.ts';
-import { countedUnit, recordPercent } from '#lib/site/presenter.ts';
+import { countedUnit, recordPercent, recordStamp } from '#lib/site/presenter.ts';
+import { recordStateFor } from './recordStates.ts';
 import type {
 	EngineResult,
 	RankingsRecord,
@@ -163,16 +164,65 @@ export function rateStateText(
 	locale: Locale,
 ) {
 	const status = answer.state_text[locale];
-	if (
-		answer.state === 'not_measured' &&
-		answer.evidence.coverage_reason === 'insufficient_coverage'
-	) {
+	if (insufficientRecordCoverage(answer)) {
 		// Under the minimum the figure is not measured at all; "Low coverage" is only for a figure
 		// measured under the warning limit, so it is not said twice.
 		const reason = choose(locale, ': too little observed', '\u00a0: trop peu observé');
 		return withCoverage(`${status}${reason}`, { ...answer.evidence, low_coverage: false }, locale);
 	}
 	return answer.evidence.low_coverage ? withCoverage(status, answer.evidence, locale) : status;
+}
+
+export function insufficientRecordCoverage(answer: { state: string; evidence: RateEvidence }) {
+	return (
+		answer.state === 'not_measured' && answer.evidence.coverage_reason === 'insufficient_coverage'
+	);
+}
+
+type LeadAnswer = Pick<RecordCell, 'state' | 'state_text' | 'value'> & {
+	evidence: RateEvidence & EvidenceDays & { counts: Counts };
+};
+
+export function presentRecordLead(
+	result: EngineResult<LeadAnswer>,
+	measure: 'on_time' | 'trips_run',
+	scope: {
+		sentence: string;
+		sample?: readonly (string | null)[];
+		countsInFooter?: boolean;
+	},
+	locale: Locale,
+) {
+	if (result.kind !== 'answer')
+		return {
+			value: null,
+			sentence: recordConnection[result.kind][locale],
+			state: undefined,
+			time: undefined,
+			evidence: undefined,
+			countedDays: '',
+			insufficientCoverage: false,
+		};
+	const { answer, lastGood } = result;
+	const { evidence } = answer;
+	const share = answer.state === 'measured' ? (answer.value[measure] ?? null) : null;
+	const countedDays = countedRecordDays(evidence, locale);
+	const sample = scope.countsInFooter
+		? ''
+		: [...(scope.sample ?? []), countedDays].filter(Boolean).join(', ');
+	const coverage = share !== null && evidence.low_coverage ? coverageText(evidence, locale) : '';
+	return {
+		value: share === null ? null : recordPercent(share, locale),
+		sentence: share !== null ? scope.sentence : rateStateText(answer, locale),
+		state: share === null ? recordStateFor(answer.state) : undefined,
+		time: {
+			kind: 'record' as const,
+			label: recordStamp({ from: evidence.start_date, to: evidence.end_date }, locale),
+		},
+		evidence: sample || coverage || lastGood ? { sample, coverage, lastGood } : undefined,
+		countedDays,
+		insufficientCoverage: insufficientRecordCoverage(answer),
+	};
 }
 
 export const punctualityWeighting = {

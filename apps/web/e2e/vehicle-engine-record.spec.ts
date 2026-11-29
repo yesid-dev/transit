@@ -350,6 +350,15 @@ for (const width of [390, 1440]) {
 					? 'interruptions des signalements, environ 0,2 par heure'
 					: 'times it stopped reporting, about 0.2 an hour',
 			);
+			const gaps = main.getByRole('article', {
+				name: fr ? 'Interruptions de signalement' : 'Stopped reporting',
+			});
+			await expect(gaps).toContainText(
+				fr ? /Plus longue\s+: 2,5\s+min le 8 nov/u : /Longest: 2.5\s+min on 8 Nov/u,
+			);
+			await expect(gaps).toContainText(
+				fr ? '16 par 100 heures de service' : '16 per 100 hours in service',
+			);
 			// The same for every vehicle, so it is said once under About these figures.
 			await expect(
 				main.getByRole('article', { name: fr ? 'Trajets non terminés' : 'Unfinished trips' }),
@@ -362,6 +371,11 @@ for (const width of [390, 1440]) {
 			const timing = main.getByRole('article', {
 				name: fr ? 'Bilan de ponctualité' : 'On-time record',
 			});
+			await expect(timing).toContainText(
+				fr
+					? /Aux mêmes dates, les lignes qu’il a assurées étaient à l’heure 71,8\s+% du temps\./u
+					: 'Over the same dates, the lines it ran were on time 71.8% of the time.',
+			);
 			await expect(timing).toContainText(
 				fr ? 'les lignes et les heures qu’on lui confie' : 'the lines and hours it is assigned to',
 			);

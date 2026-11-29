@@ -171,7 +171,9 @@ it.each(['en', 'fr'] as const)(
 		const days = { ...answer.evidence, days_included: ['2026-11-18', '2026-11-19'] };
 		expect(stopEvidenceSample({ ...answer, evidence: days }, 'alerts', locale)).toBe('');
 		expect(stopEvidenceSample({ ...answer, evidence: days }, 'accessibility', locale)).toBe(
-			locale === 'en' ? '100 stop arrivals, 2 days' : '100 passages aux arrêts, 2 jours',
+			locale === 'en'
+				? '100 stop arrivals, 2 of the 7 days'
+				: '100 passages aux arrêts, 2 des 7 jours',
 		);
 	},
 );

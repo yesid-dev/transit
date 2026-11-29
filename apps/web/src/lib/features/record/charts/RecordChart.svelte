@@ -10,7 +10,7 @@
 	import ChartDetails from '#lib/components/dataviz/chart/ChartDetails.svelte';
 	import ChartPlotTargets from '#lib/components/dataviz/chart/ChartPlotTargets.svelte';
 	import { statusVar } from '#lib/components/dataviz/tokens.ts';
-	import { StatusMark } from '@yesid/ui/brand';
+	import { SegmentedChoice, StatusMark } from '@yesid/ui/brand';
 	import type { DataTableColumn } from '@yesid/ui/table';
 	import { type Locale } from '#lib/i18n/index.ts';
 	import type { DelayDistribution, RecordCell, RecordSeries } from '#lib/server/engine.ts';
@@ -31,6 +31,8 @@
 		minimumSample,
 		stopLadderChart,
 		trendChart,
+		trendBuckets,
+		type TrendBucket,
 	} from './recordCharts.ts';
 
 	type Input =
@@ -60,6 +62,14 @@
 		id: string;
 		fill?: boolean;
 	} = $props();
+	const bucketCopy = {
+		en: { day: 'Day by day', week: 'Week by week', month: 'Month by month' },
+		fr: { day: 'Jour par jour', week: 'Semaine par semaine', month: 'Mois par mois' },
+	};
+	let selectedBucket = $state<TrendBucket>('day');
+	const buckets = $derived(input.kind === 'trend' ? trendBuckets(input.answer.evidence) : []);
+	const bucket = $derived(buckets.includes(selectedBucket) ? selectedBucket : 'day');
+	const bucketOptions = $derived(buckets.map((key) => ({ key, label: bucketCopy[locale][key] })));
 	const reading = $derived(
 		input.kind === 'bands'
 			? { kind: input.kind, ...bandChart(input.answer, title, locale) }
@@ -74,7 +84,7 @@
 						? { kind: input.kind, ...histogramChart(input.answer, title, locale) }
 						: {
 								kind: input.kind,
-								...trendChart(input.answer, title, locale, input.network, input.stop),
+								...trendChart(input.answer, title, locale, input.network, input.stop, bucket),
 							},
 	);
 	const details = $derived(
@@ -129,6 +139,17 @@
 {#snippet detail(row: Row)}{row.count ?? ''}{/snippet}
 
 <div {id} class="grid min-w-0 gap-2" class:grow={fill}>
+	{#if bucketOptions.length > 1}
+		<header class="min-w-0">
+			<SegmentedChoice
+				options={bucketOptions}
+				value={bucket}
+				label={locale === 'fr' ? 'Regroupement de la tendance' : 'Trend grouping'}
+				variant="fit-row"
+				onSelect={(key) => (selectedBucket = key)}
+			/>
+		</header>
+	{/if}
 	{#if emptyHours}
 		<p><StateMark state={emptyHours.state} {locale} /> {emptyHours.text}</p>
 	{:else if table && reading.table.rows.length}
@@ -150,7 +171,7 @@
 			{#snippet absent()}<StateMark state={chartState(input.answer.state)} {locale} />{/snippet}
 		</RecordBandBar>
 	{:else if reading.kind === 'ladder'}
-		<RecordStopLadder {...reading.props} />
+		<RecordStopLadder {...reading.props} {locale} />
 	{:else if reading.kind === 'hours'}
 		{#if reading.props.columns.length}
 			<GoodToBadHourGrid
@@ -230,7 +251,7 @@
 				{/if}
 			{/if}
 		{/if}
-	{:else if reading.props.points.some(({ y }) => y !== null) || reading.props.reference.some(({ y }) => y !== null)}
+	{:else if bucketOptions.length > 1 || reading.props.points.some(({ y }) => y !== null) || reading.props.reference.some(({ y }) => y !== null)}
 		<ChartDetails label={title} readings={details}>
 			<ChartFrame
 				label={reading.props.label}

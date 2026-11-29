@@ -102,6 +102,7 @@ export function finderEngine(url) {
 		state_text: { en, fr },
 		evidence: {
 			counts,
+			...(group === 'line' ? { days_included: days } : {}),
 			...(counts.classified === 100
 				? {
 						counts: { ...counts, scheduled: 250, vehicle_stopped: 40, trip_update_passed: 60 },

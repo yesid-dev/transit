@@ -1,9 +1,11 @@
 import { frameClock, type FrameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
 import {
 	getRecordAnswer,
+	getRecordSeries,
 	getVehicleDayAnswers,
 	type EnginePeriod,
 	type RecordQuery,
+	type RecordSeries,
 } from './engine.ts';
 import { invalidRecordCsv, missingRecordCsv, recordCsvResponse } from './recordCsv.ts';
 import { validEntityId, vehicleIdentity } from './entityIdentity.ts';
@@ -93,6 +95,27 @@ export async function readVehicleLastSeen(
 	return { kind: 'seen', day, line };
 }
 
+export function vehicleLineBenchmark(assignments: RecordSeries, network: RecordSeries) {
+	const shares = new Map(
+		network.cells.flatMap(({ key, value, state }) =>
+			typeof key.line === 'string' && state === 'measured' && value.on_time != null
+				? [[key.line, value.on_time] as const]
+				: [],
+		),
+	);
+	let trips = 0;
+	let weighted = 0;
+	for (const { key, state, value } of assignments.cells) {
+		if (state !== 'measured' || typeof key.line !== 'string') continue;
+		const count = value.vehicle_trips_run;
+		const share = shares.get(key.line);
+		if (count == null || count <= 0 || share == null) continue;
+		trips += count;
+		weighted += count * share;
+	}
+	return trips ? weighted / trips : null;
+}
+
 export function loadVehiclePage(
 	url: URL,
 	request: Request,
@@ -106,12 +129,26 @@ export function loadVehiclePage(
 		city,
 		visitorIp: request.headers.get('cf-connecting-ip'),
 	};
+	const record = mode === 'record' && scope ? readVehicleSections(scope, id) : null;
+	const assignments = record?.sections.find(({ section }) => section === 'lines')?.answer;
+	const lineBenchmark =
+		scope && assignments
+			? Promise.all([
+					assignments,
+					getRecordSeries({ measure: 'on_time', group: 'line' }, scope),
+				]).then(([lines, network]) =>
+					lines.kind === 'answer' && 'cells' in lines.answer && network.kind === 'answer'
+						? vehicleLineBenchmark(lines.answer, network.answer)
+						: null,
+				)
+			: null;
 	return {
 		mode,
 		period,
 		city,
 		id,
-		...(mode === 'record' && scope ? readVehicleSections(scope, id) : { sections: [], days: null }),
+		...(record ?? { sections: [], days: null }),
+		lineBenchmark,
 		lastSeen: mode === 'live' && scope && id ? readVehicleLastSeen(scope, id) : null,
 	};
 }

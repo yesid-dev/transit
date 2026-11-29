@@ -180,7 +180,12 @@ export function vehicleEngine(url) {
 			{ vehicle_reporting_gaps_per_100_hours: partial ? 130.76 : 16 },
 			partial
 				? { reporting_gaps: 16, hours_in_service: 1600 / 130.76 }
-				: { reporting_gaps: 2, hours_in_service: 12.5 },
+				: {
+						reporting_gaps: 2,
+						hours_in_service: 12.5,
+						longest_silent_seconds: 150,
+						longest_silent_date: from,
+					},
 		),
 		vehicle_unfinished_trips: {
 			...cell({ vehicle_unfinished_trips: null }, { completion_sample: 20 }, 'not_tracked'),
