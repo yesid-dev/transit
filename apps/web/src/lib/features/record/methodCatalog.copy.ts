@@ -12,7 +12,29 @@ export const methodReferenceStates = [
 export const methodCopy = {
 	en: {
 		intro:
-			'On time means between 1 minute early and 5 minutes late, counted at each scheduled stop. Every screen, every file and this page use the same definitions.',
+			'Transit pairs published schedules with live vehicle positions and trip updates at each scheduled stop. On time means 1 minute early to 5 minutes late, using the same rules on every screen and file.',
+		overview: {
+			title: 'How Transit measures service',
+			paragraphs: [
+				'When trips are unconfirmed or stop counts fall below the minimum sample, Transit does not guess. It shows a range for unconfirmed trips, or Too few to judge when counts are too small.',
+				'Transit also separates whose gap you see. Feeds an agency does not release are marked Not published, while captures Transit missed are marked Missing.',
+			],
+		},
+		glance: {
+			title: 'At a glance',
+			onTimeLabel: 'On-time window',
+			onTimeValue: '1 min early to 5 min late',
+			countedAtLabel: 'Counted at',
+			countedAtValue: 'Each scheduled stop',
+			sampleFloorLabel: 'Minimum sample',
+			rankingFloorLabel: 'Ranking floor',
+			missingLabel: 'Missing data',
+			missingValue: 'Never shown as zero',
+			arrivalsUnit: 'stop arrivals',
+			tripsUnit: 'scheduled trips',
+			dataHealth: 'Data health',
+			previousMethod: 'Previous method',
+		},
 		heading: 'The measures',
 		more: 'More measures',
 		counts: 'What it counts',
@@ -98,7 +120,29 @@ export const methodCopy = {
 	},
 	fr: {
 		intro:
-			'Un passage prévu est à l’heure s’il a lieu entre 1 minute d’avance et 5 minutes de retard. Les écrans, les fichiers et cette page utilisent les mêmes définitions.',
+			'Transit compare les horaires publiés avec les positions en direct des véhicules et les mises à jour des trajets à chaque arrêt prévu. À l’heure signifie de 1 minute d’avance à 5 minutes de retard, selon les mêmes règles sur chaque écran et chaque fichier.',
+		overview: {
+			title: 'Comment Transit mesure le service',
+			paragraphs: [
+				'Quand des trajets ne sont pas confirmés ou que les passages sont sous l’échantillon minimal, Transit ne devine pas. Il affiche une plage pour les trajets non confirmés, ou Trop peu de données pour conclure.',
+				'Transit distingue aussi l’origine de chaque manque. Ce que la société de transport ne publie pas est marqué Non publié\u00a0; ce que Transit n’a pas capté est marqué Manquant.',
+			],
+		},
+		glance: {
+			title: 'En bref',
+			onTimeLabel: 'Plage à l’heure',
+			onTimeValue: '1 min d’avance à 5 min de retard',
+			countedAtLabel: 'Point de mesure',
+			countedAtValue: 'Chaque arrêt prévu',
+			sampleFloorLabel: 'Échantillon minimal',
+			rankingFloorLabel: 'Seuil de classement',
+			missingLabel: 'Données manquantes',
+			missingValue: 'Jamais affichées comme zéro',
+			arrivalsUnit: 'passages',
+			tripsUnit: 'trajets prévus',
+			dataHealth: 'Santé des données',
+			previousMethod: 'Méthode précédente',
+		},
 		heading: 'Les mesures',
 		more: 'Autres mesures',
 		counts: 'Ce que la mesure compte',

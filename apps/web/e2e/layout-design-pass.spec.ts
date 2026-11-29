@@ -148,7 +148,6 @@ const cohesionScreens = new Set<Screen>([
 	'network-health-live',
 	'data-health',
 	'data-health-live',
-	'how-we-measure',
 	'download',
 	'search',
 	'search-query',

@@ -129,20 +129,23 @@ for (const locale of ['en', 'fr'] as const) {
 		}
 		await expect(main.locator('#on_time')).toHaveRole('heading');
 		await expect(main.locator('#family-on_time')).toHaveRole('heading');
+		await expect(main.locator('[data-slot="record-card"]')).toHaveCount(0);
 		await expect(
-			main.locator('[data-slot="record-card"], [data-slot="detail-shell-left"]'),
-		).toHaveCount(0);
+			main.locator('[data-slot="detail-shell-left"] [data-slot="card"].method-contents'),
+		).toHaveCount(1);
+		await expect(
+			main.locator('[data-slot="detail-shell-right"] [data-slot="card"].method-glance'),
+		).toHaveCount(1);
+		await expect(main.locator('[data-slot="card"][data-interactive]')).toHaveCount(0);
+		await expect(main.locator('[data-record-group]')).toHaveCount(0);
 		await expect(main.locator('#more-methods')).toBeVisible();
 		await collapse.click();
 		await expect(expand).toBeVisible();
 		const more = main.locator('.method-section:has(#more-methods)');
 		await expect(more).toHaveCount(1);
-		await expect(more).toHaveCSS('border-top-width', '1px');
+		await expect(more.locator('#fixture_delay')).toBeAttached();
 		await expand.click();
 		await expect(open).toHaveCount(await cards.count());
-		await collapse.click();
-		await expect(open).toHaveCount(0);
-		await expect(expand).toBeVisible();
 		await expect(
 			main
 				.getByRole('region', {
@@ -150,6 +153,9 @@ for (const locale of ['en', 'fr'] as const) {
 				})
 				.getByRole('list'),
 		).toHaveCSS('list-style-position', 'outside');
+		await collapse.click();
+		await expect(open).toHaveCount(0);
+		await expect(expand).toBeVisible();
 	});
 
 	test(`How we measure keeps the chevron beside a wrapped title in ${locale}`, async ({ page }) => {
@@ -193,6 +199,7 @@ for (const locale of ['en', 'fr'] as const) {
 			await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
 			await expect(main.locator('#on_time')).toBeVisible();
 			const headings = [
+				methodCopy[locale].overview.title,
 				methodCopy[locale].heading,
 				methodCopy[locale].more,
 				methodCopy[locale].range.title,
@@ -200,6 +207,9 @@ for (const locale of ['en', 'fr'] as const) {
 				methodCopy[locale].limitsTitle,
 				methodCopy[locale].about.title,
 			];
+			const numberedHeadings = headings.map(
+				(name, index) => `${String(index + 1).padStart(2, '0')} ${name}`,
+			);
 			if (width === 390) {
 				await expect(desktopToc.getByRole('navigation')).toBeHidden();
 				const trigger = phoneToc.getByRole('button', { name: new RegExp(contents) });
@@ -207,7 +217,7 @@ for (const locale of ['en', 'fr'] as const) {
 				const sheet = phoneToc.getByRole('navigation');
 				await expect(sheet).toBeVisible();
 				const entries = sheet.getByRole('button');
-				await expect(entries).toHaveText(headings);
+				await expect(entries.locator('.toc-drawer-label')).toHaveText(headings);
 				await expect(entries.first()).toBeFocused();
 				await page.keyboard.press('Tab');
 				await expect(entries.nth(1)).toBeFocused();
@@ -226,7 +236,8 @@ for (const locale of ['en', 'fr'] as const) {
 				).toBeVisible();
 				const contentsNav = desktopToc.getByRole('navigation', { name: contents });
 				const entries = contentsNav.getByRole('link');
-				await expect(entries).toHaveText(headings);
+				await expect(entries.locator('.method-contents-label')).toHaveText(headings);
+				await expect(entries).toHaveText(numberedHeadings);
 				await entries.first().focus();
 				await page.keyboard.press('Tab');
 				await expect(entries.nth(1)).toBeFocused();
@@ -378,13 +389,10 @@ for (const width of [390, 1024, 1440]) {
 			await expect(header).toHaveCSS('border-bottom-style', 'solid');
 			await expect(header).toHaveCSS('--page-boundary-color', 'transparent');
 			const statesGroup = main.locator('.method-section:has(#reading-states)');
-			await expect(statesGroup).toHaveCSS('border-top-width', '1px');
-			await expect(statesGroup).toHaveCSS('border-top-style', 'solid');
+			await expect(statesGroup).toHaveAttribute('data-edge', 'neutral');
+			await expect(statesGroup).not.toHaveAttribute('data-record-group');
+			await expect(statesGroup).not.toHaveAttribute('data-interactive');
 			await expect(main.locator('.method-content .hand-drawn-line')).toHaveCount(0);
-			await expect(statesGroup).toHaveCSS(
-				'border-top-color',
-				await header.evaluate((element) => getComputedStyle(element).borderBottomColor),
-			);
 			const measure = main.locator('#fixture_delay').locator('..');
 			const measureHeading = measure.getByRole('heading', { level: 3 });
 			await expect(measureHeading).toBeInViewport();
@@ -700,3 +708,32 @@ test('Download lays out the eight daily file cards in complete rows', async ({ p
 		expect(await textDefects(page, '#daily-files'), `200% text at ${width}px`).toEqual([]);
 	}
 });
+
+for (const locale of ['en', 'fr'] as const) {
+	const fr = locale === 'fr';
+	test(`Download states the shown 7-day window for a multi-week selection in ${locale}`, async ({
+		page,
+	}) => {
+		const prefix = fr ? '/fr' : '';
+		await page.goto(
+			`${prefix}/download?provider=stm&frameMode=record&recordFrom=2026-10-13&recordTo=2026-11-27`,
+		);
+		const main = page.getByRole('main');
+		const answer = main.locator('[data-slot="screen-answer"]');
+		await expect(answer).toContainText(
+			fr
+				? 'du 21 au 27 nov. 2026 (7 jours sur 46 sélectionnés)'
+				: '21 to 27 Nov 2026 (7 of 46 selected days)',
+		);
+		await expect(
+			main.getByRole('link', {
+				name: fr
+					? /Télécharger \d+ adresses de fichiers du 21 au 27 nov\. 2026 \(\.txt\)/
+					: /Download \d+ file addresses for 21 to 27 Nov 2026 \(\.txt\)/,
+			}),
+		).toBeVisible();
+		await expect(
+			main.getByRole('link', { name: fr ? 'Dates précédentes' : 'Earlier dates' }),
+		).toBeVisible();
+	});
+}

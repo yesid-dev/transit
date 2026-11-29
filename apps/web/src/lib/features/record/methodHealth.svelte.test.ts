@@ -307,9 +307,14 @@ it('describes article families and keeps the measures at their existing anchors'
 		.getElementById('family-vehicles')!
 		.closest<HTMLElement>('[data-method-disclosure]')!;
 	const more = document.getElementById('more-methods')!.closest('.method-section');
-	expect(more).toHaveAttribute('data-record-group');
-	expect(more?.previousElementSibling).toHaveAttribute('data-record-group');
-	expect(family.closest('.method-section')?.previousElementSibling).toBe(more);
+	expect(more).not.toBeNull();
+	expect(more).not.toHaveAttribute('data-record-group');
+	expect(more).not.toHaveAttribute('data-interactive');
+	expect(family.closest('.method-section')).toBe(more);
+	for (const card of document.querySelectorAll('[data-slot="card"]')) {
+		expect(card).not.toHaveAttribute('data-interactive');
+		expect(card).not.toHaveAttribute('data-record-group');
+	}
 	const trigger = within(family).getByRole('button', {
 		description: 'The on-time, early, late and delay measures, counted for one vehicle.',
 	});

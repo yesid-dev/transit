@@ -236,3 +236,97 @@ it.each([
 		expect(container.querySelector('[data-slot="answer-lead"]')).toBeNull();
 	},
 );
+
+it.each([
+	[
+		'en',
+		0,
+		false,
+		'files cover 21 to 27 Nov 2026 (7 of 46 selected days): 8 tables, one file per day.',
+		'Download 56 file addresses for 21 to 27 Nov 2026 (.txt)',
+	],
+	[
+		'fr',
+		0,
+		false,
+		'fichiers couvrent du 21 au 27 nov. 2026 (7 jours sur 46 sélectionnés) : 8 tables, un fichier par jour.',
+		'Télécharger 56 adresses de fichiers du 21 au 27 nov. 2026 (.txt)',
+	],
+	[
+		'en',
+		2,
+		false,
+		'files cover 21 to 27 Nov 2026 (7 of 46 selected days); 2 are missing, see the cards.',
+		'Download 54 file addresses for 21 to 27 Nov 2026 (.txt)',
+	],
+	[
+		'fr',
+		2,
+		false,
+		'fichiers couvrent du 21 au 27 nov. 2026 (7 jours sur 46 sélectionnés) ; il en manque 2, consultez les fiches.',
+		'Télécharger 54 adresses de fichiers du 21 au 27 nov. 2026 (.txt)',
+	],
+	[
+		'en',
+		0,
+		true,
+		'files are confirmed for 21 to 27 Nov 2026 (7 of 46 selected days). Some dates could not be checked.',
+		'Download 56 file addresses for 21 to 27 Nov 2026 (.txt)',
+	],
+	[
+		'fr',
+		0,
+		true,
+		'fichiers sont confirmés du 21 au 27 nov. 2026 (7 jours sur 46 sélectionnés). Certaines dates n’ont pas pu être vérifiées.',
+		'Télécharger 56 adresses de fichiers du 21 au 27 nov. 2026 (.txt)',
+	],
+] as const)(
+	'names the 7-day shown window within a 46-day selection in %s (missing=%i, unavailable=%s)',
+	async (locale, missing, unavailable, sentence, linkLabel) => {
+		language.value = locale;
+		const dates = [
+			'2026-11-21',
+			'2026-11-22',
+			'2026-11-23',
+			'2026-11-24',
+			'2026-11-25',
+			'2026-11-26',
+			'2026-11-27',
+		];
+		render(Page, {
+			props: {
+				data: {
+					providerId: 'stm',
+					city: { city: 'Montréal', operator: 'STM' },
+					period: { from: '2026-10-13', to: '2026-11-27', preset: null },
+					window: { from: '2026-11-21', to: '2026-11-27', page: 0, lastPage: 6 },
+					methods: null,
+					listing: Promise.resolve({
+						kind: 'answer' as const,
+						unavailable,
+						busy: false,
+						listings: dates.map((date, i) => ({
+							city: 'stm',
+							service_date: date,
+							cleaning_version: '12',
+							status: 'complete' as const,
+							files: Object.keys(downloadLayouts)
+								.slice(i === 0 ? missing : 0)
+								.map((table) => ({
+									name: table + '.parquet',
+									byte_size: 4800000,
+									sha256: '1'.repeat(64),
+									url: `https://data.yesid.dev/v2/stm/download/${date}/${table}.parquet?version=12`,
+								})),
+							readme_url: null,
+							alerts_not_tracked: false,
+							licence,
+						})),
+					}),
+				},
+			},
+		});
+		expect(await screen.findByText(sentence)).toBeVisible();
+		expect(screen.getByRole('link', { name: linkLabel })).toBeVisible();
+	},
+);

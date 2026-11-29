@@ -77,30 +77,92 @@
 		return url.pathname + url.search;
 	}
 
+	function inclusiveDays(range: { from: string; to: string }) {
+		return Math.round((Date.parse(range.to) - Date.parse(range.from)) / 86_400_000) + 1;
+	}
+
+	const pagedWindow = $derived(
+		data.window && data.period && data.window.lastPage > 0
+			? {
+					dates: dateRange(data.window, locale),
+					singleDay: data.window.from === data.window.to,
+					shownDays: inclusiveDays(data.window),
+					selectedDays: inclusiveDays(data.period),
+				}
+			: null,
+	);
+
+	function addressesLinkLabel(count: number) {
+		if (!pagedWindow) return fileAddressesLabel(count, locale);
+		const n = tally(count, locale);
+		if (locale === 'fr') {
+			const frRange = pagedWindow.singleDay ? `pour le ${pagedWindow.dates}` : pagedWindow.dates;
+			return count === 1
+				? `Télécharger 1 adresse de fichier ${frRange} (.txt)`
+				: `Télécharger ${n} adresses de fichiers ${frRange} (.txt)`;
+		}
+		return count === 1
+			? `Download 1 file address for ${pagedWindow.dates} (.txt)`
+			: `Download ${n} file addresses for ${pagedWindow.dates} (.txt)`;
+	}
+
+	function emptyWindowSentence() {
+		if (!pagedWindow) {
+			return t(
+				'No files were published for these dates.',
+				'Aucun fichier n’a été publié pour ces dates.',
+			);
+		}
+		const shown = tally(pagedWindow.shownDays, locale);
+		const selected = tally(pagedWindow.selectedDays, locale);
+		if (locale === 'fr') {
+			const frRange = pagedWindow.singleDay ? `pour le ${pagedWindow.dates}` : pagedWindow.dates;
+			const dayWord = pagedWindow.shownDays === 1 ? 'jour' : 'jours';
+			return `Aucun fichier n’a été publié ${frRange} (${shown} ${dayWord} sur ${selected} sélectionnés).`;
+		}
+		return `No files were published for ${pagedWindow.dates} (${shown} of ${selected} selected days).`;
+	}
+
 	function coverageSentence(
 		{ count, days, tables, missing }: ReturnType<typeof downloadCoverage>,
 		unavailable: boolean,
 	) {
-		const coverage =
-			count === 1
+		const windowScope = pagedWindow
+			? locale === 'fr'
+				? `${pagedWindow.singleDay ? `le ${pagedWindow.dates}` : pagedWindow.dates} (${tally(pagedWindow.shownDays, locale)} ${pagedWindow.shownDays === 1 ? 'jour' : 'jours'} sur ${tally(pagedWindow.selectedDays, locale)} sélectionnés)`
+				: `${pagedWindow.dates} (${tally(pagedWindow.shownDays, locale)} of ${tally(pagedWindow.selectedDays, locale)} selected days)`
+			: null;
+		const coverage = windowScope
+			? count === 1
+				? t(`file covers ${windowScope}`, `fichier couvre ${windowScope}`)
+				: t(`files cover ${windowScope}`, `fichiers couvrent ${windowScope}`)
+			: count === 1
 				? t('file covers these dates', 'fichier couvre ces dates')
 				: t('files cover these dates', 'fichiers couvrent ces dates');
 		if (missing) {
 			const number = tally(missing, locale);
+			const frSep = windowScope ? '\u00a0;' : ' ;';
 			return (
 				coverage +
 				(missing === 1
 					? t(
 							`; ${number} is missing, see the cards.`,
-							` ; il en manque ${number}, consultez les fiches.`,
+							`${frSep} il en manque ${number}, consultez les fiches.`,
 						)
 					: t(
 							`; ${number} are missing, see the cards.`,
-							` ; il en manque ${number}, consultez les fiches.`,
+							`${frSep} il en manque ${number}, consultez les fiches.`,
 						))
 			);
 		}
 		if (unavailable) {
+			if (pagedWindow && windowScope) {
+				const frUnavailableScope = `${pagedWindow.singleDay ? `pour le ${pagedWindow.dates}` : pagedWindow.dates} (${tally(pagedWindow.shownDays, locale)} ${pagedWindow.shownDays === 1 ? 'jour' : 'jours'} sur ${tally(pagedWindow.selectedDays, locale)} sélectionnés)`;
+				return t(
+					`${count === 1 ? 'file is' : 'files are'} confirmed for ${windowScope}. Some dates could not be checked.`,
+					`${count < 2 ? 'fichier est confirmé' : 'fichiers sont confirmés'} ${frUnavailableScope}. Certaines dates n’ont pas pu être vérifiées.`,
+				);
+			}
 			return t(
 				`${count === 1 ? 'file is' : 'files are'} confirmed for the dates shown. Some dates could not be checked.`,
 				`${count < 2 ? 'fichier est confirmé' : 'fichiers sont confirmés'} pour les dates affichées. Certaines dates n’ont pas pu être vérifiées.`,
@@ -118,6 +180,17 @@
 					` across ${tableLabel}. Table availability varies by date.`,
 					` dans ${tableLabel}. La liste varie selon la date.`,
 				)
+			);
+		}
+		if (windowScope) {
+			return (
+				coverage +
+				(days === 1
+					? t(
+							`: ${tableLabel}, one file per table.`,
+							`\u00a0: ${tableLabel}, un fichier par table.`,
+						)
+					: t(`: ${tableLabel}, one file per day.`, `\u00a0: ${tableLabel}, un fichier par jour.`))
 			);
 		}
 		return (
@@ -226,10 +299,7 @@
 								sentence={count
 									? coverageSentence(coverage, result?.unavailable ?? false)
 									: result?.kind === 'answer' && !result.unavailable
-										? t(
-												'No files were published for these dates.',
-												'Aucun fichier n’a été publié pour ces dates.',
-											)
+										? emptyWindowSentence()
 										: recordConnection.unreachable[locale]}
 							/>{/if}
 					</div>
@@ -247,7 +317,7 @@
 									download="transit-file-addresses.txt"
 									href={'data:text/plain;charset=utf-8,' +
 										encodeURIComponent(files.map(({ url }) => url).join('\n') + '\n')}
-									>{fileAddressesLabel(files.length, locale)}</a
+									>{addressesLinkLabel(files.length)}</a
 								>
 							</p>
 							<p>{dataFilesSummary(files.length, totalBytes, locale)}</p>{/if}
