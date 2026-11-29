@@ -3,7 +3,7 @@
 from google.transit import gtfs_realtime_pb2
 
 from transit_ops.providers.alert_record import AlertIdentityInputs, AlertRecord, InformedEntity
-from transit_ops.silver.i3 import (
+from transit_ops.providers.formats.alerts_common import (
     _active_periods,
     _entity_value,
     _informed_entities,

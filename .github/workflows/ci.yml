@@ -1,6 +1,6 @@
 name: CI
 
-# Replays migrations and real-DB tests on disposable PostgreSQL.
+# Runs engine tests, offline apps/db tests, lint, and strict typing.
 on:
   merge_group:
   pull_request:
@@ -140,99 +140,12 @@ jobs:
       - name: Strict Python typing
         run: uv run mypy
 
-      - name: Verify runtime container toolchain
-        run: bash scripts/verify-runtime-images.sh
-        working-directory: apps/db
-
-  # Require one Alembic head so empty-DB replay and production init-db can succeed.
-  alembic-single-head-work:
-    needs: [classify]
-    if: ${{ needs.classify.outputs.run_db == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Set up Python workspace
-        uses: ./.github/actions/setup-py
-
-      - name: Assert a single alembic head
-        run: |
-          heads="$(uv run alembic heads 2>/dev/null | grep -c '(head)' || true)"
-          echo "alembic heads reporting (head): ${heads}"
-          if [ "${heads}" != "1" ]; then
-            echo "::error::Expected exactly one alembic head, found ${heads}." >&2
-            uv run alembic heads
-            exit 1
-          fi
-
-  real-db-tests-work:
-    needs: [classify]
-    if: ${{ needs.classify.outputs.run_db == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    services:
-      postgres:
-        image: postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5
-        env:
-          POSTGRES_USER: transit_ci
-          POSTGRES_PASSWORD: transit_ci
-          POSTGRES_DB: transit_ci
-        ports:
-          - "5432:5432"
-        options: >-
-          --health-cmd "pg_isready -U transit_ci -d transit_ci"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      DATABASE_URL: postgresql+psycopg://transit_ci:transit_ci@127.0.0.1:5432/transit_ci
-      TRANSIT_TEST_DATABASE_URL: postgresql+psycopg://transit_ci:transit_ci@127.0.0.1:5432/transit_ci
-      TRANSIT_TEST_DATABASE_DISPOSABLE: I_UNDERSTAND_THIS_DATABASE_IS_DISPOSABLE
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Set up Python workspace
-        uses: ./.github/actions/setup-py
-
-      - name: Replay migrations on disposable PostgreSQL
-        run: |
-          unset PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGSERVICE PGSERVICEFILE
-          uv run alembic upgrade head
-        working-directory: apps/db
-
-      - name: Run real-DB test shard
-        env:
-          DB_TEST_SHARD: ${{ matrix.shard }}
-        run: |
-          unset PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGSERVICE PGSERVICEFILE
-          uv run python ../../.github/scripts/db_test_shards.py real-db "$DB_TEST_SHARD" \
-            -n 4 --dist worksteal --max-worker-restart=0 --durations=20 -rs --junitxml=real-db-junit.xml
-        working-directory: apps/db
-
-      - name: Upload real-DB test results
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: real-db-junit-${{ matrix.shard }}
-          path: apps/db/real-db-junit.xml
-          retention-days: 14
-          if-no-files-found: warn
-
   required-contexts:
     needs:
       [
         classify,
         offline-tests-work,
         db-quality-work,
-        alembic-single-head-work,
-        real-db-tests-work,
       ]
     if: ${{ always() }}
     strategy:

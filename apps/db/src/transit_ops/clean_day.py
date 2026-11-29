@@ -31,13 +31,13 @@ from transit_ops.clean_day_realtime import (
     vehicle_reading,
 )
 from transit_ops.core.models import SourceFormat
-from transit_ops.gold.vehicle_instance_rule import (
+from transit_ops.gtfs.trip_identity import reported_service_date, resolve_trip_instance
+from transit_ops.gtfs.types import validate_wgs84_position
+from transit_ops.gtfs.vehicle_instance_rule import (
     SANITY_DELAY_SECONDS,
     TripInstance,
     VehicleDescriptor,
 )
-from transit_ops.gtfs.trip_identity import reported_service_date, resolve_trip_instance
-from transit_ops.gtfs.types import validate_wgs84_position
 from transit_ops.providers.formats import decode_gtfs_rt
 from transit_ops.providers.schedule import ScheduledStop
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext

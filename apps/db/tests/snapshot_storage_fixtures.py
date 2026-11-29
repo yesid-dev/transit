@@ -1,19 +1,120 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import re
+import threading
 from collections.abc import Callable
 from threading import RLock
 
-from transit_ops.snapshots.protocols import (
+from botocore.exceptions import ClientError
+
+from transit_ops.control.protocols import (
     ImmutablePutOutcome,
     SnapshotPayload,
     StableActivationOutcome,
     StableObjectVersion,
 )
-from transit_ops.snapshots.serialization import snapshot_json_bytes
-from transit_ops.snapshots.storage import ImmutableKeyCollisionError, StableActivationConflictError
+from transit_ops.control.serialization import snapshot_json_bytes
+from transit_ops.control.storage import ImmutableKeyCollisionError, StableActivationConflictError
+
+
+class FakeS3Client:
+    def __init__(self) -> None:
+        self.objects: dict[str, dict[str, object]] = {}
+        self.head_calls: list[str] = []
+        self.get_calls: list[str] = []
+        self.put_calls: list[str] = []
+
+    def put_object(self, **kw: object) -> object:
+        key = str(kw["Key"])
+        self.put_calls.append(key)
+        self.objects[key] = dict(kw)
+        return None
+
+    def head_object(self, **kw: object) -> dict[str, object]:
+        key = str(kw["Key"])
+        self.head_calls.append(key)
+        if key not in self.objects:
+            raise ClientError({"Error": {"Code": "404", "Message": "missing"}}, "HeadObject")
+        obj = self.objects[key]
+        body = obj["Body"]
+        assert isinstance(body, bytes)
+        metadata = obj.get("Metadata", {})
+        return {
+            "ContentLength": obj.get("HeadContentLength", len(body)),
+            "Metadata": dict(metadata) if isinstance(metadata, dict) else {},
+        }
+
+    def get_object(self, **kw: object) -> dict[str, object]:
+        key = str(kw["Key"])
+        self.get_calls.append(key)
+        if key not in self.objects:
+            raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "missing"}}, "GetObject")
+        body = self.objects[key]["Body"]
+        assert isinstance(body, bytes)
+        return {"Body": io.BytesIO(body)}
+
+
+class _StableCasClient(FakeS3Client):
+    def __init__(self) -> None:
+        super().__init__()
+        self._state_lock = threading.Lock()
+        self.conditional_puts: list[dict[str, object]] = []
+        self.precondition_failures = 0
+
+    @staticmethod
+    def _etag(body: bytes) -> str:
+        return f'"{hashlib.sha256(body).hexdigest()}"'
+
+    def seed(self, key: str, body: bytes) -> None:
+        self.objects[key] = {"Body": body, "ETag": self._etag(body)}
+
+    def head_object(self, **kw: object) -> dict[str, object]:
+        key = str(kw["Key"])
+        with self._state_lock:
+            self.head_calls.append(key)
+            obj = self.objects.get(key)
+            if obj is None:
+                raise ClientError(
+                    {"Error": {"Code": "404", "Message": "missing"}},
+                    "HeadObject",
+                )
+            body = obj["Body"]
+            assert isinstance(body, bytes)
+            metadata = obj.get("Metadata", {})
+            return {
+                "ContentLength": len(body),
+                "ETag": obj["ETag"],
+                "Metadata": dict(metadata) if isinstance(metadata, dict) else {},
+            }
+
+    def put_object(self, **kw: object) -> dict[str, object]:
+        key = str(kw["Key"])
+        with self._state_lock:
+            self.put_calls.append(key)
+            self.conditional_puts.append(dict(kw))
+            existing = self.objects.get(key)
+            failed = kw.get("IfNoneMatch") == "*" and existing is not None
+            if_match = kw.get("IfMatch")
+            failed = failed or (
+                if_match is not None and (existing is None or existing["ETag"] != if_match)
+            )
+            if failed:
+                self.precondition_failures += 1
+                raise ClientError(
+                    {
+                        "Error": {"Code": "PreconditionFailed", "Message": "stale version"},
+                        "ResponseMetadata": {"HTTPStatusCode": 412},
+                    },
+                    "PutObject",
+                )
+            body = kw["Body"]
+            assert isinstance(body, bytes)
+            etag = self._etag(body)
+            self.objects[key] = {**kw, "ETag": etag}
+            return {"ETag": etag}
 
 
 class MemorySnapshotStore:

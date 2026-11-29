@@ -182,8 +182,6 @@ test("DB, CI, shared configuration and unknown paths run the DB checks", () => {
 const expectedDbJobs = [
   "offline-tests-work",
   "db-quality-work",
-  "alembic-single-head-work",
-  "real-db-tests-work",
 ];
 
 function needs(relevant = true) {

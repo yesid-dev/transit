@@ -1,8 +1,8 @@
 import boto3
 import pytest
 
+from transit_ops.control.storage import build_snapshot_storage
 from transit_ops.settings import Settings
-from transit_ops.snapshots.storage import build_snapshot_storage
 
 
 @pytest.mark.parametrize("bronze_bucket", [None, "unused/bronze/path"])

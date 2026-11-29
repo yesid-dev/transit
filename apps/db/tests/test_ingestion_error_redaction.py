@@ -1,34 +1,9 @@
-
 from __future__ import annotations
-
-from datetime import UTC, datetime
 
 from transit_ops.ingestion.common import (
     REDACTED_PLACEHOLDER,
-    insert_failed_ingestion_run,
-    mark_ingestion_run_failed,
     redact_error_message,
 )
-
-
-class _RecordingConnection:
-
-    class _ScalarResult:
-        rowcount = 1
-
-        def __init__(self, value: int) -> None:
-            self._value = value
-
-        def scalar_one(self) -> int:
-            return self._value
-
-    def __init__(self, returned_id: int = 4242) -> None:
-        self.executed: list[tuple[str, dict]] = []
-        self._returned_id = returned_id
-
-    def execute(self, statement, params=None):  # noqa: ANN001
-        self.executed.append((str(statement), dict(params or {})))
-        return self._ScalarResult(self._returned_id)
 
 
 def test_redacts_url_userinfo_password() -> None:
@@ -77,57 +52,3 @@ def test_redaction_is_idempotent() -> None:
     twice = redact_error_message(once)
     assert once == twice
     assert "abc123" not in once
-
-
-def test_mark_ingestion_run_failed_redacts_before_persist() -> None:
-    connection = _RecordingConnection()
-
-    mark_ingestion_run_failed(
-        connection,
-        ingestion_run_id=7,
-        completed_at_utc=datetime(2026, 6, 13, 1, 0, 5, tzinfo=UTC),
-        http_status_code=401,
-        error_message=(
-            "<HTTPError 401> https://feed.example.com/x?apiKey=LIVE-STM-KEY-123"
-        ),
-    )
-
-    _, params = connection.executed[0]
-    assert "LIVE-STM-KEY-123" not in params["error_message"]
-    assert REDACTED_PLACEHOLDER in params["error_message"]
-
-
-def test_insert_failed_ingestion_run_redacts_before_persist() -> None:
-    connection = _RecordingConnection()
-
-    insert_failed_ingestion_run(
-        connection,
-        provider_id="stm",
-        feed_endpoint_id=3,
-        run_kind="silver_load",
-        started_at_utc=datetime(2026, 6, 13, 1, 0, 0, tzinfo=UTC),
-        completed_at_utc=datetime(2026, 6, 13, 1, 0, 5, tzinfo=UTC),
-        error_message="boom https://h/x?token=abc123xyz",
-    )
-
-    _, params = connection.executed[0]
-    assert "abc123xyz" not in params["error_message"]
-    assert REDACTED_PLACEHOLDER in params["error_message"]
-
-
-def test_redaction_runs_before_truncation() -> None:
-    connection = _RecordingConnection()
-    prefix = "x" * 1990
-    error_message = f"{prefix} https://h/p?token=LEAKEDSECRET"
-
-    mark_ingestion_run_failed(
-        connection,
-        ingestion_run_id=1,
-        completed_at_utc=datetime(2026, 6, 13, 1, 0, 5, tzinfo=UTC),
-        http_status_code=None,
-        error_message=error_message,
-    )
-
-    _, params = connection.executed[0]
-    assert "LEAKEDSECRET" not in params["error_message"]
-    assert len(params["error_message"]) <= 2000

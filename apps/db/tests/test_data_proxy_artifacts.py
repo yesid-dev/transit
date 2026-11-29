@@ -13,7 +13,6 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 PROXY_DIR = REPO_ROOT / "apps" / "data-proxy"
 WRANGLER_TOML = PROXY_DIR / "wrangler.toml"
 DEPLOY_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "deploy-data-proxy.yml"
-PUBLISH_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "daily-warm-rollups.yml"
 WEB_WRANGLER_TOML = REPO_ROOT / "apps" / "web" / "wrangler.toml"
 
 
@@ -117,13 +116,9 @@ def test_deploy_workflow_runs_worker_tests_then_wrangler_action() -> None:
     )
 
 
-def test_legacy_publish_and_web_do_not_share_snapshot_configuration() -> None:
-    publish_env = yaml.safe_load(PUBLISH_WORKFLOW.read_text(encoding="utf-8"))["jobs"]["publish"][
-        "env"
-    ]
+def test_web_does_not_bind_legacy_snapshot_configuration() -> None:
     web_config = tomllib.loads(WEB_WRANGLER_TOML.read_text(encoding="utf-8"))
 
-    assert publish_env["SNAPSHOT_PUBLIC_BASE_URL"] == ("${{ secrets.SNAPSHOT_PUBLIC_BASE_URL }}")
     assert "PUBLIC_V1_BASE" not in web_config.get("vars", {})
     assert all(bucket.get("binding") != "SNAPSHOTS" for bucket in web_config.get("r2_buckets", []))
 

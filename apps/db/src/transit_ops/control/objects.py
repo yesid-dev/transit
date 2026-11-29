@@ -8,10 +8,8 @@ from urllib.parse import quote
 
 from botocore.exceptions import ClientError
 
-from transit_ops.s3 import build_s3_client, validate_s3_bucket_name
-from transit_ops.settings import Settings
-from transit_ops.snapshots.serialization import snapshot_json_bytes
-from transit_ops.snapshots.storage import (
+from transit_ops.control.serialization import snapshot_json_bytes
+from transit_ops.control.storage import (
     ImmutableKeyCollisionError,
     LocalSnapshotStorage,
     SnapshotStorage,
@@ -19,6 +17,8 @@ from transit_ops.snapshots.storage import (
     StableObjectVersion,
     StoredObjectVersionMismatchError,
 )
+from transit_ops.s3 import build_s3_client, validate_s3_bucket_name
+from transit_ops.settings import Settings
 
 
 @dataclass(frozen=True)

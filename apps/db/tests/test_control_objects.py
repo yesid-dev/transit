@@ -7,8 +7,8 @@ import pytest
 from botocore.exceptions import ClientError
 
 from transit_ops.control import objects as m
+from transit_ops.control.storage import LocalSnapshotStorage, SnapshotStorage
 from transit_ops.settings import Settings
-from transit_ops.snapshots.storage import LocalSnapshotStorage, SnapshotStorage
 
 
 @pytest.fixture

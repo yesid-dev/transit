@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from typing import cast
 
 from transit_ops.control.objects import ConditionalObjects, ObjectConflict
+from transit_ops.control.serialization import snapshot_json_bytes
 from transit_ops.history.ledger_r2_documents import (
     Identity,
     LedgerDocumentInvalid,
@@ -21,7 +22,6 @@ from transit_ops.history.ledger_r2_documents import (
     transitions_prefix,
     window_key,
 )
-from transit_ops.snapshots.serialization import snapshot_json_bytes
 
 
 class LedgerContention(RuntimeError):

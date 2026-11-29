@@ -24,13 +24,13 @@ from zipfile import ZipFile
 from zoneinfo import ZoneInfo
 
 from transit_ops.clean_day_output import _builder_git_commit, version_key
+from transit_ops.gtfs.static_rows import RowRejection, iter_member_rows
 from transit_ops.ingestion.storage import BronzeStorage
 from transit_ops.lake.objects import object_digest, put_create_only
 from transit_ops.lake.parquet_codec import connect, write_window
 from transit_ops.lake.parquet_verify import Expected, check_window_files
 from transit_ops.lake.table_schema import TableSchema
 from transit_ops.providers.schedule_archive import _shape_coordinates
-from transit_ops.silver.static_rows import RowRejection, iter_member_rows
 from transit_ops.stretch_passes import (
     STRETCH_PASSES,
     STRETCH_SUMMARY,

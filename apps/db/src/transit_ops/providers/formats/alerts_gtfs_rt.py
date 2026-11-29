@@ -13,7 +13,7 @@ from transit_ops.ingestion.service_alerts import (
 )
 from transit_ops.providers.alert_record import AlertIdentityInputs, AlertRecord, InformedEntity
 from transit_ops.providers.formats import decode_gtfs_rt
-from transit_ops.silver.i3 import _text, _timestamp, _translated_texts
+from transit_ops.providers.formats.alerts_common import _text, _timestamp, _translated_texts
 
 
 def gtfs_rt_alerts(

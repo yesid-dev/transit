@@ -12,9 +12,9 @@ from test_ledger_r2_documents import NOW
 from test_ledger_r2_documents import RECORD as RECORD
 
 from transit_ops.control.objects import SnapshotConditionalObjects
+from transit_ops.control.serialization import snapshot_json_bytes
+from transit_ops.control.storage import SnapshotStorage
 from transit_ops.history import ledger_r2_documents as m
-from transit_ops.snapshots.serialization import snapshot_json_bytes
-from transit_ops.snapshots.storage import SnapshotStorage
 
 
 def error(status, code):

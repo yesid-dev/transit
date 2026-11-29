@@ -1,20 +1,12 @@
 import subprocess
 import sys
 from io import BytesIO
-from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-from test_static_silver import (
-    LocalBronzeStorageForTests,
-    RecordingConnection,
-    _build_archive,
-    _minimal_compliant_members,
-    _write_members_zip,
-)
 
-from transit_ops.silver import static_gtfs as loader
-from transit_ops.silver.static_rows import (
+from transit_ops.gtfs import static_gtfs as loader
+from transit_ops.gtfs.static_rows import (
     FREQUENCIES_MEMBER,
     RowRejection,
     iter_member_rows,
@@ -229,11 +221,10 @@ def test_frequency_import_and_parse_preserve_public_loader_contracts() -> None:
 from copy import deepcopy
 from io import BytesIO
 from zipfile import ZipFile
-from transit_ops.silver import static_gtfs as loader
+from transit_ops.gtfs import static_gtfs as loader
 
 columns = deepcopy(loader.REQUIRED_COLUMNS_BY_MEMBER)
-supported = loader.SUPPORTED_STATIC_MEMBER_KEYS.copy()
-from transit_ops.silver.static_rows import FREQUENCIES_MEMBER, iter_member_rows
+from transit_ops.gtfs.static_rows import FREQUENCIES_MEMBER, iter_member_rows
 
 buffer = BytesIO()
 with ZipFile(buffer, "w") as archive:
@@ -246,73 +237,6 @@ with ZipFile(buffer) as archive:
         "exact_times": None,
     }]
 assert loader.REQUIRED_COLUMNS_BY_MEMBER == columns, "shared required columns changed"
-assert loader.SUPPORTED_STATIC_MEMBER_KEYS == supported, "shared supported members changed"
 """
     result = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
-
-
-def test_frequency_iterator_leaves_the_loader_on_its_unsupported_member_path(
-    tmp_path: Path,
-) -> None:
-    members = _minimal_compliant_members()
-    content = "trip_id,start_time,end_time,headway_secs\ntrip-1,25:00:00,26:00:00,600\n"
-    members["nested/FREQUENCIES.TXT"] = content
-    zip_path = tmp_path / "schedule.zip"
-    _write_members_zip(zip_path, members)
-    with ZipFile(zip_path) as archive:
-        assert list(iter_member_rows(archive, "frequencies.txt", provider_id="test")) == [
-            {
-                "provider_id": "test",
-                "dataset_version_id": None,
-                "trip_id": "trip-1",
-                "start_time": "25:00:00",
-                "end_time": "26:00:00",
-                "headway_secs": 600,
-                "exact_times": None,
-            }
-        ]
-    connection = RecordingConnection()
-    result = loader.load_static_zip_to_silver(
-        connection,
-        archive=_build_archive(zip_path),
-        bronze_storage=LocalBronzeStorageForTests(zip_path.read_bytes()),
-    )
-    assert result.unsupported_members == ["frequencies.txt"]
-    assert result.extra_row_counts == {"frequencies.txt": 1}
-    assert any(
-        item["member"] == "frequencies.txt" and item["kind"] == "unknown_member"
-        for item in result.conformance_warnings
-    )
-    inventory = next(
-        params
-        for sql, params in connection.calls
-        if "INSERT INTO silver.gtfs_source_members" in sql
-    )
-    frequency = next(row for row in inventory if row["source_file_name"] == "frequencies.txt")
-    assert frequency["member_path"] == "nested/FREQUENCIES.TXT"
-    assert frequency["row_count"] == 1
-    assert frequency["byte_size"] == len(content.encode())
-    assert frequency["manifest_json"]["columns"] == [
-        "trip_id",
-        "start_time",
-        "end_time",
-        "headway_secs",
-    ]
-    extra = next(
-        params for sql, params in connection.calls if "INSERT INTO silver.gtfs_extra_rows" in sql
-    )
-    assert extra == [
-        {
-            "dataset_version_id": 700,
-            "provider_id": result.provider_id,
-            "source_file_name": "frequencies.txt",
-            "source_row_number": 1,
-            "row_json": {
-                "trip_id": "trip-1",
-                "start_time": "25:00:00",
-                "end_time": "26:00:00",
-                "headway_secs": "600",
-            },
-        }
-    ]

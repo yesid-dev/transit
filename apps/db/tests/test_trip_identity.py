@@ -5,12 +5,12 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from transit_ops.gold.vehicle_instance_rule import TripInstance, VehicleDescriptor
 from transit_ops.gtfs.trip_identity import (
     feed_start_seconds,
     resolve_trip_instance,
     start_time_candidates,
 )
+from transit_ops.gtfs.vehicle_instance_rule import TripInstance, VehicleDescriptor
 from transit_ops.providers.schedule import service_day_start
 
 OTTAWA = ZoneInfo("America/Toronto")

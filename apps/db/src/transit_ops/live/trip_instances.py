@@ -7,8 +7,8 @@ from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
-from transit_ops.gold.vehicle_instance_rule import TripInstance, VehicleDescriptor
 from transit_ops.gtfs.trip_identity import reported_service_date, resolve_trip_instance
+from transit_ops.gtfs.vehicle_instance_rule import TripInstance, VehicleDescriptor
 from transit_ops.providers.schedule import service_day_start
 
 if TYPE_CHECKING:

@@ -4,14 +4,14 @@ from datetime import date, datetime, time, timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
-from transit_ops.gold.vehicle_instance_rule import (
+from transit_ops.gtfs.types import parse_gtfs_date, parse_gtfs_service_time
+from transit_ops.gtfs.vehicle_instance_rule import (
     EARLY_START_MAX_LEAD_SECONDS,
     TripInstance,
     VehicleDescriptor,
     accepted_instance,
     resolve_vehicle_capture,
 )
-from transit_ops.gtfs.types import parse_gtfs_date, parse_gtfs_service_time
 
 
 @lru_cache(maxsize=32)

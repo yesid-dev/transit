@@ -5,8 +5,6 @@ import { pathToFileURL } from "node:url";
 export const DB_JOBS = [
   "offline-tests-work",
   "db-quality-work",
-  "alembic-single-head-work",
-  "real-db-tests-work",
 ];
 const ALWAYS = new Set([
   ".bun-version",

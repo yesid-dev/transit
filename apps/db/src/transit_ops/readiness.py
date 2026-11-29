@@ -27,6 +27,7 @@ from pydantic import ValidationError
 
 from transit_ops.clean_day import STOPPED_AT_RADIUS_METRES
 from transit_ops.core.models import FeedConfigBase, FeedKind, ProviderManifest
+from transit_ops.gtfs.static_rows import RowRejection, iter_member_rows
 from transit_ops.ingestion.common import build_request_details, download_to_tempfile, project_root
 from transit_ops.providers.declaration import DeclarationError
 from transit_ops.providers.formats import decode_gtfs_rt
@@ -34,7 +35,6 @@ from transit_ops.providers.formats.alerts_stm_json import stm_json_alerts
 from transit_ops.providers.registry import load_provider_manifest
 from transit_ops.providers.schedule import InvalidScheduleEdition
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext
-from transit_ops.silver.static_rows import RowRejection, iter_member_rows
 
 REALTIME = {
     FeedKind.VEHICLE_POSITIONS: "vehicle",

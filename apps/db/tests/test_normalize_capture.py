@@ -2,7 +2,6 @@ import subprocess
 import sys
 from dataclasses import replace
 from datetime import UTC, datetime
-from hashlib import sha256
 from pathlib import Path
 from shutil import copyfile
 
@@ -10,9 +9,7 @@ import pytest
 from google.protobuf.message import DecodeError
 from google.transit import gtfs_realtime_pb2 as pb
 from schedule_fakes import fake_schedule
-from test_realtime_silver import FakeBronzeStorage, RecordingConnection, _build_snapshot
 
-from transit_ops.live.captures import CaptureParseError, CaptureRef, ParsePolicy, parse_capture
 from transit_ops.providers import DeclarationError, RawCapture, load_providers, normalize_capture
 from transit_ops.providers.formats import decode_gtfs_rt
 from transit_ops.providers.modes import (
@@ -20,11 +17,6 @@ from transit_ops.providers.modes import (
     WORKER_MODES,
     normalizer_fingerprint,
     serialize_modes,
-)
-from transit_ops.silver.realtime_gtfs import (
-    RealtimeNormalizationContext,
-    load_realtime_snapshot_to_silver,
-    normalize_realtime_message,
 )
 
 AT = datetime(2026, 6, 20, 12, tzinfo=UTC)
@@ -114,7 +106,7 @@ def test_undecodable_payload_is_rejected_not_raised(provider, payload):
 
 
 @pytest.mark.parametrize("payload", [b"\xff", b"\x0a\x05\x0a\x03" + b"2."])
-def test_decode_error_parity(tmp_path, payload):
+def test_decode_error_parity(payload):
     with pytest.raises(DecodeError) as oracle:
         pb.FeedMessage().ParseFromString(payload)
     with pytest.raises(type(oracle.value)) as decoded:
@@ -122,26 +114,6 @@ def test_decode_error_parity(tmp_path, payload):
     assert type(decoded.value) is type(oracle.value) and str(decoded.value) == str(oracle.value)
     assert decoded.value.__cause__ is oracle.value.__cause__ is None
     assert decoded.value.__context__ is oracle.value.__context__ is None
-    ref = CaptureRef(
-        "fixture_city", "trip_updates", 42, AT, AT, len(payload), sha256(payload).hexdigest()
-    )
-    with pytest.raises(CaptureParseError) as live:
-        parse_capture(payload, ref, ParsePolicy(None, 100))
-    assert str(live.value) == "Failed to parse GTFS-RT capture"
-    path = tmp_path / "capture.pb"
-    path.write_bytes(payload)
-    with pytest.raises(ValueError) as silver:
-        load_realtime_snapshot_to_silver(
-            RecordingConnection(),
-            snapshot=_build_snapshot(path, "trip_updates"),
-            bronze_storage=FakeBronzeStorage(payload),
-        )
-    assert str(silver.value) == f"Failed to parse GTFS-RT Bronze snapshot: {oracle.value}"
-    assert type(live.value) is CaptureParseError and type(silver.value) is ValueError
-    for error in (live.value, silver.value):
-        assert type(error.__cause__) is type(oracle.value)
-        assert str(error.__cause__) == str(oracle.value)
-        assert error.__cause__.__cause__ is error.__cause__.__context__ is None
 
 
 @pytest.mark.parametrize("payload", [b"", b"\x0a\x05\x0a\x03" + b"2.0"])
@@ -234,28 +206,3 @@ def test_results_do_not_share_mutable_messages(provider):
     first.message.entity[0].id = "changed"
     second = normalize_capture(provider, raw, modes=WORKER_MODES)
     assert second.message.entity[0].id == "Côte-Vertu"
-
-
-@pytest.mark.parametrize("family", ["trip_updates", "vehicle_positions"])
-def test_normalized_message_keeps_existing_row_semantics(provider, family):
-    raw = capture(family)
-    result = normalize_capture(provider, raw, modes=WORKER_MODES)
-    ref = CaptureRef(
-        "fixture_city", family, 42, AT, AT, len(raw.payload), sha256(raw.payload).hexdigest()
-    )
-    parsed = parse_capture(raw.payload, ref, ParsePolicy(None, 100))
-    rows = normalize_realtime_message(
-        result.message,
-        context=RealtimeNormalizationContext("fixture_city", family, AT, AT),
-        rt_feed_snapshot_id=42,
-    )
-    assert [r["entity_id"] for r in rows["rt_entities"]] == ["Côte-Vertu", "second"]
-    child = rows["rt_trip_updates" if family == "trip_updates" else "rt_vehicle_positions"]
-    assert [r["trip_id"] for r in child] == ["√2", "√2"]
-    assert [r["route_id"] for r in child] == [None, None]
-    if family == "trip_updates":
-        stops = rows["rt_trip_update_stop_times"]
-        assert [r["stop_id"] for r in stops] == ["√2", "last", "√2", "last"]
-        assert [r["arrival_time_utc"] for r in stops] == [None] * 4
-    for table, frame in parsed.frames.items():
-        assert frame.rows == tuple(tuple(r[c] for c in frame.columns) for r in rows[table])

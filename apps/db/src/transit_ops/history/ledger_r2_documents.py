@@ -10,8 +10,8 @@ from typing import Any, cast
 from pydantic import JsonValue, TypeAdapter
 
 from transit_ops.control.objects import key_part
+from transit_ops.control.serialization import snapshot_json_bytes
 from transit_ops.history import datasets, ledger
-from transit_ops.snapshots.serialization import snapshot_json_bytes
 
 type Identity = tuple[str, str, int, str]
 

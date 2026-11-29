@@ -1,18 +1,10 @@
-
 from __future__ import annotations
-
-from datetime import UTC, datetime
 
 from google.transit import gtfs_realtime_pb2
 
 from transit_ops.ingestion.service_alerts import (
     _enum_name,
     convert_gtfs_rt_alerts_to_i3_payload,
-)
-from transit_ops.silver.i3 import (
-    RawI3AlertSnapshot,
-    build_alert_language_observations,
-    normalize_i3_alert_payload,
 )
 
 
@@ -103,27 +95,6 @@ def test_convert_extracts_alert_url_translatedstring() -> None:
     assert {"language": "en", "text": "https://stm.info/en/alert/multi-1"} in url
 
 
-def test_multi_period_url_flows_into_silver_rows_and_periods() -> None:
-    payload = convert_gtfs_rt_alerts_to_i3_payload(_build_multi_period_protobuf_with_url())
-    snapshot = RawI3AlertSnapshot(
-        i3_alert_snapshot_id=7,
-        provider_id="sto",
-        provider_timezone="America/Toronto",
-        captured_at_utc=datetime(2026, 6, 19, tzinfo=UTC),
-        raw_payload_json=payload,
-    )
-    alert_rows, _entities, period_rows = normalize_i3_alert_payload(snapshot)
-
-    assert len(alert_rows) == 1
-    row = alert_rows[0]
-    assert row["active_period_start_utc"] == datetime.fromtimestamp(1_774_000_000, tz=UTC)
-    assert row["url"] == "https://stm.info/avis/multi-1"
-    assert row["url_en"] == "https://stm.info/en/alert/multi-1"
-    assert [p["period_index"] for p in period_rows] == [0, 1, 2]
-    assert all(p["alert_index"] == 0 for p in period_rows)
-    assert period_rows[2]["start_utc"] == datetime.fromtimestamp(1_775_200_000, tz=UTC)
-
-
 def test_enum_name_decodes_known_value_and_degrades_unknown_to_string() -> None:
     assert (
         _enum_name(gtfs_realtime_pb2.Alert.Cause, gtfs_realtime_pb2.Alert.CONSTRUCTION)
@@ -155,48 +126,3 @@ def test_no_alert_entities_yields_empty_alerts() -> None:
     message.header.gtfs_realtime_version = "2.0"
     payload = convert_gtfs_rt_alerts_to_i3_payload(message.SerializeToString())
     assert payload["alerts"] == []
-
-
-def test_converted_payload_normalizes_into_silver_alert_rows() -> None:
-    payload = convert_gtfs_rt_alerts_to_i3_payload(_build_alerts_protobuf())
-    snapshot = RawI3AlertSnapshot(
-        i3_alert_snapshot_id=1,
-        provider_id="sto",
-        provider_timezone="America/Toronto",
-        captured_at_utc=datetime(2026, 6, 19, tzinfo=UTC),
-        raw_payload_json=payload,
-    )
-
-    alert_rows, entity_rows, period_rows = normalize_i3_alert_payload(snapshot)
-
-    assert len(alert_rows) == 1
-    row = alert_rows[0]
-    assert row["alert_id"] == "alert-1"
-    assert row["alert_header_text"] == "Détour ligne 33"
-    assert row["alert_header_text_en"] == "Route 33 detour"
-    assert row["cause"] == "CONSTRUCTION"
-    assert row["effect"] == "DETOUR"
-    assert row["content_hash"]
-    assert len(entity_rows) == 1
-    assert entity_rows[0]["route_id"] == "33"
-    assert entity_rows[0]["stop_id"] == "S1"
-
-
-def test_converted_gtfs_rt_payload_uses_the_same_language_observation_seam() -> None:
-
-    payload = convert_gtfs_rt_alerts_to_i3_payload(_build_alerts_protobuf())
-    snapshot = RawI3AlertSnapshot(
-        i3_alert_snapshot_id=2,
-        provider_id="sto",
-        provider_timezone="America/Toronto",
-        captured_at_utc=datetime(2026, 6, 19, tzinfo=UTC),
-        raw_payload_json=payload,
-    )
-
-    (observation,) = build_alert_language_observations(snapshot)
-
-    assert observation.provider_id == "sto"
-    assert observation.alert_logical_id == "id:alert-1"
-    assert observation.has_explicit_fr is True
-    assert observation.has_explicit_en is True
-    assert observation.undetermined is False

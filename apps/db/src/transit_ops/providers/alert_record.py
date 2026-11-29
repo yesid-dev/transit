@@ -3,7 +3,7 @@
 from dataclasses import asdict, dataclass
 from datetime import datetime
 
-from transit_ops.silver.i3 import _text, compute_alert_content_hash
+from transit_ops.providers.formats.alerts_common import _text, compute_alert_content_hash
 
 type Period = tuple[datetime | None, datetime | None]
 

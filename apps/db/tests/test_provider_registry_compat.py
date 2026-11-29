@@ -132,29 +132,14 @@ class RecordingEngine:
         return 1
 
 
-def test_declaration_keeps_seed_and_show_provider_values(tmp_path, monkeypatch):
+def test_declaration_keeps_show_provider_values(tmp_path, monkeypatch):
     from typer.testing import CliRunner
 
     from transit_ops import cli
 
     settings = Settings(_env_file=None)
-    engine = RecordingEngine()
     monkeypatch.setattr(cli, "get_settings", lambda: settings)
-    monkeypatch.setattr(cli, "make_engine", lambda _: engine)
     monkeypatch.setattr(cli, "_provider_registry", lambda _: ProviderRegistry(tmp_path, settings))
-    seeds = []
-    for legacy in [True, False]:
-        write_provider(tmp_path, legacy=legacy)
-        engine.params.clear()
-        result = CliRunner().invoke(cli.app, ["seed-core"])
-        assert result.exit_code == 0, result.output
-        assert "Providers=1, Feed endpoints=1" in result.output
-        seeds.append(list(engine.params))
-    assert seeds[0] == seeds[1]
-    expected = load_provider_manifest(FIXTURES / "fixture_city_legacy.yaml")
-    assert seeds[1][0] == expected.to_provider_seed().as_params()
-    assert seeds[1][1] == {"provider_id": "fixture_city", "policy": "[]"}
-    assert seeds[1][2:] == [s.as_params() for s in expected.to_feed_endpoint_seeds(settings)]
     write_provider(
         tmp_path,
         stage="public",

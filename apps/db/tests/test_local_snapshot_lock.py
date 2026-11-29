@@ -16,7 +16,7 @@ def test_storage_import_and_stable_activation_in_native_interpreter(tmp_path):
         [
             sys.executable,
             "-c",
-            "from transit_ops.snapshots.storage import LocalSnapshotStorage; "
+            "from transit_ops.control.storage import LocalSnapshotStorage; "
             "import sys; s = LocalSnapshotStorage(sys.argv[1], 'v1/stm'); "
             "v = s.capture_stable_version('historic/index.json'); "
             "s.activate_stable_json('historic/index.json', {'complete': True}, "
@@ -32,7 +32,7 @@ def test_storage_import_and_stable_activation_in_native_interpreter(tmp_path):
 
 
 def _hold_directory_lock(directory, acquired, release):
-    from transit_ops.snapshots.storage import _exclusive_directory_lock
+    from transit_ops.control.storage import _exclusive_directory_lock
 
     with _exclusive_directory_lock(Path(directory)):
         acquired.set()
@@ -43,7 +43,7 @@ def _hold_directory_lock(directory, acquired, release):
 
 
 def _wait_for_directory_lock(directory, started, acquired):
-    from transit_ops.snapshots.storage import _exclusive_directory_lock
+    from transit_ops.control.storage import _exclusive_directory_lock
 
     started.set()
     with _exclusive_directory_lock(Path(directory)):
@@ -88,7 +88,7 @@ def test_directory_lock_waits_and_recovers_after_owner_release(tmp_path, termina
 
 
 def test_directory_lock_is_released_after_exception(tmp_path):
-    from transit_ops.snapshots.storage import _exclusive_directory_lock
+    from transit_ops.control.storage import _exclusive_directory_lock
 
     with pytest.raises(RuntimeError, match="publication failed"):
         with _exclusive_directory_lock(tmp_path):
@@ -118,7 +118,7 @@ def test_directory_lock_is_released_after_exception(tmp_path):
     ],
 )
 def test_internal_lock_file_is_reserved_from_logical_keys(tmp_path, rel_key):
-    from transit_ops.snapshots.storage import LocalSnapshotStorage
+    from transit_ops.control.storage import LocalSnapshotStorage
 
     store = LocalSnapshotStorage(str(tmp_path), "v1/stm")
     with pytest.raises(ValueError, match="unsafe_local_snapshot_path"):
@@ -138,7 +138,7 @@ def test_internal_lock_file_is_reserved_from_logical_keys(tmp_path, rel_key):
     ],
 )
 def test_windows_lock_file_aliases_are_reserved(tmp_path, rel_key):
-    from transit_ops.snapshots.storage import LocalSnapshotStorage
+    from transit_ops.control.storage import LocalSnapshotStorage
 
     store = LocalSnapshotStorage(str(tmp_path), "v1/stm")
     with pytest.raises(ValueError, match="unsafe_local_snapshot_path"):
@@ -146,7 +146,7 @@ def test_windows_lock_file_aliases_are_reserved(tmp_path, rel_key):
 
 
 def test_inventory_excludes_internal_lock_file_and_preserves_it(tmp_path):
-    from transit_ops.snapshots.storage import LocalSnapshotStorage
+    from transit_ops.control.storage import LocalSnapshotStorage
 
     store = LocalSnapshotStorage(str(tmp_path), "v1/stm")
     directory = tmp_path / "v1/stm/historic"
@@ -162,7 +162,7 @@ def test_inventory_excludes_internal_lock_file_and_preserves_it(tmp_path):
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows extended path resolution")
 def test_containment_accepts_equivalent_extended_paths_during_publication(tmp_path, monkeypatch):
-    from transit_ops.snapshots.storage import LocalSnapshotStorage
+    from transit_ops.control.storage import LocalSnapshotStorage
 
     store = LocalSnapshotStorage(str(tmp_path), "v1/stm")
     original = Path.resolve
@@ -181,7 +181,7 @@ def test_containment_accepts_equivalent_extended_paths_during_publication(tmp_pa
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows CRT error handling")
 def test_windows_lock_does_not_retry_non_contention_errors(tmp_path, monkeypatch):
-    import transit_ops.snapshots.storage as storage_module
+    import transit_ops.control.storage as storage_module
 
     failure = OSError(errno.EINVAL, "invalid locking operation")
 
@@ -204,7 +204,7 @@ def test_windows_lock_does_not_retry_non_contention_errors(tmp_path, monkeypatch
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows persistent lock file")
 def test_windows_activation_keeps_one_lock_file_for_existing_waiters(tmp_path):
-    from transit_ops.snapshots.storage import LocalSnapshotStorage
+    from transit_ops.control.storage import LocalSnapshotStorage
 
     store = LocalSnapshotStorage(str(tmp_path), "v1/stm")
     key = "historic/index.json"
@@ -223,7 +223,7 @@ def test_windows_activation_keeps_one_lock_file_for_existing_waiters(tmp_path):
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows junction inventory")
 def test_inventory_hides_reserved_namespace_reached_through_junction(tmp_path):
-    from transit_ops.snapshots.storage import LocalSnapshotStorage
+    from transit_ops.control.storage import LocalSnapshotStorage
 
     store = LocalSnapshotStorage(str(tmp_path), "v1/stm")
     store.put_bytes("historic/public/item.json", b"{}", tier="historic")

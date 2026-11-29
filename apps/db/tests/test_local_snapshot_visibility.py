@@ -7,8 +7,8 @@ from threading import Event
 
 import pytest
 
-from transit_ops.snapshots.serialization import snapshot_json_bytes
-from transit_ops.snapshots.storage import LocalSnapshotStorage
+from transit_ops.control.serialization import snapshot_json_bytes
+from transit_ops.control.storage import LocalSnapshotStorage
 
 
 class PausedWriter:
@@ -103,7 +103,7 @@ def test_preparing_local_publication_is_invisible_to_unlocked_readers(
 def test_failed_preparation_preserves_old_bytes_and_removes_temporary_files(
     tmp_path, monkeypatch, operation, failure_phase
 ):
-    import transit_ops.snapshots.storage as storage_module
+    import transit_ops.control.storage as storage_module
 
     store = LocalSnapshotStorage(str(tmp_path), "v1/stm")
     key = "historic/history/index.json"
@@ -328,8 +328,8 @@ def test_independent_immutable_creators_commit_once_without_overwrite(
 ):
     from threading import Barrier
 
-    import transit_ops.snapshots.storage as storage_module
-    from transit_ops.snapshots.storage import ImmutableKeyCollisionError
+    import transit_ops.control.storage as storage_module
+    from transit_ops.control.storage import ImmutableKeyCollisionError
 
     stores = [LocalSnapshotStorage(str(tmp_path), "v1/stm") for _ in range(2)]
     key = "historic/history/network/generations/test.json"
@@ -375,7 +375,7 @@ def test_independent_immutable_creators_commit_once_without_overwrite(
 def test_temporary_name_collision_never_removes_an_unowned_file(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
-    import transit_ops.snapshots.storage as storage_module
+    import transit_ops.control.storage as storage_module
 
     store = LocalSnapshotStorage(str(tmp_path), "v1/stm")
     key = "historic/history/index.json"

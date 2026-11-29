@@ -7,8 +7,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from transit_ops.gold import vehicle_instance_rule as rule
-from transit_ops.gold.vehicle_instance_rule import (
+from transit_ops.gtfs import vehicle_instance_rule as rule
+from transit_ops.gtfs.vehicle_instance_rule import (
     TripInstance,
     VehicleDescriptor,
     accepted_instance,

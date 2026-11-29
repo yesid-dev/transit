@@ -1,48 +1,21 @@
 from __future__ import annotations
 
 import logging
-import ssl
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 from google.protobuf.message import DecodeError
 from google.transit import gtfs_realtime_pb2
-from sqlalchemy import text
-from sqlalchemy.engine import Connection, Engine
 
 from transit_ops.core.models import ProviderManifest
-from transit_ops.db.connection import make_engine
 from transit_ops.ingestion.common import (
-    DownloadedArtifact,
     build_bronze_object_storage_path,
     build_request_details,
-    capture_deadline,
-    check_capture_deadline,
-    check_capture_run_deadline,
-    download_to_tempfile,
-    finish_failed_capture,
-    get_feed_endpoint_id,
-    insert_ingestion_object,
-    insert_ingestion_run,
-    lock_running_capture_run,
-    mark_ingestion_run_succeeded,
-    project_root,
-    utc_now,
 )
-from transit_ops.ingestion.storage import (
-    BronzeStorageResolver,
-    get_bronze_storage,
-    resolve_local_bronze_root,
-)
-from transit_ops.providers import ProviderRegistry
-from transit_ops.settings import Settings, get_settings
+from transit_ops.settings import Settings
 
 logger = logging.getLogger(__name__)
-
-
-def _project_root() -> Path:
-    return project_root()
 
 
 @dataclass(frozen=True)
@@ -75,35 +48,6 @@ class RealtimeMessageMetadata:
             if self.feed_timestamp_utc is not None
             else None
         )
-        return payload
-
-
-@dataclass(frozen=True)
-class RealtimeIngestionResult:
-    provider_id: str
-    endpoint_key: str
-    feed_kind: str
-    source_url: str
-    storage_backend: str
-    storage_path: str
-    archive_full_path: str
-    byte_size: int
-    checksum_sha256: str
-    http_status_code: int
-    ingestion_run_id: int
-    ingestion_object_id: int
-    realtime_snapshot_id: int
-    feed_timestamp_utc: datetime
-    entity_count: int
-    status: str
-    started_at_utc: datetime
-    completed_at_utc: datetime
-
-    def display_dict(self) -> dict[str, object]:
-        payload = asdict(self)
-        payload["feed_timestamp_utc"] = self.feed_timestamp_utc.isoformat()
-        payload["started_at_utc"] = self.started_at_utc.isoformat()
-        payload["completed_at_utc"] = self.completed_at_utc.isoformat()
         return payload
 
 
@@ -199,234 +143,3 @@ def extract_realtime_metadata(
         feed_timestamp_utc=feed_timestamp_utc,
         entity_count=len(message.entity),
     )
-
-
-def _get_feed_endpoint_id(connection: Connection, provider_id: str, endpoint_key: str) -> int:
-    return get_feed_endpoint_id(
-        connection,
-        provider_id=provider_id,
-        endpoint_key=endpoint_key,
-        missing_message=(
-            "Realtime feed endpoint was not found in core.feed_endpoints. "
-            "Run seed-core before capture-realtime."
-        ),
-    )
-
-
-def _insert_realtime_snapshot_index(
-    connection: Connection,
-    *,
-    ingestion_run_id: int,
-    ingestion_object_id: int,
-    provider_id: str,
-    feed_endpoint_id: int,
-    feed_timestamp_utc: datetime,
-    entity_count: int,
-    captured_at_utc: datetime,
-) -> int:
-    result = connection.execute(
-        text(
-            """
-            INSERT INTO raw.realtime_snapshot_index (
-                ingestion_run_id,
-                ingestion_object_id,
-                provider_id,
-                feed_endpoint_id,
-                feed_timestamp_utc,
-                entity_count,
-                captured_at_utc
-            )
-            VALUES (
-                :ingestion_run_id,
-                :ingestion_object_id,
-                :provider_id,
-                :feed_endpoint_id,
-                :feed_timestamp_utc,
-                :entity_count,
-                :captured_at_utc
-            )
-            RETURNING realtime_snapshot_id
-            """
-        ),
-        {
-            "ingestion_run_id": ingestion_run_id,
-            "ingestion_object_id": ingestion_object_id,
-            "provider_id": provider_id,
-            "feed_endpoint_id": feed_endpoint_id,
-            "feed_timestamp_utc": feed_timestamp_utc,
-            "entity_count": entity_count,
-            "captured_at_utc": captured_at_utc,
-        },
-    )
-    return int(result.scalar_one())
-
-
-def _build_realtime_ssl_context() -> ssl.SSLContext:
-    # Require TLS 1.2 or newer without setting a maximum protocol version.
-    context = ssl.create_default_context()
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
-    return context
-
-
-def _download_to_tempfile(config: RealtimeIngestionConfig, temp_dir: Path) -> DownloadedArtifact:
-    return download_to_tempfile(
-        source_url=config.request_url,
-        temp_dir=temp_dir,
-        headers=config.request_headers,
-        default_filename=f"{config.endpoint_key}.pb",
-        ssl_context=_build_realtime_ssl_context(),
-        deadline=capture_deadline(),
-    )
-
-
-def _capture_realtime_feed(
-    provider_id: str,
-    endpoint_key: str,
-    *,
-    settings: Settings,
-    registry: ProviderRegistry | None = None,
-    engine: Engine | None = None,
-    bronze_storage_resolver: BronzeStorageResolver,
-) -> tuple[RealtimeIngestionResult, bytes]:
-    registry = registry or ProviderRegistry.from_project_root(
-        project_root=_project_root(),
-        settings=settings,
-    )
-    manifest = registry.get_provider(provider_id)
-    config = build_realtime_ingestion_config(manifest, settings, endpoint_key)
-    bronze_root = resolve_local_bronze_root(settings, project_root=_project_root())
-    bronze_storage = bronze_storage_resolver(config.storage_backend)
-    started_at_utc = utc_now()
-    deadline = capture_deadline()
-
-    engine = engine or make_engine(settings)
-    with engine.begin() as connection:
-        feed_endpoint_id = _get_feed_endpoint_id(
-            connection,
-            provider_id=config.provider_id,
-            endpoint_key=config.endpoint_key,
-        )
-        ingestion_run_id = insert_ingestion_run(
-            connection,
-            provider_id=config.provider_id,
-            feed_endpoint_id=feed_endpoint_id,
-            run_kind=config.feed_kind,
-            requested_at_utc=started_at_utc,
-            started_at_utc=started_at_utc,
-        )
-
-    artifact: DownloadedArtifact | None = None
-    storage_path: str | None = None
-    persisted = False
-    result_may_be_recorded = False
-    try:
-        artifact = _download_to_tempfile(config, bronze_root / ".tmp")
-        payload = artifact.temp_path.read_bytes()
-        metadata = extract_realtime_metadata(
-            payload,
-            provider_id=config.provider_id,
-            endpoint_key=config.endpoint_key,
-        )
-        storage_path = build_realtime_object_storage_path(
-            provider_id=config.provider_id,
-            endpoint_key=config.endpoint_key,
-            captured_at_utc=started_at_utc,
-            checksum_sha256=artifact.checksum_sha256,
-        )
-        check_capture_deadline(deadline)
-        archive_reference = bronze_storage.persist_temp_file(artifact.temp_path, storage_path)
-        persisted = True
-
-        completed_at_utc = utc_now()
-        feed_timestamp_utc = metadata.feed_timestamp_utc or completed_at_utc
-        with engine.begin() as connection:
-            lock_running_capture_run(connection, ingestion_run_id=ingestion_run_id)
-            ingestion_object_id = insert_ingestion_object(
-                connection,
-                ingestion_run_id=ingestion_run_id,
-                provider_id=config.provider_id,
-                object_kind=config.source_format,
-                storage_backend=config.storage_backend,
-                storage_path=storage_path,
-                source_url=config.source_url,
-                checksum_sha256=artifact.checksum_sha256,
-                byte_size=artifact.byte_size,
-            )
-            realtime_snapshot_id = _insert_realtime_snapshot_index(
-                connection,
-                ingestion_run_id=ingestion_run_id,
-                ingestion_object_id=ingestion_object_id,
-                provider_id=config.provider_id,
-                feed_endpoint_id=feed_endpoint_id,
-                feed_timestamp_utc=feed_timestamp_utc,
-                entity_count=metadata.entity_count,
-                captured_at_utc=completed_at_utc,
-            )
-            check_capture_deadline(deadline)
-            check_capture_run_deadline(connection, ingestion_run_id=ingestion_run_id)
-            mark_ingestion_run_succeeded(
-                connection,
-                ingestion_run_id=ingestion_run_id,
-                completed_at_utc=completed_at_utc,
-                http_status_code=artifact.http_status_code,
-                entity_count=metadata.entity_count,
-                feed_timestamp_utc=feed_timestamp_utc,
-            )
-            result_may_be_recorded = True
-
-        result = RealtimeIngestionResult(
-            provider_id=config.provider_id,
-            endpoint_key=config.endpoint_key,
-            feed_kind=config.feed_kind,
-            source_url=config.source_url,
-            storage_backend=config.storage_backend,
-            storage_path=storage_path,
-            archive_full_path=archive_reference,
-            byte_size=artifact.byte_size,
-            checksum_sha256=artifact.checksum_sha256,
-            http_status_code=artifact.http_status_code,
-            ingestion_run_id=ingestion_run_id,
-            ingestion_object_id=ingestion_object_id,
-            realtime_snapshot_id=realtime_snapshot_id,
-            feed_timestamp_utc=feed_timestamp_utc,
-            entity_count=metadata.entity_count,
-            status="succeeded",
-            started_at_utc=started_at_utc,
-            completed_at_utc=completed_at_utc,
-        )
-        return result, payload
-    except Exception as exc:
-        finish_failed_capture(
-            engine=engine,
-            ingestion_run_id=ingestion_run_id,
-            error=exc,
-            artifact=artifact,
-            bronze_storage=bronze_storage,
-            orphan_storage_path=storage_path if persisted else None,
-            result_may_be_recorded=result_may_be_recorded,
-        )
-        raise
-
-
-def capture_realtime_feed(
-    provider_id: str,
-    endpoint_key: str,
-    *,
-    settings: Settings | None = None,
-    registry: ProviderRegistry | None = None,
-    engine: Engine | None = None,
-) -> RealtimeIngestionResult:
-    settings = settings or get_settings()
-    result, _payload = _capture_realtime_feed(
-        provider_id,
-        endpoint_key,
-        settings=settings,
-        registry=registry,
-        engine=engine,
-        bronze_storage_resolver=lambda storage_backend: get_bronze_storage(
-            settings,
-            project_root=_project_root(),
-            storage_backend=storage_backend,
-        ),
-    )
-    return result

@@ -4,9 +4,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from google.protobuf import descriptor_pb2, descriptor_pool, message_factory, text_format
 from google.protobuf.message import DecodeError
 from google.transit import gtfs_realtime_pb2
-from test_alert_golden import ROOT, feed_bytes
 
 from transit_ops.providers.alert_record import (
     AlertIdentityInputs,
@@ -15,6 +15,27 @@ from transit_ops.providers.alert_record import (
     alert_rows,
 )
 from transit_ops.providers.formats.alerts_gtfs_rt import gtfs_rt_alerts
+
+ROOT = Path(__file__).parent / "fixtures" / "alerts"
+
+
+def feed_bytes(case: Path) -> bytes:
+    if case.stem == "unknown_enum_value":
+        descriptor = descriptor_pb2.FileDescriptorProto.FromString(
+            gtfs_realtime_pb2.DESCRIPTOR.serialized_pb
+        )
+        alert = next(item for item in descriptor.message_type if item.name == "Alert")
+        cause = next(item for item in alert.enum_type if item.name == "Cause")
+        cause.value.add(name="FIXTURE_UNKNOWN_CAUSE", number=9999)
+        pool = descriptor_pool.DescriptorPool()
+        pool.Add(descriptor)
+        message = message_factory.GetMessageClass(
+            pool.FindMessageTypeByName("transit_realtime.FeedMessage")
+        )()
+    else:
+        message = gtfs_realtime_pb2.FeedMessage()
+    text_format.Parse(case.read_text(encoding="utf-8"), message)
+    return message.SerializeToString()
 
 AT = datetime(2026, 11, 12, 12, tzinfo=UTC)
 START = datetime(2026, 3, 30, 2, 20, tzinfo=UTC)

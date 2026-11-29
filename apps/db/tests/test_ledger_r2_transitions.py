@@ -10,9 +10,9 @@ from transit_ops.control.objects import (
     ObjectRateLimited,
     SnapshotConditionalObjects,
 )
+from transit_ops.control.storage import LocalSnapshotStorage as LocalStore
 from transit_ops.history import ledger_r2_documents as m
 from transit_ops.history import ledger_r2_transitions as t
-from transit_ops.snapshots.storage import LocalSnapshotStorage as LocalStore
 
 
 @pytest.fixture

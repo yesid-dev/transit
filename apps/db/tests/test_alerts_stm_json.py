@@ -1,19 +1,13 @@
 import json
 from copy import deepcopy
 from datetime import UTC, datetime
-from itertools import combinations
 from pathlib import Path
-from random import Random
-from runpy import run_path
 
 import pytest
 
-import transit_ops.providers.formats.alerts_stm_json as adapter
-import transit_ops.silver.i3 as silver
 from transit_ops.ingestion.i3 import extract_i3_metadata
 from transit_ops.providers.alert_record import alert_rows
 from transit_ops.providers.formats.alerts_stm_json import stm_json_alerts
-from transit_ops.silver.i3 import RawI3AlertSnapshot, normalize_i3_alert_payload
 
 META = dict(
     provider_id="fixture_city",
@@ -24,11 +18,7 @@ ROOT = Path(__file__).parent / "fixtures" / "alerts"
 
 
 def rows(payload):
-    result = alert_rows(stm_json_alerts(payload), **META)
-    assert result == normalize_i3_alert_payload(
-        RawI3AlertSnapshot(**META, provider_timezone="UTC", raw_payload_json=payload)
-    )
-    return result
+    return alert_rows(stm_json_alerts(payload), **META)
 
 
 @pytest.mark.parametrize("severity", ["warning", "MiXeD", None, "absent"])
@@ -261,20 +251,8 @@ def test_stm_projection_preserves_raw_json_and_input():
     before = deepcopy(payload)
     records = stm_json_alerts(payload)
     projected = rows(payload)
-    old = normalize_i3_alert_payload(
-        RawI3AlertSnapshot(**META, provider_timezone="UTC", raw_payload_json=payload)
-    )
     assert records[0].raw == before[0] == projected[0][0]["raw_alert_json"]
     assert records[0].informed_entities[0].raw == before[0]["entities"][0]
-    for actual, expected in zip(projected[:2], old[:2], strict=True):
-        key = "raw_alert_json" if actual is projected[0] else "raw_entity_json"
-        for a, b in zip(actual, expected, strict=True):
-            # Same encoding proves JSON column value bytes, not original HTTP whitespace.
-            assert json.dumps(
-                a[key], ensure_ascii=False, sort_keys=True, separators=(",", ":")
-            ).encode("utf-8") == json.dumps(
-                b[key], ensure_ascii=False, sort_keys=True, separators=(",", ":")
-            ).encode("utf-8")
     assert payload == before
 
 
@@ -295,203 +273,14 @@ def test_stm_empty_and_invalid_values_keep_the_existing_contract(payload):
     ).raw_payload_json
     assert rows(decoded)[0][0]["alert_id"] == "decoded"
     bad = [{"publishedAt": "not-a-timestamp"}]
-    with pytest.raises(ValueError) as old:
-        normalize_i3_alert_payload(
-            RawI3AlertSnapshot(**META, provider_timezone="UTC", raw_payload_json=bad)
-        )
-    with pytest.raises(type(old.value), match="Invalid isoformat string") as new:
+    with pytest.raises(ValueError, match="Invalid isoformat string"):
         stm_json_alerts(bad)
-    assert str(new.value) == str(old.value)
 
 
 def test_period_error_precedes_invalid_parent_timestamp():
     payload = [{"activePeriod": {"start": "bad-period"}, "publishedAt": "bad-parent"}]
-    with pytest.raises(ValueError) as old:
-        normalize_i3_alert_payload(
-            RawI3AlertSnapshot(**META, provider_timezone="UTC", raw_payload_json=payload)
-        )
-    with pytest.raises(type(old.value)) as new:
+    with pytest.raises(ValueError, match="Invalid isoformat string: 'bad-period'"):
         stm_json_alerts(payload)
-    assert str(new.value) == str(old.value) == "Invalid isoformat string: 'bad-period'"
-
-
-ALIAS_FAMILIES = {
-    "root": ("alerts", "messages", "data", "items", "results"),
-    "id": ("id", "alertId", "messageId"),
-    "header": ("header", "title", "summary", "header_texts"),
-    "description": ("description", "body", "message", "description_texts"),
-    "severity": ("severity", "priority"),
-    "url": ("url", "link"),
-    "published": ("publishedAt", "published_at"),
-    "updated": ("updatedAt", "updated_at"),
-    "entities": ("informedEntities", "informed_entities", "entities"),
-    "routes": ("routes", "routeIds", "route_ids"),
-    "stops": ("stops", "stopIds", "stop_ids"),
-    "periods": ("activePeriod", "active_period", "activePeriods", "active_periods"),
-    "start": ("start", "startTime", "start_time"),
-    "end": ("end", "endTime", "end_time"),
-    "route": ("routeId", "route_id", "route", "route_short_name"),
-    "stop": ("stopId", "stop_id", "stop", "stop_code"),
-    "trip": ("tripId", "trip_id", "trip"),
-    "area": ("areaId", "area_id", "area"),
-    "translation": ("text", "value"),
-}
-
-
-def _independent_normalizer():
-    # Read pristine source even when the imported module's helper globals are already patched.
-    return run_path(silver.__file__)["normalize_i3_alert_payload"]
-
-
-def _json_bytes(value):
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-        default=lambda item: item.isoformat(),
-    ).encode("utf-8")
-
-
-def _outcome(call, payload):
-    supplied = deepcopy(payload)
-    try:
-        result = call(supplied)
-    except Exception as error:
-        assert _json_bytes(supplied) == _json_bytes(payload)
-        return "error", type(error), str(error)
-    assert _json_bytes(supplied) == _json_bytes(payload)
-    return "ok", result, _json_bytes(result)
-
-
-def _shaped(family, values):
-    if family == "root":
-        return values
-    if family in {"route", "stop", "trip", "area"}:
-        return [{"entities": [values]}]
-    if family in {"start", "end"}:
-        return [{"activePeriod": [values]}]
-    if family == "translation":
-        return [{key: values for key in ("header", "description", "url")}]
-    return [values]
-
-
-def _distinct_values(family):
-    if family == "root":
-        return [{"id": " ÉTa  À "}], [{"id": "Late"}]
-    if family == "entities":
-        return [{"routeId": " RÖuTe  À "}], [{"routeId": "Late"}]
-    if family == "periods":
-        return [{"start": 0, "end": 1}], [{"start": 100, "end": 101}]
-    if family in {"routes", "stops"}:
-        return [" RÖuTe  À ", "Other"], ["Late"]
-    if family in {"start", "end", "published", "updated"}:
-        return 0, 100
-    return " ÉTa  À ", "Late"
-
-
-def _alias_cases():
-    for family, aliases in ALIAS_FAMILIES.items():
-        first_value, second_value = _distinct_values(family)
-        for first, second in combinations(aliases, 2):
-            cases = [{first: first_value}, {second: second_value}]
-            cases += [
-                {first: leading, second: second_value}
-                for leading in (first_value, None, "", [], {}, False, 0, "  ")
-            ]
-            for values in cases:
-                yield f"{family}:{first}/{second}:{values!r}", _shaped(family, values)
-    for family in ("published", "updated", "start", "end", "periods"):
-        for alias in ALIAS_FAMILIES[family]:
-            for text in ("2026-11-12t12:00:00z", "2026-11-12  12:00:00Z", "bad-Value"):
-                value = [{"start": text}] if family == "periods" else text
-                yield f"timestamp:{alias}:{text}", _shaped(family, {alias: value})
-
-
-def _text_and_composed_cases():
-    texts = [
-        {"en": "English", "fra": " Français  ÉTÉ "},
-        {"eng": " English  ÉTÉ "},
-        {" en_US ": " English  ÉTÉ ", " fra ": " Français  ÉTÉ "},
-        [
-            {"language": "  FR-CA  ", "text": " Déjà  Vu "},
-            {"language": "fra", "value": "Second"},
-            {"language": "en_US", "value": "Åland"},
-        ],
-        {"text": None, "value": {"es": "Primero", "en": "Second"}},
-        {"text": "", "value": " FaLlBaCk  ÉTÉ "},
-        {"value": " VaLuE  ÉTÉ "},
-        {"text": " FiRsT  ÉTÉ ", "value": "Second"},
-    ]
-    boundaries = (
-        "id",
-        "header",
-        "description",
-        "severity",
-        "url",
-        "cause",
-        "effect",
-        "route",
-        "stop",
-        "trip",
-        "area",
-    )
-    for family in boundaries:
-        for value in [" MiXeD  ÉTÉ ", *texts]:
-            yield f"text:{family}:{value!r}", _shaped(family, {family: value})
-    rng = Random(975)
-    scalars = [None, "", False, 0, 2.5, " MiXeD  ÉTÉ ", *texts]
-    for index in range(500):
-        raw, selector = {}, {}
-        for family in boundaries:
-            aliases = ALIAS_FAMILIES.get(family, (family,))
-            target = selector if family in {"route", "stop", "trip", "area"} else raw
-            for key in rng.sample(aliases, rng.randrange(len(aliases) + 1)):
-                target[key] = deepcopy(rng.choice(scalars))
-        raw["entities"] = [False, selector, {"routeId": "Other"}]
-        yield f"seeded:{index}", [False, raw, deepcopy(raw)]
-
-
-def test_finite_differential_corpus_matches_independent_old_path():
-    oracle = _independent_normalizer()
-
-    def old(payload):
-        return oracle(RawI3AlertSnapshot(**META, provider_timezone="UTC", raw_payload_json=payload))
-
-    def new(payload):
-        return alert_rows(stm_json_alerts(payload), **META)
-
-    for name, payload in (*_alias_cases(), *_text_and_composed_cases()):
-        assert _outcome(new, payload) == _outcome(old, payload), name
-
-
-def test_differential_rejects_shared_helper_mutation_before_reference_creation():
-    payload = [{"activePeriod": [{"startTime": 0, "start_time": 100}]}]
-    snapshot = RawI3AlertSnapshot(**META, provider_timezone="UTC", raw_payload_json=payload)
-    baseline = _independent_normalizer()(snapshot)
-    assert baseline[0][0]["active_period_start_utc"] == datetime(1970, 1, 1, tzinfo=UTC)
-    assert baseline[0][0]["content_hash"] == "3961fd74cb7e92b1b0c56ae8acba90a3"
-    namespace = adapter._active_periods.__globals__
-    original = namespace["_value"]
-
-    def swapped_bound(mapping, *keys):
-        if keys == ("start", "startTime", "start_time"):
-            keys = ("start", "start_time", "startTime")
-        return original(mapping, *keys)
-
-    namespace["_value"] = swapped_bound
-    try:
-        changed = alert_rows(adapter.stm_json_alerts(payload), **META)
-        assert changed[0][0]["active_period_start_utc"] == datetime.fromtimestamp(100, UTC)
-        assert changed[0][0]["content_hash"] == "45f7a0a73e8ad0fbf8cd499eba68ae17"
-        with pytest.raises(AssertionError, match="start:startTime/start_time"):
-            test_finite_differential_corpus_matches_independent_old_path()
-        late_reference = _independent_normalizer()
-        assert late_reference.__globals__["_value"] is not swapped_bound
-        assert late_reference(snapshot) == baseline
-    finally:
-        namespace["_value"] = original
-    assert alert_rows(adapter.stm_json_alerts(payload), **META) == baseline
 
 
 def test_root_first_list_and_field_first_present_are_distinct():

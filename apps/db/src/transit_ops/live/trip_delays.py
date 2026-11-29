@@ -6,7 +6,7 @@ from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from transit_ops.gold.vehicle_instance_rule import SANITY_DELAY_SECONDS
+from transit_ops.gtfs.vehicle_instance_rule import SANITY_DELAY_SECONDS
 from transit_ops.live.trip_instances import REMOVED_TRIPS, LiveTripInstances
 from transit_ops.live.trip_schedule import DaySchedule, Stop
 

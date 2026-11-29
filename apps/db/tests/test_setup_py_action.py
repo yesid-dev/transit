@@ -7,27 +7,13 @@ ACTION = REPO_ROOT / ".github/actions/setup-py/action.yml"
 WORKFLOWS = REPO_ROOT / ".github/workflows"
 SETUP_ACTION = "./.github/actions/setup-py"
 EXPECTED_CALLERS = {
-    ("batch-replay.yml", "replay"),
-    ("batch-shadow.yml", "shadow"),
     ("ci.yml", "engine-tests"),
     ("ci.yml", "offline-tests-work"),
     ("ci.yml", "db-quality-work"),
-    ("ci.yml", "alembic-single-head-work"),
-    ("ci.yml", "real-db-tests-work"),
     ("clean-days.yml", "plan"),
     ("clean-days.yml", "clean"),
-    ("daily-static-pipeline.yml", "run-static-pipeline"),
-    ("daily-warm-rollups.yml", "prepare"),
-    ("daily-warm-rollups.yml", "rollups"),
-    ("daily-warm-rollups.yml", "publish"),
-    ("daily-warm-rollups.yml", "proof"),
-    ("daily-warm-rollups.yml", "retention"),
-    ("freshness-probe.yml", "backup-freshness"),
-    ("historic-publish-recovery.yml", "publish-historic-recovery"),
-    ("historic-snapshot-gc.yml", "mark"),
     ("raw-capture-freshness.yml", "probe"),
     ("refresh-basemap.yml", "providers"),
-    ("worker-start-probe.yml", "probe"),
 }
 
 
@@ -103,15 +89,9 @@ def test_setup_py_composite_has_the_exact_workflow_job_map() -> None:
             assert setup["with"] == {"working-directory": "apps/engine"}
         else:
             assert "with" not in setup
-        if caller == ("historic-snapshot-gc.yml", "mark"):
-            assert str(steps[setup_index - 2].get("uses", "")).startswith(
-                "actions/checkout@"
-            )
-            assert steps[setup_index - 1].get("name") == "Initialize provider receipts"
-        else:
-            assert str(steps[setup_index - 1].get("uses", "")).startswith(
-                "actions/checkout@"
-            )
+        assert str(steps[setup_index - 1].get("uses", "")).startswith(
+            "actions/checkout@"
+        )
 
     rendered = "\n".join(
         path.read_text(encoding="utf-8")

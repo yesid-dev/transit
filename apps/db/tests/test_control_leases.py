@@ -6,11 +6,11 @@ from threading import RLock
 
 import pytest
 from botocore.exceptions import ClientError
-from test_snapshots_storage import _StableCasClient
+from snapshot_storage_fixtures import _StableCasClient
 
 from transit_ops.control import leases as m
 from transit_ops.control.objects import SnapshotConditionalObjects
-from transit_ops.snapshots.storage import LocalSnapshotStorage, SnapshotStorage
+from transit_ops.control.storage import LocalSnapshotStorage, SnapshotStorage
 
 NOW = datetime(2026, 1, 1, microsecond=123456, tzinfo=UTC)
 TTL = timedelta(seconds=90)

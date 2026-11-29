@@ -1,8 +1,6 @@
 import gzip
 import hashlib
 import json
-import subprocess
-import sys
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date
@@ -10,7 +8,6 @@ from io import BytesIO
 
 import duckdb
 import pytest
-from typer.testing import CliRunner
 
 from transit_ops.ingestion.storage import LocalBronzeStorage
 from transit_ops.lake.rescue_parquet import RescueNotConvertible, convert_rescued_day
@@ -123,55 +120,6 @@ def test_converts_and_reruns_with_verified_receipt(rescue, tmp_path):
     assert all(t.outcome == "already_equal" for t in result.tables)
     assert before == {key: sha(storage.read_bytes(key)) for key in storage.list_keys(TARGET)}
     assert list((tmp_path / "work").iterdir()) == []
-
-
-def test_fresh_import_conversion_and_cli_open_no_database_connection(rescue, tmp_path):
-    storage, _ = rescue
-    script = """
-import json, os, sys
-from datetime import date
-from pathlib import Path
-import psycopg
-import sqlalchemy
-import sqlalchemy.engine
-
-def refuse(*args, **kwargs):
-    raise AssertionError("database connection attempted")
-
-sqlalchemy.create_engine = sqlalchemy.engine.create_engine = refuse
-psycopg.connect = refuse
-from transit_ops.db import connection
-connection.make_engine = connection.test_connection = refuse
-assert "transit_ops.lake.rescue_parquet" not in sys.modules
-from transit_ops.lake.rescue_parquet import convert_rescued_day
-from transit_ops.ingestion.storage import LocalBronzeStorage
-
-root, work = map(Path, sys.argv[1:])
-work.mkdir()
-result = convert_rescued_day(
-    LocalBronzeStorage(storage_backend="local", root=root),
-    provider_id="test", utc_day=date(2026, 11, 13), work_dir=work,
-    converted_by="a" * 40,
-)
-assert result.receipt_outcome == "created"
-os.environ["BRONZE_STORAGE_BACKEND"] = "local"
-os.environ["BRONZE_LOCAL_ROOT"] = str(root)
-from typer.testing import CliRunner
-from transit_ops.cli import app
-result = CliRunner().invoke(app, ["lake", "convert-rescue", "--provider", "test",
-    "--date", "2026-11-13", "--converted-by", "a" * 40, "--work-dir", str(work)])
-assert result.exit_code == 0, (result.output, result.exception)
-assert json.loads(result.stdout)["receipt_outcome"] == "already_equal"
-assert sqlalchemy.create_engine is sqlalchemy.engine.create_engine is refuse
-assert psycopg.connect is connection.make_engine is connection.test_connection is refuse
-"""
-    result = subprocess.run(
-        [sys.executable, "-I", "-c", script, str(storage.root), str(tmp_path / "fresh-work")],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
 
 
 class InterruptedStorage:
@@ -377,43 +325,3 @@ def test_refuses_invalid_conversion_arguments(rescue, tmp_path, argument):
             converted_by="bad" if argument == "converted_by" else COMMIT,
         )
     assert list(storage.list_keys(TARGET)) == []
-
-
-def test_cli_real_conversion_and_bare_group(rescue, tmp_path, monkeypatch):
-    from transit_ops.cli import app
-    from transit_ops.settings import get_settings
-
-    storage, receipt = rescue
-    records = tmp_path / "records.json"
-    records.write_text(json.dumps({"test-2026-11-13": receipt}), encoding="utf-8")
-    work = tmp_path / "cli-work"
-    work.mkdir()
-    monkeypatch.setenv("BRONZE_LOCAL_ROOT", str(storage.root))
-    monkeypatch.setenv("BRONZE_STORAGE_BACKEND", "local")
-    get_settings.cache_clear()
-    try:
-        result = CliRunner().invoke(
-            app,
-            [
-                "lake",
-                "convert-rescue",
-                "--provider",
-                "test",
-                "--date",
-                DAY.isoformat(),
-                "--converted-by",
-                COMMIT,
-                "--work-dir",
-                str(work),
-                "--expect-receipts",
-                str(records),
-            ],
-        )
-        assert result.exit_code == 0, result.output
-        assert len(result.stdout.splitlines()) == 1
-        assert json.loads(result.stdout)["receipt_outcome"] == "created"
-        bare = CliRunner().invoke(app, ["lake"])
-        assert bare.exit_code == 0
-        assert "Usage:" in bare.output
-    finally:
-        get_settings.cache_clear()

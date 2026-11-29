@@ -7,6 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 from transit_ops.control.objects import ConditionalObjects, ObjectCollision, ObjectConflict
+from transit_ops.control.serialization import snapshot_json_bytes
 from transit_ops.history.ledger_r2_documents import (
     Identity,
     WindowDocument,
@@ -26,7 +27,6 @@ from transit_ops.history.ledger_r2_readers import (
 from transit_ops.history.ledger_r2_readers import current_window as current_window
 from transit_ops.history.ledger_r2_readers import events as events
 from transit_ops.history.ledger_r2_readers import rebuild_window as rebuild_window
-from transit_ops.snapshots.serialization import snapshot_json_bytes
 
 
 class LedgerTransitionCommitted(RuntimeError):

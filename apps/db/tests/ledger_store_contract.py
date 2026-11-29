@@ -2,7 +2,6 @@ from dataclasses import asdict, fields, replace
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from sqlalchemy.exc import DBAPIError
 
 from transit_ops.history.datasets import UndeclaredDataset
 from transit_ops.history.ledger import HOLD_NO_END, WindowNotFound, WindowState
@@ -77,8 +76,8 @@ def test_list_windows_orders_mixed_case_and_punctuation(store, make_identity):
 @pytest.fixture
 def r2_store(tmp_path):
     from transit_ops.control.objects import SnapshotConditionalObjects
+    from transit_ops.control.storage import LocalSnapshotStorage
     from transit_ops.history.ledger_r2 import R2Ledger
-    from transit_ops.snapshots.storage import LocalSnapshotStorage
 
     objects = SnapshotConditionalObjects(
         LocalSnapshotStorage(str(tmp_path), "ledger/v1"), min_interval_s=0
@@ -534,7 +533,7 @@ def test_copy_time_order_is_refused_at_the_verb(store, make_identity, verb):
     with store.session(make_identity()) as session:
         version = _allocated(session)
         session.mark_sealed(version)
-    with pytest.raises((RuntimeError, DBAPIError)):
+    with pytest.raises(RuntimeError):
         with store.session(make_identity()) as session:
             copy = session.copies()[0]
             if verb == "verify":
@@ -559,7 +558,7 @@ def test_copy_time_order_is_refused_at_the_verb(store, make_identity, verb):
 )
 def test_nul_event_text_is_refused_without_persisting_records(store, make_identity, arguments):
     identity = make_identity()
-    with pytest.raises((ValueError, DBAPIError)), store.session(identity) as session:
+    with pytest.raises(ValueError), store.session(identity) as session:
         session.record_event("close_runs", **arguments)
     assert store.events(identity) == []
 
@@ -599,7 +598,7 @@ def record_audit_kind_refusals(store, make_identity, kind):
 
 @pytest.mark.parametrize("arguments", [{"actor": ""}, {"reason": ""}, {"details": {"nul": "\0"}}])
 def record_audit_text_refusals(store, make_identity, arguments):
-    with pytest.raises((ValueError, DBAPIError)):
+    with pytest.raises(ValueError):
         store.record_audit(make_identity(), "close_runs", **{"details": {}, **arguments})
     assert store.events(make_identity()) == []
 

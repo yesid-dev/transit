@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 from transit_ops.control.leases import Lease, LeaseLost, read_lease, renew_lease
 from transit_ops.control.objects import ConditionalObjects, ObjectConflict, key_part
-from transit_ops.snapshots.serialization import snapshot_json_bytes
+from transit_ops.control.serialization import snapshot_json_bytes
 
 
 @dataclass(frozen=True)

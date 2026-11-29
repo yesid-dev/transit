@@ -53,8 +53,6 @@ VERSION_OWNERS = {
     "package.json",
     "apps/db/pyproject.toml",
     ".github/actions/setup-py/action.yml",
-    "apps/db/Dockerfile",
-    "apps/db/Dockerfile.health",
     "apps/engine/Dockerfile",
     "apps/engine/pyproject.toml",
     "apps/web/package.json",
@@ -68,10 +66,7 @@ COMPATIBILITY_PROOFS = {
     "apps/db/tests/test_deploy_artifacts.py",
     "apps/db/tests/test_setup_py_action.py",
     "apps/db/tests/test_data_proxy_artifacts.py",
-    "apps/db/tests/test_runtime_images_verifier.py",
     "apps/db/tests/test_install_gitleaks_script.py",
-    "apps/db/tests/test_health_checks.py",
-    "apps/db/tests/test_snapshot_publish_typing_contract.py",
     "apps/web/scripts/install-browser-toolchain.test.mjs",
     "apps/web/src/tests/shared-tooling-adoption.test.ts",
     "apps/web/src/tests/map-poster-assets.test.ts",
@@ -755,31 +750,18 @@ def test_browser_runtime_is_verified_from_installed_playwright_metadata() -> Non
 
 def test_external_container_images_are_readable_and_immutable() -> None:
     sources = _tracked_sources()
-    assert _external_docker_images(sources["apps/db/Dockerfile"]) == [PYTHON_IMAGE]
     assert PRODUCTION_PYTHON_VERSION in PYTHON_IMAGE
-    assert _external_docker_images(sources["apps/db/Dockerfile.health"]) == [PYTHON_IMAGE]
-    assert _external_docker_images(sources["apps/db/Dockerfile.postgis"]) == [POSTGRES_IMAGE]
     engine_dockerfile = sources["apps/engine/Dockerfile"]
     assert _external_docker_images(engine_dockerfile) == [PYTHON_IMAGE]
     assert f'"uv=={UV_VERSION}"' in engine_dockerfile
 
-    compose = _yaml(REPO_ROOT / "apps/db/docker-compose.yml")
-    ci = _yaml(WORKFLOWS / "ci.yml")
-    assert compose["services"]["caddy"]["image"] == CADDY_IMAGE
-    assert ci["jobs"]["real-db-tests-work"]["services"]["postgres"]["image"] == (
-        DISPOSABLE_POSTGIS_IMAGE
-    )
 
-
-def test_protected_ci_executes_container_runtime_proof_without_renaming_contexts() -> None:
+def test_protected_ci_preserves_required_contexts() -> None:
     ci = _yaml(WORKFLOWS / "ci.yml")
-    runtime_proof_runs = _step_runs(ci["jobs"]["db-quality-work"])
     contexts = {
         row["context"] for row in ci["jobs"]["required-contexts"]["strategy"]["matrix"]["include"]
     }
 
-    assert (REPO_ROOT / "apps/db/scripts/verify-runtime-images.sh").is_file()
-    assert "verify-runtime-images.sh" in runtime_proof_runs
     assert "offline-tests-work" in ci["jobs"]["required-contexts"]["needs"]
     assert "db-quality-work" in ci["jobs"]["required-contexts"]["needs"]
     assert contexts == {"offline-tests", "alembic-single-head", "real-db-tests"}

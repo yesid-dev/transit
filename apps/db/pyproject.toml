@@ -59,9 +59,6 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["B", "E", "F", "I", "UP"]
 
-[tool.ruff.lint.per-file-ignores]
-"src/transit_ops/db/migrations/versions/*.py" = ["E501"]
-
 [tool.mypy]
 python_version = "3.12"
 files = [
@@ -73,44 +70,16 @@ files = [
     "src/transit_ops/clean_day_realtime.py",
     "src/transit_ops/clean_days.py",
     "src/transit_ops/clean_days_plan.py",
-    "src/transit_ops/pipeline_switches.py",
-    "src/transit_ops/silver/static_rows.py",
+    "src/transit_ops/gtfs/static_rows.py",
+    "src/transit_ops/gtfs/vehicle_instance_rule.py",
     "src/transit_ops/providers/declared.py",
     "src/transit_ops/providers/declaration.py",
     "src/transit_ops/history",
     "src/transit_ops/lake",
-    "src/transit_ops/daily_run.py",
-    "src/transit_ops/daily_run_process.py",
     "src/transit_ops/s3.py",
-    "src/transit_ops/snapshots/publish.py",
-    "src/transit_ops/snapshots/publication_lane.py",
-    "src/transit_ops/snapshots/historic_streams.py",
-    "src/transit_ops/snapshots/historic_graph.py",
-    "src/transit_ops/snapshots/historic_tree.py",
-    "src/transit_ops/snapshots/historic_tier.py",
-    "src/transit_ops/snapshots/historic_compatibility.py",
-    "src/transit_ops/snapshots/envelope.py",
-    "src/transit_ops/snapshots/uploads.py",
-    "src/transit_ops/snapshots/live_scope.py",
-    "src/transit_ops/snapshots/protocols.py",
-    "src/transit_ops/snapshots/storage.py",
-    "src/transit_ops/gold/reader",
-    "src/transit_ops/gold/delay_sums.py",
-    "src/transit_ops/gold/delay_periods.py",
-    "src/transit_ops/gold/delay_hours.py",
-    "src/transit_ops/gold/delay_cohorts.py",
-    "src/transit_ops/gold/delay_days.py",
-    "src/transit_ops/gold/transactions.py",
-    "src/transit_ops/gold/realtime.py",
-    "src/transit_ops/gold/vehicle_instance_rule.py",
-    "src/transit_ops/gold/match_guard.py",
+    "src/transit_ops/control/protocols.py",
+    "src/transit_ops/control/storage.py",
     "src/transit_ops/capture_coverage",
-    "src/transit_ops/maintenance/_helpers.py",
-    "src/transit_ops/maintenance/storage_report.py",
-    "src/transit_ops/maintenance/silver.py",
-    "src/transit_ops/maintenance/bronze.py",
-    "src/transit_ops/maintenance/i3.py",
-    "src/transit_ops/maintenance/retention.py",
 ]
 follow_imports = "silent"
 strict = true

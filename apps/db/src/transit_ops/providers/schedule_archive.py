@@ -15,6 +15,12 @@ from typing import Any
 from zipfile import BadZipFile, ZipFile
 from zoneinfo import ZoneInfo
 
+from transit_ops.gtfs.static_rows import (
+    FREQUENCIES_MEMBER,
+    RowRejection,
+    iter_member_rows,
+    required_members,
+)
 from transit_ops.gtfs.types import parse_gtfs_service_time
 from transit_ops.lake.gtfs_names import GTFS_FILES
 from transit_ops.providers.corridor_paths import (
@@ -32,12 +38,6 @@ from transit_ops.providers.schedule import (
     ScheduleMembersUnknown,
     context_id,
     service_day_start,
-)
-from transit_ops.silver.static_rows import (
-    FREQUENCIES_MEMBER,
-    RowRejection,
-    iter_member_rows,
-    required_members,
 )
 
 
