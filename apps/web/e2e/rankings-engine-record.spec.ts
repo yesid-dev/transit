@@ -445,7 +445,7 @@ test('the ranking streams before its readings complete', async ({ page, request 
 		`http://127.0.0.1:${port}/__overview/release?fixture=rankings`,
 	);
 	expect(release.status()).toBe(204);
-	await expect(page.locator('[data-slot="range-mark"]')).toBeVisible();
+	await expect(page.locator('[data-slot="range-mark"]').first()).toBeVisible();
 });
 
 test('the rank and measure controls reflow at 200% text', async ({ page }) => {
@@ -453,7 +453,7 @@ test('the rank and measure controls reflow at 200% text', async ({ page }) => {
 	await expect(page.locator('html[data-hydrated]')).toBeAttached();
 	await page.addStyleTag({ content: 'html {font-size:200%}' });
 	const main = page.getByRole('main');
-	await expect(main.locator('[data-slot="range-mark"]')).toBeVisible();
+	await expect(main.locator('[data-slot="range-mark"]').first()).toBeVisible();
 	for (const width of [320, 390, 768, 1024, 1440]) {
 		await page.setViewportSize({ width, height: 900 });
 		expect(await main.evaluate((node) => node.scrollWidth)).toBeLessThanOrEqual(width);
