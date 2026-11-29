@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { buildPublicAssets } from "../scripts/build-public-cities.mjs";
 import workerSource from "../src/worker.js";
 
-const publicCities = new Set(["stm", "octranspo"]);
-const retiredBasemaps = new Map([
-  ["/v1/stm/static/basemap/montreal.pmtiles", "https://data.yesid.dev/v2/stm/basemap/montreal.pmtiles"],
-]);
+const publicAssets = buildPublicAssets([
+  ["stm", { stage: "public", map: { basemap_url: "/data/v1/stm/static/basemap/montreal.pmtiles" } }],
+  ["octranspo", { provider: { is_active: true }, public: {
+    enabled: true, basemap_url: "/data/v1/octranspo/static/basemap/Ottawa.pmtiles",
+  } }],
+], "stm");
+const publicCities = new Set(publicAssets.cities);
+const retiredBasemaps = new Map(Object.entries(publicAssets.retiredBasemaps));
 const worker = { fetch: (request, env, ctx) => workerSource.fetch(request, env, ctx, publicCities, retiredBasemaps) };
 
 const BASEMAP_URL = "https://data.yesid.dev/v2/stm/basemap/montreal.pmtiles";
@@ -231,16 +236,21 @@ test("v2 basemap returns the clean stream as soon as the first bytes arrive", as
 });
 
 test("known tile bookmarks redirect to the equivalent v2 tile on both hosts", async () => {
+  const bookmarks = [
+    ["/v1/stm/static/basemap/montreal.pmtiles", BASEMAP_URL],
+    ["/v1/octranspo/static/basemap/Ottawa.pmtiles", "https://data.yesid.dev/v2/octranspo/basemap/Ottawa.pmtiles"],
+  ];
   for (const prefix of ["https://transit.yesid.dev/data", "https://data.yesid.dev"]) {
-    for (const method of ["GET", "HEAD"]) {
-      const response = await worker.fetch(new Request(
-        prefix + "/v1/stm/static/basemap/montreal.pmtiles",
-        { method, headers: { range: "bytes=0-6" } },
-      ), {});
-      assert.equal(response.status, 308);
-      assert.equal(response.headers.get("location"), BASEMAP_URL);
-      assert.equal(response.headers.get("access-control-allow-origin"), "*");
-      assert.equal(await response.text(), "");
+    for (const [bookmark, target] of bookmarks) {
+      for (const method of ["GET", "HEAD"]) {
+        const response = await worker.fetch(new Request(prefix + bookmark, {
+          method, headers: { range: "bytes=0-6" },
+        }), {});
+        assert.equal(response.status, 308);
+        assert.equal(response.headers.get("location"), target);
+        assert.equal(response.headers.get("access-control-allow-origin"), "*");
+        assert.equal(await response.text(), "");
+      }
     }
   }
 });
@@ -248,6 +258,7 @@ test("known tile bookmarks redirect to the equivalent v2 tile on both hosts", as
 test("old namespaces return 410 without redirecting unlisted tiles", async () => {
   for (const url of [
     "https://transit.yesid.dev/data/v1/stm/static/basemap/unknown.pmtiles",
+    "https://data.yesid.dev/v1/octranspo/static/basemap/ottawa.pmtiles",
     "https://transit.yesid.dev/data/v1/private-city/static/basemap/map.pmtiles",
     "https://data.yesid.dev/v1/stm/manifest.json",
     "https://data.yesid.dev/v1/stm/%zz.json",
