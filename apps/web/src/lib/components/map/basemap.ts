@@ -1,4 +1,4 @@
-// basemap.ts: null-safe MapLibre style resolver.
+// basemap.ts — null-safe MapLibre style resolver.
 //
 // Pure, SSR-safe, unit-testable: NO `window`, NO maplibre-gl import at module
 // scope (only the StyleSpecification *type*, erased at compile time). Given a
@@ -15,7 +15,7 @@
 //   2. Otherwise → a vector style sourced from the BasemapFile's `pmtiles://`
 //      archive, themed with the active neutral surface palette. min_zoom/max_zoom
 //      on the source come from the BasemapFile; the layer paint uses raw
-//      token-derived hexes (this file can't read CSS vars; see BASEMAP_PALETTES
+//      token-derived hexes (this file can't read CSS vars — see BASEMAP_PALETTES
 //      below). The vector branch uses a glyph endpoint for road/street labels.
 //
 // DOCTRINE: a basemap is geographic CHROME, not a data mark, so it stays off
@@ -33,7 +33,7 @@ import { BASEMAP_GLYPHS_URL } from './mapGlyphs';
  * hexes here because a MapLibre `StyleSpecification` is plain JSON consumed by
  * a WebGL renderer that cannot read CSS custom properties.
  *
- * NOTE: these are surface/neutral tokens ONLY, never the dataviz data scale
+ * NOTE: these are surface/neutral tokens ONLY — never the dataviz data scale
  * and never interactive --primary. Keep in sync with the dark theme block.
  */
 export type BasemapTheme = 'dark' | 'light';
@@ -63,11 +63,11 @@ type BasemapPaintMap = Record<string, LayerPaint>;
 
 const BASEMAP_PALETTES: Record<BasemapTheme, BasemapPalette> = {
 	dark: {
-		/** --background (dark): the void behind everything. */
+		/** --background (dark) — the void behind everything. */
 		background: '#141414',
-		/** --manifesto (dark): deep land fill, a touch darker than the void. */
+		/** --manifesto (dark) — deep land fill, a touch darker than the void. */
 		land: '#0f0d0a',
-		/** Cool dark water, intentionally distinct from the warm land fill. */
+		/** Cool dark water — intentionally distinct from the warm land fill. */
 		water: '#17313a',
 		/** Water boundary ink, strong enough to define shorelines at low zoom. */
 		waterEdge: '#347383',
@@ -75,13 +75,13 @@ const BASEMAP_PALETTES: Record<BasemapTheme, BasemapPalette> = {
 		park: '#173327',
 		/** Outer road stroke so streets read as streets, not loose hairlines. */
 		roadCasing: '#242424',
-		/** --border (dark): minor road / casing strokes. */
+		/** --border (dark) — minor road / casing strokes. */
 		road: '#3a3a3a',
-		/** --border-strong (dark): major road / graticule ink. */
+		/** --border-strong (dark) — major road / graticule ink. */
 		roadMajor: '#4a4a4a',
 		/** Slightly lifted bridge stroke for overpasses. */
 		roadBridge: '#5F574C',
-		/** Neutral road-shield ink + halo; never use accent orange for highway numbers. */
+		/** Neutral road-shield ink + halo; never use bus orange for highway numbers. */
 		roadShieldInk: '#141414',
 		roadShieldHalo: '#D0D0D0',
 		/** Label ink: brighter than road strokes, still below transit markers. */
@@ -93,12 +93,12 @@ const BASEMAP_PALETTES: Record<BasemapTheme, BasemapPalette> = {
 		labelHalo: '#141414',
 	},
 	light: {
-		/** --background (light): cool-slate void. */
+		/** --background (light) — cool-slate void. */
 		background: '#F3F6FB',
-		/** Clean cool near-white land fill (--card): the island reads bright/white
+		/** Clean cool near-white land fill (--card) — the island reads bright/white
 		 *  against the cool-slate void + river. */
 		land: '#F9FAFD',
-		/** Cool river water, legible against the warm land + cool void. */
+		/** Cool river water — legible against the warm land + cool void. */
 		water: '#CFE1E6',
 		/** Water boundary ink, quiet enough to stay below roads and entities. */
 		waterEdge: '#7CA7B2',
@@ -106,13 +106,13 @@ const BASEMAP_PALETTES: Record<BasemapTheme, BasemapPalette> = {
 		park: '#DCE8CC',
 		/** Cool outer road stroke so streets read as streets, not loose hairlines. */
 		roadCasing: '#DCE3EE',
-		/** --border (light): minor road / casing strokes. */
+		/** --border (light) — minor road / casing strokes. */
 		road: '#B5BECD',
-		/** --muted-foreground (light): major road / graticule ink. */
+		/** --muted-foreground (light) — major road / graticule ink. */
 		roadMajor: '#545E75',
 		/** Slightly lifted cool bridge stroke for overpasses. */
 		roadBridge: '#7C8395',
-		/** Neutral road-shield ink + halo; never use accent orange for highway numbers. */
+		/** Neutral road-shield ink + halo; never use bus orange for highway numbers. */
 		roadShieldInk: '#F3F6FB',
 		roadShieldHalo: '#454F63',
 		/** Label ink: readable cool-slate, below transit markers. */
@@ -376,9 +376,9 @@ const MINOR_ROAD_FILTER = [
 ] as FilterSpecification;
 
 // Minimal local GeoJSON shapes for the inline graticule. We define these here
-// rather than import the global `GeoJSON.*` namespace (@types/geojson), because
-// that package is only a transitive maplibre dependency, not a direct one, so
-// the ambient namespace isn't guaranteed in this module's isolated type graph.
+// rather than import the global `GeoJSON.*` namespace (@types/geojson) — that
+// package is only a transitive maplibre dependency, not a direct one, so the
+// ambient namespace isn't guaranteed in this module's isolated type graph.
 // MapLibre's geojson source `data` accepts any structurally-valid GeoJSON, so
 // these structural types are assignable at the call site.
 type Lon = number;
@@ -414,7 +414,7 @@ export function toPmtilesUrl(url: string): string {
  *   user sees *something* geographic without any tile/glyph/sprite fetch.
  *
  * Used whenever there is no hosted PMTiles archive (Manifest.basemap === null)
- * or no BasemapFile was supplied. Honest "no basemap" state, not an error.
+ * or no BasemapFile was supplied. Honest "no basemap" state — not an error.
  */
 export function minimalDarkStyle(theme: BasemapTheme = 'dark'): StyleSpecification {
 	const paint = paintsForTheme(theme);
@@ -452,14 +452,14 @@ export function minimalDarkStyle(theme: BasemapTheme = 'dark'): StyleSpecificati
  *
  * The layer set keys on the PROTOMAPS basemap v3 source-layer names that the
  * Montréal extract ships (`earth`, `landuse`, `water`, `roads`), NOT the
- * OpenMapTiles names: a `pmtiles extract` of a build.protomaps.com archive uses
+ * OpenMapTiles names — a `pmtiles extract` of a build.protomaps.com archive uses
  * the Protomaps schema. Road tiers are split on the `kind` property
  * (`highway`/`major_road`/`medium_road` = major, the rest minor). Text labels
  * use MapLibre's standard line-placement symbol technique, with a public glyph
  * endpoint and no sprite dependency.
  *
  * CONFIRM against `pmtiles show montreal.pmtiles` at extract time (task 1.2):
- * if the build's layer/property names differ, reconcile here; a wrong
+ * if the build's layer/property names differ, reconcile here — a wrong
  * `source-layer` renders silently empty, not an error.
  */
 export function vectorStyleFromBasemap(
@@ -804,7 +804,7 @@ export function resolveBasemapStyle(
 ): StyleSpecification {
 	// Honesty branch: the contract says basemap=null means "no archive hosted".
 	// Also guard the case where the manifest names a pointer but the caller
-	// couldn't resolve the BasemapFile (passed null/undefined): fall back to
+	// couldn't resolve the BasemapFile (passed null/undefined) — fall back to
 	// the minimal style rather than emitting a broken vector source.
 	if (manifest.basemap == null || basemapFile == null) {
 		return minimalDarkStyle(theme);
