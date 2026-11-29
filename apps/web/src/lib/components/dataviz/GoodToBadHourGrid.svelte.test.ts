@@ -9,14 +9,21 @@ it('shows the scroll cue only after the observer sees an overflowing grid', asyn
 	const observers: Observer[] = [];
 	class Observer {
 		readonly targets = new Set<Element>();
-		constructor(readonly report: () => void) {
+		constructor(readonly callback: ResizeObserverCallback) {
 			observers.push(this);
 		}
 		observe(target: Element) {
 			this.targets.add(target);
 		}
+		unobserve(target: Element) {
+			this.targets.delete(target);
+		}
 		disconnect() {
 			this.targets.clear();
+		}
+		report() {
+			const entries = [...this.targets].map((target) => ({ target }) as ResizeObserverEntry);
+			this.callback(entries, this as unknown as ResizeObserver);
 		}
 	}
 	vi.stubGlobal('ResizeObserver', Observer);
