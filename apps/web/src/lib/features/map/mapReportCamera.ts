@@ -1,4 +1,11 @@
-import { LngLat } from 'maplibre-gl';
+import { LngLat, MercatorCoordinate } from 'maplibre-gl';
+
+/** Homogeneous screen projection before perspective divide; w <= 0 lies behind the camera. */
+export interface HomogeneousScreenPoint {
+	readonly x: number;
+	readonly y: number;
+	readonly w: number;
+}
 
 /** The captured camera a report snapshot belongs to. */
 export interface MapReportCamera {
@@ -21,6 +28,18 @@ export interface MapReportCamera {
 		readonly x: number;
 		readonly y: number;
 	};
+	/** Optional homogeneous projection preserving w so behind-camera coordinates are rejected. */
+	readonly clip?: (coord: readonly [number, number]) => HomogeneousScreenPoint;
+}
+
+interface ClonedTransform {
+	locationToScreenPoint(coord: LngLat): { readonly x: number; readonly y: number };
+	readonly _pixelMatrix?: ArrayLike<number>;
+	readonly worldSize?: number;
+	readonly currentTransform?: {
+		readonly _pixelMatrix?: ArrayLike<number>;
+		readonly worldSize?: number;
+	};
 }
 
 /** The map facts a report capture needs, structurally satisfied by MapLibre's Map. */
@@ -29,9 +48,7 @@ export interface MapReportCameraSource {
 	/** Pinned MapLibre renderer access is isolated here, never retained as a live projection. */
 	readonly _camera?: {
 		readonly transform: {
-			clone(): {
-				locationToScreenPoint(coord: LngLat): { readonly x: number; readonly y: number };
-			};
+			clone(): ClonedTransform;
 		};
 	};
 	getCenter(): { readonly lng: number; readonly lat: number };
@@ -44,6 +61,28 @@ export interface MapReportCameraSource {
 		readonly getSouth: () => number;
 		readonly getEast: () => number;
 		readonly getNorth: () => number;
+	};
+}
+
+const NEAR_CLIP_W = 1e-6;
+
+function buildHomogeneousClip(
+	projection: ClonedTransform,
+): ((coord: readonly [number, number]) => HomogeneousScreenPoint) | undefined {
+	const active = projection.currentTransform ?? projection;
+	const raw = active._pixelMatrix;
+	const worldSize = active.worldSize;
+	if (!raw || raw.length < 16 || !isPositive(worldSize)) return undefined;
+	const m = Float64Array.from(raw);
+	return (coord) => {
+		const mc = MercatorCoordinate.fromLngLat({ lng: coord[0], lat: coord[1] });
+		const mx = mc.x * worldSize;
+		const my = mc.y * worldSize;
+		return {
+			x: m[0]! * mx + m[4]! * my + m[12]!,
+			y: m[1]! * mx + m[5]! * my + m[13]!,
+			w: m[3]! * mx + m[7]! * my + m[15]!,
+		};
 	};
 }
 
@@ -75,6 +114,7 @@ export function captureMapReportCamera(map: MapReportCameraSource | null): MapRe
 	// Fail closed if an upgraded renderer no longer supplies the required capability.
 	const projection = map._camera?.transform.clone();
 	if (!projection) return null;
+	const clip = buildHomogeneousClip(projection);
 	return {
 		center: [center.lng, center.lat],
 		zoom,
@@ -87,6 +127,7 @@ export function captureMapReportCamera(map: MapReportCameraSource | null): MapRe
 			const point = projection.locationToScreenPoint(new LngLat(coord[0], coord[1]));
 			return { x: point.x, y: point.y };
 		},
+		...(clip ? { clip } : {}),
 	};
 }
 
@@ -94,18 +135,64 @@ function isPositive(value: number | undefined): value is number {
 	return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
+function pointInRect(x: number, y: number, width: number, height: number): boolean {
+	return Number.isFinite(x) && Number.isFinite(y) && x >= 0 && x <= width && y >= 0 && y <= height;
+}
+
+function segmentInRect(
+	ax: number,
+	ay: number,
+	bx: number,
+	by: number,
+	width: number,
+	height: number,
+): boolean {
+	if (pointInRect(ax, ay, width, height) || pointInRect(bx, by, width, height)) return true;
+	if (![ax, ay, bx, by].every(Number.isFinite)) return false;
+	const dx = bx - ax;
+	const dy = by - ay;
+	if (dx !== 0) {
+		for (const boundary of [0, width]) {
+			const t = (boundary - ax) / dx;
+			const y = ay + t * dy;
+			if (t >= 0 && t <= 1 && y >= 0 && y <= height) return true;
+		}
+	}
+	if (dy !== 0) {
+		for (const boundary of [0, height]) {
+			const t = (boundary - ay) / dy;
+			const x = ax + t * dx;
+			if (t >= 0 && t <= 1 && x >= 0 && x <= width) return true;
+		}
+	}
+	return false;
+}
+
 /**
  * The included rectangle is the actual captured canvas: rotation and pitch already determine the
- * projection, so corners admitted by the envelope alone stay out.
+ * projection, so corners admitted by the envelope alone stay out, and coordinates behind a pitched
+ * camera (w <= 0) are rejected before perspective division can flip them back onto the canvas.
  */
 export function isCoordinateInCapturedView(
 	camera: MapReportCamera,
 	coord: readonly [number, number],
 ): boolean {
 	if (![coord[0], coord[1]].every(Number.isFinite)) return false;
+	if (camera.clip) {
+		const { x, y, w } = camera.clip(coord);
+		if (!Number.isFinite(w) || w <= NEAR_CLIP_W) return false;
+		return pointInRect(x / w, y / w, camera.width, camera.height);
+	}
+	if (
+		camera.pitch > 0 &&
+		(coord[0] < camera.bbox.west ||
+			coord[0] > camera.bbox.east ||
+			coord[1] < camera.bbox.south ||
+			coord[1] > camera.bbox.north)
+	)
+		return false;
 	const point = camera.project(coord);
-	if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return false;
-	return point.x >= 0 && point.x <= camera.width && point.y >= 0 && point.y <= camera.height;
+	return pointInRect(point.x, point.y, camera.width, camera.height);
 }
 
 /** A corridor can cross the view even when both ends are outside it. */
@@ -113,23 +200,46 @@ export function isLineInCapturedView(
 	camera: MapReportCamera,
 	coordinates: readonly (readonly [number, number])[],
 ): boolean {
+	if (!coordinates.length) return false;
+	if (camera.clip) {
+		const clipped = coordinates.map(camera.clip);
+		if (clipped.length === 1) {
+			const { x, y, w } = clipped[0]!;
+			return (
+				Number.isFinite(w) &&
+				w > NEAR_CLIP_W &&
+				pointInRect(x / w, y / w, camera.width, camera.height)
+			);
+		}
+		for (let i = 1; i < clipped.length; i++) {
+			let { x: ax, y: ay, w: aw } = clipped[i - 1]!;
+			let { x: bx, y: by, w: bw } = clipped[i]!;
+			if (![ax, ay, aw, bx, by, bw].every(Number.isFinite)) continue;
+			if (aw <= NEAR_CLIP_W && bw <= NEAR_CLIP_W) continue;
+			if (aw <= NEAR_CLIP_W) {
+				const t = (NEAR_CLIP_W - aw) / (bw - aw);
+				ax += t * (bx - ax);
+				ay += t * (by - ay);
+				aw = NEAR_CLIP_W;
+			} else if (bw <= NEAR_CLIP_W) {
+				const t = (NEAR_CLIP_W - aw) / (bw - aw);
+				bx = ax + t * (bx - ax);
+				by = ay + t * (by - ay);
+				bw = NEAR_CLIP_W;
+			}
+			if (segmentInRect(ax / aw, ay / aw, bx / bw, by / bw, camera.width, camera.height))
+				return true;
+		}
+		return false;
+	}
 	const points = coordinates.map(camera.project);
-	for (let i = 0; i < points.length; i++) {
+	if (points.length === 1)
+		return pointInRect(points[0]!.x, points[0]!.y, camera.width, camera.height);
+	for (let i = 1; i < points.length; i++) {
+		const previous = points[i - 1]!;
 		const point = points[i]!;
-		if (point.x >= 0 && point.x <= camera.width && point.y >= 0 && point.y <= camera.height)
+		if (segmentInRect(previous.x, previous.y, point.x, point.y, camera.width, camera.height))
 			return true;
-		const previous = points[i - 1];
-		if (!previous) continue;
-		for (const boundary of [0, camera.width]) {
-			const t = (boundary - previous.x) / (point.x - previous.x);
-			const y = previous.y + t * (point.y - previous.y);
-			if (t >= 0 && t <= 1 && y >= 0 && y <= camera.height) return true;
-		}
-		for (const boundary of [0, camera.height]) {
-			const t = (boundary - previous.y) / (point.y - previous.y);
-			const x = previous.x + t * (point.x - previous.x);
-			if (t >= 0 && t <= 1 && x >= 0 && x <= camera.width) return true;
-		}
 	}
 	return false;
 }

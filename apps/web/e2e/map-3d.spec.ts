@@ -11,7 +11,7 @@ import { recordMapFixture, recordMapPeriod } from './map-record-fixture';
 
 interface RecordRender {
 	pitch: number;
-	raisedCorridors: { height: number }[];
+	raisedCorridors: { height: number; fraction: number }[];
 	camera: { zoom: number; moving: boolean; ready: boolean; recordUpdates: number };
 }
 
@@ -69,9 +69,18 @@ for (const provider of ['stm', 'octranspo']) {
 				await expect.poll(async () => (await readRecordRender(page))?.pitch).toBe(50);
 				await expect
 					.poll(async () =>
-						(await readRecordRender(page))?.raisedCorridors.some(({ height }) => height > 0),
+						(await readRecordRender(page))?.raisedCorridors.some(
+							({ height, fraction }) => height > 0 && fraction > 0 && fraction < 1,
+						),
 					)
 					.toBe(true);
+				const raised = (await readRecordRender(page))!.raisedCorridors;
+				for (const { height, fraction } of raised) {
+					expect(Number.isFinite(fraction)).toBe(true);
+					if (height === 0) expect(fraction).toBe(0);
+					// Fixture peak is 42 s (~0.36 fraction); calm readings stay well below full ceiling.
+					if (height <= 45) expect(fraction).toBeLessThan(0.5);
+				}
 				if (phone) await closeMapControls(page);
 
 				const evidence = process.env.TRANSIT_K3_PICTURES;
@@ -90,15 +99,32 @@ for (const provider of ['stm', 'octranspo']) {
 				await expect(legend.locator('[data-corridor-height-note]')).toContainText(
 					fr ? 'plus le temps perdu est grand' : 'show more time lost',
 				);
+				await expect(legend.locator('.good-to-bad-ramp')).toHaveCSS(
+					'background-image',
+					/linear-gradient\(.*in oklab/u,
+				);
 				if (phone) await closeMapInView(page);
 				else {
+					const rail = page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
 					const [legendBounds, railBounds] = await Promise.all([
 						legend.boundingBox(),
-						page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)').boundingBox(),
+						rail.boundingBox(),
 					]);
 					expect(legendBounds!.y + legendBounds!.height).toBeLessThanOrEqual(
 						railBounds!.y + railBounds!.height + 1,
 					);
+					// Verify 1280x800 laptop height either fits Legend unclipped or shows the scroll cue.
+					await page.setViewportSize({ width: 1280, height: 800 });
+					const [laptopLegend, laptopRail] = await Promise.all([
+						legend.boundingBox(),
+						rail.boundingBox(),
+					]);
+					const clipped =
+						laptopLegend!.y + laptopLegend!.height > laptopRail!.y + laptopRail!.height + 1;
+					if (clipped) {
+						await expect(rail.locator('[data-slot="map-rail-scroll-cue"]')).toBeVisible();
+					}
+					await page.setViewportSize({ width, height: 900 });
 				}
 
 				await expect.poll(async () => (await readRecordRender(page))?.camera.ready).toBe(true);

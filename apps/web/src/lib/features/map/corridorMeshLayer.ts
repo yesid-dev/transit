@@ -1,6 +1,11 @@
 import type { CustomLayerInterface, Map as MapLibreMap } from 'maplibre-gl';
 import type { CorridorProfile } from './recordExtrusions';
 import { RECORD_CORRIDOR_BLEND_ZOOM, RECORD_DETAIL_MIN_ZOOM } from './recordMap';
+import {
+	recordCorridorHeightFraction,
+	recordCorridorHeightPixels,
+	recordCorridorSideShade,
+} from './recordMarkSizes';
 
 const layerId = 'record-map-corridor-mesh';
 const stride = 7;
@@ -29,7 +34,7 @@ const fragmentSource = `#version 300 es
 	void main() {
 		if (visible <= 0.0) discard;
 		vec3 normal = normalize(cross(dFdx(surface), dFdy(surface)));
-		fragment = vec4(pigment * (0.72 + 0.28 * abs(normal.z)), 1.0);
+		fragment = vec4(pigment * mix(${recordCorridorSideShade}, 1.0, abs(normal.z)), 1.0);
 	}`;
 
 interface DrawData {
@@ -69,7 +74,6 @@ type RGB = readonly [number, number, number];
 function mesh(
 	profiles: readonly CorridorProfile[],
 	colours: ReadonlyMap<string, RGB>,
-	reference: number,
 	overview: ReadonlySet<string> | undefined,
 ) {
 	const origin = profiles[0]!.stations[0]!.left;
@@ -107,8 +111,8 @@ function mesh(
 			south = -Infinity;
 		for (const [i, { left, right, height }] of stations.entries()) {
 			const base = row++ * 4;
-			// A monotone compression leaves even the largest readings at distinct heights.
-			const raised = height / (height + reference);
+			// Anchor extrusion height to real time-lost seconds so equal delays keep equal height.
+			const raised = recordCorridorHeightFraction(height);
 			const [lx, ly] = [left[0] - origin[0], left[1] - origin[1]];
 			const [rx, ry] = [right[0] - origin[0], right[1] - origin[1]];
 			west = Math.min(west, lx, rx);
@@ -177,9 +181,10 @@ const pickers = new WeakMap<MapLibreMap, (point: ScreenPoint) => string | undefi
 
 export function renderedCorridorHeights(map: MapLibreMap) {
 	return (
-		rendered.get(map)?.map(({ stations }) => ({
-			height: stations.reduce((highest, station) => Math.max(highest, station.height), 0),
-		})) ?? []
+		rendered.get(map)?.map(({ stations }) => {
+			const height = stations.reduce((highest, station) => Math.max(highest, station.height), 0);
+			return { height, fraction: recordCorridorHeightFraction(height) };
+		}) ?? []
 	);
 }
 
@@ -191,15 +196,10 @@ export function attachCorridorMesh(
 	map: MapLibreMap,
 	profiles: readonly CorridorProfile[],
 	colours: ReadonlyMap<string, RGB>,
-	reference: number,
 	overview?: ReadonlySet<string>,
 ) {
-	const { origin, vertices, indices, ranges, overviewCount } = mesh(
-		profiles,
-		colours,
-		reference,
-		overview,
-	);
+	if (!profiles.length) return () => {};
+	const { origin, vertices, indices, ranges, overviewCount } = mesh(profiles, colours, overview);
 	const matrix = new Float32Array(16);
 	let gpu: DrawData | undefined;
 	let heightScale = 0;
@@ -325,8 +325,13 @@ export function attachCorridorMesh(
 				matrix[12 + i] =
 					projection[i]! * origin[0] + projection[4 + i]! * origin[1] + projection[12 + i]!;
 			const zoom = map.getZoom();
-			heightScale =
-				Math.min(125, (gl.drawingBufferHeight / map.getPixelRatio()) * 0.23) / (512 * 2 ** zoom);
+			const ratio = map.getPixelRatio();
+			const pixels = recordCorridorHeightPixels(
+				gl.drawingBufferWidth / ratio,
+				gl.drawingBufferHeight / ratio,
+				zoom,
+			);
+			heightScale = pixels / (512 * 2 ** zoom);
 			detail = Math.max(
 				0,
 				Math.min(

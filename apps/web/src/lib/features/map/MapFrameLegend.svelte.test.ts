@@ -16,6 +16,7 @@ it.each([
 	else expect(text).not.toMatch(/Rail|horaire seulement/);
 	expect(text).toMatch(locale === 'fr' ? /Sélection/ : /Selected/);
 	expect(text).toContain(locale === 'fr' ? 'En avance (violet)' : 'Early (violet)');
+	expect(container.querySelector('.good-to-bad-ramp')).toBeNull();
 });
 
 it.each(['en', 'fr'] as const)(
@@ -42,6 +43,8 @@ it.each(['en', 'fr'] as const)(
 
 		const all = render(MapFrameLegend, { props });
 		expect(all.container.querySelector('[data-record-cap-legend-note]')).toBeNull();
+		expect(all.container.querySelector('.good-to-bad-ramp')).toHaveAttribute('aria-hidden', 'true');
+		expect(all.container.querySelectorAll('[data-record-step]')).toHaveLength(5);
 		expect(all.container.textContent).toContain(fr ? 'Trop peu pour juger' : 'Too few to judge');
 	},
 );

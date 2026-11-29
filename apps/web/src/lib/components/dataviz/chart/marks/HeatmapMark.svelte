@@ -200,6 +200,7 @@
 				{noDataLabel}
 			</li>
 		</ul>
+		<div class="good-to-bad-ramp mt-1" aria-hidden="true"></div>
 	{/if}
 
 	<table class="sr-only">

@@ -1,19 +1,23 @@
 import { expect, it, vi } from 'vitest';
 import { setRecordPerspective } from './mapCamera';
-import { corridorHeightReference, corridorProfiles } from './recordExtrusions';
+import { corridorProfiles } from './recordExtrusions';
 import { indexCorridorPaths } from './corridorMap';
 import { recordCorridors, type RecordMark } from './recordMap';
+import { recordCorridorHeightFraction, recordCorridorHeightPixels } from './recordMarkSizes';
 
 const a: [number, number] = [-73.6, 45.5];
 const bend: [number, number] = [-73.59, 45.51];
 const b: [number, number] = [-73.58, 45.5];
 const c: [number, number] = [-73.57, 45.5];
+const d: [number, number] = [-73.57, 45.51];
+const e: [number, number] = [-73.6, 45.51];
 
 function corridor(
 	from: string,
 	to: string,
 	value: number,
 	coordinates: [number, number][],
+	lines: readonly string[] = ['1'],
 ): RecordMark {
 	return {
 		id: from + to,
@@ -21,7 +25,7 @@ function corridor(
 		fromStop: from,
 		toStop: to,
 		direction: 0,
-		lines: ['1'],
+		lines,
 		value,
 		sample: 24,
 		state: 3,
@@ -29,7 +33,7 @@ function corridor(
 	};
 }
 
-it('keeps the GTFS bend and joins different readings across their shared stop', () => {
+it('keeps the GTFS bend, joins different readings across their shared stop, and tapers dead ends', () => {
 	const marks = recordCorridors(
 		[a, b, c].map(([lon, lat], index) => {
 			const id = 'abc'[index]!;
@@ -57,8 +61,11 @@ it('keeps the GTFS bend and joins different readings across their shared stop', 
 		}),
 	);
 	const [first, second] = corridorProfiles(marks);
-	expect(first.stations[0].height).toBe(12);
-	expect(second.stations.at(-1)?.height).toBe(60);
+	// Dead-end tips gently taper down while the middle keeps the exact measured value.
+	expect(first.stations[0]!.height).toBeCloseTo(3, 5);
+	expect(Math.max(...first.stations.map(({ height }) => height))).toBeCloseTo(36, 5);
+	expect(second.stations.at(-1)!.height).toBeCloseTo(15, 5);
+	expect(Math.max(...second.stations.map(({ height }) => height))).toBeCloseTo(60, 5);
 	expect(first.stations.at(-1)).toEqual(second.stations[0]);
 	expect(first.stations.at(-1)?.height).toBe(36);
 	expect(first.endJoined).toBe(true);
@@ -66,15 +73,44 @@ it('keeps the GTFS bend and joins different readings across their shared stop', 
 	expect(first.stations.some(({ height }) => height > 12 && height < 36)).toBe(true);
 	expect(
 		first.stations.some(
-			({ left, right }) => (left[1] + right[1]) / 2 < first.stations[0].left[1] - 0.00002,
+			({ left, right }) => (left[1] + right[1]) / 2 < first.stations[0]!.left[1] - 0.00002,
 		),
 	).toBe(true);
+});
+
+it('blends multi-branch arterial stops to a shared junction height without cliff step-offs', () => {
+	const profiles = corridorProfiles([
+		corridor('a', 'b', 100, [a, b], ['1', '2']),
+		corridor('e', 'b', 80, [e, b], ['2']),
+		corridor('b', 'c', 40, [b, c], ['1']),
+		corridor('b', 'd', 20, [b, d], ['2']),
+	]);
+	const byId = new Map(profiles.map((profile) => [profile.id, profile]));
+	// All four compatible corridors meeting at stop b blend to (100 + 80 + 40 + 20) / 4 = 60.
+	expect(byId.get('ab')!.stations.at(-1)!.height).toBeCloseTo(60, 5);
+	expect(byId.get('eb')!.stations.at(-1)!.height).toBeCloseTo(60, 5);
+	expect(byId.get('bc')!.stations[0]!.height).toBeCloseTo(60, 5);
+	expect(byId.get('bd')!.stations[0]!.height).toBeCloseTo(60, 5);
+});
+
+it('bevels sharp turns and clamps miter spikes on acute bends', () => {
+	const corner: [number, number] = [-73.58, 45.5];
+	const hairpinBack: [number, number] = [-73.599, 45.5005];
+	const [sharp] = corridorProfiles([corridor('a', 'b', 90, [a, corner, hairpinBack])]);
+	expect(sharp).toBeDefined();
+	const mercatorWidth = (station: (typeof sharp.stations)[number]) =>
+		Math.hypot(station.right[0] - station.left[0], station.right[1] - station.left[1]);
+	const baseWidth = mercatorWidth(sharp.stations[0]!);
+	// Bevel inserts two perpendicular stations at the hairpin so width never splays outward.
+	for (const station of sharp.stations) {
+		expect(mercatorWidth(station)).toBeLessThanOrEqual(baseWidth * 1.36);
+	}
 });
 
 it('keeps opposite and unrelated lines separate, and leaves unshaped readings on the flat map', () => {
 	const first = corridor('a', 'b', 20, [a, b]);
 	const reverse = corridor('b', 'a', 65, [b, a]);
-	const other = { ...corridor('b', 'c', 40, [b, c]), lines: ['2'] };
+	const other = corridor('b', 'c', 40, [b, c], ['2']);
 	const withoutShape = { ...corridor('c', 'd', 10_000, [c, a]), approximate: true };
 	const profiles = corridorProfiles([first, reverse, other, withoutShape]);
 	expect(profiles.map(({ id, startJoined, endJoined }) => [id, startJoined, endJoined])).toEqual([
@@ -82,8 +118,52 @@ it('keeps opposite and unrelated lines separate, and leaves unshaped readings on
 		['ba', false, false],
 		['bc', false, false],
 	]);
-	expect(profiles[0].stations[0].left).not.toEqual(profiles[1].stations.at(-1)?.left);
-	expect(corridorHeightReference([first, reverse, other, withoutShape])).toBe(65);
+	expect(profiles[0]!.stations[0]!.left).not.toEqual(profiles[1]!.stations.at(-1)?.left);
+	// Interior peak height keeps each corridor's own reading even though dead ends taper.
+	expect(profiles.map(({ stations }) => Math.max(...stations.map(({ height }) => height)))).toEqual(
+		[20, 65, 40],
+	);
+});
+
+it('joins equal readings flat across their shared stop', () => {
+	const [first, second] = corridorProfiles([
+		corridor('a', 'b', 30, [a, bend, b]),
+		corridor('b', 'c', 30, [b, c]),
+	]);
+	expect(first!.stations.at(-1)).toEqual(second!.stations[0]);
+	expect(first!.stations.at(-1)!.height).toBe(30);
+	expect(second!.stations[0]!.height).toBe(30);
+});
+
+it('anchors 3D corridor height to real seconds, guards 0 s, and bounds roof pixels', () => {
+	expect(recordCorridorHeightFraction(0)).toBe(0);
+	expect(recordCorridorHeightFraction(-15)).toBe(0);
+	expect(recordCorridorHeightFraction(Number.NaN)).toBe(0);
+	// Calm 12 s corridor stays low rather than inflating to 100% ceiling height.
+	expect(recordCorridorHeightFraction(12)).toBeLessThan(0.15);
+	expect(recordCorridorHeightFraction(30)).toBeGreaterThan(0.22);
+	expect(recordCorridorHeightFraction(30)).toBeLessThan(0.3);
+	expect(recordCorridorHeightFraction(60)).toBeGreaterThan(0.44);
+	expect(recordCorridorHeightFraction(60)).toBeLessThan(0.52);
+	expect(recordCorridorHeightFraction(120)).toBeGreaterThan(0.7);
+	expect(recordCorridorHeightFraction(120)).toBeLessThan(0.78);
+	expect(recordCorridorHeightFraction(240)).toBeGreaterThan(0.88);
+	expect(recordCorridorHeightFraction(1200)).toBeLessThan(1);
+
+	const losses = [0, 1, 12, 30, 60, 120, 240, 600, 1200];
+	const heights = losses.map((seconds) => recordCorridorHeightFraction(seconds));
+	for (const [index, height] of heights.slice(1).entries())
+		expect(height).toBeGreaterThan(heights[index]!);
+
+	const zooms = [8, 10, 12, 13, 14.5, 16];
+	const desktop = zooms.map((zoom) => recordCorridorHeightPixels(1440, 900, zoom));
+	const phone = zooms.map((zoom) => recordCorridorHeightPixels(390, 844, zoom));
+	expect(desktop[0]).toBe(22);
+	expect(desktop.at(-1)).toBe(56);
+	expect(phone[0]).toBe(19.5);
+	expect(phone.at(-1)).toBe(39);
+	expect(desktop).toEqual([...desktop].sort((a, b) => a - b));
+	expect(phone).toEqual([...phone].sort((a, b) => a - b));
 });
 
 it('changes pitch without animating when reduced motion is on', () => {

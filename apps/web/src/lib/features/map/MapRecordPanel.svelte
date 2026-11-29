@@ -32,7 +32,7 @@
 	import { isMarkInCapturedView } from './recordMarkInView';
 	import { attachRecordMap } from './recordMapLayers';
 	import { attachCorridorMesh } from './corridorMeshLayer';
-	import { corridorHeightReference, corridorProfiles } from './recordExtrusions';
+	import { corridorProfiles } from './recordExtrusions';
 	import {
 		RECORD_CORRIDOR_BLEND_ZOOM,
 		RECORD_DETAIL_MIN_ZOOM,
@@ -360,8 +360,6 @@
 	});
 	$effect(() => {
 		if (!map || !timetableCorridors || !threeD) return;
-		const reference = corridorHeightReference(marks);
-		if (reference === null) return;
 		const profiles = corridorProfiles(marks);
 		if (!profiles.length) return;
 		const colours = new Map(
@@ -371,7 +369,7 @@
 				return [id, [r / 255, g / 255, b / 255] as const];
 			}),
 		);
-		return attachCorridorMesh(map, profiles, colours, reference, corridorOverviewIds);
+		return attachCorridorMesh(map, profiles, colours, corridorOverviewIds);
 	});
 	$effect(() => {
 		const instance = map;
@@ -623,6 +621,13 @@
 						<ul>
 							{#each listed.slice(0, limit) as mark (mark.id)}
 								{@const lineId = measuredLine(mark)}
+								{@const sharedLines =
+									!lineId && !stopLayer && mark.lines && mark.lines.length > 1
+										? mark.lines
+										: undefined}
+								{@const sharedNames = sharedLines
+									?.map((id) => display.lineName(id, routeNames.get(id)).number ?? id)
+									.join(', ')}
 								<MapPanelRow
 									code={lineId
 										? (display.lineName(lineId, routeNames.get(lineId)).number ?? lineId)
@@ -630,6 +635,13 @@
 											? stopCodes.get(mark.stop ?? '')
 											: undefined}
 									routePlate={Boolean(lineId)}
+									multiLineCount={sharedLines?.length}
+									multiLineLabel={sharedLines
+										? tr(
+												`${sharedLines.length} lines: ${sharedNames}`,
+												`${sharedLines.length} lignes\u00a0: ${sharedNames}`,
+											)
+										: undefined}
 									name={pointLayer ? mark.name : (mark.fromName ?? mark.name)}
 									accessibleName={readingName(mark)}
 									href={rowLink(mark)}

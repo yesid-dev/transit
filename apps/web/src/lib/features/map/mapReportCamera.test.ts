@@ -5,7 +5,9 @@ import { buildMapReportView } from './mapReports';
 import {
 	captureMapReportCamera,
 	isCoordinateInCapturedView,
+	isLineInCapturedView,
 	mapReportCameraKey,
+	type MapReportCamera,
 	type MapReportCameraSource,
 } from './mapReportCamera';
 
@@ -135,6 +137,35 @@ describe('captured map report camera', () => {
 		const camera = captureMapReportCamera(source({ project: () => ({ x: 1200, y: 400 }) }))!;
 		expect(camera.bbox.west).toBe(-74);
 		expect(isCoordinateInCapturedView(camera, [-73.9, 45.5])).toBe(false);
+	});
+
+	it('rejects behind-camera coordinates whose perspective division would fold onto the canvas', () => {
+		const pitched: MapReportCamera = {
+			center: [-73.65, 45.55],
+			zoom: 13.5,
+			bearing: 0,
+			pitch: 50,
+			width: 1280,
+			height: 800,
+			bbox: { west: -73.7, south: 45.53, east: -73.6, north: 45.58 },
+			// A naive project() without w-clipping maps behind-camera points right into the viewport.
+			project: () => ({ x: 640, y: 400 }),
+			clip: ([, lat]) => (lat < 45.52 ? { x: -640, y: -400, w: -1 } : { x: 640, y: 400, w: 1 }),
+		};
+		expect(isCoordinateInCapturedView(pitched, [-73.57, 45.49])).toBe(false);
+		expect(isCoordinateInCapturedView(pitched, [-73.65, 45.55])).toBe(true);
+		expect(
+			isLineInCapturedView(pitched, [
+				[-73.57, 45.49],
+				[-73.56, 45.495],
+			]),
+		).toBe(false);
+		expect(
+			isLineInCapturedView(pitched, [
+				[-73.65, 45.55],
+				[-73.64, 45.56],
+			]),
+		).toBe(true);
 	});
 
 	it('changes its key only with the camera', () => {

@@ -23,9 +23,7 @@ export function isMarkInCapturedView(camera: MapReportCamera, geometry: Geometry
 		return flat
 			? inside(geometry.coordinates)
 			: isCoordinateInCapturedView(camera, geometry.coordinates);
-	if (!flat) return isLineInCapturedView(camera, geometry.coordinates);
-	if (geometry.coordinates.some(inside)) return true;
-	// Both ends outside: the stretch can still cross the view.
+	// Reject corridors completely outside the captured view's geographic envelope before projecting.
 	const lons = geometry.coordinates.map(([lon]) => lon);
 	const lats = geometry.coordinates.map(([, lat]) => lat);
 	if (
@@ -35,5 +33,7 @@ export function isMarkInCapturedView(camera: MapReportCamera, geometry: Geometry
 		Math.min(...lats) > north
 	)
 		return false;
+	if (!flat) return isLineInCapturedView(camera, geometry.coordinates);
+	if (geometry.coordinates.some(inside)) return true;
 	return isLineInCapturedView(camera, geometry.coordinates);
 }

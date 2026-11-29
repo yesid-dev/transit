@@ -29,6 +29,12 @@ const EARTH_CIRCUMFERENCE_METRES = 40_075_017;
 const HALF_WIDTH_METRES = 5.5;
 // Keep two-way readings side by side even where GTFS uses the same centre line.
 const DIRECTION_OFFSET_METRES = 6;
+// Clamp acute bends and bevel sharper corners so turns never splay wide triangles.
+const MAX_MITER = 1.35;
+const MIN_MITER_COS = 1 / MAX_MITER;
+// Gently taper unconnected terminal caps over the outer 16% so isolated stretches avoid cliff slabs.
+const DEAD_END_TAPER_FRACTION = 0.16;
+const DEAD_END_TIP_SCALE = 0.25;
 const radians = Math.PI / 180;
 
 function mercator([longitude, latitude]: Point): Point {
@@ -43,12 +49,20 @@ function normal(a: Point, b: Point): Point {
 	return [-y / length, x / length];
 }
 
+function miterCosine(before: Point, after: Point): number {
+	const x = before[0] + after[0],
+		y = before[1] + after[1];
+	const length = Math.hypot(x, y);
+	return length > 0.001 ? (x * after[0] + y * after[1]) / length : 0;
+}
+
 function crossSection(point: Point, height: number, before: Point, after: Point): Station {
 	const x = before[0] + after[0],
 		y = before[1] + after[1];
 	const length = Math.hypot(x, y);
 	const [nx, ny] = length > 0.001 ? [x / length, y / length] : after;
-	const miter = 1 / Math.max(0.5, nx * after[0] + ny * after[1]);
+	const cosHalf = nx * after[0] + ny * after[1];
+	const miter = Math.min(MAX_MITER, 1 / Math.max(MIN_MITER_COS, cosHalf));
 	const metres = Math.cosh(Math.PI * (1 - 2 * point[1])) / EARTH_CIRCUMFERENCE_METRES;
 	const offset = (width: number): Point => [
 		point[0] + nx * width * metres * miter,
@@ -77,8 +91,9 @@ function smooth(a: number, b: number, t: number): number {
 	return a + (b - a) * t * t * (3 - 2 * t);
 }
 
-// Each measurement anchors the middle of its own GTFS section. Compatible pairs
-// share a cross-section at the stop. Branches and gaps retain independent profiles.
+// Each measurement anchors the middle of its own GTFS section. Compatible pairs share a
+// cross-section at the stop; multi-branch arterial stops blend to a shared junction elevation;
+// unconnected dead-end caps taper smoothly instead of dropping off a vertical cliff.
 export function corridorProfiles(marks: readonly RecordMark[]): CorridorProfile[] {
 	const corridors: Corridor[] = [];
 	const starts = new Map<string, Corridor[]>();
@@ -120,6 +135,8 @@ export function corridorProfiles(marks: readonly RecordMark[]): CorridorProfile[
 	}
 	const next = new Map<Corridor, Corridor>();
 	const previous = new Map<Corridor, Corridor>();
+	const startHeight = new Map<Corridor, number>();
+	const endHeight = new Map<Corridor, number>();
 	for (const [key, incoming] of ends) {
 		const outgoing = starts.get(key);
 		if (!outgoing) continue;
@@ -135,14 +152,55 @@ export function corridorProfiles(marks: readonly RecordMark[]): CorridorProfile[
 			next.set(before, after);
 			previous.set(after, before);
 		}
+		// Group compatible incoming and outgoing segments into connected junction components so
+		// multi-line arterial stops meet at one shared elevation instead of cliff step-offs.
+		const seenIn = new Set<Corridor>();
+		const seenOut = new Set<Corridor>();
+		for (const seed of incoming) {
+			if (seenIn.has(seed)) continue;
+			const compIn: Corridor[] = [];
+			const compOut: Corridor[] = [];
+			const queue: Array<{ side: 'in' | 'out'; corridor: Corridor }> = [
+				{ side: 'in', corridor: seed },
+			];
+			seenIn.add(seed);
+			while (queue.length) {
+				const item = queue.shift()!;
+				if (item.side === 'in') {
+					compIn.push(item.corridor);
+					for (const out of outgoing) {
+						if (!seenOut.has(out) && continuation(item.corridor, out)) {
+							seenOut.add(out);
+							queue.push({ side: 'out', corridor: out });
+						}
+					}
+				} else {
+					compOut.push(item.corridor);
+					for (const inc of incoming) {
+						if (!seenIn.has(inc) && continuation(inc, item.corridor)) {
+							seenIn.add(inc);
+							queue.push({ side: 'in', corridor: inc });
+						}
+					}
+				}
+			}
+			if (!compOut.length) continue;
+			const totalValue =
+				compIn.reduce((sum, c) => sum + c.value, 0) + compOut.reduce((sum, c) => sum + c.value, 0);
+			const junction = totalValue / (compIn.length + compOut.length);
+			for (const c of compIn) endHeight.set(c, junction);
+			for (const c of compOut) startHeight.set(c, junction);
+		}
 	}
 	const profiles: CorridorProfile[] = [];
 	for (const corridor of corridors) {
 		const { id, points, value } = corridor;
 		const from = previous.get(corridor),
 			to = next.get(corridor);
-		const start = from ? (from.value + value) / 2 : value;
-		const end = to ? (value + to.value) / 2 : value;
+		const hasStart = startHeight.has(corridor);
+		const hasEnd = endHeight.has(corridor);
+		const start = startHeight.get(corridor) ?? value * DEAD_END_TIP_SCALE;
+		const end = endHeight.get(corridor) ?? value * DEAD_END_TIP_SCALE;
 		if (start === 0 && value === 0 && end === 0) continue;
 		const distances = [0];
 		const normals: Point[] = [];
@@ -153,15 +211,26 @@ export function corridorProfiles(marks: readonly RecordMark[]): CorridorProfile[
 			normals.push(normal(a, b));
 		}
 		const total = distances.at(-1)!;
+		if (total <= 0) continue;
+		const heightAt = (t: number) => {
+			if (t <= 0.5) {
+				if (hasStart) return smooth(start, value, t * 2);
+				return t < DEAD_END_TAPER_FRACTION
+					? smooth(start, value, t / DEAD_END_TAPER_FRACTION)
+					: value;
+			}
+			if (hasEnd) return smooth(value, end, t * 2 - 1);
+			return t > 1 - DEAD_END_TAPER_FRACTION
+				? smooth(value, end, (t - (1 - DEAD_END_TAPER_FRACTION)) / DEAD_END_TAPER_FRACTION)
+				: value;
+		};
 		const stations: Station[] = [];
-		const sectionSteps = 8;
+		const sectionSteps = 10;
 		for (let i = 0, step = 1; i < points.length; i++) {
 			const point = points[i]!;
 			const before = normals[i - 1] ?? (from ? normal(from.points.at(-2)!, point) : normals[0]!);
 			const after = normals[i] ?? (to ? normal(point, to.points[1]!) : before);
 			const fraction = distances[i]! / total;
-			const heightAt = (t: number) =>
-				t <= 0.5 ? smooth(start, value, t * 2) : smooth(value, end, t * 2 - 1);
 			while (step / sectionSteps < fraction - 1e-8) {
 				const t = step++ / sectionSteps;
 				const along = (t * total - distances[i - 1]!) / (distances[i]! - distances[i - 1]!);
@@ -170,18 +239,15 @@ export function corridorProfiles(marks: readonly RecordMark[]): CorridorProfile[
 				stations.push(crossSection(knot, heightAt(t), before, before));
 			}
 			if (Math.abs(step / sectionSteps - fraction) < 1e-8) step++;
-			stations.push(crossSection(point, heightAt(fraction), before, after));
+			const h = heightAt(fraction);
+			if (i > 0 && i < points.length - 1 && miterCosine(before, after) < MIN_MITER_COS) {
+				stations.push(crossSection(point, h, before, before));
+				stations.push(crossSection(point, h, after, after));
+			} else {
+				stations.push(crossSection(point, h, before, after));
+			}
 		}
 		profiles.push({ id, stations, startJoined: Boolean(from), endJoined: Boolean(to) });
 	}
 	return profiles;
-}
-
-export function corridorHeightReference(marks: readonly RecordMark[]): number | null {
-	const losses = marks
-		.flatMap(({ approximate, state, value }) =>
-			!approximate && state === 3 && value != null && value > 0 ? [value] : [],
-		)
-		.sort((a, b) => a - b);
-	return losses[Math.ceil(losses.length * 0.95) - 1] ?? null;
 }

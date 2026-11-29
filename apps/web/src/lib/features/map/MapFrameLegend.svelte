@@ -309,8 +309,11 @@
 			{collapsible}
 			persistKey={collapsible ? 'transit:map-legend-open' : undefined}
 		/>
+		{#if open && recordScale}
+			<div class="good-to-bad-ramp mt-1.5" aria-hidden="true"></div>
+		{/if}
 		{#if open && layer === 'corridors' && threeD}
-			<p class="mt-2 text-muted-foreground" data-corridor-height-note>
+			<p class="legend-note mt-1.5 text-muted-foreground" data-corridor-height-note>
 				{tr(
 					'Taller corridors show more time lost. Large values are compressed.',
 					'Plus le corridor est haut, plus le temps perdu est grand. Les grandes valeurs sont comprimées.',
@@ -318,12 +321,12 @@
 			</p>
 		{/if}
 		{#if open && layer !== 'live' && capped !== null}
-			<p class="mt-2 text-muted-foreground" data-record-cap-legend-note>
+			<p class="legend-note mt-1.5 text-muted-foreground" data-record-cap-legend-note>
 				{recordCapNote(searchCount(capped, locale), locale)}
 			</p>
 		{/if}
 		{#if open && layer === 'waits'}
-			<p class="mt-2 text-muted-foreground" data-waits-legend-note>
+			<p class="legend-note mt-1.5 text-muted-foreground" data-waits-legend-note>
 				{tr(
 					'The map shows the longest wait at each stop. The list breaks it down by line and direction.',
 					'La carte montre la plus longue attente à chaque arrêt. La liste la détaille par ligne et direction.',
@@ -355,6 +358,23 @@
 
 	:global([data-record-legend] .items) {
 		gap: 0.125rem;
+	}
+
+	.legend-note {
+		font-size: var(--text-caption);
+		line-height: 1.3;
+	}
+
+	@media (max-height: 54rem) {
+		:global([data-map-legend='desktop'][data-record-legend]) {
+			padding-block: 0.375rem;
+		}
+		:global([data-map-legend='desktop'][data-record-legend] .group-title) {
+			margin-block: 0.25rem 0.125rem;
+		}
+		:global([data-map-legend='desktop'][data-record-legend] .items) {
+			gap: 0.0625rem;
+		}
 	}
 
 	@container map-legend (inline-size < 14rem) {

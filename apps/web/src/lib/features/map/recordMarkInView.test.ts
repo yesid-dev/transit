@@ -58,8 +58,18 @@ it('reads a flat camera from its bounds without projecting each mark', () => {
 	).toBe(true);
 });
 
-it('projects marks when the camera is rotated or tilted', () => {
+it('projects marks when the camera is rotated or tilted and skips offscreen corridors', () => {
 	const { camera: tilted, project } = camera(0, 50);
 	isMarkInCapturedView(tilted, { type: 'Point', coordinates: [-73.5, 45.5] });
 	expect(project).toHaveBeenCalled();
+	// A corridor far south of a pitched camera's bounds is rejected without folding into view.
+	expect(
+		isMarkInCapturedView(tilted, {
+			type: 'LineString',
+			coordinates: [
+				[-73.57, 44.5],
+				[-73.56, 44.51],
+			],
+		}),
+	).toBe(false);
 });

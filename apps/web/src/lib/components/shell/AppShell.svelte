@@ -99,6 +99,29 @@
 	};
 	setContext(mapControlsVisibilityContext, registerMapControlsVisibility);
 	const mapControlsVisible = $derived(mapControlsVisibility?.() ?? false);
+	let mapRailScrollMore = $state(false);
+	function observeMapRailScroll(node: HTMLElement) {
+		const scroller = node.closest<HTMLElement>(
+			'.app-frame-controls-rail[data-slot="surface-rail"]:not(.surface-rail--mobile)',
+		);
+		if (!scroller) {
+			mapRailScrollMore = false;
+			return;
+		}
+		const update = () => {
+			mapRailScrollMore = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 2;
+		};
+		const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+		observer?.observe(scroller);
+		observer?.observe(node);
+		scroller.addEventListener('scroll', update, { passive: true });
+		update();
+		return () => {
+			observer?.disconnect();
+			scroller.removeEventListener('scroll', update);
+			mapRailScrollMore = false;
+		};
+	}
 	provideRecordPeriodNotice(
 		() =>
 			recordStartNotice(frame.beforeRecord, locale) ?? recordEndNotice(frame.afterRecord, locale),
@@ -170,10 +193,30 @@
 			data-lenis-prevent
 			data-ripple-exempt
 			data-map-rail-visible={mapControlsVisible}
+			data-rail-scroll-more={context.presentation === 'desktop' && mapRailScrollMore
+				? 'true'
+				: undefined}
 			aria-hidden={mapControlsVisible ? undefined : true}
 			inert={!mapControlsVisible}
+			{@attach observeMapRailScroll}
 		>
 			{@render railContents(context)}
+			{#if context.presentation === 'desktop' && mapRailScrollMore}
+				<div class="map-rail-scroll-cue" aria-hidden="true">
+					<div class="map-rail-scroll-fade" data-slot="map-rail-scroll-cue">
+						<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+							<path
+								d="M2.5 4.5 6 8l3.5-3.5"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="1.5"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+							/>
+						</svg>
+					</div>
+				</div>
+			{/if}
 		</div>
 	{:else}
 		{@render railContents(context)}
@@ -301,11 +344,12 @@
 		);
 	}
 	.map-rail {
+		--map-rail-gap: 1rem;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		grid-auto-rows: max-content;
 		min-inline-size: 0;
-		gap: 1rem;
+		gap: var(--map-rail-gap);
 		transition: opacity var(--duration-normal) var(--ease-out);
 	}
 	.map-rail[data-map-rail-visible='false'] {
@@ -327,8 +371,43 @@
 			)
 		);
 	}
+	@media (max-height: 54rem) {
+		.app-shell-root[data-full-viewport='true']
+			:global(.app-frame-controls-rail[data-slot='surface-rail']:not(.surface-rail--mobile)) {
+			max-block-size: max(
+				0px,
+				calc(
+					100dvh - var(--app-frame-chrome-height, var(--nav-clearance)) -
+						var(--map-source-clearance, 0px) - 1.25rem
+				)
+			);
+		}
+	}
 	.map-rail.desktop:has(:global([data-record-legend])) {
-		gap: 0.75rem;
+		--map-rail-gap: 0.5rem;
+	}
+	.map-rail-scroll-cue {
+		position: sticky;
+		inset-block-end: 0;
+		block-size: 0;
+		margin-block-start: calc(0px - var(--map-rail-gap));
+		overflow: visible;
+		pointer-events: none;
+		z-index: 2;
+	}
+	.map-rail-scroll-fade {
+		position: absolute;
+		inset-inline: 1px;
+		inset-block-end: 1px;
+		block-size: 2.5rem;
+		display: flex;
+		align-items: flex-end;
+		justify-content: center;
+		padding-block-end: 0.2rem;
+		border-end-start-radius: calc(var(--radius-lg) - 1px);
+		border-end-end-radius: calc(var(--radius-lg) - 1px);
+		background: linear-gradient(to bottom, transparent, var(--card) 82%);
+		color: var(--muted-foreground);
 	}
 	.app-shell-root[data-full-viewport='true'] :global([data-slot='surface-rail-mobile']) {
 		--surface-rail-stack-offset: var(--map-source-clearance);

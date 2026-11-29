@@ -13,6 +13,11 @@ function lab([red, green, blue]: readonly number[]): [number, number, number] {
 
 const radians = (degrees: number) => (degrees * Math.PI) / 180;
 
+export function labHue(rgb: readonly number[]): number {
+	const [, a, b] = lab(rgb);
+	return ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
+}
+
 /** CIEDE2000 colour difference between two sRGB colours. */
 export function deltaE00(first: readonly number[], second: readonly number[]): number {
 	const [l1, a1, b1] = lab(first);

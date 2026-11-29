@@ -72,6 +72,10 @@ for (const provider of ['stm', 'octranspo']) {
 		if (page.viewportSize()!.width < 1024) await openMapLegend(page);
 		const legend = page.locator('[data-map-legend]:visible');
 		await expect(legend).toBeVisible();
+		await expect(legend.locator('.good-to-bad-ramp')).toHaveCSS(
+			'background-image',
+			/linear-gradient\(.*in oklab/u,
+		);
 		await expect(legend.getByText('Straight between stops', { exact: true })).toHaveCount(0);
 	});
 }
@@ -342,8 +346,12 @@ for (const locale of ['en', 'fr'] as const) {
 				const rail = page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
 				await expect(rail).toHaveCSS('overflow-y', 'auto');
 				await expect(rail.locator('.map-rail')).toHaveCSS('overflow-y', 'visible');
-				for (const width of [1280, 1024]) {
-					await page.setViewportSize({ width, height: viewport?.height ?? 900 });
+				for (const [width, height] of [
+					[1280, 800],
+					[1280, viewport?.height ?? 900],
+					[1024, viewport?.height ?? 900],
+				] as const) {
+					await page.setViewportSize({ width, height });
 					await assertWithinMap(legend);
 					await expectAboveMapSource(page, rail);
 					await expectAboveMapSource(page, page.locator('[data-slot="map-details"]'));
@@ -351,6 +359,16 @@ for (const locale of ['en', 'fr'] as const) {
 						page,
 						page.locator('[data-frame-controls="desktop"]').locator('xpath=ancestor::aside'),
 					);
+					if (width === 1280 && height === 800) {
+						const [legendBox, railBox] = await Promise.all([
+							legend.boundingBox(),
+							rail.boundingBox(),
+						]);
+						const clipped = legendBox!.y + legendBox!.height > railBox!.y + railBox!.height + 1;
+						if (clipped) {
+							await expect(rail.locator('[data-slot="map-rail-scroll-cue"]')).toBeVisible();
+						}
+					}
 				}
 			}
 		});

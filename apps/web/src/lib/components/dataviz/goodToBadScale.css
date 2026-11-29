@@ -1,30 +1,31 @@
 :root {
-	/* Map fills, blue (good) to red (bad). In both themes each step stands out more from the
-	   card and the map land than the one before, so the worst reads first from a distance, and
-	   neighbours differ by a colour distance (CIEDE2000) of at least 10. */
-	--transit-good-to-bad-0: light-dark(#3d82ad, #4176aa);
-	--transit-good-to-bad-1: light-dark(#4a63ad, #5a94cf);
-	--transit-good-to-bad-2: light-dark(#5f5f5f, #999999);
-	--transit-good-to-bad-3: light-dark(#9c1c24, #ff7066);
-	--transit-good-to-bad-4: light-dark(#560010, #ffb0a5);
-	--transit-good-to-bad-ink-0: light-dark(#000, #fff);
+	/* Ordered five-step severity ramp: calm ocean blue -> vivid cobalt blue -> rich purple ->
+	   deep crimson-magenta -> saturated true red. Steps 0 and 1 stay clearly blue, Step 2 sits
+	   distinctly away from --transit-early, and Step 4 carries the strongest red urgency in both
+	   themes. Every adjacent pair differs by CIEDE2000 >= 10, cell ink holds >= 4.5:1, and map
+	   fills hold >= 3:1 against card and basemap surfaces. */
+	--transit-good-to-bad-0: light-dark(#1676b2, #1e8bc9);
+	--transit-good-to-bad-1: light-dark(#1f4cc6, #4c78ff);
+	--transit-good-to-bad-2: light-dark(#7224c8, #9f58f7);
+	--transit-good-to-bad-3: light-dark(#b5145a, #de3474);
+	--transit-good-to-bad-4: light-dark(#c91216, #ff362e);
 	--transit-good-to-bad-ink: light-dark(#fff, #000);
+	--transit-good-to-bad-grid-edge: light-dark(#818181, #757575);
 }
 
-/* Grid borders let their fills cover a wider range than map fills.
-   Higher levels have more contrast against the card in either theme. */
-.good-to-bad-grid {
-	--transit-good-to-bad-0: light-dark(#d0f4ff, #133557);
-	--transit-good-to-bad-1: light-dark(#79c7f6, #285881);
-	--transit-good-to-bad-2: light-dark(#979797, #727272);
-	--transit-good-to-bad-3: light-dark(#c03c39, #e96763);
-	--transit-good-to-bad-4: light-dark(#a00008, #ff9b91);
-	--transit-good-to-bad-ink: light-dark(#000, #fff);
-	--transit-good-to-bad-ink-0: light-dark(#000, #fff);
-	--transit-good-to-bad-ink-1: light-dark(#000, #fff);
-	--transit-good-to-bad-ink-3: light-dark(#fff, #000);
-	--transit-good-to-bad-ink-4: light-dark(#fff, #000);
-	--transit-good-to-bad-grid-edge: light-dark(#818181, #757575);
+.good-to-bad-ramp {
+	--good-to-bad-stops:
+		var(--transit-good-to-bad-0), var(--transit-good-to-bad-1), var(--transit-good-to-bad-2),
+		var(--transit-good-to-bad-3), var(--transit-good-to-bad-4);
+	block-size: 0.375rem;
+	border-radius: var(--radius-sm);
+	background-image: linear-gradient(90deg, var(--good-to-bad-stops));
+}
+
+@supports (background-image: linear-gradient(90deg in oklab, black, white)) {
+	.good-to-bad-ramp {
+		background-image: linear-gradient(90deg in oklab, var(--good-to-bad-stops));
+	}
 }
 
 .good-to-bad-grid [data-slot='hour-grid'] [data-level] {
@@ -32,18 +33,16 @@
 }
 
 @media (forced-colors: active) {
-	:root,
-	.good-to-bad-grid {
+	:root {
 		--transit-good-to-bad-0: CanvasText;
 		--transit-good-to-bad-1: CanvasText;
 		--transit-good-to-bad-2: CanvasText;
 		--transit-good-to-bad-3: CanvasText;
 		--transit-good-to-bad-4: CanvasText;
-		--transit-good-to-bad-ink-0: Canvas;
-		--transit-good-to-bad-ink-1: Canvas;
-		--transit-good-to-bad-ink-3: Canvas;
-		--transit-good-to-bad-ink-4: Canvas;
 		--transit-good-to-bad-ink: Canvas;
 		--transit-good-to-bad-grid-edge: CanvasText;
+	}
+	.good-to-bad-ramp {
+		display: none;
 	}
 }

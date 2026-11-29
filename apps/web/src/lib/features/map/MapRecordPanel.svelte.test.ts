@@ -295,8 +295,35 @@ for (const locale of ['en', 'fr'] as const) {
 			expect(found).not.toBeNull();
 			return found!;
 		});
-		expect(row.querySelector('[data-map-row-code]')).toBeEmptyDOMElement();
+		const multiBadge = row.querySelector('[data-map-multi-line]');
+		expect(multiBadge).not.toBeNull();
+		expect(multiBadge?.getAttribute('title')).toBe(
+			fr ? '2 lignes\u00a0: 24, 51' : '2 lines: 24, 51',
+		);
+		expect(row.querySelector('[data-slot="route-plate"]')).toBeNull();
 		expect(row.querySelector('a[data-map-row-name]')?.getAttribute('href')).toMatch(/\/stop\/a\?/u);
 		expect(row.querySelector('small')).toHaveTextContent(fr ? 'à Bravo' : 'to Bravo');
+		shared.unmount();
+
+		// A corridor without any line list collapses the badge column instead of leaving a blank gap.
+		answerWith({
+			measure: 'mean_time_lost',
+			from_stop: ['a'],
+			to_stop: ['b'],
+			state: [3],
+			sample: [25],
+			value: [180],
+			evidence: { days_not_measured: [] },
+		});
+		const unbadged = render(MapRecordPanelHarness, {
+			props: { ...panelProps, layer: 'corridors', locale, stops } as never,
+		});
+		const unbadgedRow = await waitFor(() => {
+			const found = unbadged.container.querySelector('[data-map-panel-row]');
+			expect(found).not.toBeNull();
+			return found!;
+		});
+		expect(unbadgedRow).toHaveAttribute('data-unbadged');
+		expect(unbadgedRow.querySelector('[data-map-row-code]')).toBeNull();
 	});
 }
