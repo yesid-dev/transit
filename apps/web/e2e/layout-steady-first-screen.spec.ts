@@ -88,8 +88,10 @@ test('Overview reserves the second card column before its HTML is parsed @layout
 			() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
 		);
 	const headerGate = '/__header-parser-gate';
+	const stampGate = '/__stamp-parser-gate';
 	const overviewGate = '/__overview-parser-gate';
 	const releaseHeader = await holdParser(page, headerGate);
+	const releaseStamp = await holdParser(page, stampGate);
 	const releaseOverview = await holdParser(page, overviewGate);
 	const routePath = '/?provider=stm&recordFrom=2026-11-08&recordTo=2026-11-14';
 	await page.route(
@@ -98,16 +100,19 @@ test('Overview reserves the second card column before its HTML is parsed @layout
 			const response = await route.fetch();
 			const html = await response.text();
 			const trailingControls = /<div class="nav-trailing\b[^"]*">/u;
+			const firstStamp = /<span\b[^>]*\bdata-slot="stamp"[^>]*>/u;
 			const secondCard = /<div data-slot="card"[^>]*\bclass="[^"]*\boverview-live\b[^"]*"[^>]*>/u;
 			expect(trailingControls.test(html), 'the response contains the trailing nav controls').toBe(
 				true,
 			);
+			expect(firstStamp.test(html), 'the response contains the Record card stamp').toBe(true);
 			expect(secondCard.test(html), 'the response contains the Live now card').toBe(true);
-			// Pause first in the nav and then between the two Overview cards.
+			// Pause in the nav, inside the first right-aligned stamp, and between the two Overview cards.
 			await route.fulfill({
 				response,
 				body: html
 					.replace(trailingControls, `<script src="${headerGate}"></script>$&`)
+					.replace(firstStamp, `$&<script src="${stampGate}"></script>`)
 					.replace(secondCard, `<script src="${overviewGate}"></script>$&`),
 			});
 		},
@@ -123,8 +128,15 @@ test('Overview reserves the second card column before its HTML is parsed @layout
 		releaseHeader();
 		const grid = page.locator('[data-slot="screen-answer"]');
 		const record = grid.getByRole('article', { name: 'Record', exact: true });
+		await expect(record.locator('[data-slot="stamp"]')).toBeAttached();
+		await expect(record.locator('[data-slot="stamp"] > :not(script)')).toHaveCount(0);
+		await expect(record.locator('> header')).toHaveCSS('visibility', 'hidden');
+		await page.evaluate(() => document.fonts.ready);
+		await paint();
+		releaseStamp();
 		const body = record.locator('[data-slot="record-card-body"]');
 		await expect(body).toBeVisible();
+		await expect(record.locator('> header')).toHaveCSS('visibility', 'visible');
 		await expect(grid.getByRole('article')).toHaveCount(1);
 		await expect(nav).toBeVisible();
 		await page.evaluate(() => document.fonts.ready);
@@ -155,6 +167,7 @@ test('Overview reserves the second card column before its HTML is parsed @layout
 		).toBe(0);
 	} finally {
 		releaseHeader();
+		releaseStamp();
 		releaseOverview();
 	}
 });

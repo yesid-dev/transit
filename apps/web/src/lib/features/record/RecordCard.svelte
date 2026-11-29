@@ -129,7 +129,7 @@
 {/snippet}
 
 {#snippet header()}
-	<header class="flex min-w-0 flex-wrap items-center justify-between gap-2">
+	<header class="card-header flex min-w-0 flex-wrap items-center justify-between gap-2">
 		<svelte:element this={titleLevel === 2 ? 'h2' : 'h3'} {id} class:expandable-title={expandable}>
 			{#if expandable}
 				<!-- No wrap: a long title wraps beside its chevron, never under it on a phone. -->
@@ -142,6 +142,7 @@
 		{#if stamp && !repeatedStamp}<Stamp
 				{...stamp}
 			/>{:else if stampPending && !repeatedStamp}<Skeleton class="h-7 w-36 max-w-full" />{/if}
+		<span class="card-header-end" hidden></span>
 	</header>
 {/snippet}
 
@@ -212,6 +213,10 @@
 {/if}
 
 <style>
+	/* The parser can yield inside the header before a right-aligned stamp finishes parsing. */
+	.card-header:not(:has(> .card-header-end)) {
+		visibility: hidden;
+	}
 	/* A reserve tied to its answer holds only while the answer loads (heldReading.ts). */
 	[data-slot='record-card-body'][data-held]:not([data-released]) {
 		min-block-size: var(--held-size);

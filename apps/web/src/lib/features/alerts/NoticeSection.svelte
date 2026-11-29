@@ -28,11 +28,19 @@
 	</div>
 {:else}
 	<section {id} class="grid min-w-0 gap-(--space-card-gap) scroll-mt-24">
-		<header class="flex min-w-0 flex-wrap items-center justify-between gap-2">
+		<header class="notice-header flex min-w-0 flex-wrap items-center justify-between gap-2">
 			<h2 class="text-subheading font-semibold">{title}</h2>
 			{#if stamp}<Stamp {...stamp} />{/if}
+			<span class="notice-header-end" hidden></span>
 		</header>
 		{@render children()}
 		{@render evidence?.()}
 	</section>
 {/if}
+
+<style>
+	/* The parser can yield inside the header before a right-aligned stamp finishes parsing. */
+	.notice-header:not(:has(> .notice-header-end)) {
+		visibility: hidden;
+	}
+</style>

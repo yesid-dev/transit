@@ -80,7 +80,9 @@
 		</div>
 		{#if context}
 			<div class="answer-context" data-slot="answer-context">
-				{#if time}<span class="answer-stamp"><Stamp {...time} /></span>{/if}
+				{#if time}<span class="answer-stamp"
+						><Stamp {...time} /><span class="answer-stamp-end" hidden></span></span
+					>{/if}
 				{#if secondRow}
 					<div class="answer-details">
 						{#if comparison}<p class="answer-comparison" data-slot="answer-comparison">
@@ -128,6 +130,10 @@
 	}
 	.answer-context p {
 		margin: 0;
+	}
+	/* The parser can yield inside a stamp before its text finishes parsing. */
+	.answer-stamp:not(:has(> .answer-stamp-end)) {
+		visibility: hidden;
 	}
 	/* Part of the context's wrapping line, until a wide answer gives it a row of its own. */
 	.answer-details {
