@@ -7,6 +7,19 @@
 			"fr": "Ponctualité"
 		},
 		"minimum_sample": 30,
+		"ranking_floors": {
+			"line": {
+				"classified": 100,
+				"observed_trips": 20
+			},
+			"stop": {
+				"classified": 50
+			},
+			"departure": {
+				"observed_service_dates": 5,
+				"classified": 30
+			}
+		},
 		"method_version": "punctuality-v3",
 		"since": "2026-11-22",
 		"csv_columns": {

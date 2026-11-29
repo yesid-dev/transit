@@ -696,6 +696,7 @@ const methodCatalog = z.array(
 		since: z.iso.date(),
 		minimum_sample: count,
 		ranking_minimum_sample: count.optional(),
+		ranking_floors: rankingFloors.optional(),
 		csv_columns: z.object({ en: z.array(z.string()), fr: z.array(z.string()) }),
 		text: z.object({ en: methodText, fr: methodText }),
 	}),

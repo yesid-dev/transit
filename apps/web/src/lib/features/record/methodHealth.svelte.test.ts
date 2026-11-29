@@ -339,6 +339,54 @@ it('renders an honest empty catalog', async () => {
 });
 
 it.each([
+	['en', 'Line ranking floor', '100 stop arrivals, 20 trips'],
+	['fr', 'Classement d’une ligne', '100 passages, 20 trajets'],
+] as const)(
+	'shows explicit units for the line ranking floor in %s and ignores unrelated ranking_minimum_sample values',
+	async (locale, label, expected) => {
+		const { unmount } = render(MethodCatalog, {
+			locale,
+			url: new URL(
+				locale === 'fr'
+					? 'https://transit1.yesid.dev/fr/metrics'
+					: 'https://transit1.yesid.dev/metrics',
+			),
+			city: 'stm',
+			period,
+			catalog: Promise.resolve<EngineResult<MethodEntry[]>>({ kind: 'answer', answer: catalog }),
+		});
+		const rightGlance = (await screen.findAllByText(label))[0].closest('dl')!;
+		expect(rightGlance).toHaveTextContent(expected);
+		expect(rightGlance).not.toHaveTextContent(/\b45\b/);
+		unmount();
+
+		const withoutLineFloor: MethodEntry[] = [
+			{ ...catalog[0], ranking_floors: undefined },
+			{ ...fixtureDelay, id: 'vehicle_reporting_gaps_per_100_hours', ranking_minimum_sample: 10 },
+		];
+		render(MethodCatalog, {
+			locale,
+			url: new URL(
+				locale === 'fr'
+					? 'https://transit1.yesid.dev/fr/metrics'
+					: 'https://transit1.yesid.dev/metrics',
+			),
+			city: 'stm',
+			period,
+			catalog: Promise.resolve<EngineResult<MethodEntry[]>>({
+				kind: 'answer',
+				answer: withoutLineFloor,
+			}),
+		});
+		const withoutFloorGlance = (
+			await screen.findAllByText(locale === 'fr' ? '30 passages' : '30 stop arrivals')
+		)[0].closest('dl')!;
+		expect(screen.queryByText(label)).toBeNull();
+		expect(withoutFloorGlance).not.toHaveTextContent(/\b10\b/);
+	},
+);
+
+it.each([
 	['answer', { kind: 'answer', answer: catalog } as EngineResult<MethodEntry[]>],
 	['unreachable', { kind: 'unreachable' } as EngineResult<MethodEntry[]>],
 ] as const)('keeps the archive link while the catalog loads (%s)', async (_label, settled) => {

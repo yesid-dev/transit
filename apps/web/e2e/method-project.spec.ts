@@ -103,6 +103,9 @@ for (const locale of ['en', 'fr'] as const) {
 				]);
 				await expect(rightCard).toBeVisible();
 				await expect(rightCard).toContainText(copy.glance.onTimeValue);
+				await expect(rightCard).toContainText(
+					locale === 'fr' ? '100 passages, 20 trajets' : '100 stop arrivals, 20 trips',
+				);
 				await expect(
 					rightCard.getByRole('link', { name: copy.downloadPage, exact: true }),
 				).toBeVisible();

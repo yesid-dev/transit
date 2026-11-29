@@ -6,6 +6,7 @@ import {
 	getDelayDistribution,
 	getFinderSeries,
 	getMeasure,
+	getMethodCatalog,
 	getRanking,
 	getRecordAnswer,
 	getRecordCsv,
@@ -435,4 +436,18 @@ it('records each answer for the page that asked, for its Server-Timing', async (
 			throw new Error('No page is being served');
 		});
 	}
+});
+
+it('preserves ranking_floors on method catalog entries', async () => {
+	const catalogFixture = (await import('../../../e2e/method-catalog.json')).default;
+	fetcher.mockResolvedValue(Response.json(catalogFixture));
+	const result = await getMethodCatalog();
+	expect(result.kind).toBe('answer');
+	if (result.kind !== 'answer') return;
+	const onTime = result.answer.find((entry) => entry.id === 'on_time');
+	expect(onTime?.ranking_floors).toEqual({
+		line: { classified: 100, observed_trips: 20 },
+		stop: { classified: 50 },
+		departure: { observed_service_dates: 5, classified: 30 },
+	});
 });

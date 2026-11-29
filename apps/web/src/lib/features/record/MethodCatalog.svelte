@@ -172,23 +172,17 @@
 		const parts: string[] = [];
 		if (onTime) parts.push(`${tally(onTime.minimum_sample, locale)} ${copy.glance.arrivalsUnit}`);
 		if (tripsRun) parts.push(`${tally(tripsRun.minimum_sample, locale)} ${copy.glance.tripsUnit}`);
-		const rankingSamples = [
-			...new Set(
-				answerEntries
-					.map((entry) => entry.ranking_minimum_sample)
-					.filter((value): value is number => typeof value === 'number' && value > 0),
-			),
-		].sort((a, b) => a - b);
-		const rankingFloor =
-			rankingSamples.length === 0
-				? null
-				: rankingSamples.length === 1
-					? tally(rankingSamples[0], locale)
-					: choose(
-							locale,
-							`${tally(rankingSamples[0], locale)} to ${tally(rankingSamples.at(-1)!, locale)}`,
-							`${tally(rankingSamples[0], locale)} à ${tally(rankingSamples.at(-1)!, locale)}`,
-						);
+		const lineFloor = onTime?.ranking_floors?.line;
+		const rankingParts: string[] = [];
+		if (lineFloor?.classified && lineFloor.classified > 0) {
+			rankingParts.push(`${tally(lineFloor.classified, locale)} ${copy.glance.arrivalsUnit}`);
+		}
+		if (lineFloor?.observed_trips && lineFloor.observed_trips > 0) {
+			rankingParts.push(
+				`${tally(lineFloor.observed_trips, locale)} ${copy.glance.observedTripsUnit}`,
+			);
+		}
+		const rankingFloor = rankingParts.length ? rankingParts.join(', ') : null;
 		return {
 			sampleFloor: parts.length ? parts.join(' · ') : null,
 			rankingFloor,
