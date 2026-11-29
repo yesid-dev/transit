@@ -183,7 +183,7 @@ export function vehicleEngine(url) {
 				: {
 						reporting_gaps: 2,
 						hours_in_service: 12.5,
-						longest_silent_seconds: 150,
+						longest_silent_seconds: 450,
 						longest_silent_date: from,
 					},
 		),

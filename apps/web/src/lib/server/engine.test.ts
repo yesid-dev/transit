@@ -451,3 +451,56 @@ it('preserves ranking_floors on method catalog entries', async () => {
 		departure: { observed_service_dates: 5, classified: 30 },
 	});
 });
+
+it('preserves cell.evidence.timepoint across true, false, null and omitted values', async () => {
+	const timing = measure();
+	const body = {
+		state: timing.state,
+		state_text: timing.state_text,
+		coverage_note: timing.coverage_note,
+		evidence: timing.evidence,
+		cells: [
+			{
+				key: { stop: 'S1', stop_sequence: 1 },
+				value: { median_delay: 15 },
+				state: timing.state,
+				state_text: timing.state_text,
+				evidence: { counts: { classified: 50 }, days_included: ['2026-11-08'], timepoint: true },
+			},
+			{
+				key: { stop: 'S2', stop_sequence: 2 },
+				value: { median_delay: 45 },
+				state: timing.state,
+				state_text: timing.state_text,
+				evidence: { counts: { classified: 50 }, days_included: ['2026-11-08'], timepoint: false },
+			},
+			{
+				key: { stop: 'S3', stop_sequence: 3 },
+				value: { median_delay: 60 },
+				state: timing.state,
+				state_text: timing.state_text,
+				evidence: { counts: { classified: 50 }, days_included: ['2026-11-08'], timepoint: null },
+			},
+			{
+				key: { stop: 'S4', stop_sequence: 4 },
+				value: { median_delay: 75 },
+				state: timing.state,
+				state_text: timing.state_text,
+				evidence: { counts: { classified: 50 }, days_included: ['2026-11-08'] },
+			},
+		],
+	};
+	fetcher.mockResolvedValueOnce(Response.json(body));
+	const result = await getRecordAnswer(
+		{ path: '/measure', parameters: { measure: 'punctuality', line: '24', group: 'stop' } },
+		dates,
+	);
+	expect(result.kind).toBe('answer');
+	if (result.kind !== 'answer' || !('cells' in result.answer)) return;
+	expect(result.answer.cells.map((entry) => entry.evidence.timepoint)).toEqual([
+		true,
+		false,
+		null,
+		undefined,
+	]);
+});

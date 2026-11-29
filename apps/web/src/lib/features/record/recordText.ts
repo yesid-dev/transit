@@ -1,6 +1,6 @@
 import { intl, type Locale } from '#lib/i18n/index.ts';
 import { countedUnit, recordPercent, recordStamp } from '#lib/site/presenter.ts';
-import { recordStateFor } from './recordStates.ts';
+import { recordState, recordStateFor } from './recordStates.ts';
 import type {
 	EngineResult,
 	RankingsRecord,
@@ -206,18 +206,28 @@ export function presentRecordLead(
 		};
 	const { answer, lastGood } = result;
 	const { evidence } = answer;
-	const share = answer.state === 'measured' ? (answer.value[measure] ?? null) : null;
+	const share =
+		measure === 'on_time'
+			? measuredShare(answer, measure)
+			: answer.state === 'measured'
+				? (answer.value[measure] ?? null)
+				: null;
 	const countedDays = countedRecordDays(evidence, locale);
-	const sample = scope.countsInFooter
-		? ''
-		: [...(scope.sample ?? []), countedDays].filter(Boolean).join(', ');
+	const items = (scope.sample ?? []).filter((item): item is string => Boolean(item));
+	const sample =
+		scope.countsInFooter || !items.length ? '' : [...items, countedDays].filter(Boolean).join(', ');
 	const coverage =
 		share !== null && evidence.low_coverage && !scope.coverageInAbout
 			? coverageText(evidence, locale)
 			: '';
 	return {
 		value: share === null ? null : recordPercent(share, locale),
-		sentence: share !== null ? scope.sentence : rateStateText(answer, locale),
+		sentence:
+			share !== null
+				? scope.sentence
+				: answer.state === 'measured'
+					? recordState('unknown')[locale]
+					: rateStateText(answer, locale),
 		state: share === null ? recordStateFor(answer.state) : undefined,
 		time: {
 			kind: 'record' as const,
@@ -346,7 +356,10 @@ export function punctualityBands(cell: RecordCell, locale: Locale) {
 	return data.map(([id, label]) => ({ id, label, reading: shareReading(cell, id, locale, false) }));
 }
 
-export function measuredShare(cell: RecordCell | undefined, id: string): number | null {
+export function measuredShare(
+	cell: (Pick<RecordCell, 'state' | 'value'> & { evidence: { counts: Counts } }) | undefined,
+	id: string,
+): number | null {
 	if (
 		cell?.state !== 'measured' ||
 		cell.evidence.counts[id] == null ||

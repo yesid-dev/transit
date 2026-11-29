@@ -2,7 +2,7 @@
 	import { StopLadder, type StopLadderProps } from '@yesid/ui/chart';
 	import ChartDetails from '#lib/components/dataviz/chart/ChartDetails.svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import type { RecordLadderStop } from './recordCharts.ts';
+	import { timingPointText, type RecordLadderStop } from './recordCharts.ts';
 
 	let {
 		locale,
@@ -17,12 +17,14 @@
 			timingPoint: stop.timepoint ?? stop.timingPoint,
 		})),
 	);
+	const timingPoint = $derived(timingPointText(locale));
 	const readings = $derived(
-		props.stops.map((stop) => ({
+		stops.map((stop) => ({
 			key: stop.id,
 			heading: stop.name,
 			rows: [
 				{ label: props.columns.value, value: stop.state ?? stop.valueLabel },
+				...(stop.timingPoint ? [{ label: '', value: timingPoint }] : []),
 				...(stop.sample ? [{ label: '', value: stop.sample }] : []),
 			],
 		})),

@@ -354,7 +354,7 @@ for (const width of [390, 1440]) {
 				name: fr ? 'Interruptions de signalement' : 'Stopped reporting',
 			});
 			await expect(gaps).toContainText(
-				fr ? /Plus longue\s+: 2,5\s+min le 8 nov/u : /Longest: 2.5\s+min on 8 Nov/u,
+				fr ? /Plus longue\s+: 7,5\s+min le 8 nov/u : /Longest: 7.5\s+min on 8 Nov/u,
 			);
 			await expect(gaps).toContainText(
 				fr ? '16 par 100 heures de service' : '16 per 100 hours in service',

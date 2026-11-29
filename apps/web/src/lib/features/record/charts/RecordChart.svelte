@@ -68,6 +68,9 @@
 	};
 	let selectedBucket = $state<TrendBucket>('day');
 	const buckets = $derived(input.kind === 'trend' ? trendBuckets(input.answer.evidence) : []);
+	$effect(() => {
+		if (!buckets.includes(selectedBucket)) selectedBucket = 'day';
+	});
 	const bucket = $derived(buckets.includes(selectedBucket) ? selectedBucket : 'day');
 	const bucketOptions = $derived(buckets.map((key) => ({ key, label: bucketCopy[locale][key] })));
 	const reading = $derived(
@@ -86,6 +89,11 @@
 								kind: input.kind,
 								...trendChart(input.answer, title, locale, input.network, input.stop, bucket),
 							},
+	);
+	const hasTrendData = $derived(
+		reading.kind === 'trend' &&
+			(reading.props.points.some(({ y }) => y !== null) ||
+				reading.props.reference.some(({ y }) => y !== null)),
 	);
 	const details = $derived(
 		reading.table.rows.map((row, index) => ({
@@ -127,7 +135,7 @@
 					{
 						key: 'detail',
 						header: reading.table.columns.detail,
-						numeric: true,
+						numeric: reading.kind !== 'ladder',
 						cell: detail,
 					},
 				]
@@ -139,7 +147,7 @@
 {#snippet detail(row: Row)}{row.count ?? ''}{/snippet}
 
 <div {id} class="grid min-w-0 gap-2" class:grow={fill}>
-	{#if bucketOptions.length > 1}
+	{#if bucketOptions.length > 1 && (hasTrendData || (table && reading.table.rows.length > 0))}
 		<header class="min-w-0">
 			<SegmentedChoice
 				options={bucketOptions}
@@ -251,7 +259,7 @@
 				{/if}
 			{/if}
 		{/if}
-	{:else if bucketOptions.length > 1 || reading.props.points.some(({ y }) => y !== null) || reading.props.reference.some(({ y }) => y !== null)}
+	{:else if hasTrendData}
 		<ChartDetails label={title} readings={details}>
 			<ChartFrame
 				label={reading.props.label}

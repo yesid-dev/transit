@@ -8,7 +8,11 @@
 	import { LADDER_CAP } from '../record/recordWaiting.ts';
 	import StateMark from '#lib/features/record/StateMark.svelte';
 	import { choose } from '#lib/features/record/recordText.ts';
-	import { stopLadderChart, chartState } from '#lib/features/record/charts/recordCharts.ts';
+	import {
+		stopLadderChart,
+		chartState,
+		timingPointText,
+	} from '#lib/features/record/charts/recordCharts.ts';
 	import type { RecordSeries } from '#lib/server/engine.ts';
 	import { carryFrameState } from '#lib/site/frameState.ts';
 	import { countedUnit, minuteReading, showAllStops } from '#lib/site/presenter.ts';
@@ -167,6 +171,7 @@
 {/if}
 <div id="line-stop-ladder">
 	{#if table}
+		{@const timingPoint = timingPointText(locale)}
 		<LineReadingTable
 			{title}
 			{locale}
@@ -174,7 +179,9 @@
 			rows={reading.props.stops.map((stop) => ({
 				label: stop.name,
 				href: stop.href,
-				values: [stop.valueLabel],
+				values: [
+					stop.timingPoint ? { value: stop.valueLabel, detail: timingPoint } : stop.valueLabel,
+				],
 			}))}
 		/>
 	{:else if reading.props.stops.length > short.length && !showAll}

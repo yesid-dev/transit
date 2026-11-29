@@ -665,6 +665,10 @@ export function rangeChart(
 	};
 }
 
+export function timingPointText(locale: Locale) {
+	return choose(locale, 'Scheduled timing point', 'Point de régulation prévu à l’horaire');
+}
+
 export function stopLadderChart(
 	series: RecordSeries,
 	title: string,
@@ -675,9 +679,7 @@ export function stopLadderChart(
 	const stops = series.cells.flatMap((cell, index) => {
 		if (typeof cell.key.stop !== 'string') return [];
 		const stopInfo = stop(cell.key.stop);
-		const timepoint = Boolean(
-			cell.evidence.counts.timepoint ?? cell.key.timepoint ?? stopInfo.timingPoint,
-		);
+		const timepoint = Boolean(cell.evidence.timepoint ?? stopInfo.timingPoint);
 		const median = cell.state === 'measured' ? (cell.value.median_delay ?? null) : null;
 		const value = observed ? (cell.evidence.observed_delay_seconds ?? median) : median;
 		const mark = recordState(chartState(cell.state));
@@ -713,6 +715,8 @@ export function stopLadderChart(
 			? choose(locale, 'Delay', 'Retard')
 			: choose(locale, 'Median delay', 'Retard médian'),
 	};
+	const hasTimingPoint = stops.some(({ timingPoint }) => timingPoint);
+	const timingPoint = timingPointText(locale);
 	return {
 		props: {
 			label: title,
@@ -724,8 +728,19 @@ export function stopLadderChart(
 				: undefined,
 		},
 		table: {
-			columns: { label: choose(locale, 'Stop', 'Arrêt'), value: columns.value },
-			rows: stops.map(({ id, name, valueLabel }) => ({ id, label: name, value: valueLabel })),
+			columns: {
+				label: choose(locale, 'Stop', 'Arrêt'),
+				value: columns.value,
+				...(hasTimingPoint
+					? { detail: choose(locale, 'Timing point', 'Point de régulation') }
+					: {}),
+			},
+			rows: stops.map(({ id, name, valueLabel, timingPoint: isTimingPoint }) => ({
+				id,
+				label: name,
+				value: valueLabel,
+				...(hasTimingPoint ? { detail: isTimingPoint ? timingPoint : '' } : {}),
+			})),
 			pageSize: 12,
 		},
 	};

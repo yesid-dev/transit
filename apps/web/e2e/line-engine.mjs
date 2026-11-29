@@ -190,15 +190,19 @@ export function lineEngine(url, { stableRanking = false } = {}) {
 					: [cell({ weekday: 1, hour: 7 })],
 				direction: [cell({ direction: 0 }), cell({ direction: 1 })],
 				stop: [
-					cell({
-						direction,
-						stop_sequence: 1,
-						stop: 'First stop',
-						timepoint: true,
-					}),
+					cell(
+						{
+							direction,
+							stop_sequence: 1,
+							stop: 'First stop',
+						},
+						values,
+						{ counts, share_observed: 0.5, timepoint: true },
+					),
 					cell(
 						{ direction, stop_sequence: 2, stop: 'Second stop' },
 						{ ...values, median_delay: 337.5 },
+						{ counts, share_observed: 0.5, timepoint: false },
 					),
 				],
 				departure: [

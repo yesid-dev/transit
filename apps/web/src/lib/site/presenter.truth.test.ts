@@ -97,6 +97,67 @@ it('keeps an insufficient-coverage answer distinct from an unavailable answer an
 	});
 });
 
+it('omits a days-only counted line and falls back to unknown when a measured share is absent', () => {
+	const withoutCounts = {
+		...leadAnswer,
+		evidence: { ...leadAnswer.evidence, low_coverage: false },
+	};
+	expect(
+		presentRecordLead(
+			{ kind: 'answer', answer: withoutCounts },
+			'on_time',
+			{ sentence: 'Were on time.', sample: [null, null] },
+			'en',
+		),
+	).toMatchObject({
+		value: '75.0%',
+		countedDays: '2 of the 3 days',
+		evidence: undefined,
+	});
+	expect(
+		presentRecordLead(
+			{ kind: 'answer', answer: withoutCounts, lastGood: true },
+			'on_time',
+			{ sentence: 'Were on time.', sample: [null] },
+			'en',
+		).evidence,
+	).toEqual({ sample: '', coverage: '', lastGood: true });
+
+	const nullValue = {
+		...withoutCounts,
+		value: { on_time: null },
+	};
+	expect(
+		presentRecordLead(
+			{ kind: 'answer', answer: nullValue },
+			'on_time',
+			{ sentence: 'On time.' },
+			'en',
+		),
+	).toMatchObject({
+		value: null,
+		state: 'unknown',
+		sentence: 'Unknown',
+	});
+
+	const zeroClassified = {
+		...withoutCounts,
+		evidence: { ...withoutCounts.evidence, counts: { classified: 0, on_time: 0 } },
+	};
+	expect(
+		presentRecordLead(
+			{ kind: 'answer', answer: zeroClassified },
+			'on_time',
+			{ sentence: 'À l’heure.' },
+			'fr',
+		),
+	).toMatchObject({
+		value: null,
+		state: 'unknown',
+		sentence: 'Inconnu',
+	});
+});
+
 it.each([
 	[0.096, 'en', { text: '9.6', share: '9.6%', level: 0 }],
 	[0.096, 'fr', { text: '9,6', share: '9,6\u00a0%', level: 0 }],

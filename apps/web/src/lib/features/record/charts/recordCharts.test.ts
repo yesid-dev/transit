@@ -111,26 +111,41 @@ describe('trend grouping', () => {
 	});
 });
 
-it('carries timing points from counts, keys and schedule metadata with an explicit false override', () => {
+it('carries timing points from evidence.timepoint and schedule metadata with an explicit false override', () => {
 	const data = series(
-		cell({ stop: '1' }, { evidence: { counts: { timepoint: 1 }, days_included: [] } }),
-		cell({ stop: '2', timepoint: 1 }),
-		cell({ stop: '3' }),
-		cell(
-			{ stop: '4', timepoint: 1 },
-			{ evidence: { counts: { timepoint: 0 }, days_included: [] } },
-		),
+		cell({ stop: '1' }, { evidence: { counts: {}, days_included: [], timepoint: true } }),
+		cell({ stop: '2' }, { evidence: { counts: {}, days_included: [], timepoint: false } }),
+		cell({ stop: '3' }, { evidence: { counts: {}, days_included: [], timepoint: null } }),
+		cell({ stop: '4' }, { evidence: { counts: {}, days_included: [] } }),
+		cell({ stop: '5' }, { evidence: { counts: {}, days_included: [], timepoint: null } }),
 	);
 	const ladder = stopLadderChart(data, 'Stops', 'en', (name) => ({
 		name,
-		timingPoint: name === '3',
+		timingPoint: name === '2' || name === '3' || name === '4',
 	}));
 	expect(ladder.props.stops.map(({ timingPoint }) => timingPoint)).toEqual([
 		true,
+		false,
 		true,
 		true,
 		false,
 	]);
+	expect(ladder.table.columns.detail).toBe('Timing point');
+	expect(ladder.table.rows.map(({ detail }) => detail)).toEqual([
+		'Scheduled timing point',
+		'',
+		'Scheduled timing point',
+		'Scheduled timing point',
+		'',
+	]);
+
+	const frLadder = stopLadderChart(data, 'Arrêts', 'fr', (name) => ({
+		name,
+		timingPoint: name === '2' || name === '3' || name === '4',
+	}));
+	expect(frLadder.table.columns.detail).toBe('Point de régulation');
+	expect(frLadder.table.rows[0]?.detail).toBe('Point de régulation prévu à l’horaire');
+	expect(frLadder.table.rows[1]?.detail).toBe('');
 });
 
 describe('record charts', () => {
