@@ -1,5 +1,11 @@
 # Transit engine
 
+`apps/engine` answers historical Record questions with DuckDB over clean Parquet
+tables (`v12` daily editions, `corridors/v1`, `search/v1`, and `stretch/v13`)
+for Montréal (`stm`), Ottawa (`octranspo`), and Gatineau (`sto`). Production
+runs on the Linux VM mirror behind `transit-engine-origin.yesid.dev`, with a
+Cloudflare Container fallback reading `s3://transit-clean` via DuckDB `httpfs`.
+
 `GET /measure?measure=punctuality&city=stm&from=2026-11-19&to=2026-11-22` returns
 the three punctuality shares and two delay percentiles for an inclusive range of service dates.
 Use `early`, `on_time`, `late`, `median_delay`, or `p90_delay` in `measure` to select

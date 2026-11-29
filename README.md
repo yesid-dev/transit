@@ -2,11 +2,14 @@
 
 [![web](https://github.com/yesid-dev/transit/actions/workflows/web.yml/badge.svg?branch=main)](https://github.com/yesid-dev/transit/actions/workflows/web.yml)
 
-Transit is an independent dashboard for bus and metro service in Montréal (STM)
-and Ottawa (OC Transpo). It captures GTFS and GTFS-Realtime feeds, normalizes
-them in PostgreSQL and publishes versioned JSON snapshots that the web app
-reads. When an agency doesn't publish a value, the dashboard shows it as
-unknown instead of estimating it.
+Transit is an independent public record of transit service in Montréal (`stm`,
+STM), Ottawa (`octranspo`, OC Transpo), and Gatineau (`sto`, STO). It captures
+GTFS and GTFS-Realtime feeds to `transit-raw` (R2), builds daily clean Parquet
+tables and live snapshots in `transit-clean` (R2) with no PostgreSQL database,
+answers historical Record questions with DuckDB, and serves `/v2/*` through
+`data.yesid.dev` for the bilingual (EN/FR) web app. When an agency does not
+publish a value, Transit shows it as unknown or not measured instead of
+estimating it.
 
 Live at [transit.yesid.dev](https://transit.yesid.dev).
 
@@ -14,39 +17,50 @@ Live at [transit.yesid.dev](https://transit.yesid.dev).
 
 | Path | What it does | Built with |
 | --- | --- | --- |
-| `apps/db` | Captures feeds, normalizes them, computes daily rollups and publishes snapshots | Python, PostgreSQL, SQLAlchemy, Alembic, uv |
-| `apps/data-proxy` | Serves the published snapshots from R2 | Cloudflare Workers |
-| `apps/web` | The public dashboard; it reads snapshots and never touches the database | SvelteKit 3, Svelte 5, Tailwind CSS 4, MapLibre GL, LayerChart, Cloudflare Workers |
+| `apps/db` | Captures raw GTFS and GTFS-Realtime feeds to `transit-raw` (R2), builds daily clean Parquet editions (`v12`), street corridors (`corridors/v1`), search/map indexes, and stretch-timing tables (`stretch/v13`), and publishes live fleet and alert snapshots (`live/v2`) to `transit-clean` (R2) with no PostgreSQL database | Python, DuckDB, uv |
+| `apps/engine` | Answers historical Record questions with DuckDB over mirrored or R2 clean Parquet tables (VM primary plus Cloudflare Container fallback) | Python, DuckDB, Uvicorn, Cloudflare Containers |
+| `apps/data-proxy` | Serves `/v2/*` live, Record, basemap, and download endpoints on `data.yesid.dev` backed by `transit-engine` and the warmed `transit-question-answers` R2 cache, plus `/api/v1/kpis` and legacy `308`/`410` redirects | Cloudflare Workers, R2, KV |
+| `apps/web` | Bilingual (EN/FR) public web app (`transit1-web`); consumes `apps/data-proxy` and never touches R2 or clean storage directly | SvelteKit, Svelte 5, Tailwind CSS 4, MapLibre GL (2D/3D), LayerChart, Cloudflare Workers |
 
 Bun workspaces and Turborepo run the JavaScript apps. Design tokens, motion and
-shared UI come from pinned
-[yesid.design](https://github.com/yesid-dev/yesid.design) releases.
+shared UI come from one pinned
+[yesid.design](https://github.com/yesid-dev/yesid.design) release (`v0.66.0`).
 
 ## How it works
 
 - **Providers are configuration.** Each agency is one file in
-  [apps/db/config/providers](apps/db/config/providers): feeds and their capture
-  cadence, map bounds and framing, basemap, the lines that publish no live data
-  (`lines_without_live_data`) and how late its live feed arrives
-  (`live_source_lag_seconds`). Its `public` block decides whether and how the
-  dashboard shows it.
-- **Live capture.** Two realtime workers, one per provider, poll each feed at its
-  declared cadence: vehicle positions every 20 seconds for STM and OC Transpo;
-  STM capture is aligned two seconds after its feed rebuilds. Trip updates
-  run every 30 seconds; STM service alerts every 5 minutes. OC Transpo
-  publishes no alerts feed.
-- **Live publication.** Each cycle rebuilds only the live files whose input
-  feeds were captured again, then rewrites the manifest last. Live files are
-  cached for 20 seconds, and the web app refetches when that cache expires.
+  [apps/db/config/providers](apps/db/config/providers) (`stm.yaml`,
+  `octranspo.yaml`, `sto.yaml`): feeds and their capture cadence, map bounds and
+  framing, basemap, lines that publish no live data (`lines_without_live_data`),
+  and how late its live feed arrives (`live_source_lag_seconds`). Its `public`
+  block controls how the web app and data proxy expose it.
+- **Live capture.** Per-city systemd capture units
+  (`transit-capture@<city>.service`) poll each enabled feed into `transit-raw`
+  (R2): vehicle positions every 20 seconds for STM and OC Transpo (30 seconds
+  for STO), trip updates every 30 seconds, and service alerts every 5 minutes
+  for STM and STO. OC Transpo publishes no alerts feed. Schedule timers capture
+  new static GTFS editions daily after local midnight.
+- **Live publication.** Per-city live units (`transit-live@<city>.service`)
+  read raw captures and the active dated schedule to publish `live/v2` fleet and
+  alert snapshots to `transit-clean` (R2). `apps/data-proxy` serves them at
+  `GET /v2/{city}/live` and `GET /v2/{city}/live-trips` on `data.yesid.dev`.
+- **Clean Parquet and Record answers.** Scheduled jobs build daily `v12` clean
+  Parquet editions, `corridors/v1` street corridors, `search/v1` schedule
+  indexes, and `stretch/v13` stretch-timing tables in `transit-clean`.
+  `apps/engine` answers historical Record questions with DuckDB over the VM's
+  verified local mirror (with a Cloudflare Container fallback reading R2
+  directly). `apps/data-proxy` caches settled answers in
+  `transit-question-answers` (R2), warmed nightly after each clean sync.
 - **Freshness on screen.** Live age comes from vehicle positions and trip
   updates; alerts show their own "checked" time. Estimated positions are
   opt-in. They move each vehicle along its route at its reported speed for a
   limited time (70 seconds for STM, longer for a provider with source lag),
   never past a next stop ahead of it, and a vehicle shows as Not reporting
   after a cutoff that also grows by the provider's source lag.
-- **Map.** MapLibre draws a per-provider [Protomaps](https://protomaps.com)
-  basemap that the [refresh-basemap](.github/workflows/refresh-basemap.yml)
-  workflow rebuilds monthly and publishes beside the snapshots.
+- **Map.** MapLibre renders a 2D/3D per-provider
+  [Protomaps](https://protomaps.com) basemap that the
+  [refresh-basemap](.github/workflows/refresh-basemap.yml) workflow rebuilds
+  monthly and publishes to `transit-clean` for `/v2/{city}/basemap/*.pmtiles`.
 - **Status colours.** Transport status takes the yesid.design status tokens:
   on time is the page's ink, early is blue, and late and severe share red,
   told apart by shape and word (late ▲, severe ◆). On the live map a severe
@@ -74,14 +88,18 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-Open http://localhost:5173. The dev server reads the public snapshots through a
-proxy, so it needs an internet connection but no database, API keys or
-Cloudflare account.
+Open http://localhost:5173. The dev server reads the public `/v2/*` API through
+`data.yesid.dev`, so it needs an internet connection but no database, API keys
+or Cloudflare account.
 
 ## Documentation
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) covers checks, browser tests and the Python
-  pipeline.
+  pipelines (`apps/db` and `apps/engine`).
+- [apps/data-proxy/README.md](apps/data-proxy/README.md) documents the `/v2/*`
+  data proxy, basemap, download, and compatibility routes.
+- [apps/engine/README.md](apps/engine/README.md) documents the DuckDB Record
+  engine API, VM mirror, and Cloudflare Container fallback.
 - The
   [Architecture wiki](https://yesid-dev.notion.site/3663e8630690815b927dea4888252234?v=4093e8630690803dbdba000c6dfd9439)
   documents how the system is built, tested, deployed and operated.
@@ -97,14 +115,16 @@ Production deployments share a non-cancelling lock.
 gh workflow run deploy-now.yml -R yesid-dev/transit --ref main -f ref=<sha> -f target=web
 ```
 
-For VM workers, use the existing [worker-only rollout runbook](https://app.notion.com/p/40e3e8630690813a80eddf5efc7752bb),
-including its documented Compose activation command and host preconditions.
+For Linux VM services (`transit-capture@`, `transit-live@`,
+`transit-clean-days`, `transit-stretch-days`, and `transit-engine`), use the
+systemd release updaters under `apps/db/ops/linux/` (`update-capture.sh`,
+`update-live.sh`) and `apps/engine/ops/linux/` (`update-engine.sh`).
 
-### Private raw capture on the Linux VM
+### Raw capture on the Linux VM
 
-The capture unit takes one provider ID, polls its enabled feeds, and writes
-original responses to the private raw bucket. It uses no PostgreSQL connection.
-Keep the provider inactive and hidden while validating Gatineau.
+The capture unit takes one provider ID (`stm`, `octranspo`, or `sto`), polls its
+enabled feeds, and writes original responses to `transit-raw` (R2). It uses no
+PostgreSQL connection.
 
 From a clean checkout of the approved capture revision, with the VM clock
 synchronized, prepare the root-owned systemd environment files:
@@ -119,13 +139,13 @@ sudo chmod 0600 /etc/transit-capture/r2-write.env /etc/transit-capture/sto.env
 ~~~
 
 - `r2-write.env` takes `BRONZE_STORAGE_BACKEND` (S3),
-  `BRONZE_S3_ENDPOINT`, `BRONZE_S3_BUCKET` (the private raw bucket),
+  `BRONZE_S3_ENDPOINT`, `BRONZE_S3_BUCKET` (`transit-raw`),
   `BRONZE_S3_ACCESS_KEY`, `BRONZE_S3_SECRET_KEY`, and optionally
   `BRONZE_S3_REGION`.
-- `sto.env` takes `STO_PUBLIC_KEY` and `STO_PRIVATE_KEY`. Optional URL
-  overrides are `STO_STATIC_GTFS_URL`, `STO_RT_TRIP_UPDATES_URL`,
-  `STO_RT_VEHICLE_POSITIONS_URL`, and `STO_SERVICE_ALERTS_URL`.
-  Keep the registered key with its owner.
+- Each provider's `<city>.env` supplies its API credentials and optional feed
+  URL overrides (for example `STM_API_KEY`, `OCTRANSPO_API_KEY`, or
+  `STO_PUBLIC_KEY` and `STO_PRIVATE_KEY`). Keep registered keys with their
+  owner.
 
 Install and start the unit after the clock reports `yes`:
 
@@ -141,18 +161,17 @@ sudo journalctl -u transit-capture@sto.service -n 30 --no-pager
 fetching feeds, then restarts the listed instances that were running. Pass all
 running city instances when updating their shared release. Re-run it with the
 previous approved revision and the same cities to roll back an update. To stop
-the initial rollout, run `sudo systemctl disable --now transit-capture@sto.service`.
-Preserve the raw objects and the rolling download state under
-`/var/lib/transit-capture-sto/` in either case.
+an instance, run `sudo systemctl disable --now transit-capture@<city>.service`.
+Preserve the raw objects and rolling download state under
+`/var/lib/transit-capture-<city>/` in either case.
 
 A new schedule edition can renumber every trip, as OC Transpo's do. Live trips
 then join the timetable only once that edition is stored. The schedule timer
 checks a city's static feed alone, hourly from 00:25 to 04:25 Toronto time:
 after local midnight, so the capture date is the day the edition starts, and
 before the first trips. It stores a file only when it differs from the newest
-stored capture, and needs only `r2-write.env`. It serves OC Transpo and STM,
-whose schedules are otherwise stored only by the late-starting Daily Static
-Pipeline. Gatineau's capture daemon already stores its schedule daily, under its
+stored capture, and needs only `r2-write.env`. It serves OC Transpo and STM.
+Gatineau's capture daemon already stores its schedule daily, under its
 download limit. After `update-capture.sh` has installed the release:
 
 ~~~sh
@@ -165,14 +184,14 @@ for city in octranspo stm; do
 done
 ~~~
 
-**Raw Capture Freshness** checks the private bucket every 30 minutes for each
+**Raw Capture Freshness** checks `transit-raw` every 30 minutes for each
 enabled feed in a provider manifest with `capture_enabled: true`. It uses the
 capture timestamp in the newest raw key. Static feeds are late after 1.5 times
 their polling interval (36 hours for the daily schedule). The outside alert
 marks realtime feeds late after three polling intervals, with a 15-minute
 minimum. The VM heartbeat uses three realtime polling intervals with a
 one-minute minimum (90 seconds for Gatineau trips and positions). The
-workflow reports late, missing and unavailable feeds through the existing
+workflow reports late, missing and unavailable feeds through the
 pipeline-alert GitHub issue channel. It mentions Yesito on the first failure,
 keeps one issue open during the incident and closes it on recovery.
 
@@ -195,13 +214,13 @@ or after stopping it and waiting a full download window (10 minutes for STO).
 uv run --project apps/db --managed-python --locked python -m transit_ops.raw_capture sto --dry-run
 ~~~
 
-For a private clean-day check, select `sto` explicitly in **Clean service days**.
-Its output is confined to the job's temporary directory. To keep the tables
-for inspection, run `transit-ops clean-days --provider sto --from YYYY-MM-DD
---to YYYY-MM-DD --source s3://transit-raw --dest /path/to/private-clean` with
-the raw read environment. Use `python -m transit_ops.live.playback sto
---source s3://transit-raw --inspect` with that same read environment to check
-which realtime feeds the live publisher can read without writing a snapshot.
+For a local clean-day check, select a provider (`stm`, `octranspo`, or `sto`)
+in **Clean service days**, or run `transit-ops clean-days --provider <city>
+--from YYYY-MM-DD --to YYYY-MM-DD --source s3://transit-raw --dest
+/path/to/clean` with the raw read environment. Use `python -m
+transit_ops.live.playback <city> --source s3://transit-raw --inspect` with
+that same read environment to check which realtime feeds the live publisher
+can read without writing a snapshot.
 The read variables are `CLEAN_SOURCE_S3_ENDPOINT`,
 `CLEAN_SOURCE_S3_ACCESS_KEY_ID`, `CLEAN_SOURCE_S3_SECRET_ACCESS_KEY` and
 optionally `CLEAN_SOURCE_S3_REGION` and `CLEAN_SOURCE_S3_SESSION_TOKEN`.
@@ -272,4 +291,4 @@ the page is served from that host.
 
 The source is under the [MIT License](LICENSE). Agency data, map data, fonts and
 GSAP keep their own terms, listed in [NOTICE](NOTICE). Transit is not affiliated
-with STM, OC Transpo or any other transit agency.
+with STM, OC Transpo, STO or any other transit agency.

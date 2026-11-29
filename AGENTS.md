@@ -1,8 +1,9 @@
 # Transit agent instructions
 
-Transit captures GTFS and GTFS-Realtime data, normalizes it in Postgres, and
-publishes versioned snapshots for the public citizen web app. It is a portfolio
-project. In the data model, canonical means normalized transport data.
+Transit captures GTFS and GTFS-Realtime feeds to R2, builds daily clean Parquet
+tables and live snapshots, answers historical Record questions with DuckDB in
+`apps/engine`, and serves `/v2/*` through `apps/data-proxy` for the public
+bilingual web app in `apps/web`. It is a portfolio project.
 
 Notion owns intent, decisions, standing rules and how to work with Yesito. Before agentic coding, read [LLMs](https://app.notion.com/p/4083e863069080df9e63d165128a1522), which routes to the rest, and this project's [guide](https://app.notion.com/p/4083e863069081f7b6edf66237f17f35). Don't add standing rules here: this file keeps local commands and constraints only. Write to Notion only when the current task authorizes it. Private workspace access is not needed to contribute.
 
@@ -43,7 +44,7 @@ Notion owns intent, decisions, standing rules and how to work with Yesito. Befor
   required capability is absent; a platform check must not hide product failures.
 - Read versions and commands from their executable owners: root package.json,
   .nvmrc, .bun-version, .python-version, workspace manifests, apps/db/pyproject.toml,
-  lockfiles and relevant CI/deployment configuration. Do not duplicate version
+  apps/engine/pyproject.toml, lockfiles and relevant CI/deployment configuration. Do not duplicate version
   inventories here or upgrade pins just to match a machine's installed tools.
 - Recreate only needed dependencies from pins/lockfiles; virtual environments,
   node_modules and generated caches are specific to their host. On Windows, use
@@ -56,8 +57,12 @@ Notion owns intent, decisions, standing rules and how to work with Yesito. Befor
 
 ## Protect project boundaries
 
-- apps/db owns ingestion, normalization and publication; apps/data-proxy serves
-  versioned snapshots; apps/web consumes that contract, never Postgres directly.
+- `apps/db` owns raw feed capture (`transit-raw`), daily clean Parquet builds
+  (`v12`, `corridors/v1`, `search/v1`, `stretch/v13`) and live publication
+  (`live/v2`) in `transit-clean` (R2), with no PostgreSQL database.
+- `apps/engine` answers historical Record questions with DuckDB over mirrored or
+  R2 clean Parquet tables; `apps/data-proxy` serves `/v2/*` on `data.yesid.dev`;
+  `apps/web` consumes `apps/data-proxy` and never reads R2 or clean storage directly.
 - The `@yesid/*` packages come from one exact yesid.design release; propose shared design fixes
   in that repository, never patch them under `node_modules`.
 - Preserve private configuration and unrelated files. Stage only named changes;

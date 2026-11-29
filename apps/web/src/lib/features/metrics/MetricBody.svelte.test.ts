@@ -11,9 +11,6 @@ import MetricsExplainer from './MetricsExplainer.svelte';
 const state = vi.hoisted(() => ({
 	provenance: null as { methodology: Record<string, string> } | null,
 }));
-vi.mock('./easterWordHover', () => ({
-	easterWordHover: () => ({ destroy() {} }),
-}));
 vi.mock('#lib/v1/repositories/provenance.ts', () => ({ getProvenance: vi.fn() }));
 vi.mock('#lib/v1/resource.svelte.ts', () => ({
 	createResource: () => ({

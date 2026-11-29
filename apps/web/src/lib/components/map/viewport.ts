@@ -47,8 +47,8 @@ export function mapViewportOptions(
 	const bounds = boundsFromProviderBbox(providerBbox);
 	if (!bounds) return null;
 	// maxBounds may be LOOSER than the initial fit so the camera can show map
-	// beyond the (island-focused) fit window — e.g. the west overflow revealed by
-	// a left fit-padding — without MapLibre clamping it back. Falls back to the
+	// beyond the (island-focused) fit window (e.g. the west overflow revealed by
+	// a left fit-padding) without MapLibre clamping it back. Falls back to the
 	// published fit bounds when absent or invalid.
 	let maxBounds = boundsFromProviderBbox(maxBbox) ?? bounds;
 	let minZoom = 9;

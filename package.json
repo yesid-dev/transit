@@ -2,7 +2,7 @@
   "name": "transit",
   "private": true,
   "type": "module",
-  "description": "Transit operations analytics: Python data pipeline, SvelteKit citizen dashboard and Cloudflare snapshot worker for Montréal and Ottawa.",
+  "description": "Transit public record: Python capture and Parquet pipeline, DuckDB Record engine, Cloudflare v2 data proxy, and bilingual SvelteKit web app for Montréal, Ottawa, and Gatineau.",
   "packageManager": "bun@1.4.4",
   "workspaces": [
     "apps/*"

@@ -5,8 +5,8 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "transit-ops"
 version = "0.1.0"
-description = "STM-first, provider-ready GTFS and GTFS-RT analytics foundation."
-readme = {text = "Transit captures GTFS and GTFS-Realtime feeds, normalizes them in Postgres, and publishes versioned analytics snapshots.", content-type = "text/markdown"}
+description = "Provider-driven GTFS and GTFS-Realtime capture, clean Parquet builds, and live publication."
+readme = {text = "Transit captures GTFS and GTFS-Realtime feeds to R2, builds daily clean Parquet editions and stretch-timing tables, and publishes live snapshots with no PostgreSQL database.", content-type = "text/markdown"}
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "alembic>=1.18.5,<2.0",

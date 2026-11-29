@@ -1595,13 +1595,6 @@ export function showAllStops(count: number, locale: Locale) {
 	return locale === 'fr' ? `Afficher les ${number} arrêts` : `Show all ${number} stops`;
 }
 
-export function gridDaysNote(days: number, locale: Locale) {
-	const count = intl.number(locale).format(days);
-	return locale === 'fr'
-		? `La grille montre les ${count} derniers jours. Les totaux couvrent toute la période.`
-		: `The grid shows the last ${count} days. The counts cover the full period.`;
-}
-
 /**
  * One sentence for an hour grid with no hour to judge, after its "Too few to judge" mark:
  * "358 stop arrivals in 7 days, and an hour needs 30."

@@ -50,7 +50,7 @@
 
 <style>
 	/* Focus ring for keyboard-reachable band links. --ring is an interactive
-	   affordance (never a data mark) — doctrine-allow: interactive. */
+	   affordance (never a data mark): doctrine-allow: interactive. */
 	.dv-share-link:focus-visible rect {
 		outline: 2px solid var(--ring);
 		outline-offset: 1px;

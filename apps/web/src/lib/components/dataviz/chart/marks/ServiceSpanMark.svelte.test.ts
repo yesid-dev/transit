@@ -3,10 +3,32 @@ import { render, waitFor, cleanup } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ServiceSpanMark from './ServiceSpanMark.svelte';
 import type { ServiceSpanSpec } from '../ChartSpec';
-import { reliabilityCopy } from '#lib/features/lines/reliability/reliability.copy.ts';
+
+const COPY = {
+	en: {
+		ariaLabel: (first: string, last: string) =>
+			`Observed service span: first report ${first}, latest report ${last}`,
+		firstTrip: 'First report',
+		lastTrip: 'Latest report',
+		firstDelay: 'Delay at first report',
+		lastDelay: 'Delay at latest report',
+		span: (value: string) => `Span ${value}`,
+		trips: (value: string) => `${value} trips`,
+	},
+	fr: {
+		ariaLabel: (first: string, last: string) =>
+			`Amplitude observée\u00a0: premier relevé ${first}, dernier relevé ${last}`,
+		firstTrip: 'Premier relevé',
+		lastTrip: 'Dernier relevé',
+		firstDelay: 'Retard au premier relevé',
+		lastDelay: 'Retard au dernier relevé',
+		span: (value: string) => `Amplitude ${value}`,
+		trips: (value: string) => `${value} trajets`,
+	},
+} as const;
 
 function example(locale: 'en' | 'fr'): ServiceSpanSpec {
-	const copy = reliabilityCopy[locale].serviceSpanTimeline;
+	const copy = COPY[locale];
 	const [firstClock, lastClock] =
 		locale === 'en'
 			? ['Jun 26, 2026, 06:00:00 GMT-4', 'Jun 27, 2026, 07:00:00 GMT-4']
@@ -85,9 +107,6 @@ describe('ServiceSpanMark elapsed first-report interval', () => {
 			expect
 				.soft(spec.lastDelayLabel)
 				.toMatch(locale === 'en' ? /latest report/ : /dernier relevé/);
-			expect
-				.soft(reliabilityCopy[locale].serviceSpanTimeline.caption)
-				.not.toMatch(/departure clock|journée de 24 h|du départ/);
 		},
 	);
 

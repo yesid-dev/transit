@@ -65,8 +65,8 @@ _Avoid_: version (an archive copy's content version)
 The compressed, write-once form of one window of one dataset, in object storage under `archive/`.
 _Avoid_: the alert archive (a published list of alerts)
 
-**Shadow build**:
-A DuckDB build written under `shadow/v1/`, never read by visitors, kept to compare with what PostgreSQL published.
+**Shadow build** (retired):
+A historical DuckDB build written under `shadow/v1/`, never read by visitors, used during the migration off the retired PostgreSQL pipeline.
 _Avoid_: shadow worker (the live path's second worker)
 
 **Hold**:
@@ -95,8 +95,8 @@ _Avoid_: archive grain, reporting grain
 The one-word answer to "how reliable is this line, stop or network over this window": reliable, patchy, unreliable, tentative or absent.
 _Avoid_: status, badge, OTP status
 
-**Accepted build**:
-One DuckDB build of one family, provider and day whose outputs were compared with the PostgreSQL path on the same inputs and found identical.
+**Accepted build** (retired):
+A historical DuckDB build of one family, provider and day verified against the retired PostgreSQL path on the same inputs.
 _Avoid_: verified copy (a proven copy of stored rows)
 
 **Tentative**:
@@ -138,7 +138,7 @@ One of the twelve sets of revision 2 rollups and published files whose engine sw
 _Avoid_: feed family, history family
 
 **Engine**:
-The query engine a build family runs on, PostgreSQL or DuckDB; the same revision gives the same bytes on either.
+The DuckDB query service (`apps/engine`) that answers historical Record questions over clean Parquet tables in local mirror storage or R2.
 
 **Feed family**:
 One kind of live data from a provider, such as vehicle positions, trip updates or alerts.
