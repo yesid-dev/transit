@@ -1147,7 +1147,8 @@ def _punctuality_query(
     by_trip = (
         not with_histogram
         and group in {"line", "departure"}
-        and not question.has_time_cut
+        and question.hour is None
+        and question.hour_range() is None
         and question.stop is None
     )
     stop_read_opts = (
@@ -1770,7 +1771,8 @@ def _service_delivered_rows(
         boundaries
         and question.group != "departure"
         and (question.day_type or question.group)
-        and not question.has_time_cut
+        and question.hour is None
+        and question.hour_range() is None
         and question.departure is None
     ):
         partition = ", route_id" if group == "line" else ""
@@ -2763,7 +2765,8 @@ def _waiting_rows(
     if (
         group in (None, "line")
         and question.group in (None, "line_stop")
-        and not question.has_time_cut
+        and question.hour is None
+        and question.hour_range() is None
         and question.departure is None
         and question.layer_hours() is None
     ):

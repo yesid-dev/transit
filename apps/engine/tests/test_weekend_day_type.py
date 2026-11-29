@@ -499,6 +499,41 @@ def test_time_band_and_hour_range_on_non_map_measures_and_rankings(tmp_path: Pat
         store, Question("service_offered", "stm", THURSDAY, FRIDAY, time_band="midday")
     )
     assert all(p["period"] == "midday" for p in offered_mid["evidence"]["periods"])
+    # time_band="all" preserves full-day service_delivered boundaries (first_trip / last_trip).
+    sd_full = ask(
+        store, Question("service_delivered", "stm", THURSDAY, FRIDAY, line="A", day_type="weekday")
+    )
+    sd_all = ask(
+        store,
+        Question(
+            "service_delivered",
+            "stm",
+            THURSDAY,
+            FRIDAY,
+            line="A",
+            day_type="weekday",
+            time_band="all",
+        ),
+    )
+    assert sd_all["state"] == "measured"
+    assert sd_all["evidence"]["measure_states"]["first_trip"] != "unknown"
+    assert sd_all["evidence"]["measure_states"]["last_trip"] != "unknown"
+    assert len(sd_all["evidence"]["boundary_departures"]) > 0
+    assert _strip_timing(sd_all) == _strip_timing(sd_full)
+    sd_morning = ask(
+        store,
+        Question(
+            "service_delivered",
+            "stm",
+            THURSDAY,
+            FRIDAY,
+            line="A",
+            day_type="weekday",
+            time_band="morning",
+        ),
+    )
+    assert sd_morning["evidence"]["measure_states"]["first_trip"] == "unknown"
+    assert sd_morning["evidence"]["measure_states"]["last_trip"] == "unknown"
     # Accessibility: morning trips are all wheelchair=1 (100%), midday are all wheelchair=2 (0%).
     acc_morning = ask(
         store, Question("accessible_trips", "stm", THURSDAY, FRIDAY, time_band="morning")
@@ -628,3 +663,159 @@ def test_crowding_supports_time_band_and_hour_range(tmp_path: Path) -> None:
     assert midday["value"]["crowding_full"] == 1.0
     assert midday["value"]["crowding_empty"] == 0.0
     assert _strip_timing(morning) == _strip_timing(custom)
+
+
+def test_scorecard_vehicle_measures_with_hour_range_and_filters(tmp_path: Path) -> None:
+    store = _build_store(
+        tmp_path,
+        9,
+        {
+            THURSDAY: (
+                Trip("t-dir0", "A", 0, "ran", None, True, (0,)),
+                Trip("t-dir1", "A", 1, "ran", None, True, (0,)),
+                Trip("t-lineB", "B", 0, "ran", None, True, (0,)),
+            )
+        },
+    )
+    # 07:00 local = 12:00 UTC (morning); 11:00 local = 16:00 UTC (midday).
+    morning_start = utc(THURSDAY, 12)
+    midday_start = utc(THURSDAY, 16)
+    positions: list[tuple[object, ...]] = []
+    for i in range(25):
+        at = morning_start + timedelta(minutes=2 * i)
+        end = at + timedelta(minutes=1)
+        # v1 on line A, dir 0, stop s1: all 6 vehicle fields populated.
+        positions.append(("v1", "t-dir0", "A", "s1", 2, 0, None, 45.5, -73.6, at, at, end, 2))
+        # v2 on line A, dir 1, stop s1: missing current_status and occupancy (4/6 fields).
+        positions.append(("v2", "t-dir1", "A", "s1", None, None, None, 45.5, -73.6, at, at, end, 2))
+        # v3 untripped on line A, stop s1: missing trip_id and occupancy (4/6 fields).
+        positions.append(("v3", None, "A", "s1", 2, None, None, 45.5, -73.6, at, at, end, 2))
+        # v4 on line B, dir 0, stop s2 in midday: all 6 vehicle fields populated.
+        mid_at = midday_start + timedelta(minutes=2 * i)
+        mid_end = mid_at + timedelta(minutes=1)
+        positions.append(
+            ("v4", "t-lineB", "B", "s2", 2, 0, None, 45.5, -73.6, mid_at, mid_at, mid_end, 2)
+        )
+    polls = [
+        (
+            "vehicle_positions",
+            morning_start + timedelta(seconds=sec),
+            morning_start + timedelta(seconds=sec),
+            "ok",
+            4,
+        )
+        for sec in range(0, 6 * 3600 + 60, 20)
+    ]
+    with store.connect() as conn:
+        _write_table(
+            conn,
+            store,
+            THURSDAY,
+            VEHICLE_POSITIONS,
+            "vehicle_id VARCHAR, trip_id VARCHAR, route_id VARCHAR, stop_id VARCHAR, "
+            "current_status INTEGER, occupancy_status INTEGER, occupancy_percentage BIGINT, "
+            "latitude DOUBLE, longitude DOUBLE, observed_at_utc TIMESTAMPTZ, "
+            "captured_at_utc TIMESTAMPTZ, last_seen_at_utc TIMESTAMPTZ, readings BIGINT",
+            positions,
+        )
+        _write_table(
+            conn,
+            store,
+            THURSDAY,
+            FEED_POLLS,
+            "feed VARCHAR, captured_at_utc TIMESTAMPTZ, feed_timestamp_utc TIMESTAMPTZ, "
+            "result VARCHAR, entity_count BIGINT",
+            polls,
+        )
+
+    for measure in ("vehicle_field_completeness", "vehicles_without_trip"):
+        for extra in (
+            {"line": "A"},
+            {"stop": "s1"},
+            {"line": "A", "direction": 0},
+            {"line": "A", "direction": 1},
+            {"line": "A", "stop": "s1", "direction": 0},
+        ):
+            band = ask(
+                store, Question(measure, "stm", THURSDAY, THURSDAY, time_band="morning", **extra)
+            )
+            hr = ask(
+                store,
+                Question(measure, "stm", THURSDAY, THURSDAY, hour_from=5, hour_to=9, **extra),
+            )
+            assert _strip_timing(band) == _strip_timing(hr), (measure, extra)
+            assert band["state"] == "measured", (measure, extra)
+
+    # Confirm numeric direction filter actually filters direction rather than hour_range bounds.
+    dir0 = ask(
+        store,
+        Question(
+            "vehicle_field_completeness",
+            "stm",
+            THURSDAY,
+            THURSDAY,
+            line="A",
+            direction=0,
+            time_band="morning",
+        ),
+    )
+    dir1 = ask(
+        store,
+        Question(
+            "vehicle_field_completeness",
+            "stm",
+            THURSDAY,
+            THURSDAY,
+            line="A",
+            direction=1,
+            time_band="morning",
+        ),
+    )
+    assert dir0["value"]["vehicle_field_completeness"] == {
+        "trip": pytest.approx(1.0),
+        "route": pytest.approx(1.0),
+        "stop": pytest.approx(1.0),
+        "current_status": pytest.approx(1.0),
+        "occupancy": pytest.approx(1.0),
+        "position": pytest.approx(1.0),
+    }
+    assert dir1["value"]["vehicle_field_completeness"] == {
+        "trip": pytest.approx(1.0),
+        "route": pytest.approx(1.0),
+        "stop": pytest.approx(1.0),
+        "current_status": pytest.approx(0.0),
+        "occupancy": pytest.approx(0.0),
+        "position": pytest.approx(1.0),
+    }
+
+    # Confirm untripped vehicle share is scoped by line, stop, direction, and time window.
+    line_a_morning = ask(
+        store,
+        Question("vehicles_without_trip", "stm", THURSDAY, THURSDAY, line="A", time_band="morning"),
+    )
+    line_a_dir0_morning = ask(
+        store,
+        Question(
+            "vehicles_without_trip",
+            "stm",
+            THURSDAY,
+            THURSDAY,
+            line="A",
+            direction=0,
+            hour_from=5,
+            hour_to=9,
+        ),
+    )
+    line_b_midday = ask(
+        store,
+        Question("vehicles_without_trip", "stm", THURSDAY, THURSDAY, line="B", time_band="midday"),
+    )
+    line_a_midday = ask(
+        store,
+        Question("vehicles_without_trip", "stm", THURSDAY, THURSDAY, line="A", time_band="midday"),
+    )
+    assert line_a_morning["value"]["vehicles_without_trip"] == pytest.approx(1 / 3)
+    assert line_a_dir0_morning["value"]["vehicles_without_trip"] == pytest.approx(0.0)
+    assert line_b_midday["value"]["vehicles_without_trip"] == pytest.approx(0.0)
+    assert line_a_midday["state"] == "unknown"
+    assert line_a_midday["value"]["vehicles_without_trip"] is None
