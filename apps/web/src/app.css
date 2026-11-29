@@ -16,8 +16,10 @@ html {
 }
 
 :root {
-	/* Keep this fallback until the design tokens provide the listing measure. */
+	/* Keep these fallbacks until @yesid/tokens provides them. */
 	--transit-measure-listing: var(--measure-listing, 46rem);
+	--transit-measure-story: var(--measure-story, 48rem);
+	--transit-detail-rail-max: var(--size-detail-rail-max, 36rem);
 	/* Table column names are words: the body font. Figures and codes stay mono in their cells. */
 	--data-table-header-font: var(--font-body);
 	--transit-early-light: #7a3f84;
@@ -39,7 +41,29 @@ html {
 	--transit-selection: color-mix(in srgb, var(--foreground) 14%, var(--background));
 }
 
-:where([data-slot='card'], [data-slot='controls-rail']) {
+/* Marketing surfaces (How we measure) restore the @yesid/tokens marketing treatment. */
+[data-family='marketing'] {
+	--page-boundary-color: var(--border-rule);
+	--border-brand: color-mix(in srgb, var(--primary) 45%, transparent);
+	--shadow-card:
+		0 0 16px color-mix(in srgb, var(--primary) 8%, transparent),
+		0 2px 8px rgba(10, 7, 4, 0.35),
+		inset 0 1px 0 var(--edge-highlight);
+}
+
+:is([data-theme='light'], .theme-light) [data-family='marketing'] {
+	--border-brand: color-mix(in srgb, var(--primary) 60%, transparent);
+	--shadow-card:
+		0 1px 2px rgba(28, 24, 19, 0.06),
+		0 4px 12px rgba(28, 24, 19, 0.08),
+		inset 0 1px 0 var(--edge-highlight);
+}
+
+:is([data-theme='light'], .theme-light) .article-body:not(.prose-dark) code:not(pre code) {
+	background: transparent;
+}
+
+:where([data-slot='card'], [data-slot='controls-rail']):not([data-family='marketing'] *) {
 	--border-brand: var(--border);
 	--shadow-card: none;
 }
@@ -277,26 +301,6 @@ body {
 	margin-inline: auto;
 }
 
-@media screen {
-	/* Paint the kit's saved choice until the article takes over the bulk sections. */
-	html[data-sections-saved] .method-content:not([data-method-ready]) .method-bulk-content {
-		transition: none;
-	}
-
-	html[data-sections-saved][data-sections-choice='collapsed']
-		.method-content:not([data-method-ready]) .method-bulk-content {
-		grid-template-rows: 0fr;
-		opacity: 0;
-		visibility: hidden;
-	}
-
-	html[data-sections-saved][data-sections-choice='expanded']
-		.method-content:not([data-method-ready]) .method-bulk-content {
-		grid-template-rows: 1fr;
-		opacity: 1;
-	}
-}
-
 .reading-detail .method-content :is(h2, h3, h4) > [data-slot='heading-permalink'] {
 	display: inline-grid;
 	place-items: center;
@@ -335,7 +339,8 @@ body {
 }
 
 @media print {
-	.reading-detail .method-content :is(h2, h3, h4) > [data-slot='heading-permalink'] {
+	.reading-detail .method-content :is(h2, h3, h4) > [data-slot='heading-permalink'],
+	.reading-detail .method-content .section-permalink-host > [data-slot='heading-permalink'] {
 		display: none;
 	}
 	/* Match the kit's :root:not([data-theme]) specificity in its device-theme rules. */
@@ -344,6 +349,7 @@ body {
 		--background: #fff;
 		--foreground: #131923;
 		--card: #fff;
+		--manifesto: #fff;
 		--muted: #e4e9f3;
 		--skeleton: #dce2ec;
 		--muted-foreground: #545e75;
@@ -361,7 +367,7 @@ body {
 		--dataviz-status-unknown: #6b6b6b;
 	}
 
-	[data-slot="app-shell"] :is([data-slot="app-frame-chrome"], [data-slot="surface-rail"], [data-slot="surface-rail-mobile"], [data-slot="record-patience"], [data-slot="page-section-boundary"], [data-slot="footer"], [data-testid="toc-pill"], button:not([aria-controls])),
+	[data-slot="app-shell"] :is([data-slot="app-frame-chrome"], [data-slot="surface-rail"], [data-slot="surface-rail-mobile"], [data-slot="record-patience"], [data-slot="page-section-boundary"], [data-slot="article-header-boundary"], [data-slot="footer"], [data-testid="toc-pill"], button:not([aria-controls])),
 	[data-slot="app-shell"] [role="dialog"] {
 		display: none !important;
 	}
@@ -376,12 +382,14 @@ body {
 	}
 
 	[data-record-disclosure] button,
-	[data-slot="record-card"] button[aria-controls] {
+	[data-slot="record-card"] button[aria-controls],
+	[data-section-trigger] {
 		min-height: 0;
 		pointer-events: none;
 	}
 	[data-record-disclosure] button svg,
-	[data-slot="record-card"] button[aria-controls] svg {
+	[data-slot="record-card"] button[aria-controls] svg,
+	[data-section-trigger] svg {
 		display: none;
 	}
 	[data-slot="app-shell"] [data-slot="collapsible-content"] {

@@ -2,20 +2,19 @@
 	import { isSettled, whenAll, type Awaitable } from '#lib/site/ready.ts';
 	import { onMount, untrack, type Snippet } from 'svelte';
 	import { afterNavigate } from '$app/navigation';
-	import { Badge } from '@yesid/ui/badge';
 	import {
 		ChevronToggle,
+		CollapsibleSection,
 		HeadingPermalink,
 		SectionIcon,
+		SectionsToggle,
+		TocNav,
 		useSectionJump,
 		type TocEntry,
 	} from '@yesid/ui/brand';
-	import { Button } from '@yesid/ui/button';
-	import { Card } from '@yesid/ui/card';
 	import * as Collapsible from '@yesid/ui/collapsible';
-	import { ArticleHeader, DetailFrame } from '@yesid/ui/layout';
+	import { ArticleHeader, DetailFrame, PageSection, PageSections } from '@yesid/ui/layout';
 	import { Separator } from '@yesid/ui/separator';
-	import { sections } from '@yesid/ui/state';
 	import { sectionsToggleCopy } from '#lib/components/shared/sectionsToggle.copy.ts';
 	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
 	import type { EngineResult, MethodEntry } from '#lib/server/engine.ts';
@@ -79,17 +78,12 @@
 	const navigation = useSectionJump(afterNavigate);
 	let activeId = $state('method-overview');
 	let reading = $state<HTMLElement>();
-	let openSections = $state<Record<string, boolean>>({});
-	let bulkOpen = $state<boolean>();
+	let openDisclosures = $state<Record<string, boolean>>({});
 	let ready = $state(false);
 	let railPaired = $state(true);
-	const bulkExpanded = $derived(bulkOpen ?? true);
 	const supportingSections = new Set(['ranking-range', 'about-transit']);
-	const isOpen = (id: string, level: number) =>
-		openSections[id] ?? (level === 2 && (bulkOpen ?? !supportingSections.has(id)));
+
 	onMount(() => {
-		const { sectionsSaved, sectionsChoice } = document.documentElement.dataset;
-		if (sectionsSaved !== undefined) bulkOpen = sectionsChoice === 'expanded';
 		ready = true;
 		const frame = reading?.closest<HTMLElement>('[data-slot="app-frame"]');
 		if (!frame) return;
@@ -100,6 +94,7 @@
 		sync();
 		return () => observer.disconnect();
 	});
+
 	type Catalogue = Awaited<typeof catalogue>;
 	let delivered = $state<{ request: Promise<Catalogue>; value: Catalogue }>();
 	const views = $derived(
@@ -116,6 +111,7 @@
 			current = false;
 		};
 	});
+
 	const toggle = $derived(sectionsToggleCopy[locale]);
 	const hasMore = $derived(Boolean(views?.extra.length));
 	const reserveMoreSlot = $derived(views === null || hasMore);
@@ -129,22 +125,21 @@
 			{ id: 'record-limits-heading', title: copy.limitsTitle },
 			{ id: 'about-transit', title: copy.about.title },
 		];
-		return raw.map((item, idx) => ({
+		return raw.map((item, index) => ({
 			...item,
-			number: idx + 1,
+			index,
+			number: index + 1,
 		}));
 	});
-	const sectionNumber = (id: string) => sectionDefs.find((item) => item.id === id)?.number;
+	const sectionIndex = (id: string) => sectionDefs.find((item) => item.id === id)?.index ?? null;
 	const visibleEntries: TocEntry[] = $derived(
-		sectionDefs
-			.filter(({ id }) => id !== 'more-methods' || hasMore)
-			.map(({ id, title: entryTitle, number }) => ({
-				id,
-				title: entryTitle,
-				level: 2,
-				badge: { kind: 'number' as const, value: number },
-				children: [],
-			})),
+		sectionDefs.map(({ id, title: entryTitle, number }) => ({
+			id,
+			title: entryTitle,
+			level: 2,
+			badge: { kind: 'number' as const, value: number },
+			children: [],
+		})),
 	);
 
 	const answerEntries = $derived(
@@ -192,18 +187,9 @@
 	function revealSection(id: string) {
 		let section = document.getElementById(id)?.closest<HTMLElement>('[data-method-disclosure]');
 		while (section && reading?.contains(section)) {
-			openSections[section.dataset.methodDisclosure!] = true;
+			openDisclosures[section.dataset.methodDisclosure!] = true;
 			section = section.parentElement?.closest<HTMLElement>('[data-method-disclosure]');
 		}
-	}
-
-	function setAll(next: boolean) {
-		bulkOpen = next;
-		openSections = Object.fromEntries(
-			Object.entries(openSections).filter(([id]) => id.endsWith('-notes')),
-		);
-		if (next) sections.expandAll();
-		else sections.collapseAll();
 	}
 
 	const jump = (id: string) => void navigation.jump(id, { beforeReveal: revealSection });
@@ -226,71 +212,68 @@
 	);
 </script>
 
-{#snippet sectionBadge(number: number)}
-	<Badge variant="number" class="method-section-badge" aria-hidden="true"
-		>{String(number).padStart(2, '0')}</Badge
-	>
-{/snippet}
-
-{#snippet heading(id: string, name: string, level: 2 | 3 | 4, number?: number)}
-	<svelte:element
-		this={`h${level}`}
-		{id}
-		aria-labelledby={id + '-title'}
-		class={[level === 2 && 'section-title', number != null && 'method-heading-numbered']}
-	>
-		{#if number != null}{@render sectionBadge(number)}{/if}
+{#snippet heading(id: string, name: string, level: 3 | 4)}
+	<svelte:element this={`h${level}`} {id} aria-labelledby={id + '-title'}>
 		<span id={id + '-title'}>{name}</span>
 		<HeadingPermalink target={id} label={permalinkLabel} />
 	</svelte:element>
 {/snippet}
 
-{#snippet foldedSection(
+{#snippet innerDisclosure(
 	id: string,
 	name: string,
 	details: Snippet,
-	level: 2 | 3 | 4,
+	level: 3 | 4,
+	defaultOpen: boolean,
 	summary?: string,
-	number?: number,
 )}
-	{@const open = isOpen(id, level)}
+	{@const open = openDisclosures[id] ?? defaultOpen}
 	<Collapsible.Root
 		data-method-disclosure={id}
-		data-method-bulk={level === 2 ? '' : undefined}
 		{open}
-		onOpenChange={(value) => (openSections[id] = value)}
+		onOpenChange={(value) => (openDisclosures[id] = value)}
 	>
 		<svelte:element
 			this={`h${level}`}
 			{id}
 			aria-labelledby={id + '-title'}
-			class={level === 2 ? 'section-title' : undefined}
+			class={level === 3 && defaultOpen ? 'method-family-title' : undefined}
 		>
-			{#if number != null}
-				<Collapsible.Trigger
-					class="method-section-trigger method-section-trigger--numbered flex min-h-11 w-full items-center gap-2.5 text-start print:min-h-0"
-					aria-describedby={summary ? id + '-summary' : undefined}
-				>
-					{@render sectionBadge(number)}
-					<span id={id + '-title'} class="min-w-0 flex-1">{name}</span>
-					<ChevronToggle {open} direction="right" class="shrink-0 print:hidden" />
-				</Collapsible.Trigger>
-			{:else}
-				<Collapsible.Trigger
-					class="method-section-trigger inline-flex min-h-11 max-w-full items-baseline gap-2 text-start print:min-h-0"
-					aria-describedby={summary ? id + '-summary' : undefined}
-				>
-					<span id={id + '-title'}>{name}</span>
-					<ChevronToggle {open} direction="right" class="shrink-0 print:hidden" />
-				</Collapsible.Trigger>
-			{/if}
+			<Collapsible.Trigger
+				class="method-section-trigger inline-flex min-h-11 max-w-full items-baseline gap-2 text-start print:min-h-0"
+				aria-describedby={summary ? id + '-summary' : undefined}
+			>
+				<span id={id + '-title'}>{name}</span>
+				<ChevronToggle {open} direction="right" class="shrink-0 print:hidden" />
+			</Collapsible.Trigger>
 			<HeadingPermalink target={id} label={permalinkLabel} />
 		</svelte:element>
 		{#if summary}<p id={id + '-summary'} class="method-section-summary">{summary}</p>{/if}
-		<Collapsible.Content class={level === 2 ? 'method-bulk-content' : undefined}>
+		<Collapsible.Content>
 			<div class="method-fold-body">{@render details()}</div>
 		</Collapsible.Content>
 	</Collapsible.Root>
+{/snippet}
+
+{#snippet sectionCard(id: string, sectionTitle: string, body: Snippet, summaryText?: string)}
+	{#snippet cardSummary()}
+		<p class="m-0">{summaryText}</p>
+	{/snippet}
+	<section class="section-block" aria-labelledby={id}>
+		<CollapsibleSection
+			title={sectionTitle}
+			index={sectionIndex(id)}
+			anchor={id}
+			permalink
+			{permalinkLabel}
+			summary={summaryText ? cardSummary : undefined}
+			open={!supportingSections.has(id)}
+			firstVisitClosed={supportingSections.has(id)}
+			textSize="inherit"
+		>
+			<div class="article-body section-body">{@render body()}</div>
+		</CollapsibleSection>
+	</section>
 {/snippet}
 
 {#snippet archiveLink()}
@@ -317,8 +300,14 @@
 						<dd>
 							{copy.sameAs}
 							{#each part.shared as owner, index (owner)}{#if index > 0},
-								{/if}<a class="method-link" href={'#' + owner}
-									>{sameAsName(byId.get(owner)!, locale)}</a
+								{/if}<a
+									class="method-link"
+									href={'#' + owner}
+									onclick={(event) => {
+										if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+										event.preventDefault();
+										jump(owner);
+									}}>{sameAsName(byId.get(owner)!, locale)}</a
 								>{/each}.
 						</dd>
 					{/if}
@@ -365,21 +354,9 @@
 					{/each}
 				</dl>
 			{/snippet}
-			{@render foldedSection(id + '-notes', copy.dataUsers, notesBody, 4)}
+			{@render innerDisclosure(id + '-notes', copy.dataUsers, notesBody, 4, false)}
 		</div>
 	{/if}
-{/snippet}
-
-{#snippet methodCard(id: string, content: Snippet, tocId?: string)}
-	<Card
-		edge="neutral"
-		textSize="inherit"
-		interactive={false}
-		data-toc={tocId}
-		class="method-section section-card px-(--method-card-inset) py-3 sm:px-6 print:border-0 print:p-0!"
-	>
-		<section aria-labelledby={id + '-title'}>{@render content()}</section>
-	</Card>
 {/snippet}
 
 {#snippet familySection(view: GroupView, byId: Map<string, MethodEntry>)}
@@ -423,11 +400,12 @@
 		)}
 	{/snippet}
 	<section class="method-family" aria-labelledby={id + '-title'}>
-		{@render foldedSection(
+		{@render innerDisclosure(
 			id,
 			name,
 			familyDetails,
-			2,
+			3,
+			true,
 			view.measures.length > 1 ? view.group.summary : undefined,
 		)}
 	</section>
@@ -453,7 +431,7 @@
 				{/each}
 			</dl>
 		{/snippet}
-		{@render foldedSection('ranking-range-notes', copy.dataUsers, rankingNotes, 3)}
+		{@render innerDisclosure('ranking-range-notes', copy.dataUsers, rankingNotes, 3, false)}
 	</div>
 {/snippet}
 
@@ -516,328 +494,260 @@
 {/snippet}
 
 {#snippet glanceCard(inFlow = false)}
-	<Card
-		edge="neutral"
-		textSize="inherit"
-		interactive={false}
-		class={[
-			'method-glance section-card reading-support gap-2.5 px-4 py-3 sm:px-5 print:border-0 print:p-0',
-			inFlow && 'method-glance--inflow px-(--method-card-inset) sm:px-6',
-		]}
-	>
-		<div class="method-rail-head">
-			<SectionIcon name="eye" class="h-4 w-4 shrink-0 text-primary" />
-			<h2 class="method-glance-title">{copy.glance.title}</h2>
-		</div>
-		<dl class="method-glance-facts" class:method-glance-facts--grid={inFlow}>
-			<div>
-				<dt>{copy.glance.onTimeLabel}</dt>
-				<dd>{copy.glance.onTimeValue}</dd>
-			</div>
-			<div>
-				<dt>{copy.glance.countedAtLabel}</dt>
-				<dd>{copy.glance.countedAtValue}</dd>
-			</div>
-			{#if glanceFloors.sampleFloor}
-				<div>
-					<dt>{copy.glance.sampleFloorLabel}</dt>
-					<dd>{glanceFloors.sampleFloor}</dd>
-				</div>
-			{/if}
-			{#if glanceFloors.rankingFloor}
-				<div>
-					<dt>{copy.glance.rankingFloorLabel}</dt>
-					<dd>{glanceFloors.rankingFloor}</dd>
-				</div>
-			{/if}
-			<div>
-				<dt>{copy.glance.missingLabel}</dt>
-				<dd>{copy.glance.missingValue}</dd>
-			</div>
-		</dl>
-		<Separator decorative />
-		<ul class="method-glance-links" class:method-glance-links--inline={inFlow} role="list">
-			<li>
-				<a
-					class="method-link inline-flex min-h-11 items-center"
-					href={localizeHref('/download', locale, city)}>{copy.downloadPage}</a
-				>
-			</li>
-			<li>
-				<a
-					class="method-link inline-flex min-h-11 items-center"
-					href={localizeHref('/status', locale, city)}>{copy.glance.dataHealth}</a
-				>
-			</li>
-			<li>
-				{#if inFlow}
-					{@render archiveLink()}
-				{:else}
-					<a
-						class="method-link inline-flex min-h-11 items-center"
-						href={localizeHref('/metrics/archive', locale, city)}>{copy.glance.previousMethod}</a
-					>
+	<div class="method-glance" data-testid={inFlow ? 'method-glance-mobile' : 'method-glance'}>
+		<CollapsibleSection title={copy.glance.title} open={true} independent textSize="inherit">
+			{#snippet icon()}
+				<SectionIcon name="eye" />
+			{/snippet}
+			<div class="reading-support method-glance-body">
+				<dl class="method-glance-facts" class:method-glance-facts--grid={inFlow}>
+					<div>
+						<dt>{copy.glance.onTimeLabel}</dt>
+						<dd>{copy.glance.onTimeValue}</dd>
+					</div>
+					<div>
+						<dt>{copy.glance.countedAtLabel}</dt>
+						<dd>{copy.glance.countedAtValue}</dd>
+					</div>
+					{#if glanceFloors.sampleFloor}
+						<div>
+							<dt>{copy.glance.sampleFloorLabel}</dt>
+							<dd>{glanceFloors.sampleFloor}</dd>
+						</div>
+					{/if}
+					{#if glanceFloors.rankingFloor}
+						<div>
+							<dt>{copy.glance.rankingFloorLabel}</dt>
+							<dd>{glanceFloors.rankingFloor}</dd>
+						</div>
+					{/if}
+					<div>
+						<dt>{copy.glance.missingLabel}</dt>
+						<dd>{copy.glance.missingValue}</dd>
+					</div>
+				</dl>
+				<Separator decorative />
+				<ul class="method-glance-links" class:method-glance-links--inline={inFlow} role="list">
+					<li>
+						<a
+							class="method-link inline-flex min-h-11 items-center"
+							href={localizeHref('/download', locale, city)}>{copy.downloadPage}</a
+						>
+					</li>
+					<li>
+						<a
+							class="method-link inline-flex min-h-11 items-center"
+							href={localizeHref('/status', locale, city)}>{copy.glance.dataHealth}</a
+						>
+					</li>
+					<li>
+						{#if inFlow}
+							{@render archiveLink()}
+						{:else}
+							<a
+								class="method-link inline-flex min-h-11 items-center"
+								href={localizeHref('/metrics/archive', locale, city)}
+								>{copy.glance.previousMethod}</a
+							>
+						{/if}
+					</li>
+				</ul>
+				{#if answerEntries.length}
+					<Separator decorative />
+					<div class="method-glance-actions">
+						{@render actions(answerEntries)}
+					</div>
 				{/if}
-			</li>
-		</ul>
-		{#if answerEntries.length}
-			<Separator decorative />
-			<div class="method-glance-actions">
-				{@render actions(answerEntries)}
 			</div>
-		{/if}
-	</Card>
+		</CollapsibleSection>
+	</div>
 {/snippet}
 
 {#snippet glanceRail()}
-	<div class="print:hidden">{@render glanceCard(false)}</div>
+	<div class="glance-column print:hidden">{@render glanceCard(false)}</div>
 {/snippet}
 
-<DetailFrame
-	class="reading-detail"
-	style="--detail-center-max: 100%; --space-page-x: min(calc(6 * var(--spacing)), 7vw)"
-	railScroll
-	right={railPaired ? glanceRail : undefined}
-	aria-labelledby="method-title"
-	measure="var(--measure-listing)"
-	rule="none"
-	bind:activeId
-	toc={{
-		entries: visibleEntries,
-		navigation,
-		onNavigate: jump,
-		openAria: contentsLabel,
-		closeAria: choose(locale, 'Close', 'Fermer'),
-		counter: false,
-	}}
->
-	{#snippet header()}
-		<div class="method-header transit-article-boundary">
-			<ArticleHeader
-				{title}
-				titleId="method-title"
-				backHref={localizeHref('/', locale, city)}
-				backLabel={choose(locale, 'Overview', 'Aperçu')}
+<div data-family="marketing">
+	<PageSections divider="hand-drawn">
+		<PageSection>
+			<DetailFrame
+				class="reading-detail"
+				rule="none"
+				measure="min(var(--transit-measure-story), (100% - 2 * var(--detail-grid-gap)) / 2)"
+				railScroll
+				right={railPaired ? glanceRail : undefined}
+				aria-labelledby="method-title"
+				bind:activeId
+				toc={{
+					entries: visibleEntries,
+					navigation,
+					onNavigate: jump,
+					openAria: contentsLabel,
+					closeAria: choose(locale, 'Close', 'Fermer'),
+					counter: false,
+					landFragments: true,
+				}}
 			>
-				{#snippet controls()}
-					<Button
-						variant="outline"
-						size="cta-sm"
-						wrap
-						class="min-h-11 print:hidden"
-						title={bulkExpanded ? toggle.collapseTitle : toggle.expandTitle}
-						onclick={() => setAll(!bulkExpanded)}
-					>
-						{bulkExpanded ? toggle.collapse : toggle.expand}
-					</Button>
+				{#snippet header()}
+					<div class="method-header">
+						<ArticleHeader
+							{title}
+							titleId="method-title"
+							backHref={localizeHref('/', locale, city)}
+							backLabel={choose(locale, 'Overview', 'Aperçu')}
+							accent="var(--primary)"
+						>
+							{#snippet controls()}
+								<SectionsToggle copy={toggle} activeEffect="none" class="print:hidden" />
+							{/snippet}
+						</ArticleHeader>
+					</div>
 				{/snippet}
-			</ArticleHeader>
-		</div>
-	{/snippet}
 
-	{#snippet left()}
-		<Card
-			edge="neutral"
-			textSize="inherit"
-			interactive={false}
-			class="method-contents px-4 py-4 sm:px-5 print:hidden"
-		>
-			<nav class="method-contents-nav print:hidden" aria-label={contentsLabel}>
-				<div class="method-rail-head">
-					<SectionIcon name="toc" class="h-4 w-4 shrink-0 text-primary" />
-					<p class="method-contents-title">{contentsLabel}</p>
-				</div>
-				<ul role="list" class="method-contents-list">
-					{#each sectionDefs as entry (entry.id)}
-						<li>
-							{#if entry.id === 'more-methods' && !hasMore}
-								<span class="method-contents-link invisible" aria-hidden="true">
-									{@render sectionBadge(entry.number)}
-									<span class="method-contents-label">{entry.title}</span>
-								</span>
+				{#snippet left()}
+					<div class="toc-column print:hidden">
+						<TocNav
+							entries={visibleEntries}
+							{activeId}
+							{navigation}
+							onNavigate={jump}
+							heading={contentsLabel}
+							counter={false}
+						/>
+						<div class="toc-archive-stack">
+							<CollapsibleSection
+								title={copy.glance.previousMethod}
+								open={true}
+								independent
+								collapsible={false}
+								textSize="inherit"
+							>
+								{#snippet icon()}
+									<SectionIcon name="list" class="h-4 w-4 shrink-0 text-primary" />
+								{/snippet}
+								<div class="reading-support">
+									<p class="method-archive">{@render archiveLink()}</p>
+								</div>
+							</CollapsibleSection>
+						</div>
+					</div>
+				{/snippet}
+
+				<div
+					class="sections-column method-content"
+					data-method-ready={ready ? '' : undefined}
+					bind:this={reading}
+				>
+					<div
+						class={railPaired
+							? 'section-block lg:hidden print:hidden'
+							: 'section-block print:hidden'}
+					>
+						{@render glanceCard(true)}
+					</div>
+
+					{#snippet overviewBody()}
+						<p class="method-lede">{copy.intro}</p>
+						{#each copy.overview.paragraphs as paragraph (paragraph)}
+							<p>{paragraph}</p>
+						{/each}
+					{/snippet}
+					{@render sectionCard('method-overview', copy.overview.title, overviewBody)}
+
+					{#snippet registryBody()}
+						{#await catalogue}
+							{#key catalog}<RecordPending
+									shape={{ shape: 'tiles', count: 16 }}
+									{locale}
+									answer={catalog}
+								/>{/key}
+						{:then { result }}
+							{#if result.kind === 'busy'}<RecordPending {locale} busy />
+							{:else if result.kind !== 'answer'}
+								<RecordAnswer
+									value={null}
+									sentence={recordConnection[result.kind][locale]}
+									{locale}
+								/>
 							{:else}
-								<a
-									class="method-link method-contents-link"
-									href={'#' + entry.id}
-									aria-current={activeId === entry.id ? 'location' : undefined}
-									onclick={(event) => {
-										if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-										event.preventDefault();
-										jump(entry.id);
-									}}
-								>
-									{@render sectionBadge(entry.number)}
-									<span class="method-contents-label">{entry.title}</span>
-								</a>
+								{#if result.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
+								{#if !result.answer.length}
+									<p>
+										{choose(
+											locale,
+											'No measures are listed yet.',
+											'Aucune mesure n’est encore répertoriée.',
+										)}
+									</p>
+								{:else}
+									<p>
+										{copy.files}
+										<a class="method-link" href={localizeHref('/download', locale, city)}
+											>{copy.downloadPage}</a
+										>.
+									</p>
+									{#if views}
+										{#each allViews.slice(0, views.groups.length) as view (view.group.id)}
+											<div class="method-family-item">
+												<Separator decorative class="my-2 print:hidden" />
+												{@render familySection(view, byId)}
+											</div>
+										{/each}
+									{/if}
+								{/if}
 							{/if}
-						</li>
-					{/each}
-				</ul>
-			</nav>
-			<Separator decorative />
-			<p class="method-archive">{@render archiveLink()}</p>
-		</Card>
-	{/snippet}
+						{/await}
+					{/snippet}
+					{@render sectionCard('method-heading', copy.heading, registryBody)}
 
-	<div
-		class="method-content article-body"
-		data-method-ready={ready ? '' : undefined}
-		bind:this={reading}
-	>
-		{#snippet overviewBody()}
-			<p class="method-lede">{copy.intro}</p>
-			{#each copy.overview.paragraphs as paragraph (paragraph)}
-				<p>{paragraph}</p>
-			{/each}
-		{/snippet}
-		{#snippet overviewCard()}
-			{@render foldedSection(
-				'method-overview',
-				copy.overview.title,
-				overviewBody,
-				2,
-				undefined,
-				sectionNumber('method-overview'),
-			)}
-		{/snippet}
-		{@render methodCard('method-overview', overviewCard, 'method-overview')}
-
-		<div class={railPaired ? 'lg:hidden print:hidden' : 'print:hidden'}>
-			{@render glanceCard(true)}
-		</div>
-
-		{#snippet registry()}
-			{@render heading('method-heading', copy.heading, 2, sectionNumber('method-heading'))}
-			{#await catalogue}
-				{#key catalog}<RecordPending
-						shape={{ shape: 'tiles', count: 16 }}
-						{locale}
-						answer={catalog}
-					/>{/key}
-			{:then { result }}
-				{#if result.kind === 'busy'}<RecordPending {locale} busy />
-				{:else if result.kind !== 'answer'}
-					<RecordAnswer value={null} sentence={recordConnection[result.kind][locale]} {locale} />
-				{:else}
-					{#if result.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
-					{#if !result.answer.length}
-						<p>
-							{choose(
-								locale,
-								'No measures are listed yet.',
-								'Aucune mesure n’est encore répertoriée.',
-							)}
-						</p>
-					{:else}
-						<p>
-							{copy.files}
-							<a class="method-link" href={localizeHref('/download', locale, city)}
-								>{copy.downloadPage}</a
-							>.
-						</p>
-						{#if views}
-							{#each allViews.slice(0, views.groups.length) as view (view.group.id)}
+					{#if views && views.extra.length}
+						{#snippet moreMethodsBody()}
+							{#each allViews.slice(views.groups.length) as view, index (view.group.id)}
 								<div class="method-family-item">
-									<Separator decorative class="my-2 print:hidden" />
+									{#if index > 0}<Separator decorative class="my-2 print:hidden" />{/if}
 									{@render familySection(view, byId)}
 								</div>
 							{/each}
-						{/if}
+						{/snippet}
+						{@render sectionCard('more-methods', copy.more, moreMethodsBody)}
 					{/if}
-				{/if}
-			{/await}
-		{/snippet}
-		{@render methodCard('method-heading', registry, 'method-heading')}
 
-		{#if views && views.extra.length}
-			{#snippet moreMethodsCard()}
-				{@render heading('more-methods', copy.more, 2, sectionNumber('more-methods'))}
-				{#each allViews.slice(views.groups.length) as view, index (view.group.id)}
-					<div class="method-family-item">
-						{#if index > 0}<Separator decorative class="my-2 print:hidden" />{/if}
-						{@render familySection(view, byId)}
-					</div>
-				{/each}
-			{/snippet}
-			{@render methodCard('more-methods', moreMethodsCard, 'more-methods')}
-		{/if}
+					{@render sectionCard('ranking-range', copy.range.title, rankingRange)}
 
-		{#snippet range()}
-			{@render foldedSection(
-				'ranking-range',
-				copy.range.title,
-				rankingRange,
-				2,
-				undefined,
-				sectionNumber('ranking-range'),
-			)}
-		{/snippet}
-		{@render methodCard('ranking-range', range, 'ranking-range')}
+					{#snippet statesBody()}
+						<dl class="method-parts">
+							{#each methodReferenceStates as state (state)}
+								<div>
+									<dt><StateMark {state} {locale} /></dt>
+									<dd>{copy.states[state]}</dd>
+								</div>
+							{/each}
+						</dl>
+						<p>{copy.unknown}</p>
+						<p>{copy.statesNote}</p>
+					{/snippet}
+					{@render sectionCard('reading-states', copy.statesTitle, statesBody)}
 
-		{#snippet statesBody()}
-			<dl class="method-parts">
-				{#each methodReferenceStates as state (state)}
-					<div>
-						<dt><StateMark {state} {locale} /></dt>
-						<dd>{copy.states[state]}</dd>
-					</div>
-				{/each}
-			</dl>
-			<p>{copy.unknown}</p>
-			<p>{copy.statesNote}</p>
-		{/snippet}
-		{#snippet states()}
-			{@render foldedSection(
-				'reading-states',
-				copy.statesTitle,
-				statesBody,
-				2,
-				undefined,
-				sectionNumber('reading-states'),
-			)}
-		{/snippet}
-		{@render methodCard('reading-states', states, 'reading-states')}
+					{#snippet limitsBody()}
+						<ul class="method-limits list-outside list-disc ps-5">
+							{#each copy.recordLimits as line (line)}<li>{line}</li>{/each}
+						</ul>
+					{/snippet}
+					{@render sectionCard('record-limits-heading', copy.limitsTitle, limitsBody)}
 
-		{#snippet limitsBody()}
-			<ul class="method-limits list-outside list-disc ps-5">
-				{#each copy.recordLimits as line (line)}<li>{line}</li>{/each}
-			</ul>
-		{/snippet}
-		{#snippet limits()}
-			{@render foldedSection(
-				'record-limits-heading',
-				copy.limitsTitle,
-				limitsBody,
-				2,
-				undefined,
-				sectionNumber('record-limits-heading'),
-			)}
-		{/snippet}
-		{@render methodCard('record-limits-heading', limits, 'record-limits-heading')}
+					{@render sectionCard('about-transit', copy.about.title, aboutTransit, copy.about.summary)}
 
-		{#snippet about()}
-			{@render foldedSection(
-				'about-transit',
-				copy.about.title,
-				aboutTransit,
-				2,
-				copy.about.summary,
-				sectionNumber('about-transit'),
-			)}
-		{/snippet}
-		{@render methodCard('about-transit', about, 'about-transit')}
-
-		<p class="site-print-citation hidden print:block">
-			{choose(locale, 'Source: Transit.', 'Source\u00a0: Transit.')}
-			{url.href}
-		</p>
-	</div>
-</DetailFrame>
+					<p class="site-print-citation hidden print:block">
+						{choose(locale, 'Source: Transit.', 'Source\u00a0: Transit.')}
+						{url.href}
+					</p>
+				</div>
+			</DetailFrame>
+		</PageSection>
+	</PageSections>
+</div>
 
 <style>
-	.method-header {
-		--article-title-size: clamp(1.75rem, 4vw, 2.5rem);
-	}
 	@media (--desktop-min) {
 		/* The server clearance covers the nav pill. AppFrame also reserves its trailing gap. */
 		:global(html:not([data-hydrated])) .method-header {
@@ -848,129 +758,118 @@
 		}
 	}
 
-	.method-content.article-body {
-		--method-card-inset: min(calc(4 * var(--spacing)), 4vw);
-		container-type: inline-size;
-		display: grid;
-		gap: calc(2 * var(--spacing));
-		inline-size: 100%;
-		max-width: var(--measure-listing);
-		margin-inline: auto;
+	.sections-column {
+		position: relative;
 		min-inline-size: 0;
 	}
-	.method-rail-head {
-		display: flex;
-		align-items: center;
-		gap: calc(2 * var(--spacing));
+
+	.section-block {
+		container-type: inline-size;
+		margin-block-end: var(--space-card-gap);
 	}
-	.method-glance-title,
-	.method-contents-title {
+
+	.toc-column,
+	.glance-column {
+		max-inline-size: var(--transit-detail-rail-max);
+		padding-block-end: var(--space-card-gap);
+	}
+
+	.toc-archive-stack {
+		margin-block-start: var(--space-card-gap);
+	}
+
+	.method-archive {
 		margin: 0;
-		font-size: var(--text-subheading);
-		font-weight: 600;
+		font-size: var(--text-small);
 	}
-	.method-heading-numbered {
-		display: flex;
-		align-items: center;
-		gap: calc(2.5 * var(--spacing));
+
+	/* Keep section permalinks at full tap size without overlapping the badge or chevron. */
+	.sections-column :global(.section-permalink-host > .section-header) {
+		padding-inline-end: calc(var(--size-tap-min) + calc(2 * var(--spacing)));
 	}
-	.method-content :global(.method-section-badge),
-	.method-contents :global(.method-section-badge) {
-		font-size: var(--text-micro);
-		flex-shrink: 0;
+
+	.sections-column :global(.section-permalink-host > a[data-slot='heading-permalink']) {
+		inset-inline: auto 0;
+		width: var(--size-tap-min);
+		min-inline-size: var(--size-tap-min);
+		min-block-size: var(--size-tap-min);
 	}
-	/* Enlarged text on a phone: move the number badge above the heading so titles take full width. */
+
+	.sections-column :global(.section-permalink-host > a[data-slot='heading-permalink']::after) {
+		width: 100%;
+	}
+
+	/* Enlarged text on a phone: narrow the card inset and stack the badge above the title. */
 	@container (inline-size < 16rem) {
-		.method-content :global(h2:has(> [data-slot='heading-permalink']) > .method-section-trigger) {
-			flex: 1 0 100%;
+		.section-block :global([data-slot='card'].section-card) {
+			--collapsible-pad-x: 0.5rem;
 		}
-		.method-heading-numbered {
-			flex-wrap: wrap;
-			row-gap: calc(1 * var(--spacing));
-		}
-		.method-heading-numbered > span[id$='-title'] {
-			flex-basis: 100%;
-		}
-		.method-content :global(.method-section-trigger--numbered) {
+
+		.section-block :global(.section-permalink-host > .section-header) {
 			display: grid;
 			grid-template-columns: auto minmax(0, 1fr);
 			row-gap: calc(1 * var(--spacing));
+			padding-inline-end: var(--collapsible-pad-x);
 		}
-		.method-content :global(.method-section-trigger--numbered > .method-section-badge) {
+
+		.section-block :global(.section-permalink-host > .section-header > [data-slot='badge']) {
 			grid-area: 1 / 1;
+			justify-self: start;
 		}
-		.method-content :global(.method-section-trigger--numbered > svg) {
+
+		.section-block :global(.section-permalink-host > .section-header > .chevron) {
 			grid-area: 1 / 2;
 			justify-self: end;
+			margin-inline-end: var(--size-tap-min);
 		}
-		.method-content :global(.method-section-trigger--numbered > span[id$='-title']) {
+
+		.section-block :global(.section-permalink-host > .section-header > .section-title-group) {
 			grid-area: 2 / 1 / 3 / -1;
 		}
-	}
-	.method-section-summary {
-		margin-block: calc(1.5 * var(--spacing)) 0;
-	}
-	.method-contents-list {
-		display: grid;
-		gap: calc(0.5 * var(--spacing));
-		margin-block: calc(2 * var(--spacing)) 0;
-		padding: 0;
-		list-style: none;
-	}
-	.method-contents-link {
-		display: flex;
-		align-items: center;
-		gap: calc(2 * var(--spacing));
-		min-block-size: var(--size-tap-min);
-		text-decoration: none;
-	}
-	.method-contents-label {
-		min-inline-size: 0;
-		text-decoration: underline;
-	}
-	.method-contents-nav,
-	.method-archive {
-		--reading-prose-size: var(--text-body);
-		font-size: var(--text-small);
-	}
-	.method-archive {
-		margin: 0;
-	}
-	.method-contents-nav {
-		display: none;
-	}
-	@media (--desktop-min) {
-		.method-contents-nav {
-			display: block;
+
+		.section-block :global(.section-permalink-host > a[data-slot='heading-permalink']) {
+			inset-block: 0 auto;
+			min-block-size: var(--size-tap-min);
 		}
 	}
+
+	.method-glance-body {
+		display: grid;
+		gap: calc(2.5 * var(--spacing));
+	}
+
 	.method-glance-facts {
 		display: grid;
 		gap: calc(1.5 * var(--spacing));
 		margin: 0;
 		font-size: var(--text-small);
 	}
+
 	.method-glance-facts--grid {
 		grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
 		gap: calc(1.5 * var(--spacing)) calc(3 * var(--spacing));
 	}
+
 	.method-glance-facts > div {
 		display: grid;
 		gap: calc(0.25 * var(--spacing));
 		align-content: start;
 	}
+
 	.method-glance-facts dt {
 		font-size: var(--text-caption);
 		color: var(--muted-foreground);
 		font-weight: 600;
 		line-height: 1.3;
 	}
+
 	.method-glance-facts dd {
 		margin: 0;
 		color: var(--foreground);
 		font-weight: 500;
 		line-height: 1.35;
 	}
+
 	.method-glance-links {
 		display: grid;
 		margin: 0;
@@ -978,42 +877,59 @@
 		list-style: none;
 		font-size: var(--text-small);
 	}
+
 	.method-glance-links--inline {
 		display: flex;
 		flex-wrap: wrap;
 		column-gap: calc(4 * var(--spacing));
 	}
+
 	.method-glance-actions {
 		min-inline-size: 0;
 	}
+
 	.method-glance-actions > :global([role='group']) {
 		inline-size: 100%;
 	}
+
+	.section-body > p + p,
+	.method-fold-body > p + p {
+		margin-block-start: calc(2 * var(--spacing));
+	}
+
 	.method-family-item {
 		margin-block-start: calc(1.5 * var(--spacing));
 	}
-	.method-family :global(.section-title) {
+
+	.method-family :global(.method-family-title) {
+		margin-block: 0;
 		font-size: var(--text-subheading);
 	}
+
+	.method-section-summary {
+		margin-block: calc(1.5 * var(--spacing)) 0;
+	}
+
 	.method-fold-body,
 	.method-shared,
 	.method-notes-section {
 		margin-block-start: calc(1.5 * var(--spacing));
 	}
-	.method-fold-body > p + p {
-		margin-block-start: calc(2 * var(--spacing));
-	}
+
 	.method-content .method-notes-section :global(h3),
 	.method-content .method-notes-section :global(h4) {
 		margin-block: 0;
 	}
+
 	.method-fold-body > .method-measure:first-child > h3 {
 		margin-block-start: 0;
 	}
+
 	.method-content .method-measure > h3 {
 		font-size: var(--reading-prose-size);
 		margin-block: calc(2 * var(--spacing)) calc(1 * var(--spacing));
 	}
+
 	.method-parts,
 	.method-notes,
 	.method-limits {
@@ -1021,26 +937,24 @@
 		gap: calc(2 * var(--spacing));
 		margin-block: calc(1.5 * var(--spacing)) 0;
 	}
+
 	dt {
 		font-weight: 600;
 	}
+
 	.method-link {
 		color: var(--primary);
 		text-decoration: underline;
 	}
-	.method-link[aria-current='location'] {
-		font-weight: 700;
-	}
+
 	.site-print-citation {
 		--reading-prose-size: var(--text-small);
 		margin-block-start: var(--space-card-gap);
 	}
+
 	@media print {
 		.method-header {
 			--manifesto: var(--background);
-		}
-		.method-contents-nav {
-			display: none;
 		}
 	}
 </style>

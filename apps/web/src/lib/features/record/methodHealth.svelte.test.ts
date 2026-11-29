@@ -306,11 +306,11 @@ it('describes article families and keeps the measures at their existing anchors'
 	const family = document
 		.getElementById('family-vehicles')!
 		.closest<HTMLElement>('[data-method-disclosure]')!;
-	const more = document.getElementById('more-methods')!.closest('.method-section');
+	const more = document.getElementById('more-methods')!.closest('[data-slot="card"].section-card');
 	expect(more).not.toBeNull();
 	expect(more).not.toHaveAttribute('data-record-group');
 	expect(more).not.toHaveAttribute('data-interactive');
-	expect(family.closest('.method-section')).toBe(more);
+	expect(family.closest('[data-slot="card"].section-card')).toBe(more);
 	for (const card of document.querySelectorAll('[data-slot="card"]')) {
 		expect(card).not.toHaveAttribute('data-interactive');
 		expect(card).not.toHaveAttribute('data-record-group');
@@ -335,6 +335,7 @@ it('renders an honest empty catalog', async () => {
 		catalog: Promise.resolve<EngineResult<MethodEntry[]>>({ kind: 'answer', answer: [] }),
 	});
 	expect(await screen.findByText('No measures are listed yet.')).toBeVisible();
+	expect(screen.queryByRole('button', { name: /More measures/ })).toBeNull();
 	expect(screen.queryByRole('link', { name: 'More measures' })).toBeNull();
 });
 

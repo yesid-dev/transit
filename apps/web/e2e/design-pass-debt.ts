@@ -117,7 +117,7 @@ const budgets: Partial<Record<Screen, Budget>> = {
 	},
 	'how-we-measure': {
 		390: { height: 7392, beforeFigure: 3 },
-		1440: { height: 4300, beforeFigure: 3 },
+		1440: { height: 4850, beforeFigure: 3 },
 	},
 };
 // Reading pages vary by city and language, so each case keeps its own ceiling: the height

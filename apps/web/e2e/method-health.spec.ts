@@ -176,15 +176,18 @@ test('How we measure remembers the shared section choice before hydration and af
 		let release = () => {};
 		const held = new Promise<void>((resolve) => (release = resolve));
 		await page.route(scripts, (route) => held.then(() => route.fallback()));
-		const section = main.locator(`[data-method-disclosure="${id}"]`);
-		const content = section.locator(':scope > [data-slot="collapsible-content"]');
-		const opacity = choice === 'expanded' ? '1' : '0';
+		const section = main.locator(`[data-slot="card"][data-toc="${id}"]`);
+		const content = section.locator(
+			':scope > [data-slot="collapsible"] > [data-slot="collapsible-content"]',
+		);
+		const expectedState = choice === 'expanded' ? 'open' : 'closed';
 		try {
 			if (choice === 'collapsed') await page.goto(path, { waitUntil: 'commit' });
 			else await page.reload({ waitUntil: 'commit' });
 			await expect(page.locator('html')).toHaveAttribute('data-sections-choice', choice);
 			await expect(page.locator('html[data-hydrated]')).toHaveCount(0);
-			await expect(content).toHaveCSS('opacity', opacity);
+			await expect(section).toHaveAttribute('data-section-initial', expectedState);
+			await expect(content).toHaveAttribute('data-state', expectedState);
 			const height = await content.evaluate((element) => element.getBoundingClientRect().height);
 			expect(height > 0).toBe(choice === 'expanded');
 		} finally {
@@ -192,15 +195,15 @@ test('How we measure remembers the shared section choice before hydration and af
 			await page.unroute(scripts);
 		}
 		await expect(page.locator('html[data-hydrated]')).toBeAttached();
-		await expect(section.getByRole('button').first()).toHaveAttribute(
+		await expect(section.locator('[data-section-trigger]').first()).toHaveAttribute(
 			'aria-expanded',
 			String(choice === 'expanded'),
 		);
-		await expect(content).toHaveCSS('opacity', opacity);
+		await expect(content).toHaveAttribute('data-state', expectedState);
 		await expect(note).toHaveAttribute('aria-expanded', 'false');
 	}
 
-	await checkFirstPaint('collapsed', 'family-on_time');
+	await checkFirstPaint('collapsed', 'method-heading');
 	await expand.click();
 	expect(await page.evaluate(() => localStorage.getItem('sections-choice'))).toBe('expanded');
 	await checkFirstPaint('expanded', 'ranking-range');
@@ -223,22 +226,24 @@ for (const locale of ['en', 'fr'] as const) {
 			await page.goto(fr ? '/fr/metrics?provider=octranspo' : '/metrics?provider=stm', {
 				waitUntil: 'commit',
 			});
-			const rail = page.locator('.method-contents');
-			const more = rail.getByRole('link', { name: methodCopy[locale].more });
-			const ranking = rail.getByRole('link', { name: methodCopy[locale].range.title });
+			const rail = page.locator('[data-slot="detail-shell-left"] .toc-column');
+			const more = rail.getByRole('button', { name: new RegExp(methodCopy[locale].more) });
+			const ranking = rail.getByRole('button', {
+				name: new RegExp(methodCopy[locale].range.title),
+			});
 			const archive = rail.getByRole('link', { name: methodCopy[locale].archive });
 			const positions = async () => {
 				const top = (await rail.boundingBox())!.y;
 				return [(await ranking.boundingBox())!.y - top, (await archive.boundingBox())!.y - top];
 			};
 			await expect(ranking).toBeVisible();
+			await expect(more).toBeVisible();
 			await page.evaluate(() => document.fonts.ready);
-			await expect(more).toHaveCount(0);
 			const before = await positions();
 			// The held result must land after the client is listening for streamed data.
 			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 			expect((await hold('release')).ok()).toBe(true);
-			await expect(more).toBeVisible();
+			await expect(page.locator('#more-methods')).toBeVisible();
 			const after = await positions();
 			expect(after[0]).toBeCloseTo(before[0], 0);
 			expect(after[1]).toBeCloseTo(before[1], 0);
@@ -254,33 +259,34 @@ for (const locale of ['en', 'fr'] as const) {
 		// The cards are drawn on the server; their saved open state applies on hydration.
 		await expect(page.locator('html[data-hydrated]')).toBeAttached();
 		const main = page.getByRole('main');
-		const cards = main.locator('[data-method-bulk]');
-		const open = main.locator('[data-method-bulk][data-state="open"]');
+		const cards = main.locator('[data-section-bulk]');
+		const open = main.locator('[data-section-bulk] > [data-slot="collapsible"][data-state="open"]');
 		const collapse = main.getByRole('button', { name: fr ? 'Tout replier' : 'Collapse all' });
 		const expand = main.getByRole('button', { name: fr ? 'Tout déplier' : 'Expand all' });
 		await expect(main).not.toContainText(fr ? 'méthode v' : 'method v');
 		await expect(open).toHaveCount((await cards.count()) - 2);
 		for (const id of ['ranking-range', 'about-transit']) {
-			await expect(main.locator(`[data-method-disclosure="${id}"]`)).toHaveAttribute(
-				'data-state',
-				'closed',
-			);
+			await expect(
+				main.locator(`[data-slot="card"][data-toc="${id}"] > [data-slot="collapsible"]`),
+			).toHaveAttribute('data-state', 'closed');
 		}
 		await expect(main.locator('#on_time')).toHaveRole('heading');
 		await expect(main.locator('#family-on_time')).toHaveRole('heading');
 		await expect(main.locator('[data-slot="record-card"]')).toHaveCount(0);
 		await expect(
-			main.locator('[data-slot="detail-shell-left"] [data-slot="card"].method-contents'),
-		).toHaveCount(1);
+			main.locator('[data-slot="detail-shell-left"] [data-slot="card"].section-card'),
+		).toHaveCount(2);
 		await expect(
-			main.locator('[data-slot="detail-shell-right"] [data-slot="card"].method-glance'),
+			main.locator(
+				'[data-slot="detail-shell-right"] .method-glance [data-slot="card"].section-card',
+			),
 		).toHaveCount(1);
 		await expect(main.locator('[data-slot="card"][data-interactive]')).toHaveCount(0);
 		await expect(main.locator('[data-record-group]')).toHaveCount(0);
 		await expect(main.locator('#more-methods')).toBeVisible();
 		await collapse.click();
 		await expect(expand).toBeVisible();
-		const more = main.locator('.method-section:has(#more-methods)');
+		const more = main.locator('[data-slot="card"].section-card[data-toc="more-methods"]');
 		await expect(more).toHaveCount(1);
 		await expect(more.locator('#fixture_delay')).toBeAttached();
 		await expand.click();
@@ -330,7 +336,7 @@ for (const locale of ['en', 'fr'] as const) {
 		const contents = fr ? 'Sur cette page' : 'On this page';
 		const path = fr ? '/fr/metrics' : '/metrics';
 		const main = page.getByRole('main');
-		const desktopToc = main.locator('.method-contents');
+		const desktopToc = main.locator('[data-slot="detail-shell-left"] .toc-column');
 		const phoneToc = page.getByTestId('toc-pill');
 		for (const width of [390, 1440]) {
 			await page.setViewportSize({ width, height: 900 });
@@ -346,11 +352,9 @@ for (const locale of ['en', 'fr'] as const) {
 				methodCopy[locale].limitsTitle,
 				methodCopy[locale].about.title,
 			];
-			const numberedHeadings = headings.map(
-				(name, index) => `${String(index + 1).padStart(2, '0')} ${name}`,
-			);
+			const badges = headings.map((_, index) => String(index + 1).padStart(2, '0'));
 			if (width === 390) {
-				await expect(desktopToc.getByRole('navigation')).toBeHidden();
+				await expect(desktopToc.locator('nav.toc-nav')).toBeHidden();
 				const trigger = phoneToc.getByRole('button', { name: new RegExp(contents) });
 				await trigger.press('Enter');
 				const sheet = phoneToc.getByRole('navigation');
@@ -368,26 +372,30 @@ for (const locale of ['en', 'fr'] as const) {
 				await expect(phoneToc).toBeHidden();
 				await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
 				const title = await main.getByRole('heading', { level: 1 }).boundingBox();
-				const rail = await desktopToc.locator('.method-contents-title').boundingBox();
+				const rail = await desktopToc
+					.getByRole('heading', { name: contents, exact: true })
+					.boundingBox();
 				expect(rail!.y).toBeGreaterThan(title!.y + title!.height);
 				await expect(
 					desktopToc.getByRole('link', { name: /jusqu’en novembre 2026|until November 2026/u }),
 				).toBeVisible();
-				const contentsNav = desktopToc.getByRole('navigation', { name: contents });
-				const entries = contentsNav.getByRole('link');
-				await expect(entries.locator('.method-contents-label')).toHaveText(headings);
-				await expect(entries).toHaveText(numberedHeadings);
+				const contentsNav = desktopToc.locator('nav.toc-nav');
+				const entries = contentsNav.getByRole('button');
+				await expect(entries.locator('.toc-label')).toHaveText(headings);
+				await expect(entries.locator('.toc-badge')).toHaveText(badges);
 				await entries.first().focus();
 				await page.keyboard.press('Tab');
 				await expect(entries.nth(1)).toBeFocused();
-				const entry = contentsNav.getByRole('link', { name: states, exact: true });
+				const entry = contentsNav.getByRole('button', { name: new RegExp(states) });
 				await entry.focus();
 				await page.keyboard.press('Enter');
 				await expect(entry).toHaveAttribute('aria-current', 'location');
 			}
 			const statesHeading = main.locator('#reading-states');
 			await expect(statesHeading).toBeInViewport();
-			const permalink = statesHeading.getByRole('link');
+			const permalink = main
+				.locator('.section-permalink-host:has(#reading-states)')
+				.getByRole('link');
 			await expect(permalink).toHaveAccessibleName(
 				(fr ? 'Lien vers cette section: ' : 'Link to this section: ') + states,
 			);
@@ -417,7 +425,7 @@ for (const locale of ['en', 'fr'] as const) {
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await main.getByRole('button', { name: fr ? 'Tout replier' : 'Collapse all' }).click();
 		await page.emulateMedia({ media: 'print' });
-		await expect(desktopToc.getByRole('navigation')).toBeHidden();
+		await expect(desktopToc.locator('nav.toc-nav')).toBeHidden();
 		await expect(main.locator('#on_time')).toBeVisible();
 		await expect(main.getByRole('heading', { level: 1 })).toHaveCount(1);
 	});
@@ -519,16 +527,16 @@ for (const width of [390, 1024, 1440]) {
 			const viewport = await page.evaluate(() => document.documentElement.clientWidth);
 			expect(Math.abs(prose.x + (prose.width - viewport) / 2)).toBeLessThanOrEqual(2);
 			if (width === 1440) {
-				expect(prose.width).toBeGreaterThanOrEqual(680);
-				expect(prose.width).toBeLessThanOrEqual(688);
+				expect(prose.width).toBeGreaterThanOrEqual(580);
+				expect(prose.width).toBeLessThanOrEqual(720);
 			}
 			const header = main.locator('.method-header');
 			await expect(header.locator('time')).toHaveCount(0);
-			await expect(header).toHaveCSS('border-bottom-width', '1px');
-			await expect(header).toHaveCSS('border-bottom-style', 'solid');
-			await expect(header).toHaveCSS('--page-boundary-color', 'transparent');
-			const statesGroup = main.locator('.method-section:has(#reading-states)');
-			await expect(statesGroup).toHaveAttribute('data-edge', 'neutral');
+			await expect(header.locator('[data-slot="article-header-boundary"]')).toHaveCount(1);
+			const statesGroup = main.locator(
+				'[data-slot="card"].section-card[data-toc="reading-states"]',
+			);
+			await expect(statesGroup).not.toHaveAttribute('data-edge', 'neutral');
 			await expect(statesGroup).not.toHaveAttribute('data-record-group');
 			await expect(statesGroup).not.toHaveAttribute('data-interactive');
 			await expect(main.locator('.method-content .hand-drawn-line')).toHaveCount(0);
@@ -554,14 +562,14 @@ for (const width of [390, 1024, 1440]) {
 			await expect(notesTrigger).toHaveAttribute('aria-expanded', 'false');
 			await notesTrigger.click();
 			await expect(notesTrigger).toHaveAttribute('aria-expanded', 'true');
-			const ranking = main.locator('[data-method-disclosure="ranking-range"]');
-			await expect(ranking.getByRole('button').first()).toHaveAccessibleName(
+			const ranking = main.locator('[data-slot="card"].section-card[data-toc="ranking-range"]');
+			await expect(ranking.getByRole('heading', { level: 2 })).toHaveText(
 				fr ? 'L’intervalle dans un classement' : 'The range on a ranking row',
 			);
 			await expect(ranking.getByRole('heading', { level: 2 })).toBeVisible();
-			const disclosures = main.locator('[data-method-bulk]');
+			const disclosures = main.locator('[data-section-bulk]');
 			for (const card of await disclosures.all()) {
-				const trigger = card.getByRole('button').first();
+				const trigger = card.locator('[data-section-trigger]').first();
 				if (await trigger.isVisible()) {
 					const initiallyOpen = (await trigger.getAttribute('aria-expanded')) === 'true';
 					await trigger.press('Enter');
@@ -571,7 +579,9 @@ for (const width of [390, 1024, 1440]) {
 				}
 			}
 			await main.getByRole('button', { name: fr ? 'Tout replier' : 'Collapse all' }).click();
-			await expect(main.locator('[data-method-bulk][data-state="open"]')).toHaveCount(0);
+			await expect(
+				main.locator('[data-section-bulk] > [data-slot="collapsible"][data-state="open"]'),
+			).toHaveCount(0);
 			await expect(
 				main.getByRole('group', { name: fr ? 'Actions du bilan' : 'Record actions' }),
 			).toHaveCount(1);

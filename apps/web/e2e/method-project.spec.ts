@@ -66,7 +66,7 @@ for (const locale of ['en', 'fr'] as const) {
 
 			// Center numbered badges match 01..07.
 			const centerBadges = main.locator(
-				'[data-slot="detail-shell-center"] .method-section .method-section-badge',
+				'[data-slot="detail-shell-center"] .section-block [data-slot="badge"]',
 			);
 			await expect(centerBadges).toHaveText(['01', '02', '03', '04', '05', '06', '07']);
 
@@ -76,8 +76,12 @@ for (const locale of ['en', 'fr'] as const) {
 				.filter({ visible: true });
 			await expect(visibleGlanceHeadings).toHaveCount(1);
 
+			const inlineGlance = main.locator(
+				'[data-slot="detail-shell-center"] .method-glance [data-slot="card"].section-card',
+			);
+			const firstCard = width >= 1280 ? opening : inlineGlance;
 			const band = (await header.boundingBox())!;
-			const card = (await opening.boundingBox())!;
+			const card = (await firstCard.boundingBox())!;
 			measurements.push({
 				width,
 				height,
@@ -89,10 +93,15 @@ for (const locale of ['en', 'fr'] as const) {
 			expect(card.y - band.y - band.height, `${width}px opening card gap`).toBeGreaterThan(0);
 			expect(card.y - band.y - band.height, `${width}px opening card gap`).toBeLessThanOrEqual(44);
 			if (width >= 1280) {
-				const leftCard = main.locator('[data-slot="detail-shell-left"] [data-slot="card"]');
-				const rightCard = main.locator('[data-slot="detail-shell-right"] [data-slot="card"]');
-				await expect(leftCard).toBeVisible();
-				await expect(leftCard.locator('.method-section-badge')).toHaveText([
+				const leftCards = main.locator(
+					'[data-slot="detail-shell-left"] [data-slot="card"].section-card',
+				);
+				const rightCard = main.locator(
+					'[data-slot="detail-shell-right"] .method-glance [data-slot="card"].section-card',
+				);
+				await expect(leftCards).toHaveCount(2);
+				await expect(leftCards.first()).toBeVisible();
+				await expect(leftCards.first().locator('.toc-badge')).toHaveText([
 					'01',
 					'02',
 					'03',
@@ -114,9 +123,6 @@ for (const locale of ['en', 'fr'] as const) {
 				).toBeVisible();
 			} else {
 				await expect(page.getByTestId('toc-pill')).toBeVisible();
-				const inlineGlance = main.locator(
-					'[data-slot="detail-shell-center"] [data-slot="card"].method-glance',
-				);
 				await expect(inlineGlance).toBeVisible();
 				await expect(inlineGlance).toContainText(copy.glance.onTimeValue);
 			}
