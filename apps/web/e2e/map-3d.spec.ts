@@ -87,6 +87,10 @@ for (const provider of ['stm', 'octranspo']) {
 					await openMapLegend(page);
 				}
 				const legend = page.locator('[data-map-legend]:visible');
+				await expect(legend.locator('.good-to-bad-ramp')).toHaveCSS(
+					'background-image',
+					/linear-gradient\(.*in oklab/u,
+				);
 				await expect(legend.locator('[data-corridor-height-note]')).toContainText(
 					fr ? 'plus le temps perdu est grand' : 'show more time lost',
 				);

@@ -43,6 +43,9 @@
 	<ChartDetails label={props.label} {readings} targets="tbody td">
 		<HourGrid {...props} />
 	</ChartDetails>
+	{#if props.scale.steps.length}
+		<div class="good-to-bad-ramp mt-1" aria-hidden="true"></div>
+	{/if}
 	{#if scrollCue && scrolls}
 		<p class="mt-2 text-small text-muted-foreground" data-slot="grid-scroll-cue">{scrollCue}</p>
 	{/if}

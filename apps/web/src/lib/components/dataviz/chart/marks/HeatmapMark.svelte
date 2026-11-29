@@ -173,6 +173,7 @@
 	</ScrollFrame>
 
 	{#if tierLabels.length}
+		<div class="good-to-bad-ramp mt-2" aria-hidden="true"></div>
 		<ul
 			class="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-small"
 			role="list"

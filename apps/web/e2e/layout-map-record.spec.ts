@@ -72,6 +72,10 @@ for (const provider of ['stm', 'octranspo']) {
 		if (page.viewportSize()!.width < 1024) await openMapLegend(page);
 		const legend = page.locator('[data-map-legend]:visible');
 		await expect(legend).toBeVisible();
+		await expect(legend.locator('.good-to-bad-ramp')).toHaveCSS(
+			'background-image',
+			/linear-gradient\(.*in oklab/u,
+		);
 		await expect(legend.getByText('Straight between stops', { exact: true })).toHaveCount(0);
 	});
 }

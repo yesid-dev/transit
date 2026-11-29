@@ -16,6 +16,21 @@ it.each([
 	else expect(text).not.toMatch(/Rail|horaire seulement/);
 	expect(text).toMatch(locale === 'fr' ? /Sélection/ : /Selected/);
 	expect(text).toContain(locale === 'fr' ? 'En avance (violet)' : 'Early (violet)');
+	const names =
+		locale === 'fr'
+			? ['En avance (violet)', 'À l’heure', 'En retard', 'Retard inconnu']
+			: ['Early (violet)', 'On time', 'Late', 'Delay unknown'];
+	const tokens = ['early', 'on-time', 'late', 'unknown'];
+	for (const [index, name] of names.entries()) {
+		const row = Array.from(container.querySelectorAll('li')).find((item) =>
+			item.textContent?.trim().startsWith(name),
+		);
+		expect(row?.querySelector('svg')).toHaveAttribute(
+			'style',
+			expect.stringContaining(`--dataviz-status-${tokens[index]}`),
+		);
+	}
+	expect(container.querySelector('.good-to-bad-ramp')).toBeNull();
 });
 
 it.each(['en', 'fr'] as const)(
@@ -42,6 +57,8 @@ it.each(['en', 'fr'] as const)(
 
 		const all = render(MapFrameLegend, { props });
 		expect(all.container.querySelector('[data-record-cap-legend-note]')).toBeNull();
+		expect(all.container.querySelector('.good-to-bad-ramp')).toHaveAttribute('aria-hidden', 'true');
+		expect(all.container.querySelectorAll('[data-record-step]')).toHaveLength(5);
 		expect(all.container.textContent).toContain(fr ? 'Trop peu pour juger' : 'Too few to judge');
 	},
 );

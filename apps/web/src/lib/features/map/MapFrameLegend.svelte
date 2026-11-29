@@ -309,6 +309,9 @@
 			{collapsible}
 			persistKey={collapsible ? 'transit:map-legend-open' : undefined}
 		/>
+		{#if open && recordScale}
+			<div class="good-to-bad-ramp mt-1" aria-hidden="true"></div>
+		{/if}
 		{#if open && layer === 'corridors' && threeD}
 			<p class="mt-2 text-muted-foreground" data-corridor-height-note>
 				{tr(

@@ -12,6 +12,9 @@ export const recordCorridorWidths = {
 	detail: [2, 3, 4, 5.5, 7],
 } as const;
 
+/** Keep shaded corridor sides readable against the dark basemap. */
+export const recordCorridorSideShade = 0.8;
+
 export const recordUnmeasuredLine = {
 	width: 2,
 	dashes: [

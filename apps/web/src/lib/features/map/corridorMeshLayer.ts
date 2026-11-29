@@ -1,6 +1,7 @@
 import type { CustomLayerInterface, Map as MapLibreMap } from 'maplibre-gl';
 import type { CorridorProfile } from './recordExtrusions';
 import { RECORD_CORRIDOR_BLEND_ZOOM, RECORD_DETAIL_MIN_ZOOM } from './recordMap';
+import { recordCorridorSideShade } from './recordMarkSizes';
 
 const layerId = 'record-map-corridor-mesh';
 const stride = 7;
@@ -29,7 +30,7 @@ const fragmentSource = `#version 300 es
 	void main() {
 		if (visible <= 0.0) discard;
 		vec3 normal = normalize(cross(dFdx(surface), dFdy(surface)));
-		fragment = vec4(pigment * (0.72 + 0.28 * abs(normal.z)), 1.0);
+		fragment = vec4(pigment * mix(${recordCorridorSideShade}, 1.0, abs(normal.z)), 1.0);
 	}`;
 
 interface DrawData {
