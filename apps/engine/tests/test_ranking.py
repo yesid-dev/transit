@@ -2,6 +2,7 @@ import asyncio
 import csv
 import json
 from collections import Counter, defaultdict
+from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -10,7 +11,8 @@ from urllib.parse import urlencode
 import pytest
 from test_engine import FRIDAY, THURSDAY, Trip, _build_store, http
 
-from transit_engine.measures import Question, ask, methods
+from transit_engine.clean_manifest import STOP_EVENTS
+from transit_engine.measures import EntityKind, Question, ReadWindow, ask, methods
 from transit_engine.ranking import Ranking, rank, wilson_interval
 from transit_engine.server import Engine
 from transit_engine.store import Store
@@ -164,6 +166,52 @@ def test_ranked_stop_and_departure_keep_registry_cuts(
         "upper": top["value"] + 7,
         "method": "histogram_half_bin",
     }
+
+
+@pytest.mark.parametrize("kind", ["line", "departure"])
+def test_percentile_ranking_pools_bins_and_evidence_across_week_batches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: EntityKind,
+) -> None:
+    start = THURSDAY + timedelta(days=4)
+    end = start + timedelta(days=9)
+    store = _build_store(tmp_path, 9, {
+        start + timedelta(days=offset): (
+            *_service("A", 4, (300,) * 8 if offset < 4 else (-61, -60, 0, 30, 60, 90, 300, 301)),
+            *_service("B", 4, (15,) * 8 if offset in {0, 1, 7, 8} else (None,) * 8),
+        )
+        for offset in range(10) if offset != 6
+    })
+    ranking = Ranking(Question("median_delay", "stm", start, end), kind)
+    batches = ReadWindow.batches
+
+    def unbatched(window: ReadWindow, *, days: int | None = None) -> Iterator[dict[str, list[str]]]:
+        return batches(window)
+
+    with monkeypatch.context() as original:
+        original.setattr(ReadWindow, "batches", unbatched)
+        expected = rank(store, ranking)
+
+    sizes = []
+
+    def tracked(window: ReadWindow, *, days: int | None = None) -> Iterator[dict[str, list[str]]]:
+        for batch in batches(window, days=days):
+            sizes.append(len(batch[STOP_EVENTS]))
+            yield batch
+
+    monkeypatch.setattr(ReadWindow, "batches", tracked)
+    answer = rank(store, ranking)
+    assert sizes == [7, 2]
+    del answer["evidence"]["query_ms"], expected["evidence"]["query_ms"]
+    assert answer == expected
+    assert answer["evidence"]["days_not_measured"] == [str(start + timedelta(days=6))]
+    assert answer["ranked_count"] == (1 if kind == "line" else 4)
+    assert {row["reason"] for row in answer["excluded"]} == {"too_few_to_judge"}
+    if kind == "line":
+        assert answer["rows"][0]["counts"]["observed_trips"] == 36
+        assert answer["excluded"][0]["counts"]["observed_trips"] == 16
+    else:
+        assert {row["counts"]["observed_service_dates"] for row in answer["rows"]} == {9}
+        assert {row["counts"]["observed_service_dates"] for row in answer["excluded"]} == {4}
 
 
 def test_delivery_values_and_boundary_use_registry(tmp_path: Path) -> None:
