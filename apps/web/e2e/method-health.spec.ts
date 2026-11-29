@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { methodCopy } from '../src/lib/features/record/methodCatalog.copy.ts';
+import type { DataHealthAnswer } from '../src/lib/server/engine.ts';
 import { csvText } from '../src/tests/csv';
 import { doubleText, textDefects } from './layout-helpers';
 import { installHealthCapture } from './capture-fixture';
@@ -8,6 +9,144 @@ import { installHealthCapture } from './capture-fixture';
 test.beforeEach(({ browserName }, info) => {
 	test.skip(browserName !== 'chromium' || info.project.name !== 'desktop');
 });
+
+function dateInView(column: Locator) {
+	return column.evaluate((cell) => {
+		const scroller = cell.closest('[role="region"]')!;
+		const rowHeader = scroller.querySelector('tbody th')!.getBoundingClientRect();
+		const bounds = scroller.getBoundingClientRect();
+		const date = cell.getBoundingClientRect();
+		return date.left >= rowHeader.right - 1 && date.right <= bounds.right + 1;
+	});
+}
+
+for (const locale of ['en', 'fr'] as const) {
+	for (const width of [390, 1440]) {
+		test(`Data health reaches every record day in ${locale} at ${width}px`, async ({
+			page,
+			request,
+		}) => {
+			const title = locale === 'fr' ? 'Jours dans le bilan' : 'Days in the record';
+			const labels: Record<string, string> =
+				locale === 'fr'
+					? {
+							present: 'Présent',
+							missing: 'Manquant',
+							no_schedule_edition: 'Non mesuré (Aucune édition de l’horaire)',
+						}
+					: {
+							present: 'Present',
+							missing: 'Missing',
+							no_schedule_edition: 'Not measured (No schedule edition)',
+						};
+			const calendar = new Intl.DateTimeFormat(locale === 'fr' ? 'fr-CA' : 'en-CA', {
+				day: 'numeric',
+				month: 'short',
+				timeZone: 'UTC',
+			});
+			const dateLabel = (date: string) => {
+				const parts = calendar.formatToParts(new Date(date));
+				return `${parts.find(({ type }) => type === 'day')!.value} ${parts.find(({ type }) => type === 'month')!.value}`;
+			};
+			const dataOrigin = `http://127.0.0.1:${process.env.TRANSIT_E2E_DATA_PORT ?? '4318'}`;
+			await page.setViewportSize({ width, height: 900 });
+			for (const [from, to, count] of [
+				['2026-10-26', '2026-11-22', 28],
+				['2026-10-13', '2026-11-27', 46],
+			] as const) {
+				const response = await request.get(
+					`${dataOrigin}/v2/stm/data-health?from=${from}&to=${to}`,
+				);
+				expect(response.ok()).toBe(true);
+				const { days } = (await response.json()) as DataHealthAnswer;
+				expect(days).toHaveLength(count);
+				await page.goto(
+					`${locale === 'fr' ? '/fr' : ''}/status?provider=stm&frameMode=record&recordFrom=${from}&recordTo=${to}`,
+				);
+				await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+				const grid = page.locator('#days-in-record');
+				const scroll = grid.getByRole('region', { name: title });
+				await expect(scroll).toHaveAttribute('tabindex', '0');
+				const table = scroll.getByRole('table', { name: title });
+				const dates = table.getByRole('columnheader');
+				await expect(dates).toHaveText(days.map(({ service_date }) => dateLabel(service_date)));
+				const kinds = Object.keys(days[0].tables);
+				await expect(table.getByRole('rowheader')).toHaveCount(kinds.length);
+				await expect(
+					table.getByRole('rowheader', {
+						name: locale === 'fr' ? 'Passages aux arrêts' : 'Stop arrivals',
+					}),
+				).toHaveCount(1);
+				expect(
+					await table
+						.locator('tbody tr')
+						.evaluateAll((rows) =>
+							rows.map((row) =>
+								Array.from(row.querySelectorAll('td'), (cell) => cell.getAttribute('aria-label')),
+							),
+						),
+				).toEqual(
+					kinds.map((kind) =>
+						days.map(({ tables, reason }) => {
+							const { status } = tables[kind];
+							return labels[status === 'not_measured' ? (reason ?? '') : status];
+						}),
+					),
+				);
+				if (count === 46) {
+					await expect(
+						table.getByRole('cell', {
+							name: labels.no_schedule_edition,
+						}),
+					).toHaveCount(3 * kinds.length);
+				} else {
+					await expect(
+						table.getByRole('cell', {
+							name: labels.missing,
+							exact: true,
+						}),
+					).toHaveCount(1);
+				}
+
+				const chart = grid.locator('[data-chart-details]');
+				await expect.poll(() => dateInView(dates.last())).toBe(true);
+				await chart.press('Home');
+				await expect.poll(() => dateInView(dates.first())).toBe(true);
+				await expect
+					.poll(() => scroll.evaluate((element) => element.scrollLeft))
+					.toBeLessThanOrEqual(1);
+				if (count === 46) {
+					const repeated = table.getByRole('columnheader', {
+						name: dateLabel('2026-11-13'),
+						exact: true,
+					});
+					await expect(repeated).toHaveCount(1);
+					const distance = await repeated.evaluate((column) => {
+						const label = column.closest('table')!.querySelector('tbody th')!;
+						return column.getBoundingClientRect().left - label.getBoundingClientRect().right - 8;
+					});
+					await scroll.hover();
+					await page.mouse.wheel(distance, 0);
+					await expect.poll(() => dateInView(repeated)).toBe(true);
+				}
+				await chart.press('End');
+				await expect.poll(() => dateInView(dates.last())).toBe(true);
+				await expect
+					.poll(() =>
+						scroll.evaluate(
+							(element) => element.scrollWidth - element.clientWidth - element.scrollLeft,
+						),
+					)
+					.toBeLessThanOrEqual(1);
+				expect(
+					await page.evaluate(
+						() => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+					),
+				).toBe(0);
+			}
+		});
+	}
+}
 
 test('How we measure remembers the shared section choice before hydration and after reload', async ({
 	page,

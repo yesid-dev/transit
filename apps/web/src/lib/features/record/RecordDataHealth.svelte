@@ -7,7 +7,7 @@
 	import { goodToBadStep } from '#lib/components/dataviz/goodToBadScale.ts';
 	import type { HourGridCell } from '@yesid/ui/chart';
 	import { DashboardGrid } from '@yesid/ui/layout';
-	import { intl, localizeHref, type Locale } from '#lib/i18n/index.ts';
+	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
 	import type {
 		DataHealthAnswer,
 		EngineResult,
@@ -24,9 +24,9 @@
 	import {
 		countedUnit,
 		citeDates,
+		compactServiceDay,
 		dateRange,
 		frenchAgency,
-		gridDaysNote,
 		longDate,
 		methodEvidence,
 		officialAlertsLabel,
@@ -65,7 +65,6 @@
 	import RecordCard from './RecordCard.svelte';
 	import RecordDataTable, { type RecordTableRow } from './RecordDataTable.svelte';
 	import RecordEvidenceLine from './RecordEvidenceLine.svelte';
-	import PhoneSwitch from './PhoneSwitch.svelte';
 	import RecordPending from './RecordPending.svelte';
 	import ScreenTitle from './ScreenTitle.svelte';
 	import StateMark from './StateMark.svelte';
@@ -227,9 +226,11 @@
 		);
 	}
 
-	function grid(answer: DataHealthAnswer, count: number) {
-		const days = answer.days.slice(-count);
+	function grid(answer: DataHealthAnswer) {
+		const days = answer.days;
 		const tables = tablesFor(answer);
+		const formatDay =
+			answer.from.slice(0, 4) === answer.to.slice(0, 4) ? compactServiceDay : recordDate;
 		const cellState = (date: (typeof days)[number], id: string) => {
 			const status = date.tables[id]?.status ?? 'unknown';
 			return id === 'alerts' && status === 'not_tracked' && !alerts.tracked
@@ -242,11 +243,10 @@
 			'not_measured',
 			...days.flatMap((day) => tables.map((id) => cellState(day, id))),
 		]);
-		const day = intl.dateTime(locale, { day: 'numeric', timeZone: 'UTC' });
 		return {
 			columns: days.map(({ service_date }) => ({
 				id: service_date,
-				label: day.format(new Date(service_date)),
+				label: formatDay(service_date, locale),
 			})),
 			rows: tables.map((id) => ({
 				id,
@@ -263,8 +263,6 @@
 					};
 				}),
 			})),
-			from: days[0]?.service_date,
-			to: days.at(-1)?.service_date,
 			states: (
 				[
 					'present',
@@ -657,22 +655,31 @@
 							<RecordPending {locale} shape={daysShape} answer={record.health} />
 						{:then result}
 							{#if result.kind === 'answer'}
-								{@const display = grid(result.answer, 14)}
-								{#snippet dayGrid(count: number)}
-									{@const shown = grid(result.answer, count)}
-									<div class="good-to-bad-grid">
+								{@const display = grid(result.answer)}
+								{#if display.columns.length && display.rows.length}
+									<p class="mb-3">{daysSummary(result.answer)}</p>
+									<!-- Keep keyboard jumps clear of the sticky label and the table's edge spacing. -->
+									<div
+										class={[
+											'good-to-bad-grid',
+											'[&_[role=region]]:[scroll-padding-inline:calc(var(--scroll-fade-start-offset)_+_var(--spacing))_var(--spacing)]',
+											'[&_thead_th]:px-1',
+											'[&_thead_td]:sticky [&_thead_td]:start-0 [&_thead_td]:z-[1] [&_thead_td]:bg-[var(--surface-2)]',
+										]}
+									>
 										<GoodToBadHourGrid
 											label={titles.days}
+											initialScroll="end"
 											scrollCue={t(
 												'Scroll sideways to see all days.',
 												'Faites défiler de côté pour voir tous les jours.',
 											)}
-											columns={shown.columns}
-											rows={shown.rows}
+											columns={display.columns}
+											rows={display.rows}
 											scale={{ label: '', steps: [] }}
 											stateLabels={{ few: '', none: '', unmeasured: '' }}
-											readings={shown.rows.flatMap((row) =>
-												shown.columns.map(({ id }, index) => ({
+											readings={display.rows.flatMap((row) =>
+												display.columns.map(({ id }, index) => ({
 													key: row.id + '/' + id,
 													heading: recordDate(id, locale),
 													rows: [{ label: row.label, value: row.cells[index].name }],
@@ -684,7 +691,7 @@
 											role="list"
 											aria-label={t('Day states', 'États des jours')}
 										>
-											{#each shown.states as state (state)}
+											{#each display.states as state (state)}
 												{@const level = marks[state].level}
 												{@const swatch = level === null ? undefined : goodToBadStep(level)}
 												<li class="flex items-start gap-2">
@@ -703,18 +710,6 @@
 											{/each}
 										</ul>
 									</div>
-									{#if result.answer.days.length > shown.columns.length}
-										<p class="mt-3 text-small text-muted-foreground">
-											{gridDaysNote(shown.columns.length, locale)}
-										</p>
-									{/if}
-								{/snippet}
-								{#snippet wideGrid()}{@render dayGrid(14)}{/snippet}
-								{#snippet narrowGrid()}{@render dayGrid(7)}{/snippet}
-								{#if display.from && display.to && display.rows.length}
-									<p class="mb-3">{daysSummary(result.answer)}</p>
-									<!-- A phone shows the last 7 days, so the most recent day is always in view. -->
-									<PhoneSwitch wide={wideGrid} narrow={narrowGrid} />
 								{:else}<StateMark state="not_measured" {locale} />{/if}
 								{#if result.lastGood}<p class="mt-2">{lastGoodNote[locale]}</p>{/if}
 							{:else}{@render unavailable(result)}{/if}

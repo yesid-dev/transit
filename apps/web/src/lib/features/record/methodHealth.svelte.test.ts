@@ -13,8 +13,8 @@ import health from '../../../../e2e/clean-table-health.json';
 import catalog from '../../../../e2e/method-catalog.json';
 import MethodCatalog from './MethodCatalog.svelte';
 import RecordDataHealth from './RecordDataHealth.svelte';
+import { recordDate } from '#lib/site/presenter.ts';
 import { recordState } from './recordStates';
-import { observePhoneSwitch } from './__fixtures__/observePhoneSwitch.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -368,7 +368,6 @@ it.each([
 });
 
 it('renders absent readings and both not-measured reasons while methods can fail independently', async () => {
-	observePhoneSwitch(640);
 	const url = new URL('https://transit1.yesid.dev/status');
 	const answer = health as DataHealthAnswer;
 	let finish!: (result: EngineResult<DataHealthAnswer>) => void;
@@ -416,7 +415,6 @@ it.each([
 	['en', '/status', 'Not measured (Transit could not read the archived timetable)'],
 	['fr', '/fr/status', 'Non mesuré (Transit n’a pas pu lire l’horaire archivé)'],
 ] as const)('renders the unreadable schedule archive reason in %s', async (locale, path, label) => {
-	observePhoneSwitch(640);
 	const answer: DataHealthAnswer = {
 		city: health.city,
 		...period,
@@ -446,6 +444,56 @@ it.each([
 	const readings = within(table).getAllByRole('cell', { name: label });
 	expect(readings).toHaveLength(1);
 	for (const reading of readings) expect(reading).toBeVisible();
+});
+
+it('keeps all 400 dates and distinguishes the same date in different years', async () => {
+	const fixture = health as DataHealthAnswer;
+	const kinds = [
+		'stop_events',
+		'trip_days',
+		'scheduled_stop_times',
+		'vehicle_positions',
+		'feed_polls',
+		'alerts',
+		'prediction_samples',
+		'segment_runs',
+	];
+	const days = Array.from({ length: 400 }, (_, index) => {
+		const sample = fixture.days[index % fixture.days.length];
+		return {
+			...sample,
+			service_date: new Date(Date.UTC(2026, 9, 13 + index)).toISOString().slice(0, 10),
+			tables: Object.fromEntries(
+				kinds.map((kind) => [kind, sample.tables[kind] ?? sample.tables.stop_events]),
+			),
+		};
+	});
+	const dates = { from: days[0].service_date, to: days.at(-1)!.service_date };
+	render(RecordDataHealth, {
+		locale: 'en',
+		url: new URL('https://transit1.yesid.dev/status'),
+		record: {
+			...agencyWaiting(),
+			city: fixture.city,
+			period: dates,
+			health: { kind: 'answer', answer: { ...fixture, ...dates, days } },
+			methods: { kind: 'answer', answer: [] },
+		},
+	});
+	const rendered = await screen.findByRole('table', { name: 'Days in the record' });
+	const table = within(rendered);
+	expect(table.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(
+		days.map(({ service_date }) => recordDate(service_date, 'en')),
+	);
+	expect(table.getAllByRole('rowheader')).toHaveLength(kinds.length);
+	expect(rendered.querySelectorAll('tbody td[aria-label]')).toHaveLength(
+		days.length * kinds.length,
+	);
+	const stops = within(table.getByRole('rowheader', { name: 'Stop arrivals' }).closest('tr')!);
+	expect(stops.getAllByRole('cell')).toHaveLength(days.length);
+	expect(stops.getAllByRole('cell').at(-1)).toHaveAccessibleName(
+		'Not measured (No schedule edition)',
+	);
 });
 
 it.each([

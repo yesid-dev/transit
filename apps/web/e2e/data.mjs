@@ -856,7 +856,7 @@ const server = createServer((request, response) => {
 			'alerts',
 			'feed_polls',
 		];
-		const healthDays =
+		let healthDays =
 			from === '2026-10-26'
 				? Array.from({ length: 28 }, (_, index) => {
 						const date = new Date(Date.parse(from) + index * 86_400_000).toISOString().slice(0, 10);
@@ -881,12 +881,36 @@ const server = createServer((request, response) => {
 						};
 					})
 				: cleanTableHealth.days;
+		const cutoverRange = health[1] === 'stm' && from === '2026-10-13' && to === '2026-11-27';
+		if (cutoverRange) {
+			// Match the observed date and state pattern in the public answer for the cutover range.
+			const cutoverTables = [
+				'stop_events',
+				'trip_days',
+				'scheduled_stop_times',
+				'vehicle_positions',
+				'feed_polls',
+				'alerts',
+				'prediction_samples',
+				'segment_runs',
+			];
+			healthDays = Array.from({ length: 46 }, (_, index) => {
+				const status = index < 3 ? 'not_measured' : 'present';
+				return {
+					service_date: new Date(Date.parse(from) + index * 86_400_000).toISOString().slice(0, 10),
+					status,
+					...(index < 3 ? { reason: 'no_schedule_edition' } : {}),
+					cleaning_version: '12',
+					tables: Object.fromEntries(cutoverTables.map((table) => [table, { status }])),
+				};
+			});
+		}
 		response.writeHead(200, { 'content-type': 'application/json' });
 		sendFixtureResponse(response, activeTestHold(request), () =>
 			response.end(
 				JSON.stringify({
 					...cleanTableHealth,
-					...(from === '2026-10-26' ? { cleaning_version: '12' } : {}),
+					...(from === '2026-10-26' || cutoverRange ? { cleaning_version: '12' } : {}),
 					city: health[1],
 					from,
 					to,
