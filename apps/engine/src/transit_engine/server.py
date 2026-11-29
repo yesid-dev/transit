@@ -45,7 +45,7 @@ from transit_engine.measures import (
 from transit_engine.partials import PartialResults
 from transit_engine.ranking import DEFAULT_LIMIT, Ranking, rank, ranking_csv
 from transit_engine.search import schedule_index, search_index
-from transit_engine.series import SeriesGroup
+from transit_engine.series import VALID_DAY_TYPES, SeriesGroup
 from transit_engine.store import Store, env_int
 from transit_engine.stretches import AnswerCache, stretch_stamp
 
@@ -198,8 +198,8 @@ def _question(
         if key in params and not re.fullmatch(pattern, params[key]):
             raise ValueError(f"invalid {key}")
     day_type = params.get("day_type")
-    if day_type is not None and day_type not in {"weekday", "saturday", "sunday"}:
-        raise ValueError("day_type must be weekday, saturday or sunday")
+    if day_type is not None and day_type not in VALID_DAY_TYPES:
+        raise ValueError("day_type must be weekday, weekend, saturday or sunday")
     departure = params.get("departure")
     if departure is not None and not re.fullmatch(r"[0-9]{2,6}:[0-5][0-9]:[0-5][0-9]", departure):
         raise ValueError("departure must be a GTFS service time (HH:MM:SS)")

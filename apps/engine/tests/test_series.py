@@ -533,3 +533,123 @@ def test_line_series_rejects_unsupported_cuts(store: Store, suffix: str) -> None
     base = urlencode({"city": "stm", "from": THURSDAY, "to": THURSDAY})
     status, _, _ = asyncio.run(http(app, "/measure", base + "&" + suffix))
     assert status == 400
+
+
+def _add_timepoint_column(
+    store: Store,
+    day: date,
+    version: int,
+    table: str,
+    values_by_stop: dict[str, int | None],
+) -> None:
+    import hashlib
+
+    import duckdb
+
+    directory = Path(store.root) / "stm" / str(day) / f"v{version}"
+    target = directory / table
+    cases = " ".join(
+        f"WHEN stop_id = '{stop}' THEN {'NULL::INTEGER' if value is None else str(value)}"
+        for stop, value in values_by_stop.items()
+    )
+    with duckdb.connect() as conn:
+        temp = directory / f"{table}.tmp"
+        if table == "scheduled_stop_times.parquet":
+            # Mirror every scheduled stop from stop_events so stop_sequence and stop_id align.
+            conn.execute(
+                f"""
+                COPY (
+                    SELECT provider, service_date, cleaning_version, trip_id,
+                        stop_id, stop_sequence,
+                        CASE {cases} ELSE NULL::INTEGER END AS timepoint
+                    FROM read_parquet(?, hive_partitioning = false)
+                ) TO ? (FORMAT PARQUET)
+                """,
+                [str(directory / "stop_events.parquet"), str(temp)],
+            )
+        else:
+            conn.execute(
+                f"""
+                COPY (
+                    SELECT *, CASE {cases} ELSE NULL::INTEGER END AS timepoint
+                    FROM read_parquet(?, hive_partitioning = false)
+                ) TO ? (FORMAT PARQUET)
+                """,
+                [str(target), str(temp)],
+            )
+    temp.replace(target)
+    marker = directory / "manifest.json"
+    manifest = json.loads(marker.read_text(encoding="utf-8"))
+    payload = target.read_bytes()
+    manifest["files"][table]["sha256"] = hashlib.sha256(payload).hexdigest()
+    manifest["files"][table]["byte_size"] = len(payload)
+    marker.write_text(json.dumps(manifest), encoding="utf-8")
+
+
+@pytest.mark.parametrize("cleaning_version", [8, 9])
+@pytest.mark.parametrize("table", ["stop_events.parquet", "scheduled_stop_times.parquet"])
+def test_stop_series_exposes_timepoint_when_mixed_and_none_when_uniform_or_absent(
+    tmp_path: Path, cleaning_version: int, table: str
+) -> None:
+    trips = tuple(
+        Trip(
+            f"t-{i}",
+            "A",
+            0,
+            "ran",
+            None,
+            True,
+            (0, 30, 60, 90),
+            stop_ids=("s-start", "s-mid-approx", "s-mid-tp", "s-end"),
+            offset_minutes=i,
+        )
+        for i in range(10)
+    )
+    store = _build_store(tmp_path / "absent", cleaning_version, {THURSDAY: trips})
+    # Without a timepoint column, cells remain backward compatible and report timepoint: None.
+    absent = query(store, start=THURSDAY, end=THURSDAY, line="A", group="stop")
+    assert [cell["key"] for cell in absent["cells"]] == [
+        {"direction": 0, "stop_sequence": 1, "stop": "s-start"},
+        {"direction": 0, "stop_sequence": 2, "stop": "s-mid-approx"},
+        {"direction": 0, "stop_sequence": 3, "stop": "s-mid-tp"},
+        {"direction": 0, "stop_sequence": 4, "stop": "s-end"},
+    ]
+    assert [cell["evidence"]["timepoint"] for cell in absent["cells"]] == [None, None, None, None]
+
+    # Mixed timepoints (0 and 1, with terminal NULL) flag genuine timing points and terminals.
+    mixed_store = _build_store(tmp_path / "mixed", cleaning_version, {THURSDAY: trips})
+    _add_timepoint_column(
+        mixed_store,
+        THURSDAY,
+        cleaning_version,
+        table,
+        {"s-start": None, "s-mid-approx": 0, "s-mid-tp": 1, "s-end": 1},
+    )
+    mixed = query(mixed_store, start=THURSDAY, end=THURSDAY, line="A", group="stop")
+    assert [cell["evidence"]["timepoint"] for cell in mixed["cells"]] == [True, False, True, True]
+    # Single-day single-departure stop order preserves the same timepoint distinction.
+    dep = query(
+        mixed_store,
+        start=THURSDAY,
+        end=THURSDAY,
+        line="A",
+        direction=0,
+        departure="07:00:00",
+        group="stop",
+    )
+    assert [cell["evidence"]["timepoint"] for cell in dep["cells"]] == [True, False, True, True]
+
+    # Uniform timepoint values (all 1 or all 0) do not distinguish timing points -> None.
+    for uniform_val in (1, 0, None):
+        uniform_store = _build_store(
+            tmp_path / f"uniform-{uniform_val}", cleaning_version, {THURSDAY: trips}
+        )
+        _add_timepoint_column(
+            uniform_store,
+            THURSDAY,
+            cleaning_version,
+            table,
+            dict.fromkeys(("s-start", "s-mid-approx", "s-mid-tp", "s-end"), uniform_val),
+        )
+        uniform = query(uniform_store, start=THURSDAY, end=THURSDAY, line="A", group="stop")
+        assert [cell["evidence"]["timepoint"] for cell in uniform["cells"]] == [None] * 4

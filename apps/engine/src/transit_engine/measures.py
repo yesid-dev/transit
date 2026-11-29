@@ -87,7 +87,9 @@ from transit_engine.series import (
     GROUP_COLUMNS,
     HOUR_GROUPS,
     LOCAL_HOUR_BUCKET,
+    VALID_DAY_TYPES,
     SeriesGroup,
+    day_type_matches,
     day_type_sql,
     local_epoch_us_sql,
     local_hour_sql,
@@ -114,6 +116,7 @@ from transit_engine.vehicles import (
     MIN_VEHICLE_TERMINUS_SHARE,
     TRACKED_VEHICLES_SQL,
     VEHICLE_COUNTS,
+    VEHICLE_STAT_COLUMNS,
     vehicle_cadence_join,
     vehicle_cadence_sql,
     vehicle_duration_us_sql,
@@ -221,6 +224,7 @@ class Batch:
     alert_messages: dict[NoticeKey, dict[str, Any]] = field(default_factory=dict)
     alert_wording: dict[NoticeKey, NoticeWording] = field(default_factory=dict)
     waiting_weighted_excess: float = 0.0
+    longest_silent: tuple[int, str] | None = None
 
     def update(self, other: Batch) -> None:
         self.counts.update(other.counts)
@@ -231,6 +235,10 @@ class Batch:
         self.offered.extend(other.offered)
         self.vehicle_routes.update(other.vehicle_routes)
         self.waiting_weighted_excess += other.waiting_weighted_excess
+        if other.longest_silent is not None and (
+            self.longest_silent is None or other.longest_silent > self.longest_silent
+        ):
+            self.longest_silent = other.longest_silent
         for stop, declaration in other.stop_accessibility.items():
             previous = self.stop_accessibility.get(stop)
             if previous is None or declaration[0] > previous[0]:
@@ -375,6 +383,8 @@ class Question:
     def __post_init__(self, ranking: bool) -> None:
         if self.measure not in _SELECTIONS:
             raise ValueError("unknown measure")
+        if self.day_type is not None and self.day_type not in VALID_DAY_TYPES:
+            raise ValueError("day_type must be weekday, weekend, saturday or sunday")
         if not CITY.fullmatch(self.city) or self.start > self.end:
             raise ValueError("provide a city and an ordered service date range")
         family, _ = _SELECTIONS[self.measure]
@@ -923,6 +933,18 @@ def _packed_batches(
     return groups
 
 
+def _parquet_has_column(
+    conn: duckdb.DuckDBPyConnection, paths: list[str], column: str
+) -> bool:
+    if not paths:
+        return False
+    desc = conn.execute(
+        "SELECT * FROM read_parquet(?, hive_partitioning = false, union_by_name = true) LIMIT 0",
+        [paths],
+    ).description
+    return any(col[0] == column for col in (desc or ()))
+
+
 def _punctuality_rows(
     conn: duckdb.DuckDBPyConnection,
     family: Family,
@@ -939,8 +961,23 @@ def _punctuality_rows(
         if int(version) < STOP_ELIGIBILITY_VERSION and question.group in HOUR_GROUPS
         else None
     )
+    timepoint_source: Literal["stop_events", "scheduled_stop_times"] | None = None
+    if question.group == "stop":
+        if _parquet_has_column(conn, paths[STOP_EVENTS], "timepoint"):
+            timepoint_source = "stop_events"
+        elif SCHEDULED_STOP_TIMES in paths and _parquet_has_column(
+            conn, paths[SCHEDULED_STOP_TIMES], "timepoint"
+        ):
+            timepoint_source = "scheduled_stop_times"
     sql, parameters, counters, packed = _punctuality_query(
-        family, paths, question, version, group, hour_sql=hour_sql, by_exact_delay=by_exact_delay
+        family,
+        paths,
+        question,
+        version,
+        group,
+        hour_sql=hour_sql,
+        by_exact_delay=by_exact_delay,
+        timepoint_source=timepoint_source,
     )
     try:
         rows = conn.execute(sql, parameters).fetchall()
@@ -948,7 +985,7 @@ def _punctuality_rows(
         if not by_exact_delay:
             raise
         sql, parameters, counters, packed = _punctuality_query(
-            family, paths, question, version, group
+            family, paths, question, version, group, timepoint_source=timepoint_source
         )
         rows = conn.execute(sql, parameters).fetchall()
     grouped = bool(group or question.group)
@@ -967,6 +1004,7 @@ def _punctuality_query(
     for_vehicles: bool = False,
     hour_sql: str | None = None,
     by_exact_delay: bool = False,
+    timepoint_source: Literal["stop_events", "scheduled_stop_times"] | None = None,
 ) -> tuple[str, list[object], dict[str, str], bool]:
     clean_events = int(version) >= STOP_ELIGIBILITY_VERSION
     hour = (
@@ -993,6 +1031,23 @@ def _punctuality_query(
             else:
                 trip_cut += " AND false"
         parameters[:0] = trip_parameters
+    timepoint_cte = ""
+    timepoint_join = ""
+    timepoint_select = ""
+    if timepoint_source == "stop_events":
+        timepoint_select = ", s.timepoint AS timepoint"
+    elif timepoint_source == "scheduled_stop_times":
+        timepoint_cte = """stop_timepoints AS (
+            SELECT service_date, trip_id, stop_sequence, timepoint
+            FROM read_parquet(?, hive_partitioning = false, union_by_name = true)
+            WHERE provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?
+        ), """
+        timepoint_join = (
+            "LEFT JOIN stop_timepoints tp ON tp.service_date = s.service_date "
+            "AND tp.trip_id = s.trip_id AND tp.stop_sequence = s.stop_sequence"
+        )
+        timepoint_select = ", tp.timepoint AS timepoint"
+        parameters[:0] = [paths[SCHEDULED_STOP_TIMES], *scope]
     counters = {name: sql for name, (sql, _) in _COUNTS.items()}
     counters.update({m.id: f"count(*) FILTER ({m.band})" for m in family.measures if m.band})
     if group:
@@ -1000,6 +1055,9 @@ def _punctuality_query(
     if question.group == "stop":
         cut_sql += " AND NOT added"
         counters["stop_occurrences"] = "count(*)"
+        if timepoint_source is not None:
+            counters["timepoint_exact"] = "count(*) FILTER (timepoint::INTEGER = 1)"
+            counters["timepoint_approx"] = "count(*) FILTER (timepoint::INTEGER = 0)"
         if _departure_stop_order(question):
             counters["observed_delay_seconds"] = "coalesce(sum(delay_seconds), 0)"
     elif question.group == "stop_id" or (question.group == "line" and question.stop is None):
@@ -1053,8 +1111,13 @@ def _punctuality_query(
         and question.hour is None
         and question.stop is None
     )
+    stop_read_opts = (
+        "hive_partitioning = false, union_by_name = true"
+        if timepoint_source == "stop_events"
+        else "hive_partitioning = false"
+    )
     stop_scan = f"""
-        FROM read_parquet(?, hive_partitioning = false) s
+        FROM read_parquet(?, {stop_read_opts}) s
         WHERE s.provider = ? AND s.cleaning_version = ? AND s.service_date BETWEEN ? AND ?
         {type_cut}
     """
@@ -1081,7 +1144,7 @@ def _punctuality_query(
         else "CASE WHEN scheduled AND NOT capture_gap THEN s.delay_seconds END"
     )
     ctes = f"""
-        WITH trips AS MATERIALIZED (
+        WITH {timepoint_cte}trips AS MATERIALIZED (
             SELECT service_date, trip_id, route_id, direction_id, scheduled_start_utc,
                 scheduled_start_utc IS NULL AS added,
                 NOT added AND state = 'cancelled' AS cancelled,
@@ -1107,7 +1170,7 @@ def _punctuality_query(
             END
         """
         ctes = f"""
-            WITH events AS (
+            WITH {timepoint_cte}events AS (
                 SELECT s.service_date, s.route_id, s.direction_id, s.stop_id, s.stop_sequence,
                     s.scheduled_local_hour, s.service_weekday, s.scheduled_start_seconds,
                     s.trip_exclusion_reason,
@@ -1118,9 +1181,13 @@ def _punctuality_query(
                     trip_exclusion_reason IS NOT DISTINCT FROM 'capture_gap' AS capture_gap,
                     (trip_exclusion_reason IS NULL OR capture_gap) AS scheduled,
                     route_has_live_data, s.trip_id, s.basis, {delay} AS delay_seconds
+                    {timepoint_select}
                     {departure}
                     {f", {clean_status} AS unclassified_bucket" if by_delay_bin else ""}
-                {stop_scan} {vehicle_filter}
+                FROM read_parquet(?, {stop_read_opts}) s
+                {timepoint_join}
+                WHERE s.provider = ? AND s.cleaning_version = ? AND s.service_date BETWEEN ? AND ?
+                {type_cut} {vehicle_filter}
             )"""
     elif by_trip:
         # Line and departure keys come from the trip. Roll up its stop counts before
@@ -1172,14 +1239,16 @@ def _punctuality_query(
         )
     else:
         ctes += f""", stops AS (SELECT * {stop_scan} {vehicle_filter}), events AS (
-        SELECT service_date, t.route_id, t.direction_id, s.stop_id, s.stop_sequence,
+        SELECT s.service_date, t.route_id, t.direction_id, s.stop_id, s.stop_sequence,
             t.scheduled_start_utc,
             coalesce(s.scheduled_departure_utc, s.scheduled_arrival_utc) AS scheduled_stop_utc,
             added, cancelled, without_live_data, scheduled, route_has_live_data, capture_gap,
             s.trip_id, s.basis, {delay} AS delay_seconds
+            {timepoint_select}
             {", departure_seconds" if departure else ""}
             {", unclassified_bucket" if by_delay_bin else ""}
         FROM stops s JOIN trips t USING (service_date)
+        {timepoint_join}
         WHERE s.trip_id IS NOT DISTINCT FROM t.trip_id
     )"""
     # The Lines list applies the ranking floors itself, so the network-wide line series
@@ -3191,6 +3260,8 @@ _VEHICLE_COLUMNS = {
     "trips_run": Text("Trips run", "Trajets effectués"),
     "reporting_gaps": Text("Times reporting stopped", "Interruptions des signalements"),
     "silent_hours": Text("Hours without reports", "Heures sans signalement"),
+    "longest_silent_seconds": Text("Longest silence (s)", "Plus long silence (s)"),
+    "longest_silent_date": Text("Date of longest silence", "Date du plus long silence"),
     "reporting_gaps_capture_gap": Text(
         "Silences excluded for capture gaps", "Silences exclus pour interruption de la collecte"
     ),
@@ -3284,7 +3355,7 @@ def _vehicle_rows(
         timing_cte = f", timing({timing_columns}) AS ({timing})"
         timing_rows = "UNION ALL SELECT NULL, timing, false FROM timing"
 
-    stats_columns = ", ".join(("entity", "routes", *VEHICLE_COUNTS))
+    stats_columns = ", ".join(("entity", "routes", *VEHICLE_STAT_COLUMNS))
     rows = conn.execute(
         f"""
         WITH tracking AS ({TRACKED_VEHICLES_SQL}), selected_vehicles AS (
@@ -3318,6 +3389,13 @@ def _vehicle_rows(
             entity = stats_row["entity"]
             network_total = include_network and entity is None
             key = (entity,) if (group or question.group) and not network_total else ()
+            longest_us = stats_row["longest_silent_us"]
+            longest_date = stats_row["longest_silent_date"]
+            longest_silent = (
+                (int(longest_us), str(longest_date))
+                if longest_us is not None and longest_date is not None
+                else None
+            )
             results[key] = Batch(
                 counts=Counter(
                     {
@@ -3326,6 +3404,7 @@ def _vehicle_rows(
                     }
                 ),
                 vehicle_routes=set(stats_row["routes"] or ()),
+                longest_silent=longest_silent,
             )
         elif timing_row is not None:
             timing_batches.append(
@@ -4709,6 +4788,13 @@ def read_window(
         )
     )
     preferred_tables: tuple[str, ...] = ()
+    if (
+        family is _PUNCTUALITY
+        and question.group == "stop"
+        and store.cleaning_version >= 4
+        and SCHEDULED_STOP_TIMES not in tables
+    ):
+        tables += (SCHEDULED_STOP_TIMES,)
     if family is _CLEAR_RUN and question.route_type is not None:
         tables += (TRIP_DAYS,)
     if family.id == _CORRIDORS_ID:
@@ -4768,7 +4854,7 @@ def read_window(
 
     for day in map(date.fromordinal, ordinals):
         day_key = day.isoformat()
-        in_cut = question.day_type is None or question.day_type == _DAY_TYPES[day.weekday()]
+        in_cut = day_type_matches(question.day_type, day)
         if in_cut and question.measure in _VEHICLE_COMPLETION_IDS:
             window.not_tracked.append(day_key)
             window.not_tracked_reasons[day_key] = _TRIP_END_NOT_OBSERVABLE
@@ -5936,7 +6022,23 @@ def _series_answer(
     cells = []
     columns = GROUP_COLUMNS[group]
     untracked = set(window.not_tracked)
-    for key in _series_keys(question, group, set(totals), stop_positions):
+    ordered_keys = _series_keys(question, group, set(totals), stop_positions)
+    mixed_timepoint_directions: set[Any] = set()
+    terminal_keys: set[EntityKey] = set()
+    if group == "stop":
+        direction_keys: dict[Any, list[EntityKey]] = {}
+        for key in ordered_keys:
+            direction_keys.setdefault(key[0], []).append(key)
+        mixed_timepoint_directions = {
+            direction
+            for direction, keys in direction_keys.items()
+            if any(totals[k].counts["timepoint_exact"] > 0 for k in keys)
+            and any(totals[k].counts["timepoint_approx"] > 0 for k in keys)
+        }
+        terminal_keys = {
+            k for keys in direction_keys.values() if keys for k in (keys[0], keys[-1])
+        }
+    for key in ordered_keys:
         cell_hour = key[-1] if hourly else question.hour
         assert cell_hour is None or isinstance(cell_hour, int)
         in_cut = (not hourly or question.hour is None or cell_hour == question.hour) and (
@@ -5972,6 +6074,14 @@ def _series_answer(
             evidence["observed_delay_seconds"] = (
                 part.counts["observed_delay_seconds"] if part.counts["classified"] == 1 else None
             )
+        if group == "stop":
+            if key[0] in mixed_timepoint_directions:
+                evidence["timepoint"] = bool(
+                    part.counts["timepoint_exact"] > 0
+                    or (key in terminal_keys and part.counts["timepoint_approx"] == 0)
+                )
+            else:
+                evidence["timepoint"] = None
         display_key = key
         if group == "stop" and not _departure_stop_order(question):
             display_key = (key[0], stop_positions[key], key[1])
@@ -6186,6 +6296,9 @@ def _vehicle_answer(
     if not any(value is not None for value in values.values()):
         state = next(iter(states.values()))
     reporting_measured = tracked and any(m.id in _VEHICLE_REPORTING_IDS for m in selected)
+    longest_silent = (
+        totals.longest_silent if reporting_measured and counts["reporting_gaps"] > 0 else None
+    )
     completion_diagnostics = tracked and bool(completion_ids)
     return (
         state,
@@ -6208,6 +6321,10 @@ def _vehicle_answer(
                 "completion_sample": completion_sample if completion_diagnostics else None,
                 "reporting_gaps": counts["reporting_gaps"] if reporting_measured else None,
                 "silent_hours": vehicle_counts["silent_hours"] if reporting_measured else None,
+                "longest_silent_seconds": (
+                    round(longest_silent[0] / 1_000_000, 1) if longest_silent is not None else None
+                ),
+                "longest_silent_date": longest_silent[1] if longest_silent is not None else None,
                 **{
                     key: timing_evidence.get(key.removeprefix("punctuality_"))
                     for key in _VEHICLE_COLUMNS

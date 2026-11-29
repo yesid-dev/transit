@@ -1113,7 +1113,7 @@ def test_pending_days_distinguish_incomplete_days_from_permanent_receipts(
         "&direction=2",
         "&departure=07:30:00",
         "&hour=24",
-        "&day_type=weekend",
+        "&day_type=holiday",
         "&group=week",
         "&group=",
         "&group=day&group=hour",

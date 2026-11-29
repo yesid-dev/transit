@@ -137,6 +137,8 @@ VEHICLE_COUNTS = (
     "completion_observed_termini",
     "completion_days_below_threshold",
 )
+VEHICLE_LONGEST_SILENT = ("longest_silent_us", "longest_silent_date")
+VEHICLE_STAT_COLUMNS = (*VEHICLE_COUNTS, *VEHICLE_LONGEST_SILENT)
 
 
 def vehicle_stats_query(
@@ -211,6 +213,7 @@ def vehicle_stats_query(
     reporting_sql = ""
     reporting_counts = "0, 0, 0, 0"
     reporting_join = ""
+    longest_silent_cols = "NULL::BIGINT, NULL::VARCHAR"
     completion_sql = ""
     completion_counts = "0, 0, 0, 0, 0, 0, 0"
     completion_join = ""
@@ -245,6 +248,7 @@ def vehicle_stats_query(
         reporting_sql = f"""
         , silences AS (
             SELECT {silence_entity} AS entity,
+                s.service_date,
                 epoch_us(next_capture) - epoch_us(last_seen_at_utc) AS gap_us,
                 cadence_us IS NOT NULL AND EXISTS (
                     SELECT 1 FROM coverage c
@@ -262,7 +266,10 @@ def vehicle_stats_query(
             SELECT entity, count(*) FILTER (covered) AS gaps,
                 sum(gap_us) FILTER (covered) AS silent_us,
                 count(*) FILTER (NOT covered) AS capture_gap,
-                sum(gap_us) FILTER (NOT covered) AS capture_gap_us
+                sum(gap_us) FILTER (NOT covered) AS capture_gap_us,
+                max(gap_us) FILTER (covered) AS longest_silent_us,
+                arg_max(service_date::VARCHAR, struct_pack(gap := gap_us, day := service_date))
+                    FILTER (covered) AS longest_silent_date
             FROM silences
             {"GROUP BY GROUPING SETS ((entity), ())" if include_network else "GROUP BY entity"}
         )
@@ -271,6 +278,7 @@ def vehicle_stats_query(
             f"coalesce(g.{name}, 0)"
             for name in ("gaps", "silent_us", "capture_gap", "capture_gap_us")
         )
+        longest_silent_cols = "g.longest_silent_us, g.longest_silent_date"
         reporting_join = "LEFT JOIN reporting g ON k.entity IS NOT DISTINCT FROM g.entity"
     if completion:
         gps_terminus = int(str(scope[1])) >= 10
@@ -483,7 +491,8 @@ def vehicle_stats_query(
         {reporting_sql}
         {completion_sql}
         SELECT k.entity, r.lines, coalesce(s.days, 0), coalesce(s.service_us, 0),
-            coalesce(t.trips_run, 0), {reporting_counts}, {completion_counts}
+            coalesce(t.trips_run, 0), {reporting_counts}, {completion_counts},
+            {longest_silent_cols}
         FROM keys k
         LEFT JOIN service s ON k.entity IS NOT DISTINCT FROM s.entity
         LEFT JOIN trip_counts t ON k.entity IS NOT DISTINCT FROM t.entity

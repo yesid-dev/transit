@@ -46,7 +46,7 @@ const VALID = {
   hour_to: (value) => /^(?:[01]?[0-9]|2[0-4])$/.test(value),
   route_type: (value) => /^[0-9]{1,4}$/.test(value),
   time_band: oneOf("all", "overnight", "morning", "midday", "afternoon", "evening"),
-  day_type: oneOf("weekday", "saturday", "sunday"),
+  day_type: oneOf("weekday", "weekend", "saturday", "sunday"),
   group: oneOf("day", "hour", "day_type", "weekday_hour", "direction", "stop", "departure", "line", "stop_id", "segment", "line_stop", "stretch", "vehicle", "effect", "cause"),
   kind: oneOf("line", "stop", "departure", "vehicle", "segment"),
   class: (value) => /^(?:all|(?:[0-9]+|unknown|mixed):(?:night|frequent|regular))$/.test(value),

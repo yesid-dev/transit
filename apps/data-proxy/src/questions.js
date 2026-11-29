@@ -1,3 +1,13 @@
+import {
+  cacheMatch,
+  CLOSED_TTL,
+  createAnswerCache,
+  createRefreshState,
+  FRESH_UNTIL_HEADER,
+  LAST_GOOD_TTL,
+  OPEN_TTL,
+  SHARED_ANSWER_PREFIX,
+} from "./answer-cache.js";
 import { publicBasemapUrl } from "./basemap.js";
 import { CleanObjectChanged, cleanDownloadStore } from "./clean-download-store.js";
 import { CORS_HEADERS, PREFLIGHT_HEADERS } from "./cors.js";
@@ -5,43 +15,13 @@ import { readLiveTrips } from "./live-trips.js";
 import { parseQuestion } from "./question-params.js";
 import { hasEngineBearer, readPurgeState, receiptScope } from "./record-cache.js";
 
-export const CLOSED_TTL = 7 * 24 * 60 * 60;
-export const OPEN_TTL = 30;
+export { cacheMatch, CLOSED_TTL, OPEN_TTL };
+
 const LIVE_TTL = 5;
 // Timetables and vehicle IDs can change when the mirror updates without a code revision.
 const INDEX_REFRESH_MS = 60 * 60 * 1000;
-// Scope the shared objects to a cache-only prefix with a matching bucket lifecycle rule.
-const SHARED_ANSWER_PREFIX = "settled/v1/";
-const FRESH_UNTIL = "x-transit-cache-fresh-until";
-const INDEX_REVISION = "x-transit-cache-index-revision";
 const INDEX_ROUTES = new Set(["schedule-index", "schedule-map", "corridor-map", "search-index"]);
-const refreshing = new Set();
-const failedRefreshes = new Map();
-const MAX_FAILED_REFRESHES = 256;
-
-function refreshInBackground(ctx, key, generation, refresh) {
-  const failure = failedRefreshes.get(key);
-  const lastGood = failure?.generation === generation && failure.until > Date.now();
-  if (refreshing.has(key)) return lastGood;
-  refreshing.add(key);
-  ctx.waitUntil(refresh().then((failed) => {
-    if (failed === undefined) return; // Admission can stop a refresh before it reaches the engine.
-    if (!failed) {
-      failedRefreshes.delete(key);
-      return;
-    }
-    // Remember failures for this saved copy without rewriting the cached body.
-    failedRefreshes.delete(key);
-    if (failedRefreshes.size >= MAX_FAILED_REFRESHES) {
-      failedRefreshes.delete(failedRefreshes.keys().next().value);
-    }
-    failedRefreshes.set(key, { generation, until: Date.now() + OPEN_TTL * 1000 });
-  }).catch(() => console.warn("Transit cache refresh failed"))
-    .finally(() => refreshing.delete(key)));
-  return lastGood;
-}
 const MAX_LIVE_BYTES = 8 * 1024 * 1024;
-const LAST_GOOD_TTL = 30 * 24 * 60 * 60;
 const CITY_CATALOG_KEY = "transit-city-catalog";
 const VERSION_HEADER = "x-transit-cleaning-version";
 const REVISION_HEADER = "x-transit-answer-revision";
@@ -54,6 +34,19 @@ const PUBLIC_HEADERS = {
     `${CORS_HEADERS["access-control-expose-headers"]}, Retry-After, X-Transit-Answer, X-Transit-Cache, X-Transit-Record-Receipts, Server-Timing`,
   "cache-control": "no-store",
 };
+
+const refreshState = createRefreshState();
+
+function answerCacheFor(env, cache, authorize, ctx) {
+  return createAnswerCache({
+    edgeCache: cache ?? null,
+    kvStore: env.QUESTION_LAST_GOOD ?? null,
+    r2Store: env.QUESTION_ANSWERS ?? null,
+    admit: authorize,
+    waitUntil: ctx?.waitUntil ? (promise) => ctx.waitUntil(promise) : null,
+    refreshState,
+  });
+}
 
 function message(status, message, headers = {}) {
   return Response.json({ message }, { status, headers: { ...PUBLIC_HEADERS, ...headers } });
@@ -126,14 +119,6 @@ function answerRevision(value) {
   return typeof value === "string" && /^[a-f0-9]{16}$/.test(value) ? value : null;
 }
 
-export async function cacheMatch(cache, key) {
-  try {
-    return await cache?.match(key);
-  } catch {
-    return undefined;
-  }
-}
-
 export function serviceToday(timezone) {
   try {
     return new Intl.DateTimeFormat("sv-SE", { timeZone: timezone }).format(new Date());
@@ -152,121 +137,53 @@ export async function admit(env, visitorIp) {
   }
 }
 
-async function fetchCities(env, cache, key, authorize, ctx) {
-  const denied = await authorize();
-  if (denied) return { error: denied };
-  try {
-    const started = performance.now();
-    const response = await env.ENGINE.fetch(new Request("https://transit-engine.internal/cities", {
-      headers: { authorization: `Bearer ${env.TRANSIT1_ENGINE_ACCESS_TOKEN}` },
-    }));
-    const timing = engineTiming(response, started);
-    if (response.ok && response.headers.get("content-type")?.startsWith("application/json")) {
-      const body = await response.text();
-      const catalog = JSON.parse(body);
-      if (Array.isArray(catalog?.providers) &&
-          catalog.providers.every((provider) =>
-            typeof provider?.id === "string" && typeof provider?.timezone === "string") &&
-          catalog.providers.some((provider) => provider.id === catalog.default_provider)) {
-        const freshUntil = Date.now() + OPEN_TTL * 1000;
-        if (cache) ctx.waitUntil(remember(cache, key, LAST_GOOD_TTL, body, "application/json", {
-          [FRESH_UNTIL]: String(freshUntil),
-        }).catch(() => console.warn("Transit city cache write failed")));
-        if (env.QUESTION_LAST_GOOD) ctx.waitUntil(env.QUESTION_LAST_GOOD.put(
-          CITY_CATALOG_KEY, body, { expirationTtl: LAST_GOOD_TTL, metadata: { freshUntil } },
-        ).catch(() => console.warn("Last-good city catalog write failed")));
-        return { body, failed: false, source: "engine", timing };
-      }
-    }
-  } catch {}
-  return { error: message(503, "provider catalog unavailable"), failed: true };
-}
-
 export async function loadPublicCities(env, cache, origin, authorize, ctx, refresh = false) {
+  const answerCache = answerCacheFor(env, cache, authorize, ctx);
   const key = new Request(`${origin}/__transit_question_cache/v2/unversioned/cities`);
-  const refill = () => fetchCities(env, cache, key, authorize, ctx);
-  if (refresh) return refill();
-  const background = (freshUntil) => refreshInBackground(
-    ctx, key.url, freshUntil, async () => (await refill()).failed,
-  );
-
-  const cached = await cacheMatch(cache, key);
-  if (cached) {
-    const freshUntil = Number(cached.headers.get(FRESH_UNTIL));
-    const stale = !(freshUntil > Date.now());
-    const lastGood = stale && background(freshUntil);
-    return { body: await cached.text(), stale, lastGood, cached: true, source: "edge" };
-  }
-
-  const saved = await savedAnswer(env, CITY_CATALOG_KEY);
-  if (saved?.value != null) {
-    const freshUntil = saved.metadata?.freshUntil ?? 0;
-    const stale = freshUntil <= Date.now();
-    const lastGood = stale && background(freshUntil);
-    if (!stale) ctx.waitUntil(remember(cache, key, LAST_GOOD_TTL, saved.value, "application/json", {
-      [FRESH_UNTIL]: String(freshUntil),
-    }).catch(() => console.warn("Transit city cache write failed")));
-    return { body: saved.value, stale, lastGood, cached: true, source: "kv" };
-  }
-  return refill();
-}
-
-async function savedAnswer(env, key) {
-  try {
-    return await env.QUESTION_LAST_GOOD?.getWithMetadata(key);
-  } catch {
-    console.warn("Last-good transit answer read failed");
-  }
-}
-
-async function lastGood(env, key) {
-  try {
-    const saved = key && await savedAnswer(env, await hash(key));
-    if (saved?.value != null && saved.metadata?.contentType) {
-      const { value, metadata: { contentType } } = saved;
-      // Add the marker without round-tripping the engine's JSON numbers or evidence.
-      const body = contentType.toLowerCase().startsWith("application/json")
-        ? value.replace(
-          /^(\s*)\{(\s*)(\}?)/,
-          (_, leading, space, close) => `${leading}{"stale":true${close ? "" : ","}${space}${close}`,
-        )
-        : value;
-      return publicAnswer(body, contentType, { lastGood: true, source: "kv" });
-    }
-  } catch {
-    console.warn("Last-good transit answer read failed");
-  }
-  return message(503, "engine unavailable", { "retry-after": "30" });
-}
-
-async function remember(cache, key, ttl, body, contentType, headers = {}) {
-  if (!cache) return;
-  const answer = new Response(body, {
-    headers: { "cache-control": `public, max-age=${ttl}`, "content-type": contentType, ...headers },
+  const result = await answerCache.readOrRefresh({
+    mode: "swr",
+    edgeKey: key,
+    kvKey: CITY_CATALOG_KEY,
+    contentType: "application/json",
+    freshMs: OPEN_TTL * 1000,
+    forceRefresh: refresh,
+    backfillEdgeOnStale: false,
+    textBody: true,
+    edgeTtl: LAST_GOOD_TTL,
+    kvTtl: LAST_GOOD_TTL,
+    edgeWriteLabel: "Transit city cache write failed",
+    kvWriteLabel: "Last-good city catalog write failed",
+    fetch: async () => {
+      try {
+        const started = performance.now();
+        const response = await env.ENGINE.fetch(new Request("https://transit-engine.internal/cities", {
+          headers: { authorization: `Bearer ${env.TRANSIT1_ENGINE_ACCESS_TOKEN}` },
+        }));
+        const timing = engineTiming(response, started);
+        if (response.ok && response.headers.get("content-type")?.startsWith("application/json")) {
+          const body = await response.text();
+          const catalog = JSON.parse(body);
+          if (Array.isArray(catalog?.providers) &&
+              catalog.providers.every((provider) =>
+                typeof provider?.id === "string" && typeof provider?.timezone === "string") &&
+              catalog.providers.some((provider) => provider.id === catalog.default_provider)) {
+            return { ok: true, body, contentType: "application/json", cacheable: true, source: "engine", timing };
+          }
+        }
+      } catch {}
+      return { ok: false, response: message(503, "provider catalog unavailable"), failed: true };
+    },
   });
-  await cache.put(key, answer);
-}
-
-async function readSharedAnswer(bucket, key, cache, cacheKey, ctx) {
-  try {
-    const object = await bucket.get(`${SHARED_ANSWER_PREFIX}${key}`);
-    if (!object) return null;
-    const contentType = object.httpMetadata?.contentType;
-    const remaining = Math.ceil((object.uploaded.getTime() + LAST_GOOD_TTL * 1000 - Date.now()) / 1000);
-    if (!contentType || remaining <= 0) {
-      await object.body.cancel();
-      return null;
-    }
-    const response = publicAnswer(object.body, contentType, { cached: true, source: "r2" });
-    if (cache) ctx.waitUntil(remember(
-      cache, cacheKey, Math.min(CLOSED_TTL, remaining), response.clone().body, contentType,
-    )
-      .catch(() => console.warn("Transit question cache write failed")));
-    return response;
-  } catch {
-    console.warn("Shared transit answer read failed");
-    return null;
-  }
+  if (!result.ok) return { error: result.response, failed: result.failed };
+  return {
+    body: result.body,
+    stale: result.stale,
+    lastGood: result.lastGood,
+    cached: result.cached,
+    source: result.source,
+    timing: result.timing,
+    failed: false,
+  };
 }
 
 export function serveQuestion(request, env, ctx, publicCities) {
@@ -447,140 +364,130 @@ async function answerQuestion(request, env, ctx, publicCities, { visitorIp, dead
     return serveIndex(env, ctx, cache, url.origin, question, version, revision, city, authorize);
   }
 
-  const cached = cacheKey && await cacheMatch(cache, cacheKey);
-  if (cached) return publicAnswer(cached.body, cached.headers.get("content-type"), {
-    cached: true, source: "edge",
+  const storageKey = key && (env.QUESTION_ANSWERS || env.QUESTION_LAST_GOOD) ? await hash(key) : null;
+  const r2Key = reusable && storageKey ? `${SHARED_ANSWER_PREFIX}${storageKey}` : null;
+  const answerCache = answerCacheFor(env, cache, authorize, ctx);
+
+  const result = await answerCache.readOrRefresh({
+    mode: "versioned",
+    edgeKey: cacheKey,
+    kvKey: storageKey,
+    r2Key,
+    reusable,
+    edgeClosedTtl: CLOSED_TTL,
+    edgeOpenTtl: OPEN_TTL,
+    kvTtl: LAST_GOOD_TTL,
+    awaitSharedWrite: warm,
+    fallbackResponse: () => message(503, "engine unavailable", { "retry-after": "30" }),
+    fetch: async () => {
+      const headers = { authorization: `Bearer ${env.TRANSIT1_ENGINE_ACCESS_TOKEN}` };
+      if (deadline) headers["x-transit-record-deadline"] = String(deadline);
+      const requirePublicCity = question.end && !catalog;
+      if (requirePublicCity) headers["x-transit-require-public-city"] = "1";
+      try {
+        const signal = deadline
+          ? AbortSignal.any([request.signal, AbortSignal.timeout(Math.max(0, deadline - Date.now()))])
+          : request.signal;
+        const started = performance.now();
+        const response = await env.ENGINE.fetch(
+          new Request(question.upstream, { headers, signal, redirect: "manual" }),
+        );
+        const timing = engineTiming(response, started);
+        const reportedRevision = answerRevision(response.headers.get(REVISION_HEADER));
+        // Older engines do not validate public city membership for dated questions.
+        if (requirePublicCity && !reportedRevision) return { ok: false, response: cities.error };
+        const retryAfter = response.headers.get("retry-after");
+        if (response.status === 503 && retryAfter) {
+          await response.body?.cancel();
+          return { ok: false, response: busy(retryAfter, answerTiming("engine", "miss", timing)) };
+        }
+        if ((question.networkCorridors || question.layerMap) && response.status === 409) {
+          const { reason, message: errorMessage } = await response.json();
+          if (["segment_runs_version_required", "segment_runs_missing"].includes(reason)) {
+            return {
+              ok: false,
+              response: Response.json({ reason, message: errorMessage }, { status: 409, headers: PUBLIC_HEADERS }),
+            };
+          }
+        }
+        if (response.status === 400) {
+          const error = await response.json().catch(() => null);
+          if (question.layerMap && [
+            "unknown measure", "unknown parameter",
+            "map view requires network late share or time lost by segment",
+            "provide city, from, measure, to, and use each parameter once",
+          ].includes(error?.message)) {
+            // A proxy deploy can arrive before the engine understands the new map questions.
+            return {
+              ok: false,
+              response: Response.json({ reason: "map_layer_unsupported" }, {
+                status: 409, headers: PUBLIC_HEADERS,
+              }),
+            };
+          }
+          if (question.networkCorridors && error?.message === "unknown parameter") {
+            return {
+              ok: false,
+              response: Response.json({ reason: "network_corridors_unsupported" }, {
+                status: 409, headers: PUBLIC_HEADERS,
+              }),
+            };
+          }
+          if (question.map && !question.networkCorridors && error?.message === "unknown parameter") {
+            return { ok: false, fallback: true };
+          }
+          if (question.delayDistribution && error?.message === "unknown measure") {
+            return {
+              ok: false,
+              response: Response.json({ reason: "delay_distribution_unsupported", message: "engine unavailable" }, {
+                status: 409, headers: PUBLIC_HEADERS,
+              }),
+            };
+          }
+          return { ok: false, response: publicEngineError(error) };
+        }
+        if (!response.ok) {
+          await response.body?.cancel();
+          if (question.csv && [404, 409, 422].includes(response.status)) {
+            return { ok: false, response: message(response.status, "invalid export selection") };
+          }
+          return { ok: false, fallback: true };
+        }
+
+        const contentType = response.headers.get("content-type");
+        const mime = contentType?.split(";")[0].trim().toLowerCase();
+        if (mime !== (question.csv ? "text/csv" : "application/json")) {
+          return { ok: false, fallback: true };
+        }
+        const body = await response.text();
+        const json = question.csv ? null : JSON.parse(body);
+        if (!question.csv && (!json || typeof json !== "object" ||
+            Array.isArray(json) !== (question.route === "how-we-measure"))) {
+          return { ok: false, fallback: true };
+        }
+        if (question.map && !Array.isArray(json.state)) return { ok: false, fallback: true };
+        const settled = registry || response.headers.get(PENDING_DAYS_HEADER) === "0";
+        const receiptRevision = question.start && catalog?.record_receipts_revision;
+        const matchesCatalog = response.headers.get(VERSION_HEADER) === version &&
+          reportedRevision === revision &&
+          (!receiptRevision || response.headers.get(RECEIPTS_HEADER) === receiptRevision);
+        return {
+          ok: true,
+          body,
+          contentType,
+          cacheable: Boolean(cacheKey && matchesCatalog),
+          settled,
+          source: "engine",
+          timing,
+        };
+      } catch {
+        return { ok: false, fallback: true };
+      }
+    },
   });
 
-  const shared = reusable ? env.QUESTION_ANSWERS : undefined;
-  const storageKey = key && (shared || env.QUESTION_LAST_GOOD) && await hash(key);
-  if (reusable && storageKey) {
-    if (shared) {
-      const response = await readSharedAnswer(shared, storageKey, cache, cacheKey, ctx);
-      if (response) return response;
-    }
-    const saved = await savedAnswer(env, storageKey);
-    if (saved?.value != null && saved.metadata?.settled === true && saved.metadata.contentType) {
-      const { value, metadata: { contentType } } = saved;
-      ctx.waitUntil(remember(cache, cacheKey, CLOSED_TTL, value, contentType)
-        .catch(() => console.warn("Transit question cache write failed")));
-      return publicAnswer(value, contentType, { cached: true, source: "kv" });
-    }
-  }
-
-  const denied = await authorize();
-  if (denied) return denied;
-
-  let body;
-  let contentType;
-  let matchesCatalog;
-  let timing;
-  let settled = false;
-  const headers = { authorization: `Bearer ${env.TRANSIT1_ENGINE_ACCESS_TOKEN}` };
-  if (deadline) headers["x-transit-record-deadline"] = String(deadline);
-  const requirePublicCity = question.end && !catalog;
-  if (requirePublicCity) headers["x-transit-require-public-city"] = "1";
-  try {
-    const signal = deadline
-      ? AbortSignal.any([request.signal, AbortSignal.timeout(Math.max(0, deadline - Date.now()))])
-      : request.signal;
-    const started = performance.now();
-    const response = await env.ENGINE.fetch(
-      new Request(question.upstream, { headers, signal, redirect: "manual" }),
-    );
-    timing = engineTiming(response, started);
-    const reportedRevision = answerRevision(response.headers.get(REVISION_HEADER));
-    // Older engines do not validate public city membership for dated questions.
-    if (requirePublicCity && !reportedRevision) return cities.error;
-    const retryAfter = response.headers.get("retry-after");
-    if (response.status === 503 && retryAfter) {
-      await response.body?.cancel();
-      return busy(retryAfter, answerTiming("engine", "miss", timing));
-    }
-    if ((question.networkCorridors || question.layerMap) && response.status === 409) {
-      const { reason, message } = await response.json();
-      if (["segment_runs_version_required", "segment_runs_missing"].includes(reason)) {
-        return Response.json({ reason, message }, { status: 409, headers: PUBLIC_HEADERS });
-      }
-    }
-    if (response.status === 400) {
-      const error = await response.json().catch(() => null);
-      if (question.layerMap && [
-        "unknown measure", "unknown parameter",
-        "map view requires network late share or time lost by segment",
-        "provide city, from, measure, to, and use each parameter once",
-      ].includes(error?.message)) {
-        // A proxy deploy can arrive before the engine understands the new map questions.
-        return Response.json({ reason: "map_layer_unsupported" }, {
-          status: 409, headers: PUBLIC_HEADERS,
-        });
-      }
-      if (question.networkCorridors && error?.message === "unknown parameter") {
-        return Response.json({ reason: "network_corridors_unsupported" }, {
-          status: 409, headers: PUBLIC_HEADERS,
-        });
-      }
-      if (question.map && !question.networkCorridors && error?.message === "unknown parameter")
-        return lastGood(env, key);
-      if (question.delayDistribution && error?.message === "unknown measure") {
-        return Response.json({ reason: "delay_distribution_unsupported", message: "engine unavailable" }, {
-          status: 409, headers: PUBLIC_HEADERS,
-        });
-      }
-      return publicEngineError(error);
-    }
-    if (!response.ok) {
-      await response.body?.cancel();
-      if (question.csv && [404, 409, 422].includes(response.status))
-        return message(response.status, "invalid export selection");
-      return lastGood(env, key);
-    }
-
-    contentType = response.headers.get("content-type");
-    const mime = contentType?.split(";")[0].trim().toLowerCase();
-    if (mime !== (question.csv ? "text/csv" : "application/json")) {
-      return lastGood(env, key);
-    }
-    body = await response.text();
-    const json = question.csv ? null : JSON.parse(body);
-    if (!question.csv && (!json || typeof json !== "object" ||
-        Array.isArray(json) !== (question.route === "how-we-measure"))) {
-      return lastGood(env, key);
-    }
-    if (question.map && !Array.isArray(json.state)) return lastGood(env, key);
-    settled = registry || response.headers.get(PENDING_DAYS_HEADER) === "0";
-    const receiptRevision = question.start && catalog?.record_receipts_revision;
-    matchesCatalog = response.headers.get(VERSION_HEADER) === version && reportedRevision === revision &&
-      (!receiptRevision || response.headers.get(RECEIPTS_HEADER) === receiptRevision);
-  } catch {
-    return lastGood(env, key);
-  }
-
-  if (cacheKey && matchesCatalog) {
-    const ttl = reusable && settled ? CLOSED_TTL : OPEN_TTL;
-    ctx.waitUntil(remember(cache, cacheKey, ttl, body, contentType)
-      .catch(() => console.warn("Transit question cache write failed")));
-    let sharedStored = false;
-    if (shared && storageKey && settled) {
-      // Wait for the globally visible write before calling this request complete. A failed cache
-      // write must never turn a successful engine answer into an error.
-      try {
-        const started = performance.now();
-        await shared.put(`${SHARED_ANSWER_PREFIX}${storageKey}`, body, { httpMetadata: { contentType } });
-        sharedStored = true;
-        timing += `, store;desc=r2;dur=${(performance.now() - started).toFixed(2)}`;
-      } catch {
-        console.warn("Shared transit answer write failed");
-      }
-    }
-    if (storageKey && env.QUESTION_LAST_GOOD && !sharedStored) {
-      ctx.waitUntil(env.QUESTION_LAST_GOOD.put(storageKey, body, {
-        expirationTtl: LAST_GOOD_TTL,
-        metadata: { contentType, settled: reusable && settled },
-      }).catch(() => console.warn("Last-good transit answer write failed")));
-    }
-  }
-  return publicAnswer(body, contentType, { source: "engine", timing });
+  if (!result.ok) return result.response;
+  return publicAnswer(result.body, result.contentType, result);
 }
 
 const indexCacheKey = (origin, key) => new Request(`${origin}/__transit_question_cache/v2/index${key}`);
@@ -589,8 +496,10 @@ const indexStoreKey = (key) => hash(`index${key}`);
 async function cachedVehicleIndex(env, cache, origin, question) {
   try {
     const cached = await cacheMatch(cache, indexCacheKey(origin, question.key));
-    const saved = !cached && env.QUESTION_LAST_GOOD && await savedAnswer(env, await indexStoreKey(question.key));
-    const freshUntil = cached ? Number(cached.headers.get(FRESH_UNTIL)) : saved?.metadata?.freshUntil;
+    const saved = !cached && env.QUESTION_LAST_GOOD
+      ? await env.QUESTION_LAST_GOOD.getWithMetadata(await indexStoreKey(question.key))
+      : null;
+    const freshUntil = cached ? Number(cached.headers.get(FRESH_UNTIL_HEADER)) : saved?.metadata?.freshUntil;
     const body = cached ? await cached.json() : saved?.value && JSON.parse(saved.value);
     if (body && typeof body.vehicle_state === "string" &&
         (body.vehicles === null || Array.isArray(body.vehicles))) {
@@ -607,86 +516,68 @@ async function serveIndex(env, ctx, cache, origin, question, version, revision, 
   // The canonical cut identifies a single last copy. Its tag controls when it needs refreshing.
   const tag = `${version}/${revision}/${city.record_through ?? ""}`;
   const key = indexCacheKey(origin, question.key);
-  const storeKey = env.QUESTION_LAST_GOOD && await indexStoreKey(question.key);
+  const storeKey = env.QUESTION_LAST_GOOD ? await indexStoreKey(question.key) : null;
   const contentType = "application/json";
-  const keepAtEdge = (body, freshUntil, storedTag) => ctx.waitUntil(
-    remember(cache, key, LAST_GOOD_TTL, body, contentType, {
-      [FRESH_UNTIL]: String(freshUntil),
-      [INDEX_REVISION]: storedTag,
-    }).catch(() => console.warn("Transit index cache write failed")),
-  );
-  const refill = async () => {
-    const denied = await authorize();
-    if (denied) return { response: denied };
-    try {
-      const started = performance.now();
-      const response = await env.ENGINE.fetch(new Request(question.upstream, {
-        headers: { authorization: `Bearer ${env.TRANSIT1_ENGINE_ACCESS_TOKEN}` },
-        redirect: "manual",
-      }));
-      const timing = engineTiming(response, started);
-      const retryAfter = response.headers.get("retry-after");
-      if (response.status === 400) {
-        return { response: publicEngineError(await response.json()), failed: true };
-      }
-      if (!response.ok || !response.headers.get("content-type")?.startsWith(contentType)) {
-        await response.body?.cancel();
-        return {
-          response: retryAfter
-            ? busy(retryAfter, answerTiming("engine", "miss", timing))
-            : message(503, "index unavailable"),
-          failed: true,
-        };
-      }
-      const body = await response.text();
-      const index = JSON.parse(body);
-      if (!index || typeof index !== "object" || Array.isArray(index)) {
-        return { response: message(503, "index unavailable"), failed: true };
-      }
-      const matchesCatalog = response.headers.get(VERSION_HEADER) === version &&
-        answerRevision(response.headers.get(REVISION_HEADER)) === revision;
-      if (matchesCatalog) {
-        const freshUntil = Date.now() + INDEX_REFRESH_MS;
-        keepAtEdge(body, freshUntil, tag);
-        if (storeKey) ctx.waitUntil(env.QUESTION_LAST_GOOD.put(storeKey, body, {
-          expirationTtl: LAST_GOOD_TTL, metadata: { freshUntil, tag },
-        }).catch(() => console.warn("Last-good transit index write failed")));
-      }
-      return {
-        response: publicAnswer(body, contentType, {
-          stale: !matchesCatalog, source: "engine", timing,
-        }),
-        failed: false,
-      };
-    } catch {
-      return { response: message(503, "index unavailable"), failed: true };
-    }
-  };
-  const background = (storedTag, freshUntil) => refreshInBackground(
-    ctx, key.url, `${tag}/${storedTag}/${freshUntil}`, async () => {
-      const { response, failed } = await refill();
-      await response.body?.cancel();
-      return failed;
-    },
-  );
+  const answerCache = answerCacheFor(env, cache, authorize, ctx);
 
-  const cached = await cacheMatch(cache, key);
-  if (cached) {
-    const storedTag = cached.headers.get(INDEX_REVISION);
-    const freshUntil = Number(cached.headers.get(FRESH_UNTIL));
-    const stale = storedTag !== tag || !(freshUntil > Date.now());
-    const lastGood = stale && background(storedTag, freshUntil);
-    return publicAnswer(cached.body, contentType, { cached: true, stale, lastGood, source: "edge" });
-  }
-  const saved = storeKey && await savedAnswer(env, storeKey);
-  if (saved?.value != null && saved.metadata?.tag) {
-    const { tag: storedTag, freshUntil } = saved.metadata;
-    const stale = storedTag !== tag || !(freshUntil > Date.now());
-    keepAtEdge(saved.value, freshUntil, storedTag);
-    const lastGood = stale && background(storedTag, freshUntil);
-    return publicAnswer(saved.value, contentType, { cached: true, stale, lastGood, source: "kv" });
-  }
-  return (await refill()).response;
+  const result = await answerCache.readOrRefresh({
+    mode: "swr",
+    edgeKey: key,
+    kvKey: storeKey,
+    contentType,
+    freshMs: INDEX_REFRESH_MS,
+    tag,
+    backfillEdgeOnStale: true,
+    edgeTtl: LAST_GOOD_TTL,
+    kvTtl: LAST_GOOD_TTL,
+    edgeWriteLabel: "Transit index cache write failed",
+    kvWriteLabel: "Last-good transit index write failed",
+    fetch: async () => {
+      try {
+        const started = performance.now();
+        const response = await env.ENGINE.fetch(new Request(question.upstream, {
+          headers: { authorization: `Bearer ${env.TRANSIT1_ENGINE_ACCESS_TOKEN}` },
+          redirect: "manual",
+        }));
+        const timing = engineTiming(response, started);
+        const retryAfter = response.headers.get("retry-after");
+        if (response.status === 400) {
+          return { ok: false, response: publicEngineError(await response.json()), failed: true };
+        }
+        if (!response.ok || !response.headers.get("content-type")?.startsWith(contentType)) {
+          await response.body?.cancel();
+          return {
+            ok: false,
+            response: retryAfter
+              ? busy(retryAfter, answerTiming("engine", "miss", timing))
+              : message(503, "index unavailable"),
+            failed: true,
+          };
+        }
+        const body = await response.text();
+        const index = JSON.parse(body);
+        if (!index || typeof index !== "object" || Array.isArray(index)) {
+          return { ok: false, response: message(503, "index unavailable"), failed: true };
+        }
+        const matchesCatalog = response.headers.get(VERSION_HEADER) === version &&
+          answerRevision(response.headers.get(REVISION_HEADER)) === revision;
+        return {
+          ok: true,
+          body,
+          contentType,
+          cacheable: matchesCatalog,
+          stale: !matchesCatalog,
+          source: "engine",
+          timing,
+        };
+      } catch {
+        return { ok: false, response: message(503, "index unavailable"), failed: true };
+      }
+    },
+  });
+
+  if (!result.ok) return result.response;
+  return publicAnswer(result.body, result.contentType, result);
 }
 
 function publicEngineError(payload) {

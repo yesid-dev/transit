@@ -390,12 +390,21 @@ def _cells_sql(
                 continue
             # A month counts its passes by day type; read_window already chose the days.
             files = [paths["stretch_summary"] for paths in sources]
+            if kind == "weekend":
+                day_cut = "AND day_type IN ('saturday', 'sunday')"
+                day_params: list[object] = []
+            elif kind:
+                day_cut = "AND day_type = ?"
+                day_params = [kind]
+            else:
+                day_cut = ""
+                day_params = []
             parts.append(f"""
                 SELECT stretch_key, pass_seconds, speed_kmh, passes
                 FROM read_parquet({_listed(files)}, hive_partitioning = false)
-                WHERE {cut.hour_sql} {type_cut} {"AND day_type = ?" if kind else ""}
+                WHERE {cut.hour_sql} {type_cut} {day_cut}
             """)
-            summary += [*files, *typed, *([kind] if kind else [])]
+            summary += [*files, *typed, *day_params]
         union = " UNION ALL ".join(parts)
         sql = f"""SELECT stretch_key, pass_seconds, speed_kmh, sum(passes) AS n
             FROM ({union}) GROUP BY ALL"""

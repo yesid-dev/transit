@@ -56,6 +56,7 @@ from transit_engine.measures import (
 )
 from transit_engine.schedule import FREQUENT_HEADWAY_SECONDS, FREQUENT_SPAN_SECONDS
 from transit_engine.series import LOCAL_HOUR as _LOCAL_HOUR
+from transit_engine.series import day_type_matches
 from transit_engine.store import Store
 
 # Transit R5, "Rankings" and "Evidence, on every number":
@@ -244,6 +245,7 @@ def _line_schedules(
             paths, question.city, str(store.cleaning_version), question.start, question.end,
             not any(
                 date.fromordinal(day).weekday() < 5
+                and day_type_matches(question.day_type, date.fromordinal(day))
                 for day in range(question.start.toordinal(),
                                  min(question.end.toordinal() + 1, question.start.toordinal() + 7))
             ),

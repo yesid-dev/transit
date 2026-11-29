@@ -41,7 +41,17 @@ GROUP_COLUMNS: dict[SeriesGroup, tuple[str, ...]] = {
     "cause": ("cause",),
 }
 DAY_TYPES = ("weekday", "weekday", "weekday", "weekday", "weekday", "saturday", "sunday")
+VALID_DAY_TYPES = frozenset(("weekday", "weekend", "saturday", "sunday"))
 HOUR_GROUPS = ("hour", "weekday_hour")
+
+
+def day_type_matches(cut: str | None, day: date) -> bool:
+    if cut is None:
+        return True
+    kind = DAY_TYPES[day.weekday()]
+    if cut == "weekend":
+        return kind in ("saturday", "sunday")
+    return cut == kind
 LOCAL_HOUR_BUCKET = "time_bucket(INTERVAL '1 hour', {}, getvariable('service_timezone'))"
 LOCAL_HOUR = "hour(timezone(getvariable('service_timezone'), {}))"
 

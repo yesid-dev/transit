@@ -13,7 +13,11 @@ from test_historical_measures import _write_table, utc
 from transit_engine.clean_manifest import FEED_POLLS, STOP_EVENTS, TRIP_DAYS, VEHICLE_POSITIONS
 from transit_engine.server import Engine
 from transit_engine.store import Store
-from transit_engine.vehicles import TRACKED_VEHICLES_SQL, VEHICLE_COUNTS, vehicle_stats_query
+from transit_engine.vehicles import (
+    TRACKED_VEHICLES_SQL,
+    VEHICLE_STAT_COLUMNS,
+    vehicle_stats_query,
+)
 
 REPORTING_RATE = "vehicle_reporting_gaps_per_100_hours"
 UNFINISHED_RATE = "vehicle_unfinished_trips_per_100_trips"
@@ -125,7 +129,7 @@ def test_capture_clock_and_same_vehicle_terminus_evidence(
         }
         sql, params = vehicle_stats_query(paths, ["stm", "10", day, day], True, False, True)
         results = {
-            row[0]: dict(zip(VEHICLE_COUNTS, row[2:], strict=True))
+            row[0]: dict(zip(VEHICLE_STAT_COLUMNS, row[2:], strict=True))
             for row in conn.execute(sql, params).fetchall()
         }
         conn.execute("DELETE FROM selected_vehicles WHERE vehicle_id = 'v1'")
@@ -134,7 +138,7 @@ def test_capture_clock_and_same_vehicle_terminus_evidence(
         )
         scoped = conn.execute(sql, params).fetchall()
         assert len(scoped) == 1
-        assert dict(zip(VEHICLE_COUNTS, scoped[0][2:], strict=True)) == results["v2"]
+        assert dict(zip(VEHICLE_STAT_COLUMNS, scoped[0][2:], strict=True)) == results["v2"]
     assert [results[v]["service_us"] for v in ("v1", "v2")] == [40_000_000, 40_000_000]
     unfinished = reassigned and not resumed and covered
     assert [results[v]["completion_sample"] for v in ("v1", "v2")] == [
@@ -674,7 +678,7 @@ def _cadence_stats(tmp_path: Path, cadence: int, missed: list[int]) -> dict[str,
         }
         sql, params = vehicle_stats_query(paths, ["stm", "10", day, day], True, True, False)
         ((_, _, *counts),) = conn.execute(sql, params).fetchall()
-    result = dict(zip(VEHICLE_COUNTS, counts, strict=True))
+    result = dict(zip(VEHICLE_STAT_COLUMNS, counts, strict=True))
     # Independent recomputation: carry each report to the next, at most three intervals,
     # and one interval after the final report.
     spacings = [cadence * (b - a) for a, b in zip(slots, slots[1:], strict=False)]
@@ -700,3 +704,132 @@ def test_reporting_gaps_need_both_cadence_and_five_minutes(
     assert missed["reporting_gaps"] == len(expected_silences)
     assert missed["reporting_gaps_capture_gap"] == 0
     assert missed["silent_us"] == 1_000_000 * sum(expected_silences)
+    assert missed["longest_silent_us"] == 1_000_000 * max(expected_silences)
+    assert missed["longest_silent_date"] == str(THURSDAY)
+    assert on_cadence["longest_silent_us"] is None
+    assert on_cadence["longest_silent_date"] is None
+
+
+def test_longest_silent_gap_tracks_window_max_ties_and_excludes_capture_gaps(
+    tmp_path: Path,
+    vehicle_history: tuple[Store, dict[date, list[Interval]]],
+) -> None:
+    store, _ = vehicle_history
+    # Equal 320s counted gaps on THURSDAY and FRIDAY break ties deterministically to latest date.
+    tied = answer(store, "/measure", THURSDAY, FRIDAY, measure="vehicles", vehicle="101")
+    assert tied["evidence"]["counts"]["longest_silent_seconds"] == 320.0
+    assert tied["evidence"]["counts"]["longest_silent_date"] == str(FRIDAY)
+
+    # Zero counted gaps on vehicle 102 yields None for both fields.
+    zero = answer(store, "/measure", THURSDAY, THURSDAY, measure="vehicles", vehicle="102")
+    assert zero["evidence"]["counts"]["reporting_gaps"] == 0
+    assert zero["evidence"]["counts"]["longest_silent_seconds"] is None
+    assert zero["evidence"]["counts"]["longest_silent_date"] is None
+
+    # Outage-only day has capture-gap silences (360s) that must not appear as longest_silent.
+    outage = answer(store, "/measure", OUTAGE_DAY, OUTAGE_DAY, measure="vehicles")
+    assert outage["evidence"]["counts"]["reporting_gaps"] == 0
+    assert outage["evidence"]["counts"]["longest_silent_seconds"] is None
+    assert outage["evidence"]["counts"]["longest_silent_date"] is None
+
+    # Non-reporting measure leaves reporting fields as None.
+    trips_only = answer(
+        store, "/measure", THURSDAY, FRIDAY, measure="vehicle_trips_run", vehicle="101"
+    )
+    assert trips_only["evidence"]["counts"]["longest_silent_seconds"] is None
+    assert trips_only["evidence"]["counts"]["longest_silent_date"] is None
+
+    # Across THURSDAY..OUTAGE_DAY, the 360s capture-gap outage is excluded; 320s counted gap wins.
+    ranking = answer(store, "/ranking", THURSDAY, OUTAGE_DAY, kind="vehicle")
+    first, second = ranking["rows"]
+    assert first["counts"]["longest_silent_seconds"] == 320.0
+    assert first["counts"]["longest_silent_date"] == str(FRIDAY)
+    assert second["counts"]["longest_silent_seconds"] is None
+    assert second["counts"]["longest_silent_date"] is None
+
+    # Build a multi-day store with distinct counted gaps (340s Thu, 500s Fri, 900s capture-gap Sat).
+    days = (THURSDAY, FRIDAY, SATURDAY)
+    custom = _build_store(
+        tmp_path, 6, dict.fromkeys(days, (Trip("placeholder", "A", 0, "ran", None, True, (0,)),))
+    )
+    gap_by_day = {THURSDAY: (340, False), FRIDAY: (500, False), SATURDAY: (900, True)}
+    with custom.connect() as conn:
+        for day, (gap_seconds, is_outage) in gap_by_day.items():
+            base = utc(day, 6)
+            end = base + timedelta(seconds=600 + gap_seconds + 600)
+            trips = [("t1", "A", "v9", "ran", None, True, base, end, 0)]
+            stops = [("t1", 1, "v9", base, base, 0, "vehicle_stopped", None, "s1", 0)]
+            positions = [
+                ("v9", "t1", "A", base, base, base + timedelta(seconds=600), 31),
+                (
+                    "v9",
+                    "t1",
+                    "A",
+                    base + timedelta(seconds=600 + gap_seconds),
+                    base + timedelta(seconds=600 + gap_seconds),
+                    end,
+                    31,
+                ),
+            ]
+            polls = [
+                (
+                    "vehicle_positions",
+                    base + timedelta(seconds=sec),
+                    base + timedelta(seconds=sec),
+                    "error" if is_outage and 600 < sec < 600 + gap_seconds else "ok",
+                    None if is_outage and 600 < sec < 600 + gap_seconds else 1,
+                )
+                for sec in range(-300, 600 + gap_seconds + 720, 20)
+            ]
+            _write_table(
+                conn, custom, day, TRIP_DAYS,
+                "trip_id VARCHAR, route_id VARCHAR, vehicle_id VARCHAR, state VARCHAR, "
+                "state_reason VARCHAR, route_has_live_data BOOLEAN, scheduled_start_utc "
+                "TIMESTAMPTZ, last_capture_utc TIMESTAMPTZ, direction_id INTEGER",
+                trips,
+            )
+            _write_table(
+                conn, custom, day, STOP_EVENTS,
+                "trip_id VARCHAR, stop_sequence BIGINT, vehicle_id VARCHAR, "
+                "scheduled_arrival_utc TIMESTAMPTZ, observed_at_utc TIMESTAMPTZ, "
+                "delay_seconds BIGINT, basis VARCHAR, scheduled_departure_utc TIMESTAMPTZ, "
+                "stop_id VARCHAR, direction_id INTEGER",
+                stops,
+            )
+            _write_table(
+                conn, custom, day, VEHICLE_POSITIONS,
+                "vehicle_id VARCHAR, trip_id VARCHAR, route_id VARCHAR, "
+                "observed_at_utc TIMESTAMPTZ, captured_at_utc TIMESTAMPTZ, "
+                "last_seen_at_utc TIMESTAMPTZ, readings BIGINT",
+                positions,
+            )
+            _write_table(
+                conn, custom, day, FEED_POLLS,
+                "feed VARCHAR, captured_at_utc TIMESTAMPTZ, feed_timestamp_utc TIMESTAMPTZ, "
+                "result VARCHAR, entity_count BIGINT",
+                polls,
+            )
+            marker = Path(custom.root) / "stm" / str(day) / "v6" / "manifest.json"
+            manifest = json.loads(marker.read_text(encoding="utf-8"))
+            manifest["row_counts_by_state"] = {"ran": 1}
+            manifest["row_counts_by_basis"] = {"vehicle_stopped": 1}
+            marker.write_text(json.dumps(manifest), encoding="utf-8")
+
+    bundled = answer(
+        custom, "/measure", THURSDAY, SATURDAY,
+        measure="vehicles", vehicle="v9", group="day", include_overall="1",
+    )
+    assert [
+        (
+            c["evidence"]["counts"]["longest_silent_seconds"],
+            c["evidence"]["counts"]["longest_silent_date"],
+        )
+        for c in bundled["cells"]
+    ] == [
+        (340.0, str(THURSDAY)),
+        (500.0, str(FRIDAY)),
+        (None, None),
+    ]
+    assert bundled["overall"]["evidence"]["counts"]["longest_silent_seconds"] == 500.0
+    assert bundled["overall"]["evidence"]["counts"]["longest_silent_date"] == str(FRIDAY)
+    assert bundled["overall"]["evidence"]["excluded"]["reporting_gaps_capture_gap"] == 1
