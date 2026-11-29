@@ -411,6 +411,62 @@ test("warming is still subject to engine backpressure", async (t) => {
   assert.equal(f.visitors.length, 0);
 });
 
+test("dated warm reads can finish beyond the public origin timeout", async (t) => {
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const timeouts = [];
+  t.mock.method(AbortSignal, "timeout", (ms) => {
+    timeouts.push(ms);
+    // Simulate a 26-second measured origin response without waiting in the test.
+    return ms < 26_000 ? AbortSignal.abort() : new AbortController().signal;
+  });
+  const f = fixture(t, (request) => fetchEngine(
+    request,
+    { ENGINE_ORIGIN: "https://local-engine.invalid" },
+    async (upstream, { signal }) => {
+      if (new URL(upstream.url).pathname === "/how-we-measure") return Response.json([]);
+      signal.throwIfAborted();
+      return Response.json(ANSWER);
+    },
+  ));
+  const forgedDeadline = { "x-transit-record-deadline": String(now + 100_000) };
+  const publicResponse = await f.fetch(MEASURE, forgedDeadline);
+  assert.equal(publicResponse.status, 503);
+  assert.equal(publicResponse.headers.get("retry-after"), "30");
+  assert.equal(f.requests[0].headers.get("x-transit-record-deadline"), null);
+
+  const warmHeaders = { ...forgedDeadline, authorization: "Bearer fixture-token" };
+  const warmResponse = await f.fetch(MEASURE.replace("/v2/", "/v2/internal/warm/"), warmHeaders);
+  assert.equal(warmResponse.status, 200);
+  assert.deepEqual(await warmResponse.json(), ANSWER);
+  assert.equal(f.requests[1].headers.get("x-transit-record-deadline"), String(now + 45_000));
+  assert.equal((await f.fetch("/v2/internal/warm/how-we-measure", warmHeaders)).status, 200);
+  assert.equal(f.requests[2].headers.get("x-transit-record-deadline"), null);
+  assert.deepEqual(timeouts, [25_000, 45_000, 45_000, 25_000]);
+  assert.equal(f.visitors.length, 1);
+});
+
+test("a dated warm read uses the engine Worker's one bounded busy retry", async (t) => {
+  const starts = [];
+  const f = fixture(t, (request) => fetchEngine(
+    request,
+    { ENGINE_ORIGIN: "https://local-engine.invalid" },
+    async (upstream) => {
+      starts.push(upstream.url);
+      return new Response(null, { status: 503, headers: { "retry-after": "0" } });
+    },
+  ));
+  const response = await f.fetch(RANKING.replace("/v2/", "/v2/internal/warm/"), {
+    authorization: "Bearer fixture-token",
+  });
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("retry-after"), "0");
+  assert.equal(f.requests.length, 1);
+  assert.equal(starts.length, 2);
+  assert.equal(starts[0], starts[1]);
+  assert.equal(f.visitors.length, 0);
+});
+
 test("dated public routes accept the same query names as the engine HTTP parser", () => {
   const source = readFileSync(
     new URL("../../engine/src/transit_engine/server.py", import.meta.url), "utf8",

@@ -19,6 +19,8 @@ import {
 } from '../src/lib/server/engineQuestion.ts';
 
 const REQUEST_TIMEOUT_MS = 30_000;
+// Allow the proxy's 45-second Record budget and time to store and return the answer.
+const RECORD_REQUEST_TIMEOUT_MS = 50_000;
 
 type FetchQuestion = (url: string | URL, options?: RequestInit) => Promise<Response>;
 
@@ -46,8 +48,8 @@ async function engineCredential() {
 	return token;
 }
 
-function requestOptions() {
-	return { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), redirect: 'error' } as const;
+function requestOptions(timeoutMs = REQUEST_TIMEOUT_MS) {
+	return { signal: AbortSignal.timeout(timeoutMs), redirect: 'error' } as const;
 }
 
 export async function warmQuestions(
@@ -75,7 +77,12 @@ export async function warmQuestions(
 		let bytes = 0;
 		let stored = false;
 		try {
-			const response = await fetcher(url, requestOptions());
+			const { searchParams } = new URL(url);
+			const dated = searchParams.has('from') && searchParams.has('to');
+			const response = await fetcher(
+				url,
+				requestOptions(dated ? RECORD_REQUEST_TIMEOUT_MS : undefined),
+			);
 			status = response.status;
 			hit =
 				response.headers.get('cache-status')?.includes('Transit; hit') === true ||

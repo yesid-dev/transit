@@ -356,7 +356,7 @@ async function serveLive(env, ctx, origin, question, visitorIp) {
   }
 }
 
-async function answerQuestion(request, env, ctx, publicCities, { visitorIp, deadline, warm = false }) {
+async function answerQuestion(request, env, ctx, publicCities, { visitorIp, deadline: boundDeadline, warm = false }) {
   const url = new URL(request.url);
   if (warm) url.pathname = `/v2/${url.pathname.slice(WARM_ROUTE_PREFIX.length)}`;
   if (request.method === "OPTIONS") {
@@ -376,6 +376,7 @@ async function answerQuestion(request, env, ctx, publicCities, { visitorIp, dead
   if (!question) return message(404, "not found");
   if (warm && (!WARM_ROUTES.has(question.route) ||
       (question.city !== null && !publicCities?.has(question.city)))) return message(404, "not found");
+  const deadline = warm && question.start ? Date.now() + MAX_RECORD_BUDGET_MS : boundDeadline;
   if (question.route === "live" || question.route === "live-trips") {
     if (!publicCities?.has(question.city)) return message(404, "not found");
     return serveLive(env, ctx, url.origin, question, visitorIp);

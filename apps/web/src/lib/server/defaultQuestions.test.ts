@@ -324,3 +324,22 @@ it('sends the existing bearer only to the protected route on the Transit proxy',
 	expect(() => fetchWarm('https://example.test/v2/demo/measure')).toThrow();
 	expect(upstream).toHaveBeenCalledOnce();
 });
+
+it('lets a dated warm answer finish within the proxy budget and keeps undated reads at 30 seconds', async () => {
+	const timeout = vi.spyOn(AbortSignal, 'timeout');
+	try {
+		const upstream = vi.fn(async (_url: string | URL, _options?: RequestInit) => Response.json({}));
+		const urls = [
+			'https://data.yesid.dev/v2/demo/measure?measure=on_time&from=2026-11-01&to=2026-11-27',
+			'https://data.yesid.dev/v2/how-we-measure',
+		];
+		const { requests } = await warmQuestions(urls, {
+			fetcher: authenticatedWarmFetch('example-token', upstream),
+		});
+		expect(requests.map(({ outcome }) => outcome)).toEqual(['answered', 'answered']);
+		expect(timeout.mock.calls).toEqual([[50_000], [30_000]]);
+		expect(upstream).toHaveBeenCalledTimes(2);
+	} finally {
+		timeout.mockRestore();
+	}
+});
