@@ -429,6 +429,8 @@ it('maps stretch_time_lost and stretch_clear_run_speed pieces along a sliced str
 		[-73.59, 45.5],
 		[-73.58, 45.5],
 	]);
+	expect(marks[0]?.approximate).toBeUndefined();
+	expect(marks[2]?.approximate).toBe(true);
 	expect(marks[2]?.state).toBe(1);
 	expect(marks[2]?.readingState).toBe('too_few_to_judge');
 	expect(

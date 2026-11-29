@@ -310,6 +310,7 @@ export function recordLayerMarks(
 				...(activeLine ? { line: activeLine } : {}),
 				...(activeDirNum != null ? { direction: activeDirNum } : {}),
 				...(activeLines ? { lines: activeLines } : {}),
+				...(!basePath && pieces === 1 ? { approximate: true } : {}),
 				value: answer.value[index]!,
 				sample: answer.passes[index]!,
 				state: layerState[readingState],

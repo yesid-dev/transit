@@ -46,6 +46,18 @@ const stop: MapHoverPeekModel = {
 	departureCount: 3,
 	alerts: null,
 };
+const recordPeek: MapHoverPeekModel = {
+	kind: 'record',
+	id: '["A","B",2,1]',
+	kindLabel: 'Traffic delay',
+	title: 'Mont-Royal → Laurier',
+	subtitle: 'Part 1 of 2',
+	lineCode: 'Line 24',
+	facts: [
+		{ label: 'Traffic delay', value: '+9\u00a0s', detail: '14\u00a0min total', mono: true },
+		{ label: 'Observed', value: '42 observed passes' },
+	],
+};
 
 const alert = {
 	id: 'alert-24',
@@ -87,8 +99,23 @@ describe('MapHoverPeek', () => {
 		['vehicle-delay-unknown', { ...vehicleFresh, delayMin: null }],
 		['route-populated', route],
 		['stop-populated', stop],
+		['record-populated', recordPeek],
 	])('keeps the %s branch inert and non-live', (_name, peek) => {
 		const { container } = render(MapHoverPeek, { props: { peek, locale: 'en' } });
+		expectInert(container);
+	});
+
+	it('renders a Record map hover peek with the shared header, lede, facts and inertness', () => {
+		const { container } = render(MapHoverPeek, { props: { peek: recordPeek, locale: 'en' } });
+
+		expect(container.querySelector('.peek-kind')).toHaveTextContent('Traffic delay');
+		expect(container.querySelector('h2')).toHaveTextContent('Mont-Royal → Laurier');
+		const lede = container.querySelector('[data-slot="peek-lede"]')!;
+		expect(lede).toHaveTextContent('Line 24');
+		expect(lede).toHaveTextContent('Part 1 of 2');
+		expect(definitionValue(container, 'Traffic delay')).toHaveTextContent('+9 s');
+		expect(definitionValue(container, 'Traffic delay')).toHaveTextContent('14 min total');
+		expect(definitionValue(container, 'Observed')).toHaveTextContent('42 observed passes');
 		expectInert(container);
 	});
 
