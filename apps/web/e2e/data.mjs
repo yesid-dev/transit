@@ -1012,7 +1012,7 @@ const server = createServer((request, response) => {
 											: url.searchParams.has('stop')
 												? stopEngine(url, { shortHourGrid: scope === 'held-reading-stop' })
 												: url.searchParams.has('line')
-													? lineEngine(url)
+													? lineEngine(url, { stableRanking: scope === 'held-reading-line' })
 													: question[2] === 'ranking' && url.searchParams.get('limit') === '500'
 														? rankingsEngine(url, question[1])
 														: finderFixture

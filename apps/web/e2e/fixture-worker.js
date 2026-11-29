@@ -26,6 +26,7 @@ globalThis.fetch = (input, init) => {
 		fixture.scope !== 'overview-stop-ranking' &&
 		!(fixture.scope === 'record-yesterday' && url.pathname === '/v2/cities') &&
 		!(fixture.scope === 'held-reading-stop' && url.searchParams.get('group') === 'weekday_hour') &&
+		!(fixture.scope === 'held-reading-line' && url.pathname.endsWith('/ranking')) &&
 		!(fixture.scope?.startsWith('stops-search:') && url.searchParams.get('group') === 'stop_id')
 	);
 	if (!scoped && !holding) return workerFetch(input, init);

@@ -8,7 +8,7 @@ import {
 const requestedRecoveryLines = new Set();
 
 // Engine contract fixtures for the server-side Line requests.
-export function lineEngine(url) {
+export function lineEngine(url, { stableRanking = false } = {}) {
 	const get = (key) => url.searchParams.get(key);
 	const group = get('group');
 	const measure = get('measure');
@@ -100,7 +100,7 @@ export function lineEngine(url) {
 		const observedDates = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
 		const departure = { id: 'departure', departure: '07:00:00', direction, sample: 100 };
 		const rankingFloors = { observed_service_dates: 5, classified: 30 };
-		const ranked = observedDates >= rankingFloors.observed_service_dates;
+		const ranked = stableRanking || observedDates >= rankingFloors.observed_service_dates;
 		const lower = direction === 1 ? 0.404 : 0.055;
 		return {
 			body: {

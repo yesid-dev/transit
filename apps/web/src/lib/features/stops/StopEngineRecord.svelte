@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { isSettled, type Awaitable, type Ready } from '#lib/site/ready.ts';
+	import { isSettled, whenAll, type Awaitable, type Ready } from '#lib/site/ready.ts';
 	import { untrack, type Snippet } from 'svelte';
 	import './stopCards.css';
 	import { page } from '$app/state';
@@ -118,6 +118,9 @@
 			StopSection,
 			Awaitable<EngineResult<EngineAnswer>>
 		>,
+	);
+	const delayReserve = $derived(
+		whenAll([answers.delay, answers.accessibility], (settled) => settled),
 	);
 	let content: HTMLDivElement;
 	let heldHeight = $state<number>();
@@ -431,7 +434,7 @@
 				{@render bandsCard(result)}
 			{/await}
 			{#snippet delayCard(result?: EngineResult<EngineAnswer>)}
-				<RecordCard title={titleFor('delay')} {stamp} reserve="facts" reserveFor={answers.delay}>
+				<RecordCard title={titleFor('delay')} {stamp} reserve="facts" reserveFor={delayReserve}>
 					{#snippet evidence()}
 						{@render evidenceFooter('delay')}
 					{/snippet}

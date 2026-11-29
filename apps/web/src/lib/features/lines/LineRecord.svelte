@@ -6,7 +6,7 @@
 		skeletonBlockSize,
 		type RecordWaiting,
 	} from '../record/recordWaiting.ts';
-	import { isSettled, type Awaitable, type Ready } from '#lib/site/ready.ts';
+	import { isSettled, isWaitingResult, type Awaitable, type Ready } from '#lib/site/ready.ts';
 	import { page } from '$app/state';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import { Button } from '@yesid/ui/button';
@@ -15,7 +15,12 @@
 	import AboutFigures from '#lib/features/record/AboutFigures.svelte';
 	import RecordCard from '#lib/features/record/RecordCard.svelte';
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
-	import { heldWhileLoading, releaseWhenDrawn } from '#lib/features/record/heldReading.ts';
+	import {
+		heldWhileLoading,
+		readingScroller,
+		releaseWhenDrawn,
+		scrollReadingTo,
+	} from '#lib/features/record/heldReading.ts';
 	import RecordSkeleton from '#lib/features/record/RecordSkeleton.svelte';
 	import RecordUnavailable from '#lib/features/record/RecordUnavailable.svelte';
 
@@ -78,45 +83,87 @@
 
 	// Keep an already settled period on screen while its replacement is being read.
 	// A different line or direction must never inherit the old readings.
-	let settled = $state.raw<typeof requested>();
+	let settled = $state.raw<{ source: typeof requested; record: typeof requested }>();
 	const sameLine = $derived(
-		settled?.city === requested.city &&
-			settled.line === requested.line &&
-			settled.direction === requested.direction,
+		settled?.record.city === requested.city &&
+			settled.record.line === requested.line &&
+			settled.record.direction === requested.direction,
 	);
 	const replacing = $derived(
 		sameLine &&
 			settled &&
-			(settled.period.from !== requested.period.from || settled.period.to !== requested.period.to),
+			(settled.record.period.from !== requested.period.from ||
+				settled.record.period.to !== requested.period.to),
 	);
-	const record = $derived(replacing && settled ? settled : requested);
+	const record = $derived(
+		settled && (replacing || settled.source === requested) ? settled.record : requested,
+	);
 	let screen = $state<HTMLDivElement>();
+	async function settleReading<T>(reading: Awaitable<T>): Promise<Awaitable<T>> {
+		if (isSettled(reading)) return reading;
+		try {
+			const value = await reading;
+			return isWaitingResult(value) ? reading : value;
+		} catch {
+			return reading;
+		}
+	}
+	async function settleRecord(next: typeof requested): Promise<typeof requested> {
+		const [sections, directionalFrequency, network, networkDaily] = await Promise.all([
+			Promise.all(
+				next.sections.map(async ({ section, answer }) => ({
+					section,
+					answer: await settleReading(answer),
+				})),
+			),
+			next.directionalFrequency ? settleReading(next.directionalFrequency) : null,
+			next.network ? settleReading(next.network) : null,
+			next.networkDaily ? settleReading(next.networkDaily) : null,
+		]);
+		return {
+			...next,
+			sections,
+			directionalFrequency,
+			network,
+			networkDaily,
+		};
+	}
 	async function keepReadingPosition() {
-		if (window.scrollY === 0 || !screen) return;
-		const visible = [...screen.querySelectorAll<HTMLElement>('[data-slot="record-card"]')].find(
-			(card) => card.getBoundingClientRect().bottom > 120,
-		);
+		if (!screen) return;
+		const doc = screen.ownerDocument;
+		const pageRoot = doc.scrollingElement ?? doc.documentElement;
+		const scroller = readingScroller(screen, pageRoot);
+		if (scroller.scrollTop === 0) return;
+		const viewTop =
+			scroller === pageRoot ? 0 : scroller.getBoundingClientRect().top + scroller.clientTop;
+		const viewHeight =
+			scroller === pageRoot ? doc.documentElement.clientHeight : scroller.clientHeight;
+		const cards = [...screen.querySelectorAll<HTMLElement>('[data-slot="record-card"]')];
+		// Prefer the first card whose heading starts in the upper half of the view so an
+		// off-screen card above it shrinking cannot pull the reader's card upward; fall back
+		// to a tall card spanning the top of the view.
+		const visible =
+			cards.find((card) => {
+				const rect = card.getBoundingClientRect();
+				return rect.top >= viewTop && rect.top <= viewTop + viewHeight / 2;
+			}) ?? cards.find((card) => card.getBoundingClientRect().bottom > viewTop + 120);
 		if (!visible) return;
 		const top = visible.getBoundingClientRect().top;
 		await tick();
 		if (!visible.isConnected) return;
-		// The resolved await blocks can undo their pending stubs in a subsequent microtask.
-		requestAnimationFrame(() => {
-			if (visible.isConnected) window.scrollBy(0, visible.getBoundingClientRect().top - top);
-		});
+		// Fulfilled readings are unwrapped before swapping `settled`, so `{#await}` blocks render
+		// synchronously in `tick()` with no spurious held reserve and we can keep the anchor in place
+		// before paint.
+		const delta = visible.getBoundingClientRect().top - top;
+		if (Math.abs(delta) > 0.5) scrollReadingTo(scroller, pageRoot, scroller.scrollTop + delta);
 	}
 	$effect(() => {
 		const next = requested;
 		let active = true;
-		void Promise.allSettled([
-			...next.sections.map(({ answer }) => answer),
-			next.directionalFrequency,
-			next.network,
-			next.networkDaily,
-		]).then(() => {
+		void settleRecord(next).then((resolved) => {
 			if (!active) return;
 			if (replacing) void keepReadingPosition();
-			settled = next;
+			settled = { source: next, record: resolved };
 		});
 		return () => {
 			active = false;

@@ -772,6 +772,397 @@ for (const { screen, locale, height, above } of [
 	});
 }
 
+for (const { locale, width, height } of [
+	{ locale: 'fr', width: 1440, height: 950 },
+	{ locale: 'en', width: 1440, height: 900 },
+	{ locale: 'fr', width: 1440, height: 1080 },
+	{ locale: 'fr', width: 390, height: 844 },
+] as const) {
+	test(`cold Stop Record timing row returns to warm geometry ${locale} ${width}×${height} @layout`, async ({
+		page,
+		request,
+		browserName,
+	}, info) => {
+		const key = `held-stop-delay:${randomUUID()}`;
+		const port = process.env.TRANSIT_E2E_DATA_PORT ?? '4318';
+		const endpoint = (action: 'hold' | 'release') =>
+			`http://127.0.0.1:${port}/__overview/${action}?fixture=${encodeURIComponent(key)}`;
+		const path = localizeHref(
+			'/stop/S1?frameMode=record&period=7-days&recordFrom=2026-11-10&recordTo=2026-11-16',
+			locale,
+			'stm',
+		);
+		const headers = { 'x-transit-fixture-scope': 'held-reading-stop' };
+		await page.setViewportSize({ width, height });
+		await observeShifts(page);
+		await page.setExtraHTTPHeaders({ ...headers, 'x-transit-fixture-hold': key });
+		expect((await request.post(endpoint('hold'))).ok()).toBe(true);
+
+		const measureTimingRow = () =>
+			page.evaluate(() => {
+				const row = document.querySelector<HTMLElement>('.stop-timing-cards');
+				const cards = [
+					...document.querySelectorAll<HTMLElement>('.stop-timing-cards > [data-slot="card"]'),
+				];
+				const delayCard = cards[1];
+				const delayBody = delayCard?.querySelector<HTMLElement>('[data-slot="record-card-body"]');
+				const delayContent = delayBody?.firstElementChild as HTMLElement | null;
+				return {
+					docH: document.documentElement.scrollHeight,
+					rowH: row ? Math.round(row.getBoundingClientRect().height) : 0,
+					card0H: cards[0] ? Math.round(cards[0].getBoundingClientRect().height) : 0,
+					card1H: delayCard ? Math.round(delayCard.getBoundingClientRect().height) : 0,
+					card1MinBlock: delayCard ? getComputedStyle(delayCard).minBlockSize : '',
+					bodyH: delayBody ? Math.round(delayBody.getBoundingClientRect().height) : 0,
+					bodyHeld: delayBody?.hasAttribute('data-held') ?? false,
+					bodyReleased: delayBody?.hasAttribute('data-released') ?? false,
+					contentH: delayContent ? Math.round(delayContent.getBoundingClientRect().height) : 0,
+					unreleasedRow: row ? row.querySelectorAll('[data-held]:not([data-released])').length : -1,
+				};
+			});
+
+		let waiting: Awaited<ReturnType<typeof measureTimingRow>>;
+		try {
+			await page.goto(path, { waitUntil: 'commit' });
+			await expect(page.locator('html[data-hydrated]')).toBeAttached();
+			await expect
+				.poll(async () => (await (await request.get(endpoint('hold'))).json()).waiting)
+				.toBeGreaterThan(0);
+			await page.evaluate(() => document.fonts.ready);
+			await settled(page);
+			waiting = await measureTimingRow();
+			expect(waiting.bodyHeld).toBe(true);
+			expect(waiting.card1H).toBeGreaterThanOrEqual(380);
+		} finally {
+			expect((await request.post(endpoint('release'))).ok()).toBe(true);
+		}
+
+		await expect(page.locator('main [data-record-pending]')).toHaveCount(0);
+		await settled(page);
+		const cold = await measureTimingRow();
+		const coldShifts = await page.evaluate(() => (window as ShiftWindow).steadyShifts);
+		const coldScore = coldShifts.reduce((sum, entry) => sum + entry.value, 0);
+
+		// Typical delay's own 132 px body reserve would be < 90 px empty on its own, yet the
+		// larger enclosing card reserve (> 90 px empty) must release in view.
+		expect(132 - cold.contentH).toBeLessThan(90);
+		expect(cold.bodyReleased).toBe(true);
+		expect(cold.unreleasedRow).toBe(0);
+		expect(waiting.card1H - cold.card1H).toBeGreaterThan(90);
+		expect(coldScore, JSON.stringify(coldShifts)).toBeLessThan(0.1);
+
+		await page.setExtraHTTPHeaders(headers);
+		await page.goto(path);
+		await expect(page.locator('.stop-timing-cards [data-held]')).toHaveCount(0);
+		await page.evaluate(() => document.fonts.ready);
+		await settled(page);
+		const warm = await measureTimingRow();
+		const warmShifts = await page.evaluate(() => (window as ShiftWindow).steadyShifts);
+		const warmScore = warmShifts.reduce((sum, entry) => sum + entry.value, 0);
+
+		expect(Math.abs(cold.rowH - warm.rowH)).toBeLessThanOrEqual(1);
+		expect(Math.abs(cold.card1H - warm.card1H)).toBeLessThanOrEqual(1);
+		expect(Math.abs(cold.docH - warm.docH)).toBeLessThanOrEqual(2);
+		expect(warmScore, JSON.stringify(warmShifts)).toBeLessThan(0.1);
+
+		await info.attach('cold-stop-delay-row', {
+			contentType: 'application/json',
+			body: JSON.stringify({
+				browserName,
+				viewport: page.viewportSize(),
+				locale,
+				waiting,
+				cold,
+				warm,
+				coldScore,
+				warmScore,
+				coldShifts,
+				warmShifts,
+			}),
+		});
+	});
+}
+
+type FrameSample = {
+	t: number;
+	scrollY: number;
+	docH: number;
+	targetTop: number;
+	targetH: number;
+	aboveTop: number;
+	aboveH: number;
+	aboveHeld: number;
+	pageHeld: number;
+};
+
+type FrameWindow = ShiftWindow & { anchorFrames: FrameSample[] };
+
+for (const { locale, height, isolated } of [
+	{ locale: 'en', height: 900, isolated: true },
+	{ locale: 'fr', height: 900, isolated: true },
+	{ locale: 'en', height: 950, isolated: true },
+	{ locale: 'fr', height: 1080, isolated: true },
+	{ locale: 'en', height: 900, isolated: false },
+	{ locale: 'fr', height: 900, isolated: false },
+] as const) {
+	const anchorId = 'late';
+	test(`Line Record Yesterday above-view shrink preserves #${anchorId} anchor in same frame (${isolated ? 'isolated' : 'with card shrink'}, ${locale} 1440×${height}) @layout`, async ({
+		page,
+		request,
+		browserName,
+	}, info) => {
+		const port = process.env.TRANSIT_E2E_DATA_PORT ?? '4318';
+		const key = `line-yesterday-anchor:${randomUUID()}`;
+		const endpoint = (action: 'hold' | 'release') =>
+			`http://127.0.0.1:${port}/__overview/${action}?fixture=${encodeURIComponent(key)}`;
+		const path = localizeHref(
+			'/lines/24?frameMode=record&period=7-days&recordFrom=2026-11-08&recordTo=2026-11-14',
+			locale,
+			'stm',
+		);
+		const scopeHeaders: Record<string, string> = isolated
+			? { 'x-transit-fixture-scope': 'held-reading-line' }
+			: {};
+		await page.setViewportSize({ width: 1440, height });
+		await observeShifts(page);
+		if (isolated) await page.setExtraHTTPHeaders(scopeHeaders);
+		await page.goto(path);
+		await expect(page.locator('html[data-hydrated]')).toBeAttached();
+		await expect(page.locator('main [data-record-pending]')).toHaveCount(0);
+		await page.evaluate(() => document.fonts.ready);
+		await settled(page);
+
+		// Scroll down so #late is the first visible card in the reading flow while
+		// #hourly sits completely above the viewport.
+		await page.locator(`#${anchorId} [data-slot="card"]`).evaluate((node) => {
+			node.scrollIntoView({ block: 'start' });
+			window.scrollBy({ top: -130, behavior: 'instant' });
+		});
+		await settled(page);
+		const aboveBefore = (await page.locator('#hourly [data-slot="card"]').boundingBox())!;
+		expect(aboveBefore.y + aboveBefore.height).toBeLessThan(0);
+
+		expect((await request.post(endpoint('hold'))).ok()).toBe(true);
+		await page.setExtraHTTPHeaders({ ...scopeHeaders, 'x-transit-fixture-hold': key });
+
+		try {
+			await page.evaluate((id) => {
+				const win = window as FrameWindow;
+				win.steadyShifts.length = 0;
+				win.anchorFrames = [];
+				const t0 = performance.now();
+				let last = '';
+				const sample = () => {
+					const target = document.querySelector<HTMLElement>(`#${id} [data-slot="card"]`);
+					const above = document.querySelector<HTMLElement>('#hourly [data-slot="card"]');
+					if (target && above) {
+						const rt = target.getBoundingClientRect();
+						const ra = above.getBoundingClientRect();
+						const row = {
+							scrollY: Math.round(window.scrollY),
+							docH: document.documentElement.scrollHeight,
+							targetTop: Math.round(rt.top),
+							targetH: Math.round(rt.height),
+							aboveTop: Math.round(ra.top),
+							aboveH: Math.round(ra.height),
+							aboveHeld: above.querySelectorAll('[data-held]:not([data-released])').length,
+							pageHeld: document.querySelectorAll('main [data-held]:not([data-released])').length,
+						};
+						const sig = JSON.stringify(row);
+						if (sig !== last) {
+							last = sig;
+							win.anchorFrames.push({ t: Math.round(performance.now() - t0), ...row });
+						}
+					}
+					if (performance.now() - t0 < 2500) requestAnimationFrame(sample);
+				};
+				requestAnimationFrame(sample);
+			}, anchorId);
+
+			await page
+				.getByRole('radio', { name: locale === 'fr' ? 'Hier' : 'Yesterday', exact: true })
+				.click();
+			await expect
+				.poll(async () => (await (await request.get(endpoint('hold'))).json()).waiting)
+				.toBeGreaterThan(0);
+			// Wait past the 500 ms recent-input window so any shift when Yesterday lands is recorded.
+			await page.waitForTimeout(600);
+		} finally {
+			expect((await request.post(endpoint('release'))).ok()).toBe(true);
+		}
+
+		await expect(page.locator('[data-slot="screen-content"]')).not.toHaveAttribute(
+			'aria-busy',
+			'true',
+		);
+		await expect
+			.poll(async () => (await page.locator('#hourly [data-slot="card"]').boundingBox())!.height)
+			.toBeLessThan(420);
+		await settled(page);
+
+		const result = await page.evaluate(() => ({
+			frames: (window as FrameWindow).anchorFrames,
+			shifts: (window as FrameWindow).steadyShifts,
+		}));
+		const waitingFrame = result.frames.find((frame) => frame.aboveH >= 500);
+		const settledIndex = result.frames.findIndex((frame) => frame.aboveH < 420);
+		expect(waitingFrame, JSON.stringify(result.frames)).toBeDefined();
+		expect(settledIndex, JSON.stringify(result.frames)).toBeGreaterThan(0);
+		const preSettleFrame = result.frames[settledIndex - 1];
+		const postSettleFrames = result.frames.slice(settledIndex);
+
+		// Above-view hour card shrank cleanly in one frame with zero spurious held marks.
+		expect(preSettleFrame.aboveH - postSettleFrames[0].aboveH).toBeGreaterThan(100);
+		for (const frame of postSettleFrames) {
+			expect(frame.aboveHeld).toBe(0);
+			expect(frame.pageHeld).toBe(0);
+			expect(Math.abs(frame.targetTop - preSettleFrame.targetTop)).toBeLessThanOrEqual(1);
+		}
+
+		const totalShift = result.shifts.reduce((sum, entry) => sum + entry.value, 0);
+		if (isolated) {
+			// Anchor card height is unchanged, so above-view shrink must contribute zero shift.
+			expect(postSettleFrames[0].targetH).toBe(preSettleFrame.targetH);
+			expect(totalShift, JSON.stringify(result.shifts)).toBe(0);
+		} else {
+			// #late genuinely shrinks (296 -> 121 px), but the enclosing section must not take a
+			// second separate-frame shift from #hourly collapsing above the viewport.
+			expect(preSettleFrame.targetH - postSettleFrames[0].targetH).toBeGreaterThan(100);
+			expect(result.shifts.length, JSON.stringify(result.shifts)).toBeLessThanOrEqual(1);
+			const sectionSources = result.shifts.flatMap((entry) =>
+				entry.sources.filter((source) => source.node.startsWith('SECTION')),
+			);
+			expect(sectionSources, JSON.stringify(result.shifts)).toEqual([]);
+		}
+
+		await info.attach(`line-yesterday-anchor-${anchorId}`, {
+			contentType: 'application/json',
+			body: JSON.stringify({
+				browserName,
+				viewport: page.viewportSize(),
+				locale,
+				anchorId,
+				isolated,
+				totalShift,
+				...result,
+			}),
+		});
+	});
+}
+
+for (const overflowAnchor of ['none', 'auto'] as const) {
+	test(`above-view held reading respects real overflow-anchor: ${overflowAnchor} without shift or double-scroll @layout`, async ({
+		page,
+		request,
+		browserName,
+	}, info) => {
+		const key = `${randomUUID()}:hour-grid`;
+		const port = process.env.TRANSIT_E2E_DATA_PORT ?? '4318';
+		const endpoint = (action: 'hold' | 'release') =>
+			`http://127.0.0.1:${port}/__overview/${action}?fixture=${encodeURIComponent(key)}`;
+		const path = localizeHref(
+			'/lines/24?frameMode=record&period=yesterday&recordFrom=2026-11-13&recordTo=2026-11-13',
+			'en',
+			'stm',
+		);
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await observeShifts(page);
+		await page.setExtraHTTPHeaders({ 'x-transit-fixture-hold': key });
+		expect((await request.post(endpoint('hold'))).ok()).toBe(true);
+
+		const card = page.locator('#hourly [data-slot="card"]').first();
+		const anchor = page.locator('#late [data-slot="card"]');
+		let anchorTopBefore: number;
+		let reservedHeight: number;
+		try {
+			await page.goto(path, { waitUntil: 'commit' });
+			await expect(card.locator('[data-waiting-shape="grid"]')).toBeVisible();
+			await expect(page.locator('html[data-hydrated]')).toBeAttached();
+			await page.evaluate(() => document.fonts.ready);
+			await settled(page);
+			await page.evaluate((mode) => {
+				const content = document.querySelector<HTMLElement>('.line-record-content');
+				if (content) content.style.overflowAnchor = mode;
+			}, overflowAnchor);
+			await card.evaluate((node) => {
+				window.scrollTo({
+					top: window.scrollY + node.getBoundingClientRect().bottom + 40,
+					behavior: 'instant',
+				});
+			});
+			await settled(page);
+			const box = (await card.boundingBox())!;
+			reservedHeight = box.height;
+			expect(box.y + box.height).toBeLessThan(0);
+			anchorTopBefore = (await anchor.boundingBox())!.y;
+			await page.evaluate(() => {
+				const win = window as FrameWindow;
+				win.steadyShifts.length = 0;
+				win.anchorFrames = [];
+				const t0 = performance.now();
+				let last = '';
+				const sample = () => {
+					const target = document.querySelector<HTMLElement>('#late [data-slot="card"]');
+					const above = document.querySelector<HTMLElement>('#hourly [data-slot="card"]');
+					if (target && above) {
+						const rt = target.getBoundingClientRect();
+						const ra = above.getBoundingClientRect();
+						const row = {
+							scrollY: Math.round(window.scrollY),
+							docH: document.documentElement.scrollHeight,
+							targetTop: Math.round(rt.top),
+							targetH: Math.round(rt.height),
+							aboveTop: Math.round(ra.top),
+							aboveH: Math.round(ra.height),
+							aboveHeld: above.querySelectorAll('[data-held]:not([data-released])').length,
+							pageHeld: document.querySelectorAll('main [data-held]:not([data-released])').length,
+						};
+						const sig = JSON.stringify(row);
+						if (sig !== last) {
+							last = sig;
+							win.anchorFrames.push({ t: Math.round(performance.now() - t0), ...row });
+						}
+					}
+					if (performance.now() - t0 < 1500) requestAnimationFrame(sample);
+				};
+				requestAnimationFrame(sample);
+			});
+		} finally {
+			expect((await request.post(endpoint('release'))).ok()).toBe(true);
+		}
+
+		await expect(card.locator('[data-slot="hour-grid"]')).toBeVisible();
+		await expect.poll(async () => (await card.boundingBox())!.height).toBeLessThan(420);
+		await settled(page);
+
+		const result = await page.evaluate(() => ({
+			frames: (window as FrameWindow).anchorFrames,
+			shifts: (window as FrameWindow).steadyShifts,
+		}));
+		const coldHeight = (await card.boundingBox())!.height;
+		expect(reservedHeight - coldHeight).toBeGreaterThan(100);
+		for (const frame of result.frames) {
+			expect(Math.abs(frame.targetTop - Math.round(anchorTopBefore))).toBeLessThanOrEqual(1);
+		}
+		expect(
+			result.shifts.reduce((sum, entry) => sum + entry.value, 0),
+			JSON.stringify(result.shifts),
+		).toBe(0);
+
+		await info.attach(`overflow-anchor-${overflowAnchor}`, {
+			contentType: 'application/json',
+			body: JSON.stringify({
+				browserName,
+				overflowAnchor,
+				reservedHeight,
+				coldHeight,
+				anchorTopBefore,
+				...result,
+			}),
+		});
+	});
+}
+
 test('steady footer is keyboard reachable after ten seconds while the engine is still held @layout', async ({
 	page,
 	request,
