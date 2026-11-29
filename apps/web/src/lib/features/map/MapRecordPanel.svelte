@@ -650,8 +650,8 @@
 		}
 		if (speedLayer) {
 			return tr(
-				`is the slowest clean speed in view: ${corridorReading(leader)}.`,
-				`est la vitesse libre la plus lente en vue\u00a0: ${corridorReading(leader)}.`,
+				`is the slowest speed in view: ${corridorReading(leader)}.`,
+				`est la vitesse la plus lente en vue\u00a0: ${corridorReading(leader)}.`,
 			);
 		}
 		return layer === 'clear-run'

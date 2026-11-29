@@ -172,6 +172,11 @@
 			{#each MAP_DAY_TYPES as choice (choice.id)}
 				<option value={choice.id}>{choice[locale]}</option>
 			{/each}
+			{#if dayTypeValue === 'saturday' || dayTypeValue === 'sunday'}
+				<option value={dayTypeValue}>
+					{dayTypeValue === 'saturday' ? tr('Saturday', 'Samedi') : tr('Sunday', 'Dimanche')}
+				</option>
+			{/if}
 		</select>
 	</label>
 	<div class="grid min-w-0 grid-cols-1 gap-1 text-sm" data-map-direction-filter>

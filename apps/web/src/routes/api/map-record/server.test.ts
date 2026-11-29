@@ -52,18 +52,31 @@ it('passes the complete selected map scope to the engine', async () => {
 	query.mockResolvedValueOnce({ kind: 'busy' });
 	const lines = encodeURIComponent('["51","24","51"]');
 	await request(
-		dates + `&lines=${lines}&route_type=0&day_type=weekday&direction=1&hour_from=22&hour_to=06`,
+		dates + `&lines=${lines}&route_type=0&day_type=weekend&direction=1&hour_from=22&hour_to=06`,
 	);
 	expect(query).toHaveBeenCalledWith(
 		expect.objectContaining({
 			parameters: expect.objectContaining({
 				lines: '["24","51"]',
 				route_type: '0',
-				day_type: 'weekday',
+				day_type: 'weekend',
 				direction: '1',
 				hour_from: '22',
 				hour_to: '6',
 			}),
+		}),
+		expect.anything(),
+		null,
+		true,
+		expect.any(AbortSignal),
+	);
+
+	// Legacy saturday/sunday URLs stay accepted.
+	query.mockResolvedValueOnce({ kind: 'busy' });
+	await request(dates + '&day_type=saturday');
+	expect(query).toHaveBeenLastCalledWith(
+		expect.objectContaining({
+			parameters: expect.objectContaining({ day_type: 'saturday' }),
 		}),
 		expect.anything(),
 		null,

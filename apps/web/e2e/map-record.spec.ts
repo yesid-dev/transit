@@ -267,7 +267,7 @@ for (const locale of ['en', 'fr'] as const) {
 		await page.goto(`${prefix}/lines/24?${recordMapPeriod}&direction=0`);
 		await page
 			.getByRole('link', {
-				name: fr ? 'Voir les corridors sur la carte' : 'See corridors on the map',
+				name: fr ? 'Voir le retard à l’horaire sur la carte' : 'See schedule delay on the map',
 			})
 			.click();
 		await expect
@@ -407,7 +407,7 @@ test('October dates reach all three Record layers and explain a missing timetabl
 	for (const [label, reading] of [
 		['Schedule delay', 'Schedule delay in view'],
 		['Traffic delay', 'Traffic delay in view'],
-		['Clean speed', 'Clean speed in view'],
+		['Speed', 'Speed in view'],
 		['Extra wait', 'Extra wait in view'],
 	] as const) {
 		await openMapControls(page);

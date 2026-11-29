@@ -38,20 +38,42 @@ it('matches a live reading by published route type, direction and local reportin
 
 it('round-trips dayType in URL params and filters live vehicles by local service weekday', () => {
 	const params = new URLSearchParams();
-	writeMapReadingFilters(params, { dayType: 'saturday' });
-	expect(params.get('dayType')).toBe('saturday');
-	expect(readMapReadingFilters(params)).toEqual({ dayType: 'saturday' });
+	writeMapReadingFilters(params, { dayType: 'weekend' });
+	expect(params.get('dayType')).toBe('weekend');
+	expect(readMapReadingFilters(params)).toEqual({ dayType: 'weekend' });
+	expect(readMapReadingFilters(new URLSearchParams('dayType=saturday'))).toEqual({
+		dayType: 'saturday',
+	});
+	expect(readMapReadingFilters(new URLSearchParams('dayType=sunday'))).toEqual({
+		dayType: 'sunday',
+	});
 	expect(readMapReadingFilters(new URLSearchParams('dayType=invalid'))).toBeUndefined();
 
 	// 2026-11-28 is a Saturday in America/Toronto; 2026-11-29 is Sunday; 2026-11-27 is Friday.
+	const weekendMatch = matchMapVehicleReading({ dayType: 'weekend' }, () => 3, 'America/Toronto');
+	expect(weekendMatch({ ...reading, reported_utc: isoUtc().parse('2026-11-28T15:00:00Z') })).toBe(
+		true,
+	);
+	expect(weekendMatch({ ...reading, reported_utc: isoUtc().parse('2026-11-29T15:00:00Z') })).toBe(
+		true,
+	);
+	expect(weekendMatch({ ...reading, reported_utc: isoUtc().parse('2026-11-27T15:00:00Z') })).toBe(
+		false,
+	);
+
+	const weekdayMatch = matchMapVehicleReading({ dayType: 'weekday' }, () => 3, 'America/Toronto');
+	expect(weekdayMatch({ ...reading, reported_utc: isoUtc().parse('2026-11-27T15:00:00Z') })).toBe(
+		true,
+	);
+	expect(weekdayMatch({ ...reading, reported_utc: isoUtc().parse('2026-11-28T15:00:00Z') })).toBe(
+		false,
+	);
+
 	const saturdayMatch = matchMapVehicleReading({ dayType: 'saturday' }, () => 3, 'America/Toronto');
 	expect(saturdayMatch({ ...reading, reported_utc: isoUtc().parse('2026-11-28T15:00:00Z') })).toBe(
 		true,
 	);
 	expect(saturdayMatch({ ...reading, reported_utc: isoUtc().parse('2026-11-29T15:00:00Z') })).toBe(
-		false,
-	);
-	expect(saturdayMatch({ ...reading, reported_utc: isoUtc().parse('2026-11-27T15:00:00Z') })).toBe(
 		false,
 	);
 });

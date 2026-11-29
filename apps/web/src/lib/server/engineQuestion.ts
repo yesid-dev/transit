@@ -1,3 +1,4 @@
+import type { MapDayType } from '#lib/filters/mapReadings.ts';
 import type { DateWindow } from '#lib/v1/history/window.ts';
 
 export const QUESTION_ORIGIN = 'https://data.yesid.dev';
@@ -100,7 +101,7 @@ export function mapRecordQuestion(
 		lines?: readonly string[];
 		vehicleType?: number;
 		hours?: readonly [number, number];
-		dayType?: 'weekday' | 'saturday' | 'sunday';
+		dayType?: MapDayType;
 	},
 ) {
 	return periodQuestion(period, '/measure', {

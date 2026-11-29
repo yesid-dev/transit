@@ -450,7 +450,7 @@
 		]}
 	/>
 	<a class="inline-flex min-h-11 w-fit items-center text-primary underline" href={corridorMap}
-		>{t('See corridors on the map', 'Voir les corridors sur la carte')}</a
+		>{t('See schedule delay on the map', 'Voir le retard à l’horaire sur la carte')}</a
 	>
 {/snippet}
 

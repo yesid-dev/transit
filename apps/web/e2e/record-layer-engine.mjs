@@ -27,7 +27,8 @@ export function recordLayerEngine(url) {
 	const byStop = coords[city] ?? coords.stm;
 	const lines = params.has('lines') ? JSON.parse(params.get('lines')) : null;
 	const dayOk =
-		!params.has('day_type') || ['weekday', 'saturday', 'sunday'].includes(params.get('day_type'));
+		!params.has('day_type') ||
+		['weekday', 'weekend', 'saturday', 'sunday'].includes(params.get('day_type'));
 	if (stretch) {
 		const rows = [
 			['24', 0, 'K1-A', 'K1-B', 1, 1, 220, 53, 54, 96, 42, 2226, 22],

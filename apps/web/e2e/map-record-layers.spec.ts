@@ -69,7 +69,7 @@ test('applies the shared Record filters when switching readings with the keyboar
 		});
 	const clear = readingResponse('clear-run');
 	await page.goto(
-		`/map?provider=stm&${period}&mapLayer=clear-run&route=24,51&vehicleType=3&dayType=weekday&timeOfDay=22-6&mapDirection=0`,
+		`/map?provider=stm&${period}&mapLayer=clear-run&route=24,51&vehicleType=3&dayType=weekend&timeOfDay=22-6&mapDirection=0`,
 	);
 	const assertScope = (url: string) => {
 		const params = new URL(url).searchParams;
@@ -79,7 +79,7 @@ test('applies the shared Record filters when switching readings with the keyboar
 			lines: '["24","51"]',
 			direction: '0',
 			route_type: '3',
-			day_type: 'weekday',
+			day_type: 'weekend',
 			hour_from: '22',
 			hour_to: '6',
 		});
@@ -93,17 +93,17 @@ test('applies the shared Record filters when switching readings with the keyboar
 	).toHaveCount(3);
 	const speed = readingResponse('speed');
 	await page.getByRole('radio', { name: 'Traffic delay' }).press('ArrowRight');
-	await expect(page.getByRole('radio', { name: 'Clean speed', exact: true })).toBeFocused();
-	await expect(page.getByRole('radio', { name: 'Clean speed', exact: true })).toBeChecked();
+	await expect(page.getByRole('radio', { name: 'Speed', exact: true })).toBeFocused();
+	await expect(page.getByRole('radio', { name: 'Speed', exact: true })).toBeChecked();
 	await expect(page).toHaveURL(/[?&]mapLayer=speed\b/);
 	const speedResponse = await speed;
 	expect(speedResponse.ok()).toBe(true);
 	assertScope(speedResponse.url());
 	await expect(
-		page.getByRole('region', { name: 'Clean speed in view' }).getByRole('listitem'),
+		page.getByRole('region', { name: 'Speed in view' }).getByRole('listitem'),
 	).toHaveCount(3);
 	const wait = readingResponse('waits');
-	await page.getByRole('radio', { name: 'Clean speed', exact: true }).press('ArrowRight');
+	await page.getByRole('radio', { name: 'Speed', exact: true }).press('ArrowRight');
 	await expect(page.getByRole('radio', { name: 'Extra wait', exact: true })).toBeFocused();
 	await expect(page.getByRole('radio', { name: 'Extra wait', exact: true })).toBeChecked();
 	await expect(page).toHaveURL(/[?&]mapLayer=waits\b/);
@@ -194,8 +194,8 @@ for (const provider of providers) {
 						: 'Extra wait in view'
 					: speed
 						? fr
-							? 'Vitesses libres en vue'
-							: 'Clean speed in view'
+							? 'Vitesses en vue'
+							: 'Speed in view'
 						: fr
 							? 'Ralentissements en vue'
 							: 'Traffic delay in view';
@@ -368,8 +368,8 @@ for (const provider of providers) {
 									: 'Extra wait'
 								: speed
 									? fr
-										? 'Vitesse libre'
-										: 'Clean speed'
+										? 'Vitesse'
+										: 'Speed'
 									: fr
 										? 'Ralentissements'
 										: 'Traffic delay',

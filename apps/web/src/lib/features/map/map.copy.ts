@@ -16,14 +16,14 @@ export const recordLayerLabels: Record<Locale, Record<RecordLayerKey, string>> =
 		stops: 'Late stops',
 		corridors: 'Schedule delay',
 		'clear-run': 'Traffic delay',
-		speed: 'Clean speed',
+		speed: 'Speed',
 		waits: 'Extra wait',
 	},
 	fr: {
 		stops: 'Arrêts en retard',
 		corridors: 'Retard à l’horaire',
 		'clear-run': 'Ralentissements',
-		speed: 'Vitesse libre',
+		speed: 'Vitesse',
 		waits: 'Attente en plus',
 	},
 };
@@ -50,14 +50,14 @@ export const recordLayerListLabels: Record<Locale, Record<RecordLayerKey, string
 		stops: 'Late stops in view',
 		corridors: 'Schedule delay in view',
 		'clear-run': 'Traffic delay in view',
-		speed: 'Clean speed in view',
+		speed: 'Speed in view',
 		waits: 'Extra wait in view',
 	},
 	fr: {
 		stops: 'Arrêts en retard en vue',
 		corridors: 'Retards à l’horaire en vue',
 		'clear-run': 'Ralentissements en vue',
-		speed: 'Vitesses libres en vue',
+		speed: 'Vitesses en vue',
 		waits: 'Attentes en plus en vue',
 	},
 };

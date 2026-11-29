@@ -316,6 +316,11 @@ test('Record sends the chosen period and reading filters for Stops and Corridors
 	await expect(panel.getByRole('combobox', { name: 'Time of day', exact: true })).toHaveValue(
 		'custom',
 	);
+	const days = panel.getByRole('combobox', { name: 'Days', exact: true });
+	await expect(days.locator('option')).toHaveText(['All days', 'Weekdays', 'Weekends']);
+	await days.selectOption('weekend');
+	await expect(page).toHaveURL(/[?&]dayType=weekend(?:&|$)/);
+	await expect.poll(() => received.at(-1)?.get('day_type')).toBe('weekend');
 	const direction = panel.getByRole('combobox', { name: 'Direction', exact: true });
 	await expect(direction).toBeDisabled();
 	await panel.locator('[data-map-selected-lines] button').filter({ hasText: '51' }).click();

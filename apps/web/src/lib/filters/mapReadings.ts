@@ -7,14 +7,15 @@ export const MAP_TIME_BANDS = [
 ] as const;
 
 export const MAP_DAY_TYPES = [
-	{ id: 'weekday', en: 'Weekdays', fr: 'Jours de semaine' },
-	{ id: 'saturday', en: 'Saturday', fr: 'Samedi' },
-	{ id: 'sunday', en: 'Sunday', fr: 'Dimanche' },
+	{ id: 'weekday', en: 'Weekdays', fr: 'Semaine' },
+	{ id: 'weekend', en: 'Weekends', fr: 'Fins de semaine' },
 ] as const;
+
+export const ALL_MAP_DAY_TYPES = ['weekday', 'weekend', 'saturday', 'sunday'] as const;
 
 export type MapTimeBand = (typeof MAP_TIME_BANDS)[number]['id'];
 export type MapTimeChoice = MapTimeBand | `${number}-${number}`;
-export type MapDayType = (typeof MAP_DAY_TYPES)[number]['id'];
+export type MapDayType = (typeof ALL_MAP_DAY_TYPES)[number];
 
 export interface MapReadingFilters {
 	readonly vehicleType?: number;
@@ -26,7 +27,7 @@ export interface MapReadingFilters {
 export const MAP_READING_KEYS = ['vehicleType', 'timeOfDay', 'dayType', 'mapDirection'] as const;
 
 export function readMapDayType(value: string | null): MapDayType | undefined {
-	return MAP_DAY_TYPES.find((item) => item.id === value)?.id;
+	return ALL_MAP_DAY_TYPES.find((item) => item === value);
 }
 
 export function readMapVehicleType(value: string | null): number | undefined {
@@ -110,8 +111,17 @@ export function matchMapVehicleReading(
 		if (!Number.isFinite(time)) return false;
 		if (localWeekday && filters.dayType) {
 			const day = localWeekday.format(time);
-			const kind: MapDayType = day === 'Sat' ? 'saturday' : day === 'Sun' ? 'sunday' : 'weekday';
-			if (kind !== filters.dayType) return false;
+			const isSat = day === 'Sat';
+			const isSun = day === 'Sun';
+			const matches =
+				filters.dayType === 'weekend'
+					? isSat || isSun
+					: filters.dayType === 'saturday'
+						? isSat
+						: filters.dayType === 'sunday'
+							? isSun
+							: !isSat && !isSun;
+			if (!matches) return false;
 		}
 		if (!range || !localHour) return true;
 		const hour = Number(localHour.format(time));

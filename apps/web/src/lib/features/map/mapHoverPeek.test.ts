@@ -355,7 +355,7 @@ describe('buildRecordHoverPeek', () => {
 		},
 	};
 
-	it('formats Traffic delay and Clean speed stretch peeks in English and French', () => {
+	it('formats Traffic delay and Speed stretch peeks in English and French', () => {
 		const delayEn = buildRecordHoverPeek(stretchMark, {
 			layer: 'clear-run',
 			locale: 'en',
@@ -376,7 +376,7 @@ describe('buildRecordHoverPeek', () => {
 			{ ...stretchMark, value: 28 },
 			{ layer: 'speed', locale: 'fr', stateLabel: 'Mesuré' },
 		);
-		expect(speedFr.kindLabel).toBe('Vitesse libre');
+		expect(speedFr.kindLabel).toBe('Vitesse');
 		expect(speedFr.facts[0]).toMatchObject({
 			label: 'Vitesse libre',
 			value: '28\u00a0km/h',

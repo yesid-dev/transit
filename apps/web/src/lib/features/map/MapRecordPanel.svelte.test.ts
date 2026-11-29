@@ -326,8 +326,8 @@ for (const locale of ['en', 'fr'] as const) {
 		);
 		expect(speed.container.querySelector('[data-slot="screen-answer"]')?.textContent).toContain(
 			fr
-				? 'est la vitesse libre la plus lente en vue : de Alpha à Bravo.'
-				: 'is the slowest clean speed in view: Alpha to Bravo.',
+				? 'est la vitesse la plus lente en vue : de Alpha à Bravo.'
+				: 'is the slowest speed in view: Alpha to Bravo.',
 		);
 		speed.unmount();
 
