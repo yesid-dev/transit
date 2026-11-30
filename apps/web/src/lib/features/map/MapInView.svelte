@@ -73,6 +73,9 @@
 {#if model}
 	<MapPanelAnswer value={count(model.inViewCount)} {sentence} />
 {:else if view.kind === 'loading'}
+	<p role="status" class="text-sm text-muted-foreground" data-slot="map-live-loading">
+		{french ? 'Chargement des véhicules en vue…' : 'Loading vehicles in view…'}
+	</p>
 	<RecordPending {locale} />
 {/if}
 {@render stamp?.()}

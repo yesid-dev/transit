@@ -63,4 +63,14 @@
 		min-height: var(--size-tap-min);
 		padding-block: 0.25rem;
 	}
+	@media (max-height: 58rem) {
+		:global([data-frame-controls='desktop'] .controls-rail__body:has(.record-layer-choice)) {
+			gap: 0.375rem;
+		}
+	}
+	@media (max-height: 52rem) {
+		:global([data-frame-controls='desktop'] .controls-rail__body:has(.record-layer-choice)) {
+			gap: 0.25rem;
+		}
+	}
 </style>

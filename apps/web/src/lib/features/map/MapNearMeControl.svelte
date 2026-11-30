@@ -181,6 +181,10 @@
 	<p id={`${id}-privacy`} class="text-sm text-muted-foreground">{t.nearMeCollectionNotice}</p>
 	{#if loading}
 		<p role="status" class="text-sm text-muted-foreground">{t.nearMeLoading}</p>
+	{:else if pending}
+		<p role="status" class="text-sm text-muted-foreground" data-slot="map-address-searching">
+			{locale === 'fr' ? 'Recherche d’adresses…' : 'Searching addresses…'}
+		</p>
 	{:else if error}
 		<p role="status" class="lookup-message text-sm">
 			<StatusMark

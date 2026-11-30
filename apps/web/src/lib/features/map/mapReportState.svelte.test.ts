@@ -446,7 +446,12 @@ describe('mapReportState', () => {
 		expect(h.state.nearbyStops.map((stop) => stop.id)).toEqual(['stop-1', 'stop-2']);
 		expect(h.state.nearbyDetails.get('stop-1')).toContain('Lines');
 
-		// Record layer switches peek reading, tab label, and disables liveViewHref.
+		// Near-me origin in Record mode keeps Nearby stops reading and Stops tab label.
+		h.setRecordLayer('corridors');
+		expect(h.state.listTabLabel).toBe('Stops');
+		expect(h.state.peekReading('0.7 min')).toBe('Record · Nearby stops');
+
+		// Record layer switches peek reading, tab label, and disables liveViewHref once cleared.
 		h.setNearMe(false, null);
 		h.setRecordLayer('corridors');
 		h.state.recordCount = 1;

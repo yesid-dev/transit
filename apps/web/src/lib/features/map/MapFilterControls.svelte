@@ -81,16 +81,24 @@
 {/snippet}
 
 <div class="contents" data-map-controls data-ripple-exempt>
-	{#if !filters.isRecordLayer}
-		<div class="grid w-full grid-cols-2 gap-2">
-			<Button variant="outline" size="sm" class="min-h-11 px-2" wrap onclick={onLocateMe}
-				>{copy.nearMe}</Button
-			>
-			<Button variant="outline" size="sm" class="min-h-11 px-2" wrap onclick={onOpenAddress}>
-				{tr('Near an address', 'Près d’une adresse')}
-			</Button>
-		</div>
-	{/if}
+	<div class="grid w-full grid-cols-2 gap-1.5">
+		<Button
+			variant="outline"
+			size="sm"
+			class="min-h-11 px-1.5 py-1 leading-tight"
+			wrap
+			onclick={onLocateMe}>{copy.nearMe}</Button
+		>
+		<Button
+			variant="outline"
+			size="sm"
+			class="min-h-11 px-1.5 py-1 leading-tight"
+			wrap
+			onclick={onOpenAddress}
+		>
+			{tr('Near an address', 'Près d’une adresse')}
+		</Button>
+	</div>
 	<Collapsible.Root bind:open class="w-full" data-map-filter-disclosure>
 		<Collapsible.Trigger>
 			{#snippet child({ props })}

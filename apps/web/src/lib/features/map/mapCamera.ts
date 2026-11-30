@@ -335,6 +335,7 @@ export function createMapCamera<Selection = unknown>() {
 	let activeFitKey: string | null = null;
 	let activeLayoutSig: string | null = null;
 	let activeBoundsSig: string | null = null;
+	let activeAppliedViewportKey: string | null = null;
 	let activeCameraKey: string | null = null;
 	/** A null centre means the published bounds are absent or invalid: no camera. */
 	function inputs(value: CameraInputs) {
@@ -449,11 +450,18 @@ export function createMapCamera<Selection = unknown>() {
 						size,
 						cameraOwner === 'fit' ? undefined : { center: m.getCenter(), zoom: m.getZoom() },
 					)!;
+					const appliedKey = `${viewport.minZoom ?? ''}|${viewport.maxBounds ? JSON.stringify(viewport.maxBounds) : ''}`;
 					if (size) {
-						m.setMaxBounds(null);
-						m.setMinZoom(viewport.minZoom!);
+						if (cameraOwner === 'fit' || appliedKey !== activeAppliedViewportKey) {
+							m.setMaxBounds(null);
+							m.setMinZoom(viewport.minZoom!);
+							m.setMaxBounds(viewport.maxBounds);
+							activeAppliedViewportKey = appliedKey;
+						}
+					} else if (boundsChanged) {
 						m.setMaxBounds(viewport.maxBounds);
-					} else if (boundsChanged) m.setMaxBounds(viewport.maxBounds);
+						activeAppliedViewportKey = appliedKey;
+					}
 					if (cameraOwner === 'fit') {
 						m.fitBounds(viewport.bounds, { ...viewport.fitBoundsOptions, duration: 0 });
 						activeCameraKey = cameraKey(center, zoom);

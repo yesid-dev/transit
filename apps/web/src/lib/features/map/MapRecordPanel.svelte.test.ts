@@ -16,7 +16,10 @@ vi.mock('#lib/site/transitDisplayContext.ts', () => ({
 }));
 vi.mock('#lib/providers/repositories/static.ts', () => ({ getRoute: vi.fn() }));
 vi.mock('#lib/providers/repositories/scheduleShapes.ts', () => ({ getMapRoutes: vi.fn() }));
-vi.mock('./recordMapLayers', () => ({ attachRecordMap: vi.fn() }));
+vi.mock('./recordMapLayers', () => ({
+	attachRecordMap: vi.fn(),
+	setRecordMeasuredLinesHidden: vi.fn(),
+}));
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -436,3 +439,174 @@ for (const locale of ['en', 'fr'] as const) {
 		expect(unbadgedRow.querySelector('[data-map-row-code]')).toBeNull();
 	});
 }
+
+it('opens clicked stops and corridors at the top of the panel with direct Record links and Back return', async () => {
+	const stops = [
+		{ id: 's1', code: '51001', name: 'Berri / Sainte-Catherine', lon: -73.56, lat: 45.515 },
+		{ id: 's2', code: '51002', name: 'Saint-Laurent / Sherbrooke', lon: -73.57, lat: 45.512 },
+	];
+	answerWith({
+		measure: 'mean_time_lost',
+		lines: [['24', '51']],
+		from_stop: ['s1'],
+		to_stop: ['s2'],
+		state: [3],
+		sample: [42],
+		value: [120],
+		evidence: { days_not_measured: [] },
+	});
+	const view = render(MapRecordPanelHarness, {
+		props: {
+			...panelProps,
+			layer: 'corridors',
+			locale: 'en',
+			stops,
+			url: new URL(
+				'https://transit.example/map?frameMode=record&mapLayer=corridors&dayType=weekday&timeOfDay=morning',
+			),
+		} as never,
+	});
+	await waitFor(() => expect(view.container.querySelector('[data-map-panel-row]')).not.toBeNull());
+	const onpick = vi.mocked(attachRecordMap).mock.lastCall![2];
+	onpick('[null,"s1","s2"]');
+
+	const detail = await waitFor(() => {
+		const card = view.container.querySelector('[data-slot="record-map-selection"]');
+		expect(card).not.toBeNull();
+		return card!;
+	});
+	// Detail replaces the list at the top of the panel and preserves day_type/time_band on links.
+	expect(view.container.querySelector('[data-slot="map-in-view"]')).toBeNull();
+	expect(detail).toHaveTextContent('Berri / Sainte-Catherine → Saint-Laurent / Sherbrooke');
+	expect(detail).toHaveTextContent('2.0 min');
+	const links = [...detail.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+	expect(
+		links.some(
+			(href) =>
+				href?.includes('/lines/24?') &&
+				href.includes('day_type=weekday') &&
+				href.includes('time_band=morning'),
+		),
+	).toBe(true);
+	expect(links.some((href) => href?.includes('/lines/51?'))).toBe(true);
+	expect(links.some((href) => href?.includes('/stop/s1?'))).toBe(true);
+
+	await fireEvent.click(detail.querySelector('[data-map-detail-back]')!);
+	await waitFor(() =>
+		expect(view.container.querySelector('[data-slot="map-in-view"]')).not.toBeNull(),
+	);
+	expect(view.container.querySelector('[data-slot="record-map-selection"]')).toBeNull();
+});
+
+it('shows decoupled Near Me location bar, nearby stops with Record readings, and direct stop Record links', async () => {
+	const stops = [
+		{ id: 's1', code: '51001', name: 'Berri / Sainte-Catherine', lon: -73.56, lat: 45.515 },
+		{ id: 's2', code: '51002', name: 'Saint-Laurent / Sherbrooke', lon: -73.57, lat: 45.512 },
+	];
+	answerWith({
+		measure: 'late',
+		stop: ['s1'],
+		state: [3],
+		sample: [120],
+		value: [312],
+		evidence: { days_not_measured: [] },
+	});
+	const onClearNearby = vi.fn();
+	const view = render(MapRecordPanelHarness, {
+		props: {
+			...panelProps,
+			layer: 'stops',
+			locale: 'en',
+			stops,
+			url: new URL(
+				'https://transit.example/map?frameMode=record&mapLayer=stops&dayType=weekend&timeOfDay=afternoon',
+			),
+			nearOrigin: {
+				lat: 45.515,
+				lon: -73.56,
+				label: '5333 Avenue Casgrain',
+				precision: 'address',
+			},
+			nearbyStops: [
+				{ ...stops[0]!, distanceM: 120 },
+				{ ...stops[1]!, distanceM: 340 },
+			],
+			nearbyDetails: new Map([['s1', 'Lines 24, 55']]),
+			onClearNearby,
+		} as never,
+	});
+	await waitFor(() =>
+		expect(view.container.querySelector('[data-slot="record-near-bar"]')).not.toBeNull(),
+	);
+	expect(view.container.querySelector('[data-slot="record-near-bar"]')).toHaveTextContent(
+		'Near 5333 Avenue Casgrain',
+	);
+	const nearby = view.container.querySelector('[data-slot="map-nearby-stops"]')!;
+	expect(nearby).toHaveTextContent('31.2%');
+	expect(nearby).toHaveTextContent('120 m');
+	const firstLink = nearby.querySelector('a[data-map-row-name]')!.getAttribute('href');
+	expect(firstLink).toContain('/stop/s1?');
+	expect(firstLink).toContain('frameMode=record');
+	expect(firstLink).toContain('day_type=weekend');
+	expect(firstLink).toContain('time_band=afternoon');
+
+	await fireEvent.click(view.container.querySelector('[data-slot="record-near-bar"] button')!);
+	expect(onClearNearby).toHaveBeenCalledOnce();
+});
+
+it('shows map-specific loading label while fetching a Record layer and handles focused stop fallback on corridor layers', async () => {
+	const stops = [
+		{ id: 's1', code: '51001', name: 'Berri / Sainte-Catherine', lon: -73.56, lat: 45.515 },
+	];
+	let resolveRecord!: (response: Response) => void;
+	vi.stubGlobal(
+		'fetch',
+		vi.fn((url: string) =>
+			url.startsWith('/api/corridor-map')
+				? Promise.resolve(new Response(null, { status: 404 }))
+				: new Promise<Response>((resolve) => {
+						resolveRecord = resolve;
+					}),
+		),
+	);
+	const view = render(MapRecordPanelHarness, {
+		props: {
+			...panelProps,
+			layer: 'corridors',
+			locale: 'en',
+			stops,
+		} as never,
+	});
+	expect(view.container.querySelector('[data-slot="map-record-loading"]')).toHaveTextContent(
+		'Loading schedule delay…',
+	);
+	resolveRecord(
+		Response.json({
+			measure: 'mean_time_lost',
+			from_stop: [],
+			to_stop: [],
+			state: [],
+			sample: [],
+			value: [],
+			evidence: { days_not_measured: [] },
+		}),
+	);
+	await waitFor(() =>
+		expect(view.container.querySelector('[data-slot="map-record-loading"]')).toBeNull(),
+	);
+
+	await view.rerender({
+		...panelProps,
+		layer: 'corridors',
+		locale: 'en',
+		stops,
+		focusedStopRequest: { id: 's1', nonce: 1 },
+	} as never);
+	const fallback = await waitFor(() => {
+		const card = view.container.querySelector('[data-slot="record-map-selection"]');
+		expect(card).not.toBeNull();
+		return card!;
+	});
+	expect(fallback).toHaveTextContent('Berri / Sainte-Catherine');
+	expect(fallback.querySelector('a')?.getAttribute('href')).toContain('/stop/s1?');
+});

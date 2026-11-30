@@ -66,11 +66,7 @@
 	class="grid grid-cols-1 gap-4 [min-inline-size:0] [&>*]:[min-inline-size:0]"
 	bind:this={bodyEl}
 >
-	{#if isRecordLayer}
-		{@render recordContent?.(stamp)}
-	{:else if detailOpen && (nearMeController.origin || nearMeController.open)}
-		{@render detailPanel()}
-	{:else if nearMeController.open}
+	{#if nearMeController.open}
 		<div class="flex items-start justify-between gap-2">
 			<h2 class="text-lg font-semibold">
 				{tr('Find nearby stops', 'Trouver des arrêts à proximité')}
@@ -88,6 +84,10 @@
 			onsearch={nearMeController.search}
 			onsuggestion={nearMeController.selectSuggestion}
 		/>
+	{:else if isRecordLayer}
+		{@render recordContent?.(stamp)}
+	{:else if detailOpen && nearMeController.origin}
+		{@render detailPanel()}
 	{:else if nearMeController.origin}
 		<MapNearbyStops
 			{locale}

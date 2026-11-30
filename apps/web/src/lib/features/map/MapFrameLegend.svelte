@@ -370,20 +370,22 @@
 
 	@media (max-height: 58rem) {
 		:global([data-map-legend='desktop'][data-record-legend]) {
-			padding-block: 0.125rem 0.375rem;
+			padding-block: 0.0625rem 0.25rem;
 		}
 		:global([data-map-legend='desktop'][data-record-legend] .group-title) {
-			margin-block: 0 0.125rem;
-			line-height: 1.2;
+			margin-block: 0 0.0625rem;
+			font-size: var(--text-caption);
+			line-height: 1.15;
 		}
 		:global([data-map-legend='desktop'][data-record-legend] .items) {
-			gap: 0.0625rem;
-			line-height: 1.18;
+			gap: 0;
+			font-size: var(--text-caption);
+			line-height: 1.14;
 		}
 		:global([data-map-legend='desktop'][data-record-legend]) .good-to-bad-ramp,
 		:global([data-map-legend='desktop'][data-record-legend]) .legend-note {
-			margin-block-start: 0.25rem;
-			line-height: 1.2;
+			margin-block-start: 0.1875rem;
+			line-height: 1.15;
 		}
 	}
 

@@ -5,12 +5,14 @@ import {
 	recordCorridorHeightFraction,
 	recordCorridorHeightPixels,
 	recordCorridorMinHalfWidthPixels,
-	recordCorridorSideShade,
+	recordCorridorSideShadeRange,
 } from './recordMarkSizes';
 import { pickPointColumnMesh, renderedPointColumnHeights } from './pointColumnLayer';
 
 const layerId = 'record-map-corridor-mesh';
 const stride = 11;
+const CORRIDOR_RANK_WORLD_LIFT = 0.008;
+const CORRIDOR_RANK_DEPTH_BIAS = 0.002;
 
 export const CORRIDOR_MESH_VERTEX_SOURCE = `#version 300 es
 	layout(location = 0) in vec3 centerZ;
@@ -27,15 +29,16 @@ export const CORRIDOR_MESH_VERTEX_SOURCE = `#version 300 es
 		int stepIndex = clamp(int(meta.x + 0.5), 0, 4);
 		float halfWidth = max(lateralPhys.z, minHalfWidths[stepIndex]);
 		vec2 xy = centerZ.xy + lateralPhys.xy * halfWidth;
-		vec3 world = vec3(xy, centerZ.z * heightScale);
+		float rankLift = meta.y * heightScale * ${CORRIDOR_RANK_WORLD_LIFT};
+		vec3 world = vec3(xy, centerZ.z * heightScale + rankLift);
 		surface = world * worldScale;
 		pigment = colour;
 		vec4 clip = matrix * vec4(world, 1.0);
-		clip.z -= meta.y * 0.0001 * clip.w;
+		clip.z = max(-clip.w * 0.9999, clip.z - meta.y * ${CORRIDOR_RANK_DEPTH_BIAS} * clip.w);
 		gl_Position = clip;
 	}`;
 
-const fragmentSource = `#version 300 es
+export const CORRIDOR_MESH_FRAGMENT_SOURCE = `#version 300 es
 	precision highp float;
 	in vec3 surface;
 	in vec3 pigment;
@@ -43,8 +46,12 @@ const fragmentSource = `#version 300 es
 	void main() {
 		vec3 rawNormal = cross(dFdx(surface), dFdy(surface));
 		float normalLen = length(rawNormal);
-		float topness = normalLen > 1e-12 ? abs(rawNormal.z) / normalLen : 1.0;
-		fragment = vec4(pigment * mix(${recordCorridorSideShade}, 1.0, topness), 1.0);
+		vec3 n = normalLen > 1e-12 ? rawNormal / normalLen : vec3(0.0, 0.0, 1.0);
+		float topness = abs(n.z);
+		vec2 horiz = length(n.xy) > 1e-6 ? normalize(n.xy) : vec2(0.0, -1.0);
+		float sun = 0.5 + 0.5 * dot(horiz, normalize(vec2(-0.55, -0.83)));
+		float sideShade = mix(${recordCorridorSideShadeRange.shadow}, ${recordCorridorSideShadeRange.sunlit}, sun);
+		fragment = vec4(pigment * mix(sideShade, 1.0, topness), 1.0);
 	}`;
 
 interface DrawData {
@@ -62,7 +69,7 @@ function makeProgram(gl: WebGL2RenderingContext): WebGLProgram | null {
 	if (!program) return null;
 	for (const [type, source] of [
 		[gl.VERTEX_SHADER, CORRIDOR_MESH_VERTEX_SOURCE],
-		[gl.FRAGMENT_SHADER, fragmentSource],
+		[gl.FRAGMENT_SHADER, CORRIDOR_MESH_FRAGMENT_SOURCE],
 	] as const) {
 		const shader = gl.createShader(type);
 		if (!shader) {
@@ -280,11 +287,11 @@ export function pickCorridorAt(
 		bottom = Math.max(groundY, roofY);
 	const comfortFloor = minHitRadiusPx > 0 && worldScale > 0 ? minHitRadiusPx / worldScale : 0;
 
-	const project = (vertex: number, minHalf: number) => {
+	const project = (vertex: number, minHalf: number, rank: number) => {
 		const offset = vertex * stride;
 		const cx = vertices[offset]!,
 			cy = vertices[offset + 1]!,
-			z = vertices[offset + 2]! * heightScale;
+			z = vertices[offset + 2]! * heightScale + rank * heightScale * CORRIDOR_RANK_WORLD_LIFT;
 		const lx = vertices[offset + 3]!,
 			ly = vertices[offset + 4]!,
 			physHalf = vertices[offset + 5]!;
@@ -300,9 +307,9 @@ export function pickCorridorAt(
 	const testRange = (range: CorridorMeshRange, minHalf: number): number | undefined => {
 		let best = Infinity;
 		for (let i = range.from; i < range.to; i += 3) {
-			const [ax, ay, az, aw] = project(indices[i]!, minHalf);
-			const [bx, by, bz, bw] = project(indices[i + 1]!, minHalf);
-			const [cx, cy, cz, cw] = project(indices[i + 2]!, minHalf);
+			const [ax, ay, az, aw] = project(indices[i]!, minHalf, range.rank);
+			const [bx, by, bz, bw] = project(indices[i + 1]!, minHalf, range.rank);
+			const [cx, cy, cz, cw] = project(indices[i + 2]!, minHalf, range.rank);
 			if (
 				Math.min(aw, bw, cw) <= 0 ||
 				px < Math.min(ax, bx, cx) ||
@@ -316,7 +323,7 @@ export function pickCorridorAt(
 			const u = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / area;
 			const v = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / area;
 			if (u < 0 || v < 0 || u + v > 1) continue;
-			const z = az * u + bz * v + cz * (1 - u - v) - range.rank * 0.0001;
+			const z = az * u + bz * v + cz * (1 - u - v) - range.rank * CORRIDOR_RANK_DEPTH_BIAS;
 			if (z >= -1 && z < best) best = z;
 		}
 		return best < Infinity ? best : undefined;
@@ -468,9 +475,15 @@ export function attachCorridorMesh(
 			gl.uniform1f(gpu.heightScale, heightScale);
 			gl.uniform1f(gpu.worldScale, worldScale);
 			gl.uniform1fv(gpu.minHalfWidths, minHalfWidths);
-			gl.disable(gl.CULL_FACE);
+			gl.enable(gl.DEPTH_TEST);
+			gl.depthMask(true);
 			gl.depthFunc(gl.LEQUAL);
+			gl.disable(gl.CULL_FACE);
+			gl.disable(gl.BLEND);
+			gl.enable(gl.POLYGON_OFFSET_FILL);
+			gl.polygonOffset(-1, -1);
 			gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_INT, 0);
+			gl.disable(gl.POLYGON_OFFSET_FILL);
 			gl.bindVertexArray(null);
 			if (indices.length > 0 && !rendered.has(map)) {
 				rendered.set(map, () =>

@@ -1,8 +1,13 @@
 <script lang="ts">
 	import { resolveColor } from '#lib/components/map/vehicleSprites.ts';
+	import type { WithDistance } from '#lib/components/map/index.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
+	import { distanceReading } from '#lib/site/presenter.ts';
+	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import type { Map as MapLibreMap } from 'maplibre-gl';
-	import { untrack, type Snippet } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
+	import { Badge } from '@yesid/ui/badge';
+	import { Card } from '@yesid/ui/card';
 	import { Separator } from '@yesid/ui/separator';
 	import { theme } from '@yesid/ui/state';
 	import type { Locale } from '#lib/i18n/index.ts';
@@ -16,17 +21,25 @@
 	import { lineIsScheduleOnly } from '#lib/site/providerCapabilities.ts';
 	import { getRoute } from '#lib/providers/repositories/static.ts';
 	import { getMapRoutes } from '#lib/providers/repositories/scheduleShapes.ts';
+	import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
 	import type { RouteFile, StopIndexEntry } from '#lib/schemas/index.ts';
 	import type { RouteIndexEntry } from '#lib/schemas/routes_index.ts';
 	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 	import { getV1Context } from '#lib/live/boot.ts';
 	import { mapReadingHours, type MapReadingFilters } from '#lib/filters/mapReadings.ts';
+	import { recordLayerLabels } from './map.copy';
+	import { focusCoordinate } from './mapCamera';
+	import type { NearMeOrigin } from './mapNearMeController.svelte';
 	import type { MapRecordAnswer } from './recordMapAnswer';
 	import { corridorMapAnswer, indexCorridorPaths, type CorridorIndex } from './corridorMap';
 	import type { RecordLayerAnswer } from './recordLayerAnswer';
 	import type { MapReportCamera } from './mapReportCamera';
 	import { measureMapFocusInset } from './mapFocusInset';
-	import { attachRecordMap, type RecordHoverHit } from './recordMapLayers';
+	import {
+		attachRecordMap,
+		setRecordMeasuredLinesHidden,
+		type RecordHoverHit,
+	} from './recordMapLayers';
 	import { attachCorridorMesh } from './corridorMeshLayer';
 	import { attachPointColumnMesh } from './pointColumnLayer';
 	import { corridorProfiles, pointColumns, speedExtrusionHeight } from './recordExtrusions';
@@ -71,6 +84,7 @@
 		scheduleCache?: Map<string, unknown>;
 		reportCamera?: MapReportCamera | null;
 		threeD?: boolean;
+		pitch?: number;
 		oncount?: (count: number | null) => void;
 		onapproximate?: (shown: boolean) => void;
 		pinOnClick?: boolean;
@@ -78,6 +92,16 @@
 		onhover?: (
 			hover: { peek: RecordHoverPeek; point: MapHoverPoint; pinned?: boolean } | null,
 		) => void;
+		onselectionchange?: (id: string | null) => void;
+		clearSelectionNonce?: number;
+		focusedStopRequest?: { readonly id: string; readonly nonce: number } | null;
+		nearOrigin?: NearMeOrigin | null;
+		usingDeviceLocation?: boolean;
+		nearbyStops?: readonly WithDistance<SlimStopEntry>[];
+		nearbyDetails?: ReadonlyMap<string, string>;
+		nearMeClearLabel?: string;
+		nearMeNoResultsLabel?: string;
+		onClearNearby?: () => void;
 		children: Snippet<[Snippet<[Snippet | undefined]> | undefined, string | null]>;
 	}
 	let {
@@ -100,11 +124,22 @@
 		scheduleCache,
 		reportCamera,
 		threeD = false,
+		pitch = 0,
 		oncount,
 		onapproximate,
 		pinOnClick = false,
 		pinnedId = null,
 		onhover,
+		onselectionchange,
+		clearSelectionNonce = 0,
+		focusedStopRequest = null,
+		nearOrigin = null,
+		usingDeviceLocation = false,
+		nearbyStops = [],
+		nearbyDetails = new Map(),
+		nearMeClearLabel,
+		nearMeNoResultsLabel,
+		onClearNearby,
 		children,
 	}: Props = $props();
 	const { provider } = getV1Context();
@@ -194,9 +229,75 @@
 		);
 	});
 	let selectedId = $state<string | null>(null);
+	let focusedStopId = $state<string | null>(null);
+	let lastFocusedNonce = 0;
+	let lastClearNonce = 0;
 	let search = $state('');
 	let searchInput = $state<HTMLInputElement | null>(null);
-	let fitted: { map: MapLibreMap; line: string; direction: string } | null = null;
+	let panelEl = $state<HTMLDivElement | null>(null);
+	let fitted: { map: MapLibreMap; line: string; direction: string; layer: RecordMapLayer } | null =
+		null;
+
+	function scrollPanelToTop() {
+		const scroller = panelEl?.closest<HTMLElement>(
+			'[data-slot="map-details"], [data-slot="bottom-sheet-body"]',
+		);
+		if (scroller) scroller.scrollTop = 0;
+	}
+
+	function focusMarkOnMap(mark: (typeof marks)[number]) {
+		const instance = map;
+		if (!instance) return;
+		if (mark.geometry.type === 'Point') {
+			focusCoordinate(instance, mark.geometry.coordinates, 15);
+			return;
+		}
+		const coords = mark.geometry.coordinates;
+		if (!coords.length) return;
+		const lon = coords.map(([x]) => x);
+		const lat = coords.map(([, y]) => y);
+		const minLon = Math.min(...lon);
+		const maxLon = Math.max(...lon);
+		const minLat = Math.min(...lat);
+		const maxLat = Math.max(...lat);
+		if (minLon === maxLon && minLat === maxLat) {
+			focusCoordinate(instance, [minLon, minLat], 15);
+			return;
+		}
+		instance.fitBounds(
+			[
+				[minLon, minLat],
+				[maxLon, maxLat],
+			],
+			{
+				padding: measureMapFocusInset(instance).fitPadding,
+				maxZoom: 15,
+				duration: 0,
+			},
+		);
+	}
+
+	function selectMark(id: string, focusOnMap = false) {
+		focusedStopId = null;
+		selectedId = id;
+		if (focusOnMap) {
+			const mark = markById.get(id);
+			if (mark) focusMarkOnMap(mark);
+		}
+		void tick().then(scrollPanelToTop);
+	}
+
+	function clearSelection() {
+		selectedId = null;
+		focusedStopId = null;
+	}
+
+	$effect(() => {
+		if (clearSelectionNonce > lastClearNonce) {
+			lastClearNonce = clearSelectionNonce;
+			clearSelection();
+		}
+	});
 
 	$effect(() => {
 		const key = scope;
@@ -311,6 +412,99 @@
 	const leader = $derived(findLeaderMark(listed));
 	const answerView = $derived(presentation.answer(leader));
 	const selectedView = $derived(presentation.selection(selected));
+	const focusedStopEntry = $derived(
+		focusedStopId ? (stops.find((stop) => stop.id === focusedStopId) ?? null) : null,
+	);
+	const focusedStopView = $derived.by(() => {
+		if (!focusedStopId || selectedView) return null;
+		const name = focusedStopEntry ? stopDisplayName(focusedStopEntry.name) : focusedStopId;
+		const stopCode = focusedStopEntry?.code ?? focusedStopId;
+		return {
+			id: focusedStopId,
+			name,
+			stopCode,
+			href: presentation.recordLink(focusedStopId, null, 'stop'),
+		};
+	});
+	const hasSelection = $derived(Boolean(selectedView || focusedStopView));
+	$effect(() => {
+		if (!focusedStopRequest || focusedStopRequest.nonce === lastFocusedNonce) return;
+		lastFocusedNonce = focusedStopRequest.nonce;
+		focusedStopId = focusedStopRequest.id;
+		selectedId = null;
+		void tick().then(scrollPanelToTop);
+	});
+	$effect(() => {
+		if (!focusedStopId || pending) return;
+		const match = stopLayer
+			? (markById.get(focusedStopId) ?? marks.find((mark) => mark.stop === focusedStopId))
+			: waitLayer
+				? (waitsByStop.find((mark) => mark.stop === focusedStopId) ??
+					marks.find((mark) => mark.stop === focusedStopId))
+				: null;
+		if (match) {
+			selectedId = match.id;
+			focusedStopId = null;
+			void tick().then(scrollPanelToTop);
+		}
+	});
+	$effect(() => {
+		onselectionchange?.(selected?.id ?? focusedStopId);
+	});
+	const nearbyRecordValues = $derived.by(() => {
+		const values: Record<string, string> = {};
+		if (layer === 'live') return values;
+		if (stopLayer) {
+			for (const mark of marks) {
+				if (mark.stop && mark.state === 3 && mark.value != null) {
+					const formatted = presentation.valueText(mark.value);
+					if (formatted) values[mark.stop] = formatted;
+				}
+			}
+			return values;
+		}
+		if (waitLayer) {
+			for (const mark of waitsByStop) {
+				if (mark.stop && mark.state === 3 && mark.value != null) {
+					const formatted = presentation.valueText(mark.value);
+					if (formatted) values[mark.stop] = formatted;
+				}
+			}
+			return values;
+		}
+		const bestRaw: Record<string, number> = {};
+		const recordBetter = (stopId: string | undefined, value: number) => {
+			if (!stopId) return;
+			const current = bestRaw[stopId];
+			if (current === undefined || (speedLayer ? value < current : value > current)) {
+				bestRaw[stopId] = value;
+			}
+		};
+		for (const mark of marks) {
+			if (mark.state !== 3 || mark.value == null) continue;
+			recordBetter(mark.fromStop, mark.value);
+			recordBetter(mark.toStop, mark.value);
+		}
+		for (const [stopId, value] of Object.entries(bestRaw)) {
+			const formatted = presentation.valueText(value);
+			if (formatted) values[stopId] = formatted;
+		}
+		return values;
+	});
+	const loadingLabel = $derived.by(() => {
+		if (layer === 'live') return '';
+		const layerName = recordLayerLabels[locale][layer];
+		const lineNumber = line
+			? (display.lineName(line, lookups.routeNames.get(line)).number ?? line)
+			: null;
+		if (locale === 'fr') {
+			return lineNumber
+				? `Chargement · ${layerName}, ligne ${lineNumber}…`
+				: `Chargement · ${layerName}…`;
+		}
+		const lowerLayer = layerName.charAt(0).toLowerCase() + layerName.slice(1);
+		return lineNumber ? `Loading ${lowerLayer} for line ${lineNumber}…` : `Loading ${lowerLayer}…`;
+	});
 	let limit = $state(12);
 	$effect(() => {
 		void scope;
@@ -356,8 +550,9 @@
 	const measuredPointColumns = $derived(
 		pointLayer ? pointColumns(mapped, waitLayer ? 'waits' : 'stops', rampMode) : [],
 	);
+	const corridorMeshActive = $derived(!pointLayer && layer !== 'live' && (threeD || pitch > 0.5));
 	const corridorMeshProfiles = $derived(
-		!pointLayer && threeD && layer !== 'live'
+		corridorMeshActive
 			? corridorProfiles(marks, {
 					...(speedLayer ? { heightValue: (mark) => speedExtrusionHeight(mark.value!) } : {}),
 					rampMode,
@@ -380,17 +575,25 @@
 		}
 		const { css, mutedInk, outline } = paint;
 		const features = recordFeatures(mapped, css, rampMode, mutedInk, corridorOverviewIds);
-		return attachRecordMap(map, features, (id) => (selectedId = id), {
+		const initialHideLines = untrack(
+			() => !pointLayer && corridorMeshActive && corridorMeshProfiles.length > 0,
+		);
+		return attachRecordMap(map, features, (id) => selectMark(id), {
 			network,
 			waits: waitLayer,
 			corridorOverview: corridorOverviewIds !== undefined,
 			outline,
 			hideMeasuredPoints: pointLayer,
-			hideShapedMeasuredLines: !pointLayer && threeD && corridorMeshProfiles.length > 0,
+			hideShapedMeasuredLines: initialHideLines,
 			pinOnClick: () => pinOnClick,
 			pinnedId: () => pinnedId,
 			onhover: emitRecordHover,
 		});
+	});
+	$effect(() => {
+		if (!map || pointLayer) return;
+		const hide = corridorMeshActive && corridorMeshProfiles.length > 0;
+		setRecordMeasuredLinesHidden?.(map, hide);
 	});
 	$effect(() => {
 		if (!map || !pointLayer || !measuredPointColumns.length) return;
@@ -406,7 +609,7 @@
 		});
 	});
 	$effect(() => {
-		if (!map || layer === 'live' || pointLayer || !threeD || !corridorMeshProfiles.length) return;
+		if (!map || !corridorMeshActive || !corridorMeshProfiles.length) return;
 		const colours = new Map(
 			marks.map(({ id, value, state }) => {
 				const step = recordRampStep(state, value, rampMode) ?? 0;
@@ -420,18 +623,22 @@
 		const instance = map;
 		const id = line;
 		const dir = direction;
-		if (pointLayer || !id) {
+		const activeLayer = layer;
+		if (!id) {
 			fitted = null;
 			return;
 		}
 		if (
 			!instance ||
 			!marks.length ||
-			(fitted?.map === instance && fitted.line === id && fitted.direction === dir)
+			(fitted?.map === instance &&
+				fitted.line === id &&
+				fitted.direction === dir &&
+				fitted.layer === activeLayer)
 		)
 			return;
 		const coordinates = marks.flatMap(({ geometry }) =>
-			geometry.type === 'LineString' ? geometry.coordinates : [],
+			geometry.type === 'LineString' ? geometry.coordinates : [geometry.coordinates],
 		);
 		if (!coordinates.length) return;
 		const lon = coordinates.map(([x]) => x);
@@ -440,35 +647,228 @@
 			[Math.min(...lon), Math.min(...lat)],
 			[Math.max(...lon), Math.max(...lat)],
 		] as [[number, number], [number, number]];
-		if (bounds[0][0] === bounds[1][0] && bounds[0][1] === bounds[1][1]) return;
-		untrack(() => {
-			instance.fitBounds(bounds, {
-				padding: measureMapFocusInset(instance).fitPadding,
-				maxZoom: 15,
-				duration: 0,
+		if (bounds[0][0] === bounds[1][0] && bounds[0][1] === bounds[1][1]) {
+			untrack(() => focusCoordinate(instance, bounds[0], 15));
+		} else {
+			untrack(() => {
+				instance.fitBounds(bounds, {
+					padding: measureMapFocusInset(instance).fitPadding,
+					maxZoom: 15,
+					duration: 0,
+				});
 			});
-		});
-		fitted = { map: instance, line: id, direction: dir };
+		}
+		fitted = { map: instance, line: id, direction: dir, layer: activeLayer };
 	});
 </script>
 
 {#snippet recordBody(stamp: Snippet | undefined)}
-	{#if leader?.value != null}
-		<MapPanelAnswer value={answerView.headline ?? ''} sentence={answerView.sentence} />
+	{#if nearOrigin}
+		<div class="record-near-bar" data-slot="record-near-bar">
+			<p class="record-near-label">
+				{usingDeviceLocation
+					? tr('Near your location', 'Près de votre position')
+					: `${tr('Near', 'Près de')} ${nearOrigin.label}`}
+			</p>
+			{#if onClearNearby}
+				<Button
+					variant="ghost"
+					size="sm"
+					type="button"
+					class="min-h-11 shrink-0"
+					aria-label={nearMeClearLabel ?? tr('Clear location', 'Effacer le lieu')}
+					onclick={onClearNearby}
+				>
+					{tr('Clear', 'Effacer')}
+				</Button>
+			{/if}
+		</div>
 	{/if}
-	{@render stamp?.()}
-	{#if chooseLine}
-		<p>
-			{tr(
-				'Choose a line to see time lost between its stops.',
-				'Choisissez une ligne pour voir le temps perdu entre ses arrêts.',
-			)}
-		</p>
-		<Button variant="outline" size="sm" class="min-h-11" onclick={onlinefilters}>
-			{tr('Choose a line', 'Choisir une ligne')}
-		</Button>
+	{#if selectedView}
+		<Card
+			edge="neutral"
+			class="gap-2 p-3 [min-inline-size:0] [&>*]:[min-inline-size:0]"
+			data-slot="record-map-selection"
+			role="status"
+			aria-atomic="true"
+		>
+			<div class="flex items-start justify-between gap-2">
+				<div class="record-detail-identity">
+					<span class="record-detail-kind">{selectedView.kindLabel}</span>
+					<h2 class="record-detail-title">{selectedView.name}</h2>
+				</div>
+				<Button
+					variant="ghost"
+					size="sm"
+					class="min-h-11 shrink-0"
+					data-map-detail-back
+					onclick={clearSelection}
+				>
+					{tr('Back', 'Retour')}
+				</Button>
+			</div>
+			{#if selectedView.stopCode || selectedView.lineSubtitle}
+				<p class="record-detail-sub">
+					{#if selectedView.stopCode}
+						<Badge variant="tag" size="xs" class="record-detail-tag"
+							>{tr('Stop', 'Arrêt')} {selectedView.stopCode}</Badge
+						>
+					{/if}
+					{#if selectedView.lineSubtitle}
+						<span>{selectedView.lineSubtitle}</span>
+					{/if}
+				</p>
+			{/if}
+			{#if selectedView.metricValue}
+				<p class="record-detail-metric text-xl font-bold tabular-nums">
+					{selectedView.metricValue}
+				</p>
+			{/if}
+			<p class="text-muted-foreground">{selectedView.statusLine}</p>
+			{#if selectedView.sampleText}
+				<p class="text-muted-foreground">{selectedView.sampleText}</p>
+			{/if}
+			{#if selectedView.approximateNote}
+				<p class="text-muted-foreground">{selectedView.approximateNote}</p>
+			{/if}
+			{#if selectedView.detailLines.length > 0}
+				<div class="record-detail-lines">
+					{#each selectedView.detailLines as detailLine (detailLine.id)}
+						<p>{detailLine.text}</p>
+					{/each}
+				</div>
+			{/if}
+			{#if selectedView.servingLines.length > 0}
+				<Separator decorative />
+				<div class="grid gap-1">
+					<p class="record-detail-kind">
+						{tr('Lines serving this segment', 'Lignes qui desservent ce segment')}
+					</p>
+					<ul
+						class="record-serving-lines"
+						aria-label={tr('Lines serving this segment', 'Lignes qui desservent ce segment')}
+					>
+						{#each selectedView.servingLines as servingLine (servingLine.id)}
+							<li>
+								<a class="record-line-pill text-primary underline" href={servingLine.href}
+									>{servingLine.label}</a
+								>
+							</li>
+						{/each}
+					</ul>
+				</div>
+			{/if}
+			{#if selectedView.recordLink || selectedView.stopLink}
+				<Separator decorative />
+				<div class="record-detail-links">
+					{#if selectedView.recordLink}
+						<a class="record-link text-primary underline" href={selectedView.recordLink.href}
+							>{selectedView.recordLink.label}</a
+						>
+					{/if}
+					{#if selectedView.stopLink}
+						<a class="record-link text-primary underline" href={selectedView.stopLink.href}
+							>{selectedView.stopLink.label}</a
+						>
+					{/if}
+				</div>
+			{/if}
+		</Card>
+		{@render stamp?.()}
+	{:else if focusedStopView}
+		<Card
+			edge="neutral"
+			class="gap-2 p-3 [min-inline-size:0] [&>*]:[min-inline-size:0]"
+			data-slot="record-map-selection"
+			role="status"
+			aria-atomic="true"
+		>
+			<div class="flex items-start justify-between gap-2">
+				<div class="record-detail-identity">
+					<span class="record-detail-kind">{tr('Stop', 'Arrêt')}</span>
+					<h2 class="record-detail-title">{focusedStopView.name}</h2>
+				</div>
+				<Button
+					variant="ghost"
+					size="sm"
+					class="min-h-11 shrink-0"
+					data-map-detail-back
+					onclick={clearSelection}
+				>
+					{tr('Back', 'Retour')}
+				</Button>
+			</div>
+			{#if focusedStopView.stopCode}
+				<p class="record-detail-sub">
+					<Badge variant="tag" size="xs" class="record-detail-tag"
+						>{tr('Stop', 'Arrêt')} {focusedStopView.stopCode}</Badge
+					>
+				</p>
+			{/if}
+			<p class="text-muted-foreground">
+				{tr(
+					'Not measured as a single stop on this layer.',
+					'Non mesuré comme arrêt individuel sur cette couche.',
+				)}
+			</p>
+			<Separator decorative />
+			<a class="record-link text-primary underline" href={focusedStopView.href}
+				>{tr('Stop Record', 'Bilan de l’arrêt')}</a
+			>
+		</Card>
+		{@render stamp?.()}
 	{:else}
-		{#if pending}
+		{#if nearOrigin}
+			<section
+				aria-label={tr('Nearby stops', 'Arrêts à proximité')}
+				data-slot="map-nearby-stops"
+				class="grid gap-1"
+			>
+				<h2 class="map-record-list-title" tabindex="-1">
+					{tr('Nearby stops', 'Arrêts à proximité')}
+				</h2>
+				{#if nearbyStops.length > 0}
+					<ul>
+						{#each nearbyStops as stop (stop.id)}
+							{@const reading = nearbyRecordValues[stop.id]}
+							{@const dist = distanceReading(stop.distanceM, locale)}
+							{@const linesDetail = nearbyDetails.get(stop.id)}
+							<MapPanelRow
+								code={stop.code ?? stop.id}
+								name={stopDisplayName(stop.name)}
+								detail={reading ? [dist, linesDetail].filter(Boolean).join(' · ') : linesDetail}
+								href={presentation.recordLink(stop.id, null, 'stop')}
+							>
+								{#snippet value()}{reading ?? dist}{/snippet}
+							</MapPanelRow>
+						{/each}
+					</ul>
+				{:else}
+					<p role="status" class="text-muted-foreground">
+						{nearMeNoResultsLabel ?? tr('No nearby stops', 'Aucun arrêt proche')}
+					</p>
+				{/if}
+			</section>
+			<Separator decorative />
+		{/if}
+		{#if leader?.value != null}
+			<MapPanelAnswer value={answerView.headline ?? ''} sentence={answerView.sentence} />
+		{/if}
+		{@render stamp?.()}
+		{#if chooseLine}
+			<p>
+				{tr(
+					'Choose a line to see time lost between its stops.',
+					'Choisissez une ligne pour voir le temps perdu entre ses arrêts.',
+				)}
+			</p>
+			<Button variant="outline" size="sm" class="min-h-11" onclick={onlinefilters}>
+				{tr('Choose a line', 'Choisir une ligne')}
+			</Button>
+		{:else if pending}
+			<p role="status" class="text-muted-foreground" data-slot="map-record-loading">
+				{loadingLabel}
+			</p>
 			{#key scope}<RecordPending {locale} />{/key}
 		{:else if !answer}
 			<p role="status">
@@ -504,7 +904,7 @@
 									name={row.name}
 									accessibleName={row.accessibleName}
 									href={row.href}
-									onselect={() => (selectedId = mark.id)}
+									onselect={() => selectMark(mark.id)}
 									detail={row.detail}
 								>
 									{#snippet value()}{row.value}{/snippet}
@@ -536,9 +936,8 @@
 								<button
 									type="button"
 									onclick={() => {
-										selectedId = mark.id;
+										selectMark(mark.id, true);
 										search = '';
-										searchInput?.focus({ preventScroll: true });
 									}}>{mark.name}</button
 								>
 							</li>
@@ -554,48 +953,15 @@
 				</p>
 			{/if}
 		{/if}
-		<div role="status" aria-atomic="true" data-slot="record-map-selection">
-			{#if selectedView}
-				<Button variant="ghost" size="sm" class="min-h-11" onclick={() => (selectedId = null)}
-					>{tr('Back', 'Retour')}</Button
-				>
-				<h2>{selectedView.name}</h2>
-				{#if selectedView.lineSubtitle}
-					<p>{selectedView.lineSubtitle}</p>
-				{/if}
-				<p>{selectedView.statusLine}</p>
-				{#if selectedView.sampleText}
-					<p>{selectedView.sampleText}</p>
-				{/if}
-				{#if selectedView.approximateNote}
-					<p>{selectedView.approximateNote}</p>
-				{/if}
-				{#each selectedView.detailLines as detailLine (detailLine.id)}
-					<p>{detailLine.text}</p>
-				{/each}
-			{/if}
-		</div>
-		{#if selectedView?.recordLink}
-			<a class="record-link text-primary underline" href={selectedView.recordLink.href}
-				>{selectedView.recordLink.label}</a
-			>
-		{/if}
-		{#if selectedView && selectedView.servingLines.length > 0}
-			<ul aria-label={tr('Lines serving this segment', 'Lignes qui desservent ce segment')}>
-				{#each selectedView.servingLines as servingLine (servingLine.id)}
-					<li>
-						<a class="record-link text-primary underline" href={servingLine.href}
-							>{servingLine.label}</a
-						>
-					</li>
-				{/each}
-			</ul>
-		{/if}
 	{/if}
 {/snippet}
 
 {#snippet recordContent(stamp: Snippet | undefined)}
-	<div class="record-panel">
+	<div
+		class="record-panel"
+		bind:this={panelEl}
+		data-record-selection-open={hasSelection ? 'true' : undefined}
+	>
 		{@render recordBody(stamp)}
 	</div>
 {/snippet}
@@ -612,6 +978,83 @@
 	}
 	.record-panel .map-record-list-title {
 		font-size: var(--text-control);
+	}
+	.record-near-bar {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		padding: 0.25rem 0.5rem 0.25rem 0.75rem;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-md);
+		background: var(--muted);
+	}
+	.record-near-label {
+		min-width: 0;
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+	.record-detail-identity {
+		display: grid;
+		gap: 0.125rem;
+		min-width: 0;
+	}
+	.record-detail-kind {
+		font-family: var(--font-mono);
+		font-size: var(--text-micro);
+		font-weight: 500;
+		line-height: 1.2;
+		letter-spacing: var(--tracking-eyebrow);
+		text-transform: uppercase;
+		color: var(--muted-foreground);
+	}
+	.record-detail-title {
+		min-width: 0;
+		overflow-wrap: anywhere;
+		font-family: var(--font-heading);
+		font-size: var(--text-card-title);
+		font-weight: 700;
+		line-height: 1.15;
+		letter-spacing: -0.01em;
+		color: var(--foreground);
+	}
+	.record-detail-sub {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.25rem 0.5rem;
+		color: var(--muted-foreground);
+	}
+	.record-detail-sub :global(.record-detail-tag) {
+		font-family: var(--font-mono);
+		white-space: nowrap;
+	}
+	.record-detail-metric {
+		font-family: var(--font-heading);
+		line-height: 1.1;
+	}
+	.record-detail-lines {
+		display: grid;
+		gap: 0.125rem;
+		font-variant-numeric: tabular-nums;
+	}
+	.record-serving-lines,
+	.record-detail-links {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem 0.75rem;
+	}
+	.record-line-pill {
+		display: inline-flex;
+		align-items: center;
+		min-height: var(--size-tap-min);
+		padding-inline: 0.5rem;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-sm);
+		background: var(--muted);
+		font-family: var(--font-mono);
+		font-size: var(--text-caption);
+		font-weight: 600;
 	}
 	p,
 	h2,

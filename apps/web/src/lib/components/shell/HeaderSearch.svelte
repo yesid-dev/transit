@@ -68,9 +68,19 @@
 	);
 	const shown = $derived((open || sheet !== null) && queryState !== 'empty');
 	const localized = (href: string) => carryFrameState(localizeHref(href, locale, providerId), url);
+	const localizedHit = (href: string) => {
+		const raw = localizeHref(href, locale, providerId);
+		const target = new URL(raw, url);
+		const explicitMode = target.searchParams.get('frameMode');
+		const carried = carryFrameState(raw, url);
+		if (!explicitMode) return carried;
+		const finalTarget = new URL(carried, url);
+		finalTarget.searchParams.set('frameMode', explicitMode);
+		return finalTarget.pathname + finalTarget.search + finalTarget.hash;
+	};
 	const hrefs = $derived({
 		hit: (hit: SearchHit) =>
-			localized(
+			localizedHit(
 				searchHitHref(hit, { path: delocalizePath(url.pathname), params: url.searchParams }),
 			),
 		all: localized(searchPageHref(text, searchScope(list.groups[0]?.kind ?? null))),
@@ -124,12 +134,18 @@
 
 	function followMapChoice(href: string): boolean {
 		const target = new URL(href, url);
-		if (
-			target.pathname !== url.pathname ||
-			delocalizePath(target.pathname) !== '/map' ||
-			!readLiveMapChoice(target.searchParams)
-		)
+		if (target.pathname !== url.pathname || delocalizePath(target.pathname) !== '/map') {
 			return false;
+		}
+		if (
+			!readLiveMapChoice(target.searchParams) &&
+			!target.searchParams.has('focus') &&
+			!target.searchParams.has('near') &&
+			!target.searchParams.has('route') &&
+			!target.searchParams.has('recordLine')
+		) {
+			return false;
+		}
 
 		close();
 		input?.focus({ preventScroll: true });

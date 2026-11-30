@@ -288,10 +288,13 @@ export function createMapReportState(dependencies: MapReportStateDependencies): 
 	);
 
 	const listTabLabel = $derived.by(() => {
+		if (nearMe.open || nearMe.origin) {
+			return tr('Stops', 'Arrêts');
+		}
 		const layer = filters.recordLayer;
 		if (isReadingsLayer(layer)) return tr('Results', 'Résultats');
 		if (layer === 'corridors') return tr('Stretches', 'Tronçons');
-		if (filters.isRecordLayer || nearMe.open || nearMe.origin) {
+		if (filters.isRecordLayer) {
 			return tr('Stops', 'Arrêts');
 		}
 		return tr('Vehicles', 'Véhicules');
@@ -373,6 +376,9 @@ export function createMapReportState(dependencies: MapReportStateDependencies): 
 		const layer = filters.recordLayer;
 		const isRecord = filters.isRecordLayer;
 		const mode = isRecord ? frameCopy[locale].record : tr('Live', 'En direct');
+		if (nearMe.open || nearMe.origin) {
+			return mode + ' · ' + tr('Nearby stops', 'Arrêts à proximité');
+		}
 		if (layer !== 'live' && recordHeadline !== null) {
 			return mode + ' · ' + recordPeekReading(layer, recordHeadline, locale, compact);
 		}
@@ -381,9 +387,7 @@ export function createMapReportState(dependencies: MapReportStateDependencies): 
 			return mode + ' · ' + label;
 		}
 		let reading: string;
-		if (!isRecord && (nearMe.open || nearMe.origin)) {
-			reading = tr('Nearby stops', 'Arrêts à proximité');
-		} else if (inViewCount === null) {
+		if (inViewCount === null) {
 			reading = listTabLabel;
 		} else {
 			const one = inViewCount === 1;

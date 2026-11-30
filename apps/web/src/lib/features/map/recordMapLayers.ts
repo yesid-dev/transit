@@ -40,6 +40,31 @@ const recordOrder: ExpressionSpecification = [
 
 const measured: ExpressionSpecification = ['==', ['get', 'state'], 3];
 
+function measuredLineFilter(hideShapedMeasuredLines: boolean): ExpressionSpecification {
+	return hideShapedMeasuredLines
+		? [
+				'all',
+				['==', ['geometry-type'], 'LineString'],
+				['==', ['get', 'state'], 3],
+				['==', ['get', 'approximate'], true],
+			]
+		: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'state'], 3]];
+}
+
+/** Toggle shaped 2D measured lines in-place so 3D transitions never tear down GeoJSON sources. */
+export function setRecordMeasuredLinesHidden(map: MapLibreMap, hide: boolean): void {
+	if (typeof map.setFilter !== 'function') return;
+	const filter = measuredLineFilter(hide);
+	for (const id of [
+		'record-map-measured',
+		outlineId,
+		RECORD_CORRIDOR_DETAIL_LAYER,
+		`${outlineId}-detail`,
+	]) {
+		if (map.getLayer(id)) map.setFilter(id, filter);
+	}
+}
+
 function rampSize(
 	[first, second, third, fourth, fifth]: readonly [number, number, number, number, number],
 	extra = 0,
@@ -123,13 +148,8 @@ export function attachRecordMap(
 		for (const [state, id] of segmentIds.entries()) {
 			const dash = recordUnmeasuredLine.dashes[state];
 			const lineFilter: ExpressionSpecification =
-				state === 3 && hideShapedMeasuredLines
-					? [
-							'all',
-							['==', ['geometry-type'], 'LineString'],
-							['==', ['get', 'state'], state],
-							['==', ['get', 'approximate'], true],
-						]
+				state === 3
+					? measuredLineFilter(hideShapedMeasuredLines)
 					: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'state'], state]];
 			const layer: LineLayerSpecification = {
 				id: id + suffix,

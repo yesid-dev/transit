@@ -351,6 +351,16 @@ describe('links across layers, locales, and routes', () => {
 		);
 		expect(frLineNoDir).toContain('/fr/lines/r24?');
 		expect(frLineNoDir).not.toContain('direction=');
+
+		const scopedUrl = new URL(
+			'https://transit.example/mtl/map?mapLayer=stops&dayType=weekday&timeOfDay=morning',
+		);
+		const scopedStop = recordLink(
+			{ layer: 'stops', city: 'mtl', period: BASE_PERIOD, url: scopedUrl, locale: 'en' },
+			's1',
+		);
+		expect(scopedStop).toContain('day_type=weekday');
+		expect(scopedStop).toContain('time_band=morning');
 	});
 
 	it('generates rowLink and selectionRecordHref for stops, waits, routes, and shared stretches', () => {

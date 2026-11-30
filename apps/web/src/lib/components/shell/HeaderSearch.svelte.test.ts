@@ -463,3 +463,28 @@ it('forwards wheel scrolling from the desktop search input into the overflowing 
 	view.input.dispatchEvent(noOverflow);
 	expect(noOverflow.defaultPrevented).toBe(false);
 });
+
+it('preserves Record mode for line and stop hits while letting vehicle hits switch to Live mode', () => {
+	const recordUrl = new URL(
+		'https://transit.local/map?provider=stm&frameMode=record&mapLayer=corridors&period=7-days&dayType=weekday&timeOfDay=morning',
+	);
+	const list = searchTransit(
+		{ query: '161' },
+		{
+			routes,
+			stops,
+			vehicles: [{ id: '161', route: '161' }],
+		},
+	);
+	const view = render(HeaderSearch, {
+		props: { locale: 'en', providerId: 'stm', url: recordUrl, list, query: '161' },
+	});
+	const links = view.container.querySelectorAll<HTMLAnchorElement>('a[role="option"]');
+	const hrefs = [...links].map((a) => a.getAttribute('href') ?? '');
+	const lineHref = hrefs.find((href) => href.includes('route=161'));
+	const vehicleHref = hrefs.find((href) => href.includes('selectedVehicle=161'));
+	expect(lineHref).toContain('frameMode=record');
+	expect(lineHref).toContain('mapLayer=corridors');
+	expect(vehicleHref).toContain('frameMode=live');
+	expect(vehicleHref).not.toContain('mapLayer=');
+});

@@ -106,6 +106,12 @@ export interface RecordHoverAction {
 	readonly label: string;
 }
 
+export interface RecordHoverServingLine {
+	readonly id: string;
+	readonly href: string;
+	readonly label: string;
+}
+
 export interface RecordHoverPeek {
 	readonly kind: 'record';
 	readonly id: string;
@@ -115,6 +121,7 @@ export interface RecordHoverPeek {
 	readonly subtitle?: string | null;
 	readonly facts: readonly RecordHoverFact[];
 	readonly action?: RecordHoverAction | null;
+	readonly servingLines?: readonly RecordHoverServingLine[];
 	readonly alerts?: null;
 }
 
@@ -204,11 +211,21 @@ export interface RecordHoverContext {
 	readonly lineBadge?: string | null;
 	readonly directionLabel?: string | null;
 	readonly action?: RecordHoverAction | null;
+	readonly servingLines?: readonly RecordHoverServingLine[];
 }
 
 export function buildRecordHoverPeek(
 	mark: RecordMark,
-	{ layer, locale, stateLabel, stopCode, lineBadge, directionLabel, action }: RecordHoverContext,
+	{
+		layer,
+		locale,
+		stateLabel,
+		stopCode,
+		lineBadge,
+		directionLabel,
+		action,
+		servingLines,
+	}: RecordHoverContext,
 ): RecordHoverPeek {
 	const tr = (en: string, fr: string) => choose(locale, en, fr);
 	const kindLabel = recordLayerLabels[locale][layer];
@@ -383,6 +400,7 @@ export function buildRecordHoverPeek(
 		subtitle,
 		facts,
 		action: action ?? null,
+		...(servingLines?.length ? { servingLines } : {}),
 		alerts: null,
 	};
 }

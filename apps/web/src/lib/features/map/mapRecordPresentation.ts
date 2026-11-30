@@ -3,13 +3,19 @@ import { choose, lowCoverageLabel, notMeasuredLabel } from '#lib/features/record
 import { intl } from '#lib/i18n/copy.ts';
 import { localizeHref, type Locale } from '#lib/i18n/index.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
-import { frameHref, type parseFrameState } from '#lib/site/frameState.ts';
+import {
+	FRAME_TIME_BANDS,
+	frameHref,
+	parseFrameDayType,
+	parseFrameTimeBand,
+	type parseFrameState,
+} from '#lib/site/frameState.ts';
 import { isReadingsLayer, isStretchLayer } from '#lib/site/mapFrame.ts';
 import { mapRecordDuration, mapRecordReading, searchCount } from '#lib/site/presenter.ts';
 import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 import type { RouteFile, StopIndexEntry } from '#lib/schemas/index.ts';
 import type { RouteIndexEntry } from '#lib/schemas/routes_index.ts';
-import { recordLayerListLabels } from './map.copy';
+import { recordLayerLabels, recordLayerListLabels } from './map.copy';
 import { buildRecordHoverPeek, type RecordHoverPeek } from './mapHoverPeek';
 import type { MapReportCamera } from './mapReportCamera';
 import { recordMapSampleText, type RecordMapLayer, type RecordMark } from './recordMap';
@@ -84,13 +90,17 @@ export interface MapRecordServingLine {
 }
 
 export interface MapRecordSelectionPresentation {
+	readonly kindLabel: string;
 	readonly name: string;
+	readonly stopCode: string | null;
+	readonly metricValue: string | null;
 	readonly lineSubtitle: string | null;
 	readonly statusLine: string;
 	readonly sampleText: string | null;
 	readonly approximateNote: string | null;
 	readonly detailLines: readonly MapRecordDetailLine[];
 	readonly recordLink: { readonly href: string; readonly label: string } | null;
+	readonly stopLink: { readonly href: string; readonly label: string } | null;
 	readonly servingLines: readonly MapRecordServingLine[];
 }
 
@@ -253,7 +263,17 @@ export function recordLink(
 		context.url,
 	);
 	if (page === 'lines' && dir != null) target.searchParams.set('direction', String(dir));
-	return frameHref(target, { mode: 'record', period: context.period });
+	const params = context.url.searchParams;
+	const day_type =
+		parseFrameDayType(params.get('dayType')) ?? parseFrameDayType(params.get('day_type'));
+	const mapTime = params.get('timeOfDay');
+	const time_band = FRAME_TIME_BANDS.find((band) => band === mapTime) ?? parseFrameTimeBand(params);
+	return frameHref(target, {
+		mode: 'record',
+		period: context.period,
+		...(day_type ? { day_type } : {}),
+		...(time_band ? { time_band } : {}),
+	});
 }
 
 export function recordMethodNote(layer: RecordMapLayer, locale: Locale): string | null {
@@ -493,6 +513,14 @@ export function createMapRecordPresentation(
 			pointLayer || !lineId
 				? tr('Stop Record', 'Bilan de l’arrêt')
 				: tr('Line Record', 'Bilan de la ligne');
+		const servingLines: MapRecordServingLine[] =
+			network && mark.lines && mark.lines.length > 1
+				? mark.lines.map((id) => ({
+						id,
+						href: getRecordLink(id, null, 'lines'),
+						label: display.lineName(id, routeNames.get(id)).label,
+					}))
+				: [];
 		return buildRecordHoverPeek(mark, {
 			layer,
 			locale,
@@ -501,6 +529,7 @@ export function createMapRecordPresentation(
 			lineBadge,
 			directionLabel: directionText,
 			action: href ? { href, label: actionLabel } : null,
+			servingLines,
 		});
 	}
 
@@ -534,14 +563,28 @@ export function createMapRecordPresentation(
 			network && selected.lines?.length
 				? selected.lines.map((id) => ({
 						id,
-						href: getRecordLink(id),
+						href: getRecordLink(id, null, 'lines'),
 						label: display.lineName(id, routeNames.get(id)).label,
 					}))
 				: [];
+		const stopId = pointLayer ? selected.stop : selected.fromStop;
+		const stopCode = stopId ? (stopCodes.get(stopId) ?? stopId) : null;
+		const stopLink =
+			!pointLayer && selected.fromStop
+				? {
+						href: getRecordLink(selected.fromStop, null, 'stop'),
+						label: selected.fromName
+							? tr(`Stop Record · ${selected.fromName}`, `Bilan de l’arrêt · ${selected.fromName}`)
+							: tr('Stop Record', 'Bilan de l’arrêt'),
+					}
+				: null;
 		return {
+			kindLabel: layer === 'live' ? '' : recordLayerLabels[locale][layer],
 			name: selected.name,
+			stopCode: pointLayer ? stopCode : null,
+			metricValue: selected.value !== null ? getValueText(selected.value) : null,
 			lineSubtitle: selected.line
-				? `${display.lineName(selected.line, routeNames.get(selected.line)).label} · ${readingDirection(selected)}`
+				? `${display.lineName(selected.line, routeNames.get(selected.line)).label}${readingDirection(selected) ? ` · ${readingDirection(selected)}` : ''}`
 				: null,
 			statusLine: `${getStateLabel(selected)}${selected.value !== null ? ` · ${getValueText(selected.value)}` : ''}`,
 			sampleText: sampleText(selected),
@@ -557,6 +600,7 @@ export function createMapRecordPresentation(
 							: tr('Line Record', 'Bilan de la ligne'),
 					}
 				: null,
+			stopLink,
 			servingLines,
 		};
 	}

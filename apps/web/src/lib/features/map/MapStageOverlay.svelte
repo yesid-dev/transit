@@ -36,6 +36,7 @@
 		onPeekHeight: (height: number) => void;
 		onCloseDetail: () => void;
 		onDismissHover: () => void;
+		onOpenRecordDetail?: () => void;
 	}
 
 	let {
@@ -53,6 +54,7 @@
 		onPeekHeight,
 		onCloseDetail,
 		onDismissHover,
+		onOpenRecordDetail,
 	}: Props = $props();
 
 	const tr = (en: string, fr: string) => (locale === 'fr' ? fr : en);
@@ -112,6 +114,9 @@
 					{feedGap}
 					pinned={Boolean(activeHover.pinned)}
 					ondismiss={onDismissHover}
+					onopendetail={activeHover.pinned && activeHover.peek.kind === 'record'
+						? onOpenRecordDetail
+						: undefined}
 				/></Card
 			>
 		</div>

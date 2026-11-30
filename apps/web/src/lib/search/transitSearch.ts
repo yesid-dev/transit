@@ -21,6 +21,7 @@ import {
 	mapNearId,
 	setNearTargetSearchParams,
 } from '#lib/search/mapNear.ts';
+import { mapLayerFor } from '#lib/site/mapFrame.ts';
 
 export const SEARCH_KINDS = ['route', 'stop', 'vehicle', 'page'] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
@@ -297,13 +298,42 @@ const RECORD_VIEW_PARAMS = ['tab', 'grain', 'from', 'to'] as const;
  */
 export function searchHitHref(hit: SearchTarget, from: SearchOrigin): string {
 	if (hit.kind === 'page') return hit.id;
-	if (from.path === '/map' && (hit.kind === 'route' || hit.kind === 'vehicle')) {
-		const params = new URLSearchParams(from.params);
-		params.set('frameMode', 'live');
-		params.delete('mapLayer');
-		clearMapFocusSearchParams(params);
-		setLiveMapChoice(params, { kind: hit.kind === 'route' ? 'line' : 'vehicle', id: hit.id });
-		return `/map?${params}`;
+	if (from.path === '/map') {
+		const isRecordMap = mapLayerFor(from.params) !== 'live';
+		if (hit.kind === 'vehicle') {
+			const params = new URLSearchParams(from.params);
+			params.set('frameMode', 'live');
+			params.delete('mapLayer');
+			clearMapFocusSearchParams(params);
+			setLiveMapChoice(params, { kind: 'vehicle', id: hit.id });
+			return `/map?${params}`;
+		}
+		if (hit.kind === 'route') {
+			const params = new URLSearchParams(from.params);
+			clearMapFocusSearchParams(params);
+			if (isRecordMap) {
+				params.delete('selectedVehicle');
+				params.delete('line');
+				params.delete('lineTrip');
+				params.delete('recordLine');
+				params.delete('recordDirection');
+				params.delete('mapDirection');
+				params.set('route', hit.id);
+				return `/map?${params}`;
+			}
+			params.set('frameMode', 'live');
+			params.delete('mapLayer');
+			setLiveMapChoice(params, { kind: 'line', id: hit.id });
+			return `/map?${params}`;
+		}
+		if (hit.kind === 'stop' && isRecordMap) {
+			const params = new URLSearchParams(from.params);
+			params.delete('selectedVehicle');
+			params.delete('line');
+			params.delete('lineTrip');
+			setMapFocusSearchParams(params, 'stop', hit.id);
+			return `/map?${params}`;
+		}
 	}
 	if (hit.kind === 'vehicle' && from.path !== '/map')
 		return `/vehicle/${encodeURIComponent(hit.id)}`;

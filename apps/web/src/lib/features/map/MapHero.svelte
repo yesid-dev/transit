@@ -358,6 +358,9 @@
 		point: MapHoverPoint;
 		pinned?: boolean;
 	} | null>(null);
+	let recordSelectedId = $state<string | null>(null);
+	let recordClearNonce = $state(0);
+	let recordFocusedStop = $state<{ readonly id: string; readonly nonce: number } | null>(null);
 	let peekCardWidth = $state(0);
 	let peekCardHeight = $state(0);
 	const runtime = createMapRuntime({
@@ -370,7 +373,11 @@
 	const recordLayer = $derived(filterController.recordLayer);
 	const isRecordLayer = $derived(filterController.isRecordLayer);
 	$effect(() => {
-		if (!isRecordLayer) recordHover = null;
+		if (!isRecordLayer) {
+			recordHover = null;
+			recordSelectedId = null;
+			recordFocusedStop = null;
+		}
 	});
 	let previousRecordView: boolean | undefined;
 	$effect.pre(() => {
@@ -518,7 +525,7 @@
 		{ id: 'full', size: '90%', label: sheetCopy[locale].full },
 	];
 	$effect(() => {
-		if (isRecordLayer || wide || !hasFirstIdle || !pendingMobileLookup) return;
+		if (wide || !hasFirstIdle || !pendingMobileLookup) return;
 		pendingMobileLookup = false;
 		if (nearMeController.open || nearMeController.origin) showMapPanel('list');
 	});
@@ -591,7 +598,18 @@
 
 	const activeHover = $derived.by(() => {
 		if (!wide && (inViewOpen || detailOpen || controlsSheetOpen)) return null;
-		if (isRecordLayer) return recordHover;
+		if (isRecordLayer) {
+			if (
+				wide &&
+				recordHover &&
+				!recordHover.pinned &&
+				recordSelectedId !== null &&
+				recordHover.peek.id === recordSelectedId
+			) {
+				return null;
+			}
+			return recordHover;
+		}
 		if (!wide) return null;
 		if (
 			session.hoverPeek &&
@@ -754,6 +772,12 @@
 			recordHover = null;
 			return;
 		}
+		if (isRecordLayer && recordSelectedId) {
+			if (!(event.target instanceof HTMLElement) || !ownsMapFocus(event.target)) return;
+			event.preventDefault();
+			recordClearNonce += 1;
+			return;
+		}
 		if (session.hovered && !detailOpen) {
 			event.preventDefault();
 			session.setHovered(null);
@@ -835,7 +859,13 @@
 		const pending = focusController.pending;
 		if (recovering || !map || !pending) return;
 		if (!session.focusReady(pending)) return;
-		focusController.consumeOnce(focusSelection);
+		focusController.consumeOnce((focus) => {
+			focusSelection(focus);
+			if (isRecordLayer && focus.kind === 'stop') {
+				recordFocusedStop = { id: focus.id, nonce: (recordFocusedStop?.nonce ?? 0) + 1 };
+				if (!wide) showMapPanel('list');
+			}
+		});
 	});
 
 	function focusNearMeOrigin(origin: NearMeOrigin): void {
@@ -986,7 +1016,7 @@
 						: undefined,
 			},
 			nearTarget: {
-				target: isRecordLayer ? null : nearMeController.origin,
+				target: nearMeController.origin,
 			},
 		};
 	}
@@ -1243,6 +1273,10 @@
 			onPeekHeight={(value) => (peekCardHeight = value)}
 			onCloseDetail={closeDetail}
 			onDismissHover={() => (recordHover = null)}
+			onOpenRecordDetail={() => {
+				recordHover = null;
+				showMapPanel('list');
+			}}
 		/>
 	</div>
 {/snippet}
@@ -1266,7 +1300,7 @@
 	{/snippet}
 	{#snippet desktopPanel()}
 		<MapDesktopDetails
-			showHead={isRecordLayer || (!nearMeController.open && !nearMeController.origin)}
+			showHead={!nearMeController.open && !nearMeController.origin}
 			{title}
 			{city}
 			{recordNotice}
@@ -1332,11 +1366,7 @@
 			{detailOpen}
 			{controlsSheetOpen}
 			{mobilePanel}
-			sheetMode={detailOpen
-				? 'detail'
-				: !isRecordLayer && nearMeController.origin
-					? 'nearby'
-					: 'in-view'}
+			sheetMode={detailOpen ? 'detail' : nearMeController.origin ? 'nearby' : 'in-view'}
 			{detents}
 			bind:detent={inViewDetent}
 			bind:inViewTrigger
@@ -1390,6 +1420,7 @@
 	bind:this={heroEl}
 	{@attach observedSize('clientWidth', (value) => (mapWidthPx = value))}
 	data-record-layer={recordLayer}
+	data-has-near-target={nearMeController.origin ? 'true' : undefined}
 	data-map-wide={wide}
 	style:--map-peek-height={`${peekHeight}px`}
 >
@@ -1401,6 +1432,7 @@
 	<MapRecordPanel
 		{scheduleCache}
 		threeD={recordThreeD}
+		pitch={orientation.pitch}
 		onsourcedate={(date) => (reportState.recordSourceDate = date)}
 		ondata={(settled) => (reportState.recordDataSettled = settled)}
 		oncount={(count) => (reportState.recordCount = count)}
@@ -1408,6 +1440,19 @@
 		pinOnClick={!wide}
 		pinnedId={recordHover?.pinned ? recordHover.peek.id : null}
 		onhover={(hover) => (recordHover = hover)}
+		onselectionchange={(id) => (recordSelectedId = id)}
+		clearSelectionNonce={recordClearNonce}
+		focusedStopRequest={recordFocusedStop}
+		nearOrigin={nearMeController.origin}
+		usingDeviceLocation={nearMeController.usingDeviceLocation}
+		nearbyStops={reportState.nearbyStops}
+		nearbyDetails={reportState.nearbyDetails}
+		nearMeClearLabel={t.nearMeClear}
+		nearMeNoResultsLabel={t.nearMeNoResults}
+		onClearNearby={() => {
+			nearMeController.clear();
+			showingLookup = false;
+		}}
 		reportCamera={reportState.camera}
 		{map}
 		layer={recordLayer}
@@ -1453,7 +1498,7 @@
 		inset: calc(0px - var(--map-frame-top)) 0 calc(0px - var(--map-frame-bottom));
 		overflow: hidden;
 	}
-	.map-hero[data-record-layer]:not([data-record-layer='live'])
+	.map-hero[data-record-layer]:not([data-record-layer='live']):not([data-has-near-target='true'])
 		:global([data-slot='vehicle-overlay']) {
 		visibility: hidden;
 	}

@@ -27,6 +27,7 @@ export const POINT_COLUMN_VERTEX_SOURCE = `#version 300 es
 	uniform float pitchFactor;
 	uniform float detail;
 	out vec2 vDir;
+	out float vUnitZ;
 	out vec3 vPigment;
 	flat out float vCap;
 	flat out float vInnerRatio;
@@ -36,20 +37,24 @@ export const POINT_COLUMN_VERTEX_SOURCE = `#version 300 es
 		vVisible = visible;
 		int stepIndex = clamp(int(meta.y + 0.5), 0, 4);
 		float radius = outerRadii[stepIndex] * visible;
-		float elevation = unitZ * meta.x * heightScale * visible;
+		float rankLift = meta.w * heightScale * 0.006;
+		float elevation = (unitZ * meta.x * heightScale + rankLift) * visible;
 		vec3 pos = vec3(center + unitDir * radius, elevation);
 		vec4 clip = matrix * vec4(pos, 1.0);
-		clip.z -= (1.0 - pitchFactor) * meta.w * 0.001 * clip.w;
+		float depthBias = mix(0.002, 0.0005, pitchFactor) * meta.w * clip.w;
+		clip.z = max(-clip.w * 0.9999, clip.z - depthBias);
 		gl_Position = clip;
 		vDir = unitDir;
+		vUnitZ = unitZ;
 		vPigment = colour;
 		vCap = unitCap;
 		vInnerRatio = innerRatios[stepIndex];
 	}`;
 
-const fragmentSource = `#version 300 es
+export const POINT_COLUMN_FRAGMENT_SOURCE = `#version 300 es
 	precision highp float;
 	in vec2 vDir;
+	in float vUnitZ;
 	in vec3 vPigment;
 	flat in float vCap;
 	flat in float vInnerRatio;
@@ -68,7 +73,7 @@ const fragmentSource = `#version 300 es
 		} else {
 			vec2 n = length(vDir) > 1e-6 ? normalize(vDir) : vec2(0.0, -1.0);
 			float light = 0.5 + 0.5 * dot(n, normalize(vec2(-0.55, -0.83)));
-			float shade = mix(0.68, 0.94, light);
+			float shade = mix(0.48, 0.96, light) * mix(0.86, 1.0, vUnitZ);
 			fragment = vec4(vPigment * shade, 1.0);
 		}
 	}`;
@@ -147,7 +152,7 @@ function makeProgram(gl: WebGL2RenderingContext): WebGLProgram | null {
 	if (!program) return null;
 	for (const [type, source] of [
 		[gl.VERTEX_SHADER, POINT_COLUMN_VERTEX_SOURCE],
-		[gl.FRAGMENT_SHADER, fragmentSource],
+		[gl.FRAGMENT_SHADER, POINT_COLUMN_FRAGMENT_SOURCE],
 	] as const) {
 		const shader = gl.createShader(type);
 		if (!shader) {
@@ -362,12 +367,10 @@ export function pickPointColumnMesh(
 }
 
 /**
- * Detail visibility factor for non-overview columns.
- * On waits, matches MapRecordPanel's `atOverview = zoom < RECORD_DETAIL_MIN_ZOOM` cutoff so
- * neutral underlay dots and detail columns never double-draw across zoom 12.25..13.
+ * Smooth detail visibility factor for non-overview columns across both stops and waits,
+ * avoiding abrupt binary pop-in as the camera zooms through RECORD_DETAIL_MIN_ZOOM.
  */
-export function pointColumnDetailFactor(zoom: number, waits: boolean): number {
-	if (waits) return zoom >= RECORD_DETAIL_MIN_ZOOM ? 1 : 0;
+export function pointColumnDetailFactor(zoom: number, _waits: boolean): number {
 	return Math.max(
 		0,
 		Math.min(
@@ -606,11 +609,17 @@ export function attachPointColumnMesh(
 			gl.uniform1f(gpu.pitchFactor, pitchFactor);
 			gl.uniform1f(gpu.detail, detail);
 			gl.uniform3f(gpu.outlineColor, outline[0], outline[1], outline[2]);
-			gl.disable(gl.CULL_FACE);
+			gl.enable(gl.DEPTH_TEST);
+			gl.depthMask(true);
 			gl.depthFunc(gl.LEQUAL);
+			gl.disable(gl.CULL_FACE);
+			gl.disable(gl.BLEND);
+			gl.enable(gl.POLYGON_OFFSET_FILL);
+			gl.polygonOffset(-1, -1);
 			if (instanceCount > 0) {
 				gl.drawElementsInstanced(gl.TRIANGLES, indexCount, gl.UNSIGNED_SHORT, 0, instanceCount);
 			}
+			gl.disable(gl.POLYGON_OFFSET_FILL);
 			gl.bindVertexArray(null);
 			hasFrame = true;
 			if (!activeColumns.has(map)) activeColumns.set(map, entry);

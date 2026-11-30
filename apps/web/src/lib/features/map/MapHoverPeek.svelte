@@ -28,9 +28,10 @@
 		/** When pinned via touch tap, expose dismiss and navigation controls; desktop hover stays inert. */
 		pinned?: boolean;
 		ondismiss?: () => void;
+		onopendetail?: () => void;
 	}
 
-	let { peek, locale, feedGap = null, pinned = false, ondismiss }: Props = $props();
+	let { peek, locale, feedGap = null, pinned = false, ondismiss, onopendetail }: Props = $props();
 	const absenceContext = readLiveAbsenceContext();
 	const t = $derived(MAP_SELECTION_DETAIL_COPY[locale]);
 	const kindLabel = $derived(
@@ -103,11 +104,39 @@
 				</div>
 			{/each}
 		</dl>
-		{#if pinned && peek.action}
+		{#if pinned && (peek.action || peek.servingLines?.length || onopendetail)}
 			<Separator decorative />
-			<a class="peek-action" href={peek.action.href} data-slot="map-peek-action"
-				>{peek.action.label}</a
-			>
+			<div class="peek-actions">
+				{#if peek.action}
+					<a class="peek-action" href={peek.action.href} data-slot="map-peek-action"
+						>{peek.action.label}</a
+					>
+				{/if}
+				{#if onopendetail}
+					<button
+						type="button"
+						class="peek-action peek-action-button"
+						data-slot="map-peek-details"
+						onclick={onopendetail}
+					>
+						{locale === 'fr' ? 'Détails' : 'Details'}
+					</button>
+				{/if}
+			</div>
+			{#if peek.servingLines?.length}
+				<ul
+					class="peek-serving-lines"
+					aria-label={locale === 'fr'
+						? 'Lignes qui desservent ce segment'
+						: 'Lines serving this segment'}
+				>
+					{#each peek.servingLines as servingLine (servingLine.id)}
+						<li>
+							<a class="peek-action" href={servingLine.href}>{servingLine.label}</a>
+						</li>
+					{/each}
+				</ul>
+			{/if}
 		{/if}
 	{:else if peek.kind === 'vehicle'}
 		<p class="peek-lede" data-slot="peek-lede">
@@ -297,6 +326,13 @@
 		outline: 2px solid var(--ring);
 		outline-offset: -2px;
 	}
+	.peek-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.25rem 0.75rem;
+	}
 	.peek-action {
 		display: inline-flex;
 		align-items: center;
@@ -310,6 +346,20 @@
 		text-underline-offset: 0.2em;
 		border-radius: var(--radius-sm);
 		width: fit-content;
+	}
+	.peek-action-button {
+		border: 0;
+		padding: 0;
+		background: transparent;
+		cursor: pointer;
+	}
+	.peek-serving-lines {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.125rem 0.75rem;
+		list-style: none;
+		margin: 0;
+		padding: 0;
 	}
 	.peek-action:focus-visible {
 		outline: 2px solid var(--ring);

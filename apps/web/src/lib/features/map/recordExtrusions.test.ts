@@ -6,6 +6,7 @@ import { recordCorridors, type RecordMark } from './recordMap';
 import {
 	attachCorridorMesh,
 	buildCorridorMesh,
+	CORRIDOR_MESH_FRAGMENT_SOURCE,
 	CORRIDOR_MESH_VERTEX_SOURCE,
 	pickCorridorAt,
 } from './corridorMeshLayer';
@@ -149,20 +150,23 @@ it('joins equal readings flat across their shared stop', () => {
 	expect(second!.stations[0]!.height).toBe(30);
 });
 
-it('anchors 3D corridor height to real seconds, guards 0 s, and bounds roof pixels', () => {
+it('anchors 3D corridor height to real seconds with strong dynamic range, guards 0 s, and bounds roof pixels', () => {
 	expect(recordCorridorHeightFraction(0)).toBe(0);
 	expect(recordCorridorHeightFraction(-15)).toBe(0);
 	expect(recordCorridorHeightFraction(Number.NaN)).toBe(0);
-	// Calm 12 s corridor stays low rather than inflating to 100% ceiling height.
-	expect(recordCorridorHeightFraction(12)).toBeLessThan(0.15);
-	expect(recordCorridorHeightFraction(30)).toBeGreaterThan(0.22);
-	expect(recordCorridorHeightFraction(30)).toBeLessThan(0.3);
-	expect(recordCorridorHeightFraction(60)).toBeGreaterThan(0.44);
-	expect(recordCorridorHeightFraction(60)).toBeLessThan(0.52);
-	expect(recordCorridorHeightFraction(120)).toBeGreaterThan(0.7);
-	expect(recordCorridorHeightFraction(120)).toBeLessThan(0.78);
-	expect(recordCorridorHeightFraction(240)).toBeGreaterThan(0.88);
+	// Calm corridors stay low while moderate-to-severe delays stand out with clear height variance.
+	expect(recordCorridorHeightFraction(12)).toBeLessThan(0.05);
+	expect(recordCorridorHeightFraction(30)).toBeGreaterThan(0.08);
+	expect(recordCorridorHeightFraction(30)).toBeLessThan(0.15);
+	expect(recordCorridorHeightFraction(60)).toBeGreaterThan(0.22);
+	expect(recordCorridorHeightFraction(60)).toBeLessThan(0.32);
+	expect(recordCorridorHeightFraction(120)).toBeGreaterThan(0.45);
+	expect(recordCorridorHeightFraction(120)).toBeLessThan(0.58);
+	expect(recordCorridorHeightFraction(240)).toBeGreaterThan(0.7);
 	expect(recordCorridorHeightFraction(1200)).toBeLessThan(1);
+	// Severe delays rise at least 4x taller than mild 30 s delays and >2.5x taller than 60 s delays.
+	expect(recordCorridorHeightFraction(120) / recordCorridorHeightFraction(30)).toBeGreaterThan(4);
+	expect(recordCorridorHeightFraction(240) / recordCorridorHeightFraction(60)).toBeGreaterThan(2.5);
 
 	const losses = [0, 1, 12, 30, 60, 120, 240, 600, 1200];
 	const heights = losses.map((seconds) => recordCorridorHeightFraction(seconds));
@@ -172,10 +176,10 @@ it('anchors 3D corridor height to real seconds, guards 0 s, and bounds roof pixe
 	const zooms = [8, 10, 12, 13, 14.5, 16];
 	const desktop = zooms.map((zoom) => recordCorridorHeightPixels(1440, 900, zoom));
 	const phone = zooms.map((zoom) => recordCorridorHeightPixels(390, 844, zoom));
-	expect(desktop[0]).toBe(22);
-	expect(desktop.at(-1)).toBe(56);
-	expect(phone[0]).toBe(19.5);
-	expect(phone.at(-1)).toBe(39);
+	expect(desktop[0]).toBe(48);
+	expect(desktop.at(-1)).toBe(112);
+	expect(phone[0]).toBeCloseTo(36.504, 3);
+	expect(phone.at(-1)).toBeCloseTo(70.2, 3);
 	expect(desktop).toEqual([...desktop].sort((a, b) => a - b));
 	expect(phone).toEqual([...phone].sort((a, b) => a - b));
 });
@@ -326,6 +330,8 @@ it('expands 3D corridor ribbons to screen-space minimum width at far zooms and s
 	expect(CORRIDOR_MESH_VERTEX_SOURCE).toContain('uniform float worldScale;');
 	expect(CORRIDOR_MESH_VERTEX_SOURCE).toContain('surface = world * worldScale;');
 	expect(CORRIDOR_MESH_VERTEX_SOURCE).toContain('vec4 clip = matrix * vec4(world, 1.0);');
+	expect(CORRIDOR_MESH_VERTEX_SOURCE).toContain('clip.z = max(-clip.w * 0.9999');
+	expect(CORRIDOR_MESH_FRAGMENT_SOURCE).toContain('float sideShade = mix(0.5, 0.76, sun);');
 	expect([0, 1, 2, 3, 4].map((step) => recordCorridorMinHalfWidthPixels(step))).toEqual([
 		1.25, 1.5, 1.875, 2.25, 2.75,
 	]);
@@ -342,7 +348,7 @@ it('expands 3D corridor ribbons to screen-space minimum width at far zooms and s
 	expect(mesh.ordered.map(({ id }) => id)).toEqual(['ab', 'cd']);
 	expect(mesh.ranges.map(({ id }) => id)).toEqual(['ab', 'cd']);
 
-	// Verify attachCorridorMesh uploads worldScale = 512 * 2 ** zoom so dFdx/dFdy stays in CSS-pixel units.
+	// Verify attachCorridorMesh uploads worldScale = 512 * 2 ** zoom and sets clean WebGL2 depth state.
 	let addedLayer:
 		| {
 				onAdd?: (map: unknown, gl: WebGL2RenderingContext) => void;
@@ -366,6 +372,11 @@ it('expands 3D corridor ribbons to screen-space minimum width at far zooms and s
 		off: vi.fn(),
 	};
 	const uniform1f = vi.fn();
+	const enable = vi.fn();
+	const disable = vi.fn();
+	const depthMask = vi.fn();
+	const depthFunc = vi.fn();
+	const polygonOffset = vi.fn();
 	const gl = {
 		VERTEX_SHADER: 1,
 		FRAGMENT_SHADER: 2,
@@ -378,6 +389,9 @@ it('expands 3D corridor ribbons to screen-space minimum width at far zooms and s
 		LEQUAL: 9,
 		TRIANGLES: 10,
 		UNSIGNED_INT: 11,
+		DEPTH_TEST: 12,
+		BLEND: 13,
+		POLYGON_OFFSET_FILL: 14,
 		drawingBufferWidth: 1600,
 		drawingBufferHeight: 1200,
 		createProgram: () => ({}),
@@ -403,14 +417,23 @@ it('expands 3D corridor ribbons to screen-space minimum width at far zooms and s
 		uniformMatrix4fv: vi.fn(),
 		uniform1f,
 		uniform1fv: vi.fn(),
-		disable: vi.fn(),
-		depthFunc: vi.fn(),
+		enable,
+		disable,
+		depthMask,
+		depthFunc,
+		polygonOffset,
 		drawElements: vi.fn(),
 	} as unknown as WebGL2RenderingContext;
 	const detach = attachCorridorMesh(stubMap as never, profiles, colours);
 	addedLayer!.onAdd!(stubMap, gl);
 	addedLayer!.render!(gl, { defaultProjectionData: { mainMatrix: new Float32Array(16) } });
 	expect(uniform1f).toHaveBeenCalledWith('worldScale', 512 * 2 ** 14);
+	expect(enable).toHaveBeenCalledWith(12);
+	expect(depthMask).toHaveBeenCalledWith(true);
+	expect(depthFunc).toHaveBeenCalledWith(9);
+	expect(enable).toHaveBeenCalledWith(14);
+	expect(polygonOffset).toHaveBeenCalledWith(-1, -1);
+	expect(disable).toHaveBeenCalledWith(14);
 	detach();
 
 	// At far zoom 8, physical 5.5 m half-width is ~0.026 CSS px (sub-pixel),

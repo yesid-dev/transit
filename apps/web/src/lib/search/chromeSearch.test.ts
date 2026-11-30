@@ -238,6 +238,52 @@ describe('searchHitHref', () => {
 		);
 	});
 
+	it('keeps Map Record mode for routes, stops, and addresses while switching cleanly to Live for vehicles', () => {
+		const recordQuery =
+			'frameMode=record&mapLayer=corridors&period=7-days&dayType=weekday&timeOfDay=morning';
+		const routeHref = searchHitHref(routeResult, from('/map', recordQuery));
+		const routeUrl = new URL(routeHref, 'https://transit.example');
+		expect(routeUrl.pathname).toBe('/map');
+		expect(routeUrl.searchParams.get('frameMode')).toBe('record');
+		expect(routeUrl.searchParams.get('mapLayer')).toBe('corridors');
+		expect(routeUrl.searchParams.get('period')).toBe('7-days');
+		expect(routeUrl.searchParams.get('dayType')).toBe('weekday');
+		expect(routeUrl.searchParams.get('timeOfDay')).toBe('morning');
+		expect(routeUrl.searchParams.get('route')).toBe('161');
+		expect(routeUrl.searchParams.has('line')).toBe(false);
+
+		const stopHref = searchHitHref(stopResult, from('/map', recordQuery));
+		const stopUrl = new URL(stopHref, 'https://transit.example');
+		expect(stopUrl.searchParams.get('frameMode')).toBe('record');
+		expect(stopUrl.searchParams.get('mapLayer')).toBe('corridors');
+		expect(stopUrl.searchParams.get('focus')).toBe('stop:52819');
+		expect(stopUrl.searchParams.has('stop')).toBe(false);
+
+		const addressHref = searchHitHref(
+			{
+				kind: 'address',
+				id: '45.525686,-73.594764',
+				label: '5333 Avenue Casgrain',
+				lat: 45.5256864,
+				lon: -73.5947644,
+			},
+			from('/map', recordQuery),
+		);
+		const addressUrl = new URL(addressHref, 'https://transit.example');
+		expect(addressUrl.searchParams.get('frameMode')).toBe('record');
+		expect(addressUrl.searchParams.get('mapLayer')).toBe('corridors');
+		expect(addressUrl.searchParams.get('near')).toBe('45.525686,-73.594764');
+
+		const vehicleHref = searchHitHref(
+			{ kind: 'vehicle', id: '40061', label: '40061' },
+			from('/map', recordQuery),
+		);
+		const vehicleUrl = new URL(vehicleHref, 'https://transit.example');
+		expect(vehicleUrl.searchParams.get('frameMode')).toBe('live');
+		expect(vehicleUrl.searchParams.has('mapLayer')).toBe(false);
+		expect(vehicleUrl.searchParams.get('selectedVehicle')).toBe('40061');
+	});
+
 	it('opens another line on the same tab and period, on line pages only', () => {
 		const view = 'tab=reliability&grain=range&from=2026-11-01&to=2026-11-07&route=17&x=1';
 		expect(searchHitHref(routeResult, from('/lines/17', view))).toBe(
