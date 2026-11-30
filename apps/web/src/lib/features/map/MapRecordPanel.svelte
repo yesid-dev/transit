@@ -240,8 +240,13 @@
 	let search = $state('');
 	let searchInput = $state<HTMLInputElement | null>(null);
 	let panelEl = $state<HTMLDivElement | null>(null);
-	let fitted: { map: MapLibreMap; line: string; direction: string; layer: RecordMapLayer } | null =
-		null;
+	let fitted: {
+		map: MapLibreMap;
+		line: string;
+		direction: string;
+		layer: RecordMapLayer;
+		directionsReady: boolean;
+	} | null = null;
 
 	function scrollPanelToTop() {
 		const scroller = panelEl?.closest<HTMLElement>(
@@ -383,11 +388,9 @@
 			const allowedStopIds: Record<string, true> = {};
 			const fallbackLineLookup: Record<string, true> = {};
 			let hasFallbackLine = false;
-			let hasScopedIds = false;
 			if (answer.measure === 'late') {
 				for (const id of answer.stop) {
 					allowedStopIds[id] = true;
-					hasScopedIds = true;
 				}
 			}
 			for (const id of stopLines) {
@@ -397,7 +400,6 @@
 						if (scopedDirection && String(dir.dir) !== scopedDirection) continue;
 						for (const stop of dir.stops ?? []) {
 							allowedStopIds[stop.id] = true;
-							hasScopedIds = true;
 						}
 					}
 				} else {
@@ -405,17 +407,14 @@
 					hasFallbackLine = true;
 				}
 			}
-			if (hasFallbackLine && (!scopedDirection || !routeDirections)) {
+			if (hasFallbackLine && !scopedDirection) {
 				for (const stop of stops) {
 					if (stop.routes?.some((routeId) => fallbackLineLookup[routeId])) {
 						allowedStopIds[stop.id] = true;
-						hasScopedIds = true;
 					}
 				}
 			}
-			if (hasScopedIds || !hasFallbackLine) {
-				scopedStops = stops.filter((stop) => allowedStopIds[stop.id]);
-			}
+			scopedStops = stops.filter((stop) => allowedStopIds[stop.id]);
 		}
 		return recordStops(scopedStops, answer, (stop) =>
 			Boolean(
@@ -669,6 +668,7 @@
 		const id = line || lines.join(',');
 		const dir = scopedDirection;
 		const activeLayer = layer;
+		const directionsReady = !stopLayer || routeDirections !== undefined;
 		if (!id) {
 			fitted = null;
 			return;
@@ -679,7 +679,8 @@
 			(fitted?.map === instance &&
 				fitted.line === id &&
 				fitted.direction === dir &&
-				fitted.layer === activeLayer)
+				fitted.layer === activeLayer &&
+				fitted.directionsReady === directionsReady)
 		)
 			return;
 		const coordinates = marks.flatMap(({ geometry }) =>
@@ -707,7 +708,7 @@
 				);
 			});
 		}
-		fitted = { map: instance, line: id, direction: dir, layer: activeLayer };
+		fitted = { map: instance, line: id, direction: dir, layer: activeLayer, directionsReady };
 	});
 </script>
 
