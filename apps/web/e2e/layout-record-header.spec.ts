@@ -49,12 +49,29 @@ for (const { name, path, section } of pages)
 						const cut = page.locator('#' + section);
 						try {
 							await page.setViewportSize({ width, height: 900 });
+							// Apply the reader text scale before boot.ts measures rails on the first frame.
+							await page.addInitScript((pct: number) => {
+								const apply = () => {
+									if (!document.documentElement) return false;
+									document.documentElement.style.fontSize = `${pct}%`;
+									return true;
+								};
+								if (!apply()) {
+									const observer = new MutationObserver(() => {
+										if (apply()) observer.disconnect();
+									});
+									observer.observe(document, { childList: true });
+								}
+							}, scale);
 							await page.goto(
 								localizeHref(path, locale, city) + '&recordFrom=' + start + '&recordTo=' + end,
 								{ waitUntil: 'commit' },
 							);
-							await page.addStyleTag({ content: 'html { font-size: ' + scale + '%; }' });
 							await expect(reading).toBeVisible();
+							await expect(page.locator('html')).toHaveCSS(
+								'font-size',
+								scale === 200 ? '32px' : '16px',
+							);
 							await expect(page.locator('html[data-hydrated]')).toHaveCount(0);
 							if (name === 'line') {
 								for (const id of [
@@ -79,6 +96,7 @@ for (const { name, path, section } of pages)
 											document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]');
 										if ([...stylesheets].some((link) => !link.disabled && !link.sheet))
 											return false;
+										if (document.documentElement.dataset.appFrameRails === undefined) return false;
 										// Resolve the styled layout before checking its font requests.
 										heading.getBoundingClientRect();
 										return [...document.fonts].every((font) => font.status !== 'loading');
