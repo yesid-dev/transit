@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { copy as mapCopy } from '../src/lib/features/map/map.copy';
 import { DEFAULT_LOCALE, PUBLISHED_LOCALES } from '../src/lib/i18n/config';
 
@@ -143,6 +143,12 @@ test(
 				{ token, selector },
 			);
 
+		const settleAnimations = (card: Locator) =>
+			card.evaluate((element) => {
+				void getComputedStyle(element).borderTopColor;
+				for (const animation of element.getAnimations()) animation.finish();
+			});
+
 		await page.goto('/?provider=stm');
 		await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
 		const interactiveCard = page
@@ -154,14 +160,15 @@ test(
 		const accentYellow = await resolveTokenColor('--accent');
 
 		await interactiveCard.hover();
+		await settleAnimations(interactiveCard);
 		await expect(interactiveCard).toHaveCSS('border-top-color', neutralBorder);
 		await expect(interactiveCard).toHaveCSS('outline-style', 'none');
 
 		const cardLink = interactiveCard.locator('a[href]').first();
 		await expect(cardLink).toBeVisible();
+		await page.keyboard.press('Home');
 		await cardLink.focus();
-		await page.keyboard.press('Tab');
-		await page.keyboard.press('Shift+Tab');
+		await expect(cardLink).toBeFocused();
 		const focusRing = await cardLink.evaluate((element) => {
 			const style = getComputedStyle(element);
 			return {
@@ -193,6 +200,7 @@ test(
 			.first();
 		await expect(networkCard).toBeVisible();
 		await networkCard.hover();
+		await settleAnimations(networkCard);
 		await expect(networkCard).toHaveCSS('border-top-color', neutralBorder);
 		await expect(networkCard).toHaveCSS('outline-style', 'none');
 
@@ -205,13 +213,16 @@ test(
 		const archiveHeader = archiveSectionCard.locator('.section-header').first();
 		await expect(archiveHeader).toBeVisible();
 		await archiveHeader.hover();
+		await settleAnimations(archiveSectionCard);
 		await expect(archiveSectionCard).toHaveCSS('border-top-color', neutralBorder);
 
 		await page.goto('/metrics?provider=stm');
 		await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
 		const marketingCard = page
 			.getByRole('main')
-			.locator('[data-family="marketing"] [data-slot="card"].section-card')
+			.locator(
+				'[data-family="marketing"] .sections-column > section [data-slot="card"].section-card--toggleable',
+			)
 			.first();
 		const marketingHeader = marketingCard.locator('.section-header').first();
 		await expect(marketingHeader).toBeVisible();
@@ -222,6 +233,7 @@ test(
 		expect(marketingRestBorder).not.toBe(neutralBorder);
 
 		await marketingHeader.hover();
+		await settleAnimations(marketingCard);
 		await expect(marketingCard).toHaveCSS('border-top-color', primaryColor);
 	},
 );
