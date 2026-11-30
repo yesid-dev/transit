@@ -46,9 +46,12 @@ function mapHarness() {
 			getCanvas: () => canvas,
 			isStyleLoaded: () => styleLoaded,
 			getSource: () => undefined,
+			getLayer: () => undefined,
+			queryRenderedFeatures: () => [],
 			setFeatureState: vi.fn(),
 			removeFeatureState: vi.fn(),
 		} as unknown as MapLibreMap,
+		canvas,
 		on,
 		off,
 		handlers,
@@ -226,7 +229,10 @@ describe('map runtime ownership', () => {
 		expect(firstMotion.destroy).toHaveBeenCalledOnce();
 		expect(first.handlers.get('click')?.size).toBe(0);
 		expect(first.handlers.get('mousemove')?.size).toBe(0);
-		expect(first.removeCanvasListener).toHaveBeenCalledOnce();
+		expect(first.removeCanvasListener).toHaveBeenCalledTimes(3);
+		expect(first.removeCanvasListener).toHaveBeenCalledWith('mouseleave', expect.any(Function));
+		expect(first.removeCanvasListener).toHaveBeenCalledWith('pointerdown', expect.any(Function));
+		expect(first.removeCanvasListener).toHaveBeenCalledWith('pointermove', expect.any(Function));
 		expect(runtime.map).toBe(second.map);
 		expect(rendering.createMotion).toHaveBeenCalledTimes(2);
 		const secondMotion = rendering.createMotion.mock.results[1].value;
@@ -323,5 +329,65 @@ describe('map runtime ownership', () => {
 		runtime.ready(second.map);
 		expect(overlay.destroy).toHaveBeenCalledTimes(2);
 		expect(runtime.map).toBe(second.map);
+	});
+
+	it('suppresses WebKit-style emulated mousemove after touch pointerdown until mouse pointermove', () => {
+		const onhoverpoint = vi.fn();
+		let runtime: ReturnType<typeof createMapRuntime>;
+		const selection = createMapSelectionController();
+		const feed: MapRuntimeFeed = {
+			routes: { items: [], selected: null },
+			vehicles: {
+				items: [],
+				filter: emptyFilterState(),
+				alertIds: new Set<string>(),
+				selectedId: null,
+				tickKey: 'generation-a',
+				stale: false,
+				motionKey: false,
+				draw: vi.fn(),
+			},
+			stops: {
+				items: [],
+				filter: emptyFilterState(),
+				alertIds: new Set<string>(),
+				selectedId: null,
+			},
+			nearTarget: { target: null },
+		};
+		const dispose = $effect.root(() => {
+			runtime = createMapRuntime({
+				selection,
+				readFeed: () => feed,
+				onpick: vi.fn(),
+				onhoverpoint,
+			});
+		});
+		cleanups.push(dispose);
+
+		const target = mapHarness();
+		runtime!.ready(target.map);
+		const overlay = rendering.createOverlay.mock.results[0].value;
+		overlay.pick.mockReturnValue('v-1');
+
+		// Touch pointerdown sets touchPointer even when mousemove has no sourceCapabilities (WebKit/iOS).
+		target.canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch' }));
+		target.handlers
+			.get('mousemove')
+			?.forEach((handler) =>
+				handler({ point: { x: 120, y: 180 }, originalEvent: {} } as unknown as MapMouseEvent),
+			);
+		expect(selection.hovered).toBeNull();
+		expect(onhoverpoint).toHaveBeenLastCalledWith(null);
+
+		// A subsequent mouse pointermove restores desktop hover picking.
+		target.canvas.dispatchEvent(Object.assign(new Event('pointermove'), { pointerType: 'mouse' }));
+		target.handlers
+			.get('mousemove')
+			?.forEach((handler) =>
+				handler({ point: { x: 120, y: 180 }, originalEvent: {} } as unknown as MapMouseEvent),
+			);
+		expect(selection.hovered).toEqual({ kind: 'vehicle', id: 'v-1' });
+		expect(onhoverpoint).toHaveBeenLastCalledWith({ x: 120, y: 180 });
 	});
 });

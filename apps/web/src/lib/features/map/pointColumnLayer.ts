@@ -213,6 +213,7 @@ function projectPoint(matrix: ArrayLike<number>, x: number, y: number, z: number
 export function pickPointColumnAt(
 	state: PointColumnPickState,
 	point: ScreenPoint,
+	minHitRadiusPx = MIN_HIT_RADIUS_PX,
 ): string | undefined {
 	const { items, matrix, width, height, zoom, waits, heightScale, detail } = state;
 	if (!items.length || width <= 0 || height <= 0) return undefined;
@@ -233,7 +234,7 @@ export function pickPointColumnAt(
 			const sy = (1 - ndcY) * 0.5 * height;
 			const dist = Math.hypot(point.x - sx, point.y - sy);
 			const outerPx = outerPxByStep[item.step]! * visible;
-			const comfortPx = Math.max(outerPx, MIN_HIT_RADIUS_PX);
+			const comfortPx = Math.max(outerPx, minHitRadiusPx);
 			if (dist > comfortPx) continue;
 			const better = (
 				prev: { step: number; height: number; dist: number } | null,
@@ -272,7 +273,7 @@ export function pickPointColumnAt(
 	const [roofX, roofY] = horizontal(heightScale);
 	const worldScale = 512 * 2 ** zoom;
 	const hitMercatorByStep = outerPxByStep.map(
-		(outerPx) => Math.max(outerPx, MIN_HIT_RADIUS_PX) / worldScale,
+		(outerPx) => Math.max(outerPx, minHitRadiusPx) / worldScale,
 	);
 	const maxHitR = Math.max(...hitMercatorByStep);
 	const minX = Math.min(groundX, roofX) - maxHitR;
@@ -339,7 +340,7 @@ export function pickPointColumnAt(
 interface PointColumnEntry {
 	heights: () => { height: number; fraction: number }[];
 	marks: () => PointColumnRenderMark[];
-	pick: (point: ScreenPoint) => string | undefined;
+	pick: (point: ScreenPoint, minHitRadiusPx?: number) => string | undefined;
 }
 
 const activeColumns = new WeakMap<MapLibreMap, PointColumnEntry>();
@@ -352,8 +353,12 @@ export function renderedPointColumnMarks(map: MapLibreMap): PointColumnRenderMar
 	return activeColumns.get(map)?.marks() ?? [];
 }
 
-export function pickPointColumnMesh(map: MapLibreMap, point: ScreenPoint): string | undefined {
-	return activeColumns.get(map)?.pick(point);
+export function pickPointColumnMesh(
+	map: MapLibreMap,
+	point: ScreenPoint,
+	minHitRadiusPx?: number,
+): string | undefined {
+	return activeColumns.get(map)?.pick(point, minHitRadiusPx);
 }
 
 /**
@@ -478,7 +483,7 @@ export function attachPointColumnMesh(
 			}
 			return result;
 		},
-		pick: (point) => {
+		pick: (point, minHitRadiusPx) => {
 			if (!hasFrame) return undefined;
 			const canvas = map.getCanvas();
 			return pickPointColumnAt(
@@ -493,6 +498,7 @@ export function attachPointColumnMesh(
 					detail,
 				},
 				point,
+				minHitRadiusPx,
 			);
 		},
 	};

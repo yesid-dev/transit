@@ -419,4 +419,27 @@ describe('ChartDatumPopover dismissal and cleanup', () => {
 			expect(windowRemove).toHaveBeenCalledWith(...call);
 		}
 	});
+
+	it('consumes Escape in capture phase so a parent dialog stays open', async () => {
+		const parentEscape = vi.fn();
+		document.addEventListener('keydown', parentEscape);
+		try {
+			render(ChartDatumPopoverHarness);
+			await activate('linked-trigger', 'touch');
+			const dialog = await screen.findByRole('dialog');
+
+			const escapeEvent = new KeyboardEvent('keydown', {
+				key: 'Escape',
+				bubbles: true,
+				cancelable: true,
+			});
+			dialog.dispatchEvent(escapeEvent);
+
+			await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+			expect(escapeEvent.defaultPrevented).toBe(true);
+			expect(parentEscape).not.toHaveBeenCalled();
+		} finally {
+			document.removeEventListener('keydown', parentEscape);
+		}
+	});
 });

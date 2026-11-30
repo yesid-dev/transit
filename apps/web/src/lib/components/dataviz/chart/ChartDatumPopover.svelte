@@ -118,7 +118,11 @@
 		}
 
 		function handleKeyDown(event: KeyboardEvent): void {
-			if (event.key === 'Escape') dismiss();
+			if (event.key === 'Escape') {
+				event.preventDefault();
+				event.stopPropagation();
+				dismiss();
+			}
 		}
 
 		function handleScroll(event: Event): void {
@@ -134,14 +138,14 @@
 		}
 
 		document.addEventListener('pointerdown', handlePointerDown, true);
-		document.addEventListener('keydown', handleKeyDown);
+		document.addEventListener('keydown', handleKeyDown, true);
 		window.addEventListener('scroll', handleScroll, true);
 		window.addEventListener('resize', dismiss);
 		window.addEventListener('orientationchange', dismiss);
 
 		return () => {
 			document.removeEventListener('pointerdown', handlePointerDown, true);
-			document.removeEventListener('keydown', handleKeyDown);
+			document.removeEventListener('keydown', handleKeyDown, true);
 			window.removeEventListener('scroll', handleScroll, true);
 			window.removeEventListener('resize', dismiss);
 			window.removeEventListener('orientationchange', dismiss);

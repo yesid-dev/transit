@@ -189,8 +189,8 @@ export function renderedCorridorHeights(map: MapLibreMap) {
 	return renderedPointColumnHeights(map);
 }
 
-export function pickCorridorMesh(map: MapLibreMap, point: ScreenPoint) {
-	return pickPointColumnMesh(map, point) ?? pickers.get(map)?.(point);
+export function pickCorridorMesh(map: MapLibreMap, point: ScreenPoint, minHitRadiusPx?: number) {
+	return pickPointColumnMesh(map, point, minHitRadiusPx) ?? pickers.get(map)?.(point);
 }
 
 export function attachCorridorMesh(

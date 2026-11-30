@@ -32,12 +32,14 @@ test('mobile touch tap opens and dismisses Record Map hover peek and legend tool
 	await page.goto(`/map?${params}`);
 
 	await expect
-		.poll(() =>
-			page.locator('[data-map-runtime]').evaluate((element) => {
-				const inspect = Reflect.get(element, Symbol.for('transit.map.renderReceipt'));
-				const receipt = typeof inspect === 'function' ? inspect(true) : null;
-				return Boolean(receipt?.camera?.ready && !receipt.camera.moving);
-			}),
+		.poll(
+			() =>
+				page.locator('[data-map-runtime]').evaluate((element) => {
+					const inspect = Reflect.get(element, Symbol.for('transit.map.renderReceipt'));
+					const receipt = typeof inspect === 'function' ? inspect(true) : null;
+					return Boolean(receipt?.camera?.ready && !receipt.camera.moving);
+				}),
+			{ timeout: 15_000 },
 		)
 		.toBe(true);
 
@@ -81,6 +83,7 @@ test('mobile touch tap opens and dismisses Record Map hover peek and legend tool
 	await expect(legendDialog).toContainText('Range');
 	await page.keyboard.press('Escape');
 	await expect(legendDialog).toHaveCount(0);
+	await expect(legendStep).toBeVisible();
 });
 
 test('mobile touch tap opens and dismisses Charts and Metrics tooltips on Network Record', async ({

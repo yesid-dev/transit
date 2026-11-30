@@ -148,6 +148,7 @@ it('reveals the disabled Print note on mobile touch tap and dismisses on Escape'
 	});
 	const printButton = view.getByRole('button', { name: 'Print' });
 	expect(printButton).toBeDisabled();
+	expect(printButton).toHaveClass('flex-1');
 	const wrapper = printButton.parentElement!;
 
 	await fireEvent(
@@ -164,5 +165,28 @@ it('reveals the disabled Print note on mobile touch tap and dismisses on Escape'
 	expect(dialog).toHaveTextContent(note);
 
 	await fireEvent.keyDown(document, { key: 'Escape' });
+	await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+	// Re-open, then enable Print: the stale disabled-note popover closes immediately.
+	await fireEvent(
+		wrapper,
+		new PointerEvent('pointerdown', { bubbles: true, pointerId: 2, pointerType: 'touch' }),
+	);
+	await fireEvent(
+		wrapper,
+		new PointerEvent('pointerup', { bubbles: true, pointerId: 2, pointerType: 'touch' }),
+	);
+	await fireEvent(wrapper, new PointerEvent('click', { bubbles: true, pointerType: '' }));
+	expect(await screen.findByRole('dialog', { name: 'Print' })).toBeInTheDocument();
+
+	await view.rerender({
+		locale: 'en',
+		href: 'https://transit.example/receipt?provider=stm',
+		files: [],
+		citation: createRawSnippet(() => ({ render: () => '<p>Citation</p>' })),
+		print: vi.fn(),
+		printDisabled: false,
+		printNote: note,
+	});
 	await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 });

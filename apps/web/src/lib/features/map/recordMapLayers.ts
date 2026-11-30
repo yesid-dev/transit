@@ -338,7 +338,7 @@ export function attachRecordMap(
 		);
 	}
 	function hitIdAt(point: { x: number; y: number }, radius = 5): string | undefined {
-		const raised = pickCorridorMesh(map, point);
+		const raised = pickCorridorMesh(map, point, radius);
 		if (raised !== undefined) return raised;
 		const candidates =
 			map.getZoom() > RECORD_CORRIDOR_BLEND_ZOOM ? [...allIds, ...detailSegmentIds] : allIds;

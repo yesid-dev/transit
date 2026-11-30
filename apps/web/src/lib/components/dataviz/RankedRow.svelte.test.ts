@@ -200,4 +200,26 @@ describe('RankedRow mobile touch tap tooltip', () => {
 		await fireEvent(row, new PointerEvent('click', { bubbles: true, pointerType: 'mouse' }));
 		expect(onSelect).toHaveBeenCalledOnce();
 	});
+
+	it('still shows the keyboard focus tooltip after an aborted touch gesture without click', async () => {
+		const { container } = render(RankedRow, {
+			props: { ...base, display: '34%', tooltip: true, tooltipRows },
+		});
+		const row = container.querySelector('[data-slot="ranked-row"]')!;
+
+		// Touch starts then aborts via pointerleave + blur without click or pointercancel.
+		await fireEvent(
+			row,
+			new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, pointerType: 'touch' }),
+		);
+		await fireEvent(
+			row,
+			new PointerEvent('pointerleave', { bubbles: true, pointerId: 1, pointerType: 'touch' }),
+		);
+		await fireEvent.blur(row);
+
+		// Subsequent keyboard focus must still open the tooltip.
+		await fireEvent.focus(row);
+		expect(await screen.findByRole('tooltip')).toBeInTheDocument();
+	});
 });

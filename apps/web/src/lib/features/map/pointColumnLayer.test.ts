@@ -122,6 +122,37 @@ describe('pointColumnLayer', () => {
 		expect(pickPointColumnAt(state, { x: 700, y: 400 })).toBeUndefined();
 	});
 
+	it('honors an expanded touch hit radius (12 px) while keeping mouse default at 5 px in 2D and 3D', () => {
+		const zoom = 11;
+		const worldScale = 512 * 2 ** zoom;
+		const items: PointColumnPickItem[] = [
+			{ id: 'stop-1', x: 0, y: 0, step: 0, height: 40, fraction: 0.5, overview: true },
+		];
+		const flatState = {
+			items,
+			matrix: orthoMatrix(1000, 800, zoom),
+			width: 1000,
+			height: 800,
+			zoom,
+			waits: false,
+			heightScale: 0,
+			detail: 1,
+		};
+		// 9 px from center misses mouse default (5 px) but hits on touch (12 px).
+		expect(pickPointColumnAt(flatState, { x: 509, y: 400 })).toBeUndefined();
+		expect(pickPointColumnAt(flatState, { x: 509, y: 400 }, 5)).toBeUndefined();
+		expect(pickPointColumnAt(flatState, { x: 509, y: 400 }, 12)).toBe('stop-1');
+
+		// Same offset horizontally from the pitched 3D column shaft/cap misses at 5 px and hits at 12 px.
+		const pitchedState = {
+			...flatState,
+			matrix: orthoMatrix(1000, 800, zoom, 0.8),
+			heightScale: 50 / worldScale,
+		};
+		expect(pickPointColumnAt(pitchedState, { x: 509, y: 380 })).toBeUndefined();
+		expect(pickPointColumnAt(pitchedState, { x: 509, y: 380 }, 12)).toBe('stop-1');
+	});
+
 	it('fades 2D depth bias uniformly with pitch and stores pre-partition severity rank', () => {
 		expect(POINT_COLUMN_VERTEX_SOURCE).toContain(
 			'clip.z -= (1.0 - pitchFactor) * meta.w * 0.001 * clip.w;',

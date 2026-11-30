@@ -90,6 +90,10 @@
 	const printPopover = createChartDatumPopover();
 	const printTapTracker = createTouchTapTracker();
 
+	$effect(() => {
+		if (!printDisabled || !printNote) printPopover.close(false);
+	});
+
 	function handleDisabledPrintTap(event: MouseEvent & { currentTarget: HTMLSpanElement }): void {
 		if (!printDisabled || !printNote) return;
 		const { isTouchTap, dismissedKey } = printTapTracker.consumeClick(event);
@@ -317,7 +321,7 @@
 					><Button
 						variant="outline"
 						size="cta-sm"
-						class="pointer-events-none min-h-11"
+						class="pointer-events-none min-h-11 flex-1"
 						onclick={printAction}
 						disabled={printDisabled}
 						title={printNote}

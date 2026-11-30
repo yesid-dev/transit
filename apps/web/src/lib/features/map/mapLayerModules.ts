@@ -201,6 +201,8 @@ export function installMapInteractions(
 		click: (event: MapMouseEvent) => void;
 		mousemove: (event: MapMouseEvent) => void;
 		mouseleave: () => void;
+		pointerdown?: (event: PointerEvent) => void;
+		pointermove?: (event: PointerEvent) => void;
 		dragstart?: () => void;
 		movestart?: () => void;
 		webglcontextrestored?: () => void;
@@ -235,6 +237,18 @@ export function installMapInteractions(
 			() => canvas.addEventListener('mouseleave', handlers.mouseleave),
 			() => canvas.removeEventListener('mouseleave', handlers.mouseleave),
 		);
+		if (handlers.pointerdown) {
+			register(
+				() => canvas.addEventListener('pointerdown', handlers.pointerdown!, { passive: true }),
+				() => canvas.removeEventListener('pointerdown', handlers.pointerdown!),
+			);
+		}
+		if (handlers.pointermove) {
+			register(
+				() => canvas.addEventListener('pointermove', handlers.pointermove!, { passive: true }),
+				() => canvas.removeEventListener('pointermove', handlers.pointermove!),
+			);
+		}
 		if (handlers.dragstart) {
 			register(
 				() => map.on('dragstart', handlers.dragstart!),

@@ -860,6 +860,7 @@
 	const activeHover = $derived.by(() => {
 		if (!wide && (inViewOpen || detailOpen)) return null;
 		if (isRecordLayer) return recordHover;
+		if (!wide) return null;
 		if (hoverPeek && !peekRepeatsDetail(hoverPeek, detailOpen ? session.selected : null)) {
 			return { peek: hoverPeek, point: liveHoverPoint, pinned: false };
 		}

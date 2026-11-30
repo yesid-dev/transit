@@ -120,6 +120,14 @@ export function createMapRuntime(options: {
 		interactionDisposers = released.pending;
 		interactionsMap = released.pending.length > 0 ? previousMap : null;
 		ownerCleanup.throwCleanupErrors(released.errors, 'Map interaction replacement cleanup failed');
+		let touchPointer = false;
+		const onPointerType = (event: PointerEvent) => {
+			touchPointer = event.pointerType === 'touch' || event.pointerType === 'pen';
+			if (touchPointer) {
+				if (options.selection.setHovered(null)) m.getCanvas().style.cursor = '';
+				options.onhoverpoint?.(null);
+			}
+		};
 		interactionDisposers = ownerCleanup.installCleanupReceipts(
 			() =>
 				installMapInteractions(m, {
@@ -139,6 +147,7 @@ export function createMapRuntime(options: {
 							  })
 							| undefined;
 						if (
+							touchPointer ||
 							original?.pointerType === 'touch' ||
 							original?.pointerType === 'pen' ||
 							original?.sourceCapabilities?.firesTouchEvents
@@ -157,6 +166,8 @@ export function createMapRuntime(options: {
 						if (options.selection.setHovered(null)) m.getCanvas().style.cursor = '';
 						options.onhoverpoint?.(null);
 					},
+					pointerdown: onPointerType,
+					pointermove: onPointerType,
 					movestart: () => {
 						if (options.selection.setHovered(null)) m.getCanvas().style.cursor = '';
 						options.onhoverpoint?.(null);

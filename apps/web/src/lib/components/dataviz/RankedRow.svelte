@@ -142,6 +142,7 @@
 		showTip();
 	}
 	function hideTip() {
+		suppressFocusTip = false;
 		tip.hide();
 	}
 	function handlePointerDown(event: PointerEvent) {
