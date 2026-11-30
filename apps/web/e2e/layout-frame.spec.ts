@@ -554,11 +554,22 @@ test('the compact map keeps its tools in one sheet and credits available', async
 		'data-map-progressive-state',
 		'ready',
 	);
+	const peek = page.locator('[data-slot="map-mobile-peek"]');
 	const list = page.getByTestId('map-list-button');
 	const controls = page.getByTestId('map-controls-button');
 	const footer = page.locator('[data-slot="map-source-footer"]');
 	await expect(footer).toBeHidden();
-	for (const width of [320, 390, 768, 1023]) {
+	await expect(peek).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+	for (const side of ['top', 'right', 'bottom', 'left'] as const) {
+		await expect(peek).toHaveCSS(`border-${side}-width`, '0px');
+	}
+	for (const button of [list, controls]) {
+		await expect(button).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		for (const side of ['top', 'right', 'bottom', 'left'] as const) {
+			await expect(button).toHaveCSS(`border-${side}-width`, '1px');
+		}
+	}
+	for (const width of [320, 344, 390, 768, 1023]) {
 		await page.setViewportSize({ width, height: 900 });
 		for (const scale of [100, 200]) {
 			await page.evaluate(
@@ -573,11 +584,17 @@ test('the compact map keeps its tools in one sheet and credits available', async
 						!!a &&
 						!!b &&
 						a.x + a.width <= b.x + 1 &&
+						b.x - (a.x + a.width) >= 6 &&
+						a.height >= 44 &&
+						b.height >= 44 &&
 						a.y + a.height <= 900 &&
 						b.x + b.width <= width
 					);
 				})
 				.toBe(true);
+			if (scale === 100 && (width === 344 || width === 390)) {
+				await expect(controls.getByText('Controls', { exact: true })).toBeVisible();
+			}
 		}
 	}
 	await page.setViewportSize({ width: 390, height: 900 });
