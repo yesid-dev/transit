@@ -560,15 +560,21 @@ test('the compact map keeps its tools in one sheet and credits available', async
 	const footer = page.locator('[data-slot="map-source-footer"]');
 	await expect(footer).toBeHidden();
 	await expect(peek).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+	await expect(peek).toHaveCSS('pointer-events', 'none');
 	for (const side of ['top', 'right', 'bottom', 'left'] as const) {
 		await expect(peek).toHaveCSS(`border-${side}-width`, '0px');
 	}
 	for (const button of [list, controls]) {
+		await expect(button).toHaveCSS('pointer-events', 'auto');
 		await expect(button).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		for (const side of ['top', 'right', 'bottom', 'left'] as const) {
 			await expect(button).toHaveCSS(`border-${side}-width`, '1px');
 		}
+		const restingBorder = await button.evaluate((el) => getComputedStyle(el).borderTopColor);
+		await button.hover();
+		await expect(button).toHaveCSS('border-top-color', restingBorder);
 	}
+	await page.mouse.move(0, 0);
 	for (const width of [320, 344, 390, 768, 1023]) {
 		await page.setViewportSize({ width, height: 900 });
 		for (const scale of [100, 200]) {
@@ -585,6 +591,8 @@ test('the compact map keeps its tools in one sheet and credits available', async
 						!!b &&
 						a.x + a.width <= b.x + 1 &&
 						b.x - (a.x + a.width) >= 6 &&
+						a.width >= 44 &&
+						b.width >= 44 &&
 						a.height >= 44 &&
 						b.height >= 44 &&
 						a.y + a.height <= 900 &&
@@ -592,8 +600,12 @@ test('the compact map keeps its tools in one sheet and credits available', async
 					);
 				})
 				.toBe(true);
-			if (scale === 100 && (width === 344 || width === 390)) {
-				await expect(controls.getByText('Controls', { exact: true })).toBeVisible();
+			expect(await textDefects(page, '[data-slot="map-mobile-peek"]')).toEqual([]);
+			const controlsLabel = controls.getByText(frameCopy.en.controls, { exact: true });
+			if (scale === 100 && width === 320) {
+				await expect(controlsLabel).toBeHidden();
+			} else if (scale === 100 && (width === 344 || width === 390)) {
+				await expect(controlsLabel).toBeVisible();
 			}
 		}
 	}
@@ -604,6 +616,7 @@ test('the compact map keeps its tools in one sheet and credits available', async
 	const railSheet = railCarrier.locator('aside[data-slot="surface-rail"]');
 	const filters = railSheet.locator('[data-map-filter-trigger]');
 	await expect(filters).toBeHidden();
+	await expect(list).toHaveAttribute('aria-expanded', 'false');
 	await expect(controls).toHaveAttribute('aria-expanded', 'false');
 
 	// Controls button opens the unified SurfaceRail controls sheet (not the List/Legend sheet).
@@ -641,15 +654,38 @@ test('the compact map keeps its tools in one sheet and credits available', async
 
 	// List/Legend sheet keeps only List and Legend tabs (no duplicate Controls tab).
 	await list.click();
+	await expect(list).toHaveAttribute('aria-expanded', 'true');
 	await expect(sheet).toBeVisible();
 	await expect(sheet.getByRole('tab')).toHaveCount(2);
 	await sheet.getByRole('tab', { name: 'Legend' }).click();
 	await expect(sheet.locator('[data-map-legend="phone"]')).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(sheet).toBeHidden();
+	await expect(list).toHaveAttribute('aria-expanded', 'false');
 	await expect(list).toBeFocused();
 
 	const attribution = page.getByLabel('Toggle attribution');
 	await attribution.click();
 	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('CC BY 4.0');
+
+	// French compact peek uses "Options" from 340px upward and stays free of mid-word wraps.
+	await open(page, localizeHref('/map?provider=stm&frameMode=live', 'fr'));
+	await expect(page.getByTestId('map-progressive')).toHaveAttribute(
+		'data-map-progressive-state',
+		'ready',
+	);
+	const frControls = page.getByTestId('map-controls-button');
+	for (const width of [320, 344, 390]) {
+		await page.setViewportSize({ width, height: 900 });
+		for (const scale of [100, 200]) {
+			await page.evaluate(
+				(percent) => (document.documentElement.style.fontSize = percent + '%'),
+				scale,
+			);
+			expect(await textDefects(page, '[data-slot="map-mobile-peek"]')).toEqual([]);
+			const frLabel = frControls.getByText(frameCopy.fr.controls, { exact: true });
+			if (scale === 100 && width === 320) await expect(frLabel).toBeHidden();
+			else if (scale === 100) await expect(frLabel).toBeVisible();
+		}
+	}
 });

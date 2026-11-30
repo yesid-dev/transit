@@ -73,42 +73,45 @@
 	});
 </script>
 
-<div
-	class="map-mobile-peek"
-	data-slot="map-mobile-peek"
-	{@attach observedSize('clientHeight', onPeekHeight)}
->
-	<Button
-		class="map-in-view-button peek-button min-w-0 flex-1 justify-start gap-1.5 px-3 text-left"
-		variant="outline"
-		size="sm"
-		bind:ref={inViewTrigger}
-		data-testid="map-list-button"
-		aria-haspopup="dialog"
-		aria-label={peekReadingFull}
-		wrap
-		onclick={onOpenList}
+<div class="map-mobile-peek-wrap">
+	<div
+		class="map-mobile-peek"
+		data-slot="map-mobile-peek"
+		{@attach observedSize('clientHeight', onPeekHeight)}
 	>
-		<ListIcon size={17} aria-hidden="true" class="shrink-0" />
-		<span class="min-w-0 tabular-nums" aria-hidden="true">
-			<span class="peek-reading-compact">{peekReadingCompact}</span>
-			<span class="peek-reading-full">{peekReadingFull}</span>
-		</span>
-	</Button>
-	<Button
-		variant="outline"
-		size="sm"
-		class="peek-button shrink-0 gap-1.5 px-3 py-2"
-		bind:ref={controlsTrigger}
-		aria-label={tr('Open map controls', 'Ouvrir les options de la carte')}
-		aria-expanded={controlsSheetOpen}
-		aria-haspopup="dialog"
-		data-testid="map-controls-button"
-		onclick={onOpenControls}
-	>
-		<SlidersHorizontalIcon size={17} aria-hidden="true" class="shrink-0" />
-		<span class="peek-controls-label">{frameCopy[locale].controls}</span>
-	</Button>
+		<Button
+			class="map-in-view-button peek-button min-w-0 flex-1 justify-start gap-1.5 px-3 text-left"
+			variant="outline"
+			size="sm"
+			bind:ref={inViewTrigger}
+			data-testid="map-list-button"
+			aria-expanded={controlsVisible && open}
+			aria-haspopup="dialog"
+			aria-label={peekReadingFull}
+			wrap
+			onclick={onOpenList}
+		>
+			<ListIcon size={17} aria-hidden="true" class="shrink-0" />
+			<span class="min-w-0 tabular-nums" aria-hidden="true">
+				<span class="peek-reading-compact">{peekReadingCompact}</span>
+				<span class="peek-reading-full">{peekReadingFull}</span>
+			</span>
+		</Button>
+		<Button
+			variant="outline"
+			size="sm"
+			class="peek-button shrink-0 gap-1.5 px-3 py-2"
+			bind:ref={controlsTrigger}
+			aria-label={tr('Open map controls', 'Ouvrir les options de la carte')}
+			aria-expanded={controlsSheetOpen}
+			aria-haspopup="dialog"
+			data-testid="map-controls-button"
+			onclick={onOpenControls}
+		>
+			<SlidersHorizontalIcon size={17} aria-hidden="true" class="shrink-0" />
+			<span class="peek-controls-label">{frameCopy[locale].controls}</span>
+		</Button>
+	</div>
 </div>
 
 {#if controlsVisible}
@@ -160,11 +163,15 @@
 {/if}
 
 <style>
-	.map-mobile-peek {
+	.map-mobile-peek-wrap {
 		position: absolute;
 		z-index: 2;
-		inset-inline: min(0.75rem, 12px);
+		inset-inline: 0;
 		inset-block-end: var(--map-peek-bottom);
+		pointer-events: none;
+		container: map-peek / inline-size;
+	}
+	.map-mobile-peek {
 		inline-size: max-content;
 		max-inline-size: calc(100% - min(1.5rem, 24px));
 		margin-inline: auto;
@@ -191,15 +198,15 @@
 		block-size: 17px;
 	}
 	.map-mobile-peek :global(.peek-button:hover),
+	.map-mobile-peek :global(.peek-button:active) {
+		border-color: var(--border);
+		background: var(--muted);
+		color: var(--foreground);
+	}
 	.map-mobile-peek :global(.peek-button[aria-expanded='true']) {
-		border-color: var(--primary);
+		border-color: var(--border);
 		background: var(--muted);
 		color: var(--primary);
-	}
-	.map-mobile-peek :global(.peek-button:active) {
-		border-color: var(--primary-hover);
-		background: var(--muted);
-		color: var(--primary-hover);
 	}
 	@media (prefers-reduced-motion: no-preference) {
 		.map-mobile-peek :global(.peek-button:active) {
@@ -214,12 +221,12 @@
 	.peek-reading-full {
 		display: none;
 	}
-	@media (min-width: 340px) {
+	@container map-peek (inline-size >= 21.25rem) {
 		.peek-controls-label {
 			display: inline;
 		}
 	}
-	@media (min-width: 390px) {
+	@container map-peek (inline-size >= 24.375rem) {
 		.peek-reading-full {
 			display: inline;
 		}
