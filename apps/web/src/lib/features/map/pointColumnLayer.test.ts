@@ -1,7 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import type { CustomLayerInterface, Map as MapLibreMap } from 'maplibre-gl';
+import { describe, expect, it, vi } from 'vitest';
+import type { PointColumn } from './recordExtrusions';
+import { RECORD_CORRIDOR_BLEND_ZOOM, RECORD_DETAIL_MIN_ZOOM } from './recordMap';
 import {
+	attachPointColumnMesh,
 	buildCylinderGeometry,
+	buildPointColumnInstances,
 	pickPointColumnAt,
+	POINT_COLUMN_VERTEX_SOURCE,
+	pointColumnDetailFactor,
 	type PointColumnPickItem,
 } from './pointColumnLayer';
 
@@ -113,5 +120,79 @@ describe('pointColumnLayer', () => {
 		expect(pickPointColumnAt(state, { x: 500, y: 384 })).toBe('front');
 		// Far away misses both.
 		expect(pickPointColumnAt(state, { x: 700, y: 400 })).toBeUndefined();
+	});
+
+	it('fades 2D depth bias uniformly with pitch and stores pre-partition severity rank', () => {
+		expect(POINT_COLUMN_VERTEX_SOURCE).toContain(
+			'clip.z -= (1.0 - pitchFactor) * meta.w * 0.001 * clip.w;',
+		);
+		expect(POINT_COLUMN_VERTEX_SOURCE).not.toContain('gl_InstanceID');
+		expect(POINT_COLUMN_VERTEX_SOURCE).not.toContain('meta.x <= 0.0');
+
+		// Columns arrive sorted ascending by severity: calm detail stops first, worst overview stop last.
+		const columns: PointColumn[] = [
+			{ id: 'calm-detail', center: [0.3, 0.35], step: 0, height: 0, fraction: 0 },
+			{ id: 'mid-detail', center: [0.3, 0.35], step: 1, height: 20, fraction: 0.18 },
+			{ id: 'worst-overview', center: [0.3, 0.35], step: 4, height: 120, fraction: 0.74 },
+		];
+		const colours = new Map<string, readonly [number, number, number]>(
+			columns.map(({ id }) => [id, [1, 0, 0]]),
+		);
+		const { ordered, overviewCount, instanceData } = buildPointColumnInstances(
+			columns,
+			colours,
+			new Set(['worst-overview']),
+		);
+		expect(overviewCount).toBe(1);
+		expect(ordered.map(({ id }) => id)).toEqual(['worst-overview', 'calm-detail', 'mid-detail']);
+		// Even though worst-overview sits at instance index 0, its pre-partition rank (meta.w) stays highest.
+		const rankAt = (instanceIndex: number) => instanceData[instanceIndex * 9 + 8]!;
+		expect(rankAt(0)).toBeCloseTo(2 / 3, 6);
+		expect(rankAt(1)).toBeCloseTo(0 / 3, 6);
+		expect(rankAt(2)).toBeCloseTo(1 / 3, 6);
+		expect(rankAt(0)).toBeGreaterThan(rankAt(1));
+		expect(rankAt(0)).toBeGreaterThan(rankAt(2));
+	});
+
+	it('aligns waits detail visibility to RECORD_DETAIL_MIN_ZOOM to avoid underlay overlap', () => {
+		expect(pointColumnDetailFactor(12, true)).toBe(0);
+		expect(pointColumnDetailFactor(RECORD_CORRIDOR_BLEND_ZOOM + 0.25, true)).toBe(0);
+		expect(pointColumnDetailFactor(RECORD_DETAIL_MIN_ZOOM - 0.01, true)).toBe(0);
+		expect(pointColumnDetailFactor(RECORD_DETAIL_MIN_ZOOM, true)).toBe(1);
+		expect(pointColumnDetailFactor(14, true)).toBe(1);
+
+		expect(pointColumnDetailFactor(RECORD_CORRIDOR_BLEND_ZOOM, false)).toBe(0);
+		expect(
+			pointColumnDetailFactor((RECORD_CORRIDOR_BLEND_ZOOM + RECORD_DETAIL_MIN_ZOOM) / 2, false),
+		).toBeCloseTo(0.5, 6);
+		expect(pointColumnDetailFactor(RECORD_DETAIL_MIN_ZOOM, false)).toBe(1);
+	});
+
+	it('returns cleanly from onAdd when WebGL2 VAO or instancing methods are absent', () => {
+		let added: CustomLayerInterface | undefined;
+		const map = {
+			isStyleLoaded: () => true,
+			getLayer: () => undefined,
+			addLayer: (layer: CustomLayerInterface) => {
+				added = layer;
+			},
+			removeLayer: vi.fn(),
+			on: vi.fn(),
+			off: vi.fn(),
+		} as unknown as MapLibreMap;
+		const columns: PointColumn[] = [
+			{ id: 's1', center: [0.3, 0.35], step: 2, height: 40, fraction: 0.34 },
+		];
+		const detach = attachPointColumnMesh(map, columns, new Map([['s1', [0.5, 0.5, 0.5]]]), {
+			waits: false,
+			outline: [0, 0, 0],
+		});
+		expect(added).toBeDefined();
+		const degradedGl = {
+			createProgram: vi.fn(),
+		} as unknown as WebGL2RenderingContext;
+		expect(() => added!.onAdd?.(map, degradedGl)).not.toThrow();
+		expect(degradedGl.createProgram).not.toHaveBeenCalled();
+		detach();
 	});
 });

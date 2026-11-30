@@ -11,22 +11,21 @@ import {
 export const POINT_COLUMN_LAYER_ID = 'record-map-point-columns';
 const CYLINDER_SIDES = 16;
 const UNIT_STRIDE = 4;
-const INSTANCE_STRIDE = 8;
+const INSTANCE_STRIDE = 9;
 
-const vertexSource = `#version 300 es
+export const POINT_COLUMN_VERTEX_SOURCE = `#version 300 es
 	layout(location = 0) in vec2 unitDir;
 	layout(location = 1) in float unitZ;
 	layout(location = 2) in float unitCap;
 	layout(location = 3) in vec2 center;
 	layout(location = 4) in vec3 colour;
-	layout(location = 5) in vec3 meta;
+	layout(location = 5) in vec4 meta;
 	uniform mat4 matrix;
 	uniform float outerRadii[5];
 	uniform float innerRatios[5];
 	uniform float heightScale;
 	uniform float pitchFactor;
 	uniform float detail;
-	uniform float totalCount;
 	out vec2 vDir;
 	out vec3 vPigment;
 	flat out float vCap;
@@ -40,9 +39,7 @@ const vertexSource = `#version 300 es
 		float elevation = unitZ * meta.x * heightScale * visible;
 		vec3 pos = vec3(center + unitDir * radius, elevation);
 		vec4 clip = matrix * vec4(pos, 1.0);
-		float rank = float(gl_InstanceID) / max(1.0, totalCount);
-		float flatMask = meta.x <= 0.0 ? 1.0 : (1.0 - pitchFactor);
-		clip.z -= flatMask * rank * 0.001 * clip.w;
+		clip.z -= (1.0 - pitchFactor) * meta.w * 0.001 * clip.w;
 		gl_Position = clip;
 		vDir = unitDir;
 		vPigment = colour;
@@ -142,7 +139,6 @@ interface DrawData {
 	heightScale: WebGLUniformLocation | null;
 	pitchFactor: WebGLUniformLocation | null;
 	detail: WebGLUniformLocation | null;
-	totalCount: WebGLUniformLocation | null;
 	outlineColor: WebGLUniformLocation | null;
 }
 
@@ -150,7 +146,7 @@ function makeProgram(gl: WebGL2RenderingContext): WebGLProgram | null {
 	const program = gl.createProgram();
 	if (!program) return null;
 	for (const [type, source] of [
-		[gl.VERTEX_SHADER, vertexSource],
+		[gl.VERTEX_SHADER, POINT_COLUMN_VERTEX_SOURCE],
 		[gl.FRAGMENT_SHADER, fragmentSource],
 	] as const) {
 		const shader = gl.createShader(type);
@@ -360,6 +356,65 @@ export function pickPointColumnMesh(map: MapLibreMap, point: ScreenPoint): strin
 	return activeColumns.get(map)?.pick(point);
 }
 
+/**
+ * Detail visibility factor for non-overview columns.
+ * On waits, matches MapRecordPanel's `atOverview = zoom < RECORD_DETAIL_MIN_ZOOM` cutoff so
+ * neutral underlay dots and detail columns never double-draw across zoom 12.25..13.
+ */
+export function pointColumnDetailFactor(zoom: number, waits: boolean): number {
+	if (waits) return zoom >= RECORD_DETAIL_MIN_ZOOM ? 1 : 0;
+	return Math.max(
+		0,
+		Math.min(
+			1,
+			(zoom - RECORD_CORRIDOR_BLEND_ZOOM) / (RECORD_DETAIL_MIN_ZOOM - RECORD_CORRIDOR_BLEND_ZOOM),
+		),
+	);
+}
+
+/**
+ * Partition columns into `[...overviewColumns, ...detailColumns]` for overview draw slicing while
+ * preserving each column's pre-partition sorted severity rank in `meta.w`.
+ */
+export function buildPointColumnInstances(
+	columns: readonly PointColumn[],
+	colours: ReadonlyMap<string, RGB>,
+	overview?: ReadonlySet<string>,
+) {
+	const origin = columns[0]!.center;
+	const total = Math.max(1, columns.length);
+	const rankById = new Map(columns.map((col, index) => [col.id, index / total]));
+	const overviewColumns = overview ? columns.filter(({ id }) => overview.has(id)) : columns;
+	const detailColumns = overview ? columns.filter(({ id }) => !overview.has(id)) : [];
+	const ordered = [...overviewColumns, ...detailColumns];
+	const overviewCount = overviewColumns.length;
+	const instanceData = new Float32Array(ordered.length * INSTANCE_STRIDE);
+	const pickItems: PointColumnPickItem[] = [];
+
+	for (const [index, col] of ordered.entries()) {
+		const [r, g, b] = colours.get(col.id) ?? [0, 0, 0];
+		const isOverview = !overview || overview.has(col.id);
+		const x = col.center[0] - origin[0];
+		const y = col.center[1] - origin[1];
+		const rank = rankById.get(col.id) ?? 0;
+		instanceData.set(
+			[x, y, r, g, b, col.fraction, col.step, isOverview ? 1 : 0, rank],
+			index * INSTANCE_STRIDE,
+		);
+		pickItems.push({
+			id: col.id,
+			x,
+			y,
+			step: col.step,
+			height: col.height,
+			fraction: col.fraction,
+			overview: isOverview,
+		});
+	}
+
+	return { origin, ordered, overviewCount, instanceData, pickItems };
+}
+
 export function attachPointColumnMesh(
 	map: MapLibreMap,
 	columns: readonly PointColumn[],
@@ -375,33 +430,11 @@ export function attachPointColumnMesh(
 	},
 ) {
 	if (!columns.length) return () => {};
-	const origin = columns[0]!.center;
-	const overviewColumns = overview ? columns.filter(({ id }) => overview.has(id)) : columns;
-	const detailColumns = overview ? columns.filter(({ id }) => !overview.has(id)) : [];
-	const ordered = [...overviewColumns, ...detailColumns];
-	const overviewCount = overviewColumns.length;
-	const instanceData = new Float32Array(ordered.length * INSTANCE_STRIDE);
-	const pickItems: PointColumnPickItem[] = [];
-
-	for (const [index, col] of ordered.entries()) {
-		const [r, g, b] = colours.get(col.id) ?? [0, 0, 0];
-		const isOverview = !overview || overview.has(col.id);
-		const x = col.center[0] - origin[0];
-		const y = col.center[1] - origin[1];
-		instanceData.set(
-			[x, y, r, g, b, col.fraction, col.step, isOverview ? 1 : 0],
-			index * INSTANCE_STRIDE,
-		);
-		pickItems.push({
-			id: col.id,
-			x,
-			y,
-			step: col.step,
-			height: col.height,
-			fraction: col.fraction,
-			overview: isOverview,
-		});
-	}
+	const { origin, ordered, overviewCount, instanceData, pickItems } = buildPointColumnInstances(
+		columns,
+		colours,
+		overview,
+	);
 
 	const geometry = buildCylinderGeometry(CYLINDER_SIDES);
 	const matrix = new Float32Array(16);
@@ -430,10 +463,13 @@ export function attachPointColumnMesh(
 			const result: PointColumnRenderMark[] = [];
 			for (let i = 0; i < visibleCount; i++) {
 				const item = pickItems[i]!;
+				const visible = item.overview ? 1 : detail;
+				if (visible <= 0) continue;
 				const [ndcX, ndcY, , w] = projectPoint(matrix, item.x, item.y, 0);
 				if (w <= 0) continue;
-				const fillPx = recordStopRadiusPixels(lastZoom, item.step, waits);
-				const outerPx = fillPx + strokePx;
+				const baseFillPx = recordStopRadiusPixels(lastZoom, item.step, waits);
+				const fillPx = baseFillPx * visible;
+				const outerPx = (baseFillPx + strokePx) * visible;
 				const sx = (ndcX + 1) * 0.5 * width;
 				const sy = (1 - ndcY) * 0.5 * height;
 				if (sx < -outerPx || sx > width + outerPx || sy < -outerPx || sy > height + outerPx)
@@ -466,17 +502,25 @@ export function attachPointColumnMesh(
 		type: 'custom',
 		renderingMode: '3d',
 		onAdd(_instance, gl) {
+			if (
+				typeof gl.createVertexArray !== 'function' ||
+				typeof gl.drawElementsInstanced !== 'function' ||
+				typeof gl.vertexAttribDivisor !== 'function'
+			) {
+				return;
+			}
 			const program = makeProgram(gl);
+			if (!program) return;
 			const vao = gl.createVertexArray();
 			const unitBuffer = gl.createBuffer();
 			const indexBuffer = gl.createBuffer();
 			const instanceBuffer = gl.createBuffer();
-			if (!program || !vao || !unitBuffer || !indexBuffer || !instanceBuffer) {
+			if (!vao || !unitBuffer || !indexBuffer || !instanceBuffer) {
 				gl.deleteProgram(program);
-				gl.deleteVertexArray(vao);
-				gl.deleteBuffer(unitBuffer);
-				gl.deleteBuffer(indexBuffer);
-				gl.deleteBuffer(instanceBuffer);
+				if (vao) gl.deleteVertexArray(vao);
+				if (unitBuffer) gl.deleteBuffer(unitBuffer);
+				if (indexBuffer) gl.deleteBuffer(indexBuffer);
+				if (instanceBuffer) gl.deleteBuffer(instanceBuffer);
 				return;
 			}
 			gl.bindVertexArray(vao);
@@ -495,7 +539,7 @@ export function attachPointColumnMesh(
 			for (const [location, size, offset] of [
 				[3, 2, 0],
 				[4, 3, 2],
-				[5, 3, 5],
+				[5, 4, 5],
 			] as const) {
 				gl.enableVertexAttribArray(location);
 				gl.vertexAttribPointer(location, size, gl.FLOAT, false, INSTANCE_STRIDE * 4, offset * 4);
@@ -514,7 +558,6 @@ export function attachPointColumnMesh(
 				heightScale: gl.getUniformLocation(program, 'heightScale'),
 				pitchFactor: gl.getUniformLocation(program, 'pitchFactor'),
 				detail: gl.getUniformLocation(program, 'detail'),
-				totalCount: gl.getUniformLocation(program, 'totalCount'),
 				outlineColor: gl.getUniformLocation(program, 'outlineColor'),
 			};
 		},
@@ -537,14 +580,7 @@ export function attachPointColumnMesh(
 				zoom,
 			);
 			heightScale = (pixels * pitchFactor) / worldScale;
-			detail = Math.max(
-				0,
-				Math.min(
-					1,
-					(zoom - RECORD_CORRIDOR_BLEND_ZOOM) /
-						(RECORD_DETAIL_MIN_ZOOM - RECORD_CORRIDOR_BLEND_ZOOM),
-				),
-			);
+			detail = pointColumnDetailFactor(zoom, waits);
 			const strokePx = recordStopStrokePixels(zoom, waits);
 			for (let step = 0; step < 5; step++) {
 				const fillPx = recordStopRadiusPixels(zoom, step, waits);
@@ -563,7 +599,6 @@ export function attachPointColumnMesh(
 			gl.uniform1f(gpu.heightScale, heightScale);
 			gl.uniform1f(gpu.pitchFactor, pitchFactor);
 			gl.uniform1f(gpu.detail, detail);
-			gl.uniform1f(gpu.totalCount, Math.max(1, ordered.length));
 			gl.uniform3f(gpu.outlineColor, outline[0], outline[1], outline[2]);
 			gl.disable(gl.CULL_FACE);
 			gl.depthFunc(gl.LEQUAL);

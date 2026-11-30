@@ -44,9 +44,13 @@ for (const provider of ['stm', 'octranspo']) {
 				'ready',
 			);
 			await expect
-				.poll(async () =>
-					(await readOpeningMarks(page, layer))?.marks.some((mark) => mark.state === 3),
-				)
+				.poll(async () => {
+					const marks = (await readOpeningMarks(page, layer))?.marks ?? [];
+					return (
+						marks.some((mark) => mark.state === 3) &&
+						(layer !== 'stops' || marks.some((mark) => mark.state !== 3))
+					);
+				})
 				.toBe(true);
 			const opening = (await readOpeningMarks(page, layer))!;
 			expect(opening.zoom).toBeLessThan(13);
