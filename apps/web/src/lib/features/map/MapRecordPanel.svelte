@@ -178,10 +178,11 @@
 		return () => controller.abort();
 	});
 	const hours = $derived(mapReadingHours(readings?.timeOfDay));
+	const stopLines = $derived(lines.length ? lines : stopLayer && line ? [line] : []);
 	const scopedDirection = $derived(
 		readings?.direction !== undefined
 			? String(readings.direction)
-			: !stopLayer && (line || additionalReading)
+			: line || (!stopLayer && additionalReading)
 				? direction
 				: '',
 	);
@@ -192,7 +193,11 @@
 					from: period.from,
 					to: period.to,
 					...(additionalReading ? { layer } : network ? { layer: 'corridors' } : {}),
-					...(!stopLayer && line ? { line } : lines.length ? { lines: JSON.stringify(lines) } : {}),
+					...(!stopLayer && line
+						? { line }
+						: stopLines.length
+							? { lines: JSON.stringify(stopLines) }
+							: {}),
 					...(scopedDirection ? { direction: scopedDirection } : {}),
 					...(readings?.vehicleType !== undefined
 						? { route_type: String(readings.vehicleType) }
@@ -373,12 +378,11 @@
 				corridorResult?.city === city ? corridorResult.paths : undefined,
 				line,
 			);
-		const activeLines = lines.length ? lines : line ? [line] : [];
 		let scopedStops = stops;
-		if (activeLines.length > 0) {
-			const activeLineLookup: Record<string, true> = {};
-			for (const id of activeLines) activeLineLookup[id] = true;
+		if (stopLines.length > 0) {
 			const allowedStopIds: Record<string, true> = {};
+			const fallbackLineLookup: Record<string, true> = {};
+			let hasFallbackLine = false;
 			let hasScopedIds = false;
 			if (answer.measure === 'late') {
 				for (const id of answer.stop) {
@@ -386,22 +390,30 @@
 					hasScopedIds = true;
 				}
 			}
-			for (const id of activeLines) {
-				for (const dir of routeDirections?.[id] ?? []) {
-					if (scopedDirection && String(dir.dir) !== scopedDirection) continue;
-					for (const stop of dir.stops ?? []) {
+			for (const id of stopLines) {
+				const dirs = routeDirections?.[id];
+				if (dirs?.length) {
+					for (const dir of dirs) {
+						if (scopedDirection && String(dir.dir) !== scopedDirection) continue;
+						for (const stop of dir.stops ?? []) {
+							allowedStopIds[stop.id] = true;
+							hasScopedIds = true;
+						}
+					}
+				} else {
+					fallbackLineLookup[id] = true;
+					hasFallbackLine = true;
+				}
+			}
+			if (hasFallbackLine && (!scopedDirection || !routeDirections)) {
+				for (const stop of stops) {
+					if (stop.routes?.some((routeId) => fallbackLineLookup[routeId])) {
 						allowedStopIds[stop.id] = true;
 						hasScopedIds = true;
 					}
 				}
 			}
-			for (const stop of stops) {
-				if (stop.routes?.some((routeId) => activeLineLookup[routeId])) {
-					allowedStopIds[stop.id] = true;
-					hasScopedIds = true;
-				}
-			}
-			if (hasScopedIds) {
+			if (hasScopedIds || !hasFallbackLine) {
 				scopedStops = stops.filter((stop) => allowedStopIds[stop.id]);
 			}
 		}
