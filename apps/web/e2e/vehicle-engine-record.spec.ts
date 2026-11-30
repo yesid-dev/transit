@@ -415,10 +415,7 @@ for (const width of [390, 1440]) {
 				exact: true,
 			});
 			await expect(citation).toContainText(/v1[\s\S]*#punctuality/);
-			await citation
-				.locator('[data-slot="sheet-footer"]')
-				.getByRole('button', { name: fr ? 'Fermer' : 'Close', exact: true })
-				.click();
+			await citation.getByRole('button', { name: fr ? 'Fermer' : 'Close', exact: true }).click();
 			await main
 				.getByRole('button', { name: fr ? 'Télécharger' : 'Download', exact: true })
 				.click();

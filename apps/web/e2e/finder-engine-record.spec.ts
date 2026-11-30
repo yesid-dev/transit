@@ -137,10 +137,7 @@ for (const locale of ['en', 'fr'] as const) {
 				name: fr ? 'Lignes sans données en direct' : 'Lines without live data',
 			}),
 		).toHaveAttribute('download', /^lines-without-live-data-.*\.csv$/);
-		await sheet
-			.locator('[data-slot="sheet-footer"]')
-			.getByRole('button', { name: fr ? 'Fermer' : 'Close' })
-			.click();
+		await sheet.getByRole('button', { name: fr ? 'Fermer' : 'Close', exact: true }).click();
 		await page.getByRole('radio', { name: fr ? 'Part en retard' : 'Late share' }).click();
 		await expect(page).toHaveURL(/sort=late&direction=desc$/);
 		await timing.getByRole('link').click();
@@ -422,10 +419,7 @@ for (const locale of ['en', 'fr'] as const) {
 				await expect(citation.locator('[data-slot="cite-text"]')).toContainText(
 					/q=Fixture.*#stop-results/,
 				);
-				await citation
-					.locator('[data-slot="sheet-footer"]')
-					.getByRole('button', { name: fr ? 'Fermer' : 'Close' })
-					.click();
+				await citation.getByRole('button', { name: fr ? 'Fermer' : 'Close', exact: true }).click();
 				await actions.getByRole('button', { name: fr ? 'Télécharger' : 'Download' }).click();
 				const downloads = page.getByRole('dialog', {
 					name: fr ? 'Télécharger les fichiers CSV' : 'Download the CSV files',
@@ -434,10 +428,7 @@ for (const locale of ['en', 'fr'] as const) {
 					.getByRole('link', { name: fr ? 'Résultats de recherche d’arrêts' : 'Stop results' })
 					.getAttribute('href');
 				expect(csvDataText(csv!)).toContain('"Fixture stop",0.8,100,80');
-				await downloads
-					.locator('[data-slot="sheet-footer"]')
-					.getByRole('button', { name: fr ? 'Fermer' : 'Close' })
-					.click();
+				await downloads.getByRole('button', { name: fr ? 'Fermer' : 'Close', exact: true }).click();
 				await expect(
 					main.getByRole('link', {
 						name: fr ? 'Près d’une adresse, sur la carte' : 'Near an address, on the map',

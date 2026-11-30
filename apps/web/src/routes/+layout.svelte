@@ -76,7 +76,6 @@
 	import * as env from '$app/env/public';
 
 	import { viewTransition } from '@yesid/motion/utils/viewTransition';
-	import { getLenis } from '@yesid/motion/utils/lenis';
 	import { AppShell } from '#lib/components/shell/index.ts';
 	import BrandCluster from '#lib/components/brand/BrandCluster.svelte';
 	import { footerCopy } from '#lib/components/layout/footer.copy.ts';
@@ -329,14 +328,10 @@
 		}),
 	);
 
-	// Keep smooth-scroll state aligned on new paths; SvelteKit restores history entries.
+	// Reset scroll position on new paths; SvelteKit restores history entries.
 	function resetMainScroll(hash: string): void {
 		const target = hash ? document.getElementById(decodeURIComponent(hash.slice(1))) : null;
-		const lenis = getLenis();
-		if (lenis) {
-			lenis.resize();
-			lenis.scrollTo(target ?? 0, { immediate: true, force: true });
-		} else if (target) {
+		if (target) {
 			target.scrollIntoView();
 		} else {
 			window.scrollTo({ top: 0 });

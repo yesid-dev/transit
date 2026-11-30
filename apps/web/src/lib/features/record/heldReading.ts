@@ -1,6 +1,5 @@
 import { tick } from 'svelte';
 import type { Attachment } from 'svelte/attachments';
-import { getLenis } from '@yesid/motion/utils/lenis';
 import { isSettled, type Awaitable } from '#lib/site/ready.ts';
 
 const emptyBandLimit = 90;
@@ -21,23 +20,8 @@ export function readingScroller(element: HTMLElement, page: Element): Element {
 	return page;
 }
 
-function ownsScroller(
-	lenis: NonNullable<ReturnType<typeof getLenis>>,
-	scroller: Element,
-	page: Element,
-) {
-	return (
-		lenis.options.wrapper === scroller || (scroller === page && lenis.options.wrapper === window)
-	);
-}
-
-export function scrollReadingTo(scroller: Element, page: Element, top: number): void {
-	const clamped = Math.max(0, top);
-	const lenis = getLenis();
-	if (lenis && ownsScroller(lenis, scroller, page)) {
-		lenis.resize();
-		lenis.scrollTo(clamped, { immediate: true, force: true });
-	} else scroller.scrollTo({ top: clamped, behavior: 'instant' });
+export function scrollReadingTo(scroller: Element, top: number): void {
+	scroller.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
 }
 
 function emptyHeldSpace(
@@ -119,14 +103,9 @@ export function releaseWhenDrawn(
 			const freed = height - scroller.scrollHeight;
 			if (freed <= 0) return;
 			const top = Math.max(0, scrollTop - freed);
-			// If browser scroll anchoring already moved the scroll root, keep Lenis in sync
-			// without adjusting twice.
-			if (Math.abs(scroller.scrollTop - top) <= 0.5) {
-				const lenis = getLenis();
-				if (lenis && ownsScroller(lenis, scroller, page)) lenis.resize();
-				return;
-			}
-			scrollReadingTo(scroller, page, top);
+			// If browser scroll anchoring already moved the scroll root, do not adjust twice.
+			if (Math.abs(scroller.scrollTop - top) <= 0.5) return;
+			scrollReadingTo(scroller, top);
 		};
 		const check = () => {
 			if (done || !element.isConnected) return;

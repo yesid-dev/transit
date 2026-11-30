@@ -226,10 +226,7 @@ for (const width of [390, 1440]) {
 			});
 			await expect(citation.getByText(/v3.*#punctuality/)).toBeVisible();
 			await expect(citation.getByText(/#accessibility/)).toBeVisible();
-			await citation
-				.locator('[data-slot="sheet-footer"]')
-				.getByRole('button', { name: fr ? 'Fermer' : 'Close', exact: true })
-				.click();
+			await citation.getByRole('button', { name: fr ? 'Fermer' : 'Close', exact: true }).click();
 
 			await answer
 				.getByRole('button', { name: fr ? 'Télécharger' : 'Download', exact: true })

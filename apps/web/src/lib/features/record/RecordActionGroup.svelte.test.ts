@@ -62,7 +62,9 @@ it.each([
 		await fireEvent.click(view.getByRole('button', { name: trigger }));
 		const dialog = await view.findByRole('dialog', { name: title });
 		const closeButtons = within(dialog).getAllByRole('button', { name: close });
-		expect(closeButtons).toHaveLength(wide ? 2 : 1);
+		expect(closeButtons).toHaveLength(1);
+		expect(dialog.querySelector('[data-slot="sheet-footer"]')).toBeNull();
+		if (!wide) expect(dialog).toHaveClass('overscroll-contain');
 		await fireEvent.click(closeButtons[0]);
 
 		const fr = locale === 'fr';
@@ -70,6 +72,9 @@ it.each([
 		const download = await view.findByRole('dialog', {
 			name: fr ? 'Télécharger les fichiers CSV' : 'Download the CSV files',
 		});
+		expect(within(download).getAllByRole('button', { name: close })).toHaveLength(1);
+		expect(download.querySelector('[data-slot="sheet-footer"]')).toBeNull();
+		if (!wide) expect(download).toHaveClass('overscroll-contain');
 		expect(within(download).getByRole('link', { name: 'CSV fixture' })).toBeVisible();
 		if (wide) {
 			const columns = within(download).getByRole('button', {

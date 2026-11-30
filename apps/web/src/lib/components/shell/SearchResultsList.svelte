@@ -273,11 +273,7 @@
 		</div>
 	{:else if !page && (groups.length || unmatched || address)}
 		<div bind:this={box} {id} role="listbox" aria-label={label} class="search-list-box">
-			<div
-				bind:this={scroller}
-				class="search-list-scroll"
-				data-lenis-prevent={!page ? '' : undefined}
-			>
+			<div bind:this={scroller} class="search-list-scroll">
 				<!-- Above any address rows, so rows already shown never move when addresses arrive. -->
 				{#if unmatched && hrefs.lines && hrefs.stops}
 					{@render option(`${id}-lines`, hrefs.lines, copy.browseLines)}

@@ -269,7 +269,6 @@
 		<div
 			class="map-rail [&>*]:[min-inline-size:0]"
 			class:desktop={context.presentation === 'desktop'}
-			data-lenis-prevent
 			data-ripple-exempt
 			data-map-rail-visible={mapControlsVisible}
 			data-rail-scroll-more={context.presentation === 'desktop' && mapRailScrollMore
@@ -594,6 +593,7 @@
 					var(--map-source-clearance, 0px) - 2rem
 			)
 		);
+		overscroll-behavior: contain;
 	}
 	@media (max-height: 58rem) {
 		.app-shell-root[data-full-viewport='true']

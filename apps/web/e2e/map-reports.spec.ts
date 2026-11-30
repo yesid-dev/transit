@@ -532,7 +532,6 @@ for (const locale of PUBLISHED_LOCALES) {
 			block.getByRole('button', { name: locale === 'fr' ? 'Copier' : 'Copy', exact: true }),
 		).toBeVisible();
 		await citation
-			.locator('[data-slot="sheet-footer"]')
 			.getByRole('button', { name: locale === 'fr' ? 'Fermer' : 'Close', exact: true })
 			.click();
 

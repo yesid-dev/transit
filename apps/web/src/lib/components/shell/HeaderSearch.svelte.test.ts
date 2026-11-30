@@ -353,18 +353,15 @@ it.each([
 	},
 );
 
-it('marks the open desktop search popover with data-lenis-prevent and clears it when closed or in sheet mode', async () => {
+it('renders the search popover and sheet without legacy Lenis attributes', () => {
 	const view = show('van');
 	const form = view.getByRole('search');
 	const panel = view.container.querySelector('[data-slot="nav-search-panel"]');
 	const scroller = view.container.querySelector('.search-list-scroll');
 
-	expect(form).toHaveAttribute('data-lenis-prevent', '');
-	expect(panel).toHaveAttribute('data-lenis-prevent', '');
-	expect(scroller).toHaveAttribute('data-lenis-prevent', '');
-
-	await fireEvent.keyDown(view.input, { key: 'Escape' });
 	expect(form).not.toHaveAttribute('data-lenis-prevent');
+	expect(panel).not.toHaveAttribute('data-lenis-prevent');
+	expect(scroller).not.toHaveAttribute('data-lenis-prevent');
 
 	view.unmount();
 
@@ -380,6 +377,12 @@ it('marks the open desktop search popover with data-lenis-prevent and clears it 
 		},
 	});
 	expect(sheetView.getByRole('search')).not.toHaveAttribute('data-lenis-prevent');
+	expect(sheetView.container.querySelector('[data-slot="nav-search-panel"]')).not.toHaveAttribute(
+		'data-lenis-prevent',
+	);
+	expect(sheetView.container.querySelector('.search-list-scroll')).not.toHaveAttribute(
+		'data-lenis-prevent',
+	);
 });
 
 it('forwards wheel scrolling from the desktop search input into the overflowing results list', () => {

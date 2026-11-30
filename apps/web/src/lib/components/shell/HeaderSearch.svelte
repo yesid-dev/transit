@@ -197,7 +197,6 @@
 	onfocusout={(event) =>
 		(focused = event.relatedTarget instanceof Node && !!form?.contains(event.relatedTarget))}
 	data-slot="nav-search"
-	data-lenis-prevent={shown && !sheet ? '' : undefined}
 >
 	<SearchIcon class="nav-search-icon" size={14} strokeWidth={1.8} aria-hidden="true" />
 	<input
@@ -221,7 +220,7 @@
 	/>
 	<!-- The header and the phone sheet both hold a search; only the one in use speaks. -->
 	<p class="sr-only" role="status">{focused ? announcement : ''}</p>
-	<div class="nav-search-panel" data-slot="nav-search-panel" data-lenis-prevent>
+	<div class="nav-search-panel" data-slot="nav-search-panel">
 		{#if shown}
 			<div class="nav-search-results">
 				<SearchResultsList

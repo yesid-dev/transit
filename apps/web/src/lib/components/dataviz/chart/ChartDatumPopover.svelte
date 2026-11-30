@@ -247,6 +247,7 @@
 		max-width: min(22rem, calc(100vw - 16px));
 		max-height: calc(100vh - 16px);
 		overflow: auto;
+		overscroll-behavior: contain;
 		padding: 0.75rem;
 		visibility: hidden;
 		color: var(--popover-foreground);

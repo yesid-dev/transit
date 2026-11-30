@@ -285,7 +285,6 @@
 				side={windowLayout.side}
 				closeLabel={windowLayout.centered ? copy.closeDates : copy.close}
 				class={windowLayout.centered ? undefined : 'overflow-y-auto overscroll-contain p-4'}
-				data-lenis-prevent
 				onOpenAutoFocus={(event) => windowLayout.focusTitle(event, datesTitle)}
 			>
 				<Sheet.Header
@@ -301,7 +300,7 @@
 				</Sheet.Header>
 				<Sheet.Body
 					class={windowLayout.centered
-						? 'grid gap-4'
+						? 'grid gap-4 pb-4'
 						: 'mx-auto grid w-full max-w-xl gap-4 px-0 pr-8'}
 				>
 					<Sheet.Description>{copy.note(startLabel)}</Sheet.Description>
@@ -319,17 +318,6 @@
 					{/if}
 					{@render datePicker()}
 				</Sheet.Body>
-				{#if windowLayout.centered}
-					<Sheet.Footer class="items-end">
-						<Sheet.Close>
-							{#snippet child({ props })}
-								<Button {...props} variant="outline" size="cta-sm" class="min-h-11">
-									{copy.closeDates}
-								</Button>
-							{/snippet}
-						</Sheet.Close>
-					</Sheet.Footer>
-				{/if}
 			</Sheet.Content>
 		</Sheet.Root>
 	{/if}

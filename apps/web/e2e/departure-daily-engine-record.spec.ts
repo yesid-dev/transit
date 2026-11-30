@@ -69,7 +69,7 @@ for (const width of [390, 1440]) {
 				exact: true,
 			});
 			await expect(citation).toContainText(/v1[\s\S]*day=2026-11-20[^ ]*#stops/);
-			await citation.locator('[data-slot="sheet-footer"]').getByRole('button', close).click();
+			await citation.getByRole('button', close).click();
 			await expect(main.locator('input[type=date]')).toHaveCount(0);
 			await stops.getByRole('link', { name: fr ? '18 novembre 2026' : '18 November 2026' }).click();
 			await expect(stops).toContainText(fr ? '1 min d’avance' : '1 min early');
@@ -88,7 +88,7 @@ for (const width of [390, 1440]) {
 			await expect(main).not.toContainText(
 				/\b(?:\d+ s (?:late|early)|seconds|secondes|\d+\s+(?:second|seconde))\b|\b\d{2}:\d{2}:\d{2} ·|\bDirection [01]\b/i,
 			);
-			await downloads.locator('[data-slot="sheet-footer"]').getByRole('button', close).click();
+			await downloads.getByRole('button', close).click();
 			await stops.getByRole('link', { name: fr ? '19 novembre 2026' : '19 November 2026' }).click();
 			await expect(
 				stops.getByRole('list', { name: fr ? 'Arrêt par arrêt' : 'Stop by stop' }),
@@ -153,7 +153,7 @@ for (const width of [390, 1440]) {
 			expect(csvText(await csvResponse.body())).toMatch(
 				fr ? /^Identifiant de la mesure,Mesure,Du,Au/u : /^Measure ID,Measure,From,To/u,
 			);
-			await downloads.locator('[data-slot="sheet-footer"]').getByRole('button', close).click();
+			await downloads.getByRole('button', close).click();
 			expect(await main.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(width);
 
 			await page.emulateMedia({ media: 'print' });

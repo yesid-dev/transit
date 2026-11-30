@@ -156,7 +156,7 @@
 		// synchronously in `tick()` with no spurious held reserve and we can keep the anchor in place
 		// before paint.
 		const delta = visible.getBoundingClientRect().top - top;
-		if (Math.abs(delta) > 0.5) scrollReadingTo(scroller, pageRoot, scroller.scrollTop + delta);
+		if (Math.abs(delta) > 0.5) scrollReadingTo(scroller, scroller.scrollTop + delta);
 	}
 	$effect(() => {
 		const next = requested;

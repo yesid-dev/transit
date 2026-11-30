@@ -96,7 +96,9 @@ it.each([
 		});
 		await fireEvent.click(screen.getByRole('button', { name: frameCopy[locale].custom }));
 		const dialog = await screen.findByRole('dialog', { name: title });
-		expect(within(dialog).getAllByRole('button', { name: close })).toHaveLength(wide ? 2 : 1);
+		expect(within(dialog).getAllByRole('button', { name: close })).toHaveLength(1);
+		expect(dialog.querySelector('[data-slot="sheet-footer"]')).toBeNull();
+		expect(dialog).not.toHaveAttribute('data-lenis-prevent');
 	},
 );
 

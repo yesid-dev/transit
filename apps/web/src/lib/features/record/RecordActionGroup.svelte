@@ -134,18 +134,6 @@
 	}
 </script>
 
-{#snippet closeFooter()}
-	<Sheet.Footer class={windowLayout.centered ? 'items-end' : undefined}>
-		<Sheet.Close>
-			{#snippet child({ props })}
-				<Button {...props} variant="outline" size="cta-sm" class="min-h-11">
-					{closeLabel}
-				</Button>
-			{/snippet}
-		</Sheet.Close>
-	</Sheet.Footer>
-{/snippet}
-
 {#snippet columnList(columns: readonly string[])}
 	<ul class="list-disc ps-5">
 		{#each columns as column, index (index)}<li>{column}</li>{/each}
@@ -191,9 +179,11 @@
 					</Sheet.Trigger>
 					<Sheet.Content
 						side={windowLayout.side}
-						showCloseButton={windowLayout.centered}
+						showCloseButton={true}
 						{closeLabel}
-						class={windowLayout.centered ? undefined : 'max-h-[90dvh] overflow-y-auto'}
+						class={windowLayout.centered
+							? undefined
+							: 'max-h-[90dvh] overflow-y-auto overscroll-contain'}
 						onOpenAutoFocus={(event) => windowLayout.focusTitle(event, downloadTitle)}
 					>
 						<Sheet.Header>
@@ -204,7 +194,7 @@
 								>{fr ? 'Télécharger les fichiers CSV' : 'Download the CSV files'}</Sheet.Title
 							>
 						</Sheet.Header>
-						<Sheet.Body>
+						<Sheet.Body class="pb-4">
 							<ul class="grid min-w-0 gap-1 wrap-break-word" role="list" data-slot="download-files">
 								{#each files as file, index (index)}
 									<li class="min-w-0" data-slot="download-file">
@@ -249,7 +239,6 @@
 								{/each}
 							</ul>
 						</Sheet.Body>
-						{@render closeFooter()}
 					</Sheet.Content>
 				</Sheet.Root>
 			</form>
@@ -269,10 +258,12 @@
 			</Sheet.Trigger>
 			<Sheet.Content
 				side={windowLayout.side}
-				showCloseButton={windowLayout.centered}
+				showCloseButton={true}
 				{closeLabel}
 				style="--sheet-center-width: 48rem"
-				class={windowLayout.centered ? undefined : 'max-h-[90dvh] overflow-y-auto'}
+				class={windowLayout.centered
+					? undefined
+					: 'max-h-[90dvh] overflow-y-auto overscroll-contain'}
 				onOpenAutoFocus={(event) => windowLayout.focusTitle(event, citeTitle)}
 			>
 				<Sheet.Header>
@@ -284,7 +275,7 @@
 						{citeSheetTitle}
 					</Sheet.Title>
 				</Sheet.Header>
-				<Sheet.Body>
+				<Sheet.Body class="pb-4">
 					<div
 						class="group/cite grid min-w-0 gap-6 wrap-break-word"
 						data-slot="cite-sheet-body"
@@ -306,7 +297,6 @@
 						{/if}
 					</div>
 				</Sheet.Body>
-				{@render closeFooter()}
 			</Sheet.Content>
 		</Sheet.Root>
 		{#if printAction}{#if printDisabled && printNote}<!-- svelte-ignore a11y_no_static_element_interactions --><!-- svelte-ignore a11y_click_events_have_key_events --><span

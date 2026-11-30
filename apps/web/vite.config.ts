@@ -117,7 +117,7 @@ export default defineConfig(
 			// Svelte compiler instead of treating them as native ESM. gsap's subpath
 			// plugin exports (gsap/SplitText) need bundling for clean SSR ESM interop;
 			// it loads side-effect-free (window access is deferred) and only animates
-			// client-side. (Lenis is still deliberately absent — no smooth-scroll.)
+			// client-side.
 			noExternal: ['@yesid/tokens', '@yesid/seo-kit', '@yesid/ui', 'bits-ui', 'gsap'],
 		},
 		test: {

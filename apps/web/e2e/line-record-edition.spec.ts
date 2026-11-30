@@ -71,7 +71,6 @@ for (const { provider, locale, width } of cases) {
 			await cite.click();
 			await expect(evidence).toBeVisible();
 			await dialog
-				.locator('[data-slot="sheet-footer"]')
 				.getByRole('button', { name: locale === 'fr' ? 'Fermer' : 'Close', exact: true })
 				.click();
 			const copy = section.getByRole('button', { name: transitTerms[locale].action.copyLink });

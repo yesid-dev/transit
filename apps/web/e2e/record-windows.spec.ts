@@ -63,11 +63,9 @@ for (const locale of ['en', 'fr'] as const) {
 					expect(box.y * 2 + box.height).toBeCloseTo(height, 0);
 					expect(box.height).toBeLessThanOrEqual(Math.min(0.8 * height, 704) + 1);
 					const closeButtons = dialog.getByRole('button', { name: close, exact: true });
-					const footerClose = dialog
-						.locator('[data-slot="sheet-footer"]')
-						.getByRole('button', { name: close, exact: true });
-					await expect(closeButtons).toHaveCount(2);
-					await expect(footerClose).toBeInViewport({ ratio: 1 });
+					await expect(closeButtons).toHaveCount(1);
+					await expect(dialog.locator('[data-slot="sheet-footer"]')).toHaveCount(0);
+					await expect(closeButtons).toBeInViewport({ ratio: 1 });
 					await page.keyboard.press('Tab');
 					await expect(dialog.locator(':focus')).toHaveCount(1);
 					await page.keyboard.press('Shift+Tab');
@@ -88,11 +86,16 @@ for (const locale of ['en', 'fr'] as const) {
 					await opener.press('Space');
 					await expect(title).toBeFocused();
 					await expect(title).toHaveCSS('outline-style', 'solid');
-					await footerClose.click();
+					await closeButtons.click();
 				} else {
 					expect(box.x).toBeCloseTo(0, 0);
 					expect(box.width).toBeCloseTo(width, 0);
 					expect(box.y + box.height).toBeCloseTo(height, 0);
+					const mobileClose = action.dates ? (fr ? 'Fermer les options' : 'Close controls') : close;
+					await expect(dialog.getByRole('button', { name: mobileClose, exact: true })).toHaveCount(
+						1,
+					);
+					await expect(dialog.locator('[data-slot="sheet-footer"]')).toHaveCount(0);
 					await page.keyboard.press('Escape');
 				}
 				await expect(dialog).toBeHidden();

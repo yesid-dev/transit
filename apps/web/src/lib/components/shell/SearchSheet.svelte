@@ -20,7 +20,6 @@
 	import { page } from '$app/state';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { getLenis } from '@yesid/motion/utils/lenis';
 	import { resetFocusAfterNavigation, SectionLabel } from '@yesid/ui/brand';
 	import { Button } from '@yesid/ui/button';
 	import * as Sheet from '@yesid/ui/sheet';
@@ -67,8 +66,6 @@
 
 	function opened(): void {
 		leaving = false;
-		const lenis = getLenis();
-		lenis?.scrollTo(lenis.scroll, { immediate: true });
 		// Already on the sheet's entry (a choice whose navigation never happened): reuse it.
 		if (!entry) void pushState('', { ...page.state, searchSheet: true });
 	}
@@ -169,7 +166,6 @@
 		class="search-sheet"
 		style="z-index: calc(var(--z-nav) + 1)"
 		data-slot="search-sheet"
-		data-lenis-prevent
 		onOpenAutoFocus={(event) => {
 			event.preventDefault();
 			if (content) restore = inertOutside(content);
