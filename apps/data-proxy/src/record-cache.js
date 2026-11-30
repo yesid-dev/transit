@@ -1,10 +1,11 @@
+import { noStoreJson } from "./cors.js";
 import { serviceDate } from "./question-params.js";
 
 const DAY = 86_400_000;
 const purgeKey = (city) => `purges/v1/${city}.json`;
 const revisionPattern = /^[0-9a-f-]{36}$/i;
 
-export function recordDays(from, to) {
+function recordDays(from, to) {
   const start = serviceDate(from);
   const length = (serviceDate(to) - start) / DAY + 1;
   if (!(length >= 1 && length <= 400)) return [];
@@ -40,9 +41,7 @@ export async function hasEngineBearer(request, token) {
 }
 
 export async function purgeRecord(request, env, publicCities) {
-  const reply = (status, body, headers = {}) => Response.json(body, {
-    status, headers: { "cache-control": "no-store", ...headers },
-  });
+  const reply = (status, body, headers = {}) => noStoreJson(body, { status, headers, cors: false });
   if (request.method !== "POST") return reply(405, { message: "use POST" }, { allow: "POST" });
   if (!await hasEngineBearer(request, env.TRANSIT1_ENGINE_ACCESS_TOKEN)) {
     return reply(401, { message: "unauthorized" });

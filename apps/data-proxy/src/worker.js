@@ -1,19 +1,11 @@
 import { serveCleanBasemap } from "./basemap.js";
-import { CORS_HEADERS, PREFLIGHT_HEADERS } from "./cors.js";
+import { exposedCorsHeaders, noStoreResponse, preflightResponse } from "./cors.js";
 import { isDownloadPath, serveDownload } from "./downloads.js";
 import { serveLiveKpis } from "./live-kpis.js";
 import { serveQuestion, serveWarmQuestion, WARM_ROUTE_PREFIX } from "./questions.js";
 import { purgeRecord } from "./record-cache.js";
 
 const DOWNLOADS = "https://transit.yesid.dev/download";
-
-function errorResponse(status, extraHeaders = {}) {
-  // Do not cache transient errors.
-  return new Response(null, {
-    status,
-    headers: { ...CORS_HEADERS, "cache-control": "no-store", ...extraHeaders },
-  });
-}
 
 export default {
   async fetch(request, env, ctx, publicCities, retiredBasemaps, defaultCity) {
@@ -36,44 +28,44 @@ export default {
       const bookmark = pathname.startsWith("/data/") ? pathname.slice("/data".length) : pathname;
       const tile = retiredBasemaps?.get(bookmark);
       if (tile && request.method === "OPTIONS") {
-        return new Response(null, { status: 204, headers: PREFLIGHT_HEADERS });
+        return preflightResponse();
       }
       if (tile && (request.method === "GET" || request.method === "HEAD")) {
-        return errorResponse(308, { location: tile });
+        return noStoreResponse(null, { status: 308, headers: { location: tile } });
       }
-      return new Response(request.method === "HEAD" ? null : `This data endpoint has retired. Downloads: ${DOWNLOADS}\n`, {
-        status: 410,
-        headers: { ...CORS_HEADERS, "cache-control": "no-store", "content-type": "text/plain; charset=utf-8" },
-      });
+      return noStoreResponse(
+        request.method === "HEAD" ? null : `This data endpoint has retired. Downloads: ${DOWNLOADS}\n`,
+        { status: 410, headers: { "content-type": "text/plain; charset=utf-8" } },
+      );
     }
 
     if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: PREFLIGHT_HEADERS });
+      return preflightResponse();
     }
     if (request.method !== "GET" && request.method !== "HEAD") {
-      return errorResponse(405, { allow: "GET, HEAD, OPTIONS" });
+      return noStoreResponse(null, { status: 405, headers: { allow: "GET, HEAD, OPTIONS" } });
     }
     if (basemap) {
       const [, city, file] = basemap;
-      if (!publicCities?.has(city)) return errorResponse(404);
+      if (!publicCities?.has(city)) return noStoreResponse(null, { status: 404 });
       let response;
       try {
         response = await serveCleanBasemap(request, env, city, file);
       } catch {
         request.signal.throwIfAborted();
-        return errorResponse(503, {
-          "retry-after": "30",
-          "access-control-expose-headers": `${CORS_HEADERS["access-control-expose-headers"]}, Retry-After`,
+        return noStoreResponse(null, {
+          status: 503,
+          headers: { ...exposedCorsHeaders("Retry-After"), "retry-after": "30" },
         });
       }
-      if (!response) return errorResponse(404);
-      for (const [name, value] of Object.entries(CORS_HEADERS)) response.headers.set(name, value);
+      if (!response) return noStoreResponse(null, { status: 404 });
+      for (const [name, value] of Object.entries(exposedCorsHeaders("X-Transit-Source"))) {
+        response.headers.set(name, value);
+      }
       response.headers.set("x-transit-source", "clean");
-      response.headers.set("access-control-expose-headers",
-        `${CORS_HEADERS["access-control-expose-headers"]}, X-Transit-Source`);
       return response;
     }
 
-    return errorResponse(404);
+    return noStoreResponse(null, { status: 404 });
   },
 };

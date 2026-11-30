@@ -10,7 +10,7 @@ import {
 } from "./answer-cache.js";
 import { publicBasemapUrl } from "./basemap.js";
 import { CleanObjectChanged, cleanDownloadStore } from "./clean-download-store.js";
-import { CORS_HEADERS, PREFLIGHT_HEADERS } from "./cors.js";
+import { exposedCorsHeaders, noStoreHeaders, noStoreJson, preflightResponse } from "./cors.js";
 import { readLiveTrips } from "./live-trips.js";
 import { parseQuestion } from "./question-params.js";
 import { hasEngineBearer, readPurgeState, receiptScope } from "./record-cache.js";
@@ -28,12 +28,15 @@ const REVISION_HEADER = "x-transit-answer-revision";
 const RECEIPTS_HEADER = "x-transit-record-receipts";
 const PENDING_DAYS_HEADER = "x-transit-days-pending";
 const MAX_RECORD_BUDGET_MS = 45_000;
-const PUBLIC_HEADERS = {
-  ...CORS_HEADERS,
-  "access-control-expose-headers":
-    `${CORS_HEADERS["access-control-expose-headers"]}, Retry-After, X-Transit-Answer, X-Transit-Cache, X-Transit-Record-Receipts, Server-Timing`,
-  "cache-control": "no-store",
-};
+const PUBLIC_HEADERS = noStoreHeaders(
+  exposedCorsHeaders(
+    "Retry-After",
+    "X-Transit-Answer",
+    "X-Transit-Cache",
+    "X-Transit-Record-Receipts",
+    "Server-Timing",
+  ),
+);
 
 const refreshState = createRefreshState();
 
@@ -48,8 +51,12 @@ function answerCacheFor(env, cache, authorize, ctx) {
   });
 }
 
+function publicJson(status, body, headers = {}) {
+  return noStoreJson(body, { status, headers: { ...PUBLIC_HEADERS, ...headers } });
+}
+
 function message(status, message, headers = {}) {
-  return Response.json({ message }, { status, headers: { ...PUBLIC_HEADERS, ...headers } });
+  return publicJson(status, { message }, headers);
 }
 
 function busy(retryAfter, timing) {
@@ -64,6 +71,25 @@ function engineTiming(response, started) {
   const durations = (response.headers.get("server-timing") ?? "")
     .split(",").map((metric) => metric.trim()).filter((metric) => allowed.test(metric));
   return [`upstream;dur=${(performance.now() - started).toFixed(2)}`, ...durations].join(", ");
+}
+
+async function fetchEngine(env, path, { headers = {}, signal, redirect = "manual" } = {}) {
+  const target = typeof path === "string" && path.startsWith("/")
+    ? `https://transit-engine.internal${path}`
+    : path;
+  const started = performance.now();
+  const response = await env.ENGINE.fetch(new Request(target, {
+    headers: { authorization: `Bearer ${env.TRANSIT1_ENGINE_ACCESS_TOKEN}`, ...headers },
+    ...(signal !== undefined && { signal }),
+    redirect,
+  }));
+  return {
+    response,
+    timing: engineTiming(response, started),
+    version: response.headers.get(VERSION_HEADER),
+    revision: answerRevision(response.headers.get(REVISION_HEADER)),
+    receipts: response.headers.get(RECEIPTS_HEADER),
+  };
 }
 
 function answerTiming(source, state, timing) {
@@ -155,11 +181,7 @@ export async function loadPublicCities(env, cache, origin, authorize, ctx, refre
     kvWriteLabel: "Last-good city catalog write failed",
     fetch: async () => {
       try {
-        const started = performance.now();
-        const response = await env.ENGINE.fetch(new Request("https://transit-engine.internal/cities", {
-          headers: { authorization: `Bearer ${env.TRANSIT1_ENGINE_ACCESS_TOKEN}` },
-        }));
-        const timing = engineTiming(response, started);
+        const { response, timing } = await fetchEngine(env, "/cities");
         if (response.ok && response.headers.get("content-type")?.startsWith("application/json")) {
           const body = await response.text();
           const catalog = JSON.parse(body);
@@ -214,18 +236,11 @@ export async function probeEngine(env, signal) {
   if (env.ENGINE && env.TRANSIT1_ENGINE_ACCESS_TOKEN) {
     engine = "unavailable";
     try {
-      const response = await env.ENGINE.fetch(new Request("https://transit-engine.internal/healthz", {
-        headers: { authorization: `Bearer ${env.TRANSIT1_ENGINE_ACCESS_TOKEN}` },
-        signal,
-        redirect: "manual",
-      }));
+      const { response } = await fetchEngine(env, "/healthz", { signal });
       if (response.ok && typeof (await response.json())?.boot_id === "string") engine = "ok";
     } catch {}
   }
-  return Response.json({ engine }, {
-    status: engine === "ok" ? 200 : 503,
-    headers: { "cache-control": "no-store" },
-  });
+  return noStoreJson({ engine }, { status: engine === "ok" ? 200 : 503, cors: false });
 }
 
 async function serveLive(env, ctx, origin, question, visitorIp) {
@@ -264,10 +279,7 @@ async function serveLive(env, ctx, origin, question, visitorIp) {
     return response;
   } catch (error) {
     if (error instanceof CleanObjectChanged) {
-      return Response.json(
-        { message: "live trips refreshing", state: "refreshing" },
-        { status: 503, headers: { ...PUBLIC_HEADERS, "retry-after": "1" } },
-      );
+      return publicJson(503, { message: "live trips refreshing", state: "refreshing" }, { "retry-after": "1" });
     }
     return message(503, "live publication unavailable");
   }
@@ -277,10 +289,7 @@ async function answerQuestion(request, env, ctx, publicCities, { visitorIp, dead
   const url = new URL(request.url);
   if (warm) url.pathname = `/v2/${url.pathname.slice(WARM_ROUTE_PREFIX.length)}`;
   if (request.method === "OPTIONS") {
-    return new Response(null, {
-      status: 204,
-      headers: { ...PREFLIGHT_HEADERS, "access-control-allow-methods": "GET, OPTIONS" },
-    });
+    return preflightResponse({ "access-control-allow-methods": "GET, OPTIONS" });
   }
   if (request.method !== "GET") return message(405, "use GET", { allow: "GET, OPTIONS" });
 
@@ -380,7 +389,7 @@ async function answerQuestion(request, env, ctx, publicCities, { visitorIp, dead
     awaitSharedWrite: warm,
     fallbackResponse: () => message(503, "engine unavailable", { "retry-after": "30" }),
     fetch: async () => {
-      const headers = { authorization: `Bearer ${env.TRANSIT1_ENGINE_ACCESS_TOKEN}` };
+      const headers = {};
       if (deadline) headers["x-transit-record-deadline"] = String(deadline);
       const requirePublicCity = question.end && !catalog;
       if (requirePublicCity) headers["x-transit-require-public-city"] = "1";
@@ -388,12 +397,13 @@ async function answerQuestion(request, env, ctx, publicCities, { visitorIp, dead
         const signal = deadline
           ? AbortSignal.any([request.signal, AbortSignal.timeout(Math.max(0, deadline - Date.now()))])
           : request.signal;
-        const started = performance.now();
-        const response = await env.ENGINE.fetch(
-          new Request(question.upstream, { headers, signal, redirect: "manual" }),
-        );
-        const timing = engineTiming(response, started);
-        const reportedRevision = answerRevision(response.headers.get(REVISION_HEADER));
+        const {
+          response,
+          timing,
+          version: reportedVersion,
+          revision: reportedRevision,
+          receipts: reportedReceipts,
+        } = await fetchEngine(env, question.upstream, { headers, signal });
         // Older engines do not validate public city membership for dated questions.
         if (requirePublicCity && !reportedRevision) return { ok: false, response: cities.error };
         const retryAfter = response.headers.get("retry-after");
@@ -404,10 +414,7 @@ async function answerQuestion(request, env, ctx, publicCities, { visitorIp, dead
         if ((question.networkCorridors || question.layerMap) && response.status === 409) {
           const { reason, message: errorMessage } = await response.json();
           if (["segment_runs_version_required", "segment_runs_missing"].includes(reason)) {
-            return {
-              ok: false,
-              response: Response.json({ reason, message: errorMessage }, { status: 409, headers: PUBLIC_HEADERS }),
-            };
+            return { ok: false, response: publicJson(409, { reason, message: errorMessage }) };
           }
         }
         if (response.status === 400) {
@@ -418,20 +425,10 @@ async function answerQuestion(request, env, ctx, publicCities, { visitorIp, dead
             "provide city, from, measure, to, and use each parameter once",
           ].includes(error?.message)) {
             // A proxy deploy can arrive before the engine understands the new map questions.
-            return {
-              ok: false,
-              response: Response.json({ reason: "map_layer_unsupported" }, {
-                status: 409, headers: PUBLIC_HEADERS,
-              }),
-            };
+            return { ok: false, response: publicJson(409, { reason: "map_layer_unsupported" }) };
           }
           if (question.networkCorridors && error?.message === "unknown parameter") {
-            return {
-              ok: false,
-              response: Response.json({ reason: "network_corridors_unsupported" }, {
-                status: 409, headers: PUBLIC_HEADERS,
-              }),
-            };
+            return { ok: false, response: publicJson(409, { reason: "network_corridors_unsupported" }) };
           }
           if (question.map && !question.networkCorridors && error?.message === "unknown parameter") {
             return { ok: false, fallback: true };
@@ -439,9 +436,7 @@ async function answerQuestion(request, env, ctx, publicCities, { visitorIp, dead
           if (question.delayDistribution && error?.message === "unknown measure") {
             return {
               ok: false,
-              response: Response.json({ reason: "delay_distribution_unsupported", message: "engine unavailable" }, {
-                status: 409, headers: PUBLIC_HEADERS,
-              }),
+              response: publicJson(409, { reason: "delay_distribution_unsupported", message: "engine unavailable" }),
             };
           }
           return { ok: false, response: publicEngineError(error) };
@@ -468,9 +463,9 @@ async function answerQuestion(request, env, ctx, publicCities, { visitorIp, dead
         if (question.map && !Array.isArray(json.state)) return { ok: false, fallback: true };
         const settled = registry || response.headers.get(PENDING_DAYS_HEADER) === "0";
         const receiptRevision = question.start && catalog?.record_receipts_revision;
-        const matchesCatalog = response.headers.get(VERSION_HEADER) === version &&
+        const matchesCatalog = reportedVersion === version &&
           reportedRevision === revision &&
-          (!receiptRevision || response.headers.get(RECEIPTS_HEADER) === receiptRevision);
+          (!receiptRevision || reportedReceipts === receiptRevision);
         return {
           ok: true,
           body,
@@ -534,12 +529,12 @@ async function serveIndex(env, ctx, cache, origin, question, version, revision, 
     kvWriteLabel: "Last-good transit index write failed",
     fetch: async () => {
       try {
-        const started = performance.now();
-        const response = await env.ENGINE.fetch(new Request(question.upstream, {
-          headers: { authorization: `Bearer ${env.TRANSIT1_ENGINE_ACCESS_TOKEN}` },
-          redirect: "manual",
-        }));
-        const timing = engineTiming(response, started);
+        const {
+          response,
+          timing,
+          version: reportedVersion,
+          revision: reportedRevision,
+        } = await fetchEngine(env, question.upstream);
         const retryAfter = response.headers.get("retry-after");
         if (response.status === 400) {
           return { ok: false, response: publicEngineError(await response.json()), failed: true };
@@ -559,8 +554,7 @@ async function serveIndex(env, ctx, cache, origin, question, version, revision, 
         if (!index || typeof index !== "object" || Array.isArray(index)) {
           return { ok: false, response: message(503, "index unavailable"), failed: true };
         }
-        const matchesCatalog = response.headers.get(VERSION_HEADER) === version &&
-          answerRevision(response.headers.get(REVISION_HEADER)) === revision;
+        const matchesCatalog = reportedVersion === version && reportedRevision === revision;
         return {
           ok: true,
           body,

@@ -4,8 +4,8 @@ export const LAST_GOOD_TTL = 30 * 24 * 60 * 60;
 // Scope shared R2 objects to a cache-only prefix with a matching bucket lifecycle rule.
 export const SHARED_ANSWER_PREFIX = "settled/v1/";
 export const FRESH_UNTIL_HEADER = "x-transit-cache-fresh-until";
-export const INDEX_REVISION_HEADER = "x-transit-cache-index-revision";
 
+const INDEX_REVISION_HEADER = "x-transit-cache-index-revision";
 const MAX_FAILED_REFRESHES = 256;
 
 export function createRefreshState() {
@@ -23,7 +23,7 @@ export async function cacheMatch(cache, key) {
   }
 }
 
-export async function rememberAtEdge(cache, key, ttl, body, contentType, headers = {}) {
+async function rememberAtEdge(cache, key, ttl, body, contentType, headers = {}) {
   if (!cache || !key) return;
   const answer = new Response(body, {
     headers: { "cache-control": `public, max-age=${ttl}`, "content-type": contentType, ...headers },
@@ -35,7 +35,7 @@ export async function rememberAtEdge(cache, key, ttl, body, contentType, headers
  * Mark a JSON object body with `stale: true` using structured parsing while preserving
  * exact numeric tokens via JSON.rawJSON when supported by the runtime.
  */
-export function markJsonStale(raw) {
+function markJsonStale(raw) {
   const reviver = typeof JSON.rawJSON === "function"
     ? (_key, value, context) =>
       typeof value === "number" && context?.source ? JSON.rawJSON(context.source) : value

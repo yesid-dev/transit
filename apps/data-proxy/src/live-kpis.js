@@ -1,13 +1,11 @@
-import { CORS_HEADERS, PREFLIGHT_HEADERS } from "./cors.js";
+import { noStoreHeaders, noStoreResponse, preflightResponse } from "./cors.js";
 import { cacheMatch, serveQuestion } from "./questions.js";
 
 const CADENCE_SECONDS = 30;
 const VEHICLE_FRESHNESS_LIMIT_SECONDS = 60;
-const RESPONSE_HEADERS = {
-  ...CORS_HEADERS,
+const RESPONSE_HEADERS = noStoreHeaders({
   "content-type": "application/json; charset=utf-8",
-  "cache-control": "no-store",
-};
+});
 
 function isFresh(feed, now, limits = Infinity) {
   const captured = Date.parse(feed?.captured_at);
@@ -81,9 +79,10 @@ function payload(reading, now) {
 }
 
 export async function serveLiveKpis(request, env, ctx, publicCities, defaultCity) {
-  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: PREFLIGHT_HEADERS });
-  if (!["GET", "HEAD"].includes(request.method))
-    return new Response(null, { status: 405, headers: { ...RESPONSE_HEADERS, allow: "GET, HEAD, OPTIONS" } });
+  if (request.method === "OPTIONS") return preflightResponse();
+  if (!["GET", "HEAD"].includes(request.method)) {
+    return noStoreResponse(null, { status: 405, headers: { ...RESPONSE_HEADERS, allow: "GET, HEAD, OPTIONS" } });
+  }
 
   const origin = new URL(request.url).origin;
   const cache = globalThis.caches?.default;
@@ -113,7 +112,8 @@ export async function serveLiveKpis(request, env, ctx, publicCities, defaultCity
   } catch {
     // The brand site selects its labelled demo when a lane is unavailable.
   }
-  return new Response(request.method === "HEAD" ? null : JSON.stringify(payload(reading, Date.now())), {
-    headers: RESPONSE_HEADERS,
-  });
+  return noStoreResponse(
+    request.method === "HEAD" ? null : JSON.stringify(payload(reading, Date.now())),
+    { headers: RESPONSE_HEADERS },
+  );
 }

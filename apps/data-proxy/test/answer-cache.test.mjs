@@ -4,9 +4,7 @@ import {
   CLOSED_TTL,
   createAnswerCache,
   FRESH_UNTIL_HEADER,
-  INDEX_REVISION_HEADER,
   LAST_GOOD_TTL,
-  markJsonStale,
   OPEN_TTL,
 } from "../src/answer-cache.js";
 
@@ -98,28 +96,44 @@ function createAdapters() {
   };
 }
 
-test("markJsonStale injects stale: true structurally while preserving exact integer tokens", () => {
-  const exact = '{"value":9007199254740993,"nested":{"count":42}}';
-  assert.equal(
-    markJsonStale(exact),
-    '{"stale":true,"value":9007199254740993,"nested":{"count":42}}',
-  );
-  assert.equal(markJsonStale("{}"), '{"stale":true}');
-  assert.equal(markJsonStale('{"stale":false,"ok":1}'), '{"stale":true,"ok":1}');
-  assert.equal(markJsonStale('[{"id":"on_time"}]'), '[{"id":"on_time"}]');
-  assert.throws(() => markJsonStale("not-json"), SyntaxError);
+async function readLastGoodFallback(raw) {
+  const a = createAdapters();
+  await a.kvStore.put("kv-stale", raw, { metadata: { contentType: "application/json" } });
+  return a.cache.readOrRefresh({
+    mode: "versioned",
+    edgeKey: new Request("https://data.yesid.dev/__cache/v2/stale-check"),
+    kvKey: "kv-stale",
+    reusable: false,
+    fallbackResponse: () => new Response("fallback", { status: 503 }),
+    fetch: async () => ({ ok: false, fallback: true }),
+  });
+}
+
+test("last-good JSON fallback injects stale: true structurally while preserving exact integer tokens", async () => {
+  const exact = await readLastGoodFallback('{"value":9007199254740993,"nested":{"count":42}}');
+  assert.equal(exact.ok, true);
+  assert.equal(exact.lastGood, true);
+  assert.equal(exact.body, '{"stale":true,"value":9007199254740993,"nested":{"count":42}}');
+
+  assert.equal((await readLastGoodFallback("{}")).body, '{"stale":true}');
+  assert.equal((await readLastGoodFallback('{"stale":false,"ok":1}')).body, '{"stale":true,"ok":1}');
+  assert.equal((await readLastGoodFallback('[{"id":"on_time"}]')).body, '[{"id":"on_time"}]');
+
+  const malformed = await readLastGoodFallback("not-json");
+  assert.equal(malformed.ok, false);
+  assert.equal(malformed.response.status, 503);
 });
 
-test("markJsonStale falls back cleanly when JSON.rawJSON is absent in older runtimes", () => {
+test("last-good JSON fallback works cleanly when JSON.rawJSON is absent in older runtimes", async () => {
   const original = JSON.rawJSON;
   Object.defineProperty(JSON, "rawJSON", { configurable: true, writable: true, value: undefined });
   try {
     assert.equal(
-      markJsonStale('{"value":42,"state":"measured"}'),
+      (await readLastGoodFallback('{"value":42,"state":"measured"}')).body,
       '{"stale":true,"value":42,"state":"measured"}',
     );
-    assert.equal(markJsonStale('{"stale":false,"ok":1}'), '{"stale":true,"ok":1}');
-    assert.equal(markJsonStale('[{"id":"on_time"}]'), '[{"id":"on_time"}]');
+    assert.equal((await readLastGoodFallback('{"stale":false,"ok":1}')).body, '{"stale":true,"ok":1}');
+    assert.equal((await readLastGoodFallback('[{"id":"on_time"}]')).body, '[{"id":"on_time"}]');
   } finally {
     Object.defineProperty(JSON, "rawJSON", { configurable: true, writable: true, value: original });
   }
@@ -391,7 +405,6 @@ test("swr mode deduplicates background refreshes, tracks failures as last-good, 
   assert.equal(first.lastGood, false);
   assert.equal(first.body, '{"version":1}');
   await a.flush();
-  assert.equal(a.edgeEntries.get(edgeKey.url).response.headers.get(INDEX_REVISION_HEADER), "v1");
   assert.ok(Number(a.edgeEntries.get(edgeKey.url).response.headers.get(FRESH_UNTIL_HEADER)) > a.now());
 
   // Age past freshMs: two concurrent stale reads trigger only one background refresh.

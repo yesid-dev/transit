@@ -1,5 +1,5 @@
 import { cleanDownloadStore } from "./clean-download-store.js";
-import { CORS_HEADERS, PREFLIGHT_HEADERS } from "./cors.js";
+import { exposedCorsHeaders, noStoreHeaders, noStoreJson, preflightResponse } from "./cors.js";
 import { downloadLicence, downloadReadme, renderDownloadLicence } from "./download-licences.js";
 import { serviceDate } from "./question-params.js";
 import { admit, cacheMatch, cleaningVersion, CLOSED_TTL, loadPublicCities, OPEN_TTL, serviceToday } from "./questions.js";
@@ -10,11 +10,7 @@ const TABLES = [
 ].map((table) => `${table}.parquet`);
 const SEGMENT_RUNS = "segment_runs.parquet";
 const UNMEASURED = new Set(["no_raw_captures", "no_schedule_edition", "schedule_archive_unreadable"]);
-const HEADERS = {
-  ...CORS_HEADERS,
-  "access-control-expose-headers": `${CORS_HEADERS["access-control-expose-headers"]}, Content-Disposition, Retry-After`,
-  "cache-control": "no-store",
-};
+const HEADERS = noStoreHeaders(exposedCorsHeaders("Content-Disposition", "Retry-After"));
 const ALLOW = "GET, HEAD, OPTIONS";
 
 export function isDownloadPath(path) {
@@ -22,7 +18,7 @@ export function isDownloadPath(path) {
 }
 
 function message(status, message, headers) {
-  return Response.json({ message }, { status, headers: { ...HEADERS, ...headers } });
+  return noStoreJson({ message }, { status, headers: { ...HEADERS, ...headers } });
 }
 
 function remember(cache, ctx, key, body, ttl) {
@@ -149,14 +145,12 @@ export async function serveDownload(request, env, ctx, visitorIp = request.heade
   const requestedDate = pathDate ?? param;
   if (requestedDate !== null && !Number.isFinite(serviceDate(requestedDate))) return message(404, "invalid date");
 
-  if (request.method === "OPTIONS") return new Response(null, {
-    status: 204,
-    headers: {
-      ...PREFLIGHT_HEADERS,
+  if (request.method === "OPTIONS") {
+    return preflightResponse({
       "access-control-allow-methods": name ? ALLOW : "GET, OPTIONS",
       "access-control-allow-headers": "If-None-Match, If-Range, Range",
-    },
-  });
+    });
+  }
   if (request.method !== "GET" && (request.method !== "HEAD" || !name)) {
     return message(405, "use GET", { allow: name ? ALLOW : "GET, OPTIONS" });
   }
@@ -192,7 +186,7 @@ export async function serveDownload(request, env, ctx, visitorIp = request.heade
     const licence = renderDownloadLicence(terms, provider.download_licence.source_date_required, source_date);
     const link = (filename) => `/v2/${city}/download/${date}/${filename}?version=${version}`;
     if (!name) {
-      return Response.json({
+      return noStoreJson({
         city, service_date: date, cleaning_version: version, licence, ...day,
         alerts_not_tracked: day.alerts_not_tracked ??
           (provider.inputs?.i3_alerts === false && provider.inputs?.service_alerts === false),
