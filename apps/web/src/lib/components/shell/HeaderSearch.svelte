@@ -167,6 +167,18 @@
 		await goto(href);
 		resetFocus();
 	}
+	$effect(() => {
+		const field = input;
+		if (!field || !shown || sheet) return;
+		const onWheel = (event: WheelEvent) => {
+			if (event.ctrlKey) return;
+			if (results?.scrollByDelta(event.deltaY, event.deltaMode)) {
+				event.preventDefault();
+			}
+		};
+		field.addEventListener('wheel', onWheel, { passive: false });
+		return () => field.removeEventListener('wheel', onWheel);
+	});
 </script>
 
 <svelte:window
@@ -185,6 +197,7 @@
 	onfocusout={(event) =>
 		(focused = event.relatedTarget instanceof Node && !!form?.contains(event.relatedTarget))}
 	data-slot="nav-search"
+	data-lenis-prevent={shown && !sheet ? '' : undefined}
 >
 	<SearchIcon class="nav-search-icon" size={14} strokeWidth={1.8} aria-hidden="true" />
 	<input
@@ -208,7 +221,7 @@
 	/>
 	<!-- The header and the phone sheet both hold a search; only the one in use speaks. -->
 	<p class="sr-only" role="status">{focused ? announcement : ''}</p>
-	<div class="nav-search-panel" data-slot="nav-search-panel">
+	<div class="nav-search-panel" data-slot="nav-search-panel" data-lenis-prevent>
 		{#if shown}
 			<div class="nav-search-results">
 				<SearchResultsList

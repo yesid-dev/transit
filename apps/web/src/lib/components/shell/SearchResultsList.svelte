@@ -60,6 +60,7 @@
 		onchoose,
 	}: Props = $props();
 	let box = $state<HTMLElement>();
+	let scroller = $state<HTMLElement>();
 
 	const copy = $derived(headerSearchCopy[locale]);
 	const queryState = $derived(searchQueryState(query));
@@ -148,6 +149,25 @@
 		const option = active ? box?.ownerDocument.getElementById(active) : null;
 		option?.click();
 		return option != null;
+	}
+
+	const WHEEL_LINE_PX = 16;
+	const DOM_DELTA_LINE = 1;
+	const DOM_DELTA_PAGE = 2;
+
+	/** Scrolls the results list by a wheel delta; returns true when the list overflows. */
+	export function scrollByDelta(deltaY: number, deltaMode = 0): boolean {
+		if (!scroller || deltaY === 0) return false;
+		const max = scroller.scrollHeight - scroller.clientHeight;
+		if (max <= 0) return false;
+		const step =
+			deltaMode === DOM_DELTA_LINE
+				? deltaY * WHEEL_LINE_PX
+				: deltaMode === DOM_DELTA_PAGE
+					? deltaY * scroller.clientHeight
+					: deltaY;
+		scroller.scrollTop = Math.min(max, Math.max(0, scroller.scrollTop + step));
+		return true;
 	}
 
 	function chose(event: MouseEvent, href: string, hit?: SearchHit): void {
@@ -253,7 +273,11 @@
 		</div>
 	{:else if !page && (groups.length || unmatched || address)}
 		<div bind:this={box} {id} role="listbox" aria-label={label} class="search-list-box">
-			<div class="search-list-scroll">
+			<div
+				bind:this={scroller}
+				class="search-list-scroll"
+				data-lenis-prevent={!page ? '' : undefined}
+			>
 				<!-- Above any address rows, so rows already shown never move when addresses arrive. -->
 				{#if unmatched && hrefs.lines && hrefs.stops}
 					{@render option(`${id}-lines`, hrefs.lines, copy.browseLines)}
@@ -336,6 +360,7 @@
 		gap: 0.25rem;
 		min-height: 0;
 		overflow-y: auto;
+		overscroll-behavior: contain;
 	}
 	.search-list-heading {
 		padding: 0.375rem 0.5rem 0.125rem;

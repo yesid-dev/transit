@@ -291,3 +291,69 @@ for (const locale of PUBLISHED_LOCALES) {
 		}
 	});
 }
+
+test('desktop header search scrolls its results list on mouse wheel over the list and input with Lenis active', async ({
+	page,
+}, { project }) => {
+	test.skip(project.name !== 'desktop', 'the header search box shows from 1280px');
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await page.route('**/api/search-index**', (route) =>
+		route.fulfill({
+			json: {
+				schedule: {
+					date: '2026-11-21',
+					routes: Array.from({ length: 6 }, (_, i) => ({
+						id: `10${i}`,
+						short: `10${i}`,
+						long: `Station Promenade-des-Arts / Boulevard Saint-Laurent Express Northbound Corridor ${i + 1}`,
+						type: 3,
+					})),
+					stops: Array.from({ length: 12 }, (_, i) => ({
+						id: `st-${i}`,
+						code: String(51000 + i),
+						lat: 45.5,
+						lon: -73.6,
+						name: `Station Université-de-Montréal (Édouard-Montpetit / Louis-Colin, côté nord-est) Quai ${i + 1}`,
+						routes: ['100'],
+					})),
+				},
+				vehicles: [],
+				vehicle_state: 'ready',
+			},
+		}),
+	);
+
+	await page.goto(localizeHref('/', 'en', 'stm'));
+	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+	await expect(page.locator('html')).toHaveClass(/\blenis\b/);
+
+	const pageScrollable = await page.evaluate(
+		() => document.documentElement.scrollHeight > window.innerHeight,
+	);
+	expect(pageScrollable).toBe(true);
+
+	const input = page.getByRole('combobox', { name: navPillCopy.en.searchAria.all });
+	const scroller = page.locator('[data-slot="nav-search-panel"] .search-list-scroll');
+	await expect(async () => {
+		await input.fill('st');
+		await expect(scroller).toBeVisible({ timeout: 1_000 });
+	}).toPass();
+
+	const overflow = await scroller.evaluate((el) => el.scrollHeight - el.clientHeight);
+	expect(overflow).toBeGreaterThan(240);
+
+	// Wheel over the results list scrolls the list and keeps the page still.
+	const listBox = (await scroller.boundingBox())!;
+	await page.mouse.move(listBox.x + listBox.width / 2, listBox.y + listBox.height / 2);
+	await page.mouse.wheel(0, 240);
+	await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+	const afterListWheel = await scroller.evaluate((el) => el.scrollTop);
+	expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+	// Wheel over the search input itself scrolls the results list further without scrolling the page.
+	const inputBox = (await input.boundingBox())!;
+	await page.mouse.move(inputBox.x + inputBox.width / 2, inputBox.y + inputBox.height / 2);
+	await page.mouse.wheel(0, 240);
+	await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(afterListWheel);
+	expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});

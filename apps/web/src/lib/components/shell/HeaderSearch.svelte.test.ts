@@ -352,3 +352,111 @@ it.each([
 		}
 	},
 );
+
+it('marks the open desktop search popover with data-lenis-prevent and clears it when closed or in sheet mode', async () => {
+	const view = show('van');
+	const form = view.getByRole('search');
+	const panel = view.container.querySelector('[data-slot="nav-search-panel"]');
+	const scroller = view.container.querySelector('.search-list-scroll');
+
+	expect(form).toHaveAttribute('data-lenis-prevent', '');
+	expect(panel).toHaveAttribute('data-lenis-prevent', '');
+	expect(scroller).toHaveAttribute('data-lenis-prevent', '');
+
+	await fireEvent.keyDown(view.input, { key: 'Escape' });
+	expect(form).not.toHaveAttribute('data-lenis-prevent');
+
+	view.unmount();
+
+	const sheetList = searchTransit({ query: 'van' }, { routes, stops, vehicles: [] });
+	const sheetView = render(HeaderSearch, {
+		props: {
+			locale: 'en',
+			providerId: 'stm',
+			url: new URL('https://transit.local/'),
+			list: sheetList,
+			query: 'van',
+			sheet: { dismiss: vi.fn(), follow: vi.fn() },
+		},
+	});
+	expect(sheetView.getByRole('search')).not.toHaveAttribute('data-lenis-prevent');
+});
+
+it('forwards wheel scrolling from the desktop search input into the overflowing results list', () => {
+	const view = show('van');
+	const scroller = view.container.querySelector<HTMLElement>('.search-list-scroll')!;
+	Object.defineProperties(scroller, {
+		scrollHeight: { value: 600, configurable: true },
+		clientHeight: { value: 200, configurable: true },
+	});
+	scroller.scrollTop = 0;
+
+	const pixelWheel = new WheelEvent('wheel', {
+		deltaY: 120,
+		deltaMode: 0,
+		cancelable: true,
+		bubbles: true,
+	});
+	view.input.dispatchEvent(pixelWheel);
+	expect(pixelWheel.defaultPrevented).toBe(true);
+	expect(scroller.scrollTop).toBe(120);
+
+	const lineWheel = new WheelEvent('wheel', {
+		deltaY: 3,
+		deltaMode: 1,
+		cancelable: true,
+		bubbles: true,
+	});
+	view.input.dispatchEvent(lineWheel);
+	expect(lineWheel.defaultPrevented).toBe(true);
+	expect(scroller.scrollTop).toBe(168);
+
+	const pageWheel = new WheelEvent('wheel', {
+		deltaY: 1,
+		deltaMode: 2,
+		cancelable: true,
+		bubbles: true,
+	});
+	view.input.dispatchEvent(pageWheel);
+	expect(pageWheel.defaultPrevented).toBe(true);
+	expect(scroller.scrollTop).toBe(368);
+
+	// Clamps to bounds and still prevents chaining to the page behind it.
+	const pastEnd = new WheelEvent('wheel', {
+		deltaY: 200,
+		deltaMode: 0,
+		cancelable: true,
+		bubbles: true,
+	});
+	view.input.dispatchEvent(pastEnd);
+	expect(pastEnd.defaultPrevented).toBe(true);
+	expect(scroller.scrollTop).toBe(400);
+
+	// Pinch-zoom wheel events (ctrlKey) are left alone.
+	// happy-dom's WheelEvent extends UIEvent rather than MouseEvent, so set ctrlKey explicitly.
+	const zoomWheel = new WheelEvent('wheel', {
+		deltaY: -40,
+		deltaMode: 0,
+		ctrlKey: true,
+		cancelable: true,
+		bubbles: true,
+	});
+	Object.defineProperty(zoomWheel, 'ctrlKey', { value: true });
+	view.input.dispatchEvent(zoomWheel);
+	expect(zoomWheel.defaultPrevented).toBe(false);
+	expect(scroller.scrollTop).toBe(400);
+
+	// Non-overflowing lists do not capture wheel events on the input.
+	Object.defineProperties(scroller, {
+		scrollHeight: { value: 200, configurable: true },
+		clientHeight: { value: 200, configurable: true },
+	});
+	const noOverflow = new WheelEvent('wheel', {
+		deltaY: 80,
+		deltaMode: 0,
+		cancelable: true,
+		bubbles: true,
+	});
+	view.input.dispatchEvent(noOverflow);
+	expect(noOverflow.defaultPrevented).toBe(false);
+});
