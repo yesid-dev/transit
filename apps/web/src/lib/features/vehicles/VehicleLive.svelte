@@ -459,31 +459,37 @@
 										closeLabel={t('Close', 'Fermer')}
 										class="max-h-[90dvh] overflow-y-auto overscroll-contain"
 									>
-										<Sheet.Title>{t(`Trip ${running.trip}`, `Trajet ${running.trip}`)}</Sheet.Title>
-										{#if live.trips}
-											<LiveTripPredictions
-												inSheet
-												id={running.trip}
-												report={live.trips}
-												{locale}
-												provider={city}
-												{timeZone}
-												{stopNames}
-												current={live.familyStates.trips.health.state === 'live'}
-												absenceReason={liveAbsenceReason('trip-delay', {
-													familyStates: live.familyStates,
-												})}
-											/>
-										{:else}
-											<p role="status">
-												{live.familyStates.trips.phase === 'failed'
-													? t(
-															'Predictions are temporarily unavailable.',
-															'Les prévisions sont temporairement indisponibles.',
-														)
-													: t('Loading predictions…', 'Chargement des prévisions…')}
-											</p>
-										{/if}
+										<Sheet.Header>
+											<Sheet.Title
+												>{t(`Trip ${running.trip}`, `Trajet ${running.trip}`)}</Sheet.Title
+											>
+										</Sheet.Header>
+										<Sheet.Body class="pb-4">
+											{#if live.trips}
+												<LiveTripPredictions
+													inSheet
+													id={running.trip}
+													report={live.trips}
+													{locale}
+													provider={city}
+													{timeZone}
+													{stopNames}
+													current={live.familyStates.trips.health.state === 'live'}
+													absenceReason={liveAbsenceReason('trip-delay', {
+														familyStates: live.familyStates,
+													})}
+												/>
+											{:else}
+												<p role="status">
+													{live.familyStates.trips.phase === 'failed'
+														? t(
+																'Predictions are temporarily unavailable.',
+																'Les prévisions sont temporairement indisponibles.',
+															)
+														: t('Loading predictions…', 'Chargement des prévisions…')}
+												</p>
+											{/if}
+										</Sheet.Body>
 									</Sheet.Content>
 								</Sheet.Root>
 							{/if}

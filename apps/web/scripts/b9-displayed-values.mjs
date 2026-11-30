@@ -612,6 +612,7 @@ async function verifyNetwork(page, cell, fixture, replay, errors, html) {
 		}
 	}
 	await verifyAccessibility(page, cell);
+	const hydrated = normalizeObservation(await main.innerText());
 	await page.setViewportSize({ width: 320, height: 900 });
 	invariant(
 		await main.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
@@ -644,7 +645,7 @@ async function verifyNetwork(page, cell, fixture, replay, errors, html) {
 		cell: label,
 		actual,
 		ssr: ssrText(html),
-		hydrated: normalizeObservation(await main.innerText()),
+		hydrated,
 		ledger: data.map(({ lane, path, status }) => `${lane}|${normalizePath(path)}|${status}`).sort(),
 	};
 }
