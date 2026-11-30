@@ -1,0 +1,134 @@
+<script lang="ts">
+	import { ChevronToggle } from '@yesid/ui/brand';
+	import { Button } from '@yesid/ui/button';
+	import * as Collapsible from '@yesid/ui/collapsible';
+	import type { Locale } from '#lib/i18n/index.ts';
+	import { agencyName, alertsNotPublished } from '#lib/site/presenter.ts';
+	import type { RouteIndexEntry, SlimStopEntry } from '#lib/v1/index.ts';
+	import type { PublicCity } from '#lib/v1/schemas/providers.ts';
+	import type { mapCopy } from './map.copy';
+	import type { MapFilterController } from './mapFilterController.svelte';
+	import MapFilters from './MapFilters.svelte';
+	import MapLinePicker from './MapLinePicker.svelte';
+	import MapMotionControl from './MapMotionControl.svelte';
+	import MapReadingFields from './MapReadingFields.svelte';
+
+	interface Props {
+		filters: MapFilterController;
+		open?: boolean;
+		locale: Locale;
+		copy: ReturnType<typeof mapCopy>;
+		occupancyAvailable: boolean;
+		v1Provider: PublicCity | null | undefined;
+		readingProvider: PublicCity | null | undefined;
+		providerName: string;
+		routesIndex: readonly RouteIndexEntry[];
+		stops: readonly SlimStopEntry[];
+		onLocateMe: () => void;
+		onOpenAddress: () => void;
+	}
+
+	let {
+		filters,
+		open = $bindable(false),
+		locale,
+		copy,
+		occupancyAvailable,
+		v1Provider,
+		readingProvider,
+		providerName,
+		routesIndex,
+		stops,
+		onLocateMe,
+		onOpenAddress,
+	}: Props = $props();
+
+	const tr = (en: string, fr: string) => (locale === 'fr' ? fr : en);
+</script>
+
+{#snippet readingFilterHeader()}
+	<div class="grid min-w-0 grid-cols-1 gap-2">
+		<div class="grid gap-1" data-map-reading-line-picker>
+			<span class="text-sm font-medium" aria-hidden="true">{tr('Line', 'Ligne')}</span>
+			<MapLinePicker
+				routes={filters.availableLineOptions}
+				{locale}
+				label={tr('Add a line filter', 'Ajouter une ligne au filtre')}
+				placeholder={tr('Add a line', 'Ajouter')}
+				additive
+				onchange={(value) => {
+					if (value) filters.addReadingLine(value);
+				}}
+			/>
+		</div>
+		<MapReadingFields
+			store={filters.store}
+			routes={routesIndex}
+			provider={readingProvider}
+			direction={filters.isRecordLayer && filters.recordDirection === '0'
+				? 0
+				: filters.isRecordLayer && filters.recordDirection === '1'
+					? 1
+					: undefined}
+			directions={filters.readingDirections}
+			hasOneLine={filters.readingLineIds.length === 1}
+			onDirection={filters.changeReadingDirection}
+			{locale}
+		/>
+		{#if !filters.isRecordLayer}<MapMotionControl {locale} {copy} />{/if}
+	</div>
+{/snippet}
+
+<div class="contents" data-map-controls data-ripple-exempt>
+	{#if !filters.isRecordLayer}
+		<div class="grid w-full grid-cols-2 gap-2">
+			<Button variant="outline" size="sm" class="min-h-11 px-2" wrap onclick={onLocateMe}
+				>{copy.nearMe}</Button
+			>
+			<Button variant="outline" size="sm" class="min-h-11 px-2" wrap onclick={onOpenAddress}>
+				{tr('Near an address', 'Près d’une adresse')}
+			</Button>
+		</div>
+	{/if}
+	<Collapsible.Root bind:open class="w-full" data-map-filter-disclosure>
+		<Collapsible.Trigger>
+			{#snippet child({ props })}
+				<Button
+					{...props}
+					variant="ghost"
+					size="sm"
+					class="min-h-11 w-full justify-between"
+					data-map-filter-trigger
+					wrap
+				>
+					{tr('Map filters', 'Filtres de la carte')}
+					<ChevronToggle {open} size="sm" />
+				</Button>
+			{/snippet}
+		</Collapsible.Trigger>
+		<Collapsible.Content>
+			<MapFilters
+				{occupancyAvailable}
+				store={filters.store}
+				alertsAvailable={filters.alertsAvailable}
+				officialAlertsUrl={v1Provider?.alert_links[locale]}
+				alertsUnavailableReason={v1Provider && !filters.alertsAvailable
+					? `${tr('No notices to filter:', 'Aucun avis à filtrer\u00a0:')} ${alertsNotPublished(agencyName(providerName, v1Provider), locale, Boolean(v1Provider?.alert_links[locale]))}`
+					: undefined}
+				{locale}
+				routes={routesIndex}
+				{stops}
+				record={filters.isRecordLayer}
+				focusedLine={filters.focusedReadingLine}
+				onremoveline={filters.removeReadingLine}
+				onclear={filters.clearReadingFilters}
+				header={readingFilterHeader}
+			/>
+			{#if !filters.isRecordLayer && filters.legendDetails.note}<p
+					class="text-sm text-muted-foreground"
+				>
+					{filters.legendDetails.note}
+				</p>{/if}
+		</Collapsible.Content>
+	</Collapsible.Root>
+</div>
