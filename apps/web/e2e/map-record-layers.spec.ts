@@ -122,12 +122,20 @@ function recordMarks(page: Page): Promise<{ id: string; step: number }[]> {
 	});
 }
 
+function recordCameraZoom(page: Page): Promise<number | null> {
+	return page.locator('[data-map-runtime]').evaluate((root) => {
+		const inspect = Reflect.get(root, Symbol.for('transit.map.renderReceipt'));
+		return typeof inspect === 'function' ? (inspect(true)?.camera?.zoom ?? null) : null;
+	});
+}
+
 const period = 'frameMode=record&recordFrom=2026-11-18&recordTo=2026-11-21';
 
 test('renders all Waits marks at far overview zoom without capping and keeps the full list across zoom changes', async ({
 	page,
 }) => {
-	await page.setViewportSize({ width: 1440, height: 900 });
+	// Phone viewport keeps STM minZoom below 9 so mapview zoom 9.2 is genuinely honored.
+	await page.setViewportSize({ width: 390, height: 844 });
 	const stops = Array.from({ length: 303 }, (_, index) => ({
 		id: `wait-${index}`,
 		name: `Stop ${index}`,
@@ -153,27 +161,36 @@ test('renders all Waits marks at far overview zoom without capping and keeps the
 			},
 		}),
 	);
-	await page.goto(`/map?provider=stm&${period}&mapLayer=waits&mapview=-73.59,45.53,9.5,0,0`);
-	await openMapControls(page);
+	await page.goto(`/map?provider=stm&${period}&mapLayer=waits&mapview=-73.59,45.53,9.2,0,0`);
+	await openMapInView(page);
 
 	const list = page.getByRole('region', { name: 'Extra wait in view' });
 	const markIds = async () => new Set((await recordMarks(page)).map(({ id }) => id));
-	const expectAllVisible = async () => {
-		await expect(page.locator('[data-record-cap-note]')).toHaveCount(0);
-		await expect(page.locator('[data-record-cap-legend-note]')).toHaveCount(0);
+	const expectAllVisible = async (expectSub10: boolean) => {
+		if (expectSub10) {
+			await expect
+				.poll(async () => (await recordCameraZoom(page)) ?? Number.POSITIVE_INFINITY)
+				.toBeLessThanOrEqual(9.5);
+		}
 		await expect.poll(async () => (await markIds()).size).toBe(303);
 		expect(await markIds()).toContain('["24",0,"wait-301"]');
 		expect(await markIds()).toContain('["24",0,"wait-1"]');
 		expect(await markIds()).toContain('["24",0,"wait-302"]');
+		await expect(page.locator('[data-record-cap-note]')).toHaveCount(0);
+		await expect(page.locator('[data-record-cap-legend-note]')).toHaveCount(0);
 		await expect(list.getByText('303', { exact: true })).toBeVisible();
 	};
-	await expectAllVisible();
+	await expectAllVisible(true);
 
+	await closeMapInView(page);
 	await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
-	await expectAllVisible();
+	await openMapInView(page);
+	await expectAllVisible(false);
 
+	await closeMapInView(page);
 	await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
-	await expectAllVisible();
+	await openMapInView(page);
+	await expectAllVisible(true);
 });
 
 for (const provider of providers) {

@@ -4,6 +4,7 @@ import { corridorProfiles, pointColumns, speedExtrusionHeight } from './recordEx
 import { indexCorridorPaths } from './corridorMap';
 import { recordCorridors, type RecordMark } from './recordMap';
 import {
+	attachCorridorMesh,
 	buildCorridorMesh,
 	CORRIDOR_MESH_VERTEX_SOURCE,
 	pickCorridorAt,
@@ -322,6 +323,9 @@ it('expands 3D corridor ribbons to screen-space minimum width at far zooms and s
 	expect(CORRIDOR_MESH_VERTEX_SOURCE).toContain(
 		'float halfWidth = max(lateralPhys.z, minHalfWidths[stepIndex]);',
 	);
+	expect(CORRIDOR_MESH_VERTEX_SOURCE).toContain('uniform float worldScale;');
+	expect(CORRIDOR_MESH_VERTEX_SOURCE).toContain('surface = world * worldScale;');
+	expect(CORRIDOR_MESH_VERTEX_SOURCE).toContain('vec4 clip = matrix * vec4(world, 1.0);');
 	expect([0, 1, 2, 3, 4].map((step) => recordCorridorMinHalfWidthPixels(step))).toEqual([
 		1.25, 1.5, 1.875, 2.25, 2.75,
 	]);
@@ -337,6 +341,77 @@ it('expands 3D corridor ribbons to screen-space minimum width at far zooms and s
 	// Sorted ascending by severity step so the worst corridor renders on top.
 	expect(mesh.ordered.map(({ id }) => id)).toEqual(['ab', 'cd']);
 	expect(mesh.ranges.map(({ id }) => id)).toEqual(['ab', 'cd']);
+
+	// Verify attachCorridorMesh uploads worldScale = 512 * 2 ** zoom so dFdx/dFdy stays in CSS-pixel units.
+	let addedLayer:
+		| {
+				onAdd?: (map: unknown, gl: WebGL2RenderingContext) => void;
+				render?: (
+					gl: WebGL2RenderingContext,
+					args: { defaultProjectionData: { mainMatrix: Float32Array } },
+				) => void;
+		  }
+		| undefined;
+	const stubMap = {
+		isStyleLoaded: () => true,
+		getLayer: () => undefined,
+		addLayer: (layer: typeof addedLayer) => {
+			addedLayer = layer;
+		},
+		removeLayer: vi.fn(),
+		getZoom: () => 14,
+		getPitch: () => 50,
+		getPixelRatio: () => 2,
+		on: vi.fn(),
+		off: vi.fn(),
+	};
+	const uniform1f = vi.fn();
+	const gl = {
+		VERTEX_SHADER: 1,
+		FRAGMENT_SHADER: 2,
+		LINK_STATUS: 3,
+		ARRAY_BUFFER: 4,
+		ELEMENT_ARRAY_BUFFER: 5,
+		STATIC_DRAW: 6,
+		FLOAT: 7,
+		CULL_FACE: 8,
+		LEQUAL: 9,
+		TRIANGLES: 10,
+		UNSIGNED_INT: 11,
+		drawingBufferWidth: 1600,
+		drawingBufferHeight: 1200,
+		createProgram: () => ({}),
+		createShader: () => ({}),
+		shaderSource: vi.fn(),
+		compileShader: vi.fn(),
+		attachShader: vi.fn(),
+		deleteShader: vi.fn(),
+		linkProgram: vi.fn(),
+		getProgramParameter: () => true,
+		deleteProgram: vi.fn(),
+		createVertexArray: () => ({}),
+		deleteVertexArray: vi.fn(),
+		bindVertexArray: vi.fn(),
+		createBuffer: () => ({}),
+		deleteBuffer: vi.fn(),
+		bindBuffer: vi.fn(),
+		bufferData: vi.fn(),
+		enableVertexAttribArray: vi.fn(),
+		vertexAttribPointer: vi.fn(),
+		getUniformLocation: (_program: unknown, name: string) => name,
+		useProgram: vi.fn(),
+		uniformMatrix4fv: vi.fn(),
+		uniform1f,
+		uniform1fv: vi.fn(),
+		disable: vi.fn(),
+		depthFunc: vi.fn(),
+		drawElements: vi.fn(),
+	} as unknown as WebGL2RenderingContext;
+	const detach = attachCorridorMesh(stubMap as never, profiles, colours);
+	addedLayer!.onAdd!(stubMap, gl);
+	addedLayer!.render!(gl, { defaultProjectionData: { mainMatrix: new Float32Array(16) } });
+	expect(uniform1f).toHaveBeenCalledWith('worldScale', 512 * 2 ** 14);
+	detach();
 
 	// At far zoom 8, physical 5.5 m half-width is ~0.026 CSS px (sub-pixel),
 	// yet screen-space minHalfWidths keeps the corridor pickable 2 px off centerline.

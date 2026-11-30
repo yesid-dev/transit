@@ -235,7 +235,8 @@ test('renders all >300 Traffic delay stretches at far overview zoom in both 2D a
 	page,
 }) => {
 	await page.emulateMedia({ reducedMotion: 'reduce' });
-	await page.setViewportSize({ width: 1440, height: 900 });
+	// Phone viewport keeps STM minZoom below 9 so mapview zoom 9.2 is genuinely honored.
+	await page.setViewportSize({ width: 390, height: 844 });
 	const count = 306;
 	const stops = Array.from({ length: count + 1 }, (_, i) => ({
 		id: `F-${i}`,
@@ -288,19 +289,26 @@ test('renders all >300 Traffic delay stretches at far overview zoom in both 2D a
 	const params = new URLSearchParams(recordMapPeriod);
 	params.set('provider', 'stm');
 	params.set('mapLayer', 'clear-run');
-	params.set('mapview', '-73.59,45.51,9,0,0');
+	params.set('mapview', '-73.59,45.51,9.2,0,0');
 	await page.goto(`/map?${params}`);
 	await openMapControls(page);
 
-	// At far zoom 9 in 2D: all 306 measured stretches render (beyond the former 300 cap).
+	// At genuine sub-10 far zoom (~9.2) in 2D: all 306 measured stretches render (beyond the former 300 cap).
 	await expect(page.locator('[data-record-cap-note]')).toHaveCount(0);
+	await expect
+		.poll(async () => (await readRecordRender(page))?.camera.zoom ?? Number.POSITIVE_INFINITY)
+		.toBeLessThanOrEqual(9.5);
 	await expect
 		.poll(async () => (await readRecordRender(page))?.flatMeasuredLines ?? 0)
 		.toBeGreaterThan(300);
 
-	// Toggle 3D at far zoom 9: all 306 corridor profiles render in 3D with zero duplicate 2D lines.
+	// Toggle 3D at far zoom ~9.2: all 306 corridor profiles render in 3D with zero duplicate 2D lines.
 	await page.getByRole('switch', { name: '3D view' }).click();
+	await closeMapControls(page);
 	await expect.poll(async () => (await readRecordRender(page))?.pitch).toBe(50);
+	await expect
+		.poll(async () => (await readRecordRender(page))?.camera.zoom ?? Number.POSITIVE_INFINITY)
+		.toBeLessThanOrEqual(9.5);
 	await expect.poll(async () => (await readRecordRender(page))?.flatMeasuredLines).toBe(0);
 	await expect
 		.poll(async () => (await readRecordRender(page))?.raisedCorridors.length ?? 0)

@@ -19,6 +19,7 @@ export const CORRIDOR_MESH_VERTEX_SOURCE = `#version 300 es
 	layout(location = 3) in vec2 meta;
 	uniform mat4 matrix;
 	uniform float heightScale;
+	uniform float worldScale;
 	uniform float minHalfWidths[5];
 	out vec3 surface;
 	out vec3 pigment;
@@ -26,9 +27,10 @@ export const CORRIDOR_MESH_VERTEX_SOURCE = `#version 300 es
 		int stepIndex = clamp(int(meta.x + 0.5), 0, 4);
 		float halfWidth = max(lateralPhys.z, minHalfWidths[stepIndex]);
 		vec2 xy = centerZ.xy + lateralPhys.xy * halfWidth;
-		surface = vec3(xy, centerZ.z * heightScale);
+		vec3 world = vec3(xy, centerZ.z * heightScale);
+		surface = world * worldScale;
 		pigment = colour;
-		vec4 clip = matrix * vec4(surface, 1.0);
+		vec4 clip = matrix * vec4(world, 1.0);
 		clip.z -= meta.y * 0.0001 * clip.w;
 		gl_Position = clip;
 	}`;
@@ -51,6 +53,7 @@ interface DrawData {
 	buffers: WebGLBuffer[];
 	matrix: WebGLUniformLocation | null;
 	heightScale: WebGLUniformLocation | null;
+	worldScale: WebGLUniformLocation | null;
 	minHalfWidths: WebGLUniformLocation | null;
 }
 
@@ -435,6 +438,7 @@ export function attachCorridorMesh(
 				buffers: [vertex, element],
 				matrix: gl.getUniformLocation(program, 'matrix'),
 				heightScale: gl.getUniformLocation(program, 'heightScale'),
+				worldScale: gl.getUniformLocation(program, 'worldScale'),
 				minHalfWidths: gl.getUniformLocation(program, 'minHalfWidths'),
 			};
 		},
@@ -462,6 +466,7 @@ export function attachCorridorMesh(
 			gl.bindVertexArray(gpu.vao);
 			gl.uniformMatrix4fv(gpu.matrix, false, matrix);
 			gl.uniform1f(gpu.heightScale, heightScale);
+			gl.uniform1f(gpu.worldScale, worldScale);
 			gl.uniform1fv(gpu.minHalfWidths, minHalfWidths);
 			gl.disable(gl.CULL_FACE);
 			gl.depthFunc(gl.LEQUAL);
