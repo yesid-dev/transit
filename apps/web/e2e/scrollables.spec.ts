@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type CDPSession, type Locator, type Page } from '@playwright/test';
 import { localizeHref } from '../src/lib/i18n/routing';
 import { navPillCopy } from '../src/lib/i18n/messages';
 
@@ -34,6 +34,54 @@ async function wheelOver(
 	expect(box).not.toBeNull();
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 	await page.mouse.wheel(deltaX, deltaY);
+}
+
+async function touchSwipe(
+	cdp: CDPSession,
+	target: Locator,
+	{ deltaX = 0, deltaY = 0, steps = 8 }: { deltaX?: number; deltaY?: number; steps?: number },
+): Promise<void> {
+	const box = (await target.boundingBox())!;
+	expect(box).not.toBeNull();
+	const startX =
+		box.x + (deltaX < 0 ? box.width * 0.75 : deltaX > 0 ? box.width * 0.25 : box.width * 0.5);
+	const startY =
+		box.y + (deltaY < 0 ? box.height * 0.75 : deltaY > 0 ? box.height * 0.25 : box.height * 0.5);
+	await cdp.send('Input.dispatchTouchEvent', {
+		type: 'touchStart',
+		touchPoints: [{ x: Math.round(startX), y: Math.round(startY), id: 1 }],
+	});
+	for (let step = 1; step <= steps; step++) {
+		const ratio = step / steps;
+		await cdp.send('Input.dispatchTouchEvent', {
+			type: 'touchMove',
+			touchPoints: [
+				{
+					x: Math.round(startX + deltaX * ratio),
+					y: Math.round(startY + deltaY * ratio),
+					id: 1,
+				},
+			],
+		});
+	}
+	await cdp.send('Input.dispatchTouchEvent', {
+		type: 'touchEnd',
+		touchPoints: [],
+	});
+}
+
+async function waitForAnimations(target: Locator): Promise<void> {
+	await target.evaluate((el) =>
+		Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+	);
+}
+
+async function expectOverscrollYContained(target: Locator): Promise<void> {
+	const result = await target.evaluate((el) => ({
+		supported: CSS.supports('overscroll-behavior-y', 'contain'),
+		value: getComputedStyle(el).overscrollBehaviorY,
+	}));
+	if (result.supported) expect(result.value).toBe('contain');
 }
 
 test.describe('native scrollables on desktop', () => {
@@ -120,7 +168,7 @@ test.describe('native scrollables on desktop', () => {
 	test('sticky rail, horizontal hour grid, and centered dialog scroll natively on desktop', async ({
 		page,
 	}) => {
-		await page.setViewportSize({ width: 1280, height: 500 });
+		await page.setViewportSize({ width: 1024, height: 500 });
 		await page.goto(
 			'/network?provider=stm&frameMode=record&recordFrom=2026-11-20&recordTo=2026-11-22',
 		);
@@ -138,18 +186,16 @@ test.describe('native scrollables on desktop', () => {
 		await wheelOver(page, rail, 0, 180);
 		await expect.poll(() => rail.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
 
-		// Horizontal hour grid scrolls sideways on horizontal wheel.
+		// Horizontal hour grid overflows at 1024px and scrolls sideways on horizontal wheel.
 		const hourGridScroll = page.locator('#hours [data-slot="hour-grid"] .scroll');
 		await hourGridScroll.scrollIntoViewIfNeeded();
 		await expect(hourGridScroll).toBeVisible();
-		const horizontalOverflow = await hourGridScroll.evaluate(
-			(el) => el.scrollWidth - el.clientWidth,
-		);
-		if (horizontalOverflow > 10) {
-			const beforeLeft = await hourGridScroll.evaluate((el) => el.scrollLeft);
-			await wheelOver(page, hourGridScroll, 180, 0);
-			await expect.poll(() => hourGridScroll.evaluate((el) => el.scrollLeft)).not.toBe(beforeLeft);
-		}
+		await expect
+			.poll(() => hourGridScroll.evaluate((el) => el.scrollWidth - el.clientWidth))
+			.toBeGreaterThan(10);
+		const beforeLeft = await hourGridScroll.evaluate((el) => el.scrollLeft);
+		await wheelOver(page, hourGridScroll, beforeLeft > 0 ? -180 : 180, 0);
+		await expect.poll(() => hourGridScroll.evaluate((el) => el.scrollLeft)).not.toBe(beforeLeft);
 
 		// Centered Cite sheet dialog body scrolls vertically while background page stays fixed.
 		await page.setViewportSize({ width: 1280, height: 260 });
@@ -172,68 +218,117 @@ test.describe('native scrollables on desktop', () => {
 });
 
 test.describe('native scrollables on mobile', () => {
-	test.beforeEach(async ({ page }, { project }) => {
-		test.skip(project.name !== 'phone', 'mobile scrollable checks run on the phone project');
+	test.beforeEach(async ({ page, browserName }, { project }) => {
+		test.skip(
+			project.name !== 'phone' || browserName !== 'chromium',
+			'mobile touch drag checks run on Chromium phone',
+		);
 		await page.emulateMedia({ reducedMotion: 'no-preference' });
 		await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
 	});
 
-	test('mobile search sheet, horizontal hour grid, and date-range sheet scroll cleanly', async ({
+	test('mobile search sheet, horizontal hour grid, and date-range sheet scroll cleanly on touch drag', async ({
 		page,
 	}) => {
-		await page.route('**/api/search-index**', (route) =>
-			route.fulfill({ json: SEARCH_INDEX_FIXTURE }),
-		);
-		await page.goto(
-			'/network?provider=stm&frameMode=record&recordFrom=2026-11-20&recordTo=2026-11-22',
-		);
-		await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
-		await expect(page.locator('html')).not.toHaveClass(/\blenis\b/);
+		const cdp = await page.context().newCDPSession(page);
+		try {
+			await page.route('**/api/search-index**', (route) =>
+				route.fulfill({ json: SEARCH_INDEX_FIXTURE }),
+			);
+			await page.goto(
+				'/network?provider=stm&frameMode=record&recordFrom=2026-11-20&recordTo=2026-11-22',
+			);
+			await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+			await expect(page.locator('html')).not.toHaveClass(/\blenis\b/);
 
-		// Horizontal hour grid overflows and scrolls sideways on narrow phone viewports.
-		const hourGridScroll = page.locator('#hours [data-slot="hour-grid"] .scroll');
-		await hourGridScroll.scrollIntoViewIfNeeded();
-		await expect(hourGridScroll).toBeVisible();
-		await expect
-			.poll(() => hourGridScroll.evaluate((el) => el.scrollWidth - el.clientWidth))
-			.toBeGreaterThan(20);
-		const initialLeft = await hourGridScroll.evaluate((el) => el.scrollLeft);
-		await wheelOver(page, hourGridScroll, initialLeft > 0 ? -120 : 120, 0);
-		await expect.poll(() => hourGridScroll.evaluate((el) => el.scrollLeft)).not.toBe(initialLeft);
+			// Horizontal hour grid overflows and scrolls sideways on touch swipe.
+			const hourGridScroll = page.locator('#hours [data-slot="hour-grid"] .scroll');
+			await hourGridScroll.scrollIntoViewIfNeeded();
+			await expect(hourGridScroll).toBeVisible();
+			await expect
+				.poll(() => hourGridScroll.evaluate((el) => el.scrollWidth - el.clientWidth))
+				.toBeGreaterThan(20);
+			const initialLeft = await hourGridScroll.evaluate((el) => el.scrollLeft);
+			await touchSwipe(cdp, hourGridScroll, { deltaX: initialLeft > 0 ? 160 : -160 });
+			await expect.poll(() => hourGridScroll.evaluate((el) => el.scrollLeft)).not.toBe(initialLeft);
 
-		// Mobile search sheet list scrolls within the sheet while keeping overscroll contained.
-		await page.evaluate(() => window.scrollTo(0, 0));
-		await page.locator('[data-slot="nav-compact-search"]').first().click();
-		const searchSheet = page.locator('[data-slot="search-sheet"]');
-		await expect(searchSheet).toBeVisible();
-		await expect(searchSheet).toHaveCSS('overscroll-behavior', 'contain');
+			// Mobile search sheet list scrolls on touch drag and keeps background scroll fixed past boundaries.
+			await page.locator('[data-slot="nav-compact-search"]').first().click();
+			const searchSheet = page.locator('[data-slot="search-sheet"]');
+			await expect(searchSheet).toBeVisible();
+			await waitForAnimations(searchSheet);
 
-		const field = searchSheet.getByRole('combobox', { name: navPillCopy.en.searchAria.all });
-		const resultsScroll = searchSheet.locator('.search-list-scroll');
-		await expect(async () => {
-			await field.fill('st');
-			await expect(resultsScroll).toBeVisible({ timeout: 1_000 });
-		}).toPass();
-		await expect
-			.poll(() => resultsScroll.evaluate((el) => el.scrollHeight - el.clientHeight))
-			.toBeGreaterThan(20);
-		await wheelOver(page, resultsScroll, 0, 220);
-		await expect.poll(() => resultsScroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-		expect(await page.evaluate(() => window.scrollY)).toBe(0);
+			const field = searchSheet.getByRole('combobox', { name: navPillCopy.en.searchAria.all });
+			const resultsScroll = searchSheet.locator('.search-list-scroll');
+			await expect(async () => {
+				await field.fill('st');
+				await expect(resultsScroll).toBeVisible({ timeout: 1_000 });
+			}).toPass();
+			await expectOverscrollYContained(resultsScroll);
+			await expect
+				.poll(() => resultsScroll.evaluate((el) => el.scrollHeight - el.clientHeight))
+				.toBeGreaterThan(20);
 
-		// Close search sheet and verify the mobile controls sheet + custom dates sheet scroll cleanly.
-		await page.keyboard.press('Escape');
-		await expect(searchSheet).toBeHidden();
+			const beforeSearchY = await page.evaluate(() => window.scrollY);
+			await touchSwipe(cdp, resultsScroll, { deltaY: -160 });
+			await expect.poll(() => resultsScroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+			expect(await page.evaluate(() => window.scrollY)).toBe(beforeSearchY);
 
-		const optionsPill = page.locator('[data-slot="surface-rail-mobile"] .surface-rail-pill');
-		await expect(optionsPill).toBeVisible();
-		await optionsPill.click();
-		const customDates = page.getByRole('button', { name: 'Choose other dates' });
-		await expect(customDates).toBeVisible();
-		await customDates.click();
+			// Swiping past the bottom and top boundaries keeps the background page stationary.
+			await resultsScroll.evaluate((el) => {
+				el.scrollTop = el.scrollHeight;
+			});
+			await touchSwipe(cdp, resultsScroll, { deltaY: -160 });
+			expect(await page.evaluate(() => window.scrollY)).toBe(beforeSearchY);
 
-		const datesSheet = page.locator('[data-slot="sheet-content"]').last();
-		await expect(datesSheet).toBeVisible();
-		await expect(datesSheet).toHaveCSS('overscroll-behavior', 'contain');
+			await resultsScroll.evaluate((el) => {
+				el.scrollTop = 0;
+			});
+			await touchSwipe(cdp, resultsScroll, { deltaY: 160 });
+			expect(await page.evaluate(() => window.scrollY)).toBe(beforeSearchY);
+
+			// Close search sheet, scroll the background page, then open and scroll the custom-dates sheet.
+			await page.keyboard.press('Escape');
+			await expect(searchSheet).toBeHidden();
+
+			await page.evaluate(() => window.scrollTo(0, 300));
+			await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+
+			const optionsPill = page.locator('[data-slot="surface-rail-mobile"] .surface-rail-pill');
+			await expect(optionsPill).toBeVisible();
+			await optionsPill.click();
+			const customDates = page.getByRole('button', { name: 'Choose other dates' });
+			await expect(customDates).toBeVisible();
+			await customDates.click();
+
+			await page.setViewportSize({ width: 390, height: 280 });
+			const datesSheet = page.locator('[data-slot="sheet-content"]').last();
+			await expect(datesSheet).toBeVisible();
+			await waitForAnimations(datesSheet);
+			await expectOverscrollYContained(datesSheet);
+			await expect
+				.poll(() => datesSheet.evaluate((el) => el.scrollHeight - el.clientHeight))
+				.toBeGreaterThan(20);
+
+			const beforeDatesY = await page.evaluate(() => window.scrollY);
+			await touchSwipe(cdp, datesSheet, { deltaY: -120 });
+			await expect.poll(() => datesSheet.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+			expect(await page.evaluate(() => window.scrollY)).toBe(beforeDatesY);
+
+			// Swiping past the bottom and top boundaries of the dates sheet keeps the background page stationary.
+			await datesSheet.evaluate((el) => {
+				el.scrollTop = el.scrollHeight;
+			});
+			await touchSwipe(cdp, datesSheet, { deltaY: -120 });
+			expect(await page.evaluate(() => window.scrollY)).toBe(beforeDatesY);
+
+			await datesSheet.evaluate((el) => {
+				el.scrollTop = 0;
+			});
+			await touchSwipe(cdp, datesSheet, { deltaY: 120 });
+			expect(await page.evaluate(() => window.scrollY)).toBe(beforeDatesY);
+		} finally {
+			await cdp.detach();
+		}
 	});
 });
