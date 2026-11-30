@@ -5,7 +5,7 @@
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import { page } from '$app/state';
 	import { beforeNavigate, goto, invalidateAll, pushState, replaceState } from '$app/navigation';
-	import { FilterSummary, RoutePlate, filterCountText } from '@yesid/ui/brand';
+	import { ActionButton, FilterSummary, RoutePlate, filterCountText } from '@yesid/ui/brand';
 	import { Button } from '@yesid/ui/button';
 	import { StateNotice } from '@yesid/ui/feedback';
 	import { Combobox, type ComboboxOption } from '@yesid/ui/combobox';
@@ -510,10 +510,24 @@
 {/snippet}
 {#snippet resultActions()}
 	{#if !result}
-		<div class="flex flex-wrap gap-2" aria-hidden="true">
-			<Skeleton class={locale === 'fr' ? 'h-11 w-34' : 'h-11 w-27'} />
-			<Skeleton class={locale === 'fr' ? 'h-11 w-33' : 'h-11 w-29'} />
-			<Skeleton class={locale === 'fr' ? 'h-11 w-19' : 'h-11 w-18'} />
+		{@const pendingLabels =
+			locale === 'fr'
+				? ['Copier le lien', 'Télécharger', 'Citer']
+				: ['Copy link', 'Download', 'Cite']}
+		<div class="flex flex-wrap gap-2 lg:w-max" aria-hidden="true" inert>
+			{#each pendingLabels as label (label)}
+				<span class="inline-grid">
+					<ActionButton
+						size="compact"
+						class="invisible col-start-1 row-start-1 [&_.action-button-label]:[overflow-wrap:normal] [&_.action-button-label]:[word-break:normal]"
+						disabled
+					>
+						{#snippet icon()}<span aria-hidden="true"></span>{/snippet}
+						{label}
+					</ActionButton>
+					<Skeleton class="col-start-1 row-start-1 h-full w-full" />
+				</span>
+			{/each}
 		</div>
 	{:else if record && rows.length}
 		{@const href = new URL('#stop-results', pinned).href}

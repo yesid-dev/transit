@@ -2744,4 +2744,47 @@ describe('MapHero retained state during Stage-only recovery', () => {
 			expect(document.querySelector('[data-map-in-view-sheet]')).not.toBeNull();
 		});
 	});
+
+	it('returns keyboard focus to controlsTrigger when closing the unified controls sheet opened via showLineFilters()', async () => {
+		const fetchSpy = vi
+			.spyOn(globalThis, 'fetch')
+			.mockResolvedValue(new Response(null, { status: 409 }));
+		try {
+			harness.setPageUrl('http://localhost/map?frameMode=record&mapLayer=corridors');
+			const { container } = render(MapHero);
+			await tick();
+			const controlsButton = screen.getByTestId('map-controls-button');
+			const listButton = screen.getByTestId('map-list-button');
+			const railHost = container.querySelector<HTMLElement>('[data-harness-controls-sheet-open]')!;
+
+			await fireEvent.click(listButton);
+			const sheet = await waitFor(() => {
+				const el = document.querySelector<HTMLElement>('[data-map-in-view-sheet]');
+				expect(el).not.toBeNull();
+				return el!;
+			});
+			const chooseLine = await within(sheet).findByRole('button', { name: 'Choose a line' });
+			chooseLine.focus();
+			expect(document.activeElement).toBe(chooseLine);
+
+			await fireEvent.click(chooseLine);
+			await waitFor(() => {
+				expect(railHost).toHaveAttribute('data-harness-controls-sheet-open', 'true');
+				expect(document.querySelector('[data-map-in-view-sheet]')).toBeNull();
+				const linePicker = document.querySelector<HTMLElement>(
+					'[data-map-reading-line-picker] button',
+				);
+				expect(linePicker).not.toBeNull();
+				expect(document.activeElement).toBe(linePicker);
+			});
+
+			await fireEvent.click(screen.getByTestId('harness-close-controls-sheet'));
+			await waitFor(() => {
+				expect(railHost).toHaveAttribute('data-harness-controls-sheet-open', 'false');
+			});
+			expect(document.activeElement).toBe(controlsButton);
+		} finally {
+			fetchSpy.mockRestore();
+		}
+	});
 });

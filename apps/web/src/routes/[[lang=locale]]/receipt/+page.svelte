@@ -446,6 +446,7 @@
 			{sentence}
 			state={value == null && punctuality ? readingState(punctuality) : undefined}
 			time={stamp}
+			fullWidthContext
 			{actions}
 		>
 			{#snippet meta()}

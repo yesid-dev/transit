@@ -397,28 +397,28 @@
 	}
 	@media (width >= 64rem) {
 		.answer-action-placeholder:nth-child(1) {
-			inline-size: 6.875rem;
+			inline-size: 7.5rem;
 		}
 		.answer-action-placeholder:nth-child(2) {
-			inline-size: 7.1875rem;
+			inline-size: 7rem;
 		}
 		.answer-action-placeholder:nth-child(3) {
-			inline-size: 4.4375rem;
-		}
-		.answer-action-placeholder:nth-child(4) {
 			inline-size: 5rem;
 		}
+		.answer-action-placeholder:nth-child(4) {
+			inline-size: 5.5rem;
+		}
 		:lang(fr) .answer-action-placeholder:nth-child(1) {
-			inline-size: 8.5625rem;
+			inline-size: 9.9375rem;
 		}
 		:lang(fr) .answer-action-placeholder:nth-child(2) {
-			inline-size: 8.0625rem;
+			inline-size: 8.4375rem;
 		}
 		:lang(fr) .answer-action-placeholder:nth-child(3) {
-			inline-size: 4.8125rem;
+			inline-size: 5.625rem;
 		}
 		:lang(fr) .answer-action-placeholder:nth-child(4) {
-			inline-size: 6.5rem;
+			inline-size: 7rem;
 		}
 	}
 	.answer-context {

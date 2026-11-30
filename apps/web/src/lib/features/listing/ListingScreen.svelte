@@ -256,6 +256,39 @@
 		}
 	}
 
+	/* Between 50rem and 55rem (for example alongside the docked right rail at 1440px), keep the
+	   French title and statement full width so longer French action labels never squeeze "Véhicules"
+	   mid-word, and place the stamp and actions on one shared row below the statement. */
+	@container listing-screen (min-width: 50rem) and (max-width: 55rem) {
+		:global(.listing-group:lang(fr)) {
+			grid-template-columns: minmax(0, 1fr) auto;
+			grid-template-rows: auto auto auto auto;
+		}
+
+		:global(.listing-group:lang(fr):has(> .line-listing-await)) {
+			grid-template-rows: auto minmax(3.5rem, auto) minmax(var(--size-tap-min), auto) minmax(
+					1.5rem,
+					auto
+				);
+		}
+
+		.listing-heading:lang(fr) {
+			grid-column: 1 / -1;
+			grid-row: 1;
+		}
+
+		.listing-reading:lang(fr) {
+			--listing-heading-reserve: 3.5rem;
+			grid-column: 1 / -1;
+			grid-row: 2 / span 3;
+		}
+
+		.listing-reading:lang(fr) > :global(:not([data-slot='record-answer'])) {
+			grid-column: 1 / -1;
+			grid-row: 1 / -1;
+		}
+	}
+
 	.listing-summary:not(:has(> *)) {
 		display: none;
 	}

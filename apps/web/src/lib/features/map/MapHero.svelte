@@ -7,7 +7,7 @@
 	import { measureMapFocusInset } from './mapFocusInset';
 	import { providerHasAlerts } from '#lib/v1/providers.ts';
 	import { hasScheduleOnlyLines, lineIsScheduleOnly } from '#lib/site/providerCapabilities.ts';
-	import { getContext, onMount, tick, untrack, type Snippet } from 'svelte';
+	import { flushSync, getContext, onMount, tick, untrack, type Snippet } from 'svelte';
 	import {
 		mapRecordSourceDateContext,
 		mapSourceCreditContext,
@@ -654,9 +654,10 @@
 		if (!wide) openMapControlsSheet();
 		void tick()
 			.then(() => tick())
-			.then(() =>
-				document.querySelector<HTMLElement>('[data-map-reading-line-picker] button')?.focus(),
-			);
+			.then(() => {
+				if (!wide && !controlsSheetOpen) return;
+				document.querySelector<HTMLElement>('[data-map-reading-line-picker] button')?.focus();
+			});
 	}
 
 	function changeReadingDirection(direction: 0 | 1 | undefined): void {
@@ -1239,13 +1240,15 @@
 		inViewOpen = true;
 	}
 
-	function openMapControlsSheet(trigger: HTMLButtonElement | null = null) {
+	function openMapControlsSheet(trigger: HTMLButtonElement | null = controlsTrigger) {
 		if (detailOpen) closeDetail();
 		if (wide) return;
 		if (inViewOpen) {
 			restoreListTrigger = false;
 			sheetTrigger = null;
-			inViewOpen = false;
+			flushSync(() => {
+				inViewOpen = false;
+			});
 		}
 		if (trigger && document.activeElement !== trigger) {
 			trigger.focus({ preventScroll: true });
