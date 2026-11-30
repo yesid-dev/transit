@@ -1,16 +1,6 @@
 import pytest
 
-from transit_ops.history.datasets import HISTORY_DATASETS, TableSource
 from transit_ops.lake.gtfs_names import GTFS_FILES
-
-
-def test_every_edition_table_has_a_gtfs_entry():
-    tables = {
-        dataset.source.table
-        for dataset in HISTORY_DATASETS.values()
-        if dataset.archive_grain == "edition" and isinstance(dataset.source, TableSource)
-    }
-    assert tables <= GTFS_FILES.keys()
 
 
 def test_calendar_dates_service_date_is_gtfs_date():

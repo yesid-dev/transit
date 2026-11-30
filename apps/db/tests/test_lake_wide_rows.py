@@ -5,7 +5,7 @@ import pytest
 
 from transit_ops.lake import parquet_codec, wide_rows
 from transit_ops.lake.parquet_codec import ParquetCodec, write_window
-from transit_ops.lake.parquet_verify import CopyDiffers, Expected, prove_window
+from transit_ops.lake.parquet_verify import Expected, check_window_files
 from transit_ops.lake.table_schema import TableSchema
 
 TEXT_SCHEMA = TableSchema.from_columns(
@@ -39,18 +39,18 @@ def group_sizes(path):
         ]
 
 
-def write_and_prove(source, tmp_path, schema=TEXT_SCHEMA, **kwargs):
+def write_and_check(source, tmp_path, schema=TEXT_SCHEMA, **kwargs):
     written = write_window(
         source, schema, tmp_path / "o.parquet", metadata={}, temp_dir=tmp_path, **kwargs
     )
-    proof = prove_window(
+    checks = check_window_files(
         source,
         written.path,
         schema,
         expect=Expected(written.content_sha256, written.rows, written.sha256),
         temp_dir=tmp_path,
     )
-    return written, proof
+    return written, checks
 
 
 def text_csv(path, values, newline="\n", ids=None):
@@ -99,8 +99,9 @@ def test_a_file_over_the_chunk_gate_of_ordinary_rows_keeps_its_bytes(tmp_path, m
     schema = TableSchema.from_columns(
         [("id", "integer", True), ("payload", "integer", False)], ["id"]
     )
-    written, proof = write_and_prove(source, tmp_path, schema)
-    assert proof.verified
+    written, checks = write_and_check(source, tmp_path, schema)
+    assert checks.rows == written.rows
+    assert checks.object_sha256 == written.sha256
     assert written.codec == ParquetCodec()
     assert group_sizes(written.path) == [122_880, 122_880, 54_240]
     assert written.sha256 == NARROW_FIXTURE_SHA256
@@ -135,8 +136,8 @@ def test_rows_in_the_old_55_to_64_mib_cliff_take_the_part_path(tmp_path):
 def test_wide_window_rows_keep_csv_order_and_quoted_newlines(tmp_path, tiny_budget):
     values = [f"line\none {i}\n" + "x" * 30 for i in range(25)]
     source = text_csv(tmp_path / "rows.csv", values, ids=[100 - i for i in range(25)][::-1])
-    written, proof = write_and_prove(source, tmp_path)
-    assert proof.verified
+    written, checks = write_and_check(source, tmp_path)
+    assert checks.rows == written.rows
     assert max(group_sizes(written.path)) == written.codec.row_group_rows < 25
     with duckdb.connect() as connection:
         stored = connection.read_parquet(str(written.path)).fetchall()
@@ -149,8 +150,8 @@ def test_crlf_in_values_and_escaped_quotes_survive_the_wide_path(tmp_path, tiny_
     # The exported header and record ends are LF; CRLF lives inside quoted values.
     rows = [f'{i},"say ""hi""\r\nthere {i} {"y" * 20}"\n' for i in range(12)]
     source.write_bytes(("id,payload\n" + "".join(rows)).encode())
-    written, proof = write_and_prove(source, tmp_path)
-    assert proof.verified
+    written, checks = write_and_check(source, tmp_path)
+    assert checks.rows == written.rows
     assert written.codec.row_group_rows < 12
     with duckdb.connect() as connection:
         stored = connection.read_parquet(str(written.path)).fetchall()
@@ -159,7 +160,7 @@ def test_crlf_in_values_and_escaped_quotes_survive_the_wide_path(tmp_path, tiny_
 
 def test_the_chosen_group_size_is_recorded_with_the_codec_facts(tmp_path, tiny_budget):
     source = text_csv(tmp_path / "rows.csv", ["z" * 60] * 10)
-    written, _ = write_and_prove(source, tmp_path)
+    written, _ = write_and_check(source, tmp_path)
     chosen = written.codec.row_group_rows
     assert chosen == max(group_sizes(written.path))
     assert written.details()["codec_params"]["row_group_rows"] == chosen
@@ -190,8 +191,8 @@ def test_a_wide_window_chooses_the_same_layout_every_time(tmp_path, tiny_budget)
 
 def test_an_explicit_small_group_size_still_takes_the_part_path(tmp_path, tiny_budget):
     source = text_csv(tmp_path / "rows.csv", ["z" * 60] * 10)
-    written, proof = write_and_prove(source, tmp_path, codec=ParquetCodec(row_group_rows=2))
-    assert proof.verified
+    written, checks = write_and_check(source, tmp_path, codec=ParquetCodec(row_group_rows=2))
+    assert checks.rows == written.rows
     assert max(group_sizes(written.path)) <= 2
 
 
@@ -203,8 +204,8 @@ def test_skewed_widths_pack_parts_by_bytes_not_by_the_widest_row(tmp_path, tiny_
         assert layout is not None
         assert len(layout.parts) < 20
         assert 1 in layout.rows
-    written, proof = write_and_prove(source, tmp_path)
-    assert proof.verified
+    written, checks = write_and_check(source, tmp_path)
+    assert checks.rows == 60
     assert written.rows == 60
 
 
@@ -260,94 +261,12 @@ def float_csv(path, ids=range(15), special=None):
     return path
 
 
-def prove_tampered(tmp_path, source, query):
-    """Rewrite the Parquet file with a changed query, keeping the transit.* metadata."""
-    written = write_window(
-        source, FLOAT_SCHEMA, tmp_path / "o.parquet", metadata={}, temp_dir=tmp_path
-    )
-    assert written.codec.row_group_rows < 15  # several slices
-    target = tmp_path / "tampered.parquet"
-    with duckdb.connect() as connection:
-        metadata = {
-            key.decode(): value.decode()
-            for key, value in connection.execute(
-                "SELECT key, value FROM parquet_kv_metadata(?)", [str(written.path)]
-            ).fetchall()
-        }
-        connection.read_parquet(str(written.path)).create_view("original")
-        connection.execute(
-            f"COPY ({query}) TO ? (FORMAT parquet, KV_METADATA ?)", [str(target), metadata]
-        )
-    return prove_window(
-        source,
-        target,
-        FLOAT_SCHEMA,
-        expect=Expected(written.content_sha256, written.rows, None),
-        temp_dir=tmp_path,
-    )
-
-
-def test_an_equal_wide_copy_over_several_slices_is_proven(tmp_path, tiny_budget):
+def test_an_equal_wide_copy_over_several_slices_is_checked(tmp_path, tiny_budget):
     source = float_csv(tmp_path / "rows.csv")
-    written, proof = write_and_prove(source, tmp_path, FLOAT_SCHEMA)
-    assert proof.verified
+    written, checks = write_and_check(source, tmp_path, FLOAT_SCHEMA)
+    assert checks.rows == written.rows
+    assert checks.object_sha256 == written.sha256
     assert len(group_sizes(written.path)) > 1
-
-
-@pytest.mark.parametrize(
-    ("query", "reason"),
-    [
-        pytest.param(
-            "SELECT id, CASE WHEN id = 12 THEN 99.5 ELSE v END AS v, pad FROM original",
-            "missing_rows",
-            id="value edit in a later slice",
-        ),
-        pytest.param(
-            "SELECT id, CASE id WHEN 1 THEN 12.5 WHEN 12 THEN 1.5 ELSE v END AS v, pad "
-            "FROM original",
-            "missing_rows",
-            id="values swapped across slices",
-        ),
-    ],
-)
-def test_a_tampered_wide_copy_is_refused_by_the_slice_difference(
-    tmp_path, tiny_budget, query, reason
-):
-    source = float_csv(tmp_path / "rows.csv")
-    with pytest.raises(CopyDiffers) as refusal:
-        prove_tampered(tmp_path, source, query)
-    assert refusal.value.reason == reason
-
-
-def test_a_duplicate_key_across_a_slice_boundary_is_refused_for_key_order(tmp_path, tiny_budget):
-    # The copy matches its CSV exactly; the key repeats where slice 1 begins (four rows a part).
-    ids = [0, 1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
-    source = float_csv(tmp_path / "rows.csv", ids)
-    written = write_window(
-        source, FLOAT_SCHEMA, tmp_path / "o.parquet", metadata={}, temp_dir=tmp_path
-    )
-    with pytest.raises(CopyDiffers) as refusal:
-        prove_window(
-            source,
-            written.path,
-            FLOAT_SCHEMA,
-            expect=Expected(written.content_sha256, written.rows, None),
-            temp_dir=tmp_path,
-        )
-    assert refusal.value.reason == "key_order"
-
-
-def test_a_flipped_negative_zero_in_a_later_slice_is_refused_for_canonical_text(
-    tmp_path, tiny_budget
-):
-    source = float_csv(tmp_path / "rows.csv", special={12: "-0"})
-    with pytest.raises(CopyDiffers) as refusal:
-        prove_tampered(
-            tmp_path,
-            source,
-            "SELECT id, CASE WHEN id = 12 THEN 0.0 ELSE v END AS v, pad FROM original",
-        )
-    assert refusal.value.reason == "canonical_text"
 
 
 def test_a_column_name_with_a_quote_survives_the_wide_verifier(tmp_path, tiny_budget):
@@ -357,8 +276,9 @@ def test_a_column_name_with_a_quote_survives_the_wide_verifier(tmp_path, tiny_bu
     source = tmp_path / "rows.csv"
     rows = "".join(f"{i},{'z' * 60}\n" for i in range(12))
     source.write_bytes(('a" "b,payload\n' + rows).encode())
-    written, proof = write_and_prove(source, tmp_path, schema)
-    assert proof.verified
+    written, checks = write_and_check(source, tmp_path, schema)
+    assert checks.rows == written.rows
+    assert checks.object_sha256 == written.sha256
     assert len(group_sizes(written.path)) > 1
 
 

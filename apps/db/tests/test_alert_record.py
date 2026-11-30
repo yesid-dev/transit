@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from alert_fixtures import alert_rows
 from google.protobuf import descriptor_pb2, descriptor_pool, message_factory, text_format
 from google.protobuf.message import DecodeError
 from google.transit import gtfs_realtime_pb2
@@ -12,7 +13,6 @@ from transit_ops.providers.alert_record import (
     AlertIdentityInputs,
     AlertRecord,
     InformedEntity,
-    alert_rows,
 )
 from transit_ops.providers.formats.alerts_gtfs_rt import gtfs_rt_alerts
 

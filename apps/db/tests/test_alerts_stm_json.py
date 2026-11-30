@@ -4,9 +4,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from alert_fixtures import alert_rows
 
 from transit_ops.ingestion.i3 import extract_i3_metadata
-from transit_ops.providers.alert_record import alert_rows
 from transit_ops.providers.formats.alerts_stm_json import stm_json_alerts
 
 META = dict(

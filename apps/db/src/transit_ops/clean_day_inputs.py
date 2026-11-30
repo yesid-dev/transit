@@ -29,7 +29,7 @@ from transit_ops.ingestion.storage import (
     LocalBronzeStorage,
     S3BronzeStorage,
 )
-from transit_ops.lake.archive_keys import validate_provider_id
+from transit_ops.providers.declaration import validate_provider_id
 from transit_ops.providers.registry import load_provider_manifest
 from transit_ops.providers.schedule import InvalidScheduleEdition, ScheduleMembersUnknown
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext

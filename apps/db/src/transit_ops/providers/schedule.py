@@ -78,20 +78,6 @@ class EditionNotAvailable(LookupError):
         super().__init__(dataset_version_id)
 
 
-class ScheduleByEdition(Protocol):
-    """Reads within an already provider-scoped context, independent of dates.
-
-    An unreadable edition raises EditionNotAvailable; a readable edition with
-    no matching trip/stop returns None or (). Never substitute another edition.
-    """
-
-    def trip_in_edition(self, dataset_version_id: int, trip_id: str) -> ScheduledTrip | None: ...
-    def stop_times_in_edition(
-        self, dataset_version_id: int, trip_id: str
-    ) -> tuple[ScheduledStopTime, ...]: ...
-    def stop_in_edition(self, dataset_version_id: int, stop_id: str) -> ScheduledStop | None: ...
-
-
 class ScheduleMembersUnknown(ValueError):
     """The archive inventory is unknown; no frequency flag can be established."""
 

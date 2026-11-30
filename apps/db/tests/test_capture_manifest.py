@@ -6,7 +6,7 @@ from dataclasses import is_dataclass, replace
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
-from history_fixtures import scripted_feed_day
+from history_fixtures import encode_manifest, scripted_feed_day
 
 from transit_ops.history import poll_record
 from transit_ops.history.manifest import (
@@ -14,7 +14,6 @@ from transit_ops.history.manifest import (
     build_manifest,
     content_sha256,
     decode_manifest,
-    encode_manifest,
 )
 from transit_ops.history.pack import read_pack, write_pack
 from transit_ops.history.poll_record import canonical_json, observed_interval_ms, poll_record_sha256

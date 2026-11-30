@@ -186,22 +186,3 @@ def test_schema_json_refuses_lone_surrogates_by_column_name():
             b'{"columns":[["bad\\ud800","text",true]],"format":1,"primary_key":["bad\\ud800"]}'
         )
     assert "'bad\\ud800'" in str(error.value)
-
-
-def test_schema_exposes_postgres_text_columns_in_column_order():
-    schema = TableSchema.from_columns(
-        [
-            ["id", "integer", True],
-            ["label", "text", False],
-            ["amount", "numeric", False],
-            ["array", "smallint[]", False],
-            ["document", "json", False],
-            ["binary_json", "jsonb", False],
-            ["fixed", "numeric(12,2)", False],
-            ["bounded", "character varying(40)", False],
-            ["character", "character(1)", False],
-            ["nested", "text[][]", False],
-        ],
-        ["id"],
-    )
-    assert schema.postgres_text_columns == ("amount", "array", "document", "binary_json", "nested")

@@ -219,11 +219,6 @@ def _discover_gtfs_members_from_zip(zip_file: ZipFile) -> dict[str, str]:
     return member_map
 
 
-def discover_gtfs_members(archive_path: Path) -> dict[str, str]:
-    with ZipFile(archive_path) as zip_file:
-        return _discover_gtfs_members_from_zip(zip_file)
-
-
 def validate_required_static_members(
     member_map: Mapping[str, str],
     *,

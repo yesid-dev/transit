@@ -1,15 +1,27 @@
 """Scripted feed-days shared by offline history tests."""
 
+import gzip
 import hashlib
+import io
+from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
 
+from transit_ops.history.manifest import Manifest
 from transit_ops.history.poll_record import (
     CaptureEntry,
     FeedDayKey,
     PollEntry,
     PollRecord,
     ProcessingEntry,
+    canonical_json,
 )
+
+
+def encode_manifest(manifest: Manifest) -> bytes:
+    out = io.BytesIO()
+    with gzip.GzipFile(fileobj=out, mode="wb", compresslevel=9, mtime=0) as stream:
+        stream.write(canonical_json(asdict(manifest)))
+    return out.getvalue()
 
 
 def scripted_feed_day(

@@ -396,3 +396,13 @@ def test_interface_is_exported_from_the_package():
                  "SITE_LOCALES", "ProviderRegistry", "load_provider_manifest"):
         assert getattr(providers, name) is not None
         assert name in providers.__all__
+
+
+def test_validate_provider_id_preserves_valid_identity_and_refuses_invalid_ids():
+    from transit_ops.providers.declaration import validate_provider_id
+
+    assert validate_provider_id("network-1_shared") == "network-1_shared"
+    for provider in ("Network", "schemas", "", "two words", "réseau"):
+        with pytest.raises(ValueError) as error:
+            validate_provider_id(provider)
+        assert str(error.value) == f"Invalid provider_id: {provider}"

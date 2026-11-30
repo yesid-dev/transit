@@ -12,7 +12,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from transit_ops.clean_day_evidence import report_details
 from transit_ops.clean_day_output import version_key
 from transit_ops.clean_days import _failure_reason, parse_date
-from transit_ops.lake.archive_keys import validate_provider_id
+from transit_ops.providers.declaration import validate_provider_id
 from transit_ops.s3 import ObjectStorageError
 
 

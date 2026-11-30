@@ -1,14 +1,12 @@
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from transit_ops.capture_coverage.rules import (
     ABSENCE_FLOOR,
     RATE_FLOOR,
-    RULES_VERSION,
     CaptureKey,
-    CoverageBuild,
     CoverageFloor,
     CoveredInterval,
     Feed,
@@ -69,46 +67,6 @@ def consumed_of(polls: Sequence[PollFacts]) -> set[CaptureKey]:
     return {poll.capture for poll in polls if poll.status == "stored" and poll.capture is not None}
 
 
-class RecordingCoverageBuilder:
-    def __init__(self, result: CoverageBuild | None = None) -> None:
-        self.result = result
-        self.calls: list[dict[str, object]] = []
-
-    def __call__(
-        self,
-        connection: object,
-        *,
-        provider_id: str,
-        service_date: date,
-        read_source: ReadSource = "daily_pass",
-        consumed_captures: Collection[tuple[str, int]] | None,
-        storage: object = None,
-    ) -> CoverageBuild:
-        if read_source == "daily_pass" and consumed_captures is None:
-            raise ValueError("daily_pass requires consumed_captures")
-        self.calls.append(
-            {
-                "connection": connection,
-                "provider_id": provider_id,
-                "service_date": service_date,
-                "read_source": read_source,
-                "consumed_captures": consumed_captures,
-                "storage": storage,
-            }
-        )
-        if self.result is not None:
-            return self.result
-        feeds: tuple[Feed, ...] = ("trip_updates", "vehicle_positions", "alerts")
-        return CoverageBuild(
-            provider_id,
-            service_date,
-            read_source,
-            RULES_VERSION,
-            reader_states=dict.fromkeys(feeds),
-            usable_poll_counts=dict.fromkeys(feeds, 0),
-        )
-
-
 @dataclass(frozen=True)
 class CoverageCase:
     polls: tuple[PollFacts, ...]
@@ -118,9 +76,7 @@ class CoverageCase:
     source_lag_seconds: int
     start_utc: datetime
     end_utc: datetime
-    judge: Literal["absence", "window"]
-    floor: CoverageFloor | None
-    declared_interval_seconds: int | None
+    floor: CoverageFloor
     expected_verdict: Literal["covered", "not_covered", "too_short", "no_window"]
 
 
@@ -129,46 +85,6 @@ def _case_time(seconds: int) -> datetime:
 
 
 CASES: Mapping[str, CoverageCase] = {
-    "ten_minute_gap_holds_a_short_line": CoverageCase(
-        tuple(
-            make_polls(
-                "trip_updates",
-                _case_time(0),
-                _case_time(1200),
-                outages=[(_case_time(330), _case_time(870))],
-            )
-        ),
-        "worker_facts",
-        None,
-        ((_case_time(420), _case_time(780)),),
-        0,
-        _case_time(420),
-        _case_time(780),
-        "absence",
-        None,
-        30,
-        "not_covered",
-    ),
-    "trip_between_two_usable_polls": CoverageCase(
-        tuple(
-            make_polls(
-                "trip_updates",
-                _case_time(0),
-                _case_time(120),
-                outages=[(_case_time(30), _case_time(90))],
-            )
-        ),
-        "worker_facts",
-        None,
-        ((_case_time(20), _case_time(100)),),
-        0,
-        _case_time(20),
-        _case_time(100),
-        "absence",
-        None,
-        30,
-        "too_short",
-    ),
     "cancel_flag_then_outage": CoverageCase(
         tuple(
             make_polls(
@@ -184,9 +100,7 @@ CASES: Mapping[str, CoverageCase] = {
         0,
         _case_time(33000),
         _case_time(36600),
-        "window",
         ABSENCE_FLOOR,
-        None,
         "not_covered",
     ),
     "fully_covered_day": CoverageCase(
@@ -197,9 +111,7 @@ CASES: Mapping[str, CoverageCase] = {
         0,
         _case_time(21600),
         _case_time(88200),
-        "window",
         RATE_FLOOR,
-        None,
         "covered",
     ),
 }

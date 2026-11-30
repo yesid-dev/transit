@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
-from zoneinfo import ZoneInfo
+from datetime import date
 
 import pytest
 
@@ -9,9 +8,7 @@ from transit_ops.gtfs.types import (
     ProviderBounds,
     parse_gtfs_binary,
     parse_gtfs_date,
-    parse_gtfs_realtime_timestamp,
     parse_gtfs_service_time,
-    provider_local_time_bucket,
     validate_wgs84_position,
 )
 
@@ -43,25 +40,6 @@ def test_parse_gtfs_binary_accepts_only_zero_or_one() -> None:
 
     with pytest.raises(ValueError, match="must be 0 or 1"):
         parse_gtfs_binary("2", field_name="calendar.monday")
-
-
-def test_parse_gtfs_realtime_timestamp_is_utc_posix_seconds() -> None:
-    assert parse_gtfs_realtime_timestamp(0, field_name="feed.header.timestamp") == datetime(
-        1970,
-        1,
-        1,
-        tzinfo=UTC,
-    )
-
-
-def test_provider_local_time_bucket_uses_provider_timezone() -> None:
-    bucket = provider_local_time_bucket(
-        datetime(2026, 5, 24, 3, 10, tzinfo=UTC),
-        provider_timezone="America/Toronto",
-        granularity_minutes=15,
-    )
-
-    assert bucket == datetime(2026, 5, 23, 23, 0, tzinfo=ZoneInfo("America/Toronto"))
 
 
 def test_validate_wgs84_position_returns_provider_bbox_quality() -> None:

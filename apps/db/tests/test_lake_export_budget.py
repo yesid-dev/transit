@@ -42,7 +42,7 @@ def worker(work):
     import threading
 
     from transit_ops.lake import parquet_codec
-    from transit_ops.lake.parquet_verify import Expected, prove_window
+    from transit_ops.lake.parquet_verify import Expected, check_window_files
     from transit_ops.lake.table_schema import TableSchema
 
     parquet_codec.MEMORY_LIMIT = "128MiB"
@@ -70,7 +70,7 @@ def worker(work):
         written = parquet_codec.write_window(
             csv, schema, work / "payload.parquet", metadata={}, temp_dir=work
         )
-        proof = prove_window(
+        checks = check_window_files(
             csv,
             written.path,
             schema,
@@ -92,8 +92,8 @@ def worker(work):
     print(
         json.dumps(
             dict(
-                rows=proof.rows,
-                verified=proof.verified,
+                rows=checks.rows,
+                verified=checks.object_sha256 == written.sha256,
                 payload_bytes=csv.stat().st_size,
                 spill_bytes=peak_spill,
                 peak_kib=peak,

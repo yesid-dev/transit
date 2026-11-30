@@ -97,12 +97,7 @@ class TableSchema:
 
     def duckdb_types(self) -> dict[str, str]:
         """Constrained numeric maps to DECIMAL(p,s) for finite values only."""
-        return {column.name: _storage_type(column)[0] for column in self.columns}
-
-    @property
-    def postgres_text_columns(self) -> tuple[str, ...]:
-        """Column names held as PostgreSQL text, in table order."""
-        return tuple(column.name for column in self.columns if _storage_type(column)[1])
+        return {column.name: _storage_type(column) for column in self.columns}
 
 
 _TYPES = {
@@ -121,16 +116,16 @@ _TYPES = {
 }
 
 
-def _storage_type(column: Column) -> tuple[str, bool]:
+def _storage_type(column: Column) -> str:
     pg_type = column.pg_type
     if pg_type in _TYPES:
-        return _TYPES[pg_type], False
+        return _TYPES[pg_type]
     if pg_type in {"numeric", "json", "jsonb"} or pg_type.endswith("[]"):
-        return "VARCHAR", True
+        return "VARCHAR"
     if re.fullmatch(r"character(?: varying)?\([0-9]+\)", pg_type):
-        return "VARCHAR", False
+        return "VARCHAR"
     if match := re.fullmatch(r"numeric\(([0-9]+),([0-9]+)\)", pg_type):
         precision, scale = match.groups()
         if 0 <= int(scale) <= int(precision) <= 38 and int(precision) > 0:
-            return f"DECIMAL({precision},{scale})", False
+            return f"DECIMAL({precision},{scale})"
     raise UnsupportedColumnType(f"Column {column.name!r} has unsupported type {pg_type!r}")

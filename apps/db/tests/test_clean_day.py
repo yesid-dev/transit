@@ -14,7 +14,7 @@ import duckdb
 import pytest
 from botocore.exceptions import ClientError
 from google.transit.gtfs_realtime_pb2 import Alert, FeedMessage, TripDescriptor, VehiclePosition
-from history_fixtures import scripted_feed_day
+from history_fixtures import encode_manifest, scripted_feed_day
 from plain_day import Capture, recompute
 from typer.testing import CliRunner
 
@@ -26,7 +26,7 @@ from transit_ops.clean_day_output import version_key, write_clean_day
 from transit_ops.clean_day_realtime import DayCapture, FeedPoll
 from transit_ops.clean_day_summary import summarize
 from transit_ops.cli import app
-from transit_ops.history.manifest import build_manifest, encode_manifest
+from transit_ops.history.manifest import build_manifest
 from transit_ops.history.pack import write_pack
 from transit_ops.history.poll_record import PollRecord
 from transit_ops.ingestion.common import build_bronze_object_storage_path

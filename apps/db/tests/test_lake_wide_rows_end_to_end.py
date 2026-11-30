@@ -10,7 +10,7 @@ import random
 import duckdb
 
 from transit_ops.lake.parquet_codec import write_window
-from transit_ops.lake.parquet_verify import Expected, prove_window
+from transit_ops.lake.parquet_verify import Expected, check_window_files
 from transit_ops.lake.table_schema import TableSchema
 
 SCHEMA = TableSchema.from_columns([("id", "integer", True), ("payload", "text", False)], ["id"])
@@ -28,7 +28,7 @@ def test_a_window_of_580_kb_rows_over_the_memory_budget_writes_and_proves(tmp_pa
     written = write_window(
         source, SCHEMA, tmp_path / "wide.parquet", metadata={}, temp_dir=tmp_path
     )
-    proof = prove_window(
+    checks = check_window_files(
         source,
         written.path,
         SCHEMA,
@@ -36,7 +36,8 @@ def test_a_window_of_580_kb_rows_over_the_memory_budget_writes_and_proves(tmp_pa
         temp_dir=tmp_path,
     )
 
-    assert proof.verified is True
+    assert checks.rows == 600
+    assert checks.object_sha256 == written.sha256
     assert written.rows == 600
     with duckdb.connect() as connection:
         sizes = [
@@ -71,12 +72,13 @@ def test_a_window_of_medium_rows_over_the_budget_writes_and_proves(tmp_path):
     written = write_window(
         source, SCHEMA, tmp_path / "medium.parquet", metadata={}, temp_dir=tmp_path
     )
-    proof = prove_window(
+    checks = check_window_files(
         source,
         written.path,
         SCHEMA,
         expect=Expected(written.content_sha256, written.rows, written.sha256),
         temp_dir=tmp_path,
     )
-    assert proof.verified is True
+    assert checks.rows == 7_500
+    assert checks.object_sha256 == written.sha256
     assert written.rows == 7_500

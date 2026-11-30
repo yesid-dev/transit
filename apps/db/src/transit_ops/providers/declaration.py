@@ -1,4 +1,5 @@
 import os
+import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -30,6 +31,12 @@ from transit_ops.core.models import (
 )
 
 SITE_LOCALES: tuple[str, ...] = ("en", "fr")
+
+
+def validate_provider_id(provider_id: str) -> str:
+    if provider_id == "schemas" or not re.fullmatch(r"[a-z0-9_-]+", provider_id):
+        raise ValueError(f"Invalid provider_id: {provider_id}")
+    return provider_id
 KNOWN_FORMATS: Mapping[str, frozenset[str]] = {
     "gtfs": frozenset({"schedule"}),
     "gtfs-rt": frozenset({"trip_updates", "vehicle_positions", "alerts"}),

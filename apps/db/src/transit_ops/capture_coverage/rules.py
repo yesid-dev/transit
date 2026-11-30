@@ -1,6 +1,6 @@
-from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime, timedelta
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from fractions import Fraction
 from itertools import groupby
 from typing import Literal, NamedTuple
@@ -67,17 +67,6 @@ class WindowCoverage:
     usable_poll_count: int | None
     verdict: Literal["covered", "not_covered", "too_short", "no_window"]
     basis: Literal["polls", "summary_5m"]
-
-
-@dataclass(frozen=True)
-class CoverageBuild:
-    provider_id: str
-    service_date: date
-    read_source: ReadSource
-    rules_version: int  # RULES_VERSION when the rows were written
-    # Per feed: S0.6's reason when its window is not available, else None.
-    reader_states: Mapping[Feed, str | None]
-    usable_poll_counts: Mapping[Feed, int]
 
 
 NOT_MEASURED_REASONS: tuple[str, ...] = (
@@ -299,30 +288,3 @@ def judge_window(
         "covered" if passes else "not_covered",
         basis,
     )
-
-
-def judge_absence(
-    intervals: Sequence[CoveredInterval],
-    start_utc: datetime,
-    end_utc: datetime,
-    *,
-    declared_interval_seconds: int,
-    usable_times: Sequence[datetime] | None = None,
-) -> WindowCoverage:
-    """Require the absence floor and enough usable looks within an eligible window."""
-    start, end = _utc(start_utc), _utc(end_utc)
-    times = None if usable_times is None else [_utc(time) for time in usable_times]
-    result = judge_window(intervals, start, end, floor=ABSENCE_FLOOR)
-    count = (
-        result.usable_poll_count if times is None else sum(start <= time <= end for time in times)
-    )
-    result = replace(result, usable_poll_count=count)
-    if result.verdict == "no_window":
-        return result
-    if declared_interval_seconds <= 0:
-        raise ValueError("declared_interval_seconds must be positive")
-    if end - start < timedelta(seconds=ABSENCE_MIN_USABLE_POLLS * declared_interval_seconds):
-        return replace(result, verdict="too_short")
-    if count is None or count < ABSENCE_MIN_USABLE_POLLS:
-        return replace(result, verdict="not_covered")
-    return result
