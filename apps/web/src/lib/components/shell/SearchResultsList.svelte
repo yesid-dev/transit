@@ -387,11 +387,11 @@
 		border: 1px solid var(--border-subtle);
 		border-radius: var(--radius-sm);
 	}
-	/* A highlight, so the yellow pair; accent text on accent surface keeps AA in both themes. */
+	/* Brand-tinted hover and selection surface that keeps AA contrast for primary and muted text. */
 	.search-list-option:hover,
 	.search-list-option[aria-selected='true'] {
-		background: var(--accent-surface);
-		border-color: color-mix(in srgb, var(--accent-text) 44%, var(--border) 56%);
+		background: color-mix(in srgb, var(--primary) 12%, var(--card));
+		border-color: color-mix(in srgb, var(--primary) 44%, var(--border) 56%);
 	}
 	.search-list-option[aria-selected='true'] {
 		outline: 2px solid var(--ring);

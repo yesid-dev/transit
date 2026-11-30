@@ -31,35 +31,7 @@ html {
 	--transit-page-boundary-color: color-mix(in srgb, var(--muted-foreground) 60%, var(--background));
 	--page-boundary-color: var(--transit-page-boundary-color);
 	--transit-scrollbar: color-mix(in srgb, var(--muted-foreground) 75%, var(--background));
-	--transit-selection: var(--accent-surface);
-	--primary: var(--accent);
-	--primary-hover: var(--accent-hover);
-	--primary-foreground: var(--accent-foreground);
-	--primary-rgb: 255 182 39;
-	--ring: var(--accent);
-}
-
-:root[data-theme='dark'],
-:root.theme-dark,
-[data-theme='dark'],
-.theme-dark {
-	--primary: var(--accent);
-	--primary-hover: var(--accent-hover);
-	--primary-foreground: var(--accent-foreground);
-	--primary-rgb: 255 182 39;
-	--ring: var(--accent);
-	--transit-selection: var(--accent-surface);
-}
-
-@media (prefers-color-scheme: dark) {
-	:root:not([data-theme='light']) {
-		--primary: var(--accent);
-		--primary-hover: var(--accent-hover);
-		--primary-foreground: var(--accent-foreground);
-		--primary-rgb: 255 182 39;
-		--ring: var(--accent);
-		--transit-selection: var(--accent-surface);
-	}
+	--transit-selection: color-mix(in srgb, var(--primary) 24%, transparent);
 }
 
 /* Marketing surfaces (How we measure) restore the @yesid/tokens marketing treatment. */
@@ -203,54 +175,10 @@ html {
 	--dataviz-status-early: light-dark(var(--transit-early-light), var(--transit-early-dark));
 }
 
-/* Light Transit surfaces use warm paper tones alongside WCAG-AA yellow links and accents. */
-:root[data-theme='light'],
-:root.theme-light,
-[data-theme='light'],
-.theme-light {
-	--background: #f7f5f0;
-	--card: #fdfbf7;
-	--popover: var(--card);
-	--muted: #ede8df;
-	--skeleton: #e6e0d6;
-	--muted-foreground: #5e564b;
-	--secondary-foreground: #4c443a;
-	--border: #c9c1b3;
-	--border-subtle: #d8d0c3;
-	--terminal: var(--background);
-	--primary: var(--accent-text);
-	--primary-hover: color-mix(in srgb, var(--accent-text) 82%, black);
-	--primary-foreground: var(--background);
-	--primary-rgb: 129 93 0;
-	--ring: var(--accent-text);
-	--transit-selection: var(--accent-surface);
-}
-
-@media (prefers-color-scheme: light) {
-	:root:not([data-theme='dark']) {
-		--primary: var(--accent-text);
-		--primary-hover: color-mix(in srgb, var(--accent-text) 82%, black);
-		--primary-foreground: var(--background);
-		--primary-rgb: 129 93 0;
-		--ring: var(--accent-text);
-		--transit-selection: var(--accent-surface);
-	}
-}
-
-/* Filled primary buttons keep vivid signage yellow with dark ink in both light and dark themes. */
-[data-slot='button'].bg-primary {
-	background-color: var(--accent);
-	color: var(--signage-bg);
-}
-
-[data-slot='button'].bg-primary:hover {
-	background-color: var(--accent-hover);
-}
-
 :is([data-theme='light'], .theme-light) [data-slot='route-plate'] {
-	--signage-bg: #ede4d4;
-	--signage-text: #694517;
-	--border-strong: #887960;
+	--signage-bg: #e4e9f3;
+	--signage-text: #7d4000;
+	--border-strong: #6f7c96;
 }
 
 /* Forced colours force HTML colours but not SVG fill and stroke, and Canvas follows the system
@@ -341,7 +269,7 @@ body {
 [data-theme='light'],
 .theme-light {
 	--shadow-detail-panel:
-		-12px 0 28px -20px rgb(28 24 19 / 0.18), inset 1px 0 0 var(--edge-highlight);
+		-12px 0 28px -20px rgb(19 25 35 / 0.18), inset 1px 0 0 var(--edge-highlight);
 }
 
 
@@ -477,8 +405,8 @@ body {
 		--skeleton: #dce2ec;
 		--muted-foreground: #545e75;
 		--secondary-foreground: #454f63;
-		--primary: var(--accent-text);
-		--primary-hover: #6b4c00;
+		--primary: #985000;
+		--primary-hover: #7d4000;
 		--primary-foreground: #fff;
 		--accent-text: #815d00;
 		--accent-surface: #faeecc;
@@ -531,8 +459,8 @@ body {
 	}
 	/* Paper takes the light route plates whatever the screen theme, as the stop codes beside them. */
 	[data-slot="route-plate"] {
-		--signage-bg: #ede4d4;
-		--signage-text: #694517;
-		--border-strong: #887960;
+		--signage-bg: #e4e9f3;
+		--signage-text: #7d4000;
+		--border-strong: #6f7c96;
 	}
 }
