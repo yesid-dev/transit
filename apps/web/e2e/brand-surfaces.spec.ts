@@ -123,3 +123,105 @@ test('Record listings keep the title, answer and results before the page edge', 
 		await expect(screen.locator('[data-slot="blueprint-listing-art"]')).toHaveCount(0);
 	}
 });
+
+test(
+	'non-marketing cards keep a neutral border on hover while How we measure keeps its brand hover border and yellow selection applies',
+	{ tag: '@theme' },
+	async ({ page }) => {
+		const resolveTokenColor = async (token: string, selector = 'body') =>
+			page.evaluate(
+				({ token, selector }) => {
+					const host = document.querySelector(selector) ?? document.body;
+					const probe = document.createElement('div');
+					probe.style.borderColor = `var(${token})`;
+					probe.style.backgroundColor = `var(${token})`;
+					host.append(probe);
+					const { borderTopColor } = getComputedStyle(probe);
+					probe.remove();
+					return borderTopColor;
+				},
+				{ token, selector },
+			);
+
+		await page.goto('/?provider=stm');
+		await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+		const interactiveCard = page
+			.getByRole('main')
+			.locator('[data-slot="card"][data-interactive="true"]')
+			.first();
+		await expect(interactiveCard).toBeVisible();
+		const neutralBorder = await resolveTokenColor('--border');
+		const accentYellow = await resolveTokenColor('--accent');
+
+		await interactiveCard.hover();
+		await expect(interactiveCard).toHaveCSS('border-top-color', neutralBorder);
+		await expect(interactiveCard).toHaveCSS('outline-style', 'none');
+
+		const cardLink = interactiveCard.locator('a[href]').first();
+		await expect(cardLink).toBeVisible();
+		await cardLink.focus();
+		await page.keyboard.press('Tab');
+		await page.keyboard.press('Shift+Tab');
+		const focusRing = await cardLink.evaluate((element) => {
+			const style = getComputedStyle(element);
+			return {
+				visible: element.matches(':focus-visible'),
+				outlineStyle: style.outlineStyle,
+				outlineWidth: parseFloat(style.outlineWidth),
+			};
+		});
+		expect(focusRing.visible).toBe(true);
+		expect(focusRing.outlineStyle).toBe('solid');
+		expect(focusRing.outlineWidth).toBeGreaterThanOrEqual(2);
+
+		const selectionStyle = await page.evaluate(() => {
+			const style = getComputedStyle(document.body, '::selection');
+			return { backgroundColor: style.backgroundColor, color: style.color };
+		});
+		expect(selectionStyle).toEqual({
+			backgroundColor: accentYellow,
+			color: 'rgb(0, 0, 0)',
+		});
+
+		await page.goto(
+			'/network?provider=stm&frameMode=record&recordFrom=2026-11-08&recordTo=2026-11-14',
+		);
+		await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+		const networkCard = page
+			.getByRole('main')
+			.locator('[data-slot="card"][data-interactive="true"]')
+			.first();
+		await expect(networkCard).toBeVisible();
+		await networkCard.hover();
+		await expect(networkCard).toHaveCSS('border-top-color', neutralBorder);
+		await expect(networkCard).toHaveCSS('outline-style', 'none');
+
+		await page.goto('/metrics/archive?provider=stm');
+		await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+		const archiveSectionCard = page
+			.getByRole('main')
+			.locator('[data-slot="card"].section-card')
+			.first();
+		const archiveHeader = archiveSectionCard.locator('.section-header').first();
+		await expect(archiveHeader).toBeVisible();
+		await archiveHeader.hover();
+		await expect(archiveSectionCard).toHaveCSS('border-top-color', neutralBorder);
+
+		await page.goto('/metrics?provider=stm');
+		await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+		const marketingCard = page
+			.getByRole('main')
+			.locator('[data-family="marketing"] [data-slot="card"].section-card')
+			.first();
+		const marketingHeader = marketingCard.locator('.section-header').first();
+		await expect(marketingHeader).toBeVisible();
+		const primaryColor = await resolveTokenColor('--primary', '[data-family="marketing"]');
+		const marketingRestBorder = await marketingCard.evaluate(
+			(element) => getComputedStyle(element).borderTopColor,
+		);
+		expect(marketingRestBorder).not.toBe(neutralBorder);
+
+		await marketingHeader.hover();
+		await expect(marketingCard).toHaveCSS('border-top-color', primaryColor);
+	},
+);

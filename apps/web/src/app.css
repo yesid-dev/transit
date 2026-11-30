@@ -31,7 +31,6 @@ html {
 	--transit-page-boundary-color: color-mix(in srgb, var(--muted-foreground) 60%, var(--background));
 	--page-boundary-color: var(--transit-page-boundary-color);
 	--transit-scrollbar: color-mix(in srgb, var(--muted-foreground) 75%, var(--background));
-	--transit-selection: color-mix(in srgb, var(--primary) 24%, transparent);
 }
 
 /* Marketing surfaces (How we measure) restore the @yesid/tokens marketing treatment. */
@@ -58,7 +57,18 @@ html {
 
 :where([data-slot='card'], [data-slot='controls-rail']):not([data-family='marketing'] *) {
 	--border-brand: var(--border);
+	--border-brand-active: var(--border);
 	--shadow-card: none;
+}
+
+/* Keep non-marketing collapsible section cards on their neutral border on hover while preserving
+   keyboard focus rings and the marketing treatment on How we measure. */
+[data-slot='card'].card-surface.section-card:not([data-family='marketing'] *):has(
+	> [data-slot='collapsible'] > .section-header:hover,
+	> [data-slot='collapsible'] > .section-permalink-host > .section-header:hover,
+	> [data-slot='collapsible'] > .section-heading-row > .section-heading > .section-header:hover
+) {
+	border-color: var(--border);
 }
 
 /* A prior Record group may sit beside this group or inside a preceding layout wrapper. */
@@ -151,11 +161,6 @@ html {
 .transit-article-boundary {
 	--page-boundary-color: transparent;
 	border-block-end: 1px solid var(--transit-page-boundary-color);
-}
-
-::selection {
-	color: var(--foreground);
-	background-color: var(--transit-selection);
 }
 
 :root,

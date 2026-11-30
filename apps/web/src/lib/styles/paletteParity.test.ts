@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const appCss = readFileSync(resolve(process.cwd(), 'src/app.css'), 'utf-8');
+const baseCss = readFileSync(resolve(process.cwd(), 'node_modules/@yesid/ui/base.css'), 'utf-8');
 const tokensCss = readFileSync(
 	resolve(process.cwd(), 'node_modules/@yesid/tokens/tokens.css'),
 	'utf-8',
@@ -69,12 +70,23 @@ describe('yesid.dev palette parity', () => {
 		expect(screenWithoutForcedColors).not.toMatch(/\[data-slot=['"]button['"]\]\.bg-primary/u);
 	});
 
-	it('keeps data cards flat while preserving marketing brand borders and card glow', () => {
+	it('keeps data cards flat without colored hover outlines while preserving marketing card styling', () => {
 		expect(screenCss).toMatch(
-			/:where\(\[data-slot='card'\],\s*\[data-slot='controls-rail'\]\):not\(\[data-family='marketing'\]\s*\*\)\s*\{[^}]*--border-brand:\s*var\(--border\);[^}]*--shadow-card:\s*none;/u,
+			/:where\(\[data-slot='card'\],\s*\[data-slot='controls-rail'\]\):not\(\[data-family='marketing'\]\s*\*\)\s*\{[^}]*--border-brand:\s*var\(--border\);[^}]*--border-brand-active:\s*var\(--border\);[^}]*--shadow-card:\s*none;/u,
+		);
+		expect(screenCss).toMatch(
+			/\[data-slot='card'\]\.card-surface\.section-card:not\(\[data-family='marketing'\]\s*\*\):has\([^)]*\.section-header:hover[^)]*\)\s*\{[^}]*border-color:\s*var\(--border\);/u,
 		);
 		expect(screenCss).toMatch(
 			/\[data-family='marketing'\]\s*\{[^}]*--border-brand:\s*color-mix\(in srgb,\s*var\(--primary\)\s*45%,\s*transparent\);[^}]*--shadow-card:/u,
+		);
+	});
+
+	it('inherits the yellow ::selection highlight from @yesid/ui/base.css without overriding it', () => {
+		expect(appCss).not.toMatch(/::selection\b/u);
+		expect(appCss).not.toMatch(/--transit-selection\b/u);
+		expect(baseCss).toMatch(
+			/::selection\s*\{[^}]*background:\s*var\(--accent\);[^}]*color:\s*#000000;/u,
 		);
 	});
 
