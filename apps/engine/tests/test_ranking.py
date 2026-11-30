@@ -15,13 +15,13 @@ from test_health import unmeasured_receipt
 from transit_engine.cities import service_query
 from transit_engine.clean_manifest import STOP_EVENTS
 from transit_engine.measures import (
-    _PUNCTUALITY,
+    PUNCTUALITY,
     EntityKind,
     Question,
     ReadWindow,
-    _punctuality_query,
     ask,
     methods,
+    punctuality_query,
     read_window,
 )
 from transit_engine.ranking import Ranking, rank, wilson_interval
@@ -457,12 +457,12 @@ def test_punctuality_query_uses_single_parquet_scan_and_streaming_fanout(tmp_pat
         ),
         ("line-series-ontime", Question("on_time", "stm", real_day, real_day, group="line"), None),
     ]
-    selected = (_PUNCTUALITY.measures[0],)
+    selected = (PUNCTUALITY.measures[0],)
     with service_query(store, "stm") as conn:
         for label, question, group in cases:
-            window = read_window(conn, store, question, _PUNCTUALITY, selected, group)
+            window = read_window(conn, store, question, PUNCTUALITY, selected, group)
             batch = next(window.batches(days=7))
-            sql, params, _, _ = _punctuality_query(_PUNCTUALITY, batch, question, "11", group)
+            sql, params, _, _ = punctuality_query(PUNCTUALITY, batch, question, "11", group)
             plan = "\n".join(row[1] for row in conn.execute("EXPLAIN " + sql, params).fetchall())
             assert plan.count("READ_PARQUET") == 1, f"{label} scanned Parquet more than once"
             profile_file = tmp_path / f"{label}.json"
@@ -483,9 +483,9 @@ def test_punctuality_query_uses_single_parquet_scan_and_streaming_fanout(tmp_pat
     with service_query(legacy_store, "stm") as conn:
         for kind in ("line", "stop", "departure"):
             question = Question("median_delay", "stm", start, end)
-            window = read_window(conn, legacy_store, question, _PUNCTUALITY, selected, kind)
+            window = read_window(conn, legacy_store, question, PUNCTUALITY, selected, kind)
             batch = next(window.batches(days=7))
-            sql, params, _, _ = _punctuality_query(_PUNCTUALITY, batch, question, "8", kind)
+            sql, params, _, _ = punctuality_query(PUNCTUALITY, batch, question, "8", kind)
             plan = "\n".join(row[1] for row in conn.execute("EXPLAIN " + sql, params).fetchall())
             assert plan.count("READ_PARQUET") == 2, (
                 f"v8 {kind} should scan trip_days and stop_events once each"

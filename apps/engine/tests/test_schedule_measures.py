@@ -157,7 +157,7 @@ def test_waiting_network_fits_the_buffer_without_spilling(tmp_path: Path) -> Non
         memory_mib=192,
     )
     question = measures.Question("waiting_and_gaps", "stm", THURSDAY, THURSDAY)
-    family, selected = measures._SELECTIONS[question.measure]
+    family, selected = measures.SELECTIONS[question.measure]
     assert family.query is not None
     with service_query(store, question.city) as conn:
         conn.execute("SET temp_directory = ''")

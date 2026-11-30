@@ -29,9 +29,9 @@ from transit_engine.cities import (
 )
 from transit_engine.health import data_health
 from transit_engine.measures import (
-    _ALERT_COUNTS_ID,
-    _SELECTIONS,
+    ALERT_COUNTS_ID,
     CORRIDOR_RANKING_DEFAULT,
+    SELECTIONS,
     STRETCH_MEASURES,
     VEHICLE_RANKING_DEFAULT,
     EntityKind,
@@ -548,7 +548,7 @@ class Engine:
             isinstance(question, Question)
             and output == "json"
             and (question.end - question.start).days < 31
-            and _SELECTIONS[question.measure][0].id == _ALERT_COUNTS_ID
+            and SELECTIONS[question.measure][0].id == ALERT_COUNTS_ID
         ):
             # Alert questions read the compact advisory history. Long exports
             # and rankings can read additional data and stay on the record lane.

@@ -67,7 +67,7 @@ def test_punctuality_basis_in_evidence_and_csv(tmp_path: Path, version: int) -> 
 def test_answer_coverage_thresholds(
     name: str, denominator: str, numerator: str, minimum: int, warning: int
 ) -> None:
-    family, selected = measures._SELECTIONS[name]
+    family, selected = measures.SELECTIONS[name]
     window = ReadWindow({}, measured=[str(THURSDAY)], included=[str(THURSDAY)])
     sample = 50
     for total, expected_state, low in [
@@ -109,7 +109,7 @@ def test_delivery_coverage_excludes_lines_without_live_data(tmp_path: Path) -> N
 
 
 def test_corridor_coverage_excludes_cancelled_and_lines_without_live_data() -> None:
-    family, selected = measures._SELECTIONS["median_time_lost"]
+    family, selected = measures.SELECTIONS["median_time_lost"]
     window = ReadWindow({}, measured=[str(THURSDAY)], included=[str(THURSDAY)])
     counts = Counter(scheduled_runs=30, route_without_live_data=4, cancelled=6, capture_gap=20)
     state, values, evidence, _ = evaluate(family, selected, Batch(counts=counts), window)
@@ -327,7 +327,7 @@ def test_cancellation_notice_display_floor(tmp_path: Path) -> None:
 def test_vehicle_reporting_display_floor() -> None:
     window = ReadWindow({}, measured=[str(THURSDAY)], included=[str(THURSDAY)])
     name = "vehicle_reporting_gaps_per_100_hours"
-    family, selected = measures._SELECTIONS[name]
+    family, selected = measures.SELECTIONS[name]
     counts = Counter(tracked_vehicle_days=1, service_us=3_600_000_000, reporting_gaps=1)
     state, values, evidence, _ = evaluate(family, selected, Batch(counts=counts), window)
     assert state == "too_few_to_judge"

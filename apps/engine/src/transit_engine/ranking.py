@@ -20,20 +20,20 @@ from transit_engine.cancellation import check_query
 from transit_engine.cities import service_query
 from transit_engine.clean_manifest import ALERTS, STOP_EVENTS, TRIP_DAYS
 from transit_engine.measures import (
-    _ALERT_COUNTS_ID,
-    _BOUNDARIES,
-    _CORRIDORS_ID,
-    _CROWDING_ID,
-    _PUNCTUALITY,
-    _SELECTIONS,
-    _SERVICE_DELIVERED_ID,
-    _STATES,
-    _US_PER_HOUR,
-    _VEHICLE_COMPLETION_IDS,
-    _VEHICLES_ID,
-    _WAITING_ID,
+    ALERT_COUNTS_ID,
+    BOUNDARIES,
+    CORRIDORS_ID,
+    CROWDING_ID,
     DAYS_PER_QUERY_BATCH,
+    PUNCTUALITY,
+    SELECTIONS,
+    SERVICE_DELIVERED_ID,
+    STATES,
+    US_PER_HOUR,
+    VEHICLE_COMPLETION_IDS,
     VEHICLE_RANKING_DEFAULT,
+    VEHICLES_ID,
+    WAITING_ID,
     Batch,
     EntityKey,
     EntityKind,
@@ -43,16 +43,16 @@ from transit_engine.measures import (
     Question,
     ReadWindow,
     Text,
-    _coverage_evidence,
-    _csv_columns,
-    _daily_partial,
-    _info,
-    _punctuality_evidence,
-    _punctuality_values,
-    _vehicle_rows,
+    coverage_evidence,
+    csv_columns,
+    daily_partial,
     evaluate,
+    info,
     measure_answer,
+    punctuality_evidence,
+    punctuality_values,
     read_window,
+    vehicle_rows,
 )
 from transit_engine.schedule import FREQUENT_HEADWAY_SECONDS, FREQUENT_SPAN_SECONDS
 from transit_engine.series import LOCAL_HOUR as _LOCAL_HOUR
@@ -139,7 +139,7 @@ class Ranking:
     def __post_init__(self) -> None:
         if self.question.group is not None:
             raise ValueError("group applies to /measure")
-        family, measures = _SELECTIONS[self.question.measure]
+        family, measures = SELECTIONS[self.question.measure]
         if family.query is None:
             raise ValueError("this family does not support rankings")
         if len(measures) != 1:
@@ -147,25 +147,25 @@ class Ranking:
         kinds = measures[0].ranking_kinds
         # Old completion ranking URLs still resolve to the measure's unavailable state.
         unavailable_completion = (
-            self.kind == "vehicle" and self.question.measure in _VEHICLE_COMPLETION_IDS
+            self.kind == "vehicle" and self.question.measure in VEHICLE_COMPLETION_IDS
         )
         if kinds is not None and self.kind not in kinds and not unavailable_completion:
             raise ValueError("this measure does not apply to this ranking kind")
-        if self.kind == "segment" and family.id != _CORRIDORS_ID:
+        if self.kind == "segment" and family.id != CORRIDORS_ID:
             raise ValueError("segment rankings require a corridor measure")
         if (
-            family.id != _CORRIDORS_ID
+            family.id != CORRIDORS_ID
             and self.kind != "departure"
             and (self.question.line is not None or self.question.direction is not None)
         ):
             raise ValueError("line and direction ranking filters apply to corridors or departures")
-        if self.kind == "vehicle" and family.id != _VEHICLES_ID:
+        if self.kind == "vehicle" and family.id != VEHICLES_ID:
             raise ValueError("vehicle rankings require a vehicle measure")
-        if family.id == _SERVICE_DELIVERED_ID and (
+        if family.id == SERVICE_DELIVERED_ID and (
             self.kind == "stop" or self.question.stop is not None
         ):
             raise ValueError("trip measures do not apply to stops")
-        if self.question.measure in _BOUNDARIES and self.kind != "line":
+        if self.question.measure in BOUNDARIES and self.kind != "line":
             raise ValueError("first and last trip measures apply to lines")
         if self.service_class is not None and self.kind != "line":
             raise ValueError("class applies to line rankings")
@@ -283,10 +283,10 @@ def _range(
         half_bin = (family.bin_seconds - 1) / 2
         lower, upper = value - half_bin, value + half_bin
         method = "histogram_half_bin"
-    elif family.id == _ALERT_COUNTS_ID:
+    elif family.id == ALERT_COUNTS_ID:
         lower = upper = value
         method = "recorded_alert_hours"
-    elif family.id == _CROWDING_ID:
+    elif family.id == CROWDING_ID:
         effective_sample = counts["occupancy_us"] ** 2 / counts["squared_occupancy_us"]
         lower, upper = wilson_interval(value, effective_sample)
         method = "occupancy_weighted_wilson_95"
@@ -427,11 +427,11 @@ def _rank_batches(
         if historical and ranking.kind != "vehicle":
             _historical_schedule(conn, batch, ranking.kind, totals, question.city, version)
         if include_network:
-            results = _vehicle_rows(
+            results = vehicle_rows(
                 conn, family, batch, question, version, ranking.kind, include_network=True
             )
-        elif family.id == _WAITING_ID and window.partial_receipts:
-            results = _daily_partial(
+        elif family.id == WAITING_ID and window.partial_receipts:
+            results = daily_partial(
                 store, window, family, question, window.included[offset],
                 f"ranking/{ranking.kind}/{question.measure}",
                 partial(family.query, conn, family, batch, question, version, ranking.kind),
@@ -452,17 +452,17 @@ def _rank_batches(
 def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict[str, Any]:
     started = perf_counter()
     question = ranking.question
-    family, selected = _SELECTIONS[question.measure]
+    family, selected = SELECTIONS[question.measure]
     (measure,) = selected
     lines: dict[str, LineSchedule] = {}
     by_vehicle = ranking.kind == "vehicle"
     include_network = with_reference and by_vehicle and question.measure == VEHICLE_RANKING_DEFAULT
-    historical = family.id in {_CROWDING_ID, _ALERT_COUNTS_ID, _VEHICLES_ID}
-    has_own_states = historical or family.id in {_WAITING_ID, _CORRIDORS_ID}
+    historical = family.id in {CROWDING_ID, ALERT_COUNTS_ID, VEHICLES_ID}
+    has_own_states = historical or family.id in {WAITING_ID, CORRIDORS_ID}
     with service_query(store, question.city) as conn:
         window = read_window(conn, store, question, family, selected, ranking.kind)
         if (
-            family is _PUNCTUALITY
+            family is PUNCTUALITY
             and ranking.kind == "departure"
             and measure.percentile is None
             and store.memory_mib >= 2048
@@ -478,7 +478,7 @@ def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict
             # trips or service dates. Bound the raw events held by each DuckDB query.
             # Disjoint service-date batches keep bins, routes, and sample counts exact.
             days = _PERCENTILE_RANKING_BATCH_DAYS if (
-                family is _PUNCTUALITY
+                family is PUNCTUALITY
                 and measure.percentile is not None
                 and ranking.kind in {"line", "stop", "departure"}
             ) else None
@@ -492,7 +492,7 @@ def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict
                 _line_schedules(conn, list(paths), store, question, lines)
 
     network = totals.pop((), Batch()) if include_network else None
-    if with_reference and family.id == _WAITING_ID and ranking.kind == "line":
+    if with_reference and family.id == WAITING_ID and ranking.kind == "line":
         # Trips and matched headways belong to one route. Sum the counts and weighted wait
         # terms before class/limit filtering to obtain the same network comparison in one scan.
         network = Batch()
@@ -507,7 +507,7 @@ def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict
             for route in result.scheduled_routes:
                 class_sizes[classes[route]] += lines[route].trips
                 if (
-                    family.id == _WAITING_ID
+                    family.id == WAITING_ID
                     and result.counts["observed_headways"] >= family.minimum_sample
                 ):
                     frequent_class_sizes[classes[route]] += lines[route].trips
@@ -518,7 +518,7 @@ def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict
     rows: list[tuple[dict[str, Any], int, Counter[str]]] = []
     punctuality_candidates: list[_PunctualityCandidate] = []
     excluded: list[dict[str, Any]] = []
-    punctuality = family is _PUNCTUALITY
+    punctuality = family is PUNCTUALITY
     no_days_measured = window.no_days_measured
     for key, result in totals.items():
         if not by_vehicle and not result.scheduled_routes:
@@ -527,7 +527,7 @@ def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict
         if chosen_class not in {None, "all"} and chosen_class not in service_classes:
             continue
         if punctuality:
-            state, values = _punctuality_values(
+            state, values = punctuality_values(
                 family, selected, result.counts, result.histogram, no_days_measured
             )
             sample = result.counts["classified"]
@@ -537,13 +537,13 @@ def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict
             sample = samples[measure.id]
         value = values[measure.id]
         displayed_sample = (
-            sample / _US_PER_HOUR if measure.id == VEHICLE_RANKING_DEFAULT else sample
+            sample / US_PER_HOUR if measure.id == VEHICLE_RANKING_DEFAULT else sample
         )
         floors = family.ranking_floors.get(ranking.kind, {})
         floor_counts = result.counts
         if "occupancy_vehicle_hours" in floors:
             # Sample is in microseconds for query aggregation and in hours in the registry.
-            floors = {"occupancy_us": floors["occupancy_vehicle_hours"] * _US_PER_HOUR}
+            floors = {"occupancy_us": floors["occupancy_vehicle_hours"] * US_PER_HOUR}
         if value is not None and (
             any(floor_counts[name] < floor for name, floor in floors.items())
             or (measure.ranking_minimum_sample is not None
@@ -553,7 +553,7 @@ def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict
         if not has_own_states and not result.counts["live_candidates"]:
             state, value = "no_live_data", None
         coverage = (
-            _coverage_evidence(family, result.counts["classified"], result.counts["scheduled"])
+            coverage_evidence(family, result.counts["classified"], result.counts["scheduled"])
             if punctuality else evidence
         )
         if value is not None and coverage.get("low_coverage"):
@@ -561,7 +561,7 @@ def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict
                 **_identity(ranking.kind, key, service_classes),
                 "sample": displayed_sample,
                 **evidence,
-                **(_punctuality_evidence(family, result.counts, window.included)
+                **(punctuality_evidence(family, result.counts, window.included)
                    if punctuality else {}),
                 "reason": "low_coverage",
                 "reason_text": _LOW_COVERAGE._asdict(),
@@ -584,16 +584,16 @@ def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict
         }
         if historical and state in {"not_tracked", "not_measured"}:
             entry["sample"] = None
-        elif family.id == _CROWDING_ID:
-            entry["sample"] = sample / _US_PER_HOUR
+        elif family.id == CROWDING_ID:
+            entry["sample"] = sample / US_PER_HOUR
         if value is None:
             if state == "unknown" and not has_own_states:
                 state = "too_few_to_judge"
             if punctuality:
-                entry.update(_punctuality_evidence(family, result.counts, window.included))
+                entry.update(punctuality_evidence(family, result.counts, window.included))
             reason = (
                 _INSUFFICIENT_COVERAGE if entry.get("coverage_reason")
-                else _NOT_MEASURED_ON_DATES if state == "not_measured" else _STATES[state]
+                else _NOT_MEASURED_ON_DATES if state == "not_measured" else STATES[state]
             )
             excluded.append({**entry, "reason": state, "reason_text": reason._asdict()})
         else:
@@ -617,19 +617,19 @@ def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict
     historical_state = {}
     if has_own_states:
         reasons = {entry["reason"] for entry in excluded}
-        if question.measure in _VEHICLE_COMPLETION_IDS:
+        if question.measure in VEHICLE_COMPLETION_IDS:
             state = "not_tracked"
         elif rows:
             state = "measured"
         elif len(reasons) == 1:
             state = reasons.pop()
-        elif family.id == _ALERT_COUNTS_ID and window.not_tracked and not window.measured:
+        elif family.id == ALERT_COUNTS_ID and window.not_tracked and not window.measured:
             state = "not_tracked"
         elif by_vehicle and window.not_tracked and len(window.not_tracked) == len(window.included):
             state = "not_tracked"
         else:
             state = "not_measured" if window.no_days_measured else "unknown"
-        historical_state = {"state": state, "state_text": _STATES[state]._asdict()}
+        historical_state = {"state": state, "state_text": STATES[state]._asdict()}
     return {
         "measure": measure.id,
         "kind": ranking.kind,
@@ -640,7 +640,7 @@ def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict
             {
                 "rank": position,
                 **row,
-                **(_punctuality_evidence(family, counts, window.included) if punctuality else {}),
+                **(punctuality_evidence(family, counts, window.included) if punctuality else {}),
                 "range": row["range"] if "range" in row else
                     _range(row["value"], sample, measure, counts, family),
             }
@@ -649,7 +649,7 @@ def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict
         "excluded": excluded,
         "coverage_note": window.coverage_note,
         "range_notes": {method: note._asdict() for method, note in _RANGE_NOTES.items()},
-        "info": [_info(family, measure)],
+        "info": [info(family, measure)],
         "evidence": evidence,
         **(
             {"reference": measure_answer(
@@ -675,11 +675,11 @@ _RANKING_COLUMNS = {
 
 
 def ranking_csv(answer: dict[str, Any], language: Language) -> str:
-    family, _ = _SELECTIONS[answer["measure"]]
-    columns = {**_RANKING_COLUMNS, **_csv_columns(family)}
-    if family.id == _CROWDING_ID or answer["measure"] == VEHICLE_RANKING_DEFAULT:
+    family, _ = SELECTIONS[answer["measure"]]
+    columns = {**_RANKING_COLUMNS, **csv_columns(family)}
+    if family.id == CROWDING_ID or answer["measure"] == VEHICLE_RANKING_DEFAULT:
         columns["sample"] = Text("Sample (vehicle-hours)", "Échantillon (heures-véhicules)")
-    elif family.id == _VEHICLES_ID:
+    elif family.id == VEHICLES_ID:
         columns["sample"] = Text("Sample (trips)", "Échantillon (trajets)")
     if answer["kind"] == "segment":
         columns.update(
@@ -701,8 +701,8 @@ def ranking_csv(answer: dict[str, Any], language: Language) -> str:
     entries = [*answer["rows"], *answer["excluded"]]
     if not entries:
         # Keep the window evidence exportable even when there are no known entities.
-        reason = _STATES.get(answer.get("state", "")) or (
-            _STATES["unknown"] if common["days_included"] else _NOT_MEASURED_ON_DATES
+        reason = STATES.get(answer.get("state", "")) or (
+            STATES["unknown"] if common["days_included"] else _NOT_MEASURED_ON_DATES
         )
         entries.append({"reason_text": reason._asdict(), "counts": {}, "excluded": {}})
     for entry in entries:
@@ -714,7 +714,7 @@ def ranking_csv(answer: dict[str, Any], language: Language) -> str:
             **entry["excluded"],
             **bounds,
             "range_note": answer["range_notes"].get(bounds.get("method"), {}).get(language),
-            "state": entry.get("reason_text", _STATES["measured"]._asdict())[language],
+            "state": entry.get("reason_text", STATES["measured"]._asdict())[language],
         }
         values = (row.get(name) for name in columns)
         writer.writerow(

@@ -65,7 +65,7 @@ def test_vehicle_field_partials_reuse_validated_days(
         calls += 1
         return compute(*args, **kwargs)
 
-    monkeypatch.setattr(measures, "vehicle_counts", counted)
+    monkeypatch.setattr(scorecard, "vehicle_counts", counted)
     ask(cache_store, question)
     assert calls == 2
     cached = ask(cache_store, single)
