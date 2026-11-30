@@ -24,11 +24,9 @@ function engineIds() {
 		.join('\n');
 	const scorecard = readFileSync(new URL('scorecard.py', engineRoot), 'utf8');
 	const constants = new Map(
-		[
-			...`${measures}\n${scorecard}`.matchAll(
-				/^_?([A-Z][A-Z0-9_]*) = "([a-z0-9_]+)"/gmu,
-			),
-		].map(([, name, id]) => [name!, id!]),
+		[...`${measures}\n${scorecard}`.matchAll(/^_?([A-Z][A-Z0-9_]*) = "([a-z0-9_]+)"/gmu)].map(
+			([, name, id]) => [name!, id!],
+		),
 	);
 	const measureIds = [...measures.matchAll(/Measure\(\s*"([a-z0-9_]+)"/gu)].map(([, id]) => id!);
 	const familyIds = [
