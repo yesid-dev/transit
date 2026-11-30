@@ -5,9 +5,6 @@ import type {
 	MapMouseEvent,
 } from 'maplibre-gl';
 import {
-	RECORD_CORRIDOR_BLEND_ZOOM,
-	RECORD_DETAIL_MIN_ZOOM,
-	RECORD_UNDERLAY_MIN_ZOOM,
 	recordCorridorWidths,
 	recordStopRadii,
 	recordUnmeasuredLine,
@@ -42,15 +39,6 @@ const recordOrder: ExpressionSpecification = [
 ];
 
 const measured: ExpressionSpecification = ['==', ['get', 'state'], 3];
-const corridorOpacity: ExpressionSpecification = [
-	'interpolate',
-	['linear'],
-	['zoom'],
-	RECORD_CORRIDOR_BLEND_ZOOM,
-	0,
-	RECORD_DETAIL_MIN_ZOOM,
-	1,
-];
 
 function rampSize(
 	[first, second, third, fourth, fifth]: readonly [number, number, number, number, number],
@@ -77,7 +65,7 @@ function corridorWidth(network: boolean, extra = 0): ExpressionSpecification {
 				'interpolate',
 				['linear'],
 				['zoom'],
-				10,
+				6,
 				rampSize(recordCorridorWidths.network, extra),
 				16,
 				rampSize(recordCorridorWidths.detail, extra),
@@ -147,14 +135,13 @@ export function attachRecordMap(
 				id: id + suffix,
 				type: 'line',
 				source,
-				...(detail ? { minzoom: RECORD_CORRIDOR_BLEND_ZOOM } : {}),
 				filter: lineFilter,
 				layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': recordOrder },
 				paint: {
 					'line-color': ['get', 'colour'],
-					...(detail ? { 'line-opacity': corridorOpacity } : {}),
+					'line-opacity': 1,
 					'line-width': dash
-						? ['interpolate', ['linear'], ['zoom'], 10, 2.5, 16, recordUnmeasuredLine.width]
+						? ['interpolate', ['linear'], ['zoom'], 6, 2.5, 16, recordUnmeasuredLine.width]
 						: corridorWidth(network),
 					'line-offset': network
 						? ['interpolate', ['linear'], ['zoom'], 12, 0, 15, 3, 16, 5]
@@ -183,11 +170,10 @@ export function attachRecordMap(
 				id: approximateId + suffix,
 				type: 'line',
 				source,
-				...(detail ? { minzoom: RECORD_CORRIDOR_BLEND_ZOOM } : {}),
 				filter: ['==', ['get', 'approximate'], true],
 				paint: {
 					'line-color': outline,
-					...(detail ? { 'line-opacity': corridorOpacity } : {}),
+					'line-opacity': 1,
 					'line-width': 1.5,
 					'line-offset': network
 						? ['interpolate', ['linear'], ['zoom'], 12, 5, 15, 8, 16, 10]
@@ -206,7 +192,7 @@ export function attachRecordMap(
 			map.getSource(RECORD_CORRIDOR_DETAIL_SOURCE)
 		)
 			return;
-		// The small overview has had a frame. Add the rest once and keep both sources across zooms.
+		// The worst corridors have painted on frame 1. Attach the rest immediately at full colour for every zoom.
 		map.addSource(RECORD_CORRIDOR_DETAIL_SOURCE, {
 			type: 'geojson',
 			data: {
@@ -214,36 +200,6 @@ export function attachRecordMap(
 				features: features.features.filter(({ properties }) => !properties.overview),
 			},
 		});
-		if (underlayColour) {
-			map.addLayer(
-				{
-					id: underlayLineId,
-					type: 'line',
-					source: RECORD_CORRIDOR_DETAIL_SOURCE,
-					minzoom: RECORD_UNDERLAY_MIN_ZOOM - 0.25,
-					maxzoom: RECORD_DETAIL_MIN_ZOOM,
-					layout: { 'line-cap': 'round', 'line-join': 'round' },
-					paint: {
-						'line-color': underlayColour,
-						'line-width': 0.75,
-						'line-opacity': [
-							'interpolate',
-							['linear'],
-							['zoom'],
-							RECORD_UNDERLAY_MIN_ZOOM - 0.25,
-							0,
-							RECORD_UNDERLAY_MIN_ZOOM,
-							0.55,
-							RECORD_CORRIDOR_BLEND_ZOOM,
-							0.55,
-							RECORD_DETAIL_MIN_ZOOM,
-							0,
-						],
-					},
-				},
-				segmentIds[0],
-			);
-		}
 		drawLineLayers(RECORD_CORRIDOR_DETAIL_SOURCE, true);
 	}
 	function draw() {
@@ -340,8 +296,7 @@ export function attachRecordMap(
 	function hitIdAt(point: { x: number; y: number }, radius = 5): string | undefined {
 		const raised = pickCorridorMesh(map, point, radius);
 		if (raised !== undefined) return raised;
-		const candidates =
-			map.getZoom() > RECORD_CORRIDOR_BLEND_ZOOM ? [...allIds, ...detailSegmentIds] : allIds;
+		const candidates = [...allIds, ...detailSegmentIds];
 		const layers = candidates.filter((id) => map.getLayer(id));
 		if (!layers.length) return undefined;
 		const { x, y } = point;

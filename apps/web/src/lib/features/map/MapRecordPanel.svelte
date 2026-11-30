@@ -38,13 +38,8 @@
 	import { buildRecordHoverPeek, type MapHoverPoint, type RecordHoverPeek } from './mapHoverPeek';
 	import { recordLayerListLabels } from './map.copy';
 	import {
-		RECORD_CORRIDOR_BLEND_ZOOM,
-		RECORD_DETAIL_MIN_ZOOM,
-		RECORD_OVERVIEW_LIMIT,
-		RECORD_UNDERLAY_MIN_ZOOM,
 		highestWaitsByStop,
 		overviewCorridors,
-		overviewWaits,
 		recordColours,
 		recordCorridors,
 		recordFeatures,
@@ -53,7 +48,6 @@
 		recordMapSampleText,
 		recordRampStep,
 		recordStops,
-		recordUnderlay,
 		type RecordMapLayer,
 		type RecordMark,
 	} from './recordMap';
@@ -80,8 +74,6 @@
 		threeD?: boolean;
 		oncount?: (count: number | null) => void;
 		onapproximate?: (shown: boolean) => void;
-		/** How many marks a capped overview colours; null when every mark is drawn. */
-		oncap?: (count: number | null) => void;
 		pinOnClick?: boolean;
 		pinnedId?: string | null;
 		onhover?: (
@@ -111,7 +103,6 @@
 		threeD = false,
 		oncount,
 		onapproximate,
-		oncap,
 		pinOnClick = false,
 		pinnedId = null,
 		onhover,
@@ -127,7 +118,6 @@
 	const pointLayer = $derived(stopLayer || waitLayer);
 	const additionalReading = $derived(isReadingsLayer(layer));
 	const corridorLayer = $derived(layer === 'corridors' || stretchLayer);
-	const timetableCorridors = $derived(layer === 'corridors');
 	const network = $derived(corridorLayer && !line);
 	const rampMode = $derived(speedLayer ? ('speed' as const) : stopLayer);
 	let corridorResult = $state.raw<{ city: string; paths: CorridorIndex | null } | null>(null);
@@ -291,40 +281,17 @@
 	});
 	const markById = $derived(new Map(marks.map((mark) => [mark.id, mark])));
 	const selected = $derived(selectedId === null ? null : (markById.get(selectedId) ?? null));
-	const corridorOverview = $derived(network ? overviewCorridors(marks, speedLayer) : marks);
-	const corridorOverviewIds = $derived(
-		timetableCorridors && corridorOverview.length < marks.length
-			? new Set(corridorOverview.map(({ id }) => id))
-			: undefined,
+	const corridorOverview = $derived(
+		corridorLayer && network ? overviewCorridors(marks, speedLayer) : marks,
 	);
-	const stretchOverviewIds = $derived(
-		stretchLayer && corridorOverview.length < marks.length
+	const corridorOverviewIds = $derived(
+		corridorLayer && network && corridorOverview.length < marks.length
 			? new Set(corridorOverview.map(({ id }) => id))
 			: undefined,
 	);
 	const waitsByStop = $derived(waitLayer ? highestWaitsByStop(marks) : []);
-	const waitOverview = $derived(overviewWaits(waitsByStop));
-	const waitOverviewIds = $derived(
-		waitLayer && waitOverview.length < waitsByStop.length
-			? new Set(waitOverview.map(({ id }) => id))
-			: undefined,
-	);
-	const atOverview = $derived(
-		timetableCorridors
-			? (reportCamera?.zoom ?? 0) <= RECORD_CORRIDOR_BLEND_ZOOM
-			: (reportCamera?.zoom ?? 0) < RECORD_DETAIL_MIN_ZOOM,
-	);
-	const drawn = $derived(
-		atOverview ? (waitLayer ? waitOverview : corridorOverview) : waitLayer ? waitsByStop : marks,
-	);
-	// The overview colours only the worst; the rest of the layer is drawn thin and neutral.
 	const mapped = $derived(waitLayer ? waitsByStop : marks);
-	// Some marks wait for a closer zoom: the 300 limit, or readings that are not measured.
-	const limited = $derived(atOverview && drawn.length < mapped.length);
-	const capped = $derived(limited && drawn.length === RECORD_OVERVIEW_LIMIT);
-	const underlaid = $derived(limited && (reportCamera?.zoom ?? 0) >= RECORD_UNDERLAY_MIN_ZOOM);
-	$effect(() => oncap?.(capped ? drawn.length : null));
-	$effect(() => onapproximate?.(drawn.some(({ approximate }) => approximate === true)));
+	$effect(() => onapproximate?.(mapped.some(({ approximate }) => approximate === true)));
 	const byValue = (a: RecordMark, b: RecordMark) => {
 		if (a.value == null && b.value == null) return 0;
 		if (a.value == null) return 1;
@@ -394,18 +361,15 @@
 			outlineRgb,
 		};
 	});
-	const flatMarks = $derived(timetableCorridors ? marks : drawn);
 	const measuredPointColumns = $derived(
-		pointLayer
-			? pointColumns(waitLayer ? waitsByStop : marks, waitLayer ? 'waits' : 'stops', rampMode)
-			: [],
+		pointLayer ? pointColumns(mapped, waitLayer ? 'waits' : 'stops', rampMode) : [],
 	);
 	const corridorMeshProfiles = $derived(
 		!pointLayer && threeD && layer !== 'live'
-			? corridorProfiles(
-					marks,
-					speedLayer ? { heightValue: (mark) => speedExtrusionHeight(mark.value!) } : undefined,
-				)
+			? corridorProfiles(marks, {
+					...(speedLayer ? { heightValue: (mark) => speedExtrusionHeight(mark.value!) } : {}),
+					rampMode,
+				})
 			: [],
 	);
 	function emitRecordHover(hit: RecordHoverHit | null) {
@@ -449,18 +413,16 @@
 		});
 	}
 	$effect(() => {
-		if (!map || !flatMarks.length) {
+		if (!map || !mapped.length) {
 			onhover?.(null);
 			return;
 		}
 		const { css, mutedInk, outline } = paint;
-		const features = recordFeatures(flatMarks, css, rampMode, mutedInk, corridorOverviewIds);
+		const features = recordFeatures(mapped, css, rampMode, mutedInk, corridorOverviewIds);
 		return attachRecordMap(map, features, (id) => (selectedId = id), {
 			network,
 			waits: waitLayer,
 			corridorOverview: corridorOverviewIds !== undefined,
-			underlay: !timetableCorridors && underlaid ? recordUnderlay(mapped, drawn) : undefined,
-			underlayColour: mutedInk,
 			outline,
 			hideMeasuredPoints: pointLayer,
 			hideShapedMeasuredLines: !pointLayer && threeD && corridorMeshProfiles.length > 0,
@@ -480,7 +442,6 @@
 		return attachPointColumnMesh(map, measuredPointColumns, colours, {
 			waits: waitLayer,
 			outline: paint.outlineRgb,
-			overview: waitLayer ? waitOverviewIds : undefined,
 		});
 	});
 	$effect(() => {
@@ -492,8 +453,7 @@
 				return [id, [r / 255, g / 255, b / 255] as const];
 			}),
 		);
-		const overviewIds = timetableCorridors ? corridorOverviewIds : stretchOverviewIds;
-		return attachCorridorMesh(map, corridorMeshProfiles, colours, overviewIds);
+		return attachCorridorMesh(map, corridorMeshProfiles, colours);
 	});
 	$effect(() => {
 		const instance = map;
@@ -742,24 +702,6 @@
 								>{shownCount(listed.length)}</span
 							>
 						</div>
-						{#if limited}
-							<p class="text-muted-foreground" data-record-cap-note>
-								{capped
-									? tr(
-											`The map colours the ${shownCount(drawn.length)} worst at this zoom.`,
-											`La carte colore les ${shownCount(drawn.length)} pires à ce zoom.`,
-										)
-									: pointLayer
-										? tr(
-												'Zoom in to see the stops without a reading.',
-												'Zoomez pour voir les arrêts sans mesure.',
-											)
-										: tr(
-												'Zoom in to see the stretches without a reading.',
-												'Zoomez pour voir les tronçons sans mesure.',
-											)}
-							</p>
-						{/if}
 						<ul>
 							{#each listed.slice(0, limit) as mark (mark.id)}
 								{@const lineId = measuredLine(mark)}
@@ -972,6 +914,7 @@
 	.results {
 		max-height: 8rem;
 		overflow: auto;
+		overscroll-behavior: contain;
 	}
 	.results button {
 		width: 100%;

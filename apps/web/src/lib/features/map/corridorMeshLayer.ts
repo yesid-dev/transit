@@ -1,40 +1,44 @@
 import type { CustomLayerInterface, Map as MapLibreMap } from 'maplibre-gl';
 import type { CorridorProfile } from './recordExtrusions';
-import { RECORD_CORRIDOR_BLEND_ZOOM, RECORD_DETAIL_MIN_ZOOM } from './recordMap';
 import {
 	recordColumnPitchFactor,
 	recordCorridorHeightFraction,
 	recordCorridorHeightPixels,
+	recordCorridorMinHalfWidthPixels,
 	recordCorridorSideShade,
 } from './recordMarkSizes';
 import { pickPointColumnMesh, renderedPointColumnHeights } from './pointColumnLayer';
 
 const layerId = 'record-map-corridor-mesh';
-const stride = 7;
-const vertexSource = `#version 300 es
-	layout(location = 0) in vec3 vertex;
-	layout(location = 1) in vec3 colour;
-	layout(location = 2) in float overview;
+const stride = 11;
+
+export const CORRIDOR_MESH_VERTEX_SOURCE = `#version 300 es
+	layout(location = 0) in vec3 centerZ;
+	layout(location = 1) in vec3 lateralPhys;
+	layout(location = 2) in vec3 colour;
+	layout(location = 3) in vec2 meta;
 	uniform mat4 matrix;
 	uniform float heightScale;
-	uniform float detail;
+	uniform float minHalfWidths[5];
 	out vec3 surface;
 	out vec3 pigment;
-	flat out float visible;
 	void main() {
-		visible = mix(detail, 1.0, overview);
-		surface = vec3(vertex.xy, vertex.z * heightScale * visible);
+		int stepIndex = clamp(int(meta.x + 0.5), 0, 4);
+		float halfWidth = max(lateralPhys.z, minHalfWidths[stepIndex]);
+		vec2 xy = centerZ.xy + lateralPhys.xy * halfWidth;
+		surface = vec3(xy, centerZ.z * heightScale);
 		pigment = colour;
-		gl_Position = matrix * vec4(surface, 1.0);
+		vec4 clip = matrix * vec4(surface, 1.0);
+		clip.z -= meta.y * 0.0001 * clip.w;
+		gl_Position = clip;
 	}`;
+
 const fragmentSource = `#version 300 es
 	precision highp float;
 	in vec3 surface;
 	in vec3 pigment;
-	flat in float visible;
 	out vec4 fragment;
 	void main() {
-		if (visible <= 0.0) discard;
 		vec3 rawNormal = cross(dFdx(surface), dFdy(surface));
 		float normalLen = length(rawNormal);
 		float topness = normalLen > 1e-12 ? abs(rawNormal.z) / normalLen : 1.0;
@@ -47,14 +51,14 @@ interface DrawData {
 	buffers: WebGLBuffer[];
 	matrix: WebGLUniformLocation | null;
 	heightScale: WebGLUniformLocation | null;
-	detail: WebGLUniformLocation | null;
+	minHalfWidths: WebGLUniformLocation | null;
 }
 
 function makeProgram(gl: WebGL2RenderingContext): WebGLProgram | null {
 	const program = gl.createProgram();
 	if (!program) return null;
 	for (const [type, source] of [
-		[gl.VERTEX_SHADER, vertexSource],
+		[gl.VERTEX_SHADER, CORRIDOR_MESH_VERTEX_SOURCE],
 		[gl.FRAGMENT_SHADER, fragmentSource],
 	] as const) {
 		const shader = gl.createShader(type);
@@ -74,85 +78,132 @@ function makeProgram(gl: WebGL2RenderingContext): WebGLProgram | null {
 }
 
 type RGB = readonly [number, number, number];
+type ScreenPoint = { x: number; y: number };
 
-function mesh(
+export interface CorridorMeshRange {
+	id: string;
+	step: 0 | 1 | 2 | 3 | 4;
+	rank: number;
+	from: number;
+	to: number;
+	minCx: number;
+	maxCx: number;
+	minCy: number;
+	maxCy: number;
+	maxPhysHalf: number;
+	maxLateral: number;
+}
+
+export interface CorridorMeshData {
+	origin: readonly [number, number];
+	ordered: readonly CorridorProfile[];
+	vertices: Float32Array;
+	indices: Uint32Array;
+	ranges: CorridorMeshRange[];
+}
+
+export interface CorridorPickState {
+	vertices: Float32Array;
+	indices: Uint32Array;
+	ranges: readonly CorridorMeshRange[];
+	matrix: ArrayLike<number>;
+	width: number;
+	height: number;
+	heightScale: number;
+	worldScale: number;
+	minHalfWidths: ArrayLike<number>;
+}
+
+/**
+ * Build screen-space-expandable 3D corridor ribbon geometry for all measured profiles,
+ * sorted ascending by severity step and height so worst corridors sit cleanly on top.
+ */
+export function buildCorridorMesh(
 	profiles: readonly CorridorProfile[],
 	colours: ReadonlyMap<string, RGB>,
-	overview: ReadonlySet<string> | undefined,
-) {
-	const origin = profiles[0]!.stations[0]!.left;
-	const rows = profiles.reduce((total, profile) => total + profile.stations.length, 0);
+): CorridorMeshData {
+	const ordered = [...profiles].sort((a, b) => a.step - b.step || a.maxHeight - b.maxHeight);
+	const origin = ordered[0]!.stations[0]!.center;
+	const rows = ordered.reduce((total, profile) => total + profile.stations.length, 0);
 	const vertices = new Float32Array(rows * 4 * stride);
 	const indices = new Uint32Array(rows * 18);
-	const ranges: {
-		id: string;
-		from: number;
-		to: number;
-		overview: boolean;
-		left: number;
-		right: number;
-		top: number;
-		bottom: number;
-	}[] = [];
-	const detail = overview ? profiles.filter(({ id }) => !overview.has(id)) : [];
-	const ordered = overview
-		? [...profiles.filter(({ id }) => overview.has(id)), ...detail]
-		: profiles;
+	const ranges: CorridorMeshRange[] = [];
+	const total = Math.max(1, ordered.length);
 	let row = 0,
 		index = 0;
 	const face = (a: number, b: number, c: number, d: number) => {
 		indices.set([a, b, c, c, b, d], index);
 		index += 6;
 	};
-	let overviewCount = 0;
-	for (const { id, stations, startJoined, endJoined } of ordered) {
-		const [red, green, blue] = colours.get(id)!;
-		const always = !overview || overview.has(id) ? 1 : 0;
+	for (const [profileIndex, { id, step, stations }] of ordered.entries()) {
+		const [red, green, blue] = colours.get(id) ?? [0, 0, 0];
+		const rank = profileIndex / total;
 		const from = index;
-		let west = Infinity,
-			east = -Infinity,
-			north = Infinity,
-			south = -Infinity;
-		for (const [i, { left, right, height }] of stations.entries()) {
+		let minCx = Infinity,
+			maxCx = -Infinity,
+			minCy = Infinity,
+			maxCy = -Infinity,
+			maxPhysHalf = 0,
+			maxLateral = 0;
+		for (const [i, { center, lateral, physicalHalfWidth, height }] of stations.entries()) {
 			const base = row++ * 4;
 			// Anchor extrusion height to real time-lost seconds so equal delays keep equal height.
 			const raised = recordCorridorHeightFraction(height);
-			const [lx, ly] = [left[0] - origin[0], left[1] - origin[1]];
-			const [rx, ry] = [right[0] - origin[0], right[1] - origin[1]];
-			west = Math.min(west, lx, rx);
-			east = Math.max(east, lx, rx);
-			north = Math.min(north, ly, ry);
-			south = Math.max(south, ly, ry);
+			const cx = center[0] - origin[0];
+			const cy = center[1] - origin[1];
+			const [lx, ly] = lateral;
+			minCx = Math.min(minCx, cx);
+			maxCx = Math.max(maxCx, cx);
+			minCy = Math.min(minCy, cy);
+			maxCy = Math.max(maxCy, cy);
+			maxPhysHalf = Math.max(maxPhysHalf, physicalHalfWidth);
+			maxLateral = Math.max(maxLateral, Math.hypot(lx, ly));
 			vertices.set(
 				[
+					cx,
+					cy,
+					raised,
+					-lx,
+					-ly,
+					physicalHalfWidth,
+					red,
+					green,
+					blue,
+					step,
+					rank,
+					cx,
+					cy,
+					raised,
 					lx,
 					ly,
-					raised,
+					physicalHalfWidth,
 					red,
 					green,
 					blue,
-					always,
-					rx,
-					ry,
-					raised,
+					step,
+					rank,
+					cx,
+					cy,
+					0,
+					-lx,
+					-ly,
+					physicalHalfWidth,
 					red,
 					green,
 					blue,
-					always,
+					step,
+					rank,
+					cx,
+					cy,
+					0,
 					lx,
 					ly,
-					0,
+					physicalHalfWidth,
 					red,
 					green,
 					blue,
-					always,
-					rx,
-					ry,
-					0,
-					red,
-					green,
-					blue,
-					always,
+					step,
+					rank,
 				],
 				base * stride,
 			);
@@ -161,27 +212,149 @@ function mesh(
 				face(base - 4, base, base - 2, base + 2);
 				face(base - 3, base - 1, base + 1, base + 3);
 			}
-			if ((i === 0 && !startJoined) || (i === stations.length - 1 && !endJoined))
-				face(base, base + 1, base + 2, base + 3);
+			if (i === 0 || i === stations.length - 1) face(base, base + 1, base + 2, base + 3);
 		}
-		if (always) overviewCount = index;
 		ranges.push({
 			id,
+			step,
+			rank,
 			from,
 			to: index,
-			overview: Boolean(always),
-			left: west,
-			right: east,
-			top: north,
-			bottom: south,
+			minCx,
+			maxCx,
+			minCy,
+			maxCy,
+			maxPhysHalf,
+			maxLateral,
 		});
 	}
-	return { origin, vertices, indices: indices.subarray(0, index), ranges, overviewCount };
+	return { origin, ordered, vertices, indices: indices.subarray(0, index), ranges };
+}
+
+/**
+ * Pure 3D corridor picker matching the vertex shader's screen-space minimum ribbon half-width.
+ * Prefers direct hits on the rendered ribbon geometry, falling back to an optional comfort radius.
+ */
+export function pickCorridorAt(
+	state: CorridorPickState,
+	point: ScreenPoint,
+	minHitRadiusPx = 0,
+): string | undefined {
+	const {
+		vertices,
+		indices,
+		ranges,
+		matrix,
+		width,
+		height,
+		heightScale,
+		worldScale,
+		minHalfWidths,
+	} = state;
+	if (!ranges.length || width <= 0 || height <= 0) return undefined;
+	const px = (2 * point.x) / width - 1;
+	const py = 1 - (2 * point.y) / height;
+	// Intersect the screen ray with the ground and its highest possible roof.
+	// Corridors outside that horizontal interval cannot be hit.
+	const xOffset = (i: number) => matrix[i]! - px * matrix[i + 3]!;
+	const yOffset = (i: number) => matrix[i + 1]! - py * matrix[i + 3]!;
+	const a = xOffset(0),
+		b = xOffset(4),
+		c = yOffset(0),
+		d = yOffset(4);
+	const determinant = a * d - b * c;
+	if (Math.abs(determinant) < 1e-8) return undefined;
+	const horizontal = (z: number) => {
+		const x = -xOffset(8) * z - xOffset(12);
+		const y = -yOffset(8) * z - yOffset(12);
+		return [(x * d - b * y) / determinant, (a * y - c * x) / determinant] as const;
+	};
+	const [groundX, groundY] = horizontal(0);
+	const [roofX, roofY] = horizontal(heightScale);
+	const left = Math.min(groundX, roofX),
+		right = Math.max(groundX, roofX);
+	const top = Math.min(groundY, roofY),
+		bottom = Math.max(groundY, roofY);
+	const comfortFloor = minHitRadiusPx > 0 && worldScale > 0 ? minHitRadiusPx / worldScale : 0;
+
+	const project = (vertex: number, minHalf: number) => {
+		const offset = vertex * stride;
+		const cx = vertices[offset]!,
+			cy = vertices[offset + 1]!,
+			z = vertices[offset + 2]! * heightScale;
+		const lx = vertices[offset + 3]!,
+			ly = vertices[offset + 4]!,
+			physHalf = vertices[offset + 5]!;
+		const halfWidth = Math.max(physHalf, minHalf);
+		const x = cx + lx * halfWidth;
+		const y = cy + ly * halfWidth;
+		const coordinate = (row: number) =>
+			matrix[row]! * x + matrix[4 + row]! * y + matrix[8 + row]! * z + matrix[12 + row]!;
+		const w = coordinate(3);
+		return [coordinate(0) / w, coordinate(1) / w, coordinate(2) / w, w] as const;
+	};
+
+	const testRange = (range: CorridorMeshRange, minHalf: number): number | undefined => {
+		let best = Infinity;
+		for (let i = range.from; i < range.to; i += 3) {
+			const [ax, ay, az, aw] = project(indices[i]!, minHalf);
+			const [bx, by, bz, bw] = project(indices[i + 1]!, minHalf);
+			const [cx, cy, cz, cw] = project(indices[i + 2]!, minHalf);
+			if (
+				Math.min(aw, bw, cw) <= 0 ||
+				px < Math.min(ax, bx, cx) ||
+				px > Math.max(ax, bx, cx) ||
+				py < Math.min(ay, by, cy) ||
+				py > Math.max(ay, by, cy)
+			)
+				continue;
+			const area = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+			if (!area) continue;
+			const u = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / area;
+			const v = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / area;
+			if (u < 0 || v < 0 || u + v > 1) continue;
+			const z = az * u + bz * v + cz * (1 - u - v) - range.rank * 0.0001;
+			if (z >= -1 && z < best) best = z;
+		}
+		return best < Infinity ? best : undefined;
+	};
+
+	let exactId: string | undefined;
+	let exactDepth = 1;
+	let comfortId: string | undefined;
+	let comfortDepth = 1;
+
+	for (const range of ranges) {
+		const exactMin = minHalfWidths[range.step] ?? 0;
+		const comfortMin = Math.max(exactMin, comfortFloor);
+		const pad = Math.max(range.maxPhysHalf, comfortMin) * range.maxLateral;
+		if (
+			right < range.minCx - pad ||
+			left > range.maxCx + pad ||
+			bottom < range.minCy - pad ||
+			top > range.maxCy + pad
+		)
+			continue;
+		const exactHit = testRange(range, exactMin);
+		if (exactHit !== undefined && exactHit < exactDepth) {
+			exactDepth = exactHit;
+			exactId = range.id;
+		} else if (exactId === undefined && comfortMin > exactMin) {
+			const comfortHit = testRange(range, comfortMin);
+			if (comfortHit !== undefined && comfortHit < comfortDepth) {
+				comfortDepth = comfortHit;
+				comfortId = range.id;
+			}
+		}
+	}
+	return exactId ?? comfortId;
 }
 
 const rendered = new WeakMap<MapLibreMap, () => { height: number; fraction: number }[]>();
-type ScreenPoint = { x: number; y: number };
-const pickers = new WeakMap<MapLibreMap, (point: ScreenPoint) => string | undefined>();
+const pickers = new WeakMap<
+	MapLibreMap,
+	(point: ScreenPoint, minHitRadiusPx?: number) => string | undefined
+>();
 
 export function renderedCorridorHeights(map: MapLibreMap) {
 	const corridors = rendered.get(map);
@@ -190,94 +363,40 @@ export function renderedCorridorHeights(map: MapLibreMap) {
 }
 
 export function pickCorridorMesh(map: MapLibreMap, point: ScreenPoint, minHitRadiusPx?: number) {
-	return pickPointColumnMesh(map, point, minHitRadiusPx) ?? pickers.get(map)?.(point);
+	return (
+		pickPointColumnMesh(map, point, minHitRadiusPx) ?? pickers.get(map)?.(point, minHitRadiusPx)
+	);
 }
 
 export function attachCorridorMesh(
 	map: MapLibreMap,
 	profiles: readonly CorridorProfile[],
 	colours: ReadonlyMap<string, RGB>,
-	overview?: ReadonlySet<string>,
 ) {
 	if (!profiles.length) return () => {};
-	const { origin, vertices, indices, ranges, overviewCount } = mesh(profiles, colours, overview);
+	const { origin, ordered, vertices, indices, ranges } = buildCorridorMesh(profiles, colours);
 	const matrix = new Float32Array(16);
+	const minHalfWidths = new Float32Array(5);
 	let gpu: DrawData | undefined;
 	let heightScale = 0;
-	let detail = 0;
-	function pick(point: ScreenPoint) {
+	let worldScale = 512 * 2 ** 11;
+	function pick(point: ScreenPoint, minHitRadiusPx = 0) {
 		const canvas = map.getCanvas();
-		const px = (2 * point.x) / canvas.clientWidth - 1;
-		const py = 1 - (2 * point.y) / canvas.clientHeight;
-		// Intersect the screen ray with the ground and its highest possible roof.
-		// Corridors outside that horizontal interval cannot be hit.
-		const xOffset = (i: number) => matrix[i]! - px * matrix[i + 3]!;
-		const yOffset = (i: number) => matrix[i + 1]! - py * matrix[i + 3]!;
-		const a = xOffset(0),
-			b = xOffset(4),
-			c = yOffset(0),
-			d = yOffset(4);
-		const determinant = a * d - b * c;
-		const horizontal = (z: number) => {
-			const x = -xOffset(8) * z - xOffset(12);
-			const y = -yOffset(8) * z - yOffset(12);
-			return [(x * d - b * y) / determinant, (a * y - c * x) / determinant] as const;
-		};
-		if (Math.abs(determinant) < 1e-8) return;
-		const [groundX, groundY] = horizontal(0);
-		const [roofX, roofY] = horizontal(heightScale);
-		const left = Math.min(groundX, roofX),
-			right = Math.max(groundX, roofX);
-		const top = Math.min(groundY, roofY),
-			bottom = Math.max(groundY, roofY);
-		const project = (vertex: number, scale: number) => {
-			const offset = vertex * stride;
-			const x = vertices[offset]!,
-				y = vertices[offset + 1]!,
-				z = vertices[offset + 2]! * scale;
-			const coordinate = (row: number) =>
-				matrix[row]! * x + matrix[4 + row]! * y + matrix[8 + row]! * z + matrix[12 + row]!;
-			const w = coordinate(3);
-			return [coordinate(0) / w, coordinate(1) / w, coordinate(2) / w, w] as const;
-		};
-		let id: string | undefined;
-		let depth = 1;
-		for (const range of ranges) {
-			const visible = range.overview ? 1 : detail;
-			const scale = heightScale * visible;
-			if (
-				visible <= 0 ||
-				right < range.left ||
-				left > range.right ||
-				bottom < range.top ||
-				top > range.bottom
-			)
-				continue;
-			for (let i = range.from; i < range.to; i += 3) {
-				const [ax, ay, az, aw] = project(indices[i]!, scale);
-				const [bx, by, bz, bw] = project(indices[i + 1]!, scale);
-				const [cx, cy, cz, cw] = project(indices[i + 2]!, scale);
-				if (
-					Math.min(aw, bw, cw) <= 0 ||
-					px < Math.min(ax, bx, cx) ||
-					px > Math.max(ax, bx, cx) ||
-					py < Math.min(ay, by, cy) ||
-					py > Math.max(ay, by, cy)
-				)
-					continue;
-				const area = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
-				if (!area) continue;
-				const u = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / area;
-				const v = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / area;
-				if (u < 0 || v < 0 || u + v > 1) continue;
-				const z = az * u + bz * v + cz * (1 - u - v);
-				if (z >= -1 && z < depth) {
-					id = range.id;
-					depth = z;
-				}
-			}
-		}
-		return id;
+		return pickCorridorAt(
+			{
+				vertices,
+				indices,
+				ranges,
+				matrix,
+				width: canvas.clientWidth,
+				height: canvas.clientHeight,
+				heightScale,
+				worldScale,
+				minHalfWidths,
+			},
+			point,
+			minHitRadiusPx,
+		);
 	}
 	const layer: CustomLayerInterface = {
 		id: layerId,
@@ -301,10 +420,11 @@ export function attachCorridorMesh(
 			for (const [location, size, offset] of [
 				[0, 3, 0],
 				[1, 3, 3],
-				[2, 1, 6],
-			]) {
-				gl.enableVertexAttribArray(location!);
-				gl.vertexAttribPointer(location!, size!, gl.FLOAT, false, stride * 4, offset! * 4);
+				[2, 3, 6],
+				[3, 2, 9],
+			] as const) {
+				gl.enableVertexAttribArray(location);
+				gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride * 4, offset * 4);
 			}
 			gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, element);
 			gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
@@ -315,7 +435,7 @@ export function attachCorridorMesh(
 				buffers: [vertex, element],
 				matrix: gl.getUniformLocation(program, 'matrix'),
 				heightScale: gl.getUniformLocation(program, 'heightScale'),
-				detail: gl.getUniformLocation(program, 'detail'),
+				minHalfWidths: gl.getUniformLocation(program, 'minHalfWidths'),
 			};
 		},
 		render(gl, { defaultProjectionData }) {
@@ -328,40 +448,33 @@ export function attachCorridorMesh(
 					projection[i]! * origin[0] + projection[4 + i]! * origin[1] + projection[12 + i]!;
 			const zoom = map.getZoom();
 			const ratio = map.getPixelRatio();
+			worldScale = 512 * 2 ** zoom;
 			const pixels = recordCorridorHeightPixels(
 				gl.drawingBufferWidth / ratio,
 				gl.drawingBufferHeight / ratio,
 				zoom,
 			);
-			heightScale = (pixels * recordColumnPitchFactor(map.getPitch())) / (512 * 2 ** zoom);
-			detail = Math.max(
-				0,
-				Math.min(
-					1,
-					(zoom - RECORD_CORRIDOR_BLEND_ZOOM) /
-						(RECORD_DETAIL_MIN_ZOOM - RECORD_CORRIDOR_BLEND_ZOOM),
-				),
-			);
+			heightScale = (pixels * recordColumnPitchFactor(map.getPitch())) / worldScale;
+			for (let step = 0; step < 5; step++) {
+				minHalfWidths[step] = recordCorridorMinHalfWidthPixels(step) / worldScale;
+			}
 			gl.useProgram(gpu.program);
 			gl.bindVertexArray(gpu.vao);
 			gl.uniformMatrix4fv(gpu.matrix, false, matrix);
 			gl.uniform1f(gpu.heightScale, heightScale);
-			gl.uniform1f(gpu.detail, detail);
+			gl.uniform1fv(gpu.minHalfWidths, minHalfWidths);
 			gl.disable(gl.CULL_FACE);
-			const count = detail > 0 ? indices.length : overviewCount;
-			gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
+			gl.depthFunc(gl.LEQUAL);
+			gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_INT, 0);
 			gl.bindVertexArray(null);
-			if (count > 0 && !rendered.has(map)) {
+			if (indices.length > 0 && !rendered.has(map)) {
 				rendered.set(map, () =>
 					heightScale <= 0
 						? []
-						: profiles.map(({ stations }) => {
-								const height = stations.reduce(
-									(highest, station) => Math.max(highest, station.height),
-									0,
-								);
-								return { height, fraction: recordCorridorHeightFraction(height) };
-							}),
+						: ordered.map(({ maxHeight }) => ({
+								height: maxHeight,
+								fraction: recordCorridorHeightFraction(maxHeight),
+							})),
 				);
 				pickers.set(map, pick);
 			}

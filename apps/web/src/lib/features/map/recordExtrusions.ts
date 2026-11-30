@@ -17,11 +17,15 @@ interface Corridor {
 	to: string;
 	lines: readonly string[] | undefined;
 	direction: number | null | undefined;
+	step: 0 | 1 | 2 | 3 | 4;
 	value: number;
 	points: Point[];
 }
 
-interface Station {
+export interface CorridorStation {
+	center: Point;
+	lateral: Point;
+	physicalHalfWidth: number;
 	left: Point;
 	right: Point;
 	height: number;
@@ -29,7 +33,9 @@ interface Station {
 
 export interface CorridorProfile {
 	id: string;
-	stations: Station[];
+	step: 0 | 1 | 2 | 3 | 4;
+	maxHeight: number;
+	stations: CorridorStation[];
 	startJoined: boolean;
 	endJoined: boolean;
 }
@@ -69,7 +75,7 @@ function miterCosine(before: Point, after: Point): number {
 	return length > 0.001 ? (x * after[0] + y * after[1]) / length : 0;
 }
 
-function crossSection(point: Point, height: number, before: Point, after: Point): Station {
+function crossSection(point: Point, height: number, before: Point, after: Point): CorridorStation {
 	const x = before[0] + after[0],
 		y = before[1] + after[1];
 	const length = Math.hypot(x, y);
@@ -77,13 +83,18 @@ function crossSection(point: Point, height: number, before: Point, after: Point)
 	const cosHalf = nx * after[0] + ny * after[1];
 	const miter = Math.min(MAX_MITER, 1 / Math.max(MIN_MITER_COS, cosHalf));
 	const metres = Math.cosh(Math.PI * (1 - 2 * point[1])) / EARTH_CIRCUMFERENCE_METRES;
-	const offset = (width: number): Point => [
-		point[0] + nx * width * metres * miter,
-		point[1] + ny * width * metres * miter,
+	const lateral: Point = [nx * miter, ny * miter];
+	const physicalHalfWidth = HALF_WIDTH_METRES * metres;
+	const center: Point = [
+		point[0] + lateral[0] * DIRECTION_OFFSET_METRES * metres,
+		point[1] + lateral[1] * DIRECTION_OFFSET_METRES * metres,
 	];
 	return {
-		left: offset(DIRECTION_OFFSET_METRES - HALF_WIDTH_METRES),
-		right: offset(DIRECTION_OFFSET_METRES + HALF_WIDTH_METRES),
+		center,
+		lateral,
+		physicalHalfWidth,
+		left: [center[0] - lateral[0] * physicalHalfWidth, center[1] - lateral[1] * physicalHalfWidth],
+		right: [center[0] + lateral[0] * physicalHalfWidth, center[1] + lateral[1] * physicalHalfWidth],
 		height,
 	};
 }
@@ -109,12 +120,16 @@ function smooth(a: number, b: number, t: number): number {
 // junction elevation; unconnected dead-end caps taper smoothly instead of dropping off a cliff.
 export function corridorProfiles(
 	marks: readonly RecordMark[],
-	options?: { heightValue?: (mark: RecordMark) => number },
+	options?: {
+		heightValue?: (mark: RecordMark) => number;
+		rampMode?: RecordRampMode;
+	},
 ): CorridorProfile[] {
 	const corridors: Corridor[] = [];
 	const starts = new Map<string, Corridor[]>();
 	const ends = new Map<string, Corridor[]>();
 	const heightOf = options?.heightValue ?? ((mark: RecordMark) => Math.max(0, mark.value!));
+	const rampMode: RecordRampMode = options?.rampMode ?? false;
 	for (const mark of marks) {
 		const { id, fromStop: from, toStop: to, direction, geometry } = mark;
 		if (
@@ -133,12 +148,14 @@ export function corridorProfiles(
 		if (points.length < 2) continue;
 		const rawHeight = heightOf(mark);
 		if (!Number.isFinite(rawHeight)) continue;
+		const step = (recordRampStep(3, mark.value, rampMode) ?? 0) as 0 | 1 | 2 | 3 | 4;
 		const corridor = {
 			id,
 			from,
 			to,
 			direction,
 			lines: mark.lines,
+			step,
 			value: Math.max(0, rawHeight),
 			points,
 		};
@@ -242,7 +259,7 @@ export function corridorProfiles(
 				? smooth(value, end, (t - (1 - DEAD_END_TAPER_FRACTION)) / DEAD_END_TAPER_FRACTION)
 				: value;
 		};
-		const stations: Station[] = [];
+		const stations: CorridorStation[] = [];
 		const sectionSteps = 10;
 		for (let i = 0, step = 1; i < points.length; i++) {
 			const point = points[i]!;
@@ -265,7 +282,15 @@ export function corridorProfiles(
 				stations.push(crossSection(point, h, before, after));
 			}
 		}
-		profiles.push({ id, stations, startJoined: Boolean(from), endJoined: Boolean(to) });
+		const maxHeight = stations.reduce((highest, station) => Math.max(highest, station.height), 0);
+		profiles.push({
+			id,
+			step: corridor.step,
+			maxHeight,
+			stations,
+			startJoined: Boolean(from),
+			endJoined: Boolean(to),
+		});
 	}
 	return profiles;
 }

@@ -3,25 +3,34 @@ import { expect, it, vi } from 'vitest';
 import { type RecordFeatures } from './recordMap';
 import { attachRecordMap, RECORD_CORRIDOR_DETAIL_SOURCE } from './recordMapLayers';
 
-it('lets the overview paint before attaching the full detail and keeps both sources on idle', () => {
+it('lets the overview paint before attaching the full detail at full colour for every zoom', () => {
 	const sources = new Map<string, { data: RecordFeatures }>();
-	const layers = new Set<string>();
-	const idle = new Set<() => void>();
+	const layers = new Map<
+		string,
+		{ id: string; minzoom?: number; paint?: Record<string, unknown> }
+	>();
+	const handlers = new Map<string, Set<(event?: unknown) => void>>();
 	let overviewLoaded = false;
+	const queryRenderedFeatures = vi.fn(() => [{ properties: { id: '1' } }]);
 	const map = {
 		isStyleLoaded: () => true,
 		isSourceLoaded: () => overviewLoaded,
+		getZoom: () => 8,
 		getSource: (id: string) => sources.get(id),
-		getLayer: (id: string) => layers.has(id),
+		getLayer: (id: string) => layers.get(id),
 		addSource: vi.fn((id: string, source: { data: RecordFeatures }) => sources.set(id, source)),
-		addLayer: ({ id }: { id: string }) => layers.add(id),
+		addLayer: (layer: { id: string; minzoom?: number; paint?: Record<string, unknown> }) =>
+			layers.set(layer.id, layer),
 		removeSource: (id: string) => sources.delete(id),
 		removeLayer: (id: string) => layers.delete(id),
-		on: (name: string, run: () => void) => {
-			if (name === 'idle') idle.add(run);
+		queryRenderedFeatures,
+		on: (name: string, run: (event?: unknown) => void) => {
+			const group = handlers.get(name) ?? new Set();
+			group.add(run);
+			handlers.set(name, group);
 		},
-		off: (name: string, run: () => void) => {
-			if (name === 'idle') idle.delete(run);
+		off: (name: string, run: (event?: unknown) => void) => {
+			handlers.get(name)?.delete(run);
 		},
 	};
 	const features: RecordFeatures = {
@@ -38,10 +47,11 @@ it('lets the overview paint before attaching the full detail and keeps both sour
 			properties: { id: String(index), state: 3, step: 0, offset: 0, colour: '#000', overview },
 		})),
 	};
-	const raiseIdle = () => {
-		for (const run of idle) run();
+	const emit = (name: string, payload?: unknown) => {
+		for (const run of handlers.get(name) ?? []) run(payload);
 	};
-	const detach = attachRecordMap(map as unknown as MapLibreMap, features, vi.fn(), {
+	const onpick = vi.fn();
+	const detach = attachRecordMap(map as unknown as MapLibreMap, features, onpick, {
 		network: true,
 		waits: false,
 		outline: '#fff',
@@ -49,20 +59,37 @@ it('lets the overview paint before attaching the full detail and keeps both sour
 	});
 	const overview = sources.get('record-map');
 	expect(overview?.data.features).toEqual([features.features[0]]);
-	raiseIdle();
+	emit('idle');
 	expect(sources.size).toBe(1);
 
 	overviewLoaded = true;
-	raiseIdle();
+	emit('idle');
 	const detail = sources.get(RECORD_CORRIDOR_DETAIL_SOURCE);
 	expect(detail?.data.features).toEqual([features.features[1]]);
-	raiseIdle();
+	const detailMeasured = layers.get('record-map-measured-detail');
+	expect(detailMeasured?.minzoom).toBeUndefined();
+	expect(detailMeasured?.paint?.['line-opacity']).toBe(1);
+	expect(layers.has('record-map-underlay-lines')).toBe(false);
+	const widthExpr = detailMeasured?.paint?.['line-width'] as unknown[];
+	expect(widthExpr?.[3]).toBe(6);
+
+	// Detail layers are clickable even at far overview zoom (zoom 8).
+	emit('click', { point: { x: 100, y: 100 } });
+	expect(queryRenderedFeatures).toHaveBeenCalledWith(
+		[100, 100],
+		expect.objectContaining({
+			layers: expect.arrayContaining(['record-map-measured-detail']),
+		}),
+	);
+	expect(onpick).toHaveBeenCalledWith('1');
+
+	emit('idle');
 	expect(map.addSource).toHaveBeenCalledTimes(2);
 	expect(sources.get('record-map')).toBe(overview);
 	expect(sources.get(RECORD_CORRIDOR_DETAIL_SOURCE)).toBe(detail);
 	detach();
 	expect(sources.size).toBe(0);
-	expect(idle.size).toBe(0);
+	expect(handlers.get('idle')?.size).toBe(0);
 });
 
 it('tracks hover hits with pointer cursor, clears on leave or move, and ignores touch pointers', () => {

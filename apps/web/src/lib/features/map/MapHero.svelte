@@ -1008,7 +1008,6 @@
 	let ingestedViewHint = false;
 	let recordCount = $state<number | null>(null);
 	let recordApproximate = $state(false);
-	let recordCap = $state<number | null>(null);
 	const colourBy = $derived(colourDimension(filters.state));
 	const legendDetails = $derived(
 		mapLegend(locale, { colourBy, staleCutoffS: liveTimingFor(manifest).staleCutoffS }),
@@ -1750,7 +1749,6 @@
 		layer={recordLayer}
 		threeD={recordThreeD}
 		approximate={recordApproximate}
-		capped={recordCap}
 		{colourBy}
 		{railName}
 		scheduleOnlyLines={hasScheduleOnlyLines(page.data.provider)}
@@ -1765,7 +1763,6 @@
 		layer={recordLayer}
 		threeD={recordThreeD}
 		approximate={recordApproximate}
-		capped={recordCap}
 		{colourBy}
 		{railName}
 		scheduleOnlyLines={hasScheduleOnlyLines(page.data.provider)}
@@ -1982,7 +1979,7 @@
 	{#snippet phoneList()}
 		<div
 			data-slot="bottom-sheet-body"
-			class="min-h-0 overflow-y-auto"
+			class="min-h-0 overflow-y-auto overscroll-contain touch-pan-y"
 			use:restoreInViewScroll
 			onscroll={(event) => (mobileScrollTop = event.currentTarget.scrollTop)}
 		>
@@ -2172,7 +2169,6 @@
 					}
 				}}
 				data-ripple-exempt
-				data-lenis-prevent
 				onCloseAutoFocus={(event) => {
 					event.preventDefault();
 					if (restoreListTrigger) (sheetTrigger ?? inViewTrigger)?.focus({ preventScroll: true });
@@ -2190,7 +2186,7 @@
 					class="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-2"
 				>
 					<TabsList
-						class="grid h-auto w-full grid-flow-col auto-cols-[minmax(max-content,1fr)] overflow-x-auto"
+						class="grid h-auto w-full grid-flow-col auto-cols-[minmax(max-content,1fr)] overflow-x-auto overscroll-x-contain"
 						aria-label={tr('Map panels', 'Panneaux de la carte')}
 					>
 						<TabsTrigger value="list" class="min-h-11">{listTabLabel}</TabsTrigger>
@@ -2203,7 +2199,7 @@
 					</TabsContent>
 					<div
 						bind:this={mobileControlsScroll}
-						class="min-h-0 min-w-0 overflow-y-auto scroll-py-2"
+						class="min-h-0 min-w-0 overflow-y-auto overscroll-contain touch-pan-y scroll-py-2"
 						data-slot="map-left-sheet-scroll"
 						hidden={detailOpen || mobilePanel === 'list'}
 					>
@@ -2255,7 +2251,6 @@
 		ondata={(settled) => (recordDataSettled = settled)}
 		oncount={(count) => (recordCount = count)}
 		onapproximate={(shown) => (recordApproximate = shown)}
-		oncap={(count) => (recordCap = count)}
 		pinOnClick={!wide}
 		pinnedId={recordHover?.pinned ? recordHover.peek.id : null}
 		onhover={(hover) => (recordHover = hover)}

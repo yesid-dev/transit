@@ -9,15 +9,8 @@
 	import { OCCUPANCY_CODES } from '#lib/v1/schemas/types.ts';
 	import { OCCUPANCY_LABELS } from '#lib/v1/enumLabels.ts';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import { searchCount } from '#lib/site/presenter.ts';
 	import { ON_TIME_LIMITS_S } from '#lib/v1/live/statusBands.ts';
-	import {
-		mapLegend,
-		recordCapNote,
-		recordLayerTitle,
-		type LegendColourBy,
-		type LegendMark,
-	} from './mapLegend';
+	import { mapLegend, recordLayerTitle, type LegendColourBy, type LegendMark } from './mapLegend';
 	import { copy } from './map.copy';
 	import { recordColours, recordUnmeasuredLine, type RecordMapLayer } from './recordMap';
 
@@ -31,7 +24,6 @@
 		scheduleOnlyLines = true,
 		threeD = false,
 		approximate = false,
-		capped = null,
 	}: {
 		locale: Locale;
 		layer: RecordMapLayer;
@@ -43,8 +35,6 @@
 		scheduleOnlyLines?: boolean;
 		threeD?: boolean;
 		approximate?: boolean;
-		/** How many marks a capped overview colours; null when every mark is drawn. */
-		capped?: number | null;
 	} = $props();
 
 	let open = $state(true);
@@ -199,14 +189,9 @@
 			title: recordLayerTitle(layer, locale),
 			steps: labels.map((label, index) => ({ label, swatch: recordColours[index]! })),
 			states: [
-				// A capped overview draws only the worst readings: no unmeasured mark to explain.
-				...(capped === null
-					? [
-							{ label: tr('Too few to judge', 'Trop peu pour juger'), symbol: lowSampleMark },
-							{ label: tr('Not measured', 'Non mesuré'), symbol: noSampleMark },
-							{ label: tr('No live data', 'Aucune donnée en direct'), symbol: scheduleMark },
-						]
-					: []),
+				{ label: tr('Too few to judge', 'Trop peu pour juger'), symbol: lowSampleMark },
+				{ label: tr('Not measured', 'Non mesuré'), symbol: noSampleMark },
+				{ label: tr('No live data', 'Aucune donnée en direct'), symbol: scheduleMark },
 				...((layer === 'corridors' || layer === 'clear-run' || layer === 'speed') && approximate
 					? [
 							{
@@ -341,11 +326,6 @@
 									'Taller stretches show more time lost. Large values are compressed.',
 									'Plus le tronçon est haut, plus le temps perdu est grand. Les grandes valeurs sont comprimées.',
 								)}
-			</p>
-		{/if}
-		{#if open && layer !== 'live' && capped !== null}
-			<p class="legend-note mt-1.5 text-muted-foreground" data-record-cap-legend-note>
-				{recordCapNote(searchCount(capped, locale), locale)}
 			</p>
 		{/if}
 		{#if open && layer === 'waits'}

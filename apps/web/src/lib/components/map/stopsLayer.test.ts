@@ -20,7 +20,7 @@ function usesTopLevelZoomExpression(value: unknown): boolean {
 }
 
 describe('addStopsLayer', () => {
-	it('hands the accepted diamond layer in at z8 with feature-state paint emphasis', () => {
+	it('keeps stops visible from far zooms with positive size/opacity floors and feature-state emphasis', () => {
 		const layers: LayerSpecification[] = [];
 		const map = {
 			getLayer: () => undefined,
@@ -33,6 +33,7 @@ describe('addStopsLayer', () => {
 		const layer = layers.find((candidate) => candidate.id === STOPS_LAYER);
 		if (!layer) throw new Error('expected stops layer');
 		const rendered = layer as LayerSpecification & {
+			minzoom?: number;
 			layout: Record<string, unknown>;
 			paint: Record<string, unknown>;
 		};
@@ -41,16 +42,22 @@ describe('addStopsLayer', () => {
 			id: STOPS_LAYER,
 			type: 'symbol',
 			source: STOPS_SOURCE,
-			minzoom: 8,
 			layout: {
 				'icon-image': STOP_ICON,
 			},
 		});
+		expect(rendered.minzoom).toBeUndefined();
 		expect(layers.map((candidate) => candidate.id)).toEqual([STOP_HIGHLIGHT_LAYER, STOPS_LAYER]);
-		expect(JSON.stringify(rendered.layout['icon-size'])).toContain('0');
+		const iconSize = rendered.layout['icon-size'] as unknown[];
+		expect(iconSize[3]).toBe(4);
+		expect(iconSize[4]).toBeGreaterThan(0);
 		expect(JSON.stringify(rendered.layout['icon-size'])).not.toContain('selected');
 		expect(JSON.stringify(rendered.layout['icon-size'])).not.toContain('hovered');
 		expect(JSON.stringify(rendered.layout['icon-size'])).not.toContain('feature-state');
+		const iconOpacity = rendered.paint['icon-opacity'] as unknown[];
+		expect(iconOpacity[3]).toBe(4);
+		const z4Opacity = iconOpacity[4] as unknown[];
+		expect(z4Opacity.at(-1)).toBeGreaterThan(0);
 		expect(JSON.stringify(rendered.paint['icon-opacity'])).toContain('feature-state');
 		expect(JSON.stringify(rendered.paint['icon-opacity'])).toContain('selected');
 		expect(JSON.stringify(rendered.paint['icon-opacity'])).toContain('hovered');
@@ -61,7 +68,7 @@ describe('addStopsLayer', () => {
 		expect(usesTopLevelZoomExpression(rendered.paint['icon-opacity'])).toBe(true);
 	});
 
-	it('installs the minzoom-8 stop highlight below the stop symbol on the existing source', () => {
+	it('installs the stop highlight below the stop symbol with no minzoom cutoff', () => {
 		const layers: LayerSpecification[] = [];
 		const map = {
 			getLayer: () => undefined,
@@ -72,13 +79,15 @@ describe('addStopsLayer', () => {
 
 		addStopsLayer(map);
 
-		const highlight = layers.find((layer) => layer.id === STOP_HIGHLIGHT_LAYER);
+		const highlight = layers.find((layer) => layer.id === STOP_HIGHLIGHT_LAYER) as
+			| (LayerSpecification & { minzoom?: number })
+			| undefined;
 		expect(highlight).toBeDefined();
 		expect(highlight).toMatchObject({
 			type: 'circle',
 			source: STOPS_SOURCE,
-			minzoom: 8,
 		});
+		expect(highlight?.minzoom).toBeUndefined();
 		expect(JSON.stringify(highlight?.paint)).toContain('feature-state');
 		expect(layers.findIndex((layer) => layer.id === STOP_HIGHLIGHT_LAYER)).toBeLessThan(
 			layers.findIndex((layer) => layer.id === STOPS_LAYER),

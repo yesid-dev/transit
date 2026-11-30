@@ -147,10 +147,3 @@ export function railLegendName(
 export function recordLayerTitle(layer: Exclude<RecordMapLayer, 'live'>, locale: Locale): string {
 	return recordLayerTitles[locale][layer];
 }
-
-/** The legend note for a capped overview; the count is what the map actually colours. */
-export function recordCapNote(count: string, locale: Locale): string {
-	return locale === 'fr'
-		? `Seuls les ${count} pires sont en couleur à ce zoom. Zoomez pour les voir tous, bons et mauvais.`
-		: `Only the ${count} worst are coloured at this zoom. Zoom in to see all of them, good and bad.`;
-}

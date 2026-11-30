@@ -124,7 +124,7 @@ function recordMarks(page: Page): Promise<{ id: string; step: number }[]> {
 
 const period = 'frameMode=record&recordFrom=2026-11-18&recordTo=2026-11-21';
 
-test('limits Waits marks at network zoom and keeps the full list across zoom changes', async ({
+test('renders all Waits marks at far overview zoom without capping and keeps the full list across zoom changes', async ({
 	page,
 }) => {
 	await page.setViewportSize({ width: 1440, height: 900 });
@@ -153,30 +153,27 @@ test('limits Waits marks at network zoom and keeps the full list across zoom cha
 			},
 		}),
 	);
-	await page.goto(`/map?provider=stm&${period}&mapLayer=waits&mapview=-73.59,45.53,12,0,0`);
+	await page.goto(`/map?provider=stm&${period}&mapLayer=waits&mapview=-73.59,45.53,9.5,0,0`);
 	await openMapControls(page);
 
 	const list = page.getByRole('region', { name: 'Extra wait in view' });
-	const note = list.getByText('The map colours the 300 worst at this zoom.');
 	const markIds = async () => new Set((await recordMarks(page)).map(({ id }) => id));
-	const expectOverview = async () => {
-		await expect(note).toBeVisible();
-		await expect.poll(async () => (await markIds()).size).toBe(300);
+	const expectAllVisible = async () => {
+		await expect(page.locator('[data-record-cap-note]')).toHaveCount(0);
+		await expect(page.locator('[data-record-cap-legend-note]')).toHaveCount(0);
+		await expect.poll(async () => (await markIds()).size).toBe(303);
 		expect(await markIds()).toContain('["24",0,"wait-301"]');
-		expect(await markIds()).not.toContain('["24",0,"wait-1"]');
-		expect(await markIds()).not.toContain('["24",0,"wait-302"]');
+		expect(await markIds()).toContain('["24",0,"wait-1"]');
+		expect(await markIds()).toContain('["24",0,"wait-302"]');
 		await expect(list.getByText('303', { exact: true })).toBeVisible();
 	};
-	await expectOverview();
+	await expectAllVisible();
 
 	await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
-	await expect(note).toBeHidden();
-	await expect.poll(async () => (await markIds()).size).toBe(303);
-	expect(await markIds()).toContain('["24",0,"wait-302"]');
-	await expect(list.getByText('303', { exact: true })).toBeVisible();
+	await expectAllVisible();
 
 	await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
-	await expectOverview();
+	await expectAllVisible();
 });
 
 for (const provider of providers) {

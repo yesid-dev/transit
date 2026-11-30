@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { STATUS_CODES } from '#lib/v1/schemas/types.ts';
-import { mapLegend, railLegendName, recordCapNote, recordLayerTitle } from './mapLegend';
+import { mapLegend, railLegendName, recordLayerTitle } from './mapLegend';
 
 const NB = ' ';
 
@@ -138,15 +138,6 @@ describe('Record layer titles', () => {
 		);
 		expect(recordLayerTitle('speed', 'fr')).toBe(
 			'Vitesse des véhicules entre deux arrêts lorsque la circulation est fluide',
-		);
-	});
-
-	it('says that a capped overview colours only the worst', () => {
-		expect(recordCapNote('300', 'en')).toBe(
-			'Only the 300 worst are coloured at this zoom. Zoom in to see all of them, good and bad.',
-		);
-		expect(recordCapNote('300', 'fr')).toBe(
-			'Seuls les 300 pires sont en couleur à ce zoom. Zoomez pour les voir tous, bons et mauvais.',
 		);
 	});
 });

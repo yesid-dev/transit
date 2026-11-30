@@ -230,3 +230,79 @@ test('unified 3D Late stops column layer draws once in 2D and 3D with hover and 
 	await page.mouse.click(cursorX, cursorY);
 	await expect(selection).toContainText('Jean-Talon');
 });
+
+test('renders all >300 Traffic delay stretches at far overview zoom in both 2D and 3D', async ({
+	page,
+}) => {
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const count = 306;
+	const stops = Array.from({ length: count + 1 }, (_, i) => ({
+		id: `F-${i}`,
+		name: `Stop ${i}`,
+		lat: 45.51 + (Math.floor(i / 25) - 6) * 0.004,
+		lon: -73.59 + ((i % 25) - 12) * 0.004,
+	}));
+	const paths = Array.from({ length: count }, (_, i) => [
+		'24',
+		0,
+		stops[i]!.id,
+		stops[i + 1]!.id,
+		[
+			[stops[i]!.lon, stops[i]!.lat],
+			[stops[i + 1]!.lon, stops[i + 1]!.lat],
+		],
+	]);
+	await page.route('**/api/stops/slim?provider=stm', (route) =>
+		route.fulfill({ json: { generated_utc: '2026-11-21T00:00:00Z', stops } }),
+	);
+	await page.route('**/api/corridor-map?city=stm', (route) =>
+		route.fulfill({ json: { schedule: { date: '2026-11-21', paths } } }),
+	);
+	await page.route('**/api/map-record?*', (route) =>
+		route.fulfill({
+			json: {
+				measure: 'stretch_time_lost',
+				minimum_sample: 20,
+				from_stop: Array.from({ length: count }, (_, i) => stops[i]!.id),
+				to_stop: Array.from({ length: count }, (_, i) => stops[i + 1]!.id),
+				pieces: Array.from({ length: count }, () => 1),
+				piece: Array.from({ length: count }, () => 1),
+				length_m: Array.from({ length: count }, () => 250),
+				from_lat: Array.from({ length: count }, (_, i) => stops[i]!.lat),
+				from_lon: Array.from({ length: count }, (_, i) => stops[i]!.lon),
+				to_lat: Array.from({ length: count }, (_, i) => stops[i + 1]!.lat),
+				to_lon: Array.from({ length: count }, (_, i) => stops[i + 1]!.lon),
+				passes: Array.from({ length: count }, () => 30),
+				clear_run_seconds: Array.from({ length: count }, () => 30),
+				median_seconds: Array.from({ length: count }, (_, i) => 30 + i),
+				time_lost_seconds: Array.from({ length: count }, (_, i) => i),
+				total_time_lost_seconds: Array.from({ length: count }, (_, i) => i * 30),
+				clear_run_speed_kmh: Array.from({ length: count }, () => 24),
+				value: Array.from({ length: count }, (_, i) => i),
+				state: Array.from({ length: count }, () => 'measured'),
+				evidence: { days_not_measured: [] },
+			},
+		}),
+	);
+	const params = new URLSearchParams(recordMapPeriod);
+	params.set('provider', 'stm');
+	params.set('mapLayer', 'clear-run');
+	params.set('mapview', '-73.59,45.51,9,0,0');
+	await page.goto(`/map?${params}`);
+	await openMapControls(page);
+
+	// At far zoom 9 in 2D: all 306 measured stretches render (beyond the former 300 cap).
+	await expect(page.locator('[data-record-cap-note]')).toHaveCount(0);
+	await expect
+		.poll(async () => (await readRecordRender(page))?.flatMeasuredLines ?? 0)
+		.toBeGreaterThan(300);
+
+	// Toggle 3D at far zoom 9: all 306 corridor profiles render in 3D with zero duplicate 2D lines.
+	await page.getByRole('switch', { name: '3D view' }).click();
+	await expect.poll(async () => (await readRecordRender(page))?.pitch).toBe(50);
+	await expect.poll(async () => (await readRecordRender(page))?.flatMeasuredLines).toBe(0);
+	await expect
+		.poll(async () => (await readRecordRender(page))?.raisedCorridors.length ?? 0)
+		.toBe(count);
+});

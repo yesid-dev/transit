@@ -195,7 +195,7 @@ it.each([
 );
 
 for (const locale of ['en', 'fr'] as const) {
-	it(`answers Waits with its worst reading in view and colours only the worst at network zoom (${locale})`, async () => {
+	it(`answers Waits with its worst reading in view and draws all stops at far zoom without capping (${locale})`, async () => {
 		const stops = columns(301, (i) => ({ id: `s${i}`, name: `Stop ${i}`, lon: -73.6, lat: 45.5 }));
 		answerWith({
 			measure: 'excess_wait_time',
@@ -209,10 +209,9 @@ for (const locale of ['en', 'fr'] as const) {
 			low_coverage: columns(301, () => false),
 			evidence: { days_not_measured: [] },
 		});
-		const oncap = vi.fn();
 		const oncount = vi.fn();
-		const { container, getByTestId, rerender } = render(MapRecordPanelHarness, {
-			props: { ...panelProps, layer: 'waits', locale, stops, oncap, oncount } as never,
+		const { container, getByTestId } = render(MapRecordPanelHarness, {
+			props: { ...panelProps, layer: 'waits', locale, stops, oncount } as never,
 		});
 		const fr = locale === 'fr';
 		await waitFor(() =>
@@ -223,25 +222,63 @@ for (const locale of ['en', 'fr'] as const) {
 				? 'est la plus longue attente en plus en vue : ligne 24 à Stop 300.'
 				: 'is the longest extra wait in view: line 24 at Stop 300.',
 		);
-		expect(oncap).toHaveBeenLastCalledWith(300);
 		expect(oncount).toHaveBeenLastCalledWith(301);
-		expect(container.querySelector('[data-record-cap-note]')).toHaveTextContent(
-			fr
-				? 'La carte colore les 300 pires à ce zoom.'
-				: 'The map colours the 300 worst at this zoom.',
-		);
+		expect(container.querySelector('[data-record-cap-note]')).toBeNull();
 		const draw = vi.mocked(attachRecordMap).mock.lastCall!;
-		expect(draw[1].features).toHaveLength(300);
-		// The neutral rest of the layer costs seconds at network zoom; it waits for zoom 11.
+		expect(draw[1].features).toHaveLength(301);
 		expect(draw[3].underlay).toBeUndefined();
-		await rerender({ reportCamera: { ...camera, zoom: 11.5 } });
-		await waitFor(() =>
-			expect(vi.mocked(attachRecordMap).mock.lastCall![3].underlay?.features).toHaveLength(1),
-		);
 		// The method follows the answer and the list, never before the figure.
 		const method = container.querySelector('[data-record-method]')!;
 		const list = container.querySelector('[data-slot="map-in-view"]')!;
 		expect(list.compareDocumentPosition(method) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	});
+
+	it(`passes all stretch marks at far zoom with progressive overview split and no cap banner (${locale})`, async () => {
+		const stops = columns(305, (i) => ({
+			id: `st${i}`,
+			name: `Stop ${i}`,
+			lon: -73.6 + i * 0.0002,
+			lat: 45.5,
+		}));
+		answerWith({
+			measure: 'stretch_time_lost',
+			minimum_sample: 20,
+			from_stop: columns(304, (i) => `st${i}`),
+			to_stop: columns(304, (i) => `st${i + 1}`),
+			pieces: columns(304, () => 1),
+			piece: columns(304, () => 1),
+			length_m: columns(304, () => 200),
+			from_lat: columns(304, () => 45.5),
+			from_lon: columns(304, (i) => -73.6 + i * 0.0002),
+			to_lat: columns(304, () => 45.5),
+			to_lon: columns(304, (i) => -73.6 + (i + 1) * 0.0002),
+			passes: columns(304, () => 30),
+			clear_run_seconds: columns(304, () => 30),
+			median_seconds: columns(304, (i) => 30 + i),
+			time_lost_seconds: columns(304, (i) => i),
+			total_time_lost_seconds: columns(304, (i) => i * 30),
+			clear_run_speed_kmh: columns(304, () => 24),
+			value: columns(304, (i) => i),
+			state: columns(304, () => 'measured'),
+			evidence: { days_not_measured: [] },
+		});
+		const { container } = render(MapRecordPanelHarness, {
+			props: {
+				...panelProps,
+				reportCamera: { ...camera, zoom: 8.5 },
+				layer: 'clear-run',
+				locale,
+				stops,
+			} as never,
+		});
+		await waitFor(() =>
+			expect(vi.mocked(attachRecordMap).mock.lastCall?.[1].features).toHaveLength(304),
+		);
+		expect(vi.mocked(attachRecordMap).mock.lastCall?.[3]).toMatchObject({
+			network: true,
+			corridorOverview: true,
+		});
+		expect(container.querySelector('[data-record-cap-note]')).toBeNull();
 	});
 
 	it(`answers Traffic delay and Clean speed stretches and lists a shared stretch without a plate (${locale})`, async () => {

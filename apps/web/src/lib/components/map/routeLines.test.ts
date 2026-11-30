@@ -271,6 +271,9 @@ describe('addRouteLineLayers', () => {
 			source: ROUTE_LINE_SOURCE,
 			paint: { 'line-opacity': 0 },
 		});
+		for (const layer of layers) {
+			expect((layer as LayerSpecification & { minzoom?: number }).minzoom).toBeUndefined();
+		}
 	});
 
 	it('retints existing route line layers when the app theme changes', () => {

@@ -349,11 +349,14 @@ it('keeps the marks a capped overview leaves out as neutral geometry under the w
 	});
 });
 
-it('draws small stops without a ring under zoom 11 and full circles from zoom 12', () => {
+it('keeps overview stop and wait radii legible from far zooms and full circles from zoom 12', () => {
 	expect(recordStopRadii.overview.every((radius, i) => radius < recordStopRadii.network[i]!)).toBe(
 		true,
 	);
-	expect(Math.max(...recordStopRadii.overview)).toBeLessThanOrEqual(3);
+	expect(Math.min(...recordStopRadii.overview)).toBeGreaterThanOrEqual(2.25);
+	expect(Math.max(...recordStopRadii.overview)).toBeLessThanOrEqual(3.5);
+	expect(Math.min(...recordStopRadii.waitsNetwork)).toBeGreaterThanOrEqual(2.25);
+	expect(Math.max(...recordStopRadii.waitsNetwork)).toBeLessThanOrEqual(3.5);
 });
 
 it('maps stretch_time_lost and stretch_clear_run_speed pieces along a sliced street path', () => {

@@ -226,4 +226,37 @@ describe('pointColumnLayer', () => {
 		expect(degradedGl.createProgram).not.toHaveBeenCalled();
 		detach();
 	});
+
+	it('marks all columns as overview-visible at far zoom when no overview cap is supplied', () => {
+		const columns: PointColumn[] = Array.from({ length: 305 }, (_, i) => ({
+			id: `stop-${i}`,
+			center: [0.3 + i * 1e-6, 0.35] as const,
+			step: (i % 5) as 0 | 1 | 2 | 3 | 4,
+			height: i,
+			fraction: 0.2,
+		}));
+		const colours = new Map<string, readonly [number, number, number]>(
+			columns.map(({ id }) => [id, [1, 0, 0]]),
+		);
+		const { ordered, overviewCount, pickItems } = buildPointColumnInstances(columns, colours);
+		expect(overviewCount).toBe(305);
+		expect(ordered).toHaveLength(305);
+		expect(pickItems.every((item) => item.overview)).toBe(true);
+		// Pickable even at zoom 8 with detail=0.
+		expect(
+			pickPointColumnAt(
+				{
+					items: pickItems.slice(0, 1),
+					matrix: orthoMatrix(1000, 800, 8),
+					width: 1000,
+					height: 800,
+					zoom: 8,
+					waits: true,
+					heightScale: 0,
+					detail: 0,
+				},
+				{ x: 500, y: 400 },
+			),
+		).toBe('stop-0');
+	});
 });

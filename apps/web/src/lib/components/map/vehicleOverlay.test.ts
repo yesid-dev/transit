@@ -189,6 +189,9 @@ describe('vehicle moving foreground', () => {
 		]);
 		expect(network[0]?.values?.[2]).toBeCloseTo(15.6);
 		expect(overlay.pick([400, 300])).toBe('early');
+		const far = paint(7);
+		expect(far[0]?.values?.[2]).toBeCloseTo(15.6);
+		expect(overlay.pick([400, 300])).toBe('early');
 		expect(paint(11.5)[0]?.values?.[2]).toBeGreaterThan(15.6);
 		overlay.destroy();
 	});

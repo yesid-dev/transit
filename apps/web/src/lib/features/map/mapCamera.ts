@@ -14,7 +14,6 @@ import { routeBoundsFromFile } from './mapGeo';
 import { deferMapFocusInset } from './mapFocusInset';
 import { renderedCorridorHeights } from './corridorMeshLayer';
 import { POINT_COLUMN_LAYER_ID, renderedPointColumnMarks } from './pointColumnLayer';
-import { RECORD_CORRIDOR_BLEND_ZOOM } from './recordMap';
 import { RECORD_CORRIDOR_DETAIL_LAYER, RECORD_CORRIDOR_DETAIL_SOURCE } from './recordMapLayers';
 
 const FOCUS_EVENT_DATA = { cameraIntent: 'focus' } as const;
@@ -99,8 +98,7 @@ export function attachMapRenderReceipt(root: HTMLElement, instance: MapLibreMap)
 					.queryRenderedFeatures({
 						layers: [
 							'record-map-measured',
-							...(instance.getZoom() > RECORD_CORRIDOR_BLEND_ZOOM &&
-							instance.getLayer(RECORD_CORRIDOR_DETAIL_LAYER)
+							...(instance.getLayer(RECORD_CORRIDOR_DETAIL_LAYER)
 								? [RECORD_CORRIDOR_DETAIL_LAYER]
 								: []),
 						],
@@ -114,8 +112,7 @@ export function attachMapRenderReceipt(root: HTMLElement, instance: MapLibreMap)
 							layers: [
 								'record-map-measured',
 								'record-map-stops',
-								...(instance.getZoom() > RECORD_CORRIDOR_BLEND_ZOOM &&
-								instance.getLayer(RECORD_CORRIDOR_DETAIL_LAYER)
+								...(instance.getLayer(RECORD_CORRIDOR_DETAIL_LAYER)
 									? [RECORD_CORRIDOR_DETAIL_LAYER]
 									: []),
 							],
@@ -146,11 +143,7 @@ export function exposeCameraProbe(instance: MapLibreMap): () => void {
 		const size = paint.get(kind === 'stops' ? 'circle-radius' : 'line-width');
 		const layers = instance.getStyle().layers;
 		const rendered: string[] = [id];
-		if (
-			kind === 'corridors' &&
-			instance.getZoom() > RECORD_CORRIDOR_BLEND_ZOOM &&
-			instance.getLayer(RECORD_CORRIDOR_DETAIL_LAYER)
-		)
+		if (kind === 'corridors' && instance.getLayer(RECORD_CORRIDOR_DETAIL_LAYER))
 			rendered.push(RECORD_CORRIDOR_DETAIL_LAYER);
 		const columnLayerIndex =
 			kind === 'stops' ? layers.findIndex((entry) => entry.id === POINT_COLUMN_LAYER_ID) : -1;
