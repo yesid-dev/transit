@@ -16,7 +16,6 @@
 	import { ChevronToggle, SegmentedChoice, Stamp, StatusDot } from '@yesid/ui/brand';
 	import { MapFrame } from '@yesid/ui/map';
 	import { Tabs, TabsContent, TabsList, TabsTrigger } from '@yesid/ui/tabs';
-	import type { SurfaceRailContext } from '@yesid/ui/layout';
 	import { Card } from '@yesid/ui/card';
 	import { Sheet, SheetContent, SheetTitle, type SheetDetent } from '@yesid/ui/sheet';
 	import { frameCopy } from '#lib/components/shell/frameControlsState.ts';
@@ -39,10 +38,13 @@
 	import { createTouchTapTracker } from '#lib/components/dataviz/chart/tapPointer.ts';
 	import { livePause } from '#lib/live/livePause.ts';
 	import {
-		FrameControlsContentContext,
 		FrameControlsExtensionContext,
 		type RegisterFrameControlsExtension,
 	} from '#lib/components/shell/FrameControls.svelte';
+	import {
+		mapControlsSheetContext,
+		type MapControlsSheetContext,
+	} from '#lib/components/shell/mapControlsSheet.ts';
 	import { colourDimension } from '#lib/components/map/vehicleLayer.ts';
 	import MapFrameLegend from './MapFrameLegend.svelte';
 	import MapInView from './MapInView.svelte';
@@ -171,9 +173,8 @@
 	const t = mapCopy(locale, city);
 	const tr = (en: string, fr: string) => (locale === 'fr' ? fr : en);
 	const sourceCredit = getContext<(() => string) | undefined>(mapSourceCreditContext);
-	const frameControls = getContext<Snippet<[SurfaceRailContext]> | undefined>(
-		FrameControlsContentContext,
-	);
+	const mapControlsSheet = getContext<MapControlsSheetContext | undefined>(mapControlsSheetContext);
+	const controlsSheetOpen = $derived(mapControlsSheet?.open() ?? false);
 
 	const alertsAvailable = providerHasAlerts(v1.provider);
 	function readMapFilters(params: URLSearchParams) {
@@ -650,10 +651,12 @@
 
 	function showLineFilters(): void {
 		mapFiltersOpen = true;
-		if (!wide) showMapPanel('controls');
-		void tick().then(() =>
-			document.querySelector<HTMLElement>('[data-map-reading-line-picker] button')?.focus(),
-		);
+		if (!wide) openMapControlsSheet();
+		void tick()
+			.then(() => tick())
+			.then(() =>
+				document.querySelector<HTMLElement>('[data-map-reading-line-picker] button')?.focus(),
+			);
 	}
 
 	function changeReadingDirection(direction: 0 | 1 | undefined): void {
@@ -702,7 +705,7 @@
 	let showingLookup = $state(false);
 	const detailOpen = $derived(session.detailOpen && !isRecordLayer && !showingLookup);
 	let inViewOpen = $state(false);
-	let mobilePanel = $state('list');
+	let mobilePanel = $state<'list' | 'legend'>('list');
 	let mobileControlsScroll = $state<HTMLDivElement>();
 	$effect(() => {
 		if (mobilePanel !== 'list' && mobileControlsScroll) mobileControlsScroll.scrollTop = 0;
@@ -858,7 +861,7 @@
 	const selectedVehicleAbsence = $derived(session.vehicleAbsence);
 	const hoverPeek = $derived(session.hoverPeek);
 	const activeHover = $derived.by(() => {
-		if (!wide && (inViewOpen || detailOpen)) return null;
+		if (!wide && (inViewOpen || detailOpen || controlsSheetOpen)) return null;
 		if (isRecordLayer) return recordHover;
 		if (!wide) return null;
 		if (hoverPeek && !peekRepeatsDetail(hoverPeek, detailOpen ? session.selected : null)) {
@@ -867,10 +870,15 @@
 		return null;
 	});
 	$effect(() => {
-		if (!wide && (inViewOpen || detailOpen)) {
+		if (!wide && (inViewOpen || detailOpen || controlsSheetOpen)) {
 			recordHover = null;
 			session.setHovered(null);
 			liveHoverPoint = null;
+		}
+	});
+	$effect(() => {
+		if ((detailOpen || wide) && mapControlsSheet?.open()) {
+			mapControlsSheet.setOpen(false);
 		}
 	});
 	$effect(() => {
@@ -1221,13 +1229,28 @@
 		),
 	);
 
-	function showMapPanel(panel: 'list' | 'controls', trigger: HTMLButtonElement | null = null) {
+	function showMapPanel(panel: 'list' | 'legend', trigger: HTMLButtonElement | null = null) {
 		if (detailOpen) closeDetail();
 		if (wide) return;
+		if (mapControlsSheet?.open()) mapControlsSheet.setOpen(false);
 		if (trigger || !inViewOpen) sheetTrigger = trigger;
 		mobilePanel = panel;
 		if (!inViewOpen) inViewDetent = 'half';
 		inViewOpen = true;
+	}
+
+	function openMapControlsSheet(trigger: HTMLButtonElement | null = null) {
+		if (detailOpen) closeDetail();
+		if (wide) return;
+		if (inViewOpen) {
+			restoreListTrigger = false;
+			sheetTrigger = null;
+			inViewOpen = false;
+		}
+		if (trigger && document.activeElement !== trigger) {
+			trigger.focus({ preventScroll: true });
+		}
+		mapControlsSheet?.setOpen(true);
 	}
 
 	function openAddress() {
@@ -1348,7 +1371,10 @@
 
 	function ownsMapFocus(element: HTMLElement): boolean {
 		return Boolean(
-			heroEl?.contains(element) || element.closest('[data-map-controls], [data-map-in-view-sheet]'),
+			heroEl?.contains(element) ||
+			element.closest(
+				'[data-map-controls], [data-map-in-view-sheet], [data-slot="surface-rail"], .surface-rail-sheet, .surface-rail-scrim',
+			),
 		);
 	}
 
@@ -2031,7 +2057,7 @@
 				{#if presentation.stamp.visible || presentation.bannerState !== 'idle'}
 					<RefreshButton {locale}>{@render liveStampContent()}</RefreshButton>
 				{/if}
-				{#if !inViewOpen && !detailOpen}
+				{#if !inViewOpen && !detailOpen && !controlsSheetOpen}
 					<MapFeedStallBanner {presentation} inline announcedOnly />
 				{/if}
 			</div>
@@ -2128,10 +2154,10 @@
 				class="min-h-11 min-w-11 shrink-0 gap-1 px-2"
 				bind:ref={controlsTrigger}
 				aria-label={tr('Open map controls', 'Ouvrir les options de la carte')}
-				aria-expanded={inViewOpen && mobilePanel === 'controls'}
+				aria-expanded={controlsSheetOpen}
 				aria-haspopup="dialog"
 				data-testid="map-controls-button"
-				onclick={() => showMapPanel('controls', controlsTrigger)}
+				onclick={() => openMapControlsSheet(controlsTrigger)}
 			>
 				<SlidersHorizontalIcon size={18} aria-hidden="true" />
 				<span class="peek-controls-label">{frameCopy[locale].controls}</span>
@@ -2142,6 +2168,7 @@
 		<Sheet
 			open={inViewOpen || detailOpen}
 			onOpenChange={(open) => {
+				if (open && mapControlsSheet?.open()) mapControlsSheet.setOpen(false);
 				restoreListTrigger = !open && inViewOpen;
 				inViewOpen = open;
 				if (!open && detailOpen) closeDetail();
@@ -2181,7 +2208,7 @@
 					value={detailOpen ? 'list' : mobilePanel}
 					onValueChange={(panel) => {
 						if (panel !== 'list' && detailOpen) closeDetail();
-						mobilePanel = panel;
+						mobilePanel = panel === 'legend' ? 'legend' : 'list';
 					}}
 					class="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-2"
 				>
@@ -2191,8 +2218,6 @@
 					>
 						<TabsTrigger value="list" class="min-h-11">{listTabLabel}</TabsTrigger>
 						<TabsTrigger value="legend" class="min-h-11">{t.legend.title}</TabsTrigger>
-						<TabsTrigger value="controls" class="min-h-11">{frameCopy[locale].controls}</TabsTrigger
-						>
 					</TabsList>
 					<TabsContent value="list" class="grid min-h-0 grid-rows-[minmax(0,1fr)]">
 						{@render phoneList()}
@@ -2205,16 +2230,6 @@
 					>
 						<TabsContent value="legend" class="min-w-0">
 							{@render phoneLegend()}
-						</TabsContent>
-						<TabsContent value="controls" class="min-w-0">
-							{#if frameControls}
-								{@render frameControls({
-									presentation: 'mobile',
-									closeSheet: () => (inViewOpen = false),
-								})}
-							{:else}
-								{@render mapControls()}
-							{/if}
 						</TabsContent>
 					</div>
 				</Tabs>

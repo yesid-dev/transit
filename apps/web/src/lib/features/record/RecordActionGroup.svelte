@@ -1,6 +1,10 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { Button } from '@yesid/ui/button';
+	import DownloadIcon from '@lucide/svelte/icons/download';
+	import Link2Icon from '@lucide/svelte/icons/link-2';
+	import PrinterIcon from '@lucide/svelte/icons/printer';
+	import QuoteIcon from '@lucide/svelte/icons/quote';
+	import { ActionBar, ActionButton, CopyButton } from '@yesid/ui/brand';
 	import * as Collapsible from '@yesid/ui/collapsible';
 	import * as Sheet from '@yesid/ui/sheet';
 	import { Separator } from '@yesid/ui/separator';
@@ -13,7 +17,6 @@
 	import ChartDatumPopover from '#lib/components/dataviz/chart/ChartDatumPopover.svelte';
 	import { createChartDatumPopover } from '#lib/components/dataviz/chart/useChartDatumPopover.svelte.ts';
 	import { createTouchTapTracker } from '#lib/components/dataviz/chart/tapPointer.ts';
-	import CopyAction from '#lib/features/hotspots/sections/CopyAction.svelte';
 
 	let {
 		locale,
@@ -141,26 +144,29 @@
 {/snippet}
 
 {#key href}
-	<div
-		class="flex min-w-0 flex-wrap items-start gap-2 lg:w-max lg:max-w-full"
-		class:even-actions={fourActions}
-		role="group"
-		aria-label={groupLabel ?? (fr ? 'Actions du bilan' : 'Record actions')}
+	<ActionBar
+		label={groupLabel ?? (fr ? 'Actions du bilan' : 'Record actions')}
+		layout={fourActions ? 'even-mobile' : 'wrap'}
+		class="record-action-bar lg:w-max"
 	>
-		<CopyAction
-			size="cta-sm"
+		<CopyButton
+			size="compact"
 			text={href}
 			label={fr ? 'Copier le lien' : 'Copy link'}
-			done={fr ? 'Lien copié.' : 'Link copied.'}
-			fallback={fr ? 'Copiez le lien ci-dessous.' : 'Copy the link below.'}
+			copiedLabel={fr ? 'Copié' : 'Copied'}
+			announcement={fr ? 'Lien copié.' : 'Link copied.'}
+			failedLabel={fr ? 'Copiez le lien ci-dessous.' : 'Copy the link below.'}
 			fallbackLabel={fr ? 'Lien vers cette vue' : 'Link to this view'}
-		/>
+		>
+			{#snippet icon()}<Link2Icon aria-hidden="true" />{/snippet}
+		</CopyButton>
 		{#if createDownload}
-			<Button onclick={download} variant="outline" size="cta-sm" class="min-h-11"
-				>{fr ? 'Télécharger' : 'Download'}</Button
-			>
+			<ActionButton size="compact" onclick={download}>
+				{#snippet icon()}<DownloadIcon aria-hidden="true" />{/snippet}
+				{fr ? 'Télécharger' : 'Download'}
+			</ActionButton>
 		{:else if files.length}
-			<form class="contents" method="get" action={downloadPage.action}>
+			<form class="inline-flex max-w-full" method="get" action={downloadPage.action}>
 				{#each downloadPage.fields as [name, value] (name)}<input
 						type="hidden"
 						{name}
@@ -168,14 +174,15 @@
 					/>{/each}
 				<Sheet.Root>
 					<Sheet.Trigger {...windowLayout.trigger}>
-						{#snippet child({ props })}<Button
+						{#snippet child({ props })}<ActionButton
 								{...props}
+								size="compact"
 								type="submit"
 								onclick={(event: MouseEvent) => openInPlace(event, props.onclick)}
-								variant="outline"
-								size="cta-sm"
-								class="min-h-11">{fr ? 'Télécharger' : 'Download'}</Button
-							>{/snippet}
+							>
+								{#snippet icon()}<DownloadIcon aria-hidden="true" />{/snippet}
+								{fr ? 'Télécharger' : 'Download'}
+							</ActionButton>{/snippet}
 					</Sheet.Trigger>
 					<Sheet.Content
 						side={windowLayout.side}
@@ -243,18 +250,17 @@
 				</Sheet.Root>
 			</form>
 		{:else if reserveDownload}
-			<Button variant="outline" size="cta-sm" class="invisible min-h-11" aria-hidden="true" disabled
-				>{fr ? 'Télécharger' : 'Download'}</Button
-			>
+			<ActionButton size="compact" class="invisible" aria-hidden="true" disabled>
+				{#snippet icon()}<DownloadIcon aria-hidden="true" />{/snippet}
+				{fr ? 'Télécharger' : 'Download'}
+			</ActionButton>
 		{/if}
 		<Sheet.Root>
 			<Sheet.Trigger {...windowLayout.trigger}>
-				{#snippet child({ props })}<Button
-						{...props}
-						variant="outline"
-						size="cta-sm"
-						class="min-h-11">{citeLabel}</Button
-					>{/snippet}
+				{#snippet child({ props })}<ActionButton {...props} size="compact">
+						{#snippet icon()}<QuoteIcon aria-hidden="true" />{/snippet}
+						{citeLabel}
+					</ActionButton>{/snippet}
 			</Sheet.Trigger>
 			<Sheet.Content
 				side={windowLayout.side}
@@ -300,7 +306,7 @@
 			</Sheet.Content>
 		</Sheet.Root>
 		{#if printAction}{#if printDisabled && printNote}<!-- svelte-ignore a11y_no_static_element_interactions --><!-- svelte-ignore a11y_click_events_have_key_events --><span
-					class="inline-flex"
+					class="inline-flex max-w-full"
 					title={printNote}
 					onpointerdown={(event) => printTapTracker.notePointerDown(event)}
 					onpointerup={(event) => printTapTracker.notePointerUp(event)}
@@ -308,25 +314,29 @@
 					onmousedown={() => printTapTracker.noteMouseDown()}
 					onmouseup={() => printTapTracker.noteMouseUp()}
 					onclick={handleDisabledPrintTap}
-					><Button
-						variant="outline"
-						size="cta-sm"
-						class="pointer-events-none min-h-11 flex-1"
+					><ActionButton
+						size="compact"
+						class="pointer-events-none flex-1"
 						onclick={printAction}
 						disabled={printDisabled}
 						title={printNote}
-						aria-describedby={printNoteId}>{fr ? 'Imprimer' : 'Print'}</Button
-					></span
-				>{:else}<Button
-					variant="outline"
-					size="cta-sm"
-					class="min-h-11"
+						aria-describedby={printNoteId}
+					>
+						{#snippet icon()}<PrinterIcon aria-hidden="true" />{/snippet}
+						{fr ? 'Imprimer' : 'Print'}
+					</ActionButton></span
+				>{:else}<ActionButton
+					size="compact"
 					onclick={printAction}
 					disabled={printDisabled}
 					title={printNote}
-					aria-describedby={printNote ? printNoteId : undefined}>{fr ? 'Imprimer' : 'Print'}</Button
-				>{/if}{#if printNote}<span id={printNoteId} class="sr-only">{printNote}</span>{/if}{/if}
-	</div>
+					aria-describedby={printNote ? printNoteId : undefined}
+				>
+					{#snippet icon()}<PrinterIcon aria-hidden="true" />{/snippet}
+					{fr ? 'Imprimer' : 'Print'}
+				</ActionButton>{/if}{/if}
+	</ActionBar>
+	{#if printAction && printNote}<span id={printNoteId} class="sr-only">{printNote}</span>{/if}
 	<ChartDatumPopover
 		controller={printPopover}
 		onOutsideDismiss={(key, event) => printTapTracker.noteOutsideDismiss(key, event)}
@@ -334,13 +344,18 @@
 {/key}
 
 <style>
-	/* Four actions on a phone take two even rows when their labels fit side by side; a label that
-	   would break inside a word (large text) takes its own row instead. */
-	@media (width < 40rem) {
-		.even-actions > :global(*),
-		.even-actions > form > :global(*) {
-			flex: 1 1 40%;
-			min-inline-size: min(max-content, 100%);
-		}
+	/* Keep action labels on whole words (wrapping only at spaces under 200% text zoom).
+	   base.css sets `word-break: break-word` on `body`, so reset both `overflow-wrap` and
+	   `word-break`, and ensure each flex item claims its intrinsic word width up to 100%
+	   so narrow viewports never crush labels mid-word. */
+	:global(
+		[data-slot='action-bar'].record-action-bar [data-slot='action-button'] .action-button-label
+	) {
+		overflow-wrap: normal;
+		word-break: normal;
+	}
+	:global([data-slot='action-bar'].action-bar.record-action-bar > :not(.sr-only)) {
+		min-inline-size: min-content;
+		max-inline-size: 100%;
 	}
 </style>

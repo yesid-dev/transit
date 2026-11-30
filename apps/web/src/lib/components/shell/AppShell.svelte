@@ -18,9 +18,9 @@
 		mapControlsVisibilityContext,
 		type RegisterMapControlsVisibility,
 	} from './mapControlsVisibility.ts';
+	import { mapControlsSheetContext, type MapControlsSheetContext } from './mapControlsSheet.ts';
 	import ScrollCue from './ScrollCue.svelte';
 	import FrameControls, {
-		FrameControlsContentContext,
 		FrameControlsExtensionContext,
 		type FrameControlsExtension,
 	} from './FrameControls.svelte';
@@ -78,8 +78,6 @@
 	const locale = $derived<Locale>(localeProp ?? contextLocale ?? DEFAULT_LOCALE);
 	const copy = $derived(frameCopy[locale]);
 	let announcementHeight = $state(0);
-	let shellWidth = $state(0);
-	let remWidth = $state(0);
 	let now = $state(new Date());
 	const clock = $derived(frameClock(provider, now));
 	const frame = $derived(frameControlsState(url, clock, errorPage));
@@ -160,7 +158,6 @@
 	provideRecordPageStamp(() =>
 		frame.usesFrameRecord && frame.period ? recordStamp(frame.period, locale) : undefined,
 	);
-	const compactMap = $derived(fullViewport && remWidth > 0 && shellWidth < 64 * remWidth);
 	let mapControlsVisibility = $state.raw<() => boolean>();
 	const registerMapControlsVisibility: RegisterMapControlsVisibility = (visible) => {
 		mapControlsVisibility = visible;
@@ -170,6 +167,16 @@
 	};
 	setContext(mapControlsVisibilityContext, registerMapControlsVisibility);
 	const mapControlsVisible = $derived(mapControlsVisibility?.() ?? false);
+	let mapControlsOpen = $state(false);
+	setContext<MapControlsSheetContext>(mapControlsSheetContext, {
+		open: () => mapControlsOpen,
+		setOpen: (value) => {
+			mapControlsOpen = value;
+		},
+	});
+	$effect(() => {
+		if (!fullViewport || !mapControlsVisible) mapControlsOpen = false;
+	});
 	let mapRailScrollMore = $state(false);
 	function observeMapRailScroll(node: HTMLElement) {
 		const scroller = node.closest<HTMLElement>(
@@ -206,7 +213,6 @@
 		};
 	};
 	setContext(frameSurfaceRailContext, registerSurfaceControls);
-	setContext(FrameControlsContentContext, railContents);
 	let controlsExtension = $state.raw<FrameControlsExtension>();
 	setContext(FrameControlsExtensionContext, (extension: FrameControlsExtension) => {
 		controlsExtension = extension;
@@ -266,16 +272,20 @@
 
 {#snippet rail(context: SurfaceRailContext)}
 	{#if fullViewport}
+		{@const railVisible =
+			context.presentation === 'mobile'
+				? mapControlsVisible || mapControlsOpen
+				: mapControlsVisible}
 		<div
 			class="map-rail [&>*]:[min-inline-size:0]"
 			class:desktop={context.presentation === 'desktop'}
 			data-ripple-exempt
-			data-map-rail-visible={mapControlsVisible}
+			data-map-rail-visible={railVisible}
 			data-rail-scroll-more={context.presentation === 'desktop' && mapRailScrollMore
 				? 'true'
 				: undefined}
-			aria-hidden={mapControlsVisible ? undefined : true}
-			inert={!mapControlsVisible}
+			aria-hidden={railVisible ? undefined : true}
+			inert={!railVisible}
 			{@attach observeMapRailScroll}
 		>
 			{@render railContents(context)}
@@ -332,22 +342,14 @@
 	data-about-rail={showEvidenceRail ? 'true' : undefined}
 	style:--map-source-clearance={fullViewport ? `${mapCreditHeight}px` : undefined}
 	data-slot="app-shell"
-	{@attach observedSize('clientWidth', (value) => (shellWidth = value))}
 	onfocusin={() => (now = clockOnFocus(provider, now))}
 >
-	{#if fullViewport}
-		<span
-			aria-hidden="true"
-			class="invisible absolute w-[1rem]"
-			{@attach observedSize('clientWidth', (value) => (remWidth = value))}
-		></span>
-	{/if}
 	<AppFrame
 		{header}
 		footer={footer && !fullViewport ? streamingFooter : footer}
 		{fullViewport}
 		{mainLabel}
-		controlsRail={frame.showRail && !compactMap && !noAlertChoices
+		controlsRail={frame.showRail && !noAlertChoices
 			? {
 					rail,
 					label: copy.controls,
@@ -360,7 +362,17 @@
 								: copy.record,
 					openAria: copy.open,
 					closeAria: copy.close,
-					mobileVisible: !fullViewport,
+					handleLabel: copy.handleLabel,
+					mobileVisible: fullViewport ? mapControlsVisible : true,
+					showPill: !fullViewport,
+					...(fullViewport
+						? {
+								open: mapControlsOpen,
+								onOpenChange: (next: boolean) => {
+									mapControlsOpen = next;
+								},
+							}
+						: {}),
 				}
 			: undefined}
 		evidence={showEvidenceRail

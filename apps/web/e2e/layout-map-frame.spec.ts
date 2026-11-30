@@ -28,7 +28,13 @@ for (const locale of ['en', 'fr']) {
 		await expect(chrome).toHaveCSS('background-image', 'none');
 		await expect(chrome).toHaveCSS('pointer-events', 'none');
 		await expect(page.locator('[data-slot="map-mobile-peek"]')).toBeVisible();
-		await expect(page.locator('[data-slot="surface-rail-mobile"]')).toHaveCount(0);
+		await expect(page.locator('[data-slot="surface-rail-mobile"]')).toHaveAttribute(
+			'data-pill',
+			'false',
+		);
+		await expect(page.locator('[data-slot="surface-rail-mobile"] .surface-rail-pill')).toHaveCount(
+			0,
+		);
 		const measure = () =>
 			page.evaluate(() => {
 				const selectors = [

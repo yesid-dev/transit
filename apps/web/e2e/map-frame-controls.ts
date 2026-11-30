@@ -24,20 +24,18 @@ export async function openMapControls(page: Page) {
 	);
 	const layout = await waitForFrameRailLayout(page);
 	if (layout === 'compact') {
-		const sheet = page.locator('[data-map-in-view-sheet]');
-		// The sheet stays visible during its exit animation after Escape.
-		const openSheet = sheet.and(page.locator('[data-state="open"]'));
-		if (await openSheet.isVisible()) {
-			await openSheet.getByRole('tab', { name: /^(Controls|Options)$/u }).click();
-		} else {
-			await expect(sheet).toBeHidden();
+		await closeMapInView(page);
+		const carrier = page.locator('[data-slot="surface-rail-mobile"]');
+		if ((await carrier.getAttribute('data-open')) !== 'true') {
 			await mapControlsPill(page).click();
 		}
-		await expect(sheet.locator('[data-frame-controls="mobile"]')).toBeVisible();
+		await expect(carrier).toHaveAttribute('data-open', 'true');
+		await expect(carrier.locator('[data-frame-controls="mobile"]')).toBeVisible();
 	}
 }
 
 export async function openMapLegend(page: Page) {
+	await closeMapControls(page);
 	const sheet = page.locator('[data-map-in-view-sheet]');
 	if (!(await sheet.isVisible())) await openMapInView(page);
 	await sheet.getByRole('tab', { name: /^(Legend|Légende)$/u }).click();
@@ -45,9 +43,13 @@ export async function openMapLegend(page: Page) {
 }
 
 export async function closeMapControls(page: Page) {
+	const carrier = page.locator('[data-slot="surface-rail-mobile"]');
+	if ((await carrier.count()) && (await carrier.getAttribute('data-present')) === 'true') {
+		await page.keyboard.press('Escape');
+		await expect(carrier).toHaveAttribute('data-present', 'false');
+	}
 	const pill = mapControlsPill(page);
-	if ((await pill.isVisible()) && (await pill.getAttribute('aria-expanded')) === 'true') {
-		await closeMapInView(page);
+	if (await pill.isVisible()) {
 		await expect(pill).toHaveAttribute('aria-expanded', 'false');
 	}
 }
@@ -57,6 +59,7 @@ export async function openMapInView(page: Page) {
 		'data-map-progressive-state',
 		'ready',
 	);
+	await closeMapControls(page);
 	const trigger = page.locator('.map-in-view-button');
 	if (!(await trigger.isVisible())) return;
 	const sheet = page.locator('[data-map-in-view-sheet]');

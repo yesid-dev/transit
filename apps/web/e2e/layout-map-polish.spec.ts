@@ -76,10 +76,10 @@ for (const provider of ['stm', 'octranspo'])
 							page.locator('[data-frame-controls="desktop"]').locator('xpath=ancestor::aside'),
 						);
 					} else {
-						const sheet = page.locator('[data-map-in-view-sheet]');
-						await expect(
-							sheet.getByRole('tab', { name: locale === 'fr' ? 'Options' : 'Controls' }),
-						).toHaveAttribute('aria-selected', 'true');
+						const carrier = page.locator('[data-slot="surface-rail-mobile"]');
+						const sheet = carrier.locator('aside[data-slot="surface-rail"]');
+						await expect(carrier).toHaveAttribute('data-open', 'true');
+						await expect(sheet).toBeVisible();
 						await expect(page.locator('[data-slot="map-source-footer"]')).toBeHidden();
 						const box = (await sheet.boundingBox())!;
 						const viewport = page.viewportSize()!;

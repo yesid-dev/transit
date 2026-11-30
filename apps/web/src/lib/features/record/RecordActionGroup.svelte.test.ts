@@ -195,3 +195,44 @@ it('reveals the disabled Print note on mobile touch tap and dismisses on Escape'
 	});
 	await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 });
+
+it('renders tactile ActionBar, ActionButton, and CopyButton with Copy -> Copied feedback and clipboard fallback', async () => {
+	const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+	const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});
+	Object.defineProperty(navigator, 'clipboard', {
+		configurable: true,
+		value: { writeText },
+	});
+	try {
+		const view = render(RecordActionGroup, {
+			locale: 'en',
+			href: 'https://transit.example/network?provider=stm',
+			files: [{ href: '/record.csv', label: 'CSV fixture' }],
+			citation: createRawSnippet(() => ({ render: () => '<p>Citation</p>' })),
+			print: vi.fn(),
+		});
+		const bar = view.getByRole('group', { name: 'Record actions' });
+		expect(bar).toHaveAttribute('data-slot', 'action-bar');
+		expect(bar).toHaveAttribute('data-layout', 'even-mobile');
+		expect(bar.querySelectorAll('[data-slot="action-button"]')).toHaveLength(4);
+		expect(bar.querySelector('[data-slot="copy-button"]')).not.toBeNull();
+
+		const copyBtn = within(bar).getByRole('button', { name: 'Copy link' });
+		await fireEvent.click(copyBtn);
+		await waitFor(() =>
+			expect(writeText).toHaveBeenCalledWith('https://transit.example/network?provider=stm'),
+		);
+		await waitFor(() => expect(copyBtn).toHaveAttribute('data-copy-state', 'copied'));
+		expect(within(bar).getByRole('button', { name: 'Copied' })).toBe(copyBtn);
+		expect(within(bar).getByRole('status')).toHaveTextContent('Link copied.');
+
+		writeText.mockRejectedValueOnce(new Error('denied'));
+		await fireEvent.click(copyBtn);
+		const fallback = await within(bar).findByLabelText('Link to this view');
+		expect(fallback).toHaveValue('https://transit.example/network?provider=stm');
+		expect(within(bar).getByRole('status')).toHaveTextContent('Copy the link below.');
+	} finally {
+		if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
+		else Reflect.deleteProperty(navigator, 'clipboard');
+	}
+});

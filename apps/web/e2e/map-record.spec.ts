@@ -116,11 +116,9 @@ for (const locale of ['en', 'fr'] as const) {
 		await live.press('ArrowRight');
 		await expect(page).toHaveURL(/mapLayer=stops/);
 		if (phone) {
-			await expect(
-				page
-					.locator('[data-map-in-view-sheet]')
-					.getByRole('tab', { name: fr ? 'Options' : 'Controls' }),
-			).toHaveAttribute('aria-selected', 'true');
+			const carrier = page.locator('[data-slot="surface-rail-mobile"]');
+			await expect(carrier).toHaveAttribute('data-open', 'true');
+			await expect(carrier.locator('[data-frame-controls="mobile"]')).toBeVisible();
 		}
 		await expect(
 			layers.getByRole('radio', { name: fr ? 'Arrêts en retard' : 'Late stops' }),
@@ -251,11 +249,9 @@ for (const locale of ['en', 'fr'] as const) {
 			await live.click();
 			await expect(page).toHaveURL(/frameMode=live/);
 			await expect(live).toBeChecked();
-			await expect(
-				page
-					.locator('[data-map-in-view-sheet]')
-					.getByRole('tab', { name: fr ? 'Options' : 'Controls' }),
-			).toHaveAttribute('aria-selected', 'true');
+			const carrier = page.locator('[data-slot="surface-rail-mobile"]');
+			await expect(carrier).toHaveAttribute('data-open', 'true');
+			await expect(carrier.locator('[data-frame-controls="mobile"]')).toBeVisible();
 			await expect(page.getByTestId('map-controls-button')).toBeVisible();
 		}
 	});

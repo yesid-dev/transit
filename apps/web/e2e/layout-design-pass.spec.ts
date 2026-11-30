@@ -92,7 +92,11 @@ for (const { screen, locale, href } of designPassCases.filter(
 				return {
 					actionsFit: Math.ceil(unwrappedWidth(node)) <= width,
 					rows: new Set(bounds.map(({ top }) => Math.round(top))).size,
-					labels: buttons.map((button) => button.textContent?.trim()),
+					labels: buttons.map(
+						(button) =>
+							button.querySelector('.copy-button-label-current')?.textContent?.trim() ??
+							button.textContent?.trim(),
+					),
 					shortestTarget: Math.min(...bounds.map(({ width, height }) => Math.min(width, height))),
 					countedFits: counted && Math.ceil(unwrappedWidth(counted)) <= width,
 					countedLines: new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size,

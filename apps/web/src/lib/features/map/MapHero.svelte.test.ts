@@ -2708,4 +2708,40 @@ describe('MapHero retained state during Stage-only recovery', () => {
 			expect(sheet).toHaveAttribute('data-map-sheet-mode', 'detail');
 		});
 	});
+
+	it('opens the unified controls sheet from map-controls-button and keeps only List and Legend tabs in the bottom sheet', async () => {
+		const { container } = render(MapHero);
+		await tick();
+		const controlsButton = screen.getByTestId('map-controls-button');
+		const listButton = screen.getByTestId('map-list-button');
+		const railHost = container.querySelector<HTMLElement>('[data-harness-controls-sheet-open]')!;
+
+		// Open List/Legend sheet first and verify only List + Legend tabs exist (no duplicate Controls tab).
+		await fireEvent.click(listButton);
+		const sheet = await waitFor(() => {
+			const el = document.querySelector<HTMLElement>('[data-map-in-view-sheet]');
+			expect(el).not.toBeNull();
+			return el!;
+		});
+		const tabs = within(sheet).getAllByRole('tab');
+		expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(['Vehicles', 'Legend']);
+
+		// Tapping Controls closes the List/Legend sheet and opens the unified controls sheet.
+		await fireEvent.click(controlsButton);
+		await waitFor(() => {
+			expect(railHost).toHaveAttribute('data-harness-controls-sheet-open', 'true');
+			expect(controlsButton).toHaveAttribute('aria-expanded', 'true');
+		});
+		await waitFor(() => {
+			expect(document.querySelector('[data-map-in-view-sheet]')).toBeNull();
+		});
+
+		// Opening List/Legend closes the unified controls sheet.
+		await fireEvent.click(listButton);
+		await waitFor(() => {
+			expect(railHost).toHaveAttribute('data-harness-controls-sheet-open', 'false');
+			expect(controlsButton).toHaveAttribute('aria-expanded', 'false');
+			expect(document.querySelector('[data-map-in-view-sheet]')).not.toBeNull();
+		});
+	});
 });

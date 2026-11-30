@@ -89,7 +89,7 @@
 			text-align: start;
 		}
 	}
-	@container fact-list (inline-size < 16rem) {
+	@container fact-list (inline-size < 17rem) {
 		.fact {
 			grid-template-columns: minmax(0, 1fr);
 		}

@@ -403,8 +403,13 @@
 										</p>
 										<p>
 											{t('Removal requests', 'Demandes de retrait')}
-											<a class="text-primary underline" href={'mailto:' + licence.contact}
-												>{licence.contact}</a
+											<a
+												class="inline-flex min-h-11 max-w-full items-center text-primary underline"
+												href={'mailto:' + licence.contact}
+												><span class="[overflow-wrap:normal] [word-break:normal]"
+													>{#each licence.contact.split(/(?<=[a-z0-9][@.])(?=[a-z])/) as part, i (i)}{#if i > 0}<wbr
+															/>{/if}{part}{/each}</span
+												></a
 											>
 										</p>
 									</div>

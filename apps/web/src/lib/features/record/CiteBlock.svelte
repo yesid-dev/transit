@@ -9,8 +9,8 @@
 </script>
 
 <script lang="ts">
+	import { CopyButton } from '@yesid/ui/brand';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import CopyAction from '#lib/features/hotspots/sections/CopyAction.svelte';
 
 	let { locale, text }: { locale: Locale; text: string } = $props();
 	const fr = $derived(locale === 'fr');
@@ -27,13 +27,21 @@
 	<div
 		class="min-w-0 max-w-full group-data-[cite-window]/cite:row-start-1 group-data-[cite-window]/cite:justify-self-end"
 	>
-		<CopyAction
-			size="cta-sm"
+		<CopyButton
+			size="compact"
 			{text}
 			label={fr ? 'Copier' : 'Copy'}
-			done={fr ? 'Citation copiée.' : 'Citation copied.'}
-			fallback={fr ? 'Copiez la citation ci-dessous.' : 'Copy the citation below.'}
+			copiedLabel={fr ? 'Copié' : 'Copied'}
+			announcement={fr ? 'Citation copiée.' : 'Citation copied.'}
+			failedLabel={fr ? 'Copiez la citation ci-dessous.' : 'Copy the citation below.'}
 			fallbackLabel={fr ? 'Citation' : 'Citation'}
 		/>
 	</div>
 </div>
+
+<style>
+	[data-slot='cite-block'] :global([data-slot='action-button'] .action-button-label) {
+		overflow-wrap: normal;
+		word-break: normal;
+	}
+</style>

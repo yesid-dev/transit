@@ -192,6 +192,12 @@ for (const locale of PUBLISHED_LOCALES) {
 				await expect(rail).toHaveRole('dialog');
 				await expect(rail).toHaveAttribute('aria-modal', 'true');
 				await expect(rail.locator('[data-slot="sheet-header"]')).toHaveCount(0);
+				await expect(rail.locator('[data-slot="surface-rail-close"]')).toHaveCount(1);
+				await expect(rail.locator('[data-slot="surface-rail-handle"]')).toHaveAttribute(
+					'aria-label',
+					locale === 'fr' ? 'Redimensionner le panneau des options' : 'Resize controls sheet',
+				);
+				await expect(rail).toHaveCSS('box-shadow', 'none');
 				const segment = dialog.getByRole('radio', {
 					name: locale === 'fr' ? 'En direct' : 'Live now',
 					exact: true,
@@ -264,5 +270,90 @@ for (const locale of PUBLISHED_LOCALES) {
 		await expect(summary).toHaveCount(1);
 		expect(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 		expect(await pill.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(320);
+	});
+}
+
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+	test(`mobile ConstructionGround reveals cleanly with CLS=0 and Combobox contains overscroll (${reducedMotion}) @theme`, async ({
+		browser,
+		baseURL,
+	}, testInfo) => {
+		const context = await browser.newContext({
+			baseURL,
+			bypassCSP: true,
+			viewport: { width: 390, height: 844 },
+			hasTouch: true,
+			isMobile: true,
+			reducedMotion,
+			storageState: {
+				cookies: [],
+				origins: [
+					{ origin: baseURL!, localStorage: [{ name: 'theme', value: testInfo.project.name }] },
+				],
+			},
+		});
+		try {
+			const page = await context.newPage();
+			await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
+			await page.addInitScript(() => {
+				(window as unknown as { __cls?: number }).__cls = 0;
+				new PerformanceObserver((list) => {
+					for (const entry of list.getEntries() as Array<
+						PerformanceEntry & { hadRecentInput?: boolean; value?: number }
+					>) {
+						if (!entry.hadRecentInput) {
+							(window as unknown as { __cls: number }).__cls += entry.value ?? 0;
+						}
+					}
+				}).observe({ type: 'layout-shift', buffered: true });
+			});
+			await page.goto('/?provider=stm');
+			await expect(page.locator('html[data-hydrated]')).toHaveCount(1);
+			await page.evaluate(() => document.fonts.ready);
+
+			const ground = page.locator('[data-slot="construction-ground"]');
+			const floor = page.locator('[data-slot="construction-ground-floor"]');
+			await expect(ground).toBeVisible();
+			const heightBefore = (await ground.boundingBox())!.height;
+			expect(heightBefore).toBeGreaterThan(0);
+
+			if (reducedMotion === 'reduce') {
+				await expect(floor).not.toHaveAttribute('data-revealed', 'false');
+			} else {
+				await expect(floor).toHaveAttribute('data-revealed', 'false');
+			}
+
+			await page.evaluate(() =>
+				window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }),
+			);
+			await expect(floor).not.toHaveAttribute('data-revealed', 'false');
+			await expect
+				.poll(() =>
+					floor.evaluate((el) =>
+						Number.parseFloat(getComputedStyle(el).getPropertyValue('--ground-progress')),
+					),
+				)
+				.toBeGreaterThanOrEqual(0.99);
+			const heightAfter = (await ground.boundingBox())!.height;
+			expect(heightAfter).toBeCloseTo(heightBefore, 0);
+			const cls = await page.evaluate(() => (window as unknown as { __cls: number }).__cls);
+			expect(cls).toBe(0);
+
+			await page.goto('/stops?provider=stm');
+			await expect(page.locator('html[data-hydrated]')).toHaveCount(1);
+			await page.locator('[data-slot="surface-rail-mobile"] > button').tap();
+			const comboTrigger = page
+				.locator('[data-slot="surface-rail-mobile"] [data-slot="combobox-trigger"]')
+				.first();
+			await expect(comboTrigger).toBeVisible();
+			await comboTrigger.click();
+			const content = page.locator('.combobox-content');
+			const viewport = page.locator('.combobox-viewport');
+			await expect(content).toBeVisible();
+			await expect(content).toHaveCSS('overscroll-behavior', 'contain');
+			await expect(viewport).toHaveCSS('overscroll-behavior', 'contain');
+		} finally {
+			await context.close();
+		}
 	});
 }

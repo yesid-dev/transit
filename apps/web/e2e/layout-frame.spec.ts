@@ -152,7 +152,9 @@ for (const locale of ['en', 'fr'] as const) {
 
 			await page.evaluate(() => window.scrollTo({ top: 300, behavior: 'instant' }));
 			await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThanOrEqual(240);
-			await expect.poll(async () => (await network.boundingBox())!.y).toBeLessThan(0);
+			await expect(network).toHaveAttribute('data-network-hidden', 'true');
+			await expect(network).toHaveCSS('opacity', '0');
+			await expect(network).toHaveCSS('pointer-events', 'none');
 			// The city row can leave the viewport before WebKit paints the sticky chrome.
 			await page.evaluate(
 				() =>
@@ -581,16 +583,55 @@ test('the compact map keeps its tools in one sheet and credits available', async
 	await page.setViewportSize({ width: 390, height: 900 });
 	await page.evaluate(() => (document.documentElement.style.fontSize = '100%'));
 	const sheet = page.locator('[data-map-in-view-sheet]');
-	const filters = page.locator('[data-map-filter-trigger]');
+	const railCarrier = page.locator('[data-slot="surface-rail-mobile"]');
+	const railSheet = railCarrier.locator('aside[data-slot="surface-rail"]');
+	const filters = railSheet.locator('[data-map-filter-trigger]');
 	await expect(filters).toBeHidden();
+	await expect(controls).toHaveAttribute('aria-expanded', 'false');
+
+	// Controls button opens the unified SurfaceRail controls sheet (not the List/Legend sheet).
 	await controls.click();
+	await expect(controls).toHaveAttribute('aria-expanded', 'true');
+	await expect(railCarrier).toHaveAttribute('data-open', 'true');
+	await expect(railSheet).toBeVisible();
+	await expect(sheet).toBeHidden();
+	await expect(railSheet.locator('[data-slot="surface-rail-handle"]')).toBeVisible();
+	await expect(railSheet.locator('[data-slot="surface-rail-close"]')).toHaveCount(1);
+	await expect(railSheet).toHaveCSS('box-shadow', 'none');
 	await expect(filters).toBeVisible();
+
+	// Closing with Escape returns focus cleanly to the Controls button.
+	await page.keyboard.press('Escape');
+	await expect(railCarrier).toHaveAttribute('data-present', 'false');
+	await expect(controls).toHaveAttribute('aria-expanded', 'false');
+	await expect(controls).toBeFocused();
+
+	// Closing with the single top-right X button also returns focus cleanly.
+	await controls.click();
+	await expect(railSheet).toBeVisible();
+	await railSheet.locator('[data-slot="surface-rail-close"]').click();
+	await expect(railCarrier).toHaveAttribute('data-present', 'false');
+	await expect(controls).toBeFocused();
+
+	// Closing by clicking the scrim also returns focus cleanly.
+	await controls.click();
+	await expect(railSheet).toBeVisible();
+	await railCarrier
+		.locator('.surface-rail-scrim')
+		.click({ position: { x: 10, y: 10 }, force: true });
+	await expect(railCarrier).toHaveAttribute('data-present', 'false');
+	await expect(controls).toBeFocused();
+
+	// List/Legend sheet keeps only List and Legend tabs (no duplicate Controls tab).
+	await list.click();
+	await expect(sheet).toBeVisible();
+	await expect(sheet.getByRole('tab')).toHaveCount(2);
 	await sheet.getByRole('tab', { name: 'Legend' }).click();
 	await expect(sheet.locator('[data-map-legend="phone"]')).toBeVisible();
-	await expect(filters).toBeHidden();
 	await page.keyboard.press('Escape');
 	await expect(sheet).toBeHidden();
-	await expect(controls).toBeFocused();
+	await expect(list).toBeFocused();
+
 	const attribution = page.getByLabel('Toggle attribution');
 	await attribution.click();
 	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('CC BY 4.0');

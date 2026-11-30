@@ -251,7 +251,7 @@ test('mobile detail sheet keeps its header controls above the home indicator at 
 	await expect(sheet).toBeVisible();
 	// The handle can take a key before the opening sheet settles; retry until peek is reached.
 	await expect(async () => {
-		await page.locator('[data-sheet-handle]').press('Home');
+		await sheet.locator('[data-sheet-handle]').press('Home');
 		await expect(sheet).toHaveAttribute('data-detent', 'peek', { timeout: 1000 });
 	}).toPass();
 

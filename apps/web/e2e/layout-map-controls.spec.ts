@@ -31,18 +31,20 @@ for (const locale of ['en', 'fr'] as const) {
 		viewport,
 	}) => {
 		const phone = viewport!.width < 1024;
-		const slot = phone ? 'map-left-sheet-scroll' : 'surface-rail';
+		const controlsSlot = phone ? 'surface-rail-body' : 'surface-rail';
+		const legendSlot = phone ? 'map-left-sheet-scroll' : 'surface-rail';
 		const widths = viewport!.width === 1440 ? [1440, 1024] : [viewport!.width];
 		const trigger = page.locator('[data-map-filter-trigger]:visible');
 		const scroller = phone
-			? page.locator(`[data-slot="${slot}"]`)
+			? page.locator(`[data-slot="${controlsSlot}"]`)
 			: page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
+		const legendScroller = phone ? page.locator(`[data-slot="${legendSlot}"]`) : scroller;
 		for (const width of widths) {
 			await page.setViewportSize({ width, height: viewport!.height });
 			await page.goto(`${locale === 'fr' ? '/fr' : ''}/map?provider=stm`);
 			await openMapControls(page);
 			await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-			await expectSingleRailScroll(trigger, slot);
+			await expectSingleRailScroll(trigger, controlsSlot);
 			await trigger.press('Enter');
 			await expect(trigger).toHaveAttribute('aria-expanded', 'true');
 			const status = scroller.locator('[data-filter-group="status"]');
@@ -54,7 +56,7 @@ for (const locale of ['en', 'fr'] as const) {
 			await page.keyboard.press('Tab');
 			const last = options.last();
 			await expect(last).toBeFocused();
-			await expectSingleRailScroll(last, slot);
+			await expectSingleRailScroll(last, controlsSlot);
 			await expect
 				.poll(() =>
 					last.evaluate(
@@ -63,20 +65,20 @@ for (const locale of ['en', 'fr'] as const) {
 							const focus = element.getBoundingClientRect();
 							return focus.top >= scroll.top - 1 && focus.bottom <= scroll.bottom + 1;
 						},
-						phone ? `[data-slot="${slot}"]` : '.app-frame-controls-rail',
+						phone ? `[data-slot="${controlsSlot}"]` : '.app-frame-controls-rail',
 					),
 				)
 				.toBe(true);
 
 			if (phone) await openMapLegend(page);
-			const legend = scroller.locator('[data-map-legend]');
+			const legend = legendScroller.locator('[data-map-legend]');
 			await expect(legend).toBeVisible();
-			await expectSingleRailScroll(legend, slot);
+			await expectSingleRailScroll(legend, legendSlot);
 			if (phone) await openMapControls(page);
 			await trigger.press('Enter');
 			await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 			await expect(trigger).toBeFocused();
-			await expectSingleRailScroll(trigger, slot);
+			await expectSingleRailScroll(trigger, controlsSlot);
 		}
 	});
 }
