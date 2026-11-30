@@ -206,6 +206,8 @@
 		min-inline-size: 0;
 		max-block-size: 12rem;
 		overflow-y: auto;
+		overscroll-behavior: contain;
+		touch-action: pan-y;
 		border: 1px solid var(--border);
 		border-radius: var(--radius-md);
 		background: var(--popover);

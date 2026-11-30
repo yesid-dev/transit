@@ -34,6 +34,7 @@
 	:global(.transit-tab-list) {
 		overflow-x: auto;
 		overscroll-behavior-x: contain;
+		touch-action: pan-x pan-y;
 		scrollbar-width: thin;
 	}
 	.transit-tab-compact {

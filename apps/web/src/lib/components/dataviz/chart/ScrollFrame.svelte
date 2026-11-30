@@ -91,6 +91,8 @@
 		min-width: 0;
 		overflow-x: auto;
 		overflow-y: hidden;
+		overscroll-behavior-inline: contain;
+		touch-action: pan-x pan-y;
 		scrollbar-width: thin;
 	}
 	.dv-scrollframe__scroller:focus-visible {

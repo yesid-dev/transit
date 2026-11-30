@@ -230,6 +230,9 @@
 		scrollbar-gutter: stable;
 	}
 	/* Scroll content must take the panel width, never its widest child's. */
+	.right-panel :global([data-slot='right-panel-body'] [data-scroll-area-viewport]) {
+		overscroll-behavior: contain;
+	}
 	.right-panel :global([data-slot='right-panel-body'] [data-scroll-area-content]) {
 		min-width: 0;
 		width: 100%;

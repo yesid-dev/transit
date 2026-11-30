@@ -296,6 +296,7 @@
 		gap: 0.375rem;
 		width: min(max(100%, 28rem), calc(100vw - 2rem));
 		max-height: calc(100dvh - 1rem - env(safe-area-inset-top, 0px) - var(--pill-h) - 10px - 1rem);
+		overscroll-behavior: contain;
 		opacity: 0;
 		visibility: hidden;
 		transition:

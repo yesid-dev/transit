@@ -284,7 +284,7 @@
 			<Sheet.Content
 				side={windowLayout.side}
 				closeLabel={windowLayout.centered ? copy.closeDates : copy.close}
-				class={windowLayout.centered ? undefined : 'overflow-y-auto p-4'}
+				class={windowLayout.centered ? undefined : 'overflow-y-auto overscroll-contain p-4'}
 				data-lenis-prevent
 				onOpenAutoFocus={(event) => windowLayout.focusTitle(event, datesTitle)}
 			>

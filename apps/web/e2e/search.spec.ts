@@ -292,7 +292,7 @@ for (const locale of PUBLISHED_LOCALES) {
 	});
 }
 
-test('desktop header search scrolls its results list on mouse wheel over the list and input with Lenis active', async ({
+test('desktop header search scrolls its results list on mouse wheel over the list and input with native scrolling', async ({
 	page,
 }, { project }) => {
 	test.skip(project.name !== 'desktop', 'the header search box shows from 1280px');
@@ -325,7 +325,7 @@ test('desktop header search scrolls its results list on mouse wheel over the lis
 
 	await page.goto(localizeHref('/', 'en', 'stm'));
 	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
-	await expect(page.locator('html')).toHaveClass(/\blenis\b/);
+	await expect(page.locator('html')).not.toHaveClass(/\blenis\b/);
 
 	const pageScrollable = await page.evaluate(
 		() => document.documentElement.scrollHeight > window.innerHeight,

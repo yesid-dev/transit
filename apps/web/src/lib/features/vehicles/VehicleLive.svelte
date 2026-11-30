@@ -457,7 +457,7 @@
 									<Sheet.Content
 										side="bottom"
 										closeLabel={t('Close', 'Fermer')}
-										class="max-h-[90dvh] overflow-y-auto"
+										class="max-h-[90dvh] overflow-y-auto overscroll-contain"
 									>
 										<Sheet.Title>{t(`Trip ${running.trip}`, `Trajet ${running.trip}`)}</Sheet.Title>
 										{#if live.trips}

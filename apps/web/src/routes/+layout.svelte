@@ -432,7 +432,7 @@
 	{/if}
 </svelte:head>
 
-<SiteRoot lang={locale} family="app">
+<SiteRoot lang={locale} family="app" smoothScroll={false}>
 	<SeoHead {...head} />
 
 	<AppShell
@@ -589,6 +589,7 @@
 	.dated-map-credit {
 		max-block-size: 35dvh;
 		overflow: auto;
+		overscroll-behavior: contain;
 		pointer-events: auto;
 	}
 	@media (min-width: 1024px) {

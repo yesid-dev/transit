@@ -276,6 +276,7 @@
 			env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
 		border: 0;
 		border-radius: 0;
+		overscroll-behavior: contain;
 	}
 	.search-sheet-top {
 		display: flex;

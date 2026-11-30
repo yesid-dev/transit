@@ -558,7 +558,7 @@
 							</p>
 							<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard access to the horizontally scrollable SQL query.) -->
 							<pre
-								class="sql-example overflow-x-auto rounded-md border border-border p-3"
+								class="sql-example overflow-x-auto overscroll-x-contain rounded-md border border-border p-3"
 								tabindex="0"
 								role="region"
 								aria-label={t('DuckDB query', 'Requête DuckDB')}><code
