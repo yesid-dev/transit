@@ -1,9 +1,16 @@
 import { expect, it, vi } from 'vitest';
 import { setRecordPerspective } from './mapCamera';
-import { corridorProfiles, pointProfiles, speedExtrusionHeight } from './recordExtrusions';
+import { corridorProfiles, pointColumns, speedExtrusionHeight } from './recordExtrusions';
 import { indexCorridorPaths } from './corridorMap';
 import { recordCorridors, type RecordMark } from './recordMap';
-import { recordCorridorHeightFraction, recordCorridorHeightPixels } from './recordMarkSizes';
+import {
+	recordColumnPitchFactor,
+	recordCorridorHeightFraction,
+	recordCorridorHeightPixels,
+	recordStopRadii,
+	recordStopRadiusPixels,
+	recordStopStrokePixels,
+} from './recordMarkSizes';
 
 const a: [number, number] = [-73.6, 45.5];
 const bend: [number, number] = [-73.59, 45.51];
@@ -213,7 +220,7 @@ it('joins consecutive multi-piece stretches by endpoint coordinate and raises sl
 	expect(speedExtrusionHeight(45)).toBe(4);
 });
 
-it('builds closed 8-sided 3D prisms for stops and extra waits', () => {
+it('builds unified point columns including 0-height measured dots, sorted ascending by step', () => {
 	const stopMarks: RecordMark[] = [
 		{
 			id: 'stop-high',
@@ -243,15 +250,13 @@ it('builds closed 8-sided 3D prisms for stops and extra waits', () => {
 			geometry: { type: 'Point', coordinates: c },
 		},
 	];
-	const stopProfiles = pointProfiles(stopMarks, 'stops');
-	expect(stopProfiles).toHaveLength(1);
-	expect(stopProfiles[0]?.id).toBe('stop-high');
-	expect(stopProfiles[0]?.stations).toHaveLength(4);
-	expect(stopProfiles[0]?.startJoined).toBe(false);
-	expect(stopProfiles[0]?.endJoined).toBe(false);
-	expect(stopProfiles[0]?.stations.every(({ height }) => height === 120)).toBe(true);
+	const stopCols = pointColumns(stopMarks, 'stops');
+	expect(stopCols.map(({ id }) => id)).toEqual(['stop-zero', 'stop-high']);
+	expect(stopCols[0]).toMatchObject({ id: 'stop-zero', step: 0, height: 0, fraction: 0 });
+	expect(stopCols[1]).toMatchObject({ id: 'stop-high', step: 4, height: 120 });
+	expect(stopCols[1]!.fraction).toBeCloseTo(recordCorridorHeightFraction(120), 6);
 
-	const waitProfiles = pointProfiles(
+	const waitCols = pointColumns(
 		[
 			{
 				id: 'wait-1',
@@ -262,9 +267,47 @@ it('builds closed 8-sided 3D prisms for stops and extra waits', () => {
 				state: 3,
 				geometry: { type: 'Point', coordinates: a },
 			},
+			{
+				id: 'wait-early',
+				stop: 's2',
+				name: 'Guy',
+				value: -8,
+				sample: 30,
+				state: 3,
+				geometry: { type: 'Point', coordinates: b },
+			},
 		],
 		'waits',
 	);
-	expect(waitProfiles).toHaveLength(1);
-	expect(waitProfiles[0]?.stations[0]?.height).toBe(75);
+	expect(waitCols.map(({ id }) => id)).toEqual(['wait-early', 'wait-1']);
+	expect(waitCols[0]).toMatchObject({ id: 'wait-early', step: 0, height: 0, fraction: 0 });
+	expect(waitCols[1]).toMatchObject({ id: 'wait-1', step: 3, height: 75 });
+});
+
+it('matches zoom-dependent dot radii, stroke width, and pitch-driven extrusion factor', () => {
+	expect(recordStopRadiusPixels(9, 0, false)).toBe(recordStopRadii.overview[0]);
+	expect(recordStopRadiusPixels(10, 4, false)).toBe(recordStopRadii.overview[4]);
+	expect(recordStopRadiusPixels(12, 2, false)).toBe(recordStopRadii.network[2]);
+	expect(recordStopRadiusPixels(15, 4, false)).toBe(recordStopRadii.detail[4]);
+	expect(recordStopRadiusPixels(17, 4, false)).toBe(recordStopRadii.detail[4]);
+	expect(recordStopRadiusPixels(9, 0, true)).toBe(recordStopRadii.waitsNetwork[0]);
+	expect(recordStopRadiusPixels(15, 4, true)).toBe(recordStopRadii.detail[4]);
+
+	expect(recordStopStrokePixels(10, false)).toBe(0);
+	expect(recordStopStrokePixels(11, false)).toBe(0.5);
+	expect(recordStopStrokePixels(12, false)).toBe(1);
+	expect(recordStopStrokePixels(12, true)).toBe(0.65);
+
+	expect(recordColumnPitchFactor(0)).toBe(0);
+	expect(recordColumnPitchFactor(0.5)).toBe(0);
+	expect(recordColumnPitchFactor(7.75)).toBeCloseTo(0.5, 5);
+	expect(recordColumnPitchFactor(15)).toBe(1);
+	expect(recordColumnPitchFactor(50)).toBe(1);
+});
+
+it('retains 0-delay shaped corridors so 3D view renders them flat without 2D double-draw', () => {
+	const [flat] = corridorProfiles([corridor('a', 'b', 0, [a, b])]);
+	expect(flat).toBeDefined();
+	expect(flat!.id).toBe('ab');
+	expect(flat!.stations.every(({ height }) => height === 0)).toBe(true);
 });

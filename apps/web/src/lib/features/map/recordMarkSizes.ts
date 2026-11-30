@@ -7,6 +7,52 @@ export const recordStopRadii = {
 	waitsNetwork: [1.5, 1.75, 2, 2.25, 2.75],
 } as const;
 
+function lerp(a: number, b: number, t: number): number {
+	return a + (b - a) * Math.max(0, Math.min(1, t));
+}
+
+function clampStep(step: number): 0 | 1 | 2 | 3 | 4 {
+	return Math.max(0, Math.min(4, Math.round(step))) as 0 | 1 | 2 | 3 | 4;
+}
+
+/**
+ * Exact CSS-pixel dot radius for a measured stop or extra-wait column at `zoom` and severity `step`.
+ * Matches the MapLibre `circle-radius` interpolation stops in `recordMapLayers.ts`.
+ */
+export function recordStopRadiusPixels(zoom: number, step: number, waits: boolean): number {
+	const index = clampStep(step);
+	if (waits) {
+		return lerp(recordStopRadii.waitsNetwork[index], recordStopRadii.detail[index], (zoom - 9) / 6);
+	}
+	if (zoom <= 10) return recordStopRadii.overview[index];
+	if (zoom < 12) {
+		return lerp(recordStopRadii.overview[index], recordStopRadii.network[index], (zoom - 10) / 2);
+	}
+	return lerp(recordStopRadii.network[index], recordStopRadii.detail[index], (zoom - 12) / 3);
+}
+
+/**
+ * Subtle outer rim width in CSS pixels for measured stop/wait column caps.
+ * Stays 0 at overview zoom (<= 10) and opens smoothly to 1 px (0.65 px on waits) by zoom 12.
+ */
+export function recordStopStrokePixels(zoom: number, waits: boolean): number {
+	if (zoom <= 10) return 0;
+	const target = waits ? 0.65 : 1;
+	return lerp(0, target, (zoom - 10) / 2);
+}
+
+/**
+ * Smooth pitch-driven extrusion factor for unified 2D/3D columns:
+ * 0 when flat (pitch <= 0.5 deg) so dots sit dead-center with zero parallax lean,
+ * easing smoothly to 1 by pitch >= 15 deg.
+ */
+export function recordColumnPitchFactor(pitch: number): number {
+	if (!Number.isFinite(pitch) || pitch <= 0.5) return 0;
+	if (pitch >= 15) return 1;
+	const t = (pitch - 0.5) / 14.5;
+	return t * t * (3 - 2 * t);
+}
+
 export const recordCorridorWidths = {
 	network: [2.5, 3, 3.75, 4.5, 5.5],
 	detail: [2, 3, 4, 5.5, 7],

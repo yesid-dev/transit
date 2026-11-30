@@ -33,7 +33,8 @@
 	import { isMarkInCapturedView } from './recordMarkInView';
 	import { attachRecordMap, type RecordHoverHit } from './recordMapLayers';
 	import { attachCorridorMesh } from './corridorMeshLayer';
-	import { corridorProfiles, pointProfiles, speedExtrusionHeight } from './recordExtrusions';
+	import { attachPointColumnMesh } from './pointColumnLayer';
+	import { corridorProfiles, pointColumns, speedExtrusionHeight } from './recordExtrusions';
 	import { buildRecordHoverPeek, type MapHoverPoint, type RecordHoverPeek } from './mapHoverPeek';
 	import { recordLayerListLabels } from './map.copy';
 	import {
@@ -295,11 +296,6 @@
 			? new Set(corridorOverview.map(({ id }) => id))
 			: undefined,
 	);
-	const stopOverviewIds = $derived(
-		stopLayer && marks.length > RECORD_OVERVIEW_LIMIT
-			? new Set(overviewCorridors(marks, false).map(({ id }) => id))
-			: undefined,
-	);
 	const waitsByStop = $derived(waitLayer ? highestWaitsByStop(marks) : []);
 	const waitOverview = $derived(overviewWaits(waitsByStop));
 	const waitOverviewIds = $derived(
@@ -374,16 +370,38 @@
 			const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
 			return [red, green, blue] as const;
 		});
+		const outline = resolveColor('var(--foreground)', mutedInk);
+		let outlineRgb: readonly [number, number, number] = [0, 0, 0];
+		if (context) {
+			context.fillStyle = outline;
+			context.fillRect(0, 0, 1, 1);
+			const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+			outlineRgb = [red / 255, green / 255, blue / 255];
+		}
 		return {
 			ramp,
 			css: context
 				? ramp.map(([r, g, b]) => `rgb(${r}, ${g}, ${b})`)
 				: recordColours.map(() => mutedInk),
 			mutedInk,
-			outline: resolveColor('var(--foreground)', mutedInk),
+			outline,
+			outlineRgb,
 		};
 	});
 	const flatMarks = $derived(timetableCorridors ? marks : drawn);
+	const measuredPointColumns = $derived(
+		pointLayer
+			? pointColumns(waitLayer ? waitsByStop : marks, waitLayer ? 'waits' : 'stops', rampMode)
+			: [],
+	);
+	const corridorMeshProfiles = $derived(
+		!pointLayer && threeD && layer !== 'live'
+			? corridorProfiles(
+					marks,
+					speedLayer ? { heightValue: (mark) => speedExtrusionHeight(mark.value!) } : undefined,
+				)
+			: [],
+	);
 	function emitRecordHover(hit: RecordHoverHit | null) {
 		if (!hit || layer === 'live') {
 			onhover?.(null);
@@ -431,34 +449,36 @@
 			underlay: !timetableCorridors && underlaid ? recordUnderlay(mapped, drawn) : undefined,
 			underlayColour: mutedInk,
 			outline,
+			hideMeasuredPoints: pointLayer,
+			hideShapedMeasuredLines: !pointLayer && threeD && corridorMeshProfiles.length > 0,
 			onhover: emitRecordHover,
 		});
 	});
 	$effect(() => {
-		if (!map || layer === 'live' || !threeD) return;
-		const sourceMarks = waitLayer ? waitsByStop : marks;
-		const profiles = pointLayer
-			? pointProfiles(sourceMarks, waitLayer ? 'waits' : 'stops')
-			: corridorProfiles(
-					sourceMarks,
-					speedLayer ? { heightValue: (mark) => speedExtrusionHeight(mark.value!) } : undefined,
-				);
-		if (!profiles.length) return;
+		if (!map || !pointLayer || !measuredPointColumns.length) return;
 		const colours = new Map(
-			sourceMarks.map(({ id, value, state }) => {
+			measuredPointColumns.map(({ id, step }) => {
+				const [r, g, b] = paint.ramp[step]!;
+				return [id, [r / 255, g / 255, b / 255] as const];
+			}),
+		);
+		return attachPointColumnMesh(map, measuredPointColumns, colours, {
+			waits: waitLayer,
+			outline: paint.outlineRgb,
+			overview: waitLayer ? waitOverviewIds : undefined,
+		});
+	});
+	$effect(() => {
+		if (!map || layer === 'live' || pointLayer || !threeD || !corridorMeshProfiles.length) return;
+		const colours = new Map(
+			marks.map(({ id, value, state }) => {
 				const step = recordRampStep(state, value, rampMode) ?? 0;
 				const [r, g, b] = paint.ramp[step]!;
 				return [id, [r / 255, g / 255, b / 255] as const];
 			}),
 		);
-		const overviewIds = stopLayer
-			? stopOverviewIds
-			: waitLayer
-				? waitOverviewIds
-				: timetableCorridors
-					? corridorOverviewIds
-					: stretchOverviewIds;
-		return attachCorridorMesh(map, profiles, colours, overviewIds);
+		const overviewIds = timetableCorridors ? corridorOverviewIds : stretchOverviewIds;
+		return attachCorridorMesh(map, corridorMeshProfiles, colours, overviewIds);
 	});
 	$effect(() => {
 		const instance = map;

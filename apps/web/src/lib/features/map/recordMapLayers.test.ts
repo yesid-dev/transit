@@ -133,3 +133,55 @@ it('tracks hover hits with pointer cursor, clears on leave or move, and ignores 
 	expect(onhover).toHaveBeenLastCalledWith(null);
 	detach();
 });
+
+it('filters measured 2D stops and shaped 2D corridors out when owned by 3D layers', () => {
+	const added: { id: string; filter?: unknown }[] = [];
+	const sources = new Map<string, unknown>();
+	const map = {
+		isStyleLoaded: () => true,
+		isSourceLoaded: () => true,
+		getZoom: () => 13,
+		getSource: (id: string) => sources.get(id),
+		getLayer: (id: string) => added.some((layer) => layer.id === id),
+		addSource: (id: string, source: unknown) => sources.set(id, source),
+		addLayer: (layer: { id: string; filter?: unknown }) => added.push(layer),
+		removeSource: (id: string) => sources.delete(id),
+		removeLayer: vi.fn(),
+		on: vi.fn(),
+		off: vi.fn(),
+	};
+	const features: RecordFeatures = {
+		type: 'FeatureCollection',
+		features: [],
+	};
+	const detach = attachRecordMap(map as unknown as MapLibreMap, features, vi.fn(), {
+		network: false,
+		waits: false,
+		outline: '#fff',
+		hideMeasuredPoints: true,
+		hideShapedMeasuredLines: true,
+	});
+	const stopsLayer = added.find(({ id }) => id === 'record-map-stops');
+	const measuredLine = added.find(({ id }) => id === 'record-map-measured');
+	const measuredOutline = added.find(({ id }) => id === 'record-map-corridor-outline');
+	const noDataLine = added.find(({ id }) => id === 'record-map-no-data');
+
+	expect(stopsLayer?.filter).toEqual([
+		'all',
+		['==', ['geometry-type'], 'Point'],
+		['!=', ['get', 'state'], 3],
+	]);
+	expect(measuredLine?.filter).toEqual([
+		'all',
+		['==', ['geometry-type'], 'LineString'],
+		['==', ['get', 'state'], 3],
+		['==', ['get', 'approximate'], true],
+	]);
+	expect(measuredOutline?.filter).toEqual(measuredLine?.filter);
+	expect(noDataLine?.filter).toEqual([
+		'all',
+		['==', ['geometry-type'], 'LineString'],
+		['==', ['get', 'state'], 0],
+	]);
+	detach();
+});

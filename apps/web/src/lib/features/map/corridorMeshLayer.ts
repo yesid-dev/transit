@@ -2,10 +2,12 @@ import type { CustomLayerInterface, Map as MapLibreMap } from 'maplibre-gl';
 import type { CorridorProfile } from './recordExtrusions';
 import { RECORD_CORRIDOR_BLEND_ZOOM, RECORD_DETAIL_MIN_ZOOM } from './recordMap';
 import {
+	recordColumnPitchFactor,
 	recordCorridorHeightFraction,
 	recordCorridorHeightPixels,
 	recordCorridorSideShade,
 } from './recordMarkSizes';
+import { pickPointColumnMesh, renderedPointColumnHeights } from './pointColumnLayer';
 
 const layerId = 'record-map-corridor-mesh';
 const stride = 7;
@@ -33,8 +35,10 @@ const fragmentSource = `#version 300 es
 	out vec4 fragment;
 	void main() {
 		if (visible <= 0.0) discard;
-		vec3 normal = normalize(cross(dFdx(surface), dFdy(surface)));
-		fragment = vec4(pigment * mix(${recordCorridorSideShade}, 1.0, abs(normal.z)), 1.0);
+		vec3 rawNormal = cross(dFdx(surface), dFdy(surface));
+		float normalLen = length(rawNormal);
+		float topness = normalLen > 1e-12 ? abs(rawNormal.z) / normalLen : 1.0;
+		fragment = vec4(pigment * mix(${recordCorridorSideShade}, 1.0, topness), 1.0);
 	}`;
 
 interface DrawData {
@@ -175,21 +179,18 @@ function mesh(
 	return { origin, vertices, indices: indices.subarray(0, index), ranges, overviewCount };
 }
 
-const rendered = new WeakMap<MapLibreMap, readonly CorridorProfile[]>();
+const rendered = new WeakMap<MapLibreMap, () => { height: number; fraction: number }[]>();
 type ScreenPoint = { x: number; y: number };
 const pickers = new WeakMap<MapLibreMap, (point: ScreenPoint) => string | undefined>();
 
 export function renderedCorridorHeights(map: MapLibreMap) {
-	return (
-		rendered.get(map)?.map(({ stations }) => {
-			const height = stations.reduce((highest, station) => Math.max(highest, station.height), 0);
-			return { height, fraction: recordCorridorHeightFraction(height) };
-		}) ?? []
-	);
+	const corridors = rendered.get(map);
+	if (corridors) return corridors();
+	return renderedPointColumnHeights(map);
 }
 
 export function pickCorridorMesh(map: MapLibreMap, point: ScreenPoint) {
-	return pickers.get(map)?.(point);
+	return pickPointColumnMesh(map, point) ?? pickers.get(map)?.(point);
 }
 
 export function attachCorridorMesh(
@@ -242,9 +243,10 @@ export function attachCorridorMesh(
 		let id: string | undefined;
 		let depth = 1;
 		for (const range of ranges) {
-			const scale = heightScale * (range.overview ? 1 : detail);
+			const visible = range.overview ? 1 : detail;
+			const scale = heightScale * visible;
 			if (
-				scale <= 0 ||
+				visible <= 0 ||
 				right < range.left ||
 				left > range.right ||
 				bottom < range.top ||
@@ -331,7 +333,7 @@ export function attachCorridorMesh(
 				gl.drawingBufferHeight / ratio,
 				zoom,
 			);
-			heightScale = pixels / (512 * 2 ** zoom);
+			heightScale = (pixels * recordColumnPitchFactor(map.getPitch())) / (512 * 2 ** zoom);
 			detail = Math.max(
 				0,
 				Math.min(
@@ -350,7 +352,17 @@ export function attachCorridorMesh(
 			gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
 			gl.bindVertexArray(null);
 			if (count > 0 && !rendered.has(map)) {
-				rendered.set(map, profiles);
+				rendered.set(map, () =>
+					heightScale <= 0
+						? []
+						: profiles.map(({ stations }) => {
+								const height = stations.reduce(
+									(highest, station) => Math.max(highest, station.height),
+									0,
+								);
+								return { height, fraction: recordCorridorHeightFraction(height) };
+							}),
+				);
 				pickers.set(map, pick);
 			}
 		},

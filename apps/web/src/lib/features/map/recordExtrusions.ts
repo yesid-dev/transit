@@ -1,6 +1,15 @@
-import type { RecordMark } from './recordMap';
+import { recordRampStep, type RecordMark, type RecordRampMode } from './recordMap';
+import { recordCorridorHeightFraction } from './recordMarkSizes';
 
 type Point = readonly [number, number];
+
+export interface PointColumn {
+	id: string;
+	center: Point;
+	step: 0 | 1 | 2 | 3 | 4;
+	height: number;
+	fraction: number;
+}
 
 interface Corridor {
 	id: string;
@@ -29,10 +38,6 @@ const EARTH_CIRCUMFERENCE_METRES = 40_075_017;
 const HALF_WIDTH_METRES = 5.5;
 // Keep two-way readings side by side even where GTFS uses the same centre line.
 const DIRECTION_OFFSET_METRES = 6;
-// Crisp 8-sided prism radius for 3D stop and extra-wait columns.
-const POINT_RADIUS_METRES = 20;
-const OCTAGON_MAJOR = Math.cos(Math.PI / 8);
-const OCTAGON_MINOR = Math.sin(Math.PI / 8);
 // Clamp acute bends and bevel sharper corners so turns never splay wide triangles.
 const MAX_MITER = 1.35;
 const MIN_MITER_COS = 1 / MAX_MITER;
@@ -215,7 +220,6 @@ export function corridorProfiles(
 		const hasEnd = endHeight.has(corridor);
 		const start = startHeight.get(corridor) ?? value * DEAD_END_TIP_SCALE;
 		const end = endHeight.get(corridor) ?? value * DEAD_END_TIP_SCALE;
-		if (start === 0 && value === 0 && end === 0) continue;
 		const distances = [0];
 		const normals: Point[] = [];
 		for (let i = 1; i < points.length; i++) {
@@ -267,14 +271,15 @@ export function corridorProfiles(
 }
 
 /**
- * Build a crisp 8-sided 3D prism around each measured stop or extra-wait point.
- * Four parallel cross-sections form all 8 walls and a closed octagonal roof in the corridor mesh.
+ * Build unified 2D/3D cylinder descriptors for every measured stop or extra-wait point.
+ * Sorted ascending by severity step then height so worst dots sit cleanly on top when flat.
  */
-export function pointProfiles(
+export function pointColumns(
 	marks: readonly RecordMark[],
 	kind: 'stops' | 'waits',
-): CorridorProfile[] {
-	const profiles: CorridorProfile[] = [];
+	rampMode: RecordRampMode = kind === 'stops',
+): PointColumn[] {
+	const columns: PointColumn[] = [];
 	for (const mark of marks) {
 		if (
 			mark.geometry.type !== 'Point' ||
@@ -283,24 +288,15 @@ export function pointProfiles(
 			!Number.isFinite(mark.value)
 		)
 			continue;
+		const step = (recordRampStep(3, mark.value, rampMode) ?? 0) as 0 | 1 | 2 | 3 | 4;
 		const height = kind === 'stops' ? Math.max(0, mark.value) * 0.48 : Math.max(0, mark.value);
-		if (height <= 0) continue;
-		const [cx, cy] = mercator(mark.geometry.coordinates);
-		const metres = Math.cosh(Math.PI * (1 - 2 * cy)) / EARTH_CIRCUMFERENCE_METRES;
-		const radius = POINT_RADIUS_METRES * metres;
-		const major = radius * OCTAGON_MAJOR;
-		const minor = radius * OCTAGON_MINOR;
-		profiles.push({
+		columns.push({
 			id: mark.id,
-			stations: [
-				{ left: [cx - minor, cy - major], right: [cx + minor, cy - major], height },
-				{ left: [cx - major, cy - minor], right: [cx + major, cy - minor], height },
-				{ left: [cx - major, cy + minor], right: [cx + major, cy + minor], height },
-				{ left: [cx - minor, cy + major], right: [cx + minor, cy + major], height },
-			],
-			startJoined: false,
-			endJoined: false,
+			center: mercator(mark.geometry.coordinates),
+			step,
+			height,
+			fraction: recordCorridorHeightFraction(height),
 		});
 	}
-	return profiles;
+	return columns.sort((a, b) => a.step - b.step || a.height - b.height);
 }

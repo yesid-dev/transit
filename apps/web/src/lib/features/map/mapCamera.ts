@@ -13,6 +13,7 @@ import type { RouteFile } from '#lib/v1/index.ts';
 import { routeBoundsFromFile } from './mapGeo';
 import { deferMapFocusInset } from './mapFocusInset';
 import { renderedCorridorHeights } from './corridorMeshLayer';
+import { POINT_COLUMN_LAYER_ID, renderedPointColumnMarks } from './pointColumnLayer';
 import { RECORD_CORRIDOR_BLEND_ZOOM } from './recordMap';
 import { RECORD_CORRIDOR_DETAIL_LAYER, RECORD_CORRIDOR_DETAIL_SOURCE } from './recordMapLayers';
 
@@ -41,6 +42,7 @@ function recordLayerObserver(instance: MapLibreMap) {
 		instance.getSource('record-map'),
 		instance.getLayer('record-map-measured'),
 		instance.getLayer('record-map-corridor-mesh'),
+		instance.getLayer(POINT_COLUMN_LAYER_ID),
 		instance.getSource(RECORD_CORRIDOR_DETAIL_SOURCE),
 		instance.getLayer(RECORD_CORRIDOR_DETAIL_LAYER),
 	];
@@ -87,20 +89,41 @@ export function attachMapRenderReceipt(root: HTMLElement, instance: MapLibreMap)
 					.filter((feature) => feature.properties.upcoming)
 					.map((feature) => feature.properties.id)
 			: [],
-		recordMarks: instance.getSource('record-map')
+		flatMeasuredStops: instance.getLayer('record-map-stops')
+			? instance
+					.queryRenderedFeatures({ layers: ['record-map-stops'] })
+					.filter(({ properties }) => properties.state === 3).length
+			: 0,
+		flatMeasuredLines: instance.getLayer('record-map-measured')
 			? instance
 					.queryRenderedFeatures({
 						layers: [
 							'record-map-measured',
-							'record-map-stops',
 							...(instance.getZoom() > RECORD_CORRIDOR_BLEND_ZOOM &&
 							instance.getLayer(RECORD_CORRIDOR_DETAIL_LAYER)
 								? [RECORD_CORRIDOR_DETAIL_LAYER]
 								: []),
 						],
 					})
-					.map(({ properties }) => properties)
-			: [],
+					.filter(({ properties }) => properties.state === 3 && !properties.approximate).length
+			: 0,
+		recordMarks: [
+			...(instance.getSource('record-map')
+				? instance
+						.queryRenderedFeatures({
+							layers: [
+								'record-map-measured',
+								'record-map-stops',
+								...(instance.getZoom() > RECORD_CORRIDOR_BLEND_ZOOM &&
+								instance.getLayer(RECORD_CORRIDOR_DETAIL_LAYER)
+									? [RECORD_CORRIDOR_DETAIL_LAYER]
+									: []),
+							],
+						})
+						.map(({ properties }) => properties)
+				: []),
+			...renderedPointColumnMarks(instance),
+		],
 	});
 	Object.defineProperty(root, key, { configurable: true, value: inspect });
 	return () => {
@@ -129,17 +152,23 @@ export function exposeCameraProbe(instance: MapLibreMap): () => void {
 			instance.getLayer(RECORD_CORRIDOR_DETAIL_LAYER)
 		)
 			rendered.push(RECORD_CORRIDOR_DETAIL_LAYER);
-		const layerIndex = layers.findIndex((entry) => entry.id === id);
+		const columnLayerIndex =
+			kind === 'stops' ? layers.findIndex((entry) => entry.id === POINT_COLUMN_LAYER_ID) : -1;
+		const layerIndex =
+			columnLayerIndex >= 0 ? columnLayerIndex : layers.findIndex((entry) => entry.id === id);
 		return {
 			zoom: instance.getZoom(),
 			roadLayers: layers.filter((entry) => entry.id.startsWith('roads-')).length,
 			aboveRoads: layers.slice(layerIndex + 1).every((entry) => !entry.id.startsWith('roads-')),
-			marks: instance.queryRenderedFeatures({ layers: rendered }).map((feature) => ({
-				id: feature.properties.id as string,
-				state: feature.properties.state as number,
-				step: feature.properties.step as number | null,
-				size: size.evaluate(feature, {}),
-			})),
+			marks: [
+				...instance.queryRenderedFeatures({ layers: rendered }).map((feature) => ({
+					id: feature.properties.id as string,
+					state: feature.properties.state as number,
+					step: feature.properties.step as number | null,
+					size: size.evaluate(feature, {}),
+				})),
+				...(kind === 'stops' ? renderedPointColumnMarks(instance) : []),
+			],
 		};
 	}
 	const inspectMap = () => ({

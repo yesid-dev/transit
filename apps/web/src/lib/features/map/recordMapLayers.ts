@@ -15,6 +15,7 @@ import {
 	type RecordUnderlay,
 } from './recordMap';
 import { pickCorridorMesh } from './corridorMeshLayer';
+import { POINT_COLUMN_LAYER_ID } from './pointColumnLayer';
 
 const sourceId = 'record-map';
 export const RECORD_CORRIDOR_DETAIL_SOURCE = 'record-map-corridor-detail';
@@ -100,6 +101,8 @@ export function attachRecordMap(
 		corridorOverview,
 		underlay,
 		underlayColour,
+		hideMeasuredPoints = false,
+		hideShapedMeasuredLines = false,
 		onhover,
 	}: {
 		network: boolean;
@@ -109,6 +112,10 @@ export function attachRecordMap(
 		/** The rest of a capped overview, drawn thin and neutral under the coloured worst. */
 		underlay?: RecordUnderlay;
 		underlayColour?: string;
+		/** Exclude measured points (state === 3) when owned by the unified 3D column layer. */
+		hideMeasuredPoints?: boolean;
+		/** Exclude shaped measured lines (state === 3 && !approximate) when owned by the 3D mesh. */
+		hideShapedMeasuredLines?: boolean;
 		onhover?: (hit: RecordHoverHit | null) => void;
 	},
 ) {
@@ -120,12 +127,21 @@ export function attachRecordMap(
 		const before = detail ? segmentIds[0] : undefined;
 		for (const [state, id] of segmentIds.entries()) {
 			const dash = recordUnmeasuredLine.dashes[state];
+			const lineFilter: ExpressionSpecification =
+				state === 3 && hideShapedMeasuredLines
+					? [
+							'all',
+							['==', ['geometry-type'], 'LineString'],
+							['==', ['get', 'state'], state],
+							['==', ['get', 'approximate'], true],
+						]
+					: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'state'], state]];
 			const layer: LineLayerSpecification = {
 				id: id + suffix,
 				type: 'line',
 				source,
 				...(detail ? { minzoom: RECORD_CORRIDOR_BLEND_ZOOM } : {}),
-				filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'state'], state]],
+				filter: lineFilter,
 				layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': recordOrder },
 				paint: {
 					'line-color': ['get', 'colour'],
@@ -225,79 +241,94 @@ export function attachRecordMap(
 	}
 	function draw() {
 		if (map.getSource(sourceId)) return;
+		const beforeColumns = map.getLayer(POINT_COLUMN_LAYER_ID) ? POINT_COLUMN_LAYER_ID : undefined;
 		if (underlay?.features.length && underlayColour && !map.getSource(underlaySourceId)) {
 			map.addSource(underlaySourceId, { type: 'geojson', data: underlay });
-			map.addLayer({
-				id: underlayLineId,
-				type: 'line',
-				source: underlaySourceId,
-				filter: ['==', ['geometry-type'], 'LineString'],
-				layout: { 'line-cap': 'round', 'line-join': 'round' },
-				paint: { 'line-color': underlayColour, 'line-width': 0.75, 'line-opacity': 0.55 },
-			});
-			map.addLayer({
-				id: underlayPointId,
-				type: 'circle',
-				source: underlaySourceId,
-				filter: ['==', ['geometry-type'], 'Point'],
-				paint: { 'circle-color': underlayColour, 'circle-radius': 1.25, 'circle-opacity': 0.55 },
-			});
+			map.addLayer(
+				{
+					id: underlayLineId,
+					type: 'line',
+					source: underlaySourceId,
+					filter: ['==', ['geometry-type'], 'LineString'],
+					layout: { 'line-cap': 'round', 'line-join': 'round' },
+					paint: { 'line-color': underlayColour, 'line-width': 0.75, 'line-opacity': 0.55 },
+				},
+				beforeColumns,
+			);
+			map.addLayer(
+				{
+					id: underlayPointId,
+					type: 'circle',
+					source: underlaySourceId,
+					filter: ['==', ['geometry-type'], 'Point'],
+					paint: { 'circle-color': underlayColour, 'circle-radius': 1.25, 'circle-opacity': 0.55 },
+				},
+				beforeColumns,
+			);
 		}
 		map.addSource(sourceId, { type: 'geojson', data: overview });
 		drawLineLayers(sourceId);
-		map.addLayer({
-			id: pointsId,
-			type: 'circle',
-			source: sourceId,
-			filter: ['==', ['geometry-type'], 'Point'],
-			layout: { 'circle-sort-key': recordOrder },
-			paint: {
-				'circle-radius': waits
-					? [
-							'interpolate',
-							['linear'],
-							['zoom'],
-							9,
-							['case', measured, rampSize(recordStopRadii.waitsNetwork), 3.75],
-							15,
-							['case', measured, rampSize(recordStopRadii.detail), 5],
-						]
-					: [
-							'interpolate',
-							['linear'],
-							['zoom'],
-							// Under zoom 11 thousands of stops share the screen: small dots, no ring.
-							10,
-							['case', measured, rampSize(recordStopRadii.overview), 1.5],
-							12,
-							['case', measured, rampSize(recordStopRadii.network), 3.75],
-							15,
-							['case', measured, rampSize(recordStopRadii.detail), 5],
-						],
-				'circle-color': ['get', 'colour'],
-				'circle-opacity': ['match', ['get', 'state'], 0, 0, 2, 0, 1],
-				'circle-stroke-color': ['match', ['get', 'state'], 3, outline, ['get', 'colour']],
-				'circle-stroke-width': [
-					'interpolate',
-					['linear'],
-					['zoom'],
-					10,
-					['match', ['get', 'state'], 1, 0, 3, 0, 0.75],
-					12,
-					['match', ['get', 'state'], 1, 0, 3, waits ? 0.65 : 1, 1.5],
-				],
+		map.addLayer(
+			{
+				id: pointsId,
+				type: 'circle',
+				source: sourceId,
+				filter: hideMeasuredPoints
+					? ['all', ['==', ['geometry-type'], 'Point'], ['!=', ['get', 'state'], 3]]
+					: ['==', ['geometry-type'], 'Point'],
+				layout: { 'circle-sort-key': recordOrder },
+				paint: {
+					'circle-radius': waits
+						? [
+								'interpolate',
+								['linear'],
+								['zoom'],
+								9,
+								['case', measured, rampSize(recordStopRadii.waitsNetwork), 3.75],
+								15,
+								['case', measured, rampSize(recordStopRadii.detail), 5],
+							]
+						: [
+								'interpolate',
+								['linear'],
+								['zoom'],
+								// Under zoom 11 thousands of stops share the screen: small dots, no ring.
+								10,
+								['case', measured, rampSize(recordStopRadii.overview), 1.5],
+								12,
+								['case', measured, rampSize(recordStopRadii.network), 3.75],
+								15,
+								['case', measured, rampSize(recordStopRadii.detail), 5],
+							],
+					'circle-color': ['get', 'colour'],
+					'circle-opacity': ['match', ['get', 'state'], 0, 0, 2, 0, 1],
+					'circle-stroke-color': ['match', ['get', 'state'], 3, outline, ['get', 'colour']],
+					'circle-stroke-width': [
+						'interpolate',
+						['linear'],
+						['zoom'],
+						10,
+						['match', ['get', 'state'], 1, 0, 3, 0, 0.75],
+						12,
+						['match', ['get', 'state'], 1, 0, 3, waits ? 0.65 : 1, 1.5],
+					],
+				},
 			},
-		});
-		map.addLayer({
-			id: pointDetailId,
-			type: 'circle',
-			source: sourceId,
-			filter: ['all', ['==', ['geometry-type'], 'Point'], ['==', ['get', 'state'], 2]],
-			paint: {
-				'circle-color': ['get', 'colour'],
-				'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 1.5, 15, 2.25],
+			beforeColumns,
+		);
+		map.addLayer(
+			{
+				id: pointDetailId,
+				type: 'circle',
+				source: sourceId,
+				filter: ['all', ['==', ['geometry-type'], 'Point'], ['==', ['get', 'state'], 2]],
+				paint: {
+					'circle-color': ['get', 'colour'],
+					'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 1.5, 15, 2.25],
+				},
 			},
-		});
+			beforeColumns,
+		);
 	}
 	function hitIdAt(point: { x: number; y: number }): string | undefined {
 		const raised = pickCorridorMesh(map, point);
