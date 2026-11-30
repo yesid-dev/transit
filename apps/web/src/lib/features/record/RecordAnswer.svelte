@@ -352,27 +352,27 @@
 		}
 	}
 
-	/* Mirror the narrow-desktop rule above for French listing screens between 50rem and 55rem so
+	/* Mirror the narrow-desktop rule above for listing screens between 50rem and 55rem so
 	   the title and statement stay full width and stamp + actions share one row below. */
 	@container listing-screen (min-width: 50rem) and (max-width: 55rem) {
-		.listing-answer:lang(fr) .answer-statement {
+		.listing-answer .answer-statement {
 			grid-column: 1 / -1;
 			grid-row: 1;
 		}
-		.listing-answer:lang(fr) .answer-stamp {
+		.listing-answer .answer-stamp {
 			grid-column: 1;
 			grid-row: 2;
 			justify-self: start;
 			align-self: center;
 			white-space: nowrap;
 		}
-		.listing-answer:lang(fr) .answer-actions {
+		.listing-answer .answer-actions {
 			grid-column: 2;
 			grid-row: 2;
 			align-self: center;
 			justify-content: end;
 		}
-		.listing-answer:lang(fr) .answer-details {
+		.listing-answer .answer-details {
 			grid-column: 1 / -1;
 			grid-row: 3;
 		}

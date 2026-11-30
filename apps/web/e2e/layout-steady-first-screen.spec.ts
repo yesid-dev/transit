@@ -645,6 +645,9 @@ for (const city of ['stm', 'octranspo'] as const)
 				await settled(page);
 				if (screen === 'vehicles' && width === 1440) {
 					const geometry = await page.evaluate(() => {
+						const heading = document
+							.querySelector('[data-slot="screen-title"]')
+							?.getBoundingClientRect();
 						const pending = document
 							.querySelector('.embedded-pending > .record-pending')
 							?.getBoundingClientRect();
@@ -654,31 +657,44 @@ for (const city of ['stm', 'octranspo'] as const)
 						const action = document
 							.querySelector('.embedded-pending > .live-action-shape')
 							?.getBoundingClientRect();
-						return pending && stamp && action
+						return heading && pending && stamp && action
 							? {
+									headingBottom: heading.bottom,
+									pendingTop: pending.top,
 									pendingBottom: pending.bottom,
 									stampTop: stamp.top,
+									stampBottom: stamp.bottom,
 									stampRight: stamp.right,
 									actionTop: action.top,
+									actionBottom: action.bottom,
 									actionLeft: action.left,
 								}
 							: null;
 					});
 					expect(geometry, 'embedded pending skeleton geometry at 1440px').not.toBeNull();
 					expect(
+						geometry!.pendingTop,
+						'statement skeleton sits below full-width heading',
+					).toBeGreaterThanOrEqual(geometry!.headingBottom - 1);
+					expect(
 						geometry!.stampRight,
 						'stamp and action skeleton shapes do not overlap',
 					).toBeLessThanOrEqual(geometry!.actionLeft);
-					if (locale === 'fr') {
-						expect(
-							geometry!.stampTop,
-							'French stamp skeleton sits below statement skeleton',
-						).toBeGreaterThanOrEqual(geometry!.pendingBottom - 1);
-						expect(
-							geometry!.actionTop,
-							'French action skeleton sits below statement skeleton',
-						).toBeGreaterThanOrEqual(geometry!.pendingBottom - 1);
-					}
+					expect(
+						geometry!.stampTop,
+						'stamp skeleton sits below statement skeleton',
+					).toBeGreaterThanOrEqual(geometry!.pendingBottom - 1);
+					expect(
+						geometry!.actionTop,
+						'action skeleton sits below statement skeleton',
+					).toBeGreaterThanOrEqual(geometry!.pendingBottom - 1);
+					expect(geometry!.stampTop, 'stamp and action skeleton shapes share one row').toBeLessThan(
+						geometry!.actionBottom,
+					);
+					expect(
+						geometry!.actionTop,
+						'action and stamp skeleton shapes share one row',
+					).toBeLessThan(geometry!.stampBottom);
 				}
 				const waiting = await page.evaluate(() => (window as ShiftWindow).steadyShifts.length);
 				release();

@@ -215,7 +215,9 @@ async function expectPlaceholderFits(input: Locator, label: string, width: numbe
 }
 
 for (const { width, locale, theme } of [
+	{ width: 1920, locale: 'en', theme: 'dark' },
 	{ width: 1440, locale: 'en', theme: 'dark' },
+	{ width: 1440, locale: 'fr', theme: 'light' },
 	{ width: 390, locale: 'fr', theme: 'light' },
 ] as const) {
 	test(`listing headers share their rows at ${width}px in ${locale} @layout`, async ({ page }) => {
@@ -228,30 +230,58 @@ for (const { width, locale, theme } of [
 				`${prefix}/${listing}?provider=stm&frameMode=record&recordFrom=2026-11-04&recordTo=2026-11-10`,
 			);
 			const hero = page.locator('main [data-slot="record-answer"]').first();
-			await expect(
-				hero.getByRole('group', { name: locale === 'fr' ? 'Actions du bilan' : 'Record actions' }),
-			).toBeVisible();
+			const actionsGroup = hero.getByRole('group', {
+				name: locale === 'fr' ? 'Actions du bilan' : 'Record actions',
+			});
+			await expect(actionsGroup).toBeVisible();
+			if (width >= 1440) {
+				await expect(
+					actionsGroup.getByRole('button', { name: locale === 'fr' ? 'Imprimer' : 'Print' }),
+				).toBeVisible();
+			}
 			await page.evaluate(() => document.fonts.ready);
 			const layout = await hero.evaluate((element) => {
 				const rect = (selector: string) => element.querySelector(selector)!.getBoundingClientRect();
 				const main = element.closest('main')!;
+				const screen = main.querySelector('[data-slot="screen-content"]')!.getBoundingClientRect();
 				const heading = main.querySelector('[data-slot="screen-title"]')!.getBoundingClientRect();
 				const statement = rect('[data-slot="answer-lead"]');
 				const stamp = rect('[data-slot="stamp"]');
 				const actions = rect('.answer-actions');
 				const card = main.querySelector('[data-slot="record-card"]')!;
 				return {
-					heading: { top: heading.top, bottom: heading.bottom },
+					screenWidth: screen.width,
+					heading: { top: heading.top, bottom: heading.bottom, width: heading.width },
 					statement: { top: statement.top, bottom: statement.bottom },
-					stamp: { top: stamp.top, bottom: stamp.bottom },
-					actions: { top: actions.top, bottom: actions.bottom },
+					stamp: { top: stamp.top, bottom: stamp.bottom, right: stamp.right },
+					actions: { top: actions.top, bottom: actions.bottom, left: actions.left },
 					gap: card.getBoundingClientRect().top - element.getBoundingClientRect().bottom,
 				};
 			});
-			if (width === 1440) {
+			if (width === 1920) {
 				expect(layout.stamp.top, listing).toBeLessThan(layout.heading.bottom);
 				expect(layout.actions.top, listing).toBeLessThan(layout.heading.bottom);
 				expect(layout.statement.top, listing).toBeGreaterThanOrEqual(layout.actions.bottom);
+				expect(
+					await textDefects(page, '[data-screen-intro]'),
+					`${listing} ${locale} ${width}px heading text defects`,
+				).toEqual([]);
+			} else if (width === 1440) {
+				expect(layout.heading.width, listing).toBeGreaterThanOrEqual(layout.screenWidth - 1);
+				expect(layout.statement.top, listing).toBeGreaterThanOrEqual(layout.heading.bottom - 1);
+				expect(layout.stamp.top, listing).toBeGreaterThanOrEqual(layout.statement.bottom - 1);
+				expect(layout.actions.top, listing).toBeGreaterThanOrEqual(layout.statement.bottom - 1);
+				expect(layout.stamp.top, listing).toBeLessThan(layout.actions.bottom);
+				expect(layout.actions.top, listing).toBeLessThan(layout.stamp.bottom);
+				expect(layout.stamp.right, listing).toBeLessThanOrEqual(layout.actions.left);
+				expect(
+					await textDefects(page, '[data-screen-intro]'),
+					`${listing} ${locale} ${width}px heading text defects`,
+				).toEqual([]);
+				expect(
+					await textDefects(page, 'main [data-slot="record-answer"]'),
+					`${listing} ${locale} ${width}px answer text defects`,
+				).toEqual([]);
 			} else {
 				expect(layout.statement.top, listing).toBeGreaterThanOrEqual(layout.heading.bottom);
 				expect(layout.stamp.top, listing).toBeGreaterThanOrEqual(layout.statement.bottom);
