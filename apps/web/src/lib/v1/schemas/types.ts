@@ -35,8 +35,4 @@ export const payloadEnvelopeFields = () => ({
 	publish_generation_id: z.string().nullable().optional(),
 });
 
-export const CapabilitySchema = z.enum(['enabled', 'partial', 'unavailable', 'not_applicable']);
-export type Capability = z.infer<typeof CapabilitySchema>;
-
 export type { Manifest } from './manifest';
-export type { Labels } from './labels';

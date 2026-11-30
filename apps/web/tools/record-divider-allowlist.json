@@ -9,8 +9,5 @@
 	"lib/components/shell/RightPanel.svelte": {
 		"border-b": 2,
 		"border-t": 1
-	},
-	"lib/components/surface/EntityList.svelte": {
-		"border-bottom:": 1
 	}
 }

@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-	livePresentation,
-	publicationPresentation,
-	type LivePresentationInput,
-} from './livePresentation';
+import { livePresentation, type LivePresentationInput } from './livePresentation';
 import type { FeedHealth, LiveFamilyState } from './store.svelte';
 import { copy as mapCopy } from '#lib/features/map/map.copy.ts';
 import { tripCopy } from '#lib/features/trips/trips.copy.ts';
@@ -267,15 +263,6 @@ it('propagates unknown age instead of recomputing from a valid publication', () 
 	);
 	expect(result.stamp.ageSeconds).toBeNull();
 	expect(result.stamp.ageText).toBe('unknown');
-});
-
-it('formats historic publication ages outside the rendering components', () => {
-	expect(publicationPresentation(timestamp, Date.parse(timestamp) + 120000, 'en').ageText).toBe(
-		'2\u00a0minutes ago',
-	);
-	expect(publicationPresentation('2099-01-01T00:00:00Z', Date.parse(timestamp), 'fr').ageText).toBe(
-		'inconnu',
-	);
 });
 
 it.each(['en', 'fr'] as const)(

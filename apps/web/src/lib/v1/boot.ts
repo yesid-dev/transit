@@ -15,14 +15,6 @@ export interface V1Context {
 	readonly provider?: PublicCity;
 }
 
-const RESOLVABLE_NAMESPACES = [
-	'metric.',
-	'status.',
-	'severity.',
-	'occupancy.',
-	'methodology.',
-] as const;
-
 const KEY = Symbol.for('transit.v1.context');
 
 export async function bootProvider(
@@ -66,14 +58,6 @@ export async function bootProvider(
 		discoveryError,
 		redirectHref,
 	};
-}
-
-export function resolveLabel(code: string, labels: Record<string, string>): string {
-	if (!code) return code;
-	const resolvable = RESOLVABLE_NAMESPACES.some((ns) => code.startsWith(ns));
-	if (!resolvable) return code;
-	const text = labels[code];
-	return text !== undefined && text !== '' ? text : code;
 }
 
 export function setV1Context(reader: () => V1Context | undefined): void {

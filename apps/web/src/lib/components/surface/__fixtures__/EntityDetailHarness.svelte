@@ -2,7 +2,8 @@
 	import { untrack } from 'svelte';
 	import EntityDetail from '../EntityDetail.svelte';
 	import type { TocEntry } from '@yesid/ui/brand';
-	import { ReliabilityRailLayout } from '#lib/components/layout/index.ts';
+	import { SurfaceRail } from '@yesid/ui/layout';
+	import { ArticleSummaryLane } from '#lib/components/layout/index.ts';
 
 	type TabKey = 'detail' | 'schedule' | 'reliability';
 
@@ -57,16 +58,22 @@
 
 {#snippet pane(key: TabKey)}
 	{#if key === 'reliability'}
-		<ReliabilityRailLayout
-			rail={reliabilityRail}
-			content={reliabilityContent}
-			articleSummary={mode === 'article' && withBanner && active === 'reliability'
-				? banner
-				: undefined}
-			label="Reliability controls"
-			openAria="Open reliability controls"
-			closeAria="Close reliability controls"
-		/>
+		<div data-slot="reliability-rail-layout">
+			<SurfaceRail
+				rail={reliabilityRail}
+				label="Reliability controls"
+				openAria="Open reliability controls"
+				closeAria="Close reliability controls"
+			/>
+			<div data-slot="reliability-rail-content">
+				{#if mode === 'article' && withBanner && active === 'reliability'}
+					<ArticleSummaryLane data-slot="reliability-rail-summary">
+						{@render banner()}
+					</ArticleSummaryLane>
+				{/if}
+				{@render reliabilityContent()}
+			</div>
+		</div>
 	{:else}
 		<section data-toc={`${key}-section`}>
 			<p>{key === 'detail' ? 'Detail pane' : 'Schedule pane'}</p>

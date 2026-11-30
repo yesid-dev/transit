@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -153,6 +153,12 @@ export function generate(
 			return [name.replace('.schema.json', '.ts'), generateModule(root), root.title];
 		});
 	mkdirSync(outputDir, { recursive: true });
+	const expected = new Set([...modules.map(([name]) => name), 'index.ts']);
+	for (const existing of readdirSync(outputDir)) {
+		if (existing.endsWith('.ts') && !expected.has(existing)) {
+			rmSync(join(outputDir, existing));
+		}
+	}
 	for (const [name, content] of modules) writeFileSync(join(outputDir, name), content);
 	writeFileSync(
 		join(outputDir, 'index.ts'),

@@ -6,7 +6,6 @@ import {
 	SeverityCodeSchema,
 	GrainSchema,
 	ManifestSchema,
-	LabelsFileSchema,
 	NetworkFileSchema,
 	VehiclesFileSchema,
 	TripsFileSchema,
@@ -44,7 +43,6 @@ const CASES: Case[] = [
 			surfaces: ['network-health'],
 		},
 	],
-	['labels', LabelsFileSchema, { generated_utc: ISO, labels: { on_time: 'On time' } }],
 	[
 		'network',
 		NetworkFileSchema,

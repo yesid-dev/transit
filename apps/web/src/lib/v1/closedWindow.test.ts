@@ -1,10 +1,5 @@
 import { expect, it } from 'vitest';
-import {
-	closedTrendPoints,
-	isClosedDay,
-	recordClosedThrough,
-	trendClosedThrough,
-} from './closedWindow';
+import { closedTrendPoints, trendClosedThrough } from './closedWindow';
 
 it('drops the open day and unfinished buckets', () => {
 	const points = [
@@ -21,9 +16,10 @@ it('drops the open day and unfinished buckets', () => {
 });
 
 it('treats every day as open when no anchor exists', () => {
-	expect(isClosedDay('2026-11-10', null)).toBe(false);
 	expect(closedTrendPoints([{ date: '2026-11-10' }], 'day', null)).toEqual([]);
-	expect(recordClosedThrough(null)).toBeNull();
+	expect(
+		trendClosedThrough({ families: [{ family: 'lines', last_available_date: '2026-11-10' }] }, []),
+	).toBe('2026-11-10');
 });
 
 it('treats the newest daily date as open without a record anchor', () => {

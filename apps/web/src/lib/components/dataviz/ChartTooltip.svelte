@@ -1,10 +1,19 @@
+<script module lang="ts">
+	export interface ChartTooltipRow {
+		colorVar?: string;
+		label: string;
+		value: string;
+	}
+
+	export type ChartTooltipSide = 'top' | 'bottom' | 'left' | 'right';
+</script>
+
 <script lang="ts">
 	import { cn } from '#lib/utils/index.ts';
 	import type { Snippet } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
 	import { Portal } from 'bits-ui';
 	import { prefersReducedMotion } from '@yesid/motion/stores/reducedMotion';
-	import type { ChartTooltipRow, ChartTooltipSide } from './useChartTooltip.svelte';
 
 	export interface ChartTooltipProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
 		open: boolean;

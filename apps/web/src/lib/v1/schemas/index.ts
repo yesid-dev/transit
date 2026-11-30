@@ -1,7 +1,6 @@
 export * from './types';
 
 export * from './manifest';
-export * from './labels';
 
 export * from './network';
 export * from './vehicles';

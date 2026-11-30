@@ -3,7 +3,7 @@ import readyProviders from '../../../e2e/providers.json';
 import { frameControlsState, recordEndNotice } from '#lib/components/shell/frameControlsState.ts';
 import { frameClock } from '#lib/site/frameState.ts';
 
-import { bootProvider, resolveLabel } from './boot';
+import { bootProvider } from './boot';
 import { CityCatalogSchema, PublicCitySchema } from './schemas/providers';
 
 const cities = CityCatalogSchema.parse({
@@ -199,10 +199,4 @@ describe('boot provider from the public catalog', () => {
 			expect(fetch).toHaveBeenCalledExactlyOnceWith();
 		},
 	);
-});
-
-it('resolves labels only from the local label table', () => {
-	const labels = { 'status.local': 'Local status', local: 'Unrelated' };
-	expect(resolveLabel('status.local', labels)).toBe('Local status');
-	expect(resolveLabel('local', labels)).toBe('local');
 });

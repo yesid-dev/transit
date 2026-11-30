@@ -11,9 +11,7 @@ import type { RecordMapLayer } from '#lib/site/mapFrame.ts';
 export type { RecordMapLayer } from '#lib/site/mapFrame.ts';
 export const RECORD_DETAIL_MIN_ZOOM = 13;
 export const RECORD_CORRIDOR_BLEND_ZOOM = RECORD_DETAIL_MIN_ZOOM - 0.5;
-export const RECORD_OVERVIEW_LIMIT = 300;
-/** The neutral rest of a capped overview costs seconds to draw at network zoom: closer only. */
-export const RECORD_UNDERLAY_MIN_ZOOM = 11;
+const RECORD_OVERVIEW_LIMIT = 300;
 type Coordinate = [number, number];
 type Geometry =
 	| { type: 'Point'; coordinates: Coordinate }
@@ -186,7 +184,7 @@ const layerState: Record<RecordLayerState, MapRecordState> = {
 };
 
 /** Slice a street polyline proportionally across [startFraction, endFraction] in [0, 1]. */
-export function slicePathFraction(
+function slicePathFraction(
 	points: readonly Coordinate[],
 	startFraction: number,
 	endFraction: number,
@@ -388,23 +386,6 @@ export function recordLayerMarks(
 	return marks;
 }
 
-/**
- * The marks left out of a capped overview, as plain geometry: the map draws them thin and
- * neutral under the coloured worst, so the worst read against the rest of the network.
- */
-export function recordUnderlay(
-	marks: readonly RecordMark[],
-	drawn: readonly RecordMark[],
-): RecordUnderlay {
-	const shown = new Set(drawn.map(({ id }) => id));
-	return {
-		type: 'FeatureCollection',
-		features: marks
-			.filter(({ id }) => !shown.has(id))
-			.map(({ geometry }) => ({ type: 'Feature', geometry, properties: {} })),
-	};
-}
-
 export type RecordUnderlay = {
 	type: 'FeatureCollection';
 	features: { type: 'Feature'; geometry: Geometry; properties: Record<string, never> }[];
@@ -420,14 +401,6 @@ export function highestWaitsByStop(marks: readonly RecordMark[]) {
 			byStop.set(mark.stop, mark);
 	}
 	return [...byStop.values()];
-}
-
-/** Rank the measured stop-line readings that represent each location on the map. */
-export function overviewWaits(waitsByStop: readonly RecordMark[]) {
-	return waitsByStop
-		.filter((mark) => mark.state === 3 && mark.value !== null)
-		.sort((a, b) => b.value! - a.value!)
-		.slice(0, RECORD_OVERVIEW_LIMIT);
 }
 
 function shapeSection(path: unknown, from: Coordinate, to: Coordinate): Coordinate[] | undefined {

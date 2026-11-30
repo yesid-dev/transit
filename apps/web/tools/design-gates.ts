@@ -122,9 +122,9 @@ export const TRANSIT_FORBIDDEN: ForbiddenPattern[] = [
 	},
 ];
 
-// Frozen chart marks skip every pattern; these structural widths skip only the prose-measure one.
+// Structural widths that skip only the prose-measure rule.
 export const TRANSIT_STYLE_EXEMPTIONS = {
-	everyPattern: ['dataviz/chart/marks/'],
+	everyPattern: [] as string[],
 	proseMeasure: ['src/lib/features/map/MapMotionControl.svelte'],
 	measurePattern: BARE_PROSE_MEASURE,
 };

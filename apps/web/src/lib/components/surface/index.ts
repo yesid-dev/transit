@@ -1,5 +1,4 @@
 export { default as ResourceBoundary } from './ResourceBoundary.svelte';
-export { default as EntityList } from './EntityList.svelte';
 export { default as EntityDetail } from './EntityDetail.svelte';
 export { default as ArticleControlStack } from './ArticleControlStack.svelte';
 export { default as FreshnessStamp } from './FreshnessStamp.svelte';

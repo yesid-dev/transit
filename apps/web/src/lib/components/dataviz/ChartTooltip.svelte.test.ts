@@ -1,13 +1,19 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { render } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
-import SeverityBar from './SeverityBar.svelte';
+import ChartTooltip from './ChartTooltip.svelte';
 
-const props = {
-	severity: 'high' as const,
-	value: 0.6,
-	label: 'Late share',
-	display: '60%',
-	interactive: true,
+const children = createRawSnippet(() => ({
+	render: () => '<div data-testid="chart-content">Chart</div>',
+}));
+
+const baseProps = {
+	id: 'chart-tooltip-test',
+	xPct: 50,
+	yPct: 50,
+	heading: 'Late share',
+	rows: [{ label: 'Late share', value: '60%' }],
+	children,
 };
 
 afterEach(() => {
@@ -16,7 +22,7 @@ afterEach(() => {
 
 describe('ChartTooltip portal + viewport anchoring', () => {
 	it('portals the tip OUT of the chart wrapper to <body> (escapes ancestor clipping)', () => {
-		const { container } = render(SeverityBar, { props });
+		const { container } = render(ChartTooltip, { props: { ...baseProps, open: false } });
 
 		const wrap = container.querySelector('[data-slot="chart-tooltip-wrap"]');
 		expect(wrap).not.toBeNull();
@@ -26,10 +32,8 @@ describe('ChartTooltip portal + viewport anchoring', () => {
 		expect(wrap?.contains(tip)).toBe(false);
 	});
 
-	it('anchors the portaled tip in viewport pixel coordinates (left/top px)', async () => {
-		render(SeverityBar, { props });
-		const bar = screen.getByRole('progressbar');
-		await fireEvent.pointerMove(bar, { pointerType: 'mouse' });
+	it('anchors the portaled tip in viewport pixel coordinates (left/top px)', () => {
+		render(ChartTooltip, { props: { ...baseProps, open: true } });
 
 		const tip = document.body.querySelector('[role="tooltip"]') as HTMLElement;
 		expect(tip).not.toBeNull();
@@ -38,23 +42,16 @@ describe('ChartTooltip portal + viewport anchoring', () => {
 		expect(tip.classList.contains('chart-tooltip')).toBe(true);
 	});
 
-	it('reveals the hovered content on pointer move', async () => {
-		render(SeverityBar, { props });
-		const bar = screen.getByRole('progressbar');
-		await fireEvent.pointerMove(bar, { pointerType: 'mouse' });
+	it('reveals heading and rows when open and hides via aria-hidden when closed', async () => {
+		const view = render(ChartTooltip, { props: { ...baseProps, open: true } });
 
 		const tip = document.body.querySelector('[role="tooltip"]') as HTMLElement;
 		expect(tip).not.toBeNull();
 		expect(tip).toHaveTextContent('Late share');
+		expect(tip).toHaveTextContent('60%');
 		expect(tip.getAttribute('aria-hidden')).toBe('false');
-	});
 
-	it('hides (aria-hidden) on pointer leave', async () => {
-		render(SeverityBar, { props });
-		const bar = screen.getByRole('progressbar');
-		await fireEvent.pointerMove(bar, { pointerType: 'mouse' });
-		await fireEvent.pointerLeave(screen.getByRole('group', { name: 'Late share' }));
-		const tip = document.body.querySelector('[role="tooltip"]') as HTMLElement;
+		await view.rerender({ ...baseProps, open: false });
 		expect(tip.getAttribute('aria-hidden')).toBe('true');
 	});
 });

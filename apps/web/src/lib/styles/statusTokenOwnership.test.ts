@@ -8,16 +8,7 @@ import { expect, it } from 'vitest';
 // --destructive, so a change to the status palette never repaints a notice or a verdict.
 const STATUS_TOKEN = /--dataviz-status-(?:on-time|late|severe)\b/;
 
-const TRANSPORT_STATUS_FILES = new Set([
-	'app.css',
-	// The severe-share bullet is a data mark; the dataviz doctrine keeps affordance tokens off it.
-	'lib/components/dataviz/chart/marks/BulletMark.svelte',
-	'lib/components/dataviz/chart/marks/HistogramMark.svelte',
-	'lib/components/dataviz/chart/marks/LineMark.svelte',
-	'lib/components/dataviz/chart/marks/ServiceSpanMark.svelte',
-	'lib/components/dataviz/chart/marks/SparklineMark.svelte',
-	'lib/components/dataviz/chart/marks/TrendMark.svelte',
-]);
+const TRANSPORT_STATUS_FILES = new Set(['app.css']);
 
 const src = resolve('src');
 

@@ -5,7 +5,7 @@ export interface ClosedAvailabilityIndex {
 	}[];
 }
 
-export function recordClosedThrough(index: ClosedAvailabilityIndex | null): string | null {
+function recordClosedThrough(index: ClosedAvailabilityIndex | null): string | null {
 	for (const family of ['network', 'lines', 'hotspots']) {
 		const date = index?.families?.find((row) => row.family === family)?.last_available_date;
 		if (date) return date;
@@ -13,7 +13,7 @@ export function recordClosedThrough(index: ClosedAvailabilityIndex | null): stri
 	return null;
 }
 
-export function isClosedDay(date: string, closedThrough: string | null): boolean {
+function isClosedDay(date: string, closedThrough: string | null): boolean {
 	return closedThrough != null && date <= closedThrough;
 }
 

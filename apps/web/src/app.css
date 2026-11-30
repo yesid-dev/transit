@@ -18,16 +18,12 @@ html {
 :root {
 	--transit-early-light: #7a3f84;
 	--transit-early-dark: #d78cdb;
-	--text-stat-value: 1.75rem;
 	--map-stop-fill: var(--muted-foreground);
 	--size-detail-panel: 360px;
 	--size-detail-rail: 3.7rem;
 	--shadow-detail-panel:
 		-12px 0 28px -20px rgb(0 0 0 / 0.45), inset 1px 0 0 var(--edge-highlight);
 	--layout-control-rail-width: var(--size-control-rail-width);
-	--layout-support-rail-width: var(--size-support-rail-width);
-	--layout-article-main-min: 40rem;
-	--layout-article-top-space: var(--space-card-gap);
 	--transit-page-boundary-color: color-mix(in srgb, var(--muted-foreground) 60%, var(--background));
 	--page-boundary-color: var(--transit-page-boundary-color);
 	--transit-scrollbar: color-mix(in srgb, var(--muted-foreground) 75%, var(--background));
@@ -157,12 +153,6 @@ html {
 	}
 }
 
-/* ArticleHeader always renders a drawn edge. Mute its ink through the kit token. */
-.transit-article-boundary {
-	--page-boundary-color: transparent;
-	border-block-end: 1px solid var(--transit-page-boundary-color);
-}
-
 :root,
 :root * {
 	scrollbar-color: var(--transit-scrollbar) transparent;
@@ -238,63 +228,16 @@ body {
 	font-size: var(--text-body);
 }
 
-.lc-axis-tick-label,
-.lc-axis-label,
-.lc-axis text,
-.lc-labels text,
-.lc-tooltip-root,
-.lc-tooltip-container,
-.lc-tooltip-content,
-.lc-tooltip-header,
-.lc-tooltip-item-root,
-.lc-tooltip-item-label {
-	font-family: var(--font-mono);
-	font-variant-numeric: tabular-nums;
-	font-feature-settings: 'tnum' 1;
-}
-.lc-axis-tick-label,
-.lc-axis-label,
-.lc-axis text,
-.lc-labels text {
-	font-size: var(--text-mono);
-}
-.lc-labels text {
-	font-weight: 600;
-}
-.lc-tooltip-content,
-.lc-tooltip-item-root,
-.lc-tooltip-item-label {
-	font-size: var(--text-small);
-}
-.lc-tooltip-header {
-	font-size: var(--text-caption);
-	font-weight: 600;
-}
-
 [data-theme='light'],
 .theme-light {
 	--shadow-detail-panel:
 		-12px 0 28px -20px rgb(19 25 35 / 0.18), inset 1px 0 0 var(--edge-highlight);
 }
 
-
-.brand-fade-line {
-	background: linear-gradient(90deg, var(--primary), transparent);
-	height: 1px;
-}
-
 [id],
 [data-section-index],
 [data-toc] {
 	scroll-margin-top: 0.5rem;
-}
-
-/* Match the specificity of the former component-scoped rail rules. */
-.rail-toc.rail-toc {
-	display: flex;
-	flex-direction: column;
-	gap: 0.75rem;
-	min-width: 0;
 }
 
 @keyframes transit-sheet-in {
@@ -316,38 +259,6 @@ body {
 		opacity: 0;
 		transform: translateY(0.5rem) scale(0.99);
 	}
-}
-
-/* Use the same name clamp before the article heading's touch enhancement attaches. */
-.readable-name,
-.transit-article-header h1 {
-	display: -webkit-box;
-	-webkit-box-orient: vertical;
-	-webkit-line-clamp: 2;
-	min-width: 0;
-	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: normal;
-	overflow-wrap: normal;
-	word-break: normal;
-}
-.readable-name[data-expanded='true'] {
-	-webkit-line-clamp: unset;
-}
-/* Transit adaptation of the shared header's viewport-sized headline stage. */
-.transit-article-header {
-	--article-title-size: clamp(1.25rem, 6cqi, 4rem);
-	min-width: 0;
-	container-type: inline-size;
-}
-.transit-article-header [data-slot='article-header'] .header__content {
-	min-width: 0;
-}
-/* The header has no public line-height: uppercase accents need room above the cap height. */
-.transit-article-header [data-slot='article-header'] h1 {
-	line-height: 1.1;
-	padding-block: 0.08em;
 }
 
 .reading-column {

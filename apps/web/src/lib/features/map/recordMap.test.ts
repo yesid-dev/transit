@@ -5,7 +5,6 @@ import { indexCorridorPaths } from './corridorMap';
 import {
 	highestWaitsByStop,
 	overviewCorridors,
-	overviewWaits,
 	recordColours,
 	recordCorridorWidths,
 	recordCorridors,
@@ -16,8 +15,6 @@ import {
 	recordStopRadii,
 	recordPeekReading,
 	recordStops,
-	recordUnderlay,
-	slicePathFraction,
 	type RecordMark,
 } from './recordMap';
 
@@ -50,31 +47,10 @@ it('keeps separate waits for each line and direction and draws the longest wait 
 		['["50",1,"B"]', null],
 	]);
 	expect(highestWaitsByStop(marks).map(({ value }) => value)).toEqual([46, null]);
-	expect(overviewWaits(highestWaitsByStop(marks)).map(({ value }) => value)).toEqual([46]);
 	expect(marks[2]?.lowCoverage).toBe(true);
 	expect(marks[3]?.readingState).toBe('no_frequent_periods');
 	expect(recordLayerAnswer.safeParse({ ...raw, direction: [0] }).success).toBe(false);
 	expect(recordLayerAnswer.safeParse({ ...raw, value: [0, -3, 46, 0] }).success).toBe(false);
-});
-
-it('ranks measured Waits locations before taking the 300 largest readings', () => {
-	const marks = Array.from(
-		{ length: 303 },
-		(_, index): RecordMark => ({
-			id: String(index),
-			stop: String(index),
-			name: 'Stop ' + index,
-			value: index < 302 ? index - 3 : null,
-			sample: index < 302 ? 30 : 3,
-			state: index < 302 ? 3 : 1,
-			geometry: { type: 'Point', coordinates: [-73.6, 45.5] },
-		}),
-	);
-	const byStop = highestWaitsByStop([...marks, { ...marks[301]!, id: 'other-line', value: 60 }]);
-	expect(overviewWaits(byStop).map(({ id }) => id)).toEqual(
-		Array.from({ length: 300 }, (_, index) => String(301 - index)),
-	);
-	expect(byStop).toHaveLength(303);
 });
 
 it('keeps the clear-run reference and the median for each line on a shared stretch', () => {
@@ -328,27 +304,6 @@ it('says the worst reading in view in the foot bar for every Record layer', () =
 	expect(recordPeekReading('waits', '5,6 min', 'fr', true)).toBe('Attente en plus : 5,6 min');
 });
 
-it('keeps the marks a capped overview leaves out as neutral geometry under the worst', () => {
-	const marks = ['a', 'b', 'c'].map(
-		(id): RecordMark => ({
-			id,
-			name: id,
-			value: 1,
-			sample: 1,
-			state: 3,
-			geometry: { type: 'Point', coordinates: [-73.6, 45.5] },
-		}),
-	);
-	expect(recordUnderlay(marks, [marks[1]!])).toEqual({
-		type: 'FeatureCollection',
-		features: [marks[0]!, marks[2]!].map(({ geometry }) => ({
-			type: 'Feature',
-			geometry,
-			properties: {},
-		})),
-	});
-});
-
 it('keeps overview stop and wait radii legible from far zooms and full circles from zoom 12', () => {
 	expect(recordStopRadii.overview.every((radius, i) => radius < recordStopRadii.network[i]!)).toBe(
 		true,
@@ -436,19 +391,6 @@ it('maps stretch_time_lost and stretch_clear_run_speed pieces along a sliced str
 	expect(marks[2]?.approximate).toBe(true);
 	expect(marks[2]?.state).toBe(1);
 	expect(marks[2]?.readingState).toBe('too_few_to_judge');
-	expect(
-		slicePathFraction(
-			[
-				[0, 0],
-				[10, 0],
-			],
-			0.25,
-			0.75,
-		),
-	).toEqual([
-		[2.5, 0],
-		[7.5, 0],
-	]);
 });
 
 it('scores lower speeds as worse steps, ranks slowest bottlenecks first, and formats speed peek', () => {

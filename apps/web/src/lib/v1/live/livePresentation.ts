@@ -1,6 +1,5 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import { formatRelativeSeconds, formatUtc } from '#lib/utils/time.ts';
-import { freshnessAgeSeconds } from '#lib/v1/freshness.ts';
 import { copy as mapCopy } from '#lib/features/map/map.copy.ts';
 import { tripCopy } from '#lib/features/trips/trips.copy.ts';
 import type { LiveFamily, LiveFamilyState } from './store.svelte';
@@ -65,8 +64,7 @@ export interface LivePresentation {
 	readonly isPartialStale: boolean;
 }
 
-/** Formatting also serves historic publication stamps; components only render it. */
-export function stampAgeText(
+function stampAgeText(
 	age: number | null,
 	timestamp: string | null,
 	locale: Locale,
@@ -83,24 +81,6 @@ export function stampAgeText(
 			timeZone,
 		});
 	return formatRelativeSeconds(age, locale);
-}
-
-export function publicationPresentation(
-	generatedUtc: string | null,
-	nowMs: number,
-	locale: Locale,
-	timeZone?: string,
-): StampPresentation {
-	const ageSeconds = freshnessAgeSeconds(generatedUtc, nowMs);
-	return {
-		generatedUtc,
-		ageSeconds,
-		ageSource: ageSeconds == null ? null : 'publication',
-		ageText: stampAgeText(ageSeconds, generatedUtc, locale, timeZone),
-		isStale: false,
-		degraded: false,
-		visible: generatedUtc != null || ageSeconds != null,
-	};
 }
 
 function liveAge(states: readonly Family[], locale: Locale, timeZone?: string): StampPresentation {
@@ -128,17 +108,6 @@ function liveAge(states: readonly Family[], locale: Locale, timeZone?: string): 
 		isStale: states.some(({ health }) => health.isStale),
 		degraded: false,
 		visible: generatedUtc != null || ageSeconds != null,
-	};
-}
-
-export function feedPresentation(
-	state: Family,
-	locale: Locale,
-	timeZone?: string,
-): StampPresentation {
-	return {
-		...liveAge([state], locale, timeZone),
-		degraded: state.health.notice === 'refresh-unavailable',
 	};
 }
 

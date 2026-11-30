@@ -43,7 +43,7 @@ async function editionFor(ctx?: AdapterCtx): Promise<ScheduleEdition> {
 
 const generated = (edition: ScheduleEdition) => `${edition.date}T00:00:00Z`;
 
-export function stopFileFromSchedule(stop: ScheduleEdition['stops'][number], date: string) {
+function stopFileFromSchedule(stop: ScheduleEdition['stops'][number], date: string) {
 	return StopFileSchema.parse({
 		...stop,
 		generated_utc: `${date}T00:00:00Z`,
