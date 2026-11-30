@@ -4,7 +4,7 @@
 	import { Button } from '@yesid/ui/button';
 	import { StateNotice } from '@yesid/ui/feedback';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import type { DateWindow } from '#lib/v1/history/window.ts';
+	import type { DateWindow } from '#lib/record/window.ts';
 	import {
 		setRecordPatience,
 		setRecordRecovered,

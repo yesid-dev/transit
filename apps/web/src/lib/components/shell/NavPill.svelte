@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { LivePresentation } from '#lib/v1/live/livePresentation.ts';
+	import type { LivePresentation } from '#lib/live/livePresentation.ts';
 	import type { NavigationLifecycle } from '@yesid/ui/brand';
 	import type { Component } from 'svelte';
 	import HouseIcon from '@lucide/svelte/icons/house';
@@ -44,8 +44,8 @@
 	import { navPillCopy } from '#lib/i18n/messages.ts';
 	import { ProductBrand } from '@yesid/ui/brand';
 	import { NetworkPicker, SiteHeader } from '@yesid/ui/layout';
-	import { providerHref, type PublicProvider } from '#lib/v1/providers.ts';
-	import { v1Provider } from '#lib/v1/config.ts';
+	import { providerHref, type PublicProvider } from '#lib/providers/providers.ts';
+	import { v1Provider } from '#lib/providers/config.ts';
 	import { providerDisplayNames, publishedNetwork } from '#lib/site/providerDisplay.ts';
 
 	interface NavPillProps {

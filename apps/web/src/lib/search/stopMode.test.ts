@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { StopIndexEntry } from '#lib/v1/schemas/stops_index.ts';
+import type { StopIndexEntry } from '#lib/schemas/stops_index.ts';
 import { routeModeHint, routeModeKey, stopGroupKey } from './stopMode';
 
 // Stop records from a third provider; ids and codes are unrelated to any current provider's.

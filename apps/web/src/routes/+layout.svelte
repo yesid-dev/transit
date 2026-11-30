@@ -24,7 +24,7 @@
 	import { setLineDirectory } from '#lib/site/transitDisplayContext.ts';
 	import { routeNameFallback } from '#lib/site/absence.ts';
 	import { navPillCopy } from '#lib/i18n/messages.ts';
-	import { providerHasAlerts } from '#lib/v1/providers.ts';
+	import { providerHasAlerts } from '#lib/providers/providers.ts';
 	import '@yesid/tokens/fonts.css';
 	import '../app.css';
 
@@ -64,10 +64,10 @@
 	import { canIndexSite, readPublicSiteConfig } from '#lib/site/config.ts';
 	import { currentMirrorUrl } from '#lib/site/urlMirror.ts';
 	import { errorDocumentHead } from '#lib/site/errorPage.ts';
-	import { setV1Context } from '#lib/v1/boot.ts';
+	import { setV1Context } from '#lib/live/boot.ts';
 	import { loadSearchIndex, searchIndexList } from '#lib/search/searchIndex.ts';
 	import { sitePages } from '#lib/search/sitePages.ts';
-	import { createResource } from '#lib/v1/resource.svelte.ts';
+	import { createResource } from '#lib/live/resource.svelte.ts';
 	import { dataPulse } from '#lib/stores/index.ts';
 	import { registerServiceWorker } from '#lib/pwa/register.ts';
 	import { decideFreshnessReload } from '#lib/pwa/appVersion.ts';

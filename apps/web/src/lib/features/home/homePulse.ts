@@ -1,4 +1,4 @@
-import type { NetworkFile } from '#lib/v1/schemas/network.ts';
+import type { NetworkFile } from '#lib/schemas/network.ts';
 import type { Locale } from '#lib/i18n/index.ts';
 import { recordDenominator } from '#lib/site/presenter.ts';
 import { tally } from '../record/recordText';

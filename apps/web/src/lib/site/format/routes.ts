@@ -1,6 +1,6 @@
 import { intl, type Locale } from '#lib/i18n/copy.ts';
 import { serviceClockParts } from '#lib/utils/serviceDate.ts';
-import type { NameSeparators } from '#lib/v1/schemas/providers.ts';
+import type { NameSeparators } from '#lib/schemas/providers.ts';
 import { compassSign, signKey, type LinePattern } from '../linePatterns';
 import { presenterCopy } from '../presenter.copy.ts';
 import { formatTransitName, stopDisplayName } from '../transitDisplay.ts';

@@ -1,5 +1,5 @@
 import { stopDisplayName } from '#lib/site/transitDisplay.ts';
-import type { RouteFile, RouteStop } from '#lib/v1/index.ts';
+import type { RouteFile, RouteStop } from '#lib/schemas/index.ts';
 
 export function directionHeadsigns(
 	directions: RouteFile['directions'] | undefined | null,

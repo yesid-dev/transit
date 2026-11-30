@@ -1,18 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, settled } from 'svelte';
-import { buildLiveIndex } from '#lib/v1/live/index.ts';
-import type { LiveFamily, LiveFamilyState } from '#lib/v1/live/store.svelte.ts';
+import { buildLiveIndex } from '#lib/live/index.ts';
+import type { LiveFamily, LiveFamilyState } from '#lib/live/store.svelte.ts';
 import { createFilterStore, emptyFilterState, fromSearchParams } from '#lib/filters/index.ts';
-import { RouteFileSchema, StopFileSchema, LiveVehicleSchema } from '#lib/v1/schemas/index.ts';
+import { RouteFileSchema, StopFileSchema, LiveVehicleSchema } from '#lib/schemas/index.ts';
 import { createMapSelectionSession } from './mapSelectionSession.svelte';
-import type { SlimStopsIndex } from '#lib/v1/repositories/stopsSlim.ts';
+import type { SlimStopsIndex } from '#lib/providers/repositories/stopsSlim.ts';
 import type { ScheduleMap } from '#lib/search/searchIndex.ts';
 
 const getScheduleShapes = vi.hoisted(() =>
 	vi.fn<(_ids: readonly string[]) => Promise<(ScheduleMap | null)[]>>(async () => []),
 );
-vi.mock('#lib/v1/repositories/scheduleShapes.ts', async (importOriginal) => ({
-	...(await importOriginal<typeof import('#lib/v1/repositories/scheduleShapes.ts')>()),
+vi.mock('#lib/providers/repositories/scheduleShapes.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/providers/repositories/scheduleShapes.ts')>()),
 	getScheduleShapes,
 }));
 

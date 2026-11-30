@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyFilterState } from '#lib/filters/index.ts';
-import { LiveVehiclesFileSchema } from '#lib/v1/schemas/index.ts';
+import { LiveVehiclesFileSchema } from '#lib/schemas/index.ts';
 import { buildMapReportView } from './mapReports';
 import {
 	captureMapReportCamera,

@@ -1,7 +1,7 @@
 import { render } from '@testing-library/svelte';
 import { expect, it } from 'vitest';
-import { stampFixture } from '#lib/v1/live/__fixtures__/presentation.ts';
-import { stampCopy } from '#lib/v1/stamp.copy.ts';
+import { stampFixture } from '#lib/live/__fixtures__/presentation.ts';
+import { stampCopy } from '#lib/live/stamp.copy.ts';
 import FreshnessStamp from './FreshnessStamp.svelte';
 
 it.each(['en', 'fr'] as const)(

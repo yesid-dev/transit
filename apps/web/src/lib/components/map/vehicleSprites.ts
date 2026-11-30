@@ -4,7 +4,7 @@ import {
 	OCCUPANCY_CODES,
 	type StatusCode,
 	type OccupancyCode,
-} from '#lib/v1/schemas/types.ts';
+} from '#lib/schemas/types.ts';
 import { occupancyGlyph, statusVar } from '#lib/components/dataviz/tokens.ts';
 import { measureRampInk, measureRamps } from '#lib/components/dataviz/measureRamps.ts';
 

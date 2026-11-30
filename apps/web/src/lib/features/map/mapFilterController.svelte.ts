@@ -21,8 +21,9 @@ import { MAP_FOCUS_PARAM } from '#lib/search/mapFocus.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import { frameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
 import { mapLayerFor } from '#lib/site/mapFrame.ts';
-import type { PublicCity } from '#lib/v1/schemas/providers.ts';
-import type { RouteFile, RouteIndexEntry, SlimStopEntry, Vehicle } from '#lib/v1/index.ts';
+import type { PublicCity } from '#lib/schemas/providers.ts';
+import type { RouteFile, RouteIndexEntry, Vehicle } from '#lib/schemas/index.ts';
+import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
 import { RECORD_LAYER_KEYS, recordLayerLabels } from './map.copy';
 import { mapLegend } from './mapLegend';
 import type { MapSelection } from './mapSelectionSession.svelte';
@@ -292,6 +293,14 @@ export function createMapFilterController(
 
 	function chooseOnMap(choice: LiveMapChoice | null): void {
 		const url = urlCoordinator.currentUrl();
+		if (
+			!choice &&
+			!url.searchParams.has('selectedVehicle') &&
+			!url.searchParams.has('line') &&
+			!url.searchParams.has('lineTrip')
+		) {
+			return;
+		}
 		const previousSearch = url.search;
 		setLiveMapChoice(url.searchParams, choice);
 		if (choice) url.searchParams.delete(MAP_FOCUS_PARAM);

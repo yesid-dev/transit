@@ -3,12 +3,8 @@ import { createVehicleMotion, notReporting, type MotionIntent } from './vehicleM
 import { createVehicleMotionController } from '#lib/components/map/motion/controller.ts';
 import type { MotionRuntime } from '#lib/components/map/motion/runtime.ts';
 import type { VehicleFC } from '#lib/components/map/vehicleLayer.ts';
-import type { Vehicle } from '#lib/v1/schemas/index.ts';
-import {
-	LiveVehicleSchema,
-	LiveVehiclesFileSchema,
-	RouteFileSchema,
-} from '#lib/v1/schemas/index.ts';
+import type { Vehicle } from '#lib/schemas/index.ts';
+import { LiveVehicleSchema, LiveVehiclesFileSchema, RouteFileSchema } from '#lib/schemas/index.ts';
 import { emptyFilterState } from '#lib/filters/index.ts';
 
 const EPOCH = Date.parse('2026-06-21T12:00:00Z');

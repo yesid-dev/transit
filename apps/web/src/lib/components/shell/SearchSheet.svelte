@@ -25,7 +25,7 @@
 	import * as Sheet from '@yesid/ui/sheet';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import type { SearchList } from '#lib/search/transitSearch.ts';
-	import type { LivePresentation } from '#lib/v1/live/livePresentation.ts';
+	import type { LivePresentation } from '#lib/live/livePresentation.ts';
 	import HeaderSearch from './HeaderSearch.svelte';
 	import { headerSearchCopy } from './headerSearch.copy.ts';
 

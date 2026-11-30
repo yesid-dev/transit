@@ -14,7 +14,7 @@
 		predictedIn,
 	} from '#lib/site/presenter.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
-	import { classifyDelay } from '#lib/v1/live/statusBands.ts';
+	import { classifyDelay } from '#lib/live/statusBands.ts';
 	import { nextStopPredictions, type LineMainStop } from './lineLiveReadings.ts';
 	import { page } from '$app/state';
 	import { cityAgency, frenchAgency, possessive } from '#lib/site/presenter.ts';

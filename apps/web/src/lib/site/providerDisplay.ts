@@ -1,5 +1,5 @@
 import type { Locale } from '#lib/i18n/config.ts';
-import type { PublicProvider } from '#lib/v1/providers.ts';
+import type { PublicProvider } from '#lib/providers/providers.ts';
 import { providers as publishedNetworks } from '../../../static/og/manifest.json';
 
 export const publishedNetwork = (id: string) =>

@@ -1,7 +1,7 @@
 import type { RecordSeries } from '#lib/server/engine.ts';
 import { serviceClockParts } from '#lib/utils/serviceDate.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
-import { classifyDelay } from '#lib/v1/live/statusBands.ts';
+import { classifyDelay } from '#lib/live/statusBands.ts';
 import { stopPrediction } from '#lib/live/stopPrediction.ts';
 import {
 	captureDisplayState,

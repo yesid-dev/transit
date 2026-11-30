@@ -28,8 +28,8 @@
 		RankingAnswer,
 		RecordAnswer as EngineRecord,
 	} from '#lib/server/engine.ts';
-	import type { DateWindow } from '#lib/v1/history/window.ts';
-	import type { Manifest } from '#lib/v1/schemas/index.ts';
+	import type { DateWindow } from '#lib/record/window.ts';
+	import type { Manifest } from '#lib/schemas/index.ts';
 	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
 	import RecordActionGroup from '../record/RecordActionGroup.svelte';

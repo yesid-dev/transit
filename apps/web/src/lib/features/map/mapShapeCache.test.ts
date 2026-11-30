@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { RouteFile } from '#lib/v1/index.ts';
-import { RouteFileSchema } from '#lib/v1/schemas/route.ts';
-import type { Vehicle } from '#lib/v1/schemas/index.ts';
+import type { RouteFile } from '#lib/schemas/index.ts';
+import { RouteFileSchema } from '#lib/schemas/route.ts';
+import type { Vehicle } from '#lib/schemas/index.ts';
 import type { VehicleFeature } from '#lib/components/map/index.ts';
 import { createShapeCacheManager } from './mapShapeCache';
 

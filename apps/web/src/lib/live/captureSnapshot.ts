@@ -1,6 +1,6 @@
 import '#lib/site/configureBrowserValidation.ts';
 import { z } from 'zod';
-import { LiveScheduleEvidenceSchema, SilentTripsSchema } from '#lib/v1/schemas/network.ts';
+import { LiveScheduleEvidenceSchema, SilentTripsSchema } from '#lib/schemas/network.ts';
 
 const stamp = z.iso.datetime({ offset: true });
 const sourceStamp = stamp.nullable();

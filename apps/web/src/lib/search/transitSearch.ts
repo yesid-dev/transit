@@ -1,8 +1,8 @@
 import { stopDisplayName, lineLabel, transitNameAliases } from '#lib/site/transitDisplay.ts';
 import type { Locale } from '#lib/i18n/copy.ts';
-import type { NameSeparators } from '#lib/v1/schemas/providers.ts';
+import type { NameSeparators } from '#lib/schemas/providers.ts';
 import { createLineDirectory } from '#lib/site/lineDirectory.ts';
-import type { RouteIndexEntry, StopIndexEntry, Vehicle } from '#lib/v1/schemas/index.ts';
+import type { RouteIndexEntry, StopIndexEntry, Vehicle } from '#lib/schemas/index.ts';
 import { FILTER_SEARCH_PARAM_KEYS, fromSearchParams, toSearchString } from '#lib/filters/index.ts';
 import type { GeocodePrecision, GeocodeSuggestion } from '#lib/geocode/types.ts';
 import type { BilingualLabel } from '#lib/content/nav.ts';

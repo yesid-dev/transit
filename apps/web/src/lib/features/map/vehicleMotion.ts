@@ -1,4 +1,4 @@
-import type { Vehicle, VehiclesFile, RouteFile } from '#lib/v1/schemas/index.ts';
+import type { Vehicle, VehiclesFile, RouteFile } from '#lib/schemas/index.ts';
 import type { FilterState } from '#lib/filters/index.ts';
 import { toVehicleFeatures } from '#lib/components/map/index.ts';
 import { inVehicleScope } from '#lib/components/map/vehicleLayer.ts';

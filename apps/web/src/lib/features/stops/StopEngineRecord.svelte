@@ -47,7 +47,7 @@
 		recordPercent,
 		recordStamp,
 	} from '#lib/site/presenter.ts';
-	import type { PublicCity } from '#lib/v1/schemas/providers.ts';
+	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import type {
 		EngineResult,
 		RecordAnswer as EngineAnswer,

@@ -1,6 +1,6 @@
-import type { OccupancyCode } from '#lib/v1/index.ts';
+import type { OccupancyCode } from '#lib/schemas/index.ts';
 import type { Locale } from '#lib/i18n/copy.ts';
-import type { NameSeparators } from '#lib/v1/schemas/providers.ts';
+import type { NameSeparators } from '#lib/schemas/providers.ts';
 
 export function lineLabel(
 	id: string,

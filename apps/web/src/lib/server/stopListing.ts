@@ -1,5 +1,5 @@
 import type { Locale } from '#lib/i18n/index.ts';
-import type { PublicCity } from '#lib/v1/schemas/providers.ts';
+import type { PublicCity } from '#lib/schemas/providers.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import { frameClock } from '#lib/site/frameState.ts';
 import { listStops, stopListingTotals, stopListingView } from '#lib/features/stops/stopListing.ts';

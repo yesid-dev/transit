@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { liveStamp, stampText, type LiveStamp, type RecordStamp } from '#lib/v1/stamp.ts';
+	import { liveStamp, stampText, type LiveStamp, type RecordStamp } from '#lib/live/stamp.ts';
 	import { cn } from '#lib/utils/index.ts';
 	import { type Locale } from '#lib/i18n/index.ts';
-	import type { StampPresentation } from '#lib/v1/live/livePresentation.ts';
+	import type { StampPresentation } from '#lib/live/livePresentation.ts';
 
 	import { StatusDot } from '@yesid/ui/brand';
 

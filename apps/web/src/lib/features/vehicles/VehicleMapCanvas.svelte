@@ -11,8 +11,8 @@
 	import { emptyFilterState } from '#lib/filters/index.ts';
 	import { providerAttribution } from '#lib/i18n/providerAttribution.ts';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import { getBasemap } from '#lib/v1/repositories/basemap.ts';
-	import type { Manifest, RouteFile, Vehicle } from '#lib/v1/schemas/index.ts';
+	import { getBasemap } from '#lib/providers/repositories/basemap.ts';
+	import type { Manifest, RouteFile, Vehicle } from '#lib/schemas/index.ts';
 	import type { VehicleMapStop } from './vehicleLocationRoute.ts';
 
 	let {

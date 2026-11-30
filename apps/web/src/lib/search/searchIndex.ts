@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { RouteIndexEntrySchema } from '#lib/v1/schemas/routes_index.ts';
-import { RouteDirectionSchema } from '#lib/v1/schemas/route.ts';
-import { StopIndexEntrySchema } from '#lib/v1/schemas/stops_index.ts';
-import type { Resource } from '#lib/v1/resource.svelte.ts';
+import { RouteIndexEntrySchema } from '#lib/schemas/routes_index.ts';
+import { RouteDirectionSchema } from '#lib/schemas/route.ts';
+import { StopIndexEntrySchema } from '#lib/schemas/stops_index.ts';
+import type { Resource } from '#lib/live/resource.svelte.ts';
 import {
 	searchQueryState,
 	searchTransit,

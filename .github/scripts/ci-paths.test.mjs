@@ -128,7 +128,7 @@ test("documentation changes skip DB work", () => {
 test("web, proxy and engine files read by DB tests run DB work", () => {
   for (const path of [
     "apps/web/wrangler.toml",
-    "apps/web/src/lib/v1/config.ts",
+    "apps/web/src/lib/providers/config.ts",
     "apps/data-proxy/wrangler.toml",
     "apps/data-proxy/src/worker.js",
     "apps/data-proxy/test/entrypoint.test.mjs",

@@ -55,7 +55,7 @@
       "workspaces": [
         "apps/web"
       ],
-      "prefix": "apps/web/src/lib/v1/schemas/json/"
+      "prefix": "apps/web/src/lib/schemas/json/"
     },
     {
       "workspaces": [

@@ -8,7 +8,7 @@
 	import { Button } from '@yesid/ui/button';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { livePause } from '#lib/live/livePause.ts';
-	import { stampCopy } from '#lib/v1/stamp.copy.ts';
+	import { stampCopy } from '#lib/live/stamp.copy.ts';
 
 	let { locale }: { locale: Locale } = $props();
 	const copy = $derived(stampCopy[locale]);

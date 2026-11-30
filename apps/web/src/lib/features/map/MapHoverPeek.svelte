@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Badge } from '@yesid/ui/badge';
 	import { Separator } from '@yesid/ui/separator';
-	import { isInService, vehicleServiceCopy } from '#lib/v1/live/vehicleService.ts';
+	import { isInService, vehicleServiceCopy } from '#lib/live/vehicleService.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	const { line, readName } = transitDisplay();
 	import type { Locale } from '#lib/i18n/index.ts';
@@ -11,7 +11,7 @@
 		liveAbsenceReason,
 		readLiveAbsenceContext,
 	} from '#lib/site/absence.ts';
-	import { routeHasNoLiveData } from '#lib/v1/providers.ts';
+	import { routeHasNoLiveData } from '#lib/providers/providers.ts';
 	import type { MapHoverPeek } from './mapHoverPeek';
 	import { STATUS_GLYPH, statusVar } from '#lib/components/dataviz/tokens.ts';
 	import { liveStatusWords, minuteReading } from '#lib/site/presenter.ts';

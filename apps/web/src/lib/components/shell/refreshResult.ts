@@ -1,6 +1,6 @@
 import type { Locale } from '#lib/i18n/copy.ts';
 import { clockTime } from '#lib/site/presenter.ts';
-import { stampDate, type RecordStamp } from '#lib/v1/stamp.ts';
+import { stampDate, type RecordStamp } from '#lib/live/stamp.ts';
 import { refreshCopy } from './refresh.copy';
 
 export type RefreshResult =

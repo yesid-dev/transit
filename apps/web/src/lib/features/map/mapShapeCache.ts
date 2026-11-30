@@ -1,5 +1,5 @@
-import type { RouteFile } from '#lib/v1/index.ts';
-import type { Vehicle } from '#lib/v1/schemas/index.ts';
+import type { RouteFile } from '#lib/schemas/index.ts';
+import type { Vehicle } from '#lib/schemas/index.ts';
 import {
 	bestShapeForPoint,
 	routeShapes,

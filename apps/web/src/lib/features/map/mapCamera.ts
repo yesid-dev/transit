@@ -9,7 +9,7 @@ import { mapCameraFraming, deriveMapFitPadding } from './mapCameraFraming';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { shouldAnimate } from '@yesid/motion/policy';
 import { duration } from '@yesid/motion/tokens';
-import type { RouteFile } from '#lib/v1/index.ts';
+import type { RouteFile } from '#lib/schemas/index.ts';
 import { routeBoundsFromFile } from './mapGeo';
 import { deferMapFocusInset } from './mapFocusInset';
 import { renderedCorridorHeights } from './corridorMeshLayer';

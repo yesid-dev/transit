@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 
 import { PUBLISHED_LOCALES } from '../src/lib/i18n/config';
 import { localizeHref } from '../src/lib/i18n/routing';
-import { stampCopy } from '../src/lib/v1/stamp.copy';
+import { stampCopy } from '../src/lib/live/stamp.copy';
 import { captureUrl, layoutCapture } from './capture-fixture';
 
 const fixture = (name: string) =>

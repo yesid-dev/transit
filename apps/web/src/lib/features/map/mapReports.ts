@@ -1,6 +1,6 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import type { FilterState } from '#lib/filters/index.ts';
-import type { Vehicle, VehiclesFile } from '#lib/v1/schemas/index.ts';
+import type { Vehicle, VehiclesFile } from '#lib/schemas/index.ts';
 import { matchesFilter, inVehicleScope } from '#lib/components/map/vehicleLayer.ts';
 import { fixAgeS, notReporting } from '#lib/components/map/vehicleProjection.ts';
 import { mapReportCameraKey, type MapReportCamera } from './mapReportCamera';

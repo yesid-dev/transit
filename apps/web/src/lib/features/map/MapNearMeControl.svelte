@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Button } from '@yesid/ui/button';
 	import { SearchInput, StatusMark } from '@yesid/ui/brand';
-	import { getV1Context } from '#lib/v1/boot.ts';
+	import { getV1Context } from '#lib/live/boot.ts';
 	import { onMount } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import type { GeocodeSuggestion } from '#lib/geocode/types.ts';

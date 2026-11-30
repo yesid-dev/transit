@@ -1,5 +1,5 @@
 import type { Map as MapLibreMap, GeoJSONSource, LayerSpecification } from 'maplibre-gl';
-import type { StopIndexEntry } from '#lib/v1/schemas/index.ts';
+import type { StopIndexEntry } from '#lib/schemas/index.ts';
 import { visibleEntityKinds, type FilterState } from '#lib/filters/index.ts';
 import { resolveColor, STOP_ICON } from './vehicleSprites';
 

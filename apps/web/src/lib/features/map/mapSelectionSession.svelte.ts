@@ -1,17 +1,20 @@
-import type { NameSeparators } from '#lib/v1/schemas/providers.ts';
+import type { NameSeparators } from '#lib/schemas/providers.ts';
 import { neighbors } from './selectionSession/detailNavigation';
 import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import type { Locale } from '#lib/i18n/index.ts';
 import type { LiveTripScope } from '#lib/live/captureSnapshot.ts';
-import type { RouteFile, StopFile } from '#lib/v1/index.ts';
-import type { Alert } from '#lib/v1/schemas/index.ts';
-import type { LiveStore } from '#lib/v1/live/store.svelte.ts';
+import type { RouteFile, StopFile } from '#lib/schemas/index.ts';
+import type { Alert } from '#lib/schemas/index.ts';
+import type { LiveStore } from '#lib/live/store.svelte.ts';
 import type { FilterStore, Chip } from '#lib/filters/index.ts';
-import type * as StaticRepositories from '#lib/v1/repositories/static.ts';
-import { getScheduleShapes, withScheduleShapes } from '#lib/v1/repositories/scheduleShapes.ts';
+import type * as StaticRepositories from '#lib/providers/repositories/static.ts';
+import {
+	getScheduleShapes,
+	withScheduleShapes,
+} from '#lib/providers/repositories/scheduleShapes.ts';
 import type { MapFocus } from '#lib/search/mapFocus.ts';
-import { createResource } from '#lib/v1/resource.svelte.ts';
+import { createResource } from '#lib/live/resource.svelte.ts';
 import { createMapSelectionController } from './selectionSession/mapSelectionController.svelte';
 import {
 	resolveMapSelection,

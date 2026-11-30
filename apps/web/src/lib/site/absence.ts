@@ -1,5 +1,5 @@
 import { getContext, setContext } from 'svelte';
-import type { FeedHealthState, LiveFamily } from '#lib/v1/live/store.svelte.ts';
+import type { FeedHealthState, LiveFamily } from '#lib/live/store.svelte.ts';
 import type { Locale } from '#lib/i18n/index.ts';
 import type { AbsenceReasonKey as ServiceWindowReasonKey } from './serviceWindow';
 

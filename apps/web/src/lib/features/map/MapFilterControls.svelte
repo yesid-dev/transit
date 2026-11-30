@@ -4,8 +4,9 @@
 	import * as Collapsible from '@yesid/ui/collapsible';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { agencyName, alertsNotPublished } from '#lib/site/presenter.ts';
-	import type { RouteIndexEntry, SlimStopEntry } from '#lib/v1/index.ts';
-	import type { PublicCity } from '#lib/v1/schemas/providers.ts';
+	import type { RouteIndexEntry } from '#lib/schemas/index.ts';
+	import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
+	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import type { mapCopy } from './map.copy';
 	import type { MapFilterController } from './mapFilterController.svelte';
 	import MapFilters from './MapFilters.svelte';

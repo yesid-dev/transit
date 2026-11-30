@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import { expect, it } from 'vitest';
-import { presentationFixture } from '#lib/v1/live/__fixtures__/presentation.ts';
-import type { MapNoticeState } from '#lib/v1/live/livePresentation.ts';
+import { presentationFixture } from '#lib/live/__fixtures__/presentation.ts';
+import type { MapNoticeState } from '#lib/live/livePresentation.ts';
 import MapFeedStallBanner from './MapFeedStallBanner.svelte';
 
 it.each<MapNoticeState>([

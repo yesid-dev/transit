@@ -1,4 +1,4 @@
-import type { Vehicle } from '#lib/v1/schemas/index.ts';
+import type { Vehicle } from '#lib/schemas/index.ts';
 import { type Coord, projectToPolyline, walkAlong, cumulativeLengths } from './polyline';
 
 export function notReporting(

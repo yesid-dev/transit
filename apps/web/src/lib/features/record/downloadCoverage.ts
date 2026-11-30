@@ -1,6 +1,6 @@
 import type { DownloadListing } from '#lib/server/downloads.ts';
-import { addIsoDays } from '#lib/v1/history/selection.ts';
-import type { DateWindow } from '#lib/v1/history/window.ts';
+import { addIsoDays } from '#lib/record/selection.ts';
+import type { DateWindow } from '#lib/record/window.ts';
 import { downloadLayouts } from './downloadTables.ts';
 
 type Table = keyof typeof downloadLayouts;

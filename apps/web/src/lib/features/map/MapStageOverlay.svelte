@@ -5,7 +5,7 @@
 	import type { MapStageFailure } from '#lib/components/map/MapStage.svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { observedSize } from '#lib/utils/observedSize.ts';
-	import type { livePresentation } from '#lib/v1/live/livePresentation.ts';
+	import type { livePresentation } from '#lib/live/livePresentation.ts';
 	import type { mapCopy } from './map.copy';
 	import MapFeedStallBanner from './MapFeedStallBanner.svelte';
 	import MapHoverPeek from './MapHoverPeek.svelte';

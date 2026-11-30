@@ -1,4 +1,4 @@
-import type { Trip, TripsFile } from '#lib/v1/index.ts';
+import type { Trip, TripsFile } from '#lib/schemas/index.ts';
 
 /** Preserve the reported number; zero is valid and nonfinite values are unavailable. */
 export function reportedOffset(value: number | null | undefined): number | null {

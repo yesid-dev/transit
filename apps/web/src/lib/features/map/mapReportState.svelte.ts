@@ -10,15 +10,10 @@ import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import { isReadingsLayer } from '#lib/site/mapFrame.ts';
 import { agencyName, noNextStopNote, searchCount } from '#lib/site/presenter.ts';
 import { lineLabel } from '#lib/site/transitDisplay.ts';
-import type {
-	AlertsFile,
-	RouteIndexEntry,
-	SlimStopEntry,
-	Vehicle,
-	VehiclesFile,
-} from '#lib/v1/index.ts';
-import type { LiveFamilyState } from '#lib/v1/live/store.svelte.ts';
-import type { PublicCity } from '#lib/v1/schemas/providers.ts';
+import type { AlertsFile, RouteIndexEntry, Vehicle, VehiclesFile } from '#lib/schemas/index.ts';
+import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
+import type { LiveFamilyState } from '#lib/live/store.svelte.ts';
+import type { PublicCity } from '#lib/schemas/providers.ts';
 import type { MapRecordLayerChoice } from './mapFilterController.svelte';
 import { nearbyStopDescriptions } from './mapNearMe';
 import type { NearMeOrigin } from './mapNearMeController.svelte';

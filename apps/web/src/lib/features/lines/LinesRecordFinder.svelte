@@ -28,8 +28,8 @@
 	} from '#lib/site/presenter.ts';
 	import type { LinesRecord } from '#lib/server/finderRecord.ts';
 	import { isSettled, type Ready } from '#lib/site/ready.ts';
-	import type { RouteIndexEntry } from '#lib/v1/schemas/routes_index.ts';
-	import type { PublicCity } from '#lib/v1/schemas/providers.ts';
+	import type { RouteIndexEntry } from '#lib/schemas/routes_index.ts';
+	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 	import { recordCounts } from '../home/overviewRecord.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';

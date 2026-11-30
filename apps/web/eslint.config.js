@@ -36,7 +36,7 @@ export default ts.config(
 		},
 	},
 	{
-		// The v1 index re-exports every published file schema. A value read through it makes the
+		// The schemas index re-exports every published file schema. A value read through it makes the
 		// browser build all of them before the live map can start (about 300 ms of a 4x-throttled
 		// phone's first visit); a type costs nothing. Import a schema from the module that defines it.
 		files: ['src/**/*.ts', 'src/**/*.svelte'],
@@ -44,13 +44,11 @@ export default ts.config(
 		rules: {
 			'@typescript-eslint/no-restricted-imports': [
 				'error',
-				...['#lib/v1/schemas/index.ts', '#lib/v1/schemas', '#lib/v1/index.ts', '#lib/v1'].map(
-					(name) => ({
-						name,
-						allowTypeImports: true,
-						message: 'Import values from the module that defines them; this index is for types.',
-					}),
-				),
+				...['#lib/schemas/index.ts', '#lib/schemas'].map((name) => ({
+					name,
+					allowTypeImports: true,
+					message: 'Import values from the module that defines them; this index is for types.',
+				})),
 			],
 		},
 	},
@@ -62,8 +60,8 @@ export default ts.config(
 			'dist/',
 			'node_modules/',
 			'**/.wrangler/',
-			'src/lib/v1/schemas/json/',
-			'src/lib/v1/schemas/generated/',
+			'src/lib/schemas/json/',
+			'src/lib/schemas/generated/',
 			'.scratch-s1/',
 			'vendor/',
 		],

@@ -15,11 +15,11 @@ LEGACY = {
         "Old Montréal-only geocode URL forwards to the generic route.",
         (r"params\.set\('provider', 'stm'\);",),
     ),
-    "apps/web/src/lib/v1/config.ts": (
+    "apps/web/src/lib/providers/config.ts": (
         "Default for legacy snapshot URLs.",
         (r"const DEFAULT_PROVIDER = 'stm';",),
     ),
-    "apps/web/src/lib/v1/providers.ts": (
+    "apps/web/src/lib/providers/providers.ts": (
         "Fallback for pre-catalogue v1 route gaps.",
         (
             r"// Mirrors lines_without_live_data in "

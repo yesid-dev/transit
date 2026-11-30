@@ -1,16 +1,16 @@
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
-import { createMemoryLiveReader } from '#lib/v1/live/__fixtures__/reader.ts';
-import { createLiveStore, type LiveStore } from '#lib/v1/live/store.svelte.ts';
-import { livePresentation } from '#lib/v1/live/livePresentation.ts';
-import { ManifestSchema } from '#lib/v1/schemas/index.ts';
+import { createMemoryLiveReader } from '#lib/live/__fixtures__/reader.ts';
+import { createLiveStore, type LiveStore } from '#lib/live/store.svelte.ts';
+import { livePresentation } from '#lib/live/livePresentation.ts';
+import { ManifestSchema } from '#lib/schemas/index.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { searchTransit, withAddresses } from '#lib/search/transitSearch.ts';
-import type { Vehicle } from '#lib/v1/schemas/index.ts';
+import type { Vehicle } from '#lib/schemas/index.ts';
 import NavPill from './__fixtures__/NavPillHarness.svelte';
 import { createNavigationRouter } from './__fixtures__/navigationRouter';
 import catalog from '../../../../e2e/providers.json';
-import { PublicProviderCatalogSchema } from '#lib/v1/providers.ts';
+import { PublicProviderCatalogSchema } from '#lib/providers/providers.ts';
 import { NAV_ITEMS } from '#lib/content/nav.ts';
 import { navPillCopy } from '#lib/i18n/messages.ts';
 

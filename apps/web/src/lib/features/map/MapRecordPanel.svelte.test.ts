@@ -3,19 +3,19 @@ import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { createRawSnippet } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
-import { getMapRoutes } from '#lib/v1/repositories/scheduleShapes.ts';
-import { getRoute } from '#lib/v1/repositories/static.ts';
-import { RouteFileSchema } from '#lib/v1/schemas/route.ts';
+import { getMapRoutes } from '#lib/providers/repositories/scheduleShapes.ts';
+import { getRoute } from '#lib/providers/repositories/static.ts';
+import { RouteFileSchema } from '#lib/schemas/route.ts';
 import { attachRecordMap } from './recordMapLayers';
 import MapRecordPanel from './MapRecordPanel.svelte';
 import MapRecordPanelHarness from './__fixtures__/MapRecordPanelHarness.svelte';
 
-vi.mock('#lib/v1/boot.ts', () => ({ getV1Context: () => ({ provider: null }) }));
+vi.mock('#lib/live/boot.ts', () => ({ getV1Context: () => ({ provider: null }) }));
 vi.mock('#lib/site/transitDisplayContext.ts', () => ({
 	transitDisplay: () => ({ lineName: (id: string) => ({ label: id }), directionLabel }),
 }));
-vi.mock('#lib/v1/repositories/static.ts', () => ({ getRoute: vi.fn() }));
-vi.mock('#lib/v1/repositories/scheduleShapes.ts', () => ({ getMapRoutes: vi.fn() }));
+vi.mock('#lib/providers/repositories/static.ts', () => ({ getRoute: vi.fn() }));
+vi.mock('#lib/providers/repositories/scheduleShapes.ts', () => ({ getMapRoutes: vi.fn() }));
 vi.mock('./recordMapLayers', () => ({ attachRecordMap: vi.fn() }));
 
 afterEach(() => vi.unstubAllGlobals());

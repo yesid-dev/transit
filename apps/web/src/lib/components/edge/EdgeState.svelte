@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { getV1Runtime } from '#lib/v1/runtime.ts';
+	import { getV1Runtime } from '#lib/live/runtime.ts';
 	const clock = getV1Runtime().clock;
 	import { cn } from '#lib/utils/index.ts';
 	import { formatRelative } from '#lib/utils/time.ts';

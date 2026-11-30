@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { refreshMessage, refreshResult } from './refreshResult';
-import type { RecordStamp } from '#lib/v1/stamp.ts';
+import type { RecordStamp } from '#lib/live/stamp.ts';
 
 const atMs = Date.parse('2026-11-14T00:21:00Z');
 const shownAtMs = Date.parse('2026-11-14T00:09:00Z');

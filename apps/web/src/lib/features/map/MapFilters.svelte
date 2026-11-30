@@ -21,9 +21,9 @@
 		type EntityKind,
 		type FilterStore,
 	} from '#lib/filters/index.ts';
-	import type { RouteIndexEntry, StopIndexEntry } from '#lib/v1/index.ts';
-	import { OCCUPANCY_CODES, STATUS_CODES } from '#lib/v1/schemas/types.ts';
-	import { OCCUPANCY_LABELS } from '#lib/v1/enumLabels.ts';
+	import type { RouteIndexEntry, StopIndexEntry } from '#lib/schemas/index.ts';
+	import { OCCUPANCY_CODES, STATUS_CODES } from '#lib/schemas/types.ts';
+	import { OCCUPANCY_LABELS } from '#lib/providers/enumLabels.ts';
 	import { mapOccupancyColour } from '#lib/components/map/vehicleSprites.ts';
 	import { mapStatusLabel } from './mapStatusLabels';
 	import { STATUS_GLYPH, occupancyGlyph, statusVar } from '#lib/components/dataviz/tokens.ts';

@@ -17,10 +17,7 @@ const { provState } = vi.hoisted(() => ({
 	},
 }));
 
-vi.mock('#lib/v1/repositories/provenance.ts', () => ({
-	getProvenance: vi.fn(),
-}));
-vi.mock('#lib/v1/resource.svelte.ts', () => ({
+vi.mock('#lib/live/resource.svelte.ts', () => ({
 	createResource: () => ({
 		get data() {
 			return provState.data;

@@ -1,7 +1,7 @@
 import { directionLabel } from '#lib/site/presenter.ts';
-import type { StopIndexEntry } from '#lib/v1/schemas/index.ts';
-import { RouteFileSchema } from '#lib/v1/schemas/route.ts';
-import type { RouteIndexEntry } from '#lib/v1/schemas/routes_index.ts';
+import type { StopIndexEntry } from '#lib/schemas/index.ts';
+import { RouteFileSchema } from '#lib/schemas/route.ts';
+import type { RouteIndexEntry } from '#lib/schemas/routes_index.ts';
 import { describe, expect, it } from 'vitest';
 import {
 	compareRecordMarks,

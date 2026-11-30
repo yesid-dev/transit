@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { presentRecordLead } from '#lib/features/record/recordText.ts';
 import { presentStopLead } from '#lib/features/stops/stopRecordText.ts';
 import type { RecordMeasure } from '#lib/server/engine.ts';
-import { stampText } from '#lib/v1/stamp.ts';
+import { stampText } from '#lib/live/stamp.ts';
 import {
 	citationSource,
 	citationSourceText,

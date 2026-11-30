@@ -1,16 +1,16 @@
 <script lang="ts">
 	import { observedSize } from '#lib/utils/observedSize.ts';
-	import type { LivePresentation } from '#lib/v1/live/livePresentation.ts';
+	import type { LivePresentation } from '#lib/live/livePresentation.ts';
 	import type { NavigationLifecycle } from '@yesid/ui/brand';
 	import { setContext, type Snippet } from 'svelte';
 	import { DEFAULT_LOCALE, delocalizePath, getLocale, type Locale } from '#lib/i18n/index.ts';
-	import { providerHasAlerts } from '#lib/v1/providers.ts';
+	import { providerHasAlerts } from '#lib/providers/providers.ts';
 	import type { SearchList } from '#lib/search/transitSearch.ts';
 	import { AppFrame, AnnouncementBanner, type SurfaceRailContext } from '@yesid/ui/layout';
 	import { Skeleton } from '@yesid/ui/skeleton';
 	import { announcement } from '#lib/site/announcement.ts';
 	import { clockOnFocus, frameClock } from '#lib/site/frameState.ts';
-	import type { PublicCity, PublicProvider } from '#lib/v1/schemas/providers.ts';
+	import type { PublicCity, PublicProvider } from '#lib/schemas/providers.ts';
 	import NavPill from './NavPill.svelte';
 	import { aboutRailContext, type AboutRailContext } from './aboutRail.ts';
 	import { frameSurfaceRailContext, type RegisterFrameSurfaceRail } from './frameSurfaceRail.ts';

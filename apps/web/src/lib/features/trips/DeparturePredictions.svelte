@@ -2,8 +2,8 @@
 	import { untrack } from 'svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { liveAbsenceReason } from '#lib/site/absence.ts';
-	import { getV1Context } from '#lib/v1/boot.ts';
-	import { createLiveResource } from '#lib/v1/live/resource.ts';
+	import { getV1Context } from '#lib/live/boot.ts';
+	import { createLiveResource } from '#lib/live/resource.ts';
 	import LiveTripPredictions from './LiveTripPredictions.svelte';
 	import RecordCard from '#lib/features/record/RecordCard.svelte';
 	import RecordPending from '#lib/features/record/RecordPending.svelte';

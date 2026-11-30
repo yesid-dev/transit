@@ -1,4 +1,4 @@
-import type { RouteFile } from '#lib/v1/schemas/index.ts';
+import type { RouteFile } from '#lib/schemas/index.ts';
 
 export type VehicleMapStop = { id: string; name: string; lat: number; lon: number };
 

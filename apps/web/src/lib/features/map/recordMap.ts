@@ -1,5 +1,5 @@
 import type { MapRecordAnswer, MapRecordState } from './recordMapAnswer';
-import type { RouteDirection, StopIndexEntry } from '#lib/v1/schemas/index.ts';
+import type { RouteDirection, StopIndexEntry } from '#lib/schemas/index.ts';
 import type { Locale } from '#lib/i18n/index.ts';
 import { choose, lowCoverageLabel, tally } from '#lib/features/record/recordText.ts';
 import { GOOD_TO_BAD_LEVELS, goodToBadStep } from '#lib/components/dataviz/goodToBadScale.ts';

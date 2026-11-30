@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { query } from './engine.ts';
 import { cityQuestion, QUESTION_ORIGIN } from './engineQuestion.ts';
-import { addIsoDays } from '#lib/v1/history/selection.ts';
-import type { DateWindow } from '#lib/v1/history/window.ts';
+import { addIsoDays } from '#lib/record/selection.ts';
+import type { DateWindow } from '#lib/record/window.ts';
 
 const bilingual = z.object({ en: z.string(), fr: z.string() });
 const links = z.object({ en: z.url(), fr: z.url() });

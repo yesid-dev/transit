@@ -13,7 +13,7 @@ import browserToolchain from '../browser-toolchain.json';
 import { vectorStyleFromBasemap, type BasemapTheme } from '../src/lib/components/map/basemap';
 import { mapViewportOptions } from '../src/lib/components/map/viewport';
 import { deriveMapFitPadding, mapCameraFraming } from '../src/lib/features/map/mapCameraFraming';
-import type { BasemapFile } from '../src/lib/v1/schemas/basemap';
+import type { BasemapFile } from '../src/lib/schemas/basemap';
 import { verifyInstalledBrowserArtifact } from './browser-toolchain.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));

@@ -40,11 +40,11 @@
 	import { foldSearchText } from '#lib/search/normalize.ts';
 	import { liveTimingFor } from '#lib/components/map/liveTiming.ts';
 	import { notReporting } from '#lib/components/map/vehicleProjection.ts';
-	import { liveReader } from '#lib/v1/adapter/index.ts';
-	import { createLiveStore } from '#lib/v1/live/store.svelte.ts';
-	import { getRoute } from '#lib/v1/repositories/static.ts';
-	import { getV1Runtime } from '#lib/v1/runtime.ts';
-	import type { RouteFile, Vehicle } from '#lib/v1/schemas/index.ts';
+	import { liveReader } from '#lib/live/adapter/index.ts';
+	import { createLiveStore } from '#lib/live/store.svelte.ts';
+	import { getRoute } from '#lib/providers/repositories/static.ts';
+	import { getV1Runtime } from '#lib/live/runtime.ts';
+	import type { RouteFile, Vehicle } from '#lib/schemas/index.ts';
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 	import { countedRecordDays, recordConnection, tally } from '../record/recordText.ts';
 	import { recordSectionLinks } from '../record/recordLinks.ts';

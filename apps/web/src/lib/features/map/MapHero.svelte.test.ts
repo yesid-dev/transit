@@ -2,11 +2,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { settled, tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toStopFeatures } from '#lib/components/map/stopsLayer.ts';
-import { RouteFileSchema, type RouteFile } from '#lib/v1/schemas/route.ts';
+import { RouteFileSchema, type RouteFile } from '#lib/schemas/route.ts';
 import MapHero from './__fixtures__/MapHeroRailHarness.svelte';
 import MapHeroNavigationHarness from '../../../routes/__fixtures__/MapHeroNavigationHarness.svelte';
 import { mapHeroReceiptSignals } from './__fixtures__/MapHeroReceiptSignals.svelte';
-import type { PublicProvider } from '#lib/v1/providers.ts';
+import type { PublicProvider } from '#lib/providers/providers.ts';
 import type { Chip } from '#lib/filters/index.ts';
 import { parseMapViewHint } from './mapViewHint';
 
@@ -583,7 +583,7 @@ vi.mock('#lib/stores/index.ts', async () => {
 	};
 });
 
-vi.mock('#lib/v1/boot.ts', () => ({
+vi.mock('#lib/live/boot.ts', () => ({
 	getV1Context: () => ({
 		provider: providerContext.value,
 		manifest: {
@@ -596,27 +596,27 @@ vi.mock('#lib/v1/boot.ts', () => ({
 		lang: 'en',
 	}),
 }));
-vi.mock('#lib/v1/repositories/basemap.ts', () => ({
+vi.mock('#lib/providers/repositories/basemap.ts', () => ({
 	getBasemap: () => null,
 }));
-vi.mock('#lib/v1/adapter/r2.static.ts', async (importOriginal) => ({
-	...(await importOriginal<typeof import('#lib/v1/adapter/r2.static.ts')>()),
+vi.mock('#lib/live/adapter/liveTransport.static.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/live/adapter/liveTransport.static.ts')>()),
 	getMapRouteDirections: async () => ({}),
 }));
 
-vi.mock('#lib/v1/repositories/static.ts', () => ({
+vi.mock('#lib/providers/repositories/static.ts', () => ({
 	getRoutesIndex: () => ({ generated_utc: '2026-06-20T12:00:00Z', routes: [] }),
 	getStopsIndexSlim: harness.getStopsIndexSlim,
 	getRoute: harness.getRoute,
 	getStop: harness.getStop,
 }));
 
-vi.mock('#lib/v1/repositories/scheduleShapes.ts', async (importOriginal) => ({
-	...(await importOriginal<typeof import('#lib/v1/repositories/scheduleShapes.ts')>()),
+vi.mock('#lib/providers/repositories/scheduleShapes.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/providers/repositories/scheduleShapes.ts')>()),
 	getScheduleShapes: async () => [],
 	getMapRoutes: (ids: readonly string[]) => Promise.all(ids.map((id) => harness.getRoute(id))),
 }));
-vi.mock('#lib/v1/live/store.svelte.ts', async () => {
+vi.mock('#lib/live/store.svelte.ts', async () => {
 	const { mapHeroReceiptSignals: signals } =
 		await import('./__fixtures__/MapHeroReceiptSignals.svelte');
 	const liveIndex = harness.liveStore.index;
@@ -658,7 +658,7 @@ vi.mock('#lib/v1/live/store.svelte.ts', async () => {
 	};
 });
 
-vi.mock('#lib/v1/resource.svelte.ts', async () => {
+vi.mock('#lib/live/resource.svelte.ts', async () => {
 	const { createMapHeroResourceStub } = await import('./__fixtures__/MapHeroResourceStub.svelte');
 	return { createResource: createMapHeroResourceStub };
 });

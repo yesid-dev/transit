@@ -12,7 +12,7 @@ import '@testing-library/jest-dom/vitest';
 import { configureTransitUi } from '#lib/ui/configure.ts';
 
 import { dataRefresh } from '#lib/stores/refresh.svelte.ts';
-import { configureV1Runtime } from '#lib/v1/runtime.ts';
+import { configureV1Runtime } from '#lib/live/runtime.ts';
 import { Storage } from 'happy-dom';
 
 // Node 25+ ships its own Web Storage globals, and Vitest keeps them over happy-dom's. Node's

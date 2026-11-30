@@ -14,7 +14,7 @@ declare global {
 		}
 		interface Locals {
 			locale?: 'en' | 'fr';
-			approximateLocation?: import('#lib/v1/requestLocation').ApproximateLocation | null;
+			approximateLocation?: import('#lib/providers/requestLocation').ApproximateLocation | null;
 			overviewSchedule?: import('#lib/search/searchIndex.ts').ScheduleEdition | null;
 			rankingsSchedule?: import('#lib/search/searchIndex.ts').ScheduleEdition | null;
 			stopsSchedule?: import('#lib/search/searchIndex.ts').ScheduleEdition | null;

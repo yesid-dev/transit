@@ -54,7 +54,7 @@ def translation_reissues(variants: dict[NoticeKey, NoticeVariant]) -> dict[Notic
     return aliases
 
 
-# The same headings the web treats as generic (apps/web/src/lib/v1/alertDisplay.ts).
+# The same headings the web treats as generic (apps/web/src/lib/features/alerts/alertDisplay.ts).
 _GENERIC_HEADINGS = frozenset(
     ("your stop", "your line", "votre arrêt", "votre arret", "votre ligne")
 )

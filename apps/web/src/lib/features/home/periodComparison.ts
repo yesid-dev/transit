@@ -1,5 +1,5 @@
-import { addIsoDays } from '#lib/v1/history/selection.ts';
-import type { DateWindow } from '#lib/v1/history/window.ts';
+import { addIsoDays } from '#lib/record/selection.ts';
+import type { DateWindow } from '#lib/record/window.ts';
 
 const Z_95 = 1.959963984540054;
 const DAY_MS = 86_400_000;

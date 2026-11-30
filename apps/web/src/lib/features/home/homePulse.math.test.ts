@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NetworkFileSchema, type NetworkFile } from '#lib/v1/schemas/network.ts';
+import { NetworkFileSchema, type NetworkFile } from '#lib/schemas/network.ts';
 import { selectLivePulse, type LivePulse } from './homePulse';
 
 /*

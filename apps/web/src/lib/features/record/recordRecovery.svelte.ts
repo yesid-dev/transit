@@ -2,7 +2,7 @@ import { WAITING_KINDS } from '#lib/site/ready.ts';
 import { untrack } from 'svelte';
 import { beforeNavigate } from '$app/navigation';
 import { SvelteMap, SvelteSet, SvelteURLSearchParams } from 'svelte/reactivity';
-import type { DateWindow } from '#lib/v1/history/window.ts';
+import type { DateWindow } from '#lib/record/window.ts';
 import { getRecordRecovered, getRecordRetry, getRecordRetryWindow } from './recordPatience.ts';
 import { readingPaths, withReadings, type RecoveryScreen } from './recordReadings.ts';
 

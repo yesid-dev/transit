@@ -3,7 +3,7 @@ import { createRawSnippet } from 'svelte';
 import { describe, expect, it } from 'vitest';
 import { STATUS_GLYPH, occupancyGlyph } from '#lib/components/dataviz/index.ts';
 import { createFilterStore, emptyFilterState } from '#lib/filters/index.ts';
-import { type OccupancyCode, type StatusCode } from '#lib/v1/schemas/index.ts';
+import { type OccupancyCode, type StatusCode } from '#lib/schemas/index.ts';
 import MapFilters from './MapFilters.svelte';
 
 describe('MapFilters', () => {

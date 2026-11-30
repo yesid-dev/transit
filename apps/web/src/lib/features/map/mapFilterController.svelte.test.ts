@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Locale } from '#lib/i18n/index.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
-import type { RouteFile, RouteIndexEntry, SlimStopEntry, Vehicle } from '#lib/v1/index.ts';
-import { LiveVehicleSchema } from '#lib/v1/schemas/vehicles.ts';
-import { RouteFileSchema } from '#lib/v1/schemas/route.ts';
+import type { RouteFile, RouteIndexEntry, Vehicle } from '#lib/schemas/index.ts';
+import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
+import { LiveVehicleSchema } from '#lib/schemas/vehicles.ts';
+import { RouteFileSchema } from '#lib/schemas/route.ts';
 import {
 	createMapFilterController,
 	type MapFilterSelectionSource,
@@ -322,5 +323,14 @@ describe('mapFilterController', () => {
 		h.controller.clearReadingFilters();
 		expect(h.controller.mapFilterRoutes).toEqual([]);
 		expect(h.controller.activeFilterCount).toBe(0);
+	});
+
+	it('skips redundant shallow replaceState when chooseOnMap(null) runs on raw query strings without choice params', () => {
+		const h = setup({
+			initialHref: 'http://localhost/map?status=late,early&focus=stop:stop-1',
+		});
+
+		h.controller.chooseOnMap(null);
+		expect(h.navigate).not.toHaveBeenCalled();
 	});
 });

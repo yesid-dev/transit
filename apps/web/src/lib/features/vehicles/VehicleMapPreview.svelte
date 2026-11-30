@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { prefersReducedMotion } from '@yesid/motion/stores/reducedMotion';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import type { Manifest, RouteFile, Vehicle } from '#lib/v1/schemas/index.ts';
+	import type { Manifest, RouteFile, Vehicle } from '#lib/schemas/index.ts';
 	import type { VehicleMapStop } from './vehicleLocationRoute.ts';
 
 	let {

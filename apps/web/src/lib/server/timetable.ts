@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { resolveProvider } from '#lib/v1/providers.ts';
-import { v1Provider } from '#lib/v1/config.ts';
-import { CityCatalogSchema } from '#lib/v1/schemas/providers.ts';
-import type { ApproximateLocation } from '#lib/v1/requestLocation.ts';
+import { resolveProvider } from '#lib/providers/providers.ts';
+import { v1Provider } from '#lib/providers/config.ts';
+import { CityCatalogSchema } from '#lib/schemas/providers.ts';
+import type { ApproximateLocation } from '#lib/providers/requestLocation.ts';
 import { scheduleIndexSchema, type ScheduleEdition } from '#lib/search/searchIndex.ts';
 import { query } from './engine.ts';
 import { citiesQuestion, scheduleQuestion } from './engineQuestion.ts';

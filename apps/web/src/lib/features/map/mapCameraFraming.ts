@@ -1,7 +1,7 @@
 import { centerFromProviderBbox, type MapFitPadding } from '../../components/map/viewport';
-import type { Manifest } from '#lib/v1/schemas/index.ts';
-import type { PublicProvider } from '#lib/v1/providers.ts';
-import type { RouteDirection, StopIndexEntry } from '#lib/v1/schemas/index.ts';
+import type { Manifest } from '#lib/schemas/index.ts';
+import type { PublicProvider } from '#lib/providers/providers.ts';
+import type { RouteDirection, StopIndexEntry } from '#lib/schemas/index.ts';
 
 /** First valid published candidate, in priority order. */
 function published(...candidates: Array<readonly number[] | null | undefined>) {

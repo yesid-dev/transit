@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { LivePresentation } from '#lib/v1/live/livePresentation.ts';
+	import type { LivePresentation } from '#lib/live/livePresentation.ts';
 	let {
 		presentation,
 		inline = false,

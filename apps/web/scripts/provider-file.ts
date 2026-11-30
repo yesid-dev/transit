@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 import { z } from 'zod';
-import { PublicProviderSchema } from '../src/lib/v1/schemas/providers';
+import { PublicProviderSchema } from '../src/lib/schemas/providers';
 
 const labels = PublicProviderSchema.shape.labels;
 const legacy = z.object({

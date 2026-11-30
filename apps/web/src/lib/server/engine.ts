@@ -5,7 +5,7 @@ import {
 	scheduleMapSchema,
 	searchIndexSchema,
 } from '#lib/search/searchIndex.ts';
-import { CityCatalogSchema } from '#lib/v1/schemas/providers.ts';
+import { CityCatalogSchema } from '#lib/schemas/providers.ts';
 import {
 	citiesQuestion,
 	cityQuestion,

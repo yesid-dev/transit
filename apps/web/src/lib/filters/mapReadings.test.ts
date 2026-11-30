@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import type { Vehicle } from '#lib/v1/schemas/vehicles.ts';
-import { isoUtc } from '#lib/v1/schemas/types.ts';
+import type { Vehicle } from '#lib/schemas/vehicles.ts';
+import { isoUtc } from '#lib/schemas/types.ts';
 import {
 	mapReadingHours,
 	matchMapVehicleReading,

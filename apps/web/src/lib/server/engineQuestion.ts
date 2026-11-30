@@ -1,6 +1,6 @@
 import type { MapDayType } from '#lib/filters/mapReadings.ts';
 import type { FrameCuts } from '#lib/site/frameState.ts';
-import type { DateWindow } from '#lib/v1/history/window.ts';
+import type { DateWindow } from '#lib/record/window.ts';
 
 export const QUESTION_ORIGIN = 'https://data.yesid.dev';
 

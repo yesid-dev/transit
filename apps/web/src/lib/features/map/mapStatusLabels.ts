@@ -1,6 +1,6 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import { transitTerms } from '#lib/i18n/transitTerms.copy.ts';
-import type { StatusCode } from '#lib/v1/schemas/index.ts';
+import type { StatusCode } from '#lib/schemas/index.ts';
 
 /** Shared Live map names for the legend and filters. */
 export function mapStatusLabel(locale: Locale, code: StatusCode): string {

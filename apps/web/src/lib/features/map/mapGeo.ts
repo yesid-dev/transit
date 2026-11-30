@@ -1,4 +1,4 @@
-import type { RouteFile } from '#lib/v1/index.ts';
+import type { RouteFile } from '#lib/schemas/index.ts';
 import type { GeocodePrecision } from '#lib/geocode/types.ts';
 
 export type MapBounds = [[number, number], [number, number]];

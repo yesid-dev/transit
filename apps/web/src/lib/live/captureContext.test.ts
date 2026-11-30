@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { captureContext } from './captureContext';
-import { PublicCitySchema } from '#lib/v1/schemas/providers.ts';
+import { PublicCitySchema } from '#lib/schemas/providers.ts';
 
 const city = PublicCitySchema.parse({
 	id: 'stm',

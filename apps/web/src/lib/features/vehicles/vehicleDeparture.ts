@@ -1,6 +1,6 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import { clockTime, serviceTime } from '#lib/site/presenter.ts';
-import type { RouteFile, Trip } from '#lib/v1/schemas/index.ts';
+import type { RouteFile, Trip } from '#lib/schemas/index.ts';
 
 /** Resolve this trip's published start, its timetabled first departure, or a scheduled time at a confirmed origin. */
 export function vehicleDepartureTiming(

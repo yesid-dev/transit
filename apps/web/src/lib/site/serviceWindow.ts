@@ -1,4 +1,4 @@
-import { routeHasNoLiveData } from '#lib/v1/providers.ts';
+import { routeHasNoLiveData } from '#lib/providers/providers.ts';
 
 export const ROUTE_TYPE_METRO = 1;
 

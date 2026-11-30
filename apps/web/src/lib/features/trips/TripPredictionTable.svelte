@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { StopEta } from '#lib/v1/schemas/index.ts';
+	import type { StopEta } from '#lib/schemas/index.ts';
 	import { getLocalizeHref, type Locale } from '#lib/i18n/index.ts';
 	import { routeFor } from '#lib/nav/index.ts';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';

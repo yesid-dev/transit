@@ -1,5 +1,5 @@
 import { defineCopy, type Locale } from './copy';
-import type { PublicCity } from '#lib/v1/schemas/providers.ts';
+import type { PublicCity } from '#lib/schemas/providers.ts';
 
 export const providerAttributionCopy = defineCopy({
 	fr: {

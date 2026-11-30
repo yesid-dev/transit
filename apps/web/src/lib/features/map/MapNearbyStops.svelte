@@ -4,7 +4,7 @@
 	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
 	import { distanceReading } from '#lib/site/presenter.ts';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
-	import type { SlimStopEntry } from '#lib/v1/repositories/stopsSlim.ts';
+	import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
 	import { trackEvent } from '#lib/site/analytics.ts';
 	import type { MapCopy } from './map.copy';
 	import MapPanelRow from './MapPanelRow.svelte';

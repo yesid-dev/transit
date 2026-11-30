@@ -10,7 +10,7 @@
 	import { ReadingFrame, Surface } from '@yesid/ui/layout';
 	import { Separator } from '@yesid/ui/separator';
 	import { getLocale, type Locale } from '#lib/i18n/index.ts';
-	import type { PublicCity } from '#lib/v1/schemas/providers.ts';
+	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import { LEGAL_EFFECTIVE_DATES, legalDocument, type LegalPageKind } from './legal.copy';
 
 	interface Props {

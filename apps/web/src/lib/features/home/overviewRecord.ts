@@ -9,7 +9,7 @@ import {
 } from '#lib/site/presenter.ts';
 import { intl, type Locale } from '#lib/i18n/index.ts';
 import type { EngineResult, MeasureAnswer, RankingAnswer } from '#lib/server/engine.ts';
-import type { DateWindow } from '#lib/v1/history/window.ts';
+import type { DateWindow } from '#lib/record/window.ts';
 
 import {
 	rateStateText,

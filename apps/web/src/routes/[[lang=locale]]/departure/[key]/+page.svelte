@@ -63,7 +63,7 @@
 	import DeparturePredictions from '#lib/features/trips/DeparturePredictions.svelte';
 	import { isBeforeTodaysDeparture } from '#lib/features/trips/departureLive.ts';
 	import type { EngineResult, RecordAnswer as Answer, RecordSeries } from '#lib/server/engine.ts';
-	import { addIsoDays } from '#lib/v1/history/selection.ts';
+	import { addIsoDays } from '#lib/record/selection.ts';
 	import { recoverReadings } from '#lib/features/record/recordRecovery.svelte.ts';
 	import type { PageData } from './$types';
 

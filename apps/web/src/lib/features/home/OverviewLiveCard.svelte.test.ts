@@ -2,14 +2,14 @@ import { render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import { observePhoneSwitch } from '#lib/features/record/__fixtures__/observePhoneSwitch.ts';
-import { ManifestSchema } from '#lib/v1/schemas/index.ts';
+import { ManifestSchema } from '#lib/schemas/index.ts';
 import { overviewCopy } from './overviewRecord.copy';
 import { lateLines } from './overviewRecord';
 import OverviewLiveCard from './OverviewLiveCard.svelte';
 
 const { createLiveStore } = vi.hoisted(() => ({ createLiveStore: vi.fn() }));
-vi.mock('#lib/v1/live/store.svelte.ts', async (importOriginal) => ({
-	...(await importOriginal<typeof import('#lib/v1/live/store.svelte.ts')>()),
+vi.mock('#lib/live/store.svelte.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/live/store.svelte.ts')>()),
 	createLiveStore,
 }));
 afterEach(() => vi.unstubAllGlobals());

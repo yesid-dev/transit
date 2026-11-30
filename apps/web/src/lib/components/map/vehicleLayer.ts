@@ -1,5 +1,5 @@
-import { isInService } from '#lib/v1/live/vehicleService.ts';
-import type { Vehicle } from '#lib/v1/schemas/index.ts';
+import { isInService } from '#lib/live/vehicleService.ts';
+import type { Vehicle } from '#lib/schemas/index.ts';
 import { visibleEntityKinds, type FilterState } from '#lib/filters/index.ts';
 import {
 	statusBodyIconId,

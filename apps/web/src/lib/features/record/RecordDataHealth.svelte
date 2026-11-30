@@ -35,7 +35,7 @@
 		sampleWithMinimum,
 		singularCount,
 	} from '#lib/site/presenter.ts';
-	import type { DateWindow } from '#lib/v1/history/window.ts';
+	import type { DateWindow } from '#lib/record/window.ts';
 	import {
 		collectionGaps,
 		feedCheckRows,

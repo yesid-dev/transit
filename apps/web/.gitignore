@@ -11,7 +11,7 @@ node_modules
 vite.config.ts.timestamp-*
 vite.config.js.timestamp-*
 scripts/.map-posters.mjs
-/src/lib/v1/schemas/generated/
+/src/lib/schemas/generated/
 /.scratch-s1/
 /.scratch-s2/
 /test-results

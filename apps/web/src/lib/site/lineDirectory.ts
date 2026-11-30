@@ -2,8 +2,8 @@ import { lineName, lineSubtitle, riderHeadsign } from '#lib/site/presenter.ts';
 import type { LinePattern } from './linePatterns.ts';
 import type { Locale } from '#lib/i18n/copy.ts';
 import { formatTransitName, stopDisplayName } from './transitDisplay.ts';
-import type { NameSeparators } from '#lib/v1/schemas/providers.ts';
-import type { RouteIndexEntry } from '#lib/v1/schemas/routes_index.ts';
+import type { NameSeparators } from '#lib/schemas/providers.ts';
+import type { RouteIndexEntry } from '#lib/schemas/routes_index.ts';
 
 export interface LineName {
 	readonly number: string | null;

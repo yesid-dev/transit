@@ -1,6 +1,6 @@
 import { directionHeadsigns } from '#lib/features/lines/directions.ts';
-import type { PublicCity } from '#lib/v1/schemas/providers.ts';
-import type { RouteFile } from '#lib/v1/index.ts';
+import type { PublicCity } from '#lib/schemas/providers.ts';
+import type { RouteFile } from '#lib/schemas/index.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import { recordCsvResponse } from './recordCsv.ts';
 import { getRankingsRecord, getRecordAnswer, type RankingsRecord } from './engine.ts';

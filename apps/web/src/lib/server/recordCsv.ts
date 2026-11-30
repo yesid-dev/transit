@@ -6,10 +6,10 @@ import {
 	periodError,
 	recordStart,
 } from '#lib/site/frameState.ts';
-import type { DateWindow } from '#lib/v1/history/window.ts';
+import type { DateWindow } from '#lib/record/window.ts';
 import { getCityCatalog, getRecordCsv, type RecordQuery } from './engine.ts';
 import type { EntityIdentity, IdentityScope } from './entityIdentity.ts';
-import type { PublicCity } from '#lib/v1/schemas/providers.ts';
+import type { PublicCity } from '#lib/schemas/providers.ts';
 import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
 import { spreadsheetCsv } from './spreadsheetCsv.ts';
 

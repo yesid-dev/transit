@@ -29,11 +29,11 @@
 	} from '#lib/site/presenter.ts';
 	import { formatTransitName, stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import { nearestStops, type LatLon } from '#lib/components/map/nearbyStops.ts';
-	import { isSlimStopsIndex } from '#lib/v1/repositories/stopsSlim.ts';
+	import { isSlimStopsIndex } from '#lib/providers/repositories/stopsSlim.ts';
 	import type { StopsRecord } from '#lib/server/finderRecord.ts';
 	import { isSettled, type Awaitable } from '#lib/site/ready.ts';
 	import type { StopSearchResult } from '#lib/server/stopListing.ts';
-	import type { PublicCity } from '#lib/v1/schemas/providers.ts';
+	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 	import { recordCounts } from '../home/overviewRecord.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';

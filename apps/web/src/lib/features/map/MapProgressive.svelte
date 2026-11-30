@@ -27,7 +27,7 @@
 	import { INITIAL_MAP_GLYPHS } from '#lib/components/map/mapGlyphs.ts';
 	import { prefersReducedMotion } from '@yesid/motion/stores/reducedMotion';
 	import { mapCopy } from './map.copy';
-	import { getV1Context } from '#lib/v1/boot.ts';
+	import { getV1Context } from '#lib/live/boot.ts';
 	import { mapSourceCreditContext } from '#lib/site/mapRecordSourceDate.ts';
 	import {
 		mapControlsVisibilityContext,

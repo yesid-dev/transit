@@ -85,7 +85,7 @@ export function writeMapReadingFilters(params: URLSearchParams, filters?: MapRea
 	if (filters?.dayType !== undefined) params.set('dayType', filters.dayType);
 	if (filters?.direction !== undefined) params.set('mapDirection', String(filters.direction));
 }
-import type { Vehicle } from '#lib/v1/schemas/vehicles.ts';
+import type { Vehicle } from '#lib/schemas/vehicles.ts';
 
 export function matchMapVehicleReading(
 	filters: MapReadingFilters,

@@ -3,7 +3,7 @@ import { foldSearchText, tokenMatchScore } from '#lib/search/normalize.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import { intl, type Locale } from '#lib/i18n/index.ts';
 import type { FinderCell, FinderSeries } from '#lib/server/engine.ts';
-import type { SlimStopEntry } from '#lib/v1/repositories/stopsSlim.ts';
+import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
 import type { FinderResult } from '#lib/features/record/finderText.ts';
 
 export const stopPageSize = 20;

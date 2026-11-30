@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { LiveIndex } from '#lib/v1/live/index.ts';
+import type { LiveIndex } from '#lib/live/index.ts';
 import {
 	LiveVehicleSchema,
 	type Alert,
 	type IsoUtc,
 	type RouteFile,
 	type RouteIndexEntry,
-} from '#lib/v1/schemas/index.ts';
+} from '#lib/schemas/index.ts';
 import {
 	buildRecordHoverPeek,
 	peekRepeatsDetail,

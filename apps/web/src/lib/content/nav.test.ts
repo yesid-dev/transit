@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as navigation from './nav';
 import { NAV_GROUPS, NAV_ITEMS, visibleNav } from './nav';
-import { providerHasAlerts, PublicProviderCatalogSchema } from '#lib/v1/providers.ts';
+import { providerHasAlerts, PublicProviderCatalogSchema } from '#lib/providers/providers.ts';
 import catalog from '../../../e2e/providers.json';
 
 describe('grouped navigation', () => {

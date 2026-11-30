@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LiveTripsFileSchema } from '#lib/v1/schemas/index.ts';
+import { LiveTripsFileSchema } from '#lib/schemas/index.ts';
 import { reportedOffset, tripReportCsv } from './tripReportCsv';
 
 const report = LiveTripsFileSchema.parse({

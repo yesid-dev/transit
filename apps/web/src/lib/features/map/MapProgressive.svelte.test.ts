@@ -25,7 +25,7 @@ const harness = vi.hoisted(() => {
 	};
 });
 
-vi.mock('#lib/v1/boot.ts', () => ({
+vi.mock('#lib/live/boot.ts', () => ({
 	getV1Context: () => ({
 		manifest: { provider: harness.provider, city: harness.city },
 		provider: {

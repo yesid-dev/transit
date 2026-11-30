@@ -15,7 +15,7 @@ import {
 	statusBodyIconId,
 	type VehicleSpriteReceipt,
 } from './vehicleSprites';
-import { OCCUPANCY_CODES } from '#lib/v1/schemas/types.ts';
+import { OCCUPANCY_CODES } from '#lib/schemas/types.ts';
 
 const FULL = occupancyBadgeIconId('full');
 

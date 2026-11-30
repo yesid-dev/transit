@@ -11,7 +11,7 @@
 	} from '#lib/filters/mapReadings.ts';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { readerClock } from '#lib/site/presenter.ts';
-	import type { RouteIndexEntry } from '#lib/v1/schemas/routes_index.ts';
+	import type { RouteIndexEntry } from '#lib/schemas/routes_index.ts';
 	import { railLegendName } from './mapLegend';
 
 	let {

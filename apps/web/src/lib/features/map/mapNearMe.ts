@@ -1,6 +1,6 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
-import type { SlimStopEntry } from '#lib/v1/repositories/stopsSlim.ts';
+import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
 import type { LatLon } from '#lib/components/map/index.ts';
 import { isInsideBounds } from '#lib/geocode/types.ts';
 

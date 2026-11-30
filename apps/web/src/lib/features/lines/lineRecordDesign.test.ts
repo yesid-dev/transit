@@ -9,7 +9,7 @@ import {
 } from '#lib/site/presenter.ts';
 import { linePatterns } from '#lib/site/linePatterns.ts';
 import type { RecordSeries } from '#lib/server/engine.ts';
-import type { NameSeparators } from '#lib/v1/schemas/providers.ts';
+import type { NameSeparators } from '#lib/schemas/providers.ts';
 import { measure } from '#lib/features/home/overviewRecord.fixture.ts';
 import { delayBuilds, deliveryFinding } from './lineRecordText.ts';
 

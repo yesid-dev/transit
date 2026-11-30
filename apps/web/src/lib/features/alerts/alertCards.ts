@@ -5,10 +5,10 @@ import {
 	type AgencyMessage,
 	type AgencyMessagePeriod,
 } from '#lib/site/agencyMessages.ts';
-import { effectLabel } from '#lib/v1/gtfsAlertLabels.ts';
+import { effectLabel } from '#lib/features/alerts/gtfsAlertLabels.ts';
 import type { CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
-import type { Alert } from '#lib/v1/schemas/generated/live_alerts.ts';
-import { isGenericAlertHeading } from '#lib/v1/alertDisplay.ts';
+import type { Alert } from '#lib/schemas/generated/live_alerts.ts';
+import { isGenericAlertHeading } from '#lib/features/alerts/alertDisplay.ts';
 
 export type AlertCard = AgencyMessage & {
 	key: string;

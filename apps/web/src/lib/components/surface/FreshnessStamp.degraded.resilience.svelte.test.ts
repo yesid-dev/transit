@@ -1,7 +1,7 @@
 import { render, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 
-import { stampFixture } from '#lib/v1/live/__fixtures__/presentation.ts';
+import { stampFixture } from '#lib/live/__fixtures__/presentation.ts';
 import FreshnessStamp from './FreshnessStamp.svelte';
 
 describe('FreshnessStamp degraded live truth', () => {

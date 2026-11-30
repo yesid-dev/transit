@@ -1,5 +1,5 @@
 import { defineCopy, type Locale } from '#lib/i18n/index.ts';
-import type { PublicCity } from '#lib/v1/schemas/providers.ts';
+import type { PublicCity } from '#lib/schemas/providers.ts';
 import { longDate } from '#lib/site/presenter.ts';
 
 export type LegalPageKind = 'privacy' | 'terms' | 'accessibility';

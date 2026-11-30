@@ -9,7 +9,7 @@ import {
 	formatUtc,
 	providerLocalDateKey,
 } from '#lib/utils/time.ts';
-import { stampCopy, type LiveState } from '#lib/v1/stamp.copy.ts';
+import { stampCopy, type LiveState } from '#lib/live/stamp.copy.ts';
 import type { StampProps } from '@yesid/ui/brand';
 import { presenterCopy } from '../presenter.copy.ts';
 import { minuteReading } from './units.ts';

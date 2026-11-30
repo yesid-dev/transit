@@ -4,7 +4,7 @@ import {
 	isGenericAlertHeading,
 	safeAlertUrl,
 	stripAlertHtml,
-} from '#lib/v1/alertDisplay.ts';
+} from '#lib/features/alerts/alertDisplay.ts';
 import { providerLocalDateKey } from '#lib/utils/time.ts';
 import { clockTime, dateRange, noticeStopName } from './presenter.ts';
 import { presenterCopy } from './presenter.copy.ts';

@@ -1,4 +1,4 @@
-import { serviceComparisonCopy } from '#lib/v1/serviceComparison.ts';
+import { serviceComparisonCopy } from '#lib/providers/serviceComparison.ts';
 import { METRIC_SUMMARIES, type MetricKey } from '#lib/metrics.ts';
 export { metricInfoFor } from '#lib/metrics.ts';
 export type { MetricKey, SupplementalMetricKey } from '#lib/metrics.ts';

@@ -6,7 +6,7 @@
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { tick, type Snippet } from 'svelte';
 	import { page } from '$app/state';
-	import { browserAdapterManifest } from '#lib/v1/adapter/browserManifest.ts';
+	import { browserAdapterManifest } from '#lib/live/adapter/browserManifest.ts';
 	import {
 		refreshResult,
 		refreshMessage,

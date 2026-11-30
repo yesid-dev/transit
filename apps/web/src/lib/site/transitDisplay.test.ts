@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { lineLabel, stopDisplayName, hasOccupancy, formatTransitName } from './transitDisplay';
-import type { NameSeparators } from '#lib/v1/schemas/providers.ts';
+import type { NameSeparators } from '#lib/schemas/providers.ts';
 
 const separators: NameSeparators = { ends: '<>', languages: '~', language_order: ['en', 'fr'] };
 

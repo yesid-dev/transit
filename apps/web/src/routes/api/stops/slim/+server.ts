@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { toSlimStop } from '#lib/v1/repositories/stopsSlim.ts';
+import { toSlimStop } from '#lib/providers/repositories/stopsSlim.ts';
 import { getCityCatalog, getScheduleEdition } from '#lib/server/engine.ts';
 import { loadStopsRecord } from '#lib/server/finderRecord.ts';
 import { frameClock } from '#lib/site/frameState.ts';

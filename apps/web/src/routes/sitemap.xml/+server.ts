@@ -2,7 +2,7 @@ import type { RequestHandler } from './$types';
 import { canIndexSite, readPublicSiteConfig } from '#lib/site/config.ts';
 import { buildSitemapXml, type SitemapEntities } from '#lib/site/seoFiles.ts';
 import { getCityCatalog, getScheduleEdition } from '#lib/server/engine.ts';
-import { resolveProvider } from '#lib/v1/providers.ts';
+import { resolveProvider } from '#lib/providers/providers.ts';
 
 export const prerender = false;
 

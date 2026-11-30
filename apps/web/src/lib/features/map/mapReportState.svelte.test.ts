@@ -2,15 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyFilterState, type FilterState } from '#lib/filters/index.ts';
 import type { Locale } from '#lib/i18n/index.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
-import type {
-	AlertsFile,
-	RouteIndexEntry,
-	SlimStopEntry,
-	Vehicle,
-	VehiclesFile,
-} from '#lib/v1/index.ts';
-import type { LiveFamilyState } from '#lib/v1/live/store.svelte.ts';
-import { LiveVehicleSchema } from '#lib/v1/schemas/vehicles.ts';
+import type { AlertsFile, RouteIndexEntry, Vehicle, VehiclesFile } from '#lib/schemas/index.ts';
+import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
+import type { LiveFamilyState } from '#lib/live/store.svelte.ts';
+import { LiveVehicleSchema } from '#lib/schemas/vehicles.ts';
 import { RECORD_LAYER_KEYS, recordLayerLabels } from './map.copy';
 import type { NearMeOrigin } from './mapNearMeController.svelte';
 import type { MapReportCamera } from './mapReportCamera';

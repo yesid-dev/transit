@@ -1,9 +1,9 @@
-import type { StatusCode, OccupancyCode, SeverityCode, Grain } from '#lib/v1/schemas/types.ts';
-import { STATUS_CODES, OCCUPANCY_CODES, SEVERITY_CODES, GRAINS } from '#lib/v1/schemas/types.ts';
-import type { DateWindow } from '#lib/v1/history/window.ts';
+import type { StatusCode, OccupancyCode, SeverityCode, Grain } from '#lib/schemas/types.ts';
+import { STATUS_CODES, OCCUPANCY_CODES, SEVERITY_CODES, GRAINS } from '#lib/schemas/types.ts';
+import type { DateWindow } from '#lib/record/window.ts';
 import type { MapReadingFilters } from './mapReadings';
 
-export type { DateWindow } from '#lib/v1/history/window.ts';
+export type { DateWindow } from '#lib/record/window.ts';
 
 export const ENTITY_KINDS = ['bus', 'stop'] as const;
 export type EntityKind = (typeof ENTITY_KINDS)[number];

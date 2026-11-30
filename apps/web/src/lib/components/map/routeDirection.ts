@@ -1,7 +1,7 @@
 import { formatTransitName } from '#lib/site/transitDisplay.ts';
-import type { NameSeparators } from '#lib/v1/schemas/providers.ts';
+import type { NameSeparators } from '#lib/schemas/providers.ts';
 import type { Locale } from '#lib/i18n/index.ts';
-import type { RouteDirection, RouteFile, RouteStop } from '#lib/v1/schemas/index.ts';
+import type { RouteDirection, RouteFile, RouteStop } from '#lib/schemas/index.ts';
 
 const CARDINAL_HEADSIGN_LABELS = new Map([
 	['east', { en: 'East', fr: 'Est' }],

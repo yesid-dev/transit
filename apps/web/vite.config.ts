@@ -10,11 +10,7 @@ import type { UserConfig } from 'vite';
 import { visualizer } from 'rollup-plugin-visualizer';
 
 const designTokensCss = fileURLToPath(import.meta.resolve('@yesid/tokens/tokens.css'));
-const ssrDataTests = [
-	'src/lib/v1/live/healthPresentation.ssr.test.ts',
-	'src/lib/v1/history/rangeResource.ssr.test.ts',
-	'src/lib/v1/history/dateResource.ssr.test.ts',
-];
+const ssrDataTests = ['src/lib/live/healthPresentation.ssr.test.ts'];
 const ssrContractTests = [
 	'src/routes/**/page.svelte.test.ts',
 	'src/lib/features/metrics/MetricBody.svelte.test.ts',

@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { captureAlerts, captureNetwork, captureVehicles } from '#lib/live/captureProjection.ts';
 import { captureSnapshotSchema } from '#lib/live/captureSnapshot.ts';
-import { ManifestSchema } from '#lib/v1/schemas/manifest.ts';
+import { ManifestSchema } from '#lib/schemas/manifest.ts';
 import { liveSummary, liveSummarySchema } from './liveSummary';
 import { liveSummaryReader, summaryAlertCount, summaryLateLines } from './liveSummaryReader';
 import { lateLines } from './overviewRecord';

@@ -14,12 +14,12 @@
 	import type { parseFrameState } from '#lib/site/frameState.ts';
 	import { isReadingsLayer, isStretchLayer } from '#lib/site/mapFrame.ts';
 	import { lineIsScheduleOnly } from '#lib/site/providerCapabilities.ts';
-	import { getRoute } from '#lib/v1/repositories/static.ts';
-	import { getMapRoutes } from '#lib/v1/repositories/scheduleShapes.ts';
-	import type { RouteFile, StopIndexEntry } from '#lib/v1/schemas/index.ts';
-	import type { RouteIndexEntry } from '#lib/v1/schemas/routes_index.ts';
+	import { getRoute } from '#lib/providers/repositories/static.ts';
+	import { getMapRoutes } from '#lib/providers/repositories/scheduleShapes.ts';
+	import type { RouteFile, StopIndexEntry } from '#lib/schemas/index.ts';
+	import type { RouteIndexEntry } from '#lib/schemas/routes_index.ts';
 	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
-	import { getV1Context } from '#lib/v1/boot.ts';
+	import { getV1Context } from '#lib/live/boot.ts';
 	import { mapReadingHours, type MapReadingFilters } from '#lib/filters/mapReadings.ts';
 	import type { MapRecordAnswer } from './recordMapAnswer';
 	import { corridorMapAnswer, indexCorridorPaths, type CorridorIndex } from './corridorMap';

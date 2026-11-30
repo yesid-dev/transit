@@ -1,13 +1,17 @@
 <script lang="ts">
 	import { Button } from '@yesid/ui/button';
-	import { liveStamp } from '#lib/v1/stamp.ts';
+	import { liveStamp } from '#lib/live/stamp.ts';
 	import FreshnessStamp from '#lib/components/surface/FreshnessStamp.svelte';
 	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import type { Alert } from '#lib/v1/schemas/index.ts';
-	import { alertDisplayText, alertDisplayUrl, alertLanguageNotice } from '#lib/v1/alertDisplay.ts';
-	import { causeLabel, effectLabel } from '#lib/v1/gtfsAlertLabels.ts';
+	import type { Alert } from '#lib/schemas/index.ts';
+	import {
+		alertDisplayText,
+		alertDisplayUrl,
+		alertLanguageNotice,
+	} from '#lib/features/alerts/alertDisplay.ts';
+	import { causeLabel, effectLabel } from '#lib/features/alerts/gtfsAlertLabels.ts';
 	import { StateNotice } from '@yesid/ui/feedback';
 	import type { MapSelectionDetailCopy } from './mapSelectionDetail.copy';
 	import '#lib/components/surface/alert-item.css';

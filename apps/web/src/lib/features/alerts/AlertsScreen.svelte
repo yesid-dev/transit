@@ -38,7 +38,7 @@
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
 	import { feedState, type CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
-	import type { DateWindow } from '#lib/v1/history/window.ts';
+	import type { DateWindow } from '#lib/record/window.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
 	import AboutLiveFigures from '../record/AboutLiveFigures.svelte';
 	import RecordActionGroup from '../record/RecordActionGroup.svelte';

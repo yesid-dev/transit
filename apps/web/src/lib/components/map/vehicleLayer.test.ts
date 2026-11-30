@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FilterState } from '#lib/filters/index.ts';
-import { STATUS_CODES, LiveVehicleSchema, type StatusCode } from '#lib/v1/schemas/index.ts';
+import { STATUS_CODES, LiveVehicleSchema, type StatusCode } from '#lib/schemas/index.ts';
 import type { VehicleSilenceContext } from './vehicleLayer';
 import { toVehicleFeatures } from './vehicleLayer';
 import {

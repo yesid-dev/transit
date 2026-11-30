@@ -7,7 +7,7 @@ const harness = vi.hoisted(() => ({
 	getScheduleEdition: vi.fn(),
 }));
 
-vi.mock('#lib/v1/boot.ts', () => ({
+vi.mock('#lib/live/boot.ts', () => ({
 	bootProvider: (...args: unknown[]) => harness.bootProvider(...args),
 }));
 

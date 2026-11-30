@@ -4,8 +4,8 @@ import { clock } from '@yesid/ui/state';
 import { pageDataFetch } from '#lib/site/pageDataFetch.ts';
 import { configureTransitUi } from '#lib/ui/configure.ts';
 import { dataRefresh } from '#lib/stores/index.ts';
-import { preciseServerClock } from '#lib/v1/preciseClock.ts';
-import { configureV1Runtime } from '#lib/v1/runtime.ts';
+import { preciseServerClock } from '#lib/live/preciseClock.ts';
+import { configureV1Runtime } from '#lib/live/runtime.ts';
 
 export const init: ClientInit = () => {
 	window.fetch = pageDataFetch(window.fetch.bind(window), window.location.origin);

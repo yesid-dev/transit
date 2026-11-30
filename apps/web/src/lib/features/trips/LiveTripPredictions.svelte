@@ -5,7 +5,7 @@
 	import TripPredictionTable from './TripPredictionTable.svelte';
 	import RecordCard from '#lib/features/record/RecordCard.svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import type { TripsFile } from '#lib/v1/schemas/index.ts';
+	import type { TripsFile } from '#lib/schemas/index.ts';
 	import type { AbsenceReasonKey } from '#lib/site/absence.ts';
 
 	let {

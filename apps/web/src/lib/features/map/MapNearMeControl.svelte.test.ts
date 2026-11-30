@@ -6,7 +6,7 @@ import MapNearMeControl from './MapNearMeControl.svelte';
 import MapNearbyStops from './MapNearbyStops.svelte';
 import { copy } from './map.copy';
 
-vi.mock('#lib/v1/boot', () => ({ getV1Context: () => ({ manifest: { provider: 'stm' } }) }));
+vi.mock('#lib/live/boot.ts', () => ({ getV1Context: () => ({ manifest: { provider: 'stm' } }) }));
 
 afterEach(() => {
 	vi.useRealTimers();

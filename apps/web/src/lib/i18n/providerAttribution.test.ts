@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { PublicCitySchema } from '#lib/v1/schemas/providers.ts';
+import { PublicCitySchema } from '#lib/schemas/providers.ts';
 import {
 	datedProviderAttribution,
 	providerAttribution,

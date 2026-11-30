@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FilterState } from '#lib/filters/index.ts';
 import { emptyFilterState } from '#lib/filters/index.ts';
-import type { Vehicle, VehiclesFile } from '#lib/v1/schemas/index.ts';
+import type { Vehicle, VehiclesFile } from '#lib/schemas/index.ts';
 import { buildMapReportView, mapReportFilterTokens, type MapReportInput } from './mapReports';
 import type { MapReportCamera } from './mapReportCamera';
 

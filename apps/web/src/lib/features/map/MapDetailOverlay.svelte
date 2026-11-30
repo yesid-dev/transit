@@ -7,8 +7,8 @@
 	import { foldSearchText } from '#lib/search/normalize.ts';
 	import { lineIsScheduleOnly } from '#lib/site/providerCapabilities.ts';
 	import { lineLabel } from '#lib/site/transitDisplay.ts';
-	import type { RouteIndexEntry } from '#lib/v1/index.ts';
-	import type { PublicCity } from '#lib/v1/schemas/providers.ts';
+	import type { RouteIndexEntry } from '#lib/schemas/index.ts';
+	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import type { LiveTripOption } from './mapReportState.svelte';
 	import { MAP_SELECTION_DETAIL_COPY } from './mapSelectionDetail.copy';
 	import { detailStopName } from './mapSelectionDetail.logic';

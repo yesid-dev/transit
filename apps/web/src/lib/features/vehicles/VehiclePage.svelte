@@ -15,8 +15,8 @@
 	import VehicleDetailRecord from './VehicleDetailRecord.svelte';
 	import type { loadVehiclePage } from '#lib/server/vehicleRecord.ts';
 	import { frameHref } from '#lib/site/frameState.ts';
-	import type { Manifest } from '#lib/v1/schemas/index.ts';
-	import type { PublicCity } from '#lib/v1/schemas/providers.ts';
+	import type { Manifest } from '#lib/schemas/index.ts';
+	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import VehicleLive from './VehicleLive.svelte';
 	import { vehicleHref } from './vehicleLinks.ts';
 	import { notTracked, vehicleLines } from './vehicleText.ts';

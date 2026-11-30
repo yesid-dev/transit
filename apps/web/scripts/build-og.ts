@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readProviderFile } from './provider-file';
-import { PublicProviderSchema } from '../src/lib/v1/schemas/providers';
+import { PublicProviderSchema } from '../src/lib/schemas/providers';
 
 const OUT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../static/og');
 

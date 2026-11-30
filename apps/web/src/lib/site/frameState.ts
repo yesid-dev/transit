@@ -1,6 +1,6 @@
 import { providerLocalDateKey } from '#lib/utils/serviceDate.ts';
-import type { PublicCity } from '#lib/v1/schemas/providers.ts';
-import type { DateWindow } from '#lib/v1/history/window.ts';
+import type { PublicCity } from '#lib/schemas/providers.ts';
+import type { DateWindow } from '#lib/record/window.ts';
 
 export const RECORD_START = '2026-10-13';
 export const MAX_RECORD_DAYS = 400;

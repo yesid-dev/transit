@@ -1,5 +1,5 @@
-import { stampCopy } from '../src/lib/v1/stamp.copy.ts';
-import { closedTrendPoints, trendClosedThrough } from '../src/lib/v1/closedWindow.ts';
+import { stampCopy } from '../src/lib/live/stamp.copy.ts';
+import { closedTrendPoints, trendClosedThrough } from '../src/lib/record/closedWindow.ts';
 import rich from './__fixtures__/b9/rich.json' with { type: 'json' };
 import sparse from './__fixtures__/b9/sparse.json' with { type: 'json' };
 

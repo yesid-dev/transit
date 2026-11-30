@@ -9,7 +9,7 @@
 		recordAlertCards,
 	} from '#lib/features/alerts/alertCards.ts';
 	import NoticeRows from '#lib/features/alerts/NoticeRows.svelte';
-	import type { PublicCity } from '#lib/v1/schemas/providers.ts';
+	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import { chartState } from '#lib/features/record/charts/recordCharts.ts';
 	import RecordSeriesChart from '#lib/features/record/RecordSeriesChart.svelte';
 	import { skeletonBlockSize } from '#lib/features/record/recordWaiting.ts';

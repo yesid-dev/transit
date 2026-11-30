@@ -20,7 +20,7 @@
 	import type { EngineResult, MethodEntry } from '#lib/server/engine.ts';
 	import { frameHref } from '#lib/site/frameState.ts';
 	import { longDate, pageCitation, registryUnitText, versionNumber } from '#lib/site/presenter.ts';
-	import type { DateWindow } from '#lib/v1/history/window.ts';
+	import type { DateWindow } from '#lib/record/window.ts';
 	import CiteBlock from './CiteBlock.svelte';
 	import MethodCard from './MethodCard.svelte';
 	import RecordActionGroup from './RecordActionGroup.svelte';

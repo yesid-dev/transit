@@ -34,14 +34,17 @@
 	import { notReporting } from '#lib/components/map/vehicleProjection.ts';
 	import { routeFor } from '#lib/nav/index.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
-	import { liveReader } from '#lib/v1/adapter/index.ts';
-	import { OCCUPANCY_LABELS } from '#lib/v1/enumLabels.ts';
-	import { createLiveStore } from '#lib/v1/live/store.svelte.ts';
-	import { getScheduleShapes, withScheduleShapes } from '#lib/v1/repositories/scheduleShapes.ts';
-	import { getRoute, getStopsIndexSlim } from '#lib/v1/repositories/static.ts';
-	import { getV1Runtime } from '#lib/v1/runtime.ts';
-	import type { Manifest, RouteFile, Vehicle } from '#lib/v1/schemas/index.ts';
-	import type { SlimStopsIndex } from '#lib/v1/repositories/stopsSlim.ts';
+	import { liveReader } from '#lib/live/adapter/index.ts';
+	import { OCCUPANCY_LABELS } from '#lib/providers/enumLabels.ts';
+	import { createLiveStore } from '#lib/live/store.svelte.ts';
+	import {
+		getScheduleShapes,
+		withScheduleShapes,
+	} from '#lib/providers/repositories/scheduleShapes.ts';
+	import { getRoute, getStopsIndexSlim } from '#lib/providers/repositories/static.ts';
+	import { getV1Runtime } from '#lib/live/runtime.ts';
+	import type { Manifest, RouteFile, Vehicle } from '#lib/schemas/index.ts';
+	import type { SlimStopsIndex } from '#lib/providers/repositories/stopsSlim.ts';
 	import { vehicleHref } from './vehicleLinks.ts';
 	import { vehicleHeadline, vehicleStatus } from './vehicleText.ts';
 

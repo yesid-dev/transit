@@ -1,9 +1,9 @@
-import { liveReader } from '#lib/v1/adapter/index.ts';
+import { liveReader } from '#lib/live/adapter/index.ts';
 import { captureAlertOf, liveNoticeCount } from '../alerts/alertCards.ts';
-import { providerOf } from '#lib/v1/adapter/r2.core.ts';
-import { DEFAULT_LIVE_TTL_S } from '#lib/v1/freshness.ts';
-import { livePollDelayMs } from '#lib/v1/live/polling.ts';
-import type { LiveReadContext, LiveReader } from '#lib/v1/live/store.svelte.ts';
+import { providerOf } from '#lib/live/adapter/liveTransport.core.ts';
+import { DEFAULT_LIVE_TTL_S } from '#lib/live/freshness.ts';
+import { livePollDelayMs } from '#lib/live/polling.ts';
+import type { LiveReadContext, LiveReader } from '#lib/live/store.svelte.ts';
 import { liveSummarySchema, type LateLine, type LiveSummary } from './liveSummary.ts';
 import { lateLines } from './overviewRecord.ts';
 

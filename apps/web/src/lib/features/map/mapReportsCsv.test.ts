@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { csvDataText, csvText } from '../../../tests/csv.ts';
 import { emptyFilterState } from '#lib/filters/index.ts';
-import type { Vehicle, VehiclesFile } from '#lib/v1/schemas/index.ts';
+import type { Vehicle, VehiclesFile } from '#lib/schemas/index.ts';
 import { buildMapReportView, mapReportFilterTokens } from './mapReports';
 import { MAP_REPORT_CSV_COLUMNS, mapReportsCsv } from './mapReportsCsv';
 import type { MapReportCamera } from './mapReportCamera';

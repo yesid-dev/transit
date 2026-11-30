@@ -1,9 +1,9 @@
-import type { NameSeparators } from '#lib/v1/schemas/providers.ts';
+import type { NameSeparators } from '#lib/schemas/providers.ts';
 import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 import { notReporting } from './vehicleMotion';
 import type { clock } from '@yesid/ui/state';
 import { intl, type Locale } from '#lib/i18n/copy.ts';
-import type { LiveIndex } from '#lib/v1/live/index.ts';
+import type { LiveIndex } from '#lib/live/index.ts';
 import { choose, lowCoverageLabel } from '#lib/features/record/recordText.ts';
 import { mapRecordDuration, mapRecordReading, searchCount } from '#lib/site/presenter.ts';
 import { recordLayerLabels, type RecordLayerKey } from './map.copy';
@@ -14,8 +14,8 @@ import type {
 	RouteFile,
 	RouteIndexEntry,
 	StatusCode,
-} from '#lib/v1/schemas/index.ts';
-import type { SlimStopEntry } from '#lib/v1/index.ts';
+} from '#lib/schemas/index.ts';
+import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
 
 import { routeDirectionVariants } from '#lib/components/map/index.ts';
 import type { AbsenceReasonKey } from '#lib/site/absence.ts';

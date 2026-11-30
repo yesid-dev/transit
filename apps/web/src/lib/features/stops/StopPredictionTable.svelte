@@ -13,7 +13,7 @@
 		liveStatusWords,
 	} from '#lib/site/presenter.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
-	import { classifyDelay } from '#lib/v1/live/statusBands.ts';
+	import { classifyDelay } from '#lib/live/statusBands.ts';
 	import { choose } from '../record/recordText.ts';
 	import { riderToward, type StopPrediction } from './stopLiveReadings.ts';
 	import type { LinePattern } from '#lib/site/linePatterns.ts';

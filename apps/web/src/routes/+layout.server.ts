@@ -2,7 +2,7 @@ import type { LayoutServerLoad } from './$types';
 import { waitUntil } from 'cloudflare:workers';
 import { redirect } from '@sveltejs/kit';
 import { DEFAULT_LOCALE, type Locale } from '#lib/i18n/index.ts';
-import { bootProvider } from '#lib/v1/boot.ts';
+import { bootProvider } from '#lib/live/boot.ts';
 import { captureContext } from '#lib/live/captureContext.ts';
 import { getRecordDataHealth } from '#lib/server/engine.ts';
 import { frameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';

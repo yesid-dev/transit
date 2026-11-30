@@ -8,7 +8,7 @@ const harness = vi.hoisted(() => ({
 
 vi.mock('#lib/server/engine.ts', () => ({ getRecordAnswer: harness.getRecordAnswer }));
 
-vi.mock('#lib/v1/repositories/static.ts', () => ({
+vi.mock('#lib/providers/repositories/static.ts', () => ({
 	getRoute: (...args: unknown[]) => harness.getRoute(...args),
 }));
 

@@ -2,7 +2,7 @@ import { render, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { expect, it, vi } from 'vitest';
 import { searchHitHref, searchTransit, type SearchSources } from '#lib/search/transitSearch.ts';
-import type { Vehicle } from '#lib/v1/schemas/index.ts';
+import type { Vehicle } from '#lib/schemas/index.ts';
 import SearchResultsList from './SearchResultsList.svelte';
 
 const routes = [

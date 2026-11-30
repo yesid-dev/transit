@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { liveAbsenceReason, describeAbsence, absenceSentence } from './absence';
-import type { FeedHealthState } from '#lib/v1/live/store.svelte.ts';
+import type { FeedHealthState } from '#lib/live/store.svelte.ts';
 const fields = [
 	'position',
 	'vehicle-delay',

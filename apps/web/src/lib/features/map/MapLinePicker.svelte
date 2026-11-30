@@ -3,7 +3,7 @@
 	import { intl, type Locale } from '#lib/i18n/index.ts';
 	import { foldSearchText } from '#lib/search/normalize.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
-	import type { RouteIndexEntry } from '#lib/v1/schemas/routes_index.ts';
+	import type { RouteIndexEntry } from '#lib/schemas/routes_index.ts';
 
 	let {
 		routes,

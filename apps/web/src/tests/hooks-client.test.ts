@@ -13,9 +13,9 @@ vi.mock('@yesid/ui/state', async (importOriginal) => ({
 	clock: mocks.clock,
 }));
 vi.mock('#lib/stores/index.ts', () => ({ dataRefresh: mocks.refresh }));
-vi.mock('#lib/v1/runtime.ts', () => ({ configureV1Runtime: mocks.configureRuntime }));
+vi.mock('#lib/live/runtime.ts', () => ({ configureV1Runtime: mocks.configureRuntime }));
 vi.mock('#lib/ui/configure.ts', () => ({ configureTransitUi: mocks.configureUi }));
-vi.mock('#lib/v1/preciseClock.ts', () => ({ preciseServerClock: mocks.preciseClock }));
+vi.mock('#lib/live/preciseClock.ts', () => ({ preciseServerClock: mocks.preciseClock }));
 
 import { init } from '../hooks.client';
 

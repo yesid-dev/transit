@@ -1,5 +1,5 @@
 import { MAX_RECORD_DAYS, RECORD_START, type FrameClock } from '#lib/site/frameState.ts';
-import { addIsoDays } from '#lib/v1/history/selection.ts';
+import { addIsoDays } from '#lib/record/selection.ts';
 import { getCachedVehicleIndex, getRecordAnswer, type EnginePeriod } from './engine.ts';
 import { withinBootBudget } from './timetable.ts';
 import {

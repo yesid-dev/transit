@@ -3,7 +3,7 @@ import { Duplex } from 'node:stream';
 import { constants, createGzip } from 'node:zlib';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { pathLocale } from '#lib/i18n/index.ts';
-import { readRequestLocation } from '#lib/v1/requestLocation.ts';
+import { readRequestLocation } from '#lib/providers/requestLocation.ts';
 import { canIndexSite, readPublicSiteConfig } from '#lib/site/config.ts';
 import { lineFrameView } from '#lib/site/lineFrame.ts';
 import { networkRecordView } from '#lib/site/networkFrame.ts';

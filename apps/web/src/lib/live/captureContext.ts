@@ -1,9 +1,9 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
-import type { V1Context } from '#lib/v1/boot.ts';
-import { OCCUPANCY_LABELS, SEVERITY_LABELS, STATUS_LABELS } from '#lib/v1/enumLabels.ts';
-import { ManifestSchema } from '#lib/v1/schemas/manifest.ts';
-import type { PublicCity } from '#lib/v1/schemas/providers.ts';
+import type { V1Context } from '#lib/live/boot.ts';
+import { OCCUPANCY_LABELS, SEVERITY_LABELS, STATUS_LABELS } from '#lib/providers/enumLabels.ts';
+import { ManifestSchema } from '#lib/schemas/manifest.ts';
+import type { PublicCity } from '#lib/schemas/providers.ts';
 
 export function captureContext(
 	provider: PublicCity,

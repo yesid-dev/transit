@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { Surface } from '@yesid/ui/layout';
-	import { providerHasAlerts } from '#lib/v1/providers.ts';
+	import { providerHasAlerts } from '#lib/providers/providers.ts';
 	import Overview from '#lib/features/home/Overview.svelte';
 	import { overviewCopy } from '#lib/features/home/overviewRecord.copy.ts';
 	import ScreenTitle from '#lib/features/record/ScreenTitle.svelte';

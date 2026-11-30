@@ -2,8 +2,8 @@ import { cleanup, fireEvent, render, within } from '@testing-library/svelte';
 import { createRawSnippet, settled, tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { KitNavigationSimulator } from '#lib/features/map/__fixtures__/KitNavigationSimulator.ts';
-import type { V1Context } from '#lib/v1/boot.ts';
-import type { IsoUtc } from '#lib/v1/schemas/index.ts';
+import type { V1Context } from '#lib/live/boot.ts';
+import type { IsoUtc } from '#lib/schemas/index.ts';
 import type { SearchList } from '#lib/search/transitSearch.ts';
 import { navPillCopy } from '#lib/i18n/messages.ts';
 import { NAV_GROUPS } from '#lib/content/nav.ts';
@@ -155,18 +155,18 @@ vi.mock('#lib/site/config.ts', async (importOriginal) => ({
 vi.mock('#lib/site/errorPage.ts', () => ({
 	errorDocumentHead: () => ({ title: 'Error', description: 'Error' }),
 }));
-vi.mock('#lib/v1/boot.ts', async (importOriginal) => ({
-	...(await importOriginal<typeof import('#lib/v1/boot.ts')>()),
+vi.mock('#lib/live/boot.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/live/boot.ts')>()),
 	bootV1: vi.fn(),
 }));
-vi.mock('#lib/v1/repositories/static.ts', () => ({
+vi.mock('#lib/providers/repositories/static.ts', () => ({
 	getRoute: vi.fn(),
 	getRoutesIndex: vi.fn(),
 	getStop: vi.fn(),
 	getStopsIndex: vi.fn(),
 	getStopsIndexSlim: vi.fn(),
 }));
-vi.mock('#lib/v1/resource.svelte.ts', () => ({
+vi.mock('#lib/live/resource.svelte.ts', () => ({
 	createResource: () => ({ data: null, error: null, loading: false, settled: false }),
 }));
 vi.mock('#lib/stores/index.ts', () => ({

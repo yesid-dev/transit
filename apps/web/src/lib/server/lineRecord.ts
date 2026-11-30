@@ -1,6 +1,6 @@
 import type { FrameCuts } from '#lib/site/frameState.ts';
 import { getRecordAnswer, type EnginePeriod } from './engine.ts';
-import type { DateWindow } from '#lib/v1/history/window.ts';
+import type { DateWindow } from '#lib/record/window.ts';
 import {
 	lineDirectionalFrequency,
 	lineRecordQueries,

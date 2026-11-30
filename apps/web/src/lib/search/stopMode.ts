@@ -1,4 +1,4 @@
-import type { StopIndexEntry } from '#lib/v1/schemas/stops_index.ts';
+import type { StopIndexEntry } from '#lib/schemas/stops_index.ts';
 import { foldSearchText } from './normalize';
 
 const MODE_TAGS = {

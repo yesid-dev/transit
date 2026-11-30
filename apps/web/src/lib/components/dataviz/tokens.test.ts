@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STATUS_CODES } from '#lib/v1/schemas/types.ts';
+import { STATUS_CODES } from '#lib/schemas/types.ts';
 import { STATUS_GLYPH } from './tokens';
 
 describe('STATUS_GLYPH', () => {

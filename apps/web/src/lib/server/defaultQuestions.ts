@@ -12,7 +12,7 @@ import {
 	recordAnswerPeriod,
 } from '#lib/site/frameState.ts';
 import { lineIsScheduleOnly, providerHasAlerts } from '#lib/site/providerCapabilities.ts';
-import type { DateWindow } from '#lib/v1/history/window.ts';
+import type { DateWindow } from '#lib/record/window.ts';
 import {
 	dataHealthQuestion,
 	finderQuestion,

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { type MapFitPadding } from '#lib/components/map/viewport.ts';
 import providerFixtures from '../../../../e2e/providers.json';
-import { RouteFileSchema } from '#lib/v1/schemas/route.ts';
+import { RouteFileSchema } from '#lib/schemas/route.ts';
 import { focusCoordinate, fitRouteBounds } from './mapCamera';
 import { mapCameraFraming } from './mapCameraFraming';
 import { createMapCamera, initialCamera, type CameraMap, type CameraInputs } from './mapCamera';

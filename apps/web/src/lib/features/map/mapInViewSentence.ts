@@ -1,5 +1,5 @@
 import { intl, type Locale } from '#lib/i18n/index.ts';
-import type { StatusCode } from '#lib/v1/schemas/index.ts';
+import type { StatusCode } from '#lib/schemas/index.ts';
 
 /** "vehicles in view now: 10 early, 157 on time"; a status nobody has is left out. */
 export function inViewSentence(

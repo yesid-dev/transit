@@ -5,8 +5,8 @@
 	import { Skeleton } from '@yesid/ui/skeleton';
 	import RecordSkeleton from '../record/RecordSkeleton.svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import type { Manifest } from '#lib/v1/schemas/index.ts';
-	import { createLiveStore, type LiveFamilyState } from '#lib/v1/live/store.svelte.ts';
+	import type { Manifest } from '#lib/schemas/index.ts';
+	import { createLiveStore, type LiveFamilyState } from '#lib/live/store.svelte.ts';
 	import {
 		alertsNotPublished,
 		countedUnit,

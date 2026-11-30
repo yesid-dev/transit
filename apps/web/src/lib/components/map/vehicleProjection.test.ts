@@ -9,7 +9,7 @@ import {
 	projectionHorizon,
 	notReporting,
 } from './vehicleProjection';
-import { LiveVehicleSchema } from '#lib/v1/schemas/index.ts';
+import { LiveVehicleSchema } from '#lib/schemas/index.ts';
 import { cumulativeLengths, projectToPolyline, type Coord } from './polyline';
 
 const W = [-73.7, 45.5] as Coord;

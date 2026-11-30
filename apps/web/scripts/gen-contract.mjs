@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'nod
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const schemaDir = resolve(dirname(fileURLToPath(import.meta.url)), '../src/lib/v1/schemas');
+const schemaDir = resolve(dirname(fileURLToPath(import.meta.url)), '../src/lib/schemas');
 const keywords = new Set([
 	'$defs',
 	'$ref',

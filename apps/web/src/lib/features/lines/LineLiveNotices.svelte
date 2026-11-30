@@ -12,7 +12,7 @@
 		noticesForLines,
 		officialAlertsLabel,
 	} from '#lib/site/presenter.ts';
-	import type { PublicCity } from '#lib/v1/schemas/providers.ts';
+	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import { groupAlertCards, liveAlertCards, type NoticeCard } from '../alerts/alertCards.ts';
 	import NoticeRows from '../alerts/NoticeRows.svelte';

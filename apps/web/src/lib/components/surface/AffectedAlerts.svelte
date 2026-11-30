@@ -1,11 +1,15 @@
 <script lang="ts">
 	import '#lib/components/surface/alert-item.css';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import type { Alert, SeverityCode } from '#lib/v1/schemas/index.ts';
+	import type { Alert, SeverityCode } from '#lib/schemas/index.ts';
 	import { dateAndClock } from '#lib/site/presenter.ts';
 	import { SectionLabel } from '@yesid/ui/brand';
-	import { causeLabel, effectLabel } from '#lib/v1/gtfsAlertLabels.ts';
-	import { alertDisplayText, alertDisplayUrl, alertLanguageNotice } from '#lib/v1/alertDisplay.ts';
+	import { causeLabel, effectLabel } from '#lib/features/alerts/gtfsAlertLabels.ts';
+	import {
+		alertDisplayText,
+		alertDisplayUrl,
+		alertLanguageNotice,
+	} from '#lib/features/alerts/alertDisplay.ts';
 
 	export interface AffectedAlertsCopy {
 		readonly heading: string;

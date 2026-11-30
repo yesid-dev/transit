@@ -1,4 +1,4 @@
-import type { DateWindow } from '#lib/v1/history/window.ts';
+import type { DateWindow } from '#lib/record/window.ts';
 
 export function alertDetailsAllowed({ from, to }: DateWindow): boolean {
 	const elapsed = Date.parse(to) - Date.parse(from);

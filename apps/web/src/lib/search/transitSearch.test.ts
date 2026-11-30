@@ -8,8 +8,8 @@ import {
 	type SearchList,
 	type SearchSources,
 } from './transitSearch';
-import type { Vehicle } from '#lib/v1/schemas/index.ts';
-import type { StopIndexEntry } from '#lib/v1/schemas/index.ts';
+import type { Vehicle } from '#lib/schemas/index.ts';
+import type { StopIndexEntry } from '#lib/schemas/index.ts';
 const vehicle = (id: string): Vehicle => ({
 	id,
 	lat: 0,

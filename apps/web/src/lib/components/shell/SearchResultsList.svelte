@@ -17,7 +17,7 @@
 	} from '#lib/search/transitSearch.ts';
 	import { searchCount } from '#lib/site/presenter.ts';
 	import { trackEvent } from '#lib/site/analytics.ts';
-	import type { LivePresentation } from '#lib/v1/live/livePresentation.ts';
+	import type { LivePresentation } from '#lib/live/livePresentation.ts';
 	import { headerSearchCopy, searchListNotice } from './headerSearch.copy.ts';
 
 	interface Props {

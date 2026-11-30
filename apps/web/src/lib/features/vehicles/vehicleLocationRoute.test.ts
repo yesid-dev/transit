@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { RouteDirection, RouteFile } from '#lib/v1/schemas/index.ts';
+import type { RouteDirection, RouteFile } from '#lib/schemas/index.ts';
 import { vehicleLocationRoute } from './vehicleLocationRoute.ts';
 
 const east: RouteDirection = {

@@ -4,8 +4,9 @@
 	import type { WithDistance } from '#lib/components/map/index.ts';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { lineLabel } from '#lib/site/transitDisplay.ts';
-	import type { RouteIndexEntry, SlimStopEntry } from '#lib/v1/index.ts';
-	import type { livePresentation } from '#lib/v1/live/livePresentation.ts';
+	import type { RouteIndexEntry } from '#lib/schemas/index.ts';
+	import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
+	import type { livePresentation } from '#lib/live/livePresentation.ts';
 	import type { mapCopy } from './map.copy';
 	import MapFeedStallBanner from './MapFeedStallBanner.svelte';
 	import MapInView from './MapInView.svelte';

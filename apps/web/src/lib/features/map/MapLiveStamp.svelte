@@ -6,8 +6,8 @@
 	import { createChartDatumPopover } from '#lib/components/dataviz/chart/useChartDatumPopover.svelte.ts';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { tickingLiveStamp } from '#lib/site/presenter.ts';
-	import type { livePresentation } from '#lib/v1/live/livePresentation.ts';
-	import { liveStamp, stampText } from '#lib/v1/stamp.ts';
+	import type { livePresentation } from '#lib/live/livePresentation.ts';
+	import { liveStamp, stampText } from '#lib/live/stamp.ts';
 
 	interface Props {
 		stamp: ReturnType<typeof livePresentation>['stamp'];

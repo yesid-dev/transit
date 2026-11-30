@@ -1,5 +1,5 @@
 import { alertDetailsAllowed } from '#lib/features/alerts/alertDetailsAllowed.ts';
-import type { DateWindow } from '#lib/v1/history/window.ts';
+import type { DateWindow } from '#lib/record/window.ts';
 import type { RecordQuery } from './engineQuestion.ts';
 
 const record = {

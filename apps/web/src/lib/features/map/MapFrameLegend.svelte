@@ -6,10 +6,10 @@
 	import { MapLegend, type MapLegendItem, type MapLegendProps } from '@yesid/ui/map';
 	import { statusVar } from '#lib/components/dataviz/tokens.ts';
 	import { mapOccupancyColour } from '#lib/components/map/vehicleSprites.ts';
-	import { OCCUPANCY_CODES } from '#lib/v1/schemas/types.ts';
-	import { OCCUPANCY_LABELS } from '#lib/v1/enumLabels.ts';
+	import { OCCUPANCY_CODES } from '#lib/schemas/types.ts';
+	import { OCCUPANCY_LABELS } from '#lib/providers/enumLabels.ts';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import { ON_TIME_LIMITS_S } from '#lib/v1/live/statusBands.ts';
+	import { ON_TIME_LIMITS_S } from '#lib/live/statusBands.ts';
 	import { mapLegend, recordLayerTitle, type LegendColourBy, type LegendMark } from './mapLegend';
 	import { copy } from './map.copy';
 	import { recordColours, recordUnmeasuredLine, type RecordMapLayer } from './recordMap';

@@ -128,7 +128,7 @@ test('Transit generated schemas and proxy changes select web tests', () => {
 	const packages = ['apps/web', 'apps/data-proxy'].map(path => ({
 		path, ...JSON.parse(readFileSync(new URL(`../${path}/package.json`, import.meta.url), 'utf8')),
 	}));
-	for (const path of ['apps/web/src/lib/v1/schemas/json/providers.schema.json', 'apps/web/scripts/gen-contract.mjs']) {
+	for (const path of ['apps/web/src/lib/schemas/json/providers.schema.json', 'apps/web/scripts/gen-contract.mjs']) {
 		const selected = selectUnits([path], packages, false, config.generatedInputs, config.consumerInputs);
 		assert.equal(selected.find(pkg => pkg.path === 'apps/web')?.fullTest, true, path);
 	}

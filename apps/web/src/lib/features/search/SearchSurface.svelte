@@ -10,8 +10,8 @@
 	import { Card } from '@yesid/ui/card';
 	import { Tabs, TabsContent, TabsList, TabsTrigger } from '@yesid/ui/tabs';
 	import { getLocale, getLocalizeHref } from '#lib/i18n/index.ts';
-	import { createResource } from '#lib/v1/resource.svelte.ts';
-	import { providerHasAlerts } from '#lib/v1/providers.ts';
+	import { createResource } from '#lib/live/resource.svelte.ts';
+	import { providerHasAlerts } from '#lib/providers/providers.ts';
 	import ScreenTitle from '#lib/features/record/ScreenTitle.svelte';
 	import SearchResultsList from '#lib/components/shell/SearchResultsList.svelte';
 	import { headerSearchCopy } from '#lib/components/shell/headerSearch.copy.ts';

@@ -12,10 +12,10 @@ import {
 	recordRatio,
 	serviceWeekday,
 } from '#lib/site/presenter.ts';
-import { addIsoDays } from '#lib/v1/history/selection.ts';
+import { addIsoDays } from '#lib/record/selection.ts';
 import { recordState } from '#lib/features/record/recordStates.ts';
-import type { Vehicle } from '#lib/v1/schemas/index.ts';
-import { STATUS_LABELS } from '#lib/v1/enumLabels.ts';
+import type { Vehicle } from '#lib/schemas/index.ts';
+import { STATUS_LABELS } from '#lib/providers/enumLabels.ts';
 
 export const notTracked = {
 	en: 'Vehicles are not tracked here. The feed does not provide stable vehicle numbers.',

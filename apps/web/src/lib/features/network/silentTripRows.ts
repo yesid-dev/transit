@@ -6,8 +6,8 @@ import {
 	scheduledClock,
 	towardReading,
 } from '#lib/site/presenter.ts';
-import type { NetworkFile } from '#lib/v1/schemas/network.ts';
-import type { NameSeparators } from '#lib/v1/schemas/providers.ts';
+import type { NetworkFile } from '#lib/schemas/network.ts';
+import type { NameSeparators } from '#lib/schemas/providers.ts';
 
 /**
  * The silent trips of the live network, each with its departure in the reader's clock and its

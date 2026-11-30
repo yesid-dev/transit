@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { providerAttribution } from '#lib/i18n/providerAttribution.ts';
 	import { liveTimingFor } from '#lib/components/map/liveTiming.ts';
-	import { liveReader } from '#lib/v1/adapter/index.ts';
+	import { liveReader } from '#lib/live/adapter/index.ts';
 	import { observedSize } from '#lib/utils/observedSize.ts';
 	import { provideLiveAbsenceContext } from '#lib/site/absence.ts';
 	import { measureMapFocusInset } from './mapFocusInset';
-	import { providerHasAlerts } from '#lib/v1/providers.ts';
+	import { providerHasAlerts } from '#lib/providers/providers.ts';
 	import { hasScheduleOnlyLines, lineIsScheduleOnly } from '#lib/site/providerCapabilities.ts';
 	import { flushSync, getContext, onMount, tick, untrack, type Snippet } from 'svelte';
 	import {
@@ -47,18 +47,18 @@
 	import type { MapStageFailure } from '#lib/components/map/MapStage.svelte';
 	import { getLocale, type Locale } from '#lib/i18n/index.ts';
 	import { clock, desktop, theme } from '@yesid/ui/state';
-	import { getV1Runtime } from '#lib/v1/runtime.ts';
-	import { livePresentation } from '#lib/v1/live/livePresentation.ts';
-	import { LIVE_FAMILIES, createLiveStore } from '#lib/v1/live/store.svelte.ts';
-	import { getV1Context } from '#lib/v1/boot.ts';
-	import { getBasemap } from '#lib/v1/repositories/basemap.ts';
+	import { getV1Runtime } from '#lib/live/runtime.ts';
+	import { livePresentation } from '#lib/live/livePresentation.ts';
+	import { LIVE_FAMILIES, createLiveStore } from '#lib/live/store.svelte.ts';
+	import { getV1Context } from '#lib/live/boot.ts';
+	import { getBasemap } from '#lib/providers/repositories/basemap.ts';
 	import {
 		getRoute,
 		getRoutesIndex,
 		getStop,
 		getStopsIndexSlim,
-	} from '#lib/v1/repositories/static.ts';
-	import type { SlimStopEntry } from '#lib/v1/index.ts';
+	} from '#lib/providers/repositories/static.ts';
+	import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
 	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 	import { nearTargetFromSearchParams } from '#lib/search/mapNear.ts';
 	import { parseMapFocus } from '#lib/search/mapFocus.ts';
@@ -66,7 +66,7 @@
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import { MapStage, type WithDistance } from '#lib/components/map/index.ts';
 	import { createVehicleMotion } from './vehicleMotion';
-	import { getMapRoutes } from '#lib/v1/repositories/scheduleShapes.ts';
+	import { getMapRoutes } from '#lib/providers/repositories/scheduleShapes.ts';
 	import { motionMode } from '#lib/stores/index.ts';
 	import { prefersReducedMotion } from '@yesid/motion/stores/reducedMotion';
 	import MapCameraActions from './MapCameraActions.svelte';
@@ -574,7 +574,7 @@
 		if (!referenceReady) return;
 		const cache = scheduleCache;
 		let active = true;
-		void import('#lib/v1/adapter/r2.static.ts')
+		void import('#lib/live/adapter/liveTransport.static.ts')
 			.then(({ getMapRouteDirections }) =>
 				getMapRouteDirections({ providerId: manifest.provider, cache }),
 			)

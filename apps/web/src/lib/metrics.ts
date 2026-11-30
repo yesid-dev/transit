@@ -1,4 +1,4 @@
-import { serviceComparisonCopy } from '#lib/v1/serviceComparison.ts';
+import { serviceComparisonCopy } from '#lib/providers/serviceComparison.ts';
 import { localizeHref, type Locale } from '#lib/i18n/index.ts';
 
 export type MetricKey =

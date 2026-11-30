@@ -83,7 +83,7 @@
 	import { browser, dev } from '$app/env';
 	import { onMount, tick, untrack } from 'svelte';
 	import { cn } from '#lib/utils/index.ts';
-	import type { BasemapFile } from '#lib/v1/schemas/index.ts';
+	import type { BasemapFile } from '#lib/schemas/index.ts';
 	import { applyBasemapTheme, resolveBasemapStyle, type BasemapTheme } from './basemap';
 	import { constructRecoverableMap } from './maplibreConstructorCleanup';
 	import { type MapFitPadding } from './viewport';

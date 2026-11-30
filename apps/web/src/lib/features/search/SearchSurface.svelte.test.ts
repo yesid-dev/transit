@@ -3,7 +3,7 @@ import { expect, it, vi, beforeEach } from 'vitest';
 import { flushSync } from 'svelte';
 import { SvelteURL } from 'svelte/reactivity';
 
-import type { RouteIndexEntry, StopIndexEntry } from '#lib/v1/schemas/index.ts';
+import type { RouteIndexEntry, StopIndexEntry } from '#lib/schemas/index.ts';
 import SearchSurface from './SearchSurface.svelte';
 
 const ROUTES: RouteIndexEntry[] = [
@@ -59,7 +59,7 @@ vi.mock('$app/navigation', () => ({
 }));
 vi.mock('#lib/site/urlMirror.ts', () => ({ mirrorSearchParams: mirror }));
 
-vi.mock('#lib/v1/resource.svelte.ts', () => ({
+vi.mock('#lib/live/resource.svelte.ts', () => ({
 	createResource: () => ({
 		data: {
 			schedule:

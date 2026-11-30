@@ -1,9 +1,9 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import { lineIsScheduleOnly } from '#lib/site/providerCapabilities.ts';
 import { transitTerms } from '#lib/i18n/transitTerms.copy.ts';
-import { ON_TIME_LIMITS_S } from '#lib/v1/live/statusBands.ts';
-import { OCCUPANCY_CODES, STATUS_CODES } from '#lib/v1/schemas/types.ts';
-import type { OccupancyCode, StatusCode } from '#lib/v1/schemas/index.ts';
+import { ON_TIME_LIMITS_S } from '#lib/live/statusBands.ts';
+import { OCCUPANCY_CODES, STATUS_CODES } from '#lib/schemas/types.ts';
+import type { OccupancyCode, StatusCode } from '#lib/schemas/index.ts';
 import type { RecordMapLayer } from '#lib/site/mapFrame.ts';
 import { copy, recordLayerTitles, type MapCopy } from './map.copy';
 import { mapStatusLabel } from './mapStatusLabels';

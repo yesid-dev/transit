@@ -1,4 +1,4 @@
-import type { OccupancyCode, StatusCode } from '#lib/v1/schemas/index.ts';
+import type { OccupancyCode, StatusCode } from '#lib/schemas/index.ts';
 import { setMapFocusSearchParams } from '#lib/search/mapFocus.ts';
 import { emptyFilterState } from './state';
 import { toSearchString } from './url';

@@ -1,7 +1,7 @@
 import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 import type { Locale } from '#lib/i18n/index.ts';
-import type { LiveIndex } from '#lib/v1/live/index.ts';
-import type { NameSeparators } from '#lib/v1/schemas/providers.ts';
+import type { LiveIndex } from '#lib/live/index.ts';
+import type { NameSeparators } from '#lib/schemas/providers.ts';
 import { routeDirectionVariants, type RouteDirectionVariant } from '#lib/components/map/index.ts';
 import type {
 	Alert,
@@ -14,7 +14,7 @@ import type {
 	StopIndexEntry,
 	Trip,
 	Vehicle,
-} from '#lib/v1/schemas/index.ts';
+} from '#lib/schemas/index.ts';
 import { formatClock } from '#lib/utils/time.ts';
 import type { AbsenceReasonKey } from '#lib/site/absence.ts';
 

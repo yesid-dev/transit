@@ -4,7 +4,7 @@ import type {
 	LayerSpecification,
 	ExpressionSpecification,
 } from 'maplibre-gl';
-import type { RouteDirection, RouteFile } from '#lib/v1/schemas/index.ts';
+import type { RouteDirection, RouteFile } from '#lib/schemas/index.ts';
 import { routeDirectionVariants, type RouteDirectionVariant } from './routeDirection';
 import { resolveColor } from './vehicleSprites';
 

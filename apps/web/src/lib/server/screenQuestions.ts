@@ -2,7 +2,7 @@ import { alertDetailsAllowed } from '#lib/features/alerts/alertDetailsAllowed.ts
 import { previousPeriod } from '#lib/features/home/periodComparison.ts';
 import type { NetworkMeasure } from '#lib/features/network/networkMeasures.ts';
 import type { RankingSelection } from '#lib/features/rankings/rankingSelection.ts';
-import type { DateWindow } from '#lib/v1/history/window.ts';
+import type { DateWindow } from '#lib/record/window.ts';
 import type { EnginePeriod, RecordQuery } from './engineQuestion.ts';
 
 export const overviewTrendQuery = {

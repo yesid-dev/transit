@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import type { RouteFile, Trip } from '#lib/v1/schemas/index.ts';
-import { isoUtc } from '#lib/v1/schemas/types.ts';
+import type { RouteFile, Trip } from '#lib/schemas/index.ts';
+import { isoUtc } from '#lib/schemas/types.ts';
 import { vehicleDepartureTiming } from './vehicleDeparture.ts';
 
 const instant = Date.parse('2026-11-25T12:38:00Z') / 1000;
