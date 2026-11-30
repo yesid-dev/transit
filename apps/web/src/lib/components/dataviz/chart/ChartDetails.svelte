@@ -7,6 +7,7 @@
 	import type { Snippet } from 'svelte';
 	import ChartTooltip from '../ChartTooltip.svelte';
 	import ChartDatumPopover from './ChartDatumPopover.svelte';
+	import { createTouchTapTracker } from './tapPointer';
 	import {
 		createChartDatumPopover,
 		type ChartDatumPopoverModel,
@@ -28,9 +29,9 @@
 
 	const id = $props.id();
 	const popover = createChartDatumPopover();
+	const tapTracker = createTouchTapTracker();
 	let active = $state(-1);
 	let keyboard = $state(false);
-	let pointerType = '';
 	let xPct = $state(50);
 	let yPct = $state(50);
 	const reading = $derived(readings[active]);
@@ -134,19 +135,27 @@
 	}
 
 	function activate(event: MouseEvent & { currentTarget: HTMLDivElement }) {
-		const source = 'pointerType' in event ? event.pointerType : pointerType;
-		pointerType = '';
-		if (suspended || (source !== 'touch' && source !== 'pen')) return;
+		const { isTouchTap, dismissedKey } = tapTracker.consumeClick(event);
+		if (suspended || !isTouchTap) return;
 		if (
 			event.target instanceof Element &&
 			event.target.closest('a,button,[role=button],input,select,summary')
 		)
 			return;
 		const index = indexOf(event.currentTarget, event.target, event);
-		if (!readings[index]) return;
+		const nextReading = readings[index];
+		if (!nextReading) return;
+		if (
+			dismissedKey === nextReading.key ||
+			(popover.open && popover.model?.key === nextReading.key)
+		) {
+			popover.close(false);
+			return;
+		}
 		const root = event.currentTarget;
+		closeOpenTooltip?.();
 		hide();
-		popover.openFromTrigger(root, readings[index], anchor(root, index));
+		popover.openFromTrigger(root, nextReading, anchor(root, index));
 	}
 </script>
 
@@ -167,12 +176,11 @@
 	data-chart-details={readings.length ? '' : undefined}
 	data-ripple-exempt
 	onpointermove={move}
-	onpointerdown={(event) => {
-		pointerType = event.pointerType;
-	}}
-	onpointercancel={() => {
-		pointerType = '';
-	}}
+	onpointerdown={(event) => tapTracker.notePointerDown(event)}
+	onpointerup={(event) => tapTracker.notePointerUp(event)}
+	onpointercancel={(event) => tapTracker.notePointerCancel(event)}
+	onmousedown={() => tapTracker.noteMouseDown()}
+	onmouseup={() => tapTracker.noteMouseUp()}
 	onpointerleave={() => {
 		if (!keyboard) hide();
 	}}
@@ -183,7 +191,10 @@
 >
 	{@render children()}
 </ChartTooltip>
-<ChartDatumPopover controller={popover} />
+<ChartDatumPopover
+	controller={popover}
+	onOutsideDismiss={(key, event) => tapTracker.noteOutsideDismiss(key, event)}
+/>
 
 <svelte:window
 	onkeydown={(event) => {

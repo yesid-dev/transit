@@ -185,3 +185,107 @@ it('filters measured 2D stops and shaped 2D corridors out when owned by 3D layer
 	]);
 	detach();
 });
+
+it('pins Record Map peek on touch tap, toggles on same feature, and dismisses on empty tap or drag', () => {
+	const handlers = new Map<string, Set<(event: unknown) => void>>();
+	const canvas = Object.assign(new EventTarget(), { style: { cursor: '' } });
+	const layers = new Set<string>(['record-map-stops']);
+	let hitFeature: { properties: { id: string } } | null = { properties: { id: 'MR1' } };
+	const map = {
+		isStyleLoaded: () => true,
+		isSourceLoaded: () => true,
+		getZoom: () => 13,
+		getCanvas: () => canvas,
+		getSource: () => undefined,
+		getLayer: (id: string) => layers.has(id),
+		addSource: vi.fn(),
+		addLayer: vi.fn(),
+		removeSource: vi.fn(),
+		removeLayer: vi.fn(),
+		queryRenderedFeatures: vi.fn(() => (hitFeature ? [hitFeature] : [])),
+		on: (name: string, run: (event: unknown) => void) => {
+			const group = handlers.get(name) ?? new Set();
+			group.add(run);
+			handlers.set(name, group);
+		},
+		off: (name: string, run: (event: unknown) => void) => {
+			handlers.get(name)?.delete(run);
+		},
+	};
+	let hostPinnedId: string | null = null;
+	const onpick = vi.fn();
+	const onhover = vi.fn((hit: { id: string; pinned?: boolean } | null) => {
+		hostPinnedId = hit?.pinned ? hit.id : null;
+	});
+	const features: RecordFeatures = {
+		type: 'FeatureCollection',
+		features: [
+			{
+				type: 'Feature',
+				geometry: { type: 'Point', coordinates: [-73.58, 45.51] },
+				properties: { id: 'MR1', state: 3, step: 2, offset: 0, colour: '#f00' },
+			},
+		],
+	};
+	const detach = attachRecordMap(map as unknown as MapLibreMap, features, onpick, {
+		network: false,
+		waits: false,
+		outline: '#fff',
+		onhover,
+		pinnedId: () => hostPinnedId,
+	});
+	const emit = (name: string, payload?: unknown) => {
+		for (const run of handlers.get(name) ?? []) run(payload);
+	};
+
+	// First touch tap on MR1 opens a pinned peek and notifies onpick.
+	canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch' }));
+	emit('click', { point: { x: 180, y: 320 }, originalEvent: { pointerType: '' } });
+	expect(onpick).toHaveBeenCalledWith('MR1');
+	expect(onhover).toHaveBeenLastCalledWith({
+		id: 'MR1',
+		point: { x: 180, y: 320 },
+		pinned: true,
+	});
+
+	// Re-tapping the same feature toggles the pinned peek closed.
+	canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch' }));
+	emit('click', { point: { x: 180, y: 320 }, originalEvent: { pointerType: '' } });
+	expect(onhover).toHaveBeenLastCalledWith(null);
+
+	// Tapping again opens; external host close (e.g. Close button) lets the next tap re-open immediately.
+	canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch' }));
+	emit('click', { point: { x: 180, y: 320 }, originalEvent: { pointerType: 'touch' } });
+	expect(onhover).toHaveBeenLastCalledWith({
+		id: 'MR1',
+		point: { x: 180, y: 320 },
+		pinned: true,
+	});
+	hostPinnedId = null;
+	canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch' }));
+	emit('click', { point: { x: 180, y: 320 }, originalEvent: { pointerType: 'touch' } });
+	expect(onhover).toHaveBeenLastCalledWith({
+		id: 'MR1',
+		point: { x: 180, y: 320 },
+		pinned: true,
+	});
+
+	// Tapping empty space clears the pinned peek.
+	hitFeature = null;
+	canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch' }));
+	emit('click', { point: { x: 50, y: 50 }, originalEvent: { pointerType: 'touch' } });
+	expect(onhover).toHaveBeenLastCalledWith(null);
+
+	// Re-open, then drag clears the pinned peek.
+	hitFeature = { properties: { id: 'MR1' } };
+	canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch' }));
+	emit('click', { point: { x: 180, y: 320 }, originalEvent: { pointerType: 'touch' } });
+	expect(onhover).toHaveBeenLastCalledWith({
+		id: 'MR1',
+		point: { x: 180, y: 320 },
+		pinned: true,
+	});
+	emit('dragstart');
+	expect(onhover).toHaveBeenLastCalledWith(null);
+	detach();
+});

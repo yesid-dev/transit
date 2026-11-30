@@ -5,6 +5,9 @@
 	import type { SeverityCode } from '#lib/v1/schemas/index.ts';
 	import SeverityBar from './SeverityBar.svelte';
 	import ChartTooltip from './ChartTooltip.svelte';
+	import ChartDatumPopover from './chart/ChartDatumPopover.svelte';
+	import { createChartDatumPopover } from './chart/useChartDatumPopover.svelte';
+	import { createTouchTapTracker } from './chart/tapPointer';
 	import { createChartTooltip, type ChartTooltipRow } from './useChartTooltip.svelte';
 	import type { ChartLegendItem } from './ChartLegend.svelte';
 	import { AbsentValue } from '#lib/components/edge/index.ts';
@@ -113,6 +116,9 @@
 	}
 
 	const tip = createChartTooltip();
+	const popover = createChartDatumPopover();
+	const tapTracker = createTouchTapTracker();
+	let suppressFocusTip = false;
 	const hasTooltip = $derived(tooltip && (tooltipRows?.length ?? 0) > 0);
 	const tipRows = $derived<ChartTooltipRow[]>(
 		(tooltipRows ?? []).map((r) => ({
@@ -124,11 +130,50 @@
 	const focusable = $derived(interactive || hasTooltip);
 
 	function showTip() {
-		if (!hasTooltip) return;
+		if (!hasTooltip || popover.open) return;
 		tip.show({ xPct: 100, yPct: 50, heading: title, rows: tipRows, side: 'left' });
+	}
+	function showMouseTip(event: PointerEvent) {
+		if (event.pointerType !== 'mouse') return;
+		showTip();
+	}
+	function showFocusTip() {
+		if (suppressFocusTip) return;
+		showTip();
 	}
 	function hideTip() {
 		tip.hide();
+	}
+	function handlePointerDown(event: PointerEvent) {
+		suppressFocusTip = event.pointerType === 'touch' || event.pointerType === 'pen';
+		tapTracker.notePointerDown(event);
+	}
+	function handleClick(event: MouseEvent & { currentTarget: HTMLDivElement }) {
+		const { isTouchTap, dismissedKey } = tapTracker.consumeClick(event);
+		suppressFocusTip = false;
+		if (hasTooltip && isTouchTap) {
+			if (
+				event.target instanceof Element &&
+				event.target !== event.currentTarget &&
+				event.target.closest('a,button,input,select,summary')
+			) {
+				return;
+			}
+			const rowKey = `${rank}-${title}`;
+			if (dismissedKey === rowKey || (popover.open && popover.model?.key === rowKey)) {
+				popover.close(false);
+				if (interactive) activate();
+				return;
+			}
+			hideTip();
+			popover.openFromTrigger(
+				event.currentTarget,
+				{ key: rowKey, heading: title, rows: tipRows },
+				event.currentTarget,
+			);
+			return;
+		}
+		if (interactive) activate();
 	}
 </script>
 
@@ -210,13 +255,23 @@
 		)}
 		role={rootRole}
 		tabindex={focusable ? 0 : undefined}
-		onclick={interactive ? activate : undefined}
+		onclick={interactive || hasTooltip ? handleClick : undefined}
 		onkeydown={interactive ? onKeydown : undefined}
-		onpointerenter={hasTooltip ? showTip : undefined}
+		onpointerdown={hasTooltip ? handlePointerDown : undefined}
+		onpointerup={hasTooltip ? (event) => tapTracker.notePointerUp(event) : undefined}
+		onpointercancel={hasTooltip
+			? (event) => {
+					suppressFocusTip = false;
+					tapTracker.notePointerCancel(event);
+				}
+			: undefined}
+		onmousedown={hasTooltip ? () => tapTracker.noteMouseDown() : undefined}
+		onmouseup={hasTooltip ? () => tapTracker.noteMouseUp() : undefined}
+		onpointerenter={hasTooltip ? showMouseTip : undefined}
 		onpointerleave={hasTooltip ? hideTip : undefined}
-		onfocus={hasTooltip ? showTip : undefined}
+		onfocus={hasTooltip ? showFocusTip : undefined}
 		onblur={hasTooltip ? hideTip : undefined}
-		aria-describedby={hasTooltip && tip.open ? tip.id : undefined}
+		aria-describedby={hasTooltip && tip.open && !popover.open ? tip.id : undefined}
 		data-slot="ranked-row"
 		{...restProps}
 	>
@@ -226,7 +281,7 @@
 
 {#if hasTooltip}
 	<ChartTooltip
-		open={tip.open}
+		open={tip.open && !popover.open}
 		xPct={tip.xPct}
 		yPct={tip.yPct}
 		heading={tip.heading}
@@ -236,6 +291,10 @@
 	>
 		{@render rowEl()}
 	</ChartTooltip>
+	<ChartDatumPopover
+		controller={popover}
+		onOutsideDismiss={(key, event) => tapTracker.noteOutsideDismiss(key, event)}
+	/>
 {:else}
 	{@render rowEl()}
 {/if}

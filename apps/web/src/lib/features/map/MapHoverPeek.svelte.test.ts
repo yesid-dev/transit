@@ -119,6 +119,28 @@ describe('MapHoverPeek', () => {
 		expectInert(container);
 	});
 
+	it('renders close and record navigation controls when pinned for touch tap', () => {
+		const ondismiss = vi.fn();
+		const { container, getByRole } = render(MapHoverPeek, {
+			props: {
+				peek: {
+					...recordPeek,
+					action: { href: '/lines/24', label: 'Line Record' },
+				},
+				locale: 'en',
+				pinned: true,
+				ondismiss,
+			},
+		});
+
+		const close = getByRole('button', { name: 'Close' });
+		const link = getByRole('link', { name: 'Line Record' });
+		expect(link).toHaveAttribute('href', '/lines/24');
+		expect(container.querySelector('[data-pinned="true"]')).not.toBeNull();
+		close.click();
+		expect(ondismiss).toHaveBeenCalledOnce();
+	});
+
 	it('sums a vehicle up as the panel header, route tag, status, next stop and one alert line', () => {
 		const { container } = render(MapHoverPeek, {
 			props: { peek: { ...vehicleStale, alerts: [alert] }, locale: 'en' },

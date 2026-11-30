@@ -34,6 +34,9 @@
 	import { recordPeriodNoticeReader } from '#lib/site/recordPeriodNoticeContext.ts';
 	import { liveStamp, stampText } from '#lib/v1/stamp.ts';
 	import RefreshButton from '#lib/components/shell/RefreshButton.svelte';
+	import ChartDatumPopover from '#lib/components/dataviz/chart/ChartDatumPopover.svelte';
+	import { createChartDatumPopover } from '#lib/components/dataviz/chart/useChartDatumPopover.svelte.ts';
+	import { createTouchTapTracker } from '#lib/components/dataviz/chart/tapPointer.ts';
 	import { livePause } from '#lib/live/livePause.ts';
 	import {
 		FrameControlsContentContext,
@@ -371,7 +374,11 @@
 		},
 	);
 	let liveHoverPoint = $state.raw<MapHoverPoint | null>(null);
-	let recordHover = $state.raw<{ peek: RecordHoverPeek; point: MapHoverPoint } | null>(null);
+	let recordHover = $state.raw<{
+		peek: RecordHoverPeek;
+		point: MapHoverPoint;
+		pinned?: boolean;
+	} | null>(null);
 	let peekCardWidth = $state(0);
 	let peekCardHeight = $state(0);
 	const runtime = createMapRuntime({
@@ -851,12 +858,35 @@
 	const selectedVehicleAbsence = $derived(session.vehicleAbsence);
 	const hoverPeek = $derived(session.hoverPeek);
 	const activeHover = $derived.by(() => {
-		if (!wide) return null;
+		if (!wide && (inViewOpen || detailOpen)) return null;
 		if (isRecordLayer) return recordHover;
 		if (hoverPeek && !peekRepeatsDetail(hoverPeek, detailOpen ? session.selected : null)) {
-			return { peek: hoverPeek, point: liveHoverPoint };
+			return { peek: hoverPeek, point: liveHoverPoint, pinned: false };
 		}
 		return null;
+	});
+	$effect(() => {
+		if (!wide && (inViewOpen || detailOpen)) {
+			recordHover = null;
+			session.setHovered(null);
+			liveHoverPoint = null;
+		}
+	});
+	$effect(() => {
+		if (!recordHover?.pinned) return;
+		const dismissOnOutsideTap = (event: PointerEvent) => {
+			const target = event.target;
+			if (!(target instanceof Element)) {
+				recordHover = null;
+				return;
+			}
+			if (target.closest('[data-slot="map-hover-peek"]')) return;
+			const canvas = map?.getCanvas?.();
+			if (canvas && (target === canvas || canvas.contains(target))) return;
+			recordHover = null;
+		};
+		document.addEventListener('pointerdown', dismissOnOutsideTap, true);
+		return () => document.removeEventListener('pointerdown', dismissOnOutsideTap, true);
 	});
 	const hoverPeekPosition = $derived.by(() => {
 		const point = activeHover?.point;
@@ -944,6 +974,32 @@
 		);
 		return liveStampProps.agoLabel(age);
 	});
+	const stampPopover = createChartDatumPopover();
+	const stampTapTracker = createTouchTapTracker();
+
+	function handleWideStampTap(event: MouseEvent & { currentTarget: HTMLSpanElement }): void {
+		if (!wide) return;
+		const { isTouchTap, dismissedKey } = stampTapTracker.consumeClick(event);
+		if (!isTouchTap) return;
+		const text = liveStampLabel || desktopStampText;
+		if (!text) return;
+		if (
+			dismissedKey === 'live-stamp' ||
+			(stampPopover.open && stampPopover.model?.key === 'live-stamp')
+		) {
+			stampPopover.close(false);
+			return;
+		}
+		stampPopover.openFromTrigger(
+			event.currentTarget,
+			{
+				key: 'live-stamp',
+				heading: t.latestReport,
+				rows: [{ label: '', value: text }],
+			},
+			event.currentTarget,
+		);
+	}
 
 	let mapFiltersOpen = $state(false);
 	let reportCamera = $state.raw<MapReportCamera | null>(null);
@@ -1136,8 +1192,19 @@
 		});
 	}
 	function clearDetailOnEscape(event: KeyboardEvent) {
-		if (event.key !== 'Escape' || (!detailOpen && !vehicleMissing) || event.defaultPrevented)
+		if (event.key !== 'Escape' || event.defaultPrevented) return;
+		if (recordHover) {
+			event.preventDefault();
+			recordHover = null;
 			return;
+		}
+		if (session.hovered && !detailOpen) {
+			event.preventDefault();
+			session.setHovered(null);
+			liveHoverPoint = null;
+			return;
+		}
+		if (!detailOpen && !vehicleMissing) return;
 		if (!(event.target instanceof HTMLElement) || !ownsMapFocus(event.target)) return;
 		event.preventDefault();
 		closeDetail();
@@ -1706,6 +1773,8 @@
 {/snippet}
 
 {#snippet liveStampContent()}
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
+	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<span
 		class="inline-flex min-w-0"
 		class:map-stamp-chip-wrap={wide}
@@ -1714,6 +1783,12 @@
 		data-age-seconds={liveTime.ageSeconds ?? undefined}
 		data-stale={presentation.stamp.isStale}
 		title={wide ? desktopStampText : liveStampLabel}
+		onpointerdown={wide ? (event) => stampTapTracker.notePointerDown(event) : undefined}
+		onpointerup={wide ? (event) => stampTapTracker.notePointerUp(event) : undefined}
+		onpointercancel={wide ? (event) => stampTapTracker.notePointerCancel(event) : undefined}
+		onmousedown={wide ? () => stampTapTracker.noteMouseDown() : undefined}
+		onmouseup={wide ? () => stampTapTracker.noteMouseUp() : undefined}
+		onclick={wide ? handleWideStampTap : undefined}
 	>
 		{#if wide}
 			<time
@@ -1732,6 +1807,12 @@
 			</time>
 		{/if}
 	</span>
+	{#if wide}
+		<ChartDatumPopover
+			controller={stampPopover}
+			onOutsideDismiss={(key, event) => stampTapTracker.noteOutsideDismiss(key, event)}
+		/>
+	{/if}
 {/snippet}
 
 {#snippet stamp()}
@@ -1871,6 +1952,7 @@
 					class="map-peek"
 					data-slot="map-hover-peek"
 					data-placed={hoverPeekPosition ? 'cursor' : undefined}
+					data-pinned={activeHover.pinned ? 'true' : undefined}
 					style={hoverPeekPosition
 						? `transform: translate3d(${hoverPeekPosition.x}px, ${hoverPeekPosition.y}px, 0)`
 						: undefined}
@@ -1878,7 +1960,13 @@
 					{@attach observedSize('clientHeight', (value) => (peekCardHeight = value))}
 				>
 					<Card edge="neutral" class="p-3"
-						><MapHoverPeek peek={activeHover.peek} {locale} feedGap={nextStopFeedGap} /></Card
+						><MapHoverPeek
+							peek={activeHover.peek}
+							{locale}
+							feedGap={nextStopFeedGap}
+							pinned={Boolean(activeHover.pinned)}
+							ondismiss={() => (recordHover = null)}
+						/></Card
 					>
 				</div>
 			{/if}
@@ -2167,6 +2255,8 @@
 		oncount={(count) => (recordCount = count)}
 		onapproximate={(shown) => (recordApproximate = shown)}
 		oncap={(count) => (recordCap = count)}
+		pinOnClick={!wide}
+		pinnedId={recordHover?.pinned ? recordHover.peek.id : null}
 		onhover={(hover) => (recordHover = hover)}
 		{reportCamera}
 		{map}
@@ -2191,6 +2281,9 @@
 	/* The desktop rail shows the legend, titled with the same words, right under the choice. */
 	:global([data-frame-controls='desktop']) .record-layer-title {
 		display: none;
+	}
+	:global(.record-layer-choice .segmented-choice-segment) {
+		padding-inline: 0.625rem;
 	}
 	:global(.record-layer-choice[data-segment-count='5'] .segmented-choice-segment:last-child) {
 		grid-column: 1 / -1;
@@ -2391,6 +2484,12 @@
 		inset-block-end: var(--map-north-clearance);
 		max-width: min(20rem, 38%);
 		pointer-events: none;
+	}
+	.map-hero[data-map-wide='false'] .map-peek {
+		max-width: min(20rem, calc(100% - 1.5rem));
+	}
+	.map-peek[data-pinned='true'] {
+		pointer-events: auto;
 	}
 	.map-peek[data-placed='cursor'] {
 		inset-block-start: 0;

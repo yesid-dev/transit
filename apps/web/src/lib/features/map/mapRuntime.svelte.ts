@@ -125,9 +125,28 @@ export function createMapRuntime(options: {
 				installMapInteractions(m, {
 					click: (event) => {
 						const next = pick(m, event);
-						if (next) options.onpick(next);
+						if (next) {
+							options.onpick(next);
+						} else {
+							if (options.selection.setHovered(null)) m.getCanvas().style.cursor = '';
+							options.onhoverpoint?.(null);
+						}
 					},
 					mousemove: (event) => {
+						const original = event.originalEvent as
+							| (Partial<PointerEvent> & {
+									sourceCapabilities?: { firesTouchEvents?: boolean };
+							  })
+							| undefined;
+						if (
+							original?.pointerType === 'touch' ||
+							original?.pointerType === 'pen' ||
+							original?.sourceCapabilities?.firesTouchEvents
+						) {
+							if (options.selection.setHovered(null)) m.getCanvas().style.cursor = '';
+							options.onhoverpoint?.(null);
+							return;
+						}
 						const next = pick(m, event);
 						if (options.selection.setHovered(next)) {
 							m.getCanvas().style.cursor = next ? 'pointer' : '';

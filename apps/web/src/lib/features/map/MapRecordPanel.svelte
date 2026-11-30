@@ -82,7 +82,11 @@
 		onapproximate?: (shown: boolean) => void;
 		/** How many marks a capped overview colours; null when every mark is drawn. */
 		oncap?: (count: number | null) => void;
-		onhover?: (hover: { peek: RecordHoverPeek; point: MapHoverPoint } | null) => void;
+		pinOnClick?: boolean;
+		pinnedId?: string | null;
+		onhover?: (
+			hover: { peek: RecordHoverPeek; point: MapHoverPoint; pinned?: boolean } | null,
+		) => void;
 		children: Snippet<[Snippet<[Snippet | undefined]> | undefined, string | null]>;
 	}
 	let {
@@ -108,6 +112,8 @@
 		oncount,
 		onapproximate,
 		oncap,
+		pinOnClick = false,
+		pinnedId = null,
 		onhover,
 		children,
 	}: Props = $props();
@@ -423,6 +429,11 @@
 				: null;
 		const stopCode = mark.stop ? (stopCodes.get(mark.stop) ?? mark.stop) : null;
 		const directionText = readingDirection(mark) || null;
+		const href = rowLink(mark);
+		const actionLabel =
+			pointLayer || !lineId
+				? tr('Stop Record', 'Bilan de l’arrêt')
+				: tr('Line Record', 'Bilan de la ligne');
 		onhover?.({
 			peek: buildRecordHoverPeek(mark, {
 				layer,
@@ -431,8 +442,10 @@
 				stopCode,
 				lineBadge,
 				directionLabel: directionText,
+				action: href ? { href, label: actionLabel } : null,
 			}),
 			point: hit.point,
+			pinned: hit.pinned,
 		});
 	}
 	$effect(() => {
@@ -451,6 +464,8 @@
 			outline,
 			hideMeasuredPoints: pointLayer,
 			hideShapedMeasuredLines: !pointLayer && threeD && corridorMeshProfiles.length > 0,
+			pinOnClick: () => pinOnClick,
+			pinnedId: () => pinnedId,
 			onhover: emitRecordHover,
 		});
 	});

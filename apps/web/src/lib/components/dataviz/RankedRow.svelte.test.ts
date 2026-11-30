@@ -1,6 +1,11 @@
-import { render, screen } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import RankedRow from './RankedRow.svelte';
+
+afterEach(() => {
+	cleanup();
+	document.querySelectorAll('[role="dialog"]').forEach((element) => element.remove());
+});
 
 const base = { rank: 1, title: 'Route 165', severity: 'high' as const, value: 0.8 };
 
@@ -117,4 +122,82 @@ it('keeps the full ranked name available on hover and to screen readers', () => 
 	render(RankedRow, { props: { ...base, title, onSelect: () => {} } });
 	expect(screen.getByRole('button')).toHaveAccessibleName(new RegExp(title));
 	expect(screen.getByTitle(title)).toHaveTextContent(title);
+});
+
+describe('RankedRow mobile touch tap tooltip', () => {
+	const tooltipRows = [
+		{ colorVar: 'var(--dataviz-severity-high)', label: 'Late share', value: '34%' },
+		{ colorVar: 'var(--muted-foreground)', label: 'Observed', value: '120' },
+	];
+
+	it('opens the datum popover on touch tap, toggles on repeat tap, and dismisses on outside tap or Escape', async () => {
+		const { container } = render(RankedRow, {
+			props: { ...base, display: '34%', tooltip: true, tooltipRows },
+		});
+		const row = container.querySelector('[data-slot="ranked-row"]')!;
+
+		const touchTap = async (pointerId: number) => {
+			await fireEvent(
+				row,
+				new PointerEvent('pointerdown', { bubbles: true, pointerId, pointerType: 'touch' }),
+			);
+			await fireEvent(
+				row,
+				new PointerEvent('pointerup', { bubbles: true, pointerId, pointerType: 'touch' }),
+			);
+			await fireEvent(row, new PointerEvent('click', { bubbles: true, pointerType: '' }));
+		};
+
+		await touchTap(1);
+		const dialog = await screen.findByRole('dialog', { name: 'Route 165' });
+		expect(within(dialog).getByText('Late share')).toBeInTheDocument();
+		expect(within(dialog).getByText('34%')).toBeInTheDocument();
+		expect(within(dialog).getByText('Observed')).toBeInTheDocument();
+		expect(within(dialog).getByText('120')).toBeInTheDocument();
+
+		await touchTap(2);
+		await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+		await touchTap(3);
+		expect(await screen.findByRole('dialog', { name: 'Route 165' })).toBeInTheDocument();
+		await fireEvent(
+			document.body,
+			new PointerEvent('pointerdown', { bubbles: true, pointerId: 4, pointerType: 'touch' }),
+		);
+		await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+		await touchTap(5);
+		expect(await screen.findByRole('dialog', { name: 'Route 165' })).toBeInTheDocument();
+		await fireEvent.keyDown(document, { key: 'Escape' });
+		await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+	});
+
+	it('opens tooltip on first touch tap when onSelect is set and keeps mouse clicks direct', async () => {
+		const onSelect = vi.fn();
+		const { container } = render(RankedRow, {
+			props: { ...base, display: '34%', tooltip: true, tooltipRows, onSelect },
+		});
+		const row = container.querySelector('[data-slot="ranked-row"]')!;
+
+		await fireEvent(
+			row,
+			new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, pointerType: 'touch' }),
+		);
+		await fireEvent(
+			row,
+			new PointerEvent('pointerup', { bubbles: true, pointerId: 1, pointerType: 'touch' }),
+		);
+		await fireEvent(row, new PointerEvent('click', { bubbles: true, pointerType: '' }));
+
+		expect(await screen.findByRole('dialog', { name: 'Route 165' })).toBeInTheDocument();
+		expect(onSelect).not.toHaveBeenCalled();
+
+		// Mouse click still activates onSelect directly.
+		await fireEvent(
+			row,
+			new PointerEvent('pointerdown', { bubbles: true, pointerId: 2, pointerType: 'mouse' }),
+		);
+		await fireEvent(row, new PointerEvent('click', { bubbles: true, pointerType: 'mouse' }));
+		expect(onSelect).toHaveBeenCalledOnce();
+	});
 });

@@ -88,6 +88,7 @@ function corridorWidth(network: boolean, extra = 0): ExpressionSpecification {
 export interface RecordHoverHit {
 	id: string;
 	point: { x: number; y: number };
+	pinned?: boolean;
 }
 
 export function attachRecordMap(
@@ -103,6 +104,8 @@ export function attachRecordMap(
 		underlayColour,
 		hideMeasuredPoints = false,
 		hideShapedMeasuredLines = false,
+		pinOnClick,
+		pinnedId: readPinnedId,
 		onhover,
 	}: {
 		network: boolean;
@@ -116,6 +119,10 @@ export function attachRecordMap(
 		hideMeasuredPoints?: boolean;
 		/** Exclude shaped measured lines (state === 3 && !approximate) when owned by the 3D mesh. */
 		hideShapedMeasuredLines?: boolean;
+		/** When true (e.g. narrow mobile viewport), clicking a feature pins its hover peek too. */
+		pinOnClick?: () => boolean;
+		/** Live pinned feature id owned by the host, so external dismissals stay in sync. */
+		pinnedId?: () => string | null;
 		onhover?: (hit: RecordHoverHit | null) => void;
 	},
 ) {
@@ -330,7 +337,7 @@ export function attachRecordMap(
 			beforeColumns,
 		);
 	}
-	function hitIdAt(point: { x: number; y: number }): string | undefined {
+	function hitIdAt(point: { x: number; y: number }, radius = 5): string | undefined {
 		const raised = pickCorridorMesh(map, point);
 		if (raised !== undefined) return raised;
 		const candidates =
@@ -344,35 +351,71 @@ export function attachRecordMap(
 			exact ??
 			map.queryRenderedFeatures(
 				[
-					[x - 5, y - 5],
-					[x + 5, y + 5],
+					[x - radius, y - radius],
+					[x + radius, y + radius],
 				],
 				options,
 			)[0];
 		const id = hit?.properties?.id;
 		return typeof id === 'string' ? id : undefined;
 	}
-	function pick(event: MapMouseEvent) {
-		const id = hitIdAt(event.point);
-		if (id !== undefined) onpick(id);
-	}
 	let touchPointer = false;
+	let localPinnedId: string | null = null;
+	let dismissedPinnedId: string | null = null;
+	const currentPinnedId = () => (readPinnedId ? readPinnedId() : localPinnedId);
 	const canvas = map.getCanvas?.();
 	function setCursor(active: boolean) {
 		if (canvas) canvas.style.cursor = active ? 'pointer' : '';
 	}
 	function clearHover() {
+		localPinnedId = null;
 		setCursor(false);
 		onhover?.(null);
 	}
+	function onMoveStart() {
+		dismissedPinnedId = null;
+		clearHover();
+	}
 	function onPointerType(event: PointerEvent) {
-		touchPointer = event.pointerType === 'touch';
-		if (touchPointer) clearHover();
+		touchPointer = event.pointerType === 'touch' || event.pointerType === 'pen';
+		if (touchPointer) {
+			if (event.type === 'pointerdown') {
+				dismissedPinnedId = currentPinnedId();
+			}
+			clearHover();
+		} else if (event.type === 'pointerdown') {
+			dismissedPinnedId = null;
+		}
+	}
+	function pick(event: MapMouseEvent) {
+		const original = event.originalEvent as Partial<PointerEvent> | undefined;
+		const rawType = typeof original?.pointerType === 'string' ? original.pointerType : '';
+		const isTouch =
+			rawType === 'touch' || rawType === 'pen' || (rawType !== 'mouse' && touchPointer);
+		const shouldPin = isTouch || Boolean(pinOnClick?.());
+		const id = hitIdAt(event.point, isTouch ? 12 : 5);
+		const previousPinned = dismissedPinnedId;
+		const activePinned = currentPinnedId();
+		dismissedPinnedId = null;
+		if (id === undefined) {
+			if (shouldPin || activePinned !== null) clearHover();
+			return;
+		}
+		if (shouldPin && (previousPinned === id || activePinned === id)) {
+			clearHover();
+			return;
+		}
+		onpick(id);
+		if (shouldPin) {
+			localPinnedId = id;
+			onhover?.({ id, point: { x: event.point.x, y: event.point.y }, pinned: true });
+		}
 	}
 	function hover(event: MapMouseEvent) {
 		if (touchPointer) return;
 		const id = hitIdAt(event.point);
 		setCursor(id !== undefined);
+		localPinnedId = null;
 		onhover?.(id !== undefined ? { id, point: { x: event.point.x, y: event.point.y } } : null);
 	}
 	if (map.isStyleLoaded()) draw();
@@ -381,8 +424,8 @@ export function attachRecordMap(
 	if (corridorOverview) map.on('idle', drawCorridorDetail);
 	map.on('click', pick);
 	map.on('mousemove', hover);
-	map.on('dragstart', clearHover);
-	map.on('movestart', clearHover);
+	map.on('dragstart', onMoveStart);
+	map.on('movestart', onMoveStart);
 	canvas?.addEventListener('pointerdown', onPointerType, { passive: true });
 	canvas?.addEventListener('pointermove', onPointerType, { passive: true });
 	canvas?.addEventListener('mouseleave', clearHover);
@@ -392,8 +435,8 @@ export function attachRecordMap(
 		map.off('idle', drawCorridorDetail);
 		map.off('click', pick);
 		map.off('mousemove', hover);
-		map.off('dragstart', clearHover);
-		map.off('movestart', clearHover);
+		map.off('dragstart', onMoveStart);
+		map.off('movestart', onMoveStart);
 		canvas?.removeEventListener('pointerdown', onPointerType);
 		canvas?.removeEventListener('pointermove', onPointerType);
 		canvas?.removeEventListener('mouseleave', clearHover);

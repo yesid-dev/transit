@@ -5,9 +5,10 @@
 
 	export interface ChartDatumPopoverProps {
 		controller: ChartDatumPopoverController;
+		onOutsideDismiss?: (key: string, event: PointerEvent) => void;
 	}
 
-	let { controller }: ChartDatumPopoverProps = $props();
+	let { controller, onOutsideDismiss }: ChartDatumPopoverProps = $props();
 	let surface = $state<HTMLDivElement | null>(null);
 	let left = $state(0);
 	let top = $state(0);
@@ -17,6 +18,9 @@
 	const EDGE = 8;
 	const visible = $derived(controller.open && controller.model !== null);
 	const model = $derived(controller.model);
+	const portalTarget = $derived(
+		controller.triggerElement?.closest<HTMLElement>('[role="dialog"]') ?? undefined,
+	);
 
 	function clamp(value: number, minimum: number, maximum: number): number {
 		return Math.min(Math.max(value, minimum), maximum);
@@ -37,6 +41,8 @@
 	$effect(() => {
 		if (!visible) {
 			placed = false;
+			left = 0;
+			top = 0;
 			return;
 		}
 
@@ -51,22 +57,48 @@
 
 		placed = false;
 		const box = element.getBoundingClientRect();
+		const appliedLeft = Number.parseFloat(element.style.left) || 0;
+		const appliedTop = Number.parseFloat(element.style.top) || 0;
+		// Portaling into a transformed modal dialog shifts the fixed containing block off (0, 0).
+		const originX = portalTarget ? box.left - appliedLeft : 0;
+		const originY = portalTarget ? box.top - appliedTop : 0;
 		const viewportWidth = window.innerWidth;
 		const viewportHeight = window.innerHeight;
-		const maximumLeft = Math.max(EDGE, viewportWidth - EDGE - box.width);
-		const maximumTop = Math.max(EDGE, viewportHeight - EDGE - box.height);
+		const portalBox = portalTarget?.getBoundingClientRect();
+		const portalStyle = portalTarget ? getComputedStyle(portalTarget) : null;
+		const portalClips = Boolean(
+			portalBox &&
+			portalBox.width > 0 &&
+			portalBox.height > 0 &&
+			portalStyle &&
+			(portalStyle.overflow !== 'visible' ||
+				portalStyle.overflowX !== 'visible' ||
+				portalStyle.overflowY !== 'visible'),
+		);
+		const minimumLeft = portalClips && portalBox ? Math.max(EDGE, portalBox.left + EDGE) : EDGE;
+		const minimumTop = portalClips && portalBox ? Math.max(EDGE, portalBox.top + EDGE) : EDGE;
+		const boundRight =
+			portalClips && portalBox
+				? Math.min(viewportWidth - EDGE, portalBox.right - EDGE)
+				: viewportWidth - EDGE;
+		const boundBottom =
+			portalClips && portalBox
+				? Math.min(viewportHeight - EDGE, portalBox.bottom - EDGE)
+				: viewportHeight - EDGE;
+		const maximumLeft = Math.max(minimumLeft, boundRight - box.width);
+		const maximumTop = Math.max(minimumTop, boundBottom - box.height);
 
 		let nextLeft = anchorX - box.width / 2;
 		let nextTop = anchorY - box.height - GAP;
 		const bottomTop = anchorY + GAP;
-		if (nextTop < EDGE && bottomTop + box.height <= viewportHeight - EDGE) {
+		if (nextTop < minimumTop && bottomTop + box.height <= boundBottom) {
 			nextTop = bottomTop;
 		}
 
-		nextLeft = clamp(nextLeft, EDGE, maximumLeft);
-		nextTop = clamp(nextTop, EDGE, maximumTop);
-		left = nextLeft;
-		top = nextTop;
+		nextLeft = clamp(nextLeft, minimumLeft, maximumLeft);
+		nextTop = clamp(nextTop, minimumTop, maximumTop);
+		left = nextLeft - originX;
+		top = nextTop - originY;
 		placed = true;
 	});
 
@@ -79,7 +111,9 @@
 
 		function handlePointerDown(event: PointerEvent): void {
 			if (!(event.target instanceof Node) || !surface?.contains(event.target)) {
+				const openKey = controller.model?.key ?? null;
 				controller.close(false);
+				if (openKey !== null) onOutsideDismiss?.(openKey, event);
 			}
 		}
 
@@ -139,7 +173,7 @@
 </script>
 
 {#if visible && model}
-	<Portal>
+	<Portal to={portalTarget}>
 		<div
 			bind:this={surface}
 			id={controller.id}
@@ -161,24 +195,33 @@
 			{#if model.meta}
 				<p class="chart-datum-popover__meta">{model.meta}</p>
 			{/if}
-			<dl class="chart-datum-popover__evidence">
-				{#each model.rows as row, index (`${row.label}-${index}`)}
-					<div class="chart-datum-popover__row">
-						<dt class="chart-datum-popover__term">
-							{#if row.colorVar}
-								<span
-									class="chart-datum-popover__swatch"
-									data-swatch
-									style:background={row.colorVar}
-									aria-hidden="true"
-								></span>
+			{#if model.rows.length > 0}
+				<dl class="chart-datum-popover__evidence">
+					{#each model.rows as row, index (`${row.label}-${index}`)}
+						<div class="chart-datum-popover__row">
+							{#if row.label || row.colorVar}
+								<dt class="chart-datum-popover__term">
+									{#if row.colorVar}
+										<span
+											class="chart-datum-popover__swatch"
+											data-swatch
+											style:background={row.colorVar}
+											aria-hidden="true"
+										></span>
+									{/if}
+									{row.label}
+								</dt>
 							{/if}
-							{row.label}
-						</dt>
-						<dd class="chart-datum-popover__value">{row.value}</dd>
-					</div>
-				{/each}
-			</dl>
+							<dd
+								class="chart-datum-popover__value"
+								class:chart-datum-popover__value--note={!row.label && !row.colorVar}
+							>
+								{row.value}
+							</dd>
+						</div>
+					{/each}
+				</dl>
+			{/if}
 			{#if model.action}
 				<a
 					href={model.action.href}
@@ -193,7 +236,8 @@
 <style>
 	.chart-datum-popover {
 		position: fixed;
-		z-index: var(--z-menu);
+		z-index: var(--z-overlay);
+		pointer-events: auto;
 		box-sizing: border-box;
 		width: max-content;
 		max-width: min(22rem, calc(100vw - 16px));
@@ -265,6 +309,12 @@
 		font-size: var(--text-caption);
 		font-variant-numeric: tabular-nums;
 		text-align: right;
+	}
+
+	.chart-datum-popover__value--note {
+		grid-column: 1 / -1;
+		font-family: var(--font-body);
+		text-align: start;
 	}
 
 	.chart-datum-popover__action {

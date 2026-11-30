@@ -1,0 +1,138 @@
+import { expect, test, type Locator } from '@playwright/test';
+import { openMapLegend } from './map-frame-controls';
+import { recordMapFixture, recordMapPeriod } from './map-record-fixture';
+
+test.use({
+	viewport: { width: 390, height: 844 },
+	hasTouch: true,
+	bypassCSP: true,
+});
+
+async function expectWithinViewport(locator: Locator, width = 390, height = 844) {
+	await expect(locator).toBeVisible();
+	const box = (await locator.boundingBox())!;
+	expect(box.x).toBeGreaterThanOrEqual(0);
+	expect(box.y).toBeGreaterThanOrEqual(0);
+	expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+	expect(box.y + box.height).toBeLessThanOrEqual(height + 1);
+	return box;
+}
+
+test('mobile touch tap opens and dismisses Record Map hover peek and legend tooltips', async ({
+	page,
+	browserName,
+}, info) => {
+	test.skip(browserName !== 'chromium' || info.project.name !== 'phone');
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await recordMapFixture(page, true, 'stm', 'complete');
+	const params = new URLSearchParams(recordMapPeriod);
+	params.set('provider', 'stm');
+	params.set('mapLayer', 'stops');
+	params.set('mapview', '-73.621,45.547,13.5,0,0');
+	await page.goto(`/map?${params}`);
+
+	await expect
+		.poll(() =>
+			page.locator('[data-map-runtime]').evaluate((element) => {
+				const inspect = Reflect.get(element, Symbol.for('transit.map.renderReceipt'));
+				const receipt = typeof inspect === 'function' ? inspect(true) : null;
+				return Boolean(receipt?.camera?.ready && !receipt.camera.moving);
+			}),
+		)
+		.toBe(true);
+
+	const surface = page.locator('.map-surface');
+	const box = (await surface.boundingBox())!;
+	const cx = Math.round(box.x + box.width / 2);
+	const cy = Math.round(box.y + box.height / 2);
+
+	await page.touchscreen.tap(cx, cy);
+	const peek = page.locator('[data-slot="map-hover-peek"]');
+	const peekBox = await expectWithinViewport(peek);
+	await expect(peek).toHaveAttribute('data-pinned', 'true');
+	await expect(peek).toContainText('Jean-Talon');
+	await expect(peek).toContainText('55.0%');
+	await expect(peek.locator('[data-slot="map-peek-action"]')).toBeVisible();
+
+	const chrome = (await page.locator('[data-slot="app-frame-chrome"]').boundingBox())!;
+	const bottomBar = (await page.locator('[data-slot="map-mobile-peek"]').boundingBox())!;
+	expect(peekBox.y).toBeGreaterThanOrEqual(chrome.y + chrome.height - 1);
+	expect(peekBox.y + peekBox.height).toBeLessThanOrEqual(bottomBar.y + 1);
+
+	await peek.locator('[data-slot="map-peek-close"]').tap();
+	await expect(peek).toHaveCount(0);
+
+	// Wait past MapLibre's 500ms double-tap-zoom window on the same canvas point before re-tapping.
+	await page.waitForTimeout(550);
+
+	// Re-open on tap, then dismiss cleanly by tapping empty map space.
+	await page.touchscreen.tap(cx, cy);
+	await expect(peek).toBeVisible();
+	await page.touchscreen.tap(Math.round(box.x + 28), Math.round(chrome.y + chrome.height + 28));
+	await expect(peek).toHaveCount(0);
+
+	// Legend swatches inside the mobile Legend sheet also open touch tooltips cleanly.
+	await openMapLegend(page);
+	const legendStep = page.locator('[data-map-legend="phone"] li:has([data-record-step])').first();
+	await expect(legendStep).toBeVisible();
+	await legendStep.tap();
+	const legendDialog = page.locator('.chart-datum-popover[role="dialog"]');
+	await expectWithinViewport(legendDialog);
+	await expect(legendDialog).toContainText('Range');
+	await page.keyboard.press('Escape');
+	await expect(legendDialog).toHaveCount(0);
+});
+
+test('mobile touch tap opens and dismisses Charts and Metrics tooltips on Network Record', async ({
+	page,
+	browserName,
+}, info) => {
+	test.skip(browserName !== 'chromium' || info.project.name !== 'phone');
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await page.goto(
+		'/network?provider=stm&frameMode=record&recordFrom=2026-11-20&recordTo=2026-11-22',
+	);
+	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+
+	// 1. Metrics BandBar tap tooltip.
+	const band = page.locator('[data-slot="band-bar"] [role="img"] > span').first();
+	await band.scrollIntoViewIfNeeded();
+	await band.tap();
+	const dialog = page.locator('.chart-datum-popover[role="dialog"]');
+	await expectWithinViewport(dialog);
+	await expect(dialog).toContainText('Share');
+
+	// Outside tap dismisses the band tooltip cleanly.
+	await page.locator('[data-slot="screen-title"]').tap();
+	await expect(dialog).toHaveCount(0);
+
+	// 2. Chart datum tap on the delay histogram: open, switch, toggle closed, and outside dismiss.
+	const bars = page.locator('#delay [data-chart-details] [data-chart-datum]');
+	await bars.first().scrollIntoViewIfNeeded();
+	await bars.first().tap();
+	await expectWithinViewport(dialog);
+	await expect(dialog).toContainText('Stop arrivals');
+	await expect(dialog).toContainText('Share');
+	const firstHeading = await dialog.locator('h2').textContent();
+
+	await bars.nth(2).tap();
+	await expectWithinViewport(dialog);
+	await expect(dialog.locator('h2')).not.toHaveText(firstHeading!);
+
+	// Re-tapping the same bar toggles the popover closed.
+	await bars.nth(2).tap();
+	await expect(dialog).toHaveCount(0);
+
+	// 3. Hour grid cell tap tooltip and Escape dismissal.
+	const measuredCell = page
+		.locator('#hours [data-chart-details] tbody td')
+		.filter({ has: page.locator('[data-level]') })
+		.first();
+	await measuredCell.scrollIntoViewIfNeeded();
+	await measuredCell.tap();
+	await expectWithinViewport(dialog);
+	await expect(dialog).toContainText('Late share');
+	await expect(dialog).toContainText('Stop arrivals');
+	await page.keyboard.press('Escape');
+	await expect(dialog).toHaveCount(0);
+});

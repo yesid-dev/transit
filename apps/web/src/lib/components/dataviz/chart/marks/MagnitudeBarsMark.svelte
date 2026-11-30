@@ -106,7 +106,9 @@
 	const readings = $derived(
 		spec.rows.map((row) => ({
 			key: row.key,
-			heading: row.label,
+			heading: row.tapPopover?.heading ?? row.label,
+			...(row.tapPopover?.meta ? { meta: row.tapPopover.meta } : {}),
+			...(row.tapPopover?.action ? { action: row.tapPopover.action } : {}),
 			rows: [
 				{ label: spec.xLabel ?? spec.title, value: reading(row.value) },
 				...(row.n == null

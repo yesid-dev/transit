@@ -1,5 +1,5 @@
 import { directionLabel } from '#lib/site/presenter.ts';
-import { render, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { createRawSnippet } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -354,6 +354,24 @@ for (const locale of ['en', 'fr'] as const) {
 		expect(multiBadge?.getAttribute('title')).toBe(
 			fr ? '2 lignes\u00a0: 24, 51' : '2 lines: 24, 51',
 		);
+		await fireEvent(
+			multiBadge!,
+			new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, pointerType: 'touch' }),
+		);
+		await fireEvent(
+			multiBadge!,
+			new PointerEvent('pointerup', { bubbles: true, pointerId: 1, pointerType: 'touch' }),
+		);
+		await fireEvent(multiBadge!, new PointerEvent('click', { bubbles: true, pointerType: '' }));
+		const badgeDialog = await waitFor(() => {
+			const dialog = document.querySelector('[role="dialog"]');
+			expect(dialog).not.toBeNull();
+			return dialog!;
+		});
+		expect(badgeDialog).toHaveTextContent(fr ? '2 lignes' : '2 lines');
+		expect(badgeDialog).toHaveTextContent('24, 51');
+		await fireEvent.keyDown(document, { key: 'Escape' });
+		await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
 		expect(row.querySelector('[data-slot="route-plate"]')).toBeNull();
 		expect(row.querySelector('a[data-map-row-name]')?.getAttribute('href')).toMatch(/\/stop\/a\?/u);
 		expect(row.querySelector('small')).toHaveTextContent(fr ? 'à Bravo' : 'to Bravo');

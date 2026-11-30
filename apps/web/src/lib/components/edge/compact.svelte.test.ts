@@ -1,8 +1,13 @@
-import { describe, it, expect } from 'vitest';
-import { render } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { afterEach, describe, expect, it } from 'vitest';
 import AbsentValue from './AbsentValue.svelte';
 import MaybeValue from './MaybeValue.svelte';
 import { describeAbsence } from '#lib/site/absence.ts';
+
+afterEach(() => {
+	cleanup();
+	document.querySelectorAll('[role="dialog"]').forEach((element) => element.remove());
+});
 describe.each(['en', 'fr'] as const)('compact absence (%s)', (locale) => {
 	it('keeps the default full sentence', () => {
 		const { container } = render(AbsentValue, { reason: 'no-prediction', locale });
@@ -42,17 +47,32 @@ describe.each(['en', 'fr'] as const)('compact absence (%s)', (locale) => {
 		expect(known.container).toHaveTextContent('4 min');
 		expect(known.container.querySelector('button')).toBeNull();
 	});
-	it('can inherit the containing row action without nesting a button', () => {
+	it('can inherit the containing row action without nesting a button and still opens on touch tap', async () => {
 		const { container } = render(AbsentValue, {
 			reason: 'no-prediction',
 			locale,
 			variant: 'compact',
 			disclosure: false,
 		});
+		const copy = describeAbsence('no-prediction', locale);
+		const root = container.querySelector('[data-slot="absent-value"]')!;
 		expect(container.querySelector('button')).toBeNull();
-		expect(container.querySelector('[data-slot="absent-value"]')).toHaveAttribute(
-			'title',
-			describeAbsence('no-prediction', locale).why,
+		expect(root).toHaveAttribute('title', copy.why);
+
+		await fireEvent(
+			root,
+			new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, pointerType: 'touch' }),
 		);
+		await fireEvent(
+			root,
+			new PointerEvent('pointerup', { bubbles: true, pointerId: 1, pointerType: 'touch' }),
+		);
+		await fireEvent(root, new PointerEvent('click', { bubbles: true, pointerType: '' }));
+
+		const dialog = await screen.findByRole('dialog', { name: copy.label });
+		expect(dialog).toHaveTextContent(copy.why);
+
+		await fireEvent.keyDown(document, { key: 'Escape' });
+		await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 	});
 });

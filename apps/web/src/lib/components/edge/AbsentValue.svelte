@@ -1,6 +1,9 @@
 <script lang="ts">
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { describeAbsence, type AbsenceReasonKey } from '#lib/site/absence.ts';
+	import ChartDatumPopover from '#lib/components/dataviz/chart/ChartDatumPopover.svelte';
+	import { createChartDatumPopover } from '#lib/components/dataviz/chart/useChartDatumPopover.svelte.ts';
+	import { createTouchTapTracker } from '#lib/components/dataviz/chart/tapPointer.ts';
 	import { StateNotice } from '@yesid/ui/feedback';
 
 	type Variant = 'inline' | 'row' | 'block' | 'compact';
@@ -27,9 +30,33 @@
 	const d = $derived(describeAbsence(reason, locale, params));
 
 	const ariaLabel = $derived(`${d.label}, ${d.why}`);
+	const popover = createChartDatumPopover();
+	const tapTracker = createTouchTapTracker();
+
+	function handleNonDisclosureTap(event: MouseEvent & { currentTarget: HTMLSpanElement }) {
+		const { isTouchTap, dismissedKey } = tapTracker.consumeClick(event);
+		if (!isTouchTap) return;
+		event.preventDefault();
+		event.stopPropagation();
+		if (dismissedKey === reason || (popover.open && popover.model?.key === reason)) {
+			popover.close(false);
+			return;
+		}
+		popover.openFromTrigger(
+			event.currentTarget,
+			{
+				key: reason,
+				heading: d.label,
+				rows: [{ label: '', value: d.why }],
+			},
+			event.currentTarget,
+		);
+	}
 </script>
 
 {#if variant === 'compact'}
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
+	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<span
 		class={['compact-absence', className]}
 		data-slot="absent-value"
@@ -38,17 +65,30 @@
 		data-tone={d.tone}
 		aria-label={ariaLabel}
 		title={disclosure ? undefined : d.why}
+		onpointerdown={!disclosure ? (event) => tapTracker.notePointerDown(event) : undefined}
+		onpointerup={!disclosure ? (event) => tapTracker.notePointerUp(event) : undefined}
+		onpointercancel={!disclosure ? (event) => tapTracker.notePointerCancel(event) : undefined}
+		onmousedown={!disclosure ? () => tapTracker.noteMouseDown() : undefined}
+		onmouseup={!disclosure ? () => tapTracker.noteMouseUp() : undefined}
+		onclick={!disclosure ? handleNonDisclosureTap : undefined}
 	>
 		{#if disclosure}
 			<button
 				type="button"
 				popovertarget={reasonId}
+				title={d.why}
 				aria-label={ariaLabel}
 				aria-describedby={reasonId}>{d.label}</button
 			>
 			<span id={reasonId} popover="auto" class="absence-reason">{d.why}</span>
 		{:else}{d.label}{/if}
 	</span>
+	{#if !disclosure}
+		<ChartDatumPopover
+			controller={popover}
+			onOutsideDismiss={(key, event) => tapTracker.noteOutsideDismiss(key, event)}
+		/>
+	{/if}
 {:else}
 	<StateNotice
 		title={d.label}

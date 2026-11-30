@@ -25,9 +25,12 @@
 		locale: Locale;
 		/** The agency's own gap, said when the city's feed gives no next stop at all. */
 		feedGap?: string | null;
+		/** When pinned via touch tap, expose dismiss and navigation controls; desktop hover stays inert. */
+		pinned?: boolean;
+		ondismiss?: () => void;
 	}
 
-	let { peek, locale, feedGap = null }: Props = $props();
+	let { peek, locale, feedGap = null, pinned = false, ondismiss }: Props = $props();
 	const absenceContext = readLiveAbsenceContext();
 	const t = $derived(MAP_SELECTION_DETAIL_COPY[locale]);
 	const kindLabel = $derived(
@@ -56,10 +59,23 @@
 <!-- A glance at what the pointer is on: the same header and fact rows as the
      detail panel, cut to what helps decide whether to open it. Passive: no
      controls, no live region. -->
-<article class="map-hover-peek" data-kind={peek.kind}>
-	<header class="peek-header">
-		<p class="peek-kind">{kindLabel}</p>
-		<h2 class="peek-title">{title}</h2>
+<article class="map-hover-peek" data-kind={peek.kind} data-pinned={pinned ? 'true' : undefined}>
+	<header class="peek-header" class:peek-header--pinned={pinned}>
+		<div class="peek-header-copy">
+			<p class="peek-kind">{kindLabel}</p>
+			<h2 class="peek-title">{title}</h2>
+		</div>
+		{#if pinned && ondismiss}
+			<button
+				type="button"
+				class="peek-close"
+				data-slot="map-peek-close"
+				aria-label={locale === 'fr' ? 'Fermer' : 'Close'}
+				onclick={ondismiss}
+			>
+				<span aria-hidden="true">×</span>
+			</button>
+		{/if}
 	</header>
 
 	{#if peek.kind === 'record'}
@@ -87,6 +103,12 @@
 				</div>
 			{/each}
 		</dl>
+		{#if pinned && peek.action}
+			<Separator decorative />
+			<a class="peek-action" href={peek.action.href} data-slot="map-peek-action"
+				>{peek.action.label}</a
+			>
+		{/if}
 	{:else if peek.kind === 'vehicle'}
 		<p class="peek-lede" data-slot="peek-lede">
 			{#if peek.route}
@@ -232,7 +254,7 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: 0.5rem;
-		min-width: 14rem;
+		min-width: min(14rem, 100%);
 		font-family: var(--font-body);
 		color: var(--foreground);
 	}
@@ -241,6 +263,57 @@
 		display: grid;
 		gap: 0.125rem;
 		min-width: 0;
+	}
+	.peek-header--pinned {
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: start;
+		column-gap: 0.5rem;
+	}
+	.peek-header-copy {
+		display: grid;
+		gap: 0.125rem;
+		min-width: 0;
+	}
+	.peek-close {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-inline-size: var(--size-tap-min);
+		min-block-size: var(--size-tap-min);
+		margin: -0.5rem -0.5rem -0.5rem 0;
+		border: 0;
+		border-radius: var(--radius-sm);
+		background: transparent;
+		color: var(--muted-foreground);
+		font-family: var(--font-mono);
+		font-size: 1.25rem;
+		line-height: 1;
+		cursor: pointer;
+	}
+	.peek-close:hover {
+		color: var(--foreground);
+	}
+	.peek-close:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: -2px;
+	}
+	.peek-action {
+		display: inline-flex;
+		align-items: center;
+		min-block-size: var(--size-tap-min);
+		margin-block: -0.375rem;
+		font-family: var(--font-mono);
+		font-size: var(--text-caption);
+		font-weight: 650;
+		color: var(--primary);
+		text-decoration: underline;
+		text-underline-offset: 0.2em;
+		border-radius: var(--radius-sm);
+		width: fit-content;
+	}
+	.peek-action:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: 2px;
 	}
 	.peek-kind {
 		margin: 0;

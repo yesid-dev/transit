@@ -464,23 +464,24 @@
 			{:then result}
 				{#if result?.kind === 'answer' && 'cells' in result.answer}
 					{@const cells = days(result.answer)}
+					{@const dayReadings = cells.slice(0, shownDays).map((day) => ({
+						key: day.id,
+						heading: recordDate(day.id, locale),
+						rows: [
+							{
+								label: t('Hours in service', 'Heures en service'),
+								value:
+									day.state === 'not_reporting'
+										? recordState('not_reporting')[locale]
+										: (day.report?.value ?? recordState('not_measured')[locale]),
+							},
+						],
+					}))}
 					<div class="day-strip-wide">
 						<ChartDetails
 							label={t('Days in service', 'Jours en service')}
 							targets="[data-slot='day-strip-cell']"
-							readings={cells.slice(0, shownDays).map((day) => ({
-								key: day.id,
-								heading: recordDate(day.id, locale),
-								rows: [
-									{
-										label: t('Hours in service', 'Heures en service'),
-										value:
-											day.state === 'not_reporting'
-												? recordState('not_reporting')[locale]
-												: (day.report?.value ?? recordState('not_measured')[locale]),
-									},
-								],
-							}))}
+							readings={dayReadings}
 						>
 							<DayStrip
 								label={t('Days in service', 'Jours en service')}
@@ -493,31 +494,41 @@
 							/>
 						</ChartDetails>
 					</div>
-					<ol
-						class="day-rows"
-						aria-label={t('Hours in service by day', 'Heures en service par jour')}
-						data-slot="vehicle-day-rows"
-					>
-						{#each cells.slice(0, shownDays) as day (day.id)}
-							<li>
-								<span class="day-rows-day">{day.label}</span>
-								{#if day.state === 'in_service' && day.report}<span
-										class="day-rows-track"
-										aria-hidden="true"
-										><span class="day-rows-bar" style:inline-size={`${day.report.fraction * 100}%`}
-										></span></span
-									><span class="day-rows-value">{day.report.value}</span>
-								{:else}{@const mark = recordState(
-										day.state === 'not_reporting' ? 'not_reporting' : 'not_measured',
-									)}<span class="day-rows-state" data-record-state={day.state}
-										><span class="font-mono text-muted-foreground" aria-hidden="true"
-											>{mark.glyph}</span
-										>
-										{mark[locale]}</span
-									>{/if}
-							</li>
-						{/each}
-					</ol>
+					<div class="day-rows-wrap">
+						<ChartDetails
+							label={t('Hours in service by day', 'Heures en service par jour')}
+							targets="[data-slot='vehicle-day-rows'] > li"
+							readings={dayReadings}
+						>
+							<ol
+								class="day-rows"
+								aria-label={t('Hours in service by day', 'Heures en service par jour')}
+								data-slot="vehicle-day-rows"
+							>
+								{#each cells.slice(0, shownDays) as day (day.id)}
+									<li>
+										<span class="day-rows-day">{day.label}</span>
+										{#if day.state === 'in_service' && day.report}<span
+												class="day-rows-track"
+												aria-hidden="true"
+												><span
+													class="day-rows-bar"
+													style:inline-size={`${day.report.fraction * 100}%`}
+												></span></span
+											><span class="day-rows-value">{day.report.value}</span>
+										{:else}{@const mark = recordState(
+												day.state === 'not_reporting' ? 'not_reporting' : 'not_measured',
+											)}<span class="day-rows-state" data-record-state={day.state}
+												><span class="font-mono text-muted-foreground" aria-hidden="true"
+													>{mark.glyph}</span
+												>
+												{mark[locale]}</span
+											>{/if}
+									</li>
+								{/each}
+							</ol>
+						</ChartDetails>
+					</div>
 					{#if cells.some((entry) => entry.state === 'not_reporting')}
 						<p class="mt-2 flex items-baseline gap-2 text-small text-muted-foreground">
 							<StateMark state="not_reporting" {locale} hiddenLabel />
@@ -817,6 +828,9 @@
 	}
 
 	/* A phone reads the week as one row per day: the day, its bar on one scale, its hours. */
+	.day-rows-wrap {
+		display: none;
+	}
 	.day-rows {
 		display: none;
 		margin: 0;
@@ -826,6 +840,9 @@
 	@container (width < 28rem) {
 		.day-strip-wide {
 			display: none;
+		}
+		.day-rows-wrap {
+			display: block;
 		}
 		.day-rows {
 			display: grid;

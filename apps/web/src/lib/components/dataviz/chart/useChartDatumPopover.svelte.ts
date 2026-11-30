@@ -22,6 +22,7 @@ export interface ChartDatumPopoverController {
 	readonly id: string;
 	readonly open: boolean;
 	readonly model: ChartDatumPopoverModel | null;
+	readonly triggerElement: HTMLElement | SVGElement | null;
 	readonly x: number;
 	readonly y: number;
 	readonly showNativeTooltip: boolean;
@@ -84,7 +85,7 @@ export function createChartDatumPopover(): ChartDatumPopoverController {
 	let y = $state(0);
 	let pointerSource = $state<ChartDatumPointerSource>('mouse');
 	let preferredTrigger: HTMLElement | null = null;
-	let activeTrigger: TriggerState | null = null;
+	let activeTrigger = $state.raw<TriggerState | null>(null);
 	let pendingGesture: PendingGesture | null = null;
 	const gestureClickSources = new WeakMap<Event, 'touch' | 'pen'>();
 	const sameGestureTarget = (target: EventTarget | null): boolean => {
@@ -154,6 +155,9 @@ export function createChartDatumPopover(): ChartDatumPopoverController {
 		},
 		get model() {
 			return model;
+		},
+		get triggerElement() {
+			return activeTrigger?.element ?? null;
 		},
 		get x() {
 			return x;

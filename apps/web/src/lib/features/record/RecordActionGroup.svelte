@@ -10,6 +10,9 @@
 	import { localizeHref } from '#lib/i18n/routing.ts';
 	import { carryFrameState } from '#lib/site/frameState.ts';
 	import { readRecordPageStamp, recordPrints } from '#lib/site/recordPageStampContext.ts';
+	import ChartDatumPopover from '#lib/components/dataviz/chart/ChartDatumPopover.svelte';
+	import { createChartDatumPopover } from '#lib/components/dataviz/chart/useChartDatumPopover.svelte.ts';
+	import { createTouchTapTracker } from '#lib/components/dataviz/chart/tapPointer.ts';
 	import CopyAction from '#lib/features/hotspots/sections/CopyAction.svelte';
 
 	let {
@@ -84,6 +87,32 @@
 		event.preventDefault();
 	}
 	const printNoteId = `${uid}-print`;
+	const printPopover = createChartDatumPopover();
+	const printTapTracker = createTouchTapTracker();
+
+	function handleDisabledPrintTap(event: MouseEvent & { currentTarget: HTMLSpanElement }): void {
+		if (!printDisabled || !printNote) return;
+		const { isTouchTap, dismissedKey } = printTapTracker.consumeClick(event);
+		if (!isTouchTap) return;
+		event.preventDefault();
+		event.stopPropagation();
+		if (
+			dismissedKey === printNoteId ||
+			(printPopover.open && printPopover.model?.key === printNoteId)
+		) {
+			printPopover.close(false);
+			return;
+		}
+		printPopover.openFromTrigger(
+			event.currentTarget,
+			{
+				key: printNoteId,
+				heading: fr ? 'Imprimer' : 'Print',
+				rows: [{ label: '', value: printNote }],
+			},
+			event.currentTarget,
+		);
+	}
 
 	function download(): void {
 		const file = createDownload?.();
@@ -276,16 +305,38 @@
 				{@render closeFooter()}
 			</Sheet.Content>
 		</Sheet.Root>
-		{#if printAction}<Button
-				variant="outline"
-				size="cta-sm"
-				class="min-h-11"
-				onclick={printAction}
-				disabled={printDisabled}
-				title={printNote}
-				aria-describedby={printNote ? printNoteId : undefined}>{fr ? 'Imprimer' : 'Print'}</Button
-			>{#if printNote}<span id={printNoteId} class="sr-only">{printNote}</span>{/if}{/if}
+		{#if printAction}{#if printDisabled && printNote}<!-- svelte-ignore a11y_no_static_element_interactions --><!-- svelte-ignore a11y_click_events_have_key_events --><span
+					class="inline-flex"
+					title={printNote}
+					onpointerdown={(event) => printTapTracker.notePointerDown(event)}
+					onpointerup={(event) => printTapTracker.notePointerUp(event)}
+					onpointercancel={(event) => printTapTracker.notePointerCancel(event)}
+					onmousedown={() => printTapTracker.noteMouseDown()}
+					onmouseup={() => printTapTracker.noteMouseUp()}
+					onclick={handleDisabledPrintTap}
+					><Button
+						variant="outline"
+						size="cta-sm"
+						class="pointer-events-none min-h-11"
+						onclick={printAction}
+						disabled={printDisabled}
+						title={printNote}
+						aria-describedby={printNoteId}>{fr ? 'Imprimer' : 'Print'}</Button
+					></span
+				>{:else}<Button
+					variant="outline"
+					size="cta-sm"
+					class="min-h-11"
+					onclick={printAction}
+					disabled={printDisabled}
+					title={printNote}
+					aria-describedby={printNote ? printNoteId : undefined}>{fr ? 'Imprimer' : 'Print'}</Button
+				>{/if}{#if printNote}<span id={printNoteId} class="sr-only">{printNote}</span>{/if}{/if}
 	</div>
+	<ChartDatumPopover
+		controller={printPopover}
+		onOutsideDismiss={(key, event) => printTapTracker.noteOutsideDismiss(key, event)}
+	/>
 {/key}
 
 <style>

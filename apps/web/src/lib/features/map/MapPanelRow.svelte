@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { RoutePlate } from '@yesid/ui/brand';
 	import type { Snippet } from 'svelte';
+	import ChartDatumPopover from '#lib/components/dataviz/chart/ChartDatumPopover.svelte';
+	import { createChartDatumPopover } from '#lib/components/dataviz/chart/useChartDatumPopover.svelte.ts';
+	import { createTouchTapTracker } from '#lib/components/dataviz/chart/tapPointer.ts';
 
 	let {
 		code,
@@ -31,6 +34,40 @@
 
 	const hasMultiLine = $derived(!code && multiLineCount != null && multiLineCount > 1);
 	const hasBadge = $derived(Boolean(code) || hasMultiLine);
+	const badgePopover = createChartDatumPopover();
+	const badgeTapTracker = createTouchTapTracker();
+
+	function multiLineModel(label: string) {
+		const sep = label.indexOf(':');
+		if (sep > 0 && sep < label.length - 1) {
+			return {
+				key: 'multi-line',
+				heading: label.slice(0, sep).trim(),
+				rows: [{ label: '', value: label.slice(sep + 1).trim() }],
+			};
+		}
+		return { key: 'multi-line', heading: label, rows: [] };
+	}
+
+	function handleMultiLineTap(event: MouseEvent & { currentTarget: HTMLSpanElement }) {
+		if (!multiLineLabel) return;
+		const { isTouchTap, dismissedKey } = badgeTapTracker.consumeClick(event);
+		if (!isTouchTap) return;
+		event.preventDefault();
+		event.stopPropagation();
+		if (
+			dismissedKey === 'multi-line' ||
+			(badgePopover.open && badgePopover.model?.key === 'multi-line')
+		) {
+			badgePopover.close(false);
+			return;
+		}
+		badgePopover.openFromTrigger(
+			event.currentTarget,
+			multiLineModel(multiLineLabel),
+			event.currentTarget,
+		);
+	}
 
 	function follow(event: MouseEvent) {
 		if (!onselect || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
@@ -53,7 +90,23 @@
 						>{code}</span
 					>{/if}
 			{:else if hasMultiLine}
-				<span class="multi-line-badge" data-map-multi-line title={multiLineLabel}>
+				<!-- svelte-ignore a11y_no_static_element_interactions -->
+				<!-- svelte-ignore a11y_click_events_have_key_events -->
+				<span
+					class="multi-line-badge"
+					data-map-multi-line
+					title={multiLineLabel}
+					onpointerdown={multiLineLabel
+						? (event) => badgeTapTracker.notePointerDown(event)
+						: undefined}
+					onpointerup={multiLineLabel ? (event) => badgeTapTracker.notePointerUp(event) : undefined}
+					onpointercancel={multiLineLabel
+						? (event) => badgeTapTracker.notePointerCancel(event)
+						: undefined}
+					onmousedown={multiLineLabel ? () => badgeTapTracker.noteMouseDown() : undefined}
+					onmouseup={multiLineLabel ? () => badgeTapTracker.noteMouseUp() : undefined}
+					onclick={multiLineLabel ? handleMultiLineTap : undefined}
+				>
 					<svg width="11" height="10" viewBox="0 0 11 10" aria-hidden="true">
 						<path
 							d="M1 2h9M1 5h9M1 8h9"
@@ -65,6 +118,12 @@
 					<span aria-hidden="true">{multiLineCount}</span>
 					{#if multiLineLabel}<span class="sr-only">{multiLineLabel}</span>{/if}
 				</span>
+				{#if multiLineLabel}
+					<ChartDatumPopover
+						controller={badgePopover}
+						onOutsideDismiss={(key, event) => badgeTapTracker.noteOutsideDismiss(key, event)}
+					/>
+				{/if}
 			{/if}
 		</span>
 	{/if}
@@ -140,6 +199,8 @@
 		font-family: var(--font-mono);
 	}
 	.multi-line-badge {
+		position: relative;
+		z-index: 1;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;

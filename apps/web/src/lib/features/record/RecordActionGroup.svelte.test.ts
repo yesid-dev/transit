@@ -1,10 +1,14 @@
-import { fireEvent, render, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import { recordPageStampContext } from '#lib/site/recordPageStampContext.ts';
 import RecordActionGroup from './RecordActionGroup.svelte';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+	cleanup();
+	vi.restoreAllMocks();
+	document.querySelectorAll('[role="dialog"]').forEach((element) => element.remove());
+});
 
 it('creates the direct export only when Download is pressed and releases the anchor', async () => {
 	const createDownload = vi.fn(() => ({
@@ -127,4 +131,38 @@ it.each([
 		context: recordPageStampContext(stamp),
 	});
 	expect(view.queryAllByRole('button', { name: 'Print' })).toHaveLength(printable ? 1 : 0);
+});
+
+it('reveals the disabled Print note on mobile touch tap and dismisses on Escape', async () => {
+	const note = 'Printing is available when all sections have loaded.';
+	const view = render(RecordActionGroup, {
+		props: {
+			locale: 'en',
+			href: 'https://transit.example/receipt?provider=stm',
+			files: [],
+			citation: createRawSnippet(() => ({ render: () => '<p>Citation</p>' })),
+			print: vi.fn(),
+			printDisabled: true,
+			printNote: note,
+		},
+	});
+	const printButton = view.getByRole('button', { name: 'Print' });
+	expect(printButton).toBeDisabled();
+	const wrapper = printButton.parentElement!;
+
+	await fireEvent(
+		wrapper,
+		new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, pointerType: 'touch' }),
+	);
+	await fireEvent(
+		wrapper,
+		new PointerEvent('pointerup', { bubbles: true, pointerId: 1, pointerType: 'touch' }),
+	);
+	await fireEvent(wrapper, new PointerEvent('click', { bubbles: true, pointerType: '' }));
+
+	const dialog = await screen.findByRole('dialog', { name: 'Print' });
+	expect(dialog).toHaveTextContent(note);
+
+	await fireEvent.keyDown(document, { key: 'Escape' });
+	await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 });
