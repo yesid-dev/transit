@@ -22,10 +22,14 @@ it('keeps Severe in the published schema and out of Live classifications', () =>
 });
 
 it('matches the bounds used by the engine registry on How we measure', () => {
-	const registry = readFileSync(
-		new URL('../../../../../engine/src/transit_engine/measures.py', import.meta.url),
-		'utf8',
-	);
+	const registry = ['measures/model.py', 'measures/families/punctuality.py']
+		.map((file) =>
+			readFileSync(
+				new URL(`../../../../../engine/src/transit_engine/${file}`, import.meta.url),
+				'utf8',
+			),
+		)
+		.join('\n');
 	expect(registry.split(/\r?\n/)).toContain('EARLY_LIMIT_SECONDS = ' + ON_TIME_LIMITS_S.from);
 	expect(registry.split(/\r?\n/)).toContain('LATE_LIMIT_SECONDS = ' + ON_TIME_LIMITS_S.through);
 	expect(registry).toContain('method_version="punctuality-v3"');
