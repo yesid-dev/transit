@@ -25,7 +25,9 @@
 	import { choose, tally } from '../record/recordText.ts';
 	import RecordAnswer from '../record/RecordAnswer.svelte';
 	import RecordCard from '../record/RecordCard.svelte';
+	import RecordPending from '../record/RecordPending.svelte';
 	import RecordSkeleton from '../record/RecordSkeleton.svelte';
+	import LoadingSpinner from '#lib/components/edge/LoadingSpinner.svelte';
 	import type { RecordWaiting } from '../record/recordWaiting.ts';
 	import RecordDataTable, { type RecordTableRow } from '../record/RecordDataTable.svelte';
 	import ScreenTitle from '../record/ScreenTitle.svelte';
@@ -218,12 +220,13 @@
 					/>
 				{:else}
 					<RecordSkeleton shape="reading" />
-					<p role="status">
-						{t('Checking live reports…', 'Vérification des signalements en direct…')}
+					<p class="mt-2 flex items-center gap-2 text-small text-muted-foreground" role="status">
+						<LoadingSpinner />
+						<span>{t('Checking live reports…', 'Vérification des signalements en direct…')}</span>
 					</p>
 				{/if}
 			</div>
-			<RecordCard title={statusTitle} stampRule waiting={view ? undefined : 'bands'}>
+			<RecordCard title={statusTitle} stampRule>
 				{#if view?.bands.length}
 					<div class="status-reading">
 						<div class="min-w-0">
@@ -261,6 +264,8 @@
 					</div>
 				{:else if view}
 					<StateMark state="no_live_data" {locale} />
+				{:else}
+					<RecordPending {locale} live shape="bands" />
 				{/if}
 			</RecordCard>
 			<RecordCard interactive={Boolean(view?.silentTrips?.length)} title={silentTitle} stampRule>
@@ -300,7 +305,7 @@
 					{#if view.silentTrips == null && silentCount !== 0}
 						<StateMark state={view.snapshot ? 'not_measured' : 'no_live_data'} {locale} />
 					{/if}
-				{:else}<RecordSkeleton shape={silentWaiting} />{/if}
+				{:else}<RecordPending {locale} live shape={silentWaiting} />{/if}
 			</RecordCard>
 		</div>
 	</RecordGroup>

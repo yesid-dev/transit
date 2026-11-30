@@ -8,6 +8,7 @@
 	import { describeAbsence, type AbsenceReason } from '#lib/site/absence.ts';
 	import { Skeleton } from '@yesid/ui/skeleton';
 	import { Button } from '@yesid/ui/button';
+	import LoadingSpinner from './LoadingSpinner.svelte';
 	import { DEFAULT_LOADING_SKELETON_DELAY_MS } from './loading';
 	import {
 		StateNotice,
@@ -236,9 +237,13 @@
 		aria-live={skeletonRevealed ? 'polite' : undefined}
 		aria-hidden={skeletonRevealed ? undefined : 'true'}
 	>
-		{#if skeletonRevealed}
-			<span class="sr-only">{LOADING_LABEL[lang]}</span>
-		{/if}
+		<div
+			class="col-span-full flex items-center gap-2 text-small text-muted-foreground"
+			data-slot="edge-loading-label"
+		>
+			<LoadingSpinner />
+			<span>{LOADING_LABEL[lang]}</span>
+		</div>
 		{#each skeletonColumns as col (col)}
 			<div class="flex flex-col gap-3" aria-hidden="true">
 				<div class="flex items-center gap-2">

@@ -285,7 +285,11 @@
 				<RecordCard interactive {title}>
 					{#if waiting}
 						<RecordSkeleton shape="bands" />
-						<RecordPending {locale} shape={{ shape: 'rows', count: 3, lines: 1, lead: 'none' }} />
+						<RecordPending
+							{locale}
+							live
+							shape={{ shape: 'rows', count: 3, lines: 1, lead: 'none' }}
+						/>
 					{:else if rows?.length}
 						<div class="mb-4">
 							<RecordBandBar

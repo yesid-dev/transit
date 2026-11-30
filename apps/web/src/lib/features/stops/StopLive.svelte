@@ -129,7 +129,7 @@
 		<div data-screen-intro>{@render heading()}</div>
 		<div id="stop-detail-departures" class="stop-live-answer" data-slot="screen-answer">
 			{#if waiting}
-				<RecordPending {locale} shape="reading" />
+				<RecordPending {locale} live shape="reading" />
 			{:else if readings?.count}
 				<RecordAnswer
 					{locale}
@@ -200,7 +200,7 @@
 					(readings?.rows.length ?? 0) > predictionPageSize}
 			>
 				{#if waiting}
-					<RecordPending {locale} shape={predictionsShape} />
+					<RecordPending {locale} live shape={predictionsShape} />
 				{:else if readings?.rows.length}
 					<StopPredictionTable
 						rows={readings.rows}
@@ -254,7 +254,7 @@
 		>
 			{#if waiting && hasAlerts}
 				<RecordCard title={t('Notices for this stop', 'Avis pour cet arrêt')}>
-					<RecordPending {locale} shape={noticeShape} />
+					<RecordPending {locale} live shape={noticeShape} />
 				</RecordCard>
 			{:else}
 				<LineLiveNotices

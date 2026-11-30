@@ -30,6 +30,10 @@ describe('EdgeState — all 6 variants render in FR + EN', () => {
 			expect(root).toHaveAttribute('data-variant', 'skeleton');
 			expect(root).toHaveAttribute('aria-busy', 'true');
 			expect(root!.textContent).toContain(lang === 'fr' ? 'Chargement' : 'Loading');
+			const label = root!.querySelector('[data-slot="edge-loading-label"]');
+			expect(label).not.toBeNull();
+			expect(label).not.toHaveClass('sr-only');
+			expect(label?.querySelector('[data-slot="loading-spinner"]')).not.toBeNull();
 		});
 
 		for (const variant of MESSAGE_VARIANTS) {

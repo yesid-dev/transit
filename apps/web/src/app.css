@@ -27,6 +27,60 @@ html {
 	--transit-page-boundary-color: color-mix(in srgb, var(--muted-foreground) 60%, var(--background));
 	--page-boundary-color: var(--transit-page-boundary-color);
 	--transit-scrollbar: color-mix(in srgb, var(--muted-foreground) 75%, var(--background));
+	--transit-skeleton-base: var(--skeleton);
+	--transit-skeleton-sheen: color-mix(in srgb, var(--skeleton) 76%, var(--foreground) 24%);
+}
+
+:is([data-theme='light'], .theme-light) {
+	--transit-skeleton-base: color-mix(in srgb, var(--skeleton) 74%, var(--border) 26%);
+	--transit-skeleton-sheen: color-mix(in srgb, var(--skeleton) 40%, var(--card) 60%);
+}
+
+@media (prefers-color-scheme: light) {
+	:root:not([data-theme='dark']) {
+		--transit-skeleton-base: color-mix(in srgb, var(--skeleton) 74%, var(--border) 26%);
+		--transit-skeleton-sheen: color-mix(in srgb, var(--skeleton) 40%, var(--card) 60%);
+	}
+}
+
+/* Legible, calm shimmer for every waiting placeholder across light and dark themes. */
+[aria-busy='true'] [data-slot='skeleton'],
+[data-slot='skeleton'][data-skeleton-busy] {
+	background-color: var(--transit-skeleton-base);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	[aria-busy='true'] [data-slot='skeleton'],
+	[data-slot='skeleton'][data-skeleton-busy] {
+		background-image: linear-gradient(
+			90deg,
+			var(--transit-skeleton-base) 0%,
+			var(--transit-skeleton-base) 35%,
+			var(--transit-skeleton-sheen) 50%,
+			var(--transit-skeleton-base) 65%,
+			var(--transit-skeleton-base) 100%
+		);
+		background-size: 220% 100%;
+		background-position: 100% 0;
+		animation: transit-skeleton-shimmer 1.8s var(--ease-in-out) infinite;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	[aria-busy='true'] [data-slot='skeleton'],
+	[data-slot='skeleton'][data-skeleton-busy] {
+		background-image: none;
+		animation: none;
+	}
+}
+
+@keyframes transit-skeleton-shimmer {
+	0% {
+		background-position: 100% 0;
+	}
+	100% {
+		background-position: -100% 0;
+	}
 }
 
 /* Marketing surfaces (How we measure) restore the @yesid/tokens marketing treatment. */
@@ -182,6 +236,12 @@ html {
    ink, as vehicle bodies on the map do. Shape, dash, position and the legend glyphs carry the
    status. Separators and bands drawn in the card colour take Canvas. */
 @media (forced-colors: active) {
+	[aria-busy='true'] [data-slot='skeleton'],
+	[data-slot='skeleton'][data-skeleton-busy] {
+		background-image: none;
+		outline: 1px solid GrayText;
+		outline-offset: -1px;
+	}
 	svg {
 		--dataviz-status-early: CanvasText;
 		--dataviz-status-on-time: CanvasText;
@@ -336,9 +396,14 @@ body {
 		--dataviz-status-unknown: #6b6b6b;
 	}
 
-	[data-slot="app-shell"] :is([data-slot="app-frame-chrome"], [data-slot="surface-rail"], [data-slot="surface-rail-mobile"], [data-slot="record-patience"], [data-slot="page-section-boundary"], [data-slot="article-header-boundary"], [data-slot="footer"], [data-testid="toc-pill"], button:not([aria-controls])),
+	[data-slot="app-shell"] :is([data-slot="app-frame-chrome"], [data-slot="route-progress"], [data-slot="surface-rail"], [data-slot="surface-rail-mobile"], [data-slot="record-patience"], [data-slot="page-section-boundary"], [data-slot="article-header-boundary"], [data-slot="footer"], [data-testid="toc-pill"], button:not([aria-controls])),
 	[data-slot="app-shell"] [role="dialog"] {
 		display: none !important;
+	}
+	[aria-busy='true'] [data-slot='skeleton'],
+	[data-slot='skeleton'][data-skeleton-busy] {
+		background-image: none;
+		animation: none;
 	}
 
 	[data-slot="app-shell"]:is(.circuit-grid),

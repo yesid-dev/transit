@@ -5,6 +5,7 @@
 	import { RoutePlate } from '@yesid/ui/brand';
 	import { ShowMore } from '@yesid/ui/table';
 	import { Button } from '@yesid/ui/button';
+	import LoadingSpinner from '#lib/components/edge/LoadingSpinner.svelte';
 	import FreshnessStamp from '#lib/components/surface/FreshnessStamp.svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import {
@@ -232,14 +233,21 @@
 		</div>
 	{/if}
 	{#if page}
-		<p role="status" class:sr-only={!notice} class:search-list-none={notice}>
-			{notice || announcement}
+		<p
+			role="status"
+			class:sr-only={!notice}
+			class:search-list-none={notice}
+			class:search-list-loading={notice === copy.loading}
+		>
+			{#if notice === copy.loading}<LoadingSpinner />{/if}<span>{notice || announcement}</span>
 		</p>
 		{#if notice === copy.unavailable}<Button variant="outline" wrap onclick={page.onRetry}
 				>{page.retryLabel}</Button
 			>{/if}
 	{:else if notice}
-		<p class="search-list-none">{notice}</p>
+		<p class="search-list-none" class:search-list-loading={notice === copy.loading}>
+			{#if notice === copy.loading}<LoadingSpinner />{/if}<span>{notice}</span>
+		</p>
 	{/if}
 	{#if showNotTracked}<p class="search-list-none">{copy.notTracked}</p>{/if}
 	{#if page && groups.length}
@@ -345,6 +353,12 @@
 	}
 	.search-list-none {
 		color: var(--foreground);
+	}
+	.search-list-loading {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		color: var(--muted-foreground);
 	}
 	.search-list-box {
 		display: flex;

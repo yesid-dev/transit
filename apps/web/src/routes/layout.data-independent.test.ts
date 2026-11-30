@@ -354,6 +354,50 @@ describe('root layout data-independent legal routes', () => {
 		expect(assign).toHaveBeenCalledWith(href);
 		assign.mockRestore();
 	});
+
+	it('activates the top route progress bar on page/filter transitions and clears it after navigation', async () => {
+		const view = renderWithoutV1('/lines?provider=stm&period=7-days', 'en');
+		const progress = view.container.querySelector('[data-slot="route-progress"]');
+		expect(progress).not.toBeNull();
+		expect(progress).toHaveAttribute('aria-hidden', 'true');
+		expect(progress).not.toHaveAttribute('data-active');
+
+		// Hash-only or shallow goto updates do not activate the route bar.
+		harness.beforeNavigateCallbacks.at(-1)?.({
+			willUnload: false,
+			shallow: true,
+			type: 'goto',
+			from: { url: new URL('https://transit.yesid.dev/lines?provider=stm&period=7-days') },
+			to: { url: new URL('https://transit.yesid.dev/lines?provider=stm&period=30-days') },
+			cancel: vi.fn(),
+		});
+		await tick();
+		expect(progress).not.toHaveAttribute('data-active');
+
+		// Filter or route navigation activates the top bar immediately.
+		harness.beforeNavigateCallbacks.at(-1)?.({
+			willUnload: false,
+			shallow: false,
+			type: 'link',
+			from: { url: new URL('https://transit.yesid.dev/lines?provider=stm&period=7-days') },
+			to: { url: new URL('https://transit.yesid.dev/lines?provider=stm&period=30-days') },
+			cancel: vi.fn(),
+		});
+		await tick();
+		expect(progress).toHaveAttribute('data-active', 'true');
+
+		// Completing the navigation clears the bar cleanly.
+		for (const callback of harness.afterNavigateCallbacks) {
+			callback({
+				from: { url: new URL('https://transit.yesid.dev/lines?provider=stm&period=7-days') },
+				to: { url: new URL('https://transit.yesid.dev/lines?provider=stm&period=30-days') },
+				type: 'link',
+				shallow: false,
+			});
+		}
+		await tick();
+		expect(progress).not.toHaveAttribute('data-active');
+	});
 	it.each([
 		['/privacy', 'en', 'Open-source and third-party rights are identified'],
 		['/fr/terms', 'fr', 'Les droits liés au code ouvert et au contenu tiers sont indiqués'],

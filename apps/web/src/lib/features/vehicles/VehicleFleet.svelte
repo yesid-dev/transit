@@ -725,6 +725,7 @@
 			{#if waitingForRows}
 				{#key data.fleet}<RecordPending
 						{locale}
+						live={liveMode}
 						answer={data.fleet}
 						shape={rowShape}
 						busy={!liveMode && result?.kind === 'busy'}

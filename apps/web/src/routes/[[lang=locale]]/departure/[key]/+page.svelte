@@ -58,7 +58,7 @@
 	import RecordCard from '#lib/features/record/RecordCard.svelte';
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
 	import ScreenTitle from '#lib/features/record/ScreenTitle.svelte';
-	import { Skeleton } from '@yesid/ui/skeleton';
+	import WaitingFoot from '#lib/features/home/WaitingFoot.svelte';
 	import StateMark from '#lib/features/record/StateMark.svelte';
 	import DeparturePredictions from '#lib/features/trips/DeparturePredictions.svelte';
 	import { isBeforeTodaysDeparture } from '#lib/features/trips/departureLive.ts';
@@ -393,9 +393,7 @@
 						</div>
 						{#snippet evidence()}
 							<!-- The evidence line's place, filled when the answer comes. -->
-							<div class="pending-evidence" aria-hidden="true">
-								<Skeleton class="h-4 w-56 max-w-full" />
-							</div>
+							<WaitingFoot />
 						{/snippet}
 					</RecordCard>
 				{:then result}
@@ -644,10 +642,10 @@
 					<div data-screen-intro class="min-[1280px]:-mb-4">{@render heading()}</div>
 					{#await data.liveTrips}
 						<div data-slot="screen-answer" class="min-[1280px]:-mb-4">
-							<RecordPending locale={data.lang} shape="answer" />
+							<RecordPending locale={data.lang} shape="answer" live />
 						</div>
 						<RecordCard title={tripCopy[data.lang].reportedPredictions}>
-							<RecordPending locale={data.lang} shape={predictionsShape} />
+							<RecordPending locale={data.lang} shape={predictionsShape} live />
 						</RecordCard>
 					{:then result}
 						{@const trips = result?.trips ?? []}
@@ -791,11 +789,6 @@
 		.departure-answer {
 			min-block-size: 0;
 		}
-	}
-	.pending-evidence {
-		display: flex;
-		align-items: center;
-		min-block-size: 1.375rem;
 	}
 	.delay-readings {
 		display: grid;

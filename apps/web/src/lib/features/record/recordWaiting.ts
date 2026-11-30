@@ -142,9 +142,9 @@ export function skeletonBlockSize(waiting: RecordWaiting): string | null {
 }
 
 /**
- * A waiting card keeps a foot line under its shape for the words, empty and invisible before
- * 3 s, so the words never cover a bar and the height never changes when they appear. One line
- * of small text; two on a phone, where the busy sentence wraps. RecordPending draws these.
+ * A waiting card keeps a foot line under its shape for the loading words from the first frame,
+ * so the words never cover a bar and the height never changes when they escalate at 3 s. One
+ * line of small text; two on a phone, where the busy sentence wraps. RecordPending draws these.
  */
 export const pendingFootRem = { gap: 0.5, wide: 1.375, phone: 2.75 } as const;
 
@@ -169,7 +169,11 @@ export function pendingBlockSize(waiting: RecordWaiting): { wide: string; phone:
 
 /** Words a waiting card shows under its skeleton, small and muted. */
 export const cardWaitingWords = {
-	/** After 3 s. Before that the shape alone speaks. */
+	/** From the first frame so every waiting card clearly signals active loading. */
+	loading: { en: 'Loading record…', fr: 'Chargement du bilan…' },
+	/** From the first frame on live-data cards. */
+	loadingLive: { en: 'Loading live data…', fr: 'Chargement en direct…' },
+	/** After 3 s. */
 	still: { en: 'Still calculating…', fr: 'Calcul toujours en cours…' },
 	/** The engine said busy: the skeleton stays and the card asks again. */
 	busy: {

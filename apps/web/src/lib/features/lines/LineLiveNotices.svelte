@@ -108,7 +108,7 @@
 	{stamp}
 >
 	{#if pending}
-		<RecordPending {locale} shape={{ shape: 'notice', count: 2 }} />
+		<RecordPending {locale} live shape={{ shape: 'notice', count: 2 }} />
 	{:else if !tracked}
 		{@render empty(alertsNotPublishedLine(agency, locale, Boolean(officialAlertsUrl)))}
 	{:else if !ready}

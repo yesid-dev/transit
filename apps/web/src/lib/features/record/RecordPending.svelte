@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { Skeleton } from '@yesid/ui/skeleton';
 	import { onMount, type Snippet } from 'svelte';
+	import LoadingSpinner from '#lib/components/edge/LoadingSpinner.svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import type { Awaitable } from '#lib/site/ready.ts';
 	import { getRecordPatience } from './recordPatience.ts';
@@ -9,6 +9,7 @@
 
 	let {
 		locale,
+		live = false,
 		liveAnswer = false,
 		fullWidthContext = false,
 		busy = false,
@@ -17,12 +18,14 @@
 		skeleton,
 	}: {
 		locale: Locale;
+		/** Marks a live-data waiting card so its immediate label names live data. */
+		live?: boolean;
 		/** Live answers show a stamp and two actions without a Record evidence row. */
 		liveAnswer?: boolean;
 		fullWidthContext?: boolean;
 		busy?: boolean;
 		answer?: Awaitable<{ kind: string }>;
-		/** The final shape of the card body. Without one, one pulsing text line. */
+		/** The final shape of the card body. Without one, the loading line stands on its own. */
 		shape?: RecordWaiting;
 		/** A caller can supply a skeleton for a layout with no shared shape. */
 		skeleton?: Snippet;
@@ -34,6 +37,7 @@
 	);
 	// A Live answer has no evidence line, so its words keep the foot line.
 	const inlineWords = $derived(answerShape && !liveAnswer);
+	const isLive = $derived(live || liveAnswer);
 	const register = getRecordPatience();
 	let late = $state(false);
 	onMount(() => {
@@ -57,15 +61,21 @@
 		// An await block may unmount before the promise's other listeners have run.
 		return () => queueMicrotask(finish);
 	});
-	// Waiting, slow and busy share one skeleton; only these words change.
+	// Waiting, slow and busy share one skeleton and reserved line; only these words escalate.
 	const words = $derived(
-		busy ? cardWaitingWords.busy[locale] : late ? cardWaitingWords.still[locale] : '',
+		busy
+			? cardWaitingWords.busy[locale]
+			: late
+				? cardWaitingWords.still[locale]
+				: isLive
+					? cardWaitingWords.loadingLive[locale]
+					: cardWaitingWords.loading[locale],
 	);
 </script>
 
-<!-- The shape, then a foot line kept for the words from the first frame, so nothing moves when
-     they appear and they never cover a bar. Without a shape the foot line pulses until the words
-     take its place. Screens with a RecordPatience region announce once for every card. -->
+<!-- The shape, then a foot line showing the spinner and loading copy from the first frame, so
+     waiting cards feel clearly active and nothing moves when the copy escalates at 3 s.
+     Screens with a RecordPatience region announce once for every card. -->
 <div
 	class="record-pending"
 	class:plain-answer={!shape && !skeleton}
@@ -79,9 +89,8 @@
 			role={register ? undefined : 'status'}
 			data-slot="record-pending-words"
 		>
-			{#if words}{words}{:else if (!shape && !skeleton) || inlineWords}<Skeleton
-					class="h-4 w-48 max-w-full"
-				/>{/if}
+			<LoadingSpinner />
+			<span>{words}</span>
 		</div>
 	{/snippet}
 	{#if skeleton}
@@ -108,7 +117,8 @@
 	}
 	.pending-words {
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
+		gap: 0.5rem;
 		/* pendingFootRem.wide: one line of small text */
 		min-block-size: 1.375rem;
 		max-inline-size: var(--measure-body);
@@ -119,8 +129,17 @@
 	}
 	/* On the answer's evidence line the words read like "Counted: …" and take its height. */
 	.pending-evidence {
+		display: inline-flex;
+		align-items: flex-start;
+		gap: 0.5rem;
+		min-inline-size: 0;
 		font-size: var(--text-small);
+		line-height: 1.375rem;
 		color: var(--muted-foreground);
+	}
+	.pending-words :global([data-slot='loading-spinner']),
+	.pending-evidence :global([data-slot='loading-spinner']) {
+		margin-block-start: 0.25rem;
 	}
 	/* pendingFootRem.phone: the busy sentence takes two lines on a phone. */
 	@media (max-width: 39.999rem) {

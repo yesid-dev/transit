@@ -383,7 +383,7 @@
 				</div>
 				{#snippet evidence()}
 					{#await punctualityAnswer}
-						<Skeleton class="h-5 w-48 max-w-full" />
+						<Skeleton busy class="h-5 w-48 max-w-full" />
 					{:then result}
 						{#if result.kind === 'answer'}<LineRecordEvidence
 								evidence={result.answer.evidence}
@@ -448,7 +448,7 @@
 					{/snippet}
 					{#snippet toggle()}
 						{#await dailyAnswer}
-							<Skeleton class="h-11 w-24" />
+							<Skeleton busy class="h-11 w-24" />
 						{:then result}
 							{#if result.kind === 'answer'}
 								{#if 'cells' in result.answer && result.answer.cells.length}
@@ -501,7 +501,7 @@
 			{/snippet}
 			{#snippet toggle()}
 				{#await hourlyAnswer}
-					<Skeleton class="h-11 w-24" />
+					<Skeleton busy class="h-11 w-24" />
 				{:then result}
 					{#if result.kind === 'answer'}
 						{#if 'cells' in result.answer && result.answer.cells.length}

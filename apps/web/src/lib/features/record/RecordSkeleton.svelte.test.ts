@@ -13,9 +13,9 @@ afterEach(() => vi.useRealTimers());
 const empty = createRawSnippet(() => ({ render: () => '<span></span>' }));
 
 const shapes: [string, RecordWaiting, number][] = [
-	// One evidence line under an answer: versions never show on screen.
-	['answer', 'answer', 7],
-	['answer with its comparison line', { shape: 'answer', comparison: true }, 8],
+	// One evidence line under an answer: versions never show on screen; loading status sits inline.
+	['answer', 'answer', 6],
+	['answer with its comparison line', { shape: 'answer', comparison: true }, 7],
 	['reading', 'reading', 5],
 	['facts', 'facts', 6],
 	['facts (4)', { shape: 'facts', count: 4 }, 8],
@@ -42,7 +42,7 @@ const shapes: [string, RecordWaiting, number][] = [
 	['tiles (4)', { shape: 'tiles', count: 4 }, 8],
 ];
 
-it.each(shapes)('draws the %s shape hidden, pulsing and silent', (_, shape, placeholders) => {
+it.each(shapes)('draws the %s shape with immediate loading cue', (_, shape, placeholders) => {
 	const { container } = render(RecordPending, { locale: 'en', shape });
 	const pending = container.querySelector('[data-record-pending]');
 	const reservation = container.querySelector('[data-waiting-shape]');
@@ -54,8 +54,10 @@ it.each(shapes)('draws the %s shape hidden, pulsing and silent', (_, shape, plac
 	// The kit pulses a Skeleton under any aria-busy="true" ancestor.
 	expect(reservation).toHaveAttribute('aria-busy', 'true');
 	expect(reservation?.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(placeholders);
-	// Before 3 s the shape alone speaks.
-	expect(screen.getByRole('status')).toHaveTextContent(/^$/);
+	// From frame 1 the status line shows the spinner and immediate loading copy.
+	const status = screen.getByRole('status');
+	expect(status).toHaveTextContent('Loading record…');
+	expect(status.querySelector('[data-slot="loading-spinner"]')).not.toBeNull();
 });
 
 it.each([
@@ -75,16 +77,37 @@ it('keeps an answer at the height of its layout', () => {
 });
 
 it.each([
-	['en', 'Still calculating…'],
-	['fr', 'Calcul toujours en cours…'],
-] as const)('says it is still calculating after 3 s, in %s', async (locale, words) => {
-	vi.useFakeTimers();
-	render(RecordPending, { locale, shape: 'facts' });
-	await vi.advanceTimersByTimeAsync(2_999);
-	expect(screen.getByRole('status')).toHaveTextContent(/^$/);
-	await vi.advanceTimersByTimeAsync(1);
-	expect(screen.getByRole('status')).toHaveTextContent(words);
-});
+	['en', 'Loading record…', 'Still calculating…'],
+	['fr', 'Chargement du bilan…', 'Calcul toujours en cours…'],
+] as const)(
+	'shows loading immediately and escalates after 3 s, in %s',
+	async (locale, initial, words) => {
+		vi.useFakeTimers();
+		render(RecordPending, { locale, shape: 'facts' });
+		expect(screen.getByRole('status')).toHaveTextContent(initial);
+		await vi.advanceTimersByTimeAsync(2_999);
+		expect(screen.getByRole('status')).toHaveTextContent(initial);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(screen.getByRole('status')).toHaveTextContent(words);
+	},
+);
+
+it.each([
+	['en', 'Loading live data…'],
+	['fr', 'Chargement en direct…'],
+] as const)(
+	'shows live loading copy immediately when live or liveAnswer is set, in %s',
+	(locale, words) => {
+		const first = render(RecordPending, { locale, shape: 'answer', liveAnswer: true });
+		expect(first.getByRole('status')).toHaveTextContent(words);
+		expect(first.container.querySelector('[data-slot="loading-spinner"]')).not.toBeNull();
+		first.unmount();
+
+		const second = render(RecordPending, { locale, shape: 'table', live: true });
+		expect(second.getByRole('status')).toHaveTextContent(words);
+		expect(second.container.querySelector('[data-slot="loading-spinner"]')).not.toBeNull();
+	},
+);
 
 it.each([
 	['en', 'Waiting for a turn. This card asks again in a few seconds.'],
@@ -104,21 +127,23 @@ it('keeps the words in their own line under the shape, never over a bar', async 
 	const { container } = render(RecordPending, { locale: 'en', shape: 'grid' });
 	const pending = container.querySelector('[data-record-pending]');
 	const foot = pending?.lastElementChild;
-	// The foot line is there from the first frame, empty, so nothing moves at 3 s.
+	// The foot line is there from the first frame with the spinner and loading copy, so nothing moves at 3 s.
 	expect(foot).toHaveAttribute('data-slot', 'record-pending-words');
 	expect(foot?.previousElementSibling).toHaveAttribute('data-waiting-shape', 'grid');
-	expect(foot).toBeEmptyDOMElement();
+	expect(foot).toHaveTextContent('Loading record…');
+	expect(foot?.querySelector('[data-slot="loading-spinner"]')).not.toBeNull();
 	await vi.advanceTimersByTimeAsync(3_000);
 	expect(foot).toHaveTextContent('Still calculating…');
 	expect(foot?.querySelector('[data-slot="skeleton"]')).toBeNull();
 });
 
-it('pulses one text line without a shape, then shows the words in its place', async () => {
+it('shows the loading line without a shape, then escalates in place', async () => {
 	vi.useFakeTimers();
 	const { container } = render(RecordPending, { locale: 'fr' });
 	const foot = container.querySelector('[data-slot="record-pending-words"]');
 	expect(container.querySelector('[data-waiting-shape]')).toBeNull();
-	expect(foot?.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(1);
+	expect(foot).toHaveTextContent('Chargement du bilan…');
+	expect(foot?.querySelector('[data-slot="loading-spinner"]')).not.toBeNull();
 	expect(foot?.closest('[aria-busy="true"]')).not.toBeNull();
 	await vi.advanceTimersByTimeAsync(3_000);
 	expect(foot).toHaveTextContent('Calcul toujours en cours…');

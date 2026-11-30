@@ -33,11 +33,14 @@
 	import { provideRecordPeriodNotice } from '#lib/site/recordPeriodNoticeContext.ts';
 	import { provideRecordPageStamp } from '#lib/site/recordPageStampContext.ts';
 	import { recordStamp } from '#lib/site/presenter.ts';
+	import LoadingSpinner from '#lib/components/edge/LoadingSpinner.svelte';
 	import RecordPatience from '#lib/features/record/RecordPatience.svelte';
 	import RecordCard from '#lib/features/record/RecordCard.svelte';
+	import { cardWaitingWords } from '#lib/features/record/recordWaiting.ts';
 
 	interface AppShellProps {
 		navigation: NavigationLifecycle;
+		navigating?: boolean;
 		fullViewport?: boolean;
 		mapCreditHeight?: number;
 		locale?: Locale;
@@ -57,6 +60,7 @@
 
 	let {
 		navigation,
+		navigating = false,
 		fullViewport = false,
 		mapCreditHeight = 0,
 		locale: localeProp,
@@ -329,6 +333,14 @@
 							<Skeleton class="h-4 w-2/3" />
 						</div>
 					{/each}
+					<div class="about-rail-loading">
+						<LoadingSpinner />
+						<span>
+							{frame.mode === 'live'
+								? cardWaitingWords.loadingLive[locale]
+								: cardWaitingWords.loading[locale]}
+						</span>
+					</div>
 				</div>
 			</RecordCard>
 		</div>
@@ -344,6 +356,14 @@
 	data-slot="app-shell"
 	onfocusin={() => (now = clockOnFocus(provider, now))}
 >
+	<div
+		class="route-progress"
+		data-slot="route-progress"
+		data-active={navigating ? 'true' : undefined}
+		aria-hidden="true"
+	>
+		<div class="route-progress-bar"></div>
+	</div>
 	<AppFrame
 		{header}
 		footer={footer && !fullViewport ? streamingFooter : footer}
@@ -389,7 +409,12 @@
 			{@render main()}
 		{:else}
 			<div class="streaming-main" {@attach observePending}>
-				<RecordPatience {locale} period={frame.period} scope={url.pathname + url.search}>
+				<RecordPatience
+					{locale}
+					period={frame.period}
+					scope={url.pathname + url.search}
+					mode={frame.mode}
+				>
 					{@render main()}
 				</RecordPatience>
 			</div>
@@ -398,6 +423,72 @@
 </div>
 
 <style>
+	/* Top-of-viewport progress bar for route/filter transitions and active streamed loads. */
+	.route-progress {
+		position: fixed;
+		inset-block-start: 0;
+		inset-inline: 0;
+		block-size: 3px;
+		z-index: var(--z-overlay);
+		pointer-events: none;
+		overflow: hidden;
+		opacity: 0;
+		visibility: hidden;
+		transition:
+			opacity var(--duration-fast) var(--ease-out),
+			visibility var(--duration-fast) var(--ease-out);
+	}
+	.route-progress[data-active='true'],
+	.app-shell-root:has(.streaming-main :global([data-record-pending])) .route-progress {
+		opacity: 1;
+		visibility: visible;
+		background: color-mix(in srgb, var(--primary) 18%, transparent);
+	}
+	.route-progress-bar {
+		position: absolute;
+		inset-block: 0;
+		inline-size: 38%;
+		border-radius: var(--radius-pill);
+		background: var(--primary);
+		transform: translateX(-110%);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.route-progress[data-active='true'] .route-progress-bar,
+		.app-shell-root:has(.streaming-main :global([data-record-pending])) .route-progress-bar {
+			animation: route-progress-glide 1.4s var(--ease-in-out) infinite;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.route-progress {
+			transition: none;
+		}
+		.route-progress-bar {
+			inline-size: 100%;
+			transform: none;
+			animation: none;
+		}
+	}
+	@keyframes route-progress-glide {
+		0% {
+			transform: translateX(-110%);
+		}
+		100% {
+			transform: translateX(300%);
+		}
+	}
+	@media (forced-colors: active) {
+		.route-progress-bar {
+			background: Highlight;
+		}
+	}
+	.about-rail-loading {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		font-size: var(--text-small);
+		line-height: 1.375rem;
+		color: var(--muted-foreground);
+	}
 	/* The content slot inherits AppFrame's measured header height (including its SSR fallback). */
 	.streaming-main:has(:global([data-record-pending])) {
 		min-block-size: calc(100dvh - var(--app-frame-header-height) + var(--space-card-gap));

@@ -73,3 +73,13 @@ it.each([
 		}
 	},
 );
+
+it.each([
+	['en', 'Loading live reports…', 'Loading live data…'],
+	['fr', 'Chargement des données en direct…', 'Chargement en direct…'],
+] as const)('announces live loading on live screens in %s', (locale, screenCopy, cardCopy) => {
+	const pending = Promise.withResolvers<{ kind: string }>();
+	render(RecordPatienceHarness, { locale, mode: 'live', readings: [pending.promise] });
+	expect(screen.getByRole('status')).toHaveTextContent(screenCopy);
+	expect(screen.getByText(cardCopy)).toBeVisible();
+});

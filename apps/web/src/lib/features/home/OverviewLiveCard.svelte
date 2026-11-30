@@ -3,6 +3,7 @@
 	import type { StampProps } from '@yesid/ui/brand';
 	import RecordBandBar from '../record/charts/RecordBandBar.svelte';
 	import { Skeleton } from '@yesid/ui/skeleton';
+	import RecordPending from '../record/RecordPending.svelte';
 	import RecordSkeleton from '../record/RecordSkeleton.svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import type { Manifest } from '#lib/schemas/index.ts';
@@ -143,18 +144,22 @@
 <RecordCard interactive title={t.live} class="overview-live" {stamp} stampRule>
 	<div class="live-readings" class:no-agency-alerts={!alertsAvailable}>
 		{#if reporting.kind === 'pending'}
-			<div class="grid min-w-0 gap-3" aria-busy="true" data-record-pending>
-				<div class="grid min-h-16 content-start gap-2">
-					<Skeleton class="h-12 w-28 max-w-full" />
-					<Skeleton class="h-5 w-64 max-w-full" />
-				</div>
-				<RecordSkeleton shape="bands" />
-				<RecordSkeleton shape={{ shape: 'facts', count: 2 }} />
-				<div class="late-lines-waiting grid gap-3">
-					<Skeleton class="h-6 w-48 max-w-full" />
-					<RecordSkeleton shape={{ shape: 'table', rows: OVERVIEW_LATE_LINE_LIMIT }} />
-				</div>
-			</div>
+			<RecordPending {locale} live>
+				{#snippet skeleton()}
+					<div class="grid min-w-0 gap-3" aria-hidden="true">
+						<div class="grid min-h-16 content-start gap-2">
+							<Skeleton class="h-12 w-28 max-w-full" />
+							<Skeleton class="h-5 w-64 max-w-full" />
+						</div>
+						<RecordSkeleton shape="bands" />
+						<RecordSkeleton shape={{ shape: 'facts', count: 2 }} />
+						<div class="late-lines-waiting grid gap-3">
+							<Skeleton class="h-6 w-48 max-w-full" />
+							<RecordSkeleton shape={{ shape: 'table', rows: OVERVIEW_LATE_LINE_LIMIT }} />
+						</div>
+					</div>
+				{/snippet}
+			</RecordPending>
 		{:else}
 			<div class="min-h-16">
 				<RecordAnswer

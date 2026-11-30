@@ -100,6 +100,7 @@
 		onNavigate,
 		afterNavigate,
 	});
+	let routeLoading = $state(false);
 
 	let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
 
@@ -339,11 +340,18 @@
 	}
 
 	onMount(() => {
+		const clearLoading = () => {
+			routeLoading = false;
+		};
+		window.addEventListener('pageshow', clearLoading);
 		// Kit finishes wiring its router after component mount callbacks.
 		const ready = setTimeout(() => {
 			document.documentElement.dataset.hydrated = '';
 		});
-		return () => clearTimeout(ready);
+		return () => {
+			window.removeEventListener('pageshow', clearLoading);
+			clearTimeout(ready);
+		};
 	});
 
 	onMount(() => {
@@ -380,6 +388,7 @@
 
 	afterNavigate(({ from, to, type, shallow }) => {
 		if (shallow && type === 'goto') return;
+		routeLoading = false;
 		if (!to || type === 'enter' || type === 'popstate') return;
 		if (from?.url.pathname !== to.url.pathname || from.url.hash !== to.url.hash) {
 			resetMainScroll(to.url.hash);
@@ -392,11 +401,19 @@
 	beforeNavigate((navigation) => {
 		if (navigation.shallow && navigation.type === 'goto') return;
 
+		const changesView =
+			navigation.willUnload ||
+			!navigation.from ||
+			!navigation.to ||
+			navigation.from.url.pathname !== navigation.to.url.pathname ||
+			navigation.from.url.search !== navigation.to.url.search;
+
 		if (
 			!navigation.willUnload &&
 			navigation.to &&
 			(navigation.to.url.searchParams.get('provider') ?? data.defaultProviderId) !== data.providerId
 		) {
+			routeLoading = true;
 			navigation.cancel();
 			location.assign(navigation.to.url.href);
 			return;
@@ -407,9 +424,12 @@
 			toHref: navigation.to?.url.href ?? null,
 		});
 		if (decision.reload && decision.href) {
+			routeLoading = true;
 			navigation.cancel();
 			location.href = decision.href;
+			return;
 		}
+		if (changesView) routeLoading = true;
 	});
 
 	function retryBoot() {
@@ -432,6 +452,7 @@
 
 	<AppShell
 		{navigation}
+		navigating={routeLoading}
 		fullViewport={isFullBleed}
 		{mapCreditHeight}
 		{locale}

@@ -65,6 +65,7 @@
 	>
 		{#if waiting}<RecordPending
 				{locale}
+				live
 				shape={{ shape: 'rows', count: stops.length, lines: 2, lead: 'code', header: false }}
 			/>{:else}
 			<ul class="grid gap-x-(--space-card-gap) md:grid-cols-2">

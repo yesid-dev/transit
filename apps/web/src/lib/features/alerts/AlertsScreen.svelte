@@ -587,10 +587,10 @@
 						<RecordGroup density="compact"
 							><ScreenTitle {title} {subtitle} />
 							<div data-slot="screen-answer">
-								<RecordPending {locale} shape={answerWaiting} />
+								<RecordPending {locale} live shape={answerWaiting} />
 							</div>
 							<RecordCard title={alertSections.effect[locale]} stampRule
-								><RecordPending {locale} /></RecordCard
+								><RecordPending {locale} live /></RecordCard
 							></RecordGroup
 						>
 						<RecordGroup density="compact">
@@ -599,10 +599,10 @@
 								title={t('In effect now', 'En vigueur maintenant')}
 							>
 								<AlertFiltersWaiting {locale} />
-								<RecordPending {locale} shape={noticesShape} />
+								<RecordPending {locale} live shape={noticesShape} />
 							</NoticeSection>
 							<RecordCard title={alertSections.line[locale]} stampRule reserve={lineShape}
-								><RecordPending {locale} shape={lineShape} /></RecordCard
+								><RecordPending {locale} live shape={lineShape} /></RecordCard
 							>
 						</RecordGroup>
 						<RecordGroup density="compact">{@render liveAbout(null)}</RecordGroup>

@@ -27,7 +27,7 @@
 	data-slot={embedded ? undefined : 'screen-answer'}
 >
 	{#if pending}
-		<RecordPending {locale}>
+		<RecordPending {locale} live>
 			{#snippet skeleton()}
 				<div class="live-reading-shape" data-waiting-shape="reading" aria-hidden="true">
 					<Skeleton class="h-8 w-24 max-w-full" />

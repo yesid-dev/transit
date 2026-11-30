@@ -146,9 +146,9 @@
 			{#snippet pending()}
 				<RecordGroup
 					><ScreenTitle title={t('Data health', 'Santé des données')} subtitle={subject} />
-					<div data-slot="screen-answer"><RecordPending {locale} shape="answer" /></div>
+					<div data-slot="screen-answer"><RecordPending {locale} live shape="answer" /></div>
 					<RecordCard title={table} stampRule reserve={feedShape}
-						><RecordPending {locale} shape={feedShape} /></RecordCard
+						><RecordPending {locale} live shape={feedShape} /></RecordCard
 					></RecordGroup
 				>
 				<RecordGroup>{@render about(null)}</RecordGroup>

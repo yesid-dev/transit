@@ -7,6 +7,8 @@
 	import { AnswerLead, RoutePlate, StatusMark } from '@yesid/ui/brand';
 	import RecordAnswer from '#lib/features/record/RecordAnswer.svelte';
 	import { Skeleton } from '@yesid/ui/skeleton';
+	import LoadingSpinner from '#lib/components/edge/LoadingSpinner.svelte';
+	import { cardWaitingWords } from '#lib/features/record/recordWaiting.ts';
 	import RecordCard from '#lib/features/record/RecordCard.svelte';
 	import StateMark from '#lib/features/record/StateMark.svelte';
 	import AboutLiveFigures from '#lib/features/record/AboutLiveFigures.svelte';
@@ -483,13 +485,21 @@
 													})}
 												/>
 											{:else}
-												<p role="status">
-													{live.familyStates.trips.phase === 'failed'
-														? t(
-																'Predictions are temporarily unavailable.',
-																'Les prévisions sont temporairement indisponibles.',
-															)
-														: t('Loading predictions…', 'Chargement des prévisions…')}
+												<p
+													class="flex items-center gap-2 text-small text-muted-foreground"
+													role="status"
+												>
+													{#if live.familyStates.trips.phase !== 'failed'}
+														<LoadingSpinner />
+													{/if}
+													<span>
+														{live.familyStates.trips.phase === 'failed'
+															? t(
+																	'Predictions are temporarily unavailable.',
+																	'Les prévisions sont temporairement indisponibles.',
+																)
+															: t('Loading predictions…', 'Chargement des prévisions…')}
+													</span>
 												</p>
 											{/if}
 										</Sheet.Body>
@@ -523,14 +533,20 @@
 				<DashboardGrid gutter={false} minTile="20rem" class="items-start">
 					<RecordCard interactive title={t('In the record', 'Au bilan')}>
 						<div class="vehicle-last-seen" data-slot="vehicle-last-seen">
-							{#if view === 'waiting'}<div class="grid gap-2" aria-hidden="true">
-									<Skeleton class="h-4 w-full max-w-72" />
-									<Skeleton class="h-4 w-48 max-w-full" />
+							{#if view === 'waiting'}<div class="grid gap-2" aria-busy="true">
+									<div class="grid gap-2" aria-hidden="true">
+										<Skeleton class="h-4 w-full max-w-72" />
+									</div>
+									<p class="flex items-center gap-2 text-small text-muted-foreground">
+										<LoadingSpinner />
+										<span>{cardWaitingWords.loadingLive[locale]}</span>
+									</p>
 								</div>
 							{:else}
 								<p>
-									{#if lastSeen}{#await lastSeen}<span class="sr-only"
-												>{t('Loading…', 'Chargement…')}</span
+									{#if lastSeen}{#await lastSeen}<span
+												class="inline-flex items-center gap-2 text-small text-muted-foreground"
+												><LoadingSpinner /><span>{t('Loading…', 'Chargement…')}</span></span
 											>{:then seen}{lastSeenSentence(seen)}{:catch}{recordConnection.unreachable[
 												locale
 											]}{/await}{/if}
@@ -575,8 +591,8 @@
 	/>
 {/snippet}
 {#snippet waitingMark()}<span
-		class="inline-flex min-w-0 items-baseline gap-2 font-semibold"
-		aria-hidden="true"><span class="font-mono">&nbsp;</span></span
+		class="inline-flex min-w-0 items-center gap-2 font-semibold"
+		aria-hidden="true"><LoadingSpinner size="md" /></span
 	>{/snippet}
 
 {#snippet viewRecord()}

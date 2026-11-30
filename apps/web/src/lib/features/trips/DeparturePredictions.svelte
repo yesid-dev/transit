@@ -33,7 +33,7 @@
 {:else}
 	<RecordCard title={tripCopy[locale].reportedPredictions} reserve={{ shape: 'table', rows: 6 }}>
 		{#if !resource.settled}
-			<RecordPending {locale} shape={{ shape: 'table', rows: 6 }} />
+			<RecordPending {locale} live shape={{ shape: 'table', rows: 6 }} />
 		{:else}
 			<p>{tripCopy[locale].noPredictions}</p>
 		{/if}

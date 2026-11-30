@@ -18,11 +18,13 @@
 		locale,
 		period,
 		scope,
+		mode = 'record',
 		children,
 	}: {
 		locale: Locale;
 		period: DateWindow | null;
 		scope: string;
+		mode?: 'record' | 'live';
 		children: Snippet;
 	} = $props();
 
@@ -88,7 +90,13 @@
 	// One live region for the screen; each waiting card shows its own words under its shape.
 	const loading = $derived(pending > 0 || busy > 0);
 	const stage = $derived(
-		busy > 0 || (slow && pending > 0) ? 'still' : loading ? 'loading' : 'done',
+		busy > 0 || (slow && pending > 0)
+			? 'still'
+			: loading
+				? mode === 'live'
+					? 'live'
+					: 'loading'
+				: 'done',
 	);
 	const french = $derived(locale === 'fr');
 	const retryTime = $derived(

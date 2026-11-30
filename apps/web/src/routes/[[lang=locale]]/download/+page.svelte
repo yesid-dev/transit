@@ -32,6 +32,7 @@
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
 	import ScreenTitle from '#lib/features/record/ScreenTitle.svelte';
 	import StateMark from '#lib/features/record/StateMark.svelte';
+	import LoadingSpinner from '#lib/components/edge/LoadingSpinner.svelte';
 	import { spreadsheetColumns } from '#lib/site/csvColumns.ts';
 	import type { PageData } from './$types';
 
@@ -596,7 +597,10 @@
 							</ul>
 							{#snippet measureColumns()}
 								{#await methods}
-									<p>{t('Loading…', 'Chargement…')}</p>
+									<p class="flex items-center gap-2 text-small text-muted-foreground" role="status">
+										<LoadingSpinner />
+										<span>{t('Loading…', 'Chargement…')}</span>
+									</p>
 								{:then result}
 									{#if result?.kind === 'answer'}
 										<dl class="grid gap-3">
