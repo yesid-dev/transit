@@ -1,21 +1,17 @@
 <script lang="ts">
-	import { mapRecordDuration, mapRecordReading, searchCount } from '#lib/site/presenter.ts';
 	import { resolveColor } from '#lib/components/map/vehicleSprites.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
-	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
-	import { directionHeadsigns } from '#lib/features/lines/directions.ts';
 	import type { Map as MapLibreMap } from 'maplibre-gl';
 	import { untrack, type Snippet } from 'svelte';
 	import { Separator } from '@yesid/ui/separator';
 	import { theme } from '@yesid/ui/state';
-	import { intl } from '#lib/i18n/copy.ts';
-	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
-	import { choose, lowCoverageLabel, notMeasuredLabel } from '#lib/features/record/recordText.ts';
+	import type { Locale } from '#lib/i18n/index.ts';
+	import { choose } from '#lib/features/record/recordText.ts';
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
 	import MapPanelAnswer from './MapPanelAnswer.svelte';
 	import MapPanelRow from './MapPanelRow.svelte';
 	import { Button } from '@yesid/ui/button';
-	import { frameHref, type parseFrameState } from '#lib/site/frameState.ts';
+	import type { parseFrameState } from '#lib/site/frameState.ts';
 	import { isReadingsLayer, isStretchLayer } from '#lib/site/mapFrame.ts';
 	import { lineIsScheduleOnly } from '#lib/site/providerCapabilities.ts';
 	import { getRoute } from '#lib/v1/repositories/static.ts';
@@ -30,13 +26,18 @@
 	import type { RecordLayerAnswer } from './recordLayerAnswer';
 	import type { MapReportCamera } from './mapReportCamera';
 	import { measureMapFocusInset } from './mapFocusInset';
-	import { isMarkInCapturedView } from './recordMarkInView';
 	import { attachRecordMap, type RecordHoverHit } from './recordMapLayers';
 	import { attachCorridorMesh } from './corridorMeshLayer';
 	import { attachPointColumnMesh } from './pointColumnLayer';
 	import { corridorProfiles, pointColumns, speedExtrusionHeight } from './recordExtrusions';
-	import { buildRecordHoverPeek, type MapHoverPoint, type RecordHoverPeek } from './mapHoverPeek';
-	import { recordLayerListLabels } from './map.copy';
+	import type { MapHoverPoint, RecordHoverPeek } from './mapHoverPeek';
+	import {
+		createMapRecordPresentation,
+		findLeaderMark,
+		indexMapRecordLookups,
+		listMarksInView,
+		searchRecordMarks,
+	} from './mapRecordPresentation';
 	import {
 		highestWaitsByStop,
 		overviewCorridors,
@@ -45,11 +46,9 @@
 		recordFeatures,
 		recordLayerMarks,
 		recordMapGapNotes,
-		recordMapSampleText,
 		recordRampStep,
 		recordStops,
 		type RecordMapLayer,
-		type RecordMark,
 	} from './recordMap';
 
 	interface Props {
@@ -292,40 +291,33 @@
 	const waitsByStop = $derived(waitLayer ? highestWaitsByStop(marks) : []);
 	const mapped = $derived(waitLayer ? waitsByStop : marks);
 	$effect(() => onapproximate?.(mapped.some(({ approximate }) => approximate === true)));
-	const byValue = (a: RecordMark, b: RecordMark) => {
-		if (a.value == null && b.value == null) return 0;
-		if (a.value == null) return 1;
-		if (b.value == null) return -1;
-		return speedLayer ? a.value - b.value : b.value - a.value;
-	};
-	const inView = (camera: MapReportCamera, { geometry }: RecordMark) =>
-		isMarkInCapturedView(camera, geometry);
-	// Every reading in view, coloured on the map or not: the list, its count and the answer.
-	const listed = $derived.by(() => {
-		const camera = reportCamera;
-		if (!camera) return additionalReading ? [...marks].sort(byValue) : [];
-		return marks.filter((mark) => inView(camera, mark)).sort(byValue);
-	});
-	const leader = $derived(listed.find((mark) => mark.state === 3 && mark.value !== null));
-	const leaderStop = $derived(
-		leader?.stop ? (stops.find((stop) => stop.id === leader.stop)?.code ?? leader.stop) : null,
+	const lookups = $derived(indexMapRecordLookups(stops, routes));
+	const presentation = $derived(
+		createMapRecordPresentation({
+			layer,
+			line,
+			city,
+			period,
+			url,
+			locale,
+			display,
+			lookups,
+			routeDirections,
+			route,
+		}),
 	);
+	// Every reading in view, coloured on the map or not: the list, its count and the answer.
+	const listed = $derived(listMarksInView(marks, reportCamera, layer));
+	const leader = $derived(findLeaderMark(listed));
+	const answerView = $derived(presentation.answer(leader));
+	const selectedView = $derived(presentation.selection(selected));
 	let limit = $state(12);
 	$effect(() => {
 		void scope;
 		limit = 12;
 	});
 	$effect(() => oncount?.(answer && (additionalReading || reportCamera) ? listed.length : null));
-	const searchQuery = $derived(stopDisplayName(search.trim()).toLocaleLowerCase(locale));
-	const matching = $derived(
-		searchQuery
-			? marks
-					.filter(({ name, stop }) =>
-						`${name} ${stop ?? ''}`.toLocaleLowerCase(locale).includes(searchQuery),
-					)
-					.slice(0, 12)
-			: [],
-	);
+	const matching = $derived(searchRecordMarks(marks, search, locale));
 	const paint = $derived.by(() => {
 		const palette = theme.current === 'dark' ? 'dark' : 'light';
 		const mutedInk = resolveColor(
@@ -373,44 +365,13 @@
 			: [],
 	);
 	function emitRecordHover(hit: RecordHoverHit | null) {
-		if (!hit || layer === 'live') {
+		const mark = hit ? markById.get(hit.id) : null;
+		const peek = mark ? presentation.hoverPeek(mark) : null;
+		if (!hit || !peek) {
 			onhover?.(null);
 			return;
 		}
-		const mark = markById.get(hit.id);
-		if (!mark) {
-			onhover?.(null);
-			return;
-		}
-		const lineId = measuredLine(mark);
-		const lineNumber = lineId
-			? (display.lineName(lineId, routeNames.get(lineId)).number ?? lineId)
-			: null;
-		const lineBadge = lineNumber
-			? tr(`Line ${lineNumber}`, `Ligne ${lineNumber}`)
-			: !pointLayer && mark.lines && mark.lines.length > 1
-				? tr(`${mark.lines.length} lines`, `${mark.lines.length} lignes`)
-				: null;
-		const stopCode = mark.stop ? (stopCodes.get(mark.stop) ?? mark.stop) : null;
-		const directionText = readingDirection(mark) || null;
-		const href = rowLink(mark);
-		const actionLabel =
-			pointLayer || !lineId
-				? tr('Stop Record', 'Bilan de l’arrêt')
-				: tr('Line Record', 'Bilan de la ligne');
-		onhover?.({
-			peek: buildRecordHoverPeek(mark, {
-				layer,
-				locale,
-				stateLabel: stateLabel(mark) ?? '',
-				stopCode,
-				lineBadge,
-				directionLabel: directionText,
-				action: href ? { href, label: actionLabel } : null,
-			}),
-			point: hit.point,
-			pinned: hit.pinned,
-		});
+		onhover?.({ peek, point: hit.point, pinned: hit.pinned });
 	}
 	$effect(() => {
 		if (!map || !mapped.length) {
@@ -489,181 +450,11 @@
 		});
 		fitted = { map: instance, line: id, direction: dir };
 	});
-
-	const stateLabels = $derived([
-		notMeasuredLabel[locale],
-		tr('Too few to judge', 'Trop peu pour juger'),
-		tr('No live data', 'Aucune donnée en direct'),
-		tr('Measured', 'Mesuré'),
-	]);
-	const routeNames = $derived(new Map(routes.map((route) => [route.id, route.long])));
-	const stopCodes = $derived(new Map(stops.map((stop) => [stop.id, stop.code ?? stop.id])));
-	const stopNames = $derived(new Map(stops.map(({ id, name }) => [id, name])));
-	const shownCount = (value: number) => searchCount(value, locale);
-	const sampleLabel = (value: number) => shownCount(value) + ' ' + tr('stop arrivals', 'passages');
-	const listLabel = $derived(layer === 'live' ? '' : recordLayerListLabels[locale][layer]);
-	function stateLabel(mark: RecordMark) {
-		if (mark.readingState === 'no_frequent_periods') return tr('Infrequent', 'Peu fréquent');
-		if (mark.readingState === 'unknown') return tr('Unknown', 'Inconnu');
-		return stateLabels[mark.state];
-	}
-	function measuredLine(mark: RecordMark) {
-		return (
-			mark.line ??
-			(stopLayer ? undefined : line || (mark.lines?.length === 1 ? mark.lines[0] : undefined))
-		);
-	}
-	function readingDirection(mark: RecordMark) {
-		if (!mark.line) return '';
-		const scheduled = routeDirections?.[mark.line] ?? [];
-		const directions =
-			mark.line === line ? [...(route?.directions ?? []), ...scheduled] : scheduled;
-		return display.directionLabel(
-			mark.direction,
-			directionHeadsigns(directions, stopNames),
-			locale,
-			mark.line,
-		);
-	}
-	function rowDetail(mark: RecordMark) {
-		if (stopLayer && mark.sample !== null) return sampleLabel(mark.sample);
-		const towards = readingDirection(mark);
-		// One phrase for a stretch: where it ends, then the way the line runs.
-		const place = [
-			mark.toName ? tr('to', 'à') + ' ' + mark.toName : '',
-			towards && mark.toName ? towards[0]!.toLocaleLowerCase(locale) + towards.slice(1) : towards,
-		]
-			.filter(Boolean)
-			.join(', ');
-		const piece =
-			mark.pieces && mark.pieces > 1 && mark.piece
-				? tr(`part ${mark.piece}/${mark.pieces}`, `tronçon ${mark.piece}/${mark.pieces}`)
-				: '';
-		const missingSample = mark.readingState === 'too_few_to_judge' ? requiredSample(mark) : '';
-		return [place, piece, missingSample].filter(Boolean).join(' · ');
-	}
-	function readingName(mark: RecordMark) {
-		if (!mark.line) return undefined;
-		const id = display.lineName(mark.line, routeNames.get(mark.line)).number ?? mark.line;
-		const place = mark.toName
-			? tr(`${mark.fromName} to ${mark.toName}`, `${mark.fromName} à ${mark.toName}`)
-			: mark.name;
-		return [place, tr(`line ${id}`, `ligne ${id}`), readingDirection(mark)]
-			.filter(Boolean)
-			.join(' · ');
-	}
-	function requiredSample(mark: RecordMark) {
-		if (mark.sample == null || mark.minimumSample == null) return '';
-		const observed = shownCount(mark.sample);
-		const required = shownCount(mark.minimumSample);
-		return waitLayer
-			? tr(
-					`${observed} of ${required} intervals needed`,
-					`${observed} intervalles sur ${required} requis`,
-				)
-			: stretchLayer
-				? tr(
-						`${observed} of ${required} passes needed`,
-						`${observed} passages sur ${required} requis`,
-					)
-				: tr(
-						`${observed} of ${required} runs needed`,
-						`${observed} parcours sur ${required} requis`,
-					);
-	}
-	function corridorReading(mark: RecordMark) {
-		const id = measuredLine(mark);
-		const names = tr(`${mark.fromName} to ${mark.toName}`, `de ${mark.fromName} à ${mark.toName}`);
-		return id
-			? tr(
-					`line ${display.lineName(id).number ?? id}, ${names}`,
-					`ligne ${display.lineName(id).number ?? id}, ${names}`,
-				)
-			: names;
-	}
-	function recordLink(
-		id: string,
-		dir?: number | null,
-		page: 'stop' | 'lines' = pointLayer ? 'stop' : 'lines',
-	) {
-		const target = new URL(localizeHref(`/${page}/${encodeURIComponent(id)}`, locale, city), url);
-		if (page === 'lines' && dir != null) target.searchParams.set('direction', String(dir));
-		return frameHref(target, { mode: 'record', period });
-	}
-	/** A stretch shared by several lines links to the stop where it starts, like its neighbours. */
-	function rowLink(mark: RecordMark) {
-		const lineId = measuredLine(mark);
-		if (pointLayer) return mark.stop ? recordLink(mark.stop) : undefined;
-		if (lineId) return recordLink(lineId, mark.direction);
-		return mark.fromStop ? recordLink(mark.fromStop, null, 'stop') : undefined;
-	}
-	const recordHref = $derived(
-		pointLayer
-			? selected?.stop && recordLink(selected.stop)
-			: (selected?.line ?? line) && recordLink(selected?.line ?? line, selected?.direction),
-	);
-	const sampleText = $derived.by(() => {
-		if (!selected) return null;
-		if (!selected.readingState) return recordMapSampleText(selected, stopLayer, locale);
-		if (selected.readingState === 'too_few_to_judge') return requiredSample(selected);
-		const unit = waitLayer
-			? tr('observed intervals', 'intervalles observés')
-			: stretchLayer
-				? tr('observed passes', 'passages observés')
-				: tr('observed runs', 'parcours observés');
-		const reading = `${shownCount(selected.sample ?? 0)} ${unit}`;
-		return selected.lowCoverage ? `${lowCoverageLabel[locale]} · ${reading}` : reading;
-	});
-	function speedText(kmh: number) {
-		return `${intl.number(locale, { maximumFractionDigits: 0 }).format(Math.round(kmh))}\u00a0km/h`;
-	}
-	function valueText(value: number) {
-		if (speedLayer) return speedText(value);
-		return additionalReading
-			? mapRecordDuration(value, locale)
-			: mapRecordReading(value, stopLayer, locale);
-	}
-	const headline = $derived(leader?.value == null ? null : valueText(leader.value));
-	const answerSentence = $derived.by(() => {
-		if (!leader) return '';
-		if (stopLayer)
-			return tr(
-				`is the highest late share of recorded stop arrivals in view, at stop ${leaderStop}, ${leader.name}.`,
-				`est la part de passages enregistrés en retard la plus élevée en vue, à l’arrêt ${leaderStop}, ${leader.name}.`,
-			);
-		if (waitLayer) {
-			const id = leader.line ? (display.lineName(leader.line).number ?? leader.line) : null;
-			return id
-				? tr(
-						`is the longest extra wait in view: line ${id} at ${leader.name}.`,
-						`est la plus longue attente en plus en vue\u00a0: ligne ${id} à ${leader.name}.`,
-					)
-				: tr(
-						`is the longest extra wait in view: at ${leader.name}.`,
-						`est la plus longue attente en plus en vue\u00a0: à ${leader.name}.`,
-					);
-		}
-		if (speedLayer) {
-			return tr(
-				`is the slowest speed in view: ${corridorReading(leader)}.`,
-				`est la vitesse la plus lente en vue\u00a0: ${corridorReading(leader)}.`,
-			);
-		}
-		return layer === 'clear-run'
-			? tr(
-					`is the most traffic delay in view: ${corridorReading(leader)}.`,
-					`est le plus grand ralentissement en vue\u00a0: ${corridorReading(leader)}.`,
-				)
-			: tr(
-					`is the most time lost between two stops in view: ${corridorReading(leader)}.`,
-					`est le plus grand temps perdu entre deux arrêts en vue\u00a0: ${corridorReading(leader)}.`,
-				);
-	});
 </script>
 
 {#snippet recordBody(stamp: Snippet | undefined)}
 	{#if leader?.value != null}
-		<MapPanelAnswer value={headline ?? ''} sentence={answerSentence} />
+		<MapPanelAnswer value={answerView.headline ?? ''} sentence={answerView.sentence} />
 	{/if}
 	{@render stamp?.()}
 	{#if chooseLine}
@@ -695,46 +486,28 @@
 			{#if marks.length > 0}
 				{#if additionalReading || reportCamera}
 					<Separator decorative />
-					<section aria-label={listLabel} data-slot="map-in-view">
+					<section aria-label={presentation.listLabel} data-slot="map-in-view">
 						<div class="flex items-baseline justify-between gap-2">
-							<h2 class="map-record-list-title">{listLabel}</h2>
+							<h2 class="map-record-list-title">{presentation.listLabel}</h2>
 							<span class="shrink-0 whitespace-nowrap tabular-nums text-muted-foreground"
-								>{shownCount(listed.length)}</span
+								>{presentation.shownCount(listed.length)}</span
 							>
 						</div>
 						<ul>
 							{#each listed.slice(0, limit) as mark (mark.id)}
-								{@const lineId = measuredLine(mark)}
-								{@const sharedLines =
-									!lineId && !stopLayer && mark.lines && mark.lines.length > 1
-										? mark.lines
-										: undefined}
-								{@const sharedNames = sharedLines
-									?.map((id) => display.lineName(id, routeNames.get(id)).number ?? id)
-									.join(', ')}
+								{@const row = presentation.row(mark)}
 								<MapPanelRow
-									code={lineId
-										? (display.lineName(lineId, routeNames.get(lineId)).number ?? lineId)
-										: stopLayer
-											? stopCodes.get(mark.stop ?? '')
-											: undefined}
-									routePlate={Boolean(lineId)}
-									multiLineCount={sharedLines?.length}
-									multiLineLabel={sharedLines
-										? tr(
-												`${sharedLines.length} lines: ${sharedNames}`,
-												`${sharedLines.length} lignes\u00a0: ${sharedNames}`,
-											)
-										: undefined}
-									name={pointLayer ? mark.name : (mark.fromName ?? mark.name)}
-									accessibleName={readingName(mark)}
-									href={rowLink(mark)}
+									code={row.code}
+									routePlate={row.routePlate}
+									multiLineCount={row.multiLineCount}
+									multiLineLabel={row.multiLineLabel}
+									name={row.name}
+									accessibleName={row.accessibleName}
+									href={row.href}
 									onselect={() => (selectedId = mark.id)}
-									detail={rowDetail(mark)}
+									detail={row.detail}
 								>
-									{#snippet value()}{mark.value !== null
-											? valueText(mark.value)
-											: stateLabel(mark)}{/snippet}
+									{#snippet value()}{row.value}{/snippet}
 								</MapPanelRow>
 							{/each}
 						</ul>
@@ -745,22 +518,9 @@
 						{/if}
 					</section>
 				{/if}
-				{#if additionalReading}
+				{#if presentation.methodNote}
 					<p class="text-muted-foreground" data-record-method>
-						{waitLayer
-							? tr(
-									'How much longer riders wait than scheduled during frequent service. A negative reading means a shorter wait.',
-									'Attente en plus par rapport à l’horaire en service fréquent. Une valeur négative indique une attente plus courte.',
-								)
-							: speedLayer
-								? tr(
-										'How fast vehicles move on this stretch when nothing holds them up. Time stopped is not counted. Needs at least 20 observed passes.',
-										'Vitesse des véhicules sur ce tronçon quand rien ne les retient. Le temps d’arrêt n’est pas compté. Il faut au moins 20 passages observés.',
-									)
-								: tr(
-										'Extra time a typical pass takes on this stretch, compared with the fastest 10% of passes. Needs at least 20 observed passes.',
-										'Temps supplémentaire d’un passage typique sur ce tronçon, par rapport aux 10\u00a0% de passages les plus rapides. Il faut au moins 20 passages observés.',
-									)}
+						{presentation.methodNote}
 					</p>
 				{/if}
 				<label class="find">
@@ -795,56 +555,37 @@
 			{/if}
 		{/if}
 		<div role="status" aria-atomic="true" data-slot="record-map-selection">
-			{#if selected}
+			{#if selectedView}
 				<Button variant="ghost" size="sm" class="min-h-11" onclick={() => (selectedId = null)}
 					>{tr('Back', 'Retour')}</Button
 				>
-				<h2>{selected.name}</h2>
-				{#if selected.line}
-					<p>
-						{display.lineName(selected.line, routeNames.get(selected.line)).label} · {readingDirection(
-							selected,
-						)}
-					</p>
+				<h2>{selectedView.name}</h2>
+				{#if selectedView.lineSubtitle}
+					<p>{selectedView.lineSubtitle}</p>
 				{/if}
-				<p>
-					{stateLabel(selected)}{selected.value !== null ? ` · ${valueText(selected.value)}` : ''}
-				</p>
-				{#if sampleText}
-					<p>{sampleText}</p>
+				<p>{selectedView.statusLine}</p>
+				{#if selectedView.sampleText}
+					<p>{selectedView.sampleText}</p>
 				{/if}
-				{#if selected.approximate}
-					<p>{tr('Shown straight between stops', 'Tracé direct entre les arrêts')}</p>
+				{#if selectedView.approximateNote}
+					<p>{selectedView.approximateNote}</p>
 				{/if}
-				{#if selected.clearRunSpeedKmh != null}
-					<p>{tr('Clean speed', 'Vitesse libre')} · {speedText(selected.clearRunSpeedKmh)}</p>
-				{/if}
-				{#if selected.typicalSpeedKmh != null}
-					<p>{tr('Run speed', 'Vitesse réelle')} · {speedText(selected.typicalSpeedKmh)}</p>
-				{/if}
-				{#if selected.reference != null && selected.median != null}
-					<p>
-						{tr('Clean pass', 'Passage fluide')} · {mapRecordDuration(selected.reference, locale)}
-					</p>
-					<p>
-						{tr('Typical pass', 'Passage typique')} · {mapRecordDuration(selected.median, locale)}
-					</p>
-				{/if}
+				{#each selectedView.detailLines as detailLine (detailLine.id)}
+					<p>{detailLine.text}</p>
+				{/each}
 			{/if}
 		</div>
-		{#if selected && recordHref}
-			<a class="record-link text-primary underline" href={recordHref}
-				>{pointLayer
-					? tr('Stop Record', 'Bilan de l’arrêt')
-					: tr('Line Record', 'Bilan de la ligne')}</a
+		{#if selectedView?.recordLink}
+			<a class="record-link text-primary underline" href={selectedView.recordLink.href}
+				>{selectedView.recordLink.label}</a
 			>
 		{/if}
-		{#if network && selected?.lines?.length}
+		{#if selectedView && selectedView.servingLines.length > 0}
 			<ul aria-label={tr('Lines serving this segment', 'Lignes qui desservent ce segment')}>
-				{#each selected.lines as id (id)}
+				{#each selectedView.servingLines as servingLine (servingLine.id)}
 					<li>
-						<a class="record-link text-primary underline" href={recordLink(id)}
-							>{display.lineName(id, routeNames.get(id)).label}</a
+						<a class="record-link text-primary underline" href={servingLine.href}
+							>{servingLine.label}</a
 						>
 					</li>
 				{/each}
@@ -859,7 +600,7 @@
 	</div>
 {/snippet}
 
-{@render children(layer === 'live' ? undefined : recordContent, headline)}
+{@render children(layer === 'live' ? undefined : recordContent, answerView.headline)}
 
 <style>
 	.record-panel {
