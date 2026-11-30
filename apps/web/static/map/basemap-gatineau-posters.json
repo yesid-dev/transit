@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "provider_id": "sto",
-  "rendered_utc": "2026-11-28T20:27:10.217Z",
+  "rendered_utc": "2026-11-30T14:08:51.153Z",
   "source": {
     "pmtiles_url": "/data/v1/sto/static/basemap/gatineau.pmtiles",
     "sha256": "bbeda7c669e6228d1e23c3e084d135e614e523ff6ddec7b73d72f3bf6ed42ca3",
@@ -28,11 +28,11 @@
     },
     {
       "path": "scripts/build-map-posters.ts",
-      "sha256": "4bc7a3b5b1f82ffe86067f357765d5f12ee10466372816d37d3919b7f60a507a"
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
     },
     {
       "path": "src/lib/components/map/basemap.ts",
-      "sha256": "3ea2e175e87d73b85c598e1862d230ed1b2bbf200d995274ac33e2ddb8f1d56f"
+      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
     },
     {
       "path": "src/lib/components/map/mapGlyphs.ts",
@@ -44,7 +44,7 @@
     },
     {
       "path": "src/lib/features/map/mapCameraFraming.ts",
-      "sha256": "069ef437c209c77e4ba160cae893b625d600c53070c8b8b8e64a574536f0a9c7"
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
     },
     {
       "path": "../db/config/providers/sto.yaml#posters",
