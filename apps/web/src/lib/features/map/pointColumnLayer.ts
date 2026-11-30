@@ -12,6 +12,9 @@ export const POINT_COLUMN_LAYER_ID = 'record-map-point-columns';
 const CYLINDER_SIDES = 16;
 const UNIT_STRIDE = 4;
 const INSTANCE_STRIDE = 9;
+const COLUMN_RANK_WORLD_LIFT = 0.006;
+const COLUMN_DEPTH_BIAS_FLAT = 0.002;
+const COLUMN_DEPTH_BIAS_PITCHED = 0.0005;
 
 export const POINT_COLUMN_VERTEX_SOURCE = `#version 300 es
 	layout(location = 0) in vec2 unitDir;
@@ -37,11 +40,11 @@ export const POINT_COLUMN_VERTEX_SOURCE = `#version 300 es
 		vVisible = visible;
 		int stepIndex = clamp(int(meta.y + 0.5), 0, 4);
 		float radius = outerRadii[stepIndex] * visible;
-		float rankLift = meta.w * heightScale * 0.006;
+		float rankLift = meta.w * heightScale * ${COLUMN_RANK_WORLD_LIFT};
 		float elevation = (unitZ * meta.x * heightScale + rankLift) * visible;
 		vec3 pos = vec3(center + unitDir * radius, elevation);
 		vec4 clip = matrix * vec4(pos, 1.0);
-		float depthBias = mix(0.002, 0.0005, pitchFactor) * meta.w * clip.w;
+		float depthBias = mix(${COLUMN_DEPTH_BIAS_FLAT}, ${COLUMN_DEPTH_BIAS_PITCHED}, pitchFactor) * meta.w * clip.w;
 		clip.z = max(-clip.w * 0.9999, clip.z - depthBias);
 		gl_Position = clip;
 		vDir = unitDir;
@@ -73,7 +76,7 @@ export const POINT_COLUMN_FRAGMENT_SOURCE = `#version 300 es
 		} else {
 			vec2 n = length(vDir) > 1e-6 ? normalize(vDir) : vec2(0.0, -1.0);
 			float light = 0.5 + 0.5 * dot(n, normalize(vec2(-0.55, -0.83)));
-			float shade = mix(0.48, 0.96, light) * mix(0.86, 1.0, vUnitZ);
+			float shade = mix(0.8, 0.96, light * mix(0.75, 1.0, vUnitZ));
 			fragment = vec4(vPigment * shade, 1.0);
 		}
 	}`;
@@ -185,6 +188,7 @@ export interface PointColumnPickItem {
 	height: number;
 	fraction: number;
 	overview: boolean;
+	rank?: number;
 }
 
 export interface PointColumnPickState {
@@ -195,6 +199,7 @@ export interface PointColumnPickState {
 	zoom: number;
 	waits: boolean;
 	heightScale: number;
+	pitchFactor?: number;
 	detail: number;
 }
 
@@ -228,8 +233,20 @@ export function pickPointColumnAt(
 	);
 
 	if (heightScale <= 0) {
-		let bestExact: { id: string; step: number; height: number; dist: number } | null = null;
-		let bestComfort: { id: string; step: number; height: number; dist: number } | null = null;
+		let bestExact: {
+			id: string;
+			step: number;
+			height: number;
+			rank: number;
+			dist: number;
+		} | null = null;
+		let bestComfort: {
+			id: string;
+			step: number;
+			height: number;
+			rank: number;
+			dist: number;
+		} | null = null;
 		for (const item of items) {
 			const visible = item.overview ? 1 : detail;
 			if (visible <= 0) continue;
@@ -242,14 +259,24 @@ export function pickPointColumnAt(
 			const comfortPx = Math.max(outerPx, minHitRadiusPx);
 			if (dist > comfortPx) continue;
 			const better = (
-				prev: { step: number; height: number; dist: number } | null,
-				cand: { step: number; height: number; dist: number },
+				prev: { step: number; height: number; rank: number; dist: number } | null,
+				cand: { step: number; height: number; rank: number; dist: number },
 			) =>
 				!prev ||
 				cand.step > prev.step ||
 				(cand.step === prev.step && cand.height > prev.height) ||
-				(cand.step === prev.step && cand.height === prev.height && cand.dist < prev.dist);
-			const candidate = { id: item.id, step: item.step, height: item.height, dist };
+				(cand.step === prev.step && cand.height === prev.height && cand.rank > prev.rank) ||
+				(cand.step === prev.step &&
+					cand.height === prev.height &&
+					cand.rank === prev.rank &&
+					cand.dist < prev.dist);
+			const candidate = {
+				id: item.id,
+				step: item.step,
+				height: item.height,
+				rank: item.rank ?? 0,
+				dist,
+			};
 			if (dist <= Math.max(outerPx, 2.5)) {
 				if (better(bestExact, candidate)) bestExact = candidate;
 			} else if (better(bestComfort, candidate)) {
@@ -274,8 +301,9 @@ export function pickPointColumnAt(
 		const ry = -yOffset(8) * z - yOffset(12);
 		return [(rx * d - b * ry) / determinant, (a * ry - c * rx) / determinant] as const;
 	};
+	const maxZ = heightScale * (1 + COLUMN_RANK_WORLD_LIFT);
 	const [groundX, groundY] = horizontal(0);
-	const [roofX, roofY] = horizontal(heightScale);
+	const [roofX, roofY] = horizontal(maxZ);
 	const worldScale = 512 * 2 ** zoom;
 	const hitMercatorByStep = outerPxByStep.map(
 		(outerPx) => Math.max(outerPx, minHitRadiusPx) / worldScale,
@@ -288,33 +316,43 @@ export function pickPointColumnAt(
 
 	let bestId: string | undefined;
 	let bestDepth = 1;
-	const rayDxPerZ = (roofX - groundX) / heightScale;
-	const rayDyPerZ = (roofY - groundY) / heightScale;
+	const rayDxPerZ = (roofX - groundX) / maxZ;
+	const rayDyPerZ = (roofY - groundY) / maxZ;
+	const pitchFactor = state.pitchFactor ?? 1;
+	const biasScale =
+		COLUMN_DEPTH_BIAS_FLAT + (COLUMN_DEPTH_BIAS_PITCHED - COLUMN_DEPTH_BIAS_FLAT) * pitchFactor;
+	const biasedDepth = (rawNdcZ: number, rank: number) =>
+		Math.max(-0.9999, rawNdcZ - biasScale * rank);
 
 	for (const item of items) {
 		const visible = item.overview ? 1 : detail;
 		if (visible <= 0) continue;
 		if (item.x < minX || item.x > maxX || item.y < minY || item.y > maxY) continue;
 		const hitR = hitMercatorByStep[item.step]! * visible;
-		const topZ = item.fraction * heightScale * visible;
+		const rank = item.rank ?? 0;
+		const rankLift = rank * heightScale * COLUMN_RANK_WORLD_LIFT * visible;
+		const botZ = rankLift;
+		const topZ = item.fraction * heightScale * visible + rankLift;
+		const shaftH = topZ - botZ;
 
 		// 1. Circular top cap intersection at z = topZ.
 		const capX = groundX + rayDxPerZ * topZ;
 		const capY = groundY + rayDyPerZ * topZ;
 		if (Math.hypot(capX - item.x, capY - item.y) <= hitR) {
-			const [, , ndcZ, w] = projectPoint(matrix, capX, capY, topZ);
+			const [, , rawNdcZ, w] = projectPoint(matrix, capX, capY, topZ);
+			const ndcZ = biasedDepth(rawNdcZ, rank);
 			if (w > 0 && ndcZ >= -1 && ndcZ < bestDepth) {
 				bestDepth = ndcZ;
 				bestId = item.id;
 			}
 		}
 
-		// 2. Analytic cylinder shaft intersection for z in [0, topZ].
-		if (topZ > 0) {
-			const sx = groundX - item.x;
-			const sy = groundY - item.y;
-			const dx = rayDxPerZ * topZ;
-			const dy = rayDyPerZ * topZ;
+		// 2. Analytic cylinder shaft intersection for z in [botZ, topZ].
+		if (shaftH > 0) {
+			const sx = groundX + rayDxPerZ * botZ - item.x;
+			const sy = groundY + rayDyPerZ * botZ - item.y;
+			const dx = rayDxPerZ * shaftH;
+			const dy = rayDyPerZ * shaftH;
 			const qa = dx * dx + dy * dy;
 			const qb = sx * dx + sy * dy;
 			const qc = sx * sx + sy * sy - hitR * hitR;
@@ -326,10 +364,11 @@ export function pickPointColumnAt(
 					const t1 = (-qb + root) / qa;
 					for (const t of [t0, t1]) {
 						if (t < 0 || t > 1) continue;
-						const z = t * topZ;
+						const z = botZ + t * shaftH;
 						const hx = groundX + rayDxPerZ * z;
 						const hy = groundY + rayDyPerZ * z;
-						const [, , ndcZ, w] = projectPoint(matrix, hx, hy, z);
+						const [, , rawNdcZ, w] = projectPoint(matrix, hx, hy, z);
+						const ndcZ = biasedDepth(rawNdcZ, rank);
 						if (w > 0 && ndcZ >= -1 && ndcZ < bestDepth) {
 							bestDepth = ndcZ;
 							bestId = item.id;
@@ -417,6 +456,7 @@ export function buildPointColumnInstances(
 			height: col.height,
 			fraction: col.fraction,
 			overview: isOverview,
+			rank,
 		});
 	}
 
@@ -450,6 +490,7 @@ export function attachPointColumnMesh(
 	const innerRatios = new Float32Array(5);
 	let gpu: DrawData | undefined;
 	let heightScale = 0;
+	let lastPitchFactor = 0;
 	let detail = 0;
 	let lastZoom = 11;
 	let hasFrame = false;
@@ -498,6 +539,7 @@ export function attachPointColumnMesh(
 					zoom: lastZoom,
 					waits,
 					heightScale,
+					pitchFactor: lastPitchFactor,
 					detail,
 				},
 				point,
@@ -583,6 +625,7 @@ export function attachPointColumnMesh(
 			const ratio = map.getPixelRatio();
 			const worldScale = 512 * 2 ** zoom;
 			const pitchFactor = recordColumnPitchFactor(map.getPitch());
+			lastPitchFactor = pitchFactor;
 			const pixels = recordCorridorHeightPixels(
 				gl.drawingBufferWidth / ratio,
 				gl.drawingBufferHeight / ratio,

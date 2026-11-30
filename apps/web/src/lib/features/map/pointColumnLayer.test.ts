@@ -162,7 +162,9 @@ describe('pointColumnLayer', () => {
 			'clip.z = max(-clip.w * 0.9999, clip.z - depthBias);',
 		);
 		expect(POINT_COLUMN_VERTEX_SOURCE).toContain('float rankLift = meta.w * heightScale * 0.006;');
-		expect(POINT_COLUMN_FRAGMENT_SOURCE).toContain('mix(0.48, 0.96, light)');
+		expect(POINT_COLUMN_FRAGMENT_SOURCE).toContain(
+			'mix(0.8, 0.96, light * mix(0.75, 1.0, vUnitZ))',
+		);
 		expect(POINT_COLUMN_VERTEX_SOURCE).not.toContain('gl_InstanceID');
 		expect(POINT_COLUMN_VERTEX_SOURCE).not.toContain('meta.x <= 0.0');
 
@@ -189,6 +191,59 @@ describe('pointColumnLayer', () => {
 		expect(rankAt(2)).toBeCloseTo(1 / 3, 6);
 		expect(rankAt(0)).toBeGreaterThan(rankAt(1));
 		expect(rankAt(0)).toBeGreaterThan(rankAt(2));
+	});
+
+	it('picks the higher-rank column when two equal-fraction columns are co-located in 3D', () => {
+		const zoom = 13;
+		const worldScale = 512 * 2 ** zoom;
+		const heightScale = 60 / worldScale;
+		const matrix = orthoMatrix(1000, 800, zoom, 0.8);
+		const columns: PointColumn[] = [
+			{ id: 'lower-rank', center: [0.3, 0.35], step: 3, height: 120, fraction: 0.5 },
+			{ id: 'higher-rank', center: [0.3, 0.35], step: 3, height: 120, fraction: 0.5 },
+		];
+		const colours = new Map<string, readonly [number, number, number]>(
+			columns.map(({ id }) => [id, [0.8, 0.1, 0.1]]),
+		);
+		const { pickItems } = buildPointColumnInstances(columns, colours);
+		expect(pickItems[1]!.rank).toBeGreaterThan(pickItems[0]!.rank!);
+
+		// Hit the top cap of the co-located 3D columns; higher-rank sits above via rankLift + depthBias.
+		const topScreenY = 400 - 0.5 * 60 * 0.8;
+		expect(
+			pickPointColumnAt(
+				{
+					items: pickItems,
+					matrix,
+					width: 1000,
+					height: 800,
+					zoom,
+					waits: false,
+					heightScale,
+					pitchFactor: 1,
+					detail: 1,
+				},
+				{ x: 500, y: topScreenY },
+			),
+		).toBe('higher-rank');
+
+		// Order in items array does not matter: rank still wins even when listed first.
+		expect(
+			pickPointColumnAt(
+				{
+					items: [pickItems[1]!, pickItems[0]!],
+					matrix,
+					width: 1000,
+					height: 800,
+					zoom,
+					waits: false,
+					heightScale,
+					pitchFactor: 1,
+					detail: 1,
+				},
+				{ x: 500, y: topScreenY },
+			),
+		).toBe('higher-rank');
 	});
 
 	it('fades detail visibility smoothly across zoom for both stops and waits without a binary pop-in', () => {

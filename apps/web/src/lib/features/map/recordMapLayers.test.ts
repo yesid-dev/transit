@@ -1,7 +1,12 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { expect, it, vi } from 'vitest';
 import { type RecordFeatures } from './recordMap';
-import { attachRecordMap, RECORD_CORRIDOR_DETAIL_SOURCE } from './recordMapLayers';
+import {
+	attachRecordMap,
+	RECORD_CORRIDOR_DETAIL_LAYER,
+	RECORD_CORRIDOR_DETAIL_SOURCE,
+	setRecordMeasuredLinesHidden,
+} from './recordMapLayers';
 
 it('lets the overview paint before attaching the full detail at full colour for every zoom', () => {
 	const sources = new Map<string, { data: RecordFeatures }>();
@@ -314,5 +319,73 @@ it('pins Record Map peek on touch tap, toggles on same feature, and dismisses on
 	});
 	emit('dragstart');
 	expect(onhover).toHaveBeenLastCalledWith(null);
+	detach();
+});
+
+it('applies the latest setRecordMeasuredLinesHidden state to deferred style.load and detail draws', () => {
+	const sources = new Map<string, unknown>();
+	const layers = new Map<string, { id: string; filter?: unknown }>();
+	const handlers = new Map<string, Set<(event?: unknown) => void>>();
+	const map = {
+		isStyleLoaded: () => false,
+		isSourceLoaded: () => true,
+		getZoom: () => 12,
+		getSource: (id: string) => sources.get(id),
+		getLayer: (id: string) => layers.get(id),
+		addSource: (id: string, source: unknown) => sources.set(id, source),
+		addLayer: (layer: { id: string; filter?: unknown }) => layers.set(layer.id, layer),
+		setFilter: (id: string, filter: unknown) => {
+			const layer = layers.get(id);
+			if (layer) layer.filter = filter;
+		},
+		removeSource: (id: string) => sources.delete(id),
+		removeLayer: (id: string) => layers.delete(id),
+		on: (name: string, run: (event?: unknown) => void) => {
+			const group = handlers.get(name) ?? new Set();
+			group.add(run);
+			handlers.set(name, group);
+		},
+		off: (name: string, run: (event?: unknown) => void) => {
+			handlers.get(name)?.delete(run);
+		},
+	};
+	const features: RecordFeatures = {
+		type: 'FeatureCollection',
+		features: [true, false].map((overview, index) => ({
+			type: 'Feature',
+			geometry: {
+				type: 'LineString',
+				coordinates: [
+					[0, 0],
+					[0, 1],
+				],
+			},
+			properties: { id: String(index), state: 3, step: 2, offset: 0, colour: '#f00', overview },
+		})),
+	};
+	const emit = (name: string) => {
+		for (const run of handlers.get(name) ?? []) run();
+	};
+	const detach = attachRecordMap(map as unknown as MapLibreMap, features, vi.fn(), {
+		network: true,
+		waits: false,
+		outline: '#fff',
+		corridorOverview: true,
+		hideShapedMeasuredLines: false,
+	});
+
+	// Toggle 3D on before the deferred style.load and detail draws fire.
+	setRecordMeasuredLinesHidden(map as unknown as MapLibreMap, true);
+	emit('style.load');
+	emit('idle');
+
+	const hiddenFilter = [
+		'all',
+		['==', ['geometry-type'], 'LineString'],
+		['==', ['get', 'state'], 3],
+		['==', ['get', 'approximate'], true],
+	];
+	expect(layers.get('record-map-measured')?.filter).toEqual(hiddenFilter);
+	expect(layers.get(RECORD_CORRIDOR_DETAIL_LAYER)?.filter).toEqual(hiddenFilter);
 	detach();
 });

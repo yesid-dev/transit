@@ -332,11 +332,14 @@ export function initialCamera(
 
 export function createMapCamera<Selection = unknown>() {
 	let cameraOwner: CameraOwner = 'fit';
+	let attachedMap: CameraMap | null = null;
 	let activeFitKey: string | null = null;
 	let activeLayoutSig: string | null = null;
 	let activeBoundsSig: string | null = null;
 	let activeAppliedViewportKey: string | null = null;
 	let activeCameraKey: string | null = null;
+	const viewportKey = (viewport: { minZoom?: number | null; maxBounds?: unknown }) =>
+		`${viewport.minZoom ?? ''}|${viewport.maxBounds ? JSON.stringify(viewport.maxBounds) : ''}`;
 	/** A null centre means the published bounds are absent or invalid: no camera. */
 	function inputs(value: CameraInputs) {
 		const { zoom = INITIAL_MAP_ZOOM, fitPadding = 40, ...rest } = value;
@@ -372,6 +375,9 @@ export function createMapCamera<Selection = unknown>() {
 		attach(instance: CameraMap, value: CameraInputs, recoveryView?: CameraRecoveryView) {
 			const { center, zoom, bounds, maxBounds, fitPadding } = inputs(value);
 			if (!center) return;
+			attachedMap = instance;
+			activeFitKey = null;
+			activeAppliedViewportKey = null;
 			const currentFitKey = `${fitKey(bounds, fitPadding)}|${maxBounds?.join(',') ?? ''}`;
 			const currentCameraKey = cameraKey(center, zoom);
 			// A view captured under other published bounds belongs to another provider.
@@ -390,6 +396,7 @@ export function createMapCamera<Selection = unknown>() {
 					instance.setMaxBounds(null);
 					instance.setMinZoom(viewport.minZoom!);
 					instance.setMaxBounds(viewport.maxBounds);
+					activeAppliedViewportKey = viewportKey(viewport);
 				}
 
 				instance.jumpTo({
@@ -427,6 +434,11 @@ export function createMapCamera<Selection = unknown>() {
 			cameraOwner = 'user';
 		},
 		update(m: CameraMap, value: CameraInputs, refit = false) {
+			if (attachedMap !== m) {
+				attachedMap = m;
+				activeFitKey = null;
+				activeAppliedViewportKey = null;
+			}
 			if (refit) {
 				cameraOwner = 'fit';
 				activeFitKey = null;
@@ -450,7 +462,7 @@ export function createMapCamera<Selection = unknown>() {
 						size,
 						cameraOwner === 'fit' ? undefined : { center: m.getCenter(), zoom: m.getZoom() },
 					)!;
-					const appliedKey = `${viewport.minZoom ?? ''}|${viewport.maxBounds ? JSON.stringify(viewport.maxBounds) : ''}`;
+					const appliedKey = viewportKey(viewport);
 					if (size) {
 						if (cameraOwner === 'fit' || appliedKey !== activeAppliedViewportKey) {
 							m.setMaxBounds(null);

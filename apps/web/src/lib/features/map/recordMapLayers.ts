@@ -51,8 +51,11 @@ function measuredLineFilter(hideShapedMeasuredLines: boolean): ExpressionSpecifi
 		: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'state'], 3]];
 }
 
+const hiddenMeasuredLines = new WeakMap<MapLibreMap, boolean>();
+
 /** Toggle shaped 2D measured lines in-place so 3D transitions never tear down GeoJSON sources. */
 export function setRecordMeasuredLinesHidden(map: MapLibreMap, hide: boolean): void {
+	hiddenMeasuredLines.set(map, hide);
 	if (typeof map.setFilter !== 'function') return;
 	const filter = measuredLineFilter(hide);
 	for (const id of [
@@ -139,17 +142,19 @@ export function attachRecordMap(
 		onhover?: (hit: RecordHoverHit | null) => void;
 	},
 ) {
+	hiddenMeasuredLines.set(map, hideShapedMeasuredLines);
 	const overview = corridorOverview
 		? { ...features, features: features.features.filter(({ properties }) => properties.overview) }
 		: features;
 	function drawLineLayers(source: string, detail = false) {
 		const suffix = detail ? '-detail' : '';
 		const before = detail ? segmentIds[0] : undefined;
+		const hideMeasured = hiddenMeasuredLines.get(map) ?? hideShapedMeasuredLines;
 		for (const [state, id] of segmentIds.entries()) {
 			const dash = recordUnmeasuredLine.dashes[state];
 			const lineFilter: ExpressionSpecification =
 				state === 3
-					? measuredLineFilter(hideShapedMeasuredLines)
+					? measuredLineFilter(hideMeasured)
 					: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'state'], state]];
 			const layer: LineLayerSpecification = {
 				id: id + suffix,
@@ -416,6 +421,7 @@ export function attachRecordMap(
 		canvas?.removeEventListener('pointermove', onPointerType);
 		canvas?.removeEventListener('mouseleave', clearHover);
 		clearHover();
+		hiddenMeasuredLines.delete(map);
 		for (const id of [
 			...allIds,
 			...detailSegmentIds,

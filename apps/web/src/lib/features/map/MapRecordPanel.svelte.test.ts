@@ -475,8 +475,9 @@ it('opens clicked stops and corridors at the top of the panel with direct Record
 		expect(card).not.toBeNull();
 		return card!;
 	});
-	// Detail replaces the list at the top of the panel and preserves day_type/time_band on links.
+	// Detail replaces the list at the top of the panel, keeps in-panel search mounted, and preserves filters.
 	expect(view.container.querySelector('[data-slot="map-in-view"]')).toBeNull();
+	expect(view.container.querySelector('label.find input[type="search"]')).not.toBeNull();
 	expect(detail).toHaveTextContent('Berri / Sainte-Catherine → Saint-Laurent / Sherbrooke');
 	expect(detail).toHaveTextContent('2.0 min');
 	const links = [...detail.querySelectorAll('a')].map((a) => a.getAttribute('href'));
@@ -609,4 +610,54 @@ it('shows map-specific loading label while fetching a Record layer and handles f
 	});
 	expect(fallback).toHaveTextContent('Berri / Sainte-Catherine');
 	expect(fallback.querySelector('a')?.getAttribute('href')).toContain('/stop/s1?');
+});
+
+it('scopes Late stops route fitBounds to active route stops and marks fitBounds with focus cameraIntent', async () => {
+	const stops = [
+		{ id: 'r24-a', name: 'Route 24 A', lon: -73.58, lat: 45.51, routes: ['24'] },
+		{ id: 'r24-b', name: 'Route 24 B', lon: -73.56, lat: 45.52, routes: ['24'] },
+		{ id: 'r80-far', name: 'Route 80 Far', lon: -73.95, lat: 45.4, routes: ['80'] },
+	];
+	answerWith({
+		measure: 'late',
+		stop: ['r24-a', 'r24-b'],
+		state: [3, 3],
+		sample: [40, 50],
+		value: [200, 350],
+		evidence: { days_not_measured: [] },
+	});
+	const fitBounds = vi.fn();
+	const map = { getContainer: () => document.createElement('div'), fitBounds };
+	render(MapRecordPanelHarness, {
+		props: {
+			...panelProps,
+			map,
+			layer: 'stops',
+			line: '24',
+			lines: ['24'],
+			locale: 'en',
+			stops,
+			routeDirections: {
+				24: [
+					{
+						dir: 0,
+						headsign: 'Route 24 B',
+						stops: [
+							{ id: 'r24-a', seq: 1 },
+							{ id: 'r24-b', seq: 2 },
+						],
+					},
+				],
+			},
+		} as never,
+	});
+	await waitFor(() => expect(fitBounds).toHaveBeenCalledOnce());
+	expect(fitBounds).toHaveBeenCalledWith(
+		[
+			[-73.58, 45.51],
+			[-73.56, 45.52],
+		],
+		expect.objectContaining({ maxZoom: 15, duration: 0 }),
+		{ cameraIntent: 'focus' },
+	);
 });

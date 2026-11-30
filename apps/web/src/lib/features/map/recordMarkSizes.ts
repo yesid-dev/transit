@@ -63,14 +63,18 @@ export function recordCorridorMinHalfWidthPixels(step: number): number {
 	return recordCorridorWidths.network[clampStep(step)] / 2;
 }
 
-/** Directional shading range for 3D corridor walls (shadowed vs sunlit face) against a 1.0 roof. */
+/**
+ * Directional shading range for 3D corridor walls (shadowed vs sunlit face) against a 1.0 roof.
+ * Floored at 0.80 so Step-0 shaded walls keep >= 3:1 contrast against dark earth and Step-4 red
+ * keeps full saturation in light mode.
+ */
 export const recordCorridorSideShadeRange = {
-	shadow: 0.5,
-	sunlit: 0.76,
+	shadow: 0.8,
+	sunlit: 0.92,
 } as const;
 
-/** Nominal mid-side wall shade retained for reference. */
-export const recordCorridorSideShade = 0.63;
+/** Minimum shaded wall factor used for contrast and ramp-order checks. */
+export const recordCorridorSideShade = 0.8;
 
 /**
  * Nominal 3D roof height budget in CSS pixels. Stands clearly above the basemap even in

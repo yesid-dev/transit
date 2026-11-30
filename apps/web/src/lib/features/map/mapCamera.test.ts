@@ -271,6 +271,25 @@ describe('createMapCamera published bounds', () => {
 			expect.objectContaining({ duration: 0 }),
 		);
 	});
+
+	it('re-applies minZoom and maxBounds after re-attaching a new map instance when user owns the camera', async () => {
+		const { createMapCamera } = await loadModule();
+		const camera = createMapCamera();
+		const first = cameraMap([-123.1, 49.28], 15);
+		camera.attach(first.map, vancouver);
+		camera.interact();
+		camera.update(first.map, { ...vancouver, fitPadding: 24 });
+		expect(first.calls.setMinZoom).toHaveBeenCalledTimes(1);
+		expect(first.calls.setMaxBounds).toHaveBeenCalledTimes(2);
+
+		// Simulate WebGL context loss & re-attach with a fresh MapLibre instance and unchanged bounds.
+		const recovered = cameraMap([-123.1, 49.28], 15);
+		camera.attach(recovered.map, vancouver);
+		camera.interact();
+		camera.update(recovered.map, { ...vancouver, fitPadding: 24 });
+		expect(recovered.calls.setMinZoom).toHaveBeenCalledTimes(1);
+		expect(recovered.calls.setMaxBounds).toHaveBeenCalledTimes(2);
+	});
 });
 
 describe('fitRouteBounds', () => {

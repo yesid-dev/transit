@@ -274,6 +274,7 @@
 				maxZoom: 15,
 				duration: 0,
 			},
+			{ cameraIntent: 'focus' },
 		);
 	}
 
@@ -372,7 +373,39 @@
 				corridorResult?.city === city ? corridorResult.paths : undefined,
 				line,
 			);
-		return recordStops(stops, answer, (stop) =>
+		const activeLines = lines.length ? lines : line ? [line] : [];
+		let scopedStops = stops;
+		if (activeLines.length > 0) {
+			const activeLineLookup: Record<string, true> = {};
+			for (const id of activeLines) activeLineLookup[id] = true;
+			const allowedStopIds: Record<string, true> = {};
+			let hasScopedIds = false;
+			if (answer.measure === 'late') {
+				for (const id of answer.stop) {
+					allowedStopIds[id] = true;
+					hasScopedIds = true;
+				}
+			}
+			for (const id of activeLines) {
+				for (const dir of routeDirections?.[id] ?? []) {
+					if (scopedDirection && String(dir.dir) !== scopedDirection) continue;
+					for (const stop of dir.stops ?? []) {
+						allowedStopIds[stop.id] = true;
+						hasScopedIds = true;
+					}
+				}
+			}
+			for (const stop of stops) {
+				if (stop.routes?.some((routeId) => activeLineLookup[routeId])) {
+					allowedStopIds[stop.id] = true;
+					hasScopedIds = true;
+				}
+			}
+			if (hasScopedIds) {
+				scopedStops = stops.filter((stop) => allowedStopIds[stop.id]);
+			}
+		}
+		return recordStops(scopedStops, answer, (stop) =>
 			Boolean(
 				stop.routes?.length &&
 				stop.routes.every((id) => lineIsScheduleOnly(provider, id, routeTypes.get(id) ?? null)),
@@ -621,8 +654,8 @@
 	});
 	$effect(() => {
 		const instance = map;
-		const id = line;
-		const dir = direction;
+		const id = line || lines.join(',');
+		const dir = scopedDirection;
 		const activeLayer = layer;
 		if (!id) {
 			fitted = null;
@@ -651,16 +684,44 @@
 			untrack(() => focusCoordinate(instance, bounds[0], 15));
 		} else {
 			untrack(() => {
-				instance.fitBounds(bounds, {
-					padding: measureMapFocusInset(instance).fitPadding,
-					maxZoom: 15,
-					duration: 0,
-				});
+				instance.fitBounds(
+					bounds,
+					{
+						padding: measureMapFocusInset(instance).fitPadding,
+						maxZoom: 15,
+						duration: 0,
+					},
+					{ cameraIntent: 'focus' },
+				);
 			});
 		}
 		fitted = { map: instance, line: id, direction: dir, layer: activeLayer };
 	});
 </script>
+
+{#snippet findMark()}
+	<label class="find">
+		{pointLayer
+			? tr('Find a stop', 'Trouver un arrêt')
+			: tr('Find a segment', 'Trouver un segment')}
+		<input type="search" bind:this={searchInput} bind:value={search} />
+	</label>
+	{#if matching.length > 0}
+		<ul class="results">
+			{#each matching as mark (mark.id)}
+				<li>
+					<button
+						type="button"
+						onclick={() => {
+							selectMark(mark.id, true);
+							search = '';
+						}}>{mark.name}</button
+					>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+{/snippet}
 
 {#snippet recordBody(stamp: Snippet | undefined)}
 	{#if nearOrigin}
@@ -775,6 +836,9 @@
 			{/if}
 		</Card>
 		{@render stamp?.()}
+		{#if !chooseLine && !pending && answer && marks.length > 0}
+			{@render findMark()}
+		{/if}
 	{:else if focusedStopView}
 		<Card
 			edge="neutral"
@@ -817,6 +881,9 @@
 			>
 		</Card>
 		{@render stamp?.()}
+		{#if !chooseLine && !pending && answer && marks.length > 0}
+			{@render findMark()}
+		{/if}
 	{:else}
 		{#if nearOrigin}
 			<section
@@ -923,27 +990,7 @@
 						{presentation.methodNote}
 					</p>
 				{/if}
-				<label class="find">
-					{pointLayer
-						? tr('Find a stop', 'Trouver un arrêt')
-						: tr('Find a segment', 'Trouver un segment')}
-					<input type="search" bind:this={searchInput} bind:value={search} />
-				</label>
-				{#if matching.length > 0}
-					<ul class="results">
-						{#each matching as mark (mark.id)}
-							<li>
-								<button
-									type="button"
-									onclick={() => {
-										selectMark(mark.id, true);
-										search = '';
-									}}>{mark.name}</button
-								>
-							</li>
-						{/each}
-					</ul>
-				{/if}
+				{@render findMark()}
 			{:else if !noMeasuredDays}
 				<p>
 					{tr(

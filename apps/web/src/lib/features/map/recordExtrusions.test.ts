@@ -331,7 +331,7 @@ it('expands 3D corridor ribbons to screen-space minimum width at far zooms and s
 	expect(CORRIDOR_MESH_VERTEX_SOURCE).toContain('surface = world * worldScale;');
 	expect(CORRIDOR_MESH_VERTEX_SOURCE).toContain('vec4 clip = matrix * vec4(world, 1.0);');
 	expect(CORRIDOR_MESH_VERTEX_SOURCE).toContain('clip.z = max(-clip.w * 0.9999');
-	expect(CORRIDOR_MESH_FRAGMENT_SOURCE).toContain('float sideShade = mix(0.5, 0.76, sun);');
+	expect(CORRIDOR_MESH_FRAGMENT_SOURCE).toContain('float sideShade = mix(0.8, 0.92, sun);');
 	expect([0, 1, 2, 3, 4].map((step) => recordCorridorMinHalfWidthPixels(step))).toEqual([
 		1.25, 1.5, 1.875, 2.25, 2.75,
 	]);
