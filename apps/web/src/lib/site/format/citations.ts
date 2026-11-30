@@ -1,0 +1,78 @@
+import type { Locale } from '#lib/i18n/copy.ts';
+import { agencyName, frenchAgency, type AgencyName } from './agency.ts';
+import { dateRange } from './time.ts';
+import { sentenceStart } from './units.ts';
+
+/** Whose data a citation rests on: the agency and the licence it publishes under. */
+export type CitationSource = { agency: AgencyName; licence?: string | null };
+
+/** The source of a city's figures, from its catalog entry. */
+export function citationSource(
+	operator: string,
+	provider:
+		| {
+				download_licence?: {
+					name?: Record<Locale, string>;
+					source?: { fr: string };
+				} | null;
+		  }
+		| null
+		| undefined,
+	locale: Locale,
+): CitationSource {
+	return {
+		agency: agencyName(operator, provider),
+		licence: provider?.download_licence?.name?.[locale] ?? null,
+	};
+}
+
+/** "<Agency> open data, <licence>, computed by Transit": the source as one CSV cell. */
+export function citationSourceText({ agency, licence }: CitationSource, locale: Locale) {
+	const licensed = licence ? `, ${licence}` : '';
+	return locale === 'fr'
+		? `Données ouvertes ${frenchAgency(agency).of}${licensed}, calculs de Transit`
+		: `${agency.name} open data${licensed}, computed by Transit`;
+}
+
+/** "Source: <Agency> open data, <licence>, computed by Transit." */
+export function citationSourceSentence(source: CitationSource, locale: Locale) {
+	const text = citationSourceText(source, locale);
+	return locale === 'fr'
+		? `Source\u00a0: ${text.charAt(0).toLocaleLowerCase('fr')}${text.slice(1)}.`
+		: `Source: ${text}.`;
+}
+
+/** The day a reader accessed the figures, for the citation: "Accessed 27 Nov 2026." */
+export function citationAccessed(day: string, locale: Locale) {
+	const date = dateRange({ from: day, to: day }, locale);
+	return locale === 'fr' ? `Consulté le ${date}.` : `Accessed ${date}.`;
+}
+
+/** Dates that begin a sentence of cite text: "Du 19 au 25 nov. 2026." in French. */
+export function citeDates(period: { from: string; to: string }, locale: Locale): string {
+	return sentenceStart(dateRange(period, locale));
+}
+
+/**
+ * The citation for a whole page, in one format on every screen: who published it, what, which
+ * dates, the source and licence of the data, the day it was accessed, and where to find it at
+ * those dates. `accessed` is a date key; it defaults to today (UTC).
+ */
+export function pageCitation(
+	subject: string,
+	period: { from: string; to: string } | null | undefined,
+	href: string,
+	locale: Locale,
+	source?: CitationSource | null,
+	accessed: string = new Date().toISOString().slice(0, 10),
+): string {
+	return [
+		`Transit · ${subject}.`,
+		period ? `${citeDates(period, locale)}.` : '',
+		source ? citationSourceSentence(source, locale) : '',
+		source ? citationAccessed(accessed, locale) : '',
+		href,
+	]
+		.filter(Boolean)
+		.join(' ');
+}

@@ -21,22 +21,14 @@
 	import { frameHref } from '#lib/site/frameState.ts';
 	import { longDate, pageCitation, registryUnitText, versionNumber } from '#lib/site/presenter.ts';
 	import type { DateWindow } from '#lib/v1/history/window.ts';
-	import RecordActionGroup from './RecordActionGroup.svelte';
 	import CiteBlock from './CiteBlock.svelte';
+	import MethodCard from './MethodCard.svelte';
+	import RecordActionGroup from './RecordActionGroup.svelte';
 	import RecordAnswer from './RecordAnswer.svelte';
 	import RecordPending from './RecordPending.svelte';
 	import StateMark from './StateMark.svelte';
 	import { methodCopy, methodReferenceStates } from './methodCatalog.copy.ts';
-	import {
-		buildMethodViews,
-		dataUserFields,
-		methodGroups,
-		methodName,
-		sameAsName,
-		type DataUserNote,
-		type FieldPart,
-		type GroupView,
-	} from './methodCatalogText';
+	import { buildMethodViews, dataUserFields, methodGroups, methodName } from './methodCatalogText';
 	import { recordSectionLinks } from './recordLinks.ts';
 	import { choose, lastGoodNote, recordConnection, tally } from './recordText.ts';
 
@@ -184,6 +176,10 @@
 		};
 	});
 
+	function setDisclosure(id: string, open: boolean) {
+		openDisclosures[id] = open;
+	}
+
 	function revealSection(id: string) {
 		let section = document.getElementById(id)?.closest<HTMLElement>('[data-method-disclosure]');
 		while (section && reading?.contains(section)) {
@@ -200,60 +196,11 @@
 		}
 	});
 
-	const summaryKey = (text: string) =>
-		text
-			.normalize('NFC')
-			.trim()
-			.replace(/[.!?]+$/u, '')
-			.toLocaleLowerCase(locale);
 	const contentsLabel = $derived(choose(locale, 'On this page', 'Sur cette page'));
 	const permalinkLabel = $derived(
 		choose(locale, 'Link to this section', 'Lien vers cette section'),
 	);
 </script>
-
-{#snippet heading(id: string, name: string, level: 3 | 4)}
-	<svelte:element this={`h${level}`} {id} aria-labelledby={id + '-title'}>
-		<span id={id + '-title'}>{name}</span>
-		<HeadingPermalink target={id} label={permalinkLabel} />
-	</svelte:element>
-{/snippet}
-
-{#snippet innerDisclosure(
-	id: string,
-	name: string,
-	details: Snippet,
-	level: 3 | 4,
-	defaultOpen: boolean,
-	summary?: string,
-)}
-	{@const open = openDisclosures[id] ?? defaultOpen}
-	<Collapsible.Root
-		data-method-disclosure={id}
-		{open}
-		onOpenChange={(value) => (openDisclosures[id] = value)}
-	>
-		<svelte:element
-			this={`h${level}`}
-			{id}
-			aria-labelledby={id + '-title'}
-			class={level === 3 && defaultOpen ? 'method-family-title' : undefined}
-		>
-			<Collapsible.Trigger
-				class="method-section-trigger inline-flex min-h-11 max-w-full items-baseline gap-2 text-start print:min-h-0"
-				aria-describedby={summary ? id + '-summary' : undefined}
-			>
-				<span id={id + '-title'}>{name}</span>
-				<ChevronToggle {open} direction="right" class="shrink-0 print:hidden" />
-			</Collapsible.Trigger>
-			<HeadingPermalink target={id} label={permalinkLabel} />
-		</svelte:element>
-		{#if summary}<p id={id + '-summary'} class="method-section-summary">{summary}</p>{/if}
-		<Collapsible.Content>
-			<div class="method-fold-body">{@render details()}</div>
-		</Collapsible.Content>
-	</Collapsible.Root>
-{/snippet}
 
 {#snippet sectionCard(id: string, sectionTitle: string, body: Snippet, summaryText?: string)}
 	{#snippet cardSummary()}
@@ -283,135 +230,8 @@
 	>
 {/snippet}
 
-{#snippet fieldList(
-	parts: readonly FieldPart[],
-	byId: Map<string, MethodEntry>,
-	minimumSample: number | null,
-	rankingMinimumSample: number | null,
-	since: string | null,
-)}
-	{#if parts.length || minimumSample != null || rankingMinimumSample != null || since}
-		<dl class="method-parts">
-			{#each parts as part (part.field)}
-				<div>
-					<dt>{copy[part.field]}</dt>
-					{#if part.lead}<dd>{part.lead}</dd>{/if}
-					{#if part.shared.length}
-						<dd>
-							{copy.sameAs}
-							{#each part.shared as owner, index (owner)}{#if index > 0},
-								{/if}<a
-									class="method-link"
-									href={'#' + owner}
-									onclick={(event) => {
-										if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-										event.preventDefault();
-										jump(owner);
-									}}>{sameAsName(byId.get(owner)!, locale)}</a
-								>{/each}.
-						</dd>
-					{/if}
-				</div>
-			{/each}
-			{#if minimumSample != null}
-				<div>
-					<dt>{copy.minimum}</dt>
-					<dd>{tally(minimumSample, locale)}</dd>
-				</div>
-			{/if}
-			{#if rankingMinimumSample != null}
-				<div>
-					<dt>{copy.rankingMinimum}</dt>
-					<dd>{tally(rankingMinimumSample, locale)}</dd>
-				</div>
-			{/if}
-			{#if since}
-				<div>
-					<dt>{copy.since}</dt>
-					<dd><time datetime={since}>{longDate(since, locale)}</time></dd>
-				</div>
-			{/if}
-		</dl>
-	{/if}
-{/snippet}
-
-{#snippet dataUsersDisclosure(id: string, notes: readonly DataUserNote[])}
-	{#if notes.length}
-		<div class="method-notes-section">
-			{#snippet notesBody()}
-				<dl class="method-notes">
-					{#each notes as note, index (index)}
-						<div>
-							{#if note.label || note.field}
-								<dt>
-									{#if note.label && note.field}{note.label} · {copy[
-											note.field
-										]}{:else if note.label}{note.label}{:else if note.field}{copy[note.field]}{/if}
-								</dt>
-							{/if}
-							<dd>{note.text}</dd>
-						</div>
-					{/each}
-				</dl>
-			{/snippet}
-			{@render innerDisclosure(id + '-notes', copy.dataUsers, notesBody, 4, false)}
-		</div>
-	{/if}
-{/snippet}
-
-{#snippet familySection(view: GroupView, byId: Map<string, MethodEntry>)}
-	{@const id = view.group.id === 'on_time' ? 'family-on_time' : view.group.id}
-	{@const name =
-		view.group.id === 'on_time'
-			? choose(locale, 'On-time performance', 'Ponctualité')
-			: view.group.name}
-	{#snippet familyDetails()}
-		{#each view.measures as item (item.entry.id)}
-			{@const measure = methodName(item.entry, locale)}
-			<section aria-labelledby={item.entry.id + '-title'} class="method-measure">
-				{@render heading(item.entry.id, measure, 3)}
-				{#if view.measures.length > 1 || summaryKey(item.summary) !== summaryKey(measure)}
-					<p>{item.summary}</p>
-				{/if}
-				{@render fieldList(
-					item.parts,
-					byId,
-					item.minimumSample,
-					item.rankingMinimumSample,
-					item.since,
-				)}
-			</section>
-		{/each}
-		{#if view.measures.length > 1 && (view.sharedParts.length || view.sharedMinimumSample != null || view.sharedRankingMinimumSample != null || view.sharedSince)}
-			<div class="method-shared">
-				<p><strong>{copy.sharedAcross}</strong></p>
-				{@render fieldList(
-					view.sharedParts,
-					byId,
-					view.sharedMinimumSample,
-					view.sharedRankingMinimumSample,
-					view.sharedSince,
-				)}
-			</div>
-		{/if}
-		{@render dataUsersDisclosure(
-			view.measures.length === 1 ? view.measures[0].entry.id : view.group.id,
-			view.dataUsers,
-		)}
-	{/snippet}
-	<section class="method-family" aria-labelledby={id + '-title'}>
-		{@render innerDisclosure(
-			id,
-			name,
-			familyDetails,
-			3,
-			true,
-			view.measures.length > 1 ? view.group.summary : undefined,
-		)}
-	</section>
-{/snippet}
-
 {#snippet rankingRange()}
+	{@const open = openDisclosures['ranking-range-notes'] ?? false}
 	<dl class="method-parts">
 		{#each rangeFields as field (field)}
 			<div>
@@ -421,17 +241,33 @@
 		{/each}
 	</dl>
 	<div class="method-notes-section">
-		{#snippet rankingNotes()}
-			<dl class="method-notes">
-				{#each dataUserFields as field (field)}
-					<div>
-						<dt>{copy[field]}</dt>
-						<dd>{copy.range.dataUsers[field]}</dd>
-					</div>
-				{/each}
-			</dl>
-		{/snippet}
-		{@render innerDisclosure('ranking-range-notes', copy.dataUsers, rankingNotes, 3, false)}
+		<Collapsible.Root
+			data-method-disclosure="ranking-range-notes"
+			{open}
+			onOpenChange={(value) => setDisclosure('ranking-range-notes', value)}
+		>
+			<h3 id="ranking-range-notes" aria-labelledby="ranking-range-notes-title">
+				<Collapsible.Trigger
+					class="method-section-trigger inline-flex min-h-11 max-w-full items-baseline gap-2 text-start print:min-h-0"
+				>
+					<span id="ranking-range-notes-title">{copy.dataUsers}</span>
+					<ChevronToggle {open} direction="right" class="shrink-0 print:hidden" />
+				</Collapsible.Trigger>
+				<HeadingPermalink target="ranking-range-notes" label={permalinkLabel} />
+			</h3>
+			<Collapsible.Content>
+				<div class="method-fold-body">
+					<dl class="method-notes">
+						{#each dataUserFields as field (field)}
+							<div>
+								<dt>{copy[field]}</dt>
+								<dd>{copy.range.dataUsers[field]}</dd>
+							</div>
+						{/each}
+					</dl>
+				</div>
+			</Collapsible.Content>
+		</Collapsible.Root>
 	</div>
 {/snippet}
 
@@ -685,10 +521,16 @@
 								</p>
 								{#if views}
 									{#each allViews.slice(0, views.groups.length) as view (view.group.id)}
-										<div class="method-family-item">
-											<Separator decorative class="my-2 print:hidden" />
-											{@render familySection(view, byId)}
-										</div>
+										<MethodCard
+											{view}
+											{byId}
+											{locale}
+											{permalinkLabel}
+											{openDisclosures}
+											onDisclosureChange={setDisclosure}
+											onJump={jump}
+											showSeparator
+										/>
 									{/each}
 								{/if}
 							{/if}
@@ -700,10 +542,16 @@
 				{#if views && views.extra.length}
 					{#snippet moreMethodsBody()}
 						{#each allViews.slice(views.groups.length) as view, index (view.group.id)}
-							<div class="method-family-item">
-								{#if index > 0}<Separator decorative class="my-2 print:hidden" />{/if}
-								{@render familySection(view, byId)}
-							</div>
+							<MethodCard
+								{view}
+								{byId}
+								{locale}
+								{permalinkLabel}
+								{openDisclosures}
+								onDisclosureChange={setDisclosure}
+								onJump={jump}
+								showSeparator={index > 0}
+							/>
 						{/each}
 					{/snippet}
 					{@render sectionCard('more-methods', copy.more, moreMethodsBody)}
@@ -888,42 +736,17 @@
 		inline-size: 100%;
 	}
 
-	.section-body > p + p,
-	.method-fold-body > p + p {
+	.section-body > p + p {
 		margin-block-start: calc(2 * var(--spacing));
 	}
 
-	.method-family-item {
-		margin-block-start: calc(1.5 * var(--spacing));
-	}
-
-	.method-family :global(.method-family-title) {
-		margin-block: 0;
-		font-size: var(--text-subheading);
-	}
-
-	.method-section-summary {
-		margin-block: calc(1.5 * var(--spacing)) 0;
-	}
-
 	.method-fold-body,
-	.method-shared,
 	.method-notes-section {
 		margin-block-start: calc(1.5 * var(--spacing));
 	}
 
-	.method-content .method-notes-section :global(h3),
-	.method-content .method-notes-section :global(h4) {
+	.method-content .method-notes-section :global(h3) {
 		margin-block: 0;
-	}
-
-	.method-fold-body > .method-measure:first-child > h3 {
-		margin-block-start: 0;
-	}
-
-	.method-content .method-measure > h3 {
-		font-size: var(--reading-prose-size);
-		margin-block: calc(2 * var(--spacing)) calc(1 * var(--spacing));
 	}
 
 	.method-parts,
