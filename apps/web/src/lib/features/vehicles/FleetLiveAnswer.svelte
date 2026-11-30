@@ -87,6 +87,22 @@
 			inline-size: 9.5rem;
 		}
 	}
+	@container listing-screen (min-width: 50rem) and (max-width: 55rem) {
+		.embedded-pending:lang(fr) > :global(.record-pending) {
+			grid-column: 1 / -1;
+			grid-row: 1;
+		}
+		.embedded-pending:lang(fr) > .live-stamp-shape {
+			grid-column: 1;
+			grid-row: 2;
+			justify-self: start;
+		}
+		.embedded-pending:lang(fr) > .live-action-shape {
+			grid-column: 2;
+			grid-row: 2;
+			justify-self: end;
+		}
+	}
 
 	.live-answer {
 		/* Title and summary, with the live stamp on its own line on a phone. */

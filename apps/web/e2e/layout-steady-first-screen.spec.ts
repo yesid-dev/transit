@@ -582,6 +582,7 @@ const liveLoads = [
 	['fr', 768],
 	['fr', 1024],
 	['en', 1440],
+	['fr', 1440],
 ] as const;
 for (const city of ['stm', 'octranspo'] as const)
 	for (const screen of ['vehicle-reporting', 'vehicle-not-reporting', 'vehicles'] as const)
@@ -642,6 +643,43 @@ for (const city of ['stm', 'octranspo'] as const)
 				await expect(page.locator('html[data-hydrated]')).toBeAttached();
 				await page.evaluate(() => document.fonts.ready);
 				await settled(page);
+				if (screen === 'vehicles' && width === 1440) {
+					const geometry = await page.evaluate(() => {
+						const pending = document
+							.querySelector('.embedded-pending > .record-pending')
+							?.getBoundingClientRect();
+						const stamp = document
+							.querySelector('.embedded-pending > .live-stamp-shape')
+							?.getBoundingClientRect();
+						const action = document
+							.querySelector('.embedded-pending > .live-action-shape')
+							?.getBoundingClientRect();
+						return pending && stamp && action
+							? {
+									pendingBottom: pending.bottom,
+									stampTop: stamp.top,
+									stampRight: stamp.right,
+									actionTop: action.top,
+									actionLeft: action.left,
+								}
+							: null;
+					});
+					expect(geometry, 'embedded pending skeleton geometry at 1440px').not.toBeNull();
+					expect(
+						geometry!.stampRight,
+						'stamp and action skeleton shapes do not overlap',
+					).toBeLessThanOrEqual(geometry!.actionLeft);
+					if (locale === 'fr') {
+						expect(
+							geometry!.stampTop,
+							'French stamp skeleton sits below statement skeleton',
+						).toBeGreaterThanOrEqual(geometry!.pendingBottom - 1);
+						expect(
+							geometry!.actionTop,
+							'French action skeleton sits below statement skeleton',
+						).toBeGreaterThanOrEqual(geometry!.pendingBottom - 1);
+					}
+				}
 				const waiting = await page.evaluate(() => (window as ShiftWindow).steadyShifts.length);
 				release();
 				await expect(page.locator('main [data-record-pending]')).toHaveCount(0);
