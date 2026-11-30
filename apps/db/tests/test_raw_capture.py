@@ -185,7 +185,13 @@ def test_capture_restart_partial_failure_and_private_consumers(
     caplog.set_level(logging.INFO)
     failed["/service_alerts"] = 401
     _run_until(runner, clock, 1)
-    assert json.loads(heartbeat.read_text())["feeds"]["service_alerts"]["error"] == "HTTP 401"
+    heartbeat_doc = json.loads(heartbeat.read_text())
+    assert heartbeat_doc["feeds"]["service_alerts"]["error"] == "HTTP 401"
+    assert heartbeat_doc["feeds"]["service_alerts"]["key"] is None
+    vp_heartbeat = heartbeat_doc["feeds"]["vehicle_positions"]
+    assert vp_heartbeat["key"] is not None
+    assert vp_heartbeat["sha256"] == sha256(paths["/vehicle_positions"]).hexdigest()
+    assert (raw / vp_heartbeat["key"]).read_bytes() == paths["/vehicle_positions"]
     assert all(value not in caplog.text for value in (PUBLIC, PRIVATE, _signature(NOW), base))
     first = {
         p.relative_to(raw).as_posix(): (p.read_bytes(), p.stat().st_mtime_ns)
@@ -209,8 +215,16 @@ def test_capture_restart_partial_failure_and_private_consumers(
             == paths["/GTFS.zip" if endpoint == "static_schedule" else f"/{endpoint}"]
         )
 
-    private = LivePublisher(manifest, storage)
-    live = private.poll(NOW + timedelta(seconds=1))
+    private = LivePublisher(manifest, storage, capture_state=heartbeat)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            LocalBronzeStorage,
+            "list_keys",
+            lambda _self, prefix: (_ for _ in ()).throw(
+                AssertionError(f"Unexpected list_keys({prefix})")
+            ),
+        )
+        live = private.poll(NOW + timedelta(seconds=1))
     assert len(live["vehicle_positions"]) == 2
     assert all(feed["captured_at"] for feed in live["feeds"].values())
     with pytest.raises(ValueError, match="active public city"):

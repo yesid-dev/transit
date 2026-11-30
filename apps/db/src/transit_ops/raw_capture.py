@@ -79,13 +79,17 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def _write_json(path: Path, document: object, *, durable: bool = False) -> None:
+def _write_json(
+    path: Path, document: object, *, durable: bool = False, mode: int | None = None
+) -> None:
     pending = path.with_suffix(".tmp")
     with pending.open("w", encoding="utf-8") as handle:
         json.dump(document, handle, allow_nan=False)
         if durable:
             handle.flush()
             os.fsync(handle.fileno())
+    if mode is not None and os.name != "nt":
+        os.chmod(pending, mode)
     pending.replace(path)
 
 
@@ -149,6 +153,8 @@ class FeedPoll:
     failures: int = 0
     attempted_at: str | None = None
     captured_at: str | None = None
+    key: str | None = None
+    sha256: str | None = None
     error: str | None = None
 
 
@@ -206,7 +212,7 @@ def capture_fresh_for_seconds(feed: FeedConfig) -> int:
 
 def _artifact(
     city: str, feed: FeedConfig, source: str, now: datetime, data: bytes
-) -> tuple[str, int]:
+) -> tuple[str, str, int]:
     digest = sha256(data).hexdigest()
     endpoint = feed.endpoint_key
     if feed.feed_kind in STATIC:
@@ -218,14 +224,20 @@ def _artifact(
             else build_gis_object_storage_path
         )
         # Remove query credentials before deriving the legacy filename.
-        return build_key(
-            city, endpoint, now, urlsplit(source).path or "download.zip", digest
-        ), members
+        return (
+            build_key(city, endpoint, now, urlsplit(source).path or "download.zip", digest),
+            digest,
+            members,
+        )
     if feed.feed_kind == FeedKind.I3_ALERTS:
         count = extract_i3_metadata(data, provider_id=city).alert_count
-        return build_i3_object_storage_path(
-            provider_id=city, captured_at_utc=now, checksum_sha256=digest
-        ), count
+        return (
+            build_i3_object_storage_path(
+                provider_id=city, captured_at_utc=now, checksum_sha256=digest
+            ),
+            digest,
+            count,
+        )
     message = FeedMessage.FromString(data)
     if not message.IsInitialized():
         raise CaptureError("Incomplete GTFS-Realtime message")
@@ -235,7 +247,7 @@ def _artifact(
         )
     else:
         key = build_realtime_object_storage_path(city, endpoint, now, digest)
-    return key, len(message.entity)
+    return key, digest, len(message.entity)
 
 
 def _already_stored(storage: BronzeStorage, key: str, data: bytes) -> bool:
@@ -326,7 +338,8 @@ class CaptureRunner:
                 limited=self.budget.limit is not None,
                 patient=self.once,
             )
-            key, count = _artifact(self.city, feed, source, now, data)
+            key, digest, count = _artifact(self.city, feed, source, now, data)
+            stored_key: str | None = None
             if self.storage is None:
                 print(
                     json.dumps(
@@ -346,8 +359,12 @@ class CaptureRunner:
                     except ObjectAlreadyExists as error:
                         if error.http_status == 409:
                             raise CaptureError("Concurrent object write") from None
+                stored_key = key
             if not self.stop.is_set():
                 poll.captured_at = poll.attempted_at
+                if stored_key is not None:
+                    poll.key = stored_key
+                    poll.sha256 = digest
                 poll.error = None
                 poll.failures = 0
         except Exception as error:
@@ -380,12 +397,15 @@ class CaptureRunner:
                         item.feed.endpoint_key: {
                             "attempted_at": item.attempted_at,
                             "captured_at": item.captured_at,
+                            "key": item.key,
+                            "sha256": item.sha256,
                             "error": item.error,
                             "fresh_for_seconds": capture_fresh_for_seconds(item.feed),
                         }
                         for item in self.polls
                     },
                 },
+                mode=0o644,
             )
         return 0
 

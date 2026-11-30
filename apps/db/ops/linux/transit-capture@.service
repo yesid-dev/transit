@@ -11,6 +11,7 @@ EnvironmentFile=/etc/transit-capture/%i.env
 StateDirectory=transit-capture-%i
 StateDirectoryMode=0700
 RuntimeDirectory=transit-capture-%i
+RuntimeDirectoryMode=0755
 WorkingDirectory=/opt/transit-capture/current/apps/db
 ExecStart=/opt/transit-capture/current/apps/db/.venv/bin/python -m transit_ops.raw_capture %i --provider-dir /opt/transit-capture/current/apps/db/config/providers --rate-state /var/lib/transit-capture-%i/rate.json --heartbeat /run/transit-capture-%i/heartbeat.json
 Restart=on-failure

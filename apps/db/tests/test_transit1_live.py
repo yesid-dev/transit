@@ -8,7 +8,11 @@ from google.transit.gtfs_realtime_pb2 import FeedMessage, VehiclePosition
 
 from transit_ops.clean_day_inputs import declaration_for
 from transit_ops.ingestion.storage import LocalBronzeStorage
-from transit_ops.live.playback import LivePublisher, _publish
+from transit_ops.live.playback import (
+    LivePublisher,
+    _publish,
+    _publish_trip_scopes,
+)
 
 NOW = datetime(2026, 11, 23, 0, 0, 5, tzinfo=UTC)
 
@@ -185,3 +189,386 @@ def test_installer_dry_check_requires_real_movement_captures(tmp_path):
         publisher.run(dest, "", once=True, require_captures=True)
     assert error.value.code == 1
     assert not dest.exists("live/v2/stm.json")
+
+
+class _CountingStorage(LocalBronzeStorage):
+    def __init__(self, root: Path):
+        super().__init__("local", root)
+        object.__setattr__(self, "list_calls", [])
+        object.__setattr__(self, "read_calls", [])
+
+    def list_keys(self, prefix: str):
+        self.list_calls.append(prefix)  # type: ignore[attr-defined]
+        return super().list_keys(prefix)
+
+    def read_bytes(self, storage_path: str) -> bytes:
+        self.read_calls.append(storage_path)  # type: ignore[attr-defined]
+        return super().read_bytes(storage_path)
+
+
+def _write_pointer(
+    path: Path,
+    city: str,
+    updated_at: datetime,
+    feeds: dict[str, dict[str, object]],
+) -> None:
+    path.write_text(
+        json.dumps(
+            {
+                "provider": city,
+                "updated_at": updated_at.isoformat(),
+                "feeds": feeds,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_capture_pointer_eliminates_list_keys_and_reads_exact_objects(tmp_path):
+    now = datetime(2026, 11, 23, 14, 20, 30, tzinfo=UTC)
+    vehicles = message()
+    entity = vehicles.entity.add(id="veh-1")
+    entity.vehicle.position.latitude = 45.5
+    entity.vehicle.position.longitude = -73.6
+    entity.vehicle.vehicle.id = "40001"
+    entity.vehicle.trip.trip_id = "trip-1"
+    v_captured = now - timedelta(seconds=5)
+    v_path = capture(tmp_path, "vehicle_positions", vehicles, v_captured)
+    v_key = v_path.relative_to(tmp_path).as_posix()
+    v_digest = sha256(v_path.read_bytes()).hexdigest()
+
+    updates = message()
+    update = updates.entity.add(id="upd-1").trip_update
+    update.trip.trip_id = "trip-1"
+    stop = update.stop_time_update.add(stop_id="stop-1", stop_sequence=1)
+    stop.departure.time = int(now.timestamp()) + 300
+    t_captured = now - timedelta(seconds=10)
+    t_path = capture(tmp_path, "trip_updates", updates, t_captured)
+    t_key = t_path.relative_to(tmp_path).as_posix()
+    t_digest = sha256(t_path.read_bytes()).hexdigest()
+
+    alert_body = json.dumps({"alerts": []}).encode()
+    a_captured = now - timedelta(seconds=60)
+    a_digest = sha256(alert_body).hexdigest()
+    a_name = f"{a_captured:%Y%m%dT%H%M%S%fZ}__{a_digest[:12]}__i3_alerts.json"
+    a_path = tmp_path / "stm" / "i3_alerts" / f"captured_at_utc={a_captured:%Y-%m-%d}" / a_name
+    a_path.parent.mkdir(parents=True, exist_ok=True)
+    a_path.write_bytes(alert_body)
+    a_key = a_path.relative_to(tmp_path).as_posix()
+
+    pointer = tmp_path / "heartbeat.json"
+    _write_pointer(
+        pointer,
+        "stm",
+        now,
+        {
+            "vehicle_positions": {
+                "captured_at": v_captured.isoformat(),
+                "key": v_key,
+                "sha256": v_digest,
+            },
+            "trip_updates": {
+                "captured_at": t_captured.isoformat(),
+                "key": t_key,
+                "sha256": t_digest,
+            },
+            "i3_alerts": {
+                "captured_at": a_captured.isoformat(),
+                "key": a_key,
+                "sha256": a_digest,
+            },
+        },
+    )
+
+    storage = _CountingStorage(tmp_path)
+    publisher = LivePublisher(declaration_for("stm"), storage, capture_state=pointer)
+    snapshot = publisher.poll(now)
+
+    assert storage.list_calls == []  # type: ignore[attr-defined]
+    assert set(storage.read_calls) == {v_key, t_key, a_key}  # type: ignore[attr-defined]
+    assert snapshot["feeds"]["vehicle_positions"]["captured_at"] == v_captured.isoformat()
+    assert snapshot["feeds"]["trip_updates"]["captured_at"] == t_captured.isoformat()
+    assert snapshot["feeds"]["i3_alerts"]["captured_at"] == a_captured.isoformat()
+    assert len(snapshot["vehicle_positions"]) == 1
+
+    # Polling again before any new capture arrives performs zero list or get calls.
+    next_poll = now + timedelta(seconds=20)
+    _write_pointer(
+        pointer,
+        "stm",
+        next_poll,
+        {
+            "vehicle_positions": {
+                "captured_at": v_captured.isoformat(),
+                "key": v_key,
+                "sha256": v_digest,
+            },
+            "trip_updates": {
+                "captured_at": t_captured.isoformat(),
+                "key": t_key,
+                "sha256": t_digest,
+            },
+            "i3_alerts": {
+                "captured_at": a_captured.isoformat(),
+                "key": a_key,
+                "sha256": a_digest,
+            },
+        },
+    )
+    storage.read_calls.clear()  # type: ignore[attr-defined]
+    publisher.poll(next_poll)
+    assert storage.list_calls == []  # type: ignore[attr-defined]
+    assert storage.read_calls == []  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("mode", ["missing", "corrupt", "stale", "previous_hour", "missing_key"])
+def test_capture_pointer_falls_back_to_list_keys_when_unusable(tmp_path, mode):
+    now = datetime(2026, 11, 23, 14, 0, 15, tzinfo=UTC)
+    v_captured = now - timedelta(seconds=5)
+    vehicles = message()
+    entity = vehicles.entity.add(id="veh-1")
+    entity.vehicle.position.latitude = 45.5
+    entity.vehicle.position.longitude = -73.6
+    entity.vehicle.vehicle.id = "40001"
+    v_path = capture(tmp_path, "vehicle_positions", vehicles, v_captured)
+
+    pointer = tmp_path / "heartbeat.json"
+    if mode == "corrupt":
+        pointer.write_text("{not-json", encoding="utf-8")
+    elif mode == "stale":
+        old = now - timedelta(seconds=120)
+        old_path = capture(tmp_path, "vehicle_positions", vehicles, old)
+        _write_pointer(
+            pointer,
+            "stm",
+            old,
+            {
+                "vehicle_positions": {
+                    "captured_at": old.isoformat(),
+                    "key": old_path.relative_to(tmp_path).as_posix(),
+                    "sha256": sha256(old_path.read_bytes()).hexdigest(),
+                }
+            },
+        )
+    elif mode == "previous_hour":
+        # Older than the current hour (14:00) with no newer local heartbeat write.
+        prev = now - timedelta(seconds=25)
+        prev_path = capture(tmp_path, "vehicle_positions", vehicles, prev)
+        _write_pointer(
+            pointer,
+            "stm",
+            prev,
+            {
+                "vehicle_positions": {
+                    "captured_at": prev.isoformat(),
+                    "key": prev_path.relative_to(tmp_path).as_posix(),
+                    "sha256": sha256(prev_path.read_bytes()).hexdigest(),
+                }
+            },
+        )
+    elif mode == "missing_key":
+        # Pointer names a fresh key absent from storage; fallback must find v_path.
+        ghost_captured = now - timedelta(seconds=2)
+        ghost_digest = sha256(b"absent").hexdigest()
+        ghost_key = (
+            f"stm/vehicle_positions/captured_at_utc={ghost_captured:%Y-%m-%d}/"
+            f"{ghost_captured:%Y%m%dT%H%M%S%fZ}__{ghost_digest[:12]}__vehicle_positions.pb"
+        )
+        _write_pointer(
+            pointer,
+            "stm",
+            now,
+            {
+                "vehicle_positions": {
+                    "captured_at": ghost_captured.isoformat(),
+                    "key": ghost_key,
+                    "sha256": ghost_digest,
+                }
+            },
+        )
+
+    storage = _CountingStorage(tmp_path)
+    publisher = LivePublisher(declaration_for("stm"), storage, capture_state=pointer)
+    snapshot = publisher.poll(now)
+
+    assert any("vehicle_positions" in prefix for prefix in storage.list_calls)  # type: ignore[attr-defined]
+    assert snapshot["feeds"]["vehicle_positions"]["captured_at"] == v_captured.isoformat()
+    assert snapshot["feeds"]["vehicle_positions"]["read_failed"] is False
+    assert v_path.relative_to(tmp_path).as_posix() in storage.read_calls  # type: ignore[attr-defined]
+
+
+def test_unchanged_trip_partitions_skip_put_and_republish_on_change_or_failure(
+    tmp_path, monkeypatch
+):
+    dest = LocalBronzeStorage("local", tmp_path / "dest")
+    published: dict[str, tuple[str, str]] = {}
+    writes: list[str] = []
+    fail_next: set[str] = set()
+    real_publish = _publish
+
+    def tracked_publish(destination, key, body, mime="application/json"):
+        writes.append(key)
+        if key in fail_next:
+            fail_next.remove(key)
+            raise OSError("transient write error")
+        return real_publish(destination, key, body, mime)
+
+    monkeypatch.setattr("transit_ops.live.playback._publish", tracked_publish)
+
+    updates = [
+        {
+            "trip_id": "trip-1",
+            "route_id": "24",
+            "direction_id": 0,
+            "start_date": "20261123",
+            "start_time": "14:00:00",
+            "relationship": 0,
+            "delay": 0,
+            "stops": [
+                {
+                    "stop_id": "stop-1",
+                    "sequence": 1,
+                    "arrival": None,
+                    "departure": int(NOW.timestamp()) + 600,
+                    "arrival_delay": None,
+                    "departure_delay": 0,
+                    "relationship": 0,
+                }
+            ],
+        }
+    ]
+    feed_t1 = {
+        "family": "trip_updates",
+        "captured_at": NOW.isoformat(),
+        "source_at": NOW.isoformat(),
+        "fresh_for_seconds": 90,
+        "source_lag_seconds": 0,
+        "read_failed": False,
+        "expected_every_seconds": 30,
+        "bytes": 128,
+    }
+
+    # Initial publish writes both trips.bin and trips.json.
+    _publish_trip_scopes(dest, "", "stm", feed_t1, updates, None, published=published)
+    assert writes == ["live/v2/stm/trips.bin", "live/v2/stm/trips.json"]
+    first_index = json.loads(dest.read_bytes("live/v2/stm/trips.json"))
+    assert first_index["etag"]
+
+    # Identical payload and feed metadata skip both writes.
+    writes.clear()
+    _publish_trip_scopes(dest, "", "stm", feed_t1, updates, None, published=published)
+    assert writes == []
+
+    # New capture timestamp with identical trip updates skips trips.bin and reuses its ETag.
+    feed_t2 = {**feed_t1, "captured_at": (NOW + timedelta(seconds=30)).isoformat()}
+    _publish_trip_scopes(dest, "", "stm", feed_t2, updates, None, published=published)
+    assert writes == ["live/v2/stm/trips.json"]
+    second_index = json.loads(dest.read_bytes("live/v2/stm/trips.json"))
+    assert second_index["etag"] == first_index["etag"]
+    assert second_index["feed"]["captured_at"] == feed_t2["captured_at"]
+
+    # When bytes change and trips.bin fails, digest is not updated so the retry writes both.
+    changed_updates = [{**updates[0], "delay": 120}]
+    feed_t3 = {**feed_t1, "captured_at": (NOW + timedelta(seconds=60)).isoformat()}
+    writes.clear()
+    fail_next.add("live/v2/stm/trips.bin")
+    with pytest.raises(OSError, match="transient write error"):
+        _publish_trip_scopes(dest, "", "stm", feed_t3, changed_updates, None, published=published)
+    assert writes == ["live/v2/stm/trips.bin"]
+
+    writes.clear()
+    _publish_trip_scopes(dest, "", "stm", feed_t3, changed_updates, None, published=published)
+    assert writes == ["live/v2/stm/trips.bin", "live/v2/stm/trips.json"]
+    third_index = json.loads(dest.read_bytes("live/v2/stm/trips.json"))
+    assert third_index["etag"] != first_index["etag"]
+
+
+def test_run_loop_skips_unchanged_snapshot_and_retries_after_failure(tmp_path, monkeypatch):
+    source = LocalBronzeStorage("local", tmp_path / "raw")
+    dest = LocalBronzeStorage("local", tmp_path / "dest")
+    publisher = LivePublisher(declaration_for("stm"), source)
+
+    base_snapshot = {
+        "version": 1,
+        "city": "stm",
+        "stable_vehicle_ids": None,
+        "feeds": {
+            "vehicle_positions": {
+                "family": "vehicle_positions",
+                "captured_at": NOW.isoformat(),
+                "source_at": NOW.isoformat(),
+                "fresh_for_seconds": 60,
+                "source_lag_seconds": 0,
+                "read_failed": False,
+                "expected_every_seconds": 20,
+                "bytes": 64,
+            }
+        },
+        "vehicle_positions": [],
+        "trip_updates": None,
+        "alerts": None,
+    }
+    updated_snapshot = {
+        **base_snapshot,
+        "feeds": {
+            "vehicle_positions": {
+                **base_snapshot["feeds"]["vehicle_positions"],
+                "captured_at": (NOW + timedelta(seconds=20)).isoformat(),
+            }
+        },
+    }
+    snapshots = iter([base_snapshot, base_snapshot, base_snapshot, updated_snapshot])
+    monkeypatch.setattr(publisher, "poll", lambda _: next(snapshots))
+    monkeypatch.setattr(
+        "transit_ops.live.playback._scheduled_snapshot",
+        lambda snap, *args, **kwargs: {**snap, "schedule": None},
+    )
+
+    writes: list[str] = []
+    fail_first = True
+    real_publish = _publish
+
+    def tracked_publish(destination, key, body, mime="application/json"):
+        nonlocal fail_first
+        writes.append(key)
+        if fail_first:
+            fail_first = False
+            raise OSError("temporary failure")
+        return real_publish(destination, key, body, mime)
+
+    monkeypatch.setattr("transit_ops.live.playback._publish", tracked_publish)
+
+    class _Done(Exception):
+        pass
+
+    sleeps = 0
+
+    def stop_after_four(_seconds):
+        nonlocal sleeps
+        sleeps += 1
+        if sleeps >= 4:
+            raise _Done
+
+    monkeypatch.setattr("transit_ops.live.playback.time.sleep", stop_after_four)
+
+    with pytest.raises(_Done):
+        publisher.run(dest, "", once=False)
+
+    # Tick 1 failed, tick 2 retried and succeeded, tick 3 skipped identical snapshot,
+    # tick 4 republished after captured_at changed.
+    assert writes == ["live/v2/stm.json", "live/v2/stm.json", "live/v2/stm.json"]
+    final_doc = json.loads(dest.read_bytes("live/v2/stm.json"))
+    assert (
+        final_doc["feeds"]["vehicle_positions"]["captured_at"]
+        == (NOW + timedelta(seconds=20)).isoformat()
+    )
+
+
+def test_linux_service_units_expose_world_readable_capture_state():
+    ops_dir = Path(__file__).resolve().parents[1] / "ops" / "linux"
+    capture_unit = (ops_dir / "transit-capture@.service").read_text(encoding="utf-8")
+    live_unit = (ops_dir / "transit-live@.service").read_text(encoding="utf-8")
+    assert "RuntimeDirectory=transit-capture-%i" in capture_unit
+    assert "RuntimeDirectoryMode=0755" in capture_unit
+    assert "--heartbeat /run/transit-capture-%i/heartbeat.json" in capture_unit
+    assert "--capture-state /run/transit-capture-%i/heartbeat.json" in live_unit

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -14,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from hashlib import md5
+from hashlib import md5, sha256
 from math import isfinite
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
@@ -47,10 +48,28 @@ from transit_ops.providers.schedule import service_day_start
 
 LOGGER = logging.getLogger(__name__)
 NAME = re.compile(r"(\d{8}T\d{12}Z)__([a-f0-9]{12})__[^/]+\.(?:pb|json)")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+_CAPTURE_STATE_FUTURE_SKEW = timedelta(seconds=5)
 MOTION_POLL_SECONDS = 20
 ALERT_POLL_SECONDS = 60
 MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024
 MAX_TRIP_BUNDLE_BYTES = 64 * 1024 * 1024
+
+
+def _default_capture_state(city: str) -> Path:
+    return Path(f"/run/transit-capture-{city}/heartbeat.json")
+
+
+def _parse_utc(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        stamp = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if stamp.utcoffset() is None:
+        return None
+    return stamp.astimezone(UTC)
 
 
 def _iso(stamp: datetime | None) -> str | None:
@@ -217,6 +236,73 @@ class Observation:
     payload_bytes: int
 
 
+def _read_capture_state(path: Path | None, city: str) -> tuple[datetime, dict[str, Any]] | None:
+    if path is None:
+        return None
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(document, dict) or document.get("provider") != city:
+        return None
+    updated_at = _parse_utc(document.get("updated_at"))
+    feeds = document.get("feeds")
+    if updated_at is None or not isinstance(feeds, dict):
+        return None
+    return updated_at, feeds
+
+
+def _latest_from_capture_state(
+    state: tuple[datetime, dict[str, Any]] | None,
+    prefix: str,
+    city: str,
+    endpoint: str,
+    family: str,
+    now: datetime,
+    *,
+    cadence: int,
+    fresh_for: int,
+) -> LooseCapture | None:
+    if state is None:
+        return None
+    updated_at, feeds = state
+    if updated_at > now + _CAPTURE_STATE_FUTURE_SKEW:
+        return None
+    max_age = max(2 * cadence, fresh_for)
+    if (now - updated_at).total_seconds() > max_age:
+        return None
+    entry = feeds.get(endpoint)
+    if not isinstance(entry, dict):
+        return None
+    raw_key = entry.get("key")
+    raw_sha256 = entry.get("sha256")
+    captured = _parse_utc(entry.get("captured_at"))
+    if (
+        not isinstance(raw_key, str)
+        or not raw_key
+        or not isinstance(raw_sha256, str)
+        or _SHA256.fullmatch(raw_sha256) is None
+        or captured is None
+        or captured > now
+        or (now - captured).total_seconds() > max_age
+    ):
+        return None
+    current_hour = now.replace(minute=0, second=0, microsecond=0)
+    if captured < current_hour and updated_at < current_hour:
+        return None
+    full_key = f"{prefix}{raw_key}"
+    partition = f"{prefix}{city}/{endpoint}/captured_at_utc={captured:%Y-%m-%d}/"
+    if not full_key.startswith(partition):
+        return None
+    match = NAME.fullmatch(full_key.removeprefix(partition))
+    if match is None or match[2] != raw_sha256[:12]:
+        return None
+    key_captured = datetime.strptime(match[1], "%Y%m%dT%H%M%S%fZ").replace(tzinfo=UTC)
+    if key_captured != captured:
+        return None
+    return LooseCapture(captured, endpoint, family, full_key, match[2])
+
+
 def _latest(
     raw: BronzeStorage,
     prefix: str,
@@ -269,11 +355,39 @@ def _publish(
         raise TypeError("Unsupported live destination")
 
 
+def _publish_if_changed(
+    destination: BronzeStorage,
+    key: str,
+    body: bytes,
+    published: dict[str, tuple[str, str]] | None,
+    *,
+    mime: str = "application/json",
+    content_digest: str | None = None,
+) -> tuple[str, bool]:
+    digest = content_digest if content_digest is not None else sha256(body).hexdigest()
+    if published is not None:
+        cached = published.get(key)
+        if cached is not None and cached[0] == digest:
+            return cached[1], False
+    etag = _publish(destination, key, body, mime)
+    if published is not None:
+        published[key] = (digest, etag)
+    return etag, True
+
+
 class LivePublisher:
-    def __init__(self, manifest: ProviderManifest, raw: BronzeStorage, prefix: str = ""):
+    def __init__(
+        self,
+        manifest: ProviderManifest,
+        raw: BronzeStorage,
+        prefix: str = "",
+        *,
+        capture_state: Path | None = None,
+    ):
         self.manifest = manifest
         self.raw = raw
         self.prefix = prefix
+        self.capture_state = capture_state
         self.feeds = capture_feeds(manifest)
         self.alerts = alert_sources(manifest)
         self.captures: dict[str, Observation] = {}
@@ -308,20 +422,58 @@ class LivePublisher:
             "alerts": None,
         }
         feeds = {}
+        capture_state_loaded = False
+        capture_state_doc: tuple[datetime, dict[str, Any]] | None = None
         for endpoint, kind in self.feeds.items():
             is_alert = endpoint in self.alerts
             family = "alerts" if is_alert else kind
             cadence = ALERT_POLL_SECONDS if is_alert else MOTION_POLL_SECONDS
+            interval = self.manifest.feeds[endpoint].refresh_interval_seconds
+            fresh_for = max(60, 3 * interval)
             observed = self.captures.get(endpoint)
             if (
                 endpoint not in self.checked
                 or (now - self.checked[endpoint]).total_seconds() >= cadence
             ):
                 self.checked[endpoint] = now
+                if not capture_state_loaded:
+                    capture_state_doc = _read_capture_state(self.capture_state, city)
+                    capture_state_loaded = True
                 try:
-                    latest = _latest(self.raw, self.prefix, city, endpoint, family, now)
+                    pointed = _latest_from_capture_state(
+                        capture_state_doc,
+                        self.prefix,
+                        city,
+                        endpoint,
+                        family,
+                        now,
+                        cadence=cadence,
+                        fresh_for=fresh_for,
+                    )
+                    if (
+                        pointed is not None
+                        and observed is not None
+                        and pointed.captured < observed.captured
+                    ):
+                        pointed = None
+                    latest = (
+                        pointed
+                        if pointed is not None
+                        else _latest(self.raw, self.prefix, city, endpoint, family, now)
+                    )
                     if latest and (observed is None or latest.captured > observed.captured):
-                        observed = self._read(next(read_loose_captures(self.raw, [latest])))
+                        try:
+                            observed = self._read(next(read_loose_captures(self.raw, [latest])))
+                        except (OSError, ValueError, OverflowError):
+                            if pointed is None:
+                                raise
+                            fallback = _latest(self.raw, self.prefix, city, endpoint, family, now)
+                            if fallback is None or fallback.key == pointed.key:
+                                raise
+                            if observed is None or fallback.captured > observed.captured:
+                                observed = self._read(
+                                    next(read_loose_captures(self.raw, [fallback]))
+                                )
                         self.captures[endpoint] = observed
                     self.failures.discard(endpoint)
                 except (OSError, ValueError, OverflowError) as error:
@@ -332,8 +484,6 @@ class LivePublisher:
                         endpoint,
                         type(error).__name__,
                     )
-            interval = self.manifest.feeds[endpoint].refresh_interval_seconds
-            fresh_for = max(60, 3 * interval)
             feeds[endpoint] = {
                 "family": family,
                 "captured_at": _iso(observed.captured) if observed else None,
@@ -442,7 +592,7 @@ class LivePublisher:
         once: bool,
         require_captures: bool,
     ) -> None:
-        previous = None
+        published: dict[str, tuple[str, str]] = {}
         previous_trips: tuple[object, object] | None = None
         city = self.manifest.provider.provider_id
         reporting = TripReporting(self.manifest.provider.live_source_lag_seconds)
@@ -475,17 +625,26 @@ class LivePublisher:
                 if isinstance(updates, list) and trip_feed is not None and trip_feed["captured_at"]:
                     updates = _public_trip_updates(updates, trip_feed)
                     snapshot["trip_updates"] = updates
-                if snapshot != previous:
-                    document = {
-                        key: value for key, value in snapshot.items() if key != "trip_updates"
-                    }
-                    document.update(version=2, published_at=_iso(now))
-                    body = encode(document)
+                document = {
+                    key: value for key, value in snapshot.items() if key != "trip_updates"
+                }
+                document["version"] = 2
+                snapshot_key = f"{prefix}live/v2/{city}.json"
+                content_digest = sha256(encode(document)).hexdigest()
+                cached = published.get(snapshot_key)
+                if cached is None or cached[0] != content_digest:
+                    body = encode({**document, "published_at": _iso(now)})
                     if len(body) > MAX_SNAPSHOT_BYTES:
                         raise ValueError("Live snapshot exceeds the publication size limit")
-                    _publish(destination, f"{prefix}live/v2/{city}.json", body)
-                    previous = snapshot
-                    LOGGER.info("Published %s live snapshot (%s bytes)", city, len(body))
+                    _, wrote = _publish_if_changed(
+                        destination,
+                        snapshot_key,
+                        body,
+                        published,
+                        content_digest=content_digest,
+                    )
+                    if wrote:
+                        LOGGER.info("Published %s live snapshot (%s bytes)", city, len(body))
                 signature = (updates, trip_feed)
                 if (
                     isinstance(updates, list)
@@ -500,6 +659,7 @@ class LivePublisher:
                         trip_feed,
                         updates,
                         vehicles if isinstance(vehicles, list) else None,
+                        published=published,
                     )
                     previous_trips = signature
             except (OSError, BotoCoreError, ClientError, ValueError) as error:
@@ -611,21 +771,23 @@ def _publish_trip_scopes(
     feed: dict[str, object],
     updates: list[dict[str, object]],
     vehicles: list[dict[str, object]] | None,
+    *,
+    published: dict[str, tuple[str, str]] | None = None,
 ) -> tuple[int, int]:
     scoped = trip_partitions(updates, vehicles)
     if len(scoped.body) > MAX_TRIP_BUNDLE_BYTES:
         raise ValueError("Live trips exceed the publication size limit")
     trip_prefix = f"{prefix}live/v2/{city}/trips"
-    etag = (
-        _publish(
+    if scoped.body:
+        etag, _ = _publish_if_changed(
             destination,
             f"{trip_prefix}.bin",
             scoped.body,
-            "application/octet-stream",
+            published,
+            mime="application/octet-stream",
         )
-        if scoped.body
-        else None
-    )
+    else:
+        etag = None
     index = encode(
         {
             "version": 2,
@@ -637,7 +799,7 @@ def _publish_trip_scopes(
     )
     if len(index) > MAX_SNAPSHOT_BYTES:
         raise ValueError("Live trip index exceeds the publication size limit")
-    _publish(destination, f"{trip_prefix}.json", index)
+    _publish_if_changed(destination, f"{trip_prefix}.json", index, published)
     return len(scoped.body), len(index)
 
 
@@ -712,6 +874,7 @@ def main() -> None:
         help="Read-only delay coverage from one capture pair",
     )
     parser.add_argument("--provider-dir", type=Path)
+    parser.add_argument("--capture-state", type=Path)
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--at", help="Capture cutoff as an ISO timestamp for --inspect-delays")
     parser.add_argument("--require-captures", action="store_true")
@@ -736,8 +899,19 @@ def main() -> None:
             raise SystemExit(1)
         return
     raw, source_prefix = _storage(args.source, "SOURCE")
+    capture_state = args.capture_state
+    if (
+        capture_state is None
+        and sys.platform == "linux"
+        and isinstance(raw, S3BronzeStorage)
+        and not args.at
+    ):
+        capture_state = _default_capture_state(args.city)
     publisher = LivePublisher(
-        declaration_for(args.city, directory=args.provider_dir), raw, source_prefix
+        declaration_for(args.city, directory=args.provider_dir),
+        raw,
+        source_prefix,
+        capture_state=capture_state,
     )
     if args.inspect:
         result = publisher.poll(datetime.now(UTC))
