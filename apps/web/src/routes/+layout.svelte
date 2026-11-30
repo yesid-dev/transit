@@ -101,6 +101,7 @@
 		afterNavigate,
 	});
 	let routeLoading = $state(false);
+	let navigationSeq = 0;
 
 	let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
 
@@ -341,6 +342,7 @@
 
 	onMount(() => {
 		const clearLoading = () => {
+			navigationSeq += 1;
 			routeLoading = false;
 		};
 		window.addEventListener('pageshow', clearLoading);
@@ -388,6 +390,7 @@
 
 	afterNavigate(({ from, to, type, shallow }) => {
 		if (shallow && type === 'goto') return;
+		navigationSeq += 1;
 		routeLoading = false;
 		if (!to || type === 'enter' || type === 'popstate') return;
 		if (from?.url.pathname !== to.url.pathname || from.url.hash !== to.url.hash) {
@@ -401,18 +404,12 @@
 	beforeNavigate((navigation) => {
 		if (navigation.shallow && navigation.type === 'goto') return;
 
-		const changesView =
-			navigation.willUnload ||
-			!navigation.from ||
-			!navigation.to ||
-			navigation.from.url.pathname !== navigation.to.url.pathname ||
-			navigation.from.url.search !== navigation.to.url.search;
-
 		if (
 			!navigation.willUnload &&
 			navigation.to &&
 			(navigation.to.url.searchParams.get('provider') ?? data.defaultProviderId) !== data.providerId
 		) {
+			navigationSeq += 1;
 			routeLoading = true;
 			navigation.cancel();
 			location.assign(navigation.to.url.href);
@@ -424,12 +421,25 @@
 			toHref: navigation.to?.url.href ?? null,
 		});
 		if (decision.reload && decision.href) {
+			navigationSeq += 1;
 			routeLoading = true;
 			navigation.cancel();
 			location.href = decision.href;
 			return;
 		}
-		if (changesView) routeLoading = true;
+		if (navigation.willUnload || navigation.type === 'leave' || !navigation.to) return;
+		const changesView =
+			!navigation.from ||
+			navigation.from.url.pathname !== navigation.to.url.pathname ||
+			navigation.from.url.search !== navigation.to.url.search;
+		if (!changesView) return;
+		const seq = ++navigationSeq;
+		routeLoading = true;
+		void navigation.complete
+			?.catch(() => {})
+			.finally(() => {
+				if (navigationSeq === seq) routeLoading = false;
+			});
 	});
 
 	function retryBoot() {

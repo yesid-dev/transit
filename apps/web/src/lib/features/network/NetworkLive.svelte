@@ -25,6 +25,7 @@
 	import { choose, tally } from '../record/recordText.ts';
 	import RecordAnswer from '../record/RecordAnswer.svelte';
 	import RecordCard from '../record/RecordCard.svelte';
+	import { getRecordPatience } from '../record/recordPatience.ts';
 	import RecordPending from '../record/RecordPending.svelte';
 	import RecordSkeleton from '../record/RecordSkeleton.svelte';
 	import LoadingSpinner from '#lib/components/edge/LoadingSpinner.svelte';
@@ -61,6 +62,7 @@
 	const delayLabels = $derived(transitTerms[locale].band);
 	const term = $derived(overviewCopy[locale]);
 	const display = transitDisplay();
+	const register = getRecordPatience();
 	const silentTripLimit = 8;
 	type SilentTrip = NonNullable<ReturnType<typeof selectSilentTripRows>>[number] & RecordTableRow;
 	const columns = $derived<DataTableColumn<SilentTrip>[]>([
@@ -220,7 +222,10 @@
 					/>
 				{:else}
 					<RecordSkeleton shape="reading" />
-					<p class="mt-2 flex items-center gap-2 text-small text-muted-foreground" role="status">
+					<p
+						class="mt-2 flex items-center gap-2 text-small text-muted-foreground"
+						role={register ? undefined : 'status'}
+					>
 						<LoadingSpinner />
 						<span>{t('Checking live reports…', 'Vérification des signalements en direct…')}</span>
 					</p>

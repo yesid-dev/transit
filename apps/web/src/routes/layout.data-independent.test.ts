@@ -398,6 +398,77 @@ describe('root layout data-independent legal routes', () => {
 		await tick();
 		expect(progress).not.toHaveAttribute('data-active');
 	});
+
+	it('clears the top route progress bar on cancelled or superseded navigations and ignores leave/unload', async () => {
+		const view = renderWithoutV1('/lines?provider=stm&period=7-days', 'en');
+		const progress = view.container.querySelector('[data-slot="route-progress"]');
+		expect(progress).not.toBeNull();
+
+		// External leave or generic unload (e.g. file download) never activates the bar.
+		harness.beforeNavigateCallbacks.at(-1)?.({
+			willUnload: true,
+			shallow: false,
+			type: 'leave',
+			from: { url: new URL('https://transit.yesid.dev/lines?provider=stm&period=7-days') },
+			to: null,
+			cancel: vi.fn(),
+		});
+		await tick();
+		expect(progress).not.toHaveAttribute('data-active');
+
+		// Cancelled or aborted navigation clears via navigation.complete without afterNavigate.
+		const first = Promise.withResolvers<void>();
+		harness.beforeNavigateCallbacks.at(-1)?.({
+			willUnload: false,
+			shallow: false,
+			type: 'link',
+			from: { url: new URL('https://transit.yesid.dev/lines?provider=stm&period=7-days') },
+			to: { url: new URL('https://transit.yesid.dev/stops?provider=stm&period=7-days') },
+			complete: first.promise,
+			cancel: vi.fn(),
+		});
+		await tick();
+		expect(progress).toHaveAttribute('data-active', 'true');
+
+		first.reject(new Error('cancelled'));
+		await first.promise.catch(() => {});
+		await tick();
+		expect(progress).not.toHaveAttribute('data-active');
+
+		// A superseded navigation keeps the bar active until the latest navigation settles.
+		const older = Promise.withResolvers<void>();
+		const newer = Promise.withResolvers<void>();
+		harness.beforeNavigateCallbacks.at(-1)?.({
+			willUnload: false,
+			shallow: false,
+			type: 'link',
+			from: { url: new URL('https://transit.yesid.dev/lines?provider=stm&period=7-days') },
+			to: { url: new URL('https://transit.yesid.dev/stops?provider=stm&period=7-days') },
+			complete: older.promise,
+			cancel: vi.fn(),
+		});
+		harness.beforeNavigateCallbacks.at(-1)?.({
+			willUnload: false,
+			shallow: false,
+			type: 'link',
+			from: { url: new URL('https://transit.yesid.dev/lines?provider=stm&period=7-days') },
+			to: { url: new URL('https://transit.yesid.dev/network?provider=stm&period=7-days') },
+			complete: newer.promise,
+			cancel: vi.fn(),
+		});
+		await tick();
+		expect(progress).toHaveAttribute('data-active', 'true');
+
+		older.resolve();
+		await older.promise;
+		await tick();
+		expect(progress).toHaveAttribute('data-active', 'true');
+
+		newer.resolve();
+		await newer.promise;
+		await tick();
+		expect(progress).not.toHaveAttribute('data-active');
+	});
 	it.each([
 		['/privacy', 'en', 'Open-source and third-party rights are identified'],
 		['/fr/terms', 'fr', 'Les droits liés au code ouvert et au contenu tiers sont indiqués'],

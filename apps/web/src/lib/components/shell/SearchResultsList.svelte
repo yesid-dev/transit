@@ -239,14 +239,14 @@
 			class:search-list-none={notice}
 			class:search-list-loading={notice === copy.loading}
 		>
-			{#if notice === copy.loading}<LoadingSpinner />{/if}<span>{notice || announcement}</span>
+			{#if notice === copy.loading}<LoadingSpinner />{/if}{notice || announcement}
 		</p>
 		{#if notice === copy.unavailable}<Button variant="outline" wrap onclick={page.onRetry}
 				>{page.retryLabel}</Button
 			>{/if}
 	{:else if notice}
 		<p class="search-list-none" class:search-list-loading={notice === copy.loading}>
-			{#if notice === copy.loading}<LoadingSpinner />{/if}<span>{notice}</span>
+			{#if notice === copy.loading}<LoadingSpinner />{/if}{notice}
 		</p>
 	{/if}
 	{#if showNotTracked}<p class="search-list-none">{copy.notTracked}</p>{/if}

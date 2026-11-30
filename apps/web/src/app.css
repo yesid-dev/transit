@@ -43,15 +43,16 @@ html {
 	}
 }
 
-/* Legible, calm shimmer for every waiting placeholder across light and dark themes. */
-[aria-busy='true'] [data-slot='skeleton'],
-[data-slot='skeleton'][data-skeleton-busy] {
+/* Legible, calm shimmer for every waiting placeholder across light and dark themes.
+   (0,4,0) specificity beats @yesid/ui/skeleton's unlayered (0,3,0) pulse selectors. */
+:root [aria-busy='true'] [data-slot='skeleton'].skeleton-pulse,
+:root [data-slot='skeleton'].skeleton-pulse[data-skeleton-busy] {
 	background-color: var(--transit-skeleton-base);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-	[aria-busy='true'] [data-slot='skeleton'],
-	[data-slot='skeleton'][data-skeleton-busy] {
+	:root [aria-busy='true'] [data-slot='skeleton'].skeleton-pulse,
+	:root [data-slot='skeleton'].skeleton-pulse[data-skeleton-busy] {
 		background-image: linear-gradient(
 			90deg,
 			var(--transit-skeleton-base) 0%,
@@ -67,8 +68,8 @@ html {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	[aria-busy='true'] [data-slot='skeleton'],
-	[data-slot='skeleton'][data-skeleton-busy] {
+	:root [aria-busy='true'] [data-slot='skeleton'].skeleton-pulse,
+	:root [data-slot='skeleton'].skeleton-pulse[data-skeleton-busy] {
 		background-image: none;
 		animation: none;
 	}
@@ -236,9 +237,10 @@ html {
    ink, as vehicle bodies on the map do. Shape, dash, position and the legend glyphs carry the
    status. Separators and bands drawn in the card colour take Canvas. */
 @media (forced-colors: active) {
-	[aria-busy='true'] [data-slot='skeleton'],
-	[data-slot='skeleton'][data-skeleton-busy] {
+	:root [aria-busy='true'] [data-slot='skeleton'].skeleton-pulse,
+	:root [data-slot='skeleton'].skeleton-pulse[data-skeleton-busy] {
 		background-image: none;
+		animation: none;
 		outline: 1px solid GrayText;
 		outline-offset: -1px;
 	}
@@ -400,8 +402,8 @@ body {
 	[data-slot="app-shell"] [role="dialog"] {
 		display: none !important;
 	}
-	[aria-busy='true'] [data-slot='skeleton'],
-	[data-slot='skeleton'][data-skeleton-busy] {
+	:root [aria-busy='true'] [data-slot='skeleton'].skeleton-pulse,
+	:root [data-slot='skeleton'].skeleton-pulse[data-skeleton-busy] {
 		background-image: none;
 		animation: none;
 	}

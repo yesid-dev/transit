@@ -185,7 +185,7 @@ export const cardWaitingWords = {
 /** After this long without an answer a waiting card says it is still calculating. */
 export const STILL_CALCULATING_MS = 3_000;
 
-export type ScreenWaitingStage = 'loading' | 'still' | 'done' | 'live';
+export type ScreenWaitingStage = 'loading' | 'still' | 'done' | 'live' | 'live-still';
 
 /**
  * The one live region of a screen (role="status"): what assistive tech hears while the
@@ -198,6 +198,10 @@ export function screenWaitingWords(
 ): string {
 	const fr = locale === 'fr';
 	if (stage === 'live') return fr ? 'Chargement des données en direct…' : 'Loading live reports…';
+	if (stage === 'live-still')
+		return fr
+			? 'Le chargement des données en direct se poursuit. Chaque carte se remplit dès que ses données arrivent.'
+			: 'Still loading live reports. Each card fills in when its data arrives.';
 	if (stage === 'done') return fr ? 'Le bilan est affiché.' : 'The record is on screen.';
 	const range = period ? dateRange(period, locale) : null;
 	// French ranges read "du 19 au 25 nov. 2026"; a single day needs its own "du".

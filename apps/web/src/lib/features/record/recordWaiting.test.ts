@@ -93,6 +93,12 @@ describe('the screen live region', () => {
 		['done', 'fr', 'Le bilan est affiché.'],
 		['live', 'en', 'Loading live reports…'],
 		['live', 'fr', 'Chargement des données en direct…'],
+		['live-still', 'en', 'Still loading live reports. Each card fills in when its data arrives.'],
+		[
+			'live-still',
+			'fr',
+			'Le chargement des données en direct se poursuit. Chaque carte se remplit dès que ses données arrivent.',
+		],
 	] as const)('%s in %s', (stage, locale, words) => {
 		expect(screenWaitingWords(stage, locale, period)).toBe(words);
 	});

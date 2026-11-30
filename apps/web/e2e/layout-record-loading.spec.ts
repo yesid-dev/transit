@@ -67,3 +67,38 @@ for (const locale of ['en', 'fr'] as const)
 			}
 		},
 	);
+
+test('waiting skeleton runs directional shimmer and halts under reduced motion and forced colors', async ({
+	page,
+	request,
+	browserName,
+}) => {
+	test.skip(browserName !== 'chromium', 'forced-colors media emulation runs in Chromium');
+	const hold = dailyMessageHold(request);
+	try {
+		await page.setExtraHTTPHeaders(hold.headers);
+		expect((await hold.start()).status()).toBe(204);
+		await page.emulateMedia({ reducedMotion: 'no-preference', forcedColors: 'none' });
+		await page.goto(
+			localizeHref('/receipt', 'en', 'stm') + '&recordFrom=2026-11-18&recordTo=2026-11-23',
+			{ waitUntil: 'commit' },
+		);
+		const skeleton = page.locator('#messages [data-slot="skeleton"]').first();
+		await expect(skeleton).toBeVisible();
+		await expect
+			.poll(() => skeleton.evaluate((el) => getComputedStyle(el).animationName))
+			.toBe('transit-skeleton-shimmer');
+
+		await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'none' });
+		await expect
+			.poll(() => skeleton.evaluate((el) => getComputedStyle(el).animationName))
+			.toBe('none');
+
+		await page.emulateMedia({ reducedMotion: 'no-preference', forcedColors: 'active' });
+		await expect
+			.poll(() => skeleton.evaluate((el) => getComputedStyle(el).animationName))
+			.toBe('none');
+	} finally {
+		await hold.release();
+	}
+});

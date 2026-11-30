@@ -75,11 +75,33 @@ it.each([
 );
 
 it.each([
-	['en', 'Loading live reports…', 'Loading live data…'],
-	['fr', 'Chargement des données en direct…', 'Chargement en direct…'],
-] as const)('announces live loading on live screens in %s', (locale, screenCopy, cardCopy) => {
-	const pending = Promise.withResolvers<{ kind: string }>();
-	render(RecordPatienceHarness, { locale, mode: 'live', readings: [pending.promise] });
-	expect(screen.getByRole('status')).toHaveTextContent(screenCopy);
-	expect(screen.getByText(cardCopy)).toBeVisible();
-});
+	[
+		'en',
+		'Loading live reports…',
+		'Still loading live reports. Each card fills in when its data arrives.',
+		'Loading live data…',
+	],
+	[
+		'fr',
+		'Chargement des données en direct…',
+		'Le chargement des données en direct se poursuit. Chaque carte se remplit dès que ses données arrivent.',
+		'Chargement en direct…',
+	],
+] as const)(
+	'announces live loading and escalates after 3 s without historical date ranges in %s',
+	async (locale, screenCopy, slowCopy, cardCopy) => {
+		vi.useFakeTimers();
+		try {
+			const pending = Promise.withResolvers<{ kind: string }>();
+			render(RecordPatienceHarness, { locale, mode: 'live', readings: [pending.promise] });
+			expect(screen.getByRole('status')).toHaveTextContent(screenCopy);
+			expect(screen.getByText(cardCopy)).toBeVisible();
+			await vi.advanceTimersByTimeAsync(3_000);
+			const status = screen.getByRole('status');
+			expect(status).toHaveTextContent(slowCopy);
+			expect(status).not.toHaveTextContent('2026');
+		} finally {
+			vi.useRealTimers();
+		}
+	},
+);

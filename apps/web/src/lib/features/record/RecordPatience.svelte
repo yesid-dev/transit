@@ -91,7 +91,9 @@
 	const loading = $derived(pending > 0 || busy > 0);
 	const stage = $derived(
 		busy > 0 || (slow && pending > 0)
-			? 'still'
+			? mode === 'live'
+				? 'live-still'
+				: 'still'
 			: loading
 				? mode === 'live'
 					? 'live'
