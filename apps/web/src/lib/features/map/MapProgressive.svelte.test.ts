@@ -77,9 +77,27 @@ describe('MapProgressive automatic live boot', () => {
 	] as const)('keeps the Record title during automatic loading in %s', (locale, title, loading) => {
 		harness.locale = locale;
 		const view = render(MapProgressive, { props: { record: true, importHero: neverImport } });
-		expect(view.getByRole('heading', { level: 1 })).toHaveTextContent(title);
+		const heading = view.getByRole('heading', { level: 1, name: title });
+		expect(heading).toHaveTextContent(title);
+		const dot = heading.querySelector('[data-slot="map-title-dot"]');
+		expect(dot).not.toBeNull();
+		expect(dot).toHaveAttribute('aria-hidden', 'true');
+		expect(dot?.closest('.map-title-tail')).not.toBeNull();
 		expect(view.getByRole('status')).toHaveTextContent(loading);
 	});
+	it.each(['en', 'fr'] as const)(
+		'renders the decorative brand dot on the live poster heading in %s without changing its accessible name',
+		(locale) => {
+			harness.locale = locale;
+			const expected = locale === 'fr' ? 'Carte en direct · Montréal' : 'Live map · Montréal';
+			const view = render(MapProgressive, { props: { importHero: neverImport } });
+			const heading = view.getByRole('heading', { level: 1, name: expected });
+			const dot = heading.querySelector('[data-slot="map-title-dot"]');
+			expect(dot).not.toBeNull();
+			expect(dot).toHaveAttribute('aria-hidden', 'true');
+			expect(dot?.closest('.map-title-tail')).not.toBeNull();
+		},
+	);
 	it.each(['en', 'fr'] as const)(
 		'uses the selected city image and keeps the source links in %s',
 		async (locale) => {

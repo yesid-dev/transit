@@ -540,6 +540,42 @@
 		display: none;
 	}
 	@media screen and (min-width: 90rem) {
+		/* Symmetric side tracks and equal outer gutters keep main centered under the navbar pill
+		   on both 3-column (with About rail) and 2-column (controls rail only) wide desktop pages. */
+		:global(:root:not([data-app-frame-rails='compact']))
+			.app-shell-root[data-full-viewport='false']
+			:global(
+				[data-slot='app-frame']:not([data-rail-layout='compact'])
+					> .app-frame-body.with-controls-rail
+			),
+		.app-shell-root[data-full-viewport='false']
+			:global(
+				[data-slot='app-frame'][data-rail-layout='paired'] > .app-frame-body.with-controls-rail
+			) {
+			--app-frame-controls-track: minmax(0, calc(var(--app-frame-paired) * min(17.5rem, 22%)));
+			--app-frame-evidence-track: var(--app-frame-controls-track);
+			padding-inline: calc(var(--app-frame-paired) * var(--space-page-x));
+			grid-template-columns: var(--app-frame-controls-track) minmax(0, 1fr) var(
+					--app-frame-controls-track
+				);
+		}
+		:global(:root:not([data-app-frame-rails='compact']))
+			.app-shell-root[data-full-viewport='false']
+			:global(
+				[data-slot='app-frame']:not([data-rail-layout='compact'])
+					> .app-frame-body.with-controls-rail
+					> .app-frame-main
+					.surface-shell:not(.surface-shell .surface-shell)
+			),
+		.app-shell-root[data-full-viewport='false']
+			:global(
+				[data-slot='app-frame'][data-rail-layout='paired']
+					> .app-frame-body.with-controls-rail
+					> .app-frame-main
+					.surface-shell:not(.surface-shell .surface-shell)
+			) {
+			padding-inline: 0;
+		}
 		:global(:root:not([data-app-frame-rails='compact']))
 			.app-shell-root[data-about-rail='true']
 			:global(
@@ -547,28 +583,8 @@
 			),
 		.app-shell-root[data-about-rail='true']
 			:global([data-slot='app-frame'][data-rail-layout='paired'] > .app-frame-body.with-evidence) {
-			--app-frame-evidence-track: minmax(
-				0,
-				calc(var(--app-frame-paired) * min(var(--size-support-rail-width), 22%))
-			);
+			--app-frame-evidence-track: minmax(0, calc(var(--app-frame-paired) * min(17.5rem, 22%)));
 			padding-inline-end: calc(var(--app-frame-paired) * var(--space-page-x));
-		}
-		:global(:root:not([data-app-frame-rails='compact']))
-			.app-shell-root[data-about-rail='true']
-			:global(
-				[data-slot='app-frame']:not([data-rail-layout='compact'])
-					> .app-frame-body.with-controls-rail.with-evidence
-					> .app-frame-main
-					.surface-shell:not(.surface-shell .surface-shell)
-			),
-		.app-shell-root[data-about-rail='true']
-			:global(
-				[data-slot='app-frame'][data-rail-layout='paired']
-					> .app-frame-body.with-controls-rail.with-evidence
-					> .app-frame-main
-					.surface-shell:not(.surface-shell .surface-shell)
-			) {
-			padding-inline: 0;
 		}
 		:global(:root:not([data-app-frame-rails='compact']))
 			.app-shell-root[data-about-rail='true']

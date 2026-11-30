@@ -276,6 +276,71 @@ test('the reading rail shares the content gutter and clears the header', async (
 	}
 });
 
+for (const locale of ['en', 'fr'] as const) {
+	test(`${locale} wide desktop keeps the center column aligned with the navbar pill on 3-column and 2-column pages`, async ({
+		page,
+	}) => {
+		const routes = [
+			['overview (3-col)', '/?provider=stm&frameMode=record'],
+			['network (3-col)', '/network?provider=stm&frameMode=record'],
+			['lines', '/lines?provider=stm&frameMode=record'],
+			['receipt (2-col)', '/receipt?provider=stm&recordFrom=2026-11-18&recordTo=2026-11-20'],
+		] as const;
+		for (const width of [1440, 1920]) {
+			await page.setViewportSize({ width, height: 900 });
+			for (const [label, path] of routes) {
+				await open(page, localizeHref(path, locale));
+				await expect(page.getByRole('main').locator('[data-record-pending]')).toHaveCount(0);
+				await waitForFrameClearance(page);
+				const metrics = await page.evaluate(() => {
+					const pill = document.querySelector('[data-testid="nav-pill"]')!.getBoundingClientRect();
+					const main = document.querySelector('main#main')!.getBoundingClientRect();
+					const controls = document
+						.querySelector('.app-frame-controls-rail:not(.surface-rail--mobile)')!
+						.getBoundingClientRect();
+					const evidenceEl = document.querySelector(
+						'.app-frame-evidence:not(.surface-rail--mobile)',
+					);
+					const evidence =
+						evidenceEl && getComputedStyle(evidenceEl).display !== 'none'
+							? evidenceEl.getBoundingClientRect()
+							: null;
+					return {
+						pillCenter: pill.left + pill.width / 2,
+						mainCenter: main.left + main.width / 2,
+						controlsWidth: controls.width,
+						evidenceWidth: evidence?.width ?? null,
+					};
+				});
+				expect(
+					Math.abs(metrics.mainCenter - metrics.pillCenter),
+					`${locale} ${label} at ${width}px (main=${metrics.mainCenter}, pill=${metrics.pillCenter})`,
+				).toBeLessThanOrEqual(2);
+				expect(
+					metrics.controlsWidth,
+					`${locale} ${label} controls width at ${width}px`,
+				).toBeCloseTo(280, 1);
+				if (metrics.evidenceWidth !== null) {
+					expect(
+						Math.abs(metrics.controlsWidth - metrics.evidenceWidth),
+						`${locale} ${label} symmetric rail widths at ${width}px`,
+					).toBeLessThanOrEqual(1);
+				}
+				expect(
+					await textDefects(page, '.app-frame-controls-rail:not(.surface-rail--mobile)'),
+					`${locale} ${label} controls rail text at ${width}px`,
+				).toEqual([]);
+				if (metrics.evidenceWidth !== null) {
+					expect(
+						await textDefects(page, '.app-frame-evidence:not(.surface-rail--mobile)'),
+						`${locale} ${label} evidence rail text at ${width}px`,
+					).toEqual([]);
+				}
+			}
+		}
+	});
+}
+
 test('desktop controls keep their column and control changes retain focus and scroll', async ({
 	page,
 	browserName,
@@ -289,7 +354,7 @@ test('desktop controls keep their column and control changes retain focus and sc
 		'/?provider=stm&frameMode=record&period=7-days&recordFrom=2026-11-20&recordTo=2026-11-26',
 	);
 	const rail = page.getByRole('complementary', { name: 'Controls', exact: true });
-	expect((await rail.boundingBox())!.width).toBe(272);
+	expect((await rail.boundingBox())!.width).toBe(280);
 	const bodyFont = await page.locator('body').evaluate((node) => getComputedStyle(node).fontFamily);
 	await expect(rail.getByRole('radio', { name: '7 days', exact: true })).toHaveCSS(
 		'font-family',

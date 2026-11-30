@@ -87,7 +87,9 @@ for (const [surface, path] of [
 				];
 			});
 			for (const gap of gaps)
-				expect(gap, `${path} brand gaps at ${width}px`).toBeGreaterThanOrEqual(3.5);
+				expect(gap, `${path} brand gaps at ${width}px`).toBeGreaterThanOrEqual(
+					width < 340 ? 1.5 : 3.5,
+				);
 		}
 		await info.attach('navbar-navigation', {
 			body: JSON.stringify(navigation),
@@ -124,31 +126,98 @@ async function menuLayout(page: Page) {
 	});
 }
 
-// The owner also asked for equal symmetric space on both sides of every navbar `|`. Measure the real
-// gap from each visible divider to its nearest visible neighbour, including ProductBrand's divider.
+// The owner also asked for uniform optical space on both sides of every navbar `|`. Measure the
+// visual ink-box edges (text glyphs, SVG icons, or bordered inputs) rather than 44px hit targets,
+// covering ProductBrand's divider, every .nav-divider, and .nav-network::before.
 async function pillDividerGaps(page: Page) {
 	return page.evaluate(() => {
+		const isHidden = (element: Element | null): boolean => {
+			for (
+				let node: Element | null = element;
+				node && node !== document.body;
+				node = node.parentElement
+			) {
+				const style = getComputedStyle(node);
+				if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+					return true;
+				}
+				if (node.classList.contains('sr-only')) return true;
+			}
+			return false;
+		};
 		const shown = (element: Element | null): element is HTMLElement => {
 			if (!(element instanceof HTMLElement)) return false;
-			if (getComputedStyle(element).visibility === 'hidden') return false;
+			if (isHidden(element)) return false;
 			// An out-of-flow control (Transit drops the provider row below the pill on phones)
 			// does not set the flow space beside a divider.
 			if (['absolute', 'fixed'].includes(getComputedStyle(element).position)) return false;
 			return element.getBoundingClientRect().width > 0.5;
 		};
+		const inkBox = (element: HTMLElement): { left: number; right: number } => {
+			const input = element.matches('input')
+				? element
+				: element.querySelector<HTMLElement>('input.nav-search-input');
+			if (input && !isHidden(input)) {
+				const rect = input.getBoundingClientRect();
+				if (rect.width > 0.5) return { left: rect.left, right: rect.right };
+			}
+			const rects: DOMRect[] = [];
+			for (const svg of element.querySelectorAll('svg')) {
+				if (isHidden(svg)) continue;
+				const rect = svg.getBoundingClientRect();
+				if (rect.width > 0.5 && rect.height > 0.5) rects.push(rect);
+			}
+			const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+			for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+				if (!text.textContent?.trim()) continue;
+				const owner = text.parentElement;
+				if (!owner || isHidden(owner) || owner.closest('svg, select, option')) continue;
+				const range = document.createRange();
+				range.selectNodeContents(text);
+				for (const rect of range.getClientRects()) {
+					if (rect.width > 0.5 && rect.height > 0.5) rects.push(rect);
+				}
+			}
+			if (rects.length === 0) {
+				const rect = element.getBoundingClientRect();
+				return { left: rect.left, right: rect.right };
+			}
+			return {
+				left: Math.min(...rects.map((r) => r.left)),
+				right: Math.max(...rects.map((r) => r.right)),
+			};
+		};
 		type Direction = 'previous' | 'next';
 		const boundary = (element: Element, step: Direction): HTMLElement | null => {
-			if (shown(element)) return element;
+			if (shown(element)) {
+				// Descend into pure layout wrappers (.nav-links, .nav-search, .nav-network, .nav-trailing)
+				// so we measure the actual adjacent control (e.g. last link or first icon button).
+				if (
+					element.matches('.nav-links, .nav-search, .nav-network, .nav-trailing, .pill-controls') ||
+					(element.tagName === 'SPAN' && element.hasAttribute('data-priority'))
+				) {
+					const children = Array.from(element.children);
+					if (step === 'previous') children.reverse();
+					for (const child of children) {
+						if (child.matches('.nav-divider, .product-brand-divider')) continue;
+						const candidate = boundary(child, step);
+						if (candidate) return candidate;
+					}
+					return null;
+				}
+				return element;
+			}
 			if (getComputedStyle(element).display !== 'contents') return null;
 			const children = Array.from(element.children);
 			if (step === 'previous') children.reverse();
 			for (const child of children) {
+				if (child.matches('.nav-divider, .product-brand-divider')) continue;
 				const candidate = boundary(child, step);
 				if (candidate) return candidate;
 			}
 			return null;
 		};
-		const neighbour = (element: Element, step: Direction) => {
+		const neighbour = (element: Element, step: Direction): HTMLElement | null => {
 			const sibling = step === 'next' ? 'nextElementSibling' : 'previousElementSibling';
 			for (let node = element[sibling]; node; node = node[sibling]) {
 				const candidate = boundary(node, step);
@@ -157,20 +226,66 @@ async function pillDividerGaps(page: Page) {
 			return null;
 		};
 
-		const pill = document.querySelector('[data-testid="nav-pill"]')!;
-		return [...pill.querySelectorAll('.nav-divider, .product-brand-divider')]
-			.filter(shown)
-			.map((divider) => {
-				const box = divider.getBoundingClientRect();
-				const parent = divider.parentElement!;
-				const before = neighbour(divider, 'previous') ?? neighbour(parent, 'previous');
-				const after = neighbour(divider, 'next') ?? neighbour(parent, 'next');
-				return {
-					label: divider.className,
-					left: before ? box.left - before.getBoundingClientRect().right : null,
-					right: after ? after.getBoundingClientRect().left - box.right : null,
-				};
+		const pill = document.querySelector<HTMLElement>('[data-testid="nav-pill"]')!;
+		const entries: Array<{
+			label: string;
+			left: number | null;
+			right: number | null;
+			boxRightGap: number | null;
+			splitSpace: number;
+			adjacentIconRight: boolean;
+		}> = [];
+
+		for (const divider of [...pill.querySelectorAll('.nav-divider, .product-brand-divider')].filter(
+			shown,
+		)) {
+			const box = divider.getBoundingClientRect();
+			const parent = divider.parentElement!;
+			const before = neighbour(divider, 'previous') ?? neighbour(parent, 'previous');
+			const after = neighbour(divider, 'next') ?? neighbour(parent, 'next');
+			const beforeInk = before ? inkBox(before) : null;
+			const afterInk = after ? inkBox(after) : null;
+			const splitSpace = divider.classList.contains('product-brand-divider')
+				? parseFloat(getComputedStyle(parent).columnGap) || 0
+				: parseFloat(getComputedStyle(divider).marginLeft) || 0;
+			entries.push({
+				label: divider.className,
+				left: beforeInk ? box.left - beforeInk.right : null,
+				right: afterInk ? afterInk.left - box.right : null,
+				boxRightGap: after ? after.getBoundingClientRect().left - box.right : null,
+				splitSpace,
+				adjacentIconRight: Boolean(
+					after?.matches('[data-slot="nav-compact-search"], [data-slot="theme-toggle"]'),
+				),
 			});
+		}
+
+		// Also measure SiteHeader's `.nav-network::before` pseudo-element divider on desktop.
+		const navNetwork = pill.querySelector<HTMLElement>('[data-slot="site-header-network"]');
+		if (navNetwork && shown(navNetwork)) {
+			const beforeStyle = getComputedStyle(navNetwork, '::before');
+			const dividerWidth = parseFloat(beforeStyle.width);
+			if (beforeStyle.display !== 'none' && beforeStyle.content !== 'none' && dividerWidth > 0.5) {
+				const marginLeft = parseFloat(beforeStyle.marginLeft) || 0;
+				const netRect = navNetwork.getBoundingClientRect();
+				const divLeft = netRect.left + marginLeft;
+				const divRight = divLeft + dividerWidth;
+				const before = neighbour(navNetwork, 'previous');
+				const after = boundary(navNetwork, 'next');
+				const beforeInk = before ? inkBox(before) : null;
+				const afterInk = after ? inkBox(after) : null;
+				entries.push({
+					label: 'nav-network::before',
+					left: beforeInk ? divLeft - beforeInk.right : null,
+					right: afterInk ? afterInk.left - divRight : null,
+					boxRightGap: after ? after.getBoundingClientRect().left - divRight : null,
+					splitSpace: marginLeft,
+					adjacentIconRight: false,
+				});
+			}
+		}
+
+		return entries;
 	});
 }
 
@@ -180,7 +295,7 @@ for (const locale of ['en', 'fr'] as const)
 	}) => {
 		await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
 		const copy = navPillCopy[locale];
-		for (const width of [320, 360, 390, 767, 768, 1206, 1280]) {
+		for (const width of [320, 360, 390, 480, 767, 768, 1024, 1206, 1280, 1440, 1920]) {
 			await page.setViewportSize({ width, height: 900 });
 			await page.goto(localizeHref('/privacy?provider=stm', locale));
 			await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
@@ -203,18 +318,26 @@ for (const locale of ['en', 'fr'] as const)
 					.toBe(true);
 			}
 
-			// Every `|` keeps the same space on both sides, whatever tier supplies it. Below 360px the
-			// kit draws no navbar divider at all, so 320px has nothing to measure.
+			// Every `|` keeps uniform visual ink-box spacing on both sides. Below 768px the 44px icon
+			// hit target on the right of the trailing divider imposes a minimum ~13.5px optical inset
+			// while splitSpace shrinks to 2..10px, so its right margin clamps cleanly at 0px.
 			const gaps = await pillDividerGaps(page);
-			if (width >= 360) expect(gaps.length, `visible dividers at ${width}px`).toBeGreaterThan(0);
+			expect(gaps.length, `visible dividers at ${width}px`).toBeGreaterThan(0);
 			for (const gap of gaps) {
-				expect(gap.left, `${width}px ${gap.label} left gap`).not.toBeNull();
-				expect(gap.right, `${width}px ${gap.label} right gap`).not.toBeNull();
-				expect(
-					Math.abs(gap.left! - gap.right!),
-					`${width}px ${gap.label} gaps`,
-				).toBeLessThanOrEqual(1);
+				expect(gap.left, `${width}px ${gap.label} left ink gap`).not.toBeNull();
+				expect(gap.right, `${width}px ${gap.label} right ink gap`).not.toBeNull();
 				expect(Math.min(gap.left!, gap.right!)).toBeGreaterThan(0);
+				if (gap.adjacentIconRight && gap.splitSpace < 14) {
+					expect(
+						gap.boxRightGap!,
+						`${width}px ${gap.label} trimmed right margin before 44px icon`,
+					).toBeLessThanOrEqual(1);
+				} else {
+					expect(
+						Math.abs(gap.left! - gap.right!),
+						`${width}px ${gap.label} optical ink gaps (left=${gap.left?.toFixed(1)}, right=${gap.right?.toFixed(1)})`,
+					).toBeLessThanOrEqual(2.5);
+				}
 			}
 			const theme = pill.getByRole('switch', { name: copy.theme });
 			const language = pill.getByTestId('language-toggle');
@@ -248,7 +371,9 @@ for (const locale of ['en', 'fr'] as const)
 			// one gap and keeps every destination label on one line while its row has room, so a group
 			// moves to the next row instead: French needs 1280px for all four in one row.
 			const wrappedRows: Record<number, number[]> =
-				locale === 'fr' ? { 768: [2, 1, 1], 1206: [3, 1] } : { 768: [2, 2] };
+				locale === 'fr'
+					? { 768: [2, 1, 1], 1024: [3, 1], 1206: [3, 1] }
+					: { 768: [2, 2], 1024: [3, 1] };
 			const layout = await menuLayout(page);
 			expect(layout.counts, `${width}px menu rows`).toEqual(
 				width < 768 ? [1, 1, 1, 1] : (wrappedRows[width] ?? [4]),

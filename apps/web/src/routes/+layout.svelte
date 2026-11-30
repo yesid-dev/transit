@@ -457,7 +457,7 @@
 	{/if}
 </svelte:head>
 
-<SiteRoot lang={locale} family="app" smoothScroll={false}>
+<SiteRoot lang={locale} family="app">
 	<SeoHead {...head} />
 
 	<AppShell
@@ -534,7 +534,7 @@
 			{:else}
 				{#if seoPath === '/'}
 					{#key page.url.pathname}
-						<!-- The ground reserves its full height on top of the footer so scrolling never shifts it. -->
+						<!-- The ground grows from 0px to --ground-height as props rise without stretching the background. -->
 						<ConstructionGround layout="spread" floodlight />
 					{/key}
 				{/if}

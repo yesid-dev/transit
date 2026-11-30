@@ -47,6 +47,12 @@
 	const sourceCredit = getContext<(() => string) | undefined>(mapSourceCreditContext);
 	const city = v1.provider?.labels[locale].city ?? v1.manifest.city ?? v1.manifest.provider;
 	const t = $derived(mapCopy(locale, city));
+	const headingText = $derived(record ? t.recordPoster.title : t.bootHeading);
+	const headingParts = $derived.by(() => {
+		const clean = headingText.replace(/\.$/, '');
+		const match = /^([\s\S]*\s)(\S+)$/.exec(clean);
+		return match ? { head: match[1], tail: match[2] } : { head: '', tail: clean };
+	});
 	const receipts = import.meta.glob<{
 		provider_id: string;
 		posters: Array<{ filename: string; theme: string; width: number }>;
@@ -270,7 +276,13 @@
 		{#if phase !== 'ready'}
 			<div class="map-progressive-copy">
 				<h1 id="map-progressive-heading">
-					{record ? t.recordPoster.title : t.bootHeading}
+					{headingParts.head}<span class="map-title-tail"
+						>{headingParts.tail}<span
+							data-slot="map-title-dot"
+							class="map-title-dot"
+							aria-hidden="true"
+						></span></span
+					>
 				</h1>
 				<p class="map-progressive-status" role="status" aria-live="polite">
 					{phase === 'booting' ? (record ? t.recordPoster.loading : t.mapBooting) : ''}
@@ -398,6 +410,18 @@
 		font-weight: 700;
 		line-height: 0.98;
 		letter-spacing: var(--tracking-tight);
+	}
+
+	.map-title-tail {
+		white-space: nowrap;
+	}
+
+	.map-title-dot {
+		color: var(--primary);
+	}
+
+	.map-title-dot::after {
+		content: '.';
 	}
 
 	.map-progressive-status,

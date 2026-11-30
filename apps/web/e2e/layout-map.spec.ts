@@ -307,9 +307,29 @@ for (const provider of read('providers').providers) {
 				if (phone) await expect(title).toHaveCount(0);
 				else await expect(title).toBeVisible();
 				await expect(page.locator('h1')).toHaveCount(1);
-				// The page heading is read before the map; the panel shows the same words.
+				// The page heading is read before the map; the panel shows the same words with the brand dot.
 				const heading = page.getByRole('heading', { level: 1 });
-				if (!phone) await expect(heading).toHaveText(await title.innerText());
+				if (!phone) {
+					const expectedName = locale === 'fr' ? 'Carte en direct' : 'Live map';
+					await expect(heading).toHaveText(expectedName);
+					await expect(page.getByRole('heading', { name: expectedName, exact: true })).toHaveCount(
+						1,
+					);
+					await expect(title).toHaveText(`${expectedName}.`);
+					const dot = title.locator('[data-slot="map-title-dot"]');
+					await expect(dot).toBeVisible();
+					await expect(dot).toHaveAttribute('aria-hidden', 'true');
+					await expect(dot).toHaveText('.');
+					const colors = await dot.evaluate((el) => {
+						const probe = document.createElement('span');
+						probe.style.color = 'var(--primary)';
+						document.body.append(probe);
+						const primary = getComputedStyle(probe).color;
+						probe.remove();
+						return { actual: getComputedStyle(el).color, primary };
+					});
+					expect(colors.actual).toBe(colors.primary);
+				}
 				expect(
 					await heading.evaluate(
 						(h1, map) => !!(h1.compareDocumentPosition(map!) & Node.DOCUMENT_POSITION_FOLLOWING),
@@ -339,4 +359,43 @@ for (const provider of read('providers').providers) {
 			},
 		);
 	}
+}
+
+for (const locale of ['en', 'fr'] as const) {
+	test(`${locale} Record map renders the primary brand dot without altering the h1 name @layout`, async ({
+		page,
+	}) => {
+		await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
+		await page.clock.setFixedTime(epoch + 900_000);
+		await page.goto(
+			`${locale === 'fr' ? '/fr' : ''}/map?provider=stm&frameMode=record&mapLayer=stops`,
+		);
+		await expect(page.getByTestId('map-progressive')).toHaveAttribute(
+			'data-map-progressive-state',
+			'ready',
+		);
+		const expectedName = locale === 'fr' ? 'Carte du bilan' : 'Record map';
+		await expect(page.getByRole('heading', { name: expectedName, exact: true })).toHaveCount(1);
+		const phone = page.viewportSize()!.width < 1024;
+		const title = page.locator('[data-slot="map-frame"] [data-slot="map-title"]');
+		if (phone) {
+			await expect(title).toHaveCount(0);
+		} else {
+			await expect(title).toBeVisible();
+			await expect(title).toHaveText(`${expectedName}.`);
+			const dot = title.locator('[data-slot="map-title-dot"]');
+			await expect(dot).toBeVisible();
+			await expect(dot).toHaveAttribute('aria-hidden', 'true');
+			await expect(dot).toHaveText('.');
+			const colors = await dot.evaluate((el) => {
+				const probe = document.createElement('span');
+				probe.style.color = 'var(--primary)';
+				document.body.append(probe);
+				const primary = getComputedStyle(probe).color;
+				probe.remove();
+				return { actual: getComputedStyle(el).color, primary };
+			});
+			expect(colors.actual).toBe(colors.primary);
+		}
+	});
 }

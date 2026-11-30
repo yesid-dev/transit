@@ -11,6 +11,13 @@
 
 	let { showHead, title, city, recordNotice, content }: Props = $props();
 
+	function splitTail(text: string): { head: string; tail: string } {
+		const clean = text.replace(/\.$/, '');
+		const match = /^([\s\S]*\s)(\S+)$/.exec(clean);
+		return match ? { head: match[1], tail: match[2] } : { head: '', tail: clean };
+	}
+	const titleParts = $derived(splitTail(title));
+
 	let detailsScrollMore = $state(false);
 	function observeDetailsScroll(node: HTMLElement) {
 		const scroller = node.closest<HTMLElement>('[data-slot="map-details"]');
@@ -44,7 +51,13 @@
 			<div class="grid gap-1">
 				<!-- The page heading itself comes before the map in reading order (see mapContent). -->
 				<p aria-hidden="true" data-slot="map-title" class="text-xl font-bold">
-					{title}
+					{titleParts.head}<span class="map-title-tail"
+						>{titleParts.tail}<span
+							data-slot="map-title-dot"
+							class="map-title-dot"
+							aria-hidden="true">.</span
+						></span
+					>
 				</p>
 				<p class="text-sm text-muted-foreground">{city}</p>
 				{#if recordNotice}<p data-slot="record-start-notice">{recordNotice}</p>{/if}
@@ -71,6 +84,12 @@
 </div>
 
 <style>
+	.map-title-tail {
+		white-space: nowrap;
+	}
+	.map-title-dot {
+		color: var(--primary);
+	}
 	.map-details-scroll-cue {
 		position: sticky;
 		inset-block-end: -1rem;

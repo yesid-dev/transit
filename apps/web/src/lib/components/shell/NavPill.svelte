@@ -410,30 +410,15 @@
 			font-size: 1rem;
 		}
 	}
-	/* Below 360px the pill tightens every split to 2px, which sets "yesid." and "Transit" against
-	   their dividers. The brand keeps the phone tier's 4px (as at 390px), and the divider after it
-	   gets 4px on both sides from the brand and the search button; the pill still holds every
-	   control on one row at 320px. */
-	@media (max-width: 359px) {
-		:global(.nav-product-brand) {
-			--nav-split-space: 4px;
-			margin-inline-end: 2px;
-		}
-		:global(.nav-compact-search) {
-			margin-inline-start: 2px;
+	/* Keep the 44px hit target while trimming its optical icon inset against the flanking dividers. */
+	@container site-header (1024px <= width < 1280px) {
+		.nav-compact-search[data-slot='nav-search-button'] {
+			margin-inline: calc(-1 * min(var(--nav-split-space, 12px), var(--nav-icon-inset, 14px)));
 		}
 	}
 
 	.network-choice {
 		display: contents;
-	}
-	/* On a wide desktop the city control keeps one width, so switching city never moves the links. */
-	@media (min-width: 80rem) {
-		.network-choice {
-			display: inline-flex;
-			justify-content: center;
-			min-inline-size: 12.5rem;
-		}
 	}
 	.nav-provider {
 		--size-provider-select: 12.5rem;

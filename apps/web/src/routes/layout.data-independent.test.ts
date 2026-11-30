@@ -52,7 +52,6 @@ const harness = vi.hoisted(() => {
 	const onNavigateCallbacks: Array<(navigation: unknown) => unknown> = [];
 	const afterNavigateCallbacks: Array<(navigation: unknown) => unknown> = [];
 	const runViewTransition = vi.fn(async () => {});
-	const initLenis = vi.fn();
 	return {
 		setPath: (_pathname: string) => {},
 		shallowUrl: (_pathname: string) => {},
@@ -60,7 +59,6 @@ const harness = vi.hoisted(() => {
 		onNavigateCallbacks,
 		afterNavigateCallbacks,
 		runViewTransition,
-		initLenis,
 	};
 });
 
@@ -108,11 +106,6 @@ vi.mock('$app/navigation', () => ({
 	afterNavigate: vi.fn((callback: (navigation: unknown) => unknown) => {
 		harness.afterNavigateCallbacks.push(callback);
 	}),
-}));
-vi.mock('@yesid/motion/utils/lenis', () => ({
-	getLenis: () => null,
-	initLenis: (...args: unknown[]) => harness.initLenis(...args),
-	destroyLenis: () => {},
 }));
 vi.mock('$app/env', () => ({ browser: false }));
 vi.mock('$app/env/public', async () => ({
@@ -690,12 +683,6 @@ describe('root layout data-independent legal routes', () => {
 		expect(view.getByTestId('legal-child')).toBeInTheDocument();
 		expect(harness.runViewTransition).toHaveBeenCalledWith(accepted.navigation);
 	});
-});
-
-it('keeps Lenis disabled on mount so scrolling stays native', () => {
-	harness.initLenis.mockClear();
-	renderWithoutV1('/', 'en');
-	expect(harness.initLenis).not.toHaveBeenCalled();
 });
 
 it('a header result keeps the tab and period the reader sees, not the ones first requested', async () => {
