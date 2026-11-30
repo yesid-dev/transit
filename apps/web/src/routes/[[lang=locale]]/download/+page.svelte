@@ -647,7 +647,7 @@
 		.download-content :global(.reading-column) {
 			max-inline-size: none;
 		}
-		@container daily-files (min-width: 54rem) {
+		@container daily-files (min-width: 52rem) {
 			#daily-files {
 				grid-template-columns: repeat(4, minmax(0, 1fr));
 			}

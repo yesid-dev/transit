@@ -74,7 +74,10 @@ it.each(
 			const rendered = render(page.default, { context });
 			const body = rendered.body;
 			expect(body).toContain('map-progressive');
-			expect(body).toContain(`${heading} · ${city}`);
+			const headingMatch = /<h1[^>]*id="map-progressive-heading"[^>]*>([\s\S]*?)<\/h1>/u.exec(body);
+			expect(headingMatch).not.toBeNull();
+			expect(headingMatch![1]).toContain('data-slot="map-title-dot"');
+			expect(headingMatch![1].replace(/<[^>]+>/gu, '').trim()).toBe(`${heading} · ${city}`);
 			expect(body).toContain(`/map/basemap-${asset}-`);
 			expect(body).not.toContain(`/map/basemap-${asset === 'ottawa' ? 'montreal' : 'ottawa'}-`);
 			expect(body).not.toContain(bootStatus);

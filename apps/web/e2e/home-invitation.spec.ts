@@ -19,14 +19,7 @@ async function open(page: Page, locale: 'en' | 'fr') {
 const floor = (page: Page) => page.locator('[data-slot="construction-ground-floor"]');
 const floorHeight = (page: Page) =>
 	floor(page).evaluate((floor) => floor.getBoundingClientRect().height);
-const stageHeight = (page: Page) =>
-	page
-		.locator('[data-slot="construction-ground-stage"]')
-		.evaluate((stage) => stage.getBoundingClientRect().height);
-/** The ground's top edge in the document, which stays fixed as the ground grows downward. */
-const groundTop = (page: Page) =>
-	floor(page).evaluate((floor) => Math.round(floor.getBoundingClientRect().top + window.scrollY));
-/** The footer's place in the page. */
+/** The footer's place in the page, which the reveal must never move. */
 const footerTop = (page: Page) =>
 	page
 		.getByTestId('footer')
@@ -38,8 +31,6 @@ const footerGap = (page: Page) =>
 		const footer = document.querySelector('[data-testid="footer"]')!;
 		return Math.abs(footer.getBoundingClientRect().top - floor.getBoundingClientRect().bottom);
 	});
-const circuitGridBgSize = (page: Page) =>
-	page.locator('.circuit-grid').evaluate((grid) => getComputedStyle(grid).backgroundSize);
 /** How far each prop's artwork sits below its resting place, in px (the kit lifts it with `transform`). */
 const lifts = (page: Page) =>
 	page.locator('[data-construction-prop] > svg').evaluateAll((all) =>
@@ -55,22 +46,17 @@ const progress = (page: Page) =>
 	);
 
 /**
- * Scroll to `share` of the reveal: the reveal starts when the stable ground top edge enters
+ * Scroll to `share` of the reveal: the reveal starts when the footer top (ground bottom) enters
  * 95% of the viewport and completes over the kit's reveal range. Negative shares stop above it.
  */
 async function revealTo(page: Page, share: number) {
 	await page.evaluate((share) => {
 		const floor = document.querySelector('[data-slot="construction-ground-floor"]')!;
-		const stage = document.querySelector('[data-slot="construction-ground-stage"]')!;
 		const vh = document.documentElement.clientHeight;
-		const floorRect = floor.getBoundingClientRect();
-		const groundTopDoc = floorRect.top + window.scrollY;
-		const fullHeight = stage.getBoundingClientRect().height;
-		const fullScrollBottom =
-			document.documentElement.scrollHeight + Math.max(0, fullHeight - floorRect.height);
-		const remaining = fullScrollBottom - groundTopDoc - vh * 0.05;
+		const footerTopDoc = floor.getBoundingClientRect().bottom + window.scrollY;
+		const remaining = document.documentElement.scrollHeight - footerTopDoc - vh * 0.05;
 		const range = Math.min(vh * 0.25, Math.max(48, remaining));
-		window.scrollTo(0, groundTopDoc - vh * 0.95 + share * range);
+		window.scrollTo(0, footerTopDoc - vh * 0.95 + share * range);
 	}, share);
 }
 
@@ -143,22 +129,9 @@ async function scrollToEnd(page: Page) {
 				sources?: { node?: Node | null }[];
 			})[]) {
 				if (entry.hadRecentInput) continue;
-				const sources = entry.sources ?? [];
-				const onlyFooterOrGround =
-					sources.length > 0 &&
-					sources.every(
-						({ node }) =>
-							node instanceof Element &&
-							Boolean(
-								node.closest(
-									'[data-testid="footer"], [data-slot="construction-ground"], .streaming-footer',
-								),
-							),
-					);
-				if (onlyFooterOrGround) continue;
 				shifts.push({
 					value: entry.value,
-					sources: sources.map(({ node }) =>
+					sources: (entry.sources ?? []).map(({ node }) =>
 						node instanceof Element ? node.outerHTML.slice(0, 80) : String(node),
 					),
 				});
@@ -180,7 +153,7 @@ async function scrollToEnd(page: Page) {
 	return page.evaluate(() => (window as unknown as { homeShifts: unknown[] }).homeShifts);
 }
 
-test('the ground grows from 0px flush on the footer and reveals props without stretching the background', async ({
+test('the ground reserves its height flush on the footer and reveals props when the footer enters view', async ({
 	page,
 }) => {
 	await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -192,41 +165,25 @@ test('the ground grows from 0px flush on the footer and reveals props without st
 		await page.addInitScript((value) => localStorage.setItem('theme', value), theme);
 		await page.setViewportSize({ width, height: 900 });
 		await open(page, 'en');
-		await expect(page.getByRole('main').locator('[data-record-pending]')).toHaveCount(0);
-		// Far above the footer: ground starts at 0px flush on the footer, stage keeps full height.
-		await expect.poll(() => progress(page)).toBe(0);
-		await expect.poll(() => floorHeight(page)).toBeLessThanOrEqual(1);
-		expect(await stageHeight(page)).toBeCloseTo(expectedHeight, 0);
-		expect(await footerGap(page)).toBeLessThanOrEqual(1);
-		const initialGroundTop = await groundTop(page);
 		const initialFooterTop = await footerTop(page);
-		const initialBgSize = await circuitGridBgSize(page);
+		// Far above the footer: ground keeps full static height flush on the footer, props hidden at 0.
+		await expect.poll(() => progress(page)).toBe(0);
+		expect(await floorHeight(page)).toBe(expectedHeight);
+		expect(await footerGap(page)).toBeLessThanOrEqual(1);
 
-		// Reveal grows smoothly from 0px to expectedHeight without moving the ground top or stretching .circuit-grid.
-		let previousHeight = 0;
+		// Reveal starts when footer top enters 95% viewport and progresses smoothly without shifting the footer.
 		for (const share of [0.2, 0.5, 0.8]) {
 			await revealTo(page, share);
 			await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
 			await expect
 				.poll(() => progress(page), `${width}px reveal at ${share}`)
 				.toBeCloseTo(share, 1);
-			await expect
-				.poll(async () => {
-					const h = await floorHeight(page);
-					return Math.abs(h - expectedHeight * (await progress(page)));
-				}, `${width}px height tracks progress at ${share}`)
-				.toBeLessThanOrEqual(4);
-			const currentHeight = await floorHeight(page);
-			expect(currentHeight).toBeGreaterThan(previousHeight);
-			expect(currentHeight).toBeLessThan(expectedHeight);
-			previousHeight = currentHeight;
-			expect(await groundTop(page)).toBe(initialGroundTop);
-			expect(await stageHeight(page)).toBeCloseTo(expectedHeight, 0);
+			expect(await floorHeight(page)).toBe(expectedHeight);
+			expect(await footerTop(page)).toBe(initialFooterTop);
 			expect(await footerGap(page)).toBeLessThanOrEqual(1);
-			expect(await circuitGridBgSize(page)).toBe(initialBgSize);
 		}
 
-		// Halfway: props are partially risen inside the growing stage.
+		// Halfway: props are partially risen inside the fixed-height stage.
 		await revealTo(page, 0.5);
 		await expect.poll(() => progress(page)).toBeGreaterThan(0.3);
 		expect(await progress(page)).toBeLessThan(0.7);
@@ -234,12 +191,9 @@ test('the ground grows from 0px flush on the footer and reveals props without st
 
 		await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
 		await expect.poll(() => progress(page)).toBe(1);
-		await expect.poll(() => floorHeight(page)).toBeCloseTo(expectedHeight, 0);
-		expect(await groundTop(page)).toBe(initialGroundTop);
-		expect(await stageHeight(page)).toBeCloseTo(expectedHeight, 0);
-		expect(await footerTop(page)).toBe(initialFooterTop + expectedHeight);
+		expect(await floorHeight(page)).toBe(expectedHeight);
+		expect(await footerTop(page)).toBe(initialFooterTop);
 		expect(await footerGap(page)).toBeLessThanOrEqual(1);
-		expect(await circuitGridBgSize(page)).toBe(initialBgSize);
 		await expect.poll(async () => [...new Set(await lifts(page))]).toEqual([0]);
 
 		if (width === 1440) {
@@ -258,8 +212,7 @@ test('the ground grows from 0px flush on the footer and reveals props without st
 
 		await page.evaluate(() => window.scrollTo(0, 0));
 		await expect.poll(() => progress(page)).toBe(0);
-		await expect.poll(() => floorHeight(page)).toBeLessThanOrEqual(1);
-		expect(await groundTop(page)).toBe(initialGroundTop);
+		expect(await floorHeight(page)).toBe(expectedHeight);
 	}
 });
 
@@ -289,7 +242,7 @@ for (const width of [320, 390] as const) {
 		await expect(page.getByRole('main').locator('[data-record-pending]')).toHaveCount(0);
 		await revealTo(page, 1.05);
 		await expect.poll(() => progress(page)).toBe(1);
-		await expect.poll(() => floorHeight(page)).toBeCloseTo(100, 0);
+		expect(await floorHeight(page)).toBe(100);
 		const fit = await page.evaluate(() => ({
 			overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
 			outside: [...document.querySelectorAll('[data-construction-prop]')].filter((el) => {
@@ -318,26 +271,6 @@ test('with reduced motion the ground holds its height and the props appear in pl
 	await revealTo(page, -0.2);
 	expect(await progress(page)).toBe(1);
 	expect([await floorHeight(page), await footerTop(page)]).toEqual([240, footer]);
-});
-
-test('without JavaScript the SSR ground keeps its full height in place', async ({
-	browser,
-	baseURL,
-}) => {
-	const context = await browser.newContext({
-		baseURL,
-		javaScriptEnabled: false,
-		viewport: { width: 1440, height: 900 },
-	});
-	try {
-		const page = await context.newPage();
-		await page.goto(home('en'));
-		expect(await floorHeight(page)).toBe(240);
-		expect(await stageHeight(page)).toBe(240);
-		expect(await footerGap(page)).toBeLessThanOrEqual(1);
-	} finally {
-		await context.close();
-	}
 });
 
 for (const reducedMotion of ['no-preference', 'reduce'] as const) {

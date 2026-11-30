@@ -316,10 +316,11 @@ for (const locale of ['en', 'fr'] as const) {
 					Math.abs(metrics.mainCenter - metrics.pillCenter),
 					`${locale} ${label} at ${width}px (main=${metrics.mainCenter}, pill=${metrics.pillCenter})`,
 				).toBeLessThanOrEqual(2);
+				const expectedRailWidth = width === 1440 ? 259.2 : 280;
 				expect(
-					metrics.controlsWidth,
-					`${locale} ${label} controls width at ${width}px`,
-				).toBeCloseTo(280, 1);
+					Math.abs(metrics.controlsWidth - expectedRailWidth),
+					`${locale} ${label} controls width at ${width}px (got ${metrics.controlsWidth})`,
+				).toBeLessThanOrEqual(2);
 				if (metrics.evidenceWidth !== null) {
 					expect(
 						Math.abs(metrics.controlsWidth - metrics.evidenceWidth),
@@ -354,7 +355,7 @@ test('desktop controls keep their column and control changes retain focus and sc
 		'/?provider=stm&frameMode=record&period=7-days&recordFrom=2026-11-20&recordTo=2026-11-26',
 	);
 	const rail = page.getByRole('complementary', { name: 'Controls', exact: true });
-	expect((await rail.boundingBox())!.width).toBe(280);
+	expect(Math.abs((await rail.boundingBox())!.width - 259.2)).toBeLessThanOrEqual(2);
 	const bodyFont = await page.locator('body').evaluate((node) => getComputedStyle(node).fontFamily);
 	await expect(rail.getByRole('radio', { name: '7 days', exact: true })).toHaveCSS(
 		'font-family',

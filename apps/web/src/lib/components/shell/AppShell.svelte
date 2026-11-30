@@ -552,7 +552,10 @@
 			:global(
 				[data-slot='app-frame'][data-rail-layout='paired'] > .app-frame-body.with-controls-rail
 			) {
-			--app-frame-controls-track: minmax(0, calc(var(--app-frame-paired) * min(17.5rem, 22%)));
+			--app-frame-controls-track: minmax(
+				0,
+				calc(var(--app-frame-paired) * min(clamp(16rem, 18vw, 17.5rem), 22%))
+			);
 			--app-frame-evidence-track: var(--app-frame-controls-track);
 			padding-inline: calc(var(--app-frame-paired) * var(--space-page-x));
 			grid-template-columns: var(--app-frame-controls-track) minmax(0, 1fr) var(
@@ -583,7 +586,10 @@
 			),
 		.app-shell-root[data-about-rail='true']
 			:global([data-slot='app-frame'][data-rail-layout='paired'] > .app-frame-body.with-evidence) {
-			--app-frame-evidence-track: minmax(0, calc(var(--app-frame-paired) * min(17.5rem, 22%)));
+			--app-frame-evidence-track: minmax(
+				0,
+				calc(var(--app-frame-paired) * min(clamp(16rem, 18vw, 17.5rem), 22%))
+			);
 			padding-inline-end: calc(var(--app-frame-paired) * var(--space-page-x));
 		}
 		:global(:root:not([data-app-frame-rails='compact']))

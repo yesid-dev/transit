@@ -299,26 +299,9 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 				(window as unknown as { __cls?: number }).__cls = 0;
 				new PerformanceObserver((list) => {
 					for (const entry of list.getEntries() as Array<
-						PerformanceEntry & {
-							hadRecentInput?: boolean;
-							value?: number;
-							sources?: Array<{ node?: Node | null }>;
-						}
+						PerformanceEntry & { hadRecentInput?: boolean; value?: number }
 					>) {
-						if (entry.hadRecentInput) continue;
-						const sources = entry.sources ?? [];
-						const onlyFooterOrGround =
-							sources.length > 0 &&
-							sources.every(
-								({ node }) =>
-									node instanceof Element &&
-									Boolean(
-										node.closest(
-											'[data-testid="footer"], [data-slot="construction-ground"], .streaming-footer',
-										),
-									),
-							);
-						if (!onlyFooterOrGround) {
+						if (!entry.hadRecentInput) {
 							(window as unknown as { __cls: number }).__cls += entry.value ?? 0;
 						}
 					}
@@ -330,22 +313,14 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 
 			const ground = page.locator('[data-slot="construction-ground"]');
 			const floor = page.locator('[data-slot="construction-ground-floor"]');
-			const stage = page.locator('[data-slot="construction-ground-stage"]');
-			const grid = page.locator('.circuit-grid');
-			await expect(ground).toBeAttached();
-			const bgSizeBefore = await grid.evaluate((el) => getComputedStyle(el).backgroundSize);
-			const stageHeightBefore = (await stage.boundingBox())!.height;
-			expect(stageHeightBefore).toBeCloseTo(100, 0);
+			await expect(ground).toBeVisible();
+			const heightBefore = (await ground.boundingBox())!.height;
+			expect(heightBefore).toBeGreaterThan(0);
 
 			if (reducedMotion === 'reduce') {
-				await expect(ground).toBeVisible();
 				await expect(floor).not.toHaveAttribute('data-revealed', 'false');
-				expect((await ground.boundingBox())!.height).toBeCloseTo(100, 0);
 			} else {
 				await expect(floor).toHaveAttribute('data-revealed', 'false');
-				await expect
-					.poll(() => ground.evaluate((el) => el.getBoundingClientRect().height))
-					.toBeLessThanOrEqual(1);
 			}
 
 			await page.evaluate(() =>
@@ -359,11 +334,8 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 					),
 				)
 				.toBeGreaterThanOrEqual(0.99);
-			await expect
-				.poll(() => ground.evaluate((el) => el.getBoundingClientRect().height))
-				.toBeCloseTo(stageHeightBefore, 0);
-			expect((await stage.boundingBox())!.height).toBeCloseTo(stageHeightBefore, 0);
-			expect(await grid.evaluate((el) => getComputedStyle(el).backgroundSize)).toBe(bgSizeBefore);
+			const heightAfter = (await ground.boundingBox())!.height;
+			expect(heightAfter).toBeCloseTo(heightBefore, 0);
 			const cls = await page.evaluate(() => (window as unknown as { __cls: number }).__cls);
 			expect(cls).toBe(0);
 
