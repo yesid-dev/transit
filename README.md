@@ -24,7 +24,7 @@ Live at [transit.yesid.dev](https://transit.yesid.dev).
 
 Bun workspaces and Turborepo run the JavaScript apps. Design tokens, motion and
 shared UI come from one pinned
-[yesid.design](https://github.com/yesid-dev/yesid.design) release (`v0.66.0`).
+[yesid.design](https://github.com/yesid-dev/yesid.design) release (`v0.67.0`).
 
 ## How it works
 
@@ -41,9 +41,13 @@ shared UI come from one pinned
   for STM and STO. OC Transpo publishes no alerts feed. Schedule timers capture
   new static GTFS editions daily after local midnight.
 - **Live publication.** Per-city live units (`transit-live@<city>.service`)
-  read raw captures and the active dated schedule to publish `live/v2` fleet and
-  alert snapshots to `transit-clean` (R2). `apps/data-proxy` serves them at
-  `GET /v2/{city}/live` and `GET /v2/{city}/live-trips` on `data.yesid.dev`.
+  read each capture unit's local `/run/transit-capture-<city>/heartbeat.json`
+  pointer to fetch the latest raw object directly via `GetObject`, falling back
+  to `ListObjectsV2` if the pointer is absent or stale. They combine those
+  captures with the active dated schedule, skip unchanged `live/v2` writes, and
+  publish fleet and alert snapshots to `transit-clean` (R2). `apps/data-proxy`
+  serves them at `GET /v2/{city}/live` and `GET /v2/{city}/live-trips` on
+  `data.yesid.dev`.
 - **Clean Parquet and Record answers.** Scheduled jobs build daily `v12` clean
   Parquet editions, `corridors/v1` street corridors, `search/v1` schedule
   indexes, and `stretch/v13` stretch-timing tables in `transit-clean`.
@@ -61,6 +65,8 @@ shared UI come from one pinned
   [Protomaps](https://protomaps.com) basemap that the
   [refresh-basemap](.github/workflows/refresh-basemap.yml) workflow rebuilds
   monthly and publishes to `transit-clean` for `/v2/{city}/basemap/*.pmtiles`.
+  The Record Map offers five plain-language layers (Late stops, Schedule delay,
+  Traffic delay, Speed, Extra wait) with unified 2D/3D rendering.
 - **Status colours.** Transport status takes the yesid.design status tokens:
   on time is the page's ink, early is blue, and late and severe share red,
   told apart by shape and word (late ▲, severe ◆). On the live map a severe
