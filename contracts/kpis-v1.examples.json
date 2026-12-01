@@ -98,7 +98,7 @@
         "freshnessS": 5,
         "vehicles": 0,
         "avgDelayS": null,
-        "coverage": 0.97,
+        "coverage": null,
         "routesLive": 0,
         "routesTotal": 6,
         "topRoutes": []
@@ -106,12 +106,34 @@
       "hero": { "mode": "demo", "routes": [] }
     },
     {
-      "name": "pipeline-cold",
-      "status": 503,
-      "headers": { "retry-after": "20" },
+      "name": "stale-vehicles-with-schedule",
+      "status": 200,
+      "headers": {},
       "body": {
-        "error": "pipeline_cold",
-        "detail": "live snapshot missing or older than 60s"
+        "snapshotAt": null,
+        "freshnessS": null,
+        "vehicles": null,
+        "avgDelayS": null,
+        "coverage": null,
+        "routesLive": null,
+        "routesTotal": 6,
+        "topRoutes": []
+      },
+      "hero": { "mode": "demo", "routes": [] }
+    },
+    {
+      "name": "cold-unavailable",
+      "status": 200,
+      "headers": {},
+      "body": {
+        "snapshotAt": null,
+        "freshnessS": null,
+        "vehicles": null,
+        "avgDelayS": null,
+        "coverage": null,
+        "routesLive": null,
+        "routesTotal": null,
+        "topRoutes": []
       },
       "hero": { "mode": "demo", "routes": [] }
     }

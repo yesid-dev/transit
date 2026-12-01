@@ -3,7 +3,7 @@ import { flushSync, settled } from 'svelte';
 import { buildLiveIndex } from '#lib/live/index.ts';
 import type { LiveFamily, LiveFamilyState } from '#lib/live/store.svelte.ts';
 import { createFilterStore, emptyFilterState, fromSearchParams } from '#lib/filters/index.ts';
-import { RouteFileSchema, StopFileSchema, LiveVehicleSchema } from '#lib/schemas/index.ts';
+import { RouteFileSchema, LiveVehicleSchema } from '#lib/schemas/index.ts';
 import { createMapSelectionSession } from './mapSelectionSession.svelte';
 import type { SlimStopsIndex } from '#lib/providers/repositories/stopsSlim.ts';
 import type { ScheduleMap } from '#lib/search/searchIndex.ts';
@@ -31,12 +31,6 @@ const route = RouteFileSchema.parse({
 	generated_utc: generation,
 	long: 'Sherbrooke',
 	directions: [],
-});
-const stop = StopFileSchema.parse({
-	...stops[0],
-	generated_utc: generation,
-	routes_served: ['24'],
-	scheduled: [],
 });
 const disposers: (() => void)[] = [];
 afterEach(() => {
@@ -132,7 +126,6 @@ function setup(search = '', stopsRequest?: Promise<SlimStopsIndex>) {
 		getRoute: vi.fn(
 			async (_id: string, _ctx?: { signal?: AbortSignal }): Promise<typeof route | null> => route,
 		),
-		getStop: vi.fn(async (_id: string, _ctx?: { signal?: AbortSignal }) => stop),
 	};
 	const filters = createFilterStore(
 		search ? fromSearchParams(new URLSearchParams(search)) : emptyFilterState(),
@@ -212,45 +205,29 @@ function setup(search = '', stopsRequest?: Promise<SlimStopsIndex>) {
 }
 
 describe('map selection session', () => {
-	it.each(['stop', 'route'] as const)(
-		'aborts an in-flight %s detail fetch when selection changes',
-		async (kind) => {
-			const h = setup();
-			await settled();
-			let finish!: () => void;
-			if (kind === 'stop') {
-				h.repositories.getStop.mockImplementation(
-					() =>
-						new Promise((resolve) => {
-							finish = () => resolve(stop);
-						}),
-				);
-			} else {
-				h.repositories.getRoute.mockImplementation(
-					() =>
-						new Promise((resolve) => {
-							finish = () => resolve(route);
-						}),
-				);
-			}
-			h.session.select({ kind, id: kind === 'stop' ? 'stop-1' : 'pending' }, 'detail');
-			flushSync();
-			const signal = (kind === 'stop' ? h.repositories.getStop : h.repositories.getRoute).mock
-				.lastCall?.[1]?.signal;
-			expect(signal?.aborted).toBe(false);
-			const next =
-				kind === 'stop'
-					? ({ kind: 'route', id: '24' } as const)
-					: ({ kind: 'stop', id: 'stop-1' } as const);
-			h.session.select(next, 'detail');
-			flushSync();
-			expect(signal?.aborted).toBe(true);
-			finish();
-			await settled();
-			expect(h.session.detail?.kind).toBe(next.kind);
-			expect(h.session.detail?.id).toBe(next.id);
-		},
-	);
+	it('aborts an in-flight route detail fetch when selection changes', async () => {
+		const h = setup();
+		await settled();
+		let finish!: () => void;
+		h.repositories.getRoute.mockImplementation(
+			() =>
+				new Promise((resolve) => {
+					finish = () => resolve(route);
+				}),
+		);
+		h.session.select({ kind: 'route', id: 'pending' }, 'detail');
+		flushSync();
+		const signal = h.repositories.getRoute.mock.lastCall?.[1]?.signal;
+		expect(signal?.aborted).toBe(false);
+		const next = { kind: 'stop', id: 'stop-1' } as const;
+		h.session.select(next, 'detail');
+		flushSync();
+		expect(signal?.aborted).toBe(true);
+		finish();
+		await settled();
+		expect(h.session.detail?.kind).toBe(next.kind);
+		expect(h.session.detail?.id).toBe(next.id);
+	});
 
 	it.each([
 		{ kind: 'vehicle', id: 'bus-1', family: 'trips' },
@@ -309,32 +286,18 @@ describe('map selection session', () => {
 		expect(h.session.detailOpen).toBe(true);
 	});
 
-	it('drills into details with LIFO back, dedupes the current identity, and records new picks in history', async () => {
+	it('replaces committed selections on pick or drill-in and clears on close', async () => {
 		const h = setup();
 		await settled();
 		const first = { kind: 'stop', id: 'stop-1' } as const;
 		const next = { kind: 'route', id: '24', direction: 0, variantKey: 'east' } as const;
 		h.session.select(first, 'pick');
+		expect(h.session.selected).toEqual(first);
 		h.session.select(next, 'detail');
-		h.session.select(next, 'detail');
-		h.session.select({ ...next, variantKey: 'west' }, 'detail');
-		expect(h.session.stack).toEqual([first, next]);
-		h.session.back();
 		expect(h.session.selected).toEqual(next);
-		h.session.back();
-		expect(h.session.selected).toEqual(first);
-		h.session.back();
-		expect(h.session.selected).toEqual(first);
-		h.session.select(next, 'detail');
-		h.session.select(first, 'pick');
-		expect(h.session.stack).toEqual([first, next]);
-		h.session.back();
-		expect(h.session.canGoForward).toBe(true);
-		h.session.forward();
-		expect(h.session.selected).toEqual(first);
 		h.session.close();
 		expect(h.session.selected).toBeNull();
-		expect(h.session.stack).toEqual([]);
+		expect(h.session.detailOpen).toBe(false);
 	});
 
 	it('leaves user and URL-adopted filters untouched when a vehicle detail closes', async () => {
@@ -343,7 +306,7 @@ describe('map selection session', () => {
 		// The picked vehicle is not restricted out of the map, so other vehicles stay matched.
 		h.session.select({ kind: 'vehicle', id: 'bus-1' }, 'pick');
 		expect(h.filters.isEmpty).toBe(true);
-		h.session.applyFilter({ kind: 'route', value: '24' });
+		h.filters.addRoute('24');
 		expect([...h.filters.routes]).toEqual(['24']);
 		h.session.close();
 		expect([...h.filters.routes]).toEqual(['24']);
@@ -366,7 +329,6 @@ describe('map selection session', () => {
 		flushSync();
 		expect(h.live.subscribeFamilies).not.toHaveBeenCalled();
 		expect(h.repositories.getRoute).not.toHaveBeenCalled();
-		expect(h.repositories.getStop).not.toHaveBeenCalled();
 		h.session.select({ kind: 'vehicle', id: 'bus-1' }, 'detail');
 		await settled();
 		expect(h.live.subscribeFamilies).toHaveBeenCalledExactlyOnceWith(['trips']);
@@ -375,31 +337,9 @@ describe('map selection session', () => {
 		await settled();
 		expect(h.release).toHaveBeenCalledOnce();
 		expect(h.live.subscribeFamilies).toHaveBeenLastCalledWith(['departures']);
-		expect(h.repositories.getStop).toHaveBeenCalledExactlyOnceWith('stop-1', expect.anything());
 		h.session.close();
 		flushSync();
 		expect(h.release).toHaveBeenCalledTimes(2);
-	});
-
-	it('selects an alert stop before its route and keeps alert filters owned by the session', async () => {
-		const h = setup();
-		await settled();
-		h.session.select({ kind: 'vehicle', id: 'bus-1' }, 'pick');
-		h.session.selectAlert({
-			id: 'alert',
-			severity: 'high',
-			header_key: 'Detour',
-			stops: ['stop-1'],
-			routes: ['24'],
-		});
-		await settled();
-		expect(h.session.selected).toEqual({ kind: 'stop', id: 'stop-1' });
-		expect(h.filters.alerts).toEqual(['has_alert']);
-		expect(h.session.stack).toEqual([{ kind: 'vehicle', id: 'bus-1' }]);
-		h.session.back();
-		expect(h.session.selected?.kind).toBe('vehicle');
-		h.session.close();
-		expect(h.filters.isEmpty).toBe(true);
 	});
 
 	it('waits for static resources before focus and auto-close, then closes a terminal route miss', async () => {

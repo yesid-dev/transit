@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
+from time import perf_counter
 from typing import Any
 
 from transit_engine.cities import service_query
@@ -11,9 +13,14 @@ from transit_engine.measures.families.alerts import ALERT_COUNTS
 from transit_engine.measures.families.crowding import CROWDING
 from transit_engine.measures.families.delivery import SERVICE_DELIVERED, STOP_DELIVERY_COUNTS
 from transit_engine.measures.families.punctuality import DELAY_DISTRIBUTION, PUNCTUALITY
-from transit_engine.measures.families.schedule import ACCESSIBILITY, CLEAR_RUN, SERVICE_OFFERED
+from transit_engine.measures.families.schedule import ACCESSIBILITY, SERVICE_OFFERED
 from transit_engine.measures.families.scorecard import SCORECARD_FAMILY, scorecard_answer
-from transit_engine.measures.families.stretches import CORRIDORS, STRETCH_TIMING, stretch_answer
+from transit_engine.measures.families.stretches import (
+    CLEAR_RUN,
+    CORRIDORS,
+    STRETCH_TIMING,
+    stretch_answer,
+)
 from transit_engine.measures.families.vehicles import VEHICLES
 from transit_engine.measures.families.waiting import WAITING
 from transit_engine.measures.model import (
@@ -29,7 +36,7 @@ from transit_engine.measures.model import (
     measure_answer,
 )
 from transit_engine.measures.series import series_answer, series_query_batches
-from transit_engine.measures.window import now_perf_counter, read_window
+from transit_engine.measures.window import read_window
 from transit_engine.store import Store
 
 FAMILIES = (
@@ -77,9 +84,15 @@ def methods() -> list[dict[str, Any]]:
     ]
 
 
-def ask(store: Store, question: Question) -> dict[str, Any]:
+def ask(
+    store: Store,
+    question: Question,
+    *,
+    batch_days: int | None = None,
+    clock: Callable[[], float] = perf_counter,
+) -> dict[str, Any]:
     """Read validated days and compute the selected measure or family with its evidence."""
-    started = now_perf_counter()
+    started = clock()
     if (question.network_corridors or question.measure == CLEAR_RUN_TIME_LOST) and (
         store.cleaning_version < SEGMENT_RUNS_VERSION
     ):
@@ -98,17 +111,23 @@ def ask(store: Store, question: Question) -> dict[str, Any]:
             for measure in selected
         )
     if family is STRETCH_TIMING:
-        return stretch_answer(store, question, family, selected, started)
+        return stretch_answer(store, question, family, selected, started, clock=clock)
     if question.group:
-        return series_answer(store, question, family, selected, question.group, started)
+        return series_answer(
+            store, question, family, selected, question.group, started,
+            batch_days=batch_days, clock=clock,
+        )
     totals = Batch()
     with service_query(store, question.city) as conn:
         if family.query is None:
-            return scorecard_answer(conn, store, question, family, selected, started)
-        window = read_window(conn, store, question, family, selected)
+            return scorecard_answer(
+                conn, store, question, family, selected, started,
+                batch_days=batch_days, clock=clock,
+            )
+        window = read_window(conn, store, question, family, selected, batch_days=batch_days)
         batches = series_query_batches(conn, store, family, question, window)
         for offset, result in enumerate(batches):
             window.record_vehicle_tracking(family, offset, result)
             if () in result:
                 totals.update(result[()])
-    return measure_answer(store, question, family, selected, totals, window, started)
+    return measure_answer(store, question, family, selected, totals, window, started, clock=clock)

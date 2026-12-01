@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildLiveIndex } from '#lib/live/index.ts';
-import type {
-	Alert,
-	IsoUtc,
-	RouteFile,
-	StopFile,
-	StopIndexEntry,
-	Vehicle,
-} from '#lib/schemas/index.ts';
+import type { Alert, IsoUtc, RouteFile, StopIndexEntry, Vehicle } from '#lib/schemas/index.ts';
 import { resolveMapSelection, sameNullableSelection, sameSelection } from './mapSelection';
 
 const utc = (value: string) => value as IsoUtc;
@@ -128,22 +121,6 @@ const routeWithVariants: RouteFile = {
 		},
 	],
 };
-const stopFiles: StopFile[] = [
-	{
-		generated_utc: utc('2026-06-15T00:00:00Z'),
-		id: 'stop-1',
-		name: 'Sherbrooke / Saint-Denis',
-		lat: 45.51,
-		lon: -73.57,
-		code: '52618',
-		routes_served: ['24', '55'],
-		scheduled: [
-			{ route: '24', headsign: 'East', times: ['08:00', '12:00', '23:50'] },
-			{ route: '55', headsign: 'North', times: ['10:00', '20:00'] },
-		],
-	},
-];
-
 const index = buildLiveIndex({
 	vehicles: { generated_utc: utc('2026-06-15T00:00:00Z'), vehicles },
 	trips: {
@@ -291,65 +268,20 @@ describe('resolveMapSelection', () => {
 		);
 	});
 
-	it.each([
-		['America/Toronto', ['08:00', '12:00'], ['23:50']],
-		['America/Vancouver', ['08:00'], ['12:00', '23:50']],
-	] as const)(
-		'groups stop times in the selected timezone %s',
-		(timeZone, pastTimes, futureTimes) => {
-			const detail = resolveMapSelection(
-				{ kind: 'stop', id: 'stop-1' },
-				{
-					index,
-					stops,
-					alerts,
-					stopFiles,
-					now: new Date('2026-06-15T16:30:00Z'),
-					timeZone,
-				},
-			);
-			expect(detail?.kind).toBe('stop');
-			if (detail?.kind !== 'stop') throw new Error('expected stop detail');
-
-			expect(detail).toMatchObject({
-				kind: 'stop',
-				id: 'stop-1',
-				title: 'Sherbrooke / Saint-Denis',
-				stop: { code: '52618' },
-			});
-			expect(detail?.departures).toHaveLength(2);
-			expect(detail.routeTimes.map((route) => route.route)).toEqual(['24', '55']);
-			expect(detail.routeTimes[0]).toMatchObject({
-				route: '24',
-				headsign: 'East',
-				pastTimes,
-				futureTimes,
-			});
-			expect(detail.routeTimes[0].liveDepartures).toHaveLength(1);
-			expect(detail?.vehicles.map((vehicle) => vehicle.id)).toEqual([]);
-			expect(detail?.alerts?.map((alert) => alert.id)).toEqual(['stop-alert']);
-		},
-	);
-
-	it('wraps static scheduled next times to the next service day instead of showing no data', () => {
-		const detail = resolveMapSelection(
-			{ kind: 'stop', id: 'stop-1' },
-			{
-				index,
-				stops,
-				alerts,
-				stopFiles,
-				now: new Date('2026-06-16T04:30:00Z'),
-			},
-		);
+	it('returns stop detail with live departures, approaching vehicles, and stop alerts', () => {
+		const detail = resolveMapSelection({ kind: 'stop', id: 'stop-1' }, { index, stops, alerts });
 		expect(detail?.kind).toBe('stop');
 		if (detail?.kind !== 'stop') throw new Error('expected stop detail');
 
-		expect(detail.routeTimes[0]).toMatchObject({
-			route: '24',
-			pastTimes: ['08:00', '12:00', '23:50'],
-			futureTimes: ['08:00', '12:00', '23:50'],
+		expect(detail).toMatchObject({
+			kind: 'stop',
+			id: 'stop-1',
+			title: 'Sherbrooke / Saint-Denis',
+			stop: { code: '52618' },
 		});
+		expect(detail.departures).toHaveLength(2);
+		expect(detail.vehicles.map((vehicle) => vehicle.id)).toEqual([]);
+		expect(detail.alerts?.map((alert) => alert.id)).toEqual(['stop-alert']);
 	});
 
 	it('returns route detail with selected direction, live vehicles, and route alerts', () => {

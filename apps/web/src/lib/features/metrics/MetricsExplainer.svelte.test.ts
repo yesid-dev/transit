@@ -118,7 +118,7 @@ describe('MetricsExplainer', () => {
 		);
 		expect(sectionCards).toHaveLength(METRICS.length + 4);
 		for (const card of sectionCards) {
-			expect(card).toHaveAttribute('data-header-variant', 'article-summary');
+			expect(card).toHaveClass('section-card--article-summary');
 		}
 	});
 
@@ -126,7 +126,7 @@ describe('MetricsExplainer', () => {
 		const first = METRICS[0];
 		const { container } = render(MetricsExplainer);
 		const card = container.querySelector(
-			`#${CSS.escape(first.anchor)} > [data-slot="card"][data-header-variant="article-summary"]`,
+			`#${CSS.escape(first.anchor)} > [data-slot="card"].section-card--article-summary`,
 		) as HTMLElement;
 		const trigger = card?.querySelector(
 			'h2.section-heading > button.section-header',

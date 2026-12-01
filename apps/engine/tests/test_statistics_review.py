@@ -27,7 +27,7 @@ def test_accessibility_counts_a_stop_once_across_batches(
             FRIDAY: (trip._replace(stop_wheelchair=(latest, latest)),),
         },
     )
-    monkeypatch.setattr(measures, "DAYS_PER_QUERY_BATCH", 1)
+    monkeypatch.setattr("transit_engine.measures.window.DAYS_PER_QUERY_BATCH", 1)
     answer = query(store, measure="accessible_stops", end=FRIDAY)
     counts = answer["evidence"]["counts"]
     assert sum(value for key, value in counts.items() if key.startswith("stops_")) == 2
@@ -157,8 +157,8 @@ def test_legacy_poll_coverage_reads_the_provider_declaration(
     declarations = tmp_path / "declarations"
     declarations.mkdir()
     (declarations / "demo.yaml").write_text(
-        "provider:\n  provider_id: demo\n  live_source_lag_seconds: 60\n"
-        "  timezone: America/Toronto\n  is_active: true\npublic:\n  enabled: true\n"
+        "declaration: 2\nid: demo\nlive_source_lag_seconds: 60\n"
+        "timezone: America/Toronto\nstage: public\n"
     )
     monkeypatch.setenv("ENGINE_PROVIDER_DECLARATIONS", str(declarations))
     trips = tuple(_trip("A", index, index * 5) for index in range(21))

@@ -1,8 +1,10 @@
-import { cleanDownloadStore } from "./clean-download-store.js";
-import { exposedCorsHeaders, noStoreHeaders, noStoreJson, preflightResponse } from "./cors.js";
+import { cacheMatch, CLOSED_TTL, defaultEdgeCache, OPEN_TTL, scheduleCachePut } from "./answer-cache.js";
+import { cleanStorage } from "./clean-download-store.js";
+import { exposedCorsHeaders, jsonMessage, noStoreHeaders, noStoreJson, preflightResponse } from "./cors.js";
 import { downloadLicence, downloadReadme, renderDownloadLicence } from "./download-licences.js";
+import { formatContentRange, formatUnsatisfiableRange, parseByteRange } from "./http-range.js";
 import { serviceDate } from "./question-params.js";
-import { admit, cacheMatch, cleaningVersion, CLOSED_TTL, loadPublicCities, OPEN_TTL, serviceToday } from "./questions.js";
+import { admit, cleaningVersion, loadPublicCities, serviceToday } from "./questions.js";
 
 const TABLES = [
   "stop_events", "trip_days", "scheduled_stop_times", "vehicle_positions",
@@ -17,15 +19,16 @@ export function isDownloadPath(path) {
   return /^\/v2\/[^/]+\/download(?:\/|$)/.test(path);
 }
 
-function message(status, message, headers) {
-  return noStoreJson({ message }, { status, headers: { ...HEADERS, ...headers } });
+function message(status, text, headers = {}) {
+  return jsonMessage(status, text, { headers: { ...HEADERS, ...headers } });
 }
 
 function remember(cache, ctx, key, body, ttl) {
-  if (!cache) return;
-  ctx.waitUntil(cache.put(key, new Response(body, {
-    headers: { "cache-control": `public, max-age=${ttl}` },
-  })).catch(() => console.warn("Transit download cache write failed")));
+  scheduleCachePut(cache, key, body, {
+    ttl,
+    waitUntil: ctx?.waitUntil ? (promise) => ctx.waitUntil(promise) : null,
+    label: "Transit download cache write failed",
+  });
 }
 
 async function activeVersion(env, cache, ctx, origin, city, date) {
@@ -51,7 +54,11 @@ async function readDay(bucket, cache, ctx, origin, city, date, version, today) {
   if (cached) return cached.json();
 
   const object = await bucket.get(`${directory}/manifest.json`);
-  if (!object) return { status: "missing", reason: "no_manifest", files: [] };
+  if (!object) {
+    const missing = { status: "missing", reason: "no_manifest", files: [] };
+    remember(cache, ctx, key, JSON.stringify(missing), OPEN_TTL);
+    return missing;
+  }
   const manifest = await object.json();
   if (manifest?.provider !== city || manifest.service_date !== date || manifest.cleaning_version !== version) {
     throw new Error("Clean download manifest identity mismatch");
@@ -84,16 +91,6 @@ async function readDay(bucket, cache, ctx, origin, city, date, version, today) {
   return day;
 }
 
-function byteRange(header, size) {
-  const match = /^bytes=(\d*)-(\d*)$/i.exec(header ?? "");
-  if (!match || (!match[1] && !match[2])) return undefined;
-  const [, start, end] = match;
-  const offset = start ? Number(start) : Math.max(0, size - Number(end));
-  const last = start && end ? Math.min(Number(end), size - 1) : size - 1;
-  if (offset >= size || last < offset) return null;
-  return { offset, length: last - offset + 1 };
-}
-
 async function downloadFile(request, bucket, key, filename, file) {
   const etag = `"${file.sha256}"`;
   const headers = {
@@ -107,11 +104,17 @@ async function downloadFile(request, bucket, key, filename, file) {
   const fresh = request.headers.get("if-none-match")?.split(",").some((tag) =>
     ["*", etag].includes(tag.trim().replace(/^W\//, "")),
   );
+  if (fresh) return new Response(null, { status: 304, headers });
   const ifRange = request.headers.get("if-range");
-  const range = !head && !fresh && (!ifRange || ifRange === etag)
-    ? byteRange(request.headers.get("range"), file.byte_size)
+  const range = !head && (!ifRange || ifRange === etag)
+    ? parseByteRange(request.headers.get("range"), file.byte_size)
     : undefined;
-  const object = head || fresh || range === null
+  if (range === null) {
+    return new Response(null, {
+      status: 416, headers: { ...headers, "content-range": formatUnsatisfiableRange(file.byte_size) },
+    });
+  }
+  const object = head
     ? await bucket.head(key)
     : await bucket.get(key, range ? { range } : undefined);
   if (!object) return message(404, "file not found");
@@ -119,14 +122,7 @@ async function downloadFile(request, bucket, key, filename, file) {
     await object.body?.cancel();
     return message(503, "file differs from its manifest");
   }
-  if (fresh) return new Response(null, { status: 304, headers });
-  if (range === null) {
-    return new Response(null, {
-      status: 416, headers: { ...headers, "content-range": `bytes */${file.byte_size}` },
-    });
-  }
-  if (range) headers["content-range"] =
-    `bytes ${range.offset}-${range.offset + range.length - 1}/${file.byte_size}`;
+  if (range) headers["content-range"] = formatContentRange(range.offset, range.length, file.byte_size);
   headers["content-length"] = String(range?.length ?? file.byte_size);
   return new Response(head ? null : object.body, { status: range ? 206 : 200, headers });
 }
@@ -154,21 +150,20 @@ export async function serveDownload(request, env, ctx, visitorIp = request.heade
   if (request.method !== "GET" && (request.method !== "HEAD" || !name)) {
     return message(405, "use GET", { allow: name ? ALLOW : "GET, OPTIONS" });
   }
-  const bucket = cleanDownloadStore(env);
+  const bucket = cleanStorage(env);
   if (!bucket || !env.ENGINE || !env.TRANSIT1_ENGINE_ACCESS_TOKEN) return message(503, "downloads not configured");
 
-  const cache = globalThis.caches?.default;
+  const cache = defaultEdgeCache();
   let admission;
   const authorize = () => admission ??= admit(env, visitorIp);
-  if (!name) {
-    const denied = await authorize();
-    if (denied) return denied;
-  }
+  const denied = await authorize();
+  if (denied) return denied;
 
   try {
     const cities = await loadPublicCities(env, cache, url.origin, authorize, ctx);
     if (cities.error) return cities.error;
-    const provider = JSON.parse(cities.body).providers.find((entry) => entry.id === city);
+    const catalog = JSON.parse(cities.body);
+    const provider = catalog.providers.find((entry) => entry.id === city);
     if (!provider) return message(404, "unknown city");
 
     const today = serviceToday(provider.timezone);
@@ -176,7 +171,8 @@ export async function serveDownload(request, env, ctx, visitorIp = request.heade
     const date = requestedDate ?? new Date(serviceDate(today) - 86_400_000).toISOString().slice(0, 10);
     const terms = downloadLicence(provider, date);
     if (!terms) return message(404, "download licence unavailable");
-    const version = await activeVersion(env, cache, ctx, url.origin, city, date);
+    const version = cleaningVersion(catalog.cleaning_version) ??
+      await activeVersion(env, cache, ctx, url.origin, city, date);
     if (!version) return message(503, "cleaning version unavailable", { "retry-after": "30" });
     if (name && param && param !== version) return message(404, "cleaning version unavailable");
 

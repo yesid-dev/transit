@@ -3,10 +3,14 @@
 import gzip
 import hashlib
 import io
+import lzma
+from collections.abc import Iterable
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
+from typing import Protocol
 
 from transit_ops.history.manifest import Manifest
+from transit_ops.history.pack import PackedCapture, PackResult, StreamEntry
 from transit_ops.history.poll_record import (
     CaptureEntry,
     FeedDayKey,
@@ -15,6 +19,68 @@ from transit_ops.history.poll_record import (
     ProcessingEntry,
     canonical_json,
 )
+
+XZ_PRESET = 6
+STREAM_MAX_SOURCE_BYTES = 1 << 30
+
+
+class BinaryWriter(Protocol):
+    def write(self, data: bytes) -> object: ...
+
+
+def write_pack(
+    captures: Iterable[bytes],
+    out: BinaryWriter,
+    *,
+    stream_max_source_bytes: int = STREAM_MAX_SOURCE_BYTES,
+) -> PackResult | None:
+    if stream_max_source_bytes < 1:
+        raise ValueError("stream limit must be positive")
+    streams: list[StreamEntry] = []
+    entries: list[PackedCapture] = []
+    digest = hashlib.sha256()
+    size = start = source_size = first = 0
+    compressor: lzma.LZMACompressor | None = None
+
+    def emit(data: bytes) -> None:
+        nonlocal size
+        out.write(data)
+        digest.update(data)
+        size += len(data)
+
+    def finish() -> None:
+        assert compressor is not None
+        emit(compressor.flush())
+        streams.append(
+            StreamEntry(len(streams), start, size - start, source_size, first, len(entries) - first)
+        )
+
+    for capture in captures:
+        if compressor is not None and source_size + len(capture) > stream_max_source_bytes:
+            finish()
+            compressor = None
+        if compressor is None:
+            start, source_size, first = size, 0, len(entries)
+            compressor = lzma.LZMACompressor(
+                format=lzma.FORMAT_XZ, check=lzma.CHECK_CRC64, preset=XZ_PRESET
+            )
+        entries.append(
+            PackedCapture(
+                len(streams), source_size, len(capture), hashlib.sha256(capture).hexdigest()
+            )
+        )
+        emit(compressor.compress(capture))
+        source_size += len(capture)
+    if compressor is None:
+        return None
+    finish()
+    return PackResult(
+        size,
+        digest.hexdigest(),
+        sum(s.source_bytes for s in streams),
+        tuple(streams),
+        tuple(entries),
+    )
 
 
 def encode_manifest(manifest: Manifest) -> bytes:

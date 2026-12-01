@@ -11,9 +11,9 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from transit_ops.clean_day_evidence import report_details
 from transit_ops.clean_day_output import version_key
-from transit_ops.clean_days import _failure_reason, parse_date
+from transit_ops.clean_days import parse_date
 from transit_ops.providers.declaration import validate_provider_id
-from transit_ops.s3 import ObjectStorageError
+from transit_ops.s3 import ObjectStorageError, format_storage_error
 
 
 def summarize(directory: Path, output: TextIO, *, source: str | None = None) -> bool:
@@ -147,7 +147,7 @@ def main() -> int:
         directory = args.root / version_key(args.provider, args.day)
         return 0 if summarize(directory, sys.stdout, source=args.source) else 1
     except (OSError, ValueError, BotoCoreError, ClientError, ObjectStorageError) as error:
-        print(_failure_reason(error), file=sys.stderr)
+        print(format_storage_error(error), file=sys.stderr)
         return 1
 
 

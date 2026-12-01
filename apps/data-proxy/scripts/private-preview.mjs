@@ -34,9 +34,7 @@ export function assertLoopback(url) {
 
 /** The same rule as scripts/build-public-cities.mjs, applied to parsed declarations. */
 export function isPublicDeclaration(declaration) {
-  return declaration.provider
-    ? declaration.provider.is_active === true && declaration.public?.enabled === true
-    : declaration.stage === "public";
+  return declaration.stage === "public";
 }
 
 export function previewCityList(declarations, city) {
@@ -49,26 +47,15 @@ export function previewCityList(declarations, city) {
 
 /** Switch one declaration's text to public, leaving every other line as written. */
 export function publishDeclaration(text) {
-  let block = null;
   let changed = 0;
   const lines = text.split("\n").map((line) => {
-    const top = /^([A-Za-z_][\w-]*):/.exec(line);
-    if (top) block = top[1];
     if (/^stage:\s*\S+\s*$/.test(line)) {
       changed++;
       return "stage: public";
     }
-    if (block === "provider" && /^ {2}is_active:\s*\S+\s*$/.test(line)) {
-      changed++;
-      return "  is_active: true";
-    }
-    if (block === "public" && /^ {2}enabled:\s*\S+\s*$/.test(line)) {
-      changed++;
-      return "  enabled: true";
-    }
     return line;
   });
-  if (changed !== 1 && changed !== 2) throw new Error("Unexpected declaration shape");
+  if (changed !== 1) throw new Error("Unexpected declaration shape");
   return lines.join("\n");
 }
 

@@ -3,9 +3,8 @@
 import hashlib
 import json
 import re
-from collections.abc import Iterable
 from dataclasses import asdict, dataclass, replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from typing import Any, get_args, get_origin, get_type_hints
 
 
@@ -112,16 +111,6 @@ def canonical_json(value: object) -> bytes:
     return json.dumps(
         _json_value(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8")
-
-
-def observed_interval_ms(poll_starts: Iterable[datetime]) -> int | None:
-    starts = list(poll_starts)
-    canonical_json(starts)
-    starts = sorted(at.astimezone(UTC) for at in starts)
-    gaps = sorted(
-        (b - a) // timedelta(milliseconds=1) for a, b in zip(starts, starts[1:], strict=False)
-    )
-    return gaps[(len(gaps) - 1) // 2] if gaps else None
 
 
 def ordered_record(record: PollRecord) -> PollRecord:

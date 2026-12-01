@@ -1,8 +1,7 @@
-"""Ordered table columns and lossless storage types for table copies."""
+"""Ordered table columns and lossless storage types for Parquet tables."""
 
 import hashlib
 import json
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -49,7 +48,7 @@ class TableSchema:
         names: dict[str, bool] = {}
         for row in rows:
             if isinstance(row, (str, bytes)) or len(row) != 3:
-                raise InvalidSchema("Each column needs a name, PostgreSQL type and not_null")
+                raise InvalidSchema("Each column needs a name, type and not_null")
             name, pg_type, not_null = row
             name = _text(name, name)
             pg_type = _text(pg_type, name)
@@ -96,36 +95,23 @@ class TableSchema:
         return [[column.name, column.pg_type, column.not_null] for column in self.columns]
 
     def duckdb_types(self) -> dict[str, str]:
-        """Constrained numeric maps to DECIMAL(p,s) for finite values only."""
         return {column.name: _storage_type(column) for column in self.columns}
 
 
 _TYPES = {
     "text": "VARCHAR",
-    "character varying": "VARCHAR",
     "boolean": "BOOLEAN",
     "smallint": "SMALLINT",
     "integer": "INTEGER",
     "bigint": "BIGINT",
-    "real": "FLOAT",
     "double precision": "DOUBLE",
     "date": "DATE",
     "timestamp with time zone": "TIMESTAMPTZ",
-    "timestamp without time zone": "TIMESTAMP",
-    "uuid": "UUID",
 }
 
 
 def _storage_type(column: Column) -> str:
-    pg_type = column.pg_type
-    if pg_type in _TYPES:
-        return _TYPES[pg_type]
-    if pg_type in {"numeric", "json", "jsonb"} or pg_type.endswith("[]"):
-        return "VARCHAR"
-    if re.fullmatch(r"character(?: varying)?\([0-9]+\)", pg_type):
-        return "VARCHAR"
-    if match := re.fullmatch(r"numeric\(([0-9]+),([0-9]+)\)", pg_type):
-        precision, scale = match.groups()
-        if 0 <= int(scale) <= int(precision) <= 38 and int(precision) > 0:
-            return f"DECIMAL({precision},{scale})"
-    raise UnsupportedColumnType(f"Column {column.name!r} has unsupported type {pg_type!r}")
+    storage_type = _TYPES.get(column.pg_type)
+    if storage_type is not None:
+        return storage_type
+    raise UnsupportedColumnType(f"Column {column.name!r} has unsupported type {column.pg_type!r}")

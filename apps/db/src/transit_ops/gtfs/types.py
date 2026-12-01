@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
+
+_STRICT_SERVICE_TIME = re.compile(r"[0-9]+:[0-5][0-9]:[0-5][0-9]")
 
 
 @dataclass(frozen=True)
@@ -40,8 +43,15 @@ def parse_gtfs_binary(value: str, *, field_name: str) -> bool:
     return normalized == "1"
 
 
-def parse_gtfs_service_time(value: str, *, field_name: str) -> GtfsServiceTime:
-    normalized = value.strip()
+def parse_gtfs_service_time(
+    value: str, *, field_name: str, strict: bool = False
+) -> GtfsServiceTime:
+    if strict:
+        if _STRICT_SERVICE_TIME.fullmatch(value) is None:
+            raise ValueError(f"{field_name} must be in HH:MM:SS format.")
+        normalized = value
+    else:
+        normalized = value.strip()
     parts = normalized.split(":")
     if len(parts) != 3:
         raise ValueError(f"{field_name} must be in HH:MM:SS format.")

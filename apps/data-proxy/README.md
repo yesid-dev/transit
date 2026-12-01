@@ -36,4 +36,4 @@ also calls its `Questions` Worker entrypoint over a service binding.
   URLs under `/v2/{city}/basemap/`.
 - The brand site's exact `/api/v1/kpis` URL serves a live summary from the
   default city's v2 vehicle capture and schedule. Its 30-second Worker cache
-  is rechecked for feed freshness on every response.
+  is rechecked for live age and feed health on every response.

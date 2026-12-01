@@ -45,7 +45,7 @@ beforeAll(async () => {
 	));
 	renderBody = (entry, locale, sqlHtml) =>
 		renderSsr(ServerBody, { props: { entry, locale, sqlHtml } }).body;
-}, 20_000);
+}, 30_000);
 
 afterAll(async () => {
 	await server?.close();

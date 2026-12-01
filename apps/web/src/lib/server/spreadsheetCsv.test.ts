@@ -94,3 +94,22 @@ it('reads one value from any list or keyed cell, and leaves plain text alone', (
 	expect(scalarCell('Detour [via Main]')).toBe('Detour [via Main]');
 	expect(scalarCell('0.8')).toBe('0.8');
 });
+
+it('handles doubled quotes split across chunks and empty fields', async () => {
+	expect(await text(['Notice,Text,Extra\r\n1,"a"', '"b",\r\n2,"",tail\r\n'])).toBe(
+		`Notice,Text,Extra,Data source and licence,Licence URL\r\n1,"a""b",,${tail}\r\n2,,tail,${tail}\r\n`,
+	);
+});
+
+it('streams large multi-thousand-row CSV exports cleanly', async () => {
+	const count = 2_000;
+	const lines = ['Measure,Value'];
+	for (let i = 0; i < count; i++) lines.push(`on_time,${(i / count).toFixed(4)}`);
+	const body = lines.join('\r\n') + '\r\n';
+	const result = await text([body.slice(0, 4096), body.slice(4096, 16384), body.slice(16384)]);
+	const rows = result.trimEnd().split('\r\n');
+	expect(rows).toHaveLength(count + 1);
+	expect(rows[0]).toBe('Measure ID,Measure,Value,Data source and licence,Licence URL');
+	expect(rows[1]).toBe(`on_time,On-time share,0.0000,${tail}`);
+	expect(rows[count]).toBe(`on_time,On-time share,0.9995,${tail}`);
+});

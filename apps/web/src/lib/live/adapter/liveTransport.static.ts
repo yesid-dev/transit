@@ -1,4 +1,5 @@
 import { browser } from '$app/env';
+import { getV1Runtime } from '#lib/live/runtime.ts';
 import { scheduleIndexSchema, type ScheduleEdition } from '#lib/search/searchIndex.ts';
 import { BasemapFileSchema } from '#lib/schemas/basemap.ts';
 import { RouteFileSchema } from '#lib/schemas/route.ts';
@@ -9,7 +10,38 @@ import { browserAdapterManifest } from './browserManifest';
 import { fetchOf, providerOf } from './liveTransport.core';
 import type { AdapterCtx } from './types';
 
-const requests = new Map<string, Promise<ScheduleEdition>>();
+const EDITION_CACHE_TTL_MS = 5 * 60_000;
+
+interface CachedEdition {
+	readonly epoch: number;
+	readonly expiresAt: number;
+	readonly promise: Promise<ScheduleEdition>;
+}
+
+interface EditionLookup {
+	readonly routesById: Map<string, ScheduleEdition['routes'][number]>;
+	readonly stopsById: Map<string, ScheduleEdition['stops'][number]>;
+	readonly stopNames: Map<string, string>;
+}
+
+const browserEditions = new Map<string, CachedEdition>();
+const editionLookups = new WeakMap<ScheduleEdition, EditionLookup>();
+
+function lookupFor(edition: ScheduleEdition): EditionLookup {
+	let lookup = editionLookups.get(edition);
+	if (lookup) return lookup;
+	const routesById = new Map<string, ScheduleEdition['routes'][number]>();
+	for (const route of edition.routes) routesById.set(route.id, route);
+	const stopsById = new Map<string, ScheduleEdition['stops'][number]>();
+	const stopNames = new Map<string, string>();
+	for (const stop of edition.stops) {
+		stopsById.set(stop.id, stop);
+		stopNames.set(stop.id, stop.name);
+	}
+	lookup = { routesById, stopsById, stopNames };
+	editionLookups.set(edition, lookup);
+	return lookup;
+}
 
 async function editionFor(ctx?: AdapterCtx): Promise<ScheduleEdition> {
 	const city = providerOf(ctx);
@@ -34,11 +66,19 @@ async function editionFor(ctx?: AdapterCtx): Promise<ScheduleEdition> {
 		}
 		return result;
 	}
-	const prior = requests.get(city);
-	if (prior) return prior;
-	const result = request().finally(() => requests.delete(city));
-	requests.set(city, result);
-	return result;
+	const epoch = getV1Runtime().refresh.epoch;
+	const now = Date.now();
+	const prior = browserEditions.get(city);
+	if (prior && prior.epoch === epoch && prior.expiresAt > now) {
+		return prior.promise;
+	}
+	const promise = request();
+	const entry: CachedEdition = { epoch, expiresAt: now + EDITION_CACHE_TTL_MS, promise };
+	browserEditions.set(city, entry);
+	void promise.catch(() => {
+		if (browserEditions.get(city) === entry) browserEditions.delete(city);
+	});
+	return promise;
 }
 
 const generated = (edition: ScheduleEdition) => `${edition.date}T00:00:00Z`;
@@ -65,12 +105,12 @@ export const staticPort = {
 	},
 	async route(routeId: string, ctx?: AdapterCtx) {
 		const edition = await editionFor(ctx);
-		const route = edition.routes.find((route) => route.id === routeId);
+		const { routesById, stopNames } = lookupFor(edition);
+		const route = routesById.get(routeId);
 		if (!route) return null;
-		const names = new Map(edition.stops.map((stop) => [stop.id, stop.name]));
 		const directions = (edition.route_directions?.[route.id] ?? []).map((direction) => ({
 			...direction,
-			stops: (direction.stops ?? []).map((stop) => ({ ...stop, name: names.get(stop.id) })),
+			stops: (direction.stops ?? []).map((stop) => ({ ...stop, name: stopNames.get(stop.id) })),
 		}));
 		return RouteFileSchema.parse({
 			...route,
@@ -85,7 +125,7 @@ export const staticPort = {
 	},
 	async stop(stopId: string, ctx?: AdapterCtx) {
 		const edition = await editionFor(ctx);
-		const stop = edition.stops.find((stop) => stop.id === stopId);
+		const stop = lookupFor(edition).stopsById.get(stopId);
 		return stop ? stopFileFromSchedule(stop, edition.date) : null;
 	},
 };

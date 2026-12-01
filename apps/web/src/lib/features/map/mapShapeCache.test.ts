@@ -213,6 +213,18 @@ describe('createShapeCacheManager.prefetch', () => {
 		await flush();
 		expect(mgr.shapeFor(feature('161'))).toEqual(EAST_LEG);
 	});
+
+	it('batches listener notifications across all routes resolved by one prefetch', async () => {
+		const getRoute = vi.fn(async (ids: readonly string[]) => ids.map(routeFile));
+		const mgr = createShapeCacheManager(getRoute);
+		const listener = vi.fn();
+		mgr.subscribe(listener);
+
+		mgr.prefetch([vehicle('a', '24'), vehicle('b', '55'), vehicle('c', '80')]);
+		await flush();
+
+		expect(listener).toHaveBeenCalledTimes(1);
+	});
 });
 
 describe('createShapeCacheManager.shapeFor', () => {

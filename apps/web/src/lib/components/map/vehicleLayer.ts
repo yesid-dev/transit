@@ -66,7 +66,7 @@ export function matchesFilter(
 	if (f.vehicles.size > 0 && !f.vehicles.has(v.id)) return false;
 	const aa = activeAlerts(f);
 	if (aa && !alertVehicleIds.has(v.id)) return false;
-	if (!visibleEntityKinds(f).includes('bus')) return false;
+	if (!visibleEntityKinds(f).includes('vehicle')) return false;
 	return f.matchesReading?.(v) ?? true;
 }
 

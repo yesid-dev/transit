@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createMapUrlCoordinator, MAP_URL_REWRITE, type MapUrlNavigate } from './mapUrlCoordinator';
+import type { MapNearTarget } from '#lib/search/mapNear.ts';
+import {
+	buildFocusClearSearch,
+	buildNearTargetSearch,
+	clearNearTargetSearch,
+	createMapUrlCoordinator,
+	MAP_URL_REWRITE,
+	type MapUrlNavigate,
+} from './mapUrlCoordinator';
 
 function setup(href = 'https://transit.example/map') {
 	const navigate = vi.fn<MapUrlNavigate>();
@@ -79,12 +87,12 @@ describe('map URL coordinator', () => {
 		);
 
 		coordinator.writeFilters(
-			'route=24&stop=S&trip=T&vehicle=V&status=early&occupancy=seated&entity=route&alert=has_alert&grain=day&from=2026-07-01&to=2026-07-31&date=2026-07-15&n=10&affects=lines&severity=high',
+			'route=24&stop=S&trip=T&vehicle=V&status=early&occupancy=seated&entity=route&alert=has_alert&grain=day&from=2026-07-01&to=2026-07-31&date=2026-07-15&severity=high',
 		);
 
 		expect(navigate).toHaveBeenCalledOnce();
 		expect(navigate).toHaveBeenCalledWith(
-			'/fr/map?x=1&x=&near=45.5000000%2C-73.5000000&empty=&x=2&route=24&stop=S&trip=T&vehicle=V&status=early&occupancy=seated&entity=route&alert=has_alert&grain=day&from=2026-07-01&to=2026-07-31&date=2026-07-15&n=10&affects=lines&severity=high',
+			'/fr/map?x=1&x=&near=45.5000000%2C-73.5000000&empty=&x=2&route=24&stop=S&trip=T&vehicle=V&status=early&occupancy=seated&entity=route&alert=has_alert&grain=day&from=2026-07-01&to=2026-07-31&date=2026-07-15&severity=high',
 			expect.objectContaining(MAP_URL_REWRITE),
 		);
 	});
@@ -154,7 +162,7 @@ describe('map URL coordinator', () => {
 		expect(coordinator.currentUrl().pathname).toBe('/fr/map');
 	});
 
-	it('observes and reports a rejected navigation without retiring its token or latest intent', async () => {
+	it('retires a rejected async navigation token and restores latestIntent to the prior base', async () => {
 		const navigationError = new Error('map URL navigation failed');
 		const navigate = vi.fn<MapUrlNavigate>(() => Promise.reject(navigationError));
 		const reportNavigationFailure = vi.fn();
@@ -166,9 +174,52 @@ describe('map URL coordinator', () => {
 		await Promise.resolve();
 
 		expect(reportNavigationFailure).toHaveBeenCalledExactlyOnceWith(navigationError);
-		expect(coordinator.currentUrl().href).toBe('https://transit.example/map?route=24');
+		expect(coordinator.currentUrl().href).toBe(initial.href);
 		const rejectedTarget = new URL('https://transit.example/map?route=24');
-		expect(coordinator.settle(rejectedTarget)).toBe('echo');
 		expect(coordinator.settle(rejectedTarget)).toBe('adopt');
+	});
+});
+
+describe('map URL search helpers', () => {
+	const target: MapNearTarget = {
+		lat: 45.5,
+		lon: -73.6,
+		label: 'Place des Arts',
+		precision: 'address',
+	};
+
+	it('writes near-me params without mutating the source params and preserves filters', () => {
+		const current = new URLSearchParams('status=late&route=24');
+		const path = buildNearTargetSearch(current, '/map', target);
+		const next = new URLSearchParams(path.slice(1));
+		expect(next.get('status')).toBe('late');
+		expect(next.get('route')).toBe('24');
+		expect(next.has('near')).toBe(true);
+		expect(next.get('nearLabel')).toBe('Place des Arts');
+		expect(current.has('near')).toBe(false);
+	});
+
+	it('clears near-me params and reduces to bare pathname when empty', () => {
+		const seeded = new URLSearchParams(
+			buildNearTargetSearch(new URLSearchParams('route=24'), '/map', target).slice(1),
+		);
+		const path = clearNearTargetSearch(seeded, '/map');
+		const next = new URLSearchParams(path.startsWith('?') ? path.slice(1) : '');
+		expect(next.has('near')).toBe(false);
+		expect(next.has('nearLabel')).toBe(false);
+		expect(next.get('route')).toBe('24');
+
+		const nearOnly = new URLSearchParams(
+			buildNearTargetSearch(new URLSearchParams(), '/map', target).slice(1),
+		);
+		expect(clearNearTargetSearch(nearOnly, '/map')).toBe('/map');
+	});
+
+	it('clears the focus param while preserving other params or reducing to bare pathname', () => {
+		const path = buildFocusClearSearch(new URLSearchParams('focus=stop:STOP1&route=24'), '/map');
+		const next = new URLSearchParams(path.startsWith('?') ? path.slice(1) : '');
+		expect(next.has('focus')).toBe(false);
+		expect(next.get('route')).toBe('24');
+		expect(buildFocusClearSearch(new URLSearchParams('focus=stop:STOP1'), '/map')).toBe('/map');
 	});
 });

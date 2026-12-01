@@ -1,6 +1,10 @@
-"""Create-only objects checked by the digest and size of their stored bytes."""
+"""Create-only verified publication helpers over BronzeStorage."""
 
 import hashlib
+import os
+import re
+import subprocess
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Literal
 
@@ -11,6 +15,12 @@ PutOutcome = Literal["created", "already_equal"]
 
 class ObjectKeyTaken(FileExistsError):
     """An existing key holds different bytes."""
+
+
+def file_sha256_and_size(path: Path) -> tuple[str, int]:
+    """Stream a local file's SHA-256 and byte size."""
+    with path.open("rb") as source:
+        return _digest(source)
 
 
 def object_digest(storage: BronzeStorage, key: str) -> tuple[str, int]:
@@ -31,23 +41,54 @@ def _digest(source: ByteStream) -> tuple[str, int]:
 def put_create_only(
     storage: BronzeStorage, path: Path, key: str, *, expected: tuple[str, int] | None = None
 ) -> PutOutcome:
-    """Create an object, accepting an occupied key only when its bytes match.
+    """Create an object with server-verified SHA-256, accepting an equal existing key.
 
     Successful creation consumes the source through the storage adapter. An
     equal or conflicting existing object leaves the source available to callers.
     A supplied digest and size must match the source before upload or ValueError
-    is raised. Callers must keep the source unchanged until this call returns.
+    is raised.
     """
-    # A successful put consumes the file, so its identity must be captured first.
-    with path.open("rb") as source:
-        actual = _digest(source)
+    actual = file_sha256_and_size(path)
     if expected is not None and actual != expected:
         raise ValueError(f"Source does not match expected object digest and size: {key}")
-    expected = actual if expected is None else expected
+    identity = actual if expected is None else expected
     try:
-        storage.put_if_absent(path, key)
+        storage.put_if_absent(path, key, sha256_hex=identity[0])
     except ObjectAlreadyExists as exc:
-        if object_digest(storage, key) == expected:
+        if object_digest(storage, key) == identity:
             return "already_equal"
         raise ObjectKeyTaken(f"Object key holds different bytes: {key}") from exc
     return "created"
+
+
+def publish_version(
+    storage: BronzeStorage,
+    directory: str,
+    files: Sequence[tuple[str, Path, tuple[str, int]]],
+    manifest: Path,
+    *,
+    put: Callable[..., PutOutcome] = put_create_only,
+) -> None:
+    """Publish staged data files create-only, then publish manifest.json last."""
+    storage.ensure_ready()
+    for name, path, identity in files:
+        put(storage, path, f"{directory}/{name}", expected=identity)
+    manifest_identity = file_sha256_and_size(manifest)
+    put(storage, manifest, f"{directory}/manifest.json", expected=manifest_identity)
+
+
+def builder_git_commit() -> str | None:
+    if commit := os.environ.get("TRANSIT_CLEAN_BUILDER_COMMIT"):
+        if not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise ValueError("TRANSIT_CLEAN_BUILDER_COMMIT must be a full commit SHA")
+        return commit
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "HEAD"],
+            cwd=Path(__file__).parent,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=5,
+        ).strip()
+    except (OSError, subprocess.SubprocessError):
+        return None

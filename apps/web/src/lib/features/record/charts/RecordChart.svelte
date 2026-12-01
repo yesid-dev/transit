@@ -1,6 +1,5 @@
 <script lang="ts">
 	import {
-		type StopLadderStop,
 		ChartAxis,
 		ChartBarSeries,
 		ChartDetails,
@@ -9,6 +8,7 @@
 		ChartLineSeries,
 		SeverityHourGrid,
 	} from '@yesid/ui/chart';
+	import type { StopLadderStop } from '#lib/components/dataviz/chart/StopLadder.svelte';
 	import ChartPlotTargets from '#lib/components/dataviz/chart/ChartPlotTargets.svelte';
 	import { statusVar } from '#lib/components/dataviz/tokens.ts';
 	import { SegmentedChoice, StatusMark } from '@yesid/ui/brand';

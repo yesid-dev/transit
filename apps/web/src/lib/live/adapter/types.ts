@@ -6,7 +6,6 @@ export interface AdapterCtx {
 	fetch?: typeof fetch;
 	tripScope?: LiveTripScope | null;
 	captureFetch?: (city: string) => Promise<Response | null>;
-	onResponseHeaders?: (headers: Headers) => void;
 	requestCache?: RequestCache;
 	manifest?: Manifest;
 	cache?: Map<string, unknown>;

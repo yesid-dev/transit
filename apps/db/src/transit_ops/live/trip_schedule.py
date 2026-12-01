@@ -8,15 +8,16 @@ import sqlite3
 import sys
 import zlib
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator, Mapping
 from concurrent.futures import Executor, Future
 from contextlib import closing
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from io import TextIOWrapper
 from itertools import batched
 from pathlib import Path, PurePosixPath
+from types import MappingProxyType
 from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 from zoneinfo import ZoneInfo
@@ -28,11 +29,13 @@ from transit_ops.clean_days import discover_editions
 from transit_ops.core.models import ProviderManifest
 from transit_ops.gtfs.types import parse_gtfs_date, parse_gtfs_service_time
 from transit_ops.ingestion.storage import BronzeStorage
+from transit_ops.live.models import ScheduleEvidence
 from transit_ops.live.silent_trips import TripSpan
 
 LOGGER = logging.getLogger(__name__)
 REFRESH = timedelta(minutes=30)
 MAX_ARCHIVE_BYTES = 128 * 1024 * 1024
+_SQLITE_IN_CHUNK = 500
 SCHEDULE_ERRORS = (
     OSError,
     ValueError,
@@ -61,17 +64,50 @@ type ScheduledTrip = tuple[str, str, int | None, str | None]
 class DaySchedule:
     path: Path
     trips: dict[str, TripSpan]
-    evidence: dict[str, str | int | None] | None = None
+    evidence: ScheduleEvidence | None = None
+    route_types: Mapping[str, int] = field(default_factory=lambda: MappingProxyType({}))
+    _conn: sqlite3.Connection | None = field(
+        default=None, init=False, repr=False, compare=False, hash=False
+    )
 
-    def stops(self, trip_ids: set[str]) -> dict[str, list[Stop]]:
-        with closing(sqlite3.connect(f"{self.path.as_uri()}?mode=ro", uri=True)) as conn:
-            return {
-                trip: conn.execute(
-                    "SELECT seq, stop, arrival, departure FROM stops WHERE trip = ?",
-                    (trip,),
-                ).fetchall()
-                for trip in trip_ids
-            }
+    def _connection(self) -> sqlite3.Connection:
+        conn = self._conn
+        if conn is None:
+            conn = sqlite3.connect(f"{self.path.as_uri()}?mode=ro", uri=True)
+            object.__setattr__(self, "_conn", conn)
+        return conn
+
+    def close(self) -> None:
+        conn = self._conn
+        if conn is not None:
+            object.__setattr__(self, "_conn", None)
+            conn.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
+
+    def stops(self, trip_ids: Collection[str]) -> dict[str, list[Stop]]:
+        result: dict[str, list[Stop]] = {trip: [] for trip in trip_ids}
+        if not result:
+            return result
+        try:
+            conn = self._connection()
+            for chunk in batched(sorted(result), _SQLITE_IN_CHUNK):
+                placeholders = ",".join("?" for _ in chunk)
+                rows = conn.execute(
+                    f"SELECT trip, seq, stop, arrival, departure FROM stops "
+                    f"WHERE trip IN ({placeholders}) ORDER BY trip, seq",
+                    chunk,
+                )
+                for trip, seq, stop, arrival, departure in rows:
+                    result[trip].append((seq, stop, arrival, departure))
+        except (OSError, sqlite3.Error):
+            self.close()
+            raise
+        return result
 
 
 @dataclass(frozen=True)
@@ -135,15 +171,13 @@ def _calendar(archive: ZipFile) -> Calendar:
 
 def _selected_trips(
     archive: ZipFile, manifest: ProviderManifest, services: set[str]
-) -> dict[str, ScheduledTrip]:
-    gaps = manifest.realtime.lines_without_live_data
-    excluded_routes = {route for gap in gaps for route in gap.route_ids}
-    excluded_types = {kind for gap in gaps for kind in gap.route_types}
+) -> tuple[dict[str, ScheduledTrip], Mapping[str, int]]:
     routes = {r["route_id"]: int(r["route_type"]) for r in _archive_rows(archive, "routes.txt")}
+    excluded_routes = manifest.realtime.excluded_route_ids(routes)
     selected = {}
     for row in _archive_rows(archive, "trips.txt"):
         service, trip, route = row["service_id"], row["trip_id"], row["route_id"]
-        if service not in services or route in excluded_routes or routes[route] in excluded_types:
+        if service not in services or route in excluded_routes:
             continue
         if not trip or trip in selected:
             raise ValueError("Invalid scheduled trip identity")
@@ -159,7 +193,7 @@ def _selected_trips(
         r["trip_id"] in selected for r in _archive_rows(archive, "frequencies.txt", optional=True)
     ):
         raise ValueError("Trip templates do not identify single scheduled journeys")
-    return selected
+    return selected, MappingProxyType(routes)
 
 
 def _stop_rows(
@@ -196,7 +230,7 @@ def build_days(
         calendar = _calendar(archive)
         active = {day: calendar.on(day) for day in days}
         services = set().union(*(value for value in active.values() if value is not None))
-        trips = _selected_trips(archive, manifest, services)
+        trips, route_types = _selected_trips(archive, manifest, services)
         with closing(sqlite3.connect(target)) as conn, conn:
             conn.execute(
                 "CREATE TABLE stops (trip TEXT, seq INTEGER, stop TEXT, arrival INTEGER,"
@@ -227,6 +261,7 @@ def build_days(
         else DaySchedule(
             target,
             {trip.trip_id: trip for service in value for trip in by_service[service]},
+            route_types=route_types,
         )
         for day, value in active.items()
     }
@@ -315,14 +350,22 @@ class LiveTripSchedule:
                 size = (self.workspace / f"{edition.sha256}.zip").stat().st_size
                 schedule = replace(
                     schedule,
-                    evidence={
-                        "captured_at": captured.isoformat() if captured else None,
-                        "effective_date": effective.isoformat(),
-                        "bytes": size,
-                    },
+                    evidence=ScheduleEvidence(
+                        captured_at=captured.isoformat() if captured else None,
+                        effective_date=effective.isoformat(),
+                        bytes=size,
+                    ),
                 )
             days[day] = schedule
         return days
+
+    def close(self) -> None:
+        for schedule in self._days.values():
+            if schedule is not None:
+                schedule.close()
+        for schedule in self._cache.values():
+            if schedule is not None:
+                schedule.close()
 
     def at(self, now: datetime, *, wait: bool = False) -> dict[date, DaySchedule | None]:
         today = now.astimezone(self.zone).date()
@@ -334,6 +377,7 @@ class LiveTripSchedule:
             self._checked = now
             self._pending = self.executor.submit(self._load, today)
         if self._pending is not None and (wait or self._pending.done()):
+            previous_days = self._days
             try:
                 self._days = self._pending.result()
             except SCHEDULE_ERRORS as error:
@@ -342,8 +386,10 @@ class LiveTripSchedule:
                 LOGGER.warning("Live trip schedule unavailable (%s)", type(error).__name__)
             finally:
                 self._pending = None
-            # No reader has an open connection here, and the builder has stopped.
             keep = {day.path for day in self._days.values() if day is not None}
+            for schedule in previous_days.values():
+                if schedule is not None and schedule.path not in keep:
+                    schedule.close()
             for path in self.workspace.glob("*.sqlite"):
                 if path not in keep:
                     path.unlink(missing_ok=True)

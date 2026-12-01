@@ -1,6 +1,9 @@
 <script lang="ts">
+	import { getContext, untrack } from 'svelte';
 	import { page } from '$app/state';
+	import { ConstructionGround } from '@yesid/ui/brand';
 	import { Surface } from '@yesid/ui/layout';
+	import { footerTopContext, type RegisterFooterTop } from '#lib/components/shell/shellContext.ts';
 	import { providerHasAlerts } from '#lib/providers/providers.ts';
 	import Overview from '#lib/features/home/Overview.svelte';
 	import { overviewCopy } from '#lib/features/home/overviewRecord.copy.ts';
@@ -13,6 +16,21 @@
 	const locale = $derived(data.lang);
 	const city = $derived(data.provider?.labels[locale].city ?? '');
 	const operator = $derived(data.provider?.labels[locale].operator ?? city);
+	const registerFooterTop = getContext<RegisterFooterTop | undefined>(footerTopContext);
+	// Register synchronously so SSR paints the footer ground on byte 1 (CLS = 0), then clean up on exit.
+	let initialGroundRelease = registerFooterTop
+		? untrack(() => registerFooterTop(footerGround))
+		: undefined;
+	$effect(() => {
+		if (!registerFooterTop) return;
+		const release = untrack(() => {
+			const next = registerFooterTop(footerGround);
+			initialGroundRelease?.();
+			initialGroundRelease = undefined;
+			return next;
+		});
+		return () => untrack(release);
+	});
 	const readings = recoverReadings(
 		() => data.record,
 		({ period: { from, to } }) => ({
@@ -25,6 +43,13 @@
 	);
 	const record = $derived(readings());
 </script>
+
+{#snippet footerGround()}
+	{#key page.url.pathname}
+		<!-- The ground reserves its full height on top of the footer so scrolling never shifts it. -->
+		<ConstructionGround layout="spread" floodlight />
+	{/key}
+{/snippet}
 
 <Surface>
 	{#if record}

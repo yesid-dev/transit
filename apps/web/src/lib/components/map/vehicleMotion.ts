@@ -1,6 +1,6 @@
-export { power1Out } from './motion/easing';
 export type { MotionRuntime } from './motion/runtime';
 export {
+	power1Out,
 	projectEntry,
 	type VehicleFix,
 	type FixResolver,

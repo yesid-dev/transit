@@ -15,7 +15,12 @@ import { sortAgencyMessages } from '#lib/site/agencyMessages.ts';
 import { groupAlertCards, recordAlertCards } from '#lib/features/alerts/alertCards.ts';
 import { readingFilter } from './readingFilter.ts';
 import { dailyQuestions } from './screenQuestions.ts';
-import { archivePeriod, type EntityIdentity, type IdentityScope } from './entityIdentity.ts';
+import {
+	archivePeriod,
+	validEntityId,
+	type EntityIdentity,
+	type IdentityScope,
+} from './entityIdentity.ts';
 import type { FrameClock } from '#lib/site/frameState.ts';
 export { dailyQuery, type DailySection } from './screenQuestions.ts';
 
@@ -167,7 +172,7 @@ export async function publishedDepartureTrip(
 	identity: DepartureIdentity,
 	visitorIp?: string | null,
 ) {
-	if (!trip || trip.length > 256 || trip !== trip.trim() || /[^\S ]|\p{C}/u.test(trip)) return null;
+	if (!validEntityId(trip)) return null;
 	const question = cityQuestion(city, '/live-trips');
 	question.parameters.trip = trip;
 	const result = await query(question, captureTripScopeSchema, visitorIp);

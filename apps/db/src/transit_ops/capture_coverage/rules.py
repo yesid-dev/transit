@@ -1,53 +1,31 @@
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
-from fractions import Fraction
+from datetime import UTC, datetime
 from itertools import groupby
 from typing import Literal, NamedTuple
 
 Feed = Literal["trip_updates", "vehicle_positions", "alerts"]
-ReadSource = Literal["worker_facts", "daily_pass"]  # the source a consumer reads
+ReadSource = Literal["worker_facts", "daily_pass"]
 
-RULES_VERSION = 1
-USABLE_SPACING_MAX_SECONDS = 120  # usable polls further apart than this leave an uncovered gap
-FRESH_FEED_AGE_SECONDS = 120  # plus the provider's declared source lag (live_source_lag_seconds)
-# Share of a line's or a network's scheduled trips that must be measured.
-MIN_MEASURED_TRIP_SHARE = 0.90
-# Usable polls that must lie inside a window before absence is judged.
-ABSENCE_MIN_USABLE_POLLS = 4
+USABLE_SPACING_MAX_SECONDS = 120
+FRESH_FEED_AGE_SECONDS = 120
 
 
-@dataclass(frozen=True)
-class CoverageFloor:
-    min_share: float  # share of the window's seconds inside covered intervals
-    max_gap_seconds: int | None  # longest uncovered stretch allowed; None for no limit
-
-
-ABSENCE_FLOOR = CoverageFloor(
-    min_share=0.80, max_gap_seconds=300
-)  # to say something did not appear
-# To publish a rate over captured minutes.
-RATE_FLOOR = CoverageFloor(min_share=0.80, max_gap_seconds=None)
-
-
-# A capture is named by its index family and its row id, never by a bare id.
 class CaptureKey(NamedTuple):
-    index_family: str  # "realtime_snapshot" or "alert_snapshot"
-    # A plain pair (index family, row id) is equal to it, so a caller may pass tuples.
+    index_family: str
     capture_row_id: int
 
 
 @dataclass(frozen=True)
-class PollFacts:  # one poll attempt, mapped from S0.6's Poll, Capture and ProcessingRecord
+class PollFacts:
     feed: Feed
-    time_utc: datetime  # Poll.time_utc
+    time_utc: datetime
     status: Literal["stored", "failed", "skipped_identical", "unfinished", "capture_missing"]
-    capture: CaptureKey | None  # None when nothing was stored
+    capture: CaptureKey | None
     feed_timestamp_utc: datetime | None
-    # capture_time: the feed gave no timestamp of its own
     feed_timestamp_source: Literal["header", "capture_time"] | None
     entity_count: int | None
-    processed: bool | None  # into the source the consumer reads; None when it cannot be known
+    processed: bool | None
 
 
 @dataclass(frozen=True)
@@ -55,29 +33,6 @@ class CoveredInterval:
     start_utc: datetime
     end_utc: datetime
     usable_poll_count: int
-
-
-@dataclass(frozen=True)
-class WindowCoverage:
-    window_seconds: int
-    covered_seconds: int
-    covered_share: float | None  # None when window_seconds is 0: never 0% and never 100%
-    longest_gap_seconds: int | None
-    # Usable polls inside the window; a guaranteed lower bound when only intervals are given.
-    usable_poll_count: int | None
-    verdict: Literal["covered", "not_covered", "too_short", "no_window"]
-    basis: Literal["polls", "summary_5m"]
-
-
-NOT_MEASURED_REASONS: tuple[str, ...] = (
-    "schedule_not_kept",
-    "captures_not_available",
-    "no_capture_record",
-    "capture_gap",
-    "window_too_short",
-    "applicability_unresolved",
-    "schedule_mismatch",
-)
 
 
 PollFailure = Literal[
@@ -90,12 +45,7 @@ PollFailure = Literal[
 
 
 class PollVerdict(NamedTuple):
-    """One poll and its first failing test; reason=None means usable.
-
-    not_stored belongs to attempted-minus-stored, not a stored-poll counter.
-    Decoding is unknown here: a caller that counts unusable_not_decoded gets it
-    from the capture reader, or leaves that counter null.
-    """
+    """One poll and its first failing test; reason=None means usable."""
 
     poll: PollFacts
     reason: PollFailure | None
@@ -124,7 +74,7 @@ def _poll_failure(
     lag: int,
 ) -> PollFailure | None:
     if poll.status != "stored":
-        return "not_stored"  # Undecoded payloads already have failed status.
+        return "not_stored"
     processed = poll.capture in consumed if consumed is not None else poll.processed is True
     if not processed:
         return "unusable_not_processed"
@@ -158,8 +108,6 @@ def judge_polls(
 ) -> list[PollVerdict]:
     """Judge once, in stable time order, returning the first failed test per poll.
 
-    Callers count stored failures by reason. No list means the caller supplies a
-    span covering the whole window; no service means an empty span sequence.
     Equal-time polls share earlier history, independently of their input order.
     """
     if read_source == "daily_pass" and consumed_captures is None:
@@ -203,10 +151,7 @@ def usable_polls(
     service_spans: Sequence[tuple[datetime, datetime]],
     source_lag_seconds: int,
 ) -> list[PollFacts]:
-    """Return usable polls unchanged, in stable ascending time order.
-
-    With no list, pass a span covering the window; with no service, pass [].
-    """
+    """Return usable polls unchanged, in stable ascending time order."""
     return [
         v.poll
         for v in judge_polls(
@@ -237,54 +182,3 @@ def covered_intervals(usable: Sequence[PollFacts]) -> list[CoveredInterval]:
         else:
             intervals.append(CoveredInterval(time, time, 1))
     return intervals
-
-
-def _window_lengths(
-    intervals: Sequence[CoveredInterval], start: datetime, end: datetime
-) -> tuple[timedelta, timedelta, timedelta, int]:
-    if end < start:
-        raise ValueError("window ends before it starts")
-    spans = sorted((_utc(i.start_utc), _utc(i.end_utc)) for i in intervals)
-    previous = None
-    covered, gap, cursor, count = timedelta(), timedelta(), start, 0
-    for left, right in spans:
-        if right < left or (previous is not None and left < previous):
-            raise ValueError("intervals must be ordered at their ends and must not overlap")
-        previous = right
-        left, right = max(start, left), min(end, right)
-        if left > right:
-            continue
-        covered += right - left
-        count += (right - left) // timedelta(seconds=USABLE_SPACING_MAX_SECONDS)
-        gap = max(gap, left - cursor)
-        cursor = right
-    return end - start, covered, max(gap, end - cursor), count
-
-
-def judge_window(
-    intervals: Sequence[CoveredInterval],
-    start_utc: datetime,
-    end_utc: datetime,
-    *,
-    floor: CoverageFloor,
-    basis: Literal["polls", "summary_5m"] = "polls",
-) -> WindowCoverage:
-    """Judge exact elapsed coverage, reporting durations rounded down to seconds."""
-    duration, covered, gap, count = _window_lengths(intervals, _utc(start_utc), _utc(end_utc))
-    if not duration:
-        return WindowCoverage(0, 0, None, None, count, "no_window", basis)
-    unit = timedelta(microseconds=1)
-    share = Fraction(covered // unit, duration // unit)
-    # Decimal floors keep the exact 80% boundary free of binary float rounding.
-    passes = share >= Fraction(str(floor.min_share)) and (
-        floor.max_gap_seconds is None or gap <= timedelta(seconds=floor.max_gap_seconds)
-    )
-    return WindowCoverage(
-        duration // timedelta(seconds=1),
-        covered // timedelta(seconds=1),
-        float(share),
-        gap // timedelta(seconds=1),
-        count,
-        "covered" if passes else "not_covered",
-        basis,
-    )

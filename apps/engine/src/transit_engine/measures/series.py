@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import csv
-import io
-import json
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import date
 from functools import partial as bind
+from time import perf_counter
 from typing import Any
 
 import duckdb
@@ -18,6 +16,7 @@ from transit_engine.cancellation import check_query
 from transit_engine.cities import service_query
 from transit_engine.clean_manifest import STOP_ELIGIBILITY_VERSION
 from transit_engine.corridors import clear_run_times
+from transit_engine.measures import window as _window
 from transit_engine.measures.families.alerts import alert_answer
 from transit_engine.measures.families.punctuality import punctuality_values
 from transit_engine.measures.families.schedule import offered_answer, offered_units
@@ -40,6 +39,7 @@ from transit_engine.measures.model import (
     GROUP_LABELS,
     LATE_LIMIT_SECONDS,
     PUNCTUALITY_ID,
+    SCORECARD,
     SELECTIONS,
     SERVICE_OFFERED_ID,
     STATES,
@@ -55,21 +55,21 @@ from transit_engine.measures.model import (
     csv_columns,
     departure_stop_order,
     evaluate,
+    format_gtfs_time,
     info,
+    render_csv,
 )
 from transit_engine.measures.window import (
     ReadWindow,
     daily_partial,
     hour_in_range,
-    query_batch_days,
     read_window,
 )
-from transit_engine.scorecard import SCORECARD
 from transit_engine.series import DAY_TYPES as _DAY_TYPES
 from transit_engine.series import GROUP_COLUMNS, HOUR_GROUPS, SeriesGroup, matches_date
 from transit_engine.store import Store
 
-# No data (0) covers both insufficient coverage and an unknown observation.
+# Unmeasured (0) covers both insufficient coverage and an unknown observation.
 _MAP_STATES = {"too_few_to_judge": 1, "no_live_data": 2, "measured": 3}
 
 
@@ -168,12 +168,13 @@ def series_query_batches(
     query = family.query
     assert query is not None
     version = str(store.cleaning_version)
+    batch_limit = window.batch_days or _window.DAYS_PER_QUERY_BATCH
     if (
         family.id == PUNCTUALITY_ID
         and store.cleaning_version >= STOP_ELIGIBILITY_VERSION
         and store.memory_mib >= 2048
         and question.group in HOUR_GROUPS
-        and len(window.included) > query_batch_days()
+        and len(window.included) > batch_limit
     ):
         # Merge each hour's bins in DuckDB before transferring them to Python.
         try:
@@ -241,6 +242,8 @@ def layer_map_answer(
     started: float,
     window: ReadWindow,
     totals: dict[EntityKey, Batch],
+    *,
+    clock: Callable[[], float] = perf_counter,
 ) -> dict[str, Any]:
     fields: dict[str, list[Any]] = {column: [] for column in GROUP_COLUMNS[group]}
     for column in ("value", "sample", "state", "share_observed", "low_coverage"):
@@ -288,7 +291,7 @@ def layer_map_answer(
         "measure": question.measure,
         "minimum_sample": family.minimum_sample,
         **fields,
-        "evidence": window.evidence(store, question, family, started),
+        "evidence": window.evidence(store, question, family, started, clock=clock),
         "info": [info(family, measure) for measure in selected],
     }
 
@@ -302,6 +305,8 @@ def map_series(
     started: float,
     window: ReadWindow,
     totals: dict[EntityKey, Batch],
+    *,
+    clock: Callable[[], float] = perf_counter,
 ) -> dict[str, Any]:
     """Encode parallel arrays for the map, using the same eligibility as the Record."""
     stops = group == "stop_id"
@@ -342,7 +347,7 @@ def map_series(
         "value": values,
         "sample": samples,
         "state": states,
-        "evidence": window.evidence(store, question, family, started),
+        "evidence": window.evidence(store, question, family, started, clock=clock),
     }
 
 
@@ -353,6 +358,9 @@ def series_answer(
     selected: tuple[Measure, ...],
     group: SeriesGroup,
     started: float,
+    *,
+    batch_days: int | None = None,
+    clock: Callable[[], float] = perf_counter,
 ) -> dict[str, Any]:
     totals: dict[EntityKey, Batch] = {}
     overall = Batch()
@@ -374,11 +382,11 @@ def series_answer(
     )
     occupancy_days: set[str] = set()
     with service_query(store, question.city) as conn:
-        window = read_window(conn, store, question, family, selected)
+        window = read_window(conn, store, question, family, selected, batch_days=batch_days)
         if question.layer_map:
             layer_totals = _layer_totals(conn, store, question, family, window)
             return layer_map_answer(
-                store, question, family, selected, group, started, window, layer_totals
+                store, question, family, selected, group, started, window, layer_totals, clock=clock
             )
         alert_days = set(window.measured) if alerts else set()
         for offset, result in enumerate(series_query_batches(conn, store, family, query, window)):
@@ -409,7 +417,9 @@ def series_answer(
                 totals.setdefault(key, Batch()).update(part)
 
     if question.map_view:
-        return map_series(store, question, family, selected, group, started, window, totals)
+        return map_series(
+            store, question, family, selected, group, started, window, totals, clock=clock
+        )
 
     stop_positions = {
         key: min(sequences, key=lambda sequence: (-sequences[sequence], sequence))
@@ -468,11 +478,11 @@ def series_answer(
                 if group == "direction" else schedule_units
             )
             state, values, evidence, _ = offered_answer(
+                family,
                 selected,
-                part.offered,
-                included,
-                not included,
-                cell_hour,
+                part,
+                cell_window,
+                hour=cell_hour,
                 hour_range=None if hourly else hour_range,
                 schedule_units=units,
             )
@@ -505,9 +515,7 @@ def series_answer(
         elif group == "departure":
             direction, seconds = key
             assert isinstance(seconds, int)
-            departure_hour, remainder = divmod(seconds, 3600)
-            minute, second = divmod(remainder, 60)
-            display_key = (direction, f"{departure_hour:02d}:{minute:02d}:{second:02d}")
+            display_key = (direction, format_gtfs_time(seconds))
         cells.append(
             {
                 "key": dict(zip(columns, display_key, strict=True)),
@@ -533,16 +541,16 @@ def series_answer(
         headings.update(DEPARTURE_STOP_COLUMN)
     series_state = {}
     if alert_entities:
-        state = alert_answer(selected, Batch(), window)[0]
+        state = alert_answer(family, selected, Batch(), window)[0]
         series_state = {"state": state, "state_text": STATES[state]._asdict()}
     elif question.measure in VEHICLE_COMPLETION_IDS:
         series_state = {"state": "not_tracked", "state_text": STATES["not_tracked"]._asdict()}
     elif vehicles and group in ("vehicle", "line"):
-        state = "measured" if cells else vehicle_answer(selected, Batch(), window)[0]
+        state = "measured" if cells else vehicle_answer(family, selected, Batch(), window)[0]
         series_state = {"state": state, "state_text": STATES[state]._asdict()}
     combined = {}
     if question.include_overall:
-        state, values, evidence, _ = vehicle_answer(selected, overall, window)
+        state, values, evidence, _ = vehicle_answer(family, selected, overall, window)
         overall_question = replace(question, group=None, include_overall=False)
         combined["overall"] = {
             "measure": question.measure,
@@ -551,7 +559,7 @@ def series_answer(
             "state_text": STATES[state]._asdict(),
             "coverage_note": window.coverage_note,
             "evidence": {
-                **window.evidence(store, overall_question, family, started),
+                **window.evidence(store, overall_question, family, started, clock=clock),
                 **evidence,
             },
             "info": [info(family, measure) for measure in selected],
@@ -563,7 +571,7 @@ def series_answer(
         **series_state,
         **combined,
         "coverage_note": window.coverage_note,
-        "evidence": window.evidence(store, question, family, started),
+        "evidence": window.evidence(store, question, family, started, clock=clock),
         "info": [
             {
                 **info(family, measure),
@@ -590,15 +598,13 @@ def answer_csv(answer: dict[str, Any], language: Language) -> str:
         columns.update(ALERT_MESSAGE_COLUMN)
     if group == "stop" and "departure" in cut["cuts"] and cut["start_date"] == cut["end_date"]:
         columns.update(DEPARTURE_STOP_COLUMN)
-    output = io.StringIO(newline="")
-    writer = csv.writer(output)
-    writer.writerow(getattr(label, language) for label in columns.values())
     info_entries = answer["info"]
     entries = (
         [(cell, info_entries) for cell in answer["cells"]]
         if group
         else [(answer, [m]) for m in info_entries]
     )
+    rendered_rows: list[dict[str, Any]] = []
     for cell, measures in entries:
         evidence = {**answer["evidence"], **cell["evidence"]}
         states = evidence.get("measure_states", {})
@@ -632,8 +638,5 @@ def answer_csv(answer: dict[str, Any], language: Language) -> str:
             row.update(evidence["measure_days"][key])
             for column in ("counts", "excluded", "dimension_states", "capture_gap_days"):
                 row[column] = evidence[column][key]
-        writer.writerow(
-            json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else value
-            for value in (row.get(name) for name in columns)
-        )
-    return output.getvalue()
+        rendered_rows.append(row)
+    return render_csv(columns, rendered_rows, language)

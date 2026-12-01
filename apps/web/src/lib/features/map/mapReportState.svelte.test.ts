@@ -9,7 +9,6 @@ import { LiveVehicleSchema } from '#lib/schemas/vehicles.ts';
 import { RECORD_LAYER_KEYS, recordLayerLabels } from './map.copy';
 import type { NearMeOrigin } from './mapNearMeController.svelte';
 import type { MapReportCamera } from './mapReportCamera';
-import { MAP_REPORT_CSV_COLUMNS } from './mapReportsCsv';
 import {
 	createMapReportState,
 	type MapReportCameraTarget,
@@ -297,15 +296,6 @@ describe('mapReportState', () => {
 		expect(h.state.vehiclesInViewForRoute('24')).toBe(5);
 		expect(h.state.vehiclesInViewForRoute('80')).toBe(1);
 		expect(h.state.vehiclesInViewForRoute('1')).toBe(0);
-
-		expect(h.state.filterRows({ status: ['late'] }).map((r) => r.vehicleId)).toEqual([
-			'veh-late-high',
-			'veh-late-low',
-		]);
-		expect(h.state.filterRows({ routeId: '80' }).map((r) => r.vehicleId)).toEqual(['veh-late-low']);
-		expect(h.state.filterRows({ onlyNoRecentPosition: true }).map((r) => r.vehicleId)).toEqual([
-			'veh-late-high',
-		]);
 	});
 
 	it('resolves unique direction headsigns and returns null when missing or ambiguous', () => {
@@ -317,38 +307,6 @@ describe('mapReportState', () => {
 		expect(h.state.headsign({ routeId: '24', directionId: null })).toBeNull();
 		expect(h.state.headsign({ routeId: null, directionId: 0 })).toBeNull();
 		expect(h.state.headsign({ routeId: '999', directionId: 0 })).toBeNull();
-	});
-
-	it('generates CSV export rows, header, href, and localized filename from ready report view', () => {
-		const filter: FilterState = {
-			...emptyFilterState(),
-			routes: new Set(['24']),
-			status: ['late'],
-		};
-		const h = setup({
-			locale: 'fr',
-			filter,
-			vehicles: [
-				makeVehicle({ id: '=V1', route: '24', status: 'late', delay_min: 6 }),
-				makeVehicle({ id: 'veh-ignored', route: '80', status: 'on_time' }),
-			],
-		});
-
-		const exported = h.state.exportCsv();
-		expect(exported).not.toBeNull();
-		expect(exported?.filename).toBe('map-reports-stm-fr.csv');
-		expect(exported?.href.startsWith('data:text/csv;charset=utf-8,')).toBe(true);
-
-		const lines = exported!.csv.split('\r\n');
-		expect(lines).toHaveLength(2);
-		expect(lines[0]).toBe(MAP_REPORT_CSV_COLUMNS.map((col) => `"${col}"`).join(','));
-		// Spreadsheet-formula vehicle id is escaped with leading apostrophe and filters are serialized.
-		expect(lines[1]).toContain(`"'=V1"`);
-		expect(lines[1]).toContain(`"[""route:24"",""status:late""]"`);
-
-		// When camera is unavailable, CSV export returns null.
-		h.state.setCamera(null);
-		expect(h.state.exportCsv()).toBeNull();
 	});
 
 	it('attaches to MapLibre moveend and debounced resize events and cleans up on detach', () => {

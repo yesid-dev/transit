@@ -51,7 +51,7 @@ export function clockRange(start: string, end: string, locale: Locale, timeZone 
 		day && day === providerLocalDateKey(end, timeZone)
 			? clockTime(new Date(end), locale, timeZone)
 			: dateAndClock(end, locale, timeZone);
-	return [from, to].join('–');
+	return [from, to].join(locale === 'fr' ? ' à ' : ' to ');
 }
 
 export function serviceTime(value: unknown, locale: Locale): string | null {

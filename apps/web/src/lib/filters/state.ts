@@ -5,13 +5,10 @@ import type { MapReadingFilters } from './mapReadings';
 
 export type { DateWindow } from '#lib/record/window.ts';
 
-export const ENTITY_KINDS = ['bus', 'stop'] as const;
+export const ENTITY_KINDS = ['vehicle', 'stop'] as const;
 export type EntityKind = (typeof ENTITY_KINDS)[number];
 export const ALERT_ENTITY_KINDS = ['has_alert'] as const;
 export type AlertEntityKind = (typeof ALERT_ENTITY_KINDS)[number];
-
-export const ALERT_AFFECTS = ['lines', 'stops'] as const;
-export type AlertAffects = (typeof ALERT_AFFECTS)[number];
 
 export function isIsoDate(v: string | null | undefined): v is string {
 	return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -40,29 +37,11 @@ export interface FilterState {
 	grain?: Grain;
 	window?: DateWindow;
 	date?: string;
-	worstN?: WorstN;
-	alertAffects?: AlertAffects;
 	alertSeverity?: SeverityCode;
 }
 
 export function visibleEntityKinds(filter?: FilterState): readonly EntityKind[] {
 	return filter?.entities ?? ENTITY_KINDS;
-}
-
-export const WORST_N_LADDER = ['5', '10', '20', '30', '50'] as const;
-export type WorstNRung = (typeof WORST_N_LADDER)[number];
-export type WorstN = WorstNRung | 'all';
-
-const WORST_N_SET: ReadonlySet<string> = new Set([...WORST_N_LADDER, 'all']);
-
-export function isWorstN(v: string): v is WorstN {
-	return WORST_N_SET.has(v);
-}
-
-export function normalizeWorstN(v: string | null | undefined): WorstN | undefined {
-	if (typeof v !== 'string') return undefined;
-	const t = v.trim();
-	return isWorstN(t) ? t : undefined;
 }
 
 export { STATUS_CODES, OCCUPANCY_CODES, SEVERITY_CODES, GRAINS };
@@ -73,7 +52,6 @@ const SEVERITY_SET: ReadonlySet<string> = new Set(SEVERITY_CODES);
 const GRAIN_SET: ReadonlySet<string> = new Set(GRAINS);
 const ENTITY_SET: ReadonlySet<string> = new Set(ENTITY_KINDS);
 const ALERT_ENTITY_SET: ReadonlySet<string> = new Set(ALERT_ENTITY_KINDS);
-const ALERT_AFFECTS_SET: ReadonlySet<string> = new Set(ALERT_AFFECTS);
 
 export function isStatusCode(v: string): v is StatusCode {
 	return STATUS_SET.has(v);
@@ -91,18 +69,8 @@ export function isAlertEntityKind(v: string): v is AlertEntityKind {
 	return ALERT_ENTITY_SET.has(v);
 }
 
-export function isAlertAffects(v: string): v is AlertAffects {
-	return ALERT_AFFECTS_SET.has(v);
-}
-
 export function isSeverityCode(v: string): v is SeverityCode {
 	return SEVERITY_SET.has(v);
-}
-
-export function normalizeAlertAffects(v: string | null | undefined): AlertAffects | undefined {
-	if (typeof v !== 'string') return undefined;
-	const t = v.trim();
-	return isAlertAffects(t) ? t : undefined;
 }
 
 export function normalizeSeverity(v: string | null | undefined): SeverityCode | undefined {
@@ -145,7 +113,8 @@ export function normalizeEntities(values: readonly string[]): EntityKind[] | und
 	const out: EntityKind[] = [];
 	const seen = new Set<string>();
 	for (const raw of values) {
-		const v = raw.trim();
+		const trimmed = raw.trim();
+		const v = trimmed === 'bus' ? 'vehicle' : trimmed;
 		if (isEntityKind(v) && !seen.has(v)) {
 			seen.add(v);
 			out.push(v);
@@ -191,8 +160,6 @@ export function cloneFilterState(s: FilterState): FilterState {
 		...(s.grain !== undefined ? { grain: s.grain } : {}),
 		...(s.window !== undefined ? { window: { from: s.window.from, to: s.window.to } } : {}),
 		...(s.date !== undefined ? { date: s.date } : {}),
-		...(s.worstN !== undefined ? { worstN: s.worstN } : {}),
-		...(s.alertAffects !== undefined ? { alertAffects: s.alertAffects } : {}),
 		...(s.alertSeverity !== undefined ? { alertSeverity: s.alertSeverity } : {}),
 	};
 }
@@ -214,8 +181,6 @@ export function isEmptyFilterState(s: FilterState): boolean {
 		s.grain === undefined &&
 		s.window === undefined &&
 		s.date === undefined &&
-		s.worstN === undefined &&
-		s.alertAffects === undefined &&
 		s.alertSeverity === undefined
 	);
 }

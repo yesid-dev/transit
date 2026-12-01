@@ -24,7 +24,6 @@ export type { NearTarget } from './nearTargetLayer';
 export { nearestStops } from './nearbyStops';
 export type { LatLon, WithDistance } from './nearbyStops';
 
-export { liveTtlS } from './vehicleSilence';
 export { routeDirectionVariants } from './routeDirection';
 export type { RouteDirectionVariant } from './routeDirection';
 export { bestShapeForPoint, routeShapes } from './vehicleShapes';

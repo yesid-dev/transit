@@ -65,7 +65,7 @@ describe('MetricsExplainer archive navigation', () => {
 	});
 });
 
-describe('MetricsExplainer — "how we measure" doctrine constants (D6, dynamic)', () => {
+describe('MetricsExplainer "how we measure" doctrine constants (dynamic)', () => {
 	const en = metricsCopy.en;
 
 	it('renders the static service-day + rounding notes regardless of provenance', () => {
@@ -79,7 +79,7 @@ describe('MetricsExplainer — "how we measure" doctrine constants (D6, dynamic)
 	});
 });
 
-describe('MetricsExplainer — provenance edge states (supplementary, never blocking)', () => {
+describe('MetricsExplainer provenance edge states (supplementary, never blocking)', () => {
 	const en = metricsCopy.en;
 
 	it('renders the full methodology + structural-gaps card when provenance is null (no error)', () => {

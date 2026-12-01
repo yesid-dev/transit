@@ -1,13 +1,23 @@
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 from google.transit.gtfs_realtime_pb2 import FeedMessage, VehiclePosition
 
 from transit_ops.clean_day_inputs import declaration_for
+from transit_ops.core.models import ProviderManifest
 from transit_ops.ingestion.storage import LocalBronzeStorage
+from transit_ops.live.models import (
+    FeedStatus,
+    LiveSnapshot,
+    LiveStopUpdate,
+    LiveTripUpdate,
+)
 from transit_ops.live.playback import (
     LivePublisher,
     _publish,
@@ -40,10 +50,12 @@ def message() -> FeedMessage:
     return feed
 
 
-def capture(root: Path, endpoint: str, message: FeedMessage, captured: datetime) -> Path:
+def capture(
+    root: Path, endpoint: str, message: FeedMessage, captured: datetime, *, city: str = "stm"
+) -> Path:
     body = message.SerializeToString()
     name = f"{captured:%Y%m%dT%H%M%S%fZ}__{sha256(body).hexdigest()[:12]}__{endpoint}.pb"
-    path = root / "stm" / endpoint / f"captured_at_utc={captured:%Y-%m-%d}" / name
+    path = root / city / endpoint / f"captured_at_utc={captured:%Y-%m-%d}" / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(body)
     return path
@@ -72,43 +84,138 @@ def test_live_projection_retains_measurements_and_uses_the_previous_utc_day(tmp_
 
     publisher = LivePublisher(declaration_for("stm"), LocalBronzeStorage("local", tmp_path))
     snapshot = publisher.poll(NOW)
-    row = snapshot["vehicle_positions"][0]
-    assert (row["latitude"], row["trip_id"], row["status"], row["occupancy"]) == (
+    assert snapshot.vehicle_positions is not None
+    row = snapshot.vehicle_positions[0]
+    assert (row.latitude, row.trip_id, row.status, row.occupancy) == (
         45.5,
         "a-trip",
         VehiclePosition.STOPPED_AT,
         VehiclePosition.EMPTY,
     )
-    assert row["bearing"] is None
-    assert row["delay"] is None
-    assert snapshot["trip_updates"][0]["stops"][0]["departure_delay"] == 0
-    assert snapshot["alerts"] is None
-    assert snapshot["feeds"]["i3_alerts"]["captured_at"] is None
-    assert snapshot["feeds"]["vehicle_positions"]["captured_at"] == captured.isoformat()
-    assert snapshot["feeds"]["vehicle_positions"]["bytes"] == len(vehicles.SerializeToString())
-    assert snapshot["feeds"]["trip_updates"]["bytes"] == len(updates.SerializeToString())
-    assert snapshot["feeds"]["vehicle_positions"]["expected_every_seconds"] == (
+    assert row.bearing is None
+    assert row.delay is None
+    assert snapshot.trip_updates is not None
+    assert snapshot.trip_updates[0].stops[0].departure_delay == 0
+    assert snapshot.alerts is None
+    assert snapshot.feeds["i3_alerts"].captured_at is None
+    assert snapshot.feeds["vehicle_positions"].captured_at == captured.isoformat()
+    assert snapshot.feeds["vehicle_positions"].bytes == len(vehicles.SerializeToString())
+    assert snapshot.feeds["trip_updates"].bytes == len(updates.SerializeToString())
+    assert snapshot.feeds["vehicle_positions"].expected_every_seconds == (
         publisher.manifest.feeds["vehicle_positions"].refresh_interval_seconds
     )
+
+
+def test_live_vehicles_filters_route_types_declared_lines_without_live_data(tmp_path):
+    # Declare gap purely via route_types (empty route_ids), matching STM metro / O-Train config.
+    manifest = ProviderManifest.model_validate(
+        {
+            "provider": {
+                "provider_id": "demo",
+                "display_name": "Demo",
+                "timezone": "America/Toronto",
+                "is_active": True,
+            },
+            "public": {"enabled": True},
+            "realtime": {
+                "lines_without_live_data": [
+                    {"gap_id": "metro", "route_types": [1], "route_ids": []}
+                ]
+            },
+            "feeds": {
+                "static_schedule": {
+                    "endpoint_key": "static_schedule",
+                    "feed_kind": "static_schedule",
+                    "source_format": "gtfs_schedule_zip",
+                    "source_url": "https://example.test/schedule.zip",
+                    "auth": {"auth_type": "none"},
+                    "refresh_interval_seconds": 86400,
+                },
+                "vehicle_positions": {
+                    "endpoint_key": "vehicle_positions",
+                    "feed_kind": "vehicle_positions",
+                    "source_format": "gtfs_rt_vehicle_positions",
+                    "source_url": "https://example.test/vehicles.pb",
+                    "auth": {"auth_type": "none"},
+                    "refresh_interval_seconds": 20,
+                },
+            },
+        }
+    )
+    now = datetime(2026, 11, 24, 17, 15, tzinfo=UTC)
+    archive_bytes = BytesIO()
+    with ZipFile(archive_bytes, "w") as archive:
+        archive.writestr("routes.txt", "route_id,route_type\n1,1\n24,3\n")
+        archive.writestr("trips.txt", "trip_id,route_id,service_id\nm1,1,wk\nb1,24,wk\n")
+        archive.writestr(
+            "stop_times.txt",
+            "trip_id,stop_sequence,stop_id,arrival_time,departure_time\n"
+            "m1,1,s1,12:00:00,12:00:00\nm1,2,s2,13:00:00,13:00:00\n"
+            "b1,1,s1,12:00:00,12:00:00\nb1,2,s2,13:00:00,13:00:00\n",
+        )
+        archive.writestr(
+            "calendar.txt",
+            "service_id,start_date,end_date,monday,tuesday,wednesday,thursday,friday,saturday,sunday\n"
+            "wk,20261123,20261128,1,1,1,1,1,1,1\n",
+        )
+    body = archive_bytes.getvalue()
+    digest = sha256(body).hexdigest()
+    sched_dir = tmp_path / "raw" / "archive" / "v1" / "schedules" / "demo"
+    sched_dir.mkdir(parents=True)
+    (sched_dir / f"{digest}.zip").write_bytes(body)
+    (sched_dir / "editions.json").write_text(
+        json.dumps(
+            {
+                "provider": "demo",
+                "editions": [
+                    {"effective_date": "2026-11-23", "path": f"{digest}.zip", "sha256": digest}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    feed = FeedMessage()
+    feed.header.gtfs_realtime_version = "2.0"
+    feed.header.timestamp = int(now.timestamp())
+    for eid, vid, route_id, trip_id in (
+        ("e-metro", "v1", "1", "m1"),
+        ("e-surface", "v2", "24", "b1"),
+    ):
+        v = feed.entity.add(id=eid).vehicle
+        v.vehicle.id = vid
+        v.trip.route_id = route_id
+        v.trip.trip_id = trip_id
+        v.position.latitude = 45.5
+        v.position.longitude = -73.6
+    capture(tmp_path / "raw", "vehicle_positions", feed, now - timedelta(seconds=5), city="demo")
+
+    dest = LocalBronzeStorage("local", tmp_path / "dest")
+    publisher = LivePublisher(
+        manifest, LocalBronzeStorage("local", tmp_path / "raw"), clock=lambda: now
+    )
+    publisher.run(dest, "", once=True)
+
+    published = json.loads(dest.read_bytes("live/v2/demo.json"))
+    assert [v["route_id"] for v in published["vehicle_positions"]] == ["24"]
 
 
 def test_observed_empty_feed_and_corrupt_successor_keep_distinct_states(tmp_path):
     publisher = LivePublisher(declaration_for("stm"), LocalBronzeStorage("local", tmp_path))
     unavailable = publisher.poll(NOW)
-    assert unavailable["vehicle_positions"] is None
-    assert unavailable["feeds"]["vehicle_positions"]["bytes"] is None
+    assert unavailable.vehicle_positions is None
+    assert unavailable.feeds["vehicle_positions"].bytes is None
     first = NOW + timedelta(seconds=20)
     capture(tmp_path, "vehicle_positions", message(), first)
-    assert publisher.poll(first)["vehicle_positions"] == []
+    assert publisher.poll(first).vehicle_positions == ()
 
     second = first + timedelta(seconds=20)
     capture(tmp_path, "vehicle_positions", message(), second).write_bytes(b"corrupt")
     snapshot = publisher.poll(second)
-    assert snapshot["vehicle_positions"] == []
-    feed = snapshot["feeds"]["vehicle_positions"]
-    assert feed["captured_at"] == first.isoformat()
-    assert feed["read_failed"] is True
-    assert feed["bytes"] == len(message().SerializeToString())
+    assert snapshot.vehicle_positions == ()
+    feed = snapshot.feeds["vehicle_positions"]
+    assert feed.captured_at == first.isoformat()
+    assert feed.read_failed is True
+    assert feed.bytes == len(message().SerializeToString())
 
 
 def test_local_destination_replaces_only_the_city_snapshot(tmp_path):
@@ -144,9 +251,10 @@ def test_city_poll_publishes_no_inline_updates_and_scopes_durable_trip_ranges(
     dwelling.departure.time = int(NOW.timestamp()) + 60
     capture(tmp_path, "trip_updates", updates, NOW)
     source = LocalBronzeStorage("local", tmp_path)
-    publisher = LivePublisher(declaration_for("stm"), source)
+    publisher = LivePublisher(declaration_for("stm"), source, clock=lambda: NOW)
     observed = publisher.poll(NOW)
-    assert [stop["stop_id"] for stop in observed["trip_updates"][0]["stops"]] == [
+    assert observed.trip_updates is not None
+    assert [stop.stop_id for stop in observed.trip_updates[0].stops] == [
         "common",
         "past",
         "dwelling",
@@ -286,10 +394,10 @@ def test_capture_pointer_eliminates_list_keys_and_reads_exact_objects(tmp_path):
 
     assert storage.list_calls == []  # type: ignore[attr-defined]
     assert set(storage.read_calls) == {v_key, t_key, a_key}  # type: ignore[attr-defined]
-    assert snapshot["feeds"]["vehicle_positions"]["captured_at"] == v_captured.isoformat()
-    assert snapshot["feeds"]["trip_updates"]["captured_at"] == t_captured.isoformat()
-    assert snapshot["feeds"]["i3_alerts"]["captured_at"] == a_captured.isoformat()
-    assert len(snapshot["vehicle_positions"]) == 1
+    assert snapshot.feeds["vehicle_positions"].captured_at == v_captured.isoformat()
+    assert snapshot.feeds["trip_updates"].captured_at == t_captured.isoformat()
+    assert snapshot.feeds["i3_alerts"].captured_at == a_captured.isoformat()
+    assert snapshot.vehicle_positions is not None and len(snapshot.vehicle_positions) == 1
 
     # Polling again before any new capture arrives performs zero list or get calls.
     next_poll = now + timedelta(seconds=20)
@@ -321,7 +429,41 @@ def test_capture_pointer_eliminates_list_keys_and_reads_exact_objects(tmp_path):
     assert storage.read_calls == []  # type: ignore[attr-defined]
 
 
-@pytest.mark.parametrize("mode", ["missing", "corrupt", "stale", "previous_hour", "missing_key"])
+def test_capture_pointer_accepted_across_utc_hour_boundary_when_fresh(tmp_path):
+    now = datetime(2026, 11, 23, 14, 0, 15, tzinfo=UTC)
+    prev = now - timedelta(seconds=25)  # 13:59:50 UTC, still well inside the fresh window.
+    vehicles = message()
+    entity = vehicles.entity.add(id="veh-1")
+    entity.vehicle.position.latitude = 45.5
+    entity.vehicle.position.longitude = -73.6
+    entity.vehicle.vehicle.id = "40001"
+    prev_path = capture(tmp_path, "vehicle_positions", vehicles, prev)
+    prev_key = prev_path.relative_to(tmp_path).as_posix()
+
+    pointer = tmp_path / "heartbeat.json"
+    _write_pointer(
+        pointer,
+        "stm",
+        prev,
+        {
+            "vehicle_positions": {
+                "captured_at": prev.isoformat(),
+                "key": prev_key,
+                "sha256": sha256(prev_path.read_bytes()).hexdigest(),
+            }
+        },
+    )
+
+    storage = _CountingStorage(tmp_path)
+    publisher = LivePublisher(declaration_for("stm"), storage, capture_state=pointer)
+    snapshot = publisher.poll(now)
+
+    assert not any("vehicle_positions" in prefix for prefix in storage.list_calls)  # type: ignore[attr-defined]
+    assert snapshot.feeds["vehicle_positions"].captured_at == prev.isoformat()
+    assert prev_key in storage.read_calls  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("mode", ["missing", "corrupt", "stale", "missing_key"])
 def test_capture_pointer_falls_back_to_list_keys_when_unusable(tmp_path, mode):
     now = datetime(2026, 11, 23, 14, 0, 15, tzinfo=UTC)
     v_captured = now - timedelta(seconds=5)
@@ -347,22 +489,6 @@ def test_capture_pointer_falls_back_to_list_keys_when_unusable(tmp_path, mode):
                     "captured_at": old.isoformat(),
                     "key": old_path.relative_to(tmp_path).as_posix(),
                     "sha256": sha256(old_path.read_bytes()).hexdigest(),
-                }
-            },
-        )
-    elif mode == "previous_hour":
-        # Older than the current hour (14:00) with no newer local heartbeat write.
-        prev = now - timedelta(seconds=25)
-        prev_path = capture(tmp_path, "vehicle_positions", vehicles, prev)
-        _write_pointer(
-            pointer,
-            "stm",
-            prev,
-            {
-                "vehicle_positions": {
-                    "captured_at": prev.isoformat(),
-                    "key": prev_path.relative_to(tmp_path).as_posix(),
-                    "sha256": sha256(prev_path.read_bytes()).hexdigest(),
                 }
             },
         )
@@ -392,92 +518,111 @@ def test_capture_pointer_falls_back_to_list_keys_when_unusable(tmp_path, mode):
     snapshot = publisher.poll(now)
 
     assert any("vehicle_positions" in prefix for prefix in storage.list_calls)  # type: ignore[attr-defined]
-    assert snapshot["feeds"]["vehicle_positions"]["captured_at"] == v_captured.isoformat()
-    assert snapshot["feeds"]["vehicle_positions"]["read_failed"] is False
+    assert snapshot.feeds["vehicle_positions"].captured_at == v_captured.isoformat()
+    assert snapshot.feeds["vehicle_positions"].read_failed is False
     assert v_path.relative_to(tmp_path).as_posix() in storage.read_calls  # type: ignore[attr-defined]
 
 
-def test_unchanged_trip_partitions_skip_put_and_republish_on_change_or_failure(
-    tmp_path, monkeypatch
-):
+def test_unchanged_trip_partitions_skip_put_and_republish_on_change_or_failure(tmp_path):
     dest = LocalBronzeStorage("local", tmp_path / "dest")
     published: dict[str, tuple[str, str]] = {}
     writes: list[str] = []
     fail_next: set[str] = set()
-    real_publish = _publish
 
     def tracked_publish(destination, key, body, mime="application/json"):
         writes.append(key)
         if key in fail_next:
             fail_next.remove(key)
             raise OSError("transient write error")
-        return real_publish(destination, key, body, mime)
+        return _publish(destination, key, body, mime)
 
-    monkeypatch.setattr("transit_ops.live.playback._publish", tracked_publish)
-
-    updates = [
-        {
-            "trip_id": "trip-1",
-            "route_id": "24",
-            "direction_id": 0,
-            "start_date": "20261123",
-            "start_time": "14:00:00",
-            "relationship": 0,
-            "delay": 0,
-            "stops": [
-                {
-                    "stop_id": "stop-1",
-                    "sequence": 1,
-                    "arrival": None,
-                    "departure": int(NOW.timestamp()) + 600,
-                    "arrival_delay": None,
-                    "departure_delay": 0,
-                    "relationship": 0,
-                }
-            ],
-        }
-    ]
-    feed_t1 = {
-        "family": "trip_updates",
-        "captured_at": NOW.isoformat(),
-        "source_at": NOW.isoformat(),
-        "fresh_for_seconds": 90,
-        "source_lag_seconds": 0,
-        "read_failed": False,
-        "expected_every_seconds": 30,
-        "bytes": 128,
-    }
+    updates = (
+        LiveTripUpdate(
+            trip_id="trip-1",
+            route_id="24",
+            direction_id=0,
+            start_date="20261123",
+            start_time="14:00:00",
+            relationship=0,
+            delay=0,
+            stops=(
+                LiveStopUpdate(
+                    stop_id="stop-1",
+                    sequence=1,
+                    arrival=None,
+                    departure=int(NOW.timestamp()) + 600,
+                    arrival_delay=None,
+                    departure_delay=0,
+                    relationship=0,
+                ),
+            ),
+        ),
+    )
+    feed_t1 = FeedStatus(
+        family="trip_updates",
+        captured_at=NOW.isoformat(),
+        source_at=NOW.isoformat(),
+        fresh_for_seconds=90,
+        source_lag_seconds=0,
+        read_failed=False,
+        expected_every_seconds=30,
+        bytes=128,
+    )
 
     # Initial publish writes both trips.bin and trips.json.
-    _publish_trip_scopes(dest, "", "stm", feed_t1, updates, None, published=published)
+    _publish_trip_scopes(
+        dest, "", "stm", feed_t1, updates, None, published=published, publish=tracked_publish
+    )
     assert writes == ["live/v2/stm/trips.bin", "live/v2/stm/trips.json"]
     first_index = json.loads(dest.read_bytes("live/v2/stm/trips.json"))
     assert first_index["etag"]
 
     # Identical payload and feed metadata skip both writes.
     writes.clear()
-    _publish_trip_scopes(dest, "", "stm", feed_t1, updates, None, published=published)
+    _publish_trip_scopes(
+        dest, "", "stm", feed_t1, updates, None, published=published, publish=tracked_publish
+    )
     assert writes == []
 
     # New capture timestamp with identical trip updates skips trips.bin and reuses its ETag.
-    feed_t2 = {**feed_t1, "captured_at": (NOW + timedelta(seconds=30)).isoformat()}
-    _publish_trip_scopes(dest, "", "stm", feed_t2, updates, None, published=published)
+    feed_t2 = replace(feed_t1, captured_at=(NOW + timedelta(seconds=30)).isoformat())
+    _publish_trip_scopes(
+        dest, "", "stm", feed_t2, updates, None, published=published, publish=tracked_publish
+    )
     assert writes == ["live/v2/stm/trips.json"]
     second_index = json.loads(dest.read_bytes("live/v2/stm/trips.json"))
     assert second_index["etag"] == first_index["etag"]
-    assert second_index["feed"]["captured_at"] == feed_t2["captured_at"]
+    assert second_index["feed"]["captured_at"] == feed_t2.captured_at
 
     # When bytes change and trips.bin fails, digest is not updated so the retry writes both.
-    changed_updates = [{**updates[0], "delay": 120}]
-    feed_t3 = {**feed_t1, "captured_at": (NOW + timedelta(seconds=60)).isoformat()}
+    changed_updates = (replace(updates[0], delay=120),)
+    feed_t3 = replace(feed_t1, captured_at=(NOW + timedelta(seconds=60)).isoformat())
     writes.clear()
     fail_next.add("live/v2/stm/trips.bin")
     with pytest.raises(OSError, match="transient write error"):
-        _publish_trip_scopes(dest, "", "stm", feed_t3, changed_updates, None, published=published)
+        _publish_trip_scopes(
+            dest,
+            "",
+            "stm",
+            feed_t3,
+            changed_updates,
+            None,
+            published=published,
+            publish=tracked_publish,
+        )
     assert writes == ["live/v2/stm/trips.bin"]
 
     writes.clear()
-    _publish_trip_scopes(dest, "", "stm", feed_t3, changed_updates, None, published=published)
+    _publish_trip_scopes(
+        dest,
+        "",
+        "stm",
+        feed_t3,
+        changed_updates,
+        None,
+        published=published,
+        publish=tracked_publish,
+    )
     assert writes == ["live/v2/stm/trips.bin", "live/v2/stm/trips.json"]
     third_index = json.loads(dest.read_bytes("live/v2/stm/trips.json"))
     assert third_index["etag"] != first_index["etag"]
@@ -486,47 +631,37 @@ def test_unchanged_trip_partitions_skip_put_and_republish_on_change_or_failure(
 def test_run_loop_skips_unchanged_snapshot_and_retries_after_failure(tmp_path, monkeypatch):
     source = LocalBronzeStorage("local", tmp_path / "raw")
     dest = LocalBronzeStorage("local", tmp_path / "dest")
-    publisher = LivePublisher(declaration_for("stm"), source)
 
-    base_snapshot = {
-        "version": 1,
-        "city": "stm",
-        "stable_vehicle_ids": None,
-        "feeds": {
-            "vehicle_positions": {
-                "family": "vehicle_positions",
-                "captured_at": NOW.isoformat(),
-                "source_at": NOW.isoformat(),
-                "fresh_for_seconds": 60,
-                "source_lag_seconds": 0,
-                "read_failed": False,
-                "expected_every_seconds": 20,
-                "bytes": 64,
-            }
-        },
-        "vehicle_positions": [],
-        "trip_updates": None,
-        "alerts": None,
-    }
-    updated_snapshot = {
-        **base_snapshot,
-        "feeds": {
-            "vehicle_positions": {
-                **base_snapshot["feeds"]["vehicle_positions"],
-                "captured_at": (NOW + timedelta(seconds=20)).isoformat(),
-            }
-        },
-    }
-    snapshots = iter([base_snapshot, base_snapshot, base_snapshot, updated_snapshot])
-    monkeypatch.setattr(publisher, "poll", lambda _: next(snapshots))
-    monkeypatch.setattr(
-        "transit_ops.live.playback._scheduled_snapshot",
-        lambda snap, *args, **kwargs: {**snap, "schedule": None},
+    base_feed = FeedStatus(
+        family="vehicle_positions",
+        captured_at=NOW.isoformat(),
+        source_at=NOW.isoformat(),
+        fresh_for_seconds=60,
+        source_lag_seconds=0,
+        read_failed=False,
+        expected_every_seconds=20,
+        bytes=64,
     )
+    base_snapshot = LiveSnapshot(
+        city="stm",
+        stable_vehicle_ids=None,
+        feeds={"vehicle_positions": base_feed},
+        vehicle_positions=(),
+        trip_updates=None,
+        alerts=None,
+    )
+    updated_snapshot = replace(
+        base_snapshot,
+        feeds={
+            "vehicle_positions": replace(
+                base_feed, captured_at=(NOW + timedelta(seconds=20)).isoformat()
+            )
+        },
+    )
+    snapshots = iter([base_snapshot, base_snapshot, base_snapshot, updated_snapshot])
 
     writes: list[str] = []
     fail_first = True
-    real_publish = _publish
 
     def tracked_publish(destination, key, body, mime="application/json"):
         nonlocal fail_first
@@ -534,9 +669,7 @@ def test_run_loop_skips_unchanged_snapshot_and_retries_after_failure(tmp_path, m
         if fail_first:
             fail_first = False
             raise OSError("temporary failure")
-        return real_publish(destination, key, body, mime)
-
-    monkeypatch.setattr("transit_ops.live.playback._publish", tracked_publish)
+        return _publish(destination, key, body, mime)
 
     class _Done(Exception):
         pass
@@ -549,7 +682,18 @@ def test_run_loop_skips_unchanged_snapshot_and_retries_after_failure(tmp_path, m
         if sleeps >= 4:
             raise _Done
 
-    monkeypatch.setattr("transit_ops.live.playback.time.sleep", stop_after_four)
+    publisher = LivePublisher(
+        declaration_for("stm"),
+        source,
+        clock=lambda: NOW,
+        sleep=stop_after_four,
+        publish=tracked_publish,
+    )
+    monkeypatch.setattr(publisher, "poll", lambda _: next(snapshots))
+    monkeypatch.setattr(
+        "transit_ops.live.playback._scheduled_snapshot",
+        lambda snap, *args, **kwargs: replace(snap, schedule=None),
+    )
 
     with pytest.raises(_Done):
         publisher.run(dest, "", once=False)

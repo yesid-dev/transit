@@ -411,11 +411,11 @@ it.each(['en', 'fr'] as const)('shares the date across a same-day alert period i
 	const zone = 'America/Toronto';
 	const from = dateAndClock(start, locale, zone);
 	expect(clockRange(start, end, locale, zone)).toBe(
-		from + (locale === 'fr' ? '–23\u00a0h\u00a045' : '–23:45'),
+		from + (locale === 'fr' ? ' à 23\u00a0h\u00a045' : ' to 23:45'),
 	);
 	const nextDay = '2026-11-22T05:15:00Z';
 	expect(clockRange(start, nextDay, locale, zone)).toBe(
-		from + '–' + dateAndClock(nextDay, locale, zone),
+		from + (locale === 'fr' ? ' à ' : ' to ') + dateAndClock(nextDay, locale, zone),
 	);
 	expect(tripsInHours(1, 1, locale)).toBe(
 		locale === 'fr' ? '1 trajet en 1 heure' : '1 trip in 1 hour',
@@ -506,7 +506,8 @@ it.each([
 		);
 		expect(lineNoVehicleSentence('04:48', locale)).toBe(first);
 		expect(lineNoVehicleSentence(null, locale)).toBe(quiet);
-		for (const sentence of [next, bare, first, quiet]) expect(sentence).not.toMatch(/\b0\b|—/u);
+		for (const sentence of [next, bare, first, quiet])
+			expect(sentence).not.toMatch(/\b0\b|\u2014/u);
 	},
 );
 

@@ -1,4 +1,5 @@
 import { defineCopy, type Locale } from '#lib/i18n/copy.ts';
+import { liveMapStatusCopy } from '#lib/live/livePresentation.copy.ts';
 import type { RecordMapLayer } from '#lib/site/mapFrame.ts';
 
 export type RecordLayerKey = Exclude<RecordMapLayer, 'live'>;
@@ -127,7 +128,7 @@ export const copy = defineCopy({
 		nearMeGeoTimeout: 'Location timed out. Try again',
 		nearMeGeoUnavailable: 'Location unavailable',
 		nearMeGeoInsecure: 'Location needs a secure (https) connection',
-		entityBus: 'Vehicle',
+		entityVehicle: 'Vehicle',
 		entityStop: 'Stop',
 		legendTitle: 'Show',
 		legend: {
@@ -165,20 +166,7 @@ export const copy = defineCopy({
 		alertHas: 'With notices',
 		alertFilterUnavailable: 'No notices to filter.',
 		alertHasAria: 'Show markers with notices',
-		latestReport: 'Latest report',
-		liveUnavailable: 'Live vehicle positions unavailable right now. The map and stops still work.',
-		liveNoVehicles: 'No vehicles to show right now.',
-		familyVehicles: 'vehicle positions',
-		familyTrips: 'trip details',
-		familyDepartures: 'departures',
-		familyAlerts: 'notices',
-		selectedFamilyFailure: (family: string, retained: boolean) =>
-			retained
-				? `Live data for ${family} is unavailable. Showing the last successful update.`
-				: `Live data for ${family} is unavailable right now.`,
-		feedNotResponding: (age) => `Live feed not responding. Last update ${age}.`,
-		feedAgeUnknown: 'Data may be out of date.',
-		feedNotRespondingShort: 'not responding',
+		...liveMapStatusCopy.en,
 		motion: {
 			label: 'Position',
 			setting: 'Estimated positions',
@@ -251,7 +239,7 @@ export const copy = defineCopy({
 		nearMeGeoTimeout: 'Délai de localisation dépassé. Réessayez',
 		nearMeGeoUnavailable: 'Localisation indisponible',
 		nearMeGeoInsecure: 'La localisation requiert une connexion sécurisée (https)',
-		entityBus: 'Véhicule',
+		entityVehicle: 'Véhicule',
 		entityStop: 'Arrêt',
 		legendTitle: 'Afficher',
 		legend: {
@@ -288,22 +276,7 @@ export const copy = defineCopy({
 		alertHas: 'Avec avis',
 		alertFilterUnavailable: 'Aucun avis à filtrer.',
 		alertHasAria: 'Afficher les marqueurs avec avis',
-		latestReport: 'Dernier rapport',
-		liveUnavailable:
-			'Positions des véhicules en direct indisponibles pour l’instant. La carte et les arrêts fonctionnent toujours.',
-		liveNoVehicles: 'Aucun véhicule à afficher pour l’instant.',
-		familyVehicles: 'les positions des véhicules',
-		familyTrips: 'les détails des trajets',
-		familyDepartures: 'les départs',
-		familyAlerts: 'les avis',
-		selectedFamilyFailure: (family: string, retained: boolean) =>
-			retained
-				? `Les données en direct pour ${family} sont indisponibles. La dernière mise à jour réussie reste affichée.`
-				: `Les données en direct pour ${family} sont indisponibles pour l’instant.`,
-		feedNotResponding: (age: string) =>
-			`Le flux en direct ne répond pas. Dernière mise à jour ${age}.`,
-		feedAgeUnknown: 'Les données peuvent ne plus être à jour.',
-		feedNotRespondingShort: 'ne répond pas',
+		...liveMapStatusCopy.fr,
 		motion: {
 			label: 'Position',
 			setting: 'Positions estimées',

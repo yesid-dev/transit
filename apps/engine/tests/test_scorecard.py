@@ -15,9 +15,10 @@ import pytest
 from test_engine import FRIDAY, SATURDAY, THURSDAY, Trip, _build_store, http
 from test_historical_measures import _write_table, utc
 
-from transit_engine import measures, scorecard
 from transit_engine.clean_manifest import FEED_POLLS, PREDICTION_SAMPLES, VEHICLE_POSITIONS
 from transit_engine.measures import Question, answer_csv, ask, methods
+from transit_engine.measures import window as measure_window
+from transit_engine.measures.families import scorecard
 from transit_engine.partials import PartialResults
 from transit_engine.server import Engine
 from transit_engine.store import Store
@@ -378,7 +379,7 @@ def test_scorecard_matches_plain_python(
     sample: tuple[Store, list[Poll], dict[date, list[Vehicle]], list[int]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(measures, "DAYS_PER_QUERY_BATCH", 1)
+    monkeypatch.setattr(measure_window, "DAYS_PER_QUERY_BATCH", 1)
     monkeypatch.setattr(scorecard, "POLL_BATCH_SECONDS", 30)
     store, polls, vehicles, errors = sample
     answer = ask(store, Question(FAMILY, CITY, THURSDAY, SATURDAY))
@@ -613,3 +614,23 @@ def test_scorecard_cuts_missing_tables_and_csv(
         )
         assert status == 400
         assert b"supports only day_type" in body
+
+
+def test_scorecard_shares_day_probing_and_unifies_state_priority(
+    sample: tuple[Store, list[Poll], dict[date, list[Vehicle]], list[int]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert scorecard._state({"a": "not_tracked", "b": "not_published"}) == "not_published"
+    store = sample[0]
+    probed: list[str] = []
+    original = Store.probe_directory
+
+    def counted(
+        self: Store, conn: duckdb.DuckDBPyConnection | None, directory: str
+    ) -> tuple[bytes | None, set[str] | None]:
+        probed.append(directory)
+        return original(self, conn, directory)
+
+    monkeypatch.setattr(Store, "probe_directory", counted)
+    ask(store, Question(FAMILY, CITY, THURSDAY, SATURDAY))
+    assert len(probed) == len(set(probed))

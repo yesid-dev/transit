@@ -1,4 +1,4 @@
-"""Schedule-anchored families: service offered, clear run and accessibility."""
+"""Schedule-anchored families: service offered and accessibility."""
 
 from __future__ import annotations
 
@@ -10,18 +10,9 @@ from typing import Any
 
 import duckdb
 
-from transit_engine.clean_manifest import (
-    FEED_POLLS,
-    SCHEDULED_STOP_TIMES,
-    SEGMENT_RUNS,
-    SEGMENT_RUNS_VERSION,
-    TRIP_DAYS,
-)
-from transit_engine.corridors import MIN_SEGMENT_RUNS, SEGMENT_RUNS_SQL
+from transit_engine.clean_manifest import SCHEDULED_STOP_TIMES, TRIP_DAYS
 from transit_engine.measures.model import (
     ACCESSIBILITY_ID,
-    CLEAR_RUN_ID,
-    CLEAR_RUN_TIME_LOST,
     SERVICE_OFFERED_ID,
     Batch,
     EntityKey,
@@ -41,8 +32,12 @@ from transit_engine.measures.window import (
 )
 from transit_engine.schedule import MIN_TRIPS_PER_HOUR, PERIODS, period_sql, periods_text
 from transit_engine.series import DAY_TYPES as _DAY_TYPES
-from transit_engine.series import HOUR_GROUPS, day_type_sql, local_hour_sql
-from transit_engine.series import LOCAL_HOUR as _LOCAL_HOUR
+from transit_engine.series import (
+    HOUR_GROUPS,
+    day_type_sql,
+    local_hour_sql,
+    local_offset_periods,
+)
 
 OFFERED_COLUMNS = {
     "scheduled_trips": Text("Scheduled trips", "Trajets prévus"),
@@ -98,16 +93,17 @@ def offered_rows(
     count = "count(*)"
     hourly = question.group in HOUR_GROUPS
     hour_column = ", local_hour" if hourly else ""
+    filter_params: list[object] = []
     if hourly:
         period_hours = "1"
     elif question.hour is not None:
         count += " FILTER (local_hour = ?)"
-        parameters.append(question.hour)
+        filter_params.append(question.hour)
         period_hours = "1"
     elif (hours := question.hour_range()) is not None:
         clause, bounds = hour_range_sql("local_hour", hours)
         count += f" FILTER ({clause})"
-        parameters.extend(bounds)
+        filter_params.extend(bounds)
         period_hours = (
             "CASE period "
             + " ".join(
@@ -117,21 +113,59 @@ def offered_rows(
             )
             + " END"
         )
+    first_stop_hour = local_hour_sql(conn, "first_stop", question.start, question.end)
     entity = entity_sql(None, question.group, "local_hour")
+    scope_params: list[object] = [
+        paths[family.tables[0]],
+        question.city,
+        version,
+        question.start,
+        question.end,
+    ]
+    if question.departure is not None:
+        # Departure cuts require the trip's first stop across all stops before stop_id filtering.
+        trip_filters: list[str] = []
+        trip_params: list[object] = []
+        if question.line is not None:
+            trip_filters.append("AND route_id = ?")
+            trip_params.append(question.line)
+        if question.direction is not None:
+            trip_filters.append("AND direction_id = ?")
+            trip_params.append(question.direction)
+        timetable_sql = f"""
+            timetable AS (
+                SELECT service_date, route_id, direction_id, stop_id, trip_id,
+                    coalesce(scheduled_departure_utc, scheduled_arrival_utc) AS stop_time,
+                    min(stop_time) OVER (PARTITION BY service_date, trip_id) AS scheduled_start_utc
+                FROM read_parquet(?, hive_partitioning = false)
+                WHERE provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?
+                    AND route_id IS NOT NULL {" ".join(trip_filters)}
+            ), trip_starts AS (
+                SELECT service_date, route_id, direction_id, min(stop_time) AS first_stop
+                FROM timetable WHERE stop_time IS NOT NULL AND {cut}
+                GROUP BY service_date, route_id, direction_id, trip_id
+            )
+        """
+        query_params = [*scope_params, *trip_params, *parameters, *filter_params]
+    else:
+        timetable_sql = f"""
+            trip_starts AS (
+                SELECT service_date, route_id, direction_id,
+                    min(coalesce(scheduled_departure_utc, scheduled_arrival_utc)) AS first_stop
+                FROM read_parquet(?, hive_partitioning = false)
+                WHERE provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?
+                    AND route_id IS NOT NULL
+                    AND coalesce(scheduled_departure_utc, scheduled_arrival_utc) IS NOT NULL
+                    AND {cut}
+                GROUP BY service_date, route_id, direction_id, trip_id
+            )
+        """
+        query_params = [*scope_params, *parameters, *filter_params]
     rows = conn.execute(
         f"""
-        WITH timetable AS (
-            SELECT service_date, route_id, direction_id, stop_id, trip_id,
-                coalesce(scheduled_departure_utc, scheduled_arrival_utc) AS stop_time,
-                min(stop_time) OVER (PARTITION BY service_date, trip_id) AS scheduled_start_utc
-            FROM read_parquet(?, hive_partitioning = false)
-            WHERE provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?
-                AND route_id IS NOT NULL
-        ), departures AS (
-            SELECT service_date, route_id, direction_id,
-                {_LOCAL_HOUR.format("min(stop_time)")} AS local_hour
-            FROM timetable WHERE stop_time IS NOT NULL AND {cut}
-            GROUP BY service_date, route_id, direction_id, trip_id
+        WITH {timetable_sql}, departures AS (
+            SELECT service_date, route_id, direction_id, {first_stop_hour} AS local_hour
+            FROM trip_starts
         ), daily AS (
             SELECT service_date, route_id, direction_id, {bucket} AS period, {count} AS trips
                 {hour_column}
@@ -143,14 +177,7 @@ def offered_rows(
             list(DISTINCT service_date::VARCHAR)
         FROM daily GROUP BY entity, route_id, direction_id, day_type, period
         """,
-        [
-            paths[family.tables[0]],
-            question.city,
-            version,
-            question.start,
-            question.end,
-            *parameters,
-        ],
+        query_params,
     ).fetchall()
     results: dict[EntityKey, Batch] = {}
     for entity_key, *values in rows:
@@ -166,15 +193,18 @@ def offered_units(offered: Iterable[OfferedCounts]) -> set[tuple[str, str, int |
 
 
 def offered_answer(
+    _family: Family,
     selected: tuple[Measure, ...],
-    offered: list[OfferedCounts],
-    included: list[str],
-    missing_days: bool,
-    hour: int | None,
+    totals: Batch,
+    window: ReadWindow,
     *,
+    hour: int | None = None,
     hour_range: tuple[int, int] | None = None,
     schedule_units: set[tuple[str, str, int | None]] | None = None,
 ) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]:
+    offered = totals.offered
+    included = window.included
+    missing_days = window.no_days_measured
     if schedule_units is None:
         schedule_units = offered_units(offered)
     units = len({(route, direction) for _, route, direction in schedule_units})
@@ -259,20 +289,6 @@ def offered_answer(
     )
 
 
-def _evaluate_offered(
-    _family: Family,
-    selected: tuple[Measure, ...],
-    totals: Batch,
-    window: ReadWindow,
-    hour: int | None,
-    hour_range: tuple[int, int] | None,
-) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]:
-    return offered_answer(
-        selected, totals.offered, window.included, window.no_days_measured, hour,
-        hour_range=hour_range,
-    )
-
-
 SERVICE_OFFERED = Family(
     id=SERVICE_OFFERED_ID,
     label=Text("Service offered", "Service offert"),
@@ -344,110 +360,9 @@ SERVICE_OFFERED = Family(
         ),
     ),
     query=offered_rows,
-    evaluator=_evaluate_offered,
+    evaluator=offered_answer,
     columns=OFFERED_COLUMNS,
     evidence_columns=OFFERED_EVIDENCE,
-)
-
-
-def clear_run_rows(
-    conn: duckdb.DuckDBPyConnection,
-    family: Family,
-    paths: dict[str, list[str]],
-    question: Question,
-    version: str,
-    group: EntityKind | None,
-) -> dict[EntityKey, Batch]:
-    hour = local_hour_sql(conn, "scheduled_departure_at", question.start, question.end)
-    cut, parameters = cuts(question, hour)
-    window = [question.city, version, question.start, question.end]
-    if question.route_type is not None:
-        cut += """ AND (service_date, trip_id) IN (
-            SELECT service_date, trip_id FROM read_parquet(?, hive_partitioning = false)
-            WHERE provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?
-                AND route_type = ?
-        )"""
-        parameters.extend((paths[TRIP_DAYS], *window, question.route_type))
-    runs = SEGMENT_RUNS_SQL.format(
-        cut=f"route_id IS NOT NULL AND ({cut})", trip_identity="trip_id,"
-    )
-    rows = conn.execute(
-        f"""
-        WITH {runs}, timed_runs AS (
-            SELECT *, exclusion IS NULL AND observed_seconds > 0 AS timed FROM runs
-        )
-        SELECT row(route_id, direction_id, from_stop, to_stop),
-            histogram(observed_seconds) FILTER (timed),
-            count(*) AS scheduled_runs,
-            count(*) FILTER (timed) AS observed_runs,
-            count(DISTINCT (service_date, trip_id)) FILTER (timed) AS trips_counted,
-            coalesce(sum(observed_seconds) FILTER (timed), 0) AS observed_seconds,
-            count(*) FILTER (exclusion = 'route_without_live_data') AS without_live,
-            count(*) FILTER (exclusion = 'cancelled') AS cancelled,
-            count(*) FILTER (exclusion = 'capture_gap') AS capture_gap
-        FROM timed_runs GROUP BY route_id, direction_id, from_stop, to_stop
-        """,
-        [paths[FEED_POLLS], *window, paths[SEGMENT_RUNS], *window, *parameters],
-    ).fetchall()
-    names = (
-        "scheduled_runs", "observed_runs", "trips_counted", "observed_seconds",
-        "route_without_live_data", "cancelled", "capture_gap",
-    )
-    return {
-        tuple(key): Batch(
-            counts=Counter(dict(zip(names, counts, strict=True))),
-            histogram=Counter(histogram or {}),
-        )
-        for key, histogram, *counts in rows
-    }
-
-
-CLEAR_RUN = Family(
-    id=CLEAR_RUN_ID,
-    label=Text("Clear run", "Parcours fluide"),
-    method_version="clear-run-v1",
-    since="2026-11-27",
-    tables=(SEGMENT_RUNS, FEED_POLLS),
-    minimum_cleaning_version=SEGMENT_RUNS_VERSION,
-    minimum_sample=MIN_SEGMENT_RUNS,
-    coverage=(0.25, 0.50),
-    query=clear_run_rows,
-    counts=Text(
-        "Sorts eligible stop-to-stop times for the same line and direction. The clear run "
-        "is the observed time at the fastest tenth's boundary. Time lost is the exact median "
-        "minus that time. At least 20 runs are needed. By default, the scheduled departure "
-        "at the first stop must fall from 06:00 up to midnight in the local time zone.",
-        "Classe les durées admissibles entre deux arrêts pour la même ligne et la même direction. "
-        "Le parcours fluide est la durée observée à la limite du dixième le plus rapide. "
-        "Le temps perdu est la médiane exacte moins cette durée. Il faut au moins 20 parcours. "
-        "Par défaut, le départ prévu au premier arrêt doit tomber de 6 h à minuit, heure locale.",
-    ),
-    exclusions=Text(
-        "Uses consecutive stop observations with comparable timing sources and continuous "
-        "feed coverage. Runs with missing readings, equal timestamps or implausible times "
-        "are left out.",
-        "Utilise les signalements à deux arrêts consécutifs, de source comparable, avec une "
-        "collecte continue. Les parcours aux relevés manquants, aux heures identiques ou aux "
-        "durées invraisemblables sont exclus.",
-    ),
-    limits=Text(
-        "A run can include time spent stopped at one end. The result locates extra time "
-        "on the stretch. It cannot identify the cause, and a slowdown shared by all trips "
-        "is already part of the reference.",
-        "Un parcours peut inclure le temps passé à l’un des deux arrêts. Le résultat situe "
-        "le temps supplémentaire sur le tronçon. Il ne précise pas la cause, et un "
-        "ralentissement commun à tous les trajets fait déjà partie de la référence.",
-    ),
-    measures=(Measure(
-        CLEAR_RUN_TIME_LOST,
-        "seconds",
-        Text(
-            "Extra time on a typical trip compared with the fastest tenth of observed runs.",
-            "Temps supplémentaire d’un trajet typique par rapport au dixième le plus rapide "
-            "des parcours observés.",
-        ),
-        ranking_kinds=(),
-    ),),
 )
 
 
@@ -461,7 +376,19 @@ def accessibility_rows(
 ) -> dict[EntityKey, Batch]:
     counts: Counter[str] = Counter()
     window = [question.city, version, question.start, question.end]
+    periods = (
+        local_offset_periods(conn, question.start, question.end)
+        if question.has_time_cut
+        else ()
+    )
     if TRIP_DAYS in paths:
+        trip_hour = (
+            local_hour_sql(
+                conn, "t.scheduled_start_utc", question.start, question.end, periods=periods
+            )
+            if question.has_time_cut
+            else ""
+        )
         filters: list[str] = []
         parameters: list[object] = []
         for name, value in question.cuts().items():
@@ -472,7 +399,7 @@ def accessibility_rows(
                 filters.append("t.direction_id = ?")
                 parameters.append(value)
             elif name == "hour":
-                filters.append(f"({_LOCAL_HOUR.format('t.scheduled_start_utc')}) = ?")
+                filters.append(f"({trip_hour}) = ?")
                 parameters.append(value)
             elif name == "stop":
                 filters.append(
@@ -483,7 +410,7 @@ def accessibility_rows(
                 )
                 parameters.extend([paths[SCHEDULED_STOP_TIMES], value])
         if (hours := question.hour_range()) is not None:
-            clause, bounds = hour_range_sql(_LOCAL_HOUR.format("t.scheduled_start_utc"), hours)
+            clause, bounds = hour_range_sql(trip_hour, hours)
             filters.append(clause)
             parameters.extend(bounds)
         trips = conn.execute(
@@ -510,8 +437,18 @@ def accessibility_rows(
         )
     result = Batch(counts=counts)
     if SCHEDULED_STOP_TIMES in paths:
-        hour = _LOCAL_HOUR.format("coalesce(s.scheduled_departure_utc, s.scheduled_arrival_utc)")
-        cut, parameters = cuts(question, hour)
+        stop_hour = (
+            local_hour_sql(
+                conn,
+                "coalesce(s.scheduled_departure_utc, s.scheduled_arrival_utc)",
+                question.start,
+                question.end,
+                periods=periods,
+            )
+            if question.has_time_cut
+            else None
+        )
+        cut, parameters = cuts(question, stop_hour)
         rows = conn.execute(
             f"""
             SELECT s.stop_id, max(s.service_date),
@@ -528,7 +465,13 @@ def accessibility_rows(
 
 
 def accessibility_answer(
-    selected: tuple[Measure, ...], totals: Batch, window: ReadWindow
+    _family: Family,
+    selected: tuple[Measure, ...],
+    totals: Batch,
+    window: ReadWindow,
+    *,
+    hour: int | None = None,
+    hour_range: tuple[int, int] | None = None,
 ) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]:
     stops = Counter(value for _, value in totals.stop_accessibility.values())
     counts = totals.counts.copy()
@@ -574,17 +517,6 @@ def accessibility_answer(
     return state, values, evidence, samples
 
 
-def _evaluate_accessibility(
-    _family: Family,
-    selected: tuple[Measure, ...],
-    totals: Batch,
-    window: ReadWindow,
-    _hour: int | None,
-    _hour_range: tuple[int, int] | None,
-) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]:
-    return accessibility_answer(selected, totals, window)
-
-
 ACCESSIBILITY = Family(
     id=ACCESSIBILITY_ID,
     label=Text("Accessibility", "Accessibilité"),
@@ -592,7 +524,7 @@ ACCESSIBILITY = Family(
     since="2026-11-22",
     tables=(TRIP_DAYS, SCHEDULED_STOP_TIMES),
     query=accessibility_rows,
-    evaluator=_evaluate_accessibility,
+    evaluator=accessibility_answer,
     minimum_sample=1,
     minimum_cleaning_version=8,
     columns=ACCESSIBILITY_COUNTS,

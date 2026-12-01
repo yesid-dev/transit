@@ -54,7 +54,7 @@ describe('toVehicleFeatures entity filtering', () => {
 			['default', EMPTY_FILTER, '', 1, 'veh-s-on_time'],
 			[
 				'entity-only',
-				{ ...EMPTY_FILTER, entities: ['bus'] } as FilterState,
+				{ ...EMPTY_FILTER, entities: ['vehicle'] } as FilterState,
 				'',
 				1,
 				'veh-s-on_time',
@@ -231,8 +231,8 @@ describe('toVehicleFeatures entity filtering', () => {
 		]);
 	});
 
-	it('keeps all buses (heading or not) when the bus marker is selected', () => {
-		const filter = { ...EMPTY_FILTER, entities: ['bus'] } as unknown as FilterState;
+	it('keeps all vehicles (heading or not) when the vehicle marker is selected', () => {
+		const filter = { ...EMPTY_FILTER, entities: ['vehicle'] } as unknown as FilterState;
 		const features = toVehicleFeatures(vehicles, filter).features;
 
 		expect(features.map((f) => [f.properties.id, f.properties.matched])).toEqual([
@@ -251,7 +251,7 @@ describe('toVehicleFeatures entity filtering', () => {
 		},
 	);
 
-	it('keeps only buses with alerts when the bus alert filter is selected', () => {
+	it('keeps only vehicles with alerts when the vehicle alert filter is selected', () => {
 		const filter = { ...EMPTY_FILTER, alerts: ['has_alert'] } as unknown as FilterState;
 		const features = toVehicleFeatures(vehicles, filter, new Set(['directional'])).features;
 
@@ -265,7 +265,7 @@ describe('toVehicleFeatures entity filtering', () => {
 		const filter = {
 			...EMPTY_FILTER,
 			alerts: ['has_alert'],
-			entities: ['bus'],
+			entities: ['vehicle'],
 		} as unknown as FilterState;
 		const features = toVehicleFeatures(vehicles, filter, new Set(['directional'])).features;
 

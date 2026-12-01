@@ -10,7 +10,7 @@ import {
 } from '../vehicleMotion';
 import type { VehicleFC, VehicleFeature } from '../vehicleLayer';
 import { type Coord } from '../polyline';
-import { BLEND_MS } from './constants';
+import { BLEND_MS } from './projector';
 import { STALE_CUTOFF_S } from '../vehicleProjection';
 
 const RAF_HZ = 60;

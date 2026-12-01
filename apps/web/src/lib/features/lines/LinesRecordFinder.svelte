@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { FilterSummary, filterCountText } from '@yesid/ui/brand';
 	import { StateNotice } from '@yesid/ui/feedback';
 	import { Skeleton } from '@yesid/ui/skeleton';
@@ -12,7 +12,6 @@
 	import {
 		countLabels as countTemplates,
 		countedUnit,
-		citeDates,
 		dateRange,
 		lateShare,
 		agencyName,
@@ -20,6 +19,7 @@
 		methodEvidence,
 		citationSource,
 		pageCitation,
+		recordCitation,
 		recordPercent,
 		recordRatio,
 		recordStamp,
@@ -45,6 +45,7 @@
 	import ListingSort from '../listing/ListingSort.svelte';
 	import StateMark from '../record/StateMark.svelte';
 	import { finderCsv, finderRecordUrl, type FinderResult } from '../record/finderText.ts';
+	import { captureCardScrollAnchor } from '../record/settledRecord.svelte.ts';
 	import { recordState, recordStateFor } from '../record/recordStates.ts';
 	import {
 		belowRankingFloor,
@@ -175,19 +176,12 @@
 			timingPending = true;
 			void timing.then(async (answer) => {
 				if (!current) return;
-				const before = performanceCard?.getBoundingClientRect();
+				const restoreScroll = captureCardScrollAnchor(performanceCard);
 				punctuality = answer;
 				settledPeriod = period;
 				delivery = nextDelivery;
 				timingPending = false;
-				await tick();
-				if (current && before && before.top < 0 && before.bottom > 120 && performanceCard) {
-					const after = performanceCard.getBoundingClientRect();
-					// A shorter list can lose the row that was being read. Keep its card in view.
-					const top = after.height > 120 - before.top ? before.top : 120;
-					const delta = after.top - top;
-					if (Math.abs(delta) > 1) window.scrollBy(0, delta);
-				}
+				if (current) await restoreScroll();
 			});
 		}
 		if (!isSettled(trips))
@@ -255,23 +249,6 @@
 	const appliedQuery = $derived(lineQuery(url.searchParams));
 	let query = $state(untrack(() => appliedQuery));
 	let typing = $state(false);
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	$effect(() => {
-		const applied = appliedQuery;
-		if (!untrack(() => typing) && untrack(() => query.trim()) !== applied) query = applied;
-	});
-	$effect(() => () => clearTimeout(timer));
-	function applyQuery(value: string, replace: boolean) {
-		clearTimeout(timer);
-		typing = false;
-		setQuery(value, replace);
-	}
-	function queueQuery(value: string) {
-		query = value;
-		typing = true;
-		clearTimeout(timer);
-		timer = setTimeout(() => applyQuery(value, true), 250);
-	}
 	const matching = (row: Row) =>
 		lineMatches({ number: row.plate?.code ?? row.number, label: row.label }, appliedQuery);
 	const measuredShown = $derived(measured.filter(matching));
@@ -523,11 +500,23 @@
 {#snippet figures()}
 	{#if timingEvidence}<CiteBlock
 			{locale}
-			text={`Transit. ${title}. ${csvTiming}. ${citeDates(shownPeriod, locale)}. ${methodEvidence(timingEvidence, locale)}`}
+			text={recordCitation({
+				subject: title,
+				section: csvTiming,
+				period: shownPeriod,
+				details: [methodEvidence(timingEvidence, locale)],
+				locale,
+			})}
 		/>{/if}
 	{#if deliveryEvidence}<CiteBlock
 			{locale}
-			text={`Transit. ${title}. ${csvTrips}. ${citeDates(shownPeriod, locale)}. ${methodEvidence(deliveryEvidence, locale)}`}
+			text={recordCitation({
+				subject: title,
+				section: csvTrips,
+				period: shownPeriod,
+				details: [methodEvidence(deliveryEvidence, locale)],
+				locale,
+			})}
 		/>{/if}
 {/snippet}
 
@@ -716,7 +705,7 @@
 				clearLabel={t('Clear filters', 'Effacer les filtres')}
 				onClear={() => {
 					query = '';
-					applyQuery('', false);
+					setQuery('', false);
 				}}
 			/>
 			{#if singleMatchList}
@@ -997,15 +986,16 @@
 	search={all.length
 		? {
 				url,
-				value: query,
+				appliedValue: appliedQuery,
 				label: t('Line number or name', 'Numéro ou nom de ligne'),
 				placeholder: t('Line number or name', 'Numéro ou nom'),
 				hint: t('The lists narrow as you type.', 'Les listes se précisent pendant la saisie.'),
 				testId: 'lines-filter-input',
-				onInput: queueQuery,
-				onSubmit: () => applyQuery(query, false),
+				onApply: setQuery,
 			}
 		: undefined}
+	bind:searchValue={query}
+	bind:searchPending={typing}
 	resultCountText={appliedQuery && !typing ? filterCountText(matchCount, countLabels, locale) : ''}
 	{summary}
 	sort={sortControl}

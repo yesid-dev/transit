@@ -95,6 +95,13 @@ def test_search_reads_latest_edition_for_a_declared_public_city(
     assert status == 200
     assert json.loads(body) == {"schedule": {"date": str(latest), "paths": paths}}
 
+    def fail_connect(self: Store) -> None:
+        raise AssertionError("local schedule_index and untracked search should not open DuckDB")
+
+    monkeypatch.setattr(Store, "connect", fail_connect)
+    assert search.schedule_index(store, "demo", latest) is not None
+    assert search.search_index(store, "demo")["vehicle_state"] == "not_tracked"
+
 
 def test_search_keeps_only_stable_ids_with_in_service_evidence_in_the_window(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

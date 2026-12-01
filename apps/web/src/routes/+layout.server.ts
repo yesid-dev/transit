@@ -5,31 +5,24 @@ import { DEFAULT_LOCALE, type Locale } from '#lib/i18n/index.ts';
 import { bootProvider } from '#lib/live/boot.ts';
 import { captureContext } from '#lib/live/captureContext.ts';
 import { getRecordDataHealth } from '#lib/server/engine.ts';
-import { frameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
-import { lineFrameView } from '#lib/site/lineFrame.ts';
-import { stopFrameView } from '#lib/site/stopFrame.ts';
-import { networkRecordView } from '#lib/site/networkFrame.ts';
+import {
+	frameClock,
+	lineFrameView,
+	networkRecordView,
+	parseAnswerFrameState,
+	stopFrameView,
+} from '#lib/site/frameState.ts';
+import {
+	routeNeedsRecordSourceDate,
+	routeNeedsSchedule,
+	routeUsesLiveSnapshots,
+} from '#lib/site/routes.ts';
 import { departureFromKey } from '#lib/features/record/departureIdentity.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import { readTimetable } from '#lib/server/timetable.ts';
 import { linePatterns } from '#lib/site/linePatterns.ts';
 
 const localRoute = '/[[lang=locale]]';
-
-function usesLiveSnapshots(route: string | null, url: URL): boolean {
-	switch (route) {
-		case localRoute + '/map':
-			return true;
-
-		case localRoute:
-		case localRoute + '/vehicles':
-		case localRoute + '/vehicle/[id]':
-		case localRoute + '/departure/[key]':
-			return url.searchParams.get('frameMode') === 'live';
-		default:
-			return false;
-	}
-}
 
 function scheduleForPage(
 	schedule: ScheduleEdition,
@@ -151,10 +144,8 @@ export const load: LayoutServerLoad = async (event) => {
 	const lang = (params.lang as Locale | undefined) ?? locals.locale ?? DEFAULT_LOCALE;
 
 	const route = event.route.id;
-	const needsSchedule = !['/search', '/download', '/trip/[id]'].some(
-		(path) => route === localRoute + path,
-	);
-	const loadSnapshots = usesLiveSnapshots(route, event.url);
+	const needsSchedule = routeNeedsSchedule(route);
+	const loadSnapshots = routeUsesLiveSnapshots(route, event.url);
 	const visitorIp = event.request.headers.get('cf-connecting-ip');
 	const timetable = readTimetable({
 		url: event.url,
@@ -171,7 +162,8 @@ export const load: LayoutServerLoad = async (event) => {
 	);
 	if (selection.redirectHref) redirect(307, selection.redirectHref);
 	if (selection.discoveryError) event.setHeaders({ 'cache-control': 'no-store' });
-	const schedule = selection.provider ? await timetable.loadEdition(selection.providerId) : null;
+	const schedule =
+		needsSchedule && selection.provider ? await timetable.loadEdition(selection.providerId) : null;
 	// Overview combines schedule totals with a small set of ranked stop names.
 	// Keep the untrimmed schedule on the server for its page loader.
 	if (route === localRoute && !loadSnapshots) locals.overviewSchedule = schedule;
@@ -182,10 +174,13 @@ export const load: LayoutServerLoad = async (event) => {
 	const provider = selection.provider;
 	const lines = schedule ? patternLines(route, params, event.url, schedule) : null;
 	const patterns = schedule && lines ? linePatterns(schedule, lines) : undefined;
-	const period =
-		!loadSnapshots && needsSchedule && provider?.download_licence?.source_date_required
-			? parseAnswerFrameState(event.url.searchParams, frameClock(provider)).period
+	const sourceFrame =
+		!loadSnapshots &&
+		routeNeedsRecordSourceDate(route) &&
+		provider?.download_licence?.source_date_required
+			? parseAnswerFrameState(event.url.searchParams, frameClock(provider))
 			: null;
+	const period = sourceFrame?.mode === 'record' ? sourceFrame.period : null;
 	const recordSourceDate = period
 		? getRecordDataHealth({ ...period, city: selection.providerId, visitorIp }).then((result) =>
 				result.kind === 'answer'

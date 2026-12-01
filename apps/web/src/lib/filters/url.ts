@@ -7,8 +7,6 @@ import {
 	normalizeEntities,
 	normalizeAlerts,
 	normalizeWindow,
-	normalizeWorstN,
-	normalizeAlertAffects,
 	normalizeSeverity,
 	isGrain,
 	isIsoDate,
@@ -29,8 +27,6 @@ const KEY_ORDER = [
 	'from',
 	'to',
 	'date',
-	'n',
-	'affects',
 	'severity',
 ] as const;
 
@@ -107,12 +103,6 @@ export function fromSearchParams(sp: URLSearchParams): FilterState {
 	const date = sp.get('date');
 	if (isIsoDate(date)) state.date = date;
 
-	const worstN = normalizeWorstN(sp.get('n'));
-	if (worstN) state.worstN = worstN;
-
-	const alertAffects = normalizeAlertAffects(sp.get('affects'));
-	if (alertAffects) state.alertAffects = alertAffects;
-
 	const alertSeverity = normalizeSeverity(sp.get('severity'));
 	if (alertSeverity) state.alertSeverity = alertSeverity;
 
@@ -175,14 +165,6 @@ export function toSearchParams(s: FilterState): URLSearchParams {
 			}
 			case 'date': {
 				if (s.date !== undefined) sp.set('date', s.date);
-				break;
-			}
-			case 'n': {
-				if (s.worstN !== undefined) sp.set('n', s.worstN);
-				break;
-			}
-			case 'affects': {
-				if (s.alertAffects !== undefined) sp.set('affects', s.alertAffects);
 				break;
 			}
 			case 'severity': {

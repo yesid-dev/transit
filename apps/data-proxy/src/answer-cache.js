@@ -15,6 +15,10 @@ export function createRefreshState() {
   };
 }
 
+export function defaultEdgeCache() {
+  return globalThis.caches?.default ?? null;
+}
+
 export async function cacheMatch(cache, key) {
   try {
     return await cache?.match(key);
@@ -23,12 +27,33 @@ export async function cacheMatch(cache, key) {
   }
 }
 
-async function rememberAtEdge(cache, key, ttl, body, contentType, headers = {}) {
+export async function cachePut(cache, key, body, { ttl, contentType, headers = {} }) {
   if (!cache || !key) return;
-  const answer = new Response(body, {
-    headers: { "cache-control": `public, max-age=${ttl}`, "content-type": contentType, ...headers },
-  });
-  await cache.put(key, answer);
+  const responseHeaders = {
+    "cache-control": `public, max-age=${ttl}`,
+    ...(contentType !== undefined && { "content-type": contentType }),
+    ...headers,
+  };
+  await cache.put(key, new Response(body, { headers: responseHeaders }));
+}
+
+export function scheduleCachePut(cache, key, body, {
+  ttl,
+  contentType,
+  headers = {},
+  waitUntil = null,
+  label = "Transit cache write failed",
+}) {
+  if (!cache || !key) return;
+  const write = cachePut(cache, key, body, { ttl, contentType, headers })
+    .catch(() => console.warn(label));
+  if (waitUntil) waitUntil(write);
+}
+
+export async function cacheDelete(cache, key) {
+  try {
+    await cache?.delete?.(key);
+  } catch {}
 }
 
 /**
@@ -72,11 +97,13 @@ export function createAnswerCache({
   }
 
   function writeEdge(key, ttl, body, contentType, headers, label) {
-    if (!edgeCache || !key) return;
-    schedule(
-      rememberAtEdge(edgeCache, key, ttl, body, contentType, headers)
-        .catch(() => console.warn(label)),
-    );
+    scheduleCachePut(edgeCache, key, body, {
+      ttl,
+      contentType,
+      headers,
+      waitUntil: schedule,
+      label,
+    });
   }
 
   function writeKv(key, value, options, label) {
@@ -112,15 +139,15 @@ export function createAnswerCache({
   }
 
   async function readShared(r2Key, edgeKey, edgeClosedTtl, kvTtl) {
-    if (!r2Store || !r2Key) return null;
+    if (!r2Store || !r2Key) return { state: "disabled" };
     try {
       const object = await r2Store.get(r2Key);
-      if (!object) return null;
+      if (!object) return { state: "miss" };
       const contentType = object.httpMetadata?.contentType;
       const remaining = Math.ceil((object.uploaded.getTime() + kvTtl * 1000 - now()) / 1000);
       if (!contentType || remaining <= 0) {
         await object.body?.cancel?.();
-        return null;
+        return { state: "miss" };
       }
       let clientBody = object.body;
       if (edgeCache && edgeKey) {
@@ -136,17 +163,20 @@ export function createAnswerCache({
         );
       }
       return {
-        ok: true,
-        body: clientBody,
-        contentType,
-        cached: true,
-        stale: false,
-        lastGood: false,
-        source: "r2",
+        state: "hit",
+        result: {
+          ok: true,
+          body: clientBody,
+          contentType,
+          cached: true,
+          stale: false,
+          lastGood: false,
+          source: "r2",
+        },
       };
     } catch {
       console.warn("Shared transit answer read failed");
-      return null;
+      return { state: "error" };
     }
   }
 
@@ -174,23 +204,35 @@ export function createAnswerCache({
     return { ok: false, response: fallbackResponse() };
   }
 
-  async function readOrRefreshSwr(spec) {
-    const {
-      edgeKey = null,
-      kvKey = null,
-      contentType = "application/json",
-      freshMs,
-      tag = null,
-      forceRefresh = false,
-      backfillEdgeOnStale = false,
-      textBody = false,
-      edgeTtl = LAST_GOOD_TTL,
-      kvTtl = LAST_GOOD_TTL,
-      edgeWriteLabel = "Transit cache write failed",
-      kvWriteLabel = "Last-good transit write failed",
-      fetch: fetchFresh,
-    } = spec;
+  async function readCachedSwr({ edgeKey = null, kvKey = null }) {
+    const cached = edgeKey && await cacheMatch(edgeCache, edgeKey);
+    if (cached) {
+      const freshUntil = Number(cached.headers.get(FRESH_UNTIL_HEADER));
+      return { raw: await cached.text(), stale: !(freshUntil > now()), source: "edge" };
+    }
+    const saved = await safeKvGet(kvKey);
+    if (saved?.value != null) {
+      const freshUntil = saved.metadata?.freshUntil;
+      return { raw: saved.value, stale: !(freshUntil > now()), source: "kv" };
+    }
+    return null;
+  }
 
+  async function readSwr({
+    edgeKey = null,
+    kvKey = null,
+    contentType = "application/json",
+    freshMs,
+    tag = null,
+    forceRefresh = false,
+    backfillEdgeOnStale = false,
+    textBody = false,
+    edgeTtl = LAST_GOOD_TTL,
+    kvTtl = LAST_GOOD_TTL,
+    edgeWriteLabel = "Transit cache write failed",
+    kvWriteLabel = "Last-good transit write failed",
+    fetch: fetchFresh,
+  }) {
     const edgeHeaders = (freshUntil, storedTag) => ({
       [FRESH_UNTIL_HEADER]: String(freshUntil),
       ...(storedTag != null && { [INDEX_REVISION_HEADER]: storedTag }),
@@ -276,20 +318,18 @@ export function createAnswerCache({
     return refill();
   }
 
-  async function readOrRefreshVersioned(spec) {
-    const {
-      edgeKey = null,
-      kvKey = null,
-      r2Key = null,
-      reusable = false,
-      edgeClosedTtl = CLOSED_TTL,
-      edgeOpenTtl = OPEN_TTL,
-      kvTtl = LAST_GOOD_TTL,
-      awaitSharedWrite = false,
-      fallbackResponse,
-      fetch: fetchFresh,
-    } = spec;
-
+  async function readVersioned({
+    edgeKey = null,
+    kvKey = null,
+    r2Key = null,
+    reusable = false,
+    edgeClosedTtl = CLOSED_TTL,
+    edgeOpenTtl = OPEN_TTL,
+    kvTtl = LAST_GOOD_TTL,
+    awaitSharedWrite = false,
+    fallbackResponse,
+    fetch: fetchFresh,
+  }) {
     const cached = edgeKey && await cacheMatch(edgeCache, edgeKey);
     if (cached) {
       return {
@@ -305,20 +345,22 @@ export function createAnswerCache({
 
     if (reusable) {
       const shared = await readShared(r2Key, edgeKey, edgeClosedTtl, kvTtl);
-      if (shared) return shared;
-      const saved = await safeKvGet(kvKey);
-      if (saved?.value != null && saved.metadata?.settled === true && saved.metadata.contentType) {
-        const { value, metadata: { contentType } } = saved;
-        writeEdge(edgeKey, edgeClosedTtl, value, contentType, {}, "Transit question cache write failed");
-        return {
-          ok: true,
-          body: value,
-          contentType,
-          cached: true,
-          stale: false,
-          lastGood: false,
-          source: "kv",
-        };
+      if (shared.state === "hit") return shared.result;
+      if (shared.state !== "miss") {
+        const saved = await safeKvGet(kvKey);
+        if (saved?.value != null && saved.metadata?.settled === true && saved.metadata.contentType) {
+          const { value, metadata: { contentType } } = saved;
+          writeEdge(edgeKey, edgeClosedTtl, value, contentType, {}, "Transit question cache write failed");
+          return {
+            ok: true,
+            body: value,
+            contentType,
+            cached: true,
+            stale: false,
+            lastGood: false,
+            source: "kv",
+          };
+        }
       }
     }
 
@@ -385,8 +427,8 @@ export function createAnswerCache({
   }
 
   return {
-    readOrRefresh(spec) {
-      return spec.mode === "swr" ? readOrRefreshSwr(spec) : readOrRefreshVersioned(spec);
-    },
+    readSwr,
+    readVersioned,
+    readCachedSwr,
   };
 }

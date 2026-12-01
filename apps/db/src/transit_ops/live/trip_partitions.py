@@ -1,10 +1,14 @@
 """Pack route-scoped trip reports so publication takes one data PUT per city."""
 
+from __future__ import annotations
+
 import json
 from collections import defaultdict
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 
-type Row = dict[str, object]
+from transit_ops.live.models import LiveTripUpdate, LiveVehiclePosition
+
 type Range = tuple[int, int]
 
 
@@ -23,52 +27,51 @@ def encode(value: object) -> bytes:
     ).encode()
 
 
-def trip_partitions(rows: list[Row], vehicles: list[Row] | None) -> TripPartitions:
-    groups: dict[str, list[Row]] = defaultdict(list)
+def trip_partitions(
+    rows: Sequence[LiveTripUpdate], vehicles: Sequence[LiveVehiclePosition] | None
+) -> TripPartitions:
+    groups: dict[str, list[LiveTripUpdate]] = defaultdict(list)
     by_trip: dict[str, list[Range]] = defaultdict(list)
     by_stop: dict[str, list[list[object]]] = defaultdict(list)
     vehicle_routes: dict[str, set[str]] = defaultdict(set)
-    for vehicle in vehicles or []:
-        trip, route = vehicle.get("trip_id"), vehicle.get("route_id")
-        if isinstance(trip, str) and isinstance(route, str):
-            vehicle_routes[trip].add(route)
+    for vehicle in vehicles or ():
+        if vehicle.trip_id is not None and vehicle.route_id is not None:
+            vehicle_routes[vehicle.trip_id].add(vehicle.route_id)
 
     for row in rows:
-        trip_id = str(row["trip_id"])
-        route = row.get("route_id")
+        trip_id = row.trip_id
+        route = row.route_id
         candidates = vehicle_routes.get(trip_id)
         if route is None and candidates and len(candidates) == 1:
             route = next(iter(candidates))
-            row = {**row, "route_id": route}
+            row = replace(row, route_id=route)
         # A reported trip with no known route remains available by trip or stop.
-        group = f"line:{route}" if isinstance(route, str) else "unassigned"
+        group = f"line:{route}" if route is not None else "unassigned"
         groups[group].append(row)
-        stops = row.get("stops")
-        if isinstance(stops, list):
-            for stop in stops:
-                if isinstance(stop_id := stop.get("stop_id"), str):
-                    # Stop scopes include only their own stop updates. The ID is implied
-                    # by the range key and restored at the proxy boundary.
-                    by_stop[stop_id].append(
-                        [
-                            trip_id,
-                            route,
-                            row["direction_id"],
-                            row["start_date"],
-                            row["start_time"],
-                            row["relationship"],
-                            row["delay"],
-                            stop["sequence"],
-                            stop["arrival"],
-                            stop["departure"],
-                            stop["arrival_delay"],
-                            stop["departure_delay"],
-                            stop["relationship"],
-                            stop.get("scheduled_arrival"),
-                            stop.get("scheduled_departure"),
-                            row.get("trip_headsign"),
-                        ]
-                    )
+        for stop in row.stops:
+            if stop.stop_id is not None:
+                # Stop scopes include only their own stop updates. The ID is implied
+                # by the range key and restored at the proxy boundary.
+                by_stop[stop.stop_id].append(
+                    [
+                        trip_id,
+                        route,
+                        row.direction_id,
+                        row.start_date,
+                        row.start_time,
+                        row.relationship,
+                        row.delay,
+                        stop.sequence,
+                        stop.arrival,
+                        stop.departure,
+                        stop.arrival_delay,
+                        stop.departure_delay,
+                        stop.relationship,
+                        stop.scheduled_arrival,
+                        stop.scheduled_departure,
+                        row.trip_headsign,
+                    ]
+                )
 
     payload = bytearray()
     ranges: dict[str, Range] = {}
@@ -78,8 +81,8 @@ def trip_partitions(rows: list[Row], vehicles: list[Row] | None) -> TripPartitio
         for i, row in enumerate(updates):
             if i:
                 payload.extend(b",")
-            document = encode(row)
-            by_trip[str(row["trip_id"])].append((len(payload), len(document)))
+            document = encode(row.to_wire())
+            by_trip[row.trip_id].append((len(payload), len(document)))
             payload.extend(document)
         payload.extend(b"]")
         if key.startswith("line:"):
@@ -96,8 +99,8 @@ def trip_partitions(rows: list[Row], vehicles: list[Row] | None) -> TripPartitio
             payload.extend(b"]")
             ranges[key] = (offset, len(payload) - offset)
 
-    for stop, calls in sorted(by_stop.items()):
+    for stop_id, calls in sorted(by_stop.items()):
         document = encode(calls)
-        ranges[f"stop:{stop}"] = (len(payload), len(document))
+        ranges[f"stop:{stop_id}"] = (len(payload), len(document))
         payload.extend(document)
     return TripPartitions(bytes(payload), ranges)

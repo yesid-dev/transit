@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { isSettled, type Awaitable, type Ready } from '#lib/site/ready.ts';
+	import { isSettled, type Ready } from '#lib/site/ready.ts';
 	import { page } from '$app/state';
 	import type { Snippet } from 'svelte';
 	import { agencyName, recordPercent, reportingGapsReading } from '#lib/site/presenter.ts';
@@ -18,12 +18,12 @@
 	import type { loadVehiclePage } from '#lib/server/vehicleRecord.ts';
 	import {
 		countedUnit,
-		citeDates,
 		dateRange,
 		hoursReading,
 		methodEvidence,
 		citationSource,
 		pageCitation,
+		recordCitation,
 		recordDate,
 		recordStamp,
 		sampleWithMinimum,
@@ -40,6 +40,8 @@
 		type RecordTableRow,
 	} from '#lib/features/record/RecordDataTable.svelte';
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
+	import RecordOutcome from '#lib/features/record/RecordOutcome.svelte';
+	import { createSettledAwait } from '#lib/features/record/settledRecord.svelte.ts';
 	import type { RecordWaiting } from '../record/recordWaiting.ts';
 	import RecordUnavailable from '#lib/features/record/RecordUnavailable.svelte';
 	import RecordTableValue from '#lib/features/record/RecordTableValue.svelte';
@@ -143,33 +145,13 @@
 	const serviceFacts: RecordWaiting = { shape: 'facts', count: 3 };
 	const lineShape: RecordWaiting = { shape: 'rows', count: 3, lines: 2, lead: 'plate' };
 	const dayShape: RecordWaiting = { shape: 'table', rows: 7, header: false };
-	type Reading = Awaitable<EngineResult<Answer>> | undefined;
-	const measureOf = (result: EngineResult<Answer>) =>
-		result.kind === 'answer' && 'value' in result.answer ? result.answer : null;
+	const measureOf = (result: EngineResult<Answer> | null) =>
+		result?.kind === 'answer' && 'value' in result.answer ? result.answer : null;
 	// Readings that came drawn on the server are used at once; streamed ones when they arrive.
-	let streamed = $state.raw<{ seed: Reading; value: RecordMeasure | null }[]>([]);
-	const settledOf = (answer: Reading) =>
-		answer === undefined
-			? null
-			: isSettled(answer)
-				? measureOf(answer)
-				: (streamed.find(({ seed }) => seed === answer)?.value ?? null);
-	const settledService = $derived(settledOf(service?.answer));
-	const settledTiming = $derived(settledOf(timing?.answer));
-	$effect(() => {
-		const answers = [service?.answer, timing?.answer];
-		let current = true;
-		streamed = [];
-		for (const answer of answers) {
-			if (answer === undefined || isSettled(answer)) continue;
-			void answer.then((result) => {
-				if (current) streamed = [...streamed, { seed: answer, value: measureOf(result) }];
-			});
-		}
-		return () => {
-			current = false;
-		};
-	});
+	const serviceResult = createSettledAwait(() => service?.answer);
+	const timingResult = createSettledAwait(() => timing?.answer);
+	const settledService = $derived(measureOf(serviceResult()));
+	const settledTiming = $derived(measureOf(timingResult()));
 	function sampleFor(answer: RecordMeasure | null) {
 		const active = answer?.value.vehicle_days_in_service;
 		const trips = answer?.value.vehicle_trips_run;
@@ -208,17 +190,7 @@
 </script>
 
 {#snippet absent(result: EngineResult<Answer>, shape?: RecordWaiting)}
-	{#if result.kind === 'busy'}
-		<RecordPending {locale} busy {shape} />
-	{:else if result.kind === 'unreachable'}
-		<RecordUnavailable {locale} retry={result.retry} />
-	{:else if result.kind !== 'answer'}
-		<p>{recordConnection[result.kind][locale]}</p>
-	{:else if result.answer.state && result.answer.state !== 'measured'}
-		<StateMark state={recordStateFor(result.answer.state)} {locale} />
-	{:else}
-		<StateMark state="unknown" {locale} />
-	{/if}
+	<RecordOutcome {result} {locale} {shape} />
 {/snippet}
 
 {#snippet actions()}
@@ -245,10 +217,14 @@
 					{#if result.kind === 'answer'}
 						<CiteBlock
 							{locale}
-							text={`Transit. ${title}. ${citeTitle}. ${data.period ? citeDates(data.period, locale) : ''}. ${methodEvidence(
-								result.answer.evidence,
+							text={recordCitation({
+								subject: title,
+								section: citeTitle,
+								period: data.period,
+								details: [methodEvidence(result.answer.evidence, locale)],
+								href: links.share,
 								locale,
-							)} ${links.share}`}
+							})}
 						/>
 					{/if}
 				{/await}

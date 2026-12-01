@@ -5,7 +5,6 @@ import yaml
 
 from transit_ops.providers.compat import manifest_from_declaration
 from transit_ops.providers.declaration import DeclarationError, load_declaration
-from transit_ops.providers.registry import load_provider_manifest
 from transit_ops.settings import Settings
 
 FIXTURES = Path(__file__).parent / "fixtures" / "providers"
@@ -19,17 +18,27 @@ def declaration(tmp_path, **changes):
     return load_declaration(path)
 
 
-def test_fixture_declaration_builds_an_equal_manifest(tmp_path):
+def test_fixture_declaration_builds_a_valid_manifest(tmp_path):
     actual = manifest_from_declaration(declaration(tmp_path))
-    expected = load_provider_manifest(FIXTURES / "fixture_city_legacy.yaml")
     settings = Settings(_env_file=None)
-    assert actual == expected
-    assert actual.model_dump(mode="json") == expected.model_dump(mode="json")
-    assert actual.to_provider_seed().as_params() == expected.to_provider_seed().as_params()
-    assert [s.as_params() for s in actual.to_feed_endpoint_seeds(settings)] == [
-        s.as_params() for s in expected.to_feed_endpoint_seeds(settings)
+    assert actual.provider.provider_id == "fixture_city"
+    assert actual.provider.is_active is False
+    assert actual.public.enabled is False
+    assert list(actual.feeds) == [
+        "static_schedule",
+        "trip_updates",
+        "vehicle_positions",
+        "service_alerts",
     ]
-    assert actual.to_display_dict(settings) == expected.to_display_dict(settings)
+    assert actual.to_display_dict(settings)["provider"]["provider_id"] == "fixture_city"
+
+
+def test_capture_download_limit_is_forwarded_to_manifest(tmp_path):
+    source = declaration(tmp_path, capture_download_limit={"requests": 120, "window_seconds": 600})
+    result = manifest_from_declaration(source)
+    limit = result.capture_download_limit
+    assert limit is not None
+    assert (limit.requests, limit.window_seconds) == (120, 600)
 
 
 def test_vehicle_tracking_can_be_disabled_independently_of_positions(tmp_path):
@@ -56,29 +65,21 @@ map: {basemap_url: map.json, posters_url: posters.json, basemap_bounds: [-82, 40
     )
     result = manifest_from_declaration(source)
     assert (result.provider.is_active, result.public.enabled) == flags
-    assert result.provider.reading_population == source.reading_population
 
 
 @pytest.mark.parametrize(
-    "family,fmt,key,source_format,cadence,accessor",
+    "family,fmt,key,source_format,cadence",
     [
-        ("schedule", None, "static_schedule", "gtfs_schedule_zip", 86400, "static_feed"),
-        ("geometry", "stm-gis-zip", "gis_static", "stm_gis_zip", 86400, "gis_feed"),
-        ("trip_updates", None, "trip_updates", "gtfs_rt_trip_updates", 30, "realtime_feed"),
-        (
-            "vehicle_positions",
-            None,
-            "vehicle_positions",
-            "gtfs_rt_vehicle_positions",
-            30,
-            "realtime_feed",
-        ),
-        ("alerts", None, "service_alerts", "gtfs_rt_service_alerts", 300, "service_alerts_feed"),
-        ("alerts", "stm-etatservice-json", "i3_alerts", "api_i3_json", 300, "i3_alerts_feed"),
+        ("schedule", None, "static_schedule", "gtfs_schedule_zip", 86400),
+        ("geometry", "stm-gis-zip", "gis_static", "stm_gis_zip", 86400),
+        ("trip_updates", None, "trip_updates", "gtfs_rt_trip_updates", 30),
+        ("vehicle_positions", None, "vehicle_positions", "gtfs_rt_vehicle_positions", 30),
+        ("alerts", None, "service_alerts", "gtfs_rt_service_alerts", 300),
+        ("alerts", "stm-etatservice-json", "i3_alerts", "api_i3_json", 300),
     ],
 )
 def test_all_feed_formats_keep_endpoint_identity(
-    tmp_path, family, fmt, key, source_format, cadence, accessor
+    tmp_path, family, fmt, key, source_format, cadence
 ):
     feeds = [
         {"family": f, "url": "https://example.org/feed"}
@@ -93,14 +94,9 @@ def test_all_feed_formats_keep_endpoint_identity(
     assert (feed.endpoint_key, feed.feed_kind) == (key, key)
     assert (feed.source_format, feed.refresh_interval_seconds) == (source_format, cadence)
     assert feed.is_enabled
-    method = getattr(result, accessor)
-    assert (method(key) if accessor == "realtime_feed" else method()) is feed
     alert = "i3_alerts" if fmt == "stm-etatservice-json" else "service_alerts"
     order = ["static_schedule", "gis_static", "trip_updates", "vehicle_positions", alert]
     assert list(result.feeds) == order[::-1]
-    assert [
-        s.endpoint_key for s in result.to_feed_endpoint_seeds(Settings(_env_file=None))
-    ] == order
 
 
 @pytest.mark.parametrize("url", [None, "https://example.org/fallback"])
@@ -109,7 +105,7 @@ def test_url_override_is_retained_not_resolved(tmp_path, monkeypatch, url):
     source = declaration(
         tmp_path, feeds=[{"family": "schedule", "url": url, "url_env": "COMPAT_URL"}]
     )
-    feed = manifest_from_declaration(source).static_feed()
+    feed = manifest_from_declaration(source).feeds["static_schedule"]
     assert feed.source_url_env_var == "COMPAT_URL"
     settings = Settings(_env_file=None)
     for value, expected in [
@@ -147,7 +143,7 @@ def test_auth_projection_keeps_variable_names(tmp_path, monkeypatch, location, s
     source = declaration(
         tmp_path, feeds=[{"family": "schedule", "url": "https://example.org/feed", "auth": auth}]
     )
-    result = manifest_from_declaration(source).static_feed().auth.model_dump(mode="json")
+    result = manifest_from_declaration(source).feeds["static_schedule"].auth.model_dump(mode="json")
     assert result == {
         "auth_type": "api_key_signed" if scheme else "api_key" if location else "none",
         "credential_env_var": "COMPAT_KEY" if location else None,
@@ -159,7 +155,10 @@ def test_auth_projection_keeps_variable_names(tmp_path, monkeypatch, location, s
         "notes": None,
     }
     monkeypatch.setenv("COMPAT_KEY", "synthetic-credential")
-    assert manifest_from_declaration(source).static_feed().auth.model_dump(mode="json") == result
+    assert (
+        manifest_from_declaration(source).feeds["static_schedule"].auth.model_dump(mode="json")
+        == result
+    )
 
 
 def test_signed_header_is_refused_without_echoing_values(tmp_path):
@@ -196,8 +195,6 @@ overrides:
   fit_bounds: [-80, 42, -73, 48]
   max_bounds: [-82, 40, -71, 50]
   geocode_context: Example region
-  max_vehicle_speed_kmh: 99
-  strict_gtfs: false
 map: {basemap_url: map.json, posters_url: posters.json, basemap_bounds: [-83, 39, -70, 51]}
 feeds: [{family: schedule, url: 'https://example.org/feed', every_seconds: 700, phase_seconds: 0}]
 """),
@@ -214,10 +211,9 @@ feeds: [{family: schedule, url: 'https://example.org/feed', every_seconds: 700, 
     assert result.public.fit_bounds.bbox() == [-80, 42, -73, 48]
     assert result.public.max_bounds.bbox() == [-82, 40, -71, 50]
     assert result.public.basemap_bounds.bbox() == [-83, 39, -70, 51]
-    public, provider, feed = result.public, result.provider, result.static_feed()
+    public, provider, feed = result.public, result.provider, result.feeds["static_schedule"]
     assert (public.basemap_url, public.posters_url) == ("map.json", "posters.json")
     assert public.geocode_context == "Example region"
-    assert (provider.max_vehicle_speed_kmh, provider.strict_gtfs) == (99, False)
     assert provider.live_source_lag_seconds == 0
     assert (feed.refresh_interval_seconds, feed.refresh_phase_seconds) == (700, 0)
     assert {k: str(v) for k, v in result.public.alert_links.items()} == {
@@ -254,11 +250,10 @@ def test_locale_projection_and_absent_values(tmp_path):
     result = manifest_from_declaration(
         declaration(tmp_path, feeds=[{"family": "schedule", "url": "https://example.org/feed"}])
     )
-    for field in "bounds reading_population website_url default_currency strict_gtfs".split():
+    for field in ("bounds", "website_url", "default_currency"):
         assert getattr(result.provider, field) is None
-    assert result.provider.max_vehicle_speed_kmh == 130
     assert result.provider.live_source_lag_seconds == 0
-    assert result.static_feed().refresh_phase_seconds is None
+    assert result.feeds["static_schedule"].refresh_phase_seconds is None
     assert result.public.model_dump(exclude={"enabled", "labels"}) == dict(
         fit_bounds=None,
         max_bounds=None,

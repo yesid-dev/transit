@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import { navPillCopy } from '#lib/i18n/messages.ts';
 	import { Button } from '@yesid/ui/button';
 	import { cn } from '#lib/utils/index.ts';
@@ -109,31 +110,15 @@
 			<!-- Name the button from what it shows (a live stamp keeps ticking), then the action. -->
 			{@render children()}<span class="sr-only">. {label}</span>
 		{/if}
-		<svg
+		<span
 			data-motion={refreshing ? 'refresh-busy' : undefined}
 			class="refresh-icon"
 			class:spin={refreshing}
 			class:failed={dataRefresh.error != null}
-			viewBox="0 0 20 20"
-			width="16"
-			height="16"
 			aria-hidden="true"
-			fill="none"
 		>
-			<path
-				d="M16.5 5.5A7 7 0 0 0 4 7.2M3.5 14.5A7 7 0 0 0 16 12.8"
-				stroke="currentColor"
-				stroke-width="1.5"
-				stroke-linecap="round"
-			/>
-			<path
-				d="M16.8 3v2.6h-2.6M3.2 17v-2.6h2.6"
-				stroke="currentColor"
-				stroke-width="1.5"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-			/>
-		</svg>
+			<RefreshCwIcon size={16} strokeWidth={2} aria-hidden="true" />
+		</span>
 	</Button>
 	<p
 		bind:this={region}
@@ -180,9 +165,15 @@
 		border-color: var(--accent-text);
 	}
 
+	.refresh-icon {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex: none;
+		transform-origin: center;
+	}
 	.refresh-icon.spin {
 		animation: refresh-spin 0.8s linear infinite;
-		transform-origin: center;
 	}
 	.refresh-icon.failed {
 		color: var(--accent-text);

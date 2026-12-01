@@ -14,7 +14,7 @@ from transit_ops.providers.formats import decode_gtfs_rt
 
 # Suppress small GPS fluctuations, measured from the last retained position.
 VEHICLE_MOVEMENT_METRES = 15
-# Both providers poll vehicle positions every 20 seconds. Allow two missed polls.
+# Poll vehicle positions every 20 to 30 seconds. Allow two missed polls.
 REPORTING_GAP_SECONDS = 60
 _REPORTING_GAP = timedelta(seconds=REPORTING_GAP_SECONDS)
 _EARTH_RADIUS_METRES = 6_371_008.8

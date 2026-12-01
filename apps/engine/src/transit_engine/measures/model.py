@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import csv
+import io
+import json
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import InitVar, dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from time import perf_counter
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol
 
 import duckdb
 
@@ -18,12 +22,15 @@ from transit_engine.notice_reissues import (
     translation_reissues,
 )
 from transit_engine.schedule import PERIODS
-from transit_engine.scorecard import FEED_MEASURES, MIN_PREDICTION_SAMPLES, SCORECARD
 from transit_engine.series import GROUP_COLUMNS, VALID_DAY_TYPES, SeriesGroup
 from transit_engine.store import CITY, Store
 
 if TYPE_CHECKING:
     from transit_engine.measures.window import ReadWindow
+
+SCORECARD = "open_data_scorecard"
+FEED_MEASURES = ("poll_success", "feed_update_interval", "feed_age_at_capture")
+MIN_PREDICTION_SAMPLES = 30
 
 Language = Literal["en", "fr"]
 EntityKind = Literal["line", "stop", "departure", "vehicle", "segment"]
@@ -40,17 +47,20 @@ type FamilyQuery = Callable[
     ],
     dict[EntityKey, Batch],
 ]
-type FamilyEvaluator = Callable[
-    [
-        Family,
-        tuple[Measure, ...],
-        Batch,
-        ReadWindow,
-        int | None,
-        tuple[int, int] | None,
-    ],
-    tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]],
-]
+
+
+class FamilyEvaluator(Protocol):
+    def __call__(
+        self,
+        family: Family,
+        selected: tuple[Measure, ...],
+        totals: Batch,
+        window: ReadWindow,
+        /,
+        *,
+        hour: int | None = None,
+        hour_range: tuple[int, int] | None = None,
+    ) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]: ...
 
 
 class Text(NamedTuple):
@@ -58,8 +68,6 @@ class Text(NamedTuple):
     fr: str
 
 
-# Transit R5, "What on time counts" and "The math":
-# https://app.notion.com/p/41e3e863069081e193eaeee433839958
 # Each scheduled trip stop counts once. Lines without live data are outside every rate.
 EARLY_LIMIT_SECONDS = -60
 LATE_LIMIT_SECONDS = 300
@@ -868,6 +876,28 @@ def canonical_alert_spans(
     }
 
 
+def format_gtfs_time(seconds: int) -> str:
+    hours, remainder = divmod(seconds, 3600)
+    minutes, secs = divmod(remainder, 60)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+
+
+def render_csv(
+    columns: Mapping[str, Text],
+    rows: Iterable[Mapping[str, Any]],
+    language: Language,
+) -> str:
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(getattr(label, language) for label in columns.values())
+    for row in rows:
+        writer.writerow(
+            json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else value
+            for value in (row.get(name) for name in columns)
+        )
+    return output.getvalue()
+
+
 def evaluate(
     family: Family,
     selected: tuple[Measure, ...],
@@ -878,7 +908,9 @@ def evaluate(
     hour_range: tuple[int, int] | None = None,
 ) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]:
     assert family.evaluator is not None
-    return family.evaluator(family, selected, totals, window, hour, hour_range)
+    return family.evaluator(
+        family, selected, totals, window, hour=hour, hour_range=hour_range
+    )
 
 
 def measure_answer(
@@ -889,6 +921,8 @@ def measure_answer(
     totals: Batch,
     window: ReadWindow,
     started: float,
+    *,
+    clock: Callable[[], float] = perf_counter,
 ) -> dict[str, Any]:
     distribution = question.measure == DELAY_DISTRIBUTION_ID
     state, values, family_evidence, _ = evaluate(
@@ -941,7 +975,10 @@ def measure_answer(
         "state": state,
         "state_text": STATES[state]._asdict(),
         "coverage_note": window.coverage_note,
-        "evidence": {**window.evidence(store, question, family, started), **family_evidence},
+        "evidence": {
+            **window.evidence(store, question, family, started, clock=clock),
+            **family_evidence,
+        },
         "info": [
             info(
                 family,

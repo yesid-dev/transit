@@ -462,7 +462,7 @@ describe('vehicle state badge baker', () => {
 
 	it('derives every receipt from a separate vector-only glyph mask rather than the registered plate', () => {
 		const ids = [...OCCUPANCY_CODES.map((code) => occupancyBadgeIconId(code))];
-		const bodyCount = STATUS_CODES.length * (1 + OCCUPANCY_CODES.length);
+		const bodyCount = STATUS_CODES.length + OCCUPANCY_CODES.length;
 		fixedAlphaSchedule = [
 			...Array<number>(bodyCount).fill(40),
 			...ids.flatMap(() => [20, 40]),
@@ -471,7 +471,7 @@ describe('vehicle state badge baker', () => {
 		const { images, receipt } = bakeReceipt();
 		const glyphMasks = ids.map((_, index) => renderedImages[bodyCount + 1 + index * 2]);
 
-		expect(renderedImages).toHaveLength(38);
+		expect(renderedImages).toHaveLength(23);
 		for (const [index, id] of ids.entries()) {
 			expect(countStateBadgePaintedPixels(images.get(id)!)).toBe(1.8);
 			expect(receipt.stateBadges[id]).toBe(1.8);

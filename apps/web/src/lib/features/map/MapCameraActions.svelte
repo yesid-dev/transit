@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { MapCameraControls } from '@yesid/ui/map';
+	import { MapCameraControls } from '#lib/components/map/chrome/index.ts';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import type { mapCopy } from './map.copy';
 

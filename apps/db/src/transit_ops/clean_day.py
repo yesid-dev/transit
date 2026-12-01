@@ -48,7 +48,7 @@ STOPPED_AT_RADIUS_METRES = 50
 # Allow two p90 fix intervals at the measured slower feed cadence.
 GPS_ENTRY_MAX_GAP_SECONDS = 160
 # Require several opportunities to see early reporting around departure, even
-# for short trips, at the providers' normal 20–60 second feed cadences.
+# for short trips, at normal 20 to 60 second feed cadences.
 ABSENCE_LEAD_SECONDS = 300
 CLEANING_VERSION = "12"
 MAX_SEGMENT_RUN_MULTIPLE = 5
@@ -222,7 +222,7 @@ class NearbyFeed:
     fixes: dict[str, GPSFix] = field(default_factory=dict)
 
 
-def _position_coords(position: VehiclePosition) -> tuple[float, float] | None:
+def position_coords(position: VehiclePosition) -> tuple[float, float] | None:
     if not position.HasField("position") or not position.position.IsInitialized():
         return None
     lat, lon = position.position.latitude, position.position.longitude
@@ -235,7 +235,7 @@ def _nearby_visit(
     schedule: ArchiveScheduleContext,
     day: date,
 ) -> NearbyStop | None:
-    if (coords := _position_coords(position)) is None:
+    if (coords := position_coords(position)) is None:
         return None
     lat, lon = coords
     sequence = (
@@ -932,7 +932,7 @@ def _build_clean_day(
                 isinstance(live, VehiclePosition)
                 and live.vehicle.id
                 and capture.feed not in stopped_feeds
-                and (coords := _position_coords(live)) is not None
+                and (coords := position_coords(live)) is not None
             ):
                 candidates = nearby.get(capture.feed)
                 if candidates is None:

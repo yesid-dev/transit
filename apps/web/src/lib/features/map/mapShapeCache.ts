@@ -24,20 +24,25 @@ export function createShapeCacheManager(
 	let revision = 0;
 	const listeners = new Set<() => void>();
 
-	function cacheRoute(id: string, route: RouteFile): void {
+	function notifyListeners(): void {
+		for (const listener of listeners) listener();
+	}
+
+	function cacheRoute(id: string, route: RouteFile, notify = true): boolean {
 		const cached = routeShapeCache.get(id);
 		if (
 			cached &&
 			((cached.generatedUtc === route.generated_utc && rememberedRoutes.has(route)) ||
 				Date.parse(route.generated_utc) < Date.parse(cached.generatedUtc))
 		)
-			return;
+			return false;
 		const shapes = routeShapes(route);
 		rememberedRoutes.add(route);
 		routeShapeRequested.set(id, Symbol());
 		routeShapeCache.set(id, { generatedUtc: route.generated_utc, shapes });
 		if (shapes.length > 0 || (cached?.shapes.length ?? 0) > 0) revision += 1;
-		for (const listener of listeners) listener();
+		if (notify) notifyListeners();
+		return true;
 	}
 
 	function prefetch(vehicles: readonly Vehicle[]): void {
@@ -53,11 +58,13 @@ export function createShapeCacheManager(
 		if (!requests.size) return;
 		void getRoutes([...requests.keys()])
 			.then((routes) => {
+				let changed = false;
 				for (const route of routes) {
 					if (route && routeShapeRequested.get(route.id) === requests.get(route.id)) {
-						cacheRoute(route.id, route);
+						if (cacheRoute(route.id, route, false)) changed = true;
 					}
 				}
+				if (changed) notifyListeners();
 			})
 			.catch(() => {
 				for (const [id, request] of requests) {

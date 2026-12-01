@@ -1,13 +1,8 @@
 """Verify the typed Parquet tables before publishing a create-only day version."""
 
-import csv
 import json
-import os
-import re
-import subprocess
 from collections import Counter
 from collections.abc import Iterable, Sequence
-from contextlib import ExitStack
 from datetime import UTC, date, datetime
 from hashlib import file_digest
 from pathlib import Path
@@ -16,9 +11,8 @@ from typing import Literal
 
 from transit_ops.clean_day import CLEANING_VERSION, CleanDay, Row
 from transit_ops.ingestion.storage import BronzeStorage
-from transit_ops.lake.objects import object_digest, put_create_only
-from transit_ops.lake.parquet_codec import connect, write_window
-from transit_ops.lake.parquet_verify import Expected, check_window_files
+from transit_ops.lake.objects import builder_git_commit, publish_version
+from transit_ops.lake.parquet_codec import HashingCsvSink, connect, write_window
 from transit_ops.lake.table_schema import TableSchema
 
 _TIME = "timestamp with time zone"
@@ -178,34 +172,13 @@ def _stage_unmeasured_day(
         "service_date": day.isoformat(),
         "cleaning_version": CLEANING_VERSION,
         "built_at_utc": datetime.now(UTC).isoformat(),
-        "builder_git_commit": _builder_git_commit(),
+        "builder_git_commit": builder_git_commit(),
     }
     if ignored_invalid_original:
         receipt["ignored_invalid_original"] = list(ignored_invalid_original)
     manifest = staged / "manifest.json"
     manifest.write_text(json.dumps(receipt, sort_keys=True) + "\n", "utf-8")
     return manifest
-
-
-def write_unmeasured_day(
-    provider: str,
-    day: date,
-    root: Path,
-    reason: UnmeasuredReason,
-    *,
-    ignored_invalid_original: Sequence[dict[str, str]] = (),
-) -> Path:
-    destination = root / version_key(provider, day)
-    parent = destination.parent
-    parent.mkdir(parents=True, exist_ok=True)
-    if destination.exists():
-        raise FileExistsError(f"Clean day already exists: {destination}")
-    with TemporaryDirectory(prefix=".clean-day-", dir=parent) as directory:
-        staged = Path(directory) / "version"
-        staged.mkdir()
-        _stage_unmeasured_day(provider, day, reason, staged, ignored_invalid_original)
-        staged.rename(destination)
-    return destination
 
 
 def publish_unmeasured_day(
@@ -222,11 +195,7 @@ def publish_unmeasured_day(
         staged = Path(temporary) / "version"
         staged.mkdir()
         manifest = _stage_unmeasured_day(provider, day, reason, staged, ignored_invalid_original)
-        marker = f"{directory}/manifest.json"
-        expected = manifest.read_bytes()
-        put_create_only(storage, manifest, marker)
-        if storage.read_bytes(marker) != expected:
-            raise ValueError(f"Published clean-day manifest differs: {marker}")
+        publish_version(storage, directory, (), manifest)
 
 
 def write_clean_day(
@@ -254,34 +223,12 @@ def publish_clean_day(
     directory = prefix + version_key(day.provider, day.date)
     with TemporaryDirectory(prefix="clean-day-") as temporary:
         staged, files = _stage(day, Path(temporary), ignored_invalid_original)
-        for name, identity in files.items():
-            key = f"{directory}/{name}"
-            put_create_only(storage, staged / name, key, expected=identity)
-            if object_digest(storage, key) != identity:
-                raise ValueError(f"Published clean-day checksum or size differs: {key}")
-        manifest = staged / "manifest.json"
-        marker = f"{directory}/manifest.json"
-        expected = manifest.read_bytes()
-        put_create_only(storage, manifest, marker)
-        if storage.read_bytes(marker) != expected:
-            raise ValueError(f"Published clean-day manifest differs: {marker}")
-
-
-def _builder_git_commit() -> str | None:
-    if commit := os.environ.get("TRANSIT_CLEAN_BUILDER_COMMIT"):
-        if not re.fullmatch(r"[0-9a-f]{40}", commit):
-            raise ValueError("TRANSIT_CLEAN_BUILDER_COMMIT must be a full commit SHA")
-        return commit
-    try:
-        return subprocess.check_output(
-            ["git", "rev-parse", "HEAD"],
-            cwd=Path(__file__).parent,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            timeout=5,
-        ).strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
+        publish_version(
+            storage,
+            directory,
+            [(name, staged / name, identity) for name, identity in files.items()],
+            staged / "manifest.json",
+        )
 
 
 def _write_alerts(
@@ -376,54 +323,56 @@ def _stage(
         ("prediction_samples", PREDICTION_SAMPLES, day.prediction_rows(), None),
         ("segment_runs", SEGMENT_RUNS, None, None),
     )
+    segment_meta: tuple[tuple[str, int], int] | None = None
     for name, schema, rows, category in tables:
         columns = [column.name for column in schema.columns]
         index = columns.index(category) if category is not None else None
         source = temporary / f"{name}.csv"
         target = staged / f"{name}.parquet"
         if rows is not None:
-            with ExitStack() as stack:
-                stream = stack.enter_context(source.open("w", encoding="utf-8", newline=""))
-                writer = csv.writer(stream, lineterminator="\n")
-                writer.writerow(columns)
+            with HashingCsvSink(source, columns) as sink:
                 if name == "stop_events":
-                    segments = stack.enter_context(
-                        (temporary / "segment_runs.csv").open("w", encoding="utf-8", newline="")
-                    )
-                    segment_writer = csv.writer(segments, lineterminator="\n")
-                    segment_writer.writerow(column.name for column in SEGMENT_RUNS.columns)
-                    rows = day.stop_rows(write_segment=segment_writer.writerow)
-                for row in rows:
-                    if index is not None and category is not None:
-                        counts[category][str(row[index])] += 1
-                    writer.writerow(row)
-        # The generated CSV has typed rows. Check strict conversion and Parquet readback.
+                    with HashingCsvSink(
+                        temporary / "segment_runs.csv",
+                        (column.name for column in SEGMENT_RUNS.columns),
+                    ) as segment_sink:
+                        for row in day.stop_rows(write_segment=segment_sink.writerow):
+                            if index is not None and category is not None:
+                                counts[category][str(row[index])] += 1
+                            sink.writerow(row)
+                        segment_meta = (segment_sink.content_digest, segment_sink.rows)
+                else:
+                    for row in rows:
+                        if index is not None and category is not None:
+                            counts[category][str(row[index])] += 1
+                        sink.writerow(row)
+                content_digest, row_count = sink.content_digest, sink.rows
+        else:
+            assert segment_meta is not None
+            content_digest, row_count = segment_meta
         window = write_window(
             source,
             schema,
             target,
             metadata=metadata,
             temp_dir=temporary,
-            validate_csv_input=False,
+            content_digest=content_digest,
+            row_count=row_count,
         )
-        check_window_files(
-            source,
-            target,
-            schema,
-            expect=Expected(window.content_sha256, window.rows, window.sha256),
-            temp_dir=temporary,
-            validate_csv_input=False,
-        )
-        size = target.stat().st_size
-        files[target.name] = (window.sha256, size)
-        entries[target.name] = {"sha256": window.sha256, "byte_size": size, "rows": window.rows}
+        source.unlink()
+        files[target.name] = (window.sha256, window.byte_size)
+        entries[target.name] = {
+            "sha256": window.sha256,
+            "byte_size": window.byte_size,
+            "rows": window.rows,
+        }
     manifest: dict[str, object] = {
         **metadata,
         "files": entries,
         "row_counts_by_state": counts["state"],
         "row_counts_by_basis": counts["basis"],
         "built_at_utc": datetime.now(UTC).isoformat(),
-        "builder_git_commit": _builder_git_commit(),
+        "builder_git_commit": builder_git_commit(),
     }
     if day.scorecard_declaration is not None:
         manifest["scorecard_declaration"] = day.scorecard_declaration

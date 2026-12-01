@@ -1,15 +1,14 @@
-// The defining modules, not the schema index: a value import through the index builds every
-// published file schema before the live map can start.
-import { AlertsFileSchema } from '#lib/schemas/alerts.ts';
-import { LiveNetworkFileSchema } from '#lib/schemas/network.ts';
-import { LiveStopDeparturesFileSchema } from '#lib/schemas/stop_departures.ts';
-import { LiveTripsFileSchema } from '#lib/schemas/trips.ts';
-import { LiveVehiclesFileSchema } from '#lib/schemas/vehicles.ts';
-import type { OccupancyCode, StatusCode } from '#lib/schemas/types.ts';
+import type { AlertsFile } from '#lib/schemas/alerts.ts';
+import type { NetworkFile, OccupancyMix } from '#lib/schemas/network.ts';
+import type { StopDeparture, StopDeparturesFile } from '#lib/schemas/stop_departures.ts';
+import type { StopEta, Trip, TripsFile } from '#lib/schemas/trips.ts';
+import type { IsoUtc, OccupancyCode } from '#lib/schemas/types.ts';
+import type { VehiclesFile } from '#lib/schemas/vehicles.ts';
 import { classifyDelay } from '#lib/live/statusBands.ts';
 import {
 	captureDisplayState,
 	feedState,
+	type CaptureEvidence,
 	type CaptureFamily,
 	type CaptureSnapshot,
 	type CaptureTripReport,
@@ -23,12 +22,17 @@ const occupancyByCode: readonly OccupancyCode[] = [
 	'standing',
 	'full',
 ];
-function minute(delay: number | null) {
-	return delay == null ? null : Math.sign(delay) * Math.round(Math.abs(delay) / 60);
+
+function asIsoUtc(value: string): IsoUtc {
+	return value as IsoUtc;
+}
+
+function minute(delay: number | null): number | null {
+	return delay == null ? null : Math.sign(delay) * Math.round(Math.abs(delay) / 60) + 0;
 }
 
 function captureFeed(snapshot: CaptureSnapshot, family: CaptureFamily, now: number) {
-	const feed = Object.values(snapshot.feeds).find((feed) => feed.family === family);
+	const feed = Object.values(snapshot.feeds).find((entry) => entry.family === family);
 	if (!feed?.captured_at) throw new Error(`Live feed ${family}: ${feedState(feed, now)}`);
 	return { ...feed, captured_at: feed.captured_at };
 }
@@ -36,20 +40,23 @@ function captureFeed(snapshot: CaptureSnapshot, family: CaptureFamily, now: numb
 function publication(city: string, feed: { family: CaptureFamily; captured_at: string }) {
 	return {
 		schema_version: 2,
-		generated_utc: feed.captured_at,
+		generated_utc: asIsoUtc(feed.captured_at),
 		// Each feed can keep serving its previous capture while other feeds advance.
 		publish_generation_id: `${city}@${feed.family}:${feed.captured_at}`,
 		methodology_version: 'capture-live-v2',
 	};
 }
 
-export function captureVehicles(snapshot: CaptureSnapshot, now: number) {
+export function captureVehicles(
+	snapshot: CaptureSnapshot,
+	now: number,
+): VehiclesFile & CaptureEvidence {
 	const feed = captureFeed(snapshot, 'vehicle_positions', now);
-	const captured = feed.captured_at;
+	const captured = asIsoUtc(feed.captured_at);
 	if (snapshot.vehicle_positions == null) throw new Error('Vehicle positions unavailable');
-	const tripFeed = Object.values(snapshot.feeds).find((feed) => feed.family === 'trip_updates');
+	const tripFeed = Object.values(snapshot.feeds).find((entry) => entry.family === 'trip_updates');
 	const usableDelay = feedState(tripFeed, now) === 'live';
-	const payload = LiveVehiclesFileSchema.parse({
+	return {
 		...publication(snapshot.city, feed),
 		vehicles: snapshot.vehicle_positions.map((vehicle) => {
 			const delay = usableDelay ? vehicle.delay : null;
@@ -67,12 +74,9 @@ export function captureVehicles(snapshot: CaptureSnapshot, now: number) {
 				occupancy: occupancyByCode[vehicle.occupancy ?? -1] ?? null,
 				next_stop: vehicle.stop_id,
 				updated_utc: captured,
-				reported_utc: vehicle.observed_at,
+				reported_utc: vehicle.observed_at == null ? null : asIsoUtc(vehicle.observed_at),
 			};
 		}),
-	});
-	return {
-		...payload,
 		captureFeed: feed,
 		capturePublishedAt: snapshot.published_at,
 		captureRevision: JSON.stringify([snapshot.published_at, feed, usableDelay]),
@@ -82,7 +86,7 @@ export function captureVehicles(snapshot: CaptureSnapshot, now: number) {
 function stopEta(
 	stop: CaptureTripReport['trip_updates'][number]['stops'][number],
 	usableDelay: boolean,
-) {
+): StopEta | null {
 	const seconds = stop.departure ?? stop.arrival;
 	if (!stop.stop_id || seconds == null || seconds > 8.64e12 || [1, 2].includes(stop.relationship)) {
 		return null;
@@ -94,78 +98,70 @@ function stopEta(
 		: null;
 	return {
 		stop: stop.stop_id,
-		eta_utc: new Date(seconds * 1000).toISOString(),
+		eta_utc: asIsoUtc(new Date(seconds * 1000).toISOString()),
 		delay_min: minute(delay),
 		status: classifyDelay(delay),
 	};
 }
 
-export function captureTrips(report: CaptureTripReport, now: number) {
+export function captureTrips(report: CaptureTripReport, now: number): TripsFile & CaptureEvidence {
 	const feed = report.feed;
 	const usableDelay = feedState(feed, now) === 'live';
 	const captured = feed.captured_at;
 	if (!captured) throw new Error('Trip updates unavailable');
-	const payload = LiveTripsFileSchema.parse({
-		...publication(report.city, { ...feed, captured_at: captured }),
-		feed_captured_utc: captured,
-		trips: Object.fromEntries(
-			report.trip_updates.map((update) => [
-				update.trip_id,
-				{
-					route: update.route_id,
-					...(update.start_time ? { start_time: update.start_time } : {}),
-					...(update.trip_headsign ? { headsign: update.trip_headsign } : {}),
-					...(update.scheduled_start != null
-						? {
-								first_departure: {
-									stop: update.scheduled_origin ?? null,
-									departure: update.scheduled_start,
+	const trips: Record<string, Trip> = {};
+	for (const update of report.trip_updates) {
+		const scheduledStops = update.stops.length
+			? update.stops.flatMap((stop) =>
+					stop.stop_id
+						? [
+								{
+									stop: stop.stop_id,
+									sequence: stop.sequence,
+									departure: stop.scheduled_departure ?? null,
 								},
-							}
-						: {}),
-					...(update.direction_id === null ? {} : { direction_id: update.direction_id }),
-					...(update.stops.length
-						? {
-								scheduled_stops: update.stops.flatMap((stop) =>
-									stop.stop_id
-										? [
-												{
-													stop: stop.stop_id,
-													sequence: stop.sequence,
-													departure: stop.scheduled_departure ?? null,
-												},
-											]
-										: [],
-								),
-							}
-						: {}),
-					status: classifyDelay(usableDelay ? update.delay : null),
-					delay_min: minute(usableDelay ? update.delay : null),
-					stops: update.stops.flatMap((stop) => {
-						const eta = stopEta(stop, usableDelay);
-						return eta ? [eta] : [];
-					}),
-				},
-			]),
-		),
-	});
-	return { ...payload, captureFeed: feed, captureRevision: JSON.stringify([feed, usableDelay]) };
+							]
+						: [],
+				)
+			: undefined;
+		trips[update.trip_id] = {
+			route: update.route_id,
+			...(update.start_time ? { start_time: update.start_time } : {}),
+			...(update.trip_headsign ? { headsign: update.trip_headsign } : {}),
+			...(update.scheduled_start != null
+				? {
+						first_departure: {
+							stop: update.scheduled_origin ?? null,
+							departure: update.scheduled_start,
+						},
+					}
+				: {}),
+			...(update.direction_id === null ? {} : { direction_id: update.direction_id }),
+			...(scheduledStops ? { scheduled_stops: scheduledStops } : {}),
+			status: classifyDelay(usableDelay ? update.delay : null),
+			delay_min: minute(usableDelay ? update.delay : null),
+			stops: update.stops.flatMap((stop) => {
+				const eta = stopEta(stop, usableDelay);
+				return eta ? [eta] : [];
+			}),
+		};
+	}
+	return {
+		...publication(report.city, { ...feed, captured_at: captured }),
+		feed_captured_utc: asIsoUtc(captured),
+		trips,
+		captureFeed: feed,
+		captureRevision: JSON.stringify([feed, usableDelay]),
+	};
 }
 
-export function captureDepartures(report: CaptureTripReport, now: number) {
-	const trips = captureTrips(report, now);
-	const stops = new Map<
-		string,
-		{
-			route: string | null;
-			trip: string;
-			eta_utc: string;
-			delay_min: number | null;
-			status?: StatusCode;
-			direction_id?: number | null;
-			start_time?: string;
-		}[]
-	>();
+export function captureDepartures(
+	report: CaptureTripReport,
+	now: number,
+	projectedTrips?: TripsFile & CaptureEvidence,
+): StopDeparturesFile & CaptureEvidence {
+	const trips = projectedTrips ?? captureTrips(report, now);
+	const stops = new Map<string, StopDeparture[]>();
 	const descriptions = new Map(report.trip_updates.map((trip) => [trip.trip_id, trip]));
 	for (const [tripId, trip] of Object.entries(trips.trips)) {
 		const description = descriptions.get(tripId);
@@ -188,20 +184,20 @@ export function captureDepartures(report: CaptureTripReport, now: number) {
 			stops.set(stop.stop, entries);
 		}
 	}
-	const payload = LiveStopDeparturesFileSchema.parse({
+	const sortedStops: Record<string, StopDeparture[]> = {};
+	for (const [stop, rows] of stops) {
+		sortedStops[stop] = rows.toSorted((a, b) => a.eta_utc.localeCompare(b.eta_utc));
+	}
+	return {
 		generated_utc: trips.generated_utc,
 		feed_captured_utc: trips.feed_captured_utc,
-		stops: Object.fromEntries(
-			[...stops].map(([stop, rows]) => [
-				stop,
-				rows.toSorted((a, b) => a.eta_utc.localeCompare(b.eta_utc)),
-			]),
-		),
-	});
-	return { ...payload, captureFeed: trips.captureFeed, captureRevision: trips.captureRevision };
+		stops: sortedStops,
+		captureFeed: trips.captureFeed,
+		captureRevision: trips.captureRevision,
+	};
 }
 
-function severity(level: string | null) {
+function severity(level: string | null): 'critical' | 'high' | 'watch' {
 	const normalized = level?.toUpperCase();
 	if (normalized === 'SEVERE' || normalized === 'CRITICAL') return 'critical';
 	return ['WARNING', 'HIGH', 'MAJOR'].includes(normalized ?? '') ? 'high' : 'watch';
@@ -213,19 +209,25 @@ function delayHistogram(delays: readonly number[]) {
 	if (!delays.length) return null;
 	return delayBands.slice(0, -1).map((lo_min, index) => {
 		const hi_min = delayBands[index + 1] ?? null;
-		const count = delays.filter(
-			(delay) => (lo_min == null || delay >= lo_min) && (hi_min == null || delay < hi_min),
-		).length;
+		let count = 0;
+		for (const delay of delays) {
+			if ((lo_min == null || delay >= lo_min) && (hi_min == null || delay < hi_min)) {
+				count += 1;
+			}
+		}
 		return { lo_min, hi_min, count };
 	});
 }
 
-export function captureAlerts(snapshot: CaptureSnapshot, now: number) {
+export function captureAlerts(
+	snapshot: CaptureSnapshot,
+	now: number,
+): AlertsFile & CaptureEvidence {
 	const feed = captureFeed(snapshot, 'alerts', now);
 	if (snapshot.alerts == null) throw new Error('Alerts unavailable');
-	const payload = AlertsFileSchema.parse({
+	return {
 		...publication(snapshot.city, feed),
-		feed_captured_utc: feed.captured_at,
+		feed_captured_utc: asIsoUtc(feed.captured_at),
 		alerts: snapshot.alerts.map((alert) => ({
 			id: alert.id,
 			severity: severity(alert.severity),
@@ -241,20 +243,24 @@ export function captureAlerts(snapshot: CaptureSnapshot, now: number) {
 			severity_level: alert.severity,
 			routes: alert.routes,
 			stops: alert.stops,
-			start_utc: alert.periods[0]?.[0] ?? null,
-			end_utc: alert.periods[0]?.[1] ?? null,
-			active_periods: alert.periods.map(([start_utc, end_utc]) => ({ start_utc, end_utc })),
+			start_utc: alert.periods[0]?.[0] == null ? null : asIsoUtc(alert.periods[0][0]),
+			end_utc: alert.periods[0]?.[1] == null ? null : asIsoUtc(alert.periods[0][1]),
+			active_periods: alert.periods.map(([start_utc, end_utc]) => ({
+				start_utc: start_utc == null ? null : asIsoUtc(start_utc),
+				end_utc: end_utc == null ? null : asIsoUtc(end_utc),
+			})),
 		})),
-	});
-	return {
-		...payload,
 		captureFeed: feed,
 		captureRevision: JSON.stringify([snapshot.published_at, feed]),
 	};
 }
 
-export function captureNetwork(snapshot: CaptureSnapshot, now: number) {
-	const positions = captureVehicles(snapshot, now);
+export function captureNetwork(
+	snapshot: CaptureSnapshot,
+	now: number,
+	projectedVehicles?: VehiclesFile & CaptureEvidence,
+): NetworkFile & CaptureEvidence {
+	const positions = projectedVehicles ?? captureVehicles(snapshot, now);
 	const scheduled = snapshot.scheduled_now;
 	const silent = snapshot.non_responding;
 	const measured =
@@ -269,18 +275,18 @@ export function captureNetwork(snapshot: CaptureSnapshot, now: number) {
 	const status_dist = { on_time: 0, early: 0, late: 0, unknown: 0 };
 	const occupancy = { empty: 0, many_seats: 0, few_seats: 0, standing: 0, full: 0 };
 	let occupancyTotal = 0;
+	const delays: number[] = [];
 	for (const vehicle of positions.vehicles) {
 		status_dist[vehicle.status] += 1;
 		if (vehicle.occupancy) {
 			occupancy[vehicle.occupancy] += 1;
 			occupancyTotal += 1;
 		}
+		if (vehicle.delay_min != null) delays.push(vehicle.delay_min);
 	}
+	delays.sort((a, b) => a - b);
 	const classified = positions.vehicles.length - status_dist.unknown;
 	const percentage = (count: number, total: number) => Math.round((count * 100) / total);
-	const delays = positions.vehicles
-		.flatMap((vehicle) => (vehicle.delay_min == null ? [] : [vehicle.delay_min]))
-		.toSorted((a, b) => a - b);
 	const percentile = (share: number) => {
 		if (!delays.length) return null;
 		const index = share * (delays.length - 1);
@@ -288,7 +294,17 @@ export function captureNetwork(snapshot: CaptureSnapshot, now: number) {
 		const high = delays[Math.ceil(index)]!;
 		return Math.round(low + (high - low) * (index % 1));
 	};
-	const payload = LiveNetworkFileSchema.parse({
+	const occupancy_mix: OccupancyMix | null =
+		occupancyTotal > 0
+			? {
+					empty: occupancy.empty / occupancyTotal,
+					many_seats: occupancy.many_seats / occupancyTotal,
+					few_seats: occupancy.few_seats / occupancyTotal,
+					standing: occupancy.standing / occupancyTotal,
+					full: occupancy.full / occupancyTotal,
+				}
+			: null;
+	return {
 		generated_utc: positions.generated_utc,
 		vehicles_in_service: positions.vehicles.length,
 		on_time_pct: classified > 0 ? percentage(status_dist.on_time, classified) : null,
@@ -296,12 +312,7 @@ export function captureNetwork(snapshot: CaptureSnapshot, now: number) {
 		delay_p50_min: percentile(0.5),
 		delay_p90_min: percentile(0.9),
 		delay_histogram: delayHistogram(delays),
-		occupancy_mix:
-			occupancyTotal > 0
-				? Object.fromEntries(
-						Object.entries(occupancy).map(([key, count]) => [key, count / occupancyTotal]),
-					)
-				: null,
+		occupancy_mix,
 		scheduled_now: measured ? scheduled : null,
 		non_responding: measured ? silent : null,
 		cancelled_now: measured ? (snapshot.cancelled_now ?? null) : null,
@@ -312,9 +323,6 @@ export function captureNetwork(snapshot: CaptureSnapshot, now: number) {
 		coverage_pct: positions.vehicles.length
 			? percentage(classified, positions.vehicles.length)
 			: null,
-	});
-	return {
-		...payload,
 		captureFeed: positions.captureFeed,
 		capturePublishedAt: positions.capturePublishedAt,
 		captureRevision: JSON.stringify([positions.captureRevision, measured]),

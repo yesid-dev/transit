@@ -155,3 +155,8 @@ export function rankingsCsv(path: RankingPath, url: URL, request: Request, local
 		{ cuts: selection.kind === 'vehicle' ? 'day' : 'all' },
 	);
 }
+
+export function rankingsCsvHandler(path: RankingPath) {
+	return ({ params, url, request }: { params: { lang?: string }; url: URL; request: Request }) =>
+		rankingsCsv(path, url, request, params.lang === 'fr' ? 'fr' : 'en');
+}

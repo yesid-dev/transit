@@ -58,8 +58,6 @@ describe('filter URL key inventory', () => {
 			'from',
 			'to',
 			'date',
-			'n',
-			'affects',
 			'severity',
 			'vehicleType',
 			'timeOfDay',
@@ -70,7 +68,7 @@ describe('filter URL key inventory', () => {
 	});
 });
 
-describe('fromSearchParams — parsing + self-healing', () => {
+describe('fromSearchParams: parsing and self-healing', () => {
 	it('round-trips the map view with multiple lines and hours that cross midnight', () => {
 		const state = fromSearchParams(
 			sp('route=51,24&vehicleType=0&timeOfDay=22-06&dayType=weekday&mapDirection=1'),
@@ -119,7 +117,7 @@ describe('fromSearchParams — parsing + self-healing', () => {
 		expect(s.status).toEqual(['late']);
 	});
 
-	it('leaves an all-invalid enum field ABSENT (not an empty array)', () => {
+	it('leaves an all-invalid enum field absent (not an empty array)', () => {
 		const s = fromSearchParams(sp('status=nope,never&occupancy=overflowing'));
 		expect(s.status).toBeUndefined();
 		expect(s.occupancy).toBeUndefined();
@@ -130,9 +128,14 @@ describe('fromSearchParams — parsing + self-healing', () => {
 		expect(s.occupancy).toEqual(['full', 'empty']);
 	});
 
-	it('drops entity junk, keeps valid shape/entity filters', () => {
-		const s = fromSearchParams(sp('entity=bus,bogus,stop,bus'));
-		expect((s as { entities?: string[] }).entities).toEqual(['bus', 'stop']);
+	it('drops entity junk, keeps valid shape/entity filters, and decodes legacy bus alias', () => {
+		expect(fromSearchParams(sp('entity=vehicle,bogus,stop,vehicle')).entities).toEqual([
+			'vehicle',
+			'stop',
+		]);
+		const legacy = fromSearchParams(sp('entity=bus,bogus,stop,bus'));
+		expect(legacy.entities).toEqual(['vehicle', 'stop']);
+		expect(toSearchParams(legacy).toString()).toBe('entity=vehicle%2Cstop');
 	});
 
 	it('round-trips both markers hidden separately from the default', () => {
@@ -146,7 +149,7 @@ describe('fromSearchParams — parsing + self-healing', () => {
 
 	it('drops alert junk, keeps valid alert entity filters', () => {
 		const s = fromSearchParams(sp('alert=has_alert,bogus,has_alert'));
-		expect((s as { alerts?: string[] }).alerts).toEqual(['has_alert']);
+		expect(s.alerts).toEqual(['has_alert']);
 	});
 
 	it('keeps grain only when it is a valid Grain', () => {
@@ -175,62 +178,46 @@ describe('fromSearchParams — parsing + self-healing', () => {
 		});
 	});
 
-	it('drops a HALF window (only ?from or only ?to) — a half window is no window', () => {
+	it('drops a half window (only ?from or only ?to)', () => {
 		expect(fromSearchParams(sp('from=2026-06-01')).window).toBeUndefined();
 		expect(fromSearchParams(sp('to=2026-06-14')).window).toBeUndefined();
 	});
 
-	it('drops a MALFORMED bound (not YYYY-MM-DD) → no fabricated window', () => {
+	it('drops a malformed bound (not YYYY-MM-DD)', () => {
 		expect(fromSearchParams(sp('from=yesterday&to=2026-06-14')).window).toBeUndefined();
 		expect(fromSearchParams(sp('from=2026-6-1&to=2026-06-14')).window).toBeUndefined();
 	});
 
-	it('keeps ?n only when it is a valid worst-N rung (or "all")', () => {
-		expect(fromSearchParams(sp('n=20')).worstN).toBe('20');
-		expect(fromSearchParams(sp('n=all')).worstN).toBe('all');
-	});
-
-	it('drops a junk ?n (not one of the fixed rungs) → no fabricated cap', () => {
-		expect(fromSearchParams(sp('n=7')).worstN).toBeUndefined();
-		expect(fromSearchParams(sp('n=999')).worstN).toBeUndefined();
-		expect(fromSearchParams(sp('n=')).worstN).toBeUndefined();
-	});
-
-	it('parses a valid ISO ?date (the receipt single-day key, S13)', () => {
+	it('parses a valid ISO ?date', () => {
 		expect(fromSearchParams(sp('date=2026-06-16')).date).toBe('2026-06-16');
 	});
 
-	it('drops a malformed ?date (not YYYY-MM-DD) → self-heals to absent', () => {
+	it('drops a malformed ?date (not YYYY-MM-DD)', () => {
 		expect(fromSearchParams(sp('date=yesterday')).date).toBeUndefined();
 		expect(fromSearchParams(sp('date=2026-6-1')).date).toBeUndefined();
 		expect(fromSearchParams(sp('date=')).date).toBeUndefined();
 	});
 
-	it('keeps ?date ORTHOGONAL to the ?from/?to window pair', () => {
+	it('keeps ?date orthogonal to the ?from/?to window pair', () => {
 		const s = fromSearchParams(sp('date=2026-06-16&from=2026-06-01&to=2026-06-14'));
 		expect(s.date).toBe('2026-06-16');
 		expect(s.window).toEqual({ from: '2026-06-01', to: '2026-06-14' });
 		expect(fromSearchParams(sp('date=2026-06-16')).window).toBeUndefined();
 	});
 
-	it('parses the alerts affects + severity axes (S15) and self-heals junk', () => {
-		expect(fromSearchParams(sp('affects=lines')).alertAffects).toBe('lines');
-		expect(fromSearchParams(sp('affects=stops')).alertAffects).toBe('stops');
-		expect(fromSearchParams(sp('affects=all')).alertAffects).toBeUndefined();
-		expect(fromSearchParams(sp('affects=bogus')).alertAffects).toBeUndefined();
+	it('parses alert severity and self-heals junk', () => {
 		expect(fromSearchParams(sp('severity=critical')).alertSeverity).toBe('critical');
 		expect(fromSearchParams(sp('severity=watch')).alertSeverity).toBe('watch');
 		expect(fromSearchParams(sp('severity=apocalyptic')).alertSeverity).toBeUndefined();
 	});
 
-	it('round-trips the alerts axes alongside ?route/?stop/?from/?to (fixed point)', () => {
-		const q = 'route=24&stop=52458&from=2026-06-01&to=2026-06-14&affects=lines&severity=high';
+	it('round-trips alert severity alongside ?route/?stop/?from/?to (fixed point)', () => {
+		const q = 'route=24&stop=52458&from=2026-06-01&to=2026-06-14&severity=high';
 		expect(round(q)).toBe(round(round(q)));
 		const s = fromSearchParams(sp(q));
 		expect([...s.routes]).toEqual(['24']);
 		expect([...s.stops]).toEqual(['52458']);
 		expect(s.window).toEqual({ from: '2026-06-01', to: '2026-06-14' });
-		expect(s.alertAffects).toBe('lines');
 		expect(s.alertSeverity).toBe('high');
 	});
 
@@ -240,8 +227,8 @@ describe('fromSearchParams — parsing + self-healing', () => {
 	});
 });
 
-describe('toSearchParams — canonical wire format', () => {
-	it('sorts + comma-joins sets and omits empty fields', () => {
+describe('toSearchParams: canonical wire format', () => {
+	it('sorts and comma-joins sets and omits empty fields', () => {
 		const s: FilterState = {
 			routes: new Set(['80', '10', '165']),
 			stops: new Set(),
@@ -252,7 +239,7 @@ describe('toSearchParams — canonical wire format', () => {
 		expect(toSearchParams(s).toString()).toBe('route=10%2C165%2C80&status=late%2Cunknown');
 	});
 
-	it('emits keys in the stable contract order (route,stop,trip,vehicle,status,occupancy,entity,alert,grain,from,to,date,n)', () => {
+	it('emits keys in the stable contract order', () => {
 		const s: FilterState = {
 			routes: new Set(['10']),
 			stops: new Set(['S']),
@@ -265,8 +252,8 @@ describe('toSearchParams — canonical wire format', () => {
 			grain: 'day',
 			window: { from: '2026-06-01', to: '2026-06-14' },
 			date: '2026-06-16',
-			worstN: '20',
-		} as unknown as FilterState;
+			alertSeverity: 'high',
+		};
 		const keys = [...toSearchParams(s).keys()];
 		expect(keys).toEqual([
 			'route',
@@ -281,7 +268,7 @@ describe('toSearchParams — canonical wire format', () => {
 			'from',
 			'to',
 			'date',
-			'n',
+			'severity',
 		]);
 	});
 
@@ -294,17 +281,6 @@ describe('toSearchParams — canonical wire format', () => {
 			date: '2026-06-16',
 		};
 		expect(toSearchParams(withDate).toString()).toBe('date=2026-06-16');
-	});
-
-	it('serializes the worst-N cap as ?n (omitted entirely when absent)', () => {
-		const withN: FilterState = {
-			routes: new Set(),
-			stops: new Set(),
-			trips: new Set(),
-			vehicles: new Set(),
-			worstN: 'all',
-		};
-		expect(toSearchParams(withN).toString()).toBe('n=all');
 	});
 
 	it('serializes a window as the ?from&?to pair (omitted entirely when absent)', () => {
@@ -338,7 +314,7 @@ describe('toSearchParams — canonical wire format', () => {
 	});
 });
 
-describe('round-trip — toSearchParams(fromSearchParams(u)) is an idempotent fixed point', () => {
+describe('round-trip: toSearchParams(fromSearchParams(u)) is an idempotent fixed point', () => {
 	const INPUTS = [
 		'',
 		'route=10',
@@ -347,6 +323,7 @@ describe('round-trip — toSearchParams(fromSearchParams(u)) is an idempotent fi
 		'route=10,,80&stop=',
 		'status=bogus,late',
 		'entity=bus,stop,bogus',
+		'entity=vehicle,stop,bogus',
 		'alert=has_alert,bogus',
 		'route=165&stop=ABC&trip=T1&vehicle=40061&status=on_time,late&occupancy=full&entity=stop&alert=has_alert&grain=week&from=2026-06-01&to=2026-06-14',
 		'from=2026-06-01&to=2026-06-14',
@@ -356,9 +333,6 @@ describe('round-trip — toSearchParams(fromSearchParams(u)) is an idempotent fi
 		'grain=decade',
 		'grain=range&from=2026-06-01&to=2026-06-14',
 		'window=30',
-		'n=20',
-		'n=all',
-		'n=7',
 		'date=2026-06-16',
 		'date=2026-06-16&from=2026-06-01&to=2026-06-14',
 		'date=yesterday',
@@ -380,16 +354,11 @@ describe('round-trip — toSearchParams(fromSearchParams(u)) is an idempotent fi
 			expect([...second.vehicles].sort()).toEqual([...first.vehicles].sort());
 			expect(second.status).toEqual(first.status);
 			expect(second.occupancy).toEqual(first.occupancy);
-			expect((second as { entities?: string[] }).entities).toEqual(
-				(first as { entities?: string[] }).entities,
-			);
-			expect((second as { alerts?: string[] }).alerts).toEqual(
-				(first as { alerts?: string[] }).alerts,
-			);
+			expect(second.entities).toEqual(first.entities);
+			expect(second.alerts).toEqual(first.alerts);
 			expect(second.grain).toEqual(first.grain);
 			expect(second.window).toEqual(first.window);
 			expect(second.date).toEqual(first.date);
-			expect(second.worstN).toEqual(first.worstN);
 		});
 	}
 
@@ -399,65 +368,65 @@ describe('round-trip — toSearchParams(fromSearchParams(u)) is an idempotent fi
 		);
 	});
 
-	it('canonicalizes the repeated-key + unsorted form to the comma + sorted form', () => {
+	it('canonicalizes the repeated-key and unsorted form to the comma and sorted form', () => {
 		expect(round('route=80&route=10&route=165')).toBe('route=10%2C165%2C80');
 	});
 });
 
-describe('back-compat — every published dialect keeps decoding (S7.5 decode table)', () => {
-	it('/map?status=late — codec A unchanged, grain/window absent', () => {
+describe('back-compat: published dialects keep decoding', () => {
+	it('/map?status=late leaves grain/window absent', () => {
 		const s = fromSearchParams(sp('status=late'));
 		expect(s.status).toEqual(['late']);
 		expect(s.grain).toBeUndefined();
 		expect(s.window).toBeUndefined();
 	});
 
-	it('/lines/24?grain=week — grain kept, no window', () => {
+	it('/lines/24?grain=week keeps grain with no window', () => {
 		const s = fromSearchParams(sp('grain=week'));
 		expect(s.grain).toBe('week');
 		expect(s.window).toBeUndefined();
 	});
 
-	it('/lines/24?grain=range&from&to — grain=range DROPPED (not a Grain), window carries the range', () => {
+	it('/lines/24?grain=range&from&to drops grain=range while keeping window', () => {
 		const s = fromSearchParams(sp('grain=range&from=2026-06-01&to=2026-06-14'));
 		expect(s.grain).toBeUndefined();
 		expect(s.window).toEqual({ from: '2026-06-01', to: '2026-06-14' });
 	});
 
-	it('BARE ?grain=range (no from/to) — grain dropped, NO fabricated window', () => {
+	it('bare ?grain=range drops grain with no fabricated window', () => {
 		const s = fromSearchParams(sp('grain=range'));
 		expect(s.grain).toBeUndefined();
 		expect(s.window).toBeUndefined();
 	});
 
-	it('/lines/24?from&to (no grain) — window present, grain absent (range implied by window)', () => {
+	it('/lines/24?from&to (no grain) keeps window with grain absent', () => {
 		const s = fromSearchParams(sp('from=2026-06-01&to=2026-06-14'));
 		expect(s.grain).toBeUndefined();
 		expect(s.window).toEqual({ from: '2026-06-01', to: '2026-06-14' });
 	});
 
-	it('inverted ?from>to — normalized to from<=to', () => {
+	it('inverted ?from>to normalizes to from<=to', () => {
 		expect(fromSearchParams(sp('from=2026-06-14&to=2026-06-01')).window).toEqual({
 			from: '2026-06-01',
 			to: '2026-06-14',
 		});
 	});
 
-	it('half window (?from only) — window undefined', () => {
+	it('half window (?from only) produces undefined window', () => {
 		expect(fromSearchParams(sp('from=2026-06-01')).window).toBeUndefined();
 	});
 
-	it('legacy ?window=30 / ?window=7 scalar — ignored (unknown key), no state', () => {
+	it('legacy ?window=30 / ?window=7 scalar is ignored as unknown key', () => {
 		expect(fromSearchParams(sp('window=30')).window).toBeUndefined();
 		expect(fromSearchParams(sp('window=7')).window).toBeUndefined();
 		expect(isEmptyFilterState(fromSearchParams(sp('window=30')))).toBe(true);
 	});
 
-	it('/lines/24?grain=day — grain kept unchanged', () => {
+	it('/lines/24?grain=day keeps grain unchanged', () => {
 		expect(fromSearchParams(sp('grain=day')).grain).toBe('day');
 	});
 
-	it('/lines/24?tab=receipt — ?tab is a separate owner (RouteDetail), never in the codec', () => {
+	it('/lines/24?tab=receipt ignores ?tab outside the codec', () => {
 		const s = fromSearchParams(sp('tab=receipt&route=24'));
 		expect([...s.routes]).toEqual(['24']);
 		expect(toSearchParams(s).has('tab')).toBe(false);

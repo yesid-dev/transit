@@ -141,7 +141,7 @@ describe('map report view', () => {
 			stops: new Set(['stop-9']),
 			trips: new Set(['trip-9']),
 			vehicles: new Set(['bus-9']),
-			entities: ['bus'],
+			entities: ['vehicle'],
 		};
 		expect(buildMapReportView(input({ source: file(vehicles), filter })).kind).toBe('ready');
 		expect(ids(buildMapReportView(input({ source: file(vehicles), filter })))).toEqual([]);

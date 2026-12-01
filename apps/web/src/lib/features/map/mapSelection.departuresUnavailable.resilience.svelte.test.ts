@@ -1,7 +1,7 @@
 import { render } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import { buildLiveIndex } from '#lib/live/index.ts';
-import type { IsoUtc, StopFile, StopIndexEntry } from '#lib/schemas/index.ts';
+import type { IsoUtc, StopIndexEntry } from '#lib/schemas/index.ts';
 import MapSelectionSummary from './MapSelectionSummary.svelte';
 import { resolveMapSelection } from './selectionSession/mapSelection';
 
@@ -11,29 +11,16 @@ const stops: StopIndexEntry[] = [
 	{ id: 'stop-1', name: 'Sherbrooke / Saint-Denis', code: '52618', lat: 45.51, lon: -73.57 },
 ];
 
-const stopFiles: StopFile[] = [
-	{
-		generated_utc: utc('2026-06-15T00:00:00Z'),
-		id: 'stop-1',
-		name: 'Sherbrooke / Saint-Denis',
-		lat: 45.51,
-		lon: -73.57,
-		code: '52618',
-		routes_served: ['24'],
-		scheduled: [{ route: '24', headsign: 'East', times: ['12:00'] }],
-	},
-];
-
 describe('stop departures resilience', () => {
 	it('keeps an unavailable departures source distinct from a successfully empty board', () => {
 		const index = buildLiveIndex({ stopDepartures: null });
 		const unavailable = resolveMapSelection(
 			{ kind: 'stop', id: 'stop-1' },
-			{ index, stops, stopFiles, departuresAvailable: false },
+			{ index, stops, departuresAvailable: false },
 		);
 		const empty = resolveMapSelection(
 			{ kind: 'stop', id: 'stop-1' },
-			{ index, stops, stopFiles, departuresAvailable: true },
+			{ index, stops, departuresAvailable: true },
 		);
 
 		if (unavailable?.kind !== 'stop' || empty?.kind !== 'stop') {
@@ -41,9 +28,7 @@ describe('stop departures resilience', () => {
 		}
 
 		expect(unavailable.departures).toBeNull();
-		expect(unavailable.routeTimes[0].liveDepartures).toBeNull();
 		expect(empty.departures).toEqual([]);
-		expect(empty.routeTimes[0].liveDepartures).toEqual([]);
 	});
 
 	it.each([
@@ -55,11 +40,11 @@ describe('stop departures resilience', () => {
 			const index = buildLiveIndex({ stopDepartures: null });
 			const unavailable = resolveMapSelection(
 				{ kind: 'stop', id: 'stop-1' },
-				{ index, stops, stopFiles, departuresAvailable: false },
+				{ index, stops, departuresAvailable: false },
 			);
 			const answered = resolveMapSelection(
 				{ kind: 'stop', id: 'stop-1' },
-				{ index, stops, stopFiles, departuresAvailable: true },
+				{ index, stops, departuresAvailable: true },
 			);
 			if (unavailable?.kind !== 'stop' || answered?.kind !== 'stop') {
 				throw new Error('expected stop details');

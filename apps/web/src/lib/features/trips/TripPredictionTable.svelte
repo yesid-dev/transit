@@ -7,7 +7,7 @@
 	import { clockTime, minuteReading } from '#lib/site/presenter.ts';
 	import { DataTable, type DataTableColumn } from '@yesid/ui/table';
 	import { Button } from '@yesid/ui/button';
-	import { MaybeValue } from '@yesid/ui/dashboard';
+	import { AbsentValue } from '@yesid/ui/dashboard';
 	import { reportedOffset } from './tripReportCsv';
 	import { tripCopy } from './trips.copy';
 	let {
@@ -52,13 +52,13 @@
 	>
 {/snippet}
 {#snippet offsetCell(prediction: StopEta)}
+	{@const reading = minuteReading(reportedOffset(prediction.delay_min), locale, true)}
 	<span class="trip-stop-offset"
-		><MaybeValue
-			value={minuteReading(reportedOffset(prediction.delay_min), locale, true)}
-			absentLabel={absence.label}
-			absentExplanation={absence.why}
-			variant="row"
-		/></span
+		>{#if reading == null}<AbsentValue
+				label={absence.label}
+				explanation={absence.why}
+				variant="row"
+			/>{:else}{reading}{/if}</span
 	>
 {/snippet}
 

@@ -1,5 +1,6 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { getCaptureResponse } from '#lib/server/engine.ts';
+import { validCityId, validEntityId } from '#lib/server/entityIdentity.ts';
 
 const noStore = { 'cache-control': 'no-store' };
 
@@ -7,16 +8,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	const city = url.searchParams.get('city');
 	const kind = (['line', 'stop', 'trip'] as const).find((key) => url.searchParams.has(key));
 	const id = kind ? url.searchParams.get(kind) : null;
-	if (
-		url.searchParams.size !== 2 ||
-		!city ||
-		!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(city) ||
-		!kind ||
-		!id ||
-		id.length > 256 ||
-		id !== id.trim() ||
-		/[^\S ]|\p{C}/u.test(id)
-	) {
+	if (url.searchParams.size !== 2 || !validCityId(city) || !kind || !validEntityId(id)) {
 		return json({ state: 'invalid_scope' }, { status: 400, headers: noStore });
 	}
 	try {
@@ -32,6 +24,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
 			if (retryAfter) headers.set('retry-after', retryAfter);
 			return new Response(response.body, { status: response.status, headers });
 		}
+		await response?.body?.cancel().catch(() => {});
 	} catch {
 		// The next Live refresh can recover from an expired or unavailable proxy connection.
 	}

@@ -4,7 +4,6 @@
 	import RecordEvidenceLine from '#lib/features/record/RecordEvidenceLine.svelte';
 	import RecordScreen from '#lib/features/record/RecordScreen.svelte';
 	import { page } from '$app/state';
-	import { SvelteURL } from 'svelte/reactivity';
 	import { RoutePlate } from '@yesid/ui/brand';
 	import { DashboardGrid, Surface } from '@yesid/ui/layout';
 	import type { DataTableColumn } from '@yesid/ui/table';
@@ -68,7 +67,9 @@
 		unconfirmedTripsRange,
 	} from '#lib/site/presenter.ts';
 	import { tripOutcomes, unsettledTrips } from '#lib/features/record/tripOutcomes.ts';
-	import { carryFrameState, frameHref, recordStart } from '#lib/site/frameState.ts';
+	import { carryFrameState, recordStart } from '#lib/site/frameState.ts';
+	import { pinnedRecordUrl } from '#lib/features/record/recordScreen.ts';
+	import { createSettledReport } from '#lib/features/record/settledRecord.svelte.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import type { DailySection } from '#lib/server/departureDailyRecord.ts';
 	import type {
@@ -105,41 +106,19 @@
 	const subtitle = $derived(
 		operator && operator !== cityName ? [operator, cityName].join(', ') : cityName,
 	);
-	const pinned = $derived.by(() => {
-		const url = new SvelteURL(page.url.href);
-		url.searchParams.set('provider', city);
-		url.searchParams.delete('date');
-		url.hash = '';
-		return new URL(
-			frameHref(url, { mode: 'record', period: period && { ...period, preset: null } }),
-			url,
-		);
-	});
+	const pinned = $derived(
+		pinnedRecordUrl(page.url, { city, period, deleteParams: ['date'], clearHash: true }),
+	);
 	function link(path: string) {
 		return carryFrameState(localizeHref(path, lang, city), pinned);
 	}
 	const answers = $derived(new Map(data.sections.map(({ section, answer }) => [section, answer])));
-	let settledReport = $state.raw<typeof data>();
-	$effect(() => {
-		const report = data;
-		let active = true;
-		void Promise.allSettled(report.sections.map(({ answer }) => answer)).then(async (results) => {
-			if (report.directory) await Promise.resolve(report.directory).catch(() => {});
-			if (
-				active &&
-				!results.some(
-					(result) =>
-						result.status === 'fulfilled' &&
-						(result.value.kind === 'busy' || result.value.kind === 'timeout'),
-				)
-			)
-				settledReport = report;
-		});
-		return () => {
-			active = false;
-		};
-	});
-	const printReady = $derived(settledReport === data);
+	const reportSettled = createSettledReport(() => ({
+		key: data,
+		answers: data.sections.map(({ answer }) => answer),
+		extra: data.directory ? [data.directory] : undefined,
+	}));
+	const printReady = $derived(reportSettled());
 	const files = $derived(
 		data.sections
 			.filter(({ section }) => section !== 'messages' || !data.messagesLimited)
@@ -157,7 +136,7 @@
 	const messagesAnswer = $derived(answers.get('messages'));
 	const bandTitle = $derived(t('Early, on time and late', 'En avance, à l’heure et en retard'));
 	const source = $derived(citationSource(operator ?? cityName, routeData.provider, lang));
-	// Each card waits as its final shape (holistic pass D4); a busy card keeps it.
+	// Each card waits in its final shape; a busy card keeps it.
 	const waiting = {
 		// The answer carries the unconfirmed-trips range under its figure, as a comparison line.
 		answer: { shape: 'answer', comparison: true },
@@ -190,7 +169,7 @@
 	function readingText(result: EngineResult<EngineAnswer> | undefined) {
 		const answer = measure(result);
 		if (answer) return recordState(readingState(answer))[lang];
-		// The waiting words of a busy card, as a part of the answer's sentence (D6).
+		// Waiting words for a busy card, inline in the answer sentence.
 		return result?.kind === 'busy' ? t('Waiting for a turn', 'En attente') : unavailable;
 	}
 	function evidenceSample(answer: EngineAnswer, section: DailySection) {
@@ -951,7 +930,7 @@
 </Surface>
 
 <style>
-	/* A short card keeps its own height instead of a band of nothing under its rows (F1.1). */
+	/* A short card keeps its own height instead of a band of nothing under its rows. */
 	.report-pair {
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));

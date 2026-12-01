@@ -6,7 +6,7 @@
 		type FloatingRect,
 		type MapHoverAction,
 		type MapHoverFact,
-	} from '@yesid/ui/map';
+	} from '#lib/components/map/chrome/index.ts';
 	import { Separator } from '@yesid/ui/separator';
 	import { isInService, vehicleServiceCopy } from '#lib/live/vehicleService.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
@@ -247,7 +247,7 @@
 	{/if}
 
 	{#if peek.alerts && peek.alerts.length > 0}
-		<MapDetailAlerts alerts={peek.alerts} {locale} {t} presentation="peek-passive" />
+		<MapDetailAlerts alerts={peek.alerts} {locale} {t} />
 	{/if}
 {/snippet}
 

@@ -4,11 +4,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { admitTelemetry, readTelemetryJson } from '#lib/server/telemetry.ts';
 import { PATHS } from '#lib/site/seoFiles.ts';
-import {
-	MAX_VITALS_BODY_BYTES,
-	parseVitalsBeacon,
-	type VitalsSample,
-} from '@yesid/analytics/vitals';
+import { MAX_VITALS_BODY_BYTES, parseVitalsBeacon, type VitalsSample } from '#lib/site/vitals.ts';
 
 export const prerender = false;
 

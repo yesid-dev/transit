@@ -1,47 +1,39 @@
-import { delocalizePath, type Locale } from '#lib/i18n/index.ts';
-import { isRankingPath } from '#lib/features/rankings/rankingSelection.ts';
-import { lineFrameView } from '#lib/site/lineFrame.ts';
-import { stopFrameView } from '#lib/site/stopFrame.ts';
-import { networkRecordView } from '#lib/site/networkFrame.ts';
-import { mapLayerFor } from '#lib/site/mapFrame.ts';
+import type { Locale } from '#lib/i18n/index.ts';
 import { dateRange, longDate, recordNoticeDates } from '#lib/site/presenter.ts';
 import {
 	RECORD_START,
 	frameDateLimit,
+	lineFrameView,
+	mapLayerFor,
+	networkRecordView,
 	parseFrameState,
 	periodError,
 	receiptFrameParams,
 	recordAnswerPeriod,
+	stopFrameView,
 	unpublishedRecordDates,
 	type FrameClock,
 } from '#lib/site/frameState.ts';
+import { classifyFrameRoute } from '#lib/site/routes.ts';
 import { frameCopy } from './frameCopy.ts';
 
 export { frameCopy };
 
-// Reading documents, the definitions and search read no record: no View or Period to choose.
-const readingPaths = [
-	'/roadmap',
-	'/privacy',
-	'/terms',
-	'/accessibility',
-	'/metrics',
-	'/metrics/archive',
-	'/search',
-];
-
 export function frameControlsState(url: URL, clock: FrameClock, errorPage = false) {
-	const path = delocalizePath(url.pathname).replace(/\/$/, '') || '/';
-	const recordOnly =
-		isRankingPath(path) || ['/lines', '/stops', '/receipt', '/download'].includes(path);
-	const line = /^\/lines\/[^/]+$/.test(path);
-	const stop = /^\/stop\/[^/]+$/.test(path);
-	const vehicle = path === '/vehicles' || path.startsWith('/vehicle/');
-	const map = path === '/map';
-	const liveOnly = path.startsWith('/trip/');
-	const showRail = !errorPage && !readingPaths.includes(path);
-	const multiDayCutPath =
-		isRankingPath(path) || line || stop || ['/', '/network', '/lines', '/stops'].includes(path);
+	const {
+		path,
+		recordOnly,
+		line,
+		stop,
+		vehicle,
+		departure,
+		map,
+		liveOnly,
+		reading,
+		multiDayCutPath,
+		usesFrameRecord,
+	} = classifyFrameRoute(url.pathname);
+	const showRail = !errorPage && !reading;
 	const params =
 		path === '/receipt' ? receiptFrameParams(url.searchParams, clock) : url.searchParams;
 	const parsed = parseFrameState(params, clock);
@@ -52,20 +44,13 @@ export function frameControlsState(url: URL, clock: FrameClock, errorPage = fals
 	else if (stop) mode = stopFrameView(url);
 	else if (map) mode = mapLayerFor(url.searchParams) === 'live' ? 'live' : 'record';
 	else if (path === '/network') mode = networkRecordView(url) ? 'record' : 'live';
-	const usesFrameRecord =
-		recordOnly ||
-		line ||
-		stop ||
-		path.startsWith('/departure/') ||
-		['/', '/alerts', '/network', '/status', '/vehicles'].includes(path) ||
-		path.startsWith('/vehicle/');
 	const usesAboutRail =
 		!errorPage &&
 		(multiDayCutPath ||
 			vehicle ||
 			path === '/alerts' ||
 			path === '/status' ||
-			(mode === 'record' && path.startsWith('/departure/')));
+			(mode === 'record' && departure));
 	const showDayCut = !errorPage && mode === 'record' && (multiDayCutPath || vehicle);
 	const showHourCut = !errorPage && mode === 'record' && multiDayCutPath;
 	const period =

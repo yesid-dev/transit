@@ -54,7 +54,7 @@ function provider(id, operator, alerts = true, licensed = true) {
 }
 
 function fixture(t, { city = "stm", status, missing = false, admitted = true, alerts = true,
-  sourceDate, datedNotice = false,
+  sourceDate, datedNotice = false, catalogVersion,
   endpoint = "fixture.r2.cloudflarestorage.com", r2Error, wrongRange = false, version = "11" } = {}) {
   const tables = ["12", "13"].includes(version) ? [...TABLES, "segment_runs"] : TABLES;
   const manifest = {
@@ -99,6 +99,7 @@ function fixture(t, { city = "stm", status, missing = false, admitted = true, al
             },
           });
           return Response.json({
+            ...(catalogVersion !== undefined ? { cleaning_version: catalogVersion } : {}),
             default_provider: "stm",
             providers: [
               provider("stm", "STM"),
@@ -387,4 +388,83 @@ test("a ranged R2 read matches the fixed SigV4 signature", async (t) => {
     "AWS4-HMAC-SHA256 Credential=fixture-key/20261120/auto/s3/aws4_request, " +
     "SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, " +
     "Signature=b114114ecf208c15a970e29ddeb1197699d794f64496da64ce6a05823c65ee12");
+});
+
+function installEdgeCache(t) {
+  const entries = new Map();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  Object.defineProperty(globalThis, "caches", {
+    configurable: true,
+    value: {
+      default: {
+        async match(key) {
+          const entry = entries.get(key.url);
+          if (!entry || entry.expiresAt <= Date.now()) return undefined;
+          return new Response(entry.bytes, { status: entry.status, headers: entry.headers });
+        },
+        async put(key, response) {
+          const ttl = Number(response.headers.get("cache-control").split("=")[1]);
+          const bytes = await response.arrayBuffer();
+          const headers = new Headers(response.headers);
+          entries.set(key.url, { ttl, expiresAt: Date.now() + ttl * 1000, bytes, status: response.status, headers });
+        },
+      },
+    },
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "caches", previous);
+    else delete globalThis.caches;
+  });
+  return entries;
+}
+
+test("downloads use catalog.cleaning_version without /data-health, cache missing days, and skip R2 on 304 and 416", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-25T12:00:00Z") });
+  const entries = installEdgeCache(t);
+  const { fetch, keys, upstream, admissions } = fixture(t, { version: "12", catalogVersion: 12 });
+
+  const listing = await fetch(`${STM}?date=${DATE}`);
+  assert.equal(listing.status, 200);
+  const payload = await listing.json();
+  assert.equal(payload.cleaning_version, "12");
+  assert.deepEqual(upstream.map((url) => url.pathname), ["/cities"]);
+  assert.equal(admissions.length, 1);
+
+  // 304 (If-None-Match) and 416 (unsatisfiable Range) skip R2 file HEAD/GET entirely.
+  const filePath = `${STM}/${DATE}/stop_events.parquet`;
+  const keysBefore = keys.length;
+  const notModified = await fetch(filePath, { headers: { "if-none-match": `"${SHA}"` } });
+  assert.equal(notModified.status, 304);
+  const badRange = await fetch(filePath, { headers: { range: "bytes=99-" } });
+  assert.equal(badRange.status, 416);
+  assert.equal(badRange.headers.get("content-range"), "bytes */5");
+  assert.equal(keys.length, keysBefore);
+  assert.equal(admissions.length, 3);
+
+  // Missing day is cached in Edge Cache for OPEN_TTL so repeated probes do not hit R2.
+  const missingDate = "2026-11-19";
+  const firstMissing = await (await fetch(`${STM}?date=${missingDate}`)).json();
+  assert.equal(firstMissing.status, "missing");
+  const keysAfterFirstMissing = keys.length;
+  const secondMissing = await (await fetch(`${STM}?date=${missingDate}`)).json();
+  assert.equal(secondMissing.status, "missing");
+  assert.equal(keys.length, keysAfterFirstMissing);
+  assert.equal(entries.get(`https://data.test/__transit_download_cache/v2/stm/${missingDate}/v12`).ttl, 30);
+
+  // After OPEN_TTL expires, the missing day re-checks R2 (and still never calls /data-health).
+  t.mock.timers.tick(31_000);
+  assert.equal((await (await fetch(`${STM}?date=${missingDate}`)).json()).status, "missing");
+  assert.equal(keys.length, keysAfterFirstMissing + 1);
+  assert.ok(upstream.every((url) => url.pathname === "/cities"));
+});
+
+test("file downloads enforce visitor admission before opening clean storage", async (t) => {
+  const { fetch, keys, upstream, admissions } = fixture(t, { admitted: false, catalogVersion: 12, version: "12" });
+  const response = await fetch(`${STM}/${DATE}/stop_events.parquet`, {
+    headers: { "cf-connecting-ip": "192.0.2.9" },
+  });
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("retry-after"), "60");
+  assert.equal(admissions.length, 1);
+  assert.deepEqual([keys, upstream], [[], []]);
 });

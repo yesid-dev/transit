@@ -1,6 +1,7 @@
 import '#lib/site/configureBrowserValidation.ts';
 import { z } from 'zod';
 import { LiveScheduleEvidenceSchema, SilentTripsSchema } from '#lib/schemas/network.ts';
+import { retryAfterMs } from './livePoll.ts';
 import { noteServerTime } from './serverTime.ts';
 
 const stamp = z.iso.datetime({ offset: true });
@@ -216,12 +217,14 @@ export async function fetchCaptureSnapshot(
 	signal: AbortSignal | undefined,
 	fetcher: typeof fetch = fetch,
 	cache?: RequestCache,
-	onHeaders?: (headers: Headers) => void,
 ): Promise<CaptureSnapshot> {
 	const response = await fetcher(`/api/live?${new URLSearchParams({ city })}`, { signal, cache });
+	if (response.status === 503) {
+		const retryMs = retryAfterMs(response.headers);
+		if (retryMs != null) throw new CaptureScopeRefreshing(retryMs);
+	}
 	if (!response.ok) throw new Error('Live capture unavailable');
 	noteServerTime(response);
-	onHeaders?.(response.headers);
 	const snapshot = captureSnapshotSchema.parse(await response.json());
 	if (snapshot.city !== city) throw new Error('Live capture belongs to another city');
 	return snapshot;
@@ -236,10 +239,10 @@ export async function fetchCaptureTripScope(
 	const params = new URLSearchParams({ city, [scope.kind]: scope.id });
 	const response = await fetcher(`/api/live-trips?${params}`, { signal });
 	if (response.status === 503) {
-		const retry = Number(response.headers.get('retry-after'));
+		const retryMs = retryAfterMs(response.headers);
 		const body = await response.json().catch(() => null);
-		if (body?.state === 'refreshing' && Number.isSafeInteger(retry) && retry > 0) {
-			throw new CaptureScopeRefreshing(retry * 1000);
+		if (body?.state === 'refreshing' && retryMs != null) {
+			throw new CaptureScopeRefreshing(retryMs);
 		}
 	}
 	if (!response.ok) throw new Error('Live trip update unavailable');

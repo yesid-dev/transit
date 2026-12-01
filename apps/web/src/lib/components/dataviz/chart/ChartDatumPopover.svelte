@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { Portal } from 'bits-ui';
-	import { placeFloatingSurface, type FloatingSide } from '@yesid/ui/chart';
+	import { placeFloatingSurface, type FloatingSide } from '@yesid/ui/tooltip';
 	import type { ChartDatumPopoverController } from './useChartDatumPopover.svelte';
 
 	export interface ChartDatumPopoverProps {

@@ -1,7 +1,8 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import type { EngineResult, FinderCell, FinderSeries, RecordEvidence } from '#lib/server/engine.ts';
-import { frameHref } from '#lib/site/frameState.ts';
+import type { frameHref } from '#lib/site/frameState.ts';
 import { csvCell, csvDataHref } from '#lib/utils/csvDownload.ts';
+import { pinnedRecordUrl } from './recordScreen.ts';
 import {
 	choose,
 	emptyRecord,
@@ -82,9 +83,7 @@ export function finderRecordUrl(
 	city: string,
 	period: NonNullable<Parameters<typeof frameHref>[1]['period']>,
 ) {
-	const pinned = new URL(frameHref(url, { mode: 'record', period }), url);
-	pinned.searchParams.set('provider', city);
-	return pinned;
+	return pinnedRecordUrl(url, { city, period, keepPreset: true });
 }
 
 export function finderCsv(

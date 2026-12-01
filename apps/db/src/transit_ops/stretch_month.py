@@ -14,16 +14,15 @@ checked in place, with the receipt written last.
 
 import hashlib
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import duckdb
 
-from transit_ops.clean_day_output import _builder_git_commit
 from transit_ops.ingestion.storage import BronzeStorage
-from transit_ops.lake.objects import object_digest, put_create_only
+from transit_ops.lake.objects import builder_git_commit, file_sha256_and_size, publish_version
 from transit_ops.stretch_passes import STRETCH_VERSION
 
 TABLES = ("stretch_summary", "stretches")
@@ -31,6 +30,56 @@ TABLES = ("stretch_summary", "stretches")
 
 def month_prefix(provider: str) -> str:
     return f"stretch/v{STRETCH_VERSION}/{provider}"
+
+
+def _month_day_dates(storage: BronzeStorage, prefix: str, provider: str, month: str) -> set[date]:
+    base = f"{prefix}{month_prefix(provider)}/"
+    days: set[date] = set()
+    for key in storage.list_keys(f"{base}{month}-"):
+        parts = key.removeprefix(base).split("/")
+        if len(parts) == 2 and parts[1] == "manifest.json":
+            days.add(date.fromisoformat(parts[0]))
+    return days
+
+
+def _existing_rollup_days(
+    storage: BronzeStorage, prefix: str, provider: str, month: str
+) -> set[str] | None:
+    base = f"{prefix}{month_prefix(provider)}/months/{month}-"
+    markers = [key for key in storage.list_keys(base) if key.endswith("/manifest.json")]
+    if not markers:
+        return None
+    best: set[str] | None = None
+    for marker in markers:
+        receipt = json.loads(storage.read_bytes(marker))
+        days = receipt.get("days")
+        if isinstance(days, dict):
+            day_set = set(days)
+            if best is None or len(day_set) > len(best):
+                best = day_set
+    return best
+
+
+def sync_month_rollup(
+    storage: BronzeStorage,
+    prefix: str,
+    provider: str,
+    month: str,
+    *,
+    force_check: bool = False,
+    publish: Callable[..., str | None] | None = None,
+) -> str | None:
+    """Publish a closed-month rollup only when the month's day set changed."""
+    if not force_check:
+        days = _month_day_dates(storage, prefix, provider, month)
+        if not days:
+            return None
+        existing = _existing_rollup_days(storage, prefix, provider, month)
+        if existing is not None and existing == {day.isoformat() for day in days}:
+            return None
+    receipts = day_receipts(storage, prefix, provider, month)
+    publisher = publish_month_rollup if publish is None else publish
+    return publisher(storage, prefix, provider, month, receipts)
 
 
 def day_receipts(
@@ -131,17 +180,13 @@ def publish_month_rollup(
             )
         files: dict[str, dict[str, int | str]] = {}
         tables: dict[str, str] = {}
+        staged_files: list[tuple[str, Path, tuple[str, int]]] = []
         for table in TABLES:
             source = staged / table
-            data = source.read_bytes()
-            digest = hashlib.sha256(data).hexdigest()
+            digest, size = file_sha256_and_size(source)
             name = f"{table}-{digest[:16]}.parquet"
-            identity = (digest, len(data))
-            key = f"{folder}/{name}"
-            put_create_only(storage, source, key, expected=identity)
-            if object_digest(storage, key) != identity:
-                raise ValueError(f"Published month file checksum or size differs: {key}")
-            files[name] = {"sha256": digest, "byte_size": len(data)}
+            staged_files.append((name, source, (digest, size)))
+            files[name] = {"sha256": digest, "byte_size": size}
             tables[table] = name
         receipt = {
             "provider": provider,
@@ -154,14 +199,11 @@ def publish_month_rollup(
             "tables": tables,
             "files": files,
             "built_at_utc": datetime.now(UTC).isoformat(),
-            "builder_git_commit": _builder_git_commit(),
+            "builder_git_commit": builder_git_commit(),
         }
         manifest = work / "manifest.json"
         manifest.write_text(json.dumps(receipt, sort_keys=True) + "\n", "utf-8")
-        expected = manifest.read_bytes()
-        put_create_only(storage, manifest, marker)
-        if storage.read_bytes(marker) != expected:
-            raise ValueError(f"Published month receipt differs: {marker}")
+        publish_version(storage, folder, staged_files, manifest)
     return folder
 
 

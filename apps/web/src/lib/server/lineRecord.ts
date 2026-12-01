@@ -1,6 +1,7 @@
 import type { FrameCuts } from '#lib/site/frameState.ts';
 import { getRecordAnswer, type EnginePeriod } from './engine.ts';
 import type { DateWindow } from '#lib/record/window.ts';
+import { readingFilter } from './readingFilter.ts';
 import {
 	lineDirectionalFrequency,
 	lineRecordQueries,
@@ -32,7 +33,7 @@ export function loadLineRecord(
 	const sections = (
 		scheduleOnly ? Object.keys(lineScheduleQueries) : Object.keys(lineRecordQueries)
 	) as LineSection[];
-	const include = (section: string) => !only || only.has(section);
+	const include = readingFilter(only);
 	const ask = (section: LineSection) =>
 		getRecordAnswer(lineScreenQuery(section, line, direction, period), scope);
 	// The answer at the top of the screen reaches the engine first.

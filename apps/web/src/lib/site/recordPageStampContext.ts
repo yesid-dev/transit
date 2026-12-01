@@ -1,5 +1,5 @@
 import { getContext, setContext } from 'svelte';
-import { delocalizePath } from '#lib/i18n/routing.ts';
+import { isReportPrintPath } from './routes.ts';
 
 const KEY = Symbol('record page stamp');
 
@@ -17,9 +17,6 @@ export function recordPageStampContext(label: string | undefined) {
 	return new Map([[KEY, () => label]]);
 }
 
-/** The report screens whose Record view offers Print even when its address names no frame. */
-const reportPaths = new Set(['/', '/network', '/alerts', '/status']);
-
 /** Whether a page's Record actions include Print: a Record frame named in the address, or a report's Record view. */
 export function recordPrints(
 	url: { pathname: string; searchParams: { get(name: string): string | null } } | undefined,
@@ -27,6 +24,5 @@ export function recordPrints(
 ) {
 	if (!url) return false;
 	if (url.searchParams.get('frameMode') === 'record') return true;
-	const path = delocalizePath(url.pathname).replace(/\/$/, '') || '/';
-	return Boolean(recordStamp) && reportPaths.has(path);
+	return Boolean(recordStamp) && isReportPrintPath(url.pathname);
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { isSettled, whenAll, type Awaitable, type Ready } from '#lib/site/ready.ts';
-	import { untrack, type Snippet } from 'svelte';
+	import type { Snippet } from 'svelte';
 	import './stopCards.css';
 	import { page } from '$app/state';
 	import { FactList, FactRow } from '@yesid/ui/reporting';
@@ -18,6 +18,9 @@
 	import RecordChart from '#lib/features/record/charts/RecordChart.svelte';
 	import RecordChartToggle from '#lib/features/record/charts/RecordChartToggle.svelte';
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
+	import RecordUnavailable from '#lib/features/record/RecordUnavailable.svelte';
+	import { pinnedRecordUrl } from '#lib/features/record/recordScreen.ts';
+	import { createRetainedHeight } from '#lib/features/record/settledRecord.svelte.ts';
 	import { providerHasAlerts } from '#lib/site/providerCapabilities.ts';
 	import {
 		alertsNotPublishedLine,
@@ -53,8 +56,7 @@
 		RecordMeasure,
 	} from '#lib/server/engine.ts';
 	import type { loadStopRecord, StopSection } from '#lib/server/stopRecord.ts';
-	import { carryFrameState, frameHref } from '#lib/site/frameState.ts';
-	import { stopViewHref } from '#lib/site/stopFrame.ts';
+	import { carryFrameState, stopViewHref } from '#lib/site/frameState.ts';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 	import StopRecordLines from './StopRecordLines.svelte';
@@ -100,14 +102,9 @@
 	const stopLabel = $derived(t(`Stop ${stopCode}`, `Arrêt ${stopCode}`));
 	const name = $derived(stop.name === stop.id ? null : stopDisplayName(stop.name));
 	const subject = $derived(name ? `${stopLabel} · ${name}` : stopLabel);
-	const pinned = $derived.by(() => {
-		const link = stopViewHref(url, 'record');
-		link.searchParams.set('provider', record.city);
-		return new URL(
-			frameHref(link, { mode: 'record', period: { ...record.period, preset: null } }),
-			url,
-		);
-	});
+	const pinned = $derived(
+		pinnedRecordUrl(stopViewHref(url, 'record'), { city: record.city, period: record.period }),
+	);
 	const link = (path: string) => carryFrameState(localizeHref(path, locale, record.city), pinned);
 	const stamp = $derived({ kind: 'record' as const, label: recordStamp(record.period, locale) });
 	const answers = $derived(
@@ -119,32 +116,19 @@
 	const delayReserve = $derived(
 		whenAll([answers.delay, answers.accessibility], (settled) => settled),
 	);
-	let content: HTMLDivElement;
-	let heldHeight = $state<number>();
-	let previous: { scope: string; from: string; to: string } | undefined;
-	$effect.pre(() => {
-		const scope = `${record.city}/${stop.id}`;
-		const { from, to } = record.period;
-		// Snapshot the settled scroll range before switching the existing card bodies.
-		if (previous?.scope === scope && (previous.from !== from || previous.to !== to) && content)
-			heldHeight = untrack(() => content.getBoundingClientRect().height);
-		else if (previous?.scope !== scope) heldHeight = undefined;
-		previous = { scope, from, to };
-		const pending = [
+	let content = $state<HTMLDivElement>();
+	const heldHeight = createRetainedHeight(() => ({
+		scope: `${record.city}/${stop.id}`,
+		periodKey: `${record.period.from}/${record.period.to}`,
+		container: content,
+		pending: [
 			record.grid,
 			record.network,
 			record.networkDaily,
 			record.delivery,
 			...Object.values(answers),
-		];
-		let current = true;
-		void Promise.allSettled(pending).then(() => {
-			if (current) heldHeight = undefined;
-		});
-		return () => {
-			current = false;
-		};
-	});
+		],
+	}));
 	const files = $derived(
 		record.sections.map(({ section }) => ({
 			href: recordSectionLinks(pinned, section).csv,
@@ -193,6 +177,10 @@
 
 {#snippet gap(result: EngineResult<EngineAnswer>, shape?: RecordWaiting)}
 	{#if result.kind === 'busy'}<RecordPending {locale} busy {shape} />
+	{:else if result.kind === 'unreachable' && result.retry}<RecordUnavailable
+			{locale}
+			retry={result.retry}
+		/>
 	{:else}
 		{@const answer = result.kind === 'answer' ? result.answer : null}
 		{@const state = answer && 'state' in answer ? answer.state : undefined}
@@ -362,7 +350,7 @@
 	bind:this={content}
 	class="stop-cards stop-record min-w-0"
 	data-slot="screen-content"
-	style:min-block-size={heldHeight === undefined ? undefined : `${heldHeight}px`}
+	style:min-block-size={heldHeight() === undefined ? undefined : `${heldHeight()}px`}
 >
 	<RecordGroup class="gap-[var(--space-card-gap)]">
 		<div data-screen-intro>{@render heading()}</div>

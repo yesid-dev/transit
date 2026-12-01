@@ -1,14 +1,13 @@
 import hashlib
 import json
 import struct
-from decimal import Decimal
 
 import duckdb
 import pytest
 
-from transit_ops.lake.csv_validation import InvalidCsvValue
 from transit_ops.lake.parquet_codec import (
     CsvHeaderMismatch,
+    InvalidCsvValue,
     ParquetCodec,
     RequiredValueMissing,
     connect,
@@ -84,20 +83,6 @@ def test_doubles_keep_their_bits(tmp_path, literal, expected):
         tmp_path, f"id,value\n1,{literal}\n".encode(), ("integer", "double precision"), metadata={}
     )
     assert struct.pack(">d", rows(window)[0][1]) == struct.pack(">d", expected)
-
-
-@pytest.mark.parametrize(
-    "pg_type,literal,expected",
-    [
-        ("numeric(12,2)", "1.50", Decimal("1.50")),
-        ("numeric", "1.50", "1.50"),
-        ("smallint[]", '"{1,NULL,3}"', "{1,NULL,3}"),
-        ("jsonb", '"{""a"": 1}"', '{"a": 1}'),
-    ],
-)
-def test_decimals_and_postgres_text_are_exact(tmp_path, pg_type, literal, expected):
-    window = write(tmp_path, f"id,value\n1,{literal}\n".encode(), ("integer", pg_type), metadata={})
-    assert rows(window) == [(1, expected)]
 
 
 @pytest.mark.parametrize("data", [b"value,id\nx,1\n", b"id\n1\n", b"id,value\r\n1,x\r\n"])

@@ -94,8 +94,6 @@
 		rows: readonly Row[];
 		columns?: readonly Column<Row>[];
 		leadingColumn?: Column<Row>;
-		/** Remove with the Rankings caller in S-fleet. The shared name column owns its width. */
-		nameWidth?: string;
 		value?: string;
 		sort?: RecordTableSort;
 		showSortChoices?: boolean;

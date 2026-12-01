@@ -67,7 +67,7 @@ function emptyHeldSpace(
 
 /**
  * A reading's reserved height (a card body, a chart slot, a disclosure) exists only so the screen
- * does not move while its answer is on its way (closing audit, Fable MUST 3). Once the answer is
+ * does not move while its answer is on its way. Once the answer is
  * in, a short one (a sentence, a one-row grid) must not keep an empty band.
  *
  * Mark the element with `data-held={heldWhileLoading(answer)}` and give it the reserve in CSS as

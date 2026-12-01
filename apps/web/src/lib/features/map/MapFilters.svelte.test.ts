@@ -188,7 +188,7 @@ describe('MapFilters', () => {
 		const store = createFilterStore(emptyFilterState());
 		store.addRoute('161');
 		store.addStop('53355');
-		store.toggleEntity('stop');
+		store.toggleMarker('vehicle');
 		store.toggleStatus('late');
 
 		const { container, getByRole } = render(MapFilters, {

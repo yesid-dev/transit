@@ -242,6 +242,15 @@ export type VehicleSpriteReceipt = StateBadgeReceipt &
 		pixelRatio: number;
 	}>;
 
+const receiptCanvases = new WeakMap<VehicleSpriteReceipt, ReadonlyMap<string, HTMLCanvasElement>>();
+
+/** Direct offscreen canvases baked for the 2D vehicle overlay, avoiding ImageData round-trips. */
+export function spriteCanvasesFor(
+	receipt: VehicleSpriteReceipt,
+): ReadonlyMap<string, HTMLCanvasElement> | undefined {
+	return receiptCanvases.get(receipt);
+}
+
 export function countStateBadgePaintedPixels(image: ImageData): number {
 	if (image.width !== image.height || image.width % SIZE !== 0) {
 		throw new Error('[vehicleSprites] state badge image must be a square 26px DPR multiple');
@@ -354,18 +363,22 @@ export function bakeVehicleSprites(
 		const fill = vehicleFill(mapOccupancyColour(occupancy), '#7a5fb0');
 		const outline = forced ? vehicleHalo : foreground;
 		const detail = forced ? vehicleHalo : resolveColor(measureRampInk[level]!, vehicleHalo);
+		const index = queue(vehicleCanvas(fill, outline, detail));
 		for (const status of STATUS_CODES) {
-			add(occupancyBodyIconId(status, occupancy), vehicleCanvas(fill, outline, detail));
+			sprites.push({ id: occupancyBodyIconId(status, occupancy), index });
 		}
 	}
 	for (const code of OCCUPANCY_CODES as readonly OccupancyCode[]) {
 		const id = occupancyBadgeIconId(code);
 		const glyph = occupancyGlyph(code);
-		badges.push({
-			id,
-			image: add(id, stateBadgeCanvas(glyph, foreground, vehicleHalo)),
-			mask: queue(stateGlyphMaskCanvas(glyph, vehicleHalo)),
-		});
+		const image = add(id, stateBadgeCanvas(glyph, foreground, vehicleHalo));
+		if (registerVehicleImages) {
+			badges.push({
+				id,
+				image,
+				mask: queue(stateGlyphMaskCanvas(glyph, vehicleHalo)),
+			});
+		}
 	}
 	add(
 		VEHICLE_ICON,
@@ -373,27 +386,41 @@ export function bakeVehicleSprites(
 	);
 	add(HEADING_ICON, chevronCanvas(foreground, vehicleHalo));
 	add(SILENT_ICON, silentBadgeCanvas(foreground, vehicleHalo));
-	add(STOP_ICON, stopPinCanvas(resolveColor(STOP_FILL_TOKEN, STOP_FILL_FALLBACK), background));
+	const stopIndex = add(
+		STOP_ICON,
+		stopPinCanvas(resolveColor(STOP_FILL_TOKEN, STOP_FILL_FALLBACK), background),
+	);
 
-	const images = readSpriteCanvases(canvases);
+	const directCanvases = new Map<string, HTMLCanvasElement>();
+	for (const { id, index } of sprites) directCanvases.set(id, canvases[index]!);
+
 	const stateBadges: Record<string, number> = {};
 	const stateBadgeImages: Record<string, ImageData> = {};
 	const stateGlyphMasks: Record<string, number> = {};
 	const stateGlyphMaskImages: Record<string, ImageData> = {};
 	const spriteImages: Record<string, ImageData> = {};
-	for (const { id, image, mask } of badges) {
-		stateBadgeImages[id] = images[image];
-		stateGlyphMaskImages[id] = images[mask];
-		stateBadges[id] = countStateBadgePaintedPixels(images[image]);
-		stateGlyphMasks[id] = countStateBadgePaintedPixels(images[mask]);
+
+	if (registerVehicleImages) {
+		const images = readSpriteCanvases(canvases);
+		for (const { id, image, mask } of badges) {
+			stateBadgeImages[id] = images[image]!;
+			stateGlyphMaskImages[id] = images[mask]!;
+			stateBadges[id] = countStateBadgePaintedPixels(images[image]!);
+			stateGlyphMasks[id] = countStateBadgePaintedPixels(images[mask]!);
+		}
+		for (const { id, index } of sprites) {
+			spriteImages[id] = images[index]!;
+			if (map.hasImage(id)) map.removeImage(id);
+			map.addImage(id, images[index]!, { pixelRatio: RATIO });
+		}
+	} else {
+		const [stopImage] = readSpriteCanvases([canvases[stopIndex]!]);
+		spriteImages[STOP_ICON] = stopImage!;
+		if (map.hasImage(STOP_ICON)) map.removeImage(STOP_ICON);
+		map.addImage(STOP_ICON, stopImage!, { pixelRatio: RATIO });
 	}
-	for (const { id, index } of sprites) {
-		spriteImages[id] = images[index];
-		if (id !== STOP_ICON && !registerVehicleImages) continue;
-		if (map.hasImage(id)) map.removeImage(id);
-		map.addImage(id, images[index], { pixelRatio: RATIO });
-	}
-	return Object.freeze({
+
+	const receipt: VehicleSpriteReceipt = Object.freeze({
 		stateBadges: Object.freeze(stateBadges),
 		stateBadgeImages: Object.freeze(stateBadgeImages),
 		stateGlyphMasks: Object.freeze(stateGlyphMasks),
@@ -401,6 +428,8 @@ export function bakeVehicleSprites(
 		sprites: Object.freeze(spriteImages),
 		pixelRatio: RATIO,
 	});
+	receiptCanvases.set(receipt, directCanvases);
+	return receipt;
 }
 
 function readSpriteCanvases(canvases: readonly HTMLCanvasElement[]): ImageData[] {

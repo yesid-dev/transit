@@ -66,7 +66,7 @@ This local loop supplements the full CI gates; failures propagate.
 CI also checks the social cards, icons, map posters and deploy dry runs. Shared
 design changes belong in
 [yesid.design](https://github.com/yesid-dev/yesid.design); the `@yesid/*`
-URLs in `apps/web/package.json` pin the exact release in use (`v0.67.0`).
+URLs in `package.json` and `apps/web/package.json` pin the exact release in use.
 
 ## Python pipelines
 

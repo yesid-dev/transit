@@ -1,9 +1,20 @@
-import { noStoreJson } from "./cors.js";
+import { cacheMatch, cachePut, defaultEdgeCache, OPEN_TTL, scheduleCachePut } from "./answer-cache.js";
+import { jsonMessage, noStoreJson } from "./cors.js";
+import { hasEngineBearer } from "./engine-auth.js";
 import { serviceDate } from "./question-params.js";
 
 const DAY = 86_400_000;
+const PURGE_CACHE_TTL = OPEN_TTL;
 const purgeKey = (city) => `purges/v1/${city}.json`;
+const purgeCacheKey = (origin, city) => new Request(`${origin}/__transit_purge_cache/v1/${city}`);
 const revisionPattern = /^[0-9a-f-]{36}$/i;
+
+const inFlightPurgeReads = new Map();
+let purgeGeneration = 0;
+
+function own(record, key) {
+  return record && Object.hasOwn(record, key) ? record[key] : null;
+}
 
 function recordDays(from, to) {
   const start = serviceDate(from);
@@ -12,48 +23,97 @@ function recordDays(from, to) {
   return Array.from({ length }, (_, index) => new Date(start + index * DAY).toISOString().slice(0, 10));
 }
 
+function isValidPurgeDays(days) {
+  return Boolean(
+    days &&
+    typeof days === "object" &&
+    !Array.isArray(days) &&
+    Object.entries(days).every(([day, revision]) =>
+      Number.isFinite(serviceDate(day)) &&
+      typeof revision === "string" &&
+      revisionPattern.test(revision)),
+  );
+}
+
 export async function readPurgeState(bucket, city) {
   const object = await bucket.get(purgeKey(city));
   if (!object) return { days: {}, etag: null };
   const days = await object.json();
-  if (!days || typeof days !== "object" || Array.isArray(days) ||
-      Object.entries(days).some(([day, revision]) =>
-        !Number.isFinite(serviceDate(day)) || typeof revision !== "string" || !revisionPattern.test(revision))) {
-    throw new Error("Invalid cache purge state");
-  }
+  if (!isValidPurgeDays(days)) throw new Error("Invalid cache purge state");
   return { days, etag: object.etag };
+}
+
+export async function loadPurgeState(bucket, city, { edgeCache = null, origin = null, waitUntil = null } = {}) {
+  const cacheKey = edgeCache && origin ? purgeCacheKey(origin, city) : null;
+  const cached = cacheKey && await cacheMatch(edgeCache, cacheKey);
+  if (cached) {
+    try {
+      const days = await cached.json();
+      if (isValidPurgeDays(days)) return days;
+    } catch {}
+  }
+
+  const inFlightKey = `${origin ?? ""}|${city}`;
+  let pending = inFlightPurgeReads.get(inFlightKey);
+  if (!pending) {
+    const generation = purgeGeneration;
+    pending = readPurgeState(bucket, city)
+      .then(({ days }) => {
+        if (generation === purgeGeneration && cacheKey) {
+          scheduleCachePut(edgeCache, cacheKey, JSON.stringify(days), {
+            ttl: PURGE_CACHE_TTL,
+            contentType: "application/json",
+            waitUntil,
+            label: "Transit purge cache write failed",
+          });
+        }
+        return days;
+      })
+      .catch(() => null)
+      .finally(() => {
+        if (inFlightPurgeReads.get(inFlightKey) === pending) inFlightPurgeReads.delete(inFlightKey);
+      });
+    inFlightPurgeReads.set(inFlightKey, pending);
+  }
+  return pending;
 }
 
 export function receiptScope(from, to, receipts, purges) {
   const days = recordDays(from, to);
   if (!receipts && !days.some((day) => Object.hasOwn(purges, day))) return null;
-  return JSON.stringify(days.map((day) => [receipts?.[day] ?? null, purges[day] ?? null]));
+  return JSON.stringify(days.map((day) => [own(receipts, day), own(purges, day)]));
 }
 
-export async function hasEngineBearer(request, token) {
-  const header = request.headers.get("authorization");
-  if (!token || !header) return false;
-  const encoder = new TextEncoder();
-  const algorithm = { name: "HMAC", hash: "SHA-256" };
-  const key = await crypto.subtle.importKey("raw", encoder.encode(token), algorithm, false, ["sign", "verify"]);
-  const expected = await crypto.subtle.sign(algorithm, key, encoder.encode(`Bearer ${token}`));
-  return crypto.subtle.verify(algorithm, key, expected, encoder.encode(header));
+export function stretchReceiptScope(from, to, stretchReceipts, purges) {
+  if (!stretchReceipts || typeof stretchReceipts !== "object" || Array.isArray(stretchReceipts) ||
+      !stretchReceipts.days || typeof stretchReceipts.days !== "object" || Array.isArray(stretchReceipts.days) ||
+      !stretchReceipts.months || typeof stretchReceipts.months !== "object" || Array.isArray(stretchReceipts.months)) {
+    return null;
+  }
+  const days = recordDays(from, to);
+  if (!days.length) return null;
+  const months = [...new Set(days.map((day) => day.slice(0, 7)))];
+  return JSON.stringify([
+    "stretch",
+    days.map((day) => [own(stretchReceipts.days, day), own(purges, day)]),
+    months.map((month) => own(stretchReceipts.months, month)),
+  ]);
 }
 
 export async function purgeRecord(request, env, publicCities) {
-  const reply = (status, body, headers = {}) => noStoreJson(body, { status, headers, cors: false });
-  if (request.method !== "POST") return reply(405, { message: "use POST" }, { allow: "POST" });
+  const errorReply = (status, text, headers = {}) => jsonMessage(status, text, { headers, cors: false });
+  if (request.method !== "POST") return errorReply(405, "use POST", { allow: "POST" });
   if (!await hasEngineBearer(request, env.TRANSIT1_ENGINE_ACCESS_TOKEN)) {
-    return reply(401, { message: "unauthorized" });
+    return errorReply(401, "unauthorized");
   }
-  const { searchParams: params } = new URL(request.url);
+  const { origin, searchParams: params } = new URL(request.url);
   const [city, from, to] = ["city", "from", "to"].map((name) => params.get(name));
   const days = from && to ? recordDays(from, to) : [];
   if (params.size !== 3 || !city || !publicCities?.has(city) || !days.length) {
-    return reply(400, { message: "provide a public city and an ordered date range of at most 400 days" });
+    return errorReply(400, "provide a public city and an ordered date range of at most 400 days");
   }
   const bucket = env.QUESTION_ANSWERS;
-  if (!bucket) return reply(503, { message: "shared answer cache unavailable" });
+  if (!bucket) return errorReply(503, "shared answer cache unavailable");
   const revision = crypto.randomUUID();
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -63,10 +123,23 @@ export async function purgeRecord(request, env, publicCities) {
         onlyIf: saved.etag ? { etagMatches: saved.etag } : { etagDoesNotMatch: "*" },
         httpMetadata: { contentType: "application/json" },
       });
-      if (result) return reply(200, { city, from, to, days: days.length, revision });
+      if (result) {
+        purgeGeneration += 1;
+        for (const key of inFlightPurgeReads.keys()) {
+          if (key.endsWith(`|${city}`)) inFlightPurgeReads.delete(key);
+        }
+        const cache = defaultEdgeCache();
+        if (cache) {
+          await cachePut(cache, purgeCacheKey(origin, city), JSON.stringify(updated), {
+            ttl: PURGE_CACHE_TTL,
+            contentType: "application/json",
+          }).catch(() => console.warn("Transit purge cache write failed"));
+        }
+        return noStoreJson({ city, from, to, days: days.length, revision }, { status: 200, cors: false });
+      }
     }
-    return reply(409, { message: "concurrent purge, try again" });
+    return errorReply(409, "concurrent purge, try again");
   } catch {
-    return reply(503, { message: "shared answer cache unavailable" });
+    return errorReply(503, "shared answer cache unavailable");
   }
 }

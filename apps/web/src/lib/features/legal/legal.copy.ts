@@ -1,3 +1,4 @@
+import { footerCopy } from '#lib/components/layout/footer.copy.ts';
 import { defineCopy, type Locale } from '#lib/i18n/index.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import { longDate } from '#lib/site/presenter.ts';
@@ -37,12 +38,10 @@ export interface LegalDocument extends LegalDocumentCopy {
 
 export const legalCopy = defineCopy({
 	fr: {
-		footerAttribution:
-			'Les droits liés au code ouvert et au contenu tiers sont indiqués dans les conditions, le fichier NOTICE et les crédits de source.',
+		footerAttribution: footerCopy.fr.legalAttribution,
 	},
 	en: {
-		footerAttribution:
-			'Open-source and third-party rights are identified in the Terms, NOTICE file and source credits.',
+		footerAttribution: footerCopy.en.legalAttribution,
 	},
 });
 

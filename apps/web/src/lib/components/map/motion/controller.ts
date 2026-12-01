@@ -1,7 +1,9 @@
 import type { VehicleFC } from '../vehicleLayer';
 import { cumulativeLengths, projectToPolyline, type Coord } from '../polyline';
-import { BLEND_MS, MIN_RENDER_INTERVAL_MS } from './constants';
+import { STALE_CUTOFF_S } from '../vehicleProjection';
 import {
+	BLEND_MS,
+	MIN_RENDER_INTERVAL_MS,
 	projectEntry,
 	type BlendState,
 	type FixResolver,
@@ -81,10 +83,11 @@ export function createVehicleMotionController(
 		}
 		const shape = shapeFor?.(entry.feature) ?? null;
 		if (!shape || shape.length < 2) return memoizeInvariantMiss(id, revision);
-		const lengths = cumulativeLengths(shape);
-		if (lengths[lengths.length - 1] <= 0) return memoizeInvariantMiss(id, revision);
+		const refLat = shape[0]![1];
+		const lengths = cumulativeLengths(shape, refLat);
+		if (lengths[lengths.length - 1]! <= 0) return memoizeInvariantMiss(id, revision);
 		const coord = entry.feature.geometry.coordinates as Coord;
-		const projection = projectToPolyline(shape, coord, lengths);
+		const projection = projectToPolyline(shape, coord, lengths, refLat);
 		if (!projection) return memoizeInvariantMiss(id, revision);
 		const rawFixUtc = entry.fix.reportedUtc ?? entry.fix.updatedUtc;
 		const invariants = {
@@ -93,7 +96,7 @@ export function createVehicleMotionController(
 			lengths,
 			s0: projection.s,
 			stopS: entry.fix.nextStop
-				? projectToPolyline(shape, entry.fix.nextStop, lengths)?.s
+				? projectToPolyline(shape, entry.fix.nextStop, lengths, refLat)?.s
 				: undefined,
 		};
 		if (tickKey !== null) {
@@ -228,6 +231,7 @@ export function createVehicleMotionController(
 			const coord = feature.geometry.coordinates as Coord;
 			const bearing = feature.properties.bearing;
 			const stale = feature.properties.stale;
+			const cutoffMs = (entry.fix?.cutoff ?? STALE_CUTOFF_S) * 1000;
 			if (result.frozen && !blend)
 				heldFeatures.set(entry, {
 					feature,
@@ -235,14 +239,14 @@ export function createVehicleMotionController(
 					expires: result.stale
 						? Infinity
 						: (invariants?.fixEpochMs ??
-								Date.parse(entry.fix?.reportedUtc ?? entry.fix?.updatedUtc ?? '')) + 150000,
+								Date.parse(entry.fix?.reportedUtc ?? entry.fix?.updatedUtc ?? '')) + cutoffMs,
 				});
 			moving ||= !result.frozen || (!!blend && nowMs - blend.startMs < BLEND_MS);
 			if (entry.fix && !result.stale)
 				wakeIn = Math.min(
 					wakeIn,
 					(invariants?.fixEpochMs ?? Date.parse(entry.fix.reportedUtc ?? entry.fix.updatedUtc)) +
-						150000 -
+						cutoffMs -
 						serverNow,
 				);
 			if (

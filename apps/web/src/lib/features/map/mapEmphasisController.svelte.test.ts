@@ -35,61 +35,60 @@ function mapHarness() {
 }
 
 describe('map emphasis controller', () => {
-	it('tracks vehicle hover without writing a nonexistent GL vehicle source', () => {
+	it('ignores vehicle hover and selection because vehicles render on the 2D overlay', () => {
 		const selection = createMapSelectionController();
 		const emphasis = createMapEmphasisController(selection);
 		const harness = mapHarness();
 
-		selection.setHovered({ kind: 'vehicle', id: 'bus-a' });
+		selection.selectPicked({ kind: 'vehicle', id: 'veh-a' });
+		selection.setHovered({ kind: 'vehicle', id: 'veh-b' });
 		emphasis.apply(harness.map);
-		expect(emphasis.hoveredTarget).toEqual({ kind: 'vehicle', id: 'bus-a' });
-		harness.setFeatureState.mockClear();
-		harness.removeFeatureState.mockClear();
 
-		selection.setHovered({ kind: 'vehicle', id: 'bus-b' });
-		emphasis.apply(harness.map);
-		expect(emphasis.hoveredTarget).toEqual({ kind: 'vehicle', id: 'bus-b' });
 		expect(harness.setFeatureState).not.toHaveBeenCalled();
 		expect(harness.removeFeatureState).not.toHaveBeenCalled();
-
-		selection.setHovered(null);
-		emphasis.apply(harness.map);
-		expect(harness.states.size).toBe(0);
 		expect(emphasis.hoveredTarget).toBeNull();
+		expect(emphasis.selectedTargets).toEqual([]);
 	});
 
-	it('keeps selected state when the same feature loses hover', () => {
+	it('keeps selected stop state when the same stop loses hover', () => {
 		const selection = createMapSelectionController();
 		const emphasis = createMapEmphasisController(selection);
 		const harness = mapHarness();
-		const target = { kind: 'vehicle', id: 'bus-a' } as const;
+		const target = { kind: 'stop', id: 'stop-a' } as const;
 
 		selection.selectPicked(target);
 		selection.setHovered(target);
 		emphasis.apply(harness.map);
 		expect(emphasis.hoveredTarget).toEqual(target);
 		expect(emphasis.selectedTargets).toEqual([target]);
+		expect(harness.states.get(`${STOPS_SOURCE}:stop-a`)).toEqual({
+			selected: true,
+			hovered: true,
+		});
 
 		selection.setHovered(null);
 		emphasis.apply(harness.map);
 		expect(emphasis.hoveredTarget).toBeNull();
 		expect(emphasis.selectedTargets).toEqual([target]);
+		expect(harness.states.get(`${STOPS_SOURCE}:stop-a`)).toEqual({ selected: true });
 	});
 
-	it('tracks close and LIFO back without widening the selection controller API', () => {
+	it('clears stop feature-state on close or non-stop replacement', () => {
 		const selection = createMapSelectionController();
 		const emphasis = createMapEmphasisController(selection);
 		const harness = mapHarness();
 
 		selection.selectPicked({ kind: 'stop', id: 'stop-a' });
-		selection.selectFromDetail({ kind: 'vehicle', id: 'bus-a' });
-		emphasis.apply(harness.map);
-		expect(emphasis.selectedTargets).toEqual([{ kind: 'vehicle', id: 'bus-a' }]);
-
-		selection.goBack();
 		emphasis.apply(harness.map);
 		expect(harness.states.get(`${STOPS_SOURCE}:stop-a`)).toEqual({ selected: true });
 
+		selection.selectFromDetail({ kind: 'vehicle', id: 'veh-a' });
+		emphasis.apply(harness.map);
+		expect(harness.states.size).toBe(0);
+		expect(emphasis.selectedTargets).toEqual([]);
+
+		selection.selectPicked({ kind: 'stop', id: 'stop-a' });
+		emphasis.apply(harness.map);
 		selection.close();
 		emphasis.apply(harness.map);
 		expect(harness.states.size).toBe(0);
@@ -102,13 +101,13 @@ describe('map emphasis controller', () => {
 		const second = mapHarness();
 
 		selection.selectPicked({ kind: 'stop', id: 'stop-a' });
-		selection.setHovered({ kind: 'vehicle', id: 'bus-a' });
+		selection.setHovered({ kind: 'stop', id: 'stop-b' });
 		emphasis.apply(first.map);
 		emphasis.apply(second.map);
 
 		expect(first.states.size).toBe(0);
 		expect(second.states.get(`${STOPS_SOURCE}:stop-a`)).toEqual({ selected: true });
-		expect(emphasis.hoveredTarget).toEqual({ kind: 'vehicle', id: 'bus-a' });
+		expect(second.states.get(`${STOPS_SOURCE}:stop-b`)).toEqual({ hovered: true });
 	});
 
 	it('replays feature state after a style reinstall without changing owned targets', () => {
@@ -117,17 +116,18 @@ describe('map emphasis controller', () => {
 		const harness = mapHarness();
 
 		selection.selectPicked({ kind: 'stop', id: 'stop-a' });
-		selection.setHovered({ kind: 'vehicle', id: 'bus-a' });
+		selection.setHovered({ kind: 'stop', id: 'stop-b' });
 		emphasis.apply(harness.map);
 		harness.states.clear();
 		harness.setFeatureState.mockClear();
 
 		emphasis.replay(harness.map);
 
-		expect(harness.setFeatureState).toHaveBeenCalledTimes(1);
+		expect(harness.setFeatureState).toHaveBeenCalledTimes(2);
 		expect(harness.states.get(`${STOPS_SOURCE}:stop-a`)).toEqual({ selected: true });
+		expect(harness.states.get(`${STOPS_SOURCE}:stop-b`)).toEqual({ hovered: true });
 		expect(emphasis.selectedTargets).toEqual([{ kind: 'stop', id: 'stop-a' }]);
-		expect(emphasis.hoveredTarget).toEqual({ kind: 'vehicle', id: 'bus-a' });
+		expect(emphasis.hoveredTarget).toEqual({ kind: 'stop', id: 'stop-b' });
 	});
 
 	it('retains only a pre-mutation failed feature-state receipt and clears it on retry', () => {
@@ -136,7 +136,6 @@ describe('map emphasis controller', () => {
 		const harness = mapHarness();
 
 		selection.selectPicked({ kind: 'stop', id: 'stop-a' });
-		selection.setHovered({ kind: 'vehicle', id: 'bus-a' });
 		emphasis.apply(harness.map);
 		const clearError = new Error('feature-state clear failed before mutation');
 		harness.removeFeatureState.mockImplementationOnce(() => {
@@ -146,11 +145,9 @@ describe('map emphasis controller', () => {
 		expect(() => emphasis.clear()).toThrow(clearError);
 		expect(harness.states.size).toBe(1);
 		expect(emphasis.selectedTargets).toEqual([{ kind: 'stop', id: 'stop-a' }]);
-		expect(emphasis.hoveredTarget).toBeNull();
 
 		expect(() => emphasis.clear()).not.toThrow();
 		expect(harness.states.size).toBe(0);
-		expect(emphasis.hoveredTarget).toBeNull();
 	});
 
 	it('keeps normal selected and hovered stop feature states independent', () => {

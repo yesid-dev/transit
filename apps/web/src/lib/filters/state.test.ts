@@ -2,19 +2,15 @@ import { describe, it, expect } from 'vitest';
 import {
 	isIsoDate,
 	normalizeWindow,
-	isWorstN,
-	normalizeWorstN,
-	WORST_N_LADDER,
+	normalizeEntities,
 	cloneFilterState,
 	isEmptyFilterState,
 	emptyFilterState,
-	isAlertAffects,
 	isSeverityCode,
-	normalizeAlertAffects,
 	normalizeSeverity,
 } from './state';
 
-describe('isIsoDate — the YYYY-MM-DD shape gate', () => {
+describe('isIsoDate: the YYYY-MM-DD shape gate', () => {
 	it('accepts a well-formed YYYY-MM-DD string only', () => {
 		expect(isIsoDate('2026-06-18')).toBe(true);
 		expect(isIsoDate('2026-6-1')).toBe(false);
@@ -26,7 +22,7 @@ describe('isIsoDate — the YYYY-MM-DD shape gate', () => {
 	});
 });
 
-describe('normalizeWindow — a complete, valid, from<=to span or nothing', () => {
+describe('normalizeWindow: a complete, valid, from<=to span or nothing', () => {
 	it('builds a window from two valid, ordered bounds', () => {
 		expect(normalizeWindow('2026-06-01', '2026-06-14')).toEqual({
 			from: '2026-06-01',
@@ -48,41 +44,26 @@ describe('normalizeWindow — a complete, valid, from<=to span or nothing', () =
 		});
 	});
 
-	it('drops a HALF window (one bound missing) — a half window is no window', () => {
+	it('drops a half window when either bound is missing', () => {
 		expect(normalizeWindow('2026-06-01', undefined)).toBeUndefined();
 		expect(normalizeWindow(null, '2026-06-14')).toBeUndefined();
 		expect(normalizeWindow('2026-06-01', '')).toBeUndefined();
 	});
 
-	it('drops a MALFORMED bound — never fabricates a span from junk', () => {
+	it('drops a malformed bound without fabricating a span', () => {
 		expect(normalizeWindow('yesterday', '2026-06-14')).toBeUndefined();
 		expect(normalizeWindow('2026-6-1', '2026-06-14')).toBeUndefined();
 	});
 });
 
-describe('worst-N (S12 ladder cap) — a fixed truthful rung or "all"', () => {
-	it('accepts every ladder rung + the uncapped "all"', () => {
-		for (const rung of WORST_N_LADDER) expect(isWorstN(rung)).toBe(true);
-		expect(isWorstN('all')).toBe(true);
-	});
-
-	it('rejects an off-ladder integer and any junk (never an arbitrary cap)', () => {
-		expect(isWorstN('7')).toBe(false);
-		expect(isWorstN('0')).toBe(false);
-		expect(isWorstN('1000')).toBe(false);
-		expect(isWorstN('100')).toBe(false);
-		expect(isWorstN('none')).toBe(false);
-	});
-
-	it('normalizeWorstN trims a valid rung and drops junk / nullish to undefined', () => {
-		expect(normalizeWorstN(' 20 ')).toBe('20');
-		expect(normalizeWorstN('all')).toBe('all');
-		expect(normalizeWorstN('7')).toBeUndefined();
-		expect(normalizeWorstN(null)).toBeUndefined();
-		expect(normalizeWorstN(undefined)).toBeUndefined();
+describe('normalizeEntities', () => {
+	it('maps legacy bus alias to vehicle and deduplicates valid kinds', () => {
+		expect(normalizeEntities(['bus', 'bogus', 'stop', 'vehicle'])).toEqual(['vehicle', 'stop']);
+		expect(normalizeEntities(['bogus'])).toBeUndefined();
 	});
 });
-describe('FilterState.date (S13)', () => {
+
+describe('FilterState.date', () => {
 	it('clone copies date', () => {
 		const st = emptyFilterState();
 		st.date = '2026-07-01';
@@ -97,14 +78,7 @@ describe('FilterState.date (S13)', () => {
 	});
 });
 
-describe('alerts axes (S15) — affects + severity single-select scalars', () => {
-	it('isAlertAffects accepts lines|stops and rejects junk', () => {
-		expect(isAlertAffects('lines')).toBe(true);
-		expect(isAlertAffects('stops')).toBe(true);
-		expect(isAlertAffects('all')).toBe(false);
-		expect(isAlertAffects('bogus')).toBe(false);
-	});
-
+describe('alert severity scalar', () => {
 	it('isSeverityCode accepts the closed enum and rejects junk', () => {
 		expect(isSeverityCode('critical')).toBe(true);
 		expect(isSeverityCode('high')).toBe(true);
@@ -112,24 +86,17 @@ describe('alerts axes (S15) — affects + severity single-select scalars', () =>
 		expect(isSeverityCode('apocalyptic')).toBe(false);
 	});
 
-	it('normalizers trim a valid value and self-heal junk / nullish to undefined', () => {
-		expect(normalizeAlertAffects(' lines ')).toBe('lines');
-		expect(normalizeAlertAffects('bogus')).toBeUndefined();
-		expect(normalizeAlertAffects(null)).toBeUndefined();
+	it('normalizeSeverity trims a valid value and drops junk to undefined', () => {
 		expect(normalizeSeverity(' watch ')).toBe('watch');
 		expect(normalizeSeverity('kinda')).toBeUndefined();
 		expect(normalizeSeverity(undefined)).toBeUndefined();
 	});
 
-	it('clone copies both axes; isEmpty is false when only one is set', () => {
+	it('clone copies alertSeverity and marks state non-empty', () => {
 		const st = emptyFilterState();
-		st.alertAffects = 'stops';
 		st.alertSeverity = 'high';
 		const copy = cloneFilterState(st);
-		expect(copy.alertAffects).toBe('stops');
 		expect(copy.alertSeverity).toBe('high');
-		const only = emptyFilterState();
-		only.alertAffects = 'lines';
-		expect(isEmptyFilterState(only)).toBe(false);
+		expect(isEmptyFilterState(st)).toBe(false);
 	});
 });

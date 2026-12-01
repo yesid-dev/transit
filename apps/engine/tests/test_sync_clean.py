@@ -20,6 +20,7 @@ class CleanBucket(R2):
     def __init__(self, root: Path):
         self.root = root
         self.reads: list[str] = []
+        self.listings: list[tuple[str, ...]] = []
         tables = {"stop_events.parquet": b"stop events", "trip_days.parquet": b"trip days"}
         receipt = {
             "provider": "stm",
@@ -47,15 +48,21 @@ class CleanBucket(R2):
         }
 
     def run(self, *args: str, output: BinaryIO | int = -1) -> bytes:
-        if args[:2] == ("lsjson", REMOTE):
+        if args[0] == "lsjson":
+            self.listings.append(args)
+            target = args[1]
+            assert target.startswith(f"{REMOTE}/"), f"bucket-root listing forbidden: {target}"
+            prefix = target.removeprefix(f"{REMOTE}/").strip("/")
             includes = [args[index + 1] for index, arg in enumerate(args) if arg == "--include"]
-            return json.dumps(
-                [
-                    {"Path": key, "Size": len(data)}
-                    for key, data in self.objects.items()
-                    if any(fnmatchcase(f"/{key}", pattern) for pattern in includes)
-                ]
-            ).encode()
+            rows = []
+            for key, data in self.objects.items():
+                if not key.startswith(f"{prefix}/"):
+                    continue
+                relative = key.removeprefix(f"{prefix}/")
+                if includes and not any(fnmatchcase(f"/{relative}", pat) for pat in includes):
+                    continue
+                rows.append({"Path": relative, "Size": len(data)})
+            return json.dumps(rows).encode()
         assert args == ("cat", f"{REMOTE}/{MANIFEST}")
         self.reads.append(MANIFEST)
         return self.objects[MANIFEST]
@@ -148,8 +155,9 @@ class StretchBucket(R2):
             self.objects.update(_stretch_day(day))
         self.reads: list[str] = []
 
-    def listing(self, include: str) -> dict[str, int]:
-        assert include == "/stretch/v13/**"
+    def listing(self, prefix: str, *extra: str) -> dict[str, int]:
+        assert prefix == "stretch/v13"
+        assert extra == ()
         return {key: len(value) for key, value in self.objects.items()}
 
     def run(self, *args: str, output: BinaryIO | int = -1) -> bytes:
@@ -222,3 +230,50 @@ def test_old_local_days_leave_only_when_r2_holds_them(tmp_path: Path) -> None:
     local.write_bytes(b"!" * local.stat().st_size)
     sync_stretches(remote, tmp_path, 0, date(2026, 12, 30))
     assert "2026-11-27" in _local_days(tmp_path)
+
+
+def test_r2_listing_and_inventory_scope_rclone_to_prefixes(tmp_path: Path) -> None:
+    calls: list[tuple[str, ...]] = []
+
+    class RecordingR2(R2):
+        def __init__(self) -> None:
+            pass
+
+        def run(self, *args: str, output: BinaryIO | int = -1) -> bytes:
+            calls.append(args)
+            if args[1] == f"{REMOTE}/stretch/v13":
+                return json.dumps(
+                    [{"Path": "stm/2026-11-27/manifest.json", "Size": 42}]
+                ).encode()
+            if args[1] == f"{REMOTE}/stm":
+                return json.dumps(
+                    [{"Path": "2026-11-21/v12/manifest.json", "Size": 99}]
+                ).encode()
+            if args[1] == f"{REMOTE}/search/v1":
+                return json.dumps(
+                    [{"Path": "stm/2026-11-21/v12.json", "Size": 12}]
+                ).encode()
+            return b"[]"
+
+    remote = RecordingR2()
+    stretch_items = remote.listing("stretch/v13")
+    assert stretch_items == {"stretch/v13/stm/2026-11-27/manifest.json": 42}
+    base_flags = ("--recursive", "--files-only", "--no-modtime", "--no-mimetype")
+    assert calls == [
+        ("lsjson", f"{REMOTE}/stretch/v13", *base_flags),
+    ]
+
+    calls.clear()
+    inventory = remote.inventory(12, cities=("stm", "octranspo"))
+    assert inventory == {
+        "stm/2026-11-21/v12/manifest.json": 99,
+        "search/v1/stm/2026-11-21/v12.json": 12,
+    }
+    assert calls == [
+        ("lsjson", f"{REMOTE}/stm", *base_flags, "--include", "/*/v12/**"),
+        ("lsjson", f"{REMOTE}/octranspo", *base_flags, "--include", "/*/v12/**"),
+        ("lsjson", f"{REMOTE}/search/v1", *base_flags),
+        ("lsjson", f"{REMOTE}/maps/v1", *base_flags),
+        ("lsjson", f"{REMOTE}/corridors/v1", *base_flags),
+    ]
+    assert all(call[1] != REMOTE for call in calls)

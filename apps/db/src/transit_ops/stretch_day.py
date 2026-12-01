@@ -11,10 +11,9 @@ Everything is staged in a temporary folder that is removed when the day is
 published, so nothing stays on the builder's disk.
 """
 
-import csv
 import hashlib
 import json
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterator
 from dataclasses import asdict
 from datetime import UTC, date, datetime
 from io import BytesIO
@@ -23,14 +22,12 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 from zoneinfo import ZoneInfo
 
-from transit_ops.clean_day_output import _builder_git_commit, version_key
-from transit_ops.gtfs.static_rows import RowRejection, iter_member_rows
+from transit_ops.clean_day_output import version_key
+from transit_ops.gtfs.static_gtfs import RowRejection, iter_member_rows
 from transit_ops.ingestion.storage import BronzeStorage
-from transit_ops.lake.objects import object_digest, put_create_only
-from transit_ops.lake.parquet_codec import connect, write_window
-from transit_ops.lake.parquet_verify import Expected, check_window_files
-from transit_ops.lake.table_schema import TableSchema
-from transit_ops.providers.schedule_archive import _shape_coordinates
+from transit_ops.lake.objects import builder_git_commit, publish_version, put_create_only
+from transit_ops.lake.parquet_codec import connect, stage_table_parquet
+from transit_ops.providers.schedule_archive import shape_coordinates
 from transit_ops.stretch_passes import (
     STRETCH_PASSES,
     STRETCH_SUMMARY,
@@ -120,6 +117,7 @@ def day_paths(
                 [str(clean_dir / "trip_days.parquet")],
             ).fetchall()
         )
+    trips = {str(row[0]) for row in times}
     with ZipFile(BytesIO(archive)) as zipped:
         shape_of = {
             str(row["trip_id"]): str(row["shape_id"])
@@ -130,10 +128,9 @@ def day_paths(
             str(row["stop_id"]): (row["stop_lat"], row["stop_lon"])
             for row in _member(zipped, "stops.txt", provider)
         }
-    trips = {str(row[0]) for row in times}
-    shapes = _shape_coordinates(
-        archive, provider, 0, {shape_of[trip] for trip in trips if trip in shape_of}
-    )
+        shapes = shape_coordinates(
+            zipped, provider, 0, {shape_of[trip] for trip in trips if trip in shape_of}
+        )
     stops: dict[str, list[PathStop]] = {}
     lines: dict[str, tuple[object, object]] = {}
     for trip_id, route_id, direction_id, sequence, stop_id in times:
@@ -192,42 +189,6 @@ def build_from_clean_dir(
     return build_stretch_day(provider, day, paths, intervals)
 
 
-def _write_table(
-    name: str,
-    schema: TableSchema,
-    rows: Iterable[tuple[object, ...]],
-    staged: Path,
-    temporary: Path,
-    metadata: Mapping[str, str],
-) -> dict[str, int | str]:
-    source = temporary / f"{name}.csv"
-    with source.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.writer(stream, lineterminator="\n")
-        writer.writerow(column.name for column in schema.columns)
-        writer.writerows(rows)
-    target = staged / f"{name}.parquet"
-    window = write_window(
-        source, schema, target, metadata=dict(metadata), temp_dir=temporary,
-        validate_csv_input=False,
-    )  # fmt: skip
-    check_window_files(
-        source, target, schema,
-        expect=Expected(window.content_sha256, window.rows, window.sha256),
-        temp_dir=temporary, validate_csv_input=False,
-    )  # fmt: skip
-    source.unlink()
-    # Name the file by its bytes. A retry after a half-finished publish then never
-    # meets a different file under the same create-only key. Readers take the names
-    # from the receipt, so a file no receipt lists is not data.
-    named = target.rename(staged / f"{name}-{window.sha256[:16]}.parquet")
-    return {
-        "name": named.name,
-        "sha256": window.sha256,
-        "byte_size": named.stat().st_size,
-        "rows": window.rows,
-    }
-
-
 def stage_stretch_day(
     day: StretchDay, source_manifest: bytes, zone: ZoneInfo, temporary: Path
 ) -> tuple[Path, dict[str, dict[str, int | str]]]:
@@ -242,19 +203,24 @@ def stage_stretch_day(
     staged = temporary / "version"
     staged.mkdir()
     written = {
-        "stretches": _write_table(
-            "stretches", STRETCHES, day.stretch_rows(), staged, temporary, metadata
-        ),
-        "stretch_passes": _write_table(
-            "stretch_passes", STRETCH_PASSES, day.pass_rows(), staged, temporary, metadata
-        ),
-        "stretch_summary": _write_table(
-            "stretch_summary", STRETCH_SUMMARY, day.summary_rows(zone), staged, temporary,
-            metadata,
-        ),
-    }  # fmt: skip
-    files = {str(entry.pop("name")): entry for entry in written.values()}
-    tables = {table: name for table, name in zip(written, files, strict=True)}
+        name: stage_table_parquet(
+            name, schema, rows, staged, temporary, metadata, content_named=True
+        )
+        for name, schema, rows in (
+            ("stretches", STRETCHES, day.stretch_rows()),
+            ("stretch_passes", STRETCH_PASSES, day.pass_rows()),
+            ("stretch_summary", STRETCH_SUMMARY, day.summary_rows(zone)),
+        )
+    }
+    files: dict[str, dict[str, int | str]] = {
+        window.path.name: {
+            "sha256": window.sha256,
+            "byte_size": window.byte_size,
+            "rows": window.rows,
+        }
+        for window in written.values()
+    }
+    tables = {table: window.path.name for table, window in written.items()}
     receipt = {
         **metadata,
         "source_cleaning_version": str(_SOURCE_VERSION),
@@ -263,7 +229,7 @@ def stage_stretch_day(
         "files": files,
         "facts": asdict(day.facts),
         "built_at_utc": datetime.now(UTC).isoformat(),
-        "builder_git_commit": _builder_git_commit(),
+        "builder_git_commit": builder_git_commit(),
     }
     (staged / "manifest.json").write_text(json.dumps(receipt, sort_keys=True) + "\n", "utf-8")
     return staged, files
@@ -276,20 +242,18 @@ def publish_stretch_day(
     storage: BronzeStorage,
     prefix: str,
 ) -> dict[str, dict[str, int | str]]:
-    """Publish create-only: each table is checked in place, then the receipt goes last."""
+    """Publish create-only with server-verified SHA-256, writing the receipt last."""
     directory = f"{prefix}{stretch_key_prefix(day.provider, day.date)}"
     with TemporaryDirectory(prefix="stretch-day-") as temporary:
         staged, files = stage_stretch_day(day, source_manifest, zone, Path(temporary))
-        for name, entry in files.items():
-            key = f"{directory}/{name}"
-            identity = (str(entry["sha256"]), int(entry["byte_size"]))
-            put_create_only(storage, staged / name, key, expected=identity)
-            if object_digest(storage, key) != identity:
-                raise ValueError(f"Published stretch file checksum or size differs: {key}")
-        manifest = staged / "manifest.json"
-        marker = f"{directory}/manifest.json"
-        expected = manifest.read_bytes()
-        put_create_only(storage, manifest, marker)
-        if storage.read_bytes(marker) != expected:
-            raise ValueError(f"Published stretch receipt differs: {marker}")
+        publish_version(
+            storage,
+            directory,
+            [
+                (name, staged / name, (str(entry["sha256"]), int(entry["byte_size"])))
+                for name, entry in files.items()
+            ],
+            staged / "manifest.json",
+            put=put_create_only,
+        )
     return files

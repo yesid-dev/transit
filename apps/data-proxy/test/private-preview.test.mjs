@@ -14,17 +14,17 @@ import {
   writePreviewDeclarations,
 } from "../scripts/private-preview.mjs";
 
-const PRIVATE = `provider:
-  provider_id: gamma
-  is_active: false
-public:
-  enabled: false
-  labels:
-    en: {city: Gamma, operator: GT}
+const PRIVATE = `declaration: 2
+id: gamma
+stage: capturing
 capture_enabled: true
+labels:
+  en: {city: Gamma, operator: GT}
+  fr: {city: Gamma, operator: GT}
 feeds:
-  trip_updates:
-    is_enabled: true
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://example.org/trips
 `;
 
 test("refuses anything but this computer", () => {
@@ -39,10 +39,10 @@ test("refuses anything but this computer", () => {
 
 test("previews the public cities plus only the named one", () => {
   const declarations = {
-    alpha: { provider: { is_active: true }, public: { enabled: true } },
+    alpha: { stage: "public" },
     beta: { stage: "public" },
-    gamma: { provider: { is_active: false }, public: { enabled: false } },
-    delta: { stage: "capturing" },
+    gamma: { stage: "capturing" },
+    delta: { stage: "candidate" },
   };
   assert.deepEqual([...previewCityList(declarations, "gamma")].sort(), ["alpha", "beta", "gamma"]);
   assert.throws(() => previewCityList(declarations, "omega"), /No declaration/);
@@ -51,11 +51,10 @@ test("previews the public cities plus only the named one", () => {
 test("switches only the named declaration's publication flags", () => {
   assert.equal(
     publishDeclaration(PRIVATE),
-    PRIVATE.replace("  is_active: false", "  is_active: true").replace(
-      "  enabled: false", "  enabled: true"),
+    PRIVATE.replace("stage: capturing", "stage: public"),
   );
   assert.match(publishDeclaration("declaration: 2\nstage: capturing\n"), /^stage: public$/m);
-  assert.throws(() => publishDeclaration("provider:\n  provider_id: x\n"), /Unexpected/);
+  assert.throws(() => publishDeclaration("declaration: 2\nid: x\n"), /Unexpected/);
 
   const source = mkdtempSync(join(tmpdir(), "preview-source-"));
   const target = join(mkdtempSync(join(tmpdir(), "preview-target-")), "providers");
@@ -63,7 +62,7 @@ test("switches only the named declaration's publication flags", () => {
   writeFileSync(join(source, "delta.yaml"), "declaration: 2\nstage: capturing\n");
   writeFileSync(join(source, "default-city.txt"), "alpha\n");
   writePreviewDeclarations(source, target, "gamma");
-  assert.match(readFileSync(join(target, "gamma.yaml"), "utf8"), /is_active: true/);
+  assert.match(readFileSync(join(target, "gamma.yaml"), "utf8"), /^stage: public$/m);
   assert.equal(readFileSync(join(target, "delta.yaml"), "utf8"), "declaration: 2\nstage: capturing\n");
   assert.equal(readFileSync(join(target, "default-city.txt"), "utf8"), "alpha\n");
   assert.equal(readFileSync(join(source, "gamma.yaml"), "utf8"), PRIVATE);

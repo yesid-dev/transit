@@ -23,12 +23,14 @@ from pydantic import (
 from pydantic_core import InitErrorDetails
 
 from transit_ops.core.models import (
+    CaptureDownloadLimit,
     DownloadLicence,
     NameSeparators,
-    ReadingPopulation,
     SignatureScheme,
     VehicleField,
 )
+
+ReadingPopulation = Literal["vehicle_evidence", "scheduled_window"]
 
 SITE_LOCALES: tuple[str, ...] = ("en", "fr")
 
@@ -206,6 +208,7 @@ class Declaration(_Block):
     stage: Literal["candidate", "capturing", "public"]
     capture_enabled: bool = False
     clean_days_from: date | None = None
+    capture_download_limit: CaptureDownloadLimit | None = None
     licence: Licence
     download_licence: DownloadLicence | None = None
     name_separators: NameSeparators | None = None

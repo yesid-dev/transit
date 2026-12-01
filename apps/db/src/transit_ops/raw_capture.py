@@ -7,17 +7,17 @@ import json
 import logging
 import math
 import os
+import re
 import signal
 import time
 from collections import deque
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from threading import Event
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -34,15 +34,15 @@ from transit_ops.core.models import (
     FeedKind,
     ProviderManifest,
 )
-from transit_ops.ingestion.common import build_request_details, project_root
-from transit_ops.ingestion.gis import build_gis_object_storage_path
-from transit_ops.ingestion.i3 import (
+from transit_ops.ingestion.common import (
+    build_gis_object_storage_path,
     build_i3_object_storage_path,
+    build_realtime_object_storage_path,
+    build_request_details,
     build_service_alerts_object_storage_path,
-    extract_i3_metadata,
+    build_static_object_storage_path,
+    project_root,
 )
-from transit_ops.ingestion.realtime_gtfs import build_realtime_object_storage_path
-from transit_ops.ingestion.static_gtfs import build_static_object_storage_path
 from transit_ops.ingestion.storage import BronzeStorage, BronzeStorageScope, ObjectAlreadyExists
 from transit_ops.settings import Settings
 
@@ -55,6 +55,7 @@ MAX_REALTIME_BYTES = 8 * 1024 * 1024
 # one-time schedule check may wait for a large archive.
 DOWNLOAD_SECONDS = 20
 PATIENT_DOWNLOAD_SECONDS = 180
+_DAY_PARTITION = re.compile(r"\d{4}-\d{2}-\d{2}/")
 
 
 class Environment:
@@ -156,6 +157,15 @@ class FeedPoll:
     key: str | None = None
     sha256: str | None = None
     error: str | None = None
+    etag: str | None = None
+    last_modified: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _FetchResult:
+    data: bytes | None
+    etag: str | None = None
+    last_modified: str | None = None
 
 
 def _request(
@@ -167,12 +177,19 @@ def _request(
     *,
     limited: bool,
     patient: bool = False,
-) -> bytes:
+    etag: str | None = None,
+    last_modified: str | None = None,
+) -> _FetchResult:
     details = build_request_details(
         source_url=source, auth=feed.auth, settings=Environment(), now=now
     )
     headers = {"User-Agent": "transit-ops", **details.request_headers}
-    if feed.feed_kind not in STATIC:
+    if feed.feed_kind in STATIC:
+        if etag:
+            headers["If-None-Match"] = etag
+        if last_modified:
+            headers["If-Modified-Since"] = last_modified
+    else:
         headers["Accept"] = (
             "application/json" if feed.feed_kind == FeedKind.I3_ALERTS else "application/x-protobuf"
         )
@@ -185,6 +202,8 @@ def _request(
     data = BytesIO()
     try:
         with opener.open(request, timeout=30 if patient else 5) as response:
+            response_etag = response.headers.get("ETag")
+            response_modified = response.headers.get("Last-Modified")
             while block := response.read1(128 * 1024):
                 if stop.is_set() or clock() >= end:
                     raise CaptureError("Download interrupted or timed out")
@@ -193,6 +212,12 @@ def _request(
                 data.write(block)
     except HTTPError as error:
         with error:
+            if error.code == 304 and feed.feed_kind in STATIC:
+                return _FetchResult(
+                    None,
+                    error.headers.get("ETag") or etag,
+                    error.headers.get("Last-Modified") or last_modified,
+                )
             retry_after = error.headers.get("Retry-After", "")
             delay = (
                 int(retry_after)
@@ -202,12 +227,28 @@ def _request(
             raise CaptureHTTPError(error.code, delay) from None
     if not data.tell():
         raise CaptureError("Empty download")
-    return data.getvalue()
+    return _FetchResult(data.getvalue(), response_etag, response_modified)
 
 
 def capture_fresh_for_seconds(feed: FeedConfig) -> int:
     interval = feed.refresh_interval_seconds
     return interval * 3 // 2 if feed.feed_kind in STATIC else max(60, interval * 3)
+
+
+def count_json_alerts(data: bytes) -> int:
+    try:
+        payload = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise CaptureError("Invalid JSON alerts payload") from error
+    if isinstance(payload, list):
+        return len(payload)
+    if isinstance(payload, dict):
+        for field in ("alerts", "messages", "data", "items", "results"):
+            value = payload.get(field)
+            if isinstance(value, list):
+                return len(value)
+        return 0
+    raise CaptureError("JSON alerts payload must be an object or array")
 
 
 def _artifact(
@@ -230,7 +271,7 @@ def _artifact(
             members,
         )
     if feed.feed_kind == FeedKind.I3_ALERTS:
-        count = extract_i3_metadata(data, provider_id=city).alert_count
+        count = count_json_alerts(data)
         return (
             build_i3_object_storage_path(
                 provider_id=city, captured_at_utc=now, checksum_sha256=digest
@@ -250,14 +291,47 @@ def _artifact(
     return key, digest, len(message.entity)
 
 
-def _already_stored(storage: BronzeStorage, key: str, data: bytes) -> bool:
+def _already_stored(storage: BronzeStorage, key: str, digest_hex: str) -> bool:
     """Whether the newest stored capture of this static feed has the same content."""
     prefix, separator, _ = key.partition("ingested_at_utc=")
     if not separator:
         return False
-    newest = max(storage.list_keys(prefix + separator), default=None)
-    digest = sha256(data).hexdigest()[:12]
-    return newest is not None and f"__{digest}__" in newest.rsplit("/", 1)[-1]
+    base = prefix + separator
+    days: list[tuple[date, str]] = []
+    for child in storage.list_prefixes(base):
+        suffix = child.removeprefix(base)
+        if _DAY_PARTITION.fullmatch(suffix):
+            try:
+                days.append((date.fromisoformat(suffix[:-1]), child))
+            except ValueError:
+                continue
+    digest = digest_hex[:12]
+    for _, child in sorted(days, reverse=True):
+        newest = max(storage.list_keys(child), default=None)
+        if newest is not None:
+            return f"__{digest}__" in newest.rsplit("/", 1)[-1]
+    return False
+
+
+def _load_static_state(path: Path | None) -> dict[str, dict[str, str]]:
+    if path is None:
+        return {}
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(document, dict):
+        return {}
+    feeds = document.get("feeds")
+    if not isinstance(feeds, dict):
+        return {}
+    result: dict[str, dict[str, str]] = {}
+    for endpoint, entry in feeds.items():
+        if isinstance(endpoint, str) and isinstance(entry, dict):
+            result[endpoint] = {
+                k: v for k, v in entry.items() if isinstance(k, str) and isinstance(v, str)
+            }
+    return result
 
 
 class CaptureRunner:
@@ -268,6 +342,7 @@ class CaptureRunner:
         *,
         rate_state: Path | None = None,
         heartbeat: Path | None = None,
+        static_state: Path | None = None,
         clock: Callable[[], float] = time.monotonic,
         wall: Callable[[], datetime] = lambda: datetime.now(UTC),
         endpoints: frozenset[str] | None = None,
@@ -285,6 +360,7 @@ class CaptureRunner:
         self.clock = clock
         self.wall = wall
         self.heartbeat = heartbeat
+        self.static_state = static_state
         self.stop = Event()
         self.paused_until = 0.0
         now = clock()
@@ -292,22 +368,52 @@ class CaptureRunner:
         enabled = {key for key, feed in manifest.feeds.items() if feed.is_enabled}
         if endpoints is not None and not endpoints <= enabled:
             raise CaptureError("Unknown or disabled capture feed")
-        self.polls = [
-            FeedPoll(
-                feed,
-                now
-                + (
-                    (feed.refresh_phase_seconds - wall_seconds) % feed.refresh_interval_seconds
-                    if storage is not None and feed.refresh_phase_seconds is not None and not once
-                    else 0
-                ),
+        saved_static = _load_static_state(static_state) if storage is not None else {}
+        self.polls = []
+        for key, feed in manifest.feeds.items():
+            if key not in enabled or (endpoints is not None and key not in endpoints):
+                continue
+            cached = saved_static.get(key, {}) if feed.feed_kind in STATIC else {}
+            self.polls.append(
+                FeedPoll(
+                    feed,
+                    now
+                    + (
+                        (feed.refresh_phase_seconds - wall_seconds) % feed.refresh_interval_seconds
+                        if storage is not None
+                        and feed.refresh_phase_seconds is not None
+                        and not once
+                        else 0
+                    ),
+                    key=cached.get("key"),
+                    sha256=cached.get("sha256"),
+                    etag=cached.get("etag"),
+                    last_modified=cached.get("last_modified"),
+                )
             )
-            for key, feed in manifest.feeds.items()
-            if key in enabled and (endpoints is None or key in endpoints)
-        ]
         if not self.polls:
             raise CaptureError("No enabled capture feeds")
         self.budget = DownloadBudget(manifest.capture_download_limit, rate_state, now)
+
+    def _save_static_state(self) -> None:
+        if self.static_state is None:
+            return
+        feeds: dict[str, dict[str, str]] = {}
+        for item in self.polls:
+            if item.feed.feed_kind not in STATIC:
+                continue
+            entry: dict[str, str] = {}
+            if item.etag:
+                entry["etag"] = item.etag
+            if item.last_modified:
+                entry["last_modified"] = item.last_modified
+            if item.sha256:
+                entry["sha256"] = item.sha256
+            if item.key:
+                entry["key"] = item.key
+            if entry:
+                feeds[item.feed.endpoint_key] = entry
+        _write_json(self.static_state, {"provider": self.city, "feeds": feeds}, durable=True)
 
     def step(self) -> float:
         """Process the next due feed, or return the time until it may be fetched."""
@@ -329,7 +435,8 @@ class CaptureRunner:
         try:
             source = _source(feed)
             self.budget.reserve(current)
-            data = _request(
+            use_conditional = self.storage is not None and feed.feed_kind in STATIC
+            fetched = _request(
                 feed,
                 source,
                 now,
@@ -337,36 +444,58 @@ class CaptureRunner:
                 self.clock,
                 limited=self.budget.limit is not None,
                 patient=self.once,
+                etag=poll.etag if use_conditional else None,
+                last_modified=poll.last_modified if use_conditional else None,
             )
-            key, digest, count = _artifact(self.city, feed, source, now, data)
-            stored_key: str | None = None
-            if self.storage is None:
-                print(
-                    json.dumps(
-                        {"feed": feed.endpoint_key, "bytes": len(data), "count": count, "key": key}
-                    )
+            if fetched.data is None:
+                LOGGER.info(
+                    "Unchanged %s/%s (HTTP 304); nothing stored", self.city, feed.endpoint_key
                 )
-            elif (
-                self.once and feed.feed_kind in STATIC and _already_stored(self.storage, key, data)
-            ):
-                LOGGER.info("Unchanged %s/%s; nothing stored", self.city, feed.endpoint_key)
-            elif not self.stop.is_set():
-                with TemporaryDirectory(prefix="transit-raw-") as directory:
-                    artifact = Path(directory) / "capture"
-                    artifact.write_bytes(data)
+                poll.etag = fetched.etag
+                poll.last_modified = fetched.last_modified
+                if not self.stop.is_set():
+                    poll.captured_at = poll.attempted_at
+                    poll.error = None
+                    poll.failures = 0
+                    self._save_static_state()
+            else:
+                data = fetched.data
+                key, digest, count = _artifact(self.city, feed, source, now, data)
+                stored_key: str | None = None
+                if self.storage is None:
+                    print(
+                        json.dumps(
+                            {
+                                "feed": feed.endpoint_key,
+                                "bytes": len(data),
+                                "count": count,
+                                "key": key,
+                            }
+                        )
+                    )
+                elif self.once and feed.feed_kind in STATIC and (
+                    poll.sha256 == digest or _already_stored(self.storage, key, digest)
+                ):
+                    LOGGER.info("Unchanged %s/%s; nothing stored", self.city, feed.endpoint_key)
+                    poll.sha256 = digest
+                elif not self.stop.is_set():
                     try:
-                        self.storage.put_if_absent(artifact, key)
+                        self.storage.put_bytes_if_absent(data, key, sha256_hex=digest)
                     except ObjectAlreadyExists as error:
                         if error.http_status == 409:
                             raise CaptureError("Concurrent object write") from None
-                stored_key = key
-            if not self.stop.is_set():
-                poll.captured_at = poll.attempted_at
-                if stored_key is not None:
-                    poll.key = stored_key
-                    poll.sha256 = digest
-                poll.error = None
-                poll.failures = 0
+                    stored_key = key
+                if not self.stop.is_set():
+                    poll.captured_at = poll.attempted_at
+                    if stored_key is not None:
+                        poll.key = stored_key
+                        poll.sha256 = digest
+                    if feed.feed_kind in STATIC:
+                        poll.etag = fetched.etag
+                        poll.last_modified = fetched.last_modified
+                        self._save_static_state()
+                    poll.error = None
+                    poll.failures = 0
         except Exception as error:
             poll.failures = min(poll.failures + 1, 8)
             # Third-party exceptions can embed a signed URL or credentials.
@@ -427,6 +556,7 @@ def main() -> int:
     mode.add_argument("--check-config", action="store_true")
     parser.add_argument("--rate-state", type=Path)
     parser.add_argument("--heartbeat", type=Path)
+    parser.add_argument("--static-state", type=Path)
     parser.add_argument(
         "--feed", action="append", help="Capture only this endpoint key; may be repeated"
     )
@@ -437,8 +567,8 @@ def main() -> int:
     )
     args = parser.parse_args()
     endpoints = frozenset(args.feed) if args.feed else None
-    if args.dry_run and (args.rate_state or args.heartbeat):
-        parser.error("--dry-run does not write rate state or a heartbeat")
+    if args.dry_run and (args.rate_state or args.heartbeat or args.static_state):
+        parser.error("--dry-run does not write rate state, static state, or a heartbeat")
     logging.basicConfig(level=logging.INFO)
     try:
         manifest = declaration_for(args.city, directory=args.provider_dir)
@@ -467,6 +597,7 @@ def main() -> int:
                     storage,
                     rate_state=args.rate_state,
                     heartbeat=args.heartbeat,
+                    static_state=args.static_state,
                     endpoints=endpoints,
                     once=args.once,
                 )

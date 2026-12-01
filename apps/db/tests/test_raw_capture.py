@@ -16,9 +16,11 @@ from google.transit.gtfs_realtime_pb2 import FeedMessage
 from transit_ops import clean_days
 from transit_ops.clean_days import run_clean_days
 from transit_ops.core.models import CaptureDownloadLimit
-from transit_ops.ingestion.i3 import build_service_alerts_object_storage_path
-from transit_ops.ingestion.realtime_gtfs import build_realtime_object_storage_path
-from transit_ops.ingestion.static_gtfs import build_static_object_storage_path
+from transit_ops.ingestion.common import (
+    build_realtime_object_storage_path,
+    build_service_alerts_object_storage_path,
+    build_static_object_storage_path,
+)
 from transit_ops.ingestion.storage import LocalBronzeStorage
 from transit_ops.live.playback import LivePublisher
 from transit_ops.providers.registry import load_provider_manifest
@@ -225,8 +227,8 @@ def test_capture_restart_partial_failure_and_private_consumers(
             ),
         )
         live = private.poll(NOW + timedelta(seconds=1))
-    assert len(live["vehicle_positions"]) == 2
-    assert all(feed["captured_at"] for feed in live["feeds"].values())
+    assert live.vehicle_positions is not None and len(live.vehicle_positions) == 2
+    assert all(feed.captured_at for feed in live.feeds.values())
     with pytest.raises(ValueError, match="active public city"):
         private.run(storage, "", once=True)
 
@@ -333,3 +335,109 @@ def test_schedule_check_stores_each_edition_once_and_only_the_named_feed(feeds, 
 
     with pytest.raises(CaptureError, match="Unknown or disabled"):
         CaptureRunner(manifest, storage, endpoints=frozenset({"nope"}), once=True)
+
+
+def test_static_schedule_conditional_get_skips_download_and_storage_on_304(
+    tmp_path, monkeypatch
+):
+    from capture_fixtures import write_samples
+
+    static_zip, _ = write_samples(tmp_path, NOW)
+    current_body = static_zip.read_bytes()
+    current_etag = '"edition-1"'
+    requests_seen: list[tuple[str | None, int]] = []
+
+    class ConditionalHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if_none_match = self.headers.get("If-None-Match")
+            if if_none_match == current_etag:
+                requests_seen.append((if_none_match, 304))
+                self.send_response(304)
+                self.send_header("ETag", current_etag)
+                self.end_headers()
+                return
+            requests_seen.append((if_none_match, 200))
+            self.send_response(200)
+            self.send_header("ETag", current_etag)
+            self.send_header("Content-Length", str(len(current_body)))
+            self.end_headers()
+            self.wfile.write(current_body)
+
+        def log_message(self, *_args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), ConditionalHandler) as server:
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread.start()
+        try:
+            base = f"http://127.0.0.1:{server.server_port}"
+            manifest = load_provider_manifest(CONFIG / f"{CITY}.yaml")
+            env_var = manifest.feeds["static_schedule"].source_url_env_var
+            monkeypatch.setenv(env_var, base + "/GTFS.zip")
+            raw = tmp_path / "raw"
+            raw.mkdir()
+            storage = LocalBronzeStorage("local", raw)
+            state = tmp_path / "static-state.json"
+            clock = Clock()
+            static = frozenset({"static_schedule"})
+
+            # First check downloads edition-1 and saves ETag.
+            assert (
+                CaptureRunner(
+                    manifest,
+                    storage,
+                    static_state=state,
+                    clock=clock,
+                    wall=clock.wall,
+                    endpoints=static,
+                    once=True,
+                ).run()
+                == 0
+            )
+            stored_first = sorted(p.name for p in raw.rglob("*.zip"))
+            assert len(stored_first) == 1
+            assert requests_seen == [(None, 200)]
+
+            # Second check sends If-None-Match and skips body download and storage on 304.
+            clock.elapsed = 3600
+            assert (
+                CaptureRunner(
+                    manifest,
+                    storage,
+                    static_state=state,
+                    clock=clock,
+                    wall=clock.wall,
+                    endpoints=static,
+                    once=True,
+                ).run()
+                == 0
+            )
+            assert sorted(p.name for p in raw.rglob("*.zip")) == stored_first
+            assert requests_seen == [(None, 200), ('"edition-1"', 304)]
+
+            # New edition with new ETag downloads and stores a second archive.
+            edition = BytesIO()
+            with ZipFile(BytesIO(current_body)) as prev, ZipFile(edition, "w") as nxt:
+                for member in prev.infolist():
+                    nxt.writestr(member, prev.read(member))
+                nxt.writestr("feed_info.txt", "feed_version\nv2\n")
+            current_body = edition.getvalue()
+            current_etag = '"edition-2"'
+            clock.elapsed = 7200
+            assert (
+                CaptureRunner(
+                    manifest,
+                    storage,
+                    static_state=state,
+                    clock=clock,
+                    wall=clock.wall,
+                    endpoints=static,
+                    once=True,
+                ).run()
+                == 0
+            )
+            assert len(list(raw.rglob("*.zip"))) == 2
+            assert requests_seen[-1] == ('"edition-1"', 200)
+        finally:
+            server.shutdown()
+            thread.join()

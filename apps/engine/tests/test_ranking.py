@@ -11,9 +11,10 @@ from urllib.parse import urlencode
 import pytest
 from test_engine import FRIDAY, THURSDAY, Trip, _build_store, http
 from test_health import unmeasured_receipt
+from test_historical_measures import _write_table
 
 from transit_engine.cities import service_query
-from transit_engine.clean_manifest import STOP_EVENTS
+from transit_engine.clean_manifest import STOP_EVENTS, TRIP_DAYS, VEHICLE_POSITIONS
 from transit_engine.measures import (
     PUNCTUALITY,
     EntityKind,
@@ -71,7 +72,7 @@ def network(tmp_path: Path) -> tuple[Store, tuple[Trip, ...]]:
         *_service("R", 20, (0,) * 16, route_type=1),
     )
     return _build_store(
-        tmp_path, 9, {THURSDAY: trips, **{
+        tmp_path, 12, {THURSDAY: trips, **{
             THURSDAY + timedelta(days=i): (
                 _service("N", 2, (0,) * 32, start=19 * 60) if i != 2 else
                 _service("N", 3, (0,) * 32, start=19 * 60)
@@ -135,7 +136,7 @@ def test_lines_match_independent_calculation_and_show_every_exclusion(
     assert evidence["days_measured"] == [str(THURSDAY)]
     assert evidence["days_not_measured"] == [str(FRIDAY)]
     assert evidence["days_included"] == [str(THURSDAY)]
-    assert evidence["cleaning_versions"] == [9]
+    assert evidence["cleaning_versions"] == [12]
     assert evidence["query_ms"] >= 0
     assert answer["coverage_note"]["en"] == "Only measured days are included."
     assert [r["id"] for r in _json(store, **{"class": "3:night"})["rows"]] == ["N"]
@@ -342,7 +343,9 @@ def _build_multiweek_percentile_store(tmp_path: Path, version: int = 9) -> tuple
         trips_by_day[day] = tuple(day_trips)
     store = _build_store(tmp_path, version, trips_by_day)
     if version == 9:
-        unmeasured_receipt(tmp_path, start + timedelta(days=5), "no_schedule_edition")
+        unmeasured_receipt(
+            tmp_path, start + timedelta(days=5), "no_schedule_edition", version=version
+        )
     return store, start, end
 
 
@@ -518,3 +521,55 @@ def test_line_series_percentiles_match_line_ranking_and_memory_cap(tmp_path: Pat
         assert ans["evidence"]["days_included"] == [
             str(start + timedelta(days=offset)) for offset in range(11) if offset not in {5, 6}
         ]
+
+
+def test_non_line_rankings_skip_line_schedules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trips = _service("A", 20, (0,) * 8)
+    store = _build_store(tmp_path / "v9", 9, {THURSDAY: trips})
+    vehicle_store = _build_store(tmp_path / "vehicle", 10, {THURSDAY: trips[:1]})
+    with vehicle_store.connect() as conn:
+        _write_table(
+            conn,
+            vehicle_store,
+            THURSDAY,
+            TRIP_DAYS,
+            "trip_id VARCHAR, route_id VARCHAR, vehicle_id VARCHAR, state VARCHAR, "
+            "state_reason VARCHAR, route_has_live_data BOOLEAN, scheduled_start_utc TIMESTAMPTZ, "
+            "last_capture_utc TIMESTAMPTZ, terminus_reached_at_utc TIMESTAMPTZ, "
+            "terminus_vehicle_id VARCHAR",
+            [],
+        )
+        _write_table(
+            conn,
+            vehicle_store,
+            THURSDAY,
+            VEHICLE_POSITIONS,
+            "vehicle_id VARCHAR, readings BIGINT, trip_id VARCHAR, route_id VARCHAR, "
+            "observed_at_utc TIMESTAMPTZ, captured_at_utc TIMESTAMPTZ, "
+            "last_seen_at_utc TIMESTAMPTZ",
+            [],
+        )
+    calls = 0
+    original = __import__("transit_engine.ranking", fromlist=["_line_schedules"])._line_schedules
+
+    def counted(*args: Any, **kwargs: Any) -> None:
+        nonlocal calls
+        calls += 1
+        original(*args, **kwargs)
+
+    monkeypatch.setattr("transit_engine.ranking._line_schedules", counted)
+    skipped: tuple[tuple[Store, EntityKind, str], ...] = (
+        (store, "segment", "median_time_lost"),
+        (vehicle_store, "vehicle", "vehicle_reporting_gaps_per_100_hours"),
+    )
+    for target, kind, measure in skipped:
+        ans = rank(target, Ranking(Question(measure, "stm", THURSDAY, THURSDAY), kind))
+        assert ans["available_classes"] == []
+    assert calls == 0
+    scheduled: tuple[EntityKind, ...] = ("line", "stop", "departure")
+    for kind in scheduled:
+        before = calls
+        rank(store, Ranking(Question("on_time", "stm", THURSDAY, THURSDAY), kind))
+        assert calls > before

@@ -10,7 +10,8 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlparse, urlsplit, urlu
 
 from transit_ops.core.models import AuthConfig, AuthType, SignatureScheme
 
-CHUNK_SIZE_BYTES = 1024 * 1024
+I3_ENDPOINT_KEY = "i3_alerts"
+SERVICE_ALERTS_ENDPOINT_KEY = "service_alerts"
 
 
 @dataclass(frozen=True)
@@ -28,14 +29,6 @@ def safe_filename(source_name: str, *, default_filename: str) -> str:
     filename = Path(unquote(parsed.path)).name or source_name or default_filename
     sanitized = re.sub(r"[^A-Za-z0-9._-]+", "_", filename).strip("._")
     return sanitized or default_filename
-
-
-def compute_sha256_hex(file_path: Path) -> str:
-    hasher = hashlib.sha256()
-    with file_path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(CHUNK_SIZE_BYTES), b""):
-            hasher.update(chunk)
-    return hasher.hexdigest()
 
 
 def build_bronze_object_storage_path(
@@ -56,6 +49,90 @@ def build_bronze_object_storage_path(
         f"{partition_label}={date_fragment}",
         f"{timestamp_fragment}__{checksum_sha256[:12]}__{filename}",
     ).as_posix()
+
+
+def build_static_object_storage_path(
+    provider_id: str,
+    endpoint_key: str,
+    started_at_utc: datetime,
+    source_url: str,
+    checksum_sha256: str,
+) -> str:
+    return build_bronze_object_storage_path(
+        provider_id=provider_id,
+        endpoint_key=endpoint_key,
+        partition_label="ingested_at_utc",
+        observed_at_utc=started_at_utc,
+        object_name=safe_filename(source_url, default_filename="download.zip"),
+        checksum_sha256=checksum_sha256,
+    )
+
+
+def build_gis_object_storage_path(
+    provider_id: str,
+    endpoint_key: str,
+    started_at_utc: datetime,
+    source_url: str,
+    checksum_sha256: str,
+) -> str:
+    return build_bronze_object_storage_path(
+        provider_id=provider_id,
+        endpoint_key=endpoint_key,
+        partition_label="ingested_at_utc",
+        observed_at_utc=started_at_utc,
+        object_name=safe_filename(
+            Path(urlparse(source_url).path).name, default_filename="stm_sig.zip"
+        ),
+        checksum_sha256=checksum_sha256,
+    )
+
+
+def build_realtime_object_storage_path(
+    provider_id: str,
+    endpoint_key: str,
+    captured_at_utc: datetime,
+    checksum_sha256: str,
+) -> str:
+    return build_bronze_object_storage_path(
+        provider_id=provider_id,
+        endpoint_key=endpoint_key,
+        partition_label="captured_at_utc",
+        observed_at_utc=captured_at_utc,
+        object_name=f"{endpoint_key}.pb",
+        checksum_sha256=checksum_sha256,
+    )
+
+
+def build_i3_object_storage_path(
+    *,
+    provider_id: str,
+    captured_at_utc: datetime,
+    checksum_sha256: str,
+) -> str:
+    return build_bronze_object_storage_path(
+        provider_id=provider_id,
+        endpoint_key=I3_ENDPOINT_KEY,
+        partition_label="captured_at_utc",
+        observed_at_utc=captured_at_utc,
+        object_name="i3_alerts.json",
+        checksum_sha256=checksum_sha256,
+    )
+
+
+def build_service_alerts_object_storage_path(
+    *,
+    provider_id: str,
+    captured_at_utc: datetime,
+    checksum_sha256: str,
+) -> str:
+    return build_bronze_object_storage_path(
+        provider_id=provider_id,
+        endpoint_key=SERVICE_ALERTS_ENDPOINT_KEY,
+        partition_label="captured_at_utc",
+        observed_at_utc=captured_at_utc,
+        object_name="service_alerts.pb",
+        checksum_sha256=checksum_sha256,
+    )
 
 
 def _append_query_params(url: str, params: list[tuple[str, str]]) -> str:
@@ -118,6 +195,8 @@ def build_request_details(
         signature = _compute_signature(
             auth.signature_scheme, signing_secret, now or datetime.now(UTC)
         )
+        assert auth.auth_query_param is not None
+        assert auth.signature_query_param is not None
         request_url = _append_query_params(
             source_url,
             [

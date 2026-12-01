@@ -5,8 +5,6 @@ export {
 	type ManifestLiveFiles,
 	ManifestStaticFilesSchema,
 	type ManifestStaticFiles,
-	ManifestHistoricFilesSchema,
-	type ManifestHistoricFiles,
 	ManifestFilesSchema,
 	type ManifestFiles,
 	ManifestSchema,

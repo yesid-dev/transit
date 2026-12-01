@@ -4,15 +4,15 @@ import type { Manifest } from '../schemas/manifest';
 import { isoUtc } from '../schemas/types';
 import type { VehiclesFile } from '../schemas/vehicles';
 import { liveSourceDate } from '#lib/live/sourceDate.ts';
-import { createLiveStore, type LiveReader } from './store.svelte';
+import { createLiveStore } from './store.svelte';
 import { createMemoryLiveReader } from './__fixtures__/reader';
 
 vi.mock('$app/env', () => ({ browser: true }));
 const ISO = isoUtc().parse('2026-06-21T12:00:00Z');
 const disposers: Array<() => void> = [];
 
-function mount(refreshManifest?: LiveReader['refreshManifest']) {
-	const reader = { ...createMemoryLiveReader(), refreshManifest };
+function mount() {
+	const reader = createMemoryLiveReader();
 	reader.vehicles.mockResolvedValue({ generated_utc: ISO, vehicles: [] });
 	const manifest: Manifest = {
 		provider: 'stm',
@@ -128,42 +128,6 @@ describe('explicit live refresh', () => {
 		expect(store.vehicles?.generated_utc).toBe(newer);
 	});
 
-	it('suspends due background polls while the forced manifest is loading', async () => {
-		let release!: () => void;
-		const gate = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		const refreshManifest: NonNullable<LiveReader['refreshManifest']> = async ({ manifest }) => {
-			await gate;
-			return {
-				...manifest,
-				files: {
-					...manifest.files,
-					live: { ...manifest.files.live, vehicles: 'live/new-vehicles.json' },
-				},
-			};
-		};
-		const { store, reader } = mount(refreshManifest);
-		store.start();
-		await vi.advanceTimersByTimeAsync(1);
-		await vi.advanceTimersByTimeAsync(29_000);
-		const forced = store.refresh({ force: true });
-		try {
-			await vi.advanceTimersByTimeAsync(2000);
-			expect(reader.vehicles).toHaveBeenCalledTimes(1);
-		} finally {
-			release();
-		}
-		await forced;
-		expect(reader.vehicles.mock.calls[1][0]).toMatchObject({
-			requestCache: 'no-cache',
-			manifest: { files: { live: { vehicles: 'live/new-vehicles.json' } } },
-		});
-		const calls = reader.vehicles.mock.calls.length;
-		await vi.advanceTimersByTimeAsync(30_000);
-		expect(reader.vehicles).toHaveBeenCalledTimes(calls + 1);
-	});
-
 	it('retains the current report when both forced reads return an older publication', async () => {
 		const { store, reader } = mount();
 		await store.refresh();
@@ -184,38 +148,5 @@ describe('explicit live refresh', () => {
 		expect(reader.vehicles).toHaveBeenCalledTimes(3);
 		expect(store.familyStates.vehicles.health.isStale).toBe(true);
 		expect(store.familyStates.vehicles.successRevision).toBe(1);
-	});
-
-	it('uses the latest manifest pointer and retries a fresh-looking report behind that manifest', async () => {
-		const newer = isoUtc().parse('2026-06-21T12:00:05Z');
-		const refreshManifest = vi.fn<NonNullable<LiveReader['refreshManifest']>>(
-			async ({ manifest }) => ({
-				...manifest,
-				files: {
-					...manifest.files,
-					live: {
-						...manifest.files.live,
-						generated_utc: newer,
-						vehicles: 'live/new-vehicles.json',
-					},
-				},
-			}),
-		);
-		const { store, reader } = mount(refreshManifest);
-		await store.refresh();
-		vi.setSystemTime(Date.parse(ISO) + 5000);
-		reader.vehicles
-			.mockResolvedValueOnce({ generated_utc: ISO, vehicles: [] })
-			.mockResolvedValueOnce({ generated_utc: newer, vehicles: [] });
-		await store.refresh({ force: true });
-		expect(refreshManifest).toHaveBeenCalledOnce();
-		expect(reader.vehicles.mock.calls[1][0].manifest.files.live.vehicles).toBe(
-			'live/new-vehicles.json',
-		);
-		expect(reader.vehicles.mock.calls.slice(1).map(([context]) => context.requestCache)).toEqual([
-			'no-cache',
-			'reload',
-		]);
-		expect(store.vehicles?.generated_utc).toBe(newer);
 	});
 });

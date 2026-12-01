@@ -20,7 +20,7 @@
 	import { page } from '$app/state';
 	import { SegmentedChoice } from '@yesid/ui/brand';
 	import { Button } from '@yesid/ui/button';
-	import { LivePauseSwitch } from '@yesid/ui/dashboard';
+	import { Switch } from '@yesid/ui/switch';
 	import { ControlsRail, DateRangePicker } from '@yesid/ui/layout';
 	import * as Sheet from '@yesid/ui/sheet';
 	import { actionSheetLayout } from '#lib/components/shared/actionSheetLayout.svelte.ts';
@@ -68,6 +68,7 @@
 	const datesPanelId = `${uid}-dates`;
 	const copy = $derived(frameCopy[locale]);
 	const pauseCopy = $derived(stampCopy[locale]);
+	let pauseAnnouncement = $state('');
 	onMount(() => livePause.restore());
 	const { today, recordThrough } = $derived(clock);
 	const dateLimit = $derived(recordPickerDateLimit(clock));
@@ -217,21 +218,29 @@
 		<p class="text-sm text-muted-foreground">{copy.viewHint[frame.mode]}</p>
 	{/if}
 	{#if frame.mode === 'live'}
-		<LivePauseSwitch
-			paused={livePause.paused}
-			onPausedChange={(paused) => livePause.set(paused)}
-			labels={{
-				label: pauseCopy.pause,
-				paused: pauseCopy.switchOn,
-				live: pauseCopy.switchOff,
-				pausedAnnouncement: pauseCopy.pausedStatus,
-				resumedAnnouncement: pauseCopy.resumedStatus,
-			}}
-		/>
+		<div
+			class="w-full min-w-0"
+			data-slot="live-pause-switch"
+			data-paused={livePause.paused ? 'true' : 'false'}
+		>
+			<Switch
+				label={pauseCopy.pause}
+				stateLabels={{ on: pauseCopy.switchOn, off: pauseCopy.switchOff }}
+				checked={livePause.paused}
+				onCheckedChange={(paused) => {
+					pauseAnnouncement = paused ? pauseCopy.pausedStatus : pauseCopy.resumedStatus;
+					livePause.set(paused);
+				}}
+				class="min-h-(--size-tap-min) w-full"
+			/>
+			<p class="sr-only" role="status" aria-live="polite" data-slot="live-pause-status">
+				{pauseAnnouncement}
+			</p>
+		</div>
 	{/if}
 {/snippet}
 
-<!-- Live shows View only (S5): dates apply to Record, so Live has no Period card. -->
+<!-- Live shows View only: dates apply to Record, so Live has no Period card. -->
 {#snippet periodContent()}
 	{#if !extension}<SegmentedChoice
 			options={presets}

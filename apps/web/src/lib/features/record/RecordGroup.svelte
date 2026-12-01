@@ -18,7 +18,7 @@
 
 <!-- Keep the answer and its first cards in one group, and About these figures in the last.
      Cards inside a group and the space on each side of a section edge share the kit's card gap
-     (holistic pass F3), so stacked cards and grids of cards sit the same distance apart. -->
+     so stacked cards and grids of cards sit the same distance apart. -->
 <section
 	{...rest}
 	data-slot="page-section"

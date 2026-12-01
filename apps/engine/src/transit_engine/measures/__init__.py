@@ -1,7 +1,5 @@
 """Declare measures here. Use ask() for answers and methods() for their definitions."""
 
-from time import perf_counter
-
 from transit_engine.measures.families.punctuality import (
     PUNCTUALITY,
     punctuality_evidence,
@@ -39,8 +37,10 @@ from transit_engine.measures.model import (
     coverage_evidence,
     csv_columns,
     evaluate,
+    format_gtfs_time,
     info,
     measure_answer,
+    render_csv,
 )
 from transit_engine.measures.registry import ask, methods
 from transit_engine.measures.series import answer_csv
@@ -81,13 +81,14 @@ __all__ = [
     "csv_columns",
     "daily_partial",
     "evaluate",
+    "format_gtfs_time",
     "info",
     "measure_answer",
     "methods",
-    "perf_counter",
     "punctuality_evidence",
     "punctuality_query",
     "punctuality_values",
     "read_window",
+    "render_csv",
     "vehicle_rows",
 ]

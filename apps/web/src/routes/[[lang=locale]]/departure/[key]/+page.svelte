@@ -10,7 +10,8 @@
 	import type { DataTableColumn } from '@yesid/ui/table';
 	import RecordDataTable from '#lib/features/record/RecordDataTable.svelte';
 	import type { RecordWaiting } from '#lib/features/record/recordWaiting.ts';
-	import RecordUnavailable from '#lib/features/record/RecordUnavailable.svelte';
+	import RecordOutcome from '#lib/features/record/RecordOutcome.svelte';
+	import { pinnedRecordUrl } from '#lib/features/record/recordScreen.ts';
 	import { tripCopy } from '#lib/features/trips/trips.copy.ts';
 	import { localizeHref } from '#lib/i18n/index.ts';
 	import { carryFrameState, frameHref } from '#lib/site/frameState.ts';
@@ -106,12 +107,15 @@
 			: undefined,
 	);
 
-	const pinned = $derived.by(() => {
-		const url = new SvelteURL(page.url.href);
-		url.searchParams.set('provider', data.city);
-		if (data.mode === 'record') url.searchParams.set('day', data.day);
-		return new URL(frameHref(url, { mode: data.mode, period: data.period }), url);
-	});
+	const pinned = $derived(
+		pinnedRecordUrl(page.url, {
+			city: data.city,
+			mode: data.mode,
+			period: data.period,
+			keepPreset: true,
+			setParams: data.mode === 'record' ? { day: data.day } : undefined,
+		}),
+	);
 	const local = (path: string) => carryFrameState(localizeHref(path, data.lang, data.city), pinned);
 	const lineHref = $derived(
 		data.identity ? local(`/lines/${encodeURIComponent(data.identity.line)}`) : undefined,
@@ -217,13 +221,8 @@
 {#snippet missing(row: MissedRow)}{row.missing ?? recordState('unknown')[data.lang]}{/snippet}
 
 {#snippet connection(result: EngineResult<Answer>, shape: RecordWaiting)}
-	{#if result.kind === 'busy'}
-		<RecordPending locale={data.lang} busy {shape} />
-	{:else if result.kind !== 'answer'}
-		<RecordUnavailable
-			locale={data.lang}
-			retry={result.kind === 'unreachable' ? result.retry : undefined}
-		/>
+	{#if result.kind !== 'answer'}
+		<RecordOutcome {result} locale={data.lang} {shape} />
 	{/if}
 {/snippet}
 

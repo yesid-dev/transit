@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { MapFilterGroup as UiMapFilterGroup } from '@yesid/ui/map';
+	import { MapFilterGroup as UiMapFilterGroup } from '#lib/components/map/chrome/index.ts';
 	import type { Snippet } from 'svelte';
 	import GaugeIcon from '@lucide/svelte/icons/gauge';
 	import MapPinnedIcon from '@lucide/svelte/icons/map-pinned';

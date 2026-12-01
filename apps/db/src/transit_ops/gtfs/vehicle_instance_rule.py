@@ -1,9 +1,10 @@
 """Resolve vehicle captures against listed, dated instances without database access."""
 
-import re
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal, NamedTuple
+
+from transit_ops.gtfs.types import parse_gtfs_service_time
 
 # A vehicle capture is evidence for a reading at most this far from it.
 VEHICLE_EVIDENCE_WINDOW_SECONDS = 120
@@ -56,14 +57,13 @@ def _validate(
     return captured_at_utc.astimezone(UTC), normalized
 
 
-def _start_seconds(start_time: str) -> int | None:
-    if re.fullmatch(r"[0-9]+:[0-5][0-9]:[0-5][0-9]", start_time) is None:
-        return None
+def _parse_start_seconds(start_time: str) -> int | None:
     try:
-        hours, minutes, seconds = map(int, start_time.split(":"))
+        return parse_gtfs_service_time(
+            start_time, field_name="trip.start_time", strict=True
+        ).total_seconds
     except ValueError:
         return None
-    return hours * 3600 + minutes * 60 + seconds
 
 
 def resolve_vehicle_capture(
@@ -75,11 +75,6 @@ def resolve_vehicle_capture(
 
     The caller has already removed unlisted trips, including duplicated trips;
     this function takes no relationship argument. A descriptor never expands a window.
-    The caller must supply the complete set of dated candidates for the trip id,
-    derive each instance's start, end and first departure seconds from that service
-    date's own list and anchor, and remove trips the list does not hold and
-    frequency-based trips.
-    Any aware datetime is accepted and judged as its instant.
     """
     captured_at_utc, normalized = _validate(captured_at_utc, instances)
     holding = [
@@ -93,7 +88,7 @@ def resolve_vehicle_capture(
         return {}
     if len(holding) == 1:
         return {holding[0]: "single_window"}
-    seconds = _start_seconds(descriptor.start_time) if descriptor else None
+    seconds = _parse_start_seconds(descriptor.start_time) if descriptor else None
     named = [
         instance
         for instance in holding

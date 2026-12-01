@@ -2,7 +2,7 @@
 	import { getContext, untrack } from 'svelte';
 	import { DashboardGrid } from '@yesid/ui/layout';
 	import { Skeleton } from '@yesid/ui/skeleton';
-	import { aboutRailContext, type AboutRailContext } from '#lib/components/shell/aboutRail.ts';
+	import { aboutRailContext, type AboutRailContext } from '#lib/components/shell/shellContext.ts';
 	import RecordCard from '../record/RecordCard.svelte';
 
 	type FigureLink = { href: string; label: string };

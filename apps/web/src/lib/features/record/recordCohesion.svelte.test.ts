@@ -19,7 +19,11 @@ it('keeps the Record groups and the hairlines inside cards', () => {
 			slot.getAttribute('data-slot'),
 		),
 	).toEqual(['record-foot-links', 'record-foot-evidence', 'record-foot-toggle']);
-	expect(card.querySelectorAll('[data-slot="fact-row"] [data-slot="separator"]')).toHaveLength(2);
+	expect(card.querySelector('[data-slot="fact-list"]')).not.toHaveAttribute(
+		'data-leading',
+		'false',
+	);
+	expect(card.querySelectorAll('[data-slot="fact-list"] > [data-slot="fact-row"]')).toHaveLength(2);
 	const about = screen.getByRole('article', { name: 'About these figures' });
 	expect(about.closest('[data-slot="card"]')).not.toHaveAttribute('data-interactive');
 	expect(about.querySelector('.hand-drawn-line')).toBeNull();

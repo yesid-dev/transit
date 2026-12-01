@@ -1,5 +1,6 @@
 import type { CustomLayerInterface, Map as MapLibreMap } from 'maplibre-gl';
 import type { PointColumn } from './recordExtrusions';
+import { POINT_COLUMN_LAYER_ID, registerPointColumnReaders } from './recordLayerIds';
 import {
 	RECORD_CORRIDOR_BLEND_ZOOM,
 	RECORD_DETAIL_MIN_ZOOM,
@@ -8,8 +9,15 @@ import {
 	recordStopRadiusPixels,
 	recordStopStrokePixels,
 } from './recordMarkSizes';
+import {
+	applyLocalOriginMatrix,
+	compileProgram,
+	solveHorizontalRay,
+	type RGB,
+	type ScreenPoint,
+} from './recordWebgl';
 
-export const POINT_COLUMN_LAYER_ID = 'record-map-point-columns';
+export { POINT_COLUMN_LAYER_ID };
 const CYLINDER_SIDES = 16;
 const UNIT_STRIDE = 4;
 const INSTANCE_STRIDE = 9;
@@ -82,9 +90,6 @@ export const POINT_COLUMN_FRAGMENT_SOURCE = `#version 300 es
 		}
 	}`;
 
-type RGB = readonly [number, number, number];
-type ScreenPoint = { x: number; y: number };
-
 export interface CylinderGeometry {
 	vertices: Float32Array;
 	indices: Uint16Array;
@@ -141,7 +146,9 @@ export function buildCylinderGeometry(sides = CYLINDER_SIDES): CylinderGeometry 
 interface DrawData {
 	program: WebGLProgram;
 	vao: WebGLVertexArrayObject;
-	buffers: WebGLBuffer[];
+	unitBuffer: WebGLBuffer;
+	indexBuffer: WebGLBuffer;
+	instanceBuffer: WebGLBuffer;
 	matrix: WebGLUniformLocation | null;
 	outerRadii: WebGLUniformLocation | null;
 	innerRatios: WebGLUniformLocation | null;
@@ -149,29 +156,6 @@ interface DrawData {
 	pitchFactor: WebGLUniformLocation | null;
 	detail: WebGLUniformLocation | null;
 	outlineColor: WebGLUniformLocation | null;
-}
-
-function makeProgram(gl: WebGL2RenderingContext): WebGLProgram | null {
-	const program = gl.createProgram();
-	if (!program) return null;
-	for (const [type, source] of [
-		[gl.VERTEX_SHADER, POINT_COLUMN_VERTEX_SOURCE],
-		[gl.FRAGMENT_SHADER, POINT_COLUMN_FRAGMENT_SOURCE],
-	] as const) {
-		const shader = gl.createShader(type);
-		if (!shader) {
-			gl.deleteProgram(program);
-			return null;
-		}
-		gl.shaderSource(shader, source);
-		gl.compileShader(shader);
-		gl.attachShader(program, shader);
-		gl.deleteShader(shader);
-	}
-	gl.linkProgram(program);
-	if (gl.getProgramParameter(program, gl.LINK_STATUS)) return program;
-	gl.deleteProgram(program);
-	return null;
 }
 
 export interface PointColumnRenderMark {
@@ -206,12 +190,27 @@ export interface PointColumnPickState {
 
 const MIN_HIT_RADIUS_PX = 5;
 
-function projectPoint(matrix: ArrayLike<number>, x: number, y: number, z: number) {
-	const cx = matrix[0]! * x + matrix[4]! * y + matrix[8]! * z + matrix[12]!;
-	const cy = matrix[1]! * x + matrix[5]! * y + matrix[9]! * z + matrix[13]!;
-	const cz = matrix[2]! * x + matrix[6]! * y + matrix[10]! * z + matrix[14]!;
-	const cw = matrix[3]! * x + matrix[7]! * y + matrix[11]! * z + matrix[15]!;
-	return [cx / cw, cy / cw, cz / cw, cw] as const;
+function isBetterFlatHit(
+	candStep: number,
+	candHeight: number,
+	candRank: number,
+	candDist: number,
+	prevId: string | undefined,
+	prevStep: number,
+	prevHeight: number,
+	prevRank: number,
+	prevDist: number,
+): boolean {
+	return (
+		prevId === undefined ||
+		candStep > prevStep ||
+		(candStep === prevStep && candHeight > prevHeight) ||
+		(candStep === prevStep && candHeight === prevHeight && candRank > prevRank) ||
+		(candStep === prevStep &&
+			candHeight === prevHeight &&
+			candRank === prevRank &&
+			candDist < prevDist)
+	);
 }
 
 /**
@@ -229,87 +228,129 @@ export function pickPointColumnAt(
 	const { items, matrix, width, height, zoom, waits, heightScale, detail } = state;
 	if (!items.length || width <= 0 || height <= 0) return undefined;
 	const strokePx = recordStopStrokePixels(zoom, waits);
-	const outerPxByStep = [0, 1, 2, 3, 4].map(
-		(step) => recordStopRadiusPixels(zoom, step, waits) + strokePx,
-	);
+	const o0 = recordStopRadiusPixels(zoom, 0, waits) + strokePx;
+	const o1 = recordStopRadiusPixels(zoom, 1, waits) + strokePx;
+	const o2 = recordStopRadiusPixels(zoom, 2, waits) + strokePx;
+	const o3 = recordStopRadiusPixels(zoom, 3, waits) + strokePx;
+	const o4 = recordStopRadiusPixels(zoom, 4, waits) + strokePx;
+
+	const m0 = matrix[0]!,
+		m1 = matrix[1]!,
+		m2 = matrix[2]!,
+		m3 = matrix[3]!;
+	const m4 = matrix[4]!,
+		m5 = matrix[5]!,
+		m6 = matrix[6]!,
+		m7 = matrix[7]!;
+	const m10 = matrix[10]!,
+		m11 = matrix[11]!;
+	const m12 = matrix[12]!,
+		m13 = matrix[13]!,
+		m14 = matrix[14]!,
+		m15 = matrix[15]!;
 
 	if (heightScale <= 0) {
-		let bestExact: {
-			id: string;
-			step: number;
-			height: number;
-			rank: number;
-			dist: number;
-		} | null = null;
-		let bestComfort: {
-			id: string;
-			step: number;
-			height: number;
-			rank: number;
-			dist: number;
-		} | null = null;
-		for (const item of items) {
+		const halfW = 0.5 * width;
+		const halfH = 0.5 * height;
+		let exactId: string | undefined;
+		let exactStep = -1;
+		let exactHeight = -Infinity;
+		let exactRank = -Infinity;
+		let exactDist = Infinity;
+		let comfortId: string | undefined;
+		let comfortStep = -1;
+		let comfortHeight = -Infinity;
+		let comfortRank = -Infinity;
+		let comfortDist = Infinity;
+
+		for (let i = 0; i < items.length; i++) {
+			const item = items[i]!;
 			const visible = item.overview ? 1 : detail;
 			if (visible <= 0) continue;
-			const [ndcX, ndcY, , w] = projectPoint(matrix, item.x, item.y, 0);
+			const ix = item.x;
+			const iy = item.y;
+			const w = m3 * ix + m7 * iy + m15;
 			if (w <= 0) continue;
-			const sx = (ndcX + 1) * 0.5 * width;
-			const sy = (1 - ndcY) * 0.5 * height;
-			const dist = Math.hypot(point.x - sx, point.y - sy);
-			const outerPx = outerPxByStep[item.step]! * visible;
-			const comfortPx = Math.max(outerPx, minHitRadiusPx);
-			if (dist > comfortPx) continue;
-			const better = (
-				prev: { step: number; height: number; rank: number; dist: number } | null,
-				cand: { step: number; height: number; rank: number; dist: number },
-			) =>
-				!prev ||
-				cand.step > prev.step ||
-				(cand.step === prev.step && cand.height > prev.height) ||
-				(cand.step === prev.step && cand.height === prev.height && cand.rank > prev.rank) ||
-				(cand.step === prev.step &&
-					cand.height === prev.height &&
-					cand.rank === prev.rank &&
-					cand.dist < prev.dist);
-			const candidate = {
-				id: item.id,
-				step: item.step,
-				height: item.height,
-				rank: item.rank ?? 0,
-				dist,
-			};
-			if (dist <= Math.max(outerPx, 2.5)) {
-				if (better(bestExact, candidate)) bestExact = candidate;
-			} else if (better(bestComfort, candidate)) {
-				bestComfort = candidate;
+			const invW = 1 / w;
+			const sx = ((m0 * ix + m4 * iy + m12) * invW + 1) * halfW;
+			const sy = (1 - (m1 * ix + m5 * iy + m13) * invW) * halfH;
+			const dx = point.x - sx;
+			const dy = point.y - sy;
+			const baseOuter =
+				item.step === 0
+					? o0
+					: item.step === 1
+						? o1
+						: item.step === 2
+							? o2
+							: item.step === 3
+								? o3
+								: o4;
+			const outerPx = baseOuter * visible;
+			const comfortPx = outerPx > minHitRadiusPx ? outerPx : minHitRadiusPx;
+			const distSq = dx * dx + dy * dy;
+			if (distSq > comfortPx * comfortPx) continue;
+			const dist = Math.sqrt(distSq);
+			const rank = item.rank ?? 0;
+			const exactPx = outerPx > 2.5 ? outerPx : 2.5;
+			if (dist <= exactPx) {
+				if (
+					isBetterFlatHit(
+						item.step,
+						item.height,
+						rank,
+						dist,
+						exactId,
+						exactStep,
+						exactHeight,
+						exactRank,
+						exactDist,
+					)
+				) {
+					exactId = item.id;
+					exactStep = item.step;
+					exactHeight = item.height;
+					exactRank = rank;
+					exactDist = dist;
+				}
+			} else if (
+				isBetterFlatHit(
+					item.step,
+					item.height,
+					rank,
+					dist,
+					comfortId,
+					comfortStep,
+					comfortHeight,
+					comfortRank,
+					comfortDist,
+				)
+			) {
+				comfortId = item.id;
+				comfortStep = item.step;
+				comfortHeight = item.height;
+				comfortRank = rank;
+				comfortDist = dist;
 			}
 		}
-		return bestExact?.id ?? bestComfort?.id;
+		return exactId ?? comfortId;
 	}
 
 	const px = (2 * point.x) / width - 1;
 	const py = 1 - (2 * point.y) / height;
-	const xOffset = (i: number) => matrix[i]! - px * matrix[i + 3]!;
-	const yOffset = (i: number) => matrix[i + 1]! - py * matrix[i + 3]!;
-	const a = xOffset(0),
-		b = xOffset(4),
-		c = yOffset(0),
-		d = yOffset(4);
-	const determinant = a * d - b * c;
-	if (Math.abs(determinant) < 1e-8) return undefined;
-	const horizontal = (z: number) => {
-		const rx = -xOffset(8) * z - xOffset(12);
-		const ry = -yOffset(8) * z - yOffset(12);
-		return [(rx * d - b * ry) / determinant, (a * ry - c * rx) / determinant] as const;
-	};
+	const ray = solveHorizontalRay(matrix, px, py);
+	if (!ray) return undefined;
+	const { groundX, groundY, dxPerZ: rayDxPerZ, dyPerZ: rayDyPerZ } = ray;
 	const maxZ = heightScale * (1 + COLUMN_RANK_WORLD_LIFT);
-	const [groundX, groundY] = horizontal(0);
-	const [roofX, roofY] = horizontal(maxZ);
+	const roofX = groundX + rayDxPerZ * maxZ;
+	const roofY = groundY + rayDyPerZ * maxZ;
 	const worldScale = 512 * 2 ** zoom;
-	const hitMercatorByStep = outerPxByStep.map(
-		(outerPx) => Math.max(outerPx, minHitRadiusPx) / worldScale,
-	);
-	const maxHitR = Math.max(...hitMercatorByStep);
+	const r0 = Math.max(o0, minHitRadiusPx) / worldScale;
+	const r1 = Math.max(o1, minHitRadiusPx) / worldScale;
+	const r2 = Math.max(o2, minHitRadiusPx) / worldScale;
+	const r3 = Math.max(o3, minHitRadiusPx) / worldScale;
+	const r4 = Math.max(o4, minHitRadiusPx) / worldScale;
+	const maxHitR = Math.max(r0, r1, r2, r3, r4);
 	const minX = Math.min(groundX, roofX) - maxHitR;
 	const maxX = Math.max(groundX, roofX) + maxHitR;
 	const minY = Math.min(groundY, roofY) - maxHitR;
@@ -317,20 +358,31 @@ export function pickPointColumnAt(
 
 	let bestId: string | undefined;
 	let bestDepth = 1;
-	const rayDxPerZ = (roofX - groundX) / maxZ;
-	const rayDyPerZ = (roofY - groundY) / maxZ;
 	const pitchFactor = state.pitchFactor ?? 1;
 	const biasScale =
 		COLUMN_DEPTH_BIAS_FLAT + (COLUMN_DEPTH_BIAS_PITCHED - COLUMN_DEPTH_BIAS_FLAT) * pitchFactor;
-	const biasedDepth = (rawNdcZ: number, rank: number) =>
-		Math.max(-0.9999, rawNdcZ - biasScale * rank);
 
-	for (const item of items) {
+	for (let i = 0; i < items.length; i++) {
+		const item = items[i]!;
 		const visible = item.overview ? 1 : detail;
 		if (visible <= 0) continue;
-		if (item.x < minX || item.x > maxX || item.y < minY || item.y > maxY) continue;
-		const hitR = hitMercatorByStep[item.step]! * visible;
+		const ix = item.x;
+		const iy = item.y;
+		if (ix < minX || ix > maxX || iy < minY || iy > maxY) continue;
+		const baseR =
+			item.step === 0
+				? r0
+				: item.step === 1
+					? r1
+					: item.step === 2
+						? r2
+						: item.step === 3
+							? r3
+							: r4;
+		const hitR = baseR * visible;
+		const hitRSq = hitR * hitR;
 		const rank = item.rank ?? 0;
+		const rankBias = biasScale * rank;
 		const rankLift = rank * heightScale * COLUMN_RANK_WORLD_LIFT * visible;
 		const botZ = rankLift;
 		const topZ = item.fraction * heightScale * visible + rankLift;
@@ -339,40 +391,61 @@ export function pickPointColumnAt(
 		// 1. Circular top cap intersection at z = topZ.
 		const capX = groundX + rayDxPerZ * topZ;
 		const capY = groundY + rayDyPerZ * topZ;
-		if (Math.hypot(capX - item.x, capY - item.y) <= hitR) {
-			const [, , rawNdcZ, w] = projectPoint(matrix, capX, capY, topZ);
-			const ndcZ = biasedDepth(rawNdcZ, rank);
-			if (w > 0 && ndcZ >= -1 && ndcZ < bestDepth) {
-				bestDepth = ndcZ;
-				bestId = item.id;
+		const capDx = capX - ix;
+		const capDy = capY - iy;
+		if (capDx * capDx + capDy * capDy <= hitRSq) {
+			const w = m3 * capX + m7 * capY + m11 * topZ + m15;
+			if (w > 0) {
+				const rawNdcZ = (m2 * capX + m6 * capY + m10 * topZ + m14) / w;
+				const ndcZ = rawNdcZ - rankBias > -0.9999 ? rawNdcZ - rankBias : -0.9999;
+				if (ndcZ >= -1 && ndcZ < bestDepth) {
+					bestDepth = ndcZ;
+					bestId = item.id;
+				}
 			}
 		}
 
 		// 2. Analytic cylinder shaft intersection for z in [botZ, topZ].
 		if (shaftH > 0) {
-			const sx = groundX + rayDxPerZ * botZ - item.x;
-			const sy = groundY + rayDyPerZ * botZ - item.y;
+			const sx = groundX + rayDxPerZ * botZ - ix;
+			const sy = groundY + rayDyPerZ * botZ - iy;
 			const dx = rayDxPerZ * shaftH;
 			const dy = rayDyPerZ * shaftH;
 			const qa = dx * dx + dy * dy;
-			const qb = sx * dx + sy * dy;
-			const qc = sx * sx + sy * sy - hitR * hitR;
 			if (qa > 1e-18) {
+				const qb = sx * dx + sy * dy;
+				const qc = sx * sx + sy * sy - hitRSq;
 				const disc = qb * qb - qa * qc;
 				if (disc >= 0) {
 					const root = Math.sqrt(disc);
 					const t0 = (-qb - root) / qa;
-					const t1 = (-qb + root) / qa;
-					for (const t of [t0, t1]) {
-						if (t < 0 || t > 1) continue;
-						const z = botZ + t * shaftH;
+					if (t0 >= 0 && t0 <= 1) {
+						const z = botZ + t0 * shaftH;
 						const hx = groundX + rayDxPerZ * z;
 						const hy = groundY + rayDyPerZ * z;
-						const [, , rawNdcZ, w] = projectPoint(matrix, hx, hy, z);
-						const ndcZ = biasedDepth(rawNdcZ, rank);
-						if (w > 0 && ndcZ >= -1 && ndcZ < bestDepth) {
-							bestDepth = ndcZ;
-							bestId = item.id;
+						const w = m3 * hx + m7 * hy + m11 * z + m15;
+						if (w > 0) {
+							const rawNdcZ = (m2 * hx + m6 * hy + m10 * z + m14) / w;
+							const ndcZ = rawNdcZ - rankBias > -0.9999 ? rawNdcZ - rankBias : -0.9999;
+							if (ndcZ >= -1 && ndcZ < bestDepth) {
+								bestDepth = ndcZ;
+								bestId = item.id;
+							}
+						}
+					}
+					const t1 = (-qb + root) / qa;
+					if (t1 >= 0 && t1 <= 1) {
+						const z = botZ + t1 * shaftH;
+						const hx = groundX + rayDxPerZ * z;
+						const hy = groundY + rayDyPerZ * z;
+						const w = m3 * hx + m7 * hy + m11 * z + m15;
+						if (w > 0) {
+							const rawNdcZ = (m2 * hx + m6 * hy + m10 * z + m14) / w;
+							const ndcZ = rawNdcZ - rankBias > -0.9999 ? rawNdcZ - rankBias : -0.9999;
+							if (ndcZ >= -1 && ndcZ < bestDepth) {
+								bestDepth = ndcZ;
+								bestId = item.id;
+							}
 						}
 					}
 				}
@@ -386,6 +459,7 @@ interface PointColumnEntry {
 	heights: () => { height: number; fraction: number }[];
 	marks: () => PointColumnRenderMark[];
 	pick: (point: ScreenPoint, minHitRadiusPx?: number) => string | undefined;
+	updatePaint: (colours: ReadonlyMap<string, RGB>, outline: RGB) => void;
 }
 
 const activeColumns = new WeakMap<MapLibreMap, PointColumnEntry>();
@@ -404,6 +478,18 @@ export function pickPointColumnMesh(
 	minHitRadiusPx?: number,
 ): string | undefined {
 	return activeColumns.get(map)?.pick(point, minHitRadiusPx);
+}
+
+/** Update column RGB slots and outline uniform in-place without recompiling WebGL2 shaders. */
+export function updatePointColumnPaint(
+	map: MapLibreMap,
+	colours: ReadonlyMap<string, RGB>,
+	outline: RGB,
+): boolean {
+	const entry = activeColumns.get(map);
+	if (!entry) return false;
+	entry.updatePaint(colours, outline);
+	return true;
 }
 
 /**
@@ -490,6 +576,8 @@ export function attachPointColumnMesh(
 	const outerRadii = new Float32Array(5);
 	const innerRatios = new Float32Array(5);
 	let gpu: DrawData | undefined;
+	let currentOutline = outline;
+	let coloursDirty = false;
 	let heightScale = 0;
 	let lastPitchFactor = 0;
 	let detail = 0;
@@ -515,8 +603,10 @@ export function attachPointColumnMesh(
 				const item = pickItems[i]!;
 				const visible = item.overview ? 1 : detail;
 				if (visible <= 0) continue;
-				const [ndcX, ndcY, , w] = projectPoint(matrix, item.x, item.y, 0);
+				const w = matrix[3]! * item.x + matrix[7]! * item.y + matrix[15]!;
 				if (w <= 0) continue;
+				const ndcX = (matrix[0]! * item.x + matrix[4]! * item.y + matrix[12]!) / w;
+				const ndcY = (matrix[1]! * item.x + matrix[5]! * item.y + matrix[13]!) / w;
 				const baseFillPx = recordStopRadiusPixels(lastZoom, item.step, waits);
 				const fillPx = baseFillPx * visible;
 				const outerPx = (baseFillPx + strokePx) * visible;
@@ -547,6 +637,18 @@ export function attachPointColumnMesh(
 				minHitRadiusPx,
 			);
 		},
+		updatePaint: (nextColours, nextOutline) => {
+			for (let i = 0; i < ordered.length; i++) {
+				const [r, g, b] = nextColours.get(ordered[i]!.id) ?? [0, 0, 0];
+				const base = i * INSTANCE_STRIDE;
+				instanceData[base + 2] = r;
+				instanceData[base + 3] = g;
+				instanceData[base + 4] = b;
+			}
+			currentOutline = nextOutline;
+			coloursDirty = true;
+			map.triggerRepaint?.();
+		},
 	};
 
 	const layer: CustomLayerInterface = {
@@ -561,7 +663,7 @@ export function attachPointColumnMesh(
 			) {
 				return;
 			}
-			const program = makeProgram(gl);
+			const program = compileProgram(gl, POINT_COLUMN_VERTEX_SOURCE, POINT_COLUMN_FRAGMENT_SOURCE);
 			if (!program) return;
 			const vao = gl.createVertexArray();
 			const unitBuffer = gl.createBuffer();
@@ -600,10 +702,13 @@ export function attachPointColumnMesh(
 			gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
 			gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, geometry.indices, gl.STATIC_DRAW);
 			gl.bindVertexArray(null);
+			coloursDirty = false;
 			gpu = {
 				program,
 				vao,
-				buffers: [unitBuffer, indexBuffer, instanceBuffer],
+				unitBuffer,
+				indexBuffer,
+				instanceBuffer,
 				matrix: gl.getUniformLocation(program, 'matrix'),
 				outerRadii: gl.getUniformLocation(program, 'outerRadii'),
 				innerRatios: gl.getUniformLocation(program, 'innerRatios'),
@@ -615,12 +720,14 @@ export function attachPointColumnMesh(
 		},
 		render(gl, { defaultProjectionData }) {
 			if (!gpu) return;
-			const projection = defaultProjectionData.mainMatrix;
-			matrix.set(projection);
-			for (let i = 0; i < 4; i++) {
-				matrix[12 + i] =
-					projection[i]! * origin[0] + projection[4 + i]! * origin[1] + projection[12 + i]!;
+			if (coloursDirty) {
+				gl.bindBuffer(gl.ARRAY_BUFFER, gpu.instanceBuffer);
+				if (typeof gl.bufferSubData === 'function')
+					gl.bufferSubData(gl.ARRAY_BUFFER, 0, instanceData);
+				else gl.bufferData(gl.ARRAY_BUFFER, instanceData, gl.STATIC_DRAW);
+				coloursDirty = false;
 			}
+			applyLocalOriginMatrix(matrix, defaultProjectionData.mainMatrix, origin);
 			const zoom = map.getZoom();
 			lastZoom = zoom;
 			const ratio = map.getPixelRatio();
@@ -652,7 +759,7 @@ export function attachPointColumnMesh(
 			gl.uniform1f(gpu.heightScale, heightScale);
 			gl.uniform1f(gpu.pitchFactor, pitchFactor);
 			gl.uniform1f(gpu.detail, detail);
-			gl.uniform3f(gpu.outlineColor, outline[0], outline[1], outline[2]);
+			gl.uniform3f(gpu.outlineColor, currentOutline[0], currentOutline[1], currentOutline[2]);
 			gl.enable(gl.DEPTH_TEST);
 			gl.depthMask(true);
 			gl.depthFunc(gl.LEQUAL);
@@ -666,17 +773,25 @@ export function attachPointColumnMesh(
 			gl.disable(gl.POLYGON_OFFSET_FILL);
 			gl.bindVertexArray(null);
 			hasFrame = true;
-			if (!activeColumns.has(map)) activeColumns.set(map, entry);
+			if (!activeColumns.has(map)) {
+				activeColumns.set(map, entry);
+				registerPointColumnReaders(map, { heights: entry.heights, marks: entry.marks });
+			}
 		},
 		onRemove(_instance, gl) {
 			if (gpu) {
-				for (const buffer of gpu.buffers) gl.deleteBuffer(buffer);
+				gl.deleteBuffer(gpu.unitBuffer);
+				gl.deleteBuffer(gpu.indexBuffer);
+				gl.deleteBuffer(gpu.instanceBuffer);
 				gl.deleteVertexArray(gpu.vao);
 				gl.deleteProgram(gpu.program);
 			}
 			gpu = undefined;
 			hasFrame = false;
-			if (activeColumns.get(map) === entry) activeColumns.delete(map);
+			if (activeColumns.get(map) === entry) {
+				activeColumns.delete(map);
+				registerPointColumnReaders(map, null);
+			}
 		},
 	};
 
@@ -691,6 +806,9 @@ export function attachPointColumnMesh(
 		map.off('style.load', draw);
 		map.off('idle', draw);
 		if (map.getLayer(POINT_COLUMN_LAYER_ID)) map.removeLayer(POINT_COLUMN_LAYER_ID);
-		if (activeColumns.get(map) === entry) activeColumns.delete(map);
+		if (activeColumns.get(map) === entry) {
+			activeColumns.delete(map);
+			registerPointColumnReaders(map, null);
+		}
 	};
 }

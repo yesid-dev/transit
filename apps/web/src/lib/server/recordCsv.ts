@@ -1,3 +1,4 @@
+import { alertDetailsAllowed } from '#lib/features/alerts/alertDetailsAllowed.ts';
 import { citationSource, citationSourceText } from '#lib/site/presenter.ts';
 import {
 	frameDateLimit,
@@ -7,8 +8,9 @@ import {
 	recordStart,
 } from '#lib/site/frameState.ts';
 import type { DateWindow } from '#lib/record/window.ts';
-import { getCityCatalog, getRecordCsv, type RecordQuery } from './engine.ts';
-import type { EntityIdentity, IdentityScope } from './entityIdentity.ts';
+import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
+import { getCityCatalog, getRecordCsv, getScheduleEdition, type RecordQuery } from './engine.ts';
+import { validCityId, type EntityIdentity, type IdentityScope } from './entityIdentity.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
 import { spreadsheetCsv } from './spreadsheetCsv.ts';
@@ -42,9 +44,15 @@ const missingStop = {
 type CsvOptions = {
 	selectPeriod?: (period: DateWindow) => DateWindow;
 	cuts?: 'all' | 'day';
+	requireAlertDetails?: boolean;
 	identity?: {
 		code: DetailCode;
-		check: (provider: PublicCity, scope: IdentityScope) => Promise<EntityIdentity>;
+		needsSchedule?: boolean;
+		check: (
+			provider: PublicCity,
+			scope: IdentityScope,
+			schedule: ScheduleEdition | null,
+		) => Promise<EntityIdentity>;
 		canonicalHref?: string | null;
 	};
 };
@@ -99,27 +107,35 @@ export async function recordCsvResponse(
 	request: Request,
 	lang: 'en' | 'fr',
 	filename: string,
-	{ selectPeriod, cuts: cutMode, identity }: CsvOptions = {},
+	{ selectPeriod, cuts: cutMode, requireAlertDetails, identity }: CsvOptions = {},
 ) {
 	const search = url.searchParams;
 	const city = search.get('provider') ?? '';
 	const period = { from: search.get('recordFrom') ?? '', to: search.get('recordTo') ?? '' };
+	if (requireAlertDetails && !alertDetailsAllowed(period)) return invalidRecordCsv(lang, 'dates');
 	if (!city) return invalidRecordCsv(lang, 'city');
 	if (!period.from || !period.to) return invalidRecordCsv(lang, 'dates');
-	if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(city)) return downloadError(lang, 400);
+	if (!validCityId(city)) return downloadError(lang, 400);
+	if (periodError(period, '9999-12-31')) return downloadError(lang, 400);
+	const selected = selectPeriod?.(period) ?? period;
+	if (periodError(selected, '9999-12-31')) return downloadError(lang, 400);
 	const visitorIp = request.headers.get('cf-connecting-ip');
-	const catalog = await getCityCatalog(visitorIp).catch(() => null);
+	const [catalog, schedule] = await Promise.all([
+		getCityCatalog(visitorIp).catch(() => null),
+		identity?.needsSchedule
+			? getScheduleEdition(city, visitorIp, request.signal).catch(() => null)
+			: null,
+	]);
 	if (!catalog) return downloadError(lang, 503);
 	const provider = catalog.providers.find(({ id }) => id === city);
 	if (!provider) return downloadError(lang, 400);
 	const limit = frameDateLimit(frameClock(provider));
 	const start = recordStart(provider);
-	if (periodError(period, limit, start)) return downloadError(lang, 400);
-	const selected = selectPeriod?.(period) ?? period;
-	if (periodError(selected, limit, start)) return downloadError(lang, 400);
+	if (periodError(period, limit, start) || periodError(selected, limit, start))
+		return downloadError(lang, 400);
 	const scope = { city, visitorIp };
 	if (identity) {
-		const state = await identity.check(provider, scope).catch(() => 'unconfirmed');
+		const state = await identity.check(provider, scope, schedule).catch(() => 'unconfirmed');
 		if (state === 'missing') return missingRecordCsv(lang, identity.code);
 		if (state === 'unconfirmed') return downloadError(lang, 503);
 		if (identity.canonicalHref)
@@ -159,4 +175,46 @@ export async function recordCsvResponse(
 	return new Response(upstream.body.pipeThrough(spreadsheetCsv(lang, source, licenceUrl)), {
 		headers,
 	});
+}
+
+type CsvRouteEvent<P extends { lang?: string }> = {
+	params: P;
+	url: URL;
+	request: Request;
+	fetch?: typeof fetch;
+};
+
+type CsvResolution =
+	| Response
+	| {
+			query: RecordQuery;
+			filename: string;
+			options?: CsvOptions;
+	  };
+
+export function recordCsvHandler<P extends { lang?: string } = { lang?: string }>(
+	resolve: (context: {
+		params: P;
+		url: URL;
+		request: Request;
+		fetch?: typeof fetch;
+		lang: 'en' | 'fr';
+		section: string;
+	}) => CsvResolution | null,
+) {
+	return ({ params, url, request, fetch }: CsvRouteEvent<P>) => {
+		const lang = params.lang === 'fr' ? 'fr' : 'en';
+		const section = url.searchParams.get('section') ?? '';
+		const resolved = resolve({ params, url, request, fetch, lang, section });
+		if (!resolved) return invalidRecordCsv(lang);
+		if (resolved instanceof Response) return resolved;
+		return recordCsvResponse(
+			resolved.query,
+			url,
+			request,
+			lang,
+			resolved.filename,
+			resolved.options,
+		);
+	};
 }

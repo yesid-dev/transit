@@ -11,6 +11,8 @@ export const footerCopy = defineCopy({
 
 		disclaimer: (agency: AgencyName) =>
 			`Site non officiel, sans affiliation ${frenchAgency(agency).with}.`,
+		legalAttribution:
+			'Les droits liés au code ouvert et au contenu tiers sont indiqués dans les conditions, le fichier NOTICE et les crédits de source.',
 		auditLabel: 'Vérification',
 		reportsLabel: 'Rapports',
 		infoLabel: 'Information',
@@ -27,6 +29,8 @@ export const footerCopy = defineCopy({
 		providerFallback: 'the transit agency',
 
 		disclaimer: (agency: AgencyName) => `Unofficial website, not affiliated with ${agency.name}.`,
+		legalAttribution:
+			'Open-source and third-party rights are identified in the Terms, NOTICE file and source credits.',
 		dataLabel: 'Data',
 		shortLinks: { '/download': 'Downloads', '/rankings?kind=departure': 'Trips and vehicles' },
 		auditLabel: 'Audit',

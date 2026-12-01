@@ -14,7 +14,7 @@
 	} from '#lib/site/mapRecordSourceDate.ts';
 	import { page } from '$app/state';
 	import { Stamp } from '@yesid/ui/brand';
-	import { MapFrame, MapMobileDock } from '@yesid/ui/map';
+	import { MapFrame, MapMobileDock } from '#lib/components/map/chrome/index.ts';
 	import type { SheetDetent } from '@yesid/ui/sheet';
 	import { frameCopy } from '#lib/components/shell/frameControlsState.ts';
 	import { sheetCopy } from '#lib/components/shell/sheet.copy.ts';
@@ -36,7 +36,6 @@
 	import { railLegendName } from './mapLegend';
 	import { peekRepeatsDetail, type MapHoverPoint, type RecordHoverPeek } from './mapHoverPeek';
 	import { isReadingsLayer } from '#lib/site/mapFrame.ts';
-	import MapRecordPanel from './MapRecordPanel.svelte';
 	import { MAP_RECORD } from '#lib/seo/routeSeo.ts';
 	import { goto } from '$app/navigation';
 	import type { Map as MapLibreMap } from 'maplibre-gl';
@@ -51,7 +50,6 @@
 	import {
 		getRoute,
 		getRoutesIndex,
-		getStop,
 		getStopsIndexSlim,
 	} from '#lib/providers/repositories/static.ts';
 	import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
@@ -84,15 +82,16 @@
 		setRecordPerspective,
 	} from './mapCamera';
 	import { vehicleFrame } from './mapVehicleFrame';
-	import {
-		buildNearTargetSearch,
-		clearNearTargetSearch,
-		buildFocusClearSearch,
-	} from './mapUrlSync';
 	import { nearTargetKey } from './mapNearMe';
 	import { createMapNearMeController, type NearMeOrigin } from './mapNearMeController.svelte';
 	import { createMapFocusController } from './mapFocusController.svelte';
-	import { createMapUrlCoordinator, MAP_URL_REWRITE } from './mapUrlCoordinator';
+	import {
+		buildFocusClearSearch,
+		buildNearTargetSearch,
+		clearNearTargetSearch,
+		createMapUrlCoordinator,
+		MAP_URL_REWRITE,
+	} from './mapUrlCoordinator';
 	import { createMapFilterController } from './mapFilterController.svelte';
 	import { createMapReportState } from './mapReportState.svelte';
 	import { mapCopy } from './map.copy';
@@ -316,7 +315,6 @@
 		live,
 		repositories: {
 			getRoute: (id, ctx) => getRoute(id, { ...ctx, cache: scheduleCache }),
-			getStop: (id, ctx) => getStop(id, { ...ctx, cache: scheduleCache }),
 			getStopsIndexSlim,
 			getRoutesIndex: (ctx) => getRoutesIndex({ ...ctx, cache: scheduleCache }),
 		},
@@ -640,10 +638,24 @@
 		document.addEventListener('pointerdown', dismissOnOutsideTap, true);
 		return () => document.removeEventListener('pointerdown', dismissOnOutsideTap, true);
 	});
+	const hoverActive = $derived(Boolean(activeHover?.point));
 	const hoverPeekBounds = $derived.by(() => {
-		const point = activeHover?.point;
 		const instance = map;
-		if (!point || !instance) return null;
+		// Measure only on hover activation or layout/panel transitions, never on every mousemove pixel.
+		void wide;
+		void mapWidthPx;
+		void remWidth;
+		void peekHeight;
+		void detailOpen;
+		void inViewOpen;
+		void controlsSheetOpen;
+		void mapFiltersOpen;
+		void nearMeController.open;
+		void nearMeController.origin;
+		void isRecordLayer;
+		void reportState.camera?.width;
+		void reportState.camera?.height;
+		if (!hoverActive || !instance) return null;
 		const inset = measureMapFocusInset(instance);
 		if (!inset.containerWidth || !inset.containerHeight) return null;
 		const left = inset.fitPadding.left;
@@ -651,6 +663,31 @@
 		const right = Math.max(left, inset.containerWidth - inset.fitPadding.right);
 		const bottom = Math.max(top, inset.containerHeight - inset.fitPadding.bottom);
 		return { x: left, y: top, width: right - left, height: bottom - top };
+	});
+	type MapRecordPanelComponent = typeof import('./MapRecordPanel.svelte').default;
+	let RecordPanel = $state.raw<MapRecordPanelComponent | null>(null);
+	let recordContent = $state.raw<Snippet<[Snippet | undefined]> | undefined>(undefined);
+	let recordHeadline = $state<string | null>(null);
+	$effect(() => {
+		if (!isRecordLayer) {
+			recordContent = undefined;
+			recordHeadline = null;
+			recordHover = null;
+			recordSelectedId = null;
+			reportState.recordCount = null;
+			reportState.recordApproximate = false;
+			reportState.recordSourceDate = null;
+			reportState.recordDataSettled = false;
+			return;
+		}
+		if (RecordPanel) return;
+		let active = true;
+		void import('./MapRecordPanel.svelte').then((module) => {
+			if (active) RecordPanel = module.default;
+		});
+		return () => {
+			active = false;
+		};
 	});
 	const routeList = $derived(session.routeList);
 	const railName = $derived(railLegendName(locale, page.data.provider, session.routesIndex));
@@ -1418,47 +1455,53 @@
 		aria-hidden="true"
 		{@attach observedSize('clientWidth', (value) => (remWidth = value))}
 	></span>
-	<MapRecordPanel
-		{scheduleCache}
-		threeD={recordThreeD}
-		pitch={orientation.pitch}
-		onsourcedate={(date) => (reportState.recordSourceDate = date)}
-		ondata={(settled) => (reportState.recordDataSettled = settled)}
-		oncount={(count) => (reportState.recordCount = count)}
-		onapproximate={(shown) => (reportState.recordApproximate = shown)}
-		pinOnClick={!wide}
-		pinnedId={recordHover?.pinned ? recordHover.peek.id : null}
-		onhover={(hover) => (recordHover = hover)}
-		onselectionchange={(id) => (recordSelectedId = id)}
-		clearSelectionNonce={recordClearNonce}
-		focusedStopRequest={recordFocusedStop}
-		nearOrigin={nearMeController.origin}
-		usingDeviceLocation={nearMeController.usingDeviceLocation}
-		nearbyStops={reportState.nearbyStops}
-		nearbyDetails={reportState.nearbyDetails}
-		nearMeClearLabel={t.nearMeClear}
-		nearMeNoResultsLabel={t.nearMeNoResults}
-		onClearNearby={() => {
-			nearMeController.clear();
-			showingLookup = false;
-		}}
-		reportCamera={reportState.camera}
-		{map}
-		layer={recordLayer}
-		line={filterController.recordLine}
-		lines={filterController.mapFilterRoutes}
-		readings={filterController.store.state.mapReadings}
-		direction={filterController.recordDirection}
-		city={manifest.provider}
-		period={filterController.recordPeriod}
-		url={filterController.recordUrl}
-		{locale}
-		stops={stopList}
-		routes={session.routesIndex}
-		routeDirections={mapDirections}
-		onlinefilters={showLineFilters}
-		children={mapContent}
-	/>
+	{@render mapContent(recordContent, recordHeadline)}
+	{#if isRecordLayer && RecordPanel}
+		<RecordPanel
+			{scheduleCache}
+			threeD={recordThreeD}
+			pitch={orientation.pitch}
+			onsourcedate={(date) => (reportState.recordSourceDate = date)}
+			ondata={(settled) => (reportState.recordDataSettled = settled)}
+			oncount={(count) => (reportState.recordCount = count)}
+			onapproximate={(shown) => (reportState.recordApproximate = shown)}
+			pinOnClick={!wide}
+			pinnedId={recordHover?.pinned ? recordHover.peek.id : null}
+			onhover={(hover) => (recordHover = hover)}
+			onselectionchange={(id) => (recordSelectedId = id)}
+			clearSelectionNonce={recordClearNonce}
+			focusedStopRequest={recordFocusedStop}
+			nearOrigin={nearMeController.origin}
+			usingDeviceLocation={nearMeController.usingDeviceLocation}
+			nearbyStops={reportState.nearbyStops}
+			nearbyDetails={reportState.nearbyDetails}
+			nearMeClearLabel={t.nearMeClear}
+			nearMeNoResultsLabel={t.nearMeNoResults}
+			onClearNearby={() => {
+				nearMeController.clear();
+				showingLookup = false;
+			}}
+			reportCamera={reportState.camera}
+			{map}
+			layer={recordLayer}
+			line={filterController.recordLine}
+			lines={filterController.mapFilterRoutes}
+			readings={filterController.store.state.mapReadings}
+			direction={filterController.recordDirection}
+			city={manifest.provider}
+			period={filterController.recordPeriod}
+			url={filterController.recordUrl}
+			{locale}
+			stops={stopList}
+			routes={session.routesIndex}
+			routeDirections={mapDirections}
+			onlinefilters={showLineFilters}
+			onpanel={(content, headline) => {
+				recordContent = content;
+				recordHeadline = headline;
+			}}
+		/>
+	{/if}
 </div>
 
 <style>

@@ -1,4 +1,37 @@
 import { FILTER_SEARCH_PARAM_KEYS } from '#lib/filters/index.ts';
+import {
+	clearNearTargetSearchParams,
+	setNearTargetSearchParams,
+	type MapNearTarget,
+} from '#lib/search/mapNear.ts';
+import { clearMapFocusSearchParams } from '#lib/search/mapFocus.ts';
+
+function toGotoPath(searchParams: URLSearchParams, pathname: string): string {
+	const next = searchParams.toString();
+	return next ? `?${next}` : pathname;
+}
+
+export function buildNearTargetSearch(
+	current: URLSearchParams,
+	pathname: string,
+	target: MapNearTarget,
+): string {
+	const nextSearchParams = new URLSearchParams(current);
+	setNearTargetSearchParams(nextSearchParams, target);
+	return toGotoPath(nextSearchParams, pathname);
+}
+
+export function clearNearTargetSearch(current: URLSearchParams, pathname: string): string {
+	const nextSearchParams = new URLSearchParams(current);
+	clearNearTargetSearchParams(nextSearchParams);
+	return toGotoPath(nextSearchParams, pathname);
+}
+
+export function buildFocusClearSearch(current: URLSearchParams, pathname: string): string {
+	const nextSearchParams = new URLSearchParams(current);
+	clearMapFocusSearchParams(nextSearchParams);
+	return toGotoPath(nextSearchParams, pathname);
+}
 
 export interface MapUrlRewriteOptions {
 	readonly replace: true;
@@ -67,8 +100,10 @@ export function createMapUrlCoordinator(
 	function retireFailedRequest(token: RequestedNavigation, error: unknown): void {
 		if (!disposed) {
 			const index = requested.indexOf(token);
-			if (index !== -1) requested.splice(index, 1);
-			latestIntent = new URL(requested.at(-1)?.url.href ?? settledBase.href);
+			if (index !== -1) {
+				requested.splice(index, 1);
+				latestIntent = new URL(requested.at(-1)?.url.href ?? settledBase.href);
+			}
 		}
 		reportFailure(error);
 	}
@@ -87,7 +122,7 @@ export function createMapUrlCoordinator(
 			throw error;
 		}
 		if (navigation && typeof (navigation as PromiseLike<unknown>).then === 'function') {
-			void Promise.resolve(navigation).catch(reportFailure);
+			void Promise.resolve(navigation).catch((error) => retireFailedRequest(token, error));
 		}
 		return navigation;
 	}

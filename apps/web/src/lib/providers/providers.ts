@@ -2,26 +2,35 @@ import { delocalizePath, localizeHref, pathLocale } from '#lib/i18n/index.ts';
 import { carryFrameState } from '#lib/site/frameState.ts';
 import { isInsideBounds } from '#lib/geocode/types.ts';
 import type { ApproximateLocation } from './requestLocation';
+import type { PublicCity } from '#lib/schemas/providers.ts';
 export { PublicProviderSchema, PublicProviderCatalogSchema } from '#lib/schemas/providers.ts';
 export type { PublicProvider, PublicProviderCatalog } from '#lib/schemas/providers.ts';
 
-// Mirrors lines_without_live_data in apps/db/config/providers/{stm,octranspo}.yaml
-// (stored in core.providers by seed-core, migration 0096).
-// providers.json does not publish route-type declarations; provenance gaps can override
-// the fallback on surfaces that already load provenance.
-const LINES_WITHOUT_LIVE_DATA: Record<string, { routeTypes: readonly number[]; gap: string }> = {
+// Fallback for callers that only have a provider ID string instead of the catalog entry.
+const FALLBACK_LINES_WITHOUT_LIVE_DATA: Record<
+	string,
+	{ routeTypes: readonly number[]; gap: string }
+> = {
 	stm: { routeTypes: [1], gap: 'metro_realtime' },
 	octranspo: { routeTypes: [0], gap: 'otrain_realtime' },
 };
 
 export function routeHasNoLiveData(
-	providerId: string | undefined,
+	providerOrId: Pick<PublicCity, 'id' | 'lines_without_live_data'> | string | undefined,
 	routeType: number | null | undefined,
 	gaps?: readonly string[] | null,
+	routeId?: string | null,
 ): boolean {
+	if (typeof providerOrId === 'object' && providerOrId !== null) {
+		return providerOrId.lines_without_live_data.some(
+			(rule) =>
+				(routeType != null && rule.route_types.includes(routeType)) ||
+				(routeId != null && rule.route_ids.includes(routeId)),
+		);
+	}
 	const declaration =
-		providerId && Object.hasOwn(LINES_WITHOUT_LIVE_DATA, providerId)
-			? LINES_WITHOUT_LIVE_DATA[providerId]
+		providerOrId && Object.hasOwn(FALLBACK_LINES_WITHOUT_LIVE_DATA, providerOrId)
+			? FALLBACK_LINES_WITHOUT_LIVE_DATA[providerOrId]
 			: undefined;
 	return (
 		!!declaration &&

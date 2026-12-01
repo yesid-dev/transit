@@ -7,10 +7,15 @@ import type {
 import { recordCorridorWidths, recordStopRadii, recordUnmeasuredLine } from './recordMarkSizes';
 import type { RecordFeatures, RecordUnderlay } from './recordMap';
 import { pickCorridorMesh } from './corridorMeshLayer';
-import { POINT_COLUMN_LAYER_ID } from './pointColumnLayer';
+import {
+	POINT_COLUMN_LAYER_ID,
+	RECORD_CORRIDOR_DETAIL_LAYER,
+	RECORD_CORRIDOR_DETAIL_SOURCE,
+} from './recordLayerIds';
+
+export { RECORD_CORRIDOR_DETAIL_LAYER, RECORD_CORRIDOR_DETAIL_SOURCE };
 
 const sourceId = 'record-map';
-export const RECORD_CORRIDOR_DETAIL_SOURCE = 'record-map-corridor-detail';
 const underlaySourceId = 'record-map-underlay';
 const underlayLineId = 'record-map-underlay-lines';
 const underlayPointId = 'record-map-underlay-points';
@@ -26,7 +31,6 @@ const segmentIds = [
 ];
 const allIds = [pointDetailId, pointsId, ...segmentIds];
 const detailSegmentIds = segmentIds.map((id) => `${id}-detail`);
-export const RECORD_CORRIDOR_DETAIL_LAYER = 'record-map-measured-detail';
 const recordOrder: ExpressionSpecification = [
 	'+',
 	['*', ['get', 'state'], 5],
@@ -337,12 +341,32 @@ export function attachRecordMap(
 	let touchPointer = false;
 	let localPinnedId: string | null = null;
 	let dismissedPinnedId: string | null = null;
+	let hoverFrame: number | null = null;
+	let pendingHoverPoint: { x: number; y: number } | null = null;
 	const currentPinnedId = () => (readPinnedId ? readPinnedId() : localPinnedId);
 	const canvas = map.getCanvas?.();
 	function setCursor(active: boolean) {
 		if (canvas) canvas.style.cursor = active ? 'pointer' : '';
 	}
+	function cancelPendingHover() {
+		pendingHoverPoint = null;
+		if (hoverFrame !== null) {
+			if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(hoverFrame);
+			hoverFrame = null;
+		}
+	}
+	function flushHover() {
+		hoverFrame = null;
+		const point = pendingHoverPoint;
+		pendingHoverPoint = null;
+		if (!point || touchPointer) return;
+		const id = hitIdAt(point);
+		setCursor(id !== undefined);
+		localPinnedId = null;
+		onhover?.(id !== undefined ? { id, point } : null);
+	}
 	function clearHover() {
+		cancelPendingHover();
 		localPinnedId = null;
 		setCursor(false);
 		onhover?.(null);
@@ -388,10 +412,12 @@ export function attachRecordMap(
 	}
 	function hover(event: MapMouseEvent) {
 		if (touchPointer) return;
-		const id = hitIdAt(event.point);
-		setCursor(id !== undefined);
-		localPinnedId = null;
-		onhover?.(id !== undefined ? { id, point: { x: event.point.x, y: event.point.y } } : null);
+		pendingHoverPoint = { x: event.point.x, y: event.point.y };
+		if (typeof requestAnimationFrame !== 'function') {
+			flushHover();
+			return;
+		}
+		if (hoverFrame === null) hoverFrame = requestAnimationFrame(flushHover);
 	}
 	if (map.isStyleLoaded()) draw();
 	map.on('style.load', draw);

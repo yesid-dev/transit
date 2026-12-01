@@ -1,10 +1,7 @@
 """Report which clean tables exist for each requested service day."""
 
-import json
 from contextlib import nullcontext
 from datetime import date, timedelta
-from pathlib import Path
-from stat import S_ISREG
 from typing import Any
 
 import duckdb
@@ -19,7 +16,7 @@ from transit_engine.clean_manifest import (
     STOP_EVENTS,
     TRIP_DAYS,
     VEHICLE_POSITIONS,
-    file_identities,
+    parse_manifest,
     source_date,
 )
 from transit_engine.store import CITY, Store
@@ -70,7 +67,7 @@ def _day(
 ) -> dict[str, Any]:
     check_query()
     directory = f"{store.root.rstrip('/')}/{city}/{day.isoformat()}/v{version}"
-    manifest_bytes, sizes = _probe(conn, directory)
+    manifest_bytes, present = store.probe_directory(conn, directory)
     missing = {
         "service_date": day.isoformat(),
         "status": "missing",
@@ -80,11 +77,10 @@ def _day(
     }
     if manifest_bytes is None:
         return {**missing, "reason": "no_manifest"}
-    identities = file_identities(manifest_bytes, city, day.isoformat(), version)
-    if identities is None:
+    parsed = parse_manifest(manifest_bytes, city, day.isoformat(), version)
+    if parsed is None:
         return {**missing, "reason": "invalid_manifest"}
-    # file_identities has validated this payload, so its fields are safe to read.
-    manifest = json.loads(manifest_bytes)
+    manifest, identities = parsed
     if not identities:
         return {
             "service_date": day.isoformat(),
@@ -103,9 +99,11 @@ def _day(
                 tables[key] = {"status": "not_tracked"}
             else:
                 tables[key] = {"status": "missing"}
-        elif sizes[name] == identities[name][1]:
+            continue
+        size = store.file_size(conn, f"{directory}/{name}", present=present)
+        if size == identities[name][1]:
             tables[key] = {"status": "present", "rows": files[name]["rows"]}
-        elif sizes[name] is None:
+        elif size is None:
             tables[key] = {"status": "missing", "reason": "file_missing"}
             complete = False
         else:
@@ -120,40 +118,3 @@ def _day(
         "tables": tables,
         **({"source_date": updated} if complete and updated else {}),
     }
-
-
-def _probe(
-    conn: duckdb.DuckDBPyConnection | None, directory: str
-) -> tuple[bytes | None, dict[str, int | None]]:
-    """Read the manifest and the size of each table file, never a Parquet body."""
-    marker = f"{directory}/manifest.json"
-    sizes: dict[str, int | None] = {}
-    if conn is None:
-        try:
-            manifest: bytes | None = Path(marker).read_bytes()
-        except (FileNotFoundError, IsADirectoryError):
-            manifest = None
-        for _, name in TABLES:
-            try:
-                info = (Path(directory) / name).stat()
-            except (FileNotFoundError, IsADirectoryError):
-                sizes[name] = None
-            else:
-                sizes[name] = info.st_size if S_ISREG(info.st_mode) else None
-        return manifest, sizes
-    present = {
-        row[0] for row in conn.execute("SELECT file FROM glob(?)", [f"{directory}/*"]).fetchall()
-    }
-    manifest = None
-    if marker in present:
-        row = conn.execute("SELECT content FROM read_blob(?)", [marker]).fetchone()
-        manifest = None if row is None else row[0]
-    for _, name in TABLES:
-        path = f"{directory}/{name}"
-        size = None
-        if path in present:
-            # With only size projected, httpfs uses HEAD and skips the body.
-            found = conn.execute("SELECT size FROM read_blob(?)", [path]).fetchone()
-            size = int(found[0]) if found is not None else None
-        sizes[name] = size
-    return manifest, sizes

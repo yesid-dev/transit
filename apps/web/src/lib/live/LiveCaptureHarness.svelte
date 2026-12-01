@@ -7,5 +7,7 @@
 
 <LiveCapture {city} {capture}>
 	{#snippet pending()}<p>pending</p>{/snippet}
-	{#snippet children(_snapshot, _now, refreshed)}<p>{refreshed ? 'refreshed' : 'seed'}</p>{/snippet}
+	{#snippet children(snapshot, _now, refreshed)}
+		<p data-testid="state">{refreshed ? 'refreshed' : 'seed'}:{snapshot?.published_at ?? 'none'}</p>
+	{/snippet}
 </LiveCapture>

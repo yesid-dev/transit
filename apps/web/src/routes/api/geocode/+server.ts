@@ -3,6 +3,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { GeocodeUnavailable, geocode, geocodeSuggestions } from '#lib/geocode/geoCa.ts';
 import { getCityCatalog } from '#lib/server/engine.ts';
+import { validCityId } from '#lib/server/entityIdentity.ts';
 import type { GeocodeArea } from '#lib/geocode/types.ts';
 import {
 	GEOCODE_RATE_LIMIT,
@@ -48,7 +49,7 @@ export const GET: RequestHandler = async ({ url, request, fetch }) => {
 	const rate = await decideRate(request.headers, cloudflareEnv);
 	if (!rate.allowed) return rateLimited(rate.retryAfterSeconds);
 	const ids = url.searchParams.getAll('provider');
-	if (ids.length !== 1)
+	if (ids.length !== 1 || !validCityId(ids[0]))
 		return json(
 			{ error: 'invalid_provider' },
 			{ status: 400, headers: { 'cache-control': 'no-store' } },

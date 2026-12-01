@@ -2,9 +2,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 
 const { query } = vi.hoisted(() => ({ query: vi.fn() }));
-vi.mock('./engine.ts', () => ({ query }));
+vi.mock('./engineTransport.ts', () => ({ query }));
 
 let readTimetable: typeof import('./timetable.ts').readTimetable;
+let cachedCityCatalog: typeof import('./timetable.ts').cachedCityCatalog;
+let cachedScheduleEdition: typeof import('./timetable.ts').cachedScheduleEdition;
 const edition: ScheduleEdition = { date: '2026-11-22', routes: [], stops: [] };
 const catalog = {
 	default_provider: 'demo',
@@ -22,7 +24,7 @@ const options = {
 beforeEach(async () => {
 	vi.resetModules();
 	query.mockReset();
-	({ readTimetable } = await import('./timetable.ts'));
+	({ readTimetable, cachedCityCatalog, cachedScheduleEdition } = await import('./timetable.ts'));
 	vi.useFakeTimers();
 });
 afterEach(() => vi.useRealTimers());
@@ -82,4 +84,36 @@ it('keeps the checked timetable through ordinary requests and during a revision 
 	readTimetable(options);
 	await vi.advanceTimersByTimeAsync(0);
 	await expect(readTimetable(options).loadEdition('demo')).resolves.toBe(newEdition);
+});
+
+it('reuses the Worker cache across cachedCityCatalog, cachedScheduleEdition and readTimetable', async () => {
+	query.mockImplementation(({ path }) =>
+		Promise.resolve(answer(path === '/cities' ? catalog : { schedule: edition })),
+	);
+	const loadedCatalog = await cachedCityCatalog(null);
+	expect(loadedCatalog).toEqual(catalog);
+	expect(await cachedScheduleEdition('demo', null)).toBe(edition);
+	expect(query.mock.calls.map(([question]) => question.path)).toEqual([
+		'/cities',
+		'/demo/schedule-index',
+	]);
+
+	query.mockClear();
+	expect(await cachedCityCatalog(null)).toEqual(catalog);
+	expect(await cachedScheduleEdition('demo', null)).toBe(edition);
+	expect(await readTimetable(options).loadEdition('demo')).toBe(edition);
+	expect(query).not.toHaveBeenCalled();
+});
+
+it('respects caller AbortSignal in cachedScheduleEdition without failing a shared read', async () => {
+	const deferred = Promise.withResolvers<unknown>();
+	query.mockReturnValueOnce(deferred.promise);
+	const controller = new AbortController();
+	const first = cachedScheduleEdition('demo', null, controller.signal);
+	const second = cachedScheduleEdition('demo', null);
+	controller.abort();
+	await expect(first).resolves.toBeNull();
+	deferred.resolve(answer({ schedule: edition }));
+	await expect(second).resolves.toBe(edition);
+	expect(query).toHaveBeenCalledTimes(1);
 });

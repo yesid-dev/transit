@@ -279,4 +279,4 @@ export function readLiveAbsenceContext(): () => LiveAbsenceContext {
 	return getContext<(() => LiveAbsenceContext) | undefined>(LIVE_ABSENCE_CONTEXT) ?? (() => ({}));
 }
 
-export { stopNameFallback, routeNameFallback } from './nameFallback';
+export { routeNameFallback, stopNameFallback } from './nameFallback.ts';

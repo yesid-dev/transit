@@ -3,7 +3,7 @@ import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { createRawSnippet } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
-import { getMapRoutes } from '#lib/providers/repositories/scheduleShapes.ts';
+import { getScheduleShapes } from '#lib/providers/repositories/scheduleShapes.ts';
 import { getRoute } from '#lib/providers/repositories/static.ts';
 import { RouteFileSchema } from '#lib/schemas/route.ts';
 import { attachRecordMap } from './recordMapLayers';
@@ -15,7 +15,11 @@ vi.mock('#lib/site/transitDisplayContext.ts', () => ({
 	transitDisplay: () => ({ lineName: (id: string) => ({ label: id }), directionLabel }),
 }));
 vi.mock('#lib/providers/repositories/static.ts', () => ({ getRoute: vi.fn() }));
-vi.mock('#lib/providers/repositories/scheduleShapes.ts', () => ({ getMapRoutes: vi.fn() }));
+vi.mock('#lib/providers/repositories/scheduleShapes.ts', async (importOriginal) => {
+	const actual =
+		await importOriginal<typeof import('#lib/providers/repositories/scheduleShapes.ts')>();
+	return { ...actual, getScheduleShapes: vi.fn() };
+});
 vi.mock('./recordMapLayers', () => ({
 	attachRecordMap: vi.fn(),
 	setRecordMeasuredLinesHidden: vi.fn(),
@@ -43,17 +47,20 @@ it('draws a line answer before shapes arrive and uses straight segments for unav
 		generated_utc: '2026-11-23T00:00:00Z',
 		directions: [direction],
 	});
-	const shaped = {
-		...route,
-		directions: [
-			{
-				...direction,
-				shape: { type: 'LineString', coordinates: [straight[0], bend, straight[1]] },
-			},
-		],
+	const scheduleMap = {
+		date: '2026-11-23',
+		route_shapes: {
+			L1: [
+				{
+					dir: 0,
+					headsign: 'Bravo',
+					shape: { type: 'LineString' as const, coordinates: [straight[0]!, bend, straight[1]!] },
+				},
+			],
+		},
 	};
-	const loadShapes = vi.mocked(getMapRoutes);
-	let supplyShape!: (routes: [typeof shaped]) => void;
+	const loadShapes = vi.mocked(getScheduleShapes);
+	let supplyShape!: (maps: [typeof scheduleMap]) => void;
 	loadShapes.mockImplementationOnce(
 		() =>
 			new Promise((resolve) => {
@@ -111,8 +118,9 @@ it('draws a line answer before shapes arrive and uses straight segments for unav
 		['L1'],
 		expect.objectContaining({ providerId: 'demo' }),
 	);
+	expect(vi.mocked(getRoute)).toHaveBeenCalledTimes(1);
 	expect(drawn()?.geometry.coordinates).toEqual(straight);
-	supplyShape([shaped]);
+	supplyShape([scheduleMap]);
 	await waitFor(() => expect(drawn()?.geometry.coordinates).toContainEqual(bend));
 
 	await rerender({ line: 'L2' });

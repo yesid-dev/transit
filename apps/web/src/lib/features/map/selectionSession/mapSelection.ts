@@ -10,12 +10,10 @@ import type {
 	RouteStop,
 	StopDeparture,
 	StopEta,
-	StopFile,
 	StopIndexEntry,
 	Trip,
 	Vehicle,
 } from '#lib/schemas/index.ts';
-import { formatClock } from '#lib/utils/time.ts';
 import type { AbsenceReasonKey } from '#lib/site/absence.ts';
 
 export type MapSelection =
@@ -54,14 +52,11 @@ export function sameNullableSelection(a: MapSelection | null, b: MapSelection | 
 export interface ResolveContext {
 	readonly locale?: Locale;
 	readonly nameSeparators?: NameSeparators;
-	readonly timeZone?: string;
 	readonly index: LiveIndex;
 	readonly stops: readonly StopIndexEntry[];
 	readonly routes?: readonly RouteFile[] | null;
-	readonly stopFiles?: readonly StopFile[] | null;
 	readonly alerts?: readonly Alert[] | null;
 	readonly departuresAvailable?: boolean;
-	readonly now?: Date;
 }
 
 export interface MapStopRef {
@@ -71,14 +66,6 @@ export interface MapStopRef {
 	readonly etaUtc?: string | null;
 	readonly delayMin?: number | null;
 	readonly nameAbsent: boolean;
-}
-
-export interface StopRouteTimes {
-	readonly route: string;
-	readonly headsign: string | null;
-	readonly pastTimes: readonly string[];
-	readonly futureTimes: readonly string[];
-	readonly liveDepartures: readonly StopDeparture[] | null;
 }
 
 export interface RouteDirectionStops {
@@ -117,7 +104,6 @@ export interface StopMapDetail {
 	readonly stop: StopIndexEntry;
 	readonly departures: readonly StopDeparture[] | null;
 	readonly vehicles: readonly Vehicle[];
-	readonly routeTimes: readonly StopRouteTimes[];
 	readonly alerts: readonly Alert[] | null;
 }
 
@@ -167,13 +153,6 @@ function findRoute(
 	return routeId ? ((routes ?? []).find((route) => route.id === routeId) ?? null) : null;
 }
 
-function findStopFile(
-	stopFiles: readonly StopFile[] | null | undefined,
-	stopId: string | null | undefined,
-): StopFile | null {
-	return stopId ? ((stopFiles ?? []).find((stop) => stop.id === stopId) ?? null) : null;
-}
-
 function vehiclesHeadingToStop(index: LiveIndex, stopId: string): Vehicle[] {
 	const ids = index.vehiclesByStop.get(stopId);
 	if (!ids) return [];
@@ -188,10 +167,6 @@ function vehiclesOnRoute(index: LiveIndex, routeId: string): Vehicle[] {
 	return Array.from(ids)
 		.map((id) => index.byVehicleId.get(id))
 		.filter((vehicle): vehicle is Vehicle => vehicle != null);
-}
-
-function routeCompare(a: string, b: string): number {
-	return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 }
 
 function orderedRouteStops(direction: RouteDirection | null | undefined): RouteStop[] {
@@ -302,79 +277,6 @@ function buildVehicleStopProgress(
 	return { pastStops, nextStops: [], fromTimetable: false };
 }
 
-function minutesOfDay(value: string): number | null {
-	const match = /^(\d{1,2}):(\d{2})/.exec(value.trim());
-	if (!match) return null;
-	const hours = Number(match[1]);
-	const minutes = Number(match[2]);
-	if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null;
-	return hours * 60 + minutes;
-}
-
-function splitTimes(
-	times: readonly string[] | undefined,
-	nowMinutes: number,
-): {
-	pastTimes: string[];
-	futureTimes: string[];
-} {
-	const pastTimes: string[] = [];
-	const futureTimes: string[] = [];
-	const validTimes: string[] = [];
-	for (const time of times ?? []) {
-		const minutes = minutesOfDay(time);
-		if (minutes == null) continue;
-		validTimes.push(time);
-		if (minutes < nowMinutes) pastTimes.push(time);
-		else futureTimes.push(time);
-	}
-	return {
-		pastTimes: pastTimes.length > 0 ? pastTimes : validTimes,
-		futureTimes: futureTimes.length > 0 ? futureTimes : validTimes,
-	};
-}
-
-function buildStopRouteTimes(
-	stopFile: StopFile | null,
-	departures: readonly StopDeparture[] | null,
-	now: Date,
-	timeZone?: string,
-): StopRouteTimes[] {
-	const liveByRoute = new Map<string, StopDeparture[]>();
-	for (const departure of departures ?? []) {
-		if (!departure.route) continue;
-		const current = liveByRoute.get(departure.route) ?? [];
-		current.push(departure);
-		liveByRoute.set(departure.route, current);
-	}
-
-	const nowMinutes = minutesOfDay(formatClock(now, 'en', timeZone)) ?? 0;
-	const byRoute = new Map<string, StopRouteTimes>();
-	for (const scheduled of stopFile?.scheduled ?? []) {
-		const split = splitTimes(scheduled.times, nowMinutes);
-		byRoute.set(scheduled.route, {
-			route: scheduled.route,
-			headsign: scheduled.headsign ?? null,
-			pastTimes: split.pastTimes,
-			futureTimes: split.futureTimes,
-			liveDepartures: departures == null ? null : (liveByRoute.get(scheduled.route) ?? []),
-		});
-	}
-
-	for (const [route, liveDepartures] of liveByRoute) {
-		if (byRoute.has(route)) continue;
-		byRoute.set(route, {
-			route,
-			headsign: null,
-			pastTimes: [],
-			futureTimes: [],
-			liveDepartures,
-		});
-	}
-
-	return [...byRoute.values()].sort((a, b) => routeCompare(a.route, b.route));
-}
-
 function routeDirectionStops(variants: readonly RouteDirectionVariant[]): RouteDirectionStops[] {
 	return variants.map((variant) => ({
 		variantKey: variant.key,
@@ -482,12 +384,6 @@ export function resolveMapSelection(
 		stop,
 		departures,
 		vehicles: vehiclesHeadingToStop(context.index, stop.id),
-		routeTimes: buildStopRouteTimes(
-			findStopFile(context.stopFiles, stop.id),
-			departures,
-			context.now ?? new Date(),
-			context.timeZone,
-		),
 		alerts:
 			context.alerts == null
 				? null

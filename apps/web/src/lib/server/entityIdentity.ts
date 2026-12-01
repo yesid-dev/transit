@@ -12,8 +12,38 @@ import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 export type EntityIdentity = 'available' | 'missing' | 'unconfirmed';
 export type IdentityScope = Pick<EnginePeriod, 'city' | 'visitorIp'>;
 
-export function validEntityId(id: string) {
+const CITY_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+export function validCityId(id: string | null | undefined): id is string {
+	return Boolean(id && CITY_ID.test(id));
+}
+
+export function validEntityId(id: string | null | undefined): id is string {
 	return Boolean(id && id.length <= 256 && id === id.trim() && !/[^\S ]|\p{C}/u.test(id));
+}
+
+export function readScheduleLineIds(raw: string): string[] | null {
+	let ids: unknown;
+	try {
+		ids = JSON.parse(raw);
+	} catch {
+		return null;
+	}
+	if (
+		!Array.isArray(ids) ||
+		ids.length < 1 ||
+		ids.length > 256 ||
+		!ids.every(
+			(id): id is string =>
+				typeof id === 'string' &&
+				id.length > 0 &&
+				[...id].length <= 256 &&
+				id === id.trim() &&
+				!/[\p{C}\p{Z}]/u.test(id.replaceAll(' ', '')),
+		)
+	)
+		return null;
+	return [...new Set(ids)].sort();
 }
 
 const lookups = {

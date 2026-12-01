@@ -12,9 +12,13 @@ import { duration } from '@yesid/motion/tokens';
 import type { RouteFile } from '#lib/schemas/index.ts';
 import { routeBoundsFromFile } from './mapGeo';
 import { deferMapFocusInset } from './mapFocusInset';
-import { renderedCorridorHeights } from './corridorMeshLayer';
-import { POINT_COLUMN_LAYER_ID, renderedPointColumnMarks } from './pointColumnLayer';
-import { RECORD_CORRIDOR_DETAIL_LAYER, RECORD_CORRIDOR_DETAIL_SOURCE } from './recordMapLayers';
+import {
+	POINT_COLUMN_LAYER_ID,
+	RECORD_CORRIDOR_DETAIL_LAYER,
+	RECORD_CORRIDOR_DETAIL_SOURCE,
+	readRenderedPointColumnMarks,
+	readRenderedRecordHeights,
+} from './recordLayerIds';
 
 const FOCUS_EVENT_DATA = { cameraIntent: 'focus' } as const;
 
@@ -72,7 +76,7 @@ export function attachMapRenderReceipt(root: HTMLElement, instance: MapLibreMap)
 					},
 				}
 			: {}),
-		raisedCorridors: renderedCorridorHeights(instance),
+		raisedCorridors: readRenderedRecordHeights(instance),
 		routeLines: instance.getSource('route-lines')
 			? instance.querySourceFeatures('route-lines').map((feature) => feature.properties)
 			: [],
@@ -119,7 +123,7 @@ export function attachMapRenderReceipt(root: HTMLElement, instance: MapLibreMap)
 						})
 						.map(({ properties }) => properties)
 				: []),
-			...renderedPointColumnMarks(instance),
+			...readRenderedPointColumnMarks(instance),
 		],
 	});
 	Object.defineProperty(root, key, { configurable: true, value: inspect });
@@ -160,7 +164,7 @@ export function exposeCameraProbe(instance: MapLibreMap): () => void {
 					step: feature.properties.step as number | null,
 					size: size.evaluate(feature, {}),
 				})),
-				...(kind === 'stops' ? renderedPointColumnMarks(instance) : []),
+				...(kind === 'stops' ? readRenderedPointColumnMarks(instance) : []),
 			],
 		};
 	}

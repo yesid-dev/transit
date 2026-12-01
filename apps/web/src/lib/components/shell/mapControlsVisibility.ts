@@ -1,3 +1,4 @@
-export const mapControlsVisibilityContext = Symbol('map controls visibility');
-
-export type RegisterMapControlsVisibility = (visible: () => boolean) => () => void;
+export {
+	mapControlsVisibilityContext,
+	type RegisterMapControlsVisibility,
+} from './shellContext.ts';

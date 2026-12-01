@@ -1,4 +1,3 @@
-import { getRequestEvent } from '$app/server';
 import { env } from 'cloudflare:workers';
 import { z } from 'zod';
 import {
@@ -10,7 +9,7 @@ import {
 	type EngineQuestion,
 } from './engineQuestion.ts';
 import { corridorReasons, type CorridorReason } from './engineSchemas.ts';
-import { timeQuestion } from './questionTiming.ts';
+import { servedRequest, timeQuestion } from './questionTiming.ts';
 
 export const ENGINE_TIMEOUT_MS = 20_000;
 const RECORD_TIMEOUT_MS = 45_000;
@@ -97,27 +96,21 @@ export async function query<T>(
 	}
 }
 
-/** The page request a record question belongs to, when it is asked while a page is served. */
-function servedPage() {
-	try {
-		return getRequestEvent();
-	} catch {
-		return null;
-	}
-}
-
 /**
  * How long a heavy question gives the page's quick questions to reach the engine ahead of it. It
- * only orders arrival: no card ever waits for another card's answer.
+ * only orders arrival and stays well below READY_WAIT_MS so proxy-cached heavy answers still land
+ * in SSR when a quick question misses cache.
  */
-const QUICK_HEAD_START_MS = 300;
+export const QUICK_HEAD_START_MS = 100;
 /**
  * How long the page's other quick questions give its lead questions (the reading at the top of the
  * screen) to reach the engine first. Like the heavy head start, it only orders arrival.
  */
-const LEAD_HEAD_START_MS = 150;
+export const LEAD_HEAD_START_MS = 60;
 type PageReadings = { lead: Promise<unknown>[]; quick: Promise<unknown>[] };
-const pageReadings = new WeakMap<object, PageReadings>();
+// Keyed by the request: SvelteKit gives the handle hook and each load function its own copy of
+// the event, and every copy carries the same request.
+const pageReadings = new WeakMap<Request, PageReadings>();
 
 /** Whether a record question carries the reading at the top of its screen. */
 export type RecordOrder = { lead?: boolean };
@@ -146,8 +139,8 @@ export async function recordQuery<T>(
 	signal?: AbortSignal,
 	order: RecordOrder = {},
 ): Promise<EngineResult<T>> {
-	const page = servedPage();
-	const requestSignal = signal ?? page?.request.signal;
+	const page = servedRequest();
+	const requestSignal = signal ?? page?.signal;
 	if (!page) return query(question, schema, visitorIp, true, requestSignal);
 	let readings = pageReadings.get(page);
 	if (!readings) pageReadings.set(page, (readings = { lead: [], quick: [] }));

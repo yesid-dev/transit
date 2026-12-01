@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import base64
 import logging
 import os
+import re
 import shutil
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
+from datetime import timedelta
+from email.utils import parsedate_to_datetime
+from hashlib import md5
 from pathlib import Path, PureWindowsPath
+from tempfile import NamedTemporaryFile
 from typing import Any, Protocol, cast
 from uuid import uuid4
 
@@ -14,11 +20,18 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from transit_ops.core.models import StorageBackend
 from transit_ops.s3 import ObjectStorageError as BronzeStorageError
-from transit_ops.s3 import build_s3_client as build_s3_client
-from transit_ops.s3 import validated_s3_target
+from transit_ops.s3 import (
+    build_s3_client as build_s3_client,
+)
+from transit_ops.s3 import (
+    create_s3_client,
+    normalize_s3_endpoint,
+    validated_s3_target,
+)
 from transit_ops.settings import Settings
 
 logger = logging.getLogger(__name__)
+_S3_URL = re.compile(r"s3://([a-z0-9][a-z0-9.-]*)(?:/([a-zA-Z0-9._/-]*))?")
 
 
 class ObjectAlreadyExists(FileExistsError):
@@ -31,31 +44,66 @@ class ByteStream(Protocol):
     def read(self, size: int = -1) -> bytes: ...
 
 
-class _LimitedStream:
-    def __init__(self, stream: ByteStream, remaining: int) -> None:
-        self.stream, self.remaining = stream, remaining
-
-    def read(self, size: int = -1) -> bytes:
-        payload = self.stream.read(self.remaining if size < 0 else min(size, self.remaining))
-        self.remaining -= len(payload)
-        return payload
+@dataclass(frozen=True)
+class ObjectLeaseHead:
+    etag: str
+    state: str
+    age: timedelta
 
 
-def _validate_range(byte_range: tuple[int, int] | None) -> None:
-    if byte_range is not None and (byte_range[0] < 0 or byte_range[1] < 1):
-        raise ValueError("byte_range requires a nonnegative offset and positive length")
+def _sha256_b64(sha256_hex: str) -> str:
+    return base64.b64encode(bytes.fromhex(sha256_hex)).decode("ascii")
 
 
 @dataclass(frozen=True)
 class BronzeStorage:
     storage_backend: str
 
-    def put_if_absent(self, temp_path: Path, storage_path: str) -> str:
+    @property
+    def is_remote(self) -> bool:
+        return False
+
+    @property
+    def supports_concurrent_reads(self) -> bool:
+        return False
+
+    @property
+    def supports_leases(self) -> bool:
+        return False
+
+    def ensure_ready(self) -> None:
+        return
+
+    def put_if_absent(
+        self, temp_path: Path, storage_path: str, *, sha256_hex: str | None = None
+    ) -> str:
         raise NotImplementedError
 
-    def open_stream(
-        self, storage_path: str, *, byte_range: tuple[int, int] | None = None
-    ) -> AbstractContextManager[ByteStream]:
+    def put_bytes_if_absent(
+        self, data: bytes, storage_path: str, *, sha256_hex: str | None = None
+    ) -> str:
+        raise NotImplementedError
+
+    def put_overwrite(
+        self, storage_path: str, body: bytes, *, content_type: str = "application/json"
+    ) -> str:
+        raise NotImplementedError
+
+    def head_lease(self, key: str) -> ObjectLeaseHead | None:
+        raise NotImplementedError
+
+    def put_lease(
+        self,
+        key: str,
+        *,
+        body: bytes,
+        state: str,
+        if_none_match: str | None = None,
+        if_match: str | None = None,
+    ) -> str | None:
+        raise NotImplementedError
+
+    def open_stream(self, storage_path: str) -> AbstractContextManager[ByteStream]:
         raise NotImplementedError
 
     def list_keys(self, prefix: str) -> Iterator[str]:
@@ -63,9 +111,6 @@ class BronzeStorage:
 
     def list_prefixes(self, prefix: str) -> Iterator[str]:
         """List immediate child prefixes, using slash as the delimiter."""
-        raise NotImplementedError
-
-    def persist_temp_file(self, temp_path: Path, storage_path: str) -> str:
         raise NotImplementedError
 
     def read_bytes(self, storage_path: str) -> bytes:
@@ -77,24 +122,6 @@ class BronzeStorage:
     def describe_location(self, storage_path: str) -> str:
         raise NotImplementedError
 
-    def delete_object(self, storage_path: str) -> None:
-        raise NotImplementedError
-
-    def delete_objects(self, storage_paths: Iterable[str]) -> set[str]:
-        failed_paths: set[str] = set()
-        for storage_path in storage_paths:
-            try:
-                self.delete_object(storage_path)
-            except Exception as exc:
-                logger.error(
-                    "Failed to delete Bronze object at %s via '%s' fallback: %s",
-                    self.describe_location(storage_path),
-                    self.storage_backend,
-                    exc,
-                )
-                failed_paths.add(storage_path)
-        return failed_paths
-
 
 type BronzeStorageResolver = Callable[[str], BronzeStorage]
 
@@ -103,7 +130,10 @@ type BronzeStorageResolver = Callable[[str], BronzeStorage]
 class LocalBronzeStorage(BronzeStorage):
     root: Path
 
-    def put_if_absent(self, temp_path: Path, storage_path: str) -> str:
+    def ensure_ready(self) -> None:
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def _validated_destination(self, storage_path: str) -> tuple[Path, list[Path]]:
         key = Path(storage_path)
         windows_key = PureWindowsPath(storage_path)
         if key.anchor or windows_key.anchor or ".." in key.parts or ".." in windows_key.parts:
@@ -118,20 +148,24 @@ class LocalBronzeStorage(BronzeStorage):
             raise ValueError(f"invalid_archive_destination: {storage_path}")
         if not root.is_dir():
             raise ValueError(f"archive_root_missing: {self.root}")
-        # Existing directories may be left by a failed or interrupted publication.
         directories = []
         for directory in final_path.absolute().parents:
             directories.append(directory)
             if directory == root:
                 break
+        return final_path, directories
+
+    def _atomic_link_write(
+        self, storage_path: str, write_body: Callable[[Any], None]
+    ) -> str:
+        final_path, directories = self._validated_destination(storage_path)
         final_path.parent.mkdir(parents=True, exist_ok=True)
         temporary = final_path.with_name(f".transit-bronze-{uuid4().hex}.tmp")
         created = linked = False
         try:
             with temporary.open("xb") as destination:
                 created = True
-                with temp_path.open("rb") as source:
-                    shutil.copyfileobj(source, destination)
+                write_body(destination)
                 destination.flush()
                 os.fsync(destination.fileno())
             # Only completed, closed files become visible at the object key.
@@ -160,20 +194,43 @@ class LocalBronzeStorage(BronzeStorage):
             raise
         else:
             temporary.unlink()
-        temp_path.unlink()
         return str(final_path)
 
+    def put_if_absent(
+        self, temp_path: Path, storage_path: str, *, sha256_hex: str | None = None
+    ) -> str:
+        del sha256_hex
+
+        def copy_source(destination: Any) -> None:
+            with temp_path.open("rb") as source:
+                shutil.copyfileobj(source, destination)
+
+        location = self._atomic_link_write(storage_path, copy_source)
+        temp_path.unlink()
+        return location
+
+    def put_bytes_if_absent(
+        self, data: bytes, storage_path: str, *, sha256_hex: str | None = None
+    ) -> str:
+        del sha256_hex
+        return self._atomic_link_write(storage_path, lambda dest: dest.write(data))
+
+    def put_overwrite(
+        self, storage_path: str, body: bytes, *, content_type: str = "application/json"
+    ) -> str:
+        del content_type
+        target = self.root / storage_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=target.parent, delete_on_close=False) as artifact:
+            artifact.write(body)
+            artifact.close()
+            Path(artifact.name).replace(target)
+        return f'"{md5(body, usedforsecurity=False).hexdigest()}"'
+
     @contextmanager
-    def open_stream(
-        self, storage_path: str, *, byte_range: tuple[int, int] | None = None
-    ) -> Iterator[ByteStream]:
-        _validate_range(byte_range)
+    def open_stream(self, storage_path: str) -> Iterator[ByteStream]:
         with (self.root / Path(storage_path)).open("rb") as stream:
-            if byte_range is None:
-                yield stream
-            else:
-                stream.seek(byte_range[0])
-                yield _LimitedStream(stream, byte_range[1])
+            yield stream
 
     def list_keys(self, prefix: str) -> Iterator[str]:
         folder = self.root / prefix.rpartition("/")[0]
@@ -193,14 +250,6 @@ class LocalBronzeStorage(BronzeStorage):
                 if key.startswith(prefix) and path.is_dir():
                     yield key
 
-    def persist_temp_file(self, temp_path: Path, storage_path: str) -> str:
-        final_path = self.root / Path(storage_path)
-        if final_path.exists():
-            raise FileExistsError(f"Bronze archive path already exists: {final_path}")
-        final_path.parent.mkdir(parents=True, exist_ok=True)
-        temp_path.replace(final_path)
-        return str(final_path)
-
     def read_bytes(self, storage_path: str) -> bytes:
         return (self.root / Path(storage_path)).read_bytes()
 
@@ -210,22 +259,39 @@ class LocalBronzeStorage(BronzeStorage):
     def describe_location(self, storage_path: str) -> str:
         return str(self.root / Path(storage_path))
 
-    def delete_object(self, storage_path: str) -> None:
-        (self.root / Path(storage_path)).unlink(missing_ok=True)
-
 
 @dataclass(frozen=True)
 class S3BronzeStorage(BronzeStorage):
     bucket: str
     endpoint_url: str
-    client: object
+    client: Any
 
-    def put_if_absent(self, temp_path: Path, storage_path: str) -> str:
+    @property
+    def is_remote(self) -> bool:
+        return True
+
+    @property
+    def supports_concurrent_reads(self) -> bool:
+        return True
+
+    @property
+    def supports_leases(self) -> bool:
+        return True
+
+    def _put_create_only(
+        self, storage_path: str, body: object, *, sha256_hex: str | None = None
+    ) -> str:
+        params: dict[str, object] = {
+            "Bucket": self.bucket,
+            "Key": storage_path,
+            "Body": body,
+            "IfNoneMatch": "*",
+        }
+        expected_b64 = _sha256_b64(sha256_hex) if sha256_hex is not None else None
+        if expected_b64 is not None:
+            params["ChecksumSHA256"] = expected_b64
         try:
-            with temp_path.open("rb") as handle:
-                self.client.put_object(
-                    Bucket=self.bucket, Key=storage_path, Body=handle, IfNoneMatch="*"
-                )
+            response = self.client.put_object(**params)
         except (BotoCoreError, ClientError, OSError) as exc:
             status = (
                 exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
@@ -239,26 +305,96 @@ class S3BronzeStorage(BronzeStorage):
             if status in (409, 412):
                 raise ObjectAlreadyExists(f"{message} (HTTP {status})", status) from exc
             raise BronzeStorageError(message) from exc
-        temp_path.unlink(missing_ok=True)
+        if (
+            expected_b64 is not None
+            and isinstance(response, dict)
+            and (returned := response.get("ChecksumSHA256")) is not None
+            and returned != expected_b64
+        ):
+            raise BronzeStorageError(
+                f"Uploaded object checksum mismatch at {self.describe_location(storage_path)}"
+            )
         return self.describe_location(storage_path)
 
-    @contextmanager
-    def open_stream(
-        self, storage_path: str, *, byte_range: tuple[int, int] | None = None
-    ) -> Iterator[ByteStream]:
-        _validate_range(byte_range)
-        request = (
-            {} if byte_range is None else {"Range": f"bytes={byte_range[0]}-{sum(byte_range) - 1}"}
+    def put_if_absent(
+        self, temp_path: Path, storage_path: str, *, sha256_hex: str | None = None
+    ) -> str:
+        with temp_path.open("rb") as handle:
+            location = self._put_create_only(storage_path, handle, sha256_hex=sha256_hex)
+        temp_path.unlink(missing_ok=True)
+        return location
+
+    def put_bytes_if_absent(
+        self, data: bytes, storage_path: str, *, sha256_hex: str | None = None
+    ) -> str:
+        return self._put_create_only(storage_path, data, sha256_hex=sha256_hex)
+
+    def put_overwrite(
+        self, storage_path: str, body: bytes, *, content_type: str = "application/json"
+    ) -> str:
+        result = self.client.put_object(
+            Bucket=self.bucket,
+            Key=storage_path,
+            Body=body,
+            ContentType=content_type,
         )
+        etag = result.get("ETag")
+        if not isinstance(etag, str) or not etag:
+            raise ValueError("Live storage did not return an ETag")
+        return etag
+
+    def head_lease(self, key: str) -> ObjectLeaseHead | None:
         try:
-            body = self.client.get_object(Bucket=self.bucket, Key=storage_path, **request)["Body"]
+            current = self.client.head_object(Bucket=self.bucket, Key=key)
+        except ClientError as error:
+            if error.response.get("ResponseMetadata", {}).get("HTTPStatusCode") == 404:
+                return None
+            raise
+        server_time = parsedate_to_datetime(current["ResponseMetadata"]["HTTPHeaders"]["date"])
+        return ObjectLeaseHead(
+            etag=str(current["ETag"]),
+            state=str(current["Metadata"]["state"]),
+            age=server_time - current["LastModified"],
+        )
+
+    def put_lease(
+        self,
+        key: str,
+        *,
+        body: bytes,
+        state: str,
+        if_none_match: str | None = None,
+        if_match: str | None = None,
+    ) -> str | None:
+        params: dict[str, object] = {
+            "Bucket": self.bucket,
+            "Key": key,
+            "Body": body,
+            "Metadata": {"state": state},
+        }
+        if if_none_match is not None:
+            params["IfNoneMatch"] = if_none_match
+        if if_match is not None:
+            params["IfMatch"] = if_match
+        try:
+            acquired = self.client.put_object(**params)
+        except ClientError as error:
+            if error.response.get("ResponseMetadata", {}).get("HTTPStatusCode") == 412:
+                return None
+            raise
+        return str(acquired["ETag"])
+
+    @contextmanager
+    def open_stream(self, storage_path: str) -> Iterator[ByteStream]:
+        try:
+            body = self.client.get_object(Bucket=self.bucket, Key=storage_path)["Body"]
         except (BotoCoreError, ClientError, OSError) as exc:
             raise BronzeStorageError(
                 "Failed to download Bronze artifact from "
                 f"{self.describe_location(storage_path)} via endpoint {self.endpoint_url}: {exc}"
             ) from exc
         try:
-            yield body if byte_range is None else _LimitedStream(body, byte_range[1])
+            yield body
         finally:
             body.close()
 
@@ -285,28 +421,12 @@ class S3BronzeStorage(BronzeStorage):
                 f"via endpoint {self.endpoint_url}: {exc}"
             ) from exc
 
-    def persist_temp_file(self, temp_path: Path, storage_path: str) -> str:
-        if self.exists(storage_path):
-            raise FileExistsError(
-                f"Bronze archive object already exists: {self.describe_location(storage_path)}"
-            )
-        try:
-            with temp_path.open("rb") as handle:
-                self.client.upload_fileobj(handle, self.bucket, storage_path)
-        except (BotoCoreError, ClientError, OSError) as exc:
-            raise BronzeStorageError(
-                "Failed to upload Bronze artifact to "
-                f"{self.describe_location(storage_path)} via endpoint {self.endpoint_url}: {exc}"
-            ) from exc
-        temp_path.unlink(missing_ok=True)
-        return self.describe_location(storage_path)
-
     def read_bytes(self, storage_path: str) -> bytes:
         try:
             response = self.client.get_object(Bucket=self.bucket, Key=storage_path)
             body = response["Body"]
             try:
-                payload = body.read()
+                payload = cast(bytes, body.read())
             except BaseException:
                 with suppress(Exception):
                     if hasattr(body, "close"):
@@ -342,50 +462,33 @@ class S3BronzeStorage(BronzeStorage):
     def describe_location(self, storage_path: str) -> str:
         return f"s3://{self.bucket}/{storage_path}"
 
-    def delete_object(self, storage_path: str) -> None:
-        try:
-            self.client.delete_object(Bucket=self.bucket, Key=storage_path)
-        except (BotoCoreError, ClientError) as exc:
-            raise BronzeStorageError(
-                "Failed to delete Bronze artifact at "
-                f"{self.describe_location(storage_path)} via endpoint {self.endpoint_url}: {exc}"
-            ) from exc
 
-    def delete_objects(self, storage_paths: Iterable[str]) -> set[str]:
-        paths = list(storage_paths)
-        failed_paths: set[str] = set()
-        for offset in range(0, len(paths), 1000):
-            chunk = paths[offset : offset + 1000]
-            try:
-                response = self.client.delete_objects(
-                    Bucket=self.bucket,
-                    Delete={"Objects": [{"Key": path} for path in chunk], "Quiet": True},
-                )
-            except (BotoCoreError, ClientError) as exc:
-                logger.error(
-                    "Failed to bulk delete %s Bronze objects from bucket '%s' via endpoint %s: %s",
-                    len(chunk),
-                    self.bucket,
-                    self.endpoint_url,
-                    exc,
-                )
-                failed_paths.update(chunk)
-                continue
-            for error in response.get("Errors", []):
-                if "Key" not in error:
-                    continue
-                failed_path = str(error["Key"])
-                failed_paths.add(failed_path)
-                logger.error(
-                    "Failed to bulk delete Bronze object '%s' from bucket '%s' "
-                    "via endpoint %s: code=%s message=%s",
-                    failed_path,
-                    self.bucket,
-                    self.endpoint_url,
-                    error.get("Code", "unknown"),
-                    error.get("Message", "unknown"),
-                )
-        return failed_paths
+def storage_for_location(
+    location: str, role: str, *, max_pool_connections: int = 10
+) -> tuple[BronzeStorage, str]:
+    """Open local directory or s3://bucket[/prefix] storage from CLEAN_<ROLE>_S3_* env vars."""
+    if not location.startswith("s3://"):
+        return LocalBronzeStorage(storage_backend="local", root=Path(location)), ""
+    parsed = _S3_URL.fullmatch(location)
+    if not parsed or any(part in {".", ".."} for part in (parsed[2] or "").split("/")):
+        raise ValueError(f"Expected {role.lower()} S3 URL in s3://bucket[/prefix] form")
+    bucket, prefix = parsed[1], (parsed[2] or "").strip("/")
+    env = f"CLEAN_{role}_S3_"
+    names = [env + key for key in ("ENDPOINT", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY")]
+    if missing := [name for name in names if not os.environ.get(name)]:
+        raise ValueError(f"Required environment variables: {', '.join(missing)}")
+    endpoint_raw, access_key, secret_key = (os.environ[name] for name in names)
+    endpoint = normalize_s3_endpoint(endpoint_raw, label=names[0])
+    client = create_s3_client(
+        endpoint=endpoint,
+        bucket=bucket,
+        access_key=access_key,
+        secret_key=secret_key,
+        region=os.environ.get(env + "REGION", "auto"),
+        session_token=os.environ.get(env + "SESSION_TOKEN"),
+        max_pool_connections=max_pool_connections,
+    )
+    return S3BronzeStorage("s3", bucket, endpoint, client), f"{prefix}/" if prefix else ""
 
 
 def resolve_local_bronze_root(settings: Settings, *, project_root: Path) -> Path:
@@ -400,7 +503,7 @@ def get_bronze_storage(
     *,
     project_root: Path,
     storage_backend: str | None = None,
-    s3_client=None,  # noqa: ANN001
+    s3_client: object = None,
 ) -> BronzeStorage:
     resolved_backend = StorageBackend(storage_backend or settings.BRONZE_STORAGE_BACKEND)
     if resolved_backend == StorageBackend.LOCAL:

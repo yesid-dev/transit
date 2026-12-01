@@ -1,5 +1,6 @@
 import { serviceComparisonCopy } from '#lib/providers/serviceComparison.ts';
 import { METRIC_SUMMARIES, type MetricKey } from '#lib/metrics.ts';
+import { METRIC_SQL_SOURCES } from './metrics.sql.ts';
 export { metricInfoFor } from '#lib/metrics.ts';
 export type { MetricKey, SupplementalMetricKey } from '#lib/metrics.ts';
 
@@ -63,22 +64,7 @@ export const METRICS: readonly MetricEntry[] = [
 			fr: 'Ponctualité = 100 × nombre de relevés dans [−60, 300) / nombre de relevés à retard connu. Les comptes des groupes sont additionnés avant la division. Le pourcentage entier est arrondi avec les demis s’éloignant de zéro\u00a0: 1 relevé sur 40 donne 3\u00a0%. Un numérateur inconnu ou un dénominateur nul donne une valeur indisponible.',
 			en: 'On-time percentage = 100 × readings in [−60, 300) / readings with a known delay. Counts are pooled before division. The whole percentage rounds ties away from zero: 1 reading in 40 gives 3%. An unknown numerator or empty denominator gives an unavailable value.',
 		},
-		sql: `-- Route population; omit the route filter for a network receipt.
-SELECT
-    SUM(on_time_observation_count) AS on_time,
-    SUM(delay_observation_count) AS known
-FROM gold.route_delay_spine
-WHERE provider_id = :provider_id AND route_id = :route_id
-  AND provider_local_date BETWEEN :win_start AND :win_end;
-
-# Equivalent publication rounding (gold.reader.rates.otp_pct):
-from decimal import Decimal, ROUND_HALF_UP
-
-def otp_pct(on_time, known):
-    if on_time is None or not known or known <= 0:
-        return None
-    pct = 100.0 * float(on_time) / float(known)
-    return int(Decimal(str(pct)).quantize(Decimal('1'), rounding=ROUND_HALF_UP))`,
+		...METRIC_SQL_SOURCES.otp,
 		notReally: {
 			fr: 'Ce pourcentage décrit des prévisions observées. Il ne compte ni les trajets arrivés à l’heure ni les usagers touchés. Une ligne peu desservie ou qui saute des arrêts peut tout de même afficher une forte ponctualité.',
 			en: 'This percentage describes observed predictions. It counts neither trips that arrived on time nor affected riders. A route with infrequent service or skipped stops can still have a high on-time percentage.',
@@ -117,20 +103,7 @@ def otp_pct(on_time, known):
 			fr: 'Moyenne = somme des retards connus dans [−3\u00a0600, 3\u00a0600]\u00a0s / nombre de ces observations. Les sommes et les comptes se cumulent sans arrondir les moyennes intermédiaires. Le résultat est converti en minutes, puis arrondi à une décimale, les demis s’éloignant de zéro. Aucun dénominateur utilisable, ou une heure contributrice inconnue dans le résumé quotidien, donne une valeur indisponible.',
 			en: 'Mean = sum of known delays within [−3,600, 3,600] s / count of those observations. Sums and counts are pooled without rounding intermediate means. The result is converted to minutes, then rounded to one decimal place with ties away from zero. An empty usable denominator, or an unknown contributing hour in the daily summary, gives an unavailable value.',
 		},
-		sql: `SELECT
-    rd.provider_id,
-    rd.route_id,
-    (rd.period_start_utc AT TIME ZONE dp.timezone)::date AS local_date,
-    CASE WHEN BOOL_AND(
-        rd.usable_delay_observation_count IS NOT NULL
-        AND (rd.usable_delay_observation_count = 0
-             OR rd.usable_delay_sum_seconds IS NOT NULL)
-    ) THEN SUM(rd.usable_delay_sum_seconds)::numeric
-           / NULLIF(SUM(rd.usable_delay_observation_count), 0)
-    END AS avg_delay_seconds
-FROM gold.route_delay_hourly AS rd
-JOIN gold.dim_provider AS dp ON dp.provider_id = rd.provider_id
-GROUP BY rd.provider_id, rd.route_id, local_date;`,
+		...METRIC_SQL_SOURCES.avgDelay,
 		notReally: {
 			fr: 'Cette moyenne décrit les prévisions observées. Elle ne mesure pas les arrivées réelles ni la durée d’un trajet. La médiane décrit le milieu de la distribution des observations; un trajet signalé plus souvent pèse davantage dans les deux mesures.',
 			en: 'This mean describes observed predictions. It does not measure actual arrivals or journey duration. The median describes the middle of the observation distribution; a trip reported more often carries more weight in both measures.',
@@ -169,21 +142,7 @@ GROUP BY rd.provider_id, rd.route_id, local_date;`,
 			fr: 'Pour n observations triées d[0]…d[n−1] et p = 0,5 ou 0,9\u00a0: h = (n−1)p, i = floor(h), f = h−i; Qp = d[i] + f·(d[min(i+1, n−1)] − d[i]). Le résumé quotidien stocke Qp à 0,01\u00a0s; l’affichage convertit en minutes. Les centiles d’histogramme interpolent dans des classes et restent des estimations. Aucun échantillon admissible signifie une valeur absente.',
 			en: 'For n sorted observations d[0]…d[n−1] and p = 0.5 or 0.9: h = (n−1)p, i = floor(h), f = h−i; Qp = d[i] + f·(d[min(i+1, n−1)] − d[i]). The daily summary stores Qp to 0.01 s; display converts to minutes. Histogram percentiles interpolate within bins and remain estimates. No eligible sample means an unavailable value.',
 		},
-		sql: `-- p50/p90 (DAY grain only), gold.route_delay_percentile_daily, computed per closed local day over raw facts:
-INSERT INTO gold.route_delay_percentile_daily (...)
-SELECT f.provider_id, :local_date, f.route_id,
-       COUNT(*)::integer,
-       ROUND(percentile_cont(0.5) WITHIN GROUP (ORDER BY f.delay_seconds)::numeric, 2),
-       ROUND(percentile_cont(0.9) WITHIN GROUP (ORDER BY f.delay_seconds)::numeric, 2),
-       :built_at_utc
-FROM gold.fact_trip_delay_snapshot AS f
-INNER JOIN gold.dim_provider AS dp ON dp.provider_id = f.provider_id
-WHERE f.provider_id = :provider_id
-  AND f.route_id IS NOT NULL
-  AND f.delay_seconds IS NOT NULL
-  AND ABS(f.delay_seconds) <= 3600            -- GHOST_DELAY_ABS_SECONDS
-  AND timezone(dp.timezone, f.captured_at_utc)::date = :local_date
-GROUP BY f.provider_id, f.route_id;`,
+		...METRIC_SQL_SOURCES.p50p90,
 		notReally: {
 			fr: 'Ces centiles décrivent les prévisions collectées. Ils ne mesurent pas ce qu’un trajet ou un usager a vécu, ne prédisent pas un trajet particulier et ne constituent pas une garantie de retard maximal. Le 90e centile et la médiane doivent appartenir à la même population et à la même période pour être comparés.',
 			en: 'These quantiles describe collected predictions. They do not measure an individual trip or rider experience, predict a particular journey, or guarantee a maximum delay. A 90th percentile and median must belong to the same population and period to be compared.',
@@ -218,23 +177,7 @@ GROUP BY f.provider_id, f.route_id;`,
 			fr: 'Part des retards graves = 100 × nombre de relevés dans (300, 3\u00a0600] / nombre de relevés admissibles pour la vue. Les comptes sont additionnés avant la division; le résultat est arrondi à une décimale avec les demis s’éloignant de zéro. Exemple\u00a0: avec des retards de 600 et 7\u00a0200\u00a0s, la part d’une ligne est 50\u00a0%, mais celle d’un arrêt est 100\u00a0%, car son dénominateur exclut le second relevé. Un dénominateur vide donne une valeur indisponible.',
 			en: 'Severe-delay share = 100 × readings in (300, 3,600] / readings eligible for the view. Counts are pooled before division; the result rounds to one decimal place with ties away from zero. For example, delays of 600 and 7,200 s give a route share of 50%, but a stop share of 100%, because its denominator excludes the second reading. An empty denominator gives an unavailable value.',
 		},
-		sql: `-- Route population: outliers remain in the denominator.
-COUNT(delay_seconds) AS known,
-COUNT(*) FILTER (
-    WHERE delay_seconds > 300 AND delay_seconds <= 3600
-) AS severe
-
--- Stop population: apply this filter before counting or summing.
-WHERE delay_seconds IS NOT NULL AND ABS(delay_seconds) <= 3600
-
-# Equivalent publication rounding (gold.reader.rates.severe_pct):
-from decimal import Decimal, ROUND_HALF_UP
-
-def severe_pct(observations, severe):
-    if not observations or observations <= 0:
-        return None
-    pct = 100.0 * float(severe or 0) / float(observations)
-    return float(Decimal(str(pct)).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP))`,
+		...METRIC_SQL_SOURCES.severe,
 		notReally: {
 			fr: 'Un taux de 8\u00a0% ne signifie pas que 8\u00a0% des trajets ou des véhicules étaient gravement en retard. Un même trajet peut produire plusieurs relevés. Cette mesure ne compte pas les usagers touchés et ne vérifie pas les arrivées physiques.',
 			en: 'An 8% share does not mean 8% of trips or vehicles were severely late. One trip can produce many readings. This measure does not count affected riders or verify physical arrivals.',
@@ -271,25 +214,7 @@ def severe_pct(observations, severe):
 			fr: 'Par période, n est le nombre de relevés admissibles et k = n − nombre de retards graves. La borne inférieure de Wilson pour k/n, avec z = 1,96, est classée en ordre croissant; les égalités sont départagées par retard moyen décroissant, puis identifiant d’arrêt. Le résumé utilise plutôt la moyenne non arrondie, somme des retards / n, puis l’identifiant. Les minutes publiées sont arrondies à une décimale avec les demis s’éloignant de zéro. Les comptes sont regroupés avant tout ratio.',
 			en: 'For each period, n is the eligible reading count and k = n − severe-delay count. The lower Wilson bound for k/n, with z = 1.96, sorts ascending; ties break by mean delay descending, then stop ID. The summary instead uses the unrounded mean, sum of delays / n, then stop ID. Published minutes round to one decimal place with ties away from zero. Counts are pooled before any ratio.',
 		},
-		sql: `-- Summary window: latest closed stop-delay date minus 29 days through that date.
-SELECT stop_id,
-       SUM(observation_count) AS observations,
-       SUM(sum_delay_seconds) AS total_delay_seconds,
-       SUM(severe_delay_count) AS severe
-FROM gold.stop_delay_spine
-WHERE provider_id = :provider_id AND route_id = :route_id
-  AND provider_local_date BETWEEN :win_start AND :win_end
-GROUP BY stop_id;
-
-# Period view: require observations >= 30.
-# Sort by (wilson_lo(observations - severe, observations), -avg_delay_min, stop_id).
-# Retain at most 15; bars show 100 * severe / observations.
-# Wilson bounds use gold.reader.rates.wilson_lo/hi with z=1.96.
-
-# Summary fallback: ignore empty groups.
-mean_seconds = total_delay_seconds / observations
-# Sort by (-mean_seconds, stop_id); the default publication cap is 100.
-# Published minutes use gold.reader.rates.avg_delay_min (ties away from zero).`,
+		...METRIC_SQL_SOURCES.weakStops,
 		notReally: {
 			fr: 'Ce classement ne prédit pas votre prochain trajet et ne mesure pas les arrivées réelles. Une borne de Wilson basse peut aussi traduire un petit échantillon; elle ne prouve pas qu’un arrêt est systématiquement le pire.',
 			en: 'This ranking does not predict your next trip or measure actual arrivals. A low Wilson bound can also reflect a small sample; it does not prove a stop is consistently the worst.',
@@ -326,15 +251,7 @@ mean_seconds = total_delay_seconds / observations
 			fr: 'Pour les périodes de 1, 7 et 30 jours\u00a0: n = nombre d’écarts, S = somme des écarts en minutes, Q = somme de leurs carrés. CV = sqrt(max((Q − S²/n)/(n−1), 0)) / (S/n), arrondi à 4 décimales; valeur indisponible si n < 2 ou S ≤ 0. Cette formule utilise les moments conservés, pas l’histogramme. La part rapprochée est estimée dans l’histogramme regroupé sous T = 0,5 × médiane publiée, avec répartition uniforme dans la classe coupée par T, puis arrondie à une décimale.',
 			en: 'For the 1-, 7- and 30-day periods: n is the gap count, S the sum of gap minutes, and Q the sum of squared gap minutes. CoV = sqrt(max((Q − S²/n)/(n−1), 0)) / (S/n), rounded to 4 decimals; unavailable if n < 2 or S ≤ 0. This uses the retained moments, not the histogram. The closely spaced share estimates pooled histogram mass below T = 0.5 × published median, assuming uniform values inside the bin crossed by T, then rounds to one decimal place.',
 		},
-		codeLanguage: 'python',
-		sql: `# Pool daily count and moments over the selected direction, shift and window.
-mean = sum_gap / n if n else None
-variance = max((sum_gap_sq - sum_gap**2 / n) / (n - 1), 0) if n >= 2 else None
-cov = round_half_away(math.sqrt(variance) / mean, 4) if variance is not None and mean > 0 else None
-
-# Bunching is re-estimated from pooled bins, never summed from daily bunched counts.
-bunched = bunched_pct(pooled_gap_histogram, gap_edges, published_median)
-bunched_pct_value = round_half_away(bunched, 1) if bunched is not None else None`,
+		...METRIC_SQL_SOURCES.regularityCov,
 		notReally: {
 			fr: 'Une part rapprochée de 18\u00a0% ne signifie pas que 18\u00a0% des véhicules arrivent collés à votre arrêt. Les collectes manquantes et les interruptions du flux peuvent modifier les écarts. Ni le CV ni cette part ne mesure la ponctualité, les usagers touchés ou les trajets annulés.',
 			en: 'A closely spaced share of 18% does not mean 18% of vehicles arrive together at your stop. Missed captures and feed interruptions can change the gaps. Neither CoV nor this share measures on-time performance, affected riders or cancelled trips.',
@@ -371,14 +288,7 @@ bunched_pct_value = round_half_away(bunched, 1) if bunched is not None else None
 			fr: 'Vue par période\u00a0: la médiane observée est estimée par interpolation du cumul des histogrammes d’écarts, arrondie à une décimale. Les périodes de 1, 7 et 30 jours se terminent au dernier jour clos de cette série et ne contiennent que les écarts admissibles de semaine. La direction retenue maximise le nombre de trajets observés dans chaque période. Le résumé sans période utilise la médiane continue sur la durée de conservation configurée des relevés bruts, de 14 jours par défaut. Le repère prévu est la médiane des écarts entre minutes de départ distinctes au premier arrêt, par période, dans la direction avec le plus de départs du GTFS actuel.',
 			en: 'Period view: the observed median is estimated by interpolating the pooled gap-histogram cumulative distribution and rounding to one decimal place. The 1-, 7- and 30-day periods end on this series’ newest closed day and include only eligible weekday gaps. The selected direction has the most observed trips in each period. The non-windowed summary uses a continuous median over the configured raw-fact retention period, 14 days by default. The scheduled reference is the median gap between distinct first-stop departure minutes, per shift, in the direction with the most departures in the current timetable.',
 		},
-		codeLanguage: 'python',
-		sql: `# Windowed observations: pool histogram counts, then estimate one median.
-observed_min = round_half_away(cdf_percentile(pooled_gap_histogram, 0.5, gap_edges), 1)
-
-# Current scheduled reference: distinct first-stop departure minutes within one shift.
-minutes = sorted(set(departure_minutes))
-gaps = [right - left for left, right in zip(minutes, minutes[1:])]
-scheduled_min = round_half_away(statistics.median(gaps), 1) if gaps else None`,
+		...METRIC_SQL_SOURCES.headway,
 		notReally: {
 			fr: 'Un intervalle de 12 minutes ne promet pas un véhicule toutes les 12 minutes à votre arrêt. Les apparitions dans le flux ne sont pas des départs ou arrivées mesurés. Des trajets absents, des collectes manquantes ou une interruption du flux peuvent changer ces écarts. La différence entre les repères ne mesure pas l’attente excédentaire des usagers.',
 			en: 'A 12-minute gap does not promise a vehicle every 12 minutes at your stop. Feed appearances are not measured departures or arrivals. Missing trips, missed captures or an interrupted feed can change these gaps. The difference between the two markers does not measure riders’ excess wait.',
@@ -415,11 +325,7 @@ scheduled_min = round_half_away(statistics.median(gaps), 1) if gaps else None`,
 			fr: 'Par période\u00a0: attente excédentaire = arrondi à une décimale de max(0, somme(écart²)/(2·somme(écart)) − prévu/2). Résumé\u00a0: somme des valeurs publiées disponibles / nombre de périodes qui en portent. Deux périodes d’excès 0 et 7,5 min donnent 3,75 min, affiché 3,8 min, quels que soient leurs nombres d’observations. L’absence de valeur reste inconnue.',
 			en: 'Per shift: excess wait = round(max(0, sum(gap²)/(2·sum(gap)) − scheduled/2), 1). Summary: sum of available published values / number of reporting shifts. Shift values of 0 and 7.5 min average to 3.75 min, displayed as 3.8 min, regardless of observation counts. Missing values remain unknown.',
 		},
-		sql: `-- Windowed per-shift model, calculated during publication:
--- awt = sum_gap_sq_min / (2 * sum_gap_min)
--- excess = round(max(0.0, awt - scheduled / 2.0), 1)
--- Older scalar rows without moments: max(0.0, observed - scheduled)
--- scheduled = median gap of distinct first-stop departure minutes per shift`,
+		...METRIC_SQL_SOURCES.excessWait,
 		notReally: {
 			fr: 'Ce modèle utilise les premières apparitions de trajets dans le flux. Il ne mesure ni les arrivées aux arrêts ni l’attente réelle des usagers. Un zéro signifie seulement que l’estimation ne dépasse pas la référence choisie; il ne prouve pas que le service a été effectué.',
 			en: 'This model uses first trip appearances in the feed. It does not measure stop arrivals or actual rider waits. Zero only means the estimate did not exceed the selected reference; it does not prove that scheduled service ran.',
@@ -454,30 +360,7 @@ scheduled_min = round_half_away(statistics.median(gaps), 1) if gaps else None`,
 			fr: 'Par ligne et par jour local clos\u00a0: taux d’annulation = arrondi à 2 décimales de 100 × jours-trajets annulés / jours-trajets observés, où les jours-trajets observés comptent les paires distinctes (identifiant de trajet, date de service) et les annulés comptent ceux signalés annulés au moins une fois (relation d’horaire 3). La valeur reste absente (et jamais 0) lorsqu’aucun jour-trajet n’est observé. Le total réseau est recalculé depuis les sommes brutes, et non moyenné à partir des taux par ligne.',
 			en: 'Per route and closed provider-local day: cancellation rate = round(100 × cancelled trip-days / observed trip-days, 2), where observed trip-days count distinct (trip ID, service date) pairs and cancelled ones count those ever marked cancelled (schedule relationship 3). Absent (never 0) when zero trip-days are observed. The network total re-derives from summed counts, not a mean of route rates.',
 		},
-		sql: `WITH trip_day AS (
-    SELECT
-        f.provider_id, f.route_id, f.trip_id,
-        f.start_date AS service_date,
-        MAX((COALESCE(f.trip_schedule_relationship, 0) = 3)::int) AS was_canceled
-    FROM gold.fact_trip_delay_snapshot AS f
-    INNER JOIN gold.dim_provider AS dp ON dp.provider_id = f.provider_id
-    WHERE f.provider_id = :provider_id
-      AND f.route_id IS NOT NULL
-      AND f.trip_id IS NOT NULL
-      AND f.start_date IS NOT NULL
-      AND timezone(dp.timezone, f.captured_at_utc)::date = :local_date
-    GROUP BY f.provider_id, f.route_id, f.trip_id, f.start_date
-)
-INSERT INTO gold.route_cancellation_daily (... total_trip_days, canceled_trip_days, cancellation_rate_pct ...)
-SELECT
-    provider_id, :local_date, route_id,
-    COUNT(*)::integer,
-    COUNT(*) FILTER (WHERE was_canceled = 1)::integer,
-    ROUND(100.0 * COUNT(*) FILTER (WHERE was_canceled = 1) / NULLIF(COUNT(*), 0), 2),
-    :built_at_utc
-FROM trip_day
-GROUP BY provider_id, route_id
-ON CONFLICT (provider_id, provider_local_date, route_id) DO UPDATE SET ...`,
+		...METRIC_SQL_SOURCES.cancellation,
 		notReally: {
 			fr: 'Un usager pourrait lire ce chiffre comme le pourcentage de tous les trajets prévus de cette ligne qui ont été annulés. Ce n’est pas le cas. Le dénominateur comprend seulement les trajets mentionnés par le flux; les trajets discrètement abandonnés sans avis d’annulation lui sont invisibles, donc le vrai taux d’annulation de l’horaire peut être plus élevé. C’est une estimation tirée du flux, pas un chiffre certifié sur le service effectué.',
 			en: 'A reader might take this as the percentage of all scheduled trips on this route that were cancelled. It is not that. The denominator is only the trips the realtime feed reported; trips silently dropped without a cancelled flag are invisible to it, so the true timetable cancellation rate can be higher. It is a feed-reported estimate, not a certified service-completeness figure.',
@@ -522,31 +405,7 @@ ON CONFLICT (provider_id, provider_local_date, route_id) DO UPDATE SET ...`,
 			fr: 'Taux d’arrêts non desservis = arrondi à 2 décimales de 100 × mises à jour marquées non desservies / toutes les mises à jour d’arrêt observées, par ligne sur un jour local. Le numérateur compte les mises à jour marquées non desservies (relation d’horaire 1 au niveau de l’arrêt); le dénominateur comprend toutes les mises à jour observées, y compris celles sans relation explicite (traitées comme prévues). Valeur absente lorsqu’aucune mise à jour n’a été observée ce jour-là.',
 			en: 'Skipped-stop rate = round(100 × skipped stop-time updates / all observed stop-time updates, 2), grouped by route over one provider-local day. The numerator counts stop-level skipped updates (schedule relationship 1); the denominator includes all observed stop-time updates, including omitted relationships treated as scheduled. Absent when the route had zero observed updates that day.',
 		},
-		sql: `-- gold/rollups.py UPSERT_ROUTE_SKIPPED_STOP_DAILY (essential aggregation):
-SELECT
-    f.provider_id,
-    :local_date,
-    f.route_id,
-    SUM(f.stop_time_update_count)::bigint,
-    SUM(f.skipped_stop_count)::bigint,
-    ROUND(
-        100.0 * SUM(f.skipped_stop_count) / NULLIF(SUM(f.stop_time_update_count), 0),
-        2
-    ),
-    :built_at_utc
-FROM gold.fact_trip_delay_snapshot AS f
-INNER JOIN gold.dim_provider AS dp ON dp.provider_id = f.provider_id
-WHERE f.provider_id = :provider_id
-  AND f.route_id IS NOT NULL
-  AND timezone(dp.timezone, f.captured_at_utc)::date = :local_date
-GROUP BY f.provider_id, f.route_id
-
--- gold/marts.py fact ETL, where the carried counts originate:
-count(*)::integer AS stop_time_update_count,
--- GTFS-RT StopTimeUpdate.ScheduleRelationship SKIPPED = 1 (stop-level,
--- distinct from the trip-level CANCELED = 3); NULL = SCHEDULED.
-count(*) FILTER (WHERE stc.schedule_relationship = 1)::integer
-    AS skipped_stop_count`,
+		...METRIC_SQL_SOURCES.skippedStop,
 		notReally: {
 			fr: 'Un usager pourrait lire ce chiffre comme «\u00a0X\u00a0% des véhicules de cette ligne ont sauté un arrêt aujourd’hui\u00a0». Ce n’est pas le cas. C’est la part des messages de prévision d’arrêt en direct portant un indicateur «\u00a0arrêt non desservi\u00a0», déclaré par le flux plutôt qu’un passage sans arrêt vérifié sur le terrain, et compté sur des messages de mise à jour (un arrêt achalandé en génère beaucoup), non sur des usagers, des trajets ou des montées.',
 			en: 'A reader might take this as “X% of this route’s vehicles skipped a stop today.” It is not that. It is the share of live stop-prediction messages carrying a skipped-stop indicator: a feed-declared notice rather than a verified pass-by, counted over update messages (busy stops generate many updates), not over riders, trips or boardings.',
@@ -589,34 +448,7 @@ count(*) FILTER (WHERE stc.schedule_relationship = 1)::integer
 			fr: 'Regroupement\u00a0: fournisseur, ligne et date de service GTFS. Pour chaque trajet, t est l’instant de sa première collecte dans D/D+1. Extrémités\u00a0: min(t) et max(t). L’écart en minutes entières est round((max(t) − min(t)) / 60\u00a0s). Le graphique utilise l’écart exact des instants UTC; ses graduations +h indiquent le temps écoulé. Les dates, heures et décalages UTC affichés sont locaux au fournisseur. Les retards signés sont convertis en minutes arrondies à une décimale.',
 			en: 'Group by provider, route and GTFS service date. For each trip, t is its earliest capture inside D/D+1. Endpoints are min(t) and max(t). Span in whole minutes is round((max(t) − min(t)) / 60 s). The chart uses the exact UTC elapsed interval; its +hour ticks show elapsed time. Displayed dates, clocks and UTC offsets use the provider timezone. Signed delays convert to minutes rounded to one decimal place.',
 		},
-		sql: `-- service_date = the just-completed GTFS service day = :local_date - 1; read a 2-day
--- INDEXED window {date_key(service_date), date_key(:local_date)} capture dates only; later reports are outside this window.
-WITH trip_starts AS (
-    SELECT f.provider_id, f.route_id, f.trip_id,
-           MIN(f.captured_at_utc) AS trip_start_utc,
-           (ARRAY_AGG(f.delay_seconds ORDER BY f.captured_at_utc ASC, f.entity_index ASC))[1]  AS first_obs_delay,
-           (ARRAY_AGG(f.delay_seconds ORDER BY f.captured_at_utc DESC, f.entity_index DESC))[1] AS last_obs_delay
-    FROM gold.fact_trip_delay_snapshot AS f
-    WHERE f.provider_id = :provider_id AND f.route_id IS NOT NULL AND f.trip_id IS NOT NULL
-      AND f.snapshot_date_key IN (
-          to_char((CAST(:local_date AS date) - 1), 'YYYYMMDD')::integer, :date_key)
-      AND f.start_date = (CAST(:local_date AS date) - 1)   -- bucket by GTFS service day, not capture day
-    GROUP BY f.provider_id, f.route_id, f.trip_id
-),
-ranked AS (
-    SELECT provider_id, route_id, trip_start_utc, first_obs_delay, last_obs_delay,
-           ROW_NUMBER() OVER (PARTITION BY provider_id, route_id ORDER BY trip_start_utc ASC, first_obs_delay ASC) AS rn_first,
-           ROW_NUMBER() OVER (PARTITION BY provider_id, route_id ORDER BY trip_start_utc DESC, first_obs_delay ASC) AS rn_last
-    FROM trip_starts
-)
-SELECT provider_id, (CAST(:local_date AS date) - 1), route_id,
-       MIN(trip_start_utc), MAX(trip_start_utc),
-       ROUND(EXTRACT(EPOCH FROM (MAX(trip_start_utc) - MIN(trip_start_utc))) / 60.0)::integer,
-       MAX(first_obs_delay) FILTER (WHERE rn_first = 1),   -- first trip: its first-obs delay
-       MAX(last_obs_delay)  FILTER (WHERE rn_last  = 1),   -- last trip: its latest captured-report delay
-       COUNT(*)::integer, :built_at_utc
-FROM ranked
-GROUP BY provider_id, route_id`,
+		...METRIC_SQL_SOURCES.serviceSpan,
 		notReally: {
 			fr: 'Ce n’est ni une plage horaire officielle, ni une mesure du temps passé en circulation, ni un plancher garanti des heures d’exploitation. Une absence de collectes n’établit pas une absence de service; des relevés tardifs peuvent décaler les extrémités. Les retards décrivent des prévisions reçues, pas des départs ou arrivées mesurés.',
 			en: 'This is neither an official timetable, a measure of time spent operating, nor a guaranteed lower bound on operating hours. Missing captures do not establish missing service; delayed reports can shift the endpoints. Delay readings describe received predictions, not measured departures or arrivals.',
@@ -656,34 +488,7 @@ GROUP BY provider_id, route_id`,
 			fr: 'Pour chaque niveau b\u00a0: part = nombre de relevés au niveau b / nombre total de relevés portant un code d’occupation de 0 à 5. Regroupement\u00a0: vide = 0, plusieurs places = 1, peu de places = 2, debout = 3 et 4, plein = 5; les codes 6, 7, 8 et les valeurs absentes sont écartés. Les cinq parts totalisent environ 1,0. Sans aucun relevé portant un niveau, la répartition entière reste absente plutôt que toute à zéro.',
 			en: 'For each level b: share = reports in level b / total reports carrying occupancy codes 0 through 5. Grouping: empty = 0, many seats = 1, few seats = 2, standing = 3 and 4, full = 5; codes 6, 7, 8 and missing values are excluded. The five shares sum to about 1.0. With zero level-bearing reports, the entire mix stays absent rather than all zeros.',
 		},
-		sql: `-- gold/rollups.py UPSERT_ROUTE_OCCUPANCY_BAND_DAILY (the defining daily reduction)
-INSERT INTO gold.route_occupancy_band_daily (
-    provider_id, provider_local_date, route_id,
-    observation_count, empty_count, many_seats_count,
-    few_seats_count, standing_count, full_count, built_at_utc
-)
-SELECT
-    f.provider_id,
-    :local_date,
-    COALESCE(f.route_id, '__unrouted__'),
-    COUNT(*) FILTER (WHERE f.occupancy_status IN (0, 1, 2, 3, 4, 5))::integer,  -- observation_count
-    COUNT(*) FILTER (WHERE f.occupancy_status = 0)::integer,        -- empty
-    COUNT(*) FILTER (WHERE f.occupancy_status = 1)::integer,        -- many_seats
-    COUNT(*) FILTER (WHERE f.occupancy_status = 2)::integer,        -- few_seats
-    COUNT(*) FILTER (WHERE f.occupancy_status IN (3, 4))::integer,  -- standing (CRUSHED folds in)
-    COUNT(*) FILTER (WHERE f.occupancy_status = 5)::integer,        -- full
-    :built_at_utc
-FROM gold.fact_vehicle_snapshot AS f
-INNER JOIN gold.dim_provider AS dp ON dp.provider_id = f.provider_id
-WHERE f.provider_id = :provider_id
-  AND timezone(dp.timezone, f.captured_at_utc)::date = :local_date
-GROUP BY f.provider_id, COALESCE(f.route_id, '__unrouted__')
-ON CONFLICT (provider_id, provider_local_date, route_id) DO UPDATE SET ... ;
-
--- shares + honest-None: historic.py _occupancy_mix_from_bands
-counts = {band: int(row[band] or 0) for band in _OCCUPANCY_BANDS}
-total = sum(counts.values())
-if not total: return None        # honest-None, never an all-zero mix`,
+		...METRIC_SQL_SOURCES.occupancy,
 		notReally: {
 			fr: 'Ce n’est ni le pourcentage de remplissage d’un véhicule ni la fraction des usagers debout. Une part «\u00a0debout = 0,32\u00a0» signifie que 32\u00a0% des relevés de véhicules portant un niveau indiquaient «\u00a0places debout seulement\u00a0»\u00a0: une répartition de catégories pondérée par observations, et non un facteur de charge, un décompte d’usagers ou une statistique par trajet. Les heures où les véhicules circulent à vide la nuit peuvent dominer la part «\u00a0vide\u00a0» même sur une ligne bondée à l’heure de pointe.',
 			en: 'It is neither how full a vehicle is in percent nor what fraction of riders were standing. A reading of standing = 0.32 means 32% of vehicle reports carrying an occupancy level were tagged standing room only: an observation-weighted category mix, not a load factor, headcount or per-rider statistic. Empty vehicle-hours at night can dominate the “empty” share even on a route that is packed at rush hour.',
@@ -726,32 +531,7 @@ if not total: return None        # honest-None, never an all-zero mix`,
 			fr: 'Ligne\u00a0: score brut = min(arrondi à 4 décimales de (retards graves × 10 + max(retard moyen, 0) / 60), 9\u00a0999,9999). La moyenne regroupe les sommes de retard et les comptes des histogrammes admissibles, en excluant les relevés hors de ±3\u00a0600\u00a0s, puis s’arrondit à 2 décimales. Arrêt\u00a0: le score brut est la somme des relevés de retard grave, sans terme de moyenne ni facteur ×10. Pour chaque entité, score publié = arrondi à 4 décimales de (score brut / maximum sur toutes ses cellules fournies); si le maximum vaut zéro, les scores fournis restent zéro. Les valeurs indisponibles restent absentes. Les arrondis déplacent les demis à l’écart de zéro.',
 			en: 'Line: raw score = min(round(severe count × 10 + max(mean delay seconds, 0) / 60, 4), 9,999.9999). The mean pools delay sums and eligible histogram counts, excluding readings outside ±3,600 s, then rounds to 2 decimals. Stop: raw score is the summed severe-delay reading count, with no mean term or ×10 factor. For each entity, published score = round(raw score / maximum across all supplied cells, 4); if the maximum is zero, supplied scores remain zero. Unavailable values stay absent. Rounding moves exact ties away from zero.',
 		},
-		sql: `-- ROUTE_HABIT_SPINE_SQL (gold/reader/projector.py), reconciled S14 2026-07-02: ONE reader-owned
--- formula (gold/reader/score.py REPEAT_PROBLEM_SCORE_EXPR) over gold.route_delay_spine. The old
--- gold.route_habit_score mart was DROPPED (migration 0076); the scalar 7x24 matrix runs this SQL
--- with an all-time window [1970-01-01 .. spine anchor], the by-grain matrices run the SAME SQL
--- with trailing day/week/month windows.
-SELECT
-    EXTRACT(ISODOW FROM provider_local_date)::integer AS day_of_week_iso,
-    hour_of_day_local,
-    SUM(delay_observation_count)::bigint AS known_obs,
-    LEAST(
-        ROUND(
-            SUM(severe_delay_count)::numeric * 10
-            + GREATEST(COALESCE(ROUND(
-                SUM(sum_delay_seconds)::numeric
-                / NULLIF(SUM((SELECT COALESCE(SUM(x), 0) FROM unnest(delay_histogram) AS x)), 0),
-                2), 0), 0) / 60,
-            4),
-        9999.9999) AS repeat_problem_score   -- overflow guard, not a real magnitude
-FROM gold.route_delay_spine
-WHERE provider_id = :provider_id AND route_id = :route_id
-  AND provider_local_date >= :win_start AND provider_local_date <= :win_end
-GROUP BY 1, 2
-
--- Per-route [0,1] normalization at publish time (_helpers.py _build_habits_matrix):
--- observed = [v for v in cells if v is not None]; route_max = max(observed) or 0.0
--- cell = None if v is None else (round_half_away(v / route_max, 4) if route_max > 0 else 0.0)`,
+		...METRIC_SQL_SOURCES.habits,
 		notReally: {
 			fr: 'Un score de 1 ne prédit pas le retard d’un futur trajet et ne désigne pas le pire arrêt ou la pire ligne du réseau. Un score de 0 ne prouve pas que ce créneau est toujours calme; il indique seulement que le score fourni est nul. Une case indisponible ne prouve pas l’absence de service.',
 			en: 'A score of 1 does not predict a future trip’s delay or identify the network’s worst stop or line. A score of 0 does not establish that a slot is consistently calm; it only means the supplied score is zero. An unavailable cell does not establish that no service ran.',
@@ -792,26 +572,7 @@ GROUP BY 1, 2
 			fr: 'Par ligne et par jour de la semaine (lundi à dimanche), sur tout l’historique conservé\u00a0: on cumule les relevés à retard connu, les relevés graves (retard > 300\u00a0s et |retard| ≤ 3\u00a0600\u00a0s) et les relevés compris dans les 21 classes de l’histogramme (hors valeurs extrêmes). Le retard moyen en minutes divise la somme des retards par le nombre de relevés dans la plage admissible (moyenne groupée, non une moyenne de moyennes quotidiennes), arrondi à une décimale avec les demis s’éloignant de zéro. La part de retards graves divise les relevés graves par tous les relevés à retard connu, arrondie à une décimale; valeur absente lorsqu’il n’y a aucun relevé à retard connu.',
 			en: 'Per route and local weekday (Monday to Sunday), over the full retained history: we pool readings with a known delay, severe readings (delay > 300 s and |delay| ≤ 3,600 s), and readings inside the 21 histogram bins (excluding extreme values). Average delay in minutes divides the pooled delay sum by the in-range reading count (a pooled mean, not a mean of daily means), rounded to one decimal place with ties away from zero. Severe-delay share divides severe readings by all known-delay readings, rounded to one decimal place; absent when there are no known-delay readings.',
 		},
-		sql: `-- route.spine.dow (gold/reader/projector.py PROJECT_TEMPLATE, dims = ISO weekday),
--- reconciled S14 2026-07-02: read at build time from gold.route_delay_spine over the
--- WHOLE accrual (NO window clause -> 730-day retention), replacing the dropped
--- gold.route_delay_day_of_week fold over gold.route_delay_hourly (migration 0064). The
--- count/share SUMs are byte-identical to the fold; avg_delay_min is the allowed pooled
--- rebaseline. avg_delay_min / severe_pct / observation_count are then derived in Python
--- from these SUMs (hist_and_avg + _severe_pct); the 21 delay_histogram bin SUMs are the
--- in-clamp (ghost-excluded) denominator, condensed here to unnest() for readability.
-SELECT
-    EXTRACT(ISODOW FROM provider_local_date)::integer AS day_of_week_iso,
-    SUM(observation_count)::bigint         AS obs,
-    SUM(delay_observation_count)::bigint   AS known_obs,       -- severe_pct denominator
-    SUM(severe_delay_count)::bigint        AS severe,
-    SUM(sum_delay_seconds)::bigint         AS sum_delay_sec,   -- pooled-avg numerator
-    SUM((SELECT COALESCE(SUM(x), 0)
-         FROM unnest(delay_histogram) AS x))::bigint AS in_clamp  -- 21-bin SUM = pooled-avg denominator
-FROM gold.route_delay_spine
-WHERE provider_id = :provider_id AND route_id = :route_id
-GROUP BY 1
-ORDER BY 1;`,
+		...METRIC_SQL_SOURCES.seasonality,
 		notReally: {
 			fr: 'Ce n’est ni une preuve qu’une ligne est toujours pire le vendredi ni une note certifiée par jour. C’est un retard moyen groupé et une part de retards graves par jour de semaine local sur tout l’historique conservé, tirés des prévisions, avec des échantillons inégaux d’un jour à l’autre. Une part élevée un jour donné peut reposer sur peu de relevés; elle se lit avec le nombre d’observations et le retard moyen ne remplace pas une médiane.',
 			en: 'Not a statement that a route is always worse on Fridays or a certified day-of-week score. It is a pooled average delay and severe-late share per local weekday over the full retained history, from predicted deviations, with uneven samples across days. A high severe share on one weekday can rest on few readings; read it alongside the observation count, and do not treat the average as a median.',

@@ -1,11 +1,13 @@
 import sqlite3
 from collections import Counter
 from contextlib import closing
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
 
+from transit_ops.live.models import LiveStopUpdate, LiveTripUpdate, LiveVehiclePosition
 from transit_ops.live.silent_trips import TripSpan
 from transit_ops.live.trip_delays import reconcile_delays
 from transit_ops.live.trip_schedule import DaySchedule
@@ -17,40 +19,40 @@ EXPECTED = int(datetime(2026, 11, 25, 6, 15, tzinfo=UTC).timestamp())
 
 
 def position(trip="T", sequence=3, stop="stop", *, day="20261124"):
-    return {
-        "trip_id": trip,
-        "stop_sequence": sequence,
-        "stop_id": stop,
-        "start_date": day,
-        "start_time": "25:10:00",
-        "direction_id": 0,
-    }
+    return LiveVehiclePosition(
+        trip_id=trip,
+        stop_sequence=sequence,
+        stop_id=stop,
+        start_date=day,
+        start_time="25:10:00",
+        direction_id=0,
+    )
 
 
 def call(*, arrival=None, departure=None, status=0, stop="stop", sequence=3, delay=None):
-    return {
-        "sequence": sequence,
-        "stop_id": stop,
-        "relationship": status,
-        "arrival": arrival,
-        "departure": departure,
-        "arrival_delay": delay,
-        "departure_delay": None,
-    }
+    return LiveStopUpdate(
+        sequence=sequence,
+        stop_id=stop,
+        relationship=status,
+        arrival=arrival,
+        departure=departure,
+        arrival_delay=delay,
+        departure_delay=None,
+    )
 
 
 def report(*stops, trip="T", status=0, age=0, delay=None, day="20261124"):
-    return {
-        "trip_id": trip,
-        "route_id": "A",
-        "direction_id": 0,
-        "start_date": day,
-        "start_time": None,
-        "relationship": status,
-        "observed_at": int(NOW.timestamp()) - age,
-        "delay": delay,
-        "stops": list(stops),
-    }
+    return LiveTripUpdate(
+        trip_id=trip,
+        route_id="A",
+        direction_id=0,
+        start_date=day,
+        start_time=None,
+        relationship=status,
+        published_at=None if age == 0 else int(NOW.timestamp()) - age,
+        delay=delay,
+        stops=tuple(stops),
+    )
 
 
 def schedule(tmp_path, day=DAY, first=90600, stop_time=90900):
@@ -147,7 +149,7 @@ def test_vehicle_uses_first_usable_call_at_or_after_reported_stop(
     vehicles, _ = reconcile_delays(
         [vehicle], [report(*stops)], schedule(tmp_path), ZONE, NOW, update_window=90
     )
-    assert vehicles[0]["delay"] == expected
+    assert vehicles[0].delay == expected
 
 
 def test_coverage_counts_identified_vehicles_and_why_delays_are_missing(tmp_path):
@@ -172,12 +174,12 @@ def test_coverage_counts_identified_vehicles_and_why_delays_are_missing(tmp_path
 
 
 def test_dated_trip_matches_when_both_feeds_disagree_with_scheduled_direction(tmp_path):
-    vehicle = {**position(), "direction_id": 1}
-    update = {**report(call(arrival=EXPECTED + 15)), "direction_id": 1}
+    vehicle = replace(position(), direction_id=1)
+    update = replace(report(call(arrival=EXPECTED + 15)), direction_id=1)
     positions, trips = reconcile_delays(
         [vehicle], [update], schedule(tmp_path), ZONE, NOW, update_window=90
     )
-    assert positions[0]["delay"] == trips[0]["stops"][0]["arrival_delay"] == 15
+    assert positions[0].delay == trips[0].stops[0].arrival_delay == 15
 
 
 def test_unchanged_prediction_in_fresh_feed_remains_usable(tmp_path):
@@ -189,7 +191,7 @@ def test_unchanged_prediction_in_fresh_feed_remains_usable(tmp_path):
         NOW,
         update_window=90,
     )
-    assert positions[0]["delay"] == trips[0]["stops"][0]["arrival_delay"] == 20
+    assert positions[0].delay == trips[0].stops[0].arrival_delay == 20
 
 
 @pytest.mark.parametrize(
@@ -212,10 +214,10 @@ def test_expired_reported_call_cannot_supply_a_delay(tmp_path, following, expect
         update_window=90,
         coverage=coverage,
     )
-    assert positions[0]["delay"] == expected
-    assert trips[0]["stops"][0]["arrival"] == old["arrival"]
-    assert trips[0]["stops"][0]["arrival_delay"] is None
-    assert trips[0]["stops"][0]["scheduled_arrival"] == EXPECTED
+    assert positions[0].delay == expected
+    assert trips[0].stops[0].arrival == old.arrival
+    assert trips[0].stops[0].arrival_delay is None
+    assert trips[0].stops[0].scheduled_arrival == EXPECTED
     assert coverage == {reason: 1}
 
 
@@ -228,7 +230,7 @@ def test_call_at_tolerance_uses_latest_arrival_or_departure(tmp_path):
     positions, trips = reconcile_delays(
         [position()], [report(stop)], schedule(tmp_path), ZONE, NOW, update_window=90
     )
-    assert positions[0]["delay"] == trips[0]["stops"][0]["arrival_delay"] == 12
+    assert positions[0].delay == trips[0].stops[0].arrival_delay == 12
 
 
 def test_stale_trip_feed_clears_vehicle_and_stop_delay(tmp_path):
@@ -240,20 +242,20 @@ def test_stale_trip_feed_clears_vehicle_and_stop_delay(tmp_path):
         NOW,
         update_window=0,
     )
-    assert positions[0]["delay"] is None
-    assert trips[0]["delay"] is None
-    assert trips[0]["stops"][0]["arrival_delay"] is None
-    assert trips[0]["stops"][0]["scheduled_arrival"] == EXPECTED
-    assert trips[0]["trip_headsign"] == "Terminus Est"
+    assert positions[0].delay is None
+    assert trips[0].delay is None
+    assert trips[0].stops[0].arrival_delay is None
+    assert trips[0].stops[0].scheduled_arrival == EXPECTED
+    assert trips[0].trip_headsign == "Terminus Est"
     # The trip's first timetabled departure and stop, for feeds with no start time.
-    assert trips[0]["scheduled_start"] == EXPECTED - 300
-    assert trips[0]["scheduled_origin"] == "previous"
+    assert trips[0].scheduled_start == EXPECTED - 300
+    assert trips[0].scheduled_origin == "previous"
 
 
 def test_unmatched_trip_has_no_timetable_start(tmp_path):
     update = report(call(arrival=EXPECTED), trip="unknown")
     _, [trip] = reconcile_delays(None, [update], schedule(tmp_path), ZONE, NOW, update_window=90)
-    assert (trip["scheduled_start"], trip["scheduled_origin"]) == (None, None)
+    assert (trip.scheduled_start, trip.scheduled_origin) == (None, None)
 
 
 @pytest.mark.parametrize("difference", [-61, -60, 0, 300, 301])
@@ -266,8 +268,8 @@ def test_midnight_matches_absolute_arrival_and_retains_second_boundaries(tmp_pat
         NOW,
         update_window=90,
     )
-    assert positions[0]["delay"] == difference
-    assert trips[0]["stops"][0]["arrival_delay"] == difference
+    assert positions[0].delay == difference
+    assert trips[0].stops[0].arrival_delay == difference
 
 
 def test_departure_is_used_without_arrival_or_position_stop_identity(tmp_path):
@@ -279,9 +281,9 @@ def test_departure_is_used_without_arrival_or_position_stop_identity(tmp_path):
         NOW,
         update_window=90,
     )
-    assert positions[0]["delay"] == -8
-    assert trips[0]["stops"][0]["stop_id"] == "stop"
-    assert trips[0]["stops"][0]["departure_delay"] == -8
+    assert positions[0].delay == -8
+    assert trips[0].stops[0].stop_id == "stop"
+    assert trips[0].stops[0].departure_delay == -8
 
 
 def test_feed_delays_take_precedence(tmp_path):
@@ -293,8 +295,8 @@ def test_feed_delays_take_precedence(tmp_path):
         NOW,
         update_window=90,
     )
-    assert positions[0]["delay"] == 0
-    assert trips[0]["delay"] == 15
+    assert positions[0].delay == 0
+    assert trips[0].delay == 15
 
 
 @pytest.mark.parametrize(
@@ -317,8 +319,8 @@ def test_does_not_label_unmatched_ambiguous_or_stale_predictions(tmp_path, updat
         NOW,
         update_window=90,
     )
-    assert positions[0]["delay"] is None
-    assert all(trip["stops"][0]["arrival_delay"] is None for trip in trips)
+    assert positions[0].delay is None
+    assert all(trip.stops[0].arrival_delay is None for trip in trips)
 
 
 @pytest.mark.parametrize(
@@ -331,11 +333,11 @@ def test_does_not_label_unmatched_ambiguous_or_stale_predictions(tmp_path, updat
 )
 def test_elapsed_schedule_handles_clock_changes(tmp_path, day, utc_arrival, scheduled):
     instant = utc_arrival - timedelta(seconds=50)
-    vehicle = {**position(day=day.strftime("%Y%m%d")), "start_time": None}
-    update = {
-        **report(call(arrival=int(utc_arrival.timestamp()) + 42), day=day.strftime("%Y%m%d")),
-        "observed_at": int(instant.timestamp()),
-    }
+    vehicle = replace(position(day=day.strftime("%Y%m%d")), start_time=None)
+    update = replace(
+        report(call(arrival=int(utc_arrival.timestamp()) + 42), day=day.strftime("%Y%m%d")),
+        published_at=int(instant.timestamp()),
+    )
     positions, trips = reconcile_delays(
         [vehicle],
         [update],
@@ -344,16 +346,16 @@ def test_elapsed_schedule_handles_clock_changes(tmp_path, day, utc_arrival, sche
         instant,
         update_window=90,
     )
-    assert positions[0]["delay"] == 42
-    assert trips[0]["stops"][0]["scheduled_arrival"] == int(utc_arrival.timestamp())
-    assert trips[0]["stops"][0]["scheduled_departure"] == int(utc_arrival.timestamp()) + 30
+    assert positions[0].delay == 42
+    assert trips[0].stops[0].scheduled_arrival == int(utc_arrival.timestamp())
+    assert trips[0].stops[0].scheduled_departure == int(utc_arrival.timestamp()) + 30
 
 
 @pytest.mark.parametrize("hint", ["20261124", "20261125"])
 def test_midnight_position_and_update_use_running_service_day(tmp_path, hint):
     now = datetime(2026, 11, 25, 5, 30, tzinfo=UTC)
     predicted = int(datetime(2026, 11, 25, 5, 35, tzinfo=UTC).timestamp()) + 45
-    vehicle = {**position(day=hint), "start_time": "24:10:00", "observed_at": now.isoformat()}
+    vehicle = replace(position(day=hint), start_time="24:10:00", observed_at=now.isoformat())
     update = report(call(arrival=predicted), day=hint)
     positions, trips = reconcile_delays(
         [vehicle],
@@ -363,8 +365,8 @@ def test_midnight_position_and_update_use_running_service_day(tmp_path, hint):
         now,
         update_window=90,
     )
-    assert positions[0]["delay"] == trips[0]["stops"][0]["arrival_delay"] == 45
-    assert trips[0]["stops"][0]["scheduled_arrival"] == predicted - 45
+    assert positions[0].delay == trips[0].stops[0].arrival_delay == 45
+    assert trips[0].stops[0].scheduled_arrival == predicted - 45
 
 
 @pytest.mark.parametrize(
@@ -379,7 +381,7 @@ def test_calendar_date_hint_does_not_lose_overnight_trip_on_clock_change(
 ):
     now = datetime.fromisoformat(now_utc)
     predicted = int(datetime.fromisoformat(scheduled_utc).timestamp()) + 25
-    vehicle = {**position(day=hint), "start_time": "25:50:00", "observed_at": now_utc}
+    vehicle = replace(position(day=hint), start_time="25:50:00", observed_at=now_utc)
     positions, updates = reconcile_delays(
         [vehicle],
         [report(call(arrival=predicted), day=hint)],
@@ -388,7 +390,7 @@ def test_calendar_date_hint_does_not_lose_overnight_trip_on_clock_change(
         now,
         update_window=90,
     )
-    assert positions[0]["delay"] == updates[0]["delay"] == 25
+    assert positions[0].delay == updates[0].delay == 25
 
 
 @pytest.mark.parametrize(
@@ -407,7 +409,7 @@ def test_midnight_advance_notice_uses_scheduled_service_day(
     _, trips = reconcile_delays(
         None, [update], schedule(tmp_path, day, first, stop_time), ZONE, now, update_window=90
     )
-    assert trips[0]["stops"][0]["arrival_delay"] == 75
+    assert trips[0].stops[0].arrival_delay == 75
 
 
 @pytest.mark.parametrize(
@@ -423,10 +425,8 @@ def test_delays_beyond_cleaner_sanity_bound_are_never_published(tmp_path, arriva
         NOW,
         update_window=90,
     )
-    assert (
-        positions[0]["delay"] is trips[0]["delay"] is trips[0]["stops"][0]["arrival_delay"] is None
-    )
-    assert trips[0]["stops"][0]["scheduled_arrival"] == EXPECTED
+    assert positions[0].delay is trips[0].delay is trips[0].stops[0].arrival_delay is None
+    assert trips[0].stops[0].scheduled_arrival == EXPECTED
 
 
 def test_timetable_times_follow_the_matched_stop_even_without_delay(tmp_path):
@@ -441,8 +441,8 @@ def test_timetable_times_follow_the_matched_stop_even_without_delay(tmp_path):
     )
     _, trips = reconcile_delays(None, [update], schedule(tmp_path), ZONE, NOW, update_window=90)
     assert [
-        (stop["stop_id"], stop["scheduled_arrival"], stop["scheduled_departure"])
-        for stop in trips[0]["stops"]
+        (stop.stop_id, stop.scheduled_arrival, stop.scheduled_departure)
+        for stop in trips[0].stops
     ] == [
         ("loop", EXPECTED + 420, EXPECTED + 440),
         ("loop", EXPECTED + 540, EXPECTED + 560),
@@ -452,7 +452,7 @@ def test_timetable_times_follow_the_matched_stop_even_without_delay(tmp_path):
         ("next", EXPECTED + 120, EXPECTED + 150),
         ("terminus", EXPECTED + 300, None),
     ]
-    assert all(stop["arrival_delay"] is None for stop in trips[0]["stops"])
+    assert all(stop.arrival_delay is None for stop in trips[0].stops)
 
 
 @pytest.mark.parametrize(
@@ -469,23 +469,50 @@ def test_timetable_times_follow_the_matched_stop_even_without_delay(tmp_path):
 def test_only_unique_dated_timetable_matches_supply_metadata(tmp_path, updates, headsign, planned):
     _, trips = reconcile_delays(None, updates, schedule(tmp_path), ZONE, NOW, update_window=90)
     for trip in trips:
-        assert (trip["trip_headsign"], trip["delay"]) == (headsign, None)
-        assert trip["stops"][0]["scheduled_arrival"] == planned
+        assert (trip.trip_headsign, trip.delay) == (headsign, None)
+        assert trip.stops[0].scheduled_arrival == planned
 
 
 @pytest.mark.parametrize(
-    "descriptor",
+    "changes",
     [{"direction_id": 1}, {"start_time": "25:10:00", "direction_id": None}],
     ids=["direction-without-start-time", "start-time-without-direction"],
 )
-def test_timetable_matches_feed_descriptor_shapes(tmp_path, descriptor):
-    update = {
-        **report(call(arrival=EXPECTED + 15), delay=15),
-        **descriptor,
-    }
+def test_timetable_matches_feed_descriptor_shapes(tmp_path, changes):
+    update = replace(report(call(arrival=EXPECTED + 15), delay=15), **changes)
     _, trips = reconcile_delays(None, [update], schedule(tmp_path), ZONE, NOW, update_window=90)
     [trip] = trips
-    [stop] = trip["stops"]
-    assert trip["trip_headsign"] == "Terminus Est"
-    assert stop["scheduled_arrival"] == EXPECTED
-    assert stop["arrival"] - stop["scheduled_arrival"] == stop["arrival_delay"] == 15
+    [stop] = trip.stops
+    assert trip.trip_headsign == "Terminus Est"
+    assert stop.scheduled_arrival == EXPECTED
+    assert stop.arrival - stop.scheduled_arrival == stop.arrival_delay == 15
+
+
+def test_day_schedule_stops_batches_large_trip_sets_and_reuses_connection(tmp_path):
+    path = tmp_path / "batched.sqlite"
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute(
+            "CREATE TABLE stops (trip TEXT, seq INTEGER, stop TEXT,"
+            " arrival INTEGER, departure INTEGER, PRIMARY KEY (trip, seq)) WITHOUT ROWID"
+        )
+        conn.executemany(
+            "INSERT INTO stops VALUES (?, ?, ?, ?, ?)",
+            [
+                (f"T{i:04}", seq, f"S{seq}", 1000 + seq * 60, 1010 + seq * 60)
+                for i in range(620)
+                for seq in (1, 2)
+            ],
+        )
+    day = DaySchedule(path, {})
+    try:
+        ids = {f"T{i:04}" for i in range(620)} | {"absent"}
+        first = day.stops(ids)
+        conn_first = day._conn
+        second = day.stops({"T0000", "T0619"})
+        assert day._conn is conn_first
+        assert len(first) == 621
+        assert first["absent"] == []
+        assert [row[0] for row in first["T0619"]] == [1, 2]
+        assert second["T0000"] == first["T0000"]
+    finally:
+        day.close()

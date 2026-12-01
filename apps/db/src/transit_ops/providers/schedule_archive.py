@@ -1,4 +1,4 @@
-"""ScheduleContext over one caller-identified GTFS archive, without storage reads."""
+"""Dated GTFS schedule reader over one caller-identified archive, without storage reads."""
 
 import csv
 import zlib
@@ -15,14 +15,13 @@ from typing import Any
 from zipfile import BadZipFile, ZipFile
 from zoneinfo import ZoneInfo
 
-from transit_ops.gtfs.static_rows import (
+from transit_ops.gtfs.static_gtfs import (
     FREQUENCIES_MEMBER,
     RowRejection,
     iter_member_rows,
     required_members,
 )
 from transit_ops.gtfs.types import parse_gtfs_service_time
-from transit_ops.lake.gtfs_names import GTFS_FILES
 from transit_ops.providers.corridor_paths import (
     Coordinate,
     CorridorPath,
@@ -36,20 +35,31 @@ from transit_ops.providers.schedule import (
     ScheduledStopTime,
     ScheduledTrip,
     ScheduleMembersUnknown,
-    context_id,
     service_day_start,
 )
+
+_SCHEDULE_MEMBERS: Mapping[str, str] = {
+    "routes": "routes.txt",
+    "trips": "trips.txt",
+    "stops": "stops.txt",
+    "stop_times": "stop_times.txt",
+    "calendar": "calendar.txt",
+    "calendar_dates": "calendar_dates.txt",
+    "frequencies": FREQUENCIES_MEMBER,
+}
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
 @dataclass(frozen=True, init=False)
 class ArchiveScheduleContext:
-    context_id: str
     timezone: ZoneInfo
+    edition_sha256: str
     days: Mapping[date, ScheduleDay]
-    unavailable: Mapping[date, str]
     _trips: Mapping[str, ScheduledTrip]
     _times: Mapping[str, tuple[ScheduledStopTime, ...]]
     _stops: Mapping[str, ScheduledStop]
+    _calendar: tuple[dict[str, Any], ...]
+    _calendar_dates: tuple[dict[str, Any], ...]
     route_types: Mapping[str, int]
     search_routes: tuple[dict[str, Any], ...]
     search_stops: tuple[dict[str, Any], ...]
@@ -69,82 +79,88 @@ class ArchiveScheduleContext:
         timezone: ZoneInfo,
     ) -> None:
         dates = frozenset(service_dates)
-        identity = context_id(
-            provider_id=provider_id,
-            dataset_version_id=dataset_version_id,
-            edition_sha256=edition_sha256,
-            service_dates=dates,
-            timezone=timezone,
-        )
-        rows, times, trips_columns, stops_columns = _read_archive(
-            provider_id, dataset_version_id, edition_sha256, archive_bytes
-        )
-        trips = _trips(
-            rows,
-            times,
-            dataset_version_id,
-            wheelchair_accessible_present="wheelchair_accessible" in trips_columns,
-        )
-        boarding = {
-            r["stop_id"]: _declared_value(
-                r["wheelchair_boarding"], present="wheelchair_boarding" in stops_columns
+        if archive_bytes is None:
+            raise ScheduleMembersUnknown("schedule_members_unknown")
+        try:
+            archive = ZipFile(BytesIO(archive_bytes))
+            names = [
+                PurePosixPath(n).name.lower() for n in archive.namelist() if not n.endswith("/")
+            ]
+        except (BadZipFile, OSError, ValueError) as exc:
+            raise ScheduleMembersUnknown("schedule_members_unknown") from exc
+        with archive:
+            if sha256(archive_bytes).hexdigest() != edition_sha256:
+                raise InvalidScheduleEdition(dataset_version_id, "checksum_mismatch")
+            rows, times, trips_columns, stops_columns = _read_members(
+                archive, names, provider_id, dataset_version_id
             )
-            for r in rows["stops"]
-        }
-        parents = {r["stop_id"]: r["parent_station"] for r in rows["stops"]}
-        resolved_boarding = _inherit_wheelchair_boarding(boarding, parents)
-        stops = {
-            r["stop_id"]: ScheduledStop(
-                r["stop_id"],
-                r["stop_lat"],
-                r["stop_lon"],
-                resolved_boarding[r["stop_id"]],
-                r["parent_station"],
+            trips = _trips(
+                rows,
+                times,
+                dataset_version_id,
+                wheelchair_accessible_present="wheelchair_accessible" in trips_columns,
             )
-            for r in rows["stops"]
-        }
-        if len(stops) != len(rows["stops"]):
-            raise InvalidScheduleEdition(dataset_version_id, "duplicate_stop_ids")
-        days = _days(rows, trips, dates, edition_sha256)
-        branches: dict[tuple[str, int, str], Counter[tuple[str, ...]]] = defaultdict(Counter)
-        shapes_by_branch: dict[tuple[str, int, str, tuple[str, ...]], Counter[str]] = defaultdict(
-            Counter
-        )
-        for row in rows["trips"]:
-            trip_id = row["trip_id"]
-            if trip_id in trips:
-                direction = row["direction_id"] or 0
-                headsign = row["trip_headsign"] or ""
-                pattern = tuple(time.stop_id for time in times[trip_id])
-                branches[row["route_id"], direction, headsign][pattern] += 1
-                if shape_id := trips[trip_id].shape_id:
-                    shapes_by_branch[row["route_id"], direction, headsign, pattern][shape_id] += 1
-        directions: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        branches_with_shape = []
-        for (route, direction, headsign), patterns in sorted(branches.items()):
-            pattern, _ = min(patterns.items(), key=lambda item: (-item[1], item[0]))
-            branch = {
-                "dir": direction,
-                "headsign": headsign,
-                "stops": [{"id": stop, "seq": index} for index, stop in enumerate(pattern, 1)],
+            boarding = {
+                r["stop_id"]: _declared_value(
+                    r["wheelchair_boarding"], present="wheelchair_boarding" in stops_columns
+                )
+                for r in rows["stops"]
             }
-            directions[route].append(branch)
-            candidates = shapes_by_branch[route, direction, headsign, pattern]
-            if candidates:
-                shape = min(candidates, key=lambda name: (-candidates[name], name))
-                branches_with_shape.append((route, branch, shape))
-        assert archive_bytes is not None
-        ranked_patterns = sorted(
-            (-count, route, direction, pattern, shape)
-            for (route, direction, _, pattern), candidates in shapes_by_branch.items()
-            for shape, count in candidates.items()
-        )
-        shapes = _shape_coordinates(
-            archive_bytes,
-            provider_id,
-            dataset_version_id,
-            {shape for _, _, _, _, shape in ranked_patterns},
-        )
+            parents = {r["stop_id"]: r["parent_station"] for r in rows["stops"]}
+            resolved_boarding = _inherit_wheelchair_boarding(boarding, parents)
+            stops = {
+                r["stop_id"]: ScheduledStop(
+                    r["stop_id"],
+                    r["stop_lat"],
+                    r["stop_lon"],
+                    resolved_boarding[r["stop_id"]],
+                    r["parent_station"],
+                )
+                for r in rows["stops"]
+            }
+            if len(stops) != len(rows["stops"]):
+                raise InvalidScheduleEdition(dataset_version_id, "duplicate_stop_ids")
+            branches: dict[tuple[str, int, str], Counter[tuple[str, ...]]] = defaultdict(Counter)
+            shapes_by_branch: dict[
+                tuple[str, int, str, tuple[str, ...]], Counter[str]
+            ] = defaultdict(Counter)
+            for row in rows["trips"]:
+                trip_id = row["trip_id"]
+                if trip_id in trips:
+                    direction = row["direction_id"] or 0
+                    headsign = row["trip_headsign"] or ""
+                    pattern = tuple(time.stop_id for time in times[trip_id])
+                    branches[row["route_id"], direction, headsign][pattern] += 1
+                    if shape_id := trips[trip_id].shape_id:
+                        shapes_by_branch[row["route_id"], direction, headsign, pattern][
+                            shape_id
+                        ] += 1
+            directions: dict[str, list[dict[str, Any]]] = defaultdict(list)
+            branches_with_shape = []
+            for (route, direction, headsign), patterns in sorted(branches.items()):
+                pattern, _ = min(patterns.items(), key=lambda item: (-item[1], item[0]))
+                branch = {
+                    "dir": direction,
+                    "headsign": headsign,
+                    "stops": [{"id": stop, "seq": index} for index, stop in enumerate(pattern, 1)],
+                }
+                directions[route].append(branch)
+                candidates = shapes_by_branch[route, direction, headsign, pattern]
+                if candidates:
+                    shape = min(candidates, key=lambda name: (-candidates[name], name))
+                    branches_with_shape.append((route, branch, shape))
+            ranked_patterns = sorted(
+                (-count, route, direction, pattern, shape)
+                for (route, direction, _, pattern), candidates in shapes_by_branch.items()
+                for shape, count in candidates.items()
+            )
+            selected_shapes = {shape for _, _, _, _, shape in ranked_patterns}
+            shapes = _read_shapes_and_verify_remaining(
+                archive, provider_id, dataset_version_id, selected_shapes
+            )
+        calendar = tuple(rows["calendar"])
+        calendar_dates = tuple(rows["calendar_dates"])
+        days = _days(calendar, calendar_dates, trips, dates, edition_sha256)
         route_shapes: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for route, branch, shape_id in branches_with_shape:
             if len(coords := shapes.get(shape_id, [])) > 1:
@@ -160,19 +176,19 @@ class ArchiveScheduleContext:
             self, "_corridor_patterns", tuple(entry[1:] for entry in ranked_patterns)
         )
         object.__setattr__(self, "_shape_paths", MappingProxyType(shapes))
-        object.__setattr__(self, "context_id", identity)
         object.__setattr__(self, "timezone", timezone)
+        object.__setattr__(self, "edition_sha256", edition_sha256)
         object.__setattr__(self, "days", MappingProxyType(days))
-        object.__setattr__(self, "unavailable", MappingProxyType({}))
         object.__setattr__(self, "_trips", MappingProxyType(trips))
         object.__setattr__(self, "_times", MappingProxyType(times))
         object.__setattr__(self, "_stops", MappingProxyType(stops))
+        object.__setattr__(self, "_calendar", calendar)
+        object.__setattr__(self, "_calendar_dates", calendar_dates)
         object.__setattr__(
             self,
             "route_types",
             MappingProxyType({r["route_id"]: r["route_type"] for r in rows["routes"]}),
         )
-
         object.__setattr__(
             self,
             "search_routes",
@@ -210,6 +226,37 @@ class ArchiveScheduleContext:
                 and row["location_type"] in (0, None)
             ),
         )
+
+    def for_dates(self, service_dates: Collection[date]) -> "ArchiveScheduleContext":
+        """Return a view of this parsed edition scoped to ``service_dates`` without re-reading."""
+        requested = frozenset(service_dates)
+        if requested == frozenset(self.days):
+            return self
+        copy = object.__new__(type(self))
+        for name in (
+            "timezone",
+            "edition_sha256",
+            "_trips",
+            "_times",
+            "_stops",
+            "_calendar",
+            "_calendar_dates",
+            "route_types",
+            "search_routes",
+            "search_stops",
+            "route_directions",
+            "route_shapes",
+            "_corridor_patterns",
+            "_shape_paths",
+        ):
+            object.__setattr__(copy, name, getattr(self, name))
+        if "corridor_paths" in self.__dict__:
+            object.__setattr__(copy, "corridor_paths", self.__dict__["corridor_paths"])
+        days = _days(
+            self._calendar, self._calendar_dates, self._trips, requested, self.edition_sha256
+        )
+        object.__setattr__(copy, "days", MappingProxyType(days))
+        return copy
 
     @cached_property
     def corridor_paths(self) -> tuple[CorridorPath, ...]:
@@ -261,8 +308,8 @@ def _seconds(value: str | None) -> int | None:
     )
 
 
-def _shape_coordinates(
-    data: bytes,
+def shape_coordinates(
+    archive: ZipFile,
     provider: str,
     edition: int,
     selected: set[str],
@@ -270,19 +317,21 @@ def _shape_coordinates(
     if not selected:
         return {}
     points: dict[str, dict[int, tuple[float, float]]] = defaultdict(dict)
-    with ZipFile(BytesIO(data)) as archive:
-        for row in iter_member_rows(
-            archive,
-            "shapes.txt",
-            provider_id=provider,
-            dataset_version_id=edition,
-        ):
-            if isinstance(row, RowRejection) or row["shape_id"] not in selected:
-                continue
-            points[row["shape_id"]][row["shape_pt_sequence"]] = (
-                round(row["shape_pt_lon"], 5),
-                round(row["shape_pt_lat"], 5),
-            )
+    for row in iter_member_rows(
+        archive,
+        "shapes.txt",
+        provider_id=provider,
+        dataset_version_id=edition,
+    ):
+        if isinstance(row, RowRejection) or row["shape_id"] not in selected:
+            continue
+        lon, lat = row["shape_pt_lon"], row["shape_pt_lat"]
+        if not isinstance(lon, float) or not isinstance(lat, float):
+            continue
+        seq = row["shape_pt_sequence"]
+        if not isinstance(seq, int):
+            continue
+        points[str(row["shape_id"])][seq] = (round(lon, 5), round(lat, 5))
     return {shape: [rows[key] for key in sorted(rows)] for shape, rows in points.items()}
 
 
@@ -301,10 +350,7 @@ def _member_columns(archive: ZipFile, member_name: str) -> set[str]:
 
 
 def _declared_value(raw: int | None, *, present: bool) -> int | None:
-    """GTFS 0/1/2 for a present column, None when the edition omits the column.
-
-    Empty and any value other than 1 or 2 mean no information (0).
-    """
+    """GTFS 0/1/2 for a present column, None when the edition omits the column."""
     if not present:
         return None
     return raw if raw in (1, 2) else 0
@@ -375,115 +421,124 @@ def _trips(
 
 
 def _days(
-    rows: dict[str, list[dict[str, Any]]],
-    trips: dict[str, ScheduledTrip],
+    calendar: Collection[Mapping[str, Any]],
+    calendar_dates: Collection[Mapping[str, Any]],
+    trips: Mapping[str, ScheduledTrip],
     dates: frozenset[date],
     checksum: str,
 ) -> dict[date, ScheduleDay]:
     days = {}
-    weekdays = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
     for day in dates:
         active = {
             r["service_id"]
-            for r in rows["calendar"]
-            if r["start_date"] <= day <= r["end_date"] and r[weekdays[day.weekday()]]
+            for r in calendar
+            if r["start_date"] <= day <= r["end_date"] and r[_WEEKDAYS[day.weekday()]]
         }
-        exceptions = [r for r in rows["calendar_dates"] if r["service_date"] == day]
+        exceptions = [r for r in calendar_dates if r["service_date"] == day]
         active -= {r["service_id"] for r in exceptions if r["exception_type"] == 2}
         active |= {r["service_id"] for r in exceptions if r["exception_type"] == 1}
         selected = [t for t in trips.values() if t.service_id in active]
         trip_ids = frozenset(t.trip_id for t in selected)
         route_ids = frozenset(t.route_id for t in selected)
-        days[day] = ScheduleDay(day, checksum, None, trip_ids, route_ids)
+        days[day] = ScheduleDay(day, checksum, trip_ids, route_ids)
     return days
 
 
-def _read_archive(
-    provider: str, edition: int, checksum: str, data: bytes | None
+def _read_members(
+    archive: ZipFile, names: list[str], provider: str, edition: int
 ) -> tuple[
     dict[str, list[dict[str, Any]]],
     dict[str, tuple[ScheduledStopTime, ...]],
     set[str],
     set[str],
 ]:
-    if data is None:
-        raise ScheduleMembersUnknown("schedule_members_unknown")
+    # Refuse spellings that shared discovery could interpret differently by host.
+    for info in archive.infolist():
+        raw = info.orig_filename
+        win = PureWindowsPath(raw)
+        if "\\" in raw or win.drive or win.anchor or win.name != PurePosixPath(raw).name:
+            raise InvalidScheduleEdition(edition, "invalid_member_path")
+    if len(names) != len(set(names)):
+        raise InvalidScheduleEdition(edition, "duplicate_member_basename")
+    rows: dict[str, list[dict[str, Any]]] = {}
+    times: dict[str, dict[int, ScheduledStopTime]] = {}
     try:
-        archive = ZipFile(BytesIO(data))
-        names = [PurePosixPath(n).name.lower() for n in archive.namelist() if not n.endswith("/")]
-    except (BadZipFile, OSError, ValueError) as exc:
-        raise ScheduleMembersUnknown("schedule_members_unknown") from exc
-    with archive:
-        if sha256(data).hexdigest() != checksum:
-            raise InvalidScheduleEdition(edition, "checksum_mismatch")
-        # Refuse spellings that shared discovery could interpret differently by host.
-        for info in archive.infolist():
-            raw = info.orig_filename
-            win = PureWindowsPath(raw)
-            if "\\" in raw or win.drive or win.anchor or win.name != PurePosixPath(raw).name:
-                raise InvalidScheduleEdition(edition, "invalid_member_path")
-        if len(names) != len(set(names)):
-            raise InvalidScheduleEdition(edition, "duplicate_member_basename")
-        rows: dict[str, list[dict[str, Any]]] = {}
-        times: dict[str, dict[int, ScheduledStopTime]] = {}
-        members = {
-            table: GTFS_FILES[f"silver.{table}"].file_name
-            for table in ("routes", "trips", "stops", "stop_times", "calendar", "calendar_dates")
-        }
-        members["frequencies"] = FREQUENCIES_MEMBER
-        try:
-            required_members(archive)
-            for table, member in members.items():
-                assert member is not None
-                records = rows.setdefault(table, [])
-                for row in iter_member_rows(
-                    archive, member, provider_id=provider, dataset_version_id=edition
-                ):
-                    if isinstance(row, RowRejection):
-                        raise InvalidScheduleEdition(edition, "invalid_member_row")
-                    if table != "stop_times":
-                        records.append(row)
-                        continue
-                    # Store each parsed stop once. Real schedule ZIPs can contain
-                    # millions of stop times across their service calendar.
-                    trip_times = times.setdefault(row["trip_id"], {})
-                    sequence = row["stop_sequence"]
-                    if sequence in trip_times:
-                        raise InvalidScheduleEdition(edition, "duplicate_stop_sequence")
-                    trip_times[sequence] = ScheduledStopTime(
-                        sequence,
-                        row["stop_id"],
-                        _seconds(row["arrival_time"]),
-                        _seconds(row["departure_time"]),
-                        row["timepoint"],
-                        row["shape_dist_traveled"],
-                    )
-            for info in archive.infolist():
-                if (
-                    not info.is_dir()
-                    and PurePosixPath(info.filename).name.lower() not in members.values()
-                ):
-                    with archive.open(info) as handle:
-                        while handle.read(65536):
-                            pass
-        except InvalidScheduleEdition:
-            raise
-        except (
-            ValueError,
-            OSError,
-            BadZipFile,
-            RuntimeError,
-            csv.Error,
-            zlib.error,
-            EOFError,
-        ) as exc:
-            raise InvalidScheduleEdition(edition, "invalid_member") from exc
-        member_names = {
-            PurePosixPath(name).name.lower(): name
-            for name in archive.namelist()
-            if not name.endswith("/")
-        }
-        trips_columns = _member_columns(archive, member_names[members["trips"]])
-        stops_columns = _member_columns(archive, member_names[members["stops"]])
+        required_members(archive)
+        for table, member in _SCHEDULE_MEMBERS.items():
+            records = rows.setdefault(table, [])
+            for row in iter_member_rows(
+                archive, member, provider_id=provider, dataset_version_id=edition
+            ):
+                if isinstance(row, RowRejection):
+                    raise InvalidScheduleEdition(edition, "invalid_member_row")
+                if table != "stop_times":
+                    records.append(row)
+                    continue
+                # Store each parsed stop once. Real schedule ZIPs can contain
+                # millions of stop times across their service calendar.
+                trip_times = times.setdefault(str(row["trip_id"]), {})
+                sequence = row["stop_sequence"]
+                assert isinstance(sequence, int)
+                if sequence in trip_times:
+                    raise InvalidScheduleEdition(edition, "duplicate_stop_sequence")
+                arrival = row["arrival_time"]
+                departure = row["departure_time"]
+                trip_times[sequence] = ScheduledStopTime(
+                    sequence,
+                    str(row["stop_id"]),
+                    _seconds(arrival if isinstance(arrival, str) else None),
+                    _seconds(departure if isinstance(departure, str) else None),
+                    row["timepoint"] if isinstance(row["timepoint"], int) else None,
+                    row["shape_dist_traveled"]
+                    if isinstance(row["shape_dist_traveled"], float)
+                    else None,
+                )
+    except InvalidScheduleEdition:
+        raise
+    except (
+        ValueError,
+        OSError,
+        BadZipFile,
+        RuntimeError,
+        csv.Error,
+        zlib.error,
+        EOFError,
+    ) as exc:
+        raise InvalidScheduleEdition(edition, "invalid_member") from exc
+    member_names = {
+        PurePosixPath(name).name.lower(): name
+        for name in archive.namelist()
+        if not name.endswith("/")
+    }
+    trips_columns = _member_columns(archive, member_names[_SCHEDULE_MEMBERS["trips"]])
+    stops_columns = _member_columns(archive, member_names[_SCHEDULE_MEMBERS["stops"]])
     ordered = {trip: tuple(stops[seq] for seq in sorted(stops)) for trip, stops in times.items()}
     return rows, ordered, trips_columns, stops_columns
+
+
+def _read_shapes_and_verify_remaining(
+    archive: ZipFile, provider: str, edition: int, selected: set[str]
+) -> dict[str, list[tuple[float, float]]]:
+    checked = set(_SCHEDULE_MEMBERS.values())
+    try:
+        shapes = shape_coordinates(archive, provider, edition, selected)
+        if selected:
+            checked.add("shapes.txt")
+        for info in archive.infolist():
+            if not info.is_dir() and PurePosixPath(info.filename).name.lower() not in checked:
+                with archive.open(info) as handle:
+                    while handle.read(65536):
+                        pass
+    except InvalidScheduleEdition:
+        raise
+    except (
+        ValueError,
+        OSError,
+        BadZipFile,
+        RuntimeError,
+        csv.Error,
+        zlib.error,
+        EOFError,
+    ) as exc:
+        raise InvalidScheduleEdition(edition, "invalid_member") from exc
+    return shapes

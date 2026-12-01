@@ -14,6 +14,7 @@ import {
 } from './engine.ts';
 import { getRequestEvent } from '$app/server';
 import { finderQuestions } from './engineQuestion.ts';
+import { LEAD_HEAD_START_MS, QUICK_HEAD_START_MS } from './engineTransport.ts';
 import { loadLineRecord } from './lineRecord.ts';
 import { loadStopRecord } from './stopRecord.ts';
 
@@ -159,7 +160,7 @@ describe('questions asked while a page is served', () => {
 			// The quick question is sent first; the heavy one follows its short head start.
 			await vi.advanceTimersByTimeAsync(1);
 			expect(fetcher).toHaveBeenCalledTimes(1);
-			await vi.advanceTimersByTimeAsync(299);
+			await vi.advanceTimersByTimeAsync(QUICK_HEAD_START_MS - 1);
 			expect(fetcher).toHaveBeenCalledTimes(2);
 			expect((await heavy).kind).toBe('answer');
 		} finally {
@@ -187,7 +188,7 @@ describe('questions asked while a page is served', () => {
 			await vi.advanceTimersByTimeAsync(1);
 			expect(fetcher).toHaveBeenCalledTimes(1);
 			expect(new URL(fetcher.mock.calls[0][0].url).searchParams.get('measure')).toBe('punctuality');
-			await vi.advanceTimersByTimeAsync(149);
+			await vi.advanceTimersByTimeAsync(LEAD_HEAD_START_MS - 1);
 			expect(fetcher).toHaveBeenCalledTimes(2);
 			expect((await other).kind).toBe('answer');
 		} finally {
@@ -234,7 +235,7 @@ describe('questions asked while a page is served', () => {
 				});
 			await vi.advanceTimersByTimeAsync(1);
 			expect(asked().toSorted()).toEqual(['on_time ', 'punctuality ']);
-			await vi.advanceTimersByTimeAsync(149);
+			await vi.advanceTimersByTimeAsync(LEAD_HEAD_START_MS - 1);
 			expect(asked().length).toBeGreaterThan(2);
 		} finally {
 			vi.useRealTimers();

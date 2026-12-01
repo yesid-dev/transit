@@ -2,7 +2,7 @@
 	import { setContext, type Snippet } from 'svelte';
 	import AboutFigures from '#lib/features/record/AboutFigures.svelte';
 	import AboutFiguresWaiting from '#lib/features/home/AboutFiguresWaiting.svelte';
-	import { aboutRailContext, type AboutRailContext } from '../aboutRail.ts';
+	import { aboutRailContext, type AboutRailContext } from '../shellContext.ts';
 
 	let {
 		active = true,

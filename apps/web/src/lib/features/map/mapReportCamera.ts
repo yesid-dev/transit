@@ -1,5 +1,3 @@
-import { LngLat, MercatorCoordinate } from 'maplibre-gl';
-
 /** Homogeneous screen projection before perspective divide; w <= 0 lies behind the camera. */
 export interface HomogeneousScreenPoint {
 	readonly x: number;
@@ -33,7 +31,10 @@ export interface MapReportCamera {
 }
 
 interface ClonedTransform {
-	locationToScreenPoint(coord: LngLat): { readonly x: number; readonly y: number };
+	locationToScreenPoint(coord: { readonly lng: number; readonly lat: number }): {
+		readonly x: number;
+		readonly y: number;
+	};
 	readonly _pixelMatrix?: ArrayLike<number>;
 	readonly worldSize?: number;
 	readonly currentTransform?: {
@@ -65,6 +66,12 @@ export interface MapReportCameraSource {
 }
 
 const NEAR_CLIP_W = 1e-6;
+const DEG_TO_RAD = Math.PI / 180;
+
+function mercatorXY(lng: number, lat: number): readonly [number, number] {
+	const y = Math.log(Math.tan(Math.PI / 4 + (lat * DEG_TO_RAD) / 2));
+	return [(lng + 180) / 360, (1 - y / Math.PI) / 2];
+}
 
 function buildHomogeneousClip(
 	projection: ClonedTransform,
@@ -75,9 +82,9 @@ function buildHomogeneousClip(
 	if (!raw || raw.length < 16 || !isPositive(worldSize)) return undefined;
 	const m = Float64Array.from(raw);
 	return (coord) => {
-		const mc = MercatorCoordinate.fromLngLat({ lng: coord[0], lat: coord[1] });
-		const mx = mc.x * worldSize;
-		const my = mc.y * worldSize;
+		const [mcx, mcy] = mercatorXY(coord[0], coord[1]);
+		const mx = mcx * worldSize;
+		const my = mcy * worldSize;
 		return {
 			x: m[0]! * mx + m[4]! * my + m[12]!,
 			y: m[1]! * mx + m[5]! * my + m[13]!,
@@ -124,7 +131,7 @@ export function captureMapReportCamera(map: MapReportCameraSource | null): MapRe
 		height,
 		bbox,
 		project: (coord) => {
-			const point = projection.locationToScreenPoint(new LngLat(coord[0], coord[1]));
+			const point = projection.locationToScreenPoint({ lng: coord[0], lat: coord[1] });
 			return { x: point.x, y: point.y };
 		},
 		...(clip ? { clip } : {}),

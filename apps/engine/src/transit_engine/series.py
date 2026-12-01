@@ -56,12 +56,11 @@ LOCAL_HOUR_BUCKET = "time_bucket(INTERVAL '1 hour', {}, getvariable('service_tim
 LOCAL_HOUR = "hour(timezone(getvariable('service_timezone'), {}))"
 
 
-def local_epoch_us_sql(
-    conn: duckdb.DuckDBPyConnection, timestamp: str, start: date, end: date
-) -> str:
-    fallback = f"epoch_us(timezone(getvariable('service_timezone'), {timestamp}))"
+def local_offset_periods(
+    conn: duckdb.DuckDBPyConnection, start: date, end: date
+) -> tuple[tuple[int, int, int], ...]:
     if start < date(2007, 1, 1):
-        return fallback
+        return ()
     # Modern IANA offset transitions are more than a day apart. Use DuckDB's
     # city-specific offsets at the UTC bookends and ICU on transition days.
     # Include overnight service and keep ICU for timestamps outside the lookup.
@@ -84,18 +83,40 @@ def local_epoch_us_sql(
             periods[-1] = (periods[-1][0], hi, offset)
         else:
             periods.append((lo, hi, offset))
+    return tuple(periods)
+
+
+def local_epoch_us_sql(
+    conn: duckdb.DuckDBPyConnection,
+    timestamp: str,
+    start: date,
+    end: date,
+    *,
+    periods: tuple[tuple[int, int, int], ...] | None = None,
+) -> str:
+    fallback = f"epoch_us(timezone(getvariable('service_timezone'), {timestamp}))"
+    if start < date(2007, 1, 1):
+        return fallback
+    resolved = local_offset_periods(conn, start, end) if periods is None else periods
     epoch = f"epoch_us({timestamp})"
     clauses = " ".join(
         f"WHEN {epoch} >= {lo} AND {epoch} < {hi} THEN {epoch} + ({offset})"
-        for lo, hi, offset in periods
+        for lo, hi, offset in resolved
     )
     return f"(CASE {clauses} ELSE {fallback} END)" if clauses else fallback
 
 
-def local_hour_sql(conn: duckdb.DuckDBPyConnection, timestamp: str, start: date, end: date) -> str:
+def local_hour_sql(
+    conn: duckdb.DuckDBPyConnection,
+    timestamp: str,
+    start: date,
+    end: date,
+    *,
+    periods: tuple[tuple[int, int, int], ...] | None = None,
+) -> str:
     if start < date(2007, 1, 1):
         return LOCAL_HOUR.format(timestamp)
-    local_us = local_epoch_us_sql(conn, timestamp, start, end)
+    local_us = local_epoch_us_sql(conn, timestamp, start, end, periods=periods)
     return f"(({local_us} // 3600000000) % 24)"
 
 

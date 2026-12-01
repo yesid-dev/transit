@@ -26,6 +26,24 @@ describe('cumulativeLengths', () => {
 		expect(cum[1]).toBeLessThan(1620);
 	});
 
+	it('scales east-west distance and diagonal bearing accurately at non-Montreal latitudes', () => {
+		const equator: Coord[] = [
+			[0, 0],
+			[0.01, 0],
+		];
+		const highLat: Coord[] = [
+			[0, 60],
+			[0.01, 60],
+		];
+		expect(cumulativeLengths(equator, 0)[1]).toBeCloseTo(1113.2, 0);
+		expect(cumulativeLengths(highLat, 60)[1]).toBeCloseTo(556.6, 0);
+		const diagonal: Coord[] = [
+			[0, 60],
+			[0.02, 60.01],
+		];
+		expect(walkAlong(diagonal, 10, undefined, 60)!.bearing).toBeCloseTo(45, 0);
+	});
+
 	it('MEMOIZES by array reference: same array → identical cached array, new array → recomputes', () => {
 		const shapeA: Coord[] = [EAST, CORNER, NORTH];
 		const shapeB: Coord[] = [EAST, CORNER, NORTH];

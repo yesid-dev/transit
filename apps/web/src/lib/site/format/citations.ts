@@ -76,3 +76,32 @@ export function pageCitation(
 		.filter(Boolean)
 		.join(' ');
 }
+
+/**
+ * Consistent section or figure citation using the shared `Transit · <subject>.` prefix.
+ */
+export function recordCitation({
+	subject,
+	section,
+	period,
+	details,
+	href,
+	locale,
+}: {
+	subject: string;
+	section?: string | null;
+	period?: { from: string; to: string } | null;
+	details?: readonly (string | null | undefined | false)[];
+	href?: string | null;
+	locale: Locale;
+}): string {
+	return [
+		`Transit · ${subject}.`,
+		section ? `${section}.` : '',
+		period ? `${citeDates(period, locale)}.` : '',
+		...(details ?? []),
+		href ?? '',
+	]
+		.filter(Boolean)
+		.join(' ');
+}

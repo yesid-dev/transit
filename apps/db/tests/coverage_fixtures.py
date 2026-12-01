@@ -1,17 +1,11 @@
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
-from typing import Literal
+from collections.abc import Sequence
+from datetime import datetime, timedelta
 
 from transit_ops.capture_coverage.rules import (
-    ABSENCE_FLOOR,
-    RATE_FLOOR,
     CaptureKey,
-    CoverageFloor,
     CoveredInterval,
     Feed,
     PollFacts,
-    ReadSource,
 )
 
 
@@ -65,53 +59,3 @@ def make_intervals(
 
 def consumed_of(polls: Sequence[PollFacts]) -> set[CaptureKey]:
     return {poll.capture for poll in polls if poll.status == "stored" and poll.capture is not None}
-
-
-@dataclass(frozen=True)
-class CoverageCase:
-    polls: tuple[PollFacts, ...]
-    read_source: ReadSource
-    consumed_captures: frozenset[CaptureKey] | None
-    service_spans: tuple[tuple[datetime, datetime], ...]
-    source_lag_seconds: int
-    start_utc: datetime
-    end_utc: datetime
-    floor: CoverageFloor
-    expected_verdict: Literal["covered", "not_covered", "too_short", "no_window"]
-
-
-def _case_time(seconds: int) -> datetime:
-    return datetime(2026, 1, 1, tzinfo=UTC) + timedelta(seconds=seconds)
-
-
-CASES: Mapping[str, CoverageCase] = {
-    "cancel_flag_then_outage": CoverageCase(
-        tuple(
-            make_polls(
-                "trip_updates",
-                _case_time(33000),
-                _case_time(36600),
-                outages=[(_case_time(33030), _case_time(35970))],
-            )
-        ),
-        "worker_facts",
-        None,
-        ((_case_time(33000), _case_time(36600)),),
-        0,
-        _case_time(33000),
-        _case_time(36600),
-        ABSENCE_FLOOR,
-        "not_covered",
-    ),
-    "fully_covered_day": CoverageCase(
-        tuple(make_polls("trip_updates", _case_time(18000), _case_time(90000))),
-        "worker_facts",
-        None,
-        ((_case_time(21600), _case_time(88200)),),
-        0,
-        _case_time(21600),
-        _case_time(88200),
-        RATE_FLOOR,
-        "covered",
-    ),
-}

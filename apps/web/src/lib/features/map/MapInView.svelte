@@ -23,6 +23,8 @@
 		line,
 		headsign,
 		onselect,
+		sortedRows,
+		statusCounts,
 		stamp,
 		liveViewHref,
 		detail,
@@ -33,6 +35,8 @@
 		line: (id: string) => string;
 		headsign: (row: MapReportRow) => string | null;
 		onselect: (id: string) => void;
+		sortedRows?: readonly MapReportRow[];
+		statusCounts?: Readonly<Record<MapReportRow['status'], number>>;
 		stamp?: Snippet;
 		liveViewHref?: string | null;
 		detail?: Snippet;
@@ -44,25 +48,26 @@
 	const count = (value: number) => intl.number(locale).format(value);
 	const french = $derived(locale === 'fr');
 	const model = $derived(view.kind === 'ready' ? view.model : null);
-	const csv = $derived(model ? mapReportsCsv(model) : null);
 	const lastAvailable = $derived(model?.sourceHealth?.retained || model?.sourceHealth?.stale);
 	const order = { late: 0, early: 1, on_time: 2, unknown: 3 } as const;
 	const rows = $derived(
-		[...(model?.rows ?? [])].sort(
-			(a, b) =>
-				order[a.status] - order[b.status] ||
-				(b.delayMin ?? -Infinity) - (a.delayMin ?? -Infinity) ||
-				a.vehicleId.localeCompare(b.vehicleId),
-		),
+		sortedRows ??
+			[...(model?.rows ?? [])].sort(
+				(a, b) =>
+					order[a.status] - order[b.status] ||
+					(b.delayMin ?? -Infinity) - (a.delayMin ?? -Infinity) ||
+					a.vehicleId.localeCompare(b.vehicleId),
+			),
 	);
 	const statuses = $derived(
-		rows.reduce(
-			(counts, row) => {
-				counts[row.status] += 1;
-				return counts;
-			},
-			{ early: 0, on_time: 0, late: 0, unknown: 0 },
-		),
+		statusCounts ??
+			rows.reduce(
+				(counts, row) => {
+					counts[row.status] += 1;
+					return counts;
+				},
+				{ early: 0, on_time: 0, late: 0, unknown: 0 },
+			),
 	);
 	const sentence = $derived(
 		model ? inViewSentence(statuses, model.inViewCount, locale, Boolean(lastAvailable)) : '',
@@ -150,7 +155,7 @@
 				{locale}
 				href={liveViewHref}
 				groupLabel={french ? 'Actions de la vue en direct' : 'Live view actions'}
-				createDownload={() => csv}
+				createDownload={() => (model ? mapReportsCsv(model) : null)}
 				files={[]}
 			>
 				{#snippet citation()}

@@ -1,5 +1,6 @@
 import type { CustomLayerInterface, Map as MapLibreMap } from 'maplibre-gl';
 import type { CorridorProfile } from './recordExtrusions';
+import { registerCorridorHeightReader } from './recordLayerIds';
 import {
 	recordColumnPitchFactor,
 	recordCorridorHeightFraction,
@@ -7,6 +8,13 @@ import {
 	recordCorridorMinHalfWidthPixels,
 	recordCorridorSideShadeRange,
 } from './recordMarkSizes';
+import {
+	applyLocalOriginMatrix,
+	compileProgram,
+	solveHorizontalRay,
+	type RGB,
+	type ScreenPoint,
+} from './recordWebgl';
 import { pickPointColumnMesh, renderedPointColumnHeights } from './pointColumnLayer';
 
 const layerId = 'record-map-corridor-mesh';
@@ -57,38 +65,13 @@ export const CORRIDOR_MESH_FRAGMENT_SOURCE = `#version 300 es
 interface DrawData {
 	program: WebGLProgram;
 	vao: WebGLVertexArrayObject;
-	buffers: WebGLBuffer[];
+	vertexBuffer: WebGLBuffer;
+	elementBuffer: WebGLBuffer;
 	matrix: WebGLUniformLocation | null;
 	heightScale: WebGLUniformLocation | null;
 	worldScale: WebGLUniformLocation | null;
 	minHalfWidths: WebGLUniformLocation | null;
 }
-
-function makeProgram(gl: WebGL2RenderingContext): WebGLProgram | null {
-	const program = gl.createProgram();
-	if (!program) return null;
-	for (const [type, source] of [
-		[gl.VERTEX_SHADER, CORRIDOR_MESH_VERTEX_SOURCE],
-		[gl.FRAGMENT_SHADER, CORRIDOR_MESH_FRAGMENT_SOURCE],
-	] as const) {
-		const shader = gl.createShader(type);
-		if (!shader) {
-			gl.deleteProgram(program);
-			return null;
-		}
-		gl.shaderSource(shader, source);
-		gl.compileShader(shader);
-		gl.attachShader(program, shader);
-		gl.deleteShader(shader);
-	}
-	gl.linkProgram(program);
-	if (gl.getProgramParameter(program, gl.LINK_STATUS)) return program;
-	gl.deleteProgram(program);
-	return null;
-}
-
-type RGB = readonly [number, number, number];
-type ScreenPoint = { x: number; y: number };
 
 export interface CorridorMeshRange {
 	id: string;
@@ -266,64 +249,83 @@ export function pickCorridorAt(
 	const py = 1 - (2 * point.y) / height;
 	// Intersect the screen ray with the ground and its highest possible roof.
 	// Corridors outside that horizontal interval cannot be hit.
-	const xOffset = (i: number) => matrix[i]! - px * matrix[i + 3]!;
-	const yOffset = (i: number) => matrix[i + 1]! - py * matrix[i + 3]!;
-	const a = xOffset(0),
-		b = xOffset(4),
-		c = yOffset(0),
-		d = yOffset(4);
-	const determinant = a * d - b * c;
-	if (Math.abs(determinant) < 1e-8) return undefined;
-	const horizontal = (z: number) => {
-		const x = -xOffset(8) * z - xOffset(12);
-		const y = -yOffset(8) * z - yOffset(12);
-		return [(x * d - b * y) / determinant, (a * y - c * x) / determinant] as const;
-	};
-	const [groundX, groundY] = horizontal(0);
-	const [roofX, roofY] = horizontal(heightScale);
+	const ray = solveHorizontalRay(matrix, px, py);
+	if (!ray) return undefined;
+	const { groundX, groundY, dxPerZ, dyPerZ } = ray;
+	const roofX = groundX + dxPerZ * heightScale;
+	const roofY = groundY + dyPerZ * heightScale;
 	const left = Math.min(groundX, roofX),
 		right = Math.max(groundX, roofX);
 	const top = Math.min(groundY, roofY),
 		bottom = Math.max(groundY, roofY);
 	const comfortFloor = minHitRadiusPx > 0 && worldScale > 0 ? minHitRadiusPx / worldScale : 0;
 
-	const project = (vertex: number, minHalf: number, rank: number) => {
-		const offset = vertex * stride;
-		const cx = vertices[offset]!,
-			cy = vertices[offset + 1]!,
-			z = vertices[offset + 2]! * heightScale + rank * heightScale * CORRIDOR_RANK_WORLD_LIFT;
-		const lx = vertices[offset + 3]!,
-			ly = vertices[offset + 4]!,
-			physHalf = vertices[offset + 5]!;
-		const halfWidth = Math.max(physHalf, minHalf);
-		const x = cx + lx * halfWidth;
-		const y = cy + ly * halfWidth;
-		const coordinate = (row: number) =>
-			matrix[row]! * x + matrix[4 + row]! * y + matrix[8 + row]! * z + matrix[12 + row]!;
-		const w = coordinate(3);
-		return [coordinate(0) / w, coordinate(1) / w, coordinate(2) / w, w] as const;
-	};
+	const m0 = matrix[0]!,
+		m1 = matrix[1]!,
+		m2 = matrix[2]!,
+		m3 = matrix[3]!;
+	const m4 = matrix[4]!,
+		m5 = matrix[5]!,
+		m6 = matrix[6]!,
+		m7 = matrix[7]!;
+	const m8 = matrix[8]!,
+		m9 = matrix[9]!,
+		m10 = matrix[10]!,
+		m11 = matrix[11]!;
+	const m12 = matrix[12]!,
+		m13 = matrix[13]!,
+		m14 = matrix[14]!,
+		m15 = matrix[15]!;
 
 	const testRange = (range: CorridorMeshRange, minHalf: number): number | undefined => {
 		let best = Infinity;
+		const rankLift = range.rank * heightScale * CORRIDOR_RANK_WORLD_LIFT;
+		const rankBias = range.rank * CORRIDOR_RANK_DEPTH_BIAS;
 		for (let i = range.from; i < range.to; i += 3) {
-			const [ax, ay, az, aw] = project(indices[i]!, minHalf, range.rank);
-			const [bx, by, bz, bw] = project(indices[i + 1]!, minHalf, range.rank);
-			const [cx, cy, cz, cw] = project(indices[i + 2]!, minHalf, range.rank);
-			if (
-				Math.min(aw, bw, cw) <= 0 ||
-				px < Math.min(ax, bx, cx) ||
-				px > Math.max(ax, bx, cx) ||
-				py < Math.min(ay, by, cy) ||
-				py > Math.max(ay, by, cy)
-			)
-				continue;
+			const oa = indices[i]! * stride;
+			const ha = Math.max(vertices[oa + 5]!, minHalf);
+			const xa = vertices[oa]! + vertices[oa + 3]! * ha;
+			const ya = vertices[oa + 1]! + vertices[oa + 4]! * ha;
+			const za = vertices[oa + 2]! * heightScale + rankLift;
+			const aw = m3 * xa + m7 * ya + m11 * za + m15;
+			if (aw <= 0) continue;
+
+			const ob = indices[i + 1]! * stride;
+			const hb = Math.max(vertices[ob + 5]!, minHalf);
+			const xb = vertices[ob]! + vertices[ob + 3]! * hb;
+			const yb = vertices[ob + 1]! + vertices[ob + 4]! * hb;
+			const zb = vertices[ob + 2]! * heightScale + rankLift;
+			const bw = m3 * xb + m7 * yb + m11 * zb + m15;
+			if (bw <= 0) continue;
+
+			const oc = indices[i + 2]! * stride;
+			const hc = Math.max(vertices[oc + 5]!, minHalf);
+			const xc = vertices[oc]! + vertices[oc + 3]! * hc;
+			const yc = vertices[oc + 1]! + vertices[oc + 4]! * hc;
+			const zc = vertices[oc + 2]! * heightScale + rankLift;
+			const cw = m3 * xc + m7 * yc + m11 * zc + m15;
+			if (cw <= 0) continue;
+
+			const ax = (m0 * xa + m4 * ya + m8 * za + m12) / aw;
+			const bx = (m0 * xb + m4 * yb + m8 * zb + m12) / bw;
+			const cx = (m0 * xc + m4 * yc + m8 * zc + m12) / cw;
+			if (px < Math.min(ax, bx, cx) || px > Math.max(ax, bx, cx)) continue;
+
+			const ay = (m1 * xa + m5 * ya + m9 * za + m13) / aw;
+			const by = (m1 * xb + m5 * yb + m9 * zb + m13) / bw;
+			const cy = (m1 * xc + m5 * yc + m9 * zc + m13) / cw;
+			if (py < Math.min(ay, by, cy) || py > Math.max(ay, by, cy)) continue;
+
 			const area = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
 			if (!area) continue;
 			const u = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / area;
 			const v = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / area;
 			if (u < 0 || v < 0 || u + v > 1) continue;
-			const z = az * u + bz * v + cz * (1 - u - v) - range.rank * CORRIDOR_RANK_DEPTH_BIAS;
+
+			const az = (m2 * xa + m6 * ya + m10 * za + m14) / aw;
+			const bz = (m2 * xb + m6 * yb + m10 * zb + m14) / bw;
+			const cz = (m2 * xc + m6 * yc + m10 * zc + m14) / cw;
+			const z = az * u + bz * v + cz * (1 - u - v) - rankBias;
 			if (z >= -1 && z < best) best = z;
 		}
 		return best < Infinity ? best : undefined;
@@ -365,6 +367,7 @@ const pickers = new WeakMap<
 	MapLibreMap,
 	(point: ScreenPoint, minHitRadiusPx?: number) => string | undefined
 >();
+const colourUpdaters = new WeakMap<MapLibreMap, (colours: ReadonlyMap<string, RGB>) => void>();
 
 export function renderedCorridorHeights(map: MapLibreMap) {
 	const corridors = rendered.get(map);
@@ -378,6 +381,17 @@ export function pickCorridorMesh(map: MapLibreMap, point: ScreenPoint, minHitRad
 	);
 }
 
+/** Update corridor RGB vertex slots in-place without recompiling WebGL2 shaders. */
+export function updateCorridorMeshColours(
+	map: MapLibreMap,
+	colours: ReadonlyMap<string, RGB>,
+): boolean {
+	const update = colourUpdaters.get(map);
+	if (!update) return false;
+	update(colours);
+	return true;
+}
+
 export function attachCorridorMesh(
 	map: MapLibreMap,
 	profiles: readonly CorridorProfile[],
@@ -388,8 +402,35 @@ export function attachCorridorMesh(
 	const matrix = new Float32Array(16);
 	const minHalfWidths = new Float32Array(5);
 	let gpu: DrawData | undefined;
+	let coloursDirty = false;
 	let heightScale = 0;
 	let worldScale = 512 * 2 ** 11;
+
+	function updateColours(nextColours: ReadonlyMap<string, RGB>) {
+		let vertex = 0;
+		for (const profile of ordered) {
+			const [red, green, blue] = nextColours.get(profile.id) ?? [0, 0, 0];
+			const count = profile.stations.length * 4;
+			for (let i = 0; i < count; i++, vertex++) {
+				const base = vertex * stride;
+				vertices[base + 6] = red;
+				vertices[base + 7] = green;
+				vertices[base + 8] = blue;
+			}
+		}
+		coloursDirty = true;
+		map.triggerRepaint?.();
+	}
+	colourUpdaters.set(map, updateColours);
+
+	const readHeights = () =>
+		heightScale <= 0
+			? []
+			: ordered.map(({ maxHeight }) => ({
+					height: maxHeight,
+					fraction: recordCorridorHeightFraction(maxHeight),
+				}));
+
 	function pick(point: ScreenPoint, minHitRadiusPx = 0) {
 		const canvas = map.getCanvas();
 		return pickCorridorAt(
@@ -413,7 +454,11 @@ export function attachCorridorMesh(
 		type: 'custom',
 		renderingMode: '3d',
 		onAdd(_instance, gl) {
-			const program = makeProgram(gl);
+			const program = compileProgram(
+				gl,
+				CORRIDOR_MESH_VERTEX_SOURCE,
+				CORRIDOR_MESH_FRAGMENT_SOURCE,
+			);
 			const vao = gl.createVertexArray();
 			const vertex = gl.createBuffer(),
 				element = gl.createBuffer();
@@ -439,10 +484,12 @@ export function attachCorridorMesh(
 			gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, element);
 			gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
 			gl.bindVertexArray(null);
+			coloursDirty = false;
 			gpu = {
 				program,
 				vao,
-				buffers: [vertex, element],
+				vertexBuffer: vertex,
+				elementBuffer: element,
 				matrix: gl.getUniformLocation(program, 'matrix'),
 				heightScale: gl.getUniformLocation(program, 'heightScale'),
 				worldScale: gl.getUniformLocation(program, 'worldScale'),
@@ -451,12 +498,13 @@ export function attachCorridorMesh(
 		},
 		render(gl, { defaultProjectionData }) {
 			if (!gpu) return;
-			const projection = defaultProjectionData.mainMatrix;
-			matrix.set(projection);
-			// The geometry is local to the city so nearby vertices remain distinct at street zoom.
-			for (let i = 0; i < 4; i++)
-				matrix[12 + i] =
-					projection[i]! * origin[0] + projection[4 + i]! * origin[1] + projection[12 + i]!;
+			if (coloursDirty) {
+				gl.bindBuffer(gl.ARRAY_BUFFER, gpu.vertexBuffer);
+				if (typeof gl.bufferSubData === 'function') gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices);
+				else gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+				coloursDirty = false;
+			}
+			applyLocalOriginMatrix(matrix, defaultProjectionData.mainMatrix, origin);
 			const zoom = map.getZoom();
 			const ratio = map.getPixelRatio();
 			worldScale = 512 * 2 ** zoom;
@@ -486,25 +534,21 @@ export function attachCorridorMesh(
 			gl.disable(gl.POLYGON_OFFSET_FILL);
 			gl.bindVertexArray(null);
 			if (indices.length > 0 && !rendered.has(map)) {
-				rendered.set(map, () =>
-					heightScale <= 0
-						? []
-						: ordered.map(({ maxHeight }) => ({
-								height: maxHeight,
-								fraction: recordCorridorHeightFraction(maxHeight),
-							})),
-				);
+				rendered.set(map, readHeights);
+				registerCorridorHeightReader(map, readHeights);
 				pickers.set(map, pick);
 			}
 		},
 		onRemove(_instance, gl) {
 			if (gpu) {
-				for (const buffer of gpu.buffers) gl.deleteBuffer(buffer);
+				gl.deleteBuffer(gpu.vertexBuffer);
+				gl.deleteBuffer(gpu.elementBuffer);
 				gl.deleteVertexArray(gpu.vao);
 				gl.deleteProgram(gpu.program);
 			}
 			gpu = undefined;
 			rendered.delete(map);
+			registerCorridorHeightReader(map, null);
 			pickers.delete(map);
 		},
 	};
@@ -517,6 +561,10 @@ export function attachCorridorMesh(
 	return () => {
 		map.off('style.load', draw);
 		map.off('idle', draw);
+		if (colourUpdaters.get(map) === updateColours) colourUpdaters.delete(map);
 		if (map.getLayer(layerId)) map.removeLayer(layerId);
+		rendered.delete(map);
+		registerCorridorHeightReader(map, null);
+		pickers.delete(map);
 	};
 }

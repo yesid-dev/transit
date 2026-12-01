@@ -4,7 +4,7 @@ import argparse
 import re
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -28,7 +28,32 @@ class CaptureReading:
     limit_seconds: int
 
 
-def _latest_capture(storage: BronzeStorage, prefix: str, now: datetime) -> datetime | None:
+def _latest_in_prefix(
+    storage: BronzeStorage, day_prefix: str, search_prefix: str, day: date, now: datetime
+) -> datetime | None:
+    latest = None
+    for key in storage.list_keys(search_prefix):
+        if match := _OBJECT.fullmatch(key.removeprefix(day_prefix)):
+            try:
+                captured = datetime.strptime(match[1], "%Y%m%dT%H%M%S%fZ").replace(tzinfo=UTC)
+            except ValueError:
+                continue
+            if captured.date() == day and captured <= now:
+                latest = max(latest, captured) if latest else captured
+    return latest
+
+
+def _latest_capture(
+    storage: BronzeStorage, prefix: str, now: datetime, *, narrow_hours: bool = False
+) -> datetime | None:
+    if narrow_hours:
+        for hour in (now, now - timedelta(hours=1)):
+            day_prefix = f"{prefix}{hour:%Y-%m-%d}/"
+            latest = _latest_in_prefix(
+                storage, day_prefix, f"{day_prefix}{hour:%Y%m%dT%H}", hour.date(), now
+            )
+            if latest is not None:
+                return latest
     # List day partitions first to avoid paging through all retained objects.
     days = []
     for child in storage.list_prefixes(prefix):
@@ -41,15 +66,7 @@ def _latest_capture(storage: BronzeStorage, prefix: str, now: datetime) -> datet
             if day <= now.date():
                 days.append((day, child))
     for day, child in sorted(days, reverse=True):
-        latest = None
-        for key in storage.list_keys(child):
-            if match := _OBJECT.fullmatch(key.removeprefix(child)):
-                try:
-                    captured = datetime.strptime(match[1], "%Y%m%dT%H%M%S%fZ").replace(tzinfo=UTC)
-                except ValueError:
-                    continue
-                if captured.date() == day and captured <= now:
-                    latest = max(latest, captured) if latest else captured
+        latest = _latest_in_prefix(storage, child, child, day, now)
         if latest is not None:
             return latest
     return None
@@ -76,7 +93,12 @@ def check_capture_freshness(
                 else endpoint
             )
             try:
-                captured = _latest_capture(storage, f"{city}/{archive_feed}/{partition}=", now)
+                captured = _latest_capture(
+                    storage,
+                    f"{city}/{archive_feed}/{partition}=",
+                    now,
+                    narrow_hours=feed.feed_kind not in STATIC,
+                )
             except Exception:
                 # Storage exceptions can include request URLs or authentication details.
                 readings.append(CaptureReading(city, endpoint, "unavailable", None, limit))

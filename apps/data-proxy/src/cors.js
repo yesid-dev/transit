@@ -1,9 +1,9 @@
-export const CORS_HEADERS = {
+const CORS_HEADERS = {
   "access-control-allow-origin": "*",
   "access-control-expose-headers": "Content-Range, Content-Length, Accept-Ranges, ETag, Date",
 };
 
-export const PREFLIGHT_HEADERS = {
+const PREFLIGHT_HEADERS = {
   ...CORS_HEADERS,
   "access-control-allow-methods": "GET, HEAD, OPTIONS",
   "access-control-allow-headers": "If-None-Match, If-Modified-Since, Range",
@@ -44,4 +44,8 @@ export function noStoreJson(body, { status = 200, headers = {}, cors = true } = 
     status,
     headers: noStoreHeaders(headers, { cors }),
   });
+}
+
+export function jsonMessage(status, message, { headers = {}, cors = true } = {}) {
+  return noStoreJson({ message }, { status, headers, cors });
 }

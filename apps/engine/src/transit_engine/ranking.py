@@ -1,11 +1,10 @@
 """Rank scheduled entities using the measure registry's values and evidence."""
 
-import csv
-import io
 import json
 import re
 from bisect import bisect_right
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 from functools import partial
@@ -47,20 +46,19 @@ from transit_engine.measures import (
     csv_columns,
     daily_partial,
     evaluate,
+    format_gtfs_time,
     info,
     measure_answer,
     punctuality_evidence,
     punctuality_values,
     read_window,
+    render_csv,
     vehicle_rows,
 )
 from transit_engine.schedule import FREQUENT_HEADWAY_SECONDS, FREQUENT_SPAN_SECONDS
-from transit_engine.series import LOCAL_HOUR as _LOCAL_HOUR
-from transit_engine.series import day_type_matches
+from transit_engine.series import day_type_matches, local_hour_sql, local_offset_periods
 from transit_engine.store import Store
 
-# Transit R5, "Rankings" and "Evidence, on every number":
-# https://app.notion.com/p/41e3e863069081e193eaeee433839958
 # One worst-first list per kind. Compare like lines, show the uncertainty and
 # disclose each unranked entity's reason. Capabilities come from the cleaned data.
 NIGHT_END_HOUR = 5
@@ -206,9 +204,13 @@ def _line_schedules(
     store: Store,
     question: Question,
     lines: dict[str, LineSchedule],
+    *,
+    periods: tuple[tuple[int, int, int], ...] | None = None,
 ) -> None:
     route_type = "route_type" if store.cleaning_version >= 6 else "NULL::INTEGER"
-    hour = _LOCAL_HOUR.format("scheduled_start_utc")
+    hour = local_hour_sql(
+        conn, "scheduled_start_utc", question.start, question.end, periods=periods
+    )
     # Only a sustained peak on one date and in one direction can contribute headways.
     # Collapse coincident trips, which add capacity without shortening the wait.
     rows = conn.execute(
@@ -309,9 +311,7 @@ def _identity(kind: EntityKind, key: EntityKey, classes: list[str]) -> dict[str,
     if kind == "departure":
         line, direction, seconds = key
         assert isinstance(seconds, int)
-        hours, remainder = divmod(seconds, 3600)
-        minutes, seconds = divmod(remainder, 60)
-        departure = f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+        departure = format_gtfs_time(seconds)
         identity.update(
             id=_IDENTITY_ENCODER.encode([line, direction, departure]),
             line=line,
@@ -449,8 +449,15 @@ def _rank_batches(
     return totals
 
 
-def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict[str, Any]:
-    started = perf_counter()
+def rank(
+    store: Store,
+    ranking: Ranking,
+    *,
+    with_reference: bool = True,
+    batch_days: int | None = None,
+    clock: Callable[[], float] = perf_counter,
+) -> dict[str, Any]:
+    started = clock()
     question = ranking.question
     family, selected = SELECTIONS[question.measure]
     (measure,) = selected
@@ -460,7 +467,9 @@ def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict
     historical = family.id in {CROWDING_ID, ALERT_COUNTS_ID, VEHICLES_ID}
     has_own_states = historical or family.id in {WAITING_ID, CORRIDORS_ID}
     with service_query(store, question.city) as conn:
-        window = read_window(conn, store, question, family, selected, ranking.kind)
+        window = read_window(
+            conn, store, question, family, selected, ranking.kind, batch_days=batch_days
+        )
         if (
             family is PUNCTUALITY
             and ranking.kind == "departure"
@@ -486,10 +495,11 @@ def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict
                 conn, store, ranking, family, window,
                 historical=historical, days=days, include_network=include_network,
             )
-        if not by_vehicle:
-            for paths in batched(window.paths[TRIP_DAYS], DAYS_PER_QUERY_BATCH):
+        if ranking.kind in {"line", "stop", "departure"} and window.paths[TRIP_DAYS]:
+            periods = local_offset_periods(conn, question.start, question.end)
+            for paths in batched(window.paths[TRIP_DAYS], batch_days or DAYS_PER_QUERY_BATCH):
                 check_query()
-                _line_schedules(conn, list(paths), store, question, lines)
+                _line_schedules(conn, list(paths), store, question, lines, periods=periods)
 
     network = totals.pop((), Batch()) if include_network else None
     if with_reference and family.id == WAITING_ID and ranking.kind == "line":
@@ -523,7 +533,9 @@ def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict
     for key, result in totals.items():
         if not by_vehicle and not result.scheduled_routes:
             continue
-        service_classes = sorted({classes[route] for route in result.scheduled_routes})
+        service_classes = sorted(
+            {classes[route] for route in result.scheduled_routes if route in classes}
+        )
         if chosen_class not in {None, "all"} and chosen_class not in service_classes:
             continue
         if punctuality:
@@ -611,7 +623,7 @@ def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict
 
     rows.sort(key=row_order)
     excluded.sort(key=lambda row: row["id"])
-    evidence = window.evidence(store, question, family, started)
+    evidence = window.evidence(store, question, family, started, clock=clock)
     if chosen_class:
         evidence["cuts"]["class"] = chosen_class
     historical_state = {}
@@ -653,7 +665,7 @@ def rank(store: Store, ranking: Ranking, *, with_reference: bool = True) -> dict
         "evidence": evidence,
         **(
             {"reference": measure_answer(
-                store, question, family, selected, network, window, started
+                store, question, family, selected, network, window, started, clock=clock
             )}
             if network is not None else {}
         ),
@@ -688,9 +700,6 @@ def ranking_csv(answer: dict[str, Any], language: Language) -> str:
             from_stop=Text("From stop", "Arrêt de départ"),
             to_stop=Text("To stop", "Arrêt d’arrivée"),
         )
-    output = io.StringIO(newline="")
-    writer = csv.writer(output)
-    writer.writerow(getattr(label, language) for label in columns.values())
     common = {
         **answer["evidence"],
         "measure": answer["measure"],
@@ -705,9 +714,10 @@ def ranking_csv(answer: dict[str, Any], language: Language) -> str:
             STATES["unknown"] if common["days_included"] else _NOT_MEASURED_ON_DATES
         )
         entries.append({"reason_text": reason._asdict(), "counts": {}, "excluded": {}})
+    formatted = []
     for entry in entries:
         bounds = entry.get("range", {})
-        row = {
+        formatted.append({
             **common,
             **entry,
             **entry["counts"],
@@ -715,10 +725,5 @@ def ranking_csv(answer: dict[str, Any], language: Language) -> str:
             **bounds,
             "range_note": answer["range_notes"].get(bounds.get("method"), {}).get(language),
             "state": entry.get("reason_text", STATES["measured"]._asdict())[language],
-        }
-        values = (row.get(name) for name in columns)
-        writer.writerow(
-            json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else value
-            for value in values
-        )
-    return output.getvalue()
+        })
+    return render_csv(columns, formatted, language)

@@ -1,6 +1,12 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { captureSnapshotSchema } from '#lib/live/captureSnapshot.ts';
-import { lineIdentity, vehicleIdentity } from './entityIdentity.ts';
+import {
+	lineIdentity,
+	readScheduleLineIds,
+	validCityId,
+	validEntityId,
+	vehicleIdentity,
+} from './entityIdentity.ts';
 
 const engine = vi.hoisted(() => ({ getCachedVehicleIndex: vi.fn(), getRecordAnswer: vi.fn() }));
 vi.mock('./engine.ts', () => engine);
@@ -109,4 +115,23 @@ it('leaves identity unconfirmed during simultaneous live and timetable outages w
 	);
 	await expect(lineIdentity('L1', clock, scope, null)).resolves.toBe('unconfirmed');
 	expect(engine.getRecordAnswer).not.toHaveBeenCalled();
+});
+
+it('validates city IDs, entity IDs, and schedule line ID lists', () => {
+	expect(validCityId('stm')).toBe(true);
+	expect(validCityId('oc_transpo-1')).toBe(true);
+	expect(validCityId('STM')).toBe(false);
+	expect(validCityId('-stm')).toBe(false);
+	expect(validCityId('a'.repeat(65))).toBe(false);
+	expect(validCityId(null)).toBe(false);
+
+	expect(validEntityId('51')).toBe(true);
+	expect(validEntityId('S 1')).toBe(true);
+	expect(validEntityId(' 51')).toBe(false);
+	expect(validEntityId('51\n')).toBe(false);
+	expect(validEntityId('')).toBe(false);
+
+	expect(readScheduleLineIds('["51","24","51"]')).toEqual(['24', '51']);
+	expect(readScheduleLineIds('[]')).toBeNull();
+	expect(readScheduleLineIds('not-json')).toBeNull();
 });

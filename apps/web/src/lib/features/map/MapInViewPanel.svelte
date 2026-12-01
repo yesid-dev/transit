@@ -105,6 +105,8 @@
 		{#if !wide}<MapFeedStallBanner {presentation} inline />{/if}
 		<MapInView
 			view={reportState.reportView}
+			sortedRows={reportState.sortedRows}
+			statusCounts={reportState.statusCounts}
 			{locale}
 			line={(id) => lineLabel(id, routesIndex)}
 			headsign={reportState.headsign}

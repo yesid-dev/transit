@@ -2,11 +2,11 @@
 	import { ChartFrame } from '@yesid/ui/chart';
 	import { whenAll, type Awaitable } from '#lib/site/ready.ts';
 	import { DashboardGrid } from '@yesid/ui/layout';
-	import { SvelteURL } from 'svelte/reactivity';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { localizeHref } from '#lib/i18n/routing.ts';
 	import { page } from '$app/state';
-	import { carryFrameState, frameHref, recordStart } from '#lib/site/frameState.ts';
+	import { carryFrameState, recordStart } from '#lib/site/frameState.ts';
+	import { pinnedRecordUrl } from '../record/recordScreen.ts';
 	import {
 		agencyName,
 		citationSource,
@@ -125,15 +125,9 @@
 	);
 	const rankings = $derived(whenAll([record.lines, record.stops], (pair) => pair));
 	// Copy link and Cite hand out the address pinned to the dates shown, as every other screen.
-	const pinned = $derived.by(() => {
-		const target = new SvelteURL(href);
-		target.hash = '';
-		target.searchParams.set('provider', provider);
-		return new URL(
-			frameHref(target, { mode: 'record', period: { ...record.period, preset: null } }),
-			href,
-		).href;
-	});
+	const pinned = $derived(
+		pinnedRecordUrl(href, { city: provider, period: record.period, clearHash: true }).href,
+	);
 
 	function link(path: string, live = false) {
 		const source = new URL(pinned);

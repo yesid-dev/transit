@@ -78,11 +78,10 @@ const stopsModule: LayerModule = {
 		addStopsLayer(map);
 	},
 	invalidationKey(ctx) {
-		const { alertIds, filter, items, selectedId, upcomingStops } = ctx.stops;
+		const { alertIds, filter, items, upcomingStops } = ctx.stops;
 		const alertFilterActive = (filter?.alerts?.length ?? 0) > 0;
 		return [
 			items,
-			filter?.stops.size ? null : selectedId,
 			[...(filter?.stops ?? [])].sort().join('\u0000'),
 			visibleEntityKinds(filter).includes('stop'),
 			alertFilterActive,
@@ -92,7 +91,7 @@ const stopsModule: LayerModule = {
 	},
 	feed(map, ctx) {
 		const stops = ctx.stops;
-		setStops(map, stops.items, stops.filter, stops.alertIds, stops.selectedId, stops.upcomingStops);
+		setStops(map, stops.items, stops.filter, stops.alertIds, null, stops.upcomingStops);
 	},
 	pick: { layerIds: [STOPS_LAYER], priority: 20 },
 };
@@ -114,7 +113,7 @@ const vehiclesModule: LayerModule = {
 			join(filter.status ?? []),
 			join(filter.occupancy ?? []),
 			filter.matchesReading,
-			visibleEntityKinds(filter).includes('bus'),
+			visibleEntityKinds(filter).includes('vehicle'),
 			alertFilterActive,
 			alertFilterActive ? join(vehicles.alertIds ?? []) : '',
 			vehicles.selectedId,
@@ -191,10 +190,6 @@ export const PICKABLE_MAP_LAYERS: readonly string[] = Object.freeze(
 		.map(({ layerId }) => layerId),
 );
 
-export function firstSymbolLayerId(map: MapLibreMap): string | undefined {
-	return map.getStyle()?.layers?.find((layer) => layer.type === 'symbol')?.id;
-}
-
 export function installMapInteractions(
 	map: MapLibreMap,
 	handlers: Readonly<{
@@ -203,7 +198,6 @@ export function installMapInteractions(
 		mouseleave: () => void;
 		pointerdown?: (event: PointerEvent) => void;
 		pointermove?: (event: PointerEvent) => void;
-		dragstart?: () => void;
 		movestart?: () => void;
 		webglcontextrestored?: () => void;
 		styleload?: () => void;
@@ -247,12 +241,6 @@ export function installMapInteractions(
 			register(
 				() => canvas.addEventListener('pointermove', handlers.pointermove!, { passive: true }),
 				() => canvas.removeEventListener('pointermove', handlers.pointermove!),
-			);
-		}
-		if (handlers.dragstart) {
-			register(
-				() => map.on('dragstart', handlers.dragstart!),
-				() => map.off('dragstart', handlers.dragstart!),
 			);
 		}
 		if (handlers.movestart) {

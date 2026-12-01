@@ -1,7 +1,9 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import { formatRelativeSeconds, formatUtc } from '#lib/utils/time.ts';
-import { copy as mapCopy } from '#lib/features/map/map.copy.ts';
-import { tripCopy } from '#lib/features/trips/trips.copy.ts';
+import {
+	liveMapStatusCopy as mapCopy,
+	liveTripStatusCopy as tripCopy,
+} from './livePresentation.copy.ts';
 import type { LiveFamily, LiveFamilyState } from './store.svelte';
 
 const SNAPSHOT_REFRESH_FAILED: Record<Locale, string> = {

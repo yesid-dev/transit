@@ -1,12 +1,12 @@
-import json
 import os
 import re
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date
 from hashlib import file_digest, sha256
 from pathlib import Path
 from stat import S_ISREG
-from typing import Self
+from typing import Any, Self
 
 import duckdb
 
@@ -14,16 +14,19 @@ from transit_engine.cancellation import check_query
 from transit_engine.clean_manifest import (
     ALERT_VERSION,
     ALERTS,
+    SEGMENT_RUNS_VERSION,
     STOP_EVENTS,
+    STRETCH_VERSION,
     TRIP_DAYS,
-    file_identities,
+    parse_manifest,
     source_date,
 )
 from transit_engine.partials import PartialResults
 
-DEFAULT_CLEANING_VERSION = 9
+DEFAULT_CLEANING_VERSION = SEGMENT_RUNS_VERSION
 CITY = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _PUNCTUALITY_FILES = (STOP_EVENTS, TRIP_DAYS)
+_STRETCH_MONTH_FOLDER = re.compile(r"[0-9]{4}-(?:0[1-9]|1[0-2])-.+")
 
 
 def env_int(name: str, default: int, *, minimum: int = 1) -> int:
@@ -41,6 +44,7 @@ class CheckedDay:
     source_date: str | None = None
     tables: tuple[str, ...] = ()
     invalid_table: str | None = None
+    manifest: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -116,6 +120,70 @@ class Store:
     def mirror_stamp(self) -> Path:
         return Path(self.root) / f".record-v{self.cleaning_version}"
 
+    def list_glob(
+        self, conn: duckdb.DuckDBPyConnection | None, directory: str, pattern: str
+    ) -> list[str]:
+        if self.s3_endpoint:
+            assert conn is not None
+            return [
+                row[0]
+                for row in conn.execute(
+                    "SELECT file FROM glob(?)", [f"{directory.rstrip('/')}/{pattern}"]
+                ).fetchall()
+            ]
+        return [path.as_posix() for path in Path(directory).glob(pattern)]
+
+    def read_bytes(
+        self,
+        conn: duckdb.DuckDBPyConnection | None,
+        path: str,
+        *,
+        present: set[str] | None = None,
+    ) -> bytes | None:
+        if self.s3_endpoint:
+            assert conn is not None
+            if present is not None:
+                if path not in present:
+                    return None
+            elif not conn.execute("SELECT file FROM glob(?)", [path]).fetchone():
+                return None
+            row = conn.execute("SELECT content FROM read_blob(?)", [path]).fetchone()
+            return None if row is None else bytes(row[0])
+        try:
+            return Path(path).read_bytes()
+        except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
+            return None
+
+    def file_size(
+        self,
+        conn: duckdb.DuckDBPyConnection | None,
+        path: str,
+        *,
+        present: set[str] | None = None,
+    ) -> int | None:
+        if self.s3_endpoint:
+            assert conn is not None
+            if present is not None and path not in present:
+                return None
+            # With only size projected, httpfs uses HEAD and skips the body.
+            row = conn.execute("SELECT size FROM read_blob(?)", [path]).fetchone()
+            return None if row is None else int(row[0])
+        try:
+            info = Path(path).stat()
+        except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
+            return None
+        return info.st_size if S_ISREG(info.st_mode) else None
+
+    def probe_directory(
+        self, conn: duckdb.DuckDBPyConnection | None, directory: str
+    ) -> tuple[bytes | None, set[str] | None]:
+        marker = f"{directory}/manifest.json"
+        if self.s3_endpoint:
+            # A signed list distinguishes absent data from an access failure.
+            present = set(self.list_glob(conn, directory, "*"))
+            return self.read_bytes(conn, marker, present=present), present
+        return self.read_bytes(conn, marker), None
+
     def record_receipts(self, city: str) -> dict[str, str]:
         """Identify the published facts by date, including editions used as fallbacks."""
         if not CITY.fullmatch(city):
@@ -138,21 +206,46 @@ class Store:
             for day, receipts in sorted(editions.items())
         }
 
+    def stretch_receipts(self, city: str) -> dict[str, dict[str, str]]:
+        """Identify local stretch day and month rollup receipts by date or month."""
+        if not CITY.fullmatch(city):
+            raise ValueError("Invalid city")
+        base = Path(self.root) / "stretch" / f"v{STRETCH_VERSION}" / city
+        days: dict[str, str] = {}
+        for marker in sorted(base.glob("*/manifest.json")):
+            day = marker.parent.name
+            try:
+                if date.fromisoformat(day).isoformat() != day:
+                    continue
+                payload = marker.read_bytes()
+            except (ValueError, FileNotFoundError, IsADirectoryError):
+                continue
+            days[day] = sha256(payload).hexdigest()
+        month_editions: dict[str, list[str]] = {}
+        for marker in sorted((base / "months").glob("*-*/manifest.json")):
+            folder = marker.parent.name
+            if not _STRETCH_MONTH_FOLDER.fullmatch(folder):
+                continue
+            try:
+                payload = marker.read_bytes()
+            except (FileNotFoundError, IsADirectoryError):
+                continue
+            month_editions.setdefault(folder[:7], []).append(
+                f"{folder}:{sha256(payload).hexdigest()}"
+            )
+        months = {
+            month: sha256("\n".join(receipts).encode()).hexdigest()
+            for month, receipts in sorted(month_editions.items())
+        }
+        return {"days": days, "months": months}
+
     def record_through(self, city: str) -> str | None:
         """Find the last complete date. Earlier gaps do not shorten the record."""
         directory = f"{self.root.rstrip('/')}/{city}"
         pattern = f"*/v{self.cleaning_version}/manifest.json"
-        markers: list[str]
-        with self.connect() as conn:
-            if self.s3_endpoint:
-                markers = [
-                    row[0]
-                    for row in conn.execute(
-                        "SELECT file FROM glob(?)", [f"{directory}/{pattern}"]
-                    ).fetchall()
-                ]
-            else:
-                markers = [path.as_posix() for path in Path(directory).glob(pattern)]
+        connection = self.connect() if self.s3_endpoint else nullcontext(None)
+        with connection as conn:
+            markers = self.list_glob(conn, directory, pattern)
             for marker in sorted(markers, reverse=True):
                 day_key = marker.split("/")[-3]
                 try:
@@ -162,9 +255,14 @@ class Store:
                 if day.isoformat() != day_key:
                     continue
                 # The receipt declares the edition's files, including whether alerts
-                # are tracked. Check all of them with the same rules as a query.
+                # are tracked. Require every listed file before advancing the anchor.
                 checked = self.query_day(
-                    conn, city, day, _PUNCTUALITY_FILES, allow_untracked_alerts=True
+                    conn,
+                    city,
+                    day,
+                    _PUNCTUALITY_FILES,
+                    allow_untracked_alerts=True,
+                    check_all=True,
                 )
                 if checked.settled and checked.files:
                     return day_key
@@ -172,7 +270,7 @@ class Store:
 
     def files(
         self,
-        conn: duckdb.DuckDBPyConnection,
+        conn: duckdb.DuckDBPyConnection | None,
         city: str,
         day: date,
         tables: tuple[str, ...] = _PUNCTUALITY_FILES,
@@ -193,7 +291,7 @@ class Store:
 
     def query_day(
         self,
-        conn: duckdb.DuckDBPyConnection,
+        conn: duckdb.DuckDBPyConnection | None,
         city: str,
         day: date,
         tables: tuple[str, ...],
@@ -201,6 +299,8 @@ class Store:
         preferred_tables: tuple[str, ...] = (),
         allow_untracked_alerts: bool = False,
         receipts: dict[str, bytes] | None = None,
+        check_all: bool | None = None,
+        probed: tuple[bytes | None, set[str] | None] | None = None,
     ) -> CheckedDay:
         """Validate query inputs, preferring an alternate set when the receipt lists it."""
         return self._checked_files(
@@ -211,21 +311,26 @@ class Store:
             verify_digests=False,
             preferred_tables=preferred_tables,
             allow_untracked_alerts=allow_untracked_alerts,
-            check_all=True,
+            check_all=check_all,
             receipts=receipts,
+            probed=probed,
         )
 
-    def verify(self, conn: duckdb.DuckDBPyConnection, city: str, day: date) -> bool:
-        """Audit the query inputs and any tracked alerts against their full SHA-256 digests."""
-        return (
-            self._checked_files(
-                conn, city, day, _PUNCTUALITY_FILES, verify_digests=True
-            ).files is not None
+    def verify(self, conn: duckdb.DuckDBPyConnection | None, city: str, day: date) -> bool:
+        """Audit every table listed in the receipt against its full SHA-256 digest."""
+        checked = self._checked_files(
+            conn,
+            city,
+            day,
+            _PUNCTUALITY_FILES,
+            verify_digests=True,
+            check_all=True,
         )
+        return checked.settled and checked.files is not None
 
     def _checked_files(
         self,
-        conn: duckdb.DuckDBPyConnection,
+        conn: duckdb.DuckDBPyConnection | None,
         city: str,
         day: date,
         tables: tuple[str, ...],
@@ -234,39 +339,27 @@ class Store:
         preferred_tables: tuple[str, ...] = (),
         allow_untracked_alerts: bool = False,
         receipts: dict[str, bytes] | None = None,
-        check_all: bool = False,
+        check_all: bool | None = None,
+        probed: tuple[bytes | None, set[str] | None] | None = None,
     ) -> CheckedDay:
         check_query()
         if not CITY.fullmatch(city):
             raise ValueError("Invalid city")
+        if check_all is None:
+            check_all = self.s3_endpoint is None
         directory = f"{self.root.rstrip('/')}/{city}/{day.isoformat()}/v{self.cleaning_version}"
-        marker = f"{directory}/manifest.json"
-        present: set[str] = set()
-        if self.s3_endpoint:
-            # A signed list distinguishes absent data from an access failure.
-            present = {
-                row[0]
-                for row in conn.execute("SELECT file FROM glob(?)", [f"{directory}/*"]).fetchall()
-            }
-            if marker not in present:
-                return CheckedDay(None, False)
-            manifest = conn.execute("SELECT content FROM read_blob(?)", [marker]).fetchone()
-            if manifest is None:
-                return CheckedDay(None, False)
-            payload: bytes = manifest[0]
-        else:
-            try:
-                payload = Path(marker).read_bytes()
-            except (FileNotFoundError, IsADirectoryError):
-                return CheckedDay(None, False)
-        identities = file_identities(payload, city, day.isoformat(), str(self.cleaning_version))
-        if identities is None:
+        payload, present = self.probe_directory(conn, directory) if probed is None else probed
+        if payload is None:
             return CheckedDay(None, False)
+        parsed = parse_manifest(payload, city, day.isoformat(), str(self.cleaning_version))
+        if parsed is None:
+            return CheckedDay(None, False)
+        manifest, identities = parsed
         if not identities:
-            return CheckedDay(None, True, json.loads(payload)["status"])
+            return CheckedDay(None, True, manifest["status"], manifest=manifest)
         if preferred_tables and all(name in identities for name in preferred_tables):
             tables = preferred_tables
-        checked_paths = {}
+        checked_paths: dict[str, str] = {}
         supported = True
         for name in tables:
             if name in identities:
@@ -277,53 +370,57 @@ class Store:
                 and self.cleaning_version >= ALERT_VERSION
             ):
                 supported = False
-        if ALERTS in identities:
+        if check_all and ALERTS in identities:
             checked_paths[ALERTS] = f"{directory}/{ALERTS}"
-        if not check_all and not supported:
-            return CheckedDay(None, False)
 
         def matches(name: str) -> bool:
             path = f"{directory}/{name}"
-            return (not self.s3_endpoint or path in present) and self._matches_file(
-                conn, path, identities[name], verify_digests
-            )
+            return self._matches_file(conn, path, identities[name], verify_digests, present=present)
 
         for name in checked_paths:
             check_query()
             if not matches(name):
                 return CheckedDay(None, False, invalid_table=name)
-        settled = not check_all or all(
+        settled = (not check_all and supported) or all(
             matches(name) for name in identities if name not in checked_paths
         )
         files = tuple(checked_paths.get(name, "") for name in tables) if supported else None
         if files is not None and receipts is not None:
             receipts[day.isoformat()] = payload
         return CheckedDay(
-            files, settled, source_date=source_date(json.loads(payload)), tables=tables
+            files,
+            settled,
+            source_date=source_date(manifest),
+            tables=tables,
+            manifest=manifest,
         )
 
     def _matches_file(
         self,
-        conn: duckdb.DuckDBPyConnection,
+        conn: duckdb.DuckDBPyConnection | None,
         path: str,
         identity: tuple[str, int],
         verify_digests: bool,
+        *,
+        present: set[str] | None = None,
     ) -> bool:
         digest, size = identity
+        if not verify_digests:
+            return self.file_size(conn, path, present=present) == size
         if self.s3_endpoint:
-            # With only size projected, httpfs uses HEAD and skips the body.
-            projection = "size, sha256(content)" if verify_digests else "size"
-            expected = (size, digest) if verify_digests else (size,)
-            actual = conn.execute(f"SELECT {projection} FROM read_blob(?)", [path]).fetchone()
-            return actual == expected
+            assert conn is not None
+            if present is not None and path not in present:
+                return False
+            actual = conn.execute(
+                "SELECT size, sha256(content) FROM read_blob(?)", [path]
+            ).fetchone()
+            return actual == (size, digest)
         try:
             parquet = Path(path)
             info = parquet.stat()
             if not S_ISREG(info.st_mode) or info.st_size != size:
                 return False
-            if verify_digests:
-                with parquet.open("rb") as stream:
-                    return file_digest(stream, "sha256").hexdigest() == digest
-        except (FileNotFoundError, IsADirectoryError):
+            with parquet.open("rb") as stream:
+                return file_digest(stream, "sha256").hexdigest() == digest
+        except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
             return False
-        return True

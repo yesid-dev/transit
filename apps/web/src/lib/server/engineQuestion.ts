@@ -118,6 +118,9 @@ export type FinderQuestionParameters = {
  */
 const heavyMeasures = new Set([
 	'crowding',
+	'stretch_clear_run_speed',
+	'stretch_time_lost',
+	'stretch_timing',
 	'vehicle_days_in_service',
 	'vehicle_field_completeness',
 	'vehicle_reporting_gaps_per_100_hours',
@@ -125,8 +128,12 @@ const heavyMeasures = new Set([
 	'waiting_and_gaps',
 ]);
 
-export function isHeavyQuestion({ measure, vehicle }: Record<string, string | undefined>) {
-	return heavyMeasures.has(measure ?? '') || (measure === 'vehicles' && vehicle !== undefined);
+export function isHeavyQuestion({ kind, measure, vehicle }: Record<string, string | undefined>) {
+	return (
+		kind === 'vehicle' ||
+		heavyMeasures.has(measure ?? '') ||
+		(measure === 'vehicles' && vehicle !== undefined)
+	);
 }
 
 export function finderQuestion(parameters: FinderQuestionParameters, period: EnginePeriod) {

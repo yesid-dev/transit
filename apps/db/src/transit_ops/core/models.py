@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from collections.abc import Mapping
 from datetime import date
 from enum import StrEnum
 from typing import Annotated, Literal
@@ -9,11 +9,6 @@ from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, PositiveInt, mode
 
 from transit_ops.settings import Settings
 
-# Buses legitimately run slightly over 100 km/h on highways (observed 101-117 km/h on
-# STM and OC Transpo highway routes); feed glitches report 140 km/h and more.
-DEFAULT_MAX_VEHICLE_SPEED_KMH = 130
-
-ReadingPopulation = Literal["vehicle_evidence", "scheduled_window"]
 VehicleField = Literal["trip", "route", "stop", "current_status", "occupancy", "position"]
 
 
@@ -163,8 +158,6 @@ class ProviderPublicConfig(BaseModel):
     geocode_context: str | None = None
     stable_vehicle_ids: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     basemap_url: str | None = None
-    # False: the extract lives in clean storage only, never in the legacy public bucket.
-    basemap_legacy: bool = Field(default=True, exclude=True)
     posters_url: str | None = None
     alert_links: dict[Literal["en", "fr"], AnyHttpUrl] = Field(default_factory=dict)
     download_licence: DownloadLicence | None = Field(
@@ -196,15 +189,9 @@ class ProviderConfig(BaseModel):
     default_currency: str | None = None
     bounds: ProviderBoundsConfig | None = None
     live_source_lag_seconds: int = Field(default=0, ge=0)
-    reading_population: ReadingPopulation | None = None
-    max_vehicle_speed_kmh: float = Field(
-        default=DEFAULT_MAX_VEHICLE_SPEED_KMH, gt=0, allow_inf_nan=False
-    )
     attribution_text: str | None = None
     website_url: AnyHttpUrl | None = None
     is_active: bool = True
-    # Tolerant mode skips non-spine members with missing columns and records a warning.
-    strict_gtfs: bool | None = None
 
 
 class FeedConfigBase(BaseModel):
@@ -263,9 +250,6 @@ class ServiceAlertsFeedConfig(FeedConfigBase):
     source_format: Literal[SourceFormat.GTFS_RT_SERVICE_ALERTS]
 
 
-RealtimeFeedConfig = TripUpdatesFeedConfig | VehiclePositionsFeedConfig
-
-
 FeedConfig = Annotated[
     StaticFeedConfig
     | GisStaticFeedConfig
@@ -275,43 +259,6 @@ FeedConfig = Annotated[
     | ServiceAlertsFeedConfig,
     Field(discriminator="feed_kind"),
 ]
-
-
-@dataclass(frozen=True)
-class ProviderSeed:
-    provider_id: str
-    provider_key: str
-    display_name: str
-    timezone: str
-    default_language: str | None
-    default_currency: str | None
-    min_latitude: float | None
-    max_latitude: float | None
-    min_longitude: float | None
-    max_longitude: float | None
-    attribution_text: str
-    website_url: str
-    short_name: str | None
-    city: str | None
-    is_active: bool = True
-
-    def as_params(self) -> dict[str, object]:
-        return asdict(self)
-
-
-@dataclass(frozen=True)
-class FeedEndpointSeed:
-    provider_id: str
-    endpoint_key: str
-    feed_kind: str
-    source_format: str
-    source_url: str | None
-    auth_type: str
-    refresh_interval_seconds: int
-    is_enabled: bool = True
-
-    def as_params(self) -> dict[str, object]:
-        return asdict(self)
 
 
 class LinesWithoutLiveData(BaseModel):
@@ -340,6 +287,16 @@ class ProviderRealtimeConfig(BaseModel):
     unpublished_vehicle_fields: list[VehicleField] = Field(default_factory=list)
     model_config = {"extra": "forbid"}
     lines_without_live_data: list[LinesWithoutLiveData] = Field(default_factory=list)
+
+    def excluded_route_ids(self, route_types: Mapping[str, int] = ()) -> set[str]:
+        """Route IDs excluded from live tracking by declared route_ids or route_types."""
+        excluded_types = {kind for gap in self.lines_without_live_data for kind in gap.route_types}
+        excluded = {route for gap in self.lines_without_live_data for route in gap.route_ids}
+        if excluded_types and route_types:
+            excluded.update(
+                route for route, kind in route_types.items() if kind in excluded_types
+            )
+        return excluded
 
 
 class CaptureDownloadLimit(BaseModel):
@@ -374,94 +331,6 @@ class ProviderManifest(BaseModel):
                     f"Feed manifest key '{feed_key}' must match endpoint_key '{feed.endpoint_key}'."
                 )
         return self
-
-    def static_feed(self) -> StaticFeedConfig:
-        feed = self.feeds[FeedKind.STATIC_SCHEDULE.value]
-        if not isinstance(feed, StaticFeedConfig):
-            raise TypeError("Static schedule feed did not validate as StaticFeedConfig.")
-        return feed
-
-    def gis_feed(self) -> GisStaticFeedConfig | None:
-        feed = self.feeds.get(FeedKind.GIS_STATIC.value)
-        if feed is None:
-            return None
-        if not isinstance(feed, GisStaticFeedConfig):
-            raise TypeError("GIS static feed did not validate as GisStaticFeedConfig.")
-        return feed
-
-    def i3_alerts_feed(self) -> I3AlertsFeedConfig:
-        feed = self.feeds[FeedKind.I3_ALERTS.value]
-        if not isinstance(feed, I3AlertsFeedConfig):
-            raise TypeError("i3 alerts feed did not validate as I3AlertsFeedConfig.")
-        return feed
-
-    def service_alerts_feed(self) -> ServiceAlertsFeedConfig | None:
-        feed = self.feeds.get(FeedKind.SERVICE_ALERTS.value)
-        if feed is None:
-            return None
-        if not isinstance(feed, ServiceAlertsFeedConfig):
-            raise TypeError("Service alerts feed did not validate as ServiceAlertsFeedConfig.")
-        return feed
-
-    def realtime_feed(self, endpoint_key: str) -> RealtimeFeedConfig:
-        if endpoint_key not in {
-            FeedKind.TRIP_UPDATES.value,
-            FeedKind.VEHICLE_POSITIONS.value,
-        }:
-            raise ValueError(f"Unsupported realtime endpoint '{endpoint_key}'.")
-        feed = self.feeds[endpoint_key]
-        if not isinstance(feed, RealtimeFeedConfig):
-            raise TypeError(f"Realtime feed '{endpoint_key}' did not validate correctly.")
-        return feed
-
-    def to_provider_seed(self) -> ProviderSeed:
-        bounds = self.provider.bounds
-        return ProviderSeed(
-            provider_id=self.provider.provider_id,
-            provider_key=self.provider.provider_id,
-            display_name=self.provider.display_name,
-            timezone=self.provider.timezone,
-            default_language=self.provider.default_language,
-            default_currency=self.provider.default_currency,
-            min_latitude=bounds.min_latitude if bounds else None,
-            max_latitude=bounds.max_latitude if bounds else None,
-            min_longitude=bounds.min_longitude if bounds else None,
-            max_longitude=bounds.max_longitude if bounds else None,
-            attribution_text=self.provider.attribution_text or "",
-            website_url=str(self.provider.website_url) if self.provider.website_url else "",
-            short_name=self.provider.short_name,
-            city=self.provider.city,
-            is_active=self.provider.is_active,
-        )
-
-    def to_feed_endpoint_seeds(self, settings: Settings) -> list[FeedEndpointSeed]:
-        ordered_feed_keys = [FeedKind.STATIC_SCHEDULE.value]
-        for optional_kind in (
-            FeedKind.GIS_STATIC,
-            FeedKind.TRIP_UPDATES,
-            FeedKind.VEHICLE_POSITIONS,
-            FeedKind.I3_ALERTS,
-            FeedKind.SERVICE_ALERTS,
-        ):
-            if optional_kind.value in self.feeds:
-                ordered_feed_keys.append(optional_kind.value)
-
-        feed_seeds: list[FeedEndpointSeed] = []
-        for feed_key in ordered_feed_keys:
-            feed = self.feeds[feed_key]
-            feed_seeds.append(
-                FeedEndpointSeed(
-                    provider_id=self.provider.provider_id,
-                    endpoint_key=feed.endpoint_key,
-                    feed_kind=feed.feed_kind.value,
-                    source_format=feed.source_format.value,
-                    source_url=feed.resolved_source_url(settings),
-                    auth_type=feed.auth.auth_type.value,
-                    refresh_interval_seconds=feed.refresh_interval_seconds,
-                    is_enabled=feed.is_enabled,
-                )
-            )
-        return feed_seeds
 
     def to_display_dict(self, settings: Settings) -> dict[str, object]:
         manifest_dict = self.model_dump(mode="json")

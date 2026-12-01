@@ -24,17 +24,15 @@ def _declarations_with_private(city: str, tmp_path: Path, monkeypatch: pytest.Mo
     shutil.copytree(DECLARATIONS, target)
     declaration = target / f"{city}.yaml"
     text = declaration.read_text(encoding="utf-8")
-    assert "  is_active: true" in text and "  enabled: true" in text
+    assert "stage: public" in text
     declaration.write_text(
-        text.replace("  is_active: true", "  is_active: false").replace(
-            "  enabled: true", "  enabled: false"
-        ),
+        text.replace("stage: public", "stage: capturing", 1),
         encoding="utf-8",
     )
     monkeypatch.setenv("ENGINE_PROVIDER_DECLARATIONS", str(target))
 
 
-def test_public_cities_shape_both_declaration_formats(tmp_path: Path) -> None:
+def test_public_cities_shape_declaration_v2(tmp_path: Path) -> None:
     app = Engine(Store(str(tmp_path)), concurrency=1, queue_size=0, queue_wait_ms=10)
     status, headers, body = asyncio.run(http(app, "/cities", ""))
     assert status == 200
@@ -50,6 +48,7 @@ def test_public_cities_shape_both_declaration_formats(tmp_path: Path) -> None:
     assert catalog["default_provider"] == "stm"
     assert set(cities) == {"stm", "octranspo", "sto"}
     assert all(city["record_through"] is None for city in cities.values())
+    assert all(city["stretch_receipts"] == {"days": {}, "months": {}} for city in cities.values())
     assert cities["stm"]["labels"]["fr"]["city"] == "Montréal"
     assert cities["stm"]["inputs"]["i3_alerts"] is True
     assert cities["stm"]["inputs"]["occupancy"] is True
@@ -110,7 +109,7 @@ def test_catalog_excludes_nonpublic_cities_and_requires_one_default(
     monkeypatch.setenv("ENGINE_PROVIDER_DECLARATIONS", str(tmp_path))
     (tmp_path / "default-city.txt").write_text("example\n", encoding="utf8")
     (tmp_path / "hidden.yaml").write_text(
-        "provider: {is_active: false}\npublic: {enabled: true}\n",
+        "declaration: 2\nid: hidden\nstage: capturing\n",
         encoding="utf8",
     )
     (tmp_path / "candidate.yaml").write_text("stage: candidate\n", encoding="utf8")
@@ -180,9 +179,7 @@ def test_data_health_refuses_a_private_city_even_without_the_proxy_header(
     )
     declaration = declarations / "gamma.yaml"
     declaration.write_text(
-        template.replace("  is_active: true", "  is_active: false").replace(
-            "  enabled: true", "  enabled: false"
-        ),
+        template.replace("stage: public", "stage: capturing", 1),
         encoding="utf-8",
     )
     monkeypatch.setenv("ENGINE_PROVIDER_DECLARATIONS", str(declarations))
@@ -258,3 +255,43 @@ def test_catalog_refreshes_a_republished_receipt_without_a_mirror_stamp_change(
     updated = receipts()
     assert updated.keys() == initial.keys()
     assert [day for day, digest in updated.items() if digest != initial[day]] == [replaced]
+
+
+def test_cities_exposes_stretch_receipts_and_local_record_through_skips_duckdb(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _build_store(tmp_path, cleaning_version=12)
+    day_dir = tmp_path / "stretch" / "v13" / "stm" / "2026-11-20"
+    day_dir.mkdir(parents=True)
+    day_manifest = day_dir / "manifest.json"
+    day_manifest.write_bytes(b'{"service_date":"2026-11-20","version":"13"}')
+    month_dir = tmp_path / "stretch" / "v13" / "stm" / "months" / "2026-11-deadbeef"
+    month_dir.mkdir(parents=True)
+    month_manifest = month_dir / "manifest.json"
+    month_manifest.write_bytes(b'{"month":"2026-11","version":"13"}')
+
+    def fail_connect(self: Store) -> None:
+        raise AssertionError("local record_through should not open DuckDB")
+
+    monkeypatch.setattr(Store, "connect", fail_connect)
+    app = Engine(store, concurrency=1, queue_size=0, queue_wait_ms=10)
+    tick = 0.0
+    monkeypatch.setattr("transit_engine.server.monotonic", lambda: tick)
+    status, _, body = asyncio.run(http(app, "/cities"))
+    assert status == 200
+    payload = json.loads(body)
+    stm = next(row for row in payload["providers"] if row["id"] == "stm")
+    assert stm["record_through"] is not None
+    assert list(stm["stretch_receipts"]["days"]) == ["2026-11-20"]
+    assert list(stm["stretch_receipts"]["months"]) == ["2026-11"]
+    first_revision = payload["record_receipts_revision"]
+    first_day_digest = stm["stretch_receipts"]["days"]["2026-11-20"]
+
+    day_manifest.write_bytes(b'{"service_date":"2026-11-20","version":"13","repaired":true}')
+    tick = 30.0
+    status, _, body = asyncio.run(http(app, "/cities"))
+    assert status == 200
+    refreshed = json.loads(body)
+    stm_after = next(row for row in refreshed["providers"] if row["id"] == "stm")
+    assert stm_after["stretch_receipts"]["days"]["2026-11-20"] != first_day_digest
+    assert refreshed["record_receipts_revision"] != first_revision

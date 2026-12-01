@@ -1,5 +1,4 @@
 import { untrack } from 'svelte';
-import { SvelteSet } from 'svelte/reactivity';
 import { nearestStops, type WithDistance } from '#lib/components/map/index.ts';
 import { frameCopy } from '#lib/components/shell/frameControlsState.ts';
 import type { FilterState } from '#lib/filters/index.ts';
@@ -28,7 +27,6 @@ import {
 	type MapReportRow,
 	type MapReportView,
 } from './mapReports';
-import { mapReportsCsv, type MapReportCsv } from './mapReportsCsv';
 import { buildMapReportLiveViewHref } from './mapReportsLink';
 import type { MapSelectionDetail } from './mapSelectionSession.svelte';
 import { recordPeekReading, type RecordMapLayer } from './recordMap';
@@ -43,12 +41,6 @@ export interface LiveTripOption {
 	readonly label: string;
 	readonly sublabel: string;
 	readonly search: string;
-}
-
-export interface MapReportRowFilter {
-	readonly routeId?: string;
-	readonly status?: readonly Vehicle['status'][];
-	readonly onlyNoRecentPosition?: boolean;
 }
 
 export interface MapReportLiveSource {
@@ -126,9 +118,7 @@ export interface MapReportState {
 	setCamera(camera: MapReportCamera | null): void;
 	headsign(row: Pick<MapReportRow, 'routeId' | 'directionId'>): string | null;
 	vehiclesInViewForRoute(routeId: string): number | null;
-	filterRows(criteria?: MapReportRowFilter): readonly MapReportRow[];
 	peekReading(recordHeadline: string | null, compact?: boolean): string;
-	exportCsv(): MapReportCsv | null;
 }
 
 const REPORT_STATUS_ORDER: Readonly<Record<Vehicle['status'], number>> = {
@@ -347,7 +337,8 @@ export function createMapReportState(dependencies: MapReportStateDependencies): 
 
 	function headsign(row: Pick<MapReportRow, 'routeId' | 'directionId'>): string | null {
 		if (!row.routeId || row.directionId == null) return null;
-		const names = new SvelteSet(
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedup set
+		const names = new Set(
 			dependencies
 				.routeDirections()
 				?.[row.routeId]?.filter((direction) => direction.dir === row.directionId)
@@ -360,16 +351,6 @@ export function createMapReportState(dependencies: MapReportStateDependencies): 
 	function vehiclesInViewForRoute(routeId: string): number | null {
 		if (reportView.kind !== 'ready') return null;
 		return reportView.model.rows.filter((row) => row.routeId === routeId).length;
-	}
-
-	function filterRows(criteria: MapReportRowFilter = {}): readonly MapReportRow[] {
-		const { routeId, status, onlyNoRecentPosition } = criteria;
-		return sortedRows.filter((row) => {
-			if (routeId !== undefined && row.routeId !== routeId) return false;
-			if (status && status.length > 0 && !status.includes(row.status)) return false;
-			if (onlyNoRecentPosition && !row.noRecentPosition) return false;
-			return true;
-		});
 	}
 
 	function peekReading(recordHeadline: string | null, compact = false): string {
@@ -407,11 +388,6 @@ export function createMapReportState(dependencies: MapReportStateDependencies): 
 			if (!compact) reading += ' ' + tr('in view', 'en vue');
 		}
 		return mode + ' · ' + reading;
-	}
-
-	function exportCsv(): MapReportCsv | null {
-		if (reportView.kind !== 'ready') return null;
-		return mapReportsCsv(reportView.model);
 	}
 
 	return {
@@ -482,8 +458,6 @@ export function createMapReportState(dependencies: MapReportStateDependencies): 
 		setCamera,
 		headsign,
 		vehiclesInViewForRoute,
-		filterRows,
 		peekReading,
-		exportCsv,
 	};
 }

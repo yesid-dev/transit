@@ -11,28 +11,23 @@ from transit_ops.settings import Settings
 FIXTURES = Path(__file__).parent / "fixtures" / "providers"
 
 
-def write_provider(directory, legacy=False, name="fixture_city", **changes):
-    source = "fixture_city_legacy.yaml" if legacy else "fixture_city.yaml"
-    payload = yaml.safe_load((FIXTURES / source).read_text(encoding="utf-8"))
-    if legacy:
-        payload["provider"]["provider_id"] = name
-    else:
-        payload["id"] = name
+def write_provider(directory, name="fixture_city", **changes):
+    payload = yaml.safe_load((FIXTURES / "fixture_city.yaml").read_text(encoding="utf-8"))
+    payload["id"] = name
     payload.update(changes)
     path = directory / f"{name}.yaml"
     path.write_text(yaml.safe_dump(payload), encoding="utf-8")
     return path
 
 
-def test_registry_loads_a_declaration_beside_an_old_format_file(tmp_path):
+def test_registry_loads_declaration_v2_files(tmp_path):
     path = write_provider(tmp_path)
-    write_provider(tmp_path, legacy=True, name="older")
+    write_provider(tmp_path, name="second_city")
     registry = ProviderRegistry(tmp_path, Settings(_env_file=None))
-    assert registry.list_provider_ids() == ["fixture_city", "older"]
+    assert registry.list_provider_ids() == ["fixture_city", "second_city"]
     assert registry.list_active_provider_ids() == []
     actual = registry.get_provider("fixture_city")
     assert isinstance(actual, ProviderManifest)
-    assert actual == load_provider_manifest(FIXTURES / "fixture_city_legacy.yaml")
     assert load_provider_manifest(path) == actual
     assert (actual.provider.is_active, actual.public.enabled) == (False, False)
     assert list(actual.feeds) == [
@@ -50,7 +45,7 @@ def test_registry_loads_a_declaration_beside_an_old_format_file(tmp_path):
         ({"declaration": None}, "declaration"),
         ({"id": "another"}, "id must equal"),
         ({"feeds": "private-payload"}, "feeds"),
-        ({"provider": {"credential": "private-payload"}}, "mixed provider formats"),
+        ({"provider": {"credential": "private-payload"}}, "unknown key"),
     ],
 )
 def test_registry_rejects_mixed_or_invalid_declarations(tmp_path, changes, match):
@@ -63,38 +58,15 @@ def test_registry_rejects_mixed_or_invalid_declarations(tmp_path, changes, match
     assert path.name in str(error.value)
 
 
-def test_registry_refuses_duplicates_and_sanitizes_yaml(tmp_path):
-    write_provider(tmp_path)
-    path = write_provider(tmp_path, legacy=True, name="other")
-    path.write_text(path.read_text().replace("provider_id: other", "provider_id: fixture_city"))
-    with pytest.raises(ValueError, match="Duplicate provider_id"):
-        ProviderRegistry(tmp_path, Settings(_env_file=None))
-    path.write_text("id: [private-payload", encoding="utf-8")
+def test_registry_refuses_legacy_files_and_sanitizes_yaml(tmp_path):
+    legacy = tmp_path / "other.yaml"
+    legacy.write_text("provider:\n  provider_id: other\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="declaration"):
+        load_provider_manifest(legacy)
+    legacy.write_text("id: [private-payload", encoding="utf-8")
     with pytest.raises(ValueError, match="other.yaml: file") as error:
-        load_provider_manifest(path)
+        load_provider_manifest(legacy)
     assert "private-payload" not in str(error.value)
-
-
-class RecordingEngine:
-    def __init__(self):
-        self.params = []
-
-    def begin(self):
-        return self
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        pass
-
-    def execute(self, statement, params=None):
-        if params is not None:
-            self.params.append(params)
-        return self
-
-    def scalar_one(self):
-        return 1
 
 
 def test_declaration_keeps_show_provider_values(tmp_path, monkeypatch):
@@ -118,13 +90,8 @@ def test_declaration_keeps_show_provider_values(tmp_path, monkeypatch):
         },
     )
     result = CliRunner().invoke(cli.app, ["show-provider", "fixture_city"])
-    assert result.exit_code == 0, result.output
-    display = json.loads(result.stdout)
-    assert display["provider"]["bounds"] == dict(
-        min_longitude=-81, min_latitude=41, max_longitude=-72, max_latitude=49
-    )
-    assert display["public"]["basemap_url"] == "map.json"
-    assert display["public"]["posters_url"] == "posters.json"
-    assert display["public"]["basemap_bounds"] == dict(
-        min_longitude=-82, min_latitude=40, max_longitude=-71, max_latitude=50
-    )
+    assert result.exit_code == 0
+    shown = json.loads(result.stdout)
+    assert shown["provider"]["provider_id"] == "fixture_city"
+    assert shown["provider"]["is_active"] is True
+    assert shown["public"]["enabled"] is True

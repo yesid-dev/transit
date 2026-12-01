@@ -1,8 +1,27 @@
 import type { VehicleFeature } from '../vehicleLayer';
 import { type Coord, walkAlong } from '../polyline';
 import { fixAgeS, projectVehicle, type ProjectVehicleResult } from '../vehicleProjection';
-import { BLEND_MS } from './constants';
-import { blendBearing, normalizeBearing, power1Out, roundCoordinate } from './easing';
+
+export const BLEND_MS = 1500;
+export const MIN_RENDER_INTERVAL_MS = 1000 / 30;
+
+function roundCoordinate(value: number): number {
+	return Math.round(value * 1e6) / 1e6;
+}
+
+function normalizeBearing(value: number): number {
+	return ((value % 360) + 360) % 360;
+}
+
+function blendBearing(from: number, to: number, t: number): number {
+	const delta = ((to - from + 540) % 360) - 180;
+	return Math.round(normalizeBearing(from + delta * t));
+}
+
+export function power1Out(t: number): number {
+	const u = t <= 0 ? 0 : t >= 1 ? 1 : t;
+	return 1 - (1 - u) * (1 - u);
+}
 
 export interface VehicleFix {
 	reportedUtc: string | null | undefined;
@@ -73,7 +92,7 @@ export function projectEntry(
 			blend?.fromS != null ? blend.fromS + Math.max(0, targetS - blend.fromS) * e : targetS,
 		);
 		entry.drawnS = s;
-		const sample = walkAlong(invariants.shape, s, invariants.lengths)!;
+		const sample = walkAlong(invariants.shape, s, invariants.lengths, invariants.shape[0]?.[1])!;
 		lon = sample.coord[0];
 		lat = sample.coord[1];
 		bearing = Math.round(sample.bearing);

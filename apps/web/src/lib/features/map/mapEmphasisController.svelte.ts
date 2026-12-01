@@ -3,9 +3,7 @@ import { STOPS_SOURCE } from '#lib/components/map/index.ts';
 import type { MapSelection } from './mapSelectionSession.svelte';
 import type { MapSelectionSession } from './mapSelectionSession.svelte';
 
-export type MapEmphasisTarget =
-	| { readonly kind: 'vehicle'; readonly id: string }
-	| { readonly kind: 'stop'; readonly id: string };
+export type MapEmphasisTarget = { readonly kind: 'stop'; readonly id: string };
 
 type ReadonlySelectionController = Pick<MapSelectionSession, 'hovered' | 'selected'>;
 
@@ -18,13 +16,11 @@ export interface MapEmphasisController {
 }
 
 function emphasisTarget(selection: MapSelection | null): MapEmphasisTarget | null {
-	return selection?.kind === 'vehicle' || selection?.kind === 'stop'
-		? { kind: selection.kind, id: selection.id }
-		: null;
+	return selection?.kind === 'stop' ? { kind: 'stop', id: selection.id } : null;
 }
 
 function sameTarget(a: MapEmphasisTarget | null, b: MapEmphasisTarget | null): boolean {
-	return a?.kind === b?.kind && a?.id === b?.id;
+	return a?.id === b?.id && Boolean(a) === Boolean(b);
 }
 
 function setState(
@@ -32,9 +28,7 @@ function setState(
 	target: MapEmphasisTarget,
 	property: 'hovered' | 'selected',
 ): void {
-	if (target.kind === 'stop') {
-		map.setFeatureState({ source: STOPS_SOURCE, id: target.id }, { [property]: true });
-	}
+	map.setFeatureState({ source: STOPS_SOURCE, id: target.id }, { [property]: true });
 }
 
 function removeState(
@@ -42,8 +36,7 @@ function removeState(
 	target: MapEmphasisTarget,
 	property: 'hovered' | 'selected',
 ): void {
-	if (target.kind === 'stop')
-		map.removeFeatureState({ source: STOPS_SOURCE, id: target.id }, property);
+	map.removeFeatureState({ source: STOPS_SOURCE, id: target.id }, property);
 }
 
 export function createMapEmphasisController(

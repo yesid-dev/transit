@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 import csv
-import hashlib
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
-from io import BufferedIOBase, TextIOWrapper
+from io import TextIOWrapper
 from pathlib import Path
-from zipfile import ZipExtFile, ZipFile
+from zipfile import ZipFile
 
 from transit_ops.gtfs.types import (
     parse_gtfs_binary,
@@ -15,6 +14,7 @@ from transit_ops.gtfs.types import (
     parse_gtfs_service_time,
 )
 
+FREQUENCIES_MEMBER = "frequencies.txt"
 REQUIRED_STATIC_MEMBERS = {
     "routes.txt",
     "trips.txt",
@@ -26,12 +26,6 @@ OPTIONAL_SERVICE_MEMBERS = {
     "calendar_dates.txt",
 }
 REQUIRED_COLUMNS_BY_MEMBER: dict[str, set[str]] = {
-    # Single-agency feeds may omit agency_id; synthesize the provider key.
-    "agency.txt": {
-        "agency_name",
-        "agency_url",
-        "agency_timezone",
-    },
     "routes.txt": {"route_id", "route_type"},
     "trips.txt": {"route_id", "service_id", "trip_id"},
     # Validate conditional stop_name requirements per row, not at the header gate.
@@ -50,38 +44,20 @@ REQUIRED_COLUMNS_BY_MEMBER: dict[str, set[str]] = {
         "end_date",
     },
     "calendar_dates.txt": {"service_id", "date", "exception_type"},
-    "directions.txt": {
-        "route_direction_id",
-        "route_id",
-        "direction_id",
-        "direction",
-        "direction_legacy",
-    },
-    "feed_info.txt": {
-        "feed_publisher_name",
-        "feed_publisher_url",
-        "feed_lang",
-    },
-    "route_patterns.txt": {
-        "route_pattern_id",
-        "route_id",
-        "direction_id",
-        "route_pattern_typicality",
-    },
     "shapes.txt": {
         "shape_id",
         "shape_pt_lat",
         "shape_pt_lon",
         "shape_pt_sequence",
     },
-    "translations.txt": {
-        "table_name",
-        "field_name",
-        "language",
-        "record_id",
-        "translation",
-    },
+    FREQUENCIES_MEMBER: {"trip_id", "start_time", "end_time", "headway_secs"},
 }
+
+
+@dataclass(frozen=True)
+class RowRejection:
+    row_number: int
+    reason: str
 
 
 def _normalize_row(row: dict[str, str | None]) -> dict[str, str]:
@@ -107,10 +83,6 @@ def _require_value(row: Mapping[str, str], column_name: str, member_name: str) -
     return value
 
 
-def _synthesized_agency_id(provider_id: str) -> str:
-    return provider_id
-
-
 def _parse_optional_int(value: str | None) -> int | None:
     normalized = _blank_to_none(value)
     return int(normalized) if normalized is not None else None
@@ -129,15 +101,6 @@ def _parse_gtfs_date(value: str, member_name: str, column_name: str) -> date:
     return parse_gtfs_date(value, field_name=f"{member_name}.{column_name}")
 
 
-def _parse_optional_gtfs_date(
-    value: str | None, member_name: str, column_name: str
-) -> date | None:
-    normalized = _blank_to_none(value)
-    if normalized is None:
-        return None
-    return _parse_gtfs_date(normalized, member_name, column_name)
-
-
 def _parse_gtfs_bool(row: Mapping[str, str], column_name: str, member_name: str) -> bool:
     return parse_gtfs_binary(
         _require_value(row, column_name, member_name),
@@ -151,56 +114,6 @@ def _validate_gtfs_service_time(value: str | None, column_name: str) -> str | No
         return None
     parse_gtfs_service_time(normalized, field_name=f"stop_times.{column_name}")
     return normalized
-
-
-def _build_agency_record(
-    row: Mapping[str, str],
-    *,
-    provider_id: str,
-    dataset_version_id: int | None,
-) -> dict[str, object]:
-    return {
-        "dataset_version_id": dataset_version_id,
-        "provider_id": provider_id,
-        "agency_id": _blank_to_none(row.get("agency_id"))
-        or _synthesized_agency_id(provider_id),
-        "agency_name": _require_value(row, "agency_name", "agency.txt"),
-        "agency_url": _require_value(row, "agency_url", "agency.txt"),
-        "agency_timezone": _require_value(row, "agency_timezone", "agency.txt"),
-        "agency_lang": _blank_to_none(row.get("agency_lang")),
-        "agency_phone": _blank_to_none(row.get("agency_phone")),
-        "agency_fare_url": _blank_to_none(row.get("agency_fare_url")),
-    }
-
-
-def _build_feed_info_record(
-    row: Mapping[str, str],
-    *,
-    provider_id: str,
-    dataset_version_id: int | None,
-) -> dict[str, object]:
-    return {
-        "dataset_version_id": dataset_version_id,
-        "provider_id": provider_id,
-        "feed_publisher_name": _require_value(
-            row,
-            "feed_publisher_name",
-            "feed_info.txt",
-        ),
-        "feed_publisher_url": _require_value(
-            row,
-            "feed_publisher_url",
-            "feed_info.txt",
-        ),
-        "feed_lang": _require_value(row, "feed_lang", "feed_info.txt"),
-        "feed_start_date": _parse_optional_gtfs_date(
-            row.get("feed_start_date"), "feed_info.txt", "feed_start_date"
-        ),
-        "feed_end_date": _parse_optional_gtfs_date(
-            row.get("feed_end_date"), "feed_info.txt", "feed_end_date"
-        ),
-        "feed_version": _blank_to_none(row.get("feed_version")),
-    }
 
 
 def _discover_gtfs_members_from_zip(zip_file: ZipFile) -> dict[str, str]:
@@ -223,57 +136,13 @@ def validate_required_static_members(
     member_map: Mapping[str, str],
     *,
     strict_gtfs: bool = True,
-    conformance: list[dict[str, str]] | None = None,
 ) -> None:
     missing_members = sorted(REQUIRED_STATIC_MEMBERS - set(member_map))
     if missing_members:
         missing_display = ", ".join(missing_members)
         raise ValueError(f"Missing required GTFS members: {missing_display}")
-    if not (OPTIONAL_SERVICE_MEMBERS & set(member_map)):
-        if strict_gtfs:
-            raise ValueError(
-                "At least one of calendar.txt or calendar_dates.txt must be present."
-            )
-        if conformance is not None:
-            conformance.append(
-                {
-                    "member": "calendar.txt",
-                    "kind": "missing_service_calendar",
-                    "detail": "no calendar.txt or calendar_dates.txt present",
-                }
-            )
-
-
-@dataclass(frozen=True)
-class _MemberMetadata:
-    columns: list[str]
-    row_count: int
-    checksum_sha256: str
-
-
-class _HashingReader(BufferedIOBase):
-    """Hash the unchanged member bytes delivered to the text decoder."""
-
-    def __init__(self, source: ZipExtFile, update: Callable[[bytes], None]) -> None:
-        self.source = source
-        self.update = update
-
-    @property
-    def name(self) -> str:
-        return self.source.name
-
-    def readable(self) -> bool:
-        return True
-
-    def read1(self, size: int = -1) -> bytes:
-        data = self.source.read1(size)
-        self.update(data)
-        return data
-
-    def read(self, size: int = -1) -> bytes:
-        data = self.source.read(size)
-        self.update(data)
-        return data
+    if strict_gtfs and not (OPTIONAL_SERVICE_MEMBERS & set(member_map)):
+        raise ValueError("At least one of calendar.txt or calendar_dates.txt must be present.")
 
 
 def _iter_gtfs_rows(
@@ -281,22 +150,13 @@ def _iter_gtfs_rows(
     *,
     member_name: str,
     required_columns: set[str],
-    member_metadata: dict[str, _MemberMetadata] | None = None,
 ) -> Iterator[dict[str, str]]:
-    digest = hashlib.sha256()
     with (
         zip_file.open(member_name, "r") as raw_handle,
-        TextIOWrapper(
-            _HashingReader(raw_handle, digest.update)
-            if member_metadata is not None
-            else raw_handle,
-            encoding="utf-8-sig",
-            newline="",
-        ) as text_handle,
+        TextIOWrapper(raw_handle, encoding="utf-8-sig", newline="") as text_handle,
     ):
         reader = csv.DictReader(text_handle)
-        columns = list(reader.fieldnames or [])
-        fieldnames = set(columns)
+        fieldnames = set(reader.fieldnames or [])
         if not fieldnames:
             raise ValueError(f"{member_name} is missing a header row.")
 
@@ -305,13 +165,8 @@ def _iter_gtfs_rows(
             missing_display = ", ".join(missing_columns)
             raise ValueError(f"{member_name} is missing required columns: {missing_display}")
 
-        row_count = 0
         for row in reader:
-            row_count += 1
             yield _normalize_row(row)
-        # Publish a complete receipt only after EOF.
-        if member_metadata is not None:
-            member_metadata[member_name] = _MemberMetadata(columns, row_count, digest.hexdigest())
 
 
 def _build_route_record(
@@ -474,47 +329,6 @@ def _build_calendar_date_record(
     }
 
 
-def _build_direction_record(
-    row: Mapping[str, str],
-    *,
-    provider_id: str,
-    dataset_version_id: int | None,
-) -> dict[str, object]:
-    return {
-        "dataset_version_id": dataset_version_id,
-        "provider_id": provider_id,
-        "route_direction_id": _require_value(row, "route_direction_id", "directions.txt"),
-        "route_id": _require_value(row, "route_id", "directions.txt"),
-        "direction_id": _parse_required_int(row, "direction_id", "directions.txt"),
-        "direction": _require_value(row, "direction", "directions.txt"),
-        "direction_legacy": _require_value(row, "direction_legacy", "directions.txt"),
-    }
-
-
-def _build_route_pattern_record(
-    row: Mapping[str, str],
-    *,
-    provider_id: str,
-    dataset_version_id: int | None,
-) -> dict[str, object]:
-    return {
-        "dataset_version_id": dataset_version_id,
-        "provider_id": provider_id,
-        "route_pattern_id": _require_value(
-            row,
-            "route_pattern_id",
-            "route_patterns.txt",
-        ),
-        "route_id": _require_value(row, "route_id", "route_patterns.txt"),
-        "direction_id": _parse_required_int(row, "direction_id", "route_patterns.txt"),
-        "route_pattern_typicality": _parse_required_int(
-            row,
-            "route_pattern_typicality",
-            "route_patterns.txt",
-        ),
-    }
-
-
 def _build_shape_record(
     row: Mapping[str, str],
     *,
@@ -536,20 +350,77 @@ def _build_shape_record(
     }
 
 
-def _build_translation_record(
+def _build_frequency_record(
     row: Mapping[str, str],
     *,
     provider_id: str,
     dataset_version_id: int | None,
-    translation_row_number: int,
 ) -> dict[str, object]:
+    trip_id = _require_value(row, "trip_id", FREQUENCIES_MEMBER)
+    start = _require_value(row, "start_time", FREQUENCIES_MEMBER)
+    end = _require_value(row, "end_time", FREQUENCIES_MEMBER)
+    start_s = parse_gtfs_service_time(start, field_name="frequencies.start_time").total_seconds
+    end_s = parse_gtfs_service_time(end, field_name="frequencies.end_time").total_seconds
+    if end_s <= start_s:
+        raise ValueError("frequencies.end_time must be after start_time.")
+    headway = int(_require_value(row, "headway_secs", FREQUENCIES_MEMBER))
+    if headway <= 0:
+        raise ValueError("frequencies.headway_secs must be positive.")
+    exact_text = _blank_to_none(row.get("exact_times"))
+    if exact_text is not None and exact_text not in {"0", "1"}:
+        raise ValueError("frequencies.exact_times must be 0 or 1.")
+    exact = int(exact_text) if exact_text is not None else None
     return {
-        "dataset_version_id": dataset_version_id,
         "provider_id": provider_id,
-        "translation_row_number": translation_row_number,
-        "table_name": _require_value(row, "table_name", "translations.txt"),
-        "field_name": _require_value(row, "field_name", "translations.txt"),
-        "language": _require_value(row, "language", "translations.txt"),
-        "record_id": _require_value(row, "record_id", "translations.txt"),
-        "translation": _require_value(row, "translation", "translations.txt"),
+        "dataset_version_id": dataset_version_id,
+        "trip_id": trip_id,
+        "start_time": start,
+        "end_time": end,
+        "headway_secs": headway,
+        "exact_times": exact,
     }
+
+
+_BUILDERS: dict[str, Callable[..., dict[str, object]]] = {
+    FREQUENCIES_MEMBER: _build_frequency_record,
+    "routes.txt": _build_route_record,
+    "trips.txt": _build_trip_record,
+    "stops.txt": _build_stop_record,
+    "stop_times.txt": _build_stop_time_record,
+    "calendar.txt": _build_calendar_record,
+    "calendar_dates.txt": _build_calendar_date_record,
+    "shapes.txt": _build_shape_record,
+}
+
+
+def iter_member_rows(
+    archive: ZipFile,
+    member: str,
+    *,
+    provider_id: str,
+    dataset_version_id: int | None = None,
+) -> Iterator[dict[str, object] | RowRejection]:
+    if member not in _BUILDERS:
+        raise ValueError(
+            f"Unknown GTFS member '{member}'; known keys: {', '.join(sorted(_BUILDERS))}"
+        )
+    member_name = _discover_gtfs_members_from_zip(archive).get(member)
+    if member_name is None:
+        return
+    rows = _iter_gtfs_rows(
+        archive,
+        member_name=member_name,
+        required_columns=REQUIRED_COLUMNS_BY_MEMBER[member],
+    )
+    builder = _BUILDERS[member]
+    for row_number, row in enumerate(rows, start=1):
+        try:
+            yield builder(row, provider_id=provider_id, dataset_version_id=dataset_version_id)
+        except ValueError as exc:
+            yield RowRejection(row_number, str(exc))
+
+
+def required_members(archive: ZipFile, *, strict_gtfs: bool = True) -> None:
+    validate_required_static_members(
+        _discover_gtfs_members_from_zip(archive), strict_gtfs=strict_gtfs
+    )

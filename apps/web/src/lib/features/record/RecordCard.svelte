@@ -69,7 +69,7 @@
 		reserveFor?: Awaitable<unknown>;
 		/**
 		 * The stamp sits under the title whenever the card is narrower than 560 px, so two cards of a
-		 * row start their bodies at the same height (holistic pass F1.2); wider, it keeps its corner.
+		 * row start their bodies at the same height; wider, it keeps its corner.
 		 */
 		stampRule?: boolean;
 	} = $props();

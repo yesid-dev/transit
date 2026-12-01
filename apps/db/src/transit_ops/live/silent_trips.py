@@ -7,22 +7,32 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from heapq import nsmallest
-from typing import Any
 from zoneinfo import ZoneInfo
 
+from transit_ops.live.models import (
+    UNMEASURED,
+    FeedStatus,
+    LiveSnapshot,
+    SilentTripSummary,
+)
 from transit_ops.live.trip_instances import REMOVED_TRIPS, LiveTripInstances, position_publication
 from transit_ops.providers.schedule import service_day_start
 
 REPORT_WINDOW_SECONDS = 90
 START_GRACE_SECONDS = 300
 SILENT_TRIP_LIMIT = 100
-UNMEASURED = {
-    "scheduled_now": None,
-    "non_responding": None,
-    "cancelled_now": None,
-    "non_responding_by_route": None,
-    "silent_trips": None,
-}
+
+__all__ = [
+    "REPORT_WINDOW_SECONDS",
+    "SILENT_TRIP_LIMIT",
+    "START_GRACE_SECONDS",
+    "UNMEASURED",
+    "SilentTripSummary",
+    "TripReporting",
+    "TripSpan",
+    "count_silent_trips",
+    "feed_is_fresh",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,7 +53,7 @@ def count_silent_trips(
     reports: Iterable[tuple[str, date]],
     cancellations: Iterable[tuple[str, date]],
     history: Mapping[tuple[str, date], datetime] | None = None,
-) -> dict[str, object]:
+) -> SilentTripSummary:
     reported = set(reports)
     cancelled = set(cancellations)
     silent_by_route: Counter[str] = Counter()
@@ -68,14 +78,14 @@ def count_silent_trips(
     longest = nsmallest(
         SILENT_TRIP_LIMIT, silent, key=lambda item: (item[0], item[1], item[2].trip_id)
     )
-    return {
-        "scheduled_now": scheduled,
-        "non_responding": silent_by_route.total(),
-        "cancelled_now": cancelled_now,
-        "non_responding_by_route": [
+    return SilentTripSummary(
+        scheduled_now=scheduled,
+        non_responding=silent_by_route.total(),
+        cancelled_now=cancelled_now,
+        non_responding_by_route=tuple(
             {"route_id": line, "count": count} for line, count in sorted(silent_by_route.items())
-        ],
-        "silent_trips": [
+        ),
+        silent_trips=tuple(
             {
                 "trip_id": trip.trip_id,
                 "route_id": trip.route_id,
@@ -88,19 +98,19 @@ def count_silent_trips(
                 "silent_for_seconds": int((now - since).total_seconds()),
             }
             for since, _, trip, departure, observed in longest
-        ],
-    }
+        ),
+    )
 
 
-def feed_is_fresh(feed: dict[str, Any], now: datetime) -> bool:
-    captured = feed["captured_at"]
-    if not captured or feed["read_failed"]:
+def feed_is_fresh(feed: FeedStatus, now: datetime) -> bool:
+    captured = feed.captured_at
+    if not captured or feed.read_failed:
         return False
     age = (now - datetime.fromisoformat(captured)).total_seconds()
-    observed = datetime.fromisoformat(feed["source_at"] or captured)
+    observed = datetime.fromisoformat(feed.source_at or captured)
     source_age = (now - observed).total_seconds()
-    limit = feed["fresh_for_seconds"]
-    return 0 <= age < limit and -5 <= source_age < limit + feed["source_lag_seconds"]
+    limit = feed.fresh_for_seconds
+    return 0 <= age < limit and -5 <= source_age < limit + feed.source_lag_seconds
 
 
 class TripReporting:
@@ -112,17 +122,19 @@ class TripReporting:
         self.last_positions: dict[tuple[str, date], datetime] = {}
 
     def observe(
-        self, snapshot: Mapping[str, Any], now: datetime, instances: LiveTripInstances
+        self, snapshot: LiveSnapshot, now: datetime, instances: LiveTripInstances
     ) -> tuple[set[tuple[str, date]], set[tuple[str, date]]] | None:
-        feeds = list(snapshot["feeds"].values())
-        movement = [
-            feed for feed in feeds if feed["family"] in ("vehicle_positions", "trip_updates")
-        ]
-        positions = [feed for feed in movement if feed["family"] == "vehicle_positions"]
-        vehicles = snapshot["vehicle_positions"] or ()
+        feeds = list(snapshot.feeds.values())
+        movement = [feed for feed in feeds if feed.family in ("vehicle_positions", "trip_updates")]
+        positions = [feed for feed in movement if feed.family == "vehicle_positions"]
+        vehicles = snapshot.vehicle_positions or ()
         if not positions or not all(feed_is_fresh(feed, now) for feed in positions):
             return None
-        captured = min(datetime.fromisoformat(feed["captured_at"]) for feed in positions)
+        captured = min(
+            datetime.fromisoformat(feed.captured_at)
+            for feed in positions
+            if feed.captured_at is not None
+        )
         if instances.days:
             self.last_positions = {
                 key: stamp for key, stamp in self.last_positions.items() if key[1] in instances.days
@@ -133,13 +145,9 @@ class TripReporting:
             if (now - stamp).total_seconds() < self.window
         }
         for vehicle in vehicles:
-            if not vehicle["trip_id"]:
+            if not vehicle.trip_id:
                 continue
-            stamp = (
-                datetime.fromisoformat(vehicle["observed_at"])
-                if vehicle["observed_at"]
-                else captured
-            )
+            stamp = datetime.fromisoformat(vehicle.observed_at) if vehicle.observed_at else captured
             age = (now - stamp).total_seconds()
             if age < -5:
                 continue
@@ -150,16 +158,16 @@ class TripReporting:
             if age < self.window:
                 published = position_publication(vehicle, captured)
                 self.reports[key] = max(published, self.reports.get(key, published))
-            if vehicle["observed_at"]:
+            if vehicle.observed_at:
                 self.last_positions[key] = max(stamp, self.last_positions.get(key, stamp))
-        if not any(vehicle["trip_id"] for vehicle in vehicles) or not all(
+        if not any(vehicle.trip_id for vehicle in vehicles) or not all(
             feed_is_fresh(feed, now) for feed in movement
         ):
             return None
         cancelled = {
             (instance.trip_id, instance.service_date)
-            for row in snapshot["trip_updates"] or ()
-            if row["relationship"] in REMOVED_TRIPS
-            if (instance := instances.resolve(row, now, update=True)[0]) is not None
+            for row in snapshot.trip_updates or ()
+            if row.relationship in REMOVED_TRIPS
+            if (instance := instances.resolve(row, now)[0]) is not None
         }
         return set(self.reports), cancelled

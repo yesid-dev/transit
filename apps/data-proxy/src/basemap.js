@@ -1,4 +1,5 @@
-import { cleanObjectReader } from "./clean-download-store.js";
+import { cleanStorage } from "./clean-download-store.js";
+import { formatContentRange, isForwardableByteRange, parseContentRange } from "./http-range.js";
 
 export function publicBasemapUrl(city, legacyUrl) {
   if (typeof legacyUrl !== "string") return null;
@@ -77,15 +78,15 @@ async function readyBody(body, length) {
 
 export async function serveCleanBasemap(request, env, city, file) {
   request.signal.throwIfAborted();
-  const read = cleanObjectReader(env);
+  const storage = cleanStorage(env);
   const controller = new AbortController();
   const signal = AbortSignal.any([request.signal, controller.signal]);
   const timer = setTimeout(() => {
     controller.abort(new DOMException("Clean basemap read timed out", "TimeoutError"));
   }, READ_START_TIMEOUT_MS);
   try {
-    if (!read) throw new CleanBasemapFailure("not configured");
-    const response = await readCleanBasemap(request, read, basemapKey(city, file), signal);
+    if (!storage) throw new CleanBasemapFailure("not configured");
+    const response = await readCleanBasemap(request, storage, basemapKey(city, file), signal);
     if (signal.aborted) {
       await response?.body?.cancel().catch(() => {});
       signal.throwIfAborted();
@@ -100,18 +101,17 @@ export async function serveCleanBasemap(request, env, city, file) {
   }
 }
 
-async function readCleanBasemap(request, read, key, signal) {
+async function readCleanBasemap(request, storage, key, signal) {
   const upstream = new Headers();
   for (const name of CONDITIONAL_HEADERS) {
     if (request.headers.has(name)) upstream.set(name, request.headers.get(name));
   }
   const range = request.method === "GET" ? request.headers.get("range") : null;
-  const match = /^bytes=(?:(\d+)-(\d*)|-(\d+))$/i.exec(range ?? "");
-  if (match && (!match[2] || BigInt(match[2]) >= BigInt(match[1]))) {
+  if (isForwardableByteRange(range)) {
     upstream.set("range", range);
   }
 
-  const response = await read(request.method, key, upstream, signal);
+  const response = await storage.request(request.method, key, upstream, signal);
   const headers = new Headers({ "accept-ranges": "bytes" });
   if (response.status === 404) {
     await response.body?.cancel().catch(() => {});
@@ -126,10 +126,12 @@ async function readCleanBasemap(request, read, key, signal) {
   let metadata = response.headers;
   if (response.status === 304 || response.status === 412) {
     await response.body?.cancel();
-    // Conditional S3 responses can omit the HTTP metadata that the binding returns.
-    const head = await read("HEAD", key, new Headers(), signal);
-    if (head.status !== 200) return unusable(head);
-    metadata = head.headers;
+    // Conditional S3 responses may omit ETag or Content-Type headers.
+    if (!metadata.get("etag") || !metadata.get("content-type")) {
+      const head = await storage.request("HEAD", key, new Headers(), signal);
+      if (head.status !== 200) return unusable(head);
+      metadata = head.headers;
+    }
   } else if (response.status !== (upstream.has("range") ? 206 : 200)) {
     return unusable(response);
   }
@@ -149,10 +151,11 @@ async function readCleanBasemap(request, read, key, signal) {
     return unusable(response, "invalid response");
   }
   if (range) {
-    // The binding treats malformed and multiple ranges as a range over the whole object.
+    // Treat malformed and multiple ranges as a full-object 206 range response.
     const contentRange = upstream.has("range")
-      ? response.headers.get("content-range") : `bytes 0-${length - 1}/${length}`;
-    if (!/^bytes \d+-\d+\/\d+$/.test(contentRange ?? "")) {
+      ? response.headers.get("content-range")
+      : formatContentRange(0, length, length);
+    if (!parseContentRange(contentRange)) {
       return unusable(response, "invalid response");
     }
     headers.set("content-length", String(length));

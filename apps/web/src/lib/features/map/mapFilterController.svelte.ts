@@ -1,4 +1,4 @@
-import { SvelteMap, SvelteSet, SvelteURL } from 'svelte/reactivity';
+import { SvelteURL } from 'svelte/reactivity';
 import { colourDimension } from '#lib/components/map/vehicleLayer.ts';
 import { directionHeadsigns } from '#lib/features/lines/directions.ts';
 import {
@@ -148,7 +148,8 @@ export function createMapFilterController(
 	const chosenLine = $derived(liveChoice?.kind === 'line' ? liveChoice : null);
 
 	const mapRouteTypes = $derived(
-		new SvelteMap(dependencies.selection().routesIndex.map((route) => [route.id, route.type])),
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- immutable lookup map rebuilt by $derived
+		new Map(dependencies.selection().routesIndex.map((route) => [route.id, route.type])),
 	);
 	const lineScopeActive = $derived(
 		(!chosenLine && store.routes.size > 0) || store.state.mapReadings?.vehicleType !== undefined,
@@ -174,8 +175,10 @@ export function createMapFilterController(
 		if (!chosenLine) return state;
 		return {
 			...state,
-			routes: new SvelteSet([chosenLine.id]),
-			...(chosenLine.trip ? { trips: new SvelteSet([chosenLine.trip]) } : {}),
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- immutable filter snapshot inside $derived
+			routes: new Set([chosenLine.id]),
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- immutable filter snapshot inside $derived
+			...(chosenLine.trip ? { trips: new Set([chosenLine.trip]) } : {}),
 		};
 	});
 
@@ -193,7 +196,8 @@ export function createMapFilterController(
 		isRecordLayer ? (!store.routes.size ? recordLine || undefined : undefined) : chosenLine?.id,
 	);
 	const readingLineIds = $derived([
-		...new SvelteSet([...mapFilterRoutes, ...(focusedReadingLine ? [focusedReadingLine] : [])]),
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedup set inside $derived
+		...new Set([...mapFilterRoutes, ...(focusedReadingLine ? [focusedReadingLine] : [])]),
 	]);
 	const recordDirection = $derived.by(() => {
 		if (store.state.mapReadings?.direction !== undefined) {
@@ -209,7 +213,8 @@ export function createMapFilterController(
 	const readingDirections = $derived.by<readonly MapReadingDirectionOption[]>(() => {
 		if (readingLineIds.length !== 1) return [];
 		const id = readingLineIds[0]!;
-		const stopNames = new SvelteMap(
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local lookup map inside $derived
+		const stopNames = new Map(
 			dependencies.selection().stops.map(({ id: stopId, name }) => [stopId, name]),
 		);
 		const signs = directionHeadsigns(dependencies.routeDirections()?.[id], stopNames);
@@ -247,7 +252,8 @@ export function createMapFilterController(
 		const scopedLines = Object.entries(dependencies.routeDirections() ?? {}).filter(([line]) =>
 			matchesMapLine(line),
 		);
-		const ids = new SvelteSet(
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local membership set inside $derived
+		const ids = new Set(
 			scopedLines.flatMap(([, directions]) =>
 				directions
 					.filter((item) => direction === undefined || item.dir === direction)
@@ -329,7 +335,8 @@ export function createMapFilterController(
 			: choice?.kind === 'line'
 				? choice.id
 				: null;
-		const routes = new SvelteSet([...state.routes, ...(previousLine ? [previousLine] : []), id]);
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- one-shot URL serialization input
+		const routes = new Set([...state.routes, ...(previousLine ? [previousLine] : []), id]);
 		if (choice?.kind === 'line') dependencies.selection().close();
 		urlCoordinator.writeFilters(toSearchString({ ...state, routes }), (params) => {
 			if (isRecordLayer) params.delete('recordLine');
@@ -349,7 +356,8 @@ export function createMapFilterController(
 		const state = readMapFilters(url.searchParams);
 		const choice = isRecordLayer ? null : readLiveMapChoice(url.searchParams);
 		const removesFocus = choice?.kind === 'line' && choice.id === id;
-		const routes = new SvelteSet([...state.routes].filter((route) => route !== id));
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- one-shot URL serialization input
+		const routes = new Set([...state.routes].filter((route) => route !== id));
 		if (removesFocus) dependencies.selection().close();
 		urlCoordinator.writeFilters(toSearchString({ ...state, routes }), (params) => {
 			if (isRecordLayer && params.get('recordLine') === id) {

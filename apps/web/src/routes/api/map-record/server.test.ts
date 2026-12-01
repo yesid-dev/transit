@@ -1,17 +1,26 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { GET } from './+server';
 
-const query = vi.hoisted(() => vi.fn());
-vi.mock('#lib/server/engine.ts', () => ({ query }));
+const { query, getCityCatalog } = vi.hoisted(() => ({
+	query: vi.fn(),
+	getCityCatalog: vi.fn(),
+}));
+vi.mock('#lib/server/engine.ts', () => ({ query, getCityCatalog }));
 
-function request(search: string, layer = 'corridors') {
-	const url = new URL(`https://transit.yesid.dev/api/map-record?city=stm&layer=${layer}&${search}`);
+function request(search: string, layer = 'corridors', city = 'stm') {
+	const url = new URL(
+		`https://transit.yesid.dev/api/map-record?city=${city}&layer=${layer}&${search}`,
+	);
 	return GET({ url, request: new Request(url) } as Parameters<typeof GET>[0]);
 }
 
 const dates = 'from=2026-11-01&to=2026-11-02';
 
-beforeEach(() => query.mockReset());
+beforeEach(() => {
+	query.mockReset();
+	getCityCatalog.mockReset().mockRejectedValue(new Error('offline'));
+});
+afterEach(() => vi.useRealTimers());
 
 it.each([
 	'from=2026-11-02&to=2026-11-01',
@@ -136,4 +145,56 @@ it.each([
 		to: '2026-10-13',
 	});
 	expect(query.mock.lastCall?.slice(2)).toEqual([null, true, expect.any(AbortSignal)]);
+});
+
+it('uses the selected city timezone from catalog metadata for date validation', async () => {
+	vi.useFakeTimers();
+	// 2026-11-22 01:30 in America/Toronto, 2026-11-21 22:30 in America/Los_Angeles.
+	vi.setSystemTime(new Date('2026-11-22T06:30:00Z'));
+	getCityCatalog.mockResolvedValue({
+		providers: [
+			{ id: 'stm', timezone: 'America/Toronto' },
+			{ id: 'translink', timezone: 'America/Los_Angeles' },
+			{ id: 'tokyo', timezone: 'Asia/Tokyo' },
+		],
+	});
+	query.mockResolvedValue({ kind: 'busy' });
+
+	const westRejected = await request('from=2026-11-21&to=2026-11-22', 'corridors', 'translink');
+	expect(westRejected.status).toBe(400);
+	expect(await westRejected.json()).toEqual({ state: 'invalid_period' });
+	expect(query).not.toHaveBeenCalled();
+
+	const eastAllowed = await request('from=2026-11-21&to=2026-11-22', 'corridors', 'stm');
+	expect(eastAllowed.status).toBe(503);
+	expect(query).toHaveBeenCalledTimes(1);
+
+	// 2026-11-22 15:00 in America/Toronto, 2026-11-23 05:00 in Asia/Tokyo.
+	vi.setSystemTime(new Date('2026-11-22T20:00:00Z'));
+	const tokyoAllowed = await request('from=2026-11-22&to=2026-11-23', 'corridors', 'tokyo');
+	expect(tokyoAllowed.status).toBe(503);
+	expect(query).toHaveBeenCalledTimes(2);
+});
+
+it('falls back to America/Toronto when catalog lookup fails on a timezone boundary', async () => {
+	vi.useFakeTimers();
+	vi.setSystemTime(new Date('2026-11-22T06:30:00Z'));
+	getCityCatalog.mockRejectedValue(new Error('catalog down'));
+	query.mockResolvedValue({ kind: 'busy' });
+
+	const allowed = await request('from=2026-11-21&to=2026-11-22', 'corridors', 'stm');
+	expect(allowed.status).toBe(503);
+	expect(query).toHaveBeenCalledTimes(1);
+
+	const rejected = await request('from=2026-11-22&to=2026-11-23', 'corridors', 'stm');
+	expect(rejected.status).toBe(400);
+	expect(await rejected.json()).toEqual({ state: 'invalid_period' });
+	expect(query).toHaveBeenCalledTimes(1);
+});
+
+it('rejects invalid line entity IDs with invalid_line', async () => {
+	const response = await request(`${dates}&line=%2051`);
+	expect(response.status).toBe(400);
+	expect(await response.json()).toEqual({ state: 'invalid_line' });
+	expect(query).not.toHaveBeenCalled();
 });

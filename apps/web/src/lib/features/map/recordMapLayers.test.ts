@@ -143,27 +143,54 @@ it('tracks hover hits with pointer cursor, clears on leave or move, and ignores 
 		for (const run of handlers.get(name) ?? []) run(payload);
 	};
 
-	emit('mousemove', { point: { x: 120, y: 180 } });
-	expect(canvas.style.cursor).toBe('pointer');
-	expect(onhover).toHaveBeenLastCalledWith({ id: 'MR1', point: { x: 120, y: 180 } });
+	const frames = new Map<number, FrameRequestCallback>();
+	let nextFrameId = 1;
+	vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+		const id = nextFrameId++;
+		frames.set(id, cb);
+		return id;
+	});
+	vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+		frames.delete(id);
+	});
+	const flushFrames = () => {
+		const pending = [...frames.entries()];
+		frames.clear();
+		for (const [, cb] of pending) cb(16);
+	};
 
-	emit('movestart');
-	expect(canvas.style.cursor).toBe('');
-	expect(onhover).toHaveBeenLastCalledWith(null);
+	try {
+		// Multiple mousemove events within one animation frame coalesce to a single pick on the latest point.
+		emit('mousemove', { point: { x: 100, y: 160 } });
+		emit('mousemove', { point: { x: 120, y: 180 } });
+		expect(map.queryRenderedFeatures).not.toHaveBeenCalled();
+		flushFrames();
+		expect(map.queryRenderedFeatures).toHaveBeenCalledTimes(1);
+		expect(canvas.style.cursor).toBe('pointer');
+		expect(onhover).toHaveBeenLastCalledWith({ id: 'MR1', point: { x: 120, y: 180 } });
 
-	canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch' }));
-	onhover.mockClear();
-	emit('mousemove', { point: { x: 120, y: 180 } });
-	expect(onhover).not.toHaveBeenCalled();
+		emit('movestart');
+		expect(canvas.style.cursor).toBe('');
+		expect(onhover).toHaveBeenLastCalledWith(null);
 
-	canvas.dispatchEvent(Object.assign(new Event('pointermove'), { pointerType: 'mouse' }));
-	emit('mousemove', { point: { x: 140, y: 200 } });
-	expect(onhover).toHaveBeenLastCalledWith({ id: 'MR1', point: { x: 140, y: 200 } });
+		canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch' }));
+		onhover.mockClear();
+		emit('mousemove', { point: { x: 120, y: 180 } });
+		flushFrames();
+		expect(onhover).not.toHaveBeenCalled();
 
-	canvas.dispatchEvent(new Event('mouseleave'));
-	expect(canvas.style.cursor).toBe('');
-	expect(onhover).toHaveBeenLastCalledWith(null);
-	detach();
+		canvas.dispatchEvent(Object.assign(new Event('pointermove'), { pointerType: 'mouse' }));
+		emit('mousemove', { point: { x: 140, y: 200 } });
+		flushFrames();
+		expect(onhover).toHaveBeenLastCalledWith({ id: 'MR1', point: { x: 140, y: 200 } });
+
+		canvas.dispatchEvent(new Event('mouseleave'));
+		expect(canvas.style.cursor).toBe('');
+		expect(onhover).toHaveBeenLastCalledWith(null);
+		detach();
+	} finally {
+		vi.unstubAllGlobals();
+	}
 });
 
 it('filters measured 2D stops and shaped 2D corridors out when owned by 3D layers', () => {

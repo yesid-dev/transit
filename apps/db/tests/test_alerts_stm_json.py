@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 from alert_fixtures import alert_rows
 
-from transit_ops.ingestion.i3 import extract_i3_metadata
 from transit_ops.providers.formats.alerts_stm_json import stm_json_alerts
+from transit_ops.raw_capture import CaptureError, count_json_alerts
 
 META = dict(
     provider_id="fixture_city",
@@ -261,17 +261,13 @@ def test_stm_empty_and_invalid_values_keep_the_existing_contract(payload):
     assert stm_json_alerts(payload) == ()
     assert rows(payload) == ([], [], [])
     for malformed, cause in [(b"\xff", UnicodeDecodeError), (b"{", json.JSONDecodeError)]:
-        with pytest.raises(ValueError, match="Failed to parse i3 JSON payload") as failure:
-            stm_json_alerts(
-                extract_i3_metadata(malformed, provider_id="fixture_city").raw_payload_json
-            )
+        with pytest.raises(CaptureError, match="Invalid JSON alerts payload") as failure:
+            count_json_alerts(malformed)
         assert isinstance(failure.value.__cause__, cause)
-    with pytest.raises(ValueError, match="must be an object or an array"):
-        stm_json_alerts(extract_i3_metadata(b"1", provider_id="fixture_city").raw_payload_json)
-    decoded = extract_i3_metadata(
-        b'[{"id":"decoded"}]', provider_id="fixture_city"
-    ).raw_payload_json
-    assert rows(decoded)[0][0]["alert_id"] == "decoded"
+    with pytest.raises(CaptureError, match="must be an object or array"):
+        count_json_alerts(b"1")
+    assert count_json_alerts(b'[{"id":"decoded"}]') == 1
+    assert rows(json.loads(b'[{"id":"decoded"}]'))[0][0]["alert_id"] == "decoded"
     bad = [{"publishedAt": "not-a-timestamp"}]
     with pytest.raises(ValueError, match="Invalid isoformat string"):
         stm_json_alerts(bad)

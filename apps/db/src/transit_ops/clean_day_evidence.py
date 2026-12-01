@@ -16,12 +16,13 @@ from transit_ops.clean_day import (
     STOPPED_AT_RADIUS_METRES,
     GPSFix,
     NearbyStop,
-    _position_coords,
     capture_window,
+    position_coords,
 )
 from transit_ops.clean_day_inputs import declaration_for, load_contexts
 from transit_ops.clean_day_realtime import DayCapture, FeedPoll, distance_metres, read_capture
-from transit_ops.clean_days import _storage, day_captures, discover_editions
+from transit_ops.clean_days import day_captures, discover_editions
+from transit_ops.ingestion.storage import storage_for_location
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext
 
 
@@ -55,7 +56,7 @@ class StopEvidence:
             )
 
     def observe(self, feed: str, vehicle: VehiclePosition, second: int) -> None:
-        coords = _position_coords(vehicle)
+        coords = position_coords(vehicle)
         if not vehicle.vehicle.id or coords is None:
             return
         trip, ident = vehicle.trip.trip_id, vehicle.vehicle.id
@@ -277,7 +278,7 @@ def report_details(
     directory: Path, provider: str, day: date, source: str, schedule_sha: str, output: TextIO
 ) -> None:
     declaration = declaration_for(provider)
-    raw, prefix = _storage(source, "SOURCE")
+    raw, prefix = storage_for_location(source, "SOURCE")
     editions = discover_editions(raw, prefix, declaration)
     schedules, _ = load_contexts(declaration, day, editions, raw.read_bytes)
     if day not in schedules or schedules[day].days[day].edition_sha256 != schedule_sha:

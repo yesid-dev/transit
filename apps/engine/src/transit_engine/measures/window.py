@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import sys
+from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
@@ -11,6 +11,8 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from hashlib import sha256
 from itertools import batched
+from pathlib import Path
+from threading import Lock
 from time import perf_counter
 from typing import Any
 
@@ -33,10 +35,10 @@ from transit_engine.measures.model import (
     CLEAR_RUN_ID,
     CORRIDORS_ID,
     CROWDING_ID,
-    DAYS_PER_QUERY_BATCH,
     DEPARTURE_SECONDS,
     PARTIAL,
     PUNCTUALITY_ID,
+    SCORECARD,
     SERVICE_DELIVERED_ID,
     SERVICE_OFFERED_ID,
     TRIP_END_NOT_OBSERVABLE,
@@ -52,23 +54,15 @@ from transit_engine.measures.model import (
     Question,
     Text,
 )
-from transit_engine.scorecard import SCORECARD
+from transit_engine.measures.model import DAYS_PER_QUERY_BATCH as DAYS_PER_QUERY_BATCH
 from transit_engine.series import SeriesGroup, day_type_matches, series_sql
 from transit_engine.store import CheckedDay, Store
 
+type DayProbeCache = dict[tuple[date, int], tuple[bytes | None, set[str] | None]]
 
-def query_batch_days() -> int:
-    pkg = sys.modules.get("transit_engine.measures")
-    if pkg is not None and hasattr(pkg, "DAYS_PER_QUERY_BATCH"):
-        return int(pkg.DAYS_PER_QUERY_BATCH)
-    return DAYS_PER_QUERY_BATCH
-
-
-def now_perf_counter() -> float:
-    pkg = sys.modules.get("transit_engine.measures")
-    if pkg is not None and hasattr(pkg, "perf_counter"):
-        return float(pkg.perf_counter())
-    return perf_counter()
+_PARQUET_SCHEMA_CACHE: OrderedDict[tuple[str, int, int] | str, frozenset[str]] = OrderedDict()
+_PARQUET_SCHEMA_LOCK = Lock()
+_MAX_SCHEMA_CACHE = 4096
 
 
 def hour_range_sql(hour_sql: str, hours: tuple[int, int]) -> tuple[str, list[object]]:
@@ -120,21 +114,32 @@ def cuts(
     return " AND ".join(filters) or "true", parameters
 
 
-def trip_type_cut(
-    question: Question, version: str, paths: dict[str, list[str]]
+def route_type_clause(
+    route_type: int | None, version: str, *, alias: str = ""
 ) -> tuple[str, list[object]]:
-    if question.route_type is None:
+    if route_type is None:
         return "", []
     if int(version) < 6:
         return "AND false", []
-    return """
+    prefix = f"{alias}." if alias else ""
+    return f"AND {prefix}route_type = ?", [route_type]
+
+
+def trip_type_cut(
+    question: Question, version: str, paths: dict[str, list[str]], *, alias: str = "s"
+) -> tuple[str, list[object]]:
+    clause, params = route_type_clause(question.route_type, version, alias="t")
+    if not clause or not params:
+        return clause, params
+    return f"""
         AND EXISTS (
             SELECT 1 FROM read_parquet(?, hive_partitioning = false) t
-            WHERE t.provider = s.provider AND t.cleaning_version = s.cleaning_version
-                AND t.service_date = s.service_date AND t.trip_id = s.trip_id
-                AND t.route_type = ?
+            WHERE t.provider = {alias}.provider
+                AND t.cleaning_version = {alias}.cleaning_version
+                AND t.service_date = {alias}.service_date AND t.trip_id = {alias}.trip_id
+                {clause}
         )
-    """, [paths[TRIP_DAYS], question.route_type]
+    """, [paths[TRIP_DAYS], *params]
 
 
 def entity_sql(
@@ -194,16 +199,54 @@ def packed_batches(
     return groups
 
 
+def _schema_key(path: str) -> tuple[str, int, int] | str:
+    if path.startswith("s3://"):
+        return path
+    info = Path(path).stat()
+    return (path, info.st_mtime_ns, info.st_size)
+
+
+def _normalize_schema_path(path: str) -> str:
+    return path if path.startswith("s3://") else Path(path).as_posix()
+
+
 def parquet_has_column(
     conn: duckdb.DuckDBPyConnection, paths: list[str], column: str
 ) -> bool:
     if not paths:
         return False
-    desc = conn.execute(
-        "SELECT * FROM read_parquet(?, hive_partitioning = false, union_by_name = true) LIMIT 0",
-        [paths],
-    ).description
-    return any(col[0] == column for col in (desc or ()))
+    missing: list[tuple[str, str, tuple[str, int, int] | str]] = []
+    with _PARQUET_SCHEMA_LOCK:
+        for path in paths:
+            key = _schema_key(path)
+            cols = _PARQUET_SCHEMA_CACHE.get(key)
+            if cols is None:
+                missing.append((path, _normalize_schema_path(path), key))
+            else:
+                _PARQUET_SCHEMA_CACHE.move_to_end(key)
+                if column in cols:
+                    return True
+    if not missing:
+        return False
+    by_file: dict[str, set[str]] = {normalized: set() for _, normalized, _ in missing}
+    for file_name, name in conn.execute(
+        "SELECT file_name, name FROM parquet_schema(?)",
+        [[path for path, _, _ in missing]],
+    ).fetchall():
+        normalized = _normalize_schema_path(file_name)
+        if normalized in by_file:
+            by_file[normalized].add(name)
+    found = False
+    with _PARQUET_SCHEMA_LOCK:
+        for _, normalized, key in missing:
+            cols = frozenset(by_file[normalized])
+            _PARQUET_SCHEMA_CACHE[key] = cols
+            _PARQUET_SCHEMA_CACHE.move_to_end(key)
+            if column in cols:
+                found = True
+        while len(_PARQUET_SCHEMA_CACHE) > _MAX_SCHEMA_CACHE:
+            _PARQUET_SCHEMA_CACHE.popitem(last=False)
+    return found
 
 
 @dataclass
@@ -247,14 +290,20 @@ class ReadWindow:
         return PARTIAL._asdict() if self.measured and self.missing else None
 
     def batches(self, *, days: int | None = None) -> Iterator[dict[str, list[str]]]:
-        size = self.batch_days or days or query_batch_days()
+        size = self.batch_days or days or DAYS_PER_QUERY_BATCH
         days_read = len(next(iter(self.paths.values())))
         for offset in range(0, days_read, size):
             check_query()
             yield {table: files[offset : offset + size] for table, files in self.paths.items()}
 
     def evidence(
-        self, store: Store, question: Question, family: Family, started: float
+        self,
+        store: Store,
+        question: Question,
+        family: Family,
+        started: float,
+        *,
+        clock: Callable[[], float] = perf_counter,
     ) -> dict[str, Any]:
         untracked = set(self.not_tracked) if family.id == VEHICLES_ID else set()
         included = self.measured if family.id == ALERT_COUNTS_ID else [
@@ -274,7 +323,7 @@ class ReadWindow:
             **({"source_date": latest} if latest else {}),
             "cleaning_versions": [store.cleaning_version] if self.included else [],
             "method_version": family.method_version,
-            "query_ms": (now_perf_counter() - started) * 1000,
+            "query_ms": (clock() - started) * 1000,
             **(
                 {"days_not_tracked": self.not_tracked, "days_alerts_tracked": self.measured}
                 if family.id == ALERT_COUNTS_ID
@@ -351,6 +400,9 @@ def read_window(
     *,
     extra_tables: tuple[str, ...] = (),
     receipts: dict[str, bytes] | None = None,
+    manifests: dict[str, dict[str, Any]] | None = None,
+    probe_cache: DayProbeCache | None = None,
+    batch_days: int | None = None,
 ) -> ReadWindow:
     tables = tuple(
         dict.fromkeys(
@@ -377,20 +429,22 @@ def read_window(
     if group and family.id == ALERT_COUNTS_ID:
         tables += (TRIP_DAYS, STOP_EVENTS) if group == "stop" else (TRIP_DAYS,)
     # Bound window sorts over dense position records and stop sequences.
-    batch_days = (
+    resolved_batch_days = (
         1 if VEHICLE_POSITIONS in tables or family.id in {WAITING_ID, CLEAR_RUN_ID}
         or (family.id == SERVICE_DELIVERED_ID and question.stop is not None)
-        or (family.id == CORRIDORS_ID and not question.network_corridors) else None
+        or (family.id == CORRIDORS_ID and not question.network_corridors)
+        else batch_days
     )
-    window = ReadWindow({table: [] for table in tables}, batch_days=batch_days)
+    window = ReadWindow({table: [] for table in tables}, batch_days=resolved_batch_days)
     uses_poll_coverage = FEED_POLLS in tables and family.query is not None
     cacheable = (
         store.partial_results is not None and store.s3_endpoint is None
         and (group is None or (family.id == WAITING_ID and group == "line"))
         and partial_scope(question, family)
     )
-    if (uses_poll_coverage or cacheable) and receipts is None:
+    if cacheable and receipts is None:
         receipts = {}
+    parsed_manifests: dict[str, dict[str, Any]] = {} if manifests is None else manifests
     if (
         family.minimum_cleaning_version is not None
         and store.cleaning_version < family.minimum_cleaning_version
@@ -403,7 +457,6 @@ def read_window(
     ordinals = range(question.start.toordinal(), question.end.toordinal() + 1)
     checked_days: dict[date, CheckedDay] = {}
     if family.id == WAITING_ID and store.s3_endpoint and len(ordinals) > 1:
-        assert receipts is not None
         # Overlap independent receipt requests. Separate cursors share this
         # query's HTTP metadata, including file sizes needed by the Parquet scan.
         conn.execute("SET enable_http_metadata_cache = true")
@@ -420,7 +473,8 @@ def read_window(
                 for future in futures:
                     day, checked, receipt = future.result()
                     checked_days[day] = checked
-                    receipts.update(receipt)
+                    if receipts is not None:
+                        receipts.update(receipt)
 
     for day in map(date.fromordinal, ordinals):
         day_key = day.isoformat()
@@ -436,11 +490,23 @@ def read_window(
         )
         files = None
         settled = True
+        checked = CheckedDay(None, False)
         for version in candidates:
             source = store if version == configured else replace(store, cleaning_version=version)
             pending_check = checked_days.get(day)
-            checked = (
-                source.query_day(
+            if pending_check is not None:
+                checked = pending_check
+            else:
+                probed = None
+                if probe_cache is not None:
+                    cache_key = (day, version)
+                    probed = probe_cache.get(cache_key)
+                    if probed is None:
+                        root = source.root.rstrip("/")
+                        directory = f"{root}/{question.city}/{day_key}/v{version}"
+                        probed = source.probe_directory(conn, directory)
+                        probe_cache[cache_key] = probed
+                checked = source.query_day(
                     conn,
                     question.city,
                     day,
@@ -448,10 +514,8 @@ def read_window(
                     preferred_tables=preferred_tables,
                     allow_untracked_alerts=family.id == ALERT_COUNTS_ID,
                     receipts=receipts,
+                    probed=probed,
                 )
-                if pending_check is None
-                else pending_check
-            )
             # A preferred scorecard version can still arrive after a fallback answer.
             settled = settled and checked.settled
             if checked.unmeasured_reason is not None:
@@ -462,6 +526,8 @@ def read_window(
                 window.versions[day_key] = version
                 if checked.source_date is not None:
                     window.source_dates[day_key] = checked.source_date
+                if checked.manifest is not None:
+                    parsed_manifests[day_key] = checked.manifest
                 break
         if not settled:
             window.pending.append(day_key)
@@ -478,7 +544,7 @@ def read_window(
             dated = (
                 window.not_tracked
                 if family.id == ALERT_COUNTS_ID and not files[0]
-                else (window.measured)
+                else window.measured
             )
             dated.append(day_key)
             if in_cut:
@@ -490,12 +556,11 @@ def read_window(
                 if SEGMENT_RUNS in checked.tables and SEGMENT_RUNS not in window.paths:
                     # Corridor windows use one cleaning version across all dates.
                     window.paths = {table: [] for table in checked.tables}
-                    window.batch_days = None
+                    window.batch_days = batch_days
                 for table, path in zip(checked.tables, files, strict=True):
                     window.paths[table].append(path)
     if uses_poll_coverage and window.included:
-        assert receipts is not None
-        set_poll_age_limits(conn, question.city, receipts, window.included)
+        set_poll_age_limits(conn, question.city, parsed_manifests, window.included)
     if family.id == WAITING_ID and store.s3_endpoint and not (question.line or question.stop):
         # Broad waiting queries read most of these small daily files. Fetch them
         # in one request each and leave larger objects on range reads.

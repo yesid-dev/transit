@@ -3,19 +3,19 @@ import {
   CLOSED_TTL,
   createAnswerCache,
   createRefreshState,
-  FRESH_UNTIL_HEADER,
+  defaultEdgeCache,
   LAST_GOOD_TTL,
   OPEN_TTL,
+  scheduleCachePut,
   SHARED_ANSWER_PREFIX,
 } from "./answer-cache.js";
 import { publicBasemapUrl } from "./basemap.js";
-import { CleanObjectChanged, cleanDownloadStore } from "./clean-download-store.js";
-import { exposedCorsHeaders, noStoreHeaders, noStoreJson, preflightResponse } from "./cors.js";
+import { CleanObjectChanged, cleanStorage } from "./clean-download-store.js";
+import { exposedCorsHeaders, jsonMessage, noStoreHeaders, noStoreJson, preflightResponse } from "./cors.js";
+import { hasEngineBearer } from "./engine-auth.js";
 import { readLiveTrips } from "./live-trips.js";
 import { parseQuestion } from "./question-params.js";
-import { hasEngineBearer, readPurgeState, receiptScope } from "./record-cache.js";
-
-export { cacheMatch, CLOSED_TTL, OPEN_TTL };
+import { loadPurgeState, receiptScope, stretchReceiptScope } from "./record-cache.js";
 
 const LIVE_TTL = 5;
 // Timetables and vehicle IDs can change when the mirror updates without a code revision.
@@ -28,6 +28,14 @@ const REVISION_HEADER = "x-transit-answer-revision";
 const RECEIPTS_HEADER = "x-transit-record-receipts";
 const PENDING_DAYS_HEADER = "x-transit-days-pending";
 const MAX_RECORD_BUDGET_MS = 45_000;
+const UNSUPPORTED_MAP_LAYER_ERRORS = new Set([
+  "unknown measure",
+  "unknown parameter",
+  "map view requires a supported map reading",
+  "map view requires network late share or time lost by segment",
+  "provide city, from, measure, to and use each parameter once",
+  "provide city, from, measure, to, and use each parameter once",
+]);
 const PUBLIC_HEADERS = noStoreHeaders(
   exposedCorsHeaders(
     "Retry-After",
@@ -55,8 +63,8 @@ function publicJson(status, body, headers = {}) {
   return noStoreJson(body, { status, headers: { ...PUBLIC_HEADERS, ...headers } });
 }
 
-function message(status, message, headers = {}) {
-  return publicJson(status, { message }, headers);
+function message(status, text, headers = {}) {
+  return jsonMessage(status, text, { headers: { ...PUBLIC_HEADERS, ...headers } });
 }
 
 function busy(retryAfter, timing) {
@@ -166,17 +174,12 @@ export async function admit(env, visitorIp) {
 export async function loadPublicCities(env, cache, origin, authorize, ctx, refresh = false) {
   const answerCache = answerCacheFor(env, cache, authorize, ctx);
   const key = new Request(`${origin}/__transit_question_cache/v2/unversioned/cities`);
-  const result = await answerCache.readOrRefresh({
-    mode: "swr",
+  const result = await answerCache.readSwr({
     edgeKey: key,
     kvKey: CITY_CATALOG_KEY,
-    contentType: "application/json",
     freshMs: OPEN_TTL * 1000,
     forceRefresh: refresh,
-    backfillEdgeOnStale: false,
     textBody: true,
-    edgeTtl: LAST_GOOD_TTL,
-    kvTtl: LAST_GOOD_TTL,
     edgeWriteLabel: "Transit city cache write failed",
     kvWriteLabel: "Last-good city catalog write failed",
     fetch: async () => {
@@ -208,9 +211,10 @@ export async function loadPublicCities(env, cache, origin, authorize, ctx, refre
   };
 }
 
-export function serveQuestion(request, env, ctx, publicCities) {
+export function serveQuestion(request, env, ctx, publicCities, { authorize } = {}) {
   return answerQuestion(request, env, ctx, publicCities, {
     visitorIp: request.headers.get("cf-connecting-ip"),
+    authorize,
   });
 }
 
@@ -243,21 +247,26 @@ export async function probeEngine(env, signal) {
   return noStoreJson({ engine }, { status: engine === "ok" ? 200 : 503, cors: false });
 }
 
-async function serveLive(env, ctx, origin, question, visitorIp) {
+async function serveLive(env, ctx, origin, question, authorize) {
   if (env.TRANSIT1_LIVE_ENABLED === "0") return message(503, "live publication unavailable");
-  const store = cleanDownloadStore(env);
+  const store = cleanStorage(env);
   if (!store) return message(503, "live publication unavailable");
-  const cache = globalThis.caches?.default;
+  const cache = defaultEdgeCache();
+  const waitUntil = ctx?.waitUntil ? (promise) => ctx.waitUntil(promise) : null;
   const key = new Request(`${origin}/__transit_question_cache/v2/live${question.key}`);
   const cached = await cacheMatch(cache, key);
   if (cached) return publicAnswer(cached.body, "application/json", { cached: true, source: "edge" });
-  const denied = await admit(env, visitorIp);
+  const denied = await authorize();
   if (denied) return denied;
 
   try {
     let body;
     if (question.scope) {
-      const trips = await readLiveTrips(store, question.city, question.scope);
+      const trips = await readLiveTrips(store, question.city, question.scope, {
+        edgeCache: cache,
+        origin,
+        waitUntil,
+      });
       if (!trips) return message(404, "no live trip publication");
       body = JSON.stringify(trips);
     } else {
@@ -271,10 +280,12 @@ async function serveLive(env, ctx, origin, question, visitorIp) {
     }
     const response = publicAnswer(body, "application/json", { source: "r2" });
     if (cache) {
-      const copy = new Response(response.clone().body, {
-        headers: { "cache-control": `public, max-age=${LIVE_TTL}`, "content-type": "application/json" },
+      scheduleCachePut(cache, key, response.clone().body, {
+        ttl: LIVE_TTL,
+        contentType: "application/json",
+        waitUntil,
+        label: "Transit live cache write failed",
       });
-      ctx.waitUntil(cache.put(key, copy).catch(() => console.warn("Transit live cache write failed")));
     }
     return response;
   } catch (error) {
@@ -285,7 +296,13 @@ async function serveLive(env, ctx, origin, question, visitorIp) {
   }
 }
 
-async function answerQuestion(request, env, ctx, publicCities, { visitorIp, deadline: boundDeadline, warm = false }) {
+async function answerQuestion(
+  request,
+  env,
+  ctx,
+  publicCities,
+  { visitorIp, deadline: boundDeadline, warm = false, authorize: sharedAuthorize },
+) {
   const url = new URL(request.url);
   if (warm) url.pathname = `/v2/${url.pathname.slice(WARM_ROUTE_PREFIX.length)}`;
   if (request.method === "OPTIONS") {
@@ -302,12 +319,17 @@ async function answerQuestion(request, env, ctx, publicCities, { visitorIp, dead
   if (!question) return message(404, "not found");
   if (warm && (!WARM_ROUTES.has(question.route) ||
       (question.city !== null && !publicCities?.has(question.city)))) return message(404, "not found");
+
+  let admission;
+  // The warmer uses the same cache key and engine queue as public requests.
+  const authorize = sharedAuthorize ?? (() => warm ? null : admission ??= admit(env, visitorIp));
+
   const deadline = warm && question.start ? Date.now() + MAX_RECORD_BUDGET_MS : boundDeadline;
   if (question.route === "live" || question.route === "live-trips") {
     if (!publicCities?.has(question.city)) return message(404, "not found");
-    return serveLive(env, ctx, url.origin, question, visitorIp);
+    return serveLive(env, ctx, url.origin, question, authorize);
   }
-  const cache = globalThis.caches?.default;
+  const cache = defaultEdgeCache();
   if (question.cacheOnly) {
     if (!publicCities?.has(question.city)) return message(404, "not found");
     return cachedVehicleIndex(env, cache, url.origin, question);
@@ -317,10 +339,7 @@ async function answerQuestion(request, env, ctx, publicCities, { visitorIp, dead
     return message(503, "engine not configured");
   }
 
-  let admission;
-  // The warmer uses the same cache key and engine queue as public requests.
-  const authorize = () => warm ? null : admission ??= admit(env, visitorIp);
-
+  const waitUntil = ctx?.waitUntil ? (promise) => ctx.waitUntil(promise) : null;
   const [cities, purges] = await Promise.all([
     loadPublicCities(
       env, cache, url.origin, authorize, ctx,
@@ -328,8 +347,12 @@ async function answerQuestion(request, env, ctx, publicCities, { visitorIp, dead
       question.route === "cities" &&
         /(?:^|,)\s*no-cache\s*(?:,|$)/i.test(request.headers.get("cache-control") ?? ""),
     ),
-    question.start && !question.stretch && publicCities?.has(question.city) && env.QUESTION_ANSWERS
-      ? readPurgeState(env.QUESTION_ANSWERS, question.city).then(({ days }) => days).catch(() => null)
+    question.start && publicCities?.has(question.city) && env.QUESTION_ANSWERS
+      ? loadPurgeState(env.QUESTION_ANSWERS, question.city, {
+        edgeCache: cache,
+        origin: url.origin,
+        waitUntil,
+      })
       : {},
   ]);
   if (question.route === "cities") {
@@ -337,10 +360,12 @@ async function answerQuestion(request, env, ctx, publicCities, { visitorIp, dead
     const catalog = JSON.parse(cities.body);
     const receiptsRevision = catalog.record_receipts_revision;
     delete catalog.record_receipts_revision;
-    catalog.providers = catalog.providers.map(({ basemap_url, record_receipts: _, ...provider }) => ({
-      ...provider,
-      basemap_v2_url: publicBasemapUrl(provider.id, basemap_url),
-    }));
+    catalog.providers = catalog.providers.map(
+      ({ basemap_url, record_receipts: _r, stretch_receipts: _s, ...provider }) => ({
+        ...provider,
+        basemap_v2_url: publicBasemapUrl(provider.id, basemap_url),
+      }),
+    );
     const response = publicAnswer(JSON.stringify(catalog), "application/json", cities);
     if (typeof receiptsRevision === "string" && /^[a-f0-9]{64}$/.test(receiptsRevision)) {
       response.headers.set(RECEIPTS_HEADER, receiptsRevision);
@@ -354,14 +379,16 @@ async function answerQuestion(request, env, ctx, publicCities, { visitorIp, dead
 
   const version = cleaningVersion(catalog?.cleaning_version);
   const revision = answerRevision(catalog?.answer_revision);
-  // Check one shared purge receipt before the local cache. A purge must change the key even in
-  // locations that cached the old answer, including those where an old query is still running.
-  const scope = question.start && !question.stretch && purges
-    ? receiptScope(question.start, question.end, city?.record_receipts, purges) : null;
+  // Check purge state before the local cache. A purge rotates the key even in locations that kept an old answer.
+  const scope = question.start && purges
+    ? question.stretch
+      ? stretchReceiptScope(question.start, question.end, city?.stretch_receipts, purges)
+      : receiptScope(question.start, question.end, city?.record_receipts, purges)
+    : null;
   const edition = scope ? `/${await hash(scope)}` : "";
-  // Stretch days and month rollups have separate receipts that this catalog does not identify.
-  // Leave their answers with the engine, including when an older proxy saved a copy.
-  const key = !question.stretch && version && revision && purges !== null
+  // Stretch queries require stretch receipts in the catalog before caching; older engines stay uncached.
+  const canKey = !question.stretch || scope !== null;
+  const key = canKey && version && revision && purges !== null
     ? `${version}/${revision}${edition}${question.key}` : null;
   const cacheKey = key && new Request(`${url.origin}/__transit_question_cache/v2/${key}`);
   const today = question.end && city && serviceToday(city.timezone);
@@ -377,8 +404,7 @@ async function answerQuestion(request, env, ctx, publicCities, { visitorIp, dead
   const r2Key = reusable && storageKey ? `${SHARED_ANSWER_PREFIX}${storageKey}` : null;
   const answerCache = answerCacheFor(env, cache, authorize, ctx);
 
-  const result = await answerCache.readOrRefresh({
-    mode: "versioned",
+  const result = await answerCache.readVersioned({
     edgeKey: cacheKey,
     kvKey: storageKey,
     r2Key,
@@ -419,11 +445,7 @@ async function answerQuestion(request, env, ctx, publicCities, { visitorIp, dead
         }
         if (response.status === 400) {
           const error = await response.json().catch(() => null);
-          if (question.layerMap && [
-            "unknown measure", "unknown parameter",
-            "map view requires network late share or time lost by segment",
-            "provide city, from, measure, to, and use each parameter once",
-          ].includes(error?.message)) {
+          if (question.layerMap && UNSUPPORTED_MAP_LAYER_ERRORS.has(error?.message)) {
             // A proxy deploy can arrive before the engine understands the new map questions.
             return { ok: false, response: publicJson(409, { reason: "map_layer_unsupported" }) };
           }
@@ -490,16 +512,16 @@ const indexStoreKey = (key) => hash(`index${key}`);
 
 async function cachedVehicleIndex(env, cache, origin, question) {
   try {
-    const cached = await cacheMatch(cache, indexCacheKey(origin, question.key));
-    const saved = !cached && env.QUESTION_LAST_GOOD
-      ? await env.QUESTION_LAST_GOOD.getWithMetadata(await indexStoreKey(question.key))
-      : null;
-    const freshUntil = cached ? Number(cached.headers.get(FRESH_UNTIL_HEADER)) : saved?.metadata?.freshUntil;
-    const body = cached ? await cached.json() : saved?.value && JSON.parse(saved.value);
+    const answerCache = answerCacheFor(env, cache, null, null);
+    const saved = await answerCache.readCachedSwr({
+      edgeKey: indexCacheKey(origin, question.key),
+      kvKey: env.QUESTION_LAST_GOOD ? await indexStoreKey(question.key) : null,
+    });
+    const body = saved && JSON.parse(saved.raw);
     if (body && typeof body.vehicle_state === "string" &&
         (body.vehicles === null || Array.isArray(body.vehicles))) {
       return publicAnswer(JSON.stringify({ vehicles: body.vehicles, vehicle_state: body.vehicle_state }),
-        "application/json", { cached: true, stale: !(freshUntil > Date.now()) });
+        "application/json", { cached: true, stale: saved.stale });
     }
   } catch {
     // A missing or unreadable cache entry must never reach the engine on this path.
@@ -515,16 +537,13 @@ async function serveIndex(env, ctx, cache, origin, question, version, revision, 
   const contentType = "application/json";
   const answerCache = answerCacheFor(env, cache, authorize, ctx);
 
-  const result = await answerCache.readOrRefresh({
-    mode: "swr",
+  const result = await answerCache.readSwr({
     edgeKey: key,
     kvKey: storeKey,
     contentType,
     freshMs: INDEX_REFRESH_MS,
     tag,
     backfillEdgeOnStale: true,
-    edgeTtl: LAST_GOOD_TTL,
-    kvTtl: LAST_GOOD_TTL,
     edgeWriteLabel: "Transit index cache write failed",
     kvWriteLabel: "Last-good transit index write failed",
     fetch: async () => {

@@ -86,6 +86,11 @@ export function spreadsheetRows(
 	};
 }
 
+const QUOTE = 34;
+const COMMA = 44;
+const CR = 13;
+const LF = 10;
+
 /**
  * Streams the engine's CSV through `spreadsheetRows`: one UTF-8 BOM, CRLF line ends, and quoted
  * line breaks inside a field kept. A record ends at a line break outside quotes.
@@ -95,72 +100,95 @@ export function spreadsheetCsv(lang: Lang, source: string, licenceUrl: string) {
 	const decoder = new TextDecoder();
 	const encoder = new TextEncoder();
 	let record: string[] = [];
-	let field = '';
+	const fieldParts: string[] = [];
 	let quoted = false;
 	let quoteSeen = false;
 	let started = false;
 	let pendingReturn = false;
-	const write = () => {
-		record.push(field);
-		const out = rows(record)
-			.map((cells) => cells.map(csvField).join(',') + '\r\n')
-			.join('');
-		record = [];
-		field = '';
-		started = false;
-		return out;
+	const takeField = () => {
+		const value = fieldParts.length <= 1 ? (fieldParts[0] ?? '') : fieldParts.join('');
+		fieldParts.length = 0;
+		return value;
 	};
-	const read = (text: string) => {
-		let out = '';
-		for (const char of text) {
-			if (pendingReturn) {
-				pendingReturn = false;
-				if (char === '\n') continue;
-			}
+	const write = (chunks: string[]) => {
+		record.push(takeField());
+		for (const cells of rows(record)) {
+			chunks.push(cells.map(csvField).join(','), '\r\n');
+		}
+		record = [];
+		started = false;
+	};
+	const read = (text: string, chunks: string[]) => {
+		const len = text.length;
+		let i = 0;
+		if (pendingReturn && i < len) {
+			pendingReturn = false;
+			if (text.charCodeAt(i) === LF) i++;
+		}
+		while (i < len) {
 			if (quoted) {
-				if (char === '"') {
-					quoted = false;
-					quoteSeen = true;
-				} else field += char;
+				const close = text.indexOf('"', i);
+				if (close === -1) {
+					fieldParts.push(text.slice(i));
+					break;
+				}
+				if (close > i) fieldParts.push(text.slice(i, close));
+				quoted = false;
+				quoteSeen = true;
+				i = close + 1;
 				continue;
 			}
-			if (char === '"') {
+			const code = text.charCodeAt(i);
+			if (code === QUOTE) {
 				// A doubled quote inside a quoted field is one quote.
-				if (quoteSeen) field += '"';
+				if (quoteSeen) fieldParts.push('"');
 				quoted = true;
 				quoteSeen = false;
 				started = true;
+				i++;
 				continue;
 			}
 			quoteSeen = false;
-			if (char === ',') {
-				record.push(field);
-				field = '';
+			if (code === COMMA) {
+				record.push(takeField());
 				started = true;
+				i++;
 				continue;
 			}
-			if (char === '\r' || char === '\n') {
-				if (started || field) out += write();
-				if (char === '\r') pendingReturn = true;
+			if (code === CR || code === LF) {
+				if (started || fieldParts.length > 0) write(chunks);
+				i++;
+				if (code === CR) {
+					if (i < len && text.charCodeAt(i) === LF) i++;
+					else if (i === len) pendingReturn = true;
+				}
 				continue;
 			}
-			field += char;
+			const start = i;
+			i++;
+			while (i < len) {
+				const next = text.charCodeAt(i);
+				if (next === COMMA || next === CR || next === LF || next === QUOTE) break;
+				i++;
+			}
+			fieldParts.push(text.slice(start, i));
 			started = true;
 		}
-		return out;
 	};
 	return new TransformStream<Uint8Array, Uint8Array>({
 		start(controller) {
 			controller.enqueue(Uint8Array.of(0xef, 0xbb, 0xbf));
 		},
 		transform(chunk, controller) {
-			const out = read(decoder.decode(chunk, { stream: true }));
-			if (out) controller.enqueue(encoder.encode(out));
+			const chunks: string[] = [];
+			read(decoder.decode(chunk, { stream: true }), chunks);
+			if (chunks.length) controller.enqueue(encoder.encode(chunks.join('')));
 		},
 		flush(controller) {
-			let out = read(decoder.decode());
-			if (started || field) out += write();
-			if (out) controller.enqueue(encoder.encode(out));
+			const chunks: string[] = [];
+			read(decoder.decode(), chunks);
+			if (started || fieldParts.length > 0) write(chunks);
+			if (chunks.length) controller.enqueue(encoder.encode(chunks.join('')));
 		},
 	});
 }

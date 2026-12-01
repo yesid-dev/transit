@@ -7,6 +7,7 @@ import {
 	SILENT_ICON,
 	VEHICLE_MARKER_GEOMETRY,
 	resolveColor,
+	spriteCanvasesFor,
 	statusBodyIconId,
 	type VehicleSpriteReceipt,
 } from './vehicleSprites';
@@ -101,6 +102,8 @@ function imageCanvas(image: ImageData): HTMLCanvasElement {
 }
 
 function spriteAtlas(sprites: VehicleSpriteReceipt): ReadonlyMap<string, HTMLCanvasElement> {
+	const direct = spriteCanvasesFor(sprites);
+	if (direct) return direct;
 	return new Map(
 		Object.entries(sprites.sprites).map(([id, image]) => {
 			if (image.width !== BOX * sprites.pixelRatio || image.height !== BOX * sprites.pixelRatio) {
@@ -202,55 +205,6 @@ export function createVehicleOverlay(
 		return { width, height };
 	}
 
-	function depthRatio(y: number, height: number): number {
-		const pitch = map.getPitch();
-		if (pitch === 0) return 1;
-		const fov = map.getVerticalFieldOfView() * RAD;
-		const cameraDistance = height / (2 * Math.tan(fov / 2));
-		const padding = map.getPadding();
-		const centerY = height / 2 + ((padding.top ?? 0) - (padding.bottom ?? 0)) / 2;
-		return 1 + (Math.tan(pitch * RAD) * (y - centerY)) / cameraDistance;
-	}
-
-	function viewportPitchScale(y: number, height: number): number {
-		return Math.max(0, Math.min(4, 0.5 + 0.5 * depthRatio(y, height)));
-	}
-
-	function collisionHalfBox(y: number, height: number, zoom: number): number {
-		const { z11, z15 } = VEHICLE_MARKER_GEOMETRY.bodyIconSize;
-		const layoutSize = lerp(Math.floor(zoom) + 1, 11, 15, z11, z15);
-		return ((BOX / 2) * layoutSize + ICON_PADDING) * (0.5 + 0.5 * depthRatio(y, height));
-	}
-
-	function headingAngle(
-		feature: VehicleFeature,
-		x: number,
-		y: number,
-		width: number,
-		height: number,
-	): number {
-		const bearing = feature.properties.bearing * RAD;
-		const cameraBearing = map.getBearing() * RAD;
-		const pitch = map.getPitch() * RAD;
-		if (pitch === 0 && map.getRoll() === 0) return bearing - cameraBearing;
-		if (map.getRoll() !== 0) {
-			const [lon, lat] = feature.geometry.coordinates;
-			const west = map.project([lon - 0.00001, lat]);
-			const east = map.project([lon + 0.00001, lat]);
-			return bearing + Math.atan2(east.y - west.y, east.x - west.x);
-		}
-		const padding = map.getPadding();
-		const centerX = width / 2 + ((padding.left ?? 0) - (padding.right ?? 0)) / 2;
-		const fov = map.getVerticalFieldOfView() * RAD;
-		const cameraDistance = height / (2 * Math.tan(fov / 2));
-		const depth = depthRatio(y, height);
-		const eastX =
-			Math.cos(cameraBearing) -
-			((x - centerX) / cameraDistance) * Math.sin(pitch) * Math.sin(cameraBearing);
-		const eastY = -depth * Math.cos(pitch) * Math.sin(cameraBearing);
-		return bearing + Math.atan2(eastY, eastX);
-	}
-
 	function drawSprite(id: string, x: number, y: number, size: number, opacity: number): boolean {
 		const image = atlas.get(id);
 		if (!image) return false;
@@ -283,7 +237,42 @@ export function createVehicleOverlay(
 		ctx.clearRect(0, 0, width, height);
 		hits = [];
 		const zoom = map.getZoom();
+		const pitchDeg = map.getPitch();
+		const pitchRad = pitchDeg * RAD;
+		const tanPitch = pitchDeg === 0 ? 0 : Math.tan(pitchRad);
+		const cosPitch = pitchDeg === 0 ? 1 : Math.cos(pitchRad);
+		const sinPitch = pitchDeg === 0 ? 0 : Math.sin(pitchRad);
+		const cameraBearingRad = map.getBearing() * RAD;
+		const cosCameraBearing = Math.cos(cameraBearingRad);
+		const sinCameraBearing = Math.sin(cameraBearingRad);
+		const roll = map.getRoll();
+		const padding = map.getPadding();
+		const fovRad = map.getVerticalFieldOfView() * RAD;
+		const cameraDistance = height / (2 * Math.tan(fovRad / 2));
+		const centerX = width / 2 + ((padding.left ?? 0) - (padding.right ?? 0)) / 2;
+		const centerY = height / 2 + ((padding.top ?? 0) - (padding.bottom ?? 0)) / 2;
+		const depthRatioAt = (y: number): number =>
+			pitchDeg === 0 ? 1 : 1 + (tanPitch * (y - centerY)) / cameraDistance;
+		const viewportPitchScaleAt = (y: number): number =>
+			Math.max(0, Math.min(4, 0.5 + 0.5 * depthRatioAt(y)));
 		const { z11, z15 } = VEHICLE_MARKER_GEOMETRY.bodyIconSize;
+		const collisionBase = (BOX / 2) * lerp(Math.floor(zoom) + 1, 11, 15, z11, z15) + ICON_PADDING;
+		const collisionHalfBoxAt = (y: number): number => collisionBase * (0.5 + 0.5 * depthRatioAt(y));
+		const headingAngleAt = (feature: VehicleFeature, x: number, y: number): number => {
+			const bearing = feature.properties.bearing * RAD;
+			if (pitchDeg === 0 && roll === 0) return bearing - cameraBearingRad;
+			if (roll !== 0) {
+				const [lon, lat] = feature.geometry.coordinates;
+				const west = map.project([lon - 0.00001, lat]);
+				const east = map.project([lon + 0.00001, lat]);
+				return bearing + Math.atan2(east.y - west.y, east.x - west.x);
+			}
+			const depth = depthRatioAt(y);
+			const eastX =
+				cosCameraBearing - ((x - centerX) / cameraDistance) * sinPitch * sinCameraBearing;
+			const eastY = -depth * cosPitch * sinCameraBearing;
+			return bearing + Math.atan2(eastY, eastX);
+		};
 		const detailScale = lerp(zoom, 11, 15, z11, z15);
 		// Keep the larger silhouette and its internal contrast in forced-colors mode.
 		const minimum = (options.minimumBodySize ?? 0) / BOX;
@@ -291,28 +280,36 @@ export function createVehicleOverlay(
 			minimum,
 			forcedColors.matches ? detailScale : vehicleScale(zoom, detailScale),
 		);
-		const projected: ProjectedVehicle[] = features.features.map((feature, index) => {
+		const list = features.features;
+		const visible: ProjectedVehicle[] = [];
+		const minX = -BOX * 4;
+		const minY = -BOX * 4;
+		const maxX = width + BOX * 4;
+		const maxY = height + BOX * 4;
+		for (let index = 0; index < list.length; index++) {
+			const feature = list[index]!;
+			if (feature.properties.matched !== 1) continue;
 			const [lon, lat] = feature.geometry.coordinates;
 			const point = map.project([lon, lat]);
-			return {
+			const { x, y } = point;
+			if (
+				!Number.isFinite(x) ||
+				!Number.isFinite(y) ||
+				x < minX ||
+				y < minY ||
+				x > maxX ||
+				y > maxY
+			)
+				continue;
+			visible.push({
 				feature,
 				index,
-				x: point.x,
-				y: point.y,
+				x,
+				y,
 				baseSize,
-				bodySizeFactor: Math.max(minimum, baseSize * viewportPitchScale(point.y, height)),
-			};
-		});
-		const visible = projected.filter(
-			({ feature, x, y }) =>
-				feature.properties.matched === 1 &&
-				Number.isFinite(x) &&
-				Number.isFinite(y) &&
-				x >= -BOX * 4 &&
-				y >= -BOX * 4 &&
-				x <= width + BOX * 4 &&
-				y <= height + BOX * 4,
-		);
+				bodySizeFactor: Math.max(minimum, baseSize * viewportPitchScaleAt(y)),
+			});
+		}
 		const symbols = [...visible].sort(
 			(a, b) => delayPriority(a) - delayPriority(b) || a.y - b.y || b.index - a.index,
 		);
@@ -321,7 +318,7 @@ export function createVehicleOverlay(
 			const hovered = feature.properties.id === hoveredId;
 			const selected = feature.properties.id === selectedId;
 			if (!hovered && !selected) continue;
-			const circleScale = Math.max(0, depthRatio(y, height));
+			const circleScale = Math.max(0, depthRatioAt(y));
 			const radius = Math.max(
 				lerp(zoom, 11, 15, hovered ? 15 : 13, hovered ? 22 : 19) * circleScale,
 				(options.minimumBodySize ?? 0) / 2,
@@ -348,7 +345,7 @@ export function createVehicleOverlay(
 			const bodySize = BOX * bodySizeFactor;
 			if (!drawSprite(feature.properties.body || VEHICLE_ICON, x, y, bodySize, opacityFor(feature)))
 				continue;
-			const halfBox = collisionHalfBox(y, height, zoom);
+			const halfBox = collisionHalfBoxAt(y);
 			if (halfBox > 0)
 				hits.push({
 					id: feature.properties.id,
@@ -360,7 +357,7 @@ export function createVehicleOverlay(
 		}
 		for (const { feature, x, y, baseSize } of symbols) {
 			if (feature.properties.hasHeading !== 1) continue;
-			const angle = headingAngle(feature, x, y, width, height);
+			const angle = headingAngleAt(feature, x, y);
 			ctx.save();
 			ctx.translate(x, y);
 			ctx.rotate(angle);
@@ -407,7 +404,7 @@ export function createVehicleOverlay(
 			const point = map.project([nearTarget.lon, nearTarget.lat]);
 			const pinSize =
 				(zoom < 13 ? lerp(zoom, 9, 13, 0.82, 1.03) : lerp(zoom, 13, 17, 1.03, 1.18)) *
-				viewportPitchScale(point.y, height);
+				viewportPitchScaleAt(point.y);
 			const pinWidth = (pinCanvas.width / 2) * pinSize;
 			const pinHeight = (pinCanvas.height / 2) * pinSize;
 			ctx.globalAlpha = 1;
@@ -417,7 +414,7 @@ export function createVehicleOverlay(
 		receipt = {
 			generation,
 			drawSequence: receipt.drawSequence + 1,
-			projectedCount: projected.length,
+			projectedCount: list.length,
 			paintedBodyCount: hits.length,
 			transform,
 			drawable: true,

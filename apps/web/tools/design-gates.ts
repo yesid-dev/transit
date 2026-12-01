@@ -108,7 +108,7 @@ export const TRANSIT_FORBIDDEN: ForbiddenPattern[] = [
 	{
 		pattern: /var\(--(duration|ease|radius|space|spacing|measure)[a-z0-9-]*,/,
 		reason:
-			'token fallback: var(--token, <fallback>) for a duration/ease/radius/space/measure token. tokens.css is always loaded \u2014 drop the fallback (P2 no-fallback law).',
+			'token fallback: var(--token, <fallback>) for a duration/ease/radius/space/measure token. tokens.css is always loaded; drop the fallback (P2 no-fallback law).',
 	},
 	{
 		pattern: /text-shadow:[^;]*var\(--(glow|primary|accent)/,

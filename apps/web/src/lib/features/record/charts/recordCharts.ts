@@ -1,13 +1,15 @@
 import type {
-	BandBarProps,
 	ChartPoint,
 	ChartTick,
 	HourGridCell,
 	HourGridProps,
 	RangeMarkProps,
+} from '@yesid/ui/chart';
+import type { BandBarProps } from '#lib/components/dataviz/chart/BandBar.svelte';
+import type {
 	StopLadderProps,
 	StopLadderStop,
-} from '@yesid/ui/chart';
+} from '#lib/components/dataviz/chart/StopLadder.svelte';
 import { scaleLinear } from 'd3-scale';
 import { intl, type Locale } from '#lib/i18n/index.ts';
 import { transitTerms } from '#lib/i18n/transitTerms.copy.ts';

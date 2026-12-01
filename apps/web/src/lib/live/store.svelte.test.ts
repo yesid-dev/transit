@@ -396,7 +396,7 @@ function mountLiveStore(
 	};
 }
 
-describe('createLiveStore — server-anchored ageSeconds (skew-immune)', () => {
+describe('createLiveStore server-anchored ageSeconds (skew-immune)', () => {
 	beforeEach(() => {
 		mocks.browser = true;
 		mocks.generatedUtc = '2026-06-21T12:00:00Z';
@@ -433,7 +433,7 @@ describe('createLiveStore — server-anchored ageSeconds (skew-immune)', () => {
 	});
 });
 
-describe('createLiveStore — request-conscious browser lifecycle', () => {
+describe('createLiveStore request-conscious browser lifecycle', () => {
 	let mounted: Array<ReturnType<typeof mountLiveStore>>;
 
 	beforeEach(() => {

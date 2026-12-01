@@ -433,7 +433,7 @@ def test_a_slow_stretch_question_says_busy_then_answers_the_retry(
         assert answer[column] == direct[column], column
 
 
-def test_stretch_retry_cache_expires_after_a_stretch_only_repair(
+def test_stretch_retry_cache_invalidates_on_local_repair_and_expires_after_ttl(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     passes = _passes()
@@ -443,21 +443,26 @@ def test_stretch_retry_cache_expires_after_a_stretch_only_repair(
     original_receipt = (day_folder / "manifest.json").read_bytes()
     stamp = stretches.stretch_stamp(store, "stm")
     tick = 0.0
-    monkeypatch.setattr(stretches, "monotonic", lambda: tick)
     app = Engine(store, concurrency=1, queue_size=1, queue_wait_ms=50)
+    app.stretch_answers.clock = lambda: tick
     params = urlencode({
         "city": "stm", "from": THURSDAY, "to": THURSDAY, "view": "map",
         "measure": "stretch_time_lost", "group": "stretch",
     })  # fmt: skip
 
-    async def value() -> float:
-        status, _, raw = await http(app, "/measure", params)
+    async def value(extra: str = "") -> float:
+        status, _, raw = await http(app, "/measure", params + extra)
         assert status == 200, raw
         return float(_row(json.loads(raw), ("a", "b", 2, 1))["value"])
 
     async def run() -> None:
         nonlocal tick
         before = await value()
+        # Cached answers are fresh dicts, so omitting method text never mutates cached payloads.
+        assert await value("&include_method=0") == before
+        status, _, full_raw = await http(app, "/measure", params)
+        assert status == 200 and json.loads(full_raw)["info"]
+
         repaired_passes = [p._replace(seconds=p.seconds * 2) for p in passes]
         repair = _write_day(tmp_path / "repair", THURSDAY, repaired_passes, {"A": 3, "B": 0})
         for table in repair.glob("*.parquet"):
@@ -466,12 +471,24 @@ def test_stretch_retry_cache_expires_after_a_stretch_only_repair(
         assert repaired_receipt != original_receipt
         (day_folder / "manifest.json").write_bytes(repaired_receipt)
         assert store.record_receipts("stm") == ordinary
-        assert stretches.stretch_stamp(store, "stm") == stamp
+        # Local stretch repairs invalidate immediately through stretch_receipts.
+        assert stretches.stretch_stamp(store, "stm") != stamp
+        assert await value() == 2 * before
+
+        # When only a remote R2 store changes without changing the stamp, the TTL bounds staleness.
+        fixed_stamp = stretches.stretch_stamp(store, "stm")
+        monkeypatch.setattr(server, "stretch_stamp", lambda *_args: fixed_stamp)
+        assert await value() == 2 * before
+        triple_passes = [p._replace(seconds=p.seconds * 3) for p in passes]
+        triple = _write_day(tmp_path / "triple", THURSDAY, triple_passes, {"A": 3, "B": 0})
+        for table in triple.glob("*.parquet"):
+            shutil.copyfile(table, day_folder / table.name)
+        (day_folder / "manifest.json").write_bytes((triple / "manifest.json").read_bytes())
 
         tick = STRETCH_ANSWER_TTL_S - 1
-        assert await value() == before
-        tick = STRETCH_ANSWER_TTL_S
         assert await value() == 2 * before
+        tick = STRETCH_ANSWER_TTL_S
+        assert await value() == 3 * before
 
     asyncio.run(run())
 

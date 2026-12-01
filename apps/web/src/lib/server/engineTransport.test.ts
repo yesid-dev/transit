@@ -1,6 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getRequestEvent } from '$app/server';
 import { z } from 'zod';
-import { engineFetch, headStart, query, retryDelay } from './engineTransport.ts';
+import {
+	engineFetch,
+	headStart,
+	LEAD_HEAD_START_MS,
+	query,
+	QUICK_HEAD_START_MS,
+	recordQuery,
+	retryDelay,
+} from './engineTransport.ts';
+import { READY_WAIT_MS, readyAnswers } from './readyAnswers.ts';
 
 const { env } = vi.hoisted(() => ({
 	env: {
@@ -109,5 +119,90 @@ describe('engineFetch and query status handling', () => {
 			z.object({ ok: z.boolean() }),
 		);
 		expect(result).toEqual({ kind: 'unreachable', status: 400 });
+	});
+});
+
+describe('recordQuery request-scoped coordination', () => {
+	afterEach(() => {
+		vi.mocked(getRequestEvent).mockReset();
+		vi.mocked(getRequestEvent).mockImplementation(() => {
+			throw new Error('No page is being served');
+		});
+		vi.useRealTimers();
+	});
+
+	it('shares pageReadings across distinct RequestEvent wrappers carrying the same Request', async () => {
+		vi.useFakeTimers();
+		const sharedRequest = new Request('https://transit.test/lines/51');
+		const eventA = { request: sharedRequest } as ReturnType<typeof getRequestEvent>;
+		const eventB = { request: sharedRequest } as ReturnType<typeof getRequestEvent>;
+		const schema = z.object({ ok: z.boolean() });
+		let resolveQuick!: (response: Response) => void;
+		fetcher.mockImplementation((request) => {
+			const measure = new URL(request.url).searchParams.get('measure');
+			if (measure === 'on_time') {
+				return new Promise<Response>((resolve) => {
+					resolveQuick = resolve;
+				});
+			}
+			return Promise.resolve(Response.json({ ok: true }));
+		});
+
+		vi.mocked(getRequestEvent).mockReturnValueOnce(eventA);
+		const quick = recordQuery(
+			{ path: '/stm/measure', parameters: { measure: 'on_time' } },
+			schema,
+			null,
+		);
+		vi.mocked(getRequestEvent).mockReturnValueOnce(eventB);
+		const heavy = recordQuery(
+			{ path: '/stm/measure', parameters: { measure: 'crowding' } },
+			schema,
+			null,
+		);
+
+		await vi.advanceTimersByTimeAsync(1);
+		expect(fetcher).toHaveBeenCalledTimes(1);
+		expect(new URL(fetcher.mock.calls[0][0].url).searchParams.get('measure')).toBe('on_time');
+
+		resolveQuick(Response.json({ ok: true }));
+		await quick;
+		await vi.advanceTimersByTimeAsync(1);
+		expect(fetcher).toHaveBeenCalledTimes(2);
+		expect(new URL(fetcher.mock.calls[1][0].url).searchParams.get('measure')).toBe('crowding');
+		expect(await heavy).toEqual({ kind: 'answer', answer: { ok: true } });
+	});
+
+	it('launches proxy-cached heavy questions well before READY_WAIT_MS when a quick question misses cache', async () => {
+		expect(LEAD_HEAD_START_MS).toBeLessThan(QUICK_HEAD_START_MS);
+		expect(QUICK_HEAD_START_MS).toBeLessThan(READY_WAIT_MS);
+		vi.useFakeTimers();
+		const request = new Request('https://transit.test/lines/51');
+		vi.mocked(getRequestEvent).mockReturnValue({ request } as ReturnType<typeof getRequestEvent>);
+		const schema = z.object({ ok: z.boolean() });
+		fetcher.mockImplementation((req) => {
+			const measure = new URL(req.url).searchParams.get('measure');
+			if (measure === 'on_time') return new Promise<Response>(() => {});
+			return new Promise<Response>((resolve) => {
+				setTimeout(() => resolve(Response.json({ ok: true })), 40);
+			});
+		});
+
+		const quick = recordQuery(
+			{ path: '/stm/measure', parameters: { measure: 'on_time' } },
+			schema,
+			null,
+		);
+		const heavy = recordQuery(
+			{ path: '/stm/measure', parameters: { measure: 'crowding' } },
+			schema,
+			null,
+		);
+
+		const page = readyAnswers({ quick, heavy });
+		await vi.advanceTimersByTimeAsync(READY_WAIT_MS);
+		const resolved = await page;
+		expect(resolved.quick).toBe(quick);
+		expect(resolved.heavy).toEqual({ kind: 'answer', answer: { ok: true } });
 	});
 });

@@ -10,16 +10,16 @@ import sqlite3
 import sys
 import time
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from hashlib import md5, sha256
+from hashlib import sha256
 from math import isfinite
 from pathlib import Path
-from tempfile import NamedTemporaryFile, TemporaryDirectory
-from typing import Any, cast
+from tempfile import TemporaryDirectory
+from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 from google.transit.gtfs_realtime_pb2 import FeedHeader, FeedMessage
@@ -32,9 +32,16 @@ from transit_ops.clean_day_inputs import (
 )
 from transit_ops.clean_day_realtime import DayCapture, read_capture, vehicle_reading
 from transit_ops.core.models import ProviderManifest
-from transit_ops.ingestion.storage import BronzeStorage, LocalBronzeStorage, S3BronzeStorage
-from transit_ops.live.silent_trips import (
+from transit_ops.ingestion.storage import BronzeStorage, LocalBronzeStorage, storage_for_location
+from transit_ops.live.models import (
     UNMEASURED,
+    FeedStatus,
+    LiveSnapshot,
+    LiveStopUpdate,
+    LiveTripUpdate,
+    LiveVehiclePosition,
+)
+from transit_ops.live.silent_trips import (
     TripReporting,
     count_silent_trips,
     feed_is_fresh,
@@ -54,6 +61,8 @@ MOTION_POLL_SECONDS = 20
 ALERT_POLL_SECONDS = 60
 MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024
 MAX_TRIP_BUNDLE_BYTES = 64 * 1024 * 1024
+
+type PublishFn = Callable[[BronzeStorage, str, bytes, str], str]
 
 
 def _default_capture_state(city: str) -> Path:
@@ -81,12 +90,11 @@ def _vehicles(
     captured: datetime,
     header: datetime | None,
     manifest: ProviderManifest,
-) -> list[dict[str, object]]:
-    rows = []
+    route_types: Mapping[str, int] | None = None,
+) -> tuple[LiveVehiclePosition, ...]:
+    rows: list[LiveVehiclePosition] = []
     hidden = set(manifest.realtime.unpublished_vehicle_fields)
-    gap_routes = {
-        route for gap in manifest.realtime.lines_without_live_data for route in gap.route_ids
-    }
+    gap_routes = manifest.realtime.excluded_route_ids(route_types or {})
     for entity in message.entity:
         if entity.is_deleted or not entity.HasField("vehicle"):
             continue
@@ -107,42 +115,42 @@ def _vehicles(
         bearing = position.bearing
         speed = position.speed
         rows.append(
-            {
-                "id": entity.id,
-                "vehicle_id": live.vehicle.id or None
+            LiveVehiclePosition(
+                id=entity.id,
+                vehicle_id=live.vehicle.id or None
                 if manifest.public.stable_vehicle_ids is not False
                 else None,
-                "trip_id": state.trip_id if "trip" not in hidden else None,
-                "start_date": (live.trip.start_date or None) if "trip" not in hidden else None,
-                "start_time": (live.trip.start_time or None) if "trip" not in hidden else None,
-                "route_id": state.route_id if "route" not in hidden else None,
-                "direction_id": live.trip.direction_id
+                trip_id=state.trip_id if "trip" not in hidden else None,
+                start_date=(live.trip.start_date or None) if "trip" not in hidden else None,
+                start_time=(live.trip.start_time or None) if "trip" not in hidden else None,
+                route_id=state.route_id if "route" not in hidden else None,
+                direction_id=live.trip.direction_id
                 if "trip" not in hidden and live.trip.HasField("direction_id")
                 else None,
-                "latitude": lat,
-                "longitude": lon,
-                "bearing": bearing if position.HasField("bearing") and 0 <= bearing < 360 else None,
-                "speed_mps": speed
+                latitude=lat,
+                longitude=lon,
+                bearing=bearing if position.HasField("bearing") and 0 <= bearing < 360 else None,
+                speed_mps=speed
                 if position.HasField("speed") and isfinite(speed) and speed >= 0
                 else None,
-                "stop_id": state.stop_id if "stop" not in hidden else None,
-                "stop_sequence": state.stop_sequence if "stop" not in hidden else None,
-                "status": state.current_status if "current_status" not in hidden else None,
-                "occupancy": state.occupancy_status if "occupancy" not in hidden else None,
-                "occupancy_percentage": state.occupancy_percentage
+                stop_id=state.stop_id if "stop" not in hidden else None,
+                stop_sequence=state.stop_sequence if "stop" not in hidden else None,
+                status=state.current_status if "current_status" not in hidden else None,
+                occupancy=state.occupancy_status if "occupancy" not in hidden else None,
+                occupancy_percentage=state.occupancy_percentage
                 if "occupancy" not in hidden
                 else None,
-                "observed_at": _iso(observed),
-                "delay": None,
-            }
+                observed_at=_iso(observed),
+                delay=None,
+            )
         )
-    return rows
+    return tuple(rows)
 
 
 def _trip_updates(
     message: FeedMessage, captured: datetime, header: datetime | None
-) -> list[dict[str, object]]:
-    rows = []
+) -> tuple[LiveTripUpdate, ...]:
+    rows: list[LiveTripUpdate] = []
     capture_second = int(captured.timestamp())
     feed_second = min(int(header.timestamp()), capture_second) if header else capture_second
     for entity in message.entity:
@@ -152,60 +160,60 @@ def _trip_updates(
         trip = update.trip
         if not trip.trip_id:
             continue
-        stops = []
-        for stop in update.stop_time_update:
-            arrival, departure = stop.arrival, stop.departure
+        stops = tuple(
             # Delay-only and skipped updates need their schedule edition to resolve the stop.
-            stops.append(
-                {
-                    "stop_id": stop.stop_id or None,
-                    "sequence": stop.stop_sequence if stop.HasField("stop_sequence") else None,
-                    "arrival": arrival.time or None,
-                    "departure": departure.time or None,
-                    "arrival_delay": arrival.delay if arrival.HasField("delay") else None,
-                    "departure_delay": departure.delay if departure.HasField("delay") else None,
-                    "relationship": stop.schedule_relationship,
-                }
+            LiveStopUpdate(
+                stop_id=stop.stop_id or None,
+                sequence=stop.stop_sequence if stop.HasField("stop_sequence") else None,
+                arrival=stop.arrival.time or None,
+                departure=stop.departure.time or None,
+                arrival_delay=stop.arrival.delay if stop.arrival.HasField("delay") else None,
+                departure_delay=stop.departure.delay if stop.departure.HasField("delay") else None,
+                relationship=stop.schedule_relationship,
             )
-        rows.append(
-            {
-                "trip_id": trip.trip_id,
-                "route_id": trip.route_id or None,
-                "direction_id": trip.direction_id if trip.HasField("direction_id") else None,
-                "start_date": trip.start_date or None,
-                "start_time": trip.start_time or None,
-                "relationship": trip.schedule_relationship,
-                "_published_at": min(update.timestamp or feed_second, capture_second),
-                "delay": update.delay if update.HasField("delay") else None,
-                "stops": stops,
-            }
+            for stop in update.stop_time_update
         )
-    return rows
+        rows.append(
+            LiveTripUpdate(
+                trip_id=trip.trip_id,
+                route_id=trip.route_id or None,
+                direction_id=trip.direction_id if trip.HasField("direction_id") else None,
+                start_date=trip.start_date or None,
+                start_time=trip.start_time or None,
+                relationship=trip.schedule_relationship,
+                published_at=min(update.timestamp or feed_second, capture_second),
+                delay=update.delay if update.HasField("delay") else None,
+                stops=stops,
+            )
+        )
+    return tuple(rows)
 
 
 def _public_trip_updates(
-    updates: list[dict[str, Any]], feed: dict[str, Any]
-) -> list[dict[str, Any]]:
+    updates: Sequence[LiveTripUpdate], feed: FeedStatus
+) -> tuple[LiveTripUpdate, ...]:
     # Keep the complete capture through delay matching so expiry can be
     # distinguished from a missing prediction. Trim the packed answer only.
-    captured = datetime.fromisoformat(feed["captured_at"])
-    tolerance = max(120, feed["fresh_for_seconds"] + feed["source_lag_seconds"])
+    assert feed.captured_at is not None
+    captured = datetime.fromisoformat(feed.captured_at)
+    tolerance = max(120, feed.fresh_for_seconds + feed.source_lag_seconds)
     cutoff = captured.timestamp() - tolerance
-    return [
-        {
-            **{key: value for key, value in row.items() if key != "_published_at"},
-            "stops": [
+    return tuple(
+        replace(
+            row,
+            published_at=None,
+            stops=tuple(
                 stop
-                for stop in row["stops"]
+                for stop in row.stops
                 if (stamp := last_prediction_time(stop)) is None or stamp >= cutoff
-            ],
-        }
+            ),
+        )
         for row in updates
-    ]
+    )
 
 
-def _alerts(records: tuple[AlertRecord, ...], now: datetime) -> list[dict[str, object]]:
-    rows = {}
+def _alerts(records: tuple[AlertRecord, ...], now: datetime) -> tuple[dict[str, object], ...]:
+    rows: dict[str, dict[str, object]] = {}
     for record in records:
         periods = record.active_periods
         if periods and not any(
@@ -225,14 +233,18 @@ def _alerts(records: tuple[AlertRecord, ...], now: datetime) -> list[dict[str, o
             "stops": sorted({item.stop_id for item in record.informed_entities if item.stop_id}),
             "periods": [[_iso(start), _iso(end)] for start, end in periods],
         }
-    return list(rows.values())
+    return tuple(rows.values())
 
 
 @dataclass(frozen=True)
 class Observation:
     captured: datetime
     source_time: datetime | None
-    rows: list[dict[str, object]] | tuple[AlertRecord, ...]
+    rows: (
+        tuple[LiveVehiclePosition, ...]
+        | tuple[LiveTripUpdate, ...]
+        | tuple[AlertRecord, ...]
+    )
     payload_bytes: int
 
 
@@ -287,9 +299,6 @@ def _latest_from_capture_state(
         or (now - captured).total_seconds() > max_age
     ):
         return None
-    current_hour = now.replace(minute=0, second=0, microsecond=0)
-    if captured < current_hour and updated_at < current_hour:
-        return None
     full_key = f"{prefix}{raw_key}"
     partition = f"{prefix}{city}/{endpoint}/captured_at_utc={captured:%Y-%m-%d}/"
     if not full_key.startswith(partition):
@@ -332,27 +341,7 @@ def _publish(
     body: bytes,
     mime: str = "application/json",
 ) -> str:
-    if isinstance(destination, S3BronzeStorage):
-        result = destination.client.put_object(
-            Bucket=destination.bucket,
-            Key=key,
-            Body=body,
-            ContentType=mime,
-        )
-        etag = result.get("ETag")
-        if not isinstance(etag, str) or not etag:
-            raise ValueError("Live storage did not return an ETag")
-        return etag
-    elif isinstance(destination, LocalBronzeStorage):
-        target = destination.root / key
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with NamedTemporaryFile(dir=target.parent, delete_on_close=False) as artifact:
-            artifact.write(body)
-            artifact.close()
-            Path(artifact.name).replace(target)
-        return f'"{md5(body, usedforsecurity=False).hexdigest()}"'
-    else:
-        raise TypeError("Unsupported live destination")
+    return destination.put_overwrite(key, body, content_type=mime)
 
 
 def _publish_if_changed(
@@ -363,13 +352,14 @@ def _publish_if_changed(
     *,
     mime: str = "application/json",
     content_digest: str | None = None,
+    publish: PublishFn = _publish,
 ) -> tuple[str, bool]:
     digest = content_digest if content_digest is not None else sha256(body).hexdigest()
     if published is not None:
         cached = published.get(key)
         if cached is not None and cached[0] == digest:
             return cached[1], False
-    etag = _publish(destination, key, body, mime)
+    etag = publish(destination, key, body, mime)
     if published is not None:
         published[key] = (digest, etag)
     return etag, True
@@ -383,16 +373,27 @@ class LivePublisher:
         prefix: str = "",
         *,
         capture_state: Path | None = None,
+        clock: Callable[[], datetime] | None = None,
+        sleep: Callable[[float], None] | None = None,
+        publish: PublishFn | None = None,
     ):
         self.manifest = manifest
         self.raw = raw
         self.prefix = prefix
         self.capture_state = capture_state
+        self._clock: Callable[[], datetime] = (
+            clock if clock is not None else lambda: datetime.now(UTC)
+        )
+        self._sleep: Callable[[float], None] = (
+            sleep if sleep is not None else lambda seconds: time.sleep(seconds)
+        )
+        self._publish: PublishFn = publish if publish is not None else _publish
         self.feeds = capture_feeds(manifest)
         self.alerts = alert_sources(manifest)
         self.captures: dict[str, Observation] = {}
         self.checked: dict[str, datetime] = {}
         self.failures: set[str] = set()
+        self._route_types: Mapping[str, int] = {}
 
     def _read(self, capture: DayCapture) -> Observation:
         if source := self.alerts.get(capture.feed):
@@ -405,8 +406,14 @@ class LivePublisher:
         poll, message = read_capture(capture, {})
         if message is None or message.header.incrementality == FeedHeader.DIFFERENTIAL:
             raise ValueError("Expected a full realtime capture")
-        rows = (
-            _vehicles(message, capture.captured_at_utc, poll.feed_timestamp_utc, self.manifest)
+        rows: tuple[LiveVehiclePosition, ...] | tuple[LiveTripUpdate, ...] = (
+            _vehicles(
+                message,
+                capture.captured_at_utc,
+                poll.feed_timestamp_utc,
+                self.manifest,
+                self._route_types,
+            )
             if capture.family == "vehicle_positions"
             else _trip_updates(message, capture.captured_at_utc, poll.feed_timestamp_utc)
         )
@@ -414,14 +421,12 @@ class LivePublisher:
             capture.captured_at_utc, poll.feed_timestamp_utc, rows, len(capture.payload)
         )
 
-    def poll(self, now: datetime) -> dict[str, object]:
+    def poll(self, now: datetime) -> LiveSnapshot:
         city = self.manifest.provider.provider_id
-        data: dict[str, list[dict[str, object]] | None] = {
-            "vehicle_positions": None,
-            "trip_updates": None,
-            "alerts": None,
-        }
-        feeds = {}
+        vehicles: list[LiveVehiclePosition] | None = None
+        updates: list[LiveTripUpdate] | None = None
+        alerts: list[dict[str, object]] | None = None
+        feeds: dict[str, FeedStatus] = {}
         capture_state_loaded = False
         capture_state_doc: tuple[datetime, dict[str, Any]] | None = None
         for endpoint, kind in self.feeds.items():
@@ -484,27 +489,40 @@ class LivePublisher:
                         endpoint,
                         type(error).__name__,
                     )
-            feeds[endpoint] = {
-                "family": family,
-                "captured_at": _iso(observed.captured) if observed else None,
-                "source_at": _iso(observed.source_time) if observed else None,
-                "fresh_for_seconds": fresh_for,
-                "source_lag_seconds": self.manifest.provider.live_source_lag_seconds,
-                "read_failed": endpoint in self.failures,
-                "expected_every_seconds": interval,
-                "bytes": observed.payload_bytes if observed else None,
-            }
+            feeds[endpoint] = FeedStatus(
+                family=family,
+                captured_at=_iso(observed.captured) if observed else None,
+                source_at=_iso(observed.source_time) if observed else None,
+                fresh_for_seconds=fresh_for,
+                source_lag_seconds=self.manifest.provider.live_source_lag_seconds,
+                read_failed=endpoint in self.failures,
+                expected_every_seconds=interval,
+                bytes=observed.payload_bytes if observed else None,
+            )
             if observed:
-                rows = observed.rows
-                projected = _alerts(rows, now) if isinstance(rows, tuple) else rows
-                data[family] = [*(data[family] or []), *projected]
-        return {
-            "version": 1,
-            "city": city,
-            "stable_vehicle_ids": self.manifest.public.stable_vehicle_ids,
-            "feeds": feeds,
-            **data,
-        }
+                if is_alert:
+                    alert_rows = tuple(
+                        item for item in observed.rows if isinstance(item, AlertRecord)
+                    )
+                    alerts = [*(alerts or ()), *_alerts(alert_rows, now)]
+                elif family == "vehicle_positions":
+                    vehicle_rows = tuple(
+                        item for item in observed.rows if isinstance(item, LiveVehiclePosition)
+                    )
+                    vehicles = [*(vehicles or ()), *vehicle_rows]
+                else:
+                    update_rows = tuple(
+                        item for item in observed.rows if isinstance(item, LiveTripUpdate)
+                    )
+                    updates = [*(updates or ()), *update_rows]
+        return LiveSnapshot(
+            city=city,
+            stable_vehicle_ids=self.manifest.public.stable_vehicle_ids,
+            feeds=feeds,
+            vehicle_positions=None if vehicles is None else tuple(vehicles),
+            trip_updates=None if updates is None else tuple(updates),
+            alerts=None if alerts is None else tuple(alerts),
+        )
 
     @contextmanager
     def _schedule_workspace(self) -> Iterator[LiveTripSchedule]:
@@ -512,25 +530,36 @@ class LivePublisher:
             TemporaryDirectory(prefix="transit-live-schedule-") as workspace,
             ThreadPoolExecutor(max_workers=1) as executor,
         ):
-            yield LiveTripSchedule(self.manifest, self.raw, self.prefix, executor, Path(workspace))
+            schedule = LiveTripSchedule(
+                self.manifest, self.raw, self.prefix, executor, Path(workspace)
+            )
+            try:
+                yield schedule
+            finally:
+                schedule.close()
 
     def inspect_delays(self, now: datetime) -> dict[str, object]:
         started = time.perf_counter()
         snapshot = self.poll(now)
-        feeds = cast(dict[str, dict[str, Any]], snapshot["feeds"])
         coverage: Counter[str] = Counter()
         reporting = TripReporting(self.manifest.provider.live_source_lag_seconds)
         with self._schedule_workspace() as schedule:
             result = _scheduled_snapshot(
-                snapshot, schedule, reporting, now, wait=True, coverage=coverage
+                snapshot,
+                schedule,
+                reporting,
+                now,
+                manifest=self.manifest,
+                wait=True,
+                coverage=coverage,
             )
             trip_feed = next(
-                (feed for feed in feeds.values() if feed["family"] == "trip_updates"), None
+                (feed for feed in result.feeds.values() if feed.family == "trip_updates"), None
             )
-            updates = cast(list[dict[str, Any]] | None, result["trip_updates"])
-            positions = cast(list[dict[str, Any]] | None, result["vehicle_positions"])
+            updates = result.trip_updates
+            positions = result.vehicle_positions
             publication = None
-            if updates is not None and trip_feed is not None and trip_feed["captured_at"]:
+            if updates is not None and trip_feed is not None and trip_feed.captured_at:
                 publication = _inspect_trip_publication(
                     schedule.workspace,
                     self.manifest.provider.provider_id,
@@ -545,25 +574,25 @@ class LivePublisher:
             peak_rss_kib = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         identified = coverage.total()
         with_delay = coverage.pop("delay", 0)
-        positions = positions or []
+        positions = positions or ()
         return {
-            "city": snapshot["city"],
+            "city": result.city,
             "sampled_at": _iso(now),
             "captured_at": {
-                feed["family"]: feed["captured_at"]
-                for feed in feeds.values()
-                if feed["family"] in ("vehicle_positions", "trip_updates")
+                feed.family: feed.captured_at
+                for feed in result.feeds.values()
+                if feed.family in ("vehicle_positions", "trip_updates")
             },
             "vehicles": len(positions),
             "vehicles_with_trip": identified,
             "vehicles_with_delay": with_delay,
             "share_with_delay": with_delay / identified if identified else None,
             "without_delay": dict(sorted(coverage.items())),
-            "scheduled_now": result["scheduled_now"],
-            "non_responding": result["non_responding"],
-            "cancelled_now": result["cancelled_now"],
+            "scheduled_now": result.silent.scheduled_now,
+            "non_responding": result.silent.non_responding,
+            "cancelled_now": result.silent.cancelled_now,
             "max_abs_delay_seconds": max(
-                (abs(row["delay"]) for row in positions if row["delay"] is not None), default=None
+                (abs(row.delay) for row in positions if row.delay is not None), default=None
             ),
             "trip_publication": publication,
             "process_peak_rss_kib": peak_rss_kib,
@@ -593,47 +622,47 @@ class LivePublisher:
         require_captures: bool,
     ) -> None:
         published: dict[str, tuple[str, str]] = {}
-        previous_trips: tuple[object, object] | None = None
+        previous_trips: tuple[tuple[LiveTripUpdate, ...], FeedStatus] | None = None
         city = self.manifest.provider.provider_id
         reporting = TripReporting(self.manifest.provider.live_source_lag_seconds)
         while True:
             try:
-                now = datetime.now(UTC)
+                now = self._clock()
                 snapshot = self.poll(now)
-                feeds = snapshot["feeds"]
-                assert isinstance(feeds, dict)
                 if require_captures:
                     movement = [
                         feed
-                        for feed in feeds.values()
-                        if feed["family"] in ("vehicle_positions", "trip_updates")
+                        for feed in snapshot.feeds.values()
+                        if feed.family in ("vehicle_positions", "trip_updates")
                     ]
                     if not movement or any(
-                        not feed["captured_at"] or feed["read_failed"] for feed in movement
+                        not feed.captured_at or feed.read_failed for feed in movement
                     ):
                         raise ValueError("No complete movement capture for dry check")
                 snapshot = (
-                    {**snapshot, **UNMEASURED, "schedule": None}
+                    replace(snapshot, silent=UNMEASURED, schedule=None)
                     if require_captures
-                    else _scheduled_snapshot(snapshot, schedule, reporting, now, wait=once)
+                    else _scheduled_snapshot(
+                        snapshot, schedule, reporting, now, manifest=self.manifest, wait=once
+                    )
                 )
+                if not require_captures:
+                    today_schedule = schedule.at(now).get(now.astimezone(schedule.zone).date())
+                    if today_schedule is not None and today_schedule.route_types:
+                        self._route_types = today_schedule.route_types
                 trip_feed = next(
-                    (feed for feed in feeds.values() if feed["family"] == "trip_updates"),
+                    (feed for feed in snapshot.feeds.values() if feed.family == "trip_updates"),
                     None,
                 )
-                updates = snapshot["trip_updates"]
-                if isinstance(updates, list) and trip_feed is not None and trip_feed["captured_at"]:
+                updates = snapshot.trip_updates
+                if updates is not None and trip_feed is not None and trip_feed.captured_at:
                     updates = _public_trip_updates(updates, trip_feed)
-                    snapshot["trip_updates"] = updates
-                document = {
-                    key: value for key, value in snapshot.items() if key != "trip_updates"
-                }
-                document["version"] = 2
                 snapshot_key = f"{prefix}live/v2/{city}.json"
-                content_digest = sha256(encode(document)).hexdigest()
+                encoded = encode(snapshot.to_public_wire())
+                content_digest = sha256(encoded).hexdigest()
                 cached = published.get(snapshot_key)
                 if cached is None or cached[0] != content_digest:
-                    body = encode({**document, "published_at": _iso(now)})
+                    body = encoded[:-1] + b',"published_at":' + encode(_iso(now)) + b"}"
                     if len(body) > MAX_SNAPSHOT_BYTES:
                         raise ValueError("Live snapshot exceeds the publication size limit")
                     _, wrote = _publish_if_changed(
@@ -642,48 +671,47 @@ class LivePublisher:
                         body,
                         published,
                         content_digest=content_digest,
+                        publish=self._publish,
                     )
                     if wrote:
                         LOGGER.info("Published %s live snapshot (%s bytes)", city, len(body))
-                signature = (updates, trip_feed)
-                if (
-                    isinstance(updates, list)
-                    and trip_feed is not None
-                    and signature != previous_trips
-                ):
-                    vehicles = snapshot["vehicle_positions"]
-                    _publish_trip_scopes(
-                        destination,
-                        prefix,
-                        city,
-                        trip_feed,
-                        updates,
-                        vehicles if isinstance(vehicles, list) else None,
-                        published=published,
-                    )
-                    previous_trips = signature
+                if updates is not None and trip_feed is not None:
+                    signature = (updates, trip_feed)
+                    if signature != previous_trips:
+                        _publish_trip_scopes(
+                            destination,
+                            prefix,
+                            city,
+                            trip_feed,
+                            updates,
+                            snapshot.vehicle_positions,
+                            published=published,
+                            publish=self._publish,
+                        )
+                        previous_trips = signature
             except (OSError, BotoCoreError, ClientError, ValueError) as error:
                 LOGGER.error("Live publication failed for %s (%s)", city, type(error).__name__)
                 if once:
                     raise SystemExit(1) from None
             if once:
                 return
-            time.sleep(MOTION_POLL_SECONDS)
+            self._sleep(MOTION_POLL_SECONDS)
 
 
 def _scheduled_snapshot(
-    snapshot: dict[str, object],
+    snapshot: LiveSnapshot,
     schedule: LiveTripSchedule,
     reporting: TripReporting,
     now: datetime,
     *,
+    manifest: ProviderManifest | None = None,
     wait: bool,
     coverage: Counter[str] | None = None,
-) -> dict[str, object]:
-    vehicles = cast(list[dict[str, Any]] | None, snapshot["vehicle_positions"])
-    updates = cast(list[dict[str, Any]] | None, snapshot["trip_updates"])
+) -> LiveSnapshot:
+    vehicles = snapshot.vehicle_positions
+    updates = snapshot.trip_updates
     if vehicles is None and updates is None:
-        return {**snapshot, **UNMEASURED, "schedule": None}
+        return replace(snapshot, silent=UNMEASURED, schedule=None)
     loaded = schedule.at(now, wait=wait)
     today = now.astimezone(schedule.zone).date()
     candidate_days = [today + timedelta(days=offset) for offset in DAY_OFFSETS]
@@ -705,21 +733,24 @@ def _scheduled_snapshot(
     }
     if today not in days:
         days = {}
-    feeds = cast(dict[str, dict[str, Any]], snapshot["feeds"])
+    if vehicles is not None and manifest is not None and today in days:
+        excluded = manifest.realtime.excluded_route_ids(days[today].route_types)
+        if excluded:
+            vehicles = tuple(v for v in vehicles if v.route_id not in excluded)
     positions_captured = min(
         (
-            datetime.fromisoformat(feed["captured_at"])
-            for feed in feeds.values()
-            if feed["family"] == "vehicle_positions" and feed["captured_at"]
+            datetime.fromisoformat(feed.captured_at)
+            for feed in snapshot.feeds.values()
+            if feed.family == "vehicle_positions" and feed.captured_at
         ),
         default=now,
     )
     trip_feed = next(
-        (feed for feed in feeds.values() if feed["family"] == "trip_updates"),
+        (feed for feed in snapshot.feeds.values() if feed.family == "trip_updates"),
         None,
     )
     freshness = (
-        trip_feed["fresh_for_seconds"] + trip_feed["source_lag_seconds"]
+        trip_feed.fresh_for_seconds + trip_feed.source_lag_seconds
         if trip_feed is not None and feed_is_fresh(trip_feed, now)
         else 0
     )
@@ -744,7 +775,8 @@ def _scheduled_snapshot(
             vehicles, updates, days, schedule.zone, now, update_window=0, coverage=coverage
         )
     counts = UNMEASURED
-    evidence = reporting.observe(snapshot, now, instances)
+    filtered_snapshot = replace(snapshot, vehicle_positions=vehicles)
+    evidence = reporting.observe(filtered_snapshot, now, instances)
     if evidence is not None and all(day in days for day in active_days):
         reports, cancellations = evidence
         counts = count_silent_trips(
@@ -755,24 +787,25 @@ def _scheduled_snapshot(
             cancellations=cancellations,
             history=reporting.last_positions,
         )
-    return {
-        **snapshot,
-        **counts,
-        "schedule": days[today].evidence if today in days else None,
-        "vehicle_positions": projected_vehicles,
-        "trip_updates": projected_updates,
-    }
+    return replace(
+        snapshot,
+        silent=counts,
+        schedule=days[today].evidence if today in days else None,
+        vehicle_positions=projected_vehicles,
+        trip_updates=projected_updates,
+    )
 
 
 def _publish_trip_scopes(
     destination: BronzeStorage,
     prefix: str,
     city: str,
-    feed: dict[str, object],
-    updates: list[dict[str, object]],
-    vehicles: list[dict[str, object]] | None,
+    feed: FeedStatus,
+    updates: Sequence[LiveTripUpdate],
+    vehicles: Sequence[LiveVehiclePosition] | None,
     *,
     published: dict[str, tuple[str, str]] | None = None,
+    publish: PublishFn = _publish,
 ) -> tuple[int, int]:
     scoped = trip_partitions(updates, vehicles)
     if len(scoped.body) > MAX_TRIP_BUNDLE_BYTES:
@@ -785,6 +818,7 @@ def _publish_trip_scopes(
             scoped.body,
             published,
             mime="application/octet-stream",
+            publish=publish,
         )
     else:
         etag = None
@@ -792,23 +826,23 @@ def _publish_trip_scopes(
         {
             "version": 2,
             "city": city,
-            "feed": feed,
+            "feed": feed.to_wire(),
             "etag": etag,
             "ranges": scoped.ranges,
         }
     )
     if len(index) > MAX_SNAPSHOT_BYTES:
         raise ValueError("Live trip index exceeds the publication size limit")
-    _publish_if_changed(destination, f"{trip_prefix}.json", index, published)
+    _publish_if_changed(destination, f"{trip_prefix}.json", index, published, publish=publish)
     return len(scoped.body), len(index)
 
 
 def _inspect_trip_publication(
     workspace: Path,
     city: str,
-    feed: dict[str, Any],
-    updates: list[dict[str, Any]],
-    vehicles: list[dict[str, Any]] | None,
+    feed: FeedStatus,
+    updates: Sequence[LiveTripUpdate],
+    vehicles: Sequence[LiveVehiclePosition] | None,
 ) -> dict[str, object]:
     started = time.perf_counter()
     updates = _public_trip_updates(updates, feed)
@@ -817,25 +851,25 @@ def _inspect_trip_publication(
     seconds = round(time.perf_counter() - started, 3)
     stops = 0
     scheduled = 0
-    samples = {}
+    samples: dict[str, dict[str, object]] = {}
     for trip in updates:
-        for stop in trip["stops"]:
+        for stop in trip.stops:
             stops += 1
             scheduled += int(
-                stop.get("scheduled_arrival") is not None
-                or stop.get("scheduled_departure") is not None
+                stop.scheduled_arrival is not None or stop.scheduled_departure is not None
             )
-            trip_id = trip["trip_id"]
+            trip_id = trip.trip_id
             if len(samples) == 5 or trip_id in samples:
                 continue
-            for event in ("arrival", "departure"):
-                predicted, delay = stop[event], stop[f"{event}_delay"]
-                planned = stop.get(f"scheduled_{event}")
+            for event, predicted, delay, planned in (
+                ("arrival", stop.arrival, stop.arrival_delay, stop.scheduled_arrival),
+                ("departure", stop.departure, stop.departure_delay, stop.scheduled_departure),
+            ):
                 if planned is not None and predicted is not None and predicted - planned == delay:
                     samples[trip_id] = {
                         "trip_id": trip_id,
-                        "stop_id": stop["stop_id"],
-                        "sequence": stop["sequence"],
+                        "stop_id": stop.stop_id,
+                        "sequence": stop.sequence,
                         "event": event,
                         "predicted": predicted,
                         "scheduled": planned,
@@ -846,7 +880,7 @@ def _inspect_trip_publication(
         "trips": len(updates),
         "stops": stops,
         "stops_with_schedule": scheduled,
-        "trips_with_headsign": sum(trip.get("trip_headsign") is not None for trip in updates),
+        "trips_with_headsign": sum(trip.trip_headsign is not None for trip in updates),
         "bundle_bytes": bundle,
         "index_bytes": index,
         "publication_seconds": seconds,
@@ -858,7 +892,6 @@ def main() -> None:
     import argparse
 
     from transit_ops.clean_day_inputs import declaration_for
-    from transit_ops.clean_days import _storage
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("city")
@@ -898,12 +931,12 @@ def main() -> None:
         if args.require_captures:
             raise SystemExit(1)
         return
-    raw, source_prefix = _storage(args.source, "SOURCE")
+    raw, source_prefix = storage_for_location(args.source, "SOURCE")
     capture_state = args.capture_state
     if (
         capture_state is None
         and sys.platform == "linux"
-        and isinstance(raw, S3BronzeStorage)
+        and raw.is_remote
         and not args.at
     ):
         capture_state = _default_capture_state(args.city)
@@ -915,12 +948,19 @@ def main() -> None:
     )
     if args.inspect:
         result = publisher.poll(datetime.now(UTC))
-        print(encode({"city": args.city, "feeds": result["feeds"]}).decode())
+        print(
+            encode(
+                {
+                    "city": args.city,
+                    "feeds": {key: feed.to_wire() for key, feed in result.feeds.items()},
+                }
+            ).decode()
+        )
         return
     if args.inspect_delays:
         print(encode(publisher.inspect_delays(at or datetime.now(UTC))).decode())
         return
-    clean, dest_prefix = _storage(args.dest, "DEST")
+    clean, dest_prefix = storage_for_location(args.dest, "DEST")
     publisher.run(
         clean,
         dest_prefix,

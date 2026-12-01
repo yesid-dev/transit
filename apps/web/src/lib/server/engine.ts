@@ -1,13 +1,7 @@
 import type { ZodType } from 'zod';
 import type { CaptureScope } from '#lib/live/captureSnapshot.ts';
+import { scheduleMapSchema, searchIndexSchema } from '#lib/search/searchIndex.ts';
 import {
-	scheduleIndexSchema,
-	scheduleMapSchema,
-	searchIndexSchema,
-} from '#lib/search/searchIndex.ts';
-import { CityCatalogSchema } from '#lib/schemas/providers.ts';
-import {
-	citiesQuestion,
 	cityQuestion,
 	dataHealthQuestion,
 	finderQuestion,
@@ -15,7 +9,6 @@ import {
 	methodQuestion,
 	overviewRankingQuestion,
 	periodQuestion,
-	scheduleQuestion,
 	type EnginePeriod,
 	type FinderQuestionParameters,
 	type RecordQuery,
@@ -61,6 +54,7 @@ import {
 	type EngineResult,
 	type RecordOrder,
 } from './engineTransport.ts';
+import { cachedCityCatalog, cachedScheduleEdition } from './timetable.ts';
 
 export type { EnginePeriod, RecordQuery } from './engineQuestion.ts';
 export type {
@@ -222,8 +216,8 @@ export function getRecordDataHealth(period: EnginePeriod) {
 	return recordQuery(dataHealthQuestion(period), dataHealth, period.visitorIp);
 }
 
-export function getSearchIndex(city: string, visitorIp?: string | null) {
-	return query(cityQuestion(city, '/search-index'), searchIndexSchema, visitorIp);
+export function getSearchIndex(city: string, visitorIp?: string | null, signal?: AbortSignal) {
+	return query(cityQuestion(city, '/search-index'), searchIndexSchema, visitorIp, false, signal);
 }
 
 export function getCachedVehicleIndex(
@@ -236,19 +230,12 @@ export function getCachedVehicleIndex(
 	return query(question, vehicleIndexSchema, visitorIp, false, signal);
 }
 
-export async function getCityCatalog(visitorIp?: string | null) {
-	const result = await query(citiesQuestion, CityCatalogSchema, visitorIp);
-	if (result.kind !== 'answer') throw new Error('Provider catalog unavailable');
-	return result.answer;
+export function getCityCatalog(visitorIp?: string | null) {
+	return cachedCityCatalog(visitorIp);
 }
 
-export async function getScheduleEdition(
-	city: string,
-	visitorIp?: string | null,
-	signal?: AbortSignal,
-) {
-	const result = await query(scheduleQuestion(city), scheduleIndexSchema, visitorIp, false, signal);
-	return result.kind === 'answer' ? result.answer.schedule : null;
+export function getScheduleEdition(city: string, visitorIp?: string | null, signal?: AbortSignal) {
+	return cachedScheduleEdition(city, visitorIp, signal);
 }
 
 export async function getScheduleMap(

@@ -319,3 +319,125 @@ ln -sfn -- "$release" "$current"
         "commit0004.hhhhhh",
         "commit0005.hhhhhh",
     ]
+
+
+CAPTURE_SCRIPT = Path(__file__).parents[1] / "ops" / "linux" / "update-capture.sh"
+
+
+def _run_capture_prune(
+    tmp_path: Path,
+    setup_bash: str,
+    *,
+    cities: tuple[str, ...] = ("stm", "octranspo"),
+    unit_states: dict[str, str] | None = None,
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    script_text = CAPTURE_SCRIPT.read_text(encoding="utf-8")
+    prune_fn = _extract_function(script_text, "prune_releases")
+    states = unit_states or {}
+    case_lines = "\n".join(
+        f'    {unit}) printf "%s\\n" "{state}"; exit {0 if state == "active" else 3} ;;'
+        for unit, state in states.items()
+    )
+    systemctl_stub = (
+        "#!/usr/bin/env bash\n"
+        'if [[ ${1:-} == "is-active" ]]; then\n'
+        '  case "${2:-}" in\n'
+        f"{case_lines}\n"
+        '    *) printf "inactive\\n"; exit 3 ;;\n'
+        "  esac\n"
+        "fi\n"
+        "exit 0\n"
+    )
+    cities_literal = " ".join(cities)
+    harness = (
+        "set -euo pipefail\n"
+        'if command -v cygpath >/dev/null 2>&1; then\n'
+        '  work=$(cygpath -u "$WORK_DIR")\n'
+        "else\n"
+        '  work=$WORK_DIR\n'
+        "fi\n"
+        'bin_dir="$work/bin"\n'
+        'mkdir -p "$bin_dir"\n'
+        'cat >"$bin_dir/systemctl" <<\'EOF\'\n'
+        f"{systemctl_stub}"
+        "EOF\n"
+        'chmod +x "$bin_dir/systemctl"\n'
+        'export PATH="$bin_dir:$PATH"\n'
+        'root="$work/root"\n'
+        'current="$root/current"\n'
+        'mkdir -p "$root/releases"\n'
+        'previous=""\n'
+        'release=""\n'
+        f"cities=({cities_literal})\n"
+        f"{setup_bash}\n"
+        f"{prune_fn}\n"
+        "prune_releases\n"
+        "shopt -s nullglob\n"
+        'for item in "$root/releases"/*; do\n'
+        '  printf "REMAINING:%s\\n" "${item##*/}"\n'
+        "done | LC_ALL=C sort\n"
+    )
+    env = {**os.environ, "WORK_DIR": str(tmp_path)}
+    if sys.platform == "win32":
+        env["MSYS"] = "winsymlinks:native"
+    result = subprocess.run(
+        [_find_bash(), "-c", harness],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    remaining = [
+        line.removeprefix("REMAINING:")
+        for line in result.stdout.splitlines()
+        if line.startswith("REMAINING:")
+    ]
+    return result, remaining
+
+
+def test_update_capture_script_passes_bash_syntax_and_prune_placement() -> None:
+    result = subprocess.run(
+        [_find_bash(), "-n", str(CAPTURE_SCRIPT)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    text = CAPTURE_SCRIPT.read_text(encoding="utf-8")
+    assert "prune_releases" not in _extract_function(text, "cleanup")
+    switch_done = text.index("switch_attempted=false")
+    prune_call = text.index("prune_releases ||", switch_done)
+    assert switch_done < prune_call
+
+
+def test_update_capture_prune_keeps_three_newest_and_skips_active_schedule_unit(
+    tmp_path: Path,
+) -> None:
+    setup = """
+for i in 1 2 3 4 5; do
+  mkdir "$root/releases/commit000${i}.aaaaaa"
+  touch -d "2026-01-0${i} 00:00:00 UTC" "$root/releases/commit000${i}.aaaaaa"
+done
+previous="$root/releases/commit0004.aaaaaa"
+release="$root/releases/commit0005.aaaaaa"
+ln -sfn -- "$release" "$current"
+"""
+    active_result, active_remaining = _run_capture_prune(
+        tmp_path / "active",
+        setup,
+        unit_states={"transit-schedule-capture@octranspo.service": "active"},
+    )
+    assert active_result.returncode == 0, active_result.stderr
+    expected_skip = (
+        "Skipping release pruning while transit-schedule-capture@octranspo.service is active"
+    )
+    assert expected_skip in active_result.stderr
+    assert len(active_remaining) == 5
+
+    idle_result, idle_remaining = _run_capture_prune(tmp_path / "idle", setup)
+    assert idle_result.returncode == 0, idle_result.stderr
+    assert idle_remaining == [
+        "commit0003.aaaaaa",
+        "commit0004.aaaaaa",
+        "commit0005.aaaaaa",
+    ]

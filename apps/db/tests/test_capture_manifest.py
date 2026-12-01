@@ -6,7 +6,7 @@ from dataclasses import is_dataclass, replace
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
-from history_fixtures import encode_manifest, scripted_feed_day
+from history_fixtures import encode_manifest, scripted_feed_day, write_pack
 
 from transit_ops.history import poll_record
 from transit_ops.history.manifest import (
@@ -15,8 +15,8 @@ from transit_ops.history.manifest import (
     content_sha256,
     decode_manifest,
 )
-from transit_ops.history.pack import read_pack, write_pack
-from transit_ops.history.poll_record import canonical_json, observed_interval_ms, poll_record_sha256
+from transit_ops.history.pack import read_pack
+from transit_ops.history.poll_record import canonical_json, poll_record_sha256
 
 
 def test_feed_day_key_is_the_poll_record_key_type():
@@ -147,14 +147,6 @@ def test_canonical_json_refuses_floats_and_naive_times():
             canonical_json(value)
     at = datetime(2026, 1, 1, 2, tzinfo=timezone(timedelta(hours=2)))
     assert canonical_json({"é": at}) == '{"é":"2026-01-01T00:00:00.000000Z"}'.encode()
-
-
-def test_observed_interval_is_the_lower_median_gap_in_milliseconds():
-    at = datetime(2026, 1, 1, tzinfo=UTC)
-    times = [at + timedelta(microseconds=x) for x in (0, 1001, 4002, 6003, 100004)]
-    assert observed_interval_ms(times[:1]) is None
-    assert observed_interval_ms(reversed(times[:4])) == 2
-    assert observed_interval_ms(times) == 2
 
 
 def test_record_and_pack_that_disagree_are_refused():

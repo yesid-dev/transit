@@ -17,7 +17,9 @@ export function buildMapReportLiveViewHref(
 	if (!camera) return null;
 	const url = new URL(base.href);
 	for (const key of FILTER_SEARCH_PARAM_KEYS) url.searchParams.delete(key);
-	for (const key of ['generation', 'published', 'method', 'edition']) url.searchParams.delete(key);
+	for (const key of ['n', 'generation', 'published', 'method', 'edition']) {
+		url.searchParams.delete(key);
+	}
 	url.searchParams.delete(MAP_FOCUS_PARAM);
 	url.searchParams.delete(MAP_VIEW_PARAM);
 	clearNearTargetSearchParams(url.searchParams);

@@ -6,26 +6,44 @@
 	import {
 		frameSurfaceRailContext,
 		type RegisterFrameSurfaceRail,
-	} from '#lib/components/shell/frameSurfaceRail.ts';
+	} from '#lib/components/shell/shellContext.ts';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import RecordCard from '../record/RecordCard.svelte';
 	import RecordGroup from '../record/RecordGroup.svelte';
 	import RecordScreen from '../record/RecordScreen.svelte';
 	import ScreenTitle from '../record/ScreenTitle.svelte';
 
-	type Search = {
+	type BaseSearch = {
 		url: { pathname: string; searchParams: Iterable<[string, string]> };
 		exclude?: readonly string[];
-		value: string;
 		label: string;
 		placeholder: string;
 		description?: string;
 		hint?: string;
 		id?: string;
 		testId?: string;
+	};
+
+	type ControlledSearch = BaseSearch & {
+		value: string;
 		onInput: (value: string) => void;
 		onSubmit: () => void;
 	};
+
+	type ManagedSearch = BaseSearch & {
+		appliedValue: string;
+		debounceMs?: number;
+		immediate?: boolean;
+		holdSync?: boolean;
+		onDraft?: (value: string) => void;
+		onApply: (value: string, replace: boolean) => void | Promise<void>;
+	};
+
+	type Search = ControlledSearch | ManagedSearch;
+
+	function isManagedSearch(value: Search | undefined): value is ManagedSearch {
+		return value !== undefined && 'appliedValue' in value;
+	}
 
 	let {
 		locale,
@@ -39,6 +57,8 @@
 		titleLevel = 2,
 		search,
 		searchInput = $bindable(null),
+		searchValue = $bindable(''),
+		searchPending = $bindable(false),
 		searchActions,
 		summary,
 		resultCountText = '',
@@ -61,6 +81,8 @@
 		titleLevel?: 2 | 3;
 		search?: Search;
 		searchInput?: HTMLInputElement | null;
+		searchValue?: string;
+		searchPending?: boolean;
 		searchActions?: Snippet;
 		summary?: Snippet;
 		resultCountText?: string;
@@ -89,6 +111,99 @@
 		const rail = filters;
 		if (rail) return untrack(() => register?.(rail));
 	});
+
+	const initialManaged = untrack(() => (isManagedSearch(search) ? search.appliedValue : null));
+	if (initialManaged !== null) searchValue = initialManaged;
+	let typing = $state(false);
+	let applying = $state(false);
+	let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+	let applyVersion = 0;
+
+	$effect(() => {
+		const nextPending = typing || applying;
+		if (searchPending !== nextPending) searchPending = nextPending;
+	});
+
+	$effect(() => {
+		if (!isManagedSearch(search)) return;
+		const applied = search.appliedValue;
+		const hold = Boolean(search.holdSync);
+		if (
+			!hold &&
+			!untrack(() => typing || applying) &&
+			untrack(() => searchValue.trim()) !== applied
+		) {
+			searchValue = applied;
+		}
+	});
+
+	$effect(() => () => clearTimeout(debounceTimer));
+
+	const displayedSearchValue = $derived(
+		search ? (isManagedSearch(search) ? searchValue : search.value) : '',
+	);
+
+	async function applyManagedSearch(
+		managed: ManagedSearch,
+		value: string,
+		replace: boolean,
+	): Promise<void> {
+		clearTimeout(debounceTimer);
+		typing = false;
+		const version = ++applyVersion;
+		const input = searchInput;
+		const selection =
+			input && document.activeElement === input
+				? ([input.selectionStart, input.selectionEnd] as const)
+				: null;
+		applying = true;
+		try {
+			await managed.onApply(value, replace);
+			if (
+				version === applyVersion &&
+				selection &&
+				document.activeElement === document.body &&
+				searchInput
+			) {
+				searchInput.focus({ preventScroll: true });
+				searchInput.setSelectionRange(...selection);
+			}
+		} finally {
+			if (version === applyVersion) applying = false;
+		}
+	}
+
+	function handleSearchInput(value: string) {
+		if (!search) return;
+		if (!isManagedSearch(search)) {
+			search.onInput(value);
+			return;
+		}
+		searchValue = value;
+		search.onDraft?.(value);
+		clearTimeout(debounceTimer);
+		applyVersion++;
+		if (search.immediate) {
+			typing = false;
+			void applyManagedSearch(search, value, true);
+			return;
+		}
+		typing = true;
+		const currentSearch = search;
+		debounceTimer = setTimeout(
+			() => void applyManagedSearch(currentSearch, value, true),
+			currentSearch.debounceMs ?? 250,
+		);
+	}
+
+	function handleSearchSubmit() {
+		if (!search) return;
+		if (!isManagedSearch(search)) {
+			search.onSubmit();
+			return;
+		}
+		void applyManagedSearch(search, searchValue, false);
+	}
 </script>
 
 {#snippet intro()}
@@ -131,7 +246,7 @@
 						data-slot="listing-search"
 						onsubmit={(event) => {
 							event.preventDefault();
-							search?.onSubmit();
+							handleSearchSubmit();
 						}}
 					>
 						{#each [...search.url.searchParams].filter(([key]) => key !== 'q' && !search?.exclude?.includes(key)) as [key, value], index (index)}
@@ -150,8 +265,8 @@
 							placeholder={search.placeholder}
 							description={search.description}
 							aria-describedby={search.hint ? searchHint : undefined}
-							value={search.value}
-							oninput={(event) => search?.onInput(event.currentTarget.value)}
+							value={displayedSearchValue}
+							oninput={(event) => handleSearchInput(event.currentTarget.value)}
 						/>
 						{#if search.hint}<p id={searchHint} class="sr-only">{search.hint}</p>{/if}
 						<noscript>

@@ -110,7 +110,7 @@
 			`${oneScheduled ? 'trajet prévu en ce moment est' : 'trajets prévus en ce moment sont'} signalé${oneScheduled ? '' : 's'} par un véhicule. ${reportCount} ${singularCount(reporting, locale) ? 'véhicule transmet' : 'véhicules transmettent'} en tout.`,
 		);
 	}
-	// The first page of silent trips, one line each behind the line's plate (D4).
+	// The first page of silent trips, one line each behind the line's plate.
 	const silentWaiting: RecordWaiting = {
 		shape: 'rows',
 		count: silentTripLimit,
@@ -205,7 +205,7 @@
 				)
 			: null}
 	<!-- The title, the answer and both cards share one section, drawn whole while the first capture
-	     is on its way: each card waits as its final shape under its real title (D4). -->
+	     is on its way so each card waits in its final shape under its real title. -->
 	<RecordGroup>
 		<ScreenTitle title={t('Network health', 'Santé du réseau')} subtitle={subject} />
 		<div class="screen-content" data-slot="screen-content">

@@ -1,13 +1,10 @@
 import type { NameSeparators } from '#lib/schemas/providers.ts';
-import { neighbors } from './selectionSession/detailNavigation';
 import { untrack } from 'svelte';
-import { SvelteSet } from 'svelte/reactivity';
 import type { Locale } from '#lib/i18n/index.ts';
 import type { LiveTripScope } from '#lib/live/captureSnapshot.ts';
-import type { RouteFile, StopFile } from '#lib/schemas/index.ts';
-import type { Alert } from '#lib/schemas/index.ts';
+import type { RouteFile } from '#lib/schemas/index.ts';
 import type { LiveStore } from '#lib/live/store.svelte.ts';
-import type { FilterStore, Chip } from '#lib/filters/index.ts';
+import type { FilterStore } from '#lib/filters/index.ts';
 import type * as StaticRepositories from '#lib/providers/repositories/static.ts';
 import {
 	getScheduleShapes,
@@ -36,7 +33,7 @@ export interface MapSelectionSessionOptions {
 	>;
 	readonly repositories: Pick<
 		typeof StaticRepositories,
-		'getRoute' | 'getStop' | 'getStopsIndexSlim' | 'getRoutesIndex'
+		'getRoute' | 'getStopsIndexSlim' | 'getRoutesIndex'
 	>;
 	readonly filters: FilterStore;
 	readonly locale: Locale;
@@ -54,11 +51,10 @@ export interface MapSelectionSessionOptions {
 export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 	const {
 		live,
-		repositories: { getRoute, getStop, getStopsIndexSlim, getRoutesIndex },
+		repositories: { getRoute, getStopsIndexSlim, getRoutesIndex },
 		filters,
 		locale,
 	} = options;
-	const manifest = { tz: options.timeZone };
 	const clock = {
 		get serverNow() {
 			return options.serverNow();
@@ -87,7 +83,8 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 	);
 	const selectedRouteIds = $derived(
 		[
-			...new SvelteSet([
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedup set inside $derived
+			...new Set([
 				...filters.routes,
 				...scheduledRouteIds.filter((id) => !filters.routes.size || filters.routes.has(id)),
 			]),
@@ -140,11 +137,6 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 		if (selected.kind === 'vehicle') return selectedVehicleRouteId;
 		return null;
 	});
-	const focusedStopId = $derived.by<string | null>(() => {
-		if (!selected) return null;
-		if (selected.kind === 'stop') return selected.id;
-		return null;
-	});
 	const focusedRoute = createResource<RouteFile | null>(
 		async (signal) => {
 			const id = focusedRouteId;
@@ -165,16 +157,6 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 		key: () => shapeKey,
 		enabled: () => shapeKey !== '' && options.drawRoutes?.() !== false,
 	});
-	const focusedStop = createResource<StopFile | null>(
-		async (signal) => {
-			const id = focusedStopId;
-			return id ? getStop(id, { signal }) : null;
-		},
-		{
-			key: () => focusedStopId,
-			enabled: () => focusedStopId != null,
-		},
-	);
 	const routeList = $derived(
 		selectedRouteIds.length === 0
 			? []
@@ -209,12 +191,12 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 		}
 		return out;
 	});
-	const contextStopFiles = $derived(focusedStop.data ? [focusedStop.data] : []);
 	const availableAlerts = $derived(alertsAvailable ? (live.alerts?.alerts ?? null) : null);
 	const alertList = $derived(availableAlerts ?? []);
 	const alertEntitySets = $derived(buildAlertEntitySets(alertList));
 	const alertVehicleIds = $derived.by(() => {
-		const ids = new SvelteSet<string>();
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- immutable snapshot set returned from $derived
+		const ids = new Set<string>();
 		for (const vehicle of live.vehicles?.vehicles ?? []) {
 			if (vehicleHasAlert(vehicle, alertEntitySets)) ids.add(vehicle.id);
 		}
@@ -227,11 +209,9 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 		resolveMapSelection(selected, {
 			locale,
 			nameSeparators: options.nameSeparators,
-			timeZone: manifest.tz,
 			index: live.index,
 			stops: stopList,
 			routes: contextRoutes,
-			stopFiles: contextStopFiles,
 			alerts: availableAlerts,
 			departuresAvailable,
 		}),
@@ -297,7 +277,6 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 	const detailSurfaceKey = $derived(
 		selectedDetail ? `${selectedDetail.kind}:${selectedDetail.id}` : 'empty',
 	);
-	const SELECTION_WRITE = { authority: 'selection', ownership: 'claim-new' } as const;
 
 	/**
 	 * A pick opens detail only. Selection never adds a vehicle or route restriction: the map keeps
@@ -308,78 +287,11 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 	}
 
 	function closeDetail(): void {
-		filters.clearSelectionOwned();
 		selectionController.close();
 	}
 
-	let stopContext = $state<readonly MapSelection[]>([]);
 	function selectFromDetail(next: MapSelection): void {
-		if (next.kind === 'stop') {
-			if (selectedDetail?.kind === 'route')
-				stopContext =
-					selectedDetail.directions
-						.find((d) => d.stops.some((s) => s.id === next.id))
-						?.stops.map((s) => ({ kind: 'stop' as const, id: s.id })) ?? [];
-			else if (selectedDetail?.kind === 'vehicle')
-				stopContext = [...selectedDetail.pastStops, ...selectedDetail.nextStops].map((s) => ({
-					kind: 'stop' as const,
-					id: s.id,
-				}));
-		}
 		selectionController.selectFromDetail(next);
-	}
-
-	function goBackDetail(): void {
-		selectionController.goBack();
-	}
-
-	function applyDetailFilter(chip: Chip): void {
-		switch (chip.kind) {
-			case 'route':
-				filters.addRoute(chip.value);
-				break;
-			case 'stop':
-				filters.addStop(chip.value);
-				break;
-			case 'trip':
-				filters.addTrip(chip.value);
-				break;
-			case 'vehicle':
-				filters.addVehicle(chip.value);
-				break;
-			case 'status':
-				filters.toggleStatus(chip.value);
-				break;
-			case 'occupancy':
-				filters.toggleOccupancy(chip.value);
-				break;
-			case 'entity':
-				filters.toggleEntity(chip.value);
-				break;
-			case 'alert':
-				filters.toggleAlert(chip.value);
-				break;
-			case 'grain':
-				filters.setGrain(undefined);
-				break;
-			case 'window':
-				filters.setWindow(undefined);
-				break;
-		}
-	}
-
-	function selectAlertRelated(alert: Alert): void {
-		const chips: Chip[] = [{ kind: 'alert', value: 'has_alert' }];
-		for (const value of alert.routes ?? []) chips.push({ kind: 'route', value });
-		for (const value of alert.stops ?? []) chips.push({ kind: 'stop', value });
-		filters.applyChips(chips, SELECTION_WRITE);
-		const firstStop = alert.stops?.[0];
-		const firstRoute = alert.routes?.[0];
-		if (firstStop) {
-			selectFromDetail({ kind: 'stop', id: firstStop });
-		} else if (firstRoute) {
-			selectFromDetail({ kind: 'route', id: firstRoute });
-		}
 	}
 
 	function waitingForSelectedDetail(): boolean {
@@ -422,9 +334,6 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 		},
 		get hovered() {
 			return hovered;
-		},
-		get stack() {
-			return selectionController.stack;
 		},
 		get detailOpen() {
 			return detailOpen;
@@ -488,25 +397,8 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 			if (source === 'pick') commitPickedSelection(next);
 			else selectFromDetail(next);
 		},
-		back: goBackDetail,
-		forward: selectionController.goForward,
-		get canGoForward() {
-			return selectionController.canGoForward;
-		},
-		get adjacent() {
-			const vehicle = selected?.kind === 'vehicle' ? live.index.byVehicleId.get(selected.id) : null;
-			const items: MapSelection[] = vehicle?.route
-				? (live.vehicles?.vehicles ?? [])
-						.filter((v) => v.route === vehicle.route)
-						.sort((a, b) => a.id.localeCompare(b.id))
-						.map((v) => ({ kind: 'vehicle', id: v.id }))
-				: [...stopContext];
-			return neighbors(selected, items);
-		},
 		close: closeDetail,
 		setHovered: selectionController.setHovered,
-		applyFilter: applyDetailFilter,
-		selectAlert: selectAlertRelated,
 		focusReady,
 	};
 }

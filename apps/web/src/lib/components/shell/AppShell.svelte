@@ -12,13 +12,16 @@
 	import { clockOnFocus, frameClock } from '#lib/site/frameState.ts';
 	import type { PublicCity, PublicProvider } from '#lib/schemas/providers.ts';
 	import NavPill from './NavPill.svelte';
-	import { aboutRailContext, type AboutRailContext } from './aboutRail.ts';
-	import { frameSurfaceRailContext, type RegisterFrameSurfaceRail } from './frameSurfaceRail.ts';
 	import {
+		aboutRailContext,
+		frameSurfaceRailContext,
+		mapControlsSheetContext,
 		mapControlsVisibilityContext,
+		type AboutRailContext,
+		type MapControlsSheetContext,
+		type RegisterFrameSurfaceRail,
 		type RegisterMapControlsVisibility,
-	} from './mapControlsVisibility.ts';
-	import { mapControlsSheetContext, type MapControlsSheetContext } from './mapControlsSheet.ts';
+	} from './shellContext.ts';
 	import FrameControls, {
 		FrameControlsExtensionContext,
 		type FrameControlsExtension,
@@ -32,7 +35,7 @@
 	import { provideRecordPeriodNotice } from '#lib/site/recordPeriodNoticeContext.ts';
 	import { provideRecordPageStamp } from '#lib/site/recordPageStampContext.ts';
 	import { recordStamp } from '#lib/site/presenter.ts';
-	import { LoadingSpinner, ScrollCue } from '@yesid/ui/dashboard';
+	import { LoadingSpinner } from '@yesid/ui/dashboard';
 	import RecordPatience from '#lib/features/record/RecordPatience.svelte';
 	import RecordCard from '#lib/features/record/RecordCard.svelte';
 	import { cardWaitingWords } from '#lib/features/record/recordWaiting.ts';
@@ -95,6 +98,7 @@
 	let aboutCards = $state.raw<{ card: Snippet }[]>([]);
 	let aboutRailPlacement = $state<'both' | 'rail' | 'inline'>('both');
 	let mainHasPending = $state(true);
+	let pendingObserved = $state(false);
 	let shellRoot = $state<HTMLDivElement>();
 	setContext<AboutRailContext>(aboutRailContext, {
 		active: () => usesAboutRail,
@@ -117,6 +121,7 @@
 	function observePending(node: HTMLElement) {
 		const sync = () => {
 			mainHasPending = node.querySelector('[data-record-pending]') !== null;
+			pendingObserved = true;
 		};
 		sync();
 		if (typeof MutationObserver === 'undefined') return;
@@ -270,7 +275,6 @@
 			{@render rail(context)}
 		{/each}
 	{/if}
-	{#if !fullViewport}<ScrollCue />{/if}
 {/snippet}
 
 {#snippet rail(context: SurfaceRailContext)}
@@ -351,6 +355,7 @@
 	class="app-shell-root circuit-grid bg-background text-foreground"
 	data-full-viewport={fullViewport}
 	data-about-rail={showEvidenceRail ? 'true' : undefined}
+	data-pending={pendingObserved ? (mainHasPending ? 'true' : 'false') : undefined}
 	style:--map-source-clearance={fullViewport ? `${mapCreditHeight}px` : undefined}
 	data-slot="app-shell"
 	onfocusin={() => (now = clockOnFocus(provider, now))}
@@ -438,7 +443,7 @@
 			visibility var(--duration-fast) var(--ease-out);
 	}
 	.route-progress[data-active='true'],
-	.app-shell-root:has(.streaming-main :global([data-record-pending])) .route-progress {
+	.app-shell-root[data-pending='true'] .route-progress {
 		opacity: 1;
 		visibility: visible;
 		background: color-mix(in srgb, var(--primary) 18%, transparent);
@@ -453,7 +458,7 @@
 	}
 	@media (prefers-reduced-motion: no-preference) {
 		.route-progress[data-active='true'] .route-progress-bar,
-		.app-shell-root:has(.streaming-main :global([data-record-pending])) .route-progress-bar {
+		.app-shell-root[data-pending='true'] .route-progress-bar {
 			animation: route-progress-glide 1.4s var(--ease-in-out) infinite;
 		}
 	}
@@ -489,11 +494,11 @@
 		color: var(--muted-foreground);
 	}
 	/* The content slot inherits AppFrame's measured header height (including its SSR fallback). */
-	.streaming-main:has(:global([data-record-pending])) {
+	.app-shell-root[data-pending='true'] .streaming-main {
 		min-block-size: calc(100dvh - var(--app-frame-header-height) + var(--space-card-gap));
 	}
 	/* Bound the hidden paint even if a reading below the viewport is still pending. */
-	.app-shell-root:has(.streaming-main :global([data-record-pending])) .streaming-footer {
+	.app-shell-root[data-pending='true'] .streaming-footer {
 		animation: reveal-streaming-footer 10s step-end;
 	}
 	@keyframes reveal-streaming-footer {
@@ -505,7 +510,7 @@
 		}
 	}
 	@media print {
-		.streaming-main:has(:global([data-record-pending])) {
+		.app-shell-root[data-pending='true'] .streaming-main {
 			min-block-size: 0;
 		}
 	}
@@ -533,9 +538,8 @@
 		:global(.surface-rail-carrier:has(> .app-frame-evidence)) {
 		display: none;
 	}
-	/* Even before JS hydrates, never show a pulsing right-rail skeleton when main has no pending reading. */
-	.app-shell-root:not(:has(.streaming-main :global([data-record-pending])))
-		:global([data-slot='about-rail-placeholder']) {
+	/* Never show a pulsing right-rail skeleton when main has no pending reading. */
+	.app-shell-root:not([data-pending='true']) :global([data-slot='about-rail-placeholder']) {
 		display: none;
 	}
 	@media screen and (min-width: 90rem) {

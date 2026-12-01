@@ -177,7 +177,7 @@ vi.mock('#lib/pwa/register.ts', () => ({ registerServiceWorker: vi.fn() }));
 vi.mock('#lib/pwa/appVersion.ts', () => ({
 	decideFreshnessReload: () => ({ reload: false, href: null }),
 }));
-vi.mock('@yesid/analytics/vitals', () => ({ startVitals: () => vi.fn() }));
+vi.mock('#lib/site/vitals.ts', () => ({ startVitals: () => vi.fn() }));
 vi.mock('@yesid/motion/utils/viewTransition', () => ({
 	viewTransition: harness.runViewTransition,
 }));

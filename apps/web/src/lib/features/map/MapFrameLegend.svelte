@@ -3,7 +3,11 @@
 	import { createRawSnippet } from 'svelte';
 	import { RoutePlate } from '@yesid/ui/brand';
 	import { Card } from '@yesid/ui/card';
-	import { MapLegend, type MapLegendItem, type MapLegendProps } from '@yesid/ui/map';
+	import {
+		MapLegend,
+		type MapLegendItem,
+		type MapLegendProps,
+	} from '#lib/components/map/chrome/index.ts';
 	import { statusVar } from '#lib/components/dataviz/tokens.ts';
 	import { mapOccupancyColour } from '#lib/components/map/vehicleSprites.ts';
 	import { OCCUPANCY_CODES } from '#lib/schemas/types.ts';

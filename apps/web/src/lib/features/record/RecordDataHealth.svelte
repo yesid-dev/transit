@@ -19,16 +19,16 @@
 	import type { AgencyScorecardMeasure } from '#lib/server/screenQuestions.ts';
 	import { networkMeasures } from '#lib/features/network/networkMeasures.ts';
 	import { page } from '$app/state';
-	import { carryFrameState, frameHref, recordStart } from '#lib/site/frameState.ts';
+	import { carryFrameState, recordStart } from '#lib/site/frameState.ts';
 	import {
 		countedUnit,
-		citeDates,
 		compactServiceDay,
 		dateRange,
 		frenchAgency,
 		longDate,
 		methodEvidence,
 		officialAlertsLabel,
+		recordCitation,
 		recordDate,
 		recordStamp,
 		sampleWithMinimum,
@@ -63,11 +63,13 @@
 	import RecordCard from './RecordCard.svelte';
 	import RecordDataTable, { type RecordTableRow } from './RecordDataTable.svelte';
 	import RecordEvidenceLine from './RecordEvidenceLine.svelte';
+	import RecordOutcome from './RecordOutcome.svelte';
 	import RecordPending from './RecordPending.svelte';
 	import ScreenTitle from './ScreenTitle.svelte';
 	import StateMark from './StateMark.svelte';
 	import type { RecordState } from './recordStates.ts';
 	import { recordSectionLinks } from './recordLinks.ts';
+	import { pinnedRecordUrl } from './recordScreen.ts';
 	import { choose, lastGoodNote, recordConnection, tally } from './recordText.ts';
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 
@@ -123,14 +125,9 @@
 	const stamp = $derived(
 		record ? { kind: 'record' as const, label: recordStamp(record.period, locale) } : undefined,
 	);
-	const pinned = $derived.by(() => {
-		const selected = new URL(url.pathname, url);
-		if (record) selected.searchParams.set('provider', record.city);
-		return new URL(
-			frameHref(selected, { mode: 'record', period: record && { ...record.period, preset: null } }),
-			url,
-		);
-	});
+	const pinned = $derived(
+		pinnedRecordUrl(url, { pathnameOnly: true, city: record?.city, period: record?.period }),
+	);
 	const share = $derived(recordSectionLinks(pinned, 'stop-events').share);
 	// The network record serves each scorecard measure's CSV for the same dates.
 	const files = $derived.by(() => {
@@ -289,9 +286,8 @@
 	const daysShape = { shape: 'table', rows: 7 } as const;
 </script>
 
-{#snippet unavailable(result: { kind: string })}
-	{#if result.kind === 'busy'}<RecordPending {locale} busy />
-	{:else}<p>{recordConnection.unreachable[locale]}</p>{/if}
+{#snippet unavailable(result: EngineResult<unknown>)}
+	<RecordOutcome {result} {locale} />
 {/snippet}
 
 {#snippet stateCell(row: RecordTableRow & HealthRow)}
@@ -520,14 +516,16 @@
 										{#snippet citation()}
 											<CiteBlock
 												{locale}
-												text={[
-													`Transit. ${title} (${subject || record.city}). ${citeDates(record.period, locale)}.`,
-													coverage ? `${coverage.value} ${coverage.sentence}` : '',
-													methodEvidence(answer.evidence, locale),
-													share,
-												]
-													.filter(Boolean)
-													.join(' ')}
+												text={recordCitation({
+													subject: `${title} (${subject || record.city})`,
+													period: record.period,
+													details: [
+														coverage ? `${coverage.value} ${coverage.sentence}` : '',
+														methodEvidence(answer.evidence, locale),
+													],
+													href: share,
+													locale,
+												})}
 											/>
 										{/snippet}
 									</RecordActionGroup>

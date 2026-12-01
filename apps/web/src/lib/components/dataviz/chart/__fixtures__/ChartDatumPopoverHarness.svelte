@@ -8,7 +8,7 @@
 	const linkedModel: ChartDatumPopoverModel = {
 		key: 'route-24-morning',
 		heading: 'Route 24 · Sherbrooke',
-		meta: 'Weekdays · 07:00–09:00',
+		meta: 'Weekdays · 07:00 to 09:00',
 		rows: [
 			{
 				label: 'Median wait',
@@ -27,7 +27,7 @@
 	const informationModel: ChartDatumPopoverModel = {
 		key: 'route-55-midday',
 		heading: 'Route 55 · Saint-Laurent',
-		meta: 'Weekdays · 11:00–13:00',
+		meta: 'Weekdays · 11:00 to 13:00',
 		rows: [{ label: 'P90 wait', value: '14 min' }],
 	};
 

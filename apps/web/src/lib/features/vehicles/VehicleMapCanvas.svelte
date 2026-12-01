@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { theme } from '@yesid/ui/state';
-	import { Marker, type Map as MapLibreMap } from 'maplibre-gl';
+	import type { Map as MapLibreMap, Marker as MapLibreMarker } from 'maplibre-gl';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import MapStage from '#lib/components/map/MapStage.svelte';
+	import { mapStageImports } from '#lib/components/map/mapStageImports.ts';
 	import { setRouteLines } from '#lib/components/map/routeLines.ts';
 	import { setStops } from '#lib/components/map/stopsLayer.ts';
 	import { createVehicleOverlay, type VehicleOverlay } from '#lib/components/map/vehicleOverlay.ts';
@@ -58,6 +59,7 @@
 		];
 	});
 	let map = $state.raw<MapLibreMap | null>(null);
+	let MarkerCtor = $state.raw<typeof MapLibreMarker | null>(null);
 	let overlay: VehicleOverlay | null = null;
 
 	function paintLayers(instance: MapLibreMap) {
@@ -73,10 +75,14 @@
 		instance.getCanvas().tabIndex = -1;
 		paintLayers(instance);
 		map = instance;
+		void mapStageImports.maplibre().then((maplibre) => {
+			if (map === instance) MarkerCtor = maplibre.Marker;
+		});
 	}
 
 	function release() {
 		map = null;
+		MarkerCtor = null;
 		overlay?.destroy();
 		overlay = null;
 	}
@@ -94,7 +100,8 @@
 
 	$effect(() => {
 		const instance = map;
-		if (!instance) return;
+		const Marker = MarkerCtor;
+		if (!instance || !Marker) return;
 		setStops(
 			instance,
 			stops.map((stop) => ({ ...stop, routes: [] })),

@@ -2,11 +2,25 @@ import { json, type RequestHandler } from '@sveltejs/kit';
 import { mapRecordAnswer } from '#lib/features/map/recordMapAnswer.ts';
 import { recordLayerAnswer } from '#lib/features/map/recordLayerAnswer.ts';
 import { mapRecordQuestion } from '#lib/server/engineQuestion.ts';
-import { query } from '#lib/server/engine.ts';
+import { getCityCatalog, query } from '#lib/server/engine.ts';
 import { frameClock, periodError } from '#lib/site/frameState.ts';
 import { readMapDayType, readMapHours, readMapVehicleType } from '#lib/filters/mapReadings.ts';
-import { readScheduleLineIds } from '#lib/server/scheduleLineIds.ts';
+import { readScheduleLineIds, validCityId, validEntityId } from '#lib/server/entityIdentity.ts';
 import { isReadingsLayer } from '#lib/site/mapFrame.ts';
+
+const FALLBACK_TIMEZONE = 'America/Toronto';
+const MIN_UTC_OFFSET_MS = -12 * 3_600_000;
+const MAX_UTC_OFFSET_MS = 14 * 3_600_000;
+
+function utcDayAt(ms: number) {
+	return new Date(ms).toISOString().slice(0, 10);
+}
+
+async function cityToday(city: string, visitorIp: string | null, now: Date) {
+	const catalog = await getCityCatalog(visitorIp).catch(() => null);
+	const timezone = catalog?.providers.find(({ id }) => id === city)?.timezone ?? FALLBACK_TIMEZONE;
+	return frameClock({ timezone }, now).today;
+}
 
 export const GET: RequestHandler = async ({ url, request }) => {
 	const city = url.searchParams.get('city') ?? '';
@@ -14,9 +28,11 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	const to = url.searchParams.get('to') ?? '';
 	const layer = url.searchParams.get('layer');
 	const additionalReading = isReadingsLayer(layer);
+	const now = new Date();
+	const latestToday = utcDayAt(now.getTime() + MAX_UTC_OFFSET_MS);
 	if (
-		!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(city) ||
-		periodError({ from, to }, frameClock({ timezone: 'America/Toronto' }).today) ||
+		!validCityId(city) ||
+		periodError({ from, to }, latestToday) ||
 		[
 			'city',
 			'from',
@@ -47,10 +63,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	const hours = readMapHours(hourFrom, hourTo);
 	const corridors = layer === 'corridors';
 	const network = corridors && line === undefined;
-	if (
-		line !== undefined &&
-		(!line || line.length > 256 || line !== line.trim() || /[^\S ]|\p{C}/u.test(line))
-	) {
+	if (line !== undefined && !validEntityId(line)) {
 		return json({ state: 'invalid_line' }, { status: 400 });
 	}
 	if (
@@ -64,6 +77,11 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	if (direction !== undefined && !['0', '1'].includes(direction)) {
 		return json({ state: 'invalid_direction' }, { status: 400 });
 	}
+	const visitorIp = request.headers.get('cf-connecting-ip');
+	const earliestToday = utcDayAt(now.getTime() + MIN_UTC_OFFSET_MS);
+	if (to > earliestToday && periodError({ from, to }, await cityToday(city, visitorIp, now))) {
+		return json({ state: 'invalid_period' }, { status: 400 });
+	}
 	const question = mapRecordQuestion({ city, from, to }, line, direction, layer ?? undefined, {
 		lines: lines ?? undefined,
 		vehicleType,
@@ -74,7 +92,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	const result = await query(
 		question,
 		mapRecordAnswer.or(recordLayerAnswer),
-		request.headers.get('cf-connecting-ip'),
+		visitorIp,
 		question.parameters.measure !== 'late',
 		request.signal,
 	);

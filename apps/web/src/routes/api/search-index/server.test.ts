@@ -30,3 +30,53 @@ it('does not cache an unavailable index', async () => {
 	expect(response.status).toBe(503);
 	expect(response.headers.get('cache-control')).toBeNull();
 });
+
+it('attaches computed line patterns when schedule dates match and rejects invalid cities', async () => {
+	const edition = {
+		date: '2026-11-25',
+		routes: [{ id: '51', short: '51', long: 'Edouard-Montpetit', type: 3 }],
+		stops: [
+			{ id: 'S1', name: 'Station Laurier', lat: 45.5, lon: -73.6 },
+			{ id: 'S2', name: 'Station Snowdon', lat: 45.48, lon: -73.62 },
+		],
+		route_directions: {
+			'51': [
+				{
+					dir: 0,
+					headsign: 'Est',
+					stops: [
+						{ id: 'S2', seq: 1 },
+						{ id: 'S1', seq: 2 },
+					],
+				},
+				{
+					dir: 1,
+					headsign: 'Ouest',
+					stops: [
+						{ id: 'S1', seq: 1 },
+						{ id: 'S2', seq: 2 },
+					],
+				},
+			],
+		},
+	};
+	getSearchIndex.mockResolvedValueOnce({
+		kind: 'answer',
+		answer: {
+			...answer,
+			schedule: { date: '2026-11-25', routes: edition.routes, stops: edition.stops },
+		},
+	});
+	getScheduleEdition.mockResolvedValueOnce(edition);
+	const ok = await GET(event);
+	expect(ok.status).toBe(200);
+	const body = await ok.json();
+	expect(body.patterns['51']).toEqual({
+		ends: ['Station Snowdon', 'Station Laurier'],
+		termini: { est: 'Station Laurier', ouest: 'Station Snowdon' },
+	});
+
+	const badUrl = new URL('https://transit.test/api/search-index?city=BAD!');
+	const bad = await GET({ url: badUrl, request: new Request(badUrl) } as Parameters<typeof GET>[0]);
+	expect(bad.status).toBe(400);
+});

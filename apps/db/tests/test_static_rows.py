@@ -6,7 +6,7 @@ from zipfile import ZipFile
 import pytest
 
 from transit_ops.gtfs import static_gtfs as loader
-from transit_ops.gtfs.static_rows import (
+from transit_ops.gtfs.static_gtfs import (
     FREQUENCIES_MEMBER,
     RowRejection,
     iter_member_rows,
@@ -22,29 +22,40 @@ def _archive(members: dict[str, str]) -> ZipFile:
     return ZipFile(buffer)
 
 
-@pytest.mark.parametrize(
-    ("member", "content", "builder"),
-    [
-        ("routes.txt", "route_id,route_type\n R1 ,3\n", loader._build_route_record),
-        (
-            "stop_times.txt",
-            "trip_id,stop_id,stop_sequence,arrival_time\n T1 , S1 ,1,25:00:00\n",
-            loader._build_stop_time_record,
-        ),
-    ],
-)
-def test_rows_come_from_the_loaders_builders(member, content, builder) -> None:
-    with _archive({f"nested/{member.upper()}": content}) as archive:
-        normalized = next(
-            loader._iter_gtfs_rows(
-                archive,
-                member_name=f"nested/{member.upper()}",
-                required_columns=loader.REQUIRED_COLUMNS_BY_MEMBER[member],
-            )
+def test_iter_member_rows_parses_nested_uppercase_members() -> None:
+    with _archive(
+        {
+            "nested/ROUTES.TXT": "route_id,route_type\n R1 ,3\n",
+            "nested/STOP_TIMES.TXT": (
+                "trip_id,stop_id,stop_sequence,arrival_time\n T1 , S1 ,1,25:00:00\n"
+            ),
+        }
+    ) as archive:
+        (route,) = iter_member_rows(
+            archive, "routes.txt", provider_id="test", dataset_version_id=42
         )
-        assert list(
-            iter_member_rows(archive, member, provider_id="test", dataset_version_id=42)
-        ) == [builder(normalized, provider_id="test", dataset_version_id=42)]
+        (stop_time,) = iter_member_rows(
+            archive, "stop_times.txt", provider_id="test", dataset_version_id=42
+        )
+    assert isinstance(route, dict)
+    assert (
+        route["provider_id"],
+        route["dataset_version_id"],
+        route["route_id"],
+        route["route_type"],
+    ) == (
+        "test",
+        42,
+        "R1",
+        3,
+    )
+    assert isinstance(stop_time, dict)
+    assert (
+        stop_time["trip_id"],
+        stop_time["stop_id"],
+        stop_time["stop_sequence"],
+        stop_time["arrival_time"],
+    ) == ("T1", "S1", 1, "25:00:00")
 
 
 def test_rejection_keeps_its_row_and_reason_and_does_not_stop_the_member() -> None:
@@ -58,19 +69,10 @@ def test_rejection_keeps_its_row_and_reason_and_does_not_stop_the_member() -> No
     assert all(row["dataset_version_id"] is None for row in records)
 
 
-def test_missing_header_column_raises_the_loaders_error() -> None:
+def test_missing_header_column_raises_value_error() -> None:
     with _archive({"routes.txt": "route_id\nR1\n"}) as archive:
-        with pytest.raises(ValueError) as expected:
-            list(
-                loader._iter_gtfs_rows(
-                    archive,
-                    member_name="routes.txt",
-                    required_columns=loader.REQUIRED_COLUMNS_BY_MEMBER["routes.txt"],
-                )
-            )
-        with pytest.raises(ValueError) as actual:
+        with pytest.raises(ValueError, match="missing required columns: route_type"):
             list(iter_member_rows(archive, "routes.txt", provider_id="test"))
-    assert str(actual.value) == str(expected.value)
 
 
 def test_absent_frequency_member_yields_nothing_and_other_unknowns_refuse() -> None:
@@ -81,13 +83,10 @@ def test_absent_frequency_member_yields_nothing_and_other_unknowns_refuse() -> N
 
 
 @pytest.mark.parametrize("strict", [True, False])
-def test_required_members_raises_the_loaders_error(strict: bool) -> None:
+def test_required_members_validates_archive_presence(strict: bool) -> None:
     with _archive({}) as archive:
-        with pytest.raises(ValueError) as expected:
-            loader.validate_required_static_members({}, strict_gtfs=strict)
-        with pytest.raises(ValueError) as actual:
+        with pytest.raises(ValueError, match="Missing required GTFS members"):
             required_members(archive, strict_gtfs=strict)
-    assert str(actual.value) == str(expected.value)
     members = dict.fromkeys(loader.REQUIRED_STATIC_MEMBERS, "")
     with _archive(members) as archive:
         required_members(archive, strict_gtfs=False)
@@ -102,17 +101,6 @@ def test_absent_member_yields_nothing_and_unknown_member_is_refused() -> None:
             list(iter_member_rows(archive, "unknown.txt", provider_id="test"))
     assert "unknown.txt" in str(error.value)
     assert all(member in str(error.value) for member in loader.REQUIRED_COLUMNS_BY_MEMBER)
-
-
-def test_agency_id_is_synthesized_from_the_provider_id_as_the_loader_does() -> None:
-    row = {"agency_name": "Agency", "agency_url": "https://example.test", "agency_timezone": "UTC"}
-    content = ",".join(row) + "\n" + ",".join(row.values()) + "\n"
-    with _archive({"agency.txt": content}) as archive:
-        records = list(
-            iter_member_rows(archive, "agency.txt", provider_id="test", dataset_version_id=42)
-        )
-    assert records == [loader._build_agency_record(row, provider_id="test", dataset_version_id=42)]
-    assert records[0]["agency_id"] == "test"
 
 
 def test_frequency_rows_decode_nested_uppercase_bom_and_preserve_service_times() -> None:
@@ -200,20 +188,13 @@ def test_frequency_rejections_allow_the_next_row(values, reason) -> None:
 
 
 @pytest.mark.parametrize("missing", ["trip_id", "start_time", "end_time", "headway_secs"])
-def test_frequency_missing_header_uses_the_existing_member_error(missing) -> None:
+def test_frequency_missing_header_raises_value_error(missing) -> None:
     columns = [
         name for name in ("trip_id", "start_time", "end_time", "headway_secs") if name != missing
     ]
     with _archive({FREQUENCIES_MEMBER: ",".join(columns) + "\n"}) as archive:
-        with pytest.raises(ValueError) as expected:
-            list(
-                loader._iter_gtfs_rows(
-                    archive, member_name=FREQUENCIES_MEMBER, required_columns={missing}
-                )
-            )
-        with pytest.raises(ValueError) as actual:
+        with pytest.raises(ValueError, match=f"missing required columns: {missing}"):
             list(iter_member_rows(archive, FREQUENCIES_MEMBER, provider_id="test"))
-    assert str(actual.value) == str(expected.value)
 
 
 def test_frequency_import_and_parse_preserve_public_loader_contracts() -> None:
@@ -222,10 +203,9 @@ from copy import deepcopy
 from io import BytesIO
 from zipfile import ZipFile
 from transit_ops.gtfs import static_gtfs as loader
+from transit_ops.gtfs.static_gtfs import FREQUENCIES_MEMBER, iter_member_rows
 
 columns = deepcopy(loader.REQUIRED_COLUMNS_BY_MEMBER)
-from transit_ops.gtfs.static_rows import FREQUENCIES_MEMBER, iter_member_rows
-
 buffer = BytesIO()
 with ZipFile(buffer, "w") as archive:
     archive.writestr(FREQUENCIES_MEMBER,

@@ -15,17 +15,10 @@ PROVIDERS = Path(__file__).parents[1] / "config" / "providers"
 
 
 def _declare(directory: Path, name: str, *, public: bool, capture: bool) -> None:
-    # Synthetic cities built from a public declaration's shape.
-    template: dict[str, Any] = yaml.safe_load(
-        next(
-            path.read_text(encoding="utf-8")
-            for path in sorted(PROVIDERS.glob("*.yaml"))
-            if "provider:" in path.read_text(encoding="utf-8")
-        )
-    )
-    template["provider"]["provider_id"] = name
-    template["provider"]["is_active"] = public
-    template["public"]["enabled"] = public
+    # Synthetic cities built from a public declaration: 2 file.
+    template: dict[str, Any] = yaml.safe_load((PROVIDERS / "sto.yaml").read_text(encoding="utf-8"))
+    template["id"] = name
+    template["stage"] = "public" if public else ("capturing" if capture else "candidate")
     template["capture_enabled"] = capture
     (directory / f"{name}.yaml").write_text(yaml.safe_dump(template), encoding="utf-8")
 

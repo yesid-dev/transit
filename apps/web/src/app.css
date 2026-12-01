@@ -239,19 +239,6 @@ html {
    ink, as vehicle bodies on the map do. Shape, dash, position and the legend glyphs carry the
    status. Separators and bands drawn in the card colour take Canvas. */
 @media (forced-colors: active) {
-	:root {
-		--chart-severity-0: CanvasText;
-		--chart-severity-1: CanvasText;
-		--chart-severity-2: CanvasText;
-		--chart-severity-3: CanvasText;
-		--chart-severity-4: CanvasText;
-		--chart-severity-ink-0: Canvas;
-		--chart-severity-ink-1: Canvas;
-		--chart-severity-ink-2: Canvas;
-		--chart-severity-ink-3: Canvas;
-		--chart-severity-ink-4: Canvas;
-		--chart-severity-grid-edge: CanvasText;
-	}
 	:root [aria-busy='true'] [data-slot='skeleton'].skeleton-pulse,
 	:root [data-slot='skeleton'].skeleton-pulse[data-skeleton-busy] {
 		background-image: none;

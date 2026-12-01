@@ -278,18 +278,17 @@ def test_unreadable_listed_member_is_not_absent(name, compression, cause):
 def test_identity_isolation_and_immutable_outputs():
     dates = [DAY]
     ctx = context(dates=dates)
-    assert ctx.context_id == context(dates=list(reversed(dates))).context_id
     dates.clear()
-    assert (ctx.days[DAY].list_sha256, ctx.unavailable) == (None, {})
     assert ctx.days[DAY].edition_sha256 == sha256(archive()).hexdigest()
-    for identity in ({"provider_id": "q"}, {"dataset_version_id": 2}, {"dates": ()}):
-        assert ctx.context_id != context(**identity).context_id
     other = context(archive(trips="other,s,t,,,,\n"))
     assert (ctx.trip(DAY, "t").route_id, other.trip(DAY, "t").route_id) == ("r", "other")
-    assert ctx.context_id != other.context_id
-    for mapping in (ctx.days, ctx.unavailable):
-        with pytest.raises(TypeError):
-            mapping[DAY] = "changed"
+    rescoped = ctx.for_dates((DAY, date(2026, 3, 22)))
+    assert set(rescoped.days) == {DAY, date(2026, 3, 22)}
+    assert rescoped.trip(DAY, "t") == ctx.trip(DAY, "t")
+    assert rescoped.trip(date(2026, 3, 22), "t") is None
+    assert ctx.for_dates((DAY,)) is ctx
+    with pytest.raises(TypeError):
+        ctx.days[DAY] = "changed"
     with pytest.raises(FrozenInstanceError):
         ctx.trip(DAY, "t").route_id = "changed"
 

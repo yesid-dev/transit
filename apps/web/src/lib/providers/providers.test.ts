@@ -169,3 +169,14 @@ it.each([
 	expect(routeHasNoLiveData(provider, type, [])).toBe(false);
 	expect(routeHasNoLiveData(provider, type, ['unrelated'])).toBe(false);
 });
+
+it('prefers lines_without_live_data from the catalog city entry when passed', () => {
+	const city = {
+		id: 'custom-city',
+		lines_without_live_data: [{ route_types: [2], route_ids: ['L9'] }],
+	};
+	expect(routeHasNoLiveData(city, 2)).toBe(true);
+	expect(routeHasNoLiveData(city, 3)).toBe(false);
+	expect(routeHasNoLiveData(city, 3, null, 'L9')).toBe(true);
+	expect(routeHasNoLiveData({ id: 'stm', lines_without_live_data: [] }, 1)).toBe(false);
+});

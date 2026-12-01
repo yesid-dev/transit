@@ -10,6 +10,7 @@ import {
 import { invalidRecordCsv, missingRecordCsv, recordCsvResponse } from './recordCsv.ts';
 import { validEntityId, vehicleIdentity } from './entityIdentity.ts';
 import { fetchCaptureSnapshot } from '#lib/live/captureSnapshot.ts';
+import { readingFilter } from './readingFilter.ts';
 import { fleetQuestion } from './screenQuestions.ts';
 
 const queries = {
@@ -33,7 +34,7 @@ export function readVehicleSections(scope: EnginePeriod, id?: string, only?: Rea
 	const sections: VehicleSection[] = id
 		? ['service', 'lines', 'reporting', 'punctuality']
 		: ['fleet'];
-	const include = (section: string) => !only || only.has(section);
+	const include = readingFilter(only);
 	const bundled =
 		id && include('service') && include('days') ? getVehicleDayAnswers(id, scope) : null;
 	return {

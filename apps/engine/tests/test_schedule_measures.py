@@ -298,7 +298,7 @@ def test_waiting_measures_match_known_pattern_and_independent_recomputation(
         dict.fromkeys((THURSDAY, FRIDAY), trips),
         dict.fromkeys((THURSDAY, FRIDAY), _polls(-3660, 3660)),
     )
-    monkeypatch.setattr(measures, "DAYS_PER_QUERY_BATCH", 1)
+    monkeypatch.setattr("transit_engine.measures.window.DAYS_PER_QUERY_BATCH", 1)
     result = query(
         store, measure="waiting_and_gaps", line="A", direction=0, stop="first", end=FRIDAY
     )
@@ -500,7 +500,7 @@ def test_service_offered_matches_schedule_only_recomputation(
     store = _build_store(tmp_path, 6, routes)
     # The offered family can use its schedule even when a live table is unavailable.
     (tmp_path / "stm" / str(THURSDAY) / "v6" / "stop_events.parquet").unlink()
-    monkeypatch.setattr(measures, "DAYS_PER_QUERY_BATCH", 1)
+    monkeypatch.setattr("transit_engine.measures.window.DAYS_PER_QUERY_BATCH", 1)
     options = {"measure": "service_offered", "line": "A", "direction": 0, "end": SUNDAY}
     answer = query(store, **options)
     assert answer["state"] == "measured"

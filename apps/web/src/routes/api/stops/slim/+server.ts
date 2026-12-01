@@ -2,6 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { toSlimStop } from '#lib/providers/repositories/stopsSlim.ts';
 import { getCityCatalog, getScheduleEdition } from '#lib/server/engine.ts';
+import { validCityId } from '#lib/server/entityIdentity.ts';
 import { loadStopsRecord } from '#lib/server/finderRecord.ts';
 import { frameClock } from '#lib/site/frameState.ts';
 import { finderCells } from '#lib/features/record/finderText.ts';
@@ -14,18 +15,24 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	const visitorIp = request.headers.get('cf-connecting-ip');
 	try {
 		const requested = url.searchParams.getAll('provider');
-		if (
-			requested.length > 1 ||
-			(requested[0] && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(requested[0]))
-		) {
+		if (requested.length > 1 || (requested[0] && !validCityId(requested[0]))) {
 			return json({ error: 'invalid_city' }, { status: 400 });
 		}
-		if (url.searchParams.get('details') === 'search') {
-			const catalog = await getCityCatalog(visitorIp);
-			const city = requested[0] || catalog.default_provider;
+		const requestedCity = requested[0] || null;
+		const details = url.searchParams.get('details');
+		if (details === 'search') {
+			const [catalog, prefetchedEdition] = await Promise.all([
+				getCityCatalog(visitorIp),
+				requestedCity
+					? getScheduleEdition(requestedCity, visitorIp, request.signal).catch(() => null)
+					: null,
+			]);
+			const city = requestedCity || catalog.default_provider;
 			const provider = catalog.providers.find(({ id }) => id === city);
 			if (!provider) return json({ error: 'invalid_city' }, { status: 400 });
-			const edition = await getScheduleEdition(city, visitorIp, request.signal);
+			const edition = requestedCity
+				? prefetchedEdition
+				: await getScheduleEdition(city, visitorIp, request.signal);
 			if (!edition) return json({ error: 'stops_index_unavailable' }, { status: 503 });
 			const locale = url.searchParams.get('lang') === 'fr' ? 'fr' : 'en';
 			return json(
@@ -35,13 +42,15 @@ export const GET: RequestHandler = async ({ url, request }) => {
 				},
 			);
 		}
-		const city = requested[0] || (await getCityCatalog(visitorIp)).default_provider;
-		const edition = await getScheduleEdition(city, visitorIp);
-		if (!edition) return json({ error: 'stops_index_unavailable' }, { status: 503 });
-		if (url.searchParams.get('details') === 'record') {
+		const city = requestedCity || (await getCityCatalog(visitorIp)).default_provider;
+		if (details === 'record') {
 			// Nearby ordering runs in the browser. This edition is shared by every visitor.
 			const record = loadStopsRecord(url, city, request, frameClock(null));
-			const result = (await record?.punctuality) ?? null;
+			const [edition, result] = await Promise.all([
+				getScheduleEdition(city, visitorIp, request.signal),
+				record?.punctuality.catch(() => null) ?? Promise.resolve(null),
+			]);
+			if (!edition) return json({ error: 'stops_index_unavailable' }, { status: 503 });
 			const cells = finderCells(result, 'stop');
 			const answer = result?.kind === 'answer' ? result.answer : undefined;
 			const codes = new Map(edition.routes.map(({ id, short }) => [id, short]));
@@ -57,6 +66,8 @@ export const GET: RequestHandler = async ({ url, request }) => {
 			});
 			return json({ generated_utc: `${edition.date}T00:00:00Z`, stops });
 		}
+		const edition = await getScheduleEdition(city, visitorIp, request.signal);
+		if (!edition) return json({ error: 'stops_index_unavailable' }, { status: 503 });
 		return json(
 			{
 				generated_utc: `${edition.date}T00:00:00Z`,

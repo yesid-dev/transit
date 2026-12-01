@@ -1,0 +1,205 @@
+"""Typed internal live-snapshot models and wire-format encoders."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class FeedStatus:
+    family: str
+    captured_at: str | None
+    source_at: str | None
+    fresh_for_seconds: int
+    source_lag_seconds: int
+    read_failed: bool
+    expected_every_seconds: int | None = None
+    bytes: int | None = None
+
+    def to_wire(self) -> dict[str, object]:
+        return {
+            "family": self.family,
+            "captured_at": self.captured_at,
+            "source_at": self.source_at,
+            "fresh_for_seconds": self.fresh_for_seconds,
+            "source_lag_seconds": self.source_lag_seconds,
+            "read_failed": self.read_failed,
+            "expected_every_seconds": self.expected_every_seconds,
+            "bytes": self.bytes,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class LiveStopUpdate:
+    stop_id: str | None = None
+    sequence: int | None = None
+    arrival: int | None = None
+    departure: int | None = None
+    arrival_delay: int | None = None
+    departure_delay: int | None = None
+    relationship: int = 0
+    scheduled_arrival: int | None = None
+    scheduled_departure: int | None = None
+
+    def last_prediction_time(self) -> int | None:
+        if self.arrival is None:
+            return self.departure
+        return self.arrival if self.departure is None else max(self.arrival, self.departure)
+
+    def to_wire(self) -> dict[str, object]:
+        return {
+            "stop_id": self.stop_id,
+            "sequence": self.sequence,
+            "arrival": self.arrival,
+            "departure": self.departure,
+            "arrival_delay": self.arrival_delay,
+            "departure_delay": self.departure_delay,
+            "relationship": self.relationship,
+            "scheduled_arrival": self.scheduled_arrival,
+            "scheduled_departure": self.scheduled_departure,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class LiveTripUpdate:
+    trip_id: str
+    route_id: str | None = None
+    direction_id: int | None = None
+    start_date: str | None = None
+    start_time: str | None = None
+    relationship: int = 0
+    delay: int | None = None
+    stops: tuple[LiveStopUpdate, ...] = ()
+    published_at: int | None = None
+    trip_headsign: str | None = None
+    scheduled_start: int | None = None
+    scheduled_origin: str | None = None
+
+    def to_wire(self) -> dict[str, object]:
+        return {
+            "trip_id": self.trip_id,
+            "route_id": self.route_id,
+            "direction_id": self.direction_id,
+            "start_date": self.start_date,
+            "start_time": self.start_time,
+            "relationship": self.relationship,
+            "delay": self.delay,
+            "stops": [stop.to_wire() for stop in self.stops],
+            "trip_headsign": self.trip_headsign,
+            "scheduled_start": self.scheduled_start,
+            "scheduled_origin": self.scheduled_origin,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class LiveVehiclePosition:
+    id: str = ""
+    vehicle_id: str | None = None
+    trip_id: str | None = None
+    start_date: str | None = None
+    start_time: str | None = None
+    route_id: str | None = None
+    direction_id: int | None = None
+    latitude: float = 0.0
+    longitude: float = 0.0
+    bearing: float | None = None
+    speed_mps: float | None = None
+    stop_id: str | None = None
+    stop_sequence: int | None = None
+    status: int | None = None
+    occupancy: int | None = None
+    occupancy_percentage: int | None = None
+    observed_at: str | None = None
+    delay: int | None = None
+
+    def to_wire(self) -> dict[str, object]:
+        return {
+            "id": self.id,
+            "vehicle_id": self.vehicle_id,
+            "trip_id": self.trip_id,
+            "start_date": self.start_date,
+            "start_time": self.start_time,
+            "route_id": self.route_id,
+            "direction_id": self.direction_id,
+            "latitude": self.latitude,
+            "longitude": self.longitude,
+            "bearing": self.bearing,
+            "speed_mps": self.speed_mps,
+            "stop_id": self.stop_id,
+            "stop_sequence": self.stop_sequence,
+            "status": self.status,
+            "occupancy": self.occupancy,
+            "occupancy_percentage": self.occupancy_percentage,
+            "observed_at": self.observed_at,
+            "delay": self.delay,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ScheduleEvidence:
+    captured_at: str | None
+    effective_date: str
+    bytes: int
+
+    def to_wire(self) -> dict[str, object]:
+        return {
+            "captured_at": self.captured_at,
+            "effective_date": self.effective_date,
+            "bytes": self.bytes,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SilentTripSummary:
+    scheduled_now: int | None = None
+    non_responding: int | None = None
+    cancelled_now: int | None = None
+    non_responding_by_route: tuple[dict[str, object], ...] | None = None
+    silent_trips: tuple[dict[str, object], ...] | None = None
+
+    def to_wire(self) -> dict[str, object]:
+        return {
+            "scheduled_now": self.scheduled_now,
+            "non_responding": self.non_responding,
+            "cancelled_now": self.cancelled_now,
+            "non_responding_by_route": (
+                list(self.non_responding_by_route)
+                if self.non_responding_by_route is not None
+                else None
+            ),
+            "silent_trips": (
+                list(self.silent_trips) if self.silent_trips is not None else None
+            ),
+        }
+
+
+UNMEASURED = SilentTripSummary()
+
+
+@dataclass(frozen=True, slots=True)
+class LiveSnapshot:
+    city: str
+    stable_vehicle_ids: bool | None
+    feeds: Mapping[str, FeedStatus]
+    vehicle_positions: tuple[LiveVehiclePosition, ...] | None
+    trip_updates: tuple[LiveTripUpdate, ...] | None
+    alerts: tuple[dict[str, object], ...] | None
+    silent: SilentTripSummary = UNMEASURED
+    schedule: ScheduleEvidence | None = None
+
+    def to_public_wire(self) -> dict[str, object]:
+        return {
+            "version": 2,
+            "city": self.city,
+            "stable_vehicle_ids": self.stable_vehicle_ids,
+            "feeds": {key: status.to_wire() for key, status in self.feeds.items()},
+            "vehicle_positions": (
+                [vehicle.to_wire() for vehicle in self.vehicle_positions]
+                if self.vehicle_positions is not None
+                else None
+            ),
+            "alerts": list(self.alerts) if self.alerts is not None else None,
+            **self.silent.to_wire(),
+            "schedule": self.schedule.to_wire() if self.schedule is not None else None,
+        }

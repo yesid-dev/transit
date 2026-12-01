@@ -14,7 +14,7 @@ import duckdb
 import pytest
 from botocore.exceptions import ClientError
 from google.transit.gtfs_realtime_pb2 import Alert, FeedMessage, TripDescriptor, VehiclePosition
-from history_fixtures import encode_manifest, scripted_feed_day
+from history_fixtures import encode_manifest, scripted_feed_day, write_pack
 from plain_day import Capture, recompute
 from typer.testing import CliRunner
 
@@ -27,11 +27,12 @@ from transit_ops.clean_day_realtime import DayCapture, FeedPoll
 from transit_ops.clean_day_summary import summarize
 from transit_ops.cli import app
 from transit_ops.history.manifest import build_manifest
-from transit_ops.history.pack import write_pack
 from transit_ops.history.poll_record import PollRecord
-from transit_ops.ingestion.common import build_bronze_object_storage_path
-from transit_ops.ingestion.i3 import build_i3_object_storage_path
-from transit_ops.ingestion.realtime_gtfs import build_realtime_object_storage_path
+from transit_ops.ingestion.common import (
+    build_bronze_object_storage_path,
+    build_i3_object_storage_path,
+    build_realtime_object_storage_path,
+)
 from transit_ops.ingestion.storage import S3BronzeStorage
 from transit_ops.providers.registry import load_provider_manifest
 from transit_ops.stretch_day import stretch_key_prefix
@@ -1684,6 +1685,7 @@ class _FakeS3:
         IfNoneMatch: str | None = None,  # noqa: N803
         IfMatch: str | None = None,  # noqa: N803
         Metadata: dict[str, str] | None = None,
+        ChecksumSHA256: str | None = None,  # noqa: N803
     ) -> dict[str, str]:
         assert Bucket == "clean"
         if Metadata is not None:
@@ -1698,14 +1700,19 @@ class _FakeS3:
             self.locks[Key] = (etag, Metadata)
             return {"ETag": etag}
         assert IfNoneMatch == "*"
-        assert not isinstance(Body, bytes)
         if self.fail_upload and Key.endswith(self.fail_upload):
             raise ClientError({"Error": {"Code": "ServiceUnavailable"}}, "PutObject")
+        data = Body if isinstance(Body, bytes) else Body.read()
+        if ChecksumSHA256 is not None:
+            import base64
+
+            actual_b64 = base64.b64encode(sha256(data).digest()).decode("ascii")
+            assert ChecksumSHA256 == actual_b64
         path = self.root / Bucket / Key
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
             with path.open("xb") as target:
-                target.write(Body.read())
+                target.write(data)
         except FileExistsError as exc:
             raise ClientError(
                 {
@@ -1720,7 +1727,7 @@ class _FakeS3:
                 "PutObject",
             ) from exc
         self.writes.append(Key)
-        return {}
+        return {"ChecksumSHA256": ChecksumSHA256} if ChecksumSHA256 is not None else {}
 
 
 @pytest.mark.parametrize("remote", [False, True])

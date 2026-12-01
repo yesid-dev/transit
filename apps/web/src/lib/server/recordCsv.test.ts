@@ -3,7 +3,11 @@ import catalog from '../../../e2e/providers.json';
 import { csvFilename, recordCsvResponse } from './recordCsv.ts';
 import { csvText } from '../../tests/csv.ts';
 
-const engine = vi.hoisted(() => ({ getCityCatalog: vi.fn(), getRecordCsv: vi.fn() }));
+const engine = vi.hoisted(() => ({
+	getCityCatalog: vi.fn(),
+	getRecordCsv: vi.fn(),
+	getScheduleEdition: vi.fn(),
+}));
 vi.mock('./engine.ts', () => engine);
 
 function download(lang: 'en' | 'fr' = 'en', options?: Parameters<typeof recordCsvResponse>[5]) {
@@ -23,6 +27,7 @@ function download(lang: 'en' | 'fr' = 'en', options?: Parameters<typeof recordCs
 beforeEach(() => {
 	engine.getCityCatalog.mockReset().mockResolvedValue(catalog);
 	engine.getRecordCsv.mockReset();
+	engine.getScheduleEdition.mockReset().mockResolvedValue(null);
 });
 
 it.each([400, 404, 422])('preserves a permanent upstream CSV error (%i)', async (status) => {
@@ -161,4 +166,33 @@ it('forwards frame cuts only when a CSV route opts into them', async () => {
 		day_type: 'weekday',
 		time_band: 'morning',
 	});
+});
+
+it('fetches catalog and schedule edition in parallel when identity needs the timetable', async () => {
+	const pendingCatalog = Promise.withResolvers<typeof catalog>();
+	engine.getCityCatalog.mockReturnValueOnce(pendingCatalog.promise);
+	const edition = { date: '2026-11-15', routes: [{ id: '51' }], stops: [] };
+	engine.getScheduleEdition.mockResolvedValueOnce(edition);
+	engine.getRecordCsv.mockResolvedValueOnce(
+		new Response('Measure,Value\r\non_time,0.8\r\n', {
+			headers: { 'content-type': 'text/csv; charset=utf-8' },
+		}),
+	);
+	const check = vi.fn(async (_provider, _scope, schedule) =>
+		schedule === edition ? ('available' as const) : ('missing' as const),
+	);
+	const pending = download('en', {
+		identity: { code: 'LINE_NOT_FOUND', needsSchedule: true, check },
+	});
+	// Schedule fetch starts immediately, before the catalog resolves.
+	expect(engine.getCityCatalog).toHaveBeenCalledTimes(1);
+	expect(engine.getScheduleEdition).toHaveBeenCalledTimes(1);
+	pendingCatalog.resolve(catalog);
+	const response = await pending;
+	expect(response.status).toBe(200);
+	expect(check).toHaveBeenCalledWith(
+		expect.objectContaining({ id: 'stm' }),
+		expect.any(Object),
+		edition,
+	);
 });

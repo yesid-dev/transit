@@ -14,6 +14,7 @@ FEED_POLLS = "feed_polls.parquet"
 PREDICTION_SAMPLES = "prediction_samples.parquet"
 SEGMENT_RUNS = "segment_runs.parquet"
 SEGMENT_RUNS_VERSION = 12
+STRETCH_VERSION = "13"
 ALERT_VERSION = 5
 STOP_ELIGIBILITY_VERSION = 9
 _UNMEASURED_STATUSES = ("no_raw_captures", "no_schedule_edition", "schedule_archive_unreadable")
@@ -32,9 +33,9 @@ def source_date(manifest: dict[str, Any]) -> str | None:
     return None
 
 
-def file_identities(
+def parse_manifest(
     payload: bytes, provider: str, day: str, version: str
-) -> dict[str, tuple[str, int]] | None:
+) -> tuple[dict[str, Any], dict[str, tuple[str, int]]] | None:
     try:
         manifest = json.loads(payload)
         if not isinstance(manifest, dict) or (
@@ -55,7 +56,7 @@ def file_identities(
         status = manifest.get("status")
         if status is not None:
             if status in _UNMEASURED_STATUSES and "files" not in manifest:
-                return {}
+                return manifest, {}
             return None
         checksum = manifest.get("schedule_sha256")
         if not isinstance(checksum, str) or not _SHA256.fullmatch(checksum):
@@ -100,6 +101,13 @@ def file_identities(
                 ):
                     return None
             identities[name] = (digest, size)
-        return identities
+        return manifest, identities
     except (ValueError, RecursionError):
         return None
+
+
+def file_identities(
+    payload: bytes, provider: str, day: str, version: str
+) -> dict[str, tuple[str, int]] | None:
+    parsed = parse_manifest(payload, provider, day, version)
+    return None if parsed is None else parsed[1]

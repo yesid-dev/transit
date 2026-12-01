@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { railCardStyle, railChoiceRow } from '#lib/components/shell/railCard.ts';
-	import { isSettled } from '#lib/site/ready.ts';
 	import { page } from '$app/state';
 	import { goto, replaceState } from '$app/navigation';
 	import { onMount, tick, untrack, type Snippet } from 'svelte';
@@ -13,9 +12,8 @@
 	import { ShowMore, type DataTableColumn } from '@yesid/ui/table';
 	import type { PageData } from '../../../routes/[[lang=locale]]/vehicles/$types';
 	import { getLocale, intl } from '#lib/i18n/index.ts';
-	import { frameHref, recordStart } from '#lib/site/frameState.ts';
+	import { recordStart } from '#lib/site/frameState.ts';
 	import {
-		citeDates,
 		countLabels as countTemplates,
 		countedUnit,
 		singularCount,
@@ -31,6 +29,7 @@
 		noHeadingNote,
 		tickingLiveStamp,
 		methodEvidence,
+		recordCitation,
 		recordRatio,
 		recordStamp,
 		relativeReportAge,
@@ -48,6 +47,8 @@
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 	import { countedRecordDays, recordConnection, tally } from '../record/recordText.ts';
 	import { recordSectionLinks } from '../record/recordLinks.ts';
+	import { pinnedRecordUrl } from '../record/recordScreen.ts';
+	import { createSettledAwait } from '../record/settledRecord.svelte.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
 	import AboutLiveFigures from '../record/AboutLiveFigures.svelte';
 	import RecordActionGroup from '../record/RecordActionGroup.svelte';
@@ -83,13 +84,8 @@
 	const operator = $derived(data.provider?.labels[locale].operator);
 	const liveMode = $derived(data.mode === 'live');
 	// A list that came drawn on the server is shown at once; a streamed one when it arrives.
-	let streamed = $state.raw<{ seed: unknown; value: VehicleFleetAnswer } | null>(null);
-	const result = $derived.by((): VehicleFleetAnswer | null => {
-		const answer = data.fleet;
-		if (!answer) return null;
-		if (isSettled(answer)) return answer;
-		return streamed && streamed.seed === answer ? streamed.value : null;
-	});
+	const fleetResult = createSettledAwait(() => data.fleet);
+	const result = $derived<VehicleFleetAnswer | null>(fleetResult());
 	const untracked = $derived(
 		data.provider?.inputs.vehicle_positions === false ||
 			data.provider?.inputs.stable_vehicle_ids === false ||
@@ -97,21 +93,12 @@
 	);
 	const title = $derived(t('Find a vehicle', 'Trouver un véhicule'));
 	const url = $derived(new URL(location.href));
-	const pinned = $derived(new URL(frameHref(url, { mode: data.mode, period: data.period }), url));
+	const pinned = $derived(
+		pinnedRecordUrl(url, { mode: data.mode, period: data.period, keepPreset: true }),
+	);
 	const view = $derived(liveMode ? fleetView(location.searchParams) : data.view);
 	const href = (path: string) => vehicleHref(path, pinned, locale, data.city);
 
-	$effect(() => {
-		const answer = data.fleet;
-		if (!answer || isSettled(answer)) return;
-		let current = true;
-		void answer.then((value) => {
-			if (current) streamed = { seed: answer, value };
-		});
-		return () => {
-			current = false;
-		};
-	});
 	const record = $derived(result?.kind === 'answer' ? result.answer : null);
 	const periodDays = $derived(
 		data.period
@@ -227,10 +214,9 @@
 	]);
 	const canFilter = $derived(!untracked && (liveMode ? lineOptions.length > 0 : record?.canFilter));
 
-	let searchInput = $state<HTMLInputElement | null>(null);
 	let query = $state(untrack(() => view.query));
 	let pending = $state(false);
-	let timer: ReturnType<typeof setTimeout> | undefined;
+	let searchTyping = $state(false);
 	let searchVersion = 0;
 	let results = $state<HTMLElement>();
 	let nextRow = $state<number | null>(null);
@@ -249,10 +235,6 @@
 			nextRow = null;
 		});
 	});
-	$effect(() => {
-		if (!pending && untrack(() => query.trim()) !== view.query) query = view.query;
-	});
-	$effect(() => () => clearTimeout(timer));
 	function listingUrl(text: string, filter: string | null, shown = fleetPageSize) {
 		const next = new URL(location.href);
 		for (const key of ['q', 'route', 'reporting', 'shown']) next.searchParams.delete(key);
@@ -269,42 +251,16 @@
 		replace = true,
 		shown = fleetPageSize,
 	) {
-		clearTimeout(timer);
 		const version = ++searchVersion;
 		const next = listingUrl(text, filter, shown);
-		const input = searchInput;
-		const selection =
-			input && document.activeElement === input
-				? ([input.selectionStart, input.selectionEnd] as const)
-				: null;
 		try {
 			if (next.href === location.href) return;
 			pending = true;
 			if (liveMode) replaceState(next, { ...page.state });
 			else await goto(next, { replace, reset: false });
-			if (
-				version === searchVersion &&
-				selection &&
-				document.activeElement === document.body &&
-				searchInput
-			) {
-				searchInput.focus({ preventScroll: true });
-				searchInput.setSelectionRange(...selection);
-			}
 		} finally {
 			if (version === searchVersion) pending = false;
 		}
-	}
-	function queueSearch(value: string) {
-		query = value;
-		if (liveMode) {
-			void navigate(value, selectedFilter);
-			return;
-		}
-		searchVersion++;
-		clearTimeout(timer);
-		pending = value.trim() !== view.query;
-		timer = setTimeout(() => void navigate(value, selectedFilter), 250);
 	}
 	async function moreRows(count: number) {
 		const index = liveMode ? liveShown : recordRows.length;
@@ -433,7 +389,7 @@
 	);
 	// While the first rows load, the list keeps the room of a page of rows, so nothing below jumps.
 	const waitingForRows = $derived(
-		pending || (liveMode ? liveLoading : !result || result.kind === 'busy'),
+		pending || searchTyping || (liveMode ? liveLoading : !result || result.kind === 'busy'),
 	);
 </script>
 
@@ -564,10 +520,14 @@
 {#snippet citation()}
 	{#if record && data.period}<CiteBlock
 			{locale}
-			text={`Transit. ${data.seoTitle}. ${sectionTitles.fleet[locale === 'fr' ? 1 : 0]}. ${citeDates(
-				data.period,
+			text={recordCitation({
+				subject: data.seoTitle,
+				section: sectionTitles.fleet[locale === 'fr' ? 1 : 0],
+				period: data.period,
+				details: [methodEvidence(record.evidence, locale)],
+				href: archiveLinks.share,
 				locale,
-			)}. ${methodEvidence(record.evidence, locale)} ${archiveLinks.share}`}
+			})}
 		/>{/if}
 {/snippet}
 {#snippet actions()}
@@ -912,14 +872,16 @@
 		: {
 				url: location,
 				exclude: ['shown'],
-				value: query,
+				appliedValue: view.query,
+				immediate: liveMode,
+				holdSync: pending,
 				label: t('Vehicle number', 'Numéro de véhicule'),
 				placeholder: t('Vehicle number', 'Numéro de véhicule'),
 				description: t('The number painted on the vehicle.', 'Le numéro inscrit sur le véhicule.'),
-				onInput: queueSearch,
-				onSubmit: () => void navigate(query, selectedFilter, false),
+				onApply: (value, replace) => navigate(value, selectedFilter, replace),
 			}}
-	bind:searchInput
+	bind:searchValue={query}
+	bind:searchPending={searchTyping}
 	{summary}
 	resultCountText={waitingForRows || !hasListing ? '' : filterCountText(count, countLabels, locale)}
 	children={fleetRows}

@@ -99,9 +99,6 @@ def manifest_from_declaration(declaration: Declaration) -> ProviderManifest:
     """Return a fresh legacy manifest, retaining declared URL override provenance."""
     label = declaration.labels[declaration.default_locale]
     overrides = declaration.overrides or Overrides()
-    provider_overrides = overrides.model_dump(
-        include={"max_vehicle_speed_kmh", "strict_gtfs"}, exclude_none=True
-    )
     return ProviderManifest.model_validate(
         {
             "provider": {
@@ -115,14 +112,13 @@ def manifest_from_declaration(declaration: Declaration) -> ProviderManifest:
                 "website_url": declaration.website,
                 "attribution_text": declaration.attribution[declaration.default_locale],
                 "is_active": declaration.stage in ("capturing", "public"),
-                "reading_population": declaration.reading_population,
                 "bounds": _bounds(overrides.bounds),
                 "live_source_lag_seconds": declaration.live_source_lag_seconds or 0,
-                **provider_overrides,
             },
             "public": _public(declaration),
             "capture_enabled": declaration.capture_enabled,
             "clean_days_from": declaration.clean_days_from,
+            "capture_download_limit": declaration.capture_download_limit,
             "realtime": {
                 "unpublished_vehicle_fields": declaration.unpublished_vehicle_fields,
                 "lines_without_live_data": [

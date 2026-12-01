@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { freshnessAgeSeconds, freshnessRelative } from './freshness';
-import type { TimeLang } from '#lib/utils/time.ts';
+import { freshnessAgeSeconds } from './freshness';
 
 type Equal<A, B> =
 	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -15,21 +14,14 @@ type _FreshnessAgeSignature = Expect<
 		) => number | null
 	>
 >;
-type _FreshnessRelativeSignature = Expect<
-	Equal<
-		typeof freshnessRelative,
-		(generatedUtc: string | null | undefined, lang: TimeLang, nowMs: number) => string | null
-	>
->;
 
 const NOW = new Date('2026-06-15T12:00:00Z');
 
 describe('shared freshness derivation', () => {
-	it('uses the caller-supplied server clock for age and relative text', () => {
+	it('uses the caller-supplied server clock for age', () => {
 		const generatedUtc = '2026-06-15T11:59:50Z';
 
 		expect(freshnessAgeSeconds(generatedUtc, NOW.getTime())).toBe(10);
-		expect(freshnessRelative(generatedUtc, 'en', NOW.getTime())).toBe('10\u00a0s ago');
 	});
 
 	it.each([
@@ -41,9 +33,8 @@ describe('shared freshness derivation', () => {
 		expect(freshnessAgeSeconds(generatedUtc, NOW.getTime())).toBe(age);
 	});
 
-	it('treats a far-future publisher clock as unknown for both age and copy', () => {
+	it('treats a far-future publisher clock as unknown', () => {
 		expect(freshnessAgeSeconds('2099-01-01T00:00:00Z', NOW.getTime())).toBeNull();
-		expect(freshnessRelative('2099-01-01T00:00:00Z', 'en', NOW.getTime())).toBeNull();
 	});
 
 	it('uses the feed-specific skew tolerance when supplied', () => {

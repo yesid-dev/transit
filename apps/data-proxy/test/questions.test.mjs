@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import {
+  KPI_FRESHNESS_LIMIT_S,
+  KPI_LIVE_TTL_S,
+  kpiSampleState,
+} from "../../../contracts/kpis-v1.js";
+import { KPI_CADENCE_SECONDS, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS } from "../src/live-kpis.js";
 import { parseQuestion, QUESTION_PARAMS } from "../src/question-params.js";
 import { admit, probeEngine, serveBoundQuestion } from "../src/questions.js";
 import worker from "../src/worker.js";
@@ -385,11 +391,29 @@ function fixture(t, respond = () => Response.json(ANSWER, {
   const cache = {
     async match(key) {
       const entry = answers.get(key.url);
-      return entry && entry.expiresAt > Date.now() ? entry.response.clone() : undefined;
+      if (!entry || entry.expiresAt <= Date.now()) return undefined;
+      if (entry.bytes !== undefined) {
+        return new Response(entry.bytes, { status: entry.status, headers: entry.headers });
+      }
+      const bytes = await entry.response.clone().arrayBuffer();
+      return new Response(bytes, { status: entry.response.status, headers: entry.response.headers });
     },
     async put(key, response) {
       const ttl = Number(response.headers.get("cache-control").split("=")[1]);
-      answers.set(key.url, { ttl, expiresAt: Date.now() + ttl * 1000, response: response.clone() });
+      const bytes = await response.arrayBuffer();
+      const headers = new Headers(response.headers);
+      const status = response.status;
+      answers.set(key.url, {
+        ttl,
+        expiresAt: Date.now() + ttl * 1000,
+        bytes,
+        status,
+        headers,
+        response: new Response(bytes, { status, headers }),
+      });
+    },
+    async delete(key) {
+      return answers.delete(key.url);
     },
   };
   Object.defineProperty(globalThis, "caches", { configurable: true, value: { default: cache } });
@@ -1664,4 +1688,377 @@ test("accepts time_band and hour_from/hour_to on non-map measure and ranking and
     assert.equal((await f.fetch(invalid)).status, 400, invalid);
   }
   assert.equal(f.requests.length, countBefore);
+});
+
+test("record purge state coalesces 16 concurrent reads, caches empty 404 state, and updates Edge on purge", async (t) => {
+  let value = 1;
+  const f = fixture(t, () => Response.json({ value }, { headers: { "x-transit-days-pending": "0" } }));
+  const objects = new Map();
+  let purgeGets = 0;
+  let releaseFirstPurgeGet = null;
+  const firstPurgeStarted = Promise.withResolvers();
+  f.env.QUESTION_ANSWERS = {
+    async get(key) {
+      if (key === "purges/v1/demo.json") {
+        purgeGets += 1;
+        if (purgeGets === 1 && releaseFirstPurgeGet) {
+          firstPurgeStarted.resolve();
+          await releaseFirstPurgeGet;
+        }
+      }
+      const saved = objects.get(key);
+      if (!saved) return null;
+      const response = new Response(saved.body);
+      return { ...saved, body: response.body, json: () => response.json() };
+    },
+    async put(key, body, { onlyIf, httpMetadata }) {
+      const old = objects.get(key);
+      if ((onlyIf?.etagDoesNotMatch === "*" && old) ||
+          (onlyIf?.etagMatches && onlyIf.etagMatches !== old?.etag)) return null;
+      const entry = { body, httpMetadata, uploaded: new Date(), etag: crypto.randomUUID() };
+      objects.set(key, entry);
+      return entry;
+    },
+  };
+
+  let unblockPurge;
+  releaseFirstPurgeGet = new Promise((resolve) => {
+    unblockPurge = resolve;
+  });
+  const pending = Array.from({ length: 16 }, (_, index) =>
+    f.fetch(`${MEASURE}&line=${index + 1}`),
+  );
+  await firstPurgeStarted.promise;
+  unblockPurge();
+  releaseFirstPurgeGet = null;
+  const coldResponses = await Promise.all(pending);
+  assert.ok(coldResponses.every((response) => response.status === 200));
+  assert.equal(purgeGets, 1);
+
+  // Warm Edge Cache serves empty 404 purge state with 0 R2 reads.
+  const warmResponses = await Promise.all(
+    Array.from({ length: 16 }, (_, index) => f.fetch(`${MEASURE}&line=${index + 1}`)),
+  );
+  assert.ok(warmResponses.every((response) => response.headers.get("cache-status") === "Transit; hit"));
+  assert.equal(purgeGets, 1);
+
+  // Purge writes through to Edge Cache immediately so subsequent reads rotate with 0 extra R2 purge GETs.
+  value = 2;
+  const purgeResponse = await f.fetch(
+    "/v2/admin/purge-record?city=demo&from=2020-01-01&to=2020-01-01",
+    { authorization: "Bearer fixture-token" },
+    "POST",
+  );
+  assert.equal(purgeResponse.status, 200);
+  const purgeGetsAfterPurge = purgeGets;
+  const rotated = await f.fetch(`${MEASURE}&line=1`);
+  assert.deepEqual(await rotated.json(), { value: 2 });
+  assert.equal(purgeGets, purgeGetsAfterPurge);
+});
+
+test("purgeRecord retries CAS contention, returns 409 after 3 conflicts, and 503 on malformed purge JSON", async (t) => {
+  const f = fixture(t);
+  let putAttempts = 0;
+  let failPutsUntil = 1;
+  let storedBody = null;
+  let storedEtag = null;
+  f.env.QUESTION_ANSWERS = {
+    async get(key) {
+      if (key !== "purges/v1/demo.json" || storedBody === null) return null;
+      return {
+        etag: storedEtag,
+        json: async () => JSON.parse(storedBody),
+      };
+    },
+    async put(key, body) {
+      putAttempts += 1;
+      if (putAttempts <= failPutsUntil) return null;
+      storedBody = body;
+      storedEtag = `etag-${putAttempts}`;
+      return { etag: storedEtag };
+    },
+  };
+
+  const purgeUrl = "/v2/admin/purge-record?city=demo&from=2020-01-01&to=2020-01-02";
+  const auth = { authorization: "Bearer fixture-token" };
+
+  // Succeeds on second attempt after one CAS conflict.
+  const retried = await f.fetch(purgeUrl, auth, "POST");
+  assert.equal(retried.status, 200);
+  assert.equal(putAttempts, 2);
+
+  // Three consecutive CAS conflicts return 409.
+  putAttempts = 0;
+  failPutsUntil = 3;
+  const conflict = await f.fetch(purgeUrl, auth, "POST");
+  assert.equal(conflict.status, 409);
+  assert.deepEqual(await conflict.json(), { message: "concurrent purge, try again" });
+  assert.equal(putAttempts, 3);
+
+  // Malformed purge JSON or invalid revision map returns 503 and keeps dated reads uncached.
+  for (const corrupt of ["{not-json", JSON.stringify({ "2020-01-01": "not-a-uuid" })]) {
+    storedBody = corrupt;
+    storedEtag = "etag-bad";
+    f.answers.clear();
+    const failedPurge = await f.fetch(purgeUrl, auth, "POST");
+    assert.equal(failedPurge.status, 503);
+    assert.deepEqual(await failedPurge.json(), { message: "shared answer cache unavailable" });
+    const uncached = await f.fetch(MEASURE);
+    assert.equal(uncached.status, 200);
+    assert.ok(![...f.answers.keys()].some((key) => key.includes("/measure?")));
+  }
+});
+
+test("stretch queries cache in Edge and R2 when stretch_receipts is present and strip it from /v2/cities", async (t) => {
+  const path = `/v2/demo/measure?${WINDOW}&view=map&group=stretch&measure=stretch_time_lost`;
+  let value = 10;
+  let revision = "1".repeat(64);
+  const f = fixture(t, () => Response.json({ state: ["measured"], value: [value] }, {
+    headers: { "x-transit-days-pending": "0", "x-transit-record-receipts": revision },
+  }));
+  f.cities.record_receipts_revision = revision;
+  f.cities.providers[0].record_receipts = { "2020-01-01": "a".repeat(64), "2020-01-02": "b".repeat(64) };
+  f.cities.providers[0].stretch_receipts = {
+    days: { "2020-01-01": "c".repeat(64), "2020-01-02": "d".repeat(64) },
+    months: { "2020-01": "e".repeat(64) },
+  };
+  const objects = new Map();
+  f.env.QUESTION_ANSWERS = {
+    async get(key) {
+      const saved = objects.get(key);
+      if (!saved) return null;
+      const response = new Response(saved.body);
+      return { ...saved, body: response.body, json: () => response.json() };
+    },
+    async put(key, body, { httpMetadata }) {
+      objects.set(key, { body, httpMetadata, uploaded: new Date() });
+    },
+  };
+
+  // Public /v2/cities strips stretch_receipts and record_receipts.
+  const catalog = await (await f.fetch("/v2/cities")).json();
+  assert.equal(Object.hasOwn(catalog.providers[0], "stretch_receipts"), false);
+  assert.equal(Object.hasOwn(catalog.providers[0], "record_receipts"), false);
+
+  // Cold miss populates Edge + R2, second hits Edge, Edge eviction hits R2.
+  const cold = await f.fetch(path);
+  assert.equal(cold.status, 200);
+  assert.match(cold.headers.get("server-timing"), /src;desc=engine, cache;desc=miss.*store;desc=r2/);
+  assert.deepEqual(await cold.json(), { state: ["measured"], value: [10] });
+
+  const edgeHit = await f.fetch(path);
+  assert.equal(edgeHit.headers.get("cache-status"), "Transit; hit");
+  assert.equal(edgeHit.headers.get("server-timing"), "src;desc=edge, cache;desc=hit");
+
+  f.answers.clear();
+  const r2Hit = await f.fetch(path);
+  assert.equal(r2Hit.headers.get("cache-status"), "Transit; hit");
+  assert.equal(r2Hit.headers.get("server-timing"), "src;desc=r2, cache;desc=hit");
+  assert.deepEqual(await r2Hit.json(), { state: ["measured"], value: [10] });
+  assert.equal(f.requests.length, 1);
+
+  // Ordinary Record query keeps its cache while a stretch month rollup change rotates stretch answers.
+  await f.fetch(MEASURE);
+  value = 25;
+  f.cities.providers[0].stretch_receipts.months["2020-01"] = "f".repeat(64);
+  revision = "2".repeat(64);
+  f.cities.record_receipts_revision = revision;
+  await f.fetch("/v2/cities", { "cache-control": "no-cache" });
+
+  const rotatedStretch = await f.fetch(path);
+  assert.match(rotatedStretch.headers.get("server-timing"), /src;desc=engine, cache;desc=miss.*store;desc=r2/);
+  assert.deepEqual(await rotatedStretch.json(), { state: ["measured"], value: [25] });
+
+  const cachedOrdinary = await f.fetch(MEASURE);
+  assert.equal(cachedOrdinary.headers.get("cache-status"), "Transit; hit");
+  assert.equal(f.requests.length, 3);
+
+  // Older engine without stretch_receipts stays uncached.
+  delete f.cities.providers[0].stretch_receipts;
+  await f.fetch("/v2/cities", { "cache-control": "no-cache" });
+  const objectsBeforeOldEngine = objects.size;
+  const fromOldEngine = await f.fetch(path);
+  assert.equal(fromOldEngine.status, 200);
+  assert.match(fromOldEngine.headers.get("server-timing"), /src;desc=engine, cache;desc=miss/);
+  assert.doesNotMatch(fromOldEngine.headers.get("server-timing"), /store;desc=r2/);
+  assert.equal(objects.size, objectsBeforeOldEngine);
+});
+
+test("live-trips coalesces cold index reads and retries once when a cached index ETag rotates", async (t) => {
+  const f = fixture(t);
+  let generation = 1;
+  let indexGets = 0;
+  let releaseIndex;
+  const indexStarted = Promise.withResolvers();
+  const makeBundle = (gen) => {
+    const trip1 = { trip_id: `t1-v${gen}`, route_id: "10", stops: [] };
+    const trip2 = { trip_id: `t2-v${gen}`, route_id: "20", stops: [] };
+    const chunks = [trip1, trip2].map((value) => Buffer.from(JSON.stringify(value)));
+    const bundle = Buffer.concat(chunks);
+    const etag = `"live-gen-${gen}"`;
+    const index = JSON.stringify({
+      version: 2,
+      city: "demo",
+      etag,
+      feed: { family: "trip_updates", captured_at: "2026-11-23T19:10:00Z" },
+      ranges: {
+        "trip:t1": [0, chunks[0].length],
+        "trip:t2": [chunks[0].length, chunks[1].length],
+      },
+    });
+    return { bundle, etag, index };
+  };
+
+  stubLiveStorage(t, f.env, async (request) => {
+    const current = makeBundle(generation);
+    const path = new URL(request.url).pathname;
+    if (path === "/transit-clean/live/v2/demo/trips.json") {
+      indexGets += 1;
+      if (indexGets === 1 && releaseIndex) {
+        indexStarted.resolve();
+        await releaseIndex;
+      }
+      return new Response(current.index, {
+        headers: { "content-length": String(Buffer.byteLength(current.index)) },
+      });
+    }
+    if (request.headers.get("if-match") !== current.etag) {
+      return new Response(null, { status: 412 });
+    }
+    const [, start, last] = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get("range"));
+    const body = current.bundle.subarray(Number(start), Number(last) + 1);
+    return new Response(body, {
+      status: 206,
+      headers: {
+        "content-length": String(body.length),
+        "content-range": `bytes ${start}-${last}/${current.bundle.length}`,
+        etag: current.etag,
+      },
+    });
+  });
+
+  let unblock;
+  releaseIndex = new Promise((resolve) => {
+    unblock = resolve;
+  });
+  const concurrent = Promise.all([
+    f.fetch("/v2/demo/live-trips?trip=t1"),
+    f.fetch("/v2/demo/live-trips?trip=t2"),
+  ]);
+  await indexStarted.promise;
+  unblock();
+  releaseIndex = null;
+  const [res1, res2] = await concurrent;
+  assert.equal((await res1.json()).trip_updates[0].trip_id, "t1-v1");
+  assert.equal((await res2.json()).trip_updates[0].trip_id, "t2-v1");
+  assert.equal(indexGets, 1);
+
+  // Rotating bundle causes cached index to hit 412, evict Edge Cache, re-fetch index, and succeed cleanly.
+  generation = 2;
+  f.answers.delete("https://data.yesid.dev/__transit_question_cache/v2/live/demo/live-trips?trip=t1");
+  const refreshed = await f.fetch("/v2/demo/live-trips?trip=t1");
+  assert.equal(refreshed.status, 200);
+  assert.equal((await refreshed.json()).trip_updates[0].trip_id, "t1-v2");
+  assert.equal(indexGets, 2);
+});
+
+test("live KPIs bill admission once on cold miss and match contracts/kpis-v1.js and examples", async (t) => {
+  assert.equal(KPI_LIVE_TTL_S, KPI_CADENCE_SECONDS);
+  assert.equal(KPI_FRESHNESS_LIMIT_S, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS);
+
+  const examples = JSON.parse(readFileSync(
+    new URL("../../../contracts/kpis-v1.examples.json", import.meta.url),
+    "utf8",
+  ));
+  for (const example of examples.examples) {
+    assert.equal(
+      kpiSampleState(example.body, example.status, example.headers["retry-after"] ?? null),
+      example.hero.mode,
+      example.name,
+    );
+  }
+  assert.equal(kpiSampleState({ snapshotAt: null }, 503), null);
+  assert.equal(kpiSampleState({ snapshotAt: "2026-11-04T12:00:00Z", freshnessS: 60 }, 200), null);
+
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-26T17:00:00Z") });
+  const f = fixture(t, () => Response.json({ schedule: { routes: [{ type: 3 }, { type: 3 }] } }));
+  const feed = (family, age, limit) => ({
+    family,
+    captured_at: new Date(Date.now() - age * 1000).toISOString(),
+    source_at: null,
+    source_lag_seconds: 0,
+    fresh_for_seconds: limit,
+    read_failed: false,
+  });
+  let livePayload = {
+    city: "demo",
+    version: 2,
+    feeds: {
+      vehicle_positions: feed("vehicle_positions", 10, 60),
+      trip_updates: feed("trip_updates", 20, 90),
+    },
+    vehicle_positions: [
+      { route_id: "10", delay: 30 },
+      { route_id: "24", delay: null },
+    ],
+  };
+  let liveStatus = 200;
+  stubLiveStorage(t, f.env, () => {
+    if (liveStatus !== 200) return new Response(null, { status: liveStatus });
+    const body = JSON.stringify(livePayload);
+    return new Response(body, { headers: { "content-length": String(Buffer.byteLength(body)) } });
+  });
+
+  const callKpis = async () => {
+    const tasks = [];
+    const response = await worker.fetch(
+      new Request("https://transit.yesid.dev/api/v1/kpis", {
+        headers: { "cf-connecting-ip": "192.0.2.50" },
+      }),
+      f.env,
+      { waitUntil: (task) => tasks.push(task) },
+      new Set(["demo"]),
+      new Map(),
+      "demo",
+    );
+    await Promise.all(tasks);
+    return response;
+  };
+
+  // Cold miss calls both /live and /schedule-index (and /cities) but bills admit() only once.
+  const liveResponse = await callKpis();
+  const liveBody = await liveResponse.json();
+  assert.equal(f.visitors.length, 1);
+  assert.equal(kpiSampleState(liveBody, liveResponse.status), "live");
+
+  // Stale vehicles with schedule stay valid demo under kpis-v1 contract.
+  t.mock.timers.tick(55_000);
+  const staleResponse = await callKpis();
+  const staleBody = await staleResponse.json();
+  assert.equal(staleBody.snapshotAt, null);
+  assert.equal(staleBody.routesTotal, 2);
+  assert.equal(kpiSampleState(staleBody, staleResponse.status), "demo");
+
+  // Empty network is valid demo.
+  f.answers.clear();
+  livePayload = {
+    city: "demo",
+    version: 2,
+    feeds: {
+      vehicle_positions: feed("vehicle_positions", 5, 60),
+      trip_updates: feed("trip_updates", 5, 90),
+    },
+    vehicle_positions: [],
+  };
+  const emptyResponse = await callKpis();
+  assert.equal(kpiSampleState(await emptyResponse.json(), emptyResponse.status), "demo");
+
+  // Cold unavailable (live missing) returns all-null demo.
+  f.answers.clear();
+  liveStatus = 404;
+  const coldResponse = await callKpis();
+  const coldBody = await coldResponse.json();
+  assert.equal(coldBody.snapshotAt, null);
+  assert.equal(coldBody.routesTotal, null);
+  assert.equal(kpiSampleState(coldBody, coldResponse.status), "demo");
 });

@@ -173,7 +173,7 @@ describe('projectEntry (pure)', () => {
 		expect(out.geometry.coordinates).toEqual([W[0], W[1]]);
 	});
 
-	it('FREEZES when the fix is unknown (null) — never dead-reckons on guessed data', () => {
+	it('FREEZES when the fix is unknown (null) and never dead-reckons on guessed data', () => {
 		const entry = { feature: feature(W[0], W[1], 5), fix: null };
 		const { result } = projectEntry(entry, NOW_MS, 0, straightShape, undefined);
 		expect(result.frozen).toBe(true);
@@ -269,7 +269,7 @@ describe('projectEntry (pure)', () => {
 	});
 });
 
-describe('createVehicleMotionController — forward projection', () => {
+describe('createVehicleMotionController forward projection', () => {
 	it('animate=false → snaps to the reported position, no rAF loop', () => {
 		const { setData } = stubMap();
 		const { runtime, serverNowFn, hasPending } = controlledRuntime();
@@ -1083,6 +1083,34 @@ describe('createVehicleMotionController — forward projection', () => {
 		expect(hasPending()).toBe(true);
 		c.destroy();
 		expect(hasPending()).toBe(false);
+	});
+
+	it('wakes a stationary vehicle at its provider-specific cutoff (e.g. 210 s for OC Transpo)', () => {
+		const { setData } = stubMap();
+		const { runtime, serverNowFn, frame, hasPending } = controlledRuntime();
+		const c = createVehicleMotionController(runtime, setData);
+
+		c.set(fcAt(W[0], W[1], 33), {
+			tickKey: 't1',
+			animate: true,
+			fixFor: () => ({
+				reportedUtc: isoAgo(160),
+				updatedUtc: isoAgo(160),
+				speedMps: 0,
+				cutoff: 210,
+			}),
+			shapeFor: noShape,
+			serverNowFn,
+		});
+		expect(lastFeature(setData).properties.stale).toBe(0);
+		expect(hasPending()).toBe(false);
+
+		frame(49_000, 49_000);
+		expect(lastFeature(setData).properties.stale).toBe(0);
+
+		frame(1_000, 1_000);
+		expect(lastFeature(setData).properties.stale).toBe(1);
+		c.destroy();
 	});
 
 	it('projected position lands on the shape (arc-length matches the model)', () => {

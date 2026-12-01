@@ -6,8 +6,8 @@ import workerSource from "../src/worker.js";
 
 const publicAssets = buildPublicAssets([
   ["stm", { stage: "public", map: { basemap_url: "/data/v1/stm/static/basemap/montreal.pmtiles" } }],
-  ["octranspo", { provider: { is_active: true }, public: {
-    enabled: true, basemap_url: "/data/v1/octranspo/static/basemap/Ottawa.pmtiles",
+  ["octranspo", { stage: "public", map: {
+    basemap_url: "/data/v1/octranspo/static/basemap/Ottawa.pmtiles",
   } }],
 ], "stm");
 const publicCities = new Set(publicAssets.cities);

@@ -1,6 +1,10 @@
 """Read adjacent scheduled stop runs and apply capture coverage."""
 
-from transit_engine.capture import POLL_COVERAGE_SQL
+from transit_engine.capture import (
+    CONTINUOUS_COVERAGE_SQL,
+    COVERAGE_BUCKET_MS,
+    POLL_COVERAGE_SQL,
+)
 
 # A five-second bin bounds midpoint error to 2.5 seconds on short segments.
 SEGMENT_BIN_SECONDS = 5
@@ -39,6 +43,7 @@ CORRIDOR_RUNS_SQL = f"""
         WINDOW trip AS (PARTITION BY service_date, trip_id ORDER BY stop_sequence)
     ),
     {POLL_COVERAGE_SQL},
+    {CONTINUOUS_COVERAGE_SQL},
     runs AS (
         SELECT p.*, observed_seconds - scheduled_seconds AS lost_seconds,
             CASE
@@ -59,41 +64,23 @@ CORRIDOR_RUNS_SQL = f"""
                 WHEN observed_seconds < 0 THEN 'negative_observed_run'
                 WHEN observed_seconds > {MAX_SEGMENT_RUN_MULTIPLE} * scheduled_seconds
                     THEN 'excessive_observed_run'
-                WHEN f.required_feeds IS NULL OR f.required_feeds <> (
-                    SELECT count(DISTINCT c.feed) FROM coverage c
-                    WHERE c.service_date = p.service_date
-                        AND c.covered_from <= p.observed_from AND c.covered_to >= p.observed_to
-                ) THEN 'capture_gap'
+                WHEN c.covered_to IS NULL THEN 'capture_gap'
             END AS exclusion
-        FROM pairs p LEFT JOIN realtime_feed_counts f USING (service_date)
+        FROM pairs p LEFT JOIN coverage_buckets c
+            ON p.service_date = c.service_date
+            AND epoch_ms(p.observed_from) // {COVERAGE_BUCKET_MS} = c.bucket
+            AND p.observed_from IS NOT NULL AND p.observed_to IS NOT NULL
+            AND p.observed_from <= p.observed_to
+            AND p.observed_from >= c.covered_from AND p.observed_to <= c.covered_to
         WHERE to_stop IS NOT NULL AND ({{cut}})
     )
 """
 
 
-# Bucket only the poll intervals so the join can stream segments through a small
-# hash table. The timestamp bounds still decide coverage, and the intervals are
-# disjoint within a service day, so a run can match at most once.
-_COVERAGE_BUCKET_MS = 15 * 60 * 1000
 SEGMENT_RUNS_SQL = f"""
     {POLL_COVERAGE_SQL},
-    continuous_coverage AS (
-        SELECT c.service_date, c.covered_from, c.covered_to
-        FROM coverage c JOIN realtime_feed_counts f USING (service_date)
-        WHERE f.required_feeds = 1
-        UNION ALL
-        SELECT t.service_date, greatest(t.covered_from, v.covered_from),
-            least(t.covered_to, v.covered_to)
-        FROM coverage t JOIN coverage v USING (service_date)
-        WHERE t.feed = 'trip_updates' AND v.feed = 'vehicle_positions'
-            AND t.covered_from <= v.covered_to AND v.covered_from <= t.covered_to
-    ), coverage_buckets AS (
-        SELECT service_date, covered_from, covered_to, unnest(range(
-            epoch_ms(covered_from) // {_COVERAGE_BUCKET_MS},
-            epoch_ms(covered_to) // {_COVERAGE_BUCKET_MS} + 1
-        )) AS bucket
-        FROM continuous_coverage
-    ), segments AS (
+    {CONTINUOUS_COVERAGE_SQL},
+    segments AS (
         SELECT service_date, {{trip_identity}} route_id, direction_id, from_stop, to_stop,
             scheduled_departure_at AS departure_at, from_basis AS basis,
             observed_departure_at, observed_arrival_at,
@@ -109,7 +96,7 @@ SEGMENT_RUNS_SQL = f"""
             END AS exclusion
         FROM segments s LEFT JOIN coverage_buckets c
             ON s.service_date = c.service_date
-            AND epoch_ms(s.observed_departure_at) // {_COVERAGE_BUCKET_MS} = c.bucket
+            AND epoch_ms(s.observed_departure_at) // {COVERAGE_BUCKET_MS} = c.bucket
             AND s.exclusion IS NULL
             AND s.observed_departure_at >= c.covered_from AND s.observed_arrival_at <= c.covered_to
     )

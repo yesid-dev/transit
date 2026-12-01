@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import replace
 from typing import Any
 
@@ -28,10 +27,11 @@ from transit_engine.measures.model import (
     Text,
     compute_state,
     coverage_evidence,
+    format_gtfs_time,
     single_day_departure,
 )
 from transit_engine.measures.window import ReadWindow, cuts, entity_sql, grouped_batches
-from transit_engine.series import LOCAL_HOUR as _LOCAL_HOUR
+from transit_engine.series import local_hour_sql
 
 DELIVERY_EXCLUDED = ("added", "route_without_live_data", "capture_gap")
 DELIVERY_AGGREGATES = {
@@ -86,7 +86,7 @@ def service_delivered_rows(
     group: EntityKind | None,
 ) -> dict[EntityKey, Batch]:
     window = "provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?"
-    hour_sql = _LOCAL_HOUR.format("scheduled_start_utc")
+    hour_sql = local_hour_sql(conn, "scheduled_start_utc", question.start, question.end)
     trip_cut = replace(question, stop=None) if question.stop is not None else question
     cut_sql, filters = cuts(trip_cut, hour_sql)
     scope = [question.city, version, question.start, question.end]
@@ -131,8 +131,19 @@ def service_delivered_rows(
         else "NULL"
     )
     duration_sql = "SELECT trips.*, NULL::BIGINT AS duration FROM trips"
-    duration_params = []
+    duration_params: list[object] = []
     if SCHEDULED_STOP_TIMES in paths:
+        schedule_filters: list[str] = []
+        schedule_params: list[object] = []
+        if question.line is not None:
+            schedule_filters.append("AND route_id = ?")
+            schedule_params.append(question.line)
+        if question.lines:
+            schedule_filters.append("AND route_id = ANY(?)")
+            schedule_params.append(list(question.lines))
+        if question.direction is not None:
+            schedule_filters.append("AND direction_id = ?")
+            schedule_params.append(question.direction)
         duration_sql = f"""
             SELECT trips.*, CASE WHEN last_time >= first_time
                 THEN last_time - first_time END AS duration
@@ -143,11 +154,11 @@ def service_delivered_rows(
                     arg_max(coalesce(scheduled_arrival_seconds, scheduled_departure_seconds),
                         stop_sequence) AS last_time
                 FROM read_parquet(?, hive_partitioning = false)
-                WHERE {window}
+                WHERE {window} {" ".join(schedule_filters)}
                 GROUP BY service_date, trip_id
             ) times USING (service_date, trip_id)
         """
-        duration_params = [paths[SCHEDULED_STOP_TIMES], *scope]
+        duration_params = [paths[SCHEDULED_STOP_TIMES], *scope, *schedule_params]
     entity = entity_sql(group, question.group, hour_sql)
     boundaries = question.stop is None and (
         question.line is not None if group is None else question.measure in BOUNDARIES
@@ -216,12 +227,8 @@ def service_delivered_rows(
             groups[()].trip_ids.update(identifiers)
         if boundary is not None:
             measure, day, seconds, *counts = boundary
-            hour, remainder = divmod(seconds, 3600)
-            minute, second = divmod(remainder, 60)
             groups[tuple(key) if grouped else ()].departures.append(
-                Departure(
-                    measure, day.isoformat(), f"{hour:02d}:{minute:02d}:{second:02d}", *counts
-                )
+                Departure(measure, day.isoformat(), format_gtfs_time(seconds), *counts)
             )
     for batch in groups.values():
         batch.departures.sort(
@@ -233,12 +240,17 @@ def service_delivered_rows(
 def delivery_answer(
     family: Family,
     selected: tuple[Measure, ...],
-    counts: Counter[str],
-    histogram: Counter[int],
-    departures: list[Departure],
-    included: list[str],
-    missing_days: bool,
+    totals: Batch,
+    window: ReadWindow,
+    *,
+    hour: int | None = None,
+    hour_range: tuple[int, int] | None = None,
 ) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]:
+    counts = totals.counts
+    histogram = totals.histogram
+    departures = totals.departures
+    included = window.included
+    missing_days = window.no_days_measured
     scheduled_with_live = counts["scheduled"] - counts["route_without_live_data"]
 
     def trip_state(sample: int) -> str:
@@ -324,25 +336,6 @@ def delivery_answer(
     return states[selected[0].id] if len(selected) == 1 else state, values, evidence, samples
 
 
-def _evaluate_delivery(
-    family: Family,
-    selected: tuple[Measure, ...],
-    totals: Batch,
-    window: ReadWindow,
-    _hour: int | None,
-    _hour_range: tuple[int, int] | None,
-) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]:
-    return delivery_answer(
-        family,
-        selected,
-        totals.counts,
-        totals.histogram,
-        totals.departures,
-        window.included,
-        window.no_days_measured,
-    )
-
-
 SERVICE_DELIVERED = Family(
     id=SERVICE_DELIVERED_ID,
     label=Text("Service delivered", "Service effectué"),
@@ -350,7 +343,7 @@ SERVICE_DELIVERED = Family(
     since="2026-11-22",
     tables=(TRIP_DAYS,),
     query=service_delivered_rows,
-    evaluator=_evaluate_delivery,
+    evaluator=delivery_answer,
     minimum_sample=MIN_SERVICE_DELIVERED_TRIPS,
     coverage=(0.50, 0.80),
     ranking_floors={"line": {"eligible": 30}},

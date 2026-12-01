@@ -1,6 +1,7 @@
 import json
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
@@ -11,6 +12,13 @@ import pytest
 
 from transit_ops.core.models import ProviderManifest
 from transit_ops.ingestion.storage import LocalBronzeStorage
+from transit_ops.live.models import (
+    FeedStatus,
+    LiveSnapshot,
+    LiveStopUpdate,
+    LiveTripUpdate,
+    LiveVehiclePosition,
+)
 from transit_ops.live.playback import LivePublisher
 from transit_ops.live.silent_trips import (
     SILENT_TRIP_LIMIT,
@@ -52,13 +60,13 @@ def test_silent_trips_uses_trip_identity_and_start_and_end_grace():
         ],
         cancellations=[("cancelled", DAY), ("silent", DAY - timedelta(days=1))],
     )
-    assert {key: value for key, value in counts.items() if key != "silent_trips"} == {
-        "scheduled_now": 5,
-        "non_responding": 3,
-        "cancelled_now": 1,
-        "non_responding_by_route": [{"route_id": "1", "count": 3}],
-    }
-    assert Counter(row["route_id"] for row in counts["silent_trips"]) == {"1": 3}
+    assert (
+        counts.scheduled_now,
+        counts.non_responding,
+        counts.cancelled_now,
+        counts.non_responding_by_route,
+    ) == (5, 3, 1, ({"route_id": "1", "count": 3},))
+    assert Counter(row["route_id"] for row in counts.silent_trips) == {"1": 3}
 
 
 @pytest.mark.parametrize(
@@ -78,8 +86,8 @@ def test_uses_elapsed_service_clock(instant, day, trip):
     counts = count_silent_trips(
         now, ZONE, {day: (trip,)}, reports=[("other", day)], cancellations=[]
     )
-    assert counts["scheduled_now"] == counts["non_responding"] == 1
-    assert counts["silent_trips"][0]["departure"] == {
+    assert counts.scheduled_now == counts.non_responding == 1
+    assert counts.silent_trips[0]["departure"] == {
         "service_seconds": trip.first,
         "local_time": "01:00",
     }
@@ -91,7 +99,7 @@ def test_dated_reports_do_not_hide_another_service_days_trip():
     instances = LiveTripInstances({day: {"t": values[0]} for day, values in trips.items()}, ZONE)
     unhinted = position("t", now)
     assert instances.resolve(unhinted, now) == (None, True)
-    dated = {**unhinted, "start_date": "20261124", "start_time": "24:00:00"}
+    dated = replace(unhinted, start_date="20261124", start_time="24:00:00")
     reports, cancellations = TripReporting(0).observe(
         snapshot(now, unhinted, dated), now, instances
     )
@@ -102,34 +110,41 @@ def test_dated_reports_do_not_hide_another_service_days_trip():
         reports=reports,
         cancellations=cancellations,
     )
-    assert counts["scheduled_now"] == 2
-    assert counts["non_responding"] == 1
+    assert counts.scheduled_now == 2
+    assert counts.non_responding == 1
 
 
 NOON = datetime(2026, 11, 24, 17, 15, tzinfo=UTC)
 
 
 def position_feed(now):
-    return {
-        "family": "vehicle_positions",
-        "captured_at": now.isoformat(),
-        "source_at": now.isoformat(),
-        "fresh_for_seconds": 60,
-        "source_lag_seconds": 0,
-        "read_failed": False,
-    }
+    return FeedStatus(
+        family="vehicle_positions",
+        captured_at=now.isoformat(),
+        source_at=now.isoformat(),
+        fresh_for_seconds=60,
+        source_lag_seconds=0,
+        read_failed=False,
+    )
 
 
 def position(trip_id, observed=NOON):
-    return {"trip_id": trip_id, "start_date": None, "observed_at": observed.isoformat()}
+    return LiveVehiclePosition(
+        trip_id=trip_id,
+        start_date=None,
+        observed_at=observed.isoformat(),
+    )
 
 
-def snapshot(now, *vehicles):
-    return {
-        "feeds": {"positions": position_feed(now)},
-        "vehicle_positions": list(vehicles),
-        "trip_updates": [],
-    }
+def snapshot(now, *vehicles, city="demo", feeds=None, trip_updates=()):
+    return LiveSnapshot(
+        city=city,
+        stable_vehicle_ids=None,
+        feeds=feeds if feeds is not None else {"positions": position_feed(now)},
+        vehicle_positions=tuple(vehicles),
+        trip_updates=tuple(trip_updates),
+        alerts=None,
+    )
 
 
 def test_report_window_retains_omitted_trips_and_expires_them():
@@ -162,15 +177,18 @@ def test_midnight_reports_and_cancellations_resolve_to_the_running_service_day(h
     now = datetime(2026, 11, 25, 5, 30, tzinfo=UTC)
     trips = {DAY: (span("t", 87000, 90300), span("cancelled", 87000, 90300))}
     instances = LiveTripInstances({DAY: {trip.trip_id: trip for trip in trips[DAY]}}, ZONE)
-    rows = snapshot(now, {**position("t", now), "start_date": hint})
-    rows["trip_updates"] = [{"trip_id": "cancelled", "start_date": hint, "relationship": 3}]
+    rows = snapshot(
+        now,
+        replace(position("t", now), start_date=hint),
+        trip_updates=(LiveTripUpdate(trip_id="cancelled", start_date=hint, relationship=3),),
+    )
     reporting = TripReporting(0)
     reports, cancellations = reporting.observe(rows, now, instances)
     assert reports == {("t", DAY)}
     assert cancellations == {("cancelled", DAY)}
     assert reporting.last_positions == {("t", DAY): now}
     counts = count_silent_trips(now, ZONE, trips, reports=reports, cancellations=cancellations)
-    assert (counts["scheduled_now"], counts["non_responding"], counts["cancelled_now"]) == (1, 0, 1)
+    assert (counts.scheduled_now, counts.non_responding, counts.cancelled_now) == (1, 0, 1)
 
 
 def test_silent_rows_keep_last_same_day_position_after_reporting_window():
@@ -193,7 +211,7 @@ def test_silent_rows_keep_last_same_day_position_after_reporting_window():
         cancellations=cancellations,
         history={**reporting.last_positions, ("never-seen", DAY - timedelta(days=1)): NOON},
     )
-    assert measured["silent_trips"] == [
+    assert list(measured.silent_trips) == [
         {
             "trip_id": "never-seen",
             "route_id": "B",
@@ -211,7 +229,7 @@ def test_silent_rows_keep_last_same_day_position_after_reporting_window():
             "silent_for_seconds": 360,
         },
     ]
-    assert measured["non_responding_by_route"] == [
+    assert list(measured.non_responding_by_route) == [
         {"route_id": "A", "count": 1},
         {"route_id": "B", "count": 1},
     ]
@@ -220,11 +238,11 @@ def test_silent_rows_keep_last_same_day_position_after_reporting_window():
 def test_silent_list_caps_only_the_detail_rows():
     trips = tuple(span(f"{i:03}", line="B") for i in range(SILENT_TRIP_LIMIT + 1))
     measured = count_silent_trips(NOON, ZONE, {DAY: trips}, reports=[], cancellations=[])
-    assert measured["non_responding"] == SILENT_TRIP_LIMIT + 1
-    assert measured["non_responding_by_route"] == [
+    assert measured.non_responding == SILENT_TRIP_LIMIT + 1
+    assert list(measured.non_responding_by_route) == [
         {"route_id": "B", "count": SILENT_TRIP_LIMIT + 1}
     ]
-    assert [row["trip_id"] for row in measured["silent_trips"]] == [
+    assert [row["trip_id"] for row in measured.silent_trips] == [
         f"{i:03}" for i in range(SILENT_TRIP_LIMIT)
     ]
 
@@ -320,47 +338,47 @@ def test_published_city_answer_requires_a_schedule_and_trip_ids(
     raw = LocalBronzeStorage("local", tmp_path)
     if edition:
         archive_size = install_edition(tmp_path, city, pinned=not identified)
-    reporting_vehicle = {
-        **position("reporting" if identified else None),
-        "route_id": "A",
-        "stop_id": "end",
-        "stop_sequence": 10,
-    }
-    observed = snapshot(NOON, reporting_vehicle)
-    observed["feeds"]["trips"] = {**position_feed(NOON), "family": "trip_updates"}
-    observed["trip_updates"] = [
-        {"trip_id": "cancelled", "start_date": "20261124", "relationship": 3},
-        {
-            "trip_id": "reporting",
-            "start_date": "20261124",
-            "route_id": "A",
-            "direction_id": None,
-            "start_time": None,
-            "relationship": 0,
-            "delay": None,
-            "stops": [
-                {
-                    "sequence": 10,
-                    "stop_id": "end",
-                    "arrival": int(datetime(2026, 11, 24, 18, 5, 1, tzinfo=UTC).timestamp()),
-                    "departure": None,
-                    "arrival_delay": None,
-                    "departure_delay": None,
-                    "relationship": 0,
-                }
-            ],
+    reporting_vehicle = replace(
+        position("reporting" if identified else None),
+        route_id="A",
+        stop_id="end",
+        stop_sequence=10,
+    )
+    observed = snapshot(
+        NOON,
+        reporting_vehicle,
+        city=city,
+        feeds={
+            "positions": position_feed(NOON),
+            "trips": replace(position_feed(NOON), family="trip_updates"),
         },
-    ]
-    observed["city"] = city
-    publisher = LivePublisher(manifest, raw)
+        trip_updates=(
+            LiveTripUpdate(trip_id="cancelled", start_date="20261124", relationship=3),
+            LiveTripUpdate(
+                trip_id="reporting",
+                start_date="20261124",
+                route_id="A",
+                direction_id=None,
+                start_time=None,
+                relationship=0,
+                delay=None,
+                stops=(
+                    LiveStopUpdate(
+                        sequence=10,
+                        stop_id="end",
+                        arrival=int(datetime(2026, 11, 24, 18, 5, 1, tzinfo=UTC).timestamp()),
+                        departure=None,
+                        arrival_delay=None,
+                        departure_delay=None,
+                        relationship=0,
+                    ),
+                ),
+            ),
+        ),
+    )
+    publisher = LivePublisher(manifest, raw, clock=lambda: NOON)
     monkeypatch.setattr(publisher, "poll", lambda _: observed)
 
-    class FrozenClock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return NOON.astimezone(tz)
-
-    monkeypatch.setattr("transit_ops.live.playback.datetime", FrozenClock)
     dest = LocalBronzeStorage("local", tmp_path / "dest")
     publisher.run(dest, "", once=True)
     published = json.loads(dest.read_bytes(f"live/v2/{city}.json"))
@@ -417,9 +435,13 @@ def test_published_city_answer_requires_a_schedule_and_trip_ids(
             workspace = tmp_path / "schedule"
             workspace.mkdir()
             schedule = LiveTripSchedule(manifest, raw, "", executor, workspace)
-            assert all(
-                value is None for value in schedule.at(NOON + timedelta(days=7), wait=True).values()
-            )
+            try:
+                assert all(
+                    value is None
+                    for value in schedule.at(NOON + timedelta(days=7), wait=True).values()
+                )
+            finally:
+                schedule.close()
     else:
         assert all(value is None for value in counts.values())
         assert published["silent_trips"] is None

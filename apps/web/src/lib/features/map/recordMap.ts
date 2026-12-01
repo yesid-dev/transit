@@ -333,9 +333,11 @@ export function recordLayerMarks(
 		return marks;
 	}
 	for (const [index, readingState] of answer.state.entries()) {
+		const stop = byStop.get(answer.stop[index]!);
+		if (!stop) continue;
 		const line = answer.line[index]!;
 		const direction = answer.direction[index]!;
-		const reading = {
+		marks.push({
 			line,
 			direction,
 			value: answer.value[index]!,
@@ -344,42 +346,10 @@ export function recordLayerMarks(
 			readingState,
 			lowCoverage: answer.low_coverage[index]!,
 			minimumSample: answer.minimum_sample,
-		};
-		if (answer.measure === 'excess_wait_time') {
-			const stop = byStop.get(answer.stop[index]!);
-			if (!stop) continue;
-			marks.push({
-				...reading,
-				id: JSON.stringify([line, direction, stop.id]),
-				name: stop.name,
-				stop: stop.id,
-				geometry: { type: 'Point', coordinates: location(stop) },
-			});
-			continue;
-		}
-		const from = byStop.get(answer.from_stop[index]!);
-		const to = byStop.get(answer.to_stop[index]!);
-		if (!from || !to || from.id === to.id) continue;
-		const section =
-			shapes?.line === line ? shapeBySection.get(pairId(direction, from.id, to.id)) : undefined;
-		const coordinates =
-			corridorPath(paths, from.id, to.id, [line], direction == null ? '' : String(direction)) ??
-			shapeSection(section, location(from), location(to));
-		marks.push({
-			...reading,
-			id: JSON.stringify([line, direction, from.id, to.id]),
-			name: `${from.name} → ${to.name}`,
-			fromName: from.name,
-			fromStop: from.id,
-			toName: to.name,
-			toStop: to.id,
-			reference: answer.clear_run_seconds[index]!,
-			median: answer.median_run_seconds[index]!,
-			...(!coordinates ? { approximate: true } : {}),
-			geometry: {
-				type: 'LineString',
-				coordinates: coordinates ?? [location(from), location(to)],
-			},
+			id: JSON.stringify([line, direction, stop.id]),
+			name: stop.name,
+			stop: stop.id,
+			geometry: { type: 'Point', coordinates: location(stop) },
 		});
 	}
 	return marks;

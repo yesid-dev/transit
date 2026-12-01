@@ -1,8 +1,7 @@
 <script module lang="ts">
-	import { FOOTER_INFO_NAV } from '#lib/content/nav.ts';
-
+	import { isDataIndependentRoute as routeIsDataIndependent } from '#lib/site/routes.ts';
 	export function isDataIndependentRoute(pathname: string): boolean {
-		return pathname === '/download' || FOOTER_INFO_NAV.some((item) => item.href === pathname);
+		return routeIsDataIndependent(pathname);
 	}
 </script>
 
@@ -13,12 +12,15 @@
 	import { publishedNetwork } from '#lib/site/providerDisplay.ts';
 	import { agencyName } from '#lib/site/presenter.ts';
 	import { providerSourceAttribution } from '#lib/i18n/providerAttribution.ts';
-	import { setContext } from 'svelte';
-	import { mapLayerFor } from '#lib/site/mapFrame.ts';
+	import { setContext, type Snippet } from 'svelte';
+	import { mapLayerFor } from '#lib/site/frameState.ts';
+	import { isLegalRoute } from '#lib/site/routes.ts';
 	import {
+		footerTopContext,
 		mapRecordSourceDateContext,
 		mapSourceCreditContext,
-	} from '#lib/site/mapRecordSourceDate.ts';
+		type RegisterFooterTop,
+	} from '#lib/components/shell/shellContext.ts';
 	import { liveSourceDate } from '#lib/live/sourceDate.ts';
 	import { createLineDirectory } from '#lib/site/lineDirectory.ts';
 	import { setLineDirectory } from '#lib/site/transitDisplayContext.ts';
@@ -71,27 +73,26 @@
 	import { dataPulse } from '#lib/stores/index.ts';
 	import { registerServiceWorker } from '#lib/pwa/register.ts';
 	import { decideFreshnessReload } from '#lib/pwa/appVersion.ts';
-	import { startVitals } from '@yesid/analytics/vitals';
+	import { startVitals } from '#lib/site/vitals.ts';
 
 	import * as env from '$app/env/public';
 
 	import { viewTransition } from '@yesid/motion/utils/viewTransition';
-	import { AppShell } from '#lib/components/shell/index.ts';
+	import AppShell from '#lib/components/shell/AppShell.svelte';
 	import BrandCluster from '#lib/components/brand/BrandCluster.svelte';
 	import { footerCopy } from '#lib/components/layout/footer.copy.ts';
 	import { EdgeState } from '@yesid/ui/dashboard';
 	import { Separator } from '@yesid/ui/separator';
 	import { SiteFooter, SiteRoot } from '@yesid/ui/layout';
-	import { ConstructionGround } from '@yesid/ui/brand';
 	import { desktop } from '@yesid/ui/state';
 	import {
+		FOOTER_INFO_NAV,
 		NAV_GROUPS,
 		visibleNav,
 		YESID_HOUSE_LINK,
 		SEARCH_LABEL,
 		mainLandmarkLabel,
 	} from '#lib/content/nav.ts';
-	import { legalCopy } from '#lib/features/legal/legal.copy.ts';
 	import { searchQueryState } from '#lib/search/transitSearch.ts';
 	import type { LayoutData } from './$types';
 
@@ -132,11 +133,17 @@
 
 	const v1 = $derived(data.v1);
 	setV1Context(() => v1 ?? undefined);
-	// The Roadmap sits with the legal pages in the footer but is a product page: it keeps the
-	// agency's source credit.
-	const legalRoute = $derived(
-		seoPath !== '/roadmap' && FOOTER_INFO_NAV.some((item) => item.href === seoPath),
-	);
+	let footerTopEntries = $state.raw<{ content: Snippet }[]>([]);
+	const registerFooterTop: RegisterFooterTop = (content) => {
+		const entry = { content };
+		footerTopEntries = [...footerTopEntries, entry];
+		return () => {
+			footerTopEntries = footerTopEntries.filter((item) => item !== entry);
+		};
+	};
+	setContext(footerTopContext, registerFooterTop);
+	const activeFooterTop = $derived(footerTopEntries.at(-1)?.content);
+	const legalRoute = $derived(isLegalRoute(seoPath));
 	const recordMap = $derived(
 		isFullBleed && mapLayerFor(currentMirrorUrl().searchParams) !== 'live',
 	);
@@ -168,7 +175,7 @@
 	);
 	const footerAttribution = $derived(
 		legalRoute
-			? legalCopy[locale].footerAttribution
+			? footerWords.legalAttribution
 			: providerSourceAttribution(
 					data.provider,
 					locale,
@@ -536,11 +543,8 @@
 					{/if}
 				</footer>
 			{:else}
-				{#if seoPath === '/'}
-					{#key page.url.pathname}
-						<!-- The ground reserves its full height on top of the footer so scrolling never shifts it. -->
-						<ConstructionGround layout="spread" floodlight />
-					{/key}
+				{#if activeFooterTop}
+					{@render activeFooterTop()}
 				{/if}
 				{#snippet legalStatus()}
 					<p class="m-0 text-center sm:text-left" data-slot="legal-footer-status">

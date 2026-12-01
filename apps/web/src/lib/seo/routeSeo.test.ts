@@ -186,7 +186,7 @@ describe('isEphemeralPath', () => {
 	});
 });
 
-describe('resolveRouteSeo — neutral copy fallback', () => {
+describe('resolveRouteSeo: neutral copy fallback', () => {
 	it('uses neutral, agency-free copy when identity is absent or partial', () => {
 		const partials = [
 			undefined,
@@ -285,7 +285,7 @@ describe('rider page titles', () => {
 		async (locale) => {
 			const { linePageTitle, stopPageTitle } = await import('./riderPageTitle');
 			const { createLineDirectory } = await import('../site/lineDirectory');
-			const { routeNameFallback } = await import('../site/nameFallback');
+			const { routeNameFallback } = await import('../site/absence');
 			const directory = createLineDirectory(
 				[
 					{ id: '49', short: '49', long: 'Maurice-Duplessis' },

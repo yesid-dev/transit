@@ -3,12 +3,13 @@
 import hashlib
 import json
 import re
+from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from heapq import merge
-from itertools import batched
+from itertools import chain
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -27,7 +28,6 @@ from transit_ops.ingestion.storage import (
     BronzeStorage,
     ByteStream,
     LocalBronzeStorage,
-    S3BronzeStorage,
 )
 from transit_ops.providers.declaration import validate_provider_id
 from transit_ops.providers.registry import load_provider_manifest
@@ -60,12 +60,7 @@ def clean_from_inputs(
     captures: Iterable[DayCapture | FeedPoll],
 ) -> CleanDay:
     feeds = realtime_feeds(declaration)
-    gaps = declaration.realtime.lines_without_live_data
-    route_types = {kind for gap in gaps for kind in gap.route_types}
-    routes = {route for gap in gaps for route in gap.route_ids}
-    routes.update(
-        route for route, kind in schedules[day].route_types.items() if kind in route_types
-    )
+    routes = declaration.realtime.excluded_route_ids(schedules[day].route_types)
     sources = alert_sources(declaration)
     versions: dict[tuple[str, str, SourceFormat], AlertVersion] = {}
     seen: dict[tuple[str, bytes], FeedPoll] = {}
@@ -162,6 +157,10 @@ def load_contexts(
     day: date,
     editions: Mapping[date, tuple[Edition, ...]],
     read: Callable[[str], bytes],
+    *,
+    cache: dict[Edition, ArchiveScheduleContext | None] | None = None,
+    ignored_cache: dict[Edition, dict[str, str]] | None = None,
+    archive_cache: dict[str, bytes] | None = None,
 ) -> tuple[dict[date, ArchiveScheduleContext], list[dict[str, str]]]:
     """Use the latest valid original for each day and keep evidence of rejected originals."""
     provider = manifest.provider
@@ -171,21 +170,36 @@ def load_contexts(
         for edition in editions[effective]
     ]
     days = [day + timedelta(days=offset) for offset in (0, -1, 1)]
-    contexts: dict[Edition, ArchiveScheduleContext | None] = {}
-    selected = {}
-    ignored = []
+    contexts: dict[Edition, ArchiveScheduleContext | None] = cache if cache is not None else {}
+    ignored_by_edition: dict[Edition, dict[str, str]] = (
+        ignored_cache if ignored_cache is not None else {}
+    )
+    scoped: dict[Edition, ArchiveScheduleContext] = {}
+    selected: dict[date, ArchiveScheduleContext] = {}
+    ignored: list[dict[str, str]] = []
+    seen_ignored: set[Edition] = set()
     for candidate_day in days:
         for ident, (effective, edition) in enumerate(candidates, 1):
             if effective > candidate_day:
                 continue
             if edition not in contexts:
-                payload = read(edition.key)
+                payload = (
+                    archive_cache.get(edition.sha256)
+                    if archive_cache is not None and len(edition.sha256) == 64
+                    else None
+                )
+                if payload is None:
+                    payload = read(edition.key)
                 checksum = hashlib.sha256(payload).hexdigest()
                 # A Bronze key pins a 12-digit prefix. An archive copy pins the full digest.
                 if not checksum.startswith(edition.sha256):
                     raise InvalidScheduleEdition(ident, "checksum_mismatch")
+                if archive_cache is not None:
+                    if checksum not in archive_cache and len(archive_cache) >= 2:
+                        archive_cache.clear()
+                    archive_cache[checksum] = payload
                 try:
-                    contexts[edition] = ArchiveScheduleContext(
+                    parsed = ArchiveScheduleContext(
                         provider_id=provider.provider_id,
                         dataset_version_id=ident,
                         edition_sha256=checksum,
@@ -193,14 +207,32 @@ def load_contexts(
                         service_dates=days,
                         timezone=ZoneInfo(provider.timezone),
                     )
+                    if cache is not None:
+                        loaded = [key for key, value in contexts.items() if value is not None]
+                        if len(loaded) >= 2:
+                            del contexts[loaded[0]]
+                    contexts[edition] = parsed
+                    scoped[edition] = parsed
                 except (InvalidScheduleEdition, ScheduleMembersUnknown):
                     if edition.original_key is None:
                         raise
                     contexts[edition] = None
-                    ignored.append({"object_key": edition.original_key, "sha256": checksum})
-            if (context := contexts[edition]) is not None:
-                selected[candidate_day] = context
-                break
+                    ignored_by_edition[edition] = {
+                        "object_key": edition.original_key,
+                        "sha256": checksum,
+                    }
+            cached = contexts[edition]
+            if cached is None:
+                if edition not in seen_ignored and (record := ignored_by_edition.get(edition)):
+                    seen_ignored.add(edition)
+                    ignored.append(record)
+                continue
+            context = scoped.get(edition)
+            if context is None:
+                context = cached.for_dates(days)
+                scoped[edition] = context
+            selected[candidate_day] = context
+            break
         if candidate_day == day and day not in selected:
             break
     return selected, ignored
@@ -270,13 +302,26 @@ def read_loose_captures(
             file.family, file.endpoint, file.captured, file.key.rsplit("/", 1)[-1], payload
         )
 
-    if isinstance(storage, S3BronzeStorage):
-        # Keep GETs in flight without retaining a full day of payloads in memory.
-        with ThreadPoolExecutor(max_workers=10) as pool:
-            for batch in batched(files, 20):
-                yield from pool.map(read, batch)
-    else:
+    if not storage.supports_concurrent_reads:
         yield from map(read, files)
+        return
+    items = iter(files)
+    first = next(items, None)
+    if first is None:
+        return
+    second = next(items, None)
+    if second is None:
+        yield read(first)
+        return
+    # Keep a bounded sliding window in flight without retaining a full day of payloads in memory.
+    window: deque[Future[DayCapture]] = deque()
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        for item in chain((first, second), items):
+            window.append(pool.submit(read, item))
+            if len(window) >= 20:
+                yield window.popleft().result()
+        while window:
+            yield window.popleft().result()
 
 
 def archived_captures(

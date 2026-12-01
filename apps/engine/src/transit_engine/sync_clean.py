@@ -7,14 +7,16 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from hashlib import file_digest
 from pathlib import Path
 from typing import BinaryIO
 
-from transit_engine.clean_manifest import file_identities
-from transit_engine.store import CITY, Store, env_int
-from transit_engine.stretches import STRETCH_VERSION, receipt_tables
+from transit_engine.capture import provider_directory
+from transit_engine.clean_manifest import STRETCH_VERSION, file_identities
+from transit_engine.store import CITY, DEFAULT_CLEANING_VERSION, Store, env_int
+from transit_engine.stretches import receipt_tables
 
 REMOTE = "clean:transit-clean"
 DATE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
@@ -57,33 +59,39 @@ class R2:
             raise RuntimeError(f"R2 {args[0]} failed (rclone exit {result.returncode})")
         return result.stdout or b""
 
-    def inventory(self, version: int) -> dict[str, int]:
-        includes = ["--include", f"/*/*/v{version}/**"]
-        for prefix in SCHEDULE_FILE_PREFIXES:
-            includes.extend(("--include", f"/{prefix}/**"))
+    def listing(self, prefix: str, *extra: str) -> dict[str, int]:
+        cleaned = prefix.strip("/")
+        target = f"{REMOTE}/{cleaned}" if cleaned else REMOTE
         result = self.run(
             "lsjson",
-            REMOTE,
+            target,
             "--recursive",
             "--files-only",
             "--no-modtime",
             "--no-mimetype",
-            *includes,
+            *extra,
         )
-        return {entry["Path"]: entry["Size"] for entry in json.loads(result)}
+        head = f"{cleaned}/" if cleaned else ""
+        return {f"{head}{entry['Path']}": entry["Size"] for entry in json.loads(result)}
 
-    def listing(self, include: str) -> dict[str, int]:
-        result = self.run(
-            "lsjson",
-            REMOTE,
-            "--recursive",
-            "--files-only",
-            "--no-modtime",
-            "--no-mimetype",
-            "--include",
-            include,
+    def inventory(self, version: int, cities: Sequence[str] | None = None) -> dict[str, int]:
+        targets = (
+            tuple(cities)
+            if cities is not None
+            else tuple(
+                sorted(
+                    path.stem
+                    for path in provider_directory().glob("*.yaml")
+                    if CITY.fullmatch(path.stem)
+                )
+            )
         )
-        return {entry["Path"]: entry["Size"] for entry in json.loads(result)}
+        items: dict[str, int] = {}
+        for city in targets:
+            items.update(self.listing(city, "--include", f"/*/v{version}/**"))
+        for prefix in SCHEDULE_FILE_PREFIXES:
+            items.update(self.listing(prefix))
+        return items
 
     def download(self, key: str, stream: BinaryIO) -> None:
         self.run("cat", f"{REMOTE}/{key}", "--bwlimit", "24M", output=stream)
@@ -229,7 +237,7 @@ def sync_stretches(
     check: bool = False,
 ) -> None:
     """Copy the latest stretch timing days, and drop older local copies R2 still holds."""
-    inventory = remote.listing(f"/{STRETCH_PREFIX}/**")
+    inventory = remote.listing(STRETCH_PREFIX)
     pattern = re.compile(rf"{STRETCH_PREFIX}/({CITY.pattern})/({DATE})/manifest\.json")
     oldest = today - timedelta(days=keep_days - 1)
     published = {
@@ -316,7 +324,8 @@ def main() -> None:
     try:
         remote, root = R2(), Path(os.environ["ENGINE_CLEAN_ROOT"])
         reserve = env_int("ENGINE_DISK_RESERVE_MIB", 32768) * MIB
-        sync(remote, root, env_int("ENGINE_CLEANING_VERSION", 10), reserve, check=args.check)
+        version = env_int("ENGINE_CLEANING_VERSION", DEFAULT_CLEANING_VERSION)
+        sync(remote, root, version, reserve, check=args.check)
         sync_stretches(remote, root, reserve, datetime.now(UTC).date(), check=args.check)
     except (OSError, RuntimeError, ValueError, KeyError) as error:
         raise SystemExit(str(error)) from None

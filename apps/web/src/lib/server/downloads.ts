@@ -53,7 +53,7 @@ export function getDownloadListing(city: string, date: string | null, visitorIp?
 	);
 }
 
-// The proxy lists one date per request and admits 30 questions per visitor per minute.
+// The proxy lists one date per request and admits 100 questions per visitor per minute.
 // Page long periods so a single visit cannot exhaust the allowance.
 export function downloadWindow(period: DateWindow, requested: string | null) {
 	const daysPerPage = 7;

@@ -18,9 +18,9 @@
 	import {
 		agencyName,
 		countedUnit,
-		citeDates,
 		dateRange,
 		methodEvidence,
+		recordCitation,
 		recordPercent,
 		recordStamp,
 		rowSentence,
@@ -47,6 +47,7 @@
 	import RecordUnavailable from '../record/RecordUnavailable.svelte';
 	import ListingScreen from '../listing/ListingScreen.svelte';
 	import { finderCells, finderCsv, finderRecordUrl, finderShare } from '../record/finderText.ts';
+	import { createSettledAwait } from '../record/settledRecord.svelte.ts';
 	import { recordStateFor } from '../record/recordStates.ts';
 	import { countedRecordDays, recordConnection, tally, timingBasis } from '../record/recordText.ts';
 	import { indexCopy, stopErrorLink } from './stops.copy.ts';
@@ -126,27 +127,10 @@
 		? { lines: '8rem', onTime: '7rem', events: '10rem' }
 		: undefined;
 	// A reading that came drawn on the server is shown at once; a streamed one when it arrives.
-	let streamedResult = $state.raw<{ seed: unknown; answer: StopListingResult } | null>(null);
-	const initialResult = $derived.by(() => {
-		const reading = initialRecord?.punctuality;
-		if (reading === undefined) return null;
-		if (isSettled(reading)) return reading;
-		return streamedResult?.seed === reading ? streamedResult.answer : null;
-	});
+	const initialResult = createSettledAwait(() => initialRecord?.punctuality);
 	const result = $derived<StopListingResult | null>(
-		loadedSearch ? (loadedSearch.finderRecord?.punctuality ?? null) : initialResult,
+		loadedSearch ? (loadedSearch.finderRecord?.punctuality ?? null) : initialResult(),
 	);
-	$effect(() => {
-		const reading = initialRecord?.punctuality;
-		if (reading === undefined || isSettled(reading)) return;
-		let active = true;
-		void reading.then((answer) => {
-			if (active) streamedResult = { seed: reading, answer };
-		});
-		return () => {
-			active = false;
-		};
-	});
 	const cells = $derived(finderCells(result, 'stop'));
 	const answer = $derived(result?.kind === 'answer' ? result.answer : undefined);
 	const evidence = $derived(result?.kind === 'answer' ? result.answer.evidence : undefined);
@@ -175,15 +159,10 @@
 		enhanced = true;
 	});
 	let pendingQuery = $state<string | null>(null);
+	let searchTyping = $state(false);
 	let searchFailed = $state(false);
-	let searchTimer: ReturnType<typeof setTimeout> | undefined;
 	let searchRequest: AbortController | undefined;
-	$effect(() => {
-		if (pendingQuery === null && !searchFailed && untrack(() => query.trim()) !== view.query)
-			query = view.query;
-	});
 	function cancelSearch() {
-		clearTimeout(searchTimer);
 		searchRequest?.abort();
 		searchRequest = undefined;
 	}
@@ -235,14 +214,6 @@
 			}
 		}
 	}
-	function queueSearch(value: string) {
-		query = value;
-		if (nearOrigin) nearShown = stopPageSize;
-		cancelSearch();
-		searchFailed = false;
-		pendingQuery = value;
-		searchTimer = setTimeout(() => void search(value), 250);
-	}
 
 	const lineOptions = $derived<ComboboxOption[]>(
 		(listing?.lines ?? [])
@@ -261,7 +232,7 @@
 	type NearState = 'idle' | 'asking' | 'active' | 'denied' | 'timeout' | 'unavailable' | 'insecure';
 	let nearState = $state<NearState>('idle');
 	let nearOrigin = $state.raw<LatLon | null>(null);
-	const updatingSearch = $derived(!nearOrigin && pendingQuery !== null);
+	const updatingSearch = $derived(!nearOrigin && (pendingQuery !== null || searchTyping));
 	let nearStops = $state.raw<readonly NearbyStop[]>([]);
 	let nearShown = $state(stopPageSize);
 	let nearRequest = 0;
@@ -552,9 +523,13 @@
 		{#snippet citation()}
 			<CiteBlock
 				{locale}
-				text={`Transit. ${tableTitle}. ${citeDates(record.period, locale)}.${
-					evidence ? ` ${methodEvidence(evidence, locale)}` : ''
-				} ${href}`}
+				text={recordCitation({
+					subject: tableTitle,
+					period: record.period,
+					details: [evidence ? methodEvidence(evidence, locale) : ''],
+					href,
+					locale,
+				})}
 			/>
 		{/snippet}
 		<RecordActionGroup
@@ -664,7 +639,7 @@
 					'La recherche d’arrêts est temporairement indisponible.',
 				)}
 			</p>
-			<Button variant="outline" onclick={() => queueSearch(query)}>{t('Retry', 'Réessayer')}</Button
+			<Button variant="outline" onclick={() => void search(query)}>{t('Retry', 'Réessayer')}</Button
 			>
 		{:else if !listing}<p role="status">
 				{t(
@@ -812,16 +787,23 @@
 	search={{
 		url: location,
 		exclude: ['shown', 'stop', 'sort'],
-		value: query,
+		appliedValue: view.query,
+		holdSync: searchFailed || pendingQuery !== null,
 		label: t('Name, code or line', 'Nom, code ou ligne'),
 		placeholder: t('Laurier, 52847 or 51', 'Laurier, 52847 ou 51'),
 		id: searchId,
 		testId: 'stops-filter-input',
-		onInput: queueSearch,
-		onSubmit: () => {
-			if (!nearOrigin) void search(query, view.route, false);
+		onDraft: () => {
+			if (nearOrigin) nearShown = stopPageSize;
+			cancelSearch();
+			searchFailed = false;
+		},
+		onApply: (value, replace) => {
+			if (!nearOrigin || replace) return search(value, view.route, replace);
 		},
 	}}
+	bind:searchValue={query}
+	bind:searchPending={searchTyping}
 	searchActions={nearbyActions}
 	{summary}
 	resultCountText={listing && !updatingSearch && !searchFailed
@@ -850,7 +832,7 @@
 			min-block-size: calc(26rem - var(--listing-heading-reserve));
 		}
 
-		:global(.stop-listing-await [data-slot='answer-evidence']) {
+		:global(.stop-listing-await [data-slot='report-answer-evidence']) {
 			--stop-evidence-lines: 3;
 		}
 	}
@@ -860,11 +842,11 @@
 			min-block-size: 2.75rem;
 		}
 
-		:global(.stop-listing-await [data-slot='answer-context']) {
+		:global(.stop-listing-await [data-slot='report-answer-context']) {
 			align-items: start;
 		}
 
-		:global(.stop-listing-await [data-slot='answer-evidence']) {
+		:global(.stop-listing-await [data-slot='report-answer-evidence']) {
 			flex-basis: 100%;
 			min-block-size: calc(var(--stop-evidence-lines, 2) * 1lh);
 		}
@@ -875,7 +857,7 @@
 			min-block-size: calc(14rem - var(--listing-heading-reserve));
 		}
 
-		:global(.stop-listing-await [data-slot='answer-context']) {
+		:global(.stop-listing-await [data-slot='report-answer-context']) {
 			align-items: start;
 		}
 	}

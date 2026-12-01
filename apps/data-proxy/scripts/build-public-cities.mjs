@@ -6,14 +6,10 @@ export function buildPublicAssets(declarations, defaultCity) {
   const retiredBasemaps = {};
 
   for (const [id, declaration] of declarations) {
-    const manifest = declaration.provider;
-    const active = manifest
-      ? manifest.is_active === true && declaration.public?.enabled === true
-      : declaration.stage === "public";
-    if (!active) continue;
+    if (declaration.stage !== "public") continue;
 
     cities.push(id);
-    const legacy = manifest ? declaration.public?.basemap_url : declaration.map?.basemap_url;
+    const legacy = declaration.map?.basemap_url;
     const target = publicBasemapUrl(id, legacy);
     if (target) retiredBasemaps[legacy.slice("/data".length)] = target;
   }

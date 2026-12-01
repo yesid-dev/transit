@@ -8,7 +8,7 @@
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { Badge } from '@yesid/ui/badge';
 	import { Card } from '@yesid/ui/card';
-	import { SearchInput } from '@yesid/ui/input';
+	import { SearchInput } from '@yesid/ui/brand';
 	import { Separator } from '@yesid/ui/separator';
 	import { theme } from '@yesid/ui/state';
 	import type { Locale } from '#lib/i18n/index.ts';
@@ -21,7 +21,10 @@
 	import { isReadingsLayer, isStretchLayer } from '#lib/site/mapFrame.ts';
 	import { lineIsScheduleOnly } from '#lib/site/providerCapabilities.ts';
 	import { getRoute } from '#lib/providers/repositories/static.ts';
-	import { getMapRoutes } from '#lib/providers/repositories/scheduleShapes.ts';
+	import {
+		getScheduleShapes,
+		withScheduleShapes,
+	} from '#lib/providers/repositories/scheduleShapes.ts';
 	import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
 	import type { RouteFile, StopIndexEntry } from '#lib/schemas/index.ts';
 	import type { RouteIndexEntry } from '#lib/schemas/routes_index.ts';
@@ -41,8 +44,8 @@
 		setRecordMeasuredLinesHidden,
 		type RecordHoverHit,
 	} from './recordMapLayers';
-	import { attachCorridorMesh } from './corridorMeshLayer';
-	import { attachPointColumnMesh } from './pointColumnLayer';
+	import { attachCorridorMesh, updateCorridorMeshColours } from './corridorMeshLayer';
+	import { attachPointColumnMesh, updatePointColumnPaint } from './pointColumnLayer';
 	import { corridorProfiles, pointColumns, speedExtrusionHeight } from './recordExtrusions';
 	import type { MapHoverPoint, RecordHoverPeek } from './mapHoverPeek';
 	import {
@@ -103,7 +106,11 @@
 		nearMeClearLabel?: string;
 		nearMeNoResultsLabel?: string;
 		onClearNearby?: () => void;
-		children: Snippet<[Snippet<[Snippet | undefined]> | undefined, string | null]>;
+		onpanel?: (
+			content: Snippet<[Snippet | undefined]> | undefined,
+			headline: string | null,
+		) => void;
+		children?: Snippet<[Snippet<[Snippet | undefined]> | undefined, string | null]>;
 	}
 	let {
 		map,
@@ -141,6 +148,7 @@
 		nearMeClearLabel,
 		nearMeNoResultsLabel,
 		onClearNearby,
+		onpanel,
 		children,
 	}: Props = $props();
 	const { provider } = getV1Context();
@@ -256,6 +264,26 @@
 		if (scroller) scroller.scrollTop = 0;
 	}
 
+	function coordinateBounds(
+		coords: readonly (readonly [number, number])[],
+	): [[number, number], [number, number]] {
+		let minLon = Infinity;
+		let maxLon = -Infinity;
+		let minLat = Infinity;
+		let maxLat = -Infinity;
+		for (let i = 0; i < coords.length; i++) {
+			const [lon, lat] = coords[i]!;
+			if (lon < minLon) minLon = lon;
+			if (lon > maxLon) maxLon = lon;
+			if (lat < minLat) minLat = lat;
+			if (lat > maxLat) maxLat = lat;
+		}
+		return [
+			[minLon, minLat],
+			[maxLon, maxLat],
+		];
+	}
+
 	function focusMarkOnMap(mark: (typeof marks)[number]) {
 		const instance = map;
 		if (!instance) return;
@@ -265,21 +293,13 @@
 		}
 		const coords = mark.geometry.coordinates;
 		if (!coords.length) return;
-		const lon = coords.map(([x]) => x);
-		const lat = coords.map(([, y]) => y);
-		const minLon = Math.min(...lon);
-		const maxLon = Math.max(...lon);
-		const minLat = Math.min(...lat);
-		const maxLat = Math.max(...lat);
-		if (minLon === maxLon && minLat === maxLat) {
-			focusCoordinate(instance, [minLon, minLat], 15);
+		const bounds = coordinateBounds(coords);
+		if (bounds[0][0] === bounds[1][0] && bounds[0][1] === bounds[1][1]) {
+			focusCoordinate(instance, bounds[0], 15);
 			return;
 		}
 		instance.fitBounds(
-			[
-				[minLon, minLat],
-				[maxLon, maxLat],
-			],
+			bounds,
 			{
 				padding: measureMapFocusInset(instance).fitPadding,
 				maxZoom: 15,
@@ -342,14 +362,10 @@
 		const controller = new AbortController();
 		const context = { providerId: city, signal: controller.signal, cache: scheduleCache };
 		const edition = getRoute(id, context).catch(() => null);
-		const shaped = getMapRoutes([id], context).then(
-			([route]) => route,
-			() => null,
-		);
-		void shaped.then(async (mapRoute) => {
-			const route = mapRoute ?? (await edition);
+		const shapes = getScheduleShapes([id], context).catch(() => [null]);
+		void Promise.all([edition, shapes]).then(([baseRoute, maps]) => {
 			if (controller.signal.aborted) return;
-			routeResult = { id, route };
+			routeResult = { id, route: baseRoute ? withScheduleShapes(baseRoute, maps) : null };
 		});
 		return () => controller.abort();
 	});
@@ -359,7 +375,6 @@
 		if (
 			answer.measure === 'stretch_time_lost' ||
 			answer.measure === 'stretch_clear_run_speed' ||
-			answer.measure === 'clear_run_time_lost' ||
 			answer.measure === 'excess_wait_time'
 		) {
 			return recordLayerMarks(
@@ -498,10 +513,11 @@
 	});
 	const nearbyRecordValues = $derived.by(() => {
 		const values: Record<string, string> = {};
-		if (layer === 'live') return values;
+		if (layer === 'live' || !nearOrigin || !nearbyStops.length) return values;
+		const wanted = new Set(nearbyStops.map((stop) => stop.id));
 		if (stopLayer) {
 			for (const mark of marks) {
-				if (mark.stop && mark.state === 3 && mark.value != null) {
+				if (mark.stop && wanted.has(mark.stop) && mark.state === 3 && mark.value != null) {
 					const formatted = presentation.valueText(mark.value);
 					if (formatted) values[mark.stop] = formatted;
 				}
@@ -510,7 +526,7 @@
 		}
 		if (waitLayer) {
 			for (const mark of waitsByStop) {
-				if (mark.stop && mark.state === 3 && mark.value != null) {
+				if (mark.stop && wanted.has(mark.stop) && mark.state === 3 && mark.value != null) {
 					const formatted = presentation.valueText(mark.value);
 					if (formatted) values[mark.stop] = formatted;
 				}
@@ -519,7 +535,7 @@
 		}
 		const bestRaw: Record<string, number> = {};
 		const recordBetter = (stopId: string | undefined, value: number) => {
-			if (!stopId) return;
+			if (!stopId || !wanted.has(stopId)) return;
 			const current = bestRaw[stopId];
 			if (current === undefined || (speedLayer ? value < current : value > current)) {
 				bestRaw[stopId] = value;
@@ -640,29 +656,48 @@
 		const hide = corridorMeshActive && corridorMeshProfiles.length > 0;
 		setRecordMeasuredLinesHidden?.(map, hide);
 	});
-	$effect(() => {
-		if (!map || !pointLayer || !measuredPointColumns.length) return;
-		const colours = new Map(
+	function buildPointColumnColours(ramp: typeof paint.ramp) {
+		return new Map(
 			measuredPointColumns.map(({ id, step }) => {
-				const [r, g, b] = paint.ramp[step]!;
+				const [r, g, b] = ramp[step]!;
 				return [id, [r / 255, g / 255, b / 255] as const];
 			}),
 		);
-		return attachPointColumnMesh(map, measuredPointColumns, colours, {
-			waits: waitLayer,
-			outline: paint.outlineRgb,
-		});
+	}
+	function buildCorridorColours(ramp: typeof paint.ramp) {
+		return new Map(
+			marks.map(({ id, value, state }) => {
+				const step = recordRampStep(state, value, rampMode) ?? 0;
+				const [r, g, b] = ramp[step]!;
+				return [id, [r / 255, g / 255, b / 255] as const];
+			}),
+		);
+	}
+	$effect(() => {
+		if (!map || !pointLayer || !measuredPointColumns.length) return;
+		const currentPaint = untrack(() => paint);
+		return attachPointColumnMesh(
+			map,
+			measuredPointColumns,
+			buildPointColumnColours(currentPaint.ramp),
+			{
+				waits: waitLayer,
+				outline: currentPaint.outlineRgb,
+			},
+		);
+	});
+	$effect(() => {
+		if (!map || !pointLayer || !measuredPointColumns.length) return;
+		updatePointColumnPaint(map, buildPointColumnColours(paint.ramp), paint.outlineRgb);
 	});
 	$effect(() => {
 		if (!map || !corridorMeshActive || !corridorMeshProfiles.length) return;
-		const colours = new Map(
-			marks.map(({ id, value, state }) => {
-				const step = recordRampStep(state, value, rampMode) ?? 0;
-				const [r, g, b] = paint.ramp[step]!;
-				return [id, [r / 255, g / 255, b / 255] as const];
-			}),
-		);
-		return attachCorridorMesh(map, corridorMeshProfiles, colours);
+		const currentPaint = untrack(() => paint);
+		return attachCorridorMesh(map, corridorMeshProfiles, buildCorridorColours(currentPaint.ramp));
+	});
+	$effect(() => {
+		if (!map || !corridorMeshActive || !corridorMeshProfiles.length) return;
+		updateCorridorMeshColours(map, buildCorridorColours(paint.ramp));
 	});
 	$effect(() => {
 		const instance = map;
@@ -688,12 +723,7 @@
 			geometry.type === 'LineString' ? geometry.coordinates : [geometry.coordinates],
 		);
 		if (!coordinates.length) return;
-		const lon = coordinates.map(([x]) => x);
-		const lat = coordinates.map(([, y]) => y);
-		const bounds = [
-			[Math.min(...lon), Math.min(...lat)],
-			[Math.max(...lon), Math.max(...lat)],
-		] as [[number, number], [number, number]];
+		const bounds = coordinateBounds(coordinates);
 		if (bounds[0][0] === bounds[1][0] && bounds[0][1] === bounds[1][1]) {
 			untrack(() => focusCoordinate(instance, bounds[0], 15));
 		} else {
@@ -710,6 +740,10 @@
 			});
 		}
 		fitted = { map: instance, line: id, direction: dir, layer: activeLayer, directionsReady };
+	});
+	$effect(() => {
+		onpanel?.(layer === 'live' ? undefined : recordContent, answerView.headline);
+		return () => onpanel?.(undefined, null);
 	});
 </script>
 
@@ -1037,7 +1071,7 @@
 	</div>
 {/snippet}
 
-{@render children(layer === 'live' ? undefined : recordContent, answerView.headline)}
+{@render children?.(layer === 'live' ? undefined : recordContent, answerView.headline)}
 
 <style>
 	.record-panel {

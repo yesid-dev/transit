@@ -77,3 +77,15 @@ it('says the stop is temporarily unavailable when the lookup fails', async () =>
 	expect(response.status).toBe(503);
 	expect(engine.getRecordCsv).not.toHaveBeenCalled();
 });
+
+it('fetches catalog and schedule edition in parallel for stop downloads', async () => {
+	const pendingCatalog = Promise.withResolvers<typeof catalog>();
+	engine.getCityCatalog.mockReturnValueOnce(pendingCatalog.promise);
+	const responsePromise = download('S1');
+	expect(engine.getCityCatalog).toHaveBeenCalledTimes(1);
+	expect(engine.getScheduleEdition).toHaveBeenCalledTimes(1);
+	pendingCatalog.resolve(catalog);
+	const response = await responsePromise;
+	expect(response.status).toBe(200);
+	expect(engine.getRecordCsv).toHaveBeenCalledOnce();
+});

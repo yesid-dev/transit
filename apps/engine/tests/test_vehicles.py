@@ -11,13 +11,13 @@ from test_engine import FRIDAY, SATURDAY, SUNDAY, THURSDAY, Trip, _build_store, 
 from test_historical_measures import _write_table, utc
 
 from transit_engine.clean_manifest import FEED_POLLS, STOP_EVENTS, TRIP_DAYS, VEHICLE_POSITIONS
-from transit_engine.server import Engine
-from transit_engine.store import Store
-from transit_engine.vehicles import (
+from transit_engine.measures.families.vehicles import (
     TRACKED_VEHICLES_SQL,
     VEHICLE_STAT_COLUMNS,
     vehicle_stats_query,
 )
+from transit_engine.server import Engine
+from transit_engine.store import Store
 
 REPORTING_RATE = "vehicle_reporting_gaps_per_100_hours"
 UNFINISHED_RATE = "vehicle_unfinished_trips_per_100_trips"
@@ -485,17 +485,17 @@ def test_daily_vehicle_reading_can_include_the_overall_answer(
     assert bundled == daily
 
 
-def test_completion_diagnostics_are_retained_without_publishing_a_rate(
+def test_completion_is_suppressed_without_scanning_stop_events(
     vehicle_history: tuple[Store, dict[date, list[Interval]]],
 ) -> None:
     store, _ = vehicle_history
     result = answer(store, "/measure", THURSDAY, FRIDAY, measure="vehicles", vehicle="101")
     assert result["value"][UNFINISHED_COUNT] is None
     assert result["value"][UNFINISHED_RATE] is None
-    assert result["evidence"]["counts"]["completion_sample"] == 19
-    assert result["evidence"]["counts"]["completion_confirmed_upstream_reassignments"] == 0
-    assert result["evidence"]["excluded"]["completion_unknown"] == 1
-    assert result["evidence"]["excluded"]["completion_capture_gap"] == 1
+    assert result["evidence"]["counts"]["completion_sample"] is None
+    assert result["evidence"]["counts"]["completion_confirmed_upstream_reassignments"] is None
+    assert result["evidence"]["excluded"]["completion_unknown"] is None
+    assert result["evidence"]["excluded"]["completion_capture_gap"] is None
     gap_only = answer(store, "/measure", FRIDAY, FRIDAY, measure=UNFINISHED_RATE, vehicle="101")
     assert gap_only["state"] == "not_tracked"
     assert gap_only["value"][UNFINISHED_RATE] is None
@@ -510,11 +510,11 @@ def test_unobservable_trip_ends_only_suppress_completion(
     assert result["evidence"]["measure_states"][UNFINISHED_COUNT] == "not_tracked"
     assert result["value"][UNFINISHED_COUNT] is None
     assert result["evidence"]["completion_coverage"] == {
-        "ran_trips": 1,
-        "observed_termini": 0,
-        "observed_terminus_share": 0,
+        "ran_trips": None,
+        "observed_termini": None,
+        "observed_terminus_share": None,
         "minimum_share": 0.5,
-        "days_below_threshold": 1,
+        "days_below_threshold": 0,
         "reason": "trip_end_not_observable",
     }
     count = answer(
@@ -532,9 +532,7 @@ def test_unobservable_trip_ends_only_suppress_completion(
 
     exact_floor = answer(store, "/measure", OUTAGE_DAY, OUTAGE_DAY, measure="vehicles")
     coverage = exact_floor["evidence"]["completion_coverage"]
-    assert (coverage["observed_termini"], coverage["ran_trips"]) == (1, 2)
-    assert coverage["observed_terminus_share"] == 0.5
-    assert coverage["days_below_threshold"] == 0
+    assert coverage["reason"] == "trip_end_not_observable"
     assert exact_floor["evidence"]["measure_states"][UNFINISHED_COUNT] == "not_tracked"
     series = answer(
         store, "/measure", THURSDAY, FRIDAY, measure=UNFINISHED_RATE, vehicle="101", group="day"
@@ -833,3 +831,19 @@ def test_longest_silent_gap_tracks_window_max_ties_and_excludes_capture_gaps(
     assert bundled["overall"]["evidence"]["counts"]["longest_silent_seconds"] == 500.0
     assert bundled["overall"]["evidence"]["counts"]["longest_silent_date"] == str(FRIDAY)
     assert bundled["overall"]["evidence"]["excluded"]["reporting_gaps_capture_gap"] == 1
+
+
+def test_suppressed_completion_queries_skip_parquet_scans(
+    vehicle_history: tuple[Store, dict[date, list[Interval]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, _ = vehicle_history
+    from transit_engine.measures.families import vehicles as vehicle_family
+
+    def fail_stats(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("suppressed completion query must not run vehicle stats SQL")
+
+    monkeypatch.setattr(vehicle_family, "_vehicle_stats_body", fail_stats)
+    result = answer(store, "/measure", THURSDAY, FRIDAY, measure=UNFINISHED_RATE, vehicle="101")
+    assert result["state"] == "not_tracked"
+    assert result["value"][UNFINISHED_RATE] is None

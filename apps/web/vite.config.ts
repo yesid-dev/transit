@@ -6,8 +6,41 @@ import { defineConfig } from 'vitest/config';
 import tailwindcss from '@tailwindcss/vite';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { svelteTesting } from '@testing-library/svelte/vite';
-import type { UserConfig } from 'vite';
+import type { Plugin, UserConfig } from 'vite';
 import { visualizer } from 'rollup-plugin-visualizer';
+
+const METRIC_SQL_VIRTUAL_ID = 'virtual:metric-sql-html';
+const RESOLVED_METRIC_SQL_VIRTUAL_ID = `\0${METRIC_SQL_VIRTUAL_ID}`;
+const metricSqlSourcesPath = fileURLToPath(
+	new URL('./src/lib/features/metrics/metrics.sql.ts', import.meta.url),
+);
+
+function metricSqlHighlightPlugin(): Plugin {
+	return {
+		name: 'transit-metric-sql-highlight',
+		resolveId(id) {
+			if (id === METRIC_SQL_VIRTUAL_ID) return RESOLVED_METRIC_SQL_VIRTUAL_ID;
+		},
+		async load(id) {
+			if (id !== RESOLVED_METRIC_SQL_VIRTUAL_ID) return;
+			this.addWatchFile(metricSqlSourcesPath);
+			const [{ highlightMetricSql }, { METRIC_SQL_SOURCES }] = await Promise.all([
+				import('./tools/highlightMetricSql.ts'),
+				import('./src/lib/features/metrics/metrics.sql.ts'),
+			]);
+			const entries = await Promise.all(
+				Object.entries(METRIC_SQL_SOURCES).map(async ([key, source]) => [
+					key,
+					await highlightMetricSql(
+						source.sql,
+						'codeLanguage' in source ? source.codeLanguage : 'sql',
+					),
+				]),
+			);
+			return `export const METRIC_SQL_HTML = Object.freeze(${JSON.stringify(Object.fromEntries(entries))});`;
+		},
+	};
+}
 
 const designTokensCss = fileURLToPath(import.meta.resolve('@yesid/tokens/tokens.css'));
 const ssrDataTests = ['src/lib/live/healthPresentation.ssr.test.ts'];
@@ -19,8 +52,11 @@ const ssrContractTests = [
 ];
 
 function isMapRuntimeModule(id: string): boolean {
+	const normalized = id.replaceAll('\\', '/');
 	return (
-		!id.endsWith('.css') && id.includes('/node_modules/') && /\/(maplibre-gl|pmtiles)\//.test(id)
+		!normalized.endsWith('.css') &&
+		normalized.includes('/node_modules/') &&
+		/\/(maplibre-gl|pmtiles)\//.test(normalized)
 	);
 }
 
@@ -94,11 +130,12 @@ export default defineConfig(
 				}),
 
 		plugins: [
+			metricSqlHighlightPlugin(),
 			tailwindcss(),
 			// Component SSR tests use Node; worker integration is covered by the real build and Wrangler.
 			sveltekit(process.env.VITEST ? { ...kitConfig, adapter: undefined } : kitConfig),
 			svelteTesting(),
-			// Bundle visualizer — emits dist/stats.html on production build (build-only).
+			// Bundle visualizer emits dist/stats.html on production build (build-only).
 			visualizer({
 				filename: 'dist/stats.html',
 				gzipSize: true,
@@ -108,12 +145,9 @@ export default defineConfig(
 			}),
 		],
 		ssr: {
-			// bits-ui ships .svelte files in dist/ — Vite SSR must run them through the
-			// Svelte compiler instead of treating them as native ESM. gsap's subpath
-			// plugin exports (gsap/SplitText) need bundling for clean SSR ESM interop;
-			// it loads side-effect-free (window access is deferred) and only animates
-			// client-side.
-			noExternal: ['@yesid/tokens', '@yesid/seo-kit', '@yesid/ui', 'bits-ui', 'gsap'],
+			// bits-ui ships .svelte files in dist/, so Vite SSR must run them through
+			// the Svelte compiler instead of treating them as native ESM.
+			noExternal: ['@yesid/tokens', '@yesid/seo-kit', '@yesid/ui', 'bits-ui'],
 		},
 		test: {
 			// Data and DOM projects run together; the compiler-heavy SSR contract runs afterward.
@@ -132,7 +166,7 @@ export default defineConfig(
 						environment: 'node',
 						globals: true,
 						// forks (process-per-file), NOT threads: under threads this project intermittently
-						// reported a spurious "1 failed file" while every test passed — cross-file state
+						// reported a spurious "1 failed file" while every test passed due to cross-file state
 						// leaking inside a shared worker. Process isolation removes the contamination at the
 						// source, so the suite runs file-parallel again (no more --no-file-parallelism crutch).
 						pool: 'forks',

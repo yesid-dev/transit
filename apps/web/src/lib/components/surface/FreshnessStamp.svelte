@@ -30,14 +30,9 @@
 		class: className,
 	}: FreshnessStampProps = $props();
 
-	type Labels = {
-		readonly live: string;
-		readonly updated: string;
-		readonly stale: string;
-	};
-	const L: Record<Locale, Labels> = {
-		fr: { live: 'EN DIRECT', updated: 'Mis à jour', stale: 'obsolète' },
-		en: { live: 'LIVE', updated: 'Updated', stale: 'stale' },
+	const L: Record<Locale, { readonly live: string; readonly updated: string }> = {
+		fr: { live: 'EN DIRECT', updated: 'Mis à jour' },
+		en: { live: 'LIVE', updated: 'Updated' },
 	};
 	const t = $derived(L[locale]);
 	const displayLabel = $derived(

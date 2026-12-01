@@ -53,40 +53,6 @@ it('keeps separate waits for each line and direction and draws the longest wait 
 	expect(recordLayerAnswer.safeParse({ ...raw, value: [0, -3, 46, 0] }).success).toBe(false);
 });
 
-it('keeps the clear-run reference and the median for each line on a shared stretch', () => {
-	const answer = recordLayerAnswer.parse({
-		measure: 'clear_run_time_lost',
-		minimum_sample: 20,
-		line: ['24', '50'],
-		direction: [0, 0],
-		from_stop: ['A', 'A'],
-		to_stop: ['B', 'B'],
-		value: [32, 48],
-		sample: [80, 50],
-		state: ['measured', 'measured'],
-		low_coverage: [false, false],
-		clear_run_seconds: [41, 36],
-		median_run_seconds: [73, 84],
-		evidence,
-	});
-	const coordinates: [number, number][] = [
-		[-73.6, 45.5],
-		[-73.595, 45.501],
-		[-73.59, 45.5],
-	];
-	const paths = indexCorridorPaths({
-		date: '2026-11-21',
-		paths: [['24', 0, 'A', 'B', coordinates]],
-	});
-	const marks = recordLayerMarks(stops, answer, undefined, paths);
-	expect(marks.map(({ id, value, reference, median }) => [id, value, reference, median])).toEqual([
-		['["24",0,"A","B"]', 32, 41, 73],
-		['["50",0,"A","B"]', 48, 36, 84],
-	]);
-	expect(marks[0]?.geometry.coordinates).toEqual(coordinates);
-	expect(marks[1]?.approximate).toBe(true);
-});
-
 it('keeps the 300 measured corridors with the most time lost in a dense overview', () => {
 	const marks = Array.from(
 		{ length: 1000 },

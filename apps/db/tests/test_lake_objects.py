@@ -115,7 +115,7 @@ def test_expected_identity_accepts_creation_and_equal_replay(tmp_path):
 
 def test_storage_failure_propagates_and_keeps_source(tmp_path):
     class Unavailable(bronze.BronzeStorage):
-        def put_if_absent(self, path, key):
+        def put_if_absent(self, path, key, *, sha256_hex=None):
             raise BronzeStorageError("unavailable")
 
     source = tmp_path / "source"

@@ -33,6 +33,23 @@ export interface VehicleMotionFrame {
 }
 
 // The map runtime owns the overlay lifetime; this module owns what it draws.
+const stopCoordMaps = new WeakMap<
+	readonly { id: string; lon: number; lat: number }[],
+	Map<string, readonly [number, number]>
+>();
+
+function stopCoordsFor(
+	stops: readonly { id: string; lon: number; lat: number }[] | undefined,
+): Map<string, readonly [number, number]> | null {
+	if (!stops?.length) return null;
+	let cached = stopCoordMaps.get(stops);
+	if (!cached) {
+		cached = new Map(stops.map((stop) => [stop.id, [stop.lon, stop.lat] as const]));
+		stopCoordMaps.set(stops, cached);
+	}
+	return cached;
+}
+
 export function createVehicleMotion(
 	getRoutes: (ids: readonly string[]) => Promise<(RouteFile | null)[]>,
 	clock: { now(): number; continuous(): number },
@@ -52,8 +69,8 @@ export function createVehicleMotion(
 				);
 			}
 			const animate = intent.preference === 'smooth' && !intent.reducedMotion && intent.ready;
-			const byId = new Map(items.map((vehicle) => [vehicle.id, vehicle]));
-			const stops = new Map(intent.stops?.map((stop) => [stop.id, [stop.lon, stop.lat] as const]));
+			const byId = animate ? new Map(items.map((vehicle) => [vehicle.id, vehicle])) : null;
+			const stops = animate ? stopCoordsFor(intent.stops) : null;
 			return {
 				items,
 				tickKey: snapshot?.generated_utc ?? null,
@@ -73,24 +90,26 @@ export function createVehicleMotion(
 							shapeFor: animate ? shapes.shapeFor : undefined,
 							subscribeShapes: animate ? shapes.subscribe : undefined,
 							serverNowFn: clock.continuous,
-							fixFor(id) {
-								const vehicle = byId.get(id);
-								return vehicle
-									? {
-											reportedUtc: vehicle.reported_utc,
-											updatedUtc: vehicle.updated_utc,
-											speedMps: vehicle.speed_kmh != null ? vehicle.speed_kmh / 3.6 : null,
-											horizon: timing.horizonS,
-											cutoff: timing.staleCutoffS,
-											nextStop:
-												vehicle.next_stop_lon != null && vehicle.next_stop_lat != null
-													? [vehicle.next_stop_lon, vehicle.next_stop_lat]
-													: vehicle.next_stop
-														? stops.get(vehicle.next_stop)
-														: null,
-										}
-									: null;
-							},
+							fixFor: byId
+								? (id) => {
+										const vehicle = byId.get(id);
+										return vehicle
+											? {
+													reportedUtc: vehicle.reported_utc,
+													updatedUtc: vehicle.updated_utc,
+													speedMps: vehicle.speed_kmh != null ? vehicle.speed_kmh / 3.6 : null,
+													horizon: timing.horizonS,
+													cutoff: timing.staleCutoffS,
+													nextStop:
+														vehicle.next_stop_lon != null && vehicle.next_stop_lat != null
+															? [vehicle.next_stop_lon, vehicle.next_stop_lat]
+															: vehicle.next_stop
+																? (stops?.get(vehicle.next_stop) ?? null)
+																: null,
+												}
+											: null;
+									}
+								: undefined,
 						},
 					);
 				},

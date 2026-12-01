@@ -24,15 +24,20 @@ export function isMarkInCapturedView(camera: MapReportCamera, geometry: Geometry
 			? inside(geometry.coordinates)
 			: isCoordinateInCapturedView(camera, geometry.coordinates);
 	// Reject corridors completely outside the captured view's geographic envelope before projecting.
-	const lons = geometry.coordinates.map(([lon]) => lon);
-	const lats = geometry.coordinates.map(([, lat]) => lat);
-	if (
-		Math.max(...lons) < west ||
-		Math.min(...lons) > east ||
-		Math.max(...lats) < south ||
-		Math.min(...lats) > north
-	)
-		return false;
+	const coords = geometry.coordinates;
+	if (!coords.length) return false;
+	let minLon = Infinity;
+	let maxLon = -Infinity;
+	let minLat = Infinity;
+	let maxLat = -Infinity;
+	for (let i = 0; i < coords.length; i++) {
+		const [lon, lat] = coords[i]!;
+		if (lon < minLon) minLon = lon;
+		if (lon > maxLon) maxLon = lon;
+		if (lat < minLat) minLat = lat;
+		if (lat > maxLat) maxLat = lat;
+	}
+	if (maxLon < west || minLon > east || maxLat < south || minLat > north) return false;
 	if (!flat) return isLineInCapturedView(camera, geometry.coordinates);
 	if (geometry.coordinates.some(inside)) return true;
 	return isLineInCapturedView(camera, geometry.coordinates);

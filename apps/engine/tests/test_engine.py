@@ -24,6 +24,8 @@ from transit_engine.clean_manifest import (
     FEED_POLLS,
     PREDICTION_SAMPLES,
     SCHEDULED_STOP_TIMES,
+    SEGMENT_RUNS,
+    SEGMENT_RUNS_VERSION,
     STOP_EVENTS,
     TRIP_DAYS,
     file_identities,
@@ -320,6 +322,8 @@ def _build_store(
                 extra_files = (*V4_EXTRA_FILES, ALERTS) if cleaning_version >= 5 else V4_EXTRA_FILES
                 if cleaning_version >= 7:
                     extra_files = (*extra_files, PREDICTION_SAMPLES)
+                if cleaning_version >= SEGMENT_RUNS_VERSION:
+                    extra_files = (*extra_files, SEGMENT_RUNS)
                 for name in extra_files:
                     path = directory / name
                     source = "SELECT * FROM trips WHERE FALSE"
@@ -361,15 +365,15 @@ def _build_store(
     return Store(tmp_path.as_posix(), cleaning_version=cleaning_version)
 
 
-def test_store_reads_v9_by_default_and_accepts_v3_override(
+def test_store_reads_v12_by_default_and_accepts_v3_override(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _build_store(tmp_path, cleaning_version=9)
+    _build_store(tmp_path, cleaning_version=12)
     monkeypatch.setenv("ENGINE_CLEAN_ROOT", str(tmp_path))
     monkeypatch.delenv("ENGINE_CLEANING_VERSION", raising=False)
     store = Store.from_env()
-    assert Store(tmp_path.as_posix()).cleaning_version == store.cleaning_version == 9
-    assert query(store)["evidence"]["cleaning_versions"] == [9]
+    assert Store(tmp_path.as_posix()).cleaning_version == store.cleaning_version == 12
+    assert query(store)["evidence"]["cleaning_versions"] == [12]
     monkeypatch.setenv("ENGINE_CLEANING_VERSION", "3")
     assert Store.from_env().cleaning_version == 3
 
@@ -447,7 +451,7 @@ def test_service_delivered_matches_python_across_batches(
     delivery: tuple[Store, dict[date, tuple[Trip, ...]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store, trips_by_day = delivery
-    monkeypatch.setattr("transit_engine.measures.DAYS_PER_QUERY_BATCH", 7)
+    monkeypatch.setattr("transit_engine.measures.window.DAYS_PER_QUERY_BATCH", 7)
     answer = query(store, measure="service_delivered", end=DELIVERY_DAYS[-1], line="A")
     evidence = answer["evidence"]
     assert answer["state"] == "measured"
@@ -733,7 +737,7 @@ def test_bands_use_exact_thresholds(tmp_path: Path, cleaning_version: int) -> No
 def test_multi_day_line_agrees_with_independent_recomputation(
     store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("transit_engine.measures.DAYS_PER_QUERY_BATCH", 2)
+    monkeypatch.setattr("transit_engine.measures.window.DAYS_PER_QUERY_BATCH", 2)
     answer = query(store, measure="punctuality", line="A", end=SUNDAY)
     evidence = answer["evidence"]
     assert evidence["days_measured"] == list(map(str, (THURSDAY, SATURDAY, SUNDAY)))
@@ -1104,6 +1108,55 @@ def test_pending_days_distinguish_incomplete_days_from_permanent_receipts(
     asyncio.run(run())
 
 
+def test_s3_query_day_checks_only_required_tables(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    local_store = _build_store(tmp_path, 8)
+    directory = tmp_path / "stm" / str(THURSDAY) / "v8"
+    manifest_bytes = (directory / "manifest.json").read_bytes()
+    manifest = json.loads(manifest_bytes)
+    prefix = f"s3://transit-clean/stm/{THURSDAY.isoformat()}/v8"
+    sizes = {f"{prefix}/{name}": info["byte_size"] for name, info in manifest["files"].items()}
+    # Simulate an unrelated table (prediction_samples) missing or mismatched on S3.
+    del sizes[f"{prefix}/{PREDICTION_SAMPLES}"]
+
+    s3_store = Store(
+        "s3://transit-clean",
+        s3_endpoint="fixture.r2.cloudflarestorage.com",
+        cleaning_version=8,
+    )
+    checked_paths: list[str] = []
+
+    def fake_file_size(
+        self: Store, conn: Any, path: str, *, present: set[str] | None = None
+    ) -> int | None:
+        if self is not s3_store:
+            return original_file_size(self, conn, path, present=present)
+        checked_paths.append(path)
+        if present is not None and path not in present:
+            return None
+        return sizes.get(path)
+
+    original_file_size = Store.file_size
+    monkeypatch.setattr(Store, "file_size", fake_file_size)
+    probed = (manifest_bytes, set(sizes))
+
+    # S3 mode checks only the query-required tables (no extra HEADs for unrelated tables).
+    result = s3_store.query_day(None, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS), probed=probed)
+    assert result.files == (f"{prefix}/{STOP_EVENTS}", f"{prefix}/{TRIP_DAYS}")
+    assert result.settled is True
+    assert checked_paths == [f"{prefix}/{STOP_EVENTS}", f"{prefix}/{TRIP_DAYS}"]
+
+    # Explicit check_all=True still audits every table listed in the manifest.
+    checked_paths.clear()
+    strict = s3_store.query_day(
+        None, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS), check_all=True, probed=probed
+    )
+    assert strict.settled is False
+    assert f"{prefix}/{PREDICTION_SAMPLES}" in checked_paths
+    assert local_store.query_day(None, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS)).settled is True
+
+
 @pytest.mark.parametrize(
     "parameters",
     [
@@ -1201,42 +1254,63 @@ def _long_range_answers(
     store = _build_store(tmp_path, cleaning_version=version, trips_by_day=trips_by_day)
     wide_store = Store(store.root, cleaning_version=version, memory_mib=2048, threads=4)
     # Wall time is telemetry. Fix the clock so the entire public response can be compared.
-    monkeypatch.setattr("transit_engine.measures.perf_counter", lambda: 1.0)
-    monkeypatch.setattr("transit_engine.ranking.perf_counter", lambda: 1.0)
+    fixed_clock = lambda: 1.0  # noqa: E731
     answers = {
-        "network": ask(store, Question("punctuality", "stm", start, end)),
-        "line": ask(store, Question("punctuality", "stm", start, end, line="A")),
+        "network": ask(store, Question("punctuality", "stm", start, end), clock=fixed_clock),
+        "line": ask(store, Question("punctuality", "stm", start, end, line="A"), clock=fixed_clock),
         "grid": ask(
             store if version < 8 else wide_store,
             Question("punctuality", "stm", start, end, group="weekday_hour"),
+            clock=fixed_clock,
         ),
-        "delivery": ask(store, Question("service_delivered", "stm", start, end)),
-        "line_rank": rank(store, Ranking(Question("on_time", "stm", start, end), "line")),
-        "stop_rank": rank(store, Ranking(Question("on_time", "stm", start, end), "stop")),
+        "delivery": ask(
+            store, Question("service_delivered", "stm", start, end), clock=fixed_clock
+        ),
+        "line_rank": rank(
+            store, Ranking(Question("on_time", "stm", start, end), "line"), clock=fixed_clock
+        ),
+        "stop_rank": rank(
+            store, Ranking(Question("on_time", "stm", start, end), "stop"), clock=fixed_clock
+        ),
         "departure_rank": rank(
-            wide_store, Ranking(Question("on_time", "stm", start, end), "departure")
+            wide_store,
+            Ranking(Question("on_time", "stm", start, end), "departure"),
+            clock=fixed_clock,
         ),
     }
     if version >= 8:
         answers.update(
             {
-                "hour": ask(store, Question("punctuality", "stm", start, end, group="hour")),
-                "day_type": ask(
-                    store, Question("punctuality", "stm", start, end, group="day_type")
+                "hour": ask(
+                    store, Question("punctuality", "stm", start, end, group="hour"),
+                    clock=fixed_clock,
                 ),
-                "day": ask(store, Question("punctuality", "stm", start, end, group="day")),
+                "day_type": ask(
+                    store,
+                    Question("punctuality", "stm", start, end, group="day_type"),
+                    clock=fixed_clock,
+                ),
+                "day": ask(
+                    store, Question("punctuality", "stm", start, end, group="day"),
+                    clock=fixed_clock,
+                ),
                 "departure_cut": ask(
                     store,
                     Question(
                         "punctuality", "stm", start, end, line="A", direction=0,
                         departure="07:00:00", hour=7,
                     ),
+                    clock=fixed_clock,
                 ),
                 "stop_series": ask(
-                    store, Question("punctuality", "stm", start, end, line="A", group="stop")
+                    store,
+                    Question("punctuality", "stm", start, end, line="A", group="stop"),
+                    clock=fixed_clock,
                 ),
                 "stop_percentile": rank(
-                    store, Ranking(Question("median_delay", "stm", start, end), "stop")
+                    store,
+                    Ranking(Question("median_delay", "stm", start, end), "stop"),
+                    clock=fixed_clock,
                 ),
             }
         )

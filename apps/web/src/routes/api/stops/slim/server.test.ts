@@ -1,0 +1,84 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+import { GET } from './+server';
+
+const { getCityCatalog, getScheduleEdition, getFinderSeries } = vi.hoisted(() => ({
+	getCityCatalog: vi.fn(),
+	getScheduleEdition: vi.fn(),
+	getFinderSeries: vi.fn(),
+}));
+vi.mock('#lib/server/engine.ts', () => ({
+	getCityCatalog,
+	getScheduleEdition,
+	getFinderSeries,
+}));
+
+const provider = {
+	id: 'stm',
+	timezone: 'America/Toronto',
+	record_through: '2026-11-24',
+	labels: {
+		en: { city: 'Montreal', operator: 'STM' },
+		fr: { city: 'Montreal', operator: 'STM' },
+	},
+	bounds: null,
+	alert_links: {},
+	inputs: {},
+	lines_without_live_data: [],
+};
+const catalog = { default_provider: 'stm', providers: [provider] };
+const edition = {
+	date: '2026-11-24',
+	routes: [{ id: '51', short: '51', long: 'Edouard-Montpetit', type: 3 }],
+	stops: [
+		{ id: 'S1', code: '50110', name: 'Station Laurier', lat: 45.5, lon: -73.6, routes: ['51'] },
+	],
+};
+
+function request(search: string) {
+	const url = new URL(`https://transit.yesid.dev/api/stops/slim?${search}`);
+	return GET({ url, request: new Request(url) } as Parameters<typeof GET>[0]);
+}
+
+beforeEach(() => {
+	getCityCatalog.mockReset().mockResolvedValue(catalog);
+	getScheduleEdition.mockReset().mockResolvedValue(edition);
+	getFinderSeries.mockReset().mockResolvedValue({ kind: 'unreachable' });
+});
+
+it('rejects invalid or repeated provider IDs', async () => {
+	expect((await request('provider=BAD!')).status).toBe(400);
+	expect((await request('provider=stm&provider=octranspo')).status).toBe(400);
+	expect(getCityCatalog).not.toHaveBeenCalled();
+	expect(getScheduleEdition).not.toHaveBeenCalled();
+});
+
+it('fetches catalog and schedule edition in parallel for details=search when provider is given', async () => {
+	const pendingCatalog = Promise.withResolvers<typeof catalog>();
+	getCityCatalog.mockReturnValueOnce(pendingCatalog.promise);
+
+	const pending = request('provider=stm&details=search&recordFrom=2026-11-18&recordTo=2026-11-24');
+	expect(getCityCatalog).toHaveBeenCalledTimes(1);
+	expect(getScheduleEdition).toHaveBeenCalledTimes(1);
+	pendingCatalog.resolve(catalog);
+
+	const response = await pending;
+	expect(response.status).toBe(200);
+	expect(response.headers.get('cache-control')).toBe('no-store');
+	const body = await response.json();
+	expect(body.listing.rows).toHaveLength(1);
+});
+
+it('fetches schedule edition and finder readings in parallel for details=record', async () => {
+	const pendingEdition = Promise.withResolvers<typeof edition>();
+	getScheduleEdition.mockReturnValueOnce(pendingEdition.promise);
+
+	const pending = request('provider=stm&details=record&recordFrom=2026-11-18&recordTo=2026-11-24');
+	expect(getScheduleEdition).toHaveBeenCalledTimes(1);
+	expect(getFinderSeries).toHaveBeenCalledTimes(1);
+	pendingEdition.resolve(edition);
+
+	const response = await pending;
+	expect(response.status).toBe(200);
+	const body = await response.json();
+	expect(body.stops[0]).toMatchObject({ id: 'S1', routeIds: ['51'], lineCodes: ['51'] });
+});

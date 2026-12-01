@@ -9,7 +9,7 @@ import {
 import { readScreenAgain } from '#lib/server/screenReadings.ts';
 import { periodError } from '#lib/site/frameState.ts';
 import { departureFromKey } from '#lib/features/record/departureIdentity.ts';
-import { validEntityId } from '#lib/server/entityIdentity.ts';
+import { validCityId, validEntityId } from '#lib/server/entityIdentity.ts';
 
 const MAX_READINGS = 20;
 const screensWithId = new Set<RecoveryScreen>(['line', 'stop', 'vehicle', 'departure']);
@@ -26,7 +26,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
 	const paths = (searchParams.get('readings') ?? '').split(',');
 	if (
 		!screen ||
-		!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(city) ||
+		!validCityId(city) ||
 		(screen === 'departure'
 			? id.length > 300 || !departureFromKey(id)
 			: screensWithId.has(screen)

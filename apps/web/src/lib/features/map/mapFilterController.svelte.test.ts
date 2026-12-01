@@ -173,9 +173,9 @@ describe('mapFilterController', () => {
 		expect(h.controller.activeFilterCount).toBe(7);
 
 		// Clearing status while occupancy stays active switches colourBy to occupancy.
-		h.controller.store.setStatus([]);
+		h.controller.store.toggleStatus('late');
 		expect(h.controller.colourBy).toBe('occupancy');
-		h.controller.store.setStatus(['late']);
+		h.controller.store.toggleStatus('late');
 
 		// Mutating filters rewrites the URL with replace: true, reset: false.
 		h.controller.store.toggleStatus('early');

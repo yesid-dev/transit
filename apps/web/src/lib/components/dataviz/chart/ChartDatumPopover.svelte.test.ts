@@ -181,7 +181,7 @@ describe('ChartDatumPopover activation and content', () => {
 		expect(dialog).toHaveAttribute('aria-modal', 'false');
 		expect(dialog).toHaveAttribute('aria-labelledby', heading.id);
 		expect(heading.id).toBe(`${dialog.id}-heading`);
-		expect(within(dialog).getByText('Weekdays · 07:00–09:00')).toBeInTheDocument();
+		expect(within(dialog).getByText('Weekdays · 07:00 to 09:00')).toBeInTheDocument();
 		expect(dialog.querySelectorAll('dl')).toHaveLength(1);
 		expect(
 			Array.from(dialog.querySelectorAll('dt')).map((node) => node.textContent?.trim()),

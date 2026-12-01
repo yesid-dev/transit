@@ -16,16 +16,6 @@ import { hasMapReadingFilters, type MapReadingFilters } from './mapReadings';
 
 export type PushUrl = (search: string) => void;
 
-export interface FilterWriteContext {
-	readonly authority: 'user' | 'selection';
-	readonly ownership: 'release-touched' | 'claim-new';
-}
-
-const DEFAULT_WRITE_CONTEXT: FilterWriteContext = {
-	authority: 'user',
-	ownership: 'release-touched',
-};
-
 export type Chip =
 	| { kind: 'route'; value: string }
 	| { kind: 'stop'; value: string }
@@ -43,13 +33,6 @@ const CHIP_TO_SET: Record<'route' | 'stop' | 'trip' | 'vehicle', IdSetKey> = {
 	stop: 'stops',
 	trip: 'trips',
 	vehicle: 'vehicles',
-};
-
-const SET_TO_CHIP: Record<IdSetKey, 'route' | 'stop' | 'trip' | 'vehicle'> = {
-	routes: 'route',
-	stops: 'stop',
-	trips: 'trip',
-	vehicles: 'vehicle',
 };
 
 export interface FilterStore {
@@ -78,30 +61,19 @@ export interface FilterStore {
 
 	toggleOutOfService(): void;
 	toggleStatus(code: StatusCode): void;
-	setStatus(codes: readonly StatusCode[]): void;
 	toggleOccupancy(code: OccupancyCode): void;
 	setOccupancy(codes: readonly OccupancyCode[]): void;
-	toggleEntity(kind: EntityKind): void;
 	toggleMarker(kind: EntityKind): void;
-	setEntities(kinds: readonly EntityKind[]): void;
 	toggleAlert(kind: AlertEntityKind): void;
-	setAlerts(kinds: readonly AlertEntityKind[]): void;
 	setMapReadings(filters: MapReadingFilters): void;
-
-	setGrain(grain: Grain | undefined): void;
-	setWindow(window: DateWindow | undefined): void;
 
 	removeChip(chip: Chip): void;
 	clear(): void;
-	applyChips(chips: readonly Chip[], context?: FilterWriteContext): void;
-	clearSelectionOwned(): void;
-	replaceFromUrl(next: FilterState, cause: 'echo' | 'adopt'): void;
+	replaceFromUrl(next: FilterState, cause?: 'echo' | 'adopt'): void;
 }
 
 export function createFilterStore(init: FilterState, pushUrl: PushUrl = () => {}): FilterStore {
 	let current = $state<FilterState>(cloneFilterState(init));
-	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- provenance is private bookkeeping, not UI state
-	const selectionOwned = new Map<string, Chip>();
 
 	function commit(next: FilterState, publish = true, clone = false): void {
 		const search = toSearchString(next);
@@ -110,123 +82,33 @@ export function createFilterStore(init: FilterState, pushUrl: PushUrl = () => {}
 		if (publish) pushUrl(search);
 	}
 
-	function chipKey(chip: Chip): string {
-		if (chip.kind === 'grain' || chip.kind === 'window') return chip.kind;
-		const value = ['route', 'stop', 'trip', 'vehicle'].includes(chip.kind)
-			? chip.value.trim()
-			: chip.value;
-		return `${chip.kind}\u0000${value}`;
-	}
-
-	function hasChip(state: FilterState, chip: Chip): boolean {
-		switch (chip.kind) {
-			case 'route':
-			case 'stop':
-			case 'trip':
-			case 'vehicle':
-				return state[CHIP_TO_SET[chip.kind]].has(chip.value.trim());
-			case 'status':
-				return state.status?.includes(chip.value) ?? false;
-			case 'occupancy':
-				return state.occupancy?.includes(chip.value) ?? false;
-			case 'entity':
-				return state.entities?.includes(chip.value) ?? false;
-			case 'alert':
-				return state.alerts?.includes(chip.value) ?? false;
-			case 'grain':
-				return state.grain !== undefined;
-			case 'window':
-				return state.window !== undefined;
-		}
-	}
-
-	function releaseTouched(chips: readonly Chip[]): void {
-		for (const chip of chips) selectionOwned.delete(chipKey(chip));
-	}
-
-	function transitionOwnership(
-		before: FilterState,
-		after: FilterState,
-		chips: readonly Chip[],
-		context: FilterWriteContext,
-	): void {
-		if (context.ownership === 'release-touched') {
-			releaseTouched(chips);
-			return;
-		}
-		for (const chip of chips) {
-			if (!hasChip(before, chip) && hasChip(after, chip)) selectionOwned.set(chipKey(chip), chip);
-		}
-	}
-
-	function mutate(
-		fn: (draft: FilterState) => void,
-		chips: readonly Chip[],
-		context: FilterWriteContext = DEFAULT_WRITE_CONTEXT,
-	): void {
+	function mutate(fn: (draft: FilterState) => void): void {
 		const draft = cloneFilterState(current);
 		fn(draft);
-		transitionOwnership(current, draft, chips, context);
 		commit(draft);
 	}
 
 	function addId(key: IdSetKey, id: string): void {
 		const v = id.trim();
 		if (!v) return;
-		mutate((d) => d[key].add(v), [{ kind: SET_TO_CHIP[key], value: v }]);
+		mutate((d) => d[key].add(v));
 	}
 
 	function removeId(key: IdSetKey, id: string): void {
-		mutate((d) => d[key].delete(id.trim()), [{ kind: SET_TO_CHIP[key], value: id }]);
+		mutate((d) => d[key].delete(id.trim()));
 	}
 
 	function toggleEnum<T extends string>(
 		read: (d: FilterState) => T[] | undefined,
 		write: (d: FilterState, next: T[] | undefined) => void,
-		chip: Chip,
 		code: T,
 	): void {
-		mutate(
-			(d) => {
-				const cur = read(d) ?? [];
-				const has = cur.includes(code);
-				const next = has ? cur.filter((c) => c !== code) : [...cur, code];
-				write(d, next.length > 0 ? next : undefined);
-			},
-			[chip],
-		);
-	}
-
-	function addChip(draft: FilterState, chip: Chip): void {
-		switch (chip.kind) {
-			case 'route':
-			case 'stop':
-			case 'trip':
-			case 'vehicle': {
-				const value = chip.value.trim();
-				if (value) draft[CHIP_TO_SET[chip.kind]].add(value);
-				break;
-			}
-			case 'status':
-				if (!draft.status?.includes(chip.value))
-					draft.status = [...(draft.status ?? []), chip.value];
-				break;
-			case 'occupancy':
-				if (!draft.occupancy?.includes(chip.value))
-					draft.occupancy = [...(draft.occupancy ?? []), chip.value];
-				break;
-			case 'entity':
-				if (!draft.entities?.includes(chip.value))
-					draft.entities = [...(draft.entities ?? []), chip.value];
-				break;
-			case 'alert':
-				if (!draft.alerts?.includes(chip.value))
-					draft.alerts = [...(draft.alerts ?? []), chip.value];
-				break;
-			case 'grain':
-			case 'window':
-				break;
-		}
+		mutate((d) => {
+			const cur = read(d) ?? [];
+			const has = cur.includes(code);
+			const next = has ? cur.filter((c) => c !== code) : [...cur, code];
+			write(d, next.length > 0 ? next : undefined);
+		});
 	}
 
 	function removeChipFromState(draft: FilterState, chip: Chip): void {
@@ -360,19 +242,8 @@ export function createFilterStore(init: FilterState, pushUrl: PushUrl = () => {}
 					if (next) d.status = next;
 					else delete d.status;
 				},
-				{ kind: 'status', value: code },
 				code,
 			);
-		},
-		setStatus(codes) {
-			const chips: Chip[] = [...(current.status ?? []), ...codes].map((value) => ({
-				kind: 'status',
-				value,
-			}));
-			mutate((d) => {
-				if (codes.length > 0) d.status = [...codes];
-				else delete d.status;
-			}, chips);
 		},
 		toggleOccupancy(code) {
 			toggleEnum<OccupancyCode>(
@@ -381,53 +252,24 @@ export function createFilterStore(init: FilterState, pushUrl: PushUrl = () => {}
 					if (next) d.occupancy = next;
 					else delete d.occupancy;
 				},
-				{ kind: 'occupancy', value: code },
 				code,
 			);
 		},
 		setOccupancy(codes) {
-			const chips: Chip[] = [...(current.occupancy ?? []), ...codes].map((value) => ({
-				kind: 'occupancy',
-				value,
-			}));
 			mutate((d) => {
 				if (codes.length > 0) d.occupancy = [...codes];
 				else delete d.occupancy;
-			}, chips);
-		},
-		toggleEntity(kind) {
-			toggleEnum<EntityKind>(
-				(d) => d.entities,
-				(d, next) => {
-					if (next) d.entities = next;
-					else delete d.entities;
-				},
-				{ kind: 'entity', value: kind },
-				kind,
-			);
+			});
 		},
 		toggleMarker(kind) {
 			const visible = visibleEntityKinds(current);
 			const next = visible.includes(kind)
 				? visible.filter((item) => item !== kind)
 				: [...visible, kind];
-			mutate(
-				(draft) => {
-					if (next.length === ENTITY_KINDS.length) delete draft.entities;
-					else draft.entities = next;
-				},
-				ENTITY_KINDS.map((value) => ({ kind: 'entity', value })),
-			);
-		},
-		setEntities(kinds) {
-			const chips: Chip[] = [...(current.entities ?? []), ...kinds].map((value) => ({
-				kind: 'entity',
-				value,
-			}));
-			mutate((d) => {
-				if (kinds.length > 0) d.entities = [...kinds];
-				else delete d.entities;
-			}, chips);
+			mutate((draft) => {
+				if (next.length === ENTITY_KINDS.length) delete draft.entities;
+				else draft.entities = next;
+			});
 		},
 		toggleAlert(kind) {
 			toggleEnum<AlertEntityKind>(
@@ -436,70 +278,19 @@ export function createFilterStore(init: FilterState, pushUrl: PushUrl = () => {}
 					if (next) d.alerts = next;
 					else delete d.alerts;
 				},
-				{ kind: 'alert', value: kind },
 				kind,
-			);
-		},
-		setAlerts(kinds) {
-			const chips: Chip[] = [...(current.alerts ?? []), ...kinds].map((value) => ({
-				kind: 'alert',
-				value,
-			}));
-			mutate((d) => {
-				if (kinds.length > 0) d.alerts = [...kinds];
-				else delete d.alerts;
-			}, chips);
-		},
-
-		setGrain(grain) {
-			mutate(
-				(d) => {
-					if (grain !== undefined) d.grain = grain;
-					else delete d.grain;
-				},
-				[{ kind: 'grain' }],
-			);
-		},
-		setWindow(window) {
-			mutate(
-				(d) => {
-					if (window) d.window = { from: window.from, to: window.to };
-					else delete d.window;
-				},
-				[{ kind: 'window' }],
 			);
 		},
 
 		removeChip(chip) {
-			mutate((draft) => removeChipFromState(draft, chip), [chip]);
+			mutate((draft) => removeChipFromState(draft, chip));
 		},
 
 		clear() {
-			selectionOwned.clear();
 			commit(emptyFilterState());
 		},
 
-		applyChips(chips, context = DEFAULT_WRITE_CONTEXT) {
-			mutate(
-				(draft) => {
-					for (const chip of chips) addChip(draft, chip);
-				},
-				chips,
-				context,
-			);
-		},
-
-		clearSelectionOwned() {
-			if (selectionOwned.size === 0) return;
-			const owned = [...selectionOwned.values()];
-			selectionOwned.clear();
-			const draft = cloneFilterState(current);
-			for (const chip of owned) removeChipFromState(draft, chip);
-			commit(draft);
-		},
-
-		replaceFromUrl(next, cause) {
-			if (cause === 'adopt') selectionOwned.clear();
+		replaceFromUrl(next) {
 			commit(next, false, true);
 		},
 	};

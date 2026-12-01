@@ -74,3 +74,87 @@ def test_held_lease_uses_server_age_and_conditional_takeover(
             assert acquired is expected
         stub.assert_no_pending_responses()
     assert ("Taking over expired clean-day lock" in caplog.text) is expected
+
+
+def _stub_storage():
+    endpoint = "https://example.invalid"
+    client = boto3.client(
+        "s3",
+        endpoint_url=endpoint,
+        region_name="auto",
+        aws_access_key_id="test",
+        aws_secret_access_key="test",
+    )
+    return client, S3BronzeStorage("s3", "clean", endpoint, client)
+
+
+def test_initial_404_acquires_with_if_none_match_and_releases() -> None:
+    client, storage = _stub_storage()
+    with Stubber(client) as stub:
+        stub.add_client_error(
+            "head_object", "404", http_status_code=404, expected_params=ADDRESS
+        )
+        stub.add_response(
+            "put_object",
+            {"ETag": '"first"'},
+            {**ADDRESS, "IfNoneMatch": "*", "Body": ANY, "Metadata": {"state": "held"}},
+        )
+        stub.add_response(
+            "put_object",
+            {"ETag": '"released"'},
+            {**ADDRESS, "IfMatch": '"first"', "Body": ANY, "Metadata": {"state": "open"}},
+        )
+        with claim_clean_day(storage, PROVIDER_DAY) as acquired:
+            assert acquired is True
+        stub.assert_no_pending_responses()
+
+
+def test_open_lease_reacquires_with_if_match_and_releases() -> None:
+    client, storage = _stub_storage()
+    with Stubber(client) as stub:
+        stub.add_response(
+            "head_object",
+            {
+                "ETag": '"open-etag"',
+                "Metadata": {"state": "open"},
+                "LastModified": SERVER_TIME,
+                "ResponseMetadata": {
+                    "HTTPHeaders": {"date": format_datetime(SERVER_TIME, usegmt=True)}
+                },
+            },
+            ADDRESS,
+        )
+        stub.add_response(
+            "put_object",
+            {"ETag": '"held-etag"'},
+            {**ADDRESS, "IfMatch": '"open-etag"', "Body": ANY, "Metadata": {"state": "held"}},
+        )
+        stub.add_response(
+            "put_object",
+            {"ETag": '"open-2"'},
+            {**ADDRESS, "IfMatch": '"held-etag"', "Body": ANY, "Metadata": {"state": "open"}},
+        )
+        with claim_clean_day(storage, PROVIDER_DAY) as acquired:
+            assert acquired is True
+        stub.assert_no_pending_responses()
+
+
+def test_unexpected_lease_state_raises_value_error() -> None:
+    client, storage = _stub_storage()
+    with Stubber(client) as stub:
+        stub.add_response(
+            "head_object",
+            {
+                "ETag": '"bad-etag"',
+                "Metadata": {"state": "corrupt"},
+                "LastModified": SERVER_TIME,
+                "ResponseMetadata": {
+                    "HTTPHeaders": {"date": format_datetime(SERVER_TIME, usegmt=True)}
+                },
+            },
+            ADDRESS,
+        )
+        with pytest.raises(ValueError, match="Unexpected clean-day lock state"):
+            with claim_clean_day(storage, PROVIDER_DAY):
+                pytest.fail("must not enter with invalid lock state")
+        stub.assert_no_pending_responses()

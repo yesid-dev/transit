@@ -5,7 +5,7 @@
 		type AboutFiguresField,
 		type AboutFiguresProps,
 	} from '@yesid/ui/reporting';
-	import { aboutRailContext, type AboutRailContext } from '#lib/components/shell/aboutRail.ts';
+	import { aboutRailContext, type AboutRailContext } from '#lib/components/shell/shellContext.ts';
 
 	let {
 		title,

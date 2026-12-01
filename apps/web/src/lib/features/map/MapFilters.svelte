@@ -79,7 +79,9 @@
 	const t = $derived(MAP_COPY[locale]);
 	const collator = $derived(intl.collator(locale, { numeric: true, sensitivity: 'base' }));
 	const routeById = $derived(new Map(routes.map((route) => [route.id, route])));
-	const stopById = $derived(new Map(stops.map((stop) => [stop.id, stop])));
+	const stopById = $derived(
+		record || store.stops.size === 0 ? null : new Map(stops.map((stop) => [stop.id, stop])),
+	);
 	const selectedRouteIds = $derived(
 		[...new Set([...store.routes, ...(focusedLine ? [focusedLine] : [])])].sort((a, b) =>
 			collator.compare(a, b),
@@ -91,7 +93,9 @@
 	const selectedStopIds = $derived(
 		record ? [] : Array.from(store.stops).sort((a, b) => collator.compare(a, b)),
 	);
-	const selectedStops = $derived(selectedStopIds.map((id) => stopById.get(id) ?? fallbackStop(id)));
+	const selectedStops = $derived(
+		selectedStopIds.map((id) => stopById?.get(id) ?? fallbackStop(id)),
+	);
 	const selectedVehicleIds = $derived(
 		record ? [] : Array.from(store.vehicles).sort((a, b) => collator.compare(a, b)),
 	);
@@ -116,7 +120,7 @@
 					Number(visibleMarkers.length === 0)),
 	);
 	const entityOptions = $derived([
-		{ kind: 'bus', label: t.entityBus },
+		{ kind: 'vehicle', label: t.entityVehicle },
 		{ kind: 'stop', label: t.entityStop, stop: true },
 	] satisfies { kind: EntityKind; label: string; stop?: boolean }[]);
 	const alertOptions = $derived([

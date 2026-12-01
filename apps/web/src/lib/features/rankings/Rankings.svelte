@@ -9,7 +9,7 @@
 	import {
 		frameSurfaceRailContext,
 		type RegisterFrameSurfaceRail,
-	} from '#lib/components/shell/frameSurfaceRail.ts';
+	} from '#lib/components/shell/shellContext.ts';
 	import { ChartDetails, RangeMark } from '@yesid/ui/chart';
 	import { ControlsRail, Surface } from '@yesid/ui/layout';
 	import type { DataTableColumn } from '@yesid/ui/table';
@@ -46,6 +46,8 @@
 	import StateMark from '../record/StateMark.svelte';
 	import { departureHref } from '../record/departureIdentity.ts';
 	import { recordSectionLinks } from '../record/recordLinks.ts';
+	import { pinnedRecordUrl } from '../record/recordScreen.ts';
+	import { createSettledAwait } from '../record/settledRecord.svelte.ts';
 	import { recordStateFor } from '../record/recordStates.ts';
 	import {
 		cautiousOrder,
@@ -130,9 +132,10 @@
 	const pinned = $derived.by(() => {
 		const params = new SvelteURLSearchParams(url.searchParams);
 		params.set('provider', record.city);
-		const target = new URL(rankingHref(record.selection, locale, params), url);
-		const period = record.period && { ...record.period, preset: null };
-		return new URL(frameHref(target, { mode: 'record', period }), url);
+		return pinnedRecordUrl(new URL(rankingHref(record.selection, locale, params), url), {
+			city: record.city,
+			period: record.period,
+		});
 	});
 	const links = $derived(recordSectionLinks(pinned, 'ranking'));
 	const register = getContext<RegisterFrameSurfaceRail | undefined>(frameSurfaceRailContext);
@@ -148,37 +151,13 @@
 	const excludedTitle = $derived(t('Excluded, with the reason', 'Exclusions et motifs'));
 	const aboutTitle = $derived(t('About these figures', 'À propos de ces chiffres'));
 	type Result = Awaited<NonNullable<typeof record.answer>>;
-	let referenceResult = $state<{
-		query: NonNullable<typeof record.reference>;
-		answer: Awaited<typeof record.reference>;
-	}>();
-	const settledReference = $derived(
-		record.reference && isSettled(record.reference)
-			? record.reference
-			: referenceResult?.query === record.reference
-				? referenceResult?.answer
-				: undefined,
-	);
-	$effect(() => {
-		const query = record.reference;
-		let active = true;
-		if (!query || isSettled(query)) return;
-		const accept = (answer: Awaited<typeof query> | null) => {
-			if (active) referenceResult = { query, answer };
-		};
-		void query.then(accept, () => accept(null));
-		return () => {
-			active = false;
-		};
-	});
+	const settledReference = createSettledAwait(() => record.reference, { onReject: () => null });
 
 	/** A reference that fails reads as none, as it does in About these figures. */
 	function quietly<T>(value: Awaitable<T>): Awaitable<T | null> {
 		return isSettled(value) ? value : value.catch(() => null);
 	}
-	// The table is drawn once its ranking and its network reference are both in, so the verdict
-	// under each range never pushes the rows down after they appear (closing audit G3-M6). Answers
-	// drawn on the server stay drawn there.
+	// Draw the table once both ranking and network reference arrive so the verdict never shifts rows.
 	const tableReady = $derived(
 		record.answer
 			? whenAll(
@@ -336,7 +315,7 @@
 	}
 </script>
 
-<!-- The rail fits a 1280x720 laptop with every choice in view (closing audit G3-M5): the card's own
+<!-- The rail fits a 1280x720 laptop with every choice in view: the card's own
      label names the first choice, "By" sits beside its box, and only "Compare lines" keeps a label
      line above its box, its French label being too long to share a row. -->
 {#snippet choice(
@@ -812,7 +791,7 @@
 {#snippet about(data: RankingsRecord)}
 	{@const info = data.info[0]}
 	{@const minimum = sampleText(info.ranking_minimum_sample ?? info.minimum_sample, measure, locale)}
-	{@const result = settledReference ?? null}
+	{@const result = settledReference() ?? null}
 	{@const reference = rankingReference(result, data, measure, locale)}
 	<AboutFigures
 		title={aboutTitle}
@@ -1061,9 +1040,7 @@
 	.ranking-list:has(:global([data-record-pending])) {
 		min-block-size: var(--ranking-rows-wide);
 	}
-	/* While the table loads, what is under it (its card's foot, the dividers and the cards below)
-	   waits unseen, as the page footer does: a short answer then pulls it up before it is ever
-	   shown (closing audit G3-M6). */
+	/* While the table loads, hide content below it so a short answer pulls it up before paint. */
 	.ranking-screen:has(.ranking-list :global([data-record-pending]))
 		:is(.ranking-content > :global(:not(:first-child)), :global(.ranking-card footer)) {
 		visibility: hidden;

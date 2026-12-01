@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { isSettled, whenAll, type Awaitable } from '#lib/site/ready.ts';
+	import { whenAll, type Awaitable } from '#lib/site/ready.ts';
 	import { onMount, untrack, type Snippet } from 'svelte';
 	import { afterNavigate } from '$app/navigation';
 	import {
@@ -18,8 +18,13 @@
 	import { sectionsToggleCopy } from '#lib/components/shared/sectionsToggle.copy.ts';
 	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
 	import type { EngineResult, MethodEntry } from '#lib/server/engine.ts';
-	import { frameHref } from '#lib/site/frameState.ts';
-	import { longDate, pageCitation, registryUnitText, versionNumber } from '#lib/site/presenter.ts';
+	import {
+		longDate,
+		pageCitation,
+		recordCitation,
+		registryUnitText,
+		versionNumber,
+	} from '#lib/site/presenter.ts';
 	import type { DateWindow } from '#lib/record/window.ts';
 	import CiteBlock from './CiteBlock.svelte';
 	import MethodCard from './MethodCard.svelte';
@@ -30,6 +35,8 @@
 	import { methodCopy, methodReferenceStates } from './methodCatalog.copy.ts';
 	import { buildMethodViews, dataUserFields, methodGroups, methodName } from './methodCatalogText';
 	import { recordSectionLinks } from './recordLinks.ts';
+	import { pinnedRecordUrl } from './recordScreen.ts';
+	import { createSettledAwait } from './settledRecord.svelte.ts';
 	import { choose, lastGoodNote, recordConnection, tally } from './recordText.ts';
 
 	let {
@@ -59,14 +66,7 @@
 	const rangeFields = ['counts', 'exclusions', 'limits'] as const;
 	const title = $derived(choose(locale, 'How we measure', 'Comment on mesure'));
 	const canonical = $derived(new URL(url.pathname, url));
-	const csvScope = $derived.by(() => {
-		const selected = new URL(canonical);
-		selected.searchParams.set('provider', city);
-		return new URL(
-			frameHref(selected, { mode: 'record', period: period && { ...period, preset: null } }),
-			url,
-		);
-	});
+	const csvScope = $derived(pinnedRecordUrl(canonical, { city, period }));
 	const navigation = useSectionJump(afterNavigate);
 	let activeId = $state('method-overview');
 	let reading = $state<HTMLElement>();
@@ -87,22 +87,8 @@
 		return () => observer.disconnect();
 	});
 
-	type Catalogue = Awaited<typeof catalogue>;
-	let delivered = $state<{ request: Promise<Catalogue>; value: Catalogue }>();
-	const views = $derived(
-		isSettled(catalogue) ? catalogue : delivered?.request === catalogue ? delivered.value : null,
-	);
-	$effect(() => {
-		const request = catalogue;
-		if (isSettled(request)) return;
-		let current = true;
-		void request.then((value) => {
-			if (current) delivered = { request, value };
-		});
-		return () => {
-			current = false;
-		};
-	});
+	const settledCatalogue = createSettledAwait(() => catalogue);
+	const views = $derived(settledCatalogue());
 
 	const toggle = $derived(sectionsToggleCopy[locale]);
 	const hasMore = $derived(Boolean(views?.extra.length));
@@ -307,9 +293,16 @@
 			{@const share = recordSectionLinks(canonical, entry.id).share}
 			<CiteBlock
 				{locale}
-				text={`Transit. ${title}. ${registryUnitText(entry.text[locale].definition, locale)} (${versionNumber(
-					entry.method_version,
-				)}, ${longDate(entry.since, locale)}). ${share}`}
+				text={recordCitation({
+					subject: title,
+					details: [
+						`${registryUnitText(entry.text[locale].definition, locale)} (${versionNumber(
+							entry.method_version,
+						)}, ${longDate(entry.since, locale)}).`,
+					],
+					href: share,
+					locale,
+				})}
 			/>
 		{/each}
 	{/snippet}

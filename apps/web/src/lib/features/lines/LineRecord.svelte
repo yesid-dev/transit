@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { tick, untrack, type Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import {
 		pendingBlockSize,
 		skeletonBlockSize,
 		type RecordWaiting,
 	} from '../record/recordWaiting.ts';
-	import { isSettled, isWaitingResult, type Awaitable, type Ready } from '#lib/site/ready.ts';
+	import { isSettled, type Awaitable, type Ready } from '#lib/site/ready.ts';
 	import { page } from '$app/state';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import { SectionsToggle } from '@yesid/ui/brand';
@@ -16,12 +16,12 @@
 	import AboutFigures from '#lib/features/record/AboutFigures.svelte';
 	import RecordCard from '#lib/features/record/RecordCard.svelte';
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
+	import { heldWhileLoading, releaseWhenDrawn } from '#lib/features/record/heldReading.ts';
+	import { pinnedRecordUrl } from '#lib/features/record/recordScreen.ts';
 	import {
-		heldWhileLoading,
-		readingScroller,
-		releaseWhenDrawn,
-		scrollReadingTo,
-	} from '#lib/features/record/heldReading.ts';
+		preserveScrollAnchor,
+		settleReading,
+	} from '#lib/features/record/settledRecord.svelte.ts';
 	import RecordSkeleton from '#lib/features/record/RecordSkeleton.svelte';
 	import RecordUnavailable from '#lib/features/record/RecordUnavailable.svelte';
 
@@ -100,26 +100,17 @@
 		settled && (replacing || settled.source === requested) ? settled.record : requested,
 	);
 	let screen = $state<HTMLDivElement>();
-	async function settleReading<T>(reading: Awaitable<T>): Promise<Awaitable<T>> {
-		if (isSettled(reading)) return reading;
-		try {
-			const value = await reading;
-			return isWaitingResult(value) ? reading : value;
-		} catch {
-			return reading;
-		}
-	}
 	async function settleRecord(next: typeof requested): Promise<typeof requested> {
 		const [sections, directionalFrequency, network, networkDaily] = await Promise.all([
 			Promise.all(
 				next.sections.map(async ({ section, answer }) => ({
 					section,
-					answer: await settleReading(answer),
+					answer: (await settleReading(answer)).value,
 				})),
 			),
-			next.directionalFrequency ? settleReading(next.directionalFrequency) : null,
-			next.network ? settleReading(next.network) : null,
-			next.networkDaily ? settleReading(next.networkDaily) : null,
+			next.directionalFrequency ? (await settleReading(next.directionalFrequency)).value : null,
+			next.network ? (await settleReading(next.network)).value : null,
+			next.networkDaily ? (await settleReading(next.networkDaily)).value : null,
 		]);
 		return {
 			...next,
@@ -129,41 +120,12 @@
 			networkDaily,
 		};
 	}
-	async function keepReadingPosition() {
-		if (!screen) return;
-		const doc = screen.ownerDocument;
-		const pageRoot = doc.scrollingElement ?? doc.documentElement;
-		const scroller = readingScroller(screen, pageRoot);
-		if (scroller.scrollTop === 0) return;
-		const viewTop =
-			scroller === pageRoot ? 0 : scroller.getBoundingClientRect().top + scroller.clientTop;
-		const viewHeight =
-			scroller === pageRoot ? doc.documentElement.clientHeight : scroller.clientHeight;
-		const cards = [...screen.querySelectorAll<HTMLElement>('[data-slot="record-card"]')];
-		// Prefer the first card whose heading starts in the upper half of the view so an
-		// off-screen card above it shrinking cannot pull the reader's card upward; fall back
-		// to a tall card spanning the top of the view.
-		const visible =
-			cards.find((card) => {
-				const rect = card.getBoundingClientRect();
-				return rect.top >= viewTop && rect.top <= viewTop + viewHeight / 2;
-			}) ?? cards.find((card) => card.getBoundingClientRect().bottom > viewTop + 120);
-		if (!visible) return;
-		const top = visible.getBoundingClientRect().top;
-		await tick();
-		if (!visible.isConnected) return;
-		// Fulfilled readings are unwrapped before swapping `settled`, so `{#await}` blocks render
-		// synchronously in `tick()` with no spurious held reserve and we can keep the anchor in place
-		// before paint.
-		const delta = visible.getBoundingClientRect().top - top;
-		if (Math.abs(delta) > 0.5) scrollReadingTo(scroller, scroller.scrollTop + delta);
-	}
 	$effect(() => {
 		const next = requested;
 		let active = true;
 		void settleRecord(next).then((resolved) => {
 			if (!active) return;
-			if (replacing) void keepReadingPosition();
+			if (replacing) void preserveScrollAnchor(screen);
 			settled = { source: next, record: resolved };
 		});
 		return () => {
@@ -214,14 +176,12 @@
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	const title = (section: LineSection) => t(...lineSectionTitles[section]);
 	const term = $derived(overviewCopy[locale]);
-	const pinned = $derived.by(() => {
-		const link = lineViewHref(url, 'record', record.direction);
-		link.searchParams.set('provider', record.city);
-		return new URL(
-			frameHref(link, { mode: 'record', period: { ...record.period, preset: null } }),
-			url,
-		);
-	});
+	const pinned = $derived(
+		pinnedRecordUrl(lineViewHref(url, 'record', record.direction), {
+			city: record.city,
+			period: record.period,
+		}),
+	);
 	const link = (path: string) => carryFrameState(localizeHref(path, locale, record.city), pinned);
 	const corridorMap = $derived.by(() => {
 		const target = new URL(localizeHref('/map', locale, record.city), pinned);
@@ -404,7 +364,7 @@
 				key: 'counted',
 				label: term.counted,
 				waitingLines: waiting ? 2 : undefined,
-				// This screen's own count; how counting weighs lines lives on How we measure (S5).
+				// This screen's own count; how counting weighs lines lives on How we measure.
 				text: answer
 					? `${name}${locale === 'fr' ? '\u00a0: ' : ': '}${lineEvidenceSample(answer.evidence, locale)}.`
 					: null,

@@ -5,8 +5,9 @@ import random
 from dataclasses import replace
 
 import pytest
+from history_fixtures import write_pack
 
-from transit_ops.history.pack import PackCorrupt, read_pack, read_stream, write_pack
+from transit_ops.history.pack import PackCorrupt, read_pack, read_stream
 
 
 def payloads():

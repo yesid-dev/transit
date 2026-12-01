@@ -1,10 +1,41 @@
 import { render } from '@testing-library/svelte';
 import { afterEach, expect, it, vi } from 'vitest';
+import type { CaptureSnapshot } from './captureSnapshot.ts';
 import LiveCaptureHarness from './LiveCaptureHarness.svelte';
 import { livePause } from './livePause.ts';
+import { configureV1Runtime } from './runtime.ts';
+
+function snapshotAt(publishedAt: string): CaptureSnapshot {
+	return {
+		version: 2,
+		city: 'fixture-city',
+		published_at: publishedAt,
+		stable_vehicle_ids: true,
+		feeds: {
+			vehicles: {
+				family: 'vehicle_positions',
+				captured_at: publishedAt,
+				source_at: publishedAt,
+				fresh_for_seconds: 60,
+				source_lag_seconds: 0,
+				read_failed: false,
+			},
+		},
+		vehicle_positions: [],
+		alerts: [],
+	};
+}
+
+let restoreRuntime: (() => void) | undefined;
 
 afterEach(() => {
+	restoreRuntime?.();
+	restoreRuntime = undefined;
 	livePause.reset();
+	Object.defineProperty(document, 'visibilityState', {
+		configurable: true,
+		value: 'visible',
+	});
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
 });
@@ -26,4 +57,83 @@ it('stops the 20 s refresh while live updates are paused and refreshes at once o
 	expect(fetcher).toHaveBeenCalledTimes(2);
 	await vi.advanceTimersByTimeAsync(20_000);
 	expect(fetcher).toHaveBeenCalledTimes(3);
+});
+
+it('retains the last snapshot on transient failure and backs off on 503 Retry-After', async () => {
+	vi.useFakeTimers();
+	const initial = snapshotAt('2026-06-21T12:00:00Z');
+	const updated = snapshotAt('2026-06-21T12:00:25Z');
+	const fetcher = vi
+		.fn<typeof fetch>()
+		.mockResolvedValueOnce(new Response(null, { status: 503, headers: { 'retry-after': '5' } }))
+		.mockResolvedValueOnce(Response.json(updated));
+	vi.stubGlobal('fetch', fetcher);
+
+	const { getByTestId } = render(LiveCaptureHarness, {
+		city: 'fixture-city',
+		capture: Promise.resolve(initial),
+	});
+	await vi.advanceTimersByTimeAsync(0);
+	expect(getByTestId('state')).toHaveTextContent('seed:2026-06-21T12:00:00Z');
+
+	await vi.advanceTimersByTimeAsync(20_000);
+	expect(fetcher).toHaveBeenCalledTimes(1);
+	// Retained snapshot is preserved instead of wiped to null.
+	expect(getByTestId('state')).toHaveTextContent('seed:2026-06-21T12:00:00Z');
+
+	await vi.advanceTimersByTimeAsync(4_999);
+	expect(fetcher).toHaveBeenCalledTimes(1);
+	await vi.advanceTimersByTimeAsync(1);
+	expect(fetcher).toHaveBeenCalledTimes(2);
+	expect(getByTestId('state')).toHaveTextContent('refreshed:2026-06-21T12:00:25Z');
+});
+
+it('pauses while hidden and refreshes immediately when visible again', async () => {
+	vi.useFakeTimers();
+	const fetcher = vi.fn(async () => Response.json(snapshotAt('2026-06-21T12:01:00Z')));
+	vi.stubGlobal('fetch', fetcher);
+	render(LiveCaptureHarness, { city: 'fixture-city', capture: Promise.resolve(null) });
+	await vi.advanceTimersByTimeAsync(0);
+
+	Object.defineProperty(document, 'visibilityState', {
+		configurable: true,
+		value: 'hidden',
+	});
+	document.dispatchEvent(new Event('visibilitychange'));
+	await vi.advanceTimersByTimeAsync(60_000);
+	expect(fetcher).toHaveBeenCalledTimes(0);
+
+	Object.defineProperty(document, 'visibilityState', {
+		configurable: true,
+		value: 'visible',
+	});
+	document.dispatchEvent(new Event('visibilitychange'));
+	await vi.advanceTimersByTimeAsync(0);
+	expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it('reacts to runtime.refresh.epoch even while paused', async () => {
+	vi.useFakeTimers();
+	let epoch = $state(0);
+	restoreRuntime = configureV1Runtime({
+		refresh: {
+			get epoch() {
+				return epoch;
+			},
+		},
+	});
+	const fetcher = vi.fn(async () => Response.json(snapshotAt('2026-06-21T12:02:00Z')));
+	vi.stubGlobal('fetch', fetcher);
+	livePause.set(true);
+	render(LiveCaptureHarness, { city: 'fixture-city', capture: Promise.resolve(null) });
+	await vi.advanceTimersByTimeAsync(0);
+	expect(fetcher).toHaveBeenCalledTimes(0);
+
+	epoch = 1;
+	await vi.advanceTimersByTimeAsync(0);
+	expect(fetcher).toHaveBeenCalledTimes(1);
+	expect(fetcher).toHaveBeenCalledWith(
+		'/api/live?city=fixture-city',
+		expect.objectContaining({ cache: 'no-cache' }),
+	);
 });

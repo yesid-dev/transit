@@ -14,9 +14,9 @@ type QuestionTiming = {
 // the event, and every copy carries the same request.
 const byRequest = new WeakMap<Request, QuestionTiming[]>();
 
-function servedRequest() {
+export function servedRequest() {
 	try {
-		return getRequestEvent().request;
+		return getRequestEvent().request ?? null;
 	} catch {
 		return null;
 	}

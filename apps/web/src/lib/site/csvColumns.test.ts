@@ -22,11 +22,11 @@ function engineIds() {
 		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
 		.map(([, content]) => content)
 		.join('\n');
-	const scorecard = readFileSync(new URL('scorecard.py', engineRoot), 'utf8');
 	const constants = new Map(
-		[...`${measures}\n${scorecard}`.matchAll(/^_?([A-Z][A-Z0-9_]*) = "([a-z0-9_]+)"/gmu)].map(
-			([, name, id]) => [name!, id!],
-		),
+		[...measures.matchAll(/^_?([A-Z][A-Z0-9_]*) = "([a-z0-9_]+)"/gmu)].map(([, name, id]) => [
+			name!,
+			id!,
+		]),
 	);
 	const measureIds = [...measures.matchAll(/Measure\(\s*"([a-z0-9_]+)"/gu)].map(([, id]) => id!);
 	const familyIds = [

@@ -307,3 +307,80 @@ export function frameHref(
 	}
 	return target.pathname + target.search + target.hash;
 }
+
+export type DetailTab = 'reliability' | 'detail' | 'schedule';
+
+/** The `tab` query value of a view; the record (`reliability`) is the bare URL's view and has none. */
+export function detailTabQueryValue(tab: DetailTab): string | null {
+	return tab === 'reliability' ? null : tab;
+}
+
+export function detailTabFromSearchParams(searchParams: Pick<URLSearchParams, 'get'>): DetailTab {
+	const value = searchParams.get('tab');
+	return value === 'detail' || value === 'schedule' ? value : 'reliability';
+}
+
+export function canonicalDetailTabLocation(url: URL): string | null {
+	const values = url.searchParams.getAll('tab');
+	if (
+		values.length === 0 ||
+		(values.length === 1 && (values[0] === 'detail' || values[0] === 'schedule'))
+	) {
+		return null;
+	}
+
+	const canonical = new URL(url);
+	const selected = detailTabQueryValue(detailTabFromSearchParams(canonical.searchParams));
+	canonical.searchParams.delete('tab');
+	if (selected !== null) canonical.searchParams.set('tab', selected);
+
+	return `${canonical.pathname}${canonical.search}`;
+}
+
+export function lineFrameView(url: URL): 'record' | 'schedule' | 'live' {
+	const { searchParams } = url;
+	const tab = detailTabFromSearchParams(searchParams);
+	if (searchParams.get('frameMode') === 'live' || tab === 'detail') return 'live';
+	return tab === 'schedule' ? 'schedule' : 'record';
+}
+
+export function stopFrameView({ searchParams }: URL): 'record' | 'live' {
+	const tab = detailTabFromSearchParams(searchParams);
+	return searchParams.get('frameMode') === 'live' || tab === 'detail' ? 'live' : 'record';
+}
+
+export function stopViewHref(url: URL, view: 'record' | 'live'): URL {
+	const target = new URL(url);
+	target.hash = '';
+	target.searchParams.set('frameMode', view);
+	target.searchParams.delete('tab');
+	return target;
+}
+
+export function networkRecordView({ searchParams }: URL): boolean {
+	return searchParams.get('frameMode') !== 'live';
+}
+
+export type RecordMapLayer = 'live' | 'stops' | 'corridors' | 'clear-run' | 'speed' | 'waits';
+
+export function isStretchLayer(layer: string | null): layer is 'clear-run' | 'speed' {
+	return layer === 'clear-run' || layer === 'speed';
+}
+
+export function isReadingsLayer(layer: string | null): layer is 'clear-run' | 'speed' | 'waits' {
+	return layer === 'clear-run' || layer === 'speed' || layer === 'waits';
+}
+
+export function mapLayerFor(params: Pick<URLSearchParams, 'get'>): RecordMapLayer {
+	const layer = params.get('mapLayer');
+	if (
+		layer === 'stops' ||
+		layer === 'corridors' ||
+		layer === 'clear-run' ||
+		layer === 'speed' ||
+		layer === 'waits'
+	)
+		return layer;
+	if (layer === null && params.get('frameMode') === 'record') return 'stops';
+	return 'live';
+}

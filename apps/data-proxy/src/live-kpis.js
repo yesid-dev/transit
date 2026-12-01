@@ -1,19 +1,20 @@
+import { cacheMatch, defaultEdgeCache, scheduleCachePut } from "./answer-cache.js";
 import { noStoreHeaders, noStoreResponse, preflightResponse } from "./cors.js";
-import { cacheMatch, serveQuestion } from "./questions.js";
+import { admit, serveQuestion } from "./questions.js";
 
-const CADENCE_SECONDS = 30;
-const VEHICLE_FRESHNESS_LIMIT_SECONDS = 60;
+export const KPI_CADENCE_SECONDS = 30;
+export const KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS = 60;
 const RESPONSE_HEADERS = noStoreHeaders({
   "content-type": "application/json; charset=utf-8",
 });
 
-function isFresh(feed, now, limits = Infinity) {
+function isCurrentFeed(feed, now, limitSeconds = Infinity) {
   const captured = Date.parse(feed?.captured_at);
   const source = Date.parse(feed?.source_at ?? feed?.captured_at);
-  const freshness = Math.min(feed?.fresh_for_seconds, limits) * 1_000;
+  const maxAgeMs = Math.min(feed?.fresh_for_seconds, limitSeconds) * 1_000;
   return feed?.read_failed === false &&
-    now - captured >= -5_000 && now - captured < freshness &&
-    now - source >= -5_000 && now - source < freshness + feed.source_lag_seconds * 1_000;
+    now - captured >= -5_000 && now - captured < maxAgeMs &&
+    now - source >= -5_000 && now - source < maxAgeMs + feed.source_lag_seconds * 1_000;
 }
 
 function mean({ sum, count }) {
@@ -61,8 +62,8 @@ function summarize(capture, schedule, city) {
 }
 
 function payload(reading, now) {
-  const usable = isFresh(reading?.vehicleFeed, now, VEHICLE_FRESHNESS_LIMIT_SECONDS);
-  const delaysUsable = usable && isFresh(reading.tripFeed, now);
+  const usable = isCurrentFeed(reading?.vehicleFeed, now, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS);
+  const delaysUsable = usable && isCurrentFeed(reading.tripFeed, now);
   const stamp = usable ? Date.parse(reading.vehicleFeed.captured_at) : null;
   return {
     snapshotAt: stamp === null ? null : new Date(stamp).toISOString().replace(/\.\d{3}Z$/, "Z"),
@@ -85,18 +86,21 @@ export async function serveLiveKpis(request, env, ctx, publicCities, defaultCity
   }
 
   const origin = new URL(request.url).origin;
-  const cache = globalThis.caches?.default;
+  const cache = defaultEdgeCache();
   const key = new Request(`${origin}/__transit_live_kpis/v2/${defaultCity}`);
   let reading = null;
   try {
     const cached = await cacheMatch(cache, key);
     if (cached) reading = await cached.json();
     if (!reading && publicCities?.has(defaultCity)) {
+      let admission;
+      const visitorIp = request.headers.get("cf-connecting-ip");
+      const authorize = () => admission ??= admit(env, visitorIp);
       const load = async (path) => {
         const response = await serveQuestion(new Request(`${origin}/v2/${defaultCity}/${path}`, {
           headers: request.headers,
           signal: request.signal,
-        }), env, ctx, publicCities);
+        }), env, ctx, publicCities, { authorize });
         if (response.ok && response.headers.get("x-transit-answer") !== "last-good")
           return response.json();
         await response.body?.cancel();
@@ -105,9 +109,14 @@ export async function serveLiveKpis(request, env, ctx, publicCities, defaultCity
       const [capture, schedule] = await Promise.allSettled([load("live"), load("schedule-index")]);
       reading = summarize(capture.value, schedule.value, defaultCity);
       // This transient cache limits recomputation. Check data timestamps again on every serve.
-      if (cache && reading) ctx.waitUntil(cache.put(key, Response.json(reading, {
-        headers: { "cache-control": `public, max-age=${CADENCE_SECONDS}` },
-      })).catch(() => {}));
+      if (cache && reading) {
+        scheduleCachePut(cache, key, JSON.stringify(reading), {
+          ttl: KPI_CADENCE_SECONDS,
+          contentType: "application/json",
+          waitUntil: ctx?.waitUntil ? (promise) => ctx.waitUntil(promise) : null,
+          label: "Transit KPI cache write failed",
+        });
+      }
     }
   } catch {
     // The brand site selects its labelled demo when a lane is unavailable.

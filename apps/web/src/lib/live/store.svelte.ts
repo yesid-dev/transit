@@ -12,7 +12,6 @@ import { DEFAULT_LIVE_TTL_S, freshnessAgeSeconds } from '#lib/live/freshness.ts'
 import { getV1Runtime } from '#lib/live/runtime.ts';
 import { providerLocalDateKey } from '#lib/utils/serviceDate.ts';
 import { untrack } from 'svelte';
-import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type {
 	AlertsFile,
 	Manifest,
@@ -23,6 +22,7 @@ import type {
 } from '#lib/schemas/index.ts';
 import { buildLiveIndex, type LiveIndex } from './index';
 import { livePause } from '#lib/live/livePause.ts';
+import { canPoll, waitWithSignal, watchPollLifecycle } from './livePoll.ts';
 
 const STALE_TTL_MULTIPLIER = 3;
 const CAPTURE_STALE_SECONDS = { alerts: 900, trips: 300, departures: 300 } as const;
@@ -76,7 +76,6 @@ export interface LiveReadContext {
 }
 
 export interface LiveReader {
-	refreshManifest?(context: LiveReadContext): Promise<Manifest>;
 	vehicles(context: LiveReadContext): Promise<VehiclesFile & CaptureEvidence>;
 	trips(context: LiveReadContext): Promise<TripsFile & CaptureEvidence>;
 	stopDepartures(context: LiveReadContext): Promise<StopDeparturesFile & CaptureEvidence>;
@@ -121,11 +120,12 @@ export function createLiveStore(
 	options: LiveStoreOptions = {},
 ): LiveStore {
 	const runtime = getV1Runtime();
-	let ttlMs = liveTtlMs(manifest);
-	let staleThresholdS = (ttlMs / 1000) * STALE_TTL_MULTIPLIER;
-	let adapterCtx: LiveReadContext = { manifest };
+	const ttlMs = liveTtlMs(manifest);
+	const staleThresholdS = (ttlMs / 1000) * STALE_TTL_MULTIPLIER;
+	const adapterCtx: LiveReadContext = { manifest };
 	let tripScope = options.tripScope ?? null;
-	const baselineFamilies = new SvelteSet<LiveFamily>(options.families ?? LIVE_FAMILIES);
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- non-reactive internal config set
+	const baselineFamilies = new Set<LiveFamily>(options.families ?? LIVE_FAMILIES);
 	const initialNetwork = baselineFamilies.has('network') ? (options.seed?.network ?? null) : null;
 
 	let vehicles = $state<(VehiclesFile & CaptureEvidence) | null>(null);
@@ -156,12 +156,14 @@ export function createLiveStore(
 		network: initialFamilyState(familyRefCounts.network > 0, initialNetwork?.generated_utc ?? null),
 	});
 
-	const nextPollAt = new SvelteMap<LiveFamily, number>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- non-reactive scheduler deadline map
+	const nextPollAt = new Map<LiveFamily, number>();
 	let pollTimer: ReturnType<typeof setTimeout> | null = null;
 	let clockDispose: (() => void) | null = null;
 	let refreshInFlight: Promise<void> | null = null;
 	let forcedController: AbortController | null = null;
-	const activeControllers = new SvelteSet<AbortController>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- non-reactive in-flight controller tracker
+	const activeControllers = new Set<AbortController>();
 	let refreshGeneration = 0;
 	let lifecycleWired = false;
 	let started = false;
@@ -403,20 +405,7 @@ export function createLiveStore(
 				if (!(error instanceof CaptureScopeRefreshing)) throw error;
 				if (!isCurrent()) break;
 				familyStatesValue[family] = { ...familyStatesValue[family], refreshing: true };
-				const signal = context.signal;
-				signal?.throwIfAborted();
-				await new Promise<void>((resolve, reject) => {
-					const finish = () => {
-						signal?.removeEventListener('abort', abort);
-						resolve();
-					};
-					const abort = () => {
-						clearTimeout(timer);
-						reject(signal?.reason);
-					};
-					const timer = setTimeout(finish, error.retryAfterMs);
-					signal?.addEventListener('abort', abort, { once: true });
-				});
+				await waitWithSignal(error.retryAfterMs, context.signal);
 			}
 		}
 		throw new DOMException('Live scope changed', 'AbortError');
@@ -447,13 +436,10 @@ export function createLiveStore(
 		controller: AbortController,
 		generation: number,
 		token: number,
-		pendingFamilies: SvelteSet<LiveFamily>,
+		pendingFamilies: Set<LiveFamily>,
 	): Promise<void> {
 		if (!requestIsCurrent(family, token, generation, controller)) {
 			pendingFamilies.delete(family);
-			if (requestIsCurrent(family, token, generation, controller) && !nextPollAt.has(family)) {
-				nextPollAt.set(family, Date.now() + ttlMs);
-			}
 			schedulePolling();
 			return;
 		}
@@ -540,7 +526,8 @@ export function createLiveStore(
 		requestCache?: RequestCache,
 	): Promise<void> {
 		const selectedFamilies = [
-			...new SvelteSet(
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local batch deduplication
+			...new Set(
 				requestedFamilies.filter(
 					(family) =>
 						familyStatesValue[family].active && familyStatesValue[family].phase !== 'loading',
@@ -557,8 +544,10 @@ export function createLiveStore(
 			signal: controller.signal,
 			requestCache,
 		};
-		const pendingFamilies = new SvelteSet(selectedFamilies);
-		const batchTokens = new SvelteMap<LiveFamily, number>();
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local in-flight batch state
+		const pendingFamilies = new Set(selectedFamilies);
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local request token map
+		const batchTokens = new Map<LiveFamily, number>();
 		let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
 		for (const family of selectedFamilies) {
 			nextPollAt.delete(family);
@@ -624,23 +613,8 @@ export function createLiveStore(
 			const state = familyStatesValue[family];
 			familyStatesValue[family] = { ...state, phase: inactiveOrSettledPhase(state) };
 		}
-		const generation = refreshGeneration;
 		activeControllers.add(controller);
 		try {
-			if (reader.refreshManifest) {
-				const latest = await reader.refreshManifest({
-					...adapterCtx,
-					signal: controller.signal,
-					requestCache: 'no-cache',
-				});
-				if (generation !== refreshGeneration || controller.signal.aborted) return;
-				if (latest.provider !== manifest.provider)
-					throw new Error('Refresh manifest belongs to another provider');
-				manifest = latest;
-				adapterCtx = { manifest };
-				ttlMs = liveTtlMs(manifest);
-				staleThresholdS = (ttlMs / 1000) * STALE_TTL_MULTIPLIER;
-			}
 			await runBatch(activeFamilies(), 'no-cache');
 			const failure = activeFamilies()
 				.map((family) => familyStatesValue[family].error)
@@ -674,7 +648,8 @@ export function createLiveStore(
 
 	function subscribeFamilies(families: readonly LiveFamily[]): () => void {
 		return untrack(() => {
-			const leasedFamilies = [...new SvelteSet(families)];
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local deduplication
+			const leasedFamilies = [...new Set(families)];
 			const activatedFamilies: LiveFamily[] = [];
 			for (const family of leasedFamilies) {
 				const previous = familyRefCounts[family];
@@ -725,12 +700,6 @@ export function createLiveStore(
 		if (started && scope && canPoll()) void runBatch(scopedFamilies);
 	}
 
-	function canPoll(): boolean {
-		const visible = typeof document === 'undefined' || document.visibilityState !== 'hidden';
-		const online = typeof navigator === 'undefined' || navigator.onLine !== false;
-		return visible && online;
-	}
-
 	function pausePolling(): void {
 		if (pollTimer) {
 			clearTimeout(pollTimer);
@@ -773,32 +742,18 @@ export function createLiveStore(
 		else pausePolling();
 	}
 
-	let unlistenPause: (() => void) | null = null;
+	let unwatchLifecycle: (() => void) | null = null;
 	function wireLifecycle(): void {
 		if (lifecycleWired) return;
 		lifecycleWired = true;
-		unlistenPause = livePause.listen(handleLifecycleChange);
-		if (typeof document !== 'undefined') {
-			document.addEventListener('visibilitychange', handleLifecycleChange);
-		}
-		if (typeof window !== 'undefined') {
-			window.addEventListener('online', handleLifecycleChange);
-			window.addEventListener('offline', handleLifecycleChange);
-		}
+		unwatchLifecycle = watchPollLifecycle(handleLifecycleChange);
 	}
 
 	function unwireLifecycle(): void {
 		if (!lifecycleWired) return;
 		lifecycleWired = false;
-		unlistenPause?.();
-		unlistenPause = null;
-		if (typeof document !== 'undefined') {
-			document.removeEventListener('visibilitychange', handleLifecycleChange);
-		}
-		if (typeof window !== 'undefined') {
-			window.removeEventListener('online', handleLifecycleChange);
-			window.removeEventListener('offline', handleLifecycleChange);
-		}
+		unwatchLifecycle?.();
+		unwatchLifecycle = null;
 	}
 
 	function start(): void {

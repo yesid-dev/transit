@@ -118,12 +118,12 @@ def test_checks_both_row_counts(tmp_path, side):
     "pg_type,value",
     [
         ("timestamp with time zone", "2026-11-01 00:00:00+00"),
-        ("numeric(12,2)", "1.50"),
-        ("numeric", "1.50"),
-        ("uuid", "00000000-0000-0000-0000-000000000001"),
+        ("date", "2026-11-01"),
+        ("double precision", "1.5"),
+        ("boolean", "true"),
     ],
 )
-def test_accepts_the_declared_types_including_aliases(tmp_path, pg_type, value):
+def test_accepts_the_declared_types(tmp_path, pg_type, value):
     csv, written, expected = window(tmp_path, f"id,value\n1,{value}\n".encode(), pg_type)
     expected = replace(expected, object_sha256=written.sha256)
     checks = check_window_files(
@@ -184,7 +184,7 @@ def test_unreadable_metadata_is_a_named_failure(tmp_path, payload):
 
 def test_refuses_millisecond_timestamp_storage(tmp_path):
     csv, written, expected = window(
-        tmp_path, b"id,value\n1,2026-11-01 00:00:00.123456\n", "timestamp without time zone"
+        tmp_path, b"id,value\n1,2026-11-01 00:00:00.123456+00\n", "timestamp with time zone"
     )
     target = changed_file(
         tmp_path, written, "SELECT id, value::TIMESTAMP_MS AS value FROM original"

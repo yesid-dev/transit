@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	dataHealthQuestion,
+	isHeavyQuestion,
 	mapRecordQuestion,
 	measureQuestion,
 	overviewRankingQuestion,
@@ -94,5 +95,34 @@ describe('periodQuestion day_type and time_band cuts', () => {
 		expect(params.day_type).toBe('weekday');
 		expect(params.hour).toBe('8');
 		expect(params).not.toHaveProperty('time_band');
+	});
+});
+
+describe('isHeavyQuestion', () => {
+	it.each([
+		[{ measure: 'crowding' }],
+		[{ measure: 'waiting_and_gaps' }],
+		[{ measure: 'stretch_timing' }],
+		[{ measure: 'stretch_time_lost' }],
+		[{ measure: 'stretch_clear_run_speed' }],
+		[{ measure: 'vehicle_days_in_service' }],
+		[{ measure: 'vehicle_field_completeness' }],
+		[{ measure: 'vehicle_reporting_gaps_per_100_hours' }],
+		[{ measure: 'vehicle_unfinished_trips' }],
+		[{ measure: 'vehicles', vehicle: '40061' }],
+		[{ kind: 'vehicle', measure: 'vehicle_on_time' }],
+	])('classifies heavy engine period scans as heavy: %j', (parameters) => {
+		expect(isHeavyQuestion(parameters)).toBe(true);
+	});
+
+	it.each([
+		[{ measure: 'on_time' }],
+		[{ measure: 'punctuality' }],
+		[{ measure: 'late' }],
+		[{ measure: 'alert_counts' }],
+		[{ measure: 'vehicles' }],
+		[{ kind: 'line', measure: 'on_time' }],
+	])('keeps quick measures out of the heavy bucket: %j', (parameters) => {
+		expect(isHeavyQuestion(parameters)).toBe(false);
 	});
 });

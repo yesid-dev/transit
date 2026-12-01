@@ -143,8 +143,8 @@ export const METRIC_SUMMARIES: Readonly<
 		anchor: 'seasonality',
 		name: { fr: 'Saisonnalité hebdomadaire', en: 'Weekday seasonality' },
 		oneLiner: {
-			fr: 'Regroupe les relevés par jour de la semaine (lun.–dim., heure locale) et montre par jour le retard moyen et la part de retards graves sur tout l’historique conservé (jusqu’à 730 jours), donc un motif de long terme plutôt que les derniers jours.',
-			en: 'Groups readings by weekday (Mon–Sun, local time) and shows, per weekday, the average lateness and severe-delay share over the route’s full retained history (730-day retention), showing a long-run pattern rather than just the last few days.',
+			fr: 'Regroupe les relevés par jour de la semaine (lun. au dim., heure locale) et montre par jour le retard moyen et la part de retards graves sur tout l’historique conservé (jusqu’à 730 jours), donc un motif de long terme plutôt que les derniers jours.',
+			en: 'Groups readings by weekday (Mon to Sun, local time) and shows, per weekday, the average lateness and severe-delay share over the route’s full retained history (730-day retention), showing a long-run pattern rather than just the last few days.',
 		},
 	},
 };

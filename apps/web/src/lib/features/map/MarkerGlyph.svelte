@@ -1,6 +1,6 @@
 <script lang="ts">
 	interface Props {
-		kind: 'bus' | 'stop';
+		kind: 'vehicle' | 'stop';
 		class?: string;
 	}
 	let { kind, class: className = '' }: Props = $props();
@@ -13,7 +13,7 @@
 	role="presentation"
 	aria-hidden="true"
 >
-	{#if kind === 'bus'}
+	{#if kind === 'vehicle'}
 		<rect x="6.5" y="3.5" width="13" height="19" rx="4" fill="currentColor" />
 		<rect
 			x="8.9"

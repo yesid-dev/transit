@@ -1,7 +1,7 @@
 <script lang="ts" module>
 	import type { RecordWaiting } from './recordWaiting.ts';
 
-	/** Every shape of the skeleton spec (D3), with the counts the screens will pass. */
+	/** Every skeleton shape with the counts the screens pass. */
 	export const harnessShapes: { label: string; waiting: RecordWaiting }[] = [
 		{ label: 'answer', waiting: 'answer' },
 		{ label: 'answer, comparison line', waiting: { shape: 'answer', comparison: true } },

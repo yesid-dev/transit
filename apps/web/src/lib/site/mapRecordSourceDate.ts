@@ -1,3 +1,4 @@
-export const mapRecordSourceDateContext = Symbol('map record source date');
-
-export const mapSourceCreditContext = Symbol('map source credit');
+export {
+	mapRecordSourceDateContext,
+	mapSourceCreditContext,
+} from '#lib/components/shell/shellContext.ts';

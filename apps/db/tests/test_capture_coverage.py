@@ -15,7 +15,6 @@ import transit_ops.capture_coverage as package
 from transit_ops.capture_coverage import rules
 from transit_ops.capture_coverage.rules import (
     CaptureKey,
-    CoverageFloor,
     CoveredInterval,
 )
 
@@ -34,29 +33,10 @@ def test_capture_key_equals_a_plain_pair():
     assert CaptureKey("alert_snapshot", 42) != key
 
 
-def test_reasons_follow_the_one_order():
-    assert rules.NOT_MEASURED_REASONS == (
-        "schedule_not_kept",
-        "captures_not_available",
-        "no_capture_record",
-        "capture_gap",
-        "window_too_short",
-        "applicability_unresolved",
-        "schedule_mismatch",
-    )
-    applicable = {"schedule_not_kept", "captures_not_available"}
-    assert next(r for r in rules.NOT_MEASURED_REASONS if r in applicable) == "schedule_not_kept"
-
-
-def test_constants_and_floors_have_the_specified_values():
-    assert package.RULES_VERSION is rules.RULES_VERSION
-    assert rules.RULES_VERSION == 1
+def test_constants_have_the_specified_values():
+    assert package.USABLE_SPACING_MAX_SECONDS is rules.USABLE_SPACING_MAX_SECONDS
     assert rules.USABLE_SPACING_MAX_SECONDS == 120
     assert rules.FRESH_FEED_AGE_SECONDS == 120
-    assert rules.MIN_MEASURED_TRIP_SHARE == 0.90
-    assert rules.ABSENCE_MIN_USABLE_POLLS == 4
-    assert rules.ABSENCE_FLOOR == CoverageFloor(0.80, 300)
-    assert rules.RATE_FLOOR == CoverageFloor(0.80, None)
 
 
 def test_package_imports_no_database_code():
@@ -358,88 +338,6 @@ def test_newest_timestamp_history_is_per_feed_and_header_alerts_are_tested():
     ]
 
 
-def window(spans, start=0, end=600, floor=rules.ABSENCE_FLOOR, **kwargs):
-    return rules.judge_window(
-        make_intervals(*[(at(a), at(b)) for a, b in spans]),
-        at(start),
-        at(end),
-        floor=floor,
-        **kwargs,
-    )
-
-
-def test_window_of_zero_length_is_no_window_with_null_share():
-    assert window([], end=0) == rules.WindowCoverage(0, 0, None, None, 0, "no_window", "polls")
-
-
-def test_share_of_exactly_eighty_percent_passes():
-    assert window([(0, 480)]).verdict == "covered"
-    assert window([(0, 479.999999)]).verdict == "not_covered"
-
-
-def test_gap_of_exactly_three_hundred_seconds_passes():
-    assert window([(0, 600), (900, 1800)], end=1800).verdict == "covered"
-    assert window([(0, 600), (900.000001, 1800)], end=1800).verdict == "not_covered"
-    assert window([(0, 600), (901, 1800)], end=1800).verdict == "not_covered"
-
-
-def test_rate_floor_has_no_gap_limit():
-    spans = [(0, 3000), (4200, 7200)]
-    assert window(spans, end=7200, floor=rules.RATE_FLOOR).verdict == "covered"
-    assert window(spans, end=7200).verdict == "not_covered"
-
-
-def test_guaranteed_count_from_intervals_only():
-    assert window([(0, 600)]).usable_poll_count == 5
-    assert window([(0, 119), (200, 319)]).usable_poll_count == 0
-
-
-def test_longest_gap_counts_the_window_edges():
-    assert window([(60, 480)]).longest_gap_seconds == 120
-    assert window([(120, 540)]).longest_gap_seconds == 120
-    assert window([]).longest_gap_seconds == 600
-    assert window([(-100, -1), (601, 700)]).covered_seconds == 0
-
-
-def test_intervals_past_the_window_are_clipped():
-    assert window([(500, 800), (-100, 300)], basis="summary_5m") == rules.WindowCoverage(
-        600, 400, 2 / 3, 200, 2, "not_covered", "summary_5m"
-    )
-
-
-def test_coverage_cases_give_their_expected_verdicts():
-    from coverage_fixtures import CASES
-
-    assert set(CASES) == {
-        "cancel_flag_then_outage",
-        "fully_covered_day",
-    }
-    for case in CASES.values():
-        polls = rules.usable_polls(
-            case.polls,
-            read_source=case.read_source,
-            consumed_captures=case.consumed_captures,
-            service_spans=case.service_spans,
-            source_lag_seconds=case.source_lag_seconds,
-        )
-        intervals = rules.covered_intervals(polls)
-        result = rules.judge_window(intervals, case.start_utc, case.end_utc, floor=case.floor)
-        assert result.verdict == case.expected_verdict
-
-
-def test_judge_input_checks():
-    bad_inputs = [
-        ([], at(1), START),
-        ([CoveredInterval(START, at(60), 3), CoveredInterval(at(30), at(90), 3)], at(100), at(200)),
-        ([CoveredInterval(at(1), START, 1)], START, at(600)),
-        ([], START.replace(tzinfo=None), at(600)),
-        ([CoveredInterval(START, at(60).replace(tzinfo=None), 3)], START, at(600)),
-    ]
-    for intervals, start, end in bad_inputs:
-        with pytest.raises(ValueError):
-            rules.judge_window(intervals, start, end, floor=rules.RATE_FLOOR)
-
-
 def test_repeated_hour_polls_are_judged_as_instants():
     start = datetime(2026, 11, 1, 5, 59, tzinfo=UTC)
     polls = make_polls("trip_updates", start, start + timedelta(seconds=180))
@@ -459,25 +357,3 @@ def test_repeated_hour_polls_are_judged_as_instants():
     assert rules.covered_intervals(result) == [CoveredInterval(start, polls[-1].time_utc, 7)]
     empty = [replace(p, entity_count=0) for p in local]
     assert usable(empty, service_spans=[(local[0].time_utc, local[-1].time_utc)]) == []
-
-
-def test_spring_window_measures_elapsed_seconds():
-    zone = ZoneInfo("America/Toronto")
-    result = rules.judge_window(
-        [],
-        datetime(2026, 3, 8, 1, 30, tzinfo=zone),
-        datetime(2026, 3, 8, 3, 30, tzinfo=zone),
-        floor=rules.RATE_FLOOR,
-    )
-    assert result.window_seconds == 3600
-
-
-def test_window_judgments_match_for_local_and_utc_instants():
-    zone = ZoneInfo("America/Toronto")
-    start = datetime(2026, 11, 1, 5, 58, tzinfo=UTC)
-    end = start + timedelta(seconds=600)
-    for tz in (UTC, zone):
-        a, b = start.astimezone(tz), end.astimezone(tz)
-        intervals = [CoveredInterval(a, b, 21)]
-        expected = rules.WindowCoverage(600, 600, 1, 0, 5, "covered", "polls")
-        assert rules.judge_window(intervals, a, b, floor=rules.ABSENCE_FLOOR) == expected

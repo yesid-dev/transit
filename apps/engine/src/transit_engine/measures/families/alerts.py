@@ -28,8 +28,13 @@ from transit_engine.notice_reissues import (
     notice_text,
     translation_reissues,
 )
-from transit_engine.series import HOUR_GROUPS, LOCAL_HOUR_BUCKET
-from transit_engine.series import LOCAL_HOUR as _LOCAL_HOUR
+from transit_engine.series import (
+    HOUR_GROUPS,
+    LOCAL_HOUR_BUCKET,
+    local_epoch_us_sql,
+    local_hour_sql,
+    local_offset_periods,
+)
 
 
 def alert_rows(
@@ -71,15 +76,22 @@ def alert_rows(
     segments = ""
     temporal = question.group is not None and question.group not in ALERT_ENTITY_GROUPS
     if temporal:
-        local_day = "timezone(getvariable('service_timezone'), bucket)::DATE"
         if question.group in HOUR_GROUPS:
+            periods = local_offset_periods(conn, question.start, question.end)
+            local_us = local_epoch_us_sql(
+                conn, "bucket", question.start, question.end, periods=periods
+            )
+            local_day = f"make_timestamp({local_us})::DATE"
+            local_hour = local_hour_sql(
+                conn, "bucket", question.start, question.end, periods=periods
+            )
             bucket_start = "bucket"
             bucket_end = "bucket + INTERVAL '1 hour'"
             bucket = LOCAL_HOUR_BUCKET.format("starts")
             series = f"""
                 generate_series({bucket}, ends, INTERVAL '1 hour')
             """
-            key_sql = f"row({local_day}::VARCHAR, {_LOCAL_HOUR.format('bucket')})"
+            key_sql = f"row({local_day}::VARCHAR, {local_hour})"
         else:
             bucket_start = "timezone(getvariable('service_timezone'), bucket)"
             bucket_end = "timezone(getvariable('service_timezone'), bucket + INTERVAL '1 day')"
@@ -180,7 +192,13 @@ def alert_duration(spans: set[AlertSpan]) -> int:
 
 
 def alert_answer(
-    selected: tuple[Measure, ...], totals: Batch, window: ReadWindow
+    _family: Family,
+    selected: tuple[Measure, ...],
+    totals: Batch,
+    window: ReadWindow,
+    *,
+    hour: int | None = None,
+    hour_range: tuple[int, int] | None = None,
 ) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]:
     spans = canonical_alert_spans(totals.alert_spans, translation_reissues(totals.alert_variants))
     state = "measured"
@@ -218,17 +236,6 @@ def alert_answer(
     )
 
 
-def _evaluate_alerts(
-    _family: Family,
-    selected: tuple[Measure, ...],
-    totals: Batch,
-    window: ReadWindow,
-    _hour: int | None,
-    _hour_range: tuple[int, int] | None,
-) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]:
-    return alert_answer(selected, totals, window)
-
-
 ALERT_COUNTS = Family(
     id=ALERT_COUNTS_ID,
     label=Text("Service alerts", "Avis de service"),
@@ -237,7 +244,7 @@ ALERT_COUNTS = Family(
     tables=(ALERTS,),
     minimum_sample=0,
     query=alert_rows,
-    evaluator=_evaluate_alerts,
+    evaluator=alert_answer,
     columns={
         "notices": Text("Distinct notices", "Avis distincts"),
         "alerts": Text("Distinct alert IDs", "Identifiants d’avis distincts"),

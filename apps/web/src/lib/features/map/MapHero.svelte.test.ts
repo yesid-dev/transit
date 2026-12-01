@@ -669,7 +669,9 @@ vi.mock('./mapSelectionSession.svelte', async (importOriginal) => {
 		...actual,
 		createMapSelectionSession(...args: Parameters<typeof actual.createMapSelectionSession>) {
 			const session = actual.createMapSelectionSession(...args);
-			harness.captureDetailFilter(session.applyFilter);
+			harness.captureDetailFilter((chip) => {
+				if (chip.kind === 'route') args[0].filters.addRoute(chip.value);
+			});
 			return session;
 		},
 	};
@@ -716,7 +718,8 @@ vi.mock('./mapCamera', async (importOriginal) => ({
 	fitRouteBounds: harness.fitRouteBounds,
 }));
 
-vi.mock('#lib/utils/observedSize.ts', () => ({
+vi.mock('#lib/utils/observedSize.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/utils/observedSize.ts')>()),
 	// Happy DOM has no map layout to deliver through ResizeObserver.
 	observedSize:
 		(size: 'clientWidth' | 'clientHeight', set: (value: number) => void) =>
@@ -2152,30 +2155,22 @@ describe('MapHero map-layer feed lifecycle', () => {
 		expect(lastTarget.searchParams.has('selectedVehicle')).toBe(false);
 	});
 
-	it('opens and closes a picked stop without writing a filter', async () => {
+	it('opens and closes a picked stop without writing a filter or re-feeding stops', async () => {
 		render(MapHero);
 		await tick();
 		const beforeCommit = bulkCounts();
 
 		await fireEvent.click(screen.getByTestId('map-stage-stub-pick'));
-		await waitFor(() =>
-			expect(bulkCounts()).toEqual({
-				routes: beforeCommit.routes,
-				motion: beforeCommit.motion,
-				stops: beforeCommit.stops + 1,
-			}),
-		);
+		await screen.findByRole('button', { name: 'Clear selection' });
+		expect(bulkCounts()).toEqual(beforeCommit);
 		expect(harness.goto).not.toHaveBeenCalled();
 
 		const beforeClose = bulkCounts();
 		await fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
 		await waitFor(() =>
-			expect(bulkCounts()).toEqual({
-				routes: beforeClose.routes,
-				motion: beforeClose.motion,
-				stops: beforeClose.stops + 1,
-			}),
+			expect(screen.queryByRole('button', { name: 'Clear selection' })).not.toBeInTheDocument(),
 		);
+		expect(bulkCounts()).toEqual(beforeClose);
 
 		const stopFeed = harness.setStops.mock.lastCall;
 		expect(stopFeed?.[2].stops.has('stop-1')).toBe(false);
@@ -2303,12 +2298,13 @@ describe('MapHero map-layer feed lifecycle', () => {
 		expect(harness.liveStore.subscribeFamilies.mock.calls).toEqual(leasesBefore);
 	});
 
-	it('fetches the selected stop resource exactly once for a stop pick', async () => {
+	it('opens a picked stop from the slim index and departures lease without fetching a full stop file', async () => {
 		render(MapHero);
 		await fireEvent.click(screen.getByTestId('map-stage-stub-pick'));
 
-		await waitFor(() => expect(harness.getStop).toHaveBeenCalledWith('stop-1', expect.any(Object)));
-		expect(harness.getStop).toHaveBeenCalledOnce();
+		await screen.findByRole('button', { name: 'Clear selection' });
+		expect(harness.liveStore.subscribeFamilies).toHaveBeenCalledWith(['departures']);
+		expect(harness.getStop).not.toHaveBeenCalled();
 	});
 
 	it.each([

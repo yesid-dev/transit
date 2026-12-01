@@ -47,6 +47,7 @@ from transit_engine.measures.window import (
     grouped_batches,
     packed_batches,
     parquet_has_column,
+    route_type_clause,
     trip_type_cut,
 )
 from transit_engine.series import HOUR_GROUPS, local_hour_sql
@@ -66,7 +67,8 @@ def punctuality_rows(
     )
     hour_sql = (
         local_hour_sql(conn, "scheduled_stop_utc", question.start, question.end)
-        if int(version) < STOP_ELIGIBILITY_VERSION and question.group in HOUR_GROUPS
+        if int(version) < STOP_ELIGIBILITY_VERSION
+        and (question.group in HOUR_GROUPS or question.has_time_cut)
         else None
     )
     timepoint_source: Literal["stop_events", "scheduled_stop_times"] | None = None
@@ -132,12 +134,10 @@ def punctuality_query(
         trip_parameters: list[object] = [
             paths[TRIP_DAYS], *scope, *([question.line] if trip_cut else [])
         ]
-        if question.route_type is not None:
-            if int(version) >= 6:
-                trip_cut += " AND route_type = ?"
-                trip_parameters.append(question.route_type)
-            else:
-                trip_cut += " AND false"
+        rt_clause, rt_params = route_type_clause(question.route_type, version)
+        if rt_clause:
+            trip_cut += f" {rt_clause}"
+            trip_parameters.extend(rt_params)
         parameters[:0] = trip_parameters
     timepoint_cte = ""
     timepoint_join = ""
@@ -631,30 +631,20 @@ def punctuality_evidence(
 def punctuality_answer(
     family: Family,
     selected: tuple[Measure, ...],
-    counts: Counter[str],
-    histogram: Counter[int],
-    included: list[str],
-    missing_days: bool,
+    totals: Batch,
+    window: ReadWindow,
+    *,
+    hour: int | None = None,
+    hour_range: tuple[int, int] | None = None,
 ) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]:
-    state, values = punctuality_values(family, selected, counts, histogram, missing_days)
+    state, values = punctuality_values(
+        family, selected, totals.counts, totals.histogram, window.no_days_measured
+    )
     return (
         state,
         values,
-        punctuality_evidence(family, counts, included),
-        dict.fromkeys(values, counts["classified"]),
-    )
-
-
-def _evaluate_punctuality(
-    family: Family,
-    selected: tuple[Measure, ...],
-    totals: Batch,
-    window: ReadWindow,
-    _hour: int | None,
-    _hour_range: tuple[int, int] | None,
-) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]:
-    return punctuality_answer(
-        family, selected, totals.counts, totals.histogram, window.included, window.no_days_measured
+        punctuality_evidence(family, totals.counts, window.included),
+        dict.fromkeys(values, totals.counts["classified"]),
     )
 
 
@@ -665,7 +655,7 @@ PUNCTUALITY = Family(
     since="2026-11-22",
     tables=(STOP_EVENTS, TRIP_DAYS),
     query=punctuality_rows,
-    evaluator=_evaluate_punctuality,
+    evaluator=punctuality_answer,
     minimum_sample=MIN_CLASSIFIED_STOP_EVENTS,
     coverage=PUNCTUALITY_COVERAGE,
     ranking_floors={

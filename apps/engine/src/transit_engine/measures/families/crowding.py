@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from typing import Any
 
 import duckdb
 
 from transit_engine.clean_manifest import FEED_POLLS, TRIP_DAYS, VEHICLE_POSITIONS
+from transit_engine.measures.families.vehicles import (
+    vehicle_cadence_join,
+    vehicle_cadence_sql,
+    vehicle_duration_us_sql,
+    vehicle_end_sql,
+    vehicle_gap_us_sql,
+    vehicle_hour_weight_sql,
+    vehicle_tail_sql,
+)
 from transit_engine.measures.model import (
     CROWDING_ID,
     MIN_CROWDING_VEHICLE_HOURS,
@@ -21,16 +29,11 @@ from transit_engine.measures.model import (
     Text,
 )
 from transit_engine.measures.window import ReadWindow, cuts, entity_sql, hour_range_sql
-from transit_engine.series import HOUR_GROUPS, LOCAL_HOUR_BUCKET
-from transit_engine.series import LOCAL_HOUR as _LOCAL_HOUR
-from transit_engine.vehicles import (
-    vehicle_cadence_join,
-    vehicle_cadence_sql,
-    vehicle_duration_us_sql,
-    vehicle_end_sql,
-    vehicle_gap_us_sql,
-    vehicle_hour_weight_sql,
-    vehicle_tail_sql,
+from transit_engine.series import (
+    HOUR_GROUPS,
+    LOCAL_HOUR_BUCKET,
+    local_hour_sql,
+    local_offset_periods,
 )
 
 OCCUPANCY_LEVELS = {
@@ -107,28 +110,47 @@ def crowding_rows(
     filters, arguments = cuts(question, None)
     join = ""
     direction = "NULL::INTEGER"
-    positions = """
-        FROM read_parquet(?, hive_partitioning = false)
-        WHERE provider = ? AND cleaning_version = ?
-    """
+    tie_breaker = ", filename" if len(paths[VEHICLE_POSITIONS]) > 1 else ""
     inputs: list[object] = [paths[VEHICLE_POSITIONS], question.city, version]
     if question.line is not None:
-        matching_vehicles = conn.execute(
-            f"SELECT DISTINCT vehicle_id {positions} AND route_id = ?",
-            [*inputs, question.line],
-        ).fetchall()
-        if not matching_vehicles:
-            return {}
         # A position on a different line can end an interval on the requested line.
         # Keep the whole partition for every vehicle seen on the requested line.
-        ids = [row[0] for row in matching_vehicles if row[0] is not None]
-        candidates = []
-        if ids:
-            candidates.append(f"vehicle_id IN ({', '.join('?' for _ in ids)})")
-            inputs.extend(ids)
-        if len(ids) != len(matching_vehicles):
-            candidates.append("vehicle_id IS NULL")
-        positions += f" AND ({' OR '.join(candidates)})"
+        sequenced_ctes = f"""
+        raw_positions AS MATERIALIZED (
+            SELECT provider, cleaning_version, service_date, trip_id, route_id, stop_id,
+                vehicle_id, captured_at_utc, last_seen_at_utc, readings, occupancy_status,
+                occupancy_percentage{tie_breaker}
+            FROM read_parquet(?, hive_partitioning = false)
+            WHERE provider = ? AND cleaning_version = ?
+        ), line_vehicles AS (
+            SELECT DISTINCT vehicle_id FROM raw_positions WHERE route_id = ?
+        ), sequenced AS (
+            SELECT provider, cleaning_version, service_date, trip_id, route_id, stop_id,
+                captured_at_utc, last_seen_at_utc, readings, occupancy_status,
+                occupancy_percentage, lead(captured_at_utc) OVER (
+                    PARTITION BY vehicle_id ORDER BY captured_at_utc{tie_breaker}
+                ) AS next_start
+            FROM raw_positions
+            WHERE vehicle_id IN (
+                SELECT vehicle_id FROM line_vehicles WHERE vehicle_id IS NOT NULL
+            ) OR (
+                vehicle_id IS NULL AND EXISTS (
+                    SELECT 1 FROM line_vehicles WHERE vehicle_id IS NULL
+                )
+            )
+        )"""
+        inputs.append(question.line)
+    else:
+        sequenced_ctes = f"""
+        sequenced AS (
+            SELECT provider, cleaning_version, service_date, trip_id, route_id, stop_id,
+                captured_at_utc, last_seen_at_utc, readings, occupancy_status,
+                occupancy_percentage, lead(captured_at_utc) OVER (
+                    PARTITION BY vehicle_id ORDER BY captured_at_utc{tie_breaker}
+                ) AS next_start
+            FROM read_parquet(?, hive_partitioning = false)
+            WHERE provider = ? AND cleaning_version = ?
+        )"""
     if question.direction is not None or question.group == "direction":
         direction = "t.direction_id"
         join = """
@@ -140,12 +162,14 @@ def crowding_rows(
     weight = vehicle_duration_us_sql(
         "captured_at_utc", "last_seen_at_utc", "tail_us", "cadence_us"
     )
-    tie_breaker = ", filename" if len(paths[VEHICLE_POSITIONS]) > 1 else ""
     reading_cut = "matches"
     segments = ""
     entity_hour = "NULL"
     if question.group in HOUR_GROUPS:
-        entity_hour = _LOCAL_HOUR.format("hour_start")
+        periods = local_offset_periods(conn, question.start, question.end)
+        entity_hour = local_hour_sql(
+            conn, "hour_start", question.start, question.end, periods=periods
+        )
         bucket = LOCAL_HOUR_BUCKET.format("captured_at_utc")
         segments = f"""
             CROSS JOIN LATERAL generate_series({bucket},
@@ -158,14 +182,24 @@ def crowding_rows(
                 - greatest(epoch_us(captured_at_utc), epoch_us(hour_start))
         """
     elif question.hour is not None:
-        start_hour = _LOCAL_HOUR.format("captured_at_utc")
-        segment_hour = _LOCAL_HOUR.format("hour_start")
+        periods = local_offset_periods(conn, question.start, question.end)
+        start_hour = local_hour_sql(
+            conn, "captured_at_utc", question.start, question.end, periods=periods
+        )
+        segment_hour = local_hour_sql(
+            conn, "hour_start", question.start, question.end, periods=periods
+        )
         weight = vehicle_hour_weight_sql(segment_hour)
         reading_cut = f"matches AND {start_hour} = ?"
         arguments.extend([question.hour] * 2)
     elif (hours := question.hour_range()) is not None:
-        start_hour = _LOCAL_HOUR.format("captured_at_utc")
-        segment_hour = _LOCAL_HOUR.format("hour_start")
+        periods = local_offset_periods(conn, question.start, question.end)
+        start_hour = local_hour_sql(
+            conn, "captured_at_utc", question.start, question.end, periods=periods
+        )
+        segment_hour = local_hour_sql(
+            conn, "hour_start", question.start, question.end, periods=periods
+        )
         seg_predicate, seg_bounds = hour_range_sql(segment_hour, hours)
         start_predicate, start_bounds = hour_range_sql(start_hour, hours)
         weight = vehicle_hour_weight_sql(segment_hour, predicate=seg_predicate)
@@ -175,14 +209,7 @@ def crowding_rows(
     rows = conn.execute(
         f"""
         WITH cadence AS ({vehicle_cadence_sql()}
-        ), sequenced AS (
-            SELECT provider, cleaning_version, service_date, trip_id, route_id, stop_id,
-                captured_at_utc, last_seen_at_utc, readings, occupancy_status,
-                occupancy_percentage, lead(captured_at_utc) OVER (
-                    PARTITION BY vehicle_id ORDER BY captured_at_utc{tie_breaker}
-                ) AS next_start
-            {positions}
-        ), vehicles AS (
+        ), {sequenced_ctes}, vehicles AS (
             SELECT v.route_id, v.stop_id, {direction} AS direction_id,
                 v.captured_at_utc, v.last_seen_at_utc, cadence.cadence_us, v.readings,
                 {tail} AS tail_us,
@@ -246,8 +273,15 @@ def crowding_rows(
 
 
 def crowding_answer(
-    selected: tuple[Measure, ...], counts: Counter[str], window: ReadWindow
+    _family: Family,
+    selected: tuple[Measure, ...],
+    totals: Batch,
+    window: ReadWindow,
+    *,
+    hour: int | None = None,
+    hour_range: tuple[int, int] | None = None,
 ) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]:
+    counts = totals.counts
     weight = counts["occupancy_us"]
     state = "measured"
     if window.no_days_measured:
@@ -293,17 +327,6 @@ def crowding_answer(
     return state, values, evidence, dict.fromkeys(values, weight)
 
 
-def _evaluate_crowding(
-    _family: Family,
-    selected: tuple[Measure, ...],
-    totals: Batch,
-    window: ReadWindow,
-    _hour: int | None,
-    _hour_range: tuple[int, int] | None,
-) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]:
-    return crowding_answer(selected, totals.counts, window)
-
-
 CROWDING = Family(
     id=CROWDING_ID,
     label=Text("Crowding", "Occupation des véhicules"),
@@ -313,7 +336,7 @@ CROWDING = Family(
     minimum_sample=MIN_CROWDING_VEHICLE_HOURS,
     ranking_floors={"line": {"occupancy_vehicle_hours": 10}},
     query=crowding_rows,
-    evaluator=_evaluate_crowding,
+    evaluator=crowding_answer,
     columns=CROWDING_COLUMNS,
     evidence_columns={
         "share_occupancy_readings": Text(

@@ -57,14 +57,6 @@ export const recordLayerAnswer = z
 		}),
 		z.object({
 			...columns,
-			measure: z.literal('clear_run_time_lost'),
-			from_stop: idColumn,
-			to_stop: idColumn,
-			clear_run_seconds: z.array(seconds.nullable()),
-			median_run_seconds: z.array(seconds.nullable()),
-		}),
-		z.object({
-			...columns,
 			measure: z.literal('excess_wait_time'),
 			stop: idColumn,
 		}),
@@ -96,12 +88,8 @@ export const recordLayerAnswer = z
 			);
 		}
 		const { direction, line, low_coverage, sample } = answer;
-		const extra =
-			answer.measure === 'clear_run_time_lost'
-				? [answer.from_stop, answer.to_stop, answer.clear_run_seconds, answer.median_run_seconds]
-				: [answer.stop];
 		return (
-			[direction, line, low_coverage, sample, value, ...extra].every(
+			[direction, line, low_coverage, sample, value, answer.stop].every(
 				(column) => column.length === state.length,
 			) && state.every((reading, index) => (reading === 'measured') === (value[index] !== null))
 		);

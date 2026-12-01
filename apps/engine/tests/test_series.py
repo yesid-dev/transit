@@ -146,7 +146,7 @@ def test_day_series_matches_plain_python_and_preserves_missing_days(
         if offset != 2
     }
     store = _build_store(tmp_path, 6, trips)
-    monkeypatch.setattr(measures, "DAYS_PER_QUERY_BATCH", 2)
+    monkeypatch.setattr("transit_engine.measures.window.DAYS_PER_QUERY_BATCH", 2)
     scope = {"start": start, "end": days[-1], "line": "A"}
     series = query(store, **scope, group="day")
     cells = series["cells"]
@@ -393,7 +393,7 @@ def test_stop_series_pools_stop_patterns_before_choosing_the_position(
     store = _build_store(
         tmp_path, 6, {THURSDAY: (*short, reverse, other_line), FRIDAY: long[:15], later: long[15:]}
     )
-    monkeypatch.setattr(measures, "DAYS_PER_QUERY_BATCH", 1)
+    monkeypatch.setattr("transit_engine.measures.window.DAYS_PER_QUERY_BATCH", 1)
     scope = {"start": THURSDAY, "line": "A", "group": "stop"}
 
     tied = query(store, **scope, end=FRIDAY, direction=0)
@@ -511,8 +511,8 @@ def test_single_departure_keeps_repeated_stops_and_exact_observations(
     status, _, raw = asyncio.run(http(app, "/measure", base + "&measure=trips_run"))
     assert status == 200, raw
     assert json.loads(raw)["evidence"]["trip_ids"] == ["selected"]
-    # The opposite departure clears the 30-stop display floor. Integer bins 60–74
-    # and 360–374 have midpoints of 67 and 367 seconds respectively.
+    # The opposite departure clears the 30-stop display floor. Integer bins 60-74
+    # and 360-374 have midpoints of 67 and 367 seconds respectively.
     other = base.replace("direction=0", "direction=1") + "&measure=punctuality"
     status, _, raw = asyncio.run(http(app, "/measure", other))
     assert status == 200, raw

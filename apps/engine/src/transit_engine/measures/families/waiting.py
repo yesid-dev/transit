@@ -28,7 +28,13 @@ from transit_engine.measures.model import (
     coverage_evidence,
     fr_pct,
 )
-from transit_engine.measures.window import ReadWindow, cuts, entity_sql, grouped_batches
+from transit_engine.measures.window import (
+    ReadWindow,
+    cuts,
+    entity_sql,
+    grouped_batches,
+    route_type_clause,
+)
 from transit_engine.schedule import (
     BUNCHING_FRACTION,
     FREQUENT_HEADWAY_SECONDS,
@@ -38,7 +44,7 @@ from transit_engine.schedule import (
     PERIODS,
     periods_text,
 )
-from transit_engine.series import local_epoch_us_sql
+from transit_engine.series import local_epoch_us_sql, local_offset_periods
 
 WAITING_EXCLUDED = {
     "unknown_direction": Text(
@@ -186,8 +192,13 @@ def waiting_rows(
     window = [question.city, version, question.start, question.end]
     entity = entity_sql(group, question.group, "local_hour")
 
-    scheduled_local = local_epoch_us_sql(conn, "scheduled_at", question.start, question.end)
-    observed_local = local_epoch_us_sql(conn, "observed_at", question.start, question.end)
+    periods = local_offset_periods(conn, question.start, question.end)
+    scheduled_local = local_epoch_us_sql(
+        conn, "scheduled_at", question.start, question.end, periods=periods
+    )
+    observed_local = local_epoch_us_sql(
+        conn, "observed_at", question.start, question.end, periods=periods
+    )
     scheduled_start = (
         "scheduled_start_utc"
         if question.departure is not None or question.group == "departure" or group == "departure"
@@ -292,8 +303,7 @@ def waiting_rows(
         schedule_cut_params = []
     # Each batch holds one service day. Share the projected scan across the
     # scheduled, observed and unknown passages for that day.
-    trip_type = "AND route_type = ?" if question.route_type is not None else ""
-    trip_type_params = [question.route_type] if question.route_type is not None else []
+    trip_type, trip_type_params = route_type_clause(question.route_type, version)
     rows = conn.execute(
         f"""
         WITH events AS MATERIALIZED (
@@ -496,6 +506,9 @@ def waiting_answer(
     selected: tuple[Measure, ...],
     totals: Batch,
     window: ReadWindow,
+    *,
+    hour: int | None = None,
+    hour_range: tuple[int, int] | None = None,
 ) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]:
     counts = totals.counts
     sample = counts["observed_headways"]
@@ -537,17 +550,6 @@ def waiting_answer(
     )
 
 
-def _evaluate_waiting(
-    family: Family,
-    selected: tuple[Measure, ...],
-    totals: Batch,
-    window: ReadWindow,
-    _hour: int | None,
-    _hour_range: tuple[int, int] | None,
-) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]:
-    return waiting_answer(family, selected, totals, window)
-
-
 WAITING = Family(
     id=WAITING_ID,
     label=Text("Waiting and gaps", "Attente et intervalles"),
@@ -585,7 +587,7 @@ WAITING = Family(
     ),
     exclusions=Text(
         "Non-frequent periods, lines without live data, stops with unknown direction and gaps "
-        "broken by a missed observation or capture outage are left out. Both passages must fall "
+        "broken by a missed observation or capture gap are left out. Both passages must fall "
         "in the same local period, and no unobserved trip that ran or could not be confirmed "
         "may be scheduled between them. Every recorded vehicle or trip-update feed must cover "
         f"the entire interval, with usable polls at most {MAX_POLL_SPACING_SECONDS} s apart "
@@ -689,6 +691,6 @@ WAITING = Family(
         ),
     ),
     query=waiting_rows,
-    evaluator=_evaluate_waiting,
+    evaluator=waiting_answer,
     columns={"share_observed": EVIDENCE_COLUMNS["share_observed"], **WAITING_COLUMNS},
 )

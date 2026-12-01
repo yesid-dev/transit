@@ -1,6 +1,5 @@
 import asyncio
 import contextvars
-import copy
 import json
 import logging
 import os
@@ -47,7 +46,7 @@ from transit_engine.ranking import DEFAULT_LIMIT, Ranking, rank, ranking_csv
 from transit_engine.search import schedule_index, search_index
 from transit_engine.series import VALID_DAY_TYPES, SeriesGroup
 from transit_engine.store import Store, env_int
-from transit_engine.stretches import AnswerCache, stretch_stamp
+from transit_engine.stretches import STRETCH_ANSWER_TTL_S, stretch_stamp
 
 BUSY_MESSAGE = "busy, try again"
 # The origin deadline is 25 s. A stretch question still running after this says busy and
@@ -107,7 +106,7 @@ async def respond(
     if timing is not None:
         headers.append((b"server-timing", timing.header()))
     await send({"type": "http.response.start", "status": status, "headers": headers})
-    body = payload if isinstance(payload, str) else json.dumps(payload)
+    body = payload if isinstance(payload, str) else json.dumps(payload, separators=(",", ":"))
     await send({"type": "http.response.body", "body": body.encode()})
 
 
@@ -266,12 +265,19 @@ def _question(
     return question, output_format, output_language, include_method == "1"
 
 
-def omit_method_text(answer: dict[str, Any]) -> None:
-    for entry in answer.get("info", ()):
-        entry.pop("text", None)
-        entry.pop("csv_columns", None)
-    if "overall" in answer:
-        omit_method_text(answer["overall"])
+def without_method_text(answer: dict[str, Any]) -> dict[str, Any]:
+    stripped = {
+        **answer,
+        "info": [
+            {key: value for key, value in entry.items() if key not in ("text", "csv_columns")}
+            for entry in answer.get("info", ())
+        ],
+    }
+    if "overall" in stripped:
+        stripped["overall"] = without_method_text(stripped["overall"])
+    if "reference" in stripped:
+        stripped["reference"] = without_method_text(stripped["reference"])
+    return stripped
 
 
 def _health(raw: bytes) -> tuple[str, date, date]:
@@ -379,7 +385,9 @@ class Engine:
         self._cities: dict[str, Any] | None = None
         self._cities_refresh_at = 0.0
         self._mirror_stamp: int | None = None
-        self.stretch_answers = AnswerCache()
+        self.stretch_answers = PartialResults(
+            max_bytes=64 * 1024 * 1024, max_entries=32, ttl_s=STRETCH_ANSWER_TTL_S
+        )
         self.stretch_pending: dict[tuple[str, ...], asyncio.Task[dict[str, Any]]] = {}
 
     def _load_cities(self) -> dict[str, Any]:
@@ -399,8 +407,15 @@ class Engine:
                 provider["record_through"] = self.store.record_through(provider["id"])
                 if not self.store.s3_endpoint:
                     provider["record_receipts"] = self.store.record_receipts(provider["id"])
+                    provider["stretch_receipts"] = self.store.stretch_receipts(provider["id"])
             if not self.store.s3_endpoint:
-                receipts = {row["id"]: row["record_receipts"] for row in catalog["providers"]}
+                receipts = {
+                    row["id"]: {
+                        "record": row["record_receipts"],
+                        "stretch": row["stretch_receipts"],
+                    }
+                    for row in catalog["providers"]
+                }
                 catalog["record_receipts_revision"] = sha256(
                     json.dumps(receipts, sort_keys=True).encode()
                 ).hexdigest()
@@ -562,8 +577,8 @@ class Engine:
             check_query()
             if isinstance(question, str):
                 if route in {"/schedule-index", "/schedule-map", "/corridor-map"}:
-                    _, identity, _ = public_declaration(question)
-                    today = datetime.now(UTC).astimezone(service_zone(identity)).date()
+                    declaration, _ = public_declaration(question)
+                    today = datetime.now(UTC).astimezone(service_zone(declaration)).date()
                     schedule = schedule_index(
                         self.small_store, question, today - timedelta(days=1),
                         index=(
@@ -583,14 +598,14 @@ class Engine:
                 answer = rank(self.store, question, with_reference=output == "json")
                 answer["excluded_count"] = len(answer["excluded"])
                 answer["excluded"] = answer["excluded"][: question.limit]
+                if not include_method:
+                    answer = without_method_text(answer)
                 payload = ranking_csv(answer, language) if output == "csv" else answer
             else:
                 answer = ask(self.small_store if lane is self.quick else self.store, question)
+                if not include_method:
+                    answer = without_method_text(answer)
                 payload = answer_csv(answer, language) if output == "csv" else answer
-            if not include_method:
-                omit_method_text(answer)
-                if "reference" in answer:
-                    omit_method_text(answer["reference"])
             return payload, len(answer["evidence"]["days_pending"])
 
         query = asyncio.create_task(asyncio.to_thread(run_query))
@@ -627,13 +642,15 @@ class Engine:
         """Answer within the soft deadline, or say busy and keep going for the retry.
 
         A long network question can take longer than the proxy waits. Its query runs
-        detached from the request, keeps its record slot until DuckDB finishes, and
+        detached from the request, keeps its heavy slot until DuckDB finishes, and
         leaves its answer for the reader's retry.
         """
         key = (repr(question), *stretch_stamp(self.store, question.city))
         timing = QueryTiming(False, 0, monotonic())
-        answer = self.stretch_answers.get(key)
-        if answer is None:
+        cached: dict[str, Any] | None = self.stretch_answers.get(key)
+        if cached is not None:
+            answer = cached
+        else:
             task = self.stretch_pending.get(key)
             if task is None:
                 admitted = await self.heavy.admit(send)
@@ -668,9 +685,8 @@ class Engine:
                 LOGGER.error("engine query failed (%s)", type(error).__name__)
                 await respond(send, 500, {"message": "query failed"}, timing=timing)
                 return
-        answer = copy.deepcopy(answer)
         if not include_method:
-            omit_method_text(answer)
+            answer = without_method_text(answer)
         payload = answer_csv(answer, language) if output == "csv" else answer
         await respond(
             send, 200, payload, timing=timing, cleaning_version=self.store.cleaning_version,

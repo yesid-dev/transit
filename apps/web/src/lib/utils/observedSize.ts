@@ -4,14 +4,52 @@ type Size = 'clientWidth' | 'clientHeight';
 type Listener = () => void;
 
 // One observer for every measured element, as Svelte's own size bindings share one.
-const listeners = new WeakMap<Element, Set<Listener>>();
-let observer: ResizeObserver | undefined;
+const listeners = new WeakMap<Element, { observer: ResizeObserver; callbacks: Set<Listener> }>();
+let sharedState: { observer: ResizeObserver; type: typeof ResizeObserver } | undefined;
 
-function shared() {
-	return (observer ??= new ResizeObserver((entries) => {
-		for (const entry of entries)
-			for (const listener of listeners.get(entry.target) ?? []) listener();
-	}));
+function sharedObserver(): ResizeObserver {
+	// A ResizeObserver replaced later, such as a test stub or polyfill, gets its own shared observer.
+	if (sharedState?.type !== ResizeObserver) {
+		sharedState = {
+			type: ResizeObserver,
+			observer: new ResizeObserver((entries) => {
+				for (const entry of entries)
+					for (const listener of listeners.get(entry.target)?.callbacks ?? []) listener();
+			}),
+		};
+	}
+	return sharedState.observer;
+}
+
+/**
+ * Call `callback` whenever `element` changes size, starting with its first layout. One observer
+ * serves every element, so a frame that mounts many of them reads all their sizes in one callback,
+ * after layout, without the state updates of one forcing another layout before the next reads.
+ */
+export function observeSize(
+	element: Element,
+	callback: Listener,
+	options?: ResizeObserverOptions,
+): () => void {
+	if (typeof ResizeObserver === 'undefined') {
+		callback();
+		return () => {};
+	}
+	let entry = listeners.get(element);
+	if (!entry) {
+		const observer = sharedObserver();
+		entry = { observer, callbacks: new Set() };
+		listeners.set(element, entry);
+		observer.observe(element, options);
+	}
+	const { observer, callbacks } = entry;
+	callbacks.add(callback);
+	return () => {
+		callbacks.delete(callback);
+		if (callbacks.size) return;
+		listeners.delete(element);
+		observer.unobserve(element);
+	};
 }
 
 /**
@@ -21,21 +59,5 @@ function shared() {
  * while the page hydrates, which makes the browser lay out the page early, once per binding.
  */
 export function observedSize(size: Size, set: (value: number) => void): Attachment<HTMLElement> {
-	return (element) => {
-		if (typeof ResizeObserver === 'undefined') {
-			set(element[size]);
-			return;
-		}
-		const listener = () => set(element[size]);
-		const own = listeners.get(element) ?? new Set();
-		own.add(listener);
-		listeners.set(element, own);
-		shared().observe(element, { box: 'border-box' });
-		return () => {
-			own.delete(listener);
-			if (own.size) return;
-			listeners.delete(element);
-			observer?.unobserve(element);
-		};
-	};
+	return (element) => observeSize(element, () => set(element[size]), { box: 'border-box' });
 }

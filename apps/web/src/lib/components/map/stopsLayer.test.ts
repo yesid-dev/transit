@@ -116,7 +116,7 @@ describe('addStopsLayer', () => {
 		expect(setPaintProperty).toHaveBeenCalledTimes(2);
 	});
 
-	it.each([{ entities: ['bus'] }, { entities: [] }])(
+	it.each([{ entities: ['vehicle'] }, { entities: [] }])(
 		'hides stops when the marker filter excludes them ($entities)',
 		({ entities }) => {
 			const filter = {
@@ -161,7 +161,7 @@ describe('addStopsLayer', () => {
 			trips: new Set(),
 			vehicles: new Set(),
 			alerts: ['has_alert'],
-			entities: ['bus'],
+			entities: ['vehicle'],
 		} as unknown as FilterState;
 
 		expect(

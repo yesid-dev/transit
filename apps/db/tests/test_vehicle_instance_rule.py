@@ -259,7 +259,7 @@ def test_constants_have_the_specified_values():
         assert value == expected
 
 
-def test_module_source_imports_only_the_standard_library():
+def test_module_source_imports_only_the_standard_library_and_gtfs_types():
     tree = ast.parse(Path(rule.__file__).read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -270,5 +270,7 @@ def test_module_source_imports_only_the_standard_library():
         else:
             continue
         for name in names:
-            assert name.split(".")[0] in sys.stdlib_module_names
-            assert name.split(".")[0] != "transit_ops"
+            assert (
+                name in {"transit_ops.gtfs.types"}
+                or name.split(".")[0] in sys.stdlib_module_names
+            )

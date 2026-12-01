@@ -13,7 +13,7 @@ from google.transit.gtfs_realtime_pb2 import FeedMessage
 
 from transit_ops import clean_days, clean_days_plan, stretch_day, stretch_passes
 from transit_ops.clean_day_output import version_key
-from transit_ops.ingestion.realtime_gtfs import build_realtime_object_storage_path
+from transit_ops.ingestion.common import build_realtime_object_storage_path
 from transit_ops.ingestion.storage import LocalBronzeStorage
 from transit_ops.stretch_day import CleanDayNotMeasured, fetch_clean_day, stretch_key_prefix
 
@@ -349,3 +349,85 @@ def test_a_month_is_not_built_from_a_file_that_differs_from_its_receipt(
     report = _clean(raw, dest)
     assert "- Stretch months failed: 2026-06\n" in report
     assert not (dest / "stretch/v13/stm/months").exists()
+
+
+def test_month_rollup_aggregates_day_types_dedups_stretches_and_skips_unchanged_days(
+    tmp_path: Path,
+) -> None:
+    from zoneinfo import ZoneInfo
+
+    from transit_ops.stretch_day import publish_stretch_day
+    from transit_ops.stretch_month import sync_month_rollup
+    from transit_ops.stretch_passes import PathStop, TripPath, VehicleInterval, build_stretch_day
+
+    class CountingStore(LocalBronzeStorage):
+        def __init__(self, root: Path) -> None:
+            super().__init__("local", root)
+            object.__setattr__(self, "reads", [])
+
+        def read_bytes(self, storage_path: str) -> bytes:
+            self.reads.append(storage_path)  # type: ignore[attr-defined]
+            return super().read_bytes(storage_path)
+
+    zone = ZoneInfo("America/Toronto")
+    store = CountingStore(tmp_path / "clean")
+    store.root.mkdir()
+    shape = [(_lon(x), LAT) for x in range(0, 1001, 50)]
+    stops = [PathStop(i, f"s{i}", LAT, _lon(x)) for i, x in enumerate((0, 500, 1000), 1)]
+    days = [
+        (date(2026, 6, 1), "monday-path"),  # weekday
+        (date(2026, 6, 6), "saturday-path"),  # saturday
+        (date(2026, 6, 7), "sunday-path"),  # sunday
+    ]
+    for day, shape_id in days:
+        start = datetime(day.year, day.month, day.day, 16, 0, tzinfo=UTC).timestamp()
+        paths = {"t1": TripPath("10", 0, shape_id, shape, stops, 3)}
+        intervals = [
+            VehicleInterval(
+                "t1",
+                "v1",
+                start + 20 * step,
+                start + 20 * step,
+                start + 20 * step,
+                1,
+                LAT,
+                _lon(min(max(step, 0) * 200, 1000)),
+            )
+            for step in range(-2, 8)
+        ]
+        built = build_stretch_day("stm", day, paths, intervals)
+        source_manifest = json.dumps(
+            {
+                "provider": "stm",
+                "service_date": day.isoformat(),
+                "cleaning_version": "12",
+                "schedule_sha256": "0" * 64,
+                "files": {
+                    "vehicle_positions.parquet": {},
+                    "scheduled_stop_times.parquet": {},
+                    "trip_days.parquet": {},
+                },
+            }
+        ).encode()
+        publish_stretch_day(built, source_manifest, zone, store, "")
+
+    folder = sync_month_rollup(store, "", "stm", "2026-06")
+    assert folder is not None
+    receipt = json.loads(store.read_bytes(f"{folder}/manifest.json"))
+    assert set(receipt["days"]) == {"2026-06-01", "2026-06-06", "2026-06-07"}
+    with duckdb.connect() as conn:
+        day_types = conn.execute(
+            "SELECT day_type, sum(passes) FROM read_parquet(?) GROUP BY day_type ORDER BY day_type",
+            [str(store.root / folder / receipt["tables"]["stretch_summary"])],
+        ).fetchall()
+        stretches = conn.execute(
+            "SELECT service_date, count(*) FROM read_parquet(?) GROUP BY service_date",
+            [str(store.root / folder / receipt["tables"]["stretches"])],
+        ).fetchall()
+    assert day_types == [("saturday", 10), ("sunday", 10), ("weekday", 10)]
+    assert stretches == [(date(2026, 6, 7), 10)]
+
+    # Re-syncing an unchanged month reads only the existing month rollup manifest, not day receipts.
+    store.reads.clear()  # type: ignore[attr-defined]
+    assert sync_month_rollup(store, "", "stm", "2026-06") is None
+    assert store.reads == [f"{folder}/manifest.json"]  # type: ignore[attr-defined]

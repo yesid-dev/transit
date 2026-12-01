@@ -17,24 +17,36 @@ function createAdapters() {
   let admitCalls = 0;
   let admitResult = null;
 
+  let kvGetCalls = 0;
+
   const edgeCache = {
     async match(key) {
       const entry = edgeEntries.get(key.url);
       if (!entry || entry.expiresAt <= clock) return undefined;
-      return entry.response.clone();
+      return new Response(entry.bytes, { status: entry.status, headers: entry.headers });
     },
     async put(key, response) {
       const ttl = Number(response.headers.get("cache-control").split("=")[1]);
+      const bytes = await response.arrayBuffer();
+      const headers = new Headers(response.headers);
+      const status = response.status;
       edgeEntries.set(key.url, {
         ttl,
         expiresAt: clock + ttl * 1000,
-        response: response.clone(),
+        bytes,
+        status,
+        headers,
+        response: new Response(bytes, { status, headers }),
       });
+    },
+    async delete(key) {
+      return edgeEntries.delete(key.url);
     },
   };
 
   const kvStore = {
     async getWithMetadata(key) {
+      kvGetCalls += 1;
       return kvEntries.get(key) ?? { value: null, metadata: null };
     },
     async put(key, value, options) {
@@ -80,6 +92,9 @@ function createAdapters() {
     get admitCalls() {
       return admitCalls;
     },
+    get kvGetCalls() {
+      return kvGetCalls;
+    },
     setAdmitResult(value) {
       admitResult = value;
     },
@@ -99,8 +114,7 @@ function createAdapters() {
 async function readLastGoodFallback(raw) {
   const a = createAdapters();
   await a.kvStore.put("kv-stale", raw, { metadata: { contentType: "application/json" } });
-  return a.cache.readOrRefresh({
-    mode: "versioned",
+  return a.cache.readVersioned({
     edgeKey: new Request("https://data.yesid.dev/__cache/v2/stale-check"),
     kvKey: "kv-stale",
     reusable: false,
@@ -139,7 +153,7 @@ test("last-good JSON fallback works cleanly when JSON.rawJSON is absent in older
   }
 });
 
-test("versioned cache serves Edge, then R2 with Edge backfill, then settled KV with Edge backfill", async () => {
+test("versioned cache serves Edge, R2 with Edge backfill, skips KV on R2 miss, and uses settled KV on R2 error", async () => {
   const a = createAdapters();
   const edgeKey = new Request("https://data.yesid.dev/__cache/v2/answer-1");
   const kvKey = "kv-1";
@@ -147,7 +161,6 @@ test("versioned cache serves Edge, then R2 with Edge backfill, then settled KV w
   let originCalls = 0;
 
   const spec = {
-    mode: "versioned",
     edgeKey,
     kvKey,
     r2Key,
@@ -167,7 +180,7 @@ test("versioned cache serves Edge, then R2 with Edge backfill, then settled KV w
   };
 
   // Cold miss hits origin, schedules Edge + R2 writes (not KV since R2 succeeds).
-  const first = await a.cache.readOrRefresh(spec);
+  const first = await a.cache.readVersioned(spec);
   assert.equal(first.ok, true);
   assert.equal(first.source, "engine");
   assert.equal(first.cached, false);
@@ -175,21 +188,23 @@ test("versioned cache serves Edge, then R2 with Edge backfill, then settled KV w
   await a.flush();
   assert.equal(originCalls, 1);
   assert.equal(a.admitCalls, 1);
+  assert.equal(a.kvGetCalls, 0);
   assert.equal(a.edgeEntries.get(edgeKey.url).ttl, CLOSED_TTL);
   assert.equal(a.r2Entries.size, 1);
   assert.equal(a.kvEntries.size, 0);
 
   // Edge hit skips R2, KV, admit, and origin.
-  const fromEdge = await a.cache.readOrRefresh(spec);
+  const fromEdge = await a.cache.readVersioned(spec);
   assert.equal(fromEdge.source, "edge");
   assert.equal(fromEdge.cached, true);
   assert.equal(await new Response(fromEdge.body).text(), '{"value":1}');
   assert.equal(originCalls, 1);
   assert.equal(a.admitCalls, 1);
+  assert.equal(a.kvGetCalls, 0);
 
   // Evict Edge -> R2 hit backfills Edge Cache without admission or origin.
   a.edgeEntries.clear();
-  const fromR2 = await a.cache.readOrRefresh(spec);
+  const fromR2 = await a.cache.readVersioned(spec);
   assert.equal(fromR2.source, "r2");
   assert.equal(fromR2.cached, true);
   assert.equal(await new Response(fromR2.body).text(), '{"value":1}');
@@ -197,20 +212,35 @@ test("versioned cache serves Edge, then R2 with Edge backfill, then settled KV w
   assert.equal(a.edgeEntries.has(edgeKey.url), true);
   assert.equal(originCalls, 1);
   assert.equal(a.admitCalls, 1);
+  assert.equal(a.kvGetCalls, 0);
 
-  // Evict Edge and R2, seed settled KV -> KV hit backfills Edge Cache.
+  // Evict Edge and fail R2 read, seed settled KV -> KV hit backfills Edge Cache.
   a.edgeEntries.clear();
   a.r2Entries.clear();
+  const originalR2Get = a.r2Store.get;
+  a.r2Store.get = async () => {
+    throw new Error("r2 down");
+  };
   a.kvEntries.set(kvKey, {
     value: '{"value":2}',
     metadata: { contentType: "application/json", settled: true },
   });
-  const fromKv = await a.cache.readOrRefresh(spec);
+  const fromKv = await a.cache.readVersioned(spec);
   assert.equal(fromKv.source, "kv");
   assert.equal(fromKv.cached, true);
   assert.equal(fromKv.body, '{"value":2}');
   await a.flush();
   assert.equal(a.edgeEntries.has(edgeKey.url), true);
+  assert.equal(originCalls, 1);
+  assert.equal(a.admitCalls, 1);
+  assert.equal(a.kvGetCalls, 1);
+
+  // With R2 disabled (r2Key: null), settled KV is also served directly.
+  a.r2Store.get = originalR2Get;
+  a.edgeEntries.clear();
+  const fromDisabledR2 = await a.cache.readVersioned({ ...spec, r2Key: null });
+  assert.equal(fromDisabledR2.source, "kv");
+  assert.equal(fromDisabledR2.body, '{"value":2}');
   assert.equal(originCalls, 1);
   assert.equal(a.admitCalls, 1);
 });
@@ -223,8 +253,7 @@ test("versioned cache writes R2 non-blockingly via waitUntil and falls back to K
   });
 
   const edgeKey = new Request("https://data.yesid.dev/__cache/v2/nonblocking");
-  const result = await a.cache.readOrRefresh({
-    mode: "versioned",
+  const result = await a.cache.readVersioned({
     edgeKey,
     kvKey: "nb-key",
     r2Key: "settled/v1/nb-key",
@@ -254,8 +283,7 @@ test("versioned cache writes R2 non-blockingly via waitUntil and falls back to K
 
 test("versioned cache awaits R2 write and reports duration when awaitSharedWrite is enabled", async () => {
   const a = createAdapters();
-  const result = await a.cache.readOrRefresh({
-    mode: "versioned",
+  const result = await a.cache.readVersioned({
     edgeKey: new Request("https://data.yesid.dev/__cache/v2/warm"),
     kvKey: "warm-key",
     r2Key: "settled/v1/warm-key",
@@ -285,8 +313,7 @@ test("versioned cache falls back to last-good with structured JSON stale: true a
   });
 
   // Recoverable failure serves last-good with structured stale: true.
-  const fallback = await a.cache.readOrRefresh({
-    mode: "versioned",
+  const fallback = await a.cache.readVersioned({
     edgeKey: new Request("https://data.yesid.dev/__cache/v2/lg"),
     kvKey,
     reusable: false,
@@ -299,8 +326,7 @@ test("versioned cache falls back to last-good with structured JSON stale: true a
   assert.equal(fallback.body, '{"stale":true,"value":9007199254740993}');
 
   // Direct error (such as 503 busy with Retry-After) bypasses last-good.
-  const busy = await a.cache.readOrRefresh({
-    mode: "versioned",
+  const busy = await a.cache.readVersioned({
     edgeKey: new Request("https://data.yesid.dev/__cache/v2/lg"),
     kvKey,
     reusable: false,
@@ -316,8 +342,7 @@ test("versioned cache falls back to last-good with structured JSON stale: true a
     value: "col\n1\n",
     metadata: { contentType: "text/csv; charset=utf-8", settled: false },
   });
-  const csv = await a.cache.readOrRefresh({
-    mode: "versioned",
+  const csv = await a.cache.readVersioned({
     edgeKey: new Request("https://data.yesid.dev/__cache/v2/csv"),
     kvKey: "csv-key",
     reusable: false,
@@ -342,8 +367,7 @@ test("versioned cache ignores expired R2 objects and cancels their body stream",
     },
   });
 
-  const result = await a.cache.readOrRefresh({
-    mode: "versioned",
+  const result = await a.cache.readVersioned({
     edgeKey: new Request("https://data.yesid.dev/__cache/v2/expired"),
     kvKey: "exp-key",
     r2Key: "settled/v1/exp-key",
@@ -374,7 +398,6 @@ test("swr mode deduplicates background refreshes, tracks failures as last-good, 
   let releaseRefresh = null;
 
   const spec = (tag, overrides = {}) => ({
-    mode: "swr",
     edgeKey,
     kvKey,
     freshMs: 60_000,
@@ -399,7 +422,7 @@ test("swr mode deduplicates background refreshes, tracks failures as last-good, 
   });
 
   // Initial miss populates Edge and KV.
-  const first = await a.cache.readOrRefresh(spec("v1"));
+  const first = await a.cache.readSwr(spec("v1"));
   assert.equal(first.ok, true);
   assert.equal(first.stale, false);
   assert.equal(first.lastGood, false);
@@ -415,8 +438,8 @@ test("swr mode deduplicates background refreshes, tracks failures as last-good, 
     unblock = resolve;
   });
 
-  const stale1 = await a.cache.readOrRefresh(spec("v1"));
-  const stale2 = await a.cache.readOrRefresh(spec("v1"));
+  const stale1 = await a.cache.readSwr(spec("v1"));
+  const stale2 = await a.cache.readSwr(spec("v1"));
   assert.equal(stale1.stale, true);
   assert.equal(stale1.lastGood, false);
   assert.equal(stale2.stale, true);
@@ -428,7 +451,7 @@ test("swr mode deduplicates background refreshes, tracks failures as last-good, 
   await a.flush();
 
   // After the background refresh fails, the next read reports lastGood: true.
-  const afterFailure = await a.cache.readOrRefresh(spec("v1"));
+  const afterFailure = await a.cache.readSwr(spec("v1"));
   assert.equal(afterFailure.stale, true);
   assert.equal(afterFailure.lastGood, true);
   await a.flush();
@@ -436,7 +459,7 @@ test("swr mode deduplicates background refreshes, tracks failures as last-good, 
   // Admission denial during background refresh does not poison a fresh generation.
   a.tick((OPEN_TTL + 1) * 1000);
   a.setAdmitResult(new Response("busy", { status: 503 }));
-  const deniedRefresh = await a.cache.readOrRefresh(spec("v1"));
+  const deniedRefresh = await a.cache.readSwr(spec("v1"));
   assert.equal(deniedRefresh.lastGood, false);
   await a.flush();
   a.setAdmitResult(null);
@@ -444,26 +467,54 @@ test("swr mode deduplicates background refreshes, tracks failures as last-good, 
   // Recovery updates Edge and KV, then tag mismatch triggers SWR even while freshMs has not elapsed.
   shouldFail = false;
   version = 2;
-  await a.cache.readOrRefresh(spec("v1"));
+  await a.cache.readSwr(spec("v1"));
   await a.flush();
-  const freshV2 = await a.cache.readOrRefresh(spec("v1"));
+  const freshV2 = await a.cache.readSwr(spec("v1"));
   assert.equal(freshV2.stale, false);
   assert.equal(freshV2.lastGood, false);
   assert.equal(freshV2.body, '{"version":2}');
 
   version = 3;
-  const tagMismatch = await a.cache.readOrRefresh(spec("v2"));
+  const tagMismatch = await a.cache.readSwr(spec("v2"));
   assert.equal(tagMismatch.stale, true);
   assert.equal(tagMismatch.body, '{"version":2}');
   await a.flush();
-  const refreshedV3 = await a.cache.readOrRefresh(spec("v2"));
+  const refreshedV3 = await a.cache.readSwr(spec("v2"));
   assert.equal(refreshedV3.stale, false);
   assert.equal(refreshedV3.body, '{"version":3}');
 
   // forceRefresh bypasses cached copies immediately.
   version = 4;
-  const forced = await a.cache.readOrRefresh(spec("v2", { forceRefresh: true }));
+  const forced = await a.cache.readSwr(spec("v2", { forceRefresh: true }));
   assert.equal(forced.source, "engine");
   assert.equal(forced.body, '{"version":4}');
   await a.flush();
+});
+
+test("readCachedSwr returns fresh and stale snapshots from Edge or KV without calling origin", async () => {
+  const a = createAdapters();
+  const edgeKey = new Request("https://data.yesid.dev/__cache/v2/index/cache-only");
+  const kvKey = "cache-only-kv";
+
+  assert.equal(await a.cache.readCachedSwr({ edgeKey, kvKey }), null);
+
+  await a.cache.readSwr({
+    edgeKey,
+    kvKey,
+    freshMs: 30_000,
+    fetch: async () => ({ ok: true, body: '{"vehicles":["101"]}', contentType: "application/json", cacheable: true }),
+  });
+  await a.flush();
+
+  const fromEdge = await a.cache.readCachedSwr({ edgeKey, kvKey });
+  assert.deepEqual(fromEdge, { raw: '{"vehicles":["101"]}', stale: false, source: "edge" });
+
+  a.tick(31_000);
+  const staleEdge = await a.cache.readCachedSwr({ edgeKey, kvKey });
+  assert.deepEqual(staleEdge, { raw: '{"vehicles":["101"]}', stale: true, source: "edge" });
+
+  a.edgeEntries.clear();
+  const staleKv = await a.cache.readCachedSwr({ edgeKey, kvKey });
+  assert.deepEqual(staleKv, { raw: '{"vehicles":["101"]}', stale: true, source: "kv" });
+  assert.equal(a.admitCalls, 1);
 });

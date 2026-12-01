@@ -14,7 +14,6 @@
 		RecordMeasure,
 	} from '#lib/server/engine.ts';
 	import type { loadAlertRecord } from '#lib/server/alertRecord.ts';
-	import { frameHref } from '#lib/site/frameState.ts';
 	import {
 		alertAnswerSentence,
 		alertPaging,
@@ -48,11 +47,13 @@
 	import RecordEvidenceLine from '../record/RecordEvidenceLine.svelte';
 	import RecordGroup from '../record/RecordGroup.svelte';
 	import RecordPending from '../record/RecordPending.svelte';
+	import RecordUnavailable from '../record/RecordUnavailable.svelte';
 	import RecordScreen from '../record/RecordScreen.svelte';
 	import ScreenTitle from '../record/ScreenTitle.svelte';
 	import StateMark from '../record/StateMark.svelte';
 	import { healthReason } from '../record/dataHealthText.ts';
 	import { recordSectionLinks } from '../record/recordLinks.ts';
+	import { pinnedRecordUrl } from '../record/recordScreen.ts';
 	import { recordStateFor } from '../record/recordStates.ts';
 	import { choose, lastGoodNote, recordMessage, tally } from '../record/recordText.ts';
 	import {
@@ -119,23 +120,16 @@
 	const stamp: StampProps | undefined = $derived(
 		data.period ? { kind: 'record', label: recordStamp(data.period, locale) } : undefined,
 	);
-	const share = $derived.by(() => {
-		const url = new URL(page.shallow?.url.href ?? page.url.href);
-		url.searchParams.set('provider', data.city);
-		return new URL(
-			frameHref(url, {
-				mode: data.mode,
-				period: data.period && { ...data.period, preset: null },
-			}),
-			url,
-		);
-	});
+	const share = $derived(
+		pinnedRecordUrl(page.shallow?.url ?? page.url, {
+			city: data.city,
+			mode: data.mode,
+			period: data.period,
+		}),
+	);
 	const files = $derived.by(() => {
 		if (!data.downloadPeriod) return [];
-		const target = new URL(
-			frameHref(share, { mode: 'record', period: { ...data.downloadPeriod, preset: null } }),
-			share,
-		);
+		const target = pinnedRecordUrl(share, { mode: 'record', period: data.downloadPeriod });
 		return Object.entries(alertSections)
 			.filter(([key]) => key !== 'messages' || alertDetailsAllowed(data.downloadPeriod!))
 			.map(([key, label]) => ({
@@ -338,6 +332,8 @@
 )}
 	{#if result.kind === 'busy'}
 		<RecordPending {locale} {shape} busy />
+	{:else if result.kind === 'unreachable' && result.retry}
+		<RecordUnavailable {locale} retry={result.retry} />
 	{:else if result.kind === 'answer' && 'state' in result.answer && result.answer.state === 'not_tracked'}
 		<p>{alertsNotTrackedOnDates(operator, locale)}</p>
 	{:else if result.kind === 'answer'}

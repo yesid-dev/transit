@@ -167,7 +167,7 @@ function sampleDetails(
 	const sample =
 		low === high
 			? countedUnit(high, unit, locale)
-			: `${tally(low, locale)}–${countedUnit(high, unit, locale)}`;
+			: `${tally(low, locale)}${locale === 'fr' ? ' à ' : ' to '}${countedUnit(high, unit, locale)}`;
 	return minimum == null ? sample : sampleWithMinimum(sample, minimum, locale);
 }
 

@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { Button } from '@yesid/ui/button';
-	import { MapStageOverlay as UiMapStageOverlay, type FloatingRect } from '@yesid/ui/map';
+	import {
+		MapStageOverlay as UiMapStageOverlay,
+		type FloatingRect,
+	} from '#lib/components/map/chrome/index.ts';
 	import type { MapStageFailure } from '#lib/components/map/MapStage.svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import type { livePresentation } from '#lib/live/livePresentation.ts';

@@ -32,6 +32,7 @@ export {
 	citationSourceText,
 	citeDates,
 	pageCitation,
+	recordCitation,
 	type CitationSource,
 } from './format/citations.ts';
 export {

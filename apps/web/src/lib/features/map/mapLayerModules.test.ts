@@ -1,41 +1,14 @@
-import type { Map as MapLibreMap, StyleSpecification } from 'maplibre-gl';
+import type { Map as MapLibreMap } from 'maplibre-gl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FilterState } from '#lib/filters/index.ts';
-import { minimalDarkStyle } from '#lib/components/map/basemap.ts';
 import { STOP_HIGHLIGHT_LAYER, STOPS_LAYER, STOPS_SOURCE } from '#lib/components/map/stopsLayer.ts';
 import {
 	createMapLayerFeedController,
-	firstSymbolLayerId,
 	installMapInteractions,
 	MAP_LAYER_MODULES,
 	PICKABLE_MAP_LAYERS,
 	type MapLayerFeedContext,
 } from './mapLayerModules';
-
-function mapWithStyle(style: StyleSpecification): MapLibreMap {
-	return { getStyle: () => style } as unknown as MapLibreMap;
-}
-
-describe('firstSymbolLayerId', () => {
-	it('returns the first symbol layer in style order', () => {
-		const style = {
-			version: 8,
-			sources: {},
-			layers: [
-				{ id: 'background', type: 'background' },
-				{ id: 'roads', type: 'line', source: 'roads' },
-				{ id: 'first-label', type: 'symbol', source: 'labels' },
-				{ id: 'later-label', type: 'symbol', source: 'labels' },
-			],
-		} as StyleSpecification;
-
-		expect(firstSymbolLayerId(mapWithStyle(style))).toBe('first-label');
-	});
-
-	it('returns undefined for the symbol-free minimal style', () => {
-		expect(firstSymbolLayerId(mapWithStyle(minimalDarkStyle()))).toBeUndefined();
-	});
-});
 
 describe('installMapInteractions', () => {
 	it('returns disposers for every registered map and canvas handler', () => {
@@ -274,24 +247,25 @@ describe('map layer feed invariants', () => {
 			stops: { ...unfiltered.stops, selectedId: 'stop-2' },
 		} as MapLayerFeedContext;
 		controller.feed(map, unfilteredOtherSelected, 1);
-		expect(feeds.stops).toHaveBeenCalledTimes(4);
+		// Stop selection uses MapLibre feature-state and must not rebuild the stops GeoJSON source.
+		expect(feeds.stops).toHaveBeenCalledTimes(3);
 		const catalogChanged = {
 			...unfilteredOtherSelected,
 			stops: { ...unfilteredOtherSelected.stops, items: [{ id: 'stop-1' }] },
 		} as unknown as MapLayerFeedContext;
 		controller.feed(map, catalogChanged, 1);
-		expect(feeds.stops).toHaveBeenCalledTimes(5);
+		expect(feeds.stops).toHaveBeenCalledTimes(4);
 
 		controller.feed(map, catalogChanged, 2);
 
 		expect(feeds.routes).toHaveBeenCalledTimes(2);
-		expect(feeds.stops).toHaveBeenCalledTimes(6);
+		expect(feeds.stops).toHaveBeenCalledTimes(5);
 		expect(feeds.vehicles).toHaveBeenCalledTimes(5);
 
 		controller.feed({} as MapLibreMap, catalogChanged, 2);
 
 		expect(feeds.routes).toHaveBeenCalledTimes(3);
-		expect(feeds.stops).toHaveBeenCalledTimes(7);
+		expect(feeds.stops).toHaveBeenCalledTimes(6);
 		expect(feeds.vehicles).toHaveBeenCalledTimes(6);
 	});
 

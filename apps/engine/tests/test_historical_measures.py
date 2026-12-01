@@ -15,7 +15,6 @@ import duckdb
 import pytest
 from test_engine import FRIDAY, SATURDAY, THURSDAY, Poll, Trip, _build_store, http
 
-from transit_engine import measures
 from transit_engine.clean_manifest import ALERTS, VEHICLE_POSITIONS
 from transit_engine.partials import PartialResults
 from transit_engine.server import Engine
@@ -484,7 +483,7 @@ def test_alert_counts_and_hours_match_independent_hour_sets(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     store, _, notices = history
-    monkeypatch.setattr(measures, "DAYS_PER_QUERY_BATCH", 1)
+    monkeypatch.setattr("transit_engine.measures.window.DAYS_PER_QUERY_BATCH", 1)
     first, end = utc(THURSDAY, 5), utc(SATURDAY, 5) + timedelta(days=1)
     occupied_hours: set[tuple[str, datetime]] = set()
     versions: set[tuple[str, str]] = set()
@@ -562,7 +561,7 @@ def test_grouped_alerts_pool_versions_and_keep_multi_entity_notices(
     expected: dict[str, tuple[int, int, int]],
 ) -> None:
     store, _, _ = history
-    monkeypatch.setattr(measures, "DAYS_PER_QUERY_BATCH", 1)
+    monkeypatch.setattr("transit_engine.measures.window.DAYS_PER_QUERY_BATCH", 1)
     answer = _get(store, "/measure", "alert_counts", group=group)
     assert answer["state"] == "measured"
     assert answer["evidence"]["days_not_measured"] == [str(FRIDAY)]

@@ -50,7 +50,7 @@ def clean_day(
     root: Path,
     day: date,
     *,
-    version: int = 9,
+    version: int = 12,
     alerts: str = "tracked",
     rows: dict[str, int] | None = None,
 ) -> Path:
@@ -92,8 +92,7 @@ def clean_day(
     return directory
 
 
-def unmeasured_receipt(root: Path, day: date, reason: str) -> Path:
-    version = 9
+def unmeasured_receipt(root: Path, day: date, reason: str, *, version: int = 12) -> Path:
     directory = root / "stm" / day.isoformat() / f"v{version}"
     directory.mkdir(parents=True)
     (directory / "manifest.json").write_text(
@@ -134,19 +133,19 @@ def test_present_day_reports_each_table_and_its_rows(tmp_path: Path) -> None:
     result = data_health(Store(tmp_path.as_posix()), "stm", DAY, DAY)
     assert result["city"] == "stm"
     assert result["from"] == result["to"] == DAY.isoformat()
-    assert result["cleaning_version"] == "9"
+    assert result["cleaning_version"] == "12"
     [entry] = result["days"]
     assert entry["service_date"] == DAY.isoformat()
     assert entry["status"] == "present"
     assert "reason" not in entry
-    assert entry["cleaning_version"] == "9"
+    assert entry["cleaning_version"] == "12"
     assert entry["built_at_utc"] == f"{DAY}T06:30:00+00:00"
     assert list(entry["tables"]) == list(TABLE_NAMES)
     assert entry["tables"]["stop_events"] == {"status": "present", "rows": 3}
     assert entry["tables"]["trip_days"] == {"status": "present", "rows": 2}
     assert entry["tables"]["alerts"] == {"status": "present", "rows": 0}
     assert entry["tables"]["prediction_samples"] == {"status": "present", "rows": 7}
-    assert entry["tables"]["segment_runs"] == {"status": "missing"}
+    assert entry["tables"]["segment_runs"] == {"status": "present", "rows": 4}
 
 
 @pytest.mark.parametrize("version", [12, 13])
@@ -211,7 +210,7 @@ def test_unmeasured_receipt_is_settled(tmp_path: Path, reason: str) -> None:
     [entry] = data_health(Store(tmp_path.as_posix()), "stm", DAY, DAY)["days"]
     assert entry["status"] == "not_measured"
     assert entry["reason"] == reason
-    assert entry["cleaning_version"] == "9"
+    assert entry["cleaning_version"] == "12"
     assert entry["built_at_utc"] == f"{DAY}T06:30:00+00:00"
     assert set(entry["tables"]) == set(TABLE_NAMES)
     assert {table["status"] for table in entry["tables"].values()} == {"not_measured"}
@@ -236,7 +235,7 @@ def test_no_manifest_is_a_missing_day(tmp_path: Path) -> None:
     [entry] = result["days"]
     assert entry["status"] == "missing"
     assert entry["reason"] == "no_manifest"
-    assert entry["cleaning_version"] == "9"
+    assert entry["cleaning_version"] == "12"
     assert entry["built_at_utc"] is None
     assert set(entry["tables"]) == set(TABLE_NAMES)
     assert {table["status"] for table in entry["tables"].values()} == {"missing"}
@@ -354,7 +353,7 @@ def test_route_returns_json_and_rejects_bad_parameters(tmp_path: Path) -> None:
         assert status == 200
         assert headers[b"content-type"] == b"application/json"
         payload = json.loads(body)
-        assert payload["cleaning_version"] == "9"
+        assert payload["cleaning_version"] == "12"
         assert payload["days"][0]["status"] == "present"
         for query in (
             params + "&format=csv",

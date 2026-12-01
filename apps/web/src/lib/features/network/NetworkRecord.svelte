@@ -23,7 +23,8 @@
 	import type { Locale } from '#lib/i18n/index.ts';
 	import type { loadNetworkRecord } from '#lib/server/networkRecord.ts';
 	import type { RecordCell, RecordMeasure, RecordSeries } from '#lib/server/engine.ts';
-	import { carryFrameState, frameHref } from '#lib/site/frameState.ts';
+	import { carryFrameState } from '#lib/site/frameState.ts';
+	import { pinnedRecordUrl } from '../record/recordScreen.ts';
 	import { localizeHref } from '#lib/i18n/routing.ts';
 	import {
 		countedUnit,
@@ -88,14 +89,9 @@
 	const stamp = $derived(
 		record ? { kind: 'record' as const, label: recordStamp(record.period, locale) } : undefined,
 	);
-	const pinned = $derived.by(() => {
-		const link = new URL(url.pathname, url);
-		if (record) link.searchParams.set('provider', record.city);
-		return new URL(
-			frameHref(link, { mode: 'record', period: record && { ...record.period, preset: null } }),
-			url,
-		);
-	});
+	const pinned = $derived(
+		pinnedRecordUrl(url, { pathnameOnly: true, city: record?.city, period: record?.period }),
+	);
 	const copy = $derived({
 		bands: t('Early, on time and late', 'En avance, à l’heure et en retard'),
 		delay: t('How late, how early', 'Retards et avances'),
@@ -110,7 +106,7 @@
 			href: recordSectionLinks(pinned, section).csv,
 		})),
 	);
-	// The weekday and weekend rows, and the days of the trips table at its page size (D4).
+	// The weekday and weekend rows, and the days of the trips table at its page size.
 	const dayTypesWaiting: RecordWaiting = { shape: 'facts', count: 2 };
 	const deliveryDaysWaiting: RecordWaiting = { shape: 'table', rows: 7 };
 	let trendTable = $state(false);

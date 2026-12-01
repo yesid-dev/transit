@@ -1,14 +1,14 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dividerAllowlist from './record-divider-allowlist.json';
 import { pageDrawnDividers } from './record-divider-gate';
 import {
 	brandHexViolations,
+	collectTextFiles,
 	datavizViolations,
 	styleRegressionViolations,
 	tvOnlyInUiViolations,
-	walk,
 } from '@yesid/gates';
 import {
 	TRANSIT_AFFORDANCE_TOKENS,
@@ -53,37 +53,38 @@ export function recordLayoutViolations(path: string, source: string): string[] {
 function lintDesign() {
 	const src = fileURLToPath(new URL('../src', import.meta.url));
 	const failures: string[] = [];
+	const snapshot = collectTextFiles(src, { extensions: ['.svelte', '.css', '.ts', '.js'] });
 
 	const pendingDividers = new Map<string, Record<string, number>>(Object.entries(dividerAllowlist));
 	const pendingRecordLayouts = new Set(Object.keys(recordLayoutAllowlist));
-	for (const directory of ['lib/features', 'lib/components', 'routes']) {
-		for (const file of walk(join(src, directory), ['.svelte', '.css'])) {
-			const path = relative(src, file).split(sep).join('/');
-			const source = readFileSync(file, 'utf8');
-			if (directory === 'lib/features') {
-				failures.push(...recordLayoutViolations(path, source));
-				pendingRecordLayouts.delete(path);
-			}
-			const allowed = pendingDividers.get(path) ?? {};
-			const counts: Record<string, number> = {};
-			for (const { line, token } of pageDrawnDividers(source)) {
-				counts[token] = (counts[token] ?? 0) + 1;
-				if (counts[token] > (allowed[token] ?? 0)) {
-					failures.push(`Use a kit divider in ${path}:${line} (${token})`);
-				}
-			}
-			for (const [token, count] of Object.entries(allowed)) {
-				if ((counts[token] ?? 0) < count)
-					failures.push(`Shrink divider allowlist for ${path} (${token})`);
-			}
-			pendingDividers.delete(path);
+	for (const [file, source] of snapshot) {
+		if (!file.endsWith('.svelte') && !file.endsWith('.css')) continue;
+		const path = relative(src, file).split(sep).join('/');
+		const inFeatures = path.startsWith('lib/features/');
+		if (!inFeatures && !path.startsWith('lib/components/') && !path.startsWith('routes/')) continue;
+		if (inFeatures) {
+			failures.push(...recordLayoutViolations(path, source));
+			pendingRecordLayouts.delete(path);
 		}
+		const allowed = pendingDividers.get(path) ?? {};
+		const counts: Record<string, number> = {};
+		for (const { line, token } of pageDrawnDividers(source)) {
+			counts[token] = (counts[token] ?? 0) + 1;
+			if (counts[token] > (allowed[token] ?? 0)) {
+				failures.push(`Use a kit divider in ${path}:${line} (${token})`);
+			}
+		}
+		for (const [token, count] of Object.entries(allowed)) {
+			if ((counts[token] ?? 0) < count)
+				failures.push(`Shrink divider allowlist for ${path} (${token})`);
+		}
+		pendingDividers.delete(path);
 	}
 	for (const path of pendingDividers.keys()) failures.push(`Stale divider allowlist for ${path}`);
 	for (const path of pendingRecordLayouts)
 		failures.push(`Stale record layout allowlist for ${path}`);
 
-	const brand = brandHexViolations({ root: src, hexes: TRANSIT_BRAND_HEXES });
+	const brand = brandHexViolations({ root: src, hexes: TRANSIT_BRAND_HEXES, snapshot });
 	if (brand.fileCount === 0) failures.push(`No source files scanned: ${src}`);
 	for (const violation of brand.violations) failures.push(`Raw brand hex: ${violation}`);
 
@@ -92,15 +93,19 @@ function lintDesign() {
 		allowMarkers: TRANSIT_ALLOW_MARKERS,
 		markerWindow: 8,
 	};
-	const datavizFiles = walk(join(src, 'lib/components/dataviz'), ['.svelte', '.ts']);
-	if (datavizFiles.length === 0) failures.push('No dataviz files scanned.');
-	for (const file of datavizFiles) {
-		for (const hit of datavizViolations(readFileSync(file, 'utf8'), doctrine)) {
+	let datavizFileCount = 0;
+	for (const [file, source] of snapshot) {
+		if (!file.endsWith('.svelte') && !file.endsWith('.ts')) continue;
+		const path = relative(src, file).split(sep).join('/');
+		if (!path.startsWith('lib/components/dataviz/')) continue;
+		datavizFileCount += 1;
+		for (const hit of datavizViolations(source, doctrine)) {
 			failures.push(`Affordance token as a data mark in ${relative(src, file)}: ${hit}`);
 		}
 	}
+	if (datavizFileCount === 0) failures.push('No dataviz files scanned.');
 
-	const tv = tvOnlyInUiViolations({ root: src, uiRoots: [join(src, 'lib/components/ui')] });
+	const tv = tvOnlyInUiViolations({ root: src, uiRoots: [], snapshot });
 	if (tv.fileCount === 0) failures.push('No files scanned for tv() imports.');
 	for (const violation of tv.violations) failures.push(`tv() outside ui/: ${violation}`);
 
@@ -119,6 +124,7 @@ function lintDesign() {
 		consolidation: {
 			dialogAllowlist: new Set(['src/lib/components/dataviz/chart/ChartDatumPopover.svelte']),
 		},
+		snapshot,
 	})) {
 		const found = hits
 			.map((hit) => hit.split(sep).join('/'))
