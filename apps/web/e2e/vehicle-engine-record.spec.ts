@@ -614,7 +614,9 @@ test('vehicle Record renders five cards before any reading completes', async ({
 			waitUntil: 'commit',
 		});
 		const main = page.getByRole('main');
-		await expect(main.locator('[data-slot="record-card"]')).toHaveCount(5);
+		await expect(
+			main.locator(':is([data-slot="record-card"], [data-slot="about-figures"])'),
+		).toHaveCount(5);
 		await expect(
 			main.getByRole('article', { name: 'On-time record' }).locator('[data-waiting-shape="bands"]'),
 		).toBeVisible();

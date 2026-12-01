@@ -270,7 +270,9 @@ test('the Stop answer streams while the per-line breakdown and hour grid are hel
 	const response = await page.goto(path, { waitUntil: 'commit' });
 	expect(response?.headers()['cache-control']).toBe('no-store, no-transform');
 	await expect(page.locator('[data-slot="screen-answer"]')).toContainText('80.0%');
-	await expect(page.locator('main [data-slot="record-card"]')).toHaveCount(9);
+	await expect(
+		page.locator('main :is([data-slot="record-card"], [data-slot="about-figures"])'),
+	).toHaveCount(9);
 	const delivery = page.locator('#delivery');
 	await expect(delivery.locator('[data-waiting-shape="trip-facts"]')).toBeVisible();
 	const deliveryHeight = (await delivery.boundingBox())?.height;

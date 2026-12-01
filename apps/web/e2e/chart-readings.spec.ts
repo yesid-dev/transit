@@ -56,7 +56,7 @@ for (const [width, locale, theme] of [
 
 		if (width === 390) {
 			await bars.first().tap();
-			const details = page.getByRole('dialog');
+			const details = page.locator('[data-slot="chart-details-popover"][role="region"]');
 			await expect(details).toContainText(countLabel);
 			await expect(details).toContainText(shareLabel);
 			await expect(details).toHaveCSS('animation-name', 'none');
