@@ -246,6 +246,31 @@ describe('partial feed capture health', () => {
 				notice: 'refresh-unavailable',
 				ageSeconds: 0,
 			});
+			const frozenSourceAt = new Date(mocks.nowMs - 600_000).toISOString();
+			mocks.vehicles.mockResolvedValue({
+				generated_utc: capturedAt,
+				vehicles: [],
+				captureFeed: {
+					...captureFeed,
+					source_at: frozenSourceAt,
+					read_failed: false,
+				},
+				capturePublishedAt: capturedAt,
+				captureRevision: new Date(mocks.nowMs + 2000).toISOString(),
+			});
+			await mounted.store.refresh();
+			expect(mounted.store.familyStates.vehicles.health).toMatchObject({
+				state: 'retained-stale',
+				ageSource: 'serving-capture',
+				ageTimestamp: frozenSourceAt,
+				isStale: true,
+				ageSeconds: 600,
+				notice: 'stale',
+			});
+			expect(present(mounted.store)).toMatchObject({
+				bannerState: 'global-stall',
+				stamp: { ageLabel: 'not responding', isStale: true },
+			});
 		} finally {
 			mounted.dispose();
 		}

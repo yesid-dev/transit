@@ -9,6 +9,7 @@ import {
 import { selectLivePulse } from '#lib/features/home/homePulse.ts';
 import {
 	captureDisplayState,
+	captureSourceStale,
 	captureSnapshotSchema,
 	captureTripScopeSchema,
 	feedState,
@@ -234,6 +235,26 @@ describe('capture-backed Live projection', () => {
 		expect(captureDisplayState(vehicles, now + 65_000, at(61))).toBe('stale');
 		expect(captureDisplayState(vehicles, now + 72_000, at(10))).toBe('stale');
 		expect(captureDisplayState(vehicles, now + 20_000, at(-10))).toBe('unknown');
+
+		// An upstream source timestamp frozen past three captures plus declared lag is stale even on a fresh capture.
+		const lagged = { ...vehicles, source_lag_seconds: 60 };
+		expect(captureSourceStale({ ...lagged, source_at: at(-120) })).toBe(false);
+		expect(captureDisplayState({ ...lagged, source_at: at(-120) }, now + 10_000, at(5))).toBe(
+			'live',
+		);
+		expect(captureSourceStale({ ...lagged, source_at: at(-121) })).toBe(true);
+		expect(captureDisplayState({ ...lagged, source_at: at(-121) }, now + 10_000, at(5))).toBe(
+			'stale',
+		);
+		expect(captureSourceStale({ ...vehicles, source_at: at(-61) })).toBe(true);
+		expect(captureDisplayState({ ...vehicles, source_at: at(-61) }, now + 10_000, at(5))).toBe(
+			'stale',
+		);
+		expect(captureSourceStale({ ...vehicles, source_at: null })).toBe(false);
+		expect(captureDisplayState({ ...vehicles, source_at: null }, now + 10_000, at(5))).toBe('live');
+		expect(captureDisplayState({ ...vehicles, source_at: at(20) }, now + 10_000, at(5))).toBe(
+			'unknown',
+		);
 	});
 
 	it('uses reported zero values and leaves an unsupported schedule denominator unknown', () => {

@@ -376,9 +376,10 @@ export function createVehicleOverlay(
 		for (const { feature, x, y, baseSize } of symbols) {
 			const mark = visibleBadge(feature.properties.mark, zoom);
 			if (!mark) continue;
-			const offset = feature.properties.stale
-				? VEHICLE_MARKER_GEOMETRY.stateBadge.pairedOffset
-				: VEHICLE_MARKER_GEOMETRY.stateBadge.offset;
+			const offset =
+				!stale && feature.properties.stale
+					? VEHICLE_MARKER_GEOMETRY.stateBadge.pairedOffset
+					: VEHICLE_MARKER_GEOMETRY.stateBadge.offset;
 			drawSprite(
 				mark,
 				x + offset[0] * baseSize,
@@ -387,18 +388,20 @@ export function createVehicleOverlay(
 				opacityFor(feature),
 			);
 		}
-		for (const { feature, x, y, baseSize } of symbols) {
-			if (feature.properties.stale !== 1) continue;
-			const offset = visibleBadge(feature.properties.mark, zoom)
-				? VEHICLE_MARKER_GEOMETRY.silentBadge.pairedOffset
-				: VEHICLE_MARKER_GEOMETRY.silentBadge.offset;
-			drawSprite(
-				SILENT_ICON,
-				x + offset[0] * baseSize,
-				y + offset[1] * baseSize,
-				BOX * baseSize * VEHICLE_MARKER_GEOMETRY.silentBadge.scale,
-				1,
-			);
+		if (!stale) {
+			for (const { feature, x, y, baseSize } of symbols) {
+				if (feature.properties.stale !== 1) continue;
+				const offset = visibleBadge(feature.properties.mark, zoom)
+					? VEHICLE_MARKER_GEOMETRY.silentBadge.pairedOffset
+					: VEHICLE_MARKER_GEOMETRY.silentBadge.offset;
+				drawSprite(
+					SILENT_ICON,
+					x + offset[0] * baseSize,
+					y + offset[1] * baseSize,
+					BOX * baseSize * VEHICLE_MARKER_GEOMETRY.silentBadge.scale,
+					1,
+				);
+			}
 		}
 		if (nearTarget) {
 			const point = map.project([nearTarget.lon, nearTarget.lat]);

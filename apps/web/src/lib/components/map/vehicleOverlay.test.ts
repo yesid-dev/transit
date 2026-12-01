@@ -342,7 +342,7 @@ describe('vehicle moving foreground', () => {
 		overlay.destroy();
 	});
 
-	it('keeps badge and heading size separate from body pitch scaling, with global stale dim only on the first three sprite passes', () => {
+	it('keeps badge and heading size separate from body pitch scaling and suppresses per-vehicle silent badges during a whole-feed stall', () => {
 		const { overlay, calls, setCamera } = harness();
 		setCamera({ zoom: CROWDING_BADGE_MIN_ZOOM, pitch: 40, bearing: 45 });
 		overlay.setScene(true, null, null, null);
@@ -352,14 +352,35 @@ describe('vehicle moving foreground', () => {
 			['body-a', 0.45],
 			[HEADING_ICON, 0.45],
 			['mark-a', 0.45],
-			[SILENT_ICON, 1],
 		]);
 		expect(sprites[0]?.values?.[2]).toBeCloseTo(26 * 1.04, 3);
 		expect(sprites[1]?.values?.[2]).toBeCloseTo(26 * 1.04, 3);
 		expect(sprites[2]?.values?.[2]).toBeCloseTo(26 * 1.04 * 0.6, 3);
+		const [markLeft, , markSize] = sprites[2]!.values!;
+		expect(markLeft + markSize / 2).toBeCloseTo(
+			400 + VEHICLE_MARKER_GEOMETRY.stateBadge.offset[0] * 1.04,
+			3,
+		);
 		expect(calls.find((call) => call.kind === 'rotate')?.values?.[0] ?? 0).toBeCloseTo(
 			(-37.45 * Math.PI) / 180,
 			2,
+		);
+
+		// When the feed recovers, individual silent vehicles resume showing their silent badge.
+		calls.length = 0;
+		overlay.setScene(false, null, null, null);
+		overlay.redraw();
+		const recovered = calls.filter((call) => call.kind === 'sprite');
+		expect(recovered.map((call) => [call.id, call.opacity])).toEqual([
+			['body-a', 1],
+			[HEADING_ICON, 1],
+			['mark-a', 1],
+			[SILENT_ICON, 1],
+		]);
+		const [pairedLeft, , pairedSize] = recovered[2]!.values!;
+		expect(pairedLeft + pairedSize / 2).toBeCloseTo(
+			400 + VEHICLE_MARKER_GEOMETRY.stateBadge.pairedOffset[0] * 1.04,
+			3,
 		);
 		overlay.destroy();
 	});

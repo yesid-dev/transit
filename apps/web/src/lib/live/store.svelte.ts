@@ -2,6 +2,7 @@ import { browser } from '$app/env';
 import {
 	CaptureScopeRefreshing,
 	captureDisplayState,
+	captureSourceStale,
 	feedState,
 	type CaptureEvidence,
 	type LiveTripScope,
@@ -182,9 +183,12 @@ export function createLiveStore(
 			const publicationAge = freshnessAgeSeconds(payload?.generated_utc, now, ttlMs / 1000);
 			const legacyCapture =
 				payload != null && 'feed_captured_utc' in payload && family in CAPTURE_STALE_SECONDS;
+			const sourceStale = vehicleCapture && captureSourceStale(feed);
 			const captureTimestamp = feed
 				? vehicleCapture
-					? feed.captured_at
+					? sourceStale
+						? feed.source_at
+						: feed.captured_at
 					: (feed.source_at ?? feed.captured_at)
 				: legacyCapture
 					? payload.feed_captured_utc

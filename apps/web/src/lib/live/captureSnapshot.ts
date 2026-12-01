@@ -161,12 +161,33 @@ export function feedState(
 }
 
 /**
+ * Whether a vehicle capture's upstream source timestamp has frozen past three declared capture
+ * intervals plus the feed's expected source lag, even while Transit keeps capturing cleanly.
+ */
+export function captureSourceStale(feed: CaptureFeed | undefined): boolean {
+	if (
+		feed?.family !== 'vehicle_positions' ||
+		!feed.captured_at ||
+		!feed.source_at ||
+		!feed.expected_every_seconds
+	)
+		return false;
+	const captured = Date.parse(feed.captured_at);
+	const observed = Date.parse(feed.source_at);
+	if (!Number.isFinite(captured) || !Number.isFinite(observed)) return false;
+	return (
+		captured - observed > 3 * feed.expected_every_seconds * 1_000 + feed.source_lag_seconds * 1_000
+	);
+}
+
+/**
  * Public capture status uses the declared vehicle capture cadence, without delivery grace: a
  * capture is late once three captures in a row are missing. With the snapshot's publication time,
  * the two legs are judged apart, each against that limit: the capture when Transit published it,
  * and the publication when the page received it. Their normal sum (a skipped capture, then a
  * publication that waits for the next round) runs past three captures, so one limit over the whole
- * age would call a healthy feed late.
+ * age would call a healthy feed late. An upstream feed whose own source timestamp froze past the
+ * same limit plus declared source lag is also stale even while captures continue on cadence.
  */
 export function captureDisplayState(
 	feed: CaptureFeed | undefined,
@@ -180,8 +201,13 @@ export function captureDisplayState(
 	const legs = Number.isFinite(published) ? [published - captured, now - published] : [];
 	const age = now - captured;
 	if (!Number.isFinite(age) || age < -5_000 || legs.some((leg) => leg < -5_000)) return 'unknown';
+	if (feed.source_at) {
+		const observed = Date.parse(feed.source_at);
+		if (!Number.isFinite(observed) || now - observed < -5_000) return 'unknown';
+	}
 	const limit = 3 * feed.expected_every_seconds * 1_000;
 	if (legs.length ? legs.some((leg) => leg > limit) : age > limit) return 'stale';
+	if (captureSourceStale(feed)) return 'stale';
 	return feed.read_failed ? 'refresh_unavailable' : 'live';
 }
 
