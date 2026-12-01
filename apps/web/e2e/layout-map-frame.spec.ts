@@ -102,7 +102,7 @@ for (const locale of ['en', 'fr']) {
 			[390, 844],
 		]) {
 			await page.setViewportSize({ width, height });
-			await expect(page.getByTestId('map-list-button')).toBeVisible();
+			await expect(page.locator('[data-slot="map-mobile-primary-trigger"]')).toBeVisible();
 			await expect(page.locator('[data-slot="map-source-footer"]')).toBeHidden();
 			const exposed = await page.evaluate(() => {
 				const chrome = [
@@ -177,7 +177,7 @@ for (const locale of ['en', 'fr']) {
 			'data-map-progressive-state',
 			'ready',
 		);
-		const sheet = page.locator('[data-map-in-view-sheet]');
+		const sheet = page.locator('[data-slot="map-mobile-sheet"]');
 		const address = sheet.getByRole('combobox', { name: t.nearMeAddressLabel });
 		await expect(address).toBeVisible();
 		expect((await address.boundingBox())!.width).toBeGreaterThanOrEqual(280);

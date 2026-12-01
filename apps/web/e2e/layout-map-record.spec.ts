@@ -76,7 +76,7 @@ for (const provider of ['stm', 'octranspo']) {
 		if (page.viewportSize()!.width < 1024) await openMapLegend(page);
 		const legend = page.locator('[data-map-legend]:visible');
 		await expect(legend).toBeVisible();
-		await expect(legend.locator('.good-to-bad-ramp')).toHaveCSS(
+		await expect(legend.locator('.severity-ramp')).toHaveCSS(
 			'background-image',
 			/linear-gradient\(.*in oklab/u,
 		);
@@ -216,7 +216,7 @@ for (const locale of ['en', 'fr'] as const) {
 			};
 			if (phone) await openMapLegend(page);
 			await expect(legend).toBeVisible();
-			const phoneSheet = page.locator('[data-map-in-view-sheet]');
+			const phoneSheet = page.locator('[data-slot="map-mobile-sheet"]');
 			await assertWithinMap(phone ? phoneSheet : legend);
 			for (const width of viewport!.width === 390 ? [320, 390] : [viewport!.width]) {
 				await page.setViewportSize({ width, height: viewport!.height });
@@ -246,7 +246,7 @@ for (const locale of ['en', 'fr'] as const) {
 					'background-color',
 					await swatch.evaluate((node, step) => {
 						const sample = document.createElement('span');
-						sample.style.backgroundColor = `var(--transit-good-to-bad-${step})`;
+						sample.style.backgroundColor = `var(--chart-severity-${step})`;
 						node.parentElement!.append(sample);
 						const fill = getComputedStyle(sample).backgroundColor;
 						sample.remove();
@@ -297,7 +297,7 @@ for (const locale of ['en', 'fr'] as const) {
 				const states = legend.getByRole('list', { name: title, exact: true }).filter({
 					hasText: fr ? 'Trop peu pour juger' : 'Too few to judge',
 				});
-				const sheet = page.locator('[data-map-in-view-sheet]');
+				const sheet = page.locator('[data-slot="map-mobile-sheet"]');
 				await expect(legend.getByText(title, { exact: true })).toBeVisible();
 				for (const zoom of ['100%', '200%']) {
 					await page.evaluate((size) => (document.documentElement.style.fontSize = size), zoom);

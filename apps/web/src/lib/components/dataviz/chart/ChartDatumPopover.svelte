@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { Portal } from 'bits-ui';
+	import { placeFloatingSurface, type FloatingSide } from '@yesid/ui/chart';
 	import type { ChartDatumPopoverController } from './useChartDatumPopover.svelte';
 
 	export interface ChartDatumPopoverProps {
@@ -12,6 +13,8 @@
 	let surface = $state<HTMLDivElement | null>(null);
 	let left = $state(0);
 	let top = $state(0);
+	let side = $state<FloatingSide>('top');
+	let avoidsAnchor = $state(true);
 	let placed = $state(false);
 
 	const GAP = 8;
@@ -21,10 +24,6 @@
 	const portalTarget = $derived(
 		controller.triggerElement?.closest<HTMLElement>('[role="dialog"]') ?? undefined,
 	);
-
-	function clamp(value: number, minimum: number, maximum: number): number {
-		return Math.min(Math.max(value, minimum), maximum);
-	}
 
 	function handleFocusOut(event: FocusEvent): void {
 		const destination = event.relatedTarget;
@@ -43,6 +42,8 @@
 			placed = false;
 			left = 0;
 			top = 0;
+			side = 'top';
+			avoidsAnchor = true;
 			return;
 		}
 
@@ -75,30 +76,37 @@
 				portalStyle.overflowX !== 'visible' ||
 				portalStyle.overflowY !== 'visible'),
 		);
-		const minimumLeft = portalClips && portalBox ? Math.max(EDGE, portalBox.left + EDGE) : EDGE;
-		const minimumTop = portalClips && portalBox ? Math.max(EDGE, portalBox.top + EDGE) : EDGE;
-		const boundRight =
+		const triggerRect = controller.triggerElement?.getBoundingClientRect();
+		const anchor =
+			triggerRect && (triggerRect.width > 0 || triggerRect.height > 0)
+				? {
+						x: triggerRect.left,
+						y: triggerRect.top,
+						width: triggerRect.width,
+						height: triggerRect.height,
+					}
+				: { x: anchorX, y: anchorY, width: 0, height: 0 };
+		const bounds =
 			portalClips && portalBox
-				? Math.min(viewportWidth - EDGE, portalBox.right - EDGE)
-				: viewportWidth - EDGE;
-		const boundBottom =
-			portalClips && portalBox
-				? Math.min(viewportHeight - EDGE, portalBox.bottom - EDGE)
-				: viewportHeight - EDGE;
-		const maximumLeft = Math.max(minimumLeft, boundRight - box.width);
-		const maximumTop = Math.max(minimumTop, boundBottom - box.height);
-
-		let nextLeft = anchorX - box.width / 2;
-		let nextTop = anchorY - box.height - GAP;
-		const bottomTop = anchorY + GAP;
-		if (nextTop < minimumTop && bottomTop + box.height <= boundBottom) {
-			nextTop = bottomTop;
-		}
-
-		nextLeft = clamp(nextLeft, minimumLeft, maximumLeft);
-		nextTop = clamp(nextTop, minimumTop, maximumTop);
-		left = nextLeft - originX;
-		top = nextTop - originY;
+				? {
+						x: Math.max(0, portalBox.left),
+						y: Math.max(0, portalBox.top),
+						width: Math.min(viewportWidth, portalBox.right) - Math.max(0, portalBox.left),
+						height: Math.min(viewportHeight, portalBox.bottom) - Math.max(0, portalBox.top),
+					}
+				: { x: 0, y: 0, width: viewportWidth, height: viewportHeight };
+		const placement = placeFloatingSurface({
+			anchor,
+			surface: { width: box.width, height: box.height },
+			bounds,
+			preferredSide: 'top',
+			gap: GAP,
+			edgePadding: EDGE,
+		});
+		left = placement.x - originX;
+		top = placement.y - originY;
+		side = placement.side;
+		avoidsAnchor = placement.avoidsAnchor;
 		placed = true;
 	});
 
@@ -189,6 +197,8 @@
 			aria-labelledby={`${controller.id}-heading`}
 			tabindex="-1"
 			data-placed={placed}
+			data-side={side}
+			data-avoids-anchor={avoidsAnchor ? 'true' : 'false'}
 			style:left={`${left}px`}
 			style:top={`${top}px`}
 			onfocusout={handleFocusOut}

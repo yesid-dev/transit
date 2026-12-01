@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { StopLadder, type StopLadderProps } from '@yesid/ui/chart';
-	import ChartDetails from '#lib/components/dataviz/chart/ChartDetails.svelte';
+	import { ChartDetails, StopLadder, type StopLadderProps } from '@yesid/ui/chart';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { timingPointText, type RecordLadderStop } from './recordCharts.ts';
 

@@ -258,7 +258,7 @@
 		}
 	}
 	/* Like the desktop field, the phone trigger folds away while the menu is open. */
-	:global([role='dialog'][aria-modal='true'] .nav-compact-search) {
+	:global(.menu-dialog-active .nav-compact-search) {
 		display: none;
 	}
 

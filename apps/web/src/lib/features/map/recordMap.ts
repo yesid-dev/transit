@@ -2,15 +2,14 @@ import type { MapRecordAnswer, MapRecordState } from './recordMapAnswer';
 import type { RouteDirection, StopIndexEntry } from '#lib/schemas/index.ts';
 import type { Locale } from '#lib/i18n/index.ts';
 import { choose, lowCoverageLabel, tally } from '#lib/features/record/recordText.ts';
-import { GOOD_TO_BAD_LEVELS, goodToBadStep } from '#lib/components/dataviz/goodToBadScale.ts';
+import { SEVERITY_LEVELS, severityStep } from '@yesid/ui/chart';
 import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 import { recordNoticeDates } from '#lib/site/presenter.ts';
 import { corridorPath, type CorridorIndex } from './corridorMap';
 import type { RecordLayerAnswer, RecordLayerState } from './recordLayerAnswer';
 import type { RecordMapLayer } from '#lib/site/mapFrame.ts';
 export type { RecordMapLayer } from '#lib/site/mapFrame.ts';
-export const RECORD_DETAIL_MIN_ZOOM = 13;
-export const RECORD_CORRIDOR_BLEND_ZOOM = RECORD_DETAIL_MIN_ZOOM - 0.5;
+export { RECORD_CORRIDOR_BLEND_ZOOM, RECORD_DETAIL_MIN_ZOOM } from './recordMarkSizes';
 const RECORD_OVERVIEW_LIMIT = 300;
 type Coordinate = [number, number];
 type Geometry =
@@ -65,7 +64,7 @@ export type RecordFeatures = {
 	}[];
 };
 
-export const recordColours = GOOD_TO_BAD_LEVELS.map((level) => goodToBadStep(level).fill);
+export const recordColours = SEVERITY_LEVELS.map((level) => severityStep(level).fill);
 
 export { recordCorridorWidths, recordStopRadii, recordUnmeasuredLine } from './recordMarkSizes';
 
@@ -79,13 +78,13 @@ export function recordRampStep(state: MapRecordState, value: number | null, mode
 	if (state !== 3 || value === null) return null;
 	if (mode === 'speed') {
 		const slot = speedWorstCuts.findIndex((cut) => value < cut);
-		return GOOD_TO_BAD_LEVELS[slot === -1 ? 0 : speedWorstCuts.length - slot]!;
+		return SEVERITY_LEVELS[slot === -1 ? 0 : speedWorstCuts.length - slot]!;
 	}
 	const stops = mode;
 	if (!stops && value <= 0) return 0;
 	const cuts = stops ? stopLateShareCuts : corridorLossCuts;
 	const slot = cuts.findIndex((cut) => value < cut);
-	return GOOD_TO_BAD_LEVELS[(slot === -1 ? cuts.length : slot) + (stops ? 0 : 1)]!;
+	return SEVERITY_LEVELS[(slot === -1 ? cuts.length : slot) + (stops ? 0 : 1)]!;
 }
 
 /** Keep the worst readings legible when neighbouring stretches overlap. */

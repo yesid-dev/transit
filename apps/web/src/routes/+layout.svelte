@@ -79,7 +79,7 @@
 	import { AppShell } from '#lib/components/shell/index.ts';
 	import BrandCluster from '#lib/components/brand/BrandCluster.svelte';
 	import { footerCopy } from '#lib/components/layout/footer.copy.ts';
-	import { EdgeState } from '#lib/components/edge/index.ts';
+	import { EdgeState } from '@yesid/ui/dashboard';
 	import { Separator } from '@yesid/ui/separator';
 	import { SiteFooter, SiteRoot } from '@yesid/ui/layout';
 	import { ConstructionGround } from '@yesid/ui/brand';
@@ -491,8 +491,12 @@
 					<div class="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-4 p-6">
 						<p>{data.provider?.labels[locale].city ?? data.providerId}</p>
 						<EdgeState
-							variant="error-v1"
-							lang={locale}
+							kind="error"
+							title={locale === 'fr' ? 'Données indisponibles' : 'Data unavailable'}
+							body={locale === 'fr'
+								? 'Ces données n’ont pas pu être chargées. Veuillez réessayer.'
+								: 'We couldn’t load this data. Please try again.'}
+							retryLabel={locale === 'fr' ? 'Réessayer' : 'Retry'}
 							layout={edgeLayout}
 							onRetry={retryBoot}
 							class="w-full"

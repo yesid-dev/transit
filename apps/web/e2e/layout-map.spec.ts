@@ -20,7 +20,7 @@ async function framing(page: Page, bounds: number[]) {
 		const map = document.querySelector('[data-map-runtime]')!.getBoundingClientRect();
 		const blockers = [
 			...document.querySelectorAll(
-				'header,.map-head,.map-camera-actions,.map-in-view-button,[data-frame-controls="desktop"],[data-slot="surface-rail-mobile"],[data-slot="map-legend-fab"],[data-slot="map-north"],[data-slot="map-details"],.maplibregl-ctrl',
+				'header,.map-head,.map-camera-actions,[data-slot="map-mobile-primary-trigger"],[data-frame-controls="desktop"],[data-slot="surface-rail-mobile"],[data-slot="map-legend-fab"],[data-slot="map-camera-compass"],[data-slot="map-details"],.maplibregl-ctrl',
 			),
 		]
 			.filter((el) => el.checkVisibility())
@@ -247,7 +247,7 @@ test('mobile detail sheet keeps its header controls above the home indicator at 
 		(window as unknown as { __transitMap: Probe }).__transitMap.project([-73.59, 45.51]),
 	);
 	await page.locator('.maplibregl-canvas').click({ position: point });
-	const sheet = page.locator('[data-slot="bottom-sheet"]');
+	const sheet = page.locator('[data-slot="map-mobile-sheet"]');
 	await expect(sheet).toBeVisible();
 	// The handle can take a key before the opening sheet settles; retry until peek is reached.
 	await expect(async () => {
@@ -271,9 +271,11 @@ test('mobile detail sheet keeps its header controls above the home indicator at 
 
 	const single = await clearance();
 	// Force a two-line identity, the tallest header the sheet budgets for at peek.
-	await page.locator('[data-slot="bottom-sheet"] [data-slot="sheet-title"]').evaluate((title) => {
-		title.textContent = 'Route 747 YUL Aéroport–Centre-ville';
-	});
+	await page
+		.locator('[data-slot="map-mobile-sheet"] [data-slot="sheet-title"]')
+		.evaluate((title) => {
+			title.textContent = 'Route 747 YUL Aéroport–Centre-ville';
+		});
 	const wrapped = await clearance();
 	await info.attach('sheet-peek-clearance', {
 		body: JSON.stringify({ single, wrapped }),

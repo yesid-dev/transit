@@ -1,7 +1,8 @@
 import type { CustomLayerInterface, Map as MapLibreMap } from 'maplibre-gl';
 import type { PointColumn } from './recordExtrusions';
-import { RECORD_CORRIDOR_BLEND_ZOOM, RECORD_DETAIL_MIN_ZOOM } from './recordMap';
 import {
+	RECORD_CORRIDOR_BLEND_ZOOM,
+	RECORD_DETAIL_MIN_ZOOM,
 	recordColumnPitchFactor,
 	recordCorridorHeightPixels,
 	recordStopRadiusPixels,

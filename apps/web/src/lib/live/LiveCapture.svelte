@@ -3,6 +3,7 @@
 	import type { Snippet } from 'svelte';
 	import { fetchCaptureSnapshot, type CaptureSnapshot } from './captureSnapshot.ts';
 	import { livePause } from './livePause.ts';
+	import { getV1Runtime } from './runtime.ts';
 
 	let {
 		city,
@@ -39,7 +40,7 @@
 		async function refresh() {
 			const snapshot = await fetchCaptureSnapshot(currentCity, controller.signal).catch(() => null);
 			if (controller.signal.aborted) return;
-			refreshed = { seed, snapshot, receivedAt: Date.now() };
+			refreshed = { seed, snapshot, receivedAt: getV1Runtime().clock.serverNow };
 			if (!livePause.paused) timer = setTimeout(refresh, 20_000);
 		}
 		void Promise.resolve(seed).then(() => {
@@ -62,7 +63,7 @@
 	{@const latest = refreshed?.seed === capture ? refreshed : undefined}
 	{@render children(
 		latest ? latest.snapshot : snapshot,
-		latest?.receivedAt ?? Date.now(),
+		latest?.receivedAt ?? getV1Runtime().clock.serverNow,
 		latest !== undefined,
 	)}
 {/await}

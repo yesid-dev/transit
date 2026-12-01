@@ -10,7 +10,7 @@ import {
 
 async function expectSingleRailScroll(target: Locator, slot: string) {
 	const layout = await target.evaluate((element) => {
-		const rail = element.closest('.app-frame-controls-rail, [data-map-in-view-sheet]')!;
+		const rail = element.closest('.app-frame-controls-rail, [data-slot="map-mobile-sheet"]')!;
 		const scrollOwners: string[] = [];
 		let fitsInline = true;
 		for (let node: Element | null = element; node; node = node.parentElement) {
@@ -32,7 +32,7 @@ for (const locale of ['en', 'fr'] as const) {
 	}) => {
 		const phone = viewport!.width < 1024;
 		const controlsSlot = phone ? 'surface-rail-body' : 'surface-rail';
-		const legendSlot = phone ? 'map-left-sheet-scroll' : 'surface-rail';
+		const legendSlot = phone ? 'map-mobile-secondary-scroll' : 'surface-rail';
 		const widths = viewport!.width === 1440 ? [1440, 1024] : [viewport!.width];
 		const trigger = page.locator('[data-map-filter-trigger]:visible');
 		const scroller = phone
@@ -48,7 +48,7 @@ for (const locale of ['en', 'fr'] as const) {
 			await trigger.press('Enter');
 			await expect(trigger).toHaveAttribute('aria-expanded', 'true');
 			const status = scroller.locator('[data-filter-group="status"]');
-			const group = status.locator('.mf-group-trigger');
+			const group = status.locator('[data-slot="map-filter-trigger"]');
 			if ((await group.getAttribute('aria-expanded')) === 'false') await group.press('Enter');
 			const options = status.getByRole('checkbox');
 			await expect(options.last()).toBeVisible();
@@ -124,7 +124,9 @@ for (const provider of ['stm', 'octranspo'])
 			await expect(stop).toHaveAttribute('aria-checked', 'true');
 			await expect(vehicle).toHaveAttribute('aria-checked', 'true');
 			await expect(page).not.toHaveURL(/[?&]entity=/);
-			const heading = panel.locator('[data-filter-group="markers"] .mf-group-trigger');
+			const heading = panel.locator(
+				'[data-filter-group="markers"] [data-slot="map-filter-trigger"]',
+			);
 			const row = await stop.boundingBox();
 			const header = await heading.boundingBox();
 			expect(Math.abs(row!.x - header!.x)).toBeLessThan(1);
@@ -144,7 +146,7 @@ for (const locale of ['en', 'fr'])
 		const name = locale === 'fr' ? 'Légende' : 'Legend';
 		const card = page.locator(`[data-map-legend="${phone ? 'phone' : 'desktop'}"]`);
 		if (phone) {
-			const opener = page.getByTestId('map-list-button');
+			const opener = page.locator('[data-slot="map-mobile-primary-trigger"]');
 			await expect(opener).toBeVisible();
 			const button = (await opener.boundingBox())!;
 			expect(button.height).toBeGreaterThanOrEqual(44);
@@ -181,7 +183,7 @@ for (const locale of ['en', 'fr'])
 		expect(geometry.x).toBeGreaterThanOrEqual(0);
 		expect(geometry.right).toBeLessThanOrEqual(page.viewportSize()!.width);
 		expect(geometry.top).toBeGreaterThanOrEqual(0);
-		const surface = phone ? page.locator('[data-map-in-view-sheet]') : card;
+		const surface = phone ? page.locator('[data-slot="map-mobile-sheet"]') : card;
 		expect(
 			(await surface.boundingBox())!.y + (await surface.boundingBox())!.height,
 		).toBeLessThanOrEqual(page.viewportSize()!.height);

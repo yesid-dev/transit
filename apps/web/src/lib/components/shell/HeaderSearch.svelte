@@ -3,6 +3,7 @@
 	import { goto } from '$app/navigation';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import { resetFocusAfterNavigation } from '@yesid/ui/brand';
+	import { Input } from '@yesid/ui/input';
 	import { delocalizePath, localizeHref, type Locale } from '#lib/i18n/index.ts';
 	import { navPillCopy } from '#lib/i18n/messages.ts';
 	import { createAddressLookup } from '#lib/search/addressLookup.svelte.ts';
@@ -53,7 +54,7 @@
 	const queryState = $derived(searchQueryState(query));
 	let open = $state(true);
 	let form = $state<HTMLFormElement>();
-	let input = $state<HTMLInputElement>();
+	let input = $state<HTMLInputElement | null>(null);
 	let results = $state<ReturnType<typeof SearchResultsList>>();
 	let active = $state<string | null>(null);
 	const lookup = createAddressLookup(() => ({ providerId, locale }));
@@ -214,13 +215,12 @@
 		(focused = event.relatedTarget instanceof Node && !!form?.contains(event.relatedTarget))}
 	data-slot="nav-search"
 >
-	<SearchIcon class="nav-search-icon" size={14} strokeWidth={1.8} aria-hidden="true" />
-	<input
+	<Input
 		type="search"
 		role="combobox"
 		name="network-search"
 		bind:value={query}
-		bind:this={input}
+		bind:ref={input}
 		placeholder={copy.searchPlaceholder.all}
 		aria-label={copy.searchAria.all}
 		aria-expanded={shown && listed}
@@ -229,11 +229,16 @@
 		aria-activedescendant={shown && active ? active : undefined}
 		autocomplete="off"
 		spellcheck="false"
-		class="nav-search-input"
+		wrapperClass="nav-search-field"
+		class="nav-search-input font-sans"
 		onfocus={() => (open = true)}
 		oninput={() => (open = true)}
 		onkeydown={keydown}
-	/>
+	>
+		{#snippet leadingIcon()}
+			<SearchIcon size={14} strokeWidth={1.8} aria-hidden="true" />
+		{/snippet}
+	</Input>
 	<!-- The header and the phone sheet both hold a search; only the one in use speaks. -->
 	<p class="sr-only" role="status">{focused ? announcement : ''}</p>
 	<div class="nav-search-panel" data-slot="nav-search-panel">
@@ -271,31 +276,22 @@
 			display: none;
 		}
 	}
-	.nav-search :global(.nav-search-icon) {
-		position: absolute;
-		left: 0.5rem;
-		pointer-events: none;
-		color: var(--muted-foreground);
-	}
-	.nav-search-input {
+	.nav-search :global(.nav-search-field) {
 		width: clamp(11rem, 22cqi, 20rem);
-		min-width: 0;
+	}
+	.nav-search :global(.nav-search-input) {
 		height: var(--size-tap-min);
-		padding: 0 0.75rem 0 1.9rem;
+		padding: 0 0.75rem 0 2.125rem;
 		font-size: var(--text-small);
-		color: var(--foreground);
 		background: color-mix(in srgb, var(--muted) 70%, transparent);
-		border: 1px solid var(--border-subtle);
+		border-color: var(--border-subtle);
 		border-radius: var(--radius-pill);
 		transition:
 			border-color var(--duration-fast) var(--ease-default),
 			background var(--duration-fast) var(--ease-default),
 			box-shadow var(--duration-fast) var(--ease-default);
 	}
-	.nav-search-input::placeholder {
-		color: var(--muted-foreground);
-	}
-	.nav-search-input:focus-visible {
+	.nav-search :global(.nav-search-input:focus-visible) {
 		border-color: var(--primary);
 		background: var(--muted);
 		outline: none;
@@ -339,13 +335,11 @@
 		/* Shrinks to the sheet, so the list scrolls and the pinned row stays on screen. */
 		min-height: 0;
 	}
-	.nav-search-sheet :global(.nav-search-icon) {
-		top: calc((var(--size-tap-min) - 14px) / 2);
-		left: 0.875rem;
-	}
-	.nav-search-sheet .nav-search-input {
+	.nav-search-sheet :global(.nav-search-field) {
 		flex: none;
 		width: 100%;
+	}
+	.nav-search-sheet :global(.nav-search-input) {
 		padding-left: 2.25rem;
 		/* At least 16 px, so phones do not zoom into the field. */
 		font-size: max(1rem, var(--text-body));
@@ -374,7 +368,7 @@
 		align-items: center;
 	}
 	@media (prefers-reduced-motion: reduce) {
-		.nav-search-input,
+		.nav-search :global(.nav-search-input),
 		.nav-search-panel {
 			transition: none;
 		}

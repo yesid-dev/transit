@@ -3,6 +3,7 @@ import { captureAlertOf, liveNoticeCount } from '../alerts/alertCards.ts';
 import { providerOf } from '#lib/live/adapter/liveTransport.core.ts';
 import { DEFAULT_LIVE_TTL_S } from '#lib/live/freshness.ts';
 import { livePollDelayMs } from '#lib/live/polling.ts';
+import { noteServerTime } from '#lib/live/serverTime.ts';
 import type { LiveReadContext, LiveReader } from '#lib/live/store.svelte.ts';
 import { liveSummarySchema, type LateLine, type LiveSummary } from './liveSummary.ts';
 import { lateLines } from './overviewRecord.ts';
@@ -17,6 +18,7 @@ async function fetchSummary(context: LiveReadContext): Promise<LiveSummary> {
 		cache: context.requestCache,
 	});
 	if (!response.ok) throw new Error('Live summary unavailable');
+	noteServerTime(response);
 	const ttlMs = Math.max(1, context.manifest.files.live.ttl_s ?? DEFAULT_LIVE_TTL_S) * 1000;
 	context.onPollDelayMs?.(livePollDelayMs(response.headers, ttlMs));
 	const summary = liveSummarySchema.parse(await response.json());

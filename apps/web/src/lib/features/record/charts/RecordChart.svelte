@@ -3,11 +3,12 @@
 		type StopLadderStop,
 		ChartAxis,
 		ChartBarSeries,
+		ChartDetails,
 		ChartFrame,
 		ChartLegend,
 		ChartLineSeries,
+		SeverityHourGrid,
 	} from '@yesid/ui/chart';
-	import ChartDetails from '#lib/components/dataviz/chart/ChartDetails.svelte';
 	import ChartPlotTargets from '#lib/components/dataviz/chart/ChartPlotTargets.svelte';
 	import { statusVar } from '#lib/components/dataviz/tokens.ts';
 	import { SegmentedChoice, StatusMark } from '@yesid/ui/brand';
@@ -15,7 +16,6 @@
 	import { type Locale } from '#lib/i18n/index.ts';
 	import type { DelayDistribution, RecordCell, RecordSeries } from '#lib/server/engine.ts';
 	import { countedUnit, noHourObserved, tooFewHours } from '#lib/site/presenter.ts';
-	import GoodToBadHourGrid from '#lib/components/dataviz/GoodToBadHourGrid.svelte';
 	import RecordDataTable from '../RecordDataTable.svelte';
 	import { tally } from '../recordText.ts';
 	import StateMark from '../StateMark.svelte';
@@ -186,7 +186,7 @@
 		<RecordStopLadder {...reading.props} {locale} />
 	{:else if reading.kind === 'hours'}
 		{#if reading.props.columns.length}
-			<GoodToBadHourGrid
+			<SeverityHourGrid
 				{...reading.props}
 				readings={details}
 				scrollCue={locale === 'fr'

@@ -49,19 +49,19 @@ test('mobile touch tap opens and dismisses Record Map hover peek and legend tool
 	const cy = Math.round(box.y + box.height / 2);
 
 	await page.touchscreen.tap(cx, cy);
-	const peek = page.locator('[data-slot="map-hover-peek"]');
+	const peek = page.locator('[data-slot="map-hover-card"]');
 	const peekBox = await expectWithinViewport(peek);
 	await expect(peek).toHaveAttribute('data-pinned', 'true');
 	await expect(peek).toContainText('Jean-Talon');
 	await expect(peek).toContainText('55.0%');
-	await expect(peek.locator('[data-slot="map-peek-action"]')).toBeVisible();
+	await expect(peek.locator('[data-slot="map-hover-actions"] a')).toBeVisible();
 
 	const chrome = (await page.locator('[data-slot="app-frame-chrome"]').boundingBox())!;
 	const bottomBar = (await page.locator('[data-slot="map-mobile-peek"]').boundingBox())!;
 	expect(peekBox.y).toBeGreaterThanOrEqual(chrome.y + chrome.height - 1);
 	expect(peekBox.y + peekBox.height).toBeLessThanOrEqual(bottomBar.y + 1);
 
-	await peek.locator('[data-slot="map-peek-close"]').tap();
+	await peek.locator('[data-slot="map-hover-close"]').tap();
 	await expect(peek).toHaveCount(0);
 
 	// Wait past MapLibre's 500ms double-tap-zoom window on the same canvas point before re-tapping.
@@ -78,7 +78,7 @@ test('mobile touch tap opens and dismisses Record Map hover peek and legend tool
 	const legendStep = page.locator('[data-map-legend="phone"] li:has([data-record-step])').first();
 	await expect(legendStep).toBeVisible();
 	await legendStep.tap();
-	const legendDialog = page.locator('.chart-datum-popover[role="dialog"]');
+	const legendDialog = page.locator('[data-slot="chart-details-popover"][role="region"]');
 	await expectWithinViewport(legendDialog);
 	await expect(legendDialog).toContainText('Range');
 	await page.keyboard.press('Escape');
@@ -101,7 +101,7 @@ test('mobile touch tap opens and dismisses Charts and Metrics tooltips on Networ
 	const band = page.locator('[data-slot="band-bar"] [role="img"] > span').first();
 	await band.scrollIntoViewIfNeeded();
 	await band.tap();
-	const dialog = page.locator('.chart-datum-popover[role="dialog"]');
+	const dialog = page.locator('[data-slot="chart-details-popover"][role="region"]');
 	await expectWithinViewport(dialog);
 	await expect(dialog).toContainText('Share');
 
@@ -116,11 +116,11 @@ test('mobile touch tap opens and dismisses Charts and Metrics tooltips on Networ
 	await expectWithinViewport(dialog);
 	await expect(dialog).toContainText('Stop arrivals');
 	await expect(dialog).toContainText('Share');
-	const firstHeading = await dialog.locator('h2').textContent();
+	const firstHeading = await dialog.locator('.chart-details__heading').textContent();
 
 	await bars.nth(2).tap();
 	await expectWithinViewport(dialog);
-	await expect(dialog.locator('h2')).not.toHaveText(firstHeading!);
+	await expect(dialog.locator('.chart-details__heading')).not.toHaveText(firstHeading!);
 
 	// Re-tapping the same bar toggles the popover closed.
 	await bars.nth(2).tap();

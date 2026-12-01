@@ -18,8 +18,7 @@
 		tickingLiveStamp,
 	} from '#lib/site/presenter.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
-	import FactList from '../record/FactList.svelte';
-	import FactRow from '../record/FactRow.svelte';
+	import { FactList, FactRow } from '@yesid/ui/reporting';
 	import RecordAnswer from '../record/RecordAnswer.svelte';
 	import RecordCard from '../record/RecordCard.svelte';
 	import RecordDataTable, { type RecordTableRow } from '../record/RecordDataTable.svelte';

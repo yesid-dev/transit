@@ -621,8 +621,8 @@ test('the compact map keeps its tools in one sheet and credits available', async
 		'ready',
 	);
 	const peek = page.locator('[data-slot="map-mobile-peek"]');
-	const list = page.getByTestId('map-list-button');
-	const controls = page.getByTestId('map-controls-button');
+	const list = page.locator('[data-slot="map-mobile-primary-trigger"]');
+	const controls = page.locator('[data-slot="map-mobile-controls-trigger"]');
 	const footer = page.locator('[data-slot="map-source-footer"]');
 	await expect(footer).toBeHidden();
 	await expect(peek).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -677,7 +677,7 @@ test('the compact map keeps its tools in one sheet and credits available', async
 	}
 	await page.setViewportSize({ width: 390, height: 900 });
 	await page.evaluate(() => (document.documentElement.style.fontSize = '100%'));
-	const sheet = page.locator('[data-map-in-view-sheet]');
+	const sheet = page.locator('[data-slot="map-mobile-sheet"]');
 	const railCarrier = page.locator('[data-slot="surface-rail-mobile"]');
 	const railSheet = railCarrier.locator('aside[data-slot="surface-rail"]');
 	const filters = railSheet.locator('[data-map-filter-trigger]');
@@ -740,7 +740,7 @@ test('the compact map keeps its tools in one sheet and credits available', async
 		'data-map-progressive-state',
 		'ready',
 	);
-	const frControls = page.getByTestId('map-controls-button');
+	const frControls = page.locator('[data-slot="map-mobile-controls-trigger"]');
 	for (const width of [320, 344, 390]) {
 		await page.setViewportSize({ width, height: 900 });
 		for (const scale of [100, 200]) {

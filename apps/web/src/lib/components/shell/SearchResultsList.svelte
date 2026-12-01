@@ -5,7 +5,7 @@
 	import { RoutePlate } from '@yesid/ui/brand';
 	import { ShowMore } from '@yesid/ui/table';
 	import { Button } from '@yesid/ui/button';
-	import LoadingSpinner from '#lib/components/edge/LoadingSpinner.svelte';
+	import { LoadingSpinner } from '@yesid/ui/dashboard';
 	import FreshnessStamp from '#lib/components/surface/FreshnessStamp.svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import {

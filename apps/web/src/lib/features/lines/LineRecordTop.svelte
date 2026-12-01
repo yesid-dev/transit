@@ -2,8 +2,7 @@
 	import { heldWhileLoading, releaseWhenDrawn } from '#lib/features/record/heldReading.ts';
 	import { Skeleton } from '@yesid/ui/skeleton';
 	import type { Ready } from '#lib/site/ready.ts';
-	import FactList from '#lib/features/record/FactList.svelte';
-	import FactRow from '#lib/features/record/FactRow.svelte';
+	import { FactList, FactRow } from '@yesid/ui/reporting';
 	import { goto } from '$app/navigation';
 	import { SegmentedChoice } from '@yesid/ui/brand';
 	import { DashboardGrid } from '@yesid/ui/layout';

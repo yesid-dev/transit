@@ -3,8 +3,8 @@
 	import { getLocale, getLocalizeHref, type Locale } from '#lib/i18n/index.ts';
 	import { ArticleSectionStack } from '#lib/components/layout/index.ts';
 	import { DetailFrame, ReadingFrame } from '@yesid/ui/layout';
-	import { CollapsibleSection, type TocEntry } from '@yesid/ui/brand';
-	import SectionsToggle from '#lib/components/shared/SectionsToggle.svelte';
+	import { CollapsibleSection, SectionsToggle, type TocEntry } from '@yesid/ui/brand';
+	import { sectionsToggleCopy } from '#lib/components/shared/sectionsToggle.copy.ts';
 	import { METRICS, METRIC_CLUSTER_ORDER } from './metrics.content';
 	import { metricsCopy } from './metrics.copy';
 	import MetricBody, { type MetricSqlHtml } from './MetricBody.svelte';
@@ -88,7 +88,10 @@
 						: 'These definitions applied to the first Transit site through November 2026. The figures on this site follow the current method.'}
 				</p>
 			{/snippet}
-			<SectionsToggle />
+			<SectionsToggle
+				copy={sectionsToggleCopy[locale]}
+				class="[&_.sections-toggle]:[font-family:var(--font-body)]! [&_.sections-toggle]:tracking-normal!"
+			/>
 		</ReadingFrame>
 	{/snippet}
 

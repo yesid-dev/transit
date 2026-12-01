@@ -39,8 +39,7 @@
 	import RecordEvidenceLine from '../record/RecordEvidenceLine.svelte';
 	import RecordScreen from '../record/RecordScreen.svelte';
 	import RecordGroup from '../record/RecordGroup.svelte';
-	import FactList from '../record/FactList.svelte';
-	import FactRow from '../record/FactRow.svelte';
+	import { FactList, FactRow } from '@yesid/ui/reporting';
 	import RecordPending from '../record/RecordPending.svelte';
 	import RecordSkeleton from '../record/RecordSkeleton.svelte';
 	import RecordChart from '../record/charts/RecordChart.svelte';

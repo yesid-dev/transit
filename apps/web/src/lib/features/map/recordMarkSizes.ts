@@ -1,4 +1,7 @@
 /** Record mark sizes in CSS pixels, by good-to-bad step. No imports: e2e specs read them too. */
+export const RECORD_DETAIL_MIN_ZOOM = 13;
+export const RECORD_CORRIDOR_BLEND_ZOOM = RECORD_DETAIL_MIN_ZOOM - 0.5;
+
 export const recordStopRadii = {
 	/** Under zoom 11 the whole network is on screen: legible dots, worst largest, no ring. */
 	overview: [2.25, 2.5, 2.75, 3.1, 3.5],

@@ -15,8 +15,7 @@
 		unconfirmedTripsRange,
 	} from '#lib/site/presenter.ts';
 	import { chartState } from '../record/charts/recordCharts.ts';
-	import FactList from '../record/FactList.svelte';
-	import FactRow from '../record/FactRow.svelte';
+	import { FactList, FactRow } from '@yesid/ui/reporting';
 	import { heldWhileLoading, releaseWhenDrawn } from '#lib/features/record/heldReading.ts';
 	import RecordCard from '../record/RecordCard.svelte';
 	import RecordPending from '../record/RecordPending.svelte';

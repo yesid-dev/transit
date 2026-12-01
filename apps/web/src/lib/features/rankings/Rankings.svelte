@@ -10,8 +10,7 @@
 		frameSurfaceRailContext,
 		type RegisterFrameSurfaceRail,
 	} from '#lib/components/shell/frameSurfaceRail.ts';
-	import ChartDetails from '#lib/components/dataviz/chart/ChartDetails.svelte';
-	import { RangeMark } from '@yesid/ui/chart';
+	import { ChartDetails, RangeMark } from '@yesid/ui/chart';
 	import { ControlsRail, Surface } from '@yesid/ui/layout';
 	import type { DataTableColumn } from '@yesid/ui/table';
 	import { intl, localizeHref, type Locale } from '#lib/i18n/index.ts';

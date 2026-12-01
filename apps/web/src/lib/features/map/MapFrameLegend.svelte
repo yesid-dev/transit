@@ -1,5 +1,5 @@
 <script lang="ts">
-	import ChartDetails from '#lib/components/dataviz/chart/ChartDetails.svelte';
+	import { ChartDetails } from '@yesid/ui/chart';
 	import { createRawSnippet } from 'svelte';
 	import { RoutePlate } from '@yesid/ui/brand';
 	import { Card } from '@yesid/ui/card';
@@ -303,7 +303,7 @@
 			persistKey={collapsible ? 'transit:map-legend-open' : undefined}
 		/>
 		{#if open && recordScale}
-			<div class="good-to-bad-ramp mt-1.5" aria-hidden="true"></div>
+			<div class="severity-ramp mt-1.5" aria-hidden="true"></div>
 		{/if}
 		{#if open && layer !== 'live' && threeD}
 			<p class="legend-note mt-1.5 text-muted-foreground" data-corridor-height-note>
@@ -382,7 +382,7 @@
 			font-size: var(--text-caption);
 			line-height: 1.14;
 		}
-		:global([data-map-legend='desktop'][data-record-legend]) .good-to-bad-ramp,
+		:global([data-map-legend='desktop'][data-record-legend]) .severity-ramp,
 		:global([data-map-legend='desktop'][data-record-legend]) .legend-note {
 			margin-block-start: 0.1875rem;
 			line-height: 1.15;

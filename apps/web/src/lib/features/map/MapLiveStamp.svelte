@@ -93,7 +93,7 @@
 		</time>
 	{:else}
 		<time class="min-w-0 whitespace-normal" datetime={liveTime.generatedUtc ?? undefined}>
-			<Stamp {...liveStampProps} />
+			<Stamp {...liveStampProps} reserveHeight={false} />
 		</time>
 	{/if}
 </span>

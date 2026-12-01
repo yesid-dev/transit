@@ -19,7 +19,6 @@
 		type RegisterMapControlsVisibility,
 	} from './mapControlsVisibility.ts';
 	import { mapControlsSheetContext, type MapControlsSheetContext } from './mapControlsSheet.ts';
-	import ScrollCue from './ScrollCue.svelte';
 	import FrameControls, {
 		FrameControlsExtensionContext,
 		type FrameControlsExtension,
@@ -33,7 +32,7 @@
 	import { provideRecordPeriodNotice } from '#lib/site/recordPeriodNoticeContext.ts';
 	import { provideRecordPageStamp } from '#lib/site/recordPageStampContext.ts';
 	import { recordStamp } from '#lib/site/presenter.ts';
-	import LoadingSpinner from '#lib/components/edge/LoadingSpinner.svelte';
+	import { LoadingSpinner, ScrollCue } from '@yesid/ui/dashboard';
 	import RecordPatience from '#lib/features/record/RecordPatience.svelte';
 	import RecordCard from '#lib/features/record/RecordCard.svelte';
 	import { cardWaitingWords } from '#lib/features/record/recordWaiting.ts';

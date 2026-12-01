@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Card } from '@yesid/ui/card';
-	import CheckboxRow from '#lib/components/shared/CheckboxRow.svelte';
+	import { CheckboxRow } from '@yesid/ui/dashboard';
 	import FilterChip from '#lib/components/shared/FilterChip.svelte';
 	import { Separator } from '@yesid/ui/separator';
 	import { Button } from '@yesid/ui/button';
@@ -148,10 +148,10 @@
 	async function focusAfterRemoval(): Promise<void> {
 		await tick();
 		const active = rootEl?.querySelector<HTMLElement>(
-			'[data-filter-group="active"] .mf-group-trigger',
+			'[data-filter-group="active"] [data-slot="map-filter-trigger"]',
 		);
 		const markers = rootEl?.querySelector<HTMLElement>(
-			'[data-filter-group="markers"] .mf-group-trigger',
+			'[data-filter-group="markers"] [data-slot="map-filter-trigger"]',
 		);
 		(active ?? markers)?.focus();
 	}
@@ -287,7 +287,8 @@
 								class="mf-chip"
 								data-on={!!store.state.showOutOfService}
 								checked={!!store.state.showOutOfService}
-								onclick={() => store.toggleOutOfService()}>{t.outOfServiceVehicles}</CheckboxRow
+								onCheckedChange={() => store.toggleOutOfService()}
+								>{t.outOfServiceVehicles}</CheckboxRow
 							>
 							{#each entityOptions as item (item.kind)}
 								<CheckboxRow
@@ -296,7 +297,7 @@
 									data-on={visibleMarkers.includes(item.kind)}
 									aria-label={item.label}
 									checked={visibleMarkers.includes(item.kind)}
-									onclick={() => store.toggleMarker(item.kind)}
+									onCheckedChange={() => store.toggleMarker(item.kind)}
 								>
 									<span class:mf-shape-stop={item.stop} class="mf-glyph">
 										<MarkerGlyph kind={item.kind} />
@@ -322,7 +323,7 @@
 										data-on={store.alerts.includes(item.kind)}
 										checked={store.alerts.includes(item.kind)}
 										style="--chip:var(--dataviz-severity-high)"
-										onclick={() => toggleAlert(item.kind)}
+										onCheckedChange={() => toggleAlert(item.kind)}
 									>
 										<span class="mf-swatch"></span>
 										<span class="mf-chip-text">{item.label}</span>
@@ -433,7 +434,7 @@
 									aria-label={mapStatusLabel(locale, code)}
 									checked={store.status.includes(code)}
 									style="--chip:{statusVar(code)}"
-									onclick={() => toggleStatus(code)}
+									onCheckedChange={() => toggleStatus(code)}
 								>
 									<span class="mf-swatch"></span>
 									<span
@@ -463,7 +464,7 @@
 										aria-label={OCCUPANCY_LABELS[locale][code]}
 										checked={store.occupancy.includes(code)}
 										style="--chip:{mapOccupancyColour(code)}"
-										onclick={() => toggleOccupancy(code)}
+										onCheckedChange={() => toggleOccupancy(code)}
 									>
 										<span class="mf-swatch"></span>
 										<span
@@ -741,6 +742,14 @@
 		}
 	}
 
+	:global(.mf-chip[role='checkbox']) {
+		padding-inline: 0;
+		border: 0;
+		border-radius: 0;
+		background: transparent;
+		box-shadow: none;
+		color: var(--foreground);
+	}
 	:global(.mf-chip[role='checkbox'] .mf-swatch) {
 		display: none;
 	}
@@ -767,7 +776,7 @@
 		box-shadow: none;
 		overflow: visible;
 	}
-	:global(.map-filters .mf-group-trigger) {
+	:global(.map-filters [data-slot='map-filter-trigger']) {
 		justify-content: flex-start;
 		width: 100%;
 	}

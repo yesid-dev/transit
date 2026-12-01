@@ -17,8 +17,7 @@
 	import { overviewCopy } from '#lib/features/home/overviewRecord.copy.ts';
 	import { recordCounts } from '#lib/features/home/overviewRecord.ts';
 	import AboutFigures from '#lib/features/record/AboutFigures.svelte';
-	import FactList from '#lib/features/record/FactList.svelte';
-	import FactRow from '#lib/features/record/FactRow.svelte';
+	import { FactList, FactRow } from '@yesid/ui/reporting';
 	import RecordActionGroup from '#lib/features/record/RecordActionGroup.svelte';
 	import CiteBlock from '#lib/features/record/CiteBlock.svelte';
 	import RecordAnswer from '#lib/features/record/RecordAnswer.svelte';

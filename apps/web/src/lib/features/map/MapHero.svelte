@@ -14,8 +14,9 @@
 	} from '#lib/site/mapRecordSourceDate.ts';
 	import { page } from '$app/state';
 	import { Stamp } from '@yesid/ui/brand';
-	import { MapFrame } from '@yesid/ui/map';
+	import { MapFrame, MapMobileDock } from '@yesid/ui/map';
 	import type { SheetDetent } from '@yesid/ui/sheet';
+	import { frameCopy } from '#lib/components/shell/frameControlsState.ts';
 	import { sheetCopy } from '#lib/components/shell/sheet.copy.ts';
 	import { recordStamp } from '#lib/site/presenter.ts';
 	import { recordPeriodNoticeReader } from '#lib/site/recordPeriodNoticeContext.ts';
@@ -33,12 +34,7 @@
 	import MapFeedStallBanner from './MapFeedStallBanner.svelte';
 	import { trackEvent } from '#lib/site/analytics.ts';
 	import { railLegendName } from './mapLegend';
-	import {
-		peekRepeatsDetail,
-		placeMapHoverPeek,
-		type MapHoverPoint,
-		type RecordHoverPeek,
-	} from './mapHoverPeek';
+	import { peekRepeatsDetail, type MapHoverPoint, type RecordHoverPeek } from './mapHoverPeek';
 	import { isReadingsLayer } from '#lib/site/mapFrame.ts';
 	import MapRecordPanel from './MapRecordPanel.svelte';
 	import { MAP_RECORD } from '#lib/seo/routeSeo.ts';
@@ -75,7 +71,6 @@
 	import MapFilterControls from './MapFilterControls.svelte';
 	import MapInViewPanel from './MapInViewPanel.svelte';
 	import MapLiveStamp from './MapLiveStamp.svelte';
-	import MapMobileSheet from './MapMobileSheet.svelte';
 	import MapRecordLayerChoice from './MapRecordLayerChoice.svelte';
 	import MapStageOverlay from './MapStageOverlay.svelte';
 	import MapSurfaceCanvasLayer from './MapSurfaceCanvasLayer.svelte';
@@ -361,8 +356,6 @@
 	let recordSelectedId = $state<string | null>(null);
 	let recordClearNonce = $state(0);
 	let recordFocusedStop = $state<{ readonly id: string; readonly nonce: number } | null>(null);
-	let peekCardWidth = $state(0);
-	let peekCardHeight = $state(0);
 	const runtime = createMapRuntime({
 		selection: session,
 		readFeed: readMapFeed,
@@ -639,7 +632,7 @@
 				recordHover = null;
 				return;
 			}
-			if (target.closest('[data-slot="map-hover-peek"]')) return;
+			if (target.closest('[data-slot="map-hover-card"]')) return;
 			const canvas = map?.getCanvas?.();
 			if (canvas && (target === canvas || canvas.contains(target))) return;
 			recordHover = null;
@@ -647,23 +640,17 @@
 		document.addEventListener('pointerdown', dismissOnOutsideTap, true);
 		return () => document.removeEventListener('pointerdown', dismissOnOutsideTap, true);
 	});
-	const hoverPeekPosition = $derived.by(() => {
+	const hoverPeekBounds = $derived.by(() => {
 		const point = activeHover?.point;
 		const instance = map;
 		if (!point || !instance) return null;
 		const inset = measureMapFocusInset(instance);
 		if (!inset.containerWidth || !inset.containerHeight) return null;
-		const safe = {
-			left: inset.fitPadding.left,
-			top: inset.fitPadding.top,
-			right: Math.max(inset.fitPadding.left, inset.containerWidth - inset.fitPadding.right),
-			bottom: Math.max(inset.fitPadding.top, inset.containerHeight - inset.fitPadding.bottom),
-		};
-		return placeMapHoverPeek(
-			point,
-			{ width: peekCardWidth || 280, height: peekCardHeight || 160 },
-			safe,
-		);
+		const left = inset.fitPadding.left;
+		const top = inset.fitPadding.top;
+		const right = Math.max(left, inset.containerWidth - inset.fitPadding.right);
+		const bottom = Math.max(top, inset.containerHeight - inset.fitPadding.bottom);
+		return { x: left, y: top, width: right - left, height: bottom - top };
 	});
 	const routeList = $derived(session.routeList);
 	const railName = $derived(railLegendName(locale, page.data.provider, session.routesIndex));
@@ -942,7 +929,7 @@
 		return Boolean(
 			heroEl?.contains(element) ||
 			element.closest(
-				'[data-map-controls], [data-map-in-view-sheet], [data-slot="surface-rail"], .surface-rail-sheet, .surface-rail-scrim',
+				'[data-map-controls], [data-slot="map-mobile-sheet"], [data-slot="surface-rail"], .surface-rail-sheet, .surface-rail-scrim',
 			),
 		);
 	}
@@ -1267,10 +1254,8 @@
 			copy={t}
 			{presentation}
 			{activeHover}
-			{hoverPeekPosition}
+			{hoverPeekBounds}
 			feedGap={reportState.nextStopFeedGap}
-			onPeekWidth={(value) => (peekCardWidth = value)}
-			onPeekHeight={(value) => (peekCardHeight = value)}
 			onCloseDetail={closeDetail}
 			onDismissHover={() => (recordHover = null)}
 			onOpenRecordDetail={() => {
@@ -1359,27 +1344,31 @@
 		/>
 	</MapFrame>
 	{#if !wide}
-		<MapMobileSheet
-			{locale}
-			{controlsVisible}
+		<MapMobileDock
+			sheetVisible={controlsVisible}
 			open={inViewOpen || detailOpen}
-			{detailOpen}
-			{controlsSheetOpen}
-			{mobilePanel}
-			sheetMode={detailOpen ? 'detail' : nearMeController.origin ? 'nearby' : 'in-view'}
+			activePanel={mobilePanel === 'legend' ? 'secondary' : 'primary'}
+			lockPrimary={detailOpen}
+			controlsExpanded={controlsSheetOpen}
 			{detents}
 			bind:detent={inViewDetent}
-			bind:inViewTrigger
+			bind:primaryTrigger={inViewTrigger}
 			bind:controlsTrigger
-			{viewLabel}
+			sheetTitle={viewLabel}
 			listTabLabel={reportState.listTabLabel}
-			legendTitle={t.legend.title}
-			peekReadingFull={reportState.peekReading(recordHeadline)}
-			peekReadingCompact={reportState.peekReading(recordHeadline, true)}
-			{phoneList}
-			{phoneLegend}
+			secondaryTabLabel={t.legend.title}
+			controlsButtonLabel={frameCopy[locale].controls}
+			controlsAriaLabel={tr('Open map controls', 'Ouvrir les options de la carte')}
+			panelAriaLabel={tr('Map panels', 'Panneaux de la carte')}
+			closeLabel={tr('Close', 'Fermer')}
+			handleLabel={sheetCopy[locale].height}
+			peekLabelFull={reportState.peekReading(recordHeadline)}
+			peekLabelCompact={reportState.peekReading(recordHeadline, true)}
+			sheetMode={detailOpen ? 'detail' : nearMeController.origin ? 'nearby' : 'in-view'}
+			primaryPanel={phoneList}
+			secondaryPanel={phoneLegend}
 			onPeekHeight={(value) => (peekHeight = value)}
-			onOpenList={() => showMapPanel('list', inViewTrigger)}
+			onOpenPrimary={() => showMapPanel('list', inViewTrigger)}
 			onOpenControls={() => openMapControlsSheet(controlsTrigger)}
 			onOpenChange={(open) => {
 				if (open && mapControlsSheet?.open()) mapControlsSheet.setOpen(false);
@@ -1388,8 +1377,8 @@
 				if (!open && detailOpen) closeDetail();
 			}}
 			onPanelChange={(panel) => {
-				if (panel !== 'list' && detailOpen) closeDetail();
-				mobilePanel = panel === 'legend' ? 'legend' : 'list';
+				if (panel !== 'primary' && detailOpen) closeDetail();
+				mobilePanel = panel === 'secondary' ? 'legend' : 'list';
 			}}
 			onEscapeKeydown={(event) => {
 				if (inViewOpen && detailOpen) {

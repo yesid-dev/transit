@@ -38,7 +38,7 @@ for (const locale of ['en', 'fr'])
 				).__transitMap.project([-73.59, 45.51]),
 			);
 			await page.locator('.maplibregl-canvas').click({ position: point });
-			const sheet = page.locator('[data-map-in-view-sheet]');
+			const sheet = page.locator('[data-slot="map-mobile-sheet"]');
 			await expect(sheet).toBeVisible();
 			const handle = sheet.getByRole('slider');
 			const body = sheet.locator('[data-slot="bottom-sheet-body"]');

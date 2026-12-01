@@ -102,7 +102,7 @@ for (const provider of ['stm', 'octranspo']) {
 				await expect(legend.locator('[data-corridor-height-note]')).toContainText(
 					fr ? 'plus le temps perdu est grand' : 'show more time lost',
 				);
-				await expect(legend.locator('.good-to-bad-ramp')).toHaveCSS(
+				await expect(legend.locator('.severity-ramp')).toHaveCSS(
 					'background-image',
 					/linear-gradient\(.*in oklab/u,
 				);
@@ -190,7 +190,7 @@ test('unified 3D Late stops column layer draws once in 2D and 3D with hover and 
 	const cursorX = box.x + box.width / 2;
 	const cursorY = box.y + box.height / 2;
 	await page.mouse.move(cursorX, cursorY);
-	const peek = page.locator('[data-slot="map-hover-peek"]');
+	const peek = page.locator('[data-slot="map-hover-card"]');
 	await expect(peek).toBeVisible();
 	await expect(peek).toContainText('Jean-Talon');
 	await expect(peek).toContainText('55.0%');

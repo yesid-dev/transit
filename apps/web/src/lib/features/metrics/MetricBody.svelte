@@ -6,7 +6,7 @@
 
 <script lang="ts">
 	import type { Locale } from '#lib/i18n/index.ts';
-	import { TypedInformationCard } from '#lib/components/shared/index.ts';
+	import { TypedInfoCard } from '@yesid/ui/dashboard';
 	import type { MetricEntry } from './metrics.content';
 	import { metricsCopy } from './metrics.copy';
 
@@ -23,34 +23,38 @@
 </script>
 
 <div class="metric__static-information" data-slot="metric-static-information">
-	<TypedInformationCard plain kind="definition" label={t.sections.definition}>
+	<TypedInfoCard plain kind="definition" label={t.sections.definition}>
 		<p class="metric__prose">{entry.definition[locale]}</p>
-	</TypedInformationCard>
+	</TypedInfoCard>
 
-	<TypedInformationCard plain kind="math" label={t.sections.math}>
+	<TypedInfoCard plain kind="formula" label={t.sections.math}>
 		<p class="metric__prose">{entry.math[locale]}</p>
-	</TypedInformationCard>
+	</TypedInfoCard>
 
-	<TypedInformationCard
-		kind="sql"
-		label={t.sections.sql}
-		code={entry.sql}
-		codeHtml={sqlHtml}
-		codeAriaLabel={`${t.sqlAria}${locale === 'fr' ? '\u00a0: ' : ': '}${entry.sciName}`}
-	/>
+	<TypedInfoCard kind="code" label={t.sections.sql} language="SQL" code={entry.sql}>
+		<!-- eslint-disable svelte/no-at-html-tags -- sqlHtml is escaped token markup from @yesid/seo-kit/highlight. -->
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+		<pre
+			tabindex="0"
+			role="region"
+			aria-label={`${t.sqlAria}${locale === 'fr' ? '\u00a0: ' : ': '}${entry.sciName}`}><code
+				>{#if sqlHtml}{@html sqlHtml}{:else}{entry.sql}{/if}</code
+			></pre>
+		<!-- eslint-enable svelte/no-at-html-tags -->
+	</TypedInfoCard>
 
 	<div class="metric__paired-information">
-		<TypedInformationCard plain kind="not-really" label={t.sections.notReally}>
+		<TypedInfoCard plain kind="exclusion" label={t.sections.notReally}>
 			<p class="metric__prose">{entry.notReally[locale]}</p>
-		</TypedInformationCard>
+		</TypedInfoCard>
 
-		<TypedInformationCard plain kind="caveat" label={t.sections.caveats}>
+		<TypedInfoCard plain kind="caveat" label={t.sections.caveats}>
 			<ul class="metric__caveats">
 				{#each entry.caveats[locale] as caveat, i (i)}
 					<li>{caveat}</li>
 				{/each}
 			</ul>
-		</TypedInformationCard>
+		</TypedInfoCard>
 	</div>
 </div>
 

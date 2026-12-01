@@ -3,6 +3,7 @@
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
 	import { SegmentedChoice } from '@yesid/ui/brand';
 	import { Button } from '@yesid/ui/button';
+	import { Select } from '@yesid/ui/input';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import type { RecordTableSort } from '../record/RecordDataTable.svelte';
 
@@ -29,16 +30,14 @@
 				onSelect={sort.choices.onSelect}
 			/>
 		</div>
-		<select
-			class="sort-select rounded-md border border-input bg-card px-2 text-foreground"
+		<Select
+			wrapperClass="sort-select"
+			class="font-sans"
 			aria-label={label}
 			value={sort.key}
+			options={sort.choices.options.map((option) => ({ value: option.key, label: option.label }))}
 			onchange={(event) => sort.choices.onSelect(event.currentTarget.value)}
-		>
-			{#each sort.choices.options as option (option.key)}
-				<option value={option.key}>{option.label}</option>
-			{/each}
-		</select>
+		/>
 		<Button
 			type="button"
 			variant="outline"
@@ -72,11 +71,9 @@
 		display: none;
 	}
 
-	.sort-select {
+	.sort-row :global(.sort-select) {
 		flex: 1;
 		min-inline-size: 0;
-		min-block-size: 44px;
-		font-size: var(--text-small);
 	}
 
 	/* The full translated labels and direction button fit together at this card width. */
@@ -96,7 +93,7 @@
 			padding-inline: 0.375rem;
 		}
 
-		.sort-select {
+		.sort-row :global(.sort-select) {
 			display: none;
 		}
 	}

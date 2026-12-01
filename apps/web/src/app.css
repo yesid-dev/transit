@@ -4,7 +4,7 @@
 @import '@yesid/ui/base.css';
 @import '@yesid/ui/article-body.css';
 @import '@yesid/ui/station-tabs.css';
-@import './lib/components/dataviz/goodToBadScale.css';
+@import '@yesid/ui/chart/severity-scale.css';
 @source '../node_modules/@yesid/ui/src';
 
 html {
@@ -26,9 +26,24 @@ html {
 	--layout-control-rail-width: var(--size-control-rail-width);
 	--transit-page-boundary-color: color-mix(in srgb, var(--muted-foreground) 60%, var(--background));
 	--page-boundary-color: var(--transit-page-boundary-color);
-	--transit-scrollbar: color-mix(in srgb, var(--muted-foreground) 75%, var(--background));
 	--transit-skeleton-base: var(--skeleton);
 	--transit-skeleton-sheen: color-mix(in srgb, var(--skeleton) 76%, var(--foreground) 24%);
+	/* Ordered five-step severity ramp: calm ocean blue -> vivid cobalt blue -> rich purple ->
+	   deep crimson-magenta -> saturated true red. Steps 0 and 1 stay clearly blue, Step 2 sits
+	   distinctly away from --transit-early, and Step 4 carries the strongest red urgency in both
+	   themes. Every adjacent pair differs by CIEDE2000 >= 10, cell ink holds >= 4.5:1, and map
+	   fills hold >= 3:1 against card and basemap surfaces. */
+	--chart-severity-0: light-dark(#1676b2, #1e8bc9);
+	--chart-severity-1: light-dark(#1f4cc6, #4c78ff);
+	--chart-severity-2: light-dark(#7224c8, #9f58f7);
+	--chart-severity-3: light-dark(#b5145a, #de3474);
+	--chart-severity-4: light-dark(#c91216, #ff362e);
+	--chart-severity-ink-0: light-dark(#fff, #000);
+	--chart-severity-ink-1: light-dark(#fff, #000);
+	--chart-severity-ink-2: light-dark(#fff, #000);
+	--chart-severity-ink-3: light-dark(#fff, #000);
+	--chart-severity-ink-4: light-dark(#fff, #000);
+	--chart-severity-grid-edge: light-dark(#818181, #757575);
 }
 
 :is([data-theme='light'], .theme-light) {
@@ -208,19 +223,6 @@ html {
 	}
 }
 
-:root,
-:root * {
-	scrollbar-color: var(--transit-scrollbar) transparent;
-}
-
-:root *::-webkit-scrollbar-thumb {
-	background-color: var(--transit-scrollbar);
-}
-
-:root *::-webkit-scrollbar-thumb:hover {
-	background-color: var(--muted-foreground);
-}
-
 :root:root {
 	--dataviz-status-early: light-dark(var(--transit-early-light), var(--transit-early-dark));
 }
@@ -237,6 +239,19 @@ html {
    ink, as vehicle bodies on the map do. Shape, dash, position and the legend glyphs carry the
    status. Separators and bands drawn in the card colour take Canvas. */
 @media (forced-colors: active) {
+	:root {
+		--chart-severity-0: CanvasText;
+		--chart-severity-1: CanvasText;
+		--chart-severity-2: CanvasText;
+		--chart-severity-3: CanvasText;
+		--chart-severity-4: CanvasText;
+		--chart-severity-ink-0: Canvas;
+		--chart-severity-ink-1: Canvas;
+		--chart-severity-ink-2: Canvas;
+		--chart-severity-ink-3: Canvas;
+		--chart-severity-ink-4: Canvas;
+		--chart-severity-grid-edge: CanvasText;
+	}
 	:root [aria-busy='true'] [data-slot='skeleton'].skeleton-pulse,
 	:root [data-slot='skeleton'].skeleton-pulse[data-skeleton-busy] {
 		background-image: none;
@@ -256,7 +271,8 @@ html {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	[data-slot='bottom-sheet'] {
+	[data-slot='bottom-sheet'],
+	[data-slot='map-mobile-sheet'] {
 		animation: none;
 		transition: none;
 	}

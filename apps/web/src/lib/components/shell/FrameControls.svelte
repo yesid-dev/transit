@@ -15,15 +15,18 @@
 
 <script lang="ts">
 	import { railCardStyle } from './railCard.ts';
-	import { tick } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { SegmentedChoice } from '@yesid/ui/brand';
 	import { Button } from '@yesid/ui/button';
+	import { LivePauseSwitch } from '@yesid/ui/dashboard';
 	import { ControlsRail, DateRangePicker } from '@yesid/ui/layout';
 	import * as Sheet from '@yesid/ui/sheet';
 	import { actionSheetLayout } from '#lib/components/shared/actionSheetLayout.svelte.ts';
 	import type { Locale } from '#lib/i18n/index.ts';
+	import { livePause } from '#lib/live/livePause.ts';
+	import { stampCopy } from '#lib/live/stamp.copy.ts';
 	import { longDate } from '#lib/site/presenter.ts';
 	import {
 		frameDateLimit,
@@ -42,7 +45,6 @@
 		type Preset,
 	} from '#lib/site/frameState.ts';
 	import { frameCopy, framePeriodSummary, type frameControlsState } from './frameControlsState.ts';
-	import LivePauseSwitch from './LivePauseSwitch.svelte';
 
 	let {
 		locale,
@@ -65,6 +67,8 @@
 	const uid = $props.id();
 	const datesPanelId = `${uid}-dates`;
 	const copy = $derived(frameCopy[locale]);
+	const pauseCopy = $derived(stampCopy[locale]);
+	onMount(() => livePause.restore());
 	const { today, recordThrough } = $derived(clock);
 	const dateLimit = $derived(recordPickerDateLimit(clock));
 	const dateBounds = $derived(
@@ -213,7 +217,17 @@
 		<p class="text-sm text-muted-foreground">{copy.viewHint[frame.mode]}</p>
 	{/if}
 	{#if frame.mode === 'live'}
-		<LivePauseSwitch {locale} />
+		<LivePauseSwitch
+			paused={livePause.paused}
+			onPausedChange={(paused) => livePause.set(paused)}
+			labels={{
+				label: pauseCopy.pause,
+				paused: pauseCopy.switchOn,
+				live: pauseCopy.switchOff,
+				pausedAnnouncement: pauseCopy.pausedStatus,
+				resumedAnnouncement: pauseCopy.resumedStatus,
+			}}
+		/>
 	{/if}
 {/snippet}
 

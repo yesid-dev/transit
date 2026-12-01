@@ -1,13 +1,12 @@
 <script lang="ts">
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
-	import FactList from '#lib/features/record/FactList.svelte';
-	import FactRow from '#lib/features/record/FactRow.svelte';
+	import { FactList, FactRow } from '@yesid/ui/reporting';
 	import { DashboardGrid } from '@yesid/ui/layout';
 	import { AnswerLead, RoutePlate, StatusMark } from '@yesid/ui/brand';
 	import RecordAnswer from '#lib/features/record/RecordAnswer.svelte';
 	import { Skeleton } from '@yesid/ui/skeleton';
-	import LoadingSpinner from '#lib/components/edge/LoadingSpinner.svelte';
+	import { LoadingSpinner } from '@yesid/ui/dashboard';
 	import { cardWaitingWords } from '#lib/features/record/recordWaiting.ts';
 	import RecordCard from '#lib/features/record/RecordCard.svelte';
 	import StateMark from '#lib/features/record/StateMark.svelte';

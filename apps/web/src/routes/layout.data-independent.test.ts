@@ -113,7 +113,8 @@ vi.mock('$app/env/public', async () => ({
 	...{},
 }));
 
-vi.mock('#lib/components/edge/index.ts', async () => ({
+vi.mock('@yesid/ui/dashboard', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@yesid/ui/dashboard')>()),
 	EdgeState: (await import('./__fixtures__/RootLayoutEdgeStateStub.svelte')).default,
 }));
 vi.mock('#lib/seo/routeSeo.ts', async (importOriginal) => ({

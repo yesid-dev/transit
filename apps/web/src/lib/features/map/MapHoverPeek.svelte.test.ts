@@ -108,9 +108,11 @@ describe('MapHoverPeek', () => {
 	it('renders a Record map hover peek with the shared header, lede, facts and inertness', () => {
 		const { container } = render(MapHoverPeek, { props: { peek: recordPeek, locale: 'en' } });
 
-		expect(container.querySelector('.peek-kind')).toHaveTextContent('Traffic delay');
+		expect(container.querySelector('[data-slot="map-hover-category"]')).toHaveTextContent(
+			'Traffic delay',
+		);
 		expect(container.querySelector('h2')).toHaveTextContent('Mont-Royal → Laurier');
-		const lede = container.querySelector('[data-slot="peek-lede"]')!;
+		const lede = container.querySelector('[data-slot="map-hover-lede"]')!;
 		expect(lede).toHaveTextContent('Line 24');
 		expect(lede).toHaveTextContent('Part 1 of 2');
 		expect(definitionValue(container, 'Traffic delay')).toHaveTextContent('+9 s');
@@ -146,9 +148,11 @@ describe('MapHoverPeek', () => {
 			props: { peek: { ...vehicleStale, alerts: [alert] }, locale: 'en' },
 		});
 
-		expect(container.querySelector('.peek-kind')).toHaveTextContent('Vehicle');
+		expect(container.querySelector('[data-slot="map-hover-category"]')).toHaveTextContent(
+			'Vehicle',
+		);
 		expect(container.querySelector('h2')).toHaveTextContent('bus-24');
-		const lede = container.querySelector('[data-slot="peek-lede"]')!;
+		const lede = container.querySelector('[data-slot="map-hover-lede"]')!;
 		expect(lede).toHaveTextContent('Line 24');
 		expect(lede).toHaveTextContent('Sherbrooke');
 		expect(container).toHaveTextContent('No recent position');
@@ -278,9 +282,9 @@ describe('MapHoverPeek', () => {
 			props: { peek: { ...route, directionLabel: 'East · toward Frontenac' }, locale: 'en' },
 		});
 
-		expect(container.querySelector('.peek-kind')).toHaveTextContent('Line');
+		expect(container.querySelector('[data-slot="map-hover-category"]')).toHaveTextContent('Line');
 		expect(container.querySelector('h2')).toHaveTextContent('24');
-		expect(container.querySelector('[data-slot="peek-lede"]')).toHaveTextContent('Sherbrooke');
+		expect(container.querySelector('[data-slot="map-hover-lede"]')).toHaveTextContent('Sherbrooke');
 		expect(definitionValue(container, 'Live vehicles')).toHaveTextContent('2 vehicles visible');
 		expect(definitionValue(container, 'Direction')).toHaveTextContent('East · toward Frontenac');
 		expectInert(container);

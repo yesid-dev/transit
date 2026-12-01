@@ -931,7 +931,7 @@ describe('MapHero stage lifecycle', () => {
 		).not.toBeNull();
 		await fireEvent.click(await screen.findByTestId('map-stage-stub-pick-vehicle'));
 		const pane = await waitFor(() => {
-			const sheet = document.querySelector('[data-slot="bottom-sheet"]');
+			const sheet = document.querySelector('[data-slot="map-mobile-sheet"]');
 			expect(sheet).not.toBeNull();
 			return sheet!;
 		});
@@ -1314,7 +1314,7 @@ describe('MapHero base-parity navigation and isolated teardown (M6H)', () => {
 		}
 		const surfaceSelector = isDesktop
 			? '[data-slot="map-detail-overlay"]'
-			: '[data-slot="bottom-sheet"]';
+			: '[data-slot="map-mobile-sheet"]';
 		close.focus();
 		return {
 			close,
@@ -1878,7 +1878,13 @@ describe('MapHero reports in this view', () => {
 	it('covers the phone map body while the camera stays mounted, and returns by its own switch', async () => {
 		harness.isDesktop = false;
 		render(MapHero);
-		await fireEvent.click(await screen.findByTestId('map-list-button'));
+		await fireEvent.click(
+			await waitFor(() => {
+				const el = document.querySelector<HTMLElement>('[data-slot="map-mobile-primary-trigger"]');
+				expect(el).not.toBeNull();
+				return el!;
+			}),
+		);
 		expect(await screen.findByRole('dialog', { name: 'What is in view' })).toBeVisible();
 		expect(screen.getByTestId('map-stage-stub')).toBeInTheDocument();
 		await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
@@ -2695,9 +2701,11 @@ describe('MapHero retained state during Stage-only recovery', () => {
 		render(MapHero);
 		await tick();
 
-		await fireEvent.click(screen.getByTestId('map-list-button'));
+		await fireEvent.click(
+			document.querySelector<HTMLElement>('[data-slot="map-mobile-primary-trigger"]')!,
+		);
 		const sheet = await waitFor(() => {
-			const el = document.querySelector<HTMLElement>('[data-slot="bottom-sheet"]');
+			const el = document.querySelector<HTMLElement>('[data-slot="map-mobile-sheet"]');
 			expect(el).not.toBeNull();
 			return el!;
 		});
@@ -2709,17 +2717,21 @@ describe('MapHero retained state during Stage-only recovery', () => {
 		});
 	});
 
-	it('opens the unified controls sheet from map-controls-button and keeps only List and Legend tabs in the bottom sheet', async () => {
+	it('opens the unified controls sheet from map-mobile-controls-trigger and keeps only List and Legend tabs in the bottom sheet', async () => {
 		const { container } = render(MapHero);
 		await tick();
-		const controlsButton = screen.getByTestId('map-controls-button');
-		const listButton = screen.getByTestId('map-list-button');
+		const controlsButton = container.querySelector<HTMLElement>(
+			'[data-slot="map-mobile-controls-trigger"]',
+		)!;
+		const listButton = container.querySelector<HTMLElement>(
+			'[data-slot="map-mobile-primary-trigger"]',
+		)!;
 		const railHost = container.querySelector<HTMLElement>('[data-harness-controls-sheet-open]')!;
 
 		// Open List/Legend sheet first and verify only List + Legend tabs exist (no duplicate Controls tab).
 		await fireEvent.click(listButton);
 		const sheet = await waitFor(() => {
-			const el = document.querySelector<HTMLElement>('[data-map-in-view-sheet]');
+			const el = document.querySelector<HTMLElement>('[data-slot="map-mobile-sheet"]');
 			expect(el).not.toBeNull();
 			return el!;
 		});
@@ -2733,7 +2745,7 @@ describe('MapHero retained state during Stage-only recovery', () => {
 			expect(controlsButton).toHaveAttribute('aria-expanded', 'true');
 		});
 		await waitFor(() => {
-			expect(document.querySelector('[data-map-in-view-sheet]')).toBeNull();
+			expect(document.querySelector('[data-slot="map-mobile-sheet"]')).toBeNull();
 		});
 
 		// Opening List/Legend closes the unified controls sheet.
@@ -2741,7 +2753,7 @@ describe('MapHero retained state during Stage-only recovery', () => {
 		await waitFor(() => {
 			expect(railHost).toHaveAttribute('data-harness-controls-sheet-open', 'false');
 			expect(controlsButton).toHaveAttribute('aria-expanded', 'false');
-			expect(document.querySelector('[data-map-in-view-sheet]')).not.toBeNull();
+			expect(document.querySelector('[data-slot="map-mobile-sheet"]')).not.toBeNull();
 		});
 	});
 
@@ -2753,13 +2765,17 @@ describe('MapHero retained state during Stage-only recovery', () => {
 			harness.setPageUrl('http://localhost/map?frameMode=record&mapLayer=corridors');
 			const { container } = render(MapHero);
 			await tick();
-			const controlsButton = screen.getByTestId('map-controls-button');
-			const listButton = screen.getByTestId('map-list-button');
+			const controlsButton = container.querySelector<HTMLElement>(
+				'[data-slot="map-mobile-controls-trigger"]',
+			)!;
+			const listButton = container.querySelector<HTMLElement>(
+				'[data-slot="map-mobile-primary-trigger"]',
+			)!;
 			const railHost = container.querySelector<HTMLElement>('[data-harness-controls-sheet-open]')!;
 
 			await fireEvent.click(listButton);
 			const sheet = await waitFor(() => {
-				const el = document.querySelector<HTMLElement>('[data-map-in-view-sheet]');
+				const el = document.querySelector<HTMLElement>('[data-slot="map-mobile-sheet"]');
 				expect(el).not.toBeNull();
 				return el!;
 			});
@@ -2770,7 +2786,7 @@ describe('MapHero retained state during Stage-only recovery', () => {
 			await fireEvent.click(chooseLine);
 			await waitFor(() => {
 				expect(railHost).toHaveAttribute('data-harness-controls-sheet-open', 'true');
-				expect(document.querySelector('[data-map-in-view-sheet]')).toBeNull();
+				expect(document.querySelector('[data-slot="map-mobile-sheet"]')).toBeNull();
 				const linePicker = document.querySelector<HTMLElement>(
 					'[data-map-reading-line-picker] button',
 				);

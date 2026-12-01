@@ -3,10 +3,9 @@
 	import { untrack, type Snippet } from 'svelte';
 	import './stopCards.css';
 	import { page } from '$app/state';
-	import FactList from '#lib/features/record/FactList.svelte';
+	import { FactList, FactRow } from '@yesid/ui/reporting';
 	import { groupAlertCards, recordAlertCards } from '#lib/features/alerts/alertCards.ts';
 	import NoticeRows from '#lib/features/alerts/NoticeRows.svelte';
-	import FactRow from '#lib/features/record/FactRow.svelte';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import type { RecordWaiting } from '#lib/features/record/recordWaiting.ts';
 	import { localizeHref, type Locale } from '#lib/i18n/index.ts';

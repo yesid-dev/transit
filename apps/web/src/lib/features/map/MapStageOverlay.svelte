@@ -1,10 +1,8 @@
 <script lang="ts">
 	import { Button } from '@yesid/ui/button';
-	import { Card } from '@yesid/ui/card';
-	import { StateNotice } from '@yesid/ui/feedback';
+	import { MapStageOverlay as UiMapStageOverlay, type FloatingRect } from '@yesid/ui/map';
 	import type { MapStageFailure } from '#lib/components/map/MapStage.svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import { observedSize } from '#lib/utils/observedSize.ts';
 	import type { livePresentation } from '#lib/live/livePresentation.ts';
 	import type { mapCopy } from './map.copy';
 	import MapFeedStallBanner from './MapFeedStallBanner.svelte';
@@ -30,10 +28,8 @@
 		copy: ReturnType<typeof mapCopy>;
 		presentation: ReturnType<typeof livePresentation>;
 		activeHover: ActiveHover | null;
-		hoverPeekPosition: { readonly x: number; readonly y: number } | null;
+		hoverPeekBounds: FloatingRect | null;
 		feedGap: string | null;
-		onPeekWidth: (width: number) => void;
-		onPeekHeight: (height: number) => void;
 		onCloseDetail: () => void;
 		onDismissHover: () => void;
 		onOpenRecordDetail?: () => void;
@@ -48,10 +44,8 @@
 		copy,
 		presentation,
 		activeHover,
-		hoverPeekPosition,
+		hoverPeekBounds,
 		feedGap,
-		onPeekWidth,
-		onPeekHeight,
 		onCloseDetail,
 		onDismissHover,
 		onOpenRecordDetail,
@@ -60,24 +54,15 @@
 	const tr = (en: string, fr: string) => (locale === 'fr' ? fr : en);
 </script>
 
-{#snippet mapRetry()}
-	<Button type="button" size="sm" class="min-h-11" onclick={() => void mapFailure?.retry()}>
-		{copy.mapRetry}
-	</Button>
-{/snippet}
-
 {#if mapFailure}
-	<div class="map-stage-error">
-		<StateNotice
-			title={copy.mapErrorTitle}
-			body={copy.mapErrorBody}
-			glyph="!"
-			tone="error"
-			presentation="card"
-			role="alert"
-			action={mapRetry}
-		/>
-	</div>
+	<UiMapStageOverlay
+		state="error"
+		title={copy.mapErrorTitle}
+		body={copy.mapErrorBody}
+		actionLabel={copy.mapRetry}
+		onAction={() => void mapFailure?.retry()}
+		class="map-stage-error"
+	/>
 {:else}
 	{#if vehicleMissing}
 		<div class="map-missing-vehicle" role="status">
@@ -96,30 +81,21 @@
 		<MapFeedStallBanner {presentation} />
 	{/if}
 	{#if activeHover}
-		<div
+		<MapHoverPeek
+			peek={activeHover.peek}
+			{locale}
+			{feedGap}
+			pinned={Boolean(activeHover.pinned)}
+			anchor={activeHover.point && hoverPeekBounds
+				? { x: activeHover.point.x, y: activeHover.point.y, radius: 14 }
+				: null}
+			bounds={hoverPeekBounds}
 			class="map-peek"
-			data-slot="map-hover-peek"
-			data-placed={hoverPeekPosition ? 'cursor' : undefined}
-			data-pinned={activeHover.pinned ? 'true' : undefined}
-			style={hoverPeekPosition
-				? `transform: translate3d(${hoverPeekPosition.x}px, ${hoverPeekPosition.y}px, 0)`
+			ondismiss={onDismissHover}
+			onopendetail={activeHover.pinned && activeHover.peek.kind === 'record'
+				? onOpenRecordDetail
 				: undefined}
-			{@attach observedSize('clientWidth', onPeekWidth)}
-			{@attach observedSize('clientHeight', onPeekHeight)}
-		>
-			<Card edge="neutral" class="p-3"
-				><MapHoverPeek
-					peek={activeHover.peek}
-					{locale}
-					{feedGap}
-					pinned={Boolean(activeHover.pinned)}
-					ondismiss={onDismissHover}
-					onopendetail={activeHover.pinned && activeHover.peek.kind === 'record'
-						? onOpenRecordDetail
-						: undefined}
-				/></Card
-			>
-		</div>
+		/>
 	{/if}
 {/if}
 
@@ -137,32 +113,19 @@
 		background: var(--card);
 		color: var(--foreground);
 	}
-	.map-peek {
-		position: absolute;
+	:global(.map-surface .map-peek) {
 		z-index: var(--z-map-detail);
+		max-width: min(20rem, 38%);
+	}
+	:global(.map-surface .map-peek:not([data-placed])) {
+		position: absolute;
 		inset-inline-end: calc(min(20rem, 31%) + 1.5rem);
 		inset-block-end: var(--map-north-clearance);
-		max-width: min(20rem, 38%);
-		pointer-events: none;
 	}
-	:global(.map-hero[data-map-wide='false']) .map-peek {
+	:global(.map-hero[data-map-wide='false'] .map-surface .map-peek) {
 		max-width: min(20rem, calc(100% - 1.5rem));
 	}
-	.map-peek[data-pinned='true'] {
-		pointer-events: auto;
-	}
-	.map-peek[data-placed='cursor'] {
-		inset-block-start: 0;
-		inset-inline-start: 0;
-		inset-inline-end: auto;
-		inset-block-end: auto;
-		will-change: transform;
-	}
-	.map-stage-error {
-		position: absolute;
+	:global(.map-surface .map-stage-error) {
 		z-index: var(--z-map-detail);
-		inset: 0;
-		display: grid;
-		place-items: center;
 	}
 </style>

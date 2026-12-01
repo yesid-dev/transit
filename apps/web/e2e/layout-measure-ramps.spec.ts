@@ -164,9 +164,9 @@ test('map fills share the grid’s hue order, stay distinct from early, and sepa
 		'var(--dataviz-status-early)',
 		...grounds,
 	]);
-	const tokens = [0, 1, 2, 3, 4].map((level) => `var(--transit-good-to-bad-${level})`);
+	const tokens = [0, 1, 2, 3, 4].map((level) => `var(--chart-severity-${level})`);
 	const fills = await resolveColours(page, tokens);
-	expect(await resolveColours(page, tokens, 'good-to-bad-grid')).toEqual(fills);
+	expect(await resolveColours(page, tokens, 'severity-hour-grid')).toEqual(fills);
 	expectOrderedRamp(
 		fills.map(({ rgb }) => rgb),
 		theme,

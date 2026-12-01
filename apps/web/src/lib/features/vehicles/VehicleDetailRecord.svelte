@@ -5,8 +5,7 @@
 	import { agencyName, recordPercent, reportingGapsReading } from '#lib/site/presenter.ts';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import { Button } from '@yesid/ui/button';
-	import ChartDetails from '#lib/components/dataviz/chart/ChartDetails.svelte';
-	import { DayStrip } from '@yesid/ui/chart';
+	import { ChartDetails, DayStrip } from '@yesid/ui/chart';
 	import RecordChart from '#lib/features/record/charts/RecordChart.svelte';
 	import { DashboardGrid } from '@yesid/ui/layout';
 	import type { Locale } from '#lib/i18n/index.ts';

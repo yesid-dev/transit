@@ -28,7 +28,7 @@
 	import { getRecordPatience } from '../record/recordPatience.ts';
 	import RecordPending from '../record/RecordPending.svelte';
 	import RecordSkeleton from '../record/RecordSkeleton.svelte';
-	import LoadingSpinner from '#lib/components/edge/LoadingSpinner.svelte';
+	import { LoadingSpinner } from '@yesid/ui/dashboard';
 	import type { RecordWaiting } from '../record/recordWaiting.ts';
 	import RecordDataTable, { type RecordTableRow } from '../record/RecordDataTable.svelte';
 	import ScreenTitle from '../record/ScreenTitle.svelte';

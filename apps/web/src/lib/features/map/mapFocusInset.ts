@@ -50,7 +50,7 @@ const DOM_MEASUREMENT: MapFocusMeasurementAdapter = {
 			?.querySelector('[data-frame-controls="desktop"]')
 			?.getBoundingClientRect();
 		const panel = pairedControls?.width ? pairedControls : null;
-		const north = rect('[data-slot="map-north"]');
+		const north = rect('[data-slot="map-camera-compass"]');
 		const heading = rect('.map-head');
 		const wide = hero?.getAttribute('data-map-wide') === 'true';
 		const cameraActions = hero?.querySelector('.map-camera-actions');
@@ -92,9 +92,11 @@ const DOM_MEASUREMENT: MapFocusMeasurementAdapter = {
 							right: Math.max(
 								headingOnRight ? box.right - heading.left : 0,
 								...(landscapeDock
-									? [north, rect('.map-camera-actions'), rect('.map-in-view-button')].map((r) =>
-											r ? box.right - r.left : 0,
-										)
+									? [
+											north,
+											rect('.map-camera-actions'),
+											rect('[data-slot="map-mobile-primary-trigger"]'),
+										].map((r) => (r ? box.right - r.left : 0))
 									: []),
 							),
 							bottom: Math.max(
@@ -125,7 +127,7 @@ const DOM_MEASUREMENT: MapFocusMeasurementAdapter = {
 	rootFontSize: () => Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16,
 	bottomSheetHeight: () => {
 		const sheet = document.querySelector(
-			'[data-slot="bottom-sheet"][data-state="open"]:not([data-map-sheet-mode="in-view"])',
+			'[data-slot="bottom-sheet"][data-state="open"]:not([data-map-sheet-mode="in-view"]), [data-slot="map-mobile-sheet"][data-state="open"]:not([data-map-sheet-mode="in-view"])',
 		);
 		return sheet ? sheet.getBoundingClientRect().height : null;
 	},

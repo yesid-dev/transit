@@ -350,15 +350,15 @@ for (const locale of PUBLISHED_LOCALES) {
 			'data-map-progressive-state',
 			'ready',
 		);
-		const trigger = page.locator('.map-in-view-button');
+		const trigger = page.locator('[data-slot="map-mobile-primary-trigger"]');
 		await trigger.press('Enter');
-		const sheet = page.locator('[data-map-in-view-sheet]');
+		const sheet = page.locator('[data-slot="map-mobile-sheet"]');
 		await expect(sheet).toBeVisible();
 		await page.keyboard.press('Tab');
 		await expectFocusedTargetUncovered(page);
 		expect(
 			await page.evaluate(() =>
-				Boolean(document.activeElement?.closest('[data-map-in-view-sheet]')),
+				Boolean(document.activeElement?.closest('[data-slot="map-mobile-sheet"]')),
 			),
 		).toBe(true);
 		await page.keyboard.press('Escape');
@@ -838,6 +838,6 @@ test('report list holds 320px French, a short laptop and 200% text with reachabl
 	await page.locator('[data-map-in-view-title]').focus();
 	await page.keyboard.press('Escape');
 	await expect(page.locator('[data-slot="map-in-view"]')).toHaveCount(0);
-	const mapTab = page.locator('.map-in-view-button');
+	const mapTab = page.locator('[data-slot="map-mobile-primary-trigger"]');
 	await expect(mapTab).toBeFocused();
 });

@@ -477,7 +477,7 @@ it('opens clicked stops and corridors at the top of the panel with direct Record
 	});
 	// Detail replaces the list at the top of the panel, keeps in-panel search mounted, and preserves filters.
 	expect(view.container.querySelector('[data-slot="map-in-view"]')).toBeNull();
-	expect(view.container.querySelector('label.find input[type="search"]')).not.toBeNull();
+	expect(view.getByRole('searchbox')).toBeInTheDocument();
 	expect(detail).toHaveTextContent('Berri / Sainte-Catherine → Saint-Laurent / Sherbrooke');
 	expect(detail).toHaveTextContent('2.0 min');
 	const links = [...detail.querySelectorAll('a')].map((a) => a.getAttribute('href'));

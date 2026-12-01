@@ -44,7 +44,7 @@ test.beforeEach(async ({ page }) => {
 
 test("a metric's defining SQL is a named, keyboard-reachable region", async ({ page }) => {
 	await page.goto('/metrics/archive');
-	const sqlCards = '[data-slot="typed-information-card"][data-kind="sql"]';
+	const sqlCards = '[data-slot="typed-info-card"][data-kind="code"]';
 	const region = page.locator(sqlCards).first().getByRole('region');
 	await expect(region).toBeVisible();
 	await expect(region).toHaveAccessibleName(/\S/);

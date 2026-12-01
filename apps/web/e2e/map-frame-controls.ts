@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { waitForFrameRailLayout } from './frame-controls';
 
 export function mapControlsPill(page: Page) {
-	return page.getByTestId('map-controls-button');
+	return page.locator('[data-slot="map-mobile-controls-trigger"]');
 }
 
 export async function expectAboveMapSource(page: Page, panel: Locator) {
@@ -36,7 +36,7 @@ export async function openMapControls(page: Page) {
 
 export async function openMapLegend(page: Page) {
 	await closeMapControls(page);
-	const sheet = page.locator('[data-map-in-view-sheet]');
+	const sheet = page.locator('[data-slot="map-mobile-sheet"]');
 	if (!(await sheet.isVisible())) await openMapInView(page);
 	await sheet.getByRole('tab', { name: /^(Legend|Légende)$/u }).click();
 	await expect(page.locator('[data-map-legend="phone"]')).toBeVisible();
@@ -60,9 +60,9 @@ export async function openMapInView(page: Page) {
 		'ready',
 	);
 	await closeMapControls(page);
-	const trigger = page.locator('.map-in-view-button');
+	const trigger = page.locator('[data-slot="map-mobile-primary-trigger"]');
 	if (!(await trigger.isVisible())) return;
-	const sheet = page.locator('[data-map-in-view-sheet]');
+	const sheet = page.locator('[data-slot="map-mobile-sheet"]');
 	const openSheet = sheet.and(page.locator('[data-state="open"]'));
 	if (await openSheet.isVisible()) {
 		const list = openSheet.getByRole('tab').first();
@@ -74,7 +74,7 @@ export async function openMapInView(page: Page) {
 }
 
 export async function closeMapInView(page: Page) {
-	const sheet = page.locator('[data-map-in-view-sheet]');
+	const sheet = page.locator('[data-slot="map-mobile-sheet"]');
 	if (await sheet.isVisible()) {
 		await page.keyboard.press('Escape');
 		await expect(sheet).toBeHidden();

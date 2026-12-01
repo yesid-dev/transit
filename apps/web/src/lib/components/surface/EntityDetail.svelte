@@ -2,8 +2,7 @@
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
-	import TransitTabList from '../shared/TransitTabList.svelte';
-	import { Tabs, TabsContent } from '@yesid/ui/tabs';
+	import { Tabs, TabsContent, TabsList, TabsTrigger } from '@yesid/ui/tabs';
 	import { SectionLabel, TocNav, useSectionJump, type TocEntry } from '@yesid/ui/brand';
 	import { ArticleSummaryLane } from '#lib/components/layout/index.ts';
 	import { Surface, DetailFrame, type DetailFrameToc } from '@yesid/ui/layout';
@@ -231,7 +230,11 @@
 			data-ripple-exempt
 			data-slot="entity-detail-tabs-scroll"
 		>
-			<TransitTabList {tabs} />
+			<TabsList variant="station" class="touch-[pan-x_pan-y]">
+				{#each tabs as tab (tab.key)}
+					<TabsTrigger value={tab.key}>{tab.label}</TabsTrigger>
+				{/each}
+			</TabsList>
 		</div>
 		<span
 			class="entity-tabs__fade"

@@ -165,15 +165,15 @@ describe('MetricsExplainer', () => {
 			expect(block?.textContent).toContain(entry.definition.en);
 
 			const informationCards = Array.from(
-				card?.querySelectorAll<HTMLElement>('[data-slot="typed-information-card"]') ?? [],
+				card?.querySelectorAll<HTMLElement>('[data-slot="typed-info-card"]') ?? [],
 			);
 			expect(
 				informationCards.map((informationCard) => informationCard.dataset.kind),
 				`${entry.anchor} typed-card kinds`,
-			).toEqual(['definition', 'math', 'sql', 'not-really', 'caveat']);
+			).toEqual(['definition', 'formula', 'code', 'exclusion', 'caveat']);
 
 			const sqlCard = informationCards.find(
-				(informationCard) => informationCard.dataset.kind === 'sql',
+				(informationCard) => informationCard.dataset.kind === 'code',
 			);
 			expect(sqlCard?.querySelector('[data-slot="terminal-panel"]')).toBeInTheDocument();
 			const sqlRegion = sqlCard?.querySelector<HTMLElement>('[role="region"]');

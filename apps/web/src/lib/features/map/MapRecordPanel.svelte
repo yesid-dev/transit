@@ -8,6 +8,7 @@
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { Badge } from '@yesid/ui/badge';
 	import { Card } from '@yesid/ui/card';
+	import { SearchInput } from '@yesid/ui/input';
 	import { Separator } from '@yesid/ui/separator';
 	import { theme } from '@yesid/ui/state';
 	import type { Locale } from '#lib/i18n/index.ts';
@@ -713,12 +714,22 @@
 </script>
 
 {#snippet findMark()}
-	<label class="find">
-		{pointLayer
+	<SearchInput
+		type="search"
+		name="record-map-find"
+		visibleLabel
+		clearable
+		clearLabel={tr('Clear search', 'Effacer la recherche')}
+		label={pointLayer
 			? tr('Find a stop', 'Trouver un arrêt')
 			: tr('Find a segment', 'Trouver un segment')}
-		<input type="search" bind:this={searchInput} bind:value={search} />
-	</label>
+		placeholder={pointLayer
+			? tr('Stop name or code', 'Nom ou code d’arrêt')
+			: tr('Stop or street name', 'Nom d’arrêt ou de rue')}
+		class="font-sans"
+		bind:ref={searchInput}
+		bind:value={search}
+	/>
 	{#if matching.length > 0}
 		<ul class="results">
 			{#each matching as mark (mark.id)}
@@ -1128,22 +1139,6 @@
 	ul {
 		list-style: none;
 		padding: 0;
-	}
-	label {
-		display: grid;
-		gap: 0.2rem;
-		min-width: 0;
-		font-weight: 600;
-	}
-	input {
-		width: 100%;
-		min-width: 0;
-		min-height: var(--size-tap-min);
-		background: var(--background);
-		color: var(--foreground);
-		border: 1px solid var(--muted-foreground);
-		border-radius: var(--radius-sm);
-		padding-inline: 0.5rem;
 	}
 	button,
 	.record-link {

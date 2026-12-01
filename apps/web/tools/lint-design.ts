@@ -116,6 +116,9 @@ function lintDesign() {
 		root: src,
 		extensions: ['.svelte', '.css'],
 		forbidden: TRANSIT_FORBIDDEN,
+		consolidation: {
+			dialogAllowlist: new Set(['src/lib/components/dataviz/chart/ChartDatumPopover.svelte']),
+		},
 	})) {
 		const found = hits
 			.map((hit) => hit.split(sep).join('/'))

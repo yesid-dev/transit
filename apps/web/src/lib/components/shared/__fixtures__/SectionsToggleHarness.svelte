@@ -1,10 +1,11 @@
 <script lang="ts">
-	import { CollapsibleSection, TocNav, FilterGroup } from '@yesid/ui/brand';
-	import SectionsToggle from '../SectionsToggle.svelte';
+	import { CollapsibleSection, TocNav, FilterGroup, SectionsToggle } from '@yesid/ui/brand';
+	import { getLocale } from '#lib/i18n/index.ts';
+	import { sectionsToggleCopy } from '../sectionsToggle.copy';
 	let { count = 2 }: { count?: number } = $props();
 </script>
 
-<SectionsToggle />
+<SectionsToggle copy={sectionsToggleCopy[getLocale()]} />
 <FilterGroup label="Filters" items={[]} allLabel="All" onSelect={() => {}} collapsible />
 <TocNav heading="Contents" entries={[]} />
 <CollapsibleSection independent title="Control panel"

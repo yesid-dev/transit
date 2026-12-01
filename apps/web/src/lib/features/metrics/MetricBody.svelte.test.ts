@@ -66,18 +66,18 @@ function documentBody(html: string): HTMLDivElement {
 function expectContent(element: HTMLElement, entry: MetricEntry, locale: Locale): void {
 	expect(
 		Array.from(element.querySelectorAll('[data-kind]'), (card) => card.getAttribute('data-kind')),
-	).toEqual(['definition', 'math', 'sql', 'not-really', 'caveat']);
+	).toEqual(['definition', 'formula', 'code', 'exclusion', 'caveat']);
 	expect(element.querySelector('[data-kind="definition"] p')?.textContent).toBe(
 		entry.definition[locale],
 	);
-	expect(element.querySelector('[data-kind="math"] p')?.textContent).toBe(entry.math[locale]);
-	expect(element.querySelector('[data-kind="not-really"] p')?.textContent).toBe(
+	expect(element.querySelector('[data-kind="formula"] p')?.textContent).toBe(entry.math[locale]);
+	expect(element.querySelector('[data-kind="exclusion"] p')?.textContent).toBe(
 		entry.notReally[locale],
 	);
 	expect(
 		Array.from(element.querySelectorAll('[data-kind="caveat"] li'), (item) => item.textContent),
 	).toEqual(entry.caveats[locale]);
-	const code = element.querySelector('[data-kind="sql"] pre');
+	const code = element.querySelector('[data-kind="code"] pre');
 	expect(code?.textContent).toBe(entry.sql);
 	expect(code).toHaveAttribute('tabindex', '0');
 	expect(code).toHaveAttribute('role', 'region');

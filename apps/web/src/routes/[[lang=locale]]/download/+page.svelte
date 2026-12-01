@@ -32,7 +32,7 @@
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
 	import ScreenTitle from '#lib/features/record/ScreenTitle.svelte';
 	import StateMark from '#lib/features/record/StateMark.svelte';
-	import LoadingSpinner from '#lib/components/edge/LoadingSpinner.svelte';
+	import { LoadingSpinner } from '@yesid/ui/dashboard';
 	import { spreadsheetColumns } from '#lib/site/csvColumns.ts';
 	import type { PageData } from './$types';
 

@@ -128,7 +128,7 @@ for (const locale of ['en', 'fr'] as const) {
 		await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
 		await expect(page).toHaveTitle(new RegExp(`^${title}\\b`, 'u'));
 		if (phone)
-			await expect(page.getByTestId('map-list-button')).toHaveAttribute(
+			await expect(page.locator('[data-slot="map-mobile-primary-trigger"]')).toHaveAttribute(
 				'aria-label',
 				fr ? /Pire arrêt en vue\u00a0: .+ en retard/u : /Worst stop in view: .+ late/u,
 			);
@@ -252,7 +252,7 @@ for (const locale of ['en', 'fr'] as const) {
 			const carrier = page.locator('[data-slot="surface-rail-mobile"]');
 			await expect(carrier).toHaveAttribute('data-open', 'true');
 			await expect(carrier.locator('[data-frame-controls="mobile"]')).toBeVisible();
-			await expect(page.getByTestId('map-controls-button')).toBeVisible();
+			await expect(page.locator('[data-slot="map-mobile-controls-trigger"]')).toBeVisible();
 		}
 	});
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import {
 	captureDepartures,
@@ -12,9 +12,14 @@ import {
 	captureSnapshotSchema,
 	captureTripScopeSchema,
 	feedState,
+	fetchCaptureSnapshot,
 	fetchCaptureTripScope,
 	CaptureScopeRefreshing,
 } from './captureSnapshot';
+import { configureV1Runtime } from './runtime';
+
+const env = vi.hoisted(() => ({ browser: true }));
+vi.mock('$app/env', () => env);
 
 const captured = '2026-11-23T16:30:00Z';
 const now = Date.parse(captured);
@@ -341,5 +346,56 @@ describe('capture-backed Live projection', () => {
 		await expect(fetchCaptureTripScope('demo', scope, undefined, missing)).rejects.toThrow(
 			'unavailable',
 		);
+	});
+
+	it('calibrates the runtime server clock from fresh Date headers and ignores cached, invalid, or missing ones', async () => {
+		const noteServerEpochMs = vi.fn();
+		const restore = configureV1Runtime({
+			clock: {
+				get serverNow() {
+					return now;
+				},
+				noteServerEpochMs,
+				subscribe: () => () => {},
+			},
+		});
+		const serverDate = 'Mon, 23 Nov 2026 16:30:05 GMT';
+		const serverEpochMs = Date.parse(serverDate);
+		try {
+			env.browser = true;
+			await fetchCaptureSnapshot('demo', undefined, async () =>
+				Response.json(snapshot, { headers: { date: serverDate } }),
+			);
+			expect(noteServerEpochMs).toHaveBeenCalledTimes(1);
+			expect(noteServerEpochMs).toHaveBeenLastCalledWith(serverEpochMs);
+
+			await fetchCaptureTripScope('demo', { kind: 'trip', id: 'trip-1' }, undefined, async () =>
+				Response.json(scoped, { headers: { date: serverDate, age: ' 0 ' } }),
+			);
+			expect(noteServerEpochMs).toHaveBeenCalledTimes(2);
+			expect(noteServerEpochMs).toHaveBeenLastCalledWith(serverEpochMs);
+
+			for (const headers of [
+				{ date: serverDate, age: '5' },
+				{ date: serverDate, age: 'abc' },
+				{ date: serverDate, age: '-1' },
+				{ date: 'not-a-date' },
+				{},
+			] as Record<string, string>[]) {
+				await fetchCaptureSnapshot('demo', undefined, async () =>
+					Response.json(snapshot, { headers }),
+				);
+			}
+			expect(noteServerEpochMs).toHaveBeenCalledTimes(2);
+
+			env.browser = false;
+			await fetchCaptureSnapshot('demo', undefined, async () =>
+				Response.json(snapshot, { headers: { date: serverDate } }),
+			);
+			expect(noteServerEpochMs).toHaveBeenCalledTimes(2);
+		} finally {
+			env.browser = true;
+			restore();
+		}
 	});
 });

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
-	import LoadingSpinner from '#lib/components/edge/LoadingSpinner.svelte';
+	import { LoadingSpinner } from '@yesid/ui/dashboard';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import type { Awaitable } from '#lib/site/ready.ts';
 	import { getRecordPatience } from './recordPatience.ts';

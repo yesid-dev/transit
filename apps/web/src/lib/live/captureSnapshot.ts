@@ -1,6 +1,7 @@
 import '#lib/site/configureBrowserValidation.ts';
 import { z } from 'zod';
 import { LiveScheduleEvidenceSchema, SilentTripsSchema } from '#lib/schemas/network.ts';
+import { noteServerTime } from './serverTime.ts';
 
 const stamp = z.iso.datetime({ offset: true });
 const sourceStamp = stamp.nullable();
@@ -193,6 +194,7 @@ export async function fetchCaptureSnapshot(
 ): Promise<CaptureSnapshot> {
 	const response = await fetcher(`/api/live?${new URLSearchParams({ city })}`, { signal, cache });
 	if (!response.ok) throw new Error('Live capture unavailable');
+	noteServerTime(response);
 	onHeaders?.(response.headers);
 	const snapshot = captureSnapshotSchema.parse(await response.json());
 	if (snapshot.city !== city) throw new Error('Live capture belongs to another city');
@@ -215,6 +217,7 @@ export async function fetchCaptureTripScope(
 		}
 	}
 	if (!response.ok) throw new Error('Live trip update unavailable');
+	noteServerTime(response);
 	const report = captureTripScopeSchema.parse(await response.json());
 	if (report.city !== city || report.feed.family !== 'trip_updates') {
 		throw new Error('Live trip update belongs to another scope');

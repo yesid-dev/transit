@@ -3,8 +3,7 @@
 	import type { Snippet } from 'svelte';
 	import RecordScreen from '#lib/features/record/RecordScreen.svelte';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
-	import GoodToBadHourGrid from '#lib/components/dataviz/GoodToBadHourGrid.svelte';
-	import { goodToBadStep } from '#lib/components/dataviz/goodToBadScale.ts';
+	import { SeverityHourGrid, severityStep } from '@yesid/ui/chart';
 	import type { HourGridCell } from '@yesid/ui/chart';
 	import { DashboardGrid } from '@yesid/ui/layout';
 	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
@@ -56,8 +55,7 @@
 		type HealthRow,
 	} from '../health/agencyHealthText.ts';
 	import { healthReading, tableName } from './dataHealthText.ts';
-	import FactList from './FactList.svelte';
-	import FactRow from './FactRow.svelte';
+	import { FactList, FactRow } from '@yesid/ui/reporting';
 	import RecordActionGroup from './RecordActionGroup.svelte';
 	import CiteBlock from './CiteBlock.svelte';
 	import RecordAnswer from './RecordAnswer.svelte';
@@ -661,13 +659,13 @@
 									<!-- Keep keyboard jumps clear of the sticky label and the table's edge spacing. -->
 									<div
 										class={[
-											'good-to-bad-grid',
+											'severity-hour-grid',
 											'[&_[role=region]]:[scroll-padding-inline:calc(var(--scroll-fade-start-offset)_+_var(--spacing))_var(--spacing)]',
 											'[&_thead_th]:px-1',
 											'[&_thead_td]:sticky [&_thead_td]:start-0 [&_thead_td]:z-[1] [&_thead_td]:bg-[var(--surface-2)]',
 										]}
 									>
-										<GoodToBadHourGrid
+										<SeverityHourGrid
 											label={titles.days}
 											initialScroll="end"
 											scrollCue={t(
@@ -693,14 +691,14 @@
 										>
 											{#each display.states as state (state)}
 												{@const level = marks[state].level}
-												{@const swatch = level === null ? undefined : goodToBadStep(level)}
+												{@const swatch = level === null ? undefined : severityStep(level)}
 												<li class="flex items-start gap-2">
 													<span
 														aria-hidden="true"
 														class="min-w-4 shrink-0 rounded-sm text-center"
 														class:border={swatch !== undefined}
 														style:border-color={swatch
-															? 'var(--transit-good-to-bad-grid-edge)'
+															? 'var(--chart-severity-grid-edge)'
 															: undefined}
 														style:background-color={swatch?.fill}
 														style:color={swatch?.ink}>{marks[state].text}</span

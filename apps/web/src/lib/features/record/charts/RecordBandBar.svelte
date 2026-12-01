@@ -1,8 +1,7 @@
 <script lang="ts">
 	import { observedSize } from '#lib/utils/observedSize.ts';
 	import { StatusMark } from '@yesid/ui/brand';
-	import { BandBar, type BandBarBand } from '@yesid/ui/chart';
-	import ChartDetails from '#lib/components/dataviz/chart/ChartDetails.svelte';
+	import { BandBar, ChartDetails, type BandBarBand } from '@yesid/ui/chart';
 	import type { Snippet } from 'svelte';
 	import { getLocale } from '#lib/i18n/index.ts';
 

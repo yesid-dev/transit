@@ -4,13 +4,8 @@ import type {
 	Map as MapLibreMap,
 	MapMouseEvent,
 } from 'maplibre-gl';
-import {
-	recordCorridorWidths,
-	recordStopRadii,
-	recordUnmeasuredLine,
-	type RecordFeatures,
-	type RecordUnderlay,
-} from './recordMap';
+import { recordCorridorWidths, recordStopRadii, recordUnmeasuredLine } from './recordMarkSizes';
+import type { RecordFeatures, RecordUnderlay } from './recordMap';
 import { pickCorridorMesh } from './corridorMeshLayer';
 import { POINT_COLUMN_LAYER_ID } from './pointColumnLayer';
 

@@ -1,9 +1,9 @@
 <script lang="ts">
-	import ChartDetails from '#lib/components/dataviz/chart/ChartDetails.svelte';
 	import ChartPlotTargets from '#lib/components/dataviz/chart/ChartPlotTargets.svelte';
 	import {
 		ChartAxis,
 		ChartBarSeries,
+		ChartDetails,
 		ChartFrame,
 		ChartLegend,
 		ChartLineSeries,

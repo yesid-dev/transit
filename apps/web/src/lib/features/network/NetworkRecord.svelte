@@ -15,8 +15,7 @@
 		unconfirmedTripsRange,
 	} from '#lib/site/presenter.ts';
 	import { tripOutcomes } from '../record/tripOutcomes.ts';
-	import FactList from '#lib/features/record/FactList.svelte';
-	import FactRow from '#lib/features/record/FactRow.svelte';
+	import { FactList, FactRow } from '@yesid/ui/reporting';
 	import RecordScreen from '#lib/features/record/RecordScreen.svelte';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import { DashboardGrid } from '@yesid/ui/layout';

@@ -3,11 +3,11 @@
 	import { getLocalizeHref, type Locale } from '#lib/i18n/index.ts';
 	import { routeFor } from '#lib/nav/index.ts';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
-	import { stopNameFallback, type AbsenceReasonKey } from '#lib/site/absence.ts';
+	import { describeAbsence, stopNameFallback, type AbsenceReasonKey } from '#lib/site/absence.ts';
 	import { clockTime, minuteReading } from '#lib/site/presenter.ts';
 	import { DataTable, type DataTableColumn } from '@yesid/ui/table';
 	import { Button } from '@yesid/ui/button';
-	import { MaybeValue } from '#lib/components/edge/index.ts';
+	import { MaybeValue } from '@yesid/ui/dashboard';
 	import { reportedOffset } from './tripReportCsv';
 	import { tripCopy } from './trips.copy';
 	let {
@@ -26,6 +26,7 @@
 		absenceReason: AbsenceReasonKey;
 	} = $props();
 	const t = $derived(tripCopy[locale]);
+	const absence = $derived(describeAbsence(absenceReason, locale));
 	const localizeHref = getLocalizeHref();
 	const uid = $props.id();
 	let expanded = $state(false);
@@ -54,8 +55,8 @@
 	<span class="trip-stop-offset"
 		><MaybeValue
 			value={minuteReading(reportedOffset(prediction.delay_min), locale, true)}
-			reason={absenceReason}
-			{locale}
+			absentLabel={absence.label}
+			absentExplanation={absence.why}
 			variant="row"
 		/></span
 	>
