@@ -1102,6 +1102,7 @@ test("cache eviction and upstream failures return the same question's saved answ
     assert.equal(response.headers.get("x-transit-answer"), "last-good");
     assert.equal(response.headers.get("server-timing"), "src;desc=kv, cache;desc=stale");
     assert.match(response.headers.get("access-control-expose-headers"), /X-Transit-Answer/);
+    assert.match(response.headers.get("access-control-expose-headers"), /\bDate\b/);
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.equal(await response.text(), `{"stale":true,${exactJson.slice(1)}`);
     assert.ok(![...f.answers.keys()].some((key) => key.includes("/measure?")));

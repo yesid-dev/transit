@@ -1,6 +1,6 @@
 export const CORS_HEADERS = {
   "access-control-allow-origin": "*",
-  "access-control-expose-headers": "Content-Range, Content-Length, Accept-Ranges, ETag",
+  "access-control-expose-headers": "Content-Range, Content-Length, Accept-Ranges, ETag, Date",
 };
 
 export const PREFLIGHT_HEADERS = {
