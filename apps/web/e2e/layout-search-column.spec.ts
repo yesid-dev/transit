@@ -34,12 +34,7 @@ for (const locale of ['en', 'fr'] as const)
 		const column = page.locator('[data-slot="search-column"]');
 		// Typing the first letter, or finding nothing, never moves the footer.
 		const footers = new Map<string, number>();
-		const parts = [
-			'h1',
-			'.search-lede',
-			'[data-slot="listing-search-field"]',
-			'[data-search-card]',
-		];
+		const parts = ['h1', '.search-lede', '[data-slot="input-wrapper"]', '[data-search-card]'];
 		for (const query of ['', '51', 'zzzz', 'Université']) {
 			const q = query ? `&q=${encodeURIComponent(query)}` : '';
 			await page.goto(localizeHref(`/search?provider=stm${q}`, locale));

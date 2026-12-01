@@ -130,7 +130,7 @@ for (const input of ['desktop', 'touch-only', 'hybrid'] as const) {
 					await expect(segment).not.toHaveAttribute('style', /scale\(1\.04\)/);
 					await segment.dispatchEvent('pointerdown', { pointerType: 'touch' });
 					await page.clock.runFor(150);
-					await expect(segment).toHaveAttribute('style', /scale\(0\.94/);
+					await expect(segment).toHaveCSS('transform', 'matrix(0.94, 0, 0, 0.94, 0, 0)');
 					await segment.dispatchEvent('pointercancel', { pointerType: 'touch' });
 				} else {
 					await expect(segment).toHaveAttribute('style', /scale\(1\.04\)/);

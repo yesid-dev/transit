@@ -33,25 +33,6 @@ const timetables = new Map<
 	}
 >();
 
-function raceAbort<T>(work: Promise<T>, signal?: AbortSignal): Promise<T | null> {
-	if (!signal) return work;
-	if (signal.aborted) return Promise.resolve(null);
-	return new Promise((resolve, reject) => {
-		const onAbort = () => resolve(null);
-		signal.addEventListener('abort', onAbort, { once: true });
-		work.then(
-			(value) => {
-				signal.removeEventListener('abort', onAbort);
-				resolve(value);
-			},
-			(error) => {
-				signal.removeEventListener('abort', onAbort);
-				reject(error);
-			},
-		);
-	});
-}
-
 function ensureCatalogRead(visitorIp: string | null, waitUntil?: (work: Promise<void>) => void) {
 	if (!catalogRead && Date.now() >= catalogRetryAt) {
 		catalogRead = query(citiesQuestion, catalogSchema, visitorIp)
@@ -89,35 +70,21 @@ function readEdition(
 	const prior = timetables.get(city);
 	const state = prior ?? { edition: null, retryAt: 0 };
 	if (prior?.read) return prior;
-	if (
-		prior &&
-		Date.now() < prior.retryAt &&
-		(revision ? prior.revision === revision : prior.edition !== null)
-	) {
+	if (revision && prior && prior.revision === revision && Date.now() < prior.retryAt) {
 		return prior;
 	}
-	timetables.set(city, state);
+	if (provider) timetables.set(city, state);
 	state.read = query(scheduleQuestion(city), scheduleIndexSchema, visitorIp)
 		.then((result) => {
 			state.revision = revision;
 			const fresh = result.kind === 'answer' && !result.lastGood && !result.cacheStale;
+			state.retryAt = Date.now() + (fresh && revision ? TIMETABLE_REFRESH_MS : CATALOG_REFRESH_MS);
 			if (result.kind === 'answer' && (fresh || !state.edition)) {
 				state.edition = result.answer.schedule;
-			}
-			const knownProvider = Boolean(provider ?? catalog?.providers.some(({ id }) => id === city));
-			if (state.edition) {
-				state.retryAt =
-					Date.now() + (fresh && revision ? TIMETABLE_REFRESH_MS : CATALOG_REFRESH_MS);
-			} else {
-				state.retryAt = knownProvider ? Date.now() + CATALOG_REFRESH_MS : 0;
 			}
 		})
 		.finally(() => {
 			state.read = undefined;
-			const knownProvider = Boolean(provider ?? catalog?.providers.some(({ id }) => id === city));
-			if (!state.edition && !knownProvider && timetables.get(city) === state) {
-				timetables.delete(city);
-			}
 		});
 	waitUntil?.(state.read);
 	return state;
@@ -144,9 +111,15 @@ export async function withinBootBudget<T>(
 }
 
 export async function cachedCityCatalog(visitorIp?: string | null): Promise<Catalog> {
-	ensureCatalogRead(visitorIp ?? null);
-	if (catalogRead) await catalogRead;
-	if (!catalog || discoveryFailed) throw new Error('Provider catalog unavailable');
+	if (catalog && !discoveryFailed && Date.now() < catalogRetryAt) return catalog;
+	const result = await query(citiesQuestion, catalogSchema, visitorIp ?? null);
+	discoveryFailed = result.kind !== 'answer';
+	if (result.kind !== 'answer') throw new Error('Provider catalog unavailable');
+	catalog = result.answer;
+	catalogRetryAt = Date.now() + CATALOG_REFRESH_MS;
+	for (const city of timetables.keys()) {
+		if (!catalog.providers.some(({ id }) => id === city)) timetables.delete(city);
+	}
 	return catalog;
 }
 
@@ -156,15 +129,34 @@ export async function cachedScheduleEdition(
 	signal?: AbortSignal,
 ): Promise<ScheduleEdition | null> {
 	if (signal?.aborted) return null;
-	const state = readEdition(city, catalog, visitorIp ?? null);
-	if (!state.edition && state.read) {
-		const done = await raceAbort(
-			state.read.then(() => true),
-			signal,
-		);
-		if (!done) return null;
+	const revision = scheduleRevision(city, catalog);
+	const prior = timetables.get(city);
+	if (
+		revision &&
+		prior &&
+		prior.revision === revision &&
+		prior.edition &&
+		Date.now() < prior.retryAt
+	) {
+		return prior.edition;
 	}
-	return state.edition;
+	const result = await query(
+		scheduleQuestion(city),
+		scheduleIndexSchema,
+		visitorIp ?? null,
+		false,
+		signal,
+	);
+	if (result.kind !== 'answer') return null;
+	const fresh = !result.lastGood && !result.cacheStale;
+	if (revision && fresh) {
+		timetables.set(city, {
+			edition: result.answer.schedule,
+			revision,
+			retryAt: Date.now() + TIMETABLE_REFRESH_MS,
+		});
+	}
+	return result.answer.schedule;
 }
 
 export function readTimetable({

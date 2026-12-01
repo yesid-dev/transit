@@ -60,6 +60,9 @@ async function read(ctx?: AdapterCtx): Promise<CaptureSnapshot> {
 	if (prior) return prior;
 	const pending = load();
 	cities.set(city, pending);
+	pending.catch(() => {
+		if (cities.get(city) === pending) cities.delete(city);
+	});
 	return pending;
 }
 
@@ -75,6 +78,9 @@ async function readVehicles(ctx?: AdapterCtx): Promise<VehiclesFile & CaptureEvi
 	if (prior) return prior;
 	const pending = load();
 	bucket.set(city, pending);
+	pending.catch(() => {
+		if (bucket.get(city) === pending) bucket.delete(city);
+	});
 	return pending;
 }
 
@@ -117,6 +123,9 @@ async function readScopedTrips(ctx?: AdapterCtx) {
 	if (prior) return prior;
 	const pending = load();
 	bucket.set(key, pending);
+	pending.catch(() => {
+		if (bucket.get(key) === pending) bucket.delete(key);
+	});
 	return pending;
 }
 

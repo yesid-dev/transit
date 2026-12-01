@@ -105,15 +105,30 @@ it('reuses the Worker cache across cachedCityCatalog, cachedScheduleEdition and 
 	expect(query).not.toHaveBeenCalled();
 });
 
-it('respects caller AbortSignal in cachedScheduleEdition without failing a shared read', async () => {
-	const deferred = Promise.withResolvers<unknown>();
-	query.mockReturnValueOnce(deferred.promise);
+it('fetches fresh schedules when the catalog has no answer_revision', async () => {
+	const revisionlessCatalog = {
+		default_provider: 'demo',
+		cleaning_version: 12,
+		providers: [{ id: 'demo', record_through: '2026-11-21' }],
+	};
+	query.mockImplementation(({ path }) =>
+		Promise.resolve(answer(path === '/cities' ? revisionlessCatalog : { schedule: edition })),
+	);
+	await expect(readTimetable(options).loadEdition('demo')).resolves.toBe(edition);
+	query.mockClear();
+	await expect(readTimetable(options).loadEdition('demo')).resolves.toBe(edition);
+	expect(query.mock.calls.map(([question]) => question.path)).toEqual(['/demo/schedule-index']);
+});
+
+it('passes caller AbortSignal through cachedScheduleEdition without leaving a shared pending read', async () => {
 	const controller = new AbortController();
-	const first = cachedScheduleEdition('demo', null, controller.signal);
-	const second = cachedScheduleEdition('demo', null);
-	controller.abort();
-	await expect(first).resolves.toBeNull();
-	deferred.resolve(answer({ schedule: edition }));
-	await expect(second).resolves.toBe(edition);
-	expect(query).toHaveBeenCalledTimes(1);
+	query.mockImplementationOnce((_question, _schema, _visitorIp, _record, signal) => {
+		expect(signal).toBe(controller.signal);
+		return Promise.resolve({ kind: 'timeout' });
+	});
+	query.mockResolvedValueOnce(answer({ schedule: edition }));
+
+	await expect(cachedScheduleEdition('demo', null, controller.signal)).resolves.toBeNull();
+	await expect(cachedScheduleEdition('demo', null)).resolves.toBe(edition);
+	expect(query).toHaveBeenCalledTimes(2);
 });

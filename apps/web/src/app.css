@@ -223,7 +223,8 @@ html {
 	}
 }
 
-:root:root {
+/* (0,3,0) specificity matches @yesid/tokens's prefers-color-scheme: light rule and wins by order. */
+:root:root:root {
 	--dataviz-status-early: light-dark(var(--transit-early-light), var(--transit-early-dark));
 }
 

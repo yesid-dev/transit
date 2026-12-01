@@ -832,7 +832,7 @@
 			min-block-size: calc(26rem - var(--listing-heading-reserve));
 		}
 
-		:global(.stop-listing-await [data-slot='report-answer-evidence']) {
+		:global(.stop-listing-await [data-slot='answer-evidence']) {
 			--stop-evidence-lines: 3;
 		}
 	}
@@ -842,11 +842,11 @@
 			min-block-size: 2.75rem;
 		}
 
-		:global(.stop-listing-await [data-slot='report-answer-context']) {
+		:global(.stop-listing-await [data-slot='answer-context']) {
 			align-items: start;
 		}
 
-		:global(.stop-listing-await [data-slot='report-answer-evidence']) {
+		:global(.stop-listing-await [data-slot='answer-evidence']) {
 			flex-basis: 100%;
 			min-block-size: calc(var(--stop-evidence-lines, 2) * 1lh);
 		}
@@ -857,7 +857,7 @@
 			min-block-size: calc(14rem - var(--listing-heading-reserve));
 		}
 
-		:global(.stop-listing-await [data-slot='report-answer-context']) {
+		:global(.stop-listing-await [data-slot='answer-context']) {
 			align-items: start;
 		}
 	}

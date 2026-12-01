@@ -35,7 +35,7 @@
 	// Raw, so the seed keeps its identity: a capture drawn on the server is a plain object.
 	let refreshed = $state.raw<{
 		seed: typeof capture;
-		snapshot: CaptureSnapshot;
+		snapshot: CaptureSnapshot | null;
 		receivedAt: number;
 	}>();
 
@@ -131,6 +131,8 @@
 				if (disposed || controller.signal.aborted) return;
 				if (error instanceof CaptureScopeRefreshing) {
 					nextDelay = error.retryAfterMs;
+				} else {
+					refreshed = { seed, snapshot: null, receivedAt: getV1Runtime().clock.serverNow };
 				}
 			} finally {
 				if (activeController === controller) {

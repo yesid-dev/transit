@@ -480,12 +480,9 @@ test('Live and Record show the same punctuality for the same week (OV1)', async 
 		await expect(live.getByRole('term').filter({ hasText: status })).toBeVisible();
 	}
 	for (const fact of ['Scheduled trips with no vehicle reporting', 'Notices in effect now']) {
-		await expect(
-			live
-				.locator('[data-slot="fact-row"]')
-				.filter({ hasText: fact })
-				.locator('[data-slot="separator"]'),
-		).toHaveCSS('height', '1px');
+		const row = live.locator('[data-slot="fact-row"]').filter({ hasText: fact });
+		await expect(row).toHaveCSS('border-top-width', '1px');
+		await expect(row).toHaveCSS('border-top-style', 'solid');
 	}
 	await expect(
 		live.getByText('Scheduled trips with no vehicle reporting', { exact: true }).locator('..'),

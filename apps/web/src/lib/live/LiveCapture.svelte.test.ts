@@ -137,3 +137,23 @@ it('reacts to runtime.refresh.epoch even while paused', async () => {
 		expect.objectContaining({ cache: 'no-cache' }),
 	);
 });
+
+it('clears to unavailable when a poll returns 503 without Retry-After', async () => {
+	vi.useFakeTimers();
+	const initial = snapshotAt('2026-06-21T12:00:00Z');
+	const fetcher = vi
+		.fn<typeof fetch>()
+		.mockResolvedValueOnce(Response.json({ state: 'unavailable' }, { status: 503 }));
+	vi.stubGlobal('fetch', fetcher);
+
+	const { getByTestId } = render(LiveCaptureHarness, {
+		city: 'fixture-city',
+		capture: Promise.resolve(initial),
+	});
+	await vi.advanceTimersByTimeAsync(0);
+	expect(getByTestId('state')).toHaveTextContent('seed:2026-06-21T12:00:00Z');
+
+	await vi.advanceTimersByTimeAsync(20_000);
+	expect(fetcher).toHaveBeenCalledTimes(1);
+	expect(getByTestId('state')).toHaveTextContent('refreshed:none');
+});

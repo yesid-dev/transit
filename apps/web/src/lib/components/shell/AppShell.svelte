@@ -98,7 +98,6 @@
 	let aboutCards = $state.raw<{ card: Snippet }[]>([]);
 	let aboutRailPlacement = $state<'both' | 'rail' | 'inline'>('both');
 	let mainHasPending = $state(true);
-	let pendingObserved = $state(false);
 	let shellRoot = $state<HTMLDivElement>();
 	setContext<AboutRailContext>(aboutRailContext, {
 		active: () => usesAboutRail,
@@ -121,7 +120,6 @@
 	function observePending(node: HTMLElement) {
 		const sync = () => {
 			mainHasPending = node.querySelector('[data-record-pending]') !== null;
-			pendingObserved = true;
 		};
 		sync();
 		if (typeof MutationObserver === 'undefined') return;
@@ -355,7 +353,6 @@
 	class="app-shell-root circuit-grid bg-background text-foreground"
 	data-full-viewport={fullViewport}
 	data-about-rail={showEvidenceRail ? 'true' : undefined}
-	data-pending={pendingObserved ? (mainHasPending ? 'true' : 'false') : undefined}
 	style:--map-source-clearance={fullViewport ? `${mapCreditHeight}px` : undefined}
 	data-slot="app-shell"
 	onfocusin={() => (now = clockOnFocus(provider, now))}
@@ -443,7 +440,7 @@
 			visibility var(--duration-fast) var(--ease-out);
 	}
 	.route-progress[data-active='true'],
-	.app-shell-root[data-pending='true'] .route-progress {
+	.app-shell-root:has(.streaming-main :global([data-record-pending])) .route-progress {
 		opacity: 1;
 		visibility: visible;
 		background: color-mix(in srgb, var(--primary) 18%, transparent);
@@ -458,7 +455,7 @@
 	}
 	@media (prefers-reduced-motion: no-preference) {
 		.route-progress[data-active='true'] .route-progress-bar,
-		.app-shell-root[data-pending='true'] .route-progress-bar {
+		.app-shell-root:has(.streaming-main :global([data-record-pending])) .route-progress-bar {
 			animation: route-progress-glide 1.4s var(--ease-in-out) infinite;
 		}
 	}
@@ -494,11 +491,11 @@
 		color: var(--muted-foreground);
 	}
 	/* The content slot inherits AppFrame's measured header height (including its SSR fallback). */
-	.app-shell-root[data-pending='true'] .streaming-main {
+	.streaming-main:has(:global([data-record-pending])) {
 		min-block-size: calc(100dvh - var(--app-frame-header-height) + var(--space-card-gap));
 	}
 	/* Bound the hidden paint even if a reading below the viewport is still pending. */
-	.app-shell-root[data-pending='true'] .streaming-footer {
+	.app-shell-root:has(.streaming-main :global([data-record-pending])) .streaming-footer {
 		animation: reveal-streaming-footer 10s step-end;
 	}
 	@keyframes reveal-streaming-footer {
@@ -510,7 +507,7 @@
 		}
 	}
 	@media print {
-		.app-shell-root[data-pending='true'] .streaming-main {
+		.streaming-main:has(:global([data-record-pending])) {
 			min-block-size: 0;
 		}
 	}
@@ -538,8 +535,9 @@
 		:global(.surface-rail-carrier:has(> .app-frame-evidence)) {
 		display: none;
 	}
-	/* Never show a pulsing right-rail skeleton when main has no pending reading. */
-	.app-shell-root:not([data-pending='true']) :global([data-slot='about-rail-placeholder']) {
+	/* Even before JS hydrates, never show a pulsing right-rail skeleton when main has no pending reading. */
+	.app-shell-root:not(:has(.streaming-main :global([data-record-pending])))
+		:global([data-slot='about-rail-placeholder']) {
 		display: none;
 	}
 	@media screen and (min-width: 90rem) {

@@ -94,3 +94,26 @@ it('rejects a live capture belonging to another city', async () => {
 	);
 	expect(captureFetch).toHaveBeenCalledWith('stm');
 });
+
+it('evicts a rejected trip scope read so a retry on the same AbortSignal fetches again', async () => {
+	const body = liveBody('stm');
+	const request = vi
+		.fn<typeof fetch>()
+		.mockResolvedValueOnce(
+			Response.json({ state: 'refreshing' }, { status: 503, headers: { 'retry-after': '1' } }),
+		)
+		.mockResolvedValueOnce(
+			Response.json({ version: 2, city: 'stm', feed: body.feeds.trips, trip_updates: [] }),
+		);
+	vi.stubGlobal('fetch', request);
+	const signal = new AbortController().signal;
+	const ctx = {
+		manifest: manifest('stm'),
+		signal,
+		tripScope: { kind: 'trip', id: 'T1' } as const,
+	};
+
+	await expect(liveReader.trips(ctx)).rejects.toThrow('Live trip publication is refreshing');
+	await expect(liveReader.trips(ctx)).resolves.toMatchObject({ trips: {} });
+	expect(request).toHaveBeenCalledTimes(2);
+});

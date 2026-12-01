@@ -108,9 +108,11 @@
 					answer: (await settleReading(answer)).value,
 				})),
 			),
-			next.directionalFrequency ? (await settleReading(next.directionalFrequency)).value : null,
-			next.network ? (await settleReading(next.network)).value : null,
-			next.networkDaily ? (await settleReading(next.networkDaily)).value : null,
+			next.directionalFrequency
+				? settleReading(next.directionalFrequency).then(({ value }) => value)
+				: null,
+			next.network ? settleReading(next.network).then(({ value }) => value) : null,
+			next.networkDaily ? settleReading(next.networkDaily).then(({ value }) => value) : null,
 		]);
 		return {
 			...next,

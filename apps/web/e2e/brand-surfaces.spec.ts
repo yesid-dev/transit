@@ -221,7 +221,7 @@ test(
 		const marketingCard = page
 			.getByRole('main')
 			.locator(
-				'[data-family="marketing"] .sections-column > section [data-slot="card"].section-card--toggleable',
+				'[data-family="marketing"] .sections-column > section [data-slot="card"].section-card:has([data-slot="collapsible-trigger"])',
 			)
 			.first();
 		const marketingHeader = marketingCard.locator('.section-header').first();

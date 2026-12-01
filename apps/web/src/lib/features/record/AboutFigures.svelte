@@ -31,6 +31,9 @@
 			({ text, link, links, waitingLines }) => text || link || links?.length || waitingLines,
 		),
 	);
+	const isInteractive = $derived(
+		interactive || visibleFields.some(({ link, links }) => Boolean(link || links?.length)),
+	);
 	const railSignature = $derived(
 		visibleFields
 			.map(({ key, text, waitingLines }) => `${key}:${waitingLines ?? 0}:${text ?? ''}`)
@@ -64,7 +67,14 @@
 
 {#snippet railCard()}
 	{#key railSignature}
-		<UiAboutFigures {title} {fields} layout="rail" {compactPrint} {edge} {interactive} />
+		<UiAboutFigures
+			{title}
+			{fields}
+			layout="rail"
+			{compactPrint}
+			{edge}
+			interactive={isInteractive}
+		/>
 	{/key}
 {/snippet}
 
@@ -77,7 +87,7 @@
 			{compact}
 			{compactPrint}
 			{edge}
-			{interactive}
+			interactive={isInteractive}
 			class={className}
 		/>
 	{/if}

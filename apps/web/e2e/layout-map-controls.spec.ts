@@ -119,7 +119,7 @@ for (const provider of ['stm', 'octranspo'])
 			await stop.press('Enter');
 			await expect(stop).toHaveAttribute('aria-checked', 'false');
 			await expect(vehicle).toHaveAttribute('aria-checked', 'true');
-			await expect(page).toHaveURL(/[?&]entity=bus(?:&|$)/);
+			await expect(page).toHaveURL(/[?&]entity=vehicle(?:&|$)/);
 			await stop.press('Space');
 			await expect(stop).toHaveAttribute('aria-checked', 'true');
 			await expect(vehicle).toHaveAttribute('aria-checked', 'true');
