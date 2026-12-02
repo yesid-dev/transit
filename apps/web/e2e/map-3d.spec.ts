@@ -109,25 +109,37 @@ for (const provider of ['stm', 'octranspo']) {
 				if (phone) await closeMapInView(page);
 				else {
 					const rail = page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
-					const [legendBounds, railBounds] = await Promise.all([
-						legend.boundingBox(),
-						rail.boundingBox(),
-					]);
-					expect(legendBounds!.y + legendBounds!.height).toBeLessThanOrEqual(
-						railBounds!.y + railBounds!.height + 1,
-					);
-					// Verify 1280x800 laptop height either fits Legend unclipped or shows the scroll cue.
-					await page.setViewportSize({ width: 1280, height: 800 });
-					const [laptopLegend, laptopRail] = await Promise.all([
-						legend.boundingBox(),
-						rail.boundingBox(),
-					]);
-					const clipped =
-						laptopLegend!.y + laptopLegend!.height > laptopRail!.y + laptopRail!.height + 1;
-					if (clipped) {
-						await expect(rail.locator('[data-slot="map-rail-scroll-cue"]')).toBeVisible();
+					for (const size of [
+						{ width, height: 900 },
+						{ width: 1280, height: 800 },
+					]) {
+						await page.setViewportSize(size);
+						await rail.evaluate((node) => {
+							node.scrollTop = 0;
+						});
+						const [legendBounds, railBounds] = await Promise.all([
+							legend.boundingBox(),
+							rail.boundingBox(),
+						]);
+						const clipped =
+							legendBounds!.y + legendBounds!.height > railBounds!.y + railBounds!.height + 1;
+						if (clipped) {
+							await expect(rail.locator('[data-slot="map-rail-scroll-cue"]')).toBeVisible();
+						}
+						await legend.scrollIntoViewIfNeeded();
+						const scrolledLegend = (await legend.boundingBox())!;
+						expect(scrolledLegend.x).toBeGreaterThanOrEqual(railBounds!.x - 1);
+						expect(scrolledLegend.x + scrolledLegend.width).toBeLessThanOrEqual(
+							railBounds!.x + railBounds!.width + 1,
+						);
+						expect(scrolledLegend.y + scrolledLegend.height).toBeLessThanOrEqual(
+							railBounds!.y + railBounds!.height + 1,
+						);
 					}
 					await page.setViewportSize({ width, height: 900 });
+					await rail.evaluate((node) => {
+						node.scrollTop = 0;
+					});
 				}
 
 				await expect.poll(async () => (await readRecordRender(page))?.camera.ready).toBe(true);
