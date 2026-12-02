@@ -196,7 +196,8 @@ describe('frame control state', () => {
 		['/departure/24:0:08:00:00?frameMode=record', true, false, false],
 		['/departure/24:0:08:00:00?frameMode=live', false, false, false],
 		['/?frameMode=live', true, false, false],
-		['/map?frameMode=record&mapLayer=stops', false, false, false],
+		['/map?frameMode=record&mapLayer=stops', false, true, true],
+		['/map?frameMode=live', false, false, false],
 		['/receipt', false, false, false],
 		['/download', false, false, false],
 		['/metrics', false, false, false],
@@ -209,4 +210,31 @@ describe('frame control state', () => {
 			expect(state(href)).toMatchObject({ usesAboutRail, showDayCut, showHourCut });
 		},
 	);
+
+	it('resolves canonical, legacy, and custom hour cuts on the Record map', () => {
+		expect(
+			state('/map?frameMode=record&mapLayer=stops&day_type=weekday&time_band=morning'),
+		).toMatchObject({
+			showDayCut: true,
+			showHourCut: true,
+			day_type: 'weekday',
+			time_band: 'morning',
+			customHours: undefined,
+		});
+		expect(
+			state('/map?frameMode=record&mapLayer=stops&dayType=weekend&timeOfDay=22-6'),
+		).toMatchObject({
+			day_type: 'weekend',
+			time_band: undefined,
+			customHours: [22, 6],
+		});
+		expect(
+			state('/map?frameMode=record&mapLayer=stops&dayType=saturday&timeOfDay=evening'),
+		).toMatchObject({
+			day_type: undefined,
+			legacyMapDayType: 'saturday',
+			time_band: 'evening',
+			customHours: undefined,
+		});
+	});
 });

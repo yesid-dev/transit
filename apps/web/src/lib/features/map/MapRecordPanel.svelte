@@ -30,7 +30,7 @@
 	import type { RouteIndexEntry } from '#lib/schemas/routes_index.ts';
 	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 	import { getV1Context } from '#lib/live/boot.ts';
-	import { mapReadingHours, type MapReadingFilters } from '#lib/filters/mapReadings.ts';
+	import { readMapRecordCuts, type MapReadingFilters } from '#lib/filters/mapReadings.ts';
 	import { recordLayerLabels } from './map.copy';
 	import { focusCoordinate } from './mapCamera';
 	import type { NearMeOrigin } from './mapNearMeController.svelte';
@@ -186,7 +186,7 @@
 			});
 		return () => controller.abort();
 	});
-	const hours = $derived(mapReadingHours(readings?.timeOfDay));
+	const recordCuts = $derived(readMapRecordCuts(url.searchParams));
 	const stopLines = $derived(lines.length ? lines : stopLayer && line ? [line] : []);
 	const scopedDirection = $derived(
 		readings?.direction !== undefined
@@ -211,8 +211,10 @@
 					...(readings?.vehicleType !== undefined
 						? { route_type: String(readings.vehicleType) }
 						: {}),
-					...(readings?.dayType ? { day_type: readings.dayType } : {}),
-					...(hours ? { hour_from: String(hours[0]), hour_to: String(hours[1]) } : {}),
+					...(recordCuts.dayType ? { day_type: recordCuts.dayType } : {}),
+					...(recordCuts.hours
+						? { hour_from: String(recordCuts.hours[0]), hour_to: String(recordCuts.hours[1]) }
+						: {}),
 				}).toString()
 			: '',
 	);

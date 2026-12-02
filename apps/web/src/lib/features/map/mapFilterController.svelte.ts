@@ -167,7 +167,7 @@ export function createMapFilterController(
 		const scope = store.state.mapReadings;
 		if (!scope) return undefined;
 		const types = mapRouteTypes;
-		return matchMapVehicleReading(scope, (id) => types.get(id), timeZone ?? 'America/Toronto');
+		return matchMapVehicleReading(scope, (id) => types.get(id));
 	});
 
 	const effectiveFilter = $derived.by<EffectiveMapFilter>(() => {

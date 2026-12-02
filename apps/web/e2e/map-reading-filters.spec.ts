@@ -55,13 +55,6 @@ for (const provider of providers) {
 		}, info) => {
 			const fr = locale === 'fr';
 			const now = Date.now();
-			const hour = Number(
-				new Intl.DateTimeFormat('en', {
-					hour: 'numeric',
-					hourCycle: 'h23',
-					timeZone: 'America/Toronto',
-				}).format(now),
-			);
 			const [first, second, rail] = provider.lines;
 			await page.clock.setFixedTime(now + 5_000);
 			await page.route(`**/api/schedule-edition?city=${provider.id}`, (route) =>
@@ -112,7 +105,6 @@ for (const provider of providers) {
 				provider: provider.id,
 				route: provider.lines.map(({ id }) => id).join(','),
 				vehicleType: '3',
-				timeOfDay: `${hour}-${hour + 1}`,
 				mapDirection: '0',
 			});
 			for (const width of [320, 390, 1024, 1440]) {
@@ -125,14 +117,15 @@ for (const provider of providers) {
 				await expect(rows.locator('a[data-in-view-vehicle="40062"]')).toBeVisible();
 				if (width < 1024) await closeMapInView(page);
 				await openMapControls(page);
+				// Live mode hides Record-only Days and Time of day controls.
+				await expect(page.getByRole('group', { name: fr ? 'Jours' : 'Days' })).toHaveCount(0);
+				await expect(
+					page.getByRole('group', { name: fr ? 'Moment de la journée' : 'Time of day' }),
+				).toHaveCount(0);
 				await page.locator('[data-map-filter-trigger]').click();
 				const panel = page.locator('.map-filters:visible');
 				const type = panel.getByRole('combobox', {
 					name: fr ? 'Type de véhicule' : 'Vehicle type',
-					exact: true,
-				});
-				const time = panel.getByRole('combobox', {
-					name: fr ? 'Moment de la journée' : 'Time of day',
 					exact: true,
 				});
 				const direction = panel.getByRole('combobox', {
@@ -145,13 +138,6 @@ for (const provider of providers) {
 						hasText: provider.id === 'stm' ? 'Métro' : fr ? 'Train léger' : 'Light rail',
 					}),
 				).toHaveCount(1);
-				await expect(time).toHaveValue('custom');
-				await expect(
-					panel.getByRole('combobox', { name: fr ? 'De' : 'From', exact: true }),
-				).toHaveValue(String(hour));
-				await expect(
-					panel.getByRole('combobox', { name: fr ? 'Jusqu’à' : 'Until', exact: true }),
-				).toHaveValue(String(hour + 1));
 				await expect(direction).toBeDisabled();
 				await expect(direction).toContainText(fr ? 'Choisir un sens' : 'Choose a direction');
 				const hintText = fr ? 'Choisissez d’abord une ligne.' : 'Pick one line first.';
@@ -167,8 +153,6 @@ for (const provider of providers) {
 					});
 					expect(lineCount).toBe(1);
 				}
-				const fromHour = panel.getByRole('combobox', { name: fr ? 'De' : 'From', exact: true });
-				await expect(fromHour.locator('option[value="17"]')).toHaveText(fr ? '17 h' : '17:00');
 				await expect(page.locator('[data-map-reading-line-picker]:visible')).toHaveCount(1);
 				const overflow = await panel.evaluate(async (root) => {
 					await document.fonts.ready;
@@ -280,14 +264,8 @@ for (const provider of providers) {
 					await expect(tags).toHaveCount(2);
 					await expect(direction).toBeDisabled();
 					await expect(page).not.toHaveURL(/[?&]mapDirection=/);
-					const outsideBand = hour < 19 ? 'evening' : 'morning';
-					await time.selectOption(outsideBand);
-					await expect
-						.poll(() => new URL(page.url()).searchParams.get('timeOfDay'))
-						.toBe(outsideBand);
 					await expect(type).toHaveValue('3');
 					await expect(direction).toBeDisabled();
-					await expect(rows).toHaveCount(0);
 				}
 			}
 		});
@@ -311,16 +289,36 @@ test('Record sends the chosen period and reading filters for Stops and Corridors
 	await page.getByRole('radio', { name: 'Schedule delay' }).click();
 	await expect.poll(() => received.at(-1)?.get('layer')).toBe('corridors');
 	await expect.poll(() => keys.map((key) => received.at(-1)?.get(key))).toEqual(filters);
+	// Top-level Days and Time of day controls match other Record pages and support custom hours.
+	const days = page.getByRole('group', { name: 'Days' });
+	const timeOfDay = page.getByRole('group', { name: 'Time of day' });
+	await expect(timeOfDay.locator('[data-slot="frame-hours-summary"]')).toHaveText('22:00 – 06:00');
+	await expect(timeOfDay.getByRole('radio', { name: 'All day' })).not.toBeChecked();
+	await days.getByRole('radio', { name: 'Weekends' }).click();
+	await expect(page).toHaveURL(/[?&]day_type=weekend(?:&|$)/);
+	await expect.poll(() => received.at(-1)?.get('day_type')).toBe('weekend');
+	await timeOfDay.getByRole('radio', { name: 'Morning' }).click();
+	await expect(page).toHaveURL(/[?&]time_band=morning(?:&|$)/);
+	await expect(page).not.toHaveURL(/[?&]timeOfDay=/);
+	await expect
+		.poll(() => [received.at(-1)?.get('hour_from'), received.at(-1)?.get('hour_to')])
+		.toEqual(['5', '9']);
+	await timeOfDay.getByRole('button', { name: 'Choose other hours' }).click();
+	await timeOfDay.getByRole('combobox', { name: 'From', exact: true }).selectOption('17');
+	await expect(
+		timeOfDay.getByRole('combobox', { name: 'From', exact: true }).locator('option[value="17"]'),
+	).toHaveText('17:00');
+	await timeOfDay.getByRole('combobox', { name: 'Until', exact: true }).selectOption('20');
+	await timeOfDay.getByRole('button', { name: 'Show these hours' }).click();
+	await expect(page).toHaveURL(/[?&]timeOfDay=17-20(?:&|$)/);
+	await expect(page).not.toHaveURL(/[?&]time_band=/);
+	await expect
+		.poll(() => [received.at(-1)?.get('hour_from'), received.at(-1)?.get('hour_to')])
+		.toEqual(['17', '20']);
 	await page.locator('[data-map-filter-trigger]').click();
 	const panel = page.locator('.map-filters:visible');
-	await expect(panel.getByRole('combobox', { name: 'Time of day', exact: true })).toHaveValue(
-		'custom',
-	);
-	const days = panel.getByRole('combobox', { name: 'Days', exact: true });
-	await expect(days.locator('option')).toHaveText(['All days', 'Weekdays', 'Weekends']);
-	await days.selectOption('weekend');
-	await expect(page).toHaveURL(/[?&]dayType=weekend(?:&|$)/);
-	await expect.poll(() => received.at(-1)?.get('day_type')).toBe('weekend');
+	await expect(panel.getByRole('combobox', { name: 'Time of day', exact: true })).toHaveCount(0);
+	await expect(panel.getByRole('combobox', { name: 'Days', exact: true })).toHaveCount(0);
 	const direction = panel.getByRole('combobox', { name: 'Direction', exact: true });
 	await expect(direction).toBeDisabled();
 	await panel.locator('[data-map-selected-lines] button').filter({ hasText: '51' }).click();

@@ -17,7 +17,19 @@ export function buildMapReportLiveViewHref(
 	if (!camera) return null;
 	const url = new URL(base.href);
 	for (const key of FILTER_SEARCH_PARAM_KEYS) url.searchParams.delete(key);
-	for (const key of ['n', 'generation', 'published', 'method', 'edition']) {
+	for (const key of [
+		'n',
+		'generation',
+		'published',
+		'method',
+		'edition',
+		'day_type',
+		'time_band',
+		'dayType',
+		'timeOfDay',
+		'time',
+		'hour',
+	]) {
 		url.searchParams.delete(key);
 	}
 	url.searchParams.delete(MAP_FOCUS_PARAM);

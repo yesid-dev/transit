@@ -20,14 +20,16 @@
 	import { page } from '$app/state';
 	import { SegmentedChoice } from '@yesid/ui/brand';
 	import { Button } from '@yesid/ui/button';
+	import { Field, Select } from '@yesid/ui/input';
 	import { Switch } from '@yesid/ui/switch';
 	import { ControlsRail, DateRangePicker } from '@yesid/ui/layout';
 	import * as Sheet from '@yesid/ui/sheet';
 	import { actionSheetLayout } from '#lib/components/shared/actionSheetLayout.svelte.ts';
+	import { mapReadingHours } from '#lib/filters/mapReadings.ts';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { livePause } from '#lib/live/livePause.ts';
 	import { stampCopy } from '#lib/live/stamp.copy.ts';
-	import { longDate } from '#lib/site/presenter.ts';
+	import { longDate, readerClock } from '#lib/site/presenter.ts';
 	import {
 		frameDateLimit,
 		frameHref,
@@ -66,6 +68,7 @@
 
 	const uid = $props.id();
 	const datesPanelId = `${uid}-dates`;
+	const hoursPanelId = `${uid}-hours`;
 	const copy = $derived(frameCopy[locale]);
 	const pauseCopy = $derived(stampCopy[locale]);
 	let pauseAnnouncement = $state('');
@@ -114,6 +117,37 @@
 		{ key: 'evening' as const, label: copy.timeBands.evening },
 		{ key: 'overnight' as const, label: copy.timeBands.overnight },
 	]);
+	const dayValue = $derived(frame.day_type ?? frame.legacyMapDayType ?? '');
+	const timeValue = $derived(frame.time_band ?? (frame.customHours ? 'custom' : ''));
+	const customHoursSummary = $derived(
+		frame.customHours
+			? `${readerClock(frame.customHours[0], 0, locale)} – ${readerClock(frame.customHours[1], 0, locale)}`
+			: null,
+	);
+	const hourChoices = Array.from({ length: 25 }, (_, hour) => hour);
+	let hoursOpen = $state(false);
+	let customFrom = $state(0);
+	let customTo = $state(24);
+	const fromHourOptions = $derived(
+		hourChoices.slice(0, 24).map((hour) => ({
+			value: String(hour),
+			label: readerClock(hour, 0, locale),
+			disabled: hour === customTo,
+		})),
+	);
+	const untilHourOptions = $derived(
+		hourChoices.map((hour) => ({
+			value: String(hour),
+			label: readerClock(hour, 0, locale),
+			disabled: hour === customFrom,
+		})),
+	);
+	const hourSelectClass = 'font-sans py-2 pl-2.5 pr-8';
+	const cutCardStyle = $derived(
+		extension && frame.mode === 'record' && context.presentation === 'desktop'
+			? 'padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2); gap: calc(var(--spacing) * 1);'
+			: railCardStyle,
+	);
 	let open = $state(false);
 	let tooLong = $state(false);
 	const windowLayout = actionSheetLayout();
@@ -164,13 +198,47 @@
 	}
 
 	function selectDayType(day_type: FrameDayType | '') {
-		if ((frame.day_type ?? '') === day_type) return;
-		void navigate(frameHref(url, { mode: frame.mode, period: frame.period, day_type }), false);
+		if (dayValue === day_type && !(frame.map && url.searchParams.has('dayType'))) return;
+		const target = new URL(
+			frameHref(url, { mode: frame.mode, period: frame.period, day_type }),
+			url,
+		);
+		if (frame.map) target.searchParams.delete('dayType');
+		void navigate(target, frame.map);
 	}
 
 	function selectTimeBand(time_band: FrameTimeBand | '') {
-		if ((frame.time_band ?? '') === time_band) return;
-		void navigate(frameHref(url, { mode: frame.mode, period: frame.period, time_band }), false);
+		if (timeValue === time_band && !(frame.map && url.searchParams.has('timeOfDay'))) return;
+		hoursOpen = false;
+		const target = new URL(
+			frameHref(url, { mode: frame.mode, period: frame.period, time_band }),
+			url,
+		);
+		if (frame.map) target.searchParams.delete('timeOfDay');
+		void navigate(target, frame.map);
+	}
+
+	function toggleCustomHours() {
+		if (!hoursOpen) {
+			const initial =
+				frame.customHours ??
+				(frame.time_band ? mapReadingHours(frame.time_band) : undefined) ??
+				([0, 24] as const);
+			customFrom = initial[0];
+			customTo = initial[1];
+		}
+		hoursOpen = !hoursOpen;
+	}
+
+	function applyCustomHours() {
+		if (customFrom === customTo) return;
+		hoursOpen = false;
+		const target = new URL(
+			frameHref(url, { mode: frame.mode, period: frame.period, time_band: '' }),
+			url,
+		);
+		target.searchParams.set('timeOfDay', `${customFrom}-${customTo}`);
+		void navigate(target, frame.map);
 	}
 
 	function applyDates({ start, end }: { start: string; end: string }) {
@@ -346,7 +414,10 @@
 	{#if !extension}<p class="w-full text-sm text-muted-foreground">{copy.note(startLabel)}</p>{/if}
 {/snippet}
 
-<div class="grid min-w-0 gap-3" data-frame-controls={context.presentation}>
+<div
+	class="grid min-w-0 {extension ? 'gap-2' : 'gap-3'}"
+	data-frame-controls={context.presentation}
+>
 	{#if extension}
 		<ControlsRail
 			label={copy.view}
@@ -371,27 +442,87 @@
 			</ControlsRail>
 		{/if}
 		{@render beforeCuts?.()}
-		{#if frame.showDayCut}
-			<ControlsRail label={copy.days} style={railCardStyle}>
-				<SegmentedChoice
-					options={dayOptions}
-					value={frame.day_type ?? ''}
-					label={copy.days}
-					onSelect={selectDayType}
-					variant="joined-grid"
-				/>
-			</ControlsRail>
-		{/if}
-		{#if frame.showHourCut}
-			<ControlsRail label={copy.timeOfDay} style={railCardStyle}>
-				<SegmentedChoice
-					options={timeOptions}
-					value={frame.time_band ?? ''}
-					label={copy.timeOfDay}
-					onSelect={selectTimeBand}
-					variant="joined-grid"
-				/>
-			</ControlsRail>
-		{/if}
+	{/if}
+	{#if frame.showDayCut}
+		<ControlsRail label={copy.days} style={cutCardStyle}>
+			<SegmentedChoice
+				options={dayOptions}
+				value={dayValue}
+				label={copy.days}
+				onSelect={(key) => selectDayType(key as FrameDayType | '')}
+				variant="joined-grid"
+			/>
+		</ControlsRail>
+	{/if}
+	{#if frame.showHourCut}
+		<ControlsRail label={copy.timeOfDay} style={cutCardStyle}>
+			<SegmentedChoice
+				options={timeOptions}
+				value={timeValue}
+				label={copy.timeOfDay}
+				onSelect={(key) => selectTimeBand(key as FrameTimeBand | '')}
+				variant="joined-grid"
+			/>
+			{#if frame.map}
+				{#if customHoursSummary}
+					<p class="w-full text-sm tabular-nums" data-slot="frame-hours-summary">
+						{customHoursSummary}
+					</p>
+				{/if}
+				<Button
+					variant="outline"
+					size="cta-sm"
+					wrap
+					class="min-h-11 max-w-full"
+					aria-expanded={hoursOpen}
+					aria-controls={hoursPanelId}
+					onclick={toggleCustomHours}
+				>
+					{copy.customHours}
+				</Button>
+				{#if hoursOpen}
+					<div
+						id={hoursPanelId}
+						class="grid w-full min-w-0 gap-2 pt-1"
+						data-slot="inline-hour-range"
+					>
+						<div class="grid min-w-0 grid-cols-2 gap-2">
+							<Field label={copy.hoursFrom} class="gap-1">
+								{#snippet children({ id })}
+									<Select
+										{id}
+										class={hourSelectClass}
+										value={String(customFrom)}
+										options={fromHourOptions}
+										onchange={(event) => (customFrom = Number(event.currentTarget.value))}
+									/>
+								{/snippet}
+							</Field>
+							<Field label={copy.hoursUntil} class="gap-1">
+								{#snippet children({ id })}
+									<Select
+										{id}
+										class={hourSelectClass}
+										value={String(customTo)}
+										options={untilHourOptions}
+										onchange={(event) => (customTo = Number(event.currentTarget.value))}
+									/>
+								{/snippet}
+							</Field>
+						</div>
+						<Button
+							variant="default"
+							size="cta-sm"
+							wrap
+							class="min-h-11 max-w-full"
+							disabled={customFrom === customTo}
+							onclick={applyCustomHours}
+						>
+							{copy.applyHours}
+						</Button>
+					</div>
+				{/if}
+			{/if}
+		</ControlsRail>
 	{/if}
 </div>

@@ -333,26 +333,30 @@ for (const provider of providers) {
 						).toBe(true);
 					}
 					if (!phone) {
-						const [box, bounds] = await Promise.all([
-							legend.boundingBox(),
+						const rail = page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
+						await expect(rail).toBeVisible();
+						const [railBox, bounds] = await Promise.all([
+							rail.boundingBox(),
 							page.locator('.map-surface').boundingBox(),
 						]);
-						expect(box!.y + box!.height).toBeLessThanOrEqual(bounds!.y + bounds!.height + 1);
+						expect(railBox!.y + railBox!.height).toBeLessThanOrEqual(
+							bounds!.y + bounds!.height + 1,
+						);
+						await legend.scrollIntoViewIfNeeded();
+						const box = (await legend.boundingBox())!;
+						expect(box.x).toBeGreaterThanOrEqual(railBox!.x - 1);
+						expect(box.x + box.width).toBeLessThanOrEqual(railBox!.x + railBox!.width + 1);
+						expect(box.y + box.height).toBeLessThanOrEqual(bounds!.y + bounds!.height + 1);
 						if (waits) {
-							const rail = page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
-							await expect(rail).toBeVisible();
 							const outside = await rail.evaluate((node) => {
 								const panel = node.getBoundingClientRect();
 								return [...node.children].flatMap((child) =>
 									[...child.getClientRects()]
 										.filter(
-											(box) =>
-												box.width > 0 &&
-												box.height > 0 &&
-												(box.left < panel.left - 1 ||
-													box.right > panel.right + 1 ||
-													box.top < panel.top - 1 ||
-													box.bottom > panel.bottom + 1),
+											(rect) =>
+												rect.width > 0 &&
+												rect.height > 0 &&
+												(rect.left < panel.left - 1 || rect.right > panel.right + 1),
 										)
 										.map(() => child.getAttribute('data-slot') ?? child.tagName),
 								);

@@ -31,6 +31,9 @@ test('mobile touch tap opens and dismisses Record Map hover peek and legend tool
 	params.set('mapview', '-73.621,45.547,13.5,0,0');
 	await page.goto(`/map?${params}`);
 
+	await expect(page.locator('[data-slot="map-mobile-peek"]')).toContainText('55.0%', {
+		timeout: 15_000,
+	});
 	await expect
 		.poll(
 			() =>
@@ -42,6 +45,9 @@ test('mobile touch tap opens and dismisses Record Map hover peek and legend tool
 			{ timeout: 15_000 },
 		)
 		.toBe(true);
+	await page.evaluate(
+		() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+	);
 
 	const surface = page.locator('.map-surface');
 	const box = (await surface.boundingBox())!;
@@ -67,6 +73,25 @@ test('mobile touch tap opens and dismisses Record Map hover peek and legend tool
 	// Wait past MapLibre's 500ms double-tap-zoom window on the same canvas point before re-tapping.
 	await page.waitForTimeout(550);
 
+	// Re-open on tap, then verify Details opens the mobile selection sheet.
+	await page.touchscreen.tap(cx, cy);
+	await expect(peek).toBeVisible();
+	const detailsButton = peek.getByRole('button', { name: 'Details', exact: true });
+	await expect(detailsButton).toBeVisible();
+	await detailsButton.tap();
+	await expect(peek).toHaveCount(0);
+	const selectionCard = page.locator(
+		'[data-slot="map-mobile-sheet"] [data-slot="record-map-selection"]',
+	);
+	await expect(selectionCard).toBeVisible();
+	await expect(selectionCard).toContainText('Jean-Talon');
+	await expect(selectionCard).toContainText('55.0%');
+	await page.keyboard.press('Escape');
+	await expect(selectionCard).toHaveCount(0);
+
+	// Wait past MapLibre's 500ms double-tap-zoom window before re-tapping.
+	await page.waitForTimeout(550);
+
 	// Re-open on tap, then dismiss cleanly by tapping empty map space.
 	await page.touchscreen.tap(cx, cy);
 	await expect(peek).toBeVisible();
@@ -84,6 +109,83 @@ test('mobile touch tap opens and dismisses Record Map hover peek and legend tool
 	await page.keyboard.press('Escape');
 	await expect(legendDialog).toHaveCount(0);
 	await expect(legendStep).toBeVisible();
+	await page.keyboard.press('Escape');
+
+	// Re-open on tap and verify Stop Record actually navigates to the stop Record page.
+	await page.waitForTimeout(550);
+	await page.touchscreen.tap(cx, cy);
+	await expect(peek).toBeVisible();
+	const stopRecordLink = peek.getByRole('link', { name: 'Stop Record', exact: true });
+	await expect(stopRecordLink).toBeVisible();
+	const expectedHref = await stopRecordLink.getAttribute('href');
+	expect(expectedHref).toMatch(/\/stop\/.+frameMode=record/);
+	await Promise.all([page.waitForURL(/\/stop\//), stopRecordLink.tap()]);
+	expect(new URL(page.url()).pathname).toMatch(/^\/stop\//);
+});
+
+test('mobile touch tap on a corridor pinned card navigates via Line Record and opens Details', async ({
+	page,
+	browserName,
+}, info) => {
+	test.skip(browserName !== 'chromium' || info.project.name !== 'phone');
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await recordMapFixture(page, true, 'stm', 'complete');
+	const params = new URLSearchParams(recordMapPeriod);
+	params.set('provider', 'stm');
+	params.set('mapLayer', 'corridors');
+	params.set('mapview', '-73.585,45.5175,13.5,0,0');
+	await page.goto(`/map?${params}`);
+
+	await expect(page.locator('[data-slot="map-mobile-peek"]')).toContainText('0.7 min lost', {
+		timeout: 15_000,
+	});
+	await expect
+		.poll(
+			() =>
+				page.locator('[data-map-runtime]').evaluate((element) => {
+					const inspect = Reflect.get(element, Symbol.for('transit.map.renderReceipt'));
+					const receipt = typeof inspect === 'function' ? inspect(true) : null;
+					return Boolean(receipt?.camera?.ready && !receipt.camera.moving);
+				}),
+			{ timeout: 15_000 },
+		)
+		.toBe(true);
+	await page.evaluate(
+		() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+	);
+
+	const surface = page.locator('.map-surface');
+	const box = (await surface.boundingBox())!;
+	const cx = Math.round(box.x + box.width / 2);
+	const cy = Math.round(box.y + box.height / 2);
+
+	await page.touchscreen.tap(cx, cy);
+	const peek = page.locator('[data-slot="map-hover-card"]');
+	await expectWithinViewport(peek);
+	await expect(peek).toHaveAttribute('data-pinned', 'true');
+
+	// Verify Details opens the mobile selection sheet for the corridor stretch.
+	const detailsButton = peek.getByRole('button', { name: 'Details', exact: true });
+	await expect(detailsButton).toBeVisible();
+	await detailsButton.tap();
+	await expect(peek).toHaveCount(0);
+	const selectionCard = page.locator(
+		'[data-slot="map-mobile-sheet"] [data-slot="record-map-selection"]',
+	);
+	await expect(selectionCard).toBeVisible();
+	await expect(selectionCard).toContainText('Mont-Royal');
+	await page.keyboard.press('Escape');
+	await expect(selectionCard).toHaveCount(0);
+
+	// Re-open on tap and verify Line Record actually navigates to /lines/24.
+	await page.waitForTimeout(550);
+	await page.touchscreen.tap(cx, cy);
+	await expectWithinViewport(peek);
+	const lineRecordLink = peek.getByRole('link', { name: 'Line Record', exact: true });
+	await expect(lineRecordLink).toBeVisible();
+	expect(await lineRecordLink.getAttribute('href')).toMatch(/\/lines\/24\?.*frameMode=record/);
+	await Promise.all([page.waitForURL(/\/lines\/24/), lineRecordLink.tap()]);
+	expect(new URL(page.url()).pathname).toBe('/lines/24');
 });
 
 test('mobile touch tap opens and dismisses Charts and Metrics tooltips on Network Record', async ({

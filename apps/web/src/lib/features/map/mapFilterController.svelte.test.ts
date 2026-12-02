@@ -156,7 +156,7 @@ describe('mapFilterController', () => {
 	it('roundtrips URL filter params with replaceState options and adopts external navigation', () => {
 		const h = setup({
 			initialHref:
-				'http://localhost/map?route=24&status=late&occupancy=full&vehicleType=3&timeOfDay=morning&dayType=weekday&mapDirection=0',
+				'http://localhost/map?route=24&status=late&occupancy=full&vehicleType=3&mapDirection=0',
 		});
 
 		expect([...h.controller.store.routes]).toEqual(['24']);
@@ -164,13 +164,11 @@ describe('mapFilterController', () => {
 		expect(h.controller.store.occupancy).toEqual(['full']);
 		expect(h.controller.store.state.mapReadings).toEqual({
 			vehicleType: 3,
-			timeOfDay: 'morning',
-			dayType: 'weekday',
 			direction: 0,
 		});
 		expect(h.controller.colourBy).toBe('status');
-		expect(h.controller.activeReadingFilterCount).toBe(4);
-		expect(h.controller.activeFilterCount).toBe(7);
+		expect(h.controller.activeReadingFilterCount).toBe(2);
+		expect(h.controller.activeFilterCount).toBe(5);
 
 		// Clearing status while occupancy stays active switches colourBy to occupancy.
 		h.controller.store.toggleStatus('late');
@@ -216,22 +214,17 @@ describe('mapFilterController', () => {
 
 	it('applies multi-filter predicates across vehicles, route lines, and stops', () => {
 		const h = setup({
-			initialHref:
-				'http://localhost/map?route=24&vehicleType=3&timeOfDay=morning&dayType=weekday&mapDirection=0',
+			initialHref: 'http://localhost/map?route=24&vehicleType=3&mapDirection=0',
 		});
 
 		const match = h.controller.effectiveFilter.matchesReading;
 		expect(match).toBeTypeOf('function');
-		// Matches route 24 (type 3), dir 0, Monday 08:30 local time (morning weekday)
+		// Matches route 24 (type 3), dir 0
 		expect(match?.(vehicle())).toBe(true);
 		// Wrong direction
 		expect(match?.(vehicle({ direction_id: 1 }))).toBe(false);
 		// Wrong route type (subway type 1)
 		expect(match?.(vehicle({ route: '1' }))).toBe(false);
-		// Wrong time band (17:30 local time = afternoon)
-		expect(match?.(vehicle({ updated_utc: '2026-06-22T21:30:00Z' }))).toBe(false);
-		// Wrong day type (Sunday 08:30 local time = weekend)
-		expect(match?.(vehicle({ updated_utc: '2026-06-21T12:30:00Z' }))).toBe(false);
 
 		expect(h.controller.lineScopeActive).toBe(true);
 		expect(h.controller.matchesMapLine('24')).toBe(true);

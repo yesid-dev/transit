@@ -884,3 +884,53 @@ it('yields zero marks instead of city-wide stops when partial routeDirections om
 	expect(view.container).not.toHaveTextContent('Route 80 A');
 	expect(fitBounds).not.toHaveBeenCalled();
 });
+
+it('forwards canonical day_type/time_band and legacy/custom hour cuts from the URL to /api/map-record', async () => {
+	const requestedUrls: string[] = [];
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async (url: string) => {
+			requestedUrls.push(url);
+			return Response.json({
+				measure: 'late',
+				stop: ['s1'],
+				state: [3],
+				sample: [40],
+				value: [200],
+				evidence: { days_not_measured: [] },
+			});
+		}),
+	);
+	const stops = [{ id: 's1', name: 'Stop 1', lon: -73.58, lat: 45.51 }];
+	const view = render(MapRecordPanelHarness, {
+		props: {
+			...panelProps,
+			layer: 'stops',
+			locale: 'en',
+			stops,
+			url: new URL(
+				'https://transit.example/map?frameMode=record&mapLayer=stops&day_type=weekday&time_band=morning',
+			),
+		} as never,
+	});
+	await waitFor(() => expect(requestedUrls).toHaveLength(1));
+	const canonicalParams = new URL(requestedUrls[0]!, 'https://transit.example').searchParams;
+	expect(canonicalParams.get('day_type')).toBe('weekday');
+	expect(canonicalParams.get('hour_from')).toBe('5');
+	expect(canonicalParams.get('hour_to')).toBe('9');
+
+	await view.rerender({
+		...panelProps,
+		layer: 'stops',
+		locale: 'en',
+		stops,
+		url: new URL(
+			'https://transit.example/map?frameMode=record&mapLayer=stops&dayType=weekend&timeOfDay=22-6',
+		),
+	} as never);
+	await waitFor(() => expect(requestedUrls).toHaveLength(2));
+	const customParams = new URL(requestedUrls[1]!, 'https://transit.example').searchParams;
+	expect(customParams.get('day_type')).toBe('weekend');
+	expect(customParams.get('hour_from')).toBe('22');
+	expect(customParams.get('hour_to')).toBe('6');
+});

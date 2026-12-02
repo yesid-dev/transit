@@ -5,6 +5,7 @@ import {
 	mapReadingHours,
 	matchMapVehicleReading,
 	readMapReadingFilters,
+	readMapRecordCuts,
 	writeMapReadingFilters,
 } from './mapReadings';
 
@@ -24,56 +25,53 @@ it('uses the same named hours as the Record engine', () => {
 	expect(mapReadingHours('evening')).toEqual([19, 24]);
 });
 
-it('matches a live reading by published route type, direction and local reporting hour', () => {
-	const matches = matchMapVehicleReading(
-		{ vehicleType: 3, direction: 0, timeOfDay: '22-6' },
-		(id) => (id === '24' ? 3 : 1),
-		'America/Toronto',
+it('matches a live reading by published route type and direction', () => {
+	const matches = matchMapVehicleReading({ vehicleType: 3, direction: 0 }, (id) =>
+		id === '24' ? 3 : 1,
 	);
 	expect(matches(reading)).toBe(true);
 	expect(matches({ ...reading, route: '1' })).toBe(false);
 	expect(matches({ ...reading, direction_id: 1 })).toBe(false);
-	expect(matches({ ...reading, reported_utc: isoUtc().parse('2026-11-27T11:00:00Z') })).toBe(false);
 });
 
-it('round-trips dayType in URL params and filters live vehicles by local service weekday', () => {
+it('round-trips vehicleType and mapDirection in reading filter params', () => {
 	const params = new URLSearchParams();
-	writeMapReadingFilters(params, { dayType: 'weekend' });
-	expect(params.get('dayType')).toBe('weekend');
-	expect(readMapReadingFilters(params)).toEqual({ dayType: 'weekend' });
-	expect(readMapReadingFilters(new URLSearchParams('dayType=saturday'))).toEqual({
-		dayType: 'saturday',
+	writeMapReadingFilters(params, { vehicleType: 3, direction: 1 });
+	expect(params.toString()).toBe('vehicleType=3&mapDirection=1');
+	expect(readMapReadingFilters(params)).toEqual({ vehicleType: 3, direction: 1 });
+	expect(
+		readMapReadingFilters(new URLSearchParams('vehicleType=-1&mapDirection=2')),
+	).toBeUndefined();
+});
+
+it('reads canonical frame cuts, legacy dayType/timeOfDay aliases, and custom hours for Record map queries', () => {
+	expect(readMapRecordCuts(new URLSearchParams('day_type=weekday&time_band=morning'))).toEqual({
+		dayType: 'weekday',
+		timeBand: 'morning',
+		hours: [5, 9],
 	});
-	expect(readMapReadingFilters(new URLSearchParams('dayType=sunday'))).toEqual({
+	expect(readMapRecordCuts(new URLSearchParams('dayType=weekend&timeOfDay=22-6'))).toEqual({
+		dayType: 'weekend',
+		customHours: [22, 6],
+		hours: [22, 6],
+	});
+	expect(readMapRecordCuts(new URLSearchParams('dayType=saturday&timeOfDay=evening'))).toEqual({
+		dayType: 'saturday',
+		timeBand: 'evening',
+		hours: [19, 24],
+	});
+	expect(readMapRecordCuts(new URLSearchParams('dayType=sunday'))).toEqual({
 		dayType: 'sunday',
 	});
-	expect(readMapReadingFilters(new URLSearchParams('dayType=invalid'))).toBeUndefined();
-
-	// 2026-11-28 is a Saturday in America/Toronto; 2026-11-29 is Sunday; 2026-11-27 is Friday.
-	const weekendMatch = matchMapVehicleReading({ dayType: 'weekend' }, () => 3, 'America/Toronto');
-	expect(weekendMatch({ ...reading, reported_utc: isoUtc().parse('2026-11-28T15:00:00Z') })).toBe(
-		true,
-	);
-	expect(weekendMatch({ ...reading, reported_utc: isoUtc().parse('2026-11-29T15:00:00Z') })).toBe(
-		true,
-	);
-	expect(weekendMatch({ ...reading, reported_utc: isoUtc().parse('2026-11-27T15:00:00Z') })).toBe(
-		false,
-	);
-
-	const weekdayMatch = matchMapVehicleReading({ dayType: 'weekday' }, () => 3, 'America/Toronto');
-	expect(weekdayMatch({ ...reading, reported_utc: isoUtc().parse('2026-11-27T15:00:00Z') })).toBe(
-		true,
-	);
-	expect(weekdayMatch({ ...reading, reported_utc: isoUtc().parse('2026-11-28T15:00:00Z') })).toBe(
-		false,
-	);
-
-	const saturdayMatch = matchMapVehicleReading({ dayType: 'saturday' }, () => 3, 'America/Toronto');
-	expect(saturdayMatch({ ...reading, reported_utc: isoUtc().parse('2026-11-28T15:00:00Z') })).toBe(
-		true,
-	);
-	expect(saturdayMatch({ ...reading, reported_utc: isoUtc().parse('2026-11-29T15:00:00Z') })).toBe(
-		false,
-	);
+	// Canonical params take precedence over legacy aliases.
+	expect(
+		readMapRecordCuts(
+			new URLSearchParams('day_type=weekday&dayType=weekend&time_band=afternoon&timeOfDay=22-6'),
+		),
+	).toEqual({
+		dayType: 'weekday',
+		timeBand: 'afternoon',
+		hours: [15, 19],
+	});
+	expect(readMapRecordCuts(new URLSearchParams('dayType=invalid&timeOfDay=7-7'))).toEqual({});
 });

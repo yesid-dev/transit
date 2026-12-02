@@ -359,7 +359,7 @@ export function attachRecordMap(
 		hoverFrame = null;
 		const point = pendingHoverPoint;
 		pendingHoverPoint = null;
-		if (!point || touchPointer) return;
+		if (!point || touchPointer || currentPinnedId() !== null) return;
 		const id = hitIdAt(point);
 		setCursor(id !== undefined);
 		localPinnedId = null;
@@ -370,6 +370,16 @@ export function attachRecordMap(
 		localPinnedId = null;
 		setCursor(false);
 		onhover?.(null);
+	}
+	function onCanvasLeave() {
+		// Touch taps on a pinned overlay trigger a synthetic mouseleave on the canvas before click;
+		// keep the pinned card mounted so its links and Details button receive the click.
+		if (currentPinnedId() !== null) {
+			cancelPendingHover();
+			setCursor(false);
+			return;
+		}
+		clearHover();
 	}
 	function onMoveStart() {
 		dismissedPinnedId = null;
@@ -411,7 +421,7 @@ export function attachRecordMap(
 		}
 	}
 	function hover(event: MapMouseEvent) {
-		if (touchPointer) return;
+		if (touchPointer || currentPinnedId() !== null) return;
 		pendingHoverPoint = { x: event.point.x, y: event.point.y };
 		if (typeof requestAnimationFrame !== 'function') {
 			flushHover();
@@ -429,7 +439,7 @@ export function attachRecordMap(
 	map.on('movestart', onMoveStart);
 	canvas?.addEventListener('pointerdown', onPointerType, { passive: true });
 	canvas?.addEventListener('pointermove', onPointerType, { passive: true });
-	canvas?.addEventListener('mouseleave', clearHover);
+	canvas?.addEventListener('mouseleave', onCanvasLeave);
 	return () => {
 		map.off('style.load', draw);
 		map.off('idle', draw);
@@ -440,7 +450,7 @@ export function attachRecordMap(
 		map.off('movestart', onMoveStart);
 		canvas?.removeEventListener('pointerdown', onPointerType);
 		canvas?.removeEventListener('pointermove', onPointerType);
-		canvas?.removeEventListener('mouseleave', clearHover);
+		canvas?.removeEventListener('mouseleave', onCanvasLeave);
 		clearHover();
 		hiddenMeasuredLines.delete(map);
 		for (const id of [

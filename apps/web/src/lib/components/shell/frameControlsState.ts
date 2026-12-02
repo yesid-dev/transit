@@ -1,4 +1,5 @@
 import type { Locale } from '#lib/i18n/index.ts';
+import { readMapRecordCuts } from '#lib/filters/mapReadings.ts';
 import { dateRange, longDate, recordNoticeDates } from '#lib/site/presenter.ts';
 import {
 	RECORD_START,
@@ -6,6 +7,7 @@ import {
 	lineFrameView,
 	mapLayerFor,
 	networkRecordView,
+	parseFrameDayType,
 	parseFrameState,
 	periodError,
 	receiptFrameParams,
@@ -51,8 +53,17 @@ export function frameControlsState(url: URL, clock: FrameClock, errorPage = fals
 			path === '/alerts' ||
 			path === '/status' ||
 			(mode === 'record' && departure));
-	const showDayCut = !errorPage && mode === 'record' && (multiDayCutPath || vehicle);
-	const showHourCut = !errorPage && mode === 'record' && multiDayCutPath;
+	const showDayCut = !errorPage && mode === 'record' && (multiDayCutPath || vehicle || map);
+	const showHourCut = !errorPage && mode === 'record' && (multiDayCutPath || map);
+	const mapCuts = map ? readMapRecordCuts(url.searchParams) : undefined;
+	const day_type =
+		parsed.day_type ?? (map ? parseFrameDayType(mapCuts?.dayType ?? null) : undefined);
+	const time_band = parsed.time_band ?? mapCuts?.timeBand;
+	const customHours = map && !time_band ? mapCuts?.customHours : undefined;
+	const legacyMapDayType =
+		map && !day_type && (mapCuts?.dayType === 'saturday' || mapCuts?.dayType === 'sunday')
+			? mapCuts.dayType
+			: undefined;
 	const period =
 		mode === 'record' && path !== '/download' && (usesFrameRecord || map)
 			? recordAnswerPeriod(parsed.period, clock)
@@ -67,6 +78,10 @@ export function frameControlsState(url: URL, clock: FrameClock, errorPage = fals
 	const askedAfterRecord = unpublishedRecordDates(params, clock);
 	return {
 		...parsed,
+		day_type,
+		time_band,
+		customHours,
+		legacyMapDayType,
 		period,
 		mode,
 		showRail,

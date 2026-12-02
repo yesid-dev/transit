@@ -217,7 +217,14 @@ for (const locale of ['en', 'fr'] as const) {
 			if (phone) await openMapLegend(page);
 			await expect(legend).toBeVisible();
 			const phoneSheet = page.locator('[data-slot="map-mobile-sheet"]');
-			await assertWithinMap(phone ? phoneSheet : legend);
+			const desktopRail = page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
+			if (phone) {
+				await assertWithinMap(phoneSheet);
+			} else {
+				await assertWithinMap(desktopRail);
+				await legend.scrollIntoViewIfNeeded();
+				await assertWithinMap(legend);
+			}
 			for (const width of viewport!.width === 390 ? [320, 390] : [viewport!.width]) {
 				await page.setViewportSize({ width, height: viewport!.height });
 				await expect(legend).toBeVisible();
@@ -356,23 +363,26 @@ for (const locale of ['en', 'fr'] as const) {
 					[1024, viewport?.height ?? 900],
 				] as const) {
 					await page.setViewportSize({ width, height });
-					await assertWithinMap(legend);
+					await rail.evaluate((node) => {
+						node.scrollTop = 0;
+					});
+					await assertWithinMap(rail);
 					await expectAboveMapSource(page, rail);
 					await expectAboveMapSource(page, page.locator('[data-slot="map-details"]'));
 					await expectAboveMapSource(
 						page,
 						page.locator('[data-frame-controls="desktop"]').locator('xpath=ancestor::aside'),
 					);
-					if (width === 1280 && height === 800) {
-						const [legendBox, railBox] = await Promise.all([
-							legend.boundingBox(),
-							rail.boundingBox(),
-						]);
-						const clipped = legendBox!.y + legendBox!.height > railBox!.y + railBox!.height + 1;
-						if (clipped) {
-							await expect(rail.locator('[data-slot="map-rail-scroll-cue"]')).toBeVisible();
-						}
+					const [legendBox, railBox] = await Promise.all([
+						legend.boundingBox(),
+						rail.boundingBox(),
+					]);
+					const clipped = legendBox!.y + legendBox!.height > railBox!.y + railBox!.height + 1;
+					if (clipped) {
+						await expect(rail.locator('[data-slot="map-rail-scroll-cue"]')).toBeVisible();
 					}
+					await legend.scrollIntoViewIfNeeded();
+					await assertWithinMap(legend);
 				}
 			}
 		});

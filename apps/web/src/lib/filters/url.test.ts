@@ -60,8 +60,6 @@ describe('filter URL key inventory', () => {
 			'date',
 			'severity',
 			'vehicleType',
-			'timeOfDay',
-			'dayType',
 			'mapDirection',
 		]);
 		expect(Object.isFrozen(FILTER_SEARCH_PARAM_KEYS)).toBe(true);
@@ -69,23 +67,14 @@ describe('filter URL key inventory', () => {
 });
 
 describe('fromSearchParams: parsing and self-healing', () => {
-	it('round-trips the map view with multiple lines and hours that cross midnight', () => {
-		const state = fromSearchParams(
-			sp('route=51,24&vehicleType=0&timeOfDay=22-06&dayType=weekday&mapDirection=1'),
-		);
+	it('round-trips the map view with multiple lines, vehicle type, and direction', () => {
+		const state = fromSearchParams(sp('route=51,24&vehicleType=0&mapDirection=1'));
 		expect(state.mapReadings).toEqual({
 			vehicleType: 0,
-			timeOfDay: '22-6',
-			dayType: 'weekday',
 			direction: 1,
 		});
-		expect(toSearchParams(state).toString()).toBe(
-			'route=24%2C51&vehicleType=0&timeOfDay=22-6&dayType=weekday&mapDirection=1',
-		);
-		expect(
-			fromSearchParams(sp('vehicleType=-1&timeOfDay=7-7&dayType=holiday&mapDirection=2'))
-				.mapReadings,
-		).toBeUndefined();
+		expect(toSearchParams(state).toString()).toBe('route=24%2C51&vehicleType=0&mapDirection=1');
+		expect(fromSearchParams(sp('vehicleType=-1&mapDirection=2')).mapReadings).toBeUndefined();
 	});
 
 	it('collects comma-joined id sets, deduped', () => {

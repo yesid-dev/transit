@@ -265,9 +265,9 @@ export function recordLink(
 	if (page === 'lines' && dir != null) target.searchParams.set('direction', String(dir));
 	const params = context.url.searchParams;
 	const day_type =
-		parseFrameDayType(params.get('dayType')) ?? parseFrameDayType(params.get('day_type'));
+		parseFrameDayType(params.get('day_type')) ?? parseFrameDayType(params.get('dayType'));
 	const mapTime = params.get('timeOfDay');
-	const time_band = FRAME_TIME_BANDS.find((band) => band === mapTime) ?? parseFrameTimeBand(params);
+	const time_band = parseFrameTimeBand(params) ?? FRAME_TIME_BANDS.find((band) => band === mapTime);
 	return frameHref(target, {
 		mode: 'record',
 		period: context.period,

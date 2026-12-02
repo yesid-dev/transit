@@ -307,6 +307,13 @@ it('pins Record Map peek on touch tap, toggles on same feature, and dismisses on
 		pinned: true,
 	});
 
+	// Leaving the canvas or moving the mouse while pinned keeps the card open so links/buttons work.
+	onhover.mockClear();
+	canvas.dispatchEvent(new Event('mouseleave'));
+	emit('mousemove', { point: { x: 185, y: 325 } });
+	expect(onhover).not.toHaveBeenCalled();
+	expect(hostPinnedId).toBe('MR1');
+
 	// Re-tapping the same feature toggles the pinned peek closed.
 	canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch' }));
 	emit('click', { point: { x: 180, y: 320 }, originalEvent: { pointerType: '' } });

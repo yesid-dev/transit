@@ -216,3 +216,71 @@ it.each([
 	expect(target.searchParams.has('tab')).toBe(false);
 	expect(target.searchParams.get('frameMode')).toBe(mode);
 });
+
+it.each(['desktop', 'mobile'] as const)(
+	'renders top-level Days, Time of day, and expandable custom hours on the Record map (%s) and hides them in Live mode',
+	async (presentation) => {
+		const clock = frameClock(null, new Date('2026-11-25T12:00:00Z'));
+		const recordUrl = new URL(
+			'https://transit.example/map?frameMode=record&mapLayer=stops&dayType=weekend&timeOfDay=22-6',
+		);
+		const extension = {
+			between: createRawSnippet(() => ({ render: () => '<p>Layer</p>' })),
+		};
+		const { rerender } = render(FrameControls, {
+			props: {
+				locale: 'en',
+				url: recordUrl,
+				clock,
+				frame: frameControlsState(recordUrl, clock),
+				context: { presentation, closeSheet: vi.fn() },
+				extension,
+			},
+		});
+
+		const days = screen.getByRole('group', { name: 'Days' });
+		const timeOfDay = screen.getByRole('group', { name: 'Time of day' });
+		expect(within(days).getByRole('radio', { name: 'Weekends' })).toBeChecked();
+		// Custom hours leave named bands unchecked and display the active range.
+		expect(within(timeOfDay).getByRole('radio', { name: 'All day' })).not.toBeChecked();
+		expect(within(timeOfDay).getByText('22:00 – 06:00')).toBeVisible();
+
+		await fireEvent.click(within(days).getByRole('radio', { name: 'Weekdays' }));
+		await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalledTimes(1));
+		const dayTarget = new URL(String(navigation.goto.mock.calls[0]![0]), recordUrl);
+		expect(dayTarget.searchParams.get('day_type')).toBe('weekday');
+		expect(dayTarget.searchParams.has('dayType')).toBe(false);
+		expect(navigation.goto.mock.calls[0]![1]).toMatchObject({ shallow: true });
+
+		await fireEvent.click(within(timeOfDay).getByRole('radio', { name: 'Morning' }));
+		await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalledTimes(2));
+		const bandTarget = new URL(String(navigation.goto.mock.calls[1]![0]), recordUrl);
+		expect(bandTarget.searchParams.get('time_band')).toBe('morning');
+		expect(bandTarget.searchParams.has('timeOfDay')).toBe(false);
+		expect(navigation.goto.mock.calls[1]![1]).toMatchObject({ shallow: true });
+
+		// Expand custom hours, pick a span, and apply.
+		const customTrigger = within(timeOfDay).getByRole('button', { name: 'Choose other hours' });
+		expect(customTrigger).toHaveAttribute('aria-expanded', 'false');
+		await fireEvent.click(customTrigger);
+		expect(customTrigger).toHaveAttribute('aria-expanded', 'true');
+		await fireEvent.change(within(timeOfDay).getByRole('combobox', { name: 'From' }), {
+			target: { value: '7' },
+		});
+		await fireEvent.change(within(timeOfDay).getByRole('combobox', { name: 'Until' }), {
+			target: { value: '10' },
+		});
+		await fireEvent.click(within(timeOfDay).getByRole('button', { name: 'Show these hours' }));
+		await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalledTimes(3));
+		const customTarget = new URL(String(navigation.goto.mock.calls[2]![0]), recordUrl);
+		expect(customTarget.searchParams.get('timeOfDay')).toBe('7-10');
+		expect(customTarget.searchParams.has('time_band')).toBe(false);
+		expect(customTrigger).toHaveAttribute('aria-expanded', 'false');
+
+		// Live mode hides both Days and Time of day on the map.
+		const liveUrl = new URL('https://transit.example/map?frameMode=live');
+		await rerender({ url: liveUrl, frame: frameControlsState(liveUrl, clock) });
+		expect(screen.queryByRole('group', { name: 'Days' })).toBeNull();
+		expect(screen.queryByRole('group', { name: 'Time of day' })).toBeNull();
+	},
+);
