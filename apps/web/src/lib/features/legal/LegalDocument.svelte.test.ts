@@ -132,13 +132,13 @@ describe('LegalDocument', () => {
 
 	it('binds both localized documents to the actual publication date, written as the app writes dates', () => {
 		expect(LEGAL_EFFECTIVE_DATES).toEqual({
-			privacy: '2026-11-27',
+			privacy: '2026-12-01',
 			terms: '2026-11-27',
 			accessibility: '2026-11-28',
 		});
-		expect(legalDocument('en', 'privacy').effectiveDate).toBe('27 November 2026');
+		expect(legalDocument('en', 'privacy').effectiveDate).toBe('1 December 2026');
 		expect(legalDocument('en', 'terms').effectiveDate).toBe('27 November 2026');
-		expect(legalDocument('fr', 'privacy').effectiveDate).toBe('27 novembre 2026');
+		expect(legalDocument('fr', 'privacy').effectiveDate).toBe('1 décembre 2026');
 		expect(legalDocument('fr', 'terms').effectiveDate).toBe('27 novembre 2026');
 	});
 

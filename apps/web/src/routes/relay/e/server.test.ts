@@ -82,7 +82,14 @@ describe('POST /relay/e', () => {
 			u: pageview.u + '?q=search&provider=stm&utm_source=notice#selection',
 			r: 'https://referrer.example/path?q=search',
 			extra: 'ignored',
-			p: { locale: 'fr', provider: 'stm', kind: 'route', placement: 'page', search: 'ignored' },
+			p: {
+				locale: 'fr',
+				theme: 'dark',
+				provider: 'stm',
+				kind: 'route',
+				placement: 'page',
+				search: 'ignored',
+			},
 		});
 		expect(response.status).toBe(202);
 		const [, init] = upstream.mock.calls[0] as unknown as [string, RequestInit];
@@ -91,7 +98,26 @@ describe('POST /relay/e', () => {
 			d: pageview.d,
 			u: pageview.u + '?utm_source=notice',
 			r: 'https://referrer.example/',
-			p: { locale: 'fr', provider: 'stm', kind: 'route' },
+			p: { locale: 'fr', theme: 'dark', provider: 'stm', kind: 'route' },
+		});
+	});
+
+	it('forwards built-in theme_switch events with approved dimensions only', async () => {
+		const upstream = vi.fn(async () => new Response('', { status: 202 }));
+		vi.stubGlobal('fetch', upstream);
+		const response = await call({
+			...pageview,
+			n: 'theme_switch',
+			p: { locale: 'en', theme: 'light', provider: 'stm', extra: 'drop' },
+		});
+		expect(response.status).toBe(202);
+		const [, init] = upstream.mock.calls[0] as unknown as [string, RequestInit];
+		expect(JSON.parse(init.body as string)).toEqual({
+			n: 'theme_switch',
+			d: pageview.d,
+			u: pageview.u,
+			r: null,
+			p: { locale: 'en', theme: 'light', provider: 'stm' },
 		});
 	});
 

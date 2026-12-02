@@ -101,7 +101,7 @@ test('one page load and one client-side navigation each send exactly one pagevie
 	]);
 	for (const payload of payloads.filter(({ n }) => !n.startsWith('__e2e-drain'))) {
 		expect(payload.d).toBe(domain);
-		expect(payload.p).toEqual({ locale: 'en', provider: 'stm' });
+		expect(payload.p).toEqual({ locale: 'en', theme: 'dark', provider: 'stm' });
 		const url = new URL(payload.u);
 		expect(['', '?utm_source=e2e']).toContain(url.search);
 		expect(url.hash).toBe('');
@@ -158,7 +158,28 @@ test('a portfolio link click is a custom event', async ({ page, context }) => {
 	await popup;
 	await expect
 		.poll(() => payloads.find(({ n }) => n === 'Portfolio Click')?.p)
-		.toEqual({ locale: 'en', provider: 'stm', placement: 'footer' });
+		.toEqual({ locale: 'en', theme: 'dark', provider: 'stm', placement: 'footer' });
+});
+
+test('toggling the theme sends one theme_switch event and updates subsequent pageviews', async ({
+	page,
+}) => {
+	const payloads = await capturePlausible(page);
+	await captureBeacon(page);
+	await page.goto(`http://${domain}:${port}/privacy?provider=stm`);
+	await expect.poll(() => payloads.filter(({ n }) => n === 'pageview').length).toBe(1);
+	await drain(page, payloads, '__e2e-drain-theme-init__');
+	expect(payloads.filter(({ n }) => n === 'theme_switch')).toHaveLength(0);
+
+	const toggle = page.getByTestId('theme-toggle').filter({ visible: true }).first();
+	if (!(await toggle.isVisible())) await openMenu(page);
+	await page.getByTestId('theme-toggle').filter({ visible: true }).first().click();
+	await expect.poll(() => payloads.filter(({ n }) => n === 'theme_switch').length).toBe(1);
+	expect(payloads.find(({ n }) => n === 'theme_switch')?.p).toEqual({
+		locale: 'en',
+		theme: 'light',
+		provider: 'stm',
+	});
 });
 
 test('a missing page sends a 404 event with only its path', async ({ page }) => {

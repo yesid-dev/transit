@@ -17,6 +17,7 @@ export const ANALYTICS_EVENTS = [
 
 export const ANALYTICS_DIMENSIONS = {
 	locale: ['en', 'fr'],
+	theme: ['dark', 'light'],
 	kind: ['route', 'stop', 'vehicle', 'address'],
 	placement: ['menu', 'footer', 'page'],
 } as const;
