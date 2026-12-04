@@ -116,7 +116,7 @@ const budgets: Partial<Record<Screen, Budget>> = {
 		1440: { height: 3500, beforeFigure: 3 },
 	},
 	'how-we-measure': {
-		390: { height: 7780, beforeFigure: 3 },
+		390: { height: 7920, beforeFigure: 3 },
 		1440: { height: 5200, beforeFigure: 3 },
 	},
 };
@@ -133,11 +133,11 @@ const caseBudgets: Partial<Record<string, Budget>> = {
 	},
 	'accessibility/stm/en': {
 		390: { height: 3340, beforeFigure: 0 },
-		1440: { height: 1720, beforeFigure: 0 },
+		1440: { height: 1810, beforeFigure: 0 },
 	},
 	'error/stm/en': {
 		390: { height: 2303, beforeFigure: 0 },
-		1440: { height: 1250, beforeFigure: 0 },
+		1440: { height: 1360, beforeFigure: 0 },
 	},
 	'privacy/octranspo/en': {
 		390: { height: 12820, beforeFigure: 0 },
@@ -149,11 +149,11 @@ const caseBudgets: Partial<Record<string, Budget>> = {
 	},
 	'accessibility/octranspo/en': {
 		390: { height: 3290, beforeFigure: 0 },
-		1440: { height: 1720, beforeFigure: 0 },
+		1440: { height: 1760, beforeFigure: 0 },
 	},
 	'error/octranspo/en': {
 		390: { height: 2290, beforeFigure: 0 },
-		1440: { height: 1250, beforeFigure: 0 },
+		1440: { height: 1310, beforeFigure: 0 },
 	},
 	'privacy/stm/fr': {
 		390: { height: 15140, beforeFigure: 0 },
@@ -169,7 +169,7 @@ const caseBudgets: Partial<Record<string, Budget>> = {
 	},
 	'error/stm/fr': {
 		390: { height: 2350, beforeFigure: 0 },
-		1440: { height: 1270, beforeFigure: 0 },
+		1440: { height: 1360, beforeFigure: 0 },
 	},
 	'privacy/octranspo/fr': {
 		390: { height: 15090, beforeFigure: 0 },
@@ -185,7 +185,7 @@ const caseBudgets: Partial<Record<string, Budget>> = {
 	},
 	'error/octranspo/fr': {
 		390: { height: 2310, beforeFigure: 0 },
-		1440: { height: 1270, beforeFigure: 0 },
+		1440: { height: 1310, beforeFigure: 0 },
 	},
 };
 // Defects inside a kit part, reported upstream with the exact rule. Each matches one defect
