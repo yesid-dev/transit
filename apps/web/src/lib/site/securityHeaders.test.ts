@@ -68,6 +68,7 @@ describe('content security policy', () => {
 			'self',
 			'https://data.yesid.dev',
 			'https://cdn.jsdelivr.net',
+			'https://extensions.duckdb.org',
 			'https://cloudflareinsights.com',
 			'https://protomaps.github.io',
 		]);

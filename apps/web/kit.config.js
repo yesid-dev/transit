@@ -39,6 +39,7 @@ export function cspDirectives(...scriptHashes) {
 			'self',
 			'https://data.yesid.dev',
 			'https://cdn.jsdelivr.net',
+			'https://extensions.duckdb.org',
 			'https://cloudflareinsights.com',
 			'https://protomaps.github.io',
 			...(dev ? /** @type {const} */ (['ws:', 'wss:']) : []),

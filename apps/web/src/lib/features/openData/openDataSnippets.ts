@@ -106,12 +106,12 @@ ORDER BY service_date DESC, trips DESC;`,
 		},
 		tables: ['feed_polls'],
 		sql: `SELECT
-  feed_family,
-  status,
+  feed,
+  result,
   COUNT(*) AS polls
 FROM feed_polls
-GROUP BY feed_family, status
-ORDER BY feed_family, polls DESC;`,
+GROUP BY feed, result
+ORDER BY feed, polls DESC;`,
 	},
 ];
 
@@ -195,9 +195,21 @@ export function buildOpenDataTableUrls(
 	return byTable;
 }
 
-export function buildCreateViewStatements(tableUrls: Record<string, readonly string[]>): string[] {
+export function referencedExplorerTables(
+	sql: string,
+	tableUrls: Record<string, readonly string[]>,
+): SqlExplorerTable[] {
+	const available = SQL_EXPLORER_TABLES.filter((table) => (tableUrls[table]?.length ?? 0) > 0);
+	const matched = available.filter((table) => new RegExp(`\\b${table}\\b`, 'i').test(sql));
+	return matched.length ? matched : available;
+}
+
+export function buildCreateViewStatements(
+	tableUrls: Record<string, readonly string[]>,
+	onlyTables: readonly SqlExplorerTable[] = SQL_EXPLORER_TABLES,
+): string[] {
 	const statements: string[] = [];
-	for (const table of SQL_EXPLORER_TABLES) {
+	for (const table of onlyTables) {
 		const urls = tableUrls[table];
 		if (!urls?.length) continue;
 		const list = urls.map((url) => `'${url.replaceAll("'", "''")}'`).join(', ');

@@ -10,6 +10,7 @@ import {
 	formatSqlCell,
 	liveArrivalsSnippet,
 	recordApiSnippet,
+	referencedExplorerTables,
 	serializeResultsCsv,
 } from './openDataSnippets.ts';
 
@@ -82,6 +83,14 @@ describe('openDataSnippets', () => {
 
 	it('provides 4 starter queries and bilingual copy with clean CSV serialization', () => {
 		expect(BROWSER_STARTER_QUERIES).toHaveLength(4);
+		const feedPollsStarter = BROWSER_STARTER_QUERIES.find((item) => item.id === 'feed-polls');
+		expect(feedPollsStarter?.sql).toContain('SELECT\n  feed,\n  result,');
+		expect(
+			referencedExplorerTables('SELECT * FROM stop_events LIMIT 5', {
+				stop_events: ['https://data.yesid.dev/a.parquet'],
+				trip_days: ['https://data.yesid.dev/b.parquet'],
+			}),
+		).toEqual(['stop_events']);
 		expect(explorerCopy('fr').availableViews).toContain('\u00a0:');
 		expect(formatSqlCell(42n)).toBe('42');
 		expect(formatSqlCell(null)).toBe('');
