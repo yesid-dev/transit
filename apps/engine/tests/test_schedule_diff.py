@@ -1,8 +1,10 @@
 import asyncio
 import json
 from datetime import date
+from hashlib import sha256
 from pathlib import Path
 
+import duckdb
 from test_engine import FRIDAY, THURSDAY, Trip, _build_store, http
 
 from transit_engine.schedule_diff import schedule_diff, schedule_diff_csv
@@ -16,6 +18,7 @@ def _trip(
     minute: int,
     *,
     duration_minutes: int = 30,
+    stops: tuple[str, ...] = (),
 ) -> Trip:
     return Trip(
         trip_id,
@@ -24,9 +27,10 @@ def _trip(
         "ran",
         None,
         True,
-        (0,),
+        (0,) if not stops else tuple(0 for _ in stops),
         minute,
         duration_minutes=duration_minutes,
+        stop_ids=stops,
     )
 
 
@@ -34,6 +38,26 @@ def _set_schedule_sha(root: Path, day: date, sha: str, *, version: int = 12) -> 
     manifest_path = root / "stm" / day.isoformat() / f"v{version}" / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["schedule_sha256"] = sha
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def _set_first_stops(root: Path, day: date, mapping: dict[str, str], *, version: int = 12) -> None:
+    day_dir = root / "stm" / day.isoformat() / f"v{version}"
+    path = day_dir / "scheduled_stop_times.parquet"
+    conn = duckdb.connect()
+    conn.execute("CREATE TABLE sched AS SELECT * FROM read_parquet(?)", [str(path)])
+    for trip_id, stop_id in mapping.items():
+        conn.execute(
+            "UPDATE sched SET stop_id = ? WHERE trip_id = ? AND stop_sequence = 1",
+            [stop_id, trip_id],
+        )
+    conn.execute("COPY sched TO ? (FORMAT PARQUET)", [str(path)])
+    conn.close()
+    payload = path.read_bytes()
+    manifest_path = day_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["files"]["scheduled_stop_times.parquet"]["sha256"] = sha256(payload).hexdigest()
+    manifest["files"]["scheduled_stop_times.parquet"]["byte_size"] = len(payload)
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
 
@@ -168,7 +192,63 @@ def test_schedule_diff_http_json_csv_and_validation(tmp_path: Path) -> None:
         http(engine, "/schedule-diff", f"city=stm&before={THURSDAY}&after={FRIDAY}&direction=0")
     )
     assert bad_status == 400
+    reversed_status, _, _ = asyncio.run(
+        http(engine, "/schedule-diff", f"city=stm&before={FRIDAY}&after={THURSDAY}")
+    )
+    assert reversed_status == 400
+    same_status, _, _ = asyncio.run(
+        http(engine, "/schedule-diff", f"city=stm&before={THURSDAY}&after={THURSDAY}")
+    )
+    assert same_status == 400
     missing_csv = schedule_diff_csv(
-        schedule_diff(store, "stm", THURSDAY, date(2026, 1, 1)), "en"
+        schedule_diff(store, "stm", THURSDAY, date(2026, 12, 1)), "en"
     )
     assert "Not measured" in missing_csv
+
+
+def test_schedule_diff_isolates_origin_stops_handles_past_midnight_and_incomplete_day(
+    tmp_path: Path,
+) -> None:
+    # Base hour in _build_store is 07:00, so +1090 min = 25:10:00 (after midnight).
+    before_trips = (
+        _trip("M-1", "10", 0, 0),
+        _trip("S-1", "10", 0, 10),
+        _trip("M-2", "10", 0, 30),
+        _trip("LATE-1", "10", 0, 1090),
+    )
+    after_trips = (
+        _trip("M-1", "10", 0, 0),
+        _trip("M-2", "10", 0, 30),
+        _trip("LATE-1", "10", 0, 1090),
+    )
+    store = _build_store(tmp_path, 12, {THURSDAY: before_trips, FRIDAY: after_trips})
+    _set_first_stops(
+        tmp_path,
+        THURSDAY,
+        {"M-1": "MAIN_A", "S-1": "SHORT_B", "M-2": "MAIN_A", "LATE-1": "MAIN_A"},
+    )
+    _set_first_stops(
+        tmp_path,
+        FRIDAY,
+        {"M-1": "MAIN_A", "M-2": "MAIN_A", "LATE-1": "MAIN_A"},
+    )
+    answer = schedule_diff(store, "stm", THURSDAY, FRIDAY, line="10", direction=0)
+    assert answer["state"] == "measured"
+    by_slot = {(row["first_stop_id"], row["departure"]): row for row in answer["departures"]}
+    # Short-turn at 07:10 from SHORT_B must not affect MAIN_A's 07:30 gap (still 1800s both days).
+    assert by_slot[("MAIN_A", "07:30:00")]["before_gap_seconds"] == 1800
+    assert by_slot[("MAIN_A", "07:30:00")]["after_gap_seconds"] == 1800
+    assert by_slot[("SHORT_B", "07:10:00")]["status"] == "removed"
+    assert by_slot[("SHORT_B", "07:10:00")]["before_gap_seconds"] is None
+    assert ("MAIN_A", "25:10:00") in by_slot
+
+    # Corrupt FRIDAY's scheduled_stop_times.parquet size -> incomplete / size_mismatch.
+    friday_table = (
+        tmp_path / "stm" / FRIDAY.isoformat() / "v12" / "scheduled_stop_times.parquet"
+    )
+    friday_table.write_bytes(b"corrupt")
+    incomplete = schedule_diff(store, "stm", THURSDAY, FRIDAY)
+    assert incomplete["state"] == "not_measured"
+    assert incomplete["after_day"]["status"] == "incomplete"
+    assert incomplete["after_day"]["reason"] == "size_mismatch"
+    assert incomplete["evidence"]["days_pending"] == 1

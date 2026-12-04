@@ -88,7 +88,7 @@ export function classifyFrameRoute(pathname: string) {
 	const multiDayCutPath =
 		isRankingPath(path) || line || stop || ['/', '/network', '/lines', '/stops'].includes(path);
 	const usesFrameRecord =
-		recordOnly ||
+		(recordOnly && path !== '/schedule-changes') ||
 		line ||
 		stop ||
 		departure ||

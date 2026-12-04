@@ -74,7 +74,7 @@ const measuredNetworkDiff: ScheduleDiff = {
 	periods: [
 		{
 			period: 'am_peak',
-			period_text: { en: 'Morning peak (6–9am)', fr: 'Pointe du matin (6 h–9 h)' },
+			period_text: { en: 'Morning peak (6 to 9am)', fr: 'Pointe du matin (6 h à 9 h)' },
 			start_hour: 6,
 			end_hour: 9,
 			before_trips: 320,
@@ -137,7 +137,7 @@ describe('ScheduleChangesScreen', () => {
 		expect(csvLink.getAttribute('href')).toContain('before=2026-10-29');
 	});
 
-	it('renders line departure headway shifts when filtered by line', () => {
+	it('renders line departure headway shifts with Not scheduled for removed departures and headsigns', () => {
 		const lineDiff: ScheduleDiff = {
 			...measuredNetworkDiff,
 			cuts: { line: '88', direction: 0 },
@@ -145,14 +145,15 @@ describe('ScheduleChangesScreen', () => {
 			departures: [
 				{
 					direction_id: 0,
+					first_stop_id: 'STOP_A',
 					departure_seconds: 28800,
-					departure: '08:00',
+					departure: '08:00:00',
 					status: 'removed',
 					before_count: 1,
 					after_count: 0,
 					delta: -1,
 					before_gap_seconds: 600,
-					after_gap_seconds: 1200,
+					after_gap_seconds: null,
 				},
 			],
 		};
@@ -167,16 +168,18 @@ describe('ScheduleChangesScreen', () => {
 				direction: '0',
 				diff: { kind: 'answer', answer: lineDiff },
 				routes: [{ id: '88', short_name: '88', long_name: 'Baseline' }],
+				routeDirections: { '88': [{ dir: 0, headsign: 'Hurdman' }] },
 				locale: 'en',
 			},
 		});
 
 		expect(view.getByText('Departures on line 88 · Baseline')).toBeTruthy();
 		expect(view.getByText('10 min')).toBeTruthy();
-		expect(view.getByText('20 min')).toBeTruthy();
+		expect(view.getByText('Not scheduled')).toBeTruthy();
+		expect(view.getAllByText(/Hurdman/).length).toBeGreaterThan(0);
 	});
 
-	it('renders unmeasured state honestly in French when one day is missing', () => {
+	it('renders unmeasured state honestly in French with translated receipt status', () => {
 		const missingDiff: ScheduleDiff = {
 			...measuredNetworkDiff,
 			state: 'not_measured',
@@ -188,7 +191,7 @@ describe('ScheduleChangesScreen', () => {
 				cleaning_version: '12',
 				schedule_sha256: null,
 				status: 'missing',
-				reason: 'day_not_available',
+				reason: 'no_manifest',
 			},
 			summary: null,
 			periods: [],
@@ -220,6 +223,6 @@ describe('ScheduleChangesScreen', () => {
 			view.getByText('Comparez les horaires publiés d’OC Transpo entre deux dates de service.'),
 		).toBeTruthy();
 		expect(view.getByText('Comparaison indisponible')).toBeTruthy();
-		expect(view.getByText(/non mesuré \(day_not_available\)/i)).toBeTruthy();
+		expect(view.getByText(/pas encore construit/i)).toBeTruthy();
 	});
 });

@@ -33,6 +33,7 @@ _LINE_CSV_COLUMNS = {
 
 _DEPARTURE_CSV_COLUMNS = {
     "direction_id": Text("Direction", "Direction"),
+    "first_stop_id": Text("Origin stop", "Arrêt d’origine"),
     "departure": Text("Scheduled departure", "Départ prévu"),
     "status": Text("Status", "État"),
     "before_count": Text("Before trips", "Trajets avant"),
@@ -54,8 +55,8 @@ _UNMEASURED_CSV_COLUMNS = {
 _STATUS_LABELS: dict[str, Text] = {
     "added": Text("Added", "Ajouté"),
     "removed": Text("Removed", "Supprimé"),
-    "increased": Text("Increased", "En hausse"),
-    "decreased": Text("Decreased", "En baisse"),
+    "increased": Text("More trips", "En hausse"),
+    "decreased": Text("Fewer trips", "En baisse"),
     "unchanged": Text("Unchanged", "Inchangé"),
 }
 
@@ -113,8 +114,8 @@ def _read_day_trips(
     *,
     line: str | None = None,
     direction: int | None = None,
-) -> list[tuple[str, int | None, int | None, int | None, int | None]]:
-    """Return (route_id, direction_id, first_sec, duration_sec, local_hour) per scheduled trip."""
+) -> list[tuple[str, int | None, str | None, int | None, int | None, int | None]]:
+    """Return (route_id, direction_id, first_stop_id, first_sec, duration_sec, local_hour)."""
     check_query()
     filters = ["provider = ?", "cleaning_version = ?", "service_date = ?", "route_id IS NOT NULL"]
     params: list[object] = [path, city, version, day]
@@ -131,6 +132,7 @@ def _read_day_trips(
                 trip_id,
                 route_id,
                 direction_id,
+                arg_min(stop_id, stop_sequence) AS first_stop_id,
                 min(coalesce(scheduled_departure_utc, scheduled_arrival_utc)) AS first_stop_utc,
                 arg_min(
                     coalesce(scheduled_departure_seconds, scheduled_arrival_seconds),
@@ -147,6 +149,7 @@ def _read_day_trips(
         SELECT
             route_id,
             direction_id,
+            first_stop_id,
             first_sec,
             CASE WHEN first_sec IS NOT NULL AND last_sec IS NOT NULL AND last_sec >= first_sec
                 THEN last_sec - first_sec END AS duration_sec,
@@ -163,11 +166,12 @@ def _read_day_trips(
         (
             str(route_id),
             int(direction_id) if direction_id is not None else None,
+            str(first_stop_id) if first_stop_id is not None else None,
             int(first_sec) if first_sec is not None else None,
             int(duration_sec) if duration_sec is not None else None,
             int(local_hour) if local_hour is not None else None,
         )
-        for route_id, direction_id, first_sec, duration_sec, local_hour in rows
+        for route_id, direction_id, first_stop_id, first_sec, duration_sec, local_hour in rows
     ]
 
 
@@ -181,17 +185,17 @@ def _period_for_hour(hour: int | None) -> str | None:
 
 
 def _summarize_day(
-    trips: list[tuple[str, int | None, int | None, int | None, int | None]],
+    trips: list[tuple[str, int | None, str | None, int | None, int | None, int | None]],
 ) -> dict[str, Any]:
     by_period: Counter[str] = Counter()
     by_line_trips: Counter[str] = Counter()
     by_line_seconds: Counter[str] = Counter()
     by_line_timed: Counter[str] = Counter()
-    departures: Counter[tuple[int | None, int]] = Counter()
+    departures: Counter[tuple[int | None, str | None, int]] = Counter()
     total_seconds = 0
     timed_trips = 0
 
-    for route_id, direction_id, first_sec, duration_sec, local_hour in trips:
+    for route_id, direction_id, first_stop_id, first_sec, duration_sec, local_hour in trips:
         by_line_trips[route_id] += 1
         if duration_sec is not None:
             total_seconds += duration_sec
@@ -201,11 +205,11 @@ def _summarize_day(
         if (period_id := _period_for_hour(local_hour)) is not None:
             by_period[period_id] += 1
         if first_sec is not None:
-            departures[(direction_id, first_sec)] += 1
+            departures[(direction_id, first_stop_id, first_sec)] += 1
 
     return {
         "trips": len(trips),
-        "hours": (total_seconds / 3600) if timed_trips or not trips else None,
+        "hours": (total_seconds / 3600) if timed_trips == len(trips) else None,
         "timed_trips": timed_trips,
         "lines": set(by_line_trips),
         "by_period": by_period,
@@ -228,27 +232,30 @@ def _status(before: int, after: int) -> str:
     return "unchanged"
 
 
-def _gaps_by_direction(
-    departures: Counter[tuple[int | None, int]],
-) -> dict[tuple[int | None, int], int | None]:
-    by_dir: dict[int | None, list[int]] = defaultdict(list)
-    for (direction_id, seconds), count in departures.items():
+def _gaps_by_origin(
+    departures: Counter[tuple[int | None, str | None, int]],
+) -> dict[tuple[int | None, str | None, int], int | None]:
+    by_origin: dict[tuple[int | None, str | None], list[int]] = defaultdict(list)
+    for (direction_id, first_stop_id, seconds), count in departures.items():
         if count > 0:
-            by_dir[direction_id].append(seconds)
-    gaps: dict[tuple[int | None, int], int | None] = {}
-    for direction_id, times in by_dir.items():
+            by_origin[(direction_id, first_stop_id)].append(seconds)
+    gaps: dict[tuple[int | None, str | None, int], int | None] = {}
+    for (direction_id, first_stop_id), times in by_origin.items():
         ordered = sorted(times)
         previous: int | None = None
         for seconds in ordered:
-            gaps[(direction_id, seconds)] = None if previous is None else seconds - previous
+            gaps[(direction_id, first_stop_id, seconds)] = (
+                None if previous is None else seconds - previous
+            )
             previous = seconds
     return gaps
 
 
 def _line_hours(summary: dict[str, Any], route_id: str) -> float | None:
-    if summary["by_line_trips"][route_id] == 0:
+    trips = summary["by_line_trips"][route_id]
+    if trips == 0:
         return 0.0
-    if summary["by_line_timed"][route_id] == 0:
+    if summary["by_line_timed"][route_id] < trips:
         return None
     return float(summary["by_line_seconds"][route_id]) / 3600
 
@@ -266,6 +273,8 @@ def schedule_diff(
     started = perf_counter()
     if not CITY.fullmatch(city):
         raise ValueError("invalid city")
+    if before >= after:
+        raise ValueError("before must be earlier than after")
     if direction is not None and direction not in (0, 1):
         raise ValueError("direction must be 0 or 1")
     if direction is not None and line is None:
@@ -384,24 +393,30 @@ def schedule_diff(
             })
         lines_diff.sort(key=lambda row: (-abs(row["trips_delta"]), row["route_id"]))
     else:
-        before_gaps = _gaps_by_direction(before_sum["departures"])
-        after_gaps = _gaps_by_direction(after_sum["departures"])
+        before_gaps = _gaps_by_origin(before_sum["departures"])
+        after_gaps = _gaps_by_origin(after_sum["departures"])
         all_slots = sorted(
             set(before_sum["departures"]) | set(after_sum["departures"]),
-            key=lambda key: (key[0] is None, key[0] if key[0] is not None else -1, key[1]),
+            key=lambda key: (
+                key[0] is None,
+                key[0] if key[0] is not None else -1,
+                key[2],
+                key[1] or "",
+            ),
         )
-        for direction_id, seconds in all_slots:
-            b_count = before_sum["departures"][(direction_id, seconds)]
-            a_count = after_sum["departures"][(direction_id, seconds)]
+        for direction_id, first_stop_id, seconds in all_slots:
+            b_count = before_sum["departures"][(direction_id, first_stop_id, seconds)]
+            a_count = after_sum["departures"][(direction_id, first_stop_id, seconds)]
             departures_diff.append({
                 "direction_id": direction_id,
+                "first_stop_id": first_stop_id,
                 "departure": format_gtfs_time(seconds),
                 "departure_seconds": seconds,
                 "before_count": b_count,
                 "after_count": a_count,
                 "delta": a_count - b_count,
-                "before_gap_seconds": before_gaps.get((direction_id, seconds)),
-                "after_gap_seconds": after_gaps.get((direction_id, seconds)),
+                "before_gap_seconds": before_gaps.get((direction_id, first_stop_id, seconds)),
+                "after_gap_seconds": after_gaps.get((direction_id, first_stop_id, seconds)),
                 "status": _status(b_count, a_count),
             })
 

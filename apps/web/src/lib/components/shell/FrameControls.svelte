@@ -436,7 +436,7 @@
 				{@render viewContent()}
 			</ControlsRail>
 		{/if}
-		{#if frame.mode !== 'live'}
+		{#if frame.mode !== 'live' && (frame.usesFrameRecord || frame.map)}
 			<ControlsRail label={copy.period} style={railCardStyle}>
 				{@render periodContent()}
 			</ControlsRail>

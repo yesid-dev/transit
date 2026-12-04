@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { SegmentedChoice } from '@yesid/ui/brand';
@@ -14,13 +15,7 @@
 	import type { EngineResult, ScheduleDiff } from '#lib/server/engine.ts';
 	import { foldSearchText } from '#lib/search/normalize.ts';
 	import { recordStart } from '#lib/site/frameState.ts';
-	import {
-		agencyName,
-		countedUnit,
-		frenchAgency,
-		scheduledClock,
-		tripsAnHour,
-	} from '#lib/site/presenter.ts';
+	import { agencyName, countedUnit, frenchAgency, scheduledClock } from '#lib/site/presenter.ts';
 	import { providerDisplayNames } from '#lib/site/providerDisplay.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import RecordCard from '#lib/features/record/RecordCard.svelte';
@@ -35,6 +30,7 @@
 		formatCountSummary,
 		formatDayReceiptStatus,
 		formatEditionNotice,
+		formatFrequencyPerHour,
 		formatGapMinutes,
 		formatHours,
 		formatSignedHours,
@@ -51,6 +47,14 @@
 		short_name?: string | null;
 		long_name?: string | null;
 	}
+	interface StopChoice {
+		id: string;
+		name: string;
+	}
+	interface RouteDirectionChoice {
+		dir: number;
+		headsign?: string | null;
+	}
 
 	let {
 		city,
@@ -61,6 +65,8 @@
 		direction,
 		diff,
 		routes,
+		stops = [],
+		routeDirections = {},
 		locale,
 	}: {
 		city: string;
@@ -71,6 +77,8 @@
 		direction: '0' | '1' | null;
 		diff: Promise<EngineResult<ScheduleDiff>> | EngineResult<ScheduleDiff> | null;
 		routes: readonly RouteChoice[];
+		stops?: readonly StopChoice[];
+		routeDirections?: Readonly<Record<string, readonly RouteDirectionChoice[]>>;
 		locale: Locale;
 	} = $props();
 
@@ -81,16 +89,18 @@
 	const minDate = $derived(recordStart(provider) ?? undefined);
 	const maxDate = $derived(provider?.record_through ?? undefined);
 
-	let beforeInput = $state('');
-	let afterInput = $state('');
-	let selectedLine = $state<string | null>(null);
-	let selectedDirection = $state<'all' | '0' | '1'>('all');
+	let beforeInput = $state(untrack(() => before) ?? '');
+	let afterInput = $state(untrack(() => after) ?? '');
+	let selectedLine = $state<string | null>(untrack(() => line));
+	let selectedDirection = $state<'all' | '0' | '1'>(untrack(() => direction) ?? 'all');
+	let orderError = $state(false);
 
 	$effect(() => {
 		beforeInput = before ?? '';
 		afterInput = after ?? '';
 		selectedLine = line;
 		selectedDirection = direction ?? 'all';
+		orderError = Boolean(before && after && before >= after);
 	});
 
 	const routeOptions = $derived<ComboboxOption[]>(
@@ -116,10 +126,22 @@
 		),
 	);
 
+	const stopLabels = $derived(
+		new Map(stops.map((stop) => [stop.id, display.readName(stop.name, locale)])),
+	);
+
+	function directionLabel(routeId: string | null, dir: 0 | 1): string {
+		if (routeId) {
+			const match = routeDirections[routeId]?.find((item) => item.dir === dir && item.headsign);
+			if (match?.headsign) return display.toward(match.headsign, locale, false);
+		}
+		return t(`Direction ${dir}`, `Direction ${dir}`);
+	}
+
 	const directionOptions = $derived([
-		{ key: 'all' as const, label: t('Both directions', 'Deux directions') },
-		{ key: '0' as const, label: t('Direction 0', 'Direction 0') },
-		{ key: '1' as const, label: t('Direction 1', 'Direction 1') },
+		{ key: 'all' as const, label: t('Both directions', 'Les deux directions') },
+		{ key: '0' as const, label: directionLabel(selectedLine, 0) },
+		{ key: '1' as const, label: directionLabel(selectedLine, 1) },
 	]);
 
 	function buildUrl(next: {
@@ -141,6 +163,11 @@
 	function applySelection(event?: SubmitEvent) {
 		event?.preventDefault();
 		if (!isIsoDate(beforeInput) || !isIsoDate(afterInput)) return;
+		if (beforeInput >= afterInput) {
+			orderError = true;
+			return;
+		}
+		orderError = false;
 		void goto(
 			buildUrl({
 				before: beforeInput,
@@ -155,13 +182,18 @@
 		const anchor = isIsoDate(afterInput) ? afterInput : (maxDate ?? '');
 		if (!isIsoDate(anchor)) return;
 		const shifted = shiftIsoDate(anchor, -daysBack);
-		beforeInput = minDate && shifted < minDate ? minDate : shifted;
+		const nextBefore = minDate && shifted < minDate ? minDate : shifted;
+		if (nextBefore >= anchor) {
+			orderError = true;
+			return;
+		}
+		beforeInput = nextBefore;
 		afterInput = anchor;
 		applySelection();
 	}
 
 	const csvHref = $derived.by(() => {
-		if (!before || !after) return null;
+		if (!before || !after || before >= after) return null;
 		const target = new URL(
 			localizeHref('/schedule-changes/record.csv', locale, city),
 			page.url.origin,
@@ -346,11 +378,30 @@
 							</a>
 						{/if}
 					</div>
+					{#if orderError}
+						<p role="alert" class="text-small text-muted-foreground">
+							{t(
+								'Choose a before date earlier than the after date.',
+								'Choisissez une date avant antérieure à la date après.',
+							)}
+						</p>
+					{/if}
 				</form>
 			</RecordCard>
 		</RecordGroup>
 
-		{#if !before || !after || !diff}
+		{#if before && after && before >= after}
+			<RecordGroup>
+				<RecordCard title={t('Comparison unavailable', 'Comparaison indisponible')}>
+					<p class="text-muted-foreground">
+						{t(
+							'Choose a before date earlier than the after date to compare published timetables.',
+							'Choisissez une date avant antérieure à la date après pour comparer les horaires publiés.',
+						)}
+					</p>
+				</RecordCard>
+			</RecordGroup>
+		{:else if !before || !after || !diff}
 			<RecordGroup>
 				<RecordCard title={t('Comparison', 'Comparaison')}>
 					<p class="text-muted-foreground">
@@ -410,7 +461,7 @@
 						before: tally(period.before_trips, locale),
 						after: tally(period.after_trips, locale),
 						delta: formatSignedInt(period.trips_delta, locale),
-						frequency: `${tripsAnHour(period.before_frequency, locale)} -> ${tripsAnHour(period.after_frequency, locale)}`,
+						frequency: `${formatFrequencyPerHour(period.before_frequency, locale)} -> ${formatFrequencyPerHour(period.after_frequency, locale)}`,
 					}))}
 					{@const lineRows = answer.lines.map((row) => ({
 						id: row.route_id,
@@ -427,14 +478,34 @@
 						delta: formatSignedInt(row.trips_delta, locale),
 						hours: formatSignedHours(row.hours_delta, locale),
 					}))}
-					{@const departureRows = answer.departures.map((row) => ({
-						id: `${row.direction_id ?? 'none'}-${row.departure_seconds}`,
-						label: `${scheduledClock(row.departure, locale)}${row.direction_id == null ? '' : ` · ${t(`Dir. ${row.direction_id}`, `Dir. ${row.direction_id}`)}`}`,
-						status: scheduleDiffStatusLabel(row.status, locale),
-						delta: formatSignedInt(row.delta, locale),
-						beforeGap: formatGapMinutes(row.before_gap_seconds, locale),
-						afterGap: formatGapMinutes(row.after_gap_seconds, locale),
-					}))}
+					{@const originStopsPerDir = new Set(
+						answer.departures.map(
+							(row) => `${row.direction_id ?? 'none'}:${row.first_stop_id ?? ''}`,
+						),
+					)}
+					{@const showOriginStop =
+						originStopsPerDir.size >
+						new Set(answer.departures.map((row) => row.direction_id ?? 'none')).size}
+					{@const departureRows = answer.departures.map((row) => {
+						const dirText =
+							row.direction_id === 0 || row.direction_id === 1
+								? directionLabel(answer.cuts.line ?? null, row.direction_id)
+								: null;
+						const originText =
+							showOriginStop && row.first_stop_id
+								? (stopLabels.get(row.first_stop_id) ?? row.first_stop_id)
+								: null;
+						return {
+							id: `${row.direction_id ?? 'none'}-${row.first_stop_id ?? 'none'}-${row.departure_seconds}`,
+							label: [scheduledClock(row.departure, locale), dirText, originText]
+								.filter(Boolean)
+								.join(' · '),
+							status: scheduleDiffStatusLabel(row.status, locale),
+							delta: formatSignedInt(row.delta, locale),
+							beforeGap: formatGapMinutes(row.before_gap_seconds, row.before_count, locale),
+							afterGap: formatGapMinutes(row.after_gap_seconds, row.after_count, locale),
+						};
+					})}
 
 					<RecordGroup>
 						<DashboardGrid gutter={false} minTile="22rem">

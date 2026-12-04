@@ -6,6 +6,8 @@
 	let { data }: { data: PageData } = $props();
 	const locale = getLocale();
 	const routes = $derived(data.schedule?.routes ?? []);
+	const stops = $derived(data.schedule?.stops ?? []);
+	const routeDirections = $derived(data.schedule?.route_directions ?? {});
 </script>
 
 <ScheduleChangesScreen
@@ -17,5 +19,7 @@
 	direction={data.direction}
 	diff={data.diff}
 	{routes}
+	{stops}
+	{routeDirections}
 	{locale}
 />

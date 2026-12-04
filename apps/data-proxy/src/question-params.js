@@ -115,8 +115,13 @@ export function parseQuestion(url) {
     }
   }
   if (route === "schedule-diff") {
-    if (!Number.isFinite(serviceDate(before)) || !Number.isFinite(serviceDate(after))) {
+    const beforeMs = serviceDate(before);
+    const afterMs = serviceDate(after);
+    if (!Number.isFinite(beforeMs) || !Number.isFinite(afterMs)) {
       throw new Error("provide valid YYYY-MM-DD before and after dates");
+    }
+    if (beforeMs >= afterMs) {
+      throw new Error("before must be earlier than after");
     }
     if (params.has("direction") && !params.has("line")) {
       throw new Error("direction requires line");

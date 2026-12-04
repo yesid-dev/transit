@@ -489,6 +489,7 @@ export const scheduleDiff = z.object({
 	departures: z.array(
 		z.object({
 			direction_id: z.number().int().nullable(),
+			first_stop_id: z.string().nullable(),
 			departure: z.string(),
 			departure_seconds: z.number().int(),
 			before_count: count,

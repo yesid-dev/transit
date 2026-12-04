@@ -19,8 +19,8 @@ export function shiftIsoDate(day: string, days: number): string {
 }
 
 /**
- * Default comparison pair: latest closed service day against the same weekday 28 days earlier
- * (falling back to 7 days earlier or the earliest available record date when history is shorter).
+ * Default comparison pair: latest closed service day against the same weekday 28 or 7 days earlier,
+ * falling back to 1 day earlier when history is shorter, or null if fewer than two dates exist.
  */
 export function defaultScheduleDiffDates(
 	provider: Pick<PublicCity, 'record_from' | 'record_through'> | null | undefined,
@@ -28,11 +28,12 @@ export function defaultScheduleDiffDates(
 	const after = provider?.record_through;
 	if (!isIsoDate(after)) return null;
 	const floor = recordStart(provider);
+	if (floor && floor >= after) return null;
 	for (const offset of [28, 7, 1]) {
 		const candidate = shiftIsoDate(after, -offset);
 		if (!floor || candidate >= floor) return { before: candidate, after };
 	}
-	return { before: floor && floor < after ? floor : after, after };
+	return floor && floor < after ? { before: floor, after } : null;
 }
 
 export function parseScheduleDiffQuery(
@@ -107,7 +108,15 @@ export function formatHours(value: number | null, locale: Locale): string {
 	return choose(locale, `${formatted} h`, `${formatted}\u00a0h`);
 }
 
-export function formatGapMinutes(seconds: number | null, locale: Locale): string {
+export function formatFrequencyPerHour(value: number, locale: Locale): string {
+	const formatted = intl
+		.number(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+		.format(value);
+	return choose(locale, `${formatted}/h`, `${formatted}/h`);
+}
+
+export function formatGapMinutes(seconds: number | null, count: number, locale: Locale): string {
+	if (count <= 0) return choose(locale, 'Not scheduled', 'Non prévu');
 	if (seconds === null) return choose(locale, 'First departure', 'Premier départ');
 	const minutes = Math.round((seconds / 60) * 10) / 10;
 	const formatted = intl.number(locale, { maximumFractionDigits: 1 }).format(minutes);
@@ -126,8 +135,8 @@ export function formatEditionNotice(answer: ScheduleDiff, locale: Locale): strin
 				)
 			: choose(
 					locale,
-					'Both dates use the same GTFS timetable edition; differences reflect weekday vs. weekend service.',
-					'Les deux dates utilisent la même édition d’horaire GTFS; les écarts reflètent un type de jour différent.',
+					'Both dates use the same GTFS timetable edition; differences reflect different day types.',
+					'Les deux dates utilisent la même édition d’horaire GTFS\u202f; les écarts reflètent des types de jour différents.',
 				);
 	}
 	return sameDayType
@@ -143,38 +152,51 @@ export function formatEditionNotice(answer: ScheduleDiff, locale: Locale): strin
 			);
 }
 
+const DAY_REASON_COPY: Record<string, [string, string]> = {
+	no_manifest: ['not built yet', 'pas encore construit'],
+	invalid_manifest: ['receipt unreadable', 'reçu illisible'],
+	file_missing: ['schedule file missing', 'fichier d’horaire manquant'],
+	size_mismatch: ['schedule file incomplete', 'fichier d’horaire incomplet'],
+	no_raw_captures: ['no raw capture archive', 'aucune archive de capture'],
+	no_schedule_edition: ['no GTFS timetable archived', 'aucun horaire GTFS archivé'],
+	schedule_archive_unreadable: ['GTFS timetable unreadable', 'horaire GTFS illisible'],
+};
+
 export function formatDayReceiptStatus(day: ScheduleDiff['before_day'], locale: Locale): string {
+	const dayType = scheduleDiffDayType(day.day_type, locale);
 	if (day.status === 'present') {
 		return choose(
 			locale,
-			`${day.service_date} (${scheduleDiffDayType(day.day_type, locale)}): timetable present`,
-			`${day.service_date} (${scheduleDiffDayType(day.day_type, locale)})\u00a0: horaire présent`,
+			`${day.service_date} (${dayType}): timetable present`,
+			`${day.service_date} (${dayType})\u00a0: horaire présent`,
 		);
 	}
+	const reasonPair = day.reason ? DAY_REASON_COPY[day.reason] : undefined;
+	const detail = reasonPair
+		? choose(locale, ...reasonPair)
+		: day.status === 'missing'
+			? choose(locale, 'not built yet', 'pas encore construit')
+			: day.status === 'incomplete'
+				? choose(locale, 'incomplete build', 'construction incomplète')
+				: choose(locale, 'not measured', 'non mesuré');
 	return choose(
 		locale,
-		`${day.service_date}: not measured (${day.reason ?? day.status})`,
-		`${day.service_date}\u00a0: non mesuré (${day.reason ?? day.status})`,
+		`${day.service_date} (${dayType}): ${detail}`,
+		`${day.service_date} (${dayType})\u00a0: ${detail}`,
 	);
 }
 
 export function formatTripsDeltaPct(pct: number | null, locale: Locale): string | null {
 	if (pct === null) return null;
-	const formatted = intl
+	return intl
 		.number(locale, {
 			style: 'percent',
-			minimumFractionDigits: 1,
 			maximumFractionDigits: 1,
 			signDisplay: 'exceptZero',
 		})
 		.format(pct);
-	return formatted;
 }
 
 export function formatCountSummary(before: number, after: number, locale: Locale): string {
-	return choose(
-		locale,
-		`${tally(before, locale)} -> ${tally(after, locale)}`,
-		`${tally(before, locale)} -> ${tally(after, locale)}`,
-	);
+	return `${tally(before, locale)} -> ${tally(after, locale)}`;
 }

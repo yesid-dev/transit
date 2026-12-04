@@ -1,7 +1,7 @@
 import { isIsoDate } from '#lib/features/scheduleDiff/scheduleDiff.ts';
 import { getCityCatalog, getScheduleDiffCsv } from '#lib/server/engine.ts';
 import { validCityId } from '#lib/server/entityIdentity.ts';
-import { csvFilename, invalidRecordCsv } from '#lib/server/recordCsv.ts';
+import { csvFilename, downloadError, invalidRecordCsv } from '#lib/server/recordCsv.ts';
 import { spreadsheetCsv } from '#lib/server/spreadsheetCsv.ts';
 import { citationSource, citationSourceText } from '#lib/site/presenter.ts';
 import type { RequestHandler } from './$types';
@@ -17,11 +17,12 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 		line && (rawDirection === '0' || rawDirection === '1') ? rawDirection : undefined;
 
 	if (!city || !validCityId(city)) return invalidRecordCsv(lang, 'city');
-	if (!isIsoDate(before) || !isIsoDate(after)) return invalidRecordCsv(lang, 'dates');
+	if (!isIsoDate(before) || !isIsoDate(after) || before >= after)
+		return invalidRecordCsv(lang, 'dates');
 
 	const visitorIp = request.headers.get('cf-connecting-ip');
 	const catalog = await getCityCatalog(visitorIp).catch(() => null);
-	if (!catalog) return new Response('Unavailable\n', { status: 503 });
+	if (!catalog) return downloadError(lang, 503);
 	const provider = catalog.providers.find(({ id }) => id === city);
 	if (!provider) return invalidRecordCsv(lang, 'city');
 
@@ -40,11 +41,15 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 		!upstream.headers.get('content-type')?.startsWith('text/csv')
 	) {
 		const status = upstream?.status ?? 503;
+		const retryAfter =
+			status === 429 || status === 503 ? upstream?.headers.get('retry-after') : null;
 		await upstream?.body?.cancel().catch(() => {});
-		return new Response('Unavailable\n', { status: status === 400 ? 400 : 503 });
+		return downloadError(lang, status, retryAfter);
 	}
 
-	const name = line ? `schedule-changes-line-${line}` : 'schedule-changes';
+	const name = line
+		? `schedule-changes-line-${line}${direction ? `-dir-${direction}` : ''}`
+		: 'schedule-changes';
 	const headers = new Headers({
 		'content-type': 'text/csv; charset=utf-8',
 		'content-disposition': `attachment; filename="${csvFilename(provider.id, name, { from: before, to: after }, lang)}"`,
