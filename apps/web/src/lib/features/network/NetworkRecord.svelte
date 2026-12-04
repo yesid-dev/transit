@@ -543,6 +543,7 @@
 						title={copy.delivery}
 						{locale}
 						{stamp}
+						interactive
 						answer={record.delivery}
 						waiting="trip-facts"
 						more={deliveryDaysWaiting}
