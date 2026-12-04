@@ -2226,3 +2226,36 @@ test("routes, validates and caches /v2/{city}/missing-data and supports group=we
   assert.equal((await f.fetch(`${path}&group=hour`)).status, 400);
   assert.equal(f.requests.length, 3);
 });
+
+test("routes, validates and caches /v2/{city}/gps-integrity", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  let calls = 0;
+  const f = fixture(t, (request) => {
+    calls += 1;
+    const url = new URL(request.url);
+    assert.equal(url.pathname, "/gps-integrity");
+    assert.equal(url.searchParams.get("city"), "demo");
+    if (url.searchParams.get("format") === "csv") {
+      return new Response("week_start,flagged_positions\n2019-12-30,3\n", {
+        headers: { "content-type": "text/csv; charset=utf-8", "x-transit-days-pending": "0" },
+      });
+    }
+    return Response.json(
+      { city: "demo", from: url.searchParams.get("from"), to: url.searchParams.get("to"), calls },
+      { headers: { "x-transit-days-pending": "0" } },
+    );
+  });
+
+  const path = "/v2/demo/gps-integrity?from=2020-01-01&to=2020-01-07";
+  assert.equal((await (await f.fetch(path)).json()).calls, 1);
+  assert.equal((await (await f.fetch(path)).json()).calls, 1);
+  assert.equal(f.requests.length, 1);
+
+  const csv = await f.fetch(`${path}&group=week&format=csv&lang=fr`);
+  assert.equal(csv.status, 200);
+  assert.equal(await csv.text(), "week_start,flagged_positions\n2019-12-30,3\n");
+
+  assert.equal((await f.fetch("/v2/demo/gps-integrity?from=2020-01-01")).status, 400);
+  assert.equal((await f.fetch(`${path}&group=hour`)).status, 400);
+  assert.equal(f.requests.length, 2);
+});

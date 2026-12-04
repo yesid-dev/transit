@@ -344,4 +344,69 @@ def diagnostic_methods() -> list[dict[str, Any]]:
                 "les archives historiques ne séparent pas les erreurs HTTP des arrêts de collecte.",
             ),
         ),
+        _entry(
+            entry_id="gps_integrity",
+            unit="share",
+            unit_text=Text("Share", "Part"),
+            method_version="gps-integrity-v1",
+            tables=(VEHICLE_POSITIONS,),
+            evidence_fields=[
+                "start_date",
+                "end_date",
+                "max_plausible_speed_kmh",
+                "min_jump_metres",
+                "days_pending",
+                "method_version",
+            ],
+            csv_columns={
+                "service_date": Text("Service date", "Date de service"),
+                "week_start": Text("Week starting", "Semaine du"),
+                "status": Text("Status", "État"),
+                "total_positions": Text("Total positions", "Positions totales"),
+                "with_coords": Text("Positions with coordinates", "Positions avec coordonnées"),
+                "missing_coords": Text(
+                    "Positions without coordinates", "Positions sans coordonnées"
+                ),
+                "null_island": Text("Null island (0, 0)", "Île nulle (0, 0)"),
+                "out_of_bounds": Text("Outside service area", "Hors zone de service"),
+                "teleport_jumps": Text("Implausible speed jumps", "Sauts de vitesse impossibles"),
+                "flagged_positions": Text("Flagged positions", "Positions signalées"),
+                "flagged_share": Text("Flagged share", "Part signalée"),
+                "affected_vehicles": Text("Affected vehicles", "Véhicules touchés"),
+                "affected_routes": Text("Affected lines", "Lignes touchées"),
+            },
+            definition=Text(
+                "Flags physically impossible vehicle GPS readings published in live feeds: "
+                "near (0, 0) null island, outside the provider’s declared service area, or "
+                "consecutive readings implying a jump of at least 500 m faster than 130 km/h.",
+                "Signale les positions GPS physiquement impossibles publiées dans les flux "
+                "en direct\u00a0: près de (0, 0), hors de la zone de service déclarée, ou "
+                "deux relevés consécutifs impliquant un saut d’au moins 500\u00a0m à plus "
+                "de 130\u00a0km/h.",
+            ),
+            counts=Text(
+                "Every archived vehicle position interval for the selected service dates, "
+                "grouped by anomaly type, day, week, distinct affected vehicles and lines.",
+                "Chaque intervalle de position de véhicule archivé pour les dates choisies, "
+                "regroupé par type d’anomalie, jour, semaine, véhicules et lignes touchés.",
+            ),
+            exclusions=Text(
+                "Positions without coordinates are counted separately rather than as "
+                "impossible GPS fixes. Consecutive readings fewer than 5 s apart or more "
+                "than 5 min apart are excluded from speed-jump checks.",
+                "Les positions sans coordonnées sont comptées à part et non comme des "
+                "coordonnées impossibles. Les relevés séparés de moins de 5\u00a0s ou de "
+                "plus de 5\u00a0min sont exclus du contrôle des sauts de vitesse.",
+            ),
+            limits=Text(
+                "Flags physically impossible coordinates and jumps in the published feed. "
+                "It cannot distinguish hardware faults, multipath reflections, software "
+                "bugs or deliberate coordinate manipulation, and does not validate street "
+                "alignment inside the service area.",
+                "Signale les coordonnées et sauts physiquement impossibles dans le flux "
+                "publié. La mesure ne permet pas de distinguer une panne matérielle, une "
+                "réflexion GPS, un bogue logiciel ou une modification volontaire, et ne "
+                "vérifie pas l’alignement sur la chaussée dans la zone de service.",
+            ),
+        ),
     ]

@@ -96,5 +96,6 @@
 	"schedule_diff": ["Schedule changes", "Changements d’horaire"],
 	"fleet_supply": ["Fleet supply vs. scheduled service", "Flotte en service et service prévu"],
 	"blocks": ["Blocks and vehicle shifts", "Blocs et quarts de véhicule"],
-	"missing_data": ["Missing data and coverage", "Données manquantes et couverture"]
+	"missing_data": ["Missing data and coverage", "Données manquantes et couverture"],
+	"gps_integrity": ["GPS position integrity", "Intégrité des positions GPS"]
 }

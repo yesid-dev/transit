@@ -22,6 +22,7 @@ export const QUESTION_PARAMS = {
   cities: { required: [], optional: [] },
   "data-health": { required: ["from", "to"], optional: [] },
   "missing-data": { required: ["from", "to"], optional: ["group", "format", "lang"] },
+  "gps-integrity": { required: ["from", "to"], optional: ["group", "format", "lang"] },
   blocks: { required: ["date"], optional: ["block", "vehicle", "line", "format", "lang"] },
   "fleet-supply": { required: ["date"], optional: ["step", "format", "lang"] },
   "schedule-diff": { required: ["before", "after"], optional: ["line", "direction", "format", "lang"] },
@@ -71,7 +72,7 @@ export function serviceDate(value) {
 
 export function parseQuestion(url) {
   const catalog = ["/v2/how-we-measure", "/v2/cities"].includes(url.pathname);
-  const match = /^\/v2\/([^/]+)\/(measure|ranking|data-health|missing-data|blocks|fleet-supply|schedule-diff|search-index|schedule-index|schedule-map|corridor-map|live|live-trips)$/.exec(url.pathname);
+  const match = /^\/v2\/([^/]+)\/(measure|ranking|data-health|missing-data|gps-integrity|blocks|fleet-supply|schedule-diff|search-index|schedule-index|schedule-map|corridor-map|live|live-trips)$/.exec(url.pathname);
   if (!catalog && !match) return null;
 
   const [, city, route] = match ?? [null, null, url.pathname.slice("/v2/".length)];
@@ -88,7 +89,10 @@ export function parseQuestion(url) {
     const name = decodeURIComponent(field.slice(0, separator).replaceAll("+", " "));
     const value = decodeURIComponent(field.slice(separator + 1).replaceAll("+", " "));
     if (!required.includes(name) && !optional.includes(name)) throw new Error("unknown parameter");
-    if (params.has(name) || !value || (VALID[name] && !VALID[name](value))) {
+    const isValid = name === "group" && route === "gps-integrity"
+      ? ["day", "week"].includes(value)
+      : !VALID[name] || VALID[name](value);
+    if (params.has(name) || !value || !isValid) {
       throw new Error(`invalid or repeated ${name}`);
     }
     params.set(name, value);
@@ -157,6 +161,9 @@ export function parseQuestion(url) {
   }
   if (route === "missing-data" && params.has("group") && !["day", "week"].includes(params.get("group"))) {
     throw new Error("missing-data group must be day or week");
+  }
+  if (route === "gps-integrity" && params.has("group") && !["day", "week"].includes(params.get("group"))) {
+    throw new Error("gps-integrity group must be day or week");
   }
   if (params.has("departure") && (!params.has("line") || !params.has("direction"))) {
     throw new Error("departure requires line and direction");

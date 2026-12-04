@@ -219,7 +219,7 @@ export function serveQuestion(request, env, ctx, publicCities, { authorize } = {
 }
 
 export const WARM_ROUTE_PREFIX = "/v2/internal/warm/";
-const WARM_ROUTES = new Set(["cities", "how-we-measure", "schedule-index", "measure", "ranking", "data-health", "missing-data"]);
+const WARM_ROUTES = new Set(["cities", "how-we-measure", "schedule-index", "measure", "ranking", "data-health", "missing-data", "gps-integrity"]);
 
 export async function serveWarmQuestion(request, env, ctx, publicCities) {
   if (request.method !== "GET") return message(405, "use GET", { allow: "GET" });
