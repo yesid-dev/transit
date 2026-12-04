@@ -139,7 +139,7 @@ const REASON_COPY: Record<string, [string, string]> = {
 	],
 	blocks_not_published: [
 		'This agency did not publish GTFS block IDs on this service date. Inspect a vehicle shift by vehicle number or line instead.',
-		'Cette agence n’a pas publié d’identifiants de bloc GTFS à cette date de service. Inspectez plutôt un quart par numéro de véhicule ou par ligne.',
+		'Cette société de transport n’a pas publié d’identifiants de bloc GTFS à cette date de service. Inspectez plutôt un quart par numéro de véhicule ou par ligne.',
 	],
 	entity_not_found: [
 		'No scheduled trips matched this block or vehicle on this service date.',
@@ -199,7 +199,7 @@ export function formatBlockTrackingBanner(
 		return choose(
 			locale,
 			'This agency did not publish GTFS block IDs on this service date. Showing vehicle shifts directly.',
-			'Cette agence n’a pas publié d’identifiants de bloc GTFS à cette date de service. Affichage direct des quarts par véhicule.',
+			'Cette société de transport n’a pas publié d’identifiants de bloc GTFS à cette date de service. Affichage direct des quarts par véhicule.',
 		);
 	}
 	return null;

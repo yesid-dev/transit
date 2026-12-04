@@ -45,7 +45,8 @@ _REASON_LABELS: dict[str, Text] = {
     ),
     "blocks_not_published": Text(
         "This agency did not publish GTFS block IDs on this service date",
-        "Cette agence n’a pas publié d’identifiants de bloc GTFS à cette date de service",
+        "Cette société de transport n’a pas publié d’identifiants de bloc GTFS "
+        "à cette date de service",
     ),
     "entity_not_found": Text(
         "No trips matched this block or vehicle on this service date",
