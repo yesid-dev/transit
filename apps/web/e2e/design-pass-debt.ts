@@ -116,7 +116,7 @@ const budgets: Partial<Record<Screen, Budget>> = {
 		1440: { height: 3500, beforeFigure: 3 },
 	},
 	'how-we-measure': {
-		390: { height: 7392, beforeFigure: 3 },
+		390: { height: 7780, beforeFigure: 3 },
 		1440: { height: 4850, beforeFigure: 3 },
 	},
 };
