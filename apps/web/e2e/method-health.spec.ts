@@ -654,7 +654,14 @@ for (const width of [390, 1024, 1440]) {
 					? '4 sur 25 avec un flux datant de plus de 10 min'
 					: '4 of 25 with a feed over 10 min old',
 			);
-			if (fr) await expect(checks).toContainText('12 trajets écartés');
+			if (fr) {
+				await expect(checks).toContainText(
+					'Trajets écartés à cause d’une interruption des données en direct',
+				);
+				await expect(
+					checks.locator('[data-slot="fact-row"]').filter({ hasText: '12 trajets' }),
+				).toBeVisible();
+			}
 			await expect(predictions).toContainText(
 				fr
 					? '90 prévisions sur 100 faites une minute à l’avance étaient justes à une minute près.'
