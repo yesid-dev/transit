@@ -1,3 +1,5 @@
+import type { Authorize, EdgeCache, KvStore, R2Store, WaitUntil } from "./types.ts";
+
 export const CLOSED_TTL = 7 * 24 * 60 * 60;
 export const OPEN_TTL = 30;
 export const LAST_GOOD_TTL = 30 * 24 * 60 * 60;
@@ -8,28 +10,166 @@ export const FRESH_UNTIL_HEADER = "x-transit-cache-fresh-until";
 const INDEX_REVISION_HEADER = "x-transit-cache-index-revision";
 const MAX_FAILED_REFRESHES = 256;
 
-export function createRefreshState() {
+export interface FailedRefresh {
+  generation: string | number;
+  until: number;
+}
+
+export interface RefreshState {
+  refreshing: Set<string>;
+  failedRefreshes: Map<string, FailedRefresh>;
+}
+
+export interface CachePutOptions {
+  ttl: number;
+  contentType?: string;
+  headers?: Record<string, string>;
+}
+
+export interface ScheduleCachePutOptions extends CachePutOptions {
+  waitUntil?: WaitUntil | null;
+  label?: string;
+}
+
+export interface CreateAnswerCacheOptions {
+  edgeCache?: EdgeCache | null;
+  kvStore?: KvStore | null;
+  r2Store?: R2Store | null;
+  admit?: Authorize | null;
+  waitUntil?: WaitUntil | null;
+  now?: () => number;
+  refreshState?: RefreshState;
+}
+
+export type SwrFetchResult =
+  | {
+      ok: true;
+      body: string;
+      contentType?: string;
+      cacheable?: boolean;
+      stale?: boolean;
+      source?: string;
+      timing?: string;
+    }
+  | {
+      ok: false;
+      response: Response;
+      failed?: boolean;
+    };
+
+export interface ReadSwrOptions {
+  edgeKey?: Request | null;
+  kvKey?: string | null;
+  contentType?: string;
+  freshMs: number;
+  tag?: string | null;
+  forceRefresh?: boolean;
+  backfillEdgeOnStale?: boolean;
+  textBody?: boolean;
+  edgeTtl?: number;
+  kvTtl?: number;
+  edgeWriteLabel?: string;
+  kvWriteLabel?: string;
+  fetch: () => Promise<SwrFetchResult>;
+}
+
+export type AnswerResult<TBody = BodyInit | null> =
+  | {
+      ok: true;
+      body: TBody;
+      contentType: string;
+      cached: boolean;
+      stale: boolean;
+      lastGood: boolean;
+      source: string;
+      timing?: string;
+      failed?: false;
+    }
+  | {
+      ok: false;
+      response: Response;
+      failed?: boolean;
+    };
+
+export type VersionedFetchResult =
+  | {
+      ok: true;
+      body: string;
+      contentType: string;
+      cacheable: boolean;
+      settled: boolean;
+      source?: string;
+      timing?: string;
+    }
+  | {
+      ok: false;
+      fallback: true;
+      response?: undefined;
+    }
+  | {
+      ok: false;
+      fallback?: false;
+      response: Response;
+    };
+
+export interface ReadVersionedOptions {
+  edgeKey?: Request | null;
+  kvKey?: string | null;
+  r2Key?: string | null;
+  reusable?: boolean;
+  edgeClosedTtl?: number;
+  edgeOpenTtl?: number;
+  kvTtl?: number;
+  awaitSharedWrite?: boolean;
+  fallbackResponse: () => Response;
+  fetch: () => Promise<VersionedFetchResult>;
+}
+
+export interface CachedSwrResult {
+  raw: string;
+  stale: boolean;
+  source: "edge" | "kv";
+}
+
+export interface AnswerCache {
+  readSwr(options: ReadSwrOptions & { textBody: true }): Promise<AnswerResult<string>>;
+  readSwr(options: ReadSwrOptions): Promise<AnswerResult<BodyInit | null>>;
+  readVersioned(options: ReadVersionedOptions): Promise<AnswerResult<BodyInit | null>>;
+  readCachedSwr(options: { edgeKey?: Request | null; kvKey?: string | null }): Promise<CachedSwrResult | null>;
+}
+
+export function createRefreshState(): RefreshState {
   return {
     refreshing: new Set(),
     failedRefreshes: new Map(),
   };
 }
 
-export function defaultEdgeCache() {
-  return globalThis.caches?.default ?? null;
+export function defaultEdgeCache(): EdgeCache | null {
+  if (typeof caches === "undefined") return null;
+  return (caches as unknown as { default?: EdgeCache }).default ?? null;
 }
 
-export async function cacheMatch(cache, key) {
+export async function cacheMatch(
+  cache: EdgeCache | null | undefined,
+  key: Request | string | null | undefined,
+): Promise<Response | undefined> {
+  if (!cache || !key) return undefined;
   try {
-    return await cache?.match(key);
+    return await cache.match(key);
   } catch {
     return undefined;
   }
 }
 
-export async function cachePut(cache, key, body, { ttl, contentType, headers = {} }) {
+export async function cachePut(
+  cache: EdgeCache | null | undefined,
+  key: Request | string | null | undefined,
+  body: BodyInit | null,
+  { ttl, contentType, headers = {} }: CachePutOptions,
+): Promise<void> {
   if (!cache || !key) return;
-  const responseHeaders = {
+  const responseHeaders: Record<string, string> = {
     "cache-control": `public, max-age=${ttl}`,
     ...(contentType !== undefined && { "content-type": contentType }),
     ...headers,
@@ -37,22 +177,31 @@ export async function cachePut(cache, key, body, { ttl, contentType, headers = {
   await cache.put(key, new Response(body, { headers: responseHeaders }));
 }
 
-export function scheduleCachePut(cache, key, body, {
-  ttl,
-  contentType,
-  headers = {},
-  waitUntil = null,
-  label = "Transit cache write failed",
-}) {
+export function scheduleCachePut(
+  cache: EdgeCache | null | undefined,
+  key: Request | string | null | undefined,
+  body: BodyInit | null,
+  {
+    ttl,
+    contentType,
+    headers = {},
+    waitUntil = null,
+    label = "Transit cache write failed",
+  }: ScheduleCachePutOptions,
+): void {
   if (!cache || !key) return;
   const write = cachePut(cache, key, body, { ttl, contentType, headers })
     .catch(() => console.warn(label));
   if (waitUntil) waitUntil(write);
 }
 
-export async function cacheDelete(cache, key) {
+export async function cacheDelete(
+  cache: EdgeCache | null | undefined,
+  key: Request | string | null | undefined,
+): Promise<void> {
+  if (!cache || !key) return;
   try {
-    await cache?.delete?.(key);
+    await cache.delete?.(key);
   } catch {}
 }
 
@@ -60,14 +209,15 @@ export async function cacheDelete(cache, key) {
  * Mark a JSON object body with `stale: true` using structured parsing while preserving
  * exact numeric tokens via JSON.rawJSON when supported by the runtime.
  */
-function markJsonStale(raw) {
-  const reviver = typeof JSON.rawJSON === "function"
-    ? (_key, value, context) =>
-      typeof value === "number" && context?.source ? JSON.rawJSON(context.source) : value
+function markJsonStale(raw: string): string {
+  const rawJson = JSON.rawJSON;
+  const reviver = typeof rawJson === "function"
+    ? (_key: string, value: unknown, context?: { source?: string }): unknown =>
+      typeof value === "number" && context?.source ? rawJson(context.source) : value
     : undefined;
-  const parsed = JSON.parse(raw, reviver);
+  const parsed: unknown = JSON.parse(raw, reviver as Parameters<typeof JSON.parse>[1]);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return raw;
-  const { stale: _ignored, ...rest } = parsed;
+  const { stale: _ignored, ...rest } = parsed as Record<string, unknown>;
   return JSON.stringify({ stale: true, ...rest });
 }
 
@@ -79,14 +229,14 @@ export function createAnswerCache({
   waitUntil = null,
   now = () => Date.now(),
   refreshState = createRefreshState(),
-} = {}) {
-  const schedule = (promise) => {
+}: CreateAnswerCacheOptions = {}): AnswerCache {
+  const schedule = (promise: Promise<unknown>): Promise<unknown> => {
     const handled = Promise.resolve(promise).catch(() => {});
     if (waitUntil) waitUntil(handled);
     return handled;
   };
 
-  async function safeKvGet(key) {
+  async function safeKvGet(key: string | null | undefined) {
     if (!kvStore || !key) return null;
     try {
       return await kvStore.getWithMetadata(key);
@@ -96,7 +246,14 @@ export function createAnswerCache({
     }
   }
 
-  function writeEdge(key, ttl, body, contentType, headers, label) {
+  function writeEdge(
+    key: Request | null | undefined,
+    ttl: number,
+    body: BodyInit | null,
+    contentType: string,
+    headers: Record<string, string>,
+    label: string,
+  ): void {
     scheduleCachePut(edgeCache, key, body, {
       ttl,
       contentType,
@@ -106,12 +263,21 @@ export function createAnswerCache({
     });
   }
 
-  function writeKv(key, value, options, label) {
+  function writeKv(
+    key: string | null | undefined,
+    value: string,
+    options: { expirationTtl?: number; metadata?: { freshUntil?: number; tag?: string; contentType?: string; settled?: boolean } },
+    label: string,
+  ): void {
     if (!kvStore || !key) return;
     schedule(kvStore.put(key, value, options).catch(() => console.warn(label)));
   }
 
-  function refreshInBackground(key, generation, refresh) {
+  function refreshInBackground(
+    key: string,
+    generation: string | number,
+    refresh: () => Promise<boolean | undefined>,
+  ): boolean {
     const { refreshing, failedRefreshes } = refreshState;
     const failure = failedRefreshes.get(key);
     const lastGood = failure?.generation === generation && failure.until > now();
@@ -128,7 +294,8 @@ export function createAnswerCache({
           // Remember failures for this saved copy without rewriting the cached body.
           failedRefreshes.delete(key);
           if (failedRefreshes.size >= MAX_FAILED_REFRESHES) {
-            failedRefreshes.delete(failedRefreshes.keys().next().value);
+            const oldest = failedRefreshes.keys().next().value;
+            if (oldest !== undefined) failedRefreshes.delete(oldest);
           }
           failedRefreshes.set(key, { generation, until: now() + OPEN_TTL * 1000 });
         })
@@ -138,7 +305,15 @@ export function createAnswerCache({
     return lastGood;
   }
 
-  async function readShared(r2Key, edgeKey, edgeClosedTtl, kvTtl) {
+  async function readShared(
+    r2Key: string | null | undefined,
+    edgeKey: Request | null | undefined,
+    edgeClosedTtl: number,
+    kvTtl: number,
+  ): Promise<
+    | { state: "disabled" | "miss" | "error" }
+    | { state: "hit"; result: AnswerResult<BodyInit | null> }
+  > {
     if (!r2Store || !r2Key) return { state: "disabled" };
     try {
       const object = await r2Store.get(r2Key);
@@ -149,7 +324,7 @@ export function createAnswerCache({
         await object.body?.cancel?.();
         return { state: "miss" };
       }
-      let clientBody = object.body;
+      let clientBody: ReadableStream<Uint8Array> = object.body;
       if (edgeCache && edgeKey) {
         const [forClient, forEdge] = object.body.tee();
         clientBody = forClient;
@@ -180,7 +355,10 @@ export function createAnswerCache({
     }
   }
 
-  async function readLastGood(kvKey, fallbackResponse) {
+  async function readLastGood(
+    kvKey: string | null | undefined,
+    fallbackResponse: () => Response,
+  ): Promise<AnswerResult<BodyInit | null>> {
     try {
       const saved = await safeKvGet(kvKey);
       if (saved?.value != null && saved.metadata?.contentType) {
@@ -204,20 +382,25 @@ export function createAnswerCache({
     return { ok: false, response: fallbackResponse() };
   }
 
-  async function readCachedSwr({ edgeKey = null, kvKey = null }) {
-    const cached = edgeKey && await cacheMatch(edgeCache, edgeKey);
+  async function readCachedSwr({
+    edgeKey = null,
+    kvKey = null,
+  }: { edgeKey?: Request | null; kvKey?: string | null }): Promise<CachedSwrResult | null> {
+    const cached = edgeKey ? await cacheMatch(edgeCache, edgeKey) : undefined;
     if (cached) {
       const freshUntil = Number(cached.headers.get(FRESH_UNTIL_HEADER));
       return { raw: await cached.text(), stale: !(freshUntil > now()), source: "edge" };
     }
     const saved = await safeKvGet(kvKey);
     if (saved?.value != null) {
-      const freshUntil = saved.metadata?.freshUntil;
+      const freshUntil = saved.metadata?.freshUntil ?? 0;
       return { raw: saved.value, stale: !(freshUntil > now()), source: "kv" };
     }
     return null;
   }
 
+  async function readSwr(options: ReadSwrOptions & { textBody: true }): Promise<AnswerResult<string>>;
+  async function readSwr(options: ReadSwrOptions): Promise<AnswerResult<BodyInit | null>>;
   async function readSwr({
     edgeKey = null,
     kvKey = null,
@@ -232,13 +415,13 @@ export function createAnswerCache({
     edgeWriteLabel = "Transit cache write failed",
     kvWriteLabel = "Last-good transit write failed",
     fetch: fetchFresh,
-  }) {
-    const edgeHeaders = (freshUntil, storedTag) => ({
+  }: ReadSwrOptions): Promise<AnswerResult<BodyInit | null>> {
+    const edgeHeaders = (freshUntil: number, storedTag: string | null | undefined): Record<string, string> => ({
       [FRESH_UNTIL_HEADER]: String(freshUntil),
       ...(storedTag != null && { [INDEX_REVISION_HEADER]: storedTag }),
     });
 
-    const refill = async () => {
+    const refill = async (): Promise<AnswerResult<string>> => {
       const denied = admit ? await admit() : null;
       if (denied) return { ok: false, response: denied, failed: undefined };
       const result = await fetchFresh();
@@ -267,7 +450,7 @@ export function createAnswerCache({
 
     if (forceRefresh) return refill();
 
-    const triggerBackground = (storedTag, freshUntil) => {
+    const triggerBackground = (storedTag: string | null | undefined, freshUntil: number): boolean => {
       const refreshKey = edgeKey?.url ?? kvKey ?? "swr";
       const generation = tag != null ? `${tag}/${storedTag}/${freshUntil}` : freshUntil;
       return refreshInBackground(refreshKey, generation, async () => {
@@ -277,7 +460,7 @@ export function createAnswerCache({
       });
     };
 
-    const cached = edgeKey && await cacheMatch(edgeCache, edgeKey);
+    const cached = edgeKey ? await cacheMatch(edgeCache, edgeKey) : undefined;
     if (cached) {
       const freshUntil = Number(cached.headers.get(FRESH_UNTIL_HEADER));
       const storedTag = tag != null ? cached.headers.get(INDEX_REVISION_HEADER) : null;
@@ -298,7 +481,7 @@ export function createAnswerCache({
     const saved = await safeKvGet(kvKey);
     if (saved?.value != null && (tag == null || Boolean(saved.metadata?.tag))) {
       const freshUntil = saved.metadata?.freshUntil ?? 0;
-      const storedTag = tag != null ? saved.metadata.tag : null;
+      const storedTag = tag != null ? saved.metadata?.tag : null;
       const stale = (tag != null && storedTag !== tag) || !(freshUntil > now());
       if (!stale || backfillEdgeOnStale) {
         writeEdge(edgeKey, edgeTtl, saved.value, contentType, edgeHeaders(freshUntil, storedTag), edgeWriteLabel);
@@ -329,13 +512,13 @@ export function createAnswerCache({
     awaitSharedWrite = false,
     fallbackResponse,
     fetch: fetchFresh,
-  }) {
-    const cached = edgeKey && await cacheMatch(edgeCache, edgeKey);
+  }: ReadVersionedOptions): Promise<AnswerResult<BodyInit | null>> {
+    const cached = edgeKey ? await cacheMatch(edgeCache, edgeKey) : undefined;
     if (cached) {
       return {
         ok: true,
         body: cached.body,
-        contentType: cached.headers.get("content-type"),
+        contentType: cached.headers.get("content-type") ?? "application/json",
         cached: true,
         stale: false,
         lastGood: false,
@@ -379,7 +562,7 @@ export function createAnswerCache({
       const ttl = reusable && settled ? edgeClosedTtl : edgeOpenTtl;
       writeEdge(edgeKey, ttl, result.body, result.contentType, {}, "Transit question cache write failed");
 
-      const putKv = () => kvStore && kvKey
+      const putKv = (): Promise<void> => kvStore && kvKey
         ? kvStore.put(kvKey, result.body, {
           expirationTtl: kvTtl,
           metadata: { contentType: result.contentType, settled: reusable && settled },

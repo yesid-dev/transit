@@ -1,10 +1,15 @@
 const COMMON_CUTS = [
   "line", "direction", "hour", "time_band", "hour_from", "hour_to", "day_type", "effect", "cause", "format", "lang", "from_stop", "to_stop", "include_method",
-];
-const LAYER_CUTS = ["lines", "route_type"];
-const STRETCH_MEASURES = ["stretch_timing", "stretch_time_lost", "stretch_clear_run_speed"];
+] as const;
+const LAYER_CUTS = ["lines", "route_type"] as const;
+const STRETCH_MEASURES = ["stretch_timing", "stretch_time_lost", "stretch_clear_run_speed"] as const;
 
-export const QUESTION_PARAMS = {
+export interface RouteParamSpec {
+  required: string[];
+  optional: string[];
+}
+
+export const QUESTION_PARAMS: Record<string, RouteParamSpec> = {
   measure: {
     required: ["from", "to", "measure"],
     optional: [...COMMON_CUTS, ...LAYER_CUTS, "stop", "departure", "vehicle", "group", "alert_details", "view", "include_overall"],
@@ -30,9 +35,9 @@ export const QUESTION_PARAMS = {
   "how-we-measure": { required: [], optional: ["lang"] },
 };
 
-const oneOf = (...values) => (value) => values.includes(value);
-const scheduleId = (value) => value === value.trim() && !/[^\S ]|\p{C}/u.test(value);
-const VALID = {
+const oneOf = (...values: string[]) => (value: string): boolean => values.includes(value);
+const scheduleId = (value: string): boolean => value === value.trim() && !/[^\S ]|\p{C}/u.test(value);
+const VALID: Record<string, (value: string) => boolean> = {
   measure: (value) => /^[a-z][a-z0-9_]*$/.test(value),
   line: scheduleId,
   stop: scheduleId,
@@ -65,19 +70,51 @@ const VALID = {
   cache: oneOf("only"),
 };
 
-export function serviceDate(value) {
+export interface LiveTripScope {
+  kind: string;
+  id: string;
+}
+
+export interface LiveArrivalsParams {
+  stops: string[];
+  lines: string[] | null;
+  limit: number;
+}
+
+export interface ParsedQuestion {
+  city: string | null;
+  route: string;
+  start: string | null;
+  end: string | null;
+  before: string | null;
+  after: string | null;
+  csv: boolean;
+  key: string;
+  upstream: URL;
+  scope: LiveTripScope | undefined;
+  arrivals: LiveArrivalsParams | undefined;
+  map: boolean;
+  networkCorridors: boolean;
+  delayDistribution: boolean;
+  cacheOnly: boolean;
+  layerMap: boolean;
+  stretch: boolean;
+}
+
+export function serviceDate(value: string): number {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000")) return NaN;
   const date = new Date(value);
   return Number.isFinite(+date) && date.toISOString().slice(0, 10) === value ? +date : NaN;
 }
 
-export function parseQuestion(url) {
+export function parseQuestion(url: URL): ParsedQuestion | null {
   const catalog = ["/v2/how-we-measure", "/v2/cities"].includes(url.pathname);
   const match = /^\/v2\/([^/]+)\/(measure|ranking|data-health|missing-data|gps-integrity|blocks|fleet-supply|schedule-diff|search-index|schedule-index|schedule-map|corridor-map|live|live-trips|live-arrivals)$/.exec(url.pathname);
   if (!catalog && !match) return null;
 
-  const [, city, route] = match ?? [null, null, url.pathname.slice("/v2/".length)];
-  if (["search-index", "schedule-index", "schedule-map", "corridor-map", "live", "live-trips", "live-arrivals"].includes(route) && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(city)) {
+  const city = match ? match[1] : null;
+  const route = match ? match[2] : url.pathname.slice("/v2/".length);
+  if (["search-index", "schedule-index", "schedule-map", "corridor-map", "live", "live-trips", "live-arrivals"].includes(route) && (!city || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(city))) {
     throw new Error("invalid city");
   }
   const { required, optional } = QUESTION_PARAMS[route];
@@ -90,9 +127,10 @@ export function parseQuestion(url) {
     const name = decodeURIComponent(field.slice(0, separator).replaceAll("+", " "));
     const value = decodeURIComponent(field.slice(separator + 1).replaceAll("+", " "));
     if (!required.includes(name) && !optional.includes(name)) throw new Error("unknown parameter");
+    const validator = VALID[name];
     const isValid = name === "group" && route === "gps-integrity"
       ? ["day", "week"].includes(value)
-      : !VALID[name] || VALID[name](value);
+      : !validator || validator(value);
     if (params.has(name) || !value || !isValid) {
       throw new Error(`invalid or repeated ${name}`);
     }
@@ -102,9 +140,9 @@ export function parseQuestion(url) {
     if (!params.has(name)) throw new Error(`provide ${name}`);
   }
   if (params.has("lines") && route !== "live-arrivals") {
-    const ids = JSON.parse(params.get("lines"));
+    const ids: unknown = JSON.parse(params.get("lines")!);
     if (!Array.isArray(ids) || ids.length < 1 || ids.length > 256 ||
-        !ids.every((id) => typeof id === "string" && id.length > 0 && [...id].length <= 256 &&
+        !ids.every((id): id is string => typeof id === "string" && id.length > 0 && [...id].length <= 256 &&
           scheduleId(id) && !/\p{Z}/u.test(id.replaceAll(" ", "")))) {
       throw new Error("provide 1 to 256 valid line IDs");
     }
@@ -116,7 +154,7 @@ export function parseQuestion(url) {
   const before = params.get("before");
   const after = params.get("after");
   if (required.includes("to")) {
-    const days = (serviceDate(end) - serviceDate(start)) / 86_400_000 + 1;
+    const days = (serviceDate(end!) - serviceDate(start!)) / 86_400_000 + 1;
     if (!(days >= 1 && days <= 400)) {
       throw new Error("provide an ordered YYYY-MM-DD range of at most 400 days");
     }
@@ -125,7 +163,7 @@ export function parseQuestion(url) {
     }
   }
   if (route === "blocks") {
-    const day = params.get("date");
+    const day = params.get("date")!;
     if (!Number.isFinite(serviceDate(day))) {
       throw new Error("provide a valid YYYY-MM-DD date");
     }
@@ -133,14 +171,14 @@ export function parseQuestion(url) {
     if (selectors.length !== 1) {
       throw new Error("provide exactly one of block, vehicle or line");
     }
-    if (params.get(selectors[0]).length > 256) {
+    if (params.get(selectors[0])!.length > 256) {
       throw new Error("selector is too long");
     }
     start = day;
     end = day;
   }
   if (route === "fleet-supply") {
-    const day = params.get("date");
+    const day = params.get("date")!;
     if (!Number.isFinite(serviceDate(day))) {
       throw new Error("provide a valid YYYY-MM-DD date");
     }
@@ -148,8 +186,8 @@ export function parseQuestion(url) {
     end = day;
   }
   if (route === "schedule-diff") {
-    const beforeMs = serviceDate(before);
-    const afterMs = serviceDate(after);
+    const beforeMs = serviceDate(before!);
+    const afterMs = serviceDate(after!);
     if (!Number.isFinite(beforeMs) || !Number.isFinite(afterMs)) {
       throw new Error("provide valid YYYY-MM-DD before and after dates");
     }
@@ -160,10 +198,10 @@ export function parseQuestion(url) {
       throw new Error("direction requires line");
     }
   }
-  if (route === "missing-data" && params.has("group") && !["day", "week"].includes(params.get("group"))) {
+  if (route === "missing-data" && params.has("group") && !["day", "week"].includes(params.get("group")!)) {
     throw new Error("missing-data group must be day or week");
   }
-  if (route === "gps-integrity" && params.has("group") && !["day", "week"].includes(params.get("group"))) {
+  if (route === "gps-integrity" && params.has("group") && !["day", "week"].includes(params.get("group")!)) {
     throw new Error("gps-integrity group must be day or week");
   }
   if (params.has("departure") && (!params.has("line") || !params.has("direction"))) {
@@ -188,15 +226,17 @@ export function parseQuestion(url) {
   if (csv && params.get("include_method") === "0") throw new Error("include_method=0 requires JSON");
   if (params.get("include_method") === "1") params.delete("include_method");
   const map = params.get("view") === "map";
-  const clearRun = params.get("measure") === "clear_run_time_lost";
-  const waits = params.get("measure") === "excess_wait_time" && params.get("group") === "line_stop";
-  const stretch = STRETCH_MEASURES.includes(params.get("measure"));
-  const layerMap = map && (waits || (clearRun && params.get("group") === "segment") ||
-    (stretch && params.get("group") === "stretch"));
-  const stops = params.get("measure") === "late" && params.get("group") === "stop_id";
-  const segments = params.get("measure") === "mean_time_lost" && params.get("group") === "segment";
+  const measureName = params.get("measure");
+  const groupName = params.get("group");
+  const clearRun = measureName === "clear_run_time_lost";
+  const waits = measureName === "excess_wait_time" && groupName === "line_stop";
+  const stretch = measureName !== null && (STRETCH_MEASURES as readonly string[]).includes(measureName);
+  const layerMap = map && (waits || (clearRun && groupName === "segment") ||
+    (stretch && groupName === "stretch"));
+  const stops = measureName === "late" && groupName === "stop_id";
+  const segments = measureName === "mean_time_lost" && groupName === "segment";
   const mapReading = map && (stops || segments || layerMap);
-  if (!mapReading && (clearRun || stretch || ["line_stop", "stretch"].includes(params.get("group")) ||
+  if (!mapReading && (clearRun || stretch || (groupName !== null && ["line_stop", "stretch"].includes(groupName)) ||
       (route === "measure" && LAYER_CUTS.some((key) => params.has(key))))) {
     throw new Error(
       "clear runs, stretch timing, waits by line and stop, and layer filters require a map reading",
@@ -223,7 +263,7 @@ export function parseQuestion(url) {
     if (csv || !mapReading || scope.some((key) => !mapCuts.includes(key))) {
       throw new Error("invalid map measure");
     }
-  } else if (params.get("group") === "segment") {
+  } else if (groupName === "segment") {
     throw new Error("group=segment requires map view");
   }
   // The engine's JSON and catalog already contain both languages.
@@ -233,16 +273,18 @@ export function parseQuestion(url) {
   if (params.get("step") === "60") params.delete("step");
   params.sort();
 
-  let scope;
-  let arrivals;
+  let scope: LiveTripScope | undefined;
+  let arrivals: LiveArrivalsParams | undefined;
   if (route === "live-trips") {
     if (params.size !== 1) throw new Error("provide one line, stop, or trip");
-    const [kind, id] = params.entries().next().value;
+    const first = params.entries().next().value;
+    if (!first) throw new Error("provide one line, stop, or trip");
+    const [kind, id] = first;
     if (id.length > 256) throw new Error("invalid scope ID");
     scope = { kind, id };
   }
   if (route === "live-arrivals") {
-    const parseCsvIds = (raw, max, label) => {
+    const parseCsvIds = (raw: string, max: number, label: string): string[] => {
       const items = [...new Set(raw.split(",").map((item) => item.trim()).filter(Boolean))];
       if (items.length < 1 || items.length > max ||
           !items.every((id) => id.length <= 256 && scheduleId(id))) {
@@ -250,11 +292,11 @@ export function parseQuestion(url) {
       }
       return items.sort();
     };
-    const stops = parseCsvIds(params.get("stops"), 10, "stop IDs");
-    params.set("stops", stops.join(","));
-    let lines = null;
+    const stopIds = parseCsvIds(params.get("stops")!, 10, "stop IDs");
+    params.set("stops", stopIds.join(","));
+    let lines: string[] | null = null;
     if (params.has("lines")) {
-      lines = parseCsvIds(params.get("lines"), 20, "line IDs");
+      lines = parseCsvIds(params.get("lines")!, 20, "line IDs");
       params.set("lines", lines.join(","));
     }
     const rawLimit = params.has("limit") ? Number(params.get("limit")) : 12;
@@ -263,7 +305,7 @@ export function parseQuestion(url) {
     }
     if (rawLimit === 12) params.delete("limit");
     else params.set("limit", String(rawLimit));
-    arrivals = { stops, lines, limit: rawLimit };
+    arrivals = { stops: stopIds, lines, limit: rawLimit };
     params.sort();
   }
   const cacheOnly = params.get("cache") === "only";

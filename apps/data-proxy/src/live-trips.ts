@@ -1,5 +1,7 @@
-import { cacheDelete, cacheMatch, scheduleCachePut } from "./answer-cache.js";
-import { CleanObjectChanged } from "./clean-download-store.js";
+import { cacheDelete, cacheMatch, scheduleCachePut } from "./answer-cache.ts";
+import { CleanObjectChanged, type CleanStorage } from "./clean-download-store.ts";
+import type { LiveTripScope } from "./question-params.ts";
+import type { EdgeCache, WaitUntil } from "./types.ts";
 
 const MAX_INDEX_BYTES = 8 * 1024 * 1024;
 const MAX_BUNDLE_BYTES = 64 * 1024 * 1024;
@@ -7,34 +9,116 @@ const LIVE_INDEX_TTL = 5;
 const MAX_PARSED_INDEXES = 16;
 const ETAG_PATTERN = /^"[^"\r\n]+"$/;
 
-const parsedIndexCache = new Map();
-const inFlightIndexReads = new Map();
+export interface LiveTripFeed {
+  family: string;
+  captured_at_utc?: string | number | null;
+  captured_at?: string | number | null;
+  feed_timestamp_utc?: string | number | null;
+  timestamp?: string | number | null;
+  [key: string]: unknown;
+}
 
-const liveIndexCacheKey = (origin, city) => new Request(`${origin}/__transit_live_index/v2/${city}`);
-const indexMemoKey = (origin, city) => `${origin ?? ""}|${city}`;
+export interface LiveTripIndex {
+  version: 2;
+  city: string;
+  etag: string;
+  feed: LiveTripFeed;
+  ranges: Record<string, [number, number]>;
+}
 
-function setParsedIndex(memoKey, etag, index) {
+export interface LiveStopUpdate {
+  stop_id?: string;
+  sequence?: number | string | null;
+  arrival?: string | number | null;
+  departure?: string | number | null;
+  arrival_delay?: number | null;
+  departure_delay?: number | null;
+  relationship?: string | null;
+  scheduled_arrival?: string | number | null;
+  scheduled_departure?: string | number | null;
+}
+
+export interface LiveTripUpdate {
+  trip_id?: string | null;
+  route_id?: string | null;
+  direction_id?: number | string | null;
+  start_date?: string | null;
+  start_time?: string | null;
+  relationship?: string | null;
+  delay?: number | null;
+  trip_headsign?: string | null;
+  stops?: LiveStopUpdate[];
+}
+
+export interface LiveTripsResult {
+  version: 2;
+  city: string;
+  feed: LiveTripFeed;
+  trip_updates: LiveTripUpdate[];
+}
+
+type StopReportTuple = [
+  string | null | undefined,
+  string | null | undefined,
+  number | string | null | undefined,
+  string | null | undefined,
+  string | null | undefined,
+  string | null | undefined,
+  number | null | undefined,
+  number | string | null | undefined,
+  string | number | null | undefined,
+  string | number | null | undefined,
+  number | null | undefined,
+  number | null | undefined,
+  string | null | undefined,
+  string | number | null | undefined,
+  string | number | null | undefined,
+  string | null | undefined,
+];
+
+interface LoadedIndex {
+  index: LiveTripIndex;
+  raw: string | null;
+  fromCache: boolean;
+}
+
+const parsedIndexCache = new Map<string, { etag: string; index: LiveTripIndex }>();
+const inFlightIndexReads = new Map<string, Promise<LoadedIndex | null>>();
+
+const liveIndexCacheKey = (origin: string, city: string): Request =>
+  new Request(`${origin}/__transit_live_index/v2/${city}`);
+const indexMemoKey = (origin: string | null, city: string): string => `${origin ?? ""}|${city}`;
+
+function setParsedIndex(memoKey: string, etag: string, index: LiveTripIndex): void {
   if (typeof etag !== "string" || !ETAG_PATTERN.test(etag)) return;
   parsedIndexCache.delete(memoKey);
   if (parsedIndexCache.size >= MAX_PARSED_INDEXES) {
-    parsedIndexCache.delete(parsedIndexCache.keys().next().value);
+    const oldest = parsedIndexCache.keys().next().value;
+    if (oldest !== undefined) parsedIndexCache.delete(oldest);
   }
   parsedIndexCache.set(memoKey, { etag, index });
 }
 
-function parseLiveTripIndex(raw, city) {
-  const index = JSON.parse(raw);
+function parseLiveTripIndex(raw: string, city: string): LiveTripIndex {
+  const index = JSON.parse(raw) as Partial<LiveTripIndex> | null;
   if (index?.version !== 2 || index.city !== city || index.feed?.family !== "trip_updates") {
     throw new Error("Unexpected live trip index");
   }
-  return index;
+  return index as LiveTripIndex;
 }
 
-function rememberIndex(edgeCache, origin, city, index, raw, waitUntil) {
+function rememberIndex(
+  edgeCache: EdgeCache | null,
+  origin: string | null,
+  city: string,
+  index: LiveTripIndex,
+  raw: string,
+  waitUntil: WaitUntil | null,
+): void {
   const memoKey = indexMemoKey(origin, city);
   setParsedIndex(memoKey, index.etag, index);
   if (!edgeCache || !origin) return;
-  const headers = typeof index.etag === "string" && ETAG_PATTERN.test(index.etag)
+  const headers: Record<string, string> = typeof index.etag === "string" && ETAG_PATTERN.test(index.etag)
     ? { etag: index.etag }
     : {};
   scheduleCachePut(edgeCache, liveIndexCacheKey(origin, city), raw, {
@@ -46,7 +130,7 @@ function rememberIndex(edgeCache, origin, city, index, raw, waitUntil) {
   });
 }
 
-async function fetchIndexFromStore(store, city) {
+async function fetchIndexFromStore(store: CleanStorage, city: string): Promise<LoadedIndex | null> {
   const object = await store.get(`live/v2/${city}/trips.json`);
   if (!object) return null;
   if (object.size > MAX_INDEX_BYTES) {
@@ -57,7 +141,11 @@ async function fetchIndexFromStore(store, city) {
   return { index: parseLiveTripIndex(raw, city), raw, fromCache: false };
 }
 
-async function loadIndex(store, city, { edgeCache, origin, bypassCache }) {
+async function loadIndex(
+  store: CleanStorage,
+  city: string,
+  { edgeCache, origin, bypassCache }: { edgeCache: EdgeCache | null; origin: string | null; bypassCache: boolean },
+): Promise<LoadedIndex | null> {
   const cacheKey = edgeCache && origin ? liveIndexCacheKey(origin, city) : null;
   const memoKey = indexMemoKey(origin, city);
   if (!bypassCache && cacheKey) {
@@ -89,7 +177,7 @@ async function loadIndex(store, city, { edgeCache, origin, bypassCache }) {
   return pending;
 }
 
-function tripAtStop(stopId, report) {
+function tripAtStop(stopId: string, report: StopReportTuple): LiveTripUpdate {
   const [
     trip_id, route_id, direction_id, start_date, start_time, relationship, delay,
     sequence, arrival, departure, arrival_delay, departure_delay, stopRelationship,
@@ -107,18 +195,27 @@ function tripAtStop(stopId, report) {
   };
 }
 
-export async function readLiveTrips(store, city, scope, { edgeCache = null, origin = null, waitUntil = null } = {}) {
+export async function readLiveTrips(
+  store: CleanStorage,
+  city: string,
+  scope: LiveTripScope,
+  { edgeCache = null, origin = null, waitUntil = null }: {
+    edgeCache?: EdgeCache | null;
+    origin?: string | null;
+    waitUntil?: WaitUntil | null;
+  } = {},
+): Promise<LiveTripsResult | null> {
   const base = `live/v2/${city}/trips`;
   let usedCache = false;
 
-  async function resolve(bypassCache) {
+  async function resolve(bypassCache: boolean): Promise<LiveTripsResult | null> {
     const loaded = await loadIndex(store, city, { edgeCache, origin, bypassCache });
     if (!loaded) return null;
     const { index, raw, fromCache } = loaded;
     usedCache = fromCache;
 
     const key = `${scope.kind}:${scope.id}`;
-    const header = { version: 2, city, feed: index.feed };
+    const header = { version: 2 as const, city, feed: index.feed };
     if (!Object.hasOwn(index.ranges, key)) {
       if (!fromCache && raw !== null) rememberIndex(edgeCache, origin, city, index, raw, waitUntil);
       return { ...header, trip_updates: [] };
@@ -139,9 +236,9 @@ export async function readLiveTrips(store, city, scope, { edgeCache = null, orig
     }
     if (!fromCache && raw !== null) rememberIndex(edgeCache, origin, city, index, raw, waitUntil);
     const payload = await part.json();
-    const tripUpdates = scope.kind === "stop"
-      ? payload.map((report) => tripAtStop(scope.id, report))
-      : Array.isArray(payload) ? payload : [payload];
+    const tripUpdates: LiveTripUpdate[] = scope.kind === "stop"
+      ? (payload as StopReportTuple[]).map((report) => tripAtStop(scope.id, report))
+      : Array.isArray(payload) ? (payload as LiveTripUpdate[]) : [payload as LiveTripUpdate];
     return { ...header, trip_updates: tripUpdates };
   }
 

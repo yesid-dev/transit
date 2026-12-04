@@ -1,11 +1,43 @@
-import { readLiveTrips } from "./live-trips.js";
+import type { CleanStorage } from "./clean-download-store.ts";
+import { readLiveTrips, type LiveTripFeed } from "./live-trips.ts";
+import type { EdgeCache, WaitUntil } from "./types.ts";
 
 const DEFAULT_LIMIT = 12;
 const PAST_GRACE_SECONDS = 60;
 const CANCELLED_HORIZON_SECONDS = 3600;
 const STALE_AGE_SECONDS = 180;
 
-function toEpochSeconds(value) {
+export type ArrivalStatus = "cancelled" | "skipped" | "no_data" | "scheduled";
+
+export interface LiveArrivalEntry {
+  stop_id: string;
+  route_id: string | null;
+  direction_id: number | string | null;
+  trip_id: string | null;
+  headsign: string | null;
+  eta_utc: string | null;
+  scheduled_utc: string | null;
+  minutes_away: number;
+  delay_seconds: number | null;
+  status: ArrivalStatus;
+}
+
+export interface LiveArrivalsBoard {
+  version: 2;
+  city: string;
+  stops: string[];
+  lines: string[] | null;
+  generated_at_utc: string;
+  feed: {
+    captured_at_utc: string | null;
+    feed_timestamp_utc: string | null;
+    age_seconds: number | null;
+    stale: boolean | null;
+  };
+  arrivals: LiveArrivalEntry[];
+}
+
+function toEpochSeconds(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) {
     return value > 1e12 ? Math.floor(value / 1000) : Math.floor(value);
   }
@@ -20,11 +52,11 @@ function toEpochSeconds(value) {
   return null;
 }
 
-function isoFromEpoch(seconds) {
+function isoFromEpoch(seconds: number | null): string | null {
   return seconds === null ? null : new Date(seconds * 1000).toISOString();
 }
 
-function normalizeStatus(tripRel, stopRel) {
+function normalizeStatus(tripRel: unknown, stopRel: unknown): ArrivalStatus {
   const trip = typeof tripRel === "string" ? tripRel.toLowerCase() : "";
   const stop = typeof stopRel === "string" ? stopRel.toLowerCase() : "";
   if (trip === "canceled" || trip === "cancelled" || trip === "deleted") return "cancelled";
@@ -34,11 +66,16 @@ function normalizeStatus(tripRel, stopRel) {
 }
 
 export async function readLiveArrivals(
-  store,
-  city,
-  { stops, lines = null, limit = DEFAULT_LIMIT },
-  { edgeCache = null, origin = null, waitUntil = null, nowMs = Date.now() } = {},
-) {
+  store: CleanStorage,
+  city: string,
+  { stops, lines = null, limit = DEFAULT_LIMIT }: { stops: string[]; lines?: string[] | null; limit?: number },
+  { edgeCache = null, origin = null, waitUntil = null, nowMs = Date.now() }: {
+    edgeCache?: EdgeCache | null;
+    origin?: string | null;
+    waitUntil?: WaitUntil | null;
+    nowMs?: number;
+  } = {},
+): Promise<LiveArrivalsBoard | null> {
   const results = await Promise.all(
     stops.map((stopId) =>
       readLiveTrips(store, city, { kind: "stop", id: stopId }, { edgeCache, origin, waitUntil }),
@@ -48,9 +85,9 @@ export async function readLiveArrivals(
 
   const lineFilter = lines ? new Set(lines) : null;
   const nowSec = Math.floor(nowMs / 1000);
-  const seen = new Set();
-  const candidates = [];
-  let feed = null;
+  const seen = new Set<string>();
+  const candidates: Array<{ eta: number; entry: LiveArrivalEntry }> = [];
+  let feed: LiveTripFeed | null = null;
 
   for (let index = 0; index < stops.length; index += 1) {
     const stopId = stops[index];

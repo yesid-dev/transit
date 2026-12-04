@@ -6,7 +6,7 @@ import {
   FRESH_UNTIL_HEADER,
   LAST_GOOD_TTL,
   OPEN_TTL,
-} from "../src/answer-cache.js";
+} from "../src/answer-cache.ts";
 
 function createAdapters() {
   let clock = Date.UTC(2026, 10, 27, 12, 0, 0);

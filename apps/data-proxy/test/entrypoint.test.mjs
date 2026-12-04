@@ -53,7 +53,7 @@ after(() => {
   hooks.deregister();
 });
 
-const { default: entrypoint, Questions } = await import("../src/entrypoint.js");
+const { default: entrypoint, Questions } = await import("../src/entrypoint.ts");
 
 function makeEnv(overrides = {}) {
   const engineCalls = [];

@@ -342,9 +342,13 @@ jobs:
         with:
           offline: "true"
 
-      - name: Data proxy syntax
+      - name: Data proxy type-check and scripts
         working-directory: ${{ github.workspace }}
         run: bun run --cwd apps/data-proxy check
+
+      - name: Engine worker type-check
+        working-directory: ${{ github.workspace }}
+        run: bun run --cwd apps/engine check
 
       - name: Data proxy unit tests
         working-directory: ${{ github.workspace }}

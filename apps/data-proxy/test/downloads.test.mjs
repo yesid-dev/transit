@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { downloadLicence, renderDownloadLicence } from "../src/download-licences.js";
-import worker from "../src/worker.js";
+import { downloadLicence, renderDownloadLicence } from "../src/download-licences.ts";
+import worker from "../src/worker.ts";
 
 const DATE = "2026-11-20";
 const STM = "/v2/stm/download";

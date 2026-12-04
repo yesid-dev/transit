@@ -13,11 +13,11 @@ function delay(value) {
   );
 }
 
-/** Worker cache TTL behind /api/v1/kpis; matches apps/data-proxy/src/live-kpis.js KPI_CADENCE_SECONDS. */
+/** Worker cache TTL behind /api/v1/kpis; matches apps/data-proxy/src/live-kpis.ts KPI_CADENCE_SECONDS. */
 export const KPI_LIVE_TTL_S = 30;
 /** Retry interval matching one cache cadence. */
 export const KPI_COLD_RETRY_AFTER = String(KPI_LIVE_TTL_S);
-/** Maximum vehicle live age for a live-eligible KPI sample; matches apps/data-proxy/src/live-kpis.js. */
+/** Maximum vehicle live age for a live-eligible KPI sample; matches apps/data-proxy/src/live-kpis.ts. */
 export const KPI_FRESHNESS_LIMIT_S = KPI_LIVE_TTL_S * 2;
 
 // Additive v1: all existing fields retain their types; extra fields are allowed.

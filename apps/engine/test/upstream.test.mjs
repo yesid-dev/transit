@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fetchEngine } from "../upstream.js";
+import { fetchEngine } from "../upstream.ts";
 
 const request = new Request("https://worker.invalid//measure?city=stm&format=csv", {
   headers: { Authorization: "Bearer test-engine-token" },

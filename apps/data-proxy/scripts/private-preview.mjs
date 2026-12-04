@@ -1,6 +1,6 @@
 // Private preview of one city that is not public yet, on this computer only.
 //
-// Runs the real proxy code (src/worker.js) on a loopback port with in-process bindings:
+// Runs the real proxy code (src/worker.ts) on a loopback port with in-process bindings:
 // the public city list plus the named city, a local engine, and the clean storage read
 // key from this process's environment. It also writes a copy of the provider
 // declarations with that one city switched to public, for a local engine and live
@@ -19,7 +19,7 @@ import { copyFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import worker from "../src/worker.js";
+import worker from "../src/worker.ts";
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
 const PUBLIC_DATA_ORIGIN = "https://data.yesid.dev";

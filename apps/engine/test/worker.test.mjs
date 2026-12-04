@@ -50,7 +50,7 @@ after(() => {
   }
 });
 
-const { TransitEngine, default: worker } = await import("../worker.js");
+const { TransitEngine, default: worker } = await import("../worker.ts");
 
 function engineBinding(responseText = "Container ok") {
   const calls = [];

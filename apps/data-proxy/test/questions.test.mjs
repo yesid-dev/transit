@@ -6,12 +6,12 @@ import {
   KPI_LIVE_TTL_S,
   kpiSampleState,
 } from "../../../contracts/kpis-v1.js";
-import { KPI_CADENCE_SECONDS, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS } from "../src/live-kpis.js";
-import { parseQuestion, QUESTION_PARAMS } from "../src/question-params.js";
-import { admit, probeEngine, serveBoundQuestion } from "../src/questions.js";
-import worker from "../src/worker.js";
+import { KPI_CADENCE_SECONDS, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS } from "../src/live-kpis.ts";
+import { parseQuestion, QUESTION_PARAMS } from "../src/question-params.ts";
+import { admit, probeEngine, serveBoundQuestion } from "../src/questions.ts";
+import worker from "../src/worker.ts";
 import { probeV2 } from "../scripts/probe-v2.mjs";
-import { fetchEngine } from "../../engine/upstream.js";
+import { fetchEngine } from "../../engine/upstream.ts";
 
 const WINDOW = "from=2020-01-01&to=2020-01-02";
 const HEALTH = `/v2/demo/data-health?${WINDOW}`;

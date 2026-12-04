@@ -1,15 +1,23 @@
-import { serveCleanBasemap } from "./basemap.js";
-import { exposedCorsHeaders, noStoreResponse, preflightResponse } from "./cors.js";
-import { isDownloadPath, serveDownload } from "./downloads.js";
-import { serveLiveKpis } from "./live-kpis.js";
-import { isOpenDataPath, serveOpenData } from "./open-data.js";
-import { serveQuestion, serveWarmQuestion, WARM_ROUTE_PREFIX } from "./questions.js";
-import { purgeRecord } from "./record-cache.js";
+import { serveCleanBasemap } from "./basemap.ts";
+import { exposedCorsHeaders, noStoreResponse, preflightResponse } from "./cors.ts";
+import { isDownloadPath, serveDownload } from "./downloads.ts";
+import { serveLiveKpis } from "./live-kpis.ts";
+import { isOpenDataPath, serveOpenData } from "./open-data.ts";
+import { serveQuestion, serveWarmQuestion, WARM_ROUTE_PREFIX } from "./questions.ts";
+import { purgeRecord } from "./record-cache.ts";
+import type { ProxyContext, ProxyEnv } from "./types.ts";
 
 const DOWNLOADS = "https://transit.yesid.dev/download";
 
 export default {
-  async fetch(request, env, ctx, publicCities, retiredBasemaps, defaultCity) {
+  async fetch(
+    request: Request,
+    env: ProxyEnv,
+    ctx?: ProxyContext,
+    publicCities?: Set<string>,
+    retiredBasemaps?: Map<string, string>,
+    defaultCity?: string,
+  ): Promise<Response> {
     const { pathname } = new URL(request.url);
     if (pathname === "/v2/admin/purge-record") return purgeRecord(request, env, publicCities);
     if (pathname.startsWith(WARM_ROUTE_PREFIX)) return serveWarmQuestion(request, env, ctx, publicCities);
@@ -50,7 +58,7 @@ export default {
     if (basemap) {
       const [, city, file] = basemap;
       if (!publicCities?.has(city)) return noStoreResponse(null, { status: 404 });
-      let response;
+      let response: Response | null;
       try {
         response = await serveCleanBasemap(request, env, city, file);
       } catch {

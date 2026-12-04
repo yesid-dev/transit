@@ -1,36 +1,68 @@
-import { formatRangeHeader, parseContentRange } from "./http-range.js";
+import { formatRangeHeader, parseContentRange, type ByteRange } from "./http-range.ts";
+import type { ProxyEnv } from "./types.ts";
 
 const R2_ENDPOINT = /^(?:https:\/\/)?((?:[a-z0-9-]+\.)+r2\.cloudflarestorage\.com)\/?$/i;
 const EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const SIGNING_ALGORITHM = "AWS4-HMAC-SHA256";
 const SIGNING_REGION = "auto";
 const SIGNING_SERVICE = "s3";
-const HMAC_ALGO = { name: "HMAC", hash: "SHA-256" };
+const HMAC_ALGO = { name: "HMAC", hash: "SHA-256" } as const;
 const encoder = new TextEncoder();
 
-let cachedSigningKey;
+interface CachedSigningKey {
+  day: string;
+  region: string;
+  service: string;
+  secretAccessKey: string;
+  ready: Promise<CryptoKey>;
+}
 
-function hex(bytes) {
+let cachedSigningKey: CachedSigningKey | undefined;
+
+export interface CleanObject {
+  size: number;
+  etag: string | null;
+  body: ReadableStream<Uint8Array> | null;
+  json<T = unknown>(): Promise<T>;
+}
+
+export interface CleanGetOptions {
+  range?: ByteRange;
+  ifMatch?: string;
+}
+
+export interface CleanStorage {
+  request(method: string, key: string, headers?: Headers, signal?: AbortSignal): Promise<Response>;
+  get(key: string, options?: CleanGetOptions): Promise<CleanObject | null>;
+  head(key: string): Promise<CleanObject | null>;
+}
+
+function hex(bytes: ArrayBuffer): string {
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function importHmacKey(bytes) {
+function importHmacKey(bytes: BufferSource): Promise<CryptoKey> {
   return crypto.subtle.importKey("raw", bytes, HMAC_ALGO, false, ["sign"]);
 }
 
-async function hmacBytes(keyBytes, message) {
+async function hmacBytes(keyBytes: BufferSource, message: string): Promise<ArrayBuffer> {
   const cryptoKey = await importHmacKey(keyBytes);
   return crypto.subtle.sign("HMAC", cryptoKey, encoder.encode(message));
 }
 
-function dailySigningKey(secretAccessKey, day, region = SIGNING_REGION, service = SIGNING_SERVICE) {
+function dailySigningKey(
+  secretAccessKey: string,
+  day: string,
+  region = SIGNING_REGION,
+  service = SIGNING_SERVICE,
+): Promise<CryptoKey> {
   if (
     cachedSigningKey?.day !== day ||
     cachedSigningKey.region !== region ||
     cachedSigningKey.service !== service ||
     cachedSigningKey.secretAccessKey !== secretAccessKey
   ) {
-    const entry = {
+    const entry: CachedSigningKey = {
       day,
       region,
       service,
@@ -41,7 +73,7 @@ function dailySigningKey(secretAccessKey, day, region = SIGNING_REGION, service 
         const serviceKey = await hmacBytes(regionKey, service);
         const signingKey = await hmacBytes(serviceKey, "aws4_request");
         return importHmacKey(signingKey);
-      })().catch((error) => {
+      })().catch((error: unknown) => {
         if (cachedSigningKey === entry) cachedSigningKey = undefined;
         throw error;
       }),
@@ -54,7 +86,13 @@ function dailySigningKey(secretAccessKey, day, region = SIGNING_REGION, service 
 export class CleanObjectChanged extends Error {}
 
 // Sign a bodyless S3 request with a fixed service and region. R2 paths have no query.
-async function signedHeaders(url, method, headers, accessKeyId, secretAccessKey) {
+async function signedHeaders(
+  url: URL,
+  method: string,
+  headers: Headers,
+  accessKeyId: string,
+  secretAccessKey: string,
+): Promise<Headers> {
   const timestamp = new Date().toISOString().replace(/[:-]|\.\d{3}/g, "");
   const day = timestamp.slice(0, 8);
   const scope = `${day}/${SIGNING_REGION}/${SIGNING_SERVICE}/aws4_request`;
@@ -62,7 +100,7 @@ async function signedHeaders(url, method, headers, accessKeyId, secretAccessKey)
   headers.set("x-amz-date", timestamp);
 
   // Headers iterates in lexical order. Host is signed using the URL's outgoing host.
-  const canonicalHeaders = [["host", url.host], ...headers];
+  const canonicalHeaders: Array<[string, string]> = [["host", url.host], ...headers];
   const names = canonicalHeaders.map(([name]) => name).join(";");
   const request = [
     method, url.pathname, "", ...canonicalHeaders.map(([name, value]) => `${name}:${value}`),
@@ -78,15 +116,22 @@ async function signedHeaders(url, method, headers, accessKeyId, secretAccessKey)
   return headers;
 }
 
-export function cleanStorage(env) {
-  const accessKeyId = env.TRANSIT1_R2_READ_ACCESS_KEY_ID;
-  const secretAccessKey = env.TRANSIT1_R2_READ_SECRET_ACCESS_KEY;
+export function cleanStorage(env: ProxyEnv): CleanStorage | null {
+  const rawAccessKeyId = env.TRANSIT1_R2_READ_ACCESS_KEY_ID;
+  const rawSecretAccessKey = env.TRANSIT1_R2_READ_SECRET_ACCESS_KEY;
   const endpoint = R2_ENDPOINT.exec(env.TRANSIT1_R2_ENDPOINT ?? "");
-  if (!accessKeyId || !secretAccessKey || !endpoint) return null;
+  if (!rawAccessKeyId || !rawSecretAccessKey || !endpoint) return null;
 
+  const accessKeyId: string = rawAccessKeyId;
+  const secretAccessKey: string = rawSecretAccessKey;
   const root = `https://${endpoint[1]}/transit-clean/`;
 
-  async function request(method, key, headers = new Headers(), signal) {
+  async function request(
+    method: string,
+    key: string,
+    headers = new Headers(),
+    signal?: AbortSignal,
+  ): Promise<Response> {
     const path = key.split("/").map(encodeURIComponent).join("/");
     const url = new URL(root + path);
     return fetch(url, {
@@ -99,7 +144,12 @@ export function cleanStorage(env) {
     });
   }
 
-  async function read(method, key, range, ifMatch) {
+  async function read(
+    method: string,
+    key: string,
+    range?: ByteRange,
+    ifMatch?: string,
+  ): Promise<CleanObject | null> {
     const last = range ? range.offset + range.length - 1 : null;
     const headers = new Headers();
     if (range) headers.set("range", formatRangeHeader(range.offset, range.length));
@@ -124,12 +174,17 @@ export function cleanStorage(env) {
       length === range.length
     );
     const size = range ? parsedRange?.size : length;
-    if (response.status !== (range ? 206 : 200) || !validRange || !Number.isSafeInteger(size) || size <= 0) {
+    if (response.status !== (range ? 206 : 200) || !validRange || !Number.isSafeInteger(size) || size === undefined || size <= 0) {
       await response.body?.cancel();
       throw new Error("Invalid response from clean R2 storage");
     }
 
-    return { size, etag: response.headers.get("etag"), body: response.body, json: () => response.json() };
+    return {
+      size,
+      etag: response.headers.get("etag"),
+      body: response.body,
+      json: <T = unknown>() => response.json() as Promise<T>,
+    };
   }
 
   return {

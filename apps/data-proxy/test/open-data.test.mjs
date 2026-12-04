@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import worker from "../src/worker.js";
-import { readLiveArrivals } from "../src/live-arrivals.js";
+import worker from "../src/worker.ts";
+import { readLiveArrivals } from "../src/live-arrivals.ts";
 
 function memoryCache() {
   const entries = new Map();

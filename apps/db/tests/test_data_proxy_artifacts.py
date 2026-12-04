@@ -32,7 +32,7 @@ def test_wrangler_config_pins_v2_and_narrow_retirement_routes() -> None:
     config = _wrangler_config()
 
     assert config["name"] == "transit-data-proxy"
-    assert config["main"] == "src/entrypoint.js"
+    assert config["main"] == "src/entrypoint.ts"
     assert config["routes"] == [
         {"pattern": "transit.yesid.dev/data/v1/*", "zone_name": "yesid.dev"},
         {"pattern": "transit.yesid.dev/api/v1/*", "zone_name": "yesid.dev"},

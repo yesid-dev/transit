@@ -2,7 +2,15 @@
   "name": "transit-engine-container",
   "private": true,
   "type": "module",
+  "scripts": {
+    "types": "node ../../node_modules/wrangler/bin/wrangler.js types --strict-vars=false worker-configuration.d.ts",
+    "check": "bun run types && tsc --noEmit",
+    "test": "node --test \"test/*.test.mjs\""
+  },
   "dependencies": {
     "@cloudflare/containers": "0.3.7"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.0"
   }
 }

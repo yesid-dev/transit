@@ -1,0 +1,12 @@
+interface Env {
+  TRANSIT1_ENGINE_ACCESS_TOKEN?: string;
+  ENGINE_S3_ENDPOINT?: string;
+  ENGINE_CONCURRENCY?: string;
+  ENGINE_QUERY_THREADS?: string;
+  ENGINE_QUERY_MEMORY_MIB?: string;
+  ENGINE_QUEUE_SIZE?: string;
+  ENGINE_QUEUE_WAIT_MS?: string;
+  AWS_ACCESS_KEY_ID?: string;
+  AWS_SECRET_ACCESS_KEY?: string;
+  AWS_SESSION_TOKEN?: string;
+}

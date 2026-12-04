@@ -1,8 +1,8 @@
 // Run against one local engine started with the intended memory, threads and queue settings.
 import { writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { serveBoundQuestion } from "../src/questions.js";
-import { fetchEngine } from "../../engine/upstream.js";
+import { serveBoundQuestion } from "../src/questions.ts";
+import { fetchEngine } from "../../engine/upstream.ts";
 
 const { values } = parseArgs({ options: {
   url: { type: "string" },

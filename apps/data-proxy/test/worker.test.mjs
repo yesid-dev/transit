@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { buildPublicAssets } from "../scripts/build-public-cities.mjs";
-import workerSource from "../src/worker.js";
+import workerSource from "../src/worker.ts";
 
 const publicAssets = buildPublicAssets([
   ["stm", { stage: "public", map: { basemap_url: "/data/v1/stm/static/basemap/montreal.pmtiles" } }],

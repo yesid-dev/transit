@@ -1,37 +1,41 @@
-import { cleanStorage } from "./clean-download-store.js";
-import { formatContentRange, isForwardableByteRange, parseContentRange } from "./http-range.js";
+import { cleanStorage, type CleanStorage } from "./clean-download-store.ts";
+import { formatContentRange, isForwardableByteRange, parseContentRange } from "./http-range.ts";
+import type { ProxyEnv } from "./types.ts";
 
-export function publicBasemapUrl(city, legacyUrl) {
+export function publicBasemapUrl(city: string, legacyUrl: unknown): string | null {
   if (typeof legacyUrl !== "string") return null;
   const match = /^\/data\/v1\/([a-z0-9][a-z0-9_-]{0,63})\/static\/basemap\/([a-zA-Z0-9_-]+\.pmtiles)$/.exec(legacyUrl);
   return match?.[1] === city ? `https://data.yesid.dev/v2/${city}/basemap/${match[2]}` : null;
 }
 
-export function basemapKey(city, file) {
+export function basemapKey(city: string, file: string): string {
   return `basemaps/v1/${city}/${file}`;
 }
 
 const CONDITIONAL_HEADERS = [
   "if-match", "if-none-match", "if-modified-since", "if-unmodified-since",
-];
+] as const;
 const OBJECT_HEADERS = [
   "etag", "cache-control", "content-type", "content-disposition", "content-encoding",
   "content-language", "expires",
-];
+] as const;
 const READ_START_TIMEOUT_MS = 10_000;
 
 class CleanBasemapFailure extends Error {}
 
-async function unusable(response, kind = `${Math.floor(response.status / 100)}xx`) {
+async function unusable(response: Response, kind = `${Math.floor(response.status / 100)}xx`): Promise<never> {
   await response.body?.cancel().catch(() => {});
   throw new CleanBasemapFailure(kind);
 }
 
 // Confirm the first bytes arrived before committing to the clean response.
-async function readyBody(body, length) {
+async function readyBody(
+  body: ReadableStream<Uint8Array> | null,
+  length: number,
+): Promise<ReadableStream<Uint8Array>> {
   if (!body) throw new CleanBasemapFailure("invalid response");
   const reader = body.getReader();
-  let first;
+  let first: ReadableStreamReadResult<Uint8Array>;
   try {
     do {
       first = await reader.read();
@@ -42,9 +46,10 @@ async function readyBody(body, length) {
     throw error;
   }
 
-  const stream = new ReadableStream({
+  const firstChunk = first.value;
+  const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      controller.enqueue(first.value);
+      controller.enqueue(firstChunk);
     },
     async pull(controller) {
       try {
@@ -76,7 +81,12 @@ async function readyBody(body, length) {
   return fixed.readable;
 }
 
-export async function serveCleanBasemap(request, env, city, file) {
+export async function serveCleanBasemap(
+  request: Request,
+  env: ProxyEnv,
+  city: string,
+  file: string,
+): Promise<Response | null> {
   request.signal.throwIfAborted();
   const storage = cleanStorage(env);
   const controller = new AbortController();
@@ -101,10 +111,16 @@ export async function serveCleanBasemap(request, env, city, file) {
   }
 }
 
-async function readCleanBasemap(request, storage, key, signal) {
+async function readCleanBasemap(
+  request: Request,
+  storage: CleanStorage,
+  key: string,
+  signal: AbortSignal,
+): Promise<Response | null> {
   const upstream = new Headers();
   for (const name of CONDITIONAL_HEADERS) {
-    if (request.headers.has(name)) upstream.set(name, request.headers.get(name));
+    const value = request.headers.get(name);
+    if (value !== null) upstream.set(name, value);
   }
   const range = request.method === "GET" ? request.headers.get("range") : null;
   if (isForwardableByteRange(range)) {
@@ -140,7 +156,8 @@ async function readCleanBasemap(request, storage, key, signal) {
   }
 
   for (const name of OBJECT_HEADERS) {
-    if (metadata.has(name)) headers.set(name, metadata.get(name));
+    const value = metadata.get(name);
+    if (value !== null) headers.set(name, value);
   }
   if (response.status === 412) headers.set("cache-control", "no-store");
   if (response.status === 304 || response.status === 412 || request.method === "HEAD") {
@@ -155,7 +172,7 @@ async function readCleanBasemap(request, storage, key, signal) {
     const contentRange = upstream.has("range")
       ? response.headers.get("content-range")
       : formatContentRange(0, length, length);
-    if (!parseContentRange(contentRange)) {
+    if (!contentRange || !parseContentRange(contentRange)) {
       return unusable(response, "invalid response");
     }
     headers.set("content-length", String(length));

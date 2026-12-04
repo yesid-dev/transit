@@ -1,5 +1,5 @@
 import { Container } from "@cloudflare/containers";
-import { fetchEngine } from "./upstream.js";
+import { fetchEngine, type EngineEnv } from "./upstream.ts";
 
 const runtimeKeys = [
   "ENGINE_CLEAN_ROOT",
@@ -13,17 +13,19 @@ const runtimeKeys = [
   "AWS_ACCESS_KEY_ID",
   "AWS_SECRET_ACCESS_KEY",
   "AWS_SESSION_TOKEN",
-];
+] as const;
 
-export class TransitEngine extends Container {
+export class TransitEngine extends Container<EngineEnv> {
   defaultPort = 8080;
   sleepAfter = "5m";
   pingEndpoint = "ping/healthz";
 
-  constructor(ctx, env) {
+  constructor(ctx: ConstructorParameters<typeof Container>[0], env: EngineEnv) {
     super(ctx, env);
     this.envVars = Object.fromEntries(
-      runtimeKeys.filter((name) => env[name] !== undefined).map((name) => [name, env[name]]),
+      runtimeKeys
+        .map((name) => [name, env[name]] as const)
+        .filter((entry): entry is readonly [typeof entry[0], string] => entry[1] !== undefined),
     );
   }
 }
@@ -31,7 +33,7 @@ export class TransitEngine extends Container {
 const encoder = new TextEncoder();
 
 export default {
-  async fetch(request, env) {
+  async fetch(request: Request, env: EngineEnv): Promise<Response> {
     const authorization = request.headers.get("Authorization");
     const token = env.TRANSIT1_ENGINE_ACCESS_TOKEN;
     if (authorization && token) {

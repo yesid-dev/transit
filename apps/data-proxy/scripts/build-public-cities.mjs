@@ -1,5 +1,5 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
-import { publicBasemapUrl } from "../src/basemap.js";
+import { publicBasemapUrl } from "../src/basemap.ts";
 
 export function buildPublicAssets(declarations, defaultCity) {
   const cities = [];

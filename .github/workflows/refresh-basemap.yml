@@ -110,7 +110,7 @@ jobs:
         run: |
           set -euo pipefail
           CLEAN_KEY="$(node --input-type=module -e '
-            import { basemapKey } from "./apps/data-proxy/src/basemap.js";
+            import { basemapKey } from "./apps/data-proxy/src/basemap.ts";
             console.log(basemapKey(...process.argv.slice(1)));
           ' "${CITY}" "${EXTRACT_FILE}")"
           SIZE="$(stat -c%s "${EXTRACT_FILE}")"

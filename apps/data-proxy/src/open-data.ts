@@ -1,9 +1,10 @@
-import { cacheMatch, CLOSED_TTL, defaultEdgeCache, scheduleCachePut } from "./answer-cache.js";
-import { cleanStorage } from "./clean-download-store.js";
-import { exposedCorsHeaders, jsonMessage, noStoreHeaders, preflightResponse } from "./cors.js";
-import { formatContentRange, formatUnsatisfiableRange, parseByteRange } from "./http-range.js";
-import { serviceDate } from "./question-params.js";
-import { admit } from "./questions.js";
+import { cacheMatch, CLOSED_TTL, defaultEdgeCache, scheduleCachePut } from "./answer-cache.ts";
+import { cleanStorage, type CleanStorage } from "./clean-download-store.ts";
+import { exposedCorsHeaders, jsonMessage, noStoreHeaders, preflightResponse, type HeaderRecord } from "./cors.ts";
+import { formatContentRange, formatUnsatisfiableRange, parseByteRange, type ByteRange } from "./http-range.ts";
+import { serviceDate } from "./question-params.ts";
+import { admit } from "./questions.ts";
+import type { EdgeCache, ProxyContext, ProxyEnv, WaitUntil } from "./types.ts";
 
 const CATALOG_TTL = 300;
 const MAX_CACHEABLE_BYTES = 16 * 1024 * 1024;
@@ -21,7 +22,7 @@ const ALLOWED_TABLES = new Set([
 
 const HEADERS = noStoreHeaders(exposedCorsHeaders("Retry-After", "X-Transit-Cache"));
 const ALLOW = "GET, HEAD, OPTIONS";
-const PREFLIGHT_HEADERS = {
+const PREFLIGHT_HEADERS: HeaderRecord = {
   "access-control-allow-methods": ALLOW,
   "access-control-allow-headers": "If-None-Match, If-Range, Range",
 };
@@ -29,15 +30,30 @@ const PREFLIGHT_HEADERS = {
 const SNAPSHOT_RE = /^\/v2\/open-data\/snapshots\/(transit-[a-f0-9]{16}\.ducklake)$/;
 const FILE_RE = /^\/v2\/open-data\/files\/([a-z0-9][a-z0-9_-]{0,63})\/([0-9]{4}-[0-9]{2}-[0-9]{2})\/v([1-9][0-9]?)\/([a-z0-9_]+\.parquet)$/;
 
-export function isOpenDataPath(pathname) {
+interface OpenDataRoute {
+  kind: "catalog" | "ducklake" | "snapshot" | "parquet";
+  key: string;
+  contentType: string;
+  ttl: number;
+  immutable: boolean;
+  allowRange: boolean;
+}
+
+interface HeadMetadata {
+  size: number;
+  etag: string | null;
+  fromCache: boolean;
+}
+
+export function isOpenDataPath(pathname: string): boolean {
   return pathname === "/v2/open-data" || pathname.startsWith("/v2/open-data/");
 }
 
-function message(status, text, headers = {}) {
+function message(status: number, text: string, headers: HeaderRecord = {}): Response {
   return jsonMessage(status, text, { headers: { ...HEADERS, ...headers } });
 }
 
-function parseOpenDataRoute(pathname, publicCities) {
+function parseOpenDataRoute(pathname: string, publicCities?: Set<string>): OpenDataRoute | null {
   if (pathname === "/v2/open-data/catalog.json") {
     return {
       kind: "catalog",
@@ -87,14 +103,14 @@ function parseOpenDataRoute(pathname, publicCities) {
   return null;
 }
 
-function normalizeEtag(etag) {
+function normalizeEtag(etag: string | null | undefined): string | null {
   if (typeof etag !== "string" || !etag) return null;
   const trimmed = etag.trim();
   if (trimmed.startsWith('"') && trimmed.endsWith('"')) return trimmed;
   return `"${trimmed.replaceAll('"', "")}"`;
 }
 
-function matchesIfNoneMatch(header, etag) {
+function matchesIfNoneMatch(header: string | null, etag: string | null): boolean {
   if (!header || !etag) return false;
   return header.split(",").some((tag) => {
     const candidate = tag.trim().replace(/^W\//, "");
@@ -102,23 +118,29 @@ function matchesIfNoneMatch(header, etag) {
   });
 }
 
-function headCacheRequest(origin, key) {
+function headCacheRequest(origin: string, key: string): Request {
   return new Request(`${origin}/__transit_open_data_cache/v1/head/${key}`);
 }
 
-function bodyCacheRequest(origin, key, rangeSpec) {
+function bodyCacheRequest(origin: string, key: string, rangeSpec: ByteRange | null): Request {
   const suffix = rangeSpec ? `?range=${rangeSpec.offset}-${rangeSpec.offset + rangeSpec.length - 1}` : "?range=full";
   return new Request(`${origin}/__transit_open_data_cache/v1/body/${key}${suffix}`);
 }
 
-async function readHeadMetadata(store, cache, waitUntil, origin, route) {
+async function readHeadMetadata(
+  store: CleanStorage,
+  cache: EdgeCache | null,
+  waitUntil: WaitUntil | null,
+  origin: string,
+  route: OpenDataRoute,
+): Promise<HeadMetadata | null> {
   const cacheKey = headCacheRequest(origin, route.key);
   const cached = await cacheMatch(cache, cacheKey);
   if (cached) {
     try {
-      const meta = await cached.json();
-      if (Number.isSafeInteger(meta?.size) && meta.size >= 0) {
-        return { ...meta, fromCache: true };
+      const meta = await cached.json() as { size?: unknown; etag?: string | null } | null;
+      if (typeof meta?.size === "number" && Number.isSafeInteger(meta.size) && meta.size >= 0) {
+        return { size: meta.size, etag: meta.etag ?? null, fromCache: true };
       }
     } catch {}
   }
@@ -136,7 +158,13 @@ async function readHeadMetadata(store, cache, waitUntil, origin, route) {
   return { ...meta, fromCache: false };
 }
 
-export async function serveOpenData(request, env, ctx, publicCities, visitorIp) {
+export async function serveOpenData(
+  request: Request,
+  env: ProxyEnv,
+  ctx?: ProxyContext,
+  publicCities?: Set<string>,
+  visitorIp?: string | null,
+): Promise<Response> {
   if (request.method === "OPTIONS") {
     return preflightResponse(PREFLIGHT_HEADERS);
   }
@@ -153,7 +181,7 @@ export async function serveOpenData(request, env, ctx, publicCities, visitorIp) 
   if (!store) return message(503, "open-data storage unavailable");
 
   const cache = defaultEdgeCache();
-  const waitUntil = ctx?.waitUntil ? (promise) => ctx.waitUntil(promise) : null;
+  const waitUntil = ctx?.waitUntil ? (promise: Promise<unknown>) => ctx.waitUntil!(promise) : null;
   const ip = visitorIp ?? request.headers.get("cf-connecting-ip");
 
   try {
@@ -163,7 +191,7 @@ export async function serveOpenData(request, env, ctx, publicCities, visitorIp) 
       const cached = await cacheMatch(cache, cacheKey);
       if (cached) {
         const etag = cached.headers.get("etag");
-        const baseHeaders = {
+        const baseHeaders: HeaderRecord = {
           ...HEADERS,
           "content-type": route.contentType,
           "x-transit-cache": "hit",
@@ -190,7 +218,7 @@ export async function serveOpenData(request, env, ctx, publicCities, visitorIp) 
       if (!object) return message(404, "open-data catalog not published yet");
       const etag = normalizeEtag(object.etag);
       const bodyBytes = new Uint8Array(await new Response(object.body).arrayBuffer());
-      const baseHeaders = {
+      const baseHeaders: HeaderRecord = {
         ...HEADERS,
         "content-type": route.contentType,
         "content-length": String(bodyBytes.byteLength),
@@ -222,7 +250,7 @@ export async function serveOpenData(request, env, ctx, publicCities, visitorIp) 
     const meta = await readHeadMetadata(store, cache, waitUntil, url.origin, route);
     if (!meta) return message(404, "not found");
 
-    const baseHeaders = {
+    const baseHeaders: HeaderRecord = {
       ...HEADERS,
       "content-type": route.contentType,
       "accept-ranges": "bytes",
@@ -248,7 +276,7 @@ export async function serveOpenData(request, env, ctx, publicCities, visitorIp) 
     }
 
     const ifRange = request.headers.get("if-range");
-    const useRange = !ifRange || (meta.etag && normalizeEtag(ifRange) === meta.etag);
+    const useRange = !ifRange || Boolean(meta.etag && normalizeEtag(ifRange) === meta.etag);
     const range = useRange ? parseByteRange(request.headers.get("range"), meta.size) : undefined;
     if (range === null) {
       return new Response(null, {
@@ -285,7 +313,7 @@ export async function serveOpenData(request, env, ctx, publicCities, visitorIp) 
     const object = await store.get(route.key, range ? { range } : undefined);
     if (!object) return message(404, "not found");
 
-    const responseHeaders = {
+    const responseHeaders: HeaderRecord = {
       ...baseHeaders,
       "content-length": String(expectedLength),
       "x-transit-cache": "miss",

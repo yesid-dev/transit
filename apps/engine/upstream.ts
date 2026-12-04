@@ -3,7 +3,36 @@ const gatewayFailures = new Set([502, 504, 530]);
 const originTimeoutMs = 25_000;
 const recordTimeoutMs = 45_000;
 
-export async function fetchEngine(request, env, fetchOrigin = fetch) {
+export interface EngineContainerNamespace {
+  getByName(name: string): {
+    fetch(request: Request): Response | Promise<Response>;
+  };
+}
+
+export interface EngineEnv {
+  ENGINE: EngineContainerNamespace;
+  ENGINE_ORIGIN?: string;
+  ENGINE_CLEAN_ROOT?: string;
+  ENGINE_S3_ENDPOINT?: string;
+  ENGINE_CLEANING_VERSION?: string;
+  ENGINE_CONCURRENCY?: string;
+  ENGINE_QUERY_THREADS?: string;
+  ENGINE_QUERY_MEMORY_MIB?: string;
+  ENGINE_QUEUE_SIZE?: string;
+  ENGINE_QUEUE_WAIT_MS?: string;
+  AWS_ACCESS_KEY_ID?: string;
+  AWS_SECRET_ACCESS_KEY?: string;
+  AWS_SESSION_TOKEN?: string;
+  TRANSIT1_ENGINE_ACCESS_TOKEN?: string;
+}
+
+export type OriginFetch = (input: Request, init?: RequestInit) => Promise<Response>;
+
+export async function fetchEngine(
+  request: Request,
+  env: EngineEnv,
+  fetchOrigin: OriginFetch = fetch,
+): Promise<Response> {
   const requested = Number(request.headers.get("x-transit-record-deadline"));
   const deadline = Number.isSafeInteger(requested) && requested > 0
     ? Math.min(requested, Date.now() + recordTimeoutMs)
@@ -20,8 +49,8 @@ export async function fetchEngine(request, env, fetchOrigin = fetch) {
   if (Date.now() + delay + 250 >= deadline) return first;
   await first.body?.cancel();
   if (!signal.aborted) {
-    await new Promise((resolve) => {
-      const finish = () => {
+    await new Promise<void>((resolve) => {
+      const finish = (): void => {
         clearTimeout(timer);
         signal.removeEventListener("abort", finish);
         resolve();
@@ -44,7 +73,13 @@ export async function fetchEngine(request, env, fetchOrigin = fetch) {
   });
 }
 
-async function fetchOnce(request, env, fetchOrigin, requestSignal, deadline) {
+async function fetchOnce(
+  request: Request,
+  env: EngineEnv,
+  fetchOrigin: OriginFetch,
+  requestSignal: AbortSignal,
+  deadline: number | undefined,
+): Promise<Response> {
   if (env.ENGINE_ORIGIN) {
     const origin = URL.parse(env.ENGINE_ORIGIN);
     if (origin?.protocol === "https:" && origin.href === origin.origin + "/") {
@@ -57,7 +92,7 @@ async function fetchOnce(request, env, fetchOrigin, requestSignal, deadline) {
         : requestSignal;
       const upstream = new Request(origin, request);
       upstream.headers.delete("x-transit-record-deadline");
-      let response;
+      let response: Response | undefined;
       try {
         response = await fetchOrigin(upstream, {
           redirect: "manual",

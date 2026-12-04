@@ -59,5 +59,5 @@ node --test test/*.test.mjs
 - `transit-engine-timing` and `transit-engine-burst` benchmark live or local
   queries against the running engine.
 - `ops/linux/` holds the Linux systemd units, environment template, and update
-  script; `worker.js` and `upstream.js` implement the Cloudflare Worker edge
+  script; `worker.ts` and `upstream.ts` implement the Cloudflare Worker edge
   gateway and Container fallback.

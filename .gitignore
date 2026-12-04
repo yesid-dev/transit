@@ -24,6 +24,8 @@ artifacts/
 node_modules/
 .wrangler/
 /apps/data-proxy/src/.generated-public-cities.json
+/apps/data-proxy/worker-configuration.d.ts
+/apps/engine/worker-configuration.d.ts
 .turbo/
 .svelte-kit/
 # workerd (Cloudflare local runtime) log — regenerable, never committed
