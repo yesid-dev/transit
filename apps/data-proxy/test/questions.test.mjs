@@ -2062,3 +2062,43 @@ test("live KPIs bill admission once on cold miss and match contracts/kpis-v1.js 
   assert.equal(coldBody.routesTotal, null);
   assert.equal(kpiSampleState(coldBody, coldResponse.status), "demo");
 });
+
+test("routes, validates and caches /v2/{city}/blocks", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  let calls = 0;
+  const f = fixture(t, (request) => {
+    calls += 1;
+    const url = new URL(request.url);
+    assert.equal(url.pathname, "/blocks");
+    assert.equal(url.searchParams.get("city"), "demo");
+    return Response.json(
+      {
+        city: "demo",
+        service_date: url.searchParams.get("date"),
+        block: url.searchParams.get("block"),
+        vehicle: url.searchParams.get("vehicle"),
+        calls,
+      },
+      { headers: { "x-transit-days-pending": "0" } },
+    );
+  });
+
+  const first = await (await f.fetch("/v2/demo/blocks?date=2020-01-01&block=BLK-1")).json();
+  const cached = await (await f.fetch("/v2/demo/blocks?date=2020-01-01&block=BLK-1")).json();
+  assert.equal(first.calls, 1);
+  assert.equal(cached.calls, 1);
+  assert.equal(f.requests.length, 1);
+
+  const byVehicle = await (await f.fetch("/v2/demo/blocks?date=2020-01-01&vehicle=V100")).json();
+  assert.equal(byVehicle.calls, 2);
+
+  assert.equal((await f.fetch("/v2/demo/blocks?date=2020-01-01")).status, 400);
+  assert.equal((await f.fetch("/v2/demo/blocks?date=2020-01-01&block=B1&vehicle=V1")).status, 400);
+  assert.equal((await f.fetch("/v2/demo/blocks?date=bad&block=B1")).status, 400);
+  assert.equal(f.requests.length, 2);
+
+  f.cities.providers[0].record_receipts = { "2020-01-01": "2026-12-04T00:00:00Z" };
+  t.mock.timers.tick(31_000);
+  const refreshed = await (await f.fetch("/v2/demo/blocks?date=2020-01-01&block=BLK-1")).json();
+  assert.equal(refreshed.calls, 3);
+});

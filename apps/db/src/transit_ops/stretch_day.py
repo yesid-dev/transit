@@ -41,7 +41,7 @@ from transit_ops.stretch_passes import (
 )
 
 SOURCE_FILES = ("vehicle_positions.parquet", "scheduled_stop_times.parquet", "trip_days.parquet")
-_SOURCE_VERSION = 12
+_MIN_SOURCE_VERSION = 12
 
 
 class CleanDayNotMeasured(ValueError):
@@ -53,14 +53,19 @@ def stretch_key_prefix(provider: str, day: date) -> str:
 
 
 def source_receipt(payload: bytes, provider: str, day: date) -> dict[str, object]:
-    """The measured v12 receipt for the day, or CleanDayNotMeasured."""
+    """The measured clean-day receipt (v12+), or CleanDayNotMeasured."""
     manifest = json.loads(payload)
+    raw_version = manifest.get("cleaning_version") if isinstance(manifest, dict) else None
+    version_ok = (
+        isinstance(raw_version, str)
+        and raw_version.isdigit()
+        and int(raw_version) >= _MIN_SOURCE_VERSION
+    )
     if not isinstance(manifest, dict) or (
         manifest.get("provider"),
         manifest.get("service_date"),
-        manifest.get("cleaning_version"),
-    ) != (provider, day.isoformat(), str(_SOURCE_VERSION)):
-        raise CleanDayNotMeasured("The clean-day receipt is not a measured v12 day")
+    ) != (provider, day.isoformat()) or not version_ok:
+        raise CleanDayNotMeasured("The clean-day receipt is not a measured v12+ day")
     files = manifest.get("files")
     if "status" in manifest or not isinstance(files, dict):
         raise CleanDayNotMeasured("The clean day was settled without measured tables")
@@ -223,7 +228,7 @@ def stage_stretch_day(
     tables = {table: window.path.name for table, window in written.items()}
     receipt = {
         **metadata,
-        "source_cleaning_version": str(_SOURCE_VERSION),
+        "source_cleaning_version": str(source["cleaning_version"]),
         "source_manifest_sha256": hashlib.sha256(source_manifest).hexdigest(),
         "tables": tables,
         "files": files,

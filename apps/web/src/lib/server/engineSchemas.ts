@@ -416,6 +416,98 @@ export const dataHealth = z.object({
 	),
 });
 
+const blockShiftTrip = z.object({
+	trip_id: z.string(),
+	route_id: z.string().nullable(),
+	direction_id: z.number().int().nullable(),
+	block_id: z.string().nullable(),
+	vehicle_id: z.string().nullable(),
+	state: z.string(),
+	state_reason: z.string().nullable(),
+	route_has_live_data: z.boolean(),
+	scheduled_start_seconds: z.number().int().nullable(),
+	scheduled_end_seconds: z.number().int().nullable(),
+	scheduled_start: z.string().nullable(),
+	scheduled_end: z.string().nullable(),
+	first_delay_seconds: z.number().int().nullable(),
+	last_delay_seconds: z.number().int().nullable(),
+	scheduled_layover_seconds: z.number().int().nullable(),
+	swapped_from_vehicle: z.string().nullable(),
+});
+
+export const blockShifts = z.object({
+	city: z.string(),
+	service_date: z.iso.date(),
+	day_type: z.enum(['weekday', 'saturday', 'sunday']),
+	mode: z.enum(['block', 'vehicle', 'line']),
+	query: z.string(),
+	state: z.enum(['measured', 'not_measured', 'not_tracked']),
+	state_text: bilingual,
+	block_tracking: z.enum(['published', 'not_published', 'not_tracked', 'unknown']),
+	reason: z.string().nullable(),
+	day: z.object({
+		service_date: z.iso.date(),
+		day_type: z.enum(['weekday', 'saturday', 'sunday']),
+		cleaning_version: z.string(),
+		status: z.enum(['present', 'missing', 'incomplete', 'not_measured']),
+		reason: z.string().nullable(),
+	}),
+	summary: z
+		.object({
+			trip_count: count,
+			ran_count: count,
+			cancelled_count: count,
+			missing_count: count,
+			unconfirmed_count: count,
+			not_measured_count: count,
+			block_count: count,
+			vehicle_count: count,
+			swap_count: count,
+			routes_touched: z.array(z.string()),
+			graph_truncated: z.boolean(),
+		})
+		.nullable(),
+	blocks: z.array(
+		z.object({
+			block_id: z.string(),
+			trip_count: count,
+			routes: z.array(z.string()),
+			vehicles: z.array(z.string()),
+			swap_count: count,
+		}),
+	),
+	vehicles: z.array(
+		z.object({
+			vehicle_id: z.string(),
+			trip_count: count,
+			routes: z.array(z.string()),
+			blocks: z.array(z.string()),
+		}),
+	),
+	trips: z.array(blockShiftTrip),
+	candidates: z.array(
+		z.object({
+			id: z.string(),
+			kind: z.enum(['block', 'vehicle']),
+			trip_count: count,
+			ran_count: count,
+			cancelled_count: count,
+			missing_count: count,
+			first_departure: z.string().nullable(),
+			last_departure: z.string().nullable(),
+			routes: z.array(z.string()),
+			partners: z.array(z.string()),
+		}),
+	),
+	evidence: z.object({
+		cleaning_version: z.string(),
+		method_version: z.string(),
+		days_pending: count,
+		query_ms: z.number(),
+	}),
+});
+
+export type BlockShifts = z.infer<typeof blockShifts>;
 export type MethodEntry = z.infer<typeof methodCatalog>[number];
 export type DataHealthAnswer = z.infer<typeof dataHealth>;
 export type TableHealth = z.infer<typeof tableHealth>;

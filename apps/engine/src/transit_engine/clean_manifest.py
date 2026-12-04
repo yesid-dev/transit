@@ -14,6 +14,7 @@ FEED_POLLS = "feed_polls.parquet"
 PREDICTION_SAMPLES = "prediction_samples.parquet"
 SEGMENT_RUNS = "segment_runs.parquet"
 SEGMENT_RUNS_VERSION = 12
+BLOCK_ID_VERSION = 13
 STRETCH_VERSION = "13"
 ALERT_VERSION = 5
 STOP_ELIGIBILITY_VERSION = 9

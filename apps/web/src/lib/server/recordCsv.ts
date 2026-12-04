@@ -80,7 +80,7 @@ export function invalidRecordCsv(lang: 'en' | 'fr', field: keyof typeof invalidI
 	return csvFailure(400, invalidInput[field][lang]);
 }
 
-function downloadError(lang: 'en' | 'fr', status: number, retryAfter?: string | null) {
+export function downloadError(lang: 'en' | 'fr', status: number, retryAfter?: string | null) {
 	return csvFailure(status, status === 503 ? unavailableText[lang] : invalidText[lang], retryAfter);
 }
 

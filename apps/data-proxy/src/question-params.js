@@ -21,6 +21,7 @@ export const QUESTION_PARAMS = {
   "live-trips": { required: [], optional: ["line", "stop", "trip"] },
   cities: { required: [], optional: [] },
   "data-health": { required: ["from", "to"], optional: [] },
+  blocks: { required: ["date"], optional: ["block", "vehicle", "line", "format", "lang"] },
   "how-we-measure": { required: [], optional: ["lang"] },
 };
 
@@ -34,6 +35,7 @@ const VALID = {
   from_stop: scheduleId,
   to_stop: scheduleId,
   vehicle: scheduleId,
+  block: scheduleId,
   effect: scheduleId,
   cause: scheduleId,
   direction: oneOf("0", "1"),
@@ -65,7 +67,7 @@ export function serviceDate(value) {
 
 export function parseQuestion(url) {
   const catalog = ["/v2/how-we-measure", "/v2/cities"].includes(url.pathname);
-  const match = /^\/v2\/([^/]+)\/(measure|ranking|data-health|search-index|schedule-index|schedule-map|corridor-map|live|live-trips)$/.exec(url.pathname);
+  const match = /^\/v2\/([^/]+)\/(measure|ranking|data-health|blocks|search-index|schedule-index|schedule-map|corridor-map|live|live-trips)$/.exec(url.pathname);
   if (!catalog && !match) return null;
 
   const [, city, route] = match ?? [null, null, url.pathname.slice("/v2/".length)];
@@ -100,8 +102,8 @@ export function parseQuestion(url) {
     params.set("lines", JSON.stringify([...new Set(ids)].sort()));
   }
 
-  const start = params.get("from");
-  const end = params.get("to");
+  let start = params.get("from");
+  let end = params.get("to");
   if (required.includes("to")) {
     const days = (serviceDate(end) - serviceDate(start)) / 86_400_000 + 1;
     if (!(days >= 1 && days <= 400)) {
@@ -110,6 +112,21 @@ export function parseQuestion(url) {
     if (params.has("alert_details") && days > 7) {
       throw new Error("alert_details supports at most 7 service dates");
     }
+  }
+  if (route === "blocks") {
+    const day = params.get("date");
+    if (!Number.isFinite(serviceDate(day))) {
+      throw new Error("provide a valid YYYY-MM-DD date");
+    }
+    const selectors = ["block", "vehicle", "line"].filter((name) => params.has(name));
+    if (selectors.length !== 1) {
+      throw new Error("provide exactly one of block, vehicle or line");
+    }
+    if (params.get(selectors[0]).length > 256) {
+      throw new Error("selector is too long");
+    }
+    start = day;
+    end = day;
   }
   if (params.has("departure") && (!params.has("line") || !params.has("direction"))) {
     throw new Error("departure requires line and direction");

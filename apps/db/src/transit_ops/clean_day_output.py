@@ -40,6 +40,7 @@ TRIP_DAYS = TableSchema.from_columns(
         ("wheelchair_accessible", "integer", False),
         ("terminus_reached_at_utc", _TIME, False),
         ("terminus_vehicle_id", "text", False),
+        ("block_id", "text", False),
     ),
     _TRIP_KEY,
 )

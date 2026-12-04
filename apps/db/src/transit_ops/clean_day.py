@@ -50,7 +50,7 @@ GPS_ENTRY_MAX_GAP_SECONDS = 160
 # Require several opportunities to see early reporting around departure, even
 # for short trips, at normal 20 to 60 second feed cadences.
 ABSENCE_LEAD_SECONDS = 300
-CLEANING_VERSION = "12"
+CLEANING_VERSION = "13"
 MAX_SEGMENT_RUN_MULTIPLE = 5
 PREDICTION_HORIZONS_MINUTES = (1, 3, 5, 10, 15, 20, 30)
 _PREDICTION_HORIZONS_SECONDS = tuple(minutes * 60 for minutes in PREDICTION_HORIZONS_MINUTES)
@@ -129,6 +129,7 @@ class Trip:
     progress: dict[str, tuple[int, int]] = field(default_factory=dict)
     last_source: dict[str, int] = field(default_factory=dict)
     wheelchair_accessible: int | None = None
+    block_id: str | None = None
     endpoints: tuple[int, int] | None = None
     origin_layovers: dict[str, Reading] = field(default_factory=dict)
     terminus: tuple[int, str] | None = None
@@ -301,6 +302,7 @@ def _scheduled(schedule: ArchiveScheduleContext, day: date, trip_id: str, anchor
         end=anchor + trip.last_arrival_s,
         unique_sequences=unique,
         wheelchair_accessible=trip.wheelchair_accessible,
+        block_id=trip.block_id,
         endpoints=(min(stops), max(stops)) if stops else None,
     )
 
@@ -594,6 +596,7 @@ class CleanDay:
                 trip.wheelchair_accessible,
                 _timestamp(trip.terminus[0]) if trip.terminus else None,
                 trip.terminus[1] if trip.terminus else None,
+                trip.block_id,
             )
 
     def stop_rows(self, *, write_segment: Callable[[Row], object] | None = None) -> Iterator[Row]:

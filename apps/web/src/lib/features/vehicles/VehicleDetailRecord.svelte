@@ -760,7 +760,25 @@
 				key: 'method',
 				label: t('Method', 'Méthode'),
 				text: null,
-				link: { href: vehicleHref('/metrics', url, locale, data.city), label: term.method },
+				links: [
+					{ href: vehicleHref('/metrics', url, locale, data.city), label: term.method },
+					...(data.id
+						? [
+								{
+									href: (() => {
+										const target = new URL(
+											vehicleHref('/blocks', url, locale, data.city),
+											url.origin,
+										);
+										target.searchParams.set('vehicle', data.id);
+										if (data.period?.to) target.searchParams.set('date', data.period.to);
+										return `${target.pathname}${target.search}`;
+									})(),
+									label: t('Daily shift & blocks', 'Quart quotidien et blocs'),
+								},
+							]
+						: []),
+				],
 			},
 			{
 				key: 'error',
