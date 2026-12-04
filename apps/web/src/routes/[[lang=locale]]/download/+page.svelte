@@ -245,7 +245,7 @@
 						size="sm"
 						class="mt-1 @max-[9rem]:size-3"
 					/>
-					<span class="min-w-0 [overflow-wrap:anywhere]">{label}</span>
+					<span class="min-w-0 [overflow-wrap:normal]">{label}</span>
 				</button>
 			{/snippet}
 		</Collapsible.Trigger>
@@ -642,14 +642,14 @@
 									<ul class="flex min-w-0 flex-wrap gap-x-4">
 										<li class="min-w-0 max-w-full">
 											<a
-												class="inline-flex min-h-11 max-w-full items-center text-primary underline [overflow-wrap:anywhere]"
+												class="inline-flex min-h-11 max-w-full items-center text-primary underline"
 												href={OPEN_DATA_CATALOG_URL}
 												>{t('Open Data catalog (JSON)', 'Catalogue données ouvertes (JSON)')}</a
 											>
 										</li>
 										<li class="min-w-0 max-w-full">
 											<a
-												class="inline-flex min-h-11 max-w-full items-center text-primary underline [overflow-wrap:anywhere]"
+												class="inline-flex min-h-11 max-w-full items-center text-primary underline"
 												href={DUCKLAKE_LATEST_URL}
 												>{t('DuckLake catalog file', 'Fichier catalogue DuckLake')}</a
 											>
@@ -722,7 +722,7 @@
 									{/if}
 									<p class="min-w-0 max-w-full">
 										<a
-											class="inline-flex min-h-11 max-w-full items-center text-primary underline [overflow-wrap:anywhere]"
+											class="inline-flex min-h-11 max-w-full items-center text-primary underline"
 											href="/llms.txt"
 											>{t(
 												'Machine-readable index (/llms.txt)',
@@ -810,6 +810,6 @@
 	.sql-example code {
 		white-space: pre-wrap;
 		word-break: normal;
-		overflow-wrap: anywhere;
+		overflow-wrap: normal;
 	}
 </style>

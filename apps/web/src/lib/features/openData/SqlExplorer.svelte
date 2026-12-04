@@ -130,12 +130,14 @@
 	<p class="text-sm text-muted-foreground">{copy.sectionLead}</p>
 
 	{#if availableTables.length}
-		<p class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted-foreground">
+		<p
+			class="explorer-tables flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted-foreground"
+		>
 			<span>{copy.availableViews}</span>
 			{#each availableTables as table (table)}
-				<code
-					class="max-w-full rounded border border-border px-1.5 py-0.5 text-foreground [overflow-wrap:anywhere]"
-					>{table}</code
+				<code class="max-w-full rounded border border-border px-1.5 py-0.5 text-foreground"
+					>{#each table.split(/(?<=_)/u) as part, index (index)}{#if index}<wbr
+							/>{/if}{part}{/each}</code
 				>
 			{/each}
 		</p>
@@ -234,3 +236,15 @@
 		</div>
 	{/if}
 </div>
+
+<style>
+	.explorer-tables {
+		container-type: inline-size;
+	}
+	.explorer-tables code {
+		max-inline-size: 100%;
+		font-size: min(1em, 11cqi);
+		overflow-wrap: normal;
+		word-break: normal;
+	}
+</style>
