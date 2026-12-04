@@ -86,6 +86,22 @@ def _run_scheduled(*, stretch: bool = False) -> None:
             failed = True
     if failed:
         raise SystemExit(1)
+    if not stretch and os.environ.get("TRANSIT_PUBLISH_OPEN_DATA") == "1":
+        _run_open_data()
+
+
+def _run_open_data() -> None:
+    from pathlib import Path
+
+    from transit_ops.open_data_catalog import publish_open_data_catalog
+
+    mirror_env = os.environ.get("TRANSIT_OPEN_DATA_LOCAL_MIRROR", "").strip()
+    local_mirror = Path(mirror_env) if mirror_env else None
+    result = publish_open_data_catalog(
+        "s3://transit-clean",
+        local_mirror=local_mirror if local_mirror and local_mirror.is_dir() else None,
+    )
+    typer.echo(json.dumps(result, sort_keys=True))
 
 
 def main() -> None:
@@ -93,7 +109,11 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--run-scheduled", action="store_true")
     mode.add_argument("--run-stretch", action="store_true")
+    mode.add_argument("--run-open-data", action="store_true")
     arguments = parser.parse_args()
+    if arguments.run_open_data:
+        _run_open_data()
+        return
     if arguments.run_scheduled or arguments.run_stretch:
         _run_scheduled(stretch=arguments.run_stretch)
         return

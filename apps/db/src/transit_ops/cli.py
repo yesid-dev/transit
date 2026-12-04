@@ -168,6 +168,52 @@ def clean_days_command(
         )
 
 
+@app.command("publish-open-data")
+def publish_open_data_command(
+    clean: Annotated[
+        str, typer.Option("--clean", help="Clean Parquet root directory or s3:// URL.")
+    ],
+    dest: Annotated[
+        str | None,
+        typer.Option("--dest", help="Output root directory or s3:// URL (defaults to --clean)."),
+    ] = None,
+    public_base_url: Annotated[
+        str,
+        typer.Option(
+            "--public-base-url",
+            help="Public HTTPS base URL serving the Frozen DuckLake catalog and Parquet files.",
+        ),
+    ] = "https://data.yesid.dev/v2/open-data",
+    cleaning_version: Annotated[
+        str | None,
+        typer.Option("--cleaning-version", help="Clean schema version (defaults to current)."),
+    ] = None,
+    local_mirror: Annotated[
+        Path | None,
+        typer.Option(
+            "--local-mirror",
+            help="Optional local clean Parquet mirror to read footers from instead of S3.",
+        ),
+    ] = None,
+) -> None:
+    """Build and publish the read-only Frozen DuckLake catalog and catalog.json."""
+    from transit_ops.clean_day import CLEANING_VERSION
+    from transit_ops.open_data_catalog import publish_open_data_catalog
+
+    try:
+        result = publish_open_data_catalog(
+            clean,
+            dest,
+            cleaning_version=cleaning_version or CLEANING_VERSION,
+            public_base_url=public_base_url,
+            local_mirror=local_mirror,
+        )
+    except (ValueError, OSError, RuntimeError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(json.dumps(result, indent=2, sort_keys=True))
+
+
 @app.command("show-config")
 def show_config() -> None:
     """Print the current configuration with secrets redacted."""

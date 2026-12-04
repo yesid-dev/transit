@@ -19,7 +19,7 @@ export TRANSIT_CLEAN_BUILDER_COMMIT
 TRANSIT_CLEAN_BUILDER_COMMIT=$(< "$release/.revision")
 mode=${1:---run-scheduled}
 case $mode in
-  --run-scheduled | --run-stretch) ;;
-  *) echo "Usage: run-clean-days.sh [--run-scheduled | --run-stretch]" >&2; exit 2 ;;
+  --run-scheduled | --run-stretch | --run-open-data) ;;
+  *) echo "Usage: run-clean-days.sh [--run-scheduled | --run-stretch | --run-open-data]" >&2; exit 2 ;;
 esac
 exec "$app_dir/.venv/bin/python" -m transit_ops.clean_days_plan "$mode"
