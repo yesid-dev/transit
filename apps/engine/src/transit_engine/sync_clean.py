@@ -86,6 +86,8 @@ class R2:
                 )
             )
         )
+        if not targets:
+            raise RuntimeError(f"No provider declarations found in {provider_directory()}")
         items: dict[str, int] = {}
         for city in targets:
             items.update(self.listing(city, "--include", f"/*/v{version}/**"))

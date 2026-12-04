@@ -9,6 +9,7 @@ Type=oneshot
 User=transit-engine-sync
 EnvironmentFile=/etc/transit-engine/engine.env
 EnvironmentFile=/etc/transit-engine/r2.env
+Environment=ENGINE_PROVIDER_DECLARATIONS=/opt/transit-engine/current/apps/db/config/providers
 ExecStart=/opt/transit-engine/current/apps/engine/.venv/bin/python -m transit_engine.sync_clean
 UMask=0022
 MemoryMax=384M

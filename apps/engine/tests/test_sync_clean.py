@@ -242,17 +242,11 @@ def test_r2_listing_and_inventory_scope_rclone_to_prefixes(tmp_path: Path) -> No
         def run(self, *args: str, output: BinaryIO | int = -1) -> bytes:
             calls.append(args)
             if args[1] == f"{REMOTE}/stretch/v13":
-                return json.dumps(
-                    [{"Path": "stm/2026-11-27/manifest.json", "Size": 42}]
-                ).encode()
+                return json.dumps([{"Path": "stm/2026-11-27/manifest.json", "Size": 42}]).encode()
             if args[1] == f"{REMOTE}/stm":
-                return json.dumps(
-                    [{"Path": "2026-11-21/v12/manifest.json", "Size": 99}]
-                ).encode()
+                return json.dumps([{"Path": "2026-11-21/v12/manifest.json", "Size": 99}]).encode()
             if args[1] == f"{REMOTE}/search/v1":
-                return json.dumps(
-                    [{"Path": "stm/2026-11-21/v12.json", "Size": 12}]
-                ).encode()
+                return json.dumps([{"Path": "stm/2026-11-21/v12.json", "Size": 12}]).encode()
             return b"[]"
 
     remote = RecordingR2()
@@ -277,3 +271,26 @@ def test_r2_listing_and_inventory_scope_rclone_to_prefixes(tmp_path: Path) -> No
         ("lsjson", f"{REMOTE}/corridors/v1", *base_flags),
     ]
     assert all(call[1] != REMOTE for call in calls)
+
+
+def test_r2_inventory_fails_clearly_when_provider_directory_is_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ENGINE_PROVIDER_DECLARATIONS", str(tmp_path))
+
+    class StubR2(R2):
+        def __init__(self) -> None:
+            pass
+
+    with pytest.raises(RuntimeError, match="No provider declarations found"):
+        StubR2().inventory(13)
+
+
+def test_linux_sync_service_sets_provider_declarations() -> None:
+    unit = (
+        Path(__file__).resolve().parents[1] / "ops/linux/transit-engine-sync.service"
+    ).read_text(encoding="utf-8")
+    assert (
+        "Environment=ENGINE_PROVIDER_DECLARATIONS=/opt/transit-engine/current/apps/db/config/providers"
+        in unit
+    )
