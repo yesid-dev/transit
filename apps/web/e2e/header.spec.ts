@@ -7,6 +7,7 @@ import {
 	FRAME_MENU,
 	NAV_GROUPS,
 	FOOTER_INFO_NAV,
+	YESID_HOUSE_LINK,
 } from '../src/lib/content/nav';
 import { DEFAULT_LOCALE, PUBLISHED_LOCALES, type Locale } from '../src/lib/i18n/config';
 import { localizeHref } from '../src/lib/i18n/routing';
@@ -90,7 +91,10 @@ for (const locale of PUBLISHED_LOCALES) {
 		for (const [index, item] of destinations.entries()) {
 			await expect(menu.getByRole('link').nth(index)).toHaveAccessibleName(item.label[locale]);
 		}
-		await expect(menu.getByRole('link')).toHaveCount(destinations.length);
+		await expect(menu.getByRole('link').nth(destinations.length)).toHaveAccessibleName(
+			`${YESID_HOUSE_LINK.label[locale]} ${copy.newTab}`,
+		);
+		await expect(menu.getByRole('link')).toHaveCount(destinations.length + 1);
 	});
 	for (const item of [...SURFACE_NAV, ...AUDIT_NAV, ...FOOTER_INFO_NAV]) {
 		test(`${locale}: the footer link to ${item.href} still answers`, async ({ page }) => {

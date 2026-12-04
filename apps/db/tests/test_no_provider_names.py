@@ -37,16 +37,6 @@ LEGACY = {
             r"octranspo: 'Contains information licensed under the Open Government Licence .*',",
         ),
     ),
-    "apps/web/src/lib/features/roadmap/roadmap.copy.ts": (
-        "Roadmap names the city whose record is in progress; editorial copy, not a code path; "
-        "it moves to Available at the switch.",
-        (
-            r"en: 'Transit already collects the STO’s data\. Gatineau opens here once its record "
-            r"has been checked\.',",
-            r"fr: 'Transit recueille déjà les données de la STO\. Gatineau s’ajoutera ici une fois "
-            r"son bilan vérifié\.',",
-        ),
-    ),
     "apps/web/src/lib/features/metrics/easterWords.ts": (
         "Decorative terms used by the archived v1 metrics explainer.",
         (r"'(?:stm|octranspo|sto)',",),

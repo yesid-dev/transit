@@ -151,8 +151,8 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 			fr: 'Gatineau',
 		},
 		description: {
-			en: 'Gatineau (STO) is live alongside Montreal and Ottawa, with its own daily record, live map, diagnostics and cleaned downloads.',
-			fr: 'Gatineau (STO) est en ligne aux côtés de Montréal et d’Ottawa, avec son bilan quotidien, sa carte en direct, ses diagnostics et ses téléchargements nettoyés.',
+			en: 'Gatineau is live alongside Montreal and Ottawa, with its own daily record, live map, diagnostics and cleaned downloads.',
+			fr: 'Gatineau est en ligne aux côtés de Montréal et d’Ottawa, avec son bilan quotidien, sa carte en direct, ses diagnostics et ses téléchargements nettoyés.',
 		},
 		screens: ['overview', 'map', 'download'],
 	},
