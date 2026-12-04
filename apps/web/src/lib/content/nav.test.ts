@@ -23,7 +23,14 @@ describe('grouped navigation', () => {
 			'lines',
 			'stops',
 			'vehicles',
+			'blocks',
 		]);
+		expect(footer.filter((item) => item.group === 'reports').map((item) => item.key)).toContain(
+			'scheduleChanges',
+		);
+		expect(footer.filter((item) => item.group === 'reports').map((item) => item.key)).toContain(
+			'fleetSupply',
+		);
 		expect(footer.find((item) => item.key === 'repeatOffenders')?.label).toEqual({
 			en: 'Worst trips and vehicles',
 			fr: 'Pires trajets et véhicules',
@@ -179,8 +186,21 @@ describe('AUDIT_NAV (side-nav Audit group)', () => {
 
 	it('isSurfaceActive highlights the audit item on its own path', () => {
 		const hotspots = AUDIT_NAV.find((i) => i.key === 'hotspots')!;
+		const repeatOffenders = AUDIT_NAV.find((i) => i.key === 'repeatOffenders')!;
 		expect(isSurfaceActive(hotspots, '/rankings')).toBe(true);
 		expect(isSurfaceActive(hotspots, '/status')).toBe(false);
+		expect(isSurfaceActive(hotspots, '/rankings', new URLSearchParams('kind=departure'))).toBe(
+			false,
+		);
+		expect(
+			isSurfaceActive(repeatOffenders, '/rankings', new URLSearchParams('kind=departure')),
+		).toBe(true);
+		expect(isSurfaceActive(repeatOffenders, '/rankings', new URLSearchParams('kind=vehicle'))).toBe(
+			true,
+		);
+		expect(isSurfaceActive(repeatOffenders, '/rankings', new URLSearchParams('kind=line'))).toBe(
+			false,
+		);
 	});
 });
 

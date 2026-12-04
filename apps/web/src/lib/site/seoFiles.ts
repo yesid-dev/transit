@@ -1,6 +1,15 @@
 import type { PublicSiteConfig } from './config';
 import { localizeHref } from '#lib/i18n/index.ts';
+import {
+	FOOTER_INFO_NAV,
+	NAV_GROUPS,
+	NAV_ITEMS,
+	SEARCH_LABEL,
+	YESID_HOUSE_LINK,
+} from '#lib/content/nav.ts';
+import { resolveRouteSeo } from '#lib/seo/routeSeo.ts';
 import { rankingKinds, rankingPathForKind } from '#lib/features/rankings/rankingUrls.ts';
+import { providers as publishedNetworks } from '../../../static/og/manifest.json';
 import {
 	emitAlternateSitemapEntries,
 	emitSitemapDocument,
@@ -15,6 +24,7 @@ export const PATHS = [
 	'/lines',
 	'/stops',
 	'/vehicles',
+	'/blocks',
 	'/network',
 	'/search',
 	'/metrics',
@@ -22,6 +32,8 @@ export const PATHS = [
 	'/status',
 	...rankingKinds.map(rankingPathForKind),
 	'/receipt',
+	'/schedule-changes',
+	'/fleet-supply',
 	'/alerts',
 	'/privacy',
 	'/terms',
@@ -53,6 +65,66 @@ export function buildRobotsTxt(config: PublicSiteConfig): string {
 		sitemap: config.indexing ? `${config.siteOrigin}/sitemap.xml` : undefined,
 		disallow: ['/_kit', '/fr/_kit', '/api/'],
 	});
+}
+
+export function buildLlmsTxt(
+	config: PublicSiteConfig,
+	dataOrigin = 'https://data.yesid.dev',
+): string {
+	const origin = config.siteOrigin.replace(/\/$/, '');
+	const apiOrigin = dataOrigin.replace(/\/$/, '');
+	const apiHost = new URL(apiOrigin).host;
+	const networks = publishedNetworks
+		.map((provider) => `${provider.labels.en.city} ${provider.labels.en.operator}`)
+		.join(', ');
+	const lines: string[] = [
+		'# Transit',
+		'',
+		`> An independent public record of transit service delivered (${networks}) built from archived GTFS timetables and GTFS-Realtime feeds. Bilingual (English at /, French at /fr).`,
+		'',
+	];
+	for (const group of NAV_GROUPS) {
+		lines.push(`## ${group.label.en}`);
+		lines.push('');
+		for (const item of NAV_ITEMS.filter((entry) => entry.group === group.key)) {
+			const seo = resolveRouteSeo(`${origin}${item.href}`, 'en');
+			const description =
+				item.key === 'repeatOffenders'
+					? 'Individual departures and vehicles ranked by repeated lateness across the chosen period.'
+					: seo.description;
+			lines.push(`- [${item.label.en}](${origin}${item.href}): ${description}`);
+		}
+		if (group.key === 'explore') {
+			const searchSeo = resolveRouteSeo(`${origin}/search`, 'en');
+			lines.push(`- [${SEARCH_LABEL.en}](${origin}/search): ${searchSeo.description}`);
+		}
+		if (group.key === 'about') {
+			lines.push(
+				`- [${YESID_HOUSE_LINK.label.en}](${YESID_HOUSE_LINK.href}): Independent portfolio and tools by Yesid.`,
+			);
+		}
+		lines.push('');
+	}
+	lines.push(`## Public data API (${apiHost}/v2)`);
+	lines.push('');
+	lines.push(
+		`- [City catalog](${apiOrigin}/v2/cities): Public providers, record windows, cleaning version and capabilities.`,
+	);
+	lines.push(
+		`- [Method catalog](${apiOrigin}/v2/how-we-measure): Bilingual definitions, units, minimum samples and limits for all Record measures and operational diagnostics.`,
+	);
+	lines.push(
+		`- Record questions: \`GET ${apiOrigin}/v2/{city}/measure\`, \`/ranking\`, \`/data-health\`, \`/schedule-diff\`, \`/fleet-supply\`, \`/blocks\`, \`/live\`, \`/live-trips\`, and \`/download\`.`,
+	);
+	lines.push('');
+	lines.push('## Legal and project info');
+	lines.push('');
+	for (const item of FOOTER_INFO_NAV) {
+		const seo = resolveRouteSeo(`${origin}${item.href}`, 'en');
+		lines.push(`- [${item.label.en}](${origin}${item.href}): ${seo.description}`);
+	}
+	lines.push('');
+	return lines.join('\n');
 }
 
 function localizedEntries(

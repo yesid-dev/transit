@@ -41,6 +41,16 @@ export const SHARE_COPY = {
 			cta: 'Trouver un arrêt',
 		},
 	},
+	'/vehicles': {
+		en: {
+			support: 'Every vehicle seen in service, with its days, hours and lines',
+			cta: 'Browse vehicles',
+		},
+		fr: {
+			support: 'Chaque véhicule vu en service, avec ses jours, ses heures et ses lignes',
+			cta: 'Voir les véhicules',
+		},
+	},
 	'/network': {
 		en: {
 			support: 'How on time the network ran and how much of its service was delivered',
@@ -120,6 +130,36 @@ export const SHARE_COPY = {
 		fr: {
 			support: 'Une journée de service, sa ponctualité et ses trajets effectués',
 			cta: 'Lire le rapport quotidien',
+		},
+	},
+	'/schedule-changes': {
+		en: {
+			support: 'Timetable changes between two service dates, by line and time of day',
+			cta: 'Compare timetables',
+		},
+		fr: {
+			support: 'Écarts entre deux dates de service, par ligne et plage de la journée',
+			cta: 'Comparer les dates',
+		},
+	},
+	'/fleet-supply': {
+		en: {
+			support: 'Vehicles reporting in service against planned trips across one service day',
+			cta: 'View fleet supply',
+		},
+		fr: {
+			support: 'Véhicules actifs en service face aux trajets planifiés sur une journée',
+			cta: 'Voir l’offre de véhicules',
+		},
+	},
+	'/blocks': {
+		en: {
+			support: 'Daily vehicle shifts, GTFS blocks, layovers and mid-day vehicle swaps',
+			cta: 'Explore shifts',
+		},
+		fr: {
+			support: 'Quarts de véhicules, blocs GTFS, battements et relèves en cours de journée',
+			cta: 'Explorer les quarts',
 		},
 	},
 	'/alerts': {

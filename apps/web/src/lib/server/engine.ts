@@ -233,6 +233,7 @@ export function getScheduleDiff(
 	before: string,
 	after: string,
 	options: { line?: string; direction?: '0' | '1'; visitorIp?: string | null } = {},
+	signal?: AbortSignal,
 ) {
 	return recordQuery(
 		scheduleDiffQuestion(city, before, after, {
@@ -241,6 +242,7 @@ export function getScheduleDiff(
 		}),
 		scheduleDiff,
 		options.visitorIp,
+		signal,
 	);
 }
 

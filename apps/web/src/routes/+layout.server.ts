@@ -96,6 +96,22 @@ function scheduleForPage(
 					: {}),
 			};
 		}
+		case localRoute + '/schedule-changes': {
+			const line = url.searchParams.get('line')?.trim() || null;
+			const directions = line ? route_directions?.[line] : undefined;
+			return {
+				date,
+				routes,
+				stops: line ? stops.filter((stop) => stop.routes?.includes(line)) : [],
+				...(line && directions
+					? {
+							route_directions: {
+								[line]: directions.map(({ dir, headsign }) => ({ dir, headsign })),
+							},
+						}
+					: {}),
+			};
+		}
 		default:
 			return { date, routes, stops: [] };
 	}
@@ -133,6 +149,11 @@ function patternLines(
 			const id = params.id?.trim() || params.id;
 			const lines = schedule.stops.find((stop) => stop.id === id)?.routes ?? [];
 			return lines.length ? new Set(lines) : null;
+		}
+		case localRoute + '/schedule-changes':
+		case localRoute + '/blocks': {
+			const line = url.searchParams.get('line')?.trim() || null;
+			return line ? new Set([line]) : null;
 		}
 		default:
 			return null;

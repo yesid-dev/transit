@@ -15,12 +15,16 @@ const PATHS = [
 	'/map',
 	'/lines',
 	'/stops',
+	'/vehicles',
+	'/blocks',
 	'/network',
 	'/search',
 	'/metrics',
 	'/status',
 	'/rankings',
 	'/receipt',
+	'/schedule-changes',
+	'/fleet-supply',
 	'/alerts',
 	'/privacy',
 	'/terms',
@@ -34,12 +38,16 @@ const SURFACE_PATHS = [
 	'/map',
 	'/lines',
 	'/stops',
+	'/vehicles',
+	'/blocks',
 	'/network',
 	'/search',
 	'/metrics',
 	'/status',
 	'/rankings',
 	'/receipt',
+	'/schedule-changes',
+	'/fleet-supply',
 	'/alerts',
 	'/privacy',
 	'/terms',
@@ -219,6 +227,14 @@ describe('resolveBreadcrumbTrail', () => {
 		const trail = resolveBreadcrumbTrail('/fr/stop/52001', 'fr');
 		expect(trail.map((c) => c.name)).toEqual(['Accueil', 'Arrêts', '52001']);
 		expect(trail.map((c) => c.path)).toEqual(['/', '/stops', '/stop/52001']);
+	});
+
+	it('builds Home > Vehicles > <id> for a vehicle detail path, localized', () => {
+		const en = resolveBreadcrumbTrail('/vehicle/4401', 'en');
+		expect(en.map((c) => c.name)).toEqual(['Home', 'Vehicles', '4401']);
+		expect(en.map((c) => c.path)).toEqual(['/', '/vehicles', '/vehicle/4401']);
+		const fr = resolveBreadcrumbTrail('/fr/vehicle/4401', 'fr');
+		expect(fr.map((c) => c.name)).toEqual(['Accueil', 'Véhicules', '4401']);
 	});
 
 	it('returns an empty trail for non-detail surfaces and bare detail paths', () => {

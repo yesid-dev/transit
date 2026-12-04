@@ -45,6 +45,8 @@ export { providerHasAlerts } from '#lib/site/providerCapabilities.ts';
 export function providerHref(url: URL, provider: string, lang = pathLocale(url.pathname)): string {
 	let path = delocalizePath(url.pathname);
 	if (path.startsWith('/lines/')) path = '/lines';
+	if (path.startsWith('/vehicle/')) path = '/vehicles';
+	if (path.startsWith('/departure/')) path = '/network';
 	if (/^\/(stop|trip)\//.test(path)) path = '/map';
 	const next = new URL(localizeHref(path, lang), url);
 	if (path !== '/map' && path !== '/receipt') {

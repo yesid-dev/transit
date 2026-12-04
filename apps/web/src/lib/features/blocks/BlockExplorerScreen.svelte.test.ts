@@ -1,4 +1,4 @@
-import { render } from '@testing-library/svelte';
+import { fireEvent, render } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import type { BlockShifts } from '#lib/server/engine.ts';
@@ -125,7 +125,7 @@ const measuredBlock: BlockShifts = {
 };
 
 describe('BlockExplorerScreen', () => {
-	it('renders v13 block shift summary, swaps, layovers and CSV download link', () => {
+	it('renders v13 block shift summary, swaps, layovers and CSV download action', async () => {
 		const view = render(BlockExplorerScreen, {
 			props: {
 				city: 'octranspo',
@@ -137,8 +137,8 @@ describe('BlockExplorerScreen', () => {
 				line: null,
 				shifts: { kind: 'answer', answer: measuredBlock },
 				routes: [
-					{ id: '88', short_name: '88', long_name: 'Baseline' },
-					{ id: '11', short_name: '11', long_name: 'Parliament' },
+					{ id: '88', short: '88', long: 'Baseline' },
+					{ id: '11', short: '11', long: 'Parliament' },
 				],
 				locale: 'en',
 			},
@@ -148,11 +148,12 @@ describe('BlockExplorerScreen', () => {
 		expect(view.getAllByText(/4402 \(swap from 4401\)/).length).toBeGreaterThan(0);
 		expect(view.getAllByText('+1 min -> +5 min').length).toBeGreaterThan(0);
 		expect(view.getByText('10 min')).toBeTruthy();
-		const csvLink = view.getByRole('link', { name: 'Download CSV' });
+		await fireEvent.click(view.getByRole('button', { name: 'Download' }));
+		const csvLink = view.getByRole('link', { name: /CSV/i });
 		expect(csvLink.getAttribute('href')).toContain('/blocks/record.csv');
 	});
 
-	it('explains v12 not_tracked state honestly in French when querying by block ID', () => {
+	it('explains v12 not_tracked state honestly in French without claiming vehicles are untracked', () => {
 		const notTracked: BlockShifts = {
 			...measuredBlock,
 			state: 'not_tracked',
@@ -182,5 +183,6 @@ describe('BlockExplorerScreen', () => {
 
 		expect(view.getByText('Quart indisponible')).toBeTruthy();
 		expect(view.getByText(/ne sont pas encore enregistrés/i)).toBeTruthy();
+		expect(view.queryByText(/véhicules ne sont pas suivis/i)).toBeNull();
 	});
 });

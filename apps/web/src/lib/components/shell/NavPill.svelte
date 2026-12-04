@@ -13,6 +13,10 @@
 	import CalendarDaysIcon from '@lucide/svelte/icons/calendar-days';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import TramFrontIcon from '@lucide/svelte/icons/tram-front';
+	import BlocksIcon from '@lucide/svelte/icons/blocks';
+	import GitCompareArrowsIcon from '@lucide/svelte/icons/git-compare-arrows';
+	import GaugeIcon from '@lucide/svelte/icons/gauge';
+	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import {
@@ -97,7 +101,7 @@
 	const toItem = (item: NavItem) => ({
 		href: hrefFor(item.href),
 		label: item.label[locale],
-		current: isSurfaceActive(item, currentPath),
+		current: isSurfaceActive(item, currentPath, url.searchParams),
 	});
 	const MENU_ICONS: Record<NavItem['key'], Component<{ class?: string }>> = {
 		overview: HouseIcon,
@@ -105,12 +109,15 @@
 		lines: RouteIcon,
 		stops: MapPinIcon,
 		vehicles: TramFrontIcon,
+		blocks: BlocksIcon,
 		download: DownloadIcon,
 		network: WaypointsIcon,
 		metrics: RulerIcon,
 		status: ActivityIcon,
 		hotspots: ListOrderedIcon,
 		receipt: CalendarDaysIcon,
+		scheduleChanges: GitCompareArrowsIcon,
+		fleetSupply: GaugeIcon,
 		repeatOffenders: ListOrderedIcon,
 		alerts: TriangleAlertIcon,
 	};
@@ -124,10 +131,24 @@
 	const menuGroups = $derived(
 		NAV_GROUPS.map((group) => ({
 			label: group.label[locale],
-			items: FRAME_MENU.filter((item) => item.group === group.key).map((item) => ({
-				...toItem(item),
-				icon: MENU_ICONS[item.key],
-			})),
+			items: [
+				...FRAME_MENU.filter((item) => item.group === group.key).map((item) => ({
+					...toItem(item),
+					icon: MENU_ICONS[item.key],
+				})),
+				...(group.key === 'about'
+					? [
+							{
+								href: YESID_HOUSE_LINK.href,
+								label: YESID_HOUSE_LINK.label[locale],
+								current: false,
+								external: true,
+								ariaLabel: `${YESID_HOUSE_LINK.label[locale]} ${navCopy.newTab}`,
+								icon: ArrowUpRightIcon,
+							},
+						]
+					: []),
+			],
 		})),
 	);
 

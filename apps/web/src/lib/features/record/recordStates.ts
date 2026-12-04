@@ -7,6 +7,7 @@ const states = {
 	delay_unknown: { glyph: '○', en: 'Delay unknown', fr: 'Retard inconnu' },
 	not_reporting: { glyph: '◇', en: 'Not reporting', fr: 'Sans signalement' },
 	alerts_not_tracked: { glyph: '⊠', en: 'Not tracked', fr: 'Non suivi' },
+	blocks_not_tracked: { glyph: '⊠', en: 'Not tracked', fr: 'Non suivi' },
 	not_tracked: {
 		glyph: '⊠',
 		en: 'Vehicles are not tracked in this city',

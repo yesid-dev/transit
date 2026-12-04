@@ -52,6 +52,9 @@ export function frameControlsState(url: URL, clock: FrameClock, errorPage = fals
 			vehicle ||
 			path === '/alerts' ||
 			path === '/status' ||
+			path === '/schedule-changes' ||
+			path === '/fleet-supply' ||
+			path === '/blocks' ||
 			(mode === 'record' && departure));
 	const showDayCut = !errorPage && mode === 'record' && (multiDayCutPath || vehicle || map);
 	const showHourCut = !errorPage && mode === 'record' && (multiDayCutPath || map);

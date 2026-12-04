@@ -10,7 +10,10 @@ export interface AboutRailContext {
 export const aboutRailContext = Symbol('about figures rail');
 
 export const frameSurfaceRailContext = Symbol('frame surface rail');
-export type RegisterFrameSurfaceRail = (rail: Snippet<[SurfaceRailContext]>) => () => void;
+export type RegisterFrameSurfaceRail = (
+	rail: Snippet<[SurfaceRailContext]>,
+	summary?: () => string | undefined,
+) => () => void;
 
 export const mapControlsSheetContext = Symbol('map controls sheet');
 export interface MapControlsSheetContext {

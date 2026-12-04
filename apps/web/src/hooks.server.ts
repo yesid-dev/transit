@@ -176,6 +176,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 		(event.route.id === '/[[lang=locale]]/alerts' &&
 			event.url.searchParams.get('frameMode') !== 'live') ||
 		event.route.id === '/[[lang=locale]]/receipt' ||
+		event.route.id === '/[[lang=locale]]/download' ||
 		event.route.id === '/[[lang=locale]]/blocks' ||
 		event.route.id === '/[[lang=locale]]/fleet-supply' ||
 		event.route.id === '/[[lang=locale]]/schedule-changes' ||

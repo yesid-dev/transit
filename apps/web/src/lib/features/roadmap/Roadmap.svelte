@@ -41,7 +41,7 @@
 			<div class="roadmap-content min-w-0" data-slot="screen-content">
 				<RecordGroup><p data-slot="screen-answer">{copy.introduction}</p></RecordGroup>
 
-				{#each ROADMAP_STATES as state (state)}
+				{#each ROADMAP_STATES.filter( (state) => ROADMAP_ENTRIES.some((entry) => entry.state === state), ) as state (state)}
 					<RecordGroup aria-labelledby={`roadmap-${state}`}>
 						<h2 id={`roadmap-${state}`}>{copy.states[state]}</h2>
 						<ol class="entries" role="list">

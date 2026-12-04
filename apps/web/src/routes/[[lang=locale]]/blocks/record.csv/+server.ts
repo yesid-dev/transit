@@ -1,4 +1,4 @@
-import { isIsoDate } from '#lib/features/blocks/blocks.ts';
+import { isIsoDate, isValidScheduleId } from '#lib/features/blocks/blocks.ts';
 import { getBlockShiftsCsv, getCityCatalog } from '#lib/server/engine.ts';
 import { validCityId } from '#lib/server/entityIdentity.ts';
 import { csvFilename, downloadError, invalidRecordCsv } from '#lib/server/recordCsv.ts';
@@ -18,6 +18,8 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 	if (!isIsoDate(date)) return invalidRecordCsv(lang, 'dates');
 	const count = [block, vehicle, line].filter(Boolean).length;
 	if (count !== 1) return downloadError(lang, 400);
+	const selector = block ?? vehicle ?? line ?? '';
+	if (!isValidScheduleId(selector)) return downloadError(lang, 400);
 
 	const visitorIp = request.headers.get('cf-connecting-ip');
 	const catalog = await getCityCatalog(visitorIp).catch(() => null);

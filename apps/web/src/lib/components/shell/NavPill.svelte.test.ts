@@ -19,30 +19,47 @@ const MENU = {
 	en: {
 		groups: [
 			['Now', ['Overview', 'Live map', 'Network health']],
-			['Explore', ['Lines', 'Stops', 'Vehicles']],
+			['Explore', ['Lines', 'Stops', 'Vehicles', 'Blocks and shifts']],
 			[
 				'Rankings and reports',
-				['Worst lines and stops', 'Worst trips and vehicles', 'Daily report', 'Service alerts'],
+				[
+					'Worst lines and stops',
+					'Worst trips and vehicles',
+					'Daily report',
+					'Schedule changes',
+					'Fleet supply',
+					'Service alerts',
+				],
 			],
-			['About the data', ['How we measure', 'Data health', 'Download the data']],
+			[
+				'About the data',
+				['How we measure', 'Data health', 'Download the data', 'About Yesid (opens in a new tab)'],
+			],
 		],
 	},
 	fr: {
 		groups: [
 			['Maintenant', ['Aperçu', 'Carte en direct', 'Santé du réseau']],
-			['Explorer', ['Lignes', 'Arrêts', 'Véhicules']],
+			['Explorer', ['Lignes', 'Arrêts', 'Véhicules', 'Blocs et quarts']],
 			[
 				'Classements et rapports',
 				[
 					'Pires lignes et arrêts',
 					'Pires trajets et véhicules',
 					'Rapport quotidien',
+					'Changements d’horaire',
+					'Offre de véhicules',
 					'Avis de service',
 				],
 			],
 			[
 				'À propos des données',
-				['Comment on mesure', 'Santé des données', 'Télécharger les données'],
+				[
+					'Comment on mesure',
+					'Santé des données',
+					'Télécharger les données',
+					'À propos de Yesid (nouvel onglet)',
+				],
 			],
 		],
 	},

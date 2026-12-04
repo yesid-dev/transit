@@ -210,14 +210,17 @@
 		() =>
 			recordStartNotice(frame.beforeRecord, locale) ?? recordEndNotice(frame.afterRecord, locale),
 	);
-	let surfaceControls = $state.raw<{ rail: Snippet<[SurfaceRailContext]> }[]>([]);
-	const registerSurfaceControls: RegisterFrameSurfaceRail = (rail) => {
-		const entry = { rail };
+	let surfaceControls = $state.raw<
+		{ rail: Snippet<[SurfaceRailContext]>; summary?: () => string | undefined }[]
+	>([]);
+	const registerSurfaceControls: RegisterFrameSurfaceRail = (rail, summary) => {
+		const entry = { rail, summary };
 		surfaceControls = [...surfaceControls, entry];
 		return () => {
 			surfaceControls = surfaceControls.filter((control) => control !== entry);
 		};
 	};
+	const surfaceSummary = $derived(surfaceControls.at(-1)?.summary?.());
 	setContext(frameSurfaceRailContext, registerSurfaceControls);
 	let controlsExtension = $state.raw<FrameControlsExtension>();
 	setContext(FrameControlsExtensionContext, (extension: FrameControlsExtension) => {
@@ -376,11 +379,13 @@
 					label: copy.controls,
 					summary: controlsExtension?.hideSummary?.()
 						? undefined
-						: frame.mode === 'live'
-							? copy.live
-							: frame.period?.preset
-								? copy.presets[frame.period.preset]
-								: copy.record,
+						: frame.recordOnly && !frame.usesFrameRecord && !frame.map
+							? surfaceSummary
+							: frame.mode === 'live'
+								? copy.live
+								: frame.period?.preset
+									? copy.presets[frame.period.preset]
+									: copy.record,
 					openAria: copy.open,
 					closeAria: copy.close,
 					handleLabel: copy.handleLabel,

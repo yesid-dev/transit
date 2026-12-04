@@ -110,7 +110,7 @@
 					<div class="grid gap-4">
 						<div class="grid gap-3">
 							<div class="grid gap-1.5">
-								<p class="text-small text-muted-foreground">
+								<p class="text-small text-muted-foreground" aria-hidden="true">
 									{t('Early limit (minutes)', 'Limite d’avance (minutes)')}
 								</p>
 								<SegmentedChoice
@@ -122,7 +122,7 @@
 								/>
 							</div>
 							<div class="grid gap-1.5">
-								<p class="text-small text-muted-foreground">
+								<p class="text-small text-muted-foreground" aria-hidden="true">
 									{t('Late limit (minutes)', 'Limite de retard (minutes)')}
 								</p>
 								<SegmentedChoice
@@ -220,7 +220,13 @@
 
 						{#if !reading.isDefaultSelection}
 							<div>
-								<Button class="min-h-11" variant="outline" size="sm" onclick={resetToStandard}>
+								<Button
+									class="min-h-11"
+									variant="outline"
+									size="cta-sm"
+									wrap
+									onclick={resetToStandard}
+								>
 									{t(
 										'Reset to Transit standard (-1 to +5 min)',
 										'Revenir au standard Transit (-1 à +5 min)',

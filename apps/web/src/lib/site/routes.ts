@@ -18,6 +18,7 @@ export const READING_PATHS: readonly string[] = [
 const SCHEDULE_EXEMPT_ROUTE_SUFFIXES: readonly string[] = [
 	'/search',
 	'/download',
+	'/fleet-supply',
 	'/trip/[id]',
 	'/privacy',
 	'/terms',

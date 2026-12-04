@@ -39,9 +39,12 @@ export interface NavItem {
 		| 'lines'
 		| 'stops'
 		| 'vehicles'
+		| 'blocks'
 		| 'hotspots'
 		| 'repeatOffenders'
 		| 'receipt'
+		| 'scheduleChanges'
+		| 'fleetSupply'
 		| 'alerts'
 		| 'metrics'
 		| 'status'
@@ -110,6 +113,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
 		activePrefixes: ['/vehicles', '/vehicle/'],
 	},
 	{
+		key: 'blocks',
+		group: 'explore',
+		href: '/blocks',
+		label: { en: 'Blocks and shifts', fr: 'Blocs et quarts' },
+		activePrefixes: ['/blocks'],
+	},
+	{
 		key: 'hotspots',
 		group: 'reports',
 		href: '/rankings',
@@ -129,6 +139,20 @@ export const NAV_ITEMS: readonly NavItem[] = [
 		href: '/receipt',
 		label: { en: 'Daily report', fr: 'Rapport quotidien' },
 		activePrefixes: ['/receipt'],
+	},
+	{
+		key: 'scheduleChanges',
+		group: 'reports',
+		href: '/schedule-changes',
+		label: { en: 'Schedule changes', fr: 'Changements d’horaire' },
+		activePrefixes: ['/schedule-changes'],
+	},
+	{
+		key: 'fleetSupply',
+		group: 'reports',
+		href: '/fleet-supply',
+		label: { en: 'Fleet supply', fr: 'Offre de véhicules' },
+		activePrefixes: ['/fleet-supply'],
 	},
 	{
 		key: 'alerts',
@@ -216,11 +240,28 @@ export const SECONDARY_NAV: readonly SecondaryNavLink[] = [...AUDIT_NAV, ...FOOT
 export function isSurfaceActive(
 	item: { readonly activePrefixes: readonly string[]; readonly exact?: boolean },
 	currentPath: string,
+	searchParams?: URLSearchParams,
 ): boolean {
-	if (item.exact) return item.activePrefixes.includes(currentPath);
+	const [pathOnly, embeddedQuery] = currentPath.includes('?')
+		? currentPath.split('?', 2)
+		: [currentPath, undefined];
+	const params = searchParams ?? (embeddedQuery ? new URLSearchParams(embeddedQuery) : undefined);
+	if (item.exact) return item.activePrefixes.includes(pathOnly);
+	const rankingKind = params?.get('kind');
+	const isDepartureOrVehicleRanking =
+		pathOnly === '/rankings' && (rankingKind === 'departure' || rankingKind === 'vehicle');
 	return item.activePrefixes.some((prefix) => {
+		if (prefix.includes('?')) {
+			const [prefixPath, prefixQuery] = prefix.split('?', 2);
+			if (pathOnly !== prefixPath) return false;
+			if (!params) return false;
+			const expectedKind = new URLSearchParams(prefixQuery).get('kind');
+			if (expectedKind === 'departure') return isDepartureOrVehicleRanking;
+			return rankingKind === expectedKind;
+		}
+		if (prefix === '/rankings' && isDepartureOrVehicleRanking) return false;
 		const base = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
-		return currentPath === base || currentPath.startsWith(`${base}/`);
+		return pathOnly === base || pathOnly.startsWith(`${base}/`);
 	});
 }
 

@@ -4,6 +4,7 @@ import {
 	SITEMAP_URL_CAP,
 	_entitySitemapEntries,
 	_sitemapEntries,
+	buildLlmsTxt,
 	buildRobotsTxt,
 	buildSitemapXml,
 	toW3CDate,
@@ -15,6 +16,7 @@ const SURFACES = [
 	'/lines',
 	'/stops',
 	'/vehicles',
+	'/blocks',
 	'/network',
 	'/search',
 	'/metrics',
@@ -25,6 +27,8 @@ const SURFACES = [
 	'/rankings?kind=departure',
 	'/rankings?kind=vehicle',
 	'/receipt',
+	'/schedule-changes',
+	'/fleet-supply',
 	'/alerts',
 	'/privacy',
 	'/terms',
@@ -118,6 +122,23 @@ describe('SEO static files', () => {
 			expect(entry).toContain('<loc>');
 			expect(entry).toContain('hreflang="x-default"');
 		}
+	});
+
+	it('generates llms.txt from navigation groups, diagnostic surfaces, and API endpoints', () => {
+		const llms = buildLlmsTxt({
+			siteOrigin: 'https://transit.yesid.dev',
+			indexing: true,
+		});
+
+		expect(llms).toContain('# Transit');
+		expect(llms).toContain('https://transit.yesid.dev/search');
+		expect(llms).toContain('https://transit.yesid.dev/blocks');
+		expect(llms).toContain('https://transit.yesid.dev/schedule-changes');
+		expect(llms).toContain('https://transit.yesid.dev/fleet-supply');
+		expect(llms).toContain('https://yesid.dev');
+		expect(llms).toContain('https://data.yesid.dev/v2/cities');
+		expect(llms).toContain('https://data.yesid.dev/v2/how-we-measure');
+		expect(llms).not.toContain('—');
 	});
 });
 

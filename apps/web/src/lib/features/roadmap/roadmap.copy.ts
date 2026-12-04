@@ -12,10 +12,13 @@ export type RoadmapScreen =
 	| 'lines'
 	| 'stops'
 	| 'vehicles'
+	| 'blocks'
 	| 'search'
 	| 'hotspots'
 	| 'repeatOffenders'
 	| 'receipt'
+	| 'scheduleChanges'
+	| 'fleetSupply'
 	| 'metrics'
 	| 'status'
 	| 'download';
@@ -115,6 +118,19 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 		screens: ['hotspots', 'repeatOffenders', 'receipt'],
 	},
 	{
+		id: 'diagnostics',
+		state: 'done',
+		title: {
+			en: 'Operational diagnostics',
+			fr: 'Diagnostics d’exploitation',
+		},
+		description: {
+			en: 'Compare published timetables across dates, check active vehicles against planned trips, inspect daily vehicle shifts and blocks, and test custom on-time thresholds.',
+			fr: 'Comparez les horaires publiés entre deux dates, confrontez les véhicules actifs aux trajets prévus, suivez les quarts et blocs quotidiens et testez d’autres seuils de ponctualité.',
+		},
+		screens: ['scheduleChanges', 'fleetSupply', 'blocks', 'network'],
+	},
+	{
 		id: 'open-data',
 		state: 'done',
 		title: {
@@ -129,15 +145,16 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 	},
 	{
 		id: 'gatineau',
-		state: 'in-progress',
+		state: 'done',
 		title: {
 			en: 'Gatineau',
 			fr: 'Gatineau',
 		},
 		description: {
-			en: 'Transit already collects the STO’s data. Gatineau opens here once its record has been checked.',
-			fr: 'Transit recueille déjà les données de la STO. Gatineau s’ajoutera ici une fois son bilan vérifié.',
+			en: 'Gatineau (STO) is live alongside Montreal and Ottawa, with its own daily record, live map, diagnostics and cleaned downloads.',
+			fr: 'Gatineau (STO) est en ligne aux côtés de Montréal et d’Ottawa, avec son bilan quotidien, sa carte en direct, ses diagnostics et ses téléchargements nettoyés.',
 		},
+		screens: ['overview', 'map', 'download'],
 	},
 	{
 		id: 'new-cities',

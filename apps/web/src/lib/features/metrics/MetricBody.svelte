@@ -31,7 +31,12 @@
 		<p class="metric__prose">{entry.math[locale]}</p>
 	</TypedInfoCard>
 
-	<TypedInfoCard kind="code" label={t.sections.sql} language="SQL" code={entry.sql}>
+	<TypedInfoCard
+		kind="code"
+		label={t.sections.sql}
+		language={entry.codeLanguage === 'python' ? 'Python' : 'SQL'}
+		code={entry.sql}
+	>
 		<!-- eslint-disable svelte/no-at-html-tags -- sqlHtml is escaped token markup from @yesid/seo-kit/highlight. -->
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 		<pre

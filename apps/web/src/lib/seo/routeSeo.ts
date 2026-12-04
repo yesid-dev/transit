@@ -28,6 +28,7 @@ const CRUMB_LABELS = {
 	home: { en: 'Home', fr: 'Accueil' },
 	lines: { en: 'Lines', fr: 'Lignes' },
 	stops: { en: 'Stops', fr: 'Arrêts' },
+	vehicles: { en: 'Vehicles', fr: 'Véhicules' },
 } satisfies Record<string, BilingualText>;
 
 const DATASET_COPY = {
@@ -93,6 +94,15 @@ const SURFACES: Record<string, BilingualSeo> = {
 			en: 'Every vehicle seen in service, with its days, hours and lines.',
 			fr: 'Chaque véhicule vu en service, avec ses jours, ses heures et ses lignes.',
 		},
+	},
+	'/blocks': {
+		title: { en: 'Blocks and vehicle shifts', fr: 'Blocs et quarts de véhicules' },
+	},
+	'/schedule-changes': {
+		title: { en: 'Schedule changes', fr: 'Changements d’horaire' },
+	},
+	'/fleet-supply': {
+		title: { en: 'Fleet supply vs. schedule', fr: 'Offre de véhicules et horaire prévu' },
 	},
 	'/network': {
 		title: { en: 'Network health', fr: 'Santé du réseau' },
@@ -299,6 +309,15 @@ export function resolveBreadcrumbTrail(
 		return [
 			home,
 			{ name: CRUMB_LABELS.stops[locale], path: '/stops' },
+			{ name: name?.trim() ? name : id, path },
+		];
+	}
+	if (path.startsWith('/vehicle/')) {
+		const id = decodeURIComponent(path.slice('/vehicle/'.length));
+		if (!id) return [];
+		return [
+			home,
+			{ name: CRUMB_LABELS.vehicles[locale], path: '/vehicles' },
 			{ name: name?.trim() ? name : id, path },
 		];
 	}
