@@ -198,5 +198,5 @@ export function formatTripsDeltaPct(pct: number | null, locale: Locale): string 
 }
 
 export function formatCountSummary(before: number, after: number, locale: Locale): string {
-	return `${tally(before, locale)} -> ${tally(after, locale)}`;
+	return `${tally(before, locale)} → ${tally(after, locale)}`;
 }

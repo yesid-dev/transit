@@ -146,7 +146,7 @@ describe('BlockExplorerScreen', () => {
 
 		expect(view.getByRole('heading', { name: /Blocks and vehicle shifts/ })).toBeTruthy();
 		expect(view.getAllByText(/4402 \(swap from 4401\)/).length).toBeGreaterThan(0);
-		expect(view.getAllByText('+1 min -> +5 min').length).toBeGreaterThan(0);
+		expect(view.getAllByText('+1 min → +5 min').length).toBeGreaterThan(0);
 		expect(view.getByText('10 min')).toBeTruthy();
 		await fireEvent.click(view.getByRole('button', { name: 'Download' }));
 		const csvLink = view.getByRole('link', { name: /CSV/i });

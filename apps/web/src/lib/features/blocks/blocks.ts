@@ -97,7 +97,7 @@ export function formatDelaySpan(first: number | null, last: number | null, local
 	if (first === null && last === null) return choose(locale, 'Not observed', 'Non observé');
 	if (first === null) return formatDelaySeconds(last, locale);
 	if (last === null || first === last) return formatDelaySeconds(first, locale);
-	return `${formatDelaySeconds(first, locale)} -> ${formatDelaySeconds(last, locale)}`;
+	return `${formatDelaySeconds(first, locale)} → ${formatDelaySeconds(last, locale)}`;
 }
 
 export function formatLayoverSeconds(seconds: number | null, locale: Locale): string {

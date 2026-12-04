@@ -439,33 +439,31 @@
 <Surface>
 	<RecordScreen class="min-w-0">
 		<RecordGroup>
-			<div class="flex flex-wrap items-start justify-between gap-4">
-				<ScreenTitle
-					title={t('Schedule changes', 'Changements d’horaire')}
-					subtitle={t(
-						`Compare published ${agency.name} timetables between any two service dates.`,
-						`Comparez les horaires publiés ${frenchAgency(agency).of} entre deux dates de service.`,
-					)}
-					back={{
-						href: localizeHref('/network', locale, city),
-						label: t('Network record', 'Bilan du réseau'),
-						compactLabel: t('Network', 'Réseau'),
-					}}
+			<ScreenTitle
+				title={t('Schedule changes', 'Changements d’horaire')}
+				subtitle={t(
+					`Compare published ${agency.name} timetables between any two service dates.`,
+					`Comparez les horaires publiés ${frenchAgency(agency).of} entre deux dates de service.`,
+				)}
+				back={{
+					href: localizeHref('/network', locale, city),
+					label: t('Network record', 'Bilan du réseau'),
+					compactLabel: t('Network', 'Réseau'),
+				}}
+			/>
+			{#if csvHref}
+				<RecordActionGroup
+					{locale}
+					href={shareHref}
+					files={[
+						{
+							href: csvHref,
+							label: t('Schedule changes CSV', 'Changements d’horaire (CSV)'),
+						},
+					]}
+					{citation}
 				/>
-				{#if csvHref}
-					<RecordActionGroup
-						{locale}
-						href={shareHref}
-						files={[
-							{
-								href: csvHref,
-								label: t('Schedule changes CSV', 'Changements d’horaire (CSV)'),
-							},
-						]}
-						{citation}
-					/>
-				{/if}
-			</div>
+			{/if}
 
 			<div class="screen-content" data-slot="screen-content">
 				{#if !register}

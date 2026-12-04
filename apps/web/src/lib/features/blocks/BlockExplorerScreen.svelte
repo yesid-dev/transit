@@ -423,33 +423,31 @@
 <Surface>
 	<RecordScreen class="min-w-0">
 		<RecordGroup>
-			<div class="flex flex-wrap items-start justify-between gap-4">
-				<ScreenTitle
-					title={t('Blocks and vehicle shifts', 'Blocs et quarts de véhicules')}
-					subtitle={t(
-						`Trace one ${agency.name} vehicle or GTFS block through its daily trip sequence, layovers, delays and mid-day swaps.`,
-						`Suivez un véhicule ou un bloc GTFS ${frenchAgency(agency).of} à travers sa séquence quotidienne de trajets, battements, retards et changements de véhicule.`,
-					)}
-					back={{
-						href: localizeHref('/vehicles', locale, city),
-						label: t('Vehicles', 'Véhicules'),
-						compactLabel: t('Vehicles', 'Véhicules'),
-					}}
+			<ScreenTitle
+				title={t('Blocks and vehicle shifts', 'Blocs et quarts de véhicules')}
+				subtitle={t(
+					`Trace one ${agency.name} vehicle or GTFS block through its daily trip sequence, layovers, delays and mid-day swaps.`,
+					`Suivez un véhicule ou un bloc GTFS ${frenchAgency(agency).of} à travers sa séquence quotidienne de trajets, battements, retards et changements de véhicule.`,
+				)}
+				back={{
+					href: localizeHref('/vehicles', locale, city),
+					label: t('Vehicles', 'Véhicules'),
+					compactLabel: t('Vehicles', 'Véhicules'),
+				}}
+			/>
+			{#if csvHref}
+				<RecordActionGroup
+					{locale}
+					href={shareHref}
+					files={[
+						{
+							href: csvHref,
+							label: t('Blocks and shifts CSV', 'Blocs et quarts (CSV)'),
+						},
+					]}
+					{citation}
 				/>
-				{#if csvHref}
-					<RecordActionGroup
-						{locale}
-						href={shareHref}
-						files={[
-							{
-								href: csvHref,
-								label: t('Blocks and shifts CSV', 'Blocs et quarts (CSV)'),
-							},
-						]}
-						{citation}
-					/>
-				{/if}
-			</div>
+			{/if}
 
 			<div class="screen-content" data-slot="screen-content">
 				{#if !register}

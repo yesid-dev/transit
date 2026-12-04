@@ -57,7 +57,7 @@ describe('blocks helpers', () => {
 		expect(formatDelaySeconds(0, 'en')).toBe('On time');
 		expect(formatDelaySeconds(240, 'en')).toBe('+4 min');
 		expect(formatDelaySeconds(null, 'fr')).toBe('Non observé');
-		expect(formatDelaySpan(60, 420, 'en')).toBe('+1 min -> +7 min');
+		expect(formatDelaySpan(60, 420, 'en')).toBe('+1 min → +7 min');
 		expect(formatLayoverSeconds(null, 'en')).toBe('No earlier trip');
 		expect(formatLayoverSeconds(600, 'en')).toBe('10 min');
 		expect(formatLayoverSeconds(-120, 'fr')).toContain('Chevauchement');

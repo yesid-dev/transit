@@ -273,33 +273,31 @@
 <Surface>
 	<RecordScreen class="min-w-0">
 		<RecordGroup>
-			<div class="flex flex-wrap items-start justify-between gap-4">
-				<ScreenTitle
-					title={t('Fleet supply vs. schedule', 'Offre de véhicules et horaire prévu')}
-					subtitle={t(
-						`Compare active ${agency.name} vehicles reporting on trips against scheduled live-tracked trips across one service day.`,
-						`Comparez les véhicules actifs ${frenchAgency(agency).of} signalés en trajet avec les trajets prévus suivis sur une journée de service.`,
-					)}
-					back={{
-						href: localizeHref('/vehicles', locale, city),
-						label: t('Vehicles', 'Véhicules'),
-						compactLabel: t('Vehicles', 'Véhicules'),
-					}}
+			<ScreenTitle
+				title={t('Fleet supply vs. schedule', 'Offre de véhicules et horaire prévu')}
+				subtitle={t(
+					`Compare active ${agency.name} vehicles reporting on trips against scheduled live-tracked trips across one service day.`,
+					`Comparez les véhicules actifs ${frenchAgency(agency).of} signalés en trajet avec les trajets prévus suivis sur une journée de service.`,
+				)}
+				back={{
+					href: localizeHref('/vehicles', locale, city),
+					label: t('Vehicles', 'Véhicules'),
+					compactLabel: t('Vehicles', 'Véhicules'),
+				}}
+			/>
+			{#if csvHref}
+				<RecordActionGroup
+					{locale}
+					href={shareHref}
+					files={[
+						{
+							href: csvHref,
+							label: t('Fleet supply CSV', 'Offre de véhicules (CSV)'),
+						},
+					]}
+					{citation}
 				/>
-				{#if csvHref}
-					<RecordActionGroup
-						{locale}
-						href={shareHref}
-						files={[
-							{
-								href: csvHref,
-								label: t('Fleet supply CSV', 'Offre de véhicules (CSV)'),
-							},
-						]}
-						{citation}
-					/>
-				{/if}
-			</div>
+			{/if}
 
 			<div class="screen-content" data-slot="screen-content">
 				{#if !register}
