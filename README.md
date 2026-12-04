@@ -17,10 +17,10 @@ Live at [transit.yesid.dev](https://transit.yesid.dev).
 
 | Path | What it does | Built with |
 | --- | --- | --- |
-| `apps/db` | Captures raw GTFS and GTFS-Realtime feeds to `transit-raw` (R2), builds daily clean Parquet editions (`v13`, adding GTFS `block_id` on top of `v12`), street corridors (`corridors/v1`), search/map indexes, and stretch-timing tables (`stretch/v13`), and publishes live fleet and alert snapshots (`live/v2`) to `transit-clean` (R2) with no PostgreSQL database | Python, DuckDB, uv |
-| `apps/engine` | Answers historical Record questions with DuckDB over mirrored or R2 clean Parquet tables (VM primary plus Cloudflare Container fallback) | Python, DuckDB, Uvicorn, Cloudflare Containers |
-| `apps/data-proxy` | Serves `/v2/*` live, Record, basemap, and download endpoints on `data.yesid.dev` backed by `transit-engine` and the warmed `transit-question-answers` R2 cache, plus `/api/v1/kpis` and legacy `308`/`410` redirects | Cloudflare Workers, R2, KV |
-| `apps/web` | Bilingual (EN/FR) public web app (`transit1-web`); consumes `apps/data-proxy` and never touches R2 or clean storage directly | SvelteKit, Svelte 5, Tailwind CSS 4, MapLibre GL (2D/3D), Cloudflare Workers |
+| `apps/db` | Captures raw GTFS and GTFS-Realtime feeds to `transit-raw` (R2), builds daily clean Parquet editions (`v13`, adding GTFS `block_id` on top of `v12`), street corridors (`corridors/v1`), search/map indexes, stretch-timing tables (`stretch/v13`), and the read-only Frozen DuckLake open-data catalog (`open-data/v1`), and publishes live fleet and alert snapshots (`live/v2`) to `transit-clean` (R2) with no PostgreSQL database | Python, DuckDB, uv |
+| `apps/engine` | Answers historical Record questions with DuckDB over mirrored or R2 clean Parquet tables (VM primary plus Cloudflare Container fallback), including missing-data splits, partial-day hours covered, and GPS position integrity diagnostics | Python, DuckDB, Uvicorn, Cloudflare Containers |
+| `apps/data-proxy` | Serves `/v2/*` live, multi-stop live arrivals, Record, open-data Frozen DuckLake / Range-cached Parquet, basemap, and download endpoints on `data.yesid.dev` backed by `transit-engine` and the warmed `transit-question-answers` R2 cache, plus `/api/v1/kpis` and legacy `308`/`410` redirects | Cloudflare Workers, R2, KV |
+| `apps/web` | Bilingual (EN/FR) public web app (`transit1-web`) with an on-demand DuckDB-WASM SQL Explorer on `/download`; consumes `apps/data-proxy` and never touches R2 or clean storage directly | SvelteKit, Svelte 5, Tailwind CSS 4, MapLibre GL (2D/3D), DuckDB-WASM, Cloudflare Workers |
 
 Bun workspaces and Turborepo run the JavaScript apps. Design tokens, motion,
 and shared UI come from the single [yesid.design](https://github.com/yesid-dev/yesid.design)
@@ -37,19 +37,26 @@ release pinned in `package.json` and `apps/web/package.json`.
   into `transit-raw` (R2) and write a local heartbeat pointer; live units read
   new captures directly, combine them with the dated schedule, skip unchanged
   writes, and publish `live/v2` fleet and alert snapshots to `transit-clean`
-  (R2). `apps/data-proxy` serves them at `GET /v2/{city}/live` and
-  `GET /v2/{city}/live-trips`.
-- **Clean Parquet and Record answers.** Scheduled jobs build daily `v13` clean
-  Parquet editions (rolled out behind `ENGINE_CLEANING_VERSION` alongside `v12`),
-  `corridors/v1`, `search/v1`, and `stretch/v13` stretch-timing tables in
-  `transit-clean`. `apps/engine` answers historical Record questions with DuckDB
-  over the VM mirror (with a Cloudflare Container fallback reading R2), including
-  measures, rankings, schedule change diffs (`GET /schedule-diff`), fleet supply
-  vs. scheduled demand (`GET /fleet-supply`), and block and vehicle shift traces
+  (R2). `apps/data-proxy` serves them at `GET /v2/{city}/live`,
+  `GET /v2/{city}/live-trips`, and the CORS-enabled multi-stop
+  `GET /v2/{city}/live-arrivals` endpoint (for e-ink displays, Home Assistant,
+  and external add-ons).
+- **Clean Parquet, Record answers, and Open Data.** Scheduled jobs build daily
+  `v13` clean Parquet editions, `corridors/v1`, `search/v1`, `stretch/v13`
+  stretch-timing tables, and the read-only Frozen DuckLake catalog
+  (`open-data/v1`) in `transit-clean`. `apps/engine` answers historical Record
+  questions with DuckDB over the VM mirror (with a Cloudflare Container fallback
+  reading R2), including measures (with daily `hours_covered`, partial-day flags,
+  `< 25%` day exclusion, and weekly grouping), rankings, missing-data splits
+  (`GET /missing-data`), GPS position integrity checks (`GET /gps-integrity`),
+  schedule change diffs (`GET /schedule-diff`), fleet supply vs. scheduled
+  demand (`GET /fleet-supply`), and block and vehicle shift traces
   (`GET /blocks`). `apps/data-proxy` caches settled answers in
-  `transit-question-answers`, and the web app exposes them on `/schedule-changes`,
-  `/fleet-supply`, and `/blocks`, alongside a client-side punctuality threshold
-  and cancellation explorer on the Record page.
+  `transit-question-answers` and serves Range-cached Parquet files and the
+  Frozen DuckLake catalog under `/v2/open-data/*`. The web app surfaces partial-day
+  coverage across Record screens, missing-data trends and GPS checks on `/status`,
+  and a browser-side DuckDB-WASM SQL Explorer plus Frozen DuckLake and Live API
+  snippets on `/download`.
 - **Live age on screen.** Live age comes from vehicle positions and trip
   updates; alerts show their own checked time. Estimated positions are opt-in,
   move vehicles along their route up to the next stop, and mark vehicles as Not

@@ -22,6 +22,8 @@ in Notion (see the repository root `AGENTS.md`). Dependency pins live in
 | `GET /fleet-supply` | Time-weighted concurrent vehicles in service vs. scheduled live-tracked trips (`format=csv` optional) |
 | `GET /blocks` | GTFS `block_id` and `vehicle_id` shift explorer with mid-block swap traversal (`format=csv` optional) |
 | `GET /data-health` | Per-day manifest and file integrity report over up to 400 days |
+| `GET /missing-data` | Daily and weekly missing-data split (`bus_silent` vs. `feed_down`) and service hours covered (`format=csv` optional) |
+| `GET /gps-integrity` | Objective vehicle GPS anomaly diagnostics (`null_island`, `out_of_bounds`, `teleport_jump`) on the heavy lane (`format=csv` optional) |
 | `GET /how-we-measure` | Bilingual measure method catalog |
 | `GET /cities` | Configured providers, record receipts, and stretch receipts |
 | `GET /search-index` | Latest schedule search index and recent tracked vehicle IDs |

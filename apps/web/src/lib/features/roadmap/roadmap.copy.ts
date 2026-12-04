@@ -138,8 +138,8 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 			fr: 'Transparent sur ses propres chiffres',
 		},
 		description: {
-			en: 'One definition for every number, how complete the agency’s data is each day, and the cleaned files themselves under the agency’s licence.',
-			fr: 'Une seule définition pour chaque chiffre, l’état des données de la société de transport chaque jour, et les fichiers nettoyés eux-mêmes, sous la licence de la société de transport.',
+			en: 'One definition for every number, daily service hours covered, bus-silent vs. feed-down missing-data trends, vehicle position checks, cleaned files, a Frozen DuckLake catalog, an in-browser SQL explorer, and a public multi-stop live arrivals API.',
+			fr: 'Une seule définition pour chaque chiffre, les heures de service couvertes par jour, les tendances de données manquantes (véhicule muet vs flux indisponible), la vérification des positions GPS, les fichiers nettoyés, un catalogue DuckLake figé, un explorateur SQL dans le navigateur et une API publique d’arrivées en direct multi-arrêts.',
 		},
 		screens: ['metrics', 'status', 'download'],
 	},

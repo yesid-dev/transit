@@ -81,8 +81,9 @@ uv run --locked pytest tests
 ```
 
 Neither `apps/db` nor `apps/engine` uses a PostgreSQL database; clean Parquet
-builds (`v12`/`v13`, `corridors/v1`, `search/v1`, `stretch/v13`) and Record queries
-run in DuckDB over local directories or R2 (`transit-raw` and `transit-clean`).
+builds (`v13`, `corridors/v1`, `search/v1`, `stretch/v13`), Frozen DuckLake
+open-data catalog builds (`open-data/v1`), and Record queries run in DuckDB
+over local directories or R2 (`transit-raw` and `transit-clean`).
 Capturing live feeds from agencies needs provider API keys. Some tests exercise
 Bash scripts and POSIX processes, so only a Linux run, as in CI, covers them.
 

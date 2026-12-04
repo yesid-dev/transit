@@ -297,3 +297,23 @@ _Avoid_: run, vehicle assignment (one vehicle can cover parts of several blocks,
 **Vehicle shift** (FR _quart de véhicule_):
 The sequence of scheduled trips observed for one `vehicle_id` on a service day, including layovers and mid-block swaps, available even on `v12` days or providers that do not publish `block_id`.
 _Avoid_: block, driver shift
+
+**Partial day** (FR _journée partielle_):
+A service day where fewer than 90% of scheduled service hours had at least 80% continuous live feed capture (`hours_covered`). Flagged beside on-time readings across Record screens; days with fewer than 25% of scheduled stops observed are excluded from multi-day punctuality totals.
+_Avoid_: missing day, bad data
+
+**Bus silent vs. feed down** (FR _véhicule muet vs flux indisponible_):
+The missing-data split separating scheduled stop arrivals and trips where live feeds were arriving normally but no vehicle reported (`bus_silent`) from periods where no usable live feed was captured (`feed_down`, combining upstream outages, empty or frozen feeds, and collection gaps).
+_Avoid_: ghost bus, agency failure
+
+**GPS position check** (FR _vérification des positions GPS_):
+Objective per-day diagnostic (`GET /gps-integrity`) over archived vehicle positions flagging physically impossible coordinates: near `(0, 0)` ("null island"), outside the provider's declared service bounds, or consecutive readings implying a jump of at least 500 m at over 130 km/h. Reports facts without speculating on cause.
+_Avoid_: spoofed GPS, fake bus
+
+**Frozen DuckLake catalog** (FR _catalogue DuckLake figé_):
+A read-only DuckDB 2.0 / DuckLake 1.1 metadata file (`open-data/v1/transit.ducklake` and immutable snapshots) pointing via relative HTTPS URLs to existing public `v13` clean Parquet files served over HTTP Range requests (`https://data.yesid.dev/v2/open-data/*`) without rewriting Parquet bytes or executing arbitrary SQL on the engine VM.
+_Avoid_: public SQL server, database dump
+
+**Live arrivals API** (FR _API d'arrivées en direct_):
+The public CORS-enabled multi-stop endpoint (`GET /v2/{city}/live-arrivals?stops=...`) merging upcoming arrivals across up to 10 stops from `live/v2/{city}/trips.bin` with 5-second Edge caching, designed for low-power e-ink displays, Home Assistant, and external add-ons.
+_Avoid_: private feed, scrape endpoint

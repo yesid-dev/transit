@@ -13,15 +13,28 @@ also calls its `Questions` Worker entrypoint over a service binding.
   and each provider's `basemap_v2_url` (the absolute public PMTiles URL on
   `https://data.yesid.dev`, or `null` when the provider has no matching basemap
   declaration).
-- **Live snapshots:** `GET /v2/{city}/live` and `GET /v2/{city}/live-trips`
-  serve the `live/v2` fleet and alert snapshots written to `transit-clean`.
-- **Record questions and indexes:** `GET /v2/measure`, `GET /v2/ranking`,
+- **Live snapshots and arrivals:** `GET /v2/{city}/live` and
+  `GET /v2/{city}/live-trips` serve the `live/v2` fleet and alert snapshots
+  written to `transit-clean`. `GET /v2/{city}/live-arrivals?stops=S1,S2[&lines=L1][&limit=12]`
+  merges upcoming arrivals across up to 10 stops with 5-second Edge caching and
+  `CORS *` for e-ink displays, Home Assistant, and external add-ons.
+- **Record questions and indexes:** `GET /v2/{city}/measure`,
+  `GET /v2/{city}/ranking`, `GET /v2/{city}/data-health`,
+  `GET /v2/{city}/missing-data`, `GET /v2/{city}/gps-integrity`,
   `GET /v2/{city}/schedule-diff`, `GET /v2/{city}/fleet-supply`,
-  `GET /v2/{city}/blocks`, `GET /v2/data-health`, `GET /v2/how-we-measure`, and
-  schedule, corridor, and search index routes proxy to `transit-engine` and
-  cache settled responses in `transit-question-answers` (R2).
+  `GET /v2/{city}/blocks`, `GET /v2/how-we-measure`, and schedule, corridor,
+  and search index routes proxy to `transit-engine` and cache settled responses
+  in `transit-question-answers` (R2).
+- **Open Data (Frozen DuckLake and Range-cached Parquet):**
+  `GET /v2/open-data/catalog.json` serves the public manifest of cities, date
+  coverage, table schemas, licences, live API templates, and starter SQL queries.
+  `GET` and `HEAD /v2/open-data/catalog.ducklake` (plus immutable
+  `/v2/open-data/snapshots/transit-{sha16}.ducklake`) and
+  `/v2/open-data/files/{city}/{YYYY-MM-DD}/v{ver}/{table}.parquet` support HTTP
+  byte-range requests (`206`/`416`), `CORS *`, and Cloudflare Edge caching for
+  DuckDB 2.0 / DuckLake 1.1 clients and the in-browser DuckDB-WASM SQL Explorer.
 - **Downloads:** `GET` and `HEAD /v2/{city}/download/*` serve clean Parquet
-  tables and licence attribution files from `transit-clean`.
+  tables and licence attribution files as file attachments from `transit-clean`.
 - **Basemap API:** `GET` and `HEAD /v2/{city}/basemap/{file}.pmtiles` support
   byte ranges and conditional requests. The route serves PMTiles from clean
   storage and exposes `X-Transit-Source: clean` to browser clients. A missing
