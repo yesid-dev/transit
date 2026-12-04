@@ -1,5 +1,6 @@
 import asyncio
 import json
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -24,7 +25,7 @@ def _write_fleet_fixtures(
     day: date,
     *,
     poll_hours: tuple[int, ...],
-    positions: list[tuple[object, ...]],
+    positions: Sequence[tuple[object, ...]],
     trip_vehicles: dict[str, str] | None = None,
 ) -> None:
     anchor = _anchor(day)
