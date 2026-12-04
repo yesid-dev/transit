@@ -1,5 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { isDownloadPath, serveDownload } from "./downloads.js";
+import { isOpenDataPath, serveOpenData } from "./open-data.js";
 import { probeEngine, serveBoundQuestion } from "./questions.js";
 import publicAssets from "./.generated-public-cities.json";
 import worker from "./worker.js";
@@ -22,6 +23,15 @@ export class Questions extends WorkerEntrypoint {
     }
     if (isDownloadPath(pathname)) {
       return serveDownload(request, this.env, this.ctx, request.headers.get("x-transit-visitor-ip"));
+    }
+    if (isOpenDataPath(pathname)) {
+      return serveOpenData(
+        request,
+        this.env,
+        this.ctx,
+        publicCities,
+        request.headers.get("x-transit-visitor-ip"),
+      );
     }
     return serveBoundQuestion(request, this.env, this.ctx, publicCities);
   }

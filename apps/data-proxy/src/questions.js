@@ -13,6 +13,7 @@ import { publicBasemapUrl } from "./basemap.js";
 import { CleanObjectChanged, cleanStorage } from "./clean-download-store.js";
 import { exposedCorsHeaders, jsonMessage, noStoreHeaders, noStoreJson, preflightResponse } from "./cors.js";
 import { hasEngineBearer } from "./engine-auth.js";
+import { readLiveArrivals } from "./live-arrivals.js";
 import { readLiveTrips } from "./live-trips.js";
 import { parseQuestion } from "./question-params.js";
 import { loadPurgeState, pairReceiptScope, receiptScope, stretchReceiptScope } from "./record-cache.js";
@@ -261,7 +262,15 @@ async function serveLive(env, ctx, origin, question, authorize) {
 
   try {
     let body;
-    if (question.scope) {
+    if (question.arrivals) {
+      const board = await readLiveArrivals(store, question.city, question.arrivals, {
+        edgeCache: cache,
+        origin,
+        waitUntil,
+      });
+      if (!board) return message(404, "no live trip publication");
+      body = JSON.stringify(board);
+    } else if (question.scope) {
       const trips = await readLiveTrips(store, question.city, question.scope, {
         edgeCache: cache,
         origin,
@@ -326,7 +335,7 @@ async function answerQuestion(
 
   const dated = Boolean(question.start || question.before);
   const deadline = warm && dated ? Date.now() + MAX_RECORD_BUDGET_MS : boundDeadline;
-  if (question.route === "live" || question.route === "live-trips") {
+  if (question.route === "live" || question.route === "live-trips" || question.route === "live-arrivals") {
     if (!publicCities?.has(question.city)) return message(404, "not found");
     return serveLive(env, ctx, url.origin, question, authorize);
   }

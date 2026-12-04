@@ -19,6 +19,7 @@ export const QUESTION_PARAMS = {
   "corridor-map": { required: [], optional: [] },
   live: { required: [], optional: [] },
   "live-trips": { required: [], optional: ["line", "stop", "trip"] },
+  "live-arrivals": { required: ["stops"], optional: ["lines", "limit"] },
   cities: { required: [], optional: [] },
   "data-health": { required: ["from", "to"], optional: [] },
   "missing-data": { required: ["from", "to"], optional: ["group", "format", "lang"] },
@@ -72,11 +73,11 @@ export function serviceDate(value) {
 
 export function parseQuestion(url) {
   const catalog = ["/v2/how-we-measure", "/v2/cities"].includes(url.pathname);
-  const match = /^\/v2\/([^/]+)\/(measure|ranking|data-health|missing-data|gps-integrity|blocks|fleet-supply|schedule-diff|search-index|schedule-index|schedule-map|corridor-map|live|live-trips)$/.exec(url.pathname);
+  const match = /^\/v2\/([^/]+)\/(measure|ranking|data-health|missing-data|gps-integrity|blocks|fleet-supply|schedule-diff|search-index|schedule-index|schedule-map|corridor-map|live|live-trips|live-arrivals)$/.exec(url.pathname);
   if (!catalog && !match) return null;
 
   const [, city, route] = match ?? [null, null, url.pathname.slice("/v2/".length)];
-  if (["search-index", "schedule-index", "schedule-map", "corridor-map", "live", "live-trips"].includes(route) && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(city)) {
+  if (["search-index", "schedule-index", "schedule-map", "corridor-map", "live", "live-trips", "live-arrivals"].includes(route) && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(city)) {
     throw new Error("invalid city");
   }
   const { required, optional } = QUESTION_PARAMS[route];
@@ -100,7 +101,7 @@ export function parseQuestion(url) {
   for (const name of required) {
     if (!params.has(name)) throw new Error(`provide ${name}`);
   }
-  if (params.has("lines")) {
+  if (params.has("lines") && route !== "live-arrivals") {
     const ids = JSON.parse(params.get("lines"));
     if (!Array.isArray(ids) || ids.length < 1 || ids.length > 256 ||
         !ids.every((id) => typeof id === "string" && id.length > 0 && [...id].length <= 256 &&
@@ -233,11 +234,37 @@ export function parseQuestion(url) {
   params.sort();
 
   let scope;
+  let arrivals;
   if (route === "live-trips") {
     if (params.size !== 1) throw new Error("provide one line, stop, or trip");
     const [kind, id] = params.entries().next().value;
     if (id.length > 256) throw new Error("invalid scope ID");
     scope = { kind, id };
+  }
+  if (route === "live-arrivals") {
+    const parseCsvIds = (raw, max, label) => {
+      const items = [...new Set(raw.split(",").map((item) => item.trim()).filter(Boolean))];
+      if (items.length < 1 || items.length > max ||
+          !items.every((id) => id.length <= 256 && scheduleId(id))) {
+        throw new Error(`provide 1 to ${max} valid ${label}`);
+      }
+      return items.sort();
+    };
+    const stops = parseCsvIds(params.get("stops"), 10, "stop IDs");
+    params.set("stops", stops.join(","));
+    let lines = null;
+    if (params.has("lines")) {
+      lines = parseCsvIds(params.get("lines"), 20, "line IDs");
+      params.set("lines", lines.join(","));
+    }
+    const rawLimit = params.has("limit") ? Number(params.get("limit")) : 12;
+    if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 50) {
+      throw new Error("live-arrivals limit must be 1 to 50");
+    }
+    if (rawLimit === 12) params.delete("limit");
+    else params.set("limit", String(rawLimit));
+    arrivals = { stops, lines, limit: rawLimit };
+    params.sort();
   }
   const cacheOnly = params.get("cache") === "only";
   params.delete("cache");
@@ -252,5 +279,5 @@ export function parseQuestion(url) {
   }
   const networkCorridors = map && params.get("measure") === "mean_time_lost" &&
     params.get("group") === "segment" && !params.has("line");
-  return { city, route, start, end, before, after, csv, key, upstream, scope, map, networkCorridors, delayDistribution, cacheOnly, layerMap, stretch };
+  return { city, route, start, end, before, after, csv, key, upstream, scope, arrivals, map, networkCorridors, delayDistribution, cacheOnly, layerMap, stretch };
 }

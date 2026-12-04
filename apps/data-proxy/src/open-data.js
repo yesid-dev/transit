@@ -1,0 +1,320 @@
+import { cacheMatch, CLOSED_TTL, defaultEdgeCache, scheduleCachePut } from "./answer-cache.js";
+import { cleanStorage } from "./clean-download-store.js";
+import { exposedCorsHeaders, jsonMessage, noStoreHeaders, preflightResponse } from "./cors.js";
+import { formatContentRange, formatUnsatisfiableRange, parseByteRange } from "./http-range.js";
+import { serviceDate } from "./question-params.js";
+import { admit } from "./questions.js";
+
+const CATALOG_TTL = 300;
+const MAX_CACHEABLE_BYTES = 16 * 1024 * 1024;
+const OPEN_DATA_PREFIX = "open-data/v1";
+const ALLOWED_TABLES = new Set([
+  "stop_events.parquet",
+  "trip_days.parquet",
+  "scheduled_stop_times.parquet",
+  "vehicle_positions.parquet",
+  "alerts.parquet",
+  "feed_polls.parquet",
+  "prediction_samples.parquet",
+  "segment_runs.parquet",
+]);
+
+const HEADERS = noStoreHeaders(exposedCorsHeaders("Retry-After", "X-Transit-Cache"));
+const ALLOW = "GET, HEAD, OPTIONS";
+const PREFLIGHT_HEADERS = {
+  "access-control-allow-methods": ALLOW,
+  "access-control-allow-headers": "If-None-Match, If-Range, Range",
+};
+
+const SNAPSHOT_RE = /^\/v2\/open-data\/snapshots\/(transit-[a-f0-9]{16}\.ducklake)$/;
+const FILE_RE = /^\/v2\/open-data\/files\/([a-z0-9][a-z0-9_-]{0,63})\/([0-9]{4}-[0-9]{2}-[0-9]{2})\/v([1-9][0-9]?)\/([a-z0-9_]+\.parquet)$/;
+
+export function isOpenDataPath(pathname) {
+  return pathname === "/v2/open-data" || pathname.startsWith("/v2/open-data/");
+}
+
+function message(status, text, headers = {}) {
+  return jsonMessage(status, text, { headers: { ...HEADERS, ...headers } });
+}
+
+function parseOpenDataRoute(pathname, publicCities) {
+  if (pathname === "/v2/open-data/catalog.json") {
+    return {
+      kind: "catalog",
+      key: `${OPEN_DATA_PREFIX}/catalog.json`,
+      contentType: "application/json; charset=utf-8",
+      ttl: CATALOG_TTL,
+      immutable: false,
+      allowRange: false,
+    };
+  }
+  if (pathname === "/v2/open-data/catalog.ducklake") {
+    return {
+      kind: "ducklake",
+      key: `${OPEN_DATA_PREFIX}/transit.ducklake`,
+      contentType: "application/octet-stream",
+      ttl: CATALOG_TTL,
+      immutable: false,
+      allowRange: true,
+    };
+  }
+  const snap = SNAPSHOT_RE.exec(pathname);
+  if (snap) {
+    return {
+      kind: "snapshot",
+      key: `${OPEN_DATA_PREFIX}/snapshots/${snap[1]}`,
+      contentType: "application/octet-stream",
+      ttl: CLOSED_TTL,
+      immutable: true,
+      allowRange: true,
+    };
+  }
+  const file = FILE_RE.exec(pathname);
+  if (file) {
+    const [, city, day, version, table] = file;
+    if (!publicCities?.has(city)) return null;
+    if (!Number.isFinite(serviceDate(day))) return null;
+    if (!ALLOWED_TABLES.has(table)) return null;
+    return {
+      kind: "parquet",
+      key: `${city}/${day}/v${version}/${table}`,
+      contentType: "application/vnd.apache.parquet",
+      ttl: CLOSED_TTL,
+      immutable: true,
+      allowRange: true,
+    };
+  }
+  return null;
+}
+
+function normalizeEtag(etag) {
+  if (typeof etag !== "string" || !etag) return null;
+  const trimmed = etag.trim();
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) return trimmed;
+  return `"${trimmed.replaceAll('"', "")}"`;
+}
+
+function matchesIfNoneMatch(header, etag) {
+  if (!header || !etag) return false;
+  return header.split(",").some((tag) => {
+    const candidate = tag.trim().replace(/^W\//, "");
+    return candidate === "*" || candidate === etag;
+  });
+}
+
+function headCacheRequest(origin, key) {
+  return new Request(`${origin}/__transit_open_data_cache/v1/head/${key}`);
+}
+
+function bodyCacheRequest(origin, key, rangeSpec) {
+  const suffix = rangeSpec ? `?range=${rangeSpec.offset}-${rangeSpec.offset + rangeSpec.length - 1}` : "?range=full";
+  return new Request(`${origin}/__transit_open_data_cache/v1/body/${key}${suffix}`);
+}
+
+async function readHeadMetadata(store, cache, waitUntil, origin, route) {
+  const cacheKey = headCacheRequest(origin, route.key);
+  const cached = await cacheMatch(cache, cacheKey);
+  if (cached) {
+    try {
+      const meta = await cached.json();
+      if (Number.isSafeInteger(meta?.size) && meta.size >= 0) {
+        return { ...meta, fromCache: true };
+      }
+    } catch {}
+  }
+  const head = await store.head(route.key);
+  if (!head || !Number.isSafeInteger(head.size)) return null;
+  const meta = { size: head.size, etag: normalizeEtag(head.etag) };
+  if (cache) {
+    scheduleCachePut(cache, cacheKey, JSON.stringify(meta), {
+      ttl: route.ttl,
+      contentType: "application/json",
+      waitUntil,
+      label: "Transit open-data head cache write failed",
+    });
+  }
+  return { ...meta, fromCache: false };
+}
+
+export async function serveOpenData(request, env, ctx, publicCities, visitorIp) {
+  if (request.method === "OPTIONS") {
+    return preflightResponse(PREFLIGHT_HEADERS);
+  }
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return message(405, "use GET or HEAD", { allow: ALLOW });
+  }
+
+  const url = new URL(request.url);
+  if (url.search) return message(400, "query parameters are not supported");
+  const route = parseOpenDataRoute(url.pathname, publicCities);
+  if (!route) return message(404, "not found");
+
+  const store = cleanStorage(env);
+  if (!store) return message(503, "open-data storage unavailable");
+
+  const cache = defaultEdgeCache();
+  const waitUntil = ctx?.waitUntil ? (promise) => ctx.waitUntil(promise) : null;
+  const ip = visitorIp ?? request.headers.get("cf-connecting-ip");
+
+  try {
+    // Non-range JSON catalog path: check Edge cache first.
+    if (!route.allowRange) {
+      const cacheKey = bodyCacheRequest(url.origin, route.key, null);
+      const cached = await cacheMatch(cache, cacheKey);
+      if (cached) {
+        const etag = cached.headers.get("etag");
+        const baseHeaders = {
+          ...HEADERS,
+          "content-type": route.contentType,
+          "x-transit-cache": "hit",
+          ...(etag && { etag }),
+        };
+        if (matchesIfNoneMatch(request.headers.get("if-none-match"), etag)) {
+          await cached.body?.cancel?.().catch(() => {});
+          return new Response(null, { status: 304, headers: baseHeaders });
+        }
+        if (request.method === "HEAD") {
+          const size = cached.headers.get("content-length");
+          await cached.body?.cancel?.().catch(() => {});
+          return new Response(null, {
+            status: 200,
+            headers: { ...baseHeaders, ...(size && { "content-length": size }) },
+          });
+        }
+        return new Response(cached.body, { status: 200, headers: baseHeaders });
+      }
+
+      const denied = await admit(env, ip);
+      if (denied) return denied;
+      const object = await store.get(route.key);
+      if (!object) return message(404, "open-data catalog not published yet");
+      const etag = normalizeEtag(object.etag);
+      const bodyBytes = new Uint8Array(await new Response(object.body).arrayBuffer());
+      const baseHeaders = {
+        ...HEADERS,
+        "content-type": route.contentType,
+        "content-length": String(bodyBytes.byteLength),
+        "x-transit-cache": "miss",
+        ...(etag && { etag }),
+      };
+      if (cache && bodyBytes.byteLength <= MAX_CACHEABLE_BYTES) {
+        scheduleCachePut(cache, cacheKey, bodyBytes, {
+          ttl: route.ttl,
+          contentType: route.contentType,
+          headers: {
+            ...(etag && { etag }),
+            "content-length": String(bodyBytes.byteLength),
+          },
+          waitUntil,
+          label: "Transit open-data catalog cache write failed",
+        });
+      }
+      if (matchesIfNoneMatch(request.headers.get("if-none-match"), etag)) {
+        return new Response(null, { status: 304, headers: baseHeaders });
+      }
+      return new Response(request.method === "HEAD" ? null : bodyBytes, {
+        status: 200,
+        headers: baseHeaders,
+      });
+    }
+
+    // Range-capable binary objects (.ducklake, immutable snapshots, immutable Parquet files).
+    const meta = await readHeadMetadata(store, cache, waitUntil, url.origin, route);
+    if (!meta) return message(404, "not found");
+
+    const baseHeaders = {
+      ...HEADERS,
+      "content-type": route.contentType,
+      "accept-ranges": "bytes",
+      ...(meta.etag && { etag: meta.etag }),
+    };
+
+    if (matchesIfNoneMatch(request.headers.get("if-none-match"), meta.etag)) {
+      return new Response(null, {
+        status: 304,
+        headers: { ...baseHeaders, "x-transit-cache": meta.fromCache ? "hit" : "miss" },
+      });
+    }
+
+    if (request.method === "HEAD") {
+      return new Response(null, {
+        status: 200,
+        headers: {
+          ...baseHeaders,
+          "content-length": String(meta.size),
+          "x-transit-cache": meta.fromCache ? "hit" : "miss",
+        },
+      });
+    }
+
+    const ifRange = request.headers.get("if-range");
+    const useRange = !ifRange || (meta.etag && normalizeEtag(ifRange) === meta.etag);
+    const range = useRange ? parseByteRange(request.headers.get("range"), meta.size) : undefined;
+    if (range === null) {
+      return new Response(null, {
+        status: 416,
+        headers: { ...baseHeaders, "content-range": formatUnsatisfiableRange(meta.size) },
+      });
+    }
+
+    const expectedLength = range ? range.length : meta.size;
+    const cacheable = expectedLength <= MAX_CACHEABLE_BYTES;
+    const bodyKey = cacheable ? bodyCacheRequest(url.origin, route.key, range ?? null) : null;
+    if (bodyKey) {
+      const cached = await cacheMatch(cache, bodyKey);
+      if (cached) {
+        const cachedEtag = cached.headers.get("etag");
+        if (route.immutable || !meta.etag || !cachedEtag || cachedEtag === meta.etag) {
+          return new Response(cached.body, {
+            status: range ? 206 : 200,
+            headers: {
+              ...baseHeaders,
+              "content-length": String(expectedLength),
+              "x-transit-cache": "hit",
+              ...(range && { "content-range": formatContentRange(range.offset, range.length, meta.size) }),
+            },
+          });
+        }
+        await cached.body?.cancel?.().catch(() => {});
+      }
+    }
+
+    const denied = await admit(env, ip);
+    if (denied) return denied;
+
+    const object = await store.get(route.key, range ? { range } : undefined);
+    if (!object) return message(404, "not found");
+
+    const responseHeaders = {
+      ...baseHeaders,
+      "content-length": String(expectedLength),
+      "x-transit-cache": "miss",
+      ...(range && { "content-range": formatContentRange(range.offset, range.length, meta.size) }),
+    };
+
+    if (cache && bodyKey && cacheable) {
+      const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
+      scheduleCachePut(cache, bodyKey, bytes, {
+        ttl: route.ttl,
+        contentType: route.contentType,
+        headers: {
+          ...(meta.etag && { etag: meta.etag }),
+          "content-length": String(bytes.byteLength),
+        },
+        waitUntil,
+        label: "Transit open-data object cache write failed",
+      });
+      return new Response(bytes, {
+        status: range ? 206 : 200,
+        headers: { ...responseHeaders, "content-length": String(bytes.byteLength) },
+      });
+    }
+
+    return new Response(object.body, {
+      status: range ? 206 : 200,
+      headers: responseHeaders,
+    });
+  } catch {
+    return message(503, "open-data storage unavailable", { "retry-after": "15" });
+  }
+}

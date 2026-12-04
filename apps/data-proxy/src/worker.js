@@ -2,6 +2,7 @@ import { serveCleanBasemap } from "./basemap.js";
 import { exposedCorsHeaders, noStoreResponse, preflightResponse } from "./cors.js";
 import { isDownloadPath, serveDownload } from "./downloads.js";
 import { serveLiveKpis } from "./live-kpis.js";
+import { isOpenDataPath, serveOpenData } from "./open-data.js";
 import { serveQuestion, serveWarmQuestion, WARM_ROUTE_PREFIX } from "./questions.js";
 import { purgeRecord } from "./record-cache.js";
 
@@ -14,6 +15,7 @@ export default {
     if (pathname.startsWith(WARM_ROUTE_PREFIX)) return serveWarmQuestion(request, env, ctx, publicCities);
     if (pathname === "/api/v1/kpis") return serveLiveKpis(request, env, ctx, publicCities, defaultCity);
     if (isDownloadPath(pathname)) return serveDownload(request, env, ctx);
+    if (isOpenDataPath(pathname)) return serveOpenData(request, env, ctx, publicCities);
     const basemap = /^\/v2\/([a-z0-9][a-z0-9_-]{0,63})\/basemap\/([a-zA-Z0-9_-]+\.pmtiles)$/.exec(pathname);
     if (pathname.startsWith("/v2/") && !basemap) return serveQuestion(request, env, ctx, publicCities);
 
