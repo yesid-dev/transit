@@ -107,10 +107,13 @@ def test_weekend_day_type_matches_saturday_plus_sunday_across_core_families(
     )
 
     # 1. Punctuality (on_time, late, median_delay) and group=day_type series preservation.
+    # _build_store leaves Saturday delays empty (0% observed), so multi-day punctuality excludes
+    # Saturday as below minimum coverage consistently for both day_type=weekend and sat..sun.
     for measure in ("punctuality", "on_time", "late", "median_delay"):
         wknd = ask(store, Question(measure, "stm", THURSDAY, SUNDAY, day_type="weekend"))
         sat_sun = ask(store, Question(measure, "stm", SATURDAY, SUNDAY))
-        assert wknd["evidence"]["days_included"] == [str(SATURDAY), str(SUNDAY)]
+        assert wknd["evidence"]["days_included"] == [str(SUNDAY)]
+        assert wknd["evidence"]["days_excluded_low_coverage"] == [str(SATURDAY)]
         assert wknd["evidence"]["cuts"] == {"day_type": "weekend"}
         assert _strip_timing(wknd) == _strip_timing(sat_sun), measure
 

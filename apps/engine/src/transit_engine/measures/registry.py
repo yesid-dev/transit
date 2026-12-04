@@ -37,7 +37,7 @@ from transit_engine.measures.model import (
     measure_answer,
 )
 from transit_engine.measures.series import series_answer, series_query_batches
-from transit_engine.measures.window import read_window
+from transit_engine.measures.window import attach_punctuality_coverage, read_window
 from transit_engine.store import Store
 
 FAMILIES = (
@@ -129,6 +129,14 @@ def ask(
                 batch_days=batch_days, clock=clock,
             )
         window = read_window(conn, store, question, family, selected, batch_days=batch_days)
+        if family is PUNCTUALITY:
+            attach_punctuality_coverage(
+                conn,
+                store,
+                question,
+                window,
+                exclude_low_coverage_days=len(window.included) > 1,
+            )
         batches = series_query_batches(conn, store, family, question, window)
         for offset, result in enumerate(batches):
             window.record_vehicle_tracking(family, offset, result)

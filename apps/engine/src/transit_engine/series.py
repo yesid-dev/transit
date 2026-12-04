@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from itertools import pairwise
 from typing import Literal
 
@@ -6,6 +6,7 @@ import duckdb
 
 type SeriesGroup = Literal[
     "day",
+    "week",
     "hour",
     "day_type",
     "weekday_hour",
@@ -25,6 +26,7 @@ type GroupKey = tuple[str | int | None, ...]
 
 GROUP_COLUMNS: dict[SeriesGroup, tuple[str, ...]] = {
     "day": ("day",),
+    "week": ("week",),
     "hour": ("hour",),
     "day_type": ("day_type",),
     "weekday_hour": ("weekday", "hour"),
@@ -124,9 +126,15 @@ def day_type_sql(day: str) -> str:
     return f"CASE isodow({day}) WHEN 6 THEN 'saturday' WHEN 7 THEN 'sunday' ELSE 'weekday' END"
 
 
+def week_start_iso(day: str) -> str:
+    parsed = date.fromisoformat(day)
+    return (parsed - timedelta(days=parsed.weekday())).isoformat()
+
+
 def series_sql(group: SeriesGroup, hour: str, day: str = "service_date") -> str:
     return {
         "day": f"row({day}::VARCHAR)",
+        "week": f"row(date_trunc('week', {day})::DATE::VARCHAR)",
         "hour": f"row({hour})",
         "day_type": f"row({day_type_sql(day)})",
         "weekday_hour": f"row(isodow({day}), {hour})",
@@ -143,6 +151,8 @@ def series_sql(group: SeriesGroup, hour: str, day: str = "service_date") -> str:
 def matches_date(group: SeriesGroup, key: GroupKey, day: str) -> bool:
     if group == "day":
         return day == key[0]
+    if group == "week":
+        return week_start_iso(day) == key[0]
     if group == "day_type":
         return DAY_TYPES[date.fromisoformat(day).weekday()] == key[0]
     if group == "weekday_hour":

@@ -742,17 +742,19 @@ def test_multi_day_line_agrees_with_independent_recomputation(
     evidence = answer["evidence"]
     assert evidence["days_measured"] == list(map(str, (THURSDAY, SATURDAY, SUNDAY)))
     assert evidence["days_not_measured"] == [str(FRIDAY)]
+    assert evidence["days_excluded_low_coverage"] == [str(SATURDAY)]
+    assert evidence["days_included"] == list(map(str, (THURSDAY, SUNDAY)))
     assert answer["coverage_note"] == {
         "en": "Only measured days are included.",
         "fr": "Seuls les jours mesurés sont inclus.",
     }
     scheduled: list[int | None] = []
-    for day in (THURSDAY, SATURDAY, SUNDAY):
+    for day in (THURSDAY, SUNDAY):
         for trip in TRIPS:
             if trip.line != "A" or trip.state in {"cancelled", "added"}:
                 continue
             for delay in trip.delays:
-                if day == SATURDAY or delay is None:
+                if delay is None:
                     scheduled.append(None)
                 else:
                     scheduled.append(delay + (10 if day == SUNDAY else 0))
@@ -1167,7 +1169,7 @@ def test_s3_query_day_checks_only_required_tables(
         "&departure=07:30:00",
         "&hour=24",
         "&day_type=holiday",
-        "&group=week",
+        "&group=month",
         "&group=",
         "&group=day&group=hour",
         "&group=direction",
@@ -1322,10 +1324,10 @@ def test_long_range_matches_baseline(tmp_path: Path, monkeypatch: pytest.MonkeyP
     # The fixture spans two query batches, a DST transition, and one missing day.
     # Stop "first" (46.7% observed) is excluded for low coverage, not ranked.
     expected = {
-        "network": "632ea6347df8ff099e59b0d453be1ec36308af0d870abf2e8f757d5e13a45489",
-        "line": "1b5c8c7d01ff04861e95678648b6db2998071b08b4ac09d56cecae75a8ea0712",
-        # The grid includes the service weekday CSV header and the revised method text.
-        "grid": "21f60b2b4ee9db4e4b511c79b089db665c2f0e006dc6168b23846765b81a0938",
+        "network": "0b4d05d8ea0c6b0811891c85106cda4bf10d4d85572e7ebbc7b5967225a32077",
+        "line": "ab9723e729e853f6c772d00bd37580a7acca832828524431d943f66097830126",
+        # The grid includes the service weekday CSV header, hours_covered, and revised method text.
+        "grid": "c42b7503e19113c04701506d1f4dd351eda78a99af5c95d2bc0c53281ca8866c",
         "delivery": "9f1d3a3bb5a6f2cdad4043b15e26dccf8784ac624c200a079b3cac04ca328f1d",
         "line_rank": "7a79897502fd731a782b3fff72a9e0c44129b79ce492e228d981ec19cb34f866",
         "stop_rank": "18b06c0e84a6549f31c4b6af0d8ba3462a1defc579d1d45aa7558b0fc042622b",

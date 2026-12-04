@@ -609,6 +609,7 @@ CSV_COLUMNS = {
 }
 GROUP_LABELS = {
     "day": Text("Service date", "Date de service"),
+    "week": Text("Week starting", "Semaine du"),
     "hour": Text("Local hour", "Heure locale"),
     "day_type": Text("Service day type", "Type de jour de service"),
     "weekday": Text("Service weekday", "Jour de la semaine de service"),
@@ -969,6 +970,14 @@ def measure_answer(
         }
     else:
         payload = {"value": values}
+    hours_summary: dict[str, Any] | None = None
+    if family.id == PUNCTUALITY_ID and window.day_coverage:
+        from transit_engine.coverage import summarize_hours_covered
+
+        target_days = window.included or window.days_excluded_low_coverage
+        hours_summary = summarize_hours_covered(
+            [window.day_coverage[day] for day in target_days if day in window.day_coverage]
+        )
     return {
         "measure": question.measure,
         **payload,
@@ -978,6 +987,7 @@ def measure_answer(
         "evidence": {
             **window.evidence(store, question, family, started, clock=clock),
             **family_evidence,
+            **({"hours_covered": hours_summary} if hours_summary is not None else {}),
         },
         "info": [
             info(

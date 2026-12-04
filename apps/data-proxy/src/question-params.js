@@ -21,6 +21,7 @@ export const QUESTION_PARAMS = {
   "live-trips": { required: [], optional: ["line", "stop", "trip"] },
   cities: { required: [], optional: [] },
   "data-health": { required: ["from", "to"], optional: [] },
+  "missing-data": { required: ["from", "to"], optional: ["group", "format", "lang"] },
   blocks: { required: ["date"], optional: ["block", "vehicle", "line", "format", "lang"] },
   "fleet-supply": { required: ["date"], optional: ["step", "format", "lang"] },
   "schedule-diff": { required: ["before", "after"], optional: ["line", "direction", "format", "lang"] },
@@ -51,7 +52,7 @@ const VALID = {
   route_type: (value) => /^[0-9]{1,4}$/.test(value),
   time_band: oneOf("all", "overnight", "morning", "midday", "afternoon", "evening"),
   day_type: oneOf("weekday", "weekend", "saturday", "sunday"),
-  group: oneOf("day", "hour", "day_type", "weekday_hour", "direction", "stop", "departure", "line", "stop_id", "segment", "line_stop", "stretch", "vehicle", "effect", "cause"),
+  group: oneOf("day", "week", "hour", "day_type", "weekday_hour", "direction", "stop", "departure", "line", "stop_id", "segment", "line_stop", "stretch", "vehicle", "effect", "cause"),
   kind: oneOf("line", "stop", "departure", "vehicle", "segment"),
   class: (value) => /^(?:all|(?:[0-9]+|unknown|mixed):(?:night|frequent|regular))$/.test(value),
   limit: (value) => /^[0-9]{1,3}$/.test(value) && Number(value) >= 1 && Number(value) <= 500,
@@ -70,7 +71,7 @@ export function serviceDate(value) {
 
 export function parseQuestion(url) {
   const catalog = ["/v2/how-we-measure", "/v2/cities"].includes(url.pathname);
-  const match = /^\/v2\/([^/]+)\/(measure|ranking|data-health|blocks|fleet-supply|schedule-diff|search-index|schedule-index|schedule-map|corridor-map|live|live-trips)$/.exec(url.pathname);
+  const match = /^\/v2\/([^/]+)\/(measure|ranking|data-health|missing-data|blocks|fleet-supply|schedule-diff|search-index|schedule-index|schedule-map|corridor-map|live|live-trips)$/.exec(url.pathname);
   if (!catalog && !match) return null;
 
   const [, city, route] = match ?? [null, null, url.pathname.slice("/v2/".length)];
@@ -153,6 +154,9 @@ export function parseQuestion(url) {
     if (params.has("direction") && !params.has("line")) {
       throw new Error("direction requires line");
     }
+  }
+  if (route === "missing-data" && params.has("group") && !["day", "week"].includes(params.get("group"))) {
+    throw new Error("missing-data group must be day or week");
   }
   if (params.has("departure") && (!params.has("line") || !params.has("direction"))) {
     throw new Error("departure requires line and direction");

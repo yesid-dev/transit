@@ -270,4 +270,78 @@ def diagnostic_methods() -> list[dict[str, Any]]:
                 "changements en silence.",
             ),
         ),
+        _entry(
+            entry_id="missing_data",
+            unit="share",
+            unit_text=Text("Share", "Part"),
+            method_version="missing-data-v1",
+            tables=(STOP_EVENTS, TRIP_DAYS, FEED_POLLS),
+            minimum_coverage=0.8,
+            evidence_fields=[
+                "start_date",
+                "end_date",
+                "min_hour_capture_coverage",
+                "partial_day_hours_ratio",
+                "days_pending",
+                "method_version",
+            ],
+            csv_columns={
+                "service_date": Text("Service date", "Date de service"),
+                "week_start": Text("Week starting", "Semaine du"),
+                "status": Text("Status", "État"),
+                "partial_day": Text("Partial day", "Journée partielle"),
+                "covered_hours": Text("Covered hours", "Heures couvertes"),
+                "scheduled_hours": Text("Scheduled hours", "Heures prévues"),
+                "hours_coverage_share": Text("Hours coverage share", "Part d’heures couvertes"),
+                "scheduled_stops": Text("Scheduled stop arrivals", "Passages prévus"),
+                "observed_stops": Text("Observed stop arrivals", "Passages observés"),
+                "bus_silent_stops": Text(
+                    "Bus silent stop arrivals", "Passages sans signal de véhicule"
+                ),
+                "feed_down_stops": Text("Feed down stop arrivals", "Passages hors capture"),
+                "missing_stop_share": Text("Missing stop share", "Part de passages manquants"),
+                "bus_silent_stop_share": Text(
+                    "Bus silent stop share", "Part sans signal de véhicule"
+                ),
+                "feed_down_stop_share": Text("Feed down stop share", "Part hors capture"),
+            },
+            definition=Text(
+                "Separates scheduled stop arrivals and trips where a vehicle reported no "
+                "usable reading while feeds were up from periods when live feeds were down "
+                "or interrupted, alongside daily hours covered and weekly trends.",
+                "Distingue les passages aux arrêts et trajets prévus où un véhicule n’a "
+                "transmis aucune donnée utilisable alors que les flux fonctionnaient des "
+                "périodes où les flux en direct étaient interrompus, avec les heures "
+                "couvertes par jour et les tendances hebdomadaires.",
+            ),
+            counts=Text(
+                "Every scheduled stop arrival and trip on live-tracked lines, partitioned "
+                "into observed, silent vehicle and feed-down buckets, plus each scheduled "
+                "service hour with at least 80% continuous live feed capture.",
+                "Chaque passage aux arrêts et trajet prévu sur les lignes suivies en direct, "
+                "réparti entre observé, véhicule silencieux et flux interrompu, ainsi que "
+                "chaque heure de service prévue couverte à au moins 80\u00a0% en continu.",
+            ),
+            exclusions=Text(
+                "Added unscheduled trips, agency-cancelled trips and routes without live "
+                "data. Days where fewer than 90% of scheduled service hours were covered "
+                "are flagged as partial days, and days with under 25% observed stop arrivals "
+                "are excluded from multi-day on-time averages.",
+                "Les trajets ajoutés hors horaire, les trajets annulés par la société de "
+                "transport et les lignes sans données en direct. Les jours couvrant moins "
+                "de 90\u00a0% des heures de service prévues sont signalés comme journées "
+                "partielles, et les jours sous 25\u00a0% de passages observés sont exclus "
+                "des moyennes de ponctualité sur plusieurs jours.",
+            ),
+            limits=Text(
+                "A silent vehicle may still be running without a working transmitter. "
+                "Feed-down periods combine upstream agency outages, empty or frozen feeds "
+                "and collector interruptions, because historical archives do not separate "
+                "HTTP error codes from collector downtime.",
+                "Un véhicule silencieux peut tout de même circuler sans émetteur fonctionnel. "
+                "Les périodes de flux interrompu regroupent les pannes de la société de "
+                "transport, les flux vides ou figés et les interruptions de collecte, car "
+                "les archives historiques ne séparent pas les erreurs HTTP des arrêts de collecte.",
+            ),
+        ),
     ]

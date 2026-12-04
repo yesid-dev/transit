@@ -14,12 +14,13 @@ from itertools import batched
 from pathlib import Path
 from threading import Lock
 from time import perf_counter
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import duckdb
 
 from transit_engine.cancellation import check_query, track_connection
 from transit_engine.capture import set_poll_age_limits
+from transit_engine.cities import public_declaration
 from transit_engine.clean_manifest import (
     ALERTS,
     FEED_POLLS,
@@ -30,6 +31,9 @@ from transit_engine.clean_manifest import (
     TRIP_DAYS,
     VEHICLE_POSITIONS,
 )
+
+if TYPE_CHECKING:
+    from transit_engine.coverage import DayCoverageSummary
 from transit_engine.measures.model import (
     ALERT_COUNTS_ID,
     CLEAR_RUN_ID,
@@ -264,10 +268,18 @@ class ReadWindow:
     versions: dict[str, int] = field(default_factory=dict)
     source_dates: dict[str, str] = field(default_factory=dict)
     partial_receipts: dict[str, str] = field(default_factory=dict)
+    day_manifests: dict[str, dict[str, Any]] = field(default_factory=dict)
+    day_receipt_shas: dict[str, str] = field(default_factory=dict)
+    days_excluded_low_coverage: list[str] = field(default_factory=list)
+    day_coverage: dict[str, DayCoverageSummary] = field(default_factory=dict)
 
     @property
     def no_days_measured(self) -> bool:
-        return not self.measured or (self.missing_in_cut and not self.included)
+        return (
+            not self.measured
+            or (self.missing_in_cut and not self.included)
+            or (bool(self.days_excluded_low_coverage) and not self.included)
+        )
 
     @property
     def coverage_note(self) -> dict[str, str] | None:
@@ -287,7 +299,11 @@ class ReadWindow:
                 "Le bilan des avis manque pour certaines dates. Les périodes publiées "
                 "peuvent quand même couvrir ces dates.",
             )._asdict()
-        return PARTIAL._asdict() if self.measured and self.missing else None
+        return (
+            PARTIAL._asdict()
+            if self.measured and (self.missing or self.days_excluded_low_coverage)
+            else None
+        )
 
     def batches(self, *, days: int | None = None) -> Iterator[dict[str, list[str]]]:
         size = self.batch_days or days or DAYS_PER_QUERY_BATCH
@@ -320,6 +336,11 @@ class ReadWindow:
             "days_not_measured_reasons": self.unmeasured_reasons,
             "days_pending": self.pending,
             "days_included": included,
+            **(
+                {"days_excluded_low_coverage": self.days_excluded_low_coverage}
+                if self.days_excluded_low_coverage
+                else {}
+            ),
             **({"source_date": latest} if latest else {}),
             "cleaning_versions": [store.cleaning_version] if self.included else [],
             "method_version": family.method_version,
@@ -442,7 +463,7 @@ def read_window(
         and (group is None or (family.id == WAITING_ID and group == "line"))
         and partial_scope(question, family)
     )
-    if cacheable and receipts is None:
+    if (cacheable or family.id == PUNCTUALITY_ID) and receipts is None:
         receipts = {}
     parsed_manifests: dict[str, dict[str, Any]] = {} if manifests is None else manifests
     if (
@@ -528,6 +549,7 @@ def read_window(
                     window.source_dates[day_key] = checked.source_date
                 if checked.manifest is not None:
                     parsed_manifests[day_key] = checked.manifest
+                    window.day_manifests[day_key] = checked.manifest
                 break
         if not settled:
             window.pending.append(day_key)
@@ -549,8 +571,11 @@ def read_window(
             dated.append(day_key)
             if in_cut:
                 window.included.append(day_key)
-                if cacheable and settled and receipts is not None:
-                    window.partial_receipts[day_key] = sha256(receipts[day_key]).hexdigest()
+                if settled and receipts is not None and day_key in receipts:
+                    receipt_sha = sha256(receipts[day_key]).hexdigest()
+                    window.day_receipt_shas[day_key] = receipt_sha
+                    if cacheable:
+                        window.partial_receipts[day_key] = receipt_sha
             # A weekday schedule can establish that a line exists for a weekend zero.
             if in_cut or family.id == SERVICE_OFFERED_ID:
                 if SEGMENT_RUNS in checked.tables and SEGMENT_RUNS not in window.paths:
@@ -566,3 +591,66 @@ def read_window(
         # in one request each and leave larger objects on range reads.
         conn.execute("SET force_download_threshold = 8388608")
     return window
+
+
+def attach_punctuality_coverage(
+    conn: duckdb.DuckDBPyConnection,
+    store: Store,
+    question: Question,
+    window: ReadWindow,
+    *,
+    exclude_low_coverage_days: bool,
+) -> None:
+    """Attach daily hours-covered summaries and optionally exclude <25% days from multi-day runs."""
+    if not window.included or STOP_EVENTS not in window.paths:
+        return
+    from transit_engine.coverage import compute_day_coverage
+
+    declaration, _ = public_declaration(question.city)
+    stop_paths = window.paths[STOP_EVENTS]
+    excluded_indices: set[int] = set()
+    for idx, day_iso in enumerate(window.included):
+        manifest = window.day_manifests.get(day_iso)
+        if manifest is None:
+            continue
+        version = str(window.versions.get(day_iso, store.cleaning_version))
+        directory = f"{store.root.rstrip('/')}/{question.city}/{day_iso}/v{version}"
+        files_meta = manifest.get("files") or {}
+        trip_path = f"{directory}/{TRIP_DAYS}" if TRIP_DAYS in files_meta else None
+        polls_path = f"{directory}/{FEED_POLLS}" if FEED_POLLS in files_meta else None
+        if store.s3_endpoint is None:
+            if trip_path is not None and not Path(trip_path).is_file():
+                trip_path = None
+            if polls_path is not None and not Path(polls_path).is_file():
+                polls_path = None
+        summary = compute_day_coverage(
+            conn,
+            store,
+            question.city,
+            version,
+            date.fromisoformat(day_iso),
+            declaration,
+            stop_events_path=stop_paths[idx],
+            trip_days_path=trip_path,
+            feed_polls_path=polls_path,
+            manifest=manifest,
+            receipt_sha=window.day_receipt_shas.get(day_iso),
+        )
+        window.day_coverage[day_iso] = summary
+        if exclude_low_coverage_days and summary.below_min_coverage:
+            excluded_indices.add(idx)
+
+    if excluded_indices:
+        kept_included: list[str] = []
+        for idx, day_iso in enumerate(window.included):
+            if idx in excluded_indices:
+                window.days_excluded_low_coverage.append(day_iso)
+                window.partial_receipts.pop(day_iso, None)
+            else:
+                kept_included.append(day_iso)
+        window.included = kept_included
+        for table, files in list(window.paths.items()):
+            if len(files) == len(stop_paths):
+                window.paths[table] = [
+                    path for idx, path in enumerate(files) if idx not in excluded_indices
+                ]

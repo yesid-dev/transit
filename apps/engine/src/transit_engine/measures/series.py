@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from functools import partial as bind
 from time import perf_counter
 from typing import Any
@@ -61,12 +61,19 @@ from transit_engine.measures.model import (
 )
 from transit_engine.measures.window import (
     ReadWindow,
+    attach_punctuality_coverage,
     daily_partial,
     hour_in_range,
     read_window,
 )
 from transit_engine.series import DAY_TYPES as _DAY_TYPES
-from transit_engine.series import GROUP_COLUMNS, HOUR_GROUPS, SeriesGroup, matches_date
+from transit_engine.series import (
+    GROUP_COLUMNS,
+    HOUR_GROUPS,
+    SeriesGroup,
+    matches_date,
+    week_start_iso,
+)
 from transit_engine.store import Store
 
 # Unmeasured (0) covers both insufficient coverage and an unknown observation.
@@ -113,6 +120,8 @@ def delay_distribution_cells(
 def _date_key(group: SeriesGroup, day: str, hour_key: EntityKey = ()) -> EntityKey:
     if group == "day":
         return (day,)
+    if group == "week":
+        return (week_start_iso(day),)
     if group == "day_type":
         return (_DAY_TYPES[date.fromisoformat(day).weekday()],)
     if group == "weekday_hour":
@@ -131,6 +140,15 @@ def _series_keys(
             (date.fromordinal(day).isoformat(),)
             for day in range(question.start.toordinal(), question.end.toordinal() + 1)
         ]
+    if group == "week":
+        start_week = question.start - timedelta(days=question.start.weekday())
+        end_week = question.end - timedelta(days=question.end.weekday())
+        weeks: list[EntityKey] = []
+        cursor = start_week
+        while cursor <= end_week:
+            weeks.append((cursor.isoformat(),))
+            cursor += timedelta(days=7)
+        return weeks
     if group == "day_type":
         return [(kind,) for kind in ("weekday", "saturday", "sunday")]
     if group == "hour":
@@ -383,6 +401,14 @@ def series_answer(
     occupancy_days: set[str] = set()
     with service_query(store, question.city) as conn:
         window = read_window(conn, store, question, family, selected, batch_days=batch_days)
+        if family.id == PUNCTUALITY_ID and not question.map_view:
+            attach_punctuality_coverage(
+                conn,
+                store,
+                question,
+                window,
+                exclude_low_coverage_days=(group != "day" and len(window.included) > 1),
+            )
         if question.layer_map:
             layer_totals = _layer_totals(conn, store, question, family, window)
             return layer_map_answer(
@@ -516,6 +542,23 @@ def series_answer(
             direction, seconds = key
             assert isinstance(seconds, int)
             display_key = (direction, format_gtfs_time(seconds))
+        cell_hours: dict[str, Any] | None = None
+        if family.id == PUNCTUALITY_ID and window.day_coverage and group in ("day", "week"):
+            from transit_engine.coverage import summarize_hours_covered
+
+            cell_days = [
+                day
+                for day in (included or window.days_excluded_low_coverage)
+                if matches_date(group, key, day) and day in window.day_coverage
+            ]
+            if (
+                not cell_days
+                and group == "day"
+                and isinstance(key[0], str)
+                and key[0] in window.day_coverage
+            ):
+                cell_days = [key[0]]
+            cell_hours = summarize_hours_covered([window.day_coverage[d] for d in cell_days])
         cells.append(
             {
                 "key": dict(zip(columns, display_key, strict=True)),
@@ -524,6 +567,7 @@ def series_answer(
                 "state_text": STATES[state]._asdict(),
                 "evidence": {
                     **evidence,
+                    **({"hours_covered": cell_hours} if cell_hours is not None else {}),
                     # Every stop has the same date window. Keep it once in the envelope.
                     **(
                         {}
@@ -564,6 +608,14 @@ def series_answer(
             },
             "info": [info(family, measure) for measure in selected],
         }
+    top_hours: dict[str, Any] | None = None
+    if family.id == PUNCTUALITY_ID and window.day_coverage:
+        from transit_engine.coverage import summarize_hours_covered
+
+        target_days = window.included or window.days_excluded_low_coverage
+        top_hours = summarize_hours_covered(
+            [window.day_coverage[day] for day in target_days if day in window.day_coverage]
+        )
     return {
         "measure": question.measure,
         "group": group,
@@ -571,7 +623,10 @@ def series_answer(
         **series_state,
         **combined,
         "coverage_note": window.coverage_note,
-        "evidence": window.evidence(store, question, family, started, clock=clock),
+        "evidence": {
+            **window.evidence(store, question, family, started, clock=clock),
+            **({"hours_covered": top_hours} if top_hours is not None else {}),
+        },
         "info": [
             {
                 **info(family, measure),

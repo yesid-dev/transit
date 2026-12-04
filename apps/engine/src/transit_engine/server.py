@@ -27,6 +27,7 @@ from transit_engine.cities import (
     public_declaration,
     service_zone,
 )
+from transit_engine.coverage import missing_data, missing_data_csv
 from transit_engine.fleet_supply import VALID_STEPS, fleet_supply, fleet_supply_csv
 from transit_engine.health import data_health
 from transit_engine.measures import (
@@ -417,6 +418,42 @@ def _health(raw: bytes) -> tuple[str, date, date]:
     return params["city"], _date(params["from"]), _date(params["to"])
 
 
+def _missing_data_params(
+    raw: bytes,
+) -> tuple[str, date, date, Literal["day", "week"], Literal["json", "csv"], Language]:
+    required = {"city", "from", "to"}
+    optional = {"group", "format", "lang"}
+    if len(raw) > 4096 or re.search(rb"%(?![a-fA-F0-9]{2})", raw):
+        raise ValueError("invalid query string")
+    fields = parse_qs(
+        raw.decode("ascii"),
+        keep_blank_values=True,
+        strict_parsing=True,
+        errors="strict",
+        max_num_fields=len(required | optional),
+    )
+    if not required <= fields.keys() <= required | optional or any(
+        len(values) != 1 or not values[0] for values in fields.values()
+    ):
+        raise ValueError("provide city, from and to, and use each parameter once")
+    params = {name: values[0] for name, values in fields.items()}
+    group = params.get("group", "day")
+    if group not in ("day", "week"):
+        raise ValueError("group must be day or week")
+    output = params.get("format", "json")
+    language = params.get("lang", "en")
+    if output not in ("json", "csv") or language not in ("en", "fr"):
+        raise ValueError("format must be json or csv and lang must be en or fr")
+    return (
+        params["city"],
+        _date(params["from"]),
+        _date(params["to"]),
+        cast(Literal["day", "week"], group),
+        cast(Literal["json", "csv"], output),
+        cast(Language, language),
+    )
+
+
 # Questions that scan every reading of the period: seconds of engine time for each week asked.
 _HEAVY_MEASURES = frozenset((
     "crowding",
@@ -572,6 +609,7 @@ class Engine:
             "/measure",
             "/ranking",
             "/data-health",
+            "/missing-data",
             "/blocks",
             "/fleet-supply",
             "/schedule-diff",
@@ -593,6 +631,7 @@ class Engine:
             "/measure",
             "/ranking",
             "/data-health",
+            "/missing-data",
             "/blocks",
             "/fleet-supply",
             "/schedule-diff",
@@ -641,6 +680,9 @@ class Engine:
         require_public_city = (b"x-transit-require-public-city", b"1") in scope["headers"]
         if scope["path"] == "/data-health":
             await self._data_health(scope["query_string"], send)
+            return
+        if scope["path"] == "/missing-data":
+            await self._missing_data(scope["query_string"], send)
             return
         if scope["path"] == "/blocks":
             await self._blocks(scope["query_string"], send)
@@ -869,6 +911,47 @@ class Engine:
                 send,
                 200,
                 answer,
+                timing=timing,
+                cleaning_version=self.store.cleaning_version,
+                days_pending=days_pending,
+            )
+
+    async def _missing_data(self, raw: bytes, send: ASGISendCallable) -> None:
+        try:
+            city, start, end, group, output, language = _missing_data_params(raw)
+            await asyncio.to_thread(public_declaration, city)
+        except UnicodeError:
+            await respond(send, 400, {"message": "invalid query encoding"})
+            return
+        except ValueError as error:
+            await respond(send, 400, {"message": str(error)})
+            return
+
+        timing = await self.record.admit(send)
+        if timing is None:
+            return
+
+        def run_missing() -> tuple[dict[str, Any] | str, int]:
+            answer = missing_data(self.store, city, start, end)
+            payload: dict[str, Any] | str = (
+                missing_data_csv(answer, language, group=group) if output == "csv" else answer
+            )
+            return payload, int(answer["evidence"]["days_pending"])
+
+        work = asyncio.create_task(asyncio.to_thread(run_missing))
+        work.add_done_callback(self.record.release_when_done)
+        try:
+            payload, days_pending = await asyncio.shield(work)
+        except ValueError as error:
+            await respond(send, 400, {"message": str(error)}, timing=timing)
+        except Exception as error:
+            LOGGER.error("missing data failed (%s)", type(error).__name__)
+            await respond(send, 500, {"message": "missing data failed"}, timing=timing)
+        else:
+            await respond(
+                send,
+                200,
+                payload,
                 timing=timing,
                 cleaning_version=self.store.cleaning_version,
                 days_pending=days_pending,

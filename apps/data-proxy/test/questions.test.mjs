@@ -885,7 +885,7 @@ test("rejects invalid questions before spending an engine slot or visitor budget
     MEASURE + "&from_stop=%20A&to_stop=B",
     MEASURE + "&hour=24",
     MEASURE + "&day_type=holiday",
-    MEASURE + "&group=week",
+    MEASURE + "&group=month",
     MEASURE + "&vehicle=43%00",
     MEASURE + "&effect=%20DETOUR",
     MEASURE + "&format=xml",
@@ -2182,4 +2182,47 @@ test("routes, validates and caches /v2/{city}/schedule-diff across two service d
   assert.equal((await f.fetch(futurePath)).status, 200);
   const futureKey = [...f.answers.keys()].find((key) => key.includes("2099-01-01"));
   assert.ok(!futureKey || f.answers.get(futureKey).ttl < 604800);
+});
+
+test("routes, validates and caches /v2/{city}/missing-data and supports group=week on measure", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  let calls = 0;
+  const f = fixture(t, (request) => {
+    calls += 1;
+    const url = new URL(request.url);
+    if (url.pathname === "/measure") {
+      return Response.json(
+        { ...ANSWER, group: url.searchParams.get("group"), calls },
+        { headers: { "x-transit-days-pending": "0" } },
+      );
+    }
+    assert.equal(url.pathname, "/missing-data");
+    assert.equal(url.searchParams.get("city"), "demo");
+    if (url.searchParams.get("format") === "csv") {
+      return new Response("week_start,missing\n2019-12-30,0.1\n", {
+        headers: { "content-type": "text/csv; charset=utf-8", "x-transit-days-pending": "0" },
+      });
+    }
+    return Response.json(
+      { city: "demo", from: url.searchParams.get("from"), to: url.searchParams.get("to"), calls },
+      { headers: { "x-transit-days-pending": "0" } },
+    );
+  });
+
+  const path = "/v2/demo/missing-data?from=2020-01-01&to=2020-01-07";
+  assert.equal((await (await f.fetch(path)).json()).calls, 1);
+  assert.equal((await (await f.fetch(path)).json()).calls, 1);
+  assert.equal(f.requests.length, 1);
+
+  const csv = await f.fetch(`${path}&group=week&format=csv&lang=fr`);
+  assert.equal(csv.status, 200);
+  assert.equal(await csv.text(), "week_start,missing\n2019-12-30,0.1\n");
+
+  const weeklyMeasure = await f.fetch(`${MEASURE}&group=week`);
+  assert.equal(weeklyMeasure.status, 200);
+  assert.equal((await weeklyMeasure.json()).group, "week");
+
+  assert.equal((await f.fetch("/v2/demo/missing-data?from=2020-01-01")).status, 400);
+  assert.equal((await f.fetch(`${path}&group=hour`)).status, 400);
+  assert.equal(f.requests.length, 3);
 });
