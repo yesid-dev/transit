@@ -9,6 +9,7 @@ from typing import Any
 
 from transit_engine.cities import service_query
 from transit_engine.clean_manifest import SEGMENT_RUNS_VERSION, STOP_EVENTS
+from transit_engine.measures.diagnostics import diagnostic_methods
 from transit_engine.measures.families.alerts import ALERT_COUNTS
 from transit_engine.measures.families.crowding import CROWDING
 from transit_engine.measures.families.delivery import SERVICE_DELIVERED, STOP_DELIVERY_COUNTS
@@ -69,18 +70,21 @@ SELECTIONS[DELAY_DISTRIBUTION_ID] = (PUNCTUALITY, (DELAY_DISTRIBUTION,))
 
 def methods() -> list[dict[str, Any]]:
     return [
-        {
-            **info(
-                family,
-                measure,
-                DELAY_DISTRIBUTION_COLUMNS if measure is DELAY_DISTRIBUTION else None,
-            ),
-            "family_text": {"en": family.label.en, "fr": family.label.fr},
-        }
-        for family in FAMILIES
-        for measure in (
-            (*family.measures, DELAY_DISTRIBUTION) if family is PUNCTUALITY else family.measures
-        )
+        *(
+            {
+                **info(
+                    family,
+                    measure,
+                    DELAY_DISTRIBUTION_COLUMNS if measure is DELAY_DISTRIBUTION else None,
+                ),
+                "family_text": {"en": family.label.en, "fr": family.label.fr},
+            }
+            for family in FAMILIES
+            for measure in (
+                (*family.measures, DELAY_DISTRIBUTION) if family is PUNCTUALITY else family.measures
+            )
+        ),
+        *diagnostic_methods(),
     ]
 
 

@@ -315,7 +315,10 @@
 		files={entries
 			.filter((entry) => entry.csv_columns[locale].length)
 			.map((entry) => ({
-				href: period ? recordSectionLinks(csvScope, entry.id).csv : undefined,
+				href:
+					period && entry.family !== 'operational_diagnostics'
+						? recordSectionLinks(csvScope, entry.id).csv
+						: undefined,
 				label: methodName(entry, locale),
 				columns: entry.csv_columns[locale].map((column) => registryUnitText(column, locale)),
 			}))}

@@ -91,5 +91,9 @@
 	"stretch_timing": ["Time by stretch", "Temps par tronçon"],
 	"corridors": ["Corridors", "Corridors"],
 	"open_data_scorecard": ["Open data scorecard", "Bilan des données ouvertes"],
-	"accessibility": ["Accessibility", "Accessibilité"]
+	"accessibility": ["Accessibility", "Accessibilité"],
+	"operational_diagnostics": ["Operational diagnostics", "Diagnostics d’exploitation"],
+	"schedule_diff": ["Schedule changes", "Changements d’horaire"],
+	"fleet_supply": ["Fleet supply vs. scheduled service", "Flotte en service et service prévu"],
+	"blocks": ["Blocks and vehicle shifts", "Blocs et quarts de véhicule"]
 }

@@ -97,6 +97,7 @@ it.each(['en', 'fr'] as const)('uses the shared state marks in %s', async (local
 	const states = [
 		'no_live_data',
 		'not_measured',
+		'not_published',
 		'too_few_to_judge',
 		'delay_unknown',
 		'not_reporting',
@@ -634,3 +635,51 @@ it.each([
 		expect(document.body).not.toHaveTextContent(/feed diagnostics|diagnostic des flux/iu);
 	},
 );
+
+it('renders operational diagnostics without broken /measure CSV links', async () => {
+	const diagnostic: MethodEntry = {
+		id: 'blocks',
+		family: 'operational_diagnostics',
+		family_text: { en: 'Operational diagnostics', fr: 'Diagnostics d’exploitation' },
+		method_version: 'blocks-v1',
+		since: '2026-12-04',
+		minimum_sample: 0,
+		csv_columns: { en: ['Block', 'Vehicle'], fr: ['Bloc', 'Véhicule'] },
+		text: {
+			en: {
+				definition: 'Traces the consecutive scheduled trips in one published service block.',
+				unit: 'Trips',
+				counts: 'Every scheduled trip linked to the requested block.',
+				exclusions: 'Days before block IDs were recorded are marked Not tracked.',
+				limits: 'Shows vehicle assignments rather than driver shifts.',
+			},
+			fr: {
+				definition: 'Retrace les trajets prévus consécutifs d’un même bloc de service.',
+				unit: 'Trajets',
+				counts: 'Chaque trajet prévu lié au bloc demandé.',
+				exclusions: 'Les jours antérieurs sont marqués Non suivi.',
+				limits: 'Montre les affectations de véhicules plutôt que les conducteurs.',
+			},
+		},
+	};
+	render(MethodCatalog, {
+		locale: 'en',
+		url: new URL('https://transit1.yesid.dev/metrics'),
+		city: 'stm',
+		period,
+		catalog: Promise.resolve<EngineResult<MethodEntry[]>>({
+			kind: 'answer',
+			answer: [...catalog, diagnostic],
+		}),
+	});
+	expect(
+		await screen.findByRole('heading', { name: 'Blocks and vehicle shifts', level: 3 }),
+	).toBeVisible();
+	const downloadButtons = screen.getAllByRole('button', { name: 'Download' });
+	await fireEvent.click(downloadButtons[0]);
+	await screen.findByText('Download the CSV files');
+	const fileList = document.querySelector<HTMLElement>('[data-slot="download-files"]')!;
+	expect(fileList).not.toBeNull();
+	expect(within(fileList).queryByRole('link', { name: 'Blocks and vehicle shifts' })).toBeNull();
+	expect(within(fileList).getByText('Blocks and vehicle shifts', { selector: 'p' })).toBeVisible();
+});

@@ -51,6 +51,10 @@ const familySummaries: Readonly<Partial<Record<string, Record<Locale, string>>>>
 		en: 'The share of trips and of stops the agency declares wheelchair accessible.',
 		fr: 'La part des trajets et des arrêts que la société de transport déclare accessibles en fauteuil roulant.',
 	},
+	operational_diagnostics: {
+		en: 'Diagnostic views built on the same archived timetables and live captures: schedule diffs, fleet supply against scheduled trips, and service blocks.',
+		fr: 'Des vues de diagnostic fondées sur les mêmes horaires archivés et relevés en direct\u00a0: comparaison d’horaires, flotte en service face aux trajets prévus et blocs de service.',
+	},
 };
 
 const featured = [

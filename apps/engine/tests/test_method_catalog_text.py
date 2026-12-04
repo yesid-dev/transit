@@ -141,3 +141,20 @@ def test_catalog_names_recorded_arrivals_live_coverage_and_waits() -> None:
                 f"fr csv column in {entry['id']}: {column}"
             )
             assert "Véhicule-secondes" not in column
+
+
+def test_catalog_includes_operational_diagnostics() -> None:
+    by_id = {entry["id"]: entry for entry in measures.methods()}
+    expected = {
+        "schedule_diff": "schedule-diff-v1",
+        "fleet_supply": "fleet-supply-v1",
+        "blocks": "blocks-v1",
+    }
+    for entry_id, version in expected.items():
+        assert entry_id in by_id, f"Missing {entry_id} from /how-we-measure"
+        entry = by_id[entry_id]
+        assert entry["family"] == "operational_diagnostics"
+        assert entry["method_version"] == version
+        assert entry["csv_columns"]["en"]
+        assert entry["csv_columns"]["fr"]
+        assert len(entry["csv_columns"]["en"]) == len(entry["csv_columns"]["fr"])

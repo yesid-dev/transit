@@ -3,6 +3,7 @@ import type { RecordState } from './recordStates';
 export const methodReferenceStates = [
 	'no_live_data',
 	'not_measured',
+	'not_published',
 	'too_few_to_judge',
 	'delay_unknown',
 	'not_reporting',
@@ -17,6 +18,7 @@ export const methodCopy = {
 			title: 'How Transit measures service',
 			paragraphs: [
 				'When trips are unconfirmed or stop counts fall below the minimum sample, Transit does not guess. It shows a range for unconfirmed trips, or Too few to judge when counts are too small.',
+				'On the Record page, the threshold explorer also lets you test stricter or wider early and late limits and optionally count announced cancelled stops as late, while keeping the canonical 1 minute early to 5 minutes late headline separate.',
 				'Transit also separates whose gap you see. Feeds an agency does not release are marked Not published, while captures Transit missed are marked Missing.',
 			],
 		},
@@ -78,6 +80,8 @@ export const methodCopy = {
 				'The agency publishes no live data for this line, such as the métro. It is shown with its schedule and left out of every rate.',
 			not_measured:
 				'The line or the measure exists, but the data on these dates cannot support it. It is never shown as zero.',
+			not_published:
+				'The agency’s published feed omits this field or signal altogether, such as GTFS block IDs on a city that does not release them.',
 			too_few_to_judge:
 				'There are readings, but too few of them to say anything fair. The count and the minimum are shown.',
 			delay_unknown:
@@ -126,6 +130,7 @@ export const methodCopy = {
 			title: 'Comment Transit mesure le service',
 			paragraphs: [
 				'Quand des trajets ne sont pas confirmés ou que les passages sont sous l’échantillon minimal, Transit ne devine pas. Il affiche une plage pour les trajets non confirmés, ou Trop peu de données pour conclure.',
+				'Sur la page du bilan, l’explorateur de seuils permet aussi de tester des limites d’avance et de retard plus strictes ou plus larges et d’inclure les arrêts annulés annoncés comme en retard, tout en gardant la mesure principale de 1 minute d’avance à 5 minutes de retard bien distincte.',
 				'Transit distingue aussi l’origine de chaque manque. Ce que la société de transport ne publie pas est marqué Non publié\u00a0; ce que Transit n’a pas capté est marqué Manquant.',
 			],
 		},
@@ -187,6 +192,8 @@ export const methodCopy = {
 				'La société de transport ne publie aucune donnée en direct pour cette ligne, comme le métro. Son horaire est affiché et elle est exclue de tous les taux.',
 			not_measured:
 				'La ligne ou la mesure existe, mais les données de ces dates ne permettent pas de la calculer. Elle n’est jamais affichée comme zéro.',
+			not_published:
+				'Le flux publié par la société de transport omet entièrement ce champ ou ce signal, par exemple les identifiants de bloc GTFS dans une ville qui ne les diffuse pas.',
 			too_few_to_judge:
 				'Il y a des relevés, mais en nombre insuffisant pour tirer une conclusion. Le nombre et le minimum sont affichés.',
 			delay_unknown:
