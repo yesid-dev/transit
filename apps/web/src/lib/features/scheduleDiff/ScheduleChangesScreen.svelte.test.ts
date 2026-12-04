@@ -124,14 +124,13 @@ describe('ScheduleChangesScreen', () => {
 		});
 
 		expect(view.getByRole('heading', { name: /Schedule changes/ })).toBeTruthy();
-		expect(
-			view.getByText('Compare published OC Transpo timetables between any two service dates.'),
-		).toBeTruthy();
+		expect(view.getByText('OC Transpo, Ottawa')).toBeTruthy();
 		expect(
 			view.getByText('Different published GTFS timetable editions on the same day type.'),
 		).toBeTruthy();
-		expect(view.getByText('-80')).toBeTruthy();
-		expect(view.getAllByText('88 · Baseline').length).toBeGreaterThan(0);
+		expect(view.getAllByText('-80').length).toBeGreaterThan(0);
+		expect(view.getAllByText('Baseline').length).toBeGreaterThan(0);
+		expect(view.getAllByText('88').length).toBeGreaterThan(0);
 		await fireEvent.click(view.getByRole('button', { name: 'Download' }));
 		const csvLink = view.getByRole('link', { name: /CSV/i });
 		expect(csvLink.getAttribute('href')).toContain('/schedule-changes/record.csv');
@@ -220,9 +219,7 @@ describe('ScheduleChangesScreen', () => {
 			},
 		});
 
-		expect(
-			view.getByText('Comparez les horaires publiés d’OC Transpo entre deux dates de service.'),
-		).toBeTruthy();
+		expect(view.getByText('OC Transpo, Ottawa')).toBeTruthy();
 		expect(view.getByText('Comparaison indisponible')).toBeTruthy();
 		expect(view.getByText(/pas encore construit/i)).toBeTruthy();
 	});

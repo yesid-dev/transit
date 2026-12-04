@@ -128,7 +128,8 @@ describe('FleetSupplyScreen', () => {
 		});
 
 		expect(view.getByRole('heading', { name: /Fleet supply vs\. schedule/ })).toBeTruthy();
-		expect(view.getByText('78')).toBeTruthy();
+		expect(view.getByText('OC Transpo, Ottawa')).toBeTruthy();
+		expect(view.getAllByText('78').length).toBeGreaterThan(0);
 		expect(view.getByText('-7')).toBeTruthy();
 		expect(view.getByText(/1 of 2 time slots fell below 80%/i)).toBeTruthy();
 		await fireEvent.click(view.getByRole('button', { name: 'Download' }));
@@ -160,7 +161,7 @@ describe('FleetSupplyScreen', () => {
 			},
 		});
 
-		expect(view.getByText('Offre de véhicules indisponible')).toBeTruthy();
+		expect(view.getByText('OC Transpo, Ottawa')).toBeTruthy();
 		expect(view.getByText(/identifiants de véhicules stables/i)).toBeTruthy();
 	});
 });

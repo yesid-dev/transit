@@ -2,9 +2,10 @@
 	import { getContext, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { SegmentedChoice } from '@yesid/ui/brand';
+	import { RoutePlate, SegmentedChoice } from '@yesid/ui/brand';
 	import { Button } from '@yesid/ui/button';
 	import { Combobox, type ComboboxOption } from '@yesid/ui/combobox';
+	import { StateNotice } from '@yesid/ui/feedback';
 	import { Field, Input } from '@yesid/ui/input';
 	import { ControlsRail, DashboardGrid, Surface, type SurfaceRailContext } from '@yesid/ui/layout';
 	import { FactList, FactRow } from '@yesid/ui/reporting';
@@ -23,8 +24,8 @@
 	import {
 		agencyName,
 		dateRange,
-		frenchAgency,
 		recordCitation,
+		recordStamp,
 		scheduledClock,
 	} from '#lib/site/presenter.ts';
 	import { providerDisplayNames } from '#lib/site/providerDisplay.ts';
@@ -33,8 +34,10 @@
 	import AboutFigures from '#lib/features/record/AboutFigures.svelte';
 	import CiteBlock from '#lib/features/record/CiteBlock.svelte';
 	import RecordActionGroup from '#lib/features/record/RecordActionGroup.svelte';
+	import RecordAnswer from '#lib/features/record/RecordAnswer.svelte';
 	import RecordCard from '#lib/features/record/RecordCard.svelte';
 	import RecordDataTable from '#lib/features/record/RecordDataTable.svelte';
+	import RecordEvidenceLine from '#lib/features/record/RecordEvidenceLine.svelte';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
 	import RecordScreen from '#lib/features/record/RecordScreen.svelte';
@@ -94,6 +97,12 @@
 	const agency = $derived(agencyName(names.short, provider));
 	const minDate = $derived(recordStart(provider) ?? undefined);
 	const maxDate = $derived(provider?.record_through ?? undefined);
+	const stamp = $derived(
+		date
+			? { kind: 'record' as const, label: recordStamp({ from: date, to: date }, locale) }
+			: undefined,
+	);
+	const methodHref = $derived(localizeHref('/metrics', locale, city));
 	const register = getContext<RegisterFrameSurfaceRail | undefined>(frameSurfaceRailContext);
 
 	let dateInput = $state(untrack(() => date) ?? '');
@@ -238,6 +247,7 @@
 		id: string;
 		label: string;
 		line: string;
+		lineCode: string | null;
 		block: string;
 		vehicle: string;
 		state: string;
@@ -286,7 +296,9 @@
 {#snippet candSpan(row: CandidateRow)}{row.span}{/snippet}
 {#snippet candRoutes(row: CandidateRow)}{row.routes}{/snippet}
 
-{#snippet tripLine(row: TripRow)}{row.line}{/snippet}
+{#snippet tripLine(row: TripRow)}
+	{#if row.lineCode}<RoutePlate code={row.lineCode} />{:else}{row.line}{/if}
+{/snippet}
 {#snippet tripBlock(row: TripRow)}{row.block}{/snippet}
 {#snippet tripVehicle(row: TripRow)}{row.vehicle}{/snippet}
 {#snippet tripState(row: TripRow)}{row.state}{/snippet}
@@ -296,7 +308,7 @@
 {#snippet controlForm(context?: SurfaceRailContext)}
 	<form class="grid w-full min-w-0 gap-3" onsubmit={(event) => applySelection(event, context)}>
 		<input type="hidden" name="provider" value={city} />
-		<Field label={t('Service date', 'Date de service')} class="gap-1">
+		<Field label={t('Service date', 'Date de service')}>
 			{#snippet children({ id })}
 				<Input
 					{id}
@@ -309,8 +321,10 @@
 				/>
 			{/snippet}
 		</Field>
-		<div class="grid min-w-0 gap-1 text-small text-muted-foreground">
-			<span aria-hidden="true">{t('Lookup by', 'Rechercher par')}</span>
+		<div class="grid min-w-0 gap-1.5">
+			<p aria-hidden="true" class="text-small font-medium text-foreground">
+				{t('Lookup by', 'Rechercher par')}
+			</p>
 			<SegmentedChoice
 				options={modeOptions}
 				value={lookupMode}
@@ -320,8 +334,10 @@
 			/>
 		</div>
 		{#if lookupMode === 'line'}
-			<div class="grid min-w-0 gap-1 text-small text-muted-foreground">
-				<span aria-hidden="true">{t('Line', 'Ligne')}</span>
+			<div class="grid min-w-0 gap-1.5">
+				<p aria-hidden="true" class="text-small font-medium text-foreground">
+					{t('Line', 'Ligne')}
+				</p>
 				<Combobox
 					searchable
 					name="line"
@@ -335,7 +351,7 @@
 				/>
 			</div>
 		{:else if lookupMode === 'vehicle'}
-			<Field label={t('Vehicle number', 'Numéro de véhicule')} class="gap-1">
+			<Field label={t('Vehicle number', 'Numéro de véhicule')}>
 				{#snippet children({ id })}
 					<Input
 						{id}
@@ -347,7 +363,7 @@
 				{/snippet}
 			</Field>
 		{:else}
-			<Field label={t('GTFS block ID', 'Identifiant de bloc GTFS')} class="gap-1">
+			<Field label={t('GTFS block ID', 'Identifiant de bloc GTFS')}>
 				{#snippet children({ id })}
 					<Input
 						{id}
@@ -359,7 +375,7 @@
 				{/snippet}
 			</Field>
 		{/if}
-		<Button type="submit" size="cta-sm" wrap class="min-h-11 w-full">
+		<Button type="submit" size="cta-sm" wrap class="w-full">
 			{lookupMode === 'line'
 				? t('List shifts', 'Lister les quarts')
 				: t('Inspect shift', 'Inspecter le quart')}
@@ -372,7 +388,7 @@
 					variant="outline"
 					size="cta-sm"
 					wrap
-					class="min-h-11 w-full"
+					class="w-full"
 					onclick={() => context?.closeSheet()}
 				>
 					{t('Previous', 'Précédent')}
@@ -383,7 +399,7 @@
 					variant="outline"
 					size="cta-sm"
 					wrap
-					class="min-h-11 w-full"
+					class="w-full"
 					onclick={() => context?.closeSheet()}
 				>
 					{t('Next', 'Suivant')}
@@ -420,36 +436,31 @@
 	{/if}
 {/snippet}
 
+{#snippet recordActions()}
+	{#if csvHref}
+		<RecordActionGroup
+			{locale}
+			href={shareHref}
+			files={[
+				{
+					href: csvHref,
+					label: t('Blocks and shifts CSV', 'Blocs et quarts (CSV)'),
+				},
+			]}
+			{citation}
+		/>
+	{/if}
+{/snippet}
+
 <Surface>
 	<RecordScreen class="min-w-0">
 		<RecordGroup>
 			<ScreenTitle
 				title={t('Blocks and vehicle shifts', 'Blocs et quarts de véhicules')}
-				subtitle={t(
-					`Trace one ${agency.name} vehicle or GTFS block through its daily trip sequence, layovers, delays and mid-day swaps.`,
-					`Suivez un véhicule ou un bloc GTFS ${frenchAgency(agency).of} à travers sa séquence quotidienne de trajets, battements, retards et changements de véhicule.`,
-				)}
-				back={{
-					href: localizeHref('/vehicles', locale, city),
-					label: t('Vehicles', 'Véhicules'),
-					compactLabel: t('Vehicles', 'Véhicules'),
-				}}
+				subtitle={names.operatorCity}
 			/>
-			{#if csvHref}
-				<RecordActionGroup
-					{locale}
-					href={shareHref}
-					files={[
-						{
-							href: csvHref,
-							label: t('Blocks and shifts CSV', 'Blocs et quarts (CSV)'),
-						},
-					]}
-					{citation}
-				/>
-			{/if}
 
-			<div class="screen-content" data-slot="screen-content">
+			<div class="grid min-w-0 grid-cols-1 gap-(--space-card-gap)" data-slot="screen-content">
 				{#if !register}
 					<RecordCard
 						interactive
@@ -464,63 +475,57 @@
 
 				{#if invalidSelector}
 					<div data-slot="screen-answer">
-						<RecordCard title={t('Invalid selection', 'Sélection invalide')}>
-							<p role="alert" class="text-muted-foreground">
-								{t(
-									'Enter a valid line, vehicle number, or block ID (up to 256 characters, no control characters).',
-									'Saisissez une ligne, un numéro de véhicule ou un identifiant de bloc valide (256 caractères maximum, sans caractères de contrôle).',
-								)}
-							</p>
-						</RecordCard>
+						<RecordAnswer
+							{locale}
+							value={null}
+							state="not_measured"
+							sentence={t(
+								'Enter a valid line, vehicle number, or block ID (up to 256 characters, no control characters).',
+								'Saisissez une ligne, un numéro de véhicule ou un identifiant de bloc valide (256 caractères maximum, sans caractères de contrôle).',
+							)}
+						/>
 					</div>
 				{:else if !date || (!block && !vehicle && !line) || !shifts}
 					<div data-slot="screen-answer">
-						<RecordCard title={t('How to explore a shift', 'Comment explorer un quart')}>
-							<p class="text-muted-foreground">
-								{t(
-									'Pick a line to list its blocks or vehicles for the day, or enter a vehicle number or GTFS block ID directly.',
-									'Choisissez une ligne pour lister ses blocs ou véhicules de la journée, ou saisissez directement un numéro de véhicule ou un identifiant de bloc GTFS.',
-								)}
-							</p>
-						</RecordCard>
+						<RecordAnswer
+							{locale}
+							value={null}
+							sentence={t(
+								'Pick a line to list its blocks or vehicles for the day, or enter a vehicle number or GTFS block ID directly.',
+								'Choisissez une ligne pour lister ses blocs ou véhicules de la journée, ou saisissez directement un numéro de véhicule ou un identifiant de bloc GTFS.',
+							)}
+							time={stamp}
+						/>
 					</div>
 				{:else}
 					{#await shifts}
 						<div data-slot="screen-answer">
-							<RecordCard title={t('Shift sequence', 'Séquence du quart')}>
-								<RecordPending {locale} shape={{ shape: 'table', rows: 6 }} />
-							</RecordCard>
+							<RecordPending {locale} shape="answer" />
 						</div>
 					{:then result}
 						{#if result.kind === 'busy'}
 							<div data-slot="screen-answer">
-								<RecordCard title={t('Shift sequence', 'Séquence du quart')}>
-									<RecordPending {locale} busy shape={{ shape: 'table', rows: 6 }} />
-								</RecordCard>
+								<RecordPending {locale} busy shape="answer" />
 							</div>
 						{:else if result.kind !== 'answer'}
 							<div data-slot="screen-answer">
-								<RecordCard title={t('Shift sequence', 'Séquence du quart')}>
-									<RecordUnavailable {locale} />
-								</RecordCard>
+								<RecordUnavailable {locale} />
 							</div>
 						{:else if result.answer.state !== 'measured' || !result.answer.summary}
 							<div data-slot="screen-answer">
-								<RecordCard title={t('Shift unavailable', 'Quart indisponible')}>
-									<p>
-										<StateMark
-											state={result.answer.state === 'not_published'
-												? 'not_published'
-												: result.answer.state === 'not_tracked'
-													? result.answer.reason === 'requires_v13'
-														? 'blocks_not_tracked'
-														: 'not_tracked'
-													: 'not_measured'}
-											{locale}
-										/>
-										{formatBlocksReason(result.answer.reason, locale)}
-									</p>
-								</RecordCard>
+								<RecordAnswer
+									{locale}
+									value={null}
+									state={result.answer.state === 'not_published'
+										? 'not_published'
+										: result.answer.state === 'not_tracked'
+											? result.answer.reason === 'requires_v13'
+												? 'blocks_not_tracked'
+												: 'not_tracked'
+											: 'not_measured'}
+									sentence={formatBlocksReason(result.answer.reason, locale)}
+									time={stamp}
+								/>
 							</div>
 						{:else if result.answer.state === 'measured' && result.answer.summary}
 							{@const answer = result.answer}
@@ -548,20 +553,137 @@
 								}))}
 
 								<div data-slot="screen-answer">
-									<RecordCard
-										interactive
-										title={t(
-											`Shifts on line ${routeShort.get(answer.query) ?? answer.query}`,
-											`Quarts sur la ligne ${routeShort.get(answer.query) ?? answer.query}`,
-										)}
-									>
-										<div class="grid gap-4">
-											<p class="text-small text-muted-foreground">
-												{answer.service_date} ({formatDayType(answer.day_type, locale)}) · {t(
-													`${tally(summary.trip_count, locale)} scheduled trips on this line (${tally(summary.cancelled_count, locale)} cancelled, ${tally(summary.missing_count, locale)} missing).`,
-													`${tally(summary.trip_count, locale)} trajets prévus sur cette ligne (${tally(summary.cancelled_count, locale)} annulés, ${tally(summary.missing_count, locale)} manquants).`,
+									<RecordAnswer
+										{locale}
+										value={tally(answer.candidates.length, locale)}
+										sentence={answer.block_tracking === 'published'
+											? t(
+													`blocks working line ${routeShort.get(answer.query) ?? answer.query} across ${tally(summary.trip_count, locale)} scheduled trips.`,
+													`blocs desservant la ligne ${routeShort.get(answer.query) ?? answer.query} sur ${tally(summary.trip_count, locale)} trajets prévus.`,
+												)
+											: t(
+													`vehicles working line ${routeShort.get(answer.query) ?? answer.query} across ${tally(summary.trip_count, locale)} scheduled trips.`,
+													`véhicules desservant la ligne ${routeShort.get(answer.query) ?? answer.query} sur ${tally(summary.trip_count, locale)} trajets prévus.`,
 												)}
+										time={stamp}
+										evidence={{
+											sample: t(
+												`${tally(summary.cancelled_count, locale)} cancelled · ${tally(summary.missing_count, locale)} missing`,
+												`${tally(summary.cancelled_count, locale)} annulés · ${tally(summary.missing_count, locale)} manquants`,
+											),
+										}}
+										actions={csvHref ? recordActions : undefined}
+									/>
+								</div>
+
+								<RecordCard
+									interactive
+									title={t(
+										`Shifts on line ${routeShort.get(answer.query) ?? answer.query}`,
+										`Quarts sur la ligne ${routeShort.get(answer.query) ?? answer.query}`,
+									)}
+								>
+									<div class="grid gap-4">
+										{#if banner}
+											<p class="text-small text-muted-foreground">
+												<StateMark
+													state={answer.block_tracking === 'not_published'
+														? 'not_published'
+														: 'blocks_not_tracked'}
+													{locale}
+												/>
+												{banner}
 											</p>
+										{/if}
+										{#if candidateRows.length}
+											<RecordDataTable
+												{locale}
+												title={t('Shifts working this line', 'Quarts desservant cette ligne')}
+												rowHeader={answer.block_tracking === 'published'
+													? t('Block', 'Bloc')
+													: t('Vehicle', 'Véhicule')}
+												columns={candidateColumns}
+												rows={candidateRows}
+												value="trips"
+												pageSize={25}
+												scrollMinWidth="32rem"
+												phone={{ line: (row) => `${row.span} · ${row.routes}` }}
+											/>
+										{:else}
+											<StateNotice
+												presentation="frameless"
+												role="status"
+												title={t(
+													'No blocks or vehicles with confirmed trips were found on this line on this date.',
+													'Aucun bloc ni véhicule avec trajets confirmés trouvé sur cette ligne à cette date.',
+												)}
+											/>
+										{/if}
+									</div>
+								</RecordCard>
+							{:else}
+								{@const tripRows = answer.trips.map((trip) => {
+									const lineCode = trip.route_id
+										? (routeShort.get(trip.route_id) ?? trip.route_id)
+										: null;
+									return {
+										id: trip.trip_id,
+										label:
+											trip.scheduled_start && trip.scheduled_end
+												? `${scheduledClock(trip.scheduled_start, locale)} → ${scheduledClock(trip.scheduled_end, locale)}`
+												: trip.trip_id,
+										line: lineCode ?? t('Unknown', 'Inconnu'),
+										lineCode,
+										block:
+											trip.block_id ??
+											(answer.block_tracking === 'not_tracked'
+												? t('Not tracked', 'Non suivi')
+												: t('Not published', 'Non publié')),
+										vehicle: trip.vehicle_id
+											? trip.swapped_from_vehicle
+												? t(
+														`${trip.vehicle_id} (swap from ${trip.swapped_from_vehicle})`,
+														`${trip.vehicle_id} (relève de ${trip.swapped_from_vehicle})`,
+													)
+												: trip.vehicle_id
+											: t('None reported', 'Aucun signalé'),
+										state: formatTripState(trip.state, locale),
+										delay: formatDelaySpan(
+											trip.first_delay_seconds,
+											trip.last_delay_seconds,
+											locale,
+										),
+										layover: formatLayoverSeconds(trip.scheduled_layover_seconds, locale),
+									};
+								})}
+
+								<div data-slot="screen-answer">
+									<RecordAnswer
+										{locale}
+										value={tally(summary.trip_count, locale)}
+										sentence={answer.mode === 'block'
+											? t(
+													`scheduled trips in Block ${answer.query} (${tally(summary.vehicle_count, locale)} vehicles, ${tally(summary.swap_count, locale)} swaps).`,
+													`trajets prévus pour le bloc ${answer.query} (${tally(summary.vehicle_count, locale)} véhicules, ${tally(summary.swap_count, locale)} relèves).`,
+												)
+											: t(
+													`scheduled trips in Vehicle ${answer.query}’s shift (${tally(summary.block_count, locale)} blocks, ${tally(summary.swap_count, locale)} swaps).`,
+													`trajets prévus dans le quart du véhicule ${answer.query} (${tally(summary.block_count, locale)} blocs, ${tally(summary.swap_count, locale)} relèves).`,
+												)}
+										time={stamp}
+										evidence={{
+											sample: t(
+												`${tally(summary.ran_count, locale)} ran · ${tally(summary.cancelled_count, locale)} cancelled · ${tally(summary.missing_count, locale)} missing`,
+												`${tally(summary.ran_count, locale)} effectués · ${tally(summary.cancelled_count, locale)} annulés · ${tally(summary.missing_count, locale)} manquants`,
+											),
+										}}
+										actions={csvHref ? recordActions : undefined}
+									/>
+								</div>
+
+								<DashboardGrid gutter={false} minTile="24rem" class="items-start">
+									<RecordCard title={t('Shift summary', 'Résumé du quart')}>
+										<div class="grid gap-3">
 											{#if banner}
 												<p class="text-small text-muted-foreground">
 													<StateMark
@@ -573,173 +695,108 @@
 													{banner}
 												</p>
 											{/if}
-											{#if candidateRows.length}
-												<RecordDataTable
-													{locale}
-													title={t('Shifts working this line', 'Quarts desservant cette ligne')}
-													rowHeader={answer.block_tracking === 'published'
-														? t('Block', 'Bloc')
-														: t('Vehicle', 'Véhicule')}
-													columns={candidateColumns}
-													rows={candidateRows}
-													value="trips"
-													pageSize={25}
-													scrollMinWidth="32rem"
-													phone={{ line: (row) => `${row.span} · ${row.routes}` }}
-												/>
-											{:else}
-												<p class="text-muted-foreground">
-													{t(
-														'No blocks or vehicles with confirmed trips were found on this line on this date.',
-														'Aucun bloc ni véhicule avec trajets confirmés trouvé sur cette ligne à cette date.',
+											{#if summary.graph_truncated}
+												<StateNotice
+													presentation="frameless"
+													role="status"
+													title={t(
+														'The swap graph reached the display limit and shows the nearest connected blocks and vehicles.',
+														'Le graphe de relèves a atteint la limite d’affichage et montre les blocs et véhicules les plus proches.',
 													)}
-												</p>
+												/>
 											{/if}
+											<FactList>
+												<FactRow
+													label={t('Trips in shift sequence', 'Trajets dans la séquence')}
+													emphasis
+												>
+													{tally(summary.trip_count, locale)}
+												</FactRow>
+												<FactRow
+													label={t('Ran / cancelled / missing', 'Effectués / annulés / manquants')}
+												>
+													{`${tally(summary.ran_count, locale)} / ${tally(summary.cancelled_count, locale)} / ${tally(summary.missing_count, locale)}`}
+												</FactRow>
+												<FactRow label={t('Connected blocks', 'Blocs reliés')}>
+													{tally(summary.block_count, locale)}
+												</FactRow>
+												<FactRow label={t('Vehicles involved', 'Véhicules impliqués')}>
+													{tally(summary.vehicle_count, locale)}
+												</FactRow>
+												<FactRow
+													label={t('Mid-block vehicle swaps', 'Changements de véhicule en bloc')}
+												>
+													{tally(summary.swap_count, locale)}
+												</FactRow>
+												<FactRow label={t('Lines touched', 'Lignes desservies')}>
+													{summary.routes_touched.map((r) => routeShort.get(r) ?? r).join(', ') ||
+														t('None', 'Aucune')}
+												</FactRow>
+											</FactList>
 										</div>
-									</RecordCard>
-								</div>
-							{:else}
-								{@const tripRows = answer.trips.map((trip) => ({
-									id: trip.trip_id,
-									label:
-										trip.scheduled_start && trip.scheduled_end
-											? `${scheduledClock(trip.scheduled_start, locale)} → ${scheduledClock(trip.scheduled_end, locale)}`
-											: trip.trip_id,
-									line: trip.route_id
-										? (routeShort.get(trip.route_id) ?? trip.route_id)
-										: t('Unknown', 'Inconnu'),
-									block:
-										trip.block_id ??
-										(answer.block_tracking === 'not_tracked'
-											? t('Not tracked', 'Non suivi')
-											: t('Not published', 'Non publié')),
-									vehicle: trip.vehicle_id
-										? trip.swapped_from_vehicle
-											? t(
-													`${trip.vehicle_id} (swap from ${trip.swapped_from_vehicle})`,
-													`${trip.vehicle_id} (relève de ${trip.swapped_from_vehicle})`,
-												)
-											: trip.vehicle_id
-										: t('None reported', 'Aucun signalé'),
-									state: formatTripState(trip.state, locale),
-									delay: formatDelaySpan(trip.first_delay_seconds, trip.last_delay_seconds, locale),
-									layover: formatLayoverSeconds(trip.scheduled_layover_seconds, locale),
-								}))}
-
-								<div data-slot="screen-answer">
-									<DashboardGrid gutter={false} minTile="22rem">
-										<RecordCard title={t('Shift summary', 'Résumé du quart')}>
-											<div class="grid gap-4">
-												<p class="text-small text-muted-foreground">
-													{answer.service_date} ({formatDayType(answer.day_type, locale)}) · {answer.mode ===
-													'block'
+										{#snippet evidence()}
+											<RecordEvidenceLine
+												versions=""
+												{locale}
+												sample={`${answer.service_date} (${formatDayType(answer.day_type, locale)}) · ${
+													answer.mode === 'block'
 														? t(`Block ${answer.query}`, `Bloc ${answer.query}`)
-														: t(`Vehicle ${answer.query}`, `Véhicule ${answer.query}`)}
-												</p>
-												{#if banner}
-													<p class="text-small text-muted-foreground">
-														<StateMark
-															state={answer.block_tracking === 'not_published'
-																? 'not_published'
-																: 'blocks_not_tracked'}
-															{locale}
-														/>
-														{banner}
-													</p>
-												{/if}
-												{#if summary.graph_truncated}
-													<p class="text-small text-muted-foreground">
-														{t(
-															'The swap graph reached the display limit and shows the nearest connected blocks and vehicles.',
-															'Le graphe de relèves a atteint la limite d’affichage et montre les blocs et véhicules les plus proches.',
-														)}
-													</p>
-												{/if}
-												<FactList>
-													<FactRow
-														label={t('Trips in shift sequence', 'Trajets dans la séquence')}
-														emphasis
-													>
-														{tally(summary.trip_count, locale)}
-													</FactRow>
-													<FactRow
-														label={t(
-															'Ran / cancelled / missing',
-															'Effectués / annulés / manquants',
-														)}
-													>
-														{`${tally(summary.ran_count, locale)} / ${tally(summary.cancelled_count, locale)} / ${tally(summary.missing_count, locale)}`}
-													</FactRow>
-													<FactRow label={t('Connected blocks', 'Blocs reliés')}>
-														{tally(summary.block_count, locale)}
-													</FactRow>
-													<FactRow label={t('Vehicles involved', 'Véhicules impliqués')}>
-														{tally(summary.vehicle_count, locale)}
-													</FactRow>
-													<FactRow
-														label={t('Mid-block vehicle swaps', 'Changements de véhicule en bloc')}
-													>
-														{tally(summary.swap_count, locale)}
-													</FactRow>
-													<FactRow label={t('Lines touched', 'Lignes desservies')}>
-														{summary.routes_touched.map((r) => routeShort.get(r) ?? r).join(', ') ||
-															t('None', 'Aucune')}
-													</FactRow>
-												</FactList>
-											</div>
-										</RecordCard>
+														: t(`Vehicle ${answer.query}`, `Véhicule ${answer.query}`)
+												}`}
+											/>
+										{/snippet}
+									</RecordCard>
 
-										<RecordCard
-											interactive
-											title={t('Connected blocks and vehicles', 'Blocs et véhicules reliés')}
-										>
-											<div class="grid gap-3">
-												{#if answer.blocks.length}
-													<div class="grid gap-1.5">
-														<p class="text-small text-muted-foreground">{t('Blocks', 'Blocs')}</p>
-														<div class="flex flex-wrap gap-2">
-															{#each answer.blocks as blk (blk.block_id)}
-																<a
-																	class="inline-flex min-h-11 items-center px-2 text-primary underline"
-																	href={buildUrl(answer.service_date, { block: blk.block_id })}
-																>
-																	{t(`Block ${blk.block_id}`, `Bloc ${blk.block_id}`)} ({tally(
-																		blk.trip_count,
-																		locale,
-																	)})
-																</a>
-															{/each}
-														</div>
+									<RecordCard
+										interactive
+										title={t('Connected blocks and vehicles', 'Blocs et véhicules reliés')}
+									>
+										<FactList>
+											{#if answer.blocks.length}
+												<FactRow label={t('Blocks', 'Blocs')} font="body">
+													<div class="flex flex-wrap gap-2">
+														{#each answer.blocks as blk (blk.block_id)}
+															<Button
+																variant="outline"
+																size="sm"
+																wrap
+																href={buildUrl(answer.service_date, { block: blk.block_id })}
+															>
+																{t(`Block ${blk.block_id}`, `Bloc ${blk.block_id}`)} ({tally(
+																	blk.trip_count,
+																	locale,
+																)})
+															</Button>
+														{/each}
 													</div>
-												{/if}
-												{#if answer.vehicles.length}
-													<div class="grid gap-1.5">
-														<p class="text-small text-muted-foreground">
-															{t('Vehicles', 'Véhicules')}
-														</p>
-														<div class="flex flex-wrap gap-2">
-															{#each answer.vehicles as veh (veh.vehicle_id)}
-																<a
-																	class="inline-flex min-h-11 items-center px-2 text-primary underline"
-																	href={localizeHref(
-																		`/vehicle/${encodeURIComponent(veh.vehicle_id)}`,
-																		locale,
-																		city,
-																	)}
-																>
-																	{t(`Vehicle ${veh.vehicle_id}`, `Véhicule ${veh.vehicle_id}`)} ({tally(
-																		veh.trip_count,
-																		locale,
-																	)})
-																</a>
-															{/each}
-														</div>
+												</FactRow>
+											{/if}
+											{#if answer.vehicles.length}
+												<FactRow label={t('Vehicles', 'Véhicules')} font="body">
+													<div class="flex flex-wrap gap-2">
+														{#each answer.vehicles as veh (veh.vehicle_id)}
+															<Button
+																variant="outline"
+																size="sm"
+																wrap
+																href={localizeHref(
+																	`/vehicle/${encodeURIComponent(veh.vehicle_id)}`,
+																	locale,
+																	city,
+																)}
+															>
+																{t(`Vehicle ${veh.vehicle_id}`, `Véhicule ${veh.vehicle_id}`)} ({tally(
+																	veh.trip_count,
+																	locale,
+																)})
+															</Button>
+														{/each}
 													</div>
-												{/if}
-											</div>
-										</RecordCard>
-									</DashboardGrid>
-								</div>
+												</FactRow>
+											{/if}
+										</FactList>
+									</RecordCard>
+								</DashboardGrid>
 
 								<RecordCard
 									interactive
@@ -787,11 +844,8 @@
 						label: about.methodRow,
 						text: null,
 						links: [
-							{ href: localizeHref('/metrics', locale, city), label: about.method },
-							{
-								href: localizeHref('/fleet-supply', locale, city),
-								label: t('Fleet supply vs. schedule', 'Offre de véhicules et horaire prévu'),
-							},
+							{ href: methodHref, label: about.method },
+							{ href: `${methodHref}#about-transit`, label: about.errorRow },
 						],
 					},
 					{
