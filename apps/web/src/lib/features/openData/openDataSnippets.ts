@@ -115,8 +115,12 @@ ORDER BY feed_family, polls DESC;`,
 	},
 ];
 
+function sanitizeCity(city: string): string {
+	return /^[a-z0-9_-]+$/.test(city) ? city : 'city';
+}
+
 export function duckLakeCliSnippet(city: string, ducklakeUrl = DUCKLAKE_LATEST_URL): string {
-	const safeCity = /^[a-z0-9_-]+$/.test(city) ? city : 'stm';
+	const safeCity = sanitizeCity(city);
 	return `INSTALL ducklake;
 LOAD ducklake;
 ATTACH 'ducklake:${ducklakeUrl}' AS transit (READ_ONLY);
@@ -133,7 +137,7 @@ ORDER BY service_date DESC;`;
 }
 
 export function duckLakePythonSnippet(city: string, ducklakeUrl = DUCKLAKE_LATEST_URL): string {
-	const safeCity = /^[a-z0-9_-]+$/.test(city) ? city : 'stm';
+	const safeCity = sanitizeCity(city);
 	return `import duckdb
 
 con = duckdb.connect()
@@ -152,7 +156,7 @@ print(df)`;
 }
 
 export function liveArrivalsSnippet(city: string, origin = OPEN_DATA_ORIGIN): string {
-	const safeCity = /^[a-z0-9_-]+$/.test(city) ? city : 'stm';
+	const safeCity = sanitizeCity(city);
 	return `curl "${origin}/v2/${safeCity}/live-arrivals?stops=STOP_ID_1,STOP_ID_2&limit=8"`;
 }
 
@@ -162,7 +166,7 @@ export function recordApiSnippet(
 	to: string,
 	origin = OPEN_DATA_ORIGIN,
 ): string {
-	const safeCity = /^[a-z0-9_-]+$/.test(city) ? city : 'stm';
+	const safeCity = sanitizeCity(city);
 	return `# Missing data split (bus silent vs. feed down) + hours covered
 curl "${origin}/v2/${safeCity}/missing-data?from=${from}&to=${to}"
 
