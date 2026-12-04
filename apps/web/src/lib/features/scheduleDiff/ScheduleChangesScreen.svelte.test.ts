@@ -1,0 +1,225 @@
+import { render } from '@testing-library/svelte';
+import { describe, expect, it, vi } from 'vitest';
+import type { PublicCity } from '#lib/schemas/providers.ts';
+import type { ScheduleDiff } from '#lib/server/engine.ts';
+import ScheduleChangesScreen from './ScheduleChangesScreen.svelte';
+
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('$app/state', () => ({
+	page: {
+		url: new URL('https://transit.yesid.dev/schedule-changes?provider=octranspo'),
+		data: {},
+	},
+}));
+
+const provider = {
+	id: 'octranspo',
+	name: 'OC Transpo',
+	city: 'Ottawa',
+	region: 'ON',
+	country: 'CA',
+	timezone: 'America/Toronto',
+	record_from: '2026-09-01',
+	record_through: '2026-11-26',
+	labels: {
+		en: { city: 'Ottawa', operator: 'OC Transpo', short: 'OC Transpo' },
+		fr: { city: 'Ottawa', operator: 'OC Transpo', short: 'OC Transpo' },
+	},
+	inputs: {
+		vehicle_positions: true,
+		trip_updates: true,
+		alerts: false,
+		occupancy: false,
+		schedule_archive: true,
+	},
+} as unknown as PublicCity;
+
+const measuredNetworkDiff: ScheduleDiff = {
+	city: 'octranspo',
+	before: '2026-10-29',
+	after: '2026-11-26',
+	cuts: {},
+	state: 'measured',
+	state_text: { en: 'Measured', fr: 'Mesuré' },
+	same_schedule_edition: false,
+	before_day: {
+		service_date: '2026-10-29',
+		day_type: 'weekday',
+		cleaning_version: '12',
+		schedule_sha256: 'a'.repeat(64),
+		status: 'present',
+		reason: null,
+	},
+	after_day: {
+		service_date: '2026-11-26',
+		day_type: 'weekday',
+		cleaning_version: '12',
+		schedule_sha256: 'b'.repeat(64),
+		status: 'present',
+		reason: null,
+	},
+	summary: {
+		before_trips: 1200,
+		after_trips: 1120,
+		trips_delta: -80,
+		trips_delta_pct: -0.0667,
+		before_hours: 620.5,
+		after_hours: 580.0,
+		hours_delta: -40.5,
+		before_lines: 140,
+		after_lines: 139,
+		lines_added: 1,
+		lines_removed: 2,
+	},
+	periods: [
+		{
+			period: 'am_peak',
+			period_text: { en: 'Morning peak (6–9am)', fr: 'Pointe du matin (6 h–9 h)' },
+			start_hour: 6,
+			end_hour: 9,
+			before_trips: 320,
+			after_trips: 290,
+			trips_delta: -30,
+			before_frequency: 106.7,
+			after_frequency: 96.7,
+			frequency_delta: -10.0,
+		},
+	],
+	lines: [
+		{
+			route_id: '88',
+			status: 'decreased',
+			before_trips: 140,
+			after_trips: 118,
+			trips_delta: -22,
+			trips_delta_pct: -0.1571,
+			before_hours: 95.0,
+			after_hours: 82.0,
+			hours_delta: -13.0,
+		},
+	],
+	departures: [],
+	evidence: {
+		cleaning_version: '12',
+		method_version: 'schedule-diff-v1',
+		days_pending: 0,
+		query_ms: 14,
+	},
+};
+
+describe('ScheduleChangesScreen', () => {
+	it('renders network diff summary, periods, lines and CSV download link', () => {
+		const view = render(ScheduleChangesScreen, {
+			props: {
+				city: 'octranspo',
+				provider,
+				before: '2026-10-29',
+				after: '2026-11-26',
+				line: null,
+				direction: null,
+				diff: { kind: 'answer', answer: measuredNetworkDiff },
+				routes: [{ id: '88', short_name: '88', long_name: 'Baseline' }],
+				locale: 'en',
+			},
+		});
+
+		expect(view.getByRole('heading', { name: /Schedule changes/ })).toBeTruthy();
+		expect(
+			view.getByText('Compare published OC Transpo timetables between any two service dates.'),
+		).toBeTruthy();
+		expect(
+			view.getByText('Different published GTFS timetable editions on the same day type.'),
+		).toBeTruthy();
+		expect(view.getByText('-80')).toBeTruthy();
+		expect(view.getAllByText('88 · Baseline').length).toBeGreaterThan(0);
+		const csvLink = view.getByRole('link', { name: 'Download CSV' });
+		expect(csvLink.getAttribute('href')).toContain('/schedule-changes/record.csv');
+		expect(csvLink.getAttribute('href')).toContain('before=2026-10-29');
+	});
+
+	it('renders line departure headway shifts when filtered by line', () => {
+		const lineDiff: ScheduleDiff = {
+			...measuredNetworkDiff,
+			cuts: { line: '88', direction: 0 },
+			lines: [],
+			departures: [
+				{
+					direction_id: 0,
+					departure_seconds: 28800,
+					departure: '08:00',
+					status: 'removed',
+					before_count: 1,
+					after_count: 0,
+					delta: -1,
+					before_gap_seconds: 600,
+					after_gap_seconds: 1200,
+				},
+			],
+		};
+
+		const view = render(ScheduleChangesScreen, {
+			props: {
+				city: 'octranspo',
+				provider,
+				before: '2026-10-29',
+				after: '2026-11-26',
+				line: '88',
+				direction: '0',
+				diff: { kind: 'answer', answer: lineDiff },
+				routes: [{ id: '88', short_name: '88', long_name: 'Baseline' }],
+				locale: 'en',
+			},
+		});
+
+		expect(view.getByText('Departures on line 88 · Baseline')).toBeTruthy();
+		expect(view.getByText('10 min')).toBeTruthy();
+		expect(view.getByText('20 min')).toBeTruthy();
+	});
+
+	it('renders unmeasured state honestly in French when one day is missing', () => {
+		const missingDiff: ScheduleDiff = {
+			...measuredNetworkDiff,
+			state: 'not_measured',
+			state_text: { en: 'Not measured', fr: 'Non mesuré' },
+			same_schedule_edition: null,
+			before_day: {
+				service_date: '2026-10-29',
+				day_type: 'weekday',
+				cleaning_version: '12',
+				schedule_sha256: null,
+				status: 'missing',
+				reason: 'day_not_available',
+			},
+			summary: null,
+			periods: [],
+			lines: [],
+			departures: [],
+			evidence: {
+				cleaning_version: '12',
+				method_version: 'schedule-diff-v1',
+				days_pending: 1,
+				query_ms: 3,
+			},
+		};
+
+		const view = render(ScheduleChangesScreen, {
+			props: {
+				city: 'octranspo',
+				provider,
+				before: '2026-10-29',
+				after: '2026-11-26',
+				line: null,
+				direction: null,
+				diff: { kind: 'answer', answer: missingDiff },
+				routes: [],
+				locale: 'fr',
+			},
+		});
+
+		expect(
+			view.getByText('Comparez les horaires publiés d’OC Transpo entre deux dates de service.'),
+		).toBeTruthy();
+		expect(view.getByText('Comparaison indisponible')).toBeTruthy();
+		expect(view.getByText(/non mesuré \(day_not_available\)/i)).toBeTruthy();
+	});
+});

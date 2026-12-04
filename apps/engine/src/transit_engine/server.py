@@ -43,6 +43,7 @@ from transit_engine.measures import (
 )
 from transit_engine.partials import PartialResults
 from transit_engine.ranking import DEFAULT_LIMIT, Ranking, rank, ranking_csv
+from transit_engine.schedule_diff import schedule_diff, schedule_diff_csv
 from transit_engine.search import schedule_index, search_index
 from transit_engine.series import VALID_DAY_TYPES, SeriesGroup
 from transit_engine.store import Store, env_int
@@ -280,6 +281,48 @@ def without_method_text(answer: dict[str, Any]) -> dict[str, Any]:
     return stripped
 
 
+def _schedule_diff_params(
+    raw: bytes,
+) -> tuple[str, date, date, str | None, int | None, Literal["json", "csv"], Language]:
+    required = {"city", "before", "after"}
+    optional = {"line", "direction", "format", "lang"}
+    if len(raw) > 4096 or re.search(rb"%(?![a-fA-F0-9]{2})", raw):
+        raise ValueError("invalid query string")
+    fields = parse_qs(
+        raw.decode("ascii"),
+        keep_blank_values=True,
+        strict_parsing=True,
+        errors="strict",
+        max_num_fields=len(required | optional),
+    )
+    if not required <= fields.keys() <= required | optional or any(
+        len(values) != 1 or not values[0] for values in fields.values()
+    ):
+        raise ValueError("provide city, before and after, and use each parameter once")
+    params = {name: values[0] for name, values in fields.items()}
+    line = params.get("line")
+    if line is not None and (not line.isprintable() or line != line.strip()):
+        raise ValueError("line must be a valid schedule ID")
+    direction = params.get("direction")
+    if direction is not None and direction not in {"0", "1"}:
+        raise ValueError("direction must be 0 or 1")
+    if direction is not None and line is None:
+        raise ValueError("direction requires line")
+    output = params.get("format", "json")
+    language = params.get("lang", "en")
+    if output not in ("json", "csv") or language not in ("en", "fr"):
+        raise ValueError("format must be json or csv and lang must be en or fr")
+    return (
+        params["city"],
+        _date(params["before"]),
+        _date(params["after"]),
+        line,
+        int(direction) if direction is not None else None,
+        "csv" if output == "csv" else "json",
+        "fr" if language == "fr" else "en",
+    )
+
+
 def _health(raw: bytes) -> tuple[str, date, date]:
     required = {"city", "from", "to"}
     if len(raw) > 4096 or re.search(rb"%(?![a-fA-F0-9]{2})", raw):
@@ -450,7 +493,7 @@ class Engine:
         if scope["method"] != "GET":
             await respond(send, 405, {"message": "use GET"})
             return
-        if scope["path"] in {"/measure", "/ranking", "/data-health"}:
+        if scope["path"] in {"/measure", "/ranking", "/data-health", "/schedule-diff"}:
             revision = self._published_receipts_revision()
         else:
             revision = None
@@ -464,7 +507,9 @@ class Engine:
                 ]
             await send(message)
 
-        if scope["path"] in SCHEDULE_ROUTES | {"/measure", "/ranking", "/data-health", "/cities"}:
+        if scope["path"] in SCHEDULE_ROUTES | {
+            "/measure", "/ranking", "/data-health", "/schedule-diff", "/cities",
+        }:
             cancellation = QueryCancellation()
             token = current_query.set(cancellation)
             try:
@@ -508,6 +553,9 @@ class Engine:
         require_public_city = (b"x-transit-require-public-city", b"1") in scope["headers"]
         if scope["path"] == "/data-health":
             await self._data_health(scope["query_string"], send)
+            return
+        if scope["path"] == "/schedule-diff":
+            await self._schedule_diff(scope["query_string"], send)
             return
         route = scope["path"]
         if route not in SCHEDULE_ROUTES | {"/measure", "/ranking"}:
@@ -727,6 +775,49 @@ class Engine:
                 send,
                 200,
                 answer,
+                timing=timing,
+                cleaning_version=self.store.cleaning_version,
+                days_pending=days_pending,
+            )
+
+    async def _schedule_diff(self, raw: bytes, send: ASGISendCallable) -> None:
+        try:
+            city, before, after, line, direction, output, language = _schedule_diff_params(raw)
+            await asyncio.to_thread(public_declaration, city)
+        except UnicodeError:
+            await respond(send, 400, {"message": "invalid query encoding"})
+            return
+        except ValueError as error:
+            await respond(send, 400, {"message": str(error)})
+            return
+
+        timing = await self.record.admit(send)
+        if timing is None:
+            return
+
+        def run_diff() -> tuple[dict[str, Any] | str, int]:
+            answer = schedule_diff(
+                self.store, city, before, after, line=line, direction=direction
+            )
+            payload: dict[str, Any] | str = (
+                schedule_diff_csv(answer, language) if output == "csv" else answer
+            )
+            return payload, int(answer["evidence"]["days_pending"])
+
+        work = asyncio.create_task(asyncio.to_thread(run_diff))
+        work.add_done_callback(self.record.release_when_done)
+        try:
+            payload, days_pending = await asyncio.shield(work)
+        except ValueError as error:
+            await respond(send, 400, {"message": str(error)}, timing=timing)
+        except Exception as error:
+            LOGGER.error("schedule diff failed (%s)", type(error).__name__)
+            await respond(send, 500, {"message": "schedule diff failed"}, timing=timing)
+        else:
+            await respond(
+                send,
+                200,
+                payload,
                 timing=timing,
                 cleaning_version=self.store.cleaning_version,
                 days_pending=days_pending,

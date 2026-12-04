@@ -21,6 +21,7 @@ export const QUESTION_PARAMS = {
   "live-trips": { required: [], optional: ["line", "stop", "trip"] },
   cities: { required: [], optional: [] },
   "data-health": { required: ["from", "to"], optional: [] },
+  "schedule-diff": { required: ["before", "after"], optional: ["line", "direction", "format", "lang"] },
   "how-we-measure": { required: [], optional: ["lang"] },
 };
 
@@ -65,7 +66,7 @@ export function serviceDate(value) {
 
 export function parseQuestion(url) {
   const catalog = ["/v2/how-we-measure", "/v2/cities"].includes(url.pathname);
-  const match = /^\/v2\/([^/]+)\/(measure|ranking|data-health|search-index|schedule-index|schedule-map|corridor-map|live|live-trips)$/.exec(url.pathname);
+  const match = /^\/v2\/([^/]+)\/(measure|ranking|data-health|schedule-diff|search-index|schedule-index|schedule-map|corridor-map|live|live-trips)$/.exec(url.pathname);
   if (!catalog && !match) return null;
 
   const [, city, route] = match ?? [null, null, url.pathname.slice("/v2/".length)];
@@ -102,6 +103,8 @@ export function parseQuestion(url) {
 
   const start = params.get("from");
   const end = params.get("to");
+  const before = params.get("before");
+  const after = params.get("after");
   if (required.includes("to")) {
     const days = (serviceDate(end) - serviceDate(start)) / 86_400_000 + 1;
     if (!(days >= 1 && days <= 400)) {
@@ -109,6 +112,14 @@ export function parseQuestion(url) {
     }
     if (params.has("alert_details") && days > 7) {
       throw new Error("alert_details supports at most 7 service dates");
+    }
+  }
+  if (route === "schedule-diff") {
+    if (!Number.isFinite(serviceDate(before)) || !Number.isFinite(serviceDate(after))) {
+      throw new Error("provide valid YYYY-MM-DD before and after dates");
+    }
+    if (params.has("direction") && !params.has("line")) {
+      throw new Error("direction requires line");
     }
   }
   if (params.has("departure") && (!params.has("line") || !params.has("direction"))) {
@@ -197,5 +208,5 @@ export function parseQuestion(url) {
   }
   const networkCorridors = map && params.get("measure") === "mean_time_lost" &&
     params.get("group") === "segment" && !params.has("line");
-  return { city, route, start, end, csv, key, upstream, scope, map, networkCorridors, delayDistribution, cacheOnly, layerMap, stretch };
+  return { city, route, start, end, before, after, csv, key, upstream, scope, map, networkCorridors, delayDistribution, cacheOnly, layerMap, stretch };
 }

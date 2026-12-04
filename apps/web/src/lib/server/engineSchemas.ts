@@ -420,4 +420,93 @@ export type MethodEntry = z.infer<typeof methodCatalog>[number];
 export type DataHealthAnswer = z.infer<typeof dataHealth>;
 export type TableHealth = z.infer<typeof tableHealth>;
 
+const scheduleDiffStatus = z.enum(['added', 'removed', 'increased', 'decreased', 'unchanged']);
+
+const scheduleDiffDay = z.object({
+	service_date: z.iso.date(),
+	day_type: z.enum(['weekday', 'saturday', 'sunday']),
+	cleaning_version: z.string(),
+	schedule_sha256: z.string().nullable(),
+	status: z.enum(['present', 'missing', 'incomplete', 'not_measured']),
+	reason: z.string().nullable(),
+});
+
+export const scheduleDiff = z.object({
+	city: z.string(),
+	before: z.iso.date(),
+	after: z.iso.date(),
+	cuts: z.object({
+		line: z.string().optional(),
+		direction: z.number().int().optional(),
+	}),
+	state: z.enum(['measured', 'not_measured']),
+	state_text: bilingual,
+	same_schedule_edition: z.boolean().nullable(),
+	before_day: scheduleDiffDay,
+	after_day: scheduleDiffDay,
+	summary: z
+		.object({
+			before_trips: count,
+			after_trips: count,
+			trips_delta: z.number().int(),
+			trips_delta_pct: z.number().nullable(),
+			before_hours: z.number().nullable(),
+			after_hours: z.number().nullable(),
+			hours_delta: z.number().nullable(),
+			before_lines: count,
+			after_lines: count,
+			lines_added: count,
+			lines_removed: count,
+		})
+		.nullable(),
+	periods: z.array(
+		z.object({
+			period: z.string(),
+			period_text: bilingual,
+			start_hour: z.number().int(),
+			end_hour: z.number().int(),
+			before_trips: count,
+			after_trips: count,
+			trips_delta: z.number().int(),
+			before_frequency: z.number(),
+			after_frequency: z.number(),
+			frequency_delta: z.number(),
+		}),
+	),
+	lines: z.array(
+		z.object({
+			route_id: z.string(),
+			before_trips: count,
+			after_trips: count,
+			trips_delta: z.number().int(),
+			trips_delta_pct: z.number().nullable(),
+			before_hours: z.number().nullable(),
+			after_hours: z.number().nullable(),
+			hours_delta: z.number().nullable(),
+			status: scheduleDiffStatus,
+		}),
+	),
+	departures: z.array(
+		z.object({
+			direction_id: z.number().int().nullable(),
+			departure: z.string(),
+			departure_seconds: z.number().int(),
+			before_count: count,
+			after_count: count,
+			delta: z.number().int(),
+			before_gap_seconds: z.number().int().nullable(),
+			after_gap_seconds: z.number().int().nullable(),
+			status: scheduleDiffStatus,
+		}),
+	),
+	evidence: z.object({
+		cleaning_version: z.string(),
+		method_version: z.string(),
+		days_pending: count,
+		query_ms: z.number(),
+	}),
+});
+
+export type ScheduleDiff = z.infer<typeof scheduleDiff>;
+
 export const vehicleIndexSchema = searchIndexSchema.pick({ vehicles: true, vehicle_state: true });

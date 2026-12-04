@@ -64,6 +64,20 @@ export function cityQuestion(city: string, path: string): EngineQuestion {
 	return { path: `/${encodeURIComponent(city)}${path}`, parameters: {} };
 }
 
+export function scheduleDiffQuestion(
+	city: string,
+	before: string,
+	after: string,
+	cuts: { line?: string; direction?: '0' | '1'; format?: 'csv'; lang?: 'en' | 'fr' } = {},
+): EngineQuestion {
+	const parameters: Record<string, string> = { before, after };
+	if (cuts.line) parameters.line = cuts.line;
+	if (cuts.line && cuts.direction) parameters.direction = cuts.direction;
+	if (cuts.format) parameters.format = cuts.format;
+	if (cuts.lang) parameters.lang = cuts.lang;
+	return { ...cityQuestion(city, '/schedule-diff'), parameters };
+}
+
 export function periodQuestion(
 	{ city, from, to, day_type, time_band }: EnginePeriod,
 	path: string,

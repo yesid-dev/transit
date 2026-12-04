@@ -2062,3 +2062,33 @@ test("live KPIs bill admission once on cold miss and match contracts/kpis-v1.js 
   assert.equal(coldBody.routesTotal, null);
   assert.equal(kpiSampleState(coldBody, coldResponse.status), "demo");
 });
+
+test("routes, validates and caches /v2/{city}/schedule-diff across two service dates", async (t) => {
+  const payload = {
+    city: "demo",
+    before: "2020-01-01",
+    after: "2020-02-01",
+    state: "measured",
+    summary: { before_trips: 10, after_trips: 12, trips_delta: 2 },
+  };
+  const f = fixture(t, (request) => {
+    const url = new URL(request.url);
+    assert.equal(url.pathname, "/schedule-diff");
+    assert.equal(url.searchParams.get("city"), "demo");
+    assert.equal(url.searchParams.get("before"), "2020-01-01");
+    assert.equal(url.searchParams.get("after"), "2020-02-01");
+    return Response.json(payload, { headers: { "x-transit-days-pending": "0" } });
+  });
+  const path = "/v2/demo/schedule-diff?before=2020-01-01&after=2020-02-01";
+  assert.deepEqual(await (await f.fetch(path)).json(), payload);
+  assert.deepEqual(await (await f.fetch(path)).json(), payload);
+  assert.equal(f.requests.length, 1);
+
+  assert.equal((await f.fetch("/v2/demo/schedule-diff?before=2020-01-01")).status, 400);
+  assert.equal((await f.fetch("/v2/demo/schedule-diff?before=2020-01-01&after=bad")).status, 400);
+  assert.equal(
+    (await f.fetch("/v2/demo/schedule-diff?before=2020-01-01&after=2020-02-01&direction=0")).status,
+    400,
+  );
+  assert.equal(f.requests.length, 1);
+});

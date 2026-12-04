@@ -106,6 +106,9 @@
 			href: recordSectionLinks(pinned, section).csv,
 		})),
 	);
+	const scheduleChangesHref = $derived(
+		record ? localizeHref('/schedule-changes', locale, record.city) : null,
+	);
 	// The weekday and weekend rows, and the days of the trips table at its page size.
 	const dayTypesWaiting: RecordWaiting = { shape: 'facts', count: 2 };
 	const deliveryDaysWaiting: RecordWaiting = { shape: 'table', rows: 7 };
@@ -584,7 +587,17 @@
 										</div>
 									{/each}
 								</dl>
-								<p class="mb-4 text-small text-muted-foreground">{tripOutcomeNote(locale)}</p>
+								<p class="mb-2 text-small text-muted-foreground">{tripOutcomeNote(locale)}</p>
+								{#if scheduleChangesHref}
+									<a
+										class="mb-4 inline-flex min-h-11 items-center text-primary underline"
+										href={scheduleChangesHref}
+										>{t(
+											'Compare published timetables between two dates',
+											'Comparer les horaires publiés entre deux dates',
+										)}</a
+									>
+								{/if}
 							{:else}<StateMark
 									state={chartState(result.state === 'measured' ? 'unknown' : result.state)}
 									{locale}
