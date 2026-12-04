@@ -34,6 +34,7 @@
 	let errorMessage = $state<string | null>(null);
 	let result = $state<SqlQueryResult | null>(null);
 	let copied = $state(false);
+	let copyTimer: ReturnType<typeof setTimeout> | null = null;
 	let engineBooted = false;
 
 	function selectStarter(id: string) {
@@ -42,6 +43,12 @@
 		activeStarterId = starter.id;
 		sql = starter.sql;
 		errorMessage = null;
+		result = null;
+		copied = false;
+	}
+
+	function resetQuery() {
+		selectStarter(activeStarterId);
 	}
 
 	async function executeQuery() {
@@ -61,11 +68,37 @@
 	}
 
 	async function copySql() {
-		if (typeof navigator === 'undefined' || !navigator.clipboard) return;
-		await navigator.clipboard.writeText(sql);
+		if (!sql) return;
+		let ok = false;
+		try {
+			if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+				await navigator.clipboard.writeText(sql);
+				ok = true;
+			}
+		} catch {
+			ok = false;
+		}
+		if (!ok && typeof document !== 'undefined') {
+			const fallback = document.createElement('textarea');
+			fallback.value = sql;
+			fallback.setAttribute('readonly', '');
+			fallback.style.position = 'fixed';
+			fallback.style.opacity = '0';
+			document.body.appendChild(fallback);
+			fallback.select();
+			try {
+				ok = document.execCommand('copy');
+			} catch {
+				ok = false;
+			}
+			fallback.remove();
+		}
+		if (!ok) return;
 		copied = true;
-		setTimeout(() => {
+		if (copyTimer) clearTimeout(copyTimer);
+		copyTimer = setTimeout(() => {
 			copied = false;
+			copyTimer = null;
 		}, 1800);
 	}
 
@@ -78,23 +111,25 @@
 		document.body.appendChild(link);
 		link.click();
 		link.remove();
-		URL.revokeObjectURL(url);
+		setTimeout(() => URL.revokeObjectURL(url), 1000);
 	}
 
 	function downloadCsv() {
 		if (!result) return;
+		const exportRows = result.allRows ?? result.rows;
 		triggerDownload(
 			`transit-${city}-query.csv`,
-			serializeResultsCsv(result.columns, result.rows),
+			serializeResultsCsv(result.columns, exportRows),
 			'text/csv; charset=utf-8',
 		);
 	}
 
 	function downloadJson() {
 		if (!result) return;
+		const exportRows = result.allRows ?? result.rows;
 		triggerDownload(
 			`transit-${city}-query.json`,
-			JSON.stringify(result.rows, null, 2) + '\n',
+			JSON.stringify(exportRows, null, 2) + '\n',
 			'application/json; charset=utf-8',
 		);
 	}
@@ -153,6 +188,7 @@
 					type="button"
 					size="sm"
 					wrap
+					disabled={phase !== 'idle'}
 					variant={activeStarterId === starter.id ? 'default' : 'outline'}
 					class="text-start"
 					onclick={() => selectStarter(starter.id)}
@@ -192,10 +228,10 @@
 				{copy.run}
 			{/if}
 		</Button>
-		<Button type="button" variant="outline" wrap onclick={() => selectStarter(activeStarterId)}>
+		<Button type="button" variant="outline" wrap disabled={phase !== 'idle'} onclick={resetQuery}>
 			{copy.reset}
 		</Button>
-		<Button type="button" variant="outline" wrap onclick={copySql}>
+		<Button type="button" variant="outline" wrap disabled={!sql} onclick={copySql}>
 			{copied ? copy.copied : copy.copySql}
 		</Button>
 		{#if result && result.rows.length}

@@ -8,6 +8,7 @@ import {
 export interface SqlQueryResult {
 	columns: string[];
 	rows: Record<string, string>[];
+	allRows: Record<string, string>[];
 	totalRows: number;
 	truncated: boolean;
 	durationMs: number;
@@ -100,8 +101,7 @@ export async function runBrowserSql(
 		const columns = table.schema.fields.map((field) => field.name);
 		const totalRows = table.numRows;
 		const rawRows = table.toArray();
-		const limited = rawRows.slice(0, MAX_DISPLAY_ROWS);
-		const rows = limited.map((record) => {
+		const allRows = rawRows.map((record) => {
 			const plain =
 				typeof (record as { toJSON?: () => Record<string, unknown> }).toJSON === 'function'
 					? (record as { toJSON: () => Record<string, unknown> }).toJSON()
@@ -112,9 +112,11 @@ export async function runBrowserSql(
 			}
 			return formatted;
 		});
+		const rows = allRows.slice(0, MAX_DISPLAY_ROWS);
 		return {
 			columns,
 			rows,
+			allRows,
 			totalRows,
 			truncated: totalRows > MAX_DISPLAY_ROWS,
 			durationMs: Math.max(1, Math.round(performance.now() - started)),
