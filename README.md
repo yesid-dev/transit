@@ -44,11 +44,12 @@ release pinned in `package.json` and `apps/web/package.json`.
   `corridors/v1`, `search/v1`, and `stretch/v13` stretch-timing tables in
   `transit-clean`. `apps/engine` answers historical Record questions with DuckDB
   over the VM mirror (with a Cloudflare Container fallback reading R2), including
-  measures, rankings, schedule change diffs (`/schedule-changes`), fleet supply
-  vs. scheduled demand (`/fleet-supply`), and block and vehicle shift traces
-  (`/blocks`). `apps/data-proxy` caches settled answers in
-  `transit-question-answers`, and the Record UI adds a client-side punctuality
-  threshold and cancellation explorer over the published delay distribution.
+  measures, rankings, schedule change diffs (`GET /schedule-diff`), fleet supply
+  vs. scheduled demand (`GET /fleet-supply`), and block and vehicle shift traces
+  (`GET /blocks`). `apps/data-proxy` caches settled answers in
+  `transit-question-answers`, and the web app exposes them on `/schedule-changes`,
+  `/fleet-supply`, and `/blocks`, alongside a client-side punctuality threshold
+  and cancellation explorer on the Record page.
 - **Live age on screen.** Live age comes from vehicle positions and trip
   updates; alerts show their own checked time. Estimated positions are opt-in,
   move vehicles along their route up to the next stop, and mark vehicles as Not
