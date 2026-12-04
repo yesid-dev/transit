@@ -56,6 +56,7 @@ const measuredSupply: FleetSupply = {
 		trips_cancelled: 20,
 		trips_missing: 10,
 		trips_unconfirmed: 0,
+		trips_not_measured: 0,
 		trips_capture_gap: 0,
 		distinct_vehicles_in_service: 180,
 		distinct_vehicles_out_of_service: 15,

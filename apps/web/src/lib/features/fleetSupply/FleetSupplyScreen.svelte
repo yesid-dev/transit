@@ -34,6 +34,7 @@
 	import { choose, recordConnection, tally } from '#lib/features/record/recordText.ts';
 	import {
 		fleetSupplyChart,
+		formatConcurrency,
 		formatCoveragePercent,
 		formatDayType,
 		formatFleetHours,
@@ -183,6 +184,10 @@
 				)}
 			>
 				<form class="grid gap-4" onsubmit={applySelection}>
+					<input type="hidden" name="provider" value={city} />
+					{#if selectedStep === '15'}
+						<input type="hidden" name="step" value="15" />
+					{/if}
 					<div class="grid gap-3 sm:grid-cols-2">
 						<label class="grid gap-1.5 text-small text-muted-foreground">
 							<span>{t('Service date', 'Date de service')}</span>
@@ -300,19 +305,19 @@
 					{@const slotRows = answer.slots.map((slot) => ({
 						id: slot.slot,
 						label: formatSlotClock(slot.slot, locale),
-						scheduled: tally(slot.scheduled_trips_active, locale),
-						active:
-							slot.state === 'measured' && slot.vehicles_in_service !== null
-								? tally(slot.vehicles_in_service, locale)
-								: t('Not measured', 'Non mesuré'),
-						outOfService:
-							slot.state === 'measured' && slot.vehicles_out_of_service !== null
-								? tally(slot.vehicles_out_of_service, locale)
-								: t('Not measured', 'Non mesuré'),
+						scheduled: formatConcurrency(slot.scheduled_trips_active, locale),
+						active: formatConcurrency(
+							slot.state === 'measured' ? slot.vehicles_in_service : null,
+							locale,
+						),
+						outOfService: formatConcurrency(
+							slot.state === 'measured' ? slot.vehicles_out_of_service : null,
+							locale,
+						),
 						gap: formatSignedGap(slot.supply_gap, locale),
 						ratio: formatSupplyRatio(slot.supply_ratio, locale),
-						cancelled: tally(slot.trips_cancelled_active, locale),
-						missing: tally(slot.trips_missing_active, locale),
+						cancelled: formatConcurrency(slot.trips_cancelled_active, locale),
+						missing: formatConcurrency(slot.trips_missing_active, locale),
 						coverage: formatCoveragePercent(slot.capture_coverage, locale),
 					}))}
 
@@ -322,8 +327,8 @@
 								<div class="grid gap-4">
 									<p class="text-small text-muted-foreground">
 										{answer.service_date} ({formatDayType(answer.day_type, locale)}) · {t(
-											`Capture coverage ${formatCoveragePercent(summary.capture_coverage_share, locale)} across ${summary.measured_slots} of ${summary.total_slots} slots`,
-											`Couverture de capture de ${formatCoveragePercent(summary.capture_coverage_share, locale)} sur ${summary.measured_slots} plages sur ${summary.total_slots}`,
+											`Mean capture coverage ${formatCoveragePercent(summary.capture_coverage_share, locale)}. ${summary.measured_slots} of ${summary.total_slots} slots measured.`,
+											`Couverture de capture moyenne de ${formatCoveragePercent(summary.capture_coverage_share, locale)}. ${summary.measured_slots} plages sur ${summary.total_slots} mesurées.`,
 										)}
 									</p>
 									<FactList>
@@ -332,39 +337,42 @@
 											emphasis
 											detail={summary.peak_vehicles_slot
 												? t(
-														`At ${formatSlotClock(summary.peak_vehicles_slot, locale)}`,
-														`À ${formatSlotClock(summary.peak_vehicles_slot, locale)}`,
+														`Mean concurrent vehicles at ${formatSlotClock(summary.peak_vehicles_slot, locale)}`,
+														`Moyenne simultanée à ${formatSlotClock(summary.peak_vehicles_slot, locale)}`,
 													)
 												: undefined}
 										>
-											{summary.peak_vehicles_in_service === null
-												? t('Not measured', 'Non mesuré')
-												: tally(summary.peak_vehicles_in_service, locale)}
+											{formatConcurrency(summary.peak_vehicles_in_service, locale)}
 										</FactRow>
 										<FactRow
 											label={t('Peak scheduled trips', 'Pointe de trajets prévus')}
 											detail={summary.peak_scheduled_slot
 												? t(
-														`Live-tracked lines at ${formatSlotClock(summary.peak_scheduled_slot, locale)}`,
-														`Lignes suivies à ${formatSlotClock(summary.peak_scheduled_slot, locale)}`,
+														`Mean concurrent live-tracked trips at ${formatSlotClock(summary.peak_scheduled_slot, locale)}`,
+														`Moyenne simultanée (lignes suivies) à ${formatSlotClock(summary.peak_scheduled_slot, locale)}`,
 													)
 												: undefined}
 										>
-											{tally(summary.peak_scheduled_trips, locale)}
+											{formatConcurrency(summary.peak_scheduled_trips, locale)}
 										</FactRow>
 										<FactRow
-											label={t('Largest supply gap', 'Plus grand écart d’offre')}
+											label={t('Largest supply deficit', 'Plus grand déficit d’offre')}
 											detail={summary.worst_deficit_slot
 												? t(
 														`At ${formatSlotClock(summary.worst_deficit_slot, locale)}`,
 														`À ${formatSlotClock(summary.worst_deficit_slot, locale)}`,
 													)
-												: undefined}
+												: t(
+														'No measured slot fell below scheduled concurrency',
+														'Aucune plage mesurée sous l’horaire prévu',
+													)}
 										>
-											{formatSignedGap(summary.worst_deficit, locale)}
+											{summary.worst_deficit === null
+												? t('None', 'Aucun')
+												: formatSignedGap(summary.worst_deficit, locale)}
 										</FactRow>
 										<FactRow
-											label={t('Distinct vehicles reported', 'Véhicules distincts signalés')}
+											label={t('Distinct vehicles in service', 'Véhicules distincts en service')}
 											detail={t(
 												`${tally(summary.distinct_vehicles_out_of_service, locale)} only seen out of service`,
 												`${tally(summary.distinct_vehicles_out_of_service, locale)} vus seulement hors service`,
@@ -409,6 +417,9 @@
 										<FactRow label={t('Unconfirmed', 'Non confirmés')}>
 											{tally(summary.trips_unconfirmed, locale)}
 										</FactRow>
+										<FactRow label={t('Not measured', 'Non mesurés')}>
+											{tally(summary.trips_not_measured, locale)}
+										</FactRow>
 										<FactRow
 											label={t(
 												'Excluded: lines without live data',
@@ -420,8 +431,8 @@
 									</FactList>
 									<p class="text-small text-muted-foreground">
 										{t(
-											'Lines without live vehicle feeds are excluded from scheduled demand so vehicle counts are compared only against live-tracked service.',
-											'Les lignes sans flux de véhicules en direct sont exclues de la demande prévue afin de comparer uniquement le service suivi.',
+											'Each slot compares time-weighted mean concurrent vehicles on scheduled trips against time-weighted mean scheduled live-tracked trips. Lines without live feeds and unscheduled extra trips are excluded.',
+											'Chaque plage compare la moyenne pondérée de véhicules simultanés en trajet prévu avec celle des trajets prévus sur lignes suivies. Les lignes sans suivi en direct et les trajets ajoutés hors horaire sont exclus.',
 										)}
 									</p>
 								</div>

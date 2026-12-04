@@ -33,13 +33,11 @@ def _write_fleet_fixtures(
         for minute in range(60):
             ts = anchor + timedelta(hours=hour, minutes=minute)
             polls.append(("vehicle_positions", ts, ts - timedelta(seconds=15), "ok", 10))
-    # Add boundary poll at end of last contiguous hour so coverage spans the full hour.
     if poll_hours:
         end_ts = anchor + timedelta(hours=max(poll_hours) + 1)
         polls.append(("vehicle_positions", end_ts, end_ts - timedelta(seconds=15), "ok", 10))
 
     with store.connect() as conn:
-        # Ensure trip_days includes vehicle_id like real v12 clean days.
         trip_path = store.root + f"/stm/{day.isoformat()}/v12/{TRIP_DAYS}"
         existing = conn.execute(
             "SELECT trip_id, route_id, direction_id, state, state_reason, "
@@ -95,7 +93,7 @@ def _trip(
     state: str,
     offset_minutes: int,
     *,
-    duration_minutes: int = 45,
+    duration_minutes: int = 60,
     live: bool = True,
     reason: str | None = None,
 ) -> Trip:
@@ -112,66 +110,72 @@ def _trip(
     )
 
 
-def test_fleet_supply_hourly_and_15min_with_capture_gap_gating(tmp_path: Path) -> None:
+def test_fleet_supply_time_weighted_concurrency_and_capture_gap_gating(tmp_path: Path) -> None:
     day = THURSDAY
     anchor = _anchor(day)
     # _build_store starts trips at 07:00 local (+ offset_minutes).
     trips = (
-        _trip("T1", "10", "ran", 0, duration_minutes=45),  # 07:00..07:45 (live)
-        _trip("T2", "10", "ran", 10, duration_minutes=40),  # 07:10..07:50 (live)
-        _trip("T3", "10", "cancelled", 15, duration_minutes=30),  # 07:15..07:45 (cancelled)
+        _trip("T1", "10", "ran", 0, duration_minutes=60),  # 07:00..08:00 (1.0)
+        _trip("T2", "10", "ran", 0, duration_minutes=30),  # 07:00..07:30 (0.5)
+        _trip("T3", "10", "cancelled", 0, duration_minutes=30),  # 07:00..07:30 (0.5 cancelled)
         _trip(
             "T_NOLIVE",
             "99",
             "not_measured",
-            5,
-            duration_minutes=45,
+            0,
+            duration_minutes=60,
             live=False,
             reason="route_without_live_data",
         ),
-        _trip("T4", "10", "missing", 60, duration_minutes=45),  # 08:00..08:45 (missing)
-        _trip("T5", "10", "ran", 120, duration_minutes=45),  # 09:00..09:45 (live)
+        _trip("T4", "10", "missing", 60, duration_minutes=60),  # 08:00..09:00 (1.0 missing)
+        _trip("T5", "10", "ran", 120, duration_minutes=60),  # 09:00..10:00 (1.0)
     )
     store = _build_store(tmp_path, 12, {day: trips})
 
-    # Continuous polls during 07:00 and 09:00, intentional capture gap during 08:00!
+    # Continuous polls during 07:00 and 09:00, intentional capture gap during 08:00.
+    # Cadence is 60s, so last_seen_at_utc extends by 60s.
     positions = [
         (
             "V1",
             anchor + timedelta(hours=7, minutes=0),
-            anchor + timedelta(hours=7, minutes=45),
-            45,
+            anchor + timedelta(hours=7, minutes=59),
+            60,
             "T1",
             "10",
         ),
         (
             "V2",
-            anchor + timedelta(hours=7, minutes=10),
-            anchor + timedelta(hours=7, minutes=50),
-            40,
+            anchor + timedelta(hours=7, minutes=0),
+            anchor + timedelta(hours=7, minutes=29),
+            30,
             "T2",
             "10",
         ),
-        # V3 is out of service (trip_id=None) during 07:00
+        # V3 is out of service (trip_id=None) for 30 min during 07:00
         (
             "V3",
-            anchor + timedelta(hours=7, minutes=5),
-            anchor + timedelta(hours=7, minutes=30),
-            25,
+            anchor + timedelta(hours=7, minutes=0),
+            anchor + timedelta(hours=7, minutes=29),
+            30,
             None,
             None,
         ),
-        # V1 also runs T5 at 09:00
         (
             "V1",
             anchor + timedelta(hours=9, minutes=0),
-            anchor + timedelta(hours=9, minutes=45),
-            45,
+            anchor + timedelta(hours=9, minutes=59),
+            60,
             "T5",
             "10",
         ),
     ]
-    _write_fleet_fixtures(store, day, poll_hours=(7, 9), positions=positions)
+    _write_fleet_fixtures(
+        store,
+        day,
+        poll_hours=(7, 9),
+        positions=positions,
+        trip_vehicles={"T1": "V1", "T2": "V2", "T5": "V1"},
+    )
 
     answer = fleet_supply(store, "stm", day, step=60)
     assert answer["state"] == "measured"
@@ -179,33 +183,34 @@ def test_fleet_supply_hourly_and_15min_with_capture_gap_gating(tmp_path: Path) -
 
     by_slot = {slot["slot"]: slot for slot in answer["slots"]}
 
-    # Hour 07:00 is covered: 3 live scheduled, 1 no-live, 2 in service, 1 out of service.
+    # Hour 07:00: scheduled live = 1.0 + 0.5 + 0.5 = 2.0; active vehicles = 1.0 + 0.5 = 1.5.
     slot_7 = by_slot["07:00"]
     assert slot_7["state"] == "measured"
-    assert slot_7["scheduled_trips_active"] == 3
-    assert slot_7["scheduled_no_live_data"] == 1
-    assert slot_7["vehicles_in_service"] == 2
-    assert slot_7["vehicles_out_of_service"] == 1
-    assert slot_7["supply_gap"] == -1
-    assert slot_7["trips_cancelled_active"] == 1
-    assert slot_7["trips_missing_active"] == 0
+    assert slot_7["scheduled_trips_active"] == 2.0
+    assert slot_7["scheduled_no_live_data"] == 1.0
+    assert slot_7["vehicles_in_service"] == 1.5
+    assert slot_7["vehicles_out_of_service"] == 0.5
+    assert slot_7["supply_gap"] == -0.5
+    assert slot_7["supply_ratio"] == 0.75
+    assert slot_7["trips_cancelled_active"] == 0.5
+    assert slot_7["trips_missing_active"] == 0.0
 
     # Hour 08:00 had a capture gap -> MUST be not_measured with null live counts (never fake 0!).
     slot_8 = by_slot["08:00"]
     assert slot_8["state"] == "not_measured"
-    assert slot_8["scheduled_trips_active"] == 1
-    assert slot_8["trips_missing_active"] == 1
+    assert slot_8["scheduled_trips_active"] == 1.0
+    assert slot_8["trips_missing_active"] == 1.0
     assert slot_8["vehicles_in_service"] is None
     assert slot_8["vehicles_out_of_service"] is None
     assert slot_8["supply_gap"] is None
     assert slot_8["supply_ratio"] is None
 
-    # Hour 09:00 is covered: 1 scheduled, 1 in service, gap 0.
+    # Hour 09:00 is covered: 1.0 scheduled, 1.0 in service, gap 0.0.
     slot_9 = by_slot["09:00"]
     assert slot_9["state"] == "measured"
-    assert slot_9["scheduled_trips_active"] == 1
-    assert slot_9["vehicles_in_service"] == 1
-    assert slot_9["supply_gap"] == 0
+    assert slot_9["scheduled_trips_active"] == 1.0
+    assert slot_9["vehicles_in_service"] == 1.0
+    assert slot_9["supply_gap"] == 0.0
 
     summary = answer["summary"]
     assert summary["scheduled_live_trips"] == 5
@@ -213,29 +218,96 @@ def test_fleet_supply_hourly_and_15min_with_capture_gap_gating(tmp_path: Path) -
     assert summary["trips_ran"] == 3
     assert summary["trips_cancelled"] == 1
     assert summary["trips_missing"] == 1
+    assert summary["trips_not_measured"] == 0
     assert summary["distinct_vehicles_in_service"] == 2
     assert summary["distinct_vehicles_out_of_service"] == 1
-    assert summary["peak_scheduled_trips"] == 3
+    assert summary["peak_scheduled_trips"] == 2.0
     assert summary["peak_scheduled_slot"] == "07:00"
-    assert summary["peak_vehicles_in_service"] == 2
-    assert summary["worst_deficit"] == -1
+    assert summary["peak_vehicles_in_service"] == 1.5
+    assert summary["worst_deficit"] == -0.5
     assert summary["worst_deficit_slot"] == "07:00"
     assert summary["measured_slots"] == 2
 
-    # 15-minute step splits 07:00 into 4 slots and preserves 08:00 capture gap.
+    # 15-minute step preserves 08:00 capture gap and shows exact concurrency in 07:00..07:15.
     quarter = fleet_supply(store, "stm", day, step=15)
-    assert quarter["state"] == "measured"
     q_slots = {slot["slot"]: slot for slot in quarter["slots"]}
-    assert q_slots["07:15"]["vehicles_in_service"] == 2
-    assert q_slots["07:15"]["scheduled_trips_active"] == 3
+    assert q_slots["07:00"]["scheduled_trips_active"] == 3.0
+    assert q_slots["07:00"]["vehicles_in_service"] == 2.0
     assert q_slots["08:00"]["state"] == "not_measured"
+
+
+def test_fleet_supply_back_to_back_trips_on_one_bus_has_zero_deficit(tmp_path: Path) -> None:
+    """Regression for H2: 1 bus running 3 sequential 20-minute trips is 100% supply, not 33%."""
+    day = THURSDAY
+    anchor = _anchor(day)
+    trips = (
+        _trip("B1", "10", "ran", 0, duration_minutes=20),  # 07:00..07:20
+        _trip("B2", "10", "ran", 20, duration_minutes=20),  # 07:20..07:40
+        _trip("B3", "10", "ran", 40, duration_minutes=20),  # 07:40..08:00
+    )
+    store = _build_store(tmp_path, 12, {day: trips})
+    positions = [
+        (
+            "V1",
+            anchor + timedelta(hours=7, minutes=0),
+            anchor + timedelta(hours=7, minutes=19),
+            20,
+            "B1",
+            "10",
+        ),
+        (
+            "V1",
+            anchor + timedelta(hours=7, minutes=20),
+            anchor + timedelta(hours=7, minutes=39),
+            20,
+            "B2",
+            "10",
+        ),
+        (
+            "V1",
+            anchor + timedelta(hours=7, minutes=40),
+            anchor + timedelta(hours=7, minutes=59),
+            20,
+            "B3",
+            "10",
+        ),
+    ]
+    _write_fleet_fixtures(
+        store,
+        day,
+        poll_hours=(7,),
+        positions=positions,
+        trip_vehicles={"B1": "V1", "B2": "V1", "B3": "V1"},
+    )
+
+    answer = fleet_supply(store, "stm", day, step=60)
+    assert answer["state"] == "measured"
+    slot_7 = {slot["slot"]: slot for slot in answer["slots"]}["07:00"]
+    assert slot_7["scheduled_trips_active"] == 1.0
+    assert slot_7["vehicles_in_service"] == 1.0
+    assert slot_7["supply_gap"] == 0.0
+    assert slot_7["supply_ratio"] == 1.0
+    assert answer["summary"]["worst_deficit"] is None
+    assert answer["summary"]["worst_deficit_slot"] is None
+
+
+def test_fleet_supply_outage_is_capture_gap_not_unstable_ids(tmp_path: Path) -> None:
+    """Regression for M1: 0 polls / 0 positions must report capture_gap, not unstable IDs."""
+    day = THURSDAY
+    store = _build_store(tmp_path, 12, {day: (_trip("T1", "10", "ran", 0),)})
+    _write_fleet_fixtures(store, day, poll_hours=(), positions=[])
+
+    answer = fleet_supply(store, "stm", day)
+    assert answer["state"] == "not_measured"
+    assert answer["reason"] == "capture_gap"
+    assert answer["summary"] is None
 
 
 def test_fleet_supply_marks_unstable_vehicle_ids_not_tracked(tmp_path: Path) -> None:
     day = THURSDAY
     anchor = _anchor(day)
     store = _build_store(tmp_path, 12, {day: (_trip("T1", "10", "ran", 0),)})
-    # Every vehicle has only 1 reading -> fails MIN_STABLE_ID_READINGS.
+    # Readings exist under valid polls, but every vehicle has only 1 reading.
     positions = [
         ("V1", anchor + timedelta(hours=7), anchor + timedelta(hours=7), 1, "T1", "10"),
     ]
@@ -256,37 +328,34 @@ def test_fleet_supply_missing_day_and_http_json_csv(tmp_path: Path) -> None:
         (
             "V1",
             anchor + timedelta(hours=7),
-            anchor + timedelta(hours=7, minutes=40),
-            40,
+            anchor + timedelta(hours=7, minutes=59),
+            60,
             "T1",
             "10",
         ),
     ]
-    _write_fleet_fixtures(store, day, poll_hours=(7,), positions=positions)
+    _write_fleet_fixtures(
+        store, day, poll_hours=(7,), positions=positions, trip_vehicles={"T1": "V1"}
+    )
     engine = Engine(store, concurrency=2, queue_size=4, queue_wait_ms=1000)
 
-    # Missing day
     missing = fleet_supply(store, "stm", FRIDAY)
     assert missing["state"] == "not_measured"
     assert missing["evidence"]["days_pending"] == 1
-    assert "Not measured" in fleet_supply_csv(missing, "en")
+    assert "Date de service pas encore construite" in fleet_supply_csv(missing, "fr")
 
-    # HTTP JSON
     status, headers, body = asyncio.run(http(engine, "/fleet-supply", f"city=stm&date={day}"))
     assert status == 200
     assert headers[b"x-transit-days-pending"] == b"0"
-    payload = json.loads(body)
-    assert payload["state"] == "measured"
+    assert json.loads(body)["state"] == "measured"
 
-    # HTTP CSV in French
     csv_status, csv_headers, csv_body = asyncio.run(
         http(engine, "/fleet-supply", f"city=stm&date={day}&step=60&format=csv&lang=fr")
     )
     assert csv_status == 200
     assert csv_headers[b"content-type"].startswith(b"text/csv")
-    assert "Véhicules en service" in csv_body.decode("utf-8")
+    assert "Moyenne de véhicules en service" in csv_body.decode("utf-8")
 
-    # Validation
     bad_step, _, _ = asyncio.run(http(engine, "/fleet-supply", f"city=stm&date={day}&step=30"))
     assert bad_step == 400
     missing_date, _, _ = asyncio.run(http(engine, "/fleet-supply", "city=stm"))

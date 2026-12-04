@@ -150,9 +150,8 @@ export function fleetSupplyQuestion(
 	step: 15 | 60 = 60,
 ): EngineQuestion {
 	return {
-		path: '/fleet-supply',
+		...cityQuestion(city, '/fleet-supply'),
 		parameters: {
-			city,
 			date,
 			...(step === 15 ? { step: '15' } : {}),
 		},

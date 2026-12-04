@@ -31,10 +31,15 @@ export function parseFleetSupplyQuery(
 	return { date, step };
 }
 
+export function formatConcurrency(value: number | null, locale: Locale): string {
+	if (value === null) return choose(locale, 'Not measured', 'Non mesuré');
+	return intl.number(locale, { maximumFractionDigits: 1 }).format(value);
+}
+
 export function formatSignedGap(value: number | null, locale: Locale): string {
 	if (value === null) return choose(locale, 'Not measured', 'Non mesuré');
-	if (value === 0) return '0';
-	return intl.number(locale, { maximumFractionDigits: 0, signDisplay: 'exceptZero' }).format(value);
+	if (Math.abs(value) < 0.05) return '0';
+	return intl.number(locale, { maximumFractionDigits: 1, signDisplay: 'exceptZero' }).format(value);
 }
 
 export function formatSupplyRatio(value: number | null, locale: Locale): string {
@@ -156,7 +161,7 @@ export function fleetSupplyChart(answer: FleetSupply, locale: Locale): FleetSupp
 	for (let hour = 0; hour <= maxHour; hour += 4) {
 		xTicks.push({
 			value: hour,
-			label: locale === 'fr' ? `${hour} h` : `${String(hour).padStart(2, '0')}:00`,
+			label: locale === 'fr' ? `${hour}\u00a0h` : `${String(hour).padStart(2, '0')}:00`,
 		});
 	}
 	const yTicks: Array<{ value: number; label: string }> = [];
@@ -192,11 +197,11 @@ export function fleetSupplyChart(answer: FleetSupply, locale: Locale): FleetSupp
 				rows: [
 					{
 						label: choose(locale, 'Vehicles in service', 'Véhicules en service'),
-						value: tally(slot.vehicles_in_service, locale),
+						value: formatConcurrency(slot.vehicles_in_service, locale),
 					},
 					{
 						label: choose(locale, 'Scheduled trips', 'Trajets prévus'),
-						value: tally(slot.scheduled_trips_active, locale),
+						value: formatConcurrency(slot.scheduled_trips_active, locale),
 					},
 					{
 						label: choose(locale, 'Supply gap', 'Écart d’offre'),
@@ -204,7 +209,7 @@ export function fleetSupplyChart(answer: FleetSupply, locale: Locale): FleetSupp
 					},
 					{
 						label: choose(locale, 'Out of service', 'Hors service'),
-						value: tally(slot.vehicles_out_of_service ?? 0, locale),
+						value: formatConcurrency(slot.vehicles_out_of_service ?? 0, locale),
 					},
 				],
 			});
@@ -219,7 +224,7 @@ export function fleetSupplyChart(answer: FleetSupply, locale: Locale): FleetSupp
 					},
 					{
 						label: choose(locale, 'Scheduled trips', 'Trajets prévus'),
-						value: tally(slot.scheduled_trips_active, locale),
+						value: formatConcurrency(slot.scheduled_trips_active, locale),
 					},
 				],
 			});

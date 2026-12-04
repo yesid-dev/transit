@@ -240,11 +240,10 @@ export function getFleetSupply(
 	options: { step?: 15 | 60; visitorIp?: string | null } = {},
 	signal?: AbortSignal,
 ) {
-	return query(
+	return recordQuery(
 		fleetSupplyQuestion(city, date, options.step ?? 60),
 		fleetSupply,
 		options.visitorIp,
-		false,
 		signal,
 	);
 }
@@ -257,9 +256,10 @@ export async function getFleetSupplyCsv(
 	signal?: AbortSignal,
 ) {
 	const question = fleetSupplyQuestion(city, date, options.step ?? 60);
+	const timeout = AbortSignal.timeout(ENGINE_TIMEOUT_MS);
 	return engineFetch(
 		{ ...question, parameters: { ...question.parameters, format: 'csv', lang } },
-		signal ?? AbortSignal.timeout(ENGINE_TIMEOUT_MS),
+		signal ? AbortSignal.any([timeout, signal]) : timeout,
 		options.visitorIp,
 	);
 }

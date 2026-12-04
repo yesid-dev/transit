@@ -8,10 +8,15 @@ export const load: PageServerLoad = async (event) => {
 	const selection = parseFleetSupplyQuery(event.url.searchParams, provider);
 	const visitorIp = event.request.headers.get('cf-connecting-ip');
 	const supply = selection.date
-		? getFleetSupply(city, selection.date, {
-				step: selection.step,
-				visitorIp,
-			})
+		? getFleetSupply(
+				city,
+				selection.date,
+				{
+					step: selection.step,
+					visitorIp,
+				},
+				event.request.signal,
+			)
 		: null;
 
 	return readyAnswers({

@@ -42,14 +42,20 @@ _MAX_SERVICE_HOURS = 30
 _SLOT_CSV_COLUMNS = {
     "slot": Text("Time slot", "Plage horaire"),
     "state": Text("State", "État"),
-    "scheduled_trips_active": Text("Scheduled trips (live-tracked)", "Trajets prévus (suivis)"),
-    "scheduled_no_live_data": Text("Scheduled trips (no live data)", "Trajets prévus (sans suivi)"),
-    "vehicles_in_service": Text("Vehicles in service", "Véhicules en service"),
-    "vehicles_out_of_service": Text("Vehicles out of service", "Véhicules hors service"),
+    "scheduled_trips_active": Text(
+        "Mean scheduled trips (live-tracked)", "Moyenne de trajets prévus (suivis)"
+    ),
+    "scheduled_no_live_data": Text(
+        "Mean scheduled trips (no live data)", "Moyenne de trajets prévus (sans suivi)"
+    ),
+    "vehicles_in_service": Text("Mean vehicles in service", "Moyenne de véhicules en service"),
+    "vehicles_out_of_service": Text(
+        "Mean vehicles out of service", "Moyenne de véhicules hors service"
+    ),
     "supply_gap": Text("Supply gap", "Écart d’offre"),
     "supply_ratio": Text("Supply ratio", "Ratio d’offre"),
-    "trips_cancelled_active": Text("Cancelled trips", "Trajets annulés"),
-    "trips_missing_active": Text("Missing trips", "Trajets manquants"),
+    "trips_cancelled_active": Text("Mean cancelled trips", "Moyenne de trajets annulés"),
+    "trips_missing_active": Text("Mean missing trips", "Moyenne de trajets manquants"),
     "capture_coverage": Text("Capture coverage", "Couverture de capture"),
 }
 
@@ -58,6 +64,30 @@ _UNMEASURED_CSV_COLUMNS = {
     "service_date": Text("Service date", "Date de service"),
     "state": Text("State", "État"),
     "reason": Text("Reason", "Raison"),
+}
+
+_REASON_LABELS: dict[str, Text] = {
+    "no_vehicle_positions_feed": Text(
+        "No live vehicle positions feed",
+        "Aucun flux de positions de véhicules en direct",
+    ),
+    "unstable_vehicle_ids": Text(
+        "Unstable vehicle identifiers",
+        "Identifiants de véhicules instables",
+    ),
+    "capture_gap": Text(
+        "Vehicle-position capture gap",
+        "Lacune de capture des positions de véhicules",
+    ),
+    "no_manifest": Text("Service date not built yet", "Date de service pas encore construite"),
+    "invalid_manifest": Text("Receipt unreadable", "Reçu illisible"),
+    "file_missing": Text("Clean table missing", "Table propre manquante"),
+    "size_mismatch": Text("Clean table incomplete", "Table propre incomplète"),
+    "no_raw_captures": Text("No raw captures archived", "Aucune capture brute archivée"),
+    "no_schedule_edition": Text("No GTFS timetable archived", "Aucun horaire GTFS archivé"),
+    "schedule_archive_unreadable": Text(
+        "Archived GTFS timetable unreadable", "Horaire GTFS archivé illisible"
+    ),
 }
 
 
@@ -168,6 +198,33 @@ def _merge_intervals(intervals: list[tuple[float, float]]) -> list[tuple[float, 
     return merged
 
 
+def _subtract_intervals(
+    base: list[tuple[float, float]], subtract: list[tuple[float, float]]
+) -> list[tuple[float, float]]:
+    """Subtract merged `subtract` intervals from merged `base` intervals."""
+    if not base or not subtract:
+        return base
+    remaining: list[tuple[float, float]] = []
+    sub_idx = 0
+    sub_len = len(subtract)
+    for start, end in base:
+        cursor = start
+        while sub_idx < sub_len and subtract[sub_idx][1] <= cursor:
+            sub_idx += 1
+        scan = sub_idx
+        while scan < sub_len and subtract[scan][0] < end:
+            s_start, s_end = subtract[scan]
+            if s_start > cursor:
+                remaining.append((cursor, min(s_start, end)))
+            cursor = max(cursor, s_end)
+            if cursor >= end:
+                break
+            scan += 1
+        if cursor < end:
+            remaining.append((cursor, end))
+    return remaining
+
+
 def _covered_seconds(
     merged_runs: list[tuple[float, float]], slot_start: float, slot_end: float
 ) -> float:
@@ -181,15 +238,24 @@ def _covered_seconds(
     return total
 
 
-def _slot_indices(start_s: float, end_s: float, step_s: int, max_slots: int) -> range:
-    # Include the slot of an instantaneous event (start_s == end_s) and every overlapped slot.
-    first = max(0, int(start_s // step_s))
-    if end_s <= start_s:
-        last = first
-    else:
-        last = int((end_s - 1e-6) // step_s)
-    last = min(max_slots - 1, max(first, last))
-    return range(first, last + 1) if first < max_slots else range(0)
+def _accumulate_interval_seconds(
+    buckets: list[float], start_s: float, end_s: float, step_s: int, max_slots: int
+) -> int:
+    """Add exact overlap seconds of [start_s, end_s) to each touched slot; return max index."""
+    limit = max_slots * step_s
+    clamped_start = max(0.0, start_s)
+    clamped_end = min(float(limit), end_s)
+    if clamped_end <= clamped_start:
+        return -1
+    first = int(clamped_start // step_s)
+    last = min(max_slots - 1, int((clamped_end - 1e-6) // step_s))
+    for idx in range(first, last + 1):
+        slot_start = idx * step_s
+        slot_end = slot_start + step_s
+        overlap = min(clamped_end, slot_end) - max(clamped_start, slot_start)
+        if overlap > 0:
+            buckets[idx] += overlap
+    return last
 
 
 def fleet_supply(
@@ -199,7 +265,7 @@ def fleet_supply(
     *,
     step: int = 60,
 ) -> dict[str, Any]:
-    """Compute time-bucketed active fleet supply vs. scheduled demand for one service date."""
+    """Compute time-weighted concurrent fleet supply vs. scheduled demand for one service date."""
     started = perf_counter()
     if not CITY.fullmatch(city):
         raise ValueError("invalid city")
@@ -254,7 +320,62 @@ def fleet_supply(
         check_query()
         set_poll_age_limits(conn, city, {day.isoformat(): manifest}, [day.isoformat()])
 
-        # 1. Verify stable vehicle IDs with the exact rule used across Vehicles measures.
+        # 1. Compute continuous vehicle_positions capture coverage FIRST so a capture outage
+        #    is never mislabelled as unstable vehicle identifiers.
+        coverage_rows = conn.execute(
+            f"""
+            WITH {poll_coverage_sql()}
+            SELECT epoch(covered_from), epoch(covered_to)
+            FROM coverage
+            WHERE service_date = ? AND feed = 'vehicle_positions'
+            ORDER BY covered_from
+            """,
+            [paths[FEED_POLLS], city, version, day, day, day],
+        ).fetchall()
+        merged_coverage = _merge_intervals(
+            [
+                (float(start_ts) - anchor_ts, float(end_ts) - anchor_ts)
+                for start_ts, end_ts in coverage_rows
+                if start_ts is not None and end_ts is not None and end_ts >= start_ts
+            ]
+        )
+        if not merged_coverage:
+            return _unmeasured_answer(
+                city=city,
+                day=day,
+                step=step,
+                version=version,
+                state="not_measured",
+                reason="capture_gap",
+                day_info=day_info,
+                days_pending=0,
+                started=started,
+            )
+
+        # 2. Check whether any vehicle-position readings exist before running the stable-ID gate.
+        pos_count_row = conn.execute(
+            """
+            SELECT count(*)
+            FROM read_parquet(?, hive_partitioning = false)
+            WHERE provider = ? AND cleaning_version = ?
+            """,
+            [paths[VEHICLE_POSITIONS], city, version],
+        ).fetchone()
+        if not pos_count_row or int(pos_count_row[0]) == 0:
+            return _unmeasured_answer(
+                city=city,
+                day=day,
+                step=step,
+                version=version,
+                state="not_measured",
+                reason="capture_gap",
+                day_info=day_info,
+                days_pending=0,
+                started=started,
+            )
+
+        # 3. Verify stable vehicle IDs with the exact rule used across Vehicles measures.
+        check_query()
         tracked_row = conn.execute(
             f"""
             WITH positions AS MATERIALIZED (
@@ -291,27 +412,7 @@ def fleet_supply(
                 started=started,
             )
 
-        # 2. Continuous vehicle_positions capture coverage intervals for this service day.
-        check_query()
-        coverage_rows = conn.execute(
-            f"""
-            WITH {poll_coverage_sql()}
-            SELECT epoch(covered_from), epoch(covered_to)
-            FROM coverage
-            WHERE service_date = ? AND feed = 'vehicle_positions'
-            ORDER BY covered_from
-            """,
-            [paths[FEED_POLLS], city, version, day, day, day],
-        ).fetchall()
-        merged_coverage = _merge_intervals(
-            [
-                (float(start_ts) - anchor_ts, float(end_ts) - anchor_ts)
-                for start_ts, end_ts in coverage_rows
-                if start_ts is not None and end_ts is not None and end_ts >= start_ts
-            ]
-        )
-
-        # 3. Scheduled trips joined with scheduled_stop_times endpoints and delivery outcomes.
+        # 4. Scheduled trips joined with scheduled_stop_times endpoints and delivery outcomes.
         check_query()
         trip_rows = conn.execute(
             """
@@ -353,7 +454,8 @@ def fleet_supply(
             ],
         ).fetchall()
 
-        # 4. Stable vehicle active intervals (in-service vs. out-of-service) with cadence carry.
+        # 5. Stable vehicle active intervals (excluding unscheduled 'added' trips so supply
+        #    and demand compare scheduled live-tracked service like-for-like).
         check_query()
         tail = vehicle_tail_sql("next_capture", "last_seen_at_utc", "cadence_us")
         end_expr = vehicle_end_sql("captured_at_utc", "last_seen_at_utc", tail, "cadence_us")
@@ -363,6 +465,12 @@ def fleet_supply(
         position_rows = conn.execute(
             f"""
             WITH cadence AS ({vehicle_cadence_sql()}),
+            added_trips AS (
+                SELECT trip_id
+                FROM read_parquet(?, hive_partitioning = false)
+                WHERE provider = ? AND cleaning_version = ? AND service_date = ?
+                    AND state = 'added'
+            ),
             ordered AS (
                 SELECT
                     vehicle_id,
@@ -385,13 +493,15 @@ def fleet_supply(
                     epoch({end_expr}) AS end_ts,
                     {dur_expr} AS duration_us
                 FROM ordered o
+                LEFT JOIN added_trips a ON a.trip_id = o.trip_id
                 {vehicle_cadence_join("o.last_seen_at_utc")}
-                WHERE (o.trip_id IS NOT NULL AND o.service_date = ?)
-                    OR (
-                        o.trip_id IS NULL
-                        AND o.captured_at_utc < ?
-                        AND o.last_seen_at_utc >= ?
-                    )
+                WHERE (
+                    o.trip_id IS NOT NULL AND o.service_date = ? AND a.trip_id IS NULL
+                ) OR (
+                    o.trip_id IS NULL
+                    AND o.captured_at_utc < ?
+                    AND o.last_seen_at_utc >= ?
+                )
             )
             SELECT vehicle_id, in_service, start_ts, end_ts, duration_us
             FROM extended
@@ -400,6 +510,10 @@ def fleet_supply(
                 paths[FEED_POLLS],
                 city,
                 version,
+                paths[TRIP_DAYS],
+                city,
+                version,
+                day,
                 paths[VEHICLE_POSITIONS],
                 city,
                 version,
@@ -411,11 +525,11 @@ def fleet_supply(
             ],
         ).fetchall()
 
-    # Aggregate scheduled trips by slot and daily totals.
-    sched_live_by_slot: list[int] = [0] * max_slots
-    sched_no_live_by_slot: list[int] = [0] * max_slots
-    cancelled_by_slot: list[int] = [0] * max_slots
-    missing_by_slot: list[int] = [0] * max_slots
+    # Aggregate time-weighted scheduled seconds by slot and daily trip totals.
+    sched_live_sec: list[float] = [0.0] * max_slots
+    sched_no_live_sec: list[float] = [0.0] * max_slots
+    cancelled_sec: list[float] = [0.0] * max_slots
+    missing_sec: list[float] = [0.0] * max_slots
 
     scheduled_live_trips = 0
     scheduled_no_live_trips = 0
@@ -424,6 +538,7 @@ def fleet_supply(
     trips_missing = 0
     trips_unconfirmed = 0
     trips_capture_gap = 0
+    trips_not_measured = 0
     scheduled_live_seconds = 0
     timed_live_trips = 0
     max_active_slot = (24 * 3600) // step_s - 1
@@ -440,8 +555,10 @@ def fleet_supply(
                 trips_missing += 1
             elif state == "unconfirmed":
                 trips_unconfirmed += 1
-            elif state_reason == "capture_gap":
-                trips_capture_gap += 1
+            else:
+                trips_not_measured += 1
+                if state_reason == "capture_gap":
+                    trips_capture_gap += 1
         else:
             scheduled_no_live_trips += 1
 
@@ -450,22 +567,30 @@ def fleet_supply(
         if has_live:
             scheduled_live_seconds += int(last_sec) - int(first_sec)
             timed_live_trips += 1
-        indices = _slot_indices(float(first_sec), float(last_sec), step_s, max_slots)
-        if indices:
-            max_active_slot = max(max_active_slot, indices[-1])
-        for idx in indices:
-            if has_live:
-                sched_live_by_slot[idx] += 1
-                if state == "cancelled":
-                    cancelled_by_slot[idx] += 1
-                elif state == "missing":
-                    missing_by_slot[idx] += 1
-            else:
-                sched_no_live_by_slot[idx] += 1
+        end_bound = float(last_sec) if last_sec > first_sec else float(first_sec) + 1.0
+        if has_live:
+            last_idx = _accumulate_interval_seconds(
+                sched_live_sec, float(first_sec), end_bound, step_s, max_slots
+            )
+            if state == "cancelled":
+                _accumulate_interval_seconds(
+                    cancelled_sec, float(first_sec), end_bound, step_s, max_slots
+                )
+            elif state == "missing":
+                _accumulate_interval_seconds(
+                    missing_sec, float(first_sec), end_bound, step_s, max_slots
+                )
+        else:
+            last_idx = _accumulate_interval_seconds(
+                sched_no_live_sec, float(first_sec), end_bound, step_s, max_slots
+            )
+        if last_idx > max_active_slot:
+            max_active_slot = last_idx
 
-    # Aggregate distinct vehicles in service vs. out of service per slot.
-    in_service_by_slot: dict[int, set[str]] = defaultdict(set)
-    out_of_service_by_slot: dict[int, set[str]] = defaultdict(set)
+    # Group vehicle intervals by vehicle_id, merge overlapping segments per vehicle so
+    # one vehicle never contributes > 1.0 concurrent vehicle in any slot, then accumulate.
+    in_service_raw: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    out_of_service_raw: dict[str, list[tuple[float, float]]] = defaultdict(list)
     distinct_in_service: set[str] = set()
     distinct_out_of_service: set[str] = set()
     in_service_us = 0
@@ -475,21 +600,37 @@ def fleet_supply(
             continue
         rel_start = float(start_ts) - anchor_ts
         rel_end = max(rel_start, float(end_ts) - anchor_ts)
-        if rel_end < 0 or rel_start >= _MAX_SERVICE_HOURS * 3600:
+        if rel_end <= 0 or rel_start >= _MAX_SERVICE_HOURS * 3600:
             continue
         vid = str(vehicle_id)
         if in_service:
             distinct_in_service.add(vid)
+            in_service_raw[vid].append((rel_start, rel_end))
             if duration_us is not None and duration_us > 0:
                 in_service_us += int(duration_us)
         else:
             distinct_out_of_service.add(vid)
-        indices = _slot_indices(rel_start, rel_end, step_s, max_slots)
-        if indices and in_service:
-            max_active_slot = max(max_active_slot, indices[-1])
-        target = in_service_by_slot if in_service else out_of_service_by_slot
-        for idx in indices:
-            target[idx].add(vid)
+            out_of_service_raw[vid].append((rel_start, rel_end))
+
+    in_service_sec: list[float] = [0.0] * max_slots
+    out_of_service_sec: list[float] = [0.0] * max_slots
+    merged_in_by_vehicle: dict[str, list[tuple[float, float]]] = {}
+
+    for vid, raw_intervals in in_service_raw.items():
+        merged = _merge_intervals(raw_intervals)
+        merged_in_by_vehicle[vid] = merged
+        for start_s, end_s in merged:
+            last_idx = _accumulate_interval_seconds(
+                in_service_sec, start_s, end_s, step_s, max_slots
+            )
+            if last_idx > max_active_slot:
+                max_active_slot = last_idx
+
+    for vid, raw_intervals in out_of_service_raw.items():
+        merged_out = _merge_intervals(raw_intervals)
+        exclusive_out = _subtract_intervals(merged_out, merged_in_by_vehicle.get(vid, []))
+        for start_s, end_s in exclusive_out:
+            _accumulate_interval_seconds(out_of_service_sec, start_s, end_s, step_s, max_slots)
 
     total_slots = max_active_slot + 1
     slots: list[dict[str, Any]] = []
@@ -497,9 +638,9 @@ def fleet_supply(
     unmeasured_slots = 0
     coverage_sum = 0.0
 
-    peak_scheduled: tuple[int, str | None] = (0, None)
-    peak_in_service: tuple[int, str | None] = (0, None)
-    worst_deficit: tuple[int, str | None] | None = None
+    peak_scheduled: tuple[float, str | None] = (0.0, None)
+    peak_in_service: tuple[float, str | None] = (0.0, None)
+    worst_deficit: tuple[float, str | None] | None = None
 
     for idx in range(total_slots):
         start_sec = idx * step_s
@@ -510,27 +651,28 @@ def fleet_supply(
         coverage_sum += coverage_share
         is_measured = coverage_share >= MIN_SLOT_COVERAGE_SHARE
 
-        sched_live = sched_live_by_slot[idx]
-        sched_no_live = sched_no_live_by_slot[idx]
+        sched_live = round(sched_live_sec[idx] / step_s, 2)
+        sched_no_live = round(sched_no_live_sec[idx] / step_s, 2)
+        cancelled_mean = round(cancelled_sec[idx] / step_s, 2)
+        missing_mean = round(missing_sec[idx] / step_s, 2)
+
         if sched_live > peak_scheduled[0]:
             peak_scheduled = (sched_live, label)
 
         if is_measured:
             measured_slots += 1
-            active_set = in_service_by_slot[idx]
-            out_set = out_of_service_by_slot[idx] - active_set
-            active_count = len(active_set)
-            out_count = len(out_set)
-            gap = active_count - sched_live
-            ratio = round(active_count / sched_live, 4) if sched_live > 0 else None
-            if active_count > peak_in_service[0]:
-                peak_in_service = (active_count, label)
-            if sched_live > 0 and (worst_deficit is None or gap < worst_deficit[0]):
+            active_mean = round(in_service_sec[idx] / step_s, 2)
+            out_mean = round(out_of_service_sec[idx] / step_s, 2)
+            gap = round(active_mean - sched_live, 2)
+            ratio = round(active_mean / sched_live, 4) if sched_live > 0 else None
+            if active_mean > peak_in_service[0]:
+                peak_in_service = (active_mean, label)
+            if sched_live > 0 and gap < 0 and (worst_deficit is None or gap < worst_deficit[0]):
                 worst_deficit = (gap, label)
             slot_state = "measured"
-            vehicles_in: int | None = active_count
-            vehicles_out: int | None = out_count
-            supply_gap: int | None = gap
+            vehicles_in: float | None = active_mean
+            vehicles_out: float | None = out_mean
+            supply_gap: float | None = gap
             supply_ratio: float | None = ratio
         else:
             unmeasured_slots += 1
@@ -553,8 +695,8 @@ def fleet_supply(
                 "vehicles_out_of_service": vehicles_out,
                 "supply_gap": supply_gap,
                 "supply_ratio": supply_ratio,
-                "trips_cancelled_active": cancelled_by_slot[idx],
-                "trips_missing_active": missing_by_slot[idx],
+                "trips_cancelled_active": cancelled_mean,
+                "trips_missing_active": missing_mean,
             }
         )
 
@@ -582,6 +724,7 @@ def fleet_supply(
             "trips_cancelled": trips_cancelled,
             "trips_missing": trips_missing,
             "trips_unconfirmed": trips_unconfirmed,
+            "trips_not_measured": trips_not_measured,
             "trips_capture_gap": trips_capture_gap,
             "distinct_vehicles_in_service": len(distinct_in_service),
             "distinct_vehicles_out_of_service": len(
@@ -611,6 +754,13 @@ def fleet_supply(
     }
 
 
+def _localized_reason(reason: str | None, language: Language) -> str:
+    if not reason:
+        return ""
+    label = _REASON_LABELS.get(reason)
+    return getattr(label, language) if label is not None else reason
+
+
 def fleet_supply_csv(answer: dict[str, Any], language: Language) -> str:
     if answer["state"] != "measured" or not answer["slots"]:
         return render_csv(
@@ -620,7 +770,7 @@ def fleet_supply_csv(answer: dict[str, Any], language: Language) -> str:
                     "city": answer["city"],
                     "service_date": answer["service_date"],
                     "state": answer["state_text"][language],
-                    "reason": answer["reason"] or "",
+                    "reason": _localized_reason(answer["reason"], language),
                 }
             ],
             language,
