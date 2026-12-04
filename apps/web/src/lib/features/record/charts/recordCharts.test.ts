@@ -200,6 +200,23 @@ describe('record charts', () => {
 		},
 	);
 
+	it('updates histogram boundaries and ticks for custom thresholds', () => {
+		const cells = [
+			{
+				key: { min_seconds: -180, max_seconds: -121, band: 'early' },
+				value: { delay_distribution: 0.2, stop_events: 20 },
+			},
+			{
+				key: { min_seconds: 180, max_seconds: 239, band: 'on_time' },
+				value: { delay_distribution: 0.8, stop_events: 80 },
+			},
+		] satisfies Pick<DelayDistribution['cells'][number], 'key' | 'value'>[];
+		const chart = histogramChart({ cells, state: 'measured' }, 'Distribution', 'en', [-2, 3]);
+		expect(chart.props.boundaries).toEqual([-2, 3]);
+		expect(chart.props.ticks.map(({ value }) => value)).toContain(-2);
+		expect(chart.props.ticks.map(({ value }) => value)).toContain(3);
+	});
+
 	it('keeps the three engine shares and counts with localized readings', () => {
 		expect(bandChart(cell({}), 'Bands', 'en').props.bands[2]).toMatchObject({
 			share: 0.166,

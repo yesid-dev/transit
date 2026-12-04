@@ -84,6 +84,12 @@ export function receiptScope(from, to, receipts, purges) {
   return JSON.stringify(days.map((day) => [own(receipts, day), own(purges, day)]));
 }
 
+export function pairReceiptScope(before, after, receipts, purges) {
+  const days = [before, after];
+  if (!receipts && !days.some((day) => Object.hasOwn(purges, day))) return null;
+  return JSON.stringify(["pair", ...days.map((day) => [own(receipts, day), own(purges, day)])]);
+}
+
 export function stretchReceiptScope(from, to, stretchReceipts, purges) {
   if (!stretchReceipts || typeof stretchReceipts !== "object" || Array.isArray(stretchReceipts) ||
       !stretchReceipts.days || typeof stretchReceipts.days !== "object" || Array.isArray(stretchReceipts.days) ||

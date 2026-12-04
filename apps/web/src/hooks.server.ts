@@ -177,6 +177,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 			event.url.searchParams.get('frameMode') !== 'live') ||
 		event.route.id === '/[[lang=locale]]/receipt' ||
 		event.route.id === '/[[lang=locale]]/blocks' ||
+		event.route.id === '/[[lang=locale]]/fleet-supply' ||
+		event.route.id === '/[[lang=locale]]/schedule-changes' ||
 		event.route.id === '/[[lang=locale]]/departure/[key]';
 	const automaticSelection =
 		event.locals.approximateLocation != null &&

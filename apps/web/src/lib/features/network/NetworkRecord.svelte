@@ -53,6 +53,11 @@
 	import { chartState } from '../record/charts/recordCharts.ts';
 	import RecordChart from '../record/charts/RecordChart.svelte';
 	import RecordChartToggle from '../record/charts/RecordChartToggle.svelte';
+	import ThresholdExplorer from '../record/ThresholdExplorer.svelte';
+	import {
+		defaultThresholdSelection,
+		type ThresholdSelection,
+	} from '../record/thresholdExplorer.ts';
 	import RecordAnswer from '../record/RecordAnswer.svelte';
 	import RecordCard from '../record/RecordCard.svelte';
 	import RecordEvidenceLine from '../record/RecordEvidenceLine.svelte';
@@ -106,12 +111,16 @@
 			href: recordSectionLinks(pinned, section).csv,
 		})),
 	);
+	const scheduleChangesHref = $derived(
+		record ? localizeHref('/schedule-changes', locale, record.city) : null,
+	);
 	// The weekday and weekend rows, and the days of the trips table at its page size.
 	const dayTypesWaiting: RecordWaiting = { shape: 'facts', count: 2 };
 	const deliveryDaysWaiting: RecordWaiting = { shape: 'table', rows: 7 };
 	let trendTable = $state(false);
 	let hourTable = $state(false);
 	let delayTable = $state(false);
+	let thresholdSelection = $state<ThresholdSelection>(defaultThresholdSelection());
 
 	const number = (count: number | null | undefined) =>
 		count == null ? t('Unknown', 'Inconnu') : tally(count, locale);
@@ -441,12 +450,26 @@
 								{#if distribution.kind === 'answer'}
 									<div class="grid gap-3">
 										<RecordChart
-											input={{ kind: 'histogram', answer: distribution.answer }}
+											input={{
+												kind: 'histogram',
+												answer: distribution.answer,
+												boundaries: [
+													thresholdSelection.earlyMinutes,
+													thresholdSelection.lateMinutes,
+												],
+											}}
 											title={copy.delay}
 											{locale}
 											id="network-delay"
 											table={delayTable}
 										/>
+										{#if distribution.answer.state === 'measured' && distribution.answer.cells.length > 0}
+											<ThresholdExplorer
+												distribution={distribution.answer}
+												bind:selection={thresholdSelection}
+												{locale}
+											/>
+										{/if}
 									</div>
 								{:else if distribution.kind === 'busy'}<RecordPending
 										{locale}
@@ -540,6 +563,7 @@
 						title={copy.delivery}
 						{locale}
 						{stamp}
+						interactive
 						answer={record.delivery}
 						waiting="trip-facts"
 						more={deliveryDaysWaiting}
@@ -584,7 +608,17 @@
 										</div>
 									{/each}
 								</dl>
-								<p class="mb-4 text-small text-muted-foreground">{tripOutcomeNote(locale)}</p>
+								<p class="mb-2 text-small text-muted-foreground">{tripOutcomeNote(locale)}</p>
+								{#if scheduleChangesHref}
+									<a
+										class="mb-4 inline-flex min-h-11 items-center text-primary underline"
+										href={scheduleChangesHref}
+										>{t(
+											'Compare published timetables between two dates',
+											'Comparer les horaires publiés entre deux dates',
+										)}</a
+									>
+								{/if}
 							{:else}<StateMark
 									state={chartState(result.state === 'measured' ? 'unknown' : result.state)}
 									{locale}

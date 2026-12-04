@@ -30,6 +30,32 @@ import {
 import { choose, measuredShare, tally } from '../recordText.ts';
 import { recordState, type RecordState } from '../recordStates.ts';
 
+const CANONICAL_HISTOGRAM_BOUNDARIES = [-1, 5] as const;
+
+export function histogramTicks(
+	boundaries: readonly [number, number] = CANONICAL_HISTOGRAM_BOUNDARIES,
+): ChartTick[] {
+	const [early, late] = boundaries;
+	const values =
+		early === CANONICAL_HISTOGRAM_BOUNDARIES[0] && late === CANONICAL_HISTOGRAM_BOUNDARIES[1]
+			? [-1, 0, 5, 10]
+			: buildCustomHistogramTicks(early, late);
+	return values.map((value) => ({
+		value,
+		label: value > 0 ? `+${value}` : String(value),
+	}));
+}
+
+function buildCustomHistogramTicks(early: number, late: number): number[] {
+	const chosen = new Set<number>([early, late]);
+	if (!chosen.has(0) && Math.abs(early) >= 1 && Math.abs(late) >= 1) chosen.add(0);
+	for (const anchor of [-5, 5, 10, 15]) {
+		const tooClose = [...chosen].some((existing) => Math.abs(existing - anchor) < 2);
+		if (!tooClose) chosen.add(anchor);
+	}
+	return [...chosen].toSorted((a, b) => a - b);
+}
+
 export type ChartTable = {
 	columns: { label: string; value: string; detail?: string };
 	rows: { id: string; label: string; value: string; detail?: string }[];
@@ -117,6 +143,7 @@ export function histogramChart(
 	},
 	title: string,
 	locale: Locale,
+	boundaries: readonly [number, number] = CANONICAL_HISTOGRAM_BOUNDARIES,
 ) {
 	const bins = answer.state === 'measured' ? answer.cells : [];
 	const points = bins.map(({ key: { min_seconds, max_seconds }, value }) => ({
@@ -154,12 +181,9 @@ export function histogramChart(
 			xDomain,
 			yDomain,
 			points,
-			ticks: [-1, 0, 5, 10].map((value) => ({
-				value,
-				label: value > 0 ? `+${value}` : String(value),
-			})),
+			ticks: histogramTicks(boundaries),
 			yTicks: y.ticks(4).map((value) => ({ value, label: axisPercent(value, locale) })),
-			boundaries: [-1, 5] as const,
+			boundaries,
 			bands: [
 				{ status: 'early', label: band.early },
 				{ status: 'on_time', label: band.onTime },

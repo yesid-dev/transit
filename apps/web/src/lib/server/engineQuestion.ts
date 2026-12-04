@@ -64,6 +64,20 @@ export function cityQuestion(city: string, path: string): EngineQuestion {
 	return { path: `/${encodeURIComponent(city)}${path}`, parameters: {} };
 }
 
+export function scheduleDiffQuestion(
+	city: string,
+	before: string,
+	after: string,
+	cuts: { line?: string; direction?: '0' | '1'; format?: 'csv'; lang?: 'en' | 'fr' } = {},
+): EngineQuestion {
+	const parameters: Record<string, string> = { before, after };
+	if (cuts.line) parameters.line = cuts.line;
+	if (cuts.line && cuts.direction) parameters.direction = cuts.direction;
+	if (cuts.format) parameters.format = cuts.format;
+	if (cuts.lang) parameters.lang = cuts.lang;
+	return { ...cityQuestion(city, '/schedule-diff'), parameters };
+}
+
 export function periodQuestion(
 	{ city, from, to, day_type, time_band }: EnginePeriod,
 	path: string,
@@ -154,6 +168,20 @@ export function blocksQuestion(
 	else if (selector.vehicle) parameters.vehicle = selector.vehicle;
 	else if (selector.line) parameters.line = selector.line;
 	return { ...cityQuestion(city, '/blocks'), parameters };
+}
+
+export function fleetSupplyQuestion(
+	city: string,
+	date: string,
+	step: 15 | 60 = 60,
+): EngineQuestion {
+	return {
+		...cityQuestion(city, '/fleet-supply'),
+		parameters: {
+			date,
+			...(step === 15 ? { step: '15' } : {}),
+		},
+	};
 }
 
 export const methodQuestion: EngineQuestion = { path: '/how-we-measure', parameters: {} };

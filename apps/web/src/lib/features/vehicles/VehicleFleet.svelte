@@ -837,6 +837,14 @@
 					text: null,
 					links: [
 						{ href: href('/metrics'), label: about.method },
+						...(!untracked
+							? [
+									{
+										href: href('/fleet-supply'),
+										label: t('Fleet supply vs. schedule', 'Offre de véhicules et horaire prévu'),
+									},
+								]
+							: []),
 						{
 							href: href('/blocks'),
 							label: t('Blocks and vehicle shifts', 'Blocs et quarts de véhicules'),

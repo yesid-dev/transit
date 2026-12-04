@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	blocksQuestion,
 	dataHealthQuestion,
+	fleetSupplyQuestion,
 	isHeavyQuestion,
 	mapRecordQuestion,
 	measureQuestion,
@@ -69,6 +70,16 @@ describe('periodQuestion day_type and time_band cuts', () => {
 				'https://data.yesid.dev',
 			).href,
 		).toBe('https://data.yesid.dev/v2/stm/blocks?date=2026-11-26&vehicle=4401');
+	});
+
+	it('builds city-scoped /v2/{city}/fleet-supply URLs', () => {
+		expect(
+			questionUrl(fleetSupplyQuestion('stm', '2026-11-26'), 'https://data.yesid.dev').href,
+		).toBe('https://data.yesid.dev/v2/stm/fleet-supply?date=2026-11-26');
+		expect(
+			questionUrl(fleetSupplyQuestion('octranspo', '2026-11-26', 15), 'https://data.yesid.dev')
+				.href,
+		).toBe('https://data.yesid.dev/v2/octranspo/fleet-supply?date=2026-11-26&step=15');
 	});
 
 	it('omits time_band while keeping day_type on boundaries, feed scorecard measures, and vehicle measures', () => {

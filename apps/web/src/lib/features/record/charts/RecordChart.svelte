@@ -44,7 +44,11 @@
 				stop: (id: string) => Pick<StopLadderStop, 'name' | 'code' | 'href' | 'timingPoint'>;
 				observed?: boolean;
 		  }
-		| { kind: 'histogram'; answer: DelayDistribution }
+		| {
+				kind: 'histogram';
+				answer: DelayDistribution;
+				boundaries?: readonly [number, number];
+		  }
 		| { kind: 'trend'; answer: RecordSeries; network?: RecordSeries; stop?: boolean };
 
 	let {
@@ -84,7 +88,10 @@
 							...stopLadderChart(input.answer, title, locale, input.stop, input.observed),
 						}
 					: input.kind === 'histogram'
-						? { kind: input.kind, ...histogramChart(input.answer, title, locale) }
+						? {
+								kind: input.kind,
+								...histogramChart(input.answer, title, locale, input.boundaries),
+							}
 						: {
 								kind: input.kind,
 								...trendChart(input.answer, title, locale, input.network, input.stop, bucket),

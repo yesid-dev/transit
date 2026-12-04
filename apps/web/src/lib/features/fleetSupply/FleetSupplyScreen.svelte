@@ -1,0 +1,511 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { SegmentedChoice } from '@yesid/ui/brand';
+	import { Button } from '@yesid/ui/button';
+	import {
+		ChartAxis,
+		ChartDetails,
+		ChartFrame,
+		ChartLegend,
+		ChartLineSeries,
+	} from '@yesid/ui/chart';
+	import { Input } from '@yesid/ui/input';
+	import { DashboardGrid, Surface } from '@yesid/ui/layout';
+	import { FactList, FactRow } from '@yesid/ui/reporting';
+	import type { DataTableColumn } from '@yesid/ui/table';
+	import ChartPlotTargets from '#lib/components/dataviz/chart/ChartPlotTargets.svelte';
+	import type { Locale } from '#lib/i18n/index.ts';
+	import { localizeHref } from '#lib/i18n/routing.ts';
+	import type { PublicCity } from '#lib/schemas/providers.ts';
+	import type { EngineResult, FleetSupply } from '#lib/server/engine.ts';
+	import { recordStart } from '#lib/site/frameState.ts';
+	import { agencyName, frenchAgency } from '#lib/site/presenter.ts';
+	import { providerDisplayNames } from '#lib/site/providerDisplay.ts';
+	import RecordCard from '#lib/features/record/RecordCard.svelte';
+	import RecordChartToggle from '#lib/features/record/charts/RecordChartToggle.svelte';
+	import RecordDataTable from '#lib/features/record/RecordDataTable.svelte';
+	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
+	import RecordPending from '#lib/features/record/RecordPending.svelte';
+	import RecordScreen from '#lib/features/record/RecordScreen.svelte';
+	import ScreenTitle from '#lib/features/record/ScreenTitle.svelte';
+	import StateMark from '#lib/features/record/StateMark.svelte';
+	import { choose, recordConnection, tally } from '#lib/features/record/recordText.ts';
+	import {
+		fleetSupplyChart,
+		formatConcurrency,
+		formatCoveragePercent,
+		formatDayType,
+		formatFleetHours,
+		formatFleetSupplyReason,
+		formatSignedGap,
+		formatSlotClock,
+		formatSupplyRatio,
+		isIsoDate,
+		shiftIsoDate,
+	} from './fleetSupply.ts';
+
+	let {
+		city,
+		provider,
+		date,
+		step,
+		supply,
+		locale,
+	}: {
+		city: string;
+		provider: PublicCity | null | undefined;
+		date: string | null;
+		step: 15 | 60;
+		supply: Promise<EngineResult<FleetSupply>> | EngineResult<FleetSupply> | null;
+		locale: Locale;
+	} = $props();
+
+	const t = (en: string, fr: string) => choose(locale, en, fr);
+	const names = $derived(providerDisplayNames(provider, locale, city));
+	const agency = $derived(agencyName(names.short, provider));
+	const minDate = $derived(recordStart(provider) ?? undefined);
+	const maxDate = $derived(provider?.record_through ?? undefined);
+
+	let dateInput = $state(untrack(() => date) ?? '');
+	let selectedStep = $state<'60' | '15'>(untrack(() => (step === 15 ? '15' : '60')));
+	let showTable = $state(false);
+
+	$effect(() => {
+		dateInput = date ?? '';
+		selectedStep = step === 15 ? '15' : '60';
+	});
+
+	const stepOptions = $derived([
+		{ key: '60' as const, label: t('Hourly', 'Par heure') },
+		{ key: '15' as const, label: t('15-minute slots', 'Plages de 15 min') },
+	]);
+
+	function buildUrl(nextDate: string, nextStep: '60' | '15') {
+		const target = new URL(localizeHref('/fleet-supply', locale, city), page.url.origin);
+		target.searchParams.set('date', nextDate);
+		if (nextStep === '15') target.searchParams.set('step', '15');
+		return `${target.pathname}${target.search}`;
+	}
+
+	function applySelection(event?: SubmitEvent) {
+		event?.preventDefault();
+		if (!isIsoDate(dateInput)) return;
+		void goto(buildUrl(dateInput, selectedStep));
+	}
+
+	function stepDay(delta: number) {
+		const anchor = isIsoDate(dateInput) ? dateInput : (maxDate ?? '');
+		if (!isIsoDate(anchor)) return;
+		const shifted = shiftIsoDate(anchor, delta);
+		if (minDate && shifted < minDate) return;
+		if (maxDate && shifted > maxDate) return;
+		dateInput = shifted;
+		applySelection();
+	}
+
+	const canStepBack = $derived(
+		isIsoDate(dateInput) && (!minDate || shiftIsoDate(dateInput, -1) >= minDate),
+	);
+	const canStepForward = $derived(
+		isIsoDate(dateInput) && (!maxDate || shiftIsoDate(dateInput, 1) <= maxDate),
+	);
+
+	const csvHref = $derived.by(() => {
+		if (!date) return null;
+		const target = new URL(localizeHref('/fleet-supply/record.csv', locale, city), page.url.origin);
+		target.searchParams.set('provider', city);
+		target.searchParams.set('date', date);
+		if (step === 15) target.searchParams.set('step', '15');
+		return `${target.pathname}${target.search}`;
+	});
+
+	type SlotRow = {
+		id: string;
+		label: string;
+		scheduled: string;
+		active: string;
+		outOfService: string;
+		gap: string;
+		ratio: string;
+		cancelled: string;
+		missing: string;
+		coverage: string;
+	};
+
+	const slotColumns = $derived<DataTableColumn<SlotRow>[]>([
+		{ key: 'scheduled', header: t('Scheduled', 'Prévus'), numeric: true, cell: slotScheduled },
+		{ key: 'active', header: t('In service', 'En service'), numeric: true, cell: slotActive },
+		{ key: 'gap', header: t('Gap', 'Écart'), numeric: true, cell: slotGap },
+		{ key: 'ratio', header: t('Ratio', 'Ratio'), numeric: true, cell: slotRatio },
+		{
+			key: 'outOfService',
+			header: t('Out of service', 'Hors service'),
+			numeric: true,
+			cell: slotOut,
+		},
+		{ key: 'cancelled', header: t('Cancelled', 'Annulés'), numeric: true, cell: slotCancelled },
+		{ key: 'missing', header: t('Missing', 'Manquants'), numeric: true, cell: slotMissing },
+		{ key: 'coverage', header: t('Capture', 'Capture'), numeric: true, cell: slotCoverage },
+	]);
+</script>
+
+{#snippet slotScheduled(row: SlotRow)}{row.scheduled}{/snippet}
+{#snippet slotActive(row: SlotRow)}{row.active}{/snippet}
+{#snippet slotGap(row: SlotRow)}{row.gap}{/snippet}
+{#snippet slotRatio(row: SlotRow)}{row.ratio}{/snippet}
+{#snippet slotOut(row: SlotRow)}{row.outOfService}{/snippet}
+{#snippet slotCancelled(row: SlotRow)}{row.cancelled}{/snippet}
+{#snippet slotMissing(row: SlotRow)}{row.missing}{/snippet}
+{#snippet slotCoverage(row: SlotRow)}{row.coverage}{/snippet}
+
+<Surface>
+	<RecordScreen>
+		<ScreenTitle
+			title={t('Fleet supply vs. schedule', 'Offre de véhicules et horaire prévu')}
+			subtitle={t(
+				`Compare active ${agency.name} vehicles reporting on trips against scheduled live-tracked trips across one service day.`,
+				`Comparez les véhicules actifs ${frenchAgency(agency).of} signalés en trajet avec les trajets prévus suivis sur une journée de service.`,
+			)}
+			back={{
+				href: localizeHref('/vehicles', locale, city),
+				label: t('Vehicles', 'Véhicules'),
+				compactLabel: t('Vehicles', 'Véhicules'),
+			}}
+		/>
+
+		<RecordGroup>
+			<RecordCard
+				interactive
+				title={t(
+					'Choose a service date and resolution',
+					'Choisir une date de service et une granularité',
+				)}
+			>
+				<form class="grid gap-4" onsubmit={applySelection}>
+					<input type="hidden" name="provider" value={city} />
+					{#if selectedStep === '15'}
+						<input type="hidden" name="step" value="15" />
+					{/if}
+					<div class="grid gap-3 sm:grid-cols-2">
+						<label class="grid gap-1.5 text-small text-muted-foreground">
+							<span>{t('Service date', 'Date de service')}</span>
+							<Input
+								type="date"
+								name="date"
+								bind:value={dateInput}
+								min={minDate}
+								max={maxDate}
+								required
+							/>
+						</label>
+						<div class="grid gap-1.5 text-small text-muted-foreground">
+							<span>{t('Time bucket', 'Granularité')}</span>
+							<SegmentedChoice
+								options={stepOptions}
+								value={selectedStep}
+								label={t('Time bucket', 'Granularité')}
+								variant="fit-row"
+								onSelect={(next) => {
+									selectedStep = next;
+									if (isIsoDate(dateInput)) void goto(buildUrl(dateInput, next));
+								}}
+							/>
+						</div>
+					</div>
+
+					<div class="flex flex-wrap items-center gap-2">
+						<Button type="submit" class="min-h-11">
+							{t('Show fleet supply', 'Afficher l’offre')}
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							class="min-h-11"
+							disabled={!canStepBack}
+							onclick={() => stepDay(-1)}
+						>
+							{t('Previous day', 'Jour précédent')}
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							class="min-h-11"
+							disabled={!canStepForward}
+							onclick={() => stepDay(1)}
+						>
+							{t('Next day', 'Jour suivant')}
+						</Button>
+						{#if csvHref}
+							<a
+								class="inline-flex min-h-11 items-center px-2 text-primary underline"
+								href={csvHref}
+							>
+								{t('Download CSV', 'Télécharger le CSV')}
+							</a>
+						{/if}
+					</div>
+				</form>
+			</RecordCard>
+		</RecordGroup>
+
+		{#if !date || !supply}
+			<RecordGroup>
+				<RecordCard title={t('Fleet supply', 'Offre de véhicules')}>
+					<p class="text-muted-foreground">
+						<StateMark state="not_measured" {locale} />
+						{t(
+							'No published service dates are available yet for this network.',
+							'Aucune date de service publiée n’est encore disponible pour ce réseau.',
+						)}
+					</p>
+				</RecordCard>
+			</RecordGroup>
+		{:else}
+			{#await supply}
+				<RecordGroup>
+					<RecordCard title={t('Fleet supply', 'Offre de véhicules')}>
+						<RecordPending {locale} shape={{ shape: 'table', rows: 6 }} />
+					</RecordCard>
+				</RecordGroup>
+			{:then result}
+				{#if result.kind === 'busy'}
+					<RecordGroup>
+						<RecordCard title={t('Fleet supply', 'Offre de véhicules')}>
+							<RecordPending {locale} busy shape={{ shape: 'table', rows: 6 }} />
+						</RecordCard>
+					</RecordGroup>
+				{:else if result.kind !== 'answer'}
+					<RecordGroup>
+						<RecordCard title={t('Fleet supply', 'Offre de véhicules')}>
+							<p>{recordConnection[result.kind][locale]}</p>
+						</RecordCard>
+					</RecordGroup>
+				{:else if result.answer.state !== 'measured' || !result.answer.summary}
+					<RecordGroup>
+						<RecordCard title={t('Fleet supply unavailable', 'Offre de véhicules indisponible')}>
+							<p>
+								<StateMark
+									state={result.answer.state === 'not_tracked' ? 'not_tracked' : 'not_measured'}
+									{locale}
+								/>
+								{formatFleetSupplyReason(result.answer.reason, locale)}
+							</p>
+						</RecordCard>
+					</RecordGroup>
+				{:else if result.answer.state === 'measured' && result.answer.summary}
+					{@const answer = result.answer}
+					{@const summary = result.answer.summary}
+					{@const chart = fleetSupplyChart(answer, locale)}
+					{@const chartTitle = t(
+						'Active vehicles in service vs. scheduled trips',
+						'Véhicules actifs en service vs trajets prévus',
+					)}
+					{@const slotRows = answer.slots.map((slot) => ({
+						id: slot.slot,
+						label: formatSlotClock(slot.slot, locale),
+						scheduled: formatConcurrency(slot.scheduled_trips_active, locale),
+						active: formatConcurrency(
+							slot.state === 'measured' ? slot.vehicles_in_service : null,
+							locale,
+						),
+						outOfService: formatConcurrency(
+							slot.state === 'measured' ? slot.vehicles_out_of_service : null,
+							locale,
+						),
+						gap: formatSignedGap(slot.supply_gap, locale),
+						ratio: formatSupplyRatio(slot.supply_ratio, locale),
+						cancelled: formatConcurrency(slot.trips_cancelled_active, locale),
+						missing: formatConcurrency(slot.trips_missing_active, locale),
+						coverage: formatCoveragePercent(slot.capture_coverage, locale),
+					}))}
+
+					<RecordGroup>
+						<DashboardGrid gutter={false} minTile="22rem">
+							<RecordCard title={t('Daily fleet summary', 'Résumé de la flotte')}>
+								<div class="grid gap-4">
+									<p class="text-small text-muted-foreground">
+										{answer.service_date} ({formatDayType(answer.day_type, locale)}) · {t(
+											`Mean capture coverage ${formatCoveragePercent(summary.capture_coverage_share, locale)}. ${summary.measured_slots} of ${summary.total_slots} slots measured.`,
+											`Couverture de capture moyenne de ${formatCoveragePercent(summary.capture_coverage_share, locale)}. ${summary.measured_slots} plages sur ${summary.total_slots} mesurées.`,
+										)}
+									</p>
+									<FactList>
+										<FactRow
+											label={t('Peak active vehicles', 'Pointe de véhicules actifs')}
+											emphasis
+											detail={summary.peak_vehicles_slot
+												? t(
+														`Mean concurrent vehicles at ${formatSlotClock(summary.peak_vehicles_slot, locale)}`,
+														`Moyenne simultanée à ${formatSlotClock(summary.peak_vehicles_slot, locale)}`,
+													)
+												: undefined}
+										>
+											{formatConcurrency(summary.peak_vehicles_in_service, locale)}
+										</FactRow>
+										<FactRow
+											label={t('Peak scheduled trips', 'Pointe de trajets prévus')}
+											detail={summary.peak_scheduled_slot
+												? t(
+														`Mean concurrent live-tracked trips at ${formatSlotClock(summary.peak_scheduled_slot, locale)}`,
+														`Moyenne simultanée (lignes suivies) à ${formatSlotClock(summary.peak_scheduled_slot, locale)}`,
+													)
+												: undefined}
+										>
+											{formatConcurrency(summary.peak_scheduled_trips, locale)}
+										</FactRow>
+										<FactRow
+											label={t('Largest supply deficit', 'Plus grand déficit d’offre')}
+											detail={summary.worst_deficit_slot
+												? t(
+														`At ${formatSlotClock(summary.worst_deficit_slot, locale)}`,
+														`À ${formatSlotClock(summary.worst_deficit_slot, locale)}`,
+													)
+												: t(
+														'No measured slot fell below scheduled concurrency',
+														'Aucune plage mesurée sous l’horaire prévu',
+													)}
+										>
+											{summary.worst_deficit === null
+												? t('None', 'Aucun')
+												: formatSignedGap(summary.worst_deficit, locale)}
+										</FactRow>
+										<FactRow
+											label={t('Distinct vehicles in service', 'Véhicules distincts en service')}
+											detail={t(
+												`${tally(summary.distinct_vehicles_out_of_service, locale)} only seen out of service`,
+												`${tally(summary.distinct_vehicles_out_of_service, locale)} vus seulement hors service`,
+											)}
+										>
+											{tally(summary.distinct_vehicles_in_service, locale)}
+										</FactRow>
+										<FactRow
+											label={t(
+												'Vehicle-hours vs. scheduled hours',
+												'Heures-véhicules vs heures prévues',
+											)}
+											detail={t(
+												`Scheduled live-tracked: ${formatFleetHours(summary.scheduled_hours, locale)}`,
+												`Prévues (suivies)\u00a0: ${formatFleetHours(summary.scheduled_hours, locale)}`,
+											)}
+										>
+											{formatFleetHours(summary.observed_vehicle_hours, locale)}
+										</FactRow>
+									</FactList>
+								</div>
+							</RecordCard>
+
+							<RecordCard title={t('Scheduled trip outcomes', 'Issue des trajets prévus')}>
+								<div class="grid gap-3">
+									<FactList>
+										<FactRow
+											label={t('Scheduled (live-tracked)', 'Prévus (lignes suivies)')}
+											emphasis
+										>
+											{tally(summary.scheduled_live_trips, locale)}
+										</FactRow>
+										<FactRow label={t('Ran', 'Effectués')}>
+											{tally(summary.trips_ran, locale)}
+										</FactRow>
+										<FactRow label={t('Cancelled', 'Annulés')}>
+											{tally(summary.trips_cancelled, locale)}
+										</FactRow>
+										<FactRow label={t('Missing', 'Manquants')}>
+											{tally(summary.trips_missing, locale)}
+										</FactRow>
+										<FactRow label={t('Unconfirmed', 'Non confirmés')}>
+											{tally(summary.trips_unconfirmed, locale)}
+										</FactRow>
+										<FactRow label={t('Not measured', 'Non mesurés')}>
+											{tally(summary.trips_not_measured, locale)}
+										</FactRow>
+										<FactRow
+											label={t(
+												'Excluded: lines without live data',
+												'Exclus\u00a0: lignes sans données en direct',
+											)}
+										>
+											{tally(summary.scheduled_no_live_data_trips, locale)}
+										</FactRow>
+									</FactList>
+									<p class="text-small text-muted-foreground">
+										{t(
+											'Each slot compares time-weighted mean concurrent vehicles on scheduled trips against time-weighted mean scheduled live-tracked trips. Lines without live feeds and unscheduled extra trips are excluded.',
+											'Chaque plage compare la moyenne pondérée de véhicules simultanés en trajet prévu avec celle des trajets prévus sur lignes suivies. Les lignes sans suivi en direct et les trajets ajoutés hors horaire sont exclus.',
+										)}
+									</p>
+								</div>
+							</RecordCard>
+						</DashboardGrid>
+					</RecordGroup>
+
+					<RecordGroup>
+						<RecordCard title={chartTitle}>
+							{#snippet toggle()}
+								<RecordChartToggle bind:table={showTable} controls="fleet-supply-chart" {locale} />
+							{/snippet}
+							<div id="fleet-supply-chart" class="grid gap-4">
+								{#if summary.unmeasured_slots > 0}
+									<p class="text-small text-muted-foreground">
+										<StateMark state="not_measured" {locale} />
+										{t(
+											`${summary.unmeasured_slots} of ${summary.total_slots} time slots fell below ${formatCoveragePercent(answer.evidence.min_slot_coverage_share, locale)} vehicle-position capture coverage and are left unmeasured instead of counted as zero.`,
+											`${summary.unmeasured_slots} plages sur ${summary.total_slots} avaient une couverture de capture inférieure à ${formatCoveragePercent(answer.evidence.min_slot_coverage_share, locale)} et restent non mesurées au lieu d’être comptées comme zéro.`,
+										)}
+									</p>
+								{/if}
+
+								{#if showTable}
+									<RecordDataTable
+										{locale}
+										title={chartTitle}
+										rowHeader={t('Time slot', 'Plage horaire')}
+										columns={slotColumns}
+										rows={slotRows}
+										value="active"
+										pageSize={step === 15 ? 24 : undefined}
+										scrollMinWidth="38rem"
+										phone={{ line: (row) => `${row.active} / ${row.scheduled} · ${row.gap}` }}
+									/>
+								{:else}
+									<ChartDetails label={chartTitle} readings={chart.details}>
+										<ChartFrame
+											class="sm:min-h-80"
+											label={chartTitle}
+											xDomain={chart.xDomain}
+											yDomain={chart.yDomain}
+										>
+											{#snippet children(plot)}
+												<ChartAxis {plot} axis="x" ticks={chart.xTicks} />
+												<ChartAxis {plot} axis="y" ticks={chart.yTicks} />
+												<ChartLineSeries {plot} points={chart.scheduledPoints} reference />
+												<ChartLineSeries {plot} points={chart.activePoints} />
+												<ChartPlotTargets {plot} positions={chart.positions} />
+											{/snippet}
+											{#snippet legend()}
+												<ChartLegend
+													label={chartTitle}
+													items={[
+														{
+															kind: 'line',
+															label: t('Active vehicles in service', 'Véhicules actifs en service'),
+														},
+														{
+															kind: 'reference',
+															label: t('Scheduled trips (live-tracked)', 'Trajets prévus (suivis)'),
+														},
+													]}
+												/>
+											{/snippet}
+										</ChartFrame>
+									</ChartDetails>
+								{/if}
+							</div>
+						</RecordCard>
+					</RecordGroup>
+				{/if}
+			{/await}
+		{/if}
+	</RecordScreen>
+</Surface>
