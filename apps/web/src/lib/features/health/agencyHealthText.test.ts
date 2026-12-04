@@ -14,6 +14,7 @@ import {
 	frenchAgency,
 } from '#lib/site/presenter.ts';
 import {
+	collectionGapRows,
 	collectionGaps,
 	feedCheckRows,
 	predictionReadings,
@@ -575,6 +576,16 @@ describe('gaps in collection', () => {
 		checks.evidence.days_not_measured = ['2026-11-24'];
 		checks.evidence.days_not_measured_reasons = { '2026-11-24': 'no_raw_captures' };
 		expect(collectionGaps(checks, locale)).toBe(sentence);
+		expect(collectionGapRows(checks, locale)).toEqual([
+			{
+				id: '2026-11-24',
+				label: locale === 'fr' ? '24 nov.' : '24 Nov',
+				reason:
+					locale === 'fr'
+						? 'Transit n’a collecté aucune donnée source'
+						: 'Transit collected no source data',
+			},
+		]);
 	});
 	it('only makes a claim about gaps when the checks report an affected day', () => {
 		const checks = scorecard('poll_success', {}, {}, {});

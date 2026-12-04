@@ -169,6 +169,35 @@
 			.filter(Boolean)
 			.join(' ');
 	}
+	function groupDateRanges(
+		days: readonly string[],
+		reasonFor?: (day: string) => string | undefined,
+	) {
+		const ranges: { from: string; to: string; reason: string | undefined }[] = [];
+		for (const day of [...new Set(days)].sort()) {
+			const reason = reasonFor?.(day);
+			const previous = ranges.at(-1);
+			if (
+				previous &&
+				previous.reason === reason &&
+				Date.parse(day) - Date.parse(previous.to) === 86_400_000
+			) {
+				previous.to = day;
+			} else {
+				ranges.push({ from: day, to: day, reason });
+			}
+		}
+		return ranges;
+	}
+
+	const formatAlertDays = (
+		days: readonly string[] | undefined,
+		reasons?: Readonly<Record<string, string>>,
+	) =>
+		groupDateRanges(days ?? [], reasons ? (day) => reasons[day] : undefined).map((range) => {
+			const span = dateRange({ from: range.from, to: range.to }, locale);
+			return reasons ? `${span} · ${healthReason(range.reason, locale)}` : span;
+		});
 </script>
 
 {#snippet actions(
@@ -436,13 +465,11 @@
 
 {#snippet recordAbout(reading?: RecordMeasure)}
 	{@const evidence = reading?.evidence}
-	{@const missing = (evidence?.days_not_measured ?? []).map(
-		(day) =>
-			`${dateRange({ from: day, to: day }, locale)} · ${healthReason(evidence?.days_not_measured_reasons?.[day], locale)}`,
+	{@const missing = formatAlertDays(
+		evidence?.days_not_measured,
+		evidence?.days_not_measured_reasons,
 	)}
-	{@const untracked = (evidence?.days_not_tracked ?? []).map((day) =>
-		dateRange({ from: day, to: day }, locale),
-	)}
+	{@const untracked = formatAlertDays(evidence?.days_not_tracked)}
 	<div>
 		<span id="day"></span><span id="hour"></span><span id="stop"></span><span id="cause"></span>
 		<AboutFigures

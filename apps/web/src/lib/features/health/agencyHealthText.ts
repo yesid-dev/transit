@@ -395,9 +395,14 @@ export function tripCoverageFacts(answer: ScorecardAnswer, locale: Locale) {
 		(day) => !included.has(day),
 	);
 	const skippedDays = skipped.map((day) => compactServiceDay(day, locale)).join(', ');
+	const gapDays = skipped.map((day) => ({
+		id: day,
+		label: compactServiceDay(day, locale),
+	}));
 	return {
 		facts,
 		sample: base != null ? `${countedUnit(base, 'trip-scheduled', locale)}, ${days}` : null,
+		gapDays,
 		gapNote: skipped.length
 			? t(
 					`This figure leaves out days with gaps in live data (${skippedDays}).`,
@@ -603,6 +608,23 @@ export function feedCheckRows(
 			return { id: label, label, answered, detail: detail || undefined };
 		},
 	);
+}
+
+/** The days Transit could not check the feeds, each with its reason, as structured rows. */
+export function collectionGapRows(answer: ScorecardAnswer, locale: Locale) {
+	const { days_not_measured, days_not_measured_reasons, capture_gap_days } = answer.evidence;
+	const interrupted = new Set(capture_gap_days.poll_success ?? []);
+	const affected = [...new Set([...days_not_measured, ...interrupted])].sort();
+	return affected.map((day) => {
+		const reason = interrupted.has(day)
+			? choose(locale, 'Collection interrupted', 'Collecte interrompue')
+			: healthReason(days_not_measured_reasons[day], locale);
+		return {
+			id: day,
+			label: compactServiceDay(day, locale),
+			reason: reason.charAt(0).toUpperCase() + reason.slice(1),
+		};
+	});
 }
 
 /** The days Transit could not check the feeds, each with its reason, in one sentence. */

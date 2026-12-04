@@ -32,10 +32,14 @@
 				</p>
 			{/if}
 			{#if notice.stops.length > 1}
-				<p class="text-small text-muted-foreground">
-					{locale === 'fr' ? 'Arrêts\u00a0:' : 'Stops:'}
-					{notice.stops.map(stopName).join(' · ')}
-				</p>
+				<div class="grid gap-1 text-small text-muted-foreground">
+					<p>{locale === 'fr' ? 'Arrêts\u00a0:' : 'Stops:'}</p>
+					<ul class="list-disc space-y-0.5 pl-5">
+						{#each notice.stops as stop (stop)}
+							<li>{stopName(stop)}</li>
+						{/each}
+					</ul>
+				</div>
 			{/if}
 			{#if body}<p class="wrap-break-word whitespace-pre-line" lang={body.lang}>{body.text}</p>{/if}
 		</li>
