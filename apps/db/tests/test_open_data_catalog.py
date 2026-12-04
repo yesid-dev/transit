@@ -94,38 +94,30 @@ def _write_clean_day_fixture(
     (day_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
-class _RangeHandler(http.server.SimpleHTTPRequestHandler):
+class _RangeHandler(http.server.BaseHTTPRequestHandler):
+    files_by_url: dict[str, bytes] = {}
+
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002
         return
 
-    def _resolved_file(self) -> Path | None:
-        rel = self.path.split("?", 1)[0].lstrip("/")
-        if rel == "v2/open-data/catalog.ducklake":
-            rel = f"{OPEN_DATA_PREFIX}/transit.ducklake"
-        elif rel.startswith("v2/open-data/files/"):
-            rel = rel.removeprefix("v2/open-data/files/")
-        candidate = (Path(self.directory) / rel).resolve()
-        root = Path(self.directory).resolve()
-        if not candidate.is_relative_to(root) or not candidate.is_file():
-            return None
-        return candidate
+    def _payload(self) -> bytes | None:
+        return self.files_by_url.get(self.path.split("?", 1)[0])
 
     def do_HEAD(self) -> None:
-        target = self._resolved_file()
-        if target is None:
+        data = self._payload()
+        if data is None:
             self.send_error(404)
             return
         self.send_response(200)
-        self.send_header("Content-Length", str(target.stat().st_size))
+        self.send_header("Content-Length", str(len(data)))
         self.send_header("Accept-Ranges", "bytes")
         self.end_headers()
 
     def do_GET(self) -> None:
-        target = self._resolved_file()
-        if target is None:
+        data = self._payload()
+        if data is None:
             self.send_error(404)
             return
-        data = target.read_bytes()
         rng = self.headers.get("Range")
         if rng and rng.startswith("bytes="):
             start_s, end_s = rng[6:].split("-", 1)
@@ -156,10 +148,12 @@ def test_frozen_ducklake_publishes_public_providers_and_attaches_over_http(
     # Non-public provider directory must never appear in Frozen DuckLake or catalog.json.
     _write_clean_day_fixture(tmp_path, "private_city", day, alerts_tracked=True)
 
-    server = http.server.ThreadingHTTPServer(
-        ("127.0.0.1", 0),
-        lambda *args, **kwargs: _RangeHandler(*args, directory=str(tmp_path), **kwargs),
-    )
+    served: dict[str, bytes] = {}
+
+    class _BoundHandler(_RangeHandler):
+        files_by_url = served
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _BoundHandler)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -184,6 +178,17 @@ def test_frozen_ducklake_publishes_public_providers_and_attaches_over_http(
         assert sto_meta["licence"]["source_date_required"] is True
         assert "2026-11-25" in sto_meta["licence"]["attribution"]["en"]
         assert "2026-11-25" in sto_meta["licence"]["attribution"]["fr"]
+
+        served["/v2/open-data/catalog.ducklake"] = (
+            tmp_path / OPEN_DATA_PREFIX / "transit.ducklake"
+        ).read_bytes()
+        for provider_meta in catalog["providers"]:
+            for day_meta in provider_meta["days"]:
+                for file_meta in day_meta["files"].values():
+                    rel_path = str(file_meta["path"])
+                    served[f"/v2/open-data/files/{rel_path}"] = (
+                        tmp_path / rel_path
+                    ).read_bytes()
 
         # Verify a brand-new DuckDB client can attach the Frozen DuckLake purely over HTTP.
         client = duckdb.connect()
