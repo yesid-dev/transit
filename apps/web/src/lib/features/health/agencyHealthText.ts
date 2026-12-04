@@ -624,6 +624,20 @@ export function collectionGaps(answer: ScorecardAnswer, locale: Locale) {
 	);
 }
 
+export function tripsLeftOutRows(answer: RecordSeries, locale: Locale) {
+	return answer.cells.flatMap(({ key: { day }, evidence }) => {
+		const count = evidence.excluded?.capture_gap;
+		if (typeof day !== 'string' || count == null || count <= 0) return [];
+		return [
+			{
+				id: day,
+				label: compactServiceDay(day, locale),
+				trips: countedUnit(count, 'trip', locale),
+			},
+		];
+	});
+}
+
 export function tripsLeftOutByDay(answer: RecordSeries, locale: Locale) {
 	return answer.cells.flatMap(({ key: { day }, evidence }) => {
 		const count = evidence.excluded?.capture_gap;

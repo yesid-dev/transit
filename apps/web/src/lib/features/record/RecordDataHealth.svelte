@@ -53,7 +53,7 @@
 		scorecardState,
 		stopEventCoverage,
 		tripCoverageFacts,
-		tripsLeftOutByDay,
+		tripsLeftOutRows,
 		vehicleReportRows,
 		type HealthRow,
 	} from '../health/agencyHealthText.ts';
@@ -497,8 +497,24 @@
 	{#if record}
 		{#await record.deliveryDays then result}
 			{#if result.kind === 'answer'}
-				{@const notes = tripsLeftOutByDay(result.answer, locale)}
-				{#if notes.length}<p class="mt-3">{notes.join(' ')}</p>{/if}
+				{@const leftOut = tripsLeftOutRows(result.answer, locale)}
+				{#if leftOut.length}
+					<div class="mt-3">
+						<p class="mb-2 text-small text-muted-foreground">
+							{t(
+								'Trips left out because live data was interrupted:',
+								'Trajets écartés à cause d’une interruption des données en direct\u00a0:',
+							)}
+						</p>
+						<FactList>
+							{#each leftOut as row (row.id)}
+								<FactRow label={row.label}>
+									<span class="font-semibold tabular-nums">{row.trips}</span>
+								</FactRow>
+							{/each}
+						</FactList>
+					</div>
+				{/if}
 			{/if}
 		{/await}
 	{/if}

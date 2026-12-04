@@ -23,6 +23,7 @@ import {
 	stopEventCoverage,
 	tripCoverageFacts,
 	tripsLeftOutByDay,
+	tripsLeftOutRows,
 	vehicleReportRows,
 } from './agencyHealthText.ts';
 import { noticeTotal } from '../alerts/alertCards.ts';
@@ -644,6 +645,15 @@ it.each([
 		const tripNotes = tripsLeftOutByDay(delivery, locale);
 		expect(tripNotes).toHaveLength(4);
 		expect(spaces(tripNotes[1])).toBe(trips);
+		const leftOutRows = tripsLeftOutRows(delivery, locale);
+		expect(leftOutRows).toHaveLength(4);
+		expect(leftOutRows[1]).toMatchObject({
+			id: '2026-11-20',
+			label: locale === 'fr' ? '20 nov.' : '20 Nov',
+		});
+		expect(spaces(leftOutRows[1].trips)).toBe(
+			locale === 'fr' ? '1\u00a0061 trajets' : '1,061 trips',
+		);
 		const rows = feedCheckRows(polls, locale, age);
 		expect(spaces(rows.slice(0, 2).map(({ detail }) => detail))).toEqual(stale);
 		expect(rows[2].detail).toBeUndefined();

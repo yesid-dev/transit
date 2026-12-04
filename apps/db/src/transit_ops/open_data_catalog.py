@@ -480,20 +480,23 @@ def _configure_s3_for_duckdb(
         conn.execute("INSTALL httpfs")
         conn.execute("LOAD httpfs")
     endpoint = (
-        environ.get("CLEAN_READ_S3_ENDPOINT")
+        environ.get("CLEAN_SOURCE_S3_ENDPOINT")
+        or environ.get("CLEAN_READ_S3_ENDPOINT")
         or environ.get("TRANSIT_R2_ENDPOINT")
         or environ.get("S3_ENDPOINT_URL")
         or environ.get("R2_ENDPOINT")
         or ""
     ).strip()
     key_id = (
-        environ.get("CLEAN_READ_S3_ACCESS_KEY_ID")
+        environ.get("CLEAN_SOURCE_S3_ACCESS_KEY_ID")
+        or environ.get("CLEAN_READ_S3_ACCESS_KEY_ID")
         or environ.get("TRANSIT_R2_READ_ACCESS_KEY_ID")
         or environ.get("AWS_ACCESS_KEY_ID")
         or ""
     ).strip()
     secret = (
-        environ.get("CLEAN_READ_S3_SECRET_ACCESS_KEY")
+        environ.get("CLEAN_SOURCE_S3_SECRET_ACCESS_KEY")
+        or environ.get("CLEAN_READ_S3_SECRET_ACCESS_KEY")
         or environ.get("TRANSIT_R2_READ_SECRET_ACCESS_KEY")
         or environ.get("AWS_SECRET_ACCESS_KEY")
         or ""
@@ -750,11 +753,11 @@ def publish_open_data_catalog(
     project_root: Path | None = None,
 ) -> dict[str, Any]:
     """Discover public clean days, build Frozen DuckLake + catalog.json, and publish."""
-    clean_storage, clean_prefix = storage_for_location(clean_location, "read")
+    clean_storage, clean_prefix = storage_for_location(clean_location, "SOURCE")
     dest_storage, dest_prefix = (
-        storage_for_location(dest_location, "write")
+        storage_for_location(dest_location, "DEST")
         if dest_location is not None
-        else storage_for_location(clean_location, "write")
+        else storage_for_location(clean_location, "DEST")
     )
 
     if local_mirror is not None:
