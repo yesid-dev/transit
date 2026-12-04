@@ -273,3 +273,27 @@ _Avoid_: healthy feed, live guarantee
 **Demo sample**:
 A valid KPI response that cannot supply the live summary, including an expected cold response. It does not establish a service failure; the consumer decides when to display demo values after holding a previous reading.
 _Avoid_: outage, invalid response
+
+**Not published** (FR _non publié_):
+A field or signal the agency's published feed omits altogether, such as GTFS `block_id` on a provider that does not publish blocks. Distinguished from Not measured (an incomplete Transit capture) and Not tracked (an older clean edition that predates the field).
+_Avoid_: missing data, zero
+
+**Threshold explorer** (FR _explorateur de seuils_):
+An interactive check on the Record page that re-bins a line or network's published `delay_distribution` under alternate early/late limits and optionally counts announced cancelled stops as late, while keeping Transit's canonical `-1 to +5 min` headline separate.
+_Avoid_: custom OTP, alternate standard
+
+**Schedule change diff** (FR _comparaison d'horaires_):
+A comparison of two dated published GTFS schedules from `scheduled_stop_times` and `schedule_sha256`, showing added, removed and changed trips plus departure headway shifts isolated by `(direction_id, first_stop_id)`.
+_Avoid_: timetable delta, service cut estimate
+
+**Fleet supply** (FR _flotte en service_):
+A time-slot comparison between time-weighted mean concurrent vehicles in service on scheduled trips and time-weighted mean scheduled live-tracked trips (15-minute or 60-minute slots), gated at 80% or higher `vehicle_positions` capture coverage. Excludes out-of-service vehicles and added unscheduled trips.
+_Avoid_: fleet utilization, bus shortage guess
+
+**Block** (FR _bloc de service_):
+The GTFS `block_id` sequence of consecutive scheduled trips assigned to one piece of rolling stock on a service day, stored in `v13` `trip_days.parquet`. Explored alongside linked vehicles via bounded `block_id` / `vehicle_id` traversal so mid-block swaps stay visible.
+_Avoid_: run, vehicle assignment (one vehicle can cover parts of several blocks, and one block can be split across vehicles)
+
+**Vehicle shift** (FR _quart de véhicule_):
+The sequence of scheduled trips observed for one `vehicle_id` on a service day, including layovers and mid-block swaps, available even on `v12` days or providers that do not publish `block_id`.
+_Avoid_: block, driver shift

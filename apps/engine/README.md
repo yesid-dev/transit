@@ -1,7 +1,7 @@
 # Transit engine
 
 `apps/engine` answers historical Record questions with DuckDB over clean Parquet
-tables (`v12` daily editions, `corridors/v1`, `search/v1`, `maps/v1`, and
+tables (`v12`/`v13` daily editions, `corridors/v1`, `search/v1`, `maps/v1`, and
 `stretch/v13`) for Montreal (`stm`), Ottawa (`octranspo`), and Gatineau (`sto`).
 Production serves from a Linux VM mirror behind `transit-engine-origin.yesid.dev`
 with a Cloudflare Container fallback reading `s3://transit-clean` via DuckDB
@@ -18,6 +18,9 @@ in Notion (see the repository root `AGENTS.md`). Dependency pins live in
 | --- | --- |
 | `GET /measure` | Single measure, family, or grouped series (`format=csv` optional) |
 | `GET /ranking` | Worst-first line, stop, departure, segment, or vehicle ranking (`format=csv` optional) |
+| `GET /schedule-diff` | Compare two dated published GTFS timetables for a city or line (`format=csv` optional) |
+| `GET /fleet-supply` | Time-weighted concurrent vehicles in service vs. scheduled live-tracked trips (`format=csv` optional) |
+| `GET /blocks` | GTFS `block_id` and `vehicle_id` shift explorer with mid-block swap traversal (`format=csv` optional) |
 | `GET /data-health` | Per-day manifest and file integrity report over up to 400 days |
 | `GET /how-we-measure` | Bilingual measure method catalog |
 | `GET /cities` | Configured providers, record receipts, and stretch receipts |

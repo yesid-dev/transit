@@ -17,7 +17,7 @@ Live at [transit.yesid.dev](https://transit.yesid.dev).
 
 | Path | What it does | Built with |
 | --- | --- | --- |
-| `apps/db` | Captures raw GTFS and GTFS-Realtime feeds to `transit-raw` (R2), builds daily clean Parquet editions (`v12`), street corridors (`corridors/v1`), search/map indexes, and stretch-timing tables (`stretch/v13`), and publishes live fleet and alert snapshots (`live/v2`) to `transit-clean` (R2) with no PostgreSQL database | Python, DuckDB, uv |
+| `apps/db` | Captures raw GTFS and GTFS-Realtime feeds to `transit-raw` (R2), builds daily clean Parquet editions (`v13`, adding GTFS `block_id` on top of `v12`), street corridors (`corridors/v1`), search/map indexes, and stretch-timing tables (`stretch/v13`), and publishes live fleet and alert snapshots (`live/v2`) to `transit-clean` (R2) with no PostgreSQL database | Python, DuckDB, uv |
 | `apps/engine` | Answers historical Record questions with DuckDB over mirrored or R2 clean Parquet tables (VM primary plus Cloudflare Container fallback) | Python, DuckDB, Uvicorn, Cloudflare Containers |
 | `apps/data-proxy` | Serves `/v2/*` live, Record, basemap, and download endpoints on `data.yesid.dev` backed by `transit-engine` and the warmed `transit-question-answers` R2 cache, plus `/api/v1/kpis` and legacy `308`/`410` redirects | Cloudflare Workers, R2, KV |
 | `apps/web` | Bilingual (EN/FR) public web app (`transit1-web`); consumes `apps/data-proxy` and never touches R2 or clean storage directly | SvelteKit, Svelte 5, Tailwind CSS 4, MapLibre GL (2D/3D), Cloudflare Workers |
@@ -39,11 +39,16 @@ release pinned in `package.json` and `apps/web/package.json`.
   writes, and publish `live/v2` fleet and alert snapshots to `transit-clean`
   (R2). `apps/data-proxy` serves them at `GET /v2/{city}/live` and
   `GET /v2/{city}/live-trips`.
-- **Clean Parquet and Record answers.** Scheduled jobs build daily `v12` clean
-  Parquet editions, `corridors/v1`, `search/v1`, and `stretch/v13` stretch-timing
-  tables in `transit-clean`. `apps/engine` answers historical Record questions
-  with DuckDB over the VM mirror (with a Cloudflare Container fallback reading
-  R2). `apps/data-proxy` caches settled answers in `transit-question-answers`.
+- **Clean Parquet and Record answers.** Scheduled jobs build daily `v13` clean
+  Parquet editions (rolled out behind `ENGINE_CLEANING_VERSION` alongside `v12`),
+  `corridors/v1`, `search/v1`, and `stretch/v13` stretch-timing tables in
+  `transit-clean`. `apps/engine` answers historical Record questions with DuckDB
+  over the VM mirror (with a Cloudflare Container fallback reading R2), including
+  measures, rankings, schedule change diffs (`/schedule-changes`), fleet supply
+  vs. scheduled demand (`/fleet-supply`), and block and vehicle shift traces
+  (`/blocks`). `apps/data-proxy` caches settled answers in
+  `transit-question-answers`, and the Record UI adds a client-side punctuality
+  threshold and cancellation explorer over the published delay distribution.
 - **Live age on screen.** Live age comes from vehicle positions and trip
   updates; alerts show their own checked time. Estimated positions are opt-in,
   move vehicles along their route up to the next stop, and mark vehicles as Not

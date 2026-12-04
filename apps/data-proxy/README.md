@@ -16,9 +16,10 @@ also calls its `Questions` Worker entrypoint over a service binding.
 - **Live snapshots:** `GET /v2/{city}/live` and `GET /v2/{city}/live-trips`
   serve the `live/v2` fleet and alert snapshots written to `transit-clean`.
 - **Record questions and indexes:** `GET /v2/measure`, `GET /v2/ranking`,
-  `GET /v2/data-health`, `GET /v2/how-we-measure`, and schedule, corridor, and
-  search index routes proxy to `transit-engine` and cache settled responses in
-  `transit-question-answers` (R2).
+  `GET /v2/{city}/schedule-diff`, `GET /v2/{city}/fleet-supply`,
+  `GET /v2/{city}/blocks`, `GET /v2/data-health`, `GET /v2/how-we-measure`, and
+  schedule, corridor, and search index routes proxy to `transit-engine` and
+  cache settled responses in `transit-question-answers` (R2).
 - **Downloads:** `GET` and `HEAD /v2/{city}/download/*` serve clean Parquet
   tables and licence attribution files from `transit-clean`.
 - **Basemap API:** `GET` and `HEAD /v2/{city}/basemap/{file}.pmtiles` support
