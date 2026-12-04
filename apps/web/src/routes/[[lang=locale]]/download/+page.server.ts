@@ -36,7 +36,7 @@ export const load: PageServerLoad = async (event) => {
 			}),
 		);
 	}
-	const window = period && downloadWindow(period, searchParams.get('daysPage'));
+	const window = period && downloadWindow(period);
 	if (!discoveryError) event.setHeaders({ 'cache-control': 'no-store' });
 	return {
 		providerId,

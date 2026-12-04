@@ -51,7 +51,7 @@ it.each(cases)(
 					providerId: 'octranspo',
 					city,
 					period: { from: '2026-11-19', to: day, preset: null },
-					window: { from: '2026-11-19', to: day, page: 0, lastPage: 0 },
+					window: { from: '2026-11-19', to: day },
 					methods: null,
 					listing: Promise.resolve({
 						kind: 'answer' as const,
@@ -173,7 +173,7 @@ it.each([
 				providerId: 'stm',
 				city: null,
 				period,
-				window: { ...period, page: 0, lastPage: 0 },
+				window: { from: period.from, to: period.to },
 				methods: null,
 				listing: Promise.resolve({
 					kind: 'answer' as const,
@@ -220,7 +220,7 @@ it.each([
 					providerId: 'octranspo',
 					city: { city: 'Ottawa', operator: 'OC Transpo' },
 					period: { from: day, to: day, preset: null },
-					window: { from: day, to: day, page: 0, lastPage: 0 },
+					window: { from: day, to: day },
 					methods: null,
 					listing: Promise.resolve({
 						kind: 'busy' as const,
@@ -242,64 +242,59 @@ it.each([
 		'en',
 		0,
 		false,
-		'files cover 21 to 27 Nov 2026 (7 of 46 selected days): 8 tables, one file per day.',
-		'Download 56 file addresses for 21 to 27 Nov 2026 (.txt)',
+		'files cover these dates: 8 tables, one file for each of the 14 days.',
+		'Download 112 file addresses (.txt)',
 	],
 	[
 		'fr',
 		0,
 		false,
-		'fichiers couvrent du 21 au 27 nov. 2026 (7 jours sur 46 sélectionnés) : 8 tables, un fichier par jour.',
-		'Télécharger 56 adresses de fichiers du 21 au 27 nov. 2026 (.txt)',
+		'fichiers couvrent ces dates : 8 tables, un fichier par jour sur 14 jours.',
+		'Télécharger les 112 adresses (.txt)',
 	],
 	[
 		'en',
 		2,
 		false,
-		'files cover 21 to 27 Nov 2026 (7 of 46 selected days); 2 are missing, see the cards.',
-		'Download 54 file addresses for 21 to 27 Nov 2026 (.txt)',
+		'files cover these dates; 2 are missing, see the cards.',
+		'Download 110 file addresses (.txt)',
 	],
 	[
 		'fr',
 		2,
 		false,
-		'fichiers couvrent du 21 au 27 nov. 2026 (7 jours sur 46 sélectionnés) ; il en manque 2, consultez les fiches.',
-		'Télécharger 54 adresses de fichiers du 21 au 27 nov. 2026 (.txt)',
+		'fichiers couvrent ces dates ; il en manque 2, consultez les fiches.',
+		'Télécharger les 110 adresses (.txt)',
 	],
 	[
 		'en',
 		0,
 		true,
-		'files are confirmed for 21 to 27 Nov 2026 (7 of 46 selected days). Some dates could not be checked.',
-		'Download 56 file addresses for 21 to 27 Nov 2026 (.txt)',
+		'files are confirmed for the dates shown. Some dates could not be checked.',
+		'Download 112 file addresses (.txt)',
 	],
 	[
 		'fr',
 		0,
 		true,
-		'fichiers sont confirmés du 21 au 27 nov. 2026 (7 jours sur 46 sélectionnés). Certaines dates n’ont pas pu être vérifiées.',
-		'Télécharger 56 adresses de fichiers du 21 au 27 nov. 2026 (.txt)',
+		'fichiers sont confirmés pour les dates affichées. Certaines dates n’ont pas pu être vérifiées.',
+		'Télécharger les 112 adresses (.txt)',
 	],
 ] as const)(
-	'names the 7-day shown window within a 46-day selection in %s (missing=%i, unavailable=%s)',
+	'lists all days in a multi-week selection without 7-day pagination in %s (missing=%i, unavailable=%s)',
 	async (locale, missing, unavailable, sentence, linkLabel) => {
 		language.value = locale;
-		const dates = [
-			'2026-11-21',
-			'2026-11-22',
-			'2026-11-23',
-			'2026-11-24',
-			'2026-11-25',
-			'2026-11-26',
-			'2026-11-27',
-		];
+		const dates = Array.from(
+			{ length: 14 },
+			(_, i) => `2026-11-${String(14 + i).padStart(2, '0')}`,
+		);
 		render(Page, {
 			props: {
 				data: {
 					providerId: 'stm',
 					city: { city: 'Montréal', operator: 'STM' },
-					period: { from: '2026-10-13', to: '2026-11-27', preset: null },
-					window: { from: '2026-11-21', to: '2026-11-27', page: 0, lastPage: 6 },
+					period: { from: dates[0], to: dates[dates.length - 1], preset: null },
+					window: { from: dates[0], to: dates[dates.length - 1] },
 					methods: null,
 					listing: Promise.resolve({
 						kind: 'answer' as const,
@@ -328,5 +323,6 @@ it.each([
 		});
 		expect(await screen.findByText(sentence)).toBeVisible();
 		expect(screen.getByRole('link', { name: linkLabel })).toBeVisible();
+		expect(screen.queryByRole('link', { name: /Earlier dates|Dates précédentes/ })).toBeNull();
 	},
 );

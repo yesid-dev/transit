@@ -20,7 +20,7 @@ import { readLinesRecord } from './finderRecord.ts';
 import { readHealthRecord } from './healthRecord.ts';
 import { lineDirection, loadLineRecord } from './lineRecord.ts';
 import { loadNetworkRecord } from './networkRecord.ts';
-import { getDownloadWindow, downloadWindow } from './downloads.ts';
+import { getDownloadWindow } from './downloads.ts';
 import { loadAlertRecord } from './alertRecord.ts';
 import { readOverviewRecord } from './overviewRecord.ts';
 import { loadRankingsRecord } from './rankingsRecord.ts';
@@ -117,7 +117,7 @@ export async function readScreenAgain(again: ScreenAgain, only: ReadonlySet<stri
 		case 'download':
 			return {
 				listing: only.has('listing')
-					? getDownloadWindow(city, downloadWindow(scope, page.get('daysPage')), visitorIp)
+					? getDownloadWindow(city, { from: scope.from, to: scope.to }, visitorIp)
 					: undefined,
 				methods: only.has('methods') ? getMethodCatalog(visitorIp) : undefined,
 			};

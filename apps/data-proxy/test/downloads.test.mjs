@@ -468,3 +468,58 @@ test("file downloads enforce visitor admission before opening clean storage", as
   assert.equal(admissions.length, 1);
   assert.deepEqual([keys, upstream], [[], []]);
 });
+
+test("download range listing returns every day in chronological order under one admission token", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-25T12:00:00Z") });
+  installEdgeCache(t);
+  const { fetch, keys, admissions } = fixture(t, { version: "13", catalogVersion: 13 });
+
+  const response = await fetch(`${STM}?from=2026-11-19&to=2026-11-21`);
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.city, "stm");
+  assert.equal(payload.from, "2026-11-19");
+  assert.equal(payload.to, "2026-11-21");
+  assert.equal(payload.cleaning_version, "13");
+  assert.equal(payload.unavailable, false);
+  assert.deepEqual(
+    payload.days.map((day) => [day.service_date, day.status, day.files.length]),
+    [
+      ["2026-11-19", "missing", 0],
+      ["2026-11-20", "complete", 8],
+      ["2026-11-21", "missing", 0],
+    ],
+  );
+  assert.equal(admissions.length, 1);
+  assert.equal(keys.length, 3);
+
+  // Second request within cache TTL serves all 3 days from Edge Cache with zero R2 hits.
+  const cached = await fetch(`${STM}?from=2026-11-19&to=2026-11-21`);
+  assert.equal(cached.status, 200);
+  assert.equal(keys.length, 3);
+});
+
+test("download range listing validates dates, range bounds, and parameter combinations", async (t) => {
+  const { fetch, admissions } = fixture(t, { version: "13", catalogVersion: 13 });
+  assert.equal((await fetch(`${STM}?from=2026-11-20`)).status, 400);
+  assert.equal((await fetch(`${STM}?date=2026-11-20&from=2026-11-19`)).status, 400);
+  assert.equal((await fetch(`${STM}?from=2026-11-21&to=2026-11-20`)).status, 400);
+  assert.equal((await fetch(`${STM}?from=2025-01-01&to=2026-11-20`)).status, 400);
+  assert.equal((await fetch(`${STM}?from=2026-02-30&to=2026-03-01`)).status, 404);
+  assert.equal(admissions.length, 0);
+});
+
+test("download range listing marks partial R2 errors unavailable without failing the whole range", async (t) => {
+  const { fetch } = fixture(t, { version: "13", catalogVersion: 13, r2Error: 500 });
+  const response = await fetch(`${STM}?from=2026-11-19&to=2026-11-20`);
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.unavailable, true);
+  assert.deepEqual(payload.days, []);
+});
+
+test("download range listing returns 404 when the city has no download licence", async (t) => {
+  const { fetch } = fixture(t, { city: "unlicensed", version: "13", catalogVersion: 13 });
+  const response = await fetch("/v2/unlicensed/download?from=2026-11-19&to=2026-11-20");
+  assert.equal(response.status, 404);
+});

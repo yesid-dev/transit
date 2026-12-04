@@ -14,6 +14,8 @@ const SEGMENT_RUNS = "segment_runs.parquet";
 const UNMEASURED = new Set(["no_raw_captures", "no_schedule_edition", "schedule_archive_unreadable"]);
 const HEADERS = noStoreHeaders(exposedCorsHeaders("Content-Disposition", "Retry-After"));
 const ALLOW = "GET, HEAD, OPTIONS";
+const MAX_RANGE_DAYS = 400;
+const RANGE_CONCURRENCY = 16;
 
 export function isDownloadPath(path) {
   return /^\/v2\/[^/]+\/download(?:\/|$)/.test(path);
@@ -127,19 +129,81 @@ async function downloadFile(request, bucket, key, filename, file) {
   return new Response(head ? null : object.body, { status: range ? 206 : 200, headers });
 }
 
+function buildDayListing(city, date, version, terms, provider, rawDay) {
+  const { source_date, ...day } = rawDay;
+  const licence = renderDownloadLicence(terms, provider.download_licence.source_date_required, source_date);
+  const link = (filename) => `/v2/${city}/download/${date}/${filename}?version=${version}`;
+  return {
+    city,
+    service_date: date,
+    cleaning_version: version,
+    licence,
+    ...day,
+    alerts_not_tracked: day.alerts_not_tracked ??
+      (provider.inputs?.i3_alerts === false && provider.inputs?.service_alerts === false),
+    files: day.files.map((file) => ({ ...file, url: link(file.name) })),
+    readme_url: day.status === "complete" ? link("README.txt") : null,
+  };
+}
+
+function isoDateRange(fromMs, toMs) {
+  const dates = [];
+  for (let ms = fromMs; ms <= toMs; ms += 86_400_000) {
+    dates.push(new Date(ms).toISOString().slice(0, 10));
+  }
+  return dates;
+}
+
+async function mapWithConcurrency(items, limit, fn) {
+  const results = new Array(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await fn(items[index], index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 export async function serveDownload(request, env, ctx, visitorIp = request.headers.get("cf-connecting-ip")) {
   const url = new URL(request.url);
   const match = /^\/v2\/([a-z0-9][a-z0-9_-]{0,63})\/download(?:\/([\d-]+)\/([\w.]+))?$/.exec(url.pathname);
   if (!match) return message(404, "not found");
   const [, city, pathDate, name] = match;
   if (name && name !== "README.txt" && !TABLES.includes(name)) return message(404, "file not found");
-  const parameter = name ? "version" : "date";
+
   const params = [...url.searchParams];
-  const param = url.searchParams.get(parameter);
-  if (params.length > 1 || (params.length === 1 && (params[0][0] !== parameter || !param)) ||
-      (name && param && !cleaningVersion(param))) return message(400, "invalid download parameter");
-  const requestedDate = pathDate ?? param;
-  if (requestedDate !== null && !Number.isFinite(serviceDate(requestedDate))) return message(404, "invalid date");
+  let requestedDate = pathDate ?? null;
+  let requestedRange = null;
+  let requestedVersion = null;
+  if (name) {
+    const param = url.searchParams.get("version");
+    if (params.length > 1 || (params.length === 1 && (params[0][0] !== "version" || !param)) ||
+        (param && !cleaningVersion(param))) return message(400, "invalid download parameter");
+    requestedVersion = param;
+    if (requestedDate !== null && !Number.isFinite(serviceDate(requestedDate))) return message(404, "invalid date");
+  } else if (params.length === 0) {
+    requestedDate = null;
+  } else if (params.length === 1 && params[0][0] === "date" && params[0][1]) {
+    requestedDate = params[0][1];
+    if (!Number.isFinite(serviceDate(requestedDate))) return message(404, "invalid date");
+  } else if (params.length === 2 &&
+      url.searchParams.has("from") && url.searchParams.has("to") &&
+      url.searchParams.getAll("from").length === 1 && url.searchParams.getAll("to").length === 1) {
+    const from = url.searchParams.get("from");
+    const to = url.searchParams.get("to");
+    if (!from || !to) return message(400, "invalid download parameter");
+    const fromMs = serviceDate(from);
+    const toMs = serviceDate(to);
+    if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) return message(404, "invalid date");
+    const dayCount = Math.round((toMs - fromMs) / 86_400_000) + 1;
+    if (fromMs > toMs || dayCount > MAX_RANGE_DAYS) return message(400, "invalid download parameter");
+    requestedRange = { from, to, fromMs, toMs };
+  } else {
+    return message(400, "invalid download parameter");
+  }
 
   if (request.method === "OPTIONS") {
     return preflightResponse({
@@ -168,32 +232,59 @@ export async function serveDownload(request, env, ctx, visitorIp = request.heade
 
     const today = serviceToday(provider.timezone);
     if (!today) return message(503, "service timezone unavailable");
-    const date = requestedDate ?? new Date(serviceDate(today) - 86_400_000).toISOString().slice(0, 10);
-    const terms = downloadLicence(provider, date);
-    if (!terms) return message(404, "download licence unavailable");
+    const referenceDate = requestedRange
+      ? requestedRange.to
+      : (requestedDate ?? new Date(serviceDate(today) - 86_400_000).toISOString().slice(0, 10));
     const version = cleaningVersion(catalog.cleaning_version) ??
-      await activeVersion(env, cache, ctx, url.origin, city, date);
+      await activeVersion(env, cache, ctx, url.origin, city, referenceDate);
     if (!version) return message(503, "cleaning version unavailable", { "retry-after": "30" });
-    if (name && param && param !== version) return message(404, "cleaning version unavailable");
+    if (name && requestedVersion && requestedVersion !== version) return message(404, "cleaning version unavailable");
 
-    const { source_date, ...day } = await readDay(
-      bucket, cache, ctx, url.origin, city, date, version, today,
-    );
-    const licence = renderDownloadLicence(terms, provider.download_licence.source_date_required, source_date);
-    const link = (filename) => `/v2/${city}/download/${date}/${filename}?version=${version}`;
-    if (!name) {
+    if (requestedRange) {
+      const dates = isoDateRange(requestedRange.fromMs, requestedRange.toMs);
+      let unavailable = false;
+      let unlicensed = 0;
+      const settled = await mapWithConcurrency(dates, RANGE_CONCURRENCY, async (date) => {
+        const terms = downloadLicence(provider, date);
+        if (!terms) {
+          unlicensed++;
+          unavailable = true;
+          return null;
+        }
+        try {
+          const rawDay = await readDay(bucket, cache, ctx, url.origin, city, date, version, today);
+          return buildDayListing(city, date, version, terms, provider, rawDay);
+        } catch {
+          unavailable = true;
+          return null;
+        }
+      });
+      const days = settled.filter(Boolean);
+      if (days.length === 0 && unlicensed === dates.length) {
+        return message(404, "download licence unavailable");
+      }
       return noStoreJson({
-        city, service_date: date, cleaning_version: version, licence, ...day,
-        alerts_not_tracked: day.alerts_not_tracked ??
-          (provider.inputs?.i3_alerts === false && provider.inputs?.service_alerts === false),
-        files: day.files.map((file) => ({ ...file, url: link(file.name) })),
-        readme_url: day.status === "complete" ? link("README.txt") : null,
+        city,
+        from: requestedRange.from,
+        to: requestedRange.to,
+        cleaning_version: version,
+        unavailable,
+        days,
       }, { headers: HEADERS });
     }
-    if (day.status !== "complete") return message(404, "day has no completed files");
+
+    const date = referenceDate;
+    const terms = downloadLicence(provider, date);
+    if (!terms) return message(404, "download licence unavailable");
+    const rawDay = await readDay(bucket, cache, ctx, url.origin, city, date, version, today);
+    const listing = buildDayListing(city, date, version, terms, provider, rawDay);
+    if (!name) {
+      return noStoreJson(listing, { headers: HEADERS });
+    }
+    if (listing.status !== "complete") return message(404, "day has no completed files");
     const filename = `transit-${city}-${date}-v${version}-${name}`;
     if (name === "README.txt") {
-      return new Response(request.method === "HEAD" ? null : downloadReadme(licence, date, version, day.files), {
+      return new Response(request.method === "HEAD" ? null : downloadReadme(listing.licence, date, version, rawDay.files), {
         headers: {
           ...HEADERS,
           "content-type": "text/plain; charset=utf-8",
@@ -201,7 +292,7 @@ export async function serveDownload(request, env, ctx, visitorIp = request.heade
         },
       });
     }
-    const file = day.files.find((entry) => entry.name === name);
+    const file = rawDay.files.find((entry) => entry.name === name);
     if (!file) return message(404, "file not found");
     return await downloadFile(request, bucket, `${city}/${date}/v${version}/${name}`, filename, file);
   } catch {

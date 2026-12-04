@@ -77,7 +77,9 @@ export async function query<T>(
 			return { kind: 'busy', retryAfterMs: retryDelay(retryAfter) };
 		if (
 			response.status === 400 &&
-			(question.parameters.include_overall || question.parameters.view === 'map')
+			(question.parameters.include_overall ||
+				question.parameters.view === 'map' ||
+				question.path.endsWith('/download'))
 		)
 			return { kind: 'unreachable', status: 400 };
 		if (!response.ok) return { kind: 'unreachable' };

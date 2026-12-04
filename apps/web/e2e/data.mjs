@@ -352,11 +352,7 @@ const server = createServer((request, response) => {
 	if (download) {
 		const city = download[1];
 		const licence = downloadLicences.licences[city];
-		const date = url.searchParams.get('date') ?? downloadLicences.date;
 		if (!licence) return response.writeHead(404).end();
-		if (date === '2026-11-01') return response.writeHead(502).end();
-		const status = date === '2026-11-07' ? 'missing' : 'complete';
-		const prefix = `/v2/${city}/download/${date}`;
 		const alerts_not_tracked = city === 'octranspo';
 		const names = [
 			'scheduled_stop_times',
@@ -368,18 +364,20 @@ const server = createServer((request, response) => {
 			'prediction_samples',
 			'segment_runs',
 		];
-		const files = names
-			.filter((name) => name !== 'alerts' || !alerts_not_tracked)
-			.map((name, i) => ({
-				name: name + '.parquet',
-				byte_size: (i + 1) * 679_805,
-				sha256: 'a'.repeat(64),
-				url: `${prefix}/${name}.parquet?version=12`,
-			}));
-		return response.writeHead(200, { 'content-type': 'application/json' }).end(
-			JSON.stringify({
+		const buildDay = (day) => {
+			const status = day === '2026-11-07' ? 'missing' : 'complete';
+			const prefix = `/v2/${city}/download/${day}`;
+			const files = names
+				.filter((name) => name !== 'alerts' || !alerts_not_tracked)
+				.map((name, i) => ({
+					name: name + '.parquet',
+					byte_size: (i + 1) * 679_805,
+					sha256: 'a'.repeat(64),
+					url: `${prefix}/${name}.parquet?version=12`,
+				}));
+			return {
 				city,
-				service_date: date,
+				service_date: day,
 				cleaning_version: '12',
 				status,
 				alerts_not_tracked,
@@ -390,12 +388,45 @@ const server = createServer((request, response) => {
 					changes: Object.fromEntries(
 						Object.entries(licence.changes).map(([lang, text]) => [
 							lang,
-							text.replace(downloadLicences.date, date),
+							text.replace(downloadLicences.date, day),
 						]),
 					),
 				},
-			}),
-		);
+			};
+		};
+		const from = url.searchParams.get('from');
+		const to = url.searchParams.get('to');
+		if (from && to) {
+			const days = [];
+			let unavailable = false;
+			for (
+				let ms = Date.parse(`${from}T00:00:00Z`);
+				ms <= Date.parse(`${to}T00:00:00Z`);
+				ms += 86_400_000
+			) {
+				const day = new Date(ms).toISOString().slice(0, 10);
+				if (day === '2026-11-01') {
+					unavailable = true;
+					continue;
+				}
+				days.push(buildDay(day));
+			}
+			return response.writeHead(200, { 'content-type': 'application/json' }).end(
+				JSON.stringify({
+					city,
+					from,
+					to,
+					cleaning_version: '12',
+					unavailable,
+					days,
+				}),
+			);
+		}
+		const date = url.searchParams.get('date') ?? downloadLicences.date;
+		if (date === '2026-11-01') return response.writeHead(502).end();
+		return response
+			.writeHead(200, { 'content-type': 'application/json' })
+			.end(JSON.stringify(buildDay(date)));
 	}
 	if (url.pathname === '/v2/how-we-measure' && !url.search) {
 		response.writeHead(200, { 'content-type': 'application/json' });

@@ -42,6 +42,15 @@ const listing = z.object({
 
 export type DownloadListing = z.infer<typeof listing>;
 
+const rangeListing = z.object({
+	city: z.string(),
+	from: z.iso.date(),
+	to: z.iso.date(),
+	cleaning_version: z.string(),
+	unavailable: z.boolean(),
+	days: z.array(listing),
+});
+
 export function getDownloadListing(city: string, date: string | null, visitorIp?: string | null) {
 	return query(
 		{
@@ -53,26 +62,26 @@ export function getDownloadListing(city: string, date: string | null, visitorIp?
 	);
 }
 
-// The proxy lists one date per request and admits 100 questions per visitor per minute.
-// Page long periods so a single visit cannot exhaust the allowance.
-export function downloadWindow(period: DateWindow, requested: string | null) {
-	const daysPerPage = 7;
-	const lastPage = Math.floor(
-		(Date.parse(period.to) - Date.parse(period.from)) / (86_400_000 * daysPerPage),
+export function getDownloadRange(city: string, window: DateWindow, visitorIp?: string | null) {
+	return query(
+		{
+			...cityQuestion(city, '/download'),
+			parameters: { from: window.from, to: window.to },
+		},
+		rangeListing,
+		visitorIp,
 	);
-	const page = Math.min(lastPage, /^\d+$/.test(requested ?? '') ? Number(requested) : 0);
-	const to = addIsoDays(period.to, -page * daysPerPage);
-	const from = [period.from, addIsoDays(to, 1 - daysPerPage)].sort()[1];
-	return { from, to, page, lastPage };
 }
 
-export async function getDownloadWindow(
+export function downloadWindow(period: DateWindow): DateWindow {
+	return { from: period.from, to: period.to };
+}
+
+async function getDownloadWindowByDay(
 	city: string,
-	window: DateWindow,
+	days: readonly string[],
 	visitorIp?: string | null,
 ) {
-	const days: string[] = [];
-	for (let day = window.from; day <= window.to; day = addIsoDays(day, 1)) days.push(day);
 	const results = await Promise.all(days.map((day) => getDownloadListing(city, day, visitorIp)));
 	const listings = results.flatMap((result, i) =>
 		result.kind === 'answer' &&
@@ -89,5 +98,36 @@ export async function getDownloadWindow(
 		listings,
 		unavailable: listings.length < days.length,
 		busy: results.some(({ kind }) => kind === 'busy'),
+	};
+}
+
+export async function getDownloadWindow(
+	city: string,
+	window: DateWindow,
+	visitorIp?: string | null,
+) {
+	const days: string[] = [];
+	for (let day = window.from; day <= window.to; day = addIsoDays(day, 1)) days.push(day);
+	if (days.length <= 1) return getDownloadWindowByDay(city, days, visitorIp);
+
+	const result = await getDownloadRange(city, window, visitorIp);
+	if (result.kind === 'busy' || result.kind === 'timeout') {
+		return { kind: 'busy' as const, listings: [], unavailable: true, busy: true };
+	}
+	if (result.kind === 'unreachable' && result.status === 400) {
+		return getDownloadWindowByDay(city, days.slice(-31), visitorIp);
+	}
+	if (result.kind !== 'answer' || result.lastGood || result.answer.city !== city) {
+		return { kind: 'answer' as const, listings: [], unavailable: true, busy: false };
+	}
+	const expected = new Set(days);
+	const listings = result.answer.days.filter(
+		(day) => day.city === city && expected.has(day.service_date),
+	);
+	return {
+		kind: 'answer' as const,
+		listings,
+		unavailable: result.answer.unavailable || listings.length < days.length,
+		busy: false,
 	};
 }

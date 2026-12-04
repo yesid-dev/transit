@@ -33,8 +33,11 @@ also calls its `Questions` Worker entrypoint over a service binding.
   `/v2/open-data/files/{city}/{YYYY-MM-DD}/v{ver}/{table}.parquet` support HTTP
   byte-range requests (`206`/`416`), `CORS *`, and Cloudflare Edge caching for
   DuckDB 2.0 / DuckLake 1.1 clients and the in-browser DuckDB-WASM SQL Explorer.
-- **Downloads:** `GET` and `HEAD /v2/{city}/download/*` serve clean Parquet
-  tables and licence attribution files as file attachments from `transit-clean`.
+- **Downloads:** `GET /v2/{city}/download` lists daily clean Parquet tables and
+  licence attribution for one service date (`?date=YYYY-MM-DD`) or a full date
+  range (`?from=YYYY-MM-DD&to=YYYY-MM-DD`, up to 400 days under one admission
+  token). `GET` and `HEAD /v2/{city}/download/{date}/{file}` serve Parquet
+  tables and README files as attachments from `transit-clean`.
 - **Basemap API:** `GET` and `HEAD /v2/{city}/basemap/{file}.pmtiles` support
   byte ranges and conditional requests. The route serves PMTiles from clean
   storage and exposes `X-Transit-Source: clean` to browser clients. A missing

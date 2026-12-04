@@ -860,29 +860,29 @@ test('Download lays out the eight daily file cards in complete rows', async ({ p
 
 for (const locale of ['en', 'fr'] as const) {
 	const fr = locale === 'fr';
-	test(`Download states the shown 7-day window for a multi-week selection in ${locale}`, async ({
-		page,
-	}) => {
+	test(`Download lists all days for a multi-week selection in ${locale}`, async ({ page }) => {
 		const prefix = fr ? '/fr' : '';
 		await page.goto(
 			`${prefix}/download?provider=stm&frameMode=record&recordFrom=2026-10-13&recordTo=2026-11-27`,
 		);
 		const main = page.getByRole('main');
 		const answer = main.locator('[data-slot="screen-answer"]');
+		// 46 days in fixture: 2026-11-01 unavailable (omitted), 2026-11-07 missing -> 44 complete * 8 = 352 files.
+		await expect(answer).toContainText('352');
 		await expect(answer).toContainText(
 			fr
-				? 'du 21 au 27 nov. 2026 (7 jours sur 46 sélectionnés)'
-				: '21 to 27 Nov 2026 (7 of 46 selected days)',
+				? /fichiers couvrent ces dates ; il en manque 8, consultez les fiches\./
+				: /files cover these dates; 8 are missing, see the cards\./,
 		);
 		await expect(
 			main.getByRole('link', {
 				name: fr
-					? /Télécharger \d+ adresses de fichiers du 21 au 27 nov\. 2026 \(\.txt\)/
-					: /Download \d+ file addresses for 21 to 27 Nov 2026 \(\.txt\)/,
+					? /Télécharger les 352 adresses \(\.txt\)/
+					: /Download 352 file addresses \(\.txt\)/,
 			}),
 		).toBeVisible();
 		await expect(
 			main.getByRole('link', { name: fr ? 'Dates précédentes' : 'Earlier dates' }),
-		).toBeVisible();
+		).toHaveCount(0);
 	});
 }
