@@ -5,6 +5,7 @@ import {
 	cityQuestion,
 	dataHealthQuestion,
 	finderQuestion,
+	fleetSupplyQuestion,
 	measureQuestion,
 	methodQuestion,
 	overviewRankingQuestion,
@@ -18,6 +19,7 @@ import {
 	delayDistribution,
 	departureRanking,
 	finderSeries,
+	fleetSupply,
 	healthResponseSchema,
 	measureAnswer,
 	methodCatalog,
@@ -33,6 +35,7 @@ import {
 	type DepartureRanking,
 	type FinderCell,
 	type FinderSeries,
+	type FleetSupply,
 	type MeasureAnswer,
 	type MethodEntry,
 	type RankingAnswer,
@@ -63,6 +66,7 @@ export type {
 	DepartureRanking,
 	FinderCell,
 	FinderSeries,
+	FleetSupply,
 	MeasureAnswer,
 	MethodEntry,
 	RankingAnswer,
@@ -228,6 +232,36 @@ export function getCachedVehicleIndex(
 	const question = cityQuestion(city, '/search-index');
 	question.parameters.cache = 'only';
 	return query(question, vehicleIndexSchema, visitorIp, false, signal);
+}
+
+export function getFleetSupply(
+	city: string,
+	date: string,
+	options: { step?: 15 | 60; visitorIp?: string | null } = {},
+	signal?: AbortSignal,
+) {
+	return query(
+		fleetSupplyQuestion(city, date, options.step ?? 60),
+		fleetSupply,
+		options.visitorIp,
+		false,
+		signal,
+	);
+}
+
+export async function getFleetSupplyCsv(
+	city: string,
+	date: string,
+	lang: 'en' | 'fr',
+	options: { step?: 15 | 60; visitorIp?: string | null } = {},
+	signal?: AbortSignal,
+) {
+	const question = fleetSupplyQuestion(city, date, options.step ?? 60);
+	return engineFetch(
+		{ ...question, parameters: { ...question.parameters, format: 'csv', lang } },
+		signal ?? AbortSignal.timeout(ENGINE_TIMEOUT_MS),
+		options.visitorIp,
+	);
 }
 
 export function getCityCatalog(visitorIp?: string | null) {

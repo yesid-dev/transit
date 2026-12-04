@@ -2062,3 +2062,39 @@ test("live KPIs bill admission once on cold miss and match contracts/kpis-v1.js 
   assert.equal(coldBody.routesTotal, null);
   assert.equal(kpiSampleState(coldBody, coldResponse.status), "demo");
 });
+
+test("routes, validates, canonicalizes and caches /v2/{city}/fleet-supply", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  let calls = 0;
+  const f = fixture(t, (request) => {
+    calls += 1;
+    const url = new URL(request.url);
+    assert.equal(url.pathname, "/fleet-supply");
+    assert.equal(url.searchParams.get("city"), "demo");
+    return Response.json(
+      { city: "demo", service_date: url.searchParams.get("date"), step: url.searchParams.get("step") ?? "60", calls },
+      { headers: { "x-transit-days-pending": "0" } },
+    );
+  });
+
+  const first = await (await f.fetch("/v2/demo/fleet-supply?date=2020-01-01")).json();
+  const canonical = await (await f.fetch("/v2/demo/fleet-supply?date=2020-01-01&step=60")).json();
+  assert.equal(first.calls, 1);
+  assert.equal(canonical.calls, 1);
+  assert.equal(f.requests.length, 1);
+
+  const quarter = await (await f.fetch("/v2/demo/fleet-supply?date=2020-01-01&step=15")).json();
+  assert.equal(quarter.calls, 2);
+  assert.equal(f.requests.length, 2);
+
+  assert.equal((await f.fetch("/v2/demo/fleet-supply")).status, 400);
+  assert.equal((await f.fetch("/v2/demo/fleet-supply?date=not-a-date")).status, 400);
+  assert.equal((await f.fetch("/v2/demo/fleet-supply?date=2020-01-01&step=30")).status, 400);
+  assert.equal(f.requests.length, 2);
+
+  // Updating that day's receipt rotates the cache key.
+  f.cities.providers[0].record_receipts = { "2020-01-01": "2026-12-04T00:00:00Z" };
+  t.mock.timers.tick(31_000);
+  const refreshed = await (await f.fetch("/v2/demo/fleet-supply?date=2020-01-01")).json();
+  assert.equal(refreshed.calls, 3);
+});

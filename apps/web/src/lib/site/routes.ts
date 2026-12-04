@@ -76,7 +76,8 @@ export function routeUsesLiveSnapshots(routeId: string | null, url: URL): boolea
 export function classifyFrameRoute(pathname: string) {
 	const path = normalizeRoutePath(pathname);
 	const recordOnly =
-		isRankingPath(path) || ['/lines', '/stops', '/receipt', '/download'].includes(path);
+		isRankingPath(path) ||
+		['/lines', '/stops', '/receipt', '/download', '/fleet-supply'].includes(path);
 	const line = /^\/lines\/[^/]+$/.test(path);
 	const stop = /^\/stop\/[^/]+$/.test(path);
 	const vehicle = path === '/vehicles' || path.startsWith('/vehicle/');
@@ -87,7 +88,7 @@ export function classifyFrameRoute(pathname: string) {
 	const multiDayCutPath =
 		isRankingPath(path) || line || stop || ['/', '/network', '/lines', '/stops'].includes(path);
 	const usesFrameRecord =
-		recordOnly ||
+		(recordOnly && path !== '/fleet-supply') ||
 		line ||
 		stop ||
 		departure ||

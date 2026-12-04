@@ -835,7 +835,17 @@
 					key: 'method',
 					label: about.methodRow,
 					text: null,
-					link: { href: href('/metrics'), label: about.method },
+					links: [
+						{ href: href('/metrics'), label: about.method },
+						...(!untracked
+							? [
+									{
+										href: href('/fleet-supply'),
+										label: t('Fleet supply vs. schedule', 'Offre de véhicules et horaire prévu'),
+									},
+								]
+							: []),
+					],
 				},
 				{
 					key: 'error',

@@ -26,6 +26,7 @@ from transit_engine.cities import (
     public_declaration,
     service_zone,
 )
+from transit_engine.fleet_supply import VALID_STEPS, fleet_supply, fleet_supply_csv
 from transit_engine.health import data_health
 from transit_engine.measures import (
     ALERT_COUNTS_ID,
@@ -280,6 +281,40 @@ def without_method_text(answer: dict[str, Any]) -> dict[str, Any]:
     return stripped
 
 
+def _fleet_supply_params(raw: bytes) -> tuple[str, date, int, Literal["json", "csv"], Language]:
+    allowed = {"city", "date", "step", "format", "lang"}
+    if len(raw) > 4096 or re.search(rb"%(?![a-fA-F0-9]{2})", raw):
+        raise ValueError("invalid query string")
+    fields = parse_qs(
+        raw.decode("ascii"),
+        keep_blank_values=True,
+        strict_parsing=True,
+        errors="strict",
+        max_num_fields=len(allowed),
+    )
+    if not {"city", "date"} <= fields.keys() or not fields.keys() <= allowed or any(
+        len(values) != 1 or not values[0] for values in fields.values()
+    ):
+        raise ValueError("provide city and date, and use each parameter once")
+    params = {name: values[0] for name, values in fields.items()}
+    step_raw = params.get("step", "60")
+    if not step_raw.isdigit() or int(step_raw) not in VALID_STEPS:
+        raise ValueError("step must be 15 or 60")
+    fmt = params.get("format", "json")
+    if fmt not in ("json", "csv"):
+        raise ValueError("format must be json or csv")
+    lang = params.get("lang", "en")
+    if lang not in ("en", "fr"):
+        raise ValueError("lang must be en or fr")
+    return (
+        params["city"],
+        _date(params["date"]),
+        int(step_raw),
+        cast(Literal["json", "csv"], fmt),
+        cast(Language, lang),
+    )
+
+
 def _health(raw: bytes) -> tuple[str, date, date]:
     required = {"city", "from", "to"}
     if len(raw) > 4096 or re.search(rb"%(?![a-fA-F0-9]{2})", raw):
@@ -450,7 +485,7 @@ class Engine:
         if scope["method"] != "GET":
             await respond(send, 405, {"message": "use GET"})
             return
-        if scope["path"] in {"/measure", "/ranking", "/data-health"}:
+        if scope["path"] in {"/measure", "/ranking", "/data-health", "/fleet-supply"}:
             revision = self._published_receipts_revision()
         else:
             revision = None
@@ -464,7 +499,13 @@ class Engine:
                 ]
             await send(message)
 
-        if scope["path"] in SCHEDULE_ROUTES | {"/measure", "/ranking", "/data-health", "/cities"}:
+        if scope["path"] in SCHEDULE_ROUTES | {
+            "/measure",
+            "/ranking",
+            "/data-health",
+            "/fleet-supply",
+            "/cities",
+        }:
             cancellation = QueryCancellation()
             token = current_query.set(cancellation)
             try:
@@ -508,6 +549,9 @@ class Engine:
         require_public_city = (b"x-transit-require-public-city", b"1") in scope["headers"]
         if scope["path"] == "/data-health":
             await self._data_health(scope["query_string"], send)
+            return
+        if scope["path"] == "/fleet-supply":
+            await self._fleet_supply(scope["query_string"], send)
             return
         route = scope["path"]
         if route not in SCHEDULE_ROUTES | {"/measure", "/ranking"}:
@@ -727,6 +771,46 @@ class Engine:
                 send,
                 200,
                 answer,
+                timing=timing,
+                cleaning_version=self.store.cleaning_version,
+                days_pending=days_pending,
+            )
+
+    async def _fleet_supply(self, raw: bytes, send: ASGISendCallable) -> None:
+        try:
+            city, day, step, fmt, language = _fleet_supply_params(raw)
+            await asyncio.to_thread(public_declaration, city)
+        except UnicodeError:
+            await respond(send, 400, {"message": "invalid query encoding"})
+            return
+        except ValueError as error:
+            await respond(send, 400, {"message": str(error)})
+            return
+
+        timing = await self.record.admit(send)
+        if timing is None:
+            return
+
+        work = asyncio.create_task(
+            asyncio.to_thread(fleet_supply, self.store, city, day, step=step)
+        )
+        work.add_done_callback(self.record.release_when_done)
+        try:
+            answer = await asyncio.shield(work)
+        except ValueError as error:
+            await respond(send, 400, {"message": str(error)}, timing=timing)
+        except Exception as error:
+            LOGGER.error("fleet supply failed (%s)", type(error).__name__)
+            await respond(send, 500, {"message": "fleet supply failed"}, timing=timing)
+        else:
+            days_pending = int(answer["evidence"]["days_pending"])
+            payload: dict[str, Any] | str = (
+                fleet_supply_csv(answer, language) if fmt == "csv" else answer
+            )
+            await respond(
+                send,
+                200,
+                payload,
                 timing=timing,
                 cleaning_version=self.store.cleaning_version,
                 days_pending=days_pending,
