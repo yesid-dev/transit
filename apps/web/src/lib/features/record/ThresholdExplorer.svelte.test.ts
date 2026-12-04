@@ -65,6 +65,7 @@ describe('ThresholdExplorer', () => {
 		});
 
 		const trigger = screen.getByRole('button', { name: /Test other on-time thresholds/i });
+		expect(document.querySelectorAll('[data-slot="status-mark"]')).toHaveLength(0);
 		await fireEvent.click(trigger);
 
 		expect(screen.getByText('70.0%')).toBeTruthy();
