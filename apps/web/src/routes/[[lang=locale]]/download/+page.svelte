@@ -34,12 +34,24 @@
 	import StateMark from '#lib/features/record/StateMark.svelte';
 	import { LoadingSpinner } from '@yesid/ui/dashboard';
 	import { spreadsheetColumns } from '#lib/site/csvColumns.ts';
+	import SqlExplorer from '#lib/features/openData/SqlExplorer.svelte';
+	import {
+		DUCKLAKE_LATEST_URL,
+		OPEN_DATA_CATALOG_URL,
+		duckLakeCliSnippet,
+		duckLakePythonSnippet,
+		liveArrivalsSnippet,
+		recordApiSnippet,
+	} from '#lib/features/openData/openDataSnippets.ts';
 	import type { PageData } from './$types';
 
 	let {
 		data,
-	}: { data: Pick<PageData, 'providerId' | 'city' | 'period' | 'window' | 'listing' | 'methods'> } =
-		$props();
+	}: {
+		data: Pick<PageData, 'providerId' | 'city' | 'period' | 'window' | 'listing' | 'methods'> & {
+			openDataCatalog?: PageData['openDataCatalog'];
+		};
+	} = $props();
 	const locale = getLocale();
 	const readings = recoverReadings(
 		() => data,
@@ -241,6 +253,10 @@
 	<nav aria-label={t('On this page', 'Sur cette page')} class="flex flex-wrap gap-x-4">
 		<a class="inline-flex min-h-11 items-center text-primary underline" href="#daily-files"
 			>{t('Daily files', 'Fichiers quotidiens')}</a
+		><a class="inline-flex min-h-11 items-center text-primary underline" href="#sql-explorer"
+			>{t('Query in browser (SQL)', 'Interroger dans le navigateur (SQL)')}</a
+		><a class="inline-flex min-h-11 items-center text-primary underline" href="#query-apis"
+			>{t('DuckLake and APIs', 'DuckLake et API')}</a
 		><a class="inline-flex min-h-11 items-center text-primary underline" href="#reading-files"
 			>{t('Read a Parquet file', 'Lire un fichier Parquet')}</a
 		>
@@ -550,7 +566,119 @@
 							<p>{healthReason(reason, locale)}.</p>
 						{/each}
 					{/if}
+					<div id="sql-explorer" class="reading-column scroll-mt-8">
+						<SqlExplorer {locale} {listings} city={data.providerId} />
+					</div>
 				{/await}
+			</RecordGroup>
+			<RecordGroup>
+				<div id="query-apis" class="reading-column download-grid scroll-mt-8">
+					<RecordCard
+						interactive
+						title={t(
+							'Query the full archive (Frozen DuckLake)',
+							'Interroger toute l’archive (DuckLake figé)',
+						)}
+					>
+						<div class="grid min-w-0 grid-cols-1 gap-3 text-sm">
+							<p>
+								{t(
+									'Attach the read-only Frozen DuckLake catalog from DuckDB 2.0 or Python to query every published day across cities over HTTPS Range requests, without downloading the full archive first.',
+									'Attachez le catalogue DuckLake figé en lecture seule depuis DuckDB 2.0 ou Python pour interroger tous les jours publiés par requêtes HTTPS Range, sans télécharger toute l’archive.',
+								)}
+							</p>
+							{#if data.openDataCatalog}
+								{#await data.openDataCatalog then catalogResult}
+									{#if catalogResult?.kind === 'answer'}
+										{@const providerEntry = catalogResult.answer.providers[data.providerId]}
+										{#if providerEntry && providerEntry.first_date && providerEntry.last_date}
+											<p class="text-muted-foreground tabular-nums">
+												{t(
+													`Catalog covers ${countedUnit(providerEntry.day_count, 'day', locale)} (${dateRange({ from: providerEntry.first_date, to: providerEntry.last_date }, locale)}, ${fileSize(providerEntry.total_bytes, locale)}).`,
+													`Le catalogue couvre ${countedUnit(providerEntry.day_count, 'day', locale)} (${dateRange({ from: providerEntry.first_date, to: providerEntry.last_date }, locale)}, ${fileSize(providerEntry.total_bytes, locale)}).`,
+												)}
+											</p>
+										{/if}
+									{/if}
+								{/await}
+							{/if}
+							<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard access to the horizontally scrollable SQL query.) -->
+							<pre
+								class="sql-example overflow-x-auto overscroll-x-contain rounded-md border border-border p-3"
+								tabindex="0"
+								role="region"
+								aria-label={t('DuckLake SQL attach example', 'Exemple SQL DuckLake')}><code
+									>{duckLakeCliSnippet(data.providerId)}</code
+								></pre>
+							{#snippet pythonSnippet()}
+								<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+								<pre
+									class="sql-example mt-2 overflow-x-auto overscroll-x-contain rounded-md border border-border p-3"
+									tabindex="0"
+									role="region"
+									aria-label={t('Python DuckDB example', 'Exemple Python DuckDB')}><code
+										>{duckLakePythonSnippet(data.providerId)}</code
+									></pre>
+							{/snippet}
+							{@render disclosure(t('Python example', 'Exemple Python'), pythonSnippet)}
+							<ul class="flex flex-wrap gap-x-4">
+								<li>
+									<a
+										class="inline-flex min-h-11 items-center text-primary underline"
+										href={OPEN_DATA_CATALOG_URL}
+										>{t('Open Data catalog (JSON)', 'Catalogue données ouvertes (JSON)')}</a
+									>
+								</li>
+								<li>
+									<a
+										class="inline-flex min-h-11 items-center text-primary underline"
+										href={DUCKLAKE_LATEST_URL}
+										>{t('DuckLake catalog file', 'Fichier catalogue DuckLake')}</a
+									>
+								</li>
+							</ul>
+						</div>
+					</RecordCard>
+					<RecordCard
+						interactive
+						title={t('Live Arrivals and Record APIs', 'API Arrivées en direct et Bilan')}
+					>
+						<div class="grid min-w-0 grid-cols-1 gap-3 text-sm">
+							<p>
+								{t(
+									'Build front-door e-ink displays, Home Assistant widgets, or community add-ons with the public CORS-enabled multi-stop live arrivals endpoint, or query Record diagnostics directly.',
+									'Créez un afficheur e-ink d’entrée, un widget Home Assistant ou un module complémentaire avec le point de terminaison public multi-arrêts en direct (CORS ouvert), ou interrogez directement les diagnostics du bilan.',
+								)}
+							</p>
+							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+							<pre
+								class="sql-example overflow-x-auto overscroll-x-contain rounded-md border border-border p-3"
+								tabindex="0"
+								role="region"
+								aria-label={t('Live arrivals API example', 'Exemple API arrivées en direct')}><code
+									>{liveArrivalsSnippet(data.providerId)}</code
+								></pre>
+							{#if data.window}
+								<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+								<pre
+									class="sql-example overflow-x-auto overscroll-x-contain rounded-md border border-border p-3"
+									tabindex="0"
+									role="region"
+									aria-label={t('Record diagnostics API example', 'Exemple API diagnostics')}><code
+										>{recordApiSnippet(data.providerId, data.window.from, data.window.to)}</code
+									></pre>
+							{/if}
+							<p>
+								<a class="inline-flex min-h-11 items-center text-primary underline" href="/llms.txt"
+									>{t(
+										'Machine-readable index (/llms.txt)',
+										'Index lisible par machine (/llms.txt)',
+									)}</a
+								>
+							</p>
+						</div>
+					</RecordCard>
+				</div>
 			</RecordGroup>
 			<RecordGroup>
 				<div id="reading-files" class="reading-column download-grid scroll-mt-8">

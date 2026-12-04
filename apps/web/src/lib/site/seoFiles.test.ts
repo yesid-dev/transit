@@ -308,3 +308,20 @@ describe('sitemap 50k guard', () => {
 		expect(sitemap).not.toContain(`<loc>https://transit.yesid.dev/stop/s${overByStops - 1}</loc>`);
 	});
 });
+
+describe('llms.txt open data and live API index', () => {
+	it('documents Frozen DuckLake, Range Parquet files, missing-data, gps-integrity, and live-arrivals', () => {
+		const text = buildLlmsTxt({
+			siteOrigin: 'https://transit.yesid.dev',
+			indexing: true,
+		});
+		expect(text).toContain('https://data.yesid.dev/v2/open-data/catalog.json');
+		expect(text).toContain(
+			"ATTACH 'ducklake:https://data.yesid.dev/v2/open-data/catalog.ducklake' AS transit (READ_ONLY);",
+		);
+		expect(text).toContain('/missing-data');
+		expect(text).toContain('/gps-integrity');
+		expect(text).toContain('/live-arrivals');
+		expect(text).toContain('https://transit.yesid.dev/download#sql-explorer');
+	});
+});

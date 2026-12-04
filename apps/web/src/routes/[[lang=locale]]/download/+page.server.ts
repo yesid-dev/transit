@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { redirect } from '@sveltejs/kit';
 import { downloadWindow, getDownloadWindow } from '#lib/server/downloads.ts';
 import { getMethodCatalog } from '#lib/server/engine.ts';
+import { getOpenDataCatalog } from '#lib/server/openDataCatalog.ts';
 import {
 	frameHref,
 	frameDateLimit,
@@ -43,6 +44,7 @@ export const load: PageServerLoad = async (event) => {
 		period,
 		window,
 		listing: provider && window ? getDownloadWindow(providerId, window, visitorIp) : null,
+		openDataCatalog: provider ? getOpenDataCatalog(visitorIp) : null,
 		methods: provider ? getMethodCatalog(visitorIp) : null,
 	};
 };

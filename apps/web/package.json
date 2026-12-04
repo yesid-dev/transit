@@ -63,6 +63,7 @@
 		"acorn": "^8.19.0"
 	},
 	"dependencies": {
+		"@duckdb/duckdb-wasm": "^1.33.1-dev57.0",
 		"@lucide/svelte": "^1.18.0",
 		"@yesid/analytics": "https://github.com/yesid-dev/yesid.design/releases/download/v0.73.0/yesid-analytics-0.73.0.tgz",
 		"@yesid/i18n-core": "https://github.com/yesid-dev/yesid.design/releases/download/v0.73.0/yesid-i18n-core-0.73.0.tgz",

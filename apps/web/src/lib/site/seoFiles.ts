@@ -114,7 +114,25 @@ export function buildLlmsTxt(
 		`- [Method catalog](${apiOrigin}/v2/how-we-measure): Bilingual definitions, units, minimum samples and limits for all Record measures and operational diagnostics.`,
 	);
 	lines.push(
-		`- Record questions: \`GET ${apiOrigin}/v2/{city}/measure\`, \`/ranking\`, \`/data-health\`, \`/schedule-diff\`, \`/fleet-supply\`, \`/blocks\`, \`/live\`, \`/live-trips\`, and \`/download\`.`,
+		`- Record questions: \`GET ${apiOrigin}/v2/{city}/measure\`, \`/ranking\`, \`/data-health\`, \`/missing-data\`, \`/gps-integrity\`, \`/schedule-diff\`, \`/fleet-supply\`, \`/blocks\`, \`/live\`, \`/live-trips\`, \`/live-arrivals\`, and \`/download\`.`,
+	);
+	lines.push(
+		`- Multi-stop live arrivals (CORS \`*\`, for e-ink displays, Home Assistant, and add-ons): \`GET ${apiOrigin}/v2/{city}/live-arrivals?stops=STOP_1,STOP_2&lines=LINE_1&limit=12\`.`,
+	);
+	lines.push('');
+	lines.push('## Open Data (Frozen DuckLake and Parquet)');
+	lines.push('');
+	lines.push(
+		`- [Open Data catalog](${apiOrigin}/v2/open-data/catalog.json): Machine-readable manifest of public cities, date coverage, 8 clean Parquet table schemas, licences, live API templates, and starter SQL queries.`,
+	);
+	lines.push(
+		`- Frozen DuckLake catalog (DuckDB 2.0 / DuckLake 1.1, read-only over HTTPS Range requests): \`ATTACH 'ducklake:${apiOrigin}/v2/open-data/catalog.ducklake' AS transit (READ_ONLY);\``,
+	);
+	lines.push(
+		`- Direct Range-cached Parquet files (CORS \`*\`): \`${apiOrigin}/v2/open-data/files/{city}/{YYYY-MM-DD}/v{cleaning_version}/{table}.parquet\` (\`stop_events\`, \`trip_days\`, \`scheduled_stop_times\`, \`vehicle_positions\`, \`feed_polls\`, \`prediction_samples\`, \`segment_runs\`, \`alerts\`).`,
+	);
+	lines.push(
+		`- [In-browser SQL Explorer](${origin}/download#sql-explorer): Run SQL queries against clean Parquet tables directly in the browser with DuckDB-WASM.`,
 	);
 	lines.push('');
 	lines.push('## Legal and project info');

@@ -61,11 +61,13 @@ describe('content security policy', () => {
 			boot.hash,
 			boot.announcementHash,
 			reloadNoticeHash,
+			'wasm-unsafe-eval',
 			'https://static.cloudflareinsights.com',
 		]);
 		expect(csp?.directives?.['connect-src']).toEqual([
 			'self',
 			'https://data.yesid.dev',
+			'https://cdn.jsdelivr.net',
 			'https://cloudflareinsights.com',
 			'https://protomaps.github.io',
 		]);
