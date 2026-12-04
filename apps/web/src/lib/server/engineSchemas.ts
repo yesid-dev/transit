@@ -16,6 +16,16 @@ const exclusionReason = engineState.or(z.enum(['low_coverage', 'no_frequent_peri
 const share = z.number().min(0).max(1);
 const count = z.int().nonnegative();
 const counts = z.record(z.string(), count.nullable());
+const hoursCovered = z.object({
+	covered: count,
+	scheduled: count,
+	share: share.nullable(),
+	partial_day: z.boolean(),
+	partial_days: count,
+	days_evaluated: count,
+	missing_hours: z.array(count).optional(),
+	partial_dates: z.array(z.iso.date()).optional(),
+});
 const evidence = z.object({
 	start_date: z.iso.date(),
 	end_date: z.iso.date(),
@@ -24,6 +34,8 @@ const evidence = z.object({
 	days_not_measured: z.array(z.iso.date()),
 	days_not_measured_reasons: z.record(z.iso.date(), z.string()).optional(),
 	days_not_tracked: z.array(z.iso.date()).optional(),
+	days_excluded_low_coverage: z.array(z.iso.date()).optional(),
+	hours_covered: hoursCovered.optional(),
 	method_version: z.string(),
 	cleaning_versions: z.array(count),
 	query_ms: z.number(),
@@ -124,6 +136,7 @@ export const recordCell = recordState.extend({
 		measure_states: z.record(z.string(), waitingStateName).optional(),
 		excluded: recordCounts.optional(),
 		days_included: z.array(z.iso.date()),
+		hours_covered: hoursCovered.optional(),
 		timepoint: z.boolean().nullable().optional(),
 		observed_delay_seconds: z.number().nullable().optional(),
 		trip_ids: z.array(z.string()).optional(),
@@ -279,6 +292,7 @@ export const departureRanking = rankingAnswer.extend({
 	),
 });
 
+export type HoursCovered = z.infer<typeof hoursCovered>;
 export type RecordEvidence = z.infer<typeof evidence>;
 export type RecordMeasure = z.infer<typeof recordMeasure>;
 export type RecordCell = z.infer<typeof recordCell>;
@@ -669,5 +683,199 @@ export const scheduleDiff = z.object({
 });
 
 export type ScheduleDiff = z.infer<typeof scheduleDiff>;
+
+const missingDataStopBreakdown = z.object({
+	scheduled: count,
+	observed: count,
+	bus_silent: count,
+	feed_down: count,
+	missing: count,
+	observed_share: share.nullable(),
+	missing_share: share.nullable(),
+	bus_silent_share: share.nullable(),
+	feed_down_share: share.nullable(),
+});
+
+const missingDataTripBreakdown = z.object({
+	scheduled: count,
+	ran: count,
+	bus_silent: count,
+	missing: count,
+	unconfirmed: count,
+	feed_down: count,
+	total_missing: count,
+	ran_share: share.nullable(),
+	missing_share: share.nullable(),
+	bus_silent_share: share.nullable(),
+	feed_down_share: share.nullable(),
+});
+
+export const missingData = z.object({
+	city: z.string(),
+	from: z.iso.date(),
+	to: z.iso.date(),
+	cleaning_version: z.string(),
+	method_version: z.string(),
+	summary: z.object({
+		days_in_range: count,
+		days_measured: count,
+		days_partial: count,
+		days_below_min_coverage: count,
+		days_not_measured: count,
+		days_missing: count,
+		covered_hours: count.nullable(),
+		scheduled_hours: count.nullable(),
+		hours_coverage_share: share.nullable(),
+		stops: missingDataStopBreakdown.nullable(),
+		trips: missingDataTripBreakdown.nullable(),
+	}),
+	days: z.array(
+		z.object({
+			service_date: z.iso.date(),
+			week_start: z.iso.date(),
+			status: z.enum(['measured', 'partial', 'not_measured', 'missing', 'incomplete']),
+			reason: z.string().nullable(),
+			partial_day: z.boolean(),
+			covered_hours: count.nullable(),
+			scheduled_hours: count.nullable(),
+			hours_coverage_share: share.nullable(),
+			missing_hours: z.array(count),
+			stops: missingDataStopBreakdown.nullable(),
+			trips: missingDataTripBreakdown.nullable(),
+			polls: z
+				.object({
+					usable: count,
+					empty: count,
+					error: count,
+					stale_or_duplicate: count,
+					largest_gap_seconds: count.nullable(),
+				})
+				.nullable(),
+		}),
+	),
+	weeks: z.array(
+		z.object({
+			week_start: z.iso.date(),
+			week_end: z.iso.date(),
+			days_in_range: count,
+			days_measured: count,
+			days_partial: count,
+			days_below_min_coverage: count,
+			covered_hours: count.nullable(),
+			scheduled_hours: count.nullable(),
+			hours_coverage_share: share.nullable(),
+			stops: missingDataStopBreakdown.nullable(),
+			trips: missingDataTripBreakdown.nullable(),
+		}),
+	),
+	evidence: z.object({
+		city: z.string(),
+		start_date: z.iso.date(),
+		end_date: z.iso.date(),
+		cleaning_version: z.string(),
+		method_version: z.string(),
+		min_hour_capture_coverage: share,
+		partial_day_hours_ratio: share,
+		days_pending: count,
+		source_date: z.iso.date().optional(),
+		query_ms: z.number(),
+	}),
+});
+
+export const gpsIntegrityExample = z.object({
+	service_date: z.iso.date(),
+	kind: z.enum(['null_island', 'out_of_bounds', 'teleport_jump']),
+	vehicle_id: z.string(),
+	route_id: z.string().nullable(),
+	observed_at_utc: z.string(),
+	latitude: z.number(),
+	longitude: z.number(),
+	prev_latitude: z.number().nullable().optional(),
+	prev_longitude: z.number().nullable().optional(),
+	distance_m: z.number().nullable().optional(),
+	elapsed_seconds: z.number().nullable().optional(),
+	implied_speed_kmh: z.number().nullable().optional(),
+});
+
+export const gpsIntegrity = z.object({
+	city: z.string(),
+	from: z.iso.date(),
+	to: z.iso.date(),
+	cleaning_version: z.string(),
+	method_version: z.string(),
+	state: z.enum(['measured', 'not_measured', 'not_tracked']),
+	bounds: z.array(z.number()).length(4).nullable(),
+	summary: z
+		.object({
+			days_in_range: count,
+			days_measured: count,
+			days_not_measured: count,
+			days_missing: count,
+			total_positions: count,
+			with_coords: count,
+			missing_coords: count,
+			null_island: count,
+			out_of_bounds: count,
+			teleport_jumps: count,
+			flagged_positions: count,
+			flagged_share: share.nullable(),
+			affected_vehicles: count,
+			affected_routes: count,
+		})
+		.nullable(),
+	days: z.array(
+		z.object({
+			service_date: z.iso.date(),
+			week_start: z.iso.date(),
+			status: z.enum(['measured', 'not_measured', 'missing', 'incomplete']),
+			reason: z.string().nullable(),
+			total_positions: count.nullable(),
+			with_coords: count.nullable(),
+			missing_coords: count.nullable(),
+			null_island: count.nullable(),
+			out_of_bounds: count.nullable(),
+			teleport_jumps: count.nullable(),
+			flagged_positions: count.nullable(),
+			flagged_share: share.nullable(),
+			affected_vehicles: count.nullable(),
+			affected_routes: count.nullable(),
+		}),
+	),
+	weeks: z.array(
+		z.object({
+			week_start: z.iso.date(),
+			week_end: z.iso.date(),
+			days_in_range: count,
+			days_measured: count,
+			total_positions: count.nullable(),
+			with_coords: count.nullable(),
+			missing_coords: count.nullable(),
+			null_island: count.nullable(),
+			out_of_bounds: count.nullable(),
+			teleport_jumps: count.nullable(),
+			flagged_positions: count.nullable(),
+			flagged_share: share.nullable(),
+			affected_vehicles: count.nullable(),
+			affected_routes: count.nullable(),
+		}),
+	),
+	examples: z.array(gpsIntegrityExample),
+	evidence: z.object({
+		city: z.string(),
+		start_date: z.iso.date(),
+		end_date: z.iso.date(),
+		cleaning_version: z.string(),
+		method_version: z.string(),
+		max_plausible_speed_kmh: z.number(),
+		min_jump_metres: z.number(),
+		days_pending: count,
+		source_date: z.iso.date().optional(),
+		query_ms: z.number(),
+	}),
+});
+
+export type MissingDataAnswer = z.infer<typeof missingData>;
+export type GpsIntegrityAnswer = z.infer<typeof gpsIntegrity>;
+export type GpsIntegrityExample = z.infer<typeof gpsIntegrityExample>;
 
 export const vehicleIndexSchema = searchIndexSchema.pick({ vehicles: true, vehicle_state: true });

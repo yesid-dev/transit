@@ -158,6 +158,14 @@ export function dataHealthQuestion(period: EnginePeriod) {
 	return periodQuestion(period, '/data-health');
 }
 
+export function missingDataQuestion(period: EnginePeriod) {
+	return periodQuestion(period, '/missing-data');
+}
+
+export function gpsIntegrityQuestion(period: EnginePeriod) {
+	return periodQuestion(period, '/gps-integrity');
+}
+
 export function blocksQuestion(
 	city: string,
 	date: string,

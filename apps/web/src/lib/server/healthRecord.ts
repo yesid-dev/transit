@@ -1,6 +1,8 @@
 import {
+	getGpsIntegrity,
 	getMeasure,
 	getMethodCatalog,
+	getMissingData,
 	getRecordDataHealth,
 	getRecordMeasure,
 	getRecordSeries,
@@ -44,6 +46,8 @@ export function readHealthRecord(
 				.map(({ measure, query }) => [measure, getScorecardAnswer(query, scope)]),
 		) as Record<AgencyScorecardMeasure, ReturnType<typeof getScorecardAnswer>>,
 		health: include('health') ? getRecordDataHealth(scope) : undefined,
+		missingData: include('missingData') ? getMissingData(scope) : undefined,
+		gpsIntegrity: include('gpsIntegrity') ? getGpsIntegrity(scope) : undefined,
 		methods: include('methods') ? getMethodCatalog(scope.visitorIp) : undefined,
 	};
 }

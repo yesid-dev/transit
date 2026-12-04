@@ -67,7 +67,12 @@ it.each(['live', 'record'] as const)(
 				kind: 'busy',
 				retryAfterMs: 30_000,
 			});
-			await Promise.all([data.record.accessibility, ...Object.values(data.record.scorecard)]);
+			await Promise.all([
+				data.record.accessibility,
+				data.record.missingData,
+				data.record.gpsIntegrity,
+				...Object.values(data.record.scorecard),
+			]);
 			// Alerts are not collected for this fixture, so no alert question is asked.
 			expect(data.record.alertEffects).toBeNull();
 		}
@@ -89,6 +94,7 @@ it.each(['live', 'record'] as const)(
 				: [
 						'/v2/how-we-measure',
 						'/v2/stm/data-health',
+						'/v2/stm/gps-integrity',
 						'/v2/stm/measure?group=day&measure=service_delivered',
 						'/v2/stm/measure?measure=accessible_trips',
 						'/v2/stm/measure?measure=feed_age_at_capture',
@@ -97,6 +103,7 @@ it.each(['live', 'record'] as const)(
 						'/v2/stm/measure?measure=prediction_error',
 						'/v2/stm/measure?measure=punctuality',
 						'/v2/stm/measure?measure=vehicle_field_completeness',
+						'/v2/stm/missing-data',
 					],
 		);
 	},
@@ -133,6 +140,8 @@ it('reads the same last complete days as every other screen', async () => {
 	await Promise.all([
 		data.record.coverage,
 		data.record.health,
+		data.record.missingData,
+		data.record.gpsIntegrity,
 		data.record.accessibility,
 		data.record.deliveryDays,
 		data.record.alertEffects,

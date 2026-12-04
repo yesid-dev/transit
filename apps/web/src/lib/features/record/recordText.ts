@@ -3,6 +3,7 @@ import { countedUnit, recordPercent, recordStamp } from '#lib/site/presenter.ts'
 import { recordState, recordStateFor } from './recordStates.ts';
 import type {
 	EngineResult,
+	HoursCovered,
 	RankingsRecord,
 	RecordAnswer,
 	RecordCell,
@@ -179,8 +180,82 @@ export function insufficientRecordCoverage(answer: { state: string; evidence: Ra
 	);
 }
 
+export function hoursCoveredText(hours: HoursCovered | undefined, locale: Locale): string {
+	if (!hours || hours.scheduled <= 0) return '';
+	const covered = tally(hours.covered, locale);
+	const scheduled = tally(hours.scheduled, locale);
+	const base = choose(
+		locale,
+		`${covered} of ${scheduled} service hrs covered`,
+		`${covered} h sur ${scheduled} couvertes`,
+	);
+	if (hours.days_evaluated === 1 && hours.partial_day) {
+		return choose(locale, `${base} (partial day)`, `${base} (journée partielle)`);
+	}
+	if (hours.partial_days > 0) {
+		const count = tally(hours.partial_days, locale);
+		return choose(
+			locale,
+			`${base} (${count} ${hours.partial_days === 1 ? 'partial day' : 'partial days'})`,
+			`${base} (${count} ${hours.partial_days === 1 ? 'journée partielle' : 'journées partielles'})`,
+		);
+	}
+	return base;
+}
+
+export function excludedLowCoverageText(
+	days: readonly string[] | undefined,
+	locale: Locale,
+): string {
+	if (!days?.length) return '';
+	const count = tally(days.length, locale);
+	return choose(
+		locale,
+		`${count} ${days.length === 1 ? 'day' : 'days'} excluded (under 25% of scheduled stops observed).`,
+		`${count} ${days.length === 1 ? 'jour exclu' : 'jours exclus'} (moins de 25\u00a0% des passages prévus observés).`,
+	);
+}
+
+export function partialDayNotice(
+	evidence: {
+		hours_covered?: HoursCovered;
+		days_excluded_low_coverage?: readonly string[];
+	},
+	locale: Locale,
+): string {
+	const parts: string[] = [];
+	const hours = evidence.hours_covered;
+	if (hours && hours.scheduled > 0) {
+		if (hours.days_evaluated === 1 && hours.partial_day) {
+			parts.push(
+				choose(
+					locale,
+					`Partial day: ${tally(hours.covered, locale)} of ${tally(hours.scheduled, locale)} scheduled service hours had live capture.`,
+					`Journée partielle\u00a0: ${tally(hours.covered, locale)} des ${tally(hours.scheduled, locale)} heures de service prévues avaient une capture en direct.`,
+				),
+			);
+		} else if (hours.partial_days > 0) {
+			parts.push(
+				choose(
+					locale,
+					`${tally(hours.partial_days, locale)} of ${tally(hours.days_evaluated, locale)} measured days had partial capture (under 90% of scheduled service hours).`,
+					`${tally(hours.partial_days, locale)} des ${tally(hours.days_evaluated, locale)} jours mesurés avaient une capture partielle (moins de 90\u00a0% des heures de service prévues).`,
+				),
+			);
+		}
+	}
+	const excluded = excludedLowCoverageText(evidence.days_excluded_low_coverage, locale);
+	if (excluded) parts.push(excluded);
+	return parts.join(' ');
+}
+
 type LeadAnswer = Pick<RecordCell, 'state' | 'state_text' | 'value'> & {
-	evidence: RateEvidence & EvidenceDays & { counts: Counts };
+	evidence: RateEvidence &
+		EvidenceDays & {
+			counts: Counts;
+			hours_covered?: HoursCovered;
+			days_excluded_low_coverage?: readonly string[];
+		};
 };
 
 export function presentRecordLead(
@@ -220,6 +295,9 @@ export function presentRecordLead(
 		share !== null && evidence.low_coverage && !scope.coverageInAbout
 			? coverageText(evidence, locale)
 			: '';
+	const hours =
+		measure === 'on_time' && share !== null ? hoursCoveredText(evidence.hours_covered, locale) : '';
+	const notice = measure === 'on_time' ? partialDayNotice(evidence, locale) : '';
 	return {
 		value: share === null ? null : recordPercent(share, locale),
 		sentence:
@@ -233,7 +311,16 @@ export function presentRecordLead(
 			kind: 'record' as const,
 			label: recordStamp({ from: evidence.start_date, to: evidence.end_date }, locale),
 		},
-		evidence: sample || coverage || lastGood ? { sample, coverage, lastGood } : undefined,
+		evidence:
+			sample || coverage || hours || notice || lastGood
+				? {
+						sample,
+						coverage,
+						...(hours ? { hours } : {}),
+						...(notice ? { notice } : {}),
+						lastGood,
+					}
+				: undefined,
 		countedDays,
 		insufficientCoverage: insufficientRecordCoverage(answer),
 	};

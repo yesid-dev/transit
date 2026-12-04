@@ -42,6 +42,7 @@
 		recordRatio,
 		tooFewDepartures,
 		unconfirmedTrips,
+		unconfirmedTripsRange,
 		tripsAnHour,
 		tripsOverDays,
 		agencyName,
@@ -365,6 +366,22 @@
 		{:else if measuredRows}<p class="mb-3">{deliveryPartialNote(answer, locale)}</p>
 		{:else if !thin}{@render opening(null)}{/if}
 		{#if measuredRows}
+			{@const deliveryTotals = answer.cells.reduce(
+				(totals, cell) => {
+					const counts = cell.evidence.counts;
+					totals.ran += counts.ran ?? 0;
+					totals.eligible += counts.eligible ?? 0;
+					totals.unconfirmed += counts.unconfirmed ?? 0;
+					return totals;
+				},
+				{ ran: 0, eligible: 0, unconfirmed: 0 },
+			)}
+			{@const deliveryBounds = unconfirmedTripsRange(
+				deliveryTotals.ran,
+				deliveryTotals.eligible,
+				deliveryTotals.unconfirmed,
+				locale,
+			)}
 			<LineReadingTable
 				{title}
 				{locale}
@@ -392,6 +409,7 @@
 					};
 				})}
 			/>
+			{#if deliveryBounds}<p class="mt-3 text-small text-muted-foreground">{deliveryBounds}</p>{/if}
 		{:else if thin}
 			{@const most = Math.max(...answer.cells.map((cell) => cell.evidence.counts.scheduled ?? 0))}
 			{@const minimum = answer.info?.[0]?.minimum_sample}

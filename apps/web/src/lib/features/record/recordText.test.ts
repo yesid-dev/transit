@@ -1,5 +1,14 @@
 import { expect, it } from 'vitest';
-import { countedRecordDays, coverageText, rateStateText, timingBasis } from './recordText.ts';
+import {
+	countedRecordDays,
+	coverageText,
+	excludedLowCoverageText,
+	hoursCoveredText,
+	partialDayNotice,
+	presentRecordLead,
+	rateStateText,
+	timingBasis,
+} from './recordText.ts';
 
 it('distinguishes measured days from the full selected period in both languages', () => {
 	const evidence = {
@@ -70,4 +79,63 @@ it('shows all timing sources and warns only when most times are predictions', ()
 	expect(timingBasis({ punctuality_vehicle_stopped: 1 }, 'fr')).toMatch(
 		/^Heures observées\u00a0: /,
 	);
+});
+
+it('formats hours covered and partial-day notices in both languages', () => {
+	const singlePartial = {
+		covered: 14,
+		scheduled: 20,
+		share: 0.7,
+		partial_day: true,
+		partial_days: 1,
+		days_evaluated: 1,
+		missing_hours: [5, 6, 7, 8, 9, 10],
+	};
+	expect(hoursCoveredText(singlePartial, 'en')).toBe('14 of 20 service hrs covered (partial day)');
+	expect(hoursCoveredText(singlePartial, 'fr')).toBe('14 h sur 20 couvertes (journée partielle)');
+	expect(partialDayNotice({ hours_covered: singlePartial }, 'en')).toBe(
+		'Partial day: 14 of 20 scheduled service hours had live capture.',
+	);
+	expect(partialDayNotice({ hours_covered: singlePartial }, 'fr')).toContain(
+		'Journée partielle\u00a0: 14 des 20 heures de service prévues',
+	);
+
+	expect(excludedLowCoverageText(['2026-11-12'], 'en')).toBe(
+		'1 day excluded (under 25% of scheduled stops observed).',
+	);
+	expect(excludedLowCoverageText(['2026-11-12', '2026-11-13'], 'fr')).toContain(
+		'2 jours exclus (moins de 25\u00a0%',
+	);
+
+	const lead = presentRecordLead(
+		{
+			kind: 'answer',
+			answer: {
+				state: 'measured',
+				state_text: { en: 'Measured', fr: 'Mesuré' },
+				value: { on_time: 0.812 },
+				evidence: {
+					start_date: '2026-11-10',
+					end_date: '2026-11-16',
+					days_included: ['2026-11-10', '2026-11-11'],
+					days_excluded_low_coverage: ['2026-11-12'],
+					counts: { on_time: 812, classified: 1000, scheduled: 1200 },
+					hours_covered: {
+						covered: 120,
+						scheduled: 140,
+						share: 120 / 140,
+						partial_day: true,
+						partial_days: 2,
+						days_evaluated: 7,
+					},
+				},
+			},
+		},
+		'on_time',
+		{ sentence: 'were on time.', sample: ['1,000 stop arrivals'] },
+		'en',
+	);
+	expect(lead.evidence?.hours).toBe('120 of 140 service hrs covered (2 partial days)');
+	expect(lead.evidence?.notice).toContain('2 of 7 measured days had partial capture');
+	expect(lead.evidence?.notice).toContain('1 day excluded');
 });

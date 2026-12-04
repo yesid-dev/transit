@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { AnswerLead, Stamp } from '@yesid/ui/brand';
 	import type { StampProps } from '@yesid/ui/brand';
+	import { StateNotice } from '@yesid/ui/feedback';
 	import type { Snippet } from 'svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { countedLabel } from '#lib/site/presenter.ts';
@@ -34,7 +35,13 @@
 		comparison?: string;
 		actions?: Snippet;
 		meta?: Snippet;
-		evidence?: { sample: string; coverage?: string; lastGood?: boolean };
+		evidence?: {
+			sample: string;
+			coverage?: string;
+			hours?: string;
+			notice?: string;
+			lastGood?: boolean;
+		};
 		fullWidthContext?: boolean;
 		/**
 		 * A long statement (a ranking's leader, with its link) takes the whole first row; the stamp
@@ -93,7 +100,17 @@
 								{#if evidence?.sample}<p>
 										{`${countedLabel(locale)} ${evidence.sample}`}
 									</p>{/if}
+								{#if evidence?.hours}<p>{evidence.hours}</p>{/if}
 								{#if evidence?.coverage}<p>{evidence.coverage}</p>{/if}
+								{#if evidence?.notice}<p>
+										<StateNotice
+											presentation="row"
+											tone="warning"
+											glyph="◐"
+											title={evidence.notice}
+											role="status"
+										/>
+									</p>{/if}
 								{#if evidence?.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
 								{@render meta?.()}
 							</div>

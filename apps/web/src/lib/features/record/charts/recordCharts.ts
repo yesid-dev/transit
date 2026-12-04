@@ -27,7 +27,7 @@ import {
 	stopTrendGap,
 	stopTrendNone,
 } from '#lib/site/presenter.ts';
-import { choose, measuredShare, tally } from '../recordText.ts';
+import { choose, hoursCoveredText, measuredShare, tally } from '../recordText.ts';
 import { recordState, type RecordState } from '../recordStates.ts';
 
 const CANONICAL_HISTOGRAM_BOUNDARIES = [-1, 5] as const;
@@ -462,11 +462,28 @@ export function aggregateTrend(
 ) {
 	const groups = new Map<
 		string,
-		{ total: number; sample: number; readings: number; state?: SeriesCell['state'] }
+		{
+			total: number;
+			sample: number;
+			readings: number;
+			state?: SeriesCell['state'];
+			coveredHours: number;
+			scheduledHours: number;
+			partialDays: number;
+			hoursEvaluated: number;
+		}
 	>();
 	const groupFor = (day: string) => {
 		const key = trendBucketKey(day, bucket);
-		const group = groups.get(key) ?? { total: 0, sample: 0, readings: 0 };
+		const group = groups.get(key) ?? {
+			total: 0,
+			sample: 0,
+			readings: 0,
+			coveredHours: 0,
+			scheduledHours: 0,
+			partialDays: 0,
+			hoursEvaluated: 0,
+		};
 		groups.set(key, group);
 		return group;
 	};
@@ -474,6 +491,13 @@ export function aggregateTrend(
 	for (const cell of series.cells) {
 		if (typeof cell.key.day !== 'string') continue;
 		const group = groupFor(cell.key.day);
+		const hours = cell.evidence.hours_covered;
+		if (hours && hours.scheduled > 0) {
+			group.coveredHours += hours.covered;
+			group.scheduledHours += hours.scheduled;
+			group.partialDays += hours.partial_days;
+			group.hoursEvaluated += hours.days_evaluated;
+		}
 		const counts = cell.evidence.counts;
 		const value = cell.state === 'measured' ? (cell.value[measure] ?? null) : null;
 		const sample = 'denominator' in reduction ? counts[reduction.denominator] : null;
@@ -506,6 +530,17 @@ export function aggregateTrend(
 						: null,
 					sample: group.sample || undefined,
 					state: group.state,
+					hours:
+						group.scheduledHours > 0
+							? {
+									covered: group.coveredHours,
+									scheduled: group.scheduledHours,
+									share: group.coveredHours / group.scheduledHours,
+									partial_day: group.partialDays > 0,
+									partial_days: group.partialDays,
+									days_evaluated: group.hoursEvaluated,
+								}
+							: undefined,
 				},
 			]),
 	);
@@ -586,11 +621,20 @@ export function trendChart(
 			reference,
 			samples: dates.map((date) => {
 				const own = readings.get(date)?.sample;
+				const ownHours = readings.get(date)?.hours;
 				const compare = referenceReadings?.get(date)?.sample;
 				return [
 					...(own == null
 						? []
 						: [{ label: countedLabel(locale), value: countedUnit(own, 'event', locale) }]),
+					...(ownHours
+						? [
+								{
+									label: choose(locale, 'Hours covered:', 'Heures couvertes\u00a0:'),
+									value: hoursCoveredText(ownHours, locale),
+								},
+							]
+						: []),
 					...(compare == null
 						? []
 						: [

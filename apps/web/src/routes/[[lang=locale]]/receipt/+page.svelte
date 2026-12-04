@@ -5,6 +5,7 @@
 	import RecordScreen from '#lib/features/record/RecordScreen.svelte';
 	import { page } from '$app/state';
 	import { RoutePlate } from '@yesid/ui/brand';
+	import { StateNotice } from '@yesid/ui/feedback';
 	import { DashboardGrid, Surface } from '@yesid/ui/layout';
 	import type { DataTableColumn } from '@yesid/ui/table';
 	import { localizeHref } from '#lib/i18n/index.ts';
@@ -37,9 +38,11 @@
 	import {
 		choose,
 		countedRecordDays,
+		hoursCoveredText,
 		lastGoodNote,
 		lowCoverageText,
 		measuredShare,
+		partialDayNotice,
 		tally,
 		timingBasis,
 	} from '#lib/features/record/recordText.ts';
@@ -436,8 +439,20 @@
 					punctuality ? countedRecordDays(punctuality.evidence, lang) : '',
 					lang,
 				)}
+				{@const hours = hoursCoveredText(punctuality?.evidence.hours_covered, lang)}
+				{@const partialNotice = punctuality ? partialDayNotice(punctuality.evidence, lang) : ''}
 				{#if bounds}<p>{bounds}</p>{/if}
 				{#if sample}<p>{t('Counted:', 'Ce qui est compté :')} {sample}</p>{/if}
+				{#if hours}<p>{hours}</p>{/if}
+				{#if partialNotice}<p>
+						<StateNotice
+							presentation="row"
+							tone="warning"
+							glyph="◐"
+							title={partialNotice}
+							role="status"
+						/>
+					</p>{/if}
 				{#if current.kind !== 'answer'}{@render failure(current)}{/if}
 				{#if current.kind === 'answer' && current.lastGood}<p>{lastGoodNote[lang]}</p>{/if}
 				{#if punctuality?.state === 'too_few_to_judge' && punctuality.info?.[0]?.minimum_sample != null && currentSample != null}

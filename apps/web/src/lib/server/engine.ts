@@ -7,8 +7,10 @@ import {
 	dataHealthQuestion,
 	finderQuestion,
 	fleetSupplyQuestion,
+	gpsIntegrityQuestion,
 	measureQuestion,
 	methodQuestion,
+	missingDataQuestion,
 	overviewRankingQuestion,
 	periodQuestion,
 	scheduleDiffQuestion,
@@ -23,9 +25,11 @@ import {
 	departureRanking,
 	finderSeries,
 	fleetSupply,
+	gpsIntegrity,
 	healthResponseSchema,
 	measureAnswer,
 	methodCatalog,
+	missingData,
 	rankingAnswer,
 	rankingsRecord,
 	recordMeasure,
@@ -41,8 +45,12 @@ import {
 	type FinderCell,
 	type FinderSeries,
 	type FleetSupply,
+	type GpsIntegrityAnswer,
+	type GpsIntegrityExample,
+	type HoursCovered,
 	type MeasureAnswer,
 	type MethodEntry,
+	type MissingDataAnswer,
 	type RankingAnswer,
 	type RankingsRecord,
 	type RecordAnswer,
@@ -74,8 +82,12 @@ export type {
 	FinderCell,
 	FinderSeries,
 	FleetSupply,
+	GpsIntegrityAnswer,
+	GpsIntegrityExample,
+	HoursCovered,
 	MeasureAnswer,
 	MethodEntry,
+	MissingDataAnswer,
 	RankingAnswer,
 	RankingsRecord,
 	RecordAnswer,
@@ -226,6 +238,14 @@ export function getMethodCatalog(visitorIp?: string | null) {
 
 export function getRecordDataHealth(period: EnginePeriod) {
 	return recordQuery(dataHealthQuestion(period), dataHealth, period.visitorIp);
+}
+
+export function getMissingData(period: EnginePeriod) {
+	return recordQuery(missingDataQuestion(period), missingData, period.visitorIp);
+}
+
+export function getGpsIntegrity(period: EnginePeriod) {
+	return recordQuery(gpsIntegrityQuestion(period), gpsIntegrity, period.visitorIp);
 }
 
 export function getScheduleDiff(

@@ -5,13 +5,16 @@
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import { SeverityHourGrid, severityStep } from '@yesid/ui/chart';
 	import type { HourGridCell } from '@yesid/ui/chart';
+	import { StateNotice } from '@yesid/ui/feedback';
 	import { DashboardGrid } from '@yesid/ui/layout';
 	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
 	import type {
 		DataHealthAnswer,
 		EngineResult,
+		GpsIntegrityAnswer,
 		MeasureAnswer,
 		MethodEntry,
+		MissingDataAnswer,
 		RecordMeasure,
 		RecordSeries,
 		ScorecardAnswer,
@@ -55,6 +58,8 @@
 		type HealthRow,
 	} from '../health/agencyHealthText.ts';
 	import { healthReading, tableName } from './dataHealthText.ts';
+	import MissingDataTrendChart from '../health/MissingDataTrendChart.svelte';
+	import { gpsIntegritySummary, missingDataFacts } from '../health/missingAndGpsText.ts';
 	import { FactList, FactRow } from '@yesid/ui/reporting';
 	import RecordActionGroup from './RecordActionGroup.svelte';
 	import CiteBlock from './CiteBlock.svelte';
@@ -70,7 +75,14 @@
 	import type { RecordState } from './recordStates.ts';
 	import { recordSectionLinks } from './recordLinks.ts';
 	import { pinnedRecordUrl } from './recordScreen.ts';
-	import { choose, lastGoodNote, recordConnection, tally } from './recordText.ts';
+	import {
+		choose,
+		hoursCoveredText,
+		lastGoodNote,
+		partialDayNotice,
+		recordConnection,
+		tally,
+	} from './recordText.ts';
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 
 	type Result<T> = Awaitable<EngineResult<T>>;
@@ -96,6 +108,8 @@
 			deliveryDays: Result<RecordSeries>;
 			scorecard: Record<AgencyScorecardMeasure, Result<ScorecardAnswer>>;
 			health: Result<DataHealthAnswer>;
+			missingData?: Result<MissingDataAnswer>;
+			gpsIntegrity?: Result<GpsIntegrityAnswer>;
 			methods: Result<MethodEntry[]>;
 		} | null;
 		alerts?: { tracked: boolean; officialUrl?: string };
@@ -119,6 +133,11 @@
 		reports: t('Details in vehicle reports', 'Détails transmis par les véhicules'),
 		predictions: t('Arrival predictions', 'Prévisions d’arrivée'),
 		feeds: t('Feed checks and outages', 'Vérifications des flux et interruptions'),
+		missingData: t(
+			'Missing data: bus silent vs. feed down',
+			'Données manquantes\u00a0: véhicule muet ou flux indisponible',
+		),
+		gpsIntegrity: t('Vehicle position checks', 'Vérification des positions GPS'),
 		days: t('Days in the record', 'Jours dans le bilan'),
 		changes: t('Method changes', 'Mises à jour des méthodes'),
 	});
@@ -284,11 +303,22 @@
 		lead: 'none',
 	} as const);
 	const daysShape = { shape: 'table', rows: 7 } as const;
+	type GpsExampleRow = RecordTableRow & {
+		kind: string;
+		vehicle: string;
+		line: string;
+		detail: string;
+	};
 </script>
 
 {#snippet unavailable(result: EngineResult<unknown>)}
 	<RecordOutcome {result} {locale} />
 {/snippet}
+
+{#snippet gpsKindCell(row: GpsExampleRow)}{row.kind}{/snippet}
+{#snippet gpsVehicleCell(row: GpsExampleRow)}{row.vehicle}{/snippet}
+{#snippet gpsLineCell(row: GpsExampleRow)}{row.line}{/snippet}
+{#snippet gpsDetailCell(row: GpsExampleRow)}{row.detail}{/snippet}
 
 {#snippet stateCell(row: RecordTableRow & HealthRow)}
 	{#if row.state === 'published'}<span class="font-semibold"
@@ -498,6 +528,8 @@
 						{:else}
 							{@const answer = result.answer}
 							{@const coverage = stopEventCoverage(answer, locale)}
+							{@const hours = hoursCoveredText(answer.evidence.hours_covered, locale)}
+							{@const partialNotice = partialDayNotice(answer.evidence, locale)}
 							<RecordAnswer
 								{locale}
 								value={coverage?.value ?? null}
@@ -505,7 +537,12 @@
 								sentence={coverage?.sentence ?? t('Not measured', 'Non mesuré')}
 								time={stamp}
 								evidence={coverage
-									? { sample: coverage.counted, lastGood: result.lastGood }
+									? {
+											sample: coverage.counted,
+											...(hours ? { hours } : {}),
+											...(partialNotice ? { notice: partialNotice } : {}),
+											lastGood: result.lastGood,
+										}
 									: undefined}
 							>
 								{#snippet meta()}
@@ -645,6 +682,145 @@
 			{/if}
 
 			{#if record}
+				{#if record.missingData}
+					{@const missingDataReading = record.missingData}
+					<section id="missing-data" class="min-w-0">
+						<RecordCard title={titles.missingData} {stamp} stampRule>
+							{#await missingDataReading}
+								{#key missingDataReading}<RecordPending
+										{locale}
+										shape={{ shape: 'facts', count: 4 }}
+										answer={missingDataReading}
+									/>{/key}
+							{:then result}
+								{#if result.kind === 'answer'}
+									{@const breakdown = missingDataFacts(result.answer, locale)}
+									{#if breakdown.facts.length}
+										<p class="mb-3 text-small text-muted-foreground">
+											{t(
+												'Separates scheduled service that had no live vehicle signal while feeds were arriving from periods where no usable live feed arrived.',
+												'Sépare le service prévu sans signal de véhicule pendant que les flux arrivaient des périodes où aucun flux utilisable n’est parvenu.',
+											)}
+										</p>
+										{#if breakdown.notice}
+											<div class="mb-3">
+												<StateNotice
+													presentation="row"
+													tone="warning"
+													glyph="◐"
+													title={breakdown.notice}
+													role="status"
+												/>
+											</div>
+										{/if}
+										<FactList>
+											{#each breakdown.facts as fact (fact.id)}
+												<FactRow label={fact.label} labelDetail={fact.detail}>
+													<span class="font-semibold">{fact.value}</span>
+												</FactRow>
+											{/each}
+										</FactList>
+										<MissingDataTrendChart answer={result.answer} {locale} />
+									{:else}
+										<StateMark state="not_measured" {locale} />
+									{/if}
+									{#if result.lastGood}<p class="mt-2">{lastGoodNote[locale]}</p>{/if}
+								{:else}{@render unavailable(result)}{/if}
+							{/await}
+							{#snippet evidence()}
+								{#await missingDataReading then result}
+									{#if result.kind === 'answer'}
+										{@const sample = missingDataFacts(result.answer, locale).sample}
+										{#if sample}<RecordEvidenceLine {locale} {sample} versions="" />{/if}
+									{/if}
+								{/await}
+							{/snippet}
+						</RecordCard>
+					</section>
+				{/if}
+
+				{#if record.gpsIntegrity}
+					{@const gpsIntegrityReading = record.gpsIntegrity}
+					<section id="gps-integrity" class="min-w-0">
+						<RecordCard title={titles.gpsIntegrity} {stamp} stampRule>
+							{#await gpsIntegrityReading}
+								{#key gpsIntegrityReading}<RecordPending
+										{locale}
+										shape={{ shape: 'facts', count: 4 }}
+										answer={gpsIntegrityReading}
+									/>{/key}
+							{:then result}
+								{#if result.kind === 'answer'}
+									{@const gps = gpsIntegritySummary(result.answer, locale)}
+									{#if result.answer.state === 'not_tracked'}
+										<p><StateMark state="not_tracked" {locale} /></p>
+										<p class="mt-2 text-small text-muted-foreground">
+											{t(
+												`${agencyLabel} does not publish a vehicle positions feed for these dates.`,
+												`${french.subject} ne publie pas de flux de positions de véhicules pour ces dates.`,
+											)}
+										</p>
+									{:else if result.answer.state !== 'measured'}
+										<StateMark state="not_measured" {locale} />
+									{:else}
+										{#if gps.sentence}<p class="mb-3">{gps.sentence}</p>{/if}
+										<FactList>
+											{#each gps.facts as fact (fact.id)}
+												<FactRow label={fact.label} labelDetail={fact.detail}>
+													<span class="font-semibold">{fact.value}</span>
+												</FactRow>
+											{/each}
+										</FactList>
+										{#if gps.examples.length}
+											<div class="mt-4">
+												<h3 class="mb-2 text-subheading font-semibold">
+													{t('Sample flagged readings', 'Exemples de relevés signalés')}
+												</h3>
+												<RecordDataTable
+													{locale}
+													title={titles.gpsIntegrity}
+													rowHeader={t('Date', 'Date')}
+													rows={gps.examples}
+													columns={[
+														{
+															key: 'kind',
+															header: t('Check', 'Vérification'),
+															cell: gpsKindCell,
+															font: 'body',
+														},
+														{
+															key: 'vehicle',
+															header: t('Vehicle', 'Véhicule'),
+															cell: gpsVehicleCell,
+														},
+														{ key: 'line', header: t('Line', 'Ligne'), cell: gpsLineCell },
+														{
+															key: 'detail',
+															header: t('Reading', 'Relevé'),
+															cell: gpsDetailCell,
+															font: 'body',
+														},
+													]}
+													value="kind"
+												/>
+											</div>
+										{/if}
+									{/if}
+									{#if result.lastGood}<p class="mt-2">{lastGoodNote[locale]}</p>{/if}
+								{:else}{@render unavailable(result)}{/if}
+							{/await}
+							{#snippet evidence()}
+								{#await gpsIntegrityReading then result}
+									{#if result.kind === 'answer'}
+										{@const sample = gpsIntegritySummary(result.answer, locale).sample}
+										{#if sample}<RecordEvidenceLine {locale} {sample} versions="" />{/if}
+									{/if}
+								{/await}
+							{/snippet}
+						</RecordCard>
+					</section>
+				{/if}
+
 				<section id="days-in-record" class="min-w-0">
 					<RecordCard interactive title={titles.days} {stamp} stampRule reserve={daysShape}>
 						{#await record.health}
