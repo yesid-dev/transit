@@ -16,6 +16,7 @@
 	block={data.block}
 	vehicle={data.vehicle}
 	line={data.line}
+	invalidSelector={data.invalidSelector}
 	shifts={data.shifts}
 	{routes}
 	{locale}

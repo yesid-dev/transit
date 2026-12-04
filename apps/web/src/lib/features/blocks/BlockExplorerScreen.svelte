@@ -52,6 +52,7 @@
 		block,
 		vehicle,
 		line,
+		invalidSelector = false,
 		shifts,
 		routes,
 		locale,
@@ -63,6 +64,7 @@
 		block: string | null;
 		vehicle: string | null;
 		line: string | null;
+		invalidSelector?: boolean;
 		shifts: Promise<EngineResult<BlockShifts>> | EngineResult<BlockShifts> | null;
 		routes: readonly RouteChoice[];
 		locale: Locale;
@@ -136,22 +138,34 @@
 		}
 	}
 
-	function stepDay(delta: number) {
-		const anchor = isIsoDate(dateInput) ? dateInput : (maxDate ?? '');
-		if (!isIsoDate(anchor)) return;
-		const shifted = shiftIsoDate(anchor, delta);
-		if (minDate && shifted < minDate) return;
-		if (maxDate && shifted > maxDate) return;
-		dateInput = shifted;
-		applySelection();
-	}
-
-	const canStepBack = $derived(
-		isIsoDate(dateInput) && (!minDate || shiftIsoDate(dateInput, -1) >= minDate),
-	);
-	const canStepForward = $derived(
-		isIsoDate(dateInput) && (!maxDate || shiftIsoDate(dateInput, 1) <= maxDate),
-	);
+	const prevDayHref = $derived.by(() => {
+		if (!isIsoDate(dateInput)) return null;
+		const shifted = shiftIsoDate(dateInput, -1);
+		if (minDate && shifted < minDate) return null;
+		const selector =
+			lookupMode === 'block' && blockInput.trim()
+				? { block: blockInput.trim() }
+				: lookupMode === 'vehicle' && vehicleInput.trim()
+					? { vehicle: vehicleInput.trim() }
+					: selectedLine
+						? { line: selectedLine }
+						: {};
+		return buildUrl(shifted, selector);
+	});
+	const nextDayHref = $derived.by(() => {
+		if (!isIsoDate(dateInput)) return null;
+		const shifted = shiftIsoDate(dateInput, 1);
+		if (maxDate && shifted > maxDate) return null;
+		const selector =
+			lookupMode === 'block' && blockInput.trim()
+				? { block: blockInput.trim() }
+				: lookupMode === 'vehicle' && vehicleInput.trim()
+					? { vehicle: vehicleInput.trim() }
+					: selectedLine
+						? { line: selectedLine }
+						: {};
+		return buildUrl(shifted, selector);
+	});
 
 	const csvHref = $derived.by(() => {
 		if (!date || (!block && !vehicle && !line)) return null;
@@ -193,7 +207,11 @@
 			numeric: true,
 			cell: candDisrupted,
 		},
-		{ key: 'span', header: t('Service span', 'Plage'), cell: candSpan },
+		{
+			key: 'span',
+			header: t('First and last departure', 'Premier et dernier départ'),
+			cell: candSpan,
+		},
 		{ key: 'routes', header: t('Lines worked', 'Lignes desservies'), cell: candRoutes },
 	]);
 
@@ -281,6 +299,7 @@
 								<span>{t('Line', 'Ligne')}</span>
 								<Combobox
 									searchable
+									name="line"
 									fold={foldSearchText}
 									options={routeOptions}
 									bind:value={selectedLine}
@@ -319,24 +338,16 @@
 								? t('List shifts on line', 'Lister les quarts de la ligne')
 								: t('Inspect shift', 'Inspecter le quart')}
 						</Button>
-						<Button
-							type="button"
-							variant="outline"
-							class="min-h-11"
-							disabled={!canStepBack}
-							onclick={() => stepDay(-1)}
-						>
-							{t('Previous day', 'Jour précédent')}
-						</Button>
-						<Button
-							type="button"
-							variant="outline"
-							class="min-h-11"
-							disabled={!canStepForward}
-							onclick={() => stepDay(1)}
-						>
-							{t('Next day', 'Jour suivant')}
-						</Button>
+						{#if prevDayHref}
+							<Button href={prevDayHref} variant="outline" class="min-h-11">
+								{t('Previous day', 'Jour précédent')}
+							</Button>
+						{/if}
+						{#if nextDayHref}
+							<Button href={nextDayHref} variant="outline" class="min-h-11">
+								{t('Next day', 'Jour suivant')}
+							</Button>
+						{/if}
 						{#if csvHref}
 							<a
 								class="inline-flex min-h-11 items-center px-2 text-primary underline"
@@ -350,7 +361,18 @@
 			</RecordCard>
 		</RecordGroup>
 
-		{#if !date || (!block && !vehicle && !line) || !shifts}
+		{#if invalidSelector}
+			<RecordGroup>
+				<RecordCard title={t('Invalid selection', 'Sélection invalide')}>
+					<p role="alert" class="text-muted-foreground">
+						{t(
+							'Enter a valid line, vehicle number, or block ID (up to 256 characters, no control characters).',
+							'Saisissez une ligne, un numéro de véhicule ou un identifiant de bloc valide (256 caractères maximum, sans caractères de contrôle).',
+						)}
+					</p>
+				</RecordCard>
+			</RecordGroup>
+		{:else if !date || (!block && !vehicle && !line) || !shifts}
 			<RecordGroup>
 				<RecordCard title={t('How to explore a shift', 'Comment explorer un quart')}>
 					<p class="text-muted-foreground">
@@ -386,7 +408,11 @@
 						<RecordCard title={t('Shift unavailable', 'Quart indisponible')}>
 							<p>
 								<StateMark
-									state={result.answer.state === 'not_tracked' ? 'not_tracked' : 'not_measured'}
+									state={result.answer.state === 'not_published'
+										? 'not_published'
+										: result.answer.state === 'not_tracked'
+											? 'not_tracked'
+											: 'not_measured'}
 									{locale}
 								/>
 								{formatBlocksReason(result.answer.reason, locale)}
@@ -478,7 +504,11 @@
 							line: trip.route_id
 								? (routeShort.get(trip.route_id) ?? trip.route_id)
 								: t('Unknown', 'Inconnu'),
-							block: trip.block_id ?? t('Not tracked', 'Non suivi'),
+							block:
+								trip.block_id ??
+								(answer.block_tracking === 'not_tracked'
+									? t('Not tracked', 'Non suivi')
+									: t('Not published', 'Non publié')),
 							vehicle: trip.vehicle_id
 								? trip.swapped_from_vehicle
 									? t(

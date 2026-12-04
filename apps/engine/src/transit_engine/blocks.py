@@ -40,8 +40,8 @@ _TRIP_STATE_LABELS: dict[str, Text] = {
 
 _REASON_LABELS: dict[str, Text] = {
     "requires_v13": Text(
-        "Block IDs require v13 clean days",
-        "Les identifiants de bloc exigent des journées propres v13",
+        "Block IDs are not stored for this service date",
+        "Les identifiants de bloc ne sont pas enregistrés pour cette date de service",
     ),
     "blocks_not_published": Text(
         "This agency did not publish GTFS block IDs on this service date",
@@ -190,78 +190,35 @@ def _block_column_present(conn: duckdb.DuckDBPyConnection, trip_days_path: str) 
     return "block_id" in cols
 
 
-def _load_day_trips(
+def _load_trip_days(
     conn: duckdb.DuckDBPyConnection,
-    paths: dict[str, str],
+    trip_days_path: str,
     city: str,
     version: str,
     day: date,
     *,
     has_block_column: bool,
 ) -> list[dict[str, Any]]:
+    """Read lightweight trip_days rows first so graph expansion avoids scanning stop_events."""
     check_query()
-    block_expr = "t.block_id" if has_block_column else "NULL::VARCHAR"
+    block_expr = "block_id" if has_block_column else "NULL::VARCHAR"
     rows = conn.execute(
         f"""
-        WITH sched AS (
-            SELECT
-                trip_id,
-                arg_min(
-                    coalesce(scheduled_departure_seconds, scheduled_arrival_seconds),
-                    stop_sequence
-                ) AS start_sec,
-                arg_max(
-                    coalesce(scheduled_arrival_seconds, scheduled_departure_seconds),
-                    stop_sequence
-                ) AS end_sec
-            FROM read_parquet(?, hive_partitioning = false)
-            WHERE provider = ? AND cleaning_version = ? AND service_date = ?
-            GROUP BY trip_id
-        ),
-        delays AS (
-            SELECT
-                trip_id,
-                arg_min(delay_seconds, stop_sequence)
-                    FILTER (WHERE delay_seconds IS NOT NULL) AS first_delay,
-                arg_max(delay_seconds, stop_sequence)
-                    FILTER (WHERE delay_seconds IS NOT NULL) AS last_delay
-            FROM read_parquet(?, hive_partitioning = false)
-            WHERE provider = ? AND cleaning_version = ? AND service_date = ?
-            GROUP BY trip_id
-        )
         SELECT
-            t.trip_id,
-            t.route_id,
-            t.direction_id,
+            trip_id,
+            route_id,
+            direction_id,
             {block_expr} AS block_id,
-            t.vehicle_id,
-            t.state,
-            t.state_reason,
-            t.route_has_live_data,
-            s.start_sec,
-            s.end_sec,
-            d.first_delay,
-            d.last_delay
-        FROM read_parquet(?, hive_partitioning = false) t
-        LEFT JOIN sched s USING (trip_id)
-        LEFT JOIN delays d USING (trip_id)
-        WHERE t.provider = ? AND t.cleaning_version = ? AND t.service_date = ?
-            AND t.state <> 'added'
+            vehicle_id,
+            state,
+            state_reason,
+            route_has_live_data,
+            CASE WHEN scheduled_start_utc IS NOT NULL THEN epoch(scheduled_start_utc) END
+        FROM read_parquet(?, hive_partitioning = false)
+        WHERE provider = ? AND cleaning_version = ? AND service_date = ?
+            AND state <> 'added'
         """,
-        [
-            paths[SCHEDULED_STOP_TIMES],
-            city,
-            version,
-            day,
-            paths[STOP_EVENTS],
-            city,
-            version,
-            day,
-            paths[TRIP_DAYS],
-            city,
-            version,
-            day,
-        ],
+        [trip_days_path, city, version, day],
     ).fetchall()
     trips: list[dict[str, Any]] = []
     for (
@@ -273,10 +230,7 @@ def _load_day_trips(
         state,
         state_reason,
         route_has_live_data,
-        start_sec,
-        end_sec,
-        first_delay,
-        last_delay,
+        start_ts,
     ) in rows:
         clean_block = str(block_id).strip() if block_id is not None else None
         clean_vehicle = str(vehicle_id).strip() if vehicle_id is not None else None
@@ -290,17 +244,97 @@ def _load_day_trips(
                 "state": str(state),
                 "state_reason": str(state_reason) if state_reason is not None else None,
                 "route_has_live_data": bool(route_has_live_data),
-                "scheduled_start_seconds": int(start_sec) if start_sec is not None else None,
-                "scheduled_end_seconds": int(end_sec) if end_sec is not None else None,
-                "scheduled_start": format_gtfs_time(int(start_sec))
-                if start_sec is not None
-                else None,
-                "scheduled_end": format_gtfs_time(int(end_sec)) if end_sec is not None else None,
-                "first_delay_seconds": int(first_delay) if first_delay is not None else None,
-                "last_delay_seconds": int(last_delay) if last_delay is not None else None,
+                "_start_ts": float(start_ts) if start_ts is not None else None,
+                "scheduled_start_seconds": None,
+                "scheduled_end_seconds": None,
+                "scheduled_start": None,
+                "scheduled_end": None,
+                "first_delay_seconds": None,
+                "last_delay_seconds": None,
             }
         )
     return trips
+
+
+def _attach_timings_and_delays(
+    conn: duckdb.DuckDBPyConnection,
+    paths: dict[str, str],
+    city: str,
+    version: str,
+    day: date,
+    trips: list[dict[str, Any]],
+    *,
+    include_delays: bool,
+) -> None:
+    """Aggregate scheduled_stop_times (and optionally stop_events) only for matched trip_ids."""
+    if not trips:
+        return
+    check_query()
+    trip_ids = [trip["trip_id"] for trip in trips]
+    sched_rows = conn.execute(
+        """
+        SELECT
+            trip_id,
+            arg_min(
+                coalesce(scheduled_departure_seconds, scheduled_arrival_seconds),
+                stop_sequence
+            ) AS start_sec,
+            arg_max(
+                coalesce(scheduled_arrival_seconds, scheduled_departure_seconds),
+                stop_sequence
+            ) AS end_sec
+        FROM read_parquet(?, hive_partitioning = false)
+        WHERE provider = ? AND cleaning_version = ? AND service_date = ?
+            AND trip_id = ANY(?)
+        GROUP BY trip_id
+        """,
+        [paths[SCHEDULED_STOP_TIMES], city, version, day, trip_ids],
+    ).fetchall()
+    sched_map = {
+        str(tid): (
+            int(start_sec) if start_sec is not None else None,
+            int(end_sec) if end_sec is not None else None,
+        )
+        for tid, start_sec, end_sec in sched_rows
+    }
+
+    delay_map: dict[str, tuple[int | None, int | None]] = {}
+    if include_delays:
+        check_query()
+        delay_rows = conn.execute(
+            """
+            SELECT
+                trip_id,
+                arg_min(delay_seconds, stop_sequence)
+                    FILTER (WHERE delay_seconds IS NOT NULL) AS first_delay,
+                arg_max(delay_seconds, stop_sequence)
+                    FILTER (WHERE delay_seconds IS NOT NULL) AS last_delay
+            FROM read_parquet(?, hive_partitioning = false)
+            WHERE provider = ? AND cleaning_version = ? AND service_date = ?
+                AND trip_id = ANY(?)
+            GROUP BY trip_id
+            """,
+            [paths[STOP_EVENTS], city, version, day, trip_ids],
+        ).fetchall()
+        delay_map = {
+            str(tid): (
+                int(first_d) if first_d is not None else None,
+                int(last_d) if last_d is not None else None,
+            )
+            for tid, first_d, last_d in delay_rows
+        }
+
+    for trip in trips:
+        tid = trip["trip_id"]
+        start_sec, end_sec = sched_map.get(tid, (None, None))
+        trip["scheduled_start_seconds"] = start_sec
+        trip["scheduled_end_seconds"] = end_sec
+        trip["scheduled_start"] = format_gtfs_time(start_sec) if start_sec is not None else None
+        trip["scheduled_end"] = format_gtfs_time(end_sec) if end_sec is not None else None
+        first_d, last_d = delay_map.get(tid, (None, None))
+        trip["first_delay_seconds"] = first_d
+        trip["last_delay_seconds"] = last_d
+        trip.pop("_start_ts", None)
 
 
 def _trip_sort_key(trip: dict[str, Any]) -> tuple[bool, int, str]:
@@ -339,58 +373,76 @@ def _expand_shift_graph(
     truncated = False
     while queue:
         kind, node_id, depth = queue.popleft()
-        if depth >= MAX_BFS_HOPS:
-            continue
         if kind == "block":
-            for trip in by_block.get(node_id, ()):
-                vid = trip["vehicle_id"]
-                if vid is not None and vid not in visited_vehicles:
-                    if len(visited_blocks) + len(visited_vehicles) >= MAX_GRAPH_NODES:
-                        truncated = True
-                        break
-                    visited_vehicles.add(vid)
-                    queue.append(("vehicle", vid, depth + 1))
+            neighbors = [
+                trip["vehicle_id"]
+                for trip in by_block.get(node_id, ())
+                if trip["vehicle_id"] is not None and trip["vehicle_id"] not in visited_vehicles
+            ]
+            if depth >= MAX_BFS_HOPS:
+                if neighbors:
+                    truncated = True
+                continue
+            for vid in neighbors:
+                if vid in visited_vehicles:
+                    continue
+                if len(visited_blocks) + len(visited_vehicles) >= MAX_GRAPH_NODES:
+                    truncated = True
+                    break
+                visited_vehicles.add(vid)
+                queue.append(("vehicle", vid, depth + 1))
         elif use_blocks:
-            for trip in by_vehicle.get(node_id, ()):
-                bid = trip["block_id"]
-                if bid is not None and bid not in visited_blocks:
-                    if len(visited_blocks) + len(visited_vehicles) >= MAX_GRAPH_NODES:
-                        truncated = True
-                        break
-                    visited_blocks.add(bid)
-                    queue.append(("block", bid, depth + 1))
+            neighbors = [
+                trip["block_id"]
+                for trip in by_vehicle.get(node_id, ())
+                if trip["block_id"] is not None and trip["block_id"] not in visited_blocks
+            ]
+            if depth >= MAX_BFS_HOPS:
+                if neighbors:
+                    truncated = True
+                continue
+            for bid in neighbors:
+                if bid in visited_blocks:
+                    continue
+                if len(visited_blocks) + len(visited_vehicles) >= MAX_GRAPH_NODES:
+                    truncated = True
+                    break
+                visited_blocks.add(bid)
+                queue.append(("block", bid, depth + 1))
         if truncated:
             break
 
     matched = [
-        trip
+        dict(trip)
         for trip in all_trips
         if (use_blocks and trip["block_id"] in visited_blocks)
         or (trip["vehicle_id"] in visited_vehicles)
     ]
-    matched.sort(key=_trip_sort_key)
     return visited_blocks, visited_vehicles, matched, truncated
 
 
 def _annotate_trips(
     trips: list[dict[str, Any]],
     *,
-    group_by_block: bool,
+    layover_by_block: bool,
+    detect_swaps: bool,
 ) -> tuple[list[dict[str, Any]], int]:
-    """Attach scheduled layover and vehicle-swap markers along each block or vehicle sequence."""
+    """Attach scheduled layovers (grouped by active focus) and per-block vehicle-swap markers."""
     prev_end_by_group: dict[str, int | None] = {}
     prev_vehicle_by_block: dict[str, str | None] = {}
     swaps = 0
     annotated: list[dict[str, Any]] = []
 
     for trip in trips:
-        group_key = (
-            f"b:{trip['block_id']}"
-            if group_by_block and trip["block_id"] is not None
-            else f"v:{trip['vehicle_id']}"
-            if trip["vehicle_id"] is not None
-            else trip["trip_id"]
-        )
+        if layover_by_block and trip["block_id"] is not None:
+            group_key = f"b:{trip['block_id']}"
+        elif trip["vehicle_id"] is not None:
+            group_key = f"v:{trip['vehicle_id']}"
+        elif trip["block_id"] is not None:
+            group_key = f"b:{trip['block_id']}"
+        else:
+            group_key = trip["trip_id"]
+
         prev_end = prev_end_by_group.get(group_key)
         start_sec = trip["scheduled_start_seconds"]
         layover = (
@@ -402,7 +454,7 @@ def _annotate_trips(
             prev_end_by_group[group_key] = trip["scheduled_end_seconds"]
 
         swapped_from: str | None = None
-        if group_by_block and trip["block_id"] is not None and trip["vehicle_id"] is not None:
+        if detect_swaps and trip["block_id"] is not None and trip["vehicle_id"] is not None:
             last_v = prev_vehicle_by_block.get(trip["block_id"])
             if last_v is not None and last_v != trip["vehicle_id"]:
                 swapped_from = last_v
@@ -482,139 +534,170 @@ def block_shifts(
                 days_pending=0,
                 started=started,
             )
-        all_trips = _load_day_trips(
-            conn, paths, city, version, day, has_block_column=has_block_col
+
+        all_trips = _load_trip_days(
+            conn, paths[TRIP_DAYS], city, version, day, has_block_column=has_block_col
+        )
+        any_block_published = has_block_col and any(
+            trip["block_id"] is not None for trip in all_trips
+        )
+        block_tracking = (
+            "published"
+            if any_block_published
+            else "not_published"
+            if has_block_col
+            else "not_tracked"
         )
 
-    any_block_published = has_block_col and any(trip["block_id"] is not None for trip in all_trips)
-    block_tracking = (
-        "published"
-        if any_block_published
-        else "not_published"
-        if has_block_col
-        else "not_tracked"
+        if mode == "block" and not any_block_published:
+            return _empty_answer(
+                city=city,
+                day=day,
+                mode=mode,
+                query_value=query_value,
+                version=version,
+                state="not_published",
+                block_tracking="not_published",
+                reason="blocks_not_published",
+                day_info=day_info,
+                days_pending=0,
+                started=started,
+            )
+
+        if mode == "line":
+            line_trips = [trip for trip in all_trips if trip["route_id"] == query_value]
+            line_has_blocks = has_block_col and any(
+                trip["block_id"] is not None for trip in line_trips
+            )
+            candidate_kind = "block" if line_has_blocks else "vehicle"
+            line_block_tracking = (
+                "published"
+                if line_has_blocks
+                else "not_published"
+                if has_block_col
+                else "not_tracked"
+            )
+            key_field = "block_id" if candidate_kind == "block" else "vehicle_id"
+            selected_ids = {
+                str(trip[key_field]) for trip in line_trips if trip[key_field] is not None
+            }
+            candidate_trips = [
+                dict(trip)
+                for trip in all_trips
+                if trip[key_field] is not None and trip[key_field] in selected_ids
+            ]
+            _attach_timings_and_delays(
+                conn, paths, city, version, day, candidate_trips, include_delays=False
+            )
+            grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+            for trip in candidate_trips:
+                cid = trip[key_field]
+                if cid is not None:
+                    grouped[cid].append(trip)
+
+            candidates: list[dict[str, Any]] = []
+            for cid, group_trips in grouped.items():
+                group_trips.sort(key=_trip_sort_key)
+                starts = [
+                    t["scheduled_start"] for t in group_trips if t["scheduled_start"] is not None
+                ]
+                routes = sorted({t["route_id"] for t in group_trips if t["route_id"] is not None})
+                partner_field = "vehicle_id" if candidate_kind == "block" else "block_id"
+                partners = sorted(
+                    {t[partner_field] for t in group_trips if t[partner_field] is not None}
+                )
+                candidates.append(
+                    {
+                        "id": cid,
+                        "kind": candidate_kind,
+                        "trip_count": len(group_trips),
+                        "ran_count": sum(t["state"] == "ran" for t in group_trips),
+                        "cancelled_count": sum(t["state"] == "cancelled" for t in group_trips),
+                        "missing_count": sum(t["state"] == "missing" for t in group_trips),
+                        "first_departure": starts[0] if starts else None,
+                        "last_departure": starts[-1] if starts else None,
+                        "routes": routes,
+                        "partners": partners,
+                    }
+                )
+            candidates.sort(
+                key=lambda row: (
+                    -(row["cancelled_count"] + row["missing_count"]),
+                    -row["trip_count"],
+                    row["id"],
+                )
+            )
+            total_candidates = len(candidates)
+            truncated_candidates = total_candidates > MAX_LINE_CANDIDATES
+            candidates = candidates[:MAX_LINE_CANDIDATES]
+            return {
+                "city": city,
+                "service_date": day.isoformat(),
+                "day_type": _day_type(day),
+                "mode": mode,
+                "query": query_value,
+                "state": "measured",
+                "state_text": STATES["measured"]._asdict(),
+                "block_tracking": line_block_tracking,
+                "reason": None,
+                "day": day_info,
+                "summary": {
+                    "trip_count": len(line_trips),
+                    "ran_count": sum(t["state"] == "ran" for t in line_trips),
+                    "cancelled_count": sum(t["state"] == "cancelled" for t in line_trips),
+                    "missing_count": sum(t["state"] == "missing" for t in line_trips),
+                    "unconfirmed_count": sum(t["state"] == "unconfirmed" for t in line_trips),
+                    "not_measured_count": sum(t["state"] == "not_measured" for t in line_trips),
+                    "block_count": total_candidates if candidate_kind == "block" else 0,
+                    "vehicle_count": total_candidates if candidate_kind == "vehicle" else 0,
+                    "swap_count": 0,
+                    "routes_touched": [query_value] if line_trips else [],
+                    "graph_truncated": truncated_candidates,
+                },
+                "blocks": [],
+                "vehicles": [],
+                "trips": [],
+                "candidates": candidates,
+                "evidence": {
+                    "cleaning_version": version,
+                    "method_version": BLOCKS_METHOD_VERSION,
+                    "days_pending": 0,
+                    "query_ms": round((perf_counter() - started) * 1000, 1),
+                },
+            }
+
+        # Mode == "block" or "vehicle": expand graph on trip_days first, then aggregate timings.
+        visited_blocks, visited_vehicles, matched, truncated = _expand_shift_graph(
+            all_trips,
+            seed_kind=mode,
+            seed_id=query_value,
+            use_blocks=any_block_published,
+        )
+        if not matched:
+            return _empty_answer(
+                city=city,
+                day=day,
+                mode=mode,
+                query_value=query_value,
+                version=version,
+                state="not_measured",
+                block_tracking=block_tracking,
+                reason="entity_not_found",
+                day_info=day_info,
+                days_pending=0,
+                started=started,
+            )
+
+        _attach_timings_and_delays(
+            conn, paths, city, version, day, matched, include_delays=True
+        )
+        matched.sort(key=_trip_sort_key)
+
+    annotated, swap_count = _annotate_trips(
+        matched,
+        layover_by_block=(mode == "block" and any_block_published),
+        detect_swaps=any_block_published,
     )
-
-    if mode == "block" and not any_block_published:
-        return _empty_answer(
-            city=city,
-            day=day,
-            mode=mode,
-            query_value=query_value,
-            version=version,
-            state="not_tracked",
-            block_tracking="not_published",
-            reason="blocks_not_published",
-            day_info=day_info,
-            days_pending=0,
-            started=started,
-        )
-
-    if mode == "line":
-        line_trips = [trip for trip in all_trips if trip["route_id"] == query_value]
-        candidate_kind = "block" if any_block_published else "vehicle"
-        key_field = "block_id" if candidate_kind == "block" else "vehicle_id"
-        selected_ids = {
-            str(trip[key_field]) for trip in line_trips if trip[key_field] is not None
-        }
-        grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        for trip in all_trips:
-            cid = trip[key_field]
-            if cid is not None and cid in selected_ids:
-                grouped[cid].append(trip)
-        candidates: list[dict[str, Any]] = []
-        for cid, group_trips in grouped.items():
-            group_trips.sort(key=_trip_sort_key)
-            starts = [t["scheduled_start"] for t in group_trips if t["scheduled_start"] is not None]
-            routes = sorted({t["route_id"] for t in group_trips if t["route_id"] is not None})
-            partners = sorted(
-                {
-                    t["vehicle_id" if candidate_kind == "block" else "block_id"]
-                    for t in group_trips
-                    if t["vehicle_id" if candidate_kind == "block" else "block_id"] is not None
-                }
-            )
-            candidates.append(
-                {
-                    "id": cid,
-                    "kind": candidate_kind,
-                    "trip_count": len(group_trips),
-                    "ran_count": sum(t["state"] == "ran" for t in group_trips),
-                    "cancelled_count": sum(t["state"] == "cancelled" for t in group_trips),
-                    "missing_count": sum(t["state"] == "missing" for t in group_trips),
-                    "first_departure": starts[0] if starts else None,
-                    "last_departure": starts[-1] if starts else None,
-                    "routes": routes,
-                    "partners": partners,
-                }
-            )
-        candidates.sort(
-            key=lambda row: (
-                -(row["cancelled_count"] + row["missing_count"]),
-                -row["trip_count"],
-                row["id"],
-            )
-        )
-        candidates = candidates[:MAX_LINE_CANDIDATES]
-        return {
-            "city": city,
-            "service_date": day.isoformat(),
-            "day_type": _day_type(day),
-            "mode": mode,
-            "query": query_value,
-            "state": "measured",
-            "state_text": STATES["measured"]._asdict(),
-            "block_tracking": block_tracking,
-            "reason": None,
-            "day": day_info,
-            "summary": {
-                "trip_count": len(line_trips),
-                "ran_count": sum(t["state"] == "ran" for t in line_trips),
-                "cancelled_count": sum(t["state"] == "cancelled" for t in line_trips),
-                "missing_count": sum(t["state"] == "missing" for t in line_trips),
-                "unconfirmed_count": sum(t["state"] == "unconfirmed" for t in line_trips),
-                "not_measured_count": sum(t["state"] == "not_measured" for t in line_trips),
-                "block_count": len(candidates) if candidate_kind == "block" else 0,
-                "vehicle_count": len(candidates) if candidate_kind == "vehicle" else 0,
-                "swap_count": 0,
-                "routes_touched": [query_value] if line_trips else [],
-                "graph_truncated": False,
-            },
-            "blocks": [],
-            "vehicles": [],
-            "trips": [],
-            "candidates": candidates,
-            "evidence": {
-                "cleaning_version": version,
-                "method_version": BLOCKS_METHOD_VERSION,
-                "days_pending": 0,
-                "query_ms": round((perf_counter() - started) * 1000, 1),
-            },
-        }
-
-    # Mode == "block" or "vehicle"
-    visited_blocks, visited_vehicles, matched, truncated = _expand_shift_graph(
-        all_trips,
-        seed_kind=mode,
-        seed_id=query_value,
-        use_blocks=any_block_published,
-    )
-    if not matched:
-        return _empty_answer(
-            city=city,
-            day=day,
-            mode=mode,
-            query_value=query_value,
-            version=version,
-            state="not_measured",
-            block_tracking=block_tracking,
-            reason="entity_not_found",
-            day_info=day_info,
-            days_pending=0,
-            started=started,
-        )
-
-    annotated, swap_count = _annotate_trips(matched, group_by_block=any_block_published)
 
     block_summaries = [
         {

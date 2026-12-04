@@ -13,6 +13,7 @@ published, so nothing stays on the builder's disk.
 
 import hashlib
 import json
+import re
 from collections.abc import Iterator
 from dataclasses import asdict
 from datetime import UTC, date, datetime
@@ -41,7 +42,7 @@ from transit_ops.stretch_passes import (
 )
 
 SOURCE_FILES = ("vehicle_positions.parquet", "scheduled_stop_times.parquet", "trip_days.parquet")
-_MIN_SOURCE_VERSION = 12
+_SUPPORTED_SOURCE_VERSIONS = frozenset(("12", "13"))
 
 
 class CleanDayNotMeasured(ValueError):
@@ -53,19 +54,19 @@ def stretch_key_prefix(provider: str, day: date) -> str:
 
 
 def source_receipt(payload: bytes, provider: str, day: date) -> dict[str, object]:
-    """The measured clean-day receipt (v12+), or CleanDayNotMeasured."""
+    """The measured clean-day receipt (v12 or v13), or CleanDayNotMeasured."""
     manifest = json.loads(payload)
     raw_version = manifest.get("cleaning_version") if isinstance(manifest, dict) else None
     version_ok = (
         isinstance(raw_version, str)
-        and raw_version.isdigit()
-        and int(raw_version) >= _MIN_SOURCE_VERSION
+        and re.fullmatch(r"[0-9]+", raw_version) is not None
+        and raw_version in _SUPPORTED_SOURCE_VERSIONS
     )
     if not isinstance(manifest, dict) or (
         manifest.get("provider"),
         manifest.get("service_date"),
     ) != (provider, day.isoformat()) or not version_ok:
-        raise CleanDayNotMeasured("The clean-day receipt is not a measured v12+ day")
+        raise CleanDayNotMeasured("The clean-day receipt is not a measured v12/v13 day")
     files = manifest.get("files")
     if "status" in manifest or not isinstance(files, dict):
         raise CleanDayNotMeasured("The clean day was settled without measured tables")

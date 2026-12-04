@@ -135,6 +135,12 @@ def test_blocks_v13_swap_graph_layovers_delays_and_line_candidates(tmp_path: Pat
     assert line_answer["candidates"][0]["kind"] == "block"
     assert line_answer["candidates"][0]["cancelled_count"] == 1
 
+    # Vehicle lookup computes layovers across blocks for V200 (09:10 -> 09:20 = 600s).
+    veh_answer = block_shifts(store, "stm", day, vehicle="V200")
+    veh_by_id = {row["trip_id"]: row for row in veh_answer["trips"]}
+    assert veh_by_id["T5"]["scheduled_layover_seconds"] == 600
+    assert veh_by_id["T4"]["swapped_from_vehicle"] == "V100"
+
 
 def test_blocks_v13_not_published_and_v12_fallback(tmp_path: Path) -> None:
     day = THURSDAY
@@ -154,7 +160,7 @@ def test_blocks_v13_not_published_and_v12_fallback(tmp_path: Path) -> None:
         blocks={"T1": None, "T2": None},
     )
     blk_res = block_shifts(v13_store, "stm", day, block="BLK-1")
-    assert blk_res["state"] == "not_tracked"
+    assert blk_res["state"] == "not_published"
     assert blk_res["block_tracking"] == "not_published"
     assert blk_res["reason"] == "blocks_not_published"
 
@@ -222,3 +228,52 @@ def test_blocks_http_json_csv_and_validation(tmp_path: Path) -> None:
         http(engine, "/blocks", f"city=stm&date={day}&block=BLK-1&vehicle=V100")
     )
     assert two_sel == 400
+
+
+def test_blocks_per_line_fallback_and_hop_truncation(tmp_path: Path) -> None:
+    day = THURSDAY
+    # Chain of 6 alternating block-vehicle hops exceeds MAX_BFS_HOPS (4), plus unblocked line 77.
+    trips = (
+        _trip("H1", "10", 0, "ran", 0),
+        _trip("H2", "10", 0, "ran", 30),
+        _trip("H3", "10", 0, "ran", 60),
+        _trip("H4", "10", 0, "ran", 90),
+        _trip("H5", "10", 0, "ran", 120),
+        _trip("H6", "10", 0, "ran", 150),
+        _trip("U1", "77", 0, "ran", 0),
+    )
+    store = _build_store(tmp_path, 13, {day: trips})
+    _rewrite_trip_days(
+        store,
+        day,
+        version=13,
+        vehicles={
+            "H1": "V1",
+            "H2": "V1",
+            "H3": "V2",
+            "H4": "V2",
+            "H5": "V3",
+            "H6": "V3",
+            "U1": "V77",
+        },
+        blocks={
+            "H1": "B1",
+            "H2": "B2",
+            "H3": "B2",
+            "H4": "B3",
+            "H5": "B3",
+            "H6": "B4",
+            "U1": None,  # Line 77 has no block_id even though other lines do.
+        },
+    )
+    # Depth 0: B1 -> 1: V1 -> 2: B2 -> 3: V2 -> 4: B3 (has unvisited neighbor V3 -> truncated!)
+    hop_answer = block_shifts(store, "stm", day, block="B1")
+    assert hop_answer["state"] == "measured"
+    assert hop_answer["summary"]["graph_truncated"] is True
+
+    # Per-line fallback: line 77 falls back to vehicle candidates with block_tracking=not_published.
+    unblocked_line = block_shifts(store, "stm", day, line="77")
+    assert unblocked_line["state"] == "measured"
+    assert unblocked_line["block_tracking"] == "not_published"
+    assert unblocked_line["candidates"][0]["kind"] == "vehicle"
+    assert unblocked_line["candidates"][0]["id"] == "V77"

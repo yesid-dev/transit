@@ -5,8 +5,15 @@ import { choose } from '#lib/features/record/recordText.ts';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86_400_000;
+const INVALID_ID_CHARS = /[^\S ]|\p{C}/u;
 
 export type BlockLookupMode = 'line' | 'vehicle' | 'block';
+
+export function isValidScheduleId(value: string | null | undefined): value is string {
+	if (!value) return false;
+	const trimmed = value.trim();
+	return trimmed.length > 0 && trimmed.length <= 256 && !INVALID_ID_CHARS.test(trimmed);
+}
 
 export function isIsoDate(value: string | null | undefined): value is string {
 	if (!value || !ISO_DATE.test(value)) return false;
@@ -28,6 +35,7 @@ export function parseBlocksQuery(
 	block: string | null;
 	vehicle: string | null;
 	line: string | null;
+	invalidSelector: boolean;
 } {
 	const rawDate = searchParams.get('date');
 	const date = isIsoDate(rawDate)
@@ -35,14 +43,44 @@ export function parseBlocksQuery(
 		: isIsoDate(provider?.record_through)
 			? provider.record_through
 			: null;
-	const block = searchParams.get('block')?.trim() || null;
-	const vehicle = searchParams.get('vehicle')?.trim() || null;
-	const line = searchParams.get('line')?.trim() || null;
+	const rawBlock = searchParams.get('block')?.trim() || null;
+	const rawVehicle = searchParams.get('vehicle')?.trim() || null;
+	const rawLine = searchParams.get('line')?.trim() || null;
 
-	if (block) return { date, mode: 'block', block, vehicle: null, line: null };
-	if (vehicle) return { date, mode: 'vehicle', block: null, vehicle, line: null };
-	if (line) return { date, mode: 'line', block: null, vehicle: null, line };
-	return { date, mode: 'line', block: null, vehicle: null, line: null };
+	if (rawBlock) {
+		const valid = isValidScheduleId(rawBlock);
+		return {
+			date,
+			mode: 'block',
+			block: valid ? rawBlock : null,
+			vehicle: null,
+			line: null,
+			invalidSelector: !valid,
+		};
+	}
+	if (rawVehicle) {
+		const valid = isValidScheduleId(rawVehicle);
+		return {
+			date,
+			mode: 'vehicle',
+			block: null,
+			vehicle: valid ? rawVehicle : null,
+			line: null,
+			invalidSelector: !valid,
+		};
+	}
+	if (rawLine) {
+		const valid = isValidScheduleId(rawLine);
+		return {
+			date,
+			mode: 'line',
+			block: null,
+			vehicle: null,
+			line: valid ? rawLine : null,
+			invalidSelector: !valid,
+		};
+	}
+	return { date, mode: 'line', block: null, vehicle: null, line: null, invalidSelector: false };
 }
 
 export function formatDelaySeconds(seconds: number | null, locale: Locale): string {
@@ -63,7 +101,7 @@ export function formatDelaySpan(first: number | null, last: number | null, local
 }
 
 export function formatLayoverSeconds(seconds: number | null, locale: Locale): string {
-	if (seconds === null) return choose(locale, 'Start of shift', 'Début de quart');
+	if (seconds === null) return choose(locale, 'No earlier trip', 'Aucun trajet précédent');
 	const minutes = Math.round(seconds / 60);
 	const formatted = intl.number(locale, { maximumFractionDigits: 0 }).format(minutes);
 	if (minutes < 0) {
@@ -96,8 +134,8 @@ export function formatDayType(dayType: BlockShifts['day_type'], locale: Locale):
 
 const REASON_COPY: Record<string, [string, string]> = {
 	requires_v13: [
-		'Block IDs require v13 clean days. Vehicle shift lookup by vehicle number or line still works on v12 days.',
-		'Les identifiants de bloc exigent des journées propres v13. La recherche de quart par numéro de véhicule ou par ligne fonctionne tout de même sur les journées v12.',
+		'Block IDs are not stored for this service date yet. Vehicle shift lookup by vehicle number or line is still available.',
+		'Les identifiants de bloc ne sont pas encore enregistrés pour cette date de service. La recherche par numéro de véhicule ou par ligne reste disponible.',
 	],
 	blocks_not_published: [
 		'This agency did not publish GTFS block IDs on this service date. Inspect a vehicle shift by vehicle number or line instead.',
@@ -153,8 +191,8 @@ export function formatBlockTrackingBanner(
 	if (tracking === 'not_tracked') {
 		return choose(
 			locale,
-			'This service date uses v12 clean tables built before GTFS block IDs were stored. Showing vehicle shifts directly.',
-			'Cette date de service utilise des tables propres v12 construites avant l’enregistrement des identifiants de bloc GTFS. Affichage direct des quarts par véhicule.',
+			'Block IDs were not stored for this service date. Showing vehicle shifts directly.',
+			'Les identifiants de bloc n’étaient pas enregistrés pour cette date de service. Affichage direct des quarts par véhicule.',
 		);
 	}
 	if (tracking === 'not_published') {

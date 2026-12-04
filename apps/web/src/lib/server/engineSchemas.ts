@@ -441,7 +441,7 @@ export const blockShifts = z.object({
 	day_type: z.enum(['weekday', 'saturday', 'sunday']),
 	mode: z.enum(['block', 'vehicle', 'line']),
 	query: z.string(),
-	state: z.enum(['measured', 'not_measured', 'not_tracked']),
+	state: z.enum(['measured', 'not_measured', 'not_tracked', 'not_published']),
 	state_text: bilingual,
 	block_tracking: z.enum(['published', 'not_published', 'not_tracked', 'unknown']),
 	reason: z.string().nullable(),

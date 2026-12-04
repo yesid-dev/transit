@@ -73,6 +73,7 @@ export const downloadLayouts = {
 			'wheelchair_accessible',
 			'terminus_reached_at_utc',
 			'terminus_vehicle_id',
+			'block_id',
 		],
 	},
 	stop_events: {

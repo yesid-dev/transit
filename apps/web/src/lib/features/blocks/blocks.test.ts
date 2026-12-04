@@ -10,7 +10,7 @@ import {
 } from './blocks.ts';
 
 describe('blocks helpers', () => {
-	it('parses block, vehicle and line selectors with priority and default date', () => {
+	it('parses block, vehicle and line selectors with validation and default date', () => {
 		expect(
 			parseBlocksQuery(new URLSearchParams({ block: 'BLK-1' }), { record_through: '2026-11-26' }),
 		).toEqual({
@@ -19,6 +19,7 @@ describe('blocks helpers', () => {
 			block: 'BLK-1',
 			vehicle: null,
 			line: null,
+			invalidSelector: false,
 		});
 
 		expect(
@@ -31,6 +32,7 @@ describe('blocks helpers', () => {
 			block: null,
 			vehicle: '4401',
 			line: null,
+			invalidSelector: false,
 		});
 
 		expect(
@@ -41,7 +43,14 @@ describe('blocks helpers', () => {
 			block: null,
 			vehicle: null,
 			line: '88',
+			invalidSelector: false,
 		});
+
+		expect(
+			parseBlocksQuery(new URLSearchParams({ vehicle: 'bad\tid' }), {
+				record_through: '2026-11-26',
+			}).invalidSelector,
+		).toBe(true);
 	});
 
 	it('formats delays, layovers, trip states and bilingual honesty notices cleanly', () => {
@@ -49,11 +58,11 @@ describe('blocks helpers', () => {
 		expect(formatDelaySeconds(240, 'en')).toBe('+4 min');
 		expect(formatDelaySeconds(null, 'fr')).toBe('Non observé');
 		expect(formatDelaySpan(60, 420, 'en')).toBe('+1 min -> +7 min');
-		expect(formatLayoverSeconds(null, 'en')).toBe('Start of shift');
+		expect(formatLayoverSeconds(null, 'en')).toBe('No earlier trip');
 		expect(formatLayoverSeconds(600, 'en')).toBe('10 min');
 		expect(formatLayoverSeconds(-120, 'fr')).toContain('Chevauchement');
 		expect(formatTripState('cancelled', 'fr')).toBe('Annulé');
-		expect(formatBlocksReason('requires_v13', 'en')).toContain('v13');
+		expect(formatBlocksReason('requires_v13', 'en')).toContain('not stored');
 		expect(formatBlockTrackingBanner('not_published', 'fr')).toContain('identifiants de bloc');
 		expect(formatBlockTrackingBanner('published', 'en')).toBeNull();
 	});

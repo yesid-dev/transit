@@ -181,6 +181,6 @@ describe('BlockExplorerScreen', () => {
 		});
 
 		expect(view.getByText('Quart indisponible')).toBeTruthy();
-		expect(view.getByText(/journées propres v13/i)).toBeTruthy();
+		expect(view.getByText(/ne sont pas encore enregistrés/i)).toBeTruthy();
 	});
 });
