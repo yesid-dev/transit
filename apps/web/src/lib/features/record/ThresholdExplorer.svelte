@@ -7,13 +7,14 @@
 	import { Switch } from '@yesid/ui/switch';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import type { DelayDistribution } from '#lib/server/engine.ts';
-	import { countedUnit, recordPercent } from '#lib/site/presenter.ts';
+	import { recordPercent } from '#lib/site/presenter.ts';
 	import { choose } from './recordText.ts';
 	import {
 		EARLY_THRESHOLD_MINUTES,
 		LATE_THRESHOLD_MINUTES,
 		defaultThresholdSelection,
 		evaluateThresholds,
+		formatCancelledStopsCount,
 		formatDeltaPoints,
 		formatMinuteAccessible,
 		formatMinuteChoice,
@@ -138,21 +139,18 @@
 									'Compter les arrêts annulés comme non à l’heure',
 								)}
 								stateLabels={{ on: t('On', 'Oui'), off: t('Off', 'Non') }}
-								checked={reading.cancelledIncluded}
+								checked={selection.includeCancelled}
 								disabled={reading.cancelled === null}
 								onCheckedChange={toggleCancelled}
 							/>
 							<p class="text-small text-muted-foreground">
 								{#if reading.cancelled === null}
 									{t(
-										'Cancelled stop count is unknown for this selection.',
-										'Le nombre de passages annulés est inconnu pour ce choix.',
+										'Cancelled stop count is unknown for this selection, so it is not included.',
+										'Le nombre d’arrêts annulés est inconnu pour ce choix et n’est donc pas inclus.',
 									)}
 								{:else}
-									{t(
-										`${countedUnit(reading.cancelled, 'event', locale)} on cancelled trips in this period.`,
-										`${countedUnit(reading.cancelled, 'event', locale)} sur des trajets annulés pendant cette période.`,
-									)}
+									{formatCancelledStopsCount(reading.cancelled, locale)}
 								{/if}
 							</p>
 						</div>
@@ -172,26 +170,46 @@
 							<FactRow
 								label={t('On time', 'À l’heure')}
 								emphasis
-								detail={formatThresholdRatio(reading.onTime, reading.denominator, locale)}
+								detail={formatThresholdRatio(
+									reading.onTime,
+									reading.denominator,
+									locale,
+									reading.cancelledIncluded,
+								)}
 							>
 								<StatusMark status="on_time" label={recordPercent(reading.onTimeShare, locale)} />
 							</FactRow>
 							<FactRow
 								label={t('Early', 'En avance')}
-								detail={formatThresholdRatio(reading.early, reading.denominator, locale)}
+								detail={formatThresholdRatio(
+									reading.early,
+									reading.denominator,
+									locale,
+									reading.cancelledIncluded,
+								)}
 							>
 								<StatusMark status="early" label={recordPercent(reading.earlyShare, locale)} />
 							</FactRow>
 							<FactRow
 								label={t('Late', 'En retard')}
-								detail={formatThresholdRatio(reading.late, reading.denominator, locale)}
+								detail={formatThresholdRatio(
+									reading.late,
+									reading.denominator,
+									locale,
+									reading.cancelledIncluded,
+								)}
 							>
 								<StatusMark status="late" label={recordPercent(reading.lateShare, locale)} />
 							</FactRow>
 							{#if reading.cancelledIncluded && reading.cancelled !== null && reading.cancelledShare !== null}
 								<FactRow
-									label={t('Cancelled trips', 'Trajets annulés')}
-									detail={formatThresholdRatio(reading.cancelled, reading.denominator, locale)}
+									label={t('Cancelled stops', 'Arrêts annulés')}
+									detail={formatThresholdRatio(
+										reading.cancelled,
+										reading.denominator,
+										locale,
+										true,
+									)}
 								>
 									{recordPercent(reading.cancelledShare, locale)}
 								</FactRow>
@@ -199,9 +217,9 @@
 						</FactList>
 					</div>
 
-					{#if !reading.isCanonical}
+					{#if !reading.isDefaultSelection}
 						<div>
-							<Button variant="outline" size="sm" onclick={resetToStandard}>
+							<Button class="min-h-11" variant="outline" size="sm" onclick={resetToStandard}>
 								{t(
 									'Reset to Transit standard (-1 to +5 min)',
 									'Revenir au standard Transit (-1 à +5 min)',
@@ -211,10 +229,17 @@
 					{/if}
 
 					<p class="text-small text-muted-foreground">
-						{t(
-							'Re-grouped from the whole-minute delay bands above. Missing trips stay separate under Service delivered.',
-							'Recalculé à partir des tranches d’une minute ci-dessus. Les trajets manquants restent distincts sous Service effectué.',
-						)}
+						{#if reading.cancelledIncluded}
+							{t(
+								'Re-grouped from the whole-minute delay bands above (custom late limits exclude the exact minute edge). Cancelled stops are added to the denominator here; missing trips stay separate under Service delivered.',
+								'Recalculé à partir des tranches d’une minute ci-dessus (les limites de retard personnalisées excluent la borne exacte). Les arrêts annulés sont ajoutés au dénominateur ici; les trajets manquants restent distincts sous Service effectué.',
+							)}
+						{:else}
+							{t(
+								'Re-grouped from the whole-minute delay bands above (custom late limits exclude the exact minute edge). Cancelled stops and missing trips stay separate under Service delivered.',
+								'Recalculé à partir des tranches d’une minute ci-dessus (les limites de retard personnalisées excluent la borne exacte). Les arrêts annulés et les trajets manquants restent distincts sous Service effectué.',
+							)}
+						{/if}
 					</p>
 				</div>
 			</CollapsibleContent>

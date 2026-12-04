@@ -1,6 +1,5 @@
 import { intl, type Locale } from '#lib/i18n/index.ts';
 import type { DelayDistribution } from '#lib/server/engine.ts';
-import { countedUnit, recordPercent } from '#lib/site/presenter.ts';
 import { choose, tally } from './recordText.ts';
 
 export const CANONICAL_EARLY_MINUTES = -1;
@@ -33,6 +32,7 @@ export interface ThresholdReading {
 	canonicalOnTimeShare: number;
 	deltaPoints: number;
 	isCanonical: boolean;
+	isDefaultSelection: boolean;
 	boundaries: readonly [number, number];
 }
 
@@ -50,14 +50,6 @@ export function defaultThresholdSelection(): ThresholdSelection {
 	};
 }
 
-export function isCanonicalSelection(selection: ThresholdSelection): boolean {
-	return (
-		selection.earlyMinutes === CANONICAL_EARLY_MINUTES &&
-		selection.lateMinutes === CANONICAL_LATE_MINUTES &&
-		!selection.includeCancelled
-	);
-}
-
 function classifyBins(
 	cells: DelayDistribution['cells'],
 	earlyMinutes: number,
@@ -68,13 +60,15 @@ function classifyBins(
 	let early = 0;
 	let onTime = 0;
 	let late = 0;
+	let canonicalOnTime = 0;
 	for (const { key, value } of cells) {
 		const count = value.stop_events;
+		if (key.band === 'on_time') canonicalOnTime += count;
 		if (key.max_seconds !== null && key.max_seconds < earlySeconds) early += count;
 		else if (key.min_seconds !== null && key.min_seconds >= lateSeconds) late += count;
 		else onTime += count;
 	}
-	return { early, onTime, late, classified: early + onTime + late };
+	return { early, onTime, late, classified: early + onTime + late, canonicalOnTime };
 }
 
 export function evaluateThresholds(
@@ -82,7 +76,7 @@ export function evaluateThresholds(
 	selection: ThresholdSelection,
 ): ThresholdReading | null {
 	if (distribution.state !== 'measured' || distribution.cells.length === 0) return null;
-	const { early, onTime, late, classified } = classifyBins(
+	const { early, onTime, late, classified, canonicalOnTime } = classifyBins(
 		distribution.cells,
 		selection.earlyMinutes,
 		selection.lateMinutes,
@@ -98,13 +92,12 @@ export function evaluateThresholds(
 	const denominator = cancelledIncluded ? classified + cancelled : classified;
 	if (denominator <= 0) return null;
 
-	const canonical = classifyBins(
-		distribution.cells,
-		CANONICAL_EARLY_MINUTES,
-		CANONICAL_LATE_MINUTES,
-	);
-	const canonicalOnTimeShare = canonical.onTime / canonical.classified;
+	const canonicalOnTimeShare = canonicalOnTime / classified;
 	const onTimeShare = onTime / denominator;
+	const isDefaultSelection =
+		selection.earlyMinutes === CANONICAL_EARLY_MINUTES &&
+		selection.lateMinutes === CANONICAL_LATE_MINUTES &&
+		!selection.includeCancelled;
 
 	return {
 		early,
@@ -124,32 +117,9 @@ export function evaluateThresholds(
 			selection.earlyMinutes === CANONICAL_EARLY_MINUTES &&
 			selection.lateMinutes === CANONICAL_LATE_MINUTES &&
 			!cancelledIncluded,
+		isDefaultSelection,
 		boundaries: [selection.earlyMinutes, selection.lateMinutes],
 	};
-}
-
-export function histogramTicks(
-	boundaries: readonly [number, number],
-): { value: number; label: string }[] {
-	const [early, late] = boundaries;
-	const values =
-		early === CANONICAL_EARLY_MINUTES && late === CANONICAL_LATE_MINUTES
-			? [-1, 0, 5, 10]
-			: buildCustomTicks(early, late);
-	return values.map((value) => ({
-		value,
-		label: value > 0 ? `+${value}` : String(value),
-	}));
-}
-
-function buildCustomTicks(early: number, late: number): number[] {
-	const chosen = new Set<number>([early, late]);
-	if (!chosen.has(0) && Math.abs(early) >= 1 && Math.abs(late) >= 1) chosen.add(0);
-	for (const anchor of [-5, 5, 10, 15]) {
-		const tooClose = [...chosen].some((existing) => Math.abs(existing - anchor) < 2);
-		if (!tooClose) chosen.add(anchor);
-	}
-	return [...chosen].toSorted((a, b) => a - b);
 }
 
 export function formatMinuteChoice(minutes: number): string {
@@ -166,10 +136,13 @@ export function formatMinuteAccessible(minutes: number, locale: Locale): string 
 			`${abs} ${abs === 1 ? 'minute' : 'minutes'} d’avance`,
 		);
 	}
+	if (minutes === CANONICAL_LATE_MINUTES) {
+		return choose(locale, `up to ${abs} minutes late`, `jusqu’à ${abs} minutes de retard`);
+	}
 	return choose(
 		locale,
-		`${abs} ${abs === 1 ? 'minute' : 'minutes'} late`,
-		`${abs} ${abs === 1 ? 'minute' : 'minutes'} de retard`,
+		`under ${abs} ${abs === 1 ? 'minute' : 'minutes'} late`,
+		`moins de ${abs} ${abs === 1 ? 'minute' : 'minutes'} de retard`,
 	);
 }
 
@@ -178,17 +151,17 @@ export function formatThresholdWindow(
 	lateMinutes: number,
 	locale: Locale,
 ): string {
+	const latePart =
+		lateMinutes === CANONICAL_LATE_MINUTES
+			? choose(locale, `${lateMinutes} min late`, `${lateMinutes} min de retard`)
+			: choose(locale, `under ${lateMinutes} min late`, `moins de ${lateMinutes} min de retard`);
 	if (earlyMinutes === 0) {
-		return choose(
-			locale,
-			`on schedule to ${lateMinutes} min late`,
-			`de l’heure prévue à ${lateMinutes} min de retard`,
-		);
+		return choose(locale, `on schedule to ${latePart}`, `de l’heure prévue à ${latePart}`);
 	}
 	return choose(
 		locale,
-		`${Math.abs(earlyMinutes)} min early to ${lateMinutes} min late`,
-		`${Math.abs(earlyMinutes)} min d’avance à ${lateMinutes} min de retard`,
+		`${Math.abs(earlyMinutes)} min early to ${latePart}`,
+		`${Math.abs(earlyMinutes)} min d’avance à ${latePart}`,
 	);
 }
 
@@ -211,7 +184,19 @@ export function formatDeltaPoints(deltaPoints: number, locale: Locale): string {
 	);
 }
 
-export function formatThresholdRatio(count: number, denominator: number, locale: Locale): string {
+export function formatThresholdRatio(
+	count: number,
+	denominator: number,
+	locale: Locale,
+	includesCancelled: boolean,
+): string {
+	if (includesCancelled) {
+		return choose(
+			locale,
+			`${tally(count, locale)} of ${tally(denominator, locale)} stops (recorded + cancelled)`,
+			`${tally(count, locale)} sur ${tally(denominator, locale)} arrêts (enregistrés + annulés)`,
+		);
+	}
 	return choose(
 		locale,
 		`${tally(count, locale)} of ${tally(denominator, locale)} stop arrivals`,
@@ -219,15 +204,10 @@ export function formatThresholdRatio(count: number, denominator: number, locale:
 	);
 }
 
-export function formatThresholdSummary(reading: ThresholdReading, locale: Locale): string {
-	const windowText = formatThresholdWindow(reading.boundaries[0], reading.boundaries[1], locale);
-	const share = recordPercent(reading.onTimeShare, locale);
-	if (reading.cancelledIncluded && reading.cancelled !== null) {
-		return choose(
-			locale,
-			`${share} on time (${windowText}, counting ${countedUnit(reading.cancelled, 'event', locale)} from cancelled trips as not on time)`,
-			`${share} à l’heure (${windowText}, en comptant ${countedUnit(reading.cancelled, 'event', locale)} de trajets annulés comme non à l’heure)`,
-		);
-	}
-	return choose(locale, `${share} on time (${windowText})`, `${share} à l’heure (${windowText})`);
+export function formatCancelledStopsCount(count: number, locale: Locale): string {
+	return choose(
+		locale,
+		`${tally(count, locale)} ${count === 1 ? 'cancelled stop' : 'cancelled stops'} in this period.`,
+		`${tally(count, locale)} ${count === 1 ? 'arrêt annulé' : 'arrêts annulés'} pendant cette période.`,
+	);
 }

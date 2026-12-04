@@ -5,11 +5,11 @@ import ThresholdExplorer from './ThresholdExplorer.svelte';
 
 function makeDistribution(cancelled: number | null = 25): DelayDistribution {
 	const countsByEdge: Record<number, number> = {
-		[-120]: 10, // early at -1
-		[-60]: 15, // on time at -1, early at 0
-		[0]: 45, // on time at -1..+5 and 0..+3
-		[180]: 10, // on time at +5, late at +3
-		[300]: 20, // late at +5
+		[-120]: 10,
+		[-60]: 15,
+		[0]: 45,
+		[180]: 10,
+		[300]: 20,
 	};
 	const cells: DelayDistribution['cells'] = [];
 	for (let edge = -360; edge <= 900; edge += 60) {
@@ -69,8 +69,8 @@ describe('ThresholdExplorer', () => {
 
 		expect(screen.getByText('70.0%')).toBeTruthy();
 
-		// Tighten late limit to +3 min: on-time drops from 70 to 60 out of 100 (60.0%).
-		await fireEvent.click(screen.getByRole('radio', { name: '3 minutes late' }));
+		// Tighten late limit to under 3 min: on-time drops from 70 to 60 out of 100 (60.0%).
+		await fireEvent.click(screen.getByRole('radio', { name: 'under 3 minutes late' }));
 		expect(screen.getByText('60.0%')).toBeTruthy();
 		expect(screen.getByText(/-10\.0 percentage points vs\. Transit standard/)).toBeTruthy();
 
@@ -80,7 +80,8 @@ describe('ThresholdExplorer', () => {
 		});
 		await fireEvent.click(cancelledSwitch);
 		expect(screen.getByText('48.0%')).toBeTruthy();
-		expect(screen.getByText('Cancelled trips')).toBeTruthy();
+		expect(screen.getByText('Cancelled stops')).toBeTruthy();
+		expect(screen.getByText('60 of 125 stops (recorded + cancelled)')).toBeTruthy();
 
 		// Reset restores 70.0% and hides reset button.
 		const reset = screen.getByRole('button', { name: /Reset to Transit standard/i });
@@ -89,10 +90,11 @@ describe('ThresholdExplorer', () => {
 		expect(screen.queryByRole('button', { name: /Reset to Transit standard/i })).toBeNull();
 	});
 
-	it('disables the cancelled toggle and explains unknown state when cancelled count is absent', async () => {
+	it('disables the cancelled toggle, keeps selection state visible, and explains unknown state', async () => {
 		render(ThresholdExplorer, {
 			props: {
 				distribution: makeDistribution(null),
+				selection: { earlyMinutes: -1, lateMinutes: 5, includeCancelled: true },
 				locale: 'fr',
 			},
 		});
@@ -104,8 +106,12 @@ describe('ThresholdExplorer', () => {
 			name: /Compter les arrêts annulés comme non à l’heure/i,
 		});
 		expect((cancelledSwitch as HTMLButtonElement).disabled).toBe(true);
+		expect(cancelledSwitch.getAttribute('aria-checked')).toBe('true');
 		expect(
-			screen.getByText('Le nombre de passages annulés est inconnu pour ce choix.'),
+			screen.getByText(
+				'Le nombre d’arrêts annulés est inconnu pour ce choix et n’est donc pas inclus.',
+			),
 		).toBeTruthy();
+		expect(screen.getByRole('button', { name: /Revenir au standard Transit/i })).toBeTruthy();
 	});
 });

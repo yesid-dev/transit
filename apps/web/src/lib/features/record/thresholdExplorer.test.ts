@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { DelayDistribution } from '#lib/server/engine.ts';
+import { histogramTicks } from './charts/recordCharts.ts';
 import {
 	CANONICAL_EARLY_MINUTES,
 	CANONICAL_LATE_MINUTES,
 	defaultThresholdSelection,
 	evaluateThresholds,
+	formatCancelledStopsCount,
 	formatDeltaPoints,
+	formatThresholdRatio,
 	formatThresholdWindow,
-	histogramTicks,
 	type ThresholdDistributionInput,
 } from './thresholdExplorer.ts';
 
@@ -58,13 +60,13 @@ describe('thresholdExplorer', () => {
 	it('matches canonical -1 to +5 min boundaries exactly, including the +300s / +301s cut', () => {
 		const dist = makeDistribution(
 			{
-				[-360]: 5, // < -5 min (early)
-				[-120]: 10, // -2..-1 min (early)
-				[-60]: 15, // -1..0 min (on time)
-				[0]: 20, // 0..+1 min (on time)
-				[240]: 25, // +4..+5 min inclusive of +300s (on time)
-				[300]: 15, // +5:01..+5:59 (late)
-				[900]: 10, // >= +15 min (late)
+				[-360]: 5,
+				[-120]: 10,
+				[-60]: 15,
+				[0]: 20,
+				[240]: 25,
+				[300]: 15,
+				[900]: 10,
 			},
 			{ cancelled: 20 },
 		);
@@ -86,24 +88,24 @@ describe('thresholdExplorer', () => {
 			canonicalOnTimeShare: 0.6,
 			deltaPoints: 0,
 			isCanonical: true,
+			isDefaultSelection: true,
 			boundaries: [CANONICAL_EARLY_MINUTES, CANONICAL_LATE_MINUTES],
 		});
 	});
 
-	it('re-buckets early and late thresholds cleanly and computes delta points vs. canonical', () => {
+	it('treats custom late bin edge (+180s for +3 min) as late and computes delta points vs. canonical band', () => {
 		const dist = makeDistribution(
 			{
-				[-120]: 10, // -2..-1
-				[-60]: 15, // -1..0
-				[0]: 25, // 0..+1
-				[180]: 20, // +3..+4
-				[240]: 10, // +4..+5
-				[300]: 20, // +5:01..+5:59
+				[-120]: 10,
+				[-60]: 15,
+				[0]: 25,
+				[180]: 20, // min_seconds = 180 (+3:00..+3:59) -> late under "under 3 min late"
+				[240]: 10,
+				[300]: 20,
 			},
 			{ cancelled: 0 },
 		);
 
-		// Tighter window: 0 min early to +3 min late -> only [0] (25) is on time; [-120,-60] (25) early; [180,240,300] (50) late.
 		const tighter = evaluateThresholds(dist, {
 			earlyMinutes: 0,
 			lateMinutes: 3,
@@ -116,12 +118,13 @@ describe('thresholdExplorer', () => {
 			onTimeShare: 0.25,
 			canonicalOnTimeShare: 0.7,
 			isCanonical: false,
+			isDefaultSelection: false,
 			boundaries: [0, 3],
 		});
 		expect(tighter!.deltaPoints).toBeCloseTo(-45, 5);
 	});
 
-	it('includes cancelled stop events in the denominator only when toggled and known', () => {
+	it('includes cancelled stops in the denominator only when toggled and known', () => {
 		const dist = makeDistribution({ [0]: 80, [300]: 20 }, { cancelled: 25 });
 		const reading = evaluateThresholds(dist, {
 			earlyMinutes: -1,
@@ -140,11 +143,12 @@ describe('thresholdExplorer', () => {
 			lateShare: 20 / 125,
 			cancelledShare: 25 / 125,
 			isCanonical: false,
+			isDefaultSelection: false,
 		});
 		expect(reading!.deltaPoints).toBeCloseTo((80 / 125 - 0.8) * 100, 5);
 	});
 
-	it('never treats unknown/missing cancelled counts as zero', () => {
+	it('never treats unknown/missing cancelled counts as zero and keeps isDefaultSelection false so reset stays available', () => {
 		const dist = makeDistribution({ [0]: 80, [300]: 20 }, { cancelled: null });
 		const reading = evaluateThresholds(dist, {
 			earlyMinutes: -1,
@@ -157,6 +161,7 @@ describe('thresholdExplorer', () => {
 			denominator: 100,
 			cancelledShare: null,
 			isCanonical: true,
+			isDefaultSelection: false,
 		});
 	});
 
@@ -179,10 +184,16 @@ describe('thresholdExplorer', () => {
 		expect(custom).toEqual([...custom].toSorted((a, b) => a - b));
 	});
 
-	it('formats bilingual windows and delta points cleanly', () => {
-		expect(formatThresholdWindow(0, 3, 'en')).toBe('on schedule to 3 min late');
-		expect(formatThresholdWindow(0, 3, 'fr')).toBe('de l’heure prévue à 3 min de retard');
-		expect(formatThresholdWindow(-2, 5, 'en')).toBe('2 min early to 5 min late');
+	it('formats bilingual windows, cancelled stop counts, ratios and delta points honestly', () => {
+		expect(formatThresholdWindow(0, 3, 'en')).toBe('on schedule to under 3 min late');
+		expect(formatThresholdWindow(0, 3, 'fr')).toBe('de l’heure prévue à moins de 3 min de retard');
+		expect(formatThresholdWindow(-1, 5, 'en')).toBe('1 min early to 5 min late');
+		expect(formatCancelledStopsCount(25, 'en')).toBe('25 cancelled stops in this period.');
+		expect(formatCancelledStopsCount(1, 'fr')).toBe('1 arrêt annulé pendant cette période.');
+		expect(formatThresholdRatio(60, 125, 'en', true)).toBe(
+			'60 of 125 stops (recorded + cancelled)',
+		);
+		expect(formatThresholdRatio(60, 100, 'en', false)).toBe('60 of 100 stop arrivals');
 		expect(formatDeltaPoints(0, 'en')).toBe('Same as Transit standard');
 		expect(formatDeltaPoints(-4.2, 'en')).toBe('-4.2 percentage points vs. Transit standard');
 		expect(formatDeltaPoints(3.5, 'fr')).toContain('+3,5');
