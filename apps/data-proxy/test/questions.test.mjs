@@ -2098,3 +2098,48 @@ test("routes, validates, canonicalizes and caches /v2/{city}/fleet-supply", asyn
   const refreshed = await (await f.fetch("/v2/demo/fleet-supply?date=2020-01-01")).json();
   assert.equal(refreshed.calls, 3);
 });
+
+test("routes, validates and caches /v2/{city}/schedule-diff across two service dates", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const payload = {
+    city: "demo",
+    before: "2020-01-01",
+    after: "2020-02-01",
+    state: "measured",
+    summary: { before_trips: 10, after_trips: 12, trips_delta: 2 },
+  };
+  let calls = 0;
+  const f = fixture(t, (request) => {
+    calls += 1;
+    const url = new URL(request.url);
+    assert.equal(url.pathname, "/schedule-diff");
+    assert.equal(url.searchParams.get("city"), "demo");
+    return Response.json({ ...payload, calls }, { headers: { "x-transit-days-pending": "0" } });
+  });
+  const path = "/v2/demo/schedule-diff?before=2020-01-01&after=2020-02-01";
+  assert.deepEqual(await (await f.fetch(path)).json(), { ...payload, calls: 1 });
+  assert.deepEqual(await (await f.fetch(path)).json(), { ...payload, calls: 1 });
+  assert.equal(f.requests.length, 1);
+
+  assert.equal((await f.fetch("/v2/demo/schedule-diff?before=2020-01-01")).status, 400);
+  assert.equal((await f.fetch("/v2/demo/schedule-diff?before=2020-01-01&after=bad")).status, 400);
+  assert.equal((await f.fetch("/v2/demo/schedule-diff?before=2020-02-01&after=2020-01-01")).status, 400);
+  assert.equal((await f.fetch("/v2/demo/schedule-diff?before=2020-01-01&after=2020-01-01")).status, 400);
+  assert.equal(
+    (await f.fetch("/v2/demo/schedule-diff?before=2020-01-01&after=2020-02-01&direction=0")).status,
+    400,
+  );
+  assert.equal(f.requests.length, 1);
+
+  // Updating either day's receipt changes pairReceiptScope and forces a fresh read.
+  f.cities.providers[0].record_receipts = { "2020-02-01": "2026-12-04T00:00:00Z" };
+  t.mock.timers.tick(31_000);
+  assert.deepEqual(await (await f.fetch(path)).json(), { ...payload, calls: 2 });
+  assert.equal(f.requests.length, 2);
+
+  // Future after date stays unclosed (no long-term 604800s edge cache entry).
+  const futurePath = "/v2/demo/schedule-diff?before=2020-01-01&after=2099-01-01";
+  assert.equal((await f.fetch(futurePath)).status, 200);
+  const futureKey = [...f.answers.keys()].find((key) => key.includes("2099-01-01"));
+  assert.ok(!futureKey || f.answers.get(futureKey).ttl < 604800);
+});

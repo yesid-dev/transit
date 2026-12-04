@@ -15,7 +15,7 @@ import { exposedCorsHeaders, jsonMessage, noStoreHeaders, noStoreJson, preflight
 import { hasEngineBearer } from "./engine-auth.js";
 import { readLiveTrips } from "./live-trips.js";
 import { parseQuestion } from "./question-params.js";
-import { loadPurgeState, receiptScope, stretchReceiptScope } from "./record-cache.js";
+import { loadPurgeState, pairReceiptScope, receiptScope, stretchReceiptScope } from "./record-cache.js";
 
 const LIVE_TTL = 5;
 // Timetables and vehicle IDs can change when the mirror updates without a code revision.
@@ -324,7 +324,8 @@ async function answerQuestion(
   // The warmer uses the same cache key and engine queue as public requests.
   const authorize = sharedAuthorize ?? (() => warm ? null : admission ??= admit(env, visitorIp));
 
-  const deadline = warm && question.start ? Date.now() + MAX_RECORD_BUDGET_MS : boundDeadline;
+  const dated = Boolean(question.start || question.before);
+  const deadline = warm && dated ? Date.now() + MAX_RECORD_BUDGET_MS : boundDeadline;
   if (question.route === "live" || question.route === "live-trips") {
     if (!publicCities?.has(question.city)) return message(404, "not found");
     return serveLive(env, ctx, url.origin, question, authorize);
@@ -347,7 +348,7 @@ async function answerQuestion(
       question.route === "cities" &&
         /(?:^|,)\s*no-cache\s*(?:,|$)/i.test(request.headers.get("cache-control") ?? ""),
     ),
-    question.start && publicCities?.has(question.city) && env.QUESTION_ANSWERS
+    dated && publicCities?.has(question.city) && env.QUESTION_ANSWERS
       ? loadPurgeState(env.QUESTION_ANSWERS, question.city, {
         edgeCache: cache,
         origin: url.origin,
@@ -375,15 +376,17 @@ async function answerQuestion(
   const catalog = cities.body && JSON.parse(cities.body);
   const index = INDEX_ROUTES.has(question.route);
   const city = catalog?.providers.find((entry) => entry.id === question.city);
-  if ((question.end || index) && catalog && !city) return message(400, "unknown city");
+  if ((dated || index) && catalog && !city) return message(400, "unknown city");
 
   const version = cleaningVersion(catalog?.cleaning_version);
   const revision = answerRevision(catalog?.answer_revision);
   // Check purge state before the local cache. A purge rotates the key even in locations that kept an old answer.
-  const scope = question.start && purges
-    ? question.stretch
-      ? stretchReceiptScope(question.start, question.end, city?.stretch_receipts, purges)
-      : receiptScope(question.start, question.end, city?.record_receipts, purges)
+  const scope = dated && purges
+    ? question.before
+      ? pairReceiptScope(question.before, question.after, city?.record_receipts, purges)
+      : question.stretch
+        ? stretchReceiptScope(question.start, question.end, city?.stretch_receipts, purges)
+        : receiptScope(question.start, question.end, city?.record_receipts, purges)
     : null;
   const edition = scope ? `/${await hash(scope)}` : "";
   // Stretch queries require stretch receipts in the catalog before caching; older engines stay uncached.
@@ -391,8 +394,10 @@ async function answerQuestion(
   const key = canKey && version && revision && purges !== null
     ? `${version}/${revision}${edition}${question.key}` : null;
   const cacheKey = key && new Request(`${url.origin}/__transit_question_cache/v2/${key}`);
-  const today = question.end && city && serviceToday(city.timezone);
-  const closed = !!today && question.end < today;
+  const today = dated && city && serviceToday(city.timezone);
+  const closed = !!today && (question.before
+    ? question.before < today && question.after < today
+    : question.end < today);
   // The method registry is built from the same engine code as the answer revision.
   const registry = question.route === "how-we-measure";
   const reusable = closed || registry;
@@ -417,7 +422,7 @@ async function answerQuestion(
     fetch: async () => {
       const headers = {};
       if (deadline) headers["x-transit-record-deadline"] = String(deadline);
-      const requirePublicCity = question.end && !catalog;
+      const requirePublicCity = dated && !catalog;
       if (requirePublicCity) headers["x-transit-require-public-city"] = "1";
       try {
         const signal = deadline
@@ -484,7 +489,7 @@ async function answerQuestion(
         }
         if (question.map && !Array.isArray(json.state)) return { ok: false, fallback: true };
         const settled = registry || response.headers.get(PENDING_DAYS_HEADER) === "0";
-        const receiptRevision = question.start && catalog?.record_receipts_revision;
+        const receiptRevision = dated && catalog?.record_receipts_revision;
         const matchesCatalog = reportedVersion === version &&
           reportedRevision === revision &&
           (!receiptRevision || reportedReceipts === receiptRevision);

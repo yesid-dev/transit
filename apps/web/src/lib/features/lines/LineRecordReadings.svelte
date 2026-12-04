@@ -22,7 +22,7 @@
 		offeredFinding,
 		waitingFinding,
 	} from './lineRecordText.ts';
-	import { intl, type Locale } from '#lib/i18n/index.ts';
+	import { intl, localizeHref, type Locale } from '#lib/i18n/index.ts';
 	import {
 		cautiousOrder,
 		choose,
@@ -88,6 +88,11 @@
 		return name ? display.toward(name, locale, false) : undefined;
 	}
 	const unknown = $derived(t('Unknown', 'Inconnu'));
+	const scheduleDiffHref = $derived.by(() => {
+		const target = new URL(localizeHref('/schedule-changes', locale, city), url.origin);
+		target.searchParams.set('line', line);
+		return `${target.pathname}${target.search}`;
+	});
 	const provider = $derived(page.data.provider as PublicCity | undefined);
 	const stopName = (id: string) => (stopNames[id] ? display.readName(stopNames[id], locale) : id);
 	let noticeLimit = $state(3);
@@ -333,12 +338,20 @@
 				'Les trajets que l’horaire prévoit dans chaque heure, en moyenne sur les jours qu’il couvre.',
 			)}
 		</p>
-		<a class="inline-flex min-h-11 items-center text-primary underline" href="#delivery"
-			>{t(
-				'See scheduled and delivered trips by departure',
-				'Voir les trajets prévus et effectués par départ',
-			)}</a
-		>
+		<div class="flex flex-wrap gap-x-4 gap-y-1">
+			<a class="inline-flex min-h-11 items-center text-primary underline" href="#delivery"
+				>{t(
+					'See scheduled and delivered trips by departure',
+					'Voir les trajets prévus et effectués par départ',
+				)}</a
+			>
+			<a class="inline-flex min-h-11 items-center text-primary underline" href={scheduleDiffHref}
+				>{t(
+					'Compare this line’s timetable between two dates',
+					'Comparer l’horaire de cette ligne entre deux dates',
+				)}</a
+			>
+		</div>
 	{:else if section === 'delivery'}
 		{@const finding = deliveryFinding(answer, locale, agencyName(operator, provider))}
 		{@const measuredRows = answer.cells.some((cell) => cell.state === 'measured')}

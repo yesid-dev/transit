@@ -27,6 +27,7 @@
 		control,
 		id,
 		fill = false,
+		interactive = false,
 		waiting,
 		compactWhenSettled = false,
 		more,
@@ -41,6 +42,7 @@
 		control?: Snippet;
 		id: string;
 		fill?: boolean;
+		interactive?: boolean;
 		/** The body's final shape, drawn while it waits or the engine is busy, and kept as its least
 		    height when it ends in a short honest state. */
 		waiting: RecordWaiting;
@@ -75,7 +77,7 @@
 </script>
 
 <section {id} class="grid min-w-0">
-	<RecordCard {title} {stamp} stampRule {fill} interactive={!!control}>
+	<RecordCard {title} {stamp} stampRule {fill} interactive={interactive || !!control}>
 		<!-- The reading keeps its waiting height when it ends in a short state; what follows it stays put. -->
 		<div
 			class="reading"

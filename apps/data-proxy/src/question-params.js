@@ -22,6 +22,7 @@ export const QUESTION_PARAMS = {
   cities: { required: [], optional: [] },
   "data-health": { required: ["from", "to"], optional: [] },
   "fleet-supply": { required: ["date"], optional: ["step", "format", "lang"] },
+  "schedule-diff": { required: ["before", "after"], optional: ["line", "direction", "format", "lang"] },
   "how-we-measure": { required: [], optional: ["lang"] },
 };
 
@@ -67,7 +68,7 @@ export function serviceDate(value) {
 
 export function parseQuestion(url) {
   const catalog = ["/v2/how-we-measure", "/v2/cities"].includes(url.pathname);
-  const match = /^\/v2\/([^/]+)\/(measure|ranking|data-health|fleet-supply|search-index|schedule-index|schedule-map|corridor-map|live|live-trips)$/.exec(url.pathname);
+  const match = /^\/v2\/([^/]+)\/(measure|ranking|data-health|fleet-supply|schedule-diff|search-index|schedule-index|schedule-map|corridor-map|live|live-trips)$/.exec(url.pathname);
   if (!catalog && !match) return null;
 
   const [, city, route] = match ?? [null, null, url.pathname.slice("/v2/".length)];
@@ -104,6 +105,8 @@ export function parseQuestion(url) {
 
   let start = params.get("from");
   let end = params.get("to");
+  const before = params.get("before");
+  const after = params.get("after");
   if (required.includes("to")) {
     const days = (serviceDate(end) - serviceDate(start)) / 86_400_000 + 1;
     if (!(days >= 1 && days <= 400)) {
@@ -120,6 +123,19 @@ export function parseQuestion(url) {
     }
     start = day;
     end = day;
+  }
+  if (route === "schedule-diff") {
+    const beforeMs = serviceDate(before);
+    const afterMs = serviceDate(after);
+    if (!Number.isFinite(beforeMs) || !Number.isFinite(afterMs)) {
+      throw new Error("provide valid YYYY-MM-DD before and after dates");
+    }
+    if (beforeMs >= afterMs) {
+      throw new Error("before must be earlier than after");
+    }
+    if (params.has("direction") && !params.has("line")) {
+      throw new Error("direction requires line");
+    }
   }
   if (params.has("departure") && (!params.has("line") || !params.has("direction"))) {
     throw new Error("departure requires line and direction");
@@ -208,5 +224,5 @@ export function parseQuestion(url) {
   }
   const networkCorridors = map && params.get("measure") === "mean_time_lost" &&
     params.get("group") === "segment" && !params.has("line");
-  return { city, route, start, end, csv, key, upstream, scope, map, networkCorridors, delayDistribution, cacheOnly, layerMap, stretch };
+  return { city, route, start, end, before, after, csv, key, upstream, scope, map, networkCorridors, delayDistribution, cacheOnly, layerMap, stretch };
 }

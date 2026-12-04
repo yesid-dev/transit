@@ -10,6 +10,7 @@ import {
 	methodQuestion,
 	overviewRankingQuestion,
 	periodQuestion,
+	scheduleDiffQuestion,
 	type EnginePeriod,
 	type FinderQuestionParameters,
 	type RecordQuery,
@@ -27,6 +28,7 @@ import {
 	rankingsRecord,
 	recordMeasure,
 	recordSeries,
+	scheduleDiff,
 	scorecardAnswer,
 	vehicleDayBundle,
 	vehicleIndexSchema,
@@ -45,6 +47,7 @@ import {
 	type RecordEvidence,
 	type RecordMeasure,
 	type RecordSeries,
+	type ScheduleDiff,
 	type ScorecardAnswer,
 	type TableHealth,
 } from './engineSchemas.ts';
@@ -76,6 +79,7 @@ export type {
 	RecordEvidence,
 	RecordMeasure,
 	RecordSeries,
+	ScheduleDiff,
 	ScorecardAnswer,
 	TableHealth,
 };
@@ -218,6 +222,43 @@ export function getMethodCatalog(visitorIp?: string | null) {
 
 export function getRecordDataHealth(period: EnginePeriod) {
 	return recordQuery(dataHealthQuestion(period), dataHealth, period.visitorIp);
+}
+
+export function getScheduleDiff(
+	city: string,
+	before: string,
+	after: string,
+	options: { line?: string; direction?: '0' | '1'; visitorIp?: string | null } = {},
+) {
+	return recordQuery(
+		scheduleDiffQuestion(city, before, after, {
+			line: options.line,
+			direction: options.direction,
+		}),
+		scheduleDiff,
+		options.visitorIp,
+	);
+}
+
+export async function getScheduleDiffCsv(
+	city: string,
+	before: string,
+	after: string,
+	lang: 'en' | 'fr',
+	options: { line?: string; direction?: '0' | '1'; visitorIp?: string | null } = {},
+	requestSignal?: AbortSignal,
+) {
+	const timeout = AbortSignal.timeout(ENGINE_TIMEOUT_MS);
+	return engineFetch(
+		scheduleDiffQuestion(city, before, after, {
+			line: options.line,
+			direction: options.direction,
+			format: 'csv',
+			lang,
+		}),
+		requestSignal ? AbortSignal.any([timeout, requestSignal]) : timeout,
+		options.visitorIp,
+	);
 }
 
 export function getSearchIndex(city: string, visitorIp?: string | null, signal?: AbortSignal) {
