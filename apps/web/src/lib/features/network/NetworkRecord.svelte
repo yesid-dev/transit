@@ -53,6 +53,11 @@
 	import { chartState } from '../record/charts/recordCharts.ts';
 	import RecordChart from '../record/charts/RecordChart.svelte';
 	import RecordChartToggle from '../record/charts/RecordChartToggle.svelte';
+	import ThresholdExplorer from '../record/ThresholdExplorer.svelte';
+	import {
+		defaultThresholdSelection,
+		type ThresholdSelection,
+	} from '../record/thresholdExplorer.ts';
 	import RecordAnswer from '../record/RecordAnswer.svelte';
 	import RecordCard from '../record/RecordCard.svelte';
 	import RecordEvidenceLine from '../record/RecordEvidenceLine.svelte';
@@ -112,6 +117,7 @@
 	let trendTable = $state(false);
 	let hourTable = $state(false);
 	let delayTable = $state(false);
+	let thresholdSelection = $state<ThresholdSelection>(defaultThresholdSelection());
 
 	const number = (count: number | null | undefined) =>
 		count == null ? t('Unknown', 'Inconnu') : tally(count, locale);
@@ -441,12 +447,26 @@
 								{#if distribution.kind === 'answer'}
 									<div class="grid gap-3">
 										<RecordChart
-											input={{ kind: 'histogram', answer: distribution.answer }}
+											input={{
+												kind: 'histogram',
+												answer: distribution.answer,
+												boundaries: [
+													thresholdSelection.earlyMinutes,
+													thresholdSelection.lateMinutes,
+												],
+											}}
 											title={copy.delay}
 											{locale}
 											id="network-delay"
 											table={delayTable}
 										/>
+										{#if distribution.answer.state === 'measured' && distribution.answer.cells.length > 0}
+											<ThresholdExplorer
+												distribution={distribution.answer}
+												bind:selection={thresholdSelection}
+												{locale}
+											/>
+										{/if}
 									</div>
 								{:else if distribution.kind === 'busy'}<RecordPending
 										{locale}

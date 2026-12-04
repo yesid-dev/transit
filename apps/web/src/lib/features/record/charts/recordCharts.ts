@@ -28,6 +28,11 @@ import {
 	stopTrendNone,
 } from '#lib/site/presenter.ts';
 import { choose, measuredShare, tally } from '../recordText.ts';
+import {
+	CANONICAL_EARLY_MINUTES,
+	CANONICAL_LATE_MINUTES,
+	histogramTicks,
+} from '../thresholdExplorer.ts';
 import { recordState, type RecordState } from '../recordStates.ts';
 
 export type ChartTable = {
@@ -117,6 +122,7 @@ export function histogramChart(
 	},
 	title: string,
 	locale: Locale,
+	boundaries: readonly [number, number] = [CANONICAL_EARLY_MINUTES, CANONICAL_LATE_MINUTES],
 ) {
 	const bins = answer.state === 'measured' ? answer.cells : [];
 	const points = bins.map(({ key: { min_seconds, max_seconds }, value }) => ({
@@ -154,12 +160,9 @@ export function histogramChart(
 			xDomain,
 			yDomain,
 			points,
-			ticks: [-1, 0, 5, 10].map((value) => ({
-				value,
-				label: value > 0 ? `+${value}` : String(value),
-			})),
+			ticks: histogramTicks(boundaries),
 			yTicks: y.ticks(4).map((value) => ({ value, label: axisPercent(value, locale) })),
-			boundaries: [-1, 5] as const,
+			boundaries,
 			bands: [
 				{ status: 'early', label: band.early },
 				{ status: 'on_time', label: band.onTime },
