@@ -369,11 +369,11 @@ for (const locale of ['en', 'fr'] as const)
 			await expect(page.getByRole('dialog', { name: copy.menu })).toBeVisible();
 			// One column below 768px. From 768px the kit centres the groups as content-sized columns with
 			// one gap and keeps every destination label on one line while its row has room, so a group
-			// moves to the next row instead: English fits all four in one row at 1280px; French needs 1440px.
+			// moves to the next row instead: French needs 1280px for all four in one row.
 			const wrappedRows: Record<number, number[]> =
 				locale === 'fr'
-					? { 768: [2, 1, 1], 1024: [3, 1], 1206: [3, 1], 1280: [3, 1] }
-					: { 768: [2, 2], 1024: [3, 1], 1206: [3, 1] };
+					? { 768: [2, 1, 1], 1024: [3, 1], 1206: [3, 1] }
+					: { 768: [2, 2], 1024: [3, 1] };
 			const layout = await menuLayout(page);
 			expect(layout.counts, `${width}px menu rows`).toEqual(
 				width < 768 ? [1, 1, 1, 1] : (wrappedRows[width] ?? [4]),

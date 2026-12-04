@@ -19,7 +19,7 @@ const MENU = {
 	en: {
 		groups: [
 			['Now', ['Overview', 'Live map', 'Network health']],
-			['Explore', ['Lines', 'Stops', 'Vehicles', 'Blocks and shifts']],
+			['Explore', ['Lines', 'Stops', 'Vehicles', 'Blocks']],
 			[
 				'Rankings and reports',
 				[
@@ -40,7 +40,7 @@ const MENU = {
 	fr: {
 		groups: [
 			['Maintenant', ['Aperçu', 'Carte en direct', 'Santé du réseau']],
-			['Explorer', ['Lignes', 'Arrêts', 'Véhicules', 'Blocs et quarts']],
+			['Explorer', ['Lignes', 'Arrêts', 'Véhicules', 'Blocs']],
 			[
 				'Classements et rapports',
 				[

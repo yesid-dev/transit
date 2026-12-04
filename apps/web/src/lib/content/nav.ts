@@ -116,7 +116,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
 		key: 'blocks',
 		group: 'explore',
 		href: '/blocks',
-		label: { en: 'Blocks and shifts', fr: 'Blocs et quarts' },
+		label: { en: 'Blocks', fr: 'Blocs' },
 		activePrefixes: ['/blocks'],
 	},
 	{
