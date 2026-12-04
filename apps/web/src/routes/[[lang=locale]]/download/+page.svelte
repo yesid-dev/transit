@@ -229,7 +229,11 @@
 </script>
 
 {#snippet disclosure(label: string, content: Snippet, id?: string)}
-	<Collapsible.Root {id} class="@container" open={!!id && mounted && page.url.hash === `#${id}`}>
+	<Collapsible.Root
+		{id}
+		class="@container min-w-0 max-w-full"
+		open={!!id && mounted && page.url.hash === `#${id}`}
+	>
 		<Collapsible.Trigger>
 			{#snippet child({ props })}
 				<button
@@ -241,11 +245,13 @@
 						size="sm"
 						class="mt-1 @max-[9rem]:size-3"
 					/>
-					<span class="[overflow-wrap:normal]">{label}</span>
+					<span class="min-w-0 [overflow-wrap:anywhere]">{label}</span>
 				</button>
 			{/snippet}
 		</Collapsible.Trigger>
-		<Collapsible.Content hiddenUntilFound>{@render content()}</Collapsible.Content>
+		<Collapsible.Content class="min-w-0 max-w-full" hiddenUntilFound
+			>{@render content()}</Collapsible.Content
+		>
 	</Collapsible.Root>
 {/snippet}
 
@@ -633,17 +639,17 @@
 										aria-label={t('Python DuckDB example', 'Exemple Python DuckDB')}><code
 											>{duckLakePythonSnippet(data.providerId)}</code
 										></pre>
-									<ul class="flex flex-wrap gap-x-4">
-										<li>
+									<ul class="flex min-w-0 flex-wrap gap-x-4">
+										<li class="min-w-0 max-w-full">
 											<a
-												class="inline-flex min-h-11 items-center text-primary underline"
+												class="inline-flex min-h-11 max-w-full items-center text-primary underline [overflow-wrap:anywhere]"
 												href={OPEN_DATA_CATALOG_URL}
 												>{t('Open Data catalog (JSON)', 'Catalogue données ouvertes (JSON)')}</a
 											>
 										</li>
-										<li>
+										<li class="min-w-0 max-w-full">
 											<a
-												class="inline-flex min-h-11 items-center text-primary underline"
+												class="inline-flex min-h-11 max-w-full items-center text-primary underline [overflow-wrap:anywhere]"
 												href={DUCKLAKE_LATEST_URL}
 												>{t('DuckLake catalog file', 'Fichier catalogue DuckLake')}</a
 											>
@@ -662,7 +668,7 @@
 						</div>
 					</RecordCard>
 					<RecordCard interactive title={t('About these files', 'À propos de ces fichiers')}>
-						<div class="grid gap-2">
+						<div class="grid min-w-0 grid-cols-1 gap-2">
 							<p>
 								{t(
 									'Each file names its city and the version of the method that built it. Service dates follow the agency’s operating day, which may extend past midnight. Columns ending in _utc contain UTC timestamps.',
@@ -714,9 +720,9 @@
 												>{recordApiSnippet(data.providerId, data.window.from, data.window.to)}</code
 											></pre>
 									{/if}
-									<p>
+									<p class="min-w-0 max-w-full">
 										<a
-											class="inline-flex min-h-11 items-center text-primary underline"
+											class="inline-flex min-h-11 max-w-full items-center text-primary underline [overflow-wrap:anywhere]"
 											href="/llms.txt"
 											>{t(
 												'Machine-readable index (/llms.txt)',
@@ -797,9 +803,13 @@
 		font-size: min(1em, 11cqi);
 		overflow-wrap: normal;
 	}
+	.sql-example {
+		max-inline-size: 100%;
+		min-inline-size: 0;
+	}
 	.sql-example code {
 		white-space: pre-wrap;
 		word-break: normal;
-		overflow-wrap: normal;
+		overflow-wrap: anywhere;
 	}
 </style>

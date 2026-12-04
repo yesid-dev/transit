@@ -126,29 +126,33 @@
 	}
 </script>
 
-<div class="mt-3 grid min-w-0 gap-4">
+<div class="mt-3 grid min-w-0 max-w-full grid-cols-1 gap-4">
 	<p class="text-sm text-muted-foreground">{copy.sectionLead}</p>
 
 	{#if availableTables.length}
-		<p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted-foreground">
+		<p class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted-foreground">
 			<span>{copy.availableViews}</span>
 			{#each availableTables as table (table)}
-				<code class="rounded border border-border px-1.5 py-0.5 text-foreground">{table}</code>
+				<code
+					class="max-w-full rounded border border-border px-1.5 py-0.5 text-foreground [overflow-wrap:anywhere]"
+					>{table}</code
+				>
 			{/each}
 		</p>
 	{:else}
 		<StateNotice presentation="row" tone="neutral" title={copy.noFiles} role="status" />
 	{/if}
 
-	<div class="grid gap-2">
+	<div class="grid min-w-0 grid-cols-1 gap-2">
 		<p class="text-small font-semibold">{copy.startersLabel}</p>
-		<div class="flex flex-wrap gap-2">
+		<div class="flex min-w-0 flex-wrap gap-2">
 			{#each BROWSER_STARTER_QUERIES as starter (starter.id)}
 				<Button
 					type="button"
 					size="sm"
+					wrap
 					variant={activeStarterId === starter.id ? 'default' : 'outline'}
-					class="min-h-11"
+					class="text-start"
 					onclick={() => selectStarter(starter.id)}
 				>
 					{starter.title[locale]}
@@ -157,7 +161,7 @@
 		</div>
 	</div>
 
-	<div class="grid gap-2">
+	<div class="grid min-w-0 grid-cols-1 gap-2">
 		<label class="text-small font-semibold" for="sql-explorer-input">{copy.editorLabel}</label>
 		<textarea
 			id="sql-explorer-input"
@@ -165,14 +169,14 @@
 			onkeydown={handleKeydown}
 			rows={8}
 			spellcheck="false"
-			class="w-full rounded-md border border-border bg-background p-3 font-mono text-small text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+			class="w-full min-w-0 max-w-full rounded-md border border-border bg-background p-3 font-mono text-small text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 		></textarea>
 	</div>
 
-	<div class="flex flex-wrap items-center gap-2">
+	<div class="flex min-w-0 flex-wrap items-center gap-2">
 		<Button
 			type="button"
-			class="min-h-11"
+			wrap
 			disabled={!availableTables.length || phase !== 'idle' || !sql.trim()}
 			onclick={executeQuery}
 		>
@@ -186,22 +190,17 @@
 				{copy.run}
 			{/if}
 		</Button>
-		<Button
-			type="button"
-			variant="outline"
-			class="min-h-11"
-			onclick={() => selectStarter(activeStarterId)}
-		>
+		<Button type="button" variant="outline" wrap onclick={() => selectStarter(activeStarterId)}>
 			{copy.reset}
 		</Button>
-		<Button type="button" variant="outline" class="min-h-11" onclick={copySql}>
+		<Button type="button" variant="outline" wrap onclick={copySql}>
 			{copied ? copy.copied : copy.copySql}
 		</Button>
 		{#if result && result.rows.length}
-			<Button type="button" variant="outline" class="min-h-11" onclick={downloadCsv}>
+			<Button type="button" variant="outline" wrap onclick={downloadCsv}>
 				{copy.downloadCsv}
 			</Button>
-			<Button type="button" variant="outline" class="min-h-11" onclick={downloadJson}>
+			<Button type="button" variant="outline" wrap onclick={downloadJson}>
 				{copy.downloadJson}
 			</Button>
 		{/if}
