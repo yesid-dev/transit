@@ -53,7 +53,7 @@ def test_exo_bus_sector_is_public_with_accepted_licence_and_nested_bounds(city: 
     assert declaration.clean_days_from == date(2026, 12, 5)
     assert declaration.licence.review == "accepted"
     assert declaration.download_licence is not None
-    assert declaration.max_gap_seconds == 360
+    assert declaration.max_gap_seconds == 300
     assert declaration.reading_population == "vehicle_evidence"
     assert declaration.live_source_lag_seconds == 120
     if city in EXO_TAXIBUS_PROVIDERS:
@@ -139,9 +139,9 @@ def test_exo_bus_feeds_use_chrono_saeiv_and_disjoint_phases() -> None:
             assert feed.auth is not None
             assert feed.auth.header == "Ocp-Apim-Subscription-Key"
             assert feed.auth.secret_env == "CHRONO_SAEIV_API_KEY"
-            assert feed.every_seconds == 120
+            assert feed.every_seconds == 100
             assert feed.phase_seconds is not None
-            assert 0 <= feed.phase_seconds < 120
+            assert 0 <= feed.phase_seconds < 100
             vp_tu_phases.append(feed.phase_seconds)
 
         alerts = provider.feed("alerts")
@@ -150,9 +150,9 @@ def test_exo_bus_feeds_use_chrono_saeiv_and_disjoint_phases() -> None:
         assert alerts.auth is not None
         assert alerts.auth.header == "Ocp-Apim-Subscription-Key"
         assert alerts.auth.secret_env == "CHRONO_SAEIV_API_KEY"
-        assert alerts.every_seconds == 600
+        assert alerts.every_seconds == 500
         assert alerts.phase_seconds is not None
-        assert 0 <= alerts.phase_seconds < 600
+        assert 0 <= alerts.phase_seconds < 500
         alert_phases.append(alerts.phase_seconds)
 
     assert len(vp_tu_phases) == 20 and len(set(vp_tu_phases)) == 20
@@ -164,14 +164,21 @@ def test_exo_bus_feeds_use_chrono_saeiv_and_disjoint_phases() -> None:
     assert rtl_schedule is not None and rtl_schedule.phase_seconds not in schedule_phases
     assert exo_schedule is not None and exo_schedule.phase_seconds not in schedule_phases
 
-    # Across the 600 s LCM cycle of all 13 Chrono SAEIV providers, no two realtime feeds collide.
+    # Across the 500 s LCM cycle of all 13 Chrono SAEIV providers, no two realtime feeds collide
+    # and every consecutive request (including circular wrap-around) keeps at least a 2 s gap.
     slots: dict[int, list[str]] = {}
     for city in CHRONO_ALL:
         for feed in providers[city].feeds:
             if feed.family == "schedule":
                 continue
             assert feed.phase_seconds is not None
-            for second in range(feed.phase_seconds, 600, feed.every_seconds):
+            for second in range(feed.phase_seconds, 500, feed.every_seconds):
                 slots.setdefault(second, []).append(f"{city}:{feed.family}")
     collisions = {second: feeds for second, feeds in slots.items() if len(feeds) > 1}
     assert collisions == {}
+    ordered = sorted(slots)
+    circular_gaps = [
+        (ordered[(i + 1) % len(ordered)] + (500 if i + 1 == len(ordered) else 0)) - ordered[i]
+        for i in range(len(ordered))
+    ]
+    assert min(circular_gaps) >= 2

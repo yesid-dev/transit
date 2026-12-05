@@ -28,7 +28,7 @@ def test_wave2_city_is_public_with_accepted_licence_and_nested_bounds(city: str)
     assert declaration.clean_days_from == date(2026, 12, 5)
     assert declaration.licence.review == "accepted"
     assert declaration.download_licence is not None
-    assert declaration.max_gap_seconds == 180
+    assert declaration.max_gap_seconds == 150
     assert declaration.reading_population == "vehicle_evidence"
     assert declaration.live_source_lag_seconds == 60
     assert set(declaration.labels) == set(declaration.attribution) == {"en", "fr"}
@@ -86,7 +86,7 @@ def test_rtl_and_exo_use_consistent_chrono_hosts_and_disjoint_phases_with_sts() 
             assert feed.auth is not None
             assert feed.auth.header == "Ocp-Apim-Subscription-Key"
             assert feed.auth.secret_env == "CHRONO_SAEIV_API_KEY"
-            assert feed.every_seconds >= 60
+            assert feed.every_seconds >= 50
             assert feed.phase_seconds is not None
             phases.append(feed.phase_seconds)
     assert len(set(phases)) == len(phases)

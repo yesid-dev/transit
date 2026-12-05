@@ -112,7 +112,7 @@ def test_alberta_cities_use_mountain_time_and_exclude_rail_gaps(city: str) -> No
 
 def test_sts_uses_the_shared_chrono_key_at_a_gentle_staggered_cadence() -> None:
     declaration = load_declaration(PROVIDERS / "sts.yaml")
-    assert declaration.max_gap_seconds == 180
+    assert declaration.max_gap_seconds == 150
     assert declaration.unpublished_vehicle_fields == ["occupancy"]
     realtime = [feed for feed in load_providers(env={})["sts"].feeds if feed.family != "schedule"]
     assert {feed.auth.secret_env for feed in realtime if feed.auth} == {"CHRONO_SAEIV_API_KEY"}
@@ -120,7 +120,7 @@ def test_sts_uses_the_shared_chrono_key_at_a_gentle_staggered_cadence() -> None:
         feed.auth is not None and feed.auth.header == "Ocp-Apim-Subscription-Key"
         for feed in realtime
     )
-    assert all(feed.every_seconds >= 60 for feed in realtime)
+    assert all(feed.every_seconds >= 50 for feed in realtime)
     phases = [feed.phase_seconds for feed in realtime]
     assert all(phase is not None for phase in phases)
     assert len(set(phases)) == len(phases)
