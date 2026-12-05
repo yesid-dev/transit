@@ -54,8 +54,10 @@ describe('dayOneLiveRedirect', () => {
 		expect(dayOneLiveRedirect(at(path), dayOne)).toBeNull();
 	});
 
-	it('keeps a city with a complete day on Record', () => {
+	it('keeps a city with a complete day or omitted record_through on Record', () => {
 		expect(dayOneLiveRedirect(at('/?provider=city-a'), established)).toBeNull();
+		const omitted = { ...dayOne, record_through: undefined };
+		expect(dayOneLiveRedirect(at('/?provider=city-b'), omitted)).toBeNull();
 	});
 
 	it('never forces Live on a city without live feeds', () => {
@@ -116,8 +118,10 @@ describe('dayOneRecordNotice', () => {
 		);
 	});
 
-	it('is absent once the city has a complete day', () => {
+	it('is absent once the city has a complete day or when record_through is omitted', () => {
 		expect(dayOneRecordNotice(at('/?provider=city-a'), established, 'en')).toBeNull();
+		const omitted = { ...dayOne, record_through: undefined };
+		expect(dayOneRecordNotice(at('/?provider=city-b&frameMode=record'), omitted, 'en')).toBeNull();
 		expect(dayOneRecordNotice(at('/'), null, 'en')).toBeNull();
 	});
 

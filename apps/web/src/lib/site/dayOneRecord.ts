@@ -5,9 +5,10 @@ import { longDate } from '#lib/site/format/time.ts';
 import { classifyFrameRoute } from '#lib/site/routes.ts';
 
 /**
- * A city's first capture day: its record has no complete day yet (`record_through` is empty).
- * Until that day closes, Record has nothing to show, so a city that publishes live feeds opens on
- * Live now and Record explains when its first day will appear.
+ * A city's first capture day: the catalog explicitly reports no complete day yet
+ * (`record_through === null`). An omitted `record_through` stays unchanged so older or fixture
+ * catalogs without that field are never misclassified as empty. Until that first day closes, a
+ * city that publishes live feeds opens on Live now and Record explains when its first day appears.
  */
 type DayOneProvider = Pick<PublicCity, 'id' | 'record_through' | 'record_from' | 'inputs'>;
 
@@ -18,7 +19,7 @@ export function publishesLiveFeeds(provider: Pick<PublicCity, 'inputs'> | null |
 export function awaitingFirstRecordDay(
 	provider: Pick<PublicCity, 'record_through'> | null | undefined,
 ): provider is Pick<PublicCity, 'record_through'> {
-	return provider != null && !provider.record_through;
+	return provider?.record_through === null;
 }
 
 /** Whether this screen has a Live view worth opening for the city. */
