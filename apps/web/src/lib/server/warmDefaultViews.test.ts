@@ -49,11 +49,13 @@ function makeFakeFetcher(
 		onRequest,
 		stored = true,
 		hit = false,
+		receiptsRevision = 'rcpt-1',
 	}: {
 		routesByCity?: Record<string, Array<{ id: string }>>;
 		onRequest?: (url: string) => void;
 		stored?: boolean;
 		hit?: boolean;
+		receiptsRevision?: string;
 	} = {},
 ): FetchQuestion {
 	return async (address) => {
@@ -66,7 +68,7 @@ function makeFakeFetcher(
 					answer_revision: 'rev-1',
 					providers,
 				},
-				{ headers: { 'x-transit-record-receipts': 'rcpt-1' } },
+				{ headers: { 'x-transit-record-receipts': receiptsRevision } },
 			);
 		}
 		const scheduleMatch = url.pathname.match(/^\/v2\/([^/]+)\/schedule(?:-index)?$/);
@@ -164,8 +166,12 @@ describe('warm-default-views 12-city scalability', () => {
 		expect(first.ok).toBe(true);
 		expect(first.skippedCities).toEqual([]);
 		expect(first.savedCities.toSorted()).toEqual(['alpha', 'beta']);
-		expect(await readFile(join(stateDir, 'city-alpha.generation'), 'utf8')).toMatch(/^[0-9a-f]{64}\n$/);
-		expect(await readFile(join(stateDir, 'city-beta.generation'), 'utf8')).toMatch(/^[0-9a-f]{64}\n$/);
+		expect(await readFile(join(stateDir, 'city-alpha.generation'), 'utf8')).toMatch(
+			/^[0-9a-f]{64}\n$/,
+		);
+		expect(await readFile(join(stateDir, 'city-beta.generation'), 'utf8')).toMatch(
+			/^[0-9a-f]{64}\n$/,
+		);
 
 		// Second run with unchanged state skips both cities and sends zero warm requests.
 		requested.length = 0;
@@ -241,7 +247,9 @@ describe('warm-default-views 12-city scalability', () => {
 		expect(result.missing).toEqual(['newcity']);
 		// Healthy alpha still persisted its generation file despite newcity being unmeasured.
 		expect(result.savedCities).toEqual(['alpha']);
-		expect(await readFile(join(stateDir, 'city-alpha.generation'), 'utf8')).toMatch(/^[0-9a-f]{64}\n$/);
+		expect(await readFile(join(stateDir, 'city-alpha.generation'), 'utf8')).toMatch(
+			/^[0-9a-f]{64}\n$/,
+		);
 	});
 
 	it('stops cleanly at a batch boundary when --max-minutes budget is reached without failing', async () => {
@@ -311,9 +319,10 @@ describe('warm-default-views 12-city scalability', () => {
 		const batchOrder: Array<string> = [];
 		const seenLineIds = new Set<string>();
 
-		expect(
-			capRoutesForCity([{ id: '1' }, { id: '2' }, { id: '1' }, { id: '3' }], 2),
-		).toEqual([{ id: '1' }, { id: '2' }]);
+		expect(capRoutesForCity([{ id: '1' }, { id: '2' }, { id: '1' }, { id: '3' }], 2)).toEqual([
+			{ id: '1' },
+			{ id: '2' },
+		]);
 
 		const result = await runWarm(['--extended', '--max-lines-per-city', '2'], {
 			env: {
@@ -353,5 +362,67 @@ describe('warm-default-views 12-city scalability', () => {
 		]);
 		// Only the first 2 lines per city were warmed (30, 40, and C were excluded).
 		expect(seenLineIds).toEqual(new Set(['10', '20', 'A', 'B']));
+	});
+
+	it('re-warms saved cities when x-transit-record-receipts changes', async () => {
+		const cleanRoot = await makeTempDir('warm-clean-');
+		const stateDir = await makeTempDir('warm-state-');
+		await writeCityManifest(cleanRoot, 'alpha', '2026-11-20', '13');
+
+		const oneProvider = [providers[0]!];
+		const baseOpts = {
+			env: {
+				ENGINE_CLEAN_ROOT: cleanRoot,
+				ENGINE_CLEANING_VERSION: '13',
+				STATE_DIRECTORY: stateDir,
+			},
+			nowDate: fixedNow,
+			wait: async () => {},
+			log: () => {},
+		};
+
+		const first = await runWarm([], {
+			...baseOpts,
+			fetcher: makeFakeFetcher(oneProvider, { receiptsRevision: 'rcpt-1' }),
+		});
+		expect(first.savedCities).toEqual(['alpha']);
+
+		const unchanged = await runWarm([], {
+			...baseOpts,
+			fetcher: makeFakeFetcher(oneProvider, { receiptsRevision: 'rcpt-1' }),
+		});
+		expect(unchanged.skippedCities).toEqual(['alpha']);
+		expect(unchanged.sent).toBe(0);
+
+		const updated = await runWarm([], {
+			...baseOpts,
+			fetcher: makeFakeFetcher(oneProvider, { receiptsRevision: 'rcpt-2' }),
+		});
+		expect(updated.skippedCities).toEqual([]);
+		expect(updated.savedCities).toEqual(['alpha']);
+		expect(updated.sent).toBeGreaterThan(0);
+	});
+
+	it('stops mid-batch inside warmQuestions when deadlineMs is reached', async () => {
+		let clock = 0;
+		const seen: string[] = [];
+		const urls = [
+			'https://example.test/v2/demo/1',
+			'https://example.test/v2/demo/2',
+			'https://example.test/v2/demo/3',
+		];
+		const result = await warmQuestions(urls, {
+			now: () => clock,
+			deadlineMs: 100,
+			wait: async () => {},
+			fetcher: async (address) => {
+				seen.push(String(address));
+				clock += 60;
+				return Response.json({});
+			},
+		});
+		expect(result.budgetReached).toBe(true);
+		expect(seen).toEqual([urls[0], urls[1]]);
+		expect(result.requests).toHaveLength(2);
 	});
 });

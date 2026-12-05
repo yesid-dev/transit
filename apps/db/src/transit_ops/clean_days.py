@@ -241,7 +241,14 @@ def _build_day(
 
     def _capture_rollup(staged_dir: Path) -> None:
         nonlocal rollup_payload
-        rollup_payload = build_daily_rollup_from_dir(declaration, day, staged_dir)
+        try:
+            rollup_payload = build_daily_rollup_from_dir(declaration, day, staged_dir)
+        except Exception as exc:
+            typer.echo(
+                f"Warning: rollup build skipped for {declaration.provider.provider_id} "
+                f"{day.isoformat()}: {exc}",
+                err=True,
+            )
 
     publish_clean_day(
         cleaned,
@@ -251,7 +258,14 @@ def _build_day(
         on_staged=_capture_rollup,
     )
     if rollup_payload is not None:
-        publish_daily_rollup(rollup_payload, clean, clean_prefix)
+        try:
+            publish_daily_rollup(rollup_payload, clean, clean_prefix)
+        except Exception as exc:
+            typer.echo(
+                f"Warning: rollup publish skipped for {declaration.provider.provider_id} "
+                f"{day.isoformat()}: {exc}",
+                err=True,
+            )
     return None, ignored
 
 

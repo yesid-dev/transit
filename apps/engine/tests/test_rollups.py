@@ -444,3 +444,43 @@ def test_s3_endpoint_mode_reads_rollups_via_store_read_bytes_without_service_que
     assert read_paths.count(expected_rollup) == 2
     assert _strip_query_ms(s3_gps) == _strip_query_ms(live_gps)
     assert _strip_query_ms(s3_missing) == _strip_query_ms(live_missing)
+
+
+def test_cold_day_with_rollup_fails_closed_when_cold_r2_root_is_unset(
+    tmp_path: Path,
+) -> None:
+    hot_root, cold_root, baseline = _make_multiday_fixture(tmp_path)
+    payload = _build_rollup_json_from_live(baseline, "stm", THURSDAY)
+    _write_rollup(hot_root, "stm", THURSDAY, 13, payload)
+    _evict_day_to_cold(hot_root, cold_root, "stm", THURSDAY, 13)
+
+    no_cold_store = Store(hot_root.as_posix(), cleaning_version=13)
+    gps_res = gps_integrity(no_cold_store, "stm", THURSDAY, THURSDAY)
+    missing_res = missing_data(no_cold_store, "stm", THURSDAY, THURSDAY)
+    assert gps_res["days"][0]["status"] == "incomplete"
+    assert gps_res["days"][0]["reason"] == "file_missing"
+    assert missing_res["days"][0]["status"] == "incomplete"
+    assert missing_res["days"][0]["reason"] == "file_missing"
+
+
+def test_missing_rollup_is_probed_only_once_per_day_in_window_queries(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hot_root, _cold_root, store = _make_multiday_fixture(tmp_path)
+    probed_rollups: list[str] = []
+    real_read_bytes = Store.read_bytes
+
+    def spy_read_bytes(
+        self: Store, conn: Any, path: str, *, present: set[str] | None = None
+    ) -> bytes | None:
+        if ROLLUPS_PREFIX in path:
+            probed_rollups.append(path)
+        return real_read_bytes(self, conn, path, present=present)
+
+    monkeypatch.setattr(Store, "read_bytes", spy_read_bytes)
+    gps_integrity(store, "stm", THURSDAY, THURSDAY)
+    missing_data(store, "stm", THURSDAY, THURSDAY)
+    expected = f"{hot_root.as_posix()}/{ROLLUPS_PREFIX}/stm/{THURSDAY.isoformat()}/v13.json"
+    # Once for gps_integrity, once for missing_data (never re-probed inside compute_day_*).
+    assert probed_rollups == [expected, expected]

@@ -46,7 +46,7 @@ def inspect_local_cold_manifest(
     required_tables: tuple[str, ...],
 ) -> tuple[dict[str, Any], str] | None:
     """Validate a local cold day's manifest and .cold-r2 marker without touching R2."""
-    if store.s3_endpoint is not None or not CITY.fullmatch(city):
+    if store.s3_endpoint is not None or not store.cold_r2_root or not CITY.fullmatch(city):
         return None
     day_dir = Path(store.root) / city / day.isoformat() / f"v{version}"
     try:

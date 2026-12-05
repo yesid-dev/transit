@@ -102,11 +102,9 @@ export function parseWarmArgs(
 			})
 		: 0;
 	let maxLinesPerCity = env.ENGINE_WARM_MAX_LINES_PER_CITY
-		? parseNonNegativeNumber(
-				env.ENGINE_WARM_MAX_LINES_PER_CITY,
-				'ENGINE_WARM_MAX_LINES_PER_CITY',
-				{ integer: true },
-			)
+		? parseNonNegativeNumber(env.ENGINE_WARM_MAX_LINES_PER_CITY, 'ENGINE_WARM_MAX_LINES_PER_CITY', {
+				integer: true,
+			})
 		: 0;
 
 	for (let index = 0; index < args.length; index++) {
@@ -198,17 +196,24 @@ export async function warmQuestions(
 		now = () => performance.now(),
 		wait = delay,
 		pacingMs = 0,
+		deadlineMs = null,
 	}: {
 		fetcher?: FetchQuestion;
 		now?: () => number;
 		wait?: (ms: number) => Promise<void>;
 		pacingMs?: number;
+		deadlineMs?: number | null;
 	} = {},
 ) {
 	const start = now();
 	const requests = [];
+	let budgetReached = false;
 	// The VM allows one request per engine lane. Keep one request in flight across all cities.
 	for (let index = 0; index < urls.length; index++) {
+		if (deadlineMs !== null && now() >= deadlineMs) {
+			budgetReached = true;
+			break;
+		}
 		const url = urls[index]!;
 		let backoffMs = 0;
 		const sent = now();
@@ -268,9 +273,15 @@ export async function warmQuestions(
 				: pacingMs > 0 && index + 1 < urls.length
 					? pacingMs
 					: 0;
-		if (nextPauseMs > 0) await wait(nextPauseMs);
+		if (nextPauseMs > 0) {
+			if (deadlineMs !== null && now() >= deadlineMs) {
+				budgetReached = true;
+				break;
+			}
+			await wait(nextPauseMs);
+		}
 	}
-	return { requests, elapsedMs: Math.round(now() - start) };
+	return { requests, elapsedMs: Math.round(now() - start), budgetReached };
 }
 
 async function publicCatalog(fetcher: FetchQuestion) {
@@ -380,8 +391,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 	const started = nowMs();
 	const now = nowDate();
 	const fetcher =
-		deps.fetcher ??
-		(options.dryRun ? fetch : authenticatedWarmFetch(await engineCredential(env)));
+		deps.fetcher ?? (options.dryRun ? fetch : authenticatedWarmFetch(await engineCredential(env)));
 	const catalog = await publicCatalog(fetcher);
 	const cities = catalog.providers;
 	const root = env.ENGINE_CLEAN_ROOT;
@@ -458,6 +468,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 			JSON.stringify([
 				catalog.cleaning_version ?? null,
 				catalog.answer_revision ?? null,
+				catalog.receiptsRevision ?? null,
 				city.id,
 				city.record_through ?? null,
 				manifestSha,
@@ -585,11 +596,16 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 		}
 
 		const extendedBatch = pass.startsWith('extended ');
-		const { requests, elapsedMs } = await warmQuestions(urls, {
+		const {
+			requests,
+			elapsedMs,
+			budgetReached: batchBudgetReached,
+		} = await warmQuestions(urls, {
 			fetcher,
 			now: nowMs,
 			wait,
 			pacingMs: options.pacingMs,
+			deadlineMs,
 		});
 		const outcomes = { answered: 0, busy: 0, deferred: 0, failed: 0 };
 		const tracker = city !== null ? trackers.get(city) : undefined;
@@ -620,6 +636,11 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 		busy += outcomes.busy;
 		deferred += outcomes.deferred;
 		failed += outcomes.failed;
+
+		if (batchBudgetReached) {
+			budgetReached = true;
+			break;
+		}
 
 		if (city !== null && tracker) {
 			tracker.completedBatches++;

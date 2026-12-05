@@ -243,13 +243,14 @@ def compute_day_coverage(
     feed_polls_path: str | None,
     manifest: dict[str, Any],
     receipt_sha: str | None = None,
+    try_rollup: bool = True,
 ) -> DayCoverageSummary:
     """Compute (or load from PartialResults cache) one day's coverage and missing split."""
     day_iso = day.isoformat()
 
     def _compute() -> DayCoverageSummary:
         check_query()
-        if feed_polls_path is not None and trip_days_path is not None:
+        if try_rollup and feed_polls_path is not None and trip_days_path is not None:
             from_rollup = _try_load_day_coverage_rollup(
                 store,
                 conn if store.s3_endpoint is not None else None,
@@ -650,6 +651,7 @@ def missing_data(
                     feed_polls_path=paths[FEED_POLLS],
                     manifest=manifest,
                     receipt_sha=receipt_sha,
+                    try_rollup=False,
                 )
             summaries.append(summary)
             updated = source_date(manifest)

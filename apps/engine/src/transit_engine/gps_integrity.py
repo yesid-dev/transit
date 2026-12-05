@@ -199,23 +199,25 @@ def compute_day_gps_integrity(
     *,
     positions_path: str,
     receipt_sha: str | None = None,
+    try_rollup: bool = True,
 ) -> DayGpsIntegrity:
     """Scan one day's vehicle_positions.parquet for impossible GPS coordinates and jumps."""
     day_iso = day.isoformat()
 
     def _compute() -> DayGpsIntegrity:
         check_query()
-        from_rollup = _try_load_day_gps_rollup(
-            store,
-            conn if store.s3_endpoint is not None else None,
-            city,
-            version,
-            day,
-            bounds,
-            receipt_sha,
-        )
-        if from_rollup is not None:
-            return from_rollup
+        if try_rollup:
+            from_rollup = _try_load_day_gps_rollup(
+                store,
+                conn if store.s3_endpoint is not None else None,
+                city,
+                version,
+                day,
+                bounds,
+                receipt_sha,
+            )
+            if from_rollup is not None:
+                return from_rollup
         has_bounds = bounds is not None
         west, south, east, north = bounds if bounds is not None else (-180.0, -90.0, 180.0, 90.0)
         oob_expr = (
@@ -603,6 +605,7 @@ def gps_integrity(store: Store, city: str, start: date, end: date) -> dict[str, 
                     bounds,
                     positions_path=path,
                     receipt_sha=receipt_sha,
+                    try_rollup=False,
                 )
             measured.append(day_result)
             updated = source_date(manifest)
