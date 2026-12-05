@@ -294,7 +294,7 @@
     "/og/home/guelph.en.png": "aa58a3a4dc30be9b67cb825e21c7f818a1c8b73787ae598dec7a57565b0d5ab1",
     "/og/home/halifax.en.png": "9001d1bdd0fcf031cd0182b7241809586f8cdb84363f89c1d990bfe4ef194f69",
     "/og/home/hsr.en.png": "60d2969336c7aab2c91a346974c2a7722f0178ebb0f5acd824f16336e2961a0d",
-    "/og/home/kelowna.en.png": "6fa5ecbc2d8541fd3c450f2ba72ec2aec6a3d87ac37bb945e031970885c1c776",
+    "/og/home/kelowna.en.png": "90cf04b271e7403c9e4b8bf055e0761d43ded89d8bf09c27c608548f0b3bc831",
     "/og/home/kingston.en.png": "a7ad98bac835dce5f08bd8f9bbb6c08fc493634f03ef79ab860924643f24d574",
     "/og/home/london.en.png": "a8d7b7f7588a3321a5fcde9e02d7db5791665ffee87751fcca0c3f319cdc45d0",
     "/og/home/miway.en.png": "6b18c3874f4002b359c1cdc4df01e961d7c90d572b3c0b6c859ae45083297bf4",
@@ -304,7 +304,7 @@
     "/og/home/sto.en.png": "2238858f0c46a9cf4b87e156ea9a677d6495ff346b59a904f34573c97fe74ed8",
     "/og/home/sts.en.png": "e000845cf4b92d93763462bf352a6890f211a4c75cd42720b93e408b54d590f0",
     "/og/home/ttc.en.png": "994f94edfe552b3480ba0b12553217d8e2e978eaf7fa2ac9bd1061f9be6cf54f",
-    "/og/home/victoria.en.png": "6fa5ecbc2d8541fd3c450f2ba72ec2aec6a3d87ac37bb945e031970885c1c776",
+    "/og/home/victoria.en.png": "e870e235a27effc8fcc0809fd13cfb9b5b37844841d27d9d089b0860f3ff5632",
     "/og/fr.png": "d46aceb2adcd1a09e21a6f279ab3e3bdadb358927faac6455c773fa185a6e097",
     "/og/pages/map.fr.png": "e6ca89ed4af3f8b790b705098a418b9066b800438530bbc640d70b6e25946148",
     "/og/pages/lines.fr.png": "aafcd67d0a637fd679df4d16509599a43d89f923de2d5af24da55250a5e945f6",
@@ -337,7 +337,7 @@
     "/og/home/guelph.fr.png": "d3872d475c479fea7fb4ba5b29ca13fdab304093ba18d62e0cc9d1b669ff8191",
     "/og/home/halifax.fr.png": "e3d8f757bd8bf7ee11d3c56b11446ff2741879f5afbf2564200b176e189643c8",
     "/og/home/hsr.fr.png": "b8d695a80ac0b64661a9c72fd66ef3482b5b7e7b64a92a57703c45295c56e90c",
-    "/og/home/kelowna.fr.png": "79196759b01ab7709e69ed8368658b3729883b8242647c2f3c4faecdc0d8320c",
+    "/og/home/kelowna.fr.png": "887cd0b7d3bda1566d6e58100e832364c8e9168e7759952f4116fd2305834f1a",
     "/og/home/kingston.fr.png": "af0b61c9cd1aefb2691af4e8ff847f96d18377ce45dc25be7969e612c33cff7a",
     "/og/home/london.fr.png": "18eab69557627ad2de9d77f26cda9c56ad6c411ecee64026767d3b2aba655dfc",
     "/og/home/miway.fr.png": "b1228c4445e18afea8e55db91eeb01bb5b78eafd369dcc2ee69a178e50716a87",
@@ -347,6 +347,6 @@
     "/og/home/sto.fr.png": "4249715ade4acbee01719ec2e30eea21b141e4a738e6c2110a0d4e7fd08e2dc1",
     "/og/home/sts.fr.png": "4b402fe519b36d2fb792ba95c123978da7e43fafdb2ddf81b90ff4a7644efebc",
     "/og/home/ttc.fr.png": "6f789cdb6d8862ed2734260d9a2d98c1a59974a7dc0cf482dadb60b0163c072e",
-    "/og/home/victoria.fr.png": "79196759b01ab7709e69ed8368658b3729883b8242647c2f3c4faecdc0d8320c"
+    "/og/home/victoria.fr.png": "2957264470d39ff7c1a71113939c2f08ad1ad0467763fe6ee295edf02469c643"
   }
 }
