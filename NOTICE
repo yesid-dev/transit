@@ -75,6 +75,21 @@ applicable terms and configured attribution:
 
 Transit is independent and is not affiliated with those agencies.
 
+Additional in-repository provider manifests in private capture (`stage: capturing`,
+not publicly served) remain their owners' material under their applicable licences
+and configured attribution:
+
+- [`nanaimo.yaml`](apps/db/config/providers/nanaimo.yaml) (BC Transit, Regional District of Nanaimo): [BC Transit Open Data Terms of Use](https://www.bctransit.com/open-data/terms-of-use/). Data provided by BC Transit; BC Transit marks and logos are not used.
+- [`kamloops.yaml`](apps/db/config/providers/kamloops.yaml) (BC Transit, Kamloops): [BC Transit Open Data Terms of Use](https://www.bctransit.com/open-data/terms-of-use/). Data provided by BC Transit; BC Transit marks and logos are not used.
+- [`princegeorge.yaml`](apps/db/config/providers/princegeorge.yaml) (BC Transit, Prince George): [BC Transit Open Data Terms of Use](https://www.bctransit.com/open-data/terms-of-use/). Data provided by BC Transit; BC Transit marks and logos are not used.
+- [`fraservalley.yaml`](apps/db/config/providers/fraservalley.yaml) (BC Transit, Central Fraser Valley): [BC Transit Open Data Terms of Use](https://www.bctransit.com/open-data/terms-of-use/). Data provided by BC Transit; BC Transit marks and logos are not used.
+- [`whistler.yaml`](apps/db/config/providers/whistler.yaml) (BC Transit, Whistler): [BC Transit Open Data Terms of Use](https://www.bctransit.com/open-data/terms-of-use/). Data provided by BC Transit; BC Transit marks and logos are not used.
+- [`comoxvalley.yaml`](apps/db/config/providers/comoxvalley.yaml) (BC Transit, Comox Valley): [BC Transit Open Data Terms of Use](https://www.bctransit.com/open-data/terms-of-use/). Data provided by BC Transit; BC Transit marks and logos are not used.
+- [`squamish.yaml`](apps/db/config/providers/squamish.yaml) (BC Transit, Squamish): [BC Transit Open Data Terms of Use](https://www.bctransit.com/open-data/terms-of-use/). Data provided by BC Transit; BC Transit marks and logos are not used.
+- [`barrie.yaml`](apps/db/config/providers/barrie.yaml) (Barrie Transit, City of Barrie): [Barrie GTFS Licence](https://www.barrie.ca/services-payments/transportation-parking/barrie-transit/barrie-gtfs). Barrie Transit trademarks and logos are not used.
+- [`thunderbay.yaml`](apps/db/config/providers/thunderbay.yaml) (Thunder Bay Transit, City of Thunder Bay): [Open Data Licence - The Corporation of the City of Thunder Bay](https://opendata.thunderbay.ca/pages/open-data-licence). Contains information licensed under the Open Data Licence - The Corporation of the City of Thunder Bay.
+- [`rouynnoranda.yaml`](apps/db/config/providers/rouynnoranda.yaml) (Autobus de la Ville de Rouyn-Noranda): [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) via [Données Québec](https://www.donneesquebec.ca/recherche/dataset/transport-en-commun-gtfs). Contains data from Ville de Rouyn-Noranda made available under CC BY 4.0.
+
 Address search uses the Government of Canada
 [Geo.ca Geolocation Service](https://natural-resources.canada.ca/maps-tools-publications/satellite-elevation-air-photos/geolocation-service).
 

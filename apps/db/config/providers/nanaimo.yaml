@@ -1,0 +1,83 @@
+# BC Transit (Regional District of Nanaimo Transit System, BC).
+# Public keyless GTFS static and GTFS-Realtime feeds (operatorIds=41).
+
+declaration: 2
+id: nanaimo
+name: BC Transit (Regional District of Nanaimo)
+labels:
+  en: {city: Nanaimo, operator: BC Transit}
+  fr: {city: Nanaimo, operator: BC Transit}
+timezone: America/Vancouver
+default_locale: en
+feed_languages: [en]
+website: https://www.bctransit.com/nanaimo/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: BC Transit Open Data Terms of Use
+  terms_url: https://www.bctransit.com/open-data/terms-of-use/
+  review: accepted
+download_licence:
+  checked_on: "2026-12-05"
+  name:
+    en: "BC Transit Open Data Terms of Use"
+    fr: "Conditions d'utilisation des données ouvertes de BC Transit"
+  attribution:
+    en: "Transit data provided by BC Transit (Regional District of Nanaimo Transit System) under the BC Transit Open Data Terms of Use."
+    fr: "Données de transport en commun fournies par BC Transit (Regional District of Nanaimo Transit System) selon les conditions d'utilisation des données ouvertes de BC Transit."
+  url:
+    en: https://www.bctransit.com/open-data/terms-of-use/
+    fr: https://www.bctransit.com/open-data/terms-of-use/
+  limits:
+    en: "The data is provided as is, without warranty, under the BC Transit Open Data Terms of Use. BC Transit must be credited as the source; BC Transit marks and logos are not used."
+    fr: "Les données sont fournies telles quelles, sans garantie, selon les conditions d'utilisation des données ouvertes de BC Transit. BC Transit doit être crédité comme source; les marques et logos de BC Transit ne sont pas utilisés."
+  non_endorsement:
+    en: "Transit is independent of BC Transit. BC Transit does not sponsor or endorse Transit."
+    fr: "Transit est indépendant de BC Transit. BC Transit ne commandite ni n'approuve Transit."
+  source: {en: "BC Transit", fr: "de BC Transit"}
+attribution:
+  en: Transit data provided by BC Transit.
+  fr: Données de transport en commun fournies par BC Transit.
+reading_population: vehicle_evidence
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://bct.tmix.se/Tmix.Cap.TdExport.WebApi/gtfs/?operatorIds=41
+    url_env: NANAIMO_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 09:10 UTC (01:10 PST / 02:10 PDT).
+    phase_seconds: 33000
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://bct.tmix.se/gtfs-realtime/tripupdates.pb?operatorIds=41
+    url_env: NANAIMO_RT_TRIP_UPDATES_URL
+    every_seconds: 30
+    phase_seconds: 1
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://bct.tmix.se/gtfs-realtime/vehicleupdates.pb?operatorIds=41
+    url_env: NANAIMO_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 30
+    phase_seconds: 2
+  - family: alerts
+    format: gtfs-rt
+    url: https://bct.tmix.se/gtfs-realtime/alerts.pb?operatorIds=41
+    url_env: NANAIMO_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 115
+
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/nanaimo/static/basemap/nanaimo.pmtiles
+  basemap_bounds: [-125.40, 48.25, -123.00, 50.00]
+  posters_url: /map/basemap-nanaimo-posters.json
+overrides:
+  bounds: [-124.80, 48.72, -123.62, 49.53]
+  fit_bounds: [-124.7259, 48.7750, -123.7016, 49.4644]
+  max_bounds: [-125.00, 48.55, -123.40, 49.70]
+  geocode_context: Nanaimo, British Columbia
+  occupancy: true
