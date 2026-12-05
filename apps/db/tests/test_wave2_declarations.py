@@ -13,7 +13,6 @@ from transit_ops.providers.registry import ProviderRegistry
 PROVIDERS = Path(__file__).parents[1] / "config" / "providers"
 WAVE2 = ("exo", "rtl")
 CHRONO_SHARED = ("sts", "rtl", "exo")
-PUBLIC = ("octranspo", "stm", "sto")
 
 
 @pytest.fixture(scope="module")
@@ -62,11 +61,11 @@ def test_wave2_basemap_plans_only_when_named(registry: ProviderRegistry, city: s
     assert city not in {job["provider"] for job in basemap_plan(registry)}
 
 
-def test_wave2_does_not_change_public_cities(registry: ProviderRegistry) -> None:
-    public = [
+def test_wave2_cities_are_not_public(registry: ProviderRegistry) -> None:
+    public = {
         city for city in registry.list_provider_ids() if registry.get_public_config(city).enabled
-    ]
-    assert public == list(PUBLIC)
+    }
+    assert set(WAVE2).isdisjoint(public)
 
 
 def test_rtl_and_exo_use_consistent_chrono_hosts_and_disjoint_phases_with_sts() -> None:

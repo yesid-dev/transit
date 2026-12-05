@@ -163,7 +163,13 @@ def test_frozen_ducklake_publishes_public_providers_and_attaches_over_http(
             str(tmp_path),
             public_base_url=base_url,
         )
-        assert summary["providers"] == 3
+        from transit_ops.providers.registry import ProviderRegistry
+
+        registry = ProviderRegistry.from_project_root()
+        expected_public = [
+            pid for pid in registry.list_provider_ids() if registry.get_public_config(pid).enabled
+        ]
+        assert summary["providers"] == len(expected_public)
         assert summary["days"] == 3
         # stm (8) + octranspo (7, no alerts) + sto (8) = 23 files
         assert summary["files"] == 23
@@ -171,7 +177,7 @@ def test_frozen_ducklake_publishes_public_providers_and_attaches_over_http(
         catalog_path = tmp_path / OPEN_DATA_PREFIX / "catalog.json"
         catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
         provider_ids = [item["id"] for item in catalog["providers"]]
-        assert provider_ids == ["octranspo", "stm", "sto"]
+        assert provider_ids == expected_public
         assert "private_city" not in provider_ids
 
         sto_meta = next(item for item in catalog["providers"] if item["id"] == "sto")

@@ -46,7 +46,16 @@ def test_public_cities_shape_declaration_v2(tmp_path: Path) -> None:
     assert method_headers[b"x-transit-cleaning-version"] == str(app.store.cleaning_version).encode()
     cities = {city["id"]: city for city in catalog["providers"]}
     assert catalog["default_provider"] == "stm"
-    assert set(cities) == {"stm", "octranspo", "sto"}
+    assert set(cities) == {
+        "stm",
+        "octranspo",
+        "sto",
+        "grt",
+        "sts",
+        "calgary",
+        "edmonton",
+        "ttc",
+    }
     assert all(city["record_through"] is None for city in cities.values())
     assert all(city["stretch_receipts"] == {"days": {}, "months": {}} for city in cities.values())
     assert cities["stm"]["labels"]["fr"]["city"] == "Montréal"
@@ -138,8 +147,15 @@ def test_catalog_excludes_nonpublic_cities_and_requires_one_default(
         city_catalog()
 
 
-@pytest.mark.parametrize("city", ["calgary", "edmonton", "exo", "grt", "rtl", "sts", "ttc"])
-def test_capturing_wave1_and_wave2_cities_stay_out_of_the_catalog(city: str) -> None:
+@pytest.mark.parametrize("city", ["calgary", "edmonton", "grt", "sts", "ttc"])
+def test_public_wave1_cities_appear_in_the_catalog(city: str) -> None:
+    assert "stage: public" in (DECLARATIONS / f"{city}.yaml").read_text(encoding="utf-8")
+    assert public_declaration(city)[0]["id"] == city
+    assert city in {provider["id"] for provider in city_catalog()["providers"]}
+
+
+@pytest.mark.parametrize("city", ["exo", "rtl"])
+def test_capturing_wave2_cities_stay_out_of_the_catalog(city: str) -> None:
     assert "stage: capturing" in (DECLARATIONS / f"{city}.yaml").read_text(encoding="utf-8")
     with pytest.raises(UnknownCity, match="unknown city"):
         public_declaration(city)
@@ -156,7 +172,15 @@ def test_private_city_remains_hidden_with_a_complete_clean_day(
     app = Engine(store, concurrency=1, queue_size=0, queue_wait_ms=10)
     status, _, body = asyncio.run(http(app, "/cities"))
     assert status == 200
-    assert {city["id"] for city in json.loads(body)["providers"]} == {"stm", "octranspo"}
+    assert {city["id"] for city in json.loads(body)["providers"]} == {
+        "stm",
+        "octranspo",
+        "grt",
+        "sts",
+        "calgary",
+        "edmonton",
+        "ttc",
+    }
     for route, query in (
         ("search-index", "city=sto"),
         ("schedule-index", "city=sto"),
@@ -230,10 +254,13 @@ def test_record_through_tracks_the_latest_complete_edition_after_a_mirror_copy(
         assert status == 200
         return {row["id"]: row["record_through"] for row in json.loads(body)["providers"]}
 
-    assert anchors() == {"stm": "2026-11-25", "octranspo": None, "sto": None}
+    expected_null = {
+        city: None for city in ("octranspo", "sto", "grt", "sts", "calgary", "edmonton", "ttc")
+    }
+    assert anchors() == {"stm": "2026-11-25", **expected_null}
     shutil.copyfile(original / "v9/feed_polls.parquet", city / "2026-11-27/v9/feed_polls.parquet")
     (tmp_path / ".record-v9").touch()
-    assert anchors() == {"stm": "2026-11-27", "octranspo": None, "sto": None}
+    assert anchors() == {"stm": "2026-11-27", **expected_null}
 
 
 def test_catalog_refreshes_a_republished_receipt_without_a_mirror_stamp_change(

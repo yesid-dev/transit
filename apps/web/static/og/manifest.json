@@ -1,6 +1,45 @@
 {
   "providers": [
     {
+      "id": "calgary",
+      "labels": {
+        "en": {
+          "city": "Calgary",
+          "operator": "Calgary Transit"
+        },
+        "fr": {
+          "city": "Calgary",
+          "operator": "Calgary Transit"
+        }
+      }
+    },
+    {
+      "id": "edmonton",
+      "labels": {
+        "en": {
+          "city": "Edmonton",
+          "operator": "ETS"
+        },
+        "fr": {
+          "city": "Edmonton",
+          "operator": "ETS"
+        }
+      }
+    },
+    {
+      "id": "grt",
+      "labels": {
+        "en": {
+          "city": "Waterloo Region",
+          "operator": "GRT"
+        },
+        "fr": {
+          "city": "Région de Waterloo",
+          "operator": "GRT"
+        }
+      }
+    },
+    {
       "id": "octranspo",
       "labels": {
         "en": {
@@ -38,6 +77,32 @@
           "operator": "STO"
         }
       }
+    },
+    {
+      "id": "sts",
+      "labels": {
+        "en": {
+          "city": "Sherbrooke",
+          "operator": "STS"
+        },
+        "fr": {
+          "city": "Sherbrooke",
+          "operator": "STS"
+        }
+      }
+    },
+    {
+      "id": "ttc",
+      "labels": {
+        "en": {
+          "city": "Toronto",
+          "operator": "TTC"
+        },
+        "fr": {
+          "city": "Toronto",
+          "operator": "TTC"
+        }
+      }
     }
   ],
   "outputs": {
@@ -64,9 +129,14 @@
     "/og/pages/roadmap.en.png": "3ce46818ab08329b9c637a2c7e0de69f3ad6df3c117eb05356ea6502b7cd612c",
     "/og/pages/lines-detail.en.png": "97c82614ef7e92c286000ddc06872435ce3091d3647b84d3dc1559b3873e5bca",
     "/og/pages/stop-detail.en.png": "436e82cb58bd17848ef59557033f7d44f31f7e1f8792033f3f4aea83a37ffa95",
+    "/og/home/calgary.en.png": "e53965aa46b1064d1a6330ce2202dedec1d7fd17b301652df3193a09007f1633",
+    "/og/home/edmonton.en.png": "2ba25da0cf196197ffd0f973b4c453bc742d603d11beb7cd1631dd762b3942dd",
+    "/og/home/grt.en.png": "987875565d2c926e573906fb310bbd402d9b57cc3dc1c8176a0ba441c70f3c24",
     "/og/home/octranspo.en.png": "373fefac230d55b266efd5164922f4acd1d01017c4db810a1e1cbf24377e71de",
     "/og/home/stm.en.png": "1d85932fff1344350d48ab939dd1606d828a0f97b4b223bcdc8399d0979f77c8",
     "/og/home/sto.en.png": "2238858f0c46a9cf4b87e156ea9a677d6495ff346b59a904f34573c97fe74ed8",
+    "/og/home/sts.en.png": "e000845cf4b92d93763462bf352a6890f211a4c75cd42720b93e408b54d590f0",
+    "/og/home/ttc.en.png": "994f94edfe552b3480ba0b12553217d8e2e978eaf7fa2ac9bd1061f9be6cf54f",
     "/og/fr.png": "d46aceb2adcd1a09e21a6f279ab3e3bdadb358927faac6455c773fa185a6e097",
     "/og/pages/map.fr.png": "e6ca89ed4af3f8b790b705098a418b9066b800438530bbc640d70b6e25946148",
     "/og/pages/lines.fr.png": "aafcd67d0a637fd679df4d16509599a43d89f923de2d5af24da55250a5e945f6",
@@ -90,8 +160,13 @@
     "/og/pages/roadmap.fr.png": "dec1fa1718e25adc00203cda51733d7b58ee04853a0c5f196a3e9768c73ba2ff",
     "/og/pages/lines-detail.fr.png": "e06a0836ea715ecc87d8ad85787348a72216c2134a8c2f7c24da647424e0a0e8",
     "/og/pages/stop-detail.fr.png": "6aa2cda1d96b789b0c28ca882a67e548695b5a1183c5b5dfec078fff699d4cf2",
+    "/og/home/calgary.fr.png": "ed96661d7e80ee788f29bc125837dd0e965a977e986ed53ff14b9b69d506e1f4",
+    "/og/home/edmonton.fr.png": "081ece413813d43b47179fb0a1c8a557cb986bfd74fffd386cdfce7d5230b9fd",
+    "/og/home/grt.fr.png": "b040cfb6c7c4c23d9e6a03802fda47b20704bb253ff8f848516e0135c7fd17d2",
     "/og/home/octranspo.fr.png": "34002dd9dd7c9507632b17dc48d45c297c1fbb02ad73d7de05fd4e8ac32bce84",
     "/og/home/stm.fr.png": "28e350937aa33de0dd81e6376ff036eb85324b33b4de3ead871468415f0116c4",
-    "/og/home/sto.fr.png": "4249715ade4acbee01719ec2e30eea21b141e4a738e6c2110a0d4e7fd08e2dc1"
+    "/og/home/sto.fr.png": "4249715ade4acbee01719ec2e30eea21b141e4a738e6c2110a0d4e7fd08e2dc1",
+    "/og/home/sts.fr.png": "4b402fe519b36d2fb792ba95c123978da7e43fafdb2ddf81b90ff4a7644efebc",
+    "/og/home/ttc.fr.png": "6f789cdb6d8862ed2734260d9a2d98c1a59974a7dc0cf482dadb60b0163c072e"
   }
 }
