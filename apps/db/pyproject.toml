@@ -64,6 +64,7 @@ files = [
     "src/transit_ops/clean_day_realtime.py",
     "src/transit_ops/clean_days.py",
     "src/transit_ops/clean_days_plan.py",
+    "src/transit_ops/feed_validation.py",
     "src/transit_ops/gtfs/static_gtfs.py",
     "src/transit_ops/gtfs/types.py",
     "src/transit_ops/gtfs/vehicle_instance_rule.py",

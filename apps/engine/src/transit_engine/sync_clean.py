@@ -9,7 +9,7 @@ import subprocess
 import sys
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
-from hashlib import file_digest, sha256
+from hashlib import file_digest, md5, sha256
 from pathlib import Path
 from typing import BinaryIO
 
@@ -40,6 +40,18 @@ SCHEDULE_FILE_PATTERN = re.compile(
 # Stretch timing is kept whole in R2. The engine host keeps the latest 30 days.
 STRETCH_LOCAL_DAYS = 30
 STRETCH_PREFIX = f"stretch/v{STRETCH_VERSION}"
+# Feed audits are replaced in place when a city is audited again, unlike clean days.
+VALIDATION_PREFIX = "validation/v1"
+VALIDATION_FILE_PATTERN = re.compile(
+    rf"{VALIDATION_PREFIX}/{CITY.pattern}/(?:{DATE}|latest)\.json"
+)
+RCLONE_DIRECTORY_NOT_FOUND = 3
+
+
+class RcloneFailed(RuntimeError):
+    def __init__(self, action: str, code: int) -> None:
+        super().__init__(f"R2 {action} failed (rclone exit {code})")
+        self.code = code
 
 
 class R2:
@@ -68,7 +80,7 @@ class R2:
             check=False,
         )
         if result.returncode:
-            raise RuntimeError(f"R2 {args[0]} failed (rclone exit {result.returncode})")
+            raise RcloneFailed(args[0], result.returncode)
         return result.stdout or b""
 
     def listing(self, prefix: str, *extra: str) -> dict[str, int]:
@@ -106,6 +118,27 @@ class R2:
         for prefix in SCHEDULE_FILE_PREFIXES:
             items.update(self.listing(prefix))
         return items
+
+    def checksums(self, prefix: str) -> dict[str, tuple[int, str | None]]:
+        """Size and MD5 of each object under a prefix; empty before its first object."""
+        try:
+            result = self.run(
+                "lsjson",
+                f"{REMOTE}/{prefix}",
+                "--recursive",
+                "--files-only",
+                "--no-modtime",
+                "--no-mimetype",
+                "--hash",
+            )
+        except RcloneFailed as error:
+            if error.code != RCLONE_DIRECTORY_NOT_FOUND:
+                raise
+            return {}
+        return {
+            f"{prefix}/{entry['Path']}": (entry["Size"], (entry.get("Hashes") or {}).get("md5"))
+            for entry in json.loads(result)
+        }
 
     def download(self, key: str, stream: BinaryIO) -> None:
         self.run("cat", f"{REMOTE}/{key}", "--bwlimit", "24M", output=stream)
@@ -529,6 +562,46 @@ def sync_stretches(
     )
 
 
+def sync_validation(remote: R2, root: Path, reserve: int, *, check: bool = False) -> None:
+    """Copy feed audits, and copy one again whenever R2 holds different bytes.
+
+    A local copy is current only while its size and MD5 match R2; a listing without
+    an MD5 copies the file again. A file that changes while it is copied waits for
+    the next run, so an audit in progress never fails the mirror.
+    """
+    published = {
+        key: identity
+        for key, identity in sorted(remote.checksums(VALIDATION_PREFIX).items())
+        if VALIDATION_FILE_PATTERN.fullmatch(key)
+    }
+    changed = {
+        key: size
+        for key, (size, checksum) in published.items()
+        if not file_matches(root / key, size)
+        or checksum is None
+        or md5((root / key).read_bytes(), usedforsecurity=False).hexdigest() != checksum
+    }
+    needed = sum(changed.values())
+    print(
+        f"validation: {len(published)} published audits, {len(changed)} to copy, "
+        f"{needed} bytes to copy",
+        flush=True,
+    )
+    require_space(root, reserve, needed)
+    if check:
+        return
+    deferred = 0
+    for key, size in changed.items():
+        try:
+            copy_object(remote, key, root, size, reserve)
+        except RuntimeError:
+            deferred += 1
+    print(
+        f"Published {len(changed) - deferred} feed audits, {deferred} left for the next run",
+        flush=True,
+    )
+
+
 def main() -> None:
     if sys.platform != "linux":
         raise SystemExit("The clean mirror requires Linux and rclone")
@@ -553,6 +626,7 @@ def main() -> None:
             check=args.check,
         )
         sync_stretches(remote, root, reserve, datetime.now(UTC).date(), check=args.check)
+        sync_validation(remote, root, reserve, check=args.check)
     except (OSError, RuntimeError, ValueError, KeyError) as error:
         raise SystemExit(str(error)) from None
 

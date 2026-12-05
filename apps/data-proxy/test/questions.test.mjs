@@ -89,6 +89,62 @@ test("serves an edition's cut corridor map independently of the schedule shapes"
   assert.equal((await f.fetch(path + "?lines=%5B%2224%22%5D")).status, 400);
 });
 
+test("feed audits forward the city and optional date and are checked again after ten minutes", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-05T14:00:00Z") });
+  let audited = "2026-12-05T13:30:00Z";
+  const f = fixture(t, (request) => {
+    const url = new URL(request.url);
+    assert.equal(url.pathname, "/feed-validation");
+    return Response.json({
+      city: url.searchParams.get("city"),
+      validation: url.searchParams.has("date") ? null : { schema_version: 1, audited_at_utc: audited },
+    });
+  });
+  const latest = "/v2/demo/feed-validation";
+  const first = await f.fetch(latest);
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await first.json(), {
+    city: "demo",
+    validation: { schema_version: 1, audited_at_utc: "2026-12-05T13:30:00Z" },
+  });
+  assert.equal(new URL(f.requests.at(-1).url).search, "?city=demo");
+
+  // An absent audit is a null answer, kept apart from the latest one by its date.
+  const dated = await f.fetch(latest + "?date=2026-12-04");
+  assert.deepEqual(await dated.json(), { city: "demo", validation: null });
+  assert.equal(new URL(f.requests.at(-1).url).search, "?city=demo&date=2026-12-04");
+  await f.fetch(latest);
+  await f.fetch(latest + "?date=2026-12-04");
+  assert.equal(f.requests.length, 2);
+
+  audited = "2026-12-05T14:05:00Z";
+  t.mock.timers.tick(9 * 60 * 1000);
+  assert.equal((await (await f.fetch(latest)).json()).validation.audited_at_utc, "2026-12-05T13:30:00Z");
+  assert.equal(f.requests.length, 2);
+  t.mock.timers.tick(2 * 60 * 1000);
+  const aging = await f.fetch(latest);
+  assert.equal(aging.headers.get("x-transit-cache"), "stale");
+  const current = await f.fetch(latest);
+  assert.equal(current.headers.get("x-transit-cache"), null);
+  assert.equal((await current.json()).validation.audited_at_utc, "2026-12-05T14:05:00Z");
+
+  const engineCalls = f.requests.length;
+  for (const invalid of [
+    latest + "?date=2026-13-40",
+    latest + "?date=20261204",
+    latest + "?date=",
+    latest + "?date=2026-12-04&date=2026-12-05",
+    latest + "?day=2026-12-04",
+    "/v2/Bad%20City/feed-validation",
+    "/v2/private-city/feed-validation",
+  ]) {
+    assert.equal((await f.fetch(invalid)).status, 400, invalid);
+  }
+  assert.equal(f.requests.length, engineCalls);
+  assert.deepEqual(QUESTION_PARAMS["feed-validation"], { required: [], optional: ["date"] });
+});
+
 function stubLiveStorage(t, env, respond) {
   Object.assign(env, {
     TRANSIT1_R2_ENDPOINT: "fixture.r2.cloudflarestorage.com",

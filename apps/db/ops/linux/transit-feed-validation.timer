@@ -1,0 +1,12 @@
+[Unit]
+Description=Audit Transit feeds once a day
+
+# After the schedule checks of every timezone (local 00:00 to 04:59) and between
+# the 04:07 and 16:17 UTC clean-days runs, while morning service is running.
+[Timer]
+OnCalendar=*-*-* 13:23:00 UTC
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

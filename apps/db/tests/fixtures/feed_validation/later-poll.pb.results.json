@@ -1,0 +1,52 @@
+[
+  {
+    "errorMessage": {
+      "messageId": 0,
+      "gtfsRtFeedIterationModel": null,
+      "validationRule": {
+        "errorId": "W007",
+        "severity": "WARNING",
+        "title": "Refresh interval is more than 35 seconds",
+        "errorDescription": "GTFS-realtime feeds should be refreshed at least every 30 seconds",
+        "occurrenceSuffix": "which is less than the recommended interval of 35 seconds"
+      },
+      "errorDetails": null
+    },
+    "occurrenceList": [
+      {"occurrenceId": 0, "messageLogModel": null, "prefix": "1.0 min interval between header.timestamps"}
+    ]
+  },
+  {
+    "errorMessage": {
+      "messageId": 0,
+      "gtfsRtFeedIterationModel": null,
+      "validationRule": {
+        "errorId": "E041",
+        "severity": "ERROR",
+        "title": "trip doesn't have any stop_time_updates",
+        "errorDescription": "Unless a trip's schedule_relationship is CANCELED, a trip must have at least one stop_time_update",
+        "occurrenceSuffix": "does not have any stop_time_updates"
+      },
+      "errorDetails": null
+    },
+    "occurrenceList": [
+      {"occurrenceId": 0, "messageLogModel": null, "prefix": "trip_id 1001"},
+      {"occurrenceId": 0, "messageLogModel": null, "prefix": "trip_id 1002"}
+    ]
+  },
+  {
+    "errorMessage": {
+      "messageId": 0,
+      "gtfsRtFeedIterationModel": null,
+      "validationRule": {
+        "errorId": "E017",
+        "severity": "ERROR",
+        "title": "GTFS-rt content changed but has the same header timestamp",
+        "errorDescription": "The GTFS-rt header timestamp value should always change if there is any change in the GTFS-rt feed contents",
+        "occurrenceSuffix": "has the same header timestamp as the previous feed"
+      },
+      "errorDetails": null
+    },
+    "occurrenceList": []
+  }
+]

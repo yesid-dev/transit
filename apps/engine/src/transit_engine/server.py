@@ -35,6 +35,7 @@ from transit_engine.cities import (
     service_zone,
 )
 from transit_engine.coverage import missing_data, missing_data_csv
+from transit_engine.feed_validation import feed_validation
 from transit_engine.fleet_supply import VALID_STEPS, fleet_supply, fleet_supply_csv
 from transit_engine.gps_integrity import gps_integrity, gps_integrity_csv
 from transit_engine.health import data_health
@@ -430,6 +431,25 @@ def _schedule_diff_params(
         "csv" if output == "csv" else "json",
         "fr" if language == "fr" else "en",
     )
+
+
+def _feed_validation_params(raw: bytes) -> tuple[str, date | None]:
+    if len(raw) > 4096 or re.search(rb"%(?![a-fA-F0-9]{2})", raw):
+        raise ValueError("invalid query string")
+    fields = parse_qs(
+        raw.decode("ascii"),
+        keep_blank_values=True,
+        strict_parsing=True,
+        errors="strict",
+        max_num_fields=2,
+    )
+    if not {"city"} <= fields.keys() <= {"city", "date"} or any(
+        len(values) != 1 or not values[0] for values in fields.values()
+    ):
+        raise ValueError("provide city and an optional date, and use each parameter once")
+    return fields["city"][0], _date(fields["date"][0]) if "date" in fields else None
+
+
 def _health(raw: bytes) -> tuple[str, date, date]:
     required = {"city", "from", "to"}
     if len(raw) > 4096 or re.search(rb"%(?![a-fA-F0-9]{2})", raw):
@@ -890,6 +910,9 @@ class Engine:
         if scope["path"] == "/schedule-diff":
             await self._schedule_diff(scope["query_string"], send)
             return
+        if scope["path"] == "/feed-validation":
+            await self._feed_validation(scope["query_string"], send)
+            return
         route = scope["path"]
         if route not in SCHEDULE_ROUTES | {"/measure", "/ranking"}:
             await respond(send, 404, {"message": "not found"})
@@ -1243,6 +1266,27 @@ class Engine:
             error_message="schedule diff failed",
             value_error_400=True,
         )
+
+    async def _feed_validation(self, raw: bytes, send: ASGISendCallable) -> None:
+        try:
+            city, day = _feed_validation_params(raw)
+            await asyncio.to_thread(public_declaration, city)
+        except UnicodeError:
+            await respond(send, 400, {"message": "invalid query encoding"})
+            return
+        except ValueError as error:
+            await respond(send, 400, {"message": str(error)})
+            return
+
+        await self._run_coalesced(
+            self._singleflight_key("GET", "/feed-validation", raw),
+            self.catalogue,
+            lambda: ({"city": city, "validation": feed_validation(self.small_store, city, day)}, 0),
+            send,
+            error_label="feed validation",
+            error_message="feed validation failed",
+        )
+
 
 def main() -> None:
     store = Store.from_env()

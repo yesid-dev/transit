@@ -1,0 +1,37 @@
+[
+  {
+    "errorMessage": {
+      "messageId": 0,
+      "gtfsRtFeedIterationModel": null,
+      "validationRule": {
+        "errorId": "E041",
+        "severity": "ERROR",
+        "title": "trip doesn't have any stop_time_updates",
+        "errorDescription": "Unless a trip's schedule_relationship is CANCELED, a trip must have at least one stop_time_update",
+        "occurrenceSuffix": "does not have any stop_time_updates"
+      },
+      "errorDetails": null
+    },
+    "occurrenceList": [
+      {"occurrenceId": 0, "messageLogModel": null, "prefix": "trip_id 1001"},
+      {"occurrenceId": 0, "messageLogModel": null, "prefix": "trip_id 1002"}
+    ]
+  },
+  {
+    "errorMessage": {
+      "messageId": 0,
+      "gtfsRtFeedIterationModel": null,
+      "validationRule": {
+        "errorId": "W001",
+        "severity": "WARNING",
+        "title": "timestamp not populated",
+        "errorDescription": "Timestamps should be populated for all elements",
+        "occurrenceSuffix": "does not have a timestamp"
+      },
+      "errorDetails": null
+    },
+    "occurrenceList": [
+      {"occurrenceId": 0, "messageLogModel": null, "prefix": "trip_id 1001"}
+    ]
+  }
+]

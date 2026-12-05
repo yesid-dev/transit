@@ -40,7 +40,9 @@ import type {
 const LIVE_TTL = 5;
 // Timetables and vehicle IDs can change when the mirror updates without a code revision.
 const INDEX_REFRESH_MS = 60 * 60 * 1000;
-const INDEX_ROUTES = new Set(["schedule-index", "schedule-map", "corridor-map", "search-index"]);
+// A feed audit is replaced in place when its city is audited again, so it is checked sooner.
+const VALIDATION_REFRESH_MS = 10 * 60 * 1000;
+const INDEX_ROUTES = new Set(["schedule-index", "schedule-map", "corridor-map", "search-index", "feed-validation"]);
 const MAX_LIVE_BYTES = 8 * 1024 * 1024;
 const CITY_CATALOG_KEY = "transit-city-catalog";
 const VERSION_HEADER = "x-transit-cleaning-version";
@@ -731,7 +733,7 @@ async function serveIndex(
     edgeKey: key,
     kvKey: storeKey,
     contentType,
-    freshMs: INDEX_REFRESH_MS,
+    freshMs: question.route === "feed-validation" ? VALIDATION_REFRESH_MS : INDEX_REFRESH_MS,
     tag,
     backfillEdgeOnStale: true,
     edgeWriteLabel: "Transit index cache write failed",

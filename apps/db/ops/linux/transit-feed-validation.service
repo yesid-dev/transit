@@ -1,0 +1,36 @@
+[Unit]
+Description=Audit Transit feeds against the GTFS specifications
+Wants=network-online.target
+After=network-online.target
+# The engine copies the new audits; a run with a failed city waits for the next copy.
+OnSuccess=transit-engine-sync.service
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+EnvironmentFile=/etc/transit-live/r2-read.env
+EnvironmentFile=/etc/transit-live/r2-write.env
+Environment=TRANSIT_VALIDATOR_JAVA=/opt/transit-validators/jdk-21/bin/java
+Environment=TRANSIT_GTFS_VALIDATOR_JAR=/opt/transit-validators/gtfs-validator-9.0.1-cli.jar
+Environment=TRANSIT_GTFS_RT_VALIDATOR_JAR=/opt/transit-validators/gtfs-realtime-validator-lib-7041fa3f.jar
+WorkingDirectory=/opt/transit-live/current/apps/db
+ExecStartPre=/usr/bin/find -H ${STATE_DIRECTORY} -mindepth 1 -delete
+ExecStart=/bin/bash ops/linux/run-feed-validation.sh
+ExecStopPost=/usr/bin/find -H ${STATE_DIRECTORY} -mindepth 1 -delete
+StateDirectory=transit-feed-validation
+StateDirectoryMode=0700
+UMask=0077
+# Ends well before the 16:17 UTC clean-days run.
+TimeoutStartSec=2h30min
+MemoryAccounting=yes
+MemoryHigh=3G
+MemoryMax=4G
+Nice=19
+CPUWeight=5
+CPUQuota=100%
+IOWeight=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=-/var/lib/transit-capture/spool

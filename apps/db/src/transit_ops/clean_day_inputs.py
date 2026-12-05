@@ -48,6 +48,7 @@ from transit_ops.providers.registry import load_provider_manifest
 from transit_ops.providers.schedule import InvalidScheduleEdition, ScheduleMembersUnknown
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext, archive_service_span
 from transit_ops.providers.schedule_merge import merged_schedule_archive
+from transit_ops.s3 import ObjectStorageError
 
 
 @dataclass(frozen=True)
@@ -122,6 +123,8 @@ def archive_span_reader(
         if edition not in spans:
             try:
                 spans[edition] = archive_service_span(read(edition.key))
+            except ObjectStorageError:
+                raise
             except (ValueError, BadZipFile, EOFError, RuntimeError, zlib.error, csv.Error):
                 spans[edition] = None
         return spans[edition]
