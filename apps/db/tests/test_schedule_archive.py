@@ -354,3 +354,18 @@ def test_map_geometry_uses_the_selected_schedule_branch_and_gtfs_point_order():
         "type": "LineString",
         "coordinates": [(-73.6, 45.5), (-73.59, 45.51)],
     }
+
+
+def test_unstopped_stub_trips_are_skipped_unless_referenced_by_frequencies():
+    ctx = context(archive(trips="r,s,t,,,,\nr,s,empty,,,,\n"))
+    assert ctx.days[DAY].trip_ids == frozenset({"t"})
+    assert ctx.trip(DAY, "empty") is None
+
+    with pytest.raises(InvalidScheduleEdition) as error:
+        context(
+            archive(
+                trips="r,s,t,,,,\nr,s,empty,,,,\n",
+                frequencies="empty,25:00:00,26:00:00,600,0\n",
+            )
+        )
+    assert error.value.reason == "missing_trip_endpoints"

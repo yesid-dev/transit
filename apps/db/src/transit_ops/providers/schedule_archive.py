@@ -443,7 +443,11 @@ def _trips(
     trips = {}
     for r in rows["trips"]:
         stops = times.get(r["trip_id"], ())
-        if not stops or stops[0].departure_s is None or stops[-1].arrival_s is None:
+        if not stops:
+            if r["trip_id"] in frequency_ids:
+                raise InvalidScheduleEdition(edition, "missing_trip_endpoints")
+            continue
+        if stops[0].departure_s is None or stops[-1].arrival_s is None:
             raise InvalidScheduleEdition(edition, "missing_trip_endpoints")
         trips[r["trip_id"]] = ScheduledTrip(
             r["trip_id"],
@@ -459,6 +463,8 @@ def _trips(
             r["shape_id"],
             _declared_value(r["wheelchair_accessible"], present=wheelchair_accessible_present),
         )
+    if rows["trips"] and not trips:
+        raise InvalidScheduleEdition(edition, "missing_trip_endpoints")
     return trips
 
 

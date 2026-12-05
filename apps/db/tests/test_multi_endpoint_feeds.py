@@ -405,6 +405,24 @@ def test_live_schedule_reads_trips_without_block_ids(tmp_path):
     schedule.close()
 
 
+def test_live_schedule_skips_unstopped_stub_trips_but_rejects_empty_stop_times(tmp_path):
+    with_stub = _gtfs(
+        trips="route_id,service_id,trip_id,direction_id,trip_headsign\nR1,s,t1,0,East\nR1,s,empty,0,Shuttle\n"
+    )
+    path = tmp_path / "stub.zip"
+    path.write_bytes(with_stub)
+    built = build_days(path, tmp_path / "stub.sqlite", declaration_for("stm"), [DAY])
+    schedule = built[DAY]
+    assert schedule is not None and set(schedule.trips) == {"t1"}
+    schedule.close()
+
+    no_stops = _gtfs(stop_times="trip_id,stop_sequence,stop_id,arrival_time,departure_time\n")
+    empty_path = tmp_path / "empty.zip"
+    empty_path.write_bytes(no_stops)
+    with pytest.raises(ValueError, match="Unsupported or missing scheduled service span"):
+        build_days(empty_path, tmp_path / "empty.sqlite", declaration_for("stm"), [DAY])
+
+
 # Merged schedule editions
 
 
