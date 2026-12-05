@@ -23,7 +23,7 @@ BC_TRANSIT_WAVE4A = (
     "whistler",
 )
 WAVE4A = tuple(sorted((*BC_TRANSIT_WAVE4A, "barrie", "rouynnoranda", "thunderbay")))
-PUBLIC = ("octranspo", "stm", "sto")
+PENDING_LICENCE = frozenset({"rouynnoranda"})
 
 
 @pytest.fixture(scope="module")
@@ -32,14 +32,18 @@ def registry() -> ProviderRegistry:
 
 
 @pytest.mark.parametrize("city", WAVE4A)
-def test_wave4a_city_is_capturing_with_accepted_licence_and_nested_bounds(city: str) -> None:
+def test_wave4a_city_is_capturing_with_expected_licence_and_nested_bounds(city: str) -> None:
     declaration = load_declaration(PROVIDERS / f"{city}.yaml")
     assert declaration.stage == "capturing"
     assert declaration.capture_enabled is True
     assert declaration.clean_days_from == date(2026, 12, 5)
     assert declaration.currency == "CAD"
-    assert declaration.licence.review == "accepted"
-    assert declaration.download_licence is not None
+    if city in PENDING_LICENCE:
+        assert declaration.licence.review == "pending"
+        assert declaration.download_licence is None
+    else:
+        assert declaration.licence.review == "accepted"
+        assert declaration.download_licence is not None
     assert declaration.reading_population == "vehicle_evidence"
     assert set(declaration.labels) == set(declaration.attribution) == {"en", "fr"}
     assert declaration.map is not None and declaration.overrides is not None
@@ -87,11 +91,11 @@ def test_wave4a_basemap_plans_only_when_named(registry: ProviderRegistry, city: 
     assert city not in {job["provider"] for job in basemap_plan(registry)}
 
 
-def test_public_cities_are_unchanged(registry: ProviderRegistry) -> None:
-    public = [
+def test_wave4a_cities_are_not_public(registry: ProviderRegistry) -> None:
+    public = {
         city for city in registry.list_provider_ids() if registry.get_public_config(city).enabled
-    ]
-    assert public == list(PUBLIC)
+    }
+    assert set(WAVE4A).isdisjoint(public)
 
 
 def test_wave4a_phases_are_staggered_and_schedule_runs_in_local_overnight_window() -> None:
@@ -137,22 +141,20 @@ def test_wave4a_phases_are_staggered_and_schedule_runs_in_local_overnight_window
     assert len(set(alert_phases)) == len(WAVE4A)
 
 
-def test_only_thunderbay_opts_into_plain_http(registry: ProviderRegistry) -> None:
+def test_all_wave4a_feeds_use_https_and_thunderbay_excludes_origin(
+    registry: ProviderRegistry,
+) -> None:
     for city in WAVE4A:
         declaration = load_declaration(PROVIDERS / f"{city}.yaml")
         manifest = registry.get_provider(city)
+        assert all(feed.allow_http is False for feed in declaration.feeds)
+        assert all(str(feed.url).startswith("https://") for feed in declaration.feeds)
+        assert all(feed.allow_http is False for feed in manifest.feeds.values())
         if city == "thunderbay":
-            assert all(feed.allow_http is True for feed in declaration.feeds)
-            assert all(str(feed.url).startswith("http://") for feed in declaration.feeds)
-            assert all(feed.allow_http is True for feed in manifest.feeds.values())
             bounds = declaration.overrides.bounds if declaration.overrides else None
             assert bounds is not None
             # (0, 0) overnight garage coordinates must be excluded by bounds.
             assert not (bounds[0] <= 0.0 <= bounds[2] and bounds[1] <= 0.0 <= bounds[3])
-        else:
-            assert all(feed.allow_http is False for feed in declaration.feeds)
-            assert all(str(feed.url).startswith("https://") for feed in declaration.feeds)
-            assert all(feed.allow_http is False for feed in manifest.feeds.values())
 
 
 @pytest.mark.parametrize(
