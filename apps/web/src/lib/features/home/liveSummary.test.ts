@@ -317,3 +317,51 @@ it('places older vehicles by their line when it falls back to the full capture',
 	expect(bus.vehicles_in_service).toBe(10);
 	expect(summaryLateLines(bus).map(({ id }) => id)).toEqual(['24', '51', '105']);
 });
+
+it('preserves untagged ("") and BCP-47 alert text in captureAlerts', () => {
+	const raw = {
+		...capture('comoxvalley'),
+		alerts: [
+			{
+				id: 'untagged-1',
+				header: { '': 'STOP CLOSURE - Robb Ave Roadwork' },
+				description: { '': 'Detour along Cooke Avenue.' },
+				url: { '': 'https://bctransit.com/alerts/1' },
+				cause: 'CONSTRUCTION',
+				effect: 'DETOUR',
+				severity: 'WARNING',
+				routes: ['3-COM'],
+				stops: ['111327'],
+				periods: [[stamp, null]],
+			},
+			{
+				id: 'regional-1',
+				header: { 'fr-CA': 'Fermeture du pont', 'en-CA': 'Bridge closure' },
+				description: { 'en-CA': 'Use detour.' },
+				url: {},
+				cause: null,
+				effect: 'DETOUR',
+				severity: null,
+				routes: ['1'],
+				stops: [],
+				periods: [[stamp, null]],
+			},
+		],
+	};
+	const projected = captureAlerts(captureSnapshotSchema.parse(raw), now);
+	expect(projected.alerts[0]).toMatchObject({
+		header_key: 'STOP CLOSURE - Robb Ave Roadwork',
+		header_text: '',
+		header_text_en: 'STOP CLOSURE - Robb Ave Roadwork',
+		description: null,
+		description_en: 'Detour along Cooke Avenue.',
+		url_en: 'https://bctransit.com/alerts/1',
+	});
+	expect(projected.alerts[1]).toMatchObject({
+		header_key: 'Fermeture du pont',
+		header_text: 'Fermeture du pont',
+		header_text_en: 'Bridge closure',
+		description: null,
+		description_en: 'Use detour.',
+	});
+});

@@ -163,3 +163,62 @@ it.each([
 		),
 	).toEqual([since]);
 });
+
+it.each(['en', 'fr'] as const)(
+	'renders untagged ("") alert translations without assigning a false lang in %s',
+	(locale) => {
+		const untagged: TestMessage = {
+			...card,
+			header: { '': 'STOP CLOSURE - Robb Ave Roadwork' },
+			description: { '': 'Detour along Cooke Avenue to Aitken Street.' },
+			url: { '': 'https://bctransit.com/alerts/1' },
+		};
+		expect(agencyMessage(untagged, locale)).toEqual({
+			title: { text: 'STOP CLOSURE - Robb Ave Roadwork' },
+			body: { text: 'Detour along Cooke Avenue to Aitken Street.' },
+		});
+		expect(agencyMessageLink(untagged, locale)).toEqual({
+			href: 'https://bctransit.com/alerts/1',
+		});
+		expect(
+			agencyMessage(
+				{
+					...card,
+					header: {},
+					description: { '': 'Detour along Cooke Avenue. Expect delays.' },
+				},
+				locale,
+			),
+		).toEqual({
+			title: { text: 'Detour along Cooke Avenue.' },
+			body: { text: 'Expect delays.' },
+		});
+	},
+);
+
+it('matches BCP-47 regional language tags such as en-CA and fr-CA', () => {
+	const regional: TestMessage = {
+		...card,
+		header: { 'en-CA': 'Bridge closure', 'fr-CA': 'Fermeture du pont' },
+		description: { 'en-CA': 'Use detour route.', 'fr-CA': 'Empruntez le détour.' },
+	};
+	expect(agencyMessage(regional, 'en')).toEqual({
+		title: { text: 'Bridge closure', lang: 'en' },
+		body: { text: 'Use detour route.', lang: 'en' },
+	});
+	expect(agencyMessage(regional, 'fr')).toEqual({
+		title: { text: 'Fermeture du pont', lang: 'fr' },
+		body: { text: 'Empruntez le détour.', lang: 'fr' },
+	});
+});
+
+it('keeps the empty fallback when header and description are genuinely empty', () => {
+	expect(agencyMessage({ ...card, header: {}, description: {} }, 'en')).toEqual({
+		title: { text: 'Message without text', lang: 'en' },
+		body: null,
+	});
+	expect(agencyMessage({ ...card, header: {}, description: {} }, 'fr')).toEqual({
+		title: { text: 'Avis sans texte', lang: 'fr' },
+		body: null,
+	});
+});

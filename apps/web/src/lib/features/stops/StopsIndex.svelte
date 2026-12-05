@@ -802,7 +802,7 @@
 		appliedValue: view.query,
 		holdSync: searchFailed || pendingQuery !== null,
 		label: t('Name, code or line', 'Nom, code ou ligne'),
-		placeholder: t('Laurier, 52847 or 51', 'Laurier, 52847 ou 51'),
+		placeholder: t('Stop name, code or line', 'Nom d’arrêt, code ou ligne'),
 		id: searchId,
 		testId: 'stops-filter-input',
 		onDraft: () => {

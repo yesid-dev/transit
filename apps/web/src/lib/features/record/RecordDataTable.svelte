@@ -108,13 +108,14 @@
 		/** Names as short as a date: the name column hugs them and every reading keeps the rest. */
 		shortNames?: boolean;
 	} = $props();
+	const longCompactName = $derived(compactName && rows.some((row) => row.label.length > 14));
 	const allColumns = $derived<Column<Row>[]>([
 		...(leadingColumn ? [leadingColumn] : []),
 		{
 			key: 'name',
 			header: rowHeader,
 			rowHeader: true,
-			width: compactName || shortNames ? '1%' : undefined,
+			width: longCompactName ? undefined : compactName || shortNames ? '1%' : undefined,
 			sortable: !!sort,
 			cell: nameCell,
 		},
@@ -194,10 +195,22 @@
 		{@render rowHeading(row)}
 	{:else if page && !row.href}
 		<div class="inline-flex min-h-11 items-center">
-			<RecordTableName {row} {plates} columnCount={allColumns.length} plateOnName={!!phone} />
+			<RecordTableName
+				{row}
+				{plates}
+				columnCount={allColumns.length}
+				plateOnName={!!phone}
+				compact={compactName && !longCompactName}
+			/>
 		</div>
 	{:else}
-		<RecordTableName {row} {plates} columnCount={allColumns.length} plateOnName={!!phone} />
+		<RecordTableName
+			{row}
+			{plates}
+			columnCount={allColumns.length}
+			plateOnName={!!phone}
+			compact={compactName && !longCompactName}
+		/>
 	{/if}
 {/snippet}
 {#snippet phoneValue(row: Row)}
@@ -259,7 +272,9 @@
 			wideHeaderClass,
 			reservedColumns && 'table-fixed reserved-reading-columns',
 			compactName
-				? '[&_thead_th[data-column=name]]:whitespace-nowrap [&_tbody_th[data-column=name]]:whitespace-nowrap @min-[38rem]:[&_thead_th]:whitespace-nowrap'
+				? longCompactName
+					? '[&_thead_th[data-column=name]]:whitespace-nowrap [&_th[data-column=name]]:w-[min(12rem,32cqi)] [&_th[data-column=name]]:max-w-[min(12rem,32cqi)] [&_tbody_th[data-column=name]_.name-label]:[overflow-wrap:anywhere] @min-[38rem]:[&_thead_th]:whitespace-nowrap'
+					: '[&_thead_th[data-column=name]]:whitespace-nowrap [&_tbody_th[data-column=name]]:whitespace-nowrap @min-[38rem]:[&_thead_th]:whitespace-nowrap'
 				: shortNames
 					? '[&_tbody_th[data-column=name]]:whitespace-nowrap'
 					: '[&_thead_th[data-column=name]]:min-w-[min(14rem,50cqi)]',

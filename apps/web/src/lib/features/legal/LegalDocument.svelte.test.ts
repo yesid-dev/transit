@@ -259,4 +259,31 @@ describe('generated source credits', () => {
 			'https://example.org/Beta/en',
 		);
 	});
+
+	it('deduplicates identical source credits and allows distinct agencies sharing a licence URL', () => {
+		const sharedCcBy = (source: { en: string; fr: string }) => ({
+			download_licence: {
+				attribution: { en: 'CC BY attribution', fr: 'Attribution CC BY' },
+				name: { en: 'CC BY 4.0', fr: 'CC BY 4.0' },
+				url: {
+					en: 'https://creativecommons.org/licenses/by/4.0/',
+					fr: 'https://creativecommons.org/licenses/by/4.0/deed.fr',
+				},
+				source,
+			},
+		});
+		const multi = [
+			sharedCcBy({ en: 'exo', fr: 'd’exo' }),
+			sharedCcBy({ en: 'exo', fr: 'd’exo' }),
+			sharedCcBy({ en: 'STM', fr: 'de la STM' }),
+		];
+		const { getAllByRole, getByRole } = render(LegalDocument, {
+			props: { locale: 'en', kind: 'terms', providers: multi },
+		});
+		expect(getAllByRole('link', { name: 'Data from exo: CC BY 4.0' })).toHaveLength(1);
+		expect(getByRole('link', { name: 'Data from STM: CC BY 4.0' })).toHaveAttribute(
+			'href',
+			'https://creativecommons.org/licenses/by/4.0/',
+		);
+	});
 });

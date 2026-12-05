@@ -9,8 +9,8 @@ import { providerLocalDateKey } from '#lib/utils/time.ts';
 import { clockTime, dateRange, noticeStopName } from './presenter.ts';
 import { presenterCopy } from './presenter.copy.ts';
 
-type AgencyTranslation = Partial<Record<Locale, string | null>>;
-type AgencyReading = { text: string; lang: Locale };
+type AgencyTranslation = Readonly<Record<string, string | null | undefined>>;
+type AgencyReading = { text: string; lang?: Locale };
 
 export type AgencyMessage = {
 	routes: readonly string[];
@@ -20,16 +20,44 @@ export type AgencyMessage = {
 	periods?: readonly AgencyMessagePeriod[];
 };
 
-function translation(text: AgencyTranslation, locale: Locale) {
-	const other: Locale = locale === 'en' ? 'fr' : 'en';
-	const preferred = text[locale];
-	const fallback = text[other];
-	if (preferred?.trim()) return { text: preferred, lang: locale };
-	if (fallback?.trim()) return { text: fallback, lang: other };
+const localeTagPatterns: Readonly<Record<Locale, RegExp>> = {
+	en: /^en(?:[-_]|$)/i,
+	fr: /^fr(?:[-_]|$)/i,
+};
+
+/** Pick the non-empty agency translation matching `locale` (exact tag, then BCP-47 variant). */
+export function translationForLocale(text: AgencyTranslation, locale: Locale): string | null {
+	const exact = text[locale];
+	if (exact?.trim()) return exact;
+	const pattern = localeTagPatterns[locale];
+	for (const [key, value] of Object.entries(text)) {
+		if (pattern.test(key.trim()) && value?.trim()) return value;
+	}
 	return null;
 }
 
-function agencyText(translations: AgencyTranslation, locale: Locale) {
+/** Pick an untagged (`""`) agency translation, or the first non-empty entry in another tag. */
+export function untaggedTranslation(text: AgencyTranslation): string | null {
+	const untagged = text[''];
+	if (untagged?.trim()) return untagged;
+	for (const value of Object.values(text)) {
+		if (value?.trim()) return value;
+	}
+	return null;
+}
+
+function translation(text: AgencyTranslation, locale: Locale): AgencyReading | null {
+	const other: Locale = locale === 'en' ? 'fr' : 'en';
+	const preferred = translationForLocale(text, locale);
+	if (preferred) return { text: preferred, lang: locale };
+	const fallback = translationForLocale(text, other);
+	if (fallback) return { text: fallback, lang: other };
+	const untagged = untaggedTranslation(text);
+	if (untagged) return { text: untagged };
+	return null;
+}
+
+function agencyText(translations: AgencyTranslation, locale: Locale): AgencyReading | null {
 	const selected = translation(translations, locale);
 	if (!selected) return null;
 	if (!/<\/?[a-z][^>]*>|&(?:nbsp|amp|quot|#39|lt|gt);/i.test(selected.text)) return selected;
@@ -39,7 +67,8 @@ function agencyText(translations: AgencyTranslation, locale: Locale) {
 		.map(stripAlertHtml)
 		.filter(Boolean)
 		.join('\n');
-	return text ? { text, lang: selected.lang } : null;
+	if (!text) return null;
+	return selected.lang ? { text, lang: selected.lang } : { text };
 }
 
 const sentenceSegments = {
@@ -50,7 +79,8 @@ const sentenceSegments = {
 export function agencyMessagePreview({ text, lang }: AgencyReading) {
 	const line = text.trim().split(/\r?\n/, 1)[0];
 	return (
-		sentenceSegments[lang].segment(line)[Symbol.iterator]().next().value?.segment.trim() ?? line
+		sentenceSegments[lang ?? 'en'].segment(line)[Symbol.iterator]().next().value?.segment.trim() ??
+		line
 	);
 }
 
@@ -65,23 +95,24 @@ export function agencyMessage(
 	const name = stopName(stops[0]);
 	const title = {
 		...reading.title,
-		text: noticeStopName(reading.title.text, name, reading.title.lang),
+		text: noticeStopName(reading.title.text, name, reading.title.lang ?? locale),
 	};
 	const body = reading.body && {
 		...reading.body,
-		text: noticeStopName(reading.body.text, name, reading.body.lang),
+		text: noticeStopName(reading.body.text, name, reading.body.lang ?? locale),
 	};
 	return { title, body };
 }
 
 function readAgencyMessage(card: AgencyMessage, locale: Locale) {
 	const heading = agencyText(card.header, locale);
-	const other = locale === 'en' ? 'fr' : 'en';
-	const alternate = agencyText({ [other]: card.header[other] }, other);
+	const other: Locale = locale === 'en' ? 'fr' : 'en';
+	const otherHeader = translationForLocale(card.header, other);
+	const alternate = otherHeader ? agencyText({ [other]: otherHeader }, other) : null;
 	const title = [heading, alternate].find(
 		(reading) => reading && !isGenericAlertHeading(reading.text),
 	);
-	const emptyTitle = {
+	const emptyTitle: AgencyReading = {
 		text: locale === 'fr' ? 'Avis sans texte' : 'Message without text',
 		lang: locale,
 	};
@@ -94,22 +125,27 @@ function readAgencyMessage(card: AgencyMessage, locale: Locale) {
 	if (!text) return { title: title ?? emptyTitle, body: null };
 	const first = agencyMessagePreview({ text, lang: description.lang });
 	const sameHeading =
-		title?.lang === description.lang &&
+		title != null &&
+		title.lang === description.lang &&
 		title.text.trim().replace(/[.!?]$/, '') === first.replace(/[.!?]$/, '');
 	const body = title && !sameHeading ? text : text.slice(first.length).trimStart();
+	const langProp = description.lang ? { lang: description.lang } : {};
 	return {
-		title: title ?? { text: first, lang: description.lang },
-		body: body ? { text: body, lang: description.lang } : null,
+		title: title ?? { text: first, ...langProp },
+		body: body ? { text: body, ...langProp } : null,
 	};
 }
 
 export function agencyMessageLink(card: AgencyMessage, locale: Locale) {
 	const link = translation(card.url ?? {}, locale);
 	const url = safeAlertUrl(link?.text);
-	if (url && link) return { href: url.href, lang: link.lang };
+	if (url && link) return link.lang ? { href: url.href, lang: link.lang } : { href: url.href };
 	const body = translation(card.description, locale);
 	const embedded = alertDisplayUrl({ description: body?.text }, locale);
-	return embedded && body ? { href: embedded.href, lang: body.lang } : null;
+	if (embedded && body) {
+		return body.lang ? { href: embedded.href, lang: body.lang } : { href: embedded.href };
+	}
+	return null;
 }
 
 export function sortAgencyMessages<Message extends AgencyMessage>(

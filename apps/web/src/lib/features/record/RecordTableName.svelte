@@ -9,6 +9,7 @@
 		columnCount,
 		inlinePlate = false,
 		plateOnName = false,
+		compact = false,
 		detailContent,
 	}: {
 		row: RecordTableRow;
@@ -17,6 +18,8 @@
 		inlinePlate?: boolean;
 		/** Keep the plate on the name's line at every width, the detail under the name. */
 		plateOnName?: boolean;
+		/** Size an unplated label column intrinsically so compact IDs never spill past width: 1%. */
+		compact?: boolean;
 		detailContent?: Snippet;
 	} = $props();
 	const hasTrack = $derived(plates || !!row.plate || !!row.leadingCode);
@@ -46,6 +49,7 @@
 		class:with-plate={hasTrack}
 		class:inline-plate={inlinePlate}
 		class:plate-on-name={plateOnName}
+		class:compact
 		class:schedule-only={row.plate?.scheduleOnly}
 		data-many-columns={columnCount > 2 || undefined}
 		href={row.href}
@@ -58,6 +62,7 @@
 		class:with-plate={hasTrack}
 		class:inline-plate={inlinePlate}
 		class:plate-on-name={plateOnName}
+		class:compact
 		data-many-columns={columnCount > 2 || undefined}
 	>
 		{@render contents()}
@@ -70,6 +75,9 @@
 		grid-template-columns: minmax(0, 1fr);
 		align-content: center;
 		column-gap: calc(var(--space-card-gap) / 2);
+	}
+	.name-cell.compact:not(.with-plate) {
+		grid-template-columns: max-content;
 	}
 	.with-plate {
 		grid-template-columns: 3.75em minmax(0, 1fr);
