@@ -10,7 +10,7 @@ labels:
 timezone: America/Toronto
 default_locale: en
 feed_languages: [en]
-website: https://www.cityofkingston.ca/residents/transit
+website: https://www.kingstontransit.ca/
 currency: CAD
 stage: capturing
 capture_enabled: true

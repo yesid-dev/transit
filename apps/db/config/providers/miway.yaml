@@ -18,7 +18,7 @@ capture_enabled: true
 clean_days_from: "2026-12-05"
 licence:
   name: City of Mississauga Terms of Use
-  terms_url: https://www.mississauga.ca/open-data/
+  terms_url: https://data.mississauga.ca/
   review: accepted
 download_licence:
   checked_on: "2026-12-05"
@@ -29,11 +29,11 @@ download_licence:
     en: "Contains data provided by the City of Mississauga (MiWay) under the City of Mississauga Terms of Use."
     fr: "Contient des données fournies par la Ville de Mississauga (MiWay) selon les conditions d'utilisation de la Ville de Mississauga."
   url:
-    en: https://www.mississauga.ca/open-data/
-    fr: https://www.mississauga.ca/open-data/
+    en: http://www5.mississauga.ca/research_catalogue/CityofMississauga_TermsofUse.pdf
+    fr: http://www5.mississauga.ca/research_catalogue/CityofMississauga_TermsofUse.pdf
   limits:
-    en: "The data is provided as is, without warranty, under the City of Mississauga Open Data Terms of Use (the official Terms of Use PDF is linked from the City of Mississauga open data portal)."
-    fr: "Les données sont fournies telles quelles, sans garantie, selon les conditions d'utilisation des données ouvertes de la Ville de Mississauga (le document PDF officiel des conditions d'utilisation est accessible depuis le portail de données ouvertes de la Ville de Mississauga)."
+    en: "The data is provided as is, without warranty, under the City of Mississauga Open Data Terms of Use (available at https://data.mississauga.ca/ and http://www5.mississauga.ca/research_catalogue/CityofMississauga_TermsofUse.pdf)."
+    fr: "Les données sont fournies telles quelles, sans garantie, selon les conditions d'utilisation des données ouvertes de la Ville de Mississauga (accessibles à https://data.mississauga.ca/ et http://www5.mississauga.ca/research_catalogue/CityofMississauga_TermsofUse.pdf)."
   non_endorsement:
     en: "Transit is independent of the City of Mississauga and MiWay. Neither sponsors nor endorses Transit."
     fr: "Transit est indépendant de la Ville de Mississauga et de MiWay. Aucun de ces organismes ne commandite ni n'approuve Transit."

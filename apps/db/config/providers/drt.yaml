@@ -43,8 +43,8 @@ attribution:
   fr: Contient de l'information visée par la Licence de données ouvertes de la Région de Durham v1.0.
 reading_population: vehicle_evidence
 alert_links:
-  en: https://www.durhamregiontransit.com/en/news-and-service-updates/service-alerts.aspx
-  fr: https://www.durhamregiontransit.com/en/news-and-service-updates/service-alerts.aspx
+  en: https://www.durhamregiontransit.com/news/service-alerts-and-detours/
+  fr: https://www.durhamregiontransit.com/news/service-alerts-and-detours/
 
 feeds:
   - family: schedule

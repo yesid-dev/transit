@@ -131,6 +131,7 @@ def test_drt_omits_stale_alerts_feed_and_links_alerts_page() -> None:
     ("provider_id", "expected_tz", "expected_lag", "expected_occupancy"),
     [
         ("halifax", "America/Halifax", 0, None),
+        ("brampton", "America/Toronto", 0, None),
         ("hsr", "America/Toronto", 90, True),
         ("miway", "America/Toronto", 0, True),
         ("victoria", "America/Vancouver", 0, None),

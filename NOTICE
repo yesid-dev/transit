@@ -81,12 +81,12 @@ and configured attribution:
 
 - [`halifax.yaml`](apps/db/config/providers/halifax.yaml) (Halifax Transit): [Open Government Licence - Halifax](https://data-hrm.hub.arcgis.com/pages/open-data-licence). Contains information licenced under the Open Government Licence - Halifax.
 - [`hsr.yaml`](apps/db/config/providers/hsr.yaml) (Hamilton Street Railway / HSR): [City of Hamilton Open Data Licence](https://www.hamilton.ca/city-council/data-maps/open-data/open-data-licence-terms-and-conditions). Contains public sector Data made available under the City of Hamilton’s Open Data Licence.
-- [`brampton.yaml`](apps/db/config/providers/brampton.yaml) (Brampton Transit): [CC BY 4.0](https://brampton.maps.arcgis.com/home/item.html?id=a355aabd5a8c490186bdce559c9c75fb).
+- [`brampton.yaml`](apps/db/config/providers/brampton.yaml) (Brampton Transit): [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) via [City of Brampton ArcGIS item](https://brampton.maps.arcgis.com/home/item.html?id=a355aabd5a8c490186bdce559c9c75fb). Contains Brampton Transit data made available under CC BY 4.0.
 - [`drt.yaml`](apps/db/config/providers/drt.yaml) (Durham Region Transit): [Region of Durham Open Data Licence v1.0](https://www.durham.ca/regional-government/access-to-information/open-data/).
 - [`kingston.yaml`](apps/db/config/providers/kingston.yaml) (Kingston Transit): [City of Kingston Open Data Licence 1.0](https://www.cityofkingston.ca/media/wtpgpkb0/gis_license_opendata.pdf). Contains information licensed under the Open Data Licence - City of Kingston.
 - [`victoria.yaml`](apps/db/config/providers/victoria.yaml) (BC Transit, Victoria Regional): [BC Transit Open Data Terms of Use](https://www.bctransit.com/open-data/terms-of-use/). Data provided by BC Transit; BC Transit marks and logos are not used.
 - [`kelowna.yaml`](apps/db/config/providers/kelowna.yaml) (BC Transit, Kelowna Regional): [BC Transit Open Data Terms of Use](https://www.bctransit.com/open-data/terms-of-use/). Data provided by BC Transit; BC Transit marks and logos are not used.
-- [`miway.yaml`](apps/db/config/providers/miway.yaml) (MiWay, City of Mississauga): [City of Mississauga Terms of Use](https://www.mississauga.ca/open-data/).
+- [`miway.yaml`](apps/db/config/providers/miway.yaml) (MiWay, City of Mississauga): [City of Mississauga Open Data](https://data.mississauga.ca/) and [Terms of Use PDF](http://www5.mississauga.ca/research_catalogue/CityofMississauga_TermsofUse.pdf).
 - [`london.yaml`](apps/db/config/providers/london.yaml) (London Transit Commission / LTC): [LTC Open Data Terms of Use](https://www.londontransit.ca/open-data/ltcs-open-data-terms-of-use/).
 - [`guelph.yaml`](apps/db/config/providers/guelph.yaml) (Guelph Transit): [Open Government Licence - City of Guelph v2.0](https://explore.guelph.ca/pages/open-data-license). Contains information licensed under the Open Government Licence - City of Guelph.
 
