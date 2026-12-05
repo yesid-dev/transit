@@ -2368,3 +2368,72 @@ test("concurrent identical cold misses coalesce into one engine fetch and one R2
   assert.equal(f.requests.length, 1);
   assert.equal(r2Puts, 1);
 });
+
+test("settled stretch answers persist to R2 even when served fast from engine memory", async (t) => {
+  const f = fixture(t, () => Response.json({ state: ["measured"], value: [10] }, {
+    headers: { "x-transit-days-pending": "0", "server-timing": "engine;dur=0.20" },
+  }));
+  f.cities.providers[0].stretch_receipts = {
+    days: { "2020-01-01": "a".repeat(64), "2020-01-02": "b".repeat(64) },
+    months: { "2020-01": "c".repeat(64) },
+  };
+  const objects = new Map();
+  f.env.QUESTION_ANSWERS = {
+    async get(key) {
+      const saved = objects.get(key);
+      return saved ? { ...saved, body: new Response(saved.body).body } : null;
+    },
+    async put(key, body, { httpMetadata }) {
+      objects.set(key, { body, httpMetadata, uploaded: new Date() });
+    },
+  };
+
+  const stretch = await f.fetch(`/v2/demo/measure?${WINDOW}&view=map&group=stretch&measure=stretch_time_lost`);
+  assert.equal(stretch.status, 200);
+  assert.match(stretch.headers.get("server-timing") ?? "", /store;desc=r2/);
+  assert.equal(objects.size, 1);
+});
+
+test("leader disconnect during coalesced miss leaves the engine fetch running for followers", async (t) => {
+  const gate = Promise.withResolvers();
+  let upstreamAborted = false;
+  const f = fixture(t, async (request) => {
+    request.signal.addEventListener("abort", () => { upstreamAborted = true; });
+    await gate.promise;
+    return Response.json(ANSWER, {
+      headers: { "x-transit-days-pending": "0", "server-timing": "engine;dur=300" },
+    });
+  });
+  await f.fetch("/v2/cities");
+
+  const path = `${MEASURE}&line=leader-disconnect`;
+  const leaderAbort = new AbortController();
+  const tasks = [];
+  const ctx = { waitUntil: (task) => tasks.push(task) };
+  const p1 = worker.fetch(
+    new Request(`https://data.yesid.dev${path}`, {
+      headers: { origin: "https://transit1.yesid.dev" },
+      signal: leaderAbort.signal,
+    }),
+    f.env,
+    ctx,
+  );
+  const p2 = worker.fetch(
+    new Request(`https://data.yesid.dev${path}`, {
+      headers: { origin: "https://transit1.yesid.dev" },
+    }),
+    f.env,
+    ctx,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  leaderAbort.abort();
+  const r1 = await p1;
+  assert.equal(r1.status, 503);
+  gate.resolve();
+  const r2 = await p2;
+  await Promise.all(tasks);
+  assert.equal(upstreamAborted, false);
+  assert.equal(r2.status, 200);
+  assert.deepEqual(await r2.json(), ANSWER);
+  assert.equal(f.requests.length, 1);
+});

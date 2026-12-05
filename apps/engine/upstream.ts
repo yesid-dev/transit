@@ -1,10 +1,11 @@
-const gatewayFailures = new Set([502, 504, 530]);
+const gatewayFailures = new Set([502, 504]);
+const immediateFallbackStatuses = new Set([530]);
 // Allow five seconds beyond ENGINE_TIMEOUT_MS in apps/web/src/lib/server/engine.ts.
 const originTimeoutMs = 25_000;
 const recordTimeoutMs = 45_000;
 
 export const DEFAULT_FAILURE_THRESHOLD = 3;
-export const DEFAULT_FAILURE_WINDOW_MS = 30_000;
+export const DEFAULT_FAILURE_WINDOW_MS = 120_000;
 export const DEFAULT_FALLBACK_COOLDOWN_MS = 30_000;
 export const TRANSIENT_RETRY_AFTER_S = 2;
 
@@ -26,7 +27,7 @@ export interface OriginHealthTracker {
   readonly retryAfterSeconds: number;
   shouldUseFallback(originKey: string): boolean;
   recordSuccess(originKey: string): void;
-  recordFailure(originKey: string): boolean;
+  recordFailure(originKey: string, options?: { immediate?: boolean }): boolean;
   reset(): void;
 }
 
@@ -48,9 +49,17 @@ export function createOriginHealth({
     recordSuccess(originKey: string): void {
       origins.delete(originKey);
     },
-    recordFailure(originKey: string): boolean {
+    recordFailure(originKey: string, { immediate = false }: { immediate?: boolean } = {}): boolean {
       const current = now();
       const previous = origins.get(originKey);
+      if (immediate) {
+        origins.set(originKey, {
+          consecutiveFailures: Math.max(failureThreshold, (previous?.consecutiveFailures ?? 0) + 1),
+          lastFailureAt: current,
+          openUntil: current + fallbackCooldownMs,
+        });
+        return true;
+      }
       if (previous && previous.openUntil > 0) {
         // Half-open probe after cooldown still failed; extend fallback cooldown.
         previous.consecutiveFailures += 1;
@@ -170,12 +179,17 @@ async function fetchOnce(
         // Set URL components directly so even a path starting with // stays on the configured host.
         origin.pathname = incoming.pathname;
         origin.search = incoming.search;
-        const signal = deadline === undefined
-          ? AbortSignal.any([AbortSignal.timeout(originTimeoutMs), requestSignal])
+        const timeoutSignal = deadline === undefined
+          ? AbortSignal.timeout(originTimeoutMs)
+          : null;
+        const signal = timeoutSignal
+          ? AbortSignal.any([timeoutSignal, requestSignal])
           : requestSignal;
         const upstream = new Request(origin, request);
         upstream.headers.delete("x-transit-record-deadline");
         let response: Response | undefined;
+        let timedOut = false;
+        let immediateFailure = false;
         try {
           response = await fetchOrigin(upstream, {
             redirect: "manual",
@@ -183,15 +197,18 @@ async function fetchOnce(
             signal,
           });
         } catch {
-          if (signal.aborted) {
+          if (requestSignal.aborted) {
             return Response.json({ message: "Engine origin timed out" }, {
               status: 504,
               headers: { "Cache-Control": "no-store" },
             });
           }
+          timedOut = Boolean(timeoutSignal?.aborted);
         }
         if (response) {
-          const unavailable = gatewayFailures.has(response.status) ||
+          immediateFailure = immediateFallbackStatuses.has(response.status);
+          const unavailable = immediateFailure ||
+            gatewayFailures.has(response.status) ||
             (response.status === 503 && !response.headers.has("Retry-After"));
           if (!unavailable) {
             health.recordSuccess(originKey);
@@ -199,7 +216,13 @@ async function fetchOnce(
           }
           await response.body?.cancel().catch(() => {});
         }
-        if (!health.recordFailure(originKey)) {
+        if (!health.recordFailure(originKey, { immediate: immediateFailure })) {
+          if (timedOut) {
+            return Response.json({ message: "Engine origin timed out" }, {
+              status: 504,
+              headers: { "Cache-Control": "no-store" },
+            });
+          }
           return Response.json({ message: "busy, try again" }, {
             status: 503,
             headers: {

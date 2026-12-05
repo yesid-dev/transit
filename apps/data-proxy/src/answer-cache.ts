@@ -23,8 +23,18 @@ export interface WriteBudgetState {
   count: number;
 }
 
+interface SerializedErrorResponse {
+  status: number;
+  headers: [string, string][];
+  body: string;
+}
+
+type InFlightResult =
+  | Extract<AnswerResult<string>, { ok: true }>
+  | { ok: false; error: SerializedErrorResponse; failed?: boolean };
+
 interface InFlightVersionedOutcome {
-  result: AnswerResult<BodyInit | null>;
+  result: InFlightResult;
   fetchResult?: Extract<VersionedFetchResult, { ok: true }>;
   sharedPersisted: boolean;
 }
@@ -141,6 +151,7 @@ export interface ReadVersionedOptions {
   kvTtl?: number;
   awaitSharedWrite?: boolean;
   alwaysPersist?: boolean;
+  signal?: AbortSignal;
   fallbackResponse: () => Response;
   fetch: () => Promise<VersionedFetchResult>;
 }
@@ -176,9 +187,60 @@ export function parseEngineDurationMs(timing: string | undefined): number | null
   return null;
 }
 
-function cloneAnswerResult(result: AnswerResult<BodyInit | null>): AnswerResult<BodyInit | null> {
-  if (!result.ok) return { ...result, response: result.response.clone() };
+async function serializeErrorResponse(response: Response): Promise<SerializedErrorResponse> {
+  const headers: [string, string][] = [];
+  response.headers.forEach((value, name) => {
+    headers.push([name, value]);
+  });
+  let body = "";
+  try {
+    body = await response.text();
+  } catch {}
+  return { status: response.status, headers, body };
+}
+
+function materializeResult(result: InFlightResult): AnswerResult<BodyInit | null> {
+  if (!result.ok) {
+    const { status, headers, body } = result.error;
+    return {
+      ok: false,
+      response: new Response(body, { status, headers }),
+      ...(result.failed !== undefined && { failed: result.failed }),
+    };
+  }
   return { ...result };
+}
+
+function awaitWithSignal<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal,
+): Promise<{ aborted: true } | { aborted: false; value: T }> {
+  if (!signal) {
+    return promise.then((value) => ({ aborted: false as const, value }));
+  }
+  if (signal.aborted) {
+    return Promise.resolve({ aborted: true as const });
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = (): void => {
+      resolve({ aborted: true as const });
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve({ aborted: false as const, value });
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        if (signal.aborted) {
+          resolve({ aborted: true as const });
+        } else {
+          reject(error);
+        }
+      },
+    );
+  });
 }
 
 export function defaultEdgeCache(): EdgeCache | null {
@@ -420,7 +482,7 @@ export function createAnswerCache({
   async function readLastGood(
     kvKey: string | null | undefined,
     fallbackResponse: () => Response,
-  ): Promise<AnswerResult<BodyInit | null>> {
+  ): Promise<AnswerResult<string>> {
     try {
       const saved = await safeKvGet(kvKey);
       if (saved?.value != null && saved.metadata?.contentType) {
@@ -627,6 +689,7 @@ export function createAnswerCache({
     kvTtl = LAST_GOOD_TTL,
     awaitSharedWrite = false,
     alwaysPersist = false,
+    signal,
     fallbackResponse,
     fetch: fetchFresh,
   }: ReadVersionedOptions): Promise<AnswerResult<BodyInit | null>> {
@@ -670,8 +733,12 @@ export function createAnswerCache({
     const flightKey = edgeKey?.url ?? r2Key ?? kvKey;
     const existing = flightKey ? refreshState.inFlight.get(flightKey) : undefined;
     if (existing) {
-      const outcome = await existing;
+      schedule(existing);
+      const awaited = await awaitWithSignal(existing, signal);
+      if (awaited.aborted) return { ok: false, response: fallbackResponse() };
+      const outcome = awaited.value;
       if (alwaysPersist && !outcome.sharedPersisted && outcome.fetchResult?.cacheable && edgeKey) {
+        outcome.sharedPersisted = true;
         const timing = await persistSharedAnswer(outcome.fetchResult, {
           reusable,
           r2Key,
@@ -683,7 +750,7 @@ export function createAnswerCache({
           return { ...outcome.result, timing };
         }
       }
-      return cloneAnswerResult(outcome.result);
+      return materializeResult(outcome.result);
     }
 
     let flightPromise: Promise<InFlightVersionedOutcome> | undefined;
@@ -692,9 +759,21 @@ export function createAnswerCache({
         const result = await fetchFresh();
         if (!result.ok) {
           if (result.fallback) {
-            return { result: await readLastGood(kvKey, fallbackResponse), sharedPersisted: false };
+            const lastGood = await readLastGood(kvKey, fallbackResponse);
+            if (lastGood.ok) return { result: lastGood, sharedPersisted: false };
+            return {
+              result: {
+                ok: false,
+                error: await serializeErrorResponse(lastGood.response),
+                ...(lastGood.failed !== undefined && { failed: lastGood.failed }),
+              },
+              sharedPersisted: false,
+            };
           }
-          return { result: { ok: false, response: result.response }, sharedPersisted: false };
+          return {
+            result: { ok: false, error: await serializeErrorResponse(result.response) },
+            sharedPersisted: false,
+          };
         }
 
         let timing = result.timing;
@@ -740,9 +819,13 @@ export function createAnswerCache({
       }
     })();
 
-    if (flightKey) refreshState.inFlight.set(flightKey, flightPromise);
-    const outcome = await flightPromise;
-    return cloneAnswerResult(outcome.result);
+    if (flightKey) {
+      refreshState.inFlight.set(flightKey, flightPromise);
+      schedule(flightPromise);
+    }
+    const awaited = await awaitWithSignal(flightPromise, signal);
+    if (awaited.aborted) return { ok: false, response: fallbackResponse() };
+    return materializeResult(awaited.value.result);
   }
 
   return {

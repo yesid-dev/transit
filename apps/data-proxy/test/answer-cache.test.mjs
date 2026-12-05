@@ -585,7 +585,7 @@ test("readVersioned coalesces concurrent misses per isolate and avoids duplicate
   assert.equal(r3.body, '{"coalesced":true}');
   assert.equal(refreshState.inFlight.size, 0);
 
-  // Error responses are cloned safely for every coalesced waiter and never cached after completion.
+  // Error responses are serialized to plain values and materialized fresh per waiter (no cross-request Response.clone).
   const errGate = Promise.withResolvers();
   let errCalls = 0;
   const errKey = new Request("https://data.yesid.dev/__cache/v2/singleflight-err");
@@ -597,7 +597,11 @@ test("readVersioned coalesces concurrent misses per isolate and avoids duplicate
     fetch: async () => {
       errCalls += 1;
       await errGate.promise;
-      return { ok: false, response: new Response("busy", { status: 503, headers: { "retry-after": "5" } }) };
+      const leaderResponse = new Response("busy", { status: 503, headers: { "retry-after": "5" } });
+      leaderResponse.clone = () => {
+        throw new Error("cross-request Response.clone forbidden");
+      };
+      return { ok: false, response: leaderResponse };
     },
   };
   const e1 = makeCache().readVersioned(errSpec);
@@ -607,8 +611,53 @@ test("readVersioned coalesces concurrent misses per isolate and avoids duplicate
   assert.equal(errCalls, 1);
   assert.equal(er1.ok, false);
   assert.equal(er2.ok, false);
+  assert.notEqual(er1.response, er2.response);
+  assert.equal(er1.response.status, 503);
+  assert.equal(er2.response.status, 503);
+  assert.equal(er1.response.headers.get("retry-after"), "5");
+  assert.equal(er2.response.headers.get("retry-after"), "5");
   assert.equal(await er1.response.text(), "busy");
   assert.equal(await er2.response.text(), "busy");
+  assert.equal(refreshState.inFlight.size, 0);
+
+  // Leader disconnect does not abort coalesced followers or prevent cache persistence.
+  const disconnectGate = Promise.withResolvers();
+  let disconnectCalls = 0;
+  const disconnectKey = new Request("https://data.yesid.dev/__cache/v2/singleflight-disconnect");
+  const leaderAbort = new AbortController();
+  const followerAbort = new AbortController();
+  const disconnectSpec = (signal) => ({
+    edgeKey: disconnectKey,
+    kvKey: "sf-disconnect",
+    r2Key: "settled/v1/sf-disconnect",
+    reusable: true,
+    signal,
+    fallbackResponse: () => new Response("unavailable", { status: 503 }),
+    fetch: async () => {
+      disconnectCalls += 1;
+      await disconnectGate.promise;
+      return {
+        ok: true,
+        body: '{"survived":true}',
+        contentType: "application/json",
+        cacheable: true,
+        settled: true,
+        timing: "upstream;dur=400.00, engine;dur=350.00",
+      };
+    },
+  });
+  const d1 = makeCache().readVersioned(disconnectSpec(leaderAbort.signal));
+  const d2 = makeCache().readVersioned(disconnectSpec(followerAbort.signal));
+  leaderAbort.abort();
+  const dr1 = await d1;
+  assert.equal(dr1.ok, false);
+  disconnectGate.resolve();
+  const dr2 = await d2;
+  await a.flush();
+  assert.equal(disconnectCalls, 1);
+  assert.equal(dr2.ok, true);
+  assert.equal(dr2.body, '{"survived":true}');
+  assert.equal(a.r2Entries.has("settled/v1/sf-disconnect"), true);
   assert.equal(refreshState.inFlight.size, 0);
 });
 

@@ -529,6 +529,7 @@ async function answerQuestion(
   const r2Key = reusable && storageKey ? `${SHARED_ANSWER_PREFIX}${storageKey}` : null;
   const answerCache = answerCacheFor(env, cache, authorize, ctx);
 
+  const canCoalesce = Boolean(cacheKey || r2Key || storageKey);
   const result = await answerCache.readVersioned({
     edgeKey: cacheKey,
     kvKey: storageKey,
@@ -538,7 +539,8 @@ async function answerQuestion(
     edgeOpenTtl: OPEN_TTL,
     kvTtl: LAST_GOOD_TTL,
     awaitSharedWrite: warm,
-    alwaysPersist: warm || registry,
+    alwaysPersist: warm || registry || (question.stretch && reusable),
+    signal: request.signal,
     fallbackResponse: () => message(503, "engine unavailable", { "retry-after": "30" }),
     fetch: async () => {
       const headers: HeaderRecord = {};
@@ -546,9 +548,11 @@ async function answerQuestion(
       const requirePublicCity = dated && !catalog;
       if (requirePublicCity) headers["x-transit-require-public-city"] = "1";
       try {
-        const signal = deadline
-          ? AbortSignal.any([request.signal, AbortSignal.timeout(Math.max(0, deadline - Date.now()))])
-          : request.signal;
+        const signal = canCoalesce
+          ? (deadline ? AbortSignal.timeout(Math.max(0, deadline - Date.now())) : undefined)
+          : (deadline
+            ? AbortSignal.any([request.signal, AbortSignal.timeout(Math.max(0, deadline - Date.now()))])
+            : request.signal);
         const {
           response,
           timing,

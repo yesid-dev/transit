@@ -83,7 +83,6 @@ const gatewayFallbacks = {
   gateway: 502,
   unavailable: 503,
   "gateway timeout": 504,
-  "disconnected tunnel": 530,
   network: new TypeError("fetch failed"),
 };
 
@@ -187,7 +186,48 @@ test("open circuit uses Container during cooldown and closes after a healthy pro
   assert.equal(ENGINE.calls.length, 4);
 });
 
-test("spaced-out isolated tunnel blips reset the streak and never wake the Container", async () => {
+test("disconnected tunnel (530) opens the circuit immediately, uses Container during cooldown and recovers", async () => {
+  let clock = 10_000;
+  const health = createOriginHealth({
+    failureThreshold: 3,
+    fallbackCooldownMs: 15_000,
+    now: () => clock,
+  });
+  const ENGINE = binding();
+  const env = { ENGINE, ENGINE_ORIGIN: "https://origin.invalid" };
+  let tunnelUp = false;
+  let originCalls = 0;
+  const fetchOrigin = async () => {
+    originCalls++;
+    return tunnelUp
+      ? new Response("VM answer", { status: 200 })
+      : new Response("tunnel down", { status: 530 });
+  };
+
+  // Single 530 opens circuit immediately and spills to Container.
+  const first = await fetchEngine(request, env, fetchOrigin, health);
+  assert.equal(await first.text(), "Container response");
+  assert.equal(originCalls, 1);
+  assert.equal(ENGINE.calls.length, 1);
+  assert.equal(ENGINE.calls[0].headers.has("Authorization"), false);
+
+  // During cooldown, traffic goes directly to Container without hitting the dead tunnel.
+  clock += 5_000;
+  const duringCooldown = await fetchEngine(request, env, fetchOrigin, health);
+  assert.equal(await duringCooldown.text(), "Container response");
+  assert.equal(originCalls, 1);
+  assert.equal(ENGINE.calls.length, 2);
+
+  // After cooldown, a healthy probe closes the circuit.
+  clock += 11_000;
+  tunnelUp = true;
+  const recovered = await fetchEngine(request, env, fetchOrigin, health);
+  assert.equal(await recovered.text(), "VM answer");
+  assert.equal(originCalls, 2);
+  assert.equal(ENGINE.calls.length, 2);
+});
+
+test("spaced-out isolated gateway blips reset the streak and never wake the Container", async () => {
   let clock = 1_000;
   const health = createOriginHealth({
     failureThreshold: 2,
@@ -196,7 +236,7 @@ test("spaced-out isolated tunnel blips reset the streak and never wake the Conta
   });
   const ENGINE = binding();
   const env = { ENGINE, ENGINE_ORIGIN: "https://origin.invalid" };
-  const fail = async () => new Response("tunnel blip", { status: 530 });
+  const fail = async () => new Response("gateway blip", { status: 502 });
 
   assert.equal((await fetchEngine(request, env, fail, health)).status, 503);
   clock += 15_000;
@@ -206,7 +246,7 @@ test("spaced-out isolated tunnel blips reset the streak and never wake the Conta
   assert.equal(ENGINE.calls.length, 0);
 });
 
-test("bound request recovers from a transient 530 blip via retry without waking Container", async () => {
+test("bound request recovers from a transient 502 blip via retry without waking Container", async () => {
   const health = createOriginHealth({ failureThreshold: 3, retryAfterSeconds: 0 });
   const ENGINE = binding();
   let attempts = 0;
@@ -216,7 +256,7 @@ test("bound request recovers from a transient 530 blip via retry without waking 
     bounded,
     { ENGINE, ENGINE_ORIGIN: "https://origin.invalid" },
     async () => ++attempts === 1
-      ? new Response("tunnel blip", { status: 530 })
+      ? new Response("gateway blip", { status: 502 })
       : new Response("recovered"),
     health,
   );
@@ -224,6 +264,47 @@ test("bound request recovers from a transient 530 blip via retry without waking 
   assert.equal(await response.text(), "recovered");
   assert.equal(attempts, 2);
   assert.equal(ENGINE.calls.length, 0);
+});
+
+test("repeated origin timeouts open the circuit while caller aborts do not", async (t) => {
+  const ENGINE = binding();
+  const health = createOriginHealth({ failureThreshold: 2, fallbackCooldownMs: 15_000 });
+  const env = { ENGINE, ENGINE_ORIGIN: "https://origin.invalid" };
+  const timeout = new DOMException("origin timed out", "TimeoutError");
+  t.mock.method(AbortSignal, "timeout", () => AbortSignal.abort(timeout));
+
+  // Caller abort returns 504 without counting against origin health.
+  const callerAbort = new AbortController();
+  callerAbort.abort();
+  const abortedReq = new Request(request, { signal: callerAbort.signal });
+  const callerAborted = await fetchEngine(
+    abortedReq,
+    env,
+    async (_upstream, { signal }) => { signal.throwIfAborted(); },
+    health,
+  );
+  assert.equal(callerAborted.status, 504);
+  assert.equal(ENGINE.calls.length, 0);
+
+  // First internal origin timeout returns 504 and records 1 failure.
+  const firstTimeout = await fetchEngine(
+    request,
+    env,
+    async (_upstream, { signal }) => { signal.throwIfAborted(); },
+    health,
+  );
+  assert.equal(firstTimeout.status, 504);
+  assert.equal(ENGINE.calls.length, 0);
+
+  // Second consecutive internal origin timeout opens the circuit and spills to Container.
+  const secondTimeout = await fetchEngine(
+    request,
+    env,
+    async (_upstream, { signal }) => { signal.throwIfAborted(); },
+    health,
+  );
+  assert.equal(await secondTimeout.text(), "Container response");
+  assert.equal(ENGINE.calls.length, 1);
 });
 
 test("origin timeout returns 504 without querying the Container", async (t) => {
