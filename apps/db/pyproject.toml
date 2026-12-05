@@ -10,7 +10,7 @@ readme = {text = "Transit captures GTFS and GTFS-Realtime feeds to R2, builds da
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "boto3>=1.43.59,<2.0",
-  "duckdb==2.0.0",
+  "duckdb==2.0.1",
   "gtfs-realtime-bindings>=2.2.0,<4.0",
   "pydantic>=2.13.4,<3.0",
   "pydantic-settings>=2.14.2,<3.0",
@@ -30,7 +30,7 @@ Documentation = "https://github.com/yesid-dev/transit#readme"
 [dependency-groups]
 dev = [
   "boto3-stubs[s3]==1.43.123",
-  "botocore-stubs==1.43.123",
+  "botocore-stubs==1.43.126",
   "mypy-boto3-s3==1.43.106",
   "mypy>=2.3.0,<3.0",
   "pytest-xdist>=3.8,<4",
