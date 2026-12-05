@@ -29,6 +29,7 @@ from importlib.resources import files
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from google.protobuf.message import DecodeError  # type: ignore[import-untyped]
@@ -247,19 +248,21 @@ def schedule_findings(report: object) -> tuple[dict[str, int], list[dict[str, An
         code, severity, total = entry.get("code"), entry.get("severity"), entry.get("totalNotices")
         if (
             not isinstance(code, str)
+            or not code.strip()
             or severity not in _SEVERITY_RANK
             or not isinstance(total, int)
             or isinstance(total, bool)
             or total < 0
         ):
             raise ValueError("Schedule report holds an unreadable notice")
+        code = code.strip()
         samples = entry.get("sampleNotices")
         notices.append(
             {
                 "code": code,
                 "severity": severity,
                 "total_notices": total,
-                "rules_url": SCHEDULE_RULES_URL.format(code=code),
+                "rules_url": SCHEDULE_RULES_URL.format(code=quote(code, safe="")),
                 "samples": [
                     _compact_sample(sample)
                     for sample in (samples if isinstance(samples, list) else [])[:MAX_SAMPLES]
@@ -480,8 +483,9 @@ def realtime_findings(results: object) -> list[dict[str, Any]]:
         if not isinstance(rule, dict) or not isinstance(occurrences, list):
             raise ValueError("Realtime results hold an unreadable rule")
         code, severity = rule.get("errorId"), rule.get("severity")
-        if not isinstance(code, str) or severity not in ("ERROR", "WARNING"):
+        if not isinstance(code, str) or not code.strip() or severity not in ("ERROR", "WARNING"):
             raise ValueError("Realtime results hold an unreadable rule")
+        code = code.strip()
         if not occurrences:
             continue
         suffix = rule.get("occurrenceSuffix")
@@ -538,9 +542,10 @@ def validate_endpoint(
         return record, []
     folder = workdir / "realtime" / endpoint.endpoint
     folder.mkdir(parents=True)
+    width = max(2, len(str(len(polls))))
     for index, poll in enumerate(polls, 1):
         # The validator reads each file's time from its name or modification time.
-        latest = folder / f"{index:02d}-{poll.captured_at_utc:%Y-%m-%dT%H-%M-%SZ}.pb"
+        latest = folder / f"{index:0{width}d}-{poll.captured_at_utc:%Y-%m-%dT%H-%M-%SZ}.pb"
         latest.write_bytes(poll.payload)
         seconds = poll.captured_at_utc.timestamp()
         os.utime(latest, (seconds, seconds))
@@ -583,7 +588,7 @@ def merge_findings(
                     "total_occurrences": 0,
                     "families": set(),
                     "endpoints": set(),
-                    "rules_url": REALTIME_RULES_URL.format(code=code),
+                    "rules_url": REALTIME_RULES_URL.format(code=quote(code, safe="")),
                     "samples": [],
                 },
             )
@@ -725,7 +730,10 @@ def audit_city(
             if not endpoints:
                 realtime["error"] = "no_realtime_feeds"
             elif edition is None:
-                realtime["error"] = edition_error
+                realtime.update(
+                    status="unavailable" if edition_error == "no_schedule_edition" else "failed",
+                    error=edition_error,
+                )
             else:
                 polls = {
                     endpoint.endpoint: spool_polls(spool_root, city, endpoint.endpoint, rt_polls)

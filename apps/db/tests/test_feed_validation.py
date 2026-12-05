@@ -619,3 +619,86 @@ def test_country_comes_from_the_declared_timezone():
     assert country_for_timezone("America/Thunder_Bay") == "CA"
     assert country_for_timezone("Europe/Paris") == "FR"
     assert country_for_timezone("Nowhere/Unknown") is None
+
+
+def test_notice_codes_reject_blank_and_escape_rules_url():
+    with pytest.raises(ValueError, match="unreadable notice"):
+        feed_validation.schedule_findings(
+            {"notices": [{"code": "   ", "severity": "ERROR", "totalNotices": 1}]}
+        )
+    _, sched_notices = feed_validation.schedule_findings(
+        {"notices": [{"code": "bad code/x#y", "severity": "WARNING", "totalNotices": 2}]}
+    )
+    assert sched_notices[0]["rules_url"].endswith("#bad%20code%2Fx%23y-rule")
+
+    with pytest.raises(ValueError, match="unreadable rule"):
+        feed_validation.realtime_findings(
+            [
+                {
+                    "errorMessage": {
+                        "validationRule": {"errorId": "", "severity": "ERROR", "title": "t"}
+                    },
+                    "occurrenceList": [{"prefix": "p"}],
+                }
+            ]
+        )
+    rt_findings = feed_validation.realtime_findings(
+        [
+            {
+                "errorMessage": {
+                    "validationRule": {
+                        "errorId": "E001/foo?bar",
+                        "severity": "ERROR",
+                        "title": "t",
+                    }
+                },
+                "occurrenceList": [{"prefix": "trip_id 1"}],
+            }
+        ]
+    )
+    merged = feed_validation.merge_findings(
+        [(feed_validation.RealtimeEndpoint("trip_updates", "trip_updates", 30), rt_findings)]
+    )
+    assert merged[0]["rules_url"].endswith("#E001%2Ffoo%3Fbar")
+
+
+def test_invalid_schedule_edition_marks_realtime_failed_even_when_schedule_skipped(
+    tmp_path, monkeypatch, java
+):
+    from dataclasses import replace
+
+    from transit_ops.providers.schedule import InvalidScheduleEdition
+
+    declaration = _declaration(tmp_path)
+    raw = _raw(tmp_path)
+    rt_only = replace(_tools(tmp_path), schedule_jar=None)
+
+    def broken(*_args, **_kwargs):
+        raise InvalidScheduleEdition("bad archive", reason="checksum_mismatch")
+
+    monkeypatch.setattr(feed_validation, "stage_schedule", broken)
+    doc = feed_validation.audit_city(
+        declaration,
+        date(2026, 6, 1),
+        rt_only,
+        raw,
+        "",
+        now=NOW,
+    )
+    assert doc["schedule"]["status"] == "unavailable"
+    assert doc["realtime"]["status"] == "failed"
+    assert doc["realtime"]["error"] == "schedule_archive_checksum_mismatch"
+    assert feed_validation._failed(doc) is True
+
+
+def test_archive_span_reader_propagates_object_storage_error():
+    from transit_ops.clean_day_inputs import Edition, archive_span_reader
+    from transit_ops.s3 import ObjectStorageError
+
+    def boom(_key: str) -> bytes:
+        raise ObjectStorageError("transient R2 failure")
+
+    span_of = archive_span_reader(boom)
+    edition = Edition(key="k.zip", sha256="0" * 64)
+    with pytest.raises(ObjectStorageError, match="transient R2 failure"):
+        span_of(edition)

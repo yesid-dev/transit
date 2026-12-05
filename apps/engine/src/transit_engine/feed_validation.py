@@ -8,7 +8,7 @@ from datetime import date
 from typing import Any
 
 from transit_engine.cancellation import track_connection
-from transit_engine.store import Store
+from transit_engine.store import CITY, Store
 
 VALIDATION_PREFIX = "validation/v1"
 
@@ -18,6 +18,8 @@ def feed_validation(store: Store, city: str, day: date | None = None) -> dict[st
 
     A local mirror is read as a file, without a database connection.
     """
+    if not CITY.fullmatch(city):
+        raise ValueError("invalid city")
     name = day.isoformat() if day is not None else "latest"
     path = f"{store.root.rstrip('/')}/{VALIDATION_PREFIX}/{city}/{name}.json"
     context = track_connection(store.connect()) if store.s3_endpoint else nullcontext(None)
