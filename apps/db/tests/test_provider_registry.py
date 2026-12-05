@@ -12,28 +12,47 @@ from transit_ops.settings import Settings
 
 runner = CliRunner()
 PUBLIC = [
+    "barrie",
     "brampton",
     "calgary",
+    "comoxvalley",
     "drt",
     "edmonton",
     "exo",
+    "exo_citcrc",
+    "exo_citla",
+    "exo_citpi",
+    "exo_citso",
+    "exo_citsv",
+    "exo_citvr",
+    "exo_lrrs",
+    "exo_mrclasso",
+    "exo_mrclm",
+    "exo_omitsju",
+    "fraservalley",
     "grt",
     "guelph",
     "halifax",
     "hsr",
+    "kamloops",
     "kelowna",
     "kingston",
     "london",
     "miway",
+    "nanaimo",
     "octranspo",
+    "princegeorge",
     "rtl",
+    "squamish",
     "stm",
     "sto",
     "sts",
+    "thunderbay",
     "ttc",
     "victoria",
+    "whistler",
 ]
-CAPTURING: list[str] = []
+CAPTURING = ["rouynnoranda"]
 DECLARED = sorted(PUBLIC + CAPTURING)
 STM_STATIC_URL = (
     "https://beta.stm.info/getContentAsset/38dcb679-4237-4c02-b6f4-5f8434665e5c/"

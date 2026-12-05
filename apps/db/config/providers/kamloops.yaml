@@ -12,7 +12,7 @@ default_locale: en
 feed_languages: [en]
 website: https://www.bctransit.com/kamloops/
 currency: CAD
-stage: capturing
+stage: public
 capture_enabled: true
 clean_days_from: "2026-12-05"
 licence:

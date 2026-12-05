@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "fraservalley",
+  "rendered_utc": "2026-12-05T16:48:26.897Z",
+  "source": {
+    "pmtiles_url": "/data/v1/fraservalley/static/basemap/fraservalley.pmtiles",
+    "sha256": "c7449b768231ec8f36410e19f4e7abda590ac4b6767dda624acafe7fd2485a9c",
+    "bytes": 149268216,
+    "bounds": [
+      -123.55,
+      48.5,
+      -120.75,
+      49.9
+    ],
+    "osm_updated_utc": "2026-12-03T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/fraservalley.yaml#posters",
+      "sha256": "3885153d0b579e3839323ff392cc489e8a3510744e6f7af1f61f9946e242510e"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-fraservalley-dark-mobile-c7449b768231.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 17495,
+      "sha256": "92efa004652057b86413b0b30f8cc8120433f41b38155e22d27ad43e5bea2270"
+    },
+    {
+      "filename": "basemap-fraservalley-dark-desktop-c7449b768231.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 52670,
+      "sha256": "a190906abb1414438a9021e5170ff688c4b9e1f6099d6c259a5597dad693fe57"
+    },
+    {
+      "filename": "basemap-fraservalley-light-mobile-c7449b768231.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 17897,
+      "sha256": "f427408a71e7a07ccee552055b820733c5c09df9e3a79a4bb91dcff0c9a85546"
+    },
+    {
+      "filename": "basemap-fraservalley-light-desktop-c7449b768231.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 56067,
+      "sha256": "20dbc142b53e174e11370308e50a830973336d25dbee2b8979b79b2c4db654b9"
+    }
+  ]
+}

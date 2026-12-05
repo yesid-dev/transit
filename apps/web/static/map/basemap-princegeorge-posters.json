@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "princegeorge",
+  "rendered_utc": "2026-12-05T16:48:19.412Z",
+  "source": {
+    "pmtiles_url": "/data/v1/princegeorge/static/basemap/princegeorge.pmtiles",
+    "sha256": "02f2e9b7bbe3be0371602cd30bd03b895f1753be02c9ede87378e442be0f2a1d",
+    "bytes": 174529044,
+    "bounds": [
+      -128,
+      53.2,
+      -121.9,
+      55.4
+    ],
+    "osm_updated_utc": "2026-12-03T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/princegeorge.yaml#posters",
+      "sha256": "b6c14286fcd6fa6ef52fe305cd4ec9f796293a18b6b9cbf466e4d132642d0456"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-princegeorge-dark-mobile-02f2e9b7bbe3.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 15007,
+      "sha256": "65f3cafb9c7e8b93849f864adad925bb1344a0989d731ccc280642e2e08f856d"
+    },
+    {
+      "filename": "basemap-princegeorge-dark-desktop-02f2e9b7bbe3.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 36740,
+      "sha256": "584cd846172f8eae58d6ae49c82140ad5477f82f461dd91cc477b8ce64d4a8f3"
+    },
+    {
+      "filename": "basemap-princegeorge-light-mobile-02f2e9b7bbe3.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 16055,
+      "sha256": "8cfacdbc74a1c4b162d0fe6342b451de207886fb4869c22e930a7125bde8c809"
+    },
+    {
+      "filename": "basemap-princegeorge-light-desktop-02f2e9b7bbe3.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 39050,
+      "sha256": "bcb1c633b3e5c303719d82b9bb95dccb850c739ecc16bcbaa49f642734906788"
+    }
+  ]
+}

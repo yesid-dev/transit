@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "comoxvalley",
+  "rendered_utc": "2026-12-05T16:48:42.938Z",
+  "source": {
+    "pmtiles_url": "/data/v1/comoxvalley/static/basemap/comoxvalley.pmtiles",
+    "sha256": "f5c36d04c1f26fcf0508e0a555d2f6e7b09c4a368a5859b1451814eaf08596d5",
+    "bytes": 50308266,
+    "bounds": [
+      -125.8,
+      49,
+      -124.05,
+      50.35
+    ],
+    "osm_updated_utc": "2026-12-03T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/comoxvalley.yaml#posters",
+      "sha256": "1bafb459d2c8b8c5a71259b7c4260b7bf375a3a7623dd7dfca3eba3c648971d6"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-comoxvalley-dark-mobile-f5c36d04c1f2.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 15249,
+      "sha256": "53aaea897a2d03ce667659d78da62f682c91bd5e874eecac6f5c0bebfbf3bef1"
+    },
+    {
+      "filename": "basemap-comoxvalley-dark-desktop-f5c36d04c1f2.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 51486,
+      "sha256": "6a005e3845603f5cd57cba4457ead1315e3133b2a25abde117fcc1541a3ef714"
+    },
+    {
+      "filename": "basemap-comoxvalley-light-mobile-f5c36d04c1f2.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 15555,
+      "sha256": "281b0e9c6cf626f3e7b97a8f55b6ea27fc291834c2655fa3641fef1bf48e28b7"
+    },
+    {
+      "filename": "basemap-comoxvalley-light-desktop-f5c36d04c1f2.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 53212,
+      "sha256": "93414712e681f7615059eef0e2768869be37d64cf6c5efa4a092df301f28ef55"
+    }
+  ]
+}

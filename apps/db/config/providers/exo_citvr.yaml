@@ -15,7 +15,7 @@ default_locale: fr
 feed_languages: [fr]
 website: https://exo.quebec/
 currency: CAD
-stage: capturing
+stage: public
 capture_enabled: true
 clean_days_from: "2026-12-05"
 licence:
@@ -83,7 +83,7 @@ lines_without_live_data: []
 map:
   basemap_url: /data/v1/exo_citvr/static/basemap/exo_citvr.pmtiles
   basemap_bounds: [-73.87, 45.16, -72.61, 45.92]
-  posters_url: /map/basemap-exo_citvr-posters.json
+  posters_url: /map/basemap-exo-citvr-posters.json
 overrides:
   # Reading filter padded beyond verified stops bbox [-73.53863, 45.43658, -72.94549, 45.64097].
   bounds: [-73.65, 45.34, -72.83, 45.74]

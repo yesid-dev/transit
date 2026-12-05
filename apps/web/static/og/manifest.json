@@ -1,6 +1,19 @@
 {
   "providers": [
     {
+      "id": "barrie",
+      "labels": {
+        "en": {
+          "city": "Barrie",
+          "operator": "Barrie Transit"
+        },
+        "fr": {
+          "city": "Barrie",
+          "operator": "Barrie Transit"
+        }
+      }
+    },
+    {
       "id": "brampton",
       "labels": {
         "en": {
@@ -23,6 +36,19 @@
         "fr": {
           "city": "Calgary",
           "operator": "Calgary Transit"
+        }
+      }
+    },
+    {
+      "id": "comoxvalley",
+      "labels": {
+        "en": {
+          "city": "Comox Valley",
+          "operator": "BC Transit"
+        },
+        "fr": {
+          "city": "Vallée de Comox",
+          "operator": "BC Transit"
         }
       }
     },
@@ -62,6 +88,149 @@
         "fr": {
           "city": "Grand Montréal",
           "operator": "exo"
+        }
+      }
+    },
+    {
+      "id": "exo_citcrc",
+      "labels": {
+        "en": {
+          "city": "Chambly-Richelieu-Carignan",
+          "operator": "exo"
+        },
+        "fr": {
+          "city": "Chambly-Richelieu-Carignan",
+          "operator": "exo"
+        }
+      }
+    },
+    {
+      "id": "exo_citla",
+      "labels": {
+        "en": {
+          "city": "Laurentides",
+          "operator": "exo"
+        },
+        "fr": {
+          "city": "Laurentides",
+          "operator": "exo"
+        }
+      }
+    },
+    {
+      "id": "exo_citpi",
+      "labels": {
+        "en": {
+          "city": "La Presqu'île",
+          "operator": "exo"
+        },
+        "fr": {
+          "city": "La Presqu'île",
+          "operator": "exo"
+        }
+      }
+    },
+    {
+      "id": "exo_citso",
+      "labels": {
+        "en": {
+          "city": "Sud-Ouest",
+          "operator": "exo"
+        },
+        "fr": {
+          "city": "Sud-Ouest",
+          "operator": "exo"
+        }
+      }
+    },
+    {
+      "id": "exo_citsv",
+      "labels": {
+        "en": {
+          "city": "Sorel-Varennes",
+          "operator": "exo"
+        },
+        "fr": {
+          "city": "Sorel-Varennes",
+          "operator": "exo"
+        }
+      }
+    },
+    {
+      "id": "exo_citvr",
+      "labels": {
+        "en": {
+          "city": "Vallée-du-Richelieu",
+          "operator": "exo"
+        },
+        "fr": {
+          "city": "Vallée-du-Richelieu",
+          "operator": "exo"
+        }
+      }
+    },
+    {
+      "id": "exo_lrrs",
+      "labels": {
+        "en": {
+          "city": "Le Richelain & Roussillon",
+          "operator": "exo"
+        },
+        "fr": {
+          "city": "Le Richelain et Roussillon",
+          "operator": "exo"
+        }
+      }
+    },
+    {
+      "id": "exo_mrclasso",
+      "labels": {
+        "en": {
+          "city": "L'Assomption",
+          "operator": "exo"
+        },
+        "fr": {
+          "city": "L'Assomption",
+          "operator": "exo"
+        }
+      }
+    },
+    {
+      "id": "exo_mrclm",
+      "labels": {
+        "en": {
+          "city": "Terrebonne-Mascouche",
+          "operator": "exo"
+        },
+        "fr": {
+          "city": "Terrebonne-Mascouche",
+          "operator": "exo"
+        }
+      }
+    },
+    {
+      "id": "exo_omitsju",
+      "labels": {
+        "en": {
+          "city": "Sainte-Julie",
+          "operator": "exo"
+        },
+        "fr": {
+          "city": "Sainte-Julie",
+          "operator": "exo"
+        }
+      }
+    },
+    {
+      "id": "fraservalley",
+      "labels": {
+        "en": {
+          "city": "Central Fraser Valley",
+          "operator": "BC Transit"
+        },
+        "fr": {
+          "city": "Vallée du Fraser centrale",
+          "operator": "BC Transit"
         }
       }
     },
@@ -118,6 +287,19 @@
       }
     },
     {
+      "id": "kamloops",
+      "labels": {
+        "en": {
+          "city": "Kamloops",
+          "operator": "BC Transit"
+        },
+        "fr": {
+          "city": "Kamloops",
+          "operator": "BC Transit"
+        }
+      }
+    },
+    {
       "id": "kelowna",
       "labels": {
         "en": {
@@ -170,6 +352,19 @@
       }
     },
     {
+      "id": "nanaimo",
+      "labels": {
+        "en": {
+          "city": "Nanaimo",
+          "operator": "BC Transit"
+        },
+        "fr": {
+          "city": "Nanaimo",
+          "operator": "BC Transit"
+        }
+      }
+    },
+    {
       "id": "octranspo",
       "labels": {
         "en": {
@@ -183,6 +378,19 @@
       }
     },
     {
+      "id": "princegeorge",
+      "labels": {
+        "en": {
+          "city": "Prince George",
+          "operator": "BC Transit"
+        },
+        "fr": {
+          "city": "Prince George",
+          "operator": "BC Transit"
+        }
+      }
+    },
+    {
       "id": "rtl",
       "labels": {
         "en": {
@@ -192,6 +400,19 @@
         "fr": {
           "city": "Longueuil",
           "operator": "RTL"
+        }
+      }
+    },
+    {
+      "id": "squamish",
+      "labels": {
+        "en": {
+          "city": "Squamish",
+          "operator": "BC Transit"
+        },
+        "fr": {
+          "city": "Squamish",
+          "operator": "BC Transit"
         }
       }
     },
@@ -235,6 +456,19 @@
       }
     },
     {
+      "id": "thunderbay",
+      "labels": {
+        "en": {
+          "city": "Thunder Bay",
+          "operator": "Thunder Bay Transit"
+        },
+        "fr": {
+          "city": "Thunder Bay",
+          "operator": "Thunder Bay Transit"
+        }
+      }
+    },
+    {
       "id": "ttc",
       "labels": {
         "en": {
@@ -256,6 +490,19 @@
         },
         "fr": {
           "city": "Victoria",
+          "operator": "BC Transit"
+        }
+      }
+    },
+    {
+      "id": "whistler",
+      "labels": {
+        "en": {
+          "city": "Whistler",
+          "operator": "BC Transit"
+        },
+        "fr": {
+          "city": "Whistler",
           "operator": "BC Transit"
         }
       }
@@ -285,26 +532,45 @@
     "/og/pages/roadmap.en.png": "3ce46818ab08329b9c637a2c7e0de69f3ad6df3c117eb05356ea6502b7cd612c",
     "/og/pages/lines-detail.en.png": "97c82614ef7e92c286000ddc06872435ce3091d3647b84d3dc1559b3873e5bca",
     "/og/pages/stop-detail.en.png": "436e82cb58bd17848ef59557033f7d44f31f7e1f8792033f3f4aea83a37ffa95",
+    "/og/home/barrie.en.png": "12fb97617c33e2e81da8ad3d217ccc02122126de8b0cdd30ecbd82f4294f1249",
     "/og/home/brampton.en.png": "dc1daba1db52d4096ccc2f25172ca90e1e2a2631e0a2b9e106fcb3f9f28ce1a3",
     "/og/home/calgary.en.png": "e53965aa46b1064d1a6330ce2202dedec1d7fd17b301652df3193a09007f1633",
+    "/og/home/comoxvalley.en.png": "dac833257e8ec3f9c5651a6cfcf1ebb5226714c4db3bd96a32407a86b8f1c0d5",
     "/og/home/drt.en.png": "94e2489a0df51dc09a18bba587ec3edab1fc733d42d552108e1ef595a5ba3665",
     "/og/home/edmonton.en.png": "2ba25da0cf196197ffd0f973b4c453bc742d603d11beb7cd1631dd762b3942dd",
-    "/og/home/exo.en.png": "0579800e8a5c8bec962caf796a49b8cbcdf0c685229d371f44a3e04066465a17",
+    "/og/home/exo.en.png": "201c2554df410afb1cc081d16830711d077ff9c0821b626914b52fb89d663aee",
+    "/og/home/exo_citcrc.en.png": "865d359bed8d526130540c06777f3131d887233fe846fe62e9fa8ec12cefc49c",
+    "/og/home/exo_citla.en.png": "0322c835668b599c02a3e2cbce637cdd2b688f9060f35131f75e3473c3557af8",
+    "/og/home/exo_citpi.en.png": "6923560573fa7b8c651291fbae7d82e03323a86bd98c36e00fb40e4ecbe917ae",
+    "/og/home/exo_citso.en.png": "adfa4a087359e1e34cb74b1e80b0c94e5eecfd1a39ba74637e7f13f685bad779",
+    "/og/home/exo_citsv.en.png": "e8e43be0e06661bfe9b913a8c76c06a876d2a378edde46cf9e7cc279d1a01ae2",
+    "/og/home/exo_citvr.en.png": "8b3e8488a03b9926fe9e2cc927dee0e49f1f0603fb719eeb68cfd61efda16b27",
+    "/og/home/exo_lrrs.en.png": "ad09f4f02bd71fc262b35227554a349d8ad982d0204bda0c9d949f8ba1d1690e",
+    "/og/home/exo_mrclasso.en.png": "7992140a514fb929c9fdde30905f1f53a31f8bfc77dcd56949f962887f66418f",
+    "/og/home/exo_mrclm.en.png": "28e3f6f63875f7b5ab0695f1e1d9a2bedd1cd8d901970d4fa7e129bd0d3219bf",
+    "/og/home/exo_omitsju.en.png": "db51bd222d407529df64af767e01945675777d6e78b10bb46de2b0b89712ad7f",
+    "/og/home/fraservalley.en.png": "9b662559034abe03d0411fa4302755ab79597abb6747a655c12a493521c53e99",
     "/og/home/grt.en.png": "987875565d2c926e573906fb310bbd402d9b57cc3dc1c8176a0ba441c70f3c24",
     "/og/home/guelph.en.png": "aa58a3a4dc30be9b67cb825e21c7f818a1c8b73787ae598dec7a57565b0d5ab1",
     "/og/home/halifax.en.png": "9001d1bdd0fcf031cd0182b7241809586f8cdb84363f89c1d990bfe4ef194f69",
     "/og/home/hsr.en.png": "60d2969336c7aab2c91a346974c2a7722f0178ebb0f5acd824f16336e2961a0d",
+    "/og/home/kamloops.en.png": "02d5e177df0e4b99a8b8ad7ff40b85fcc42849c6080c8e43e11b3d0be156cb88",
     "/og/home/kelowna.en.png": "90cf04b271e7403c9e4b8bf055e0761d43ded89d8bf09c27c608548f0b3bc831",
     "/og/home/kingston.en.png": "a7ad98bac835dce5f08bd8f9bbb6c08fc493634f03ef79ab860924643f24d574",
     "/og/home/london.en.png": "a8d7b7f7588a3321a5fcde9e02d7db5791665ffee87751fcca0c3f319cdc45d0",
     "/og/home/miway.en.png": "6b18c3874f4002b359c1cdc4df01e961d7c90d572b3c0b6c859ae45083297bf4",
+    "/og/home/nanaimo.en.png": "ef3f767754f7a5c27cff96c621af4f4f1fdc4cc31e867a9116965a2687337502",
     "/og/home/octranspo.en.png": "373fefac230d55b266efd5164922f4acd1d01017c4db810a1e1cbf24377e71de",
+    "/og/home/princegeorge.en.png": "0e24355196304d04504201d58b0e75829c718390992b8eb0c91e0201fe6c1fbf",
     "/og/home/rtl.en.png": "42ac05760239bb3ba25d3f72c9244af90e07880dcee6b20667fb93d58514151d",
+    "/og/home/squamish.en.png": "1c324ea11b422e9129406b6cb61b5348cdaae3ea165a5afef6cbbabdc00f0bb1",
     "/og/home/stm.en.png": "1d85932fff1344350d48ab939dd1606d828a0f97b4b223bcdc8399d0979f77c8",
     "/og/home/sto.en.png": "2238858f0c46a9cf4b87e156ea9a677d6495ff346b59a904f34573c97fe74ed8",
     "/og/home/sts.en.png": "e000845cf4b92d93763462bf352a6890f211a4c75cd42720b93e408b54d590f0",
+    "/og/home/thunderbay.en.png": "ca181e1cd3a9210b84bf3f0cafdc346193dd4afafa620d10d29d2390cf6a31ac",
     "/og/home/ttc.en.png": "994f94edfe552b3480ba0b12553217d8e2e978eaf7fa2ac9bd1061f9be6cf54f",
     "/og/home/victoria.en.png": "e870e235a27effc8fcc0809fd13cfb9b5b37844841d27d9d089b0860f3ff5632",
+    "/og/home/whistler.en.png": "e581af1075e3bbd23471a23d5a2e6e1a954b248c75c65540946c0e37c51544fa",
     "/og/fr.png": "d46aceb2adcd1a09e21a6f279ab3e3bdadb358927faac6455c773fa185a6e097",
     "/og/pages/map.fr.png": "e6ca89ed4af3f8b790b705098a418b9066b800438530bbc640d70b6e25946148",
     "/og/pages/lines.fr.png": "aafcd67d0a637fd679df4d16509599a43d89f923de2d5af24da55250a5e945f6",
@@ -328,25 +594,44 @@
     "/og/pages/roadmap.fr.png": "dec1fa1718e25adc00203cda51733d7b58ee04853a0c5f196a3e9768c73ba2ff",
     "/og/pages/lines-detail.fr.png": "e06a0836ea715ecc87d8ad85787348a72216c2134a8c2f7c24da647424e0a0e8",
     "/og/pages/stop-detail.fr.png": "6aa2cda1d96b789b0c28ca882a67e548695b5a1183c5b5dfec078fff699d4cf2",
+    "/og/home/barrie.fr.png": "d4df96c2fc5f4ed556d1deea1665c106b9e1369bdb6d66958f8af4f662b03036",
     "/og/home/brampton.fr.png": "c3ff6083be1d3ed24e227094f4f85e8af8424eda87c0d7f3b74a18861e444ea7",
     "/og/home/calgary.fr.png": "ed96661d7e80ee788f29bc125837dd0e965a977e986ed53ff14b9b69d506e1f4",
+    "/og/home/comoxvalley.fr.png": "8d1ae06a0aacabc22562b28fbf731b17eb02f6af154fb139b0d2d15de8126731",
     "/og/home/drt.fr.png": "834a442dca81e0713d355c32b1d809713522d8682f5813dcdf7073aa9daae07a",
     "/og/home/edmonton.fr.png": "081ece413813d43b47179fb0a1c8a557cb986bfd74fffd386cdfce7d5230b9fd",
-    "/og/home/exo.fr.png": "658693c05ce3b57bd297d4c25695d14dda28698cb9ff262c16b45eb40947c991",
+    "/og/home/exo.fr.png": "24cc2d17d8dcb3a811fa0938db6450746eef94875633cdea71bce7ccd26ec06f",
+    "/og/home/exo_citcrc.fr.png": "649dd502abed256b49ebf146850c93fef35e51c725c7e133fabf6eee0b358f21",
+    "/og/home/exo_citla.fr.png": "4c80dd638acd2ead5bfbc48ec848f1e67b9c5db1faa057af0382cc0467b3d81e",
+    "/og/home/exo_citpi.fr.png": "3adae60f9d81aed870b6a4aa68948c3aca1b639909c36791a98e0dd7f424a1e0",
+    "/og/home/exo_citso.fr.png": "b7dcd5ec2f63e6d71b10376250bfc3be30f52f0d1c00c7b03bdcb2ac7bb13edd",
+    "/og/home/exo_citsv.fr.png": "948d37b2bedae1afbb3b215b1b99dd0d98bc82e814810df74c5b888849204f80",
+    "/og/home/exo_citvr.fr.png": "4d0572c19f6cb0d5f5516a1cbe23c14f3c7cb89142dc7766a9e6f92c82a5cae3",
+    "/og/home/exo_lrrs.fr.png": "fba76788197f5213b03cbbaab4ff3d1092b486ec770ea33e8c33b03386ff930c",
+    "/og/home/exo_mrclasso.fr.png": "d52a6ee24e929cadd16ecd02be6f823fd31f419075d1681d66d37bb8cdaef5c1",
+    "/og/home/exo_mrclm.fr.png": "68c956b89b72a55c3d7a13ea8390064b169fcd165b4e09966662352d9050d847",
+    "/og/home/exo_omitsju.fr.png": "42d9c49922a7c12a2a0785565b3c32bdc6de9a7a39d2ef1777eab67ed70ac30c",
+    "/og/home/fraservalley.fr.png": "72ad7bcd8be41a0e43b35d1a48f59bf2ff49e30bb33fe46b8b73c428dd6b8353",
     "/og/home/grt.fr.png": "b040cfb6c7c4c23d9e6a03802fda47b20704bb253ff8f848516e0135c7fd17d2",
     "/og/home/guelph.fr.png": "d3872d475c479fea7fb4ba5b29ca13fdab304093ba18d62e0cc9d1b669ff8191",
     "/og/home/halifax.fr.png": "e3d8f757bd8bf7ee11d3c56b11446ff2741879f5afbf2564200b176e189643c8",
     "/og/home/hsr.fr.png": "b8d695a80ac0b64661a9c72fd66ef3482b5b7e7b64a92a57703c45295c56e90c",
+    "/og/home/kamloops.fr.png": "974bc826a9041298cbbd022cd83233f5b2abe9c13443d2d505ee780a6593b234",
     "/og/home/kelowna.fr.png": "887cd0b7d3bda1566d6e58100e832364c8e9168e7759952f4116fd2305834f1a",
     "/og/home/kingston.fr.png": "af0b61c9cd1aefb2691af4e8ff847f96d18377ce45dc25be7969e612c33cff7a",
     "/og/home/london.fr.png": "18eab69557627ad2de9d77f26cda9c56ad6c411ecee64026767d3b2aba655dfc",
     "/og/home/miway.fr.png": "b1228c4445e18afea8e55db91eeb01bb5b78eafd369dcc2ee69a178e50716a87",
+    "/og/home/nanaimo.fr.png": "078efe5660d1f60a789c3c82722ffdb74d1303a23fa047c0c1532b46b843b35c",
     "/og/home/octranspo.fr.png": "34002dd9dd7c9507632b17dc48d45c297c1fbb02ad73d7de05fd4e8ac32bce84",
+    "/og/home/princegeorge.fr.png": "c47522fc85282bd246f478415ca4fe847aeefc486d8e3663ccbd3ccdb0415f89",
     "/og/home/rtl.fr.png": "aef6d00dfef18665e95ed459aca5d106717de99e9dfd516cdf12b282e2359a1b",
+    "/og/home/squamish.fr.png": "9146fbb99a09a88c87d486c6a39dd643cb8a643a65c36b310887288e585b98ba",
     "/og/home/stm.fr.png": "28e350937aa33de0dd81e6376ff036eb85324b33b4de3ead871468415f0116c4",
     "/og/home/sto.fr.png": "4249715ade4acbee01719ec2e30eea21b141e4a738e6c2110a0d4e7fd08e2dc1",
     "/og/home/sts.fr.png": "4b402fe519b36d2fb792ba95c123978da7e43fafdb2ddf81b90ff4a7644efebc",
+    "/og/home/thunderbay.fr.png": "10092f4bc26223dc08f70413f3617dd2b7c6a50dc3ec142e24f90b68984c3f53",
     "/og/home/ttc.fr.png": "6f789cdb6d8862ed2734260d9a2d98c1a59974a7dc0cf482dadb60b0163c072e",
-    "/og/home/victoria.fr.png": "2957264470d39ff7c1a71113939c2f08ad1ad0467763fe6ee295edf02469c643"
+    "/og/home/victoria.fr.png": "2957264470d39ff7c1a71113939c2f08ad1ad0467763fe6ee295edf02469c643",
+    "/og/home/whistler.fr.png": "062ad9d9b4127433a242960b038bb7a9404f5658dee51615559f31d75946564d"
   }
 }

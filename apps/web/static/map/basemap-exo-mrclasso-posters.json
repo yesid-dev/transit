@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "exo_mrclasso",
+  "rendered_utc": "2026-12-05T16:52:54.104Z",
+  "source": {
+    "pmtiles_url": "/data/v1/exo_mrclasso/static/basemap/exo_mrclasso.pmtiles",
+    "sha256": "103677a71bd1aec28a50a8baba53913dfcfaf73a4808245de62e9170766ea14b",
+    "bytes": 81300854,
+    "bounds": [
+      -73.87,
+      45.31,
+      -72.94,
+      46.18
+    ],
+    "osm_updated_utc": "2026-12-03T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/exo_mrclasso.yaml#posters",
+      "sha256": "21cfba1191c7b8b00e790b4cadaae8b420fea24cb9a95b4b772463d81713bb9f"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-exo-mrclasso-dark-mobile-103677a71bd1.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 29480,
+      "sha256": "e676611ea75c95ef6c1974cb0d9593854504263afadfd408b63b610c667b4127"
+    },
+    {
+      "filename": "basemap-exo-mrclasso-dark-desktop-103677a71bd1.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 79550,
+      "sha256": "ff4d1a0d5332af8b449ae8fad500cdb663ff081575d4c0ed6a78e4e45b994b57"
+    },
+    {
+      "filename": "basemap-exo-mrclasso-light-mobile-103677a71bd1.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 33218,
+      "sha256": "9c59db9de0c61e1500946247e8fb5ebedc71498d82ae74bcd18e6714af187c7c"
+    },
+    {
+      "filename": "basemap-exo-mrclasso-light-desktop-103677a71bd1.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 88258,
+      "sha256": "13f1689660634bb090160a6fd5f101dea4efb1282d2b62bcad55737314e5bc0d"
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "squamish",
+  "rendered_utc": "2026-12-05T16:48:52.294Z",
+  "source": {
+    "pmtiles_url": "/data/v1/squamish/static/basemap/squamish.pmtiles",
+    "sha256": "879fde359c631a7dd58a381fa357aa633ef19c4361c27a993193c3107b18f6c5",
+    "bytes": 34155056,
+    "bounds": [
+      -123.75,
+      49.3,
+      -122.55,
+      50.25
+    ],
+    "osm_updated_utc": "2026-12-03T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/squamish.yaml#posters",
+      "sha256": "f9da56c0c6512b29255ed02dd2c39bb2b40f30557eb85edb48e4fe352b369f18"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-squamish-dark-mobile-879fde359c63.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 15840,
+      "sha256": "fe23ec4f4261a066eafc088c3b32ea3ab93532438d48e4c5ec9fba7f1a98efd1"
+    },
+    {
+      "filename": "basemap-squamish-dark-desktop-879fde359c63.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 26899,
+      "sha256": "52c4d47926aa4dcddeeca61e34386bf707ca52a9ceb7c9df19a3db588e324ee2"
+    },
+    {
+      "filename": "basemap-squamish-light-mobile-879fde359c63.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 16712,
+      "sha256": "10281efdb5d52fe606daeaaac52b4bdf6e88330d592c8c9f055505eb2b4e1f7d"
+    },
+    {
+      "filename": "basemap-squamish-light-desktop-879fde359c63.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 26927,
+      "sha256": "bcf017f2a0f8e540ec03fb6529051f95a1295032ec9e2d6a25970df6cff32553"
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "nanaimo",
+  "rendered_utc": "2026-12-05T16:48:01.719Z",
+  "source": {
+    "pmtiles_url": "/data/v1/nanaimo/static/basemap/nanaimo.pmtiles",
+    "sha256": "71274e5085cb14aabd1f09ad6ae0271b9d9272fdea0fa107ea15159b50affb85",
+    "bytes": 115484104,
+    "bounds": [
+      -125.4,
+      48.25,
+      -123,
+      50
+    ],
+    "osm_updated_utc": "2026-12-03T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/nanaimo.yaml#posters",
+      "sha256": "2428d40bd19c02163f51477683256797e3f964a0702b39e5d7b15c83eb2df3e9"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-nanaimo-dark-mobile-71274e5085cb.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 17582,
+      "sha256": "1a8caee06fff0226a91587060443f526fcc2cd4224a572600ce6dc8e77886911"
+    },
+    {
+      "filename": "basemap-nanaimo-dark-desktop-71274e5085cb.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 49872,
+      "sha256": "eedc23ddfd002428403b15db95e073cfdb0fa9ab2a8414acb6fe187b50504eba"
+    },
+    {
+      "filename": "basemap-nanaimo-light-mobile-71274e5085cb.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 18082,
+      "sha256": "41c007d48ceb5078f74d590b51e51a9714090f5935f36ecbbf629eba2685580d"
+    },
+    {
+      "filename": "basemap-nanaimo-light-desktop-71274e5085cb.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 51880,
+      "sha256": "e6e55d5de1cbad893aa02f8b24da70fbc17800585c3cb05e65a911c3c9979b65"
+    }
+  ]
+}
