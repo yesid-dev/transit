@@ -67,6 +67,10 @@ export interface ProxyEnv {
   TRANSIT1_LIVE_ENABLED?: string;
   SHARED_CACHE_MIN_ENGINE_MS?: string;
   SHARED_CACHE_MAX_WRITES_PER_MINUTE?: string;
+  /** Tunnel origin serving live/v2 from the publisher; R2 alone serves live when unset. */
+  LIVE_ORIGIN?: string;
+  /** Bearer for LIVE_ORIGIN; TRANSIT1_ENGINE_ACCESS_TOKEN is used when unset. */
+  TRANSIT1_LIVE_ORIGIN_TOKEN?: string;
 }
 
 export type Authorize = () => Response | null | Promise<Response | null>;

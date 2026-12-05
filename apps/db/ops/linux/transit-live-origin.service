@@ -1,0 +1,41 @@
+[Unit]
+Description=Transit1 live origin: local live/v2 files for its own Cloudflare Tunnel ingress
+After=network.target
+
+[Service]
+Type=simple
+# Reads the publishers' world-readable files under its own throwaway account.
+DynamicUser=yes
+# TRANSIT_LIVE_ORIGIN_TOKEN, shared with the data proxy as TRANSIT1_LIVE_ORIGIN_TOKEN.
+EnvironmentFile=/etc/transit-live/live-origin.env
+WorkingDirectory=/opt/transit-live/current/apps/db
+ExecStart=/opt/transit-live/current/apps/db/.venv/bin/python -m transit_ops.live.origin_server --root /var/lib/transit-live/public --host 127.0.0.1 --port 8082 --require-token
+Restart=on-failure
+RestartSec=5s
+MemoryMax=256M
+CPUWeight=25
+ReadOnlyPaths=/var/lib/transit-live/public
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# Only the local cloudflared connector reaches the origin.
+IPAddressAllow=localhost
+IPAddressDeny=any
+
+[Install]
+WantedBy=multi-user.target

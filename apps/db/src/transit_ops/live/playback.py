@@ -13,13 +13,14 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from hashlib import sha256
+from hashlib import md5, sha256
 from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
+from uuid import uuid4
 
 from botocore.exceptions import BotoCoreError, ClientError
 from google.transit.gtfs_realtime_pb2 import FeedHeader, FeedMessage
@@ -61,6 +62,13 @@ MOTION_POLL_SECONDS = 20
 ALERT_POLL_SECONDS = 60
 MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024
 MAX_TRIP_BUNDLE_BYTES = 64 * 1024 * 1024
+# A content-addressed bundle stays on disk for two publications after it is replaced,
+# so a reader holding the previous index never meets a missing generation.
+BUNDLE_GENERATIONS = 3
+BUNDLE_NAME = re.compile(r"trips\.[a-f0-9]{12}\.bin")
+# Rewrite an unchanged bundle before a one-day storage expiry rule can remove it.
+BUNDLE_REFRESH_SECONDS = 6 * 3600
+R2_FALLBACK_SECONDS = 300
 
 type PublishFn = Callable[[BronzeStorage, str, bytes, str], str]
 
@@ -365,6 +373,113 @@ def _publish_if_changed(
     return etag, True
 
 
+@dataclass(frozen=True)
+class PublicLiveDirectory(LocalBronzeStorage):
+    """The local live/v2 tree the live origin serves read-only.
+
+    Each file appears whole through a same-directory rename, readable by the origin's
+    separate account (files 0644, directories 0755 under the service umask).
+    """
+
+    def put_overwrite(
+        self, storage_path: str, body: bytes, *, content_type: str = "application/json"
+    ) -> str:
+        del content_type
+        self.root.mkdir(mode=0o755, parents=True, exist_ok=True)
+        target, _ = self._validated_destination(storage_path)
+        target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+        # A leading dot keeps partial files out of the origin and out of bundle pruning.
+        temporary = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
+        try:
+            with temporary.open("xb") as stream:
+                stream.write(body)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.chmod(temporary, 0o644)
+            os.replace(temporary, target)
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
+        return f'"{md5(body, usedforsecurity=False).hexdigest()}"'
+
+
+@dataclass
+class BundleState:
+    """Content-addressed trip bundles one destination holds, oldest generation first."""
+
+    written: dict[str, datetime] = field(default_factory=dict)
+    generations: list[str] = field(default_factory=list)
+
+    def use(self, name: str) -> None:
+        if name in self.generations:
+            self.generations.remove(name)
+        self.generations.append(name)
+
+
+def _bundle_key(prefix: str, city: str, name: str) -> str:
+    return f"{prefix}live/v2/bundles/{city}/{name}"
+
+
+def _prune_bundles(
+    storage: BronzeStorage,
+    prefix: str,
+    city: str,
+    state: BundleState,
+    keep: int = BUNDLE_GENERATIONS,
+) -> list[str]:
+    """Delete bundles older than the newest ``keep`` generations; return removed names.
+
+    The served directory is scanned, so bundles an earlier process left are pruned too.
+    Elsewhere only generations this process replaced are deleted, without listing; the
+    storage expiry rule on ``live/v2/bundles/`` removes anything a restart leaves behind.
+    """
+    kept = set(state.generations[-keep:])
+    if isinstance(storage, PublicLiveDirectory):
+        folder = storage.root / _bundle_key(prefix, city, "")
+        others: list[tuple[int, str]] = []
+        if folder.is_dir():
+            for path in folder.iterdir():
+                if path.name in kept or BUNDLE_NAME.fullmatch(path.name) is None:
+                    continue
+                try:
+                    stat = path.lstat()
+                except FileNotFoundError:
+                    continue
+                others.append((stat.st_mtime_ns, path.name))
+        # Bundles from an earlier process fill any free slots, newest first.
+        others.sort(reverse=True)
+        removed = [name for _, name in others[max(0, keep - len(kept)) :]]
+    else:
+        removed = [name for name in state.generations[:-keep] if name not in kept]
+    for name in removed:
+        key = _bundle_key(prefix, city, name)
+        storage.delete_overwritable(key)
+        state.written.pop(key, None)
+    del state.generations[:-keep]
+    return removed
+
+
+@dataclass
+class PublishTarget:
+    """One place the live contract is written, with its own change tracking."""
+
+    storage: BronzeStorage
+    prefix: str
+    every_seconds: int | None = None
+    bundles: BundleState | None = None
+    legacy_bundle: bool = True
+    published: dict[str, tuple[str, str]] = field(default_factory=dict)
+    previous_trips: tuple[tuple[LiveTripUpdate, ...], FeedStatus] | None = None
+    last_published: datetime | None = None
+
+    def due(self, now: datetime) -> bool:
+        return (
+            not self.every_seconds
+            or self.last_published is None
+            or (now - self.last_published).total_seconds() >= self.every_seconds
+        )
+
+
 class LivePublisher:
     def __init__(
         self,
@@ -606,26 +721,47 @@ class LivePublisher:
         *,
         once: bool,
         require_captures: bool = False,
+        local: PublicLiveDirectory | None = None,
+        r2_fallback_seconds: int = R2_FALLBACK_SECONDS,
     ) -> None:
+        """Publish to ``destination``, or every tick to ``local`` with ``destination`` as fallback.
+
+        With ``local``, trip bundles are content-addressed in both places and ``destination``
+        receives the current publication only every ``r2_fallback_seconds`` (0 is every tick).
+        """
         if not self.manifest.public.enabled or not self.manifest.provider.is_active:
             raise ValueError("Live publication requires an active public city")
+        if r2_fallback_seconds < 0:
+            raise ValueError("The fallback interval cannot be negative")
+        targets = (
+            [PublishTarget(destination, prefix)]
+            if local is None
+            else [
+                PublishTarget(local, "", bundles=BundleState(), legacy_bundle=False),
+                # Readers deployed before bundles still range trips.bin with the index ETag.
+                PublishTarget(
+                    destination,
+                    prefix,
+                    every_seconds=r2_fallback_seconds,
+                    bundles=BundleState(),
+                ),
+            ]
+        )
         with self._schedule_workspace() as schedule:
-            self._run(destination, prefix, schedule, once=once, require_captures=require_captures)
+            self._run(targets, schedule, once=once, require_captures=require_captures)
 
     def _run(
         self,
-        destination: BronzeStorage,
-        prefix: str,
+        targets: Sequence[PublishTarget],
         schedule: LiveTripSchedule,
         *,
         once: bool,
         require_captures: bool,
     ) -> None:
-        published: dict[str, tuple[str, str]] = {}
-        previous_trips: tuple[tuple[LiveTripUpdate, ...], FeedStatus] | None = None
         city = self.manifest.provider.provider_id
         reporting = TripReporting(self.manifest.provider.live_source_lag_seconds)
         while True:
+            failed = False
             try:
                 now = self._clock()
                 snapshot = self.poll(now)
@@ -657,45 +793,86 @@ class LivePublisher:
                 updates = snapshot.trip_updates
                 if updates is not None and trip_feed is not None and trip_feed.captured_at:
                     updates = _public_trip_updates(updates, trip_feed)
-                snapshot_key = f"{prefix}live/v2/{city}.json"
                 encoded = encode(snapshot.to_public_wire())
-                content_digest = sha256(encoded).hexdigest()
-                cached = published.get(snapshot_key)
-                if cached is None or cached[0] != content_digest:
-                    body = encoded[:-1] + b',"published_at":' + encode(_iso(now)) + b"}"
-                    if len(body) > MAX_SNAPSHOT_BYTES:
-                        raise ValueError("Live snapshot exceeds the publication size limit")
-                    _, wrote = _publish_if_changed(
-                        destination,
-                        snapshot_key,
-                        body,
-                        published,
-                        content_digest=content_digest,
-                        publish=self._publish,
-                    )
-                    if wrote:
-                        LOGGER.info("Published %s live snapshot (%s bytes)", city, len(body))
-                if updates is not None and trip_feed is not None:
-                    signature = (updates, trip_feed)
-                    if signature != previous_trips:
-                        _publish_trip_scopes(
-                            destination,
-                            prefix,
-                            city,
-                            trip_feed,
-                            updates,
-                            snapshot.vehicle_positions,
-                            published=published,
-                            publish=self._publish,
+                for target in targets:
+                    if not target.due(now):
+                        continue
+                    try:
+                        self._publish_target(
+                            target, city, now, encoded, trip_feed, updates, snapshot
                         )
-                        previous_trips = signature
+                    except (OSError, BotoCoreError, ClientError, ValueError) as error:
+                        failed = True
+                        LOGGER.error(
+                            "Live publication failed for %s (%s)", city, type(error).__name__
+                        )
+                    else:
+                        target.last_published = now
             except (OSError, BotoCoreError, ClientError, ValueError) as error:
+                failed = True
                 LOGGER.error("Live publication failed for %s (%s)", city, type(error).__name__)
-                if once:
-                    raise SystemExit(1) from None
             if once:
+                if failed:
+                    raise SystemExit(1) from None
                 return
             self._sleep(MOTION_POLL_SECONDS)
+
+    def _publish_target(
+        self,
+        target: PublishTarget,
+        city: str,
+        now: datetime,
+        encoded: bytes,
+        trip_feed: FeedStatus | None,
+        updates: tuple[LiveTripUpdate, ...] | None,
+        snapshot: LiveSnapshot,
+    ) -> None:
+        snapshot_key = f"{target.prefix}live/v2/{city}.json"
+        content_digest = sha256(encoded).hexdigest()
+        cached = target.published.get(snapshot_key)
+        if cached is None or cached[0] != content_digest:
+            stamp = encode(_iso(now))
+            body = encoded[:-1] + b',"published_at":' + stamp + b',"published_at_utc":' + stamp
+            body += b"}"
+            if len(body) > MAX_SNAPSHOT_BYTES:
+                raise ValueError("Live snapshot exceeds the publication size limit")
+            _, wrote = _publish_if_changed(
+                target.storage,
+                snapshot_key,
+                body,
+                target.published,
+                content_digest=content_digest,
+                publish=self._publish,
+            )
+            if wrote:
+                LOGGER.info("Published %s live snapshot (%s bytes)", city, len(body))
+        if updates is None or trip_feed is None:
+            return
+        signature = (updates, trip_feed)
+        if signature == target.previous_trips:
+            return
+        _publish_trip_scopes(
+            target.storage,
+            target.prefix,
+            city,
+            trip_feed,
+            updates,
+            snapshot.vehicle_positions,
+            published=target.published,
+            publish=self._publish,
+            now=now,
+            bundles=target.bundles,
+            legacy=target.legacy_bundle,
+        )
+        target.previous_trips = signature
+        if target.bundles is None:
+            return
+        # The new index is already in place, so older generations can go. A failed delete
+        # is retried with the next publication and never withholds this one.
+        try:
+            _prune_bundles(target.storage, target.prefix, city, target.bundles)
+        except (OSError, BotoCoreError, ClientError, ValueError) as error:
+            LOGGER.warning("Live bundle pruning failed for %s (%s)", city, type(error).__name__)
 
 
 def _scheduled_snapshot(
@@ -806,12 +983,35 @@ def _publish_trip_scopes(
     *,
     published: dict[str, tuple[str, str]] | None = None,
     publish: PublishFn = _publish,
+    now: datetime | None = None,
+    bundles: BundleState | None = None,
+    legacy: bool = True,
 ) -> tuple[int, int]:
+    """Write the ranged trip bundle, then the index that points to it.
+
+    With ``bundles``, the bundle is immutable at ``live/v2/bundles/{city}/trips.<sha12>.bin``
+    and the index names it; with ``legacy``, ``trips.bin`` and its ETag are kept as well.
+    """
     scoped = trip_partitions(updates, vehicles)
     if len(scoped.body) > MAX_TRIP_BUNDLE_BYTES:
         raise ValueError("Live trips exceed the publication size limit")
     trip_prefix = f"{prefix}live/v2/{city}/trips"
-    if scoped.body:
+    etag = None
+    bundle = None
+    if scoped.body and bundles is not None:
+        bundle = f"trips.{sha256(scoped.body).hexdigest()[:12]}.bin"
+        key = _bundle_key(prefix, city, bundle)
+        stamp = now if now is not None else datetime.now(UTC)
+        written = bundles.written.get(key)
+        if (
+            written is None
+            or (stamp - written).total_seconds() >= BUNDLE_REFRESH_SECONDS
+            or (not destination.is_remote and not destination.exists(key))
+        ):
+            publish(destination, key, scoped.body, "application/octet-stream")
+            bundles.written[key] = stamp
+        bundles.use(bundle)
+    if scoped.body and legacy:
         etag, _ = _publish_if_changed(
             destination,
             f"{trip_prefix}.bin",
@@ -820,17 +1020,18 @@ def _publish_trip_scopes(
             mime="application/octet-stream",
             publish=publish,
         )
-    else:
-        etag = None
-    index = encode(
-        {
-            "version": 2,
-            "city": city,
-            "feed": feed.to_wire(),
-            "etag": etag,
-            "ranges": scoped.ranges,
-        }
-    )
+    document: dict[str, object] = {
+        "version": 2,
+        "city": city,
+        "feed": feed.to_wire(),
+        "etag": etag,
+    }
+    if bundles is not None:
+        document["bundle"] = bundle
+    document["ranges"] = scoped.ranges
+    if bundles is not None and now is not None:
+        document["published_at_utc"] = _iso(now)
+    index = encode(document)
     if len(index) > MAX_SNAPSHOT_BYTES:
         raise ValueError("Live trip index exceeds the publication size limit")
     _publish_if_changed(destination, f"{trip_prefix}.json", index, published, publish=publish)
@@ -911,7 +1112,22 @@ def main() -> None:
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--at", help="Capture cutoff as an ISO timestamp for --inspect-delays")
     parser.add_argument("--require-captures", action="store_true")
+    parser.add_argument(
+        "--local-dest",
+        type=Path,
+        help="Directory the live origin serves; publish here every tick and to --dest as fallback",
+    )
+    parser.add_argument(
+        "--r2-fallback-seconds",
+        type=int,
+        default=R2_FALLBACK_SECONDS,
+        help="With --local-dest, seconds between --dest publications (0 is every tick)",
+    )
     args = parser.parse_args()
+    if args.local_dest is not None and not args.dest:
+        parser.error("--local-dest requires --dest")
+    if args.r2_fallback_seconds < 0:
+        parser.error("--r2-fallback-seconds cannot be negative")
     if args.at and not args.inspect_delays:
         parser.error("--at requires --inspect-delays")
     at = None
@@ -966,6 +1182,12 @@ def main() -> None:
         dest_prefix,
         once=args.once,
         require_captures=args.require_captures,
+        local=(
+            PublicLiveDirectory("live-origin", args.local_dest)
+            if args.local_dest is not None
+            else None
+        ),
+        r2_fallback_seconds=args.r2_fallback_seconds,
     )
 
 

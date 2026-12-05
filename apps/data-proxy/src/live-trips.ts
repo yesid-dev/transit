@@ -1,6 +1,7 @@
 import { cacheDelete, cacheMatch, scheduleCachePut } from "./answer-cache.ts";
-import { CleanObjectChanged, type CleanStorage } from "./clean-download-store.ts";
+import { CleanObjectChanged, type CleanObject } from "./clean-download-store.ts";
 import type { LiveTripScope } from "./question-params.ts";
+import { epochMs, type LiveStore } from "./live-source.ts";
 import type { EdgeCache, WaitUntil } from "./types.ts";
 
 const MAX_INDEX_BYTES = 8 * 1024 * 1024;
@@ -8,6 +9,8 @@ const MAX_BUNDLE_BYTES = 64 * 1024 * 1024;
 const LIVE_INDEX_TTL = 5;
 const MAX_PARSED_INDEXES = 16;
 const ETAG_PATTERN = /^"[^"\r\n]+"$/;
+// Content-addressed bundles are immutable, so a name never needs an ETag check.
+export const BUNDLE_PATTERN = /^trips\.[a-f0-9]{12}\.bin$/;
 
 export interface LiveTripFeed {
   family: string;
@@ -21,7 +24,11 @@ export interface LiveTripFeed {
 export interface LiveTripIndex {
   version: 2;
   city: string;
-  etag: string;
+  /** ETag of the legacy live/v2/{city}/trips.bin, kept for readers without bundles. */
+  etag: string | null;
+  /** Immutable bundle at live/v2/bundles/{city}/{bundle}. */
+  bundle?: string | null;
+  published_at_utc?: string | null;
   feed: LiveTripFeed;
   ranges: Record<string, [number, number]>;
 }
@@ -57,6 +64,16 @@ export interface LiveTripsResult {
   trip_updates: LiveTripUpdate[];
 }
 
+export interface LiveTripReadOptions {
+  edgeCache?: EdgeCache | null;
+  origin?: string | null;
+  waitUntil?: WaitUntil | null;
+  /** Names the store so each source keeps its own index cache. */
+  source?: string;
+  /** Receives when the index used was published. */
+  onPublished?: (publishedAtMs: number | null) => void;
+}
+
 type StopReportTuple = [
   string | null | undefined,
   string | null | undefined,
@@ -85,12 +102,29 @@ interface LoadedIndex {
 const parsedIndexCache = new Map<string, { etag: string; index: LiveTripIndex }>();
 const inFlightIndexReads = new Map<string, Promise<LoadedIndex | null>>();
 
-const liveIndexCacheKey = (origin: string, city: string): Request =>
-  new Request(`${origin}/__transit_live_index/v2/${city}`);
-const indexMemoKey = (origin: string | null, city: string): string => `${origin ?? ""}|${city}`;
+// R2 keeps the original key so caches written before sources existed stay valid.
+const liveIndexCacheKey = (origin: string, city: string, source: string): Request =>
+  new Request(`${origin}/__transit_live_index/v2/${city}${source === "r2" ? "" : `?source=${source}`}`);
+const indexMemoKey = (origin: string | null, city: string, source: string): string =>
+  `${origin ?? ""}|${city}|${source}`;
 
-function setParsedIndex(memoKey: string, etag: string, index: LiveTripIndex): void {
-  if (typeof etag !== "string" || !ETAG_PATTERN.test(etag)) return;
+/** A quoted identity for one index generation, used to reuse its parsed form. */
+function indexTag(index: LiveTripIndex): string | null {
+  if (typeof index.bundle === "string" && BUNDLE_PATTERN.test(index.bundle)) {
+    const published = String(index.published_at_utc ?? index.feed?.captured_at ?? "");
+    return /^[^"\r\n]*$/.test(published) ? `"${index.bundle}@${published}"` : null;
+  }
+  return typeof index.etag === "string" && ETAG_PATTERN.test(index.etag) ? index.etag : null;
+}
+
+export function indexPublishedAt(index: LiveTripIndex): number | null {
+  return epochMs(index.published_at_utc) ??
+    epochMs(index.feed?.captured_at_utc ?? index.feed?.captured_at);
+}
+
+function setParsedIndex(memoKey: string, index: LiveTripIndex): void {
+  const etag = indexTag(index);
+  if (etag === null) return;
   parsedIndexCache.delete(memoKey);
   if (parsedIndexCache.size >= MAX_PARSED_INDEXES) {
     const oldest = parsedIndexCache.keys().next().value;
@@ -111,26 +145,24 @@ function rememberIndex(
   edgeCache: EdgeCache | null,
   origin: string | null,
   city: string,
+  source: string,
   index: LiveTripIndex,
   raw: string,
   waitUntil: WaitUntil | null,
 ): void {
-  const memoKey = indexMemoKey(origin, city);
-  setParsedIndex(memoKey, index.etag, index);
+  setParsedIndex(indexMemoKey(origin, city, source), index);
   if (!edgeCache || !origin) return;
-  const headers: Record<string, string> = typeof index.etag === "string" && ETAG_PATTERN.test(index.etag)
-    ? { etag: index.etag }
-    : {};
-  scheduleCachePut(edgeCache, liveIndexCacheKey(origin, city), raw, {
+  const tag = indexTag(index);
+  scheduleCachePut(edgeCache, liveIndexCacheKey(origin, city, source), raw, {
     ttl: LIVE_INDEX_TTL,
     contentType: "application/json",
-    headers,
+    headers: tag ? { etag: tag } : {},
     waitUntil,
     label: "Transit live trip index cache write failed",
   });
 }
 
-async function fetchIndexFromStore(store: CleanStorage, city: string): Promise<LoadedIndex | null> {
+async function fetchIndexFromStore(store: LiveStore, city: string): Promise<LoadedIndex | null> {
   const object = await store.get(`live/v2/${city}/trips.json`);
   if (!object) return null;
   if (object.size > MAX_INDEX_BYTES) {
@@ -142,12 +174,17 @@ async function fetchIndexFromStore(store: CleanStorage, city: string): Promise<L
 }
 
 async function loadIndex(
-  store: CleanStorage,
+  store: LiveStore,
   city: string,
-  { edgeCache, origin, bypassCache }: { edgeCache: EdgeCache | null; origin: string | null; bypassCache: boolean },
+  { edgeCache, origin, source, bypassCache }: {
+    edgeCache: EdgeCache | null;
+    origin: string | null;
+    source: string;
+    bypassCache: boolean;
+  },
 ): Promise<LoadedIndex | null> {
-  const cacheKey = edgeCache && origin ? liveIndexCacheKey(origin, city) : null;
-  const memoKey = indexMemoKey(origin, city);
+  const cacheKey = edgeCache && origin ? liveIndexCacheKey(origin, city, source) : null;
+  const memoKey = indexMemoKey(origin, city, source);
   if (!bypassCache && cacheKey) {
     const cached = await cacheMatch(edgeCache, cacheKey);
     if (cached) {
@@ -159,7 +196,7 @@ async function loadIndex(
       }
       try {
         const index = parseLiveTripIndex(await cached.text(), city);
-        setParsedIndex(memoKey, index.etag, index);
+        setParsedIndex(memoKey, index);
         return { index, raw: null, fromCache: true };
       } catch {}
     }
@@ -195,46 +232,66 @@ function tripAtStop(stopId: string, report: StopReportTuple): LiveTripUpdate {
   };
 }
 
+async function readRange(
+  store: LiveStore,
+  city: string,
+  index: LiveTripIndex,
+  offset: number,
+  length: number,
+): Promise<CleanObject> {
+  if (index.bundle !== undefined && index.bundle !== null) {
+    if (typeof index.bundle !== "string" || !BUNDLE_PATTERN.test(index.bundle)) {
+      throw new Error("Invalid live trip bundle");
+    }
+    const part = await store.get(`live/v2/bundles/${city}/${index.bundle}`, {
+      range: { offset, length },
+    });
+    // Only pruning removes a bundle, after a newer index replaced this one.
+    if (!part) throw new CleanObjectChanged("Live trip bundle replaced");
+    return part;
+  }
+  if (typeof index.etag !== "string" || !ETAG_PATTERN.test(index.etag)) {
+    throw new Error("Invalid live trip range");
+  }
+  const part = await store.get(`live/v2/${city}/trips.bin`, {
+    range: { offset, length },
+    ifMatch: index.etag,
+  });
+  if (!part || part.etag !== index.etag) {
+    await part?.body?.cancel();
+    throw new CleanObjectChanged("Live trip publication changed");
+  }
+  return part;
+}
+
 export async function readLiveTrips(
-  store: CleanStorage,
+  store: LiveStore,
   city: string,
   scope: LiveTripScope,
-  { edgeCache = null, origin = null, waitUntil = null }: {
-    edgeCache?: EdgeCache | null;
-    origin?: string | null;
-    waitUntil?: WaitUntil | null;
-  } = {},
+  { edgeCache = null, origin = null, waitUntil = null, source = "r2", onPublished }: LiveTripReadOptions = {},
 ): Promise<LiveTripsResult | null> {
-  const base = `live/v2/${city}/trips`;
   let usedCache = false;
 
   async function resolve(bypassCache: boolean): Promise<LiveTripsResult | null> {
-    const loaded = await loadIndex(store, city, { edgeCache, origin, bypassCache });
+    const loaded = await loadIndex(store, city, { edgeCache, origin, source, bypassCache });
     if (!loaded) return null;
     const { index, raw, fromCache } = loaded;
     usedCache = fromCache;
+    onPublished?.(indexPublishedAt(index));
 
     const key = `${scope.kind}:${scope.id}`;
     const header = { version: 2 as const, city, feed: index.feed };
     if (!Object.hasOwn(index.ranges, key)) {
-      if (!fromCache && raw !== null) rememberIndex(edgeCache, origin, city, index, raw, waitUntil);
+      if (!fromCache && raw !== null) rememberIndex(edgeCache, origin, city, source, index, raw, waitUntil);
       return { ...header, trip_updates: [] };
     }
     const [offset, length] = index.ranges[key];
     if (
       !Number.isSafeInteger(offset) || !Number.isSafeInteger(length) ||
-      offset < 0 || length <= 0 || offset + length > MAX_BUNDLE_BYTES ||
-      typeof index.etag !== "string" || !ETAG_PATTERN.test(index.etag)
+      offset < 0 || length <= 0 || offset + length > MAX_BUNDLE_BYTES
     ) throw new Error("Invalid live trip range");
-    const part = await store.get(`${base}.bin`, {
-      range: { offset, length },
-      ifMatch: index.etag,
-    });
-    if (!part || part.etag !== index.etag) {
-      await part?.body?.cancel();
-      throw new CleanObjectChanged("Live trip publication changed");
-    }
-    if (!fromCache && raw !== null) rememberIndex(edgeCache, origin, city, index, raw, waitUntil);
+    const part = await readRange(store, city, index, offset, length);
+    if (!fromCache && raw !== null) rememberIndex(edgeCache, origin, city, source, index, raw, waitUntil);
     const payload = await part.json();
     const tripUpdates: LiveTripUpdate[] = scope.kind === "stop"
       ? (payload as StopReportTuple[]).map((report) => tripAtStop(scope.id, report))
@@ -246,8 +303,8 @@ export async function readLiveTrips(
     return await resolve(false);
   } catch (error) {
     if (error instanceof CleanObjectChanged && usedCache) {
-      parsedIndexCache.delete(indexMemoKey(origin, city));
-      if (edgeCache && origin) await cacheDelete(edgeCache, liveIndexCacheKey(origin, city));
+      parsedIndexCache.delete(indexMemoKey(origin, city, source));
+      if (edgeCache && origin) await cacheDelete(edgeCache, liveIndexCacheKey(origin, city, source));
       return resolve(true);
     }
     throw error;

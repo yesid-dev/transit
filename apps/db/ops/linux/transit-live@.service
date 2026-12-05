@@ -5,15 +5,23 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-DynamicUser=yes
+# A fixed account owns the public directory that transit-live-origin.service reads.
+User=transit-live
+Group=transit-live
+UMask=0022
 EnvironmentFile=/etc/transit-live/r2-read.env
 EnvironmentFile=/etc/transit-live/r2-write.env
+# R2 keeps the publication cadence until the proxy reads the tunnel origin; then set
+# TRANSIT_LIVE_R2_FALLBACK_SECONDS=300 in /etc/transit-live/live-publisher.env.
+Environment=TRANSIT_LIVE_R2_FALLBACK_SECONDS=0
+EnvironmentFile=-/etc/transit-live/live-publisher.env
 WorkingDirectory=/opt/transit-live/current/apps/db
-ExecStart=/opt/transit-live/current/apps/db/.venv/bin/python -m transit_ops.live.playback %i --provider-dir /opt/transit-live/current/apps/db/config/providers --source s3://transit-raw --dest s3://transit-clean --capture-state /run/transit-capture-%i/heartbeat.json
+ExecStart=/opt/transit-live/current/apps/db/.venv/bin/python -m transit_ops.live.playback %i --provider-dir /opt/transit-live/current/apps/db/config/providers --source s3://transit-raw --dest s3://transit-clean --local-dest /var/lib/transit-live/public --r2-fallback-seconds ${TRANSIT_LIVE_R2_FALLBACK_SECONDS} --capture-state /run/transit-capture-%i/heartbeat.json
 Restart=on-failure
 RestartSec=10s
 MemoryMax=512M
 CPUWeight=25
+ReadWritePaths=/var/lib/transit-live/public
 PrivateTmp=yes
 NoNewPrivileges=yes
 ProtectSystem=strict

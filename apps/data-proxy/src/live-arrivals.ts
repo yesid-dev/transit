@@ -1,6 +1,5 @@
-import type { CleanStorage } from "./clean-download-store.ts";
-import { readLiveTrips, type LiveTripFeed } from "./live-trips.ts";
-import type { EdgeCache, WaitUntil } from "./types.ts";
+import type { LiveStore } from "./live-source.ts";
+import { readLiveTrips, type LiveTripFeed, type LiveTripReadOptions } from "./live-trips.ts";
 
 const DEFAULT_LIMIT = 12;
 const PAST_GRACE_SECONDS = 60;
@@ -66,20 +65,13 @@ function normalizeStatus(tripRel: unknown, stopRel: unknown): ArrivalStatus {
 }
 
 export async function readLiveArrivals(
-  store: CleanStorage,
+  store: LiveStore,
   city: string,
   { stops, lines = null, limit = DEFAULT_LIMIT }: { stops: string[]; lines?: string[] | null; limit?: number },
-  { edgeCache = null, origin = null, waitUntil = null, nowMs = Date.now() }: {
-    edgeCache?: EdgeCache | null;
-    origin?: string | null;
-    waitUntil?: WaitUntil | null;
-    nowMs?: number;
-  } = {},
+  { nowMs = Date.now(), ...reading }: LiveTripReadOptions & { nowMs?: number } = {},
 ): Promise<LiveArrivalsBoard | null> {
   const results = await Promise.all(
-    stops.map((stopId) =>
-      readLiveTrips(store, city, { kind: "stop", id: stopId }, { edgeCache, origin, waitUntil }),
-    ),
+    stops.map((stopId) => readLiveTrips(store, city, { kind: "stop", id: stopId }, reading)),
   );
   if (results.every((entry) => entry === null)) return null;
 

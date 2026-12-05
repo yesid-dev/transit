@@ -85,6 +85,15 @@ test("serves the local publisher's live objects with R2's range and ETag rules",
   assert.equal(localLiveResponse(dir, "gamma", "live/v2/gamma.json", "GET", new Headers()).status,
     404);
   assert.equal(localLiveResponse(dir, "gamma", "live/v2/alpha.json", "GET", new Headers()), null);
+  mkdirSync(join(dir, "live", "v2", "bundles", "gamma"), { recursive: true });
+  writeFileSync(join(dir, "live", "v2", "bundles", "gamma", "trips.0123456789ab.bin"), bundle);
+  const immutable = localLiveResponse(dir, "gamma", "live/v2/bundles/gamma/trips.0123456789ab.bin",
+    "GET", new Headers({ range: "bytes=0-4" }));
+  assert.equal(await immutable.text(), "[1,2]");
+  assert.equal(localLiveResponse(dir, "gamma", "live/v2/bundles/gamma/../gamma.json", "GET",
+    new Headers()), null);
+  assert.equal(localLiveResponse(dir, "gamma", "live/v2/bundles/alpha/trips.0123456789ab.bin",
+    "GET", new Headers()), null);
   assert.equal(localLiveResponse(dir, "gamma", "alpha/2026-06-01/v12/manifest.json", "GET",
     new Headers()), null);
 });

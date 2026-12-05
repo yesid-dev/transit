@@ -2437,3 +2437,206 @@ test("leader disconnect during coalesced miss leaves the engine fetch running fo
   assert.deepEqual(await r2.json(), ANSWER);
   assert.equal(f.requests.length, 1);
 });
+
+const LIVE_ORIGIN = "https://live-origin.test";
+const BUNDLE = "trips.0123456789ab.bin";
+
+function stubLiveSources(t, env, { tunnel, r2 = () => new Response(null, { status: 404 }) }) {
+  Object.assign(env, {
+    LIVE_ORIGIN,
+    TRANSIT1_R2_ENDPOINT: "fixture.r2.cloudflarestorage.com",
+    TRANSIT1_R2_READ_ACCESS_KEY_ID: "fixture-key",
+    TRANSIT1_R2_READ_SECRET_ACCESS_KEY: "fixture-secret",
+  });
+  const calls = { tunnel: [], r2: [] };
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    if (url.origin === LIVE_ORIGIN) {
+      calls.tunnel.push(request);
+      return tunnel(request);
+    }
+    assert.equal(url.host, "fixture.r2.cloudflarestorage.com");
+    calls.r2.push(request);
+    return r2(request);
+  });
+  return calls;
+}
+
+function snapshotBody(publishedAt, city = "demo") {
+  return JSON.stringify({ city, version: 2, vehicle_positions: [], published_at: publishedAt, published_at_utc: publishedAt });
+}
+
+function jsonObject(body) {
+  return new Response(body, { headers: { "content-length": String(Buffer.byteLength(body)) } });
+}
+
+function rangeOf(bytes, request, headers = {}) {
+  const [, start, last] = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get("range"));
+  const body = bytes.subarray(Number(start), Number(last) + 1);
+  return new Response(body, { status: 206, headers: {
+    "content-length": String(body.length),
+    "content-range": `bytes ${start}-${last}/${bytes.length}`,
+    ...headers,
+  } });
+}
+
+const isoAgo = (seconds) => new Date(Date.now() - seconds * 1000).toISOString();
+
+test("a fresh tunnel snapshot is served without reading R2, behind the same 5 s edge cache", async (t) => {
+  const f = fixture(t);
+  f.env.TRANSIT1_LIVE_ORIGIN_TOKEN = "origin-token";
+  const body = snapshotBody(isoAgo(10));
+  const calls = stubLiveSources(t, f.env, { tunnel: () => jsonObject(body) });
+  const first = await f.fetch("/v2/demo/live");
+  assert.equal(first.status, 200);
+  assert.equal(await first.text(), body);
+  assert.match(first.headers.get("server-timing"), /^src;desc=tunnel, cache;desc=miss/);
+  const [request] = calls.tunnel;
+  assert.equal(new URL(request.url).pathname, "/live/v2/demo.json");
+  assert.equal(request.headers.get("authorization"), "Bearer origin-token");
+  assert.equal(request.redirect, "manual");
+  assert.equal(calls.r2.length, 0);
+  const second = await f.fetch("/v2/demo/live");
+  assert.equal(await second.text(), body);
+  assert.match(second.headers.get("server-timing"), /^src;desc=edge/);
+  assert.equal(calls.tunnel.length, 1);
+  assert.equal([...f.answers.values()][0].ttl, 5);
+});
+
+test("the tunnel falls back to the engine token and refuses unsafe origins", async (t) => {
+  const f = fixture(t);
+  const calls = stubLiveSources(t, f.env, { tunnel: () => jsonObject(snapshotBody(isoAgo(1))) });
+  await f.fetch("/v2/demo/live");
+  assert.equal(calls.tunnel[0].headers.get("authorization"), "Bearer fixture-token");
+  for (const unsafe of ["http://live-origin.test", "https://user:pw@live-origin.test", "not a url"]) {
+    f.answers.clear();
+    f.env.LIVE_ORIGIN = unsafe;
+    // An unusable origin leaves R2 alone in charge, which has no copy here.
+    assert.equal((await f.fetch("/v2/demo/live")).status, 404);
+  }
+  assert.equal(calls.tunnel.length, 1);
+  assert.equal(calls.r2.length, 3);
+});
+
+test("a failing, missing or stale tunnel copy is checked against R2 and the newer copy wins", async (t) => {
+  const f = fixture(t);
+  const newer = snapshotBody(isoAgo(60));
+  let tunnel = () => new Response("boom", { status: 502 });
+  let r2Body = newer;
+  const calls = stubLiveSources(t, f.env, {
+    tunnel: (request) => tunnel(request),
+    r2: () => jsonObject(r2Body),
+  });
+  const read = async () => {
+    f.answers.clear();
+    const response = await f.fetch("/v2/demo/live");
+    return { status: response.status, body: await response.text(), source: response.headers.get("server-timing") };
+  };
+
+  let result = await read();
+  assert.equal(result.body, newer);
+  assert.match(result.source, /^src;desc=r2/);
+
+  tunnel = () => new Response(null, { status: 404 });
+  assert.match((await read()).source, /^src;desc=r2/);
+
+  // The 2.5 s timeout signal rejects the tunnel fetch.
+  tunnel = (request) => {
+    assert.ok(request.signal);
+    return Promise.reject(new DOMException("The operation timed out.", "TimeoutError"));
+  };
+  result = await read();
+  assert.match(result.source, /^src;desc=r2/);
+
+  const stale = snapshotBody(isoAgo(600));
+  tunnel = () => jsonObject(stale);
+  result = await read();
+  assert.equal(result.body, newer);
+  assert.match(result.source, /^src;desc=r2/);
+
+  r2Body = snapshotBody(isoAgo(900));
+  result = await read();
+  assert.equal(result.body, stale);
+  assert.match(result.source, /^src;desc=tunnel/);
+
+  r2Body = null;
+  calls.r2.length = 0;
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const request = new Request(input, init);
+    if (new URL(request.url).origin === LIVE_ORIGIN) return jsonObject(stale);
+    return new Response(null, { status: 500 });
+  });
+  result = await read();
+  assert.equal(result.status, 200);
+  assert.equal(result.body, stale);
+});
+
+test("live trips range an immutable tunnel bundle without an ETag check", async (t) => {
+  const f = fixture(t);
+  const trip = { trip_id: "t1", route_id: "10", stops: [] };
+  const bytes = Buffer.from(JSON.stringify(trip));
+  const index = JSON.stringify({
+    version: 2, city: "demo", etag: null, bundle: BUNDLE,
+    published_at_utc: isoAgo(5),
+    feed: { family: "trip_updates", captured_at: isoAgo(20) },
+    ranges: { "trip:t1": [0, bytes.length] },
+  });
+  const calls = stubLiveSources(t, f.env, {
+    tunnel: (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/live/v2/demo/trips.json") return jsonObject(index);
+      assert.equal(path, `/live/v2/bundles/demo/${BUNDLE}`);
+      assert.equal(request.headers.get("if-match"), null);
+      return rangeOf(bytes, request);
+    },
+  });
+  const response = await f.fetch("/v2/demo/live-trips?trip=t1");
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).trip_updates, [trip]);
+  assert.match(response.headers.get("server-timing"), /^src;desc=tunnel/);
+  assert.equal(calls.r2.length, 0);
+
+  const board = await f.fetch("/v2/demo/live-arrivals?stops=s1");
+  assert.equal(board.status, 200);
+  assert.deepEqual((await board.json()).arrivals, []);
+  assert.match(board.headers.get("server-timing"), /^src;desc=tunnel/);
+  assert.equal(calls.r2.length, 0);
+});
+
+test("R2 bundles resolve under live/v2/bundles and unsafe bundle names are refused", async (t) => {
+  const f = fixture(t);
+  delete f.env.LIVE_ORIGIN;
+  const trip = { trip_id: "t1", stops: [] };
+  const bytes = Buffer.from(JSON.stringify(trip));
+  let bundle = BUNDLE;
+  const requested = [];
+  stubLiveStorage(t, f.env, (request) => {
+    const path = new URL(request.url).pathname;
+    requested.push(path);
+    if (path === "/transit-clean/live/v2/demo/trips.json") {
+      return jsonObject(JSON.stringify({
+        version: 2, city: "demo", etag: '"legacy"', bundle,
+        feed: { family: "trip_updates", captured_at: isoAgo(20) },
+        ranges: { "trip:t1": [0, bytes.length] },
+      }));
+    }
+    assert.equal(request.headers.get("if-match"), null);
+    return rangeOf(bytes, request);
+  });
+  const response = await f.fetch("/v2/demo/live-trips?trip=t1");
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("server-timing"), /^src;desc=r2/);
+  assert.deepEqual(requested, [
+    "/transit-clean/live/v2/demo/trips.json",
+    `/transit-clean/live/v2/bundles/demo/${BUNDLE}`,
+  ]);
+  for (const unsafe of ["../demo.json", "trips.bin", "trips.0123456789AB.bin", "bundles/trips.0123456789ab.bin"]) {
+    bundle = unsafe;
+    requested.length = 0;
+    f.answers.clear();
+    const refused = await f.fetch("/v2/demo/live-trips?trip=t1");
+    assert.equal(refused.status, 503);
+    assert.deepEqual(requested, ["/transit-clean/live/v2/demo/trips.json"]);
+  }
+});

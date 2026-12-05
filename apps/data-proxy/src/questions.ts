@@ -13,10 +13,18 @@ import {
   type AnswerCache,
 } from "./answer-cache.ts";
 import { publicBasemapUrl } from "./basemap.ts";
-import { CleanObjectChanged, cleanStorage } from "./clean-download-store.ts";
+import { CleanObjectChanged } from "./clean-download-store.ts";
 import { exposedCorsHeaders, jsonMessage, noStoreHeaders, noStoreJson, preflightResponse, type HeaderRecord } from "./cors.ts";
 import { hasEngineBearer } from "./engine-auth.ts";
 import { readLiveArrivals } from "./live-arrivals.ts";
+import {
+  r2LiveSource,
+  readFreshest,
+  snapshotPublishedAt,
+  tunnelLiveSource,
+  type LiveSource,
+  type LiveSourceName,
+} from "./live-source.ts";
 import { readLiveTrips } from "./live-trips.ts";
 import { parseQuestion, type ParsedQuestion } from "./question-params.ts";
 import { loadPurgeState, pairReceiptScope, receiptScope, stretchReceiptScope } from "./record-cache.ts";
@@ -353,8 +361,10 @@ async function serveLive(
   authorize: Authorize,
 ): Promise<Response> {
   if (env.TRANSIT1_LIVE_ENABLED === "0") return message(503, "live publication unavailable");
-  const store = cleanStorage(env);
-  if (!store || !question.city) return message(503, "live publication unavailable");
+  const r2 = r2LiveSource(env);
+  const tunnel = tunnelLiveSource(env);
+  if ((!r2 && !tunnel) || !question.city) return message(503, "live publication unavailable");
+  const city = question.city;
   const cache = defaultEdgeCache();
   const waitUntil = ctx?.waitUntil ? (promise: Promise<unknown>) => ctx.waitUntil!(promise) : null;
   const key = new Request(`${origin}/__transit_question_cache/v2/live${question.key}`);
@@ -365,32 +375,64 @@ async function serveLive(
 
   try {
     let body: BodyInit | null;
+    let source: LiveSourceName;
+    const reading = (store: LiveSource, onPublished: (publishedAtMs: number | null) => void) => ({
+      edgeCache: cache,
+      origin,
+      waitUntil,
+      source: store.name,
+      onPublished,
+    });
     if (question.arrivals) {
-      const board = await readLiveArrivals(store, question.city, question.arrivals, {
-        edgeCache: cache,
-        origin,
-        waitUntil,
+      const { arrivals } = question;
+      const choice = await readFreshest(tunnel, r2, async (store) => {
+        let publishedAtMs: number | null = null;
+        const board = await readLiveArrivals(store, city, arrivals, reading(store, (at) => {
+          publishedAtMs = at;
+        }));
+        return board ? { value: board, publishedAtMs } : null;
       });
-      if (!board) return message(404, "no live trip publication");
-      body = JSON.stringify(board);
+      if (!choice.read) return message(404, "no live trip publication");
+      ({ source } = choice);
+      body = JSON.stringify(choice.read.value);
     } else if (question.scope) {
-      const trips = await readLiveTrips(store, question.city, question.scope, {
-        edgeCache: cache,
-        origin,
-        waitUntil,
+      const { scope } = question;
+      const choice = await readFreshest(tunnel, r2, async (store) => {
+        let publishedAtMs: number | null = null;
+        const trips = await readLiveTrips(store, city, scope, reading(store, (at) => {
+          publishedAtMs = at;
+        }));
+        return trips ? { value: trips, publishedAtMs } : null;
       });
-      if (!trips) return message(404, "no live trip publication");
-      body = JSON.stringify(trips);
-    } else {
-      const object = await store.get(`live/v2/${question.city}.json`);
+      if (!choice.read) return message(404, "no live trip publication");
+      ({ source } = choice);
+      body = JSON.stringify(choice.read.value);
+    } else if (!tunnel && r2) {
+      // Without an origin, stream the R2 object as before.
+      const object = await r2.get(`live/v2/${city}.json`);
       if (!object) return message(404, "no live publication");
       if (object.size > MAX_LIVE_BYTES) {
         await object.body?.cancel();
         return message(503, "live publication unavailable");
       }
       body = object.body;
+      source = "r2";
+    } else {
+      const choice = await readFreshest(tunnel, r2, async (store) => {
+        const object = await store.get(`live/v2/${city}.json`);
+        if (!object) return null;
+        if (object.size > MAX_LIVE_BYTES) {
+          await object.body?.cancel();
+          throw new Error("Oversized live publication");
+        }
+        const text = object.body ? await new Response(object.body).text() : JSON.stringify(await object.json());
+        return { value: text, publishedAtMs: snapshotPublishedAt(text) };
+      });
+      if (!choice.read) return message(404, "no live publication");
+      ({ source } = choice);
+      body = choice.read.value;
     }
-    const response = publicAnswer(body, "application/json", { source: "r2" });
+    const response = publicAnswer(body, "application/json", { source });
     if (cache) {
       scheduleCachePut(cache, key, response.clone().body, {
         ttl: LIVE_TTL,

@@ -315,5 +315,9 @@ A read-only DuckDB 2.0 / DuckLake 1.1 metadata file (`open-data/v1/transit.duckl
 _Avoid_: public SQL server, database dump
 
 **Live arrivals API** (FR _API d'arrivées en direct_):
-The public CORS-enabled multi-stop endpoint (`GET /v2/{city}/live-arrivals?stops=...`) merging upcoming arrivals across up to 10 stops from `live/v2/{city}/trips.bin` with 5-second Edge caching, designed for low-power e-ink displays, Home Assistant, and external add-ons.
+The public CORS-enabled multi-stop endpoint (`GET /v2/{city}/live-arrivals?stops=...`) merging upcoming arrivals across up to 10 stops from the city's ranged trip bundle with 5-second Edge caching, designed for low-power e-ink displays, Home Assistant, and external add-ons.
 _Avoid_: private feed, scrape endpoint
+
+**Live origin** (FR _origine en direct_):
+The publisher's local `live/v2` tree (`/var/lib/transit-live/public`), written every tick and served read-only by `transit-live-origin.service` through its own Cloudflare Tunnel ingress. The data proxy reads it first when `LIVE_ORIGIN` is set and falls back to the copy in R2, refreshed every five minutes, when the origin fails, has no copy or has not published for 90 seconds; the newer `published_at_utc` wins. Trip ranges come from immutable content-addressed bundles (`live/v2/bundles/{city}/trips.<sha12>.bin`) named by the index's `bundle` field, and the newest three generations stay on disk.
+_Avoid_: live database, engine origin

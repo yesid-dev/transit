@@ -90,7 +90,9 @@ export function engineBinding(origin, signalTimeoutMs = 60_000) {
 
 /** Serve a live object the local publisher wrote, with the range and ETag checks R2 gives. */
 export function localLiveResponse(liveDir, city, key, method, headers) {
-  const live = new RegExp(`^live/v2/${city}(?:\\.json|/trips\\.(?:json|bin))$`);
+  const live = new RegExp(
+    `^live/v2/(?:${city}(?:\\.json|/trips\\.(?:json|bin))|bundles/${city}/trips\\.[a-f0-9]{12}\\.bin)$`,
+  );
   if (!live.test(key)) return null;
   const path = join(liveDir, ...key.split("/"));
   let body;

@@ -85,6 +85,36 @@ function dailySigningKey(
 
 export class CleanObjectChanged extends Error {}
 
+/** Accept only a whole object (200) or exactly the requested byte range (206) with its size. */
+export async function cleanObjectFromResponse(
+  response: Response,
+  range: ByteRange | undefined,
+  label: string,
+): Promise<CleanObject> {
+  const last = range ? range.offset + range.length - 1 : null;
+  const contentLength = response.headers.get("content-length");
+  const length = contentLength === null ? NaN : Number(contentLength);
+  const parsedRange = range ? parseContentRange(response.headers.get("content-range")) : null;
+  const validRange = !range || (
+    parsedRange !== null &&
+    parsedRange.start === range.offset &&
+    parsedRange.end === last &&
+    length === range.length
+  );
+  const size = range ? parsedRange?.size : length;
+  if (response.status !== (range ? 206 : 200) || !validRange || !Number.isSafeInteger(size) || size === undefined || size <= 0) {
+    await response.body?.cancel();
+    throw new Error(`Invalid response from ${label}`);
+  }
+
+  return {
+    size,
+    etag: response.headers.get("etag"),
+    body: response.body,
+    json: <T = unknown>() => response.json() as Promise<T>,
+  };
+}
+
 // Sign a bodyless S3 request with a fixed service and region. R2 paths have no query.
 async function signedHeaders(
   url: URL,
@@ -150,7 +180,6 @@ export function cleanStorage(env: ProxyEnv): CleanStorage | null {
     range?: ByteRange,
     ifMatch?: string,
   ): Promise<CleanObject | null> {
-    const last = range ? range.offset + range.length - 1 : null;
     const headers = new Headers();
     if (range) headers.set("range", formatRangeHeader(range.offset, range.length));
     if (ifMatch) headers.set("if-match", ifMatch);
@@ -163,28 +192,7 @@ export function cleanStorage(env: ProxyEnv): CleanStorage | null {
       await response.body?.cancel();
       throw new CleanObjectChanged("Clean storage object changed");
     }
-
-    const contentLength = response.headers.get("content-length");
-    const length = contentLength === null ? NaN : Number(contentLength);
-    const parsedRange = range ? parseContentRange(response.headers.get("content-range")) : null;
-    const validRange = !range || (
-      parsedRange !== null &&
-      parsedRange.start === range.offset &&
-      parsedRange.end === last &&
-      length === range.length
-    );
-    const size = range ? parsedRange?.size : length;
-    if (response.status !== (range ? 206 : 200) || !validRange || !Number.isSafeInteger(size) || size === undefined || size <= 0) {
-      await response.body?.cancel();
-      throw new Error("Invalid response from clean R2 storage");
-    }
-
-    return {
-      size,
-      etag: response.headers.get("etag"),
-      body: response.body,
-      json: <T = unknown>() => response.json() as Promise<T>,
-    };
+    return cleanObjectFromResponse(response, range, "clean R2 storage");
   }
 
   return {
