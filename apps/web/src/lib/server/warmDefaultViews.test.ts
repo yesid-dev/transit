@@ -1,0 +1,357 @@
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+	capRoutesForCity,
+	parseWarmArgs,
+	runWarm,
+	warmQuestions,
+	type FetchQuestion,
+} from '../../../scripts/warm-default-views.ts';
+
+const tempDirs: string[] = [];
+
+async function makeTempDir(prefix: string) {
+	const dir = await mkdtemp(join(tmpdir(), prefix));
+	tempDirs.push(dir);
+	return dir;
+}
+
+afterEach(async () => {
+	while (tempDirs.length) {
+		const dir = tempDirs.pop()!;
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+async function writeCityManifest(
+	cleanRoot: string,
+	cityId: string,
+	day: string,
+	version: string,
+	body = '{"ok":true}\n',
+) {
+	const dir = join(cleanRoot, cityId, day, `v${version}`);
+	await mkdir(dir, { recursive: true });
+	await writeFile(join(dir, 'manifest.json'), body, 'utf8');
+}
+
+function makeFakeFetcher(
+	providers: Array<{
+		id: string;
+		timezone: string;
+		record_through: string | null;
+		inputs: Record<string, boolean>;
+	}>,
+	{
+		routesByCity = {},
+		onRequest,
+		stored = true,
+		hit = false,
+	}: {
+		routesByCity?: Record<string, Array<{ id: string }>>;
+		onRequest?: (url: string) => void;
+		stored?: boolean;
+		hit?: boolean;
+	} = {},
+): FetchQuestion {
+	return async (address) => {
+		const url = new URL(address);
+		onRequest?.(url.href);
+		if (url.pathname === '/v2/cities') {
+			return Response.json(
+				{
+					cleaning_version: 13,
+					answer_revision: 'rev-1',
+					providers,
+				},
+				{ headers: { 'x-transit-record-receipts': 'rcpt-1' } },
+			);
+		}
+		const scheduleMatch = url.pathname.match(/^\/v2\/([^/]+)\/schedule(?:-index)?$/);
+		if (scheduleMatch) {
+			const cityId = scheduleMatch[1]!;
+			return Response.json({
+				schedule: { routes: routesByCity[cityId] ?? [{ id: '1' }, { id: '2' }] },
+			});
+		}
+		const headers: Record<string, string> = {};
+		if (stored) headers['server-timing'] = 'store;desc=r2;dur=5';
+		if (hit) headers['x-transit-cache'] = 'hit';
+		return Response.json({ ok: true }, { headers });
+	};
+}
+
+describe('parseWarmArgs', () => {
+	it('reads env defaults and lets CLI flags override them', () => {
+		const fromEnv = parseWarmArgs([], {
+			ENGINE_WARM_MAX_MINUTES: '25',
+			ENGINE_WARM_PACING_MS: '150',
+			ENGINE_WARM_MAX_LINES_PER_CITY: '25',
+			ENGINE_WARM_EXTENDED: '1',
+			ENGINE_WARM_FORCE: '1',
+		});
+		expect(fromEnv).toEqual({
+			dryRun: false,
+			verifyCache: false,
+			extended: true,
+			force: true,
+			maxMinutes: 25,
+			pacingMs: 150,
+			maxLinesPerCity: 25,
+		});
+
+		const overridden = parseWarmArgs(
+			['--max-minutes', '10', '--pacing-ms=50', '--max-lines-per-city', '5', '--force'],
+			{ ENGINE_WARM_MAX_MINUTES: '25', ENGINE_WARM_PACING_MS: '150' },
+		);
+		expect(overridden).toMatchObject({
+			force: true,
+			maxMinutes: 10,
+			pacingMs: 50,
+			maxLinesPerCity: 5,
+		});
+	});
+
+	it('rejects invalid numeric flags and incompatible combinations', () => {
+		expect(() => parseWarmArgs(['--dry-run', '--verify-cache'], {})).toThrow();
+		expect(() => parseWarmArgs(['--max-minutes', '-1'], {})).toThrow();
+		expect(() => parseWarmArgs(['--pacing-ms', '1.5'], {})).toThrow();
+		expect(() => parseWarmArgs(['--max-lines-per-city', 'abc'], {})).toThrow();
+		expect(() => parseWarmArgs(['--unknown'], {})).toThrow();
+	});
+});
+
+describe('warm-default-views 12-city scalability', () => {
+	const fixedNow = () => new Date('2026-11-22T12:00:00Z');
+	const providers = [
+		{
+			id: 'alpha',
+			timezone: 'America/Toronto',
+			record_through: '2026-11-20',
+			inputs: { i3_alerts: false, service_alerts: false },
+		},
+		{
+			id: 'beta',
+			timezone: 'America/Toronto',
+			record_through: '2026-11-20',
+			inputs: { i3_alerts: false, service_alerts: false },
+		},
+	];
+
+	it('saves per-city generation state, skips unchanged cities, and re-warms on change or --force', async () => {
+		const cleanRoot = await makeTempDir('warm-clean-');
+		const stateDir = await makeTempDir('warm-state-');
+		await writeCityManifest(cleanRoot, 'alpha', '2026-11-20', '13', '{"v":1}\n');
+		await writeCityManifest(cleanRoot, 'beta', '2026-11-20', '13', '{"v":1}\n');
+
+		const requested: string[] = [];
+		const env = {
+			ENGINE_CLEAN_ROOT: cleanRoot,
+			ENGINE_CLEANING_VERSION: '13',
+			STATE_DIRECTORY: stateDir,
+		};
+
+		// First run warms both cities and saves per-city state files.
+		const first = await runWarm([], {
+			env,
+			nowDate: fixedNow,
+			wait: async () => {},
+			log: () => {},
+			fetcher: makeFakeFetcher(providers, { onRequest: (u) => requested.push(u) }),
+		});
+		expect(first.ok).toBe(true);
+		expect(first.skippedCities).toEqual([]);
+		expect(first.savedCities.toSorted()).toEqual(['alpha', 'beta']);
+		expect(await readFile(join(stateDir, 'city-alpha.generation'), 'utf8')).toMatch(/^[0-9a-f]{64}\n$/);
+		expect(await readFile(join(stateDir, 'city-beta.generation'), 'utf8')).toMatch(/^[0-9a-f]{64}\n$/);
+
+		// Second run with unchanged state skips both cities and sends zero warm requests.
+		requested.length = 0;
+		const second = await runWarm([], {
+			env,
+			nowDate: fixedNow,
+			wait: async () => {},
+			log: () => {},
+			fetcher: makeFakeFetcher(providers, { onRequest: (u) => requested.push(u) }),
+		});
+		expect(second.ok).toBe(true);
+		expect(second.skippedCities.toSorted()).toEqual(['alpha', 'beta']);
+		expect(second.sent).toBe(0);
+		expect(requested).toEqual(['https://data.yesid.dev/v2/cities']);
+
+		// Updating only beta's manifest re-warms beta while still skipping alpha.
+		await writeCityManifest(cleanRoot, 'beta', '2026-11-20', '13', '{"v":2}\n');
+		requested.length = 0;
+		const third = await runWarm([], {
+			env,
+			nowDate: fixedNow,
+			wait: async () => {},
+			log: () => {},
+			fetcher: makeFakeFetcher(providers, { onRequest: (u) => requested.push(u) }),
+		});
+		expect(third.ok).toBe(true);
+		expect(third.skippedCities).toEqual(['alpha']);
+		expect(third.savedCities).toEqual(['beta']);
+		expect(requested.some((u) => u.includes('/v2/alpha/'))).toBe(false);
+		expect(requested.some((u) => u.includes('/v2/beta/'))).toBe(true);
+
+		// --force ignores saved generation and re-warms both cities.
+		requested.length = 0;
+		const forced = await runWarm(['--force'], {
+			env,
+			nowDate: fixedNow,
+			wait: async () => {},
+			log: () => {},
+			fetcher: makeFakeFetcher(providers, { onRequest: (u) => requested.push(u) }),
+		});
+		expect(forced.ok).toBe(true);
+		expect(forced.skippedCities).toEqual([]);
+		expect(forced.savedCities.toSorted()).toEqual(['alpha', 'beta']);
+		expect(requested.some((u) => u.includes('/v2/alpha/'))).toBe(true);
+		expect(requested.some((u) => u.includes('/v2/beta/'))).toBe(true);
+	});
+
+	it('isolates per-city state saving when a brand-new unmeasured city is present', async () => {
+		const cleanRoot = await makeTempDir('warm-clean-');
+		const stateDir = await makeTempDir('warm-state-');
+		await writeCityManifest(cleanRoot, 'alpha', '2026-11-20', '13');
+
+		const withUnmeasured = [
+			providers[0]!,
+			{
+				id: 'newcity',
+				timezone: 'America/Toronto',
+				record_through: null,
+				inputs: { i3_alerts: false, service_alerts: false },
+			},
+		];
+		const result = await runWarm([], {
+			env: {
+				ENGINE_CLEAN_ROOT: cleanRoot,
+				ENGINE_CLEANING_VERSION: '13',
+				STATE_DIRECTORY: stateDir,
+			},
+			nowDate: fixedNow,
+			wait: async () => {},
+			log: () => {},
+			fetcher: makeFakeFetcher(withUnmeasured),
+		});
+		expect(result.missing).toEqual(['newcity']);
+		// Healthy alpha still persisted its generation file despite newcity being unmeasured.
+		expect(result.savedCities).toEqual(['alpha']);
+		expect(await readFile(join(stateDir, 'city-alpha.generation'), 'utf8')).toMatch(/^[0-9a-f]{64}\n$/);
+	});
+
+	it('stops cleanly at a batch boundary when --max-minutes budget is reached without failing', async () => {
+		const cleanRoot = await makeTempDir('warm-clean-');
+		const stateDir = await makeTempDir('warm-state-');
+		await writeCityManifest(cleanRoot, 'alpha', '2026-11-20', '13');
+		await writeCityManifest(cleanRoot, 'beta', '2026-11-20', '13');
+
+		let clockMs = 0;
+		const batchesLogged: Array<{ city: string | null; pass: string }> = [];
+		const result = await runWarm(['--max-minutes', '1'], {
+			env: {
+				ENGINE_CLEAN_ROOT: cleanRoot,
+				ENGINE_CLEANING_VERSION: '13',
+				STATE_DIRECTORY: stateDir,
+			},
+			nowDate: fixedNow,
+			nowMs: () => clockMs,
+			wait: async (ms) => {
+				clockMs += ms;
+			},
+			log: (line) => {
+				const parsed = JSON.parse(line);
+				if ('pass' in parsed) batchesLogged.push({ city: parsed.city, pass: parsed.pass });
+			},
+			fetcher: makeFakeFetcher(providers, {
+				onRequest: (url) => {
+					if (!url.endsWith('/v2/cities')) clockMs += 5_000;
+				},
+			}),
+		});
+
+		// Tier 1 alpha default runs first and pushes clock past the 60s budget before remaining batches.
+		expect(result.budgetReached).toBe(true);
+		expect(result.ok).toBe(true);
+		expect(batchesLogged[0]).toEqual({ city: 'alpha', pass: 'default' });
+		// Incomplete cities must not be persisted as warmed.
+		expect(result.savedCities).toEqual([]);
+	});
+
+	it('applies --pacing-ms between requests and between batches', async () => {
+		let clock = 0;
+		const waits: number[] = [];
+		const urls = [
+			'https://example.test/v2/demo/a',
+			'https://example.test/v2/demo/b',
+			'https://example.test/v2/demo/c',
+		];
+		await warmQuestions(urls, {
+			now: () => clock,
+			pacingMs: 150,
+			wait: async (ms) => {
+				waits.push(ms);
+				clock += ms;
+			},
+			fetcher: async () => Response.json({}),
+		});
+		expect(waits).toEqual([150, 150]);
+	});
+
+	it('prioritizes Tier 1 defaults before Tier 2 follow-ups before Tier 3 extended and caps --max-lines-per-city', async () => {
+		const cleanRoot = await makeTempDir('warm-clean-');
+		const stateDir = await makeTempDir('warm-state-');
+		await writeCityManifest(cleanRoot, 'alpha', '2026-11-20', '13');
+		await writeCityManifest(cleanRoot, 'beta', '2026-11-20', '13');
+
+		const batchOrder: Array<string> = [];
+		const seenLineIds = new Set<string>();
+
+		expect(
+			capRoutesForCity([{ id: '1' }, { id: '2' }, { id: '1' }, { id: '3' }], 2),
+		).toEqual([{ id: '1' }, { id: '2' }]);
+
+		const result = await runWarm(['--extended', '--max-lines-per-city', '2'], {
+			env: {
+				ENGINE_CLEAN_ROOT: cleanRoot,
+				ENGINE_CLEANING_VERSION: '13',
+				STATE_DIRECTORY: stateDir,
+			},
+			nowDate: fixedNow,
+			wait: async () => {},
+			log: (line) => {
+				const parsed = JSON.parse(line);
+				if ('pass' in parsed) batchOrder.push(`${parsed.city ?? 'shared'}:${parsed.pass}`);
+			},
+			fetcher: makeFakeFetcher(providers, {
+				routesByCity: {
+					alpha: [{ id: '10' }, { id: '20' }, { id: '30' }, { id: '40' }],
+					beta: [{ id: 'A' }, { id: 'B' }, { id: 'C' }],
+				},
+				onRequest: (href) => {
+					const line = new URL(href).searchParams.get('line');
+					if (line) seenLineIds.add(line);
+				},
+			}),
+		});
+
+		expect(result.ok).toBe(true);
+		expect(batchOrder).toEqual([
+			'alpha:default',
+			'beta:default',
+			'shared:default',
+			'alpha:follow-up',
+			'beta:follow-up',
+			'alpha:extended screens',
+			'beta:extended screens',
+			'alpha:extended lines',
+			'beta:extended lines',
+		]);
+		// Only the first 2 lines per city were warmed (30, 40, and C were excluded).
+		expect(seenLineIds).toEqual(new Set(['10', '20', 'A', 'B']));
+	});
+});

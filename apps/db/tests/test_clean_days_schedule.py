@@ -96,3 +96,45 @@ def test_each_vm_slot_has_a_backup_before_the_next_vm_slot() -> None:
     assert len(backup) == len(vm)
     for primary, fallback, next_primary in zip(vm, backup, [*vm[1:], vm[0] + 1440], strict=True):
         assert primary < fallback < next_primary
+
+
+def test_timers_have_staggering_jitter_outside_no_merge_window() -> None:
+    delay_pattern = re.compile(r"^RandomizedDelaySec=(\d+)min$", re.MULTILINE)
+    for timer in (CLEAN_TIMER, TIMER):
+        text = timer.read_text(encoding="utf-8")
+        match = delay_pattern.search(text)
+        assert match, f"{timer.name} must define RandomizedDelaySec=<N>min"
+        delay_minutes = int(match.group(1))
+        assert 1 <= delay_minutes <= 15
+        for slot in _timer_times(timer):
+            jittered = slot + delay_minutes
+            assert not WINDOW_START <= jittered <= WINDOW_END, (
+                f"{timer.name} slot {slot // 60:02d}:{slot % 60:02d} + {delay_minutes}m "
+                "reaches the 05:55 to 08:30 UTC window"
+            )
+
+
+def test_clean_and_stretch_services_protect_live_and_engine_workloads() -> None:
+    ops = REPO_ROOT / "apps" / "db" / "ops" / "linux"
+    clean_unit = (ops / "transit-clean-days.service").read_text(encoding="utf-8")
+    stretch_unit = (ops / "transit-stretch-days.service").read_text(encoding="utf-8")
+    for line in (
+        "MemoryAccounting=yes",
+        "MemoryHigh=8G",
+        "MemoryMax=10G",
+        "Nice=15",
+        "CPUWeight=10",
+        "CPUQuota=150%",
+        "IOWeight=10",
+    ):
+        assert line in clean_unit
+    for line in (
+        "MemoryAccounting=yes",
+        "MemoryHigh=3G",
+        "MemoryMax=4G",
+        "Nice=19",
+        "CPUWeight=5",
+        "CPUQuota=100%",
+        "IOWeight=5",
+    ):
+        assert line in stretch_unit

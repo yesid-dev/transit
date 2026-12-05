@@ -14,6 +14,11 @@ from transit_engine.cancellation import check_query
 from transit_engine.cities import public_declaration, service_query
 from transit_engine.clean_manifest import VEHICLE_POSITIONS, source_date
 from transit_engine.measures.model import Language, Text, render_csv
+from transit_engine.rollups import (
+    hydrate_day_gps_integrity,
+    inspect_local_cold_manifest,
+    load_validated_rollup,
+)
 from transit_engine.store import CITY, ProbeSession, Store
 
 GPS_INTEGRITY_METHOD_VERSION = "gps-integrity-v1"
@@ -139,6 +144,51 @@ def _haversine_sql(lat1: str, lon1: str, lat2: str, lon2: str) -> str:
     )
 
 
+def _bounds_cache_key(bounds: tuple[float, float, float, float] | None) -> str:
+    return (
+        f"{bounds[0]:.5f},{bounds[1]:.5f},{bounds[2]:.5f},{bounds[3]:.5f}"
+        if bounds is not None
+        else "none"
+    )
+
+
+def _gps_partial_key(
+    city: str,
+    day_iso: str,
+    version: str,
+    bounds: tuple[float, float, float, float] | None,
+    receipt_sha: str,
+) -> tuple[str, ...]:
+    return (
+        "day_gps_integrity_v1",
+        city,
+        day_iso,
+        version,
+        _bounds_cache_key(bounds),
+        receipt_sha,
+    )
+
+
+def _try_load_day_gps_rollup(
+    store: Store,
+    conn: duckdb.DuckDBPyConnection | None,
+    city: str,
+    version: str,
+    day: date,
+    bounds: tuple[float, float, float, float] | None,
+    receipt_sha: str | None,
+) -> DayGpsIntegrity | None:
+    rollup = load_validated_rollup(store, conn, city, version, day, receipt_sha)
+    if rollup is None:
+        return None
+    return hydrate_day_gps_integrity(
+        rollup,
+        day=day,
+        expected_method_version=GPS_INTEGRITY_METHOD_VERSION,
+        expected_bounds=bounds,
+    )
+
+
 def compute_day_gps_integrity(
     conn: duckdb.DuckDBPyConnection,
     store: Store,
@@ -152,14 +202,20 @@ def compute_day_gps_integrity(
 ) -> DayGpsIntegrity:
     """Scan one day's vehicle_positions.parquet for impossible GPS coordinates and jumps."""
     day_iso = day.isoformat()
-    bounds_key = (
-        f"{bounds[0]:.5f},{bounds[1]:.5f},{bounds[2]:.5f},{bounds[3]:.5f}"
-        if bounds is not None
-        else "none"
-    )
 
     def _compute() -> DayGpsIntegrity:
         check_query()
+        from_rollup = _try_load_day_gps_rollup(
+            store,
+            conn if store.s3_endpoint is not None else None,
+            city,
+            version,
+            day,
+            bounds,
+            receipt_sha,
+        )
+        if from_rollup is not None:
+            return from_rollup
         has_bounds = bounds is not None
         west, south, east, north = bounds if bounds is not None else (-180.0, -90.0, 180.0, 90.0)
         oob_expr = (
@@ -381,14 +437,7 @@ def compute_day_gps_integrity(
         )
 
     if store.partial_results is not None and receipt_sha is not None:
-        key = (
-            "day_gps_integrity_v1",
-            city,
-            day_iso,
-            version,
-            bounds_key,
-            receipt_sha,
-        )
+        key = _gps_partial_key(city, day_iso, version, bounds, receipt_sha)
         return store.partial_results.read_or_compute(key, _compute)
     return _compute()
 
@@ -452,14 +501,53 @@ def gps_integrity(store: Store, city: str, start: date, end: date) -> dict[str, 
             },
         }
 
-    probed: list[tuple[date, str, str | None, str | None, dict[str, Any] | None, str | None]] = []
+    probed: list[
+        tuple[
+            date,
+            str,
+            str | None,
+            str | None,
+            dict[str, Any] | None,
+            str | None,
+            DayGpsIntegrity | None,
+        ]
+    ] = []
     with store.probe_session() as probe_session:
         for offset in range((end - start).days + 1):
             day = start + timedelta(days=offset)
+            hydrated: DayGpsIntegrity | None = None
+            cold_local = inspect_local_cold_manifest(
+                store, city, day, version, (VEHICLE_POSITIONS,)
+            )
+            if cold_local is not None:
+                cold_manifest, cold_sha = cold_local
+                hydrated = _try_load_day_gps_rollup(
+                    store, None, city, version, day, bounds, cold_sha
+                )
+                if hydrated is not None:
+                    probed.append((day, "present", None, None, cold_manifest, cold_sha, hydrated))
+                    continue
+
             status, reason, path, manifest, receipt_sha = _probe_positions(
                 store, probe_session, city, version, day
             )
-            probed.append((day, status, reason, path, manifest, receipt_sha))
+            if status == "present" and receipt_sha is not None:
+                hydrated = _try_load_day_gps_rollup(
+                    store,
+                    probe_session.connection if store.s3_endpoint is not None else None,
+                    city,
+                    version,
+                    day,
+                    bounds,
+                    receipt_sha,
+                )
+                if hydrated is None and store.partial_results is not None:
+                    cached = store.partial_results.get(
+                        _gps_partial_key(city, day.isoformat(), version, bounds, receipt_sha)
+                    )
+                    if isinstance(cached, DayGpsIntegrity):
+                        hydrated = cached
+            probed.append((day, status, reason, path, manifest, receipt_sha, hydrated))
 
     days_out: list[dict[str, Any]] = []
     measured: list[DayGpsIntegrity] = []
@@ -468,15 +556,15 @@ def gps_integrity(store: Store, city: str, start: date, end: date) -> dict[str, 
     days_missing = 0
     latest_source_date = ""
 
-    has_present = any(item[3] is not None for item in probed)
-    query_ctx = service_query(store, city) if has_present else nullcontext(None)
+    live_paths = [item[3] for item in probed if item[3] is not None and item[6] is None]
+    query_ctx = service_query(store, city) if live_paths else nullcontext(None)
     with query_ctx as conn:
         if conn is not None:
-            store.prepare_paths(conn, (item[3] for item in probed if item[3] is not None))
-        for day, status, reason, path, manifest, receipt_sha in probed:
+            store.prepare_paths(conn, live_paths)
+        for day, status, reason, path, manifest, receipt_sha, hydrated in probed:
             day_iso = day.isoformat()
             wk_iso = _week_start(day).isoformat()
-            if path is None or manifest is None:
+            if manifest is None or (hydrated is None and path is None):
                 if status in ("missing", "incomplete"):
                     days_pending += 1
                     days_missing += 1
@@ -502,17 +590,20 @@ def gps_integrity(store: Store, city: str, start: date, end: date) -> dict[str, 
                 )
                 continue
 
-            assert conn is not None
-            day_result = compute_day_gps_integrity(
-                conn,
-                store,
-                city,
-                version,
-                day,
-                bounds,
-                positions_path=path,
-                receipt_sha=receipt_sha,
-            )
+            if hydrated is not None:
+                day_result = hydrated
+            else:
+                assert conn is not None and path is not None
+                day_result = compute_day_gps_integrity(
+                    conn,
+                    store,
+                    city,
+                    version,
+                    day,
+                    bounds,
+                    positions_path=path,
+                    receipt_sha=receipt_sha,
+                )
             measured.append(day_result)
             updated = source_date(manifest)
             if updated and updated > latest_source_date:

@@ -1860,6 +1860,13 @@ def test_range_builds_skips_and_continues(
     corridor_key = f"corridors/v1/{version_key('stm', DAY)}.json"
     corridors = json.loads((dest / corridor_key).read_bytes())
     assert corridors == {"date": str(DAY), "paths": []}
+    rollup_path = f"rollups/v1/{version_key('stm', DAY)}.json"
+    rollup = json.loads((dest / rollup_path).read_bytes())
+    assert rollup["provider"] == "stm"
+    assert rollup["service_date"] == str(DAY)
+    assert rollup["cleaning_version"] == CLEANING_VERSION
+    assert rollup["manifest_sha256"] == sha256((dest / marker).read_bytes()).hexdigest()
+    assert not (dest / f"rollups/v1/{version_key('stm', earlier)}.json").exists()
     if remote:
         assert fake.writes.count(f"out/{search_key}") == 1
         fake.writes.remove(f"out/{search_key}")
@@ -1867,6 +1874,8 @@ def test_range_builds_skips_and_continues(
         fake.writes.remove(f"out/{map_key}")
         assert fake.writes.count(f"out/{corridor_key}") == 1
         fake.writes.remove(f"out/{corridor_key}")
+        assert fake.writes.count(f"out/{rollup_path}") == 1
+        fake.writes.remove(f"out/{rollup_path}")
         earlier_key = f"out/{earlier_marker}"
         assert fake.writes.count(earlier_key) == 1
         fake.writes.remove(earlier_key)

@@ -30,6 +30,11 @@ from transit_engine.measures.model import (
     Text,
     render_csv,
 )
+from transit_engine.rollups import (
+    hydrate_day_coverage,
+    inspect_local_cold_manifest,
+    load_validated_rollup,
+)
 from transit_engine.store import CITY, ProbeSession, Store
 
 MISSING_DATA_METHOD_VERSION = "missing-data-v1"
@@ -187,6 +192,44 @@ def summarize_hours_covered(summaries: list[DayCoverageSummary]) -> dict[str, An
     return result
 
 
+def _coverage_partial_key(
+    city: str,
+    day_iso: str,
+    version: str,
+    receipt_sha: str,
+    *,
+    has_feed_polls: bool,
+    has_trip_days: bool,
+) -> tuple[str, ...]:
+    return (
+        "day_coverage_v1",
+        city,
+        day_iso,
+        version,
+        receipt_sha,
+        "1" if has_feed_polls else "0",
+        "1" if has_trip_days else "0",
+    )
+
+
+def _try_load_day_coverage_rollup(
+    store: Store,
+    conn: duckdb.DuckDBPyConnection | None,
+    city: str,
+    version: str,
+    day: date,
+    receipt_sha: str | None,
+) -> DayCoverageSummary | None:
+    rollup = load_validated_rollup(store, conn, city, version, day, receipt_sha)
+    if rollup is None:
+        return None
+    return hydrate_day_coverage(
+        rollup,
+        day=day,
+        expected_method_version=MISSING_DATA_METHOD_VERSION,
+    )
+
+
 def compute_day_coverage(
     conn: duckdb.DuckDBPyConnection,
     store: Store,
@@ -206,6 +249,17 @@ def compute_day_coverage(
 
     def _compute() -> DayCoverageSummary:
         check_query()
+        if feed_polls_path is not None and trip_days_path is not None:
+            from_rollup = _try_load_day_coverage_rollup(
+                store,
+                conn if store.s3_endpoint is not None else None,
+                city,
+                version,
+                day,
+                receipt_sha,
+            )
+            if from_rollup is not None:
+                return from_rollup
         anchor_ts = service_anchor_utc(day, declaration).timestamp()
         merged_coverage: list[tuple[float, float]] = []
         usable_polls = 0
@@ -445,14 +499,13 @@ def compute_day_coverage(
         )
 
     if store.partial_results is not None and receipt_sha is not None:
-        key = (
-            "day_coverage_v1",
+        key = _coverage_partial_key(
             city,
             day_iso,
             version,
             receipt_sha,
-            "1" if feed_polls_path is not None else "0",
-            "1" if trip_days_path is not None else "0",
+            has_feed_polls=feed_polls_path is not None,
+            has_trip_days=trip_days_path is not None,
         )
         return store.partial_results.read_or_compute(key, _compute)
     return _compute()
@@ -502,28 +555,62 @@ def missing_data(
             dict[str, str] | None,
             dict[str, Any] | None,
             str | None,
+            DayCoverageSummary | None,
         ]
     ] = []
     with store.probe_session() as probe_session:
         for offset in range((end - start).days + 1):
             day = start + timedelta(days=offset)
+            hydrated: DayCoverageSummary | None = None
+            cold_local = inspect_local_cold_manifest(store, city, day, version, _REQUIRED_TABLES)
+            if cold_local is not None:
+                cold_manifest, cold_sha = cold_local
+                hydrated = _try_load_day_coverage_rollup(store, None, city, version, day, cold_sha)
+                if hydrated is not None:
+                    probed.append((day, "present", None, None, cold_manifest, cold_sha, hydrated))
+                    continue
+
             status, reason, paths, manifest, receipt_sha = _probe_day_tables(
                 store, probe_session, city, version, day
             )
-            probed.append((day, status, reason, paths, manifest, receipt_sha))
+            if status == "present" and receipt_sha is not None:
+                hydrated = _try_load_day_coverage_rollup(
+                    store,
+                    probe_session.connection if store.s3_endpoint is not None else None,
+                    city,
+                    version,
+                    day,
+                    receipt_sha,
+                )
+                if hydrated is None and store.partial_results is not None:
+                    cached = store.partial_results.get(
+                        _coverage_partial_key(
+                            city,
+                            day.isoformat(),
+                            version,
+                            receipt_sha,
+                            has_feed_polls=True,
+                            has_trip_days=True,
+                        )
+                    )
+                    if isinstance(cached, DayCoverageSummary):
+                        hydrated = cached
+            probed.append((day, status, reason, paths, manifest, receipt_sha, hydrated))
 
-    has_present = any(item[3] is not None for item in probed)
-    query_ctx = service_query(store, city) if has_present else nullcontext(None)
+    live_paths = [
+        path
+        for item in probed
+        if item[3] is not None and item[6] is None
+        for path in item[3].values()
+    ]
+    query_ctx = service_query(store, city) if live_paths else nullcontext(None)
     with query_ctx as conn:
         if conn is not None:
-            store.prepare_paths(
-                conn,
-                (path for item in probed if item[3] is not None for path in item[3].values()),
-            )
-        for day, status, reason, paths, manifest, receipt_sha in probed:
+            store.prepare_paths(conn, live_paths)
+        for day, status, reason, paths, manifest, receipt_sha, hydrated in probed:
             day_iso = day.isoformat()
             wk_iso = week_start_date(day).isoformat()
-            if paths is None or manifest is None:
+            if manifest is None or (hydrated is None and paths is None):
                 if status in ("missing", "incomplete"):
                     days_pending += 1
                     days_missing += 1
@@ -547,20 +634,23 @@ def missing_data(
                 )
                 continue
 
-            assert conn is not None
-            summary = compute_day_coverage(
-                conn,
-                store,
-                city,
-                version,
-                day,
-                declaration,
-                stop_events_path=paths[STOP_EVENTS],
-                trip_days_path=paths[TRIP_DAYS],
-                feed_polls_path=paths[FEED_POLLS],
-                manifest=manifest,
-                receipt_sha=receipt_sha,
-            )
+            if hydrated is not None:
+                summary = hydrated
+            else:
+                assert conn is not None and paths is not None
+                summary = compute_day_coverage(
+                    conn,
+                    store,
+                    city,
+                    version,
+                    day,
+                    declaration,
+                    stop_events_path=paths[STOP_EVENTS],
+                    trip_days_path=paths[TRIP_DAYS],
+                    feed_polls_path=paths[FEED_POLLS],
+                    manifest=manifest,
+                    receipt_sha=receipt_sha,
+                )
             summaries.append(summary)
             updated = source_date(manifest)
             if updated and updated > latest_source_date:

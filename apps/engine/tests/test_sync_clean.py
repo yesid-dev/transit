@@ -24,6 +24,7 @@ MANIFEST = f"{DAY}/manifest.json"
 SEARCH = "search/v1/stm/2026-11-21/v3.json"
 MAP = "maps/v1/stm/2026-11-21/v3.json"
 CORRIDORS = "corridors/v1/stm/2026-11-21/v3.json"
+ROLLUP = "rollups/v1/stm/2026-11-21/v3.json"
 
 
 class CleanBucket(R2):
@@ -279,6 +280,7 @@ def test_r2_listing_and_inventory_scope_rclone_to_prefixes(tmp_path: Path) -> No
         ("lsjson", f"{REMOTE}/search/v1", *base_flags),
         ("lsjson", f"{REMOTE}/maps/v1", *base_flags),
         ("lsjson", f"{REMOTE}/corridors/v1", *base_flags),
+        ("lsjson", f"{REMOTE}/rollups/v1", *base_flags),
     ]
     assert all(call[1] != REMOTE for call in calls)
 
@@ -628,3 +630,26 @@ def test_sync_never_writes_cold_marker_for_unmeasured_status_only_day(tmp_path: 
     # Repeat sync also keeps the unmeasured day free of .cold-r2 and does not count it unverified.
     sync(remote, tmp_path, 3, reserve=0, hot_days_max=1)
     assert not (unmeasured_dir / COLD_MARKER).exists()
+
+
+def test_sync_mirrors_rollups_v1_and_keeps_them_local_for_cold_days(tmp_path: Path) -> None:
+    objects: dict[str, bytes] = {}
+    objects.update(_clean_day_objects("stm", "2026-11-01", payload_size=64))
+    objects.update(_clean_day_objects("stm", "2026-11-02", payload_size=64))
+    objects["rollups/v1/stm/2026-11-01/v3.json"] = b'{"schema_version":1,"day":"2026-11-01"}\n'
+    objects["rollups/v1/stm/2026-11-02/v3.json"] = b'{"schema_version":1,"day":"2026-11-02"}\n'
+    remote = MultiDayCleanBucket(objects)
+
+    sync(remote, tmp_path, 3, reserve=0, hot_days_max=1)
+    # 2026-11-01 is cold (.cold-r2, no Parquet), yet its rollup JSON is mirrored onto NVMe.
+    cold_dir = tmp_path / "stm/2026-11-01/v3"
+    assert (cold_dir / COLD_MARKER).is_file()
+    assert list(cold_dir.glob("*.parquet")) == []
+    assert (
+        (tmp_path / "rollups/v1/stm/2026-11-01/v3.json").read_bytes()
+        == objects["rollups/v1/stm/2026-11-01/v3.json"]
+    )
+    assert (
+        (tmp_path / "rollups/v1/stm/2026-11-02/v3.json").read_bytes()
+        == objects["rollups/v1/stm/2026-11-02/v3.json"]
+    )

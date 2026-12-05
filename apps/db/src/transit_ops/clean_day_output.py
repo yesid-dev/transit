@@ -2,7 +2,7 @@
 
 import json
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, date, datetime
 from hashlib import file_digest
 from pathlib import Path
@@ -220,10 +220,13 @@ def publish_clean_day(
     prefix: str,
     *,
     ignored_invalid_original: Sequence[dict[str, str]] = (),
+    on_staged: Callable[[Path], None] | None = None,
 ) -> None:
     directory = prefix + version_key(day.provider, day.date)
     with TemporaryDirectory(prefix="clean-day-") as temporary:
         staged, files = _stage(day, Path(temporary), ignored_invalid_original)
+        if on_staged is not None:
+            on_staged(staged)
         publish_version(
             storage,
             directory,

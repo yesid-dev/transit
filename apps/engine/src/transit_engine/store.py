@@ -526,7 +526,7 @@ class Store:
         if parsed is None:
             return DayInspection("missing", "invalid_manifest")
         manifest, identities = parsed
-        receipt_sha = sha256(manifest_bytes).hexdigest() if self.s3_endpoint is None else None
+        receipt_sha = sha256(manifest_bytes).hexdigest()
         if not identities:
             return DayInspection(
                 "not_measured",

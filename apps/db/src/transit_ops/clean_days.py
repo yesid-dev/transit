@@ -45,6 +45,7 @@ from transit_ops.ingestion.storage import BronzeStorage, storage_for_location
 from transit_ops.lake.objects import put_create_only
 from transit_ops.providers.schedule import service_day_start
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext
+from transit_ops.rollups import build_daily_rollup_from_dir, publish_daily_rollup
 from transit_ops.s3 import format_storage_error
 from transit_ops.stretch_day import (
     CleanDayNotMeasured,
@@ -236,7 +237,21 @@ def _build_day(
         declaration.provider.provider_id,
     )
     cleaned = clean_from_inputs(declaration, day, schedules, captures)
-    publish_clean_day(cleaned, clean, clean_prefix, ignored_invalid_original=ignored)
+    rollup_payload: dict[str, object] | None = None
+
+    def _capture_rollup(staged_dir: Path) -> None:
+        nonlocal rollup_payload
+        rollup_payload = build_daily_rollup_from_dir(declaration, day, staged_dir)
+
+    publish_clean_day(
+        cleaned,
+        clean,
+        clean_prefix,
+        ignored_invalid_original=ignored,
+        on_staged=_capture_rollup,
+    )
+    if rollup_payload is not None:
+        publish_daily_rollup(rollup_payload, clean, clean_prefix)
     return None, ignored
 
 

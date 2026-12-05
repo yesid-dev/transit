@@ -3,6 +3,8 @@ from pathlib import Path
 
 UNIT = Path(__file__).parents[1] / "ops" / "linux" / "transit-engine.service"
 SYNC_UNIT = Path(__file__).parents[1] / "ops" / "linux" / "transit-engine-sync.service"
+SYNC_TIMER = Path(__file__).parents[1] / "ops" / "linux" / "transit-engine-sync.timer"
+WARM_UNIT = Path(__file__).parents[1] / "ops" / "linux" / "transit-engine-warm.service"
 # The catalogue and alert lanes query with 256 MiB each; Python itself needs about as much.
 SMALL_LANE_MIB = 256
 PYTHON_MIB = 256
@@ -63,3 +65,38 @@ def test_units_configure_cold_r2_fallback_and_overridable_hot_mirror_caps() -> N
     )
     env_file_idx = sync_lines.index("EnvironmentFile=/etc/transit-engine/engine.env")
     assert defaults_idx < env_file_idx
+
+
+def test_sync_and_warm_units_set_12_city_defaults_staggering_and_guardrails() -> None:
+    sync_lines = SYNC_UNIT.read_text(encoding="utf-8").splitlines()
+    for line in (
+        "MemoryAccounting=yes",
+        "MemoryHigh=320M",
+        "MemoryMax=384M",
+        "CPUWeight=10",
+        "CPUQuota=50%",
+        "Nice=15",
+        "IOWeight=10",
+    ):
+        assert line in sync_lines
+
+    timer_text = SYNC_TIMER.read_text(encoding="utf-8")
+    assert "RandomizedDelaySec=5min" in timer_text
+
+    warm_lines = WARM_UNIT.read_text(encoding="utf-8").splitlines()
+    warm_defaults_idx = warm_lines.index(
+        "Environment=ENGINE_WARM_MAX_MINUTES=25 ENGINE_WARM_PACING_MS=150 "
+        "ENGINE_WARM_MAX_LINES_PER_CITY=25"
+    )
+    warm_env_file_idx = warm_lines.index("EnvironmentFile=/etc/transit-engine/engine.env")
+    assert warm_defaults_idx < warm_env_file_idx
+    for line in (
+        "MemoryAccounting=yes",
+        "MemoryHigh=192M",
+        "MemoryMax=256M",
+        "CPUWeight=10",
+        "CPUQuota=50%",
+        "IOWeight=10",
+        "Nice=15",
+    ):
+        assert line in warm_lines

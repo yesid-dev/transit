@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { access, readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
@@ -22,7 +22,146 @@ const REQUEST_TIMEOUT_MS = 30_000;
 // Allow the proxy's 45-second Record budget and time to store and return the answer.
 const RECORD_REQUEST_TIMEOUT_MS = 50_000;
 
-type FetchQuestion = (url: string | URL, options?: RequestInit) => Promise<Response>;
+export type FetchQuestion = (url: string | URL, options?: RequestInit) => Promise<Response>;
+
+export type WarmOptions = {
+	dryRun: boolean;
+	verifyCache: boolean;
+	extended: boolean;
+	force: boolean;
+	maxMinutes: number;
+	pacingMs: number;
+	maxLinesPerCity: number;
+};
+
+export type WarmDeps = {
+	env?: Record<string, string | undefined>;
+	fetcher?: FetchQuestion;
+	nowDate?: () => Date;
+	nowMs?: () => number;
+	wait?: (ms: number) => Promise<void>;
+	log?: (line: string) => void;
+};
+
+export type WarmRunSummary = {
+	ok: boolean;
+	dryRun: boolean;
+	urls: string[];
+	missing: string[];
+	skippedCities: string[];
+	savedCities: string[];
+	budgetReached: boolean;
+	sent: number;
+	answered: number;
+	busy: number;
+	deferred: number;
+	failed: number;
+	hits: number;
+	responseBytes: number;
+	stored: number;
+	storedBytes: number;
+	incompleteExtended: boolean;
+	probesPassed: boolean;
+	elapsedMs: number;
+};
+
+const USAGE =
+	'Usage: bun warm-default-views.ts [--dry-run | --verify-cache] [--extended] [--force] ' +
+	'[--max-minutes <N>] [--pacing-ms <N>] [--max-lines-per-city <N>]';
+
+function parseNonNegativeNumber(
+	raw: string,
+	label: string,
+	{ integer }: { integer: boolean },
+): number {
+	const trimmed = raw.trim();
+	if (!trimmed) throw new Error(`Invalid ${label}: value is empty`);
+	const value = Number(trimmed);
+	if (!Number.isFinite(value) || value < 0 || (integer && !Number.isInteger(value))) {
+		throw new Error(`Invalid ${label}: expected a non-negative ${integer ? 'integer' : 'number'}`);
+	}
+	return value;
+}
+
+export function parseWarmArgs(
+	args: string[],
+	env: Record<string, string | undefined> = process.env,
+): WarmOptions {
+	let dryRun = false;
+	let verifyCache = false;
+	let extended = env.ENGINE_WARM_EXTENDED === '1';
+	let force = env.ENGINE_WARM_FORCE === '1';
+	let maxMinutes = env.ENGINE_WARM_MAX_MINUTES
+		? parseNonNegativeNumber(env.ENGINE_WARM_MAX_MINUTES, 'ENGINE_WARM_MAX_MINUTES', {
+				integer: false,
+			})
+		: 0;
+	let pacingMs = env.ENGINE_WARM_PACING_MS
+		? parseNonNegativeNumber(env.ENGINE_WARM_PACING_MS, 'ENGINE_WARM_PACING_MS', {
+				integer: true,
+			})
+		: 0;
+	let maxLinesPerCity = env.ENGINE_WARM_MAX_LINES_PER_CITY
+		? parseNonNegativeNumber(
+				env.ENGINE_WARM_MAX_LINES_PER_CITY,
+				'ENGINE_WARM_MAX_LINES_PER_CITY',
+				{ integer: true },
+			)
+		: 0;
+
+	for (let index = 0; index < args.length; index++) {
+		const arg = args[index]!;
+		if (arg === '--dry-run') {
+			dryRun = true;
+		} else if (arg === '--verify-cache') {
+			verifyCache = true;
+		} else if (arg === '--extended') {
+			extended = true;
+		} else if (arg === '--force') {
+			force = true;
+		} else if (arg === '--max-minutes' || arg.startsWith('--max-minutes=')) {
+			const raw = arg.includes('=') ? arg.slice('--max-minutes='.length) : args[++index];
+			if (raw === undefined) throw new Error(USAGE);
+			maxMinutes = parseNonNegativeNumber(raw, '--max-minutes', { integer: false });
+		} else if (arg === '--pacing-ms' || arg.startsWith('--pacing-ms=')) {
+			const raw = arg.includes('=') ? arg.slice('--pacing-ms='.length) : args[++index];
+			if (raw === undefined) throw new Error(USAGE);
+			pacingMs = parseNonNegativeNumber(raw, '--pacing-ms', { integer: true });
+		} else if (arg === '--max-lines-per-city' || arg.startsWith('--max-lines-per-city=')) {
+			const raw = arg.includes('=') ? arg.slice('--max-lines-per-city='.length) : args[++index];
+			if (raw === undefined) throw new Error(USAGE);
+			maxLinesPerCity = parseNonNegativeNumber(raw, '--max-lines-per-city', { integer: true });
+		} else {
+			throw new Error(USAGE);
+		}
+	}
+
+	if (dryRun && verifyCache) {
+		throw new Error(USAGE);
+	}
+
+	return {
+		dryRun,
+		verifyCache,
+		extended,
+		force,
+		maxMinutes,
+		pacingMs,
+		maxLinesPerCity,
+	};
+}
+
+export function capRoutesForCity(routes: WarmLine[], maxLinesPerCity: number): WarmLine[] {
+	const seen = new Set<string>();
+	const unique: WarmLine[] = [];
+	for (const route of routes) {
+		if (seen.has(route.id)) continue;
+		seen.add(route.id);
+		unique.push(route);
+		if (maxLinesPerCity > 0 && unique.length >= maxLinesPerCity) break;
+	}
+	return unique;
+}
 
 export function authenticatedWarmFetch(
 	token: string,
@@ -40,8 +179,8 @@ export function authenticatedWarmFetch(
 	};
 }
 
-async function engineCredential() {
-	const path = process.env.ENGINE_ACCESS_TOKEN_FILE;
+async function engineCredential(env: Record<string, string | undefined>) {
+	const path = env.ENGINE_ACCESS_TOKEN_FILE;
 	if (!path) throw new Error('Set ENGINE_ACCESS_TOKEN_FILE for the authenticated warmer');
 	const token = (await readFile(path, 'utf8')).trim();
 	if (!token || /[\r\n]/.test(token)) throw new Error('Invalid engine access token file');
@@ -58,16 +197,19 @@ export async function warmQuestions(
 		fetcher = fetch,
 		now = () => performance.now(),
 		wait = delay,
+		pacingMs = 0,
 	}: {
 		fetcher?: FetchQuestion;
 		now?: () => number;
 		wait?: (ms: number) => Promise<void>;
+		pacingMs?: number;
 	} = {},
 ) {
 	const start = now();
 	const requests = [];
-	// The VM allows one request per engine lane. Keep one request in flight across both cities.
-	for (const url of urls) {
+	// The VM allows one request per engine lane. Keep one request in flight across all cities.
+	for (let index = 0; index < urls.length; index++) {
+		const url = urls[index]!;
 		let backoffMs = 0;
 		const sent = now();
 		let outcome: 'answered' | 'busy' | 'deferred' | 'failed' = 'failed';
@@ -119,8 +261,14 @@ export async function warmQuestions(
 			stored,
 			elapsedMs: Math.round(now() - sent),
 		});
-		// Carry engine backpressure across batch boundaries too.
-		if (backoffMs) await wait(backoffMs);
+		// Carry engine backpressure across batch boundaries too, and apply inter-request pacing.
+		const nextPauseMs =
+			backoffMs > 0
+				? Math.max(backoffMs, pacingMs)
+				: pacingMs > 0 && index + 1 < urls.length
+					? pacingMs
+					: 0;
+		if (nextPauseMs > 0) await wait(nextPauseMs);
 	}
 	return { requests, elapsedMs: Math.round(now() - start) };
 }
@@ -158,7 +306,11 @@ async function publicCatalog(fetcher: FetchQuestion) {
 	};
 }
 
-async function scheduledLines(city: WarmCity, fetcher: FetchQuestion): Promise<WarmLine[]> {
+async function scheduledLines(
+	city: WarmCity,
+	fetcher: FetchQuestion,
+	wait: (ms: number) => Promise<void>,
+): Promise<WarmLine[]> {
 	const url = questionUrl(scheduleQuestion(city.id));
 	for (let attempt = 0; attempt < 3; attempt++) {
 		const response = await fetcher(url, requestOptions());
@@ -179,36 +331,76 @@ async function scheduledLines(city: WarmCity, fetcher: FetchQuestion): Promise<W
 			throw new Error(`Current schedule for ${city.id} returned HTTP ${response.status}`);
 		}
 		// A stale read starts the proxy's background refresh. Give it time to publish.
-		await delay(Math.max(5, Number(response.headers.get('retry-after')) || 0) * 1000);
+		await wait(Math.max(5, Number(response.headers.get('retry-after')) || 0) * 1000);
 	}
 	throw new Error(`Current schedule for ${city.id} is still refreshing`);
 }
 
-async function main(args: string[]) {
-	const dryRun = args.includes('--dry-run');
-	const verifyCache = args.includes('--verify-cache');
-	const extended = args.includes('--extended') || process.env.ENGINE_WARM_EXTENDED === '1';
-	if (
-		args.some((arg) => !['--dry-run', '--verify-cache', '--extended'].includes(arg)) ||
-		(dryRun && verifyCache)
-	) {
-		throw new Error('Usage: bun warm-default-views.ts [--dry-run | --verify-cache] [--extended]');
-	}
-	const started = performance.now();
-	const now = new Date();
-	const fetcher = dryRun ? fetch : authenticatedWarmFetch(await engineCredential());
+async function readSavedGeneration(path: string): Promise<string | null> {
+	return readFile(path, 'utf8')
+		.then((text) => text.trim())
+		.catch((error: NodeJS.ErrnoException) => {
+			if (error.code !== 'ENOENT') throw error;
+			return null;
+		});
+}
+
+async function writeSavedGeneration(path: string, generation: string): Promise<void> {
+	const tmp = `${path}.${process.pid}.tmp`;
+	await writeFile(tmp, `${generation}\n`, 'utf8');
+	await rename(tmp, path);
+}
+
+function sha256Hex(value: string | Uint8Array): string {
+	return createHash('sha256').update(value).digest('hex');
+}
+
+type WarmBatch = {
+	city: string | null;
+	pass: 'default' | 'follow-up' | 'extended screens' | 'extended lines';
+	urls: string[];
+};
+
+type CityTracker = {
+	statePath: string | null;
+	generation: string;
+	expectedBatches: number;
+	completedBatches: number;
+	healthy: boolean;
+};
+
+export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<WarmRunSummary> {
+	const env = deps.env ?? process.env;
+	const nowDate = deps.nowDate ?? (() => new Date());
+	const nowMs = deps.nowMs ?? (() => performance.now());
+	const wait = deps.wait ?? delay;
+	const log = deps.log ?? ((line: string) => console.log(line));
+
+	const options = parseWarmArgs(args, env);
+	const started = nowMs();
+	const now = nowDate();
+	const fetcher =
+		deps.fetcher ??
+		(options.dryRun ? fetch : authenticatedWarmFetch(await engineCredential(env)));
 	const catalog = await publicCatalog(fetcher);
 	const cities = catalog.providers;
-	const root = process.env.ENGINE_CLEAN_ROOT;
-	const version = process.env.ENGINE_CLEANING_VERSION;
-	if (!dryRun && (!root || !version || !/^[1-9][0-9]*$/.test(version))) {
+	const root = env.ENGINE_CLEAN_ROOT;
+	const version = env.ENGINE_CLEANING_VERSION;
+	if (!options.dryRun && (!root || !version || !/^[1-9][0-9]*$/.test(version))) {
 		throw new Error('Set ENGINE_CLEAN_ROOT and ENGINE_CLEANING_VERSION for the local clean mirror');
 	}
+	const stateDir = env.STATE_DIRECTORY?.trim() || null;
+
 	const missing: string[] = [];
-	const defaults = [];
-	const followUps = [];
-	const extraScreens: { city: string; pass: string; urls: string[] }[] = [];
-	const extraLines: typeof extraScreens = [];
+	const skippedCities: string[] = [];
+	const savedCities: string[] = [];
+	const defaults: WarmBatch[] = [];
+	const followUps: WarmBatch[] = [];
+	const extraScreens: WarmBatch[] = [];
+	const extraLines: WarmBatch[] = [];
+	const allReadyDefaults: WarmBatch[] = [];
+	const trackers = new Map<string, CityTracker>();
+
 	for (const city of cities) {
 		const clock = frameClock(city, now);
 		const period = defaultPeriod(clock);
@@ -216,75 +408,157 @@ async function main(args: string[]) {
 			missing.push(city.id);
 			continue;
 		}
-		if (root && version && !dryRun) {
+		let manifestSha: string | null = null;
+		if (root && version && !options.dryRun) {
 			try {
-				await access(join(root, city.id, period.to, `v${version}`, 'manifest.json'));
+				const manifestBytes = await readFile(
+					join(root, city.id, period.to, `v${version}`, 'manifest.json'),
+				);
+				manifestSha = sha256Hex(manifestBytes);
 			} catch {
 				missing.push(city.id);
 				continue;
 			}
 		}
+
 		const defaultUrls = defaultCityQuestions(city, period);
-		defaults.push({ city: city.id, pass: 'default', urls: defaultUrls });
-		const uniqueUrls = new Set(defaultUrls);
+		const citySeen = new Set(defaultUrls);
 		for (const preset of ['28-days', 'this-month'] as const) {
 			const extraPeriod = presetPeriod(preset, clock);
 			if (extraPeriod?.to === period.to) {
-				for (const url of defaultCityQuestions(city, extraPeriod, extraPeriod)) uniqueUrls.add(url);
+				for (const url of defaultCityQuestions(city, extraPeriod, extraPeriod)) citySeen.add(url);
 			}
 		}
-		const extraUrls = [...uniqueUrls].slice(defaultUrls.length);
-		if (extraUrls.length) followUps.push({ city: city.id, pass: 'follow-up', urls: extraUrls });
-		if (extended) {
-			const { screens, lines } = extendedCityQuestions(
-				city,
-				clock,
-				await scheduledLines(city, fetcher),
-			);
-			extraScreens.push({ city: city.id, pass: 'extended screens', urls: screens });
-			extraLines.push({ city: city.id, pass: 'extended lines', urls: lines });
-		}
-	}
-	const batches = [
-		...defaults,
-		{ city: null, pass: 'default', urls: [sharedDefaultQuestion] },
-		...followUps,
-	];
-	const seen = new Set(batches.flatMap(({ urls }) => urls));
-	const extra = [...extraScreens, ...extraLines].map((batch) => ({
-		...batch,
-		urls: batch.urls.filter((url) => {
-			if (seen.has(url)) return false;
-			seen.add(url);
-			return true;
-		}),
-	}));
-	if (dryRun) {
-		console.log([...batches, ...extra].flatMap(({ urls }) => urls).join('\n'));
-		return;
-	}
-	const state =
-		extended && process.env.STATE_DIRECTORY
-			? join(process.env.STATE_DIRECTORY, 'extended-generation')
-			: null;
-	const generation = createHash('sha256')
-		.update(
-			JSON.stringify([
-				catalog.cleaning_version,
-				catalog.answer_revision,
-				catalog.receiptsRevision,
-				batches,
-				extra,
-			]),
-		)
-		.digest('hex');
-	const alreadyWarmed =
-		state &&
-		(await readFile(state, 'utf8').catch((error: NodeJS.ErrnoException) => {
-			if (error.code !== 'ENOENT') throw error;
-			return null;
-		})) === generation;
+		const followUpUrls = [...citySeen].slice(defaultUrls.length);
 
+		let screenUrls: string[] = [];
+		let lineUrls: string[] = [];
+		if (options.extended) {
+			const routes = capRoutesForCity(
+				await scheduledLines(city, fetcher, wait),
+				options.maxLinesPerCity,
+			);
+			const { screens, lines } = extendedCityQuestions(city, clock, routes);
+			screenUrls = screens.filter((url) => {
+				if (citySeen.has(url)) return false;
+				citySeen.add(url);
+				return true;
+			});
+			lineUrls = lines.filter((url) => {
+				if (citySeen.has(url)) return false;
+				citySeen.add(url);
+				return true;
+			});
+		}
+
+		allReadyDefaults.push({ city: city.id, pass: 'default', urls: defaultUrls });
+
+		const statePath = stateDir ? join(stateDir, `city-${city.id}.generation`) : null;
+		const generation = sha256Hex(
+			JSON.stringify([
+				catalog.cleaning_version ?? null,
+				catalog.answer_revision ?? null,
+				city.id,
+				city.record_through ?? null,
+				manifestSha,
+				period.from,
+				period.to,
+				options.extended,
+				options.maxLinesPerCity,
+				defaultUrls,
+				followUpUrls,
+				screenUrls,
+				lineUrls,
+			]),
+		);
+
+		if (!options.dryRun && statePath && !options.force && !options.verifyCache) {
+			const saved = await readSavedGeneration(statePath);
+			if (saved === generation) {
+				skippedCities.push(city.id);
+				continue;
+			}
+		}
+
+		let expectedBatches = 0;
+		if (defaultUrls.length) {
+			defaults.push({ city: city.id, pass: 'default', urls: defaultUrls });
+			expectedBatches++;
+		}
+		if (followUpUrls.length) {
+			followUps.push({ city: city.id, pass: 'follow-up', urls: followUpUrls });
+			expectedBatches++;
+		}
+		if (screenUrls.length) {
+			extraScreens.push({ city: city.id, pass: 'extended screens', urls: screenUrls });
+			expectedBatches++;
+		}
+		if (lineUrls.length) {
+			extraLines.push({ city: city.id, pass: 'extended lines', urls: lineUrls });
+			expectedBatches++;
+		}
+
+		trackers.set(city.id, {
+			statePath,
+			generation,
+			expectedBatches,
+			completedBatches: 0,
+			healthy: true,
+		});
+	}
+
+	const sharedStatePath = stateDir ? join(stateDir, 'shared.generation') : null;
+	const sharedGeneration = sha256Hex(
+		JSON.stringify([
+			catalog.cleaning_version ?? null,
+			catalog.answer_revision ?? null,
+			sharedDefaultQuestion,
+		]),
+	);
+	let includeShared = options.dryRun || options.force || options.verifyCache || defaults.length > 0;
+	if (!includeShared && sharedStatePath) {
+		includeShared = (await readSavedGeneration(sharedStatePath)) !== sharedGeneration;
+	}
+
+	// Tier 1: defaults across all cities (+ shared method view), Tier 2: follow-ups, Tier 3: extended.
+	const orderedBatches: WarmBatch[] = [
+		...defaults,
+		...(includeShared
+			? [{ city: null, pass: 'default' as const, urls: [sharedDefaultQuestion] }]
+			: []),
+		...followUps,
+		...extraScreens,
+		...extraLines,
+	];
+
+	const plannedUrls = orderedBatches.flatMap(({ urls }) => urls);
+	if (options.dryRun) {
+		if (plannedUrls.length) log(plannedUrls.join('\n'));
+		return {
+			ok: true,
+			dryRun: true,
+			urls: plannedUrls,
+			missing,
+			skippedCities,
+			savedCities,
+			budgetReached: false,
+			sent: 0,
+			answered: 0,
+			busy: 0,
+			deferred: 0,
+			failed: 0,
+			hits: 0,
+			responseBytes: 0,
+			stored: 0,
+			storedBytes: 0,
+			incompleteExtended: false,
+			probesPassed: true,
+			elapsedMs: Math.round(nowMs() - started),
+		};
+	}
+
+	const deadlineMs = options.maxMinutes > 0 ? started + options.maxMinutes * 60_000 : null;
+	let budgetReached = false;
 	let sent = 0;
 	let answered = 0;
 	let busy = 0;
@@ -295,11 +569,31 @@ async function main(args: string[]) {
 	let stored = 0;
 	let storedBytes = 0;
 	let incompleteExtended = false;
-	for (const { city, pass, urls } of alreadyWarmed ? batches : [...batches, ...extra]) {
+
+	for (const { city, pass, urls } of orderedBatches) {
 		if (!urls.length) continue;
+		if (deadlineMs !== null && nowMs() >= deadlineMs) {
+			budgetReached = true;
+			break;
+		}
+		if (options.pacingMs > 0 && sent > 0) {
+			await wait(options.pacingMs);
+			if (deadlineMs !== null && nowMs() >= deadlineMs) {
+				budgetReached = true;
+				break;
+			}
+		}
+
 		const extendedBatch = pass.startsWith('extended ');
-		const { requests, elapsedMs } = await warmQuestions(urls, { fetcher });
+		const { requests, elapsedMs } = await warmQuestions(urls, {
+			fetcher,
+			now: nowMs,
+			wait,
+			pacingMs: options.pacingMs,
+		});
 		const outcomes = { answered: 0, busy: 0, deferred: 0, failed: 0 };
+		const tracker = city !== null ? trackers.get(city) : undefined;
+		let sharedOk = true;
 		for (const [index, request] of requests.entries()) {
 			outcomes[request.outcome]++;
 			responseBytes += request.bytes;
@@ -308,46 +602,65 @@ async function main(args: string[]) {
 				stored++;
 				storedBytes += request.bytes;
 			}
-			if (extendedBatch && (request.outcome !== 'answered' || !(request.hit || request.stored)))
+			if (request.outcome === 'busy' || request.outcome === 'failed') {
+				if (tracker) tracker.healthy = false;
+				sharedOk = false;
+			}
+			if (extendedBatch && (request.outcome !== 'answered' || !(request.hit || request.stored))) {
 				incompleteExtended = true;
+				if (tracker) tracker.healthy = false;
+			}
 			if (request.outcome !== 'answered') {
-				console.log(JSON.stringify({ city, pass, url: urls[index], ...request }));
+				log(JSON.stringify({ city, pass, url: urls[index], ...request }));
 			}
 		}
-		console.log(JSON.stringify({ city, pass, sent: requests.length, ...outcomes, elapsedMs }));
+		log(JSON.stringify({ city, pass, sent: requests.length, ...outcomes, elapsedMs }));
 		sent += requests.length;
 		answered += outcomes.answered;
 		busy += outcomes.busy;
 		deferred += outcomes.deferred;
 		failed += outcomes.failed;
+
+		if (city !== null && tracker) {
+			tracker.completedBatches++;
+			if (
+				tracker.completedBatches === tracker.expectedBatches &&
+				tracker.healthy &&
+				tracker.statePath
+			) {
+				await writeSavedGeneration(tracker.statePath, tracker.generation);
+				savedCities.push(city);
+			}
+		} else if (city === null && sharedOk && sharedStatePath) {
+			await writeSavedGeneration(sharedStatePath, sharedGeneration);
+		}
 	}
-	if (
-		state &&
-		!alreadyWarmed &&
-		sent &&
-		!missing.length &&
-		!busy &&
-		!failed &&
-		!incompleteExtended
-	) {
-		await writeFile(`${state}.tmp`, generation);
-		await rename(`${state}.tmp`, state);
-	}
+
 	let probesPassed = true;
-	if (verifyCache) {
+	if (options.verifyCache) {
 		const probeUrls = [
-			...defaults.flatMap(({ urls }) => urls.slice(0, 1)),
-			...defaults.flatMap(({ urls }) => urls.slice(1, 3)),
+			...allReadyDefaults.flatMap(({ urls }) => urls.slice(0, 1)),
+			...allReadyDefaults.flatMap(({ urls }) => urls.slice(1, 3)),
 		].slice(0, 3);
-		const { requests } = await warmQuestions(probeUrls, { fetcher });
+		const { requests } = await warmQuestions(probeUrls, {
+			fetcher,
+			now: nowMs,
+			wait,
+			pacingMs: options.pacingMs,
+		});
 		const probes = requests.map((request, index) => ({ url: probeUrls[index], ...request }));
-		console.log(JSON.stringify({ probes }));
+		log(JSON.stringify({ probes }));
 		probesPassed =
 			probes.length === 3 && probes.every(({ outcome, hit }) => outcome === 'answered' && hit);
 	}
-	console.log(
+
+	const elapsedMs = Math.round(nowMs() - started);
+	log(
 		JSON.stringify({
 			missing,
+			skippedCities,
+			savedCities,
+			budgetReached,
 			sent,
 			answered,
 			busy,
@@ -358,10 +671,37 @@ async function main(args: string[]) {
 			stored,
 			storedBytes,
 			incompleteExtended,
-			elapsedMs: Math.round(performance.now() - started),
+			elapsedMs,
 		}),
 	);
-	if (missing.length || busy || failed || incompleteExtended || !probesPassed) {
+
+	const ok = !(missing.length || busy || failed || incompleteExtended || !probesPassed);
+	return {
+		ok,
+		dryRun: false,
+		urls: plannedUrls,
+		missing,
+		skippedCities,
+		savedCities,
+		budgetReached,
+		sent,
+		answered,
+		busy,
+		deferred,
+		failed,
+		hits,
+		responseBytes,
+		stored,
+		storedBytes,
+		incompleteExtended,
+		probesPassed,
+		elapsedMs,
+	};
+}
+
+async function main(args: string[]) {
+	const result = await runWarm(args);
+	if (!result.ok) {
 		process.exitCode = 1;
 	}
 }

@@ -33,7 +33,7 @@ MIB = 1024**2
 # the engine unit enables ENGINE_COLD_R2_ROOT. The systemd sync unit sets 180d / 12 GiB.
 DEFAULT_HOT_DAYS_MAX = 0
 DEFAULT_HOT_CITY_MAX_MIB = 0
-SCHEDULE_FILE_PREFIXES = ("search/v1", "maps/v1", "corridors/v1")
+SCHEDULE_FILE_PREFIXES = ("search/v1", "maps/v1", "corridors/v1", "rollups/v1")
 SCHEDULE_FILE_PATTERN = re.compile(
     rf"(?:{'|'.join(map(re.escape, SCHEDULE_FILE_PREFIXES))})/{CITY.pattern}/{DATE}/v[0-9]+\.json"
 )

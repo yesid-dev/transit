@@ -242,6 +242,57 @@ def publish_open_data_command(
     typer.echo(json.dumps(result, indent=2, sort_keys=True))
 
 
+@app.command("backfill-rollups")
+def backfill_rollups_command(
+    clean_root: Annotated[
+        str, typer.Option("--clean-root", help="Clean Parquet root directory or s3:// URL.")
+    ],
+    provider: Annotated[
+        str | None,
+        typer.Option(
+            "--provider",
+            help="Single provider id; omit to backfill all public and capturing providers.",
+        ),
+    ] = None,
+    local_mirror: Annotated[
+        Path | None,
+        typer.Option(
+            "--local-mirror",
+            help="Optional local clean Parquet mirror to compute rollups without downloading.",
+        ),
+    ] = None,
+    cleaning_version: Annotated[
+        str | None,
+        typer.Option("--cleaning-version", help="Clean schema version (defaults to current)."),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Report missing rollups without computing or publishing."),
+    ] = False,
+) -> None:
+    """Backfill missing rollups/v1 diagnostic summaries for measured clean days."""
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    from transit_ops.clean_day import CLEANING_VERSION
+    from transit_ops.rollups import backfill_rollups
+    from transit_ops.s3 import format_storage_error
+
+    try:
+        summary = backfill_rollups(
+            clean_root,
+            provider=provider,
+            local_mirror=local_mirror,
+            cleaning_version=cleaning_version or CLEANING_VERSION,
+            dry_run=dry_run,
+        )
+    except (ValueError, OSError, RuntimeError, BotoCoreError, ClientError) as error:
+        typer.echo(format_storage_error(error), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(json.dumps(summary.as_dict(), indent=2, sort_keys=True))
+    if summary.failed:
+        raise typer.Exit(1)
+
+
 @app.command("show-config")
 def show_config() -> None:
     """Print the current configuration with secrets redacted."""
