@@ -1,0 +1,83 @@
+# Guelph Transit, City of Guelph, ON.
+# Public keyless GTFS static and GTFS-Realtime feeds.
+
+declaration: 2
+id: guelph
+name: Guelph Transit
+labels:
+  en: {city: Guelph, operator: Guelph Transit}
+  fr: {city: Guelph, operator: Guelph Transit}
+timezone: America/Toronto
+default_locale: en
+feed_languages: [en]
+website: https://guelph.ca/living/getting-around/bus/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: Open Government Licence - City of Guelph v2.0
+  terms_url: https://explore.guelph.ca/pages/open-data-license
+  review: accepted
+download_licence:
+  checked_on: "2026-12-05"
+  name:
+    en: "Open Government Licence - City of Guelph v2.0"
+    fr: "Licence du gouvernement ouvert - Ville de Guelph v2.0"
+  attribution:
+    en: "Contains information licensed under the Open Government Licence - City of Guelph."
+    fr: "Contient de l'information visée par la Licence du gouvernement ouvert - Ville de Guelph."
+  url:
+    en: https://explore.guelph.ca/pages/open-data-license
+    fr: https://explore.guelph.ca/pages/open-data-license
+  limits:
+    en: "The data is provided as is, without warranty, under the Open Government Licence - City of Guelph v2.0."
+    fr: "Les données sont fournies telles quelles, sans garantie, selon la Licence du gouvernement ouvert - Ville de Guelph v2.0."
+  non_endorsement:
+    en: "Transit is independent of the City of Guelph and Guelph Transit. Neither sponsors nor endorses Transit."
+    fr: "Transit est indépendant de la Ville de Guelph et de Guelph Transit. Aucun de ces organismes ne commandite ni n'approuve Transit."
+  source: {en: "Guelph Transit", fr: "de Guelph Transit"}
+attribution:
+  en: Contains information licensed under the Open Government Licence - City of Guelph.
+  fr: Contient de l'information visée par la Licence du gouvernement ouvert - Ville de Guelph.
+reading_population: vehicle_evidence
+
+feeds:
+  - family: schedule
+    format: gtfs
+    # Official City of Guelph Hub link; file ID may rotate on schedule picks.
+    url: https://drive.google.com/uc?export=download&id=1SsCgQ0agO_EONavJoOuBPMlbcu2VcUs4
+    url_env: GUELPH_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:25 UTC (01:25 EST / 02:25 EDT).
+    phase_seconds: 23100
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://glphprdtmgtfs.glphtrpcloud.com/tmgtfsrealtimewebservice/tripupdate/tripupdates.pb
+    url_env: GUELPH_RT_TRIP_UPDATES_URL
+    every_seconds: 30
+    phase_seconds: 26
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://glphprdtmgtfs.glphtrpcloud.com/tmgtfsrealtimewebservice/vehicle/vehiclepositions.pb
+    url_env: GUELPH_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 30
+    phase_seconds: 27
+  - family: alerts
+    format: gtfs-rt
+    url: https://glphprdtmgtfs.glphtrpcloud.com/tmgtfsrealtimewebservice/alert/alerts.pb
+    url_env: GUELPH_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 250
+
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/guelph/static/basemap/guelph.pmtiles
+  basemap_bounds: [-81.05, 42.85, -79.45, 44.25]
+  posters_url: /map/basemap-guelph-posters.json
+overrides:
+  bounds: [-80.38, 43.43, -80.12, 43.64]
+  fit_bounds: [-80.3226, 43.4827, -80.1752, 43.5808]
+  max_bounds: [-80.55, 43.28, -79.95, 43.79]
+  geocode_context: Guelph, Ontario

@@ -96,7 +96,7 @@ export function terminusName(name: string): string {
 
 /**
  * A terminus written as a place a rider goes. A name that starts with a lowercase particle ("du
- * Square-Victoria / Saint-Antoine") is a cross street: French reads it as "l’arrêt du …", never
+ * Parc / Saint-Antoine") is a cross street: French reads it as "l’arrêt du …", never
  * "Vers du …"; English keeps the agency's name as it is.
  */
 function terminusPlace(name: string, locale: Locale, rule?: NameSeparators) {

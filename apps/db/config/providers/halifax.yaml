@@ -1,0 +1,84 @@
+# Halifax Transit (Halifax Regional Municipality, NS).
+# Multi-mode network: Bus (route_type 3) and Ferry (route_type 4).
+# Public keyless GTFS static and GTFS-Realtime feeds.
+
+declaration: 2
+id: halifax
+name: Halifax Transit
+labels:
+  en: {city: Halifax, operator: Halifax Transit}
+  fr: {city: Halifax, operator: Halifax Transit}
+timezone: America/Halifax
+default_locale: en
+feed_languages: [en]
+website: https://www.halifax.ca/transportation/halifax-transit
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: Open Government Licence - Halifax
+  terms_url: https://data-hrm.hub.arcgis.com/pages/open-data-licence
+  review: accepted
+download_licence:
+  checked_on: "2026-12-05"
+  name:
+    en: "Open Government Licence - Halifax"
+    fr: "Licence du gouvernement ouvert - Halifax"
+  attribution:
+    en: "Contains information licenced under the Open Government Licence - Halifax."
+    fr: "Contient de l'information visée par la Licence du gouvernement ouvert - Halifax."
+  url:
+    en: https://data-hrm.hub.arcgis.com/pages/open-data-licence
+    fr: https://data-hrm.hub.arcgis.com/pages/open-data-licence
+  limits:
+    en: "The data is provided as is, without warranty, under the Open Government Licence - Halifax."
+    fr: "Les données sont fournies telles quelles, sans garantie, selon la Licence du gouvernement ouvert - Halifax."
+  non_endorsement:
+    en: "Transit is independent of Halifax Regional Municipality and Halifax Transit. Neither sponsors nor endorses Transit."
+    fr: "Transit est indépendant de la Municipalité régionale d'Halifax et de Halifax Transit. Aucun de ces organismes ne commandite ni n'approuve Transit."
+  source: {en: "Halifax Transit", fr: "de Halifax Transit"}
+attribution:
+  en: Contains information licenced under the Open Government Licence - Halifax.
+  fr: Contient de l'information visée par la Licence du gouvernement ouvert - Halifax.
+reading_population: vehicle_evidence
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://gtfs.halifax.ca/static/google_transit.zip
+    url_env: HALIFAX_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 05:50 UTC (01:50 AST / 02:50 ADT).
+    phase_seconds: 21000
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://gtfs.halifax.ca/realtime/TripUpdate/TripUpdates.pb
+    url_env: HALIFAX_RT_TRIP_UPDATES_URL
+    every_seconds: 30
+    phase_seconds: 0
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://gtfs.halifax.ca/realtime/Vehicle/VehiclePositions.pb
+    url_env: HALIFAX_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 30
+    phase_seconds: 1
+  - family: alerts
+    format: gtfs-rt
+    url: https://gtfs.halifax.ca/realtime/Alert/Alerts.pb
+    url_env: HALIFAX_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 10
+
+# Bus (3) and Ferry (4) live coverage to be confirmed during Stage A verification.
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/halifax/static/basemap/halifax.pmtiles
+  basemap_bounds: [-64.60, 43.90, -62.55, 45.55]
+  posters_url: /map/basemap-halifax-posters.json
+overrides:
+  bounds: [-63.92, 44.51, -63.22, 44.94]
+  fit_bounds: [-63.8582, 44.5651, -63.2832, 44.8863]
+  max_bounds: [-64.10, 44.36, -63.04, 45.09]
+  geocode_context: Halifax, Nova Scotia

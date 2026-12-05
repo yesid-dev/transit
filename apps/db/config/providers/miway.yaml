@@ -1,0 +1,84 @@
+# MiWay, City of Mississauga, ON.
+# Public keyless GTFS static and GTFS-Realtime feeds.
+# Note: alerts endpoint path uses lowercase gtfs_rt while VP and TU use uppercase GTFS_RT.
+
+declaration: 2
+id: miway
+name: MiWay (City of Mississauga)
+labels:
+  en: {city: Mississauga, operator: MiWay}
+  fr: {city: Mississauga, operator: MiWay}
+timezone: America/Toronto
+default_locale: en
+feed_languages: [en]
+website: https://www.mississauga.ca/miway-transit/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: City of Mississauga Terms of Use
+  terms_url: https://www.mississauga.ca/open-data/
+  review: accepted
+download_licence:
+  checked_on: "2026-12-05"
+  name:
+    en: "City of Mississauga Terms of Use"
+    fr: "Conditions d'utilisation de la Ville de Mississauga"
+  attribution:
+    en: "Contains data provided by the City of Mississauga (MiWay) under the City of Mississauga Terms of Use."
+    fr: "Contient des données fournies par la Ville de Mississauga (MiWay) selon les conditions d'utilisation de la Ville de Mississauga."
+  url:
+    en: https://www.mississauga.ca/open-data/
+    fr: https://www.mississauga.ca/open-data/
+  limits:
+    en: "The data is provided as is, without warranty, under the City of Mississauga Open Data Terms of Use (the official Terms of Use PDF is linked from the City of Mississauga open data portal)."
+    fr: "Les données sont fournies telles quelles, sans garantie, selon les conditions d'utilisation des données ouvertes de la Ville de Mississauga (le document PDF officiel des conditions d'utilisation est accessible depuis le portail de données ouvertes de la Ville de Mississauga)."
+  non_endorsement:
+    en: "Transit is independent of the City of Mississauga and MiWay. Neither sponsors nor endorses Transit."
+    fr: "Transit est indépendant de la Ville de Mississauga et de MiWay. Aucun de ces organismes ne commandite ni n'approuve Transit."
+  source: {en: "MiWay (City of Mississauga)", fr: "de MiWay (Ville de Mississauga)"}
+attribution:
+  en: Contains MiWay data provided by the City of Mississauga under the City of Mississauga Terms of Use.
+  fr: Contient des données de MiWay fournies par la Ville de Mississauga selon les conditions d'utilisation de la Ville de Mississauga.
+reading_population: vehicle_evidence
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://www.miapp.ca/GTFS/google_transit.zip
+    url_env: MIWAY_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:15 UTC (01:15 EST / 02:15 EDT).
+    phase_seconds: 22500
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://www.miapp.ca/GTFS_RT/TripUpdate/TripUpdates.pb
+    url_env: MIWAY_RT_TRIP_UPDATES_URL
+    every_seconds: 30
+    phase_seconds: 21
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://www.miapp.ca/GTFS_RT/Vehicle/VehiclePositions.pb
+    url_env: MIWAY_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 30
+    phase_seconds: 22
+  - family: alerts
+    format: gtfs-rt
+    url: https://www.miapp.ca/gtfs_rt/Alerts/Alerts.pb
+    url_env: MIWAY_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 190
+
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/miway/static/basemap/mississauga.pmtiles
+  basemap_bounds: [-80.55, 42.85, -78.75, 44.50]
+  posters_url: /map/basemap-mississauga-posters.json
+overrides:
+  occupancy: true
+  bounds: [-79.85, 43.41, -79.45, 43.89]
+  fit_bounds: [-79.7978, 43.4693, -79.5129, 43.8381]
+  max_bounds: [-80.05, 43.25, -79.25, 44.05]
+  geocode_context: Mississauga, Ontario

@@ -1,0 +1,82 @@
+# Brampton Transit, City of Brampton, ON.
+# Public keyless GTFS static and GTFS-Realtime feeds.
+
+declaration: 2
+id: brampton
+name: Brampton Transit
+labels:
+  en: {city: Brampton, operator: Brampton Transit}
+  fr: {city: Brampton, operator: Brampton Transit}
+timezone: America/Toronto
+default_locale: en
+feed_languages: [en]
+website: https://www.brampton.ca/EN/residents/transit
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: CC BY 4.0
+  terms_url: https://brampton.maps.arcgis.com/home/item.html?id=a355aabd5a8c490186bdce559c9c75fb
+  review: accepted
+download_licence:
+  checked_on: "2026-12-05"
+  name:
+    en: "Creative Commons Attribution 4.0 (CC BY 4.0)"
+    fr: "Creative Commons Attribution 4.0 (CC BY 4.0)"
+  attribution:
+    en: "Source: City of Brampton (Brampton Transit), CC BY 4.0."
+    fr: "Source : Ville de Brampton (Brampton Transit), CC BY 4.0."
+  url:
+    en: https://creativecommons.org/licenses/by/4.0/
+    fr: https://creativecommons.org/licenses/by/4.0/deed.fr
+  limits:
+    en: "The data is provided as is, without warranty, under CC BY 4.0."
+    fr: "Les données sont fournies telles quelles, sans garantie, selon la licence CC BY 4.0."
+  non_endorsement:
+    en: "Transit is independent of the City of Brampton and Brampton Transit. Neither sponsors nor endorses Transit."
+    fr: "Transit est indépendant de la Ville de Brampton et de Brampton Transit. Aucun de ces organismes ne commandite ni n'approuve Transit."
+  source: {en: "Brampton Transit", fr: "de Brampton Transit"}
+attribution:
+  en: Contains Brampton Transit data made available under CC BY 4.0.
+  fr: Contient des données de Brampton Transit mises à disposition selon la licence CC BY 4.0.
+reading_population: vehicle_evidence
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://www.arcgis.com/sharing/rest/content/items/a355aabd5a8c490186bdce559c9c75fb/data
+    url_env: BRAMPTON_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:00 UTC (01:00 EST / 02:00 EDT).
+    phase_seconds: 21600
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://gtfs-rt-merge.prod.bt-cadavl.com/BramptonTransit/GTFS/merged_TripUpdate.pb
+    url_env: BRAMPTON_RT_TRIP_UPDATES_URL
+    every_seconds: 30
+    phase_seconds: 6
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://gtfs-rt-merge.prod.bt-cadavl.com/BramptonTransit/GTFS/merged_VehiclePosition.pb
+    url_env: BRAMPTON_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 30
+    phase_seconds: 7
+  - family: alerts
+    format: gtfs-rt
+    url: https://gtfs-rt-merge.prod.bt-cadavl.com/BramptonTransit/GTFS/merged_Alert.pb
+    url_env: BRAMPTON_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 70
+
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/brampton/static/basemap/brampton.pmtiles
+  basemap_bounds: [-80.60, 42.90, -78.80, 44.55]
+  posters_url: /map/basemap-brampton-posters.json
+overrides:
+  bounds: [-79.92, 43.49, -79.47, 43.95]
+  fit_bounds: [-79.8645, 43.5478, -79.5279, 43.8928]
+  max_bounds: [-80.10, 43.35, -79.30, 44.10]
+  geocode_context: Brampton, Ontario

@@ -1,0 +1,85 @@
+# Hamilton Street Railway (HSR), City of Hamilton, ON.
+# Public keyless GTFS static and GTFS-Realtime feeds.
+
+declaration: 2
+id: hsr
+name: Hamilton Street Railway (HSR)
+labels:
+  en: {city: Hamilton, operator: HSR}
+  fr: {city: Hamilton, operator: HSR}
+timezone: America/Toronto
+default_locale: en
+feed_languages: [en]
+website: https://www.hamilton.ca/home-neighbourhood/hsr
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: City of Hamilton Open Data Licence
+  terms_url: https://www.hamilton.ca/city-council/data-maps/open-data/open-data-licence-terms-and-conditions
+  review: accepted
+download_licence:
+  checked_on: "2026-12-05"
+  name:
+    en: "City of Hamilton Open Data Licence"
+    fr: "Licence de données ouvertes de la Ville de Hamilton"
+  attribution:
+    en: "Contains public sector Data made available under the City of Hamilton’s Open Data Licence."
+    fr: "Contient des données du secteur public mises à disposition selon la Licence de données ouvertes de la Ville de Hamilton."
+  url:
+    en: https://www.hamilton.ca/city-council/data-maps/open-data/open-data-licence-terms-and-conditions
+    fr: https://www.hamilton.ca/city-council/data-maps/open-data/open-data-licence-terms-and-conditions
+  limits:
+    en: "The data is provided as is, without warranty, under the City of Hamilton Open Data Licence."
+    fr: "Les données sont fournies telles quelles, sans garantie, selon la Licence de données ouvertes de la Ville de Hamilton."
+  non_endorsement:
+    en: "Transit is independent of the City of Hamilton and Hamilton Street Railway (HSR). Neither sponsors nor endorses Transit."
+    fr: "Transit est indépendant de la Ville de Hamilton et de Hamilton Street Railway (HSR). Aucun de ces organismes ne commandite ni n'approuve Transit."
+  source: {en: "Hamilton Street Railway (HSR)", fr: "de Hamilton Street Railway (HSR)"}
+attribution:
+  en: Contains public sector Data made available under the City of Hamilton’s Open Data Licence.
+  fr: Contient des données du secteur public mises à disposition selon la Licence de données ouvertes de la Ville de Hamilton.
+reading_population: vehicle_evidence
+# Audit measured ~68 s vehicle position age at fetch time.
+live_source_lag_seconds: 90
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://opendata.hamilton.ca/GTFS-Static/google_transit.zip
+    url_env: HSR_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 05:55 UTC (00:55 EST / 01:55 EDT).
+    phase_seconds: 21300
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://opendata.hamilton.ca/GTFS-RT/GTFS_TripUpdates.pb
+    url_env: HSR_RT_TRIP_UPDATES_URL
+    every_seconds: 30
+    phase_seconds: 3
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://opendata.hamilton.ca/GTFS-RT/GTFS_VehiclePositions.pb
+    url_env: HSR_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 30
+    phase_seconds: 4
+  - family: alerts
+    format: gtfs-rt
+    url: https://opendata.hamilton.ca/GTFS-RT/GTFS_ServiceAlerts.pb
+    url_env: HSR_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 40
+
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/hsr/static/basemap/hamilton.pmtiles
+  basemap_bounds: [-80.85, 42.50, -78.90, 44.00]
+  posters_url: /map/basemap-hamilton-posters.json
+overrides:
+  occupancy: true
+  bounds: [-80.18, 43.10, -79.58, 43.39]
+  fit_bounds: [-80.1281, 43.1563, -79.6393, 43.3371]
+  max_bounds: [-80.35, 42.95, -79.40, 43.54]
+  geocode_context: Hamilton, Ontario

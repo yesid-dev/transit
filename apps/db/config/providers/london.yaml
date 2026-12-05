@@ -1,0 +1,86 @@
+# London Transit Commission (LTC), London, ON.
+# Public keyless GTFS static (HTTPS) and GTFS-Realtime feeds (plain HTTP only on official host).
+
+declaration: 2
+id: london
+name: London Transit Commission
+labels:
+  en: {city: London, operator: LTC}
+  fr: {city: London, operator: LTC}
+timezone: America/Toronto
+default_locale: en
+feed_languages: [en]
+website: https://www.londontransit.ca/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: LTC Open Data Terms of Use
+  terms_url: https://www.londontransit.ca/open-data/ltcs-open-data-terms-of-use/
+  review: accepted
+download_licence:
+  checked_on: "2026-12-05"
+  name:
+    en: "LTC Open Data Terms of Use"
+    fr: "Conditions d'utilisation des données ouvertes de la LTC"
+  attribution:
+    en: "Contains data provided by the London Transit Commission (LTC) under the LTC Open Data Terms of Use."
+    fr: "Contient des données fournies par la London Transit Commission (LTC) selon les conditions d'utilisation des données ouvertes de la LTC."
+  url:
+    en: https://www.londontransit.ca/open-data/ltcs-open-data-terms-of-use/
+    fr: https://www.londontransit.ca/open-data/ltcs-open-data-terms-of-use/
+  limits:
+    en: "The data is provided as is, without warranty, under the LTC Open Data Terms of Use."
+    fr: "Les données sont fournies telles quelles, sans garantie, selon les conditions d'utilisation des données ouvertes de la LTC."
+  non_endorsement:
+    en: "Transit is independent of the London Transit Commission (LTC). The LTC does not sponsor or endorse Transit."
+    fr: "Transit est indépendant de la London Transit Commission (LTC). La LTC ne commandite ni n'approuve Transit."
+  source: {en: "London Transit Commission (LTC)", fr: "de la London Transit Commission (LTC)"}
+attribution:
+  en: Contains data provided by the London Transit Commission (LTC) under the LTC Open Data Terms of Use.
+  fr: Contient des données fournies par la London Transit Commission (LTC) selon les conditions d'utilisation des données ouvertes de la LTC.
+reading_population: vehicle_evidence
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://www.londontransit.ca/gtfsfeed/google_transit.zip
+    url_env: LONDON_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:20 UTC (01:20 EST / 02:20 EDT).
+    phase_seconds: 22800
+  - family: trip_updates
+    format: gtfs-rt
+    url: http://gtfs.ltconline.ca/TripUpdate/TripUpdates.pb
+    url_env: LONDON_RT_TRIP_UPDATES_URL
+    allow_http: true
+    every_seconds: 30
+    phase_seconds: 24
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: http://gtfs.ltconline.ca/Vehicle/VehiclePositions.pb
+    url_env: LONDON_RT_VEHICLE_POSITIONS_URL
+    allow_http: true
+    every_seconds: 30
+    phase_seconds: 25
+  - family: alerts
+    format: gtfs-rt
+    url: http://gtfs.ltconline.ca/Alert/Alerts.pb
+    url_env: LONDON_SERVICE_ALERTS_URL
+    allow_http: true
+    every_seconds: 300
+    phase_seconds: 220
+
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/london/static/basemap/london.pmtiles
+  basemap_bounds: [-82.10, 42.25, -80.40, 43.75]
+  posters_url: /map/basemap-london-posters.json
+overrides:
+  occupancy: true
+  bounds: [-81.42, 42.85, -81.07, 43.11]
+  fit_bounds: [-81.3631, 42.9052, -81.1321, 43.0512]
+  max_bounds: [-81.60, 42.70, -80.90, 43.26]
+  geocode_context: London, Ontario

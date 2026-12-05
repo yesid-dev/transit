@@ -1,0 +1,82 @@
+# Kingston Transit, City of Kingston, ON.
+# Public keyless GTFS static and GTFS-Realtime feeds.
+
+declaration: 2
+id: kingston
+name: Kingston Transit
+labels:
+  en: {city: Kingston, operator: Kingston Transit}
+  fr: {city: Kingston, operator: Kingston Transit}
+timezone: America/Toronto
+default_locale: en
+feed_languages: [en]
+website: https://www.cityofkingston.ca/residents/transit
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: City of Kingston Open Data Licence 1.0
+  terms_url: https://www.cityofkingston.ca/media/wtpgpkb0/gis_license_opendata.pdf
+  review: accepted
+download_licence:
+  checked_on: "2026-12-05"
+  name:
+    en: "City of Kingston Open Data Licence 1.0"
+    fr: "Licence de données ouvertes 1.0 de la Ville de Kingston"
+  attribution:
+    en: "Contains information licensed under the Open Data Licence - City of Kingston."
+    fr: "Contient de l'information visée par la Licence de données ouvertes - Ville de Kingston."
+  url:
+    en: https://www.cityofkingston.ca/media/wtpgpkb0/gis_license_opendata.pdf
+    fr: https://www.cityofkingston.ca/media/wtpgpkb0/gis_license_opendata.pdf
+  limits:
+    en: "The data is provided as is, without warranty, under the City of Kingston Open Data Licence 1.0."
+    fr: "Les données sont fournies telles quelles, sans garantie, selon la Licence de données ouvertes 1.0 de la Ville de Kingston."
+  non_endorsement:
+    en: "Transit is independent of the City of Kingston and Kingston Transit. Neither sponsors nor endorses Transit."
+    fr: "Transit est indépendant de la Ville de Kingston et de Kingston Transit. Aucun de ces organismes ne commandite ni n'approuve Transit."
+  source: {en: "Kingston Transit", fr: "de Kingston Transit"}
+attribution:
+  en: Contains information licensed under the Open Data Licence - City of Kingston.
+  fr: Contient de l'information visée par la Licence de données ouvertes - Ville de Kingston.
+reading_population: vehicle_evidence
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://api.cityofkingston.ca/gtfs/gtfs.zip
+    url_env: KINGSTON_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:10 UTC (01:10 EST / 02:10 EDT).
+    phase_seconds: 22200
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://api.cityofkingston.ca/gtfs-realtime/TripUpdates.pb
+    url_env: KINGSTON_RT_TRIP_UPDATES_URL
+    every_seconds: 30
+    phase_seconds: 12
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://api.cityofkingston.ca/gtfs-realtime/VehiclePositions.pb
+    url_env: KINGSTON_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 30
+    phase_seconds: 13
+  - family: alerts
+    format: gtfs-rt
+    url: https://api.cityofkingston.ca/gtfs-realtime/Alerts.pb
+    url_env: KINGSTON_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 100
+
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/kingston/static/basemap/kingston.pmtiles
+  basemap_bounds: [-77.40, 43.60, -75.70, 44.95]
+  posters_url: /map/basemap-kingston-posters.json
+overrides:
+  bounds: [-76.72, 44.16, -76.38, 44.33]
+  fit_bounds: [-76.6674, 44.2179, -76.4391, 44.2790]
+  max_bounds: [-76.90, 44.02, -76.20, 44.48]
+  geocode_context: Kingston, Ontario

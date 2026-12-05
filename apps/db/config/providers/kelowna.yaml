@@ -1,0 +1,82 @@
+# BC Transit (Kelowna Regional Transit System, BC).
+# Public keyless GTFS static and GTFS-Realtime feeds (operatorIds=47).
+
+declaration: 2
+id: kelowna
+name: BC Transit (Kelowna Regional)
+labels:
+  en: {city: Kelowna, operator: BC Transit}
+  fr: {city: Kelowna, operator: BC Transit}
+timezone: America/Vancouver
+default_locale: en
+feed_languages: [en]
+website: https://www.bctransit.com/kelowna/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: BC Transit Open Data Terms of Use
+  terms_url: https://www.bctransit.com/open-data/terms-of-use/
+  review: accepted
+download_licence:
+  checked_on: "2026-12-05"
+  name:
+    en: "BC Transit Open Data Terms of Use"
+    fr: "Conditions d'utilisation des données ouvertes de BC Transit"
+  attribution:
+    en: "Transit data provided by BC Transit (Kelowna Regional Transit System) under the BC Transit Open Data Terms of Use."
+    fr: "Données de transport en commun fournies par BC Transit (Kelowna Regional Transit System) selon les conditions d'utilisation des données ouvertes de BC Transit."
+  url:
+    en: https://www.bctransit.com/open-data/terms-of-use/
+    fr: https://www.bctransit.com/open-data/terms-of-use/
+  limits:
+    en: "The data is provided as is, without warranty, under the BC Transit Open Data Terms of Use. BC Transit must be credited as the source; BC Transit marks and logos are not used."
+    fr: "Les données sont fournies telles quelles, sans garantie, selon les conditions d'utilisation des données ouvertes de BC Transit. BC Transit doit être crédité comme source; les marques et logos de BC Transit ne sont pas utilisés."
+  non_endorsement:
+    en: "Transit is independent of BC Transit. BC Transit does not sponsor or endorse Transit."
+    fr: "Transit est indépendant de BC Transit. BC Transit ne commandite ni n'approuve Transit."
+  source: {en: "BC Transit", fr: "de BC Transit"}
+attribution:
+  en: Transit data provided by BC Transit.
+  fr: Données de transport en commun fournies par BC Transit.
+reading_population: vehicle_evidence
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://bct.tmix.se/Tmix.Cap.TdExport.WebApi/gtfs/?operatorIds=47
+    url_env: KELOWNA_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 09:05 UTC (01:05 PST / 02:05 PDT).
+    phase_seconds: 32700
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://bct.tmix.se/gtfs-realtime/tripupdates.pb?operatorIds=47
+    url_env: KELOWNA_RT_TRIP_UPDATES_URL
+    every_seconds: 30
+    phase_seconds: 18
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://bct.tmix.se/gtfs-realtime/vehicleupdates.pb?operatorIds=47
+    url_env: KELOWNA_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 30
+    phase_seconds: 19
+  - family: alerts
+    format: gtfs-rt
+    url: https://bct.tmix.se/gtfs-realtime/alerts.pb?operatorIds=47
+    url_env: KELOWNA_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 160
+
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/kelowna/static/basemap/kelowna.pmtiles
+  basemap_bounds: [-120.55, 49.10, -118.60, 50.70]
+  posters_url: /map/basemap-kelowna-posters.json
+overrides:
+  bounds: [-119.85, 49.70, -119.29, 50.13]
+  fit_bounds: [-119.7902, 49.7519, -119.3472, 50.0735]
+  max_bounds: [-120.05, 49.55, -119.10, 50.28]
+  geocode_context: Kelowna, British Columbia

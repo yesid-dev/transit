@@ -1,0 +1,80 @@
+# Durham Region Transit (DRT), Regional Municipality of Durham, ON.
+# Public keyless GTFS static and GTFS-Realtime VP + TU feeds.
+# No alerts feed is declared: the official alerts.pb endpoint has been frozen since 2023-08-29.
+
+declaration: 2
+id: drt
+name: Durham Region Transit
+labels:
+  en: {city: Durham Region, operator: DRT}
+  fr: {city: Région de Durham, operator: DRT}
+timezone: America/Toronto
+default_locale: en
+feed_languages: [en]
+website: https://www.durhamregiontransit.com/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: Region of Durham Open Data Licence v1.0
+  terms_url: https://www.durham.ca/regional-government/access-to-information/open-data/
+  review: accepted
+download_licence:
+  checked_on: "2026-12-05"
+  name:
+    en: "Region of Durham Open Data Licence v1.0"
+    fr: "Licence de données ouvertes de la Région de Durham v1.0"
+  attribution:
+    en: "Contains information licensed under the Region of Durham Open Data Licence v1.0."
+    fr: "Contient de l'information visée par la Licence de données ouvertes de la Région de Durham v1.0."
+  url:
+    en: https://www.durham.ca/regional-government/access-to-information/open-data/
+    fr: https://www.durham.ca/regional-government/access-to-information/open-data/
+  limits:
+    en: "The data is provided as is, without warranty, under the Region of Durham Open Data Licence v1.0."
+    fr: "Les données sont fournies telles quelles, sans garantie, selon la Licence de données ouvertes de la Région de Durham v1.0."
+  non_endorsement:
+    en: "Transit is independent of the Regional Municipality of Durham and Durham Region Transit (DRT). Neither sponsors nor endorses Transit."
+    fr: "Transit est indépendant de la Municipalité régionale de Durham et de Durham Region Transit (DRT). Aucun de ces organismes ne commandite ni n'approuve Transit."
+  source: {en: "Durham Region Transit (DRT)", fr: "de Durham Region Transit (DRT)"}
+attribution:
+  en: Contains information licensed under the Region of Durham Open Data Licence v1.0.
+  fr: Contient de l'information visée par la Licence de données ouvertes de la Région de Durham v1.0.
+reading_population: vehicle_evidence
+alert_links:
+  en: https://www.durhamregiontransit.com/en/news-and-service-updates/service-alerts.aspx
+  fr: https://www.durhamregiontransit.com/en/news-and-service-updates/service-alerts.aspx
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://maps.durham.ca/OpenDataGTFS/GTFS_Durham_TXT.zip
+    url_env: DRT_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:05 UTC (01:05 EST / 02:05 EDT).
+    phase_seconds: 21900
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://drtonline.durhamregiontransit.com/gtfsrealtime/TripUpdates
+    url_env: DRT_RT_TRIP_UPDATES_URL
+    every_seconds: 30
+    phase_seconds: 9
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://drtonline.durhamregiontransit.com/gtfsrealtime/VehiclePositions
+    url_env: DRT_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 30
+    phase_seconds: 10
+
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/drt/static/basemap/durham.pmtiles
+  basemap_bounds: [-80.00, 43.10, -77.85, 45.10]
+  posters_url: /map/basemap-durham-posters.json
+overrides:
+  bounds: [-79.32, 43.72, -78.52, 44.49]
+  fit_bounds: [-79.2588, 43.7742, -78.5805, 44.4357]
+  max_bounds: [-79.50, 43.57, -78.35, 44.64]
+  geocode_context: Durham Region, Ontario
