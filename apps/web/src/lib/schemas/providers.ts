@@ -53,6 +53,8 @@ export const PublicCitySchema = PublicProviderSchema.extend({
 	live_source_lag_seconds: z.int().nonnegative().optional(),
 	/** Declared capture spacing after which a missing reading counts as a gap. */
 	max_gap_seconds: z.int().positive().optional(),
+	/** Vehicle position fields the agency explicitly omits from its GTFS-RT feed. */
+	unpublished_vehicle_fields: z.array(z.string().min(1)).optional(),
 	/** Declared first day of the city's record. */
 	record_from: z.iso.date().nullable().optional(),
 	lines_without_live_data: z.array(

@@ -103,6 +103,29 @@ describe('CityPicker', () => {
 		await fireEvent.input(field, { target: { value: 'zzz' } });
 		expect(within(panel).queryAllByRole('link')).toHaveLength(0);
 		expect(panel.querySelector('.city-empty')).toHaveTextContent('No city matches “zzz”.');
+
+		// Once opened, status announces match and empty counts after the 500 ms pause.
+		const openEvent = new Event('toggle');
+		Object.defineProperty(openEvent, 'newState', { value: 'open' });
+		panel.dispatchEvent(openEvent);
+		await tick();
+		expect((field as HTMLInputElement).value).toBe('');
+
+		await fireEvent.input(field, { target: { value: 'riviere' } });
+		await vi.advanceTimersByTimeAsync(400);
+		expect(status).toHaveTextContent('');
+		await vi.advanceTimersByTimeAsync(150);
+		expect(status).toHaveTextContent('1 city');
+
+		await fireEvent.input(field, { target: { value: 'zzz' } });
+		await vi.advanceTimersByTimeAsync(550);
+		expect(status).toHaveTextContent('No city matches “zzz”.');
+
+		const closeEvent = new Event('toggle');
+		Object.defineProperty(closeEvent, 'newState', { value: 'closed' });
+		panel.dispatchEvent(closeEvent);
+		await tick();
+		expect((field as HTMLInputElement).value).toBe('');
 	});
 
 	it('moves between the field and the links with arrow keys and opens the first match on Enter', async () => {
@@ -128,14 +151,30 @@ describe('CityPicker', () => {
 		expect(click).toHaveBeenCalledOnce();
 	});
 
-	it('closes on Escape and returns focus to the trigger', async () => {
+	it('closes on Escape and on plain left-click of a city link, preserving ArrowUp in field', async () => {
 		const { trigger, panel, field } = setup();
 		const hide = vi.fn();
 		panel.hidePopover = hide;
 		field.focus();
+		const arrowUp = new KeyboardEvent('keydown', {
+			key: 'ArrowUp',
+			cancelable: true,
+			bubbles: true,
+		});
+		field.dispatchEvent(arrowUp);
+		expect(arrowUp.defaultPrevented).toBe(false);
+
+		const current = within(panel).getByRole('link', { name: /Lakeside/ });
+		current.addEventListener('click', (event) => event.preventDefault());
+		await fireEvent.click(current, { button: 0 });
+		expect(hide).toHaveBeenCalledTimes(1);
+
+		await fireEvent.click(current, { button: 0, ctrlKey: true });
+		expect(hide).toHaveBeenCalledTimes(1);
+
 		await fireEvent.keyDown(field, { key: 'Escape' });
 		await tick();
-		expect(hide).toHaveBeenCalledOnce();
+		expect(hide).toHaveBeenCalledTimes(2);
 		expect(trigger).toHaveFocus();
 	});
 });

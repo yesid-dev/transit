@@ -32,13 +32,13 @@
 	const published = $derived(items.filter(({ state }) => state === 'published').length);
 	const tally = $derived(
 		locale === 'fr'
-			? `${published} sur ${items.length} publiés`
+			? `${published} sur ${items.length} publié${published > 1 ? 's' : ''}`
 			: `${published} of ${items.length} published`,
 	);
 </script>
 
 <details class="mt-3 min-w-0" data-slot="agency-capabilities">
-	<summary class="inline-flex min-h-11 cursor-pointer items-center gap-2 font-semibold">
+	<summary class="min-h-11 cursor-pointer py-2 font-semibold">
 		<span>{title}</span>
 		<span class="font-normal text-muted-foreground">· {tally}</span>
 	</summary>

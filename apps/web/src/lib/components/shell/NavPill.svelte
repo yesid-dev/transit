@@ -172,7 +172,9 @@
 	);
 	// A long catalog gets the searchable list grouped by province; a short one keeps the select.
 	const cityGroups = $derived(
-		useKitNetworkPicker && providers.length >= CITY_SEARCH_FROM
+		!discoveryError &&
+			providers.length >= CITY_SEARCH_FROM &&
+			providers.some((provider) => provider.id === providerId)
 			? groupCityChoices(
 					providers.map((provider) => {
 						const { city, operator } = providerNames(provider);
@@ -387,9 +389,11 @@
 				</select>
 			</label>
 		{/if}
-		<span class="sr-only" role="status"
-			>{previewNames ? `${navCopy.networkConfirm} ${previewNames.full}.` : ''}</span
-		>
+		{#if !cityGroups}
+			<span class="sr-only" role="status"
+				>{previewNames ? `${navCopy.networkConfirm} ${previewNames.full}.` : ''}</span
+			>
+		{/if}
 	</span>
 {/snippet}
 

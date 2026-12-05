@@ -112,7 +112,16 @@ export interface AgencyCapability {
 export interface CapabilityProvider extends LiveGapProvider {
 	readonly live_source_lag_seconds?: number;
 	readonly max_gap_seconds?: number;
+	readonly unpublished_vehicle_fields?: readonly string[];
 }
+
+const VEHICLE_FIELD_LABELS: Record<string, Record<Locale, string>> = {
+	trip: { en: 'trip', fr: 'trajet' },
+	route: { en: 'line', fr: 'ligne' },
+	stop: { en: 'stop', fr: 'arrêt' },
+	current_status: { en: 'stop status', fr: 'état d’arrêt' },
+	position: { en: 'coordinates', fr: 'coordonnées' },
+};
 
 const CAPABILITY_LABELS: Record<CapabilityKey, Record<Locale, string>> = {
 	vehicle_positions: { en: 'Vehicle positions', fr: 'Positions des véhicules' },
@@ -170,6 +179,20 @@ function scheduleOnlyDetail(provider: CapabilityProvider, locale: Locale): strin
 	return locale === 'fr' ? `Horaire seulement\u00a0: ${list}.` : `Schedule only: ${list}.`;
 }
 
+function omittedVehicleFieldsDetail(fields: readonly string[], locale: Locale): string | undefined {
+	const unique = [...new Set(fields.filter((field) => field !== 'occupancy'))];
+	if (!unique.length) return undefined;
+	const labels = unique.map((field) => VEHICLE_FIELD_LABELS[field]?.[locale] ?? field);
+	const list = new Intl.ListFormat(locale).format(labels);
+	return locale === 'fr' ? `N’inclut pas\u00a0: ${list}.` : `Omits ${list}.`;
+}
+
+function alertsState(inputs: Record<string, boolean>): CapabilityState {
+	if (inputs.service_alerts === true || inputs.i3_alerts === true) return 'published';
+	if (inputs.service_alerts === false && inputs.i3_alerts === false) return 'not_published';
+	return 'not_stated';
+}
+
 /**
  * What the agency's open feeds publish, from its catalog entry. Every city answers the same five
  * questions, so the checklist reads the same from one city to the next.
@@ -189,11 +212,16 @@ export function agencyCapabilities(
 		...(detail ? { detail } : {}),
 	});
 	const steadyIds = inputs.stable_vehicle_ids !== false;
+	const omittedDetail = omittedVehicleFieldsDetail(
+		provider.unpublished_vehicle_fields ?? [],
+		locale,
+	);
+	const positionsComplete = steadyIds && !omittedDetail;
 	const scheduleOnly = hasScheduleOnlyLines(provider);
 	return [
 		item(
 			'vehicle_positions',
-			positions ? (steadyIds ? 'published' : 'partial') : 'not_published',
+			positions ? (positionsComplete ? 'published' : 'partial') : 'not_published',
 			positions
 				? [
 						steadyIds
@@ -201,6 +229,7 @@ export function agencyCapabilities(
 							: locale === 'fr'
 								? 'Sans numéro de véhicule stable.'
 								: 'Without a steady vehicle number.',
+						omittedDetail ?? null,
 						liveTimingDetail(provider, locale),
 					]
 						.filter(Boolean)
@@ -208,7 +237,7 @@ export function agencyCapabilities(
 				: undefined,
 		),
 		item('trip_updates', predictions ? 'published' : 'not_published'),
-		item('service_alerts', providerHasAlerts(provider) ? 'published' : 'not_published'),
+		item('service_alerts', alertsState(inputs)),
 		item(
 			'occupancy',
 			!positions || inputs.occupancy === false
@@ -225,20 +254,33 @@ export function agencyCapabilities(
 	];
 }
 
-/** One compact sentence for About these figures: what is published, then what is not. */
+function summaryName(entry: AgencyCapability, locale: Locale): string {
+	if (entry.state === 'partial' && entry.key === 'live_lines') {
+		return locale === 'fr'
+			? 'données en direct (certaines lignes seulement)'
+			: 'live data (some lines only)';
+	}
+	return entry.label.toLocaleLowerCase(locale);
+}
+
+/** Compact summary for About these figures: what is published, partial, and not published. */
 export function capabilitySummary(items: readonly AgencyCapability[], locale: Locale): string {
-	const names = (states: CapabilityState[]) =>
-		items
-			.filter((entry) => states.includes(entry.state))
-			.map((entry) => entry.label.toLocaleLowerCase(locale));
-	const published = names(['published', 'partial']);
-	const missing = names(['not_published']);
+	const names = (state: CapabilityState) =>
+		items.filter((entry) => entry.state === state).map((entry) => summaryName(entry, locale));
+	const published = names('published');
+	const partial = names('partial');
+	const missing = names('not_published');
 	const list = (values: string[]) => new Intl.ListFormat(locale).format(values);
 	const sentences = [
 		published.length
 			? locale === 'fr'
 				? `Publie\u00a0: ${list(published)}.`
 				: `Publishes ${list(published)}.`
+			: null,
+		partial.length
+			? locale === 'fr'
+				? `Partiel\u00a0: ${list(partial)}.`
+				: `Partial: ${list(partial)}.`
 			: null,
 		missing.length
 			? locale === 'fr'

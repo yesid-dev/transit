@@ -47,5 +47,28 @@ describe('AgencyCapabilitiesList', () => {
 		expect(alerts.textContent).toContain('Avis de service :');
 		expect(alerts).toHaveTextContent('Non publié');
 		expect(lines.textContent).toContain('Horaire seulement\u00a0: Traversier.');
+		// Native list-item disclosure marker is preserved (no inline-flex override).
+		expect(summary.className).not.toContain('inline-flex');
+	});
+
+	it('uses singular French agreement for 0 or 1 published item', () => {
+		const one = render(AgencyCapabilitiesList, {
+			props: {
+				provider: {
+					inputs: {
+						vehicle_positions: true,
+						trip_updates: false,
+						i3_alerts: false,
+						service_alerts: false,
+						occupancy: false,
+					},
+					lines_without_live_data: [{ route_types: [1], route_ids: [] }],
+				},
+				locale: 'fr',
+				title: 'Ce que publie cette société',
+			},
+		});
+		expect(one.container.querySelector('summary')).toHaveTextContent('1 sur 5 publié');
+		expect(one.container.querySelector('summary')?.textContent).not.toContain('publiés');
 	});
 });

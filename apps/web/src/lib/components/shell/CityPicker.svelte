@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import { tick } from 'svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { cityCount, filterCityGroups, type CityGroup } from '#lib/site/cityChoices.ts';
 	import { cityPickerCopy } from './cityPicker.copy.ts';
@@ -68,20 +69,31 @@
 		if (open) {
 			query = '';
 			announced = '';
-			const current = choices().find((link) => link.getAttribute('aria-current') === 'true');
-			current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
 			field?.focus({ preventScroll: true });
-		} else if (
-			focusWasInside &&
-			(!document.activeElement || document.activeElement === document.body)
-		) {
-			trigger?.focus({ preventScroll: true });
+			void tick().then(() => {
+				if (!open) return;
+				const current = choices().find((link) => link.getAttribute('aria-current') === 'true');
+				current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+			});
+		} else {
+			query = '';
+			announced = '';
+			if (focusWasInside && (!document.activeElement || document.activeElement === document.body)) {
+				trigger?.focus({ preventScroll: true });
+			}
 		}
+	}
+
+	function chooseLink(event: MouseEvent): void {
+		if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+			return;
+		}
+		if (typeof panel?.hidePopover === 'function') panel.hidePopover();
 	}
 
 	function close(): void {
 		focusWasInside = true;
-		panel?.hidePopover();
+		if (typeof panel?.hidePopover === 'function') panel.hidePopover();
 		trigger?.focus({ preventScroll: true });
 	}
 
@@ -97,7 +109,7 @@
 		const at = onField ? -1 : links.indexOf(event.target as HTMLAnchorElement);
 		let next: HTMLElement | undefined;
 		if (event.key === 'ArrowDown') next = links[Math.min(at + 1, links.length - 1)];
-		else if (event.key === 'ArrowUp') next = at <= 0 ? field : links[at - 1];
+		else if (!onField && event.key === 'ArrowUp') next = at <= 0 ? field : links[at - 1];
 		else if (!onField && event.key === 'Home') next = links[0];
 		else if (!onField && event.key === 'End') next = links.at(-1);
 		else if (onField && event.key === 'Enter' && typed && links.length) {
@@ -179,6 +191,7 @@
 									class="city-choice"
 									data-city-choice={choice.id}
 									aria-current={choice.id === currentId ? 'true' : undefined}
+									onclick={chooseLink}
 								>
 									<span class="city-choice-city">{choice.city}</span>
 									<span class="city-choice-operator">{choice.operator}</span>
@@ -273,12 +286,13 @@
 	@supports (position-area: block-end) {
 		.city-panel {
 			inset: auto;
-			margin: 0.5rem 0;
+			margin-block: 0.5rem;
+			margin-inline: 0;
 			/* Under the trigger and centred on it, shifted to stay on screen; above it when the
 			   room below runs out. */
 			position-area: block-end;
 			position-try-fallbacks: flip-block;
-			max-block-size: min(32rem, calc(100dvh - var(--pill-h) - 2rem));
+			max-block-size: min(32rem, calc(100% - 1rem), calc(100dvh - var(--pill-h) - 2rem));
 		}
 	}
 

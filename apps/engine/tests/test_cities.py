@@ -81,6 +81,13 @@ def test_public_cities_shape_declaration_v2(tmp_path: Path) -> None:
     # A declared capture spacing reaches the checklist; an undeclared one stays absent.
     assert cities["sts"]["max_gap_seconds"] == 180
     assert "max_gap_seconds" not in cities["stm"]
+    assert cities["calgary"]["unpublished_vehicle_fields"] == [
+        "current_status",
+        "occupancy",
+        "route",
+        "stop",
+    ]
+    assert "unpublished_vehicle_fields" not in cities["stm"]
     assert "feeds" not in cities["stm"]
     assert asyncio.run(http(app, "/cities", "city=stm"))[0] == 400
 
