@@ -49,10 +49,21 @@ the applicable map attribution. The in-repository provider manifests are
 [`calgary.yaml`](apps/db/config/providers/calgary.yaml),
 [`edmonton.yaml`](apps/db/config/providers/edmonton.yaml), and
 [`ttc.yaml`](apps/db/config/providers/ttc.yaml) (public), plus
-[`rtl.yaml`](apps/db/config/providers/rtl.yaml) and
-[`exo.yaml`](apps/db/config/providers/exo.yaml), which are in the capturing
-stage: Transit records their feeds privately and publishes none of their data
-until each one is activated.
+[`rtl.yaml`](apps/db/config/providers/rtl.yaml),
+[`exo.yaml`](apps/db/config/providers/exo.yaml), and the ten exo regional bus
+sector manifests
+([`exo_citcrc.yaml`](apps/db/config/providers/exo_citcrc.yaml),
+[`exo_citla.yaml`](apps/db/config/providers/exo_citla.yaml),
+[`exo_citpi.yaml`](apps/db/config/providers/exo_citpi.yaml),
+[`exo_citso.yaml`](apps/db/config/providers/exo_citso.yaml),
+[`exo_citsv.yaml`](apps/db/config/providers/exo_citsv.yaml),
+[`exo_citvr.yaml`](apps/db/config/providers/exo_citvr.yaml),
+[`exo_lrrs.yaml`](apps/db/config/providers/exo_lrrs.yaml),
+[`exo_mrclasso.yaml`](apps/db/config/providers/exo_mrclasso.yaml),
+[`exo_mrclm.yaml`](apps/db/config/providers/exo_mrclm.yaml), and
+[`exo_omitsju.yaml`](apps/db/config/providers/exo_omitsju.yaml)), which are in
+the capturing stage: Transit records their feeds privately and publishes none
+of their data until each one is activated.
 
 OpenStreetMap data is © OpenStreetMap contributors and available under the
 [Open Data Commons Open Database License](https://www.openstreetmap.org/copyright).
@@ -71,7 +82,7 @@ applicable terms and configured attribution:
 - [Open Government Licence – City of Edmonton](https://data.edmonton.ca/stories/s/City-of-Edmonton-Open-Data-Terms-of-Use/msh8-if28/) for Edmonton Transit Service (ETS);
 - [Open Government Licence – Toronto](https://open.toronto.ca/open-data-licence/) for the Toronto Transit Commission (TTC);
 - [RTL open-data conditions](https://www.rtl-longueuil.qc.ca/donnees-ouvertes) (Conditions d'utilisation des données GTFS du RTL) for the Réseau de transport de Longueuil (RTL);
-- [exo open-data conditions](https://exo.quebec/fr/a-propos/donnees-ouvertes), including [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), for exo (Réseau de transport métropolitain).
+- [exo open-data conditions](https://exo.quebec/fr/a-propos/donnees-ouvertes), including [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), for exo (Réseau de transport métropolitain) commuter trains and regional bus sectors (`exo`, `exo_citcrc`, `exo_citla`, `exo_citpi`, `exo_citso`, `exo_citsv`, `exo_citvr`, `exo_lrrs`, `exo_mrclasso`, `exo_mrclm`, `exo_omitsju`).
 
 Transit is independent and is not affiliated with those agencies.
 
