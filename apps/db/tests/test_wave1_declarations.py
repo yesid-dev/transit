@@ -31,6 +31,14 @@ def test_wave1_city_is_capturing_with_accepted_licence(city: str) -> None:
     assert set(declaration.labels) == set(declaration.attribution) == {"en", "fr"}
     assert declaration.map is not None and declaration.overrides is not None
     assert declaration.overrides.bounds is not None
+    fit = declaration.overrides.fit_bounds
+    bounds = declaration.overrides.bounds
+    max_b = declaration.overrides.max_bounds
+    basemap = declaration.map.basemap_bounds
+    assert fit is not None and max_b is not None and basemap is not None
+    for inner, outer in ((fit, bounds), (bounds, max_b), (max_b, basemap)):
+        assert outer[0] <= inner[0] and outer[1] <= inner[1]
+        assert inner[2] <= outer[2] and inner[3] <= outer[3]
     for gap in declaration.lines_without_live_data or ():
         assert set(gap.labels) == {"en", "fr"}
 
@@ -77,34 +85,44 @@ def test_grt_splits_bus_and_ion_feeds() -> None:
     assert modes[("trip_updates", "ion")] == modes[("vehicle_positions", "ion")] == [0]
 
 
-def test_ttc_splits_surface_and_subway_trip_updates() -> None:
+def test_ttc_captures_surface_trip_updates_and_excludes_rapid_transit_gaps() -> None:
     feeds = {feed.endpoint_key: feed for feed in load_providers()["ttc"].feeds}
     assert set(feeds) == {
         "static_schedule",
-        "trip_updates_surface",
-        "trip_updates_subway",
+        "trip_updates",
         "vehicle_positions",
         "service_alerts",
     }
+    assert feeds["trip_updates"].url == "https://gtfsrt.ttc.ca/trips/update?format=binary"
     declaration = load_declaration(PROVIDERS / "ttc.yaml")
-    modes = {feed.endpoint: feed.route_types for feed in declaration.feeds if feed.endpoint}
-    # The overnight subway closure must not leave Blue Night surface service uncovered.
-    assert modes == {"surface": [0, 3], "subway": [1]}
     (gap,) = declaration.lines_without_live_data or ()
     assert gap.route_types == [1] and gap.route_ids == ["5", "6"]
+    assert declaration.overrides is not None and declaration.overrides.occupancy is True
 
 
 @pytest.mark.parametrize("city", ("calgary", "edmonton"))
-def test_alberta_cities_use_mountain_time(city: str) -> None:
+def test_alberta_cities_use_mountain_time_and_exclude_rail_gaps(city: str) -> None:
     assert load_providers()[city].timezone == "America/Edmonton"
+    declaration = load_declaration(PROVIDERS / f"{city}.yaml")
+    (gap,) = declaration.lines_without_live_data or ()
+    assert gap.route_types == [0]
+    if city == "edmonton":
+        assert declaration.overrides is not None and declaration.overrides.occupancy is True
 
 
 def test_sts_uses_the_shared_chrono_key_at_a_gentle_staggered_cadence() -> None:
+    declaration = load_declaration(PROVIDERS / "sts.yaml")
+    assert declaration.max_gap_seconds == 180
+    assert declaration.unpublished_vehicle_fields == ["occupancy"]
     realtime = [feed for feed in load_providers(env={})["sts"].feeds if feed.family != "schedule"]
     assert {feed.auth.secret_env for feed in realtime if feed.auth} == {"CHRONO_SAEIV_API_KEY"}
-    assert all(feed.auth is not None and feed.auth.header for feed in realtime)
+    assert all(
+        feed.auth is not None and feed.auth.header == "Ocp-Apim-Subscription-Key"
+        for feed in realtime
+    )
     assert all(feed.every_seconds >= 60 for feed in realtime)
     phases = [feed.phase_seconds for feed in realtime]
+    assert all(phase is not None for phase in phases)
     assert len(set(phases)) == len(phases)
 
 

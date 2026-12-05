@@ -45,6 +45,8 @@ attribution:
   fr: "Contient des données de la Société de transport de Sherbrooke (STS) mises à disposition selon la licence CC BY 4.0."
 reading_population: vehicle_evidence
 live_source_lag_seconds: 30
+# 60 s Chrono SAEIV cadence: allow up to two missed polls before marking a capture gap.
+max_gap_seconds: 180
 
 feeds:
   - family: schedule
@@ -74,6 +76,8 @@ feeds:
     every_seconds: 300
     phase_seconds: 20
 
+# Live verification confirmed STS vehicle positions omit occupancy.
+unpublished_vehicle_fields: [occupancy]
 lines_without_live_data: []
 
 map:

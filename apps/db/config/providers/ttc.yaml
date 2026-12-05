@@ -1,7 +1,7 @@
 # TTC, Toronto Transit Commission (Toronto, ON): buses, streetcars, subway and LRT.
-# Trip updates come from two endpoints: surface (bus, streetcar and LRT) and subway.
-# Each declares its route types so the overnight subway closure never marks
-# Blue Night surface service uncovered. All feeds are keyless.
+# Subway lines 1, 2 and 4 and LRT lines 5 and 6 publish no vehicle positions and are
+# excluded via lines_without_live_data, so only surface trip updates are captured here.
+# All feeds are keyless.
 
 declaration: 2
 id: ttc
@@ -56,17 +56,8 @@ feeds:
     every_seconds: 86400
   - family: trip_updates
     format: gtfs-rt
-    endpoint: surface
-    route_types: [0, 3]
     url: https://gtfsrt.ttc.ca/trips/update?format=binary
-    url_env: TTC_SURFACE_RT_TRIP_UPDATES_URL
-    every_seconds: 30
-  - family: trip_updates
-    format: gtfs-rt
-    endpoint: subway
-    route_types: [1]
-    url: https://gtfsrt.ttc.ca/trips/subway?format=binary
-    url_env: TTC_SUBWAY_RT_TRIP_UPDATES_URL
+    url_env: TTC_RT_TRIP_UPDATES_URL
     every_seconds: 30
   - family: vehicle_positions
     format: gtfs-rt
