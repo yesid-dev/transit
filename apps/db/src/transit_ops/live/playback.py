@@ -24,7 +24,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from botocore.exceptions import BotoCoreError, ClientError
-from google.transit.gtfs_realtime_pb2 import FeedHeader, FeedMessage
+from google.transit.gtfs_realtime_pb2 import FeedHeader, FeedMessage, VehiclePosition
 
 from transit_ops.clean_day_alerts import alert_sources, read_alert_capture
 from transit_ops.clean_day_inputs import (
@@ -32,9 +32,15 @@ from transit_ops.clean_day_inputs import (
     capture_feeds,
     read_loose_captures,
 )
-from transit_ops.clean_day_realtime import DayCapture, read_capture, vehicle_reading
+from transit_ops.clean_day_realtime import (
+    DayCapture,
+    plausible_source_second,
+    read_capture,
+    source_second,
+    vehicle_reading,
+)
 from transit_ops.core.models import ProviderManifest
-from transit_ops.gtfs.rt_identity import RouteIdentity, resolve_descriptor
+from transit_ops.gtfs.rt_identity import RouteIdentity, resolve_trip_ids
 from transit_ops.gtfs.types import normalize_route_type
 from transit_ops.ingestion.storage import BronzeStorage, LocalBronzeStorage, storage_for_location
 from transit_ops.live.models import (
@@ -108,6 +114,11 @@ def _iso(stamp: datetime | None) -> str | None:
     return stamp.isoformat() if stamp is not None else None
 
 
+def _direction(value: int | None) -> int | None:
+    """A GTFS direction_id, 0 or 1; any other value a feed sends says nothing."""
+    return value if value in (0, 1) else None
+
+
 def _vehicles(
     message: FeedMessage,
     captured: datetime,
@@ -120,6 +131,9 @@ def _vehicles(
     rows: list[LiveVehiclePosition] = []
     hidden = set(manifest.realtime.unpublished_vehicle_fields)
     gap_routes = manifest.realtime.excluded_route_ids(route_types or {})
+    capture_second = int(captured.timestamp())
+    if header is not None and not plausible_source_second(int(header.timestamp()), capture_second):
+        header = None
     for entity in message.entity:
         if entity.is_deleted or not entity.HasField("vehicle"):
             continue
@@ -150,7 +164,22 @@ def _vehicles(
             and bounds.min_longitude <= lon <= bounds.max_longitude
         ):
             continue
-        observed = datetime.fromtimestamp(live.timestamp, UTC) if live.timestamp else header
+        # A vehicle clock far from the capture is broken; the feed clock stands in for it.
+        observed = (
+            datetime.fromtimestamp(live.timestamp, UTC)
+            if plausible_source_second(live.timestamp, capture_second)
+            else header
+        )
+        stop_id = state.stop_id if "stop" not in hidden else None
+        stop_sequence = state.stop_sequence if "stop" not in hidden else None
+        status = state.current_status if "current_status" not in hidden else None
+        if (
+            status is None
+            and "current_status" not in hidden
+            and (stop_id is not None or stop_sequence is not None)
+        ):
+            # The field's declared default: on the wire, IN_TRANSIT_TO is an omitted field.
+            status = VehiclePosition.IN_TRANSIT_TO
         position = live.position
         bearing = position.bearing
         speed = position.speed
@@ -164,7 +193,7 @@ def _vehicles(
                 start_date=(live.trip.start_date or None) if "trip" not in hidden else None,
                 start_time=(live.trip.start_time or None) if "trip" not in hidden else None,
                 route_id=route_id,
-                direction_id=live.trip.direction_id
+                direction_id=_direction(live.trip.direction_id)
                 if "trip" not in hidden and live.trip.HasField("direction_id")
                 else None,
                 latitude=lat,
@@ -173,9 +202,9 @@ def _vehicles(
                 speed_mps=speed
                 if position.HasField("speed") and isfinite(speed) and speed >= 0
                 else None,
-                stop_id=state.stop_id if "stop" not in hidden else None,
-                stop_sequence=state.stop_sequence if "stop" not in hidden else None,
-                status=state.current_status if "current_status" not in hidden else None,
+                stop_id=stop_id,
+                stop_sequence=stop_sequence,
+                status=status,
                 occupancy=state.occupancy_status if "occupancy" not in hidden else None,
                 occupancy_percentage=state.occupancy_percentage
                 if "occupancy" not in hidden
@@ -195,7 +224,11 @@ def _trip_updates(
 ) -> tuple[LiveTripUpdate, ...]:
     rows: list[LiveTripUpdate] = []
     capture_second = int(captured.timestamp())
-    feed_second = min(int(header.timestamp()), capture_second) if header else capture_second
+    feed_second = (
+        source_second(int(header.timestamp()), capture_second, capture_second)
+        if header
+        else capture_second
+    )
     for entity in message.entity:
         if entity.is_deleted or not entity.HasField("trip_update"):
             continue
@@ -220,11 +253,13 @@ def _trip_updates(
             LiveTripUpdate(
                 trip_id=trip.trip_id,
                 route_id=trip.route_id or None,
-                direction_id=trip.direction_id if trip.HasField("direction_id") else None,
+                direction_id=_direction(trip.direction_id)
+                if trip.HasField("direction_id")
+                else None,
                 start_date=trip.start_date or None,
                 start_time=trip.start_time or None,
                 relationship=trip.schedule_relationship,
-                published_at=min(update.timestamp or feed_second, capture_second),
+                published_at=source_second(update.timestamp, feed_second, capture_second),
                 delay=update.delay if update.HasField("delay") else None,
                 stops=stops,
             )
@@ -720,21 +755,12 @@ class LivePublisher:
         poll, message = read_capture(capture, {})
         if message is None or message.header.incrementality == FeedHeader.DIFFERENTIAL:
             raise ValueError("Expected a full realtime capture")
+        resolve_trip_ids(message.entity, self._scheduled_trips.__contains__)
         for entity in message.entity:
             if entity.HasField("trip_update"):
-                resolve_descriptor(
-                    entity.trip_update.trip,
-                    entity.id,
-                    self._scheduled_trips.__contains__,
-                    self._route_identity,
-                )
+                self._route_identity.resolve_descriptor(entity.trip_update.trip)
             elif entity.HasField("vehicle") and entity.vehicle.HasField("trip"):
-                resolve_descriptor(
-                    entity.vehicle.trip,
-                    None,
-                    self._scheduled_trips.__contains__,
-                    self._route_identity,
-                )
+                self._route_identity.resolve_descriptor(entity.vehicle.trip)
         rows: tuple[LiveVehiclePosition, ...] | tuple[LiveTripUpdate, ...] = (
             _vehicles(
                 message,

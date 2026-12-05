@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from transit_ops.gtfs.vehicle_instance_rule import SANITY_DELAY_SECONDS
+
 
 @dataclass(frozen=True, slots=True)
 class FeedStatus:
@@ -30,6 +32,14 @@ class FeedStatus:
         }
 
 
+def _predicted(time: int | None, scheduled: int | None, delay: int | None) -> int | None:
+    # A feed may give only a delay. With the matched timetable call it still names the
+    # predicted instant; a delay beyond the sanity bound names nothing.
+    if time is not None or scheduled is None or delay is None:
+        return time
+    return scheduled + delay if abs(delay) <= SANITY_DELAY_SECONDS else None
+
+
 @dataclass(frozen=True, slots=True)
 class LiveStopUpdate:
     stop_id: str | None = None
@@ -42,10 +52,19 @@ class LiveStopUpdate:
     scheduled_arrival: int | None = None
     scheduled_departure: int | None = None
 
+    def predicted_arrival(self) -> int | None:
+        """The feed's arrival time, or its timetable time plus a delay-only prediction."""
+        return _predicted(self.arrival, self.scheduled_arrival, self.arrival_delay)
+
+    def predicted_departure(self) -> int | None:
+        """The feed's departure time, or its timetable time plus a delay-only prediction."""
+        return _predicted(self.departure, self.scheduled_departure, self.departure_delay)
+
     def last_prediction_time(self) -> int | None:
-        if self.arrival is None:
-            return self.departure
-        return self.arrival if self.departure is None else max(self.arrival, self.departure)
+        arrival, departure = self.predicted_arrival(), self.predicted_departure()
+        if arrival is None:
+            return departure
+        return arrival if departure is None else max(arrival, departure)
 
     def to_wire(self) -> dict[str, object]:
         return {

@@ -7,7 +7,7 @@ import re
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from hashlib import sha256
 from hmac import compare_digest
 from pathlib import Path
@@ -956,8 +956,9 @@ class Engine:
                 if route in {"/schedule-index", "/schedule-map", "/corridor-map"}:
                     declaration, _ = public_declaration(question)
                     today = datetime.now(UTC).astimezone(service_zone(declaration)).date()
+                    # From today: a city's first day has an index ahead of its clean day.
                     schedule = schedule_index(
-                        self.small_store, question, today - timedelta(days=1),
+                        self.small_store, question, today,
                         index=(
                             "corridors" if route == "/corridor-map"
                             else "maps" if route == "/schedule-map"

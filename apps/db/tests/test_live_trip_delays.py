@@ -516,3 +516,147 @@ def test_day_schedule_stops_batches_large_trip_sets_and_reuses_connection(tmp_pa
         assert second["T0000"] == first["T0000"]
     finally:
         day.close()
+
+
+@pytest.mark.parametrize(
+    ("sequence", "stop", "projected"),
+    [
+        # The sequence names a call; the stop ID comes from another numbering.
+        (3, "internal-5126", (3, "stop")),
+        # The stop ID names a call; the sequence is an ordinal the timetable does not use.
+        (1, "next", (4, "next")),
+    ],
+    ids=["sequence beside a foreign stop id", "stop id beside an ordinal sequence"],
+)
+def test_mismatched_stop_numberings_resolve_to_the_one_named_call(
+    tmp_path, sequence, stop, projected
+):
+    coverage = Counter()
+    [vehicle], _ = reconcile_delays(
+        [position(sequence=sequence, stop=stop)],
+        [report(call(sequence=4, stop="next", arrival=EXPECTED + 145))],
+        schedule(tmp_path),
+        ZONE,
+        NOW,
+        update_window=90,
+        coverage=coverage,
+    )
+    # The update's call at or after the resolved stop: 145 s against 120 s scheduled.
+    assert vehicle.delay == 25
+    assert (vehicle.stop_sequence, vehicle.stop_id) == projected
+    assert coverage == {"delay": 1}
+
+
+def test_stop_fields_naming_different_calls_fail_closed(tmp_path):
+    coverage = Counter()
+    [vehicle], _ = reconcile_delays(
+        [position(sequence=3, stop="next")],
+        [report(call(sequence=4, stop="next", arrival=EXPECTED + 145))],
+        schedule(tmp_path),
+        ZONE,
+        NOW,
+        update_window=90,
+        coverage=coverage,
+    )
+    assert vehicle.delay is None
+    assert (vehicle.stop_sequence, vehicle.stop_id) == (3, "next")
+    assert coverage == {"ambiguous": 1}
+
+
+@pytest.mark.parametrize(
+    ("sequence", "stop", "projected"),
+    [
+        (4, None, (4, "next")),
+        (None, "terminus", (5, "terminus")),
+        (None, "loop", (None, "loop")),
+        (9, None, (9, None)),
+        (None, None, (None, None)),
+    ],
+    ids=["sequence only", "stop id only", "repeated stop", "unknown sequence", "no stop"],
+)
+def test_vehicle_stop_reference_takes_the_timetable_numbering_without_updates(
+    tmp_path, sequence, stop, projected
+):
+    [vehicle], _ = reconcile_delays(
+        [position(sequence=sequence, stop=stop)],
+        [],
+        schedule(tmp_path),
+        ZONE,
+        NOW,
+        update_window=90,
+    )
+    assert (vehicle.stop_sequence, vehicle.stop_id) == projected
+
+
+def test_unresolved_vehicle_keeps_its_stop_reference(tmp_path):
+    [vehicle], _ = reconcile_delays(
+        [position(trip="absent", sequence=4, stop=None)],
+        [],
+        schedule(tmp_path),
+        ZONE,
+        NOW,
+        update_window=90,
+    )
+    assert (vehicle.stop_sequence, vehicle.stop_id) == (4, None)
+
+
+@pytest.mark.parametrize(("reported", "expected"), [(None, 0), (5, 0), (1, 1), (0, 0)])
+def test_direction_comes_from_the_trip_when_the_feed_omits_or_misstates_it(
+    tmp_path, reported, expected
+):
+    [vehicle], [trip] = reconcile_delays(
+        [replace(position(), direction_id=reported)],
+        [replace(report(call(arrival=EXPECTED)), direction_id=reported)],
+        schedule(tmp_path),
+        ZONE,
+        NOW,
+        update_window=90,
+    )
+    assert vehicle.direction_id == trip.direction_id == expected
+
+
+def test_unresolved_trip_update_direction_is_left_as_sent(tmp_path):
+    _, [trip] = reconcile_delays(
+        None,
+        [replace(report(call(arrival=EXPECTED), trip="absent"), direction_id=None)],
+        schedule(tmp_path),
+        ZONE,
+        NOW,
+        update_window=90,
+    )
+    assert trip.direction_id is None
+
+
+def test_delay_only_predictions_name_their_instant_from_the_timetable(tmp_path):
+    coverage = Counter()
+    delay_only = LiveStopUpdate(sequence=4, stop_id="next", arrival_delay=25, departure_delay=25)
+    [vehicle], [trip] = reconcile_delays(
+        [position()],
+        [report(delay_only)],
+        schedule(tmp_path),
+        ZONE,
+        NOW,
+        update_window=90,
+        coverage=coverage,
+    )
+    [stop] = trip.stops
+    assert (stop.arrival, stop.departure) == (None, None)
+    assert stop.scheduled_arrival == EXPECTED + 120
+    assert stop.predicted_arrival() == EXPECTED + 145
+    assert stop.arrival_delay == trip.delay == vehicle.delay == 25
+    assert coverage == {"delay": 1}
+
+
+def test_delay_only_prediction_expires_with_its_timetable_instant(tmp_path):
+    # Predicted 260 s before the timetable call, 110 s past the update window.
+    passed = LiveStopUpdate(sequence=2, stop_id="previous", arrival_delay=-200)
+    [vehicle], [trip] = reconcile_delays(
+        [position(sequence=2, stop="previous")],
+        [report(passed)],
+        schedule(tmp_path),
+        ZONE,
+        NOW,
+        update_window=90,
+    )
+    assert trip.stops[0].arrival_delay is None
+    assert trip.delay is vehicle.delay is None

@@ -13,8 +13,8 @@ from typing import BinaryIO, Literal, NamedTuple
 from zoneinfo import ZoneInfo
 
 from google.transit.gtfs_realtime_pb2 import (
-    FeedEntity,
     FeedHeader,
+    FeedMessage,
     TripDescriptor,
     TripUpdate,
     VehiclePosition,
@@ -37,10 +37,11 @@ from transit_ops.clean_day_realtime import (
     VehicleStateInterval,
     distance_metres,
     read_capture,
+    source_second,
     vehicle_reading,
 )
 from transit_ops.core.models import SourceFormat
-from transit_ops.gtfs.rt_identity import RouteIdentity, resolve_descriptor, resolve_trip_id
+from transit_ops.gtfs.rt_identity import RouteIdentity, resolve_trip_ids
 from transit_ops.gtfs.trip_identity import reported_service_date, resolve_trip_instance
 from transit_ops.gtfs.types import validate_wgs84_position
 from transit_ops.gtfs.vehicle_instance_rule import (
@@ -932,7 +933,9 @@ def _build_clean_day(
             continue
         header = poll.feed_timestamp_utc
         capture_second = int(captured.timestamp())
-        feed_second = min(message.header.timestamp or capture_second, capture_second)
+        feed_second = source_second(message.header.timestamp, capture_second, capture_second)
+        if is_update:
+            resolve_trip_ids(message.entity, known_trip)
         if is_update and message.entity:
             history.write(_CAPTURE_FRAME.pack(capture_second, len(capture.payload)))
             history.write(capture.payload)
@@ -958,7 +961,6 @@ def _build_clean_day(
                 continue
             if is_update and entity.HasField("trip_update"):
                 live: TripUpdate | VehiclePosition = entity.trip_update
-                resolve_trip_id(live.trip, entity.id, known_trip)
             elif capture.family == "vehicle_positions" and entity.HasField("vehicle"):
                 live = entity.vehicle
                 if (
@@ -970,7 +972,7 @@ def _build_clean_day(
             else:
                 continue
             has_trip = live.HasField("trip")
-            stamp = min(live.timestamp or feed_second, capture_second)
+            stamp = source_second(live.timestamp, feed_second, capture_second)
             desc = live.trip
             dated = trip_date(desc, stamp, is_update) if has_trip else None
             if has_trip:
@@ -1116,9 +1118,12 @@ def _build_clean_day(
         for feed in required_feeds
     }
 
-    def resolve(entity: FeedEntity) -> None:
+    def resolve(message: FeedMessage) -> None:
         # Sampled trips are this day's observed trips.
-        resolve_descriptor(entity.trip_update.trip, entity.id, known_trip, identities[day])
+        resolve_trip_ids(message.entity, known_trip)
+        for entity in message.entity:
+            if entity.HasField("trip_update"):
+                identities[day].resolve_descriptor(entity.trip_update.trip)
 
     _sample_predictions(result, history, trip_date, routes_without_live_data, resolve)
     return result
@@ -1172,7 +1177,7 @@ def _sample_predictions(
     history: BinaryIO,
     trip_date: Callable[[TripDescriptor, int, bool], date | None],
     routes_without_live_data: Collection[str],
-    resolve: Callable[[FeedEntity], None] = lambda entity: None,
+    resolve: Callable[[FeedMessage], None] = lambda message: None,
 ) -> None:
     observed_trips = {
         trip_id: trip
@@ -1189,11 +1194,11 @@ def _sample_predictions(
         if len(payload) != size:
             raise ValueError("Incomplete trip-update replay")
         message = decode_gtfs_rt(payload)
-        feed_stamp = min(message.header.timestamp or captured, captured)
+        feed_stamp = source_second(message.header.timestamp, captured, captured)
+        resolve(message)
         for entity in message.entity:
             if entity.is_deleted or not entity.HasField("trip_update"):
                 continue
-            resolve(entity)
             update = entity.trip_update
             desc = update.trip
             trip = observed_trips.get(desc.trip_id)
@@ -1204,7 +1209,7 @@ def _sample_predictions(
                 or trip.route_id in routes_without_live_data
             ):
                 continue
-            stamp = min(update.timestamp or feed_stamp, captured)
+            stamp = source_second(update.timestamp, feed_stamp, captured)
             if trip_date(desc, stamp, True) != day.date:
                 continue
             for item in update.stop_time_update:

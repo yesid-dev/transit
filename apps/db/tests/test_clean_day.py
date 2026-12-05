@@ -2153,3 +2153,143 @@ def test_clean_day_absent_wheelchair_columns_are_null(tmp_path: Path) -> None:
     assert all(row["wheelchair_boarding"] is None for row in schedule)
     assert len(trips) == 3
     assert len(schedule) == 5
+
+
+@pytest.mark.parametrize("broken", [False, True], ids=["vehicle clock", "broken vehicle clock"])
+def test_broken_vehicle_clock_gives_way_to_the_feed_clock(tmp_path: Path, broken: bool) -> None:
+    day = date(2026, 11, 8)
+    edition = _edition(
+        tmp_path / "day.zip",
+        {"morning": ("r", ["10:00:00", "10:05:00", "10:10:00"])},
+        day,
+        route_type=0,
+        coords="45.4,-75.7",
+    )
+    (tmp_path / "editions.json").write_text(
+        json.dumps({"provider": "octranspo", "editions": [edition]}), encoding="utf-8"
+    )
+    manifest = clean_day_inputs.declaration_for("octranspo")
+    schedules = clean_day_inputs.schedule_contexts(manifest, day, tmp_path / "editions.json")
+    departure = datetime.combine(day, time(10), ZoneInfo("America/Toronto")).astimezone(UTC)
+    captured = departure + timedelta(minutes=4)
+    positions = _feed(captured - timedelta(seconds=10))
+    vehicle = positions.entity.add(id="bus").vehicle
+    vehicle.trip.trip_id = "morning"
+    vehicle.vehicle.id = "bus-1"
+    # A vehicle clock counting from 1970 beside an accurate feed clock.
+    vehicle.timestamp = 11_199_232 if broken else int(captured.timestamp()) - 20
+    vehicle.position.latitude, vehicle.position.longitude = 45.4, -75.7
+    captures = [
+        DayCapture(family, family, captured, family, payload)
+        for family, payload in (
+            ("vehicle_positions", positions.SerializeToString()),
+            ("trip_updates", _feed(captured).SerializeToString()),
+        )
+    ]
+    cleaned = clean_day_inputs.clean_from_inputs(manifest, day, schedules, captures)
+    output = write_clean_day(cleaned, tmp_path / "out")
+    with duckdb.connect() as db:
+        (row,) = _rows(db, output / "vehicle_positions.parquet")
+    assert row["trip_id"] == "morning"
+    assert row["service_date"] == day
+    expected = captured - timedelta(seconds=10 if broken else 20)
+    assert row["observed_at_utc"] == expected
+
+
+def _schedule_archive(root: Path, day: date) -> None:
+    archive = root / "archive/v1/schedules/stm"
+    archive.mkdir(parents=True)
+    temporary = archive / "schedule.zip"
+    edition = _edition(temporary, {"night": ("r", ["28:00:00"])}, day)
+    edition["path"] = f"{edition['sha256']}.zip"
+    temporary.rename(archive / edition["path"])
+    (archive / "editions.json").write_text(
+        json.dumps({"provider": "stm", "editions": [edition]}), encoding="utf-8"
+    )
+
+
+def test_schedule_index_is_published_for_a_city_whose_first_day_is_today(tmp_path: Path) -> None:
+    raw, dest = tmp_path / "raw", tmp_path / "clean"
+    today = date(2026, 12, 5)
+    _schedule_archive(raw, today)
+    now = datetime(2026, 12, 5, 17, tzinfo=UTC)
+    storage = clean_days.storage_for_location
+    raw_storage, raw_prefix = storage(str(raw), "SOURCE")
+    clean_storage, clean_prefix = storage(str(dest), "DEST")
+    declaration = clean_days.declaration_for("stm")
+
+    def publish(at: datetime) -> str:
+        return clean_days.publish_schedule_index(
+            declaration, raw_storage, raw_prefix, clean_storage, clean_prefix, at
+        )
+
+    assert publish(now - timedelta(days=1)) == "no_schedule_edition"
+    assert publish(now) == "published"
+    for index in ("search", "maps", "corridors"):
+        written = json.loads((dest / f"{index}/v1/{version_key('stm', today)}.json").read_bytes())
+        assert written["date"] == str(today)
+    search = json.loads((dest / f"search/v1/{version_key('stm', today)}.json").read_bytes())
+    assert any(route["id"] == "r" for route in search["routes"])
+    # A recent index, early or nightly, stays as it is.
+    assert publish(now + timedelta(days=6)) == "present"
+    assert publish(now + timedelta(days=7)) == "published"
+
+
+def test_nightly_clean_day_keeps_an_early_index_from_a_replaced_edition(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    raw, dest = tmp_path / "raw", tmp_path / "clean"
+    day = date(2026, 11, 24)
+    _seed_current_manifests(dest, date(2026, 11, 25), day)
+    _schedule_archive(raw, day)
+    _archive_capture(raw, datetime.combine(day, time(18), UTC))
+    early = dest / f"search/v1/{version_key('stm', day)}.json"
+    early.parent.mkdir(parents=True)
+    early.write_text('{"date":"2026-11-24","routes":[],"stops":[]}', encoding="utf-8")
+    summary = StringIO()
+
+    clean_days.run_clean_days(
+        "stm",
+        str(raw),
+        str(dest),
+        selection=datetime(2026, 11, 25, 15, tzinfo=UTC),
+        summary=summary,
+    )
+
+    assert f"- Built: {day}\n" in summary.getvalue()
+    assert (dest / version_key("stm", day) / "manifest.json").is_file()
+    assert json.loads(early.read_bytes())["routes"] == []
+    assert "kept an earlier schedule index" in capsys.readouterr().err
+
+
+def test_publish_schedule_index_command_reports_each_city(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+
+    def fake(declaration, raw, raw_prefix, clean, clean_prefix, now):
+        calls.append(declaration.provider.provider_id)
+        if declaration.provider.provider_id == "octranspo":
+            raise ValueError("unreadable schedule")
+        return "published"
+
+    monkeypatch.setattr(clean_days, "publish_schedule_index", fake)
+    result = CliRunner().invoke(
+        app,
+        [
+            "publish-schedule-index",
+            "--source",
+            str(tmp_path / "raw"),
+            "--dest",
+            str(tmp_path / "clean"),
+            "--provider",
+            "stm",
+            "--provider",
+            "octranspo",
+        ],
+    )
+    assert result.exit_code == 1
+    assert calls == ["stm", "octranspo"]
+    outcomes = json.loads(result.stdout)
+    assert outcomes["stm"] == "published"
+    assert outcomes["octranspo"].startswith("failed: ")

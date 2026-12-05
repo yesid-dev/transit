@@ -155,3 +155,40 @@ def test_search_keeps_only_stable_ids_with_in_service_evidence_in_the_window(
         status, _, body = asyncio.run(http(app, "/search-index", "city=stm"))
         assert status == 200
         assert json.loads(body) == {"schedule": None, "vehicles": vehicles, "vehicle_state": state}
+
+
+def test_first_day_index_is_read_before_any_clean_day(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    declarations = tmp_path / "providers"
+    declarations.mkdir()
+    (declarations / "demo.yaml").write_text(
+        "stage: public\ntimezone: America/Vancouver\noverrides:\n  stable_vehicle_ids: false\n",
+        encoding="utf8",
+    )
+    monkeypatch.setenv("ENGINE_PROVIDER_DECLARATIONS", str(declarations))
+    today = datetime.now(UTC).astimezone(ZoneInfo("America/Vancouver")).date()
+    store = Store(str(tmp_path))
+    for index, content in (
+        ("search", {"routes": [{"id": "L1"}], "stops": []}),
+        ("maps", {"route_shapes": {}}),
+        ("corridors", {"paths": []}),
+    ):
+        directory = tmp_path / index / "v1" / "demo" / str(today)
+        directory.mkdir(parents=True)
+        (directory / f"v{store.cleaning_version}.json").write_text(
+            json.dumps({"date": str(today), **content}), encoding="utf8"
+        )
+
+    app = Engine(store, concurrency=1, queue_size=0, queue_wait_ms=10)
+    for route in ("/schedule-index", "/schedule-map", "/corridor-map"):
+        status, _, body = asyncio.run(http(app, route, "city=demo"))
+        assert status == 200
+        assert json.loads(body)["schedule"]["date"] == str(today)
+    status, _, body = asyncio.run(http(app, "/search-index", "city=demo"))
+    assert status == 200
+    assert json.loads(body)["schedule"] == {
+        "date": str(today),
+        "routes": [{"id": "L1"}],
+        "stops": [],
+    }
