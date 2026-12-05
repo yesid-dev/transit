@@ -55,7 +55,7 @@ class SpoolError(Exception):
     """A spool hour that cannot be packed or shipped safely."""
 
 
-@dataclass(frozen=True, order=True)
+@dataclass(frozen=True)
 class SpoolHour:
     feed: str
     day: date
@@ -68,6 +68,11 @@ class SpoolHour:
     @property
     def stem(self) -> str:
         return f"{self.day}T{self.hour:02d}"
+
+    @property
+    def oldest_first(self) -> tuple[date, int, str]:
+        """Sort key: chronological across feeds, then by feed name."""
+        return (self.day, self.hour, self.feed)
 
 
 def hour_of(moment: datetime) -> datetime:
@@ -236,10 +241,13 @@ class RawSpool:
         """Unpacked hours that ended at or before ``before``, oldest first."""
         limit = hour_of(before)
         return sorted(
-            hour
-            for feed in self.feeds()
-            for hour in self.hours(feed)
-            if hour.start < limit and not self.marker_path(hour).exists()
+            (
+                hour
+                for feed in self.feeds()
+                for hour in self.hours(feed)
+                if hour.start < limit and not self.marker_path(hour).exists()
+            ),
+            key=lambda hour: hour.oldest_first,
         )
 
     def _polls(self, hour: SpoolHour) -> list[dict[str, Any]]:
@@ -432,10 +440,13 @@ class RawSpool:
         keep_from = hour_of(now) - timedelta(hours=1)
         freed = 0
         candidates = sorted(
-            hour
-            for feed in self.feeds()
-            for hour in self.hours(feed)
-            if hour.start < keep_from and self.marker_path(hour).exists()
+            (
+                hour
+                for feed in self.feeds()
+                for hour in self.hours(feed)
+                if hour.start < keep_from and self.marker_path(hour).exists()
+            ),
+            key=lambda hour: hour.oldest_first,
         )
         for hour in candidates:
             if used - freed <= self.max_bytes:
@@ -522,7 +533,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--include-current-hour",
         action="store_true",
-        help="Also pack the hour in progress; only when the capture worker is stopped",
+        help=(
+            "Also pack the hour in progress. Only with the capture worker stopped, and do "
+            "not restart it in the same UTC hour: captures added to a packed hour are not shipped"
+        ),
     )
     args = parser.parse_args(argv)
     if args.spool_max_mib <= 0:

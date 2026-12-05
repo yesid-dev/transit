@@ -2,6 +2,7 @@ import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 
+import pytest
 import yaml
 from capture_fixtures import CONFIG
 
@@ -125,11 +126,13 @@ def test_realtime_freshness_narrows_to_hour_prefix_and_falls_back_when_late(tmp_
     assert any("vehicle_positions" in p for p in storage.prefix_calls)  # type: ignore[attr-defined]
 
 
-def _demo_city(tmp_path):
+def _demo_city(tmp_path, quiet_hours=None):
     providers = tmp_path / "providers"
     providers.mkdir()
     decl = yaml.safe_load((CONFIG / "sto.yaml").read_text(encoding="utf-8"))
     decl.update(id="demo", stage="candidate", capture_enabled=True)
+    if quiet_hours is not None:
+        decl["quiet_hours"] = quiet_hours
     decl["feeds"] = [f for f in decl["feeds"] if f["family"] in ("trip_updates", "schedule")]
     (providers / "demo.yaml").write_text(yaml.safe_dump(decl), encoding="utf-8")
     storage = LocalBronzeStorage("local", tmp_path / "objects")
@@ -152,7 +155,8 @@ def _heartbeat(storage, now, updated_age, feed):
 
 
 def test_heartbeat_quiet_hours_and_hour_packs_count_as_capture_evidence(tmp_path):
-    registry, storage = _demo_city(tmp_path)
+    # 06:40 UTC is 01:40 in Toronto, inside the declared pause.
+    registry, storage = _demo_city(tmp_path, {"start_local": "01:30", "end_local": "04:30"})
     now = datetime(2026, 11, 25, 6, 40, tzinfo=UTC)
 
     def reading():
@@ -196,3 +200,47 @@ def test_heartbeat_quiet_hours_and_hour_packs_count_as_capture_evidence(tmp_path
         b"x", build_realtime_object_storage_path("demo", "trip_updates", newer, "a" * 64)
     )
     assert reading().age_seconds == 40
+
+
+@pytest.mark.parametrize(
+    ("quiet_hours", "now", "updated_age", "expected"),
+    [
+        # (a) No quiet hours declared: a not_scheduled claim proves nothing.
+        (None, datetime(2026, 11, 25, 6, 40, tzinfo=UTC), 300, "missing"),
+        # (b) The pause ended at 04:30 local (09:30 UTC) and the grace interval has passed.
+        (
+            {"start_local": "01:30", "end_local": "04:30"},
+            datetime(2026, 11, 25, 10, 0, tzinfo=UTC),
+            1200,
+            "missing",
+        ),
+        # Within one heartbeat interval of the window end the claim still holds.
+        (
+            {"start_local": "01:30", "end_local": "04:30"},
+            datetime(2026, 11, 25, 9, 40, tzinfo=UTC),
+            900,
+            "fresh",
+        ),
+        # (c) Inside a pausing window.
+        (
+            {"start_local": "01:30", "end_local": "04:30"},
+            datetime(2026, 11, 25, 7, 0, tzinfo=UTC),
+            300,
+            "fresh",
+        ),
+        # (d) Slowed, not paused: the worker still polls, so it must show captures.
+        (
+            {"start_local": "01:30", "end_local": "04:30", "interval_seconds": 120},
+            datetime(2026, 11, 25, 7, 0, tzinfo=UTC),
+            300,
+            "missing",
+        ),
+    ],
+)
+def test_not_scheduled_is_fresh_only_inside_a_declared_pause(
+    tmp_path, quiet_hours, now, updated_age, expected
+):
+    registry, storage = _demo_city(tmp_path, quiet_hours)
+    _heartbeat(storage, now, updated_age, {"status": "not_scheduled", "last_capture_at_utc": None})
+    readings = {r.feed: r for r in check_capture_freshness(registry, storage, now=now)}
+    assert readings["trip_updates"].status == expected

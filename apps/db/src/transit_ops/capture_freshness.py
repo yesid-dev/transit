@@ -13,7 +13,9 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo
 
+from transit_ops.core.models import ProviderManifest
 from transit_ops.history.manifest import HOUR_PACK_ROOT, decode_hour_manifest
 from transit_ops.ingestion.common import project_root
 from transit_ops.ingestion.storage import BronzeStorage, BronzeStorageScope
@@ -24,6 +26,8 @@ from transit_ops.raw_capture import (
     STATIC,
     archive_feed,
     capture_fresh_for_seconds,
+    in_quiet_hours,
+    quiet_hours_end,
 )
 from transit_ops.settings import Settings
 
@@ -152,6 +156,25 @@ def _latest_pack(storage: BronzeStorage, city: str, feed: str, now: datetime) ->
     return None
 
 
+def _quiet_pause_applies(manifest: ProviderManifest, heartbeat: Heartbeat, now: datetime) -> bool:
+    """Whether a not_scheduled heartbeat is explained by the declared pausing quiet hours.
+
+    Only a pause (quiet hours without interval_seconds) skips polls. The claim holds
+    inside the window, or for one heartbeat interval after a window the heartbeat
+    was written in; anything else is judged on capture evidence like any feed.
+    """
+    quiet = manifest.capture_quiet_hours
+    if quiet is None or quiet.interval_seconds is not None:
+        return False
+    zone = ZoneInfo(manifest.provider.timezone)
+    if in_quiet_hours(quiet, zone, now):
+        return True
+    if not in_quiet_hours(quiet, zone, heartbeat.updated_at):
+        return False
+    ended = quiet_hours_end(quiet, zone, heartbeat.updated_at)
+    return now <= ended + timedelta(seconds=heartbeat.interval_seconds)
+
+
 def check_capture_freshness(
     registry: ProviderRegistry, storage: BronzeStorage, *, now: datetime
 ) -> list[CaptureReading]:
@@ -182,8 +205,13 @@ def check_capture_freshness(
                 <= 2 * heartbeat.interval_seconds + 60
                 else None
             )
-            if beat is not None and realtime and beat.get("status") == "not_scheduled":
-                assert heartbeat is not None
+            if (
+                beat is not None
+                and heartbeat is not None
+                and realtime
+                and beat.get("status") == "not_scheduled"
+                and _quiet_pause_applies(manifest, heartbeat, now)
+            ):
                 age = max(0, int((now - heartbeat.updated_at).total_seconds()))
                 readings.append(CaptureReading(city, endpoint, "fresh", age, limit))
                 continue

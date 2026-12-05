@@ -111,24 +111,105 @@ def write_pack(payloads: Iterable[bytes], out: BinaryWriter, *, source_bytes: in
     return PackResult(written, digest.hexdigest(), offset, (stream,), tuple(captures))
 
 
-def _decoded_zstd(source: BinaryReader, stream: StreamEntry) -> Iterator[bytes]:
-    decoder = zstandard.ZstdDecompressor(max_window_size=1 << ZSTD_WINDOW_LOG).decompressobj()
-    remaining, total = stream.byte_size, 0
-    while not decoder.eof:
-        if remaining <= 0:
-            raise PackCorrupt("stream ended before its zstd frame end")
-        # Small input reads bound how much one call can expand.
-        data = source.read(min(_CHUNK // 4, remaining))
-        if not data or len(data) > remaining:
+_ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+
+
+class _FrameEnd:
+    """Follow one zstd frame's block structure to find where it ends.
+
+    The decoder may read input ahead of the frame end, so the end is found here,
+    from block headers, and any byte after it fails closed.
+    """
+
+    def __init__(self) -> None:
+        self.head = bytearray()
+        self.header_size: int | None = None
+        self.checksum = False
+        self.skip = 0
+        self.block = bytearray()
+        self.last = False
+        self.done = False
+
+    def feed(self, data: bytes) -> None:
+        view = memoryview(data)
+        while view:
+            if self.done:
+                raise PackCorrupt("bytes follow the zstd frame")
+            if self.skip:
+                take = min(self.skip, len(view))
+                self.skip -= take
+                view = view[take:]
+                if not self.skip and self.last:
+                    self.done = True
+                continue
+            if self.header_size is None or len(self.head) < self.header_size:
+                need = (self.header_size or 6) - len(self.head)
+                self.head.extend(view[:need])
+                view = view[need:]
+                if self.header_size is None and len(self.head) >= 6:
+                    self.header_size = self._header_size()
+                continue
+            need = 3 - len(self.block)
+            self.block.extend(view[:need])
+            view = view[need:]
+            if len(self.block) == 3:
+                value = int.from_bytes(self.block, "little")
+                self.block.clear()
+                kind, size = (value >> 1) & 3, value >> 3
+                if kind == 3:
+                    raise PackCorrupt("reserved zstd block type")
+                self.last = bool(value & 1)
+                self.skip = 1 if kind == 1 else size
+                if self.last:
+                    self.skip += 4 if self.checksum else 0
+                    if not self.skip:
+                        self.done = True
+
+    def _header_size(self) -> int:
+        if bytes(self.head[:4]) != _ZSTD_MAGIC:
+            raise PackCorrupt("stream is not a zstd frame")
+        descriptor = self.head[4]
+        single = bool(descriptor & 0x20)
+        self.checksum = bool(descriptor & 0x04)
+        content = (1 if single else 0, 2, 4, 8)[descriptor >> 6]
+        return 5 + (0 if single else 1) + (0, 1, 2, 4)[descriptor & 3] + content
+
+
+class _BoundedReader:
+    """Give a decoder at most ``limit`` bytes and show each byte to the frame parser."""
+
+    def __init__(self, source: BinaryReader, limit: int, frame: _FrameEnd) -> None:
+        self.source, self.remaining, self.frame = source, limit, frame
+
+    def read(self, size: int = -1) -> bytes:
+        size = self.remaining if size < 0 else min(size, self.remaining)
+        if size <= 0:
+            return b""
+        data = self.source.read(size)
+        if len(data) > size:
             raise PackCorrupt("compressed stream length differs")
-        remaining -= len(data)
-        chunk = decoder.decompress(data)
-        total += len(chunk)
-        if total > stream.source_bytes:
-            raise PackCorrupt("stream has excess original bytes")
-        if chunk:
+        self.remaining -= len(data)
+        self.frame.feed(data)
+        return data
+
+
+def _decoded_zstd(source: BinaryReader, stream: StreamEntry) -> Iterator[bytes]:
+    frame = _FrameEnd()
+    bounded = _BoundedReader(source, stream.byte_size, frame)
+    reader = zstandard.ZstdDecompressor(max_window_size=1 << ZSTD_WINDOW_LOG).stream_reader(
+        bounded, read_size=_CHUNK, read_across_frames=False, closefd=False
+    )
+    total = 0
+    with reader:
+        # Each read returns at most _CHUNK bytes, however well the input compresses.
+        while chunk := reader.read(_CHUNK):
+            total += len(chunk)
+            if total > stream.source_bytes:
+                raise PackCorrupt("stream has excess original bytes")
             yield chunk
-    if remaining or decoder.unused_data or total != stream.source_bytes:
+    while bounded.read(_CHUNK):
+        pass
+    if not frame.done or bounded.remaining or total != stream.source_bytes:
         raise PackCorrupt("stream size differs from its entry")
 
 

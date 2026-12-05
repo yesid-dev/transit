@@ -178,7 +178,10 @@ def pack_raw_spool_command(
         bool,
         typer.Option(
             "--include-current-hour",
-            help="Also pack the hour in progress; only while the capture worker is stopped.",
+            help=(
+                "Also pack the hour in progress. Only while the capture worker is stopped; "
+                "do not restart it in the same UTC hour."
+            ),
         ),
     ] = False,
 ) -> None:

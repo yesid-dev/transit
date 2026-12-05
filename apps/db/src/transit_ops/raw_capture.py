@@ -139,13 +139,18 @@ def in_quiet_hours(quiet: CaptureQuietHours, zone: ZoneInfo, at: datetime) -> bo
 def quiet_hours_end(quiet: CaptureQuietHours, zone: ZoneInfo, at: datetime) -> datetime:
     """The next UTC instant after ``at`` at which local time reaches the window end."""
     local = at.astimezone(zone)
-    for offset in range(3):
-        candidate = datetime.combine(
-            local.date() + timedelta(days=offset), quiet.end_local, tzinfo=zone
-        )
-        if candidate.astimezone(UTC) > at.astimezone(UTC):
-            return candidate.astimezone(UTC)
-    raise AssertionError("A daily window always ends within two days")
+    moment = at.astimezone(UTC)
+    # On a fall-back night the end time occurs twice (fold 0 then fold 1); on a
+    # spring-forward night it may not exist and maps past the gap. The earliest
+    # occurrence after ``at`` is the end of the current window.
+    candidates = [
+        datetime.combine(local.date() + timedelta(days=offset), quiet.end_local, tzinfo=zone)
+        .replace(fold=fold)
+        .astimezone(UTC)
+        for offset in (-1, 0, 1, 2)
+        for fold in (0, 1)
+    ]
+    return min(candidate for candidate in candidates if candidate > moment)
 
 
 class NoRedirect(HTTPRedirectHandler):

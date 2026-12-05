@@ -10,6 +10,7 @@ fi
 root=/opt/transit-capture
 current=$root/current
 spool=/var/lib/transit-capture/spool
+state_root=/var/lib
 unit_dir=/etc/systemd/system
 capture_units=(transit-capture@.service)
 uv=${TRANSIT_CAPTURE_UV:-/opt/transit-engine/bin/uv}
@@ -44,6 +45,7 @@ release=$(mktemp -d "$root/releases/$commit.XXXXXX")
 next=$root/.current.${release##*/}
 unit_backup=$(mktemp -d)
 units_installed=false
+migrated=()
 switch_attempted=false
 running=()
 for city in "$@"; do
@@ -94,6 +96,41 @@ restore_capture_units() {
     fi
   done
   systemctl daemon-reload
+}
+
+# A DynamicUser unit keeps its state in $state_root/private/<dir> behind a
+# symlink. The static account can neither traverse that 0700 root directory nor
+# have systemd create its StateDirectory over the symlink (238/STATE_DIRECTORY),
+# so each city's state, including rate.json, moves into place before the restart.
+migrate_state_dirs() {
+  local city state private
+  for city in "${cities[@]}"; do
+    state=$state_root/transit-capture-$city
+    private=$state_root/private/transit-capture-$city
+    [[ -L $state && -d $private && ! -L $private ]] || continue
+    [[ $(readlink -f -- "$state") == "$(readlink -f -- "$private")" ]] || continue
+    systemctl stop "transit-capture@$city.service"
+    migrated+=("$city")
+    rm -f -- "$state"
+    mv -T -- "$private" "$state"
+    chown -R transit-capture:transit-capture "$state"
+    chmod 0700 "$state"
+  done
+}
+
+# Put migrated state back where the previous DynamicUser unit expects it.
+restore_state_dirs() {
+  local city state private
+  for city in "${migrated[@]}"; do
+    state=$state_root/transit-capture-$city
+    private=$state_root/private/transit-capture-$city
+    if [[ -d $state && ! -L $state && ! -e $private ]]; then
+      systemctl stop "transit-capture@$city.service" || true
+      mv -T -- "$state" "$private" && ln -s -- "private/transit-capture-$city" "$state"
+    else
+      echo "Could not restore the DynamicUser state of $city" >&2
+    fi
+  done
 }
 
 prune_releases() {
@@ -160,6 +197,7 @@ cleanup() {
   if (( result == 0 )); then rm -rf -- "$unit_backup"; return; fi
   if $switch_attempted; then
     restore_capture_units || echo "Could not restore the previous capture units" >&2
+    restore_state_dirs || echo "Could not restore the previous capture state" >&2
     if [[ -n $previous ]]; then
       if activate "$previous"; then
         if (( ${#running[@]} )) && ! systemctl restart "${running[@]}"; then
@@ -206,6 +244,7 @@ done
 switch_attempted=true
 activate "$release"
 install_capture_units
+migrate_state_dirs
 if (( ${#running[@]} )); then systemctl restart "${running[@]}"; fi
 printf 'Installed Transit capture worker commit %s\n' "$commit"
 switch_attempted=false

@@ -6,6 +6,7 @@ import os
 import random
 import re
 import subprocess
+import sys
 from datetime import UTC, datetime, time, timedelta
 from hashlib import sha256
 from zoneinfo import ZoneInfo
@@ -539,3 +540,122 @@ def test_clean_days_use_the_declared_max_gap(monkeypatch, declared, used):
     with pytest.raises(Stop):
         clean_day_inputs.clean_from_inputs(manifest, NOW.date(), {NOW.date(): Schedule()}, [])
     assert seen["max_gap_seconds"] == used
+
+
+def test_zstd_output_is_bounded_per_chunk_and_extra_frames_fail():
+    from transit_ops import history
+
+    items = [b"\0" * (2 << 20), b"\0" * (2 << 20)]
+    data, result = zstd_pack(items)
+    assert len(data) < 4096
+    stream = result.streams[0]
+    chunks = list(history.pack._decoded_zstd(io.BytesIO(data), stream))
+    assert max(map(len, chunks)) <= history.pack._CHUNK
+    assert sum(map(len, chunks)) == sum(map(len, items))
+    # A second, valid frame inside the declared size is refused, not ignored.
+    extra = zstd_pack([b"x"])[0]
+    longer = StreamEntry(0, 0, len(data) + len(extra), stream.source_bytes, 0, 2)
+    with pytest.raises(PackCorrupt, match="follow"):
+        list(read_pack(io.BytesIO(data + extra), [longer], result.captures, codec="zstd"))
+    # A frame that claims less original data than it holds stops at the limit.
+    short = StreamEntry(0, 0, len(data), stream.source_bytes - 1, 0, 2)
+    with pytest.raises(PackCorrupt):
+        list(read_pack(io.BytesIO(data), [short], result.captures, codec="zstd"))
+    truncated = StreamEntry(0, 0, len(data) - 8, stream.source_bytes, 0, 2)
+    with pytest.raises(PackCorrupt):
+        list(read_pack(io.BytesIO(data[:-8]), [truncated], result.captures, codec="zstd"))
+
+
+def test_spool_ships_and_prunes_oldest_hours_first_across_feeds(tmp_path):
+    storage = LocalBronzeStorage("local", tmp_path / "raw")
+    storage.root.mkdir()
+    spool = RawSpool(tmp_path / "spool", CITY, max_bytes=1 << 30)
+    day = datetime(2026, 11, 22, tzinfo=UTC)
+    stamps = [
+        ("vehicle_positions", day.replace(hour=3)),
+        ("trip_updates", day.replace(hour=9)),
+        ("vehicle_positions", day.replace(hour=9)),
+        ("alerts_feed", day + timedelta(days=1, hours=1)),
+        ("trip_updates", day + timedelta(days=1)),
+    ]
+    for feed, at in stamps:
+        spool_capture(spool, feed, at + timedelta(minutes=1), f"{feed} {at}".encode())
+    now = day + timedelta(days=1, hours=5)
+    order = [(h.day, h.hour, h.feed) for h in spool.pending_hours(now)]
+    assert order == sorted((at.date(), at.hour, feed) for feed, at in stamps)
+    kinds = {feed: "trip_updates" for feed, _ in stamps}
+    shipped, failed = spool.flush(storage, kinds, before=now)
+    assert not failed
+    assert [(m.utc_date, m.utc_hour) for m in shipped] == [
+        (at.date(), at.hour) for _, at in sorted(stamps, key=lambda s: (s[1], s[0]))
+    ]
+    # Pruning frees the oldest verified hour first, whatever its feed is named.
+    first = sorted(stamps, key=lambda s: s[1])[0]
+    spool.max_bytes = spool.used_bytes() - 1
+    spool.prune(storage, now=now)
+    remaining = {(h.feed, h.start) for f in spool.feeds() for h in spool.hours(f)}
+    assert (first[0], first[1]) not in remaining
+    assert len(remaining) == len(stamps) - 1
+
+
+def test_quiet_hours_end_finds_the_repeated_hour_on_a_fall_back_night():
+    quiet = CaptureQuietHours(start_local=time(0, 30), end_local=time(1, 30))
+    # 06:15 UTC on 2026-11-01 is 01:15 EST, the second 01:15 of the night.
+    at = datetime(2026, 11, 1, 6, 15, tzinfo=UTC)
+    assert in_quiet_hours(quiet, ZONE, at)
+    assert quiet_hours_end(quiet, ZONE, at) == datetime(2026, 11, 1, 6, 30, tzinfo=UTC)
+    first = datetime(2026, 11, 1, 5, 15, tzinfo=UTC)  # 01:15 EDT
+    assert quiet_hours_end(quiet, ZONE, first) == datetime(2026, 11, 1, 5, 30, tzinfo=UTC)
+
+
+def test_update_capture_moves_dynamic_user_state_and_restores_it_on_rollback(tmp_path):
+    text = CAPTURE_SCRIPT.read_text(encoding="utf-8")
+    functions = "\n".join(
+        _extract_function(text, name) for name in ("migrate_state_dirs", "restore_state_dirs")
+    )
+    harness = (
+        "set -euo pipefail\n"
+        'work=$WORK_DIR; command -v cygpath >/dev/null 2>&1 && work=$(cygpath -u "$WORK_DIR")\n'
+        'state_root="$work/var/lib"; log="$work/calls.log"; : >"$log"\n'
+        'mkdir -p "$state_root/private/transit-capture-stm"\n'
+        'mkdir -p "$state_root/transit-capture-octranspo"\n'
+        'echo "[1,2]" >"$state_root/private/transit-capture-stm/rate.json"\n'
+        'ln -s private/transit-capture-stm "$state_root/transit-capture-stm"\n'
+        '[[ -L "$state_root/transit-capture-stm" ]] || { echo NOSYMLINK; exit 0; }\n'
+        'systemctl() { echo "systemctl $*" >>"$log"; }\n'
+        'chown() { echo "chown $*" >>"$log"; }\n'
+        "cities=(stm octranspo)\nmigrated=()\n"
+        f"{functions}\n"
+        "migrate_state_dirs\n"
+        'echo "MIGRATED:${migrated[*]}"\n'
+        '[[ -d "$state_root/transit-capture-stm" && ! -L "$state_root/transit-capture-stm" ]]'
+        " && echo MOVED\n"
+        '[[ ! -e "$state_root/private/transit-capture-stm" ]] && echo PRIVATE_GONE\n'
+        'cat "$state_root/transit-capture-stm/rate.json"\n'
+        "restore_state_dirs\n"
+        '[[ -L "$state_root/transit-capture-stm" ]] && echo RELINKED\n'
+        'cat "$state_root/private/transit-capture-stm/rate.json"\n'
+        'cat "$log"\n'
+    )
+    env = {**os.environ, "WORK_DIR": str(tmp_path)}
+    if sys.platform == "win32":
+        env["MSYS"] = "winsymlinks:native"
+    result = subprocess.run(
+        [_find_bash(), "-c", harness], env=env, capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    if "NOSYMLINK" in result.stdout:
+        pytest.skip("This host cannot create symbolic links")
+    out = result.stdout
+    # Only the city with DynamicUser state moves; its rate state survives both ways.
+    assert "MIGRATED:stm\n" in out
+    assert "MOVED" in out and "PRIVATE_GONE" in out and "RELINKED" in out
+    assert out.count("[1,2]") == 2
+    assert "systemctl stop transit-capture@stm.service" in out
+    assert "chown -R transit-capture:transit-capture" in out
+    assert "octranspo" not in out.split("MIGRATED:")[1].split("\n")[0]
+    # The rollback restores the state before the old unit is restarted.
+    cleanup = _extract_function(text, "cleanup")
+    assert cleanup.index("restore_state_dirs") < cleanup.index('activate "$previous"')
+    main = text[text.index("switch_attempted=true\n") :]
+    assert main.index("migrate_state_dirs") < main.index("systemctl restart")
