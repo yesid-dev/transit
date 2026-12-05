@@ -19,6 +19,7 @@ import {
 	routeUsesLiveSnapshots,
 } from '#lib/site/routes.ts';
 import { departureFromKey } from '#lib/features/record/departureIdentity.ts';
+import { dayOneLiveRedirect } from '#lib/site/dayOneRecord.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import { readTimetable } from '#lib/server/timetable.ts';
 import { linePatterns } from '#lib/site/linePatterns.ts';
@@ -183,6 +184,10 @@ export const load: LayoutServerLoad = async (event) => {
 		timetable.lastCatalog,
 	);
 	if (selection.redirectHref) redirect(307, selection.redirectHref);
+	// A city on its first capture day has no Record yet: a link that names no view opens Live now.
+	// Redirecting before any HTML keeps the server render and hydration on the same view.
+	const dayOneLive = route !== null ? dayOneLiveRedirect(event.url, selection.provider) : null;
+	if (dayOneLive) redirect(307, dayOneLive);
 	if (selection.discoveryError) event.setHeaders({ 'cache-control': 'no-store' });
 	const schedule =
 		needsSchedule && selection.provider ? await timetable.loadEdition(selection.providerId) : null;

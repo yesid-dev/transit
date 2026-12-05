@@ -229,8 +229,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 	let response = mutableResponse(resolved, event.request.method === 'HEAD');
 	if (streamedRecord && response.ok) {
 		response = streamedResponse(response, event.request);
-	} else if (automaticSelection || hasScriptNonce(response)) {
-		// A runtime nonce belongs to this response.
+	} else if (automaticSelection || response.status === 307 || hasScriptNonce(response)) {
+		// Temporary redirects (geo selection, Day-1 Live default) and runtime nonces stay uncached.
 		response.headers.set('cache-control', 'no-store');
 	}
 

@@ -52,7 +52,10 @@ const city = {
 	inputs: { vehicle_positions: true },
 	alert_links: {},
 	lines_without_live_data: [],
+	record_through: '2026-11-20',
 };
+// A city on its first capture day: no complete day yet.
+const dayOneCity = { ...city, record_through: null, record_from: '2026-12-05' };
 
 function serverEvent(lang: 'fr' | undefined, pathname: string, binding = true) {
 	return {
@@ -246,6 +249,38 @@ describe('root server layout boot', () => {
 			v1: null,
 			serverBoot: 'failed',
 		});
+	});
+
+	it.each([
+		['/', '/?provider=sts', '/?provider=sts&frameMode=live'],
+		['/network', '/network?provider=sts', '/network?provider=sts&frameMode=live'],
+		['/fr', '/fr?provider=sts&period=7-days', '/fr?provider=sts&period=7-days&frameMode=live'],
+	])('opens a first-day city on Live now when %s names no view', async (_route, path, href) => {
+		const request = serverEvent(undefined, path);
+		harness.bootProvider.mockResolvedValue({ ...selection(null), provider: dayOneCity });
+		await expect(loadServerLayout(request)).rejects.toMatchObject({ status: 307, location: href });
+	});
+
+	it.each([
+		['an explicit Record view', '/?provider=sts&frameMode=record', dayOneCity],
+		['a Record-only screen', '/rankings?provider=sts', dayOneCity],
+		['a city with a complete day', '/?provider=stm', city],
+		[
+			'a city without live feeds',
+			'/?provider=sts',
+			{ ...dayOneCity, inputs: { vehicle_positions: false, trip_updates: false } },
+		],
+	])('keeps %s on Record', async (_case, path, provider) => {
+		const request = serverEvent(undefined, path);
+		harness.bootProvider.mockResolvedValue({ ...selection(null), provider });
+		await expect(loadServerLayout(request)).resolves.toMatchObject({ v1: null });
+	});
+
+	it('does not redirect unmatched 404 routes for a first-day city', async () => {
+		const request = serverEvent(undefined, '/vehicle/123/extra?provider=sts');
+		request.route.id = null;
+		harness.bootProvider.mockResolvedValue({ ...selection(null), provider: dayOneCity });
+		await expect(loadServerLayout(request)).resolves.toMatchObject({ v1: null });
 	});
 
 	it('records one failed bound boot so the universal loader does not repeat it server-side', async () => {
