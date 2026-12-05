@@ -1,7 +1,7 @@
 const COMMON_CUTS = [
-  "line", "direction", "hour", "time_band", "hour_from", "hour_to", "day_type", "effect", "cause", "format", "lang", "from_stop", "to_stop", "include_method",
+  "line", "direction", "hour", "time_band", "hour_from", "hour_to", "day_type", "route_type", "effect", "cause", "format", "lang", "from_stop", "to_stop", "include_method",
 ] as const;
-const LAYER_CUTS = ["lines", "route_type"] as const;
+const LAYER_CUTS = ["lines"] as const;
 const STRETCH_MEASURES = ["stretch_timing", "stretch_time_lost", "stretch_clear_run_speed"] as const;
 
 export interface RouteParamSpec {
@@ -259,7 +259,7 @@ export function parseQuestion(url: URL): ParsedQuestion | null {
   if (map) {
     const scope = [...params.keys()].filter((key) =>
       !["from", "to", "measure", "group", "view", "format", "lang", "include_method"].includes(key));
-    const mapCuts = [...LAYER_CUTS, "line", "direction", "hour", "time_band", "hour_from", "hour_to", "day_type", ...(waits ? ["stop"] : [])];
+    const mapCuts = [...LAYER_CUTS, "route_type", "line", "direction", "hour", "time_band", "hour_from", "hour_to", "day_type", ...(waits ? ["stop"] : [])];
     if (csv || !mapReading || scope.some((key) => !mapCuts.includes(key))) {
       throw new Error("invalid map measure");
     }

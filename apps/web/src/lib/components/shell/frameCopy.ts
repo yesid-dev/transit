@@ -20,6 +20,10 @@ export const frameCopy = {
 		recordOnly: 'This screen is a record. It has no live view.',
 		liveOnly: 'This screen shows the trip in progress.',
 		period: 'Period',
+		mode: 'Mode',
+		modes: {
+			all: 'All',
+		},
 		days: 'Days',
 		dayTypes: {
 			all: 'All days',
@@ -85,6 +89,10 @@ export const frameCopy = {
 		recordOnly: 'Cet écran présente un bilan. Il n’a pas de vue en direct.',
 		liveOnly: 'Cet écran montre le trajet en cours.',
 		period: 'Période',
+		mode: 'Mode',
+		modes: {
+			all: 'Tous',
+		},
 		days: 'Jours',
 		dayTypes: {
 			all: 'Tous les jours',

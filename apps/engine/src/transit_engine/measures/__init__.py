@@ -44,7 +44,12 @@ from transit_engine.measures.model import (
 )
 from transit_engine.measures.registry import ask, methods
 from transit_engine.measures.series import answer_csv
-from transit_engine.measures.window import ReadWindow, daily_partial, read_window
+from transit_engine.measures.window import (
+    ReadWindow,
+    daily_partial,
+    read_window,
+    route_type_clause,
+)
 
 __all__ = [
     "ALERT_COUNTS_ID",
@@ -90,5 +95,6 @@ __all__ = [
     "punctuality_values",
     "read_window",
     "render_csv",
+    "route_type_clause",
     "vehicle_rows",
 ]

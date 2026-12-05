@@ -50,6 +50,7 @@
 		providerId?: string;
 		provider: PublicCity | null;
 		providers?: PublicProvider[];
+		routeTypes?: readonly number[];
 		discoveryError?: boolean;
 		search?: string;
 		searchList?: SearchList;
@@ -70,6 +71,7 @@
 		providerId,
 		provider,
 		providers,
+		routeTypes = [],
 		discoveryError,
 		search = $bindable(''),
 		searchList,
@@ -86,7 +88,7 @@
 	let announcementHeight = $state(0);
 	let now = $state(new Date());
 	const clock = $derived(frameClock(provider, now));
-	const frame = $derived(frameControlsState(url, clock, errorPage));
+	const frame = $derived(frameControlsState(url, clock, errorPage, routeTypes));
 	// An agency that publishes no notices has no period or view to choose on Service alerts.
 	const noAlertChoices = $derived(
 		provider != null &&

@@ -44,7 +44,7 @@ from transit_engine.measures.model import (
     Text,
     fr_pct,
 )
-from transit_engine.measures.window import ReadWindow, grouped_batches
+from transit_engine.measures.window import ReadWindow, grouped_batches, route_type_clause
 from transit_engine.series import (
     LOCAL_HOUR,
     LOCAL_HOUR_BUCKET,
@@ -223,6 +223,7 @@ def _vehicle_stats_body(
     by_hour: bool = False,
     by_line: bool = False,
     vehicle: str | None = None,
+    route_type: int | None = None,
     include_network: bool = False,
     shared_sources: bool = False,
     conn: duckdb.DuckDBPyConnection | None = None,
@@ -239,7 +240,14 @@ def _vehicle_stats_body(
     service_segments = ""
     trip_starts = ""
     trip_start_join = ""
-    keys = f"SELECT {entity} AS entity FROM selected GROUP BY entity"
+    keys = (
+        "SELECT DISTINCT entity FROM ("
+        "SELECT entity FROM service WHERE entity IS NOT NULL "
+        "UNION SELECT entity FROM trip_counts WHERE entity IS NOT NULL"
+        ")"
+        if route_type is not None and by_vehicle
+        else f"SELECT {entity} AS entity FROM selected GROUP BY entity"
+    )
     if by_line:
         entity = service_entity = "route_id"
         keys = "SELECT entity FROM routes"
@@ -295,7 +303,12 @@ def _vehicle_stats_body(
         if include_network else ""
     )
     if include_network:
-        keys += " UNION ALL SELECT NULL::VARCHAR WHERE EXISTS (SELECT 1 FROM selected)"
+        keys += (
+            " UNION SELECT NULL::VARCHAR WHERE EXISTS (SELECT 1 FROM selected)"
+            if route_type is not None and by_vehicle
+            else " UNION ALL SELECT NULL::VARCHAR WHERE EXISTS (SELECT 1 FROM selected)"
+        )
+    rt_clause, rt_params = route_type_clause(route_type, str(scope[1]))
     params: list[object] = []
     if shared_sources:
         if reporting or completion:
@@ -321,10 +334,10 @@ def _vehicle_stats_body(
             {polls_cte}
             {cadence_cte},
             trips AS (
-                SELECT * FROM all_trips WHERE service_date BETWEEN ? AND ?
+                SELECT * FROM all_trips WHERE service_date BETWEEN ? AND ? {rt_clause}
             )
         """
-        params.extend([scope[2], scope[3]])
+        params.extend([scope[2], scope[3], *rt_params])
         position_vehicle_filter = ""
         if vehicle is not None and not by_hour:
             position_vehicle_filter = "WHERE vehicle_id = ?"
@@ -359,13 +372,14 @@ def _vehicle_stats_body(
             trips AS MATERIALIZED (
                 SELECT * FROM read_parquet(?, hive_partitioning = false)
                 WHERE provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?
+                    {rt_clause}
             )
         """
         params.extend([paths[VEHICLE_POSITIONS], *scope[:2], paths[FEED_POLLS], *scope[:2]])
         position_vehicle_filter = ""
         if vehicle is not None and not by_hour:
             position_vehicle_filter = "WHERE vehicle_id = ?"
-        params.extend([paths[TRIP_DAYS], *scope])
+        params.extend([paths[TRIP_DAYS], *scope, *rt_params])
         if position_vehicle_filter:
             params.append(vehicle)
 
@@ -386,6 +400,12 @@ def _vehicle_stats_body(
     reporting_counts = "0, 0, 0, 0"
     reporting_join = ""
     longest_silent_cols = "NULL::BIGINT, NULL::VARCHAR"
+    silence_mode_filter = (
+        "AND EXISTS (SELECT 1 FROM trips t "
+        "WHERE t.service_date = s.service_date AND t.trip_id = s.trip_id)"
+        if route_type is not None
+        else ""
+    )
     if reporting:
         reporting_sql = f"""
         , vp_coverage_buckets AS (
@@ -408,6 +428,7 @@ def _vehicle_stats_body(
                 AND c.covered_to >= s.next_capture
             WHERE s.service_date IS NOT NULL AND s.trip_id IS NOT NULL
                 AND (s.service_date, s.trip_id) = (s.next_service_date, s.next_trip)
+                {silence_mode_filter}
                 AND epoch_us(s.next_capture) - epoch_us(s.last_seen_at_utc) > greatest(
                     {vehicle_gap_us_sql("s.cadence_us")},
                     {MIN_REPORTING_SILENCE_MINUTES * 60_000_000}
@@ -577,6 +598,19 @@ def _vehicle_stats_body(
             CROSS JOIN terminus_summary tc"""
         params.extend([paths[STOP_EVENTS], *scope])
 
+    assignment_join = (
+        "JOIN trips t USING (service_date, trip_id) "
+        "WHERE t.state IN ('ran', 'unconfirmed', 'added')"
+        if route_type is not None
+        else "LEFT JOIN trips t USING (service_date, trip_id) "
+        "WHERE t.state IS NULL OR t.state IN ('ran', 'unconfirmed', 'added')"
+    )
+    service_mode_filter = (
+        "AND EXISTS (SELECT 1 FROM trips t "
+        "WHERE t.service_date = sequenced.service_date AND t.trip_id = sequenced.trip_id)"
+        if route_type is not None
+        else ""
+    )
     positions_cte = (
         f"positions AS (SELECT * FROM all_positions {position_vehicle_filter})"
         if position_vehicle_filter
@@ -606,8 +640,7 @@ def _vehicle_stats_body(
                 WHERE service_date IS NOT NULL AND trip_id IS NOT NULL
                     AND nullif(trim(vehicle_id), '') IS NOT NULL
             ) p
-            LEFT JOIN trips t USING (service_date, trip_id)
-            WHERE t.state IS NULL OR t.state IN ('ran', 'unconfirmed', 'added')
+            {assignment_join}
         ), sequenced AS (
             SELECT p.*, cadence.cadence_us, lead(trip_id) OVER captured AS next_trip,
                 lead(service_date) OVER captured AS next_service_date,
@@ -624,7 +657,7 @@ def _vehicle_stats_body(
                 {service_days} AS days,
                 sum({service_weight}) AS service_us
             FROM sequenced {service_segments}
-            WHERE service_date IS NOT NULL AND trip_id IS NOT NULL
+            WHERE service_date IS NOT NULL AND trip_id IS NOT NULL {service_mode_filter}
             {entity_groups}
         ), trip_entities AS (
             SELECT DISTINCT {entity} AS entity, service_date, trip_id
@@ -791,6 +824,7 @@ def vehicle_rows(
         by_hour=question.group == "hour",
         by_line=question.group == "line",
         vehicle=question.vehicle,
+        route_type=question.route_type,
         include_network=include_network,
         shared_sources=True,
         conn=conn,

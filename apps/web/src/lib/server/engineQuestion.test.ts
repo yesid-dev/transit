@@ -124,6 +124,52 @@ describe('periodQuestion day_type and time_band cuts', () => {
 		expect(params.hour).toBe('8');
 		expect(params).not.toHaveProperty('time_band');
 	});
+
+	it('forwards route_type to eligible /measure and /ranking queries and omits it on entity-scoped or feed queries', () => {
+		const modePeriod: EnginePeriod = { ...cutPeriod, route_type: 1 };
+		expect(measureQuestion('punctuality', modePeriod).parameters.route_type).toBe('1');
+		expect(overviewRankingQuestion('line', modePeriod).parameters.route_type).toBe('1');
+		expect(
+			periodQuestion(modePeriod, '/measure', { measure: 'alert_counts' }).parameters,
+		).toEqual({
+			from: '2026-11-08',
+			to: '2026-11-14',
+			route_type: '1',
+			measure: 'alert_counts',
+		});
+		expect(
+			periodQuestion({ ...cutPeriod, route_type: 0 }, '/measure', { measure: 'vehicles' })
+				.parameters.route_type,
+		).toBe('0');
+		expect(
+			periodQuestion(modePeriod, '/ranking', { kind: 'vehicle', measure: 'vehicle_on_time' })
+				.parameters.route_type,
+		).toBe('1');
+
+		// Entity-scoped (line/vehicle), feed scorecard, data-health, and map queries omit frame route_type.
+		expect(
+			periodQuestion(modePeriod, '/measure', { measure: 'on_time', line: '24' }).parameters,
+		).not.toHaveProperty('route_type');
+		expect(
+			periodQuestion(modePeriod, '/measure', { measure: 'vehicles', vehicle: '40061' }).parameters,
+		).not.toHaveProperty('route_type');
+		for (const measure of [
+			'poll_success',
+			'feed_update_interval',
+			'feed_age_at_capture',
+			'open_data_scorecard',
+		]) {
+			expect(
+				periodQuestion(modePeriod, '/measure', { measure }).parameters,
+			).not.toHaveProperty('route_type');
+		}
+		expect(dataHealthQuestion(modePeriod).parameters).not.toHaveProperty('route_type');
+		expect(mapRecordQuestion(modePeriod).parameters).not.toHaveProperty('route_type');
+		expect(
+			mapRecordQuestion(modePeriod, undefined, undefined, undefined, { vehicleType: 3 }).parameters
+				.route_type,
+		).toBe('3');
+	});
 });
 
 describe('isHeavyQuestion', () => {

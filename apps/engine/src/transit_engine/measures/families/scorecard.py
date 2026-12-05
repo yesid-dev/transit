@@ -47,6 +47,7 @@ from transit_engine.measures.window import (
     daily_partial,
     hour_range_sql,
     read_window,
+    route_type_clause,
 )
 from transit_engine.series import (
     LOCAL_HOUR,
@@ -442,6 +443,7 @@ def vehicle_counts(
     *,
     start_date: date | None = None,
     end_date: date | None = None,
+    route_type: int | None = None,
 ) -> tuple[dict[str, int], list[str]]:
     direction = "t.direction_id" if trips else "NULL::INTEGER"
     join = (
@@ -452,6 +454,9 @@ def vehicle_counts(
     """
         if trips
         else ""
+    )
+    rt_clause, rt_params = route_type_clause(
+        route_type, versions[0] if versions else "0", alias="t"
     )
     tail = vehicle_tail_sql("v.next_start", "v.last_seen_at_utc", "cadence.cadence_us")
     weight = vehicle_duration_us_sql(
@@ -512,6 +517,7 @@ def vehicle_counts(
                 )} AS ends_at,
                 {tail} AS tail_us
             FROM sequenced v {vehicle_cadence_join("v.last_seen_at_utc")} {join}
+            WHERE true {rt_clause}
         ), weighted AS (
             SELECT *, {weight} AS weight FROM vehicles WHERE {filters}
         ), selected AS (
@@ -529,6 +535,7 @@ def vehicle_counts(
             city,
             versions,
             *([trips] if trips else []),
+            *rt_params,
             *weight_args,
             *arguments,
             *reading_args,
@@ -548,7 +555,11 @@ def coverage_counts(
     filters: str,
     arguments: list[object],
     stop: str | None,
+    route_type: int | None = None,
 ) -> Result:
+    rt_clause, rt_params = route_type_clause(
+        route_type, versions[0] if versions else "0", alias="t"
+    )
     stop_filter = (
         """
         AND EXISTS (
@@ -579,7 +590,7 @@ def coverage_counts(
             ), selected AS (
                 SELECT route_id, state = 'added' AS added, first_capture_utc IS NOT NULL AS seen,
                     service_date IN (SELECT service_date FROM gap_days) AS capture_gap
-                FROM trips t WHERE {filters} {stop_filter}
+                FROM trips t WHERE {filters} {rt_clause} {stop_filter}
             ), by_route AS (
                 SELECT route_id, count(*) FILTER (added) AS added,
                     count(*) FILTER (NOT added) AS scheduled,
@@ -597,6 +608,7 @@ def coverage_counts(
                 city,
                 versions,
                 *arguments,
+                *rt_params,
                 *([paths[STOP_EVENTS], stop] if stop is not None else []),
             ],
         ).fetchone() or (None, None, None)
@@ -648,23 +660,44 @@ def coverage_counts(
 
 def prediction_result(
     conn: duckdb.DuckDBPyConnection,
-    batches: list[list[str]],
+    batches: list[dict[str, list[str]]],
     city: str,
     versions: list[str],
     filters: str,
     arguments: list[object],
+    route_type: int | None = None,
 ) -> Result:
     bases = {horizon: Counter[str]() for horizon in HORIZONS}
     signed = {horizon: Counter[int]() for horizon in HORIZONS}
     absolute = {horizon: Counter[int]() for horizon in HORIZONS}
     within = Counter[int]()
-    for paths in batches:
+    rt_clause, rt_params = route_type_clause(
+        route_type, versions[0] if versions else "0", alias="t"
+    )
+    for batch in batches:
+        paths = batch[PREDICTION_SAMPLES]
+        type_cut = ""
+        type_args: list[object] = []
+        if rt_clause:
+            if rt_params:
+                type_cut = f"""
+                    AND EXISTS (
+                        SELECT 1 FROM read_parquet(?, hive_partitioning = false) t
+                        WHERE t.provider = p.provider
+                            AND t.cleaning_version = p.cleaning_version
+                            AND t.service_date = p.service_date AND t.trip_id = p.trip_id
+                            {rt_clause}
+                    )
+                """
+                type_args = [batch[TRIP_DAYS], *rt_params]
+            else:
+                type_cut = rt_clause
         rows = conn.execute(
             f"""
             WITH samples AS (
-                SELECT horizon_minutes, basis, error_seconds
-                FROM read_parquet(?, hive_partitioning = false)
-                WHERE provider = ? AND cleaning_version = ANY(?) AND {filters}
+                SELECT p.horizon_minutes, p.basis, p.error_seconds
+                FROM read_parquet(?, hive_partitioning = false) p
+                WHERE p.provider = ? AND p.cleaning_version = ANY(?) AND {filters} {type_cut}
             )
             SELECT horizon_minutes, basis,
                 CASE WHEN basis = 'vehicle_stopped' THEN
@@ -677,7 +710,7 @@ def prediction_result(
                 count(*), count(*) FILTER (basis = 'vehicle_stopped' AND abs(error_seconds) <= 60)
             FROM samples GROUP BY horizon_minutes, basis, signed, absolute
             """,
-            [paths, city, versions, *arguments],
+            [paths, city, versions, *arguments, *type_args],
         ).fetchall()
         for horizon, basis, signed_edge, absolute_edge, count, in_band in rows:
             bases[horizon][basis] += count
@@ -989,10 +1022,14 @@ def scorecard_answer(
             continue
         manifests: dict[str, dict[str, Any]] = {}
         extra_tables: tuple[str, ...] = ()
-        if group == source_groups[1] and question.direction is not None:
+        if group == source_groups[1] and (
+            question.direction is not None or question.route_type is not None
+        ):
             extra_tables = (TRIP_DAYS,)
         if group == source_groups[2] and question.stop is not None:
             extra_tables = (STOP_EVENTS,)
+        if group == source_groups[3] and question.route_type is not None:
+            extra_tables = (TRIP_DAYS,)
         window = read_window(
             conn,
             store,
@@ -1059,6 +1096,7 @@ def scorecard_answer(
                         question.hour_range(),
                         start_date=day_date,
                         end_date=day_date,
+                        route_type=question.route_type,
                     ),
                 )
                 without_trip.update(ids)
@@ -1150,6 +1188,7 @@ def scorecard_answer(
                 filters,
                 arguments,
                 question.stop,
+                question.route_type,
             )
         else:
             hour_sql = None
@@ -1166,11 +1205,12 @@ def scorecard_answer(
             filters, arguments = cuts(question, hour_sql)
             results[group[0]] = prediction_result(
                 conn,
-                [batch[PREDICTION_SAMPLES] for batch in window.batches()],
+                list(window.batches()),
                 question.city,
                 versions,
                 filters,
                 arguments,
+                question.route_type,
             )
         for item in items:
             gap_days = set(results[item.id].gap_days)

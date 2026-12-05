@@ -16,13 +16,14 @@ export const load: PageServerLoad = async (event) => {
 		});
 	}
 
-	const { period, day_type, time_band } = parseAnswerFrameState(
+	const { period, day_type, time_band, route_type } = parseAnswerFrameState(
 		event.url.searchParams,
 		frameClock(provider),
 	);
 	const visitorIp = event.request.headers.get('cf-connecting-ip');
 	return readyAnswers({
 		view: 'record' as const,
-		networkRecord: period && loadNetworkRecord({ ...period, city, visitorIp, day_type, time_band }),
+		networkRecord:
+			period && loadNetworkRecord({ ...period, city, visitorIp, day_type, time_band, route_type }),
 	});
 };

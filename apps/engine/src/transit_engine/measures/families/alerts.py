@@ -6,7 +6,7 @@ from typing import Any
 
 import duckdb
 
-from transit_engine.clean_manifest import ALERTS
+from transit_engine.clean_manifest import ALERTS, TRIP_DAYS
 from transit_engine.measures.model import (
     ALERT_COUNTS_ID,
     ALERT_ENTITY_GROUPS,
@@ -48,9 +48,36 @@ def alert_rows(
     alert_paths = [path for path in paths[ALERTS] if path]
     if not alert_paths:
         return {(): Batch()} if group is None and question.group is None else {}
+    if question.route_type is not None and int(version) < 6:
+        return {(): Batch()} if group is None and question.group is None else {}
     filters = []
     arguments: list[object] = []
+    mode_cte = ""
+    mode_params: list[object] = []
+    entity_filter = ""
     for cut, value in question.cuts().items():
+        if cut == "route_type":
+            mode_cte = """mode_routes AS (
+            SELECT DISTINCT route_id
+            FROM read_parquet(?, hive_partitioning = false)
+            WHERE provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?
+                AND route_id IS NOT NULL AND route_type = ?
+        ), """
+            mode_params = [
+                paths[TRIP_DAYS],
+                question.city,
+                version,
+                question.start,
+                question.end,
+                value,
+            ]
+            filters.append(
+                "EXISTS (SELECT 1 FROM unnest(route_ids) r(route_id) "
+                "SEMI JOIN mode_routes USING (route_id))"
+            )
+            if group == "line" or question.group == "line":
+                entity_filter = "AND entity IN (SELECT route_id FROM mode_routes)"
+            continue
         filters.append(
             {
                 "line": "list_contains(route_ids, ?)",
@@ -112,7 +139,7 @@ def alert_rows(
         """
     rows = conn.execute(
         f"""
-        WITH bounds AS (
+        WITH {mode_cte}bounds AS (
             SELECT timezone(getvariable('service_timezone'), ?::DATE::TIMESTAMP) AS window_start,
                 timezone(getvariable('service_timezone'), (?::DATE + 1)::TIMESTAMP) AS window_end
         ), periods AS (
@@ -136,12 +163,16 @@ def alert_rows(
         ), valid AS (
             SELECT DISTINCT entity, source, alert_id, version, starts, ends{notice_columns}
             FROM clipped
-            WHERE starts < ends OR (observed_only AND first_seen_at_utc = last_seen_at_utc
-                AND starts = first_seen_at_utc AND starts < window_end AND starts = ends)
+            WHERE (starts < ends OR (observed_only AND first_seen_at_utc = last_seen_at_utc
+                AND starts = first_seen_at_utc AND starts < window_end AND starts = ends))
+                {entity_filter}
         )
         SELECT DISTINCT {projection}{notice_columns} FROM valid {segments}
         """,
-        [question.start, question.end, alert_paths, question.city, version, *arguments],
+        [
+            *mode_params, question.start, question.end, alert_paths, question.city, version,
+            *arguments,
+        ],
     ).fetchall()
     result: dict[EntityKey, Batch] = {}
     for entity, source, alert_id, revision, start, end, *notice in rows:

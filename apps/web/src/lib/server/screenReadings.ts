@@ -70,7 +70,11 @@ export async function readScreenAgain(again: ScreenAgain, only: ReadonlySet<stri
 	const { city, visitorIp } = scope;
 	const cuts = parseFrameCuts(page);
 	const cutScope = { ...scope, ...cuts };
-	const dayCutScope = { ...scope, ...(cuts.day_type ? { day_type: cuts.day_type } : {}) };
+	const dayCutScope = {
+		...scope,
+		...(cuts.day_type ? { day_type: cuts.day_type } : {}),
+		...(cuts.route_type !== undefined ? { route_type: cuts.route_type } : {}),
+	};
 	const timetable = () => getScheduleEdition(city, visitorIp);
 	switch (screen) {
 		case 'overview':

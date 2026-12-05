@@ -477,6 +477,7 @@
 		providerId={data.providerId}
 		provider={data.provider}
 		providers={data.providers}
+		routeTypes={data.routeTypes}
 		discoveryError={data.discoveryError}
 		bind:search={topSearch}
 		{searchList}

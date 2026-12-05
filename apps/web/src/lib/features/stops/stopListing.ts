@@ -1,6 +1,7 @@
 import { fromSearchParams } from '#lib/filters/index.ts';
 import { foldSearchText, tokenMatchScore } from '#lib/search/normalize.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
+import { parseFrameRouteType } from '#lib/site/frameState.ts';
 import { intl, type Locale } from '#lib/i18n/index.ts';
 import type { FinderCell, FinderSeries } from '#lib/server/engine.ts';
 import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
@@ -25,6 +26,16 @@ export function stopListingView(params: URLSearchParams) {
 /** Match only the current timetable, preserving travel order when a line is selected. */
 export function listStops(schedule: ScheduleEdition, params: URLSearchParams, locale: Locale) {
 	const { query, route, shown } = stopListingView(params);
+	const routeType = parseFrameRouteType(params.get('route_type'));
+	const scopedRoutes =
+		routeType === undefined
+			? schedule.routes
+			: schedule.routes.filter((line) => line.type === routeType);
+	const allowedRouteIds =
+		routeType === undefined ? null : new Set(scopedRoutes.map((line) => line.id));
+	const scopedStops = allowedRouteIds
+		? schedule.stops.filter((stop) => (stop.routes ?? []).some((id) => allowedRouteIds.has(id)))
+		: schedule.stops;
 	const folded = foldSearchText(query);
 	const lines = new Map(schedule.routes.map((line) => [line.id, line]));
 	const order = new Map<string, number>();
@@ -34,7 +45,7 @@ export function listStops(schedule: ScheduleEdition, params: URLSearchParams, lo
 		}
 	}
 	const compare = intl.collator(locale, { numeric: true, sensitivity: 'base' }).compare;
-	const matching = schedule.stops.flatMap((stop) => {
+	const matching = scopedStops.flatMap((stop) => {
 		const ids = stop.routes ?? [];
 		if (route && !ids.includes(route) && !order.has(stop.id)) return [];
 		const lineCodes = ids.map((id) => lines.get(id)?.short ?? id);
@@ -55,7 +66,7 @@ export function listStops(schedule: ScheduleEdition, params: URLSearchParams, lo
 	});
 	return {
 		total: matching.length,
-		count: schedule.stops.length,
+		count: scopedStops.length,
 		rows: matching.slice(0, shown).map(({ stop, lineCodes }) => ({
 			id: stop.id,
 			name: stop.name,
@@ -63,7 +74,7 @@ export function listStops(schedule: ScheduleEdition, params: URLSearchParams, lo
 			routeIds: stop.routes ?? [],
 			lineCodes,
 		})),
-		lines: schedule.routes,
+		lines: scopedRoutes,
 	};
 }
 

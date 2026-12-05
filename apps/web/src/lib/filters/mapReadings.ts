@@ -32,7 +32,7 @@ export interface MapRecordCuts {
 	readonly hours?: readonly [number, number];
 }
 
-export const MAP_READING_KEYS = ['vehicleType', 'mapDirection'] as const;
+export const MAP_READING_KEYS = ['vehicleType', 'mapDirection', 'route_type'] as const;
 
 export function readMapDayType(value: string | null): MapDayType | undefined {
 	return ALL_MAP_DAY_TYPES.find((item) => item === value);
@@ -91,7 +91,8 @@ export function hasMapReadingFilters(filters?: MapReadingFilters): boolean {
 }
 
 export function readMapReadingFilters(params: URLSearchParams): MapReadingFilters | undefined {
-	const vehicleType = readMapVehicleType(params.get('vehicleType'));
+	const vehicleType =
+		readMapVehicleType(params.get('route_type')) ?? readMapVehicleType(params.get('vehicleType'));
 	const rawDirection = params.get('mapDirection');
 	const direction = rawDirection === '0' ? 0 : rawDirection === '1' ? 1 : undefined;
 	const filters: MapReadingFilters = { vehicleType, direction };

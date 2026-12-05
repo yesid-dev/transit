@@ -28,7 +28,13 @@ from transit_engine.measures.model import (
     Question,
     Text,
 )
-from transit_engine.measures.window import ReadWindow, cuts, entity_sql, hour_range_sql
+from transit_engine.measures.window import (
+    ReadWindow,
+    cuts,
+    entity_sql,
+    hour_range_sql,
+    route_type_clause,
+)
 from transit_engine.series import (
     HOUR_GROUPS,
     LOCAL_HOUR_BUCKET,
@@ -151,14 +157,20 @@ def crowding_rows(
             FROM read_parquet(?, hive_partitioning = false)
             WHERE provider = ? AND cleaning_version = ?
         )"""
-    if question.direction is not None or question.group == "direction":
-        direction = "t.direction_id"
+    if (
+        question.direction is not None
+        or question.group == "direction"
+        or question.route_type is not None
+    ):
+        if question.direction is not None or question.group == "direction":
+            direction = "t.direction_id"
         join = """
             LEFT JOIN read_parquet(?, hive_partitioning = false) t
               ON (v.provider, v.cleaning_version, v.service_date, v.trip_id) =
                  (t.provider, t.cleaning_version, t.service_date, t.trip_id)
         """
         inputs.append(paths[TRIP_DAYS])
+    rt_clause, rt_params = route_type_clause(question.route_type, version, alias="t")
     weight = vehicle_duration_us_sql(
         "captured_at_utc", "last_seen_at_utc", "tail_us", "cadence_us"
     )
@@ -223,7 +235,7 @@ def crowding_rows(
             FROM sequenced v
             {vehicle_cadence_join("v.last_seen_at_utc")}
             {join}
-            WHERE (?::VARCHAR IS NULL OR v.route_id = ?)
+            WHERE (?::VARCHAR IS NULL OR v.route_id = ?) {rt_clause}
         ), cuts AS (
             SELECT *, {entity_sql(group, question.group, entity_hour)} AS entity,
                 {filters} AS matches,
@@ -246,6 +258,7 @@ def crowding_rows(
             *inputs,
             question.line,
             question.line,
+            *rt_params,
             *arguments,
         ],
     ).fetchall()

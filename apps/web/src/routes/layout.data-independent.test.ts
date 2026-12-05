@@ -237,6 +237,7 @@ function renderRoot(pathname: string, lang: 'en' | 'fr', v1: V1Context | null) {
 		v1Error: v1 === null,
 		loadSnapshots: pathname.includes('/map') || pathname === '/network',
 		schedule: null,
+		routeTypes: [],
 		serverBoot: v1 ? ('succeeded' as const) : ('failed' as const),
 		providerId: v1?.manifest.provider ?? 'stm',
 		defaultProviderId: 'stm',

@@ -92,6 +92,7 @@ export const load: PageServerLoad = async (event) => {
 						...period,
 						day_type: answerFrame?.day_type,
 						time_band: answerFrame?.time_band,
+						route_type: answerFrame?.route_type,
 					},
 					id,
 					undefined,

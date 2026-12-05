@@ -5,8 +5,17 @@ import { overviewSelection } from './screenQuestions.ts';
 
 type Edition = ScheduleEdition | Promise<ScheduleEdition | null> | null;
 
-function scheduleTotals(edition: ScheduleEdition | null) {
-	return edition ? { lines: edition.routes.length, stops: edition.stops.length } : null;
+function scheduleTotals(edition: ScheduleEdition | null, routeType?: number) {
+	if (!edition) return null;
+	if (routeType === undefined) {
+		return { lines: edition.routes.length, stops: edition.stops.length };
+	}
+	const matchingRoutes = edition.routes.filter((route) => route.type === routeType);
+	const routeIds = new Set(matchingRoutes.map((route) => route.id));
+	const stops = edition.stops.filter((stop) =>
+		(stop.routes ?? []).some((id) => routeIds.has(id)),
+	).length;
+	return { lines: matchingRoutes.length, stops };
 }
 
 /**
@@ -37,8 +46,8 @@ export function readOverviewRecord(
 			: undefined,
 		totals: include('totals')
 			? schedule instanceof Promise
-				? schedule.then(scheduleTotals)
-				: scheduleTotals(schedule)
+				? schedule.then((edition) => scheduleTotals(edition, scope.route_type))
+				: scheduleTotals(schedule, scope.route_type)
 			: undefined,
 		trend: include('trend') ? getRecordAnswer(...questions.trend) : undefined,
 		previous: questions.previous,

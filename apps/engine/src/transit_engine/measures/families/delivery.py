@@ -30,7 +30,13 @@ from transit_engine.measures.model import (
     format_gtfs_time,
     single_day_departure,
 )
-from transit_engine.measures.window import ReadWindow, cuts, entity_sql, grouped_batches
+from transit_engine.measures.window import (
+    ReadWindow,
+    cuts,
+    entity_sql,
+    grouped_batches,
+    route_type_clause,
+)
 from transit_engine.series import local_hour_sql
 
 DELIVERY_EXCLUDED = ("added", "route_without_live_data", "capture_gap")
@@ -102,6 +108,7 @@ def service_delivered_rows(
             ) stops USING (service_date, trip_id)
         """
         stop_params = [paths[STOP_EVENTS], *scope, question.stop]
+    rt_clause, rt_params = route_type_clause(question.route_type, version)
     trips_sql = f"""
         SELECT service_date, trip_id, route_id, direction_id, scheduled_start_utc, state,
             route_has_live_data,
@@ -111,9 +118,9 @@ def service_delivered_rows(
             CASE WHEN state = 'cancelled'
                 THEN epoch(scheduled_start_utc - cancellation_notice_utc) END AS lead_seconds
         FROM read_parquet(?, hive_partitioning = false) {stop_join}
-        WHERE {window} AND {cut_sql}
+        WHERE {window} AND {cut_sql} {rt_clause}
     """
-    parameters = [paths[TRIP_DAYS], *stop_params, *scope, *filters]
+    parameters = [paths[TRIP_DAYS], *stop_params, *scope, *filters, *rt_params]
     counters = dict(DELIVERY_AGGREGATES)
     if group:
         counters["live_candidates"] = "count(*) FILTER (state <> 'added' AND route_has_live_data)"

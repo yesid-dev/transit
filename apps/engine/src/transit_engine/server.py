@@ -178,6 +178,7 @@ def _question(
         "hour_from",
         "hour_to",
         "day_type",
+        "route_type",
         "effect",
         "cause",
         "format",
@@ -191,7 +192,7 @@ def _question(
         required.add("measure")
         optional.update({
             "stop", "departure", "vehicle", "group", "alert_details", "view", "include_overall",
-            "lines", "route_type",
+            "lines",
         })
     if len(raw) > 4096 or re.search(rb"%(?![a-fA-F0-9]{2})", raw):
         raise ValueError("invalid query string")

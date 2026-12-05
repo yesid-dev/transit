@@ -237,4 +237,50 @@ describe('frame control state', () => {
 			customHours: undefined,
 		});
 	});
+
+	it('hides the Mode slicer on single-mode cities and shows it on multi-mode eligible screens', () => {
+		const multi = [3, 1];
+		const single = [3];
+		const withModes = (href: string, routeTypes: readonly number[]) =>
+			frameControlsState(new URL(href, 'https://transit.test'), clock(), false, routeTypes);
+
+		for (const href of [
+			'/',
+			'/network?frameMode=record',
+			'/lines',
+			'/stops',
+			'/stop/S1?frameMode=record',
+			'/rankings',
+			'/vehicles?frameMode=record',
+			'/map?frameMode=live',
+			'/map?frameMode=record&mapLayer=stops',
+		]) {
+			expect(withModes(href, []).showModeCut).toBe(false);
+			expect(withModes(href, single).showModeCut).toBe(false);
+			expect(withModes(href, multi).showModeCut).toBe(true);
+		}
+
+		for (const href of [
+			'/lines/24?frameMode=record',
+			'/vehicle/40061?frameMode=record',
+			'/alerts?frameMode=record',
+			'/status?frameMode=record',
+			'/receipt',
+			'/download',
+			'/?frameMode=live',
+			'/network?frameMode=live',
+		]) {
+			expect(withModes(href, multi).showModeCut).toBe(false);
+		}
+
+		expect(
+			frameControlsState(new URL('/lines', 'https://transit.test'), clock(), true, multi)
+				.showModeCut,
+		).toBe(false);
+
+		// Resolves canonical route_type and falls back to legacy vehicleType on /map.
+		expect(withModes('/lines?route_type=1', multi).route_type).toBe(1);
+		expect(withModes('/map?frameMode=live&vehicleType=3', multi).route_type).toBe(3);
+		expect(withModes('/map?frameMode=live&route_type=1&vehicleType=3', multi).route_type).toBe(1);
+	});
 });

@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
 	carryFrameState,
 	dailyReportPeriod,
+	distinctRouteTypes,
 	frameHref,
 	clockOnFocus,
 	frameClock,
 	parseAnswerFrameState,
+	parseFrameRouteType,
 	parseFrameState,
 	periodError,
 	presetPeriod,
@@ -292,4 +294,56 @@ it('parses, carries, and updates day_type and time_band cuts across frame URLs',
 	expect(cleared.searchParams.has('time_band')).toBe(false);
 	expect(cleared.searchParams.has('time')).toBe(false);
 	expect(cleared.searchParams.has('hour')).toBe(false);
+});
+
+it('parses, orders, carries, and clears route_type across frame URLs', () => {
+	const current = clock(today);
+	expect(parseFrameRouteType('0')).toBe(0);
+	expect(parseFrameRouteType('1')).toBe(1);
+	expect(parseFrameRouteType('3')).toBe(3);
+	expect(parseFrameRouteType('11')).toBe(11);
+	for (const bad of [null, '', '-1', '99', 'bus', '3.5']) {
+		expect(parseFrameRouteType(bad)).toBeUndefined();
+	}
+
+	expect(
+		distinctRouteTypes([
+			{ type: 4 },
+			{ type: 1 },
+			{ type: 3 },
+			{ type: null },
+			{ type: 0 },
+			{ type: 3 },
+			{ type: 2 },
+			{ type: 99 },
+		]),
+	).toEqual([3, 1, 0, 2, 4]);
+	expect(distinctRouteTypes([{ type: 3 }, { type: 3 }])).toEqual([3]);
+
+	expect(parseFrameState(new URLSearchParams({ route_type: '1' }), current)).toMatchObject({
+		route_type: 1,
+	});
+	expect(parseAnswerFrameState(new URLSearchParams({ route_type: '0' }), current)).toMatchObject({
+		route_type: 0,
+	});
+
+	const source = url('/lines?frameMode=record&route_type=1&day_type=weekday');
+	expect(carryFrameState('/rankings', source)).toBe(
+		'/rankings?frameMode=record&day_type=weekday&route_type=1',
+	);
+	// Legacy map vehicleType normalizes into canonical route_type when leaving the map.
+	expect(carryFrameState('/lines', url('/map?vehicleType=3&frameMode=record'))).toBe(
+		'/lines?frameMode=record&route_type=3',
+	);
+
+	// Changing period preserves existing route_type.
+	const period = presetPeriod('28-days', current);
+	const kept = url(frameHref(source, { mode: 'record', period }));
+	expect(kept.searchParams.get('route_type')).toBe('1');
+
+	// Setting route_type: 0 works (falsy number) and clearing route_type: '' removes it.
+	const tram = url(frameHref(source, { mode: 'record', period, route_type: 0 }));
+	expect(tram.searchParams.get('route_type')).toBe('0');
+	const cleared = url(frameHref(tram, { mode: 'record', period, route_type: '' }));
+	expect(cleared.searchParams.has('route_type')).toBe(false);
 });

@@ -236,7 +236,9 @@
 	let nearStops = $state.raw<readonly NearbyStop[]>([]);
 	let nearShown = $state(stopPageSize);
 	let nearRequest = 0;
-	const nearContext = $derived(`${provider?.id}|${record?.period.from}|${record?.period.to}`);
+	const nearContext = $derived(
+		`${provider?.id}|${record?.period.from}|${record?.period.to}|${pageUrl.searchParams.get('route_type') ?? ''}|${pageUrl.searchParams.get('day_type') ?? ''}|${pageUrl.searchParams.get('time_band') ?? ''}`,
+	);
 	function stopNear() {
 		nearRequest++;
 		nearOrigin = null;
@@ -272,6 +274,10 @@
 					if (record) {
 						params.set('recordFrom', record.period.from);
 						params.set('recordTo', record.period.to);
+					}
+					for (const key of ['route_type', 'day_type', 'time_band']) {
+						const value = pageUrl.searchParams.get(key);
+						if (value) params.set(key, value);
 					}
 					const response = await fetch(`/api/stops/slim?${params}`);
 					const index: { stops: NearbyStop[] } = await response.json();

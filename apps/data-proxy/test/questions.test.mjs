@@ -2686,3 +2686,46 @@ test("non-JSON tunnel responses are rejected and tunnel errors with R2 404 retur
   assert.equal(await recovered.text(), fallback);
   assert.match(recovered.headers.get("server-timing"), /^src;desc=r2/);
 });
+
+test("forwards route_type on standard measure and ranking queries, caches separately, and rejects invalid values", async (t) => {
+  const f = fixture(t);
+  const busMeasure = await f.fetch(`${MEASURE}&route_type=03`);
+  assert.equal(busMeasure.status, 200);
+  assert.equal(new URL(f.requests.at(-1).url).searchParams.get("route_type"), "3");
+
+  // Normalized route_type=3 hits the same cache entry as route_type=03.
+  const busMeasureCached = await f.fetch(`${MEASURE}&route_type=3`);
+  assert.equal(busMeasureCached.status, 200);
+  assert.equal(busMeasureCached.headers.get("cache-status"), "Transit; hit");
+  assert.equal(f.requests.length, 1);
+
+  // Different route_type and no route_type use distinct cache keys.
+  assert.equal((await f.fetch(`${MEASURE}&route_type=1`)).status, 200);
+  assert.equal((await f.fetch(MEASURE)).status, 200);
+  assert.equal(f.requests.length, 3);
+  assert.equal(new URL(f.requests[1].url).searchParams.get("route_type"), "1");
+  assert.equal(new URL(f.requests[2].url).searchParams.has("route_type"), false);
+
+  // Rankings also accept route_type and cache per mode.
+  const busRanking = await f.fetch(`${RANKING}&route_type=3`);
+  assert.equal(busRanking.status, 200);
+  assert.equal(new URL(f.requests.at(-1).url).searchParams.get("route_type"), "3");
+  const metroRanking = await f.fetch(`${RANKING}&route_type=1`);
+  assert.equal(metroRanking.status, 200);
+  assert.equal(new URL(f.requests.at(-1).url).searchParams.get("route_type"), "1");
+  assert.equal(f.requests.length, 5);
+
+  // Rejects non-numeric, negative, overly long, or repeated route_type values.
+  for (const bad of [
+    `${MEASURE}&route_type=bus`,
+    `${MEASURE}&route_type=-1`,
+    `${MEASURE}&route_type=10000`,
+    `${MEASURE}&route_type=1&route_type=3`,
+    `${RANKING}&route_type=bus`,
+    `${RANKING}&route_type=-1`,
+    `${RANKING}&route_type=10000`,
+  ]) {
+    assert.equal((await f.fetch(bad)).status, 400, bad);
+  }
+  assert.equal(f.requests.length, 5);
+});

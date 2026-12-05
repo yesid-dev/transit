@@ -7,6 +7,7 @@ import {
 	FRAME_TIME_BANDS,
 	frameHref,
 	parseFrameDayType,
+	parseFrameRouteType,
 	parseFrameTimeBand,
 	type parseFrameState,
 } from '#lib/site/frameState.ts';
@@ -268,11 +269,17 @@ export function recordLink(
 		parseFrameDayType(params.get('day_type')) ?? parseFrameDayType(params.get('dayType'));
 	const mapTime = params.get('timeOfDay');
 	const time_band = parseFrameTimeBand(params) ?? FRAME_TIME_BANDS.find((band) => band === mapTime);
+	const route_type =
+		page === 'stop'
+			? (parseFrameRouteType(params.get('route_type')) ??
+				parseFrameRouteType(params.get('vehicleType')))
+			: undefined;
 	return frameHref(target, {
 		mode: 'record',
 		period: context.period,
 		...(day_type ? { day_type } : {}),
 		...(time_band ? { time_band } : {}),
+		...(route_type !== undefined ? { route_type } : {}),
 	});
 }
 

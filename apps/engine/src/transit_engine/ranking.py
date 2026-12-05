@@ -53,6 +53,7 @@ from transit_engine.measures import (
     punctuality_values,
     read_window,
     render_csv,
+    route_type_clause,
     vehicle_rows,
 )
 from transit_engine.schedule import FREQUENT_HEADWAY_SECONDS, FREQUENT_SPAN_SECONDS
@@ -208,6 +209,7 @@ def _line_schedules(
     periods: tuple[tuple[int, int, int], ...] | None = None,
 ) -> None:
     route_type = "route_type" if store.cleaning_version >= 6 else "NULL::INTEGER"
+    rt_clause, rt_params = route_type_clause(question.route_type, str(store.cleaning_version))
     hour = local_hour_sql(
         conn, "scheduled_start_utc", question.start, question.end, periods=periods
     )
@@ -220,7 +222,7 @@ def _line_schedules(
                 {route_type} AS route_type, {hour} AS local_hour
             FROM read_parquet(?, hive_partitioning = false)
             WHERE provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?
-                AND state <> 'added' AND route_id IS NOT NULL
+                AND state <> 'added' AND route_id IS NOT NULL {rt_clause}
         ), peak AS (
             SELECT DISTINCT service_date, route_id, direction_id, scheduled_start_utc
             FROM trips WHERE local_hour >= {PEAK_START_HOUR} AND local_hour < {PEAK_END_HOUR}
@@ -245,6 +247,7 @@ def _line_schedules(
         """,
         [
             paths, question.city, str(store.cleaning_version), question.start, question.end,
+            *rt_params,
             not any(
                 date.fromordinal(day).weekday() < 5
                 and day_type_matches(question.day_type, date.fromordinal(day))
@@ -374,6 +377,7 @@ def _historical_schedule(
     totals: dict[EntityKey, Batch],
     city: str,
     version: str,
+    route_type: int | None = None,
 ) -> None:
     trips = paths[TRIP_DAYS]
     tracked = (
@@ -381,6 +385,7 @@ def _historical_schedule(
         if ALERTS in paths
         else trips
     )
+    rt_clause, rt_params = route_type_clause(route_type, version, alias="t")
     source = "read_parquet(?, hive_partitioning = false) t"
     entity = "t.route_id"
     bindings: list[object] = [tracked, tracked, trips]
@@ -397,10 +402,10 @@ def _historical_schedule(
             bool_or(NOT list_contains(?, t.filename))
         FROM {source}
         WHERE t.provider = ? AND t.cleaning_version = ? AND t.state <> 'added'
-            AND t.route_id IS NOT NULL AND entity IS NOT NULL
+            AND t.route_id IS NOT NULL AND entity IS NOT NULL {rt_clause}
         GROUP BY entity, t.route_id
         """,
-        [*bindings, city, version],
+        [*bindings, city, version, *rt_params],
     ).fetchall()
     for key, route, has_tracking, lacks_tracking in rows:
         result = totals.setdefault((key,), Batch())
@@ -425,7 +430,9 @@ def _rank_batches(
     totals: dict[EntityKey, Batch] = {}
     for offset, batch in enumerate(window.batches(days=days)):
         if historical and ranking.kind != "vehicle":
-            _historical_schedule(conn, batch, ranking.kind, totals, question.city, version)
+            _historical_schedule(
+                conn, batch, ranking.kind, totals, question.city, version, question.route_type
+            )
         if include_network:
             results = vehicle_rows(
                 conn, family, batch, question, version, ranking.kind, include_network=True

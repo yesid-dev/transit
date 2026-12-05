@@ -29,14 +29,23 @@ const FEED_SCORECARD_MEASURES = new Set([
 const SCORECARD_VEHICLE_MEASURES = new Set(['vehicle_field_completeness', 'vehicles_without_trip']);
 
 function frameCutParameters(
-	{ day_type, time_band }: FrameCuts,
+	{ day_type, time_band, route_type }: FrameCuts,
 	path: string,
 	parameters: Record<string, string>,
 ): Record<string, string> {
 	if ((path !== '/measure' && path !== '/ranking') || parameters.view === 'map') return {};
 	const measure = parameters.measure ?? '';
-	if (ALERT_MEASURES.has(measure)) return {};
 	const cuts: Record<string, string> = {};
+	if (
+		route_type !== undefined &&
+		!parameters.route_type &&
+		!parameters.line &&
+		!parameters.vehicle &&
+		!FEED_SCORECARD_MEASURES.has(measure)
+	) {
+		cuts.route_type = String(route_type);
+	}
+	if (ALERT_MEASURES.has(measure)) return cuts;
 	if (day_type && !parameters.day_type) cuts.day_type = day_type;
 	const vehicleMeasure =
 		!SCORECARD_VEHICLE_MEASURES.has(measure) &&
@@ -79,7 +88,7 @@ export function scheduleDiffQuestion(
 }
 
 export function periodQuestion(
-	{ city, from, to, day_type, time_band }: EnginePeriod,
+	{ city, from, to, day_type, time_band, route_type }: EnginePeriod,
 	path: string,
 	parameters: Record<string, string> = {},
 ): EngineQuestion {
@@ -88,7 +97,7 @@ export function periodQuestion(
 		parameters: {
 			from,
 			to,
-			...frameCutParameters({ day_type, time_band }, path, parameters),
+			...frameCutParameters({ day_type, time_band, route_type }, path, parameters),
 			...parameters,
 		},
 	};

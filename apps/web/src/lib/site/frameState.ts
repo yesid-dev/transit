@@ -19,10 +19,14 @@ export const FRAME_DAY_TYPES = ['weekday', 'weekend'] as const;
 export type FrameDayType = (typeof FRAME_DAY_TYPES)[number];
 export const FRAME_TIME_BANDS = ['morning', 'midday', 'afternoon', 'evening', 'overnight'] as const;
 export type FrameTimeBand = (typeof FRAME_TIME_BANDS)[number];
+export const FRAME_ROUTE_TYPES = [0, 1, 2, 3, 4, 5, 6, 7, 11, 12] as const;
+export type FrameRouteType = (typeof FRAME_ROUTE_TYPES)[number];
+export const CANONICAL_ROUTE_TYPE_ORDER = [3, 1, 0, 2, 4, 11, 5, 6, 7, 12] as const;
 
 export interface FrameCuts {
 	day_type?: FrameDayType;
 	time_band?: FrameTimeBand;
+	route_type?: number;
 }
 
 interface FramePeriod extends DateWindow {
@@ -34,7 +38,15 @@ interface FrameState extends FrameCuts {
 	period: FramePeriod | null;
 }
 
-const KEYS = ['frameMode', 'period', 'recordFrom', 'recordTo', 'day_type', 'time_band'] as const;
+const KEYS = [
+	'frameMode',
+	'period',
+	'recordFrom',
+	'recordTo',
+	'day_type',
+	'time_band',
+	'route_type',
+] as const;
 const HOUR_BAND_ALIASES: Record<string, FrameTimeBand> = {
 	'06-09': 'morning',
 	'09-15': 'midday',
@@ -59,12 +71,41 @@ export function parseFrameTimeBand(params: URLSearchParams): FrameTimeBand | und
 	return undefined;
 }
 
+export function parseFrameRouteType(value: string | null): number | undefined {
+	if (value === null || !/^\d{1,4}$/u.test(value)) return undefined;
+	const parsed = Number(value);
+	return FRAME_ROUTE_TYPES.includes(parsed as FrameRouteType) ? parsed : undefined;
+}
+
+export function distinctRouteTypes(
+	routes: readonly { type?: number | null }[] | null | undefined,
+): number[] {
+	if (!routes?.length) return [];
+	const seen = new Set<number>();
+	for (const route of routes) {
+		const type = route.type;
+		if (typeof type === 'number' && FRAME_ROUTE_TYPES.includes(type as FrameRouteType)) {
+			seen.add(type);
+		}
+	}
+	return [...seen].sort((a, b) => {
+		const ai = CANONICAL_ROUTE_TYPE_ORDER.indexOf(a as FrameRouteType);
+		const bi = CANONICAL_ROUTE_TYPE_ORDER.indexOf(b as FrameRouteType);
+		if (ai !== -1 && bi !== -1) return ai - bi;
+		if (ai !== -1) return -1;
+		if (bi !== -1) return 1;
+		return a - b;
+	});
+}
+
 export function parseFrameCuts(params: URLSearchParams): FrameCuts {
 	const day_type = parseFrameDayType(params.get('day_type'));
 	const time_band = parseFrameTimeBand(params);
+	const route_type = parseFrameRouteType(params.get('route_type'));
 	return {
 		...(day_type ? { day_type } : {}),
 		...(time_band ? { time_band } : {}),
+		...(route_type !== undefined ? { route_type } : {}),
 	};
 }
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
@@ -272,14 +313,19 @@ export function carryFrameState(href: string, source: URL): string {
 		const normalized = parseFrameTimeBand(source.searchParams);
 		if (normalized) target.searchParams.set('time_band', normalized);
 	}
+	if (!target.searchParams.has('route_type')) {
+		const normalized = parseFrameRouteType(source.searchParams.get('vehicleType'));
+		if (normalized !== undefined) target.searchParams.set('route_type', String(normalized));
+	}
 	return target.pathname + target.search + target.hash;
 }
 
 export function frameHref(
 	url: URL,
-	state: Omit<FrameState, 'day_type' | 'time_band'> & {
+	state: Omit<FrameState, 'day_type' | 'time_band' | 'route_type'> & {
 		day_type?: FrameDayType | '';
 		time_band?: FrameTimeBand | '';
+		route_type?: number | '';
 	},
 ): string {
 	const { mode, period } = state;
@@ -304,6 +350,13 @@ export function frameHref(
 		target.searchParams.delete('hour');
 		if (state.time_band) target.searchParams.set('time_band', state.time_band);
 		else target.searchParams.delete('time_band');
+	}
+	if ('route_type' in state) {
+		if (state.route_type !== undefined && state.route_type !== '') {
+			target.searchParams.set('route_type', String(state.route_type));
+		} else {
+			target.searchParams.delete('route_type');
+		}
 	}
 	return target.pathname + target.search + target.hash;
 }

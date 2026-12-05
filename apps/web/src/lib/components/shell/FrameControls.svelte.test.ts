@@ -284,3 +284,85 @@ it.each(['desktop', 'mobile'] as const)(
 		expect(screen.queryByRole('group', { name: 'Time of day' })).toBeNull();
 	},
 );
+
+it('hides the Mode slicer on single-mode cities and renders bilingual options on multi-mode cities', async () => {
+	const clock = frameClock(null, new Date('2026-11-25T12:00:00Z'));
+	const url = new URL('https://transit.example/rankings?class=3:frequent');
+
+	const { rerender } = render(FrameControls, {
+		props: {
+			locale: 'en',
+			url,
+			clock,
+			frame: frameControlsState(url, clock, false, [3]),
+			context: { presentation: 'desktop', closeSheet: vi.fn() },
+		},
+	});
+	expect(screen.queryByRole('group', { name: 'Mode' })).toBeNull();
+
+	await rerender({
+		frame: frameControlsState(url, clock, false, [3, 1, 0, 2, 4]),
+	});
+	const modeGroup = screen.getByRole('group', { name: 'Mode' });
+	expect(within(modeGroup).getByRole('radio', { name: 'All' })).toBeChecked();
+	for (const label of ['Bus', 'Metro', 'Tram', 'Rail', 'Ferry']) {
+		expect(within(modeGroup).getByRole('radio', { name: label })).toBeVisible();
+	}
+
+	await fireEvent.click(within(modeGroup).getByRole('radio', { name: 'Metro' }));
+	await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalledTimes(1));
+	const target = new URL(String(navigation.goto.mock.calls[0]![0]), url);
+	expect(target.searchParams.get('route_type')).toBe('1');
+	// Switching mode clears an incompatible service class cut.
+	expect(target.searchParams.has('class')).toBe(false);
+
+	await rerender({
+		locale: 'fr',
+		url: new URL('https://transit.example/fr/lines?route_type=1'),
+		frame: frameControlsState(
+			new URL('https://transit.example/fr/lines?route_type=1'),
+			clock,
+			false,
+			[3, 1, 0, 2, 4],
+		),
+	});
+	const frGroup = screen.getByRole('group', { name: 'Mode' });
+	expect(within(frGroup).getByRole('radio', { name: 'Métro' })).toBeChecked();
+	for (const label of ['Tous', 'Autobus', 'Métro', 'Tramway', 'Train', 'Traversier']) {
+		expect(within(frGroup).getByRole('radio', { name: label })).toBeVisible();
+	}
+
+	await fireEvent.click(within(frGroup).getByRole('radio', { name: 'Tous' }));
+	await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalledTimes(2));
+	const cleared = new URL(
+		String(navigation.goto.mock.calls[1]![0]),
+		new URL('https://transit.example/fr/lines?route_type=1'),
+	);
+	expect(cleared.searchParams.has('route_type')).toBe(false);
+});
+
+it('shows the Mode slicer on /map in both Live and Record modes and replaces legacy vehicleType', async () => {
+	const clock = frameClock(null, new Date('2026-11-25T12:00:00Z'));
+	const liveMapUrl = new URL('https://transit.example/map?frameMode=live&vehicleType=3');
+	const extension = {
+		between: createRawSnippet(() => ({ render: () => '<p>Layer</p>' })),
+	};
+	render(FrameControls, {
+		props: {
+			locale: 'en',
+			url: liveMapUrl,
+			clock,
+			frame: frameControlsState(liveMapUrl, clock, false, [3, 1]),
+			context: { presentation: 'desktop', closeSheet: vi.fn() },
+			extension,
+		},
+	});
+	const modeGroup = screen.getByRole('group', { name: 'Mode' });
+	expect(within(modeGroup).getByRole('radio', { name: 'Bus' })).toBeChecked();
+	await fireEvent.click(within(modeGroup).getByRole('radio', { name: 'Metro' }));
+	await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalledOnce());
+	const next = new URL(String(navigation.goto.mock.calls[0]![0]), liveMapUrl);
+	expect(next.searchParams.get('route_type')).toBe('1');
+	expect(next.searchParams.has('vehicleType')).toBe(false);
+	expect(navigation.goto.mock.calls[0]![1]).toMatchObject({ shallow: true });
+});

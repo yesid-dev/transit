@@ -91,7 +91,7 @@ export async function loadRankingsRecord(
 	const include = readingFilter(only);
 	const selection = rankingSelection(path, url.searchParams);
 	const { providerId: city, provider } = await parent();
-	const { period, day_type, time_band } = parseAnswerFrameState(
+	const { period, day_type, time_band, route_type } = parseAnswerFrameState(
 		url.searchParams,
 		frameClock(provider),
 	);
@@ -103,6 +103,7 @@ export async function loadRankingsRecord(
 			visitorIp: request.headers.get('cf-connecting-ip'),
 			day_type,
 			time_band,
+			route_type,
 		};
 	const ranking =
 		scope && include('answer')

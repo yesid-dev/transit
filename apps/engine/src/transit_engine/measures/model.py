@@ -330,10 +330,13 @@ class Question:
             raise ValueError("provide different start and end hours")
         if sum((has_range, self.hour is not None, self.time_band is not None)) > 1:
             raise ValueError("choose hour, time_band, or a custom hour range")
-        layer_cuts = {"lines", "route_type"}
+        if self.route_type is not None and not 0 <= self.route_type <= 9999:
+            raise ValueError("invalid route_type")
+        layer_cuts = {"lines"}
         if self.layer_map or map_readings:
             allowed = layer_cuts | {
-                "line", "direction", "hour", "time_band", "hour_from", "hour_to", "day_type",
+                "route_type", "line", "direction", "hour", "time_band", "hour_from", "hour_to",
+                "day_type",
             }
             if self.group == "line_stop":
                 allowed.add("stop")
@@ -341,8 +344,6 @@ class Question:
                 raise ValueError("invalid map layer cut")
             if self.line is not None and self.lines:
                 raise ValueError("choose line or lines")
-            if self.route_type is not None and not 0 <= self.route_type <= 9999:
-                raise ValueError("invalid route_type")
         elif self.cuts().keys() & layer_cuts:
             raise ValueError("layer filters require a map reading")
         if self.measure == DELAY_DISTRIBUTION_ID and (ranking or self.group is not None):
@@ -381,9 +382,10 @@ class Question:
         if family.id == SCORECARD:
             allowed = {"day_type"}
             if self.measure not in (*FEED_MEASURES, SCORECARD):
-                allowed.update(
-                    ("line", "direction", "stop", "hour", "time_band", "hour_from", "hour_to")
-                )
+                allowed.update((
+                    "line", "direction", "stop", "hour", "time_band", "hour_from", "hour_to",
+                    "route_type",
+                ))
             if self.cuts().keys() - allowed:
                 raise ValueError(
                     f"{self.measure} supports only {', '.join(sorted(allowed))}"
@@ -418,8 +420,8 @@ class Question:
         ):
             raise ValueError("group=departure requires a line and a service delivery measure")
         if family.id == VEHICLES_ID:
-            if any(name not in {"vehicle", "day_type"} for name in self.cuts()):
-                raise ValueError("vehicle measures support vehicle and day_type")
+            if any(name not in {"vehicle", "day_type", "route_type"} for name in self.cuts()):
+                raise ValueError("vehicle measures support vehicle, day_type and route_type")
         elif self.vehicle is not None:
             raise ValueError("vehicle applies to vehicle measures")
         if family.id == ALERT_COUNTS_ID:

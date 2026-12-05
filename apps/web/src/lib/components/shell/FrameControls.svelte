@@ -28,6 +28,7 @@
 	import { mapReadingHours } from '#lib/filters/mapReadings.ts';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { livePause } from '#lib/live/livePause.ts';
+	import { routeTypeLabel } from '#lib/search/stopMode.ts';
 	import { stampCopy } from '#lib/live/stamp.copy.ts';
 	import { longDate, readerClock } from '#lib/site/presenter.ts';
 	import {
@@ -103,6 +104,18 @@
 			label: copy.presets[key],
 			disabled: !presetPeriod(key, clock),
 		})),
+	);
+	const modeOptions = $derived([
+		{ key: '', label: copy.modes.all },
+		...frame.routeTypes.map((type) => ({
+			key: String(type),
+			label: routeTypeLabel(type, locale),
+		})),
+	]);
+	const routeTypeValue = $derived(
+		frame.route_type !== undefined && frame.routeTypes.includes(frame.route_type)
+			? String(frame.route_type)
+			: '',
 	);
 	const dayOptions = $derived([
 		{ key: '' as const, label: copy.dayTypes.all },
@@ -195,6 +208,20 @@
 		if (!key) return;
 		const period = presetPeriod(key, clock);
 		if (period) selectPeriod(period);
+	}
+
+	function selectRouteType(key: string) {
+		const route_type = key === '' ? '' : Number(key);
+		if (routeTypeValue === key && !(frame.map && url.searchParams.has('vehicleType'))) return;
+		const target = new URL(
+			frameHref(url, { mode: frame.mode, period: frame.period, route_type }),
+			url,
+		);
+		if (frame.map) target.searchParams.delete('vehicleType');
+		if (target.searchParams.has('class') && target.searchParams.get('class') !== 'all') {
+			target.searchParams.delete('class');
+		}
+		void navigate(target, frame.map);
 	}
 
 	function selectDayType(day_type: FrameDayType | '') {
@@ -442,6 +469,17 @@
 			</ControlsRail>
 		{/if}
 		{@render beforeCuts?.()}
+	{/if}
+	{#if frame.showModeCut}
+		<ControlsRail label={copy.mode} style={cutCardStyle}>
+			<SegmentedChoice
+				options={modeOptions}
+				value={routeTypeValue}
+				label={copy.mode}
+				onSelect={selectRouteType}
+				variant="joined-grid"
+			/>
+		</ControlsRail>
 	{/if}
 	{#if frame.showDayCut}
 		<ControlsRail label={copy.days} style={cutCardStyle}>

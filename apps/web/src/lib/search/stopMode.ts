@@ -1,3 +1,4 @@
+import type { Locale } from '#lib/i18n/index.ts';
 import type { StopIndexEntry } from '#lib/schemas/stops_index.ts';
 import { foldSearchText } from './normalize';
 
@@ -30,6 +31,23 @@ const ROUTE_TYPE_TAG: Record<number, TransitModeTag> = {
 	3: MODE_TAGS.bus,
 	4: MODE_TAGS.ferry,
 };
+
+const ROUTE_TYPE_LABELS: Record<number, Record<Locale, string>> = {
+	0: { en: 'Tram', fr: 'Tramway' },
+	1: { en: 'Metro', fr: 'Métro' },
+	2: { en: 'Rail', fr: 'Train' },
+	3: { en: 'Bus', fr: 'Autobus' },
+	4: { en: 'Ferry', fr: 'Traversier' },
+	5: { en: 'Cable tram', fr: 'Tramway à câble' },
+	6: { en: 'Aerial lift', fr: 'Téléphérique' },
+	7: { en: 'Funicular', fr: 'Funiculaire' },
+	11: { en: 'Trolleybus', fr: 'Trolleybus' },
+	12: { en: 'Monorail', fr: 'Monorail' },
+};
+
+export function routeTypeLabel(type: number, locale: Locale): string {
+	return ROUTE_TYPE_LABELS[type]?.[locale] ?? `Mode ${type}`;
+}
 
 interface RouteModeHint {
 	readonly glyph: string;

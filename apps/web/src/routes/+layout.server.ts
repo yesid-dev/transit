@@ -6,6 +6,7 @@ import { bootProvider } from '#lib/live/boot.ts';
 import { captureContext } from '#lib/live/captureContext.ts';
 import { getRecordDataHealth } from '#lib/server/engine.ts';
 import {
+	distinctRouteTypes,
 	frameClock,
 	lineFrameView,
 	networkRecordView,
@@ -212,8 +213,10 @@ export const load: LayoutServerLoad = async (event) => {
 					: null,
 			)
 		: null;
+	const routeTypes = schedule ? distinctRouteTypes(schedule.routes) : [];
 	return {
 		schedule: schedule ? scheduleForPage(schedule, event) : null,
+		routeTypes,
 		...(patterns ? { patterns } : {}),
 		lang,
 		...selection,

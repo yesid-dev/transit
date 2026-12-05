@@ -29,6 +29,8 @@ from transit_engine.measures.window import (
     entity_sql,
     hour_in_range,
     hour_range_sql,
+    route_type_clause,
+    trip_type_cut,
 )
 from transit_engine.schedule import MIN_TRIPS_PER_HOUR, PERIODS, period_sql, periods_text
 from transit_engine.series import DAY_TYPES as _DAY_TYPES
@@ -122,45 +124,48 @@ def offered_rows(
         question.start,
         question.end,
     ]
+    type_cut, type_params = trip_type_cut(question, version, paths, alias="s")
     if question.departure is not None:
         # Departure cuts require the trip's first stop across all stops before stop_id filtering.
         trip_filters: list[str] = []
         trip_params: list[object] = []
         if question.line is not None:
-            trip_filters.append("AND route_id = ?")
+            trip_filters.append("AND s.route_id = ?")
             trip_params.append(question.line)
         if question.direction is not None:
-            trip_filters.append("AND direction_id = ?")
+            trip_filters.append("AND s.direction_id = ?")
             trip_params.append(question.direction)
         timetable_sql = f"""
             timetable AS (
-                SELECT service_date, route_id, direction_id, stop_id, trip_id,
-                    coalesce(scheduled_departure_utc, scheduled_arrival_utc) AS stop_time,
-                    min(stop_time) OVER (PARTITION BY service_date, trip_id) AS scheduled_start_utc
-                FROM read_parquet(?, hive_partitioning = false)
-                WHERE provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?
-                    AND route_id IS NOT NULL {" ".join(trip_filters)}
+                SELECT s.service_date, s.route_id, s.direction_id, s.stop_id, s.trip_id,
+                    coalesce(s.scheduled_departure_utc, s.scheduled_arrival_utc) AS stop_time,
+                    min(stop_time) OVER (
+                        PARTITION BY s.service_date, s.trip_id
+                    ) AS scheduled_start_utc
+                FROM read_parquet(?, hive_partitioning = false) s
+                WHERE s.provider = ? AND s.cleaning_version = ? AND s.service_date BETWEEN ? AND ?
+                    AND s.route_id IS NOT NULL {" ".join(trip_filters)} {type_cut}
             ), trip_starts AS (
                 SELECT service_date, route_id, direction_id, min(stop_time) AS first_stop
                 FROM timetable WHERE stop_time IS NOT NULL AND {cut}
                 GROUP BY service_date, route_id, direction_id, trip_id
             )
         """
-        query_params = [*scope_params, *trip_params, *parameters, *filter_params]
+        query_params = [*scope_params, *trip_params, *type_params, *parameters, *filter_params]
     else:
         timetable_sql = f"""
             trip_starts AS (
-                SELECT service_date, route_id, direction_id,
-                    min(coalesce(scheduled_departure_utc, scheduled_arrival_utc)) AS first_stop
-                FROM read_parquet(?, hive_partitioning = false)
-                WHERE provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?
-                    AND route_id IS NOT NULL
-                    AND coalesce(scheduled_departure_utc, scheduled_arrival_utc) IS NOT NULL
-                    AND {cut}
-                GROUP BY service_date, route_id, direction_id, trip_id
+                SELECT s.service_date, s.route_id, s.direction_id,
+                    min(coalesce(s.scheduled_departure_utc, s.scheduled_arrival_utc)) AS first_stop
+                FROM read_parquet(?, hive_partitioning = false) s
+                WHERE s.provider = ? AND s.cleaning_version = ? AND s.service_date BETWEEN ? AND ?
+                    AND s.route_id IS NOT NULL
+                    AND coalesce(s.scheduled_departure_utc, s.scheduled_arrival_utc) IS NOT NULL
+                    AND {cut} {type_cut}
+                GROUP BY s.service_date, s.route_id, s.direction_id, s.trip_id
             )
         """
-        query_params = [*scope_params, *parameters, *filter_params]
+        query_params = [*scope_params, *parameters, *type_params, *filter_params]
     rows = conn.execute(
         f"""
         WITH {timetable_sql}, departures AS (
@@ -413,6 +418,7 @@ def accessibility_rows(
             clause, bounds = hour_range_sql(trip_hour, hours)
             filters.append(clause)
             parameters.extend(bounds)
+        rt_clause, rt_params = route_type_clause(question.route_type, version, alias="t")
         trips = conn.execute(
             f"""
             SELECT count(*),
@@ -422,9 +428,9 @@ def accessibility_rows(
             FROM read_parquet(?, hive_partitioning = false) t
             WHERE t.provider = ? AND t.cleaning_version = ?
                 AND t.service_date BETWEEN ? AND ? AND t.state <> 'added'
-                AND {" AND ".join(filters) or "true"}
+                AND {" AND ".join(filters) or "true"} {rt_clause}
             """,
-            [paths[TRIP_DAYS], *window, *parameters],
+            [paths[TRIP_DAYS], *window, *parameters, *rt_params],
         ).fetchone()
         assert trips is not None
         trips_total, trips_accessible, trips_not_accessible, trips_no_information = trips
@@ -449,16 +455,18 @@ def accessibility_rows(
             else None
         )
         cut, parameters = cuts(question, stop_hour)
+        type_cut, type_params = trip_type_cut(question, version, paths, alias="s")
         rows = conn.execute(
             f"""
             SELECT s.stop_id, max(s.service_date),
                 arg_max_null(s.wheelchair_boarding, s.service_date)
             FROM read_parquet(?, hive_partitioning = false) s
             WHERE s.provider = ? AND s.cleaning_version = ?
-                AND s.service_date BETWEEN ? AND ? AND s.stop_id IS NOT NULL AND {cut}
+                AND s.service_date BETWEEN ? AND ? AND s.stop_id IS NOT NULL
+                AND {cut} {type_cut}
             GROUP BY s.stop_id
             """,
-            [paths[SCHEDULED_STOP_TIMES], *window, *parameters],
+            [paths[SCHEDULED_STOP_TIMES], *window, *parameters, *type_params],
         ).fetchall()
         result.stop_accessibility = {stop: (day, value) for stop, day, value in rows}
     return {(): result}

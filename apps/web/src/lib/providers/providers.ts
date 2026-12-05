@@ -56,7 +56,10 @@ export function providerHref(url: URL, provider: string, lang = pathLocale(url.p
 		}
 	}
 	next.searchParams.set('provider', provider);
-	return carryFrameState(next.pathname + next.search, url);
+	const carried = new URL(carryFrameState(next.pathname + next.search, url), url);
+	carried.searchParams.delete('route_type');
+	carried.searchParams.delete('vehicleType');
+	return carried.pathname + carried.search + carried.hash;
 }
 
 function normalizeProviderUrl(url: URL, provider: string): URL {

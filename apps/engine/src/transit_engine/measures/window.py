@@ -440,6 +440,8 @@ def read_window(
         tables += (SCHEDULED_STOP_TIMES,)
     if family.id == CLEAR_RUN_ID and question.route_type is not None:
         tables += (TRIP_DAYS,)
+    if family.id == SERVICE_OFFERED_ID and question.route_type is not None:
+        tables += (TRIP_DAYS,)
     if family.id == CORRIDORS_ID:
         preferred_tables = (SEGMENT_RUNS, FEED_POLLS)
         if group is not None or question.route_type is not None:
@@ -449,6 +451,12 @@ def read_window(
         preferred_tables = ()
     if group and family.id == ALERT_COUNTS_ID:
         tables += (TRIP_DAYS, STOP_EVENTS) if group == "stop" else (TRIP_DAYS,)
+    elif (
+        family.id == ALERT_COUNTS_ID
+        and question.route_type is not None
+        and TRIP_DAYS not in tables
+    ):
+        tables += (TRIP_DAYS,)
     # Bound window sorts over dense position records and stop sequences.
     resolved_batch_days = (
         1 if VEHICLE_POSITIONS in tables or family.id in {WAITING_ID, CLEAR_RUN_ID}

@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import type { Vehicle } from '#lib/schemas/vehicles.ts';
 import { isoUtc } from '#lib/schemas/types.ts';
 import {
+	MAP_READING_KEYS,
 	mapReadingHours,
 	matchMapVehicleReading,
 	readMapReadingFilters,
@@ -42,6 +43,15 @@ it('round-trips vehicleType and mapDirection in reading filter params', () => {
 	expect(
 		readMapReadingFilters(new URLSearchParams('vehicleType=-1&mapDirection=2')),
 	).toBeUndefined();
+	expect(readMapReadingFilters(new URLSearchParams('route_type=1&mapDirection=0'))).toEqual({
+		vehicleType: 1,
+		direction: 0,
+	});
+	expect(readMapReadingFilters(new URLSearchParams('route_type=0&vehicleType=3'))).toEqual({
+		vehicleType: 0,
+		direction: undefined,
+	});
+	expect(MAP_READING_KEYS).toContain('route_type');
 });
 
 it('reads canonical frame cuts, legacy dayType/timeOfDay aliases, and custom hours for Record map queries', () => {

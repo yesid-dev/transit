@@ -143,7 +143,12 @@ export async function recordCsvResponse(
 	}
 	const parsedCuts = cutMode ? parseFrameCuts(search) : {};
 	const cuts =
-		cutMode === 'day' ? (parsedCuts.day_type ? { day_type: parsedCuts.day_type } : {}) : parsedCuts;
+		cutMode === 'day'
+			? {
+					...(parsedCuts.day_type ? { day_type: parsedCuts.day_type } : {}),
+					...(parsedCuts.route_type !== undefined ? { route_type: parsedCuts.route_type } : {}),
+				}
+			: parsedCuts;
 	const upstream = await getRecordCsv(
 		query,
 		{ ...selected, ...scope, ...cuts },

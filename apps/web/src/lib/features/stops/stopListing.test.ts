@@ -80,3 +80,36 @@ it.each([
 		}).events,
 	).toBe(events);
 });
+
+it('filters listed stops and line options by route_type when set', () => {
+	const multiMode: ScheduleEdition = {
+		date: '2026-11-10',
+		routes: [
+			{ id: 'L51', short: '51', long: 'Bus Line', type: 3 },
+			{ id: 'M1', short: '1', long: 'Green Line', type: 1 },
+		],
+		stops: [
+			{ id: 'bus-1', name: 'Bus Stop', code: '1001', lat: 45.5, lon: -73.6, routes: ['L51'] },
+			{ id: 'metro-1', name: 'Metro Station', code: '2001', lat: 45.5, lon: -73.6, routes: ['M1'] },
+			{
+				id: 'hub-1',
+				name: 'Transfer Hub',
+				code: '3001',
+				lat: 45.5,
+				lon: -73.6,
+				routes: ['L51', 'M1'],
+			},
+		],
+	};
+
+	const metro = listStops(multiMode, new URLSearchParams('route_type=1'), 'en');
+	expect(metro.count).toBe(2);
+	expect(metro.total).toBe(2);
+	expect(metro.rows.map((row) => row.id)).toEqual(['metro-1', 'hub-1']);
+	expect(metro.lines.map((line) => line.id)).toEqual(['M1']);
+
+	const bus = listStops(multiMode, new URLSearchParams('route_type=3'), 'fr');
+	expect(bus.count).toBe(2);
+	expect(bus.rows.map((row) => row.id)).toEqual(['bus-1', 'hub-1']);
+	expect(bus.lines.map((line) => line.id)).toEqual(['L51']);
+});

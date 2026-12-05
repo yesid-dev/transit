@@ -125,6 +125,14 @@ it('selects any ready provider and normalizes unknown or duplicate choices to th
 			'octranspo',
 		),
 	).toBe('/fr/map?provider=octranspo');
+	expect(
+		providerHref(
+			new URL(
+				'https://transit.test/lines?provider=stm&frameMode=record&day_type=weekday&route_type=1&vehicleType=1',
+			),
+			'octranspo',
+		),
+	).toBe('/lines?provider=octranspo&frameMode=record&day_type=weekday');
 });
 
 it.each([
