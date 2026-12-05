@@ -276,6 +276,13 @@ describe('root server layout boot', () => {
 		await expect(loadServerLayout(request)).resolves.toMatchObject({ v1: null });
 	});
 
+	it('does not redirect unmatched 404 routes for a first-day city', async () => {
+		const request = serverEvent(undefined, '/vehicle/123/extra?provider=sts');
+		request.route.id = null;
+		harness.bootProvider.mockResolvedValue({ ...selection(null), provider: dayOneCity });
+		await expect(loadServerLayout(request)).resolves.toMatchObject({ v1: null });
+	});
+
 	it('records one failed bound boot so the universal loader does not repeat it server-side', async () => {
 		const request = serverEvent(undefined, '/network');
 		harness.bootProvider.mockResolvedValue(selection(null));

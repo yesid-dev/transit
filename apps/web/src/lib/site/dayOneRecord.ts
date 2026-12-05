@@ -1,6 +1,6 @@
 import { localizeHref, type Locale } from '#lib/i18n/index.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
-import { providerHasAlerts } from '#lib/site/providerCapabilities.ts';
+import { providerHasAlerts, vehicleTrackingDisabled } from '#lib/site/providerCapabilities.ts';
 import { longDate } from '#lib/site/format/time.ts';
 import { classifyFrameRoute } from '#lib/site/routes.ts';
 
@@ -25,8 +25,13 @@ export function awaitingFirstRecordDay(
 function screenHasLiveView(url: URL, provider: DayOneProvider): boolean {
 	const route = classifyFrameRoute(url.pathname);
 	if (route.recordOnly || route.liveOnly || route.reading || !route.usesFrameRecord) return false;
-	// Live vehicles needs positions; trip updates alone leave that screen empty.
-	if (route.vehicle && provider.inputs.vehicle_positions !== true) return false;
+	// Live vehicles needs positions and stable IDs; otherwise VehicleFleet/VehiclePage show not_tracked.
+	if (
+		route.vehicle &&
+		(provider.inputs.vehicle_positions !== true || vehicleTrackingDisabled(provider))
+	) {
+		return false;
+	}
 	if (route.path === '/alerts' && !providerHasAlerts(provider)) return false;
 	return true;
 }
@@ -108,6 +113,8 @@ export function screenDayOneNotice(
 	locale: Locale,
 	frame: ShownFrame,
 ): DayOneRecordNotice | null {
+	const route = classifyFrameRoute(url.pathname);
+	if (route.path === '/alerts' && !providerHasAlerts(provider)) return null;
 	const showsRecord =
 		frame.showRail &&
 		frame.mode === 'record' &&

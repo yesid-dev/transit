@@ -186,7 +186,7 @@ export const load: LayoutServerLoad = async (event) => {
 	if (selection.redirectHref) redirect(307, selection.redirectHref);
 	// A city on its first capture day has no Record yet: a link that names no view opens Live now.
 	// Redirecting before any HTML keeps the server render and hydration on the same view.
-	const dayOneLive = dayOneLiveRedirect(event.url, selection.provider);
+	const dayOneLive = route !== null ? dayOneLiveRedirect(event.url, selection.provider) : null;
 	if (dayOneLive) redirect(307, dayOneLive);
 	if (selection.discoveryError) event.setHeaders({ 'cache-control': 'no-store' });
 	const schedule =

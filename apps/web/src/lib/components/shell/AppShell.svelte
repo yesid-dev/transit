@@ -809,9 +809,10 @@
 	}
 
 	:global(
-			.app-shell-root:not([data-day-one-record='true']):has(
-					[data-slot='footer'][data-in-view='true']
-				)
+			.app-shell-root:is(
+				:not([data-day-one-record='true']):has([data-slot='footer'][data-in-view='true']),
+				[data-day-one-record='true']:has([data-slot='footer'] :focus-visible)
+			)
 		)
 		:global(
 			:is([data-slot='surface-rail-mobile'], [data-testid='toc-pill']):not(:focus-within):not(

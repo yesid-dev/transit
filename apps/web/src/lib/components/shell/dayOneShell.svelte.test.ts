@@ -40,6 +40,10 @@ describe('a first-day city in Record', () => {
 		'explains the empty Record in %s and links to Live now in place',
 		(locale, path, label, pathname) => {
 			const view = render(DayOneShellHarness, { props: { locale, path, provider: dayOne } });
+			expect(view.container.querySelector('[data-slot="app-shell"]')).toHaveAttribute(
+				'data-day-one-record',
+				'true',
+			);
 			const card = dayOneCard(view.container) as HTMLElement;
 			expect(card).not.toBeNull();
 			// The card holds an action, so it takes the kit's interactive treatment.
@@ -56,6 +60,9 @@ describe('a first-day city in Record', () => {
 			props: { path: '/network?provider=city-a&frameMode=record', provider: established },
 		});
 		expect(dayOneCard(view.container)).toBeNull();
+		expect(view.container.querySelector('[data-slot="app-shell"]')).not.toHaveAttribute(
+			'data-day-one-record',
+		);
 	});
 
 	it('shows nothing in Live now', () => {
@@ -63,6 +70,9 @@ describe('a first-day city in Record', () => {
 			props: { path: '/network?provider=city-b&frameMode=live', provider: dayOne },
 		});
 		expect(dayOneCard(view.container)).toBeNull();
+		expect(view.container.querySelector('[data-slot="app-shell"]')).not.toHaveAttribute(
+			'data-day-one-record',
+		);
 	});
 });
 

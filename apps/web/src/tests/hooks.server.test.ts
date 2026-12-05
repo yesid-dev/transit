@@ -555,6 +555,21 @@ describe('server HTML edge cache', () => {
 		expect(await response.text()).toBe(method === 'HEAD' ? '' : 'original');
 	});
 
+	it('marks 307 temporary redirects no-store even when provider is explicit', async () => {
+		const response = await handle({
+			event: event('https://transit.yesid.dev/?provider=city-b'),
+			resolve: vi.fn(
+				async () =>
+					new Response(null, {
+						status: 307,
+						headers: { location: '/?provider=city-b&frameMode=live' },
+					}),
+			),
+		});
+		expect(response.status).toBe(307);
+		expect(response.headers.get('cache-control')).toBe('no-store');
+	});
+
 	it('uses a cached GET representation for HEAD without returning a body', async () => {
 		const cache = cacheHarness(html('cached'));
 		const request = event('https://transit.yesid.dev/metrics/archive', { cache, method: 'HEAD' });

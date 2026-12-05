@@ -62,8 +62,20 @@ describe('dayOneLiveRedirect', () => {
 		expect(dayOneLiveRedirect(at('/?provider=city-b'), noLive)).toBeNull();
 	});
 
-	it('keeps Vehicles on Record when the city sends no positions', () => {
+	it('keeps Vehicles on Record when the city sends no positions or lacks stable IDs', () => {
 		expect(dayOneLiveRedirect(at('/vehicles?provider=city-b'), tripUpdatesOnly)).toBeNull();
+		const unstableIds = {
+			...dayOne,
+			inputs: { ...dayOne.inputs, stable_vehicle_ids: false },
+		};
+		expect(dayOneLiveRedirect(at('/vehicles?provider=city-b'), unstableIds)).toBeNull();
+		expect(dayOneLiveRedirect(at('/vehicle/42?provider=city-b'), unstableIds)).toBeNull();
+		expect(
+			dayOneRecordNotice(at('/vehicles?provider=city-b&frameMode=record'), unstableIds, 'en')?.live,
+		).toEqual({
+			href: '/?provider=city-b&frameMode=live',
+			label: 'View Live now',
+		});
 		expect(dayOneLiveRedirect(at('/?provider=city-b'), tripUpdatesOnly)).toBe(
 			'/?provider=city-b&frameMode=live',
 		);
@@ -175,5 +187,18 @@ describe('screenDayOneNotice', () => {
 
 	it('stays hidden for a city with a complete day', () => {
 		expect(screenDayOneNotice(url, established, 'en', recordFrame)).toBeNull();
+	});
+
+	it('stays hidden on /alerts when the agency publishes no service alerts', () => {
+		const silent = {
+			...dayOne,
+			inputs: { ...dayOne.inputs, i3_alerts: false, service_alerts: false },
+		};
+		expect(
+			screenDayOneNotice(at('/alerts?provider=city-b&frameMode=record'), silent, 'en', recordFrame),
+		).toBeNull();
+		expect(
+			screenDayOneNotice(at('/alerts?provider=city-b&frameMode=record'), dayOne, 'en', recordFrame),
+		).not.toBeNull();
 	});
 });
