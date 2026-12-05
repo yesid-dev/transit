@@ -314,6 +314,7 @@
 	let referenceReady = $state(false);
 	const session = createMapSelectionSession({
 		referenceReady: () => referenceReady,
+		initialRoutes: () => page.data.schedule?.routes ?? [],
 		get nameSeparators() {
 			return v1.provider?.name_separators;
 		},

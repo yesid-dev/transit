@@ -5,6 +5,7 @@ import type { StopEta, Trip, TripsFile } from '#lib/schemas/trips.ts';
 import type { IsoUtc, OccupancyCode } from '#lib/schemas/types.ts';
 import type { VehiclesFile } from '#lib/schemas/vehicles.ts';
 import { classifyDelay } from '#lib/live/statusBands.ts';
+import { translationForLocale, untaggedTranslation } from '#lib/site/agencyMessages.ts';
 import {
 	captureDisplayState,
 	feedState,
@@ -229,28 +230,41 @@ export function captureAlerts(
 	return {
 		...publication(snapshot.city, feed),
 		feed_captured_utc: asIsoUtc(feed.captured_at),
-		alerts: snapshot.alerts.map((alert) => ({
-			id: alert.id,
-			severity: severity(alert.severity),
-			header_key: alert.header.fr ?? alert.header.en ?? '',
-			header_text: alert.header.fr ?? '',
-			header_text_en: alert.header.en ?? null,
-			description: alert.description.fr ?? null,
-			description_en: alert.description.en ?? null,
-			url: alert.url.fr ?? null,
-			url_en: alert.url.en ?? null,
-			cause: alert.cause,
-			effect: alert.effect,
-			severity_level: alert.severity,
-			routes: alert.routes,
-			stops: alert.stops,
-			start_utc: alert.periods[0]?.[0] == null ? null : asIsoUtc(alert.periods[0][0]),
-			end_utc: alert.periods[0]?.[1] == null ? null : asIsoUtc(alert.periods[0][1]),
-			active_periods: alert.periods.map(([start_utc, end_utc]) => ({
-				start_utc: start_utc == null ? null : asIsoUtc(start_utc),
-				end_utc: end_utc == null ? null : asIsoUtc(end_utc),
-			})),
-		})),
+		alerts: snapshot.alerts.map((alert) => {
+			const headerEn = translationForLocale(alert.header, 'en');
+			const headerPrimary =
+				translationForLocale(alert.header, 'fr') ??
+				(headerEn ? null : untaggedTranslation(alert.header));
+			const descEn = translationForLocale(alert.description, 'en');
+			const descPrimary =
+				translationForLocale(alert.description, 'fr') ??
+				(descEn ? null : untaggedTranslation(alert.description));
+			const urlEn = translationForLocale(alert.url, 'en');
+			const urlPrimary =
+				translationForLocale(alert.url, 'fr') ?? (urlEn ? null : untaggedTranslation(alert.url));
+			return {
+				id: alert.id,
+				severity: severity(alert.severity),
+				header_key: headerPrimary ?? headerEn ?? '',
+				header_text: headerPrimary ?? '',
+				header_text_en: headerEn,
+				description: descPrimary,
+				description_en: descEn,
+				url: urlPrimary,
+				url_en: urlEn,
+				cause: alert.cause,
+				effect: alert.effect,
+				severity_level: alert.severity,
+				routes: alert.routes,
+				stops: alert.stops,
+				start_utc: alert.periods[0]?.[0] == null ? null : asIsoUtc(alert.periods[0][0]),
+				end_utc: alert.periods[0]?.[1] == null ? null : asIsoUtc(alert.periods[0][1]),
+				active_periods: alert.periods.map(([start_utc, end_utc]) => ({
+					start_utc: start_utc == null ? null : asIsoUtc(start_utc),
+					end_utc: end_utc == null ? null : asIsoUtc(end_utc),
+				})),
+			};
+		}),
 		captureFeed: feed,
 		captureRevision: JSON.stringify([snapshot.published_at, feed]),
 	};

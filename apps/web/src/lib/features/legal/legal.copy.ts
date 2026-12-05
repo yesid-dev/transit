@@ -573,19 +573,26 @@ const documents = {
 
 type LicensedCity = Pick<PublicCity, 'download_licence'>;
 
-/** One link per published network, built from its declared download licence. */
+/** One link per distinct published source licence, keeping first-seen order. */
 export function sourceCreditLinks(
 	locale: Locale,
 	providers: readonly LicensedCity[],
 ): LegalLinkCopy[] {
-	return providers.flatMap(({ download_licence: licence }) => {
-		if (!licence?.name || !licence.url || !licence.source) return [];
+	const seen = new Set<string>();
+	const links: LegalLinkCopy[] = [];
+	for (const { download_licence: licence } of providers) {
+		if (!licence?.name || !licence.url || !licence.source) continue;
+		const href = licence.url[locale];
 		const label =
 			locale === 'fr'
 				? `Données ${licence.source.fr}\u00a0: ${licence.name.fr}`
 				: `Data from ${licence.source.en}: ${licence.name.en}`;
-		return [{ href: licence.url[locale], label }];
-	});
+		const key = `${href}\0${label}`;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		links.push({ href, label });
+	}
+	return links;
 }
 
 export function legalDocument(

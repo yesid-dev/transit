@@ -23,6 +23,7 @@
 	import { networkMeasures } from '#lib/features/network/networkMeasures.ts';
 	import { page } from '$app/state';
 	import { carryFrameState, recordStart } from '#lib/site/frameState.ts';
+	import { awaitingFirstRecordDay } from '#lib/site/dayOneRecord.ts';
 	import {
 		countedUnit,
 		compactServiceDay,
@@ -569,77 +570,79 @@
 	<div data-slot="screen-content">
 		<RecordGroup>
 			<ScreenTitle {title} subtitle={subject} />
-			<div id="stop-events" data-slot="screen-answer">
-				{#if record}
-					{#await record.coverage}
-						{#key record.coverage}<RecordPending
-								shape="answer"
-								{locale}
-								answer={record.coverage}
-							/>{/key}
-					{:then result}
-						{#if result.kind === 'busy'}<RecordPending {locale} busy />
-						{:else if result.kind !== 'answer'}
-							<RecordAnswer
-								{locale}
-								value={null}
-								sentence={recordConnection.unreachable[locale]}
-								time={stamp}
-							/>
-						{:else}
-							{@const answer = result.answer}
-							{@const coverage = stopEventCoverage(answer, locale)}
-							{@const hours = hoursCoveredText(answer.evidence.hours_covered, locale)}
-							{@const partialNotice = partialDayNotice(answer.evidence, locale)}
-							<RecordAnswer
-								{locale}
-								value={coverage?.value ?? null}
-								state={coverage ? undefined : 'not_measured'}
-								sentence={coverage?.sentence ?? t('Not measured', 'Non mesuré')}
-								time={stamp}
-								evidence={coverage
-									? {
-											sample: coverage.counted,
-											...(hours ? { hours } : {}),
-											...(partialNotice ? { notice: partialNotice } : {}),
-											lastGood: result.lastGood,
-										}
-									: undefined}
-							>
-								{#snippet meta()}
-									{#if coverage}<p>{coverage.rest}</p>{/if}
-								{/snippet}
-								{#snippet actions()}
-									<RecordActionGroup {locale} href={share} {files}>
-										{#snippet citation()}
-											<CiteBlock
-												{locale}
-												text={recordCitation({
-													subject: `${title} (${subject || record.city})`,
-													period: record.period,
-													details: [
-														coverage ? `${coverage.value} ${coverage.sentence}` : '',
-														methodEvidence(answer.evidence, locale),
-													],
-													href: share,
-													locale,
-												})}
-											/>
-										{/snippet}
-									</RecordActionGroup>
-								{/snippet}
-							</RecordAnswer>
-						{/if}
-					{/await}
-				{:else}
-					<RecordAnswer
-						{locale}
-						value={null}
-						state="not_measured"
-						sentence={t('Not measured', 'Non mesuré')}
-					/>
-				{/if}
-			</div>
+			{#if record || !awaitingFirstRecordDay(page.data.provider)}
+				<div id="stop-events" data-slot="screen-answer">
+					{#if record}
+						{#await record.coverage}
+							{#key record.coverage}<RecordPending
+									shape="answer"
+									{locale}
+									answer={record.coverage}
+								/>{/key}
+						{:then result}
+							{#if result.kind === 'busy'}<RecordPending {locale} busy />
+							{:else if result.kind !== 'answer'}
+								<RecordAnswer
+									{locale}
+									value={null}
+									sentence={recordConnection.unreachable[locale]}
+									time={stamp}
+								/>
+							{:else}
+								{@const answer = result.answer}
+								{@const coverage = stopEventCoverage(answer, locale)}
+								{@const hours = hoursCoveredText(answer.evidence.hours_covered, locale)}
+								{@const partialNotice = partialDayNotice(answer.evidence, locale)}
+								<RecordAnswer
+									{locale}
+									value={coverage?.value ?? null}
+									state={coverage ? undefined : 'not_measured'}
+									sentence={coverage?.sentence ?? t('Not measured', 'Non mesuré')}
+									time={stamp}
+									evidence={coverage
+										? {
+												sample: coverage.counted,
+												...(hours ? { hours } : {}),
+												...(partialNotice ? { notice: partialNotice } : {}),
+												lastGood: result.lastGood,
+											}
+										: undefined}
+								>
+									{#snippet meta()}
+										{#if coverage}<p>{coverage.rest}</p>{/if}
+									{/snippet}
+									{#snippet actions()}
+										<RecordActionGroup {locale} href={share} {files}>
+											{#snippet citation()}
+												<CiteBlock
+													{locale}
+													text={recordCitation({
+														subject: `${title} (${subject || record.city})`,
+														period: record.period,
+														details: [
+															coverage ? `${coverage.value} ${coverage.sentence}` : '',
+															methodEvidence(answer.evidence, locale),
+														],
+														href: share,
+														locale,
+													})}
+												/>
+											{/snippet}
+										</RecordActionGroup>
+									{/snippet}
+								</RecordAnswer>
+							{/if}
+						{/await}
+					{:else}
+						<RecordAnswer
+							{locale}
+							value={null}
+							state="not_measured"
+							sentence={t('Not measured', 'Non mesuré')}
+						/>
+					{/if}
+				</div>
+			{/if}
 
 			{#if record}
 				{@const publishing = whenAll(

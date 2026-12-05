@@ -505,7 +505,7 @@
 					vehicle.delay_min * 60,
 					locale,
 				)}
-				class="@min-[48rem]:flex-nowrap! @min-[48rem]:whitespace-nowrap"
+				class="@min-[38rem]:flex-nowrap! @min-[38rem]:whitespace-nowrap"
 				style="overflow-wrap: normal; word-break: normal"
 			/>{/if}
 	</span>
@@ -763,6 +763,7 @@
 					{title}
 					rowHeader={t('Vehicle', 'Véhicule')}
 					compactName
+					compactNameLong={liveRows.some((row) => row.label.length > 14)}
 					columns={liveColumns}
 					rows={liveRows.slice(0, liveShown)}
 					value="status"

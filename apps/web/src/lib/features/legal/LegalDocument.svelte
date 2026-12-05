@@ -60,7 +60,7 @@
 					<p>{@render wrapping(paragraph)}</p>
 				{/each}
 				{#if section.bullets}
-					<ul class="ms-5 list-disc">
+					<ul class="legal-document__bullets list-disc">
 						{#each section.bullets as item (item)}
 							<li>{@render wrapping(item)}</li>
 						{/each}
@@ -68,7 +68,7 @@
 				{/if}
 				{#if section.links}
 					<ul class="legal-document__links">
-						{#each section.links as link (link.href)}
+						{#each section.links as link (`${link.href}\0${link.label}`)}
 							<li>
 								<a
 									class="min-h-11 text-primary underline"
@@ -93,6 +93,10 @@
 
 	.legal-section :is(p, li) {
 		line-height: 1.7;
+	}
+
+	.legal-document__bullets {
+		padding-inline-start: 1.25rem;
 	}
 
 	.legal-document__links {

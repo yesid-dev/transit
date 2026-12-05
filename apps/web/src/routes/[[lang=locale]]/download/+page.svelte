@@ -3,6 +3,7 @@
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import { page } from '$app/state';
 	import { providerHasAlerts } from '#lib/site/providerCapabilities.ts';
+	import { awaitingFirstRecordDay } from '#lib/site/dayOneRecord.ts';
 	import { ChevronToggle } from '@yesid/ui/brand';
 	import * as Collapsible from '@yesid/ui/collapsible';
 	import { Surface } from '@yesid/ui/layout';
@@ -226,27 +227,29 @@
 							JSON.stringify(terms),
 						),
 					)}
-					<div data-slot="screen-answer" class="reading-column">
-						{#if result?.kind === 'busy'}<RecordPending {locale} shape="answer" busy />
-						{:else}<RecordAnswer
-								{locale}
-								time={stamp}
-								value={count ? tally(count, locale) : null}
-								state={count
-									? undefined
-									: result?.kind === 'answer' && !result.unavailable
-										? 'not_measured'
-										: 'unknown'}
-								sentence={count
-									? coverageSentence(coverage, result?.unavailable ?? false)
-									: result?.kind === 'answer' && !result.unavailable
-										? t(
-												'No files were published for these dates.',
-												'Aucun fichier n’a été publié pour ces dates.',
-											)
-										: recordConnection.unreachable[locale]}
-							/>{/if}
-					</div>
+					{#if !(awaitingFirstRecordDay(provider) && !result)}
+						<div data-slot="screen-answer" class="reading-column">
+							{#if result?.kind === 'busy'}<RecordPending {locale} shape="answer" busy />
+							{:else}<RecordAnswer
+									{locale}
+									time={stamp}
+									value={count ? tally(count, locale) : null}
+									state={count
+										? undefined
+										: result?.kind === 'answer' && !result.unavailable
+											? 'not_measured'
+											: 'unknown'}
+									sentence={count
+										? coverageSentence(coverage, result?.unavailable ?? false)
+										: result?.kind === 'answer' && !result.unavailable
+											? t(
+													'No files were published for these dates.',
+													'Aucun fichier n’a été publié pour ces dates.',
+												)
+											: recordConnection.unreachable[locale]}
+								/>{/if}
+						</div>
+					{/if}
 
 					<div class="reading-column grid min-w-0 gap-2">
 						<p>

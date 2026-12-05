@@ -2,7 +2,7 @@ import type { NameSeparators } from '#lib/schemas/providers.ts';
 import { untrack } from 'svelte';
 import type { Locale } from '#lib/i18n/index.ts';
 import type { LiveTripScope } from '#lib/live/captureSnapshot.ts';
-import type { RouteFile } from '#lib/schemas/index.ts';
+import type { RouteFile, RouteIndexEntry } from '#lib/schemas/index.ts';
 import type { LiveStore } from '#lib/live/store.svelte.ts';
 import type { FilterStore } from '#lib/filters/index.ts';
 import type * as StaticRepositories from '#lib/providers/repositories/static.ts';
@@ -27,6 +27,8 @@ import * as ownerCleanup from './mapOwnerCleanup';
 
 export interface MapSelectionSessionOptions {
 	readonly referenceReady?: () => boolean;
+	/** Route entries already loaded on SSR so short names render before the lazy index resolves. */
+	readonly initialRoutes?: () => readonly RouteIndexEntry[];
 	readonly live: Pick<
 		LiveStore,
 		'index' | 'vehicles' | 'alerts' | 'familyStates' | 'subscribeFamilies'
@@ -76,6 +78,8 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 	const routesIndex = createResource((signal) => getRoutesIndex({ signal }), {
 		enabled: options.referenceReady,
 	});
+	const routeIndexEntries = $derived(routesIndex.data?.routes ?? options.initialRoutes?.() ?? []);
+	// Keep schedule-only route/shape fetches gated behind `referenceReady` (via `routesIndex.data`).
 	const scheduledRouteIds = $derived(
 		(routesIndex.data?.routes ?? [])
 			.filter((route) => options.scheduleOnly?.(route.id, route.type))
@@ -238,7 +242,7 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 			nameSeparators: options.nameSeparators,
 			index: live.index,
 			stops: stopList,
-			routesIndex: routesIndex.data?.routes ?? [],
+			routesIndex: routeIndexEntries,
 			clock,
 			alerts: availableAlerts,
 			departuresAvailable,
@@ -364,7 +368,7 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 			return stopList;
 		},
 		get routesIndex() {
-			return routesIndex.data?.routes ?? [];
+			return routeIndexEntries;
 		},
 		get routeList() {
 			return routeList;
