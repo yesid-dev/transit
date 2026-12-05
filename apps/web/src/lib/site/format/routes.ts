@@ -180,8 +180,8 @@ export function lineSubtitle(
 	rule?: NameSeparators,
 ) {
 	const modes: Record<number, [string, string]> = {
-		0: ['Tram', 'Train léger'],
-		1: ['Métro', 'Métro'],
+		0: ['Light rail', 'Train léger'],
+		1: ['Metro', 'Métro'],
 		2: ['Train', 'Train'],
 		4: ['Ferry', 'Traversier'],
 	};

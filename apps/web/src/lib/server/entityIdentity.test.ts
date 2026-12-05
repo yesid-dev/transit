@@ -1,8 +1,10 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { captureSnapshotSchema } from '#lib/live/captureSnapshot.ts';
+import { frameClock } from '#lib/site/frameState.ts';
 import {
 	lineIdentity,
 	readScheduleLineIds,
+	stopIdentity,
 	validCityId,
 	validEntityId,
 	vehicleIdentity,
@@ -15,19 +17,19 @@ const clock = { today: '2026-11-27', recordThrough: '2026-11-24' };
 const scope = { city: 'stm' };
 const held = <T>() => new Promise<T>(() => {});
 
-function capture(ids: string[]) {
-	const now = new Date().toISOString();
+function capture(ids: string[], ageSeconds = 0) {
+	const at = new Date(Date.now() - ageSeconds * 1000).toISOString();
 	return captureSnapshotSchema.parse({
 		version: 2,
 		city: 'stm',
-		published_at: now,
+		published_at: at,
 		stable_vehicle_ids: true,
 		alerts: null,
 		feeds: {
 			positions: {
 				family: 'vehicle_positions',
-				captured_at: now,
-				source_at: now,
+				captured_at: at,
+				source_at: at,
 				read_failed: false,
 				fresh_for_seconds: 60,
 				source_lag_seconds: 0,
@@ -50,7 +52,7 @@ function capture(ids: string[]) {
 			status: null,
 			occupancy: null,
 			occupancy_percentage: null,
-			observed_at: now,
+			observed_at: at,
 			delay: null,
 		})),
 	});
@@ -114,6 +116,52 @@ it('leaves identity unconfirmed during simultaneous live and timetable outages w
 		'unconfirmed',
 	);
 	await expect(lineIdentity('L1', clock, scope, null)).resolves.toBe('unconfirmed');
+	expect(engine.getRecordAnswer).not.toHaveBeenCalled();
+});
+
+it('declares an ID missing before a city has any published Record, on fresh evidence only', async () => {
+	// The catalog explicitly reports record_through: null, and the record's first day has not closed.
+	const now = new Date('2026-11-27T18:00:00Z');
+	const firstDay = frameClock(
+		{ timezone: 'America/Toronto', record_through: null, record_from: '2026-11-27' },
+		now,
+	);
+	await expect(vehicleIdentity('V1', firstDay, scope, true, async () => capture([]))).resolves.toBe(
+		'missing',
+	);
+	await expect(
+		vehicleIdentity('V1', firstDay, scope, true, async () => capture(['V1'])),
+	).resolves.toBe('available');
+	// A live outage or stale snapshot says nothing about the vehicle, even when the recent index misses it.
+	engine.getCachedVehicleIndex.mockResolvedValueOnce(recentVehicleIds([]));
+	await expect(vehicleIdentity('V1', firstDay, scope, true, async () => null)).resolves.toBe(
+		'unconfirmed',
+	);
+	engine.getCachedVehicleIndex.mockResolvedValueOnce(recentVehicleIds([]));
+	await expect(
+		vehicleIdentity('V1', firstDay, scope, true, async () => capture([], 600)),
+	).resolves.toBe('unconfirmed');
+	// The loaded timetable is the whole list of lines and stops.
+	const timetable = { routes: [{ id: 'L1' }], stops: [{ id: 'S1' }] } as unknown as NonNullable<
+		Parameters<typeof lineIdentity>[3] & Parameters<typeof stopIdentity>[3]
+	>;
+	await expect(lineIdentity('L9', firstDay, scope, timetable)).resolves.toBe('missing');
+	await expect(stopIdentity('S9', firstDay, scope, timetable)).resolves.toBe('missing');
+	await expect(lineIdentity('L1', firstDay, scope, timetable)).resolves.toBe('available');
+	await expect(lineIdentity('L9', firstDay, scope, null)).resolves.toBe('unconfirmed');
+	// Omitted record_through (undefined), missing provider, or future record_from stay unconfirmed.
+	const omitted = frameClock({ timezone: 'America/Toronto', record_from: '2026-11-27' }, now);
+	await expect(lineIdentity('L9', omitted, scope, timetable)).resolves.toBe('unconfirmed');
+	const missingProvider = frameClock(null, new Date('2026-09-01T12:00:00Z'));
+	await expect(lineIdentity('L9', missingProvider, scope, timetable)).resolves.toBe('unconfirmed');
+	const futureStart = frameClock({ timezone: 'America/Toronto', record_from: '2026-12-01' }, now);
+	await expect(lineIdentity('L9', futureStart, scope, timetable)).resolves.toBe('unconfirmed');
+	// A reported last day with no period to ask is not the first-day case.
+	const inconsistent = frameClock(
+		{ timezone: 'America/Toronto', record_through: '2026-11-20', record_from: '2026-11-27' },
+		now,
+	);
+	await expect(lineIdentity('L9', inconsistent, scope, timetable)).resolves.toBe('unconfirmed');
 	expect(engine.getRecordAnswer).not.toHaveBeenCalled();
 });
 

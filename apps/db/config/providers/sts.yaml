@@ -22,6 +22,8 @@ licence:
   name: Creative Commons Attribution 4.0 International (CC BY 4.0)
   terms_url: https://www.donneesquebec.ca/licence/#cc-by
   review: accepted
+name_separators:
+  ends: "<>"
 download_licence:
   checked_on: "2026-12-05"
   name:

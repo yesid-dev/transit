@@ -105,6 +105,61 @@ describe('Overview exports', () => {
 	});
 });
 
+it('sends Live now and the timetable size, and asks no reading, before a city has a record', async () => {
+	vi.clearAllMocks();
+	const url = new URL('https://example.test/?provider=fixture&frameMode=live');
+	const visit = (provider: object | null) =>
+		load({
+			url,
+			request: new Request(url),
+			// The layout keeps the whole timetable for this page; its own copy carries no stops.
+			locals: {
+				overviewSchedule: {
+					date: '2099-01-01',
+					routes: [
+						{ id: '1', short: '1', type: 1 },
+						{ id: '29', short: '29', type: 3 },
+					],
+					stops: [
+						{ id: 'S1', name: 'A', routes: ['1'] },
+						{ id: 'S2', name: 'B', routes: ['29'] },
+						{ id: 'S3', name: 'C', routes: ['29'] },
+					],
+				},
+			},
+			parent: async () => ({
+				providerId: 'fixture',
+				provider,
+				lang: 'en',
+				schedule: null,
+				routeTypes: [1, 3],
+			}),
+		} as unknown as Parameters<typeof load>[0]);
+	// A first capture day: the catalog reports no complete day, and the record starts later.
+	const result = await visit({
+		id: 'fixture',
+		timezone: 'UTC',
+		record_through: null,
+		record_from: '2099-01-01',
+		labels: { en: { city: 'Example', operator: 'Example Transit' } },
+		inputs: { vehicle_positions: true },
+	});
+	expect(result?.mode).toBe('live');
+	expect(result?.record).toBeNull();
+	expect(result?.live?.totals).toEqual({ lines: 2, stops: 3 });
+	expect(result?.live?.manifest).toMatchObject({
+		provider: 'fixture',
+		capabilities: { live_map: 'enabled' },
+	});
+	for (const ask of [
+		engine.getMeasure,
+		engine.getRanking,
+		engine.getRecordAnswer,
+		engine.getScheduleEdition,
+	])
+		expect(ask).not.toHaveBeenCalled();
+});
+
 it('returns the page shell before a client navigation has a schedule or engine answers', async () => {
 	const waiting = new Promise(() => undefined);
 	engine.getScheduleEdition.mockReturnValueOnce(waiting);

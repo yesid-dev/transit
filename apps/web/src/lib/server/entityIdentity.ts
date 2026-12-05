@@ -71,7 +71,8 @@ export async function archivedIdentity(
 	scope: IdentityScope,
 ): Promise<EntityIdentity> {
 	const period = archivePeriod(clock, scope);
-	if (!period) return 'unconfirmed';
+	// A city whose catalog reports no complete day has no published Record that could hold the ID.
+	if (!period) return clock.noPublishedRecord === true ? 'missing' : 'unconfirmed';
 	const result = await getRecordAnswer(
 		{ path: '/measure', parameters: { ...lookups[kind], [kind]: id } },
 		period,

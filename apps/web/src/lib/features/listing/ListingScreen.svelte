@@ -352,6 +352,13 @@
 			z-index: 1;
 		}
 
+		/* Without trailing stamp or actions filling columns 2 and 3, let a first-day card align flush with the list card. */
+		.listing-heading:has(:global([data-slot='day-one-record'])):not(
+				:has(+ .listing-reading :global(.answer-stamp), + .listing-reading :global(.answer-actions))
+			) {
+			grid-column: 1 / -1;
+		}
+
 		.listing-reading {
 			--listing-heading-reserve: 0rem;
 			display: grid;

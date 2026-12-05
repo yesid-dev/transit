@@ -9,7 +9,9 @@
 	import { parseFrameRouteType, resolveCityRouteType } from '#lib/site/frameState.ts';
 	import { groupCityChoices } from '#lib/site/cityChoices.ts';
 	import { liveModeUnavailableNotice } from '#lib/site/providerCapabilities.ts';
+	import { dayOneRecordNotice } from '#lib/site/dayOneRecord.ts';
 	import Overview from '#lib/features/home/Overview.svelte';
+	import OverviewLiveOnly from '#lib/features/home/OverviewLiveOnly.svelte';
 	import { overviewCopy } from '#lib/features/home/overviewRecord.copy.ts';
 	import ScreenTitle from '#lib/features/record/ScreenTitle.svelte';
 	import StateMark from '#lib/features/record/StateMark.svelte';
@@ -54,6 +56,8 @@
 	);
 	const routeTypesById = $derived(routeTypeMap(data.schedule?.routes));
 	const modeNotice = $derived(liveModeUnavailableNotice(data.provider, routeType, locale));
+	// Why Record has nothing yet: in Live view it sits where the Record card will be.
+	const firstDay = $derived(dayOneRecordNotice(new URL(page.url.href), data.provider, locale));
 	// The introduction names every city under its province, grouped as the header's picker does.
 	const cityGroups = $derived(
 		groupCityChoices(
@@ -85,6 +89,27 @@
 			cities={data.providers.map(({ labels }) => labels[locale].city)}
 			{cityGroups}
 			{record}
+			{routeType}
+			{routeTypesById}
+			{modeNotice}
+		/>
+	{:else if data.provider}
+		<!-- No record period yet, as on a city's first capture day: Live now, and no Record figure. -->
+		<OverviewLiveOnly
+			{locale}
+			{city}
+			{operator}
+			mode={data.mode}
+			provider={data.providerId}
+			href={page.url.href}
+			alertsAvailable={providerHasAlerts(data.provider)}
+			officialAlertsUrl={data.provider.alert_links[locale]}
+			operatorOf={data.provider.download_licence?.source?.fr}
+			cities={data.providers.map(({ labels }) => labels[locale].city)}
+			{cityGroups}
+			manifest={data.live?.manifest ?? null}
+			totals={data.live?.totals}
+			{firstDay}
 			{routeType}
 			{routeTypesById}
 			{modeNotice}

@@ -44,6 +44,9 @@ def test_name_separators_are_optional_and_retained_in_public_config(tmp_path, pa
     payload["name_separators"] = rule
     public = manifest_from_declaration(load(tmp_path, payload)).public
     assert public.model_dump(mode="json")["name_separators"] == rule
+    payload["name_separators"] = {"ends": "<>"}
+    public_ends = manifest_from_declaration(load(tmp_path, payload)).public
+    assert public_ends.model_dump(mode="json")["name_separators"] == {"ends": "<>"}
 
 
 @pytest.mark.parametrize(
@@ -52,6 +55,8 @@ def test_name_separators_are_optional_and_retained_in_public_config(tmp_path, pa
         {"ends": ""},
         {"languages": " "},
         {"languages": "<>"},
+        {"languages": None},
+        {"language_order": None},
         {"language_order": ["en", "en"]},
         {"language_order": ["en", "es"]},
         {"language_order": ["en"]},

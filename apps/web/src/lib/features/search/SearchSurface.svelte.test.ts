@@ -228,7 +228,7 @@ it.each([
 	['en', 'rapport quotidien', 'Daily report', '/receipt'],
 	['fr', 'daily report', 'Rapport quotidien', '/fr/receipt'],
 	['en', '40061', 'Vehicle 40061', '/vehicle/40061'],
-	['en', 'ligne', /1.*Ligne 1 Verte.*Métro/, '/lines/1'],
+	['en', 'ligne', /1.*Ligne 1 Verte.*Metro/, '/lines/1'],
 	['en', '57191', /57191.*Van Horne \/ Rockland/, '/stop/57191'],
 ] as const)('links the matching record or page for %s query %s', (locale, query, name, href) => {
 	localeState.locale = locale;
