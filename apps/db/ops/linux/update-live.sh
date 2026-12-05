@@ -67,9 +67,10 @@ activate() {
 }
 
 # The publishers write the origin's files under a fixed account; the origin only reads them.
+# Query only local passwd/group files so an active DynamicUser unit cannot mask a missing account.
 provision_public_dir() {
-  getent group transit-live >/dev/null || groupadd --system transit-live
-  if ! getent passwd transit-live >/dev/null; then
+  getent -s files group transit-live >/dev/null || groupadd --system transit-live
+  if ! getent -s files passwd transit-live >/dev/null; then
     useradd --system --gid transit-live --no-create-home --home-dir /nonexistent \
       --shell /usr/sbin/nologin transit-live
   fi

@@ -430,6 +430,8 @@ def test_linux_units_share_the_public_directory_without_a_dynamic_publisher():
     assert "ReadOnlyPaths=/var/lib/transit-live/public" in origin_unit
     assert "--host 127.0.0.1 --port 8082 --require-token" in origin_unit
     assert "transit-engine" not in origin_unit
+    assert "getent -s files group transit-live" in script
+    assert "getent -s files passwd transit-live" in script
     assert "useradd --system" in script
     assert "install -d -m 0755 -o transit-live -g transit-live" in script
     assert script.index("switch_attempted=true") < script.rindex(

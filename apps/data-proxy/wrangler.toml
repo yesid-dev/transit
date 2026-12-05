@@ -21,6 +21,7 @@ watch_dir = ["../db/config/providers", "scripts"]
 [vars]
 SHARED_CACHE_MIN_ENGINE_MS = "250"
 SHARED_CACHE_MAX_WRITES_PER_MINUTE = "60"
+LIVE_ORIGIN = "https://transit-live-origin.yesid.dev"
 
 # Dedicated cache. Provision the settled/v1/ 30-day expiration rule before deployment.
 [[r2_buckets]]
