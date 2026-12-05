@@ -2468,13 +2468,19 @@ function snapshotBody(publishedAt, city = "demo") {
 }
 
 function jsonObject(body) {
-  return new Response(body, { headers: { "content-length": String(Buffer.byteLength(body)) } });
+  return new Response(body, {
+    headers: {
+      "content-type": "application/json",
+      "content-length": String(Buffer.byteLength(body)),
+    },
+  });
 }
 
 function rangeOf(bytes, request, headers = {}) {
   const [, start, last] = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get("range"));
   const body = bytes.subarray(Number(start), Number(last) + 1);
   return new Response(body, { status: 206, headers: {
+    "content-type": "application/octet-stream",
     "content-length": String(body.length),
     "content-range": `bytes ${start}-${last}/${bytes.length}`,
     ...headers,
@@ -2639,4 +2645,44 @@ test("R2 bundles resolve under live/v2/bundles and unsafe bundle names are refus
     assert.equal(refused.status, 503);
     assert.deepEqual(requested, ["/transit-clean/live/v2/demo/trips.json"]);
   }
+});
+
+test("non-JSON tunnel responses are rejected and tunnel errors with R2 404 return 503", async (t) => {
+  const f = fixture(t);
+  let tunnel = () => new Response("<html>error</html>", {
+    status: 200,
+    headers: { "content-type": "text/html", "content-length": "18" },
+  });
+  let r2 = () => new Response(null, { status: 404 });
+  stubLiveSources(t, f.env, {
+    tunnel: (request) => tunnel(request),
+    r2: (request) => r2(request),
+  });
+
+  // HTML 200 from tunnel + R2 404 must fail with 503, never cache HTML as JSON or return 404.
+  const badType = await f.fetch("/v2/demo/live");
+  assert.equal(badType.status, 503);
+  assert.equal(f.answers.size, 0);
+
+  // Tunnel 502 + R2 404 must return 503, not 404.
+  tunnel = () => new Response("bad gateway", { status: 502 });
+  const unavailable = await f.fetch("/v2/demo/live");
+  assert.equal(unavailable.status, 503);
+
+  // Tunnel 404 + R2 404 still returns 404.
+  tunnel = () => new Response(null, { status: 404 });
+  const missing = await f.fetch("/v2/demo/live");
+  assert.equal(missing.status, 404);
+
+  // Tunnel HTML 200 falls back to a valid R2 copy when present.
+  const fallback = snapshotBody(isoAgo(30));
+  tunnel = () => new Response("<html>error</html>", {
+    status: 200,
+    headers: { "content-type": "text/html", "content-length": "18" },
+  });
+  r2 = () => jsonObject(fallback);
+  const recovered = await f.fetch("/v2/demo/live");
+  assert.equal(recovered.status, 200);
+  assert.equal(await recovered.text(), fallback);
+  assert.match(recovered.headers.get("server-timing"), /^src;desc=r2/);
 });

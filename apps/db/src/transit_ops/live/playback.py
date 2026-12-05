@@ -68,6 +68,8 @@ BUNDLE_GENERATIONS = 3
 BUNDLE_NAME = re.compile(r"trips\.[a-f0-9]{12}\.bin")
 # Rewrite an unchanged bundle before a one-day storage expiry rule can remove it.
 BUNDLE_REFRESH_SECONDS = 6 * 3600
+# Refresh local origin published_at_utc before the proxy's 90 s stale check triggers R2 reads.
+LOCAL_HEARTBEAT_SECONDS = 60
 R2_FALLBACK_SECONDS = 300
 
 type PublishFn = Callable[[BronzeStorage, str, bytes, str], str]
@@ -409,8 +411,10 @@ class BundleState:
 
     written: dict[str, datetime] = field(default_factory=dict)
     generations: list[str] = field(default_factory=list)
+    active: str | None = None
 
     def use(self, name: str) -> None:
+        self.active = name
         if name in self.generations:
             self.generations.remove(name)
         self.generations.append(name)
@@ -453,10 +457,20 @@ def _prune_bundles(
         removed = [name for name in state.generations[:-keep] if name not in kept]
     for name in removed:
         key = _bundle_key(prefix, city, name)
-        storage.delete_overwritable(key)
         state.written.pop(key, None)
+        storage.delete_overwritable(key)
     del state.generations[:-keep]
     return removed
+
+
+def _bundle_refresh_due(target: PublishTarget, city: str, now: datetime) -> bool:
+    if target.bundles is None or target.bundles.active is None:
+        return False
+    key = _bundle_key(target.prefix, city, target.bundles.active)
+    written = target.bundles.written.get(key)
+    if written is None or (now - written).total_seconds() >= BUNDLE_REFRESH_SECONDS:
+        return True
+    return not target.storage.is_remote and not target.storage.exists(key)
 
 
 @dataclass
@@ -466,17 +480,25 @@ class PublishTarget:
     storage: BronzeStorage
     prefix: str
     every_seconds: int | None = None
+    heartbeat_seconds: int | None = None
     bundles: BundleState | None = None
     legacy_bundle: bool = True
     published: dict[str, tuple[str, str]] = field(default_factory=dict)
     previous_trips: tuple[tuple[LiveTripUpdate, ...], FeedStatus] | None = None
     last_published: datetime | None = None
+    snapshot_published_at: datetime | None = None
+    trips_published_at: datetime | None = None
 
     def due(self, now: datetime) -> bool:
         return (
             not self.every_seconds
             or self.last_published is None
             or (now - self.last_published).total_seconds() >= self.every_seconds
+        )
+
+    def heartbeat_due(self, last: datetime | None, now: datetime) -> bool:
+        return self.heartbeat_seconds is not None and (
+            last is None or (now - last).total_seconds() >= self.heartbeat_seconds
         )
 
 
@@ -737,7 +759,13 @@ class LivePublisher:
             [PublishTarget(destination, prefix)]
             if local is None
             else [
-                PublishTarget(local, "", bundles=BundleState(), legacy_bundle=False),
+                PublishTarget(
+                    local,
+                    "",
+                    heartbeat_seconds=LOCAL_HEARTBEAT_SECONDS,
+                    bundles=BundleState(),
+                    legacy_bundle=False,
+                ),
                 # Readers deployed before bundles still range trips.bin with the index ETag.
                 PublishTarget(
                     destination,
@@ -760,6 +788,10 @@ class LivePublisher:
     ) -> None:
         city = self.manifest.provider.provider_id
         reporting = TripReporting(self.manifest.provider.live_source_lag_seconds)
+        last_snapshot_digest: str | None = None
+        snapshot_changed_at: datetime | None = None
+        last_trips_signature: tuple[tuple[LiveTripUpdate, ...], FeedStatus] | None = None
+        trips_changed_at: datetime | None = None
         while True:
             failed = False
             try:
@@ -794,12 +826,33 @@ class LivePublisher:
                 if updates is not None and trip_feed is not None and trip_feed.captured_at:
                     updates = _public_trip_updates(updates, trip_feed)
                 encoded = encode(snapshot.to_public_wire())
+                content_digest = sha256(encoded).hexdigest()
+                if content_digest != last_snapshot_digest or snapshot_changed_at is None:
+                    last_snapshot_digest = content_digest
+                    snapshot_changed_at = now
+                trips_signature = (
+                    (updates, trip_feed)
+                    if updates is not None and trip_feed is not None
+                    else None
+                )
+                if trips_signature != last_trips_signature or trips_changed_at is None:
+                    last_trips_signature = trips_signature
+                    trips_changed_at = now
                 for target in targets:
                     if not target.due(now):
                         continue
                     try:
                         self._publish_target(
-                            target, city, now, encoded, trip_feed, updates, snapshot
+                            target,
+                            city,
+                            now,
+                            encoded,
+                            content_digest,
+                            snapshot_changed_at,
+                            trip_feed,
+                            updates,
+                            trips_changed_at,
+                            snapshot,
                         )
                     except (OSError, BotoCoreError, ClientError, ValueError) as error:
                         failed = True
@@ -823,34 +876,54 @@ class LivePublisher:
         city: str,
         now: datetime,
         encoded: bytes,
+        content_digest: str,
+        snapshot_changed_at: datetime,
         trip_feed: FeedStatus | None,
         updates: tuple[LiveTripUpdate, ...] | None,
+        trips_changed_at: datetime,
         snapshot: LiveSnapshot,
     ) -> None:
         snapshot_key = f"{target.prefix}live/v2/{city}.json"
-        content_digest = sha256(encoded).hexdigest()
         cached = target.published.get(snapshot_key)
-        if cached is None or cached[0] != content_digest:
-            stamp = encode(_iso(now))
-            body = encoded[:-1] + b',"published_at":' + stamp + b',"published_at_utc":' + stamp
-            body += b"}"
+        changed = cached is None or cached[0] != content_digest
+        heartbeat = target.heartbeat_due(target.snapshot_published_at, now)
+        if changed or heartbeat:
+            data_stamp = encode(_iso(snapshot_changed_at))
+            fresh_stamp = encode(_iso(now)) if target.heartbeat_seconds is not None else data_stamp
+            body = (
+                encoded[:-1]
+                + b',"published_at":'
+                + data_stamp
+                + b',"published_at_utc":'
+                + fresh_stamp
+                + b"}"
+            )
             if len(body) > MAX_SNAPSHOT_BYTES:
                 raise ValueError("Live snapshot exceeds the publication size limit")
-            _, wrote = _publish_if_changed(
-                target.storage,
-                snapshot_key,
-                body,
-                target.published,
-                content_digest=content_digest,
-                publish=self._publish,
-            )
-            if wrote:
-                LOGGER.info("Published %s live snapshot (%s bytes)", city, len(body))
+            if changed:
+                _, wrote = _publish_if_changed(
+                    target.storage,
+                    snapshot_key,
+                    body,
+                    target.published,
+                    content_digest=content_digest,
+                    publish=self._publish,
+                )
+                if wrote:
+                    LOGGER.info("Published %s live snapshot (%s bytes)", city, len(body))
+            else:
+                etag = self._publish(target.storage, snapshot_key, body, "application/json")
+                target.published[snapshot_key] = (content_digest, etag)
+            target.snapshot_published_at = now
         if updates is None or trip_feed is None:
             return
         signature = (updates, trip_feed)
-        if signature == target.previous_trips:
+        trips_changed = signature != target.previous_trips
+        trips_heartbeat = target.heartbeat_due(target.trips_published_at, now)
+        bundle_due = _bundle_refresh_due(target, city, now)
+        if not trips_changed and not trips_heartbeat and not bundle_due:
             return
+        index_stamp = now if target.heartbeat_seconds is not None else trips_changed_at
         _publish_trip_scopes(
             target.storage,
             target.prefix,
@@ -861,11 +934,13 @@ class LivePublisher:
             published=target.published,
             publish=self._publish,
             now=now,
+            published_at_utc=index_stamp,
             bundles=target.bundles,
             legacy=target.legacy_bundle,
         )
         target.previous_trips = signature
-        if target.bundles is None:
+        target.trips_published_at = now
+        if not trips_changed or target.bundles is None:
             return
         # The new index is already in place, so older generations can go. A failed delete
         # is retried with the next publication and never withholds this one.
@@ -984,6 +1059,7 @@ def _publish_trip_scopes(
     published: dict[str, tuple[str, str]] | None = None,
     publish: PublishFn = _publish,
     now: datetime | None = None,
+    published_at_utc: datetime | None = None,
     bundles: BundleState | None = None,
     legacy: bool = True,
 ) -> tuple[int, int]:
@@ -998,19 +1074,22 @@ def _publish_trip_scopes(
     trip_prefix = f"{prefix}live/v2/{city}/trips"
     etag = None
     bundle = None
-    if scoped.body and bundles is not None:
-        bundle = f"trips.{sha256(scoped.body).hexdigest()[:12]}.bin"
-        key = _bundle_key(prefix, city, bundle)
-        stamp = now if now is not None else datetime.now(UTC)
-        written = bundles.written.get(key)
-        if (
-            written is None
-            or (stamp - written).total_seconds() >= BUNDLE_REFRESH_SECONDS
-            or (not destination.is_remote and not destination.exists(key))
-        ):
-            publish(destination, key, scoped.body, "application/octet-stream")
-            bundles.written[key] = stamp
-        bundles.use(bundle)
+    if bundles is not None:
+        if scoped.body:
+            bundle = f"trips.{sha256(scoped.body).hexdigest()[:12]}.bin"
+            key = _bundle_key(prefix, city, bundle)
+            stamp = now if now is not None else datetime.now(UTC)
+            written = bundles.written.get(key)
+            if (
+                written is None
+                or (stamp - written).total_seconds() >= BUNDLE_REFRESH_SECONDS
+                or (not destination.is_remote and not destination.exists(key))
+            ):
+                publish(destination, key, scoped.body, "application/octet-stream")
+                bundles.written[key] = stamp
+            bundles.use(bundle)
+        else:
+            bundles.active = None
     if scoped.body and legacy:
         etag, _ = _publish_if_changed(
             destination,
@@ -1029,8 +1108,9 @@ def _publish_trip_scopes(
     if bundles is not None:
         document["bundle"] = bundle
     document["ranges"] = scoped.ranges
-    if bundles is not None and now is not None:
-        document["published_at_utc"] = _iso(now)
+    index_stamp = published_at_utc if published_at_utc is not None else now
+    if bundles is not None and index_stamp is not None:
+        document["published_at_utc"] = _iso(index_stamp)
     index = encode(document)
     if len(index) > MAX_SNAPSHOT_BYTES:
         raise ValueError("Live trip index exceeds the publication size limit")

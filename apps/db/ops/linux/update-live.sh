@@ -56,6 +56,10 @@ for city in "$@"; do
     running+=("$service")
   fi
 done
+origin_was_active=false
+if systemctl is-active --quiet transit-live-origin.service; then
+  origin_was_active=true
+fi
 
 activate() {
   ln -sfn -- "$1" "$next"
@@ -164,6 +168,9 @@ cleanup() {
         if (( ${#running[@]} )) && ! systemctl restart "${running[@]}"; then
           echo "Could not restart the previous live publishers" >&2
         fi
+        if $origin_was_active && ! systemctl restart transit-live-origin.service; then
+          echo "Could not restart the previous live origin" >&2
+        fi
       else
         echo "Could not restore the previous live release pointer" >&2
       fi
@@ -219,19 +226,16 @@ switch_attempted=true
 activate "$release"
 install_live_units
 if (( ${#running[@]} )); then systemctl restart "${running[@]}"; fi
-printf 'Installed Transit1 live publisher commit %s\n' "$commit"
-switch_attempted=false
-rm -rf -- "$unit_backup"
-
 # The origin starts only once its token exists, so it is never exposed without one.
 if [[ -f /etc/transit-live/live-origin.env ]]; then
-  if ! { systemctl enable --quiet transit-live-origin.service &&
-    systemctl restart transit-live-origin.service; }; then
-    echo "Warning: the live origin did not restart" >&2
-  fi
+  systemctl enable --quiet transit-live-origin.service
+  systemctl restart transit-live-origin.service
 else
   echo "Live origin not started: /etc/transit-live/live-origin.env is missing" >&2
 fi
+printf 'Installed Transit1 live publisher commit %s\n' "$commit"
+switch_attempted=false
+rm -rf -- "$unit_backup"
 
 if $update_clean_days; then
   install -m 0644 "${clean_units[@]/#/$ops/}" "$unit_dir/"

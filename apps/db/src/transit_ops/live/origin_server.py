@@ -128,6 +128,28 @@ class LiveOriginHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002
         LOGGER.info("%s %s", self.address_string(), format % args)
 
+    def _has_request_body(self) -> bool:
+        if self.headers.get("Transfer-Encoding") is not None:
+            return True
+        length = self.headers.get("Content-Length")
+        if length is None:
+            return False
+        try:
+            return int(length.strip()) != 0
+        except ValueError:
+            return True
+
+    def _should_close(self, status: HTTPStatus) -> bool:
+        return self._has_request_body() or status in (
+            HTTPStatus.UNAUTHORIZED,
+            HTTPStatus.METHOD_NOT_ALLOWED,
+            HTTPStatus.EXPECTATION_FAILED,
+        )
+
+    def handle_expect_100(self) -> bool:
+        self._empty(HTTPStatus.EXPECTATION_FAILED)
+        return False
+
     def _empty(
         self, status: HTTPStatus, headers: Mapping[str, str] | None = None, body: bytes = b""
     ) -> None:
@@ -138,6 +160,9 @@ class LiveOriginHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", NO_STORE)
         self.send_header("Content-Length", str(len(body)))
+        if self._should_close(status):
+            self.send_header("Connection", "close")
+            self.close_connection = True
         self.end_headers()
         if body and self.command != "HEAD":
             self.wfile.write(body)
@@ -222,6 +247,9 @@ class LiveOriginHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", CONTENT_TYPES[path.suffix])
         self.send_header("Cache-Control", cache)
         self.send_header("Content-Length", str(length))
+        if self._has_request_body():
+            self.send_header("Connection", "close")
+            self.close_connection = True
         self.end_headers()
         if self.command == "HEAD" or length == 0:
             return

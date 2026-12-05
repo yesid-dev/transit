@@ -86,6 +86,12 @@ async function readUnsized(response: Response): Promise<Uint8Array> {
   return bytes;
 }
 
+function expectedContentType(key: string): string | null {
+  if (key.endsWith(".json")) return "application/json";
+  if (key.endsWith(".bin")) return "application/octet-stream";
+  return null;
+}
+
 /** Read live/v2 files from the publisher's local origin through its Cloudflare Tunnel. */
 export function tunnelLiveSource(
   env: ProxyEnv,
@@ -117,6 +123,14 @@ export function tunnelLiveSource(
       if (response.status === 412 && options?.ifMatch) {
         await response.body?.cancel();
         throw new CleanObjectChanged("Live origin object changed");
+      }
+      if (response.status === 200 || response.status === 206) {
+        const expected = expectedContentType(key);
+        const actual = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
+        if (expected && actual !== expected) {
+          await response.body?.cancel();
+          throw new Error(`Unexpected content-type from live origin: ${actual || "missing"}`);
+        }
       }
       if (!range && response.status === 200 && !response.headers.has("content-length")) {
         // A compressed relay drops the length; the whole object is small enough to hold.
@@ -197,7 +211,10 @@ export async function readFreshest<T>(
     if (primary) return { read: primary, source: "tunnel" };
     throw error;
   }
-  if (!primary) return { read: fallback, source: "r2" };
+  if (!primary) {
+    if (!fallback && failure !== null) throw failure;
+    return { read: fallback, source: "r2" };
+  }
   if (fallback && (fallback.publishedAtMs ?? -Infinity) > (primary.publishedAtMs ?? -Infinity)) {
     return { read: fallback, source: "r2" };
   }

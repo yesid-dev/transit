@@ -2,6 +2,7 @@ import http.client
 import json
 import os
 import re
+import socket
 import stat
 import sys
 import threading
@@ -14,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from transit_ops.clean_day_inputs import declaration_for
-from transit_ops.ingestion.storage import LocalBronzeStorage
+from transit_ops.ingestion.storage import LocalBronzeStorage, S3BronzeStorage
 from transit_ops.live.models import (
     FeedStatus,
     LiveSnapshot,
@@ -29,6 +30,8 @@ from transit_ops.live.origin_server import (
 )
 from transit_ops.live.playback import (
     BUNDLE_GENERATIONS,
+    BUNDLE_REFRESH_SECONDS,
+    LOCAL_HEARTBEAT_SECONDS,
     BundleState,
     LivePublisher,
     PublicLiveDirectory,
@@ -429,3 +432,193 @@ def test_linux_units_share_the_public_directory_without_a_dynamic_publisher():
     assert "transit-engine" not in origin_unit
     assert "useradd --system" in script
     assert "install -d -m 0755 -o transit-live -g transit-live" in script
+    assert script.index("switch_attempted=true") < script.rindex(
+        "systemctl restart transit-live-origin.service"
+    ) < script.rindex("switch_attempted=false")
+
+
+def _raw_exchange(server: LiveOriginServer, payload: bytes) -> bytes:
+    host, port = server.server_address[:2]
+    with socket.create_connection((host, port), timeout=5) as sock:
+        sock.sendall(payload)
+        chunks: list[bytes] = []
+        while True:
+            data = sock.recv(4096)
+            if not data:
+                break
+            chunks.append(data)
+        return b"".join(chunks)
+
+
+def test_origin_closes_connection_on_request_bodies_and_rejects_expect_100(origin):
+    server, _ = origin
+    smuggled = b"GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n"
+    raw = (
+        f"POST /live/v2/stm.json HTTP/1.1\r\n"
+        f"Host: x\r\n"
+        f"Content-Length: {len(smuggled)}\r\n"
+        f"\r\n"
+    ).encode("ascii") + smuggled
+    response = _raw_exchange(server, raw)
+    assert response.startswith(b"HTTP/1.1 405 ")
+    assert b"Connection: close\r\n" in response
+    assert response.count(b"HTTP/1.1 ") == 1
+
+    unauth = (
+        f"GET /live/v2/stm.json HTTP/1.1\r\n"
+        f"Host: x\r\n"
+        f"Content-Length: {len(smuggled)}\r\n"
+        f"\r\n"
+    ).encode("ascii") + smuggled
+    unauth_response = _raw_exchange(server, unauth)
+    assert unauth_response.startswith(b"HTTP/1.1 401 ")
+    assert b"Connection: close\r\n" in unauth_response
+    assert unauth_response.count(b"HTTP/1.1 ") == 1
+
+    expect = (
+        b"GET /live/v2/stm.json HTTP/1.1\r\n"
+        b"Host: x\r\n"
+        b"Authorization: Bearer s3cret\r\n"
+        b"Expect: 100-continue\r\n"
+        b"\r\n"
+    )
+    expect_response = _raw_exchange(server, expect)
+    assert expect_response.startswith(b"HTTP/1.1 417 ")
+    assert b"Connection: close\r\n" in expect_response
+    assert b"100 Continue" not in expect_response
+
+
+def test_quiet_window_refreshes_local_heartbeat_without_r2_timestamp_inversion(
+    tmp_path, monkeypatch
+):
+    clock = {"tick": 0}
+    writes: list[tuple[int, str, str]] = []
+    local = PublicLiveDirectory("live-origin", tmp_path / "public")
+    remote = LocalBronzeStorage("r2", tmp_path / "r2")
+
+    def tracked(destination, key, body, mime="application/json"):
+        where = "local" if destination is local else "r2"
+        writes.append((clock["tick"], where, key))
+        return _publish(destination, key, body, mime)
+
+    def advance(_seconds):
+        clock["tick"] += 1
+        if clock["tick"] >= 17:
+            raise _Stop
+
+    # Snapshot changes once at tick 1 (t=20s), then remains unchanged through tick 16 (t=320s).
+    publisher = LivePublisher(
+        declaration_for("stm"),
+        LocalBronzeStorage("raw", tmp_path / "raw"),
+        clock=lambda: NOW + timedelta(seconds=20 * clock["tick"]),
+        sleep=advance,
+        publish=tracked,
+    )
+    monkeypatch.setattr(
+        publisher, "poll", lambda _now: _snapshot(0 if clock["tick"] == 0 else 1)
+    )
+    monkeypatch.setattr(
+        "transit_ops.live.playback._scheduled_snapshot",
+        lambda snap, *args, **kwargs: replace(snap, schedule=None),
+    )
+    with pytest.raises(_Stop):
+        publisher.run(remote, "", once=False, local=local, r2_fallback_seconds=300)
+
+    local_snap = json.loads(local.read_bytes("live/v2/stm.json"))
+    r2_snap = json.loads(remote.read_bytes("live/v2/stm.json"))
+    expected_change = (NOW + timedelta(seconds=20)).isoformat()
+    assert local_snap["published_at"] == expected_change
+    assert r2_snap["published_at"] == expected_change
+    assert r2_snap["published_at_utc"] == expected_change
+    assert local_snap["published_at_utc"] > r2_snap["published_at_utc"]
+    local_age = (
+        NOW + timedelta(seconds=20 * 16) - datetime.fromisoformat(local_snap["published_at_utc"])
+    ).total_seconds()
+    assert local_age < LOCAL_HEARTBEAT_SECONDS
+
+    local_index = json.loads(local.read_bytes("live/v2/stm/trips.json"))
+    r2_index = json.loads(remote.read_bytes("live/v2/stm/trips.json"))
+    assert r2_index["published_at_utc"] == expected_change
+    assert local_index["published_at_utc"] > r2_index["published_at_utc"]
+    # Local heartbeat never rewrites the unchanged .bin bundle after tick 1.
+    local_bundle_ticks = [
+        tick for tick, where, key in writes if where == "local" and "/bundles/" in key
+    ]
+    assert local_bundle_ticks == [0, 1]
+
+
+def test_unchanged_r2_bundle_refreshes_after_six_hours_without_rewriting_index(
+    tmp_path, monkeypatch
+):
+    times = [
+        NOW,
+        NOW + timedelta(seconds=300),
+        NOW + timedelta(seconds=BUNDLE_REFRESH_SECONDS + 300),
+    ]
+    step = {"i": 0}
+    writes: list[tuple[int, str, str]] = []
+    local = PublicLiveDirectory("live-origin", tmp_path / "public")
+    remote = LocalBronzeStorage("r2", tmp_path / "r2")
+
+    def tracked(destination, key, body, mime="application/json"):
+        where = "local" if destination is local else "r2"
+        writes.append((step["i"], where, key))
+        return _publish(destination, key, body, mime)
+
+    def advance(_seconds):
+        step["i"] += 1
+        if step["i"] >= len(times):
+            raise _Stop
+
+    publisher = LivePublisher(
+        declaration_for("stm"),
+        LocalBronzeStorage("raw", tmp_path / "raw"),
+        clock=lambda: times[step["i"]],
+        sleep=advance,
+        publish=tracked,
+    )
+    monkeypatch.setattr(publisher, "poll", lambda _now: _snapshot(0))
+    monkeypatch.setattr(
+        "transit_ops.live.playback._scheduled_snapshot",
+        lambda snap, *args, **kwargs: replace(snap, schedule=None),
+    )
+    with pytest.raises(_Stop):
+        publisher.run(remote, "", once=False, local=local, r2_fallback_seconds=300)
+
+    r2_step2 = [key for idx, where, key in writes if where == "r2" and idx == 2]
+    assert len(r2_step2) == 1
+    assert "/bundles/stm/trips." in r2_step2[0]
+
+
+def test_delete_overwritable_rejects_protected_storage_paths(tmp_path):
+    local = LocalBronzeStorage("clean", tmp_path)
+    deleted: list[str] = []
+
+    class _FakeS3:
+        def delete_object(self, *, Bucket, Key):  # noqa: N803
+            deleted.append(f"{Bucket}/{Key}")
+
+    s3 = S3BronzeStorage(
+        storage_backend="s3",
+        bucket="transit-clean",
+        endpoint_url="https://r2.invalid",
+        client=_FakeS3(),
+    )
+    for protected in (
+        "v13/stm/2026-11-23/manifest.json",
+        "live/v2/stm.json",
+        "live/v2/stm/trips.bin",
+        "live/v2/stm/trips.json",
+        "live/v2/bundles/stm/../stm.json",
+        "live/v2/bundles/stm/trips.nothex123456.bin",
+        "live/v2/bundles\\stm\\trips.0123456789ab.bin",
+    ):
+        with pytest.raises(ValueError):
+            local.delete_overwritable(protected)
+        with pytest.raises(ValueError):
+            s3.delete_overwritable(protected)
+    assert deleted == []
+
+    allowed = "live/v2/bundles/stm/trips.0123456789ab.bin"
+    s3.delete_overwritable(allowed)
+    assert deleted == [f"transit-clean/{allowed}"]
