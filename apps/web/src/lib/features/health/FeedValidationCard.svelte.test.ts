@@ -246,6 +246,57 @@ describe('FeedValidationCard', () => {
 		expect(part(container, 'realtime').querySelector('[data-slot="feed-audit-clean"]')).toBeNull();
 	});
 
+	it('does not praise a zero-finding check when system errors or an unchecked endpoint leave it incomplete', () => {
+		const { container } = draw(
+			report((payload) => {
+				payload.schedule.counts = {
+					error_types: 0,
+					errors: 0,
+					warning_types: 0,
+					warnings: 0,
+					info_types: 0,
+					infos: 0,
+				};
+				payload.schedule.notices = [];
+				payload.schedule.system_error_count = 1;
+				payload.realtime.counts = { error_types: 0, errors: 0, warning_types: 0, warnings: 0 };
+				payload.realtime.notices = [];
+			}),
+		);
+		const schedule = part(container, 'schedule');
+		expect(schedule.querySelector('[data-slot="feed-audit-clean"]')).toBeNull();
+		expect(schedule.querySelector('[data-count="ERROR"]')).toHaveTextContent('0');
+		expect(schedule.querySelector('[data-slot="feed-audit-system-errors"]')).not.toBeNull();
+
+		const realtime = part(container, 'realtime');
+		expect(realtime.querySelector('[data-slot="feed-audit-clean"]')).toBeNull();
+		expect(realtime.querySelector('[data-count="ERROR"]')).toHaveTextContent('0');
+
+		const allEndpointsOk = draw(
+			report((payload) => {
+				payload.realtime.counts = { error_types: 0, errors: 0, warning_types: 0, warnings: 0 };
+				payload.realtime.notices = [];
+				payload.realtime.endpoints = payload.realtime.endpoints.filter(
+					({ status }) => status === 'ok',
+				);
+			}),
+		);
+		expect(
+			part(allEndpointsOk.container, 'realtime').querySelector('[data-slot="feed-audit-clean"]'),
+		).toHaveTextContent('0 errors, 0 warnings. The live feeds pass the validator’s checks.');
+	});
+
+	it('renders nothing when a streamed audit promise rejects', async () => {
+		const rejected = Promise.reject(new Error('stream aborted'));
+		const { container } = render(FeedValidationCard, {
+			props: { locale: 'en', timeZone: 'America/Toronto', validation: rejected },
+		});
+		await rejected.catch(() => {});
+		await Promise.resolve();
+		expect(container.querySelector('[data-slot="feed-validation"]')).toBeNull();
+		expect(container.querySelectorAll('*')).toHaveLength(0);
+	});
+
 	it('notes a timetable combined from several published files and the validator’s own errors', () => {
 		const { container } = draw(
 			report((payload) => {

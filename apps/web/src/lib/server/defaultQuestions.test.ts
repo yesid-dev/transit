@@ -111,8 +111,9 @@ it.each(
 		url.searchParams.sort();
 		return url.href;
 	});
-	// Data health also reads the city's feed audit: a small published file the engine never lets
-	// the proxy keep, so there is no answer to warm. It streams after the page, in both views.
+	// Data health also reads the city's feed audit: omitted from WARM_ROUTES in data-proxy because
+	// it serves a small non-DuckDB file via INDEX_ROUTES on a 10-minute SWR refresh, streams after
+	// first paint in both views, and staying out of the warm list avoids 404 churn during deploys.
 	const audit = `https://data.yesid.dev/v2/${provider.id}/feed-validation`;
 	expect(asked.filter((url) => url === audit)).toHaveLength(2);
 	const visitor = asked.filter((url) => url !== audit);

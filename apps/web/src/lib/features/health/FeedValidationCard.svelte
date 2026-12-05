@@ -98,7 +98,9 @@
 	}
 	const hasControls = (report: FeedValidationReport) =>
 		[report.schedule, report.realtime].some(
-			({ validator, notices }) => validator.source_url !== null || notices.length > 0,
+			(section) =>
+				section.validator.source_url !== null ||
+				(counts(section) !== null && section.notices.length > 0),
 		);
 </script>
 
@@ -139,9 +141,10 @@
 	<p class="text-small text-muted-foreground">{feedAuditReason(error, locale)}</p>
 {/snippet}
 
-{#snippet countRows(rows: Count[], praise: string)}
-	{@const shown = clean(rows) ? rows.filter(({ total }) => total > 0) : rows}
-	{#if clean(rows)}
+{#snippet countRows(rows: Count[], praise: string, complete: boolean)}
+	{@const allClean = complete && clean(rows)}
+	{@const shown = allClean ? rows.filter(({ total }) => total > 0) : rows}
+	{#if allClean}
 		<p class="font-semibold" data-slot="feed-audit-clean">
 			{t('0 errors, 0 warnings.', '0 erreur, 0 avertissement.')}
 			<span class="font-normal">{praise}</span>
@@ -165,7 +168,7 @@
 	{#if notices.length}
 		<details class="min-w-0" data-slot="feed-audit-notices">
 			<!-- The summary keeps its own display, so the browser draws the disclosure marker. -->
-			<summary class="min-h-11 cursor-pointer content-center font-semibold">
+			<summary class="min-h-11 cursor-pointer content-center py-2 font-semibold">
 				<span>{label}</span>
 				<span class="font-normal text-muted-foreground tabular-nums"
 					>· {tally(notices.length, locale)}</span
@@ -182,7 +185,9 @@
 							<Badge variant={severities[notice.severity].variant} size="xs"
 								>{severities[notice.severity].one}</Badge
 							>
-							<code class="min-w-0 font-mono text-small">{notice.code}</code>
+							<code class="min-w-0 font-mono text-small" lang={locale === 'fr' ? 'en' : undefined}
+								>{notice.code}</code
+							>
 							<!-- The rule's name is the validator's own, in English. -->
 							<span class="min-w-0 font-semibold" lang={locale === 'fr' ? 'en' : undefined}
 								>{notice.title}</span
@@ -210,7 +215,11 @@
 								<p class="text-muted-foreground">
 									{t('Examples from the validator', 'Exemples fournis par le validateur')}{colon}
 								</p>
-								<ul class="grid min-w-0 gap-1 ps-4" lang={locale === 'fr' ? 'en' : undefined}>
+								<ul
+									class="grid min-w-0 gap-1 ps-4"
+									role="list"
+									lang={locale === 'fr' ? 'en' : undefined}
+								>
 									{#each notice.samples as sample, index (index)}
 										<li class="min-w-0 list-disc font-mono">{sample}</li>
 									{/each}
@@ -233,7 +242,9 @@
 	{/if}
 {/snippet}
 
-{#await validation then report}
+{#await validation}
+	<!-- Pending streamed audit renders no placeholder so absent cities do not shift layout. -->
+{:then report}
 	{#if report}
 		{@const schedule = report.schedule}
 		{@const realtime = report.realtime}
@@ -283,6 +294,7 @@
 										'The timetable files pass the validator’s checks.',
 										'Les fichiers d’horaire passent les vérifications du validateur.',
 									),
+									!schedule.system_error_count,
 								)}
 								{#if schedule.system_error_count}
 									<p class="text-small" data-slot="feed-audit-system-errors">
@@ -315,6 +327,8 @@
 										'The live feeds pass the validator’s checks.',
 										'Les flux en direct passent les vérifications du validateur.',
 									),
+									realtime.endpoints.length > 0 &&
+										realtime.endpoints.every(({ status }) => status === 'ok'),
 								)}
 							{:else}
 								{@render stateLine(
@@ -389,4 +403,6 @@
 			</RecordCard>
 		</section>
 	{/if}
+{:catch}
+	<!-- Treat a dropped stream the same as no audit. -->
 {/await}
