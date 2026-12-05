@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "ttc",
+  "rendered_utc": "2026-12-05T07:04:03.563Z",
+  "source": {
+    "pmtiles_url": "/data/v1/ttc/static/basemap/toronto.pmtiles",
+    "sha256": "6a27ac12c356f3732f18a48a9728913174e141afad4bc5f1d134cb2e8a9bf947",
+    "bytes": 140109027,
+    "bounds": [
+      -80.2,
+      43.2,
+      -78.6,
+      44.3
+    ],
+    "osm_updated_utc": "2026-12-03T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/ttc.yaml#posters",
+      "sha256": "afb99ed2f2b70225c9ad8b73a6090fb23bbd271b1306abc47294f641985c7c2f"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-toronto-dark-mobile-6a27ac12c356.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 12683,
+      "sha256": "306e4004287e68d061e7185a7bdb68098629b947a4afaa970300105b27bfa966"
+    },
+    {
+      "filename": "basemap-toronto-dark-desktop-6a27ac12c356.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 67001,
+      "sha256": "ef25a7534f9c0bf0d57c572c272dbf48defc07aa92cedd398f0f47c48933a8a5"
+    },
+    {
+      "filename": "basemap-toronto-light-mobile-6a27ac12c356.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 14885,
+      "sha256": "55cf14564244ec67014b19f6a84f9f36b167e2725aeef162257bfb9bb6e3837c"
+    },
+    {
+      "filename": "basemap-toronto-light-desktop-6a27ac12c356.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 80141,
+      "sha256": "9af2d22b3eb036c323a58c2db18910fae0654150105ea66c0f8c8aaf1e222a94"
+    }
+  ]
+}

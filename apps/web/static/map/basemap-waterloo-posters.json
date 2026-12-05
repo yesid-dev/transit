@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "grt",
+  "rendered_utc": "2026-12-05T07:03:21.317Z",
+  "source": {
+    "pmtiles_url": "/data/v1/grt/static/basemap/waterloo.pmtiles",
+    "sha256": "32cd440d0e0f22a594b130a635966775326d666133818880ec64dce845ac356e",
+    "bytes": 81750775,
+    "bounds": [
+      -81.2,
+      43,
+      -79.8,
+      44
+    ],
+    "osm_updated_utc": "2026-12-03T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/grt.yaml#posters",
+      "sha256": "22ea6fe1a94051269fa8be52436904c61831c8769964953e0b2efa4057c4bda3"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-waterloo-dark-mobile-32cd440d0e0f.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 29277,
+      "sha256": "e1311849a441474d8cedbeb5cfd7a50d0454fcecb421a549d3fbf99cd6c02ea6"
+    },
+    {
+      "filename": "basemap-waterloo-dark-desktop-32cd440d0e0f.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 53573,
+      "sha256": "8de818e4ffa41a9be4b93f7377b5997319c98ac7d275d961e3f87ffcaf416ac9"
+    },
+    {
+      "filename": "basemap-waterloo-light-mobile-32cd440d0e0f.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 32969,
+      "sha256": "4e210d6818d165a3ba360c448d31dc852c4d6b86a781ed2d6db0c38be6e41034"
+    },
+    {
+      "filename": "basemap-waterloo-light-desktop-32cd440d0e0f.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 61720,
+      "sha256": "54ae510cbbdd3abb1272302cce0a5fc1c1266a6a76be3da890777e493d07f07d"
+    }
+  ]
+}

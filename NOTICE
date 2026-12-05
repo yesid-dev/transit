@@ -42,14 +42,14 @@ runtime attribution. The
 [active map manifest](https://data.yesid.dev/v1/stm/static/basemap.json) carry
 the applicable map attribution. The in-repository provider manifests are
 [`stm.yaml`](apps/db/config/providers/stm.yaml),
-[`octranspo.yaml`](apps/db/config/providers/octranspo.yaml), and
-[`sto.yaml`](apps/db/config/providers/sto.yaml), which are public, and
+[`octranspo.yaml`](apps/db/config/providers/octranspo.yaml),
+[`sto.yaml`](apps/db/config/providers/sto.yaml),
 [`grt.yaml`](apps/db/config/providers/grt.yaml),
 [`sts.yaml`](apps/db/config/providers/sts.yaml),
 [`calgary.yaml`](apps/db/config/providers/calgary.yaml),
-[`edmonton.yaml`](apps/db/config/providers/edmonton.yaml),
-[`ttc.yaml`](apps/db/config/providers/ttc.yaml),
-[`rtl.yaml`](apps/db/config/providers/rtl.yaml), and
+[`edmonton.yaml`](apps/db/config/providers/edmonton.yaml), and
+[`ttc.yaml`](apps/db/config/providers/ttc.yaml) (public), plus
+[`rtl.yaml`](apps/db/config/providers/rtl.yaml) and
 [`exo.yaml`](apps/db/config/providers/exo.yaml), which are in the capturing
 stage: Transit records their feeds privately and publishes none of their data
 until each one is activated.
