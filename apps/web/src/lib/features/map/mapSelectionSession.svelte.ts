@@ -79,8 +79,9 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 		enabled: options.referenceReady,
 	});
 	const routeIndexEntries = $derived(routesIndex.data?.routes ?? options.initialRoutes?.() ?? []);
+	// Keep schedule-only route/shape fetches gated behind `referenceReady` (via `routesIndex.data`).
 	const scheduledRouteIds = $derived(
-		routeIndexEntries
+		(routesIndex.data?.routes ?? [])
 			.filter((route) => options.scheduleOnly?.(route.id, route.type))
 			.map((route) => route.id),
 	);

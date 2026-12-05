@@ -231,26 +231,26 @@ export function captureAlerts(
 		...publication(snapshot.city, feed),
 		feed_captured_utc: asIsoUtc(feed.captured_at),
 		alerts: snapshot.alerts.map((alert) => {
-			const headerFr = translationForLocale(alert.header, 'fr');
-			const headerEn =
-				translationForLocale(alert.header, 'en') ??
-				(headerFr ? null : untaggedTranslation(alert.header));
-			const descFr = translationForLocale(alert.description, 'fr');
-			const descEn =
-				translationForLocale(alert.description, 'en') ??
-				(descFr ? null : untaggedTranslation(alert.description));
-			const urlFr = translationForLocale(alert.url, 'fr');
-			const urlEn =
-				translationForLocale(alert.url, 'en') ?? (urlFr ? null : untaggedTranslation(alert.url));
+			const headerEn = translationForLocale(alert.header, 'en');
+			const headerPrimary =
+				translationForLocale(alert.header, 'fr') ??
+				(headerEn ? null : untaggedTranslation(alert.header));
+			const descEn = translationForLocale(alert.description, 'en');
+			const descPrimary =
+				translationForLocale(alert.description, 'fr') ??
+				(descEn ? null : untaggedTranslation(alert.description));
+			const urlEn = translationForLocale(alert.url, 'en');
+			const urlPrimary =
+				translationForLocale(alert.url, 'fr') ?? (urlEn ? null : untaggedTranslation(alert.url));
 			return {
 				id: alert.id,
 				severity: severity(alert.severity),
-				header_key: headerFr ?? headerEn ?? '',
-				header_text: headerFr ?? '',
+				header_key: headerPrimary ?? headerEn ?? '',
+				header_text: headerPrimary ?? '',
 				header_text_en: headerEn,
-				description: descFr,
+				description: descPrimary,
 				description_en: descEn,
-				url: urlFr,
+				url: urlPrimary,
 				url_en: urlEn,
 				cause: alert.cause,
 				effect: alert.effect,

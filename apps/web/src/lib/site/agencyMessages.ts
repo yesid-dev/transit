@@ -126,7 +126,7 @@ function readAgencyMessage(card: AgencyMessage, locale: Locale) {
 	const first = agencyMessagePreview({ text, lang: description.lang });
 	const sameHeading =
 		title != null &&
-		title.lang === description.lang &&
+		(title.lang ?? description.lang) === (description.lang ?? title.lang) &&
 		title.text.trim().replace(/[.!?]$/, '') === first.replace(/[.!?]$/, '');
 	const body = title && !sameHeading ? text : text.slice(first.length).trimStart();
 	const langProp = description.lang ? { lang: description.lang } : {};

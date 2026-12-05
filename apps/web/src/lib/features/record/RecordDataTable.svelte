@@ -86,6 +86,7 @@
 		rowAlign = 'middle',
 		phone,
 		compactName = false,
+		compactNameLong,
 		shortNames = false,
 	}: {
 		locale: Locale;
@@ -105,10 +106,14 @@
 		rowAlign?: 'middle';
 		phone?: RecordPhoneRow<Row>;
 		compactName?: boolean;
+		/** Caller-provided check across the full un-sliced list when `pageSize={0}`. */
+		compactNameLong?: boolean;
 		/** Names as short as a date: the name column hugs them and every reading keeps the rest. */
 		shortNames?: boolean;
 	} = $props();
-	const longCompactName = $derived(compactName && rows.some((row) => row.label.length > 14));
+	const longCompactName = $derived(
+		compactName && (compactNameLong ?? rows.some((row) => row.label.length > 14)),
+	);
 	const allColumns = $derived<Column<Row>[]>([
 		...(leadingColumn ? [leadingColumn] : []),
 		{

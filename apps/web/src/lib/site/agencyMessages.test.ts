@@ -212,6 +212,22 @@ it('matches BCP-47 regional language tags such as en-CA and fr-CA', () => {
 	});
 });
 
+it('deduplicates matching heading when only one side carries a language tag', () => {
+	expect(
+		agencyMessage(
+			{
+				...card,
+				header: { en: 'Detour on Main' },
+				description: { '': 'Detour on Main. Use 5th.' },
+			},
+			'en',
+		),
+	).toEqual({
+		title: { text: 'Detour on Main', lang: 'en' },
+		body: { text: 'Use 5th.' },
+	});
+});
+
 it('keeps the empty fallback when header and description are genuinely empty', () => {
 	expect(agencyMessage({ ...card, header: {}, description: {} }, 'en')).toEqual({
 		title: { text: 'Message without text', lang: 'en' },

@@ -763,6 +763,7 @@
 					{title}
 					rowHeader={t('Vehicle', 'Véhicule')}
 					compactName
+					compactNameLong={liveRows.some((row) => row.label.length > 14)}
 					columns={liveColumns}
 					rows={liveRows.slice(0, liveShown)}
 					value="status"

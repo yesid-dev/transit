@@ -351,11 +351,12 @@ it('preserves untagged ("") and BCP-47 alert text in captureAlerts', () => {
 	const projected = captureAlerts(captureSnapshotSchema.parse(raw), now);
 	expect(projected.alerts[0]).toMatchObject({
 		header_key: 'STOP CLOSURE - Robb Ave Roadwork',
-		header_text: '',
-		header_text_en: 'STOP CLOSURE - Robb Ave Roadwork',
-		description: null,
-		description_en: 'Detour along Cooke Avenue.',
-		url_en: 'https://bctransit.com/alerts/1',
+		header_text: 'STOP CLOSURE - Robb Ave Roadwork',
+		header_text_en: null,
+		description: 'Detour along Cooke Avenue.',
+		description_en: null,
+		url: 'https://bctransit.com/alerts/1',
+		url_en: null,
 	});
 	expect(projected.alerts[1]).toMatchObject({
 		header_key: 'Fermeture du pont',
