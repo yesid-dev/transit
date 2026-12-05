@@ -34,8 +34,8 @@ download_licence:
     en: https://www.rtl-longueuil.qc.ca/donnees-ouvertes
     fr: https://www.rtl-longueuil.qc.ca/donnees-ouvertes
   limits:
-    en: "The RTL grants a non-exclusive, revocable right to use its GTFS data as is, without warranty, and grants no right to use RTL trademarks or logos."
-    fr: "Le RTL accorde un droit non exclusif et révocable d'utiliser ses données GTFS telles quelles, sans garantie, sans droit d'utilisation des marques de commerce ou logos du RTL."
+    en: "The RTL grants a non-exclusive right to use its GTFS data without altering or distorting it, as is and without warranty, with no right to use RTL trademarks or logos; users assume responsibility and indemnify the RTL for use of derived products."
+    fr: "Le RTL accorde un droit non exclusif d'utiliser ses données GTFS sans les altérer ni les dénaturer, telles quelles et sans garantie, sans droit d'utilisation des marques de commerce ou logos du RTL ; l'utilisateur assume la responsabilité et indemnise le RTL quant aux produits dérivés."
   non_endorsement:
     en: "Transit is independent of the RTL. The RTL does not sponsor or endorse Transit."
     fr: "Transit est indépendant du RTL. Le RTL ne commandite ni n'approuve Transit."
@@ -45,6 +45,8 @@ attribution:
   fr: "Contient des données ouvertes fournies par le Réseau de transport de Longueuil (RTL)."
 reading_population: vehicle_evidence
 live_source_lag_seconds: 60
+# 60 s Chrono SAEIV cadence: allow up to two missed polls before marking a capture gap.
+max_gap_seconds: 180
 
 feeds:
   - family: schedule
@@ -63,14 +65,14 @@ feeds:
     phase_seconds: 15
   - family: trip_updates
     format: gtfs-rt
-    url: https://exo.chrono-saeiv.com/api/opendata/v1/RTL/tripupdate
+    url: https://rtl.chrono-saeiv.com/api/opendata/v1/RTL/tripupdate
     url_env: RTL_RT_TRIP_UPDATES_URL
     auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
     every_seconds: 60
     phase_seconds: 25
   - family: alerts
     format: gtfs-rt
-    url: https://exo.chrono-saeiv.com/api/opendata/v1/RTL/alert
+    url: https://rtl.chrono-saeiv.com/api/opendata/v1/RTL/alert
     url_env: RTL_SERVICE_ALERTS_URL
     auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
     every_seconds: 300

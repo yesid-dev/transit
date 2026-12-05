@@ -45,6 +45,8 @@ attribution:
   fr: "Contient des données d’exo (Réseau de transport métropolitain) mises à disposition selon la licence CC BY 4.0."
 reading_population: vehicle_evidence
 live_source_lag_seconds: 60
+# 60 s Chrono SAEIV cadence: allow up to two missed polls before marking a capture gap.
+max_gap_seconds: 180
 
 feeds:
   - family: schedule
