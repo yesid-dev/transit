@@ -60,10 +60,18 @@ for (const locale of ['en', 'fr'] as const) {
 	output(locale + '.png', '/');
 	for (const path of Object.keys(SHARE_COPY).filter((path) => path !== '/'))
 		output('pages/' + path.slice(1).replaceAll('/', '-') + '.' + locale + '.png', path);
+	const operatorCounts = new Map<string, number>();
+	for (const provider of providers) {
+		const op = provider.labels[locale].operator;
+		operatorCounts.set(op, (operatorCounts.get(op) ?? 0) + 1);
+	}
 	for (const provider of providers) {
 		const label = provider.labels[locale];
-		const title =
-			locale === 'en' ? label.operator + ' network overview' : 'Vue du réseau ' + label.operator;
+		const display =
+			(operatorCounts.get(label.operator) ?? 0) > 1
+				? `${label.operator} (${label.city})`
+				: label.operator;
+		const title = locale === 'en' ? display + ' network overview' : 'Vue du réseau ' + display;
 		output('home/' + provider.id + '.' + locale + '.png', '/', title);
 	}
 }

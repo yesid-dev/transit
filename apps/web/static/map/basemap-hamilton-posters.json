@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "hsr",
+  "rendered_utc": "2026-12-05T15:30:33.829Z",
+  "source": {
+    "pmtiles_url": "/data/v1/hsr/static/basemap/hamilton.pmtiles",
+    "sha256": "746d345e1933323563f5751d7e9d1a4dc59e511d750cd91cbec6e3f7bbe7632a",
+    "bytes": 194205364,
+    "bounds": [
+      -80.85,
+      42.5,
+      -78.9,
+      44
+    ],
+    "osm_updated_utc": "2026-12-03T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/hsr.yaml#posters",
+      "sha256": "50d54efba5e29c9e0ab1043fe1c1959f552034cdb36c0f5bfec4a2bb73132d91"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-hamilton-dark-mobile-746d345e1933.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 32194,
+      "sha256": "3e59b3b964a08c1c0468509c887c9bf296de1b65871c37646f3963dd3ec9850c"
+    },
+    {
+      "filename": "basemap-hamilton-dark-desktop-746d345e1933.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 54740,
+      "sha256": "989f642435f6f9fbb0b496a2e27d0896fa496cd13e8dba9fcb35df601c3320c7"
+    },
+    {
+      "filename": "basemap-hamilton-light-mobile-746d345e1933.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 37830,
+      "sha256": "aa1df39f19c6a10e9f99a99857612e9700ef84c4034fe104211d47bdc19a8f20"
+    },
+    {
+      "filename": "basemap-hamilton-light-desktop-746d345e1933.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 63146,
+      "sha256": "31b7b1a39d6b5fa81439c49f507ebac1e5b6156cae46ffb629fc47ae5a74c2ec"
+    }
+  ]
+}

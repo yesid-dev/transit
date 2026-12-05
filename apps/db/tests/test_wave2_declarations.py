@@ -1,4 +1,4 @@
-"""Wave 2 Chrono SAEIV agencies: declared, captured privately, never public until promoted."""
+"""Wave 2 Chrono SAEIV agencies: declared, active, and public."""
 
 from datetime import date
 from pathlib import Path
@@ -21,9 +21,9 @@ def registry() -> ProviderRegistry:
 
 
 @pytest.mark.parametrize("city", WAVE2)
-def test_wave2_city_is_capturing_with_accepted_licence_and_nested_bounds(city: str) -> None:
+def test_wave2_city_is_public_with_accepted_licence_and_nested_bounds(city: str) -> None:
     declaration = load_declaration(PROVIDERS / f"{city}.yaml")
-    assert declaration.stage == "capturing"
+    assert declaration.stage == "public"
     assert declaration.capture_enabled is True
     assert declaration.clean_days_from == date(2026, 12, 5)
     assert declaration.licence.review == "accepted"
@@ -45,27 +45,29 @@ def test_wave2_city_is_capturing_with_accepted_licence_and_nested_bounds(city: s
 
 
 @pytest.mark.parametrize("city", WAVE2)
-def test_wave2_city_is_active_but_private(registry: ProviderRegistry, city: str) -> None:
+def test_wave2_city_is_active_and_public(registry: ProviderRegistry, city: str) -> None:
     manifest = registry.get_provider(city)
     assert city in registry.list_active_provider_ids()
     assert manifest.capture_enabled
-    assert not manifest.public.enabled
-    assert {"provider": city, "private": True} in plan_entries(registry)
+    assert manifest.public.enabled
+    assert {"provider": city, "private": False} in plan_entries(registry)
 
 
 @pytest.mark.parametrize("city", WAVE2)
-def test_wave2_basemap_plans_only_when_named(registry: ProviderRegistry, city: str) -> None:
+def test_wave2_basemap_plans_in_default_and_named_runs(
+    registry: ProviderRegistry, city: str
+) -> None:
     (job,) = basemap_plan(registry, city, plan_only=True)
     assert job["provider"] == city
     assert job["key"].startswith(f"v1/{city}/static/basemap/")
-    assert city not in {job["provider"] for job in basemap_plan(registry)}
+    assert city in {job["provider"] for job in basemap_plan(registry)}
 
 
-def test_wave2_cities_are_not_public(registry: ProviderRegistry) -> None:
+def test_wave2_cities_are_public(registry: ProviderRegistry) -> None:
     public = {
         city for city in registry.list_provider_ids() if registry.get_public_config(city).enabled
     }
-    assert set(WAVE2).isdisjoint(public)
+    assert set(WAVE2).issubset(public)
 
 
 def test_rtl_and_exo_use_consistent_chrono_hosts_and_disjoint_phases_with_sts() -> None:

@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "halifax",
+  "rendered_utc": "2026-12-05T15:30:24.352Z",
+  "source": {
+    "pmtiles_url": "/data/v1/halifax/static/basemap/halifax.pmtiles",
+    "sha256": "1df4ca593ae7861ea9869eae343e02dab4ed090cb0005145e2264fd53a528648",
+    "bytes": 68289366,
+    "bounds": [
+      -64.6,
+      43.9,
+      -62.55,
+      45.55
+    ],
+    "osm_updated_utc": "2026-12-03T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/halifax.yaml#posters",
+      "sha256": "c8eb060fe4bc0f2815042ea2235c422323b188f8786289dcb38af70f8f8fb798"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-halifax-dark-mobile-1df4ca593ae7.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 21329,
+      "sha256": "3dd1c7c173c484efd43a5f366e6a77a9f213e75b3c7b5a9fea50be868dbf0663"
+    },
+    {
+      "filename": "basemap-halifax-dark-desktop-1df4ca593ae7.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 76544,
+      "sha256": "b1ac7772e4e635a787021723735f570533807b89bce7ef4bb674b2e916e868aa"
+    },
+    {
+      "filename": "basemap-halifax-light-mobile-1df4ca593ae7.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 21851,
+      "sha256": "65d34bbbab2246b46f75265116f0615b286e93b74d868f63518f96863e6e688f"
+    },
+    {
+      "filename": "basemap-halifax-light-desktop-1df4ca593ae7.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 80171,
+      "sha256": "35701e3981770bc758194d18a99ebfdf7c2638f029fdfc890a4519a9f12bf16a"
+    }
+  ]
+}

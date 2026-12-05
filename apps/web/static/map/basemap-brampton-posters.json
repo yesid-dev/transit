@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "brampton",
+  "rendered_utc": "2026-12-05T15:30:44.218Z",
+  "source": {
+    "pmtiles_url": "/data/v1/brampton/static/basemap/brampton.pmtiles",
+    "sha256": "048ab7c46beb42c4d1bda2cf7993810777692b7d1decee4e2149b0ea37d20713",
+    "bytes": 213965198,
+    "bounds": [
+      -80.6,
+      42.9,
+      -78.8,
+      44.55
+    ],
+    "osm_updated_utc": "2026-12-03T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/brampton.yaml#posters",
+      "sha256": "9e2a6f4a6008e150d572268dfb61181ad30c04330c68fa5d03845850b1bef8f9"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-brampton-dark-mobile-048ab7c46beb.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 32119,
+      "sha256": "bf5f89e466e9bc4fc59fb5a276696dd7eda326e2e48ae84c8a76b216c540890e"
+    },
+    {
+      "filename": "basemap-brampton-dark-desktop-048ab7c46beb.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 77783,
+      "sha256": "f56e31eb0263c1d9632922bddec957b752882f4791527ce8ea5721c1558f0f35"
+    },
+    {
+      "filename": "basemap-brampton-light-mobile-048ab7c46beb.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 39387,
+      "sha256": "4cd0c22a472e26308319c39af0c784c0bba7e806c618137252240d29ebb39bf1"
+    },
+    {
+      "filename": "basemap-brampton-light-desktop-048ab7c46beb.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 90783,
+      "sha256": "63937beed910b959391864618038f2b11cf10db4aebc7a1c773d446eeab01dfd"
+    }
+  ]
+}

@@ -13,7 +13,7 @@ default_locale: en
 feed_languages: [en]
 website: https://www.halifax.ca/transportation/halifax-transit
 currency: CAD
-stage: capturing
+stage: public
 capture_enabled: true
 clean_days_from: "2026-12-05"
 licence:

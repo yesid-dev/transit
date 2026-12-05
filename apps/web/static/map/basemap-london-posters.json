@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "london",
+  "rendered_utc": "2026-12-05T15:31:38.040Z",
+  "source": {
+    "pmtiles_url": "/data/v1/london/static/basemap/london.pmtiles",
+    "sha256": "29dab137463d692271385825d514029a10dc4f6ef41c62584ffff41b07e50492",
+    "bytes": 71102424,
+    "bounds": [
+      -82.1,
+      42.25,
+      -80.4,
+      43.75
+    ],
+    "osm_updated_utc": "2026-12-03T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/london.yaml#posters",
+      "sha256": "a025043fdfdda1dc476b5250f6be1b42bf229eb3b9d14ec2a2ab60c827c1f8bf"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-london-dark-mobile-29dab137463d.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 25151,
+      "sha256": "5150b926e425392b735346c2c00eebe5b2a1a840bb69c906a4b801acd8f1935a"
+    },
+    {
+      "filename": "basemap-london-dark-desktop-29dab137463d.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 50869,
+      "sha256": "901f848f9eb3e6ca5b8738da44b9f32f37b908cb60b306705482cabdbf7f969f"
+    },
+    {
+      "filename": "basemap-london-light-mobile-29dab137463d.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 29378,
+      "sha256": "5a34eaf7b15f790b777bc97d5b736a1e13840b53f43981508d45c134c37ffceb"
+    },
+    {
+      "filename": "basemap-london-light-desktop-29dab137463d.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 59170,
+      "sha256": "be0b940187cb971360aaf122c2ea86d7d4246cc1dc1eaa087c97501dced845cb"
+    }
+  ]
+}
