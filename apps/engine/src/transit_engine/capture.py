@@ -73,21 +73,40 @@ def set_poll_age_limits(
     conn.execute("SET VARIABLE poll_age_limits = map(?::VARCHAR[], ?::BIGINT[])", [days, limits])
 
 
+# A realtime family's polls carry its key, or its key plus an endpoint suffix when
+# the city publishes the family from several endpoints.
+REALTIME_FEED_PATTERN = r"^(trip_updates|vehicle_positions)(_[a-z0-9][a-z0-9_-]*)?$"
+
+
+def feed_family_sql(column: str = "feed") -> str:
+    """The realtime family of a poll's feed column, or NULL for any other feed."""
+    return f"nullif(regexp_extract({column}, '{REALTIME_FEED_PATTERN}', 1), '')"
+
+
 def poll_coverage_sql(source: str | None = None) -> str:
-    """Build CTEs from realtime_polls through coverage, reading Parquet or an existing CTE."""
+    """Build CTEs from realtime_polls through coverage, reading Parquet or an existing CTE.
+
+    ``feed`` is the family and ``endpoint`` the publishing endpoint. Each endpoint
+    is judged on its own header history and spacing; a family is covered only
+    where every one of its endpoints is.
+    """
+    columns = f"""
+        service_date, {feed_family_sql()} AS feed, feed AS endpoint, captured_at_utc,
+        feed_timestamp_utc, result, entity_count
+    """
     if source is None:
-        polls = """
-            SELECT service_date, feed, captured_at_utc, feed_timestamp_utc, result, entity_count
+        polls = f"""
+            SELECT {columns}
             FROM read_parquet(?, hive_partitioning = false)
             WHERE provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?
-                AND feed IN ('trip_updates', 'vehicle_positions')
+                AND regexp_matches(feed, '{REALTIME_FEED_PATTERN}')
         """
     else:
         polls = f"""
-            SELECT service_date, feed, captured_at_utc, feed_timestamp_utc, result, entity_count
+            SELECT {columns}
             FROM {source}
             WHERE service_date BETWEEN ? AND ?
-                AND feed IN ('trip_updates', 'vehicle_positions')
+                AND regexp_matches(feed, '{REALTIME_FEED_PATTERN}')
         """
     # Failed attempts still identify feeds that require coverage. Alert feeds,
     # including i3_alerts, do not establish coverage of vehicle passages.
@@ -95,20 +114,24 @@ def poll_coverage_sql(source: str | None = None) -> str:
         realtime_polls AS ({polls}), realtime_feed_counts AS (
             SELECT service_date, count(DISTINCT feed) AS required_feeds
             FROM realtime_polls GROUP BY service_date
+        ), realtime_endpoint_counts AS (
+            SELECT service_date, feed, count(DISTINCT endpoint) AS endpoints
+            FROM realtime_polls GROUP BY service_date, feed
         ), poll_times AS (
-            SELECT service_date, feed, captured_at_utc, max(feed_timestamp_utc) AS published
+            SELECT service_date, feed, endpoint, captured_at_utc,
+                max(feed_timestamp_utc) AS published
             FROM realtime_polls
             WHERE result = 'ok' AND entity_count > 0 AND feed_timestamp_utc <= captured_at_utc
-            GROUP BY service_date, feed, captured_at_utc
+            GROUP BY service_date, feed, endpoint, captured_at_utc
         ), poll_history AS (
             SELECT *, max(published) OVER (
-                PARTITION BY service_date, feed ORDER BY captured_at_utc
+                PARTITION BY service_date, endpoint ORDER BY captured_at_utc
                 ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
             ) AS earlier_publication
             FROM poll_times
         ), usable_polls AS (
             SELECT *, epoch(captured_at_utc - lag(captured_at_utc) OVER (
-                PARTITION BY service_date, feed ORDER BY captured_at_utc
+                PARTITION BY service_date, endpoint ORDER BY captured_at_utc
             )) > {MAX_POLL_SPACING_SECONDS} AS starts_after_gap
             FROM poll_history
             WHERE (earlier_publication IS NULL OR published > earlier_publication)
@@ -118,13 +141,33 @@ def poll_coverage_sql(source: str | None = None) -> str:
                 )
         ), poll_runs AS (
             SELECT *, count(*) FILTER (starts_after_gap) OVER (
-                PARTITION BY service_date, feed ORDER BY captured_at_utc
+                PARTITION BY service_date, endpoint ORDER BY captured_at_utc
             ) AS run
             FROM usable_polls
-        ), coverage AS (
-            SELECT service_date, feed, min(captured_at_utc) AS covered_from,
+        ), endpoint_coverage AS (
+            SELECT service_date, feed, endpoint, min(captured_at_utc) AS covered_from,
                 max(captured_at_utc) AS covered_to
-            FROM poll_runs GROUP BY service_date, feed, run HAVING count(*) >= 2
+            FROM poll_runs GROUP BY service_date, feed, endpoint, run HAVING count(*) >= 2
+        ), coverage_edges AS (
+            SELECT service_date, feed, endpoint, covered_from AS edge_at, 1 AS step
+            FROM endpoint_coverage
+            UNION ALL
+            SELECT service_date, feed, endpoint, covered_to AS edge_at, -1 AS step
+            FROM endpoint_coverage
+        ), coverage_depth AS (
+            -- Runs of one endpoint are disjoint, so depth counts the endpoints covering
+            -- each instant; a start sorts before an end at the same instant.
+            SELECT service_date, feed, edge_at, step, sum(step) OVER edges AS depth,
+                lead(edge_at) OVER edges AS next_at
+            FROM coverage_edges
+            WINDOW edges AS (
+                PARTITION BY service_date, feed ORDER BY edge_at, step DESC, endpoint
+                ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+            )
+        ), coverage AS (
+            SELECT d.service_date, d.feed, d.edge_at AS covered_from, d.next_at AS covered_to
+            FROM coverage_depth d JOIN realtime_endpoint_counts c USING (service_date, feed)
+            WHERE d.step = 1 AND d.depth = c.endpoints
         )
     """
 

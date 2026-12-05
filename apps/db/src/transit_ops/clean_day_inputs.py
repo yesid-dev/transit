@@ -42,13 +42,39 @@ from transit_ops.providers.declaration import validate_provider_id
 from transit_ops.providers.registry import load_provider_manifest
 from transit_ops.providers.schedule import InvalidScheduleEdition, ScheduleMembersUnknown
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext
+from transit_ops.providers.schedule_merge import merged_schedule_archive
 
 
 @dataclass(frozen=True)
 class Edition:
+    """One schedule archive, or the merge of one archive per schedule endpoint.
+
+    A merged edition reads and checks each part, in declared endpoint order; its
+    ``sha256`` names the combination, and the merged archive's own checksum pins
+    the day.
+    """
+
     key: str
     sha256: str
     original_key: str | None = None
+    parts: tuple["Edition", ...] = ()
+
+
+def _part_bytes(edition: Edition, read: Callable[[str], bytes]) -> list[bytes]:
+    payloads = []
+    for ident, part in enumerate(edition.parts, 1):
+        payload = read(part.key)
+        if not hashlib.sha256(payload).hexdigest().startswith(part.sha256):
+            raise InvalidScheduleEdition(ident, "checksum_mismatch")
+        payloads.append(payload)
+    return payloads
+
+
+def edition_bytes(edition: Edition, read: Callable[[str], bytes]) -> bytes:
+    """The archive of a single edition, or the merged archive of its checked parts."""
+    if not edition.parts:
+        return read(edition.key)
+    return merged_schedule_archive(_part_bytes(edition, read))
 
 
 def declaration_for(provider: str, *, directory: Path | None = None) -> ProviderManifest:
@@ -97,6 +123,12 @@ def clean_from_inputs(
         source_lag_seconds=declaration.provider.live_source_lag_seconds,
         routes_without_live_data=routes,
         max_gap_seconds=declaration.realtime.max_gap_seconds or USABLE_SPACING_MAX_SECONDS,
+        feed_endpoints={
+            endpoint: family
+            for endpoint, kind in feeds.items()
+            for family in REALTIME_FEEDS
+            if kind == family
+        },
     )
     result.alerts = versions if sources else None
     licence = declaration.public.download_licence
@@ -189,6 +221,7 @@ def load_contexts(
     ignored: list[dict[str, str]] = []
     seen_ignored: set[Edition] = set()
     for candidate_day in days:
+        newest: ArchiveScheduleContext | None = None
         for ident, (effective, edition) in enumerate(candidates, 1):
             if effective > candidate_day:
                 continue
@@ -198,17 +231,24 @@ def load_contexts(
                     if archive_cache is not None and len(edition.sha256) == 64
                     else None
                 )
-                if payload is None:
+                parts = (
+                    [] if payload is not None or not edition.parts else _part_bytes(edition, read)
+                )
+                if payload is None and not parts:
                     payload = read(edition.key)
-                checksum = hashlib.sha256(payload).hexdigest()
+                checksum = hashlib.sha256(payload).hexdigest() if payload is not None else ""
                 # A Bronze key pins a 12-digit prefix. An archive copy pins the full digest.
-                if not checksum.startswith(edition.sha256):
+                if payload is not None and not checksum.startswith(edition.sha256):
                     raise InvalidScheduleEdition(ident, "checksum_mismatch")
-                if archive_cache is not None:
-                    if checksum not in archive_cache and len(archive_cache) >= 2:
-                        archive_cache.clear()
-                    archive_cache[checksum] = payload
                 try:
+                    if payload is None:
+                        # Parts that disagree about a shared ID refuse the merged edition.
+                        payload = merged_schedule_archive(parts)
+                        checksum = hashlib.sha256(payload).hexdigest()
+                    if archive_cache is not None:
+                        if checksum not in archive_cache and len(archive_cache) >= 2:
+                            archive_cache.clear()
+                        archive_cache[checksum] = payload
                     parsed = ArchiveScheduleContext(
                         provider_id=provider.provider_id,
                         dataset_version_id=ident,
@@ -229,7 +269,7 @@ def load_contexts(
                     contexts[edition] = None
                     ignored_by_edition[edition] = {
                         "object_key": edition.original_key,
-                        "sha256": checksum,
+                        "sha256": checksum or edition.sha256,
                     }
             cached = contexts[edition]
             if cached is None:
@@ -241,8 +281,16 @@ def load_contexts(
             if context is None:
                 context = cached.for_dates(days)
                 scoped[edition] = context
-            selected[candidate_day] = context
+            newest = newest or context
+            # An edition published ahead of its service gives way to the older
+            # edition still running; an expired one keeps the newest choice.
+            if context.service_starts_after(candidate_day):
+                continue
+            selected[candidate_day] = context if context.serves(candidate_day) else newest
             break
+        else:
+            if newest is not None:
+                selected[candidate_day] = newest
         if candidate_day == day and day not in selected:
             break
     return selected, ignored

@@ -238,7 +238,7 @@ def compute_day_coverage(
                 WITH {poll_coverage_sql()}, poll_gaps AS (
                     SELECT epoch(
                         captured_at_utc - lag(captured_at_utc) OVER (
-                            PARTITION BY service_date, feed ORDER BY captured_at_utc
+                            PARTITION BY service_date, endpoint ORDER BY captured_at_utc
                         )
                     ) AS gap_s
                     FROM usable_polls

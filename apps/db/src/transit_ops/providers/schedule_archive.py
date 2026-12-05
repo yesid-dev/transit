@@ -259,6 +259,26 @@ class ArchiveScheduleContext:
         return copy
 
     @cached_property
+    def service_span(self) -> tuple[date, date] | None:
+        """First and last dates the calendar can run service, or None without a calendar."""
+        starts = [row["start_date"] for row in self._calendar]
+        ends = [row["end_date"] for row in self._calendar]
+        added = [row["service_date"] for row in self._calendar_dates if row["exception_type"] == 1]
+        if not starts and not added:
+            return None
+        return min(starts + added), max(ends + added)
+
+    def serves(self, service_date: date) -> bool:
+        """Whether ``service_date`` lies within this edition's calendar."""
+        span = self.service_span
+        return span is not None and span[0] <= service_date <= span[1]
+
+    def service_starts_after(self, service_date: date) -> bool:
+        """Whether this edition was published ahead of service starting after the date."""
+        span = self.service_span
+        return span is not None and span[0] > service_date
+
+    @cached_property
     def corridor_paths(self) -> tuple[CorridorPath, ...]:
         return cut_corridor_paths(self._corridor_patterns, self._shape_paths, self._stops)
 

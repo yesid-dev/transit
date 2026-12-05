@@ -20,6 +20,7 @@ from transit_ops.clean_day_inputs import (
     capture_feeds,
     clean_from_inputs,
     declaration_for,
+    edition_bytes,
     edition_index,
     find_hour_packs,
     find_loose_captures,
@@ -43,7 +44,7 @@ from transit_ops.core.models import ProviderManifest
 from transit_ops.history.manifest import Manifest, decode_manifest
 from transit_ops.ingestion.storage import BronzeStorage, storage_for_location
 from transit_ops.lake.objects import put_create_only
-from transit_ops.providers.schedule import service_day_start
+from transit_ops.providers.schedule import InvalidScheduleEdition, service_day_start
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext
 from transit_ops.s3 import format_storage_error
 from transit_ops.stretch_day import (
@@ -83,10 +84,11 @@ def discover_editions(
         if match := _ZIP.fullmatch(key.removeprefix(archive)):
             archived.setdefault(match[1][:12], []).append(Edition(key, match[1]))
     zone = ZoneInfo(provider.timezone)
-    originals: dict[date, dict[datetime, Edition]] = {}
+    by_endpoint: dict[str, dict[date, dict[datetime, Edition]]] = {}
     for endpoint, feed in declaration.feeds.items():
         if not feed.is_enabled or feed.feed_kind.value != "static_schedule":
             continue
+        originals = by_endpoint.setdefault(endpoint, {})
         original = f"{prefix}{provider.provider_id}/{endpoint}/ingested_at_utc="
         for key in storage.list_keys(original):
             if not (match := _ORIGINAL.fullmatch(key.removeprefix(original))):
@@ -105,12 +107,58 @@ def discover_editions(
             previous = observations.setdefault(observed, edition)
             if (previous.key, previous.sha256) != (edition.key, edition.sha256):
                 raise ValueError(f"Competing schedule editions observed at {observed.isoformat()}")
-    if not originals:
+    if not any(by_endpoint.values()):
         raise ValueError("No dated Bronze schedule originals or archive editions.json found")
-    return {
-        day: tuple(observations[stamp] for stamp in sorted(observations, reverse=True))
-        for day, observations in originals.items()
+    if len(by_endpoint) == 1:
+        (originals,) = by_endpoint.values()
+        return {
+            day: tuple(observations[stamp] for stamp in sorted(observations, reverse=True))
+            for day, observations in originals.items()
+        }
+    return _merged_editions(by_endpoint)
+
+
+def _merged_editions(
+    by_endpoint: dict[str, dict[date, dict[datetime, Edition]]],
+) -> dict[date, tuple[Edition, ...]]:
+    """One merged edition per local day once every schedule endpoint has an archive.
+
+    Each day combines every endpoint's newest archive observed on or before it, in
+    declared endpoint order, so a new archive from any endpoint starts a new edition.
+    """
+    observed = {
+        endpoint: sorted(
+            (local_day, stamp, edition)
+            for local_day, observations in originals.items()
+            for stamp, edition in observations.items()
+        )
+        for endpoint, originals in by_endpoint.items()
     }
+    days = sorted({day for originals in by_endpoint.values() for day in originals})
+    editions: dict[date, tuple[Edition, ...]] = {}
+    for day in days:
+        parts: list[tuple[datetime, Edition]] = []
+        for endpoint in by_endpoint:
+            current = [
+                (stamp, edition) for local, stamp, edition in observed[endpoint] if local <= day
+            ]
+            if not current:
+                break
+            parts.append(max(current, key=lambda item: item[0]))
+        else:
+            identity = "\n".join(f"{part.key}:{part.sha256}" for _, part in parts)
+            newest = max(parts, key=lambda item: item[0])[1]
+            editions[day] = (
+                Edition(
+                    "+".join(part.key for _, part in parts),
+                    hashlib.sha256(identity.encode()).hexdigest()[:12],
+                    newest.original_key or newest.key,
+                    tuple(part for _, part in parts),
+                ),
+            )
+    if not editions:
+        raise ValueError("Every schedule endpoint needs an archive before a merged edition")
+    return editions
 
 
 def _capture_manifests(
@@ -245,13 +293,35 @@ def _schedule_archive(
     editions: dict[date, tuple[Edition, ...]],
     checksum: str,
     archives: dict[str, bytes],
+    day: date | None = None,
 ) -> bytes:
     """The schedule ZIP a clean day pins, kept for the next day of the same edition."""
     if (data := archives.get(checksum)) is not None:
         return data
+    merged: list[Edition] = []
     for edition in {edition for group in editions.values() for edition in group}:
-        if checksum.startswith(edition.sha256):
+        if edition.parts:
+            merged.append(edition)
+        elif checksum.startswith(edition.sha256):
             data = raw.read_bytes(edition.key)
+            if hashlib.sha256(data).hexdigest() == checksum:
+                archives.clear()
+                archives[checksum] = data
+                return data
+    # A merged edition's checksum is known only once merged; the day's own edition,
+    # the newest in force on or before it, is tried first.
+    by_day = sorted(
+        ((effective, edition) for effective, group in editions.items() for edition in group),
+        key=lambda item: (day is None or item[0] <= day, item[0]),
+        reverse=True,
+    )
+    for _, edition in by_day:
+        if edition in merged:
+            merged.remove(edition)
+            try:
+                data = edition_bytes(edition, raw.read_bytes)
+            except InvalidScheduleEdition:
+                continue
             if hashlib.sha256(data).hexdigest() == checksum:
                 archives.clear()
                 archives[checksum] = data
@@ -273,7 +343,7 @@ def _build_stretch_day(
         folder = Path(temporary)
         manifest = fetch_clean_day(clean, clean_prefix, provider, day, folder)
         checksum = str(json.loads(manifest)["schedule_sha256"])
-        archive = _schedule_archive(raw, editions, checksum, archives)
+        archive = _schedule_archive(raw, editions, checksum, archives, day)
         built = build_from_clean_dir(provider, day, folder, archive, folder)
         zone = ZoneInfo(declaration.provider.timezone)
         publish_stretch_day(built, manifest, zone, clean, clean_prefix)

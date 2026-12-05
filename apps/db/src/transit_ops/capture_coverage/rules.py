@@ -26,6 +26,13 @@ class PollFacts:
     feed_timestamp_source: Literal["header", "capture_time"] | None
     entity_count: int | None
     processed: bool | None
+    # One of several endpoints publishing this family; None means the family's only one.
+    endpoint: str | None = None
+
+    @property
+    def source(self) -> tuple[str, str]:
+        """The publisher whose header timestamps must advance: family and endpoint."""
+        return self.feed, self.endpoint or self.feed
 
 
 @dataclass(frozen=True)
@@ -109,6 +116,8 @@ def judge_polls(
     """Judge once, in stable time order, returning the first failed test per poll.
 
     Equal-time polls share earlier history, independently of their input order.
+    Each endpoint of a family keeps its own header history, so independent
+    publishers of one family never hold each other back.
     """
     if read_source == "daily_pass" and consumed_captures is None:
         raise ValueError("daily_pass requires consumed_captures")
@@ -116,7 +125,7 @@ def judge_polls(
         raise ValueError("source_lag_seconds must not be negative")
     _validate_times(polls, service_spans)
     service_spans = [(_utc(start), _utc(end)) for start, end in service_spans]
-    newest: dict[Feed, datetime] = {}
+    newest: dict[tuple[str, str], datetime] = {}
     verdicts: list[PollVerdict] = []
     for _, group in groupby(
         sorted(polls, key=lambda p: _utc(p.time_utc)), key=lambda p: _utc(p.time_utc)
@@ -127,7 +136,7 @@ def judge_polls(
                 p,
                 _poll_failure(
                     p,
-                    newest.get(p.feed),
+                    newest.get(p.source),
                     consumed_captures,
                     service_spans,
                     source_lag_seconds,
@@ -139,7 +148,7 @@ def judge_polls(
             timestamp = poll.feed_timestamp_utc
             if timestamp is not None:
                 timestamp = _utc(timestamp)
-                newest[poll.feed] = max(timestamp, newest.get(poll.feed, timestamp))
+                newest[poll.source] = max(timestamp, newest.get(poll.source, timestamp))
     return verdicts
 
 
@@ -168,16 +177,17 @@ def usable_polls(
 def covered_intervals(
     usable: Sequence[PollFacts], *, max_gap_seconds: int = USABLE_SPACING_MAX_SECONDS
 ) -> list[CoveredInterval]:
-    """Join usable polls of one feed at spacings up to and including ``max_gap_seconds``.
+    """Join usable polls of one feed endpoint at spacings up to ``max_gap_seconds``.
 
     A provider that polls more slowly declares a wider gap so its ordinary
-    spacing is not read as the feed being down.
+    spacing is not read as the feed being down. Endpoints of one family are
+    joined separately and combined with ``intersect_intervals``.
     """
     if max_gap_seconds <= 0:
         raise ValueError("max_gap_seconds must be positive")
     _validate_times(usable, ())
-    if len({poll.feed for poll in usable}) > 1:
-        raise ValueError("covered_intervals requires a single feed")
+    if len({poll.source for poll in usable}) > 1:
+        raise ValueError("covered_intervals requires a single feed endpoint")
     intervals: list[CoveredInterval] = []
     for poll in sorted(usable, key=lambda p: _utc(p.time_utc)):
         time = _utc(poll.time_utc)
@@ -187,3 +197,31 @@ def covered_intervals(
         else:
             intervals.append(CoveredInterval(time, time, 1))
     return intervals
+
+
+def intersect_intervals(
+    endpoints: Sequence[Sequence[CoveredInterval]],
+) -> list[CoveredInterval]:
+    """Times every endpoint of one family covers; a single endpoint is returned unchanged.
+
+    A family split across endpoints is only continuous where each endpoint is, so
+    an outage of one endpoint is never hidden by another. An overlap counts the
+    usable polls of every endpoint inside it.
+    """
+    if not endpoints:
+        return []
+    result = list(endpoints[0])
+    for other in endpoints[1:]:
+        merged: list[CoveredInterval] = []
+        for left in result:
+            for right in other:
+                start = max(left.start_utc, right.start_utc)
+                end = min(left.end_utc, right.end_utc)
+                if start <= end:
+                    merged.append(
+                        CoveredInterval(
+                            start, end, left.usable_poll_count + right.usable_poll_count
+                        )
+                    )
+        result = sorted(merged, key=lambda interval: interval.start_utc)
+    return result

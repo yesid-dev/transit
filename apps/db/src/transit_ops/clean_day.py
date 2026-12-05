@@ -12,7 +12,13 @@ from tempfile import TemporaryDirectory
 from typing import BinaryIO, Literal, NamedTuple
 from zoneinfo import ZoneInfo
 
-from google.transit.gtfs_realtime_pb2 import FeedHeader, TripDescriptor, TripUpdate, VehiclePosition
+from google.transit.gtfs_realtime_pb2 import (
+    FeedEntity,
+    FeedHeader,
+    TripDescriptor,
+    TripUpdate,
+    VehiclePosition,
+)
 
 from transit_ops.capture_coverage.rules import (
     USABLE_SPACING_MAX_SECONDS,
@@ -20,6 +26,7 @@ from transit_ops.capture_coverage.rules import (
     Feed,
     PollFacts,
     covered_intervals,
+    intersect_intervals,
     usable_polls,
 )
 from transit_ops.clean_day_alerts import AlertVersion
@@ -32,6 +39,7 @@ from transit_ops.clean_day_realtime import (
     vehicle_reading,
 )
 from transit_ops.core.models import SourceFormat
+from transit_ops.gtfs.rt_identity import RouteIdentity, resolve_descriptor
 from transit_ops.gtfs.trip_identity import reported_service_date, resolve_trip_instance
 from transit_ops.gtfs.types import validate_wgs84_position
 from transit_ops.gtfs.vehicle_instance_rule import (
@@ -788,7 +796,15 @@ def build_clean_day(
     source_lag_seconds: int = 0,
     routes_without_live_data: Collection[str] = (),
     max_gap_seconds: int = USABLE_SPACING_MAX_SECONDS,
+    feed_endpoints: Mapping[str, Feed] | None = None,
 ) -> CleanDay:
+    """Build one clean day.
+
+    ``feed_endpoints`` maps each declared realtime endpoint to its family. A
+    family is covered only where every one of its endpoints is, including an
+    endpoint that produced no usable poll; without it, the endpoints seen in
+    the captures are used.
+    """
     # Observed times are final only after both feeds and the chronology pass.
     # Replay valid trip-update payloads from disk without rereading the archive
     # or retaining an unbounded history of predictions in memory.
@@ -806,6 +822,7 @@ def build_clean_day(
             routes_without_live_data,
             history,
             max_gap_seconds,
+            feed_endpoints,
         )
 
 
@@ -819,6 +836,7 @@ def _build_clean_day(
     routes_without_live_data: Collection[str],
     history: BinaryIO,
     max_gap_seconds: int = USABLE_SPACING_MAX_SECONDS,
+    feed_endpoints: Mapping[str, Feed] | None = None,
 ) -> CleanDay:
     schedule = schedules[day]
     anchor = int(schedule.service_day_start(day).timestamp())
@@ -850,6 +868,15 @@ def _build_clean_day(
             for d, context in schedules.items()
             if (trip := context.trip(d, ident)) is not None
         )
+
+    def known_trip(ident: str) -> bool:
+        return bool(candidates_for(ident))
+
+    identity = RouteIdentity.from_routes(
+        (route["id"], route["short"] or None)
+        for context in {id(c): c for c in schedules.values()}.values()
+        for route in context.search_routes
+    )
 
     def trip_date(desc: TripDescriptor, stamp: int, is_update: bool) -> date | None:
         reported = reported_service_date(desc.start_date) if desc.start_date else None
@@ -913,6 +940,7 @@ def _build_clean_day(
                     "header" if header_timestamp is not None else None,
                     len(message.entity),
                     True,
+                    capture.feed,
                 )
             )
         for entity in message.entity:
@@ -920,8 +948,11 @@ def _build_clean_day(
                 continue
             if is_update and entity.HasField("trip_update"):
                 live: TripUpdate | VehiclePosition = entity.trip_update
+                resolve_descriptor(live.trip, entity.id, known_trip, identity)
             elif capture.family == "vehicle_positions" and entity.HasField("vehicle"):
                 live = entity.vehicle
+                if live.HasField("trip"):
+                    resolve_descriptor(live.trip, None, known_trip, identity)
                 if (
                     live.HasField("current_status")
                     and live.current_status == VehiclePosition.STOPPED_AT
@@ -1038,13 +1069,27 @@ def _build_clean_day(
         service_spans=(capture_window(schedule, day),),
         source_lag_seconds=source_lag_seconds,
     )
+    sources = {poll.source for poll in polls}
+    if feed_endpoints is not None:
+        sources |= {(family, endpoint) for endpoint, family in feed_endpoints.items()}
     result.coverage = {
-        feed: covered_intervals(
-            [poll for poll in usable if poll.feed == feed], max_gap_seconds=max_gap_seconds
+        feed: intersect_intervals(
+            [
+                covered_intervals(
+                    [poll for poll in usable if poll.source == source],
+                    max_gap_seconds=max_gap_seconds,
+                )
+                for source in sorted(sources)
+                if source[0] == feed
+            ]
         )
         for feed in required_feeds
     }
-    _sample_predictions(result, history, trip_date, routes_without_live_data)
+
+    def resolve(entity: FeedEntity) -> None:
+        resolve_descriptor(entity.trip_update.trip, entity.id, known_trip, identity)
+
+    _sample_predictions(result, history, trip_date, routes_without_live_data, resolve)
     return result
 
 
@@ -1053,6 +1098,7 @@ def _sample_predictions(
     history: BinaryIO,
     trip_date: Callable[[TripDescriptor, int, bool], date | None],
     routes_without_live_data: Collection[str],
+    resolve: Callable[[FeedEntity], None] = lambda entity: None,
 ) -> None:
     observed_trips = {
         trip_id: trip
@@ -1073,6 +1119,7 @@ def _sample_predictions(
         for entity in message.entity:
             if entity.is_deleted or not entity.HasField("trip_update"):
                 continue
+            resolve(entity)
             update = entity.trip_update
             desc = update.trip
             trip = observed_trips.get(desc.trip_id)

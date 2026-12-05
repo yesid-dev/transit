@@ -121,10 +121,48 @@ def backoff_after_429(
 
 
 def archive_feed(feed: FeedConfig) -> str:
-    """The raw storage folder a feed's captures are written under."""
-    if feed.feed_kind in (FeedKind.I3_ALERTS, FeedKind.SERVICE_ALERTS):
-        return feed.feed_kind.value
+    """The raw storage folder a feed's captures are written under: its endpoint key."""
     return feed.endpoint_key
+
+
+FAMILY_KINDS: dict[str, frozenset[FeedKind]] = {
+    "schedule": frozenset({FeedKind.STATIC_SCHEDULE}),
+    "geometry": frozenset({FeedKind.GIS_STATIC}),
+    "trip_updates": frozenset({FeedKind.TRIP_UPDATES}),
+    "vehicle_positions": frozenset({FeedKind.VEHICLE_POSITIONS}),
+    "alerts": frozenset({FeedKind.I3_ALERTS, FeedKind.SERVICE_ALERTS}),
+}
+
+
+def family_endpoints(manifest: ProviderManifest, family: str) -> frozenset[str]:
+    """Every enabled endpoint of one declared family."""
+    found = frozenset(
+        key
+        for key, feed in manifest.feeds.items()
+        if feed.is_enabled and feed.feed_kind in FAMILY_KINDS[family]
+    )
+    if not found:
+        raise CaptureError("No enabled capture feed in this family")
+    return found
+
+
+def parse_hour_window(value: str) -> tuple[int, int]:
+    """START..END local hours, each 0 to 23, both included."""
+    match = re.fullmatch(r"(\d{1,2})\.\.(\d{1,2})", value)
+    if match is None or not all(0 <= int(part) <= 23 for part in match.groups()):
+        raise argparse.ArgumentTypeError("use START..END hours from 00 to 23, such as 00..04")
+    return int(match[1]), int(match[2])
+
+
+def in_local_hour_window(window: tuple[int, int], zone: ZoneInfo, at: datetime) -> bool:
+    """Whether the local hour at ``at`` lies in the inclusive window, which may wrap."""
+    start, end = window
+    hour = at.astimezone(zone).hour
+    return start <= hour <= end if start <= end else hour >= start or hour <= end
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
 
 
 def in_quiet_hours(quiet: CaptureQuietHours, zone: ZoneInfo, at: datetime) -> bool:
@@ -389,7 +427,10 @@ def _artifact(
         count = count_json_alerts(data)
         return (
             build_i3_object_storage_path(
-                provider_id=city, captured_at_utc=now, checksum_sha256=digest
+                provider_id=city,
+                captured_at_utc=now,
+                checksum_sha256=digest,
+                endpoint_key=endpoint,
             ),
             digest,
             count,
@@ -399,7 +440,7 @@ def _artifact(
         raise CaptureError("Incomplete GTFS-Realtime message")
     if feed.feed_kind == FeedKind.SERVICE_ALERTS:
         key = build_service_alerts_object_storage_path(
-            provider_id=city, captured_at_utc=now, checksum_sha256=digest
+            provider_id=city, captured_at_utc=now, checksum_sha256=digest, endpoint_key=endpoint
         )
     else:
         key = build_realtime_object_storage_path(city, endpoint, now, digest)
@@ -889,6 +930,19 @@ def main() -> int:
         "--feed", action="append", help="Capture only this endpoint key; may be repeated"
     )
     parser.add_argument(
+        "--feed-family",
+        action="append",
+        choices=sorted(FAMILY_KINDS),
+        help="Capture every enabled endpoint of this declared family; may be repeated",
+    )
+    parser.add_argument(
+        "--local-hour-window",
+        type=parse_hour_window,
+        metavar="START..END",
+        help="Exit without any request unless the provider's local hour is in this "
+        "inclusive range, such as 00..04; START after END wraps past midnight",
+    )
+    parser.add_argument(
         "--once",
         action="store_true",
         help="Check each feed one time and exit; unchanged static files are not stored again",
@@ -919,7 +973,6 @@ def main() -> int:
         help="Longest pause after HTTP 429, whatever Retry-After asks",
     )
     args = parser.parse_args()
-    endpoints = frozenset(args.feed) if args.feed else None
     if args.dry_run and (args.rate_state or args.heartbeat or args.static_state):
         parser.error("--dry-run does not write rate state, static state, or a heartbeat")
     if args.spool_max_mib <= 0 or args.heartbeat_seconds <= 0:
@@ -931,6 +984,19 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO)
     try:
         manifest = declaration_for(args.city, directory=args.provider_dir)
+        zone = ZoneInfo(manifest.provider.timezone)
+        if args.local_hour_window is not None and not in_local_hour_window(
+            args.local_hour_window, zone, _utc_now()
+        ):
+            LOGGER.info("Outside the local hour window for %s; nothing checked", args.city)
+            return 0
+        endpoints = (
+            frozenset(args.feed or ()).union(
+                *(family_endpoints(manifest, family) for family in args.feed_family or ())
+            )
+            if args.feed or args.feed_family
+            else None
+        )
         selected = selected_feeds(manifest, endpoints)
         metered = uses_download_budget(manifest, selected)
         if metered and not (args.dry_run or args.check_config) and args.rate_state is None:

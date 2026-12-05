@@ -108,10 +108,11 @@ def build_i3_object_storage_path(
     provider_id: str,
     captured_at_utc: datetime,
     checksum_sha256: str,
+    endpoint_key: str = I3_ENDPOINT_KEY,
 ) -> str:
     return build_bronze_object_storage_path(
         provider_id=provider_id,
-        endpoint_key=I3_ENDPOINT_KEY,
+        endpoint_key=endpoint_key,
         partition_label="captured_at_utc",
         observed_at_utc=captured_at_utc,
         object_name="i3_alerts.json",
@@ -124,10 +125,11 @@ def build_service_alerts_object_storage_path(
     provider_id: str,
     captured_at_utc: datetime,
     checksum_sha256: str,
+    endpoint_key: str = SERVICE_ALERTS_ENDPOINT_KEY,
 ) -> str:
     return build_bronze_object_storage_path(
         provider_id=provider_id,
-        endpoint_key=SERVICE_ALERTS_ENDPOINT_KEY,
+        endpoint_key=endpoint_key,
         partition_label="captured_at_utc",
         observed_at_utc=captured_at_utc,
         object_name="service_alerts.pb",

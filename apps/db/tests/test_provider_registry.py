@@ -279,7 +279,7 @@ def test_manifest_validation_rejects_missing_required_fields(tmp_path: Path) -> 
         encoding="utf-8",
     )
 
-    with pytest.raises(ValueError, match="exactly one schedule entry is required"):
+    with pytest.raises(ValueError, match="a schedule entry is required"):
         load_provider_manifest(invalid_manifest_path)
 
 

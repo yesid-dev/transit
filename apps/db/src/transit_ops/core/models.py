@@ -345,12 +345,10 @@ class ProviderManifest(BaseModel):
 
     @model_validator(mode="after")
     def validate_manifest_shape(self) -> ProviderManifest:
-        # Only the static schedule is required; capture optional feeds when declared.
-        required_feeds = {FeedKind.STATIC_SCHEDULE.value}
-        missing_feeds = required_feeds - set(self.feeds)
-        if missing_feeds:
-            missing_display = ", ".join(sorted(missing_feeds))
-            raise ValueError(f"Missing required feed definitions: {missing_display}")
+        # Only a static schedule is required; capture optional feeds when declared.
+        # One family may have several endpoints, each under its own endpoint_key.
+        if not any(feed.feed_kind == FeedKind.STATIC_SCHEDULE for feed in self.feeds.values()):
+            raise ValueError("Missing required feed definitions: static_schedule")
 
         for feed_key, feed in self.feeds.items():
             if feed.endpoint_key != feed_key:

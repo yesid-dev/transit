@@ -73,6 +73,33 @@ def parse_gtfs_service_time(
     )
 
 
+# Extended GTFS route types (hundreds) folded into the base types every consumer
+# reads: 0 tram, 1 metro, 2 rail, 3 bus, 4 ferry, 6 aerial lift, 7 funicular,
+# 11 trolleybus. Base types and unlisted extended types pass through unchanged.
+_EXTENDED_ROUTE_TYPES: tuple[tuple[range, int], ...] = (
+    (range(100, 200), 2),
+    (range(200, 300), 3),
+    (range(300, 400), 2),
+    (range(400, 500), 1),
+    (range(500, 700), 1),
+    (range(700, 800), 3),
+    (range(800, 900), 11),
+    (range(900, 1000), 0),
+    (range(1000, 1100), 4),
+    (range(1200, 1300), 4),
+    (range(1300, 1400), 6),
+    (range(1400, 1500), 7),
+)
+
+
+def normalize_route_type(route_type: int) -> int:
+    """The base GTFS route type of a base or extended route_type value."""
+    for values, base in _EXTENDED_ROUTE_TYPES:
+        if route_type in values:
+            return base
+    return route_type
+
+
 def validate_wgs84_position(
     latitude: float | None,
     longitude: float | None,

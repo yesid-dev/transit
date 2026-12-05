@@ -53,6 +53,7 @@ _Nonnegative = Annotated[int, Field(strict=True, ge=0)]
 _Positive = Annotated[int, Field(strict=True, gt=0)]
 _GroupName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")]
 _LocalTime = Annotated[str, Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
+_Endpoint = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]*$", max_length=48)]
 
 
 def _bounds(value: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
@@ -130,6 +131,9 @@ class FeedDeclaration(_Block):
     phase_seconds: _Nonnegative | None = None
     # Feeds sharing one credential or quota name the same group; see rate_limit_groups.
     rate_limit_group: _GroupName | None = None
+    # Names one of several endpoints of the same family, such as one archive or
+    # realtime URL per mode. Its storage key is the family key plus this suffix.
+    endpoint: _Endpoint | None = None
 
     @model_validator(mode="after")
     def check_feed(self) -> Self:
@@ -274,13 +278,20 @@ class Declaration(_Block):
             )
         if len(set(self.feed_languages)) != len(self.feed_languages):
             problems.append(("feed_languages", "language tags must be distinct"))
-        families = [feed.family for feed in self.feeds]
-        if families.count("schedule") != 1:
-            problems.append(
-                ("feeds", "exactly one schedule entry is required. There is no default.")
-            )
-        if len(set(families)) != len(families):
-            problems.append(("feeds", "families must be distinct"))
+        if not any(feed.family == "schedule" for feed in self.feeds):
+            problems.append(("feeds", "a schedule entry is required. There is no default."))
+        keys: list[str] = []
+        for index, feed in enumerate(self.feeds):
+            key = endpoint_key(feed)
+            if key in keys:
+                problems.append(
+                    (
+                        f"feeds.{index}.endpoint",
+                        f"endpoint key {key} is already used; give each feed of one family "
+                        "a distinct endpoint",
+                    )
+                )
+            keys.append(key)
         if self.stage in ("capturing", "public") and (
             self.overrides is None or self.overrides.bounds is None
         ):
@@ -366,6 +377,18 @@ _CADENCES = {
 }
 
 
+def base_endpoint_key(family: str, format_name: str | None) -> str:
+    """The storage key of a family's unnamed endpoint."""
+    resolved = format_name or ("gtfs" if family == "schedule" else "gtfs-rt")
+    return _ENDPOINT_KEYS[family, resolved]
+
+
+def endpoint_key(feed: FeedDeclaration) -> str:
+    """The family key, suffixed with the declared endpoint name when there is one."""
+    base = base_endpoint_key(feed.family, feed.format)
+    return base if feed.endpoint is None else f"{base}_{feed.endpoint}"
+
+
 @dataclass(frozen=True)
 class Feed:
     family: str
@@ -437,7 +460,7 @@ def _resolve_feed(feed: FeedDeclaration, env: Mapping[str, str]) -> Feed:
     return Feed(
         family=feed.family,
         format=format_name,
-        endpoint_key=_ENDPOINT_KEYS[feed.family, format_name],
+        endpoint_key=endpoint_key(feed),
         url=override or (str(feed.url) if feed.url is not None else None),
         auth=feed.auth,
         every_seconds=feed.every_seconds or _CADENCES[feed.family],

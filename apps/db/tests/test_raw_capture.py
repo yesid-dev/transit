@@ -1,3 +1,4 @@
+import argparse
 import json
 import logging
 import sys
@@ -8,13 +9,14 @@ from io import BytesIO
 from threading import Thread
 from urllib.parse import parse_qs, urlsplit
 from zipfile import ZipFile
+from zoneinfo import ZoneInfo
 
 import duckdb
 import pytest
 from capture_fixtures import CONFIG, NOW, write_samples
 from google.transit.gtfs_realtime_pb2 import FeedMessage
 
-from transit_ops import clean_days
+from transit_ops import clean_days, raw_capture
 from transit_ops.clean_days import run_clean_days
 from transit_ops.core.models import CaptureDownloadLimit
 from transit_ops.ingestion.common import (
@@ -25,7 +27,14 @@ from transit_ops.ingestion.common import (
 from transit_ops.ingestion.storage import LocalBronzeStorage
 from transit_ops.live.playback import LivePublisher
 from transit_ops.providers.registry import load_provider_manifest
-from transit_ops.raw_capture import CaptureError, CaptureRunner, main
+from transit_ops.raw_capture import (
+    CaptureError,
+    CaptureRunner,
+    family_endpoints,
+    in_local_hour_window,
+    main,
+    parse_hour_window,
+)
 
 CITY = "sto"
 PUBLIC = "test-public-credential"
@@ -475,3 +484,101 @@ def test_authenticated_feed_still_fails_closed_without_rate_state(feeds, monkeyp
         main()
     assert raised.value.code == 2
     assert "--rate-state is required" in capsys.readouterr().err
+
+
+def _bronze(tmp_path, monkeypatch):
+    bronze = tmp_path / "bronze"
+    bronze.mkdir()
+    monkeypatch.setenv("BRONZE_STORAGE_BACKEND", "local")
+    monkeypatch.setenv("BRONZE_LOCAL_ROOT", str(bronze))
+    return bronze
+
+
+def test_schedule_family_check_skips_outside_the_local_hour_window(feeds, tmp_path, monkeypatch):
+    _, _, calls, _, _, _ = feeds
+    bronze = _bronze(tmp_path, monkeypatch)
+    # 18:00 UTC is 13:00 in the city's declared timezone, outside 00..04.
+    monkeypatch.setattr(raw_capture, "_utc_now", lambda: NOW)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["raw_capture", CITY, "--feed-family", "schedule", "--local-hour-window", "00..04"],
+    )
+
+    assert main() == 0
+    assert calls == []
+    assert not list(bronze.rglob("*"))
+
+
+def test_schedule_family_check_inside_the_window_stores_one_copy_without_validators(
+    feeds, tmp_path, monkeypatch
+):
+    # The test server sends neither ETag nor Last-Modified, so each hourly check
+    # downloads the archive again; only its content checksum prevents a copy.
+    _, _, calls, _, _, _ = feeds
+    bronze = _bronze(tmp_path, monkeypatch)
+    state = tmp_path / "static-state.json"
+    # 06:30 UTC is 01:30 in the city's declared timezone.
+    monkeypatch.setattr(raw_capture, "_utc_now", lambda: datetime(2026, 11, 24, 6, 30, tzinfo=UTC))
+    argv = [
+        "raw_capture",
+        CITY,
+        "--feed-family",
+        "schedule",
+        "--local-hour-window",
+        "00..04",
+        "--static-state",
+        str(state),
+        "--once",
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert main() == 0
+    assert main() == 0
+    state.unlink()
+    assert main() == 0
+
+    assert [path for _, path, _ in calls] == ["/GTFS.zip"] * 3
+    assert len(list(bronze.rglob("*.zip"))) == 1
+
+
+@pytest.mark.parametrize(
+    ("window", "hour", "inside"),
+    [
+        ((0, 4), 0, True),
+        ((0, 4), 4, True),
+        ((0, 4), 5, False),
+        ((22, 2), 23, True),
+        ((22, 2), 1, True),
+        ((22, 2), 12, False),
+    ],
+)
+def test_local_hour_window_is_inclusive_and_may_wrap(window, hour, inside):
+    zone = ZoneInfo("America/Edmonton")
+    at = datetime(2026, 7, 1, hour, 30, tzinfo=zone)
+    assert in_local_hour_window(window, zone, at) is inside
+
+
+@pytest.mark.parametrize("value", ["0..4", "00..23", "22..02"])
+def test_hour_window_accepts_hours_in_range(value):
+    start, end = parse_hour_window(value)
+    assert 0 <= start <= 23 and 0 <= end <= 23
+
+
+@pytest.mark.parametrize("value", ["00..24", "4", "00-04", "a..b"])
+def test_hour_window_refuses_invalid_values(value):
+    with pytest.raises(argparse.ArgumentTypeError):
+        parse_hour_window(value)
+
+
+def test_feed_family_selects_every_enabled_endpoint_of_the_family():
+    manifest = load_provider_manifest(CONFIG / f"{CITY}.yaml")
+    split = {
+        **{key: feed for key, feed in manifest.feeds.items()},
+        "static_schedule_rail": manifest.feeds["static_schedule"].model_copy(
+            update={"endpoint_key": "static_schedule_rail"}
+        ),
+    }
+    manifest = manifest.model_copy(update={"feeds": split})
+    assert family_endpoints(manifest, "schedule") == {"static_schedule", "static_schedule_rail"}
+    with pytest.raises(CaptureError):
+        family_endpoints(manifest, "geometry")

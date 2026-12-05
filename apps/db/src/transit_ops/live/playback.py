@@ -10,11 +10,11 @@ import sqlite3
 import sys
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from hashlib import md5, sha256
 from math import isfinite
 from pathlib import Path
@@ -33,6 +33,7 @@ from transit_ops.clean_day_inputs import (
 )
 from transit_ops.clean_day_realtime import DayCapture, read_capture, vehicle_reading
 from transit_ops.core.models import ProviderManifest
+from transit_ops.gtfs.rt_identity import RouteIdentity, resolve_descriptor
 from transit_ops.ingestion.storage import BronzeStorage, LocalBronzeStorage, storage_for_location
 from transit_ops.live.models import (
     UNMEASURED,
@@ -50,7 +51,12 @@ from transit_ops.live.silent_trips import (
 from transit_ops.live.trip_delays import last_prediction_time, reconcile_delays
 from transit_ops.live.trip_instances import LiveTripInstances
 from transit_ops.live.trip_partitions import encode, trip_partitions
-from transit_ops.live.trip_schedule import DAY_OFFSETS, MAX_SERVICE_SECONDS, LiveTripSchedule
+from transit_ops.live.trip_schedule import (
+    DAY_OFFSETS,
+    MAX_SERVICE_SECONDS,
+    DaySchedule,
+    LiveTripSchedule,
+)
 from transit_ops.providers.alert_record import AlertRecord
 from transit_ops.providers.schedule import service_day_start
 
@@ -59,6 +65,8 @@ NAME = re.compile(r"(\d{8}T\d{12}Z)__([a-f0-9]{12})__[^/]+\.(?:pb|json)")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _CAPTURE_STATE_FUTURE_SKEW = timedelta(seconds=5)
 MOTION_POLL_SECONDS = 20
+# Captures tried, newest first, when a payload cannot be decoded.
+READ_FALLBACKS = 4
 ALERT_POLL_SECONDS = 60
 MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024
 MAX_TRIP_BUNDLE_BYTES = 64 * 1024 * 1024
@@ -330,19 +338,33 @@ def _latest(
     family: str,
     now: datetime,
 ) -> LooseCapture | None:
+    recent = _recent(raw, prefix, city, endpoint, family, now)
+    return recent[0] if recent else None
+
+
+def _recent(
+    raw: BronzeStorage,
+    prefix: str,
+    city: str,
+    endpoint: str,
+    family: str,
+    now: datetime,
+    limit: int = READ_FALLBACKS,
+) -> list[LooseCapture]:
+    """Up to ``limit`` captures from this or the previous UTC hour, newest first."""
+    found: list[LooseCapture] = []
     for hour in (now, now - timedelta(hours=1)):
         partition = f"{prefix}{city}/{endpoint}/captured_at_utc={hour:%Y-%m-%d}/"
-        latest = None
         for key in raw.list_keys(partition + hour.strftime("%Y%m%dT%H")):
             match = NAME.fullmatch(key.removeprefix(partition))
             if match is None:
                 continue
             captured = datetime.strptime(match[1], "%Y%m%dT%H%M%S%fZ").replace(tzinfo=UTC)
-            if captured <= now and (latest is None or captured > latest.captured):
-                latest = LooseCapture(captured, endpoint, family, key, match[2])
-        if latest is not None:
-            return latest
-    return None
+            if captured <= now:
+                found.append(LooseCapture(captured, endpoint, family, key, match[2]))
+        if len(found) >= limit:
+            break
+    return sorted(found, reverse=True)[:limit]
 
 
 def _publish(
@@ -535,6 +557,20 @@ class LivePublisher:
         self.checked: dict[str, datetime] = {}
         self.failures: set[str] = set()
         self._route_types: Mapping[str, int] = {}
+        # Scheduled trips and routes of the loaded service days, to complete
+        # realtime descriptors that omit a trip_id or carry a route short name.
+        self._scheduled_trips: frozenset[str] = frozenset()
+        self._route_identity = RouteIdentity()
+
+    def use_schedule(self, days: Mapping[date, DaySchedule | None], today: date) -> None:
+        """Adopt the loaded service days' trips and routes for reading captures."""
+        loaded = [day for day in days.values() if day is not None]
+        if loaded:
+            self._scheduled_trips = frozenset(trip for day in loaded for trip in day.trips)
+        today_schedule = days.get(today)
+        if today_schedule is not None and today_schedule.route_types:
+            self._route_types = today_schedule.route_types
+            self._route_identity = today_schedule.route_identity
 
     def _read(self, capture: DayCapture) -> Observation:
         if source := self.alerts.get(capture.feed):
@@ -547,6 +583,21 @@ class LivePublisher:
         poll, message = read_capture(capture, {})
         if message is None or message.header.incrementality == FeedHeader.DIFFERENTIAL:
             raise ValueError("Expected a full realtime capture")
+        for entity in message.entity:
+            if entity.HasField("trip_update"):
+                resolve_descriptor(
+                    entity.trip_update.trip,
+                    entity.id,
+                    self._scheduled_trips.__contains__,
+                    self._route_identity,
+                )
+            elif entity.HasField("vehicle") and entity.vehicle.HasField("trip"):
+                resolve_descriptor(
+                    entity.vehicle.trip,
+                    None,
+                    self._scheduled_trips.__contains__,
+                    self._route_identity,
+                )
         rows: tuple[LiveVehiclePosition, ...] | tuple[LiveTripUpdate, ...] = (
             _vehicles(
                 message,
@@ -562,19 +613,53 @@ class LivePublisher:
             capture.captured_at_utc, poll.feed_timestamp_utc, rows, len(capture.payload)
         )
 
-    def _spool_latest(
+    def _read_recent(
+        self,
+        storage: BronzeStorage,
+        candidates: Iterable[LooseCapture],
+        observed: Observation | None,
+    ) -> Observation | None:
+        """The newest readable capture newer than ``observed``; None when none is newer.
+
+        A payload that cannot be decoded, such as one cut short while it was being
+        replaced, gives way to the capture before it. When every newer capture
+        tried is unreadable, the last error is raised.
+        """
+        error: Exception | None = None
+        tried: set[str] = set()
+        for capture in candidates:
+            if capture.key in tried:
+                continue
+            if observed is not None and capture.captured <= observed.captured:
+                break
+            if len(tried) >= READ_FALLBACKS:
+                break
+            tried.add(capture.key)
+            try:
+                return self._read(next(read_loose_captures(storage, [capture])))
+            except (OSError, ValueError, OverflowError) as exc:
+                error = exc
+                LOGGER.warning(
+                    "Unreadable capture %s skipped (%s)",
+                    capture.key.rsplit("/", 1)[-1],
+                    type(exc).__name__,
+                )
+        if error is not None:
+            raise error
+        return None
+
+    def _spool_recent(
         self, city: str, endpoint: str, family: str, now: datetime, max_age: float
-    ) -> tuple[BronzeStorage, LooseCapture] | None:
+    ) -> tuple[BronzeStorage, list[LooseCapture]] | None:
         if self.raw_spool is None or not (self.raw_spool / city / endpoint).is_dir():
             return None
         spool = LocalBronzeStorage(storage_backend="local", root=self.raw_spool)
         try:
-            latest = _latest(spool, "", city, endpoint, family, now)
+            recent = _recent(spool, "", city, endpoint, family, now)
         except OSError:
             return None
-        if latest is None or (now - latest.captured).total_seconds() > max_age:
-            return None
-        return spool, latest
+        fresh = [item for item in recent if (now - item.captured).total_seconds() <= max_age]
+        return (spool, fresh) if fresh else None
 
     def poll(self, now: datetime) -> LiveSnapshot:
         city = self.manifest.provider.provider_id
@@ -596,16 +681,15 @@ class LivePublisher:
                 or (now - self.checked[endpoint]).total_seconds() >= cadence
             ):
                 self.checked[endpoint] = now
-                local = self._spool_latest(
+                local = self._spool_recent(
                     city, endpoint, family, now, max(2 * cadence, fresh_for)
                 )
                 if local is not None:
-                    spool, latest_local = local
+                    spool, recent_local = local
                     try:
-                        if observed is None or latest_local.captured > observed.captured:
-                            observed = self._read(
-                                next(read_loose_captures(spool, [latest_local]))
-                            )
+                        newer = self._read_recent(spool, recent_local, observed)
+                        if newer is not None:
+                            observed = newer
                             self.captures[endpoint] = observed
                         self.failures.discard(endpoint)
                     except (OSError, ValueError, OverflowError) as error:
@@ -637,26 +721,20 @@ class LivePublisher:
                             and pointed.captured < observed.captured
                         ):
                             pointed = None
-                        latest = (
-                            pointed
-                            if pointed is not None
-                            else _latest(self.raw, self.prefix, city, endpoint, family, now)
-                        )
-                        if latest and (observed is None or latest.captured > observed.captured):
-                            try:
-                                observed = self._read(next(read_loose_captures(self.raw, [latest])))
-                            except (OSError, ValueError, OverflowError):
-                                if pointed is None:
-                                    raise
-                                fallback = _latest(
-                                    self.raw, self.prefix, city, endpoint, family, now
-                                )
-                                if fallback is None or fallback.key == pointed.key:
-                                    raise
-                                if observed is None or fallback.captured > observed.captured:
-                                    observed = self._read(
-                                        next(read_loose_captures(self.raw, [fallback]))
-                                    )
+
+                        def candidates(
+                            pointed: LooseCapture | None = pointed,
+                            endpoint: str = endpoint,
+                            family: str = family,
+                        ) -> Iterator[LooseCapture]:
+                            # The worker's pointer saves a listing until it is unreadable.
+                            if pointed is not None:
+                                yield pointed
+                            yield from _recent(self.raw, self.prefix, city, endpoint, family, now)
+
+                        newer = self._read_recent(self.raw, candidates(), observed)
+                        if newer is not None:
+                            observed = newer
                             self.captures[endpoint] = observed
                         self.failures.discard(endpoint)
                     except (OSError, ValueError, OverflowError) as error:
@@ -856,9 +934,7 @@ class LivePublisher:
                     )
                 )
                 if not require_captures:
-                    today_schedule = schedule.at(now).get(now.astimezone(schedule.zone).date())
-                    if today_schedule is not None and today_schedule.route_types:
-                        self._route_types = today_schedule.route_types
+                    self.use_schedule(schedule.at(now), now.astimezone(schedule.zone).date())
                 trip_feed = next(
                     (feed for feed in snapshot.feeds.values() if feed.family == "trip_updates"),
                     None,

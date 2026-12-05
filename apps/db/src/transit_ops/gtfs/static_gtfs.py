@@ -9,6 +9,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from transit_ops.gtfs.types import (
+    normalize_route_type,
     parse_gtfs_binary,
     parse_gtfs_date,
     parse_gtfs_service_time,
@@ -183,7 +184,7 @@ def _build_route_record(
         "route_short_name": _blank_to_none(row.get("route_short_name")),
         "route_long_name": _blank_to_none(row.get("route_long_name")),
         "route_desc": _blank_to_none(row.get("route_desc")),
-        "route_type": _parse_required_int(row, "route_type", "routes.txt"),
+        "route_type": normalize_route_type(_parse_required_int(row, "route_type", "routes.txt")),
         "route_url": _blank_to_none(row.get("route_url")),
         "route_color": _blank_to_none(row.get("route_color")),
         "route_text_color": _blank_to_none(row.get("route_text_color")),

@@ -9,6 +9,7 @@ from .rules import (
     PollVerdict,
     ReadSource,
     covered_intervals,
+    intersect_intervals,
     judge_polls,
     usable_polls,
 )
@@ -24,6 +25,7 @@ __all__ = [
     "ReadSource",
     "USABLE_SPACING_MAX_SECONDS",
     "covered_intervals",
+    "intersect_intervals",
     "judge_polls",
     "usable_polls",
 ]
