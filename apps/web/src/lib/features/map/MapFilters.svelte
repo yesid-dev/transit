@@ -26,6 +26,7 @@
 	import { OCCUPANCY_LABELS } from '#lib/providers/enumLabels.ts';
 	import { mapOccupancyColour } from '#lib/components/map/vehicleSprites.ts';
 	import { mapStatusLabel } from './mapStatusLabels';
+	import { mapPanelReadingCount } from '#lib/filters/mapReadings.ts';
 	import { STATUS_GLYPH, occupancyGlyph, statusVar } from '#lib/components/dataviz/tokens.ts';
 	import MapFilterGroup from './MapFilterGroup.svelte';
 	import type { MapFilterGroupKind } from './MapFilterGroup.svelte';
@@ -106,9 +107,7 @@
 		selectedStops.length + selectedVehicleIds.length + selectedTripIds.length,
 	);
 	const visibleMarkers = $derived(visibleEntityKinds(store.state));
-	const readingCount = $derived(
-		Object.values(store.state.mapReadings ?? {}).filter((value) => value !== undefined).length,
-	);
+	const readingCount = $derived(mapPanelReadingCount(store.state.mapReadings));
 	const filterCount = $derived(
 		readingCount +
 			(record

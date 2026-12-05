@@ -69,6 +69,10 @@ class DaySchedule:
     evidence: ScheduleEvidence | None = None
     route_types: Mapping[str, int] = field(default_factory=lambda: MappingProxyType({}))
     route_identity: RouteIdentity = field(default_factory=RouteIdentity)
+    # Trips of routes declared as lines without live data. They stay out of
+    # `trips` (and so out of silent counts) but let live readers drop gap
+    # vehicles that report only a trip_id.
+    excluded_trips: frozenset[str] = frozenset()
     _conn: sqlite3.Connection | None = field(
         default=None, init=False, repr=False, compare=False, hash=False
     )
@@ -178,7 +182,7 @@ def _calendar(archive: ZipFile) -> Calendar:
 
 def _selected_trips(
     archive: ZipFile, manifest: ProviderManifest, services: set[str]
-) -> tuple[dict[str, ScheduledTrip], Mapping[str, int], RouteIdentity]:
+) -> tuple[dict[str, ScheduledTrip], Mapping[str, int], RouteIdentity, frozenset[str]]:
     routes: dict[str, int] = {}
     aliases = []
     for row in _archive_rows(archive, "routes.txt"):
@@ -186,9 +190,15 @@ def _selected_trips(
         aliases.append((row["route_id"], (row.get("route_short_name") or "").strip() or None))
     excluded_routes = manifest.realtime.excluded_route_ids(routes)
     selected = {}
+    excluded_trips: set[str] = set()
     for row in _archive_rows(archive, "trips.txt"):
         service, trip, route = row["service_id"], row["trip_id"], row["route_id"]
-        if service not in services or route in excluded_routes:
+        if route in excluded_routes:
+            # Exclusion follows the route, whatever day the trip runs.
+            if trip:
+                excluded_trips.add(trip)
+            continue
+        if service not in services:
             continue
         if not trip or trip in selected:
             raise ValueError("Invalid scheduled trip identity")
@@ -204,7 +214,12 @@ def _selected_trips(
         r["trip_id"] in selected for r in _archive_rows(archive, "frequencies.txt", optional=True)
     ):
         raise ValueError("Trip templates do not identify single scheduled journeys")
-    return selected, MappingProxyType(routes), RouteIdentity.from_routes(aliases)
+    return (
+        selected,
+        MappingProxyType(routes),
+        RouteIdentity.from_routes(aliases),
+        frozenset(excluded_trips),
+    )
 
 
 def _stop_rows(
@@ -241,7 +256,9 @@ def build_days(
         calendar = _calendar(archive)
         active = {day: calendar.on(day) for day in days}
         services = set().union(*(value for value in active.values() if value is not None))
-        trips, route_types, route_identity = _selected_trips(archive, manifest, services)
+        trips, route_types, route_identity, excluded_trips = _selected_trips(
+            archive, manifest, services
+        )
         with closing(sqlite3.connect(target)) as conn, conn:
             conn.execute(
                 "CREATE TABLE stops (trip TEXT, seq INTEGER, stop TEXT, arrival INTEGER,"
@@ -274,6 +291,7 @@ def build_days(
             {trip.trip_id: trip for service in value for trip in by_service[service]},
             route_types=route_types,
             route_identity=route_identity,
+            excluded_trips=excluded_trips,
         )
         for day, value in active.items()
     }

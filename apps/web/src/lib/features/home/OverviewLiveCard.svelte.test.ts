@@ -64,6 +64,25 @@ function renderLive(
 	return within(screen.getByText(overviewCopy[locale].silent).parentElement!);
 }
 
+it('drops the ticking Live stamp while the chosen vehicle type has no real-time positions', () => {
+	renderLive('en', { non_responding: 44, scheduled_now: 1306 });
+	expect(document.querySelector('[data-slot="stamp"]')).not.toBeNull();
+	document.body.innerHTML = '';
+	render(OverviewLiveCard, {
+		props: {
+			locale: 'en',
+			manifest,
+			alertsAvailable: false,
+			operator: 'Calgary Transit',
+			link: (path) => path,
+			routeType: 0,
+			modeNotice: { short: 'CTrain: real-time not available', long: 'No CTrain positions.' },
+		},
+	});
+	expect(screen.getByText('CTrain: real-time not available')).toBeVisible();
+	expect(document.querySelector('[data-slot="stamp"]')).toBeNull();
+});
+
 it.each([
 	['en', 'Notices in effect now'],
 	['fr', 'Avis en vigueur en ce moment'],

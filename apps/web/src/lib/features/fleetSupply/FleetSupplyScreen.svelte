@@ -12,7 +12,8 @@
 		ChartLineSeries,
 	} from '@yesid/ui/chart';
 	import { Field, Input } from '@yesid/ui/input';
-	import { ControlsRail, DashboardGrid, Surface, type SurfaceRailContext } from '@yesid/ui/layout';
+	import { DashboardGrid, Surface, type SurfaceRailContext } from '@yesid/ui/layout';
+	import RailCard from '#lib/components/shell/RailCard.svelte';
 	import { FactList, FactRow } from '@yesid/ui/reporting';
 	import type { DataTableColumn } from '@yesid/ui/table';
 	import ChartPlotTargets from '#lib/components/dataviz/chart/ChartPlotTargets.svelte';
@@ -261,12 +262,22 @@
 {/snippet}
 
 {#snippet controls(context: SurfaceRailContext)}
-	<ControlsRail label={t('Service day', 'Journée')} style={railCardStyle}>
+	<RailCard
+		label={t('Service day', 'Journée')}
+		summary={dateInput || undefined}
+		persistKey="transit:rail-service-day"
+		style={railCardStyle}
+	>
 		{@render dateControls(context)}
-	</ControlsRail>
-	<ControlsRail label={t('Time bucket', 'Granularité')} style={railCardStyle}>
+	</RailCard>
+	<RailCard
+		label={t('Time bucket', 'Granularité')}
+		summary={stepOptions.find((option) => option.key === selectedStep)?.label}
+		persistKey="transit:rail-time-bucket"
+		style={railCardStyle}
+	>
 		{@render stepControl(context)}
-	</ControlsRail>
+	</RailCard>
 {/snippet}
 
 {#snippet citation()}

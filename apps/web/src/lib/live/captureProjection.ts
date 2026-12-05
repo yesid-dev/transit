@@ -65,6 +65,7 @@ export function captureVehicles(
 				route: vehicle.route_id,
 				trip: vehicle.trip_id,
 				direction_id: vehicle.direction_id,
+				route_type: vehicle.route_type ?? null,
 				lat: vehicle.latitude,
 				lon: vehicle.longitude,
 				bearing: vehicle.bearing == null ? null : Math.round(vehicle.bearing) % 360,
@@ -255,14 +256,70 @@ export function captureAlerts(
 	};
 }
 
+export interface CaptureNetworkCut {
+	/** Keep only this vehicle type (GTFS route_type). */
+	routeType?: number;
+	/** Each line's vehicle type, for publications older than the per-vehicle `route_type`. */
+	routeTypesById?: ReadonlyMap<string, number | null | undefined>;
+}
+
+/** Each line's vehicle type, from a schedule's or routes index's lines. */
+export function routeTypeMap(
+	routes: readonly { id: string; type?: number | null }[] | null | undefined,
+): ReadonlyMap<string, number | null | undefined> {
+	return new Map((routes ?? []).map((route) => [route.id, route.type]));
+}
+
+/** A vehicle's type: its own `route_type`, else its line's. */
+export function vehicleRouteType(
+	vehicle: { route_type?: number | null; route?: string | null },
+	routeTypesById?: ReadonlyMap<string, number | null | undefined>,
+): number | null {
+	return vehicle.route_type ?? (vehicle.route ? routeTypesById?.get(vehicle.route) : null) ?? null;
+}
+
+function modeTotals(snapshot: CaptureSnapshot, routeType: number | undefined) {
+	if (routeType === undefined) {
+		return {
+			scheduled: snapshot.scheduled_now,
+			silent: snapshot.non_responding,
+			cancelled: snapshot.cancelled_now,
+		};
+	}
+	// An older publication has no per-type totals: the city's would overstate one mode.
+	if (snapshot.by_route_type == null) return { scheduled: null, silent: null, cancelled: null };
+	const counts = snapshot.by_route_type[String(routeType)];
+	return {
+		scheduled: counts?.scheduled_now ?? 0,
+		silent: counts?.non_responding ?? 0,
+		cancelled: counts?.cancelled_now ?? 0,
+	};
+}
+
 export function captureNetwork(
 	snapshot: CaptureSnapshot,
 	now: number,
 	projectedVehicles?: VehiclesFile & CaptureEvidence,
+	cut: CaptureNetworkCut = {},
 ): NetworkFile & CaptureEvidence {
-	const positions = projectedVehicles ?? captureVehicles(snapshot, now);
-	const scheduled = snapshot.scheduled_now;
-	const silent = snapshot.non_responding;
+	const { routeType, routeTypesById } = cut;
+	const projected = projectedVehicles ?? captureVehicles(snapshot, now);
+	const positions =
+		routeType === undefined
+			? projected
+			: {
+					...projected,
+					vehicles: projected.vehicles.filter(
+						(vehicle) => vehicleRouteType(vehicle, routeTypesById) === routeType,
+					),
+				};
+	const { scheduled, silent, cancelled } = modeTotals(snapshot, routeType);
+	const silentTypes = new Map(routeTypesById);
+	for (const trip of snapshot.silent_trips ?? []) {
+		if (trip.route_type != null) silentTypes.set(trip.route_id, trip.route_type);
+	}
+	const ofMode = (routeId: string, own?: number | null) =>
+		routeType === undefined || (own ?? silentTypes.get(routeId)) === routeType;
 	const measured =
 		scheduled != null &&
 		silent != null &&
@@ -315,9 +372,13 @@ export function captureNetwork(
 		occupancy_mix,
 		scheduled_now: measured ? scheduled : null,
 		non_responding: measured ? silent : null,
-		cancelled_now: measured ? (snapshot.cancelled_now ?? null) : null,
-		non_responding_by_route: measured ? (snapshot.non_responding_by_route ?? null) : null,
-		silent_trips: measured ? (snapshot.silent_trips ?? null) : null,
+		cancelled_now: measured ? (cancelled ?? null) : null,
+		non_responding_by_route: measured
+			? (snapshot.non_responding_by_route?.filter((row) => ofMode(row.route_id)) ?? null)
+			: null,
+		silent_trips: measured
+			? (snapshot.silent_trips?.filter((trip) => ofMode(trip.route_id, trip.route_type)) ?? null)
+			: null,
 		schedule: snapshot.schedule ?? null,
 		feed_freshness_s: null,
 		coverage_pct: positions.vehicles.length
@@ -325,6 +386,6 @@ export function captureNetwork(
 			: null,
 		captureFeed: positions.captureFeed,
 		capturePublishedAt: positions.capturePublishedAt,
-		captureRevision: JSON.stringify([positions.captureRevision, measured]),
+		captureRevision: JSON.stringify([positions.captureRevision, measured, routeType ?? null]),
 	};
 }

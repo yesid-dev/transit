@@ -69,13 +69,21 @@ describe('filter URL key inventory', () => {
 
 describe('fromSearchParams: parsing and self-healing', () => {
 	it('round-trips the map view with multiple lines, vehicle type, and direction', () => {
-		const state = fromSearchParams(sp('route=51,24&vehicleType=0&mapDirection=1'));
+		const state = fromSearchParams(sp('route=51,24&route_type=0&mapDirection=1'));
 		expect(state.mapReadings).toEqual({
 			vehicleType: 0,
 			direction: 1,
 		});
-		expect(toSearchParams(state).toString()).toBe('route=24%2C51&vehicleType=0&mapDirection=1');
+		expect(toSearchParams(state).toString()).toBe('route=24%2C51&route_type=0&mapDirection=1');
 		expect(fromSearchParams(sp('vehicleType=-1&mapDirection=2')).mapReadings).toBeUndefined();
+	});
+
+	it('reads an older vehicleType link and writes the rail Mode’s route_type', () => {
+		const state = fromSearchParams(sp('route=24&vehicleType=3'));
+		expect(state.mapReadings).toEqual({ vehicleType: 3, direction: undefined });
+		expect(toSearchParams(state).toString()).toBe('route=24&route_type=3');
+		// route_type wins over a stale vehicleType.
+		expect(fromSearchParams(sp('vehicleType=3&route_type=1')).mapReadings?.vehicleType).toBe(1);
 	});
 
 	it('collects comma-joined id sets, deduped', () => {

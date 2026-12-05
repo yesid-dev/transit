@@ -6,7 +6,12 @@
 	import { provideLiveAbsenceContext } from '#lib/site/absence.ts';
 	import { measureMapFocusInset } from './mapFocusInset';
 	import { providerHasAlerts } from '#lib/providers/providers.ts';
-	import { hasScheduleOnlyLines, lineIsScheduleOnly } from '#lib/site/providerCapabilities.ts';
+	import {
+		hasScheduleOnlyLines,
+		lineIsScheduleOnly,
+		liveModeUnavailableNotice,
+	} from '#lib/site/providerCapabilities.ts';
+	import { resolveCityRouteType } from '#lib/site/frameState.ts';
 	import { flushSync, getContext, onMount, tick, untrack, type Snippet } from 'svelte';
 	import {
 		mapRecordSourceDateContext,
@@ -363,6 +368,20 @@
 	const map = $derived(runtime.map);
 	const recordLayer = $derived(filterController.recordLayer);
 	const isRecordLayer = $derived(filterController.isRecordLayer);
+	// The rail's Mode on Live: a type the agency publishes no positions for gets a notice in the
+	// in-view list, while its lines and stops stay drawn from the schedule.
+	const liveModeNotice = $derived(
+		isRecordLayer
+			? undefined
+			: liveModeUnavailableNotice(
+					page.data.provider,
+					resolveCityRouteType(
+						filterController.store.state.mapReadings?.vehicleType,
+						page.data.routeTypes,
+					),
+					locale,
+				),
+	);
 	$effect(() => {
 		if (!isRecordLayer) {
 			recordHover = null;
@@ -1175,7 +1194,6 @@
 			copy={t}
 			{occupancyAvailable}
 			v1Provider={v1.provider}
-			readingProvider={page.data.provider}
 			{providerName}
 			routesIndex={session.routesIndex}
 			stops={stopList}
@@ -1263,6 +1281,7 @@
 		{nearMeController}
 		{reportState}
 		routesIndex={session.routesIndex}
+		modeNotice={liveModeNotice}
 		{recordContent}
 		{stamp}
 		{detailPanel}

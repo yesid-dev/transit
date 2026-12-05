@@ -8,7 +8,8 @@
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { localizeHref } from '#lib/i18n/routing.ts';
 	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
-	import { captureNetwork } from '#lib/live/captureProjection.ts';
+	import { captureNetwork, routeTypeMap } from '#lib/live/captureProjection.ts';
+	import LiveModeNotice from '#lib/components/shared/LiveModeNotice.svelte';
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
 	import { captureDisplayState, type CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 	import { carryFrameState } from '#lib/site/frameState.ts';
@@ -46,6 +47,8 @@
 		city,
 		schedule,
 		url,
+		routeType,
+		modeNotice,
 	}: {
 		capture: Awaitable<CaptureSnapshot | null>;
 		subject: string;
@@ -55,7 +58,12 @@
 		city: string | null;
 		schedule: ScheduleEdition | null;
 		url: URL;
+		/** The rail's Mode: only this vehicle type's vehicles and trips. */
+		routeType?: number;
+		/** The agency publishes no real-time data for the chosen vehicle type. */
+		modeNotice?: { short: string; long: string };
 	} = $props();
+	const routeTypesById = $derived(routeTypeMap(schedule?.routes));
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	const statusTitle = $derived(t('Vehicles by status', 'Véhicules par état'));
 	const silentTitle = $derived(t('Silent trips', 'Trajets silencieux'));
@@ -97,7 +105,7 @@
 			captureDisplayState(feed, now, snapshot.published_at) !== 'live'
 		)
 			return null;
-		return captureNetwork(snapshot, now);
+		return captureNetwork(snapshot, now, undefined, { routeType, routeTypesById });
 	}
 
 	function liveAnswer(reporting: number, scheduled: number | null, confirmed: number | null) {
@@ -325,12 +333,19 @@
 {/snippet}
 
 <RecordScreen class="min-w-0">
-	<LiveCapture {city} {capture}>
-		{#snippet pending()}{@render screen(null)}{/snippet}
-		{#snippet children(snapshot, now)}
-			{@render screen(liveView(snapshot, now))}
-		{/snippet}
-	</LiveCapture>
+	{#if modeNotice}
+		<RecordGroup>
+			<ScreenTitle title={t('Network health', 'Santé du réseau')} subtitle={subject} />
+			<div data-slot="screen-answer"><LiveModeNotice notice={modeNotice} /></div>
+		</RecordGroup>
+	{:else}
+		<LiveCapture {city} {capture}>
+			{#snippet pending()}{@render screen(null)}{/snippet}
+			{#snippet children(snapshot, now)}
+				{@render screen(liveView(snapshot, now))}
+			{/snippet}
+		</LiveCapture>
+	{/if}
 </RecordScreen>
 
 <style>

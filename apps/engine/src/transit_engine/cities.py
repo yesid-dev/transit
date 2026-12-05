@@ -126,8 +126,12 @@ def city_catalog() -> dict[str, Any]:
                     if declaration.get("clean_days_from")
                     else {}
                 ),
+                # Labels say, in each language, why these lines have no live reading.
                 "lines_without_live_data": [
-                    {key: gap.get(key, []) for key in ("route_types", "route_ids")}
+                    {
+                        **{key: gap.get(key, []) for key in ("route_types", "route_ids")},
+                        **({"labels": gap["labels"]} if gap.get("labels") else {}),
+                    }
                     for gap in declaration.get("lines_without_live_data") or []
                 ],
             }

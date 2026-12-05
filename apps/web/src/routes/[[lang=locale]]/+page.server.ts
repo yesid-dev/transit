@@ -27,7 +27,9 @@ export const load: PageServerLoad = async ({ url, parent, request, locals }) => 
 			...period,
 			city,
 			visitorIp,
-			...(mode === 'record' ? { day_type, time_band, route_type } : {}),
+			// The vehicle type applies in both views; days and hours are Record cuts.
+			...(route_type !== undefined ? { route_type } : {}),
+			...(mode === 'record' ? { day_type, time_band } : {}),
 		},
 		edition,
 	) as Complete<ReturnType<typeof readOverviewRecord>>;

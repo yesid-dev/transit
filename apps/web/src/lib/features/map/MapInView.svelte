@@ -15,6 +15,7 @@
 	import { mapReportsCsv } from './mapReportsCsv';
 	import { mapStatusLabel } from './mapStatusLabels';
 	import { inViewSentence } from './mapInViewSentence';
+	import LiveModeNotice from '#lib/components/shared/LiveModeNotice.svelte';
 	import type { MapReportRow, MapReportView } from './mapReports';
 
 	let {
@@ -28,6 +29,7 @@
 		stamp,
 		liveViewHref,
 		detail,
+		modeNotice,
 		limit = $bindable(12),
 	}: {
 		view: MapReportView;
@@ -40,6 +42,8 @@
 		stamp?: Snippet;
 		liveViewHref?: string | null;
 		detail?: Snippet;
+		/** The agency publishes no real-time data for the chosen vehicle type: no count, no list. */
+		modeNotice?: { short: string; long: string };
 		limit?: number;
 	} = $props();
 	const PAGE_SIZE = 12;
@@ -75,112 +79,126 @@
 	const uid = $props.id();
 </script>
 
-{#if model}
-	<MapPanelAnswer value={count(model.inViewCount)} {sentence} />
-{:else if view.kind === 'loading'}
-	<p role="status" class="text-sm text-muted-foreground" data-slot="map-live-loading">
-		{french ? 'Chargement des véhicules en vue…' : 'Loading vehicles in view…'}
-	</p>
-	<RecordPending {locale} />
+{#if modeNotice}
+	<LiveModeNotice notice={modeNotice} presentation="frameless" />
+	{@render detail?.()}
+{:else}
+	{@render liveList()}
 {/if}
-{@render stamp?.()}
-{@render detail?.()}
 
-<Separator decorative />
-<section
-	class="[min-inline-size:0] [&>*]:[min-inline-size:0]"
-	aria-labelledby={uid}
-	data-slot="map-in-view"
->
-	<div class="flex items-baseline justify-between gap-2">
-		<h2 id={uid} class="text-lg font-semibold" tabindex="-1" data-map-in-view-title>
-			{french ? 'Véhicules en vue' : 'Vehicles in view'}
-		</h2>
-		{#if model}<span
-				class="text-sm tabular-nums text-muted-foreground"
-				data-slot="map-in-view-count">{count(model.inViewCount)}</span
-			>{/if}
-	</div>
+{#snippet liveList()}
 	{#if model}
-		<ul class="list-none p-0">
-			{#each rows.slice(0, limit) as row (`${row.vehicleId}:${row.index}`)}
-				{@const heading = headsign(row)}
-				<MapPanelRow
-					code={row.routeId ? line(row.routeId) : undefined}
-					routePlate
-					name={row.vehicleId}
-					detail={heading
-						? display.toward(
-								display.directory.headsign(row.routeId, heading) ?? heading,
-								locale,
-								false,
-							)
-						: null}
-					vehicleId={row.vehicleId}
-					href={localizeHref(
-						`/vehicle/${encodeURIComponent(row.vehicleId)}?frameMode=live`,
-						locale,
-						model.providerId,
-					)}
-					onselect={() => onselect(row.vehicleId)}
+		<MapPanelAnswer value={count(model.inViewCount)} {sentence} />
+	{:else if view.kind === 'loading'}
+		<p role="status" class="text-sm text-muted-foreground" data-slot="map-live-loading">
+			{french ? 'Chargement des véhicules en vue…' : 'Loading vehicles in view…'}
+		</p>
+		<RecordPending {locale} />
+	{/if}
+	{@render stamp?.()}
+	{@render detail?.()}
+
+	<Separator decorative />
+	<section
+		class="[min-inline-size:0] [&>*]:[min-inline-size:0]"
+		aria-labelledby={uid}
+		data-slot="map-in-view"
+	>
+		<div class="flex items-baseline justify-between gap-2">
+			<h2 id={uid} class="text-lg font-semibold" tabindex="-1" data-map-in-view-title>
+				{french ? 'Véhicules en vue' : 'Vehicles in view'}
+			</h2>
+			{#if model}<span
+					class="text-sm tabular-nums text-muted-foreground"
+					data-slot="map-in-view-count">{count(model.inViewCount)}</span
+				>{/if}
+		</div>
+		{#if model}
+			<ul class="list-none p-0">
+				{#each rows.slice(0, limit) as row (`${row.vehicleId}:${row.index}`)}
+					{@const heading = headsign(row)}
+					<MapPanelRow
+						code={row.routeId ? line(row.routeId) : undefined}
+						routePlate
+						name={row.vehicleId}
+						detail={heading
+							? display.toward(
+									display.directory.headsign(row.routeId, heading) ?? heading,
+									locale,
+									false,
+								)
+							: null}
+						vehicleId={row.vehicleId}
+						href={localizeHref(
+							`/vehicle/${encodeURIComponent(row.vehicleId)}?frameMode=live`,
+							locale,
+							model.providerId,
+						)}
+						onselect={() => onselect(row.vehicleId)}
+					>
+						{#snippet value()}
+							<StatusMark
+								class="justify-end"
+								status={row.status}
+								{...liveStatusWords(
+									row.status,
+									mapStatusLabel(locale, row.status),
+									row.delayMin === null ? null : row.delayMin * 60,
+									locale,
+								)}
+							/>
+						{/snippet}
+					</MapPanelRow>
+				{/each}
+			</ul>
+			{#if rows.length > limit}
+				<p class="text-sm text-muted-foreground">
+					{french
+						? `${count(limit)} sur ${count(rows.length)}`
+						: `Showing ${count(limit)} of ${count(rows.length)}`}
+				</p>
+				<Button
+					variant="outline"
+					size="cta-sm"
+					class="min-h-11"
+					onclick={() => (limit += PAGE_SIZE)}
 				>
-					{#snippet value()}
-						<StatusMark
-							class="justify-end"
-							status={row.status}
-							{...liveStatusWords(
-								row.status,
-								mapStatusLabel(locale, row.status),
-								row.delayMin === null ? null : row.delayMin * 60,
-								locale,
-							)}
+					{french ? 'Afficher 12 de plus' : 'Show 12 more'}
+				</Button>
+			{/if}
+			{#if !rows.length}<p>{french ? 'Aucun véhicule en vue.' : 'No vehicles in view.'}</p>{/if}
+			{#if liveViewHref}
+				<RecordActionGroup
+					{locale}
+					href={liveViewHref}
+					groupLabel={french ? 'Actions de la vue en direct' : 'Live view actions'}
+					createDownload={() => (model ? mapReportsCsv(model) : null)}
+					files={[]}
+				>
+					{#snippet citation()}
+						<CiteBlock
+							{locale}
+							text={[
+								`${model.providerName} · ${french ? 'Véhicules en vue' : 'Vehicles in view'}.`,
+								`${dateAndClock(model.generatedUtc, locale, model.timeZone, true)}.`,
+								model.methodologyVersion
+									? `${french ? 'Méthode' : 'Method'} ${model.methodologyVersion}.`
+									: '',
+								model.attribution ?? '',
+								t.copyDisclaimer,
+								liveViewHref,
+							]
+								.filter(Boolean)
+								.join(' ')}
 						/>
 					{/snippet}
-				</MapPanelRow>
-			{/each}
-		</ul>
-		{#if rows.length > limit}
-			<p class="text-sm text-muted-foreground">
-				{french
-					? `${count(limit)} sur ${count(rows.length)}`
-					: `Showing ${count(limit)} of ${count(rows.length)}`}
+				</RecordActionGroup>
+				<p class="text-sm text-muted-foreground">{t.copyDisclaimer}</p>
+			{/if}
+		{:else if view.kind === 'unavailable'}
+			<p role="status">
+				{view.reason === 'alerts' ? t.unavailableAlerts : t.unavailableSource}
 			</p>
-			<Button variant="outline" size="cta-sm" class="min-h-11" onclick={() => (limit += PAGE_SIZE)}>
-				{french ? 'Afficher 12 de plus' : 'Show 12 more'}
-			</Button>
 		{/if}
-		{#if !rows.length}<p>{french ? 'Aucun véhicule en vue.' : 'No vehicles in view.'}</p>{/if}
-		{#if liveViewHref}
-			<RecordActionGroup
-				{locale}
-				href={liveViewHref}
-				groupLabel={french ? 'Actions de la vue en direct' : 'Live view actions'}
-				createDownload={() => (model ? mapReportsCsv(model) : null)}
-				files={[]}
-			>
-				{#snippet citation()}
-					<CiteBlock
-						{locale}
-						text={[
-							`${model.providerName} · ${french ? 'Véhicules en vue' : 'Vehicles in view'}.`,
-							`${dateAndClock(model.generatedUtc, locale, model.timeZone, true)}.`,
-							model.methodologyVersion
-								? `${french ? 'Méthode' : 'Method'} ${model.methodologyVersion}.`
-								: '',
-							model.attribution ?? '',
-							t.copyDisclaimer,
-							liveViewHref,
-						]
-							.filter(Boolean)
-							.join(' ')}
-					/>
-				{/snippet}
-			</RecordActionGroup>
-			<p class="text-sm text-muted-foreground">{t.copyDisclaimer}</p>
-		{/if}
-	{:else if view.kind === 'unavailable'}
-		<p role="status">
-			{view.reason === 'alerts' ? t.unavailableAlerts : t.unavailableSource}
-		</p>
-	{/if}
-</section>
+	</section>
+{/snippet}

@@ -1,6 +1,10 @@
 import '#lib/site/configureBrowserValidation.ts';
 import { z } from 'zod';
-import { LiveScheduleEvidenceSchema, SilentTripsSchema } from '#lib/schemas/network.ts';
+import {
+	ByRouteTypeSchema,
+	LiveScheduleEvidenceSchema,
+	SilentTripsSchema,
+} from '#lib/schemas/network.ts';
 import { retryAfterMs } from './livePoll.ts';
 import { noteServerTime } from './serverTime.ts';
 
@@ -30,6 +34,7 @@ const vehicle = z.object({
 	occupancy_percentage: ordinal,
 	observed_at: sourceStamp,
 	delay: reading,
+	route_type: ordinal.optional(),
 });
 
 const tripUpdate = z.object({
@@ -101,6 +106,7 @@ export const captureSnapshotSchema = z.object({
 		.nullable()
 		.optional(),
 	silent_trips: SilentTripsSchema,
+	by_route_type: ByRouteTypeSchema,
 	schedule: LiveScheduleEvidenceSchema,
 });
 

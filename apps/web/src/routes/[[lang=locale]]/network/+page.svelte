@@ -5,7 +5,12 @@
 	import { Surface } from '@yesid/ui/layout';
 	import { getLocale } from '#lib/i18n/index.ts';
 	import { localizeHref } from '#lib/i18n/routing.ts';
-	import { carryFrameState } from '#lib/site/frameState.ts';
+	import {
+		carryFrameState,
+		parseFrameRouteType,
+		resolveCityRouteType,
+	} from '#lib/site/frameState.ts';
+	import { liveModeUnavailableNotice } from '#lib/site/providerCapabilities.ts';
 	import NetworkRecord from '#lib/features/network/NetworkRecord.svelte';
 	import NetworkLive from '#lib/features/network/NetworkLive.svelte';
 	import { networkMeasures } from '#lib/features/network/networkMeasures.ts';
@@ -27,6 +32,10 @@
 			page: page.url.searchParams.toString() || undefined,
 		}),
 	);
+	const routeType = $derived(
+		resolveCityRouteType(parseFrameRouteType(url.searchParams.get('route_type')), data.routeTypes),
+	);
+	const modeNotice = $derived(liveModeUnavailableNotice(data.provider, routeType, locale));
 	const healthLink = $derived(
 		carryFrameState(localizeHref('/status', locale, data.providerId), url),
 	);
@@ -64,6 +73,8 @@
 			{locale}
 			{url}
 			schedule={data.schedule}
+			{routeType}
+			{modeNotice}
 		/>
 	{/if}
 </Surface>

@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { captureAlerts, captureNetwork, captureVehicles } from '#lib/live/captureProjection.ts';
+import {
+	captureAlerts,
+	captureNetwork,
+	captureVehicles,
+	vehicleRouteType,
+} from '#lib/live/captureProjection.ts';
 import { captureFeedSchema, type CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 import { AlertsFileSchema } from '#lib/schemas/alerts.ts';
 import { LiveNetworkFileSchema } from '#lib/schemas/network.ts';
@@ -37,10 +42,25 @@ export const liveSummarySchema = z.object({
 export type LiveSummary = z.infer<typeof liveSummarySchema>;
 export type LateLine = z.infer<typeof lateLine>;
 
-/** The summary, worked out with the same projections the full capture goes through. */
-export function liveSummary(snapshot: CaptureSnapshot, now: number): LiveSummary {
-	const network = captureNetwork(snapshot, now);
-	const vehicles = captureVehicles(snapshot, now).vehicles;
+/**
+ * The summary, worked out with the same projections the full capture goes through. With a
+ * vehicle type (the rail's Mode), the network reading and late lines count only that type.
+ */
+export function liveSummary(
+	snapshot: CaptureSnapshot,
+	now: number,
+	routeType?: number,
+	/** Each line's vehicle type, for publications older than the per-vehicle `route_type`. */
+	routeTypesById?: ReadonlyMap<string, number | null | undefined>,
+): LiveSummary {
+	const projected = captureVehicles(snapshot, now);
+	const network = captureNetwork(snapshot, now, projected, { routeType, routeTypesById });
+	const vehicles =
+		routeType === undefined
+			? projected.vehicles
+			: projected.vehicles.filter(
+					(vehicle) => vehicleRouteType(vehicle, routeTypesById) === routeType,
+				);
 	let alerts: LiveSummary['alerts'] = null;
 	try {
 		const file = captureAlerts(snapshot, now);

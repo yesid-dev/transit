@@ -11,7 +11,8 @@
 		type RegisterFrameSurfaceRail,
 	} from '#lib/components/shell/shellContext.ts';
 	import { ChartDetails, RangeMark } from '@yesid/ui/chart';
-	import { ControlsRail, Surface } from '@yesid/ui/layout';
+	import { Surface } from '@yesid/ui/layout';
+	import RailCard from '#lib/components/shell/RailCard.svelte';
 	import type { DataTableColumn } from '@yesid/ui/table';
 	import { intl, localizeHref, type Locale } from '#lib/i18n/index.ts';
 	import type { RankingsRecord } from '#lib/server/engine.ts';
@@ -349,7 +350,12 @@
 {/snippet}
 
 {#snippet controls()}
-	<ControlsRail label={t('Rank', 'Classer')} style={railCardStyle}>
+	<RailCard
+		label={t('Rank', 'Classer')}
+		summary={kindOptions.find((option) => option.key === kind)?.label}
+		persistKey="transit:rail-rank"
+		style={railCardStyle}
+	>
 		<div class="grid w-full min-w-0 gap-2">
 			{@render choice(
 				t('Rank', 'Classer'),
@@ -386,7 +392,7 @@
 				{/await}
 			{/if}
 		</div>
-	</ControlsRail>
+	</RailCard>
 {/snippet}
 
 {#snippet missing(result: Result | null, shape: RecordWaiting, allowRetry = false)}

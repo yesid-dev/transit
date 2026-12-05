@@ -53,12 +53,15 @@ def count_silent_trips(
     reports: Iterable[tuple[str, date]],
     cancellations: Iterable[tuple[str, date]],
     history: Mapping[tuple[str, date], datetime] | None = None,
+    route_types: Mapping[str, int] | None = None,
 ) -> SilentTripSummary:
     reported = set(reports)
     cancelled = set(cancellations)
     silent_by_route: Counter[str] = Counter()
     silent = []
     scheduled = cancelled_now = 0
+    # Per vehicle type, so a reader choosing one mode sees its own totals.
+    by_type: dict[int, Counter[str]] = {}
     for day, trips in days.items():
         anchor = service_day_start(day, zone)
         elapsed = (now - anchor).total_seconds()
@@ -66,12 +69,17 @@ def count_silent_trips(
             if not trip.first <= elapsed < trip.last:
                 continue
             key = (trip.trip_id, day)
+            kind = route_types.get(trip.route_id) if route_types is not None else None
+            counts = by_type.setdefault(kind, Counter()) if kind is not None else Counter()
             if key in cancelled:
                 cancelled_now += 1
+                counts["cancelled_now"] += 1
                 continue
             scheduled += 1
+            counts["scheduled_now"] += 1
             if elapsed >= trip.first + START_GRACE_SECONDS and key not in reported:
                 silent_by_route[trip.route_id] += 1
+                counts["non_responding"] += 1
                 departure = anchor + timedelta(seconds=trip.first)
                 observed = history.get(key) if history is not None else None
                 silent.append((observed or departure, day, trip, departure, observed))
@@ -96,8 +104,25 @@ def count_silent_trips(
                 },
                 "silent_since": observed.astimezone(UTC).isoformat() if observed else None,
                 "silent_for_seconds": int((now - since).total_seconds()),
+                **(
+                    {"route_type": route_types.get(trip.route_id)}
+                    if route_types is not None
+                    else {}
+                ),
             }
             for since, _, trip, departure, observed in longest
+        ),
+        by_route_type=(
+            {
+                str(kind): {
+                    "scheduled_now": counts["scheduled_now"],
+                    "non_responding": counts["non_responding"],
+                    "cancelled_now": counts["cancelled_now"],
+                }
+                for kind, counts in sorted(by_type.items())
+            }
+            if route_types is not None
+            else None
         ),
     )
 

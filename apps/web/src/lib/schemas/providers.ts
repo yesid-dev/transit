@@ -57,6 +57,14 @@ export const PublicCitySchema = PublicProviderSchema.extend({
 		z.object({
 			route_types: z.array(z.int()),
 			route_ids: z.array(z.string()),
+			// The agency's own words for the gap; older catalogs omit them.
+			labels: z
+				.object({
+					en: z.object({ short: z.string(), long: z.string() }),
+					fr: z.object({ short: z.string(), long: z.string() }),
+				})
+				.partial()
+				.optional(),
 		}),
 	),
 });

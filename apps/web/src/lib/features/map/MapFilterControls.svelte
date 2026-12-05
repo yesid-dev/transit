@@ -21,7 +21,6 @@
 		copy: ReturnType<typeof mapCopy>;
 		occupancyAvailable: boolean;
 		v1Provider: PublicCity | null | undefined;
-		readingProvider: PublicCity | null | undefined;
 		providerName: string;
 		routesIndex: readonly RouteIndexEntry[];
 		stops: readonly SlimStopEntry[];
@@ -36,7 +35,6 @@
 		copy,
 		occupancyAvailable,
 		v1Provider,
-		readingProvider,
 		providerName,
 		routesIndex,
 		stops,
@@ -64,8 +62,6 @@
 		</div>
 		<MapReadingFields
 			store={filters.store}
-			routes={routesIndex}
-			provider={readingProvider}
 			direction={filters.isRecordLayer && filters.recordDirection === '0'
 				? 0
 				: filters.isRecordLayer && filters.recordDirection === '1'

@@ -90,6 +90,9 @@
 		operatorOf,
 		cities = [],
 		record,
+		routeType,
+		routeTypesById,
+		modeNotice,
 	}: {
 		locale: Locale;
 		city: string;
@@ -102,6 +105,11 @@
 		operatorOf?: string | null;
 		/** Every city Transit covers today, named in the introduction. */
 		cities?: readonly string[];
+		/** The rail's Mode, which the Live now card counts by. */
+		routeType?: number;
+		routeTypesById?: ReadonlyMap<string, number | null | undefined>;
+		/** The agency publishes no real-time data for the chosen vehicle type. */
+		modeNotice?: { short: string; long: string };
 		record: {
 			period: DateWindow;
 			previous: DateWindow;
@@ -390,8 +398,11 @@
 {/snippet}
 
 {#snippet liveCard()}
-	{#key record.manifest?.provider}
+	{#key `${record.manifest?.provider}:${routeType ?? ''}`}
 		<OverviewLiveCard
+			{routeType}
+			{routeTypesById}
+			{modeNotice}
 			{locale}
 			manifest={record.manifest ?? null}
 			{alertsAvailable}
