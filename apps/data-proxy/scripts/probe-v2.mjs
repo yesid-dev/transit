@@ -78,7 +78,10 @@ export async function probeV2({ fetchFn = fetch, dataOrigin = DATA_ORIGIN, requi
     if (feeds.length) checks.push(check(`v2 ${id} ${requireFresh ? "fresh live" : "live answer"}`, async () => {
       const live = await json(fetchFn, `${city}/live`, { allowStale: !requireFresh });
       const time = now();
-      if (live?.version !== 2 || live.city !== id || !live.feeds || typeof live.feeds !== "object") {
+      if (
+        live?.version !== 2 || live.city !== id ||
+        !live.feeds || typeof live.feeds !== "object" || Array.isArray(live.feeds)
+      ) {
         return false;
       }
       const entries = Object.values(live.feeds);
@@ -109,10 +112,16 @@ export async function probeV2({ fetchFn = fetch, dataOrigin = DATA_ORIGIN, requi
     }));
 
     const validDate = /^\d{4}-\d{2}-\d{2}$/.test(record_through ?? "");
+    const recordFromMs = /^\d{4}-\d{2}-\d{2}$/.test(record_from ?? "")
+      ? Date.parse(`${record_from}T00:00:00Z`)
+      : Number.NaN;
+    const validRecordFrom =
+      Number.isFinite(recordFromMs) &&
+      new Date(recordFromMs).toISOString().slice(0, 10) === record_from;
     const awaitingFirstCleanDay =
       record_through == null &&
-      /^\d{4}-\d{2}-\d{2}$/.test(record_from ?? "") &&
-      now() - Date.parse(`${record_from}T00:00:00Z`) < 48 * 3_600_000;
+      validRecordFrom &&
+      now() - recordFromMs < 48 * 3_600_000;
     if (download_licence && !awaitingFirstCleanDay) checks.push(check(`v2 ${id} dated downloads`, async () => {
       if (!validDate) return false;
       const day = await json(fetchFn, `${city}/download?date=${record_through}`);

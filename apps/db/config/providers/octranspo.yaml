@@ -70,8 +70,8 @@ feeds:
     auth: {header: Ocp-Apim-Subscription-Key, secret_env: OCTRANSPO_API_KEY}
     every_seconds: 20
 
-# OC Transpo vehicle positions carry no occupancy field.
-unpublished_vehicle_fields: [occupancy, stop, current_status]
+# OC Transpo vehicle positions carry no current_status, occupancy or stop fields.
+unpublished_vehicle_fields: [current_status, occupancy, stop]
 lines_without_live_data:
   # O-Train lines 1, 2 and 4 are the only light-rail (route_type 0) routes in routes.txt.
   - gap_id: otrain_realtime
