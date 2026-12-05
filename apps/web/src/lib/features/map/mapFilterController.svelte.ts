@@ -10,7 +10,7 @@ import {
 	type FilterState,
 	type FilterStore,
 } from '#lib/filters/index.ts';
-import { matchMapVehicleReading } from '#lib/filters/mapReadings.ts';
+import { mapPanelReadingCount, matchMapVehicleReading } from '#lib/filters/mapReadings.ts';
 import type { Locale } from '#lib/i18n/index.ts';
 import {
 	readLiveMapChoice,
@@ -267,9 +267,7 @@ export function createMapFilterController(
 	const legendDetails = $derived(mapLegend(locale, { colourBy, staleCutoffS }));
 
 	const chips = $derived(store.chips);
-	const activeReadingFilterCount = $derived(
-		Object.values(store.state.mapReadings ?? {}).filter((value) => value !== undefined).length,
-	);
+	const activeReadingFilterCount = $derived(mapPanelReadingCount(store.state.mapReadings));
 	const activeFilterCount = $derived.by(() => {
 		const visibleMarkers = visibleEntityKinds(store.state);
 		return (
@@ -377,7 +375,10 @@ export function createMapFilterController(
 
 	function clearReadingFilters(): void {
 		if (chosenLine) dependencies.selection().close();
+		// The vehicle type is the rail's Mode, not one of the panel's filters: clearing keeps it.
+		const vehicleType = store.state.mapReadings?.vehicleType;
 		urlCoordinator.writeFilters('', (params) => {
+			if (vehicleType !== undefined) params.set('route_type', String(vehicleType));
 			params.delete('recordLine');
 			params.delete('recordDirection');
 			if (readLiveMapChoice(params)?.kind === 'line') {

@@ -3,7 +3,12 @@ import { captureAlerts, captureNetwork, captureVehicles } from '#lib/live/captur
 import { captureSnapshotSchema } from '#lib/live/captureSnapshot.ts';
 import { ManifestSchema } from '#lib/schemas/manifest.ts';
 import { liveSummary, liveSummarySchema } from './liveSummary';
-import { liveSummaryReader, summaryAlertCount, summaryLateLines } from './liveSummaryReader';
+import {
+	liveSummaryReader,
+	liveSummaryReaderFor,
+	summaryAlertCount,
+	summaryLateLines,
+} from './liveSummaryReader';
 import { lateLines } from './overviewRecord';
 
 const now = Date.now();
@@ -220,4 +225,95 @@ it('reads the alerts as unavailable when the summary has none', async () => {
 	await expect(
 		liveSummaryReader.alerts({ manifest, signal: new AbortController().signal }),
 	).rejects.toThrow('Alerts unavailable');
+});
+
+// The same capture with each vehicle's type and per-type trip totals: line 7 is a metro line.
+function typedCapture() {
+	const body = capture('stm');
+	return {
+		...body,
+		vehicle_positions: body.vehicle_positions.map((vehicle) => ({
+			...vehicle,
+			route_type: vehicle.route_id === '7' ? 1 : vehicle.route_id ? 3 : null,
+		})),
+		by_route_type: {
+			'1': { scheduled_now: 3, non_responding: 1, cancelled_now: 0 },
+			'3': { scheduled_now: 11, non_responding: 1, cancelled_now: 1 },
+		},
+	};
+}
+
+it('counts only the chosen vehicle type in the summary', () => {
+	const snapshot = captureSnapshotSchema.parse(typedCapture());
+	const bus = liveSummary(snapshot, now, 3);
+	expect(bus.network.vehicles_in_service).toBe(10);
+	expect([bus.network.scheduled_now, bus.network.non_responding]).toEqual([11, 1]);
+	expect(bus.network.cancelled_now).toBe(1);
+	expect(bus.network.late_lines.map(({ id }) => id)).toEqual(['24', '51', '105']);
+
+	const metro = liveSummary(snapshot, now, 1);
+	expect(metro.network.vehicles_in_service).toBe(1);
+	expect([metro.network.scheduled_now, metro.network.non_responding]).toEqual([3, 1]);
+	expect(metro.network.late_lines).toEqual([]);
+
+	// A type with nothing scheduled now reads zero, not unknown.
+	const tram = liveSummary(snapshot, now, 0);
+	expect(tram.network.vehicles_in_service).toBe(0);
+	expect([tram.network.scheduled_now, tram.network.non_responding]).toEqual([0, 0]);
+	// The alerts stay the city's: an agency's notices are not split by vehicle type.
+	expect(bus.alerts?.alert_count).toBe(3);
+	expect(liveSummarySchema.parse(JSON.parse(JSON.stringify(bus)))).toEqual(bus);
+});
+
+it('leaves trip totals unknown for a type when the capture predates per-type totals', () => {
+	const summary = liveSummary(captureSnapshotSchema.parse(capture('stm')), now, 3);
+	expect(summary.network.scheduled_now).toBeNull();
+	expect(summary.network.non_responding).toBeNull();
+	// Vehicles published before they carried a type match no type.
+	expect(summary.network.vehicles_in_service).toBe(0);
+});
+
+it('asks the summary for the chosen vehicle type', async () => {
+	const summary = liveSummary(captureSnapshotSchema.parse(typedCapture()), now, 3);
+	const request = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
+		Response.json(summary),
+	);
+	vi.stubGlobal('fetch', request);
+	const signal = new AbortController().signal;
+	const network = await liveSummaryReaderFor(3).network({ manifest, signal });
+	expect(request).toHaveBeenCalledWith('/api/live-summary?city=stm&route_type=3', {
+		signal,
+		cache: undefined,
+	});
+	expect(network.vehicles_in_service).toBe(10);
+});
+
+it('places older vehicles by their line when it falls back to the full capture', async () => {
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async (url: RequestInfo | URL) =>
+			String(url).startsWith('/api/live-summary?')
+				? Response.json({ state: 'unavailable' }, { status: 503 })
+				: Response.json(capture('stm')),
+		),
+	);
+	const lines = new Map([
+		['7', 1],
+		['51', 3],
+		['24', 3],
+		['90', 3],
+		['105', 3],
+	]);
+	const network = await liveSummaryReaderFor(1, lines).network({
+		manifest,
+		signal: new AbortController().signal,
+	});
+	expect(network.vehicles_in_service).toBe(1);
+	expect(summaryLateLines(network)).toEqual([]);
+	const bus = await liveSummaryReaderFor(3, lines).network({
+		manifest,
+		signal: new AbortController().signal,
+	});
+	expect(bus.vehicles_in_service).toBe(10);
+	expect(summaryLateLines(bus).map(({ id }) => id)).toEqual(['24', '51', '105']);
 });

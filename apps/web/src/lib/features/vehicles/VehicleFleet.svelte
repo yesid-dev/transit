@@ -7,12 +7,16 @@
 	import { FilterSummary, RoutePlate, StatusMark, filterCountText } from '@yesid/ui/brand';
 	import { Combobox, type ComboboxOption } from '@yesid/ui/combobox';
 	import { StateNotice } from '@yesid/ui/feedback';
-	import { ControlsRail, type SurfaceRailContext } from '@yesid/ui/layout';
+	import type { SurfaceRailContext } from '@yesid/ui/layout';
+	import RailCard from '#lib/components/shell/RailCard.svelte';
 	import { Skeleton } from '@yesid/ui/skeleton';
 	import { ShowMore, type DataTableColumn } from '@yesid/ui/table';
 	import type { PageData } from '../../../routes/[[lang=locale]]/vehicles/$types';
 	import { getLocale, intl } from '#lib/i18n/index.ts';
-	import { recordStart } from '#lib/site/frameState.ts';
+	import { parseFrameRouteType, recordStart, resolveCityRouteType } from '#lib/site/frameState.ts';
+	import { liveModeUnavailableNotice } from '#lib/site/providerCapabilities.ts';
+	import { routeTypeMap, vehicleRouteType } from '#lib/live/captureProjection.ts';
+	import LiveModeNotice from '#lib/components/shared/LiveModeNotice.svelte';
 	import {
 		countLabels as countTemplates,
 		countedUnit,
@@ -97,6 +101,23 @@
 		pinnedRecordUrl(url, { mode: data.mode, period: data.period, keepPreset: true }),
 	);
 	const view = $derived(liveMode ? fleetView(location.searchParams) : data.view);
+	// The rail's Mode: Live lists only this vehicle type's vehicles.
+	const routeType = $derived(
+		liveMode
+			? resolveCityRouteType(
+					parseFrameRouteType(location.searchParams.get('route_type')),
+					data.routeTypes,
+				)
+			: undefined,
+	);
+	const routeTypesById = $derived(routeTypeMap(data.schedule?.routes));
+	const modeNotice = $derived(liveModeUnavailableNotice(data.provider, routeType, locale));
+	// A line filter left from another vehicle type no longer applies.
+	const lineFilter = $derived.by(() => {
+		if (!view.line || routeType === undefined) return view.line;
+		const type = routeTypesById.get(view.line);
+		return type != null && type !== routeType ? null : view.line;
+	});
 	const href = (path: string) => vehicleHref(path, pinned, locale, data.city);
 
 	const record = $derived(result?.kind === 'answer' ? result.answer : null);
@@ -123,7 +144,9 @@
 		cutoff === undefined
 			? []
 			: (live?.vehicles?.vehicles ?? []).filter(
-					(vehicle) => !notReporting(vehicle, membershipTime, cutoff),
+					(vehicle) =>
+						!notReporting(vehicle, membershipTime, cutoff) &&
+						(routeType === undefined || vehicleRouteType(vehicle, routeTypesById) === routeType),
 				),
 	);
 	const reportStamp = $derived(
@@ -142,7 +165,7 @@
 		reporting
 			.filter(
 				(vehicle) =>
-					(!view.line || vehicle.route === view.line) &&
+					(!lineFilter || vehicle.route === lineFilter) &&
 					vehicle.id.toLowerCase().includes(view.query.toLowerCase()),
 			)
 			.toSorted((a, b) => compare(a.id, b.id)),
@@ -243,7 +266,7 @@
 		if (shown > fleetPageSize) next.searchParams.set('shown', String(shown));
 		return next;
 	}
-	const selectedFilter = $derived(liveMode ? view.line : view.reporting);
+	const selectedFilter = $derived(liveMode ? lineFilter : view.reporting);
 	const clearUrl = $derived(listingUrl('', null));
 	async function navigate(
 		text: string,
@@ -395,7 +418,14 @@
 
 {#snippet filters(context: SurfaceRailContext)}
 	{@const label = liveMode ? t('Line', 'Ligne') : t('Reporting', 'Signalement')}
-	<ControlsRail label={t('Filter', 'Filtrer')} style={railCardStyle}>
+	<RailCard
+		label={t('Filter', 'Filtrer')}
+		summary={(liveMode ? lineOptions : reportingOptions).find(
+			(option) => option.value === selectedFilter,
+		)?.label ?? t('All', liveMode ? 'Toutes' : 'Tous')}
+		persistKey="transit:rail-vehicles-filter"
+		style={railCardStyle}
+	>
 		<div class="w-full {railChoiceRow}">
 			<p aria-hidden="true" class="text-small text-muted-foreground">{label}</p>
 			<Combobox
@@ -412,7 +442,7 @@
 				fold={foldSearchText}
 			/>
 		</div>
-	</ControlsRail>
+	</RailCard>
 {/snippet}
 
 {#snippet daysCell(row: RecordRow)}
@@ -553,7 +583,9 @@
 		/>{/if}{/snippet}
 
 {#snippet lead()}
-	{#if liveMode && !untracked}
+	{#if liveMode && modeNotice}
+		<LiveModeNotice notice={modeNotice} />
+	{:else if liveMode && !untracked}
 		<FleetLiveAnswer {locale} pending={liveLoading} withAction embedded>
 			<RecordAnswer
 				listing
@@ -616,7 +648,7 @@
 {/snippet}
 
 {#snippet summary()}
-	{#if waitingForRows || hasListing}
+	{#if !(liveMode && modeNotice) && (waitingForRows || hasListing)}
 		<div class="fleet-summary" data-slot="fleet-summary">
 			{#if waitingForRows}
 				<Skeleton class="h-3 w-64 max-w-full" />
@@ -653,7 +685,17 @@
 {/snippet}
 
 {#snippet fleetRows(moreAction: Snippet | undefined)}
-	{#if untracked}
+	{#if liveMode && modeNotice}
+		<p>
+			{t(
+				'The map still draws these lines and their stops from the schedule.',
+				'La carte trace toujours ces lignes et leurs arrêts selon l’horaire.',
+			)}
+		</p>
+		<a href={href('/map')} class="inline-flex min-h-11 items-center text-primary underline"
+			>{about.openMap}</a
+		>
+	{:else if untracked}
 		<div class="grid gap-3">
 			<p>
 				{t(

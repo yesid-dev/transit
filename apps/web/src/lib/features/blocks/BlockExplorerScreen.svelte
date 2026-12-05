@@ -7,7 +7,8 @@
 	import { Combobox, type ComboboxOption } from '@yesid/ui/combobox';
 	import { StateNotice } from '@yesid/ui/feedback';
 	import { Field, Input } from '@yesid/ui/input';
-	import { ControlsRail, DashboardGrid, Surface, type SurfaceRailContext } from '@yesid/ui/layout';
+	import { DashboardGrid, Surface, type SurfaceRailContext } from '@yesid/ui/layout';
+	import RailCard from '#lib/components/shell/RailCard.svelte';
 	import { FactList, FactRow } from '@yesid/ui/reporting';
 	import type { DataTableColumn } from '@yesid/ui/table';
 	import { railCardStyle } from '#lib/components/shell/railCard.ts';
@@ -410,9 +411,14 @@
 {/snippet}
 
 {#snippet controls(context: SurfaceRailContext)}
-	<ControlsRail label={t('Shift lookup', 'Recherche de quart')} style={railCardStyle}>
+	<RailCard
+		label={t('Shift lookup', 'Recherche de quart')}
+		summary={blockInput || undefined}
+		persistKey="transit:rail-shift-lookup"
+		style={railCardStyle}
+	>
 		{@render controlForm(context)}
-	</ControlsRail>
+	</RailCard>
 {/snippet}
 
 {#snippet citation()}

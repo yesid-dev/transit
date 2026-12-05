@@ -99,9 +99,15 @@ export function readMapReadingFilters(params: URLSearchParams): MapReadingFilter
 	return hasMapReadingFilters(filters) ? filters : undefined;
 }
 
+/** Writes the canonical `route_type` (the rail's Mode); `vehicleType` is only read, from older links. */
 export function writeMapReadingFilters(params: URLSearchParams, filters?: MapReadingFilters): void {
-	if (filters?.vehicleType !== undefined) params.set('vehicleType', String(filters.vehicleType));
+	if (filters?.vehicleType !== undefined) params.set('route_type', String(filters.vehicleType));
 	if (filters?.direction !== undefined) params.set('mapDirection', String(filters.direction));
+}
+
+/** Readings chosen in the map's filter panel; the vehicle type belongs to the rail's Mode card. */
+export function mapPanelReadingCount(filters?: MapReadingFilters): number {
+	return Number(filters?.direction !== undefined);
 }
 
 export function matchMapVehicleReading(
@@ -111,7 +117,8 @@ export function matchMapVehicleReading(
 	return (vehicle) => {
 		if (
 			filters.vehicleType !== undefined &&
-			(!vehicle.route || routeType(vehicle.route) !== filters.vehicleType)
+			(vehicle.route_type ?? (vehicle.route ? routeType(vehicle.route) : undefined)) !==
+				filters.vehicleType
 		)
 			return false;
 		if (filters.direction !== undefined && vehicle.direction_id !== filters.direction) return false;

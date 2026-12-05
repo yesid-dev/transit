@@ -114,6 +114,7 @@ def _vehicles(
     header: datetime | None,
     manifest: ProviderManifest,
     route_types: Mapping[str, int] | None = None,
+    trip_routes: Mapping[str, str] | None = None,
 ) -> tuple[LiveVehiclePosition, ...]:
     rows: list[LiveVehiclePosition] = []
     hidden = set(manifest.realtime.unpublished_vehicle_fields)
@@ -124,7 +125,15 @@ def _vehicles(
         live = entity.vehicle
         reading = vehicle_reading(live, captured, header, captured, None, None)
         state = reading.state
-        if reading.coords is None or state.route_id in gap_routes or "position" in hidden:
+        trip_id = state.trip_id if "trip" not in hidden else None
+        raw_route_id = state.route_id if "route" not in hidden else None
+        # Some feeds (for example Calgary) omit route_id in raw vehicle positions while
+        # publishing trip_id; resolve route_id from the loaded schedule so live lines,
+        # gap exclusions, and mode slicing work while raw VP "route" stays unpublished.
+        route_id = raw_route_id or (
+            trip_routes.get(trip_id) if trip_routes and trip_id is not None else None
+        )
+        if reading.coords is None or route_id in gap_routes or "position" in hidden:
             continue
         lat, lon = reading.coords
         bounds = manifest.provider.bounds
@@ -143,10 +152,10 @@ def _vehicles(
                 vehicle_id=live.vehicle.id or None
                 if manifest.public.stable_vehicle_ids is not False
                 else None,
-                trip_id=state.trip_id if "trip" not in hidden else None,
+                trip_id=trip_id,
                 start_date=(live.trip.start_date or None) if "trip" not in hidden else None,
                 start_time=(live.trip.start_time or None) if "trip" not in hidden else None,
-                route_id=state.route_id if "route" not in hidden else None,
+                route_id=route_id,
                 direction_id=live.trip.direction_id
                 if "trip" not in hidden and live.trip.HasField("direction_id")
                 else None,
@@ -165,6 +174,9 @@ def _vehicles(
                 else None,
                 observed_at=_iso(observed),
                 delay=None,
+                route_type=route_types.get(route_id)
+                if route_types and route_id is not None
+                else None,
             )
         )
     return tuple(rows)
@@ -639,18 +651,31 @@ class LivePublisher:
         # Scheduled trips and routes of the loaded service days, to complete
         # realtime descriptors that omit a trip_id or carry a route short name.
         self._scheduled_trips: frozenset[str] = frozenset()
+        self._trip_routes: Mapping[str, str] = {}
         self._route_identity = RouteIdentity()
 
     def use_schedule(self, days: Mapping[date, DaySchedule | None], today: date) -> None:
         """Adopt the loaded service days' trips and routes for reading captures."""
         loaded = [day for day in days.values() if day is not None]
+        today_schedule = days.get(today)
         changed = False
         if loaded:
             new_trips = frozenset(trip for day in loaded for trip in day.trips)
-            if new_trips != self._scheduled_trips:
+            new_trip_routes: dict[str, str] = {}
+            for _day_date, day in sorted(days.items()):
+                if day is None or day is today_schedule:
+                    continue
+                for trip_id, span in day.trips.items():
+                    if span.route_id:
+                        new_trip_routes[trip_id] = span.route_id
+            if today_schedule is not None:
+                for trip_id, span in today_schedule.trips.items():
+                    if span.route_id:
+                        new_trip_routes[trip_id] = span.route_id
+            if new_trips != self._scheduled_trips or new_trip_routes != self._trip_routes:
                 self._scheduled_trips = new_trips
+                self._trip_routes = new_trip_routes
                 changed = True
-        today_schedule = days.get(today)
         if today_schedule is not None and today_schedule.route_types:
             if (
                 today_schedule.route_types != self._route_types
@@ -701,6 +726,7 @@ class LivePublisher:
                 poll.feed_timestamp_utc,
                 self.manifest,
                 self._route_types,
+                self._trip_routes,
             )
             if capture.family == "vehicle_positions"
             else _trip_updates(message, capture.captured_at_utc, poll.feed_timestamp_utc)
@@ -1269,6 +1295,7 @@ def _scheduled_snapshot(
             reports=reports,
             cancellations=cancellations,
             history=reporting.last_positions,
+            route_types=days[today].route_types,
         )
     return replace(
         snapshot,

@@ -22,7 +22,8 @@
 	import { Button } from '@yesid/ui/button';
 	import { Field, Select } from '@yesid/ui/input';
 	import { Switch } from '@yesid/ui/switch';
-	import { ControlsRail, DateRangePicker } from '@yesid/ui/layout';
+	import { DateRangePicker } from '@yesid/ui/layout';
+	import RailCard from './RailCard.svelte';
 	import * as Sheet from '@yesid/ui/sheet';
 	import { actionSheetLayout } from '#lib/components/shared/actionSheetLayout.svelte.ts';
 	import { mapReadingHours } from '#lib/filters/mapReadings.ts';
@@ -117,6 +118,22 @@
 			? String(frame.route_type)
 			: '',
 	);
+	// On the Live map's desktop rail, Mode is a select in the View card's label row: a separate
+	// card with its options stacked would push the open legend below a 900 px tall window.
+	const inlineMode = $derived(
+		frame.showModeCut &&
+			Boolean(extension) &&
+			frame.mode === 'live' &&
+			context.presentation === 'desktop',
+	);
+	// Record's map rail is compact on desktop; Live's is too once it carries the Mode row.
+	const compactView = $derived(
+		context.presentation === 'desktop' && (frame.mode === 'record' || inlineMode),
+	);
+	const modeSelectOptions = $derived(modeOptions.map(({ key, label }) => ({ value: key, label })));
+	const modeSummary = $derived(
+		modeOptions.find((option) => option.key === routeTypeValue)?.label ?? copy.modes.all,
+	);
 	const dayOptions = $derived([
 		{ key: '' as const, label: copy.dayTypes.all },
 		{ key: 'weekday' as const, label: copy.dayTypes.weekday },
@@ -137,6 +154,18 @@
 			? `${readerClock(frame.customHours[0], 0, locale)} – ${readerClock(frame.customHours[1], 0, locale)}`
 			: null,
 	);
+	const viewSummary = $derived(frame.mode === 'live' ? copy.live : copy.record);
+	const periodCardSummary = $derived(
+		frame.period?.preset ? copy.presets[frame.period.preset] : summary?.dates,
+	);
+	const daySummary = $derived(
+		dayOptions.find((option) => option.key === dayValue)?.label ?? copy.dayTypes.all,
+	);
+	const timeSummary = $derived(
+		customHoursSummary ??
+			timeOptions.find((option) => option.key === timeValue)?.label ??
+			copy.timeBands.all,
+	);
 	const hourChoices = Array.from({ length: 25 }, (_, hour) => hour);
 	let hoursOpen = $state(false);
 	let customFrom = $state(0);
@@ -156,8 +185,9 @@
 		})),
 	);
 	const hourSelectClass = 'font-sans py-2 pl-2.5 pr-8';
+	// The map's desktop rail keeps its cut cards compact in both views (Live has Mode only).
 	const cutCardStyle = $derived(
-		extension && frame.mode === 'record' && context.presentation === 'desktop'
+		extension && context.presentation === 'desktop'
 			? 'padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2); gap: calc(var(--spacing) * 1);'
 			: railCardStyle,
 	);
@@ -441,14 +471,33 @@
 	{#if !extension}<p class="w-full text-sm text-muted-foreground">{copy.note(startLabel)}</p>{/if}
 {/snippet}
 
+<!-- On the Live map's desktop rail, Mode sits in the View card's label row. -->
+{#snippet modeAction()}
+	<div class="flex shrink-0 items-center gap-2" data-slot="frame-mode-row">
+		<span aria-hidden="true" class="text-small whitespace-nowrap text-muted-foreground"
+			>{copy.mode}</span
+		>
+		<Select
+			aria-label={copy.mode}
+			class={hourSelectClass}
+			value={routeTypeValue}
+			options={modeSelectOptions}
+			onchange={(event) => selectRouteType(event.currentTarget.value)}
+		/>
+	</div>
+{/snippet}
+
 <div
 	class="grid min-w-0 {extension ? 'gap-2' : 'gap-3'}"
 	data-frame-controls={context.presentation}
 >
 	{#if extension}
-		<ControlsRail
+		<RailCard
 			label={copy.view}
-			style={`padding: calc(var(--spacing) * ${frame.mode === 'record' && context.presentation === 'desktop' ? 1.5 : 2}) calc(var(--spacing) * 2); gap: calc(var(--spacing) * ${frame.mode === 'record' && context.presentation === 'desktop' ? 1 : 2});`}
+			summary={viewSummary}
+			persistKey="transit:rail-map-view"
+			action={inlineMode ? modeAction : undefined}
+			style={`padding: calc(var(--spacing) * ${compactView ? 1.5 : 2}) calc(var(--spacing) * 2); gap: calc(var(--spacing) * ${compactView ? 1 : 2});`}
 		>
 			{@render viewContent()}
 			{@render extension.between?.()}
@@ -456,22 +505,37 @@
 				{@render periodContent()}
 			{/if}
 			{@render extension.extra?.(context)}
-		</ControlsRail>
+		</RailCard>
 	{:else}
 		{#if !frame.recordOnly}
-			<ControlsRail label={copy.view} style={railCardStyle}>
+			<RailCard
+				label={copy.view}
+				summary={viewSummary}
+				persistKey="transit:rail-view"
+				style={railCardStyle}
+			>
 				{@render viewContent()}
-			</ControlsRail>
+			</RailCard>
 		{/if}
 		{#if frame.mode !== 'live' && (frame.usesFrameRecord || frame.map)}
-			<ControlsRail label={copy.period} style={railCardStyle}>
+			<RailCard
+				label={copy.period}
+				summary={periodCardSummary}
+				persistKey="transit:rail-period"
+				style={railCardStyle}
+			>
 				{@render periodContent()}
-			</ControlsRail>
+			</RailCard>
 		{/if}
 		{@render beforeCuts?.()}
 	{/if}
-	{#if frame.showModeCut}
-		<ControlsRail label={copy.mode} style={cutCardStyle}>
+	{#if frame.showModeCut && !inlineMode}
+		<RailCard
+			label={copy.mode}
+			summary={modeSummary}
+			persistKey="transit:rail-mode"
+			style={cutCardStyle}
+		>
 			<SegmentedChoice
 				options={modeOptions}
 				value={routeTypeValue}
@@ -479,10 +543,15 @@
 				onSelect={selectRouteType}
 				variant="joined-grid"
 			/>
-		</ControlsRail>
+		</RailCard>
 	{/if}
 	{#if frame.showDayCut}
-		<ControlsRail label={copy.days} style={cutCardStyle}>
+		<RailCard
+			label={copy.days}
+			summary={daySummary}
+			persistKey="transit:rail-days"
+			style={cutCardStyle}
+		>
 			<SegmentedChoice
 				options={dayOptions}
 				value={dayValue}
@@ -490,10 +559,15 @@
 				onSelect={(key) => selectDayType(key as FrameDayType | '')}
 				variant="joined-grid"
 			/>
-		</ControlsRail>
+		</RailCard>
 	{/if}
 	{#if frame.showHourCut}
-		<ControlsRail label={copy.timeOfDay} style={cutCardStyle}>
+		<RailCard
+			label={copy.timeOfDay}
+			summary={timeSummary}
+			persistKey="transit:rail-time-of-day"
+			style={cutCardStyle}
+		>
 			<SegmentedChoice
 				options={timeOptions}
 				value={timeValue}
@@ -561,6 +635,17 @@
 					</div>
 				{/if}
 			{/if}
-		</ControlsRail>
+		</RailCard>
 	{/if}
 </div>
+
+<style>
+	/* The Live map's View card with Mode in its label row keeps its rows as close as Record's. */
+	:global(
+		[data-frame-controls='desktop']
+			[data-slot='controls-rail']:has([data-slot='frame-mode-row'])
+			> .controls-rail__body
+	) {
+		gap: 0.375rem;
+	}
+</style>

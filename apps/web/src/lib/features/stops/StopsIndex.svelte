@@ -9,7 +9,8 @@
 	import { Button } from '@yesid/ui/button';
 	import { StateNotice } from '@yesid/ui/feedback';
 	import { Combobox, type ComboboxOption } from '@yesid/ui/combobox';
-	import { ControlsRail, type SurfaceRailContext } from '@yesid/ui/layout';
+	import type { SurfaceRailContext } from '@yesid/ui/layout';
+	import RailCard from '#lib/components/shell/RailCard.svelte';
 	import { ShowMore, type DataTableColumn } from '@yesid/ui/table';
 	import { intl, localizeHref, type Locale } from '#lib/i18n/index.ts';
 	import { routeFor } from '#lib/nav/index.ts';
@@ -415,7 +416,12 @@
 
 {#snippet filterRail(context: SurfaceRailContext)}
 	{@const label = t('Line', 'Ligne')}
-	<ControlsRail label={t('Filter', 'Filtrer')} style={railCardStyle}>
+	<RailCard
+		label={t('Filter', 'Filtrer')}
+		summary={lineOptions.find((option) => option.value === view.route)?.label ?? t('All', 'Toutes')}
+		persistKey="transit:rail-stops-filter"
+		style={railCardStyle}
+	>
 		<div class="w-full {railChoiceRow}">
 			<p aria-hidden="true" class="text-small text-muted-foreground">{label}</p>
 			<Combobox
@@ -435,7 +441,7 @@
 				fold={foldSearchText}
 			/>
 		</div>
-	</ControlsRail>
+	</RailCard>
 {/snippet}
 
 {#snippet codeCell(row: Row)}<RecordTableValue

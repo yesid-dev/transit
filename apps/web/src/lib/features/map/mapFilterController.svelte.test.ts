@@ -167,8 +167,9 @@ describe('mapFilterController', () => {
 			direction: 0,
 		});
 		expect(h.controller.colourBy).toBe('status');
-		expect(h.controller.activeReadingFilterCount).toBe(2);
-		expect(h.controller.activeFilterCount).toBe(5);
+		// The vehicle type is the rail's Mode card, so only the direction counts as a panel filter.
+		expect(h.controller.activeReadingFilterCount).toBe(1);
+		expect(h.controller.activeFilterCount).toBe(4);
 
 		// Clearing status while occupancy stays active switches colourBy to occupancy.
 		h.controller.store.toggleStatus('late');
@@ -236,6 +237,16 @@ describe('mapFilterController', () => {
 		expect(h.controller.routeLineRoutes[0]?.directions?.map((d) => d.dir)).toEqual([0]);
 
 		expect(h.controller.scopedStops.map((s) => s.id)).toEqual(['stop-24-east']);
+
+		// Clearing the panel's filters keeps the rail's Mode, written as the canonical route_type.
+		h.controller.clearReadingFilters();
+		const cleared = new URL(h.href).searchParams;
+		expect(cleared.get('route_type')).toBe('3');
+		expect(cleared.has('vehicleType')).toBe(false);
+		expect(cleared.has('route')).toBe(false);
+		expect(cleared.has('mapDirection')).toBe(false);
+		expect(h.controller.store.state.mapReadings).toEqual({ vehicleType: 3, direction: undefined });
+		expect(h.controller.activeReadingFilterCount).toBe(0);
 	});
 
 	it('manages live single-line focus promotion, removal, and clearing', () => {

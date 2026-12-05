@@ -4,6 +4,7 @@ import { isoUtc } from '#lib/schemas/types.ts';
 import {
 	MAP_READING_KEYS,
 	mapReadingHours,
+	mapPanelReadingCount,
 	matchMapVehicleReading,
 	readMapReadingFilters,
 	readMapRecordCuts,
@@ -33,12 +34,27 @@ it('matches a live reading by published route type and direction', () => {
 	expect(matches(reading)).toBe(true);
 	expect(matches({ ...reading, route: '1' })).toBe(false);
 	expect(matches({ ...reading, direction_id: 1 })).toBe(false);
+	// The vehicle's own type wins over its line's, and places a vehicle with no line.
+	expect(matches({ ...reading, route: '1', route_type: 3 })).toBe(true);
+	expect(matches({ ...reading, route_type: 1 })).toBe(false);
+	expect(matches({ ...reading, route: null, route_type: 3 })).toBe(true);
+	expect(matches({ ...reading, route: null })).toBe(false);
 });
 
-it('round-trips vehicleType and mapDirection in reading filter params', () => {
+it('counts only the filter panel’s own readings, not the rail’s vehicle type', () => {
+	expect(mapPanelReadingCount(undefined)).toBe(0);
+	expect(mapPanelReadingCount({ vehicleType: 3 })).toBe(0);
+	expect(mapPanelReadingCount({ vehicleType: 3, direction: 1 })).toBe(1);
+});
+
+it('writes the canonical route_type and reads the older vehicleType', () => {
 	const params = new URLSearchParams();
 	writeMapReadingFilters(params, { vehicleType: 3, direction: 1 });
-	expect(params.toString()).toBe('vehicleType=3&mapDirection=1');
+	expect(params.toString()).toBe('route_type=3&mapDirection=1');
+	expect(readMapReadingFilters(new URLSearchParams('vehicleType=3&mapDirection=1'))).toEqual({
+		vehicleType: 3,
+		direction: 1,
+	});
 	expect(readMapReadingFilters(params)).toEqual({ vehicleType: 3, direction: 1 });
 	expect(
 		readMapReadingFilters(new URLSearchParams('vehicleType=-1&mapDirection=2')),

@@ -255,3 +255,27 @@ for (const locale of ['en', 'fr']) {
 		}
 	});
 }
+
+test('the hidden desktop controls rail paints no scrollbar over the loading map @layout', async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1280, height: 720 });
+	await page.goto('/map?provider=stm');
+	const rail = page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
+	const controls = rail.locator('.map-rail');
+	await expect(controls).toHaveAttribute('data-map-rail-visible', 'true');
+	await expect(rail).toHaveCSS('overflow-y', 'auto');
+	await expect(rail).toHaveCSS('pointer-events', 'auto');
+	const size = await rail.boundingBox();
+
+	// The state the rail is in while the map loads: same box, no scrollbar, no cue, no pointer.
+	await controls.evaluate((node) => node.setAttribute('data-map-rail-visible', 'false'));
+	await expect(rail).toHaveCSS('overflow-y', 'clip');
+	await expect(rail).toHaveCSS('pointer-events', 'none');
+	expect(await rail.boundingBox()).toEqual(size);
+	expect(await rail.evaluate((node) => node.offsetWidth - node.clientWidth)).toBe(0);
+
+	await controls.evaluate((node) => node.setAttribute('data-map-rail-visible', 'true'));
+	await expect(rail).toHaveCSS('overflow-y', 'auto');
+	await expect(rail).toHaveCSS('pointer-events', 'auto');
+});

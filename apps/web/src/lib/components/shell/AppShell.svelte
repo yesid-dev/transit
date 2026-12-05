@@ -186,7 +186,10 @@
 		if (!fullViewport || !mapControlsVisible) mapControlsOpen = false;
 	});
 	let mapRailScrollMore = $state(false);
-	function observeMapRailScroll(node: HTMLElement) {
+	// Only the shown desktop rail measures; revealing it re-runs the check, so the cue appears once
+	// the controls fade in rather than over the loading poster.
+	function observeMapRailScroll(node: HTMLElement, active: boolean) {
+		if (!active) return;
 		const scroller = node.closest<HTMLElement>(
 			'.app-frame-controls-rail[data-slot="surface-rail"]:not(.surface-rail--mobile)',
 		);
@@ -291,15 +294,16 @@
 			class:desktop={context.presentation === 'desktop'}
 			data-ripple-exempt
 			data-map-rail-visible={railVisible}
-			data-rail-scroll-more={context.presentation === 'desktop' && mapRailScrollMore
+			data-rail-scroll-more={context.presentation === 'desktop' && railVisible && mapRailScrollMore
 				? 'true'
 				: undefined}
 			aria-hidden={railVisible ? undefined : true}
 			inert={!railVisible}
-			{@attach observeMapRailScroll}
+			{@attach (node) =>
+				observeMapRailScroll(node, context.presentation === 'desktop' && railVisible)}
 		>
 			{@render railContents(context)}
-			{#if context.presentation === 'desktop' && mapRailScrollMore}
+			{#if context.presentation === 'desktop' && railVisible && mapRailScrollMore}
 				<div class="map-rail-scroll-cue" aria-hidden="true">
 					<div class="map-rail-scroll-fade" data-slot="map-rail-scroll-cue">
 						<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -712,6 +716,18 @@
 		visibility: hidden;
 		opacity: 0;
 	}
+	/* While the map loads, the hidden rail keeps its size (the focus inset and the fade-in stay
+	   exact) but its card must not paint a scrollbar over the loading poster. */
+	.app-shell-root[data-full-viewport='true']
+		:global(
+			.app-frame-controls-rail[data-slot='surface-rail']:not(.surface-rail--mobile):has(
+					.map-rail[data-map-rail-visible='false']
+				)
+		) {
+		overflow: clip;
+		/* SurfaceRail sets pointer-events inline; the hidden box must not catch map drags. */
+		pointer-events: none !important;
+	}
 	@media (prefers-reduced-motion: reduce) {
 		.map-rail {
 			transition: none;
@@ -740,7 +756,8 @@
 			);
 		}
 	}
-	.map-rail.desktop:has(:global([data-record-legend])) {
+	.map-rail.desktop:has(:global([data-record-legend])),
+	.map-rail.desktop:has(:global([data-slot='frame-mode-row'])) {
 		--map-rail-gap: 0.5rem;
 	}
 	@media (max-height: 52rem) {

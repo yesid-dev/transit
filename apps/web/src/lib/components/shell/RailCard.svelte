@@ -1,0 +1,171 @@
+<!--
+  A controls rail card (the `@yesid/ui/layout` ControlsRail look) whose label opens and closes it.
+  It starts open so the server render and first paint match; a saved choice applies after mount.
+  The header keeps the eyebrow's height, so a rail of open cards is exactly as tall as before.
+-->
+<script lang="ts" module>
+	import type { Snippet } from 'svelte';
+	import type { HTMLAttributes } from 'svelte/elements';
+
+	export interface RailCardProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
+		label: string;
+		/** The active choice, shown beside the label while the card is closed. */
+		summary?: string;
+		/** localStorage key that remembers whether the reader closed the card. */
+		persistKey?: string;
+		/** A control kept beside the label, outside the toggle, shown open or closed. */
+		action?: Snippet;
+		children?: Snippet;
+		class?: string;
+	}
+</script>
+
+<script lang="ts">
+	import { ChevronToggle } from '@yesid/ui/brand';
+	import { cn } from '@yesid/ui/cn';
+
+	let {
+		label,
+		summary,
+		persistKey,
+		action,
+		children,
+		class: className,
+		...restProps
+	}: RailCardProps = $props();
+	const contentId = $props.id();
+	let open = $state(true);
+
+	$effect(() => {
+		if (!persistKey) return;
+		try {
+			const saved = localStorage.getItem(persistKey);
+			if (saved === 'true' || saved === 'false') open = saved === 'true';
+		} catch {
+			// The card stays open when storage is unavailable.
+		}
+	});
+
+	function toggle(): void {
+		open = !open;
+		if (!persistKey) return;
+		try {
+			localStorage.setItem(persistKey, String(open));
+		} catch {
+			// The in-memory state still applies.
+		}
+	}
+</script>
+
+<div
+	class={cn('controls-rail rail-card', className)}
+	data-slot="controls-rail"
+	data-state={open ? 'open' : 'closed'}
+	role="group"
+	aria-label={label}
+	{...restProps}
+>
+	<div class="rail-card__header">
+		<button
+			type="button"
+			class="rail-card__toggle"
+			aria-expanded={open}
+			aria-controls={contentId}
+			onclick={toggle}
+		>
+			<span class="controls-rail__label">{label}</span>
+			{#if !open && summary}
+				<span class="rail-card__summary" data-slot="rail-card-summary">{summary}</span>
+			{/if}
+			<ChevronToggle {open} size="sm" direction="down" class="rail-card__chevron" />
+		</button>
+		{#if action}{@render action()}{/if}
+	</div>
+	<div id={contentId} class="controls-rail__body" hidden={!open}>
+		{@render children?.()}
+	</div>
+</div>
+
+<style>
+	.controls-rail {
+		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
+		padding: 1rem;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-lg);
+		background: var(--card);
+		min-width: 0;
+	}
+
+	.rail-card__header {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		min-inline-size: 0;
+	}
+
+	/* A 24 px target that takes only the eyebrow's line in the layout. */
+	.rail-card__toggle {
+		flex: 1 1 auto;
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		inline-size: 100%;
+		min-inline-size: 0;
+		min-block-size: 1.5rem;
+		margin-block: -0.25rem;
+		padding: 0;
+		border: 0;
+		border-radius: var(--radius-sm);
+		background: transparent;
+		color: inherit;
+		text-align: start;
+		cursor: pointer;
+	}
+	.rail-card__toggle:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: 2px;
+	}
+
+	.controls-rail__label {
+		flex: none;
+		font-family: var(--font-mono);
+		font-size: var(--text-caption);
+		font-weight: 600;
+		text-transform: uppercase;
+		letter-spacing: var(--tracking-eyebrow);
+		color: var(--muted-foreground);
+	}
+
+	.rail-card__summary {
+		flex: 1 1 auto;
+		min-inline-size: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: var(--text-small);
+		color: var(--foreground);
+	}
+
+	.rail-card__toggle :global(.rail-card__chevron) {
+		margin-inline-start: auto;
+	}
+
+	.controls-rail__body {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.625rem;
+		min-width: 0;
+	}
+	.controls-rail__body[hidden] {
+		display: none;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.rail-card__toggle :global(.rail-card__chevron) {
+			transition: none;
+		}
+	}
+</style>

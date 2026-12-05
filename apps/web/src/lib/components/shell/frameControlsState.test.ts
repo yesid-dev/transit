@@ -246,12 +246,16 @@ describe('frame control state', () => {
 
 		for (const href of [
 			'/',
+			'/?frameMode=live',
 			'/network?frameMode=record',
+			'/network?frameMode=live',
 			'/lines',
 			'/stops',
 			'/rankings',
 			'/vehicles?frameMode=record',
+			'/vehicles',
 			'/map?frameMode=record&mapLayer=stops',
+			'/map',
 		]) {
 			expect(withModes(href, []).showModeCut).toBe(false);
 			expect(withModes(href, single).showModeCut).toBe(false);
@@ -266,9 +270,10 @@ describe('frame control state', () => {
 			'/status?frameMode=record',
 			'/receipt',
 			'/download',
-			'/?frameMode=live',
-			'/network?frameMode=live',
-			'/map?frameMode=live',
+			'/lines/24?frameMode=live',
+			'/stop/S1?frameMode=live',
+			'/vehicle/40061',
+			'/trip/T1',
 		]) {
 			expect(withModes(href, multi).showModeCut).toBe(false);
 		}

@@ -1,4 +1,7 @@
 import { liveReader } from '#lib/live/adapter/index.ts';
+import { captureNetwork, captureVehicles, vehicleRouteType } from '#lib/live/captureProjection.ts';
+import { fetchCaptureSnapshot } from '#lib/live/captureSnapshot.ts';
+import { getV1Runtime } from '#lib/live/runtime.ts';
 import { captureAlertOf, liveNoticeCount } from '../alerts/alertCards.ts';
 import { providerOf } from '#lib/live/adapter/liveTransport.core.ts';
 import { DEFAULT_LIVE_TTL_S } from '#lib/live/freshness.ts';
@@ -8,12 +11,11 @@ import type { LiveReadContext, LiveReader } from '#lib/live/store.svelte.ts';
 import { liveSummarySchema, type LateLine, type LiveSummary } from './liveSummary.ts';
 import { lateLines } from './overviewRecord.ts';
 
-// One summary per poll: the store asks each family with the same abort signal.
-const byPoll = new WeakMap<AbortSignal, Promise<LiveSummary>>();
-
-async function fetchSummary(context: LiveReadContext): Promise<LiveSummary> {
+async function fetchSummary(context: LiveReadContext, routeType?: number): Promise<LiveSummary> {
 	const city = providerOf({ manifest: context.manifest });
-	const response = await fetch(`/api/live-summary?${new URLSearchParams({ city })}`, {
+	const query = new URLSearchParams({ city });
+	if (routeType !== undefined) query.set('route_type', String(routeType));
+	const response = await fetch(`/api/live-summary?${query}`, {
 		signal: context.signal,
 		cache: context.requestCache,
 	});
@@ -24,17 +26,6 @@ async function fetchSummary(context: LiveReadContext): Promise<LiveSummary> {
 	const summary = liveSummarySchema.parse(await response.json());
 	if (summary.city !== city) throw new Error('Live summary belongs to another city');
 	return summary;
-}
-
-function summaryOf(context: LiveReadContext) {
-	const signal = context.signal;
-	if (!signal) return fetchSummary(context);
-	let pending = byPoll.get(signal);
-	if (!pending) {
-		pending = fetchSummary(context);
-		byPoll.set(signal, pending);
-	}
-	return pending;
 }
 
 /** The late lines the summary carries, or none while it has not arrived. */
@@ -53,33 +44,77 @@ export function summaryAlertCount(alerts: { alerts: readonly unknown[] } | null 
 /**
  * The Overview's Live now card reads the light summary. When the summary is missing (an older
  * worker, a failed read), it reads the full capture and works out the same figures from it.
+ * With a vehicle type (the rail's Mode), every figure counts only that type; `routeTypesById`
+ * places vehicles of a capture published before vehicles carried their own type.
  */
-export const liveSummaryReader: LiveReader = {
-	...liveReader,
-	async network(context) {
-		try {
-			return (await summaryOf(context)).network;
-		} catch {
+export function liveSummaryReaderFor(
+	routeType?: number,
+	routeTypesById?: ReadonlyMap<string, number | null | undefined>,
+): LiveReader {
+	// One summary per poll: the store asks each family with the same abort signal.
+	const byPoll = new WeakMap<AbortSignal, Promise<LiveSummary>>();
+	function summaryOf(context: LiveReadContext) {
+		const signal = context.signal;
+		if (!signal) return fetchSummary(context, routeType);
+		let pending = byPoll.get(signal);
+		if (!pending) {
+			pending = fetchSummary(context, routeType);
+			byPoll.set(signal, pending);
+		}
+		return pending;
+	}
+	async function fullNetwork(context: LiveReadContext) {
+		if (routeType === undefined) {
 			const [network, vehicles] = await Promise.all([
 				liveReader.network(context),
 				liveReader.vehicles(context),
 			]);
 			return { ...network, late_lines: lateLines(vehicles.vehicles) };
 		}
-	},
-	async alerts(context) {
-		let summary: LiveSummary | undefined;
-		try {
-			summary = await summaryOf(context);
-		} catch {
-			const alerts = await liveReader.alerts(context);
-			return {
-				...alerts,
-				alert_count: liveNoticeCount(alerts.alerts.map(captureAlertOf), Date.now()),
-			};
-		}
-		// The capture holds no alerts feed: the same outcome as reading it in full.
-		if (!summary.alerts) throw new Error('Alerts unavailable');
-		return summary.alerts;
-	},
-};
+		const city = providerOf({ manifest: context.manifest });
+		const snapshot = await fetchCaptureSnapshot(
+			city,
+			context.signal,
+			undefined,
+			context.requestCache,
+		);
+		const now = getV1Runtime().clock.serverNow;
+		const vehicles = captureVehicles(snapshot, now);
+		const network = captureNetwork(snapshot, now, vehicles, { routeType, routeTypesById });
+		return {
+			...network,
+			late_lines: lateLines(
+				vehicles.vehicles.filter(
+					(vehicle) => vehicleRouteType(vehicle, routeTypesById) === routeType,
+				),
+			),
+		};
+	}
+	return {
+		...liveReader,
+		async network(context) {
+			try {
+				return (await summaryOf(context)).network;
+			} catch {
+				return fullNetwork(context);
+			}
+		},
+		async alerts(context) {
+			let summary: LiveSummary | undefined;
+			try {
+				summary = await summaryOf(context);
+			} catch {
+				const alerts = await liveReader.alerts(context);
+				return {
+					...alerts,
+					alert_count: liveNoticeCount(alerts.alerts.map(captureAlertOf), Date.now()),
+				};
+			}
+			// The capture holds no alerts feed: the same outcome as reading it in full.
+			if (!summary.alerts) throw new Error('Alerts unavailable');
+			return summary.alerts;
+		},
+	};
+}
+
+export const liveSummaryReader: LiveReader = liveSummaryReaderFor();

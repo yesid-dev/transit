@@ -22,6 +22,20 @@ export const SilentTripsSchema = z
 			}),
 			silent_since: factTime,
 			silent_for_seconds: z.int().nonnegative(),
+			// The trip's vehicle type (GTFS route_type); older publications omit it.
+			route_type: z.int().nonnegative().nullable().optional(),
+		}),
+	)
+	.nullish();
+
+/** Scheduled, silent and cancelled trips under way now, per vehicle type (GTFS route_type). */
+export const ByRouteTypeSchema = z
+	.record(
+		z.string().regex(/^\d{1,4}$/),
+		z.object({
+			scheduled_now: z.int().nonnegative(),
+			non_responding: z.int().nonnegative(),
+			cancelled_now: z.int().nonnegative(),
 		}),
 	)
 	.nullish();
@@ -45,6 +59,7 @@ export const NetworkFileSchema = PublishedNetworkFileSchema.extend({
 		.nullable()
 		.optional(),
 	silent_trips: SilentTripsSchema,
+	by_route_type: ByRouteTypeSchema,
 	schedule: LiveScheduleEvidenceSchema,
 });
 export const LiveNetworkFileSchema = NetworkFileSchema.extend({

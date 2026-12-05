@@ -8,6 +8,8 @@ import { LiveStatusCodeSchema } from './types';
 
 export const VehicleSchema = PublishedVehicleSchema.extend({
 	direction_id: z.int().nonnegative().nullable().optional(),
+	// GTFS route_type of the vehicle's line; older publications omit it.
+	route_type: z.int().nonnegative().nullable().optional(),
 });
 export const VehiclesFileSchema = PublishedVehiclesFileSchema.extend({
 	vehicles: z.array(VehicleSchema),

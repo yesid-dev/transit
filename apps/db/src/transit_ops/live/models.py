@@ -112,6 +112,7 @@ class LiveVehiclePosition:
     occupancy_percentage: int | None = None
     observed_at: str | None = None
     delay: int | None = None
+    route_type: int | None = None
 
     def to_wire(self) -> dict[str, object]:
         return {
@@ -133,6 +134,7 @@ class LiveVehiclePosition:
             "occupancy_percentage": self.occupancy_percentage,
             "observed_at": self.observed_at,
             "delay": self.delay,
+            "route_type": self.route_type,
         }
 
 
@@ -157,6 +159,7 @@ class SilentTripSummary:
     cancelled_now: int | None = None
     non_responding_by_route: tuple[dict[str, object], ...] | None = None
     silent_trips: tuple[dict[str, object], ...] | None = None
+    by_route_type: Mapping[str, Mapping[str, int]] | None = None
 
     def to_wire(self) -> dict[str, object]:
         return {
@@ -170,6 +173,11 @@ class SilentTripSummary:
             ),
             "silent_trips": (
                 list(self.silent_trips) if self.silent_trips is not None else None
+            ),
+            "by_route_type": (
+                {key: dict(counts) for key, counts in self.by_route_type.items()}
+                if self.by_route_type is not None
+                else None
             ),
         }
 

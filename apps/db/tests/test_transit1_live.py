@@ -1,10 +1,11 @@
 import json
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
+from zoneinfo import ZoneInfo
 
 import pytest
 from google.transit.gtfs_realtime_pb2 import FeedMessage, VehiclePosition
@@ -24,6 +25,7 @@ from transit_ops.live.playback import (
     _publish,
     _publish_trip_scopes,
 )
+from transit_ops.live.silent_trips import TripSpan, count_silent_trips
 
 NOW = datetime(2026, 11, 23, 0, 0, 5, tzinfo=UTC)
 
@@ -107,8 +109,11 @@ def test_live_projection_retains_measurements_and_uses_the_previous_utc_day(tmp_
     )
 
 
-def test_live_vehicles_filters_route_types_declared_lines_without_live_data(tmp_path):
-    # Declare gap purely via route_types (empty route_ids), matching STM metro / O-Train config.
+DEMO_NOW = datetime(2026, 11, 24, 17, 15, tzinfo=UTC)
+
+
+def demo_city(tmp_path, gaps, trips, vehicles):
+    """A two-mode city (route 1 metro, routes 24 and 25 bus) with one capture of positions."""
     manifest = ProviderManifest.model_validate(
         {
             "provider": {
@@ -118,11 +123,7 @@ def test_live_vehicles_filters_route_types_declared_lines_without_live_data(tmp_
                 "is_active": True,
             },
             "public": {"enabled": True},
-            "realtime": {
-                "lines_without_live_data": [
-                    {"gap_id": "metro", "route_types": [1], "route_ids": []}
-                ]
-            },
+            "realtime": {"lines_without_live_data": gaps},
             "feeds": {
                 "static_schedule": {
                     "endpoint_key": "static_schedule",
@@ -143,16 +144,21 @@ def test_live_vehicles_filters_route_types_declared_lines_without_live_data(tmp_
             },
         }
     )
-    now = datetime(2026, 11, 24, 17, 15, tzinfo=UTC)
     archive_bytes = BytesIO()
     with ZipFile(archive_bytes, "w") as archive:
-        archive.writestr("routes.txt", "route_id,route_type\n1,1\n24,3\n")
-        archive.writestr("trips.txt", "trip_id,route_id,service_id\nm1,1,wk\nb1,24,wk\n")
+        archive.writestr("routes.txt", "route_id,route_type\n1,1\n24,3\n25,700\n")
+        archive.writestr(
+            "trips.txt",
+            "trip_id,route_id,service_id\n"
+            + "".join(f"{trip},{route},wk\n" for trip, route in trips),
+        )
         archive.writestr(
             "stop_times.txt",
             "trip_id,stop_sequence,stop_id,arrival_time,departure_time\n"
-            "m1,1,s1,12:00:00,12:00:00\nm1,2,s2,13:00:00,13:00:00\n"
-            "b1,1,s1,12:00:00,12:00:00\nb1,2,s2,13:00:00,13:00:00\n",
+            + "".join(
+                f"{trip},1,s1,12:00:00,12:00:00\n{trip},2,s2,13:00:00,13:00:00\n"
+                for trip, _ in trips
+            ),
         )
         archive.writestr(
             "calendar.txt",
@@ -177,27 +183,101 @@ def test_live_vehicles_filters_route_types_declared_lines_without_live_data(tmp_
     )
     feed = FeedMessage()
     feed.header.gtfs_realtime_version = "2.0"
-    feed.header.timestamp = int(now.timestamp())
-    for eid, vid, route_id, trip_id in (
-        ("e-metro", "v1", "1", "m1"),
-        ("e-surface", "v2", "24", "b1"),
-    ):
+    feed.header.timestamp = int(DEMO_NOW.timestamp())
+    for eid, vid, route_id, trip_id in vehicles:
         v = feed.entity.add(id=eid).vehicle
         v.vehicle.id = vid
         v.trip.route_id = route_id
         v.trip.trip_id = trip_id
         v.position.latitude = 45.5
         v.position.longitude = -73.6
-    capture(tmp_path / "raw", "vehicle_positions", feed, now - timedelta(seconds=5), city="demo")
-
+    capture(
+        tmp_path / "raw", "vehicle_positions", feed, DEMO_NOW - timedelta(seconds=5), city="demo"
+    )
     dest = LocalBronzeStorage("local", tmp_path / "dest")
     publisher = LivePublisher(
-        manifest, LocalBronzeStorage("local", tmp_path / "raw"), clock=lambda: now
+        manifest, LocalBronzeStorage("local", tmp_path / "raw"), clock=lambda: DEMO_NOW
     )
     publisher.run(dest, "", once=True)
+    return json.loads(dest.read_bytes("live/v2/demo.json"))
 
-    published = json.loads(dest.read_bytes("live/v2/demo.json"))
+
+def test_live_vehicles_filters_route_types_declared_lines_without_live_data(tmp_path):
+    # Declare gap purely via route_types (empty route_ids), matching STM metro / O-Train config.
+    published = demo_city(
+        tmp_path,
+        [{"gap_id": "metro", "route_types": [1], "route_ids": []}],
+        [("m1", "1"), ("b1", "24")],
+        [("e-metro", "v1", "1", "m1"), ("e-surface", "v2", "24", "b1")],
+    )
     assert [v["route_id"] for v in published["vehicle_positions"]] == ["24"]
+    assert [v["route_type"] for v in published["vehicle_positions"]] == [3]
+
+
+def test_live_snapshot_carries_vehicle_types_and_per_type_silent_totals(tmp_path):
+    # Metro m1 and bus b1 report; metro m2 and buses b2 (route 24) and x1 (extended type 700,
+    # read as bus) say nothing past the start grace.
+    published = demo_city(
+        tmp_path,
+        [],
+        [("m1", "1"), ("m2", "1"), ("b1", "24"), ("b2", "24"), ("x1", "25")],
+        [("e-metro", "v1", "1", "m1"), ("e-bus", "v2", "24", "b1")],
+    )
+    assert {v["route_id"]: v["route_type"] for v in published["vehicle_positions"]} == {
+        "1": 1,
+        "24": 3,
+    }
+    assert {trip["trip_id"]: trip["route_type"] for trip in published["silent_trips"]} == {
+        "m2": 1,
+        "b2": 3,
+        "x1": 3,
+    }
+    assert published["by_route_type"] == {
+        "1": {"scheduled_now": 2, "non_responding": 1, "cancelled_now": 0},
+        "3": {"scheduled_now": 3, "non_responding": 2, "cancelled_now": 0},
+    }
+    # The per-type totals add up to the city's.
+    for field in ("scheduled_now", "non_responding", "cancelled_now"):
+        assert sum(item[field] for item in published["by_route_type"].values()) == published[field]
+
+
+def test_silent_counts_split_mixed_modes_and_cancellations_by_vehicle_type():
+    zone = ZoneInfo("America/Toronto")
+    day = date(2026, 11, 24)
+    trips = (
+        TripSpan("tram-a", "T", 12 * 3600, 13 * 3600),
+        TripSpan("tram-b", "T", 12 * 3600, 13 * 3600),
+        TripSpan("bus-a", "B", 12 * 3600, 13 * 3600),
+        TripSpan("ferry-a", "F", 14 * 3600, 15 * 3600),  # Not under way.
+        TripSpan("unknown-a", "U", 12 * 3600, 13 * 3600),  # Route without a type.
+    )
+    counts = count_silent_trips(
+        DEMO_NOW,
+        zone,
+        {day: trips},
+        reports=[("tram-a", day)],
+        cancellations=[("bus-a", day)],
+        route_types={"T": 0, "B": 3, "F": 4},
+    )
+    assert (counts.scheduled_now, counts.non_responding, counts.cancelled_now) == (3, 2, 1)
+    assert counts.by_route_type == {
+        "0": {"scheduled_now": 2, "non_responding": 1, "cancelled_now": 0},
+        "3": {"scheduled_now": 0, "non_responding": 0, "cancelled_now": 1},
+    }
+    assert counts.silent_trips is not None
+    assert {trip["trip_id"]: trip["route_type"] for trip in counts.silent_trips} == {
+        "tram-b": 0,
+        "unknown-a": None,
+    }
+    wire = counts.to_wire()
+    assert wire["by_route_type"] == counts.by_route_type
+
+    untyped = count_silent_trips(
+        DEMO_NOW, zone, {day: trips}, reports=[("tram-a", day)], cancellations=[]
+    )
+    assert untyped.by_route_type is None
+    assert untyped.silent_trips is not None
+    assert all("route_type" not in trip for trip in untyped.silent_trips)
 
 
 def test_observed_empty_feed_and_corrupt_successor_keep_distinct_states(tmp_path):
@@ -727,3 +807,38 @@ def test_linux_service_units_expose_world_readable_capture_state():
     assert "RuntimeDirectoryMode=0755" in capture_unit
     assert "--heartbeat /run/transit-capture-%i/heartbeat.json" in capture_unit
     assert "--capture-state /run/transit-capture-%i/heartbeat.json" in live_unit
+
+
+def test_vehicles_resolve_route_id_and_route_type_from_schedule_when_raw_route_is_unpublished():
+    from transit_ops.live.playback import _vehicles
+
+    manifest = declaration_for("calgary")
+    message = FeedMessage()
+    message.header.gtfs_realtime_version = "2.0"
+    message.header.timestamp = int(NOW.timestamp())
+
+    bus = message.entity.add(id="bus-1").vehicle
+    bus.vehicle.id = "v-bus"
+    bus.trip.trip_id = "trip-bus"
+    bus.position.latitude = 51.045
+    bus.position.longitude = -114.07
+
+    # Even if a stray CTrain (route_type 0) appeared with trip_id only, gap exclusion filters it.
+    lrt = message.entity.add(id="lrt-1").vehicle
+    lrt.vehicle.id = "v-lrt"
+    lrt.trip.trip_id = "trip-lrt"
+    lrt.position.latitude = 51.046
+    lrt.position.longitude = -114.071
+
+    rows = _vehicles(
+        message,
+        NOW,
+        NOW,
+        manifest,
+        route_types={"301": 3, "201": 0},
+        trip_routes={"trip-bus": "301", "trip-lrt": "201"},
+    )
+    assert len(rows) == 1
+    assert rows[0].trip_id == "trip-bus"
+    assert rows[0].route_id == "301"
+    assert rows[0].route_type == 3

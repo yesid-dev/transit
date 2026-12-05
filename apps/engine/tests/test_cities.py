@@ -52,7 +52,11 @@ def test_public_cities_shape_declaration_v2(tmp_path: Path) -> None:
     assert cities["stm"]["labels"]["fr"]["city"] == "Montréal"
     assert cities["stm"]["inputs"]["i3_alerts"] is True
     assert cities["stm"]["inputs"]["occupancy"] is True
-    assert cities["stm"]["lines_without_live_data"] == [{"route_types": [1], "route_ids": []}]
+    [metro] = cities["stm"]["lines_without_live_data"]
+    assert (metro["route_types"], metro["route_ids"]) == ([1], [])
+    assert metro["labels"]["en"]["short"] == "Métro: real-time not available"
+    assert metro["labels"]["fr"]["long"].startswith("La STM ne publie pas")
+    assert cities["sto"]["lines_without_live_data"] == []
     assert cities["octranspo"]["inputs"]["service_alerts"] is False
     # Declared, so every screen says OC Transpo does not publish room on board.
     assert cities["octranspo"]["inputs"]["occupancy"] is False

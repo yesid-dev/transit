@@ -68,11 +68,9 @@ export function frameControlsState(
 	const showDayCut = !errorPage && mode === 'record' && (multiDayCutPath || vehicle || map);
 	const showHourCut = !errorPage && mode === 'record' && (multiDayCutPath || map);
 	const modeCutPath = multiDayCutPath && !line && !stop;
+	// Live and Record both slice by vehicle type on the Overview, Network, Vehicles and Map.
 	const showModeCut =
-		!errorPage &&
-		routeTypes.length >= 2 &&
-		mode === 'record' &&
-		(modeCutPath || path === '/vehicles' || map);
+		!errorPage && routeTypes.length >= 2 && (modeCutPath || path === '/vehicles' || map);
 	const mapCuts = map ? readMapRecordCuts(url.searchParams) : undefined;
 	const day_type =
 		parsed.day_type ?? (map ? parseFrameDayType(mapCuts?.dayType ?? null) : undefined);

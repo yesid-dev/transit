@@ -341,7 +341,7 @@ it('hides the Mode slicer on single-mode cities and renders bilingual options on
 	expect(cleared.searchParams.has('route_type')).toBe(false);
 });
 
-it('shows the Mode slicer on /map in Record mode (hiding it in Live to keep legend room) and replaces legacy vehicleType', async () => {
+it('shows the Mode slicer on /map in Live and Record and replaces legacy vehicleType', async () => {
 	const clock = frameClock(null, new Date('2026-11-25T12:00:00Z'));
 	const liveMapUrl = new URL('https://transit.example/map?frameMode=live&vehicleType=3');
 	const recordMapUrl = new URL(
@@ -360,7 +360,20 @@ it('shows the Mode slicer on /map in Record mode (hiding it in Live to keep lege
 			extension,
 		},
 	});
+	// Live: the rail's Mode is the map's only vehicle type control, one row in the View card so
+	// the open legend keeps its room.
 	expect(screen.queryByRole('group', { name: 'Mode' })).toBeNull();
+	const liveMode = screen.getByRole('combobox', { name: 'Mode' });
+	expect(liveMode).toHaveValue('3');
+	expect(
+		within(screen.getByRole('group', { name: 'View' })).getByRole('combobox', { name: 'Mode' }),
+	).toBe(liveMode);
+	await fireEvent.change(liveMode, { target: { value: '1' } });
+	await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalledOnce());
+	const liveNext = new URL(String(navigation.goto.mock.calls[0]![0]), liveMapUrl);
+	expect(liveNext.searchParams.get('route_type')).toBe('1');
+	expect(liveNext.searchParams.has('vehicleType')).toBe(false);
+	navigation.goto.mockClear();
 
 	await rerender({
 		url: recordMapUrl,

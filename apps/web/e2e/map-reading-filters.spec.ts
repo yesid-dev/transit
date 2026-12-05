@@ -122,22 +122,31 @@ for (const provider of providers) {
 				await expect(
 					page.getByRole('group', { name: fr ? 'Moment de la journée' : 'Time of day' }),
 				).toHaveCount(0);
+				// The older vehicleType link selects the rail's Mode; the panel no longer repeats it.
+				// On the desktop rail Mode is a row of the View card, in the phone sheet its own card.
+				const otherMode =
+					provider.id === 'stm' ? (fr ? 'Métro' : 'Metro') : fr ? 'Train léger' : 'Light rail';
+				if (width >= 1024) {
+					const mode = page.getByRole('combobox', { name: 'Mode', exact: true });
+					await expect(mode).toHaveValue('3');
+					await expect(mode.locator('option', { hasText: otherMode })).toHaveCount(1);
+				} else {
+					const mode = page.getByRole('group', { name: 'Mode', exact: true });
+					await expect(mode.getByRole('radio', { name: fr ? 'Autobus' : 'Bus' })).toBeChecked();
+					await expect(mode.getByRole('radio', { name: otherMode, exact: true })).toHaveCount(1);
+				}
 				await page.locator('[data-map-filter-trigger]').click();
 				const panel = page.locator('.map-filters:visible');
-				const type = panel.getByRole('combobox', {
-					name: fr ? 'Type de véhicule' : 'Vehicle type',
-					exact: true,
-				});
+				await expect(
+					panel.getByRole('combobox', {
+						name: fr ? 'Type de véhicule' : 'Vehicle type',
+						exact: true,
+					}),
+				).toHaveCount(0);
 				const direction = panel.getByRole('combobox', {
 					name: fr ? 'Sens' : 'Direction',
 					exact: true,
 				});
-				await expect(type).toHaveValue('3');
-				await expect(
-					type.locator('option', {
-						hasText: provider.id === 'stm' ? 'Métro' : fr ? 'Train léger' : 'Light rail',
-					}),
-				).toHaveCount(1);
 				await expect(direction).toBeDisabled();
 				await expect(direction).toContainText(fr ? 'Choisir un sens' : 'Choose a direction');
 				const hintText = fr ? 'Choisissez d’abord une ligne.' : 'Pick one line first.';

@@ -28,6 +28,8 @@
 		nearMeController: MapNearMeController;
 		reportState: MapReportState;
 		routesIndex: readonly RouteIndexEntry[];
+		/** The agency publishes no real-time data for the chosen vehicle type. */
+		modeNotice?: { short: string; long: string };
 		recordContent: Snippet<[Snippet | undefined]> | undefined;
 		stamp: Snippet;
 		detailPanel: Snippet;
@@ -50,6 +52,7 @@
 		nearMeController,
 		reportState,
 		routesIndex,
+		modeNotice,
 		recordContent,
 		stamp,
 		detailPanel,
@@ -115,6 +118,7 @@
 			detail={detailOpen ? detailPanel : undefined}
 			bind:limit
 			liveViewHref={reportState.liveViewHref}
+			{modeNotice}
 		/>
 	{/if}
 </div>

@@ -27,7 +27,8 @@
 	import { overviewCopy } from './overviewRecord.copy';
 	import { OVERVIEW_LATE_LINE_LIMIT, tally } from './overviewRecord';
 	import { selectLivePulse } from './homePulse';
-	import { liveSummaryReader, summaryAlertCount, summaryLateLines } from './liveSummaryReader';
+	import { liveSummaryReaderFor, summaryAlertCount, summaryLateLines } from './liveSummaryReader';
+	import LiveModeNotice from '#lib/components/shared/LiveModeNotice.svelte';
 
 	let {
 		locale,
@@ -38,6 +39,9 @@
 		operatorOf,
 		link,
 		onCaptureAge,
+		routeType,
+		routeTypesById,
+		modeNotice,
 	}: {
 		locale: Locale;
 		manifest: Manifest | null;
@@ -48,6 +52,11 @@
 		operatorOf?: string | null;
 		link: (path: string, live?: boolean) => string;
 		onCaptureAge?: (age: number | null) => void;
+		/** The rail's Mode; the parent re-keys the card when it changes. */
+		routeType?: number;
+		routeTypesById?: ReadonlyMap<string, number | null | undefined>;
+		/** The agency publishes no real-time data for the chosen vehicle type. */
+		modeNotice?: { short: string; long: string };
 	} = $props();
 
 	const t = $derived(overviewCopy[locale]);
@@ -56,9 +65,9 @@
 	// The light live summary: the card's figures without the vehicle positions and alert texts.
 	const live = untrack(() =>
 		manifest
-			? createLiveStore(manifest, liveSummaryReader, {
+			? createLiveStore(manifest, liveSummaryReaderFor(routeType, routeTypesById), {
 					families: [
-						...(networkAvailable ? (['network'] as const) : []),
+						...(networkAvailable && !modeNotice ? (['network'] as const) : []),
 						...(alertsAvailable ? (['alerts'] as const) : []),
 					],
 				})
@@ -140,9 +149,31 @@
 	{:else}<StateMark state={entry.state} {locale} />{/if}
 {/snippet}
 
+<!-- Service alerts stay readable when the chosen vehicle type has no real-time positions. -->
+{#snippet alertsFact()}
+	<FactRow
+		label={t.alerts}
+		busy={alerts.kind === 'pending'}
+		detail={!alertsAvailable
+			? alertsNotPublished(
+					{ name: operator, frenchOf: operatorOf },
+					locale,
+					Boolean(officialAlertsUrl),
+				)
+			: stale(alertHealth)
+				? liveStampAge(alertHealth?.ageSeconds ?? null, locale, 'behind')
+				: undefined}
+	>
+		{@render readingValue(alerts)}
+	</FactRow>
+{/snippet}
+
 <RecordCard interactive title={t.live} class="overview-live" {stamp} stampRule>
 	<div class="live-readings" class:no-agency-alerts={!alertsAvailable}>
-		{#if reporting.kind === 'pending'}
+		{#if modeNotice}
+			<LiveModeNotice notice={modeNotice} />
+			<FactList class="mt-3">{@render alertsFact()}</FactList>
+		{:else if reporting.kind === 'pending'}
 			<RecordPending {locale} live>
 				{#snippet skeleton()}
 					<div class="grid min-w-0 gap-3" aria-hidden="true">
@@ -194,21 +225,7 @@
 						{@render readingValue(silent)}
 					{/if}
 				</FactRow>
-				<FactRow
-					label={t.alerts}
-					busy={alerts.kind === 'pending'}
-					detail={!alertsAvailable
-						? alertsNotPublished(
-								{ name: operator, frenchOf: operatorOf },
-								locale,
-								Boolean(officialAlertsUrl),
-							)
-						: stale(alertHealth)
-							? liveStampAge(alertHealth?.ageSeconds ?? null, locale, 'behind')
-							: undefined}
-				>
-					{@render readingValue(alerts)}
-				</FactRow>
+				{@render alertsFact()}
 			</FactList>
 			{#if lines.length}
 				<h3 class="mt-4 font-semibold">{t.lateLines}</h3>

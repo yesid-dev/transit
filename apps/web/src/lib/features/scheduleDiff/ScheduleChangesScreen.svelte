@@ -7,7 +7,8 @@
 	import { Combobox, type ComboboxOption } from '@yesid/ui/combobox';
 	import { StateNotice } from '@yesid/ui/feedback';
 	import { Field, Input } from '@yesid/ui/input';
-	import { ControlsRail, DashboardGrid, Surface, type SurfaceRailContext } from '@yesid/ui/layout';
+	import { DashboardGrid, Surface, type SurfaceRailContext } from '@yesid/ui/layout';
+	import RailCard from '#lib/components/shell/RailCard.svelte';
 	import { FactList, FactRow } from '@yesid/ui/reporting';
 	import type { DataTableColumn } from '@yesid/ui/table';
 	import { railCardStyle } from '#lib/components/shell/railCard.ts';
@@ -440,9 +441,14 @@
 {/snippet}
 
 {#snippet controls(context: SurfaceRailContext)}
-	<ControlsRail label={t('Compare', 'Comparer')} style={railCardStyle}>
+	<RailCard
+		label={t('Compare', 'Comparer')}
+		summary={beforeInput && afterInput ? `${beforeInput} → ${afterInput}` : undefined}
+		persistKey="transit:rail-compare"
+		style={railCardStyle}
+	>
 		{@render controlForm(context)}
-	</ControlsRail>
+	</RailCard>
 {/snippet}
 
 {#snippet citation()}

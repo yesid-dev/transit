@@ -5,6 +5,9 @@
 	import { Surface } from '@yesid/ui/layout';
 	import { footerTopContext, type RegisterFooterTop } from '#lib/components/shell/shellContext.ts';
 	import { providerHasAlerts } from '#lib/providers/providers.ts';
+	import { routeTypeMap } from '#lib/live/captureProjection.ts';
+	import { parseFrameRouteType, resolveCityRouteType } from '#lib/site/frameState.ts';
+	import { liveModeUnavailableNotice } from '#lib/site/providerCapabilities.ts';
 	import Overview from '#lib/features/home/Overview.svelte';
 	import { overviewCopy } from '#lib/features/home/overviewRecord.copy.ts';
 	import ScreenTitle from '#lib/features/record/ScreenTitle.svelte';
@@ -42,6 +45,14 @@
 		}),
 	);
 	const record = $derived(readings());
+	const routeType = $derived(
+		resolveCityRouteType(
+			parseFrameRouteType(page.url.searchParams.get('route_type')),
+			data.routeTypes,
+		),
+	);
+	const routeTypesById = $derived(routeTypeMap(data.schedule?.routes));
+	const modeNotice = $derived(liveModeUnavailableNotice(data.provider, routeType, locale));
 </script>
 
 {#snippet footerGround()}
@@ -65,6 +76,9 @@
 			operatorOf={data.provider?.download_licence?.source?.fr}
 			cities={data.providers.map(({ labels }) => labels[locale].city)}
 			{record}
+			{routeType}
+			{routeTypesById}
+			{modeNotice}
 		/>
 	{:else}
 		<ScreenTitle title={overviewCopy[locale].title(city)} />
