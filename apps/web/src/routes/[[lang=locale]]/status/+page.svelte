@@ -29,6 +29,8 @@
 			operatorOf={data.provider?.download_licence?.source?.fr}
 			provider={data.provider ?? null}
 			record={readings() ?? null}
+			feedValidation={data.feedValidation}
+			timeZone={data.provider?.timezone}
 		/>
 	{:else}
 		<DataHealthLive
@@ -40,6 +42,8 @@
 			city={data.provider ? data.providerId : null}
 			provider={data.provider ?? null}
 			capture={data.capture}
+			feedValidation={data.feedValidation}
+			timeZone={data.provider?.timezone}
 		/>
 	{/if}
 </Surface>

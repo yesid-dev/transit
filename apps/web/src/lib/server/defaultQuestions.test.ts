@@ -106,11 +106,16 @@ it.each(
 			} as Parameters<typeof mapRecord>[0]),
 		),
 	]);
-	const visitor = fetcher.mock.calls.map(([request]) => {
+	const asked = fetcher.mock.calls.map(([request]) => {
 		const url = new URL(request.url);
 		url.searchParams.sort();
 		return url.href;
 	});
+	// Data health also reads the city's feed audit: a small published file the engine never lets
+	// the proxy keep, so there is no answer to warm. It streams after the page, in both views.
+	const audit = `https://data.yesid.dev/v2/${provider.id}/feed-validation`;
+	expect(asked.filter((url) => url === audit)).toHaveLength(2);
+	const visitor = asked.filter((url) => url !== audit);
 	const dailyPeriod = preset === 'default' ? undefined : period;
 	const warm = [...defaultCityQuestions(provider, period, dailyPeriod), sharedDefaultQuestion];
 	expect(captureFetch).toHaveBeenCalledExactlyOnceWith(
