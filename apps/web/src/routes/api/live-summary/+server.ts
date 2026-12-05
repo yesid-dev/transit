@@ -11,11 +11,12 @@ export const prerender = false;
 
 const noStore = { 'cache-control': 'no-store' };
 
-/** A publication older than per-vehicle types: some vehicle or silent trip lacks `route_type`. */
+/** A publication older than per-vehicle types: some typed-eligible vehicle or silent trip lacks `route_type`. */
 function lacksRouteTypes(snapshot: CaptureSnapshot): boolean {
 	return (
-		(snapshot.vehicle_positions ?? []).some((vehicle) => vehicle.route_type == null) ||
-		(snapshot.silent_trips ?? []).some((trip) => trip.route_type == null)
+		(snapshot.vehicle_positions ?? []).some(
+			(vehicle) => vehicle.route_id != null && vehicle.route_type == null,
+		) || (snapshot.silent_trips ?? []).some((trip) => trip.route_type == null)
 	);
 }
 

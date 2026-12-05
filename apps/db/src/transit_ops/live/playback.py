@@ -1253,8 +1253,13 @@ def _scheduled_snapshot(
         days = {}
     if vehicles is not None and manifest is not None and today in days:
         excluded = manifest.realtime.excluded_route_ids(days[today].route_types)
-        if excluded:
-            vehicles = tuple(v for v in vehicles if v.route_id not in excluded)
+        excluded_trips = days[today].excluded_trips
+        if excluded or excluded_trips:
+            vehicles = tuple(
+                v
+                for v in vehicles
+                if v.route_id not in excluded and v.trip_id not in excluded_trips
+            )
     # An endpoint whose declared modes have no trip under way now is quiet by design;
     # its status never holds back the endpoints of modes that are running. Require all
     # active service days to be loaded before declaring any endpoint idle.

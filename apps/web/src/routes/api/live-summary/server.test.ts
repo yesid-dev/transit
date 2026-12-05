@@ -16,7 +16,7 @@ const feed = {
 	source_lag_seconds: 0,
 	read_failed: false,
 };
-const vehicle = (id: string, route: string, routeType?: number) => ({
+const vehicle = (id: string, route: string | null, routeType?: number | null) => ({
 	id,
 	vehicle_id: id,
 	trip_id: null,
@@ -100,6 +100,18 @@ it('says an older publication is unavailable by type when the schedule is missin
 
 it('reads no schedule when the publication types its vehicles', async () => {
 	await get('city=stm&route_type=3');
+	expect(engine.getScheduleEdition).not.toHaveBeenCalled();
+});
+
+it('ignores unassigned deadheading vehicles with null route_id and route_type', async () => {
+	const withDeadhead = {
+		...capture,
+		vehicle_positions: [...capture.vehicle_positions, vehicle('deadhead', null, null)],
+	};
+	engine.getCaptureResponse.mockImplementation(async () => Response.json(withDeadhead));
+	const bus = await get('city=stm&route_type=3');
+	expect(bus.status).toBe(200);
+	expect((await bus.json()).network.vehicles_in_service).toBe(2);
 	expect(engine.getScheduleEdition).not.toHaveBeenCalled();
 });
 
