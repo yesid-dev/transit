@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "barrie",
+  "rendered_utc": "2026-12-05T16:49:00.395Z",
+  "source": {
+    "pmtiles_url": "/data/v1/barrie/static/basemap/barrie.pmtiles",
+    "sha256": "dc35a22b3794a47717db8ae811ce5929e31e1e1f74c715c121ba122265909a2e",
+    "bytes": 58026397,
+    "bounds": [
+      -80.4,
+      43.85,
+      -79,
+      44.9
+    ],
+    "osm_updated_utc": "2026-12-03T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/barrie.yaml#posters",
+      "sha256": "c2d740f0cccef8abc56834aebc0ee9c10d2952cf901af1f52ba6e1cf629610eb"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-barrie-dark-mobile-dc35a22b3794.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 15787,
+      "sha256": "94e094055cd5f172a7366f7b45375e544946cfc62e4a4218169fb3f5d2fae537"
+    },
+    {
+      "filename": "basemap-barrie-dark-desktop-dc35a22b3794.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 41259,
+      "sha256": "5512178251f873ebb932191f108d44fbf34e9f39f92924bff2f46743abfaea0c"
+    },
+    {
+      "filename": "basemap-barrie-light-mobile-dc35a22b3794.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 18970,
+      "sha256": "26819aa2dfef720fa617d87cd7c7bf1fe35e9fa568092bd8d97c254c7ee9b015"
+    },
+    {
+      "filename": "basemap-barrie-light-desktop-dc35a22b3794.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 46067,
+      "sha256": "a35afb2befc85e3c2e07ad254840891268fa6b88511481aed4000a4c054e74dd"
+    }
+  ]
+}

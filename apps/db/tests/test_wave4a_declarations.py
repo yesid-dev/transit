@@ -1,4 +1,4 @@
-"""Wave 4A cities: declared, captured privately, and never public until promoted."""
+"""Wave 4A cities: 9 accepted-licence cities public; rouynnoranda kept capturing pending licence."""
 
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -24,6 +24,7 @@ BC_TRANSIT_WAVE4A = (
 )
 WAVE4A = tuple(sorted((*BC_TRANSIT_WAVE4A, "barrie", "rouynnoranda", "thunderbay")))
 PENDING_LICENCE = frozenset({"rouynnoranda"})
+WAVE4A_PUBLIC = frozenset(WAVE4A) - PENDING_LICENCE
 
 
 @pytest.fixture(scope="module")
@@ -32,9 +33,9 @@ def registry() -> ProviderRegistry:
 
 
 @pytest.mark.parametrize("city", WAVE4A)
-def test_wave4a_city_is_capturing_with_expected_licence_and_nested_bounds(city: str) -> None:
+def test_wave4a_city_has_expected_stage_licence_and_nested_bounds(city: str) -> None:
     declaration = load_declaration(PROVIDERS / f"{city}.yaml")
-    assert declaration.stage == "capturing"
+    assert declaration.stage == ("capturing" if city in PENDING_LICENCE else "public")
     assert declaration.capture_enabled is True
     assert declaration.clean_days_from == date(2026, 12, 5)
     assert declaration.currency == "CAD"
@@ -61,17 +62,16 @@ def test_wave4a_city_is_capturing_with_expected_licence_and_nested_bounds(city: 
 
 
 @pytest.mark.parametrize("city", WAVE4A)
-def test_wave4a_city_is_active_private_and_keyless(
-    registry: ProviderRegistry, city: str
-) -> None:
+def test_wave4a_city_is_active_and_keyless(registry: ProviderRegistry, city: str) -> None:
     declaration = load_declaration(PROVIDERS / f"{city}.yaml")
     manifest = registry.get_provider(city)
+    is_pending = city in PENDING_LICENCE
 
     assert city in registry.list_active_provider_ids()
     assert manifest.capture_enabled is True
     assert manifest.provider.is_active is True
-    assert manifest.public.enabled is False
-    assert {"provider": city, "private": True} in plan_entries(registry)
+    assert manifest.public.enabled is (not is_pending)
+    assert {"provider": city, "private": is_pending} in plan_entries(registry)
 
     assert all(feed.auth is None for feed in declaration.feeds)
     assert all(feed.auth.auth_type is AuthType.NONE for feed in manifest.feeds.values())
@@ -84,18 +84,20 @@ def test_wave4a_city_is_active_private_and_keyless(
 
 
 @pytest.mark.parametrize("city", WAVE4A)
-def test_wave4a_basemap_plans_only_when_named(registry: ProviderRegistry, city: str) -> None:
+def test_wave4a_basemap_planning_matches_stage(registry: ProviderRegistry, city: str) -> None:
     (job,) = basemap_plan(registry, city, plan_only=True)
     assert job["provider"] == city
     assert job["key"].startswith(f"v1/{city}/static/basemap/")
-    assert city not in {job["provider"] for job in basemap_plan(registry)}
+    planned_public = {job["provider"] for job in basemap_plan(registry)}
+    assert (city in planned_public) is (city in WAVE4A_PUBLIC)
 
 
-def test_wave4a_cities_are_not_public(registry: ProviderRegistry) -> None:
+def test_wave4a_public_and_pending_membership(registry: ProviderRegistry) -> None:
     public = {
         city for city in registry.list_provider_ids() if registry.get_public_config(city).enabled
     }
-    assert set(WAVE4A).isdisjoint(public)
+    assert WAVE4A_PUBLIC.issubset(public)
+    assert PENDING_LICENCE.isdisjoint(public)
 
 
 def test_wave4a_phases_are_staggered_and_schedule_runs_in_local_overnight_window() -> None:

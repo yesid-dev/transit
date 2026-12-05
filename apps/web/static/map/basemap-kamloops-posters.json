@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "kamloops",
+  "rendered_utc": "2026-12-05T16:48:11.144Z",
+  "source": {
+    "pmtiles_url": "/data/v1/kamloops/static/basemap/kamloops.pmtiles",
+    "sha256": "97ea4bb91417b68173658925dc15625e2c96853ff0bbd943a188837e4ca8dbdd",
+    "bytes": 30777766,
+    "bounds": [
+      -121.1,
+      50.15,
+      -119.4,
+      51.35
+    ],
+    "osm_updated_utc": "2026-12-03T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/kamloops.yaml#posters",
+      "sha256": "89aa1d7c133a80c4443df19d78885719b1abb112ccdfdfa8d0baec4a3d412b37"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-kamloops-dark-mobile-97ea4bb91417.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 14630,
+      "sha256": "7f2ff83dda2e043731ad832a0a3fe99ec441381e6ae440b890f3b87bc0b047dd"
+    },
+    {
+      "filename": "basemap-kamloops-dark-desktop-97ea4bb91417.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 30161,
+      "sha256": "fa93239842ebd021ceee9740c5ae197befc854ab050f903db6d12ba4f60d8b3f"
+    },
+    {
+      "filename": "basemap-kamloops-light-mobile-97ea4bb91417.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 16063,
+      "sha256": "008d49d0949043ab122353235616ab9a3ef5da777761a8ce29b2356e437856ef"
+    },
+    {
+      "filename": "basemap-kamloops-light-desktop-97ea4bb91417.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 32346,
+      "sha256": "bba69d6e2e1f620d1392340fadfcc9d44fb0ae189b33aea21b201292ddaff8af"
+    }
+  ]
+}

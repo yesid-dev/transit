@@ -1,4 +1,4 @@
-"""Wave 4B exo regional bus sectors: declared, captured privately, never public until promoted."""
+"""Wave 4B exo regional bus sectors: promoted to public with accepted CC BY 4.0 licence."""
 
 from datetime import date
 from pathlib import Path
@@ -33,9 +33,9 @@ def registry() -> ProviderRegistry:
 
 
 @pytest.mark.parametrize("city", EXO_BUS_PROVIDERS)
-def test_exo_bus_sector_is_capturing_with_accepted_licence_and_nested_bounds(city: str) -> None:
+def test_exo_bus_sector_is_public_with_accepted_licence_and_nested_bounds(city: str) -> None:
     declaration = load_declaration(PROVIDERS / f"{city}.yaml")
-    assert declaration.stage == "capturing"
+    assert declaration.stage == "public"
     assert declaration.capture_enabled is True
     assert declaration.clean_days_from == date(2026, 12, 5)
     assert declaration.licence.review == "accepted"
@@ -47,7 +47,8 @@ def test_exo_bus_sector_is_capturing_with_accepted_licence_and_nested_bounds(cit
     assert set(declaration.labels) == set(declaration.attribution) == {"en", "fr"}
     assert declaration.map is not None and declaration.overrides is not None
     assert declaration.map.basemap_url == f"/data/v1/{city}/static/basemap/{city}.pmtiles"
-    assert declaration.map.posters_url == f"/map/basemap-{city}-posters.json"
+    slug = city.replace("_", "-")
+    assert declaration.map.posters_url == f"/map/basemap-{slug}-posters.json"
     fit = declaration.overrides.fit_bounds
     bounds = declaration.overrides.bounds
     max_b = declaration.overrides.max_bounds
@@ -59,27 +60,29 @@ def test_exo_bus_sector_is_capturing_with_accepted_licence_and_nested_bounds(cit
 
 
 @pytest.mark.parametrize("city", EXO_BUS_PROVIDERS)
-def test_exo_bus_sector_is_active_but_private(registry: ProviderRegistry, city: str) -> None:
+def test_exo_bus_sector_is_active_and_public(registry: ProviderRegistry, city: str) -> None:
     manifest = registry.get_provider(city)
     assert city in registry.list_active_provider_ids()
     assert manifest.capture_enabled
-    assert not manifest.public.enabled
-    assert {"provider": city, "private": True} in plan_entries(registry)
+    assert manifest.public.enabled
+    assert {"provider": city, "private": False} in plan_entries(registry)
 
 
 @pytest.mark.parametrize("city", EXO_BUS_PROVIDERS)
-def test_exo_bus_basemap_plans_only_when_named(registry: ProviderRegistry, city: str) -> None:
+def test_exo_bus_basemap_plans_by_default_and_when_named(
+    registry: ProviderRegistry, city: str
+) -> None:
     (job,) = basemap_plan(registry, city, plan_only=True)
     assert job["provider"] == city
     assert job["key"] == f"v1/{city}/static/basemap/{city}.pmtiles"
-    assert city not in {job["provider"] for job in basemap_plan(registry)}
+    assert city in {job["provider"] for job in basemap_plan(registry)}
 
 
-def test_exo_bus_sectors_do_not_enter_public_catalog(registry: ProviderRegistry) -> None:
+def test_exo_bus_sectors_are_in_public_catalog(registry: ProviderRegistry) -> None:
     public = {
         city for city in registry.list_provider_ids() if registry.get_public_config(city).enabled
     }
-    assert set(EXO_BUS_PROVIDERS).isdisjoint(public)
+    assert set(EXO_BUS_PROVIDERS).issubset(public)
 
 
 def test_exo_bus_feeds_use_chrono_saeiv_and_disjoint_phases() -> None:

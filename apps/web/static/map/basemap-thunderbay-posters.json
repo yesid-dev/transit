@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "thunderbay",
+  "rendered_utc": "2026-12-05T16:49:08.753Z",
+  "source": {
+    "pmtiles_url": "/data/v1/thunderbay/static/basemap/thunderbay.pmtiles",
+    "sha256": "3ab0555d66f1ebb1bf51e39bedd05179172d4c794a20b334cfe532b1058797cd",
+    "bytes": 18413644,
+    "bounds": [
+      -90.1,
+      47.85,
+      -88.45,
+      49
+    ],
+    "osm_updated_utc": "2026-12-03T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/thunderbay.yaml#posters",
+      "sha256": "eee2c7843e8166e7f08e2de24795f880676710ca06498ab7a470edb1cfcab4e9"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-thunderbay-dark-mobile-3ab0555d66f1.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 16224,
+      "sha256": "ff629ca20ccc373cb04ff62e1f0d8b6b36334f6566bef48a82c15bc933d8eef8"
+    },
+    {
+      "filename": "basemap-thunderbay-dark-desktop-3ab0555d66f1.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 29730,
+      "sha256": "11008b51f07a55825556f3572e3e541bb005f211385c81a4cb03443b8bb17923"
+    },
+    {
+      "filename": "basemap-thunderbay-light-mobile-3ab0555d66f1.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 17478,
+      "sha256": "efee7bf3a57c6ae6bdf210223d42887ddeed7089123842c765d0f994123c2290"
+    },
+    {
+      "filename": "basemap-thunderbay-light-desktop-3ab0555d66f1.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 31645,
+      "sha256": "5837041d46aecf4ef825b0c9bb7e3f16cfa91050971640c31da673e28f1a0058"
+    }
+  ]
+}
