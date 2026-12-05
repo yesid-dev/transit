@@ -23,6 +23,10 @@ type Region = (typeof REGIONS)[number];
 export const CITY_SEARCH_FROM = 7;
 
 const OTHER = { key: 'other', en: 'Other', fr: 'Autres' } as const;
+const TERRITORIES: ReadonlySet<string> = new Set(['nt', 'nu', 'yt']);
+
+/** A group key that names a province: not a territory, and not "Other". */
+export const isProvince = (key: string) => key !== OTHER.key && !TERRITORIES.has(key);
 
 const REGION_BY_NAME = new Map<string, Region>(
 	REGIONS.flatMap((region) => [
@@ -37,29 +41,36 @@ export function regionOf(geocodeContext: string | null | undefined): Region | un
 	return last ? REGION_BY_NAME.get(foldSearchText(last)) : undefined;
 }
 
-export interface CityChoiceInput {
-	readonly id: string;
+/** What places a city under its province: the picker adds a link, a sentence needs no more. */
+export interface CityPlace {
 	readonly city: string;
 	readonly operator: string;
-	readonly href: string;
 	readonly geocode_context?: string | null;
 }
 
-export interface CityChoice extends CityChoiceInput {
-	/** Folded words the search matches: city, operator and province in both languages. */
-	readonly words: string;
+export interface CityChoiceInput extends CityPlace {
+	readonly id: string;
+	readonly href: string;
 }
 
-export interface CityGroup {
+export type CityChoice<T extends CityPlace = CityChoiceInput> = T & {
+	/** Folded words the search matches: city, operator and province in both languages. */
+	readonly words: string;
+};
+
+export interface CityGroup<T extends CityPlace = CityChoiceInput> {
 	readonly key: string;
 	readonly name: string;
-	readonly choices: readonly CityChoice[];
+	readonly choices: readonly CityChoice<T>[];
 }
 
 /** Cities grouped under their province, provinces in alphabetical order and "Other" last. */
-export function groupCityChoices(inputs: readonly CityChoiceInput[], locale: Locale): CityGroup[] {
+export function groupCityChoices<T extends CityPlace>(
+	inputs: readonly T[],
+	locale: Locale,
+): CityGroup<T>[] {
 	const collator = new Intl.Collator(locale, { sensitivity: 'base' });
-	const groups = new Map<string, { name: string; choices: CityChoice[] }>();
+	const groups = new Map<string, { name: string; choices: CityChoice<T>[] }>();
 	for (const input of inputs) {
 		const region = regionOf(input.geocode_context) ?? OTHER;
 		const words = foldSearchText(

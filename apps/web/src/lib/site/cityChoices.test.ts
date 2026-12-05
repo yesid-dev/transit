@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { cityCount, filterCityGroups, groupCityChoices, regionOf } from './cityChoices.ts';
+import {
+	cityCount,
+	filterCityGroups,
+	groupCityChoices,
+	isProvince,
+	regionOf,
+} from './cityChoices.ts';
 
 // Invented cities and operators; the shapes match the public catalog.
 const inputs = [
@@ -84,6 +90,23 @@ describe('city choices', () => {
 			'Autres',
 		]);
 		expect(cityCount(fr)).toBe(inputs.length);
+	});
+
+	it('groups a place that carries no link, and tells provinces from the rest', () => {
+		const groups = groupCityChoices(
+			[
+				{ city: 'Northtown', operator: 'North Transit', geocode_context: 'Northtown, Yukon' },
+				{ city: 'Prairie', operator: 'Prairie Bus', geocode_context: 'Prairie, Alberta' },
+				{ city: 'Elsewhere', operator: 'Far Transit' },
+			],
+			'en',
+		);
+		expect(groups.map(({ key, choices }) => [key, choices[0].city])).toEqual([
+			['ab', 'Prairie'],
+			['yt', 'Northtown'],
+			['other', 'Elsewhere'],
+		]);
+		expect(groups.map(({ key }) => isProvince(key))).toEqual([true, false, false]);
 	});
 
 	it('matches city, operator and province without accents or case', () => {
