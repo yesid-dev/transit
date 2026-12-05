@@ -1,4 +1,4 @@
-"""Wave 1 cities: declared, captured privately, and never public until promoted."""
+"""Wave 1 cities: declared, captured, and published with verified licences and basemaps."""
 
 from datetime import date
 from pathlib import Path
@@ -12,7 +12,7 @@ from transit_ops.providers.registry import ProviderRegistry
 
 PROVIDERS = Path(__file__).parents[1] / "config" / "providers"
 WAVE1 = ("calgary", "edmonton", "grt", "sts", "ttc")
-PUBLIC = ("octranspo", "stm", "sto")
+PUBLIC = ("calgary", "edmonton", "grt", "octranspo", "stm", "sto", "sts", "ttc")
 
 
 @pytest.fixture(scope="module")
@@ -21,9 +21,9 @@ def registry() -> ProviderRegistry:
 
 
 @pytest.mark.parametrize("city", WAVE1)
-def test_wave1_city_is_capturing_with_accepted_licence(city: str) -> None:
+def test_wave1_city_is_public_with_accepted_licence(city: str) -> None:
     declaration = load_declaration(PROVIDERS / f"{city}.yaml")
-    assert declaration.stage == "capturing"
+    assert declaration.stage == "public"
     assert declaration.capture_enabled is True
     assert declaration.clean_days_from == date(2026, 12, 5)
     assert declaration.licence.review == "accepted"
@@ -44,23 +44,23 @@ def test_wave1_city_is_capturing_with_accepted_licence(city: str) -> None:
 
 
 @pytest.mark.parametrize("city", WAVE1)
-def test_wave1_city_is_active_but_private(registry: ProviderRegistry, city: str) -> None:
+def test_wave1_city_is_active_and_public(registry: ProviderRegistry, city: str) -> None:
     manifest = registry.get_provider(city)
     assert city in registry.list_active_provider_ids()
     assert manifest.capture_enabled
-    assert not manifest.public.enabled
-    assert {"provider": city, "private": True} in plan_entries(registry)
+    assert manifest.public.enabled
+    assert {"provider": city, "private": False} in plan_entries(registry)
 
 
 @pytest.mark.parametrize("city", WAVE1)
-def test_wave1_basemap_plans_only_when_named(registry: ProviderRegistry, city: str) -> None:
+def test_wave1_basemap_plans_in_default_public_plan(registry: ProviderRegistry, city: str) -> None:
     (job,) = basemap_plan(registry, city, plan_only=True)
     assert job["provider"] == city
     assert job["key"].startswith(f"v1/{city}/static/basemap/")
-    assert city not in {job["provider"] for job in basemap_plan(registry)}
+    assert city in {job["provider"] for job in basemap_plan(registry)}
 
 
-def test_public_cities_are_unchanged(registry: ProviderRegistry) -> None:
+def test_public_cities_include_wave1(registry: ProviderRegistry) -> None:
     public = [
         city for city in registry.list_provider_ids() if registry.get_public_config(city).enabled
     ]

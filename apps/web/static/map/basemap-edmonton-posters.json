@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "edmonton",
+  "rendered_utc": "2026-12-05T07:03:55.040Z",
+  "source": {
+    "pmtiles_url": "/data/v1/edmonton/static/basemap/edmonton.pmtiles",
+    "sha256": "20357593295cce94978df0ddcaed441c483f6e49caecb4329330841a84ff917c",
+    "bytes": 71374189,
+    "bounds": [
+      -114.5,
+      52.9,
+      -112.6,
+      54.1
+    ],
+    "osm_updated_utc": "2026-12-03T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/edmonton.yaml#posters",
+      "sha256": "dceff5e97af94395afa27eb5993f99317e37793d7759a7a232b0b3e05ec51901"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-edmonton-dark-mobile-20357593295c.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 14075,
+      "sha256": "291cc5bc67155e32f9c9f1d56c5eda07da45c6df831bba109ff3a3d4ba669534"
+    },
+    {
+      "filename": "basemap-edmonton-dark-desktop-20357593295c.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 38456,
+      "sha256": "030ef4df725f1f608cd643d4e24d2dc19070d1f7b906f08cbe025ff1fb499e3a"
+    },
+    {
+      "filename": "basemap-edmonton-light-mobile-20357593295c.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 15651,
+      "sha256": "4fe3368e32d08a89482d731733f48589aa205d52538264f36a2c6b8bb8ce0648"
+    },
+    {
+      "filename": "basemap-edmonton-light-desktop-20357593295c.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 42207,
+      "sha256": "e04e20e76a914d3b0030789372475bc5c5d7b067d84c44b1d617ea071c0abbe2"
+    }
+  ]
+}

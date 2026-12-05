@@ -11,8 +11,8 @@ from transit_ops.providers.registry import ProviderRegistry, load_provider_manif
 from transit_ops.settings import Settings
 
 runner = CliRunner()
-PUBLIC = ["octranspo", "stm", "sto"]
-CAPTURING = ["calgary", "edmonton", "grt", "sts", "ttc"]
+PUBLIC = ["calgary", "edmonton", "grt", "octranspo", "stm", "sto", "sts", "ttc"]
+CAPTURING = ["exo", "rtl"]
 DECLARED = sorted(PUBLIC + CAPTURING)
 STM_STATIC_URL = (
     "https://beta.stm.info/getContentAsset/38dcb679-4237-4c02-b6f4-5f8434665e5c/"
