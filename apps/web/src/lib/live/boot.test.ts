@@ -22,6 +22,19 @@ it('parses old and new city metadata and rejects invalid name separators', () =>
 	const rule = { ends: '<>', languages: '~', language_order: ['en', 'fr'] };
 	expect(PublicCitySchema.parse(city)).not.toHaveProperty('name_separators');
 	expect(PublicCitySchema.parse({ ...city, name_separators: rule }).name_separators).toEqual(rule);
+	expect(
+		PublicCitySchema.parse({ ...city, name_separators: { ends: '<>' } }).name_separators,
+	).toEqual({ ends: '<>' });
+	expect(
+		PublicCitySchema.safeParse({ ...city, name_separators: { ends: '<>', languages: '~' } })
+			.success,
+	).toBe(false);
+	expect(
+		PublicCitySchema.safeParse({
+			...city,
+			name_separators: { ends: '<>', language_order: ['en', 'fr'] },
+		}).success,
+	).toBe(false);
 	for (const invalid of [
 		{ ends: '' },
 		{ languages: ' ' },

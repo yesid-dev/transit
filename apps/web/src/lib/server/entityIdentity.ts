@@ -72,7 +72,7 @@ export async function archivedIdentity(
 ): Promise<EntityIdentity> {
 	const period = archivePeriod(clock, scope);
 	// A city whose catalog reports no complete day has no published Record that could hold the ID.
-	if (!period) return clock.recordThrough === null ? 'missing' : 'unconfirmed';
+	if (!period) return clock.noPublishedRecord === true ? 'missing' : 'unconfirmed';
 	const result = await getRecordAnswer(
 		{ path: '/measure', parameters: { ...lookups[kind], [kind]: id } },
 		period,

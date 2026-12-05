@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { lineLabel, stopDisplayName, hasOccupancy, formatTransitName } from './transitDisplay';
+import {
+	lineLabel,
+	stopDisplayName,
+	hasOccupancy,
+	formatTransitName,
+	transitNameAliases,
+} from './transitDisplay';
 import type { NameSeparators } from '#lib/schemas/providers.ts';
 
 const separators: NameSeparators = { ends: '<>', languages: '~', language_order: ['en', 'fr'] };
@@ -65,6 +71,13 @@ describe('declared names', () => {
 				language_order: ['fr', 'en'],
 			}),
 		).toBe('Hospital');
+	});
+
+	it('formats unilingual terminus pairs when only ends is declared', () => {
+		expect(formatTransitName("North Loop <> L'Estrie Hub", 'fr', { ends: '<>' })).toBe(
+			'North Loop / L’Estrie Hub',
+		);
+		expect(transitNameAliases("North Loop <> L'Estrie Hub", { ends: '<>' })).toEqual([]);
 	});
 });
 

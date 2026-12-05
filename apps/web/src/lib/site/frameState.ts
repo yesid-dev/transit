@@ -135,6 +135,8 @@ export interface FrameClock {
 	recordThrough: string | null;
 	/** First day of this city's record; RECORD_START when it declares none. */
 	recordStart?: string;
+	/** True only when the catalog explicitly reports `record_through: null` (no closed day yet). */
+	noPublishedRecord?: boolean;
 }
 
 /** A city's record starts on its declared first day, never before the site's record. */
@@ -148,6 +150,7 @@ export function frameClock(provider: FrameProvider, now = new Date()): FrameCloc
 		today: providerLocalDateKey(now.toISOString(), provider?.timezone)!,
 		recordThrough: provider?.record_through ?? null,
 		recordStart: recordStart(provider),
+		noPublishedRecord: provider?.record_through === null,
 	};
 }
 

@@ -25,7 +25,7 @@ function transitNameParts(name: string, rule: NameSeparators): NameParts[] | nul
 
 	const parts: NameParts[] = [];
 	for (const endpoint of endpoints) {
-		const pair = splitName(endpoint, rule.languages);
+		const pair = rule.languages ? splitName(endpoint, rule.languages) : ([endpoint] as NameParts);
 		if (!pair) return null;
 		// A conjunction on one side can join a shared name to a bilingual name.
 		// Without matching structure, choosing a side could drop that shared name.
@@ -47,7 +47,7 @@ export function typographicApostrophes(text: string): string {
 export function formatTransitName(name: string, locale: Locale, rule?: NameSeparators): string {
 	const parts = rule ? transitNameParts(name, rule) : null;
 	if (!rule || !parts) return typographicApostrophes(name);
-	const side = rule.language_order[0] === locale ? 0 : 1;
+	const side = rule.language_order ? (rule.language_order[0] === locale ? 0 : 1) : 0;
 	return typographicApostrophes(parts.map((part) => part[side] ?? part[0]).join(' / '));
 }
 

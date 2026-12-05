@@ -139,13 +139,16 @@ class DownloadLicence(BaseModel):
 class NameSeparators(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
     ends: Annotated[str, Field(pattern=r"^\S+$")]
-    languages: Annotated[str, Field(pattern=r"^\S+$")]
-    language_order: tuple[Literal["en", "fr"], Literal["en", "fr"]]
+    languages: Annotated[str, Field(pattern=r"^\S+$")] | None = None
+    language_order: tuple[Literal["en", "fr"], Literal["en", "fr"]] | None = None
 
     @model_validator(mode="after")
     def validate_distinct(self) -> NameSeparators:
-        if self.ends == self.languages or self.language_order[0] == self.language_order[1]:
-            raise ValueError("Name separators and languages must be distinct")
+        if (self.languages is None) != (self.language_order is None):
+            raise ValueError("languages and language_order must be declared together")
+        if self.languages is not None and self.language_order is not None:
+            if self.ends == self.languages or self.language_order[0] == self.language_order[1]:
+                raise ValueError("Name separators and languages must be distinct")
         return self
 
 

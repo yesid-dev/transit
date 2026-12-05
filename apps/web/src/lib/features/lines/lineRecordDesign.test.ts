@@ -65,7 +65,7 @@ describe('Line Record readings', () => {
 		},
 	);
 	it.each([
-		['en', 'Métro · Côte-Vertu to Montmorency', 'every 8 min', '07:00 to 09:00'],
+		['en', 'Metro · Côte-Vertu to Montmorency', 'every 8 min', '07:00 to 09:00'],
 		['fr', 'Métro · de Côte-Vertu à Montmorency', 'toutes les 8 min', '7\u00a0h à 9\u00a0h'],
 	] as const)('formats route ends and the timetable in %s', (locale, route, interval, hours) => {
 		const heading = lineRecordHeading(
@@ -76,6 +76,9 @@ describe('Line Record readings', () => {
 			locale === 'en' ? 'Line 51 Édouard-Montpetit' : 'Ligne 51 Édouard-Montpetit',
 		);
 		expect(lineSubtitle(1, ['Côte-Vertu', 'Montmorency'], locale)).toBe(route);
+		expect(lineSubtitle(0, ['West', 'East'], locale)).toBe(
+			locale === 'en' ? 'Light rail · West to East' : 'Train léger · de West à East',
+		);
 		expect(plannedInterval(8, locale)).toBe(interval);
 		expect(scheduleHours(7, 9, locale)).toBe(hours);
 	});

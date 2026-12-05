@@ -8,13 +8,14 @@ const nameSeparator = z.string().regex(/^\S+$/u);
 const nameSeparators = z
 	.object({
 		ends: nameSeparator,
-		languages: nameSeparator,
-		language_order: z.tuple([nameLanguage, nameLanguage]),
+		languages: nameSeparator.optional(),
+		language_order: z.tuple([nameLanguage, nameLanguage]).optional(),
 	})
-	.refine(
-		({ ends, languages, language_order: [first, second] }) =>
-			ends !== languages && first !== second,
-	);
+	.refine(({ ends, languages, language_order }) => {
+		if ((languages === undefined) !== (language_order === undefined)) return false;
+		if (languages === undefined || language_order === undefined) return true;
+		return ends !== languages && language_order[0] !== language_order[1];
+	});
 export type NameSeparators = z.infer<typeof nameSeparators>;
 const bounds = z
 	.tuple([z.number(), z.number(), z.number(), z.number()])
