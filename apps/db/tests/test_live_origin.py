@@ -434,6 +434,8 @@ def test_linux_units_share_the_public_directory_without_a_dynamic_publisher():
     assert "getent -s files passwd transit-live" in script
     assert "useradd --system" in script
     assert "install -d -m 0755 -o transit-live -g transit-live" in script
+    assert "EnvironmentFile=-/etc/transit-live/live-publisher.env" in script
+    assert "ReadOnlyPaths=-/var/lib/transit-capture/spool" in script
     assert script.index("switch_attempted=true") < script.rindex(
         "systemctl restart transit-live-origin.service"
     ) < script.rindex("switch_attempted=false")

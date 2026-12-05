@@ -212,6 +212,8 @@ for city in "$@"; do
   unit="transit-live-check-$$-$city"
   systemd-run --quiet --pipe --wait --collect --unit="$unit" \
     -p EnvironmentFile=/etc/transit-live/r2-read.env \
+    -p EnvironmentFile=-/etc/transit-live/live-publisher.env \
+    -p ReadOnlyPaths=-/var/lib/transit-capture/spool \
     -p DynamicUser=yes -p ProtectHome=yes -p ProtectSystem=strict \
     -p MemoryMax=512M -p CPUWeight=25 -p RuntimeMaxSec=180 \
     -p RuntimeDirectory="$unit" \

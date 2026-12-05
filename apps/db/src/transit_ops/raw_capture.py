@@ -314,7 +314,9 @@ def _request(
             headers["If-Modified-Since"] = last_modified
     else:
         headers["Accept"] = (
-            "application/json" if feed.feed_kind == FeedKind.I3_ALERTS else "application/x-protobuf"
+            "application/json"
+            if feed.feed_kind == FeedKind.I3_ALERTS
+            else "application/x-protobuf, application/octet-stream;q=0.9, */*;q=0.1"
         )
     request = Request(details.request_url, headers=headers)
     # Keyed requests never forward credentials to a redirect destination.

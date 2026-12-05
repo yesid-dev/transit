@@ -582,3 +582,43 @@ def test_feed_family_selects_every_enabled_endpoint_of_the_family():
     assert family_endpoints(manifest, "schedule") == {"static_schedule", "static_schedule_rail"}
     with pytest.raises(CaptureError):
         family_endpoints(manifest, "geometry")
+
+
+def test_realtime_download_accept_header_supports_nonstandard_protobuf_mime_types():
+    from threading import Event
+
+    seen: list[str | None] = []
+    payload = b"\x0a\x02\x08\x02"
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            accept = self.headers.get("Accept")
+            seen.append(accept)
+            if not accept or "*/*" not in accept:
+                self.send_response(406)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/protocol-buffer")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *_args):
+            pass
+
+    manifest = load_provider_manifest(CONFIG / "edmonton.yaml")
+    feed = manifest.feeds["vehicle_positions"]
+    clock = Clock()
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread.start()
+        try:
+            url = f"http://127.0.0.1:{server.server_port}/VehiclePositions.pb"
+            result = raw_capture._request(feed, url, NOW, Event(), clock, limited=False)
+        finally:
+            server.shutdown()
+            thread.join()
+
+    assert result.data == payload
+    assert seen == ["application/x-protobuf, application/octet-stream;q=0.9, */*;q=0.1"]
