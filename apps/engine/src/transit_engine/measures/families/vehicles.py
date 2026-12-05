@@ -14,6 +14,7 @@ from transit_engine.capture import (
     COVERAGE_BUCKET_MS,
     MAX_POLL_AGE_SECONDS,
     MAX_POLL_SPACING_SECONDS,
+    feed_family_sql,
     poll_coverage_sql,
 )
 from transit_engine.clean_manifest import FEED_POLLS, STOP_EVENTS, TRIP_DAYS, VEHICLE_POSITIONS
@@ -91,26 +92,28 @@ def vehicle_cadence_sql(
     version: str = "cleaning_version = ?", *, source: str | None = None
 ) -> str:
     # The reporting interval is the median spacing between fresh vehicle-position
-    # publications on each UTC day, rounded to whole seconds.
+    # publications on each UTC day, rounded to whole seconds. Each endpoint of a
+    # split family is spaced on its own, so staggered endpoints do not halve it.
+    family = feed_family_sql()
     if source is None:
         polls_select = f"""
-            SELECT DISTINCT epoch_us(captured_at_utc) AS instant
+            SELECT DISTINCT feed, epoch_us(captured_at_utc) AS instant
             FROM read_parquet(?, hive_partitioning = false)
-            WHERE provider = ? AND {version} AND feed = 'vehicle_positions'
+            WHERE provider = ? AND {version} AND {family} = 'vehicle_positions'
                 AND result = 'ok'
         """
     else:
         polls_select = f"""
-            SELECT DISTINCT epoch_us(captured_at_utc) AS instant
+            SELECT DISTINCT feed, epoch_us(captured_at_utc) AS instant
             FROM {source}
-            WHERE feed = 'vehicle_positions' AND result = 'ok'
+            WHERE {family} = 'vehicle_positions' AND result = 'ok'
         """
     return f"""
         SELECT day, nullif(round(quantile_disc(spacing_us, 0.5) / 1000000), 0)::BIGINT
             * 1000000 AS cadence_us
         FROM (
             SELECT instant // {_DAY_US} AS day,
-                instant - lag(instant) OVER (ORDER BY instant) AS spacing_us
+                instant - lag(instant) OVER (PARTITION BY feed ORDER BY instant) AS spacing_us
             FROM ({polls_select})
         )
         WHERE spacing_us IS NOT NULL

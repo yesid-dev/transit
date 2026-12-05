@@ -19,6 +19,7 @@ from transit_ops.live.models import (
     LiveTripUpdate,
 )
 from transit_ops.live.playback import (
+    READ_FALLBACKS,
     LivePublisher,
     _publish,
     _publish_trip_scopes,
@@ -208,14 +209,24 @@ def test_observed_empty_feed_and_corrupt_successor_keep_distinct_states(tmp_path
     capture(tmp_path, "vehicle_positions", message(), first)
     assert publisher.poll(first).vehicle_positions == ()
 
+    # One unreadable successor leaves the last good capture in use, still healthy.
     second = first + timedelta(seconds=20)
     capture(tmp_path, "vehicle_positions", message(), second).write_bytes(b"corrupt")
     snapshot = publisher.poll(second)
     assert snapshot.vehicle_positions == ()
     feed = snapshot.feeds["vehicle_positions"]
     assert feed.captured_at == first.isoformat()
-    assert feed.read_failed is True
+    assert feed.read_failed is False
     assert feed.bytes == len(message().SerializeToString())
+
+    # A run of unreadable captures is a read failure; the last good one stays shown.
+    third = second + timedelta(seconds=20)
+    for offset in range(READ_FALLBACKS):
+        later = third - timedelta(seconds=offset)
+        capture(tmp_path, "vehicle_positions", message(), later).write_bytes(b"corrupt")
+    feed = publisher.poll(third).feeds["vehicle_positions"]
+    assert feed.captured_at == first.isoformat()
+    assert feed.read_failed is True
 
 
 def test_local_destination_replaces_only_the_city_snapshot(tmp_path):

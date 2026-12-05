@@ -2,7 +2,7 @@
 
 from bisect import bisect_left, bisect_right
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
@@ -27,6 +27,7 @@ from transit_ops.capture_coverage.rules import (
     PollFacts,
     covered_intervals,
     intersect_intervals,
+    union_intervals,
     usable_polls,
 )
 from transit_ops.clean_day_alerts import AlertVersion
@@ -39,7 +40,7 @@ from transit_ops.clean_day_realtime import (
     vehicle_reading,
 )
 from transit_ops.core.models import SourceFormat
-from transit_ops.gtfs.rt_identity import RouteIdentity, resolve_descriptor
+from transit_ops.gtfs.rt_identity import RouteIdentity, resolve_descriptor, resolve_trip_id
 from transit_ops.gtfs.trip_identity import reported_service_date, resolve_trip_instance
 from transit_ops.gtfs.types import validate_wgs84_position
 from transit_ops.gtfs.vehicle_instance_rule import (
@@ -554,7 +555,9 @@ class CleanDay:
     feed_polls: list[FeedPoll] = field(default_factory=list)
     alerts: dict[tuple[str, str, SourceFormat], AlertVersion] | None = None
     route_types: Mapping[str, int] = field(default_factory=dict)
-    scorecard_declaration: dict[str, int | str | list[str]] | None = None
+    scorecard_declaration: dict[str, object] | None = None
+    # Per endpoint serving only some modes, the capture window outside their service.
+    endpoint_idle: dict[str, list[tuple[datetime, datetime]]] = field(default_factory=dict)
     source_date: str | None = None
 
     def _covered(self, trip: Trip) -> bool:
@@ -797,13 +800,16 @@ def build_clean_day(
     routes_without_live_data: Collection[str] = (),
     max_gap_seconds: int = USABLE_SPACING_MAX_SECONDS,
     feed_endpoints: Mapping[str, Feed] | None = None,
+    endpoint_route_types: Mapping[str, frozenset[int]] | None = None,
 ) -> CleanDay:
     """Build one clean day.
 
     ``feed_endpoints`` maps each declared realtime endpoint to its family. A
     family is covered only where every one of its endpoints is, including an
     endpoint that produced no usable poll; without it, the endpoints seen in
-    the captures are used.
+    the captures are used. ``endpoint_route_types`` names the base route types
+    of an endpoint serving only some modes: outside their scheduled service, that
+    endpoint does not constrain its family's coverage.
     """
     # Observed times are final only after both feeds and the chronology pass.
     # Replay valid trip-update payloads from disk without rereading the archive
@@ -823,6 +829,7 @@ def build_clean_day(
             history,
             max_gap_seconds,
             feed_endpoints,
+            endpoint_route_types,
         )
 
 
@@ -837,6 +844,7 @@ def _build_clean_day(
     history: BinaryIO,
     max_gap_seconds: int = USABLE_SPACING_MAX_SECONDS,
     feed_endpoints: Mapping[str, Feed] | None = None,
+    endpoint_route_types: Mapping[str, frozenset[int]] | None = None,
 ) -> CleanDay:
     schedule = schedules[day]
     anchor = int(schedule.service_day_start(day).timestamp())
@@ -872,11 +880,13 @@ def _build_clean_day(
     def known_trip(ident: str) -> bool:
         return bool(candidates_for(ident))
 
-    identity = RouteIdentity.from_routes(
-        (route["id"], route["short"] or None)
-        for context in {id(c): c for c in schedules.values()}.values()
-        for route in context.search_routes
-    )
+    # One identity per service day: route IDs may be versioned per edition.
+    identities = {
+        d: RouteIdentity.from_routes(
+            (route["id"], route["short"] or None) for route in context.search_routes
+        )
+        for d, context in schedules.items()
+    }
 
     def trip_date(desc: TripDescriptor, stamp: int, is_update: bool) -> date | None:
         reported = reported_service_date(desc.start_date) if desc.start_date else None
@@ -948,11 +958,9 @@ def _build_clean_day(
                 continue
             if is_update and entity.HasField("trip_update"):
                 live: TripUpdate | VehiclePosition = entity.trip_update
-                resolve_descriptor(live.trip, entity.id, known_trip, identity)
+                resolve_trip_id(live.trip, entity.id, known_trip)
             elif capture.family == "vehicle_positions" and entity.HasField("vehicle"):
                 live = entity.vehicle
-                if live.HasField("trip"):
-                    resolve_descriptor(live.trip, None, known_trip, identity)
                 if (
                     live.HasField("current_status")
                     and live.current_status == VehiclePosition.STOPPED_AT
@@ -965,6 +973,9 @@ def _build_clean_day(
             stamp = min(live.timestamp or feed_second, capture_second)
             desc = live.trip
             dated = trip_date(desc, stamp, is_update) if has_trip else None
+            if has_trip:
+                # Resolve a route short name against the routes of the trip's own day.
+                identities.get(dated or day, identities[day]).resolve_descriptor(desc)
             nearby_feed = None
             previous_fix = None
             if (
@@ -1062,21 +1073,40 @@ def _build_clean_day(
             visits.apply(trips[trip_id], vehicle)
     for trip in trips.values():
         trip.discard_reversed_readings()
+    window = capture_window(schedule, day)
+    sources = {poll.source for poll in polls}
+    if feed_endpoints is not None:
+        sources |= {(family, endpoint) for endpoint, family in feed_endpoints.items()}
+    # An endpoint serving only some modes is held to those modes' scheduled service;
+    # outside it the endpoint may fall quiet without uncovering its family.
+    active = {
+        source: _mode_service(trips, schedule.route_types, endpoint_route_types[source[1]])
+        for source in sources
+        if endpoint_route_types and source[1] in endpoint_route_types
+    }
+    result.endpoint_idle = {
+        source[1]: _outside(spans, window) for source, spans in sorted(active.items())
+    }
     usable = usable_polls(
         polls,
         read_source="worker_facts",
         consumed_captures=None,
-        service_spans=(capture_window(schedule, day),),
+        service_spans=(window,),
         source_lag_seconds=source_lag_seconds,
+        endpoint_spans=active,
     )
-    sources = {poll.source for poll in polls}
-    if feed_endpoints is not None:
-        sources |= {(family, endpoint) for endpoint, family in feed_endpoints.items()}
     result.coverage = {
         feed: intersect_intervals(
             [
-                covered_intervals(
-                    [poll for poll in usable if poll.source == source],
+                union_intervals(
+                    covered_intervals(
+                        [poll for poll in usable if poll.source == source],
+                        max_gap_seconds=max_gap_seconds,
+                    )
+                    + [
+                        CoveredInterval(start, end, 0)
+                        for start, end in result.endpoint_idle.get(source[1], ())
+                    ],
                     max_gap_seconds=max_gap_seconds,
                 )
                 for source in sorted(sources)
@@ -1087,10 +1117,54 @@ def _build_clean_day(
     }
 
     def resolve(entity: FeedEntity) -> None:
-        resolve_descriptor(entity.trip_update.trip, entity.id, known_trip, identity)
+        # Sampled trips are this day's observed trips.
+        resolve_descriptor(entity.trip_update.trip, entity.id, known_trip, identities[day])
 
     _sample_predictions(result, history, trip_date, routes_without_live_data, resolve)
     return result
+
+
+def _mode_service(
+    trips: Mapping[str, Trip], route_types: Mapping[str, int], kinds: Collection[int]
+) -> list[tuple[datetime, datetime]]:
+    """Joined spans of scheduled trips of the given route types, with their absence lead."""
+    spans = sorted(
+        (trip.start - ABSENCE_LEAD_SECONDS, trip.end)
+        for trip in trips.values()
+        if not trip.added
+        and trip.start is not None
+        and trip.end is not None
+        and trip.route_id is not None
+        and route_types.get(trip.route_id) in kinds
+    )
+    joined: list[tuple[int, int]] = []
+    for start, end in spans:
+        if joined and start <= joined[-1][1]:
+            joined[-1] = (joined[-1][0], max(joined[-1][1], end))
+        else:
+            joined.append((start, end))
+    return [(_utc_second(start), _utc_second(end)) for start, end in joined]
+
+
+def _utc_second(second: int) -> datetime:
+    return datetime.fromtimestamp(second, UTC)
+
+
+def _outside(
+    spans: Sequence[tuple[datetime, datetime]], window: tuple[datetime, datetime]
+) -> list[tuple[datetime, datetime]]:
+    """The parts of ``window`` that no span covers."""
+    gaps: list[tuple[datetime, datetime]] = []
+    cursor, end = window
+    for start, stop in spans:
+        if start > cursor:
+            gaps.append((cursor, min(start, end)))
+        cursor = max(cursor, stop)
+        if cursor >= end:
+            break
+    if cursor < end:
+        gaps.append((cursor, end))
+    return [(start, stop) for start, stop in gaps if start < stop]
 
 
 def _sample_predictions(

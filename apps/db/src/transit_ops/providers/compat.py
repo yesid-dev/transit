@@ -92,6 +92,8 @@ def _feeds(declaration: Declaration) -> dict[str, object]:
             else cadence,
             "refresh_phase_seconds": feed.phase_seconds,
             "rate_limit_group": feed.rate_limit_group,
+            "allow_http": feed.allow_http,
+            "route_types": tuple(feed.route_types) if feed.route_types else None,
             "auth": _auth(feed.auth, declaration.id, index),
         }
     return feeds

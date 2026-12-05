@@ -49,6 +49,7 @@ _Text = Annotated[str, Field(min_length=1, pattern=r"\S")]
 _Env = Annotated[str, Field(pattern=r"^[A-Z_][A-Z0-9_]*$")]
 _Locale = Literal["en", "fr"]
 _Https = Annotated[HttpUrl, UrlConstraints(allowed_schemes=["https"])]
+_HttpOrHttps = Annotated[HttpUrl, UrlConstraints(allowed_schemes=["http", "https"])]
 _Nonnegative = Annotated[int, Field(strict=True, ge=0)]
 _Positive = Annotated[int, Field(strict=True, gt=0)]
 _GroupName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")]
@@ -124,7 +125,7 @@ class FeedAuth(_Block):
 class FeedDeclaration(_Block):
     family: Literal["schedule", "trip_updates", "vehicle_positions", "alerts", "geometry"]
     format: _Text | None = None
-    url: _Https | None = None
+    url: _HttpOrHttps | None = None
     url_env: _Env | None = None
     auth: FeedAuth | None = None
     every_seconds: Annotated[int, Field(strict=True, gt=0)] | None = None
@@ -134,10 +135,23 @@ class FeedDeclaration(_Block):
     # Names one of several endpoints of the same family, such as one archive or
     # realtime URL per mode. Its storage key is the family key plus this suffix.
     endpoint: _Endpoint | None = None
+    # Plain HTTP only for a public feed whose official host offers nothing else.
+    allow_http: Annotated[bool, Field(strict=True)] = False
+    # The GTFS route types a realtime endpoint publishes when a city splits a family
+    # by mode. Outside those modes' scheduled service the endpoint may fall quiet
+    # without leaving the family's other endpoints uncovered.
+    route_types: list[Annotated[int, Field(strict=True, ge=0, le=1702)]] | None = None
 
     @model_validator(mode="after")
     def check_feed(self) -> Self:
         problems = []
+        if self.url is not None and self.url.scheme != "https" and not self.allow_http:
+            problems.append(("url", "must use https unless allow_http is true"))
+        if self.route_types is not None:
+            if self.family not in ("trip_updates", "vehicle_positions"):
+                problems.append(("route_types", "only realtime trip and vehicle feeds take it"))
+            elif not self.route_types or len(set(self.route_types)) != len(self.route_types):
+                problems.append(("route_types", "must list distinct route types"))
         if self.url is None and self.url_env is None:
             problems.append(("url", "url or url_env is required. There is no default."))
         if self.format is not None and self.family not in KNOWN_FORMATS.get(self.format, ()):

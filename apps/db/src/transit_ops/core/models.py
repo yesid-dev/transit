@@ -208,6 +208,10 @@ class FeedConfigBase(BaseModel):
     # Feeds naming one group share its download budget and 429 pause; others use
     # the provider-wide capture_download_limit.
     rate_limit_group: str | None = Field(default=None, exclude=True)
+    # Accept a plain http:// source; the declaration allows it only explicitly.
+    allow_http: bool = Field(default=False, exclude=True)
+    # The route types this endpoint publishes, when a family is split by mode.
+    route_types: tuple[int, ...] | None = Field(default=None, exclude=True)
 
     @model_validator(mode="after")
     def validate_source_location(self) -> FeedConfigBase:

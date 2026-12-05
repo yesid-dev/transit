@@ -16,7 +16,9 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from transit_ops.clean_day import REALTIME_FEEDS, capture_window, capture_window_end
 from transit_ops.clean_day_inputs import (
+    CALENDAR_LOOKBACK_EDITIONS,
     Edition,
+    archive_span_reader,
     capture_feeds,
     clean_from_inputs,
     declaration_for,
@@ -27,9 +29,11 @@ from transit_ops.clean_day_inputs import (
     hour_packs_present,
     load_contexts,
     merged_captures,
+    merged_edition,
     read_loose_captures,
     realtime_capture_present,
     realtime_feeds,
+    resolve_merged,
     without_packed,
 )
 from transit_ops.clean_day_lock import claim_clean_day
@@ -125,6 +129,8 @@ def _merged_editions(
 
     Each day combines every endpoint's newest archive observed on or before it, in
     declared endpoint order, so a new archive from any endpoint starts a new edition.
+    It keeps each endpoint's earlier archives, so one published ahead of its service
+    gives way, for that endpoint alone, to the archive still running.
     """
     observed = {
         endpoint: sorted(
@@ -137,25 +143,18 @@ def _merged_editions(
     days = sorted({day for originals in by_endpoint.values() for day in originals})
     editions: dict[date, tuple[Edition, ...]] = {}
     for day in days:
-        parts: list[tuple[datetime, Edition]] = []
+        history: list[tuple[Edition, ...]] = []
         for endpoint in by_endpoint:
             current = [
-                (stamp, edition) for local, stamp, edition in observed[endpoint] if local <= day
+                edition
+                for local, _, edition in sorted(observed[endpoint], reverse=True)
+                if local <= day
             ]
             if not current:
                 break
-            parts.append(max(current, key=lambda item: item[0]))
+            history.append(tuple(current[: CALENDAR_LOOKBACK_EDITIONS + 1]))
         else:
-            identity = "\n".join(f"{part.key}:{part.sha256}" for _, part in parts)
-            newest = max(parts, key=lambda item: item[0])[1]
-            editions[day] = (
-                Edition(
-                    "+".join(part.key for _, part in parts),
-                    hashlib.sha256(identity.encode()).hexdigest()[:12],
-                    newest.original_key or newest.key,
-                    tuple(part for _, part in parts),
-                ),
-            )
+            editions[day] = (merged_edition([items[0] for items in history], tuple(history)),)
     if not editions:
         raise ValueError("Every schedule endpoint needs an archive before a merged edition")
     return editions
@@ -251,6 +250,7 @@ def _build_day(
     schedule_cache: dict[Edition, ArchiveScheduleContext | None],
     ignored_cache: dict[Edition, dict[str, str]],
     archive_cache: dict[str, bytes],
+    span_cache: dict[Edition, tuple[date, date] | None] | None = None,
     preloaded: tuple[dict[date, ArchiveScheduleContext], list[dict[str, str]]] | None = None,
 ) -> tuple[UnmeasuredReason | Literal["incomplete"] | None, list[dict[str, str]]]:
     """Build one day, defer an incomplete day, or return unmeasured evidence."""
@@ -267,6 +267,7 @@ def _build_day(
             cache=schedule_cache,
             ignored_cache=ignored_cache,
             archive_cache=archive_cache,
+            span_cache=span_cache,
         )
     if day not in schedules:
         return "schedule_archive_unreadable", ignored
@@ -315,11 +316,13 @@ def _schedule_archive(
         key=lambda item: (day is None or item[0] <= day, item[0]),
         reverse=True,
     )
+    span_of = archive_span_reader(raw.read_bytes)
     for _, edition in by_day:
         if edition in merged:
             merged.remove(edition)
             try:
-                data = edition_bytes(edition, raw.read_bytes)
+                resolved = resolve_merged(edition, day, span_of) if day is not None else edition
+                data = edition_bytes(resolved, raw.read_bytes)
             except InvalidScheduleEdition:
                 continue
             if hashlib.sha256(data).hexdigest() == checksum:
@@ -413,6 +416,7 @@ def run_clean_days(
     editions = None
     schedule_cache: dict[Edition, ArchiveScheduleContext | None] = {}
     ignored_cache: dict[Edition, dict[str, str]] = {}
+    span_cache: dict[Edition, tuple[date, date] | None] = {}
     built: list[date] = []
     skipped: list[date] = []
     busy: list[date] = []
@@ -460,6 +464,7 @@ def run_clean_days(
                             cache=schedule_cache,
                             ignored_cache=ignored_cache,
                             archive_cache=archives,
+                            span_cache=span_cache,
                         )
                         if (
                             day in preloaded[0]
@@ -488,6 +493,7 @@ def run_clean_days(
                             schedule_cache=schedule_cache,
                             ignored_cache=ignored_cache,
                             archive_cache=archives,
+                            span_cache=span_cache,
                             preloaded=preloaded,
                         )
                         if outcome is None:

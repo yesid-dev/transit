@@ -3,6 +3,7 @@
 import json
 import os
 from collections.abc import Mapping
+from datetime import datetime
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -58,8 +59,16 @@ def set_poll_age_limits(
     receipts: Mapping[str, bytes | dict[str, Any]],
     days: list[str],
 ) -> None:
+    """Set each day's poll age limit and its split-endpoint facts for coverage SQL.
+
+    A day cleaned from several endpoints of one family names them, and names the
+    times an endpoint serving only some modes may be quiet; both come from the day
+    receipt, so the engine judges the same endpoints as the cleaner.
+    """
     limits = []
     fallback = None
+    declared: list[dict[str, str]] = []
+    idle: list[dict[str, object]] = []
     for day in days:
         raw = receipts[day]
         receipt = raw if isinstance(raw, dict) else json.loads(raw)
@@ -70,17 +79,42 @@ def set_poll_age_limits(
                 fallback = _declared_lag(provider)
             lag = fallback
         limits.append(MAX_POLL_AGE_SECONDS + _lag(lag))
+        for family, endpoints in (declaration.get("feed_endpoints") or {}).items():
+            declared.extend(
+                {"service_date": day, "feed": family, "endpoint": endpoint}
+                for endpoint in endpoints
+            )
+        for endpoint, spans in (declaration.get("endpoint_idle") or {}).items():
+            idle.extend(
+                {
+                    "service_date": day,
+                    "endpoint": endpoint,
+                    "idle_from": datetime.fromisoformat(start).timestamp(),
+                    "idle_to": datetime.fromisoformat(end).timestamp(),
+                }
+                for start, end in spans
+            )
     conn.execute("SET VARIABLE poll_age_limits = map(?::VARCHAR[], ?::BIGINT[])", [days, limits])
+    conn.execute(f"SET VARIABLE declared_endpoints = ?::{_DECLARED_TYPE}", [declared])
+    conn.execute(f"SET VARIABLE endpoint_idle = ?::{_IDLE_TYPE}", [idle])
 
 
-# A realtime family's polls carry its key, or its key plus an endpoint suffix when
-# the city publishes the family from several endpoints.
-REALTIME_FEED_PATTERN = r"^(trip_updates|vehicle_positions)(_[a-z0-9][a-z0-9_-]*)?$"
+_DECLARED_TYPE = "STRUCT(service_date VARCHAR, feed VARCHAR, endpoint VARCHAR)[]"
+_IDLE_TYPE = "STRUCT(service_date VARCHAR, endpoint VARCHAR, idle_from DOUBLE, idle_to DOUBLE)[]"
 
 
-def feed_family_sql(column: str = "feed") -> str:
-    """The realtime family of a poll's feed column, or NULL for any other feed."""
-    return f"nullif(regexp_extract({column}, '{REALTIME_FEED_PATTERN}', 1), '')"
+# A family's polls carry its key, or its key plus an endpoint suffix when the
+# city publishes the family from several endpoints.
+ENDPOINT_SUFFIX = r"(_[a-z0-9][a-z0-9_-]*)?$"
+REALTIME_FEED_PATTERN = rf"^(trip_updates|vehicle_positions){ENDPOINT_SUFFIX}"
+POLL_FEED_PATTERN = (
+    rf"^(trip_updates|vehicle_positions|alerts|i3_alerts|service_alerts){ENDPOINT_SUFFIX}"
+)
+
+
+def feed_family_sql(column: str = "feed", pattern: str = REALTIME_FEED_PATTERN) -> str:
+    """The family of a poll's feed column, or NULL for a feed outside the pattern."""
+    return f"nullif(regexp_extract({column}, '{pattern}', 1), '')"
 
 
 def poll_coverage_sql(source: str | None = None) -> str:
@@ -114,9 +148,24 @@ def poll_coverage_sql(source: str | None = None) -> str:
         realtime_polls AS ({polls}), realtime_feed_counts AS (
             SELECT service_date, count(DISTINCT feed) AS required_feeds
             FROM realtime_polls GROUP BY service_date
+        ), declared_endpoints AS (
+            SELECT service_date::DATE AS service_date, feed, endpoint
+            FROM (SELECT unnest(
+                coalesce(getvariable('declared_endpoints'), []::{_DECLARED_TYPE}),
+                recursive := true
+            ))
+        ), realtime_endpoints AS (
+            -- A declared endpoint without any poll that day still has to be covered.
+            SELECT DISTINCT service_date, feed, endpoint FROM realtime_polls
+            UNION
+            SELECT d.service_date, d.feed, d.endpoint FROM declared_endpoints d
+            WHERE EXISTS (
+                SELECT 1 FROM realtime_polls p
+                WHERE p.service_date = d.service_date AND p.feed = d.feed
+            )
         ), realtime_endpoint_counts AS (
-            SELECT service_date, feed, count(DISTINCT endpoint) AS endpoints
-            FROM realtime_polls GROUP BY service_date, feed
+            SELECT service_date, feed, count(*) AS endpoints
+            FROM realtime_endpoints GROUP BY service_date, feed
         ), poll_times AS (
             SELECT service_date, feed, endpoint, captured_at_utc,
                 max(feed_timestamp_utc) AS published
@@ -144,10 +193,37 @@ def poll_coverage_sql(source: str | None = None) -> str:
                 PARTITION BY service_date, endpoint ORDER BY captured_at_utc
             ) AS run
             FROM usable_polls
-        ), endpoint_coverage AS (
+        ), endpoint_runs AS (
             SELECT service_date, feed, endpoint, min(captured_at_utc) AS covered_from,
                 max(captured_at_utc) AS covered_to
             FROM poll_runs GROUP BY service_date, feed, endpoint, run HAVING count(*) >= 2
+        ), endpoint_spans AS (
+            -- Outside the scheduled service of its own modes an endpoint may be quiet.
+            SELECT * FROM endpoint_runs
+            UNION ALL
+            SELECT e.service_date, e.feed, e.endpoint, to_timestamp(i.idle_from),
+                to_timestamp(i.idle_to)
+            FROM (SELECT unnest(
+                coalesce(getvariable('endpoint_idle'), []::{_IDLE_TYPE}), recursive := true
+            )) i
+            JOIN realtime_endpoints e
+                ON e.service_date = i.service_date::DATE AND e.endpoint = i.endpoint
+        ), endpoint_breaks AS (
+            SELECT *, coalesce(epoch(covered_from - max(covered_to) OVER (
+                PARTITION BY service_date, endpoint ORDER BY covered_from, covered_to
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            )) > {MAX_POLL_SPACING_SECONDS}, true) AS starts_span
+            FROM endpoint_spans
+        ), endpoint_islands AS (
+            SELECT *, count(*) FILTER (starts_span) OVER (
+                PARTITION BY service_date, endpoint ORDER BY covered_from, covered_to
+                ROWS UNBOUNDED PRECEDING
+            ) AS island
+            FROM endpoint_breaks
+        ), endpoint_coverage AS (
+            SELECT service_date, feed, endpoint, min(covered_from) AS covered_from,
+                max(covered_to) AS covered_to
+            FROM endpoint_islands GROUP BY service_date, feed, endpoint, island
         ), coverage_edges AS (
             SELECT service_date, feed, endpoint, covered_from AS edge_at, 1 AS step
             FROM endpoint_coverage

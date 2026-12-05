@@ -1,19 +1,22 @@
 """Load checksum-pinned schedules and Bronze or archived captures for a service day."""
 
+import csv
 import hashlib
 import json
 import re
+import zlib
 from collections import deque
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from heapq import merge
 from itertools import chain
 from pathlib import Path
+from zipfile import BadZipFile
 from zoneinfo import ZoneInfo
 
-from transit_ops.capture_coverage import USABLE_SPACING_MAX_SECONDS
+from transit_ops.capture_coverage import USABLE_SPACING_MAX_SECONDS, Feed
 from transit_ops.clean_day import REALTIME_FEEDS, CleanDay, build_clean_day
 from transit_ops.clean_day_alerts import (
     AlertVersion,
@@ -23,6 +26,8 @@ from transit_ops.clean_day_alerts import (
 )
 from transit_ops.clean_day_realtime import DayCapture, FeedPoll
 from transit_ops.core.models import ProviderManifest, SourceFormat
+from transit_ops.gtfs.rt_identity import RouteIdentity
+from transit_ops.gtfs.types import normalize_route_type
 from transit_ops.history.manifest import (
     HourManifest,
     Manifest,
@@ -41,7 +46,7 @@ from transit_ops.ingestion.storage import (
 from transit_ops.providers.declaration import validate_provider_id
 from transit_ops.providers.registry import load_provider_manifest
 from transit_ops.providers.schedule import InvalidScheduleEdition, ScheduleMembersUnknown
-from transit_ops.providers.schedule_archive import ArchiveScheduleContext
+from transit_ops.providers.schedule_archive import ArchiveScheduleContext, archive_service_span
 from transit_ops.providers.schedule_merge import merged_schedule_archive
 
 
@@ -58,6 +63,70 @@ class Edition:
     sha256: str
     original_key: str | None = None
     parts: tuple["Edition", ...] = ()
+    # Per endpoint, its archives on or before the day, newest first. A merged
+    # edition picks each endpoint's archive in force on the date it serves.
+    history: tuple[tuple["Edition", ...], ...] = ()
+
+
+# Older editions examined, beyond the newest, for one whose calendar reaches a date.
+CALENDAR_LOOKBACK_EDITIONS = 6
+type SpanOf = Callable[[Edition], tuple[date, date] | None]
+
+
+def merged_edition(
+    parts: Sequence[Edition], history: tuple[tuple[Edition, ...], ...] = ()
+) -> Edition:
+    """The edition merging ``parts``, one per schedule endpoint in declared order."""
+    identity = "\n".join(f"{part.key}:{part.sha256}" for part in parts)
+    newest = max(parts, key=lambda part: (part.original_key or part.key).rsplit("/", 1)[-1])
+    return Edition(
+        "+".join(part.key for part in parts),
+        hashlib.sha256(identity.encode()).hexdigest()[:12],
+        newest.original_key or newest.key,
+        tuple(parts),
+        history,
+    )
+
+
+def _in_force(candidates: Sequence[Edition], day: date, span_of: SpanOf) -> Edition | None:
+    """The newest candidate whose calendar reaches ``day`` within the lookback."""
+    for examined, candidate in enumerate(candidates):
+        span = span_of(candidate)
+        if span is not None and span[0] <= day <= span[1]:
+            return candidate
+        if examined >= CALENDAR_LOOKBACK_EDITIONS:
+            break
+    return None
+
+
+def resolve_merged(edition: Edition, day: date, span_of: SpanOf) -> Edition:
+    """Each endpoint's archive in force on ``day``, merged; its newest when none is.
+
+    Endpoints choose independently, so one endpoint publishing ahead of its service
+    never hides behind another endpoint's running calendar.
+    """
+    if not edition.history:
+        return edition
+    return merged_edition(
+        [_in_force(history, day, span_of) or history[0] for history in edition.history]
+    )
+
+
+def archive_span_reader(
+    read: Callable[[str], bytes], cache: dict[Edition, tuple[date, date] | None] | None = None
+) -> SpanOf:
+    """Calendar spans of single archives, read once each; unreadable ones have none."""
+    spans = cache if cache is not None else {}
+
+    def span_of(edition: Edition) -> tuple[date, date] | None:
+        if edition not in spans:
+            try:
+                spans[edition] = archive_service_span(read(edition.key))
+            except (ValueError, BadZipFile, EOFError, RuntimeError, zlib.error, csv.Error):
+                spans[edition] = None
+        return spans[edition]
+
+    return span_of
 
 
 def _part_bytes(edition: Edition, read: Callable[[str], bytes]) -> list[bytes]:
@@ -100,6 +169,15 @@ def clean_from_inputs(
     versions: dict[tuple[str, str, SourceFormat], AlertVersion] = {}
     seen: dict[tuple[str, bytes], FeedPoll] = {}
     zone = schedules[day].timezone
+    feed_endpoints: dict[str, Feed] = {
+        endpoint: family
+        for endpoint, kind in feeds.items()
+        for family in REALTIME_FEEDS
+        if kind == family
+    }
+    routes_of_day = RouteIdentity.from_routes(
+        (route["id"], route["short"] or None) for route in schedules[day].search_routes
+    )
 
     def clean_captures() -> Iterator[DayCapture | FeedPoll]:
         for capture in captures:
@@ -111,6 +189,7 @@ def clean_from_inputs(
                     yield capture
                 else:
                     poll, records = read_alert_capture(capture, source[0], seen)
+                    records = routes_of_day.resolve_alerts(records)
                     collect_alerts(versions, source[0], capture.captured_at_utc, records)
                     yield poll
 
@@ -123,11 +202,11 @@ def clean_from_inputs(
         source_lag_seconds=declaration.provider.live_source_lag_seconds,
         routes_without_live_data=routes,
         max_gap_seconds=declaration.realtime.max_gap_seconds or USABLE_SPACING_MAX_SECONDS,
-        feed_endpoints={
-            endpoint: family
-            for endpoint, kind in feeds.items()
-            for family in REALTIME_FEEDS
-            if kind == family
+        feed_endpoints=feed_endpoints,
+        endpoint_route_types={
+            endpoint: frozenset(normalize_route_type(kind) for kind in route_types)
+            for endpoint in feeds
+            if (route_types := declaration.feeds[endpoint].route_types)
         },
     )
     result.alerts = versions if sources else None
@@ -153,6 +232,16 @@ def clean_from_inputs(
         "feeds": [*sorted(set(feeds.values())), *(["alerts"] if sources else [])],
         "unpublished_vehicle_fields": sorted(set(declaration.realtime.unpublished_vehicle_fields)),
     }
+    by_family: dict[str, list[str]] = {}
+    for endpoint, family in sorted(feed_endpoints.items()):
+        by_family.setdefault(family, []).append(endpoint)
+    if result.endpoint_idle or any(len(endpoints) > 1 for endpoints in by_family.values()):
+        # The engine judges coverage from the same declared endpoints and idle times.
+        result.scorecard_declaration["feed_endpoints"] = by_family
+        result.scorecard_declaration["endpoint_idle"] = {
+            endpoint: [[start.isoformat(), end.isoformat()] for start, end in spans]
+            for endpoint, spans in result.endpoint_idle.items()
+        }
     return result
 
 
@@ -203,8 +292,15 @@ def load_contexts(
     cache: dict[Edition, ArchiveScheduleContext | None] | None = None,
     ignored_cache: dict[Edition, dict[str, str]] | None = None,
     archive_cache: dict[str, bytes] | None = None,
+    span_cache: dict[Edition, tuple[date, date] | None] | None = None,
 ) -> tuple[dict[date, ArchiveScheduleContext], list[dict[str, str]]]:
-    """Use the latest valid original for each day and keep evidence of rejected originals."""
+    """Use the latest valid original for each day and keep evidence of rejected originals.
+
+    For each day, the newest edition whose calendar reaches it is used, looking back
+    past editions published ahead of their service or already expired; when none
+    within the lookback reaches the day, the newest valid edition is kept.
+    """
+    span_of = archive_span_reader(read, span_cache)
     provider = manifest.provider
     candidates = [
         (effective, edition)
@@ -222,9 +318,11 @@ def load_contexts(
     seen_ignored: set[Edition] = set()
     for candidate_day in days:
         newest: ArchiveScheduleContext | None = None
-        for ident, (effective, edition) in enumerate(candidates, 1):
+        examined = 0
+        for ident, (effective, listed) in enumerate(candidates, 1):
             if effective > candidate_day:
                 continue
+            edition = resolve_merged(listed, candidate_day, span_of)
             if edition not in contexts:
                 payload = (
                     archive_cache.get(edition.sha256)
@@ -282,15 +380,17 @@ def load_contexts(
                 context = cached.for_dates(days)
                 scoped[edition] = context
             newest = newest or context
-            # An edition published ahead of its service gives way to the older
-            # edition still running; an expired one keeps the newest choice.
-            if context.service_starts_after(candidate_day):
-                continue
-            selected[candidate_day] = context if context.serves(candidate_day) else newest
-            break
-        else:
-            if newest is not None:
-                selected[candidate_day] = newest
+            # A merged edition already holds each endpoint's archive in force. An
+            # edition that does not reach the day, published ahead of its service
+            # or expired, gives way to an older one that does.
+            if listed.history or context.serves(candidate_day):
+                selected[candidate_day] = context
+                break
+            examined += 1
+            if examined > CALENDAR_LOOKBACK_EDITIONS:
+                break
+        if candidate_day not in selected and newest is not None:
+            selected[candidate_day] = newest
         if candidate_day == day and day not in selected:
             break
     return selected, ignored

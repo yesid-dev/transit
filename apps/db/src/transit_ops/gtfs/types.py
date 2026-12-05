@@ -94,6 +94,8 @@ _EXTENDED_ROUTE_TYPES: tuple[tuple[range, int], ...] = (
 
 def normalize_route_type(route_type: int) -> int:
     """The base GTFS route type of a base or extended route_type value."""
+    if route_type < 0:
+        raise ValueError("route_type must not be negative")
     for values, base in _EXTENDED_ROUTE_TYPES:
         if route_type in values:
             return base

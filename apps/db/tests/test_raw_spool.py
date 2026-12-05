@@ -535,6 +535,7 @@ def test_clean_days_use_the_declared_max_gap(monkeypatch, declared, used):
     class Schedule:
         route_types: dict[str, int] = {}
         timezone = ZONE
+        search_routes: tuple[dict[str, object], ...] = ()
 
     monkeypatch.setattr(clean_day_inputs, "build_clean_day", build)
     with pytest.raises(Stop):

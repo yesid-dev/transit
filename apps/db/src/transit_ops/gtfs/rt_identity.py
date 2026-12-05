@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 
 from google.transit.gtfs_realtime_pb2 import TripDescriptor
 
+from transit_ops.providers.alert_record import AlertRecord
+
 
 @dataclass(frozen=True)
 class RouteIdentity:
-    """Static route IDs and the short names that name exactly one of them."""
+    """One service day's route IDs and the short names that name exactly one of them.
+
+    Build one per service day: versioned route IDs can change between editions,
+    and a short name that names two days' versions would otherwise look ambiguous.
+    """
 
     route_ids: frozenset[str] = frozenset()
     aliases: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
@@ -34,6 +40,35 @@ class RouteIdentity:
             return route_id
         return self.aliases.get(route_id, route_id)
 
+    def resolve_descriptor(self, trip: TripDescriptor) -> None:
+        """Replace a descriptor's route short name with its route ID, in place."""
+        if trip.route_id:
+            resolved = self.resolve(trip.route_id)
+            if resolved != trip.route_id:
+                trip.route_id = resolved
+
+    def resolve_alerts(self, records: Iterable[AlertRecord]) -> tuple[AlertRecord, ...]:
+        """Alert records whose informed route short names name their route IDs."""
+        resolved = []
+        for record in records:
+            entities = tuple(
+                replace(entity, route_id=self.resolve(entity.route_id))
+                if entity.route_id and self.resolve(entity.route_id) != entity.route_id
+                else entity
+                for entity in record.informed_entities
+            )
+            changed = entities != record.informed_entities
+            resolved.append(replace(record, informed_entities=entities) if changed else record)
+        return tuple(resolved)
+
+
+def resolve_trip_id(
+    trip: TripDescriptor, entity_id: str | None, known_trip: Callable[[str], bool]
+) -> None:
+    """Give a trip update that leaves trip_id empty its entity ID, when that is a scheduled trip."""
+    if entity_id and not trip.trip_id and known_trip(entity_id):
+        trip.trip_id = entity_id
+
 
 def resolve_descriptor(
     trip: TripDescriptor,
@@ -41,15 +76,6 @@ def resolve_descriptor(
     known_trip: Callable[[str], bool],
     routes: RouteIdentity,
 ) -> None:
-    """Complete a realtime trip descriptor in place.
-
-    A trip update that leaves trip_id empty takes its entity ID when that ID is a
-    scheduled trip_id exactly. A route_id that no scheduled route has, but that is
-    the short name of exactly one scheduled route, becomes that route's ID.
-    """
-    if entity_id and not trip.trip_id and known_trip(entity_id):
-        trip.trip_id = entity_id
-    if trip.route_id:
-        resolved = routes.resolve(trip.route_id)
-        if resolved != trip.route_id:
-            trip.route_id = resolved
+    """Complete a realtime trip descriptor in place: trip_id first, then its route."""
+    resolve_trip_id(trip, entity_id, known_trip)
+    routes.resolve_descriptor(trip)

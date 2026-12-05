@@ -1,4 +1,4 @@
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import groupby
@@ -112,12 +112,15 @@ def judge_polls(
     consumed_captures: Collection[CaptureKey] | None,
     service_spans: Sequence[tuple[datetime, datetime]],
     source_lag_seconds: int,
+    endpoint_spans: Mapping[tuple[str, str], Sequence[tuple[datetime, datetime]]] | None = None,
 ) -> list[PollVerdict]:
     """Judge once, in stable time order, returning the first failed test per poll.
 
     Equal-time polls share earlier history, independently of their input order.
     Each endpoint of a family keeps its own header history, so independent
-    publishers of one family never hold each other back.
+    publishers of one family never hold each other back. ``endpoint_spans``
+    replaces the service spans for an endpoint that serves only some modes: an
+    empty poll outside its own modes' service is then usable.
     """
     if read_source == "daily_pass" and consumed_captures is None:
         raise ValueError("daily_pass requires consumed_captures")
@@ -125,6 +128,10 @@ def judge_polls(
         raise ValueError("source_lag_seconds must not be negative")
     _validate_times(polls, service_spans)
     service_spans = [(_utc(start), _utc(end)) for start, end in service_spans]
+    own_spans = {
+        source: [(_utc(start), _utc(end)) for start, end in spans]
+        for source, spans in (endpoint_spans or {}).items()
+    }
     newest: dict[tuple[str, str], datetime] = {}
     verdicts: list[PollVerdict] = []
     for _, group in groupby(
@@ -138,7 +145,7 @@ def judge_polls(
                     p,
                     newest.get(p.source),
                     consumed_captures,
-                    service_spans,
+                    own_spans.get(p.source, service_spans),
                     source_lag_seconds,
                 ),
             )
@@ -159,6 +166,7 @@ def usable_polls(
     consumed_captures: Collection[CaptureKey] | None,
     service_spans: Sequence[tuple[datetime, datetime]],
     source_lag_seconds: int,
+    endpoint_spans: Mapping[tuple[str, str], Sequence[tuple[datetime, datetime]]] | None = None,
 ) -> list[PollFacts]:
     """Return usable polls unchanged, in stable ascending time order."""
     return [
@@ -169,6 +177,7 @@ def usable_polls(
             consumed_captures=consumed_captures,
             service_spans=service_spans,
             source_lag_seconds=source_lag_seconds,
+            endpoint_spans=endpoint_spans,
         )
         if v.reason is None
     ]
@@ -197,6 +206,26 @@ def covered_intervals(
         else:
             intervals.append(CoveredInterval(time, time, 1))
     return intervals
+
+
+def union_intervals(
+    intervals: Sequence[CoveredInterval], *, max_gap_seconds: int = USABLE_SPACING_MAX_SECONDS
+) -> list[CoveredInterval]:
+    """Join intervals that overlap or lie within ``max_gap_seconds`` of each other."""
+    joined: list[CoveredInterval] = []
+    for interval in sorted(intervals, key=lambda item: (item.start_utc, item.end_utc)):
+        if joined and (
+            interval.start_utc - joined[-1].end_utc
+        ).total_seconds() <= max_gap_seconds:
+            last = joined[-1]
+            joined[-1] = CoveredInterval(
+                last.start_utc,
+                max(last.end_utc, interval.end_utc),
+                last.usable_poll_count + interval.usable_poll_count,
+            )
+        else:
+            joined.append(interval)
+    return joined
 
 
 def intersect_intervals(

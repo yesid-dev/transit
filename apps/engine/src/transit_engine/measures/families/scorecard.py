@@ -12,7 +12,11 @@ from typing import Any
 
 import duckdb
 
-from transit_engine.capture import MAX_POLL_SPACING_SECONDS
+from transit_engine.capture import (
+    MAX_POLL_SPACING_SECONDS,
+    POLL_FEED_PATTERN,
+    feed_family_sql,
+)
 from transit_engine.clean_manifest import (
     FEED_POLLS,
     PREDICTION_SAMPLES,
@@ -88,20 +92,26 @@ _STATE_PRIORITY = (
     "not_tracked",
     "not_measured",
 )
-_POLL_SCOPE = """
+_POLL_SCOPE = f"""
     provider = ? AND cleaning_version = ANY(?)
-    AND feed IN ('trip_updates', 'vehicle_positions', 'alerts', 'i3_alerts', 'service_alerts')
+    AND regexp_matches(feed, '{POLL_FEED_PATTERN}')
 """
+_FAMILY = feed_family_sql(pattern=POLL_FEED_PATTERN)
 # Clean windows can overlap around midnight. Time batches keep each attempt and all
 # its copies together, even when those copies come from different cleaning versions.
+# ``endpoint`` keeps the publishing endpoint; ``feed`` is its scorecard family.
 _POLLS = f"""
-    SELECT DISTINCT ON (feed, captured_at_utc, attempt_id)
-        CASE WHEN feed IN ('i3_alerts', 'service_alerts') THEN 'alerts' ELSE feed END AS feed,
-        epoch_us(captured_at_utc) AS captured, attempt_id, result,
+    SELECT DISTINCT ON (endpoint, captured_at_utc, attempt_id)
+        CASE WHEN family IN ('i3_alerts', 'service_alerts') THEN 'alerts' ELSE family END
+            AS feed,
+        endpoint, epoch_us(captured_at_utc) AS captured, attempt_id, result,
         epoch_us(feed_timestamp_utc) AS published
-    FROM read_parquet(?, hive_partitioning = false)
-    WHERE {_POLL_SCOPE} AND captured_at_utc >= ? AND captured_at_utc < ?
-    ORDER BY feed, captured_at_utc, attempt_id,
+    FROM (
+        SELECT *, feed AS endpoint, {_FAMILY} AS family
+        FROM read_parquet(?, hive_partitioning = false)
+        WHERE {_POLL_SCOPE} AND captured_at_utc >= ? AND captured_at_utc < ?
+    )
+    ORDER BY endpoint, captured_at_utc, attempt_id,
         CASE result WHEN 'ok' THEN 0 WHEN 'empty' THEN 1 WHEN 'duplicate' THEN 2 ELSE 3 END,
         service_date
 """
@@ -191,7 +201,7 @@ def _feed_batch_metrics(
         "outcomes AS (SELECT feed, result, count(*) AS attempts, count(published) AS dated "
         "FROM polls GROUP BY feed, result)",
         f"""timed AS (
-            SELECT feed, captured, attempt_id,
+            SELECT feed, endpoint, captured, attempt_id,
                 CASE WHEN result IN ({_VALID_POLL_RESULTS_SQL}) THEN published END AS published
             FROM polls
         )""",
@@ -200,43 +210,48 @@ def _feed_batch_metrics(
     if want_interval:
         # Carry the last attempt time, last valid publication and outstanding gap
         # since the last update across batches. Seed rows participate in windows only.
+        # Each endpoint is its own publisher: spacing, runs and timestamp order are
+        # followed per endpoint, and only the bins combine a family's endpoints.
         ctes.append(
             f"""entries AS (
-                SELECT feed, captured, attempt_id, published, false AS prior_gap
+                SELECT feed, endpoint, captured, attempt_id, published, false AS prior_gap
                 FROM timed
                 UNION ALL
-                SELECT feed, captured, '' AS attempt_id, published, prior_gap
+                SELECT feed, endpoint, captured, '' AS attempt_id, published, prior_gap
                 FROM (SELECT unnest(?::STRUCT(
-                    feed VARCHAR, captured BIGINT, published BIGINT, prior_gap BOOLEAN
+                    feed VARCHAR, endpoint VARCHAR, captured BIGINT, published BIGINT,
+                    prior_gap BOOLEAN
                 )[], recursive := true))
             ), steps AS (
                 SELECT *, captured - lag(captured) OVER captures AS spacing
-                FROM entries WINDOW captures AS (PARTITION BY feed ORDER BY captured, attempt_id)
+                FROM entries
+                WINDOW captures AS (PARTITION BY endpoint ORDER BY captured, attempt_id)
             ), runs AS (
                 SELECT *, count(*) FILTER (spacing > {MAX_POLL_SPACING_SECONDS * _MICROSECONDS})
-                    OVER (PARTITION BY feed ORDER BY captured, attempt_id
+                    OVER (PARTITION BY endpoint ORDER BY captured, attempt_id
                           ROWS UNBOUNDED PRECEDING) - prior_gap::INTEGER AS run
                 FROM steps
             ), timestamped AS (
                 SELECT *, lag(published) OVER (
-                    PARTITION BY feed ORDER BY captured, attempt_id
+                    PARTITION BY endpoint ORDER BY captured, attempt_id
                 ) AS previous
                 FROM runs WHERE published IS NOT NULL
             ), changes AS (
                 SELECT * FROM timestamped WHERE published IS DISTINCT FROM previous
             ), updates AS (
                 SELECT feed, (published - previous) / {_MICROSECONDS} AS seconds,
-                    run <> lag(run) OVER (PARTITION BY feed ORDER BY captured, attempt_id)
+                    run <> lag(run) OVER (PARTITION BY endpoint ORDER BY captured, attempt_id)
                         AS capture_gap
                 FROM changes
             ), last_update AS (
-                SELECT feed, max(run) AS update_run FROM changes GROUP BY feed
+                SELECT endpoint, max(run) AS update_run FROM changes GROUP BY endpoint
             ), checkpoint AS (
-                SELECT feed, arg_max(captured, row(captured, attempt_id)) AS captured,
+                SELECT any_value(feed) AS feed, endpoint,
+                    arg_max(captured, row(captured, attempt_id)) AS captured,
                     arg_max(published, row(captured, attempt_id)) AS published,
                     coalesce(max(run + runs.prior_gap::INTEGER) > update_run, false) AS prior_gap
-                FROM runs LEFT JOIN last_update USING (feed)
-                GROUP BY feed, update_run
+                FROM runs LEFT JOIN last_update USING (endpoint)
+                GROUP BY endpoint, update_run
             ), interval_classified AS (
                 SELECT feed, seconds, CASE WHEN capture_gap THEN 'capture_gap'
                     WHEN seconds < 0 THEN 'backwards_timestamp' END AS reason

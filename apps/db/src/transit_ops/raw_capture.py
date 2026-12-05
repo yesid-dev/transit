@@ -216,8 +216,13 @@ def _source(feed: FeedConfig) -> str:
     )
     url = urlsplit(source)
     loopback = url.scheme == "http" and url.hostname in {"127.0.0.1", "::1", "localhost"}
-    if not url.hostname or url.username is not None or not (url.scheme == "https" or loopback):
-        raise CaptureError("Feed URL must use HTTPS or local loopback HTTP")
+    declared_http = url.scheme == "http" and feed.allow_http
+    if (
+        not url.hostname
+        or url.username is not None
+        or not (url.scheme == "https" or loopback or declared_http)
+    ):
+        raise CaptureError("Feed URL must use HTTPS, local loopback HTTP, or declared HTTP")
     return source
 
 
@@ -546,6 +551,8 @@ class CaptureRunner:
         if endpoints is not None and not endpoints <= enabled:
             raise CaptureError("Unknown or disabled capture feed")
         saved_static = _load_static_state(static_state) if storage is not None else {}
+        # Entries of feeds this run does not check are written back unchanged.
+        self._saved_static = saved_static
         self.polls = []
         for key, feed in manifest.feeds.items():
             if key not in enabled or (endpoints is not None and key not in endpoints):
@@ -599,7 +606,10 @@ class CaptureRunner:
     def _save_static_state(self) -> None:
         if self.static_state is None:
             return
-        feeds: dict[str, dict[str, str]] = {}
+        checked = {item.feed.endpoint_key for item in self.polls}
+        feeds: dict[str, dict[str, str]] = {
+            key: entry for key, entry in self._saved_static.items() if key not in checked
+        }
         for item in self.polls:
             if item.feed.feed_kind not in STATIC:
                 continue

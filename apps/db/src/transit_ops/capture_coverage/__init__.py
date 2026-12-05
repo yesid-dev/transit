@@ -11,6 +11,7 @@ from .rules import (
     covered_intervals,
     intersect_intervals,
     judge_polls,
+    union_intervals,
     usable_polls,
 )
 
@@ -27,5 +28,6 @@ __all__ = [
     "covered_intervals",
     "intersect_intervals",
     "judge_polls",
+    "union_intervals",
     "usable_polls",
 ]

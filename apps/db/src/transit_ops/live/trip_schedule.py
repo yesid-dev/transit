@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from transit_ops.clean_day_inputs import Edition
+from transit_ops.clean_day_inputs import CALENDAR_LOOKBACK_EDITIONS, Edition, resolve_merged
 from transit_ops.clean_days import discover_editions
 from transit_ops.core.models import ProviderManifest
 from transit_ops.gtfs.rt_identity import RouteIdentity
@@ -117,10 +117,11 @@ class DaySchedule:
 class Calendar:
     regular: list[tuple[str, date, date, tuple[bool, ...]]]
     exceptions: dict[date, dict[str, bool]]
-    coverage: tuple[date, date]
+    # First and last dates the calendar can run service; None without any.
+    coverage: tuple[date, date] | None
 
     def on(self, day: date) -> set[str] | None:
-        if not self.coverage[0] <= day <= self.coverage[1]:
+        if self.coverage is None or not self.coverage[0] <= day <= self.coverage[1]:
             return None
         active = {
             service
@@ -167,9 +168,12 @@ def _calendar(archive: ZipFile) -> Calendar:
     for row in _archive_rows(archive, "calendar_dates.txt", optional=True):
         day = parse_gtfs_date(row["date"], field_name="date")
         exceptions[day][row["service_id"]] = row["exception_type"] == "1"
-    starts = [row[1] for row in regular] + list(exceptions)
-    ends = [row[2] for row in regular] + list(exceptions)
-    return Calendar(regular, dict(exceptions), (min(starts), max(ends)))
+    # A removal (exception_type 2) never extends the dates the calendar runs.
+    added = [day for day, services in exceptions.items() if any(services.values())]
+    starts = [row[1] for row in regular] + added
+    ends = [row[2] for row in regular] + added
+    coverage = (min(starts), max(ends)) if starts else None
+    return Calendar(regular, dict(exceptions), coverage)
 
 
 def _selected_trips(
@@ -328,34 +332,47 @@ class LiveTripSchedule:
         return path
 
     def _span(self, edition: Edition) -> tuple[date, date] | None:
+        """The edition's calendar span; raises when its archive cannot be read."""
         if edition.sha256 not in self._spans:
-            try:
-                with ZipFile(self._archive(edition)) as archive:
-                    self._spans[edition.sha256] = _calendar(archive).coverage
-            except SCHEDULE_ERRORS:
-                # An unreadable edition is still chosen, and reported, as before.
-                return None
+            with ZipFile(self._archive(edition)) as archive:
+                self._spans[edition.sha256] = _calendar(archive).coverage
         return self._spans[edition.sha256]
+
+    def _part_span(self, edition: Edition) -> tuple[date, date] | None:
+        try:
+            return self._span(edition)
+        except SCHEDULE_ERRORS:
+            return None
 
     def _in_force(
         self, editions: Mapping[date, tuple[Edition, ...]], by_date: list[date], day: date
     ) -> tuple[date, Edition] | None:
         """The newest edition on or before ``day`` whose calendar reaches it.
 
-        An edition published ahead of its first service date gives way to the
-        older edition still running; when none covers the day, the newest stays.
+        An edition that does not reach the day, published ahead of its service or
+        expired, gives way to an older one that does, within the lookback; when
+        none does, the newest stays. A merged edition picks each endpoint's
+        archive this way on its own.
         """
-        newest: tuple[date, Edition] | None = None
-        for effective in by_date:
-            if effective > day:
+        listed = [(effective, editions[effective][0]) for effective in by_date if effective <= day]
+        if not listed:
+            return None
+        effective, newest = listed[0]
+        if newest.history:
+            return effective, resolve_merged(newest, day, self._part_span)
+        for examined, (effective, edition) in enumerate(listed):
+            try:
+                span = self._span(edition)
+            except SCHEDULE_ERRORS:
+                if examined == 0:
+                    # An unreadable newest edition is still chosen, and reported, as before.
+                    return effective, edition
                 continue
-            candidate = (effective, editions[effective][0])
-            newest = newest or candidate
-            span = self._span(candidate[1])
-            if span is not None and span[0] > day:
-                continue
-            return candidate if span is None or day <= span[1] else newest
-        return newest
+            if span is not None and span[0] <= day <= span[1]:
+                return effective, edition
+            if examined >= CALENDAR_LOOKBACK_EDITIONS:
+                break
+        return listed[0]
 
     def _load(self, today: date) -> dict[date, DaySchedule | None]:
         editions = discover_editions(self.raw, self.prefix, self.manifest)
