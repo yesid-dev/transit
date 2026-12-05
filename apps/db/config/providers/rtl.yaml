@@ -1,0 +1,90 @@
+# RTL, Réseau de transport de Longueuil (Longueuil, QC).
+# Geometry ships in shapes.txt (no GIS bundle).
+# Realtime feeds use the shared Chrono SAEIV APIM key (CHRONO_SAEIV_API_KEY);
+# phase_seconds are staggered across STS, RTL and exo to stay under APIM limits.
+# Never inline credentials here.
+
+declaration: 2
+id: rtl
+name: Réseau de transport de Longueuil
+labels:
+  en: {city: Longueuil, operator: RTL}
+  fr: {city: Longueuil, operator: RTL}
+timezone: America/Toronto
+default_locale: fr
+feed_languages: [fr]
+website: https://www.rtl-longueuil.qc.ca/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: Conditions d'utilisation des données GTFS du RTL
+  terms_url: https://www.rtl-longueuil.qc.ca/donnees-ouvertes
+  review: accepted
+download_licence:
+  checked_on: "2026-12-05"
+  name:
+    en: "RTL GTFS Data Terms of Use"
+    fr: "Conditions d'utilisation des données GTFS du RTL"
+  attribution:
+    en: "Contains open data provided by the Réseau de transport de Longueuil (RTL)."
+    fr: "Contient des données ouvertes fournies par le Réseau de transport de Longueuil (RTL)."
+  url:
+    en: https://www.rtl-longueuil.qc.ca/donnees-ouvertes
+    fr: https://www.rtl-longueuil.qc.ca/donnees-ouvertes
+  limits:
+    en: "The RTL grants a non-exclusive, revocable right to use its GTFS data as is, without warranty, and grants no right to use RTL trademarks or logos."
+    fr: "Le RTL accorde un droit non exclusif et révocable d'utiliser ses données GTFS telles quelles, sans garantie, sans droit d'utilisation des marques de commerce ou logos du RTL."
+  non_endorsement:
+    en: "Transit is independent of the RTL. The RTL does not sponsor or endorse Transit."
+    fr: "Transit est indépendant du RTL. Le RTL ne commandite ni n'approuve Transit."
+  source: {en: "the RTL", fr: "du RTL"}
+attribution:
+  en: "Contains open data provided by the Réseau de transport de Longueuil (RTL)."
+  fr: "Contient des données ouvertes fournies par le Réseau de transport de Longueuil (RTL)."
+reading_population: vehicle_evidence
+live_source_lag_seconds: 60
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://www.rtl-longueuil.qc.ca/transit/latestfeed/RTL.zip
+    url_env: RTL_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 05:35 UTC (00:35 or 01:35 Toronto), staggered after STO.
+    phase_seconds: 20100
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://rtl.chrono-saeiv.com/api/opendata/v1/RTL/vehicleposition
+    url_env: RTL_RT_VEHICLE_POSITIONS_URL
+    auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
+    every_seconds: 60
+    phase_seconds: 15
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://exo.chrono-saeiv.com/api/opendata/v1/RTL/tripupdate
+    url_env: RTL_RT_TRIP_UPDATES_URL
+    auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
+    every_seconds: 60
+    phase_seconds: 25
+  - family: alerts
+    format: gtfs-rt
+    url: https://exo.chrono-saeiv.com/api/opendata/v1/RTL/alert
+    url_env: RTL_SERVICE_ALERTS_URL
+    auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
+    every_seconds: 300
+    phase_seconds: 35
+
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/rtl/static/basemap/longueuil.pmtiles
+  basemap_bounds: [-74.3, 44.8, -72.6, 46.2]
+  posters_url: /map/basemap-longueuil-posters.json
+overrides:
+  # Reading filter padded beyond verified stops bbox [-73.57805, 45.38377, -73.31725, 45.63735].
+  bounds: [-73.70, 45.30, -73.20, 45.72]
+  fit_bounds: [-73.58, 45.38, -73.31, 45.64]
+  max_bounds: [-73.85, 45.22, -73.08, 45.80]
+  geocode_context: Longueuil, Québec

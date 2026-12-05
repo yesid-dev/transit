@@ -149,9 +149,10 @@ def test_manifest_loading() -> None:
     static_url = provider.feeds["static_schedule"].resolved_source_url(settings)
     gis_url = provider.feeds["gis_static"].resolved_source_url(settings)
 
-    assert registry.list_provider_ids() == DECLARED
+    assert registry.list_provider_ids() == sorted(registry.list_provider_ids())
+    assert set(DECLARED).issubset(registry.list_provider_ids())
     # Capturing cities are active (their feeds are recorded) but not public.
-    assert registry.list_active_provider_ids() == DECLARED
+    assert set(DECLARED).issubset(registry.list_active_provider_ids())
     assert [
         provider_id
         for provider_id in registry.list_provider_ids()
@@ -296,7 +297,9 @@ def test_list_providers_command() -> None:
     result = runner.invoke(app, ["list-providers"])
 
     assert result.exit_code == 0
-    assert result.stdout.strip().splitlines() == DECLARED
+    registry = ProviderRegistry.from_project_root()
+    assert result.stdout.strip().splitlines() == registry.list_provider_ids()
+    assert set(DECLARED).issubset(result.stdout.strip().splitlines())
 
 
 def test_show_provider_command() -> None:

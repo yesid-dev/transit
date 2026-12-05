@@ -1,0 +1,90 @@
+# exo Trains, Réseau de transport métropolitain (Greater Montréal, QC).
+# Geometry ships in shapes.txt (no GIS bundle).
+# Realtime feeds use the shared Chrono SAEIV APIM key (CHRONO_SAEIV_API_KEY);
+# phase_seconds are staggered across STS, RTL and exo to stay under APIM limits.
+# Never inline credentials here.
+
+declaration: 2
+id: exo
+name: exo (Réseau de transport métropolitain)
+labels:
+  en: {city: Greater Montréal, operator: exo}
+  fr: {city: Grand Montréal, operator: exo}
+timezone: America/Toronto
+default_locale: fr
+feed_languages: [fr]
+website: https://exo.quebec/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: CC BY 4.0
+  terms_url: https://exo.quebec/fr/a-propos/donnees-ouvertes
+  review: accepted
+download_licence:
+  checked_on: "2026-12-05"
+  name:
+    en: "Creative Commons Attribution 4.0 (CC BY 4.0)"
+    fr: "Creative Commons Attribution 4.0 (CC BY 4.0)"
+  attribution:
+    en: "Source: exo (Réseau de transport métropolitain), CC BY 4.0."
+    fr: "Source : exo (Réseau de transport métropolitain), CC BY 4.0."
+  url:
+    en: "https://creativecommons.org/licenses/by/4.0/"
+    fr: "https://creativecommons.org/licenses/by/4.0/deed.fr"
+  limits:
+    en: "The data is provided as is, without warranty, and may contain errors."
+    fr: "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs."
+  non_endorsement:
+    en: "Transit is independent of exo (Réseau de transport métropolitain). exo does not sponsor or endorse Transit."
+    fr: "Transit est indépendant d’exo (Réseau de transport métropolitain). exo ne commandite ni n’approuve Transit."
+  source: {en: "exo", fr: "d’exo"}
+attribution:
+  en: "Contains exo (Réseau de transport métropolitain) data made available under CC BY 4.0."
+  fr: "Contient des données d’exo (Réseau de transport métropolitain) mises à disposition selon la licence CC BY 4.0."
+reading_population: vehicle_evidence
+live_source_lag_seconds: 60
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://exo.quebec/uploads/ressources-telechargeables/a-propos/donnees-ouvertes/trains/google_transit.zip
+    url_env: EXO_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 05:40 UTC (00:40 or 01:40 Toronto), staggered after RTL.
+    phase_seconds: 20400
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://exo.chrono-saeiv.com/api/opendata/v1/TRAINS/vehicleposition
+    url_env: EXO_RT_VEHICLE_POSITIONS_URL
+    auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
+    every_seconds: 60
+    phase_seconds: 40
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://exo.chrono-saeiv.com/api/opendata/v1/TRAINS/tripupdate
+    url_env: EXO_RT_TRIP_UPDATES_URL
+    auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
+    every_seconds: 60
+    phase_seconds: 50
+  - family: alerts
+    format: gtfs-rt
+    url: https://exo.chrono-saeiv.com/api/opendata/v1/TRAINS/alert
+    url_env: EXO_SERVICE_ALERTS_URL
+    auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
+    every_seconds: 300
+    phase_seconds: 55
+
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/exo/static/basemap/exo.pmtiles
+  basemap_bounds: [-74.8, 44.9, -72.5, 46.3]
+  posters_url: /map/basemap-exo-posters.json
+overrides:
+  # Reading filter padded beyond verified trains stops bbox [-74.14091, 45.36062, -73.17849, 45.77317].
+  bounds: [-74.30, 45.25, -73.05, 45.90]
+  fit_bounds: [-74.15, 45.35, -73.17, 45.78]
+  max_bounds: [-74.50, 45.15, -72.90, 46.05]
+  geocode_context: Grand Montréal, Québec
