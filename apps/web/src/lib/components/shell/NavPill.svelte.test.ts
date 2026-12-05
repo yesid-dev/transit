@@ -424,3 +424,52 @@ it.each(['en', 'fr'] as const)(
 		}
 	},
 );
+
+describe('city picker size', () => {
+	const base = PublicProviderCatalogSchema.parse(catalog).providers[0];
+	// Invented cities in two provinces; the first keeps the fixture's own labels.
+	const many = (count: number) =>
+		Array.from({ length: count }, (_, index) => ({
+			...base,
+			id: `city-${index}`,
+			labels: {
+				en: { city: `Town ${index}`, operator: `Lines ${index}` },
+				fr: { city: `Ville ${index}`, operator: `Lignes ${index}` },
+			},
+			geocode_context: `Town ${index}, ${index % 2 ? 'Québec' : 'Alberta'}`,
+		}));
+
+	it('keeps the native select for a short catalog', () => {
+		const providers = many(6);
+		const view = render(NavPill, { props: { locale: 'en', providerId: 'city-0', providers } });
+		const scope = view.container.querySelector<HTMLElement>('[data-slot="site-header-network"]')!;
+		expect(within(scope).getByRole('combobox')).toHaveValue('city-0');
+		expect(scope.querySelector('[data-slot="city-picker"]')).toBeNull();
+	});
+
+	it.each(['en', 'fr'] as const)(
+		'offers the searchable province list for a long catalog in %s',
+		(locale) => {
+			const providers = many(7);
+			const view = render(NavPill, { props: { locale, providerId: 'city-1', providers } });
+			const scope = view.container.querySelector<HTMLElement>('[data-slot="site-header-network"]')!;
+			expect(within(scope).queryByRole('combobox')).toBeNull();
+			const words = navPillCopy[locale];
+			const trigger = within(scope).getByRole('button', { name: new RegExp(words.network) });
+			expect(trigger.getAttribute('aria-label')).toContain(locale === 'fr' ? 'Ville 1' : 'Town 1');
+			const panel = scope.querySelector<HTMLElement>('[data-slot="city-picker-panel"]')!;
+			const groups = [...panel.querySelectorAll('.city-group-name')].map((node) =>
+				node.textContent?.replace(/\s+/g, ' ').trim(),
+			);
+			expect(groups).toEqual(
+				locale === 'fr' ? ['Alberta 4', 'Québec 3'] : ['Alberta 4', 'Quebec 3'],
+			);
+			const link = within(panel).getByRole('link', {
+				name: new RegExp(locale === 'fr' ? 'Ville 6' : 'Town 6'),
+			});
+			expect(
+				new URL(link.getAttribute('href')!, 'https://transit.test').searchParams.get('provider'),
+			).toBe('city-6');
+		},
+	);
+});

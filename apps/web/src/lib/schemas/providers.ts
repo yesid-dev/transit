@@ -51,6 +51,8 @@ export const PublicCitySchema = PublicProviderSchema.extend({
 		.nullable()
 		.optional(),
 	live_source_lag_seconds: z.int().nonnegative().optional(),
+	/** Declared capture spacing after which a missing reading counts as a gap. */
+	max_gap_seconds: z.int().positive().optional(),
 	/** Declared first day of the city's record. */
 	record_from: z.iso.date().nullable().optional(),
 	lines_without_live_data: z.array(

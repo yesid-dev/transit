@@ -116,6 +116,12 @@ def city_catalog() -> dict[str, Any]:
                 "basemap_url": map_info.get("basemap_url"),
                 "attribution": attribution_text,
                 "live_source_lag_seconds": declaration.get("live_source_lag_seconds", 0),
+                # The declared capture spacing after which a missing reading counts as a gap.
+                **(
+                    {"max_gap_seconds": declaration["max_gap_seconds"]}
+                    if isinstance(declaration.get("max_gap_seconds"), int)
+                    else {}
+                ),
                 "alert_links": declaration.get("alert_links") or {},
                 "inputs": inputs,
                 "download_licence": declaration.get("download_licence"),

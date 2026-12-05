@@ -25,7 +25,7 @@ from transit_engine.measures import (
     punctuality_query,
     read_window,
 )
-from transit_engine.ranking import Ranking, rank, wilson_interval
+from transit_engine.ranking import LineSchedule, Ranking, rank, wilson_interval
 from transit_engine.server import Engine
 from transit_engine.store import Store
 
@@ -573,3 +573,14 @@ def test_non_line_rankings_skip_line_schedules(
         before = calls
         rank(store, Ranking(Question("on_time", "stm", THURSDAY, THURSDAY), kind))
         assert calls > before
+
+
+@pytest.mark.parametrize(
+    ("route_types", "expected"),
+    [({0}, "0:regular"), ({3}, "3:regular"), ({4}, "4:regular"), ({1501}, "1501:regular")],
+)
+def test_service_class_keeps_ferry_and_communal_taxi_route_types(
+    route_types: set[int], expected: str
+) -> None:
+    # The web names each mode from this numeric key; extended types are never folded away.
+    assert LineSchedule(route_types=route_types, trips=4).service_class == expected

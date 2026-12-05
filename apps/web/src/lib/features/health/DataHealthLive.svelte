@@ -26,6 +26,12 @@
 	import ScreenTitle from '../record/ScreenTitle.svelte';
 	import StateMark from '../record/StateMark.svelte';
 	import { choose } from '../record/recordText.ts';
+	import AgencyCapabilitiesList from './AgencyCapabilitiesList.svelte';
+	import {
+		agencyCapabilities,
+		capabilitySummary,
+		type CapabilityProvider,
+	} from '#lib/site/providerCapabilities.ts';
 
 	let {
 		city,
@@ -34,6 +40,7 @@
 		operator,
 		operatorOf,
 		alerts = { tracked: true },
+		provider = null,
 		locale,
 	}: {
 		city: string | null;
@@ -42,6 +49,8 @@
 		operator: string;
 		operatorOf?: string | null;
 		alerts?: { tracked: boolean; officialUrl?: string };
+		/** The city's catalog entry, for what its agency publishes. */
+		provider?: CapabilityProvider | null;
 		locale: Locale;
 	} = $props();
 
@@ -137,6 +146,15 @@
 		)}
 		errorLink={localizeHref('/metrics', locale, city ?? undefined) + '#about-transit'}
 		captureText={text ?? labels.no_live_data}
+		additionalFields={provider
+			? [
+					{
+						key: 'publishes',
+						label: t('What the agency publishes', 'Ce que publie la société'),
+						text: capabilitySummary(agencyCapabilities(provider, locale), locale),
+					},
+				]
+			: []}
 	/>
 {/snippet}
 
@@ -252,6 +270,11 @@
 								<p class="mt-3 text-small text-muted-foreground">{hold}</p>
 							{:else}<StateMark state="no_live_data" {locale} />{/if}
 							{@render alertsGap()}
+							{#if provider}<AgencyCapabilitiesList
+									{provider}
+									{locale}
+									title={t('What this agency publishes', 'Ce que publie cette société')}
+								/>{/if}
 						</RecordCard>
 					</div>
 				</RecordGroup>

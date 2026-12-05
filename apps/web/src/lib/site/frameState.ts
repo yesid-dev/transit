@@ -19,9 +19,9 @@ export const FRAME_DAY_TYPES = ['weekday', 'weekend'] as const;
 export type FrameDayType = (typeof FRAME_DAY_TYPES)[number];
 export const FRAME_TIME_BANDS = ['morning', 'midday', 'afternoon', 'evening', 'overnight'] as const;
 export type FrameTimeBand = (typeof FRAME_TIME_BANDS)[number];
-export const FRAME_ROUTE_TYPES = [0, 1, 2, 3, 4, 5, 6, 7, 11, 12] as const;
+export const FRAME_ROUTE_TYPES = [0, 1, 2, 3, 4, 5, 6, 7, 11, 12, 1501] as const;
 export type FrameRouteType = (typeof FRAME_ROUTE_TYPES)[number];
-export const CANONICAL_ROUTE_TYPE_ORDER = [3, 1, 0, 2, 4, 11, 5, 6, 7, 12] as const;
+export const CANONICAL_ROUTE_TYPE_ORDER = [3, 1, 0, 2, 4, 11, 5, 6, 7, 12, 1501] as const;
 
 export interface FrameCuts {
 	day_type?: FrameDayType;

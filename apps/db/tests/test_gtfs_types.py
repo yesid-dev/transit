@@ -6,6 +6,7 @@ import pytest
 
 from transit_ops.gtfs.types import (
     ProviderBounds,
+    normalize_route_type,
     parse_gtfs_binary,
     parse_gtfs_date,
     parse_gtfs_service_time,
@@ -54,3 +55,14 @@ def test_validate_wgs84_position_returns_provider_bbox_quality() -> None:
     assert validate_wgs84_position(43.653, -79.383, bounds=bounds) == "outside_provider_bbox"
     assert validate_wgs84_position(None, -73.567, bounds=bounds) == "missing_position"
     assert validate_wgs84_position(100.0, -73.567, bounds=bounds) == "invalid_wgs84"
+
+
+@pytest.mark.parametrize(
+    ("route_type", "expected"),
+    [(0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (1000, 4), (1200, 4), (1501, 1501)],
+)
+def test_normalize_route_type_keeps_ferries_and_communal_taxis_distinct(
+    route_type: int, expected: int
+) -> None:
+    # Water transport folds into ferry; taxi services have no base type and keep their own code.
+    assert normalize_route_type(route_type) == expected

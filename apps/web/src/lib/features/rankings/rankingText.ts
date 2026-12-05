@@ -16,6 +16,7 @@ import {
 } from '#lib/site/presenter.ts';
 import { intl, type Locale } from '#lib/i18n/index.ts';
 import type { EngineResult, RecordAnswer, RankingsRecord } from '#lib/server/engine.ts';
+import { knownRouteTypeLabel } from '#lib/search/stopMode.ts';
 import { choose } from '../record/recordText.ts';
 import { overviewCopy } from '../home/overviewRecord.copy.ts';
 import { reporting, worseIsHigher, type RankingMeasure } from './rankingSelection.ts';
@@ -375,7 +376,11 @@ export function classText(key: string, locale: Locale, classes: string[] = []) {
 		mixed: choose(locale, 'mixed modes', 'modes mixtes'),
 		unknown: choose(locale, 'unknown mode', 'mode inconnu'),
 	};
-	const mode = modes[type] ?? choose(locale, `type ${type}`, `type ${type}`);
+	const named = /^\d+$/u.test(type) ? knownRouteTypeLabel(Number(type), locale) : undefined;
+	const mode =
+		modes[type] ??
+		named?.toLocaleLowerCase(locale) ??
+		choose(locale, `type ${type}`, `type ${type}`);
 	return `${service} (${mode})`;
 }
 

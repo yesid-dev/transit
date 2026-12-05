@@ -43,10 +43,17 @@ const ROUTE_TYPE_LABELS: Record<number, Record<Locale, string>> = {
 	7: { en: 'Funicular', fr: 'Funiculaire' },
 	11: { en: 'Trolleybus', fr: 'Trolleybus' },
 	12: { en: 'Monorail', fr: 'Monorail' },
+	// Extended GTFS type with no base type: the clean tables keep it as published.
+	1501: { en: 'Communal taxi', fr: 'Taxi collectif' },
 };
 
+/** The plain name of a GTFS route type, or undefined when Transit has no name for it. */
+export function knownRouteTypeLabel(type: number, locale: Locale): string | undefined {
+	return Object.hasOwn(ROUTE_TYPE_LABELS, type) ? ROUTE_TYPE_LABELS[type][locale] : undefined;
+}
+
 export function routeTypeLabel(type: number, locale: Locale): string {
-	return ROUTE_TYPE_LABELS[type]?.[locale] ?? `Mode ${type}`;
+	return knownRouteTypeLabel(type, locale) ?? `Mode ${type}`;
 }
 
 interface RouteModeHint {

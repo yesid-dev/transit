@@ -1,5 +1,6 @@
-import type { Locale } from '#lib/i18n/index.ts';
+import { intl, type Locale } from '#lib/i18n/index.ts';
 import { routeTypeLabel } from '#lib/search/stopMode.ts';
+import { minuteReading } from './format/units.ts';
 
 export function providerHasAlerts<T extends { inputs: Record<string, boolean> }>(
 	provider: T | null | undefined,
@@ -90,4 +91,160 @@ export function liveModeUnavailableNotice(
 		short: `${mode}: real-time not available`,
 		long: `${agency ?? 'This agency'} does not publish real-time data (GTFS-RT) for this vehicle type (${mode.toLocaleLowerCase('en')}). Its lines and stops are still shown from the schedule.`,
 	};
+}
+
+export type CapabilityState = 'published' | 'partial' | 'not_published' | 'not_stated';
+export type CapabilityKey =
+	| 'vehicle_positions'
+	| 'trip_updates'
+	| 'service_alerts'
+	| 'occupancy'
+	| 'live_lines';
+
+export interface AgencyCapability {
+	readonly key: CapabilityKey;
+	readonly label: string;
+	readonly state: CapabilityState;
+	/** Concrete facts behind the state, in the reader's language. */
+	readonly detail?: string;
+}
+
+export interface CapabilityProvider extends LiveGapProvider {
+	readonly live_source_lag_seconds?: number;
+	readonly max_gap_seconds?: number;
+}
+
+const CAPABILITY_LABELS: Record<CapabilityKey, Record<Locale, string>> = {
+	vehicle_positions: { en: 'Vehicle positions', fr: 'Positions des véhicules' },
+	trip_updates: { en: 'Arrival predictions', fr: 'Prévisions de passage' },
+	service_alerts: { en: 'Service alerts', fr: 'Avis de service' },
+	occupancy: { en: 'Room on board', fr: 'Places à bord' },
+	live_lines: { en: 'Live data on every line', fr: 'Données en direct sur toutes les lignes' },
+};
+
+export const CAPABILITY_STATE_LABELS: Record<CapabilityState, Record<Locale, string>> = {
+	published: { en: 'Published', fr: 'Publié' },
+	partial: { en: 'Partial', fr: 'Partiel' },
+	not_published: { en: 'Not published', fr: 'Non publié' },
+	not_stated: { en: 'Not stated', fr: 'Non précisé' },
+};
+
+function spanText(seconds: number, locale: Locale): string {
+	return seconds < 90
+		? `${intl.number(locale).format(seconds)} s`
+		: (minuteReading(seconds / 60, locale) ?? `${seconds} s`);
+}
+
+function liveTimingDetail(provider: CapabilityProvider, locale: Locale): string | undefined {
+	const lag = provider.live_source_lag_seconds;
+	const gap = provider.max_gap_seconds;
+	const parts = [
+		lag
+			? locale === 'fr'
+				? `La source accuse environ ${spanText(lag, locale)} de retard sur le temps réel.`
+				: `The source runs about ${spanText(lag, locale)} behind real time.`
+			: null,
+		gap
+			? locale === 'fr'
+				? `Une interruption compte après ${spanText(gap, locale)} sans relevé.`
+				: `A gap counts after ${spanText(gap, locale)} without a reading.`
+			: null,
+	].filter(Boolean);
+	return parts.length ? parts.join(' ') : undefined;
+}
+
+function scheduleOnlyDetail(provider: CapabilityProvider, locale: Locale): string | undefined {
+	const named = provider.lines_without_live_data.flatMap((gap) => [
+		...gap.route_types.map((type) => routeTypeLabel(type, locale)),
+		...(gap.route_ids.length
+			? [
+					locale === 'fr'
+						? `${gap.route_ids.length} ligne${gap.route_ids.length > 1 ? 's' : ''} nommée${gap.route_ids.length > 1 ? 's' : ''}`
+						: `${gap.route_ids.length} named line${gap.route_ids.length > 1 ? 's' : ''}`,
+				]
+			: []),
+	]);
+	const unique = [...new Set(named)];
+	if (!unique.length) return undefined;
+	const list = new Intl.ListFormat(locale).format(unique);
+	return locale === 'fr' ? `Horaire seulement\u00a0: ${list}.` : `Schedule only: ${list}.`;
+}
+
+/**
+ * What the agency's open feeds publish, from its catalog entry. Every city answers the same five
+ * questions, so the checklist reads the same from one city to the next.
+ */
+export function agencyCapabilities(
+	provider: CapabilityProvider,
+	locale: Locale,
+): AgencyCapability[] {
+	const { inputs } = provider;
+	const positions = inputs.vehicle_positions === true;
+	const predictions = inputs.trip_updates === true;
+	const anyLive = positions || predictions;
+	const item = (key: CapabilityKey, state: CapabilityState, detail?: string) => ({
+		key,
+		label: CAPABILITY_LABELS[key][locale],
+		state,
+		...(detail ? { detail } : {}),
+	});
+	const steadyIds = inputs.stable_vehicle_ids !== false;
+	const scheduleOnly = hasScheduleOnlyLines(provider);
+	return [
+		item(
+			'vehicle_positions',
+			positions ? (steadyIds ? 'published' : 'partial') : 'not_published',
+			positions
+				? [
+						steadyIds
+							? null
+							: locale === 'fr'
+								? 'Sans numéro de véhicule stable.'
+								: 'Without a steady vehicle number.',
+						liveTimingDetail(provider, locale),
+					]
+						.filter(Boolean)
+						.join(' ') || undefined
+				: undefined,
+		),
+		item('trip_updates', predictions ? 'published' : 'not_published'),
+		item('service_alerts', providerHasAlerts(provider) ? 'published' : 'not_published'),
+		item(
+			'occupancy',
+			!positions || inputs.occupancy === false
+				? 'not_published'
+				: inputs.occupancy === true
+					? 'published'
+					: 'not_stated',
+		),
+		item(
+			'live_lines',
+			!anyLive ? 'not_published' : scheduleOnly ? 'partial' : 'published',
+			anyLive && scheduleOnly ? scheduleOnlyDetail(provider, locale) : undefined,
+		),
+	];
+}
+
+/** One compact sentence for About these figures: what is published, then what is not. */
+export function capabilitySummary(items: readonly AgencyCapability[], locale: Locale): string {
+	const names = (states: CapabilityState[]) =>
+		items
+			.filter((entry) => states.includes(entry.state))
+			.map((entry) => entry.label.toLocaleLowerCase(locale));
+	const published = names(['published', 'partial']);
+	const missing = names(['not_published']);
+	const list = (values: string[]) => new Intl.ListFormat(locale).format(values);
+	const sentences = [
+		published.length
+			? locale === 'fr'
+				? `Publie\u00a0: ${list(published)}.`
+				: `Publishes ${list(published)}.`
+			: null,
+		missing.length
+			? locale === 'fr'
+				? `Ne publie pas\u00a0: ${list(missing)}.`
+				: `Does not publish ${list(missing)}.`
+			: null,
+	].filter(Boolean);
+	return sentences.join(' ');
 }

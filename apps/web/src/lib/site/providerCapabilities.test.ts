@@ -1,5 +1,7 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
+	agencyCapabilities,
+	capabilitySummary,
 	hasScheduleOnlyLines,
 	liveModeUnavailableNotice,
 	routeTypeLiveGap,
@@ -74,4 +76,89 @@ it('falls back to a bilingual notice when the gap has no labels or no positions 
 	expect(liveModeUnavailableNotice(noPositions, 3, 'fr')?.short).toBe(
 		'Autobus : temps réel non disponible',
 	);
+});
+
+describe('agency capability checklist', () => {
+	const city = (
+		inputs: Record<string, boolean>,
+		extra: Partial<Parameters<typeof agencyCapabilities>[0]> = {},
+	) => ({ inputs, lines_without_live_data: [], ...extra });
+	const states = (items: ReturnType<typeof agencyCapabilities>) =>
+		Object.fromEntries(items.map(({ key, state }) => [key, state]));
+
+	it('answers the same five questions in the same order for every city', () => {
+		const items = agencyCapabilities(city({}), 'en');
+		expect(items.map(({ key }) => key)).toEqual([
+			'vehicle_positions',
+			'trip_updates',
+			'service_alerts',
+			'occupancy',
+			'live_lines',
+		]);
+		expect(states(items)).toEqual({
+			vehicle_positions: 'not_published',
+			trip_updates: 'not_published',
+			service_alerts: 'published',
+			occupancy: 'not_published',
+			live_lines: 'not_published',
+		});
+	});
+
+	it('marks a full live city published and names its timing in both languages', () => {
+		const full = city(
+			{ vehicle_positions: true, trip_updates: true, service_alerts: true, occupancy: true },
+			{ live_source_lag_seconds: 60, max_gap_seconds: 180 },
+		);
+		const en = agencyCapabilities(full, 'en');
+		expect(new Set(Object.values(states(en)))).toEqual(new Set(['published']));
+		expect(en[0].detail).toBe(
+			'The source runs about 60 s behind real time. A gap counts after 3 min without a reading.',
+		);
+		const fr = agencyCapabilities(full, 'fr');
+		expect(fr[0]).toMatchObject({ label: 'Positions des véhicules', state: 'published' });
+		expect(fr[0].detail).toContain('Une interruption compte après 3');
+	});
+
+	it('reports partial vehicles, undeclared occupancy and schedule-only modes', () => {
+		const items = agencyCapabilities(
+			city(
+				{
+					vehicle_positions: true,
+					stable_vehicle_ids: false,
+					i3_alerts: false,
+					service_alerts: false,
+				},
+				{
+					lines_without_live_data: [
+						{ route_types: [1, 4], route_ids: [] },
+						{ route_types: [1501], route_ids: ['R1', 'R2'] },
+					],
+				},
+			),
+			'fr',
+		);
+		expect(states(items)).toMatchObject({
+			vehicle_positions: 'partial',
+			service_alerts: 'not_published',
+			occupancy: 'not_stated',
+			live_lines: 'partial',
+		});
+		expect(items[0].detail).toBe('Sans numéro de véhicule stable.');
+		expect(items[4].detail).toBe(
+			'Horaire seulement\u00a0: Métro, Traversier, Taxi collectif et 2 lignes nommées.',
+		);
+	});
+
+	it('summarises published and missing data in one sentence per side', () => {
+		const items = agencyCapabilities(
+			city({ vehicle_positions: true, trip_updates: true, occupancy: false }),
+			'en',
+		);
+		expect(capabilitySummary(items, 'en')).toBe(
+			'Publishes vehicle positions, arrival predictions, service alerts, and live data on every line. Does not publish room on board.',
+		);
+		expect(capabilitySummary(agencyCapabilities(city({}), 'fr'), 'fr')).toBe(
+			'Publie\u00a0: avis de service. Ne publie pas\u00a0: positions des véhicules, prévisions de passage, places à bord et données en direct sur toutes les lignes.',
+		);
+	});
 });

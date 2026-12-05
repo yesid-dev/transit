@@ -30,6 +30,7 @@
 	} from '#lib/i18n/index.ts';
 	import { searchTransit, type SearchList } from '#lib/search/transitSearch.ts';
 	import HeaderSearch from './HeaderSearch.svelte';
+	import CityPicker from './CityPicker.svelte';
 	import SearchSheet from './SearchSheet.svelte';
 	import {
 		carryFrameState,
@@ -51,6 +52,7 @@
 	import { providerHref, type PublicProvider } from '#lib/providers/providers.ts';
 	import { v1Provider } from '#lib/providers/config.ts';
 	import { providerDisplayNames, publishedNetwork } from '#lib/site/providerDisplay.ts';
+	import { CITY_SEARCH_FROM, groupCityChoices } from '#lib/site/cityChoices.ts';
 
 	interface NavPillProps {
 		navigation: NavigationLifecycle;
@@ -167,6 +169,24 @@
 		!discoveryError &&
 			networkOptions.length === providers.length &&
 			networkOptions.some((network) => network.id === providerId),
+	);
+	// A long catalog gets the searchable list grouped by province; a short one keeps the select.
+	const cityGroups = $derived(
+		useKitNetworkPicker && providers.length >= CITY_SEARCH_FROM
+			? groupCityChoices(
+					providers.map((provider) => {
+						const { city, operator } = providerNames(provider);
+						return {
+							id: provider.id,
+							city,
+							operator,
+							href: providerHref(url, provider.id, locale),
+							geocode_context: provider.geocode_context,
+						};
+					}),
+					locale,
+				)
+			: null,
 	);
 	const selectedProvider = $derived(
 		providers.find((provider) => provider.id === providerId) ?? publishedNetwork(providerId),
@@ -310,7 +330,16 @@
 		onpointerdowncapture={() => (keyedNetwork = false)}
 		onfocusout={leaveNetwork}
 	>
-		{#if useKitNetworkPicker}
+		{#if cityGroups}
+			<CityPicker
+				label={`${navCopy.network}${locale === 'fr' ? '\u00a0' : ''}: ${providerLabel}`}
+				name={providerLabel}
+				code={providerShortLabel}
+				currentId={providerId}
+				groups={cityGroups}
+				{locale}
+			/>
+		{:else if useKitNetworkPicker}
 			<NetworkPicker
 				label={`${navCopy.network}${locale === 'fr' ? '\u00a0' : ''}: ${providerLabel}`}
 				networks={networkOptions}

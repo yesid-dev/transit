@@ -65,6 +65,12 @@
 	import CiteBlock from './CiteBlock.svelte';
 	import RecordAnswer from './RecordAnswer.svelte';
 	import AboutFigures from './AboutFigures.svelte';
+	import AgencyCapabilitiesList from '../health/AgencyCapabilitiesList.svelte';
+	import {
+		agencyCapabilities,
+		capabilitySummary,
+		type CapabilityProvider,
+	} from '#lib/site/providerCapabilities.ts';
 	import RecordCard from './RecordCard.svelte';
 	import RecordDataTable, { type RecordTableRow } from './RecordDataTable.svelte';
 	import RecordEvidenceLine from './RecordEvidenceLine.svelte';
@@ -95,6 +101,7 @@
 		operatorOf = null,
 		subject = '',
 		operator = '',
+		provider = null,
 	}: {
 		locale: Locale;
 		url: URL;
@@ -117,6 +124,8 @@
 		operatorOf?: string | null;
 		subject?: string;
 		operator?: string;
+		/** The city's catalog entry, for what its open feeds publish. */
+		provider?: CapabilityProvider | null;
 	} = $props();
 
 	const t = (en: string, fr: string) => choose(locale, en, fr);
@@ -670,6 +679,11 @@
 								/>
 							{/if}
 						{/await}
+						{#if provider}<AgencyCapabilitiesList
+								{provider}
+								{locale}
+								title={t('Its open feeds, item by item', 'Ses flux ouverts, point par point')}
+							/>{/if}
 						{#snippet links()}
 							{#if !alerts.tracked && alerts.officialUrl}
 								<a
@@ -1041,6 +1055,15 @@
 							label: term.source,
 							text: operator ? term.feeds(agency) : null,
 						},
+						...(provider
+							? [
+									{
+										key: 'publishes',
+										label: t('What the agency publishes', 'Ce que publie la société'),
+										text: capabilitySummary(agencyCapabilities(provider, locale), locale),
+									},
+								]
+							: []),
 					]}
 				/>
 			</RecordGroup>
