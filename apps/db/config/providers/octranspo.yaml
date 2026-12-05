@@ -71,7 +71,7 @@ feeds:
     every_seconds: 20
 
 # OC Transpo vehicle positions carry no occupancy field.
-unpublished_vehicle_fields: [occupancy]
+unpublished_vehicle_fields: [occupancy, stop, current_status]
 lines_without_live_data:
   # O-Train lines 1, 2 and 4 are the only light-rail (route_type 0) routes in routes.txt.
   - gap_id: otrain_realtime

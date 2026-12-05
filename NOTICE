@@ -80,7 +80,7 @@ regional bus sector manifests
 [`exo_lrrs.yaml`](apps/db/config/providers/exo_lrrs.yaml),
 [`exo_mrclasso.yaml`](apps/db/config/providers/exo_mrclasso.yaml),
 [`exo_mrclm.yaml`](apps/db/config/providers/exo_mrclm.yaml), and
-[`exo_omitsju.yaml`](apps/db/config/providers/exo_omitsju.yaml)), which are
+[`exo_omitsju.yaml`](apps/db/config/providers/exo_omitsju.yaml)), all of which are
 public, plus [`rouynnoranda.yaml`](apps/db/config/providers/rouynnoranda.yaml),
 which remains in private capture (`stage: capturing`) pending confirmation of
 reuse terms.

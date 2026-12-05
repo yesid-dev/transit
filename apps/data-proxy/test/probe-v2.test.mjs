@@ -122,3 +122,60 @@ test("web health requires the new worker and the deployed SHA when supplied", as
     assert.equal(await probeWebHealth({ fetchFn: async () => Response.json({ ...health, ...change }), commit }), "transit1-web health failed");
   }
 });
+
+test("multi-endpoint live feeds match by family and reject any failed endpoint", async () => {
+  const split = fixture("/v2/fixture/live", () =>
+    Response.json({
+      version: 2,
+      city: "fixture",
+      feeds: { trip_updates_bus: feed, trip_updates_rail: feed },
+    }));
+  assert.deepEqual(await run(split), []);
+
+  const brokenFresh = fixture("/v2/fixture/live", () =>
+    Response.json({
+      version: 2,
+      city: "fixture",
+      feeds: { trip_updates_bus: feed, trip_updates_rail: { ...feed, read_failed: true } },
+    }));
+  assert.deepEqual(await run(brokenFresh, 30, true), ["v2 fixture fresh live failed"]);
+
+  const corrupt = fixture("/v2/fixture/live", () =>
+    Response.json({
+      version: 2,
+      city: "fixture",
+      feeds: { trip_updates_bus: feed, trip_updates_rail: { ...feed, captured_at: "unavailable" } },
+    }));
+  assert.deepEqual(await run(corrupt), ["v2 fixture live answer failed"]);
+});
+
+test("first-day cities without record_through skip Record and download checks for 48 hours only", async () => {
+  const dayOne = async (url) => {
+    const key = new URL(url).pathname;
+    if (key === "/v2/cities") {
+      return Response.json({
+        default_provider: "newcity",
+        providers: [
+          {
+            id: "newcity",
+            inputs: { static_schedule: true },
+            record_from: "2026-11-26",
+            record_through: null,
+            download_licence: {},
+          },
+        ],
+      });
+    }
+    assert.fail(`Unexpected request ${key}`);
+  };
+  assert.deepEqual(await run(dayOne), []);
+  // After 48 hours from record_from, a missing record_through fails closed.
+  assert.deepEqual(
+    await probeV2({
+      fetchFn: dayOne,
+      dataOrigin: "https://data.example",
+      now: () => Date.parse("2026-11-28T01:00:00Z"),
+    }),
+    ["v2 newcity dated downloads failed", "v2 newcity Record answer failed"],
+  );
+});

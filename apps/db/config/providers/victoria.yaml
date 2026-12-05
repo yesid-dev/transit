@@ -76,6 +76,7 @@ map:
   basemap_bounds: [-124.55, 47.70, -122.55, 49.35]
   posters_url: /map/basemap-victoria-posters.json
 overrides:
+  occupancy: true
   bounds: [-123.85, 48.28, -123.23, 48.75]
   fit_bounds: [-123.7954, 48.3372, -123.2856, 48.6978]
   max_bounds: [-124.05, 48.13, -123.05, 48.90]

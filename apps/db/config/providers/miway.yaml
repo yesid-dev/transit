@@ -70,6 +70,7 @@ feeds:
     every_seconds: 300
     phase_seconds: 190
 
+unpublished_vehicle_fields: [stop, current_status]
 lines_without_live_data: []
 
 map:

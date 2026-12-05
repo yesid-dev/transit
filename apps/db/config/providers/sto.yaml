@@ -103,6 +103,7 @@ map:
   basemap_bounds: [-77.25, 44.70, -74.20, 46.40]
   posters_url: /map/basemap-gatineau-posters.json
 overrides:
+  occupancy: true
   # Reading filter padded for turnarounds, layovers and GPS drift beyond stops.
   bounds: [-75.95, 45.35, -75.35, 45.63]
   fit_bounds: [-75.890305, 45.381251, -75.390882, 45.592916]

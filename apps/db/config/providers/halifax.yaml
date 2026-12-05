@@ -70,14 +70,25 @@ feeds:
     every_seconds: 300
     phase_seconds: 10
 
-# Bus (3) and Ferry (4) live coverage to be confirmed during Stage A verification.
-lines_without_live_data: []
+# Verified live across 60 polls during active Saturday crossings: harbour ferries (route_type 4) publish schedule only.
+lines_without_live_data:
+  - gap_id: ferry_realtime
+    route_types: [4]
+    route_ids: []
+    labels:
+      en:
+        short: "Ferry: real-time not available"
+        long: "Halifax Transit does not publish vehicle positions or trip updates for harbour ferries. Live indicators cover bus routes only."
+      fr:
+        short: "Traversier : temps réel non disponible"
+        long: "Halifax Transit ne publie pas la position des véhicules ni les prévisions de passage pour les traversiers. Les indicateurs en direct couvrent uniquement les lignes d'autobus."
 
 map:
   basemap_url: /data/v1/halifax/static/basemap/halifax.pmtiles
   basemap_bounds: [-64.60, 43.90, -62.55, 45.55]
   posters_url: /map/basemap-halifax-posters.json
 overrides:
+  occupancy: true
   bounds: [-63.92, 44.51, -63.22, 44.94]
   fit_bounds: [-63.8582, 44.5651, -63.2832, 44.8863]
   max_bounds: [-64.10, 44.36, -63.04, 45.09]

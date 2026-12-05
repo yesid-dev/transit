@@ -32,6 +32,19 @@ def registry() -> ProviderRegistry:
     return ProviderRegistry.from_project_root()
 
 
+EXO_TAXIBUS_PROVIDERS = frozenset(
+    {
+        "exo_citcrc",
+        "exo_citla",
+        "exo_citso",
+        "exo_citvr",
+        "exo_lrrs",
+        "exo_mrclm",
+        "exo_omitsju",
+    }
+)
+
+
 @pytest.mark.parametrize("city", EXO_BUS_PROVIDERS)
 def test_exo_bus_sector_is_public_with_accepted_licence_and_nested_bounds(city: str) -> None:
     declaration = load_declaration(PROVIDERS / f"{city}.yaml")
@@ -43,7 +56,16 @@ def test_exo_bus_sector_is_public_with_accepted_licence_and_nested_bounds(city: 
     assert declaration.max_gap_seconds == 360
     assert declaration.reading_population == "vehicle_evidence"
     assert declaration.live_source_lag_seconds == 120
-    assert declaration.lines_without_live_data == []
+    if city in EXO_TAXIBUS_PROVIDERS:
+        assert declaration.lines_without_live_data is not None
+        assert len(declaration.lines_without_live_data) == 1
+        gap = declaration.lines_without_live_data[0]
+        assert gap.gap_id == "taxibus_realtime"
+        assert gap.route_types == [1501]
+        assert gap.route_ids == []
+    else:
+        assert declaration.lines_without_live_data == []
+    assert declaration.overrides is not None and declaration.overrides.occupancy is True
     assert set(declaration.labels) == set(declaration.attribution) == {"en", "fr"}
     assert declaration.map is not None and declaration.overrides is not None
     assert declaration.map.basemap_url == f"/data/v1/{city}/static/basemap/{city}.pmtiles"

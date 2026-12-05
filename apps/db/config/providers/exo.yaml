@@ -85,6 +85,7 @@ map:
   basemap_bounds: [-74.8, 44.9, -72.5, 46.3]
   posters_url: /map/basemap-exo-posters.json
 overrides:
+  occupancy: true
   # Reading filter padded beyond verified trains stops bbox [-74.14091, 45.36062, -73.17849, 45.77317].
   bounds: [-74.30, 45.25, -73.05, 45.90]
   fit_bounds: [-74.15, 45.35, -73.17, 45.78]
