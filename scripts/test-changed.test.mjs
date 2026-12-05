@@ -132,7 +132,7 @@ test('Transit generated schemas and proxy changes select web tests', () => {
 		const selected = selectUnits([path], packages, false, config.generatedInputs, config.consumerInputs);
 		assert.equal(selected.find(pkg => pkg.path === 'apps/web')?.fullTest, true, path);
 	}
-	const shared = selectUnits(['apps/data-proxy/src/questions.js'], packages, false, config.generatedInputs, config.consumerInputs);
+	const shared = selectUnits(['apps/data-proxy/src/questions.ts'], packages, false, config.generatedInputs, config.consumerInputs);
 	assert.deepEqual(shared.map(pkg => pkg.path).sort(), ['apps/data-proxy', 'apps/web']);
 	assert.equal(shared.find(pkg => pkg.path === 'apps/web').fullTest, undefined);
 });

@@ -67,7 +67,7 @@ def plan_entries(
 
 
 def _run_scheduled(*, stretch: bool = False) -> None:
-    """Build missing v12 days, or with ``stretch`` only the stretch timing of built days."""
+    """Build missing v13 days, or with ``stretch`` only the stretch timing of built days."""
     scheduled_at = datetime.now(UTC)
     failed = False
     for entry in plan_entries(ProviderRegistry.from_project_root()):

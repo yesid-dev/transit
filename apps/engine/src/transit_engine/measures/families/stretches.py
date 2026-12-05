@@ -137,7 +137,7 @@ def stretch_answer(
             if paths is None and remote is not None:
                 paths = stretch_day(conn, remote, question.city, day)
             if paths is None:
-                # The v12 day exists, but its stretch timing is not published yet.
+                # The v13 day exists, but its stretch timing is not published yet.
                 window.measured.remove(day_key)
                 window.missing.append(day_key)
                 window.unmeasured_reasons[day_key] = "stretch_timing_missing"

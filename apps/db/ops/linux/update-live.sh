@@ -156,7 +156,7 @@ if $enable_clean_days || [[ -e $unit_dir/transit-clean-days.timer ]]; then
   systemd-analyze verify "${clean_units[@]/#/$ops/}"
   install -d -m 0755 "$release/duckdb-home"
   HOME="$release/duckdb-home" "$release/apps/db/.venv/bin/python" \
-    -c 'import duckdb; conn = duckdb.connect(); conn.install_extension("icu"); conn.install_extension("ducklake")'
+    -c 'import duckdb; conn = duckdb.connect(); conn.install_extension("icu"); conn.install_extension("ducklake"); conn.install_extension("httpfs")'
   chmod -R a+rX "$release/duckdb-home"
 fi
 

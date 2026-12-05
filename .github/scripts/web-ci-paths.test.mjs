@@ -253,7 +253,7 @@ test("aggregate rejects failure or cancellation in any extra need", () => {
 test("layout selects UI and unknown paths but skips known non-UI scopes", () => {
   for (const path of [
     "apps/db/src/ingest.py",
-    "apps/data-proxy/src/index.js",
+    "apps/data-proxy/src/entrypoint.ts",
     "README.md",
     "apps/web/e2e/search.spec.ts",
     "apps/web/scripts/b9-display-oracle.mjs",

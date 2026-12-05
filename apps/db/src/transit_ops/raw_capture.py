@@ -235,6 +235,32 @@ def capture_fresh_for_seconds(feed: FeedConfig) -> int:
     return interval * 3 // 2 if feed.feed_kind in STATIC else max(60, interval * 3)
 
 
+def selected_feeds(
+    manifest: ProviderManifest, endpoints: frozenset[str] | None
+) -> list[FeedConfig]:
+    """The enabled feeds this run will poll."""
+    return [
+        feed
+        for key, feed in manifest.feeds.items()
+        if feed.is_enabled and (endpoints is None or key in endpoints)
+    ]
+
+
+def uses_download_budget(manifest: ProviderManifest, feeds: list[FeedConfig]) -> bool:
+    """Whether these feeds draw on the provider's authenticated download budget.
+
+    A public static archive needs no key, so a schedule-only check neither requires
+    a rate-state file nor reserves an API download slot that the capture daemon
+    owns. Any authenticated feed, or a live feed, keeps the strict budget.
+    """
+    if manifest.capture_download_limit is None:
+        return False
+    return any(
+        feed.auth.auth_type is not AuthType.NONE or feed.feed_kind not in STATIC
+        for feed in feeds
+    )
+
+
 def count_json_alerts(data: bytes) -> int:
     try:
         payload = json.loads(data.decode("utf-8"))
@@ -347,12 +373,16 @@ class CaptureRunner:
         wall: Callable[[], datetime] = lambda: datetime.now(UTC),
         endpoints: frozenset[str] | None = None,
         once: bool = False,
+        metered: bool = True,
     ) -> None:
         """Poll the enabled feeds, or only ``endpoints``.
 
         ``once`` checks each feed one time and returns, for a timer. A static
         feed whose content matches its newest stored capture is then not stored
         again, so frequent checks keep one object per published edition.
+
+        ``metered`` reserves provider download slots. Keyless static checks turn
+        it off so a timer does not need the daemon's rate-state file.
         """
         self.city = manifest.provider.provider_id
         self.storage = storage
@@ -393,7 +423,9 @@ class CaptureRunner:
             )
         if not self.polls:
             raise CaptureError("No enabled capture feeds")
-        self.budget = DownloadBudget(manifest.capture_download_limit, rate_state, now)
+        self.budget = DownloadBudget(
+            manifest.capture_download_limit if metered else None, rate_state, now
+        )
 
     def _save_static_state(self) -> None:
         if self.static_state is None:
@@ -572,23 +604,20 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO)
     try:
         manifest = declaration_for(args.city, directory=args.provider_dir)
-        if (
-            manifest.capture_download_limit
-            and not (args.dry_run or args.check_config)
-            and args.rate_state is None
-        ):
+        selected = selected_feeds(manifest, endpoints)
+        metered = uses_download_budget(manifest, selected)
+        if metered and not (args.dry_run or args.check_config) and args.rate_state is None:
             parser.error("--rate-state is required for a provider with a download limit")
         if args.dry_run:
-            return _run(CaptureRunner(manifest, None, endpoints=endpoints))
+            return _run(CaptureRunner(manifest, None, endpoints=endpoints, metered=metered))
         settings = Settings(_env_file=None)  # type: ignore[call-arg]
         with closing(BronzeStorageScope(settings, project_root=project_root())) as scope:
             storage = scope.resolve(settings.BRONZE_STORAGE_BACKEND)
             if args.check_config:
-                for key, feed in manifest.feeds.items():
-                    if feed.is_enabled and (endpoints is None or key in endpoints):
-                        build_request_details(
-                            source_url=_source(feed), auth=feed.auth, settings=Environment()
-                        )
+                for feed in selected:
+                    build_request_details(
+                        source_url=_source(feed), auth=feed.auth, settings=Environment()
+                    )
                 LOGGER.info("Capture configuration validated for %s", args.city)
                 return 0
             return _run(
@@ -600,6 +629,7 @@ def main() -> int:
                     static_state=args.static_state,
                     endpoints=endpoints,
                     once=args.once,
+                    metered=metered,
                 )
             )
     except Exception as error:

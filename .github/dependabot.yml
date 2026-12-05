@@ -34,3 +34,14 @@ updates:
       py-dependencies:
         patterns:
           - "*"
+
+  - package-ecosystem: "uv"
+    directory: "/apps/engine"
+    schedule:
+      interval: "monthly"
+    target-branch: "main"
+    open-pull-requests-limit: 3
+    groups:
+      py-dependencies:
+        patterns:
+          - "*"

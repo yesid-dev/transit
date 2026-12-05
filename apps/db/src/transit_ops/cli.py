@@ -79,7 +79,7 @@ def stretch_passes_command(
     provider: Annotated[str, typer.Option("--provider")],
     day: Annotated[str, typer.Option("--date", help="Service date, YYYY-MM-DD.")],
     clean_day: Annotated[
-        Path, typer.Option("--clean-day", help="Local copy of the measured v12 clean day.")
+        Path, typer.Option("--clean-day", help="Local copy of the measured v13 clean day.")
     ],
     schedule: Annotated[
         Path, typer.Option("--schedule", help="The schedule ZIP the clean day pins.")
@@ -88,7 +88,7 @@ def stretch_passes_command(
         Path, typer.Option("--out", help="Local root; the day goes under stretch/v13/.")
     ],
 ) -> None:
-    """Build one day's stretch passes, summary and stretches from a local v12 day."""
+    """Build one day's stretch passes, summary and stretches from a local v13 day."""
     from transit_ops.clean_day_inputs import declaration_for
     from transit_ops.ingestion.storage import LocalBronzeStorage
     from transit_ops.stretch_day import build_from_clean_dir, publish_stretch_day
@@ -143,7 +143,7 @@ def clean_days_command(
     from transit_ops.clean_days import run_clean_days
 
     # Stretch timing is built on the VM by transit-stretch-days.service only, so it never
-    # delays a v12 day here and a private city's failure stays diagnosable there.
+    # delays a v13 day here and a private city's failure stays diagnosable there.
 
     selection: tuple[str, str] | datetime
     if scheduled_at is not None:

@@ -1,5 +1,6 @@
 import json
 import logging
+import sys
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,7 +25,7 @@ from transit_ops.ingestion.common import (
 from transit_ops.ingestion.storage import LocalBronzeStorage
 from transit_ops.live.playback import LivePublisher
 from transit_ops.providers.registry import load_provider_manifest
-from transit_ops.raw_capture import CaptureError, CaptureRunner
+from transit_ops.raw_capture import CaptureError, CaptureRunner, main
 
 CITY = "sto"
 PUBLIC = "test-public-credential"
@@ -441,3 +442,36 @@ def test_static_schedule_conditional_get_skips_download_and_storage_on_304(
         finally:
             server.shutdown()
             thread.join()
+
+
+def test_static_schedule_check_needs_no_rate_state_for_a_limited_provider(
+    feeds, tmp_path, monkeypatch
+):
+    # A daily public schedule check must not need the daemon's rate-state file:
+    # the archive is keyless, and a second state file would diverge from the
+    # budget the capture daemon owns.
+    manifest, _, calls, _, _, _ = feeds
+    assert manifest.capture_download_limit is not None
+
+    bronze = tmp_path / "bronze"
+    bronze.mkdir()
+    monkeypatch.setenv("BRONZE_STORAGE_BACKEND", "local")
+    monkeypatch.setenv("BRONZE_LOCAL_ROOT", str(bronze))
+    monkeypatch.setattr(
+        sys, "argv", ["raw_capture", CITY, "--feed", "static_schedule", "--once"]
+    )
+
+    assert main() == 0
+    assert {path for _, path, _ in calls} == {"/GTFS.zip"}
+    assert len(list(bronze.rglob("*.zip"))) == 1
+
+
+def test_authenticated_feed_still_fails_closed_without_rate_state(feeds, monkeypatch, capsys):
+    manifest, _, _, _, _, _ = feeds
+    assert manifest.capture_download_limit is not None
+    monkeypatch.setattr(sys, "argv", ["raw_capture", CITY, "--feed", "trip_updates", "--once"])
+
+    with pytest.raises(SystemExit) as raised:
+        main()
+    assert raised.value.code == 2
+    assert "--rate-state is required" in capsys.readouterr().err

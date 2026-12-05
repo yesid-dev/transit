@@ -1,9 +1,9 @@
-"""Build one day's stretch passes from a measured v12 clean day and publish them.
+"""Build one day's stretch passes from a measured v13 clean day and publish them.
 
-The inputs are three files of the published v12 day, checked against its receipt,
+The inputs are three files of the published v13 day, checked against its receipt,
 and the schedule ZIP the receipt pins (stops, trips and shapes only). The output
 goes to its own prefix, ``stretch/v13/<provider>/<date>/``, create-only, with a
-receipt written last, so the v12 day folders and the engine's mirror of them never
+receipt written last, so the v13 day folders and the engine's mirror of them never
 change. Data files carry their checksum in their names and the receipt lists
 them under ``tables``: the receipt alone says what the day's data is.
 
@@ -46,7 +46,7 @@ _SUPPORTED_SOURCE_VERSIONS = frozenset(("12", "13"))
 
 
 class CleanDayNotMeasured(ValueError):
-    """The v12 receipt settles the day without measured tables."""
+    """The clean-day receipt settles the day without measured tables."""
 
 
 def stretch_key_prefix(provider: str, day: date) -> str:
@@ -80,7 +80,7 @@ def source_receipt(payload: bytes, provider: str, day: date) -> dict[str, object
 def fetch_clean_day(
     storage: BronzeStorage, prefix: str, provider: str, day: date, directory: Path
 ) -> bytes:
-    """Copy the source files of a published v12 day, checked against its receipt."""
+    """Copy the source files of a published clean day, checked against its receipt."""
     base = f"{prefix}{version_key(provider, day)}"
     payload = storage.read_bytes(f"{base}/manifest.json")
     files = source_receipt(payload, provider, day)["files"]
@@ -186,7 +186,7 @@ def intervals_from_parquet(path: Path, day: date, temp_dir: Path) -> Iterator[Ve
 def build_from_clean_dir(
     provider: str, day: date, clean_dir: Path, archive: bytes, temp_dir: Path
 ) -> StretchDay:
-    """Stretch passes for one day from a local copy of its v12 files."""
+    """Stretch passes for one day from a local copy of its v13 files."""
     receipt = source_receipt((clean_dir / "manifest.json").read_bytes(), provider, day)
     if hashlib.sha256(archive).hexdigest() != receipt["schedule_sha256"]:
         raise ValueError("Schedule ZIP differs from the clean day's pinned edition")

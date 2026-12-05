@@ -307,9 +307,9 @@ def run_clean_days(
 ) -> None:
     """Clean explicit dates or catch up as of the scheduled run's start time.
 
-    ``clean_tables`` builds missing v12 days and ``stretch_tables`` builds the
-    stretch timing of v12 days that exist. The scheduled service runs them as two
-    units, so stretch timing never delays a v12 day or the engine's copy of it.
+    ``clean_tables`` builds missing v13 days and ``stretch_tables`` builds the
+    stretch timing of v13 days that exist. The scheduled service runs them as two
+    units, so stretch timing never delays a v13 day or the engine's copy of it.
     """
     scheduled_at = selection if isinstance(selection, datetime) else None
     zone = None
@@ -432,7 +432,7 @@ def run_clean_days(
             failed[day] = format_storage_error(error)
         if not ready or not stretch_tables:
             continue
-        # Stretch timing follows its v12 day. Its failure leaves the v12 day, and the
+        # Stretch timing follows its v13 day. Its failure leaves the v13 day, and the
         # engine's copy of it, as they are; the next run tries the day again.
         stretch_marker = f"{clean_prefix}{stretch_key_prefix(provider, day)}/manifest.json"
         try:

@@ -1,7 +1,7 @@
 [Unit]
 Description=Build missing Transit stretch timing from clean days in R2
 Wants=network-online.target
-# Started on the cleaner's success, after the engine has copied the new v12 days,
+# Started on the cleaner's success, after the engine has copied the new v13 days,
 # so stretch timing never delays them. Its staging folder is emptied every run.
 After=network-online.target transit-engine-sync.service
 
