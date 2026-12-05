@@ -74,6 +74,20 @@ it('stays usable when storage refuses', async () => {
 	}
 });
 
+it('follows an open state held outside and shows plain detail inside the toggle', async () => {
+	const meta = createRawSnippet(() => ({ render: () => '<span>12</span>' }));
+	const view = render(RailCard, { props: { label: 'Quebec', children, meta, open: false } });
+	const toggle = screen.getByRole('button', { name: /Quebec/ });
+	expect(toggle).toHaveAttribute('aria-expanded', 'false');
+	expect(toggle).toHaveTextContent('12');
+	expect(screen.queryByRole('button', { name: 'Weekdays' })).toBeNull();
+
+	await view.rerender({ open: true });
+	expect(toggle).toHaveAttribute('aria-expanded', 'true');
+	expect(toggle).toHaveTextContent('12');
+	expect(screen.getByRole('button', { name: 'Weekdays' })).toBeVisible();
+});
+
 it('keeps a header action outside the toggle and in view while closed', async () => {
 	const action = createRawSnippet(() => ({
 		render: () => '<select aria-label="Mode"><option>All</option></select>',
