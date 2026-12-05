@@ -106,6 +106,11 @@
 			{heading}
 			lineCount={data.stopLines.length}
 		/>
+	{:else}
+		<!-- No record period yet: the stop's title, which carries the first-day card. -->
+		<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)"
+			>{@render heading()}</RecordGroup
+		>
 	{/if}
 {/snippet}
 

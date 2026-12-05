@@ -18,6 +18,13 @@ function scheduleTotals(edition: ScheduleEdition | null, routeType?: number) {
 	return { lines: matchingRoutes.length, stops };
 }
 
+/** The timetable's line and stop counts, for one vehicle type when it is named. */
+export function readScheduleTotals(edition: Edition, routeType?: number) {
+	return edition instanceof Promise
+		? edition.then((timetable) => scheduleTotals(timetable, routeType))
+		: scheduleTotals(edition, routeType);
+}
+
 /**
  * The Overview's readings. With `only`, just the named readings are asked again; the three stops'
  * names come with their ranking.
@@ -44,11 +51,7 @@ export function readOverviewRecord(
 					return timetable.stops.filter((stop) => ids.has(stop.id));
 				})
 			: undefined,
-		totals: include('totals')
-			? schedule instanceof Promise
-				? schedule.then((edition) => scheduleTotals(edition, scope.route_type))
-				: scheduleTotals(schedule, scope.route_type)
-			: undefined,
+		totals: include('totals') ? readScheduleTotals(schedule, scope.route_type) : undefined,
 		trend: include('trend') ? getRecordAnswer(...questions.trend) : undefined,
 		previous: questions.previous,
 	};

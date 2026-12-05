@@ -3,6 +3,7 @@ import { captureSnapshotSchema } from '#lib/live/captureSnapshot.ts';
 import {
 	lineIdentity,
 	readScheduleLineIds,
+	stopIdentity,
 	validCityId,
 	validEntityId,
 	vehicleIdentity,
@@ -114,6 +115,34 @@ it('leaves identity unconfirmed during simultaneous live and timetable outages w
 		'unconfirmed',
 	);
 	await expect(lineIdentity('L1', clock, scope, null)).resolves.toBe('unconfirmed');
+	expect(engine.getRecordAnswer).not.toHaveBeenCalled();
+});
+
+it('declares an ID missing before a city has any published Record, on fresh evidence only', async () => {
+	// The catalog reports no complete day, and the record's first day has not closed.
+	const firstDay = { today: '2026-11-27', recordThrough: null, recordStart: '2026-11-27' };
+	await expect(vehicleIdentity('V1', firstDay, scope, true, async () => capture([]))).resolves.toBe(
+		'missing',
+	);
+	await expect(
+		vehicleIdentity('V1', firstDay, scope, true, async () => capture(['V1'])),
+	).resolves.toBe('available');
+	// A live outage says nothing about the vehicle, even when the recent index misses it.
+	engine.getCachedVehicleIndex.mockResolvedValueOnce(recentVehicleIds([]));
+	await expect(vehicleIdentity('V1', firstDay, scope, true, async () => null)).resolves.toBe(
+		'unconfirmed',
+	);
+	// The loaded timetable is the whole list of lines and stops.
+	const timetable = { routes: [{ id: 'L1' }], stops: [{ id: 'S1' }] } as unknown as NonNullable<
+		Parameters<typeof lineIdentity>[3] & Parameters<typeof stopIdentity>[3]
+	>;
+	await expect(lineIdentity('L9', firstDay, scope, timetable)).resolves.toBe('missing');
+	await expect(stopIdentity('S9', firstDay, scope, timetable)).resolves.toBe('missing');
+	await expect(lineIdentity('L1', firstDay, scope, timetable)).resolves.toBe('available');
+	await expect(lineIdentity('L9', firstDay, scope, null)).resolves.toBe('unconfirmed');
+	// A reported last day with no period to ask is not the first-day case.
+	const inconsistent = { ...firstDay, recordThrough: '2026-11-20' };
+	await expect(lineIdentity('L9', inconsistent, scope, timetable)).resolves.toBe('unconfirmed');
 	expect(engine.getRecordAnswer).not.toHaveBeenCalled();
 });
 

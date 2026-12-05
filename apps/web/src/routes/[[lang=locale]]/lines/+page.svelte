@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { getLocale } from '#lib/i18n/index.ts';
 	import LinesRecordFinder from '#lib/features/lines/LinesRecordFinder.svelte';
+	import LinesScheduleFinder from '#lib/features/lines/LinesScheduleFinder.svelte';
 	import {
 		firstLineSort,
 		lineSort,
@@ -71,4 +72,7 @@
 		{routes}
 		provider={data.provider}
 	/>
+{:else}
+	<!-- No record period yet, as on a city's first capture day: the timetable's lines alone. -->
+	<LinesScheduleFinder {locale} {url} {routes} provider={data.provider} {setQuery} />
 {/if}
