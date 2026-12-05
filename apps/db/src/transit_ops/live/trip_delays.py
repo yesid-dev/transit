@@ -62,6 +62,7 @@ def _with_scheduled_calls(
                 departure_delay=None,
                 scheduled_arrival=scheduled_arrival,
                 scheduled_departure=scheduled_departure,
+                expired_at=None,
             )
         else:
             updated = _with_stop_delays(
@@ -87,6 +88,7 @@ def _without_scheduled_call(stop: LiveStopUpdate) -> LiveStopUpdate:
         departure_delay=None,
         scheduled_arrival=None,
         scheduled_departure=None,
+        expired_at=None,
     )
 
 
@@ -94,7 +96,14 @@ def _with_stop_delays(
     stop: LiveStopUpdate, feed_delay: int | None, expiry: float
 ) -> LiveStopUpdate:
     if _expired(stop, expiry):
-        return replace(stop, arrival_delay=None, departure_delay=None)
+        # Delay-only stops lose their predicted instant when delays are cleared; keep it
+        # off-wire so expiry checks and public trimming match timestamped stops.
+        expired_at = (
+            stop.last_prediction_time()
+            if stop.arrival is None and stop.departure is None
+            else None
+        )
+        return replace(stop, arrival_delay=None, departure_delay=None, expired_at=expired_at)
     arrival_delay = stop.arrival_delay
     if arrival_delay is None and stop.arrival is not None and stop.scheduled_arrival is not None:
         arrival_delay = (
@@ -113,6 +122,7 @@ def _with_stop_delays(
         stop,
         arrival_delay=_bounded_delay(arrival_delay),
         departure_delay=_bounded_delay(departure_delay),
+        expired_at=None,
     )
 
 

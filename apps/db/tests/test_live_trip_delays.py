@@ -648,15 +648,32 @@ def test_delay_only_predictions_name_their_instant_from_the_timetable(tmp_path):
 
 
 def test_delay_only_prediction_expires_with_its_timetable_instant(tmp_path):
-    # Predicted 260 s before the timetable call, 110 s past the update window.
+    from transit_ops.live.models import FeedStatus
+    from transit_ops.live.playback import _public_trip_updates
+
+    # Predicted 260 s before NOW, 170 s past the 90 s update window.
     passed = LiveStopUpdate(sequence=2, stop_id="previous", arrival_delay=-200)
+    coverage = Counter()
     [vehicle], [trip] = reconcile_delays(
         [position(sequence=2, stop="previous")],
-        [report(passed)],
+        [replace(report(passed), delay=45)],
         schedule(tmp_path),
         ZONE,
         NOW,
         update_window=90,
+        coverage=coverage,
     )
-    assert trip.stops[0].arrival_delay is None
+    [stop] = trip.stops
+    assert stop.arrival_delay is None
+    assert "expired_at" not in stop.to_wire()
     assert trip.delay is vehicle.delay is None
+    assert coverage == {"expired": 1}
+    feed = FeedStatus(
+        family="trip_updates",
+        captured_at=NOW.isoformat(),
+        source_at=NOW.isoformat(),
+        fresh_for_seconds=90,
+        source_lag_seconds=0,
+        read_failed=False,
+    )
+    assert _public_trip_updates([trip], feed)[0].stops == ()

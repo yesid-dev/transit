@@ -212,22 +212,7 @@ def _publish_search_schedule(
     clean.ensure_ready()
     with TemporaryDirectory(prefix="search-schedule-") as temporary:
         edition_key = version_key(city, day)
-        index = Path(temporary) / "index.json"
-        index.write_text(
-            json.dumps(schedule.search_index(day), ensure_ascii=False, separators=(",", ":")),
-            encoding="utf-8",
-        )
-        put_create_only(clean, index, f"{prefix}search/v1/{edition_key}.json")
-        shapes = Path(temporary) / "shapes.json"
-        shapes.write_text(
-            json.dumps(
-                {"date": day.isoformat(), "route_shapes": dict(schedule.route_shapes)},
-                ensure_ascii=False,
-                separators=(",", ":"),
-            ),
-            encoding="utf-8",
-        )
-        put_create_only(clean, shapes, f"{prefix}maps/v1/{edition_key}.json")
+        # Write corridors and shapes before search/v1 so search/v1 acts as the completion sentinel.
         corridors = Path(temporary) / "corridors.json"
         corridors.write_text(
             json.dumps(
@@ -238,6 +223,22 @@ def _publish_search_schedule(
             encoding="utf-8",
         )
         put_create_only(clean, corridors, f"{prefix}corridors/v1/{edition_key}.json")
+        shapes = Path(temporary) / "shapes.json"
+        shapes.write_text(
+            json.dumps(
+                {"date": day.isoformat(), "route_shapes": dict(schedule.route_shapes)},
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
+            encoding="utf-8",
+        )
+        put_create_only(clean, shapes, f"{prefix}maps/v1/{edition_key}.json")
+        index = Path(temporary) / "index.json"
+        index.write_text(
+            json.dumps(schedule.search_index(day), ensure_ascii=False, separators=(",", ":")),
+            encoding="utf-8",
+        )
+        put_create_only(clean, index, f"{prefix}search/v1/{edition_key}.json")
 
 
 def publish_schedule_index(

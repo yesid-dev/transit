@@ -51,6 +51,7 @@ class LiveStopUpdate:
     relationship: int = 0
     scheduled_arrival: int | None = None
     scheduled_departure: int | None = None
+    expired_at: int | None = None
 
     def predicted_arrival(self) -> int | None:
         """The feed's arrival time, or its timetable time plus a delay-only prediction."""
@@ -63,7 +64,7 @@ class LiveStopUpdate:
     def last_prediction_time(self) -> int | None:
         arrival, departure = self.predicted_arrival(), self.predicted_departure()
         if arrival is None:
-            return departure
+            return self.expired_at if departure is None else departure
         return arrival if departure is None else max(arrival, departure)
 
     def to_wire(self) -> dict[str, object]:
