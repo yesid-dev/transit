@@ -71,12 +71,22 @@ COMPATIBILITY_PROOFS = {
     "apps/web/src/tests/shared-tooling-adoption.test.ts",
     "apps/web/src/tests/map-poster-assets.test.ts",
 }
+def _public_poster_receipts() -> set[str]:
+    receipts: set[str] = set()
+    for path in (REPO_ROOT / "apps/db/config/providers").glob("*.yaml"):
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if not isinstance(doc, dict) or doc.get("stage") != "public":
+            continue
+        posters_url = (doc.get("map") or {}).get("posters_url")
+        if isinstance(posters_url, str) and posters_url.startswith("/map/"):
+            receipts.add(f"apps/web/static{posters_url}")
+    return receipts
+
+
 PUBLIC_RECEIPTS = {
     ".github/scripts/layout-duration-baseline.json",
-    "apps/web/static/map/basemap-gatineau-posters.json",
-    "apps/web/static/map/basemap-montreal-posters.json",
-    "apps/web/static/map/basemap-ottawa-posters.json",
     "apps/web/wrangler.toml",
+    *_public_poster_receipts(),
 }
 TOOL_NAMES = r"node(?:js|\.js)?|python|bun|uv|wrangler|playwright(?:[-_]?core)?|chromium|gitleaks"
 TOOL_LITERAL = re.compile(
