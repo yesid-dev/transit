@@ -1,0 +1,68 @@
+# Autobus de la Ville de Rouyn-Noranda (Rouyn-Noranda, QC).
+# Public keyless HTTPS GTFS static and GTFS-Realtime feeds hosted on Zenbus.
+# Note: the Zenbus static GTFS differs from the city's separate Données Québec
+# CC BY 4.0 static dataset (different trip_ids; Zenbus RT only joins Zenbus
+# static). Keep licence review pending and private until reuse terms covering
+# the Zenbus endpoints are confirmed; never promote to public before review.
+
+declaration: 2
+id: rouynnoranda
+name: Autobus de la Ville de Rouyn-Noranda
+labels:
+  en: {city: Rouyn-Noranda, operator: Ville de Rouyn-Noranda}
+  fr: {city: Rouyn-Noranda, operator: Ville de Rouyn-Noranda}
+timezone: America/Toronto
+default_locale: fr
+feed_languages: [fr]
+website: https://www.rouyn-noranda.ca/citoyens/transports/autobus
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: Pending confirmation (Zenbus feeds distinct from Données Québec CC BY 4.0 static GTFS)
+  terms_url: https://www.rouyn-noranda.ca/citoyens/transports/autobus
+  review: pending
+attribution:
+  en: Data from Ville de Rouyn-Noranda via Zenbus (private capture pending licence review).
+  fr: Données de la Ville de Rouyn-Noranda via Zenbus (capture privée en attente de vérification de licence).
+reading_population: vehicle_evidence
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://zenbus.net/gtfs/static/download.zip?dataset=rouynnoranda
+    url_env: ROUYNNORANDA_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:12 UTC (01:12 EST / 02:12 EDT).
+    phase_seconds: 22320
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://zenbus.net/gtfs/rt/poll.proto?dataset=rouynnoranda&file=tu
+    url_env: ROUYNNORANDA_RT_TRIP_UPDATES_URL
+    every_seconds: 30
+    phase_seconds: 27
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://zenbus.net/gtfs/rt/poll.proto?dataset=rouynnoranda&file=vp
+    url_env: ROUYNNORANDA_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 30
+    phase_seconds: 28
+  - family: alerts
+    format: gtfs-rt
+    url: https://zenbus.net/gtfs/rt/poll.proto?dataset=rouynnoranda&file=sa
+    url_env: ROUYNNORANDA_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 85
+
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/rouynnoranda/static/basemap/rouynnoranda.pmtiles
+  basemap_bounds: [-79.85, 47.70, -78.25, 48.80]
+  posters_url: /map/basemap-rouynnoranda-posters.json
+overrides:
+  bounds: [-79.20, 48.14, -78.92, 48.35]
+  fit_bounds: [-79.1289, 48.1932, -78.9864, 48.2941]
+  max_bounds: [-79.40, 48.00, -78.72, 48.50]
+  geocode_context: Rouyn-Noranda, Québec

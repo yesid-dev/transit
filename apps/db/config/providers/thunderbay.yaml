@@ -1,0 +1,86 @@
+# Thunder Bay Transit (City of Thunder Bay, ON).
+# Public keyless HTTPS GTFS static and GTFS-Realtime feeds served by the Consat
+# vendor host thunderbay.tmix.se (the city portal's api.nextlift.ca alias
+# resolves to the same IP with TLS cert CN/SAN thunderbay.tmix.se).
+
+declaration: 2
+id: thunderbay
+name: Thunder Bay Transit
+labels:
+  en: {city: Thunder Bay, operator: Thunder Bay Transit}
+  fr: {city: Thunder Bay, operator: Thunder Bay Transit}
+timezone: America/Thunder_Bay
+default_locale: en
+feed_languages: [en]
+website: https://www.thunderbay.ca/city-services/transit/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: The Corporation of the City of Thunder Bay Open Data Licence 1.0
+  # City's direct PDF link now returns 404; link the verified Internet Archive copy.
+  terms_url: https://web.archive.org/web/20230720024445/https://www.thunderbay.ca/en/city-services/resources/City-of-Thunder-Bay-Open-Data-Licence.pdf
+  review: accepted
+download_licence:
+  checked_on: "2026-12-05"
+  name:
+    en: "The Corporation of the City of Thunder Bay Open Data Licence 1.0"
+    fr: "The Corporation of the City of Thunder Bay Open Data Licence 1.0"
+  attribution:
+    en: "Contains information licensed under the Open Data Licence - The Corporation of the City of Thunder Bay."
+    fr: "Contient de l'information visée par la Licence de données ouvertes - The Corporation of the City of Thunder Bay."
+  url:
+    en: https://web.archive.org/web/20230720024445/https://www.thunderbay.ca/en/city-services/resources/City-of-Thunder-Bay-Open-Data-Licence.pdf
+    fr: https://web.archive.org/web/20230720024445/https://www.thunderbay.ca/en/city-services/resources/City-of-Thunder-Bay-Open-Data-Licence.pdf
+  limits:
+    en: "The data is provided as is, without warranty, under The Corporation of the City of Thunder Bay Open Data Licence 1.0."
+    fr: "Les données sont fournies telles quelles, sans garantie, selon The Corporation of the City of Thunder Bay Open Data Licence 1.0."
+  non_endorsement:
+    en: "Transit is independent of the City of Thunder Bay and Thunder Bay Transit. Neither sponsors nor endorses Transit."
+    fr: "Transit est indépendant de la Ville de Thunder Bay et de Thunder Bay Transit. Aucun de ces organismes ne commandite ni n'approuve Transit."
+  source: {en: "Thunder Bay Transit", fr: "de Thunder Bay Transit"}
+attribution:
+  en: "Contains information licensed under the Open Data Licence - The Corporation of the City of Thunder Bay."
+  fr: "Contient de l'information visée par la Licence de données ouvertes - The Corporation of the City of Thunder Bay."
+reading_population: vehicle_evidence
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://thunderbay.tmix.se/Tmix.Cap.TdExport.WebApi/gtfs/
+    url_env: THUNDERBAY_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:07 UTC (01:07 EST / 02:07 EDT).
+    phase_seconds: 22020
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://thunderbay.tmix.se/gtfs-realtime/tripupdates.pb
+    url_env: THUNDERBAY_RT_TRIP_UPDATES_URL
+    every_seconds: 30
+    phase_seconds: 20
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://thunderbay.tmix.se/gtfs-realtime/vehicleupdates.pb
+    url_env: THUNDERBAY_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 30
+    phase_seconds: 23
+  - family: alerts
+    format: gtfs-rt
+    url: https://thunderbay.tmix.se/gtfs-realtime/alerts.pb
+    url_env: THUNDERBAY_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 45
+
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/thunderbay/static/basemap/thunderbay.pmtiles
+  basemap_bounds: [-90.10, 47.85, -88.45, 49.00]
+  posters_url: /map/basemap-thunderbay-posters.json
+overrides:
+  # Tight bounds filter out (0, 0) overnight garage vehicle coordinates.
+  bounds: [-89.46, 48.29, -89.11, 48.54]
+  fit_bounds: [-89.3885, 48.3463, -89.1820, 48.4787]
+  max_bounds: [-89.65, 48.15, -88.92, 48.68]
+  geocode_context: Thunder Bay, Ontario

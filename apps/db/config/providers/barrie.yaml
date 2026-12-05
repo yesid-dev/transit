@@ -1,0 +1,82 @@
+# Barrie Transit (City of Barrie, ON).
+# Public keyless HTTPS GTFS static and GTFS-Realtime feeds.
+
+declaration: 2
+id: barrie
+name: Barrie Transit
+labels:
+  en: {city: Barrie, operator: Barrie Transit}
+  fr: {city: Barrie, operator: Barrie Transit}
+timezone: America/Toronto
+default_locale: en
+feed_languages: [en]
+website: https://www.barrie.ca/services-payments/transportation-parking/barrie-transit
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: Barrie GTFS Licence
+  terms_url: https://www.barrie.ca/services-payments/transportation-parking/barrie-transit/barrie-gtfs
+  review: accepted
+download_licence:
+  checked_on: "2026-12-05"
+  name:
+    en: "Barrie GTFS Licence"
+    fr: "Licence GTFS de Barrie"
+  attribution:
+    en: "Contains data provided by Barrie Transit (City of Barrie) under the Barrie GTFS Licence."
+    fr: "Contient des données fournies par Barrie Transit (Ville de Barrie) selon la licence GTFS de Barrie."
+  url:
+    en: https://www.barrie.ca/services-payments/transportation-parking/barrie-transit/barrie-gtfs
+    fr: https://www.barrie.ca/services-payments/transportation-parking/barrie-transit/barrie-gtfs
+  limits:
+    en: "The data is provided as is, without warranty, under the revocable Barrie GTFS Licence. Barrie Transit trademarks and logos are not used."
+    fr: "Les données sont fournies telles quelles, sans garantie, selon la licence GTFS révocable de Barrie. Les marques et logos de Barrie Transit ne sont pas utilisés."
+  non_endorsement:
+    en: "Transit is independent of the City of Barrie and Barrie Transit. Neither sponsors nor endorses Transit."
+    fr: "Transit est indépendant de la Ville de Barrie et de Barrie Transit. Aucun de ces organismes ne commandite ni n'approuve Transit."
+  source: {en: "Barrie Transit", fr: "de Barrie Transit"}
+attribution:
+  en: Contains data provided by Barrie Transit (City of Barrie) under the Barrie GTFS Licence.
+  fr: Contient des données fournies par Barrie Transit (Ville de Barrie) selon la licence GTFS de Barrie.
+reading_population: vehicle_evidence
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://www.myridebarrie.ca/gtfs/Google_transit.zip
+    url_env: BARRIE_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:02 UTC (01:02 EST / 02:02 EDT).
+    phase_seconds: 21720
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://www.myridebarrie.ca/gtfs/GTFS_TripUpdates.pb
+    url_env: BARRIE_RT_TRIP_UPDATES_URL
+    every_seconds: 30
+    phase_seconds: 0
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://www.myridebarrie.ca/gtfs/GTFS_VehiclePositions.pb
+    url_env: BARRIE_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 30
+    phase_seconds: 3
+  - family: alerts
+    format: gtfs-rt
+    url: https://www.myridebarrie.ca/gtfs/GTFS_ServiceAlerts.pb
+    url_env: BARRIE_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 25
+
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/barrie/static/basemap/barrie.pmtiles
+  basemap_bounds: [-80.40, 43.85, -79.00, 44.90]
+  posters_url: /map/basemap-barrie-posters.json
+overrides:
+  bounds: [-79.80, 44.27, -79.55, 44.48]
+  fit_bounds: [-79.7360, 44.3218, -79.6113, 44.4202]
+  max_bounds: [-79.98, 44.15, -79.38, 44.60]
+  geocode_context: Barrie, Ontario
