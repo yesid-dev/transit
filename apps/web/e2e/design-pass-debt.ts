@@ -88,7 +88,8 @@ const budgets: Partial<Record<Screen, Budget>> = {
 		1440: { height: 3129, beforeFigure: 1 },
 	},
 	'data-health': {
-		390: { height: 5626, beforeFigure: 2 },
+		// Includes the closed agency capability checklist and About these figures summary (Slice 8.8e).
+		390: { height: 5835, beforeFigure: 2 },
 		1440: { height: 3309, beforeFigure: 2 },
 	},
 	'data-health-live': {

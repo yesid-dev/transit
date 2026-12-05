@@ -646,7 +646,7 @@
 				)}
 				<section id="publishes" class="min-w-0">
 					<RecordCard
-						interactive={!alerts.tracked && !!alerts.officialUrl}
+						interactive={Boolean(provider) || (!alerts.tracked && !!alerts.officialUrl)}
 						title={titles.publishes}
 						{stamp}
 						stampRule
@@ -682,7 +682,7 @@
 						{#if provider}<AgencyCapabilitiesList
 								{provider}
 								{locale}
-								title={t('Its open feeds, item by item', 'Ses flux ouverts, point par point')}
+								title={t('Open feeds', 'Flux ouverts')}
 							/>{/if}
 						{#snippet links()}
 							{#if !alerts.tracked && alerts.officialUrl}

@@ -214,7 +214,7 @@
 							title={table}
 							stampRule
 							reserve={feedShape}
-							interactive={!alerts.tracked && Boolean(alerts.officialUrl)}
+							interactive={Boolean(provider) || (!alerts.tracked && Boolean(alerts.officialUrl))}
 						>
 							{#if feeds.length || schedule}
 								<RecordDataTable
