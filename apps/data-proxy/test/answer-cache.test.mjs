@@ -3,9 +3,11 @@ import { test } from "node:test";
 import {
   CLOSED_TTL,
   createAnswerCache,
+  createRefreshState,
   FRESH_UNTIL_HEADER,
   LAST_GOOD_TTL,
   OPEN_TTL,
+  parseEngineDurationMs,
 } from "../src/answer-cache.ts";
 
 function createAdapters() {
@@ -517,4 +519,221 @@ test("readCachedSwr returns fresh and stale snapshots from Edge or KV without ca
   const staleKv = await a.cache.readCachedSwr({ edgeKey, kvKey });
   assert.deepEqual(staleKv, { raw: '{"vehicles":["101"]}', stale: true, source: "kv" });
   assert.equal(a.admitCalls, 1);
+});
+
+test("parseEngineDurationMs prefers engine duration and falls back to upstream duration", () => {
+  assert.equal(parseEngineDurationMs("upstream;dur=420.5, queue;dur=100, engine;dur=12.25"), 12.25);
+  assert.equal(parseEngineDurationMs("upstream;dur=310.00"), 310);
+  assert.equal(parseEngineDurationMs("queue;dur=50.00"), null);
+  assert.equal(parseEngineDurationMs(undefined), null);
+});
+
+test("readVersioned coalesces concurrent misses per isolate and avoids duplicate R2/KV puts", async () => {
+  const a = createAdapters();
+  const refreshState = createRefreshState();
+  let r2Puts = 0;
+  let fetchCalls = 0;
+  const gate = Promise.withResolvers();
+  const originalPut = a.r2Store.put;
+  a.r2Store.put = async (key, body, opts) => {
+    r2Puts += 1;
+    return originalPut(key, body, opts);
+  };
+
+  const makeCache = () => createAnswerCache({
+    edgeCache: a.edgeCache,
+    kvStore: a.kvStore,
+    r2Store: a.r2Store,
+    waitUntil: (promise) => a.tasks.push(promise),
+    now: a.now,
+    refreshState,
+    minSharedWriteEngineMs: 250,
+  });
+
+  const edgeKey = new Request("https://data.yesid.dev/__cache/v2/singleflight-1");
+  const spec = {
+    edgeKey,
+    kvKey: "sf-1",
+    r2Key: "settled/v1/sf-1",
+    reusable: true,
+    fallbackResponse: () => new Response("unavailable", { status: 503 }),
+    fetch: async () => {
+      fetchCalls += 1;
+      await gate.promise;
+      return {
+        ok: true,
+        body: '{"coalesced":true}',
+        contentType: "application/json",
+        cacheable: true,
+        settled: true,
+        timing: "upstream;dur=400.00, engine;dur=350.00",
+      };
+    },
+  };
+
+  const p1 = makeCache().readVersioned(spec);
+  const p2 = makeCache().readVersioned(spec);
+  const p3 = makeCache().readVersioned(spec);
+  gate.resolve();
+  const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+  await a.flush();
+
+  assert.equal(fetchCalls, 1);
+  assert.equal(r2Puts, 1);
+  assert.equal(r1.body, '{"coalesced":true}');
+  assert.equal(r2.body, '{"coalesced":true}');
+  assert.equal(r3.body, '{"coalesced":true}');
+  assert.equal(refreshState.inFlight.size, 0);
+
+  // Error responses are cloned safely for every coalesced waiter and never cached after completion.
+  const errGate = Promise.withResolvers();
+  let errCalls = 0;
+  const errKey = new Request("https://data.yesid.dev/__cache/v2/singleflight-err");
+  const errSpec = {
+    edgeKey: errKey,
+    kvKey: "sf-err",
+    reusable: false,
+    fallbackResponse: () => new Response("unavailable", { status: 503 }),
+    fetch: async () => {
+      errCalls += 1;
+      await errGate.promise;
+      return { ok: false, response: new Response("busy", { status: 503, headers: { "retry-after": "5" } }) };
+    },
+  };
+  const e1 = makeCache().readVersioned(errSpec);
+  const e2 = makeCache().readVersioned(errSpec);
+  errGate.resolve();
+  const [er1, er2] = await Promise.all([e1, e2]);
+  assert.equal(errCalls, 1);
+  assert.equal(er1.ok, false);
+  assert.equal(er2.ok, false);
+  assert.equal(await er1.response.text(), "busy");
+  assert.equal(await er2.response.text(), "busy");
+  assert.equal(refreshState.inFlight.size, 0);
+});
+
+test("readVersioned gates R2 and KV writes by engine duration and write-rate cap while keeping Edge Cache and warm bypass", async () => {
+  const a = createAdapters();
+  const refreshState = createRefreshState();
+  const cache = createAnswerCache({
+    edgeCache: a.edgeCache,
+    kvStore: a.kvStore,
+    r2Store: a.r2Store,
+    waitUntil: (promise) => a.tasks.push(promise),
+    now: a.now,
+    refreshState,
+    minSharedWriteEngineMs: 250,
+    maxSharedWritesPerWindow: 2,
+    sharedWriteWindowMs: 60_000,
+  });
+
+  // 1. Fast settled query (<250ms): written to Edge Cache only; 0 R2 puts, 0 KV puts.
+  const fastEdge = new Request("https://data.yesid.dev/__cache/v2/fast-settled");
+  const fastRes = await cache.readVersioned({
+    edgeKey: fastEdge,
+    kvKey: "fast-settled",
+    r2Key: "settled/v1/fast-settled",
+    reusable: true,
+    fallbackResponse: () => new Response("down", { status: 503 }),
+    fetch: async () => ({
+      ok: true,
+      body: '{"fast":true}',
+      contentType: "application/json",
+      cacheable: true,
+      settled: true,
+      timing: "upstream;dur=40.00, engine;dur=20.00",
+    }),
+  });
+  await a.flush();
+  assert.equal(fastRes.ok, true);
+  assert.equal(fastRes.timing, "upstream;dur=40.00, engine;dur=20.00");
+  assert.equal(a.edgeEntries.has(fastEdge.url), true);
+  assert.equal(a.r2Entries.size, 0);
+  assert.equal(a.kvEntries.size, 0);
+
+  // 2. Fast open-period query (<250ms): Edge Cache only; 0 KV puts.
+  const fastOpen = new Request("https://data.yesid.dev/__cache/v2/fast-open");
+  await cache.readVersioned({
+    edgeKey: fastOpen,
+    kvKey: "fast-open",
+    reusable: false,
+    fallbackResponse: () => new Response("down", { status: 503 }),
+    fetch: async () => ({
+      ok: true,
+      body: '{"open":true}',
+      contentType: "application/json",
+      cacheable: true,
+      settled: false,
+      timing: "upstream;dur=35.00, engine;dur=15.00",
+    }),
+  });
+  await a.flush();
+  assert.equal(a.edgeEntries.has(fastOpen.url), true);
+  assert.equal(a.kvEntries.size, 0);
+
+  // 3. Slow queries (>=250ms): persist up to the per-window budget (2), then cap to Edge-only.
+  for (let i = 1; i <= 3; i++) {
+    const key = new Request(`https://data.yesid.dev/__cache/v2/slow-${i}`);
+    await cache.readVersioned({
+      edgeKey: key,
+      kvKey: `slow-${i}`,
+      r2Key: `settled/v1/slow-${i}`,
+      reusable: true,
+      fallbackResponse: () => new Response("down", { status: 503 }),
+      fetch: async () => ({
+        ok: true,
+        body: JSON.stringify({ i }),
+        contentType: "application/json",
+        cacheable: true,
+        settled: true,
+        timing: "upstream;dur=320.00, engine;dur=300.00",
+      }),
+    });
+    await a.flush();
+    assert.equal(a.edgeEntries.has(key.url), true);
+  }
+  assert.equal(a.r2Entries.size, 2);
+  assert.equal(a.r2Entries.has("settled/v1/slow-3"), false);
+
+  // 4. alwaysPersist (warm): bypasses BOTH engine duration threshold and exhausted rate budget.
+  const warmKey = new Request("https://data.yesid.dev/__cache/v2/warm-bypass");
+  await cache.readVersioned({
+    edgeKey: warmKey,
+    kvKey: "warm-bypass",
+    r2Key: "settled/v1/warm-bypass",
+    reusable: true,
+    alwaysPersist: true,
+    awaitSharedWrite: true,
+    fallbackResponse: () => new Response("down", { status: 503 }),
+    fetch: async () => ({
+      ok: true,
+      body: '{"warm":true}',
+      contentType: "application/json",
+      cacheable: true,
+      settled: true,
+      timing: "upstream;dur=5.00, engine;dur=2.00",
+    }),
+  });
+  await a.flush();
+  assert.equal(a.r2Entries.has("settled/v1/warm-bypass"), true);
+
+  // 5. After window expires, budget resets and slow KV/R2 writes succeed again.
+  a.tick(61_000);
+  const afterWindow = new Request("https://data.yesid.dev/__cache/v2/slow-open-after");
+  await cache.readVersioned({
+    edgeKey: afterWindow,
+    kvKey: "slow-open-after",
+    reusable: false,
+    fallbackResponse: () => new Response("down", { status: 503 }),
+    fetch: async () => ({
+      ok: true,
+      body: '{"slowOpen":true}',
+      contentType: "application/json",
+      cacheable: true,
+      settled: false,
+      timing: "upstream;dur=500.00, engine;dur=400.00",
+    }),
+  });
+  await a.flush();
+  assert.equal(a.kvEntries.has("slow-open-after"), true);
 });

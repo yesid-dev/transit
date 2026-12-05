@@ -55,6 +55,8 @@ class Store:
     threads: int = 1
     s3_endpoint: str | None = None
     partial_results: PartialResults | None = None
+    temp_dir: str | None = None
+    max_temp_mib: int = 2048
 
     @classmethod
     def from_env(cls) -> Self:
@@ -72,24 +74,35 @@ class Store:
         else:
             root = Path(root).resolve().as_posix()
             endpoint = None
+        raw_temp_dir = (os.environ.get("ENGINE_TEMP_DIR") or "").strip()
+        temp_dir = Path(raw_temp_dir).resolve().as_posix() if raw_temp_dir else None
+        max_temp_mib = env_int("ENGINE_MAX_TEMP_MIB", 2048) if temp_dir else 0
         return cls(
             root,
             env_int("ENGINE_CLEANING_VERSION", DEFAULT_CLEANING_VERSION),
             env_int("ENGINE_QUERY_MEMORY_MIB", 256),
             env_int("ENGINE_QUERY_THREADS", 1),
             endpoint,
+            temp_dir=temp_dir,
+            max_temp_mib=max_temp_mib,
         )
 
     def connect(self) -> duckdb.DuckDBPyConnection:
         check_query()
+        if self.temp_dir and self.max_temp_mib > 0:
+            temp_directory = self.temp_dir
+            max_temp_directory_size = f"{self.max_temp_mib} MiB"
+        else:
+            # No spill folder either: DuckDB otherwise creates ".tmp" in the working
+            # directory, which the sandboxed service cannot write.
+            temp_directory = ""
+            max_temp_directory_size = "0 bytes"
         conn = duckdb.connect(
             config={
                 "threads": self.threads,
                 "memory_limit": f"{self.memory_mib} MiB",
-                "max_temp_directory_size": "0 bytes",
-                # No spill folder either: DuckDB otherwise creates ".tmp" in the working
-                # directory, which the sandboxed service cannot write.
-                "temp_directory": "",
+                "max_temp_directory_size": max_temp_directory_size,
+                "temp_directory": temp_directory,
                 "autoload_known_extensions": False,
                 "autoinstall_known_extensions": False,
             },

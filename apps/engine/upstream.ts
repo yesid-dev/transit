@@ -3,6 +3,85 @@ const gatewayFailures = new Set([502, 504, 530]);
 const originTimeoutMs = 25_000;
 const recordTimeoutMs = 45_000;
 
+export const DEFAULT_FAILURE_THRESHOLD = 3;
+export const DEFAULT_FAILURE_WINDOW_MS = 30_000;
+export const DEFAULT_FALLBACK_COOLDOWN_MS = 30_000;
+export const TRANSIENT_RETRY_AFTER_S = 2;
+
+export interface OriginHealthOptions {
+  failureThreshold?: number;
+  failureWindowMs?: number;
+  fallbackCooldownMs?: number;
+  retryAfterSeconds?: number;
+  now?: () => number;
+}
+
+interface OriginHealthState {
+  consecutiveFailures: number;
+  lastFailureAt: number;
+  openUntil: number;
+}
+
+export interface OriginHealthTracker {
+  readonly retryAfterSeconds: number;
+  shouldUseFallback(originKey: string): boolean;
+  recordSuccess(originKey: string): void;
+  recordFailure(originKey: string): boolean;
+  reset(): void;
+}
+
+export function createOriginHealth({
+  failureThreshold = DEFAULT_FAILURE_THRESHOLD,
+  failureWindowMs = DEFAULT_FAILURE_WINDOW_MS,
+  fallbackCooldownMs = DEFAULT_FALLBACK_COOLDOWN_MS,
+  retryAfterSeconds = TRANSIENT_RETRY_AFTER_S,
+  now = () => Date.now(),
+}: OriginHealthOptions = {}): OriginHealthTracker {
+  const origins = new Map<string, OriginHealthState>();
+
+  return {
+    retryAfterSeconds,
+    shouldUseFallback(originKey: string): boolean {
+      const state = origins.get(originKey);
+      return state !== undefined && state.openUntil > now();
+    },
+    recordSuccess(originKey: string): void {
+      origins.delete(originKey);
+    },
+    recordFailure(originKey: string): boolean {
+      const current = now();
+      const previous = origins.get(originKey);
+      if (previous && previous.openUntil > 0) {
+        // Half-open probe after cooldown still failed; extend fallback cooldown.
+        previous.consecutiveFailures += 1;
+        previous.lastFailureAt = current;
+        previous.openUntil = current + fallbackCooldownMs;
+        return true;
+      }
+      const expired = !previous ||
+        current - previous.lastFailureAt > failureWindowMs ||
+        current < previous.lastFailureAt;
+      const consecutiveFailures = expired ? 1 : previous.consecutiveFailures + 1;
+      const open = consecutiveFailures >= failureThreshold;
+      origins.set(originKey, {
+        consecutiveFailures,
+        lastFailureAt: current,
+        openUntil: open ? current + fallbackCooldownMs : 0,
+      });
+      return open;
+    },
+    reset(): void {
+      origins.clear();
+    },
+  };
+}
+
+const defaultOriginHealth = createOriginHealth();
+
+export function resetOriginHealth(): void {
+  defaultOriginHealth.reset();
+}
+
 export interface EngineContainerNamespace {
   getByName(name: string): {
     fetch(request: Request): Response | Promise<Response>;
@@ -32,6 +111,7 @@ export async function fetchEngine(
   request: Request,
   env: EngineEnv,
   fetchOrigin: OriginFetch = fetch,
+  health: OriginHealthTracker = defaultOriginHealth,
 ): Promise<Response> {
   const requested = Number(request.headers.get("x-transit-record-deadline"));
   const deadline = Number.isSafeInteger(requested) && requested > 0
@@ -40,7 +120,7 @@ export async function fetchEngine(
   const signal = deadline === undefined ? request.signal : AbortSignal.any([
     request.signal, AbortSignal.timeout(Math.max(0, deadline - Date.now())),
   ]);
-  const first = await fetchOnce(request, env, fetchOrigin, signal, deadline);
+  const first = await fetchOnce(request, env, fetchOrigin, signal, deadline, health);
   const retryAfter = first.headers.get("retry-after");
   if (deadline === undefined || first.status !== 503 || retryAfter === null ||
       !/^\d+$/.test(retryAfter) || signal.aborted) return first;
@@ -61,7 +141,7 @@ export async function fetchEngine(
   }
   if (!signal.aborted) {
     try {
-      const retried = await fetchOnce(request, env, fetchOrigin, signal, deadline);
+      const retried = await fetchOnce(request, env, fetchOrigin, signal, deadline, health);
       if (!signal.aborted) return retried;
       await retried.body?.cancel();
     } catch (error) {
@@ -79,41 +159,55 @@ async function fetchOnce(
   fetchOrigin: OriginFetch,
   requestSignal: AbortSignal,
   deadline: number | undefined,
+  health: OriginHealthTracker,
 ): Promise<Response> {
   if (env.ENGINE_ORIGIN) {
     const origin = URL.parse(env.ENGINE_ORIGIN);
     if (origin?.protocol === "https:" && origin.href === origin.origin + "/") {
-      const incoming = new URL(request.url);
-      // Set URL components directly so even a path starting with // stays on the configured host.
-      origin.pathname = incoming.pathname;
-      origin.search = incoming.search;
-      const signal = deadline === undefined
-        ? AbortSignal.any([AbortSignal.timeout(originTimeoutMs), requestSignal])
-        : requestSignal;
-      const upstream = new Request(origin, request);
-      upstream.headers.delete("x-transit-record-deadline");
-      let response: Response | undefined;
-      try {
-        response = await fetchOrigin(upstream, {
-          redirect: "manual",
-          cache: "no-store",
-          signal,
-        });
-      } catch {
-        if (signal.aborted) {
-          return Response.json({ message: "Engine origin timed out" }, {
-            status: 504,
-            headers: { "Cache-Control": "no-store" },
+      const originKey = origin.origin;
+      if (!health.shouldUseFallback(originKey)) {
+        const incoming = new URL(request.url);
+        // Set URL components directly so even a path starting with // stays on the configured host.
+        origin.pathname = incoming.pathname;
+        origin.search = incoming.search;
+        const signal = deadline === undefined
+          ? AbortSignal.any([AbortSignal.timeout(originTimeoutMs), requestSignal])
+          : requestSignal;
+        const upstream = new Request(origin, request);
+        upstream.headers.delete("x-transit-record-deadline");
+        let response: Response | undefined;
+        try {
+          response = await fetchOrigin(upstream, {
+            redirect: "manual",
+            cache: "no-store",
+            signal,
+          });
+        } catch {
+          if (signal.aborted) {
+            return Response.json({ message: "Engine origin timed out" }, {
+              status: 504,
+              headers: { "Cache-Control": "no-store" },
+            });
+          }
+        }
+        if (response) {
+          const unavailable = gatewayFailures.has(response.status) ||
+            (response.status === 503 && !response.headers.has("Retry-After"));
+          if (!unavailable) {
+            health.recordSuccess(originKey);
+            return response;
+          }
+          await response.body?.cancel().catch(() => {});
+        }
+        if (!health.recordFailure(originKey)) {
+          return Response.json({ message: "busy, try again" }, {
+            status: 503,
+            headers: {
+              "Retry-After": String(health.retryAfterSeconds),
+              "Cache-Control": "no-store",
+            },
           });
         }
-      }
-      if (response) {
-        const unavailable = gatewayFailures.has(response.status) ||
-          (response.status === 503 && !response.headers.has("Retry-After"));
-        if (!unavailable) {
-          return response;
-        }
-        await response.body?.cancel().catch(() => {});
       }
     }
   }

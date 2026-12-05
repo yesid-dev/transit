@@ -677,7 +677,11 @@ test("stretch-only repairs bypass old answers while Record keeps shared reuse", 
   const measures = ["stretch_timing", "stretch_time_lost", "stretch_clear_run_speed"];
   const answer = (measure, passes) => ({ measure, passes: [passes], state: ["measured"] });
   const receiptsRevision = "d".repeat(64);
-  const headers = { "x-transit-days-pending": "0", "x-transit-record-receipts": receiptsRevision };
+  const headers = {
+    "x-transit-days-pending": "0",
+    "x-transit-record-receipts": receiptsRevision,
+    "server-timing": "engine;dur=300",
+  };
   let stretchReceipt = { passes: 30 };
   const f = fixture(t, (request) => {
     const measure = new URL(request.url).searchParams.get("measure");
@@ -1004,7 +1008,9 @@ test("an unknown catalog revision allows answers without storing them", async (t
 test("last-good answers are scoped to the catalog cleaning version and answer revision", async (t) => {
   t.mock.timers.enable({ apis: ["Date"] });
   let offline = false;
-  const f = fixture(t, () => offline ? new Response(null, { status: 500 }) : Response.json(ANSWER));
+  const f = fixture(t, () => offline
+    ? new Response(null, { status: 500 })
+    : Response.json(ANSWER, { headers: { "server-timing": "engine;dur=300" } }));
   await f.fetch(MEASURE);
   offline = true;
   f.answers.clear();
@@ -1109,7 +1115,9 @@ test("cache eviction and upstream failures return the same question's saved answ
   const f = fixture(t, () => {
     if (result === "throw") throw new Error("service unavailable");
     if (result === "http") return new Response(null, { status: 500 });
-    return new Response(exactJson, { headers: { "content-type": "application/json" } });
+    return new Response(exactJson, {
+      headers: { "content-type": "application/json", "server-timing": "engine;dur=300" },
+    });
   });
   assert.equal(await (await f.fetch(MEASURE)).text(), exactJson);
   assert.equal([...f.saved.values()].find(({ value }) => value === exactJson).expirationTtl, 2592000);
@@ -1148,7 +1156,9 @@ test("the engine owns the CSV and bilingual registry representations", async (t)
     assert.equal(searchParams.get("format"), "csv");
     assert.equal(searchParams.get("lang"), "fr");
     return new Response(csv, { headers: {
-      "content-type": "text/csv; charset=utf-8", "x-transit-cleaning-version": "6",
+      "content-type": "text/csv; charset=utf-8",
+      "x-transit-cleaning-version": "6",
+      "server-timing": "engine;dur=300",
     } });
   });
   const exportPath = MEASURE + "&format=csv&lang=fr";
@@ -1457,7 +1467,9 @@ test("the deployment probe accepts an aging catalogue until a refill actually fa
 });
 
 test("a second edge can read a settled R2 answer immediately without engine admission", async (t) => {
-  const f = fixture(t);
+  const f = fixture(t, () => Response.json(ANSWER, {
+    headers: { "x-transit-days-pending": "0", "server-timing": "engine;dur=300" },
+  }));
   const objects = new Map();
   f.env.QUESTION_ANSWERS = {
     async get(key) {
@@ -1521,7 +1533,9 @@ test("replacing one clean receipt invalidates only the answers that use that dat
 
 test("only an authorized purge rotates overlapping answers, even behind a local hit", async (t) => {
   let value = 1;
-  const f = fixture(t, () => Response.json({ value }, { headers: { "x-transit-days-pending": "0" } }));
+  const f = fixture(t, () => Response.json({ value }, {
+    headers: { "x-transit-days-pending": "0", "server-timing": "engine;dur=300" },
+  }));
   const objects = new Map();
   f.env.QUESTION_ANSWERS = {
     async get(key) {
@@ -1560,7 +1574,9 @@ test("only an authorized purge rotates overlapping answers, even behind a local 
 });
 
 test("a settled period reuses a shared answer after edge eviction without spending admission", async (t) => {
-  const f = fixture(t);
+  const f = fixture(t, () => Response.json(ANSWER, {
+    headers: { "x-transit-days-pending": "0", "server-timing": "engine;dur=300" },
+  }));
   await f.fetch(MEASURE);
   f.answers.clear();
   const shared = await f.fetch(MEASURE);
@@ -1814,7 +1830,11 @@ test("stretch queries cache in Edge and R2 when stretch_receipts is present and 
   let value = 10;
   let revision = "1".repeat(64);
   const f = fixture(t, () => Response.json({ state: ["measured"], value: [value] }, {
-    headers: { "x-transit-days-pending": "0", "x-transit-record-receipts": revision },
+    headers: {
+      "x-transit-days-pending": "0",
+      "x-transit-record-receipts": revision,
+      "server-timing": "engine;dur=300",
+    },
   }));
   f.cities.record_receipts_revision = revision;
   f.cities.providers[0].record_receipts = { "2020-01-01": "a".repeat(64), "2020-01-02": "b".repeat(64) };
@@ -2258,4 +2278,93 @@ test("routes, validates and caches /v2/{city}/gps-integrity", async (t) => {
   assert.equal((await f.fetch("/v2/demo/gps-integrity?from=2020-01-01")).status, 400);
   assert.equal((await f.fetch(`${path}&group=hour`)).status, 400);
   assert.equal(f.requests.length, 2);
+});
+
+test("fast un-warmed answers stay in Edge Cache only while warm and slow answers persist to R2", async (t) => {
+  let engineMs = 20;
+  const f = fixture(t, () => Response.json(ANSWER, {
+    headers: {
+      "x-transit-days-pending": "0",
+      "server-timing": `engine;dur=${engineMs}`,
+    },
+  }));
+  const objects = new Map();
+  f.env.QUESTION_ANSWERS = {
+    async get(key) {
+      const saved = objects.get(key);
+      return saved ? { ...saved, body: new Response(saved.body).body } : null;
+    },
+    async put(key, body, { httpMetadata }) {
+      objects.set(key, { body, httpMetadata, uploaded: new Date() });
+    },
+  };
+
+  // Fast un-warmed query (<250ms): caches in free Edge Cache, skips R2 and KV.
+  const fastPath = `${MEASURE}&line=fast-1`;
+  const fast = await f.fetch(fastPath);
+  assert.equal(fast.status, 200);
+  assert.doesNotMatch(fast.headers.get("server-timing") ?? "", /store;desc=r2/);
+  assert.equal(objects.size, 0);
+  assert.deepEqual([...f.saved.keys()], ["transit-city-catalog"]);
+  // Still served from Edge Cache on next hit.
+  assert.equal((await f.fetch(fastPath)).headers.get("cache-status"), "Transit; hit");
+
+  // Warm query bypasses the engine duration threshold and persists to R2.
+  const warmPath = `${MEASURE}&line=warm-1`.replace("/v2/", "/v2/internal/warm/");
+  const warm = await f.fetch(warmPath, { authorization: "Bearer fixture-token" });
+  assert.equal(warm.status, 200);
+  assert.match(warm.headers.get("server-timing") ?? "", /store;desc=r2;dur=/);
+  assert.equal(objects.size, 1);
+
+  // Slow query (>=250ms) persists to R2.
+  engineMs = 300;
+  const slow = await f.fetch(`${MEASURE}&line=slow-1`);
+  assert.equal(slow.status, 200);
+  assert.match(slow.headers.get("server-timing") ?? "", /store;desc=r2/);
+  assert.equal(objects.size, 2);
+
+  // SHARED_CACHE_MIN_ENGINE_MS=0 disables gating.
+  engineMs = 5;
+  f.env.SHARED_CACHE_MIN_ENGINE_MS = "0";
+  const ungated = await f.fetch(`${MEASURE}&line=ungated-1`);
+  assert.equal(ungated.status, 200);
+  assert.match(ungated.headers.get("server-timing") ?? "", /store;desc=r2/);
+  assert.equal(objects.size, 3);
+});
+
+test("concurrent identical cold misses coalesce into one engine fetch and one R2 put", async (t) => {
+  const gate = Promise.withResolvers();
+  const f = fixture(t, async () => {
+    await gate.promise;
+    return Response.json(ANSWER, {
+      headers: { "x-transit-days-pending": "0", "server-timing": "engine;dur=300" },
+    });
+  });
+  let r2Puts = 0;
+  const objects = new Map();
+  f.env.QUESTION_ANSWERS = {
+    async get(key) {
+      const saved = objects.get(key);
+      return saved ? { ...saved, body: new Response(saved.body).body } : null;
+    },
+    async put(key, body, { httpMetadata }) {
+      r2Puts += 1;
+      objects.set(key, { body, httpMetadata, uploaded: new Date() });
+    },
+  };
+  // Prime catalog first so the concurrent misses race on the question itself.
+  await f.fetch("/v2/cities");
+
+  const path = `${MEASURE}&line=burst-99`;
+  const p1 = f.fetch(path);
+  const p2 = f.fetch(path);
+  const p3 = f.fetch(path);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  gate.resolve();
+  const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+  assert.deepEqual(await r1.json(), ANSWER);
+  assert.deepEqual(await r2.json(), ANSWER);
+  assert.deepEqual(await r3.json(), ANSWER);
+  assert.equal(f.requests.length, 1);
+  assert.equal(r2Puts, 1);
 });

@@ -36,3 +36,14 @@ def test_every_lane_can_use_its_memory_inside_the_unit_limit() -> None:
     # The record and heavy lanes each run ENGINE_CONCURRENCY queries.
     needed = 2 * concurrency * query_mib + 2 * SMALL_LANE_MIB + PYTHON_MIB
     assert needed <= _mib(service["MemoryHigh"]) <= _mib(service["MemoryMax"])
+
+
+def test_unit_configures_bounded_spill_directory_and_headroom() -> None:
+    environment, service = _settings()
+    assert service["CacheDirectory"] == "transit-engine-tmp"
+    assert service["CacheDirectoryMode"] == "0700"
+    assert environment["ENGINE_TEMP_DIR"] == "%C/transit-engine-tmp"
+    assert int(environment["ENGINE_MAX_TEMP_MIB"]) == 2048
+    assert int(environment["ENGINE_QUERY_MEMORY_MIB"]) == 4096
+    assert service["MemoryHigh"] == "10G"
+    assert service["MemoryMax"] == "12G"

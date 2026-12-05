@@ -1493,12 +1493,13 @@ def test_short_queries_bypass_record_work_and_disconnects_reclaim_slots(
         monkeypatch.setattr("transit_engine.server.ask", long_query)
         monkeypatch.setattr("transit_engine.server.schedule_index", lambda *_a, **_kw: {})
         query = urlencode({"city": "stm", "from": str(THURSDAY), "to": str(THURSDAY)})
-        scope = cast(HTTPScope, {
-            "type": "http", "method": "GET", "path": "/measure", "headers": [],
-            "query_string": (query + "&measure=punctuality").encode(),
-        })
 
-        async def abandoned(gone: asyncio.Event) -> None:
+        async def abandoned(gone: asyncio.Event, query_string: str) -> None:
+            scope = cast(HTTPScope, {
+                "type": "http", "method": "GET", "path": "/measure", "headers": [],
+                "query_string": query_string.encode(),
+            })
+
             async def receive() -> ASGIReceiveEvent:
                 await gone.wait()
                 return {"type": "http.disconnect"}
@@ -1509,11 +1510,14 @@ def test_short_queries_bypass_record_work_and_disconnects_reclaim_slots(
             await app(scope, receive, send)
 
         first_gone = asyncio.Event()
-        first = asyncio.create_task(abandoned(first_gone))
+        first = asyncio.create_task(abandoned(first_gone, query + "&measure=punctuality"))
         queued_gone = asyncio.Event()
         try:
             await asyncio.wait_for(at_gate.wait(), 3)
-            queued = asyncio.create_task(abandoned(queued_gone))
+            # Distinct query occupies the wait queue instead of coalescing with first.
+            queued = asyncio.create_task(
+                abandoned(queued_gone, query + "&measure=punctuality&line=A")
+            )
             await asyncio.wait_for(waiting.wait(), 3)
             assert app.record.waiting == 1
             queued_gone.set()
@@ -1570,7 +1574,7 @@ def test_quick_lane_bounds_waiters_and_keeps_record_capacity(
         query = f"city=stm&from={THURSDAY}&to={THURSDAY}"
         alert = query + "&measure=alert_counts"
 
-        async def abandon(gone: asyncio.Event) -> None:
+        async def abandon(gone: asyncio.Event, query_string: str) -> None:
             async def receive() -> ASGIReceiveEvent:
                 await gone.wait()
                 return {"type": "http.disconnect"}
@@ -1580,19 +1584,19 @@ def test_quick_lane_bounds_waiters_and_keeps_record_capacity(
 
             await app(cast(HTTPScope, {
                 "type": "http", "method": "GET", "path": "/measure", "headers": [],
-                "query_string": alert.encode(),
+                "query_string": query_string.encode(),
             }), receive, send)
 
         active_gone = asyncio.Event()
         queued_gone = asyncio.Event()
         try:
             async with asyncio.timeout(3):
-                active = asyncio.create_task(abandon(active_gone))
+                active = asyncio.create_task(abandon(active_gone, alert))
                 await started.wait()
-                queued = asyncio.create_task(abandon(queued_gone))
+                queued = asyncio.create_task(abandon(queued_gone, alert + "&line=A"))
                 await waiting.wait()
                 assert app.quick.waiting == 1
-                status, headers, _ = await http(app, "/measure", alert)
+                status, headers, _ = await http(app, "/measure", alert + "&line=B")
                 assert status == 503
                 assert headers[b"server-timing"] == b"queue;dur=0.00"
                 status, headers, _ = await http(app, "/measure", query + "&measure=punctuality")
@@ -1639,7 +1643,7 @@ def test_cheap_question_never_waits_behind_heavy_scans(
         heavy = query + "&measure=waiting_and_gaps"
         async with asyncio.timeout(5):
             first = asyncio.create_task(http(app, "/measure", heavy))
-            second = asyncio.create_task(http(app, "/measure", heavy))
+            second = asyncio.create_task(http(app, "/measure", heavy + "&line=A"))
             await running.acquire()
             # The second scan waits for the first in the heavy lane; the record lane stays free.
             while app.heavy.waiting != 1:
@@ -1825,3 +1829,232 @@ def test_accessibility_before_v8_is_not_measured(tmp_path: Path) -> None:
 def test_accessibility_rejects_series_grouping(store: Store) -> None:
     with pytest.raises(ValueError, match="series grouping"):
         Question("accessible_trips", "stm", THURSDAY, THURSDAY, group="day")
+
+
+def test_singleflight_coalesces_concurrent_identical_queries_across_endpoints(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sample_measure = query(store)
+    calls = 0
+    started = Event()
+    release = Event()
+
+    def slow_ask(source: Store, question: Question) -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        started.set()
+        assert release.wait(5)
+        return sample_measure
+
+    monkeypatch.setattr("transit_engine.server.ask", slow_ask)
+
+    async def run() -> None:
+        # queue_size=0 proves coalesced callers consume zero extra lane slots or queue spots.
+        app = Engine(store, concurrency=1, queue_size=0, queue_wait_ms=50)
+        q1 = f"city=stm&from={THURSDAY}&to={THURSDAY}&measure=punctuality"
+        q2 = f"measure=punctuality&to={THURSDAY}&city=stm&from={THURSDAY}"
+        t1 = asyncio.create_task(http(app, "/measure", q1))
+        await asyncio.to_thread(started.wait, 5)
+        t2 = asyncio.create_task(http(app, "/measure", q2))
+        t3 = asyncio.create_task(http(app, "/measure", q1))
+        await asyncio.sleep(0.02)
+        assert app.record.waiting == 0
+        release.set()
+        results = await asyncio.gather(t1, t2, t3)
+        assert calls == 1
+        statuses = [status for status, _, _ in results]
+        bodies = [body for _, _, body in results]
+        assert statuses == [200, 200, 200]
+        assert bodies[0] == bodies[1] == bodies[2]
+        assert not app._in_flight
+
+    asyncio.run(run())
+
+
+def test_singleflight_coalesces_diagnostic_endpoints(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = 0
+    started = Event()
+    release = Event()
+
+    def slow_health(source: Store, city: str, start: date, end: date) -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        started.set()
+        assert release.wait(5)
+        return {"cleaning_version": str(source.cleaning_version), "days": []}
+
+    monkeypatch.setattr("transit_engine.server.data_health", slow_health)
+
+    async def run() -> None:
+        app = Engine(store, concurrency=1, queue_size=0, queue_wait_ms=50)
+        q1 = f"city=stm&from={THURSDAY}&to={THURSDAY}"
+        q2 = f"to={THURSDAY}&city=stm&from={THURSDAY}"
+        t1 = asyncio.create_task(http(app, "/data-health", q1))
+        await asyncio.to_thread(started.wait, 5)
+        t2 = asyncio.create_task(http(app, "/data-health", q2))
+        await asyncio.sleep(0.02)
+        release.set()
+        (s1, _, b1), (s2, _, b2) = await asyncio.gather(t1, t2)
+        assert calls == 1
+        assert s1 == s2 == 200
+        assert b1 == b2
+        assert not app._in_flight
+
+    asyncio.run(run())
+
+
+def test_singleflight_keeps_running_when_one_waiter_disconnects_and_cancels_when_all_disconnect(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sample = query(store)
+    started = Event()
+    release = Event()
+    interrupted = Event()
+
+    def wait_release() -> None:
+        release.wait(5)
+
+    def blocking_ask(source: Store, question: Question) -> dict[str, Any]:
+        with track_connection(source.connect()) as conn:
+            started.set()
+            try:
+                _wait_for_sql_interrupt(conn, wait_release)
+            except duckdb.InterruptException:
+                interrupted.set()
+                raise
+        return sample
+
+    monkeypatch.setattr("transit_engine.server.ask", blocking_ask)
+
+    async def run() -> None:
+        app = Engine(store, concurrency=1, queue_size=0, queue_wait_ms=50)
+        qs = f"city=stm&from={THURSDAY}&to={THURSDAY}&measure=punctuality"
+        scope = cast(HTTPScope, {
+            "type": "http", "method": "GET", "path": "/measure", "headers": [],
+            "query_string": qs.encode(),
+        })
+        first_gone = asyncio.Event()
+
+        async def disconnecting_client(gone: asyncio.Event) -> None:
+            async def receive() -> ASGIReceiveEvent:
+                await gone.wait()
+                return {"type": "http.disconnect"}
+
+            async def send(_msg: ASGISendEvent) -> None:
+                pass
+
+            await app(scope, receive, send)
+
+        # Case 1: first caller disconnects while second waits -> shared query completes for second.
+        c1 = asyncio.create_task(disconnecting_client(first_gone))
+        await asyncio.to_thread(started.wait, 5)
+        c2 = asyncio.create_task(http(app, "/measure", qs))
+        await asyncio.sleep(0.02)
+        first_gone.set()
+        await asyncio.wait_for(c1, 3)
+        assert not interrupted.is_set()
+        release.set()
+        status, _, _ = await asyncio.wait_for(c2, 3)
+        assert status == 200
+        assert not app._in_flight
+
+        # Case 2: all callers disconnect -> DuckDB is interrupted and lane slot is reclaimed.
+        started.clear()
+        release.clear()
+        interrupted.clear()
+        g1 = asyncio.Event()
+        g2 = asyncio.Event()
+        d1 = asyncio.create_task(disconnecting_client(g1))
+        await asyncio.to_thread(started.wait, 5)
+        d2 = asyncio.create_task(disconnecting_client(g2))
+        await asyncio.sleep(0.02)
+        g1.set()
+        await asyncio.wait_for(d1, 3)
+        assert not interrupted.is_set()
+        g2.set()
+        await asyncio.wait_for(d2, 3)
+        release.set()
+        assert await asyncio.to_thread(interrupted.wait, 5)
+        async with asyncio.timeout(3):
+            while app.record.slots.locked():
+                await asyncio.sleep(0.005)
+        assert not app._in_flight
+        # Subsequent request succeeds on reclaimed slot.
+        monkeypatch.setattr("transit_engine.server.ask", lambda *_a, **_kw: sample)
+        s_after, _, _ = await asyncio.wait_for(http(app, "/measure", qs), 3)
+        assert s_after == 200
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [duckdb.OutOfMemoryException("Out of Memory"), MemoryError("oom")],
+    ids=["duckdb-oom", "python-oom"],
+)
+def test_oom_returns_503_with_retry_after_and_is_not_cached(
+    store: Store, monkeypatch: pytest.MonkeyPatch, exc: Exception
+) -> None:
+    sample = query(store)
+    calls = 0
+
+    def fail_once(source: Store, question: Question) -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise exc
+        return sample
+
+    monkeypatch.setattr("transit_engine.server.ask", fail_once)
+
+    async def run() -> None:
+        app = Engine(store, concurrency=1, queue_size=1, queue_wait_ms=50)
+        qs = f"city=stm&from={THURSDAY}&to={THURSDAY}&measure=punctuality"
+        status, headers, _ = await http(app, "/measure", qs)
+        assert status == 503
+        assert headers[b"retry-after"] == b"5"
+        assert not app._in_flight
+        # Error was not cached: next request runs and succeeds.
+        status2, _, _ = await http(app, "/measure", qs)
+        assert status2 == 200
+        assert calls == 2
+
+    asyncio.run(run())
+
+
+def test_store_optional_bounded_temp_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ENGINE_CLEAN_ROOT", str(tmp_path))
+    monkeypatch.delenv("ENGINE_TEMP_DIR", raising=False)
+    monkeypatch.delenv("ENGINE_MAX_TEMP_MIB", raising=False)
+    default_store = Store.from_env()
+    assert default_store.temp_dir is None
+    with default_store.connect() as conn:
+        assert conn.execute(
+            "SELECT current_setting('temp_directory'), current_setting('max_temp_directory_size')"
+        ).fetchone() == ("", "0 bytes")
+
+    spill = tmp_path / "spill"
+    spill.mkdir()
+    monkeypatch.setenv("ENGINE_TEMP_DIR", str(spill))
+    spill_store = Store.from_env()
+    assert spill_store.temp_dir == spill.resolve().as_posix()
+    assert spill_store.max_temp_mib == 2048
+    with spill_store.connect() as conn:
+        temp_dir, max_size = conn.execute(
+            "SELECT current_setting('temp_directory'), current_setting('max_temp_directory_size')"
+        ).fetchone() or ("", "")
+        assert Path(temp_dir).resolve() == spill.resolve()
+        assert max_size == "2.0 GiB"
+
+    monkeypatch.setenv("ENGINE_MAX_TEMP_MIB", "512")
+    custom_store = Store.from_env()
+    assert custom_store.max_temp_mib == 512
+    with custom_store.connect() as conn:
+        _, max_size = conn.execute(
+            "SELECT current_setting('temp_directory'), current_setting('max_temp_directory_size')"
+        ).fetchone() or ("", "")
+        assert max_size == "512.0 MiB"

@@ -18,6 +18,10 @@ routes = [
 command = "bun scripts/build-public-cities.mjs"
 watch_dir = ["../db/config/providers", "scripts"]
 
+[vars]
+SHARED_CACHE_MIN_ENGINE_MS = "250"
+SHARED_CACHE_MAX_WRITES_PER_MINUTE = "60"
+
 # Dedicated cache. Provision the settled/v1/ 30-day expiration rule before deployment.
 [[r2_buckets]]
 binding = "QUESTION_ANSWERS"

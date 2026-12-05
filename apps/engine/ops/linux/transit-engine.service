@@ -12,13 +12,17 @@ LoadCredential=engine-token:/etc/transit-engine/engine-token
 Environment=ENGINE_ACCESS_TOKEN_FILE=%d/engine-token
 Environment=ENGINE_PROVIDER_DECLARATIONS=/opt/transit-engine/current/apps/db/config/providers
 Environment=ENGINE_HOST=127.0.0.1 ENGINE_PORT=8081
-Environment=ENGINE_CONCURRENCY=1 ENGINE_QUERY_THREADS=2 ENGINE_QUERY_MEMORY_MIB=1024
+Environment=ENGINE_CONCURRENCY=1 ENGINE_QUERY_THREADS=2 ENGINE_QUERY_MEMORY_MIB=4096
+CacheDirectory=transit-engine-tmp
+CacheDirectoryMode=0700
+Environment=ENGINE_TEMP_DIR=%C/transit-engine-tmp
+Environment=ENGINE_MAX_TEMP_MIB=2048
 ExecStart=/opt/transit-engine/current/apps/engine/.venv/bin/transit-engine
 Restart=on-failure
 RestartSec=3s
 # Record and heavy lanes at ENGINE_QUERY_MEMORY_MIB each, catalogue and alert lanes at 256, plus Python.
-MemoryHigh=2816M
-MemoryMax=3072M
+MemoryHigh=10G
+MemoryMax=12G
 CPUWeight=25
 CPUQuota=200%
 Nice=10

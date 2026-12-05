@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
@@ -12,14 +13,20 @@ from hmac import compare_digest
 from pathlib import Path
 from time import monotonic
 from typing import Any, Literal, cast
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, parse_qsl, urlencode
 from uuid import uuid4
 
+import duckdb
 import uvicorn
 from uvicorn._types import ASGIReceiveCallable, ASGISendCallable, ASGISendEvent, HTTPScope, Scope
 
 from transit_engine.blocks import block_shifts, block_shifts_csv
-from transit_engine.cancellation import QueryCancellation, check_query, current_query
+from transit_engine.cancellation import (
+    QueryAbandoned,
+    QueryCancellation,
+    check_query,
+    current_query,
+)
 from transit_engine.cities import (
     ANSWER_REVISION,
     UnknownCity,
@@ -54,6 +61,7 @@ from transit_engine.store import Store, env_int
 from transit_engine.stretches import STRETCH_ANSWER_TTL_S, stretch_stamp
 
 BUSY_MESSAGE = "busy, try again"
+OOM_RETRY_AFTER_S = 5
 # The origin deadline is 25 s. A stretch question still running after this says busy and
 # keeps going; the reader retries after STRETCH_RETRY_AFTER_S and gets the finished answer.
 STRETCH_SOFT_DEADLINE_S = env_int("ENGINE_STRETCH_SOFT_DEADLINE_S", 20)
@@ -67,12 +75,33 @@ class QueryTiming:
     queued: bool
     queue_ms: float
     started: float | None = None
+    engine_ms: float | None = None
 
     def header(self) -> bytes:
         metrics = f"queue;dur={self.queue_ms:.2f}"
-        if self.started is not None:
+        if self.engine_ms is not None:
+            metrics += f", engine;dur={self.engine_ms:.2f}"
+        elif self.started is not None:
             metrics += f", engine;dur={(monotonic() - self.started) * 1000:.2f}"
         return metrics.encode("ascii")
+
+
+@dataclass(frozen=True)
+class _CoalescedOutcome:
+    status: int
+    payload: dict[str, Any] | list[dict[str, Any]] | str
+    timing: QueryTiming
+    cleaning_version: int | None = None
+    days_pending: int | None = None
+    retry_after: int = 1
+
+
+@dataclass
+class _InFlightQuery:
+    key: tuple[Any, ...]
+    cancellation: QueryCancellation
+    task: asyncio.Task[_CoalescedOutcome]
+    waiters: int = 0
 
 
 def peak_rss_bytes() -> int | None:
@@ -483,28 +512,30 @@ class QueryLane:
         self.queue_timeout = queue_timeout
         self.waiting = 0
 
-    async def admit(self, send: ASGISendCallable) -> QueryTiming | None:
+    async def acquire(self) -> tuple[bool, QueryTiming]:
         arrived = monotonic()
         if not self.slots.locked():
             await self.slots.acquire()
-            return QueryTiming(False, 0, monotonic())
+            return True, QueryTiming(False, 0, monotonic())
         if self.waiting >= self.queue_size:
-            await respond(send, 503, {"message": BUSY_MESSAGE}, timing=QueryTiming(False, 0))
-            return None
+            return False, QueryTiming(False, 0)
         self.waiting += 1
         try:
             async with asyncio.timeout(self.queue_timeout):
                 await self.slots.acquire()
         except TimeoutError:
-            await respond(
-                send, 503, {"message": BUSY_MESSAGE},
-                timing=QueryTiming(True, (monotonic() - arrived) * 1000),
-            )
-            return None
+            return False, QueryTiming(True, (monotonic() - arrived) * 1000)
         finally:
             self.waiting -= 1
         started = monotonic()
-        return QueryTiming(True, (started - arrived) * 1000, started)
+        return True, QueryTiming(True, (started - arrived) * 1000, started)
+
+    async def admit(self, send: ASGISendCallable) -> QueryTiming | None:
+        admitted, timing = await self.acquire()
+        if not admitted:
+            await respond(send, 503, {"message": BUSY_MESSAGE}, timing=timing)
+            return None
+        return timing
 
     def release_when_done(self, task: asyncio.Task[Any]) -> None:
         self.slots.release()
@@ -545,6 +576,165 @@ class Engine:
             max_bytes=64 * 1024 * 1024, max_entries=32, ttl_s=STRETCH_ANSWER_TTL_S
         )
         self.stretch_pending: dict[tuple[str, ...], asyncio.Task[dict[str, Any]]] = {}
+        self._in_flight: dict[tuple[Any, ...], _InFlightQuery] = {}
+
+    def _current_mirror_stamp(self) -> int | None:
+        if self.store.s3_endpoint:
+            return None
+        try:
+            return self.store.mirror_stamp().stat().st_mtime_ns
+        except FileNotFoundError:
+            return None
+
+    def _singleflight_key(self, method: str, path: str, raw: bytes) -> tuple[Any, ...]:
+        pairs = parse_qsl(raw.decode("ascii"), keep_blank_values=True)
+        pairs.sort()
+        return (
+            method,
+            path,
+            urlencode(pairs),
+            self._current_mirror_stamp(),
+            self.store.cleaning_version,
+        )
+
+    @staticmethod
+    def _finish_timing(timing: QueryTiming) -> QueryTiming:
+        if timing.started is None:
+            return timing
+        return replace(timing, engine_ms=(monotonic() - timing.started) * 1000)
+
+    async def _run_coalesced(
+        self,
+        key: tuple[Any, ...],
+        lane: QueryLane,
+        work: Callable[[], tuple[dict[str, Any] | str, int]],
+        send: ASGISendCallable,
+        *,
+        error_label: str,
+        error_message: str,
+        value_error_400: bool = False,
+    ) -> None:
+        entry = self._in_flight.get(key)
+        if entry is not None and entry.task.done():
+            self._in_flight.pop(key, None)
+            entry = None
+        if entry is None:
+            cancellation = QueryCancellation()
+
+            async def runner() -> _CoalescedOutcome:
+                current_task = asyncio.current_task()
+                try:
+                    admitted, timing = await lane.acquire()
+                    if not admitted:
+                        return _CoalescedOutcome(
+                            status=503,
+                            payload={"message": BUSY_MESSAGE},
+                            timing=timing,
+                            retry_after=1,
+                        )
+                    try:
+                        cancellation.check()
+                    except QueryAbandoned:
+                        lane.slots.release()
+                        raise
+                    ctx = contextvars.Context()
+                    ctx.run(current_query.set, cancellation)
+                    # Keep the slot until DuckDB stops, including when all callers disconnect.
+                    thread_task = asyncio.create_task(asyncio.to_thread(ctx.run, work))
+                    thread_task.add_done_callback(lane.release_when_done)
+                    try:
+                        payload, days_pending = await asyncio.shield(thread_task)
+                    except UnknownCity as error:
+                        return _CoalescedOutcome(
+                            status=400,
+                            payload={"message": str(error)},
+                            timing=self._finish_timing(timing),
+                        )
+                    except NetworkCorridorsUnavailable as error:
+                        return _CoalescedOutcome(
+                            status=409,
+                            payload={"reason": error.reason, "message": str(error)},
+                            timing=self._finish_timing(timing),
+                        )
+                    except ValueError as error:
+                        if value_error_400:
+                            return _CoalescedOutcome(
+                                status=400,
+                                payload={"message": str(error)},
+                                timing=self._finish_timing(timing),
+                            )
+                        LOGGER.error("%s failed (%s)", error_label, type(error).__name__)
+                        return _CoalescedOutcome(
+                            status=500,
+                            payload={"message": error_message},
+                            timing=self._finish_timing(timing),
+                        )
+                    except (duckdb.OutOfMemoryException, MemoryError) as error:
+                        LOGGER.error("%s out of memory (%s)", error_label, type(error).__name__)
+                        return _CoalescedOutcome(
+                            status=503,
+                            payload={"message": BUSY_MESSAGE},
+                            timing=self._finish_timing(timing),
+                            retry_after=OOM_RETRY_AFTER_S,
+                        )
+                    except QueryAbandoned:
+                        raise
+                    except Exception as error:
+                        # DuckDB errors can include storage configuration. Log the class only.
+                        LOGGER.error("%s failed (%s)", error_label, type(error).__name__)
+                        return _CoalescedOutcome(
+                            status=500,
+                            payload={"message": error_message},
+                            timing=self._finish_timing(timing),
+                        )
+                    else:
+                        return _CoalescedOutcome(
+                            status=200,
+                            payload=payload,
+                            timing=self._finish_timing(timing),
+                            cleaning_version=self.store.cleaning_version,
+                            days_pending=days_pending,
+                        )
+                finally:
+                    current = self._in_flight.get(key)
+                    if current is not None and current.task is current_task:
+                        self._in_flight.pop(key, None)
+
+            task = asyncio.create_task(runner())
+            entry = _InFlightQuery(key=key, cancellation=cancellation, task=task)
+            self._in_flight[key] = entry
+
+            def cleanup(
+                done: asyncio.Task[_CoalescedOutcome], target: _InFlightQuery = entry
+            ) -> None:
+                if self._in_flight.get(key) is target:
+                    self._in_flight.pop(key, None)
+                if not done.cancelled():
+                    done.exception()
+
+            task.add_done_callback(cleanup)
+
+        entry.waiters += 1
+        try:
+            outcome = await asyncio.shield(entry.task)
+        finally:
+            entry.waiters -= 1
+            if entry.waiters == 0 and not entry.task.done():
+                if self._in_flight.get(key) is entry:
+                    self._in_flight.pop(key, None)
+                entry.cancellation.stop()
+                entry.task.cancel()
+                await asyncio.shield(asyncio.gather(entry.task, return_exceptions=True))
+
+        await respond(
+            send,
+            outcome.status,
+            outcome.payload,
+            timing=outcome.timing,
+            cleaning_version=outcome.cleaning_version,
+            days_pending=outcome.days_pending,
+            retry_after=outcome.retry_after,
+        )
 
     def _load_cities(self) -> dict[str, Any]:
         stamp = None
@@ -758,11 +948,7 @@ class Engine:
             # Alert questions read the compact advisory history. Long exports
             # and rankings can read additional data and stay on the record lane.
             lane = self.quick
-        timing = await lane.admit(send)
-        if timing is None:
-            return
 
-        # Keep the slot until DuckDB stops, including when a caller disconnects.
         def run_query() -> tuple[dict[str, Any] | str, int]:
             check_query()
             if isinstance(question, str):
@@ -798,28 +984,14 @@ class Engine:
                 payload = answer_csv(answer, language) if output == "csv" else answer
             return payload, len(answer["evidence"]["days_pending"])
 
-        query = asyncio.create_task(asyncio.to_thread(run_query))
-
-        query.add_done_callback(lane.release_when_done)
-        try:
-            payload, days_pending = await asyncio.shield(query)
-        except UnknownCity as error:
-            await respond(send, 400, {"message": str(error)}, timing=timing)
-        except NetworkCorridorsUnavailable as error:
-            await respond(send, 409, {"reason": error.reason, "message": str(error)}, timing=timing)
-        except Exception as error:
-            # DuckDB errors can include storage configuration. Log the class only.
-            LOGGER.error("engine query failed (%s)", type(error).__name__)
-            await respond(send, 500, {"message": "query failed"}, timing=timing)
-        else:
-            await respond(
-                send,
-                200,
-                payload,
-                timing=timing,
-                cleaning_version=self.store.cleaning_version,
-                days_pending=days_pending,
-            )
+        await self._run_coalesced(
+            self._singleflight_key(scope["method"], route, raw),
+            lane,
+            run_query,
+            send,
+            error_label="engine query",
+            error_message="query failed",
+        )
 
     async def _stretch(
         self,
@@ -871,6 +1043,13 @@ class Engine:
             except UnknownCity as error:
                 await respond(send, 400, {"message": str(error)}, timing=timing)
                 return
+            except (duckdb.OutOfMemoryException, MemoryError) as error:
+                LOGGER.error("engine query out of memory (%s)", type(error).__name__)
+                await respond(
+                    send, 503, {"message": BUSY_MESSAGE}, timing=timing,
+                    retry_after=OOM_RETRY_AFTER_S,
+                )  # fmt: skip
+                return
             except Exception as error:
                 LOGGER.error("engine query failed (%s)", type(error).__name__)
                 await respond(send, 500, {"message": "query failed"}, timing=timing)
@@ -895,32 +1074,23 @@ class Engine:
             await respond(send, 400, {"message": str(error)})
             return
 
-        # Same admission as /measure, so health cannot bypass the overload limits.
-        timing = await self.record.admit(send)
-        if timing is None:
-            return
-
-        work = asyncio.create_task(asyncio.to_thread(data_health, self.store, city, start, end))
-        work.add_done_callback(self.record.release_when_done)
-        try:
-            answer = await asyncio.shield(work)
-        except ValueError as error:
-            await respond(send, 400, {"message": str(error)}, timing=timing)
-        except Exception as error:
-            LOGGER.error("data health failed (%s)", type(error).__name__)
-            await respond(send, 500, {"message": "data health failed"}, timing=timing)
-        else:
+        def run_health() -> tuple[dict[str, Any] | str, int]:
+            answer = data_health(self.store, city, start, end)
             days_pending = sum(
                 day["status"] not in {"present", "not_measured"} for day in answer["days"]
             )
-            await respond(
-                send,
-                200,
-                answer,
-                timing=timing,
-                cleaning_version=self.store.cleaning_version,
-                days_pending=days_pending,
-            )
+            return answer, days_pending
+
+        # Same admission as /measure, so health cannot bypass the overload limits.
+        await self._run_coalesced(
+            self._singleflight_key("GET", "/data-health", raw),
+            self.record,
+            run_health,
+            send,
+            error_label="data health",
+            error_message="data health failed",
+            value_error_400=True,
+        )
 
     async def _missing_data(self, raw: bytes, send: ASGISendCallable) -> None:
         try:
@@ -933,10 +1103,6 @@ class Engine:
             await respond(send, 400, {"message": str(error)})
             return
 
-        timing = await self.record.admit(send)
-        if timing is None:
-            return
-
         def run_missing() -> tuple[dict[str, Any] | str, int]:
             answer = missing_data(self.store, city, start, end)
             payload: dict[str, Any] | str = (
@@ -944,24 +1110,15 @@ class Engine:
             )
             return payload, int(answer["evidence"]["days_pending"])
 
-        work = asyncio.create_task(asyncio.to_thread(run_missing))
-        work.add_done_callback(self.record.release_when_done)
-        try:
-            payload, days_pending = await asyncio.shield(work)
-        except ValueError as error:
-            await respond(send, 400, {"message": str(error)}, timing=timing)
-        except Exception as error:
-            LOGGER.error("missing data failed (%s)", type(error).__name__)
-            await respond(send, 500, {"message": "missing data failed"}, timing=timing)
-        else:
-            await respond(
-                send,
-                200,
-                payload,
-                timing=timing,
-                cleaning_version=self.store.cleaning_version,
-                days_pending=days_pending,
-            )
+        await self._run_coalesced(
+            self._singleflight_key("GET", "/missing-data", raw),
+            self.record,
+            run_missing,
+            send,
+            error_label="missing data",
+            error_message="missing data failed",
+            value_error_400=True,
+        )
 
     async def _gps_integrity(self, raw: bytes, send: ASGISendCallable) -> None:
         try:
@@ -974,11 +1131,6 @@ class Engine:
             await respond(send, 400, {"message": str(error)})
             return
 
-        # Period scan over vehicle positions uses the heavy lane so record queries stay fast.
-        timing = await self.heavy.admit(send)
-        if timing is None:
-            return
-
         def run_gps() -> tuple[dict[str, Any] | str, int]:
             answer = gps_integrity(self.store, city, start, end)
             payload: dict[str, Any] | str = (
@@ -986,24 +1138,16 @@ class Engine:
             )
             return payload, int(answer["evidence"]["days_pending"])
 
-        work = asyncio.create_task(asyncio.to_thread(run_gps))
-        work.add_done_callback(self.heavy.release_when_done)
-        try:
-            payload, days_pending = await asyncio.shield(work)
-        except ValueError as error:
-            await respond(send, 400, {"message": str(error)}, timing=timing)
-        except Exception as error:
-            LOGGER.error("gps integrity failed (%s)", type(error).__name__)
-            await respond(send, 500, {"message": "gps integrity failed"}, timing=timing)
-        else:
-            await respond(
-                send,
-                200,
-                payload,
-                timing=timing,
-                cleaning_version=self.store.cleaning_version,
-                days_pending=days_pending,
-            )
+        # Period scan over vehicle positions uses the heavy lane so record queries stay fast.
+        await self._run_coalesced(
+            self._singleflight_key("GET", "/gps-integrity", raw),
+            self.heavy,
+            run_gps,
+            send,
+            error_label="gps integrity",
+            error_message="gps integrity failed",
+            value_error_400=True,
+        )
 
     async def _blocks(self, raw: bytes, send: ASGISendCallable) -> None:
         try:
@@ -1016,13 +1160,8 @@ class Engine:
             await respond(send, 400, {"message": str(error)})
             return
 
-        timing = await self.record.admit(send)
-        if timing is None:
-            return
-
-        work = asyncio.create_task(
-            asyncio.to_thread(
-                block_shifts,
+        def run_blocks() -> tuple[dict[str, Any] | str, int]:
+            answer = block_shifts(
                 self.store,
                 city,
                 day,
@@ -1030,28 +1169,20 @@ class Engine:
                 vehicle=vehicle,
                 line=line,
             )
-        )
-        work.add_done_callback(self.record.release_when_done)
-        try:
-            answer = await asyncio.shield(work)
-        except ValueError as error:
-            await respond(send, 400, {"message": str(error)}, timing=timing)
-        except Exception as error:
-            LOGGER.error("block shifts failed (%s)", type(error).__name__)
-            await respond(send, 500, {"message": "block shifts failed"}, timing=timing)
-        else:
-            days_pending = int(answer["evidence"]["days_pending"])
             payload: dict[str, Any] | str = (
                 block_shifts_csv(answer, language) if fmt == "csv" else answer
             )
-            await respond(
-                send,
-                200,
-                payload,
-                timing=timing,
-                cleaning_version=self.store.cleaning_version,
-                days_pending=days_pending,
-            )
+            return payload, int(answer["evidence"]["days_pending"])
+
+        await self._run_coalesced(
+            self._singleflight_key("GET", "/blocks", raw),
+            self.record,
+            run_blocks,
+            send,
+            error_label="block shifts",
+            error_message="block shifts failed",
+            value_error_400=True,
+        )
 
     async def _fleet_supply(self, raw: bytes, send: ASGISendCallable) -> None:
         try:
@@ -1064,34 +1195,22 @@ class Engine:
             await respond(send, 400, {"message": str(error)})
             return
 
-        timing = await self.record.admit(send)
-        if timing is None:
-            return
-
-        work = asyncio.create_task(
-            asyncio.to_thread(fleet_supply, self.store, city, day, step=step)
-        )
-        work.add_done_callback(self.record.release_when_done)
-        try:
-            answer = await asyncio.shield(work)
-        except ValueError as error:
-            await respond(send, 400, {"message": str(error)}, timing=timing)
-        except Exception as error:
-            LOGGER.error("fleet supply failed (%s)", type(error).__name__)
-            await respond(send, 500, {"message": "fleet supply failed"}, timing=timing)
-        else:
-            days_pending = int(answer["evidence"]["days_pending"])
+        def run_supply() -> tuple[dict[str, Any] | str, int]:
+            answer = fleet_supply(self.store, city, day, step=step)
             payload: dict[str, Any] | str = (
                 fleet_supply_csv(answer, language) if fmt == "csv" else answer
             )
-            await respond(
-                send,
-                200,
-                payload,
-                timing=timing,
-                cleaning_version=self.store.cleaning_version,
-                days_pending=days_pending,
-            )
+            return payload, int(answer["evidence"]["days_pending"])
+
+        await self._run_coalesced(
+            self._singleflight_key("GET", "/fleet-supply", raw),
+            self.record,
+            run_supply,
+            send,
+            error_label="fleet supply",
+            error_message="fleet supply failed",
+            value_error_400=True,
+        )
 
     async def _schedule_diff(self, raw: bytes, send: ASGISendCallable) -> None:
         try:
@@ -1104,10 +1223,6 @@ class Engine:
             await respond(send, 400, {"message": str(error)})
             return
 
-        timing = await self.record.admit(send)
-        if timing is None:
-            return
-
         def run_diff() -> tuple[dict[str, Any] | str, int]:
             answer = schedule_diff(
                 self.store, city, before, after, line=line, direction=direction
@@ -1117,24 +1232,15 @@ class Engine:
             )
             return payload, int(answer["evidence"]["days_pending"])
 
-        work = asyncio.create_task(asyncio.to_thread(run_diff))
-        work.add_done_callback(self.record.release_when_done)
-        try:
-            payload, days_pending = await asyncio.shield(work)
-        except ValueError as error:
-            await respond(send, 400, {"message": str(error)}, timing=timing)
-        except Exception as error:
-            LOGGER.error("schedule diff failed (%s)", type(error).__name__)
-            await respond(send, 500, {"message": "schedule diff failed"}, timing=timing)
-        else:
-            await respond(
-                send,
-                200,
-                payload,
-                timing=timing,
-                cleaning_version=self.store.cleaning_version,
-                days_pending=days_pending,
-            )
+        await self._run_coalesced(
+            self._singleflight_key("GET", "/schedule-diff", raw),
+            self.record,
+            run_diff,
+            send,
+            error_label="schedule diff",
+            error_message="schedule diff failed",
+            value_error_400=True,
+        )
 
 def main() -> None:
     store = Store.from_env()
