@@ -559,6 +559,7 @@ def test_sync_main_reads_hot_tier_limits_from_env(
 
     monkeypatch.setattr("transit_engine.sync_clean.sync", fake_sync)
     monkeypatch.setattr("transit_engine.sync_clean.sync_stretches", lambda *_a, **_kw: None)
+    monkeypatch.setattr("transit_engine.sync_clean.sync_validation", lambda *_a, **_kw: None)
     # Unset env vars default to 0/0 (pruning opt-in so a code-only deploy never drops hot days).
     sync_main()
     assert captured == {

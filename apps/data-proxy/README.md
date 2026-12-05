@@ -22,7 +22,9 @@ also calls its `Questions` Worker entrypoint over a service binding.
   `GET /v2/{city}/ranking`, `GET /v2/{city}/data-health`,
   `GET /v2/{city}/missing-data`, `GET /v2/{city}/gps-integrity`,
   `GET /v2/{city}/schedule-diff`, `GET /v2/{city}/fleet-supply`,
-  `GET /v2/{city}/blocks`, `GET /v2/how-we-measure`, and schedule, corridor,
+  `GET /v2/{city}/blocks`, `GET /v2/{city}/feed-validation[?date=YYYY-MM-DD]`
+  (the city's feeds checked against the GTFS specifications; `validation` is
+  `null` until an audit is published), `GET /v2/how-we-measure`, and schedule, corridor,
   and search index routes proxy to `transit-engine` and cache settled responses
   in `transit-question-answers` (R2).
 - **Open Data (Frozen DuckLake and Range-cached Parquet):**

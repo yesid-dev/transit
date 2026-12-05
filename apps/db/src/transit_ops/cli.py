@@ -293,6 +293,77 @@ def backfill_rollups_command(
         raise typer.Exit(1)
 
 
+@app.command("validate-feeds")
+def validate_feeds_command(
+    source: Annotated[str, typer.Option("--source", help="Raw archive directory or s3:// URL.")],
+    city: Annotated[
+        list[str] | None, typer.Option("--city", help="City to audit. Repeat as needed.")
+    ] = None,
+    all_public: Annotated[
+        bool, typer.Option("--all-public", help="Audit every public city, one at a time.")
+    ] = False,
+    dest: Annotated[
+        str | None, typer.Option("--dest", help="Clean output directory or s3:// URL.")
+    ] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Print each document instead of publishing it.")
+    ] = False,
+    day: Annotated[
+        str | None,
+        typer.Option(
+            "--date",
+            help="Service date of the schedule audit, YYYY-MM-DD (defaults to each city's "
+            "today). Realtime always audits the newest polls.",
+        ),
+    ] = None,
+    spool_root: Annotated[
+        Path | None,
+        typer.Option("--spool-root", help="Local capture spool; raw storage is used without it."),
+    ] = None,
+    rt_polls: Annotated[
+        int, typer.Option("--rt-polls", help="Consecutive polls per realtime endpoint.")
+    ] = 3,
+    max_heap_mb: Annotated[int, typer.Option("--max-heap-mb")] = 2048,
+    timeout_seconds: Annotated[
+        int, typer.Option("--timeout-seconds", help="Limit for each validator run.")
+    ] = 240,
+    skip_schedule: Annotated[bool, typer.Option("--skip-schedule")] = False,
+    skip_realtime: Annotated[bool, typer.Option("--skip-realtime")] = False,
+    country_code: Annotated[
+        str | None,
+        typer.Option("--country-code", help="ISO country (defaults to the city's timezone)."),
+    ] = None,
+) -> None:
+    """Audit schedule and realtime feeds against the GTFS specifications."""
+    from transit_ops.feed_validation import public_cities, run_feed_validation
+
+    if bool(city) == all_public:
+        raise typer.BadParameter("Give --city or --all-public")
+    if (dest is None) != dry_run:
+        raise typer.BadParameter("Give --dest, or --dry-run to print without publishing")
+    try:
+        failed = run_feed_validation(
+            public_cities() if all_public else list(city or ()),
+            source=source,
+            dest=dest,
+            day=day,
+            spool_root=spool_root,
+            rt_polls=rt_polls,
+            max_heap_mb=max_heap_mb,
+            timeout_seconds=timeout_seconds,
+            skip_schedule=skip_schedule,
+            skip_realtime=skip_realtime,
+            country_code=country_code,
+            echo=typer.echo,
+        )
+    except (ValueError, OSError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from None
+    if failed:
+        typer.echo(f"Failed: {', '.join(failed)}", err=True)
+        raise typer.Exit(1)
+
+
 @app.command("show-config")
 def show_config() -> None:
     """Print the current configuration with secrets redacted."""

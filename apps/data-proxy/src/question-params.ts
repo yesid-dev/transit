@@ -22,6 +22,7 @@ export const QUESTION_PARAMS: Record<string, RouteParamSpec> = {
   "schedule-index": { required: [], optional: [] },
   "schedule-map": { required: [], optional: ["lines"] },
   "corridor-map": { required: [], optional: [] },
+  "feed-validation": { required: [], optional: ["date"] },
   live: { required: [], optional: [] },
   "live-trips": { required: [], optional: ["line", "stop", "trip"] },
   "live-arrivals": { required: ["stops"], optional: ["lines", "limit"] },
@@ -109,12 +110,12 @@ export function serviceDate(value: string): number {
 
 export function parseQuestion(url: URL): ParsedQuestion | null {
   const catalog = ["/v2/how-we-measure", "/v2/cities"].includes(url.pathname);
-  const match = /^\/v2\/([^/]+)\/(measure|ranking|data-health|missing-data|gps-integrity|blocks|fleet-supply|schedule-diff|search-index|schedule-index|schedule-map|corridor-map|live|live-trips|live-arrivals)$/.exec(url.pathname);
+  const match = /^\/v2\/([^/]+)\/(measure|ranking|data-health|missing-data|gps-integrity|blocks|fleet-supply|schedule-diff|search-index|schedule-index|schedule-map|corridor-map|feed-validation|live|live-trips|live-arrivals)$/.exec(url.pathname);
   if (!catalog && !match) return null;
 
   const city = match ? match[1] : null;
   const route = match ? match[2] : url.pathname.slice("/v2/".length);
-  if (["search-index", "schedule-index", "schedule-map", "corridor-map", "live", "live-trips", "live-arrivals"].includes(route) && (!city || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(city))) {
+  if (["search-index", "schedule-index", "schedule-map", "corridor-map", "feed-validation", "live", "live-trips", "live-arrivals"].includes(route) && (!city || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(city))) {
     throw new Error("invalid city");
   }
   const { required, optional } = QUESTION_PARAMS[route];
@@ -184,6 +185,10 @@ export function parseQuestion(url: URL): ParsedQuestion | null {
     }
     start = day;
     end = day;
+  }
+  if (route === "feed-validation" && params.has("date") &&
+      !Number.isFinite(serviceDate(params.get("date")!))) {
+    throw new Error("provide a valid YYYY-MM-DD date");
   }
   if (route === "schedule-diff") {
     const beforeMs = serviceDate(before!);

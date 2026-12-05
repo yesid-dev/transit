@@ -1,0 +1,100 @@
+{
+  "summary": {
+    "validatorVersion": "9.0.1",
+    "validatedAt": "2026-06-01T13:24:11Z",
+    "gtfsInput": "/tmp/feed-validation-x/schedule.zip",
+    "threads": 1,
+    "outputDirectory": "/tmp/feed-validation-x/schedule-report",
+    "systemErrorsReportName": "system_errors.json",
+    "validationReportName": "report.json",
+    "htmlReportName": "report.html",
+    "countryCode": "CA",
+    "dateForValidation": "2026-06-01",
+    "feedInfo": {
+      "publisherName": "Exampleville Transit",
+      "publisherUrl": "https://example.org",
+      "feedLanguage": "en",
+      "feedStartDate": "2026-05-01",
+      "feedEndDate": "2026-07-31"
+    },
+    "agencies": [
+      {"name": "Exampleville Transit", "url": "https://example.org", "phone": "", "email": ""}
+    ],
+    "files": ["agency.txt", "calendar.txt", "routes.txt", "stop_times.txt", "stops.txt", "trips.txt"],
+    "counts": {"Shapes": 0, "Stops": 2, "Routes": 1, "Trips": 1, "Agencies": 1, "Blocks": 0},
+    "gtfsFeatures": ["Route Colors"],
+    "validationTimeSeconds": 1.42
+  },
+  "notices": [
+    {
+      "code": "unknown_column",
+      "severity": "INFO",
+      "totalNotices": 2,
+      "sampleNotices": [
+        {"filename": "routes.txt", "fieldName": "route_brand", "index": 9},
+        {"filename": "stops.txt", "fieldName": "stop_shelter", "index": 12}
+      ]
+    },
+    {
+      "code": "missing_recommended_field",
+      "severity": "WARNING",
+      "totalNotices": 412,
+      "sampleNotices": [
+        {"filename": "stops.txt", "csvRowNumber": 2, "fieldName": "stop_desc"},
+        {"filename": "stops.txt", "csvRowNumber": 3, "fieldName": "stop_desc"},
+        {"filename": "stops.txt", "csvRowNumber": 4, "fieldName": "stop_desc"},
+        {"filename": "stops.txt", "csvRowNumber": 5, "fieldName": "stop_desc"},
+        {"filename": "stops.txt", "csvRowNumber": 6, "fieldName": "stop_desc"}
+      ]
+    },
+    {
+      "code": "stop_too_far_from_shape",
+      "severity": "WARNING",
+      "totalNotices": 37,
+      "sampleNotices": [
+        {
+          "tripCsvRowNumber": 18,
+          "shapeId": "S10",
+          "tripId": "t1",
+          "stopTimeCsvRowNumber": 301,
+          "stopId": "a",
+          "stopName": "A",
+          "match": [49.9, -97.1],
+          "geoDistanceToShape": 141.6
+        }
+      ]
+    },
+    {
+      "code": "foreign_key_violation",
+      "severity": "ERROR",
+      "totalNotices": 3,
+      "sampleNotices": [
+        {
+          "childFilename": "stop_times.txt",
+          "childFieldName": "stop_id",
+          "parentFilename": "stops.txt",
+          "parentFieldName": "stop_id",
+          "fieldValue": "station-with-a-very-long-identifier-0123456789-0123456789-0123456789-0123456789-0123456789-0123456789-0123456789-0123456789-0123456789-0123456789-0123456789-0123456789",
+          "csvRowNumber": 90211
+        }
+      ]
+    },
+    {
+      "code": "decreasing_or_equal_stop_time_distance",
+      "severity": "ERROR",
+      "totalNotices": 18,
+      "sampleNotices": [
+        {
+          "tripId": "t1",
+          "stopId": "b",
+          "csvRowNumber": 44,
+          "shapeDistTraveled": 1200.0,
+          "stopSequence": 2,
+          "prevCsvRowNumber": 43,
+          "prevStopTimeDistTraveled": 1200.0,
+          "prevStopSequence": 1
+        }
+      ]
+    }
+  ]
+}

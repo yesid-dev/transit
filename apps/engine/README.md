@@ -24,6 +24,7 @@ in Notion (see the repository root `AGENTS.md`). Dependency pins live in
 | `GET /data-health` | Per-day manifest and file integrity report over up to 400 days |
 | `GET /missing-data` | Daily and weekly missing-data split (`bus_silent` vs. `feed_down`) and service hours covered (`format=csv` optional) |
 | `GET /gps-integrity` | Objective vehicle GPS anomaly diagnostics (`null_island`, `out_of_bounds`, `teleport_jump`) on the heavy lane (`format=csv` optional) |
+| `GET /feed-validation` | A city's published feed audit against the GTFS specifications, newest or by `date`; read from the mirror without a query |
 | `GET /how-we-measure` | Bilingual measure method catalog |
 | `GET /cities` | Configured providers, record receipts, and stretch receipts |
 | `GET /search-index` | Latest schedule search index and recent tracked vehicle IDs |
