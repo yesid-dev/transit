@@ -5,13 +5,15 @@ import type { PageServerLoad } from './$types';
 import { readyAnswers } from '#lib/server/readyAnswers.ts';
 
 export const load: PageServerLoad = async ({ parent, url, request }) => {
-	const { providerId, provider, lang } = await parent();
+	const { providerId, provider, lang, routeTypes } = await parent();
 	const view = fleetView(url.searchParams);
 	const { mode, period, city, sections } = loadVehiclePage(
 		url,
 		request,
 		providerId,
 		frameClock(provider),
+		undefined,
+		routeTypes,
 	);
 	return readyAnswers({
 		mode,

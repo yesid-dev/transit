@@ -305,7 +305,7 @@ it('hides the Mode slicer on single-mode cities and renders bilingual options on
 	});
 	const modeGroup = screen.getByRole('group', { name: 'Mode' });
 	expect(within(modeGroup).getByRole('radio', { name: 'All' })).toBeChecked();
-	for (const label of ['Bus', 'Metro', 'Tram', 'Rail', 'Ferry']) {
+	for (const label of ['Bus', 'Metro', 'Light rail', 'Rail', 'Ferry']) {
 		expect(within(modeGroup).getByRole('radio', { name: label })).toBeVisible();
 	}
 
@@ -328,7 +328,7 @@ it('hides the Mode slicer on single-mode cities and renders bilingual options on
 	});
 	const frGroup = screen.getByRole('group', { name: 'Mode' });
 	expect(within(frGroup).getByRole('radio', { name: 'Métro' })).toBeChecked();
-	for (const label of ['Tous', 'Autobus', 'Métro', 'Tramway', 'Train', 'Traversier']) {
+	for (const label of ['Tous', 'Autobus', 'Métro', 'Train léger', 'Train', 'Traversier']) {
 		expect(within(frGroup).getByRole('radio', { name: label })).toBeVisible();
 	}
 
@@ -341,13 +341,16 @@ it('hides the Mode slicer on single-mode cities and renders bilingual options on
 	expect(cleared.searchParams.has('route_type')).toBe(false);
 });
 
-it('shows the Mode slicer on /map in both Live and Record modes and replaces legacy vehicleType', async () => {
+it('shows the Mode slicer on /map in Record mode (hiding it in Live to keep legend room) and replaces legacy vehicleType', async () => {
 	const clock = frameClock(null, new Date('2026-11-25T12:00:00Z'));
 	const liveMapUrl = new URL('https://transit.example/map?frameMode=live&vehicleType=3');
+	const recordMapUrl = new URL(
+		'https://transit.example/map?frameMode=record&mapLayer=stops&vehicleType=3',
+	);
 	const extension = {
 		between: createRawSnippet(() => ({ render: () => '<p>Layer</p>' })),
 	};
-	render(FrameControls, {
+	const { rerender } = render(FrameControls, {
 		props: {
 			locale: 'en',
 			url: liveMapUrl,
@@ -357,11 +360,17 @@ it('shows the Mode slicer on /map in both Live and Record modes and replaces leg
 			extension,
 		},
 	});
+	expect(screen.queryByRole('group', { name: 'Mode' })).toBeNull();
+
+	await rerender({
+		url: recordMapUrl,
+		frame: frameControlsState(recordMapUrl, clock, false, [3, 1]),
+	});
 	const modeGroup = screen.getByRole('group', { name: 'Mode' });
 	expect(within(modeGroup).getByRole('radio', { name: 'Bus' })).toBeChecked();
 	await fireEvent.click(within(modeGroup).getByRole('radio', { name: 'Metro' }));
 	await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalledOnce());
-	const next = new URL(String(navigation.goto.mock.calls[0]![0]), liveMapUrl);
+	const next = new URL(String(navigation.goto.mock.calls[0]![0]), recordMapUrl);
 	expect(next.searchParams.get('route_type')).toBe('1');
 	expect(next.searchParams.has('vehicleType')).toBe(false);
 	expect(navigation.goto.mock.calls[0]![1]).toMatchObject({ shallow: true });

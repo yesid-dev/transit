@@ -80,6 +80,7 @@ export async function loadRankingsRecord(
 		locals?: Pick<App.Locals, 'rankingsSchedule'>;
 		parent: () => Promise<{
 			providerId: string;
+			routeTypes?: readonly number[];
 			provider?:
 				| (Pick<PublicCity, 'timezone' | 'record_through'> & Partial<Pick<PublicCity, 'inputs'>>)
 				| null;
@@ -90,10 +91,11 @@ export async function loadRankingsRecord(
 	const { url, request, parent, locals } = event;
 	const include = readingFilter(only);
 	const selection = rankingSelection(path, url.searchParams);
-	const { providerId: city, provider } = await parent();
+	const { providerId: city, provider, routeTypes } = await parent();
 	const { period, day_type, time_band, route_type } = parseAnswerFrameState(
 		url.searchParams,
 		frameClock(provider),
+		routeTypes,
 	);
 	const notTracked = selection.kind === 'vehicle' && !canRankVehicles(provider?.inputs);
 	const scope = period &&

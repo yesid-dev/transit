@@ -326,6 +326,16 @@ it('parses, orders, carries, and clears route_type across frame URLs', () => {
 	expect(parseAnswerFrameState(new URLSearchParams({ route_type: '0' }), current)).toMatchObject({
 		route_type: 0,
 	});
+	// Single-mode or unsupported city modes drop route_type when routeTypes are supplied.
+	expect(
+		parseAnswerFrameState(new URLSearchParams({ route_type: '1' }), current, [3]).route_type,
+	).toBeUndefined();
+	expect(
+		parseAnswerFrameState(new URLSearchParams({ route_type: '4' }), current, [3, 1]).route_type,
+	).toBeUndefined();
+	expect(
+		parseAnswerFrameState(new URLSearchParams({ route_type: '1' }), current, [3, 1]).route_type,
+	).toBe(1);
 
 	const source = url('/lines?frameMode=record&route_type=1&day_type=weekday');
 	expect(carryFrameState('/rankings', source)).toBe(

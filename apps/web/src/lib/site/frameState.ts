@@ -98,10 +98,23 @@ export function distinctRouteTypes(
 	});
 }
 
-export function parseFrameCuts(params: URLSearchParams): FrameCuts {
+export function resolveCityRouteType(
+	routeType: number | undefined,
+	routeTypes: readonly number[] | null | undefined,
+): number | undefined {
+	if (routeType === undefined || !routeTypes || routeTypes.length < 2) return undefined;
+	return routeTypes.includes(routeType) ? routeType : undefined;
+}
+
+export function parseFrameCuts(
+	params: URLSearchParams,
+	routeTypes?: readonly number[] | null,
+): FrameCuts {
 	const day_type = parseFrameDayType(params.get('day_type'));
 	const time_band = parseFrameTimeBand(params);
-	const route_type = parseFrameRouteType(params.get('route_type'));
+	const parsedRouteType = parseFrameRouteType(params.get('route_type'));
+	const route_type =
+		routeTypes === undefined ? parsedRouteType : resolveCityRouteType(parsedRouteType, routeTypes);
 	return {
 		...(day_type ? { day_type } : {}),
 		...(time_band ? { time_band } : {}),
@@ -297,9 +310,21 @@ export function receiptFrameParams(params: URLSearchParams, clock: FrameClock) {
 	return unpublishedRecordDates(legacy, clock) ? legacy : params;
 }
 
-export function parseAnswerFrameState(params: URLSearchParams, clock: FrameClock): FrameState {
+export function parseAnswerFrameState(
+	params: URLSearchParams,
+	clock: FrameClock,
+	routeTypes?: readonly number[] | null,
+): FrameState {
 	const frame = parseFrameState(params, clock);
-	return { ...frame, period: recordAnswerPeriod(frame.period, clock) };
+	const route_type =
+		routeTypes === undefined
+			? frame.route_type
+			: resolveCityRouteType(frame.route_type, routeTypes);
+	return {
+		...frame,
+		...(route_type !== undefined ? { route_type } : { route_type: undefined }),
+		period: recordAnswerPeriod(frame.period, clock),
+	};
 }
 
 /** Keep the frame separate from the date, mode and range filters on existing pages. */

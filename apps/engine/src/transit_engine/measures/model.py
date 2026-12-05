@@ -384,8 +384,9 @@ class Question:
             if self.measure not in (*FEED_MEASURES, SCORECARD):
                 allowed.update((
                     "line", "direction", "stop", "hour", "time_band", "hour_from", "hour_to",
-                    "route_type",
                 ))
+                if self.measure not in ("vehicle_field_completeness", "vehicles_without_trip"):
+                    allowed.add("route_type")
             if self.cuts().keys() - allowed:
                 raise ValueError(
                     f"{self.measure} supports only {', '.join(sorted(allowed))}"

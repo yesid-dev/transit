@@ -41,7 +41,8 @@ function frameCutParameters(
 		!parameters.route_type &&
 		!parameters.line &&
 		!parameters.vehicle &&
-		!FEED_SCORECARD_MEASURES.has(measure)
+		!FEED_SCORECARD_MEASURES.has(measure) &&
+		!SCORECARD_VEHICLE_MEASURES.has(measure)
 	) {
 		cuts.route_type = String(route_type);
 	}

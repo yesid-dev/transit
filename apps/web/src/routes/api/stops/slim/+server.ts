@@ -4,7 +4,12 @@ import { toSlimStop } from '#lib/providers/repositories/stopsSlim.ts';
 import { getCityCatalog, getScheduleEdition } from '#lib/server/engine.ts';
 import { validCityId } from '#lib/server/entityIdentity.ts';
 import { loadStopsRecord } from '#lib/server/finderRecord.ts';
-import { frameClock, parseFrameRouteType } from '#lib/site/frameState.ts';
+import {
+	distinctRouteTypes,
+	frameClock,
+	parseFrameRouteType,
+	resolveCityRouteType,
+} from '#lib/site/frameState.ts';
 import { finderCells } from '#lib/features/record/finderText.ts';
 import { stopReading, type NearbyStop } from '#lib/features/stops/stopListing.ts';
 import { projectStops, stopSearchResult } from '#lib/server/stopListing.ts';
@@ -53,7 +58,10 @@ export const GET: RequestHandler = async ({ url, request }) => {
 			if (!edition) return json({ error: 'stops_index_unavailable' }, { status: 503 });
 			const cells = finderCells(result, 'stop');
 			const answer = result?.kind === 'answer' ? result.answer : undefined;
-			const routeType = parseFrameRouteType(url.searchParams.get('route_type'));
+			const routeType = resolveCityRouteType(
+				parseFrameRouteType(url.searchParams.get('route_type')),
+				distinctRouteTypes(edition.routes),
+			);
 			const allowedRouteIds =
 				routeType === undefined
 					? null

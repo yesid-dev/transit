@@ -112,4 +112,14 @@ it('filters listed stops and line options by route_type when set', () => {
 	expect(bus.count).toBe(2);
 	expect(bus.rows.map((row) => row.id)).toEqual(['bus-1', 'hub-1']);
 	expect(bus.lines.map((line) => line.id)).toEqual(['L51']);
+
+	// Single-mode city ignores an unavailable route_type from a bookmarked link.
+	const singleMode: ScheduleEdition = {
+		...multiMode,
+		routes: [{ id: 'L51', short: '51', long: 'Bus Line', type: 3 }],
+		stops: [multiMode.stops[0]!],
+	};
+	const ignored = listStops(singleMode, new URLSearchParams('route_type=1'), 'en');
+	expect(ignored.count).toBe(1);
+	expect(ignored.rows.map((row) => row.id)).toEqual(['bus-1']);
 });

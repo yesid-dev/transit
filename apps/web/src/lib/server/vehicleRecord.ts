@@ -123,8 +123,13 @@ export function loadVehiclePage(
 	city: string,
 	clock: FrameClock,
 	id?: string,
+	routeTypes?: readonly number[],
 ) {
-	const { mode, period, day_type, route_type } = parseAnswerFrameState(url.searchParams, clock);
+	const { mode, period, day_type, route_type } = parseAnswerFrameState(
+		url.searchParams,
+		clock,
+		routeTypes,
+	);
 	const baseScope = period && {
 		...period,
 		city,

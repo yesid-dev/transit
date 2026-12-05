@@ -6,7 +6,7 @@ import { networkRecordView } from '#lib/site/networkFrame.ts';
 import { readyAnswers, streamed } from '#lib/server/readyAnswers.ts';
 
 export const load: PageServerLoad = async (event) => {
-	const { providerId: city, provider } = await event.parent();
+	const { providerId: city, provider, routeTypes } = await event.parent();
 	if (!networkRecordView(event.url)) {
 		return readyAnswers({
 			view: 'live' as const,
@@ -19,6 +19,7 @@ export const load: PageServerLoad = async (event) => {
 	const { period, day_type, time_band, route_type } = parseAnswerFrameState(
 		event.url.searchParams,
 		frameClock(provider),
+		routeTypes,
 	);
 	const visitorIp = event.request.headers.get('cf-connecting-ip');
 	return readyAnswers({

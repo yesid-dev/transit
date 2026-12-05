@@ -2,7 +2,7 @@ import type { RecoveryScreen } from '#lib/features/record/recordReadings.ts';
 import { rankingPath } from '#lib/features/rankings/rankingSelection.ts';
 import { fleetView, projectFleetAnswer } from '#lib/features/vehicles/vehicleFleet.ts';
 import type { Locale } from '#lib/i18n/index.ts';
-import { parseFrameCuts } from '#lib/site/frameState.ts';
+import { distinctRouteTypes, parseFrameCuts, resolveCityRouteType } from '#lib/site/frameState.ts';
 import { departureFromKey } from '#lib/features/record/departureIdentity.ts';
 import {
 	getCityCatalog,
@@ -68,23 +68,49 @@ const samePeriod = (period: { from: string; to: string } | null, scope: EnginePe
 export async function readScreenAgain(again: ScreenAgain, only: ReadonlySet<string>) {
 	const { screen, scope, id, page, lang, request } = again;
 	const { city, visitorIp } = scope;
-	const cuts = parseFrameCuts(page);
-	const cutScope = { ...scope, ...cuts };
-	const dayCutScope = {
-		...scope,
-		...(cuts.day_type ? { day_type: cuts.day_type } : {}),
-		...(cuts.route_type !== undefined ? { route_type: cuts.route_type } : {}),
+	const rawCuts = parseFrameCuts(page);
+	const baseCuts = {
+		...(rawCuts.day_type ? { day_type: rawCuts.day_type } : {}),
+		...(rawCuts.time_band ? { time_band: rawCuts.time_band } : {}),
 	};
-	const timetable = () => getScheduleEdition(city, visitorIp);
+	let editionPromise: ReturnType<typeof getScheduleEdition> | null = null;
+	const timetable = () => (editionPromise ??= getScheduleEdition(city, visitorIp));
+	const cityRouteTypes = async () => {
+		const edition = await timetable().catch(() => null);
+		return edition ? distinctRouteTypes(edition.routes) : [];
+	};
+	const resolvedCuts = async () => {
+		const route_type =
+			rawCuts.route_type !== undefined
+				? resolveCityRouteType(rawCuts.route_type, await cityRouteTypes())
+				: undefined;
+		return {
+			...baseCuts,
+			...(route_type !== undefined ? { route_type } : {}),
+		};
+	};
+	const cutScope = async () => ({ ...scope, ...(await resolvedCuts()) });
+	const fleetCutScope = async () => {
+		const cuts = await resolvedCuts();
+		return {
+			...scope,
+			...(cuts.day_type ? { day_type: cuts.day_type } : {}),
+			...(cuts.route_type !== undefined ? { route_type: cuts.route_type } : {}),
+		};
+	};
+	const vehicleScope = {
+		...scope,
+		...(baseCuts.day_type ? { day_type: baseCuts.day_type } : {}),
+	};
 	switch (screen) {
 		case 'overview':
 			return readOverviewRecord(
-				page.get('frameMode') === 'live' ? scope : cutScope,
+				page.get('frameMode') === 'live' ? scope : await cutScope(),
 				timetable,
 				only,
 			);
 		case 'lines':
-			return readLinesRecord(cutScope, only);
+			return readLinesRecord(await cutScope(), only);
 		case 'line':
 			return loadLineRecord(
 				{ from: scope.from, to: scope.to },
@@ -94,12 +120,12 @@ export async function readScreenAgain(again: ScreenAgain, only: ReadonlySet<stri
 				visitorIp,
 				false,
 				only,
-				cuts,
+				baseCuts,
 			);
 		case 'stop':
-			return loadStopRecord(cutScope, id, only);
+			return loadStopRecord({ ...scope, ...baseCuts }, id, only);
 		case 'vehicle':
-			return readVehicleSections(dayCutScope, id, only);
+			return readVehicleSections(vehicleScope, id, only);
 		case 'departure': {
 			const identity = departureFromKey(id);
 			return {
@@ -109,11 +135,11 @@ export async function readScreenAgain(again: ScreenAgain, only: ReadonlySet<stri
 			};
 		}
 		case 'vehicles': {
-			const fleet = readVehicleSections(dayCutScope, undefined, only).sections[0]?.answer;
+			const fleet = readVehicleSections(await fleetCutScope(), undefined, only).sections[0]?.answer;
 			return { fleet: fleet?.then((result) => projectFleetAnswer(result, fleetView(page), lang)) };
 		}
 		case 'network':
-			return loadNetworkRecord(cutScope, only);
+			return loadNetworkRecord(await cutScope(), only);
 		case 'alerts':
 			return { sections: loadAlertRecord(scope, only) };
 		case 'metrics':
@@ -137,15 +163,21 @@ export async function readScreenAgain(again: ScreenAgain, only: ReadonlySet<stri
 			return samePeriod(finderRecord?.period ?? null, scope) ? { ...finderRecord } : {};
 		}
 		case 'rankings': {
-			const provider = await publicCity(city, visitorIp);
+			const [provider, edition] = await Promise.all([
+				publicCity(city, visitorIp),
+				only.has('answer') || rawCuts.route_type !== undefined
+					? timetable()
+					: Promise.resolve(null),
+			]);
 			if (!provider) return {};
+			const routeTypes = edition ? distinctRouteTypes(edition.routes) : undefined;
 			const record = await loadRankingsRecord(
 				rankingPath,
 				{
 					url: pinnedPage(again, rankingPath),
 					request,
-					locals: { rankingsSchedule: only.has('answer') ? await timetable() : undefined },
-					parent: async () => ({ providerId: city, provider }),
+					locals: { rankingsSchedule: only.has('answer') ? edition : undefined },
+					parent: async () => ({ providerId: city, provider, routeTypes }),
 				},
 				only,
 			);

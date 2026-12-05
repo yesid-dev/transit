@@ -129,9 +129,7 @@ describe('periodQuestion day_type and time_band cuts', () => {
 		const modePeriod: EnginePeriod = { ...cutPeriod, route_type: 1 };
 		expect(measureQuestion('punctuality', modePeriod).parameters.route_type).toBe('1');
 		expect(overviewRankingQuestion('line', modePeriod).parameters.route_type).toBe('1');
-		expect(
-			periodQuestion(modePeriod, '/measure', { measure: 'alert_counts' }).parameters,
-		).toEqual({
+		expect(periodQuestion(modePeriod, '/measure', { measure: 'alert_counts' }).parameters).toEqual({
 			from: '2026-11-08',
 			to: '2026-11-14',
 			route_type: '1',
@@ -158,10 +156,12 @@ describe('periodQuestion day_type and time_band cuts', () => {
 			'feed_update_interval',
 			'feed_age_at_capture',
 			'open_data_scorecard',
+			'vehicle_field_completeness',
+			'vehicles_without_trip',
 		]) {
-			expect(
-				periodQuestion(modePeriod, '/measure', { measure }).parameters,
-			).not.toHaveProperty('route_type');
+			expect(periodQuestion(modePeriod, '/measure', { measure }).parameters).not.toHaveProperty(
+				'route_type',
+			);
 		}
 		expect(dataHealthQuestion(modePeriod).parameters).not.toHaveProperty('route_type');
 		expect(mapRecordQuestion(modePeriod).parameters).not.toHaveProperty('route_type');

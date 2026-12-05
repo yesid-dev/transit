@@ -33,7 +33,7 @@ const ROUTE_TYPE_TAG: Record<number, TransitModeTag> = {
 };
 
 const ROUTE_TYPE_LABELS: Record<number, Record<Locale, string>> = {
-	0: { en: 'Tram', fr: 'Tramway' },
+	0: { en: 'Light rail', fr: 'Train léger' },
 	1: { en: 'Metro', fr: 'Métro' },
 	2: { en: 'Rail', fr: 'Train' },
 	3: { en: 'Bus', fr: 'Autobus' },

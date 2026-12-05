@@ -1,11 +1,13 @@
 import { alertDetailsAllowed } from '#lib/features/alerts/alertDetailsAllowed.ts';
 import { citationSource, citationSourceText } from '#lib/site/presenter.ts';
 import {
+	distinctRouteTypes,
 	frameDateLimit,
 	frameClock,
 	parseFrameCuts,
 	periodError,
 	recordStart,
+	resolveCityRouteType,
 } from '#lib/site/frameState.ts';
 import type { DateWindow } from '#lib/record/window.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
@@ -142,13 +144,29 @@ export async function recordCsvResponse(
 			return new Response(null, { status: 308, headers: { location: identity.canonicalHref } });
 	}
 	const parsedCuts = cutMode ? parseFrameCuts(search) : {};
+	const routeType =
+		parsedCuts.route_type !== undefined && !identity
+			? resolveCityRouteType(
+					parsedCuts.route_type,
+					distinctRouteTypes(
+						(
+							schedule ??
+							(await getScheduleEdition(city, visitorIp, request.signal).catch(() => null))
+						)?.routes,
+					),
+				)
+			: undefined;
 	const cuts =
 		cutMode === 'day'
 			? {
 					...(parsedCuts.day_type ? { day_type: parsedCuts.day_type } : {}),
-					...(parsedCuts.route_type !== undefined ? { route_type: parsedCuts.route_type } : {}),
+					...(routeType !== undefined ? { route_type: routeType } : {}),
 				}
-			: parsedCuts;
+			: {
+					...(parsedCuts.day_type ? { day_type: parsedCuts.day_type } : {}),
+					...(parsedCuts.time_band ? { time_band: parsedCuts.time_band } : {}),
+					...(routeType !== undefined ? { route_type: routeType } : {}),
+				};
 	const upstream = await getRecordCsv(
 		query,
 		{ ...selected, ...scope, ...cuts },

@@ -342,7 +342,7 @@ for (const [width, height] of [
 			await openRankings();
 			const beforePointer = await scrollTop();
 			await rail.hover();
-			await page.mouse.wheel(0, 700);
+			await page.mouse.wheel(0, 260);
 			await expect(classes).toBeInViewport({ ratio: 0.95 });
 			const afterPointer = await scrollTop();
 			await pick(page, 'Compare lines', 'Frequent lines');

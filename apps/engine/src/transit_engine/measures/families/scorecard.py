@@ -443,7 +443,6 @@ def vehicle_counts(
     *,
     start_date: date | None = None,
     end_date: date | None = None,
-    route_type: int | None = None,
 ) -> tuple[dict[str, int], list[str]]:
     direction = "t.direction_id" if trips else "NULL::INTEGER"
     join = (
@@ -454,9 +453,6 @@ def vehicle_counts(
     """
         if trips
         else ""
-    )
-    rt_clause, rt_params = route_type_clause(
-        route_type, versions[0] if versions else "0", alias="t"
     )
     tail = vehicle_tail_sql("v.next_start", "v.last_seen_at_utc", "cadence.cadence_us")
     weight = vehicle_duration_us_sql(
@@ -517,7 +513,6 @@ def vehicle_counts(
                 )} AS ends_at,
                 {tail} AS tail_us
             FROM sequenced v {vehicle_cadence_join("v.last_seen_at_utc")} {join}
-            WHERE true {rt_clause}
         ), weighted AS (
             SELECT *, {weight} AS weight FROM vehicles WHERE {filters}
         ), selected AS (
@@ -535,7 +530,6 @@ def vehicle_counts(
             city,
             versions,
             *([trips] if trips else []),
-            *rt_params,
             *weight_args,
             *arguments,
             *reading_args,
@@ -558,7 +552,7 @@ def coverage_counts(
     route_type: int | None = None,
 ) -> Result:
     rt_clause, rt_params = route_type_clause(
-        route_type, versions[0] if versions else "0", alias="t"
+        route_type, str(min(int(v) for v in versions)) if versions else "0", alias="t"
     )
     stop_filter = (
         """
@@ -672,7 +666,7 @@ def prediction_result(
     absolute = {horizon: Counter[int]() for horizon in HORIZONS}
     within = Counter[int]()
     rt_clause, rt_params = route_type_clause(
-        route_type, versions[0] if versions else "0", alias="t"
+        route_type, str(min(int(v) for v in versions)) if versions else "0", alias="t"
     )
     for batch in batches:
         paths = batch[PREDICTION_SAMPLES]
@@ -1022,9 +1016,7 @@ def scorecard_answer(
             continue
         manifests: dict[str, dict[str, Any]] = {}
         extra_tables: tuple[str, ...] = ()
-        if group == source_groups[1] and (
-            question.direction is not None or question.route_type is not None
-        ):
+        if group == source_groups[1] and question.direction is not None:
             extra_tables = (TRIP_DAYS,)
         if group == source_groups[2] and question.stop is not None:
             extra_tables = (STOP_EVENTS,)
@@ -1096,7 +1088,6 @@ def scorecard_answer(
                         question.hour_range(),
                         start_date=day_date,
                         end_date=day_date,
-                        route_type=question.route_type,
                     ),
                 )
                 without_trip.update(ids)

@@ -250,8 +250,8 @@ def test_route_type_filters_crowding_alerts_and_vehicles(tmp_path: Path) -> None
         end = start + timedelta(minutes=35)
         b_trip = f"vb-{index}"
         t_trip = f"vt-{index}"
-        trips.append((b_trip, "B1", "v-bus", "ran", None, True, start, end, 0, 3))
-        trips.append((t_trip, "T1", "v-tram", "ran", None, True, start, end, 0, 0))
+        trips.append((b_trip, "B1", "v-bus", "ran", None, True, start, start, end, 0, 3))
+        trips.append((t_trip, "T1", "v-tram", "ran", None, True, start, start, end, 0, 0))
         stops.append((b_trip, 1, "v-bus", start, start, 0, "vehicle_stopped", None, "s1", 0))
         stops.append((t_trip, 1, "v-tram", start, start, 400, "vehicle_stopped", None, "s2", 0))
         # Bus is empty (occupancy_status=0); Tram is full (occupancy_status=5) with one 600s gap.
@@ -348,7 +348,8 @@ def test_route_type_filters_crowding_alerts_and_vehicles(tmp_path: Path) -> None
             TRIP_DAYS,
             "trip_id VARCHAR, route_id VARCHAR, vehicle_id VARCHAR, state VARCHAR, "
             "state_reason VARCHAR, route_has_live_data BOOLEAN, scheduled_start_utc "
-            "TIMESTAMPTZ, last_capture_utc TIMESTAMPTZ, direction_id INTEGER, route_type INTEGER",
+            "TIMESTAMPTZ, first_capture_utc TIMESTAMPTZ, last_capture_utc TIMESTAMPTZ, "
+            "direction_id INTEGER, route_type INTEGER",
             trips,
         )
         _write_table(
@@ -438,3 +439,17 @@ def test_route_type_filters_crowding_alerts_and_vehicles(tmp_path: Path) -> None
     assert [row["id"] for row in tram_rank["rows"]] == ["v-tram"]
     assert bus_rank["rows"][0]["value"] == 0.0
     assert tram_rank["rows"][0]["value"] > 0.0
+
+    # Vehicle field completeness and vehicles without trip reject route_type rather than
+    # fabricating 100% trip completeness via a post-LEFT-JOIN trip filter.
+    for measure in ("vehicle_field_completeness", "vehicles_without_trip"):
+        try:
+            ask(store, Question(measure, "stm", THURSDAY, THURSDAY, route_type=3))
+        except ValueError as exc:
+            assert "supports only" in str(exc)
+        else:
+            raise AssertionError(f"Expected {measure} to reject route_type")
+
+    # Coverage scorecard still accepts route_type cleanly.
+    bus_cov = ask(store, Question("live_trip_coverage", "stm", THURSDAY, THURSDAY, route_type=3))
+    assert bus_cov["state"] == "measured"

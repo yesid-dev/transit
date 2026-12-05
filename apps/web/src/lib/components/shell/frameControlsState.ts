@@ -14,6 +14,7 @@ import {
 	periodError,
 	receiptFrameParams,
 	recordAnswerPeriod,
+	resolveCityRouteType,
 	stopFrameView,
 	unpublishedRecordDates,
 	type FrameClock,
@@ -66,17 +67,20 @@ export function frameControlsState(
 	const routeTypes = distinctRouteTypes(availableRouteTypes.map((type) => ({ type })));
 	const showDayCut = !errorPage && mode === 'record' && (multiDayCutPath || vehicle || map);
 	const showHourCut = !errorPage && mode === 'record' && (multiDayCutPath || map);
-	const modeCutPath = multiDayCutPath && !line;
+	const modeCutPath = multiDayCutPath && !line && !stop;
 	const showModeCut =
 		!errorPage &&
 		routeTypes.length >= 2 &&
-		(map || (mode === 'record' && (modeCutPath || path === '/vehicles')));
+		mode === 'record' &&
+		(modeCutPath || path === '/vehicles' || map);
 	const mapCuts = map ? readMapRecordCuts(url.searchParams) : undefined;
 	const day_type =
 		parsed.day_type ?? (map ? parseFrameDayType(mapCuts?.dayType ?? null) : undefined);
 	const time_band = parsed.time_band ?? mapCuts?.timeBand;
-	const route_type =
-		parsed.route_type ?? (map ? parseFrameRouteType(url.searchParams.get('vehicleType')) : undefined);
+	const rawRouteType =
+		parsed.route_type ??
+		(map ? parseFrameRouteType(url.searchParams.get('vehicleType')) : undefined);
+	const route_type = resolveCityRouteType(rawRouteType, routeTypes);
 	const customHours = map && !time_band ? mapCuts?.customHours : undefined;
 	const legacyMapDayType =
 		map && !day_type && (mapCuts?.dayType === 'saturday' || mapCuts?.dayType === 'sunday')

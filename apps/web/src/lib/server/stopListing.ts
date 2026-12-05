@@ -1,7 +1,7 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
-import { frameClock } from '#lib/site/frameState.ts';
+import { distinctRouteTypes, frameClock } from '#lib/site/frameState.ts';
 import { listStops, stopListingTotals, stopListingView } from '#lib/features/stops/stopListing.ts';
 import { loadStopsRecord } from './finderRecord.ts';
 
@@ -16,7 +16,8 @@ export function projectStops(
 ) {
 	const view = stopListingView(url.searchParams);
 	const listing = schedule ? listStops(schedule, url.searchParams, lang) : null;
-	const record = loadStopsRecord(url, providerId, request, frameClock(provider));
+	const routeTypes = schedule ? distinctRouteTypes(schedule.routes) : undefined;
+	const record = loadStopsRecord(url, providerId, request, frameClock(provider), routeTypes);
 	const ids = new Set(listing?.rows.map(({ id }) => id));
 	const archivedCode =
 		view.query && !view.route && listing?.total === 0 && /^[\p{L}\p{N}_-]+$/u.test(view.query)

@@ -1,7 +1,11 @@
 import { fromSearchParams } from '#lib/filters/index.ts';
 import { foldSearchText, tokenMatchScore } from '#lib/search/normalize.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
-import { parseFrameRouteType } from '#lib/site/frameState.ts';
+import {
+	distinctRouteTypes,
+	parseFrameRouteType,
+	resolveCityRouteType,
+} from '#lib/site/frameState.ts';
 import { intl, type Locale } from '#lib/i18n/index.ts';
 import type { FinderCell, FinderSeries } from '#lib/server/engine.ts';
 import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
@@ -26,7 +30,10 @@ export function stopListingView(params: URLSearchParams) {
 /** Match only the current timetable, preserving travel order when a line is selected. */
 export function listStops(schedule: ScheduleEdition, params: URLSearchParams, locale: Locale) {
 	const { query, route, shown } = stopListingView(params);
-	const routeType = parseFrameRouteType(params.get('route_type'));
+	const routeType = resolveCityRouteType(
+		parseFrameRouteType(params.get('route_type')),
+		distinctRouteTypes(schedule.routes),
+	);
 	const scopedRoutes =
 		routeType === undefined
 			? schedule.routes

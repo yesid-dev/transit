@@ -61,6 +61,7 @@ describe('filter URL key inventory', () => {
 			'severity',
 			'vehicleType',
 			'mapDirection',
+			'route_type',
 		]);
 		expect(Object.isFrozen(FILTER_SEARCH_PARAM_KEYS)).toBe(true);
 	});
