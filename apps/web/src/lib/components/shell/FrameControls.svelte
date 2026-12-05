@@ -527,9 +527,13 @@
 				{@render periodContent()}
 			</RailCard>
 		{/if}
+		{#if frame.mode !== 'live'}
+			{@render beforeCuts?.()}
+		{/if}
 	{/if}
-	<!-- Mode is a frame cut beside View and Period, so a screen's own filters (which can mount
-	     once live data arrives) come after it and never push it down. -->
+	<!-- In Live view, Mode sits above screen filters (which can mount once live data arrives) so
+	     they append below it without shifting it. In Record view, screen choices keep their primary
+	     slot above Mode, Days, and Time so Rankings choices stay visible at 1366x768. -->
 	{#if frame.showModeCut && !inlineMode}
 		<RailCard
 			label={copy.mode}
@@ -546,7 +550,7 @@
 			/>
 		</RailCard>
 	{/if}
-	{#if !extension}
+	{#if !extension && frame.mode === 'live'}
 		{@render beforeCuts?.()}
 	{/if}
 	{#if frame.showDayCut}

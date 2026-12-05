@@ -106,8 +106,9 @@
 	}
 
 	/*
-	 * A full tap target. It bleeds 4 px into the card padding above and the gap below, which
-	 * are never smaller than that, so it overlaps no control.
+	 * A full tap target. It bleeds into the card padding above and gap below (default 4 px for
+	 * ultra-compact map cards; roomier rail cards opt into larger bleed via custom properties) so
+	 * it overlaps no control while keeping desktop rail stacks compact.
 	 */
 	.rail-card__toggle {
 		flex: 1 1 auto;
@@ -117,7 +118,8 @@
 		inline-size: 100%;
 		min-inline-size: var(--size-tap-min);
 		min-block-size: var(--size-tap-min);
-		margin-block: -0.25rem;
+		margin-block-start: calc(var(--rail-card-bleed-start, 0.25rem) * -1);
+		margin-block-end: calc(var(--rail-card-bleed-end, 0.25rem) * -1);
 		padding: 0;
 		border: 0;
 		border-radius: var(--radius-sm);
