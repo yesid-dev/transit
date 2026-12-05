@@ -372,6 +372,7 @@
 	class="app-shell-root circuit-grid bg-background text-foreground"
 	data-full-viewport={fullViewport}
 	data-about-rail={showEvidenceRail ? 'true' : undefined}
+	data-day-one-record={dayOne ? 'true' : undefined}
 	style:--map-source-clearance={fullViewport ? `${mapCreditHeight}px` : undefined}
 	data-slot="app-shell"
 	onfocusin={() => (now = clockOnFocus(provider, now))}
@@ -807,7 +808,11 @@
 		position: relative;
 	}
 
-	:global(.app-shell-root:has([data-slot='footer'][data-in-view='true']))
+	:global(
+			.app-shell-root:not([data-day-one-record='true']):has(
+					[data-slot='footer'][data-in-view='true']
+				)
+		)
 		:global(
 			:is([data-slot='surface-rail-mobile'], [data-testid='toc-pill']):not(:focus-within):not(
 					:has([aria-expanded='true'])
