@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ComponentProps } from 'svelte';
 	import { ChartFrame } from '@yesid/ui/chart';
 	import { whenAll, type Awaitable } from '#lib/site/ready.ts';
 	import { DashboardGrid } from '@yesid/ui/layout';
@@ -10,7 +11,6 @@
 	import {
 		agencyName,
 		citationSource,
-		cityList,
 		countedUnit,
 		longDate,
 		methodEvidence,
@@ -60,6 +60,7 @@
 	import AboutLiveFigures from '../record/AboutLiveFigures.svelte';
 	import AboutFiguresWaiting from './AboutFiguresWaiting.svelte';
 	import OverviewContribute from './OverviewContribute.svelte';
+	import OverviewIntro from './OverviewIntro.svelte';
 	import OverviewLiveCard from './OverviewLiveCard.svelte';
 	import RecordRanking from './RecordRanking.svelte';
 	import {
@@ -89,6 +90,7 @@
 		officialAlertsUrl,
 		operatorOf,
 		cities = [],
+		cityGroups,
 		record,
 		routeType,
 		routeTypesById,
@@ -105,6 +107,8 @@
 		operatorOf?: string | null;
 		/** Every city Transit covers today, named in the introduction. */
 		cities?: readonly string[];
+		/** The same cities under their provinces, as the header's city picker groups them. */
+		cityGroups?: ComponentProps<typeof OverviewIntro>['cityGroups'];
 		/** The rail's Mode, which the Live now card counts by. */
 		routeType?: number;
 		routeTypesById?: ReadonlyMap<string, number | null | undefined>;
@@ -491,7 +495,7 @@
 			/>
 		{/await}
 		<div class="screen-content" data-slot="screen-content">
-			<p data-screen-intro>{t.intro(cityList(cities, locale))}</p>
+			<OverviewIntro {locale} {cities} {cityGroups} />
 
 			<DashboardGrid
 				gutter={false}

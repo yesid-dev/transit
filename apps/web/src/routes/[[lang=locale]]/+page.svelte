@@ -7,6 +7,7 @@
 	import { providerHasAlerts } from '#lib/providers/providers.ts';
 	import { routeTypeMap } from '#lib/live/captureProjection.ts';
 	import { parseFrameRouteType, resolveCityRouteType } from '#lib/site/frameState.ts';
+	import { groupCityChoices } from '#lib/site/cityChoices.ts';
 	import { liveModeUnavailableNotice } from '#lib/site/providerCapabilities.ts';
 	import Overview from '#lib/features/home/Overview.svelte';
 	import { overviewCopy } from '#lib/features/home/overviewRecord.copy.ts';
@@ -53,6 +54,13 @@
 	);
 	const routeTypesById = $derived(routeTypeMap(data.schedule?.routes));
 	const modeNotice = $derived(liveModeUnavailableNotice(data.provider, routeType, locale));
+	// The introduction names every city under its province, grouped as the header's picker does.
+	const cityGroups = $derived(
+		groupCityChoices(
+			data.providers.map(({ labels, geocode_context }) => ({ ...labels[locale], geocode_context })),
+			locale,
+		),
+	);
 </script>
 
 {#snippet footerGround()}
@@ -75,6 +83,7 @@
 			officialAlertsUrl={data.provider?.alert_links[locale]}
 			operatorOf={data.provider?.download_licence?.source?.fr}
 			cities={data.providers.map(({ labels }) => labels[locale].city)}
+			{cityGroups}
 			{record}
 			{routeType}
 			{routeTypesById}

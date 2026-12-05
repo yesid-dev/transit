@@ -132,7 +132,7 @@ export async function contentOrder(page: Page) {
 			[...element.children].find(
 				(child) =>
 					!child.matches(
-						'[data-slot="page-section-boundary"], [data-slot="screen-title"], [data-screen-intro]',
+						'[data-slot="page-section-boundary"], [data-slot="screen-title"], [data-screen-intro], [data-slot="covered-cities"]',
 					),
 			);
 		const firstChild = content && firstContent(content);

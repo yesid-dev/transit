@@ -1,3 +1,4 @@
+import { cityPickerCopy } from '#lib/components/shell/cityPicker.copy.ts';
 import { frenchAgency, type AgencyName } from '#lib/site/presenter.ts';
 
 export const overviewCopy = {
@@ -5,6 +6,12 @@ export const overviewCopy = {
 		title: (city: string) => `${city} network`,
 		intro: (cities: string | null) =>
 			`Transit is an independent public record of the service transit agencies actually deliver, built from their own open data. ${cities ? `It covers ${cities} today, and more cities are coming. ` : ''}It is not a trip planner.`,
+		// A long catalog is counted in the sentence; the names open below it.
+		covered: (cities: number, provinces: number | null) =>
+			`${cityPickerCopy.en.cities(cities)}${provinces ? ` in ${provinces} ${provinces === 1 ? 'province' : 'provinces'}` : ''}`,
+		seeMore: 'See more',
+		seeLess: 'See less',
+		seeAbout: ' about the cities covered',
 		record: 'Record',
 		unavailable: 'Unavailable',
 		live: 'Live now',
@@ -75,6 +82,12 @@ export const overviewCopy = {
 			`Réseau ${/^[aeiouyàâäéèêëîïôöùûüÿœ]/iu.test(city) ? 'd’' : 'de '}${city}`,
 		intro: (cities: string | null) =>
 			`Transit dresse un bilan public et indépendant du service réellement offert, à partir des données ouvertes des sociétés de transport. ${cities ? `Il couvre ${cities} aujourd’hui, et d’autres villes suivront. ` : ''}Ce n’est pas un planificateur de trajets.`,
+		// French: 0 and 1 are singular.
+		covered: (cities: number, provinces: number | null) =>
+			`${cityPickerCopy.fr.cities(cities)}${provinces ? ` dans ${provinces} ${provinces <= 1 ? 'province' : 'provinces'}` : ''}`,
+		seeMore: 'Voir plus',
+		seeLess: 'Voir moins',
+		seeAbout: ' sur les villes couvertes',
 		record: 'Bilan',
 		unavailable: 'Indisponible',
 		live: 'En direct',
