@@ -147,6 +147,8 @@ class FeedDeclaration(_Block):
         problems = []
         if self.url is not None and self.url.scheme != "https" and not self.allow_http:
             problems.append(("url", "must use https unless allow_http is true"))
+        if self.allow_http and self.auth is not None:
+            problems.append(("allow_http", "cannot be combined with auth"))
         if self.route_types is not None:
             if self.family not in ("trip_updates", "vehicle_positions"):
                 problems.append(("route_types", "only realtime trip and vehicle feeds take it"))

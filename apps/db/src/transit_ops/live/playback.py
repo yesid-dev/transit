@@ -217,18 +217,40 @@ def combined_feed(feeds: Mapping[str, FeedStatus], family: str) -> FeedStatus | 
 
     A family published from several endpoints is complete only when each one is,
     so the combined capture and source times are the oldest, and a read failure
-    of any endpoint is a failure of the family.
+    of any endpoint is a failure of the family. When endpoints poll at different
+    cadences, ``fresh_for_seconds`` tracks the earliest member expiry relative
+    to the oldest capture/source timestamp.
     """
     members = [feed for feed in feeds.values() if feed.family == family]
     if len(members) <= 1:
         return members[0] if members else None
     captured = [feed.captured_at for feed in members]
     sources = [feed.source_at or feed.captured_at for feed in members]
+    oldest_captured = None if None in captured else min(captured, key=_utc_key)
+    oldest_source = None if None in sources else min(sources, key=_utc_key)
+    if oldest_captured is not None and oldest_source is not None:
+        cap_expiry = min(
+            _utc_key(feed.captured_at) + timedelta(seconds=feed.fresh_for_seconds)
+            for feed in members
+        )
+        src_expiry = min(
+            _utc_key(feed.source_at or feed.captured_at) + timedelta(seconds=feed.fresh_for_seconds)
+            for feed in members
+        )
+        fresh_for = max(
+            0,
+            min(
+                int((cap_expiry - _utc_key(oldest_captured)).total_seconds()),
+                int((src_expiry - _utc_key(oldest_source)).total_seconds()),
+            ),
+        )
+    else:
+        fresh_for = min(feed.fresh_for_seconds for feed in members)
     return replace(
         members[0],
-        captured_at=None if None in captured else min(captured, key=_utc_key),
-        source_at=None if None in sources else min(sources, key=_utc_key),
-        fresh_for_seconds=min(feed.fresh_for_seconds for feed in members),
+        captured_at=oldest_captured,
+        source_at=oldest_source,
+        fresh_for_seconds=fresh_for,
         read_failed=any(feed.read_failed for feed in members),
         expected_every_seconds=max(
             feed.expected_every_seconds or 0 for feed in members
@@ -237,6 +259,12 @@ def combined_feed(feeds: Mapping[str, FeedStatus], family: str) -> FeedStatus | 
         if any(feed.bytes is None for feed in members)
         else sum(feed.bytes or 0 for feed in members),
     )
+
+
+def _active_trip_feed(feeds: Mapping[str, FeedStatus], idle: set[str]) -> FeedStatus | None:
+    """Combined trip_updates status over non-idle endpoints, falling back if all are idle."""
+    active = {key: feed for key, feed in feeds.items() if key not in idle}
+    return combined_feed(active, "trip_updates") or combined_feed(feeds, "trip_updates")
 
 
 def _utc_key(value: str | None) -> datetime:
@@ -616,12 +644,26 @@ class LivePublisher:
     def use_schedule(self, days: Mapping[date, DaySchedule | None], today: date) -> None:
         """Adopt the loaded service days' trips and routes for reading captures."""
         loaded = [day for day in days.values() if day is not None]
+        changed = False
         if loaded:
-            self._scheduled_trips = frozenset(trip for day in loaded for trip in day.trips)
+            new_trips = frozenset(trip for day in loaded for trip in day.trips)
+            if new_trips != self._scheduled_trips:
+                self._scheduled_trips = new_trips
+                changed = True
         today_schedule = days.get(today)
         if today_schedule is not None and today_schedule.route_types:
-            self._route_types = today_schedule.route_types
-            self._route_identity = today_schedule.route_identity
+            if (
+                today_schedule.route_types != self._route_types
+                or today_schedule.route_identity != self._route_identity
+            ):
+                self._route_types = today_schedule.route_types
+                self._route_identity = today_schedule.route_identity
+                changed = True
+        if changed:
+            # Re-read the latest captures once under the updated schedule so
+            # route short names and omitted trip ids resolve immediately.
+            self.captures.clear()
+            self.checked.clear()
 
     def _read(self, capture: DayCapture) -> Observation:
         if source := self.alerts.get(capture.feed):
@@ -676,8 +718,10 @@ class LivePublisher:
         """The newest readable capture newer than ``observed``; None when none is newer.
 
         A payload that cannot be decoded, such as one cut short while it was being
-        replaced, gives way to the capture before it. When every newer capture
-        tried is unreadable, the last error is raised.
+        replaced, gives way to the capture before it. A single newer unreadable
+        capture falls back quietly to ``observed``; the error is raised only when
+        no prior good capture exists or ``READ_FALLBACKS`` consecutive newer
+        captures fail.
         """
         error: Exception | None = None
         tried: set[str] = set()
@@ -858,6 +902,7 @@ class LivePublisher:
             # Read captures with the schedule's trips and routes already known.
             self.use_schedule(schedule.at(now, wait=True), now.astimezone(schedule.zone).date())
             snapshot = self.poll(now)
+            idle: set[str] = set()
             result = _scheduled_snapshot(
                 snapshot,
                 schedule,
@@ -866,8 +911,9 @@ class LivePublisher:
                 manifest=self.manifest,
                 wait=True,
                 coverage=coverage,
+                idle_out=idle,
             )
-            trip_feed = combined_feed(result.feeds, "trip_updates")
+            trip_feed = _active_trip_feed(result.feeds, idle)
             updates = result.trip_updates
             positions = result.vehicle_positions
             publication = None
@@ -983,14 +1029,21 @@ class LivePublisher:
                         not feed.captured_at or feed.read_failed for feed in movement
                     ):
                         raise ValueError("No complete movement capture for dry check")
+                idle: set[str] = set()
                 snapshot = (
                     replace(snapshot, silent=UNMEASURED, schedule=None)
                     if require_captures
                     else _scheduled_snapshot(
-                        snapshot, schedule, reporting, now, manifest=self.manifest, wait=once
+                        snapshot,
+                        schedule,
+                        reporting,
+                        now,
+                        manifest=self.manifest,
+                        wait=once,
+                        idle_out=idle,
                     )
                 )
-                trip_feed = combined_feed(snapshot.feeds, "trip_updates")
+                trip_feed = _active_trip_feed(snapshot.feeds, idle)
                 updates = snapshot.trip_updates
                 if updates is not None and trip_feed is not None and trip_feed.captured_at:
                     updates = _public_trip_updates(updates, trip_feed)
@@ -1128,6 +1181,7 @@ def _scheduled_snapshot(
     manifest: ProviderManifest | None = None,
     wait: bool,
     coverage: Counter[str] | None = None,
+    idle_out: set[str] | None = None,
 ) -> LiveSnapshot:
     vehicles = snapshot.vehicle_positions
     updates = snapshot.trip_updates
@@ -1158,22 +1212,29 @@ def _scheduled_snapshot(
         excluded = manifest.realtime.excluded_route_ids(days[today].route_types)
         if excluded:
             vehicles = tuple(v for v in vehicles if v.route_id not in excluded)
+    # An endpoint whose declared modes have no trip under way now is quiet by design;
+    # its status never holds back the endpoints of modes that are running. Require all
+    # active service days to be loaded before declaring any endpoint idle.
+    idle = (
+        idle_endpoints(manifest, days, schedule.zone, now)
+        if manifest is not None and all(day in days for day in active_days)
+        else set()
+    )
+    if idle_out is not None:
+        idle_out.update(idle)
+    feeds = {key: feed for key, feed in snapshot.feeds.items() if key not in idle}
     positions_captured = min(
         (
             datetime.fromisoformat(feed.captured_at)
-            for feed in snapshot.feeds.values()
+            for feed in feeds.values()
             if feed.family == "vehicle_positions" and feed.captured_at
         ),
         default=now,
     )
-    # An endpoint whose declared modes have no trip under way now is quiet by design;
-    # its status never holds back the endpoints of modes that are running.
-    idle = idle_endpoints(manifest, days, schedule.zone, now) if manifest is not None else set()
-    feeds = {key: feed for key, feed in snapshot.feeds.items() if key not in idle}
-    trip_feed = combined_feed(feeds, "trip_updates")
+    trip_members = [feed for feed in feeds.values() if feed.family == "trip_updates"]
     freshness = (
-        trip_feed.fresh_for_seconds + trip_feed.source_lag_seconds
-        if trip_feed is not None and feed_is_fresh(trip_feed, now)
+        max(feed.fresh_for_seconds + feed.source_lag_seconds for feed in trip_members)
+        if trip_members and all(feed_is_fresh(feed, now) for feed in trip_members)
         else 0
     )
     instances = LiveTripInstances({day: item.trips for day, item in days.items()}, schedule.zone)
@@ -1234,7 +1295,7 @@ def idle_endpoints(
         for key, feed in manifest.feeds.items()
         if feed.route_types
     }
-    if not declared:
+    if not declared or not days:
         return set()
     running: set[int] = set()
     for day, item in days.items():

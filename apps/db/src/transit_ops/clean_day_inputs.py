@@ -69,7 +69,7 @@ class Edition:
 
 
 # Older editions examined, beyond the newest, for one whose calendar reaches a date.
-CALENDAR_LOOKBACK_EDITIONS = 6
+CALENDAR_LOOKBACK_EDITIONS = 14
 type SpanOf = Callable[[Edition], tuple[date, date] | None]
 
 

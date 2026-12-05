@@ -360,7 +360,7 @@ class LiveTripSchedule:
         effective, newest = listed[0]
         if newest.history:
             return effective, resolve_merged(newest, day, self._part_span)
-        for examined, (effective, edition) in enumerate(listed):
+        for examined, (effective, edition) in enumerate(listed[: CALENDAR_LOOKBACK_EDITIONS + 1]):
             try:
                 span = self._span(edition)
             except SCHEDULE_ERRORS:
@@ -370,8 +370,6 @@ class LiveTripSchedule:
                 continue
             if span is not None and span[0] <= day <= span[1]:
                 return effective, edition
-            if examined >= CALENDAR_LOOKBACK_EDITIONS:
-                break
         return listed[0]
 
     def _load(self, today: date) -> dict[date, DaySchedule | None]:

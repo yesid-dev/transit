@@ -29,7 +29,14 @@ from transit_ops.gtfs.rt_identity import RouteIdentity
 from transit_ops.gtfs.types import normalize_route_type
 from transit_ops.ingestion.storage import LocalBronzeStorage
 from transit_ops.live.models import FeedStatus
-from transit_ops.live.playback import LivePublisher, _captured_by_feed, combined_feed
+from transit_ops.live.playback import (
+    LivePublisher,
+    _active_trip_feed,
+    _captured_by_feed,
+    combined_feed,
+    idle_endpoints,
+)
+from transit_ops.live.silent_trips import feed_is_fresh
 from transit_ops.live.trip_schedule import LiveTripSchedule, _calendar
 from transit_ops.providers.alert_record import AlertIdentityInputs, AlertRecord, InformedEntity
 from transit_ops.providers.compat import manifest_from_declaration
@@ -663,3 +670,80 @@ def test_http_feeds_need_an_explicit_declaration(tmp_path, allow, monkeypatch):
     refused = manifest.feeds["trip_updates"].model_copy(update={"allow_http": False})
     with pytest.raises(CaptureError, match="HTTPS"):
         _source(refused)
+    with pytest.raises(DeclarationError, match="cannot be combined with auth"):
+        _declare(
+            tmp_path,
+            [
+                schedule,
+                {
+                    **feed,
+                    "allow_http": True,
+                    "auth": {"header": "X-Api-Key", "secret_env": "EXAMPLE_KEY"},
+                },
+            ],
+        )
+
+
+def test_combined_feed_respects_mixed_cadence_expiry_and_idle_filtering():
+    now = datetime(2026, 11, 23, 12, 0, 0, tzinfo=UTC)
+    bus = FeedStatus(
+        "trip_updates",
+        (now - timedelta(seconds=10)).isoformat(),
+        (now - timedelta(seconds=15)).isoformat(),
+        60,
+        0,
+        False,
+    )
+    rail = FeedStatus(
+        "trip_updates",
+        (now - timedelta(seconds=70)).isoformat(),
+        (now - timedelta(seconds=75)).isoformat(),
+        180,
+        0,
+        False,
+    )
+    merged = combined_feed({"trip_updates_bus": bus, "trip_updates_rail": rail}, "trip_updates")
+    assert merged is not None
+    assert merged.captured_at == rail.captured_at
+    assert feed_is_fresh(merged, now) is True
+    assert feed_is_fresh(merged, now + timedelta(seconds=51)) is False
+
+    stale_idle = FeedStatus("trip_updates", None, None, 60, 0, True)
+    active = _active_trip_feed(
+        {"trip_updates_bus": bus, "trip_updates_metro": stale_idle},
+        {"trip_updates_metro"},
+    )
+    assert active is not None
+    assert active.captured_at == bus.captured_at
+    assert active.read_failed is False
+
+
+def test_idle_endpoints_returns_empty_when_no_schedule_days_loaded(tmp_path):
+    manifest = _declare(
+        tmp_path,
+        [
+            {"family": "schedule", "url": "https://example.org/g.zip"},
+            {
+                "family": "trip_updates",
+                "endpoint": "metro",
+                "route_types": [1],
+                "url": "https://example.org/m.pb",
+            },
+        ],
+    )
+    assert idle_endpoints(manifest, {}, WINNIPEG, LIVE_NOW) == set()
+
+
+def test_use_schedule_clears_cached_captures_when_schedule_arrives(tmp_path):
+    publisher = _live_city(tmp_path / "raw")
+    # First poll before schedule arrives cannot resolve omitted trip_id / route short name.
+    first = publisher.poll(LIVE_NOW)
+    assert first.trip_updates == ()
+    assert "trip_updates" in publisher.captures
+
+    with publisher._schedule_workspace() as schedule:
+        days = schedule.at(LIVE_NOW, wait=True)
+        publisher.use_schedule(days, LIVE_NOW.astimezone(schedule.zone).date())
+    assert publisher.captures == {}
+    second = publisher.poll(LIVE_NOW)
+    assert [(row.trip_id, row.route_id) for row in second.trip_updates or ()] == [("t1", "R1")]
