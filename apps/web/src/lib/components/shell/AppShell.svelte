@@ -33,6 +33,8 @@
 		recordEndNotice,
 	} from './frameControlsState.ts';
 	import { provideRecordPeriodNotice } from '#lib/site/recordPeriodNoticeContext.ts';
+	import { provideDayOneRecordNotice } from '#lib/site/dayOneRecordContext.ts';
+	import { screenDayOneNotice } from '#lib/site/dayOneRecord.ts';
 	import { provideRecordPageStamp } from '#lib/site/recordPageStampContext.ts';
 	import { recordStamp } from '#lib/site/presenter.ts';
 	import { LoadingSpinner } from '@yesid/ui/dashboard';
@@ -211,9 +213,17 @@
 			mapRailScrollMore = false;
 		};
 	}
-	provideRecordPeriodNotice(
-		() =>
-			recordStartNotice(frame.beforeRecord, locale) ?? recordEndNotice(frame.afterRecord, locale),
+	// A city on its first capture day has no Record yet: its screens explain when the first day
+	// appears, with Live now beside it, instead of a date notice about a record that is still empty.
+	const dayOne = $derived(screenDayOneNotice(url, provider, locale, frame));
+	provideDayOneRecordNotice(() => (frame.map ? null : dayOne));
+	provideRecordPeriodNotice(() =>
+		dayOne
+			? frame.map
+				? dayOne.text
+				: null
+			: (recordStartNotice(frame.beforeRecord, locale) ??
+				recordEndNotice(frame.afterRecord, locale)),
 	);
 	let surfaceControls = $state.raw<
 		{ rail: Snippet<[SurfaceRailContext]>; summary?: () => string | undefined }[]

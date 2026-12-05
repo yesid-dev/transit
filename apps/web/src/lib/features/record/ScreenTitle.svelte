@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { RoutePlate, SectionHeading } from '@yesid/ui/brand';
 	import { recordPeriodNoticeReader } from '#lib/site/recordPeriodNoticeContext.ts';
+	import { dayOneRecordNoticeReader } from '#lib/site/dayOneRecordContext.ts';
+	import DayOneRecordCard from './DayOneRecordCard.svelte';
 
 	let {
 		title,
@@ -28,6 +30,8 @@
 	} = $props();
 	const readNotice = recordPeriodNoticeReader();
 	const notice = $derived(readNotice());
+	const readDayOne = dayOneRecordNoticeReader();
+	const dayOne = $derived(readDayOne());
 </script>
 
 <!--
@@ -82,6 +86,8 @@
 	</div>
 	<!-- A row of its own under the title: a nowrap title row never squeezes the title to fit it. -->
 	{#if notice}<p class="screen-notice" data-slot="record-start-notice">{notice}</p>{/if}
+	<!-- Only a city on its first capture day: screens with a complete day keep their height. -->
+	{#if dayOne}<DayOneRecordCard notice={dayOne} />{/if}
 </header>
 
 <style>
