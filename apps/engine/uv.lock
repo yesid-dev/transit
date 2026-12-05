@@ -271,7 +271,7 @@ source = { editable = "." }
 dependencies = [
     { name = "duckdb" },
     { name = "pyyaml" },
-    { name = "tzdata", marker = "sys_platform == 'win32'" },
+    { name = "tzdata" },
     { name = "uvicorn" },
 ]
 
@@ -292,7 +292,7 @@ requires-dist = [
     { name = "duckdb", specifier = "==2.0.0" },
     { name = "duckdb-core-ext-httpfs", marker = "extra == 'r2'", specifier = "==2.0.0" },
     { name = "pyyaml", specifier = ">=6.0,<7.0" },
-    { name = "tzdata", marker = "sys_platform == 'win32'", specifier = ">=2026.1" },
+    { name = "tzdata", specifier = ">=2026.1" },
     { name = "uvicorn", specifier = ">=0.52.0,<0.53" },
 ]
 provides-extras = ["r2"]

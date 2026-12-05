@@ -47,7 +47,7 @@ from transit_ops.clean_day_realtime import DayCapture, FeedPoll
 from transit_ops.core.models import ProviderManifest
 from transit_ops.history.manifest import Manifest, decode_manifest
 from transit_ops.ingestion.storage import BronzeStorage, storage_for_location
-from transit_ops.lake.objects import put_create_only
+from transit_ops.lake.objects import ObjectKeyTaken, put_create_only
 from transit_ops.providers.schedule import InvalidScheduleEdition, service_day_start
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext
 from transit_ops.rollups import build_daily_rollup_from_dir, publish_daily_rollup
@@ -65,6 +65,8 @@ _ORIGINAL = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})/([0-9]{8}T[0-9]{12}Z)__([0
 _ZIP = re.compile(r"([0-9a-f]{64})\.zip")
 _MANIFEST = re.compile(r"([1-9][0-9]*)\.manifest\.json\.gz")
 _LOOKBACK_DAYS = 14
+# The engine reads a city's schedule index from the newest of this many service days.
+SCHEDULE_INDEX_DAYS = 7
 _MAX_OVERNIGHT_SECONDS = 48 * 3600
 
 
@@ -210,22 +212,7 @@ def _publish_search_schedule(
     clean.ensure_ready()
     with TemporaryDirectory(prefix="search-schedule-") as temporary:
         edition_key = version_key(city, day)
-        index = Path(temporary) / "index.json"
-        index.write_text(
-            json.dumps(schedule.search_index(day), ensure_ascii=False, separators=(",", ":")),
-            encoding="utf-8",
-        )
-        put_create_only(clean, index, f"{prefix}search/v1/{edition_key}.json")
-        shapes = Path(temporary) / "shapes.json"
-        shapes.write_text(
-            json.dumps(
-                {"date": day.isoformat(), "route_shapes": dict(schedule.route_shapes)},
-                ensure_ascii=False,
-                separators=(",", ":"),
-            ),
-            encoding="utf-8",
-        )
-        put_create_only(clean, shapes, f"{prefix}maps/v1/{edition_key}.json")
+        # Write corridors and shapes before search/v1 so search/v1 acts as the completion sentinel.
         corridors = Path(temporary) / "corridors.json"
         corridors.write_text(
             json.dumps(
@@ -236,6 +223,54 @@ def _publish_search_schedule(
             encoding="utf-8",
         )
         put_create_only(clean, corridors, f"{prefix}corridors/v1/{edition_key}.json")
+        shapes = Path(temporary) / "shapes.json"
+        shapes.write_text(
+            json.dumps(
+                {"date": day.isoformat(), "route_shapes": dict(schedule.route_shapes)},
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
+            encoding="utf-8",
+        )
+        put_create_only(clean, shapes, f"{prefix}maps/v1/{edition_key}.json")
+        index = Path(temporary) / "index.json"
+        index.write_text(
+            json.dumps(schedule.search_index(day), ensure_ascii=False, separators=(",", ":")),
+            encoding="utf-8",
+        )
+        put_create_only(clean, index, f"{prefix}search/v1/{edition_key}.json")
+
+
+def publish_schedule_index(
+    declaration: ProviderManifest,
+    raw: BronzeStorage,
+    raw_prefix: str,
+    clean: BronzeStorage,
+    clean_prefix: str,
+    now: datetime,
+) -> Literal["present", "published", "no_schedule_edition", "schedule_archive_unreadable"]:
+    """Publish today's schedule index for a city whose engine has no recent one.
+
+    A clean day publishes its search, map and corridor index once the day has ended, so
+    a newly captured city would show no stop names, route colours or stop search until
+    its first clean day. This publishes the index of the local service day in force now,
+    from the same edition a clean day of that date selects, with create-only writes.
+    """
+    provider = declaration.provider.provider_id
+    day = now.astimezone(ZoneInfo(declaration.provider.timezone)).date()
+    recent = (day - timedelta(days=offset) for offset in range(SCHEDULE_INDEX_DAYS))
+    if any(
+        clean.exists(f"{clean_prefix}search/v1/{version_key(provider, d)}.json") for d in recent
+    ):
+        return "present"
+    editions = discover_editions(raw, raw_prefix, declaration)
+    if day < min(editions):
+        return "no_schedule_edition"
+    schedules, _ = load_contexts(declaration, day, editions, raw.read_bytes)
+    if day not in schedules:
+        return "schedule_archive_unreadable"
+    _publish_search_schedule(clean, clean_prefix, schedules[day], day, provider)
+    return "published"
 
 
 def _build_day(
@@ -278,13 +313,19 @@ def _build_day(
     realtime_present, captures = day_captures(raw, raw_prefix, declaration, start, end)
     if realtime_feeds(declaration) and not realtime_present:
         return "no_raw_captures", ignored
-    _publish_search_schedule(
-        clean,
-        clean_prefix,
-        schedules[day],
-        day,
-        declaration.provider.provider_id,
-    )
+    try:
+        _publish_search_schedule(
+            clean,
+            clean_prefix,
+            schedules[day],
+            day,
+            declaration.provider.provider_id,
+        )
+    except ObjectKeyTaken as exc:
+        # publish_schedule_index may have indexed this day early, from an edition that a
+        # later one replaced the same day. The early index stays; the clean day pins its
+        # own edition in its manifest.
+        typer.echo(f"Warning: kept an earlier schedule index: {exc}", err=True)
     cleaned = clean_from_inputs(declaration, day, schedules, captures)
     rollup_payload: dict[str, object] | None = None
 

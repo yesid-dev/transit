@@ -130,8 +130,10 @@ def _recent_vehicles(
 
 def search_index(store: Store, city: str) -> dict[str, Any]:
     declaration, overrides = public_declaration(city)
-    end = datetime.now(UTC).astimezone(service_zone(declaration)).date() - timedelta(days=1)
-    edition = schedule_index(store, city, end)
+    today = datetime.now(UTC).astimezone(service_zone(declaration)).date()
+    end = today - timedelta(days=1)
+    # A city's first day has an index published ahead of its first clean day.
+    edition = schedule_index(store, city, today)
     schedule = {key: edition[key] for key in ("date", "routes", "stops")} if edition else None
 
     if overrides.get("stable_vehicle_ids") is False:

@@ -168,6 +168,57 @@ def clean_days_command(
         )
 
 
+@app.command("publish-schedule-index")
+def publish_schedule_index_command(
+    source: Annotated[str, typer.Option("--source", help="Raw archive directory or s3:// URL.")],
+    dest: Annotated[str, typer.Option("--dest", help="Clean output directory or s3:// URL.")],
+    provider: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--provider", help="Provider id. Repeat as needed; omit for every public city."
+        ),
+    ] = None,
+) -> None:
+    """Publish today's schedule index for cities with none in the last 7 service days."""
+    from datetime import UTC
+
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    from transit_ops.clean_day_inputs import declaration_for
+    from transit_ops.clean_days import publish_schedule_index
+    from transit_ops.ingestion.storage import storage_for_location
+    from transit_ops.s3 import format_storage_error
+
+    try:
+        raw, raw_prefix = storage_for_location(source, "SOURCE")
+        clean, clean_prefix = storage_for_location(dest, "DEST")
+        if provider:
+            selected = list(provider)
+        else:
+            registry = _provider_registry(get_settings())
+            selected = [
+                item
+                for item in registry.list_active_provider_ids()
+                if registry.get_public_config(item).enabled
+            ]
+    except (ValueError, OSError, BotoCoreError, ClientError) as error:
+        typer.echo(format_storage_error(error), err=True)
+        raise typer.Exit(1) from None
+    now = datetime.now(UTC)
+    outcomes: dict[str, str] = {}
+    for item in selected:
+        try:
+            outcomes[item] = publish_schedule_index(
+                declaration_for(item), raw, raw_prefix, clean, clean_prefix, now
+            )
+        except Exception as error:
+            # One city's unreadable schedule never withholds another city's index.
+            outcomes[item] = f"failed: {format_storage_error(error)}"
+    typer.echo(json.dumps(outcomes, indent=2, sort_keys=True))
+    if any(outcome.startswith("failed") for outcome in outcomes.values()):
+        raise typer.Exit(1)
+
+
 @app.command("pack-raw-spool")
 def pack_raw_spool_command(
     city: str,

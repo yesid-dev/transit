@@ -18,6 +18,7 @@ def test_cli_help() -> None:
         "clean-day",
         "clean-days",
         "stretch-passes",
+        "publish-schedule-index",
         "show-config",
         "list-providers",
         "show-provider",

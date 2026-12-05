@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 
-from google.transit.gtfs_realtime_pb2 import TripDescriptor
+from google.transit.gtfs_realtime_pb2 import FeedEntity, TripDescriptor
 
 from transit_ops.providers.alert_record import AlertRecord
 
@@ -62,20 +63,26 @@ class RouteIdentity:
         return tuple(resolved)
 
 
-def resolve_trip_id(
-    trip: TripDescriptor, entity_id: str | None, known_trip: Callable[[str], bool]
-) -> None:
-    """Give a trip update that leaves trip_id empty its entity ID, when that is a scheduled trip."""
-    if entity_id and not trip.trip_id and known_trip(entity_id):
-        trip.trip_id = entity_id
+def resolve_trip_ids(entities: Iterable[FeedEntity], known_trip: Callable[[str], bool]) -> None:
+    """Give trip updates that leave trip_id empty their entity ID, when that is a scheduled trip.
 
-
-def resolve_descriptor(
-    trip: TripDescriptor,
-    entity_id: str | None,
-    known_trip: Callable[[str], bool],
-    routes: RouteIdentity,
-) -> None:
-    """Complete a realtime trip descriptor in place: trip_id first, then its route."""
-    resolve_trip_id(trip, entity_id, known_trip)
-    routes.resolve_descriptor(trip)
+    Some feeds repeat a trip's entity ID on extra updates without a trip_id, next to the
+    update that names the trip. The entity ID fills an empty trip_id only when no update
+    in the feed names that trip and exactly one update leaves trip_id empty under that
+    entity ID, so the fill never turns one dated trip into duplicate updates.
+    """
+    updates = [
+        entity for entity in entities if not entity.is_deleted and entity.HasField("trip_update")
+    ]
+    named = {entity.trip_update.trip.trip_id for entity in updates}
+    unnamed = Counter(entity.id for entity in updates if not entity.trip_update.trip.trip_id)
+    for entity in updates:
+        trip = entity.trip_update.trip
+        if (
+            entity.id
+            and not trip.trip_id
+            and entity.id not in named
+            and unnamed[entity.id] == 1
+            and known_trip(entity.id)
+        ):
+            trip.trip_id = entity.id

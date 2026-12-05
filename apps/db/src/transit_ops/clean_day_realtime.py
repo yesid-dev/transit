@@ -18,6 +18,9 @@ VEHICLE_MOVEMENT_METRES = 15
 REPORTING_GAP_SECONDS = 60
 _REPORTING_GAP = timedelta(seconds=REPORTING_GAP_SECONDS)
 _EARTH_RADIUS_METRES = 6_371_008.8
+# A source timestamp further than this from its capture is a broken clock, not a late
+# or early report, for example a vehicle clock counting from 1970.
+SOURCE_CLOCK_LIMIT_SECONDS = 86_400
 
 type PollResult = Literal["ok", "empty", "duplicate", "error"]
 
@@ -78,6 +81,18 @@ def read_capture(
     )
     seen[key] = poll
     return poll, message
+
+
+def plausible_source_second(stamp: int, captured_second: int) -> bool:
+    """Whether a feed or entity timestamp is set and within a day of its capture."""
+    return stamp > 0 and abs(stamp - captured_second) <= SOURCE_CLOCK_LIMIT_SECONDS
+
+
+def source_second(stamp: int, fallback: int, captured_second: int) -> int:
+    """A plausible source timestamp, never after its capture; else the fallback."""
+    return (
+        min(stamp, captured_second) if plausible_source_second(stamp, captured_second) else fallback
+    )
 
 
 def distance_metres(lat: float, lon: float, other_lat: float, other_lon: float) -> float:
