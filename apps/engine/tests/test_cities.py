@@ -77,6 +77,7 @@ def test_public_cities_shape_declaration_v2(tmp_path: Path) -> None:
         "languages": "~",
         "language_order": ["en", "fr"],
     }
+    assert cities["sts"]["name_separators"] == {"ends": "<>"}
     assert "name_separators" not in cities["stm"]
     # A declared capture spacing reaches the checklist; an undeclared one stays absent.
     assert cities["sts"]["max_gap_seconds"] == 150

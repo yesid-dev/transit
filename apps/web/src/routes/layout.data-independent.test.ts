@@ -699,7 +699,7 @@ it('a header result keeps the tab and period the reader sees, not the ones first
 		await fireEvent.input(view.getByRole('combobox', { name: 'Search the network' }), {
 			target: { value: '1' },
 		});
-		const row = view.getByRole('option', { name: 'Line 1 · Confederation Métro' });
+		const row = view.getByRole('option', { name: 'Line 1 · Confederation Metro' });
 		const href = new URL(row.getAttribute('href')!, 'https://transit.local');
 		expect(href.pathname).toBe('/lines/1-373');
 		expect(['tab', 'grain', 'from', 'to'].map((key) => href.searchParams.get(key))).toEqual([

@@ -139,8 +139,12 @@ class DownloadLicence(BaseModel):
 class NameSeparators(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
     ends: Annotated[str, Field(pattern=r"^\S+$")]
-    languages: Annotated[str, Field(pattern=r"^\S+$")] | None = None
-    language_order: tuple[Literal["en", "fr"], Literal["en", "fr"]] | None = None
+    languages: Annotated[str, Field(pattern=r"^\S+$")] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    language_order: tuple[Literal["en", "fr"], Literal["en", "fr"]] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def validate_distinct(self) -> NameSeparators:
