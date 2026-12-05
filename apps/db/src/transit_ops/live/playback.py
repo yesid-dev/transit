@@ -513,11 +513,15 @@ class LivePublisher:
         clock: Callable[[], datetime] | None = None,
         sleep: Callable[[float], None] | None = None,
         publish: PublishFn | None = None,
+        raw_spool: Path | None = None,
     ):
         self.manifest = manifest
         self.raw = raw
         self.prefix = prefix
         self.capture_state = capture_state
+        # The capture worker's local spool: when it holds a fresh capture for a
+        # feed, read it there and make no raw storage request for that feed.
+        self.raw_spool = raw_spool
         self._clock: Callable[[], datetime] = (
             clock if clock is not None else lambda: datetime.now(UTC)
         )
@@ -558,6 +562,20 @@ class LivePublisher:
             capture.captured_at_utc, poll.feed_timestamp_utc, rows, len(capture.payload)
         )
 
+    def _spool_latest(
+        self, city: str, endpoint: str, family: str, now: datetime, max_age: float
+    ) -> tuple[BronzeStorage, LooseCapture] | None:
+        if self.raw_spool is None or not (self.raw_spool / city / endpoint).is_dir():
+            return None
+        spool = LocalBronzeStorage(storage_backend="local", root=self.raw_spool)
+        try:
+            latest = _latest(spool, "", city, endpoint, family, now)
+        except OSError:
+            return None
+        if latest is None or (now - latest.captured).total_seconds() > max_age:
+            return None
+        return spool, latest
+
     def poll(self, now: datetime) -> LiveSnapshot:
         city = self.manifest.provider.provider_id
         vehicles: list[LiveVehiclePosition] | None = None
@@ -578,54 +596,77 @@ class LivePublisher:
                 or (now - self.checked[endpoint]).total_seconds() >= cadence
             ):
                 self.checked[endpoint] = now
-                if not capture_state_loaded:
-                    capture_state_doc = _read_capture_state(self.capture_state, city)
-                    capture_state_loaded = True
-                try:
-                    pointed = _latest_from_capture_state(
-                        capture_state_doc,
-                        self.prefix,
-                        city,
-                        endpoint,
-                        family,
-                        now,
-                        cadence=cadence,
-                        fresh_for=fresh_for,
-                    )
-                    if (
-                        pointed is not None
-                        and observed is not None
-                        and pointed.captured < observed.captured
-                    ):
-                        pointed = None
-                    latest = (
-                        pointed
-                        if pointed is not None
-                        else _latest(self.raw, self.prefix, city, endpoint, family, now)
-                    )
-                    if latest and (observed is None or latest.captured > observed.captured):
-                        try:
-                            observed = self._read(next(read_loose_captures(self.raw, [latest])))
-                        except (OSError, ValueError, OverflowError):
-                            if pointed is None:
-                                raise
-                            fallback = _latest(self.raw, self.prefix, city, endpoint, family, now)
-                            if fallback is None or fallback.key == pointed.key:
-                                raise
-                            if observed is None or fallback.captured > observed.captured:
-                                observed = self._read(
-                                    next(read_loose_captures(self.raw, [fallback]))
+                local = self._spool_latest(
+                    city, endpoint, family, now, max(2 * cadence, fresh_for)
+                )
+                if local is not None:
+                    spool, latest_local = local
+                    try:
+                        if observed is None or latest_local.captured > observed.captured:
+                            observed = self._read(
+                                next(read_loose_captures(spool, [latest_local]))
+                            )
+                            self.captures[endpoint] = observed
+                        self.failures.discard(endpoint)
+                    except (OSError, ValueError, OverflowError) as error:
+                        LOGGER.warning(
+                            "Live spool read failed for %s/%s (%s); reading raw storage",
+                            city,
+                            endpoint,
+                            type(error).__name__,
+                        )
+                        local = None
+                if local is None:
+                    if not capture_state_loaded:
+                        capture_state_doc = _read_capture_state(self.capture_state, city)
+                        capture_state_loaded = True
+                    try:
+                        pointed = _latest_from_capture_state(
+                            capture_state_doc,
+                            self.prefix,
+                            city,
+                            endpoint,
+                            family,
+                            now,
+                            cadence=cadence,
+                            fresh_for=fresh_for,
+                        )
+                        if (
+                            pointed is not None
+                            and observed is not None
+                            and pointed.captured < observed.captured
+                        ):
+                            pointed = None
+                        latest = (
+                            pointed
+                            if pointed is not None
+                            else _latest(self.raw, self.prefix, city, endpoint, family, now)
+                        )
+                        if latest and (observed is None or latest.captured > observed.captured):
+                            try:
+                                observed = self._read(next(read_loose_captures(self.raw, [latest])))
+                            except (OSError, ValueError, OverflowError):
+                                if pointed is None:
+                                    raise
+                                fallback = _latest(
+                                    self.raw, self.prefix, city, endpoint, family, now
                                 )
-                        self.captures[endpoint] = observed
-                    self.failures.discard(endpoint)
-                except (OSError, ValueError, OverflowError) as error:
-                    self.failures.add(endpoint)
-                    LOGGER.warning(
-                        "Live capture read failed for %s/%s (%s)",
-                        city,
-                        endpoint,
-                        type(error).__name__,
-                    )
+                                if fallback is None or fallback.key == pointed.key:
+                                    raise
+                                if observed is None or fallback.captured > observed.captured:
+                                    observed = self._read(
+                                        next(read_loose_captures(self.raw, [fallback]))
+                                    )
+                            self.captures[endpoint] = observed
+                        self.failures.discard(endpoint)
+                    except (OSError, ValueError, OverflowError) as error:
+                        self.failures.add(endpoint)
+                        LOGGER.warning(
+                            "Live capture read failed for %s/%s (%s)",
+                            city,
+                            endpoint,
+                            type(error).__name__,
+                        )
             feeds[endpoint] = FeedStatus(
                 family=family,
                 captured_at=_iso(observed.captured) if observed else None,
@@ -1189,6 +1230,12 @@ def main() -> None:
     )
     parser.add_argument("--provider-dir", type=Path)
     parser.add_argument("--capture-state", type=Path)
+    parser.add_argument(
+        "--raw-spool",
+        type=Path,
+        default=os.environ.get("TRANSIT_LIVE_RAW_SPOOL") or None,
+        help="Capture worker spool directory; read fresh captures there before raw storage",
+    )
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--at", help="Capture cutoff as an ISO timestamp for --inspect-delays")
     parser.add_argument("--require-captures", action="store_true")
@@ -1241,6 +1288,7 @@ def main() -> None:
         raw,
         source_prefix,
         capture_state=capture_state,
+        raw_spool=args.raw_spool if not args.at else None,
     )
     if args.inspect:
         result = publisher.poll(datetime.now(UTC))

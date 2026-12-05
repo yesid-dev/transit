@@ -25,3 +25,4 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
+ReadOnlyPaths=-/var/lib/transit-capture/spool

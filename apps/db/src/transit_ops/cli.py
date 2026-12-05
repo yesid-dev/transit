@@ -168,6 +168,31 @@ def clean_days_command(
         )
 
 
+@app.command("pack-raw-spool")
+def pack_raw_spool_command(
+    city: str,
+    spool_dir: Annotated[Path, typer.Option("--spool-dir", help="Capture spool directory.")],
+    provider_dir: Annotated[Path | None, typer.Option("--provider-dir")] = None,
+    spool_max_mib: Annotated[int, typer.Option("--spool-max-mib")] = 8192,
+    include_current_hour: Annotated[
+        bool,
+        typer.Option(
+            "--include-current-hour",
+            help="Also pack the hour in progress; only while the capture worker is stopped.",
+        ),
+    ] = False,
+) -> None:
+    """Ship completed raw spool hours to raw storage as hourly packs, then prune."""
+    from transit_ops.raw_spool import main as pack_main
+
+    argv = [city, "--spool-dir", str(spool_dir), "--spool-max-mib", str(spool_max_mib)]
+    if provider_dir is not None:
+        argv += ["--provider-dir", str(provider_dir)]
+    if include_current_hour:
+        argv.append("--include-current-hour")
+    raise typer.Exit(pack_main(argv))
+
+
 @app.command("publish-open-data")
 def publish_open_data_command(
     clean: Annotated[

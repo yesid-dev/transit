@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from google.transit.gtfs_realtime_pb2 import FeedHeader, TripDescriptor, TripUpdate, VehiclePosition
 
 from transit_ops.capture_coverage.rules import (
+    USABLE_SPACING_MAX_SECONDS,
     CoveredInterval,
     Feed,
     PollFacts,
@@ -553,7 +554,8 @@ class CleanDay:
         start = datetime.fromtimestamp(trip.start - ABSENCE_LEAD_SECONDS, UTC)
         end = datetime.fromtimestamp(trip.end, UTC)
         # A continuous interval from each declared feed must bracket the span.
-        # covered_intervals uses the shared 120-second maximum between usable polls.
+        # covered_intervals uses the provider's declared maximum between usable polls
+        # (120 seconds unless the declaration sets max_gap_seconds).
         return bool(self.coverage) and all(
             _covered_span(intervals, start, end) for intervals in self.coverage.values()
         )
@@ -785,6 +787,7 @@ def build_clean_day(
     required_feeds: tuple[Feed, ...] = REALTIME_FEEDS,
     source_lag_seconds: int = 0,
     routes_without_live_data: Collection[str] = (),
+    max_gap_seconds: int = USABLE_SPACING_MAX_SECONDS,
 ) -> CleanDay:
     # Observed times are final only after both feeds and the chronology pass.
     # Replay valid trip-update payloads from disk without rereading the archive
@@ -802,6 +805,7 @@ def build_clean_day(
             source_lag_seconds,
             routes_without_live_data,
             history,
+            max_gap_seconds,
         )
 
 
@@ -814,6 +818,7 @@ def _build_clean_day(
     source_lag_seconds: int,
     routes_without_live_data: Collection[str],
     history: BinaryIO,
+    max_gap_seconds: int = USABLE_SPACING_MAX_SECONDS,
 ) -> CleanDay:
     schedule = schedules[day]
     anchor = int(schedule.service_day_start(day).timestamp())
@@ -1034,7 +1039,9 @@ def _build_clean_day(
         source_lag_seconds=source_lag_seconds,
     )
     result.coverage = {
-        feed: covered_intervals([poll for poll in usable if poll.feed == feed])
+        feed: covered_intervals(
+            [poll for poll in usable if poll.feed == feed], max_gap_seconds=max_gap_seconds
+        )
         for feed in required_feeds
     }
     _sample_predictions(result, history, trip_date, routes_without_live_data)

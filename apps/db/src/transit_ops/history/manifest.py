@@ -6,9 +6,9 @@ import json
 import re
 import zlib
 from dataclasses import asdict, dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta
 
-from transit_ops.history.pack import PackedCapture, PackResult, StreamEntry
+from transit_ops.history.pack import ZSTD_PARAMS, PackedCapture, PackResult, StreamEntry
 from transit_ops.history.poll_record import (
     CaptureEntry,
     FeedDayKey,
@@ -200,6 +200,227 @@ def decode_manifest(data: bytes) -> Manifest:
         )
         if m != rebuilt:
             raise ManifestInvalid("manifest digest or derived fields differ")
+        return m
+    except (ValueError, TypeError, KeyError, OSError, EOFError, zlib.error) as exc:
+        raise ManifestInvalid(str(exc)) from exc
+
+
+# Format 2: one zstd pack and one manifest per provider, archive feed and UTC hour.
+# Ordinals are positions in time order, so no database sequence is needed and the
+# same spool hour always gives the same manifest.
+HOUR_FORMAT_VERSION = 2
+HOUR_POLL_STATUSES = ("stored", "failed", "not_scheduled")
+HOUR_PACK_ROOT = "packs/v2"
+_HEX64 = re.compile("[0-9a-f]{64}")
+_CAPTURE_NAME = re.compile(r"\d{8}T\d{12}Z__[0-9a-f]{12}__[A-Za-z0-9._-]+")
+
+
+@dataclass(frozen=True)
+class HourPoll:
+    ordinal: int
+    time_utc: datetime
+    status: str
+    http_status_code: int | None
+    error: str | None
+    capture_ordinal: int | None
+    entity_count: int | None
+
+
+@dataclass(frozen=True)
+class HourCapture:
+    ordinal: int
+    captured_at_utc: datetime
+    name: str
+    offset: int
+    byte_size: int
+    sha256: str
+
+
+@dataclass(frozen=True)
+class HourManifest:
+    format: str
+    format_version: int
+    provider_id: str
+    endpoint_key: str
+    feed_kind: str
+    utc_date: date
+    utc_hour: int
+    codec: str
+    codec_params: dict[str, str | int]
+    pack: PackReference | None
+    capture_count: int
+    poll_count: int
+    source_bytes: int
+    first_time_utc: datetime | None
+    last_time_utc: datetime | None
+    sealed_by: str
+    polls: tuple[HourPoll, ...]
+    captures: tuple[HourCapture, ...]
+    content_sha256: str
+
+
+def hour_prefix(provider_id: str, endpoint_key: str, utc_date: date, utc_hour: int) -> str:
+    return f"{HOUR_PACK_ROOT}/{provider_id}/{endpoint_key}/utc_date={utc_date}/hour={utc_hour:02d}/"
+
+
+def hour_keys(
+    provider_id: str, endpoint_key: str, utc_date: date, utc_hour: int
+) -> tuple[str, str]:
+    """The pack and manifest keys of one feed-hour, relative to the raw bucket."""
+    base = hour_prefix(provider_id, endpoint_key, utc_date, utc_hour)
+    stem = f"{utc_date}T{utc_hour:02d}"
+    return f"{base}{stem}.pack.zst", f"{base}{stem}.manifest.json.gz"
+
+
+def hour_content_sha256(manifest: HourManifest) -> str:
+    value = asdict(manifest)
+    del value["content_sha256"]
+    return hashlib.sha256(canonical_json(value)).hexdigest()
+
+
+def hour_layout(
+    manifest: HourManifest,
+) -> tuple[tuple[StreamEntry, ...], tuple[PackedCapture, ...]]:
+    """The stream and capture layout a format 2 pack must have."""
+    captures = tuple(PackedCapture(0, c.offset, c.byte_size, c.sha256) for c in manifest.captures)
+    if manifest.pack is None:
+        return (), captures
+    stream = StreamEntry(0, 0, manifest.pack.byte_size, manifest.source_bytes, 0, len(captures))
+    return (stream,), captures
+
+
+def _check_hour(m: HourManifest) -> None:
+    if (m.format, m.format_version, m.codec, m.codec_params) != (
+        FORMAT,
+        HOUR_FORMAT_VERSION,
+        "zstd",
+        ZSTD_PARAMS,
+    ):
+        raise ManifestInvalid("unsupported format or codec")
+    if not 0 <= m.utc_hour <= 23:
+        raise ManifestInvalid("invalid hour")
+    start = datetime.combine(m.utc_date, time(m.utc_hour), UTC)
+    end = start + timedelta(hours=1)
+    times = [p.time_utc for p in m.polls] + [c.captured_at_utc for c in m.captures]
+    if any(t.utcoffset() is None or not start <= t < end for t in times):
+        raise ManifestInvalid("entry outside its hour")
+    if [p.ordinal for p in m.polls] != list(range(1, len(m.polls) + 1)) or [
+        c.ordinal for c in m.captures
+    ] != list(range(1, len(m.captures) + 1)):
+        raise ManifestInvalid("ordinals are not consecutive")
+    poll_order = [(p.time_utc, p.ordinal) for p in m.polls]
+    capture_order = [(c.captured_at_utc, c.name) for c in m.captures]
+    if poll_order != sorted(poll_order) or capture_order != sorted(capture_order):
+        raise ManifestInvalid("entries are not in time order")
+    offset = 0
+    for capture in m.captures:
+        if (
+            capture.offset != offset
+            or capture.byte_size <= 0
+            or not _HEX64.fullmatch(capture.sha256)
+            or not _CAPTURE_NAME.fullmatch(capture.name)
+            or f"__{capture.sha256[:12]}__" not in capture.name
+        ):
+            raise ManifestInvalid("invalid capture entry")
+        offset += capture.byte_size
+    if len({c.name for c in m.captures}) != len(m.captures):
+        raise ManifestInvalid("duplicate capture")
+    referenced = []
+    for poll in m.polls:
+        if poll.status not in HOUR_POLL_STATUSES:
+            raise ManifestInvalid("invalid poll status")
+        if (poll.status == "stored") != (poll.capture_ordinal is not None):
+            raise ManifestInvalid("poll capture reference differs from its status")
+        if poll.capture_ordinal is not None:
+            if not 1 <= poll.capture_ordinal <= len(m.captures):
+                raise ManifestInvalid("poll names absent capture")
+            referenced.append(poll.capture_ordinal)
+    if sorted(referenced) != list(range(1, len(m.captures) + 1)):
+        raise ManifestInvalid("each capture needs exactly one stored poll")
+    if (m.pack is None) != (not m.captures):
+        raise ManifestInvalid("pack presence differs")
+    if m.pack is not None and (
+        not _HEX64.fullmatch(m.pack.sha256)
+        or m.pack.byte_size <= 0
+        or m.pack.path != hour_keys(m.provider_id, m.endpoint_key, m.utc_date, m.utc_hour)[0]
+    ):
+        raise ManifestInvalid("invalid pack reference")
+    poll_times = [p.time_utc for p in m.polls]
+    if (
+        m.capture_count != len(m.captures)
+        or m.poll_count != len(m.polls)
+        or m.source_bytes != offset
+        or m.first_time_utc != (min(poll_times) if poll_times else None)
+        or m.last_time_utc != (max(poll_times) if poll_times else None)
+    ):
+        raise ManifestInvalid("derived fields differ")
+
+
+def build_hour_manifest(
+    *,
+    provider_id: str,
+    endpoint_key: str,
+    feed_kind: str,
+    utc_date: date,
+    utc_hour: int,
+    polls: tuple[HourPoll, ...],
+    captures: tuple[HourCapture, ...],
+    pack: PackResult | None,
+    sealed_by: str,
+) -> HourManifest:
+    try:
+        if pack is not None and (
+            pack.captures
+            != tuple(PackedCapture(0, c.offset, c.byte_size, c.sha256) for c in captures)
+        ):
+            raise ManifestInvalid("pack captures differ")
+        poll_times = [p.time_utc for p in polls]
+        m = HourManifest(
+            format=FORMAT,
+            format_version=HOUR_FORMAT_VERSION,
+            provider_id=provider_id,
+            endpoint_key=endpoint_key,
+            feed_kind=feed_kind,
+            utc_date=utc_date,
+            utc_hour=utc_hour,
+            codec="zstd",
+            codec_params=dict(ZSTD_PARAMS),
+            pack=PackReference(
+                hour_keys(provider_id, endpoint_key, utc_date, utc_hour)[0],
+                pack.byte_size,
+                pack.sha256,
+            )
+            if pack is not None
+            else None,
+            capture_count=len(captures),
+            poll_count=len(polls),
+            source_bytes=sum(c.byte_size for c in captures),
+            first_time_utc=min(poll_times) if poll_times else None,
+            last_time_utc=max(poll_times) if poll_times else None,
+            sealed_by=sealed_by,
+            polls=polls,
+            captures=captures,
+            content_sha256="0" * 64,
+        )
+        _check_hour(m)
+        m = replace(m, content_sha256=hour_content_sha256(m))
+        typed_value(HourManifest, asdict(m))
+        return m
+    except (TypeError, ValueError, KeyError) as exc:
+        raise ManifestInvalid(str(exc)) from exc
+
+
+def encode_hour_manifest(manifest: HourManifest) -> bytes:
+    """Gzipped canonical JSON; a fixed gzip header keeps the bytes deterministic."""
+    return gzip.compress(canonical_json(asdict(manifest)), compresslevel=9, mtime=0)
+
+
+def decode_hour_manifest(data: bytes) -> HourManifest:
+    try:
+        m: HourManifest = typed_value(HourManifest, json.loads(gzip.decompress(data)))
+        _check_hour(m)
+        if hour_content_sha256(m) != m.content_sha256:
+            raise ManifestInvalid("manifest digest differs")
         return m
     except (ValueError, TypeError, KeyError, OSError, EOFError, zlib.error) as exc:
         raise ManifestInvalid(str(exc)) from exc

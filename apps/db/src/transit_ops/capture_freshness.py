@@ -1,6 +1,12 @@
-"""Check declared raw capture feeds using Bronze object keys."""
+"""Check declared raw capture feeds using Bronze object keys.
+
+Evidence, newest wins: per-poll objects, hourly format 2 packs, and the capture
+worker's heartbeat object. A feed the heartbeat reports as not_scheduled (inside
+its declared quiet hours) is fresh while the heartbeat itself is current.
+"""
 
 import argparse
+import json
 import re
 from contextlib import closing
 from dataclasses import dataclass
@@ -8,15 +14,30 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
-from transit_ops.core.models import FeedKind
+from transit_ops.history.manifest import HOUR_PACK_ROOT, decode_hour_manifest
 from transit_ops.ingestion.common import project_root
 from transit_ops.ingestion.storage import BronzeStorage, BronzeStorageScope
 from transit_ops.providers.registry import ProviderRegistry
-from transit_ops.raw_capture import STATIC, capture_fresh_for_seconds
+from transit_ops.raw_capture import (
+    HEARTBEAT_ROOT,
+    REMOTE_HEARTBEAT_SECONDS,
+    STATIC,
+    archive_feed,
+    capture_fresh_for_seconds,
+)
 from transit_ops.settings import Settings
 
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}/")
 _OBJECT = re.compile(r"(\d{8}T\d{12}Z)__[0-9a-f]{12}__[^/]+")
+PACK_LAG_SECONDS = 3600
+_HOUR_MANIFEST = re.compile(r"hour=(\d{2})/\d{4}-\d{2}-\d{2}T\d{2}\.manifest\.json\.gz")
+
+
+@dataclass(frozen=True)
+class Heartbeat:
+    updated_at: datetime
+    interval_seconds: int
+    feeds: dict[str, dict[str, object]]
 
 
 @dataclass(frozen=True)
@@ -72,6 +93,65 @@ def _latest_capture(
     return None
 
 
+def _parse_utc(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed.astimezone(UTC) if parsed.utcoffset() is not None else None
+
+
+def _heartbeat(storage: BronzeStorage, city: str, now: datetime) -> Heartbeat | None:
+    """The worker's heartbeat, if present, well formed and not ahead of ``now``."""
+    key = f"{HEARTBEAT_ROOT}/{city}.json"
+    if not storage.exists(key):
+        return None
+    try:
+        document = json.loads(storage.read_bytes(key))
+    except ValueError:
+        return None
+    if not isinstance(document, dict) or document.get("provider") != city:
+        return None
+    updated = _parse_utc(document.get("updated_at_utc"))
+    interval = document.get("heartbeat_seconds", REMOTE_HEARTBEAT_SECONDS)
+    feeds = document.get("feeds")
+    if (
+        updated is None
+        or updated > now + timedelta(seconds=60)
+        or type(interval) is not int
+        or interval <= 0
+        or not isinstance(feeds, dict)
+    ):
+        return None
+    return Heartbeat(
+        updated,
+        interval,
+        {key: value for key, value in feeds.items() if isinstance(value, dict)},
+    )
+
+
+def _latest_pack(storage: BronzeStorage, city: str, feed: str, now: datetime) -> datetime | None:
+    """The newest capture time in this or the previous UTC day's hour packs."""
+    for day in (now.date(), now.date() - timedelta(days=1)):
+        prefix = f"{HOUR_PACK_ROOT}/{city}/{feed}/utc_date={day}/"
+        hours = sorted(
+            (
+                (int(match[1]), key)
+                for key in storage.list_keys(prefix)
+                if (match := _HOUR_MANIFEST.fullmatch(key.removeprefix(prefix)))
+            ),
+            reverse=True,
+        )
+        for _, key in hours:
+            manifest = decode_hour_manifest(storage.read_bytes(key))
+            captured = [c.captured_at_utc for c in manifest.captures if c.captured_at_utc <= now]
+            if captured:
+                return max(captured)
+    return None
+
+
 def check_capture_freshness(
     registry: ProviderRegistry, storage: BronzeStorage, *, now: datetime
 ) -> list[CaptureReading]:
@@ -80,35 +160,59 @@ def check_capture_freshness(
         manifest = registry.get_provider(city)
         if not manifest.capture_enabled:
             continue
+        try:
+            heartbeat = _heartbeat(storage, city, now)
+        except Exception:
+            heartbeat = None
         for endpoint, feed in manifest.feeds.items():
             if not feed.is_enabled:
                 continue
             limit = capture_fresh_for_seconds(feed)
-            if feed.feed_kind not in STATIC:
+            realtime = feed.feed_kind not in STATIC
+            if realtime:
                 limit = max(900, limit)
-            partition = "ingested_at_utc" if feed.feed_kind in STATIC else "captured_at_utc"
-            archive_feed = (
-                feed.feed_kind.value
-                if feed.feed_kind in (FeedKind.I3_ALERTS, FeedKind.SERVICE_ALERTS)
-                else endpoint
+            partition = "captured_at_utc" if realtime else "ingested_at_utc"
+            folder = archive_feed(feed)
+            # A current heartbeat is evidence the worker is alive; its capture times
+            # may be one heartbeat interval old when they are read.
+            beat = (
+                heartbeat.feeds.get(endpoint)
+                if heartbeat is not None
+                and (now - heartbeat.updated_at).total_seconds()
+                <= 2 * heartbeat.interval_seconds + 60
+                else None
             )
+            if beat is not None and realtime and beat.get("status") == "not_scheduled":
+                assert heartbeat is not None
+                age = max(0, int((now - heartbeat.updated_at).total_seconds()))
+                readings.append(CaptureReading(city, endpoint, "fresh", age, limit))
+                continue
             try:
+                evidence: list[tuple[datetime, int]] = []
                 captured = _latest_capture(
-                    storage,
-                    f"{city}/{archive_feed}/{partition}=",
-                    now,
-                    narrow_hours=feed.feed_kind not in STATIC,
+                    storage, f"{city}/{folder}/{partition}=", now, narrow_hours=realtime
                 )
+                if captured is not None:
+                    evidence.append((captured, limit))
+                if realtime and (packed := _latest_pack(storage, city, folder, now)):
+                    # A pack is shipped only after its UTC hour ends.
+                    evidence.append((packed, limit + PACK_LAG_SECONDS))
             except Exception:
                 # Storage exceptions can include request URLs or authentication details.
                 readings.append(CaptureReading(city, endpoint, "unavailable", None, limit))
                 continue
-            if captured is None:
+            if beat is not None and heartbeat is not None:
+                reported = _parse_utc(beat.get("last_capture_at_utc"))
+                if reported is not None and reported <= now:
+                    evidence.append((reported, limit + heartbeat.interval_seconds))
+            if not evidence:
                 readings.append(CaptureReading(city, endpoint, "missing", None, limit))
-            else:
-                age = (now - captured).total_seconds()
-                status: Literal["late", "fresh"] = "late" if age > limit else "fresh"
-                readings.append(CaptureReading(city, endpoint, status, int(age), limit))
+                continue
+            age_limit = [(int((now - at).total_seconds()), allowed) for at, allowed in evidence]
+            fresh = [item for item in age_limit if item[0] <= item[1]]
+            age, allowed = min(fresh or age_limit)
+            status: Literal["late", "fresh"] = "fresh" if fresh else "late"
+            readings.append(CaptureReading(city, endpoint, status, age, allowed))
     return readings
 
 

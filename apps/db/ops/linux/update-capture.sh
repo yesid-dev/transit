@@ -9,6 +9,9 @@ fi
 
 root=/opt/transit-capture
 current=$root/current
+spool=/var/lib/transit-capture/spool
+unit_dir=/etc/systemd/system
+capture_units=(transit-capture@.service)
 uv=${TRANSIT_CAPTURE_UV:-/opt/transit-engine/bin/uv}
 ref=$1
 shift
@@ -39,6 +42,8 @@ fi
 
 release=$(mktemp -d "$root/releases/$commit.XXXXXX")
 next=$root/.current.${release##*/}
+unit_backup=$(mktemp -d)
+units_installed=false
 switch_attempted=false
 running=()
 for city in "$@"; do
@@ -51,6 +56,44 @@ done
 activate() {
   ln -sfn -- "$1" "$next"
   mv -Tf -- "$next" "$current"
+}
+
+# The capture worker runs as a fixed account so the raw spool it writes stays
+# readable to the live publisher and clean days. Look only in the local account
+# files: while a DynamicUser capture unit is still active, nss-systemd answers
+# getent for its transient transit-capture name, the static account would never
+# be created, and the restarted unit would fail with 217/USER.
+provision_capture_account() {
+  getent -s files group transit-capture >/dev/null || groupadd --system transit-capture
+  if ! getent -s files passwd transit-capture >/dev/null; then
+    useradd --system --gid transit-capture --no-create-home --home-dir /nonexistent \
+      --shell /usr/sbin/nologin transit-capture
+  fi
+  install -d -m 0755 /var/lib/transit-capture
+  install -d -m 0755 -o transit-capture -g transit-capture "$spool"
+}
+
+install_capture_units() {
+  local unit
+  for unit in "${capture_units[@]}"; do
+    if [[ -e $unit_dir/$unit ]]; then cp -p -- "$unit_dir/$unit" "$unit_backup/"; fi
+  done
+  units_installed=true
+  install -m 0644 "${capture_units[@]/#/$release/apps/db/ops/linux/}" "$unit_dir/"
+  systemctl daemon-reload
+}
+
+restore_capture_units() {
+  local unit
+  $units_installed || return 0
+  for unit in "${capture_units[@]}"; do
+    if [[ -e $unit_backup/$unit ]]; then
+      cp -p -- "$unit_backup/$unit" "$unit_dir/$unit"
+    else
+      rm -f -- "$unit_dir/$unit"
+    fi
+  done
+  systemctl daemon-reload
 }
 
 prune_releases() {
@@ -114,8 +157,9 @@ prune_releases() {
 cleanup() {
   local result=$?
   trap - EXIT
-  if (( result == 0 )); then return; fi
+  if (( result == 0 )); then rm -rf -- "$unit_backup"; return; fi
   if $switch_attempted; then
+    restore_capture_units || echo "Could not restore the previous capture units" >&2
     if [[ -n $previous ]]; then
       if activate "$previous"; then
         if (( ${#running[@]} )) && ! systemctl restart "${running[@]}"; then
@@ -129,6 +173,7 @@ cleanup() {
     fi
   fi
   rm -f -- "$next"
+  rm -rf -- "$unit_backup"
   echo "Capture worker candidate remains at $release" >&2
   exit "$result"
 }
@@ -144,12 +189,15 @@ UV_PYTHON_INSTALL_DIR="$root/python" UV_LINK_MODE=copy "$uv" sync \
 printf '%s\n' "$commit" >"$release/.revision"
 chmod 0755 "$release"
 
+provision_capture_account
+
 for city in "$@"; do
   unit="transit-capture-check-$$-$city"
   systemd-run --quiet --pipe --wait --collect --unit="$unit" \
     -p EnvironmentFile=/etc/transit-capture/r2-write.env \
     -p EnvironmentFile="/etc/transit-capture/$city.env" \
-    -p DynamicUser=yes -p ProtectHome=yes -p ProtectSystem=strict \
+    -p User=transit-capture -p Group=transit-capture \
+    -p ProtectHome=yes -p ProtectSystem=strict \
     -p NoNewPrivileges=yes -p PrivateTmp=yes -p MemoryMax=512M -p CPUWeight=25 \
     "$release/apps/db/.venv/bin/python" -m transit_ops.raw_capture "$city" \
     --provider-dir "$release/apps/db/config/providers" --check-config
@@ -157,6 +205,7 @@ done
 
 switch_attempted=true
 activate "$release"
+install_capture_units
 if (( ${#running[@]} )); then systemctl restart "${running[@]}"; fi
 printf 'Installed Transit capture worker commit %s\n' "$commit"
 switch_attempted=false

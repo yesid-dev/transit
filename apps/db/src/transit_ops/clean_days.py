@@ -21,12 +21,15 @@ from transit_ops.clean_day_inputs import (
     clean_from_inputs,
     declaration_for,
     edition_index,
+    find_hour_packs,
     find_loose_captures,
+    hour_packs_present,
     load_contexts,
     merged_captures,
     read_loose_captures,
     realtime_capture_present,
     realtime_feeds,
+    without_packed,
 )
 from transit_ops.clean_day_lock import claim_clean_day
 from transit_ops.clean_day_output import (
@@ -286,12 +289,17 @@ def day_captures(
     """Select the same checked capture streams for cleaning and private inspection."""
     selections = list(_capture_manifests(raw, raw_prefix, declaration, start, end))
     archived = {(manifest.endpoint_key, manifest.utc_date) for manifest, _ in selections}
-    loose = find_loose_captures(raw, raw_prefix, declaration, start, end, archived)
-    realtime_present = any(capture.family in REALTIME_FEEDS for capture in loose) or (
-        realtime_capture_present(selections, start, end)
+    hours = find_hour_packs(raw, raw_prefix, declaration, start, end, archived)
+    loose = without_packed(
+        find_loose_captures(raw, raw_prefix, declaration, start, end, archived), hours
+    )
+    realtime_present = (
+        any(capture.family in REALTIME_FEEDS for capture in loose)
+        or realtime_capture_present(selections, start, end)
+        or hour_packs_present(hours, start, end)
     )
     return realtime_present, merged_captures(
-        raw, raw_prefix, selections, start, end, read_loose_captures(raw, loose)
+        raw, raw_prefix, selections, start, end, read_loose_captures(raw, loose), hours
     )
 
 

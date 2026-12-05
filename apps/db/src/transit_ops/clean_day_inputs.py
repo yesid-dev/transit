@@ -4,15 +4,16 @@ import hashlib
 import json
 import re
 from collections import deque
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from heapq import merge
 from itertools import chain
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from transit_ops.capture_coverage import USABLE_SPACING_MAX_SECONDS
 from transit_ops.clean_day import REALTIME_FEEDS, CleanDay, build_clean_day
 from transit_ops.clean_day_alerts import (
     AlertVersion,
@@ -22,7 +23,15 @@ from transit_ops.clean_day_alerts import (
 )
 from transit_ops.clean_day_realtime import DayCapture, FeedPoll
 from transit_ops.core.models import ProviderManifest, SourceFormat
-from transit_ops.history.manifest import Manifest, decode_manifest
+from transit_ops.history.manifest import (
+    HourManifest,
+    Manifest,
+    ManifestInvalid,
+    decode_hour_manifest,
+    decode_manifest,
+    hour_keys,
+    hour_layout,
+)
 from transit_ops.history.pack import PackedCapture, read_pack
 from transit_ops.ingestion.storage import (
     BronzeStorage,
@@ -87,6 +96,7 @@ def clean_from_inputs(
         required_feeds=tuple(family for family in REALTIME_FEEDS if family in feeds.values()),
         source_lag_seconds=declaration.provider.live_source_lag_seconds,
         routes_without_live_data=routes,
+        max_gap_seconds=declaration.realtime.max_gap_seconds or USABLE_SPACING_MAX_SECONDS,
     )
     result.alerts = versions if sources else None
     licence = declaration.public.download_licence
@@ -354,6 +364,77 @@ def archived_captures(
     )
 
 
+def find_hour_packs(
+    storage: BronzeStorage,
+    prefix: str,
+    manifest: ProviderManifest,
+    start: datetime,
+    end: datetime,
+    archived: Collection[tuple[str, date]] = (),
+) -> list[tuple[HourManifest, str]]:
+    """Checked format 2 hour manifests overlapping the window, in feed and time order.
+
+    One listing per feed-day finds the hours; a feed-day already covered by a
+    format 1 day archive is skipped.
+    """
+    provider = manifest.provider.provider_id
+    found: list[tuple[HourManifest, str]] = []
+    first = start.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    for endpoint, family in capture_feeds(manifest).items():
+        day = first.date()
+        while day <= end.astimezone(UTC).date():
+            if (endpoint, day) not in archived:
+                expected = {
+                    prefix + hour_keys(provider, endpoint, day, hour)[1]: hour
+                    for hour in range(24)
+                    if first <= datetime.combine(day, time(hour), UTC) <= end.astimezone(UTC)
+                }
+                listing = f"{prefix}packs/v2/{provider}/{endpoint}/utc_date={day}/"
+                for key in storage.list_keys(listing):
+                    if (hour := expected.get(key)) is None:
+                        continue
+                    hm = decode_hour_manifest(storage.read_bytes(key))
+                    if (hm.provider_id, hm.endpoint_key, hm.utc_date, hm.utc_hour) != (
+                        provider,
+                        endpoint,
+                        day,
+                        hour,
+                    ) or hm.feed_kind != family:
+                        raise ManifestInvalid(f"Hour manifest disagrees with its key: {key}")
+                    found.append((hm, family))
+            day += timedelta(days=1)
+    return sorted(
+        found, key=lambda item: (item[0].endpoint_key, item[0].utc_date, item[0].utc_hour)
+    )
+
+
+def without_packed(
+    files: Iterable[LooseCapture], hours: Iterable[tuple[HourManifest, str]]
+) -> list[LooseCapture]:
+    """Drop per-poll objects an hour pack already holds, by capture time and checksum.
+
+    During dual writes and on a cutover day the same capture exists in both
+    layouts; the pack copy carries the full checksum and is kept.
+    """
+    packed = {
+        (hm.endpoint_key, capture.captured_at_utc, capture.sha256[:12])
+        for hm, _ in hours
+        for capture in hm.captures
+    }
+    return [f for f in files if (f.endpoint, f.captured, f.checksum) not in packed]
+
+
+def hour_packs_present(
+    hours: Iterable[tuple[HourManifest, str]], start: datetime, end: datetime
+) -> bool:
+    """Whether a declared realtime feed has an hour-packed capture inside the window."""
+    return any(
+        family in REALTIME_FEEDS
+        and any(start <= capture.captured_at_utc <= end for capture in hm.captures)
+        for hm, family in hours
+    )
+
+
 def merged_captures(
     storage: BronzeStorage,
     prefix: str,
@@ -361,12 +442,24 @@ def merged_captures(
     start: datetime,
     end: datetime,
     loose: Iterable[DayCapture] = (),
+    hours: Iterable[tuple[HourManifest, str]] = (),
 ) -> Iterator[DayCapture | FeedPoll]:
     streams: list[Iterator[DayCapture | FeedPoll]] = [iter(loose)]
     for manifest, family in selections:
         if start.date() <= manifest.utc_date <= end.date():
             streams.append(_packed_day(storage, prefix, manifest, family, start, end))
             streams.append(_manifest_only_polls(manifest, start, end))
+    by_feed: dict[str, list[tuple[HourManifest, str]]] = {}
+    for hm, family in hours:
+        by_feed.setdefault(hm.endpoint_key, []).append((hm, family))
+    for feed_hours in by_feed.values():
+        # Hours of one feed are disjoint, so one pack stream is open per feed at a time.
+        ordered = sorted(feed_hours, key=lambda item: (item[0].utc_date, item[0].utc_hour))
+        streams.append(
+            chain.from_iterable(
+                _hour_inputs(storage, prefix, hm, family, start, end) for hm, family in ordered
+            )
+        )
     captures = merge(*streams, key=lambda capture: capture.captured_at_utc)
     first = next(captures, None)
     if first is None:
@@ -420,10 +513,70 @@ class _PackReader:
         return data
 
 
+def _hour_inputs(
+    storage: BronzeStorage,
+    prefix: str,
+    manifest: HourManifest,
+    family: str,
+    start: datetime,
+    end: datetime,
+) -> Iterator[DayCapture | FeedPoll]:
+    """One hour's payloads and failed polls in time order; quiet-hour skips are not polls."""
+    failures: list[DayCapture | FeedPoll] = [
+        FeedPoll(
+            manifest.endpoint_key,
+            poll.time_utc,
+            f"{manifest.utc_date}T{manifest.utc_hour:02d}#{poll.ordinal}",
+            "error",
+            None,
+            None,
+            None,
+        )
+        for poll in manifest.polls
+        if poll.status == "failed" and start <= poll.time_utc <= end
+    ]
+    yield from merge(
+        failures,
+        _hour_payloads(storage, prefix, manifest, family, start, end),
+        key=lambda item: item.captured_at_utc,
+    )
+
+
+def _hour_payloads(
+    storage: BronzeStorage,
+    prefix: str,
+    manifest: HourManifest,
+    family: str,
+    start: datetime,
+    end: datetime,
+) -> Iterator[DayCapture]:
+    if manifest.pack is None or not any(
+        start <= c.captured_at_utc <= end for c in manifest.captures
+    ):
+        return
+    streams, packed = hour_layout(manifest)
+    key = prefix + manifest.pack.path
+    with storage.open_stream(key) as source:
+        stream = _PackReader(source)
+        for entry, payload in zip(
+            manifest.captures, read_pack(stream, streams, packed, codec="zstd"), strict=True
+        ):
+            if start <= entry.captured_at_utc <= end:
+                yield DayCapture(
+                    family, manifest.endpoint_key, entry.captured_at_utc, entry.name, payload
+                )
+        if (
+            stream.read(1)
+            or stream.size != manifest.pack.byte_size
+            or stream.digest.hexdigest() != manifest.pack.sha256
+        ):
+            raise ValueError(f"Capture pack checksum or size differs from manifest: {key}")
+
+
 def _manifest_only_polls(manifest: Manifest, start: datetime, end: datetime) -> Iterator[FeedPoll]:
     entries = {entry.capture_row_id: entry for entry in manifest.captures}
     for poll in manifest.polls:
-        if not start <= poll.time_utc <= end:
+        if not start <= poll.time_utc <= end or poll.status == "not_scheduled":
             continue
         capture = entries.get(poll.capture_row_id) if poll.capture_row_id is not None else None
         if (

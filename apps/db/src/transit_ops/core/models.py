@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, time
 from enum import StrEnum
 from typing import Annotated, Literal
 
@@ -205,6 +205,9 @@ class FeedConfigBase(BaseModel):
     refresh_phase_seconds: int | None = Field(default=None, ge=0)
     refresh_interval_seconds: PositiveInt
     is_enabled: bool = True
+    # Feeds naming one group share its download budget and 429 pause; others use
+    # the provider-wide capture_download_limit.
+    rate_limit_group: str | None = Field(default=None, exclude=True)
 
     @model_validator(mode="after")
     def validate_source_location(self) -> FeedConfigBase:
@@ -287,6 +290,9 @@ class ProviderRealtimeConfig(BaseModel):
     unpublished_vehicle_fields: list[VehicleField] = Field(default_factory=list)
     model_config = {"extra": "forbid"}
     lines_without_live_data: list[LinesWithoutLiveData] = Field(default_factory=list)
+    # Widest spacing between usable polls that still counts as continuous coverage;
+    # None keeps the shared 120-second rule.
+    max_gap_seconds: PositiveInt | None = Field(default=None, exclude=True)
 
     def excluded_route_ids(self, route_types: Mapping[str, int] = ()) -> set[str]:
         """Route IDs excluded from live tracking by declared route_ids or route_types."""
@@ -306,6 +312,23 @@ class CaptureDownloadLimit(BaseModel):
     window_seconds: PositiveInt
 
 
+class CaptureQuietHours(BaseModel):
+    """A daily local-time window in which realtime feeds slow down or pause."""
+
+    model_config = {"extra": "forbid", "frozen": True}
+
+    start_local: time
+    end_local: time
+    # None pauses realtime polling in the window; a value polls at that slower cadence.
+    interval_seconds: PositiveInt | None = None
+
+    @model_validator(mode="after")
+    def validate_window(self) -> CaptureQuietHours:
+        if self.start_local == self.end_local:
+            raise ValueError("Quiet hours must start and end at different times")
+        return self
+
+
 class ProviderManifest(BaseModel):
     provider: ProviderConfig
     feeds: dict[str, FeedConfig]
@@ -313,6 +336,10 @@ class ProviderManifest(BaseModel):
     public: ProviderPublicConfig = Field(default_factory=ProviderPublicConfig)
     capture_enabled: bool = Field(default=False, exclude=True)
     capture_download_limit: CaptureDownloadLimit | None = Field(default=None, exclude=True)
+    capture_rate_limit_groups: dict[str, CaptureDownloadLimit] = Field(
+        default_factory=dict, exclude=True
+    )
+    capture_quiet_hours: CaptureQuietHours | None = Field(default=None, exclude=True)
     # First complete captured service day; clean days never cover earlier dates.
     clean_days_from: date | None = Field(default=None, exclude=True)
 
@@ -330,6 +357,9 @@ class ProviderManifest(BaseModel):
                 raise ValueError(
                     f"Feed manifest key '{feed_key}' must match endpoint_key '{feed.endpoint_key}'."
                 )
+            group = feed.rate_limit_group
+            if group is not None and group not in self.capture_rate_limit_groups:
+                raise ValueError(f"Feed '{feed_key}' names an undeclared rate limit group.")
         return self
 
     def to_display_dict(self, settings: Settings) -> dict[str, object]:

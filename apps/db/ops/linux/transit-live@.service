@@ -22,6 +22,9 @@ RestartSec=10s
 MemoryMax=512M
 CPUWeight=25
 ReadWritePaths=/var/lib/transit-live/public
+# With TRANSIT_LIVE_RAW_SPOOL=/var/lib/transit-capture/spool in live-publisher.env,
+# fresh captures are read from the capture spool instead of raw storage.
+ReadOnlyPaths=-/var/lib/transit-capture/spool
 PrivateTmp=yes
 NoNewPrivileges=yes
 ProtectSystem=strict

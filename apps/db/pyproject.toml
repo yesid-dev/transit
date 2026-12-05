@@ -18,6 +18,7 @@ dependencies = [
   "python-dotenv>=1.0,<2.0",
   "typer>=0.27.0,<1.0",
   "tzdata",
+  "zstandard>=0.25.0,<1.0",
 ]
 
 [project.scripts]
@@ -72,6 +73,7 @@ files = [
     "src/transit_ops/open_data_catalog.py",
     "src/transit_ops/providers/declaration.py",
     "src/transit_ops/raw_capture.py",
+    "src/transit_ops/raw_spool.py",
     "src/transit_ops/s3.py",
     "src/transit_ops/stretch_day.py",
     "src/transit_ops/stretch_month.py",

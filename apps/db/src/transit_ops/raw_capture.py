@@ -14,15 +14,18 @@ from collections import deque
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from threading import Event
+from typing import Any
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import ZipFile
+from zoneinfo import ZoneInfo
 
 from google.transit.gtfs_realtime_pb2 import FeedMessage
 
@@ -30,6 +33,7 @@ from transit_ops.clean_day_inputs import declaration_for
 from transit_ops.core.models import (
     AuthType,
     CaptureDownloadLimit,
+    CaptureQuietHours,
     FeedConfig,
     FeedKind,
     ProviderManifest,
@@ -44,6 +48,7 @@ from transit_ops.ingestion.common import (
     project_root,
 )
 from transit_ops.ingestion.storage import BronzeStorage, BronzeStorageScope, ObjectAlreadyExists
+from transit_ops.raw_spool import DEFAULT_SPOOL_MAX_MIB, RawSpool, hour_of
 from transit_ops.settings import Settings
 
 LOGGER = logging.getLogger(__name__)
@@ -56,6 +61,14 @@ MAX_REALTIME_BYTES = 8 * 1024 * 1024
 DOWNLOAD_SECONDS = 20
 PATIENT_DOWNLOAD_SECONDS = 180
 _DAY_PARTITION = re.compile(r"\d{4}-\d{2}-\d{2}/")
+# One 429 never pauses a feed group for a provider's whole quota window: a daily
+# budget would otherwise black out capture for a day. Retry-After is honoured
+# inside [DEFAULT_429_BACKOFF_SECONDS, max_429_backoff_seconds].
+DEFAULT_429_BACKOFF_SECONDS = 60
+MAX_429_BACKOFF_SECONDS = 300
+REMOTE_HEARTBEAT_SECONDS = 900
+FLUSH_RETRY_SECONDS = 60
+HEARTBEAT_ROOT = "heartbeats/v1"
 
 
 class Environment:
@@ -69,10 +82,70 @@ class CaptureError(Exception):
 
 
 class CaptureHTTPError(CaptureError):
-    def __init__(self, status: int, retry_after: int) -> None:
+    def __init__(self, status: int, retry_after: float | None = None) -> None:
         super().__init__(f"HTTP {status}")
         self.status = status
         self.retry_after = retry_after
+
+
+def parse_retry_after(value: str | None, now: datetime) -> float | None:
+    """Seconds named by a Retry-After header: delta-seconds or an HTTP-date."""
+    if value is None:
+        return None
+    value = value.strip()
+    if not value or len(value) > 64 or not value.isascii():
+        return None
+    if value.isdecimal():
+        return float(int(value)) if len(value) <= 10 else None
+    try:
+        moment = parsedate_to_datetime(value)
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return None
+    if moment.utcoffset() is None:
+        moment = moment.replace(tzinfo=UTC)
+    return max(0.0, float((moment - now).total_seconds()))
+
+
+def backoff_after_429(
+    retry_after: float | None,
+    consecutive: int,
+    *,
+    default: float = DEFAULT_429_BACKOFF_SECONDS,
+    cap: float = MAX_429_BACKOFF_SECONDS,
+) -> float:
+    """Clamp a server's Retry-After, or back off exponentially without one."""
+    cap = max(default, cap)
+    if retry_after is not None:
+        return min(cap, max(default, retry_after))
+    return min(cap, default * 2.0 ** max(0, consecutive - 1))
+
+
+def archive_feed(feed: FeedConfig) -> str:
+    """The raw storage folder a feed's captures are written under."""
+    if feed.feed_kind in (FeedKind.I3_ALERTS, FeedKind.SERVICE_ALERTS):
+        return feed.feed_kind.value
+    return feed.endpoint_key
+
+
+def in_quiet_hours(quiet: CaptureQuietHours, zone: ZoneInfo, at: datetime) -> bool:
+    """Whether ``at`` falls in the daily local window, which may wrap past midnight."""
+    local = at.astimezone(zone).time().replace(tzinfo=None)
+    start, end = quiet.start_local, quiet.end_local
+    if start < end:
+        return start <= local < end
+    return local >= start or local < end
+
+
+def quiet_hours_end(quiet: CaptureQuietHours, zone: ZoneInfo, at: datetime) -> datetime:
+    """The next UTC instant after ``at`` at which local time reaches the window end."""
+    local = at.astimezone(zone)
+    for offset in range(3):
+        candidate = datetime.combine(
+            local.date() + timedelta(days=offset), quiet.end_local, tzinfo=zone
+        )
+        if candidate.astimezone(UTC) > at.astimezone(UTC):
+            return candidate.astimezone(UTC)
+    raise AssertionError("A daily window always ends within two days")
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -152,6 +225,8 @@ class FeedPoll:
     feed: FeedConfig
     due: float
     failures: int = 0
+    rate_limited: int = 0
+    status: str = "active"
     attempted_at: str | None = None
     captured_at: str | None = None
     key: str | None = None
@@ -218,13 +293,9 @@ def _request(
                     error.headers.get("ETag") or etag,
                     error.headers.get("Last-Modified") or last_modified,
                 )
-            retry_after = error.headers.get("Retry-After", "")
-            delay = (
-                int(retry_after)
-                if len(retry_after) <= 10 and retry_after.isascii() and retry_after.isdecimal()
-                else 0
-            )
-            raise CaptureHTTPError(error.code, delay) from None
+            raise CaptureHTTPError(
+                error.code, parse_retry_after(error.headers.get("Retry-After"), now)
+            ) from None
     if not data.tell():
         raise CaptureError("Empty download")
     return _FetchResult(data.getvalue(), response_etag, response_modified)
@@ -246,17 +317,30 @@ def selected_feeds(
     ]
 
 
+def rate_limit_for(manifest: ProviderManifest, feed: FeedConfig) -> CaptureDownloadLimit | None:
+    """A feed's named group budget, or else the provider-wide budget."""
+    if feed.rate_limit_group is not None:
+        return manifest.capture_rate_limit_groups[feed.rate_limit_group]
+    return manifest.capture_download_limit
+
+
+def rate_state_path(path: Path | None, group: str) -> Path | None:
+    """The provider-wide budget keeps ``path``; a named group gets a sibling file."""
+    if path is None or not group:
+        return path
+    return path.with_name(f"{path.stem}.{group}{path.suffix}")
+
+
 def uses_download_budget(manifest: ProviderManifest, feeds: list[FeedConfig]) -> bool:
-    """Whether these feeds draw on the provider's authenticated download budget.
+    """Whether these feeds draw on an authenticated download budget.
 
     A public static archive needs no key, so a schedule-only check neither requires
     a rate-state file nor reserves an API download slot that the capture daemon
     owns. Any authenticated feed, or a live feed, keeps the strict budget.
     """
-    if manifest.capture_download_limit is None:
-        return False
     return any(
-        feed.auth.auth_type is not AuthType.NONE or feed.feed_kind not in STATIC
+        rate_limit_for(manifest, feed) is not None
+        and (feed.auth.auth_type is not AuthType.NONE or feed.feed_kind not in STATIC)
         for feed in feeds
     )
 
@@ -374,6 +458,10 @@ class CaptureRunner:
         endpoints: frozenset[str] | None = None,
         once: bool = False,
         metered: bool = True,
+        spool: RawSpool | None = None,
+        dual_write: bool = False,
+        remote_heartbeat_seconds: int = REMOTE_HEARTBEAT_SECONDS,
+        max_429_backoff_seconds: float = MAX_429_BACKOFF_SECONDS,
     ) -> None:
         """Poll the enabled feeds, or only ``endpoints``.
 
@@ -383,6 +471,10 @@ class CaptureRunner:
 
         ``metered`` reserves provider download slots. Keyless static checks turn
         it off so a timer does not need the daemon's rate-state file.
+
+        ``spool`` keeps realtime captures on local disk and ships each completed
+        UTC hour as one pack; ``dual_write`` also keeps the per-poll objects while
+        the two layouts are compared. Static files are always stored directly.
         """
         self.city = manifest.provider.provider_id
         self.storage = storage
@@ -392,7 +484,16 @@ class CaptureRunner:
         self.heartbeat = heartbeat
         self.static_state = static_state
         self.stop = Event()
-        self.paused_until = 0.0
+        self.paused_until: dict[str, float] = {}
+        self.spool = spool if storage is not None and not once else None
+        self.dual_write = dual_write
+        self.remote_heartbeat_seconds = remote_heartbeat_seconds
+        self.max_429_backoff_seconds = max_429_backoff_seconds
+        self.quiet = manifest.capture_quiet_hours
+        self.zone = ZoneInfo(manifest.provider.timezone)
+        self._flushed_hour: datetime | None = None
+        self._next_flush = -math.inf
+        self._next_remote_heartbeat = -math.inf
         now = clock()
         wall_seconds = wall().timestamp()
         enabled = {key for key, feed in manifest.feeds.items() if feed.is_enabled}
@@ -423,9 +524,31 @@ class CaptureRunner:
             )
         if not self.polls:
             raise CaptureError("No enabled capture feeds")
-        self.budget = DownloadBudget(
-            manifest.capture_download_limit if metered else None, rate_state, now
-        )
+        self.feed_kinds = {
+            archive_feed(poll.feed): poll.feed.feed_kind.value
+            for poll in self.polls
+            if poll.feed.feed_kind not in STATIC
+        }
+        groups = {poll.feed.rate_limit_group or "" for poll in self.polls}
+        self.budgets = {
+            group: DownloadBudget(
+                (
+                    manifest.capture_rate_limit_groups[group]
+                    if group
+                    else manifest.capture_download_limit
+                )
+                if metered
+                else None,
+                rate_state_path(rate_state, group),
+                now,
+            )
+            for group in sorted(groups)
+        }
+
+    @property
+    def budget(self) -> DownloadBudget:
+        """The provider-wide budget (feeds without a named group)."""
+        return self.budgets.get("") or DownloadBudget(None, None, self.clock())
 
     def _save_static_state(self) -> None:
         if self.static_state is None:
@@ -447,8 +570,137 @@ class CaptureRunner:
                 feeds[item.feed.endpoint_key] = entry
         _write_json(self.static_state, {"provider": self.city, "feeds": feeds}, durable=True)
 
+    def _ready_at(self, poll: FeedPoll, current: float) -> float:
+        group = poll.feed.rate_limit_group or ""
+        return max(
+            poll.due,
+            self.paused_until.get(group, 0.0),
+            current + self.budgets[group].wait(current),
+        )
+
+    def _spooled(self, feed: FeedConfig) -> RawSpool | None:
+        return self.spool if feed.feed_kind not in STATIC else None
+
+    def _record(self, feed: FeedConfig, at: datetime, status: str, **details: Any) -> None:
+        spool = self._spooled(feed)
+        if spool is None:
+            return
+        try:
+            spool.record_poll(archive_feed(feed), at, status, **details)
+        except OSError as error:
+            LOGGER.warning(
+                "Could not record %s/%s poll (%s)",
+                self.city,
+                feed.endpoint_key,
+                type(error).__name__,
+            )
+
+    def maintain(self, *, final: bool = False) -> None:
+        """Ship completed spool hours, prune the spool, and refresh the remote heartbeat."""
+        if self.spool is None or self.storage is None:
+            return
+        current = self.clock()
+        now = self.wall()
+        hour = hour_of(now)
+        if final or (
+            current >= self._next_flush
+            and (self._flushed_hour is None or hour > self._flushed_hour)
+        ):
+            _, failed = self.spool.flush(self.storage, self.feed_kinds, before=now)
+            if failed:
+                self._next_flush = current + FLUSH_RETRY_SECONDS
+            else:
+                self._flushed_hour = hour
+            try:
+                self.spool.prune(self.storage, now=now)
+            except OSError as error:
+                LOGGER.warning("Could not prune the raw spool (%s)", type(error).__name__)
+        if final or current >= self._next_remote_heartbeat:
+            self._next_remote_heartbeat = current + self.remote_heartbeat_seconds
+            try:
+                self.storage.put_overwrite(
+                    f"{HEARTBEAT_ROOT}/{self.city}.json",
+                    json.dumps(self.remote_heartbeat(now), sort_keys=True).encode(),
+                )
+            except Exception as error:
+                LOGGER.warning("Could not store the capture heartbeat (%s)", type(error).__name__)
+
+    def remote_heartbeat(self, now: datetime) -> dict[str, object]:
+        def utc(value: str | None) -> str | None:
+            if value is None:
+                return None
+            return datetime.fromisoformat(value).astimezone(UTC).isoformat()
+
+        def spool_hour(value: str | None) -> str | None:
+            if value is None:
+                return None
+            return hour_of(datetime.fromisoformat(value)).isoformat()
+
+        return {
+            "provider": self.city,
+            "updated_at_utc": now.astimezone(UTC).isoformat(),
+            "heartbeat_seconds": self.remote_heartbeat_seconds,
+            "spool_hour_utc": hour_of(now).isoformat(),
+            "feeds": {
+                item.feed.endpoint_key: {
+                    "archive_feed": archive_feed(item.feed),
+                    "last_poll_at_utc": utc(item.attempted_at),
+                    "last_capture_at_utc": utc(item.captured_at),
+                    "status": item.status,
+                    "spool_hour_utc": spool_hour(item.captured_at)
+                    if self._spooled(item.feed) is not None
+                    else None,
+                    "fresh_for_seconds": capture_fresh_for_seconds(item.feed),
+                }
+                for item in self.polls
+            },
+        }
+
+    def _write_heartbeat(self) -> None:
+        if self.heartbeat is None:
+            return
+        _write_json(
+            self.heartbeat,
+            {
+                "provider": self.city,
+                "updated_at": self.wall().isoformat(),
+                "feeds": {
+                    item.feed.endpoint_key: {
+                        "attempted_at": item.attempted_at,
+                        "captured_at": item.captured_at,
+                        "key": item.key,
+                        "sha256": item.sha256,
+                        "error": item.error,
+                        "status": item.status,
+                        "fresh_for_seconds": capture_fresh_for_seconds(item.feed),
+                    }
+                    for item in self.polls
+                },
+            },
+            mode=0o644,
+        )
+
+    def _skip_quiet(self, poll: FeedPoll, current: float, now: datetime) -> None:
+        """Record a deliberate pause and wake at the window end or the next UTC hour."""
+        assert self.quiet is not None
+        feed = poll.feed
+        poll.attempted_at = now.isoformat()
+        poll.status = "not_scheduled"
+        poll.error = None
+        poll.failures = poll.rate_limited = 0
+        self._record(feed, now, "not_scheduled")
+        end = quiet_hours_end(self.quiet, self.zone, now)
+        wake = min(end, hour_of(now) + timedelta(hours=1))
+        if wake == end and feed.refresh_phase_seconds is not None:
+            # Resume on the declared phase once the window is over.
+            interval = feed.refresh_interval_seconds
+            wake += timedelta(seconds=(feed.refresh_phase_seconds - wake.timestamp()) % interval)
+        poll.due = current + max(1.0, (wake - now).total_seconds())
+        self._write_heartbeat()
+
     def step(self) -> float:
         """Process the next due feed, or return the time until it may be fetched."""
+        self.maintain()
         pending = [
             poll
             for poll in self.polls
@@ -456,17 +708,29 @@ class CaptureRunner:
         ]
         if not pending:
             return math.inf
-        poll = min(pending, key=lambda item: item.due)
         current = self.clock()
-        wait = max(poll.due - current, self.paused_until - current, self.budget.wait(current))
+        poll = min(pending, key=lambda item: self._ready_at(item, current))
+        wait = self._ready_at(poll, current) - current
         if wait > 0 or self.stop.is_set():
+            if self.spool is not None and self._next_remote_heartbeat > current:
+                # A long quiet-hour pause still refreshes the remote heartbeat.
+                wait = min(wait, self._next_remote_heartbeat - current)
             return wait
         feed = poll.feed
+        group = feed.rate_limit_group or ""
+        budget = self.budgets[group]
         now = self.wall()
+        quiet = self.quiet is not None and feed.feed_kind not in STATIC and (
+            in_quiet_hours(self.quiet, self.zone, now)
+        )
+        if quiet and self.quiet is not None and self.quiet.interval_seconds is None:
+            self._skip_quiet(poll, current, now)
+            return 0
         poll.attempted_at = now.isoformat()
+        pause = None
         try:
             source = _source(feed)
-            self.budget.reserve(current)
+            budget.reserve(current)
             use_conditional = self.storage is not None and feed.feed_kind in STATIC
             fetched = _request(
                 feed,
@@ -474,7 +738,7 @@ class CaptureRunner:
                 now,
                 self.stop,
                 self.clock,
-                limited=self.budget.limit is not None,
+                limited=budget.limit is not None,
                 patient=self.once,
                 etag=poll.etag if use_conditional else None,
                 last_modified=poll.last_modified if use_conditional else None,
@@ -488,12 +752,14 @@ class CaptureRunner:
                 if not self.stop.is_set():
                     poll.captured_at = poll.attempted_at
                     poll.error = None
-                    poll.failures = 0
+                    poll.failures = poll.rate_limited = 0
+                    poll.status = "active"
                     self._save_static_state()
             else:
                 data = fetched.data
                 key, digest, count = _artifact(self.city, feed, source, now, data)
                 stored_key: str | None = None
+                spool = self._spooled(feed)
                 if self.storage is None:
                     print(
                         json.dumps(
@@ -511,11 +777,35 @@ class CaptureRunner:
                     LOGGER.info("Unchanged %s/%s; nothing stored", self.city, feed.endpoint_key)
                     poll.sha256 = digest
                 elif not self.stop.is_set():
-                    try:
-                        self.storage.put_bytes_if_absent(data, key, sha256_hex=digest)
-                    except ObjectAlreadyExists as error:
-                        if error.http_status == 409:
-                            raise CaptureError("Concurrent object write") from None
+                    if spool is not None:
+                        spool.write_capture(key, data)
+                        self._record(
+                            feed,
+                            now,
+                            "stored",
+                            http_status_code=200,
+                            name=key.rsplit("/", 1)[-1],
+                            entity_count=count,
+                        )
+                    if spool is None:
+                        try:
+                            self.storage.put_bytes_if_absent(data, key, sha256_hex=digest)
+                        except ObjectAlreadyExists as error:
+                            if error.http_status == 409:
+                                raise CaptureError("Concurrent object write") from None
+                    elif self.dual_write:
+                        # The spool copy is the record; a missed parity copy is only logged.
+                        try:
+                            self.storage.put_bytes_if_absent(data, key, sha256_hex=digest)
+                        except ObjectAlreadyExists:
+                            pass
+                        except Exception as error:
+                            LOGGER.warning(
+                                "Dual-write copy failed for %s/%s (%s)",
+                                self.city,
+                                feed.endpoint_key,
+                                type(error).__name__,
+                            )
                     stored_key = key
                 if not self.stop.is_set():
                     poll.captured_at = poll.attempted_at
@@ -527,56 +817,57 @@ class CaptureRunner:
                         poll.last_modified = fetched.last_modified
                         self._save_static_state()
                     poll.error = None
-                    poll.failures = 0
+                    poll.failures = poll.rate_limited = 0
+                    poll.status = "active"
         except Exception as error:
             poll.failures = min(poll.failures + 1, 8)
+            poll.status = "error"
             # Third-party exceptions can embed a signed URL or credentials.
             poll.error = str(error) if isinstance(error, CaptureError) else type(error).__name__
             LOGGER.warning(
                 "Capture failed for %s/%s (%s)", self.city, feed.endpoint_key, poll.error
             )
+            http = error.status if isinstance(error, CaptureHTTPError) else None
+            self._record(feed, now, "failed", http_status_code=http, error=poll.error)
             if isinstance(error, CaptureHTTPError) and error.status == 429:
-                limit = self.budget.limit
-                fallback = limit.window_seconds if limit else 60
-                self.paused_until = self.clock() + max(fallback, error.retry_after)
+                poll.rate_limited = min(poll.rate_limited + 1, 8)
+                pause = backoff_after_429(
+                    error.retry_after, poll.rate_limited, cap=self.max_429_backoff_seconds
+                )
+                self.paused_until[group] = self.clock() + pause
         finished = self.clock()
-        interval = feed.refresh_interval_seconds
+        interval = (
+            self.quiet.interval_seconds
+            if quiet and self.quiet is not None and self.quiet.interval_seconds
+            else feed.refresh_interval_seconds
+        )
         # Never replay missed polls in a burst.
         poll.due += (1 + max(0, int((finished - poll.due) // interval))) * interval
-        if feed.refresh_phase_seconds is None:
+        if feed.refresh_phase_seconds is None or quiet:
             poll.due = max(poll.due, current + interval)
-        if poll.failures:
+        if pause is not None:
+            poll.due = max(finished + pause, current + interval)
+        elif poll.failures:
             base = 300 if feed.feed_kind in STATIC else interval
             poll.due = finished + min(3600, base * 2 ** (poll.failures - 1))
-        if self.heartbeat is not None:
-            _write_json(
-                self.heartbeat,
-                {
-                    "provider": self.city,
-                    "updated_at": self.wall().isoformat(),
-                    "feeds": {
-                        item.feed.endpoint_key: {
-                            "attempted_at": item.attempted_at,
-                            "captured_at": item.captured_at,
-                            "key": item.key,
-                            "sha256": item.sha256,
-                            "error": item.error,
-                            "fresh_for_seconds": capture_fresh_for_seconds(item.feed),
-                        }
-                        for item in self.polls
-                    },
-                },
-                mode=0o644,
-            )
+        self._write_heartbeat()
         return 0
 
     def run(self) -> int:
-        while not self.stop.is_set():
-            wait = self.step()
-            if math.isinf(wait):
-                return int(any(poll.failures for poll in self.polls))
-            self.stop.wait(wait)
-        return 0
+        try:
+            while not self.stop.is_set():
+                wait = self.step()
+                if math.isinf(wait):
+                    return int(any(poll.failures for poll in self.polls))
+                self.stop.wait(wait)
+            return 0
+        finally:
+            # Completed hours are shipped on a clean stop; the hour in progress
+            # stays in the spool and is packed by the next worker after it ends.
+            try:
+                self.maintain(final=True)
+            except Exception as error:
+                LOGGER.warning("Final spool flush failed (%s)", type(error).__name__)
 
 
 def main() -> int:
@@ -597,10 +888,41 @@ def main() -> int:
         action="store_true",
         help="Check each feed one time and exit; unchanged static files are not stored again",
     )
+    parser.add_argument(
+        "--spool-dir",
+        type=Path,
+        default=os.environ.get("TRANSIT_CAPTURE_SPOOL_DIR") or None,
+        help="Keep realtime captures on local disk and ship one pack per UTC hour",
+    )
+    parser.add_argument("--spool-max-mib", type=int, default=DEFAULT_SPOOL_MAX_MIB)
+    parser.add_argument(
+        "--dual-write-r2",
+        action="store_true",
+        default=os.environ.get("TRANSIT_CAPTURE_DUAL_WRITE", "").lower() in ("1", "true", "yes"),
+        help="With --spool-dir, also store the per-poll objects while proving parity",
+    )
+    parser.add_argument(
+        "--heartbeat-seconds",
+        type=int,
+        default=REMOTE_HEARTBEAT_SECONDS,
+        help="With --spool-dir, seconds between remote capture heartbeats",
+    )
+    parser.add_argument(
+        "--max-429-backoff-seconds",
+        type=int,
+        default=MAX_429_BACKOFF_SECONDS,
+        help="Longest pause after HTTP 429, whatever Retry-After asks",
+    )
     args = parser.parse_args()
     endpoints = frozenset(args.feed) if args.feed else None
     if args.dry_run and (args.rate_state or args.heartbeat or args.static_state):
         parser.error("--dry-run does not write rate state, static state, or a heartbeat")
+    if args.spool_max_mib <= 0 or args.heartbeat_seconds <= 0:
+        parser.error("--spool-max-mib and --heartbeat-seconds must be positive")
+    if args.max_429_backoff_seconds < DEFAULT_429_BACKOFF_SECONDS:
+        parser.error(f"--max-429-backoff-seconds must be at least {DEFAULT_429_BACKOFF_SECONDS}")
+    if args.dual_write_r2 and args.spool_dir is None:
+        parser.error("--dual-write-r2 requires --spool-dir")
     logging.basicConfig(level=logging.INFO)
     try:
         manifest = declaration_for(args.city, directory=args.provider_dir)
@@ -630,6 +952,16 @@ def main() -> int:
                     endpoints=endpoints,
                     once=args.once,
                     metered=metered,
+                    spool=RawSpool(
+                        args.spool_dir,
+                        args.city,
+                        max_bytes=args.spool_max_mib * 1024 * 1024,
+                    )
+                    if args.spool_dir is not None and not args.once
+                    else None,
+                    dual_write=args.dual_write_r2,
+                    remote_heartbeat_seconds=args.heartbeat_seconds,
+                    max_429_backoff_seconds=args.max_429_backoff_seconds,
                 )
             )
     except Exception as error:

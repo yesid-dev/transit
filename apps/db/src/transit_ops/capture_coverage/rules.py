@@ -165,18 +165,23 @@ def usable_polls(
     ]
 
 
-def covered_intervals(usable: Sequence[PollFacts]) -> list[CoveredInterval]:
-    """Join usable polls of one feed at spacings up to and including the limit."""
+def covered_intervals(
+    usable: Sequence[PollFacts], *, max_gap_seconds: int = USABLE_SPACING_MAX_SECONDS
+) -> list[CoveredInterval]:
+    """Join usable polls of one feed at spacings up to and including ``max_gap_seconds``.
+
+    A provider that polls more slowly declares a wider gap so its ordinary
+    spacing is not read as the feed being down.
+    """
+    if max_gap_seconds <= 0:
+        raise ValueError("max_gap_seconds must be positive")
     _validate_times(usable, ())
     if len({poll.feed for poll in usable}) > 1:
         raise ValueError("covered_intervals requires a single feed")
     intervals: list[CoveredInterval] = []
     for poll in sorted(usable, key=lambda p: _utc(p.time_utc)):
         time = _utc(poll.time_utc)
-        if (
-            intervals
-            and (time - intervals[-1].end_utc).total_seconds() <= USABLE_SPACING_MAX_SECONDS
-        ):
+        if intervals and (time - intervals[-1].end_utc).total_seconds() <= max_gap_seconds:
             last = intervals[-1]
             intervals[-1] = CoveredInterval(last.start_utc, time, last.usable_poll_count + 1)
         else:

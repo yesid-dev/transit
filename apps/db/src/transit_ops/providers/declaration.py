@@ -50,6 +50,9 @@ _Env = Annotated[str, Field(pattern=r"^[A-Z_][A-Z0-9_]*$")]
 _Locale = Literal["en", "fr"]
 _Https = Annotated[HttpUrl, UrlConstraints(allowed_schemes=["https"])]
 _Nonnegative = Annotated[int, Field(strict=True, ge=0)]
+_Positive = Annotated[int, Field(strict=True, gt=0)]
+_GroupName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")]
+_LocalTime = Annotated[str, Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
 
 
 def _bounds(value: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
@@ -67,7 +70,7 @@ def _require(problems: list[tuple[str, str]]) -> None:
         errors: list[InitErrorDetails] = [
             {
                 "type": "value_error",
-                "loc": tuple(key.split(".")),
+                "loc": tuple(int(part) if part.isdigit() else part for part in key.split(".")),
                 "input": None,
                 "ctx": {"error": ValueError(message)},
             }
@@ -125,6 +128,8 @@ class FeedDeclaration(_Block):
     auth: FeedAuth | None = None
     every_seconds: Annotated[int, Field(strict=True, gt=0)] | None = None
     phase_seconds: _Nonnegative | None = None
+    # Feeds sharing one credential or quota name the same group; see rate_limit_groups.
+    rate_limit_group: _GroupName | None = None
 
     @model_validator(mode="after")
     def check_feed(self) -> Self:
@@ -141,6 +146,27 @@ class FeedDeclaration(_Block):
         if self.family == "geometry" and self.format is None:
             problems.append(("format", "geometry format is required. There is no default."))
         _require(problems)
+        return self
+
+
+class QuietHours(_Block):
+    """A daily window, in the provider's timezone, of slower or paused realtime polling.
+
+    The window may wrap past midnight (01:30 to 04:30, or 23:00 to 05:00). Without
+    interval_seconds, realtime feeds pause and record not_scheduled instead.
+    """
+
+    start_local: _LocalTime
+    end_local: _LocalTime
+    interval_seconds: _Positive | None = None
+
+    @model_validator(mode="after")
+    def check_window(self) -> Self:
+        _require(
+            [("end_local", "must differ from start_local")]
+            if self.start_local == self.end_local
+            else []
+        )
         return self
 
 
@@ -209,6 +235,9 @@ class Declaration(_Block):
     capture_enabled: bool = False
     clean_days_from: date | None = None
     capture_download_limit: CaptureDownloadLimit | None = None
+    rate_limit_groups: dict[_GroupName, CaptureDownloadLimit] | None = None
+    quiet_hours: QuietHours | None = None
+    max_gap_seconds: _Positive | None = None
     licence: Licence
     download_licence: DownloadLicence | None = None
     name_separators: NameSeparators | None = None
@@ -262,6 +291,12 @@ class Declaration(_Block):
             for key in ("map", "reading_population"):
                 if getattr(self, key) is None:
                     problems.append((key, "is required for public. There is no default."))
+        groups = self.rate_limit_groups or {}
+        for index, feed in enumerate(self.feeds):
+            if feed.rate_limit_group is not None and feed.rate_limit_group not in groups:
+                problems.append(
+                    (f"feeds.{index}.rate_limit_group", "must name a rate_limit_groups key")
+                )
         if self.download_licence is not None and self.licence.review != "accepted":
             problems.append(("licence.review", "must be accepted to publish a download licence"))
         _require(problems)

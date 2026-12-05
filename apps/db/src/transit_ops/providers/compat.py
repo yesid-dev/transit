@@ -90,6 +90,7 @@ def _feeds(declaration: Declaration) -> dict[str, object]:
             if feed.every_seconds is not None
             else cadence,
             "refresh_phase_seconds": feed.phase_seconds,
+            "rate_limit_group": feed.rate_limit_group,
             "auth": _auth(feed.auth, declaration.id, index),
         }
     return feeds
@@ -119,12 +120,17 @@ def manifest_from_declaration(declaration: Declaration) -> ProviderManifest:
             "capture_enabled": declaration.capture_enabled,
             "clean_days_from": declaration.clean_days_from,
             "capture_download_limit": declaration.capture_download_limit,
+            "capture_rate_limit_groups": dict(declaration.rate_limit_groups or {}),
+            "capture_quiet_hours": declaration.quiet_hours.model_dump()
+            if declaration.quiet_hours is not None
+            else None,
             "realtime": {
                 "unpublished_vehicle_fields": declaration.unpublished_vehicle_fields,
                 "lines_without_live_data": [
                     g.model_dump(include={"gap_id", "route_ids", "route_types"})
                     for g in declaration.lines_without_live_data or []
-                ]
+                ],
+                "max_gap_seconds": declaration.max_gap_seconds,
             },
             "feeds": _feeds(declaration),
         }

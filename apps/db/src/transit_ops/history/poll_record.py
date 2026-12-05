@@ -7,6 +7,17 @@ from dataclasses import asdict, dataclass, replace
 from datetime import UTC, date, datetime
 from typing import Any, get_args, get_origin, get_type_hints
 
+# ``not_scheduled`` marks a slot the capture worker skipped on purpose inside a
+# declared quiet window: no request was made, so it is neither a failure nor data.
+POLL_STATUSES = (
+    "stored",
+    "failed",
+    "unfinished",
+    "capture_missing",
+    "skipped_identical",
+    "not_scheduled",
+)
+
 
 @dataclass(frozen=True)
 class FeedDayKey:
@@ -177,13 +188,7 @@ def validate_record(record: PollRecord) -> None:
         else:
             valid = entry.feed_timestamp_source in ("header", "capture_time", None)
             if isinstance(entry, PollEntry):
-                valid &= entry.status in (
-                    "stored",
-                    "failed",
-                    "unfinished",
-                    "capture_missing",
-                    "skipped_identical",
-                )
+                valid &= entry.status in POLL_STATUSES
             else:
                 valid &= entry.feed_timestamp_source is not None and bool(
                     re.fullmatch("[0-9a-f]{64}", entry.sha256)

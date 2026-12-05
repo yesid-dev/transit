@@ -5,9 +5,18 @@ Wants=network-online.target time-sync.target
 
 [Service]
 Type=simple
-DynamicUser=yes
+# A fixed account (update-capture.sh creates it) owns the raw spool, which
+# transit-live@ and transit-clean-days read. A DynamicUser's 0700 state is
+# unreadable to them.
+User=transit-capture
+Group=transit-capture
+UMask=0022
 EnvironmentFile=/etc/transit-capture/r2-write.env
 EnvironmentFile=/etc/transit-capture/%i.env
+# Opt-in hourly packs, reversible by removing the file:
+# TRANSIT_CAPTURE_SPOOL_DIR=/var/lib/transit-capture/spool, and while proving
+# parity with per-poll objects, TRANSIT_CAPTURE_DUAL_WRITE=1.
+EnvironmentFile=-/etc/transit-capture/spool.env
 StateDirectory=transit-capture-%i
 StateDirectoryMode=0700
 RuntimeDirectory=transit-capture-%i
@@ -23,6 +32,7 @@ PrivateTmp=yes
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+ReadWritePaths=-/var/lib/transit-capture/spool
 
 [Install]
 WantedBy=multi-user.target

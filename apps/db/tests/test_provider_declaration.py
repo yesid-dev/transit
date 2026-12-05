@@ -406,3 +406,56 @@ def test_validate_provider_id_preserves_valid_identity_and_refuses_invalid_ids()
         with pytest.raises(ValueError) as error:
             validate_provider_id(provider)
         assert str(error.value) == f"Invalid provider_id: {provider}"
+
+
+def test_capture_resilience_settings_are_optional_and_projected(tmp_path, payload):
+    from datetime import time
+
+    manifest = manifest_from_declaration(load(tmp_path, payload))
+    assert manifest.capture_quiet_hours is None
+    assert manifest.capture_rate_limit_groups == {}
+    assert manifest.realtime.max_gap_seconds is None
+    assert "max_gap_seconds" not in manifest.model_dump()["realtime"]
+
+    payload["max_gap_seconds"] = 300
+    payload["quiet_hours"] = {"start_local": "01:30", "end_local": "04:30"}
+    payload["rate_limit_groups"] = {"shared-key": {"requests": 1000, "window_seconds": 86400}}
+    payload["feeds"][1]["rate_limit_group"] = "shared-key"
+    payload["feeds"][2]["rate_limit_group"] = "shared-key"
+    manifest = manifest_from_declaration(load(tmp_path, payload))
+    assert manifest.realtime.max_gap_seconds == 300
+    assert manifest.capture_quiet_hours is not None
+    assert (manifest.capture_quiet_hours.start_local, manifest.capture_quiet_hours.end_local) == (
+        time(1, 30),
+        time(4, 30),
+    )
+    assert manifest.capture_quiet_hours.interval_seconds is None
+    assert manifest.capture_rate_limit_groups["shared-key"].window_seconds == 86400
+    assert {k: f.rate_limit_group for k, f in manifest.feeds.items()} == {
+        "static_schedule": None,
+        "trip_updates": "shared-key",
+        "vehicle_positions": "shared-key",
+        "service_alerts": None,
+    }
+
+
+@pytest.mark.parametrize(
+    ("change", "key"),
+    [
+        ({"max_gap_seconds": 0}, "max_gap_seconds"),
+        ({"quiet_hours": {"start_local": "02:00", "end_local": "02:00"}}, "end_local"),
+        ({"quiet_hours": {"start_local": "25:00", "end_local": "02:00"}}, "start_local"),
+        ({"quiet_hours": {"start_local": "01:00", "end_local": "02:00", "interval_seconds": 0}},
+         "interval_seconds"),
+        ({"rate_limit_groups": {"Bad Name": {"requests": 1, "window_seconds": 1}}},
+         "rate_limit_groups"),
+    ],
+)
+def test_capture_resilience_settings_refuse_invalid_values(tmp_path, payload, change, key):
+    payload.update(change)
+    refuses(tmp_path, payload, key)
+
+
+def test_feed_rate_limit_group_must_be_declared(tmp_path, payload):
+    payload["feeds"][1]["rate_limit_group"] = "missing"
+    refuses(tmp_path, payload, "feeds[1].rate_limit_group")
