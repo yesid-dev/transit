@@ -45,8 +45,8 @@ attribution:
   fr: "Contient des données ouvertes fournies par le Réseau de transport de Longueuil (RTL)."
 reading_population: vehicle_evidence
 live_source_lag_seconds: 60
-# 60 s Chrono SAEIV cadence: allow up to two missed polls before marking a capture gap.
-max_gap_seconds: 180
+# 50 s Chrono SAEIV cadence: allow up to two missed polls before marking a capture gap.
+max_gap_seconds: 150
 
 feeds:
   - family: schedule
@@ -61,22 +61,22 @@ feeds:
     url: https://rtl.chrono-saeiv.com/api/opendata/v1/RTL/vehicleposition
     url_env: RTL_RT_VEHICLE_POSITIONS_URL
     auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
-    every_seconds: 60
-    phase_seconds: 15
+    every_seconds: 50
+    phase_seconds: 17
   - family: trip_updates
     format: gtfs-rt
     url: https://rtl.chrono-saeiv.com/api/opendata/v1/RTL/tripupdate
     url_env: RTL_RT_TRIP_UPDATES_URL
     auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
-    every_seconds: 60
-    phase_seconds: 25
+    every_seconds: 50
+    phase_seconds: 28
   - family: alerts
     format: gtfs-rt
     url: https://rtl.chrono-saeiv.com/api/opendata/v1/RTL/alert
     url_env: RTL_SERVICE_ALERTS_URL
     auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
-    every_seconds: 300
-    phase_seconds: 35
+    every_seconds: 250
+    phase_seconds: 73
 
 unpublished_vehicle_fields: [occupancy]
 lines_without_live_data: []

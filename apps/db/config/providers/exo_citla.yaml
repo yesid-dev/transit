@@ -45,8 +45,8 @@ attribution:
   fr: "Contient des données d’exo (Réseau de transport métropolitain) - Laurentides mises à disposition selon la licence CC BY 4.0."
 reading_population: vehicle_evidence
 live_source_lag_seconds: 120
-# 120 s Chrono SAEIV cadence: allow up to two missed polls before marking a capture gap.
-max_gap_seconds: 360
+# 100 s Chrono SAEIV cadence: allow up to two missed polls before marking a capture gap.
+max_gap_seconds: 300
 
 feeds:
   - family: schedule
@@ -61,22 +61,22 @@ feeds:
     url: https://exo.chrono-saeiv.com/api/opendata/v1/CITLA/vehicleposition
     url_env: EXO_CITLA_RT_VEHICLE_POSITIONS_URL
     auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
-    every_seconds: 120
-    phase_seconds: 13
+    every_seconds: 100
+    phase_seconds: 6
   - family: trip_updates
     format: gtfs-rt
     url: https://exo.chrono-saeiv.com/api/opendata/v1/CITLA/tripupdate
     url_env: EXO_CITLA_RT_TRIP_UPDATES_URL
     auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
-    every_seconds: 120
-    phase_seconds: 18
+    every_seconds: 100
+    phase_seconds: 56
   - family: alerts
     format: gtfs-rt
     url: https://exo.chrono-saeiv.com/api/opendata/v1/CITLA/alert
     url_env: EXO_CITLA_SERVICE_ALERTS_URL
     auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
-    every_seconds: 600
-    phase_seconds: 92
+    every_seconds: 500
+    phase_seconds: 98
 
 lines_without_live_data:
   - gap_id: taxibus_realtime
