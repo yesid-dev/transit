@@ -138,6 +138,14 @@ def test_catalog_excludes_nonpublic_cities_and_requires_one_default(
         city_catalog()
 
 
+@pytest.mark.parametrize("city", ["calgary", "edmonton", "grt", "sts", "ttc"])
+def test_capturing_wave1_cities_stay_out_of_the_catalog(city: str) -> None:
+    assert "stage: capturing" in (DECLARATIONS / f"{city}.yaml").read_text(encoding="utf-8")
+    with pytest.raises(UnknownCity, match="unknown city"):
+        public_declaration(city)
+    assert city not in {provider["id"] for provider in city_catalog()["providers"]}
+
+
 def test_private_city_remains_hidden_with_a_complete_clean_day(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

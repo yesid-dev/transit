@@ -1,0 +1,95 @@
+# ETS, Edmonton Transit Service (Edmonton, AB): buses and the LRT.
+# Feeds are keyless HTTPS downloads from the City's GTFS service.
+
+declaration: 2
+id: edmonton
+name: Edmonton Transit Service
+labels:
+  en: {city: Edmonton, operator: ETS}
+  fr: {city: Edmonton, operator: ETS}
+timezone: America/Edmonton
+default_locale: en
+feed_languages: [en]
+website: https://www.edmonton.ca/ets
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: Open Government Licence – City of Edmonton
+  terms_url: https://data.edmonton.ca/stories/s/City-of-Edmonton-Open-Data-Terms-of-Use/msh8-if28/
+  review: accepted
+download_licence:
+  checked_on: "2026-12-05"
+  name:
+    en: "Open Government Licence – City of Edmonton"
+    fr: "Licence du gouvernement ouvert – Ville d'Edmonton"
+  attribution:
+    en: "Contains information licensed under the Open Government Licence – City of Edmonton."
+    fr: "Contient de l'information visée par la Licence du gouvernement ouvert – Ville d'Edmonton."
+  url:
+    en: https://data.edmonton.ca/stories/s/City-of-Edmonton-Open-Data-Terms-of-Use/msh8-if28/
+    fr: https://data.edmonton.ca/stories/s/City-of-Edmonton-Open-Data-Terms-of-Use/msh8-if28/
+  limits:
+    en: "The data is provided as is, without warranty, and may contain errors."
+    fr: "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs."
+  non_endorsement:
+    en: "Transit is independent of the City of Edmonton and ETS. Neither sponsors or endorses Transit."
+    fr: "Transit est indépendant de la Ville d'Edmonton et d'ETS. Aucun de ces organismes ne commandite ni n'approuve Transit."
+  source: {en: "ETS", fr: "d'ETS"}
+attribution:
+  en: "Contains information licensed under the Open Government Licence – City of Edmonton."
+  fr: "Contient de l'information visée par la Licence du gouvernement ouvert – Ville d'Edmonton."
+reading_population: vehicle_evidence
+live_source_lag_seconds: 30
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/GTFS/gtfs.zip
+    url_env: EDMONTON_STATIC_GTFS_URL
+    every_seconds: 86400
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/TripUpdate/TripUpdates.pb
+    url_env: EDMONTON_RT_TRIP_UPDATES_URL
+    every_seconds: 30
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/Vehicle/VehiclePositions.pb
+    url_env: EDMONTON_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 20
+  - family: alerts
+    format: gtfs-rt
+    url: https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/Alert/Alerts.pb
+    url_env: EDMONTON_SERVICE_ALERTS_URL
+    every_seconds: 300
+
+lines_without_live_data:
+  # LRT lines are the light-rail (route_type 0) routes in routes.txt.
+  - gap_id: edmonton_lrt_realtime
+    route_types: [0]
+    route_ids: []
+    labels:
+      en:
+        short: "LRT: real-time not available"
+        long: >-
+          ETS does not publish vehicle positions for the LRT.
+          Live indicators cover bus routes only.
+      fr:
+        short: "SLR : temps réel non disponible"
+        long: >-
+          ETS ne publie pas la position des véhicules pour le SLR.
+          Les indicateurs en direct couvrent uniquement les lignes d'autobus.
+
+map:
+  basemap_url: /data/v1/edmonton/static/basemap/edmonton.pmtiles
+  basemap_bounds: [-114.5, 52.9, -112.6, 54.1]
+  posters_url: /map/basemap-edmonton-posters.json
+overrides:
+  # Reading filter padded for turnarounds, layovers and GPS drift beyond stops.
+  bounds: [-114.02, 53.20, -113.12, 53.78]
+  fit_bounds: [-113.93, 53.25, -113.20, 53.71]
+  max_bounds: [-114.20, 53.10, -112.95, 53.88]
+  geocode_context: Edmonton, Alberta
+  occupancy: true

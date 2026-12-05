@@ -1,0 +1,111 @@
+# TTC, Toronto Transit Commission (Toronto, ON): buses, streetcars, subway and LRT.
+# Trip updates come from two endpoints: surface (bus, streetcar and LRT) and subway.
+# Each declares its route types so the overnight subway closure never marks
+# Blue Night surface service uncovered. All feeds are keyless.
+
+declaration: 2
+id: ttc
+name: Toronto Transit Commission
+labels:
+  en: {city: Toronto, operator: TTC}
+  fr: {city: Toronto, operator: TTC}
+timezone: America/Toronto
+default_locale: en
+feed_languages: [en]
+website: https://www.ttc.ca/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: Open Government Licence – Toronto
+  terms_url: https://open.toronto.ca/open-data-licence/
+  review: accepted
+download_licence:
+  checked_on: "2026-12-05"
+  name:
+    en: "Open Government Licence – Toronto"
+    fr: "Licence du gouvernement ouvert – Toronto"
+  attribution:
+    en: "Contains information licensed under the Open Government Licence – Toronto."
+    fr: "Contient de l'information visée par la Licence du gouvernement ouvert – Toronto."
+  url:
+    en: https://open.toronto.ca/open-data-licence/
+    fr: https://open.toronto.ca/open-data-licence/
+  limits:
+    en: "The data is provided as is, without warranty, and may contain errors."
+    fr: "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs."
+  non_endorsement:
+    en: "Transit is independent of the City of Toronto and the TTC. Neither sponsors or endorses Transit."
+    fr: "Transit est indépendant de la Ville de Toronto et de la TTC. Aucun de ces organismes ne commandite ni n'approuve Transit."
+  source: {en: "the TTC", fr: "de la TTC"}
+attribution:
+  en: "Contains information licensed under the Open Government Licence – Toronto."
+  fr: "Contient de l'information visée par la Licence du gouvernement ouvert – Toronto."
+reading_population: vehicle_evidence
+live_source_lag_seconds: 30
+alert_links:
+  en: https://www.ttc.ca/service-alerts
+  fr: https://www.ttc.ca/service-alerts
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/b811ead4-6eaf-4adb-8408-d389fb5a069c/resource/c920e221-7a1c-488b-8c5b-6d8cd4e85eaf/download/completegtfs.zip
+    url_env: TTC_STATIC_GTFS_URL
+    every_seconds: 86400
+  - family: trip_updates
+    format: gtfs-rt
+    endpoint: surface
+    route_types: [0, 3]
+    url: https://gtfsrt.ttc.ca/trips/update?format=binary
+    url_env: TTC_SURFACE_RT_TRIP_UPDATES_URL
+    every_seconds: 30
+  - family: trip_updates
+    format: gtfs-rt
+    endpoint: subway
+    route_types: [1]
+    url: https://gtfsrt.ttc.ca/trips/subway?format=binary
+    url_env: TTC_SUBWAY_RT_TRIP_UPDATES_URL
+    every_seconds: 30
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://gtfsrt.ttc.ca/vehicles/position?format=binary
+    url_env: TTC_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 20
+  - family: alerts
+    format: gtfs-rt
+    url: https://gtfsrt.ttc.ca/alerts/all?format=binary
+    url_env: TTC_SERVICE_ALERTS_URL
+    every_seconds: 300
+
+lines_without_live_data:
+  # Subway lines 1, 2 and 4 are route_type 1. LRT lines 5 and 6 share route_type 0
+  # with the streetcars, so they are named by route_id.
+  - gap_id: ttc_rapid_transit_positions
+    route_types: [1]
+    route_ids: ["5", "6"]
+    labels:
+      en:
+        short: "Subway and LRT: real-time not available"
+        long: >-
+          The TTC does not publish vehicle positions for subway lines 1, 2 and 4
+          or LRT lines 5 and 6. Live indicators cover bus and streetcar routes.
+      fr:
+        short: "Métro et SLR : temps réel non disponible"
+        long: >-
+          La TTC ne publie pas la position des véhicules pour les lignes de métro 1, 2 et 4
+          ni pour les lignes de SLR 5 et 6. Les indicateurs en direct couvrent les lignes
+          d'autobus et de tramway.
+
+map:
+  basemap_url: /data/v1/ttc/static/basemap/toronto.pmtiles
+  basemap_bounds: [-80.2, 43.2, -78.6, 44.3]
+  posters_url: /map/basemap-toronto-posters.json
+overrides:
+  # Reading filter padded for turnarounds, layovers and GPS drift beyond stops.
+  bounds: [-79.72, 43.55, -79.05, 43.96]
+  fit_bounds: [-79.65, 43.59, -79.12, 43.91]
+  max_bounds: [-79.90, 43.45, -78.88, 44.08]
+  geocode_context: Toronto, Ontario
+  occupancy: true

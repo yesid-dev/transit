@@ -43,19 +43,31 @@ runtime attribution. The
 the applicable map attribution. The in-repository provider manifests are
 [`stm.yaml`](apps/db/config/providers/stm.yaml),
 [`octranspo.yaml`](apps/db/config/providers/octranspo.yaml), and
-[`sto.yaml`](apps/db/config/providers/sto.yaml).
+[`sto.yaml`](apps/db/config/providers/sto.yaml), which are public, and
+[`grt.yaml`](apps/db/config/providers/grt.yaml),
+[`sts.yaml`](apps/db/config/providers/sts.yaml),
+[`calgary.yaml`](apps/db/config/providers/calgary.yaml),
+[`edmonton.yaml`](apps/db/config/providers/edmonton.yaml), and
+[`ttc.yaml`](apps/db/config/providers/ttc.yaml), which are in the capturing
+stage: Transit records their feeds privately and publishes none of their data
+until each one is activated.
 
 OpenStreetMap data is © OpenStreetMap contributors and available under the
 [Open Data Commons Open Database License](https://www.openstreetmap.org/copyright).
 The Protomaps basemap is a produced work that retains visible OpenStreetMap and
 [Protomaps](https://docs.protomaps.com/basemaps/downloads) credit.
 
-STM, OC Transpo, and STO data and marks remain their owners' material under
-their applicable terms and configured attribution:
+Transit-agency data and marks remain their owners' material under their
+applicable terms and configured attribution:
 
 - [STM developer conditions](https://www.stm.info/fr/a-propos/developpeurs/condition-dutilisation), including CC BY 4.0;
 - [Open Government Licence – City of Ottawa](https://ottawa.ca/en/city-hall/open-transparent-and-accountable-government/open-data/open-data-licence-version-20);
-- [STO open-data conditions](https://www.sto.ca/en/business/developer-space-open-data/terms-of-use-stos-open-data-and-api-key/). The STO provider template is inactive and no STO data is published; activation requires the exact bilingual statement with the source-data update date used.
+- [STO open-data conditions](https://www.sto.ca/en/business/developer-space-open-data/terms-of-use-stos-open-data-and-api-key/). STO data is published with the exact bilingual statement and the source-data update date its terms require;
+- [Region of Waterloo Open Data Licence v2.0](https://www.regionofwaterloo.ca/government-and-council/transparency-and-accountability/open-data/) for Grand River Transit (GRT);
+- [Creative Commons Attribution 4.0 International](https://www.donneesquebec.ca/licence/#cc-by) for the Société de transport de Sherbrooke (STS);
+- [Open Government Licence – City of Calgary](https://data.calgary.ca/stories/s/Open-Calgary-Terms-of-Use/u45n-7awa/) for Calgary Transit;
+- [Open Government Licence – City of Edmonton](https://data.edmonton.ca/stories/s/City-of-Edmonton-Open-Data-Terms-of-Use/msh8-if28/) for Edmonton Transit Service (ETS);
+- [Open Government Licence – Toronto](https://open.toronto.ca/open-data-licence/) for the Toronto Transit Commission (TTC).
 
 Transit is independent and is not affiliated with those agencies.
 

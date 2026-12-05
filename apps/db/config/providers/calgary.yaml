@@ -1,0 +1,97 @@
+# Calgary Transit (Calgary, AB): buses and the CTrain light rail.
+# Feeds are keyless Open Calgary downloads at stable dataset URLs.
+
+declaration: 2
+id: calgary
+name: Calgary Transit
+labels:
+  en: {city: Calgary, operator: Calgary Transit}
+  fr: {city: Calgary, operator: Calgary Transit}
+timezone: America/Edmonton
+default_locale: en
+feed_languages: [en]
+website: https://www.calgarytransit.com/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: Open Government Licence – City of Calgary
+  terms_url: https://data.calgary.ca/stories/s/Open-Calgary-Terms-of-Use/u45n-7awa/
+  review: accepted
+download_licence:
+  checked_on: "2026-12-05"
+  name:
+    en: "Open Government Licence – City of Calgary"
+    fr: "Licence du gouvernement ouvert – Ville de Calgary"
+  attribution:
+    en: "Contains information licensed under the Open Government Licence – City of Calgary."
+    fr: "Contient de l'information visée par la Licence du gouvernement ouvert – Ville de Calgary."
+  url:
+    en: https://data.calgary.ca/stories/s/Open-Calgary-Terms-of-Use/u45n-7awa/
+    fr: https://data.calgary.ca/stories/s/Open-Calgary-Terms-of-Use/u45n-7awa/
+  limits:
+    en: "The data is provided as is, without warranty, and may contain errors."
+    fr: "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs."
+  non_endorsement:
+    en: "Transit is independent of the City of Calgary and Calgary Transit. Neither sponsors or endorses Transit."
+    fr: "Transit est indépendant de la Ville de Calgary et de Calgary Transit. Aucun de ces organismes ne commandite ni n'approuve Transit."
+  source: {en: "Calgary Transit", fr: "de Calgary Transit"}
+attribution:
+  en: "Contains information licensed under the Open Government Licence – City of Calgary."
+  fr: "Contient de l'information visée par la Licence du gouvernement ouvert – Ville de Calgary."
+reading_population: vehicle_evidence
+live_source_lag_seconds: 60
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://data.calgary.ca/download/npk7-z3bj/application%2Fx-zip-compressed
+    url_env: CALGARY_STATIC_GTFS_URL
+    every_seconds: 86400
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://data.calgary.ca/download/gs4m-mdc2/application%2Foctet-stream
+    url_env: CALGARY_RT_TRIP_UPDATES_URL
+    every_seconds: 30
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://data.calgary.ca/download/am7c-qe3u/application%2Foctet-stream
+    url_env: CALGARY_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 30
+  - family: alerts
+    format: gtfs-rt
+    url: https://data.calgary.ca/download/jhgn-ynqj/application%2Foctet-stream
+    url_env: CALGARY_SERVICE_ALERTS_URL
+    every_seconds: 300
+
+# Checked 2026-12-05 on 224 vehicles: positions carry trip_id and coordinates only,
+# with no route_id, stop_id, current_status or occupancy.
+unpublished_vehicle_fields: [occupancy, route, stop, current_status]
+lines_without_live_data:
+  # CTrain lines are the light-rail (route_type 0) routes in routes.txt.
+  - gap_id: ctrain_realtime
+    route_types: [0]
+    route_ids: []
+    labels:
+      en:
+        short: "CTrain: real-time not available"
+        long: >-
+          Calgary Transit does not publish vehicle positions for the CTrain.
+          Live indicators cover bus routes only.
+      fr:
+        short: "CTrain : temps réel non disponible"
+        long: >-
+          Calgary Transit ne publie pas la position des véhicules pour le CTrain.
+          Les indicateurs en direct couvrent uniquement les lignes d'autobus.
+
+map:
+  basemap_url: /data/v1/calgary/static/basemap/calgary.pmtiles
+  basemap_bounds: [-114.9, 50.5, -113.2, 51.6]
+  posters_url: /map/basemap-calgary-posters.json
+overrides:
+  # Reading filter padded for turnarounds, layovers and GPS drift beyond stops.
+  bounds: [-114.35, 50.80, -113.75, 51.25]
+  fit_bounds: [-114.27, 50.85, -113.82, 51.19]
+  max_bounds: [-114.55, 50.70, -113.55, 51.35]
+  geocode_context: Calgary, Alberta

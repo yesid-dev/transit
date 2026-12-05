@@ -11,6 +11,9 @@ from transit_ops.providers.registry import ProviderRegistry, load_provider_manif
 from transit_ops.settings import Settings
 
 runner = CliRunner()
+PUBLIC = ["octranspo", "stm", "sto"]
+CAPTURING = ["calgary", "edmonton", "grt", "sts", "ttc"]
+DECLARED = sorted(PUBLIC + CAPTURING)
 STM_STATIC_URL = (
     "https://beta.stm.info/getContentAsset/38dcb679-4237-4c02-b6f4-5f8434665e5c/"
     "dfc3d011-8f63-43f6-9ed8-4b444333a1d0/GTFS_STM.zip?language=fr"
@@ -146,8 +149,14 @@ def test_manifest_loading() -> None:
     static_url = provider.feeds["static_schedule"].resolved_source_url(settings)
     gis_url = provider.feeds["gis_static"].resolved_source_url(settings)
 
-    assert registry.list_provider_ids() == ["octranspo", "stm", "sto"]
-    assert registry.list_active_provider_ids() == ["octranspo", "stm", "sto"]
+    assert registry.list_provider_ids() == DECLARED
+    # Capturing cities are active (their feeds are recorded) but not public.
+    assert registry.list_active_provider_ids() == DECLARED
+    assert [
+        provider_id
+        for provider_id in registry.list_provider_ids()
+        if registry.get_public_config(provider_id).enabled
+    ] == PUBLIC
     assert registry.get_public_config("octranspo").model_dump(mode="json")["name_separators"] == {
         "ends": "<>",
         "languages": "~",
@@ -287,7 +296,7 @@ def test_list_providers_command() -> None:
     result = runner.invoke(app, ["list-providers"])
 
     assert result.exit_code == 0
-    assert result.stdout.strip().splitlines() == ["octranspo", "stm", "sto"]
+    assert result.stdout.strip().splitlines() == DECLARED
 
 
 def test_show_provider_command() -> None:

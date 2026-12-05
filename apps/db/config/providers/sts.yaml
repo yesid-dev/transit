@@ -1,0 +1,88 @@
+# STS, Société de transport de Sherbrooke (Sherbrooke, QC).
+# Realtime feeds come through the Chrono SAEIV open-data gateway, which takes the
+# CHRONO_SAEIV_API_KEY subscription key in a header and enforces tight burst limits
+# shared across agencies: keep a gentle cadence and staggered phases. Never inline
+# credentials here.
+
+declaration: 2
+id: sts
+name: Société de transport de Sherbrooke
+labels:
+  en: {city: Sherbrooke, operator: STS}
+  fr: {city: Sherbrooke, operator: STS}
+timezone: America/Toronto
+default_locale: fr
+feed_languages: [fr]
+website: https://www.sts.qc.ca/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: Creative Commons Attribution 4.0 International (CC BY 4.0)
+  terms_url: https://www.donneesquebec.ca/licence/#cc-by
+  review: accepted
+download_licence:
+  checked_on: "2026-12-05"
+  name:
+    en: "Creative Commons Attribution 4.0 International (CC BY 4.0)"
+    fr: "Creative Commons Attribution 4.0 International (CC BY 4.0)"
+  attribution:
+    en: "Source: Société de transport de Sherbrooke (STS), CC BY 4.0."
+    fr: "Source : Société de transport de Sherbrooke (STS), CC BY 4.0."
+  url:
+    en: https://creativecommons.org/licenses/by/4.0/
+    fr: https://creativecommons.org/licenses/by/4.0/deed.fr
+  limits:
+    en: "The data is provided as is, without warranty, and may contain errors."
+    fr: "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs."
+  non_endorsement:
+    en: "Transit is independent of the STS. The STS does not sponsor or endorse Transit."
+    fr: "Transit est indépendant de la STS. La STS ne commandite ni n'approuve Transit."
+  source: {en: "the STS", fr: "de la STS"}
+attribution:
+  en: "Contains data from the Société de transport de Sherbrooke (STS) made available under CC BY 4.0."
+  fr: "Contient des données de la Société de transport de Sherbrooke (STS) mises à disposition selon la licence CC BY 4.0."
+reading_population: vehicle_evidence
+live_source_lag_seconds: 30
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://gtfs.sts.qc.ca:8443/gtfs/client/GTFS_clients.zip
+    url_env: STS_STATIC_GTFS_URL
+    every_seconds: 86400
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://exo.chrono-saeiv.com/api/opendata/v1/STS/tripupdate
+    url_env: STS_RT_TRIP_UPDATES_URL
+    auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
+    every_seconds: 60
+    phase_seconds: 10
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://exo.chrono-saeiv.com/api/opendata/v1/STS/vehicleposition
+    url_env: STS_RT_VEHICLE_POSITIONS_URL
+    auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
+    every_seconds: 60
+    phase_seconds: 0
+  - family: alerts
+    format: gtfs-rt
+    url: https://exo.chrono-saeiv.com/api/opendata/v1/STS/alert
+    url_env: STS_SERVICE_ALERTS_URL
+    auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
+    every_seconds: 300
+    phase_seconds: 20
+
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/sts/static/basemap/sherbrooke.pmtiles
+  basemap_bounds: [-72.6, 45.0, -71.3, 45.8]
+  posters_url: /map/basemap-sherbrooke-posters.json
+overrides:
+  # Reading filter padded for turnarounds, layovers and GPS drift beyond stops.
+  bounds: [-72.15, 45.28, -71.75, 45.52]
+  fit_bounds: [-72.08, 45.31, -71.81, 45.48]
+  max_bounds: [-72.30, 45.18, -71.60, 45.62]
+  geocode_context: Sherbrooke, Québec

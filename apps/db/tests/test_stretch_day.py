@@ -15,6 +15,7 @@ from transit_ops import clean_days, clean_days_plan, stretch_day, stretch_passes
 from transit_ops.clean_day_output import version_key
 from transit_ops.ingestion.common import build_realtime_object_storage_path
 from transit_ops.ingestion.storage import LocalBronzeStorage
+from transit_ops.providers.registry import ProviderRegistry
 from transit_ops.stretch_day import CleanDayNotMeasured, fetch_clean_day, stretch_key_prefix
 
 DAY = date(2026, 6, 1)
@@ -253,7 +254,11 @@ def test_the_scheduled_services_run_in_order(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(clean_days_plan, "run_clean_days", record)
     clean_days_plan._run_scheduled()
     clean_days_plan._run_scheduled(stretch=True)
-    providers = sorted({provider for provider, _, _ in calls})
+    # Public cities run before capturing ones, in the plan's order.
+    providers = [
+        str(entry["provider"])
+        for entry in clean_days_plan.plan_entries(ProviderRegistry.from_project_root())
+    ]
     assert calls == [
         *((provider, True, False) for provider in providers),
         *((provider, False, True) for provider in providers),
