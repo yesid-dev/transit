@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-import yaml
+import yaml  # type: ignore[import-untyped]
 from test_engine import _build_store, http
 
 from transit_engine.cities import UnknownCity, city_catalog, public_declaration
