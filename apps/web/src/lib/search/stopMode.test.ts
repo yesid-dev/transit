@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { StopIndexEntry } from '#lib/schemas/stops_index.ts';
-import { routeModeHint, routeModeKey, stopGroupKey } from './stopMode';
+import {
+	knownRouteTypeLabel,
+	routeModeHint,
+	routeModeKey,
+	routeTypeLabel,
+	stopGroupKey,
+} from './stopMode';
 
 // Stop records from a third provider; ids and codes are unrelated to any current provider's.
 function stop(
@@ -91,5 +97,25 @@ describe('stopGroupKey', () => {
 		expect(a).toBe('code:52618');
 		expect(b).toBe('code:57191');
 		expect(a).not.toBe(b);
+	});
+});
+
+describe('route type labels', () => {
+	it.each([
+		[0, 'Light rail', 'Train léger'],
+		[1, 'Metro', 'Métro'],
+		[2, 'Rail', 'Train'],
+		[3, 'Bus', 'Autobus'],
+		[4, 'Ferry', 'Traversier'],
+		[1501, 'Communal taxi', 'Taxi collectif'],
+	])('names route type %i in both languages', (type, en, fr) => {
+		expect(routeTypeLabel(type, 'en')).toBe(en);
+		expect(routeTypeLabel(type, 'fr')).toBe(fr);
+	});
+
+	it('never leaks a raw code for a named type and keeps the fallback for an unknown one', () => {
+		expect(routeTypeLabel(1501, 'en')).not.toContain('1501');
+		expect(knownRouteTypeLabel(1502, 'en')).toBeUndefined();
+		expect(routeTypeLabel(1502, 'en')).toBe('Mode 1502');
 	});
 });

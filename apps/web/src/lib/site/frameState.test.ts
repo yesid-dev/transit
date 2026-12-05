@@ -302,7 +302,10 @@ it('parses, orders, carries, and clears route_type across frame URLs', () => {
 	expect(parseFrameRouteType('1')).toBe(1);
 	expect(parseFrameRouteType('3')).toBe(3);
 	expect(parseFrameRouteType('11')).toBe(11);
-	for (const bad of [null, '', '-1', '99', 'bus', '3.5']) {
+	expect(parseFrameRouteType('4')).toBe(4);
+	expect(parseFrameRouteType('1501')).toBe(1501);
+	expect(distinctRouteTypes([{ type: 1501 }, { type: 4 }, { type: 3 }])).toEqual([3, 4, 1501]);
+	for (const bad of [null, '', '-1', '99', '1502', 'bus', '3.5']) {
 		expect(parseFrameRouteType(bad)).toBeUndefined();
 	}
 

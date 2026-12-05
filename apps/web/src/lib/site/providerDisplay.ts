@@ -10,7 +10,14 @@ export function providerDisplayNames(
 	locale: Locale,
 	fallback: string,
 ) {
-	if (!provider) return { full: fallback, short: fallback, operatorCity: fallback };
+	if (!provider)
+		return {
+			full: fallback,
+			short: fallback,
+			operatorCity: fallback,
+			city: fallback,
+			operator: fallback,
+		};
 	const { id, labels } = provider;
 	const label = labels[locale];
 	const published = publishedNetwork(id)?.labels[locale];
@@ -22,5 +29,7 @@ export function providerDisplayNames(
 		full: both ? `${city} · ${operator}` : short,
 		short,
 		operatorCity: both ? `${operator}, ${city}` : short,
+		city: city ?? short,
+		operator: operator ?? short,
 	};
 }

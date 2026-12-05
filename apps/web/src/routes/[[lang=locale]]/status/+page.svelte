@@ -27,6 +27,7 @@
 			operator={names.short}
 			alerts={data.alerts}
 			operatorOf={data.provider?.download_licence?.source?.fr}
+			provider={data.provider ?? null}
 			record={readings() ?? null}
 		/>
 	{:else}
@@ -37,6 +38,7 @@
 			subject={names.operatorCity}
 			operator={names.short}
 			city={data.provider ? data.providerId : null}
+			provider={data.provider ?? null}
 			capture={data.capture}
 		/>
 	{/if}

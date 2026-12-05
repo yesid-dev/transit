@@ -129,6 +129,17 @@ it('names class choices plainly and defines the engine rule', () => {
 	expect(serviceClassDefinition('3:frequent', 'en')).toContain('10 minutes or less');
 });
 
+it('names ferry and communal taxi classes instead of their raw route type', () => {
+	const classes = ['3:regular', '4:regular', '1501:regular'];
+	expect(classText('4:regular', 'en', classes)).toBe('Regular lines (ferry)');
+	expect(classText('4:regular', 'fr', classes)).toBe('Lignes régulières (traversier)');
+	expect(classText('1501:regular', 'en', classes)).toBe('Regular lines (communal taxi)');
+	expect(classText('1501:regular', 'fr', classes)).toBe('Lignes régulières (taxi collectif)');
+	expect(classText('1502:regular', 'en', ['1502:regular', '3:regular'])).toBe(
+		'Regular lines (type 1502)',
+	);
+});
+
 it.each([
 	['too_few_to_judge', 'Too few to judge', 'Trop peu pour juger'],
 	['no_live_data', 'No live data', 'Aucune donnée en direct'],

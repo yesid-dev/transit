@@ -91,11 +91,19 @@ def city_catalog() -> dict[str, Any]:
         name_separators = declaration.get("name_separators")
         inputs = _inputs(declaration.get("feeds"))
         # A vehicle field the feed declares unpublished is a gap of the agency, not of Transit.
-        if "occupancy" in (declaration.get("unpublished_vehicle_fields") or []):
+        unpublished = sorted(
+            {
+                field
+                for field in (declaration.get("unpublished_vehicle_fields") or [])
+                if isinstance(field, str) and field
+            }
+        )
+        if "occupancy" in unpublished:
             inputs["occupancy"] = False
         for capability in ("stable_vehicle_ids", "occupancy"):
             if isinstance(overrides.get(capability), bool):
                 inputs[capability] = overrides[capability]
+        gap = declaration.get("max_gap_seconds")
         attribution = declaration.get("attribution")
         default_locale = declaration.get("default_locale", "en")
         attribution_text = (
@@ -116,6 +124,13 @@ def city_catalog() -> dict[str, Any]:
                 "basemap_url": map_info.get("basemap_url"),
                 "attribution": attribution_text,
                 "live_source_lag_seconds": declaration.get("live_source_lag_seconds", 0),
+                # The declared capture spacing after which a missing reading counts as a gap.
+                **(
+                    {"max_gap_seconds": gap}
+                    if isinstance(gap, int) and not isinstance(gap, bool) and gap > 0
+                    else {}
+                ),
+                **({"unpublished_vehicle_fields": unpublished} if unpublished else {}),
                 "alert_links": declaration.get("alert_links") or {},
                 "inputs": inputs,
                 "download_licence": declaration.get("download_licence"),
