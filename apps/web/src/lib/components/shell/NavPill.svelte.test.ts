@@ -458,14 +458,17 @@ describe('city picker size', () => {
 			const trigger = within(scope).getByRole('button', { name: new RegExp(words.network) });
 			expect(trigger.getAttribute('aria-label')).toContain(locale === 'fr' ? 'Ville 1' : 'Town 1');
 			const panel = scope.querySelector<HTMLElement>('[data-slot="city-picker-panel"]')!;
-			const groups = [...panel.querySelectorAll('.city-group-name')].map((node) =>
-				node.textContent?.replace(/\s+/g, ' ').trim(),
+			const groups = [...panel.querySelectorAll('[data-city-province]')].map(
+				(card) =>
+					`${card.getAttribute('aria-label')} ${card.querySelector('[data-slot="badge"]')?.textContent?.trim()}`,
 			);
 			expect(groups).toEqual(
 				locale === 'fr' ? ['Alberta 4', 'Québec 3'] : ['Alberta 4', 'Quebec 3'],
 			);
+			// Alberta may be closed, as it does not hold the current city; its links stay in the page.
 			const link = within(panel).getByRole('link', {
 				name: new RegExp(locale === 'fr' ? 'Ville 6' : 'Town 6'),
+				hidden: true,
 			});
 			expect(
 				new URL(link.getAttribute('href')!, 'https://transit.test').searchParams.get('provider'),

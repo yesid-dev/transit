@@ -11,8 +11,12 @@
 		label: string;
 		/** The active choice, shown beside the label while the card is closed. */
 		summary?: string;
+		/** Bind it to own the state from outside; the card still toggles itself when unbound. */
+		open?: boolean;
 		/** localStorage key that remembers whether the reader closed the card. */
 		persistKey?: string;
+		/** Plain detail, such as a count, shown before the chevron, open or closed. No controls. */
+		meta?: Snippet;
 		/** A control kept beside the label, outside the toggle, shown open or closed. */
 		action?: Snippet;
 		children?: Snippet;
@@ -27,14 +31,15 @@
 	let {
 		label,
 		summary,
+		open = $bindable(true),
 		persistKey,
+		meta,
 		action,
 		children,
 		class: className,
 		...restProps
 	}: RailCardProps = $props();
 	const contentId = $props.id();
-	let open = $state(true);
 
 	$effect(() => {
 		if (!persistKey) return;
@@ -77,6 +82,7 @@
 			{#if !open && summary}
 				<span class="rail-card__summary" data-slot="rail-card-summary">{summary}</span>
 			{/if}
+			{#if meta}<span class="rail-card__meta">{@render meta()}</span>{/if}
 			<ChevronToggle {open} size="sm" direction="down" class="rail-card__chevron" />
 		</button>
 		{#if action}{@render action()}{/if}
@@ -143,6 +149,12 @@
 		letter-spacing: var(--tracking-eyebrow);
 		color: var(--muted-foreground);
 	}
+	/* Beside its detail a long label wraps, so the detail and the chevron stay in the card. */
+	.rail-card__toggle:has(.rail-card__meta) .controls-rail__label {
+		flex: 0 1 auto;
+		min-inline-size: 0;
+		overflow-wrap: anywhere;
+	}
 
 	.rail-card__summary {
 		flex: 1 1 auto;
@@ -154,8 +166,18 @@
 		color: var(--foreground);
 	}
 
+	.rail-card__meta {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		margin-inline-start: auto;
+	}
+
 	.rail-card__toggle :global(.rail-card__chevron) {
 		margin-inline-start: auto;
+	}
+	.rail-card__meta + :global(.rail-card__chevron) {
+		margin-inline-start: 0;
 	}
 
 	.controls-rail__body {

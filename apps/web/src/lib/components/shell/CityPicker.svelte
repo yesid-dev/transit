@@ -1,15 +1,22 @@
 <script lang="ts">
+	import Check from '@lucide/svelte/icons/check';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import { tick } from 'svelte';
+	import { Badge } from '@yesid/ui/badge';
+	import { SearchInput } from '@yesid/ui/brand';
+	import { onMount, tick } from 'svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { cityCount, filterCityGroups, type CityGroup } from '#lib/site/cityChoices.ts';
 	import { cityPickerCopy } from './cityPicker.copy.ts';
+	import RailCard from './RailCard.svelte';
+	import { railCardStyle } from './railCard.ts';
 
 	/*
 	 * A searchable city list for catalogs too long for a native select. The trigger is a plain
 	 * button that opens a popover (top layer, light dismiss, Escape) without JavaScript; each city
-	 * is a link, so a choice works before hydration too. Script adds the search, arrow keys
-	 * between the field and the links, and focus back on the trigger when the panel closes.
+	 * is a link, so a choice works before hydration too. Each province is a rail card: the one
+	 * holding the current city starts open and the others closed, and a search opens every
+	 * province it matches. Script adds the search, arrow keys between the field, the provinces and
+	 * the links, and focus back on the trigger when the panel closes.
 	 */
 	let {
 		label,
@@ -37,7 +44,8 @@
 
 	let trigger = $state<HTMLButtonElement>();
 	let panel = $state<HTMLDivElement>();
-	let field = $state<HTMLInputElement>();
+	let list = $state<HTMLDivElement>();
+	let field = $state<HTMLInputElement | null>(null);
 	let open = $state(false);
 	let query = $state('');
 	let announced = $state('');
@@ -47,6 +55,31 @@
 	const count = $derived(cityCount(shown));
 	const typed = $derived(query.trim());
 
+	// The server render shows every province, so each city link works without script.
+	let ready = $state(false);
+	onMount(() => {
+		ready = true;
+	});
+	const currentKey = $derived(
+		groups.find((group) => group.choices.some((choice) => choice.id === currentId))?.key,
+	);
+	// The reader's own choices: `chosen` outside a search, `searched` for the query in the field.
+	let chosen = $state<Record<string, boolean>>({});
+	let searched = $state<Record<string, boolean>>({});
+	function provinceOpen(key: string): boolean {
+		if (!ready) return true;
+		return typed ? (searched[key] ?? true) : (chosen[key] ?? key === currentKey);
+	}
+	function setProvinceOpen(key: string, next: boolean): void {
+		if (typed) searched = { ...searched, [key]: next };
+		else chosen = { ...chosen, [key]: next };
+	}
+	// Each query starts with its matches open and the first one in view.
+	function newQuery(): void {
+		searched = {};
+		list?.scrollTo({ top: 0, behavior: 'instant' });
+	}
+
 	// One polite status, settled after typing pauses, so each keystroke is not read aloud.
 	$effect(() => {
 		const text = open && typed ? (count ? copy.cities(count) : copy.none(typed)) : '';
@@ -54,9 +87,13 @@
 		return () => clearTimeout(timer);
 	});
 
-	const choices = () => [
-		...(panel?.querySelectorAll<HTMLAnchorElement>('a[data-city-choice]') ?? []),
-	];
+	// Province toggles and the city links of open provinces, in reading order.
+	const stops = () =>
+		[
+			...(list?.querySelectorAll<HTMLElement>('button[aria-expanded], a[data-city-choice]') ?? []),
+		].filter((node) => !node.closest('[hidden]'));
+	const choices = () =>
+		stops().filter((node): node is HTMLAnchorElement => node instanceof HTMLAnchorElement);
 
 	function beforeToggle(event: ToggleEvent): void {
 		if (event.newState === 'closed') {
@@ -66,21 +103,23 @@
 
 	function toggled(event: ToggleEvent): void {
 		open = event.newState === 'open';
+		query = '';
+		announced = '';
+		chosen = {};
+		searched = {};
 		if (open) {
-			query = '';
-			announced = '';
 			field?.focus({ preventScroll: true });
 			void tick().then(() => {
-				if (!open) return;
-				const current = choices().find((link) => link.getAttribute('aria-current') === 'true');
+				// Only where the list scrolls by itself: on a short screen the search stays in view.
+				if (!open || !list || list.scrollHeight <= list.clientHeight) return;
+				const current = choices().find((link) => link.getAttribute('aria-current') === 'page');
 				current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
 			});
-		} else {
-			query = '';
-			announced = '';
-			if (focusWasInside && (!document.activeElement || document.activeElement === document.body)) {
-				trigger?.focus({ preventScroll: true });
-			}
+		} else if (
+			focusWasInside &&
+			(!document.activeElement || document.activeElement === document.body)
+		) {
+			trigger?.focus({ preventScroll: true });
 		}
 	}
 
@@ -104,18 +143,21 @@
 			close();
 			return;
 		}
-		const links = choices();
 		const onField = event.target === field;
-		const at = onField ? -1 : links.indexOf(event.target as HTMLAnchorElement);
-		let next: HTMLElement | undefined;
-		if (event.key === 'ArrowDown') next = links[Math.min(at + 1, links.length - 1)];
-		else if (!onField && event.key === 'ArrowUp') next = at <= 0 ? field : links[at - 1];
-		else if (!onField && event.key === 'Home') next = links[0];
-		else if (!onField && event.key === 'End') next = links.at(-1);
-		else if (onField && event.key === 'Enter' && typed && links.length) {
+		const all = stops();
+		const at = onField ? -1 : all.indexOf(event.target as HTMLElement);
+		if (!onField && at < 0) return;
+		let next: HTMLElement | null | undefined;
+		if (event.key === 'ArrowDown') next = all[Math.min(at + 1, all.length - 1)];
+		else if (!onField && event.key === 'ArrowUp') next = at === 0 ? field : all[at - 1];
+		else if (!onField && event.key === 'Home') next = all[0];
+		else if (!onField && event.key === 'End') next = all.at(-1);
+		else if (onField && event.key === 'Enter' && typed) {
 			// Enter in the field is an explicit choice: open the first match.
+			const first = choices()[0];
+			if (!first) return;
 			event.preventDefault();
-			links[0].click();
+			first.click();
 			return;
 		}
 		if (next) {
@@ -124,7 +166,7 @@
 		}
 	}
 
-	// Keys come from the field and the links inside; the panel only routes them.
+	// Keys come from the field, the toggles and the links inside; the panel only routes them.
 	$effect(() => {
 		if (!panel) return;
 		const node = panel;
@@ -159,48 +201,66 @@
 		onbeforetoggle={beforeToggle}
 		ontoggle={toggled}
 	>
-		<div class="city-search">
-			<label class="city-search-label" for={inputId}>{copy.find}</label>
-			<input
-				bind:this={field}
+		<div class="city-head">
+			<div class="flex flex-wrap items-baseline justify-between gap-x-3">
+				<label class="font-semibold" for={inputId}>{copy.find}</label>
+				<span class="text-caption text-muted-foreground tabular-nums" data-slot="city-picker-count"
+					>{copy.cities(count)}</span
+				>
+			</div>
+			<SearchInput
+				bind:ref={field}
 				bind:value={query}
 				id={inputId}
-				class="city-search-input"
+				name="city-search"
 				type="search"
+				textSize="body"
+				label={copy.find}
+				placeholder={copy.hint}
 				autocomplete="off"
 				autocapitalize="off"
 				spellcheck="false"
 				enterkeyhint="go"
-				placeholder={copy.hint}
 				aria-describedby={hintId}
+				oninput={newQuery}
 			/>
 			<span id={hintId} class="sr-only">{copy.hint}</span>
 		</div>
-		<div class="city-list" data-slot="city-picker-list">
+		<div bind:this={list} class="city-list" data-slot="city-picker-list">
 			{#each shown as group (group.key)}
-				<div class="city-group" role="group" aria-labelledby={`${uid}-${group.key}`}>
-					<p class="city-group-name" id={`${uid}-${group.key}`}>
-						<span>{group.name}</span>
-						<span class="city-group-count" aria-hidden="true">{group.choices.length}</span>
-					</p>
-					<ul>
+				<RailCard
+					label={group.name}
+					style={railCardStyle}
+					data-city-province={group.key}
+					bind:open={() => provinceOpen(group.key), (next) => setProvinceOpen(group.key, next)}
+				>
+					{#snippet meta()}
+						<Badge variant="outline" class="tabular-nums" aria-hidden="true"
+							>{group.choices.length}</Badge
+						><span class="sr-only">{copy.cities(group.choices.length)}</span>
+					{/snippet}
+					<ul class="city-choices">
 						{#each group.choices as choice (choice.id)}
 							<li>
 								<a
 									href={choice.href}
 									class="city-choice"
 									data-city-choice={choice.id}
-									aria-current={choice.id === currentId ? 'true' : undefined}
+									aria-current={choice.id === currentId ? 'page' : undefined}
 									onclick={chooseLink}
 								>
-									<span class="city-choice-city">{choice.city}</span>
-									<span class="city-choice-operator">{choice.operator}</span>
-									{#if choice.id === currentId}<span class="sr-only">, {copy.current}</span>{/if}
+									<span class="city-choice-names">
+										<span class="font-semibold">{choice.city}</span>
+										<span class="text-caption text-muted-foreground">{choice.operator}</span>
+									</span>
+									{#if choice.id === currentId}
+										<Check class="city-choice-check" size="1em" aria-hidden="true" />
+									{/if}
 								</a>
 							</li>
 						{/each}
 					</ul>
-				</div>
+				</RailCard>
 			{:else}
 				<p class="city-empty">{copy.none(typed)}</p>
 			{/each}
@@ -266,15 +326,18 @@
 		}
 	}
 
-	/* Without anchor positioning the popover keeps the browser's centred placement. */
+	/* The header's popover surface, as the kit menu and the search results draw it. The panel
+	   never scrolls: its head stays put and the list below is the one scroll region. Without
+	   anchor positioning the popover keeps the browser's centred placement. */
 	.city-panel {
 		inline-size: min(22rem, calc(100vw - 2rem));
 		max-block-size: min(32rem, calc(100dvh - 2rem));
 		padding: 0;
-		border: 1px solid var(--border);
+		overflow: hidden;
+		border: 1px solid var(--border-brand);
 		border-radius: var(--radius-lg);
-		background: var(--popover);
-		color: var(--popover-foreground);
+		background: var(--background);
+		color: var(--foreground);
 		box-shadow: var(--shadow-nav);
 		font-size: var(--text-small);
 		white-space: normal;
@@ -296,107 +359,87 @@
 		}
 	}
 
-	.city-search {
+	.city-head {
+		flex: none;
 		display: grid;
-		gap: 0.25rem;
+		gap: 0.5rem;
 		padding: 0.75rem 0.75rem 0.5rem;
 	}
-	.city-search-label {
-		color: var(--muted-foreground);
-		font-size: var(--text-caption);
-		font-weight: 600;
-	}
-	.city-search-input {
-		min-block-size: var(--size-tap-min);
-		padding-inline: 0.75rem;
-		border: 1px solid var(--border);
-		border-radius: var(--radius-sm);
-		background: var(--background);
-		color: var(--foreground);
-		/* At least 16 px, so phones do not zoom into the field. */
-		font-size: max(1rem, var(--text-body));
-	}
-	.city-search-input:focus-visible {
-		outline: 2px solid var(--ring);
-		outline-offset: 2px;
-	}
 
-	/* The list scrolls natively and keeps its scroll from reaching the page. */
+	/* Positioned, so the visually hidden words inside scroll with the list. Left static, they
+	   escape it and give the panel a second scrollbar. */
 	.city-list {
+		position: relative;
+		display: grid;
+		align-content: start;
+		gap: 0.5rem;
 		min-block-size: 0;
+		padding: 0.25rem 0.75rem 0.75rem;
 		overflow-y: auto;
 		overscroll-behavior: contain;
-		padding: 0.25rem 0.5rem 0.5rem;
+		scrollbar-width: thin;
 	}
-	.city-group ul {
+	.city-choices {
+		inline-size: 100%;
 		margin: 0;
 		padding: 0;
 		list-style: none;
 	}
-	.city-group-name {
+	.city-choice {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
 		gap: 0.5rem;
-		margin: 0;
-		padding: 0.5rem 0.5rem 0.25rem;
-		color: var(--muted-foreground);
-		font-size: var(--text-caption);
-		font-weight: 600;
-		letter-spacing: 0.02em;
-		text-transform: uppercase;
-	}
-	.city-group-count {
-		min-inline-size: 1.5rem;
-		padding-inline: 0.375rem;
-		border-radius: var(--radius-pill);
-		background: var(--muted);
-		font-family: var(--font-mono);
-		text-align: center;
-	}
-	.city-choice {
-		display: grid;
-		align-content: center;
 		min-block-size: var(--size-tap-min);
 		padding: 0.25rem 0.5rem;
 		border-radius: var(--radius-sm);
 		color: var(--foreground);
 		text-decoration: none;
+		/* A revealed city keeps a neighbour in view on each side. */
+		scroll-margin-block: 3rem;
 	}
-	.city-choice:hover {
-		background: var(--muted);
+	/* The kit combobox's option row: one tint for the pointed and the current choice, and a
+	   check so the current one is not told by colour alone. */
+	.city-choice:hover,
+	.city-choice[aria-current='page'] {
+		background: color-mix(in oklab, var(--primary) 14%, transparent);
 	}
 	.city-choice:focus-visible {
 		outline: 2px solid var(--ring);
 		outline-offset: -2px;
 	}
-	.city-choice[aria-current='true'] {
-		box-shadow: inset 3px 0 0 var(--primary);
-		font-weight: 600;
-	}
-	.city-choice-city {
+	.city-choice-names {
+		display: grid;
+		flex: 1 1 auto;
+		min-inline-size: 0;
 		overflow-wrap: anywhere;
 	}
-	.city-choice-operator {
-		color: var(--muted-foreground);
-		font-size: var(--text-caption);
-		font-weight: 400;
-		overflow-wrap: anywhere;
+	.city-choice :global(.city-choice-check) {
+		flex: none;
+		color: var(--primary);
 	}
 	.city-empty {
 		margin: 0;
-		padding: 0.75rem 0.5rem;
-		color: var(--muted-foreground);
+		padding: 0.5rem 0;
+	}
+
+	/* On a short screen, or with large text, the head would leave the list too little room. The
+	   whole panel scrolls there instead, so it is still the one scroll region. */
+	@media (height < 30rem) {
+		.city-panel {
+			overflow-y: auto;
+			overscroll-behavior: contain;
+			scrollbar-width: thin;
+		}
+		.city-list {
+			flex: none;
+			overflow: visible;
+		}
 	}
 
 	@media (forced-colors: active) {
 		.city-trigger:focus-visible,
-		.city-search-input:focus-visible,
 		.city-choice:focus-visible {
 			outline-color: CanvasText;
-		}
-		.city-choice[aria-current='true'] {
-			border-inline-start: 3px solid CanvasText;
 		}
 	}
 </style>
