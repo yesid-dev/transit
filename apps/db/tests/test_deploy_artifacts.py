@@ -67,7 +67,9 @@ def test_ci_runs_for_db_and_ci_contract_changes() -> None:
     assert "paths" not in on["pull_request"]
     assert on["push"]["branches"] == ["main"]
     assert set(on["push"]["paths"]) == expected_paths
-    assert document["jobs"]["engine-tests"]["steps"][2]["run"] == "uv run --locked pytest"
+    assert (
+        document["jobs"]["engine-tests"]["steps"][2]["run"] == "uv run --locked --extra r2 pytest"
+    )
 
 
 def test_db_ci_shards_and_requires_every_suite_and_quality_check() -> None:
