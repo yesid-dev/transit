@@ -9,18 +9,28 @@ import subprocess
 import sys
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 from pathlib import Path
 from typing import BinaryIO
 
 from transit_engine.capture import provider_directory
 from transit_engine.clean_manifest import STRETCH_VERSION, file_identities
-from transit_engine.store import CITY, DEFAULT_CLEANING_VERSION, Store, env_int
+from transit_engine.store import (
+    CITY,
+    COLD_MARKER,
+    DEFAULT_CLEANING_VERSION,
+    Store,
+    cold_marker_payload,
+    env_int,
+    parse_cold_marker,
+)
 from transit_engine.stretches import receipt_tables
 
 REMOTE = "clean:transit-clean"
 DATE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
 MIB = 1024**2
+DEFAULT_HOT_DAYS_MAX = 180
+DEFAULT_HOT_CITY_MAX_MIB = 12288
 SCHEDULE_FILE_PREFIXES = ("search/v1", "maps/v1", "corridors/v1")
 SCHEDULE_FILE_PATTERN = re.compile(
     rf"(?:{'|'.join(map(re.escape, SCHEDULE_FILE_PREFIXES))})/{CITY.pattern}/{DATE}/v[0-9]+\.json"
@@ -148,15 +158,106 @@ def copy_object(
         partial.unlink(missing_ok=True)
 
 
-def sync(remote: R2, root: Path, version: int, reserve: int, *, check: bool = False) -> None:
+def _write_cold_marker(day_dir: Path, manifest_sha256: str) -> None:
+    day_dir.mkdir(parents=True, exist_ok=True)
+    marker = day_dir / COLD_MARKER
+    partial = day_dir / f"{COLD_MARKER}.part"
+    payload = cold_marker_payload(manifest_sha256)
+    try:
+        with partial.open("wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        publish_manifest(partial, marker)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def select_hot_days(
+    days: dict[str, tuple[str, str]],
+    day_parquet_bytes: dict[str, int],
+    *,
+    hot_days_max: int,
+    hot_city_max_bytes: int,
+) -> set[str]:
+    if hot_days_max < 0:
+        raise ValueError("hot_days_max must be at least 0")
+    if hot_city_max_bytes < 0:
+        raise ValueError("hot_city_max_bytes must be at least 0")
+    by_city: dict[str, list[tuple[str, str]]] = {}
+    for key, (city, day) in days.items():
+        by_city.setdefault(city, []).append((day, key))
+    hot: set[str] = set()
+    for city_days in by_city.values():
+        city_days.sort(key=lambda item: item[0], reverse=True)
+        used_bytes = 0
+        for index, (_day, key) in enumerate(city_days):
+            size = day_parquet_bytes.get(key, 0)
+            if index == 0:
+                hot.add(key)
+                used_bytes += size
+                continue
+            if hot_days_max > 0 and index >= hot_days_max:
+                break
+            if hot_city_max_bytes > 0 and used_bytes + size > hot_city_max_bytes:
+                break
+            hot.add(key)
+            used_bytes += size
+    return hot
+
+
+def sync(
+    remote: R2,
+    root: Path,
+    version: int,
+    reserve: int,
+    *,
+    hot_days_max: int = DEFAULT_HOT_DAYS_MAX,
+    hot_city_max_bytes: int = DEFAULT_HOT_CITY_MAX_MIB * MIB,
+    check: bool = False,
+) -> None:
     inventory = remote.inventory(version)
     manifest_pattern = re.compile(rf"({CITY.pattern})/({DATE})/v{version}/manifest\.json")
-    days = {}
+    days: dict[str, tuple[str, str]] = {}
     for key in sorted(inventory):
         if match := manifest_pattern.fullmatch(key):
-            days[key] = match.groups()
+            city, day_text = match.groups()
+            try:
+                if date.fromisoformat(day_text).isoformat() != day_text:
+                    continue
+            except ValueError:
+                continue
+            days[key] = (city, day_text)
     if not days:
         raise RuntimeError(f"No clean manifests in R2 for v{version}")
+
+    dir_parquet_bytes: dict[str, int] = {}
+    dir_total_bytes: dict[str, int] = {}
+    for obj_key, size in inventory.items():
+        parent, sep, name = obj_key.rpartition("/")
+        if sep:
+            dir_total_bytes[parent] = dir_total_bytes.get(parent, 0) + size
+            if name.endswith(".parquet"):
+                dir_parquet_bytes[parent] = dir_parquet_bytes.get(parent, 0) + size
+
+    day_parquet_bytes: dict[str, int] = {}
+    for key, (city, day) in days.items():
+        directory = key.rsplit("/", 1)[0]
+        local_manifest = root / key
+        if local_manifest.is_file():
+            local_files = file_identities(local_manifest.read_bytes(), city, day, str(version))
+            if local_files is not None:
+                day_parquet_bytes[key] = sum(size for _, size in local_files.values())
+                continue
+        day_parquet_bytes[key] = dir_parquet_bytes.get(directory, 0)
+
+    hot_keys = select_hot_days(
+        days,
+        day_parquet_bytes,
+        hot_days_max=hot_days_max,
+        hot_city_max_bytes=hot_city_max_bytes,
+    )
+
     schedule_files = [key for key in sorted(inventory) if SCHEDULE_FILE_PATTERN.fullmatch(key)]
     # The cleaner publishes days and schedule files create-only. A local manifest
     # means this mirror verified the complete day before committing it.
@@ -164,16 +265,38 @@ def sync(remote: R2, root: Path, version: int, reserve: int, *, check: bool = Fa
     missing_schedules = [
         key for key in schedule_files if not file_matches(root / key, inventory[key])
     ]
-    pending_dirs = {key.rsplit("/", 1)[0] for key in pending}
-    needed = sum(inventory[key] for key in missing_schedules) + sum(
-        size for key, size in inventory.items() if key.rsplit("/", 1)[0] in pending_dirs
+    hydrating: dict[str, tuple[str, str, dict[str, tuple[str, int]]]] = {}
+    for key in sorted(hot_keys):
+        marker = root / key
+        if not marker.is_file() or not (marker.parent / COLD_MARKER).exists():
+            continue
+        city, day = days[key]
+        files = file_identities(marker.read_bytes(), city, day, str(version))
+        if files is None:
+            raise RuntimeError(f"Invalid manifest: {key}")
+        hydrating[key] = (city, day, files)
+
+    pending_hot_dirs = {key.rsplit("/", 1)[0] for key in pending if key in hot_keys}
+    hydrating_bytes = sum(
+        size
+        for key, (_city, _day, files) in hydrating.items()
+        for name, (_digest, size) in files.items()
+        if not file_matches(root / key.rsplit("/", 1)[0] / name, size)
+    )
+    needed = (
+        sum(inventory[key] for key in missing_schedules)
+        + sum(dir_total_bytes.get(directory, 0) for directory in pending_hot_dirs)
+        + sum(inventory[key] for key in pending if key not in hot_keys)
+        + hydrating_bytes
     )
     total = sum(inventory[key] for key in schedule_files) + sum(
         size for key, size in inventory.items() if key.rsplit("/", 1)[0] + "/manifest.json" in days
     )
     print(
-        f"v{version}: {len(days)} published days, {len(pending)} to copy, "
-        f"{len(schedule_files)} schedule files, {total} bytes total, up to {needed} bytes to copy, "
+        f"v{version}: {len(days)} published days ({len(hot_keys)} hot, "
+        f"{len(days) - len(hot_keys)} cold), {len(pending)} to copy, "
+        f"{len(hydrating)} to hydrate, {len(schedule_files)} schedule files, "
+        f"{total} bytes total, up to {needed} bytes to copy, "
         f"{shutil.disk_usage(root).free} bytes free, {reserve} bytes reserved",
         flush=True,
     )
@@ -195,19 +318,97 @@ def sync(remote: R2, root: Path, version: int, reserve: int, *, check: bool = Fa
             if path not in inventory:
                 # Publication may have completed between listing pages. Re-list next run.
                 raise RuntimeError(f"Published file missing from inventory: {path}")
-            copy_object(remote, path, root, size, reserve, digest)
-        marker = root / key
-        require_space(root, reserve, len(payload))
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        partial = marker.with_suffix(".json.part")
-        with partial.open("wb") as stream:
-            stream.write(payload)
-            stream.flush()
-            os.fsync(stream.fileno())
-        publish_manifest(partial, marker)
+            if key in hot_keys:
+                copy_object(remote, path, root, size, reserve, digest)
+            elif inventory[path] != size:
+                raise RuntimeError(f"Size mismatch for {path}")
+        day_dir = root / directory
+        if key not in hot_keys:
+            _write_cold_marker(day_dir, sha256(payload).hexdigest())
+        _write_receipt(root, key, payload, reserve)
+        if key in hot_keys:
+            (day_dir / COLD_MARKER).unlink(missing_ok=True)
         stamp.touch()
+
+    for key, (_city, _day, files) in hydrating.items():
+        directory = key.rsplit("/", 1)[0]
+        day_dir = root / directory
+        for name, (digest, size) in files.items():
+            local_file = day_dir / name
+            if file_matches(local_file, size):
+                with local_file.open("rb") as stream:
+                    if file_digest(stream, "sha256").hexdigest() == digest:
+                        continue
+            path = f"{directory}/{name}"
+            if path not in inventory:
+                raise RuntimeError(f"Published file missing from inventory: {path}")
+            copy_object(remote, path, root, size, reserve, digest)
+        (day_dir / COLD_MARKER).unlink(missing_ok=True)
+        stamp.touch()
+
+    pruned = kept = 0
+    for marker in sorted(root.glob(f"*/*/v{version}/manifest.json")):
+        city, day_text = marker.parts[-4], marker.parts[-3]
+        if not CITY.fullmatch(city):
+            continue
+        try:
+            if date.fromisoformat(day_text).isoformat() != day_text:
+                continue
+        except ValueError:
+            continue
+        key = marker.relative_to(root).as_posix()
+        if key in hot_keys:
+            continue
+        day_dir = marker.parent
+        local = marker.read_bytes()
+        files = file_identities(local, city, day_text, str(version))
+        if files is None:
+            kept += 1
+            continue
+        manifest_sha = sha256(local).hexdigest()
+        cold_file = day_dir / COLD_MARKER
+        has_valid_cold = False
+        if cold_file.is_file():
+            try:
+                has_valid_cold = parse_cold_marker(cold_file.read_bytes(), manifest_sha)
+            except OSError:
+                has_valid_cold = False
+        has_local_parquet = any((day_dir / name).exists() for name in files)
+        if has_valid_cold and not has_local_parquet:
+            continue
+        directory = key.rsplit("/", 1)[0]
+        try:
+            remote_manifest = (
+                remote.run("cat", f"{REMOTE}/{key}") if inventory.get(key) == len(local) else None
+            )
+        except RuntimeError:
+            remote_manifest = None
+        if remote_manifest != local:
+            kept += 1
+            continue
+        verified = True
+        for name, (digest, size) in files.items():
+            local_file = day_dir / name
+            if inventory.get(f"{directory}/{name}") != size:
+                verified = False
+            elif local_file.is_file():
+                if local_file.stat().st_size != size:
+                    verified = False
+                else:
+                    with local_file.open("rb") as stream:
+                        verified &= file_digest(stream, "sha256").hexdigest() == digest
+        if not verified:
+            kept += 1
+            continue
+        _write_cold_marker(day_dir, manifest_sha)
+        for name in files:
+            (day_dir / name).unlink(missing_ok=True)
+        pruned += 1
+        stamp.touch()
+
     print(
-        f"Published {len(pending)} clean days and {len(missing_schedules)} schedule files",
+        f"Published {len(pending)} clean days ({len(hydrating)} hydrated, {pruned} pruned to cold, "
+        f"{kept} kept unverified) and {len(missing_schedules)} schedule files",
         flush=True,
     )
 
@@ -217,11 +418,14 @@ def _write_receipt(root: Path, key: str, payload: bytes, reserve: int) -> None:
     require_space(root, reserve, len(payload))
     marker.parent.mkdir(parents=True, exist_ok=True)
     partial = marker.with_suffix(".json.part")
-    with partial.open("wb") as stream:
-        stream.write(payload)
-        stream.flush()
-        os.fsync(stream.fileno())
-    publish_manifest(partial, marker)
+    try:
+        with partial.open("wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        publish_manifest(partial, marker)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 def _digests(payload: bytes) -> dict[str, str]:
@@ -327,7 +531,19 @@ def main() -> None:
         remote, root = R2(), Path(os.environ["ENGINE_CLEAN_ROOT"])
         reserve = env_int("ENGINE_DISK_RESERVE_MIB", 32768) * MIB
         version = env_int("ENGINE_CLEANING_VERSION", DEFAULT_CLEANING_VERSION)
-        sync(remote, root, version, reserve, check=args.check)
+        hot_days_max = env_int("ENGINE_HOT_DAYS_MAX", DEFAULT_HOT_DAYS_MAX, minimum=0)
+        hot_city_max_bytes = (
+            env_int("ENGINE_HOT_CITY_MAX_MIB", DEFAULT_HOT_CITY_MAX_MIB, minimum=0) * MIB
+        )
+        sync(
+            remote,
+            root,
+            version,
+            reserve,
+            hot_days_max=hot_days_max,
+            hot_city_max_bytes=hot_city_max_bytes,
+            check=args.check,
+        )
         sync_stretches(remote, root, reserve, datetime.now(UTC).date(), check=args.check)
     except (OSError, RuntimeError, ValueError, KeyError) as error:
         raise SystemExit(str(error)) from None

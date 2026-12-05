@@ -1,12 +1,10 @@
 """Report which clean tables exist for each requested service day."""
 
-from contextlib import nullcontext
 from datetime import date, timedelta
 from typing import Any
 
 import duckdb
 
-from transit_engine.cancellation import check_query, track_connection
 from transit_engine.clean_manifest import (
     ALERTS,
     FEED_POLLS,
@@ -16,10 +14,9 @@ from transit_engine.clean_manifest import (
     STOP_EVENTS,
     TRIP_DAYS,
     VEHICLE_POSITIONS,
-    parse_manifest,
     source_date,
 )
-from transit_engine.store import CITY, Store
+from transit_engine.store import CITY, ProbeSession, Store
 
 MAX_DAYS = 400
 TABLES = (
@@ -43,10 +40,9 @@ def data_health(store: Store, city: str, start: date, end: date) -> dict[str, An
     if (end - start).days + 1 > MAX_DAYS:
         raise ValueError(f"the range must be at most {MAX_DAYS} days")
     version = str(store.cleaning_version)
-    connection = track_connection(store.connect()) if store.s3_endpoint else nullcontext(None)
-    with connection as conn:
+    with store.probe_session() as probe_session:
         days = [
-            _day(store, conn, city, version, start + timedelta(days=offset))
+            _day(store, probe_session, city, version, start + timedelta(days=offset))
             for offset in range((end - start).days + 1)
         ]
     return {
@@ -60,14 +56,14 @@ def data_health(store: Store, city: str, start: date, end: date) -> dict[str, An
 
 def _day(
     store: Store,
-    conn: duckdb.DuckDBPyConnection | None,
+    session: ProbeSession | duckdb.DuckDBPyConnection | None,
     city: str,
     version: str,
     day: date,
 ) -> dict[str, Any]:
-    check_query()
-    directory = f"{store.root.rstrip('/')}/{city}/{day.isoformat()}/v{version}"
-    manifest_bytes, present = store.probe_directory(conn, directory)
+    inspection = store.inspect_day(
+        session, city, day, tuple(name for _, name in TABLES), version=version
+    )
     missing = {
         "service_date": day.isoformat(),
         "status": "missing",
@@ -75,21 +71,22 @@ def _day(
         "built_at_utc": None,
         "tables": {key: {"status": "missing"} for key, _ in TABLES},
     }
-    if manifest_bytes is None:
-        return {**missing, "reason": "no_manifest"}
-    parsed = parse_manifest(manifest_bytes, city, day.isoformat(), version)
-    if parsed is None:
-        return {**missing, "reason": "invalid_manifest"}
-    manifest, identities = parsed
-    if not identities:
+    if inspection.status == "missing":
+        return {**missing, "reason": inspection.reason}
+    assert inspection.manifest is not None
+    manifest = inspection.manifest
+    if inspection.status == "not_measured":
         return {
             "service_date": day.isoformat(),
             "status": "not_measured",
-            "reason": manifest["status"],
+            "reason": inspection.reason,
             "cleaning_version": version,
             "built_at_utc": manifest["built_at_utc"],
             "tables": {key: {"status": "not_measured"} for key, _ in TABLES},
         }
+    assert inspection.identities is not None and inspection.table_sizes is not None
+    identities = inspection.identities
+    table_sizes = inspection.table_sizes
     files = manifest["files"]
     tables: dict[str, Any] = {}
     complete = True
@@ -100,7 +97,7 @@ def _day(
             else:
                 tables[key] = {"status": "missing"}
             continue
-        size = store.file_size(conn, f"{directory}/{name}", present=present)
+        size = table_sizes.get(name)
         if size == identities[name][1]:
             tables[key] = {"status": "present", "rows": files[name]["rows"]}
         elif size is None:

@@ -2,6 +2,7 @@ import re
 from pathlib import Path
 
 UNIT = Path(__file__).parents[1] / "ops" / "linux" / "transit-engine.service"
+SYNC_UNIT = Path(__file__).parents[1] / "ops" / "linux" / "transit-engine-sync.service"
 # The catalogue and alert lanes query with 256 MiB each; Python itself needs about as much.
 SMALL_LANE_MIB = 256
 PYTHON_MIB = 256
@@ -47,3 +48,18 @@ def test_unit_configures_bounded_spill_directory_and_headroom() -> None:
     assert int(environment["ENGINE_QUERY_MEMORY_MIB"]) == 4096
     assert service["MemoryHigh"] == "9G"
     assert service["MemoryMax"] == "10G"
+
+
+def test_units_configure_cold_r2_fallback_and_overridable_hot_mirror_caps() -> None:
+    environment, _ = _settings()
+    assert environment["ENGINE_COLD_R2_ROOT"] == "s3://transit-clean"
+    assert environment["ENGINE_STRETCH_R2_ROOT"] == "s3://transit-clean"
+    unit_lines = UNIT.read_text(encoding="utf-8").splitlines()
+    assert "EnvironmentFile=-/etc/transit-engine/r2.env" in unit_lines
+
+    sync_lines = SYNC_UNIT.read_text(encoding="utf-8").splitlines()
+    defaults_idx = sync_lines.index(
+        "Environment=ENGINE_HOT_DAYS_MAX=180 ENGINE_HOT_CITY_MAX_MIB=12288"
+    )
+    env_file_idx = sync_lines.index("EnvironmentFile=/etc/transit-engine/engine.env")
+    assert defaults_idx < env_file_idx

@@ -1,5 +1,7 @@
 import hashlib
 import json
+import shutil
+from collections.abc import Sequence
 from datetime import date
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -7,7 +9,15 @@ from typing import BinaryIO
 
 import pytest
 
-from transit_engine.sync_clean import R2, REMOTE, sync, sync_stretches
+from transit_engine.store import COLD_MARKER, parse_cold_marker
+from transit_engine.sync_clean import (
+    R2,
+    REMOTE,
+    select_hot_days,
+    sync,
+    sync_stretches,
+)
+from transit_engine.sync_clean import main as sync_main
 
 DAY = "stm/2026-11-21/v3"
 MANIFEST = f"{DAY}/manifest.json"
@@ -294,3 +304,266 @@ def test_linux_sync_service_sets_provider_declarations() -> None:
         "Environment=ENGINE_PROVIDER_DECLARATIONS=/opt/transit-engine/current/apps/db/config/providers"
         in unit
     )
+
+
+def _clean_day_objects(
+    city: str, day: str, version: int = 3, *, payload_size: int = 16, marker: bytes = b""
+) -> dict[str, bytes]:
+    folder = f"{city}/{day}/v{version}"
+    stop_bytes = (f"stops-{city}-{day}-".encode() + marker).ljust(payload_size, b"s")
+    trip_bytes = (f"trips-{city}-{day}-".encode() + marker).ljust(payload_size, b"t")
+    tables = {"stop_events.parquet": stop_bytes, "trip_days.parquet": trip_bytes}
+    receipt = {
+        "provider": city,
+        "service_date": day,
+        "cleaning_version": str(version),
+        "built_at_utc": f"{day}T07:00:00Z",
+        "schedule_sha256": "a" * 64,
+        "files": {
+            name: {
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "byte_size": len(data),
+                "rows": 1,
+            }
+            for name, data in tables.items()
+        },
+        "row_counts_by_basis": {"stopped": 1},
+        "row_counts_by_state": {"observed": 1},
+    }
+    return {
+        **{f"{folder}/{name}": data for name, data in tables.items()},
+        f"{folder}/manifest.json": json.dumps(receipt).encode(),
+    }
+
+
+class MultiDayCleanBucket(R2):
+    def __init__(self, objects: dict[str, bytes]):
+        self.objects = dict(objects)
+        self.cat_reads: list[str] = []
+        self.downloads: list[str] = []
+
+    def inventory(self, version: int, cities: Sequence[str] | None = None) -> dict[str, int]:
+        return {key: len(data) for key, data in self.objects.items()}
+
+    def run(self, *args: str, output: BinaryIO | int = -1) -> bytes:
+        assert args[0] == "cat" and args[1].startswith(f"{REMOTE}/")
+        key = args[1].removeprefix(f"{REMOTE}/")
+        if key not in self.objects:
+            raise RuntimeError(f"Missing remote object: {key}")
+        self.cat_reads.append(key)
+        return self.objects[key]
+
+    def download(self, key: str, stream: BinaryIO) -> None:
+        self.downloads.append(key)
+        stream.write(self.objects[key])
+
+
+def test_select_hot_days_enforces_per_city_day_and_byte_caps_and_keeps_newest_day() -> None:
+    days = {
+        "stm/2026-11-01/v3/manifest.json": ("stm", "2026-11-01"),
+        "stm/2026-11-02/v3/manifest.json": ("stm", "2026-11-02"),
+        "stm/2026-11-03/v3/manifest.json": ("stm", "2026-11-03"),
+        "octranspo/2026-11-01/v3/manifest.json": ("octranspo", "2026-11-01"),
+        "octranspo/2026-11-02/v3/manifest.json": ("octranspo", "2026-11-02"),
+    }
+    sizes = {
+        "stm/2026-11-01/v3/manifest.json": 60,
+        "stm/2026-11-02/v3/manifest.json": 60,
+        "stm/2026-11-03/v3/manifest.json": 60,
+        "octranspo/2026-11-01/v3/manifest.json": 20,
+        "octranspo/2026-11-02/v3/manifest.json": 20,
+    }
+    # Byte cap is per-city: stm fits 2 days (120 <= 130), octranspo fits both days (40 <= 130).
+    assert select_hot_days(days, sizes, hot_days_max=10, hot_city_max_bytes=130) == {
+        "stm/2026-11-03/v3/manifest.json",
+        "stm/2026-11-02/v3/manifest.json",
+        "octranspo/2026-11-02/v3/manifest.json",
+        "octranspo/2026-11-01/v3/manifest.json",
+    }
+    # Day cap applies independently when stricter than the byte cap.
+    assert select_hot_days(days, sizes, hot_days_max=1, hot_city_max_bytes=0) == {
+        "stm/2026-11-03/v3/manifest.json",
+        "octranspo/2026-11-02/v3/manifest.json",
+    }
+    # Zero disables both caps.
+    assert select_hot_days(days, sizes, hot_days_max=0, hot_city_max_bytes=0) == set(days)
+    # Single newest day exceeding the byte cap is still kept hot; older days become cold.
+    oversized = {**sizes, "stm/2026-11-03/v3/manifest.json": 500}
+    assert select_hot_days(days, oversized, hot_days_max=10, hot_city_max_bytes=100) == {
+        "stm/2026-11-03/v3/manifest.json",
+        "octranspo/2026-11-02/v3/manifest.json",
+        "octranspo/2026-11-01/v3/manifest.json",
+    }
+
+
+def test_initial_sync_of_cold_days_skips_parquet_and_counts_only_hot_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    objects: dict[str, bytes] = {}
+    # Cold days carry 40 KiB of Parquet each; newest day carries 100 bytes of Parquet.
+    objects.update(_clean_day_objects("stm", "2026-11-01", payload_size=20_000))
+    objects.update(_clean_day_objects("stm", "2026-11-02", payload_size=20_000))
+    objects.update(_clean_day_objects("stm", "2026-11-03", payload_size=50))
+    remote = MultiDayCleanBucket(objects)
+
+    # Free space allows hot Parquet + all manifests, while rejecting cold Parquet if counted.
+    fake_free = 10_000
+    monkeypatch.setattr(
+        shutil, "disk_usage", lambda _path: shutil._ntuple_diskusage(100_000, 90_000, fake_free)
+    )
+    sync(remote, tmp_path, 3, reserve=5_000, hot_days_max=1, check=True)
+    assert remote.cat_reads == [] and remote.downloads == []
+
+    sync(remote, tmp_path, 3, reserve=5_000, hot_days_max=1)
+    # Only the newest day's Parquet files were downloaded.
+    assert set(remote.downloads) == {
+        "stm/2026-11-03/v3/stop_events.parquet",
+        "stm/2026-11-03/v3/trip_days.parquet",
+    }
+    # Every day keeps its local manifest.json; cold days carry .cold-r2 and no Parquet.
+    for cold_day in ("2026-11-01", "2026-11-02"):
+        day_dir = tmp_path / "stm" / cold_day / "v3"
+        manifest_bytes = (day_dir / "manifest.json").read_bytes()
+        assert manifest_bytes == objects[f"stm/{cold_day}/v3/manifest.json"]
+        cold_raw = (day_dir / COLD_MARKER).read_bytes()
+        assert parse_cold_marker(cold_raw, hashlib.sha256(manifest_bytes).hexdigest())
+        assert list(day_dir.glob("*.parquet")) == []
+
+    hot_dir = tmp_path / "stm" / "2026-11-03" / "v3"
+    assert (hot_dir / "manifest.json").is_file()
+    assert not (hot_dir / COLD_MARKER).exists()
+    assert sorted(p.name for p in hot_dir.glob("*.parquet")) == [
+        "stop_events.parquet",
+        "trip_days.parquet",
+    ]
+
+    # Repeat sync does zero R2 reads or downloads and leaves mirror stamp untouched.
+    stamp_before = (tmp_path / ".record-v3").stat().st_mtime_ns
+    remote.cat_reads.clear()
+    remote.downloads.clear()
+    sync(remote, tmp_path, 3, reserve=0, hot_days_max=1)
+    assert remote.cat_reads == [] and remote.downloads == []
+    assert (tmp_path / ".record-v3").stat().st_mtime_ns == stamp_before
+
+
+def test_pruning_aged_hot_days_verifies_r2_writes_cold_marker_before_unlink_and_rehydrates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    objects: dict[str, bytes] = {}
+    for day in ("2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04"):
+        objects.update(_clean_day_objects("stm", day, payload_size=64))
+    remote = MultiDayCleanBucket(objects)
+
+    # Start with all 4 days hot on disk.
+    sync(remote, tmp_path, 3, reserve=0, hot_days_max=4)
+    for day in ("2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04"):
+        day_dir = tmp_path / "stm" / day / "v3"
+        assert (day_dir / "stop_events.parquet").is_file()
+        assert not (day_dir / COLD_MARKER).exists()
+
+    # Break R2 parity for 11-01 (manifest mismatch) and 11-02 (missing remote Parquet),
+    # and corrupt local Parquet on 11-03; only a clean day (11-01 once restored) may prune.
+    orig_m1 = remote.objects["stm/2026-11-01/v3/manifest.json"]
+    remote.objects["stm/2026-11-01/v3/manifest.json"] = _clean_day_objects(
+        "stm", "2026-11-01", payload_size=64, marker=b"tampered"
+    )["stm/2026-11-01/v3/manifest.json"]
+    saved_stop_2 = remote.objects.pop("stm/2026-11-02/v3/stop_events.parquet")
+    local_trip_3 = tmp_path / "stm" / "2026-11-03" / "v3" / "trip_days.parquet"
+    orig_local_trip_3 = local_trip_3.read_bytes()
+    local_trip_3.write_bytes(b"!" * len(orig_local_trip_3))
+
+    sync(remote, tmp_path, 3, reserve=0, hot_days_max=1)
+    # All three unverified older days keep their local Parquet files and get no .cold-r2 marker.
+    for day in ("2026-11-01", "2026-11-02", "2026-11-03"):
+        day_dir = tmp_path / "stm" / day / "v3"
+        assert (day_dir / "stop_events.parquet").is_file()
+        assert (day_dir / "trip_days.parquet").is_file()
+        assert not (day_dir / COLD_MARKER).exists()
+
+    # Restore parity for 11-01..11-03 and verify .cold-r2 exists BEFORE any .parquet unlink.
+    remote.objects["stm/2026-11-01/v3/manifest.json"] = orig_m1
+    remote.objects["stm/2026-11-02/v3/stop_events.parquet"] = saved_stop_2
+    local_trip_3.write_bytes(orig_local_trip_3)
+
+    unlinked_parquet: list[Path] = []
+    original_unlink = Path.unlink
+
+    def spy_unlink(self: Path, missing_ok: bool = False) -> None:
+        if self.suffix == ".parquet":
+            assert (self.parent / COLD_MARKER).is_file()
+            assert (self.parent / "manifest.json").is_file()
+            unlinked_parquet.append(self)
+        original_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", spy_unlink)
+    stamp = tmp_path / ".record-v3"
+    stamp.unlink()
+
+    # Byte cap of 150 bytes keeps 11-04 (128 bytes) hot and prunes 11-01..11-03 to cold.
+    sync(remote, tmp_path, 3, reserve=0, hot_days_max=10, hot_city_max_bytes=150)
+    assert len(unlinked_parquet) == 6
+    assert stamp.is_file()
+    for day in ("2026-11-01", "2026-11-02", "2026-11-03"):
+        day_dir = tmp_path / "stm" / day / "v3"
+        assert (day_dir / "manifest.json").is_file()
+        assert (day_dir / COLD_MARKER).is_file()
+        assert list(day_dir.glob("*.parquet")) == []
+    assert (tmp_path / "stm" / "2026-11-04" / "v3" / "stop_events.parquet").is_file()
+
+    # Increase budget to 300 bytes (fits 11-04 + 11-03 = 256 bytes): 11-03 re-hydrates cleanly.
+    remote.downloads.clear()
+    stamp.unlink()
+    sync(remote, tmp_path, 3, reserve=0, hot_days_max=10, hot_city_max_bytes=300)
+    assert stamp.is_file()
+    assert set(remote.downloads) == {
+        "stm/2026-11-03/v3/stop_events.parquet",
+        "stm/2026-11-03/v3/trip_days.parquet",
+    }
+    hydrated_dir = tmp_path / "stm" / "2026-11-03" / "v3"
+    assert not (hydrated_dir / COLD_MARKER).exists()
+    assert (hydrated_dir / "stop_events.parquet").read_bytes() == objects[
+        "stm/2026-11-03/v3/stop_events.parquet"
+    ]
+    assert (hydrated_dir / "trip_days.parquet").read_bytes() == objects[
+        "stm/2026-11-03/v3/trip_days.parquet"
+    ]
+    assert (tmp_path / "stm" / "2026-11-02" / "v3" / COLD_MARKER).is_file()
+
+
+def test_sync_main_reads_hot_tier_limits_from_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict[str, int] = {}
+    monkeypatch.setattr("transit_engine.sync_clean.sys.platform", "linux")
+    monkeypatch.setattr("transit_engine.sync_clean.sys.argv", ["sync_clean", "--check"])
+    monkeypatch.setattr("transit_engine.sync_clean.R2", lambda: object())
+    monkeypatch.setenv("ENGINE_CLEAN_ROOT", str(tmp_path))
+    monkeypatch.setenv("ENGINE_HOT_DAYS_MAX", "0")
+    monkeypatch.setenv("ENGINE_HOT_CITY_MAX_MIB", "64")
+
+    def fake_sync(
+        _remote: object,
+        _root: Path,
+        _version: int,
+        _reserve: int,
+        *,
+        hot_days_max: int,
+        hot_city_max_bytes: int,
+        check: bool,
+    ) -> None:
+        captured["hot_days_max"] = hot_days_max
+        captured["hot_city_max_bytes"] = hot_city_max_bytes
+        captured["check"] = int(check)
+
+    monkeypatch.setattr("transit_engine.sync_clean.sync", fake_sync)
+    monkeypatch.setattr("transit_engine.sync_clean.sync_stretches", lambda *_a, **_kw: None)
+    sync_main()
+    assert captured == {
+        "hot_days_max": 0,
+        "hot_city_max_bytes": 64 * 1024**2,
+        "check": 1,
+    }
+
+    monkeypatch.setenv("ENGINE_HOT_DAYS_MAX", "-1")
+    with pytest.raises(SystemExit, match="ENGINE_HOT_DAYS_MAX must be at least 0"):
+        sync_main()

@@ -5,17 +5,16 @@ from __future__ import annotations
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from hashlib import sha256
 from time import perf_counter
 from typing import Any, Literal
 
 import duckdb
 
-from transit_engine.cancellation import check_query, track_connection
+from transit_engine.cancellation import check_query
 from transit_engine.cities import public_declaration, service_query
-from transit_engine.clean_manifest import VEHICLE_POSITIONS, parse_manifest, source_date
+from transit_engine.clean_manifest import VEHICLE_POSITIONS, source_date
 from transit_engine.measures.model import Language, Text, render_csv
-from transit_engine.store import CITY, Store
+from transit_engine.store import CITY, ProbeSession, Store
 
 GPS_INTEGRITY_METHOD_VERSION = "gps-integrity-v1"
 MAX_DAYS = 400
@@ -384,7 +383,6 @@ def compute_day_gps_integrity(
     if store.partial_results is not None and receipt_sha is not None:
         key = (
             "day_gps_integrity_v1",
-            store.root,
             city,
             day_iso,
             version,
@@ -397,32 +395,22 @@ def compute_day_gps_integrity(
 
 def _probe_positions(
     store: Store,
-    conn: duckdb.DuckDBPyConnection | None,
+    session: ProbeSession | duckdb.DuckDBPyConnection | None,
     city: str,
     version: str,
     day: date,
 ) -> tuple[str, str | None, str | None, dict[str, Any] | None, str | None]:
-    check_query()
-    directory = f"{store.root.rstrip('/')}/{city}/{day.isoformat()}/v{version}"
-    manifest_bytes, present = store.probe_directory(conn, directory)
-    if manifest_bytes is None:
-        return "missing", "no_manifest", None, None, None
-    parsed = parse_manifest(manifest_bytes, city, day.isoformat(), version)
-    if parsed is None:
-        return "missing", "invalid_manifest", None, None, None
-    manifest, identities = parsed
-    if not identities:
-        return "not_measured", str(manifest["status"]), None, manifest, None
-    if VEHICLE_POSITIONS not in identities:
-        return "incomplete", "file_missing", None, manifest, None
-    path = f"{directory}/{VEHICLE_POSITIONS}"
-    size = store.file_size(conn, path, present=present)
-    if size is None:
-        return "incomplete", "file_missing", None, manifest, None
-    if size != identities[VEHICLE_POSITIONS][1]:
-        return "incomplete", "size_mismatch", None, manifest, None
-    receipt_sha = sha256(manifest_bytes).hexdigest() if store.s3_endpoint is None else None
-    return "present", None, path, manifest, receipt_sha
+    inspection = store.inspect_day(session, city, day, (VEHICLE_POSITIONS,), version=version)
+    if inspection.status != "present":
+        return inspection.status, inspection.reason, None, inspection.manifest, None
+    assert inspection.data_directory is not None
+    return (
+        "present",
+        None,
+        f"{inspection.data_directory}/{VEHICLE_POSITIONS}",
+        inspection.manifest,
+        inspection.manifest_sha256,
+    )
 
 
 def gps_integrity(store: Store, city: str, start: date, end: date) -> dict[str, Any]:
@@ -464,13 +452,12 @@ def gps_integrity(store: Store, city: str, start: date, end: date) -> dict[str, 
             },
         }
 
-    probe_ctx = track_connection(store.connect()) if store.s3_endpoint else nullcontext(None)
     probed: list[tuple[date, str, str | None, str | None, dict[str, Any] | None, str | None]] = []
-    with probe_ctx as probe_conn:
+    with store.probe_session() as probe_session:
         for offset in range((end - start).days + 1):
             day = start + timedelta(days=offset)
             status, reason, path, manifest, receipt_sha = _probe_positions(
-                store, probe_conn, city, version, day
+                store, probe_session, city, version, day
             )
             probed.append((day, status, reason, path, manifest, receipt_sha))
 

@@ -3,20 +3,19 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from contextlib import nullcontext
 from datetime import date
 from time import perf_counter
 from typing import Any
 
 import duckdb
 
-from transit_engine.cancellation import check_query, track_connection
+from transit_engine.cancellation import check_query
 from transit_engine.cities import public_declaration, service_query
-from transit_engine.clean_manifest import SCHEDULED_STOP_TIMES, parse_manifest
+from transit_engine.clean_manifest import SCHEDULED_STOP_TIMES
 from transit_engine.measures.model import STATES, Language, Text, format_gtfs_time, render_csv
 from transit_engine.schedule import PERIODS
 from transit_engine.series import DAY_TYPES
-from transit_engine.store import CITY, Store
+from transit_engine.store import CITY, ProbeSession, Store
 
 SCHEDULE_DIFF_METHOD_VERSION = "schedule-diff-v1"
 
@@ -67,42 +66,32 @@ def _day_type(day: date) -> str:
 
 def _probe_schedule_day(
     store: Store,
-    conn: duckdb.DuckDBPyConnection | None,
+    session: ProbeSession | duckdb.DuckDBPyConnection | None,
     city: str,
     version: str,
     day: date,
 ) -> tuple[dict[str, Any], str | None]:
-    check_query()
-    directory = f"{store.root.rstrip('/')}/{city}/{day.isoformat()}/v{version}"
-    manifest_bytes, present = store.probe_directory(conn, directory)
+    inspection = store.inspect_day(session, city, day, (SCHEDULED_STOP_TIMES,), version=version)
     base: dict[str, Any] = {
         "service_date": day.isoformat(),
         "day_type": _day_type(day),
         "cleaning_version": version,
         "schedule_sha256": None,
     }
-    if manifest_bytes is None:
-        return {**base, "status": "missing", "reason": "no_manifest"}, None
-    parsed = parse_manifest(manifest_bytes, city, day.isoformat(), version)
-    if parsed is None:
-        return {**base, "status": "missing", "reason": "invalid_manifest"}, None
-    manifest, identities = parsed
-    if not identities:
-        return {**base, "status": "not_measured", "reason": manifest["status"]}, None
-    if SCHEDULED_STOP_TIMES not in identities:
-        return {**base, "status": "missing", "reason": "file_missing"}, None
-    path = f"{directory}/{SCHEDULED_STOP_TIMES}"
-    size = store.file_size(conn, path, present=present)
-    if size is None:
-        return {**base, "status": "missing", "reason": "file_missing"}, None
-    if size != identities[SCHEDULED_STOP_TIMES][1]:
-        return {**base, "status": "incomplete", "reason": "size_mismatch"}, None
+    if inspection.status == "missing":
+        return {**base, "status": "missing", "reason": inspection.reason}, None
+    if inspection.status == "not_measured":
+        return {**base, "status": "not_measured", "reason": inspection.reason}, None
+    if inspection.status == "incomplete":
+        status = "missing" if inspection.reason == "file_missing" else "incomplete"
+        return {**base, "status": status, "reason": inspection.reason}, None
+    assert inspection.manifest is not None and inspection.data_directory is not None
     return {
         **base,
         "status": "present",
         "reason": None,
-        "schedule_sha256": manifest["schedule_sha256"],
-    }, path
+        "schedule_sha256": inspection.manifest["schedule_sha256"],
+    }, f"{inspection.data_directory}/{SCHEDULED_STOP_TIMES}"
 
 
 def _read_day_trips(
@@ -282,10 +271,13 @@ def schedule_diff(
     public_declaration(city)
 
     version = str(store.cleaning_version)
-    probe_ctx = track_connection(store.connect()) if store.s3_endpoint else nullcontext(None)
-    with probe_ctx as probe_conn:
-        before_day, before_path = _probe_schedule_day(store, probe_conn, city, version, before)
-        after_day, after_path = _probe_schedule_day(store, probe_conn, city, version, after)
+    with store.probe_session() as probe_session:
+        before_day, before_path = _probe_schedule_day(
+            store, probe_session, city, version, before
+        )
+        after_day, after_path = _probe_schedule_day(
+            store, probe_session, city, version, after
+        )
 
     days_pending = sum(
         day["status"] not in {"present", "not_measured"} for day in (before_day, after_day)

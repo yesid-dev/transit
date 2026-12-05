@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from contextlib import nullcontext
 from datetime import UTC, date, datetime, time, timedelta
 from time import perf_counter
 from typing import Any
 
 import duckdb
 
-from transit_engine.cancellation import check_query, track_connection
+from transit_engine.cancellation import check_query
 from transit_engine.capture import poll_coverage_sql, set_poll_age_limits
 from transit_engine.cities import public_declaration, service_query, service_zone
 from transit_engine.clean_manifest import (
@@ -18,7 +17,6 @@ from transit_engine.clean_manifest import (
     SCHEDULED_STOP_TIMES,
     TRIP_DAYS,
     VEHICLE_POSITIONS,
-    parse_manifest,
 )
 from transit_engine.measures.families.vehicles import (
     _tracked_vehicles_ctes,
@@ -30,7 +28,7 @@ from transit_engine.measures.families.vehicles import (
 )
 from transit_engine.measures.model import STATES, Language, Text, format_gtfs_time, render_csv
 from transit_engine.series import DAY_TYPES
-from transit_engine.store import CITY, Store
+from transit_engine.store import CITY, ProbeSession, Store
 
 FLEET_SUPPLY_METHOD_VERSION = "fleet-supply-v1"
 VALID_STEPS = (15, 60)
@@ -104,45 +102,24 @@ def _has_vehicle_positions_feed(declaration: dict[str, Any]) -> bool:
 
 def _probe_day(
     store: Store,
-    conn: duckdb.DuckDBPyConnection | None,
+    session: ProbeSession | duckdb.DuckDBPyConnection | None,
     city: str,
     version: str,
     day: date,
 ) -> tuple[dict[str, Any], dict[str, str] | None, dict[str, Any] | None]:
-    check_query()
-    directory = f"{store.root.rstrip('/')}/{city}/{day.isoformat()}/v{version}"
-    manifest_bytes, present = store.probe_directory(conn, directory)
+    inspection = store.inspect_day(session, city, day, _REQUIRED_TABLES, version=version)
     base: dict[str, Any] = {
         "service_date": day.isoformat(),
         "day_type": _day_type(day),
         "cleaning_version": version,
-        "status": "missing",
-        "reason": None,
+        "status": inspection.status,
+        "reason": inspection.reason,
     }
-    if manifest_bytes is None:
-        return {**base, "reason": "no_manifest"}, None, None
-    parsed = parse_manifest(manifest_bytes, city, day.isoformat(), version)
-    if parsed is None:
-        return {**base, "reason": "invalid_manifest"}, None, None
-    manifest, identities = parsed
-    if not identities:
-        return (
-            {**base, "status": "not_measured", "reason": str(manifest["status"])},
-            None,
-            manifest,
-        )
-    paths: dict[str, str] = {}
-    for table in _REQUIRED_TABLES:
-        if table not in identities:
-            return {**base, "status": "incomplete", "reason": "file_missing"}, None, manifest
-        path = f"{directory}/{table}"
-        size = store.file_size(conn, path, present=present)
-        if size is None:
-            return {**base, "status": "incomplete", "reason": "file_missing"}, None, manifest
-        if size != identities[table][1]:
-            return {**base, "status": "incomplete", "reason": "size_mismatch"}, None, manifest
-        paths[table] = path
-    return {**base, "status": "present", "reason": None}, paths, manifest
+    if inspection.status != "present":
+        return base, None, inspection.manifest
+    assert inspection.data_directory is not None
+    paths = {table: f"{inspection.data_directory}/{table}" for table in _REQUIRED_TABLES}
+    return base, paths, inspection.manifest
 
 
 def _unmeasured_answer(
@@ -293,9 +270,8 @@ def fleet_supply(
             started=started,
         )
 
-    probe_ctx = track_connection(store.connect()) if store.s3_endpoint else nullcontext(None)
-    with probe_ctx as probe_conn:
-        day_info, paths, manifest = _probe_day(store, probe_conn, city, version, day)
+    with store.probe_session() as probe_session:
+        day_info, paths, manifest = _probe_day(store, probe_session, city, version, day)
 
     if paths is None or manifest is None:
         days_pending = 1 if day_info["status"] in ("missing", "incomplete") else 0

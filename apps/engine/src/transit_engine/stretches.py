@@ -24,7 +24,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from hashlib import sha256
-from importlib.metadata import distribution
 from pathlib import Path
 
 import duckdb
@@ -32,7 +31,7 @@ import duckdb
 from transit_engine.cancellation import check_query
 from transit_engine.clean_manifest import STRETCH_VERSION
 from transit_engine.series import local_hour_sql
-from transit_engine.store import CITY, Store
+from transit_engine.store import CITY, Store, load_httpfs
 
 TABLES = ("stretches", "stretch_passes", "stretch_summary")
 MONTH_TABLES = ("stretches", "stretch_summary")
@@ -210,13 +209,7 @@ def remote_stretches(conn: duckdb.DuckDBPyConnection) -> Store | None:
         re.fullmatch(r"[a-z0-9-]+\.r2\.cloudflarestorage\.com", endpoint) and key and secret
     ):
         raise ValueError("ENGINE_STRETCH_R2_ROOT needs an s3:// bucket and the R2 read key")
-    try:
-        conn.execute("LOAD httpfs")
-    except duckdb.Error:
-        # Local engines do not install extensions; load the locked wheel's binary.
-        wheel = distribution("duckdb-core-ext-httpfs")
-        binary = next(file for file in wheel.files or () if file.name == "httpfs.duckdb_extension")
-        conn.load_extension(str(wheel.locate_file(binary)))
+    load_httpfs(conn)
     conn.execute(
         """CREATE OR REPLACE SECRET stretch_r2 (
             TYPE s3, KEY_ID ?, SECRET ?, ENDPOINT ?, REGION 'auto', URL_STYLE 'path',

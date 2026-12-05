@@ -400,7 +400,7 @@ def daily_partial[T](
     if store.partial_results is None or day not in window.partial_receipts:
         return compute()
     key: tuple[str | None, ...] = (
-        store.root, question.city, day, str(window.versions[day]), family.id,
+        "daily_partial_v1", question.city, day, str(window.versions[day]), family.id,
         family.method_version, measure, question.group, question.vehicle, question.stop,
         window.partial_receipts[day],
     )
@@ -613,22 +613,35 @@ def attach_punctuality_coverage(
         manifest = window.day_manifests.get(day_iso)
         if manifest is None:
             continue
-        version = str(window.versions.get(day_iso, store.cleaning_version))
-        directory = f"{store.root.rstrip('/')}/{question.city}/{day_iso}/v{version}"
+        version_num = window.versions.get(day_iso, store.cleaning_version)
+        version = str(version_num)
+        day_date = date.fromisoformat(day_iso)
+        source = (
+            store
+            if version_num == store.cleaning_version
+            else replace(store, cleaning_version=version_num)
+        )
         files_meta = manifest.get("files") or {}
-        trip_path = f"{directory}/{TRIP_DAYS}" if TRIP_DAYS in files_meta else None
-        polls_path = f"{directory}/{FEED_POLLS}" if FEED_POLLS in files_meta else None
-        if store.s3_endpoint is None:
-            if trip_path is not None and not Path(trip_path).is_file():
-                trip_path = None
-            if polls_path is not None and not Path(polls_path).is_file():
-                polls_path = None
+        if TRIP_DAYS in window.paths and len(window.paths[TRIP_DAYS]) == len(stop_paths):
+            trip_path: str | None = window.paths[TRIP_DAYS][idx]
+        elif TRIP_DAYS in files_meta:
+            resolved_trips = source.files(conn, question.city, day_date, (TRIP_DAYS,))
+            trip_path = resolved_trips[0] if resolved_trips else None
+        else:
+            trip_path = None
+        if FEED_POLLS in window.paths and len(window.paths[FEED_POLLS]) == len(stop_paths):
+            polls_path: str | None = window.paths[FEED_POLLS][idx]
+        elif FEED_POLLS in files_meta:
+            resolved_polls = source.files(conn, question.city, day_date, (FEED_POLLS,))
+            polls_path = resolved_polls[0] if resolved_polls else None
+        else:
+            polls_path = None
         summary = compute_day_coverage(
             conn,
             store,
             question.city,
             version,
-            date.fromisoformat(day_iso),
+            day_date,
             declaration,
             stop_events_path=stop_paths[idx],
             trip_days_path=trip_path,

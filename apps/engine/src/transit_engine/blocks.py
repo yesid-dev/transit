@@ -3,25 +3,23 @@
 from __future__ import annotations
 
 from collections import defaultdict, deque
-from contextlib import nullcontext
 from datetime import date
 from time import perf_counter
 from typing import Any
 
 import duckdb
 
-from transit_engine.cancellation import check_query, track_connection
+from transit_engine.cancellation import check_query
 from transit_engine.cities import public_declaration, service_query
 from transit_engine.clean_manifest import (
     BLOCK_ID_VERSION,
     SCHEDULED_STOP_TIMES,
     STOP_EVENTS,
     TRIP_DAYS,
-    parse_manifest,
 )
 from transit_engine.measures.model import STATES, Language, Text, format_gtfs_time, render_csv
 from transit_engine.series import DAY_TYPES
-from transit_engine.store import CITY, Store
+from transit_engine.store import CITY, ProbeSession, Store
 
 BLOCKS_METHOD_VERSION = "blocks-v1"
 MAX_BFS_HOPS = 4
@@ -104,41 +102,24 @@ def _day_type(day: date) -> str:
 
 def _probe_day(
     store: Store,
-    conn: duckdb.DuckDBPyConnection | None,
+    session: ProbeSession | duckdb.DuckDBPyConnection | None,
     city: str,
     version: str,
     day: date,
 ) -> tuple[dict[str, Any], dict[str, str] | None]:
-    check_query()
-    directory = f"{store.root.rstrip('/')}/{city}/{day.isoformat()}/v{version}"
-    manifest_bytes, present = store.probe_directory(conn, directory)
+    inspection = store.inspect_day(session, city, day, _REQUIRED_TABLES, version=version)
     base: dict[str, Any] = {
         "service_date": day.isoformat(),
         "day_type": _day_type(day),
         "cleaning_version": version,
-        "status": "missing",
-        "reason": None,
+        "status": inspection.status,
+        "reason": inspection.reason,
     }
-    if manifest_bytes is None:
-        return {**base, "reason": "no_manifest"}, None
-    parsed = parse_manifest(manifest_bytes, city, day.isoformat(), version)
-    if parsed is None:
-        return {**base, "reason": "invalid_manifest"}, None
-    manifest, identities = parsed
-    if not identities:
-        return {**base, "status": "not_measured", "reason": str(manifest["status"])}, None
-    paths: dict[str, str] = {}
-    for table in _REQUIRED_TABLES:
-        if table not in identities:
-            return {**base, "status": "incomplete", "reason": "file_missing"}, None
-        path = f"{directory}/{table}"
-        size = store.file_size(conn, path, present=present)
-        if size is None:
-            return {**base, "status": "incomplete", "reason": "file_missing"}, None
-        if size != identities[table][1]:
-            return {**base, "status": "incomplete", "reason": "size_mismatch"}, None
-        paths[table] = path
-    return {**base, "status": "present", "reason": None}, paths
+    if inspection.status != "present":
+        return base, None
+    assert inspection.data_directory is not None
+    paths = {table: f"{inspection.data_directory}/{table}" for table in _REQUIRED_TABLES}
+    return base, paths
 
 
 def _empty_answer(
@@ -499,9 +480,8 @@ def block_shifts(
     version = str(store.cleaning_version)
     blocks_supported = store.cleaning_version >= BLOCK_ID_VERSION
 
-    probe_ctx = track_connection(store.connect()) if store.s3_endpoint else nullcontext(None)
-    with probe_ctx as probe_conn:
-        day_info, paths = _probe_day(store, probe_conn, city, version, day)
+    with store.probe_session() as probe_session:
+        day_info, paths = _probe_day(store, probe_session, city, version, day)
 
     if paths is None:
         days_pending = 1 if day_info["status"] in ("missing", "incomplete") else 0
