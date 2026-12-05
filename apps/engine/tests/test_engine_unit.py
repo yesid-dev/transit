@@ -45,5 +45,5 @@ def test_unit_configures_bounded_spill_directory_and_headroom() -> None:
     assert environment["ENGINE_TEMP_DIR"] == "%C/transit-engine-tmp"
     assert int(environment["ENGINE_MAX_TEMP_MIB"]) == 2048
     assert int(environment["ENGINE_QUERY_MEMORY_MIB"]) == 4096
-    assert service["MemoryHigh"] == "10G"
-    assert service["MemoryMax"] == "12G"
+    assert service["MemoryHigh"] == "9G"
+    assert service["MemoryMax"] == "10G"
