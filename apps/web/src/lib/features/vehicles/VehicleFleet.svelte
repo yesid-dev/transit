@@ -923,7 +923,7 @@
 		? t('What changes without vehicle numbers', 'Ce qui change sans numéro de véhicule')
 		: title}
 	titleAside={untracked || liveMode ? undefined : stamp}
-	search={untracked
+	search={untracked || (liveMode && modeNotice)
 		? undefined
 		: {
 				url: location,
@@ -939,7 +939,9 @@
 	bind:searchValue={query}
 	bind:searchPending={searchTyping}
 	{summary}
-	resultCountText={waitingForRows || !hasListing ? '' : filterCountText(count, countLabels, locale)}
+	resultCountText={waitingForRows || !hasListing || (liveMode && modeNotice)
+		? ''
+		: filterCountText(count, countLabels, locale)}
 	children={fleetRows}
 	{more}
 	about={untracked ? undefined : methodology}

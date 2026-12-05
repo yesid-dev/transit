@@ -50,13 +50,17 @@ export function liveSummary(
 	snapshot: CaptureSnapshot,
 	now: number,
 	routeType?: number,
+	/** Each line's vehicle type, for publications older than the per-vehicle `route_type`. */
+	routeTypesById?: ReadonlyMap<string, number | null | undefined>,
 ): LiveSummary {
 	const projected = captureVehicles(snapshot, now);
-	const network = captureNetwork(snapshot, now, projected, { routeType });
+	const network = captureNetwork(snapshot, now, projected, { routeType, routeTypesById });
 	const vehicles =
 		routeType === undefined
 			? projected.vehicles
-			: projected.vehicles.filter((vehicle) => vehicleRouteType(vehicle) === routeType);
+			: projected.vehicles.filter(
+					(vehicle) => vehicleRouteType(vehicle, routeTypesById) === routeType,
+				);
 	let alerts: LiveSummary['alerts'] = null;
 	try {
 		const file = captureAlerts(snapshot, now);

@@ -10,7 +10,7 @@ import sqlite3
 import sys
 import time
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -115,6 +115,7 @@ def _vehicles(
     manifest: ProviderManifest,
     route_types: Mapping[str, int] | None = None,
     trip_routes: Mapping[str, str] | None = None,
+    excluded_trips: Collection[str] = (),
 ) -> tuple[LiveVehiclePosition, ...]:
     rows: list[LiveVehiclePosition] = []
     hidden = set(manifest.realtime.unpublished_vehicle_fields)
@@ -133,7 +134,14 @@ def _vehicles(
         route_id = raw_route_id or (
             trip_routes.get(trip_id) if trip_routes and trip_id is not None else None
         )
-        if reading.coords is None or route_id in gap_routes or "position" in hidden:
+        # Gap exclusion reads the raw descriptor, so hiding a field never lets a
+        # vehicle on a line without live data through.
+        in_gap = (
+            state.route_id in gap_routes
+            or route_id in gap_routes
+            or (state.trip_id is not None and state.trip_id in excluded_trips)
+        )
+        if reading.coords is None or in_gap or "position" in hidden:
             continue
         lat, lon = reading.coords
         bounds = manifest.provider.bounds
@@ -652,6 +660,8 @@ class LivePublisher:
         # realtime descriptors that omit a trip_id or carry a route short name.
         self._scheduled_trips: frozenset[str] = frozenset()
         self._trip_routes: Mapping[str, str] = {}
+        # Trips of lines without live data, so trip-only gap vehicles stay out.
+        self._excluded_trips: frozenset[str] = frozenset()
         self._route_identity = RouteIdentity()
 
     def use_schedule(self, days: Mapping[date, DaySchedule | None], today: date) -> None:
@@ -672,9 +682,15 @@ class LivePublisher:
                 for trip_id, span in today_schedule.trips.items():
                     if span.route_id:
                         new_trip_routes[trip_id] = span.route_id
-            if new_trips != self._scheduled_trips or new_trip_routes != self._trip_routes:
+            new_excluded = frozenset(trip for day in loaded for trip in day.excluded_trips)
+            if (
+                new_trips != self._scheduled_trips
+                or new_trip_routes != self._trip_routes
+                or new_excluded != self._excluded_trips
+            ):
                 self._scheduled_trips = new_trips
                 self._trip_routes = new_trip_routes
+                self._excluded_trips = new_excluded
                 changed = True
         if today_schedule is not None and today_schedule.route_types:
             if (
@@ -727,6 +743,7 @@ class LivePublisher:
                 self.manifest,
                 self._route_types,
                 self._trip_routes,
+                self._excluded_trips,
             )
             if capture.family == "vehicle_positions"
             else _trip_updates(message, capture.captured_at_utc, poll.feed_timestamp_utc)

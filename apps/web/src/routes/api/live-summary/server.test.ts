@@ -3,6 +3,7 @@ import { GET } from './+server';
 
 const engine = vi.hoisted(() => ({
 	getCaptureResponse: vi.fn<(city: string) => Promise<Response | null>>(),
+	getScheduleEdition: vi.fn<(city: string) => Promise<unknown>>(),
 }));
 vi.mock('#lib/server/engine.ts', () => engine);
 
@@ -15,7 +16,7 @@ const feed = {
 	source_lag_seconds: 0,
 	read_failed: false,
 };
-const vehicle = (id: string, route: string, routeType: number) => ({
+const vehicle = (id: string, route: string, routeType?: number) => ({
 	id,
 	vehicle_id: id,
 	trip_id: null,
@@ -61,6 +62,45 @@ function get(query: string) {
 beforeEach(() => {
 	engine.getCaptureResponse.mockReset();
 	engine.getCaptureResponse.mockImplementation(async () => Response.json(capture));
+	engine.getScheduleEdition.mockReset();
+	engine.getScheduleEdition.mockResolvedValue(null);
+});
+
+// A publication from before per-vehicle types: vehicles carry no route_type.
+const olderCapture = {
+	...capture,
+	vehicle_positions: [vehicle('1', '24'), vehicle('2', '51'), vehicle('3', '1')],
+};
+
+it('types an older publication from the schedule when a vehicle type is chosen', async () => {
+	engine.getCaptureResponse.mockImplementation(async () => Response.json(olderCapture));
+	engine.getScheduleEdition.mockResolvedValue({
+		routes: [
+			{ id: '24', type: 3 },
+			{ id: '51', type: 3 },
+			{ id: '1', type: 1 },
+		],
+	});
+	const bus = await get('city=stm&route_type=3');
+	expect(bus.status).toBe(200);
+	expect((await bus.json()).network.vehicles_in_service).toBe(2);
+	expect(engine.getScheduleEdition).toHaveBeenCalledWith('stm', null, expect.any(AbortSignal));
+});
+
+it('says an older publication is unavailable by type when the schedule is missing', async () => {
+	engine.getCaptureResponse.mockImplementation(async () => Response.json(olderCapture));
+	const bus = await get('city=stm&route_type=3');
+	expect(bus.status).toBe(503);
+	expect(await bus.json()).toEqual({ state: 'unavailable' });
+	// The whole network needs no types.
+	const all = await get('city=stm');
+	expect(all.status).toBe(200);
+	expect((await all.json()).network.vehicles_in_service).toBe(3);
+});
+
+it('reads no schedule when the publication types its vehicles', async () => {
+	await get('city=stm&route_type=3');
+	expect(engine.getScheduleEdition).not.toHaveBeenCalled();
 });
 
 it('narrows the Live now summary to the chosen vehicle type', async () => {

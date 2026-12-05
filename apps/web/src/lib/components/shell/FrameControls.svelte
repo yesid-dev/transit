@@ -527,8 +527,9 @@
 				{@render periodContent()}
 			</RailCard>
 		{/if}
-		{@render beforeCuts?.()}
 	{/if}
+	<!-- Mode is a frame cut beside View and Period, so a screen's own filters (which can mount
+	     once live data arrives) come after it and never push it down. -->
 	{#if frame.showModeCut && !inlineMode}
 		<RailCard
 			label={copy.mode}
@@ -544,6 +545,9 @@
 				variant="joined-grid"
 			/>
 		</RailCard>
+	{/if}
+	{#if !extension}
+		{@render beforeCuts?.()}
 	{/if}
 	{#if frame.showDayCut}
 		<RailCard

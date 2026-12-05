@@ -168,7 +168,14 @@
 	</FactRow>
 {/snippet}
 
-<RecordCard interactive title={t.live} class="overview-live" {stamp} stampRule>
+<!-- No ticking Live stamp while the chosen vehicle type has no real-time positions. -->
+<RecordCard
+	interactive
+	title={t.live}
+	class="overview-live"
+	stamp={modeNotice ? undefined : stamp}
+	stampRule
+>
 	<div class="live-readings" class:no-agency-alerts={!alertsAvailable}>
 		{#if modeNotice}
 			<LiveModeNotice notice={modeNotice} />

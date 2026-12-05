@@ -1,7 +1,8 @@
 import { json } from '@sveltejs/kit';
 import { liveSummary } from '#lib/features/home/liveSummary.ts';
-import { captureSnapshotSchema } from '#lib/live/captureSnapshot.ts';
-import { getCaptureResponse } from '#lib/server/engine.ts';
+import { routeTypeMap } from '#lib/live/captureProjection.ts';
+import { captureSnapshotSchema, type CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
+import { getCaptureResponse, getScheduleEdition } from '#lib/server/engine.ts';
 import { validCityId } from '#lib/server/entityIdentity.ts';
 import { parseFrameRouteType } from '#lib/site/frameState.ts';
 import type { RequestHandler } from './$types';
@@ -9,6 +10,14 @@ import type { RequestHandler } from './$types';
 export const prerender = false;
 
 const noStore = { 'cache-control': 'no-store' };
+
+/** A publication older than per-vehicle types: some vehicle or silent trip lacks `route_type`. */
+function lacksRouteTypes(snapshot: CaptureSnapshot): boolean {
+	return (
+		(snapshot.vehicle_positions ?? []).some((vehicle) => vehicle.route_type == null) ||
+		(snapshot.silent_trips ?? []).some((trip) => trip.route_type == null)
+	);
+}
 
 /**
  * The Overview's Live now card in a few hundred bytes: the same live capture as /api/live, read
@@ -40,7 +49,23 @@ export const GET: RequestHandler = async ({ url, request }) => {
 		if (live?.ok) {
 			const snapshot = captureSnapshotSchema.parse(await live.json());
 			if (snapshot.city === city) {
-				return json(liveSummary(snapshot, Date.now(), routeType), { headers: noStore });
+				let routeTypesById: ReturnType<typeof routeTypeMap> | undefined;
+				if (routeType !== undefined && lacksRouteTypes(snapshot)) {
+					// An older publication: read each line's type from the schedule, or say the
+					// cut is unavailable rather than count that type's vehicles as none.
+					const edition = await getScheduleEdition(
+						city,
+						request.headers.get('cf-connecting-ip'),
+						request.signal,
+					);
+					if (!edition) {
+						return json({ state: 'unavailable' }, { status: 503, headers: noStore });
+					}
+					routeTypesById = routeTypeMap(edition.routes);
+				}
+				return json(liveSummary(snapshot, Date.now(), routeType, routeTypesById), {
+					headers: noStore,
+				});
 			}
 		} else {
 			await live?.body?.cancel().catch(() => {});

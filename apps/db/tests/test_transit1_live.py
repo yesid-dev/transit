@@ -112,8 +112,10 @@ def test_live_projection_retains_measurements_and_uses_the_previous_utc_day(tmp_
 DEMO_NOW = datetime(2026, 11, 24, 17, 15, tzinfo=UTC)
 
 
-def demo_city(tmp_path, gaps, trips, vehicles):
-    """A two-mode city (route 1 metro, routes 24 and 25 bus) with one capture of positions."""
+def demo_city(tmp_path, gaps, trips, vehicles, realtime=None):
+    """A two-mode city (route 1 metro, routes 24 and 25 bus) with one capture of positions.
+
+    A vehicle whose route_id is None reports only its trip_id."""
     manifest = ProviderManifest.model_validate(
         {
             "provider": {
@@ -123,7 +125,7 @@ def demo_city(tmp_path, gaps, trips, vehicles):
                 "is_active": True,
             },
             "public": {"enabled": True},
-            "realtime": {"lines_without_live_data": gaps},
+            "realtime": {"lines_without_live_data": gaps, **(realtime or {})},
             "feeds": {
                 "static_schedule": {
                     "endpoint_key": "static_schedule",
@@ -187,7 +189,8 @@ def demo_city(tmp_path, gaps, trips, vehicles):
     for eid, vid, route_id, trip_id in vehicles:
         v = feed.entity.add(id=eid).vehicle
         v.vehicle.id = vid
-        v.trip.route_id = route_id
+        if route_id is not None:
+            v.trip.route_id = route_id
         v.trip.trip_id = trip_id
         v.position.latitude = 45.5
         v.position.longitude = -73.6
@@ -212,6 +215,29 @@ def test_live_vehicles_filters_route_types_declared_lines_without_live_data(tmp_
     )
     assert [v["route_id"] for v in published["vehicle_positions"]] == ["24"]
     assert [v["route_type"] for v in published["vehicle_positions"]] == [3]
+
+
+def test_live_publisher_excludes_trip_only_and_hidden_route_gap_vehicles(tmp_path):
+    # Calgary-like: raw vehicle route stays unpublished and the metro is a line without
+    # live data. One metro vehicle carries only its scheduled trip_id, another only a raw
+    # metro route_id with an unscheduled trip; the bus carries only its trip_id.
+    published = demo_city(
+        tmp_path,
+        [{"gap_id": "metro", "route_types": [1], "route_ids": []}],
+        [("m1", "1"), ("b1", "24")],
+        [
+            ("e-metro-trip", "v1", None, "m1"),
+            ("e-metro-raw", "v2", "1", "unscheduled"),
+            ("e-bus", "v3", None, "b1"),
+        ],
+        realtime={"unpublished_vehicle_fields": ["route"]},
+    )
+    assert [
+        (v["vehicle_id"], v["trip_id"], v["route_id"], v["route_type"])
+        for v in published["vehicle_positions"]
+    ] == [("v3", "b1", "24", 3)]
+    # The metro trip stays out of the silent counts, as before.
+    assert "1" not in published["by_route_type"]
 
 
 def test_live_snapshot_carries_vehicle_types_and_per_type_silent_totals(tmp_path):

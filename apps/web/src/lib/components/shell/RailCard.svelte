@@ -1,7 +1,7 @@
 <!--
   A controls rail card (the `@yesid/ui/layout` ControlsRail look) whose label opens and closes it.
   It starts open so the server render and first paint match; a saved choice applies after mount.
-  The header keeps the eyebrow's height, so a rail of open cards is exactly as tall as before.
+  The label is a 44 px tap target that bleeds into the card's padding and gap.
 -->
 <script lang="ts" module>
 	import type { Snippet } from 'svelte';
@@ -105,15 +105,18 @@
 		min-inline-size: 0;
 	}
 
-	/* A 24 px target that takes only the eyebrow's line in the layout. */
+	/*
+	 * A full tap target. It bleeds 4 px into the card padding above and the gap below, which
+	 * are never smaller than that, so it overlaps no control.
+	 */
 	.rail-card__toggle {
 		flex: 1 1 auto;
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
 		inline-size: 100%;
-		min-inline-size: 0;
-		min-block-size: 1.5rem;
+		min-inline-size: var(--size-tap-min);
+		min-block-size: var(--size-tap-min);
 		margin-block: -0.25rem;
 		padding: 0;
 		border: 0;
@@ -123,9 +126,10 @@
 		text-align: start;
 		cursor: pointer;
 	}
+	/* Drawn inside the target, so the ring never spills past the card edge. */
 	.rail-card__toggle:focus-visible {
 		outline: 2px solid var(--ring);
-		outline-offset: 2px;
+		outline-offset: -2px;
 	}
 
 	.controls-rail__label {

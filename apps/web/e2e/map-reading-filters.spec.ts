@@ -24,7 +24,8 @@ const providers = [
 		lines: [
 			{ id: '6', short: '6', long: 'Greenboro', type: 3 },
 			{ id: '7', short: '7', long: 'Carleton', type: 3 },
-			{ id: '1-373', short: '1', long: 'O-Train', type: 0 },
+			// The server-rendered schedule (e2e/routes-index.json) types 1-373 as metro (1).
+			{ id: '1-373', short: '1', long: 'O-Train', type: 1 },
 		],
 		destinations: ['Greenboro Station via Bank Street', 'Carleton'],
 		excluded: '75',
@@ -124,8 +125,7 @@ for (const provider of providers) {
 				).toHaveCount(0);
 				// The older vehicleType link selects the rail's Mode; the panel no longer repeats it.
 				// On the desktop rail Mode is a row of the View card, in the phone sheet its own card.
-				const otherMode =
-					provider.id === 'stm' ? (fr ? 'Métro' : 'Metro') : fr ? 'Train léger' : 'Light rail';
+				const otherMode = fr ? 'Métro' : 'Metro';
 				if (width >= 1024) {
 					const mode = page.getByRole('combobox', { name: 'Mode', exact: true });
 					await expect(mode).toHaveValue('3');
@@ -273,7 +273,7 @@ for (const provider of providers) {
 					await expect(tags).toHaveCount(2);
 					await expect(direction).toBeDisabled();
 					await expect(page).not.toHaveURL(/[?&]mapDirection=/);
-					await expect(type).toHaveValue('3');
+					await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toHaveValue('3');
 					await expect(direction).toBeDisabled();
 				}
 			}
