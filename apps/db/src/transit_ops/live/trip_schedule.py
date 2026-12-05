@@ -279,10 +279,15 @@ def build_days(
             }
     by_service: dict[str, list[TripSpan]] = defaultdict(list)
     for trip, (service, route, direction, headsign) in trips.items():
-        first, last = ends[trip]
+        span = ends.get(trip)
+        if span is None:
+            continue
+        first, last = span
         if first is None or last is None or not first <= last <= MAX_SERVICE_SECONDS:
             raise ValueError("Unsupported or missing scheduled service span")
         by_service[service].append(TripSpan(trip, route, first, last, direction, headsign))
+    if trips and not any(by_service.values()):
+        raise ValueError("Unsupported or missing scheduled service span")
     return {
         day: None
         if value is None
