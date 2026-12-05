@@ -1,0 +1,92 @@
+# exo Bus sector OMITSJU (Sainte-Julie, QC), Réseau de transport métropolitain.
+# Geometry ships in shapes.txt (no GIS bundle).
+# Realtime feeds use the shared Chrono SAEIV APIM key (CHRONO_SAEIV_API_KEY);
+# 120 s VP/TU and 600 s alert phases are staggered across STS, RTL, exo Trains
+# and all 10 exo bus sectors with zero overlaps. Never inline credentials here.
+
+declaration: 2
+id: exo_omitsju
+name: "exo - Sainte-Julie"
+labels:
+  en: {city: "Sainte-Julie", operator: exo}
+  fr: {city: "Sainte-Julie", operator: exo}
+timezone: America/Toronto
+default_locale: fr
+feed_languages: [fr]
+website: https://exo.quebec/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-05"
+licence:
+  name: CC BY 4.0
+  terms_url: https://exo.quebec/fr/a-propos/donnees-ouvertes
+  review: accepted
+download_licence:
+  checked_on: "2026-12-05"
+  name:
+    en: "Creative Commons Attribution 4.0 (CC BY 4.0)"
+    fr: "Creative Commons Attribution 4.0 (CC BY 4.0)"
+  attribution:
+    en: "Source: exo (Réseau de transport métropolitain) - Sainte-Julie, CC BY 4.0."
+    fr: "Source : exo (Réseau de transport métropolitain) - Sainte-Julie, CC BY 4.0."
+  url:
+    en: "https://creativecommons.org/licenses/by/4.0/"
+    fr: "https://creativecommons.org/licenses/by/4.0/deed.fr"
+  limits:
+    en: "The data is provided as is, without warranty, and may contain errors."
+    fr: "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs."
+  non_endorsement:
+    en: "Transit is independent of exo (Réseau de transport métropolitain). exo does not sponsor or endorse Transit."
+    fr: "Transit est indépendant d’exo (Réseau de transport métropolitain). exo ne commandite ni n’approuve Transit."
+  source: {en: "exo", fr: "d’exo"}
+attribution:
+  en: "Contains exo (Réseau de transport métropolitain) - Sainte-Julie data made available under CC BY 4.0."
+  fr: "Contient des données d’exo (Réseau de transport métropolitain) - Sainte-Julie mises à disposition selon la licence CC BY 4.0."
+reading_population: vehicle_evidence
+live_source_lag_seconds: 120
+# 120 s Chrono SAEIV cadence: allow up to two missed polls before marking a capture gap.
+max_gap_seconds: 360
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://exo.quebec/uploads/ressources-telechargeables/a-propos/donnees-ouvertes/omitsju/google_transit.zip
+    url_env: EXO_OMITSJU_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:35 UTC, staggered in 300 s steps after exo Trains.
+    phase_seconds: 23700
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://exo.chrono-saeiv.com/api/opendata/v1/OMITSJU/vehicleposition
+    url_env: EXO_OMITSJU_RT_VEHICLE_POSITIONS_URL
+    auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
+    every_seconds: 120
+    phase_seconds: 113
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://exo.chrono-saeiv.com/api/opendata/v1/OMITSJU/tripupdate
+    url_env: EXO_OMITSJU_RT_TRIP_UPDATES_URL
+    auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
+    every_seconds: 120
+    phase_seconds: 118
+  - family: alerts
+    format: gtfs-rt
+    url: https://exo.chrono-saeiv.com/api/opendata/v1/OMITSJU/alert
+    url_env: EXO_OMITSJU_SERVICE_ALERTS_URL
+    auth: {header: Ocp-Apim-Subscription-Key, secret_env: CHRONO_SAEIV_API_KEY}
+    every_seconds: 600
+    phase_seconds: 572
+
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/exo_omitsju/static/basemap/exo_omitsju.pmtiles
+  basemap_bounds: [-73.86, 45.16, -72.63, 45.91]
+  posters_url: /map/basemap-exo_omitsju-posters.json
+overrides:
+  # Reading filter padded beyond verified stops bbox [-73.52222, 45.43666, -72.96005, 45.63294].
+  bounds: [-73.64, 45.34, -72.85, 45.73]
+  fit_bounds: [-73.54, 45.42, -72.95, 45.65]
+  max_bounds: [-73.74, 45.26, -72.75, 45.81]
+  geocode_context: "Sainte-Julie, Québec"
