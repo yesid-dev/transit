@@ -66,6 +66,8 @@
 	import RecordAnswer from './RecordAnswer.svelte';
 	import AboutFigures from './AboutFigures.svelte';
 	import AgencyCapabilitiesList from '../health/AgencyCapabilitiesList.svelte';
+	import FeedValidationCard from '../health/FeedValidationCard.svelte';
+	import type { FeedValidationReport } from '#lib/schemas/feed_validation.ts';
 	import {
 		agencyCapabilities,
 		capabilitySummary,
@@ -102,6 +104,8 @@
 		subject = '',
 		operator = '',
 		provider = null,
+		feedValidation = null,
+		timeZone,
 	}: {
 		locale: Locale;
 		url: URL;
@@ -126,6 +130,9 @@
 		operator?: string;
 		/** The city's catalog entry, for what its open feeds publish. */
 		provider?: CapabilityProvider | null;
+		/** The city's published feed audit, when it has one. It has its own date, not the period's. */
+		feedValidation?: Awaitable<FeedValidationReport | null>;
+		timeZone?: string;
 	} = $props();
 
 	const t = (en: string, fr: string) => choose(locale, en, fr);
@@ -959,6 +966,10 @@
 						{/snippet}
 					</RecordCard>
 				</section>
+			{/if}
+			<!-- The audit has its own date, so it is drawn with or without a record for the period. -->
+			<FeedValidationCard validation={feedValidation} {locale} {timeZone} />
+			{#if record}
 				<RecordCard title={titles.changes}>
 					{#await record.methods}
 						{#key record.methods}<RecordPending {locale} answer={record.methods} />{/key}

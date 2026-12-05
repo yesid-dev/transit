@@ -1,5 +1,9 @@
 import type { ZodType } from 'zod';
 import type { CaptureScope } from '#lib/live/captureSnapshot.ts';
+import {
+	FeedValidationResponseSchema,
+	type FeedValidationReport,
+} from '#lib/schemas/feed_validation.ts';
 import { scheduleMapSchema, searchIndexSchema } from '#lib/search/searchIndex.ts';
 import {
 	blocksQuestion,
@@ -238,6 +242,27 @@ export function getMethodCatalog(visitorIp?: string | null) {
 
 export function getRecordDataHealth(period: EnginePeriod) {
 	return recordQuery(dataHealthQuestion(period), dataHealth, period.visitorIp);
+}
+
+/**
+ * A city's published feed audit. It is null until one is published, and also whenever the engine
+ * cannot answer (an engine that does not know the question yet, a busy one, an unreadable audit):
+ * the audit is an extra card, so its absence never fails the page that asks for it.
+ */
+export async function getFeedValidation(
+	city: string,
+	visitorIp?: string | null,
+	signal?: AbortSignal,
+): Promise<FeedValidationReport | null> {
+	const result = await query(
+		cityQuestion(city, '/feed-validation'),
+		FeedValidationResponseSchema,
+		visitorIp,
+		false,
+		signal,
+	);
+	if (result.kind !== 'answer' || result.answer.city !== city) return null;
+	return result.answer.validation;
 }
 
 export function getMissingData(period: EnginePeriod) {

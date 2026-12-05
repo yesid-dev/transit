@@ -106,11 +106,17 @@ it.each(
 			} as Parameters<typeof mapRecord>[0]),
 		),
 	]);
-	const visitor = fetcher.mock.calls.map(([request]) => {
+	const asked = fetcher.mock.calls.map(([request]) => {
 		const url = new URL(request.url);
 		url.searchParams.sort();
 		return url.href;
 	});
+	// Data health also reads the city's feed audit: omitted from WARM_ROUTES in data-proxy because
+	// it serves a small non-DuckDB file via INDEX_ROUTES on a 10-minute SWR refresh, streams after
+	// first paint in both views, and staying out of the warm list avoids 404 churn during deploys.
+	const audit = `https://data.yesid.dev/v2/${provider.id}/feed-validation`;
+	expect(asked.filter((url) => url === audit)).toHaveLength(2);
+	const visitor = asked.filter((url) => url !== audit);
 	const dailyPeriod = preset === 'default' ? undefined : period;
 	const warm = [...defaultCityQuestions(provider, period, dailyPeriod), sharedDefaultQuestion];
 	expect(captureFetch).toHaveBeenCalledExactlyOnceWith(

@@ -27,6 +27,8 @@
 	import StateMark from '../record/StateMark.svelte';
 	import { choose } from '../record/recordText.ts';
 	import AgencyCapabilitiesList from './AgencyCapabilitiesList.svelte';
+	import FeedValidationCard from './FeedValidationCard.svelte';
+	import type { FeedValidationReport } from '#lib/schemas/feed_validation.ts';
 	import {
 		agencyCapabilities,
 		capabilitySummary,
@@ -41,6 +43,8 @@
 		operatorOf,
 		alerts = { tracked: true },
 		provider = null,
+		feedValidation = null,
+		timeZone,
 		locale,
 	}: {
 		city: string | null;
@@ -51,6 +55,9 @@
 		alerts?: { tracked: boolean; officialUrl?: string };
 		/** The city's catalog entry, for what its agency publishes. */
 		provider?: CapabilityProvider | null;
+		/** The city's published feed audit, when it has one. */
+		feedValidation?: Awaitable<FeedValidationReport | null>;
+		timeZone?: string;
 		locale: Locale;
 	} = $props();
 
@@ -277,6 +284,7 @@
 								/>{/if}
 						</RecordCard>
 					</div>
+					<FeedValidationCard validation={feedValidation} {locale} {timeZone} />
 				</RecordGroup>
 				<RecordGroup>
 					{@render about(captureAge(lastCapture ?? null, now, locale, { short: false }))}
