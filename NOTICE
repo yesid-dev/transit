@@ -47,11 +47,21 @@ the applicable map attribution. The in-repository provider manifests are
 [`grt.yaml`](apps/db/config/providers/grt.yaml),
 [`sts.yaml`](apps/db/config/providers/sts.yaml),
 [`calgary.yaml`](apps/db/config/providers/calgary.yaml),
-[`edmonton.yaml`](apps/db/config/providers/edmonton.yaml), and
-[`ttc.yaml`](apps/db/config/providers/ttc.yaml) (public), plus
+[`edmonton.yaml`](apps/db/config/providers/edmonton.yaml),
+[`ttc.yaml`](apps/db/config/providers/ttc.yaml),
 [`rtl.yaml`](apps/db/config/providers/rtl.yaml),
-[`exo.yaml`](apps/db/config/providers/exo.yaml), and the ten exo regional bus
-sector manifests
+[`exo.yaml`](apps/db/config/providers/exo.yaml),
+[`halifax.yaml`](apps/db/config/providers/halifax.yaml),
+[`hsr.yaml`](apps/db/config/providers/hsr.yaml),
+[`brampton.yaml`](apps/db/config/providers/brampton.yaml),
+[`drt.yaml`](apps/db/config/providers/drt.yaml),
+[`kingston.yaml`](apps/db/config/providers/kingston.yaml),
+[`victoria.yaml`](apps/db/config/providers/victoria.yaml),
+[`kelowna.yaml`](apps/db/config/providers/kelowna.yaml),
+[`miway.yaml`](apps/db/config/providers/miway.yaml),
+[`london.yaml`](apps/db/config/providers/london.yaml), and
+[`guelph.yaml`](apps/db/config/providers/guelph.yaml) (public), plus the ten exo
+regional bus sector manifests
 ([`exo_citcrc.yaml`](apps/db/config/providers/exo_citcrc.yaml),
 [`exo_citla.yaml`](apps/db/config/providers/exo_citla.yaml),
 [`exo_citpi.yaml`](apps/db/config/providers/exo_citpi.yaml),
@@ -86,9 +96,8 @@ applicable terms and configured attribution:
 
 Transit is independent and is not affiliated with those agencies.
 
-Additional in-repository provider manifests in private capture (`stage: capturing`,
-not publicly served) remain their owners' material under their applicable licences
-and configured attribution:
+Additional public provider manifests (`stage: public`) remain their owners'
+material under their applicable licences and configured attribution:
 
 - [`halifax.yaml`](apps/db/config/providers/halifax.yaml) (Halifax Transit): [Open Government Licence - Halifax](https://data-hrm.hub.arcgis.com/pages/open-data-licence). Contains information licenced under the Open Government Licence - Halifax.
 - [`hsr.yaml`](apps/db/config/providers/hsr.yaml) (Hamilton Street Railway / HSR): [City of Hamilton Open Data Licence](https://www.hamilton.ca/city-council/data-maps/open-data/open-data-licence-terms-and-conditions). Contains public sector Data made available under the City of Hamilton’s Open Data Licence.

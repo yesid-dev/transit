@@ -1,4 +1,4 @@
-"""Regression tests for Roadmap 8 Wave 3 Stage A private capturing declarations."""
+"""Regression tests for Roadmap 8 Wave 3 public declarations."""
 
 from datetime import date
 from pathlib import Path
@@ -25,7 +25,7 @@ WAVE3_IDS = (
 )
 
 
-def test_wave3_declarations_load_and_validate_at_capturing_stage() -> None:
+def test_wave3_declarations_load_and_validate_at_public_stage() -> None:
     providers = load_providers()
     registry = ProviderRegistry.from_project_root()
     public_ids = set(providers.at_stage("public"))
@@ -33,15 +33,15 @@ def test_wave3_declarations_load_and_validate_at_capturing_stage() -> None:
 
     for provider_id in WAVE3_IDS:
         assert provider_id in providers
-        assert provider_id in capturing_ids
-        assert provider_id not in public_ids
+        assert provider_id in public_ids
+        assert provider_id not in capturing_ids
 
         provider = providers[provider_id]
         declaration = load_declaration(PROVIDERS_DIR / f"{provider_id}.yaml")
         manifest = registry.get_provider(provider_id)
 
-        assert provider.stage == "capturing"
-        assert declaration.stage == "capturing"
+        assert provider.stage == "public"
+        assert declaration.stage == "public"
         assert declaration.capture_enabled is True
         assert declaration.clean_days_from == date(2026, 12, 5)
         assert declaration.licence.review == "accepted"
@@ -51,7 +51,7 @@ def test_wave3_declarations_load_and_validate_at_capturing_stage() -> None:
 
         assert manifest.capture_enabled is True
         assert manifest.provider.is_active is True
-        assert manifest.public.enabled is False
+        assert manifest.public.enabled is True
 
         assert provider.feed("schedule") is not None
         assert provider.feed("trip_updates") is not None

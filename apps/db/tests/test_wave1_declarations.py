@@ -61,10 +61,10 @@ def test_wave1_basemap_plans_in_default_public_plan(registry: ProviderRegistry, 
 
 
 def test_public_cities_include_wave1(registry: ProviderRegistry) -> None:
-    public = [
+    public = {
         city for city in registry.list_provider_ids() if registry.get_public_config(city).enabled
-    ]
-    assert public == list(PUBLIC)
+    }
+    assert set(PUBLIC).issubset(public)
 
 
 def test_grt_splits_bus_and_ion_feeds() -> None:

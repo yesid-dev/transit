@@ -15,7 +15,7 @@ default_locale: fr
 feed_languages: [fr]
 website: https://exo.quebec/
 currency: CAD
-stage: capturing
+stage: public
 capture_enabled: true
 clean_days_from: "2026-12-05"
 licence:

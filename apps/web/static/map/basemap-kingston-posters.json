@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "kingston",
+  "rendered_utc": "2026-12-05T15:31:03.267Z",
+  "source": {
+    "pmtiles_url": "/data/v1/kingston/static/basemap/kingston.pmtiles",
+    "sha256": "f0b77b015bf1b2fdbbb2221471d28a12348fa5453348cc3b3d392cdbf6d9343f",
+    "bytes": 58392168,
+    "bounds": [
+      -77.4,
+      43.6,
+      -75.7,
+      44.95
+    ],
+    "osm_updated_utc": "2026-12-03T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/kingston.yaml#posters",
+      "sha256": "66ef70fb9e62a3bfc71d7fe138ceb62e5c7bb72b90583e519e0b747a277d8820"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-kingston-dark-mobile-f0b77b015bf1.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 22608,
+      "sha256": "f8ed22792d3c7db7ae7be9cf76647dac6b82843409c7b49d0ca1afd73749fbe5"
+    },
+    {
+      "filename": "basemap-kingston-dark-desktop-f0b77b015bf1.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 43424,
+      "sha256": "6f83756a3c88139c54a09e9ee788d9e35ab6d915195d190c96dbf5dfb7c78780"
+    },
+    {
+      "filename": "basemap-kingston-light-mobile-f0b77b015bf1.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 23201,
+      "sha256": "33631185f0c214101c2a8221041518edcd26b83c370825ec06d61e5f85f9368b"
+    },
+    {
+      "filename": "basemap-kingston-light-desktop-f0b77b015bf1.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 47742,
+      "sha256": "2d1cd8f520738365011642c88324d1670271b9e671923b844b0e11806da45125"
+    }
+  ]
+}
