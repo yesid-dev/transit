@@ -67,6 +67,7 @@ feeds:
     every_seconds: 30
     phase_seconds: 10
 
+unpublished_vehicle_fields: [occupancy]
 lines_without_live_data: []
 
 map:

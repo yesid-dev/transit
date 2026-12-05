@@ -76,6 +76,7 @@ map:
   basemap_bounds: [-120.55, 49.10, -118.60, 50.70]
   posters_url: /map/basemap-kelowna-posters.json
 overrides:
+  occupancy: true
   bounds: [-119.85, 49.70, -119.29, 50.13]
   fit_bounds: [-119.7902, 49.7519, -119.3472, 50.0735]
   max_bounds: [-120.05, 49.55, -119.10, 50.28]

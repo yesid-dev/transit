@@ -85,6 +85,7 @@ map:
   basemap_bounds: [-74.65, 45.08, -73.54, 45.76]
   posters_url: /map/basemap-exo-citpi-posters.json
 overrides:
+  occupancy: true
   # Reading filter padded beyond verified stops bbox [-74.31517, 45.35085, -73.87433, 45.48659].
   bounds: [-74.43, 45.26, -73.76, 45.58]
   fit_bounds: [-74.33, 45.34, -73.86, 45.50]

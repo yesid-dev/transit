@@ -62,6 +62,7 @@ map:
   basemap_bounds: [-79.85, 47.70, -78.25, 48.80]
   posters_url: /map/basemap-rouynnoranda-posters.json
 overrides:
+  occupancy: true
   bounds: [-79.20, 48.14, -78.92, 48.35]
   fit_bounds: [-79.1289, 48.1932, -78.9864, 48.2941]
   max_bounds: [-79.40, 48.00, -78.72, 48.50]

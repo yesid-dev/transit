@@ -78,13 +78,24 @@ feeds:
     every_seconds: 600
     phase_seconds: 512
 
-lines_without_live_data: []
+lines_without_live_data:
+  - gap_id: taxibus_realtime
+    route_types: [1501]
+    route_ids: []
+    labels:
+      en:
+        short: "Taxibus: real-time not available"
+        long: "exo does not publish vehicle positions or trip updates for communal taxi (taxibus) routes. Live indicators cover bus routes only."
+      fr:
+        short: "Taxibus : temps réel non disponible"
+        long: "exo ne publie pas la position des véhicules ni les prévisions de passage pour les circuits de taxi collectif (taxibus). Les indicateurs en direct couvrent uniquement les lignes d'autobus."
 
 map:
   basemap_url: /data/v1/exo_mrclm/static/basemap/exo_mrclm.pmtiles
   basemap_bounds: [-74.18, 45.28, -73.16, 46.08]
   posters_url: /map/basemap-exo-mrclm-posters.json
 overrides:
+  occupancy: true
   # Reading filter padded beyond verified stops bbox [-73.84424, 45.55421, -73.49824, 45.80232].
   bounds: [-73.96, 45.46, -73.38, 45.90]
   fit_bounds: [-73.86, 45.54, -73.48, 45.82]

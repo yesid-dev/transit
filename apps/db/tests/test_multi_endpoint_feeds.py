@@ -365,8 +365,21 @@ def test_route_identity_never_overrides_a_direct_match_or_guesses_ambiguity():
 
 @pytest.mark.parametrize(
     ("value", "base"),
-    [(3, 3), (0, 0), (7, 7), (11, 11), (700, 3), (712, 3), (109, 2), (401, 1), (800, 11),
-     (900, 0), (1000, 4), (1300, 6), (1700, 1700)],
+    [
+        (3, 3),
+        (0, 0),
+        (7, 7),
+        (11, 11),
+        (700, 3),
+        (712, 3),
+        (109, 2),
+        (401, 1),
+        (800, 11),
+        (900, 0),
+        (1000, 4),
+        (1300, 6),
+        (1700, 1700),
+    ],
 )
 def test_extended_route_types_fold_into_base_types(value, base):
     assert normalize_route_type(value) == base
@@ -423,6 +436,55 @@ def test_schedule_endpoints_merge_into_one_deterministic_archive():
 def test_conflicting_duplicate_ids_refuse_the_merge(conflict):
     with pytest.raises(InvalidScheduleEdition, match="conflicting"):
         merged_schedule_archive([BUS, _gtfs(**conflict)])
+
+
+def test_agency_contact_url_drift_merges_deterministically_while_identity_conflicts_refuse():
+    def with_agency(archive_bytes: bytes, agency_csv: str) -> bytes:
+        out = BytesIO()
+        with ZipFile(BytesIO(archive_bytes)) as src, ZipFile(out, "w") as dst:
+            for info in src.infolist():
+                dst.writestr(
+                    info.filename,
+                    agency_csv if info.filename == "agency.txt" else src.read(info.filename),
+                )
+        return out.getvalue()
+
+    header = (
+        "agency_id,agency_name,agency_url,agency_timezone,"
+        "agency_lang,agency_phone,agency_fare_url\n"
+    )
+    bus_part = with_agency(
+        BUS,
+        header
+        + "A1,Transit Co,http://example.invalid,America/Toronto,en,555-0100,http://example.invalid/old-fares\n",
+    )
+    rail_part = with_agency(
+        RAIL,
+        header
+        + "A1,Transit Co,https://example.invalid,America/Toronto,en,555-0199,https://example.invalid/fares\n",
+    )
+    merged = merged_schedule_archive([bus_part, rail_part])
+    assert merged == merged_schedule_archive([bus_part, rail_part])
+    with ZipFile(BytesIO(merged)) as archive:
+        text = archive.read("agency.txt").decode()
+        assert text.count("\n") == 2
+        assert "http://example.invalid/old-fares" in text
+
+    wrong_tz = with_agency(
+        RAIL,
+        header
+        + "A1,Transit Co,https://example.invalid,America/Vancouver,en,555-0100,https://example.invalid/fares\n",
+    )
+    with pytest.raises(InvalidScheduleEdition, match="conflicting_agency_ids"):
+        merged_schedule_archive([bus_part, wrong_tz])
+
+    wrong_name = with_agency(
+        RAIL,
+        header
+        + "A1,Other Co,https://example.invalid,America/Toronto,en,555-0100,https://example.invalid/fares\n",
+    )
+    with pytest.raises(InvalidScheduleEdition, match="conflicting_agency_ids"):
+        merged_schedule_archive([bus_part, wrong_name])
 
 
 def _original(root: Path, endpoint: str, observed: datetime, body: bytes) -> None:
@@ -499,8 +561,10 @@ def test_an_edition_published_ahead_of_service_gives_way_to_the_running_one(olde
 def test_live_schedule_skips_a_future_only_edition(tmp_path):
     raw = tmp_path / "raw"
     manifest = declaration_for("stm")
-    for observed, body in ((datetime(2026, 5, 10, 8, tzinfo=UTC), BUS),
-                           (datetime(2026, 5, 30, 8, tzinfo=UTC), FUTURE)):
+    for observed, body in (
+        (datetime(2026, 5, 10, 8, tzinfo=UTC), BUS),
+        (datetime(2026, 5, 30, 8, tzinfo=UTC), FUTURE),
+    ):
         digest = sha256(body).hexdigest()[:12]
         folder = raw / "stm" / "static_schedule" / f"ingested_at_utc={observed:%Y-%m-%d}"
         folder.mkdir(parents=True, exist_ok=True)

@@ -72,14 +72,23 @@ export async function probeV2({ fetchFn = fetch, dataOrigin = DATA_ORIGIN, requi
   if (catalogFailure) return [catalogFailure];
 
   const checks = [];
-  for (const { id, inputs, basemap_v2_url, record_through, download_licence } of catalog.providers) {
+  for (const { id, inputs, basemap_v2_url, record_from, record_through, download_licence } of catalog.providers) {
     const city = `${root}/${id}`;
     const feeds = ["vehicle_positions", "trip_updates"].filter((feed) => inputs[feed] === true);
     if (feeds.length) checks.push(check(`v2 ${id} ${requireFresh ? "fresh live" : "live answer"}`, async () => {
       const live = await json(fetchFn, `${city}/live`, { allowStale: !requireFresh });
       const time = now();
-      return live?.version === 2 && live.city === id &&
-        feeds.every((feed) => usableFeed(live.feeds?.[feed], feed, requireFresh, time));
+      if (
+        live?.version !== 2 || live.city !== id ||
+        !live.feeds || typeof live.feeds !== "object" || Array.isArray(live.feeds)
+      ) {
+        return false;
+      }
+      const entries = Object.values(live.feeds);
+      return feeds.every((feed) => {
+        const matched = entries.filter((entry) => entry?.family === feed);
+        return matched.length > 0 && matched.every((entry) => usableFeed(entry, feed, requireFresh, time));
+      });
     }));
     if (inputs.trip_updates === true) checks.push(check(`v2 ${id} live trips`, async () => {
       // Stop scopes allow an empty array when no passing trip is being tracked.
@@ -103,13 +112,23 @@ export async function probeV2({ fetchFn = fetch, dataOrigin = DATA_ORIGIN, requi
     }));
 
     const validDate = /^\d{4}-\d{2}-\d{2}$/.test(record_through ?? "");
-    if (download_licence) checks.push(check(`v2 ${id} dated downloads`, async () => {
+    const recordFromMs = /^\d{4}-\d{2}-\d{2}$/.test(record_from ?? "")
+      ? Date.parse(`${record_from}T00:00:00Z`)
+      : Number.NaN;
+    const validRecordFrom =
+      Number.isFinite(recordFromMs) &&
+      new Date(recordFromMs).toISOString().slice(0, 10) === record_from;
+    const awaitingFirstCleanDay =
+      record_through == null &&
+      validRecordFrom &&
+      now() - recordFromMs < 48 * 3_600_000;
+    if (download_licence && !awaitingFirstCleanDay) checks.push(check(`v2 ${id} dated downloads`, async () => {
       if (!validDate) return false;
       const day = await json(fetchFn, `${city}/download?date=${record_through}`);
       return day?.city === id && day.service_date === record_through &&
         day.status === "complete" && Array.isArray(day.files) && day.files.length > 0;
     }));
-    if (record_through != null || download_licence) checks.push(check(`v2 ${id} Record answer`, async () => {
+    if ((record_through != null || download_licence) && !awaitingFirstCleanDay) checks.push(check(`v2 ${id} Record answer`, async () => {
       if (!validDate) return false;
       const answer = await json(fetchFn, `${city}/data-health?from=${record_through}&to=${record_through}`);
       return answer?.city === id && answer.from === record_through && answer.to === record_through &&

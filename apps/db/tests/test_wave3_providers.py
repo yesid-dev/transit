@@ -130,12 +130,12 @@ def test_drt_omits_stale_alerts_feed_and_links_alerts_page() -> None:
 @pytest.mark.parametrize(
     ("provider_id", "expected_tz", "expected_lag", "expected_occupancy"),
     [
-        ("halifax", "America/Halifax", 0, None),
+        ("halifax", "America/Halifax", 0, True),
         ("brampton", "America/Toronto", 0, None),
         ("hsr", "America/Toronto", 90, True),
         ("miway", "America/Toronto", 0, True),
-        ("victoria", "America/Vancouver", 0, None),
-        ("kelowna", "America/Vancouver", 0, None),
+        ("victoria", "America/Vancouver", 0, True),
+        ("kelowna", "America/Vancouver", 0, True),
     ],
 )
 def test_wave3_agency_specific_settings(
@@ -149,6 +149,16 @@ def test_wave3_agency_specific_settings(
     assert provider.live_source_lag_seconds == expected_lag
     assert provider.overrides is not None
     assert provider.overrides.occupancy is expected_occupancy
+
+
+def test_halifax_declares_ferry_realtime_gap() -> None:
+    declaration = load_providers()["halifax"]
+    assert declaration.lines_without_live_data is not None
+    assert len(declaration.lines_without_live_data) == 1
+    gap = declaration.lines_without_live_data[0]
+    assert gap.gap_id == "ferry_realtime"
+    assert gap.route_types == [4]
+    assert gap.route_ids == []
 
 
 def test_miway_alerts_uses_lowercase_gtfs_rt_path() -> None:

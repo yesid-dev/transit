@@ -78,13 +78,24 @@ feeds:
     every_seconds: 600
     phase_seconds: 392
 
-lines_without_live_data: []
+lines_without_live_data:
+  - gap_id: taxibus_realtime
+    route_types: [1501]
+    route_ids: []
+    labels:
+      en:
+        short: "Taxibus: real-time not available"
+        long: "exo does not publish vehicle positions or trip updates for communal taxi (taxibus) routes. Live indicators cover bus routes only."
+      fr:
+        short: "Taxibus : temps réel non disponible"
+        long: "exo ne publie pas la position des véhicules ni les prévisions de passage pour les circuits de taxi collectif (taxibus). Les indicateurs en direct couvrent uniquement les lignes d'autobus."
 
 map:
   basemap_url: /data/v1/exo_lrrs/static/basemap/exo_lrrs.pmtiles
   basemap_bounds: [-73.98, 45.07, -73.05, 45.82]
   posters_url: /map/basemap-exo-lrrs-posters.json
 overrides:
+  occupancy: true
   # Reading filter padded beyond verified stops bbox [-73.64916, 45.34765, -73.38758, 45.54114].
   bounds: [-73.76, 45.25, -73.27, 45.64]
   fit_bounds: [-73.66, 45.33, -73.37, 45.56]

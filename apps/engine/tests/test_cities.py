@@ -165,26 +165,45 @@ def test_catalog_excludes_nonpublic_cities_and_requires_one_default(
 @pytest.mark.parametrize(
     "city",
     [
+        "barrie",
         "brampton",
         "calgary",
+        "comoxvalley",
         "drt",
         "edmonton",
         "exo",
+        "exo_citcrc",
+        "exo_citla",
+        "exo_citpi",
+        "exo_citso",
+        "exo_citsv",
+        "exo_citvr",
+        "exo_lrrs",
+        "exo_mrclasso",
+        "exo_mrclm",
+        "exo_omitsju",
+        "fraservalley",
         "grt",
         "guelph",
         "halifax",
         "hsr",
+        "kamloops",
         "kelowna",
         "kingston",
         "london",
         "miway",
+        "nanaimo",
+        "princegeorge",
         "rtl",
+        "squamish",
         "sts",
+        "thunderbay",
         "ttc",
         "victoria",
+        "whistler",
     ],
 )
-def test_promoted_wave1_to_wave3_cities_appear_in_the_catalog(city: str) -> None:
+def test_promoted_wave1_to_wave4_cities_appear_in_the_catalog(city: str) -> None:
     assert "stage: public" in (DECLARATIONS / f"{city}.yaml").read_text(encoding="utf-8")
     assert public_declaration(city)[0]["id"] == city
     assert city in {provider["id"] for provider in city_catalog()["providers"]}

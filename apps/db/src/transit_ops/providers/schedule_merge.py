@@ -36,6 +36,11 @@ _ENTITIES: dict[str, tuple[str, str]] = {
     "calendar_dates.txt": ("service", "service_id"),
     "shapes.txt": ("shape", "shape_id"),
 }
+# Descriptive contact columns on agency.txt commonly drift across split mode archives
+# (for example bus vs LRT fare URLs); keep semantic agency identity columns strict.
+_IGNORED_CONFLICT_COLUMNS: dict[str, frozenset[str]] = {
+    "agency.txt": frozenset({"agency_fare_url", "agency_url", "agency_phone", "agency_email"}),
+}
 # One row describes the whole feed; the first part that has it supplies it.
 _FIRST_PART_ONLY = frozenset({"feed_info.txt"})
 # Tables the schedule readers depend on: one that cannot be read refuses the merge.
@@ -93,14 +98,27 @@ def _identity(member: str, header: Sequence[str], cells: Sequence[str]) -> tuple
     return (entity, key) if key else None
 
 
-def _canonical(member: str, header: Sequence[str], cells: Sequence[str]) -> bytes:
+def _canonical(
+    member: str,
+    header: Sequence[str],
+    cells: Sequence[str],
+    *,
+    ignore: frozenset[str] = frozenset(),
+) -> bytes:
     """A row's content, independent of column order and of absent versus empty columns."""
-    fields = sorted((column, value) for column, value in zip(header, cells, strict=True) if value)
+    fields = sorted(
+        (column, value)
+        for column, value in zip(header, cells, strict=True)
+        if value and column not in ignore
+    )
     return repr((member, fields)).encode()
 
 
 def _row_hash(member: str, header: Sequence[str], cells: Sequence[str]) -> int:
-    return int.from_bytes(blake2b(_canonical(member, header, cells), digest_size=16).digest())
+    ignore = _IGNORED_CONFLICT_COLUMNS.get(member, frozenset())
+    return int.from_bytes(
+        blake2b(_canonical(member, header, cells, ignore=ignore), digest_size=16).digest()
+    )
 
 
 def _info(name: str) -> ZipInfo:

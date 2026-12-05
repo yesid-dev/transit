@@ -78,13 +78,24 @@ feeds:
     every_seconds: 600
     phase_seconds: 332
 
-lines_without_live_data: []
+lines_without_live_data:
+  - gap_id: taxibus_realtime
+    route_types: [1501]
+    route_ids: []
+    labels:
+      en:
+        short: "Taxibus: real-time not available"
+        long: "exo does not publish vehicle positions or trip updates for communal taxi (taxibus) routes. Live indicators cover bus routes only."
+      fr:
+        short: "Taxibus : temps réel non disponible"
+        long: "exo ne publie pas la position des véhicules ni les prévisions de passage pour les circuits de taxi collectif (taxibus). Les indicateurs en direct couvrent uniquement les lignes d'autobus."
 
 map:
   basemap_url: /data/v1/exo_citvr/static/basemap/exo_citvr.pmtiles
   basemap_bounds: [-73.87, 45.16, -72.61, 45.92]
   posters_url: /map/basemap-exo-citvr-posters.json
 overrides:
+  occupancy: true
   # Reading filter padded beyond verified stops bbox [-73.53863, 45.43658, -72.94549, 45.64097].
   bounds: [-73.65, 45.34, -72.83, 45.74]
   fit_bounds: [-73.55, 45.42, -72.93, 45.66]

@@ -85,6 +85,7 @@ map:
   basemap_bounds: [-73.87, 45.31, -72.94, 46.18]
   posters_url: /map/basemap-exo-mrclasso-posters.json
 overrides:
+  occupancy: true
   # Reading filter padded beyond verified stops bbox [-73.53977, 45.58949, -73.27738, 45.90145].
   bounds: [-73.65, 45.49, -73.16, 46.00]
   fit_bounds: [-73.55, 45.57, -73.26, 45.92]
