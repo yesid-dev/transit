@@ -1,7 +1,9 @@
 import json
 import os
 import re
-from collections.abc import Iterator
+import threading
+from collections import OrderedDict
+from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import date
@@ -33,6 +35,33 @@ _PUNCTUALITY_FILES = (STOP_EVENTS, TRIP_DAYS)
 _STRETCH_MONTH_FOLDER = re.compile(r"[0-9]{4}-(?:0[1-9]|1[0-2])-.+")
 _S3_URL = re.compile(r"s3://[a-z0-9][a-z0-9.-]*(/[a-zA-Z0-9._/-]+)?/?")
 _R2_ENDPOINT = re.compile(r"[a-z0-9-]+\.r2\.cloudflarestorage\.com")
+_COLD_VERIFIED_MAX = 4096
+_COLD_VERIFIED_LOCK = threading.Lock()
+_COLD_VERIFIED: OrderedDict[tuple[str, str, str, str, str], dict[str, int]] = OrderedDict()
+
+
+def _cold_cache_get(key: tuple[str, str, str, str, str]) -> dict[str, int]:
+    with _COLD_VERIFIED_LOCK:
+        cached = _COLD_VERIFIED.get(key)
+        if cached is None:
+            return {}
+        _COLD_VERIFIED.move_to_end(key)
+        return dict(cached)
+
+
+def _cold_cache_put(key: tuple[str, str, str, str, str], verified: dict[str, int]) -> None:
+    if not verified:
+        return
+    with _COLD_VERIFIED_LOCK:
+        entry = _COLD_VERIFIED.get(key)
+        if entry is None:
+            entry = {}
+            _COLD_VERIFIED[key] = entry
+        else:
+            _COLD_VERIFIED.move_to_end(key)
+        entry.update(verified)
+        while len(_COLD_VERIFIED) > _COLD_VERIFIED_MAX:
+            _COLD_VERIFIED.popitem(last=False)
 
 
 def env_int(name: str, default: int, *, minimum: int = 1) -> int:
@@ -252,34 +281,48 @@ class Store:
             except Exception:
                 conn.close()
                 raise
-        elif self.cold_r2_root and self.cold_s3_endpoint:
-            try:
-                key_id = (os.environ.get("TRANSIT1_R2_READ_ACCESS_KEY_ID") or "").strip()
-                secret = (os.environ.get("TRANSIT1_R2_READ_SECRET_ACCESS_KEY") or "").strip()
-                if not key_id or not secret:
-                    raise ValueError(
-                        "Missing TRANSIT1_R2_READ_ACCESS_KEY_ID or "
-                        "TRANSIT1_R2_READ_SECRET_ACCESS_KEY"
-                    )
-                load_httpfs(conn)
-                conn.execute(
-                    """
-                    CREATE OR REPLACE SECRET clean_days_cold (
-                        TYPE s3, KEY_ID ?, SECRET ?,
-                        ENDPOINT ?, REGION 'auto', URL_STYLE 'path', USE_SSL true, SCOPE ?
-                    )
-                    """,
-                    [
-                        key_id,
-                        secret,
-                        self.cold_s3_endpoint,
-                        f"{self.cold_r2_root.rstrip('/')}/",
-                    ],
-                )
-            except Exception:
-                conn.close()
-                raise
         return conn
+
+    def ensure_cold_r2(self, conn: duckdb.DuckDBPyConnection) -> None:
+        """Lazily load httpfs and register the cold R2 secret only when a cold day is touched."""
+        if self.s3_endpoint is not None or not (self.cold_r2_root and self.cold_s3_endpoint):
+            return
+        if (
+            conn.execute(
+                "SELECT 1 FROM duckdb_secrets() WHERE name = 'clean_days_cold'"
+            ).fetchone()
+            is not None
+        ):
+            return
+        key_id = (os.environ.get("TRANSIT1_R2_READ_ACCESS_KEY_ID") or "").strip()
+        secret = (os.environ.get("TRANSIT1_R2_READ_SECRET_ACCESS_KEY") or "").strip()
+        if not key_id or not secret:
+            raise ValueError(
+                "Missing TRANSIT1_R2_READ_ACCESS_KEY_ID or "
+                "TRANSIT1_R2_READ_SECRET_ACCESS_KEY"
+            )
+        load_httpfs(conn)
+        conn.execute(
+            """
+            CREATE OR REPLACE SECRET clean_days_cold (
+                TYPE s3, KEY_ID ?, SECRET ?,
+                ENDPOINT ?, REGION 'auto', URL_STYLE 'path', USE_SSL true, SCOPE ?
+            )
+            """,
+            [
+                key_id,
+                secret,
+                self.cold_s3_endpoint,
+                f"{self.cold_r2_root.rstrip('/')}/",
+            ],
+        )
+
+    def prepare_paths(self, conn: duckdb.DuckDBPyConnection, paths: Iterable[str]) -> None:
+        """Ensure cold R2 credentials are configured on conn when any path is remote."""
+        if self.s3_endpoint is not None or not (self.cold_r2_root and self.cold_s3_endpoint):
+            return
+        if any(self._is_remote_path(path) for path in paths):
+            self.ensure_cold_r2(conn)
 
     @contextmanager
     def probe_session(self) -> Iterator[ProbeSession]:
@@ -434,12 +477,6 @@ class Store:
                     continue
                 if day.isoformat() != day_key:
                     continue
-                if (
-                    conn is None
-                    and self.cold_r2_root
-                    and (Path(marker).parent / COLD_MARKER).exists()
-                ):
-                    conn = self.connect()
                 # The receipt declares the edition's files, including whether alerts
                 # are tracked. Require every listed file before advancing the anchor.
                 checked = self.query_day(
@@ -512,18 +549,41 @@ class Store:
             if is_cold and self.cold_r2_root is not None
             else local_dir
         )
-        need_conn = is_cold and active_conn is None
-        if need_conn and isinstance(session_or_conn, ProbeSession):
-            active_conn = session_or_conn.ensure_connection()
-            need_conn = False
-        conn_ctx = track_connection(self.connect()) if need_conn else nullcontext(active_conn)
         table_sizes: dict[str, int | None] = {}
-        with conn_ctx as conn:
-            if is_cold:
-                assert conn is not None
-                data_present: set[str] | None = set(self._remote_glob(conn, data_dir, "*"))
-            else:
-                data_present = present
+        if is_cold:
+            assert self.cold_r2_root is not None and receipt_sha is not None
+            cache_key = (city, day.isoformat(), ver, receipt_sha, self.cold_r2_root.rstrip("/"))
+            cached_sizes = _cold_cache_get(cache_key)
+            uncached: list[str] = []
+            for name in tables:
+                if name not in identities:
+                    table_sizes[name] = None
+                elif cached_sizes.get(name) == identities[name][1]:
+                    table_sizes[name] = cached_sizes[name]
+                else:
+                    uncached.append(name)
+            if uncached:
+                need_conn = active_conn is None
+                if need_conn and isinstance(session_or_conn, ProbeSession):
+                    active_conn = session_or_conn.ensure_connection()
+                    need_conn = False
+                conn_ctx = (
+                    track_connection(self.connect()) if need_conn else nullcontext(active_conn)
+                )
+                newly_verified: dict[str, int] = {}
+                with conn_ctx as conn:
+                    assert conn is not None
+                    self.ensure_cold_r2(conn)
+                    data_present: set[str] | None = set(self._remote_glob(conn, data_dir, "*"))
+                    for name in uncached:
+                        check_query()
+                        path = f"{data_dir}/{name}"
+                        size = self._remote_file_size(conn, path, present=data_present)
+                        table_sizes[name] = size
+                        if size == identities[name][1]:
+                            newly_verified[name] = size
+                _cold_cache_put(cache_key, newly_verified)
+        else:
             for name in tables:
                 check_query()
                 if name not in identities:
@@ -531,9 +591,9 @@ class Store:
                     continue
                 path = f"{data_dir}/{name}"
                 table_sizes[name] = (
-                    self._remote_file_size(conn, path, present=data_present)
-                    if is_cold or self.s3_endpoint is not None
-                    else self.file_size(conn, path, present=data_present)
+                    self._remote_file_size(active_conn, path, present=present)
+                    if self.s3_endpoint is not None
+                    else self.file_size(active_conn, path, present=present)
                 )
         for name in tables:
             if name not in identities or table_sizes.get(name) is None:
@@ -680,14 +740,14 @@ class Store:
             if cold_state == "invalid":
                 return CheckedDay(None, False)
             is_cold = cold_state == "cold"
-            if is_cold and not self.cold_r2_root:
-                return CheckedDay(None, False)
         parsed = parse_manifest(payload, city, day.isoformat(), str(self.cleaning_version))
         if parsed is None:
             return CheckedDay(None, False)
         manifest, identities = parsed
         if not identities:
             return CheckedDay(None, True, manifest["status"], manifest=manifest)
+        if is_cold and not self.cold_r2_root:
+            return CheckedDay(None, False)
         if check_all is None:
             check_all = self.s3_endpoint is None and not is_cold
         if preferred_tables and all(name in identities for name in preferred_tables):
@@ -711,39 +771,93 @@ class Store:
         if check_all and ALERTS in identities:
             checked_paths[ALERTS] = f"{data_directory}/{ALERTS}"
 
-        conn_ctx = (
-            track_connection(self.connect())
-            if is_cold and conn is None
-            else nullcontext(conn)
-        )
-        with conn_ctx as active_conn:
-            if is_cold:
-                assert active_conn is not None
-                data_present: set[str] | None = set(
-                    self._remote_glob(active_conn, data_directory, "*")
-                )
-            else:
-                data_present = present
-
-            def matches(name: str) -> bool:
-                path = f"{data_directory}/{name}"
-                return self._matches_file(
-                    active_conn,
-                    path,
-                    identities[name],
-                    verify_digests,
-                    present=data_present,
-                    remote=is_cold or self.s3_endpoint is not None,
-                )
-
-            for name in checked_paths:
-                check_query()
-                if not matches(name):
-                    return CheckedDay(None, False, invalid_table=name)
-            settled = (not check_all and supported) or all(
-                matches(name) for name in identities if name not in checked_paths
+        if is_cold and not verify_digests:
+            assert self.cold_r2_root is not None
+            cache_key = (
+                city,
+                day.isoformat(),
+                str(self.cleaning_version),
+                sha256(payload).hexdigest(),
+                self.cold_r2_root.rstrip("/"),
             )
+            cached_sizes = _cold_cache_get(cache_key)
+            extra_names = (
+                [name for name in identities if name not in checked_paths] if check_all else []
+            )
+            uncached_primary = [
+                name for name in checked_paths if cached_sizes.get(name) != identities[name][1]
+            ]
+            uncached_extra = [
+                name for name in extra_names if cached_sizes.get(name) != identities[name][1]
+            ]
+            extra_ok = True
+            if uncached_primary or uncached_extra:
+                cold_conn_ctx = (
+                    track_connection(self.connect()) if conn is None else nullcontext(conn)
+                )
+                newly_verified: dict[str, int] = {}
+                with cold_conn_ctx as active_conn:
+                    assert active_conn is not None
+                    self.ensure_cold_r2(active_conn)
+                    cold_present = set(self._remote_glob(active_conn, data_directory, "*"))
+                    for name in uncached_primary:
+                        check_query()
+                        size = self._remote_file_size(
+                            active_conn, f"{data_directory}/{name}", present=cold_present
+                        )
+                        if size != identities[name][1]:
+                            _cold_cache_put(cache_key, newly_verified)
+                            return CheckedDay(None, False, invalid_table=name)
+                        newly_verified[name] = size
+                    for name in uncached_extra:
+                        check_query()
+                        size = self._remote_file_size(
+                            active_conn, f"{data_directory}/{name}", present=cold_present
+                        )
+                        if size == identities[name][1]:
+                            newly_verified[name] = size
+                        else:
+                            extra_ok = False
+                            break
+                _cold_cache_put(cache_key, newly_verified)
+            settled = (not check_all and supported) or extra_ok
+        else:
+            verify_conn_ctx = (
+                track_connection(self.connect())
+                if is_cold and conn is None
+                else nullcontext(conn)
+            )
+            with verify_conn_ctx as verify_conn:
+                if is_cold:
+                    assert verify_conn is not None
+                    self.ensure_cold_r2(verify_conn)
+                    data_present: set[str] | None = set(
+                        self._remote_glob(verify_conn, data_directory, "*")
+                    )
+                else:
+                    data_present = present
+
+                def matches(name: str) -> bool:
+                    path = f"{data_directory}/{name}"
+                    return self._matches_file(
+                        verify_conn,
+                        path,
+                        identities[name],
+                        verify_digests,
+                        present=data_present,
+                        remote=is_cold or self.s3_endpoint is not None,
+                    )
+
+                for name in checked_paths:
+                    check_query()
+                    if not matches(name):
+                        return CheckedDay(None, False, invalid_table=name)
+                settled = (not check_all and supported) or all(
+                    matches(name) for name in identities if name not in checked_paths
+                )
         files = tuple(checked_paths.get(name, "") for name in tables) if supported else None
+        if is_cold and files is not None and conn is not None:
+            self.ensure_cold_r2(conn)
         if files is not None and receipts is not None:
             receipts[day.isoformat()] = payload
         return CheckedDay(

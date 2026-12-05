@@ -14,7 +14,7 @@ from test_engine import FRIDAY, SATURDAY, THURSDAY, Poll, Trip, _build_store
 from test_historical_measures import _write_table
 
 from transit_engine.blocks import block_shifts
-from transit_engine.clean_manifest import STOP_EVENTS, TRIP_DAYS, VEHICLE_POSITIONS
+from transit_engine.clean_manifest import FEED_POLLS, STOP_EVENTS, TRIP_DAYS, VEHICLE_POSITIONS
 from transit_engine.coverage import missing_data
 from transit_engine.fleet_supply import fleet_supply
 from transit_engine.gps_integrity import gps_integrity
@@ -141,6 +141,21 @@ def test_clean_days_cold_and_stretch_r2_secrets_coexist_and_load_httpfs_falls_ba
 
     store = Store.from_env()
     with store.connect() as conn:
+        # Hot-only connections do not eagerly load httpfs or register clean_days_cold.
+        assert (
+            conn.execute(
+                "SELECT name FROM duckdb_secrets() WHERE name = 'clean_days_cold'"
+            ).fetchone()
+            is None
+        )
+        store.prepare_paths(conn, [f"{tmp_path.as_posix()}/stm/2026-11-19/v13/stop_events.parquet"])
+        assert (
+            conn.execute(
+                "SELECT name FROM duckdb_secrets() WHERE name = 'clean_days_cold'"
+            ).fetchone()
+            is None
+        )
+        store.prepare_paths(conn, ["s3://transit-clean/stm/2026-11-19/v13/stop_events.parquet"])
         stretch_store = remote_stretches(conn)
         assert stretch_store is not None
         day_secret = conn.execute(
@@ -455,3 +470,121 @@ def test_partial_results_cache_hits_across_hot_to_cold_transition_without_leakin
         assert "cold_r2" not in joined
         assert "s3://" not in joined
         assert ".parquet" not in joined
+
+
+def test_cold_verification_cache_skips_repeat_r2_probes_and_verify_bypasses_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hot_root = tmp_path / "hot"
+    cold_root = tmp_path / "cold"
+    polls = (Poll("vehicle_positions", 0), Poll("trip_updates", 0))
+    trips = (Trip("T1", "A", 0, "ran", None, True, (0, 10) * 12, 60, 30),)
+    _build_store(hot_root, 13, {THURSDAY: trips}, {THURSDAY: polls})
+    _evict_day_to_cold(hot_root, cold_root, "stm", THURSDAY, 13)
+
+    manifest = json.loads(
+        (hot_root / "stm" / THURSDAY.isoformat() / "v13" / "manifest.json").read_bytes()
+    )
+    bucket = f"s3://transit-clean-{tmp_path.name}"
+    s3_prefix = f"{bucket}/stm/{THURSDAY.isoformat()}/v13"
+    s3_sizes = {
+        f"{s3_prefix}/{name}": info["byte_size"] for name, info in manifest["files"].items()
+    }
+    s3_store = Store(hot_root.as_posix(), cleaning_version=13, cold_r2_root=bucket)
+
+    globs: list[str] = []
+    heads: list[str] = []
+
+    def fake_list_glob(
+        self: Store, conn: Any, directory: str, pattern: str
+    ) -> list[str]:
+        if directory == s3_prefix:
+            globs.append(directory)
+            return list(s3_sizes)
+        return [p.as_posix() for p in Path(directory).glob(pattern)]
+
+    monkeypatch.setattr(Store, "list_glob", fake_list_glob)
+
+    def fake_file_size(
+        self: Store, conn: Any, path: str, *, present: set[str] | None = None
+    ) -> int | None:
+        heads.append(path)
+        if present is not None and path not in present:
+            return None
+        return s3_sizes.get(path)
+
+    monkeypatch.setattr(Store, "file_size", fake_file_size)
+
+    # Failed probes (missing file) must NOT be cached.
+    missing_stop = s3_sizes.pop(f"{s3_prefix}/{STOP_EVENTS}")
+    with duckdb.connect() as conn:
+        assert s3_store.query_day(conn, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS)).files is None
+    assert len(globs) == 1
+    s3_sizes[f"{s3_prefix}/{STOP_EVENTS}"] = missing_stop
+
+    # First successful probe verifies STOP_EVENTS and TRIP_DAYS via R2 LIST + HEAD.
+    globs.clear()
+    heads.clear()
+    with duckdb.connect() as conn:
+        first = s3_store.query_day(conn, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS))
+    assert first.files == (f"{s3_prefix}/{STOP_EVENTS}", f"{s3_prefix}/{TRIP_DAYS}")
+    assert globs == [s3_prefix]
+    assert heads == [f"{s3_prefix}/{STOP_EVENTS}", f"{s3_prefix}/{TRIP_DAYS}"]
+
+    # Second query_day AND inspect_day hit the bounded cache with zero R2 probes and zero connect().
+    globs.clear()
+    heads.clear()
+    monkeypatch.setattr(
+        Store,
+        "connect",
+        lambda self: (_ for _ in ()).throw(AssertionError("cache hit must not open DuckDB")),
+    )
+    second = s3_store.query_day(None, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS))
+    assert second.files == first.files
+    inspected = s3_store.inspect_day(None, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS))
+    assert inspected.status == "present"
+    assert globs == [] and heads == []
+
+    # Probing an additional uncached table (FEED_POLLS) probes ONLY FEED_POLLS.
+    with duckdb.connect() as conn:
+        with_polls = s3_store.query_day(conn, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS, FEED_POLLS))
+    assert with_polls.files is not None
+    assert globs == [s3_prefix]
+    assert heads == [f"{s3_prefix}/{FEED_POLLS}"]
+
+    # verify() always bypasses the cache and re-reads full digests from cold storage.
+    monkeypatch.undo()
+    mixed = Store(hot_root.as_posix(), cleaning_version=13, cold_r2_root=cold_root.as_posix())
+    assert mixed.query_day(None, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS)).files is not None
+    cold_stop = cold_root / "stm" / THURSDAY.isoformat() / "v13" / STOP_EVENTS
+    original = cold_stop.read_bytes()
+    cold_stop.write_bytes(b"BAD!" + original[4:])
+    assert not mixed.verify(None, "stm", THURSDAY)
+    cold_stop.write_bytes(original)
+    assert mixed.verify(None, "stm", THURSDAY)
+
+
+def test_unmeasured_status_only_day_with_cold_marker_reports_not_measured(
+    tmp_path: Path,
+) -> None:
+    day_dir = tmp_path / "stm" / THURSDAY.isoformat() / "v13"
+    day_dir.mkdir(parents=True, exist_ok=True)
+    receipt = {
+        "provider": "stm",
+        "service_date": THURSDAY.isoformat(),
+        "cleaning_version": "13",
+        "built_at_utc": f"{THURSDAY.isoformat()}T07:00:00Z",
+        "status": "no_schedule_edition",
+    }
+    payload = json.dumps(receipt).encode()
+    (day_dir / "manifest.json").write_bytes(payload)
+    (day_dir / COLD_MARKER).write_bytes(cold_marker_payload(sha256(payload).hexdigest()))
+
+    no_cold = Store(tmp_path.as_posix(), cleaning_version=13)
+    checked = no_cold.query_day(None, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS))
+    assert checked.settled is True
+    assert checked.files is None
+    assert checked.unmeasured_reason == "no_schedule_edition"
+    inspected = no_cold.inspect_day(None, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS))
+    assert inspected.status == "not_measured"
+    assert inspected.reason == "no_schedule_edition"

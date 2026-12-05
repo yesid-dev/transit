@@ -6,7 +6,7 @@ After=local-fs.target
 DynamicUser=yes
 EnvironmentFile=/etc/transit-engine/engine.env
 # Cold clean days and stretch days older than the local mirror are read from R2 with the read-only key.
-EnvironmentFile=-/etc/transit-engine/r2.env
+EnvironmentFile=/etc/transit-engine/r2.env
 Environment=ENGINE_COLD_R2_ROOT=s3://transit-clean
 Environment=ENGINE_STRETCH_R2_ROOT=s3://transit-clean
 LoadCredential=engine-token:/etc/transit-engine/engine-token

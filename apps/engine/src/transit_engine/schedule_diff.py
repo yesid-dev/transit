@@ -312,6 +312,7 @@ def schedule_diff(
         }
 
     with service_query(store, city) as conn:
+        store.prepare_paths(conn, (before_path, after_path))
         before_trips = _read_day_trips(
             conn, before_path, city, version, before, line=line, direction=direction
         )

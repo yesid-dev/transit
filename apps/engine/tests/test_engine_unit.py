@@ -55,7 +55,7 @@ def test_units_configure_cold_r2_fallback_and_overridable_hot_mirror_caps() -> N
     assert environment["ENGINE_COLD_R2_ROOT"] == "s3://transit-clean"
     assert environment["ENGINE_STRETCH_R2_ROOT"] == "s3://transit-clean"
     unit_lines = UNIT.read_text(encoding="utf-8").splitlines()
-    assert "EnvironmentFile=-/etc/transit-engine/r2.env" in unit_lines
+    assert "EnvironmentFile=/etc/transit-engine/r2.env" in unit_lines
 
     sync_lines = SYNC_UNIT.read_text(encoding="utf-8").splitlines()
     defaults_idx = sync_lines.index(

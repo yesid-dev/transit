@@ -59,7 +59,7 @@ jobs:
           working-directory: apps/engine
 
       - name: Run engine tests
-        run: uv run --locked pytest
+        run: uv run --locked --extra r2 pytest
 
       - name: Check product code for provider names
         run: uv run --locked pytest --noconftest ../db/tests/test_no_provider_names.py

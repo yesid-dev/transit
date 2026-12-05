@@ -538,8 +538,8 @@ def test_sync_main_reads_hot_tier_limits_from_env(
     monkeypatch.setattr("transit_engine.sync_clean.sys.argv", ["sync_clean", "--check"])
     monkeypatch.setattr("transit_engine.sync_clean.R2", lambda: object())
     monkeypatch.setenv("ENGINE_CLEAN_ROOT", str(tmp_path))
-    monkeypatch.setenv("ENGINE_HOT_DAYS_MAX", "0")
-    monkeypatch.setenv("ENGINE_HOT_CITY_MAX_MIB", "64")
+    monkeypatch.delenv("ENGINE_HOT_DAYS_MAX", raising=False)
+    monkeypatch.delenv("ENGINE_HOT_CITY_MAX_MIB", raising=False)
 
     def fake_sync(
         _remote: object,
@@ -557,6 +557,16 @@ def test_sync_main_reads_hot_tier_limits_from_env(
 
     monkeypatch.setattr("transit_engine.sync_clean.sync", fake_sync)
     monkeypatch.setattr("transit_engine.sync_clean.sync_stretches", lambda *_a, **_kw: None)
+    # Unset env vars default to 0/0 (pruning opt-in so a code-only deploy never drops hot days).
+    sync_main()
+    assert captured == {
+        "hot_days_max": 0,
+        "hot_city_max_bytes": 0,
+        "check": 1,
+    }
+
+    monkeypatch.setenv("ENGINE_HOT_DAYS_MAX", "0")
+    monkeypatch.setenv("ENGINE_HOT_CITY_MAX_MIB", "64")
     sync_main()
     assert captured == {
         "hot_days_max": 0,
@@ -567,3 +577,54 @@ def test_sync_main_reads_hot_tier_limits_from_env(
     monkeypatch.setenv("ENGINE_HOT_DAYS_MAX", "-1")
     with pytest.raises(SystemExit, match="ENGINE_HOT_DAYS_MAX must be at least 0"):
         sync_main()
+
+
+def test_sync_prunes_aged_hot_days_before_checking_space_for_new_days(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    objects: dict[str, bytes] = {}
+    objects.update(_clean_day_objects("stm", "2026-11-01", payload_size=5_000))
+    objects.update(_clean_day_objects("stm", "2026-11-02", payload_size=5_000))
+    remote = MultiDayCleanBucket(objects)
+    sync(remote, tmp_path, 3, reserve=0, hot_days_max=2)
+
+    # Publish a third day while the disk is nearly full (below reserve + needed before pruning).
+    remote.objects.update(_clean_day_objects("stm", "2026-11-03", payload_size=5_000))
+    reserve = 10_000
+    capacity = 35_000
+
+    def fake_disk_usage(_path: Path) -> shutil._ntuple_diskusage:
+        used = sum(p.stat().st_size for p in tmp_path.rglob("*") if p.is_file())
+        free = max(0, capacity - used)
+        return shutil._ntuple_diskusage(capacity, used, free)
+
+    monkeypatch.setattr(shutil, "disk_usage", fake_disk_usage)
+    # Before pruning, used is ~20_500 -> free is ~14_500 < reserve (10_000) + needed (~10_200).
+    # Pruning 2026-11-01 and 2026-11-02 frees ~20_000 bytes first, allowing 2026-11-03 to sync.
+    sync(remote, tmp_path, 3, reserve=reserve, hot_days_max=1)
+    assert (tmp_path / "stm/2026-11-01/v3" / COLD_MARKER).is_file()
+    assert (tmp_path / "stm/2026-11-02/v3" / COLD_MARKER).is_file()
+    assert (tmp_path / "stm/2026-11-03/v3/stop_events.parquet").is_file()
+    assert not (tmp_path / "stm/2026-11-03/v3" / COLD_MARKER).exists()
+
+
+def test_sync_never_writes_cold_marker_for_unmeasured_status_only_day(tmp_path: Path) -> None:
+    unmeasured_receipt = {
+        "provider": "stm",
+        "service_date": "2026-11-01",
+        "cleaning_version": "3",
+        "built_at_utc": "2026-11-02T07:00:00Z",
+        "status": "no_schedule_edition",
+    }
+    objects: dict[str, bytes] = {
+        "stm/2026-11-01/v3/manifest.json": json.dumps(unmeasured_receipt).encode(),
+        **_clean_day_objects("stm", "2026-11-02", payload_size=32),
+    }
+    remote = MultiDayCleanBucket(objects)
+    sync(remote, tmp_path, 3, reserve=0, hot_days_max=1)
+    unmeasured_dir = tmp_path / "stm/2026-11-01/v3"
+    assert (unmeasured_dir / "manifest.json").is_file()
+    assert not (unmeasured_dir / COLD_MARKER).exists()
+    # Repeat sync also keeps the unmeasured day free of .cold-r2 and does not count it unverified.
+    sync(remote, tmp_path, 3, reserve=0, hot_days_max=1)
+    assert not (unmeasured_dir / COLD_MARKER).exists()

@@ -294,6 +294,7 @@ def fleet_supply(
 
     with service_query(store, city) as conn:
         check_query()
+        store.prepare_paths(conn, paths.values())
         set_poll_age_limits(conn, city, {day.isoformat(): manifest}, [day.isoformat()])
 
         # 1. Compute continuous vehicle_positions capture coverage FIRST so a capture outage

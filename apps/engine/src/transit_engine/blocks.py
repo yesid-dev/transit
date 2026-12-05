@@ -500,6 +500,7 @@ def block_shifts(
         )
 
     with service_query(store, city) as conn:
+        store.prepare_paths(conn, paths.values())
         has_block_col = blocks_supported and _block_column_present(conn, paths[TRIP_DAYS])
         if mode == "block" and not has_block_col:
             return _empty_answer(

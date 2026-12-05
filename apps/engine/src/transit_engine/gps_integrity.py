@@ -471,6 +471,8 @@ def gps_integrity(store: Store, city: str, start: date, end: date) -> dict[str, 
     has_present = any(item[3] is not None for item in probed)
     query_ctx = service_query(store, city) if has_present else nullcontext(None)
     with query_ctx as conn:
+        if conn is not None:
+            store.prepare_paths(conn, (item[3] for item in probed if item[3] is not None))
         for day, status, reason, path, manifest, receipt_sha in probed:
             day_iso = day.isoformat()
             wk_iso = _week_start(day).isoformat()

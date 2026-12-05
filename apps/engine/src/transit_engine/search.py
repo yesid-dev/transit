@@ -60,6 +60,7 @@ def _recent_vehicles(
     trip_files = [entry["trip_file"] for entry in day_entries]
     context = track_connection(store.connect()) if conn is None else nullcontext(conn)
     with context as query_conn:
+        store.prepare_paths(query_conn, (*pos_files, *trip_files))
         # Use the fleet's stability and trip association rules across all recent days
         # in one pass, skipping interval ordering and per-vehicle service statistics.
         row = query_conn.execute(

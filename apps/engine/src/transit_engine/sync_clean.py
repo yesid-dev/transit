@@ -29,8 +29,10 @@ from transit_engine.stretches import receipt_tables
 REMOTE = "clean:transit-clean"
 DATE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
 MIB = 1024**2
-DEFAULT_HOT_DAYS_MAX = 180
-DEFAULT_HOT_CITY_MAX_MIB = 12288
+# Pruning is opt-in in code so a code-only deploy never removes local days before
+# the engine unit enables ENGINE_COLD_R2_ROOT. The systemd sync unit sets 180d / 12 GiB.
+DEFAULT_HOT_DAYS_MAX = 0
+DEFAULT_HOT_CITY_MAX_MIB = 0
 SCHEDULE_FILE_PREFIXES = ("search/v1", "maps/v1", "corridors/v1")
 SCHEDULE_FILE_PATTERN = re.compile(
     rf"(?:{'|'.join(map(re.escape, SCHEDULE_FILE_PREFIXES))})/{CITY.pattern}/{DATE}/v[0-9]+\.json"
@@ -300,52 +302,13 @@ def sync(
         f"{shutil.disk_usage(root).free} bytes free, {reserve} bytes reserved",
         flush=True,
     )
-    require_space(root, reserve, needed)
     if check:
+        require_space(root, reserve, needed)
         return
 
-    for key in missing_schedules:
-        copy_object(remote, key, root, inventory[key], reserve)
     stamp = Store(str(root), version).mirror_stamp()
-    for key, (city, day) in pending.items():
-        directory = key.rsplit("/", 1)[0]
-        payload = remote.run("cat", f"{REMOTE}/{key}")
-        files = file_identities(payload, city, day, str(version))
-        if files is None or len(payload) != inventory[key]:
-            raise RuntimeError(f"Invalid manifest: {key}")
-        for name, (digest, size) in files.items():
-            path = f"{directory}/{name}"
-            if path not in inventory:
-                # Publication may have completed between listing pages. Re-list next run.
-                raise RuntimeError(f"Published file missing from inventory: {path}")
-            if key in hot_keys:
-                copy_object(remote, path, root, size, reserve, digest)
-            elif inventory[path] != size:
-                raise RuntimeError(f"Size mismatch for {path}")
-        day_dir = root / directory
-        if key not in hot_keys:
-            _write_cold_marker(day_dir, sha256(payload).hexdigest())
-        _write_receipt(root, key, payload, reserve)
-        if key in hot_keys:
-            (day_dir / COLD_MARKER).unlink(missing_ok=True)
-        stamp.touch()
-
-    for key, (_city, _day, files) in hydrating.items():
-        directory = key.rsplit("/", 1)[0]
-        day_dir = root / directory
-        for name, (digest, size) in files.items():
-            local_file = day_dir / name
-            if file_matches(local_file, size):
-                with local_file.open("rb") as stream:
-                    if file_digest(stream, "sha256").hexdigest() == digest:
-                        continue
-            path = f"{directory}/{name}"
-            if path not in inventory:
-                raise RuntimeError(f"Published file missing from inventory: {path}")
-            copy_object(remote, path, root, size, reserve, digest)
-        (day_dir / COLD_MARKER).unlink(missing_ok=True)
-        stamp.touch()
-
+    # Prune aged hot days first so a nearly full mirror frees space before downloading
+    # new days or hydrating re-admitted days.
     pruned = kept = 0
     for marker in sorted(root.glob(f"*/*/v{version}/manifest.json")):
         city, day_text = marker.parts[-4], marker.parts[-3]
@@ -364,6 +327,9 @@ def sync(
         files = file_identities(local, city, day_text, str(version))
         if files is None:
             kept += 1
+            continue
+        if not files:
+            # Unmeasured status-only receipts carry no Parquet tables to move cold.
             continue
         manifest_sha = sha256(local).hexdigest()
         cold_file = day_dir / COLD_MARKER
@@ -404,6 +370,48 @@ def sync(
         for name in files:
             (day_dir / name).unlink(missing_ok=True)
         pruned += 1
+        stamp.touch()
+
+    require_space(root, reserve, needed)
+    for key in missing_schedules:
+        copy_object(remote, key, root, inventory[key], reserve)
+    for key, (city, day) in pending.items():
+        directory = key.rsplit("/", 1)[0]
+        payload = remote.run("cat", f"{REMOTE}/{key}")
+        files = file_identities(payload, city, day, str(version))
+        if files is None or len(payload) != inventory[key]:
+            raise RuntimeError(f"Invalid manifest: {key}")
+        for name, (digest, size) in files.items():
+            path = f"{directory}/{name}"
+            if path not in inventory:
+                # Publication may have completed between listing pages. Re-list next run.
+                raise RuntimeError(f"Published file missing from inventory: {path}")
+            if key in hot_keys:
+                copy_object(remote, path, root, size, reserve, digest)
+            elif inventory[path] != size:
+                raise RuntimeError(f"Size mismatch for {path}")
+        day_dir = root / directory
+        if key not in hot_keys and files:
+            _write_cold_marker(day_dir, sha256(payload).hexdigest())
+        _write_receipt(root, key, payload, reserve)
+        if key in hot_keys:
+            (day_dir / COLD_MARKER).unlink(missing_ok=True)
+        stamp.touch()
+
+    for key, (_city, _day, files) in hydrating.items():
+        directory = key.rsplit("/", 1)[0]
+        day_dir = root / directory
+        for name, (digest, size) in files.items():
+            local_file = day_dir / name
+            if file_matches(local_file, size):
+                with local_file.open("rb") as stream:
+                    if file_digest(stream, "sha256").hexdigest() == digest:
+                        continue
+            path = f"{directory}/{name}"
+            if path not in inventory:
+                raise RuntimeError(f"Published file missing from inventory: {path}")
+            copy_object(remote, path, root, size, reserve, digest)
+        (day_dir / COLD_MARKER).unlink(missing_ok=True)
         stamp.touch()
 
     print(
