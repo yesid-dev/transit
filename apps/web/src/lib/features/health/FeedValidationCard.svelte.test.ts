@@ -443,6 +443,38 @@ describe('FeedValidationCard', () => {
 		).toHaveAttribute('target', '_blank');
 	});
 
+	it('says why one feed failed while the live check as a whole is checked', () => {
+		const { container } = draw(
+			report((payload) => {
+				payload.realtime.endpoints[2] = {
+					...payload.realtime.endpoints[2],
+					status: 'failed',
+					error:
+						'validator_rejected_input: MissingRequiredFieldException: missing required field: wkt',
+				};
+				payload.realtime.endpoints[1] = {
+					...payload.realtime.endpoints[1],
+					status: 'failed',
+					error: 'validator_out_of_memory_6144m',
+				};
+			}),
+		);
+		const realtime = part(container, 'realtime');
+		expect(realtime.querySelector('[data-count="ERROR"]')).not.toBeNull();
+		const feeds = realtime.querySelectorAll('[data-slot="feed-audit-endpoints"] > li');
+		expect(feeds[0]).toHaveAttribute('data-state', 'ok');
+		expect(feeds[1]).toHaveAttribute('data-state', 'failed');
+		expect(feeds[1]).toHaveTextContent(
+			'Transit’s checker ran out of memory on these files. This is a limit on Transit’s side, not a fault in the feed.',
+		);
+		expect(feeds[2]).toHaveAttribute('data-state', 'failed');
+		expect(feeds[2]).toHaveTextContent(
+			'The validator could not read one of the published files, so this check has no result.',
+		);
+		expect(container).not.toHaveTextContent('MissingRequiredFieldException');
+		expect(container).not.toHaveTextContent('validator_');
+	});
+
 	it('names a failed check in French without any zero', () => {
 		const { container } = draw(
 			report((payload) => {

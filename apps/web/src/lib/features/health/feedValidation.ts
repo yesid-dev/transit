@@ -58,6 +58,20 @@ const REASONS: Record<string, Copy> = {
 const REASON_FAMILIES: [prefix: string, copy: Copy][] = [
 	['validator_exit_', VALIDATOR_STOPPED],
 	[
+		'validator_out_of_memory',
+		{
+			en: 'Transit’s checker ran out of memory on these files. This is a limit on Transit’s side, not a fault in the feed.',
+			fr: 'Le vérificateur de Transit a manqué de mémoire avec ces fichiers. C’est une limite de Transit, pas un défaut du flux.',
+		},
+	],
+	[
+		'validator_rejected_input',
+		{
+			en: 'The validator could not read one of the published files, so this check has no result.',
+			fr: 'Le validateur n’a pas pu lire l’un des fichiers publiés; cette vérification n’a donc pas de résultat.',
+		},
+	],
+	[
 		'schedule_archive_',
 		{
 			en: 'The published timetable file could not be read.',
