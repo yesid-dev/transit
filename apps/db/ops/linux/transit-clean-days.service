@@ -3,6 +3,8 @@ Description=Build missing Transit clean days from R2
 Wants=network-online.target
 After=network-online.target
 OnSuccess=transit-engine-sync.service transit-stretch-days.service
+# A partial failure keeps this unit failed in systemd while letting built cities move on.
+OnFailure=transit-engine-sync.service transit-stretch-days.service
 
 [Service]
 Type=oneshot
@@ -16,8 +18,14 @@ ExecStopPost=/usr/bin/find -H ${STATE_DIRECTORY} -mindepth 1 -delete
 StateDirectory=transit-clean-days
 StateDirectoryMode=0700
 UMask=0077
+# Type=oneshot ignores RuntimeMaxSec, so TimeoutStartSec is the backstop. Each city is
+# already bounded by its own deadline; this only catches a stuck driver. It is generous
+# because every public city builds a day in the same run, and a timer slot that falls
+# inside a long run is simply skipped.
+TimeoutStartSec=8h
+# Let one OOM-killed provider child fail without stopping the driver and remaining cities.
+OOMPolicy=continue
 MemoryAccounting=yes
-MemoryHigh=8G
 MemoryMax=10G
 Nice=15
 CPUWeight=10

@@ -1,4 +1,7 @@
+import json
+import os
 import sys
+import time
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -8,7 +11,12 @@ import typer
 import yaml
 
 from transit_ops import clean_days_plan
-from transit_ops.clean_days_plan import plan_entries
+from transit_ops.clean_days_plan import (
+    DEFAULT_PROVIDER_TIMEOUT_SECONDS,
+    PROVIDER_TIMEOUT_ENV,
+    plan_entries,
+    run_scheduled,
+)
 from transit_ops.providers.registry import ProviderRegistry
 
 PROVIDERS = Path(__file__).parents[1] / "config" / "providers"
@@ -29,6 +37,44 @@ def registry(tmp_path: Path) -> ProviderRegistry:
     _declare(tmp_path, "beta", public=False, capture=True)
     _declare(tmp_path, "gamma", public=False, capture=False)
     return ProviderRegistry(tmp_path)
+
+
+def _fake_child_script(
+    log_path: Path,
+    *,
+    hang: set[str] | None = None,
+    fail: dict[str, int] | None = None,
+) -> str:
+    return (
+        "import json, os, pathlib, sys, time\n"
+        "provider, scheduled_at, stretch_flag = sys.argv[1], sys.argv[2], sys.argv[3]\n"
+        f"log_path = pathlib.Path({str(log_path)!r})\n"
+        "tmp_dir = os.environ.get('TMPDIR', '')\n"
+        "if tmp_dir:\n"
+        "    (pathlib.Path(tmp_dir) / f'{provider}.spill').write_text('x', encoding='utf-8')\n"
+        "entry = {\n"
+        "    'provider': provider,\n"
+        "    'pid': os.getpid(),\n"
+        "    'scheduled_at': scheduled_at,\n"
+        "    'stretch': stretch_flag == '1',\n"
+        "    'tmpdir': tmp_dir,\n"
+        "}\n"
+        "with log_path.open('a', encoding='utf-8') as out:\n"
+        "    out.write(json.dumps(entry) + '\\n')\n"
+        f"if provider in {sorted(hang or set())!r}:\n"
+        "    time.sleep(30)\n"
+        f"fail_codes = {dict(fail or {})!r}\n"
+        "if provider in fail_codes:\n"
+        "    sys.exit(fail_codes[provider])\n"
+    )
+
+
+def _read_child_log(log_path: Path) -> list[dict[str, Any]]:
+    return [
+        json.loads(line)
+        for line in log_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
 
 
 def test_scheduled_runs_add_capturing_private_cities_as_private(
@@ -52,18 +98,155 @@ def test_manual_backfill_marks_a_private_city(registry: ProviderRegistry) -> Non
     assert blank == [{"provider": "alpha", "day": "2026-06-01", "private": False}]
 
 
-@pytest.mark.parametrize(
-    ("flag", "tables"), [("--run-scheduled", (True, False)), ("--run-stretch", (False, True))]
-)
-def test_vm_run_uses_the_scheduled_plan_and_continues_after_a_city_fails(
+def test_provider_exceeding_deadline_is_terminated_and_later_providers_still_run(
     registry: ProviderRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    log_path = tmp_path / "children.jsonl"
+    script = _fake_child_script(log_path, hang={"alpha"})
+    monkeypatch.setenv(PROVIDER_TIMEOUT_ENV, "0.4")
+
+    started = time.monotonic()
+    result = run_scheduled(
+        registry=registry,
+        provider_command=lambda provider, scheduled_at, stretch: [
+            sys.executable,
+            "-c",
+            script,
+            provider,
+            scheduled_at.isoformat(),
+            "1" if stretch else "0",
+        ],
+    )
+    elapsed = time.monotonic() - started
+
+    assert elapsed < 10.0
+    assert result.exit_code == 1
+    assert result.succeeded == ("beta",)
+    assert len(result.failed) == 1
+    assert result.failed[0].provider == "alpha"
+    assert "timed out" in result.failed[0].reason
+
+    records = _read_child_log(log_path)
+    assert [row["provider"] for row in records] == ["alpha", "beta"]
+    assert records[0]["pid"] != records[1]["pid"]
+    assert records[0]["pid"] != os.getpid()
+    # Both children's isolated scratch directories are cleaned up, even after timeout kill.
+    assert all(row["tmpdir"] and not Path(row["tmpdir"]).exists() for row in records)
+
+    err = capsys.readouterr().err
+    assert "Failed alpha:" in err
+    assert "timed out" in err
+    assert "alpha (timed out" in err
+
+
+def test_nonzero_child_exit_is_recorded_and_later_providers_still_run(
+    registry: ProviderRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    log_path = tmp_path / "children.jsonl"
+    script = _fake_child_script(log_path, fail={"alpha": 1})
+    open_data_called = False
+
+    def record_open_data() -> None:
+        nonlocal open_data_called
+        open_data_called = True
+
+    monkeypatch.setenv("TRANSIT_PUBLISH_OPEN_DATA", "1")
+    monkeypatch.setattr(clean_days_plan, "_run_open_data", record_open_data)
+
+    result = run_scheduled(
+        registry=registry,
+        deadline_seconds=10.0,
+        provider_command=lambda provider, scheduled_at, stretch: [
+            sys.executable,
+            "-c",
+            script,
+            provider,
+            scheduled_at.isoformat(),
+            "1" if stretch else "0",
+        ],
+    )
+
+    assert result.exit_code == 1
+    assert result.succeeded == ("beta",)
+    assert len(result.failed) == 1
+    assert result.failed[0].provider == "alpha"
+    assert result.failed[0].returncode == 1
+    assert "status 1" in result.failed[0].reason
+    assert not open_data_called
+
+    records = _read_child_log(log_path)
+    assert [row["provider"] for row in records] == ["alpha", "beta"]
+    assert records[0]["scheduled_at"] == records[1]["scheduled_at"]
+
+    err = capsys.readouterr().err
+    assert "Failed alpha:" in err
+    assert "1 failed provider(s) out of 2" in err
+
+
+@pytest.mark.parametrize(("flag", "stretch"), [("--run-scheduled", False), ("--run-stretch", True)])
+def test_all_success_scheduled_run_exits_zero_and_preserves_open_data_behavior(
+    registry: ProviderRegistry,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     flag: str,
-    tables: tuple[bool, bool],
+    stretch: bool,
+) -> None:
+    log_path = tmp_path / "children.jsonl"
+    script = _fake_child_script(log_path)
+    open_data_calls = 0
+
+    def record_open_data() -> None:
+        nonlocal open_data_calls
+        open_data_calls += 1
+
+    monkeypatch.setenv("TRANSIT_PUBLISH_OPEN_DATA", "1")
+    monkeypatch.setattr(ProviderRegistry, "from_project_root", lambda: registry)
+    monkeypatch.setattr(clean_days_plan, "_run_open_data", record_open_data)
+    monkeypatch.setattr(
+        clean_days_plan,
+        "_default_provider_command",
+        lambda provider, scheduled_at, is_stretch: [
+            sys.executable,
+            "-c",
+            script,
+            provider,
+            scheduled_at.isoformat(),
+            "1" if is_stretch else "0",
+        ],
+    )
+    monkeypatch.setattr(sys, "argv", ["clean_days_plan", flag])
+
+    # Returns cleanly (exit code 0) without raising SystemExit.
+    clean_days_plan.main()
+
+    records = _read_child_log(log_path)
+    assert [row["provider"] for row in records] == ["alpha", "beta"]
+    assert records[0]["pid"] != records[1]["pid"]
+    assert records[0]["scheduled_at"] == records[1]["scheduled_at"]
+    assert datetime.fromisoformat(records[0]["scheduled_at"]).tzinfo is not None
+    assert all(row["stretch"] is stretch for row in records)
+    assert open_data_calls == (0 if stretch else 1)
+
+
+@pytest.mark.parametrize(
+    ("extra_args", "expected_tables"),
+    [([], (True, False)), (["--stretch"], (False, True))],
+)
+def test_run_provider_cli_dispatches_single_provider_and_exits_nonzero_on_typer_exit(
+    monkeypatch: pytest.MonkeyPatch,
+    extra_args: list[str],
+    expected_tables: tuple[bool, bool],
 ) -> None:
     runs: list[tuple[str, str, str, datetime, tuple[bool, bool]]] = []
+    stamp = datetime(2026, 6, 1, 16, 17, tzinfo=UTC)
 
-    def clean(
+    def fake_run(
         provider: str,
         source: str,
         dest: str,
@@ -73,23 +256,44 @@ def test_vm_run_uses_the_scheduled_plan_and_continues_after_a_city_fails(
         stretch_tables: bool,
     ) -> None:
         runs.append((provider, source, dest, selection, (clean_tables, stretch_tables)))
-        if provider == "alpha":
-            raise typer.Exit(1)
+        raise typer.Exit(1)
 
-    monkeypatch.setattr(ProviderRegistry, "from_project_root", lambda: registry)
-    monkeypatch.setattr(clean_days_plan, "run_clean_days", clean)
-    monkeypatch.setattr(sys, "argv", ["clean_days_plan", flag])
+    monkeypatch.setattr(clean_days_plan, "run_clean_days", fake_run)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "clean_days_plan",
+            "--run-provider",
+            "alpha",
+            "--scheduled-at",
+            stamp.isoformat(),
+            *extra_args,
+        ],
+    )
+
     with pytest.raises(SystemExit) as error:
         clean_days_plan.main()
 
     assert error.value.code == 1
-    assert [provider for provider, *_ in runs] == ["alpha", "beta"]
-    started_at = runs[0][3]
-    assert started_at.tzinfo is UTC
-    # The v12 run never times stretches; the stretch run never builds v12 days.
-    assert all(
-        run[1:] == ("s3://transit-raw", "s3://transit-clean", started_at, tables) for run in runs
-    )
+    assert runs == [("alpha", "s3://transit-raw", "s3://transit-clean", stamp, expected_tables)]
+
+
+@pytest.mark.parametrize("raw", ["0", "-5", "nan", "inf", "not-a-number"])
+def test_invalid_provider_timeout_env_fails_closed(
+    registry: ProviderRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+    raw: str,
+) -> None:
+    monkeypatch.setenv(PROVIDER_TIMEOUT_ENV, raw)
+    with pytest.raises(ValueError, match=PROVIDER_TIMEOUT_ENV):
+        run_scheduled(registry=registry)
+
+
+def test_default_provider_timeout_is_90_minutes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(PROVIDER_TIMEOUT_ENV, raising=False)
+    assert DEFAULT_PROVIDER_TIMEOUT_SECONDS == 5400
+    assert clean_days_plan._provider_timeout_seconds() == 5400.0
 
 
 @pytest.mark.parametrize(

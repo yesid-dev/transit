@@ -248,12 +248,20 @@ def test_scheduled_modes_keep_stretch_timing_out_of_the_v12_run(raw: Path, tmp_p
 def test_the_scheduled_services_run_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[str, bool, bool]] = []
 
-    def record(provider: str, *_: object, **options: object) -> None:
-        calls.append((provider, bool(options["clean_tables"]), bool(options["stretch_tables"])))
+    def record(
+        provider: str,
+        command: list[str] | tuple[str, ...],
+        *,
+        deadline_seconds: float,
+    ) -> None:
+        assert deadline_seconds > 0
+        stretch = "--stretch" in command
+        calls.append((provider, not stretch, stretch))
+        return None
 
-    monkeypatch.setattr(clean_days_plan, "run_clean_days", record)
-    clean_days_plan._run_scheduled()
-    clean_days_plan._run_scheduled(stretch=True)
+    monkeypatch.setattr(clean_days_plan, "_run_provider_child", record)
+    clean_days_plan.run_scheduled()
+    clean_days_plan.run_scheduled(stretch=True)
     # Public cities run before capturing ones, in the plan's order.
     providers = [
         str(entry["provider"])
@@ -267,6 +275,7 @@ def test_the_scheduled_services_run_in_order(monkeypatch: pytest.MonkeyPatch) ->
     cleaner = (ops / "transit-clean-days.service").read_text("utf-8")
     stretch = (ops / "transit-stretch-days.service").read_text("utf-8")
     assert "OnSuccess=transit-engine-sync.service transit-stretch-days.service" in cleaner
+    assert "OnFailure=transit-engine-sync.service transit-stretch-days.service" in cleaner
     assert "After=network-online.target transit-engine-sync.service" in stretch
     assert "run-clean-days.sh --run-stretch" in stretch
     assert "transit-stretch-days.service" in (ops / "update-live.sh").read_text("utf-8")
