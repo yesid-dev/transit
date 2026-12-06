@@ -54,6 +54,17 @@ describe('dayOneLiveRedirect', () => {
 		expect(dayOneLiveRedirect(at(path), dayOne)).toBeNull();
 	});
 
+	it('never reads the address hash, which a server load is not allowed to read', () => {
+		// The address a server load receives throws on `hash`, as the framework's does.
+		const url = at('/status?provider=city-b');
+		Object.defineProperty(url, 'hash', {
+			get() {
+				throw new Error('url_hash_unavailable');
+			},
+		});
+		expect(dayOneLiveRedirect(url, dayOne)).toBe('/status?provider=city-b&frameMode=live');
+	});
+
 	it('keeps a city with a complete day or omitted record_through on Record', () => {
 		expect(dayOneLiveRedirect(at('/?provider=city-a'), established)).toBeNull();
 		const omitted = { ...dayOne, record_through: undefined };

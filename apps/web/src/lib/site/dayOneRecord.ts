@@ -1,4 +1,4 @@
-import { pathLocale, type Locale } from '#lib/i18n/index.ts';
+import type { Locale } from '#lib/i18n/index.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import { providerHasAlerts, vehicleTrackingDisabled } from '#lib/site/providerCapabilities.ts';
 import { longDate } from '#lib/site/format/time.ts';
@@ -52,10 +52,11 @@ export function dayOneLiveRedirect(
 	if (!awaitingFirstRecordDay(provider) || !publishesLiveFeeds(provider)) return null;
 	if (url.searchParams.has('frameMode') || url.searchParams.has('tab')) return null;
 	if (!screenHasLiveView(url, provider)) return null;
-	return frameLink(url.pathname + url.search + url.hash, {
-		locale: pathLocale(url.pathname),
-		mode: 'live',
-	});
+	// This runs in a server load, where the address has no hash and reading `url.hash`
+	// throws. A copy made from the whole address never touches it.
+	const target = new URL(url);
+	target.searchParams.set('frameMode', 'live');
+	return target.pathname + target.search;
 }
 
 const copy = {
