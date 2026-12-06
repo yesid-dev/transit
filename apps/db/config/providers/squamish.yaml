@@ -6,7 +6,7 @@ id: squamish
 name: BC Transit (Squamish)
 labels:
   en: {city: Squamish, operator: BC Transit}
-  fr: {city: Squamish, operator: BC Transit}
+  fr: {city: Squamish, operator: BC Transit, city_of: "de Squamish"}
 timezone: America/Vancouver
 default_locale: en
 feed_languages: [en]

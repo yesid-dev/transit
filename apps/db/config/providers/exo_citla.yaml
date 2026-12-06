@@ -9,7 +9,7 @@ id: exo_citla
 name: "exo - Laurentides"
 labels:
   en: {city: "Laurentides", operator: exo}
-  fr: {city: "Laurentides", operator: exo}
+  fr: {city: "Laurentides", operator: exo, city_of: "des Laurentides"}
 timezone: America/Toronto
 default_locale: fr
 feed_languages: [fr]

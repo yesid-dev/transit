@@ -15,7 +15,7 @@ export interface ParsedContentRange {
 
 export function isForwardableByteRange(header: string | null | undefined): header is string {
   const match = FORWARDABLE_RANGE.exec(header ?? "");
-  return Boolean(match && (!match[2] || BigInt(match[2]) >= BigInt(match[1])));
+  return Boolean(match && (!match[2] || (match[1] !== undefined && BigInt(match[2]) >= BigInt(match[1]))));
 }
 
 export function parseByteRange(header: string | null | undefined, size: number): ByteRange | null | undefined {

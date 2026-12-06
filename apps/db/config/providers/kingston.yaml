@@ -6,7 +6,7 @@ id: kingston
 name: Kingston Transit
 labels:
   en: {city: Kingston, operator: Kingston Transit}
-  fr: {city: Kingston, operator: Kingston Transit}
+  fr: {city: Kingston, operator: Kingston Transit, city_of: "de Kingston"}
 timezone: America/Toronto
 default_locale: en
 feed_languages: [en]

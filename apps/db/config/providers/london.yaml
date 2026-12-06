@@ -6,7 +6,7 @@ id: london
 name: London Transit Commission
 labels:
   en: {city: London, operator: LTC}
-  fr: {city: London, operator: LTC}
+  fr: {city: London, operator: LTC, city_of: "de London"}
 timezone: America/Toronto
 default_locale: en
 feed_languages: [en]

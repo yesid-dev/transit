@@ -19,7 +19,7 @@
 		agencyName,
 		countedUnit,
 		dateAndClock,
-		frenchAgency,
+		liveFeedNotPublishedForLine,
 		liveDelayLabels,
 		liveStampAge,
 		tickingLiveStamp,
@@ -105,7 +105,7 @@
 	const terms = $derived(overviewCopy[locale]);
 	const display = transitDisplay();
 	const t = (en: string, fr: string) => choose(locale, en, fr);
-	const agencyFr = $derived(frenchAgency(agencyName(operator, page.data.provider)));
+	const agency = $derived(agencyName(operator, page.data.provider));
 	const link = (path: string) => carryFrameState(localizeHref(path, locale, city), url);
 	const stopHref = (id: string) => link('/stop/' + encodeURIComponent(id));
 	const share = $derived.by(() => {
@@ -390,10 +390,7 @@
 			<div id="line-detail-profile" data-slot="screen-answer" class="min-[1280px]:-mb-4">
 				{#snippet message()}
 					<p>
-						{t(
-							`${operator} publishes no real-time feed for this line. Its timetable is shown below.`,
-							`${agencyFr.start} ne publie pas de flux en temps réel pour cette ligne. Son horaire est présenté ci-dessous.`,
-						)}
+						{liveFeedNotPublishedForLine(agency, locale)}
 					</p>
 				{/snippet}
 				<RecordAnswer

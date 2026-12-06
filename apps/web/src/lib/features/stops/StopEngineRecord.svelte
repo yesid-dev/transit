@@ -41,7 +41,7 @@
 	} from '#lib/features/record/recordText.ts';
 	import {
 		agencyName,
-		frenchAgency,
+		wheelchairBoardingNotDeclared,
 		dateRange,
 		delayReading,
 		methodEvidence,
@@ -95,7 +95,7 @@
 		lineCount: number;
 	} = $props();
 	const t = (en: string, fr: string) => choose(locale, en, fr);
-	const agencyFr = $derived(frenchAgency(agencyName(operator, page.data.provider)));
+	const agency = $derived(agencyName(operator, page.data.provider));
 	const term = $derived(overviewCopy[locale]);
 	const provider = $derived(page.data.provider as PublicCity | undefined);
 	const hasAlertFeed = $derived(providerHasAlerts(provider));
@@ -465,10 +465,7 @@
 										id="accessibility"
 										label={titleFor('accessibility')}
 										detail={notPublished
-											? t(
-													`${operator} does not declare wheelchair boarding for this stop.`,
-													`${agencyFr.start} ne déclare pas l’accessibilité en fauteuil roulant pour cet arrêt.`,
-												)
+											? wheelchairBoardingNotDeclared(agency, locale)
 											: undefined}
 										font="body"
 									>

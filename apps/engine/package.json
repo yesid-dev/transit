@@ -4,8 +4,8 @@
   "type": "module",
   "scripts": {
     "types": "node ../../node_modules/wrangler/bin/wrangler.js types --strict-vars=false worker-configuration.d.ts",
-    "check": "bun run types && tsc --noEmit",
-    "test": "node --test \"test/*.test.mjs\""
+    "check": "bun run types && tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "node --test \"test/*.test.ts\""
   },
   "dependencies": {
     "@cloudflare/containers": "0.3.7"

@@ -9,7 +9,7 @@ id: exo
 name: exo (Réseau de transport métropolitain)
 labels:
   en: {city: Greater Montréal, operator: exo}
-  fr: {city: Grand Montréal, operator: exo}
+  fr: {city: Grand Montréal, operator: exo, city_of: "du Grand Montréal"}
 timezone: America/Toronto
 default_locale: fr
 feed_languages: [fr]

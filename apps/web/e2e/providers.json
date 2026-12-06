@@ -9,7 +9,7 @@
 			"id": "octranspo",
 			"labels": {
 				"en": { "city": "Ottawa", "operator": "OC Transpo" },
-				"fr": { "city": "Ottawa", "operator": "OC Transpo" }
+				"fr": { "city": "Ottawa", "operator": "OC Transpo", "city_of": "d’Ottawa" }
 			},
 			"fit_bounds": [-75.95, 45.2, -75.43, 45.55],
 			"max_bounds": [-76.15, 45.1, -75.24, 45.65],
@@ -33,7 +33,7 @@
 			"id": "stm",
 			"labels": {
 				"en": { "city": "Montréal", "operator": "STM" },
-				"fr": { "city": "Montréal", "operator": "STM" }
+				"fr": { "city": "Montréal", "operator": "STM", "city_of": "de Montréal" }
 			},
 			"fit_bounds": [-73.9757, 45.4022, -73.4764, 45.7028],
 			"max_bounds": [-74.28605, 45.3, -73.16605, 45.82],

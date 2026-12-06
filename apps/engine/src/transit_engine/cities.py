@@ -115,6 +115,7 @@ def city_catalog() -> dict[str, Any]:
             {
                 "id": city,
                 "timezone": service_zone(declaration).key,
+                # Declared labels as written, with the French "city_of" form where declared.
                 "labels": {lang: labels.get(lang, fallback) for lang in ("en", "fr")},
                 "bounds": _bounds(overrides.get("bounds")),
                 "fit_bounds": _bounds(overrides.get("fit_bounds")),

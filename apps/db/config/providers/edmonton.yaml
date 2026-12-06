@@ -6,7 +6,7 @@ id: edmonton
 name: Edmonton Transit Service
 labels:
   en: {city: Edmonton, operator: ETS}
-  fr: {city: Edmonton, operator: ETS}
+  fr: {city: Edmonton, operator: ETS, city_of: "d’Edmonton"}
 timezone: America/Edmonton
 default_locale: en
 feed_languages: [en]

@@ -9,7 +9,7 @@ id: exo_citcrc
 name: "exo - Chambly-Richelieu-Carignan"
 labels:
   en: {city: "Chambly-Richelieu-Carignan", operator: exo}
-  fr: {city: "Chambly-Richelieu-Carignan", operator: exo}
+  fr: {city: "Chambly-Richelieu-Carignan", operator: exo, city_of: "de Chambly-Richelieu-Carignan"}
 timezone: America/Toronto
 default_locale: fr
 feed_languages: [fr]

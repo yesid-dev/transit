@@ -97,31 +97,20 @@ export interface EngineContainerNamespace {
   };
 }
 
-export interface EngineEnv {
-  ENGINE: EngineContainerNamespace;
-  ENGINE_ORIGIN?: string;
-  ENGINE_CLEAN_ROOT?: string;
-  ENGINE_S3_ENDPOINT?: string;
-  ENGINE_CLEANING_VERSION?: string;
-  ENGINE_CONCURRENCY?: string;
-  ENGINE_QUERY_THREADS?: string;
-  ENGINE_QUERY_MEMORY_MIB?: string;
-  ENGINE_QUEUE_SIZE?: string;
-  ENGINE_QUEUE_WAIT_MS?: string;
-  AWS_ACCESS_KEY_ID?: string;
-  AWS_SECRET_ACCESS_KEY?: string;
-  AWS_SESSION_TOKEN?: string;
-  TRANSIT1_ENGINE_ACCESS_TOKEN?: string;
-}
-
 export type OriginFetch = (input: Request, init?: RequestInit) => Promise<Response>;
+
+export interface EngineUpstreamContext {
+  readonly origin?: string;
+  readonly container?: EngineContainerNamespace;
+  readonly fetch: OriginFetch;
+  readonly health?: OriginHealthTracker;
+}
 
 export async function fetchEngine(
   request: Request,
-  env: EngineEnv,
-  fetchOrigin: OriginFetch = fetch,
-  health: OriginHealthTracker = defaultOriginHealth,
+  ctx: EngineUpstreamContext,
 ): Promise<Response> {
+  const health = ctx.health ?? defaultOriginHealth;
   const requested = Number(request.headers.get("x-transit-record-deadline"));
   const deadline = Number.isSafeInteger(requested) && requested > 0
     ? Math.min(requested, Date.now() + recordTimeoutMs)
@@ -129,7 +118,7 @@ export async function fetchEngine(
   const signal = deadline === undefined ? request.signal : AbortSignal.any([
     request.signal, AbortSignal.timeout(Math.max(0, deadline - Date.now())),
   ]);
-  const first = await fetchOnce(request, env, fetchOrigin, signal, deadline, health);
+  const first = await fetchOnce(request, ctx, signal, deadline, health);
   const retryAfter = first.headers.get("retry-after");
   if (deadline === undefined || first.status !== 503 || retryAfter === null ||
       !/^\d+$/.test(retryAfter) || signal.aborted) return first;
@@ -150,7 +139,7 @@ export async function fetchEngine(
   }
   if (!signal.aborted) {
     try {
-      const retried = await fetchOnce(request, env, fetchOrigin, signal, deadline, health);
+      const retried = await fetchOnce(request, ctx, signal, deadline, health);
       if (!signal.aborted) return retried;
       await retried.body?.cancel();
     } catch (error) {
@@ -164,14 +153,13 @@ export async function fetchEngine(
 
 async function fetchOnce(
   request: Request,
-  env: EngineEnv,
-  fetchOrigin: OriginFetch,
+  ctx: EngineUpstreamContext,
   requestSignal: AbortSignal,
   deadline: number | undefined,
   health: OriginHealthTracker,
 ): Promise<Response> {
-  if (env.ENGINE_ORIGIN) {
-    const origin = URL.parse(env.ENGINE_ORIGIN);
+  if (ctx.origin) {
+    const origin = URL.parse(ctx.origin);
     if (origin?.protocol === "https:" && origin.href === origin.origin + "/") {
       const originKey = origin.origin;
       if (!health.shouldUseFallback(originKey)) {
@@ -191,7 +179,7 @@ async function fetchOnce(
         let timedOut = false;
         let immediateFailure = false;
         try {
-          response = await fetchOrigin(upstream, {
+          response = await ctx.fetch(upstream, {
             redirect: "manual",
             cache: "no-store",
             signal,
@@ -234,8 +222,14 @@ async function fetchOnce(
       }
     }
   }
+  if (!ctx.container) {
+    return Response.json({ message: "Engine container unavailable" }, {
+      status: 503,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
   const upstream = new Request(request, { signal: requestSignal, redirect: "manual" });
   upstream.headers.delete("Authorization");
   upstream.headers.delete("x-transit-record-deadline");
-  return env.ENGINE.getByName("network").fetch(upstream);
+  return ctx.container.getByName("network").fetch(upstream);
 }

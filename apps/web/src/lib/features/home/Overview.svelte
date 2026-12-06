@@ -84,6 +84,7 @@
 		locale,
 		city,
 		operator = city,
+		cityOf = null,
 		mode = 'record',
 		provider,
 		href,
@@ -99,6 +100,8 @@
 	}: {
 		locale: Locale;
 		city: string;
+		/** The city after a noun in French as its labels declare it ("du Grand Montréal"), when the catalog has it. */
+		cityOf?: string | null;
 		operator?: string;
 		mode?: 'live' | 'record';
 		provider: string;
@@ -491,10 +494,10 @@
 	<!-- The title and the first cards share one section: no page divider stands between them. -->
 	<RecordGroup>
 		{#await record.totals}
-			<ScreenTitle title={t.title(city)} subtitle={operator} />
+			<ScreenTitle title={t.title(city, cityOf)} subtitle={operator} />
 		{:then totals}
 			<ScreenTitle
-				title={t.title(city)}
+				title={t.title(city, cityOf)}
 				subtitle={totals
 					? `${operator}${locale === 'fr' ? '\u00a0' : ''}: ${countedUnit(totals.lines, 'line', locale)}, ${countedUnit(totals.stops, 'stop', locale)}`
 					: undefined}

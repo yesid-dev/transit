@@ -35,7 +35,7 @@
 	import {
 		agencyName,
 		countedUnit,
-		frenchAgency,
+		liveFeedNotPublishedForLine,
 		pageCitation,
 		citationSource,
 		recordPercent,
@@ -72,7 +72,7 @@
 	} = $props();
 
 	const t = (en: string, fr: string) => choose(locale, en, fr);
-	const agencyFr = $derived(frenchAgency(agencyName(operator, page.data.provider)));
+	const agency = $derived(agencyName(operator, page.data.provider));
 	const { directionLabel } = transitDisplay();
 	const title = (section: LineSection) => t(...lineSectionTitles[section]);
 	const bands = $derived(t('Early, on time and late', 'En avance, à l’heure et en retard'));
@@ -247,10 +247,7 @@
 	{#if scheduleOnly}
 		{#snippet timetableNotice()}
 			<p>
-				{t(
-					`${operator} publishes no real-time feed for this line. Its timetable is shown below.`,
-					`${agencyFr.start} ne publie pas de flux en temps réel pour cette ligne. Son horaire est présenté ci-dessous.`,
-				)}
+				{liveFeedNotPublishedForLine(agency, locale)}
 			</p>
 		{/snippet}
 		<RecordAnswer

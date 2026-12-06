@@ -1,4 +1,7 @@
+import gc
+import logging
 import struct
+import tracemalloc
 import zlib
 from dataclasses import FrozenInstanceError
 from datetime import date
@@ -9,7 +12,12 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from transit_ops.providers.schedule import InvalidScheduleEdition, ScheduleMembersUnknown
+from transit_ops.providers.schedule import (
+    MAX_STUB_TRIP_RATIO,
+    InvalidScheduleEdition,
+    ScheduledStopTime,
+    ScheduleMembersUnknown,
+)
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext
 
 DAY = date(2026, 3, 8)
@@ -356,10 +364,12 @@ def test_map_geometry_uses_the_selected_schedule_branch_and_gtfs_point_order():
     }
 
 
-def test_unstopped_stub_trips_are_skipped_unless_referenced_by_frequencies():
-    ctx = context(archive(trips="r,s,t,,,,\nr,s,empty,,,,\n"))
+def test_unstopped_stub_trips_are_skipped_unless_referenced_by_frequencies(caplog):
+    with caplog.at_level(logging.WARNING, logger="transit_ops.providers.schedule_archive"):
+        ctx = context(archive(trips="r,s,t,,,,\nr,s,empty,,,,\n"))
     assert ctx.days[DAY].trip_ids == frozenset({"t"})
     assert ctx.trip(DAY, "empty") is None
+    assert any("1 of 2" in record.getMessage() for record in caplog.records)
 
     with pytest.raises(InvalidScheduleEdition) as error:
         context(
@@ -369,3 +379,231 @@ def test_unstopped_stub_trips_are_skipped_unless_referenced_by_frequencies():
             )
         )
     assert error.value.reason == "missing_trip_endpoints"
+
+
+def test_stub_trip_ratio_guard_warns_and_rejects_excessive_unstopped_trips(caplog):
+    valid_count = 38
+    stub_count = 2
+    total = valid_count + stub_count
+    assert stub_count / total <= MAX_STUB_TRIP_RATIO
+
+    trips_ok = "".join(f"r,s,t{i},,,,\n" for i in range(valid_count)) + "".join(
+        f"r,s,stub{i},,,,\n" for i in range(stub_count)
+    )
+    stop_times_ok = "".join(
+        f"t{i},1,a,08:00:00,08:00:00,,\nt{i},2,b,08:10:00,08:10:00,,\n"
+        for i in range(valid_count)
+    )
+    with caplog.at_level(logging.WARNING, logger="transit_ops.providers.schedule_archive"):
+        ctx = context(archive(trips=trips_ok, stop_times=stop_times_ok))
+    assert len(ctx.days[DAY].trip_ids) == valid_count
+    assert any(f"{stub_count} of {total}" in record.getMessage() for record in caplog.records)
+
+    caplog.clear()
+    excess_stubs = 3
+    trips_bad = "".join(f"r,s,t{i},,,,\n" for i in range(total - excess_stubs)) + "".join(
+        f"r,s,stub{i},,,,\n" for i in range(excess_stubs)
+    )
+    stop_times_bad = "".join(
+        f"t{i},1,a,08:00:00,08:00:00,,\nt{i},2,b,08:10:00,08:10:00,,\n"
+        for i in range(total - excess_stubs)
+    )
+    assert excess_stubs / total > MAX_STUB_TRIP_RATIO
+    with caplog.at_level(logging.WARNING, logger="transit_ops.providers.schedule_archive"):
+        with pytest.raises(InvalidScheduleEdition) as error:
+            context(archive(trips=trips_bad, stop_times=stop_times_bad))
+    assert error.value.reason == "missing_trip_endpoints"
+    assert any(f"{excess_stubs} of {total}" in record.getMessage() for record in caplog.records)
+
+
+def test_interleaved_and_wide_stop_times_preserve_exact_values_and_reject_duplicates():
+    wide_seq = (1 << 33) + 7
+    payload = archive(
+        trips="r,s,t1,,,,\nr,s,t2,,,,\n",
+        stop_times=(
+            f"t1,{wide_seq},b,08:10:00,08:10:00,1,12.375\n"
+            "t2,2,b,09:20:00,09:20:00,,\n"
+            "t1,1,a,08:00:00,08:00:00,0,0.0\n"
+            "t2,1,a,09:00:00,09:01:00,1,1.25\n"
+        ),
+    )
+    ctx = context(payload)
+    assert ctx.stop_times(DAY, "t1") == (
+        ScheduledStopTime(1, "a", 28800, 28800, 0, 0.0),
+        ScheduledStopTime(wide_seq, "b", 29400, 29400, 1, 12.375),
+    )
+    assert ctx.stop_times(DAY, "t2") == (
+        ScheduledStopTime(1, "a", 32400, 32460, 1, 1.25),
+        ScheduledStopTime(2, "b", 33600, 33600, None, None),
+    )
+
+    dup_payload = archive(
+        trips="r,s,t1,,,,\nr,s,t2,,,,\n",
+        stop_times=(
+            "t1,1,a,08:00:00,08:00:00,,\n"
+            "t2,1,a,09:00:00,09:00:00,,\n"
+            "t1,1,b,08:10:00,08:10:00,,\n"
+        ),
+    )
+    with pytest.raises(InvalidScheduleEdition) as error:
+        context(dup_payload)
+    assert error.value.reason == "duplicate_stop_sequence"
+
+
+def test_search_index_lists_only_routes_in_force_by_calendar_span():
+    # DAY is Sunday 2026-03-08.
+    payload = archive(
+        routes=None,
+        trips=(
+            "r_cur,s_cur,t_cur,0,,,\n"
+            "r_next,s_next,t_next,0,,,\n"
+            "r_wd,s_wd,t_wd,0,,,\n"
+            "r_exc,s_exc,t_exc,0,,,\n"
+        ),
+        stops=None,
+        stop_times=(
+            "t_cur,1,a,08:00:00,08:00:00,,\nt_cur,2,b,08:10:00,08:10:00,,\n"
+            "t_next,1,a,08:00:00,08:00:00,,\nt_next,2,b,08:10:00,08:10:00,,\n"
+            "t_wd,1,a,09:00:00,09:00:00,,\nt_wd,2,b,09:10:00,09:10:00,,\n"
+            "t_exc,1,a,10:00:00,10:00:00,,\nt_exc,2,b,10:10:00,10:10:00,,\n"
+        ),
+        calendar=(
+            "s_cur,1,1,1,1,1,1,1,20260301,20260331\n"
+            "s_next,1,1,1,1,1,1,1,20260401,20260630\n"
+            "s_wd,1,1,1,1,1,0,0,20260302,20260331\n"
+        ),
+        calendar_dates=(
+            "s_exc,20260302,1\n"
+            "s_exc,20260320,1\n"
+            "s_exc,20260325,2\n"
+        ),
+        extra=(
+            (
+                "routes.txt",
+                "route_id,route_type,route_short_name,route_long_name,route_color\n"
+                "r_cur,3,745,Current Booking,\n"
+                "r_next,3,745,Upcoming Booking,\n"
+                "r_wd,3,10,Weekday Only,\n"
+                "r_exc,3,99,Exception Span,\n"
+                "r_empty,3,500,No Trips,\n",
+            ),
+            (
+                "stops.txt",
+                "stop_id,stop_name,stop_lat,stop_lon,stop_code\n"
+                "a,Stop A,45.5,-73.6,1001\n"
+                "b,Stop B,45.6,-73.5,1002\n",
+            ),
+        ),
+    )
+    ctx = context(payload)
+
+    sunday_index = ctx.search_index(DAY)
+    assert [route["id"] for route in sunday_index["routes"]] == ["r_cur", "r_exc", "r_wd"]
+    assert [route["short"] for route in sunday_index["routes"]] == ["745", "99", "10"]
+    assert sunday_index["stops"][0]["routes"] == ["r_cur", "r_exc", "r_wd"]
+    assert set(sunday_index["route_directions"]) == {"r_cur", "r_exc", "r_wd"}
+
+    # After the exception-only service's latest added date (2026-03-20), removal
+    # on 2026-03-25 does not extend its span.
+    later_march = ctx.search_index(date(2026, 3, 22))
+    assert [route["id"] for route in later_march["routes"]] == ["r_cur", "r_wd"]
+    assert later_march["stops"][0]["routes"] == ["r_cur", "r_wd"]
+
+    # Once the upcoming booking takes effect, only its routes appear.
+    april_index = ctx.search_index(date(2026, 4, 15))
+    assert [route["id"] for route in april_index["routes"]] == ["r_next"]
+    assert april_index["stops"][0]["routes"] == ["r_next"]
+    assert set(april_index["route_directions"]) == {"r_next"}
+
+    # A day outside every calendar has no service in force: the whole edition is
+    # listed (every route that has trips) instead of an empty index.
+    after_all = ctx.search_index(date(2026, 8, 1))
+    assert [route["id"] for route in after_all["routes"]] == ["r_cur", "r_exc", "r_next", "r_wd"]
+    assert after_all["stops"][0]["routes"] == ["r_cur", "r_exc", "r_next", "r_wd"]
+
+
+def _synthetic_schedule_bytes(
+    *, num_trips: int = 10_000, stops_per_trip: int = 30, num_stops: int = 500, num_routes: int = 30
+) -> bytes:
+    buf = BytesIO()
+    with ZipFile(buf, "w", compression=ZIP_STORED) as zf:
+        routes = ["route_id,route_short_name,route_long_name,route_type"]
+        routes.extend(f"R{r},{r + 1},Route {r + 1},3" for r in range(num_routes))
+        zf.writestr("routes.txt", "\n".join(routes) + "\n")
+
+        stops = ["stop_id,stop_code,stop_name,stop_lat,stop_lon"]
+        stops.extend(
+            f"S{s},{10000 + s},Stop {s},{45.4 + s * 0.0005:.5f},{-73.7 + s * 0.0005:.5f}"
+            for s in range(num_stops)
+        )
+        zf.writestr("stops.txt", "\n".join(stops) + "\n")
+
+        zf.writestr(
+            "calendar.txt",
+            "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,"
+            "start_date,end_date\n"
+            "WD,1,1,1,1,1,0,0,20260301,20260630\n"
+            "SAT,0,0,0,0,0,1,0,20260301,20260630\n"
+            "SUN,0,0,0,0,0,0,1,20260301,20260630\n",
+        )
+
+        services = ("WD", "SAT", "SUN")
+        trips = ["route_id,service_id,trip_id,trip_headsign,direction_id,block_id"]
+        stop_times = [
+            "trip_id,stop_sequence,stop_id,arrival_time,departure_time,timepoint,shape_dist_traveled"
+        ]
+        for t in range(num_trips):
+            rid = f"R{t % num_routes}"
+            sid = services[t % 3]
+            tid = f"T{t:06d}"
+            direction = t % 2
+            bid = f"B{t // 10}"
+            trips.append(f"{rid},{sid},{tid},Terminal {direction},{direction},{bid}")
+            base_min = 300 + (t % 900)
+            stop_base = (t % 20) * 10
+            for seq in range(1, stops_per_trip + 1):
+                hh, mm = divmod(base_min + seq * 2, 60)
+                stamp = f"{hh:02d}:{mm:02d}:00"
+                stop_id = f"S{(stop_base + seq) % num_stops}"
+                tp = "1" if seq in (1, stops_per_trip) else "0"
+                dist = f"{(seq - 1) * 0.45:.2f}"
+                stop_times.append(f"{tid},{seq},{stop_id},{stamp},{stamp},{tp},{dist}")
+        zf.writestr("trips.txt", "\n".join(trips) + "\n")
+        zf.writestr("stop_times.txt", "\n".join(stop_times) + "\n")
+    return buf.getvalue()
+
+
+def test_parsed_schedule_edition_retained_memory_stays_compact():
+    num_trips = 10_000
+    stops_per_trip = 30
+    total_rows = num_trips * stops_per_trip
+    data = _synthetic_schedule_bytes(num_trips=num_trips, stops_per_trip=stops_per_trip)
+    digest = sha256(data).hexdigest()
+
+    gc.collect()
+    tracemalloc.start()
+    try:
+        before, _ = tracemalloc.get_traced_memory()
+        ctx = ArchiveScheduleContext(
+            provider_id="synthetic",
+            dataset_version_id=1,
+            edition_sha256=digest,
+            archive_bytes=data,
+            service_dates=(date(2026, 3, 9), date(2026, 3, 8), date(2026, 3, 10)),
+            timezone=ZoneInfo("America/Toronto"),
+        )
+        gc.collect()
+        after, _ = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    retained_per_row = (after - before) / total_rows
+    # Flat typed arrays + slotted trip metadata retain ~39 B/row (down from ~282 B/row
+    # with per-row unslotted dataclasses); 64 B/row keeps headroom across platforms while
+    # catching any regression back toward per-row Python objects.
+    assert retained_per_row < 64.0, f"retained {retained_per_row:.1f} B/row >= 64.0 B/row"
+
+    sample = ctx.stop_times(date(2026, 3, 9), "T000000")
+    assert len(sample) == stops_per_trip
+    assert sample[0] == ScheduledStopTime(1, "S1", 18120, 18120, 1, 0.0)
+    assert sample[-1] == ScheduledStopTime(30, "S30", 21600, 21600, 1, 13.05)

@@ -15,7 +15,7 @@
 		dateRange,
 		lateShare,
 		agencyName,
-		frenchAgency,
+		liveFeedNotPublishedForLines,
 		methodEvidence,
 		citationSource,
 		pageCitation,
@@ -821,15 +821,7 @@
 			{#if scheduleShown.length}
 				<p class="mb-2">
 					<StateMark state="no_live_data" {locale} hiddenLabel />
-					{operator
-						? t(
-								`${operator} publishes no real-time feed for these lines, so they are listed apart and never ranked.`,
-								`${frenchAgency(agencyName(operator, provider)).start} ne publie aucun flux en temps réel pour ces lignes\u00a0: elles sont présentées à part et jamais classées.`,
-							)
-						: t(
-								'The agency publishes no real-time feed for these lines, so they are listed apart and never ranked.',
-								'La société de transport ne publie aucun flux en temps réel pour ces lignes\u00a0: elles sont présentées à part et jamais classées.',
-							)}
+					{liveFeedNotPublishedForLines(operator ? agencyName(operator, provider) : null, locale)}
 				</p>
 				<RecordDataTable
 					{locale}

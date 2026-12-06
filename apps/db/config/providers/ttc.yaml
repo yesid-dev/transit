@@ -8,7 +8,7 @@ id: ttc
 name: Toronto Transit Commission
 labels:
   en: {city: Toronto, operator: TTC}
-  fr: {city: Toronto, operator: TTC}
+  fr: {city: Toronto, operator: TTC, city_of: "de Toronto"}
 timezone: America/Toronto
 default_locale: en
 feed_languages: [en]

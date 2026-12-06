@@ -134,34 +134,6 @@ export function noPublishedNotices(
 	return `${subject.charAt(0).toLocaleUpperCase('fr')}${subject.slice(1)} n’a publié aucun avis${forScope} à ces dates.`;
 }
 
-/** The agency has no open service-alert feed in the provider declaration. */
-export function alertsNotPublished(agency: AgencyName, locale: Locale, website = false) {
-	if (locale === 'fr') {
-		const sentence = `${frenchAgency(agency).start} ne publie pas ses avis de service en données ouvertes.`;
-		return website ? `${sentence} Ils sont affichés sur son site Web.` : sentence;
-	}
-	const sentence = `${agency.name} does not publish its service alerts as open data.`;
-	return website ? `${sentence} It posts them on its website.` : sentence;
-}
-
-/** Transit has no archived notices for these dates despite a declared source. */
-export function alertsNotCollected(agency: AgencyName, locale: Locale) {
-	return locale === 'fr'
-		? `Transit n’a pas collecté les avis ${frenchAgency(agency).of} à ces dates.`
-		: `Transit did not collect ${agency.name}’s notices on these dates.`;
-}
-
-export function alertsNotPublishedLine(agency: AgencyName, locale: Locale, website = false) {
-	const sentence = alertsNotPublished(agency, locale, website);
-	return locale === 'fr' ? `Non publié\u00a0: ${sentence}` : `Not published: ${sentence}`;
-}
-
-/** A city whose alerts Transit collects, on dates the record holds none of them. */
-export function alertsNotTrackedOnDates(agency: AgencyName, locale: Locale) {
-	const sentence = alertsNotCollected(agency, locale);
-	return locale === 'fr' ? `Non suivi\u00a0: ${sentence}` : `Not tracked: ${sentence}`;
-}
-
 export function officialAlertsLabel(locale: Locale) {
 	return locale === 'fr' ? 'Consulter les avis officiels' : 'Check the official notices';
 }

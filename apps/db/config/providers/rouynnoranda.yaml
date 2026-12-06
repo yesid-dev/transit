@@ -10,7 +10,7 @@ id: rouynnoranda
 name: Autobus de la Ville de Rouyn-Noranda
 labels:
   en: {city: Rouyn-Noranda, operator: Ville de Rouyn-Noranda}
-  fr: {city: Rouyn-Noranda, operator: Ville de Rouyn-Noranda}
+  fr: {city: Rouyn-Noranda, operator: Ville de Rouyn-Noranda, city_of: "de Rouyn-Noranda"}
 timezone: America/Toronto
 default_locale: fr
 feed_languages: [fr]

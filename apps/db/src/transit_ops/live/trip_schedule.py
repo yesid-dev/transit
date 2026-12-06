@@ -32,6 +32,7 @@ from transit_ops.gtfs.types import normalize_route_type, parse_gtfs_date, parse_
 from transit_ops.ingestion.storage import BronzeStorage
 from transit_ops.live.models import ScheduleEvidence
 from transit_ops.live.silent_trips import TripSpan
+from transit_ops.providers.schedule import check_unstopped_trips
 from transit_ops.providers.schedule_merge import merge_schedule_archives
 
 LOGGER = logging.getLogger(__name__)
@@ -278,16 +279,22 @@ def build_days(
                 )
             }
     by_service: dict[str, list[TripSpan]] = defaultdict(list)
+    skipped_unstopped = 0
     for trip, (service, route, direction, headsign) in trips.items():
         span = ends.get(trip)
         if span is None:
+            skipped_unstopped += 1
             continue
         first, last = span
         if first is None or last is None or not first <= last <= MAX_SERVICE_SECONDS:
             raise ValueError("Unsupported or missing scheduled service span")
         by_service[service].append(TripSpan(trip, route, first, last, direction, headsign))
-    if trips and not any(by_service.values()):
-        raise ValueError("Unsupported or missing scheduled service span")
+    check_unstopped_trips(
+        skipped=skipped_unstopped,
+        total=len(trips),
+        logger=LOGGER,
+        error_factory=lambda: ValueError("Unsupported or missing scheduled service span"),
+    )
     return {
         day: None
         if value is None

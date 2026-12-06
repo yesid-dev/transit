@@ -2,16 +2,29 @@ export {
 	agencyName,
 	cityAgency,
 	frenchAgency,
+	frenchCityOf,
 	possessive,
 	type AgencyName,
 } from './format/agency.ts';
+export { frenchOf, frenchStart, type FrenchStart } from './format/french.ts';
 export {
-	alertAnswerSentence,
-	alertPaging,
 	alertsNotCollected,
 	alertsNotPublished,
 	alertsNotPublishedLine,
 	alertsNotTrackedOnDates,
+	blocksNotPublished,
+	liveFeedNotPublishedForLine,
+	liveFeedNotPublishedForLines,
+	noHeadingNote,
+	noNextStopNote,
+	noticeEffectNotPublished,
+	roomOnBoardUnavailable,
+	vehiclePositionsNotPublishedForLine,
+	wheelchairBoardingNotDeclared,
+} from './format/gaps.ts';
+export {
+	alertAnswerSentence,
+	alertPaging,
 	countedNotice,
 	dailyAlertsLink,
 	noLiveStopNotices,
@@ -148,10 +161,7 @@ export {
 	lineVehicleSentence,
 	liveDelayLabels,
 	liveStatusWords,
-	noHeadingNote,
-	noNextStopNote,
 	reportingGapLength,
 	reportingGapsReading,
-	roomOnBoardUnavailable,
 	stopNextVehicleSentence,
 } from './format/vehicles.ts';

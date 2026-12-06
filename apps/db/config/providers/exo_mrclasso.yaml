@@ -9,7 +9,7 @@ id: exo_mrclasso
 name: "exo - L'Assomption"
 labels:
   en: {city: "L'Assomption", operator: exo}
-  fr: {city: "L'Assomption", operator: exo}
+  fr: {city: "L'Assomption", operator: exo, city_of: "de L’Assomption"}
 timezone: America/Toronto
 default_locale: fr
 feed_languages: [fr]

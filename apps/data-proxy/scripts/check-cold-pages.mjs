@@ -1,6 +1,7 @@
 // Run against one local engine started with the intended memory, threads and queue settings.
 import { writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
+import { createProxyContext } from "../src/context.ts";
 import { serveBoundQuestion } from "../src/questions.ts";
 import { fetchEngine } from "../../engine/upstream.ts";
 
@@ -24,10 +25,10 @@ if (!["127.0.0.1", "localhost", "[::1]"].includes(base.hostname)) {
 }
 
 const answers = new Map();
-globalThis.caches = { default: {
+const cache = {
   match: async (key) => answers.get(key.url)?.clone(),
   put: async (key, response) => answers.set(key.url, response),
-} };
+};
 const admissions = new Map();
 const env = {
   TRANSIT1_ENGINE_ACCESS_TOKEN: "local-benchmark",
@@ -36,14 +37,20 @@ const env = {
     admissions.set(key, used);
     return { success: used <= (baseline ? 30 : 36) };
   } },
-  ENGINE: { fetch: (request) => fetchEngine(request, { ENGINE_ORIGIN: "https://local-engine.invalid" },
-    (upstream, options) => {
+  ENGINE: { fetch: (request) => fetchEngine(request, {
+    origin: "https://local-engine.invalid",
+    fetch: (upstream, options) => {
       const { pathname, search } = new URL(upstream.url);
       return fetch(new Request(new URL(pathname + search, base), upstream), options);
-    }) },
+    },
+  }) },
 };
 const writes = [];
-const ctx = { waitUntil: (operation) => writes.push(operation) };
+const ctx = createProxyContext({
+  env,
+  cache,
+  waitUntil: (operation) => writes.push(operation),
+});
 const origin = "https://data.yesid.dev";
 
 const vehicleQuestions = [
@@ -74,7 +81,7 @@ const lineQuestions = [
 ];
 
 // The layout obtains its catalog before its page loaders start. Leave dated answers cold.
-await serveBoundQuestion(new Request(origin + "/v2/cities"), env, ctx);
+await serveBoundQuestion(new Request(origin + "/v2/cities"), ctx);
 await Promise.all(writes);
 admissions.clear();
 
@@ -90,7 +97,7 @@ async function run(visitor, page, [section, parameters]) {
       headers,
       signal: AbortSignal.timeout(timeout),
     });
-    const response = await serveBoundQuestion(request, env, ctx);
+    const response = await serveBoundQuestion(request, ctx);
     const answer = await response.json();
     return { visitor: visitor + 1, page, section, status: response.status,
       elapsed_ms: Math.round(performance.now() - started),

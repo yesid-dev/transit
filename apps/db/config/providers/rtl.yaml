@@ -9,7 +9,7 @@ id: rtl
 name: Réseau de transport de Longueuil
 labels:
   en: {city: Longueuil, operator: RTL}
-  fr: {city: Longueuil, operator: RTL}
+  fr: {city: Longueuil, operator: RTL, city_of: "de Longueuil"}
 timezone: America/Toronto
 default_locale: fr
 feed_languages: [fr]

@@ -8,7 +8,7 @@ id: fraservalley
 name: BC Transit (Central Fraser Valley)
 labels:
   en: {city: Central Fraser Valley, operator: BC Transit}
-  fr: {city: Vallée du Fraser centrale, operator: BC Transit}
+  fr: {city: Vallée du Fraser centrale, operator: BC Transit, city_of: "de la vallée du Fraser centrale"}
 timezone: America/Vancouver
 default_locale: en
 feed_languages: [en]

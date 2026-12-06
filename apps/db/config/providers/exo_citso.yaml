@@ -9,7 +9,7 @@ id: exo_citso
 name: "exo - Sud-Ouest"
 labels:
   en: {city: "Sud-Ouest", operator: exo}
-  fr: {city: "Sud-Ouest", operator: exo}
+  fr: {city: "Sud-Ouest", operator: exo, city_of: "du Sud-Ouest"}
 timezone: America/Toronto
 default_locale: fr
 feed_languages: [fr]

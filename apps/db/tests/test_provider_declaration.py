@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -464,3 +465,36 @@ def test_capture_resilience_settings_refuse_invalid_values(tmp_path, payload, ch
 def test_feed_rate_limit_group_must_be_declared(tmp_path, payload):
     payload["feeds"][1]["rate_limit_group"] = "missing"
     refuses(tmp_path, payload, "feeds[1].rate_limit_group")
+
+
+def test_french_city_form_is_optional_and_french_only(tmp_path, payload):
+    assert load(tmp_path, payload).labels["fr"].city_of is None
+    payload["labels"]["fr"]["city_of"] = "d’Exampleville"
+    assert load(tmp_path, payload).labels["fr"].city_of == "d’Exampleville"
+    payload["labels"]["en"]["city_of"] = "of Exampleville"
+    refuses(tmp_path, payload, "labels.en.city_of")
+
+
+@pytest.mark.parametrize(
+    "form", ["Exampleville", "d'Exampleville", "de", "du  Grand Exampleville", ""]
+)
+def test_french_city_form_starts_with_its_preposition(tmp_path, payload, form):
+    payload["labels"]["fr"]["city_of"] = form
+    refuses(tmp_path, payload, "labels.fr.city_of")
+
+
+def test_every_declaration_writes_its_french_city_form():
+    directory = Path(__file__).parents[1] / "config/providers"
+    forms = {}
+    for path in sorted(directory.glob("*.yaml")):
+        label = load_declaration(path).labels["fr"]
+        assert label.city_of, f"{path.name}: labels.fr.city_of is missing"
+        # The declared form ends with the city it names, its first letter aside ("la vallée"),
+        # or contracts an article that belongs to the name ("Le Richelain" after "du").
+        tail = re.sub(r"^(?:de la |de l’|de |du |des |d’)", "", label.city_of)
+        city = label.city.replace("'", "’")
+        assert tail[1:] == city[1:] or city.startswith("Le "), (path.name, label.city_of)
+        forms[path.stem] = label.city_of
+    assert forms["drt"] == "de la Région de Durham"
+    assert forms["exo"] == "du Grand Montréal"
+    assert forms["octranspo"] == "d’Ottawa"

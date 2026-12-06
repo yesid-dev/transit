@@ -63,7 +63,16 @@ describe('blocks helpers', () => {
 		expect(formatLayoverSeconds(-120, 'fr')).toContain('Chevauchement');
 		expect(formatTripState('cancelled', 'fr')).toBe('Annulé');
 		expect(formatBlocksReason('requires_v13', 'en')).toContain('not stored');
-		expect(formatBlockTrackingBanner('not_published', 'fr')).toContain('identifiants de bloc');
+		expect(formatBlockTrackingBanner('not_published', 'fr')).toContain('blocs de service');
+		// A gap of the agency names it, and says no field name.
+		const agency = { name: 'Example Transit', frenchOf: 'd’Example Transit' };
+		expect(formatBlockTrackingBanner('not_published', 'en', agency)).toMatch(/^Example Transit /u);
+		expect(formatBlocksReason('blocks_not_published', 'fr', agency)).toMatch(
+			/^Example Transit n’a pas/u,
+		);
+		expect(formatBlocksReason('blocks_not_published', 'en', agency)).not.toMatch(
+			/GTFS|block_id|ID/u,
+		);
 		expect(formatBlockTrackingBanner('published', 'en')).toBeNull();
 	});
 });

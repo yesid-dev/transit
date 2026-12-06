@@ -8,7 +8,7 @@ id: princegeorge
 name: BC Transit (Prince George)
 labels:
   en: {city: Prince George, operator: BC Transit}
-  fr: {city: Prince George, operator: BC Transit}
+  fr: {city: Prince George, operator: BC Transit, city_of: "de Prince George"}
 timezone: America/Vancouver
 default_locale: en
 feed_languages: [en]

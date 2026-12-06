@@ -1,8 +1,10 @@
 export type HeaderRecord = Record<string, string>;
 
+const EXPOSED_DEFAULT = "Content-Range, Content-Length, Accept-Ranges, ETag, Date";
+
 const CORS_HEADERS: HeaderRecord = {
   "access-control-allow-origin": "*",
-  "access-control-expose-headers": "Content-Range, Content-Length, Accept-Ranges, ETag, Date",
+  "access-control-expose-headers": EXPOSED_DEFAULT,
 };
 
 const PREFLIGHT_HEADERS: HeaderRecord = {
@@ -21,7 +23,7 @@ export interface NoStoreOptions {
 export function exposedCorsHeaders(...extra: string[]): HeaderRecord {
   return {
     ...CORS_HEADERS,
-    "access-control-expose-headers": [CORS_HEADERS["access-control-expose-headers"], ...extra].join(", "),
+    "access-control-expose-headers": [EXPOSED_DEFAULT, ...extra].join(", "),
   };
 }
 

@@ -6,7 +6,7 @@ import { longDate } from '#lib/site/presenter.ts';
 export type LegalPageKind = 'privacy' | 'terms' | 'accessibility';
 export const LEGAL_EFFECTIVE_DATES: Readonly<Record<LegalPageKind, string>> = {
 	privacy: '2026-12-01',
-	terms: '2026-11-27',
+	terms: '2026-12-05',
 	accessibility: '2026-11-28',
 };
 
@@ -194,7 +194,7 @@ const documents = {
 					id: 'independence',
 					title: 'Independent project',
 					paragraphs: [
-						'Transit is not affiliated with, sponsored by or endorsed by STM, OC Transpo or the City of Ottawa, STO, the Government of Canada or Natural Resources Canada, the OpenStreetMap Foundation, or Protomaps. Their names and marks remain those of their respective owners; data and other material are governed by the cited source licences and terms.',
+						'Transit is not affiliated with, sponsored by or endorsed by any transit agency or city whose data it presents, the Government of Canada or Natural Resources Canada, the OpenStreetMap Foundation, or Protomaps. Their names and marks remain those of their respective owners; data and other material are governed by the cited source licences and terms.',
 					],
 				},
 				{
@@ -460,7 +460,7 @@ const documents = {
 					id: 'independence',
 					title: 'Projet indépendant',
 					paragraphs: [
-						'Transit n’est ni affilié, ni commandité, ni approuvé par la STM, OC Transpo ou la Ville d’Ottawa, la STO, le gouvernement du Canada ou Ressources naturelles Canada, la Fondation OpenStreetMap, ou Protomaps. Leurs noms et marques demeurent ceux de leurs propriétaires respectifs; les données et autres éléments sont régis par les licences et conditions de source citées.',
+						'Transit n’est ni affilié, ni commandité, ni approuvé par les sociétés de transport ou les villes dont il présente les données, le gouvernement du Canada ou Ressources naturelles Canada, la Fondation OpenStreetMap, ou Protomaps. Leurs noms et marques demeurent ceux de leurs propriétaires respectifs; les données et autres éléments sont régis par les licences et conditions de source citées.',
 					],
 				},
 				{

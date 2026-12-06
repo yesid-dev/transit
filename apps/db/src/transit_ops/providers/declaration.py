@@ -89,9 +89,16 @@ class _Block(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
 
+# French only: the city or network after a noun, with its preposition and article, as a French
+# reader writes it ("de la Région de Durham", "du Grand Montréal", "d’Ottawa"). Screens read it
+# instead of guessing an article. The elided "d’" takes the typographic apostrophe.
+_FrenchOf = Annotated[str, Field(pattern=r"^(?:de la |de l’|de |du |des |d’)\S")]
+
+
 class LocaleLabels(_Block):
     city: _Text
     operator: _Text
+    city_of: _FrenchOf | None = None
 
 
 class Licence(_Block):
@@ -288,6 +295,11 @@ class Declaration(_Block):
             for locale in SITE_LOCALES
             if locale not in self.labels
         ]
+        problems.extend(
+            (f"labels.{locale}.city_of", "is French only")
+            for locale, label in self.labels.items()
+            if locale != "fr" and label.city_of is not None
+        )
         if self.default_locale not in self.attribution:
             problems.append(
                 ("attribution." + self.default_locale, "is required. There is no default.")

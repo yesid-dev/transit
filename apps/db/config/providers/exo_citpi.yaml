@@ -9,7 +9,7 @@ id: exo_citpi
 name: "exo - La Presqu'île"
 labels:
   en: {city: "La Presqu'île", operator: exo}
-  fr: {city: "La Presqu'île", operator: exo}
+  fr: {city: "La Presqu'île", operator: exo, city_of: "de La Presqu’île"}
 timezone: America/Toronto
 default_locale: fr
 feed_languages: [fr]

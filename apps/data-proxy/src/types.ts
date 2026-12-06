@@ -1,9 +1,6 @@
 export type WaitUntil = (promise: Promise<unknown>) => void;
 
-export interface ProxyContext {
-  waitUntil?(promise: Promise<unknown>): void;
-  passThroughOnException?(): void;
-}
+export type FetchFn = (input: Request | URL | string, init?: RequestInit) => Promise<Response>;
 
 export interface EdgeCache {
   match(request: Request | string): Promise<Response | undefined>;
@@ -55,23 +52,19 @@ export interface EngineFetcher {
   fetch(request: Request): Promise<Response>;
 }
 
-export interface ProxyEnv {
+interface BindingPorts {
   ENGINE?: EngineFetcher;
   QUESTION_LIMIT?: RateLimiter;
   QUESTION_ANSWERS?: R2Store;
   QUESTION_LAST_GOOD?: KvStore;
-  TRANSIT1_ENGINE_ACCESS_TOKEN?: string;
-  TRANSIT1_R2_ENDPOINT?: string;
-  TRANSIT1_R2_READ_ACCESS_KEY_ID?: string;
-  TRANSIT1_R2_READ_SECRET_ACCESS_KEY?: string;
-  TRANSIT1_LIVE_ENABLED?: string;
-  SHARED_CACHE_MIN_ENGINE_MS?: string;
-  SHARED_CACHE_MAX_WRITES_PER_MINUTE?: string;
-  /** Tunnel origin serving live/v2 from the publisher; R2 alone serves live when unset. */
-  LIVE_ORIGIN?: string;
-  /** Bearer for LIVE_ORIGIN; TRANSIT1_ENGINE_ACCESS_TOKEN is used when unset. */
-  TRANSIT1_LIVE_ORIGIN_TOKEN?: string;
 }
+
+/**
+ * Generated Wrangler Env is the single source of truth for variable and secret names;
+ * binding properties are narrowed to their minimal runtime ports so tests can provide
+ * in-memory adapters without implementing full Cloudflare SDK classes.
+ */
+export type ProxyBindings = Partial<Omit<Env, keyof BindingPorts>> & BindingPorts;
 
 export type Authorize = () => Response | null | Promise<Response | null>;
 
@@ -104,7 +97,7 @@ export interface PublicCityProvider {
   record_through?: string | null;
   record_receipts?: Record<string, string>;
   stretch_receipts?: StretchReceipts;
-  download_licence?: ProviderDownloadLicence;
+  download_licence?: ProviderDownloadLicence | null;
   inputs?: {
     i3_alerts?: boolean;
     service_alerts?: boolean;

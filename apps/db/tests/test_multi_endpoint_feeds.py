@@ -405,15 +405,23 @@ def test_live_schedule_reads_trips_without_block_ids(tmp_path):
     schedule.close()
 
 
-def test_live_schedule_skips_unstopped_stub_trips_but_rejects_empty_stop_times(tmp_path):
+def test_live_schedule_skips_unstopped_stub_trips_but_rejects_empty_stop_times(
+    tmp_path, caplog
+):
+    import logging
+
+    from transit_ops.providers.schedule import MAX_STUB_TRIP_RATIO
+
     with_stub = _gtfs(
         trips="route_id,service_id,trip_id,direction_id,trip_headsign\nR1,s,t1,0,East\nR1,s,empty,0,Shuttle\n"
     )
     path = tmp_path / "stub.zip"
     path.write_bytes(with_stub)
-    built = build_days(path, tmp_path / "stub.sqlite", declaration_for("stm"), [DAY])
+    with caplog.at_level(logging.WARNING, logger="transit_ops.live.trip_schedule"):
+        built = build_days(path, tmp_path / "stub.sqlite", declaration_for("stm"), [DAY])
     schedule = built[DAY]
     assert schedule is not None and set(schedule.trips) == {"t1"}
+    assert any("1 of 2" in record.getMessage() for record in caplog.records)
     schedule.close()
 
     no_stops = _gtfs(stop_times="trip_id,stop_sequence,stop_id,arrival_time,departure_time\n")
@@ -421,6 +429,25 @@ def test_live_schedule_skips_unstopped_stub_trips_but_rejects_empty_stop_times(t
     empty_path.write_bytes(no_stops)
     with pytest.raises(ValueError, match="Unsupported or missing scheduled service span"):
         build_days(empty_path, tmp_path / "empty.sqlite", declaration_for("stm"), [DAY])
+
+    caplog.clear()
+    valid_count = 18
+    stub_count = 2
+    assert stub_count / (valid_count + stub_count) > MAX_STUB_TRIP_RATIO
+    truncated_trips = (
+        "route_id,service_id,trip_id,direction_id,trip_headsign\n"
+        + "".join(f"R1,s,t{i},0,East\n" for i in range(valid_count))
+        + "".join(f"R1,s,stub{i},0,Shuttle\n" for i in range(stub_count))
+    )
+    truncated_stops = "trip_id,stop_sequence,stop_id,arrival_time,departure_time\n" + "".join(
+        f"t{i},1,a,09:00:00,09:00:00\nt{i},2,b,09:20:00,09:20:00\n" for i in range(valid_count)
+    )
+    truncated_path = tmp_path / "truncated.zip"
+    truncated_path.write_bytes(_gtfs(trips=truncated_trips, stop_times=truncated_stops))
+    with caplog.at_level(logging.WARNING, logger="transit_ops.live.trip_schedule"):
+        with pytest.raises(ValueError, match="Unsupported or missing scheduled service span"):
+            build_days(truncated_path, tmp_path / "truncated.sqlite", declaration_for("stm"), [DAY])
+    assert any("2 of 20" in record.getMessage() for record in caplog.records)
 
 
 # Merged schedule editions

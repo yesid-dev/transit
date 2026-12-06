@@ -82,7 +82,9 @@ describe('LegalDocument', () => {
 			expect(terms).toContain('MIT');
 			expect(terms).toContain('NOTICE');
 			expect(terms).toContain('ODbL');
-			expect(terms).toContain(locale === 'fr' ? 'Ville d’Ottawa' : 'City of Ottawa');
+			expect(terms).toContain(
+				locale === 'fr' ? 'les sociétés de transport ou les villes' : 'any transit agency or city',
+			);
 			expect(`${privacy}${terms}`.toLowerCase()).not.toContain('placeholder');
 		}
 		expect(JSON.stringify(legalDocument('en', 'privacy'))).toMatch(
@@ -133,13 +135,13 @@ describe('LegalDocument', () => {
 	it('binds both localized documents to the actual publication date, written as the app writes dates', () => {
 		expect(LEGAL_EFFECTIVE_DATES).toEqual({
 			privacy: '2026-12-01',
-			terms: '2026-11-27',
+			terms: '2026-12-05',
 			accessibility: '2026-11-28',
 		});
 		expect(legalDocument('en', 'privacy').effectiveDate).toBe('1 December 2026');
-		expect(legalDocument('en', 'terms').effectiveDate).toBe('27 November 2026');
+		expect(legalDocument('en', 'terms').effectiveDate).toBe('5 December 2026');
 		expect(legalDocument('fr', 'privacy').effectiveDate).toBe('1 décembre 2026');
-		expect(legalDocument('fr', 'terms').effectiveDate).toBe('27 novembre 2026');
+		expect(legalDocument('fr', 'terms').effectiveDate).toBe('5 décembre 2026');
 	});
 
 	it.each([

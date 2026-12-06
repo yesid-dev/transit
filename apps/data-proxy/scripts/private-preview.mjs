@@ -19,6 +19,7 @@ import { copyFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { createProxyContext } from "../src/context.ts";
 import worker from "../src/worker.ts";
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
@@ -164,28 +165,30 @@ async function main() {
     throw new Error("The preview declaration did not switch to public");
   }
 
-  if (values["live-dir"]) {
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = (input, init) => {
+  const proxyFetch = values["live-dir"]
+    ? (input, init) => {
       const request = new Request(input, init);
       const url = new URL(request.url);
       const key = url.hostname.endsWith(".r2.cloudflarestorage.com") &&
         decodeURIComponent(url.pathname).replace(/^\/transit-clean\//, "");
       const local = key && localLiveResponse(values["live-dir"], city, key, request.method,
         request.headers);
-      return local ? Promise.resolve(local) : realFetch(input, init);
-    };
-  }
+      return local ? Promise.resolve(local) : globalThis.fetch(input, init);
+    }
+    : undefined;
 
-  const env = {
-    ENGINE: engineBinding(values.engine),
-    TRANSIT1_ENGINE_ACCESS_TOKEN: process.env.PREVIEW_ENGINE_TOKEN || "local-preview",
-    TRANSIT1_R2_ENDPOINT: process.env.TRANSIT1_R2_ENDPOINT,
-    TRANSIT1_R2_READ_ACCESS_KEY_ID: process.env.TRANSIT1_R2_READ_ACCESS_KEY_ID,
-    TRANSIT1_R2_READ_SECRET_ACCESS_KEY: process.env.TRANSIT1_R2_READ_SECRET_ACCESS_KEY,
-    QUESTION_LIMIT: { limit: async () => ({ success: true }) },
-  };
-  const ctx = { waitUntil() {}, passThroughOnException() {} };
+  const ctx = createProxyContext({
+    env: {
+      ENGINE: engineBinding(values.engine),
+      TRANSIT1_ENGINE_ACCESS_TOKEN: process.env.PREVIEW_ENGINE_TOKEN || "local-preview",
+      TRANSIT1_R2_ENDPOINT: process.env.TRANSIT1_R2_ENDPOINT,
+      TRANSIT1_R2_READ_ACCESS_KEY_ID: process.env.TRANSIT1_R2_READ_ACCESS_KEY_ID,
+      TRANSIT1_R2_READ_SECRET_ACCESS_KEY: process.env.TRANSIT1_R2_READ_SECRET_ACCESS_KEY,
+      QUESTION_LIMIT: { limit: async () => ({ success: true }) },
+    },
+    fetch: proxyFetch,
+    publicCities: cities,
+  });
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: Number(values.port),
@@ -193,7 +196,7 @@ async function main() {
     async fetch(request) {
       const url = new URL(request.url);
       if (url.pathname.startsWith("/v2/")) {
-        const response = await worker.fetch(request, env, ctx, cities);
+        const response = await worker.fetch(request, ctx);
         if (url.pathname !== "/v2/cities" || !response.ok) return response;
         const headers = new Headers(response.headers);
         headers.delete("content-length");

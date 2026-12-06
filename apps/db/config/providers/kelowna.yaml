@@ -6,7 +6,7 @@ id: kelowna
 name: BC Transit (Kelowna Regional)
 labels:
   en: {city: Kelowna, operator: BC Transit}
-  fr: {city: Kelowna, operator: BC Transit}
+  fr: {city: Kelowna, operator: BC Transit, city_of: "de Kelowna"}
 timezone: America/Vancouver
 default_locale: en
 feed_languages: [en]
