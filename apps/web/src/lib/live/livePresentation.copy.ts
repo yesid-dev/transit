@@ -41,24 +41,3 @@ export const liveMapStatusCopy = {
 		selectedFamilyFailure: (family: string, retained: boolean) => string;
 	}
 >;
-
-export const liveTripStatusCopy = {
-	en: {
-		latestReport: 'Latest report',
-		refreshUnavailable: 'Refresh unavailable',
-		retainedReport: 'Showing the last report received. Its predictions may no longer be current.',
-	},
-	fr: {
-		latestReport: 'Dernier rapport',
-		refreshUnavailable: 'Actualisation indisponible',
-		retainedReport:
-			'Le dernier rapport reçu reste affiché. Ses prévisions peuvent ne plus être à jour.',
-	},
-} as const satisfies Record<
-	Locale,
-	{
-		latestReport: string;
-		refreshUnavailable: string;
-		retainedReport: string;
-	}
->;

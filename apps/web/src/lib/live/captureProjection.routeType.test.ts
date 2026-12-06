@@ -1,11 +1,18 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
 	captureNetwork,
+	captureTrips,
 	captureVehicles,
 	routeTypeMap,
 	vehicleRouteType,
 } from './captureProjection';
-import { captureSnapshotSchema } from './captureSnapshot';
+import {
+	captureDisplayState,
+	captureSnapshotSchema,
+	feedState,
+	type CaptureFeed,
+	type CaptureTripReport,
+} from './captureSnapshot';
 
 const captured = '2026-11-23T16:30:00Z';
 const now = Date.parse(captured);
@@ -140,4 +147,93 @@ it('places an older capture by line and leaves its per-type trip totals unknown'
 	expect(vehicleRouteType({ route: 'L1' }, lines)).toBe(0);
 	expect(vehicleRouteType({ route: 'L1', route_type: 3 }, lines)).toBe(3);
 	expect(vehicleRouteType({ route: null }, lines)).toBeNull();
+});
+
+describe('captureProjection gating matches the earlier capture states', () => {
+	const ago = (seconds: number) => new Date(now - seconds * 1000).toISOString();
+	const cases: {
+		name: string;
+		overrides: Partial<CaptureFeed>;
+		old: ReturnType<typeof feedState>;
+		isLive: boolean;
+	}[] = [
+		{
+			name: 'captured in the future',
+			overrides: { captured_at: ago(-600), source_at: ago(-600) },
+			old: 'unknown',
+			isLive: false,
+		},
+		{
+			name: 'late',
+			overrides: { captured_at: ago(900), source_at: ago(900) },
+			old: 'stale',
+			isLive: false,
+		},
+		{
+			name: 'late and unread',
+			overrides: { captured_at: ago(900), source_at: ago(900), read_failed: true },
+			old: 'stale',
+			isLive: false,
+		},
+		{
+			name: 'current but unread',
+			overrides: { read_failed: true },
+			old: 'refresh_unavailable',
+			isLive: false,
+		},
+		{ name: 'current', overrides: {}, old: 'live', isLive: true },
+	];
+
+	it.each(cases)(
+		'gates usable delays and network silent totals on $name feeds',
+		({ overrides, old, isLive }) => {
+			const snapshot = captureSnapshotSchema.parse({
+				...typed,
+				feeds: {
+					positions: { ...typed.feeds.positions!, expected_every_seconds: 30 },
+					predictions: { ...typed.feeds.predictions!, ...overrides },
+				},
+			});
+			expect(feedState(snapshot.feeds.predictions, now)).toBe(old);
+			expect(
+				captureDisplayState(snapshot.feeds.predictions, now, snapshot.published_at) === 'live',
+			).toBe(isLive);
+
+			const vehicles = captureVehicles(snapshot, now);
+			expect(vehicles.vehicles[0]?.delay_min).toBe(isLive ? 0 : null);
+
+			const network = captureNetwork(snapshot, now, vehicles);
+			expect(network.scheduled_now).toBe(isLive ? 9 : null);
+			expect(network.non_responding).toBe(isLive ? 3 : null);
+
+			const tripReport: CaptureTripReport = {
+				version: 2,
+				city: 'demo',
+				feed: { ...typed.feeds.predictions!, ...overrides },
+				trip_updates: [
+					{
+						trip_id: 't1',
+						route_id: '24',
+						direction_id: 0,
+						start_date: null,
+						start_time: '12:00:00',
+						relationship: 0,
+						delay: 180,
+						stops: [
+							{
+								stop_id: 'S1',
+								sequence: 1,
+								arrival: null,
+								departure: Math.floor((now + 300_000) / 1000),
+								arrival_delay: null,
+								departure_delay: 180,
+								relationship: 0,
+							},
+						],
+					},
+				],
+			};
+			expect(captureTrips(tripReport, now).trips.t1?.delay_min).toBe(isLive ? 3 : null);
+		},
+	);
 });

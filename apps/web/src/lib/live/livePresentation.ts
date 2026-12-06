@@ -1,9 +1,6 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import { formatRelativeSeconds, formatUtc } from '#lib/utils/time.ts';
-import {
-	liveMapStatusCopy as mapCopy,
-	liveTripStatusCopy as tripCopy,
-} from './livePresentation.copy.ts';
+import { liveMapStatusCopy as mapCopy } from './livePresentation.copy.ts';
 import type { AgencyName } from '#lib/site/format/agency.ts';
 import { feedAge, feedIsStale, feedRetained, feedWarning } from './feedHealth.ts';
 import { lateNotice, type LateNotice } from './liveNotice.ts';
@@ -17,7 +14,6 @@ const SNAPSHOT_REFRESH_FAILED: Record<Locale, string> = {
 export type LiveAgeSource = 'publication' | 'serving-capture';
 export type LiveNoticeKind =
 	| 'none'
-	| 'report-behind'
 	| 'refresh-unavailable'
 	| 'partial-stall'
 	| 'whole-feed-stall'
@@ -49,7 +45,7 @@ export interface LivePresentationInput {
 	readonly families: readonly LiveFamily[];
 	readonly locale: Locale;
 	readonly timeZone?: string;
-	readonly page?: 'map' | 'trip' | 'network';
+	readonly page?: 'map' | 'network';
 	readonly selection?: { readonly kind: 'vehicle' | 'stop' | 'route' | 'route-line' } | null;
 	readonly vehicleCount?: number | null;
 	readonly networkFeedAgeAtPublication?: number | null;
@@ -213,21 +209,6 @@ function mapStamp(
 	};
 }
 
-function tripPresentation(input: LivePresentationInput, stamp: StampPresentation) {
-	const state = input.familyStates.trips;
-	const health = input.families.includes('trips') && state?.active ? state.health : undefined;
-	const t = tripCopy[input.locale];
-	const warning = health ? feedWarning(health) : null;
-	const failed = warning === 'refresh-unavailable';
-	const late = health && !failed ? lateNotice([health], context(input)) : null;
-	const result = failed
-		? noticeResult('refresh-unavailable', t.refreshUnavailable, 'idle', t.retainedReport)
-		: warning && late
-			? noticeResult('report-behind', late.message)
-			: noticeResult('none');
-	return { stamp: { ...stamp, degraded: failed, label: t.latestReport }, ...result };
-}
-
 function context(input: LivePresentationInput) {
 	return { agency: input.agency ?? null, locale: input.locale };
 }
@@ -282,7 +263,6 @@ export function livePresentation(input: LivePresentationInput): LivePresentation
 		const result = mapNotice(input, shownHealth, isPartialStale, late);
 		return { ...base, stamp: mapStamp(stamp, result, late, input.locale, degraded), ...result };
 	}
-	if (input.page === 'trip') return { ...base, ...tripPresentation(input, stamp) };
 	if (input.page === 'network')
 		return {
 			...base,

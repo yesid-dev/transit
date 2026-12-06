@@ -1,17 +1,19 @@
-import { recordPercent } from '#lib/site/presenter.ts';
-import type { Locale } from '#lib/i18n/index.ts';
-import { intl } from '#lib/i18n/index.ts';
-import { choose, tally } from '#lib/features/record/recordText.ts';
-import type { RecordMeasure, RecordSeries } from '#lib/server/engine.ts';
 import {
 	hoursReading,
 	liveStatusWords,
 	longDate,
 	minuteReading,
 	recordDate,
+	recordPercent,
 	recordRatio,
 	serviceWeekday,
+	singularCount,
 } from '#lib/site/presenter.ts';
+import type { Locale } from '#lib/i18n/index.ts';
+import { intl } from '#lib/i18n/index.ts';
+import { choose, tally } from '#lib/features/record/recordText.ts';
+import type { LateNotice } from '#lib/live/liveNotice.ts';
+import type { RecordMeasure, RecordSeries } from '#lib/server/engine.ts';
 import { addIsoDays } from '#lib/record/selection.ts';
 import { recordState } from '#lib/features/record/recordStates.ts';
 import type { Vehicle } from '#lib/schemas/index.ts';
@@ -221,4 +223,39 @@ export function vehicleServiceDays(answer: RecordMeasure, locale: Locale) {
 				? recordRatio(active, tally(total, locale), locale)
 				: null,
 	};
+}
+
+/**
+ * Notice under a reporting vehicle's live answer while the feed is late: the shared Live notice,
+ * followed by one short sentence for this vehicle's position.
+ */
+export function vehicleLastPositionNotice(notice: LateNotice, locale: Locale): string {
+	return `${notice.message} ${choose(
+		locale,
+		'This is the last position received.',
+		'Voici la dernière position reçue.',
+	)}`;
+}
+
+/**
+ * Notice for a vehicle page whose feed is late while no live reading is shown for this vehicle:
+ * the shared hidden-data Live notice (`shown: false`), followed by this vehicle's state.
+ */
+export function vehicleNoReportNotice(notice: LateNotice, locale: Locale): string {
+	return `${notice.message} ${choose(
+		locale,
+		'No report from this vehicle yet.',
+		'Aucun signalement de ce véhicule pour l’instant.',
+	)}`;
+}
+
+/**
+ * Answer sentence for the live vehicle fleet list while the feed is late: names the count from the
+ * held report, followed by the shared Live notice.
+ */
+export function fleetLateSentence(count: number, notice: LateNotice, locale: Locale): string {
+	const lead = singularCount(count, locale)
+		? choose(locale, 'vehicle in the last report.', 'véhicule dans le dernier relevé.')
+		: choose(locale, 'vehicles in the last report.', 'véhicules dans le dernier relevé.');
+	return `${lead} ${notice.message}`;
 }

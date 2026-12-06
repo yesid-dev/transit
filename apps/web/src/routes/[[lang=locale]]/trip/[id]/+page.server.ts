@@ -1,9 +1,10 @@
 import { error, redirect } from '@sveltejs/kit';
 import {
-	captureDisplayState,
+	captureFamily,
 	captureSnapshotSchema,
 	captureTripScopeSchema,
 } from '#lib/live/captureSnapshot.ts';
+import { captureFeedHealth } from '#lib/live/feedHealth.ts';
 import { fixAgeS, isVehicleStale, STALE_CUTOFF_S } from '#lib/components/map/vehicleProjection.ts';
 import { departureHref } from '#lib/features/record/departureIdentity.ts';
 import { localizeHref } from '#lib/i18n/index.ts';
@@ -41,11 +42,12 @@ export const load: PageServerLoad = async ({ params, parent, url, request, setHe
 	const now = Date.now();
 	const location = currentAnswer(positions, city);
 	if (location) {
-		const feed = Object.values(location.feeds).find(
-			(entry) => entry.family === 'vehicle_positions',
-		);
+		const feed = captureFamily(location, 'vehicle_positions');
 		const captured = feed?.captured_at;
-		if (captured && captureDisplayState(feed, now, location.published_at) === 'live') {
+		if (
+			captured &&
+			captureFeedHealth(feed, now, { publishedAt: location.published_at }).state === 'live'
+		) {
 			const vehicle = location.vehicle_positions?.find(
 				(row) =>
 					row.trip_id === id &&
@@ -73,7 +75,7 @@ export const load: PageServerLoad = async ({ params, parent, url, request, setHe
 	const updates = currentAnswer(trips, city);
 	if (
 		updates?.feed.family === 'trip_updates' &&
-		captureDisplayState(updates.feed, now) === 'live'
+		captureFeedHealth(updates.feed, now).state === 'live'
 	) {
 		const trip = updates.trip_updates.find((row) => row.trip_id === id);
 		// GTFS-Realtime trip relationships CANCELED and DELETED.

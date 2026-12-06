@@ -8,6 +8,7 @@
 	import { vehicleTrackingDisabled } from '#lib/site/providerCapabilities.ts';
 	import { choose } from '#lib/features/record/recordText.ts';
 	import AboutLiveFigures from '#lib/features/record/AboutLiveFigures.svelte';
+	import { cityAgency } from '#lib/site/presenter.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import RecordAnswer from '#lib/features/record/RecordAnswer.svelte';
 	import ScreenTitle from '#lib/features/record/ScreenTitle.svelte';
@@ -109,6 +110,7 @@
 							url={pinned}
 							city={data.city}
 							{operator}
+							agency={cityAgency(data.provider)}
 							{recordHref}
 							lastSeen={data.lastSeen}
 							titleBlock={liveTitle}

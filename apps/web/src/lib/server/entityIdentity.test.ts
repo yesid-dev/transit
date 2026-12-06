@@ -1,5 +1,10 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { captureSnapshotSchema } from '#lib/live/captureSnapshot.ts';
+import {
+	captureDisplayState,
+	captureFamily,
+	captureSnapshotSchema,
+	type CaptureFeed,
+} from '#lib/live/captureSnapshot.ts';
 import { frameClock } from '#lib/site/frameState.ts';
 import {
 	lineIdentity,
@@ -183,3 +188,23 @@ it('validates city IDs, entity IDs, and schedule line ID lists', () => {
 	expect(readScheduleLineIds('[]')).toBeNull();
 	expect(readScheduleLineIds('not-json')).toBeNull();
 });
+
+it.each([
+	['never captured', { captured_at: null, source_at: null }, 'no_live_data', 'unconfirmed'],
+	['captured in the future', { captured_at: '2099-01-01T00:00:00Z' }, 'unknown', 'unconfirmed'],
+	['late', { captured_at: '2000-01-01T00:00:00Z' }, 'stale', 'unconfirmed'],
+	['current but unread', { read_failed: true }, 'refresh_unavailable', 'unconfirmed'],
+	['current', {}, 'live', 'available'],
+] as const)(
+	'trusts live vehicle identity only on a live capture (%s)',
+	async (_name, overrides, old, expected) => {
+		const live = capture(['V1']);
+		Object.assign(live.feeds.positions!, overrides as Partial<CaptureFeed>);
+		expect(
+			captureDisplayState(captureFamily(live, 'vehicle_positions'), Date.now(), live.published_at),
+		).toBe(old);
+		await expect(vehicleIdentity('V1', clock, scope, true, async () => live)).resolves.toBe(
+			expected,
+		);
+	},
+);

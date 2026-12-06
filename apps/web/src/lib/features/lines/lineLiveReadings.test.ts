@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { captureDisplayState, feedState, type CaptureFeed } from '#lib/live/captureSnapshot.ts';
+import { captureFeedHealth } from '#lib/live/feedHealth.ts';
 import { lineVehicleSentence } from '#lib/site/presenter.ts';
 import {
 	captureFixture,
@@ -153,4 +155,104 @@ describe('firstTripAhead', () => {
 		// Saturday reads the Saturday cell, which this record does not hold.
 		expect(firstTripAhead({ cells } as never, Date.parse('2026-11-28T09:12:00Z'), zone)).toBeNull();
 	});
+});
+
+describe('Line Live capture readers match the earlier live gating on every capture state', () => {
+	const ago = (seconds: number) => new Date(now - seconds * 1000).toISOString();
+	const cases: {
+		name: string;
+		overrides: Partial<CaptureFeed> | undefined;
+		old: ReturnType<typeof feedState>;
+		isLive: boolean;
+	}[] = [
+		{ name: 'no feed', overrides: undefined, old: 'not_tracked', isLive: false },
+		{
+			name: 'never captured',
+			overrides: { captured_at: null, source_at: null },
+			old: 'no_live_data',
+			isLive: false,
+		},
+		{
+			name: 'captured in the future',
+			overrides: { captured_at: ago(-600), source_at: ago(-600) },
+			old: 'unknown',
+			isLive: false,
+		},
+		{
+			name: 'late',
+			overrides: { captured_at: ago(900), source_at: ago(900) },
+			old: 'stale',
+			isLive: false,
+		},
+		{
+			name: 'late and unread',
+			overrides: { captured_at: ago(900), source_at: ago(900), read_failed: true },
+			old: 'stale',
+			isLive: false,
+		},
+		{
+			name: 'current but unread',
+			overrides: { read_failed: true },
+			old: 'refresh_unavailable',
+			isLive: false,
+		},
+		{ name: 'current', overrides: {}, old: 'live', isLive: true },
+	];
+
+	it.each(cases)(
+		'gates line vehicles and silent counts on $name positions',
+		({ overrides, old, isLive }) => {
+			const snapshot = captureFixture(now, {
+				city: 'demo',
+				vehicle_positions: [captureVehicle(now - 10_000, { route_id: '51', delay: 180 })],
+				non_responding_by_route: [{ route_id: '51', count: 3 }],
+			});
+			if (overrides === undefined) delete snapshot.feeds.vehicle_positions;
+			else
+				Object.assign(snapshot.feeds.vehicle_positions!, {
+					expected_every_seconds: 30,
+					...overrides,
+				});
+
+			const vehicleFeed = snapshot.feeds.vehicle_positions;
+			expect(captureDisplayState(vehicleFeed, now, snapshot.published_at)).toBe(old);
+			expect(lineVehicleRows(snapshot, '51', now) !== null).toBe(isLive);
+			expect(lineSilentCount(snapshot, '51', now)).toBe(isLive ? 3 : null);
+		},
+	);
+
+	it.each(cases)(
+		'gates delays, stop predictions and alert readiness on $name non-vehicle feeds',
+		({ overrides, old, isLive }) => {
+			const snapshot = captureFixture(now, {
+				city: 'demo',
+				vehicle_positions: [captureVehicle(now - 10_000, { route_id: '51', delay: 180 })],
+				non_responding_by_route: [{ route_id: '51', count: 3 }],
+			});
+			if (overrides === undefined) {
+				delete snapshot.feeds.trip_updates;
+				delete snapshot.feeds.i3_alerts;
+			} else {
+				Object.assign(snapshot.feeds.trip_updates!, overrides);
+				Object.assign(snapshot.feeds.i3_alerts!, overrides);
+			}
+
+			expect(feedState(snapshot.feeds.trip_updates, now)).toBe(old);
+			expect(feedState(snapshot.feeds.i3_alerts, now)).toBe(old);
+			expect(captureFeedHealth(snapshot.feeds.i3_alerts, now).state === 'live').toBe(isLive);
+
+			const rows = lineVehicleRows(snapshot, '51', now)!;
+			expect(rows[0]?.delay).toBe(isLive ? 180 : null);
+			expect(lineSilentCount(snapshot, '51', now)).toBe(isLive ? 3 : null);
+
+			if (overrides !== undefined) {
+				const report = captureTripReport('demo', ago(10), [
+					captureTrip('t1', '51', [{ stop: 'S1', eta_utc: ago(-300), delay_min: 2 }]),
+				]);
+				Object.assign(report.feed, overrides);
+				expect(feedState(report.feed, now)).toBe(old);
+				expect(nextStopPredictions(report, now).size).toBe(isLive ? 1 : 0);
+			}
+		},
+	);
 });

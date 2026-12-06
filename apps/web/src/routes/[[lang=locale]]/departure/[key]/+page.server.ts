@@ -19,7 +19,8 @@ import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
 import { localizeHref } from '#lib/i18n/index.ts';
 import { validEntityId } from '#lib/server/entityIdentity.ts';
 import { READY_WAIT_MS, readyAnswers, streamed } from '#lib/server/readyAnswers.ts';
-import { captureDisplayState, fetchCaptureTripScope } from '#lib/live/captureSnapshot.ts';
+import { fetchCaptureTripScope } from '#lib/live/captureSnapshot.ts';
+import { captureFeedHealth } from '#lib/live/feedHealth.ts';
 
 export const load: PageServerLoad = async (event) => {
 	const { providerId, lang, v1, schedule, provider } = await event.parent();
@@ -59,7 +60,8 @@ export const load: PageServerLoad = async (event) => {
 			event.request.signal,
 			event.fetch,
 		).catch(() => null);
-		if (!report || captureDisplayState(report.feed, Date.now()) !== 'live') return unavailable();
+		if (!report || captureFeedHealth(report.feed, Date.now()).state !== 'live')
+			return unavailable();
 		if (!report.trip_updates.some(({ trip_id }) => trip_id === onlyTrip))
 			error(404, detailNotFoundCopy.DEPARTURE_NOT_FOUND[lang].heading, {
 				code: 'DEPARTURE_NOT_FOUND',

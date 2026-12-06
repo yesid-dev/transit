@@ -2,11 +2,8 @@ import { MAX_RECORD_DAYS, RECORD_START, type FrameClock } from '#lib/site/frameS
 import { addIsoDays } from '#lib/record/selection.ts';
 import { getCachedVehicleIndex, getRecordAnswer, type EnginePeriod } from './engine.ts';
 import { withinBootBudget } from './timetable.ts';
-import {
-	captureDisplayState,
-	captureFamily,
-	type CaptureSnapshot,
-} from '#lib/live/captureSnapshot.ts';
+import { captureFamily, type CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
+import { captureFeedHealth } from '#lib/live/feedHealth.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 
 export type EntityIdentity = 'available' | 'missing' | 'unconfirmed';
@@ -114,8 +111,9 @@ async function liveVehicleIdentity(
 	const live = tracked ? await readLive().catch(() => null) : null;
 	if (
 		!live ||
-		captureDisplayState(captureFamily(live, 'vehicle_positions'), Date.now(), live.published_at) !==
-			'live' ||
+		captureFeedHealth(captureFamily(live, 'vehicle_positions'), Date.now(), {
+			publishedAt: live.published_at,
+		}).state !== 'live' ||
 		!live.vehicle_positions
 	)
 		return 'unconfirmed';

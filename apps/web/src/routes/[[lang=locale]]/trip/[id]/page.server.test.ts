@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { captureDisplayState, type CaptureFeed } from '#lib/live/captureSnapshot.ts';
 import { load } from './+page.server';
 
 const query = vi.hoisted(() => vi.fn());
@@ -29,21 +30,38 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+function tripFeed(overrides: Partial<CaptureFeed> = {}): CaptureFeed {
+	return {
+		family: 'trip_updates',
+		captured_at: now,
+		source_at: null,
+		fresh_for_seconds: 60,
+		source_lag_seconds: 0,
+		read_failed: false,
+		...overrides,
+	};
+}
+
 it.each([
-	['stale empty', '2026-11-27T14:55:00Z', [], 503],
-	['stale match', '2026-11-27T14:55:00Z', [trip], 503],
-	['current empty', now, [], 404],
-	['current cancellation', now, [{ ...trip, relationship: 3 }], 404],
-	['current match', now, [trip], 307],
-])(
+	['never captured', { captured_at: null }, [], 'no_live_data', 503],
+	['future capture', { captured_at: '2026-11-27T15:10:00Z' }, [trip], 'unknown', 503],
+	['stale empty', { captured_at: '2026-11-27T14:55:00Z' }, [], 'stale', 503],
+	['stale match', { captured_at: '2026-11-27T14:55:00Z' }, [trip], 'stale', 503],
+	['current unread', { captured_at: now, read_failed: true }, [trip], 'refresh_unavailable', 503],
+	['current empty', { captured_at: now }, [], 'live', 404],
+	['current cancellation', { captured_at: now }, [{ ...trip, relationship: 3 }], 'live', 404],
+	['current match', { captured_at: now }, [trip], 'live', 307],
+] as const)(
 	'serves the correct status for %s observations',
-	async (_, captured_at, trip_updates, status) => {
+	async (_, overrides, trip_updates, old, status) => {
+		const feed = tripFeed(overrides);
+		expect(captureDisplayState(feed, Date.parse(now))).toBe(old);
 		query.mockResolvedValueOnce({
 			kind: 'answer',
 			answer: {
 				city: 'stm',
 				trip_updates,
-				feed: { family: 'trip_updates', captured_at, fresh_for_seconds: 60, source_lag_seconds: 0 },
+				feed,
 			},
 		});
 		await expect(loadTrip()).rejects.toMatchObject({ status });

@@ -7,13 +7,13 @@ import type { VehiclesFile } from '#lib/schemas/vehicles.ts';
 import { classifyDelay } from '#lib/live/statusBands.ts';
 import { translationForLocale, untaggedTranslation } from '#lib/site/agencyMessages.ts';
 import {
-	captureDisplayState,
-	feedState,
+	captureFamily,
 	type CaptureEvidence,
 	type CaptureFamily,
 	type CaptureSnapshot,
 	type CaptureTripReport,
 } from './captureSnapshot';
+import { captureFeedHealth } from './feedHealth';
 
 const occupancyByCode: readonly OccupancyCode[] = [
 	'empty',
@@ -33,8 +33,11 @@ function minute(delay: number | null): number | null {
 }
 
 function captureFeed(snapshot: CaptureSnapshot, family: CaptureFamily, now: number) {
-	const feed = Object.values(snapshot.feeds).find((entry) => entry.family === family);
-	if (!feed?.captured_at) throw new Error(`Live feed ${family}: ${feedState(feed, now)}`);
+	const feed = captureFamily(snapshot, family);
+	if (!feed?.captured_at)
+		throw new Error(
+			`Live feed ${family}: ${captureFeedHealth(feed, now, { publishedAt: snapshot.published_at }).state}`,
+		);
 	return { ...feed, captured_at: feed.captured_at };
 }
 
@@ -55,8 +58,8 @@ export function captureVehicles(
 	const feed = captureFeed(snapshot, 'vehicle_positions', now);
 	const captured = asIsoUtc(feed.captured_at);
 	if (snapshot.vehicle_positions == null) throw new Error('Vehicle positions unavailable');
-	const tripFeed = Object.values(snapshot.feeds).find((entry) => entry.family === 'trip_updates');
-	const usableDelay = feedState(tripFeed, now) === 'live';
+	const tripFeed = captureFamily(snapshot, 'trip_updates');
+	const usableDelay = captureFeedHealth(tripFeed, now).state === 'live';
 	return {
 		...publication(snapshot.city, feed),
 		vehicles: snapshot.vehicle_positions.map((vehicle) => {
@@ -108,7 +111,7 @@ function stopEta(
 
 export function captureTrips(report: CaptureTripReport, now: number): TripsFile & CaptureEvidence {
 	const feed = report.feed;
-	const usableDelay = feedState(feed, now) === 'live';
+	const usableDelay = captureFeedHealth(feed, now).state === 'live';
 	const captured = feed.captured_at;
 	if (!captured) throw new Error('Trip updates unavailable');
 	const trips: Record<string, Trip> = {};
@@ -355,7 +358,7 @@ export function captureNetwork(
 		Object.values(snapshot.feeds).every(
 			(feed) =>
 				feed.family === 'alerts' ||
-				captureDisplayState(feed, now, snapshot.published_at) === 'live',
+				captureFeedHealth(feed, now, { publishedAt: snapshot.published_at }).state === 'live',
 		);
 	const status_dist = { on_time: 0, early: 0, late: 0, unknown: 0 };
 	const occupancy = { empty: 0, many_seats: 0, few_seats: 0, standing: 0, full: 0 };

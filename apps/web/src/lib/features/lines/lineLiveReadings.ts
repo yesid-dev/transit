@@ -4,12 +4,11 @@ import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import { classifyDelay } from '#lib/live/statusBands.ts';
 import { stopPrediction } from '#lib/live/stopPrediction.ts';
 import {
-	captureDisplayState,
 	captureFamily,
-	feedState,
 	type CaptureSnapshot,
 	type CaptureTripReport,
 } from '#lib/live/captureSnapshot.ts';
+import { captureFeedHealth } from '#lib/live/feedHealth.ts';
 
 export type LineMainStop = Pick<ScheduleEdition['stops'][number], 'id' | 'name' | 'code'>;
 
@@ -39,10 +38,11 @@ export function lineVehicleRows(snapshot: CaptureSnapshot | null, line: string, 
 	if (
 		!snapshot?.vehicle_positions ||
 		!feed?.captured_at ||
-		captureDisplayState(feed, now, snapshot.published_at) !== 'live'
+		captureFeedHealth(feed, now, { publishedAt: snapshot.published_at }).state !== 'live'
 	)
 		return null;
-	const delayReady = feedState(captureFamily(snapshot, 'trip_updates'), now) === 'live';
+	const delayReady =
+		captureFeedHealth(captureFamily(snapshot, 'trip_updates'), now).state === 'live';
 	const rows = new Map<string, LiveVehicleRow>();
 	for (const vehicle of snapshot.vehicle_positions) {
 		if (vehicle.route_id !== line) continue;
@@ -79,12 +79,10 @@ export type LiveVehicleRow = {
 export function lineSilentCount(snapshot: CaptureSnapshot | null, line: string, now: number) {
 	if (
 		!snapshot?.non_responding_by_route ||
-		captureDisplayState(
-			captureFamily(snapshot, 'vehicle_positions'),
-			now,
-			snapshot.published_at,
-		) !== 'live' ||
-		feedState(captureFamily(snapshot, 'trip_updates'), now) !== 'live'
+		captureFeedHealth(captureFamily(snapshot, 'vehicle_positions'), now, {
+			publishedAt: snapshot.published_at,
+		}).state !== 'live' ||
+		captureFeedHealth(captureFamily(snapshot, 'trip_updates'), now).state !== 'live'
 	)
 		return null;
 	return snapshot.non_responding_by_route.find(({ route_id }) => route_id === line)?.count ?? 0;
@@ -99,7 +97,7 @@ export function nextStopPredictions(
 		string,
 		NonNullable<ReturnType<typeof stopPrediction>> & { trip: string }
 	>();
-	if (!report || feedState(report.feed, now) !== 'live') return result;
+	if (!report || captureFeedHealth(report.feed, now).state !== 'live') return result;
 	for (const trip of report.trip_updates) {
 		for (const stop of trip.stops) {
 			if (!stop.stop_id) continue;

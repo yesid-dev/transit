@@ -37,7 +37,8 @@
 	} from '#lib/site/presenter.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
-	import { feedState, type CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
+	import { captureFamily, type CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
+	import { captureFeedHealth } from '#lib/live/feedHealth.ts';
 	import type { DateWindow } from '#lib/record/window.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
 	import AboutLiveFigures from '../record/AboutLiveFigures.svelte';
@@ -627,13 +628,12 @@
 						<RecordGroup density="compact">{@render liveAbout(null)}</RecordGroup>
 					{/snippet}
 					{#snippet children(snapshot, now)}
-						{@const feeds = Object.values(snapshot?.feeds ?? {})}
-						{@const alertFeed = feeds.find(({ family }) => family === 'alerts')}
+						{@const alertFeed = captureFamily(snapshot, 'alerts')}
 						{@const age = captureAge(alertFeed?.captured_at ?? null, now, locale, { short: false })}
 						{@const alertReady = !!(
 							snapshot?.alerts &&
 							alertFeed?.captured_at &&
-							feedState(alertFeed, now) === 'live'
+							captureFeedHealth(alertFeed, now).state === 'live'
 						)}
 						{@const liveCards = alertReady ? liveAlertCards(snapshot?.alerts ?? [], now) : []}
 						{@const liveNotices = groupAlertCards(liveCards)}
