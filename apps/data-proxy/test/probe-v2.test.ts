@@ -70,8 +70,8 @@ test("discovers cities, respects capabilities, and checks the announced record d
 test("stale, well-formed live answers pass deploy verification and fail scheduled monitoring", async () => {
   assert.deepEqual(await run(fixture(), 120), []);
   assert.deepEqual(await run(fixture(), 120, true), [
-    "v2 fixture fresh live failed",
-    "v2 fixture live trips failed",
+    "v2 fixture fresh live failed (stale)",
+    "v2 fixture live trips failed (stale)",
   ]);
 });
 
@@ -89,15 +89,15 @@ const markedStale = (headers: Record<string, string> = {}): ProbeFetch => {
 test("deploy verification permits explicit stale markers only for valid live answers", async () => {
   assert.deepEqual(await run(markedStale()), []);
   assert.deepEqual(await run(markedStale({ "x-transit-answer": "last-good" })), [
-    "v2 fixture live answer failed",
-    "v2 fixture live trips failed",
+    "v2 fixture live answer failed (last-good)",
+    "v2 fixture live trips failed (last-good)",
   ]);
 });
 
 test("scheduled monitoring rejects live answers explicitly marked stale", async () => {
   assert.deepEqual(await run(markedStale(), 30, true), [
-    "v2 fixture fresh live failed",
-    "v2 fixture live trips failed",
+    "v2 fixture fresh live failed (stale)",
+    "v2 fixture live trips failed (stale)",
   ]);
 });
 
@@ -105,17 +105,17 @@ test("unparseable feed timestamps fail deploy verification", async () => {
   const corrupted = { ...feed, captured_at: "unavailable" };
   const fetchFn = fixture("/v2/fixture/live-trips?stop=1", () =>
     Response.json({ version: 2, city: "fixture", feed: corrupted, trip_updates: [] }));
-  assert.deepEqual(await run(fetchFn), ["v2 fixture live trips failed"]);
+  assert.deepEqual(await run(fetchFn), ["v2 fixture live trips failed (shape)"]);
 });
 
 test("a legacy tile source, missing downloads and last-good Record answers fail independently", async () => {
-  const cases: Array<[string, () => Response, string]> = [
-    ["/v2/fixture/basemap/city.pmtiles", () => new Response("private detail", { status: 206 }), "clean PMTiles range"],
-    [`/v2/fixture/download?date=${day}`, () => Response.json({ city: "fixture", service_date: day, status: "missing", files: [] }), "dated downloads"],
-    [`/v2/fixture/data-health?from=${day}&to=${day}`, () => Response.json({ city: "fixture", from: day, to: day, days: [{ service_date: day }] }, { headers: { "x-transit-answer": "last-good" } }), "Record answer"],
+  const cases: Array<[string, () => Response, string, string]> = [
+    ["/v2/fixture/basemap/city.pmtiles", () => new Response("private detail", { status: 206 }), "clean PMTiles range", "source"],
+    [`/v2/fixture/download?date=${day}`, () => Response.json({ city: "fixture", service_date: day, status: "missing", files: [] }), "dated downloads", "shape"],
+    [`/v2/fixture/data-health?from=${day}&to=${day}`, () => Response.json({ city: "fixture", from: day, to: day, days: [{ service_date: day }] }, { headers: { "x-transit-answer": "last-good" } }), "Record answer", "last-good"],
   ];
-  for (const [path, response, name] of cases) {
-    assert.deepEqual(await run(fixture(path, response)), [`v2 fixture ${name} failed`]);
+  for (const [path, response, name, reason] of cases) {
+    assert.deepEqual(await run(fixture(path, response)), [`v2 fixture ${name} failed (${reason})`]);
   }
 });
 
@@ -124,7 +124,7 @@ test("web health requires the new worker and the deployed SHA when supplied", as
   const health = { status: "ok", engine: "ok", proxy: "ok", branch: "main", service: "transit1-web", commit };
   assert.equal(await probeWebHealth({ fetchFn: async () => Response.json(health), commit }), null);
   for (const change of [{ service: "transit-web" }, { commit: "b".repeat(40) }]) {
-    assert.equal(await probeWebHealth({ fetchFn: async () => Response.json({ ...health, ...change }), commit }), "transit1-web health failed");
+    assert.equal(await probeWebHealth({ fetchFn: async () => Response.json({ ...health, ...change }), commit }), "transit1-web health failed (shape)");
   }
 });
 
@@ -143,7 +143,7 @@ test("multi-endpoint live feeds match by family and reject any failed endpoint",
       city: "fixture",
       feeds: { trip_updates_bus: feed, trip_updates_rail: { ...feed, read_failed: true } },
     }));
-  assert.deepEqual(await run(brokenFresh, 30, true), ["v2 fixture fresh live failed"]);
+  assert.deepEqual(await run(brokenFresh, 30, true), ["v2 fixture fresh live failed (stale)"]);
 
   const corrupt = fixture("/v2/fixture/live", () =>
     Response.json({
@@ -151,7 +151,7 @@ test("multi-endpoint live feeds match by family and reject any failed endpoint",
       city: "fixture",
       feeds: { trip_updates_bus: feed, trip_updates_rail: { ...feed, captured_at: "unavailable" } },
     }));
-  assert.deepEqual(await run(corrupt), ["v2 fixture live answer failed"]);
+  assert.deepEqual(await run(corrupt), ["v2 fixture live answer failed (shape)"]);
 
   const noMatch = fixture("/v2/fixture/live", () =>
     Response.json({
@@ -159,11 +159,11 @@ test("multi-endpoint live feeds match by family and reject any failed endpoint",
       city: "fixture",
       feeds: { alerts: { ...feed, family: "alerts" } },
     }));
-  assert.deepEqual(await run(noMatch), ["v2 fixture live answer failed"]);
+  assert.deepEqual(await run(noMatch), ["v2 fixture live answer failed (shape)"]);
 
   const arrayFeeds = fixture("/v2/fixture/live", () =>
     Response.json({ version: 2, city: "fixture", feeds: [feed] }));
-  assert.deepEqual(await run(arrayFeeds), ["v2 fixture live answer failed"]);
+  assert.deepEqual(await run(arrayFeeds), ["v2 fixture live answer failed (shape)"]);
 
   const extraWithoutFamily = fixture("/v2/fixture/live", () =>
     Response.json({
@@ -201,7 +201,7 @@ test("first-day cities without record_through skip Record and download checks fo
       dataOrigin: "https://data.example",
       now: () => Date.parse("2026-11-28T01:00:00Z"),
     }),
-    ["v2 newcity dated downloads failed", "v2 newcity Record answer failed"],
+    ["v2 newcity dated downloads failed (shape)", "v2 newcity Record answer failed (shape)"],
   );
   // Future record_from (declared clean_days_from not yet reached) skips Record checks.
   assert.deepEqual(
@@ -232,6 +232,132 @@ test("first-day cities without record_through skip Record and download checks fo
       dataOrigin: "https://data.example",
       now: () => Date.parse("2026-03-02T12:00:00Z"),
     }),
-    ["v2 newcity dated downloads failed", "v2 newcity Record answer failed"],
+    ["v2 newcity dated downloads failed (shape)", "v2 newcity Record answer failed (shape)"],
   );
+});
+
+test("probe reports safe failure reasons without leaking bodies, redirect targets or exceptions", async () => {
+  const recordPath = `/v2/fixture/data-health?from=${day}&to=${day}`;
+  const cases: Array<[string, () => Response, string]> = [
+    [
+      recordPath,
+      () => new Response("secret body", { status: 500 }),
+      "v2 fixture Record answer failed (HTTP 500)",
+    ],
+    [
+      recordPath,
+      () => new Response("unavailable", { status: 503 }),
+      "v2 fixture Record answer failed (HTTP 503)",
+    ],
+    [
+      recordPath,
+      () => new Response(null, { status: 302, headers: { location: "https://private.invalid/redirect" } }),
+      "v2 fixture Record answer failed (HTTP 302)",
+    ],
+    [
+      recordPath,
+      () => Response.json({ city: "fixture", from: day, to: day, stale: true, days: [{ service_date: day }] }),
+      "v2 fixture Record answer failed (stale)",
+    ],
+    [
+      recordPath,
+      () => {
+        throw new DOMException("secret timeout detail", "TimeoutError");
+      },
+      "v2 fixture Record answer failed (timeout)",
+    ],
+    [
+      recordPath,
+      () => {
+        throw new TypeError("secret dns detail");
+      },
+      "v2 fixture Record answer failed (network)",
+    ],
+    [
+      `/v2/fixture/download?date=${day}`,
+      () => Response.json({ message: "busy" }, { status: 503, headers: { "retry-after": "1" } }),
+      "v2 fixture dated downloads failed (busy)",
+    ],
+  ];
+
+  for (const [path, response, expected] of cases) {
+    const failures = await run(fixture(path, response));
+    assert.deepEqual(failures, [expected]);
+    assert.doesNotMatch(failures.join("\n"), /secret|private\.invalid/);
+  }
+});
+
+test("Record check honours one Retry-After inside its 15 s budget and fails on a second busy or budget exhaustion", async () => {
+  const recordPath = `/v2/fixture/data-health?from=${day}&to=${day}`;
+  const okRecord = () =>
+    Response.json({ city: "fixture", from: day, to: day, days: [{ service_date: day }] });
+  const busyRecord = (retryAfter: string) =>
+    Response.json({ message: "busy, try again" }, { status: 503, headers: { "retry-after": retryAfter } });
+
+  // Single 503 Retry-After inside the 15 s budget waits once and passes.
+  let attempts = 0;
+  let clock = Date.parse(captured) + 30_000;
+  const recordWait = (waits: number[]) => async (ms: number) => {
+    waits.push(ms);
+    clock += ms;
+  };
+  const firstWaits: number[] = [];
+  const recovered = await probeV2({
+    fetchFn: fixture(recordPath, () => (++attempts === 1 ? busyRecord("2") : okRecord())),
+    dataOrigin: "https://data.example",
+    now: () => clock,
+    wait: recordWait(firstWaits),
+  });
+  assert.deepEqual(recovered, []);
+  assert.equal(attempts, 2);
+  assert.deepEqual(firstWaits, [2_000]);
+
+  // A second 503 Retry-After fails immediately with (busy).
+  attempts = 0;
+  const secondWaits: number[] = [];
+  const stillBusy = await probeV2({
+    fetchFn: fixture(recordPath, () => {
+      attempts++;
+      return busyRecord("1");
+    }),
+    dataOrigin: "https://data.example",
+    now: () => clock,
+    wait: recordWait(secondWaits),
+  });
+  assert.deepEqual(stillBusy, ["v2 fixture Record answer failed (busy)"]);
+  assert.equal(attempts, 2);
+  assert.deepEqual(secondWaits, [1_000]);
+
+  // Retry-After exceeding the remaining 15 s budget fails immediately without waiting.
+  attempts = 0;
+  const overBudgetWaits: number[] = [];
+  const overBudget = await probeV2({
+    fetchFn: fixture(recordPath, () => {
+      attempts++;
+      return busyRecord("15");
+    }),
+    dataOrigin: "https://data.example",
+    now: () => clock,
+    wait: recordWait(overBudgetWaits),
+  });
+  assert.deepEqual(overBudget, ["v2 fixture Record answer failed (busy)"]);
+  assert.equal(attempts, 1);
+  assert.deepEqual(overBudgetWaits, []);
+
+  // A slow first attempt that leaves too little budget for Retry-After fails without waiting.
+  attempts = 0;
+  const exhaustedWaits: number[] = [];
+  const exhaustedAfterFirst = await probeV2({
+    fetchFn: fixture(recordPath, () => {
+      attempts++;
+      clock += 14_500;
+      return busyRecord("1");
+    }),
+    dataOrigin: "https://data.example",
+    now: () => clock,
+    wait: recordWait(exhaustedWaits),
+  });
+  assert.deepEqual(exhaustedAfterFirst, ["v2 fixture Record answer failed (busy)"]);
+  assert.equal(attempts, 1);
+  assert.deepEqual(exhaustedWaits, []);
 });

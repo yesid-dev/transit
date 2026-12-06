@@ -372,3 +372,38 @@ test("other origin statuses are returned to the proxy without a second query", a
   }
   assert.equal(container.calls.length, 0);
 });
+
+test("warm marker header is forwarded to both HTTPS origin and Container fallback", async () => {
+  const container = binding();
+  const warmRequest = new Request(request, {
+    headers: {
+      Authorization: "Bearer test-engine-token",
+      "x-transit-warm": "1",
+      "x-transit-record-deadline": String(Date.now() + 10_000),
+    },
+  });
+  const originResponse = await fetchEngine(warmRequest, {
+    container,
+    origin: "https://origin.invalid",
+    fetch: async (upstream) => {
+      assert.equal(upstream.headers.get("x-transit-warm"), "1");
+      assert.equal(upstream.headers.has("x-transit-record-deadline"), false);
+      return new Response("warm ok");
+    },
+  });
+  assert.equal(await originResponse.text(), "warm ok");
+
+  const fallbackResponse = await fetchEngine(warmRequest, {
+    container,
+    origin: undefined,
+    fetch: async () => {
+      throw new Error("unexpected origin fetch");
+    },
+  });
+  assert.equal(await fallbackResponse.text(), "Container response");
+  const call = container.calls[0];
+  assert.ok(call);
+  assert.equal(call.headers.get("x-transit-warm"), "1");
+  assert.equal(call.headers.has("x-transit-record-deadline"), false);
+  assert.equal(call.headers.has("Authorization"), false);
+});

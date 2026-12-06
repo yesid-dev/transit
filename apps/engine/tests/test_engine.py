@@ -1690,6 +1690,112 @@ def test_a_scan_waiting_too_long_says_busy_and_when_to_ask_again(
     asyncio.run(exercise())
 
 
+def test_warm_query_in_flight_does_not_starve_public_record_questions(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def exercise() -> None:
+        app = Engine(store, concurrency=1, queue_size=4, queue_wait_ms=50)
+        loop = asyncio.get_running_loop()
+        started = asyncio.Event()
+        release = Event()
+
+        def slow_warm_measure(source: Store, question: Question) -> dict[str, Any]:
+            if question.measure == "punctuality":
+                loop.call_soon_threadsafe(started.set)
+                assert release.wait(5)
+            return ask(source, question)
+
+        monkeypatch.setattr("transit_engine.server.ask", slow_warm_measure)
+        day_query = f"city=stm&from={THURSDAY}&to={THURSDAY}"
+        warm_headers = ((b"x-transit-warm", b"1"),)
+        async with asyncio.timeout(5):
+            warm = asyncio.create_task(
+                http(app, "/measure", f"{day_query}&measure=punctuality", headers=warm_headers)
+            )
+            try:
+                await started.wait()
+                # Public /data-health and Record queries stay on the free record lane.
+                health_status, health_headers, health_body = await http(
+                    app, "/data-health", day_query
+                )
+                assert health_status == 200
+                assert health_headers[b"x-engine-queued"] == b"false"
+                assert json.loads(health_body)["days"][0]["service_date"] == str(THURSDAY)
+
+                measure_status, measure_headers, _ = await http(
+                    app, "/measure", f"{day_query}&measure=on_time"
+                )
+                assert measure_status == 200
+                assert measure_headers[b"x-engine-queued"] == b"false"
+
+                # A second warm query fails fast without entering any public wait queue.
+                busy_status, busy_headers, _ = await http(
+                    app, "/measure", f"{day_query}&measure=on_time", headers=warm_headers
+                )
+                assert busy_status == 503
+                assert busy_headers[b"retry-after"] == b"2"
+                assert busy_headers[b"x-engine-queued"] == b"false"
+                assert app.heavy.waiting == 0
+                assert app.record.waiting == 0
+                assert not warm.done()
+            finally:
+                release.set()
+            warm_status, warm_headers_out, _ = await warm
+            assert warm_status == 200
+            assert warm_headers_out[b"x-engine-queued"] == b"false"
+
+    asyncio.run(exercise())
+
+
+def test_warm_query_yields_when_public_record_query_is_in_flight(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def exercise() -> None:
+        app = Engine(store, concurrency=1, queue_size=4, queue_wait_ms=50)
+        loop = asyncio.get_running_loop()
+        started = asyncio.Event()
+        release = Event()
+
+        def slow_public_measure(source: Store, question: Question) -> dict[str, Any]:
+            if question.measure == "punctuality":
+                loop.call_soon_threadsafe(started.set)
+                assert release.wait(5)
+            return ask(source, question)
+
+        monkeypatch.setattr("transit_engine.server.ask", slow_public_measure)
+        day_query = f"city=stm&from={THURSDAY}&to={THURSDAY}"
+        warm_headers = ((b"x-transit-warm", b"1"),)
+        async with asyncio.timeout(5):
+            public = asyncio.create_task(
+                http(app, "/measure", f"{day_query}&measure=punctuality")
+            )
+            try:
+                await started.wait()
+                for path, qs in (
+                    ("/measure", f"{day_query}&measure=on_time"),
+                    ("/data-health", day_query),
+                ):
+                    status, headers, _ = await http(app, path, qs, headers=warm_headers)
+                    assert status == 503
+                    assert headers[b"retry-after"] == b"2"
+                    assert headers[b"x-engine-queued"] == b"false"
+                assert not app.heavy.slots.locked()
+                assert app.heavy.waiting == 0
+            finally:
+                release.set()
+            pub_status, _, _ = await public
+            assert pub_status == 200
+
+            # Once the public Record query finishes, the warm query runs immediately.
+            warm_status, warm_headers_out, _ = await http(
+                app, "/data-health", day_query, headers=warm_headers
+            )
+            assert warm_status == 200
+            assert warm_headers_out[b"x-engine-queued"] == b"false"
+
+    asyncio.run(exercise())
+
+
 @pytest.mark.parametrize(
     ("query", "heavy"),
     [
