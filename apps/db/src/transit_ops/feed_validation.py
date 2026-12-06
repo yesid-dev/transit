@@ -28,7 +28,7 @@ from functools import lru_cache
 from importlib.resources import files
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -72,6 +72,8 @@ REALTIME_RULES_URL = (
 MAX_SAMPLES = 3
 MAX_SAMPLE_CHARS = 160
 MAX_SAMPLE_FIELDS = 12
+DEFAULT_HEAP_MB = 2048
+HEAP_CEILING_MB = 3072
 # The realtime validator reports a refresh interval above 35 seconds between two
 # consecutive polls. Polls captured further apart than that trigger it by themselves.
 REFRESH_RULE = "W007"
@@ -90,6 +92,59 @@ _REALTIME_FORMATS = frozenset(
 )
 _CAPTURE_STAMP = re.compile(r"([0-9]{8}T[0-9]{12}Z)__")
 _JAR_VERSION = re.compile(r"gtfs-(?:realtime-)?validator-(?:lib-)?(.+?)(?:-cli)?\.jar")
+_OOM_STDERR = re.compile(
+    r"OutOfMemoryError"
+    r"|Java heap space"
+    r"|GC overhead limit exceeded"
+    r"|insufficient memory for the Java Runtime Environment",
+    re.IGNORECASE,
+)
+_MORE_FRAMES = re.compile(r"^\.\.\.\s+\d+\s+more$")
+_THREAD_EXCEPTION = re.compile(r'^Exception in thread "[^"]*"\s+(.+)$')
+_EXCEPTION_TOKEN = re.compile(
+    r"(?:[A-Za-z_][\w$]*\.)*([A-Za-z_][\w$]*(?:Exception|Error))(?=$|[\s:])"
+)
+_INPUT_EXCEPTIONS = frozenset(
+    {
+        "MissingRequiredFieldException",
+        "MissingRequiredEntityException",
+        "CsvEntityIOException",
+        "CsvEntityException",
+        "InvalidValueEntityException",
+        "NoDefaultAgencyIdException",
+        "EntityInstantiationException",
+        "BadEntityException",
+        "InvalidProtocolBufferException",
+        "ZipException",
+        "DateTimeParseException",
+        "NumberFormatException",
+        "JsonParseException",
+        "JsonSyntaxException",
+        "MalformedInputException",
+        "CharacterCodingException",
+        "IllegalArgumentException",
+        "InputMismatchException",
+        "ParseException",
+    }
+)
+_INPUT_PHRASES = re.compile(
+    r"missing required (?:field|file|column)"
+    r"|invalid (?:gtfs|input|protocol buffer|wire type|zip)"
+    r"|protocol message"
+    r"|zip end header"
+    r"|not a zip"
+    r"|corrupt(?:ed)? (?:zip|archive|feed|gtfs)"
+    r"|malformed"
+    r"|rejected input",
+    re.IGNORECASE,
+)
+_OUTSIDE_PATH = re.compile(
+    r"(?i)"
+    r"(?:file:(?://)?(?:[A-Za-z]:)?[\\/][^\s'\"(),;\]}]+"
+    r"|(?:(?<=^)|(?<=[\s'\"(=:,;]))(?:[A-Za-z]:[\\/]|\\\\)[^\s'\"(),;\]}]+"
+    r"|(?:(?<=^)|(?<=[\s'\"(=,;])|(?<=:)(?!/))/[^\s'\"(),;\]}]+"
+    r"|[^\s'\"(),;\]}]*\.\.[\\/][^\s'\"(),;\]}]*)"
+)
 
 
 class FeedValidationError(ValueError):
@@ -101,8 +156,19 @@ class ValidatorTools:
     java: str
     schedule_jar: Path | None
     realtime_jar: Path | None
-    max_heap_mb: int = 2048
+    max_heap_mb: int = DEFAULT_HEAP_MB
     timeout_seconds: int = 240
+    heap_ceiling_mb: int = HEAP_CEILING_MB
+
+
+@dataclass(frozen=True)
+class ValidationRun:
+    """Outcome of one ``validate-feeds`` run across its requested cities."""
+
+    completed: tuple[str, ...]
+    partial: tuple[str, ...]
+    not_completed: tuple[str, ...]
+    run_errors: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -133,7 +199,7 @@ def resolve_tools(
     *,
     skip_schedule: bool = False,
     skip_realtime: bool = False,
-    max_heap_mb: int = 2048,
+    max_heap_mb: int = DEFAULT_HEAP_MB,
     timeout_seconds: int = 240,
     environ: Mapping[str, str] | None = None,
 ) -> ValidatorTools:
@@ -167,28 +233,141 @@ def resolve_tools(
     )
 
 
-def _run(tools: ValidatorTools, jar: Path, arguments: Sequence[str]) -> str | None:
-    """Run one validator to completion; None, or the reason it did not complete."""
-    command = [tools.java, f"-Xmx{tools.max_heap_mb}m", "-jar", str(jar), *arguments]
-    try:
-        done = subprocess.run(
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            timeout=tools.timeout_seconds,
-            check=False,
+def _sanitize_message(text: str, workdir: Path) -> str:
+    """Collapse to one line and redact any path outside ``workdir``."""
+    single = " ".join(text.split())
+    if not single:
+        return ""
+    roots: set[str] = set()
+    for base in (workdir, workdir.resolve()):
+        roots.add(base.as_uri())
+        roots.add(base.as_posix())
+        roots.add(str(base))
+    flags = re.IGNORECASE if os.name == "nt" else 0
+    for root in sorted(roots, key=len, reverse=True):
+        clean_root = root.rstrip("/\\")
+        if not clean_root:
+            continue
+        single = re.sub(re.escape(clean_root) + r"[\\/]+", "", single, flags=flags)
+        single = re.sub(
+            re.escape(clean_root) + r"(?=$|[\s'\"(),;\]}])", ".", single, flags=flags
         )
-    except subprocess.TimeoutExpired:
-        return "validator_timeout"
-    except OSError as error:
-        LOGGER.warning("%s did not start (%s)", jar.name, type(error).__name__)
-        return "validator_not_started"
-    if done.returncode:
-        tail = (done.stderr or b"").decode("utf-8", "replace").strip()[-600:]
-        LOGGER.warning("%s exited with %d: %s", jar.name, done.returncode, tail)
-        return f"validator_exit_{done.returncode}"
-    return None
+    return _OUTSIDE_PATH.sub("<path>", single)
+
+
+def _stderr_candidates(stderr: str) -> list[str]:
+    """Non-frame stderr lines, ordered innermost Java cause first."""
+    causes: list[str] = []
+    exceptions: list[str] = []
+    other: list[str] = []
+    for raw_line in stderr.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("at ") or _MORE_FRAMES.fullmatch(line):
+            continue
+        if line.startswith("Caused by:"):
+            causes.append(line.removeprefix("Caused by:").strip())
+        elif match := _THREAD_EXCEPTION.match(line):
+            exceptions.append(match.group(1).strip())
+        elif _EXCEPTION_TOKEN.search(line):
+            exceptions.append(line)
+        else:
+            other.append(line)
+    return [*reversed(causes), *exceptions, *other]
+
+
+def _classify_stop(
+    returncode: int, stderr: str, heap_mb: int, workdir: Path
+) -> tuple[str, bool, str]:
+    """Return ``(reason, retryable_oom, log_detail)`` for a non-zero validator exit."""
+    candidates = _stderr_candidates(stderr)
+    fallback_detail = _sanitize_message(
+        candidates[0] if candidates else stderr.strip()[-600:], workdir
+    )
+    if _OOM_STDERR.search(stderr):
+        oom_line = next((line for line in candidates if _OOM_STDERR.search(line)), fallback_detail)
+        return (
+            f"validator_out_of_memory_{heap_mb}m",
+            True,
+            _sanitize_message(oom_line, workdir),
+        )
+    if returncode in (-9, 137):
+        return (
+            f"validator_out_of_memory_{heap_mb}m",
+            False,
+            fallback_detail or f"killed with exit {returncode}",
+        )
+    for candidate in candidates:
+        token = _EXCEPTION_TOKEN.search(candidate)
+        if token and token.group(1) in _INPUT_EXCEPTIONS:
+            short = token.group(1) + candidate[token.end() :]
+            clean = _sanitize_message(short, workdir)
+            reason = (
+                _clip(f"validator_rejected_input: {clean}")
+                if clean
+                else "validator_rejected_input"
+            )
+            return reason, False, clean
+        if _INPUT_PHRASES.search(candidate):
+            clean = _sanitize_message(candidate, workdir)
+            reason = (
+                _clip(f"validator_rejected_input: {clean}")
+                if clean
+                else "validator_rejected_input"
+            )
+            return reason, False, clean
+    return f"validator_exit_{returncode}", False, fallback_detail
+
+
+def _run(
+    tools: ValidatorTools,
+    jar: Path,
+    arguments: Sequence[str],
+    *,
+    workdir: Path,
+    before_retry: Callable[[], None] | None = None,
+) -> str | None:
+    """Run one validator to completion; None, or the reason it did not complete.
+
+    A Java out-of-memory stop below ``tools.heap_ceiling_mb`` gets one second
+    attempt at that ceiling. No other failure is retried.
+    """
+    heap_mb = tools.max_heap_mb
+    retried = False
+    while True:
+        command = [tools.java, f"-Xmx{heap_mb}m", "-jar", str(jar), *arguments]
+        try:
+            done = subprocess.run(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                timeout=tools.timeout_seconds,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            LOGGER.warning("%s timed out after %ds", jar.name, tools.timeout_seconds)
+            return "validator_timeout"
+        except OSError as error:
+            LOGGER.warning("%s did not start (%s)", jar.name, type(error).__name__)
+            return "validator_not_started"
+        if done.returncode == 0:
+            return None
+        stderr = (done.stderr or b"").decode("utf-8", "replace")
+        reason, retryable_oom, detail = _classify_stop(done.returncode, stderr, heap_mb, workdir)
+        if retryable_oom and not retried and heap_mb < tools.heap_ceiling_mb:
+            LOGGER.warning(
+                "%s ran out of memory at -Xmx%dm; retrying once at -Xmx%dm",
+                jar.name,
+                heap_mb,
+                tools.heap_ceiling_mb,
+            )
+            if before_retry is not None:
+                before_retry()
+            heap_mb = tools.heap_ceiling_mb
+            retried = True
+            continue
+        LOGGER.warning("%s exited with %d (%s): %s", jar.name, done.returncode, reason, detail)
+        return reason
 
 
 def _clip(text: str) -> str:
@@ -308,8 +487,16 @@ def validate_schedule(
     arguments = ["-i", str(archive), "-o", str(output), "-d", service_date.isoformat()]
     if country_code:
         arguments += ["-c", country_code]
+    def reset_output() -> None:
+        shutil.rmtree(output, ignore_errors=True)
+        output.mkdir(exist_ok=True)
+
     section["error"] = _run(
-        tools, tools.schedule_jar, [*arguments, "--skip_validator_update", "-q"]
+        tools,
+        tools.schedule_jar,
+        [*arguments, "--skip_validator_update", "-q"],
+        workdir=workdir,
+        before_retry=reset_output,
     )
     if section["error"] is not None:
         return section
@@ -520,9 +707,17 @@ def validate_endpoint(
         latest.write_bytes(poll.payload)
         seconds = poll.captured_at_utc.timestamp()
         os.utime(latest, (seconds, seconds))
+    def clear_results() -> None:
+        for path in folder.glob("*.results.json"):
+            path.unlink(missing_ok=True)
+
     record["status"] = "failed"
     record["error"] = _run(
-        tools, tools.realtime_jar, ["-gtfs", str(schedule), "-gtfsRealtimePath", str(folder)]
+        tools,
+        tools.realtime_jar,
+        ["-gtfs", str(schedule), "-gtfsRealtimePath", str(folder)],
+        workdir=workdir,
+        before_retry=clear_results,
     )
     if record["error"] is not None:
         return record, []
@@ -604,7 +799,12 @@ def validate_realtime(
         if record["status"] == "ok":
             reported.append((endpoint, findings))
     section["endpoints"] = records
-    if reported:
+    failed = [record for record in records if record["status"] == "failed"]
+    if failed:
+        reasons = list(dict.fromkeys(record["error"] for record in failed if record["error"]))
+        reason = _clip("; ".join(reasons)) if reasons else "validator_failed"
+        section.update(status="failed", error=reason, counts=None, notices=[])
+    elif reported:
         notices = merge_findings(reported)
         section.update(status="ok", error=None, notices=notices)
         section["counts"] = {
@@ -615,8 +815,6 @@ def validate_realtime(
                 ("s", sum(n["total_occurrences"] for n in notices if n["severity"] == severity)),
             )
         }
-    elif any(record["status"] == "failed" for record in records):
-        section.update(status="failed", error="validator_failed")
     return section
 
 
@@ -748,26 +946,59 @@ def publish_validation(storage: BronzeStorage, prefix: str, document: Mapping[st
     storage.put_overwrite(f"{folder}/latest.json", body)
 
 
+def _city_outcome(document: Mapping[str, Any]) -> Literal["completed", "partial", "not_completed"]:
+    schedule_status = document["schedule"]["status"]
+    realtime_status = document["realtime"]["status"]
+    endpoints = document["realtime"]["endpoints"]
+    has_failure = (
+        schedule_status == "failed"
+        or realtime_status == "failed"
+        or any(record["status"] == "failed" for record in endpoints)
+    )
+    if not has_failure:
+        return "completed"
+    has_success = schedule_status == "ok" or any(record["status"] == "ok" for record in endpoints)
+    return "partial" if has_success else "not_completed"
+
+
 def _summary(document: Mapping[str, Any]) -> str:
     parts = []
     for name in ("schedule", "realtime"):
         section = document[name]
         counts = section["counts"]
-        detail = (
-            f"{counts['errors']} errors, {counts['warnings']} warnings"
-            if counts is not None
-            else section["error"]
-        )
+        if counts is not None:
+            detail = f"{counts['errors']} errors, {counts['warnings']} warnings"
+        elif name == "realtime" and section["status"] == "failed":
+            endpoints = section["endpoints"]
+            ok_count = sum(record["status"] == "ok" for record in endpoints)
+            detail = (
+                f"{ok_count}/{len(endpoints)} endpoints ok; {section['error']}"
+                if ok_count
+                else str(section["error"])
+            )
+        else:
+            detail = str(section["error"])
         parts.append(f"{name} {section['status']} ({detail})")
-    return f"{document['city']} {document['service_date']}: {', '.join(parts)}"
+    verdict = {
+        "completed": "completed",
+        "partial": "partly",
+        "not_completed": "not completed",
+    }[_city_outcome(document)]
+    return f"{document['city']} {document['service_date']}: {verdict}; {', '.join(parts)}"
 
 
-def _failed(document: Mapping[str, Any]) -> bool:
-    return (
-        document["schedule"]["status"] == "failed"
-        or document["realtime"]["status"] == "failed"
-        or any(record["status"] == "failed" for record in document["realtime"]["endpoints"])
-    )
+def _run_summary_line(result: ValidationRun) -> str:
+    def group(label: str, cities: Sequence[str]) -> str:
+        return f"{len(cities)} {label} ({', '.join(cities)})" if cities else f"0 {label}"
+
+    parts = [
+        group("completed", result.completed),
+        group("partly", result.partial),
+        group("not completed", result.not_completed),
+    ]
+    if result.run_errors:
+        parts.append(group("run failed", result.run_errors))
+    return "Summary: " + ", ".join(parts)
 
 
 def public_cities() -> list[str]:
@@ -787,17 +1018,19 @@ def run_feed_validation(
     day: str | None = None,
     spool_root: Path | None = None,
     rt_polls: int = 3,
-    max_heap_mb: int = 2048,
+    max_heap_mb: int = DEFAULT_HEAP_MB,
     timeout_seconds: int = 240,
     skip_schedule: bool = False,
     skip_realtime: bool = False,
     country_code: str | None = None,
     echo: Callable[[str], None] = print,
-) -> list[str]:
-    """Audit each city in turn and publish its document; return the cities that failed.
+) -> ValidationRun:
+    """Audit each city in turn and publish its document; return the run summary.
 
     Without ``dest`` nothing is published and each document is printed instead.
-    One city's failure never stops the others.
+    A validator stop is recorded in the city's document rather than counted as a
+    run failure; ``run_errors`` lists only cities whose audit could not run or
+    whose document could not be written.
     """
     from botocore.exceptions import BotoCoreError, ClientError
 
@@ -814,7 +1047,10 @@ def run_feed_validation(
     requested = parse_date(day) if day is not None else None
     raw, raw_prefix = storage_for_location(source, "SOURCE")
     clean, clean_prefix = storage_for_location(dest, "DEST") if dest is not None else (None, "")
-    failed: list[str] = []
+    completed: list[str] = []
+    partial: list[str] = []
+    not_completed: list[str] = []
+    run_errors: list[str] = []
     for city in cities:
         try:
             declaration = declaration_for(city)
@@ -839,9 +1075,21 @@ def run_feed_validation(
                 publish_validation(clean, clean_prefix, document)
         except (ValueError, OSError, BotoCoreError, ClientError) as error:
             echo(f"{city}: audit failed ({format_storage_error(error)})")
-            failed.append(city)
+            run_errors.append(city)
             continue
         echo(_summary(document))
-        if _failed(document):
-            failed.append(city)
-    return failed
+        outcome = _city_outcome(document)
+        if outcome == "completed":
+            completed.append(city)
+        elif outcome == "partial":
+            partial.append(city)
+        else:
+            not_completed.append(city)
+    result = ValidationRun(
+        completed=tuple(completed),
+        partial=tuple(partial),
+        not_completed=tuple(not_completed),
+        run_errors=tuple(run_errors),
+    )
+    echo(_run_summary_line(result))
+    return result
