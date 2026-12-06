@@ -50,6 +50,8 @@ export type WarmRunSummary = {
 	dryRun: boolean;
 	urls: string[];
 	missing: string[];
+	/** Cities with no full recorded day yet: there is no Record view to warm. */
+	awaitingFirstDay: string[];
 	skippedCities: string[];
 	savedCities: string[];
 	budgetReached: boolean;
@@ -465,6 +467,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 	const stateDir = env.STATE_DIRECTORY?.trim() || null;
 
 	const missing: string[] = [];
+	const awaitingFirstDay: string[] = [];
 	const skippedCities: string[] = [];
 	const savedCities: string[] = [];
 	const defaults: WarmBatch[] = [];
@@ -477,8 +480,11 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 	for (const city of cities) {
 		const clock = frameClock(city, now);
 		const period = defaultPeriod(clock);
+		// No recorded day yet means nothing to warm, which is not a failure. A city that
+		// has one and still has no period, or no day file on this host, is one.
+		const unready = city.record_through ? missing : awaitingFirstDay;
 		if (!period) {
-			missing.push(city.id);
+			unready.push(city.id);
 			continue;
 		}
 		let manifestSha: string | null = null;
@@ -489,7 +495,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 				);
 				manifestSha = sha256Hex(manifestBytes);
 			} catch {
-				missing.push(city.id);
+				unready.push(city.id);
 				continue;
 			}
 		}
@@ -613,6 +619,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 			dryRun: true,
 			urls: plannedUrls,
 			missing,
+			awaitingFirstDay,
 			skippedCities,
 			savedCities,
 			budgetReached: false,
@@ -770,6 +777,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 	log(
 		JSON.stringify({
 			missing,
+			awaitingFirstDay,
 			skippedCities,
 			savedCities,
 			budgetReached,
@@ -796,6 +804,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 		dryRun: false,
 		urls: plannedUrls,
 		missing,
+		awaitingFirstDay,
 		skippedCities,
 		savedCities,
 		budgetReached,
