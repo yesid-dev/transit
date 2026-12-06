@@ -1,8 +1,8 @@
-import { localizeHref, type Locale } from '#lib/i18n/index.ts';
+import { pathLocale, type Locale } from '#lib/i18n/index.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import { providerHasAlerts, vehicleTrackingDisabled } from '#lib/site/providerCapabilities.ts';
 import { longDate } from '#lib/site/format/time.ts';
-import { classifyFrameRoute } from '#lib/site/routes.ts';
+import { frameLink, frameRouteForPath } from '#lib/site/frameRoutes.ts';
 
 /**
  * A city's first capture day: the catalog explicitly reports no complete day yet
@@ -24,17 +24,19 @@ export function awaitingFirstRecordDay(
 
 /** Whether this screen has a Live view worth opening for the city. */
 function screenHasLiveView(url: URL, provider: DayOneProvider): boolean {
-	const route = classifyFrameRoute(url.pathname);
-	if (route.recordOnly || route.liveOnly || route.reading || !route.usesFrameRecord) return false;
-	// Live vehicles needs positions and stable IDs; otherwise VehicleFleet/VehiclePage show not_tracked.
-	if (
-		route.vehicle &&
-		(provider.inputs.vehicle_positions !== true || vehicleTrackingDisabled(provider))
-	) {
-		return false;
+	const route = frameRouteForPath(url.pathname);
+	if (!route) return false;
+	switch (route.dayOneLive) {
+		case 'always':
+			return true;
+		case 'vehicles':
+			// Live vehicles needs positions and stable IDs; otherwise VehicleFleet/VehiclePage show not_tracked.
+			return provider.inputs.vehicle_positions === true && !vehicleTrackingDisabled(provider);
+		case 'alerts':
+			return providerHasAlerts(provider);
+		case 'never':
+			return false;
 	}
-	if (route.path === '/alerts' && !providerHasAlerts(provider)) return false;
-	return true;
 }
 
 /**
@@ -50,9 +52,10 @@ export function dayOneLiveRedirect(
 	if (!awaitingFirstRecordDay(provider) || !publishesLiveFeeds(provider)) return null;
 	if (url.searchParams.has('frameMode') || url.searchParams.has('tab')) return null;
 	if (!screenHasLiveView(url, provider)) return null;
-	const target = new URL(url);
-	target.searchParams.set('frameMode', 'live');
-	return target.pathname + target.search + target.hash;
+	return frameLink(url.pathname + url.search + url.hash, {
+		locale: pathLocale(url.pathname),
+		mode: 'live',
+	});
 }
 
 const copy = {
@@ -114,8 +117,8 @@ export function screenDayOneNotice(
 	locale: Locale,
 	frame: ShownFrame,
 ): DayOneRecordNotice | null {
-	const route = classifyFrameRoute(url.pathname);
-	if (route.path === '/alerts' && !providerHasAlerts(provider)) return null;
+	const route = frameRouteForPath(url.pathname);
+	if (route?.id === 'alerts' && !providerHasAlerts(provider)) return null;
 	const showsRecord =
 		frame.showRail &&
 		frame.mode === 'record' &&
@@ -127,18 +130,18 @@ export function screenDayOneNotice(
 function dayOneLiveLink(url: URL, provider: DayOneProvider, locale: Locale) {
 	if (!publishesLiveFeeds(provider)) return null;
 	const label = copy[locale].viewLive;
-	const map = classifyFrameRoute(url.pathname).map;
+	const map = frameRouteForPath(url.pathname)?.id === 'map';
 	if (map || screenHasLiveView(url, provider)) {
-		const target = new URL(url);
-		target.hash = '';
-		target.searchParams.set('frameMode', 'live');
 		// frameMode names the view; Line and Stop would otherwise redirect an older `tab` again.
-		target.searchParams.delete('tab');
 		// The map draws Live when no Record layer is named.
-		if (map) target.searchParams.delete('mapLayer');
-		return { href: target.pathname + target.search, label };
+		return {
+			href: frameLink(url.pathname + url.search, {
+				locale,
+				mode: 'live',
+				params: { tab: null, ...(map ? { mapLayer: null } : {}) },
+			}),
+			label,
+		};
 	}
-	const overview = new URL(localizeHref('/', locale, provider.id), url);
-	overview.searchParams.set('frameMode', 'live');
-	return { href: overview.pathname + overview.search, label };
+	return { href: frameLink('/', { locale, city: provider.id, mode: 'live' }), label };
 }
