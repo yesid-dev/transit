@@ -190,7 +190,7 @@
 </script>
 
 {#snippet absent(result: EngineResult<Answer>, shape?: RecordWaiting)}
-	<RecordOutcome {result} {locale} {shape} />
+	<RecordOutcome reading={result} {locale} {shape} />
 {/snippet}
 
 {#snippet actions()}
