@@ -15,7 +15,7 @@
 	import RailCard from '#lib/components/shell/RailCard.svelte';
 	import type { DataTableColumn } from '@yesid/ui/table';
 	import { intl, localizeHref, type Locale } from '#lib/i18n/index.ts';
-	import type { RankingsRecord } from '#lib/server/engine.ts';
+	import type { EngineResult, RankingsRecord } from '#lib/server/engine.ts';
 	import type { loadRankingsRecord, RankingIdentities } from '#lib/server/rankingsRecord.ts';
 	import { stopNameFallback } from '#lib/site/absence.ts';
 	import { carryFrameState, frameHref } from '#lib/site/frameState.ts';
@@ -38,8 +38,8 @@
 	import RecordDataTable, { type RecordTableRow } from '../record/RecordDataTable.svelte';
 	import RecordEvidenceLine from '../record/RecordEvidenceLine.svelte';
 	import RecordGroup from '../record/RecordGroup.svelte';
+	import RecordOutcome from '../record/RecordOutcome.svelte';
 	import RecordPending from '../record/RecordPending.svelte';
-	import RecordUnavailable from '../record/RecordUnavailable.svelte';
 	import { pendingBlockSize, type RecordWaiting } from '../record/recordWaiting.ts';
 	import RecordScreen from '../record/RecordScreen.svelte';
 	import RecordTableName from '../record/RecordTableName.svelte';
@@ -49,13 +49,14 @@
 	import { recordSectionLinks } from '../record/recordLinks.ts';
 	import { pinnedRecordUrl } from '../record/recordScreen.ts';
 	import { createSettledAwait } from '../record/settledRecord.svelte.ts';
+	import { recordOutcome } from '../record/recordOutcome.ts';
 	import { recordStateFor } from '../record/recordStates.ts';
+	import { recordAvailabilityReader } from '#lib/site/dayOneRecordContext.ts';
 	import {
 		cautiousOrder,
 		cautiousRanking,
 		choose,
 		coverageText,
-		recordConnection,
 		tally,
 	} from '../record/recordText.ts';
 	import {
@@ -152,21 +153,47 @@
 	const excludedTitle = $derived(t('Excluded, with the reason', 'Exclusions et motifs'));
 	const aboutTitle = $derived(t('About these figures', 'À propos de ces chiffres'));
 	type Result = Awaited<NonNullable<typeof record.answer>>;
+	type Reference = Awaited<typeof record.reference> | null;
+	/** A ranking with the names of its entries, and the network reference once the table needs it. */
+	type ShownRanking = RankingsRecord & {
+		identities: RankingIdentities;
+		networkReference: Reference;
+	};
 	const settledReference = createSettledAwait(() => record.reference, { onReject: () => null });
+	// Day 1: the title explains once that there is no Record yet, and no section repeats it.
+	const readAvailability = recordAvailabilityReader();
+	const noRecordYet = $derived(readAvailability() === 'no_record_yet');
 
 	/** A reference that fails reads as none, as it does in About these figures. */
 	function quietly<T>(value: Awaitable<T>): Awaitable<T | null> {
 		return isSettled(value) ? value : value.catch(() => null);
 	}
+	function shown(result: Result, reference: Reference): EngineResult<ShownRanking> {
+		if (result.kind !== 'answer') return result;
+		const { identities, ...rest } = result;
+		return { ...rest, answer: { ...result.answer, identities, networkReference: reference } };
+	}
+	const ranking = $derived(
+		record.answer ? whenAll([record.answer] as const, ([result]) => shown(result, null)) : null,
+	);
 	// Draw the table once both ranking and network reference arrive so the verdict never shifts rows.
-	const tableReady = $derived(
+	const table = $derived(
 		record.answer
 			? whenAll(
 					[record.answer, record.reference ? quietly(record.reference) : null] as const,
-					([answer, reference]) => ({ answer, reference }),
+					([answer, reference]) => shown(answer, reference),
 				)
 			: null,
 	);
+	/** The ranking a section lists: measured, or with a gap it still explains; never one not tracked. */
+	function listed(result: EngineResult<ShownRanking> | null): ShownRanking | null {
+		const outcome = result ? recordOutcome(result) : null;
+		return outcome?.kind === 'measured' ||
+			outcome?.kind === 'not_measured' ||
+			outcome?.kind === 'not_published'
+			? outcome.answer
+			: null;
+	}
 
 	function select(selection: RankingSelection) {
 		if (
@@ -395,23 +422,24 @@
 	</RailCard>
 {/snippet}
 
-{#snippet missing(result: Result | null, shape: RecordWaiting, allowRetry = false)}
-	{#if result?.kind === 'busy'}
-		<RecordPending {locale} busy {shape} />
-	{:else if result?.kind === 'unreachable' && allowRetry}
-		<RecordUnavailable {locale} retry={result.retry} />
-	{:else if result?.kind === 'answer' && result.answer.state === 'not_tracked'}
-		<p>
-			{t(
-				'No entries can be ranked on these dates.',
-				'Aucun élément ne peut être classé à ces dates.',
-			)}
-		</p>
-	{:else if !result || result.kind === 'answer'}
-		<StateMark state="not_measured" {locale} />
-	{:else}
-		<p>{recordConnection[result.kind][locale]}</p>
-	{/if}
+{#snippet noEntries()}
+	<p>
+		{t(
+			'No entries can be ranked on these dates.',
+			'Aucun élément ne peut être classé à ces dates.',
+		)}
+	</p>
+{/snippet}
+
+{#snippet notMeasured()}<StateMark state="not_measured" {locale} />{/snippet}
+
+<!-- A section with nothing to list: a gap it cannot explain, or no question asked. -->
+{#snippet unlisted(reading: Awaitable<EngineResult<ShownRanking>> | null, shape: RecordWaiting)}
+	<RecordOutcome {reading} {locale} {shape} none={notMeasured}>
+		{#snippet gap({ kind })}
+			{#if kind === 'not_tracked'}{@render noEntries()}{:else}{@render notMeasured()}{/if}
+		{/snippet}
+	</RecordOutcome>
 {/snippet}
 
 {#snippet untrackedAnswer()}
@@ -889,37 +917,48 @@
 							.filter(Boolean)
 							.join(', ')}
 					/>
-					<div data-slot="screen-answer" class="ranking-answer">
-						{#if record.notTracked}
-							{@render untrackedAnswer()}
-						{:else if !record.answer}
-							<RecordAnswer
-								{locale}
-								value={null}
-								time={stamp}
-								state="not_measured"
-								sentence={t(
-									'No entries can be ranked on these dates.',
-									'Aucun élément ne peut être classé à ces dates.',
-								)}
-							/>
-						{:else}
-							{#await record.answer}
-								<RecordPending {locale} shape="answer" answer={record.answer} />
-							{:then result}
-								{#if result.kind === 'answer'}
-									{#if result.answer.state === 'not_tracked'}
-										{@render untrackedAnswer()}
-									{:else}
-										{@render renderAnswer(result.answer, result.identities, result.lastGood)}
-									{/if}
-								{:else}
-									{@render missing(result, 'answer', true)}
-								{/if}
-							{/await}
-						{/if}
-					</div>
-					{#if !record.notTracked}
+					{#if !noRecordYet}
+						<div data-slot="screen-answer" class="ranking-answer">
+							{#if record.notTracked}
+								{@render untrackedAnswer()}
+							{:else}
+								<RecordOutcome
+									reading={ranking}
+									{locale}
+									shape="answer"
+									waitFor={record.answer ?? undefined}
+								>
+									{#snippet none()}
+										<RecordAnswer
+											{locale}
+											value={null}
+											time={stamp}
+											state="not_measured"
+											sentence={t(
+												'No entries can be ranked on these dates.',
+												'Aucun élément ne peut être classé à ces dates.',
+											)}
+										/>
+									{/snippet}
+									{#snippet gap(missing)}
+										{#if missing.kind === 'not_tracked'}
+											{@render untrackedAnswer()}
+										{:else}
+											{@render renderAnswer(
+												missing.answer,
+												missing.answer.identities,
+												missing.lastGood,
+											)}
+										{/if}
+									{/snippet}
+									{#snippet children(data, outcome)}
+										{@render renderAnswer(data, data.identities, outcome.lastGood)}
+									{/snippet}
+								</RecordOutcome>
+							{/if}
+						</div>
+					{/if}
+					{#if !record.notTracked && !noRecordYet}
 						<RecordCard title={cardTitle} {stamp} stampRule interactive class="ranking-card">
 							<div
 								id="ranking"
@@ -927,23 +966,36 @@
 								style:--ranking-rows-wide={rowHeight?.wide}
 								style:--ranking-rows-phone={rowHeight?.phone}
 							>
-								{#await tableReady}
-									<RecordPending {locale} shape={rowShape} answer={record.answer ?? undefined} />
-								{:then ready}
-									{@const result = ready?.answer ?? null}
-									{#if result?.kind === 'answer' && result.answer.state !== 'not_tracked'}
-										{@render tableCard(result.answer, result.identities, ready?.reference ?? null)}
-									{:else}
-										{@render missing(result, rowShape)}
-									{/if}
-								{/await}
+								<RecordOutcome
+									reading={table}
+									{locale}
+									shape={rowShape}
+									waitFor={record.answer ?? undefined}
+									none={notMeasured}
+								>
+									{#snippet gap(missing)}
+										{#if missing.kind === 'not_tracked'}
+											{@render noEntries()}
+										{:else}
+											{@render tableCard(
+												missing.answer,
+												missing.answer.identities,
+												missing.answer.networkReference,
+											)}
+										{/if}
+									{/snippet}
+									{#snippet children(data)}
+										{@render tableCard(data, data.identities, data.networkReference)}
+									{/snippet}
+								</RecordOutcome>
 							</div>
 							{#snippet evidence()}
-								{#await record.answer then result}
-									{#if result?.kind === 'answer' && result.answer.state !== 'not_tracked'}
+								{#await ranking then result}
+									{@const data = listed(result)}
+									{#if data}
 										<RecordEvidenceLine
-											evidence={result.answer.evidence}
-											sample={rankedCount(result.answer)}
+											evidence={data.evidence}
+											sample={rankedCount(data)}
 											{locale}
 										/>
 									{/if}
@@ -952,22 +1004,23 @@
 						</RecordCard>
 					{/if}
 				</RecordGroup>
-				{#if !record.notTracked}
+				{#if !record.notTracked && !noRecordYet}
 					<RecordGroup class="ranking-below gap-(--space-card-gap)">
-						{#await record.answer}
+						{#await ranking}
 							<RecordCard title={excludedTitle} reserve="line"
 								><RecordPending {locale} shape="line" /></RecordCard
 							>
 						{:then result}
-							{#if result?.kind === 'answer' && result.answer.state !== 'not_tracked'}
-								{@render excludedCard(result.answer, result.identities)}
+							{@const data = listed(result)}
+							{#if data}
+								{@render excludedCard(data, data.identities)}
 							{:else}
-								<RecordCard title={excludedTitle}>{@render missing(result, 'line')}</RecordCard>
+								<RecordCard title={excludedTitle}>{@render unlisted(result, 'line')}</RecordCard>
 							{/if}
 						{/await}
 					</RecordGroup>
 					<RecordGroup class="ranking-below gap-(--space-card-gap)">
-						{#await record.answer}
+						{#await ranking}
 							<AboutFiguresWaiting
 								title={aboutTitle}
 								fields={[
@@ -1005,8 +1058,9 @@
 								]}
 							/>
 						{:then result}
-							{#if result?.kind === 'answer' && result.answer.state !== 'not_tracked'}
-								{@render about(result.answer)}
+							{@const data = listed(result)}
+							{#if data}
+								{@render about(data)}
 							{:else}
 								<AboutFigures
 									title={aboutTitle}

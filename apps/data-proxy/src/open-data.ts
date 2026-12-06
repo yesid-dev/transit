@@ -1,10 +1,12 @@
-import { cacheMatch, CLOSED_TTL, defaultEdgeCache, scheduleCachePut } from "./answer-cache.ts";
+import { cacheMatch, CLOSED_TTL, scheduleCachePut } from "./answer-cache.ts";
 import { cleanStorage, type CleanStorage } from "./clean-download-store.ts";
+import type { ProxyContext } from "./context.ts";
 import { exposedCorsHeaders, jsonMessage, noStoreHeaders, preflightResponse, type HeaderRecord } from "./cors.ts";
 import { formatContentRange, formatUnsatisfiableRange, parseByteRange, type ByteRange } from "./http-range.ts";
 import { serviceDate } from "./question-params.ts";
 import { admit } from "./questions.ts";
-import type { EdgeCache, ProxyContext, ProxyEnv, WaitUntil } from "./types.ts";
+import type { EdgeCache, WaitUntil } from "./types.ts";
+import { isRecord } from "./validate.ts";
 
 const CATALOG_TTL = 300;
 const MAX_CACHEABLE_BYTES = 16 * 1024 * 1024;
@@ -53,7 +55,7 @@ function message(status: number, text: string, headers: HeaderRecord = {}): Resp
   return jsonMessage(status, text, { headers: { ...HEADERS, ...headers } });
 }
 
-function parseOpenDataRoute(pathname: string, publicCities?: Set<string>): OpenDataRoute | null {
+function parseOpenDataRoute(pathname: string, publicCities: ReadonlySet<string>): OpenDataRoute | null {
   if (pathname === "/v2/open-data/catalog.json") {
     return {
       kind: "catalog",
@@ -75,10 +77,11 @@ function parseOpenDataRoute(pathname: string, publicCities?: Set<string>): OpenD
     };
   }
   const snap = SNAPSHOT_RE.exec(pathname);
-  if (snap) {
+  const snapFile = snap?.[1];
+  if (snapFile) {
     return {
       kind: "snapshot",
-      key: `${OPEN_DATA_PREFIX}/snapshots/${snap[1]}`,
+      key: `${OPEN_DATA_PREFIX}/snapshots/${snapFile}`,
       contentType: "application/octet-stream",
       ttl: CLOSED_TTL,
       immutable: true,
@@ -86,9 +89,12 @@ function parseOpenDataRoute(pathname: string, publicCities?: Set<string>): OpenD
     };
   }
   const file = FILE_RE.exec(pathname);
-  if (file) {
-    const [, city, day, version, table] = file;
-    if (!publicCities?.has(city)) return null;
+  const city = file?.[1];
+  const day = file?.[2];
+  const version = file?.[3];
+  const table = file?.[4];
+  if (city && day && version && table) {
+    if (!publicCities.has(city)) return null;
     if (!Number.isFinite(serviceDate(day))) return null;
     if (!ALLOWED_TABLES.has(table)) return null;
     return {
@@ -130,7 +136,7 @@ function bodyCacheRequest(origin: string, key: string, rangeSpec: ByteRange | nu
 async function readHeadMetadata(
   store: CleanStorage,
   cache: EdgeCache | null,
-  waitUntil: WaitUntil | null,
+  waitUntil: WaitUntil,
   origin: string,
   route: OpenDataRoute,
 ): Promise<HeadMetadata | null> {
@@ -138,9 +144,10 @@ async function readHeadMetadata(
   const cached = await cacheMatch(cache, cacheKey);
   if (cached) {
     try {
-      const meta = await cached.json() as { size?: unknown; etag?: string | null } | null;
-      if (typeof meta?.size === "number" && Number.isSafeInteger(meta.size) && meta.size >= 0) {
-        return { size: meta.size, etag: meta.etag ?? null, fromCache: true };
+      const meta: unknown = await cached.json();
+      if (isRecord(meta) && typeof meta.size === "number" && Number.isSafeInteger(meta.size) && meta.size >= 0) {
+        const etag = typeof meta.etag === "string" ? meta.etag : null;
+        return { size: meta.size, etag, fromCache: true };
       }
     } catch {}
   }
@@ -160,9 +167,7 @@ async function readHeadMetadata(
 
 export async function serveOpenData(
   request: Request,
-  env: ProxyEnv,
-  ctx?: ProxyContext,
-  publicCities?: Set<string>,
+  ctx: ProxyContext,
   visitorIp?: string | null,
 ): Promise<Response> {
   if (request.method === "OPTIONS") {
@@ -174,21 +179,19 @@ export async function serveOpenData(
 
   const url = new URL(request.url);
   if (url.search) return message(400, "query parameters are not supported");
-  const route = parseOpenDataRoute(url.pathname, publicCities);
+  const route = parseOpenDataRoute(url.pathname, ctx.publicCities);
   if (!route) return message(404, "not found");
 
-  const store = cleanStorage(env);
+  const store = cleanStorage(ctx);
   if (!store) return message(503, "open-data storage unavailable");
 
-  const cache = defaultEdgeCache();
-  const waitUntil = ctx?.waitUntil ? (promise: Promise<unknown>) => ctx.waitUntil!(promise) : null;
   const ip = visitorIp ?? request.headers.get("cf-connecting-ip");
 
   try {
     // Non-range JSON catalog path: check Edge cache first.
     if (!route.allowRange) {
       const cacheKey = bodyCacheRequest(url.origin, route.key, null);
-      const cached = await cacheMatch(cache, cacheKey);
+      const cached = await cacheMatch(ctx.cache, cacheKey);
       if (cached) {
         const etag = cached.headers.get("etag");
         const baseHeaders: HeaderRecord = {
@@ -212,7 +215,7 @@ export async function serveOpenData(
         return new Response(cached.body, { status: 200, headers: baseHeaders });
       }
 
-      const denied = await admit(env, ip);
+      const denied = await admit(ctx.env, ip);
       if (denied) return denied;
       const object = await store.get(route.key);
       if (!object) return message(404, "open-data catalog not published yet");
@@ -225,15 +228,15 @@ export async function serveOpenData(
         "x-transit-cache": "miss",
         ...(etag && { etag }),
       };
-      if (cache && bodyBytes.byteLength <= MAX_CACHEABLE_BYTES) {
-        scheduleCachePut(cache, cacheKey, bodyBytes, {
+      if (ctx.cache && bodyBytes.byteLength <= MAX_CACHEABLE_BYTES) {
+        scheduleCachePut(ctx.cache, cacheKey, bodyBytes, {
           ttl: route.ttl,
           contentType: route.contentType,
           headers: {
             ...(etag && { etag }),
             "content-length": String(bodyBytes.byteLength),
           },
-          waitUntil,
+          waitUntil: ctx.waitUntil,
           label: "Transit open-data catalog cache write failed",
         });
       }
@@ -247,7 +250,7 @@ export async function serveOpenData(
     }
 
     // Range-capable binary objects (.ducklake, immutable snapshots, immutable Parquet files).
-    const meta = await readHeadMetadata(store, cache, waitUntil, url.origin, route);
+    const meta = await readHeadMetadata(store, ctx.cache, ctx.waitUntil, url.origin, route);
     if (!meta) return message(404, "not found");
 
     const baseHeaders: HeaderRecord = {
@@ -289,7 +292,7 @@ export async function serveOpenData(
     const cacheable = expectedLength <= MAX_CACHEABLE_BYTES;
     const bodyKey = cacheable ? bodyCacheRequest(url.origin, route.key, range ?? null) : null;
     if (bodyKey) {
-      const cached = await cacheMatch(cache, bodyKey);
+      const cached = await cacheMatch(ctx.cache, bodyKey);
       if (cached) {
         const cachedEtag = cached.headers.get("etag");
         if (route.immutable || !meta.etag || !cachedEtag || cachedEtag === meta.etag) {
@@ -307,7 +310,7 @@ export async function serveOpenData(
       }
     }
 
-    const denied = await admit(env, ip);
+    const denied = await admit(ctx.env, ip);
     if (denied) return denied;
 
     const object = await store.get(route.key, range ? { range } : undefined);
@@ -320,16 +323,16 @@ export async function serveOpenData(
       ...(range && { "content-range": formatContentRange(range.offset, range.length, meta.size) }),
     };
 
-    if (cache && bodyKey && cacheable) {
+    if (ctx.cache && bodyKey && cacheable) {
       const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
-      scheduleCachePut(cache, bodyKey, bytes, {
+      scheduleCachePut(ctx.cache, bodyKey, bytes, {
         ttl: route.ttl,
         contentType: route.contentType,
         headers: {
           ...(meta.etag && { etag: meta.etag }),
           "content-length": String(bytes.byteLength),
         },
-        waitUntil,
+        waitUntil: ctx.waitUntil,
         label: "Transit open-data object cache write failed",
       });
       return new Response(bytes, {

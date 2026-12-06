@@ -329,7 +329,7 @@
 </script>
 
 {#snippet unavailable(result: EngineResult<unknown>)}
-	<RecordOutcome {result} {locale} />
+	<RecordOutcome reading={result} {locale} />
 {/snippet}
 
 {#snippet gpsKindCell(row: GpsExampleRow)}{row.kind}{/snippet}

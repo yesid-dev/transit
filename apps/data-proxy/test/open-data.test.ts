@@ -1,48 +1,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readLiveArrivals, type LiveArrivalsBoard } from "../src/live-arrivals.ts";
+import type { FetchFn, ProxyBindings } from "../src/types.ts";
 import worker from "../src/worker.ts";
-import { readLiveArrivals } from "../src/live-arrivals.ts";
+import { createMemoryCache, createTestContext } from "./helpers/proxy-context.ts";
 
-function memoryCache() {
-  const entries = new Map();
-  return {
-    entries,
-    async match(request) {
-      const saved = entries.get(request.url);
-      if (!saved) return undefined;
-      return new Response(saved.body.slice(0), { status: saved.status, headers: saved.headers });
-    },
-    async put(request, response) {
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      entries.set(request.url, {
-        status: response.status,
-        headers: new Headers(response.headers),
-        body: bytes,
-      });
-    },
-    async delete(request) {
-      return entries.delete(request.url);
-    },
-  };
+interface MockObject {
+  body: string | Uint8Array;
+  etag?: string;
 }
 
-function makeFixture(t, objects) {
-  const cache = memoryCache();
-  const prevCaches = globalThis.caches;
-  globalThis.caches = { default: cache };
-  t.after(() => {
-    globalThis.caches = prevCaches;
-  });
+function makeFixture(objects: Map<string, MockObject>) {
+  const cache = createMemoryCache();
+  const r2Gets: Array<{ key: string; range: string | null }> = [];
+  const r2Heads: string[] = [];
 
-  const r2Gets = [];
-  const r2Heads = [];
-  const prevFetch = globalThis.fetch;
-  globalThis.fetch = async (input, init = {}) => {
+  const fakeFetch: FetchFn = async (input, init = {}) => {
     const req = input instanceof Request ? input : new Request(input, init);
     const url = new URL(req.url);
-    if (url.hostname !== "test.r2.cloudflarestorage.com") {
-      return prevFetch(input, init);
-    }
+    assert.equal(url.hostname, "test.r2.cloudflarestorage.com");
     const key = url.pathname.replace(/^\/transit-clean\//, "");
     const item = objects.get(key);
     if (!item) return new Response("not found", { status: 404 });
@@ -59,6 +35,7 @@ function makeFixture(t, objects) {
     const range = req.headers.get("range");
     if (range && range.startsWith("bytes=")) {
       const [s, e] = range.slice(6).split("-").map(Number);
+      assert.ok(s !== undefined && e !== undefined);
       const slice = bytes.subarray(s, e + 1);
       return new Response(slice, {
         status: 206,
@@ -74,12 +51,9 @@ function makeFixture(t, objects) {
       headers: { "content-length": String(bytes.byteLength), etag },
     });
   };
-  t.after(() => {
-    globalThis.fetch = prevFetch;
-  });
 
   let admissions = 0;
-  const env = {
+  const env: ProxyBindings = {
     TRANSIT1_R2_ENDPOINT: "https://test.r2.cloudflarestorage.com",
     TRANSIT1_R2_READ_ACCESS_KEY_ID: "key-id",
     TRANSIT1_R2_READ_SECRET_ACCESS_KEY: "secret-key",
@@ -91,51 +65,45 @@ function makeFixture(t, objects) {
       },
     },
   };
-  const pending = [];
-  const ctx = {
-    waitUntil(promise) {
-      pending.push(promise);
-    },
-  };
-  const publicCities = new Set(["stm", "octranspo", "sto"]);
+  const testCtx = createTestContext({
+    env,
+    cache,
+    fetch: fakeFetch,
+    publicCities: new Set(["stm", "octranspo", "sto"]),
+    defaultCity: "stm",
+  });
   return {
     cache,
     env,
-    ctx,
+    ctx: testCtx.ctx,
     r2Gets,
     r2Heads,
     get admissions() {
       return admissions;
     },
-    async flush() {
-      await Promise.all(pending.splice(0));
-    },
-    async request(path, { method = "GET", headers = {} } = {}) {
+    flush: testCtx.flush,
+    async request(path: string, { method = "GET", headers = {} }: { method?: string; headers?: Record<string, string> } = {}) {
       const res = await worker.fetch(
         new Request(`https://data.yesid.dev${path}`, { method, headers }),
-        env,
-        ctx,
-        publicCities,
-        new Map(),
-        "stm",
+        testCtx.ctx,
       );
-      await this.flush();
+      await testCtx.flush();
       return res;
     },
   };
 }
 
-test("serves /v2/open-data catalog, Frozen DuckLake, and Range-cached Parquet without attachment", async (t) => {
+test("serves /v2/open-data catalog, Frozen DuckLake, and Range-cached Parquet without attachment", async () => {
   const parquetBytes = new Uint8Array([0x50, 0x41, 0x52, 0x31, 1, 2, 3, 4, 5, 6, 7, 8, 0x50, 0x41, 0x52, 0x31]);
   const ducklakeBytes = new Uint8Array([0x44, 0x55, 0x43, 0x4b, 10, 20, 30, 40, 50, 60]);
-  const objects = new Map([
+  const objects = new Map<string, MockObject>([
     ["open-data/v1/catalog.json", { body: JSON.stringify({ format_version: 1, providers: [] }), etag: '"cat-1"' }],
     ["open-data/v1/transit.ducklake", { body: ducklakeBytes, etag: '"lake-1"' }],
     ["open-data/v1/snapshots/transit-0123456789abcdef.ducklake", { body: ducklakeBytes, etag: '"snap-1"' }],
     ["stm/2026-11-25/v13/stop_events.parquet", { body: parquetBytes, etag: '"pq-1"' }],
     ["private_city/2026-11-25/v13/stop_events.parquet", { body: parquetBytes, etag: '"pq-priv"' }],
   ]);
-  const f = makeFixture(t, objects);
+  const f = makeFixture(objects);
 
   // 1. Catalog JSON: miss -> Edge cache hit -> 304 on matching ETag.
   const cat1 = await f.request("/v2/open-data/catalog.json");
@@ -213,7 +181,7 @@ test("serves /v2/open-data catalog, Frozen DuckLake, and Range-cached Parquet wi
   assert.equal(f.r2Heads.length, headsBefore);
 });
 
-test("readLiveArrivals and /v2/{city}/live-arrivals merge, filter, and sort multi-stop arrivals", async (t) => {
+test("readLiveArrivals and /v2/{city}/live-arrivals merge, filter, and sort multi-stop arrivals", async () => {
   const nowSec = Math.floor(Date.now() / 1000);
   const stop1Payload = JSON.stringify([
     ["T_LATE", "80", 0, "20261204", "14:00:00", "SCHEDULED", 120, 5, nowSec + 600, null, 120, null, "SCHEDULED", nowSec + 480, null, "Du Parc Nord"],
@@ -240,16 +208,16 @@ test("readLiveArrivals and /v2/{city}/live-arrivals merge, filter, and sort mult
       "stop:51235": [s1Len, s2Len],
     },
   };
-  const objects = new Map([
+  const objects = new Map<string, MockObject>([
     ["live/v2/stm/trips.json", { body: JSON.stringify(index), etag: '"idx-1"' }],
     ["live/v2/stm/trips.bin", { body: binBytes, etag: '"live-etag-1"' }],
   ]);
-  const f = makeFixture(t, objects);
+  const f = makeFixture(objects);
 
   const res = await f.request("/v2/stm/live-arrivals?stops=51234,51235&limit=5");
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("access-control-allow-origin"), "*");
-  const board = await res.json();
+  const board = await res.json() as LiveArrivalsBoard;
   assert.equal(board.city, "stm");
   assert.deepEqual(board.stops, ["51234", "51235"]);
   assert.equal(board.feed.stale, false);
@@ -262,11 +230,11 @@ test("readLiveArrivals and /v2/{city}/live-arrivals merge, filter, and sort mult
       ["T_LATE", "80", "scheduled"],
     ],
   );
-  assert.equal(board.arrivals[0].minutes_away, 3);
-  assert.equal(board.arrivals[2].delay_seconds, 120);
+  assert.equal(board.arrivals[0]?.minutes_away, 3);
+  assert.equal(board.arrivals[2]?.delay_seconds, 120);
 
   // Line filter narrows results to line 80 only.
-  const filtered = await (await f.request("/v2/stm/live-arrivals?stops=51234,51235&lines=80")).json();
+  const filtered = await (await f.request("/v2/stm/live-arrivals?stops=51234,51235&lines=80")).json() as LiveArrivalsBoard;
   assert.deepEqual(filtered.arrivals.map((a) => a.trip_id), ["T_CANC", "T_LATE"]);
 
   // Validation guards: missing stops, >10 stops, out-of-range limit, private city.

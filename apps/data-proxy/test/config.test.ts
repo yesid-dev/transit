@@ -7,10 +7,13 @@ const workflowPath =
   process.env.DEPLOY_WORKFLOW ??
   new URL("../../../.github/workflows/deploy-data-proxy.yml", import.meta.url);
 
-function routePatterns(config) {
+function routePatterns(config: string): string[] {
   const routes = /routes\s*=\s*\[([\s\S]*?)\]/.exec(config);
-  assert.ok(routes, "wrangler.toml must define routes");
-  return [...routes[1].matchAll(/pattern\s*=\s*"([^"]+)"/g)].map((match) => match[1]);
+  assert.ok(routes?.[1], "wrangler.toml must define routes");
+  return [...routes[1].matchAll(/pattern\s*=\s*"([^"]+)"/g)].map((match) => {
+    assert.ok(match[1]);
+    return match[1];
+  });
 }
 
 test("deployment routes keep v2 and capture only the retired namespaces", () => {

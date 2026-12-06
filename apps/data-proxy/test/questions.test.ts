@@ -6,12 +6,41 @@ import {
   KPI_LIVE_TTL_S,
   kpiSampleState,
 } from "../../../contracts/kpis-v1.js";
+import { createProxyContext, type ProxyContext } from "../src/context.ts";
 import { KPI_CADENCE_SECONDS, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS } from "../src/live-kpis.ts";
 import { parseQuestion, QUESTION_PARAMS } from "../src/question-params.ts";
 import { admit, probeEngine, serveBoundQuestion } from "../src/questions.ts";
+import type {
+  EngineFetcher,
+  FetchFn,
+  KvMetadata,
+  KvStore,
+  ProxyBindings,
+  PublicCityCatalog,
+  PublicCityProvider,
+  RateLimiter,
+} from "../src/types.ts";
+import type { LiveTripsResult } from "../src/live-trips.ts";
+import type { LiveArrivalsBoard } from "../src/live-arrivals.ts";
 import worker from "../src/worker.ts";
 import { probeV2 } from "../scripts/probe-v2.mjs";
 import { fetchEngine } from "../../engine/upstream.ts";
+
+function at<T>(items: readonly T[], index: number): T {
+  const item = items.at(index);
+  assert.ok(item !== undefined, `Expected item at index ${index}`);
+  return item;
+}
+
+function hdr(response: Response, name: string): string {
+  const value = response.headers.get(name);
+  assert.ok(value !== null, `Expected header ${name}`);
+  return value;
+}
+
+async function readJson<T = Record<string, unknown>>(response: Response): Promise<T> {
+  return (await response.json()) as T;
+}
 
 const WINDOW = "from=2020-01-01&to=2020-01-02";
 const HEALTH = `/v2/demo/data-health?${WINDOW}`;
@@ -26,7 +55,7 @@ const ANSWER = {
 };
 
 test("separates compact answers from the full method in both cache keys and upstream requests", () => {
-  const question = (suffix) => parseQuestion(new URL(MEASURE + suffix, "https://data.example.test"));
+  const question = (suffix: string) => parseQuestion(new URL(MEASURE + suffix, "https://data.example.test"));
   assert.deepEqual(question("&include_method=1"), question(""));
   const compact = question("&include_method=0");
   assert.notDeepEqual(compact, question(""));
@@ -57,7 +86,7 @@ test("cache-only vehicle identity reads neither the catalog nor the engine", asy
 
 test("passes schedule map line sets upstream and caches each cut independently", async (t) => {
   const base = "/v2/demo/schedule-map";
-  const requestFor = (lines) => base + "?" + new URLSearchParams({ lines: JSON.stringify(lines) });
+  const requestFor = (lines: unknown) => base + "?" + new URLSearchParams({ lines: JSON.stringify(lines) });
   const f = fixture(t, (request) => {
     const lines = new URL(request.url).searchParams.get("lines");
     return Response.json({ lines: lines ? JSON.parse(lines) : null });
@@ -108,26 +137,26 @@ test("feed audits forward the city and optional date and are checked again after
     city: "demo",
     validation: { schema_version: 1, audited_at_utc: "2026-12-05T13:30:00Z" },
   });
-  assert.equal(new URL(f.requests.at(-1).url).search, "?city=demo");
+  assert.equal(new URL(at(f.requests, -1).url).search, "?city=demo");
 
   // An absent audit is a null answer, kept apart from the latest one by its date.
   const dated = await f.fetch(latest + "?date=2026-12-04");
   assert.deepEqual(await dated.json(), { city: "demo", validation: null });
-  assert.equal(new URL(f.requests.at(-1).url).search, "?city=demo&date=2026-12-04");
+  assert.equal(new URL(at(f.requests, -1).url).search, "?city=demo&date=2026-12-04");
   await f.fetch(latest);
   await f.fetch(latest + "?date=2026-12-04");
   assert.equal(f.requests.length, 2);
 
   audited = "2026-12-05T14:05:00Z";
   t.mock.timers.tick(9 * 60 * 1000);
-  assert.equal((await (await f.fetch(latest)).json()).validation.audited_at_utc, "2026-12-05T13:30:00Z");
+  assert.equal((await readJson<{ validation: { audited_at_utc: string } }>(await f.fetch(latest))).validation.audited_at_utc, "2026-12-05T13:30:00Z");
   assert.equal(f.requests.length, 2);
   t.mock.timers.tick(2 * 60 * 1000);
   const aging = await f.fetch(latest);
   assert.equal(aging.headers.get("x-transit-cache"), "stale");
   const current = await f.fetch(latest);
   assert.equal(current.headers.get("x-transit-cache"), null);
-  assert.equal((await current.json()).validation.audited_at_utc, "2026-12-05T14:05:00Z");
+  assert.equal((await readJson<{ validation: { audited_at_utc: string } }>(current)).validation.audited_at_utc, "2026-12-05T14:05:00Z");
 
   const engineCalls = f.requests.length;
   for (const invalid of [
@@ -145,26 +174,29 @@ test("feed audits forward the city and optional date and are checked again after
   assert.deepEqual(QUESTION_PARAMS["feed-validation"], { required: [], optional: ["date"] });
 });
 
-function stubLiveStorage(t, env, respond) {
-  Object.assign(env, {
+function stubLiveStorage(f: ReturnType<typeof fixture>, respond: (request: Request) => Response | Promise<Response>) {
+  Object.assign(f.env, {
     TRANSIT1_R2_ENDPOINT: "fixture.r2.cloudflarestorage.com",
     TRANSIT1_R2_READ_ACCESS_KEY_ID: "fixture-key",
     TRANSIT1_R2_READ_SECRET_ACCESS_KEY: "fixture-secret",
   });
-  return t.mock.method(globalThis, "fetch", async (input, init) => {
+  let calls = 0;
+  f.setFetch(async (input, init) => {
+    calls += 1;
     const request = new Request(input, init);
     assert.equal(request.method, "GET");
     assert.equal(new URL(request.url).host, "fixture.r2.cloudflarestorage.com");
-    assert.match(request.headers.get("authorization"), /^AWS4-HMAC-SHA256 Credential=fixture-key\//);
+    assert.match(request.headers.get("authorization") ?? "", /^AWS4-HMAC-SHA256 Credential=fixture-key\//);
     return respond(request);
   });
+  return { mock: { callCount: () => calls } };
 }
 
 test("serves the per-city live object with a short edge cache through public and bound routes", async (t) => {
   const f = fixture(t);
   const snapshot = { city: "demo", version: 2, vehicle_positions: null };
   const body = JSON.stringify(snapshot);
-  const get = stubLiveStorage(t, f.env, (request) => {
+  const get = stubLiveStorage(f, (request) => {
     assert.equal(new URL(request.url).pathname, "/transit-clean/live/v2/demo.json");
     return new Response(body, { headers: { "content-length": String(Buffer.byteLength(body)) } });
   });
@@ -174,7 +206,7 @@ test("serves the per-city live object with a short edge cache through public and
   assert.deepEqual(await first.json(), snapshot);
   const second = await f.fetch(path, {}, "GET", true);
   assert.deepEqual(await second.json(), snapshot);
-  assert.equal([...f.answers.values()][0].ttl, 5);
+  assert.equal(at([...f.answers.values()], 0).ttl, 5);
   assert.equal(get.mock.callCount(), 1);
   assert.equal(f.requests.length, 0);
   assert.equal(f.saved.size, 0);
@@ -190,7 +222,7 @@ test("brand KPIs derive their contract from the declared city's v2 capture and s
     assert.equal(new URL(request.url).searchParams.get("city"), "other-city");
     return Response.json({ schedule: { routes: [{ type: 3 }, { type: 3 }, { type: 1 }] } });
   });
-  const feed = (family, age, limit) => ({
+  const feed = (family: string, age: number, limit: number) => ({
     family,
     captured_at: new Date(Date.now() - age * 1000).toISOString(),
     source_at: null,
@@ -210,16 +242,15 @@ test("brand KPIs derive their contract from the declared city's v2 capture and s
       { route_id: "22", delay: null },
     ],
   });
-  const read = stubLiveStorage(t, f.env, (request) => {
+  const read = stubLiveStorage(f, (request) => {
     assert.equal(new URL(request.url).pathname, "/transit-clean/live/v2/other-city.json");
     return new Response(body, { headers: { "content-length": String(Buffer.byteLength(body)) } });
   });
   const request = async (method = "GET") => {
-    const tasks = [];
+    const tasks: Promise<unknown>[] = [];
     const response = await worker.fetch(new Request("https://transit.yesid.dev/api/v1/kpis", {
       method, headers: { origin: "https://yesid.dev" },
-    }), f.env, { waitUntil: (task) => tasks.push(task) }, new Set(["demo", "other-city"]),
-    new Map(), "other-city");
+    }), f.context({ waitUntil: (task) => { tasks.push(task); }, defaultCity: "other-city" }));
     await Promise.all(tasks);
     return response;
   };
@@ -237,7 +268,7 @@ test("brand KPIs derive their contract from the declared city's v2 capture and s
   };
   assert.deepEqual(await response.json(), live);
   const aggregate = f.answers.get("https://transit.yesid.dev/__transit_live_kpis/v2/other-city");
-  assert.equal(aggregate.ttl, 30);
+  assert.equal(aggregate?.ttl, 30);
   assert.equal((await request("OPTIONS")).status, 204);
   assert.equal(await (await request("HEAD")).text(), "");
   t.mock.timers.tick(6_000);
@@ -258,7 +289,7 @@ test("keeps the live edge cache independent of engine revision and availability"
   delete f.env.ENGINE;
   delete f.env.TRANSIT1_ENGINE_ACCESS_TOKEN;
   const snapshot = JSON.stringify({ city: "demo", version: 2, vehicle_positions: [] });
-  const get = stubLiveStorage(t, f.env, () => new Response(snapshot, {
+  const get = stubLiveStorage(f, () => new Response(snapshot, {
     headers: { "content-length": String(Buffer.byteLength(snapshot)) },
   }));
   const path = "/v2/demo/live";
@@ -275,14 +306,14 @@ test("keeps the live edge cache independent of engine revision and availability"
 test("private live objects and cached answers are as inaccessible as unknown cities", async (t) => {
   const f = fixture(t);
   const stored = '{"city":"private-city"}';
-  const get = stubLiveStorage(t, f.env, () => new Response(stored, {
+  const get = stubLiveStorage(f, () => new Response(stored, {
     headers: { "content-length": String(Buffer.byteLength(stored)) },
   }));
   for (const path of ["/live", "/live-trips?trip=t1"]) {
     for (const bound of [false, true]) {
-      const requestFor = (city) => new Request(`https://data.yesid.dev/v2/${city}${path}`);
+      const requestFor = (city: string) => new Request(`https://data.yesid.dev/v2/${city}${path}`);
       const handler = bound ? serveBoundQuestion : worker.fetch;
-      const fetch = (city) => handler(requestFor(city), f.env, { waitUntil() {} }, new Set(["demo", "other-city"]));
+      const fetch = (city: string) => handler(requestFor(city), f.context());
       const key = requestFor("private-city").url.replace("/v2/", "/__transit_question_cache/v2/live/");
       f.answers.set(key, { response: Response.json({ city: "private-city" }), expiresAt: Infinity });
       const unknown = await fetch("unknown");
@@ -308,28 +339,34 @@ test("reads only the ranges for a live scope and rejects mixed publications", as
     ["t2", null, null, null, null, 0, null, 1, null, 124, null, null, 0],
   ];
   const chunks = [first, second, stopCalls].map((value) => Buffer.from(JSON.stringify(value)));
+  const chunk0 = at(chunks, 0);
+  const chunk1 = at(chunks, 1);
+  const chunk2 = at(chunks, 2);
   const bundle = Buffer.concat(chunks);
   const etag = '"live-trip-42"';
   const feed = { family: "trip_updates", captured_at: "2026-11-23T19:10:00Z" };
   const index = JSON.stringify({
     version: 2, city: "demo", etag, feed,
     ranges: {
-      "line:a/b": [0, chunks[0].length],
-      "trip:t2": [chunks[0].length, chunks[1].length],
-      "stop:s": [chunks[0].length + chunks[1].length, chunks[2].length],
+      "line:a/b": [0, chunk0.length],
+      "trip:t2": [chunk0.length, chunk1.length],
+      "stop:s": [chunk0.length + chunk1.length, chunk2.length],
     },
   });
   let changed = false;
-  const ranges = [];
-  stubLiveStorage(t, f.env, (request) => {
+  const ranges: number[] = [];
+  stubLiveStorage(f, (request) => {
     const path = new URL(request.url).pathname;
     if (path === "/transit-clean/live/v2/demo/trips.json") {
       return new Response(index, { headers: { "content-length": String(Buffer.byteLength(index)) } });
     }
     assert.equal(path, "/transit-clean/live/v2/demo/trips.bin");
     assert.equal(request.headers.get("if-match"), etag);
-    assert.match(request.headers.get("authorization"), /SignedHeaders=host;if-match;range;x-amz-/);
-    const [, start, last] = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get("range"));
+    assert.match(request.headers.get("authorization") ?? "", /SignedHeaders=host;if-match;range;x-amz-/);
+    const rangeMatch = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get("range") ?? "");
+    assert.ok(rangeMatch?.[1] !== undefined && rangeMatch[2] !== undefined);
+    const start = rangeMatch[1];
+    const last = rangeMatch[2];
     ranges.push(Number(start));
     if (changed) return new Response(null, { status: 412 });
     const body = bundle.subarray(Number(start), Number(last) + 1);
@@ -342,14 +379,14 @@ test("reads only the ranges for a live scope and rejects mixed publications", as
   const base = "/v2/demo/live-trips";
   assert.equal((await f.fetch(base)).status, 400);
   assert.equal((await f.fetch(base + "?line=a&trip=t1")).status, 400);
-  const line = await (await f.fetch(base + "?line=a%2Fb", {}, "GET", true)).json();
+  const line = await readJson<LiveTripsResult>(await f.fetch(base + "?line=a%2Fb", {}, "GET", true));
   assert.deepEqual(line, { version: 2, city: "demo", feed, trip_updates: first });
   assert.deepEqual(ranges, [0]);
-  const stop = await (await f.fetch(base + "?stop=s")).json();
-  assert.deepEqual(stop.trip_updates.map(({ trip_id, stops }) => [trip_id, stops[0].stop_id, stops[0].departure]),
+  const stop = await readJson<LiveTripsResult>(await f.fetch(base + "?stop=s"));
+  assert.deepEqual(stop.trip_updates.map(({ trip_id, stops }) => [trip_id, stops?.[0]?.stop_id, stops?.[0]?.departure]),
     [["t1", "s", 123], ["t2", "s", 124]]);
-  assert.equal(stop.trip_updates[0].trip_headsign, "Terminus Est");
-  assert.deepEqual(stop.trip_updates[0].stops[0], {
+  assert.equal(stop.trip_updates[0]?.trip_headsign, "Terminus Est");
+  assert.deepEqual(stop.trip_updates[0]?.stops?.[0], {
     stop_id: "s", sequence: 1, arrival: null, departure: 123,
     arrival_delay: null, departure_delay: 0, relationship: 0,
     scheduled_arrival: null, scheduled_departure: 120,
@@ -362,17 +399,17 @@ test("reads only the ranges for a live scope and rejects mixed publications", as
       arrival_delay: null, departure_delay: null, relationship: 0,
     }],
   });
-  assert.deepEqual(ranges, [0, chunks[0].length + chunks[1].length]);
-  const trip = await (await f.fetch(base + "?trip=t2")).json();
+  assert.deepEqual(ranges, [0, chunk0.length + chunk1.length]);
+  const trip = await readJson<LiveTripsResult>(await f.fetch(base + "?trip=t2"));
   assert.deepEqual(trip.trip_updates, [second]);
-  assert.deepEqual(ranges, [0, chunks[0].length + chunks[1].length, chunks[0].length]);
+  assert.deepEqual(ranges, [0, chunk0.length + chunk1.length, chunk0.length]);
   changed = true;
   f.answers.clear();
   const refreshing = await f.fetch(base + "?trip=t2");
   assert.equal(refreshing.status, 503);
   assert.equal(refreshing.headers.get("retry-after"), "1");
   assert.equal(refreshing.headers.get("cache-control"), "no-store");
-  assert.equal((await refreshing.json()).state, "refreshing");
+  assert.equal((await readJson<{ state: string }>(refreshing)).state, "refreshing");
   assert.equal(f.answers.size, 0);
   assert.equal(f.saved.size, 0);
 });
@@ -381,7 +418,7 @@ test("rejects live writes and malformed city paths or parameters, and leaves mis
   const f = fixture(t);
   const path = "/v2/demo/live";
   assert.equal((await f.fetch(path)).status, 503);
-  const get = stubLiveStorage(t, f.env, () => new Response(null, { status: 404 }));
+  const get = stubLiveStorage(f, () => new Response(null, { status: 404 }));
   assert.equal((await f.fetch(path, {}, "POST")).status, 405);
   assert.equal((await f.fetch("/v2/%2fprivate/live")).status, 400);
   assert.equal((await f.fetch(path + "?limit=1")).status, 400);
@@ -396,7 +433,7 @@ test("forwards the opt-in agency message detail and rejects invalid values", asy
   const harness = fixture(t);
   const base = `/v2/demo/measure?measure=alert_counts&${WINDOW}`;
   assert.equal((await harness.fetch(`${base}&alert_details=1`)).status, 200);
-  assert.equal(new URL(harness.requests[0].url).searchParams.get("alert_details"), "1");
+  assert.equal(new URL(at(harness.requests, 0).url).searchParams.get("alert_details"), "1");
   assert.equal((await harness.fetch(`${base}&alert_details=true`)).status, 400);
   assert.equal((await harness.fetch(`${base}&alert_details=1&group=day`)).status, 400);
   assert.equal(harness.requests.length, 1);
@@ -409,7 +446,7 @@ test("caps agency message detail at seven inclusive service dates", async (t) =>
   assert.equal(accepted.status, 200);
   const denied = await harness.fetch(`${base}&to=2020-02-04&alert_details=1`);
   assert.equal(denied.status, 400);
-  assert.equal((await denied.json()).message, "alert_details supports at most 7 service dates");
+  assert.equal((await readJson<{ message: string }>(denied)).message, "alert_details supports at most 7 service dates");
   assert.equal(harness.requests.length, 1);
   assert.equal((await harness.fetch(`${base}&to=2020-02-04`)).status, 200);
 });
@@ -420,20 +457,35 @@ test("forwards alert effect and cause groups with the published-value cuts", asy
   const cuts = { effect: "DETOUR", cause: "CONSTRUCTION" };
   for (const [index, [group, value]] of Object.entries(cuts).entries()) {
     assert.equal((await harness.fetch(`${base}&group=${group}&${group}=${value}`)).status, 200);
-    const { searchParams } = new URL(harness.requests[index].url);
+    const { searchParams } = new URL(at(harness.requests, index).url);
     assert.equal(searchParams.get("group"), group);
     assert.equal(searchParams.get(group), value);
   }
 });
 
-function fixture(t, respond = () => Response.json(ANSWER, {
+interface StoredEdgeEntry {
+  ttl?: number;
+  expiresAt: number;
+  bytes?: ArrayBuffer;
+  status?: number;
+  headers?: Headers;
+  response: Response;
+}
+
+interface StoredKvEntry {
+  value: string;
+  expirationTtl?: number;
+  metadata: KvMetadata | null;
+}
+
+function fixture(_t: unknown, respond: (request: Request) => Response | Promise<Response> = () => Response.json(ANSWER, {
   headers: { "x-transit-days-pending": "0" },
 })) {
-  const answers = new Map();
-  const saved = new Map();
-  const requests = [];
-  const cityRequests = [];
-  const cities = {
+  const answers = new Map<string, StoredEdgeEntry>();
+  const saved = new Map<string, StoredKvEntry>();
+  const requests: Request[] = [];
+  const cityRequests: Request[] = [];
+  const cities: PublicCityCatalog = {
     answer_revision: REVISION,
     cleaning_version: 6,
     default_provider: "demo",
@@ -442,11 +494,15 @@ function fixture(t, respond = () => Response.json(ANSWER, {
       { id: "other-city", timezone: "Europe/Paris" },
     ],
   };
-  const visitors = [];
-  const engine = { revision: REVISION, version: 6 };
+  const visitors: string[] = [];
+  const engine: { revision: string | null; version: number } = { revision: REVISION, version: 6 };
+  let fetchHandler: FetchFn = async () => {
+    throw new Error("unexpected outbound fetch in questions fixture");
+  };
   const cache = {
-    async match(key) {
-      const entry = answers.get(key.url);
+    async match(key: Request | string) {
+      const url = typeof key === "string" ? key : key.url;
+      const entry = answers.get(url);
       if (!entry || entry.expiresAt <= Date.now()) return undefined;
       if (entry.bytes !== undefined) {
         return new Response(entry.bytes, { status: entry.status, headers: entry.headers });
@@ -454,12 +510,13 @@ function fixture(t, respond = () => Response.json(ANSWER, {
       const bytes = await entry.response.clone().arrayBuffer();
       return new Response(bytes, { status: entry.response.status, headers: entry.response.headers });
     },
-    async put(key, response) {
-      const ttl = Number(response.headers.get("cache-control").split("=")[1]);
+    async put(key: Request | string, response: Response) {
+      const url = typeof key === "string" ? key : key.url;
+      const ttl = Number((response.headers.get("cache-control") ?? "").split("=")[1]);
       const bytes = await response.arrayBuffer();
       const headers = new Headers(response.headers);
       const status = response.status;
-      answers.set(key.url, {
+      answers.set(url, {
         ttl,
         expiresAt: Date.now() + ttl * 1000,
         bytes,
@@ -468,13 +525,14 @@ function fixture(t, respond = () => Response.json(ANSWER, {
         response: new Response(bytes, { status, headers }),
       });
     },
-    async delete(key) {
-      return answers.delete(key.url);
+    async delete(key: Request | string) {
+      return answers.delete(typeof key === "string" ? key : key.url);
     },
   };
-  Object.defineProperty(globalThis, "caches", { configurable: true, value: { default: cache } });
-  t.after(() => { delete globalThis.caches; });
-  const env = {
+  const env: ProxyBindings & {
+    QUESTION_LIMIT: RateLimiter;
+    QUESTION_LAST_GOOD: KvStore;
+  } = {
     ENGINE: {
       async fetch(request) {
         if (new URL(request.url).pathname === "/cities") {
@@ -499,25 +557,60 @@ function fixture(t, respond = () => Response.json(ANSWER, {
     },
     QUESTION_LAST_GOOD: {
       async put(key, value, options) {
-        saved.set(key, { value, ...options });
+        saved.set(key, {
+          value: typeof value === "string" ? value : await new Response(value as BodyInit).text(),
+          expirationTtl: options?.expirationTtl,
+          metadata: options?.metadata ?? null,
+        });
       },
       async getWithMetadata(key) {
-        return saved.get(key) ?? { value: null, metadata: null };
+        const entry = saved.get(key);
+        return entry ? { value: entry.value, metadata: entry.metadata } : { value: null, metadata: null };
       },
     },
   };
 
-  async function fetch(path, headers = {}, method = "GET", bound = false) {
-    const tasks = [];
+  function context(overrides: {
+    waitUntil?: (promise: Promise<unknown>) => void;
+    publicCities?: ReadonlySet<string>;
+    defaultCity?: string;
+  } = {}): ProxyContext {
+    return createProxyContext({
+      env,
+      cache,
+      fetch: (input, init) => fetchHandler(input, init),
+      waitUntil: overrides.waitUntil ?? (() => {}),
+      publicCities: overrides.publicCities ?? new Set(["demo", "other-city"]),
+      defaultCity: overrides.defaultCity,
+    });
+  }
+
+  async function fetch(path: string, headers: Record<string, string> = {}, method = "GET", bound = false) {
+    const tasks: Promise<unknown>[] = [];
     const handler = bound ? serveBoundQuestion : worker.fetch;
     const response = await handler(new Request(`https://data.yesid.dev${path}`, {
       method,
       headers: { origin: "https://transit1.yesid.dev", ...headers },
-    }), env, { waitUntil: (task) => tasks.push(task) }, new Set(["demo", "other-city"]));
+    }), context({ waitUntil: (task) => { tasks.push(task); } }));
     await Promise.all(tasks);
     return response;
   }
-  return { fetch, env, answers, saved, requests, cityRequests, cities, visitors, engine };
+  return {
+    fetch,
+    env,
+    cache,
+    context,
+    setFetch(fn: FetchFn) {
+      fetchHandler = fn;
+    },
+    answers,
+    saved,
+    requests,
+    cityRequests,
+    cities,
+    visitors,
+    engine,
+  };
 }
 
 test("only authenticated warming bypasses visitor admission and fills the public cache", async (t) => {
@@ -527,7 +620,7 @@ test("only authenticated warming bypasses visitor admission and fills the public
     visitorAdmissions++;
     return { success: false };
   };
-  const warm = (path) => path.replace("/v2/", "/v2/internal/warm/");
+  const warm = (path: string) => path.replace("/v2/", "/v2/internal/warm/");
   const valid = { authorization: "Bearer fixture-token" };
 
   assert.equal((await f.fetch(warm(MEASURE))).status, 401);
@@ -564,48 +657,46 @@ test("warming is still subject to engine backpressure", async (t) => {
 test("dated warm reads can finish beyond the public origin timeout", async (t) => {
   const now = Date.now();
   t.mock.method(Date, "now", () => now);
-  const timeouts = [];
-  t.mock.method(AbortSignal, "timeout", (ms) => {
+  const timeouts: number[] = [];
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
     timeouts.push(ms);
     // Simulate a 26-second measured origin response without waiting in the test.
     return ms < 26_000 ? AbortSignal.abort() : new AbortController().signal;
   });
-  const f = fixture(t, (request) => fetchEngine(
-    request,
-    { ENGINE_ORIGIN: "https://local-engine.invalid" },
-    async (upstream, { signal }) => {
+  const f = fixture(t, (request) => fetchEngine(request, {
+    origin: "https://local-engine.invalid",
+    fetch: async (upstream, init) => {
       if (new URL(upstream.url).pathname === "/how-we-measure") return Response.json([]);
-      signal.throwIfAborted();
+      init?.signal?.throwIfAborted();
       return Response.json(ANSWER);
     },
-  ));
+  }));
   const forgedDeadline = { "x-transit-record-deadline": String(now + 100_000) };
   const publicResponse = await f.fetch(MEASURE, forgedDeadline);
   assert.equal(publicResponse.status, 503);
   assert.equal(publicResponse.headers.get("retry-after"), "30");
-  assert.equal(f.requests[0].headers.get("x-transit-record-deadline"), null);
+  assert.equal(at(f.requests, 0).headers.get("x-transit-record-deadline"), null);
 
   const warmHeaders = { ...forgedDeadline, authorization: "Bearer fixture-token" };
   const warmResponse = await f.fetch(MEASURE.replace("/v2/", "/v2/internal/warm/"), warmHeaders);
   assert.equal(warmResponse.status, 200);
   assert.deepEqual(await warmResponse.json(), ANSWER);
-  assert.equal(f.requests[1].headers.get("x-transit-record-deadline"), String(now + 45_000));
+  assert.equal(at(f.requests, 1).headers.get("x-transit-record-deadline"), String(now + 45_000));
   assert.equal((await f.fetch("/v2/internal/warm/how-we-measure", warmHeaders)).status, 200);
-  assert.equal(f.requests[2].headers.get("x-transit-record-deadline"), null);
+  assert.equal(at(f.requests, 2).headers.get("x-transit-record-deadline"), null);
   assert.deepEqual(timeouts, [25_000, 45_000, 45_000, 25_000]);
   assert.equal(f.visitors.length, 1);
 });
 
 test("a dated warm read uses the engine Worker's one bounded busy retry", async (t) => {
-  const starts = [];
-  const f = fixture(t, (request) => fetchEngine(
-    request,
-    { ENGINE_ORIGIN: "https://local-engine.invalid" },
-    async (upstream) => {
+  const starts: string[] = [];
+  const f = fixture(t, (request) => fetchEngine(request, {
+    origin: "https://local-engine.invalid",
+    fetch: async (upstream) => {
       starts.push(upstream.url);
       return new Response(null, { status: 503, headers: { "retry-after": "0" } });
     },
-  ));
+  }));
   const response = await f.fetch(RANKING.replace("/v2/", "/v2/internal/warm/"), {
     authorization: "Bearer fixture-token",
   });
@@ -624,7 +715,8 @@ test("dated public routes accept the same query names as the engine HTTP parser"
   const match = /def _question\([\s\S]*?required = (\{[^}]*\})\s+optional = (\{[^}]*\})\s+if ranking:\s+required\.add\("([^"]+)"\)\s+optional\.update\(\s*(\{[^}]*\})\s*\)\s+else:\s+required\.add\("([^"]+)"\)\s+optional\.update\(\s*(\{[^}]*\})\s*\)/.exec(source);
   const health = /def _health\([^\n]*\n\s+required = (\{[^}]*\})/.exec(source);
   assert.ok(match && health, "Review the proxy parameter contract when the engine parser changes");
-  const names = (literal) => [...literal.matchAll(/"([a-z_]+)"/g)].map((entry) => entry[1]);
+  const names = (literal: string | undefined) =>
+    [...(literal ?? "").matchAll(/"([a-z_]+)"/g)].map((entry) => entry[1] ?? "");
   const [, required, optional, rankRequired, rankOptional, measureRequired, measureOptional] = match;
   const common = [...names(required), ...names(optional)];
   for (const [route, accepted] of Object.entries({
@@ -633,6 +725,7 @@ test("dated public routes accept the same query names as the engine HTTP parser"
     "data-health": names(health[1]),
   })) {
     const proxy = QUESTION_PARAMS[route];
+    assert.ok(proxy);
     assert.deepEqual(new Set(["city", ...proxy.required, ...proxy.optional]), new Set(accepted), route);
   }
 });
@@ -656,19 +749,19 @@ test("forwards map layer cuts and keeps older engines and the timetable map usab
   const waits = `${period}&measure=excess_wait_time&group=line_stop`;
   const lines = encodeURIComponent(JSON.stringify(["B", "A", "A"]));
   assert.equal((await f.fetch(`${clear}&lines=${lines}&route_type=03&hour_from=06&hour_to=24`)).status, 200);
-  assert.deepEqual(Object.fromEntries(new URL(f.requests.at(-1).url).searchParams), {
+  assert.deepEqual(Object.fromEntries(new URL(at(f.requests, -1).url).searchParams), {
     city: "demo", from: "2020-01-01", to: "2020-01-02", view: "map",
     measure: "clear_run_time_lost", group: "segment", lines: '["A","B"]',
     route_type: "3", hour_from: "6", hour_to: "24",
   });
   assert.equal((await f.fetch(`${waits}&stop=12&time_band=evening&direction=0`)).status, 200);
-  const forwarded = new URL(f.requests.at(-1).url).searchParams;
+  const forwarded = new URL(at(f.requests, -1).url).searchParams;
   assert.equal(forwarded.get("group"), "line_stop");
   assert.equal(forwarded.get("time_band"), "evening");
   assert.equal(forwarded.get("stop"), "12");
   assert.equal((await f.fetch(`${clear}&hour_from=22&hour_to=7`)).status, 200);
   assert.equal((await f.fetch(`${waits}&hour_from=22&hour_to=7`)).status, 200);
-  assert.equal(new URL(f.requests.at(-1).url).searchParams.get("hour_from"), "22");
+  assert.equal(new URL(at(f.requests, -1).url).searchParams.get("hour_from"), "22");
 
   const requestCount = f.requests.length;
   assert.equal((await f.fetch(`${clear}&hour_from=6&hour_to=6`)).status, 400);
@@ -689,7 +782,7 @@ test("forwards stretch timing layers and falls back for engines without them", a
   let old = false;
   const f = fixture(t, (request) => {
     const query = new URL(request.url).searchParams;
-    if (old && query.get("measure").startsWith("stretch_")) {
+    if (old && query.get("measure")?.startsWith("stretch_")) {
       return Response.json({ message: "unknown measure" }, { status: 400 });
     }
     return Response.json({ state: ["measured"], value: [12] });
@@ -699,7 +792,7 @@ test("forwards stretch timing layers and falls back for engines without them", a
   const speed = `${period}&measure=stretch_clear_run_speed&group=stretch`;
   const lines = encodeURIComponent(JSON.stringify(["B", "A"]));
   assert.equal((await f.fetch(`${lost}&lines=${lines}&direction=1&time_band=evening`)).status, 200);
-  assert.deepEqual(Object.fromEntries(new URL(f.requests.at(-1).url).searchParams), {
+  assert.deepEqual(Object.fromEntries(new URL(at(f.requests, -1).url).searchParams), {
     city: "demo", from: "2020-01-01", to: "2020-01-30", view: "map",
     measure: "stretch_time_lost", group: "stretch", lines: '["A","B"]',
     direction: "1", time_band: "evening",
@@ -731,7 +824,7 @@ test("forwards stretch timing layers and falls back for engines without them", a
 
 test("stretch-only repairs bypass old answers while Record keeps shared reuse", async (t) => {
   const measures = ["stretch_timing", "stretch_time_lost", "stretch_clear_run_speed"];
-  const answer = (measure, passes) => ({ measure, passes: [passes], state: ["measured"] });
+  const answer = (measure: string, passes: number) => ({ measure, passes: [passes], state: ["measured"] });
   const receiptsRevision = "d".repeat(64);
   const headers = {
     "x-transit-days-pending": "0",
@@ -740,35 +833,45 @@ test("stretch-only repairs bypass old answers while Record keeps shared reuse", 
   };
   let stretchReceipt = { passes: 30 };
   const f = fixture(t, (request) => {
-    const measure = new URL(request.url).searchParams.get("measure");
+    const measure = new URL(request.url).searchParams.get("measure") ?? "";
     return Response.json(measures.includes(measure) ? answer(measure, stretchReceipt.passes) : ANSWER, { headers });
   });
   const ordinaryReceipts = { "2020-01-01": "a".repeat(64), "2020-01-02": "b".repeat(64) };
-  f.cities.providers[0].record_receipts = ordinaryReceipts;
+  at(f.cities.providers, 0).record_receipts = ordinaryReceipts;
   f.cities.record_receipts_revision = receiptsRevision;
-  const objects = new Map();
+  const objects = new Map<string, { body: string | ReadableStream | ArrayBuffer | ArrayBufferView; httpMetadata?: { contentType?: string }; uploaded: Date }>();
   f.env.QUESTION_ANSWERS = {
     async get(key) {
       const saved = objects.get(key);
-      if (saved) return { ...saved, body: new Response(saved.body).body };
+      if (saved) {
+        const body = new Response(saved.body as BodyInit).body;
+        assert.ok(body);
+        return { ...saved, body, json: <T = unknown>() => new Response(saved.body as BodyInit).json() as Promise<T> };
+      }
       return null;
     },
-    async put(key, body, { httpMetadata }) {
-      objects.set(key, { body, httpMetadata, uploaded: new Date() });
+    async put(key, body, options) {
+      objects.set(key, { body, httpMetadata: options?.httpMetadata, uploaded: new Date() });
     },
   };
 
   assert.deepEqual(await (await f.fetch(MEASURE)).json(), ANSWER);
   const origin = "https://data.yesid.dev";
-  const ordinaryKey = parseQuestion(new URL(MEASURE, origin)).key;
-  const prefix = [...f.answers.keys()].find((key) => key.endsWith(ordinaryKey)).slice(0, -ordinaryKey.length);
+  const ordinaryParsed = parseQuestion(new URL(MEASURE, origin));
+  assert.ok(ordinaryParsed);
+  const ordinaryKey = ordinaryParsed.key;
+  const matchedKey = [...f.answers.keys()].find((key) => key.endsWith(ordinaryKey));
+  assert.ok(matchedKey);
+  const prefix = matchedKey.slice(0, -ordinaryKey.length);
   const paths = measures.map((measure) => `/v2/demo/measure?${WINDOW}&view=map&group=stretch&measure=${measure}`);
   for (const [index, path] of paths.entries()) {
     // A previous Worker could leave a closed answer under the ordinary receipt identity.
-    const legacyKey = prefix + parseQuestion(new URL(path, origin)).key;
-    f.answers.set(legacyKey, { expiresAt: Date.now() + 60_000, response: Response.json(answer(measures[index], 20)) });
+    const parsedPath = parseQuestion(new URL(path, origin));
+    assert.ok(parsedPath);
+    const legacyKey = prefix + parsedPath.key;
+    f.answers.set(legacyKey, { expiresAt: Date.now() + 60_000, response: Response.json(answer(at(measures, index), 20)) });
     const first = await f.fetch(path);
-    assert.deepEqual(await first.json(), answer(measures[index], 30));
+    assert.deepEqual(await first.json(), answer(at(measures, index), 30));
     assert.equal(first.headers.get("cache-control"), "no-store");
   }
 
@@ -776,8 +879,8 @@ test("stretch-only repairs bypass old answers while Record keeps shared reuse", 
   stretchReceipt = { passes: 42 };
   for (const [index, path] of paths.entries()) {
     const repaired = await f.fetch(path);
-    assert.match(repaired.headers.get("server-timing"), /src;desc=engine, cache;desc=miss/);
-    assert.deepEqual(await repaired.json(), answer(measures[index], 42));
+    assert.match(hdr(repaired, "server-timing"), /src;desc=engine, cache;desc=miss/);
+    assert.deepEqual(await repaired.json(), answer(at(measures, index), 42));
   }
   assert.equal(objects.size, 1);
   assert.deepEqual([...f.saved.keys()], ["transit-city-catalog"]);
@@ -802,7 +905,7 @@ test("only the bound entrypoint uses the forwarded visitor IP", async (t) => {
   assert.notEqual(f.visitors[0], f.visitors[1]);
   assert.equal(f.visitors[0], f.visitors[3]);
   assert.equal(f.visitors[1], f.visitors[2]);
-  assert.equal(f.requests[1].headers.get("x-transit-visitor-ip"), null);
+  assert.equal(at(f.requests, 1).headers.get("x-transit-visitor-ip"), null);
 });
 
 test("forwards Line and Stop Record groups and departure ranking cuts", async (t) => {
@@ -820,10 +923,10 @@ test("forwards Line and Stop Record groups and departure ranking cuts", async (t
   );
   const params = f.requests.map((request) => new URL(request.url).searchParams);
   assert.deepEqual(params.slice(0, 3).map((entry) => entry.get("group")), ["stop", "departure", "line"]);
-  assert.equal(params[2].get("stop"), "S1");
-  assert.equal(params[3].get("kind"), "departure");
-  assert.equal(params[3].get("line"), "24");
-  assert.equal(params[3].get("direction"), "1");
+  assert.equal(at(params, 2).get("stop"), "S1");
+  assert.equal(at(params, 3).get("kind"), "departure");
+  assert.equal(at(params, 3).get("line"), "24");
+  assert.equal(at(params, 3).get("direction"), "1");
 });
 
 test("forwards a service-delivered stop and its daily grouping", async (t) => {
@@ -834,7 +937,9 @@ test("forwards a service-delivered stop and its daily grouping", async (t) => {
       200,
     );
   }
-  const [period, daily] = f.requests.map((request) => new URL(request.url).searchParams);
+  const params = f.requests.map((request) => new URL(request.url).searchParams);
+  const period = at(params, 0);
+  const daily = at(params, 1);
   assert.equal(period.get("measure"), "service_delivered");
   assert.equal(period.get("stop"), "S1");
   assert.equal(daily.get("stop"), "S1");
@@ -848,7 +953,9 @@ test("forwards the fleet and per-vehicle line breakdown through the public route
       : Response.json(ANSWER));
   assert.equal((await f.fetch(`/v2/demo/measure?measure=vehicle_days_in_service&group=vehicle&${WINDOW}`)).status, 200);
   assert.equal((await f.fetch(`/v2/demo/measure?measure=vehicle_trips_run&vehicle=40061&group=line&format=csv&lang=fr&${WINDOW}`)).status, 200);
-  const [fleet, detail] = f.requests.map((request) => new URL(request.url).searchParams);
+  const params = f.requests.map((request) => new URL(request.url).searchParams);
+  const fleet = at(params, 0);
+  const detail = at(params, 1);
   assert.equal(fleet.get("group"), "vehicle");
   assert.equal(detail.get("group"), "line");
   assert.equal(detail.get("vehicle"), "40061");
@@ -898,7 +1005,7 @@ test("normalizes map viewing filters and keeps them scoped to map questions", as
   assert.equal((await f.fetch(`${base}${filters}`)).status, 400);
   assert.equal((await f.fetch(`${base}&view=map&hour_from=7`)).status, 400);
   assert.equal((await f.fetch(`${base}&view=map${filters}`)).status, 503);
-  const query = new URL(f.requests[0].url).searchParams;
+  const query = new URL(at(f.requests, 0).url).searchParams;
   assert.equal(query.get("lines"), '["24","51"]');
   assert.equal(query.get("route_type"), "0");
   assert.equal(query.get("direction"), "1");
@@ -973,7 +1080,7 @@ test("canonical questions reuse the versioned edge answer and bypass the engine 
   const first = await f.fetch(MEASURE + "&hour=07&format=json&lang=fr&line=A%2FB");
   assert.equal(first.headers.get("access-control-allow-origin"), "*");
   assert.equal(first.headers.get("cache-status"), null);
-  assert.match(first.headers.get("server-timing"), /^src;desc=engine, cache;desc=miss, upstream;dur=[\d.]+$/);
+  assert.match(hdr(first, "server-timing"), /^src;desc=engine, cache;desc=miss, upstream;dur=[\d.]+$/);
   assert.deepEqual(await first.json(), ANSWER);
   const second = await f.fetch(
     "/v2/demo/measure?line=A%2fB&to=2020-01-02&hour=7&measure=on_time&from=2020-01-01",
@@ -983,7 +1090,7 @@ test("canonical questions reuse the versioned edge answer and bypass the engine 
   assert.equal(second.headers.get("server-timing"), "src;desc=edge, cache;desc=hit");
   assert.equal(f.requests.length, 1);
   assert.equal(f.visitors.length, 1);
-  const forwarded = f.requests[0];
+  const forwarded = at(f.requests, 0);
   assert.equal(forwarded.headers.get("authorization"), "Bearer fixture-token");
   assert.equal(forwarded.headers.get("origin"), null);
   const upstream = new URL(forwarded.url);
@@ -991,7 +1098,9 @@ test("canonical questions reuse the versioned edge answer and bypass the engine 
   assert.deepEqual(Object.fromEntries(upstream.searchParams), {
     city: "demo", from: "2020-01-01", hour: "7", line: "A/B", measure: "on_time", to: "2020-01-02",
   });
-  const [key, entry] = [...f.answers].find(([key]) => key.includes("/measure?"));
+  const foundMeasure = [...f.answers].find(([key]) => key.includes("/measure?"));
+  assert.ok(foundMeasure);
+  const [key, entry] = foundMeasure;
   assert.match(key, /\/6\/0123456789abcdef\/demo\/measure\?from=2020-01-01&hour=7&line=A%2FB&measure=on_time&to=2020-01-02$/);
   assert.equal(entry.ttl, 604800);
 });
@@ -1004,7 +1113,7 @@ test("forwards only engine and queue durations from a new engine", async (t) => 
     },
   }));
   const response = await f.fetch(MEASURE, {}, "GET", true);
-  assert.match(response.headers.get("server-timing"),
+  assert.match(hdr(response, "server-timing"),
     /^src;desc=engine, cache;desc=miss, upstream;dur=[\d.]+, queue;dur=17\.04, engine;dur=300\.01$/);
   assert.deepEqual(await response.json(), ANSWER);
 });
@@ -1045,7 +1154,8 @@ test("an unknown catalog revision allows answers without storing them", async (t
   assert.ok(![...f.answers.keys()].some((key) => key.includes("/measure?")));
   assert.ok(![...f.saved.values()].some(({ metadata }) => metadata?.contentType));
   let supportsPublicCityCheck = true;
-  f.env.ENGINE.fetch = (request) => {
+  assert.ok(f.env.ENGINE);
+  f.env.ENGINE.fetch = async (request) => {
     if (new URL(request.url).pathname === "/cities") throw new Error("catalog offline");
     assert.equal(request.headers.get("x-transit-require-public-city"), "1");
     return Response.json(ANSWER, {
@@ -1089,20 +1199,22 @@ test("ranking and health pass the approved parameters to their engine routes", a
   const f = fixture(t, (request) => Response.json(request.url.includes("/ranking?") ? rank : health));
   assert.deepEqual(await (await f.fetch(RANKING + "&class=003:frequent&limit=050")).json(), rank);
   assert.deepEqual(await (await f.fetch(HEALTH)).json(), health);
-  const [ranking, dataHealth] = f.requests.map((request) => new URL(request.url));
+  const urls = f.requests.map((request) => new URL(request.url));
+  const ranking = at(urls, 0);
+  const dataHealth = at(urls, 1);
   assert.equal(ranking.pathname, "/ranking");
   assert.equal(ranking.searchParams.get("class"), "003:frequent");
   assert.equal(ranking.searchParams.get("limit"), "50");
   assert.equal(dataHealth.pathname, "/data-health");
   assert.equal(dataHealth.searchParams.get("city"), "demo");
-  assert.match([...f.answers.keys()].find((key) => key.includes("/data-health?")), /\/6\//);
+  assert.match([...f.answers.keys()].find((key) => key.includes("/data-health?")) ?? "", /\/6\//);
 });
 
 test("today in the provider timezone gets a short TTL even after UTC midnight", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2020-01-03T01:30:00Z") });
   const f = fixture(t);
   await f.fetch(MEASURE);
-  assert.equal([...f.answers].find(([key]) => key.includes("/measure?"))[1].ttl, 30);
+  assert.equal([...f.answers].find(([key]) => key.includes("/measure?"))?.[1].ttl, 30);
   t.mock.timers.tick(31_000);
   await f.fetch(MEASURE);
   assert.equal(f.requests.length, 2);
@@ -1125,9 +1237,14 @@ test("forwards series, vehicle, alert and corridor cuts and localized ranking CS
   const corridor = `/v2/demo/ranking?measure=median_time_lost&kind=segment&${WINDOW}`;
   assert.equal((await f.fetch(corridor + "&from_stop=A%2F1&to_stop=B")).status, 200);
   assert.equal(f.requests.length, 5);
-  const [series, vehicle, alerts, ranking, segment] = f.requests.map(
+  const allParams = f.requests.map(
     (req) => new URL(req.url).searchParams,
   );
+  const series = at(allParams, 0);
+  const vehicle = at(allParams, 1);
+  const alerts = at(allParams, 2);
+  const ranking = at(allParams, 3);
+  const segment = at(allParams, 4);
   assert.equal(series.get("group"), "weekday_hour");
   assert.equal(vehicle.get("vehicle"), "45/68");
   assert.deepEqual([alerts.get("effect"), alerts.get("cause")], ["DETOUR", "CONSTRUCTION"]);
@@ -1145,19 +1262,20 @@ for (const path of [MEASURE, RANKING + "&format=csv", HEALTH]) {
   test(`a closed window gets the long TTL only after the engine confirms settlement (${path})`, async (t) => {
     t.mock.timers.enable({ apis: ["Date"], now: new Date("2020-01-03T14:00:00Z") });
     const csv = path.includes("format=csv");
-    let pending;
+    let pending: string | undefined;
     const f = fixture(t, () => {
-      const headers = {
+      const headers: Record<string, string> = {
         "content-type": csv ? "text/csv" : "application/json",
         "x-transit-cleaning-version": "6",
       };
       if (pending !== undefined) headers["x-transit-days-pending"] = pending;
       return new Response(csv ? "measure,value\n" : JSON.stringify(ANSWER), { headers });
     });
-    for (const [readiness, ttl] of [[undefined, 30], ["1", 30], ["0", 604800]]) {
+    const stages: Array<[string | undefined, number]> = [[undefined, 30], ["1", 30], ["0", 604800]];
+    for (const [readiness, ttl] of stages) {
       pending = readiness;
       assert.equal((await f.fetch(path)).status, 200);
-      assert.equal([...f.answers].find(([key]) => key.includes("/demo/"))[1].ttl, ttl);
+      assert.equal([...f.answers].find(([key]) => key.includes("/demo/"))?.[1].ttl, ttl);
       t.mock.timers.tick(31_000);
     }
     await f.fetch(path);
@@ -1176,8 +1294,9 @@ test("cache eviction and upstream failures return the same question's saved answ
     });
   });
   assert.equal(await (await f.fetch(MEASURE)).text(), exactJson);
-  assert.equal([...f.saved.values()].find(({ value }) => value === exactJson).expirationTtl, 2592000);
+  assert.equal([...f.saved.values()].find(({ value }) => value === exactJson)?.expirationTtl, 2592000);
   f.answers.clear();
+  assert.ok(f.env.ENGINE);
   const fetchEngine = f.env.ENGINE.fetch;
   f.env.ENGINE.fetch = async (request) => {
     if (new URL(request.url).pathname === "/cities") throw new Error("catalog offline");
@@ -1189,8 +1308,8 @@ test("cache eviction and upstream failures return the same question's saved answ
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("x-transit-answer"), "last-good");
     assert.equal(response.headers.get("server-timing"), "src;desc=kv, cache;desc=stale");
-    assert.match(response.headers.get("access-control-expose-headers"), /X-Transit-Answer/);
-    assert.match(response.headers.get("access-control-expose-headers"), /\bDate\b/);
+    assert.match(hdr(response, "access-control-expose-headers"), /X-Transit-Answer/);
+    assert.match(hdr(response, "access-control-expose-headers"), /\bDate\b/);
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.equal(await response.text(), `{"stale":true,${exactJson.slice(1)}`);
     assert.ok(![...f.answers.keys()].some((key) => key.includes("/measure?")));
@@ -1220,7 +1339,7 @@ test("the engine owns the CSV and bilingual registry representations", async (t)
   const exportPath = MEASURE + "&format=csv&lang=fr";
   const catalogPath = "/v2/how-we-measure?lang=fr";
   assert.equal(await (await f.fetch(exportPath)).text(), csv);
-  assert.match([...f.answers.keys()].find((key) => key.includes("/measure?")), /\/6\//);
+  assert.match([...f.answers.keys()].find((key) => key.includes("/measure?")) ?? "", /\/6\//);
   assert.deepEqual(await (await f.fetch(catalogPath)).json(), methods);
   offline = true;
   f.answers.clear();
@@ -1249,13 +1368,12 @@ test("engine busy keeps Retry-After even with a last good answer", async (t) => 
 
 test("a bound record read retries engine contention under its original admission", async (t) => {
   let attempts = 0;
-  const f = fixture(t, (request) => fetchEngine(
-    request,
-    { ENGINE_ORIGIN: "https://local-engine.invalid" },
-    async () => ++attempts === 1
+  const f = fixture(t, (request) => fetchEngine(request, {
+    origin: "https://local-engine.invalid",
+    fetch: async () => ++attempts === 1
       ? new Response(null, { status: 503, headers: { "retry-after": "0" } })
       : Response.json(ANSWER),
-  ));
+  }));
   let admissions = 0;
   f.env.QUESTION_LIMIT.limit = async () => ({ success: ++admissions === 1 });
   const response = await f.fetch(MEASURE, {
@@ -1314,8 +1432,8 @@ test("rate limiting keys on hashed client IP and only runs for cache misses", as
 
 test("question rate keys are secret-derived, rotate at UTC midnight and share an anonymous fallback", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-27T23:59:59Z") });
-  const keys = [];
-  const env = {
+  const keys: string[] = [];
+  const env: ProxyBindings = {
     TRANSIT1_ENGINE_ACCESS_TOKEN: "fixture-engine-secret",
     QUESTION_LIMIT: { async limit({ key }) { keys.push(key); return { success: true }; } },
   };
@@ -1323,7 +1441,7 @@ test("question rate keys are secret-derived, rotate at UTC midnight and share an
   assert.equal(await admit(env, ip), null);
   assert.equal(await admit(env, ip), null);
   assert.equal(keys[0], keys[1]);
-  assert.match(keys[0], /^[a-f0-9]{64}$/);
+  assert.match(at(keys, 0), /^[a-f0-9]{64}$/);
   const plain = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
   assert.notEqual(keys[0], Buffer.from(plain).toString("hex"));
   t.mock.timers.tick(1000);
@@ -1408,7 +1526,7 @@ test("serves and caches the search index with the normal limit and no v1 catalog
 
 test("the city endpoint and dated questions share the declaration catalog", async (t) => {
   const f = fixture(t);
-  f.cities.providers[0].name_separators = {
+  at(f.cities.providers, 0).name_separators = {
     ends: "<>",
     languages: "~",
     language_order: ["en", "fr"],
@@ -1422,7 +1540,7 @@ test("the city endpoint and dated questions share the declaration catalog", asyn
   assert.equal((await f.fetch(MEASURE.replace("/demo/", "/private/"))).status, 400);
   assert.equal(f.requests.length, 0);
   assert.equal(f.cityRequests.length, 1);
-  assert.equal(f.cityRequests[0].headers.get("authorization"), "Bearer fixture-token");
+  assert.equal(at(f.cityRequests, 0).headers.get("authorization"), "Bearer fixture-token");
   assert.equal((await f.fetch(MEASURE)).status, 200);
 });
 
@@ -1446,42 +1564,48 @@ test("settled answer lifetime uses each declared city's local date", async (t) =
   const f = fixture(t);
   await f.fetch(MEASURE);
   await f.fetch(MEASURE.replace("/demo/", "/other-city/"));
-  const ttl = (city) => [...f.answers].find(([key]) => key.includes(`/${city}/measure?`))[1].ttl;
+  const ttl = (city: string) => {
+    const entry = [...f.answers].find(([key]) => key.includes(`/${city}/measure?`));
+    assert.ok(entry);
+    return entry[1].ttl;
+  };
   assert.equal(ttl("demo"), 30);
   assert.equal(ttl("other-city"), 604800);
 });
 
 test("service-binding health probes the engine directly and keeps the public endpoint closed", async () => {
-  const requests = [];
-  const env = {
+  const requests: Request[] = [];
+  const env: ProxyBindings = {
     TRANSIT1_ENGINE_ACCESS_TOKEN: "test-token",
     ENGINE: {
-      fetch(request) {
+      async fetch(request: Request) {
         requests.push(request);
         return Response.json({ boot_id: "test-boot" });
       },
     },
   };
-  const response = await probeEngine(env, new AbortController().signal);
+  const response = await probeEngine({ env }, new AbortController().signal);
   assert.deepEqual(await response.json(), { engine: "ok" });
   assert.equal(response.headers.get("cache-control"), "no-store");
-  assert.equal(requests[0].url, "https://transit-engine.internal/healthz");
-  assert.equal(requests[0].headers.get("authorization"), "Bearer test-token");
+  assert.equal(requests[0]?.url, "https://transit-engine.internal/healthz");
+  assert.equal(requests[0]?.headers.get("authorization"), "Bearer test-token");
 
-  const publicProbe = await worker.fetch(new Request("https://data.yesid.dev/v2/health"), env, {});
+  const publicProbe = await worker.fetch(new Request("https://data.yesid.dev/v2/health"), createProxyContext({ env }));
   assert.equal(publicProbe.status, 404);
   assert.equal(requests.length, 1);
 });
 
 test("engine health distinguishes missing configuration from an unavailable engine", async () => {
   const signal = new AbortController().signal;
-  const unconfigured = await probeEngine({}, signal);
+  const unconfigured = await probeEngine({ env: {} }, signal);
   assert.equal(unconfigured.status, 503);
   assert.deepEqual(await unconfigured.json(), { engine: "unconfigured" });
 
   const unreachable = await probeEngine({
-    TRANSIT1_ENGINE_ACCESS_TOKEN: "test-token",
-    ENGINE: { fetch: () => Response.json({ message: "internal error" }, { status: 503 }) },
+    env: {
+      TRANSIT1_ENGINE_ACCESS_TOKEN: "test-token",
+      ENGINE: { fetch: async () => Response.json({ message: "internal error" }, { status: 503 }) },
+    },
   }, signal);
   assert.equal(unreachable.status, 503);
   assert.deepEqual(await unreachable.json(), { engine: "unavailable" });
@@ -1489,52 +1613,83 @@ test("engine health distinguishes missing configuration from an unavailable engi
 
 test("the catalog refresh after a mirror copy keeps each provider's record date", async (t) => {
   const f = fixture(t);
-  f.cities.providers[0].record_through = "2026-11-23";
-  f.cities.providers[1].record_through = null;
-  const catalog = async (headers) => (await f.fetch("/v2/cities", headers)).json();
+  at(f.cities.providers, 0).record_through = "2026-11-23";
+  at(f.cities.providers, 1).record_through = null;
+  const catalog = async (headers?: Record<string, string>) =>
+    readJson<{ providers: PublicCityProvider[] }>(await f.fetch("/v2/cities", headers));
   assert.deepEqual((await catalog()).providers.map((city) => city.record_through), [
     "2026-11-23", null,
   ]);
-  f.cities.providers[0].record_through = "2026-11-24";
-  assert.equal((await catalog()).providers[0].record_through, "2026-11-23");
-  assert.equal((await catalog({ "cache-control": "no-cache" })).providers[0].record_through, "2026-11-24");
-  assert.equal((await catalog()).providers[0].record_through, "2026-11-24");
+  at(f.cities.providers, 0).record_through = "2026-11-24";
+  assert.equal(at((await catalog()).providers, 0).record_through, "2026-11-23");
+  assert.equal(at((await catalog({ "cache-control": "no-cache" })).providers, 0).record_through, "2026-11-24");
+  assert.equal(at((await catalog()).providers, 0).record_through, "2026-11-24");
   assert.equal(f.cityRequests.length, 2);
-  assert.equal(JSON.parse(f.saved.get("transit-city-catalog").value).providers[0].record_through,
-    "2026-11-24");
+  const savedCatalog = f.saved.get("transit-city-catalog");
+  assert.ok(savedCatalog);
+  assert.equal(
+    at((JSON.parse(savedCatalog.value) as { providers: PublicCityProvider[] }).providers, 0).record_through,
+    "2026-11-24",
+  );
 });
 
 test("the deployment probe accepts an aging catalogue until a refill actually fails", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-27T09:00:00Z") });
   const f = fixture(t);
   for (const city of f.cities.providers) city.inputs = {};
-  const upstream = f.env.ENGINE.fetch;
-  const probe = () => probeV2({ fetchFn: (url) => f.fetch(new URL(url).pathname) });
+  const engine = f.env.ENGINE;
+  assert.ok(engine);
+  const upstream = engine.fetch;
+  const probe = () => probeV2({
+    fetchFn: (url) => f.fetch(new URL(typeof url === "string" || url instanceof URL ? url : url.url).pathname),
+  });
   assert.deepEqual(await probe(), []);
 
-  f.env.ENGINE.fetch = async () => new Response(null, { status: 502 });
+  engine.fetch = async () => new Response(null, { status: 502 });
   t.mock.timers.tick(31_000);
   assert.deepEqual(await probe(), []);
   assert.deepEqual(await probe(), ["v2 public cities failed"]);
 
-  f.env.ENGINE.fetch = upstream;
+  engine.fetch = upstream;
   assert.equal((await f.fetch("/v2/cities")).headers.get("x-transit-answer"), "last-good");
   assert.deepEqual(await probe(), []);
 });
+
+type R2PutValue = Parameters<NonNullable<ProxyBindings["QUESTION_ANSWERS"]>["put"]>[1];
+type StoredR2Entry = {
+  body: R2PutValue;
+  httpMetadata?: { contentType?: string };
+  uploaded: Date;
+  etag?: string;
+};
+
+function r2Response(value: R2PutValue): Response {
+  if (typeof value === "string" || value instanceof ReadableStream || value instanceof ArrayBuffer) {
+    return new Response(value);
+  }
+  return new Response(Uint8Array.from(new Uint8Array(value.buffer, value.byteOffset, value.byteLength)));
+}
+
+function r2ObjectFrom(saved: StoredR2Entry) {
+  const response = r2Response(saved.body);
+  const body = response.body;
+  assert.ok(body);
+  return { ...saved, body, json: <T = unknown>() => response.json() as Promise<T> };
+}
 
 test("a second edge can read a settled R2 answer immediately without engine admission", async (t) => {
   const f = fixture(t, () => Response.json(ANSWER, {
     headers: { "x-transit-days-pending": "0", "server-timing": "engine;dur=300" },
   }));
-  const objects = new Map();
+  const objects = new Map<string, StoredR2Entry>();
   f.env.QUESTION_ANSWERS = {
     async get(key) {
       const stored = objects.get(key);
-      return stored && { ...stored, body: new Response(stored.body).body };
+      return stored ? r2ObjectFrom(stored) : null;
     },
-    async put(key, body, { httpMetadata }) {
+    async put(key, body, options) {
       assert.match(key, /^settled\/v1\/[a-f0-9]{64}$/);
-      objects.set(key, { body, httpMetadata, uploaded: new Date() });
+      objects.set(key, { body, httpMetadata: options?.httpMetadata, uploaded: new Date() });
     },
   };
 
@@ -1550,13 +1705,13 @@ test("a second edge can read a settled R2 answer immediately without engine admi
   assert.equal(f.visitors.length, 1);
 
   const differentQuestion = await f.fetch(`${MEASURE}&group=day`);
-  assert.match(differentQuestion.headers.get("server-timing"), /cache;desc=miss/);
+  assert.match(hdr(differentQuestion, "server-timing"), /cache;desc=miss/);
   assert.equal(objects.size, 2);
 
   f.cities.cleaning_version = f.engine.version = 7;
   await f.fetch("/v2/cities", { "cache-control": "no-cache" });
   const fromNewData = await f.fetch(MEASURE);
-  assert.match(fromNewData.headers.get("server-timing"), /cache;desc=miss.*store;desc=r2/);
+  assert.match(hdr(fromNewData, "server-timing"), /cache;desc=miss.*store;desc=r2/);
   assert.equal(objects.size, 3);
 });
 
@@ -1568,7 +1723,7 @@ test("replacing one clean receipt invalidates only the answers that use that dat
   } }));
   const unaffected = MEASURE.replace("2020-01-01&to=2020-01-02", "2020-01-03&to=2020-01-04");
   const receipts = { "2020-01-02": "a".repeat(64), "2020-01-03": "b".repeat(64) };
-  f.cities.providers[0].record_receipts = receipts;
+  at(f.cities.providers, 0).record_receipts = receipts;
   f.cities.record_receipts_revision = revision;
   assert.deepEqual(await (await f.fetch(MEASURE)).json(), { value: 1 });
   assert.deepEqual(await (await f.fetch(unaffected)).json(), { value: 1 });
@@ -1577,7 +1732,7 @@ test("replacing one clean receipt invalidates only the answers that use that dat
   f.cities.record_receipts_revision = "e".repeat(64);
   const publication = await f.fetch("/v2/cities", { "cache-control": "no-cache" });
   assert.equal(publication.headers.get("x-transit-record-receipts"), f.cities.record_receipts_revision);
-  assert.equal((await publication.json()).providers[0].record_receipts, undefined);
+  assert.equal(at((await readJson<{ providers: PublicCityProvider[] }>(publication)).providers, 0).record_receipts, undefined);
   // A fallback engine with a different mirror can answer, but cannot refill this cache key.
   assert.deepEqual(await (await f.fetch(MEASURE)).json(), { value: 2 });
   revision = f.cities.record_receipts_revision;
@@ -1592,19 +1747,22 @@ test("only an authorized purge rotates overlapping answers, even behind a local 
   const f = fixture(t, () => Response.json({ value }, {
     headers: { "x-transit-days-pending": "0", "server-timing": "engine;dur=300" },
   }));
-  const objects = new Map();
+  const objects = new Map<string, StoredR2Entry>();
   f.env.QUESTION_ANSWERS = {
     async get(key) {
       const saved = objects.get(key);
-      if (!saved) return null;
-      const response = new Response(saved.body);
-      return { ...saved, body: response.body, json: () => response.json() };
+      return saved ? r2ObjectFrom(saved) : null;
     },
-    async put(key, body, { onlyIf, httpMetadata }) {
+    async put(key, body, options) {
       const old = objects.get(key);
-      if ((onlyIf?.etagDoesNotMatch === "*" && old) ||
-          (onlyIf?.etagMatches && onlyIf.etagMatches !== old?.etag)) return null;
-      const entry = { body, httpMetadata, uploaded: new Date(), etag: crypto.randomUUID() };
+      if ((options?.onlyIf?.etagDoesNotMatch === "*" && old) ||
+          (options?.onlyIf?.etagMatches && options.onlyIf.etagMatches !== old?.etag)) return null;
+      const entry: StoredR2Entry = {
+        body,
+        httpMetadata: options?.httpMetadata,
+        uploaded: new Date(),
+        etag: crypto.randomUUID(),
+      };
       objects.set(key, entry);
       return entry;
     },
@@ -1622,7 +1780,7 @@ test("only an authorized purge rotates overlapping answers, even behind a local 
 
   const result = await f.fetch(purge, headers, "POST");
   assert.equal(result.status, 200);
-  assert.equal((await result.json()).days, 1);
+  assert.equal((await readJson<{ days: number }>(result)).days, 1);
   value = 2;
   assert.deepEqual(await (await f.fetch(MEASURE)).json(), { value: 2 });
   assert.deepEqual(await (await f.fetch(unrelated)).json(), { value: 1 });
@@ -1659,9 +1817,9 @@ test("indexes retain the last response while an updated revision refreshes", asy
   let response = 1;
   const f = fixture(t, () => Response.json({ schedule: { revision: response } }));
   const url = "/v2/demo/schedule-index";
-  assert.equal((await (await f.fetch(url)).json()).schedule.revision, 1);
+  assert.equal((await readJson<{ schedule: { revision: number } }>(await f.fetch(url))).schedule.revision, 1);
   f.answers.clear();
-  assert.equal((await (await f.fetch(url)).json()).schedule.revision, 1);
+  assert.equal((await readJson<{ schedule: { revision: number } }>(await f.fetch(url))).schedule.revision, 1);
   assert.equal(f.requests.length, 1);
   f.cities.answer_revision = f.engine.revision = NEXT_REVISION;
   await f.fetch("/v2/cities", { "cache-control": "no-cache" });
@@ -1669,11 +1827,11 @@ test("indexes retain the last response while an updated revision refreshes", asy
   const stale = await f.fetch(url);
   assert.equal(stale.headers.get("x-transit-answer"), null);
   assert.equal(stale.headers.get("x-transit-cache"), "stale");
-  assert.equal((await stale.json()).schedule.revision, 1);
+  assert.equal((await readJson<{ schedule: { revision: number } }>(stale)).schedule.revision, 1);
   const current = await f.fetch(url);
   assert.equal(current.headers.get("x-transit-answer"), null);
   assert.equal(current.headers.get("x-transit-cache"), null);
-  assert.equal((await current.json()).schedule.revision, 2);
+  assert.equal((await readJson<{ schedule: { revision: number } }>(current)).schedule.revision, 2);
   assert.equal(f.requests.length, 2);
 });
 
@@ -1719,10 +1877,10 @@ test("accepts day_type=weekend on measure, ranking, map layers, and delay distri
   }
   const forwarded = f.requests.map((request) => new URL(request.url).searchParams);
   assert.ok(forwarded.every((params) => params.get("day_type") === "weekend"));
-  assert.equal(forwarded[0].get("hour"), "0");
-  assert.equal(forwarded[1].get("hour"), "23");
-  assert.deepEqual([forwarded[3].get("hour_from"), forwarded[3].get("hour_to")], ["0", "6"]);
-  assert.deepEqual([forwarded[4].get("hour_from"), forwarded[4].get("hour_to")], ["19", "24"]);
+  assert.equal(at(forwarded, 0).get("hour"), "0");
+  assert.equal(at(forwarded, 1).get("hour"), "23");
+  assert.deepEqual([at(forwarded, 3).get("hour_from"), at(forwarded, 3).get("hour_to")], ["0", "6"]);
+  assert.deepEqual([at(forwarded, 4).get("hour_from"), at(forwarded, 4).get("hour_to")], ["19", "24"]);
 });
 
 test("accepts time_band and hour_from/hour_to on non-map measure and ranking and rejects conflicts", async (t) => {
@@ -1738,12 +1896,12 @@ test("accepts time_band and hour_from/hour_to on non-map measure and ranking and
     assert.equal((await f.fetch(path)).status, 200, path);
   }
   const forwarded = f.requests.map((request) => new URL(request.url).searchParams);
-  assert.equal(forwarded[0].get("time_band"), "morning");
-  assert.deepEqual([forwarded[1].get("hour_from"), forwarded[1].get("hour_to")], ["6", "9"]);
-  assert.deepEqual([forwarded[2].get("hour_from"), forwarded[2].get("hour_to")], ["22", "6"]);
-  assert.equal(forwarded[3].get("time_band"), "afternoon");
-  assert.deepEqual([forwarded[4].get("hour_from"), forwarded[4].get("hour_to")], ["19", "24"]);
-  assert.equal(forwarded[5].get("time_band"), "overnight");
+  assert.equal(at(forwarded, 0).get("time_band"), "morning");
+  assert.deepEqual([at(forwarded, 1).get("hour_from"), at(forwarded, 1).get("hour_to")], ["6", "9"]);
+  assert.deepEqual([at(forwarded, 2).get("hour_from"), at(forwarded, 2).get("hour_to")], ["22", "6"]);
+  assert.equal(at(forwarded, 3).get("time_band"), "afternoon");
+  assert.deepEqual([at(forwarded, 4).get("hour_from"), at(forwarded, 4).get("hour_to")], ["19", "24"]);
+  assert.equal(at(forwarded, 5).get("time_band"), "overnight");
 
   const countBefore = f.requests.length;
   for (const invalid of [
@@ -1765,10 +1923,10 @@ test("accepts time_band and hour_from/hour_to on non-map measure and ranking and
 test("record purge state coalesces 16 concurrent reads, caches empty 404 state, and updates Edge on purge", async (t) => {
   let value = 1;
   const f = fixture(t, () => Response.json({ value }, { headers: { "x-transit-days-pending": "0" } }));
-  const objects = new Map();
+  const objects = new Map<string, StoredR2Entry>();
   let purgeGets = 0;
-  let releaseFirstPurgeGet = null;
-  const firstPurgeStarted = Promise.withResolvers();
+  let releaseFirstPurgeGet: Promise<void> | null = null;
+  const firstPurgeStarted = Promise.withResolvers<void>();
   f.env.QUESTION_ANSWERS = {
     async get(key) {
       if (key === "purges/v1/demo.json") {
@@ -1779,29 +1937,30 @@ test("record purge state coalesces 16 concurrent reads, caches empty 404 state, 
         }
       }
       const saved = objects.get(key);
-      if (!saved) return null;
-      const response = new Response(saved.body);
-      return { ...saved, body: response.body, json: () => response.json() };
+      return saved ? r2ObjectFrom(saved) : null;
     },
-    async put(key, body, { onlyIf, httpMetadata }) {
+    async put(key, body, options) {
       const old = objects.get(key);
-      if ((onlyIf?.etagDoesNotMatch === "*" && old) ||
-          (onlyIf?.etagMatches && onlyIf.etagMatches !== old?.etag)) return null;
-      const entry = { body, httpMetadata, uploaded: new Date(), etag: crypto.randomUUID() };
+      if ((options?.onlyIf?.etagDoesNotMatch === "*" && old) ||
+          (options?.onlyIf?.etagMatches && options.onlyIf.etagMatches !== old?.etag)) return null;
+      const entry: StoredR2Entry = {
+        body,
+        httpMetadata: options?.httpMetadata,
+        uploaded: new Date(),
+        etag: crypto.randomUUID(),
+      };
       objects.set(key, entry);
       return entry;
     },
   };
 
-  let unblockPurge;
-  releaseFirstPurgeGet = new Promise((resolve) => {
-    unblockPurge = resolve;
-  });
+  const unblockPurge = Promise.withResolvers<void>();
+  releaseFirstPurgeGet = unblockPurge.promise;
   const pending = Array.from({ length: 16 }, (_, index) =>
     f.fetch(`${MEASURE}&line=${index + 1}`),
   );
   await firstPurgeStarted.promise;
-  unblockPurge();
+  unblockPurge.resolve();
   releaseFirstPurgeGet = null;
   const coldResponses = await Promise.all(pending);
   assert.ok(coldResponses.every((response) => response.status === 200));
@@ -1832,20 +1991,27 @@ test("purgeRecord retries CAS contention, returns 409 after 3 conflicts, and 503
   const f = fixture(t);
   let putAttempts = 0;
   let failPutsUntil = 1;
-  let storedBody = null;
-  let storedEtag = null;
+  let storedBody: string | null = null;
+  let storedEtag: string | null = null;
   f.env.QUESTION_ANSWERS = {
     async get(key) {
       if (key !== "purges/v1/demo.json" || storedBody === null) return null;
+      const bodyText = storedBody;
+      const response = new Response(bodyText);
+      const body = response.body;
+      assert.ok(body);
       return {
-        etag: storedEtag,
-        json: async () => JSON.parse(storedBody),
+        etag: storedEtag ?? undefined,
+        uploaded: new Date(),
+        body,
+        json: async <T = unknown>() => JSON.parse(bodyText) as T,
       };
     },
-    async put(key, body) {
+    async put(_key, body) {
       putAttempts += 1;
       if (putAttempts <= failPutsUntil) return null;
-      storedBody = body;
+      assert.equal(typeof body, "string");
+      storedBody = typeof body === "string" ? body : "";
       storedEtag = `etag-${putAttempts}`;
       return { etag: storedEtag };
     },
@@ -1893,33 +2059,32 @@ test("stretch queries cache in Edge and R2 when stretch_receipts is present and 
     },
   }));
   f.cities.record_receipts_revision = revision;
-  f.cities.providers[0].record_receipts = { "2020-01-01": "a".repeat(64), "2020-01-02": "b".repeat(64) };
-  f.cities.providers[0].stretch_receipts = {
+  const demoProvider = at(f.cities.providers, 0);
+  demoProvider.record_receipts = { "2020-01-01": "a".repeat(64), "2020-01-02": "b".repeat(64) };
+  demoProvider.stretch_receipts = {
     days: { "2020-01-01": "c".repeat(64), "2020-01-02": "d".repeat(64) },
     months: { "2020-01": "e".repeat(64) },
   };
-  const objects = new Map();
+  const objects = new Map<string, StoredR2Entry>();
   f.env.QUESTION_ANSWERS = {
     async get(key) {
       const saved = objects.get(key);
-      if (!saved) return null;
-      const response = new Response(saved.body);
-      return { ...saved, body: response.body, json: () => response.json() };
+      return saved ? r2ObjectFrom(saved) : null;
     },
-    async put(key, body, { httpMetadata }) {
-      objects.set(key, { body, httpMetadata, uploaded: new Date() });
+    async put(key, body, options) {
+      objects.set(key, { body, httpMetadata: options?.httpMetadata, uploaded: new Date() });
     },
   };
 
   // Public /v2/cities strips stretch_receipts and record_receipts.
-  const catalog = await (await f.fetch("/v2/cities")).json();
-  assert.equal(Object.hasOwn(catalog.providers[0], "stretch_receipts"), false);
-  assert.equal(Object.hasOwn(catalog.providers[0], "record_receipts"), false);
+  const catalog = await readJson<{ providers: PublicCityProvider[] }>(await f.fetch("/v2/cities"));
+  assert.equal(Object.hasOwn(at(catalog.providers, 0), "stretch_receipts"), false);
+  assert.equal(Object.hasOwn(at(catalog.providers, 0), "record_receipts"), false);
 
   // Cold miss populates Edge + R2, second hits Edge, Edge eviction hits R2.
   const cold = await f.fetch(path);
   assert.equal(cold.status, 200);
-  assert.match(cold.headers.get("server-timing"), /src;desc=engine, cache;desc=miss.*store;desc=r2/);
+  assert.match(hdr(cold, "server-timing"), /src;desc=engine, cache;desc=miss.*store;desc=r2/);
   assert.deepEqual(await cold.json(), { state: ["measured"], value: [10] });
 
   const edgeHit = await f.fetch(path);
@@ -1936,13 +2101,13 @@ test("stretch queries cache in Edge and R2 when stretch_receipts is present and 
   // Ordinary Record query keeps its cache while a stretch month rollup change rotates stretch answers.
   await f.fetch(MEASURE);
   value = 25;
-  f.cities.providers[0].stretch_receipts.months["2020-01"] = "f".repeat(64);
+  demoProvider.stretch_receipts.months["2020-01"] = "f".repeat(64);
   revision = "2".repeat(64);
   f.cities.record_receipts_revision = revision;
   await f.fetch("/v2/cities", { "cache-control": "no-cache" });
 
   const rotatedStretch = await f.fetch(path);
-  assert.match(rotatedStretch.headers.get("server-timing"), /src;desc=engine, cache;desc=miss.*store;desc=r2/);
+  assert.match(hdr(rotatedStretch, "server-timing"), /src;desc=engine, cache;desc=miss.*store;desc=r2/);
   assert.deepEqual(await rotatedStretch.json(), { state: ["measured"], value: [25] });
 
   const cachedOrdinary = await f.fetch(MEASURE);
@@ -1950,13 +2115,13 @@ test("stretch queries cache in Edge and R2 when stretch_receipts is present and 
   assert.equal(f.requests.length, 3);
 
   // Older engine without stretch_receipts stays uncached.
-  delete f.cities.providers[0].stretch_receipts;
+  delete demoProvider.stretch_receipts;
   await f.fetch("/v2/cities", { "cache-control": "no-cache" });
   const objectsBeforeOldEngine = objects.size;
   const fromOldEngine = await f.fetch(path);
   assert.equal(fromOldEngine.status, 200);
-  assert.match(fromOldEngine.headers.get("server-timing"), /src;desc=engine, cache;desc=miss/);
-  assert.doesNotMatch(fromOldEngine.headers.get("server-timing"), /store;desc=r2/);
+  assert.match(hdr(fromOldEngine, "server-timing"), /src;desc=engine, cache;desc=miss/);
+  assert.doesNotMatch(hdr(fromOldEngine, "server-timing"), /store;desc=r2/);
   assert.equal(objects.size, objectsBeforeOldEngine);
 });
 
@@ -1964,9 +2129,9 @@ test("live-trips coalesces cold index reads and retries once when a cached index
   const f = fixture(t);
   let generation = 1;
   let indexGets = 0;
-  let releaseIndex;
-  const indexStarted = Promise.withResolvers();
-  const makeBundle = (gen) => {
+  let releaseIndex: Promise<void> | null = null;
+  const indexStarted = Promise.withResolvers<void>();
+  const makeBundle = (gen: number) => {
     const trip1 = { trip_id: `t1-v${gen}`, route_id: "10", stops: [] };
     const trip2 = { trip_id: `t2-v${gen}`, route_id: "20", stops: [] };
     const chunks = [trip1, trip2].map((value) => Buffer.from(JSON.stringify(value)));
@@ -1978,14 +2143,14 @@ test("live-trips coalesces cold index reads and retries once when a cached index
       etag,
       feed: { family: "trip_updates", captured_at: "2026-11-23T19:10:00Z" },
       ranges: {
-        "trip:t1": [0, chunks[0].length],
-        "trip:t2": [chunks[0].length, chunks[1].length],
+        "trip:t1": [0, at(chunks, 0).length],
+        "trip:t2": [at(chunks, 0).length, at(chunks, 1).length],
       },
     });
     return { bundle, etag, index };
   };
 
-  stubLiveStorage(t, f.env, async (request) => {
+  stubLiveStorage(f, async (request) => {
     const current = makeBundle(generation);
     const path = new URL(request.url).pathname;
     if (path === "/transit-clean/live/v2/demo/trips.json") {
@@ -2001,7 +2166,9 @@ test("live-trips coalesces cold index reads and retries once when a cached index
     if (request.headers.get("if-match") !== current.etag) {
       return new Response(null, { status: 412 });
     }
-    const [, start, last] = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get("range"));
+    const match = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get("range") ?? "");
+    assert.ok(match);
+    const [, start, last] = match;
     const body = current.bundle.subarray(Number(start), Number(last) + 1);
     return new Response(body, {
       status: 206,
@@ -2013,20 +2180,18 @@ test("live-trips coalesces cold index reads and retries once when a cached index
     });
   });
 
-  let unblock;
-  releaseIndex = new Promise((resolve) => {
-    unblock = resolve;
-  });
+  const unblock = Promise.withResolvers<void>();
+  releaseIndex = unblock.promise;
   const concurrent = Promise.all([
     f.fetch("/v2/demo/live-trips?trip=t1"),
     f.fetch("/v2/demo/live-trips?trip=t2"),
   ]);
   await indexStarted.promise;
-  unblock();
+  unblock.resolve();
   releaseIndex = null;
   const [res1, res2] = await concurrent;
-  assert.equal((await res1.json()).trip_updates[0].trip_id, "t1-v1");
-  assert.equal((await res2.json()).trip_updates[0].trip_id, "t2-v1");
+  assert.equal(at((await readJson<LiveTripsResult>(res1)).trip_updates, 0).trip_id, "t1-v1");
+  assert.equal(at((await readJson<LiveTripsResult>(res2)).trip_updates, 0).trip_id, "t2-v1");
   assert.equal(indexGets, 1);
 
   // Rotating bundle causes cached index to hit 412, evict Edge Cache, re-fetch index, and succeed cleanly.
@@ -2034,7 +2199,7 @@ test("live-trips coalesces cold index reads and retries once when a cached index
   f.answers.delete("https://data.yesid.dev/__transit_question_cache/v2/live/demo/live-trips?trip=t1");
   const refreshed = await f.fetch("/v2/demo/live-trips?trip=t1");
   assert.equal(refreshed.status, 200);
-  assert.equal((await refreshed.json()).trip_updates[0].trip_id, "t1-v2");
+  assert.equal(at((await readJson<LiveTripsResult>(refreshed)).trip_updates, 0).trip_id, "t1-v2");
   assert.equal(indexGets, 2);
 });
 
@@ -2058,7 +2223,7 @@ test("live KPIs bill admission once on cold miss and match contracts/kpis-v1.js 
 
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-26T17:00:00Z") });
   const f = fixture(t, () => Response.json({ schedule: { routes: [{ type: 3 }, { type: 3 }] } }));
-  const feed = (family, age, limit) => ({
+  const feed = (family: string, age: number, limit: number) => ({
     family,
     captured_at: new Date(Date.now() - age * 1000).toISOString(),
     source_at: null,
@@ -2079,23 +2244,23 @@ test("live KPIs bill admission once on cold miss and match contracts/kpis-v1.js 
     ],
   };
   let liveStatus = 200;
-  stubLiveStorage(t, f.env, () => {
+  stubLiveStorage(f, () => {
     if (liveStatus !== 200) return new Response(null, { status: liveStatus });
     const body = JSON.stringify(livePayload);
     return new Response(body, { headers: { "content-length": String(Buffer.byteLength(body)) } });
   });
 
   const callKpis = async () => {
-    const tasks = [];
+    const tasks: Promise<unknown>[] = [];
     const response = await worker.fetch(
       new Request("https://transit.yesid.dev/api/v1/kpis", {
         headers: { "cf-connecting-ip": "192.0.2.50" },
       }),
-      f.env,
-      { waitUntil: (task) => tasks.push(task) },
-      new Set(["demo"]),
-      new Map(),
-      "demo",
+      f.context({
+        waitUntil: (task) => { tasks.push(task); },
+        publicCities: new Set(["demo"]),
+        defaultCity: "demo",
+      }),
     );
     await Promise.all(tasks);
     return response;
@@ -2103,14 +2268,14 @@ test("live KPIs bill admission once on cold miss and match contracts/kpis-v1.js 
 
   // Cold miss calls both /live and /schedule-index (and /cities) but bills admit() only once.
   const liveResponse = await callKpis();
-  const liveBody = await liveResponse.json();
+  const liveBody = await readJson<{ snapshotAt: string | null; routesTotal: number | null }>(liveResponse);
   assert.equal(f.visitors.length, 1);
   assert.equal(kpiSampleState(liveBody, liveResponse.status), "live");
 
   // Stale vehicles with schedule stay valid demo under kpis-v1 contract.
   t.mock.timers.tick(55_000);
   const staleResponse = await callKpis();
-  const staleBody = await staleResponse.json();
+  const staleBody = await readJson<{ snapshotAt: string | null; routesTotal: number | null }>(staleResponse);
   assert.equal(staleBody.snapshotAt, null);
   assert.equal(staleBody.routesTotal, 2);
   assert.equal(kpiSampleState(staleBody, staleResponse.status), "demo");
@@ -2133,7 +2298,7 @@ test("live KPIs bill admission once on cold miss and match contracts/kpis-v1.js 
   f.answers.clear();
   liveStatus = 404;
   const coldResponse = await callKpis();
-  const coldBody = await coldResponse.json();
+  const coldBody = await readJson<{ snapshotAt: string | null; routesTotal: number | null }>(coldResponse);
   assert.equal(coldBody.snapshotAt, null);
   assert.equal(coldBody.routesTotal, null);
   assert.equal(kpiSampleState(coldBody, coldResponse.status), "demo");
@@ -2159,13 +2324,13 @@ test("routes, validates and caches /v2/{city}/blocks", async (t) => {
     );
   });
 
-  const first = await (await f.fetch("/v2/demo/blocks?date=2020-01-01&block=BLK-1")).json();
-  const cached = await (await f.fetch("/v2/demo/blocks?date=2020-01-01&block=BLK-1")).json();
+  const first = await readJson<{ calls: number }>(await f.fetch("/v2/demo/blocks?date=2020-01-01&block=BLK-1"));
+  const cached = await readJson<{ calls: number }>(await f.fetch("/v2/demo/blocks?date=2020-01-01&block=BLK-1"));
   assert.equal(first.calls, 1);
   assert.equal(cached.calls, 1);
   assert.equal(f.requests.length, 1);
 
-  const byVehicle = await (await f.fetch("/v2/demo/blocks?date=2020-01-01&vehicle=V100")).json();
+  const byVehicle = await readJson<{ calls: number }>(await f.fetch("/v2/demo/blocks?date=2020-01-01&vehicle=V100"));
   assert.equal(byVehicle.calls, 2);
 
   assert.equal((await f.fetch("/v2/demo/blocks?date=2020-01-01")).status, 400);
@@ -2173,9 +2338,9 @@ test("routes, validates and caches /v2/{city}/blocks", async (t) => {
   assert.equal((await f.fetch("/v2/demo/blocks?date=bad&block=B1")).status, 400);
   assert.equal(f.requests.length, 2);
 
-  f.cities.providers[0].record_receipts = { "2020-01-01": "2026-12-04T00:00:00Z" };
+  at(f.cities.providers, 0).record_receipts = { "2020-01-01": "2026-12-04T00:00:00Z" };
   t.mock.timers.tick(31_000);
-  const refreshed = await (await f.fetch("/v2/demo/blocks?date=2020-01-01&block=BLK-1")).json();
+  const refreshed = await readJson<{ calls: number }>(await f.fetch("/v2/demo/blocks?date=2020-01-01&block=BLK-1"));
   assert.equal(refreshed.calls, 3);
 });
 
@@ -2193,13 +2358,13 @@ test("routes, validates, canonicalizes and caches /v2/{city}/fleet-supply", asyn
     );
   });
 
-  const first = await (await f.fetch("/v2/demo/fleet-supply?date=2020-01-01")).json();
-  const canonical = await (await f.fetch("/v2/demo/fleet-supply?date=2020-01-01&step=60")).json();
+  const first = await readJson<{ calls: number }>(await f.fetch("/v2/demo/fleet-supply?date=2020-01-01"));
+  const canonical = await readJson<{ calls: number }>(await f.fetch("/v2/demo/fleet-supply?date=2020-01-01&step=60"));
   assert.equal(first.calls, 1);
   assert.equal(canonical.calls, 1);
   assert.equal(f.requests.length, 1);
 
-  const quarter = await (await f.fetch("/v2/demo/fleet-supply?date=2020-01-01&step=15")).json();
+  const quarter = await readJson<{ calls: number }>(await f.fetch("/v2/demo/fleet-supply?date=2020-01-01&step=15"));
   assert.equal(quarter.calls, 2);
   assert.equal(f.requests.length, 2);
 
@@ -2209,9 +2374,9 @@ test("routes, validates, canonicalizes and caches /v2/{city}/fleet-supply", asyn
   assert.equal(f.requests.length, 2);
 
   // Updating that day's receipt rotates the cache key.
-  f.cities.providers[0].record_receipts = { "2020-01-01": "2026-12-04T00:00:00Z" };
+  at(f.cities.providers, 0).record_receipts = { "2020-01-01": "2026-12-04T00:00:00Z" };
   t.mock.timers.tick(31_000);
-  const refreshed = await (await f.fetch("/v2/demo/fleet-supply?date=2020-01-01")).json();
+  const refreshed = await readJson<{ calls: number }>(await f.fetch("/v2/demo/fleet-supply?date=2020-01-01"));
   assert.equal(refreshed.calls, 3);
 });
 
@@ -2248,7 +2413,7 @@ test("routes, validates and caches /v2/{city}/schedule-diff across two service d
   assert.equal(f.requests.length, 1);
 
   // Updating either day's receipt changes pairReceiptScope and forces a fresh read.
-  f.cities.providers[0].record_receipts = { "2020-02-01": "2026-12-04T00:00:00Z" };
+  at(f.cities.providers, 0).record_receipts = { "2020-02-01": "2026-12-04T00:00:00Z" };
   t.mock.timers.tick(31_000);
   assert.deepEqual(await (await f.fetch(path)).json(), { ...payload, calls: 2 });
   assert.equal(f.requests.length, 2);
@@ -2257,7 +2422,8 @@ test("routes, validates and caches /v2/{city}/schedule-diff across two service d
   const futurePath = "/v2/demo/schedule-diff?before=2020-01-01&after=2099-01-01";
   assert.equal((await f.fetch(futurePath)).status, 200);
   const futureKey = [...f.answers.keys()].find((key) => key.includes("2099-01-01"));
-  assert.ok(!futureKey || f.answers.get(futureKey).ttl < 604800);
+  const futureEntry = futureKey ? f.answers.get(futureKey) : undefined;
+  assert.ok(!futureEntry || (futureEntry.ttl ?? 0) < 604800);
 });
 
 test("routes, validates and caches /v2/{city}/missing-data and supports group=week on measure", async (t) => {
@@ -2286,8 +2452,8 @@ test("routes, validates and caches /v2/{city}/missing-data and supports group=we
   });
 
   const path = "/v2/demo/missing-data?from=2020-01-01&to=2020-01-07";
-  assert.equal((await (await f.fetch(path)).json()).calls, 1);
-  assert.equal((await (await f.fetch(path)).json()).calls, 1);
+  assert.equal((await readJson<{ calls: number }>(await f.fetch(path))).calls, 1);
+  assert.equal((await readJson<{ calls: number }>(await f.fetch(path))).calls, 1);
   assert.equal(f.requests.length, 1);
 
   const csv = await f.fetch(`${path}&group=week&format=csv&lang=fr`);
@@ -2296,7 +2462,7 @@ test("routes, validates and caches /v2/{city}/missing-data and supports group=we
 
   const weeklyMeasure = await f.fetch(`${MEASURE}&group=week`);
   assert.equal(weeklyMeasure.status, 200);
-  assert.equal((await weeklyMeasure.json()).group, "week");
+  assert.equal((await readJson<{ group: string }>(weeklyMeasure)).group, "week");
 
   assert.equal((await f.fetch("/v2/demo/missing-data?from=2020-01-01")).status, 400);
   assert.equal((await f.fetch(`${path}&group=hour`)).status, 400);
@@ -2323,8 +2489,8 @@ test("routes, validates and caches /v2/{city}/gps-integrity", async (t) => {
   });
 
   const path = "/v2/demo/gps-integrity?from=2020-01-01&to=2020-01-07";
-  assert.equal((await (await f.fetch(path)).json()).calls, 1);
-  assert.equal((await (await f.fetch(path)).json()).calls, 1);
+  assert.equal((await readJson<{ calls: number }>(await f.fetch(path))).calls, 1);
+  assert.equal((await readJson<{ calls: number }>(await f.fetch(path))).calls, 1);
   assert.equal(f.requests.length, 1);
 
   const csv = await f.fetch(`${path}&group=week&format=csv&lang=fr`);
@@ -2344,14 +2510,14 @@ test("fast un-warmed answers stay in Edge Cache only while warm and slow answers
       "server-timing": `engine;dur=${engineMs}`,
     },
   }));
-  const objects = new Map();
+  const objects = new Map<string, StoredR2Entry>();
   f.env.QUESTION_ANSWERS = {
     async get(key) {
       const saved = objects.get(key);
-      return saved ? { ...saved, body: new Response(saved.body).body } : null;
+      return saved ? r2ObjectFrom(saved) : null;
     },
-    async put(key, body, { httpMetadata }) {
-      objects.set(key, { body, httpMetadata, uploaded: new Date() });
+    async put(key, body, options) {
+      objects.set(key, { body, httpMetadata: options?.httpMetadata, uploaded: new Date() });
     },
   };
 
@@ -2389,7 +2555,7 @@ test("fast un-warmed answers stay in Edge Cache only while warm and slow answers
 });
 
 test("concurrent identical cold misses coalesce into one engine fetch and one R2 put", async (t) => {
-  const gate = Promise.withResolvers();
+  const gate = Promise.withResolvers<void>();
   const f = fixture(t, async () => {
     await gate.promise;
     return Response.json(ANSWER, {
@@ -2397,15 +2563,15 @@ test("concurrent identical cold misses coalesce into one engine fetch and one R2
     });
   });
   let r2Puts = 0;
-  const objects = new Map();
+  const objects = new Map<string, StoredR2Entry>();
   f.env.QUESTION_ANSWERS = {
     async get(key) {
       const saved = objects.get(key);
-      return saved ? { ...saved, body: new Response(saved.body).body } : null;
+      return saved ? r2ObjectFrom(saved) : null;
     },
-    async put(key, body, { httpMetadata }) {
+    async put(key, body, options) {
       r2Puts += 1;
-      objects.set(key, { body, httpMetadata, uploaded: new Date() });
+      objects.set(key, { body, httpMetadata: options?.httpMetadata, uploaded: new Date() });
     },
   };
   // Prime catalog first so the concurrent misses race on the question itself.
@@ -2429,18 +2595,18 @@ test("settled stretch answers persist to R2 even when served fast from engine me
   const f = fixture(t, () => Response.json({ state: ["measured"], value: [10] }, {
     headers: { "x-transit-days-pending": "0", "server-timing": "engine;dur=0.20" },
   }));
-  f.cities.providers[0].stretch_receipts = {
+  at(f.cities.providers, 0).stretch_receipts = {
     days: { "2020-01-01": "a".repeat(64), "2020-01-02": "b".repeat(64) },
     months: { "2020-01": "c".repeat(64) },
   };
-  const objects = new Map();
+  const objects = new Map<string, StoredR2Entry>();
   f.env.QUESTION_ANSWERS = {
     async get(key) {
       const saved = objects.get(key);
-      return saved ? { ...saved, body: new Response(saved.body).body } : null;
+      return saved ? r2ObjectFrom(saved) : null;
     },
-    async put(key, body, { httpMetadata }) {
-      objects.set(key, { body, httpMetadata, uploaded: new Date() });
+    async put(key, body, options) {
+      objects.set(key, { body, httpMetadata: options?.httpMetadata, uploaded: new Date() });
     },
   };
 
@@ -2451,7 +2617,7 @@ test("settled stretch answers persist to R2 even when served fast from engine me
 });
 
 test("leader disconnect during coalesced miss leaves the engine fetch running for followers", async (t) => {
-  const gate = Promise.withResolvers();
+  const gate = Promise.withResolvers<void>();
   let upstreamAborted = false;
   const f = fixture(t, async (request) => {
     request.signal.addEventListener("abort", () => { upstreamAborted = true; });
@@ -2464,21 +2630,19 @@ test("leader disconnect during coalesced miss leaves the engine fetch running fo
 
   const path = `${MEASURE}&line=leader-disconnect`;
   const leaderAbort = new AbortController();
-  const tasks = [];
-  const ctx = { waitUntil: (task) => tasks.push(task) };
+  const tasks: Promise<unknown>[] = [];
+  const ctx = f.context({ waitUntil: (task) => { tasks.push(task); } });
   const p1 = worker.fetch(
     new Request(`https://data.yesid.dev${path}`, {
       headers: { origin: "https://transit1.yesid.dev" },
       signal: leaderAbort.signal,
     }),
-    f.env,
     ctx,
   );
   const p2 = worker.fetch(
     new Request(`https://data.yesid.dev${path}`, {
       headers: { origin: "https://transit1.yesid.dev" },
     }),
-    f.env,
     ctx,
   );
   await new Promise((resolve) => setTimeout(resolve, 10));
@@ -2497,15 +2661,21 @@ test("leader disconnect during coalesced miss leaves the engine fetch running fo
 const LIVE_ORIGIN = "https://live-origin.test";
 const BUNDLE = "trips.0123456789ab.bin";
 
-function stubLiveSources(t, env, { tunnel, r2 = () => new Response(null, { status: 404 }) }) {
-  Object.assign(env, {
+function stubLiveSources(
+  f: ReturnType<typeof fixture>,
+  { tunnel, r2 = () => new Response(null, { status: 404 }) }: {
+    tunnel: (request: Request) => Response | Promise<Response>;
+    r2?: (request: Request) => Response | Promise<Response>;
+  },
+) {
+  Object.assign(f.env, {
     LIVE_ORIGIN,
     TRANSIT1_R2_ENDPOINT: "fixture.r2.cloudflarestorage.com",
     TRANSIT1_R2_READ_ACCESS_KEY_ID: "fixture-key",
     TRANSIT1_R2_READ_SECRET_ACCESS_KEY: "fixture-secret",
   });
-  const calls = { tunnel: [], r2: [] };
-  t.mock.method(globalThis, "fetch", async (input, init) => {
+  const calls: { tunnel: Request[]; r2: Request[] } = { tunnel: [], r2: [] };
+  f.setFetch(async (input, init) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
     if (url.origin === LIVE_ORIGIN) {
@@ -2519,11 +2689,11 @@ function stubLiveSources(t, env, { tunnel, r2 = () => new Response(null, { statu
   return calls;
 }
 
-function snapshotBody(publishedAt, city = "demo") {
+function snapshotBody(publishedAt: string, city = "demo") {
   return JSON.stringify({ city, version: 2, vehicle_positions: [], published_at: publishedAt, published_at_utc: publishedAt });
 }
 
-function jsonObject(body) {
+function jsonObject(body: string) {
   return new Response(body, {
     headers: {
       "content-type": "application/json",
@@ -2532,8 +2702,10 @@ function jsonObject(body) {
   });
 }
 
-function rangeOf(bytes, request, headers = {}) {
-  const [, start, last] = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get("range"));
+function rangeOf(bytes: Buffer, request: Request, headers: Record<string, string> = {}) {
+  const match = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get("range") ?? "");
+  assert.ok(match);
+  const [, start, last] = match;
   const body = bytes.subarray(Number(start), Number(last) + 1);
   return new Response(body, { status: 206, headers: {
     "content-type": "application/octet-stream",
@@ -2543,34 +2715,34 @@ function rangeOf(bytes, request, headers = {}) {
   } });
 }
 
-const isoAgo = (seconds) => new Date(Date.now() - seconds * 1000).toISOString();
+const isoAgo = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
 
 test("a fresh tunnel snapshot is served without reading R2, behind the same 5 s edge cache", async (t) => {
   const f = fixture(t);
   f.env.TRANSIT1_LIVE_ORIGIN_TOKEN = "origin-token";
   const body = snapshotBody(isoAgo(10));
-  const calls = stubLiveSources(t, f.env, { tunnel: () => jsonObject(body) });
+  const calls = stubLiveSources(f, { tunnel: () => jsonObject(body) });
   const first = await f.fetch("/v2/demo/live");
   assert.equal(first.status, 200);
   assert.equal(await first.text(), body);
-  assert.match(first.headers.get("server-timing"), /^src;desc=tunnel, cache;desc=miss/);
-  const [request] = calls.tunnel;
+  assert.match(hdr(first, "server-timing"), /^src;desc=tunnel, cache;desc=miss/);
+  const request = at(calls.tunnel, 0);
   assert.equal(new URL(request.url).pathname, "/live/v2/demo.json");
   assert.equal(request.headers.get("authorization"), "Bearer origin-token");
   assert.equal(request.redirect, "manual");
   assert.equal(calls.r2.length, 0);
   const second = await f.fetch("/v2/demo/live");
   assert.equal(await second.text(), body);
-  assert.match(second.headers.get("server-timing"), /^src;desc=edge/);
+  assert.match(hdr(second, "server-timing"), /^src;desc=edge/);
   assert.equal(calls.tunnel.length, 1);
-  assert.equal([...f.answers.values()][0].ttl, 5);
+  assert.equal(at([...f.answers.values()], 0).ttl, 5);
 });
 
 test("the tunnel falls back to the engine token and refuses unsafe origins", async (t) => {
   const f = fixture(t);
-  const calls = stubLiveSources(t, f.env, { tunnel: () => jsonObject(snapshotBody(isoAgo(1))) });
+  const calls = stubLiveSources(f, { tunnel: () => jsonObject(snapshotBody(isoAgo(1))) });
   await f.fetch("/v2/demo/live");
-  assert.equal(calls.tunnel[0].headers.get("authorization"), "Bearer fixture-token");
+  assert.equal(at(calls.tunnel, 0).headers.get("authorization"), "Bearer fixture-token");
   for (const unsafe of ["http://live-origin.test", "https://user:pw@live-origin.test", "not a url"]) {
     f.answers.clear();
     f.env.LIVE_ORIGIN = unsafe;
@@ -2584,16 +2756,16 @@ test("the tunnel falls back to the engine token and refuses unsafe origins", asy
 test("a failing, missing or stale tunnel copy is checked against R2 and the newer copy wins", async (t) => {
   const f = fixture(t);
   const newer = snapshotBody(isoAgo(60));
-  let tunnel = () => new Response("boom", { status: 502 });
+  let tunnel: (request: Request) => Response | Promise<Response> = () => new Response("boom", { status: 502 });
   let r2Body = newer;
-  const calls = stubLiveSources(t, f.env, {
+  const calls = stubLiveSources(f, {
     tunnel: (request) => tunnel(request),
     r2: () => jsonObject(r2Body),
   });
   const read = async () => {
     f.answers.clear();
     const response = await f.fetch("/v2/demo/live");
-    return { status: response.status, body: await response.text(), source: response.headers.get("server-timing") };
+    return { status: response.status, body: await response.text(), source: hdr(response, "server-timing") };
   };
 
   let result = await read();
@@ -2622,9 +2794,8 @@ test("a failing, missing or stale tunnel copy is checked against R2 and the newe
   assert.equal(result.body, stale);
   assert.match(result.source, /^src;desc=tunnel/);
 
-  r2Body = null;
   calls.r2.length = 0;
-  t.mock.method(globalThis, "fetch", async (input, init) => {
+  f.setFetch(async (input, init) => {
     const request = new Request(input, init);
     if (new URL(request.url).origin === LIVE_ORIGIN) return jsonObject(stale);
     return new Response(null, { status: 500 });
@@ -2644,7 +2815,7 @@ test("live trips range an immutable tunnel bundle without an ETag check", async 
     feed: { family: "trip_updates", captured_at: isoAgo(20) },
     ranges: { "trip:t1": [0, bytes.length] },
   });
-  const calls = stubLiveSources(t, f.env, {
+  const calls = stubLiveSources(f, {
     tunnel: (request) => {
       const path = new URL(request.url).pathname;
       if (path === "/live/v2/demo/trips.json") return jsonObject(index);
@@ -2655,14 +2826,14 @@ test("live trips range an immutable tunnel bundle without an ETag check", async 
   });
   const response = await f.fetch("/v2/demo/live-trips?trip=t1");
   assert.equal(response.status, 200);
-  assert.deepEqual((await response.json()).trip_updates, [trip]);
-  assert.match(response.headers.get("server-timing"), /^src;desc=tunnel/);
+  assert.deepEqual((await readJson<LiveTripsResult>(response)).trip_updates, [trip]);
+  assert.match(hdr(response, "server-timing"), /^src;desc=tunnel/);
   assert.equal(calls.r2.length, 0);
 
   const board = await f.fetch("/v2/demo/live-arrivals?stops=s1");
   assert.equal(board.status, 200);
-  assert.deepEqual((await board.json()).arrivals, []);
-  assert.match(board.headers.get("server-timing"), /^src;desc=tunnel/);
+  assert.deepEqual((await readJson<LiveArrivalsBoard>(board)).arrivals, []);
+  assert.match(hdr(board, "server-timing"), /^src;desc=tunnel/);
   assert.equal(calls.r2.length, 0);
 });
 
@@ -2672,8 +2843,8 @@ test("R2 bundles resolve under live/v2/bundles and unsafe bundle names are refus
   const trip = { trip_id: "t1", stops: [] };
   const bytes = Buffer.from(JSON.stringify(trip));
   let bundle = BUNDLE;
-  const requested = [];
-  stubLiveStorage(t, f.env, (request) => {
+  const requested: string[] = [];
+  stubLiveStorage(f, (request) => {
     const path = new URL(request.url).pathname;
     requested.push(path);
     if (path === "/transit-clean/live/v2/demo/trips.json") {
@@ -2688,7 +2859,7 @@ test("R2 bundles resolve under live/v2/bundles and unsafe bundle names are refus
   });
   const response = await f.fetch("/v2/demo/live-trips?trip=t1");
   assert.equal(response.status, 200);
-  assert.match(response.headers.get("server-timing"), /^src;desc=r2/);
+  assert.match(hdr(response, "server-timing"), /^src;desc=r2/);
   assert.deepEqual(requested, [
     "/transit-clean/live/v2/demo/trips.json",
     `/transit-clean/live/v2/bundles/demo/${BUNDLE}`,
@@ -2705,12 +2876,12 @@ test("R2 bundles resolve under live/v2/bundles and unsafe bundle names are refus
 
 test("non-JSON tunnel responses are rejected and tunnel errors with R2 404 return 503", async (t) => {
   const f = fixture(t);
-  let tunnel = () => new Response("<html>error</html>", {
+  let tunnel: (request: Request) => Response = () => new Response("<html>error</html>", {
     status: 200,
     headers: { "content-type": "text/html", "content-length": "18" },
   });
-  let r2 = () => new Response(null, { status: 404 });
-  stubLiveSources(t, f.env, {
+  let r2: (request: Request) => Response = () => new Response(null, { status: 404 });
+  stubLiveSources(f, {
     tunnel: (request) => tunnel(request),
     r2: (request) => r2(request),
   });
@@ -2740,14 +2911,14 @@ test("non-JSON tunnel responses are rejected and tunnel errors with R2 404 retur
   const recovered = await f.fetch("/v2/demo/live");
   assert.equal(recovered.status, 200);
   assert.equal(await recovered.text(), fallback);
-  assert.match(recovered.headers.get("server-timing"), /^src;desc=r2/);
+  assert.match(hdr(recovered, "server-timing"), /^src;desc=r2/);
 });
 
 test("forwards route_type on standard measure and ranking queries, caches separately, and rejects invalid values", async (t) => {
   const f = fixture(t);
   const busMeasure = await f.fetch(`${MEASURE}&route_type=03`);
   assert.equal(busMeasure.status, 200);
-  assert.equal(new URL(f.requests.at(-1).url).searchParams.get("route_type"), "3");
+  assert.equal(new URL(at(f.requests, -1).url).searchParams.get("route_type"), "3");
 
   // Normalized route_type=3 hits the same cache entry as route_type=03.
   const busMeasureCached = await f.fetch(`${MEASURE}&route_type=3`);
@@ -2759,16 +2930,16 @@ test("forwards route_type on standard measure and ranking queries, caches separa
   assert.equal((await f.fetch(`${MEASURE}&route_type=1`)).status, 200);
   assert.equal((await f.fetch(MEASURE)).status, 200);
   assert.equal(f.requests.length, 3);
-  assert.equal(new URL(f.requests[1].url).searchParams.get("route_type"), "1");
-  assert.equal(new URL(f.requests[2].url).searchParams.has("route_type"), false);
+  assert.equal(new URL(at(f.requests, 1).url).searchParams.get("route_type"), "1");
+  assert.equal(new URL(at(f.requests, 2).url).searchParams.has("route_type"), false);
 
   // Rankings also accept route_type and cache per mode.
   const busRanking = await f.fetch(`${RANKING}&route_type=3`);
   assert.equal(busRanking.status, 200);
-  assert.equal(new URL(f.requests.at(-1).url).searchParams.get("route_type"), "3");
+  assert.equal(new URL(at(f.requests, -1).url).searchParams.get("route_type"), "3");
   const metroRanking = await f.fetch(`${RANKING}&route_type=1`);
   assert.equal(metroRanking.status, 200);
-  assert.equal(new URL(f.requests.at(-1).url).searchParams.get("route_type"), "1");
+  assert.equal(new URL(at(f.requests, -1).url).searchParams.get("route_type"), "1");
   assert.equal(f.requests.length, 5);
 
   // Rejects non-numeric, negative, overly long, or repeated route_type values.

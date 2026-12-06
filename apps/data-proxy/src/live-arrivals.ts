@@ -84,7 +84,7 @@ export async function readLiveArrivals(
   for (let index = 0; index < stops.length; index += 1) {
     const stopId = stops[index];
     const result = results[index];
-    if (!result) continue;
+    if (!stopId || !result) continue;
     if (!feed && result.feed) feed = result.feed;
     for (const update of result.trip_updates ?? []) {
       if (lineFilter && !lineFilter.has(String(update.route_id ?? ""))) continue;

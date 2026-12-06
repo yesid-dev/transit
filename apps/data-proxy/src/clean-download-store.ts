@@ -1,5 +1,5 @@
+import type { ProxyContext } from "./context.ts";
 import { formatRangeHeader, parseContentRange, type ByteRange } from "./http-range.ts";
-import type { ProxyEnv } from "./types.ts";
 
 const R2_ENDPOINT = /^(?:https:\/\/)?((?:[a-z0-9-]+\.)+r2\.cloudflarestorage\.com)\/?$/i;
 const EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
@@ -146,15 +146,16 @@ async function signedHeaders(
   return headers;
 }
 
-export function cleanStorage(env: ProxyEnv): CleanStorage | null {
-  const rawAccessKeyId = env.TRANSIT1_R2_READ_ACCESS_KEY_ID;
-  const rawSecretAccessKey = env.TRANSIT1_R2_READ_SECRET_ACCESS_KEY;
-  const endpoint = R2_ENDPOINT.exec(env.TRANSIT1_R2_ENDPOINT ?? "");
-  if (!rawAccessKeyId || !rawSecretAccessKey || !endpoint) return null;
+export function cleanStorage(ctx: Pick<ProxyContext, "env" | "fetch">): CleanStorage | null {
+  const rawAccessKeyId = ctx.env.TRANSIT1_R2_READ_ACCESS_KEY_ID;
+  const rawSecretAccessKey = ctx.env.TRANSIT1_R2_READ_SECRET_ACCESS_KEY;
+  const endpoint = R2_ENDPOINT.exec(ctx.env.TRANSIT1_R2_ENDPOINT ?? "");
+  const endpointHost = endpoint?.[1];
+  if (!rawAccessKeyId || !rawSecretAccessKey || !endpointHost) return null;
 
   const accessKeyId: string = rawAccessKeyId;
   const secretAccessKey: string = rawSecretAccessKey;
-  const root = `https://${endpoint[1]}/transit-clean/`;
+  const root = `https://${endpointHost}/transit-clean/`;
 
   async function request(
     method: string,
@@ -164,7 +165,7 @@ export function cleanStorage(env: ProxyEnv): CleanStorage | null {
   ): Promise<Response> {
     const path = key.split("/").map(encodeURIComponent).join("/");
     const url = new URL(root + path);
-    return fetch(url, {
+    return ctx.fetch(url, {
       method,
       headers: await signedHeaders(url, method, headers, accessKeyId, secretAccessKey),
       // Use manual redirects so signed headers are never forwarded across hosts.

@@ -131,7 +131,7 @@ test("web, proxy and engine files read by DB tests run DB work", () => {
     "apps/web/src/lib/providers/config.ts",
     "apps/data-proxy/wrangler.toml",
     "apps/data-proxy/src/worker.ts",
-    "apps/data-proxy/test/entrypoint.test.mjs",
+    "apps/data-proxy/test/entrypoint.test.ts",
     "apps/engine/ops/linux/transit-engine-sync.timer",
     "apps/engine/src/transit_engine/timing.py",
   ]) {

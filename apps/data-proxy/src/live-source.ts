@@ -6,8 +6,8 @@ import {
   type CleanObject,
   type CleanStorage,
 } from "./clean-download-store.ts";
+import type { ProxyContext } from "./context.ts";
 import { formatRangeHeader } from "./http-range.ts";
-import type { ProxyEnv } from "./types.ts";
 
 /** How long a tunnel copy may go unpublished before the R2 fallback is also read. */
 export const LIVE_ORIGIN_STALE_SECONDS = 90;
@@ -94,12 +94,12 @@ function expectedContentType(key: string): string | null {
 
 /** Read live/v2 files from the publisher's local origin through its Cloudflare Tunnel. */
 export function tunnelLiveSource(
-  env: ProxyEnv,
+  ctx: Pick<ProxyContext, "env" | "fetch">,
   { timeoutMs = LIVE_ORIGIN_TIMEOUT_MS }: { timeoutMs?: number } = {},
 ): LiveSource | null {
-  const base = originBase(env.LIVE_ORIGIN);
+  const base = originBase(ctx.env.LIVE_ORIGIN);
   if (!base) return null;
-  const token = env.TRANSIT1_LIVE_ORIGIN_TOKEN || env.TRANSIT1_ENGINE_ACCESS_TOKEN;
+  const token = ctx.env.TRANSIT1_LIVE_ORIGIN_TOKEN || ctx.env.TRANSIT1_ENGINE_ACCESS_TOKEN;
   return {
     name: "tunnel",
     async get(key, options) {
@@ -109,7 +109,7 @@ export function tunnelLiveSource(
       const range = options?.range;
       if (range) headers.set("range", formatRangeHeader(range.offset, range.length));
       if (options?.ifMatch) headers.set("if-match", options.ifMatch);
-      const response = await fetch(url, {
+      const response = await ctx.fetch(url, {
         headers,
         // A redirect would carry the bearer token to another host.
         redirect: "manual",
@@ -126,7 +126,8 @@ export function tunnelLiveSource(
       }
       if (response.status === 200 || response.status === 206) {
         const expected = expectedContentType(key);
-        const actual = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
+        const rawType = response.headers.get("content-type") ?? "";
+        const actual = (rawType.split(";")[0] ?? "").trim().toLowerCase();
         if (expected && actual !== expected) {
           await response.body?.cancel();
           throw new Error(`Unexpected content-type from live origin: ${actual || "missing"}`);
@@ -143,8 +144,8 @@ export function tunnelLiveSource(
   };
 }
 
-export function r2LiveSource(env: ProxyEnv): LiveSource | null {
-  const store = cleanStorage(env);
+export function r2LiveSource(ctx: Pick<ProxyContext, "env" | "fetch">): LiveSource | null {
+  const store = cleanStorage(ctx);
   return store ? { name: "r2", get: (key, options) => store.get(key, options) } : null;
 }
 

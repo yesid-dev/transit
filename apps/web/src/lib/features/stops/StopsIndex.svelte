@@ -49,6 +49,7 @@
 	import ListingScreen from '../listing/ListingScreen.svelte';
 	import { finderCells, finderCsv, finderRecordUrl, finderShare } from '../record/finderText.ts';
 	import { createSettledAwait } from '../record/settledRecord.svelte.ts';
+	import { recordAvailabilityReader } from '#lib/site/dayOneRecordContext.ts';
 	import { recordStateFor } from '../record/recordStates.ts';
 	import { countedRecordDays, recordConnection, tally, timingBasis } from '../record/recordText.ts';
 	import { indexCopy, stopErrorLink } from './stops.copy.ts';
@@ -375,10 +376,17 @@
 		cell: codeCell,
 		width: '8ch',
 	};
+	// Day 1: the city has no Record yet, so the list has no Record columns to leave empty.
+	const readAvailability = recordAvailabilityReader();
+	const recordColumns = $derived(readAvailability() === 'recorded');
 	const columns = $derived<DataTableColumn<Row>[]>([
 		{ key: 'lines', header: t('Lines', 'Lignes'), cell: linesCell },
-		{ key: 'onTime', header: about.onTime, numeric: true, cell: shareCell },
-		{ key: 'events', header: eventsHeader, numeric: true, cell: eventsCell },
+		...(recordColumns
+			? [
+					{ key: 'onTime', header: about.onTime, numeric: true, cell: shareCell },
+					{ key: 'events', header: eventsHeader, numeric: true, cell: eventsCell },
+				]
+			: []),
 	]);
 	const countLabel = $derived(
 		countTemplates(
@@ -689,7 +697,7 @@
 				{locale}
 				title={tableTitle}
 				rowHeader={stopHeader}
-				value="onTime"
+				value={recordColumns ? 'onTime' : undefined}
 				{leadingColumn}
 				{reservedColumns}
 				{columns}

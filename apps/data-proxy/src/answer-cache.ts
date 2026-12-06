@@ -1,4 +1,5 @@
 import type { Authorize, EdgeCache, KvStore, R2Store, WaitUntil } from "./types.ts";
+import { isRecord } from "./validate.ts";
 
 export const CLOSED_TTL = 7 * 24 * 60 * 60;
 export const OPEN_TTL = 30;
@@ -308,14 +309,17 @@ export async function cacheDelete(
  * exact numeric tokens via JSON.rawJSON when supported by the runtime.
  */
 function markJsonStale(raw: string): string {
-  const rawJson = JSON.rawJSON;
-  const reviver = typeof rawJson === "function"
+  const rawJsonValue: unknown = Reflect.get(JSON, "rawJSON");
+  const rawJson = typeof rawJsonValue === "function"
+    ? (rawJsonValue as (text: string) => unknown)
+    : undefined;
+  const reviver = rawJson
     ? (_key: string, value: unknown, context?: { source?: string }): unknown =>
       typeof value === "number" && context?.source ? rawJson(context.source) : value
     : undefined;
   const parsed: unknown = JSON.parse(raw, reviver as Parameters<typeof JSON.parse>[1]);
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return raw;
-  const { stale: _ignored, ...rest } = parsed as Record<string, unknown>;
+  if (!isRecord(parsed)) return raw;
+  const { stale: _ignored, ...rest } = parsed;
   return JSON.stringify({ stale: true, ...rest });
 }
 

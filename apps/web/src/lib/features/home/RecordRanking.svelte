@@ -8,7 +8,7 @@
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import { stopNameFallback } from '#lib/site/absence.ts';
 	import RecordDataTable, { type RecordTableRow } from '../record/RecordDataTable.svelte';
-	import RecordPending from '../record/RecordPending.svelte';
+	import RecordOutcome from '../record/RecordOutcome.svelte';
 	import type { RecordSkeletonSpec } from '../record/recordWaiting.ts';
 	import StateMark from '../record/StateMark.svelte';
 	import { lastGoodNote } from '../record/recordText.ts';
@@ -94,26 +94,26 @@
 	{#if answer.coverage_note}<p>{answer.coverage_note[locale]}</p>{/if}
 {/snippet}
 
+{#snippet ranked(answer: RankingAnswer, lastGood: true | undefined)}
+	{#if lastGood}<p>{lastGoodNote[locale]}</p>{/if}
+	{#if answer.rows.length}
+		{#await directory}
+			{@render rows(answer)}
+		{:then names}
+			{@render rows(answer, names)}
+		{/await}
+	{:else}
+		{@const gap = rankingState(answer, locale)}
+		<StateMark state={gap.state} {locale} />
+		{#if gap.detail}<p class="text-muted-foreground">{gap.detail}</p>{/if}
+	{/if}
+{/snippet}
+
 <div class="min-w-0" data-slot="record-ranking">
 	<h3 class="font-semibold">{heading ?? title}</h3>
-	{#await ranking}
-		{#key ranking}<RecordPending {locale} answer={ranking} shape={waiting} />{/key}
-	{:then result}
-		{#if result.kind === 'busy'}<RecordPending {locale} busy shape={waiting} />
-		{:else if result.kind !== 'answer'}<p>{overviewCopy[locale].unavailable}</p>
-		{:else}
-			{#if result.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
-			{#if result.answer.rows.length}
-				{#await directory}
-					{@render rows(result.answer)}
-				{:then names}
-					{@render rows(result.answer, names)}
-				{/await}
-			{:else}
-				{@const gap = rankingState(result.answer, locale)}
-				<StateMark state={gap.state} {locale} />
-				{#if gap.detail}<p class="text-muted-foreground">{gap.detail}</p>{/if}
-			{/if}
-		{/if}
-	{/await}
+	<RecordOutcome reading={ranking} {locale} shape={waiting} waitFor={ranking} restart>
+		{#snippet unavailable()}<p>{overviewCopy[locale].unavailable}</p>{/snippet}
+		{#snippet gap({ answer, lastGood })}{@render ranked(answer, lastGood)}{/snippet}
+		{#snippet children(answer, { lastGood })}{@render ranked(answer, lastGood)}{/snippet}
+	</RecordOutcome>
 </div>
