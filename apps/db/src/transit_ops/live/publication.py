@@ -183,9 +183,9 @@ class ObjectStorageTarget:
         self.storage.delete_overwritable(f"{self.prefix}{key}")
 
     def bundle_present(self, key: str) -> bool:
-        # Avoid remote HEAD requests; BUNDLE_REFRESH_SECONDS rewrites before expiry.
-        del key
-        return True
+        # No remote HEAD requests: BUNDLE_REFRESH_SECONDS rewrites before expiry. A
+        # backend on this machine is cheap to check, so a removed bundle is rewritten.
+        return self.storage.is_remote or self.storage.exists(f"{self.prefix}{key}")
 
     def prunable_bundles(
         self, bundle_dir: str, *, generations: Sequence[str], keep: int
@@ -494,6 +494,20 @@ class LivePublication:
                 )
                 failures.append(
                     TargetFailure(state.spec.target, failure.operation, failure.location, detail)
+                )
+            except _STORAGE_ERRORS as error:
+                # A failure outside a target call, such as packing the trips, still
+                # fails this target only: the next target keeps its own publication.
+                detail = format_storage_error(error)
+                location = f"live/v2/{city}"
+                LOGGER.error(
+                    "Live publication failed for %s during prepare publication at %s (%s)",
+                    city,
+                    location,
+                    detail,
+                )
+                failures.append(
+                    TargetFailure(state.spec.target, "prepare publication", location, detail)
                 )
             else:
                 state.last_published = now

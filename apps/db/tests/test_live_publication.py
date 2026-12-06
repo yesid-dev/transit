@@ -801,6 +801,44 @@ def test_failed_trip_bundle_and_prune_log_detail_without_secrets(
     assert "deadbeef" not in caplog.text
 
 
+def test_local_object_storage_rewrites_bundle_deleted_outside_publisher(tmp_path: Path):
+    store = LocalBronzeStorage("fallback", tmp_path / "fallback")
+    publication = LivePublication(
+        [TargetSpec(ObjectStorageTarget(store, "clean/"), content_addressed_bundles=True)]
+    )
+    snap = _snapshot(NOW, 10)
+    assert publication.publish(snap, NOW).ok
+    index = json.loads(store.read_bytes("clean/live/v2/demo/trips.json"))
+    bundle_path = tmp_path / "fallback/clean/live/v2/bundles/demo" / index["bundle"]
+    assert bundle_path.exists()
+
+    # A backend on this machine is checked, so a bundle removed outside comes back.
+    bundle_path.unlink()
+    assert publication.publish(snap, NOW + timedelta(seconds=20)).ok
+    assert bundle_path.exists()
+
+
+def test_failure_while_packing_trips_fails_each_target_alone(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise ValueError("trips cannot be packed")
+
+    monkeypatch.setattr("transit_ops.live.publication.trip_partitions", refuse)
+    first = MemoryPublicationTarget()
+    second = MemoryPublicationTarget(prefix="clean/")
+    publication = LivePublication([TargetSpec(first), TargetSpec(second)])
+
+    with caplog.at_level(logging.ERROR):
+        outcome = publication.publish(_snapshot(NOW, 10), NOW)
+
+    # The first target's failure does not withhold the second target's snapshot.
+    assert [failure.operation for failure in outcome.failures] == ["prepare publication"] * 2
+    assert "live/v2/demo.json" in first.objects
+    assert "clean/live/v2/demo.json" in second.objects
+    assert caplog.text.count("ValueError: trips cannot be packed") == 2
+
+
 def test_size_limit_leaves_main_snapshot_published():
     target = MemoryPublicationTarget()
     publication = LivePublication([TargetSpec(target)], max_trip_bundle_bytes=1)
