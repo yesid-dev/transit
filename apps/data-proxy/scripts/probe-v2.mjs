@@ -140,6 +140,63 @@ export async function probeWebHealth({ fetchFn = fetch, webOrigin = WEB_ORIGIN, 
   });
 }
 
+/** @param {{ fetchFn?: typeof fetch; dataOrigin?: string; webOrigin?: string }} [options] */
+export async function probeWebPages({
+  fetchFn = fetch,
+  dataOrigin = DATA_ORIGIN,
+  webOrigin = WEB_ORIGIN,
+} = {}) {
+  let catalog;
+  const catalogFailure = await check("transit1-web cities", async () => {
+    const result = await readJson(fetchFn, `${dataOrigin}/v2/cities`);
+    if (!result.ok) return result.reason;
+    catalog = result.body;
+    const cities = catalog?.providers;
+    const valid = Array.isArray(cities) && cities.length > 0 &&
+      cities.every((city) => /^[a-z\d][a-z\d_-]{0,63}$/.test(city?.id ?? "") && city.inputs) &&
+      cities.some(({ id }) => id === catalog.default_provider);
+    return valid ? null : "shape";
+  });
+  if (catalogFailure) return [catalogFailure];
+
+  const cities = catalog.providers;
+  const defaultCity = cities.find(({ id }) => id === catalog.default_provider);
+  const recordedCity = defaultCity?.record_through != null
+    ? defaultCity
+    : cities.find(({ record_through }) => record_through != null);
+  const firstDayCity = cities.find(({ record_through, inputs }) =>
+    record_through == null && (inputs.vehicle_positions === true || inputs.trip_updates === true),
+  );
+  const selected = [];
+  for (const city of [defaultCity, recordedCity, firstDayCity]) {
+    if (city && !selected.some(({ id }) => id === city.id)) selected.push(city);
+  }
+
+  const results = await Promise.all(selected.map(({ id }) => check(`transit1-web ${id} page`, async () => {
+    let response;
+    try {
+      response = await fetchFn(`${webOrigin}/?provider=${id}`, {
+        redirect: "follow",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        headers: { "cache-control": "no-cache", "user-agent": "Transit-site-probe" },
+      });
+    } catch (error) {
+      return errorReason(error);
+    }
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      return statusReason(response);
+    }
+    if (!response.headers.get("content-type")?.includes("text/html")) {
+      await response.body?.cancel();
+      return "shape";
+    }
+    const body = await response.text();
+    return body.includes("<html") && body.includes("Transit") ? null : "shape";
+  })));
+  return results.filter(Boolean);
+}
+
 /** @param {{ fetchFn?: typeof fetch; dataOrigin?: string; requireFresh?: boolean; now?: () => number; wait?: (ms: number) => Promise<void> }} [options] */
 export async function probeV2({
   fetchFn = fetch,
@@ -275,9 +332,12 @@ export async function probeV2({
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const dataOrigin = process.env.CANONICAL_BASE;
+  const webOrigin = process.env.V2_WEB_ORIGIN;
   const result = await Promise.all([
-    probeV2({ dataOrigin: process.env.CANONICAL_BASE }),
-    probeWebHealth({ webOrigin: process.env.V2_WEB_ORIGIN, commit: process.argv[2] }),
+    probeV2({ dataOrigin }),
+    probeWebHealth({ webOrigin, commit: process.argv[2] }),
+    probeWebPages({ dataOrigin, webOrigin }),
   ]);
   const failures = result.flat().filter(Boolean);
   if (failures.length) {

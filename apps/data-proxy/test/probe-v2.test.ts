@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { probeV2, probeWebHealth } from "../scripts/probe-v2.mjs";
+import { probeV2, probeWebHealth, probeWebPages } from "../scripts/probe-v2.mjs";
 
 type ProbeFetch = typeof fetch;
 
@@ -274,6 +274,103 @@ test("web health requires the new worker and the deployed SHA when supplied", as
   for (const change of [{ service: "transit-web" }, { commit: "b".repeat(40) }]) {
     assert.equal(await probeWebHealth({ fetchFn: async () => Response.json({ ...health, ...change }), commit }), "transit1-web health failed (shape)");
   }
+});
+
+test("web pages probe loads the default recorded-day city and first live first-day city while following redirects", async () => {
+  const html = () => new Response("<!doctype html><html><head><title>Transit</title></head><body></body></html>", {
+    status: 200,
+    headers: { "content-type": "text/html; charset=utf-8" },
+  });
+  const catalog = {
+    default_provider: "recorded_city",
+    providers: [
+      { id: "recorded_city", record_through: day, inputs: { vehicle_positions: true } },
+      { id: "schedule_only", record_through: null, inputs: { static_schedule: true } },
+      { id: "first_day_a", record_through: null, inputs: { trip_updates: true } },
+      { id: "first_day_b", record_through: null, inputs: { vehicle_positions: true } },
+    ],
+  };
+
+  const visited: string[] = [];
+  const okFetch: ProbeFetch = async (url, init) => {
+    const target = new URL(url instanceof Request ? url.url : url);
+    if (target.origin === "https://data.example" && target.pathname === "/v2/cities") {
+      assert.equal(init?.redirect, "manual");
+      return Response.json(catalog);
+    }
+    assert.equal(target.origin, "https://web.example");
+    assert.equal(init?.redirect, "follow");
+    visited.push(target.pathname + target.search);
+    return html();
+  };
+  assert.deepEqual(
+    await probeWebPages({
+      fetchFn: okFetch,
+      dataOrigin: "https://data.example",
+      webOrigin: "https://web.example",
+    }),
+    [],
+  );
+  assert.deepEqual(visited, ["/?provider=recorded_city", "/?provider=first_day_a"]);
+
+  const cases: Array<[string, () => Response, string]> = [
+    [
+      "/?provider=first_day_a",
+      () => new Response("secret stack url_hash_unavailable", { status: 500 }),
+      "transit1-web first_day_a page failed (HTTP 500)",
+    ],
+    [
+      "/?provider=recorded_city",
+      () => new Response("secret upstream error", { status: 502 }),
+      "transit1-web recorded_city page failed (HTTP 502)",
+    ],
+    [
+      "/?provider=first_day_a",
+      () => new Response("<html>missing marker</html>", { headers: { "content-type": "text/html" } }),
+      "transit1-web first_day_a page failed (shape)",
+    ],
+    [
+      "/?provider=first_day_a",
+      () => Response.json({ secret: "not html" }),
+      "transit1-web first_day_a page failed (shape)",
+    ],
+  ];
+  for (const [failingPath, respond, expected] of cases) {
+    const failures = await probeWebPages({
+      dataOrigin: "https://data.example",
+      webOrigin: "https://web.example",
+      fetchFn: async (url, init) => {
+        const target = new URL(url instanceof Request ? url.url : url);
+        if (target.origin === "https://data.example") return Response.json(catalog);
+        assert.equal(init?.redirect, "follow");
+        return target.pathname + target.search === failingPath ? respond() : html();
+      },
+    });
+    assert.deepEqual(failures, [expected]);
+    assert.doesNotMatch(failures.join("\n"), /secret|url_hash_unavailable/);
+  }
+
+  // When every city has a recorded day, only the default city is fetched.
+  const allRecordedVisited: string[] = [];
+  assert.deepEqual(
+    await probeWebPages({
+      dataOrigin: "https://data.example",
+      webOrigin: "https://web.example",
+      fetchFn: async (url) => {
+        const target = new URL(url instanceof Request ? url.url : url);
+        if (target.origin === "https://data.example") {
+          return Response.json({
+            default_provider: "recorded_city",
+            providers: [{ id: "recorded_city", record_through: day, inputs: { trip_updates: true } }],
+          });
+        }
+        allRecordedVisited.push(target.pathname + target.search);
+        return html();
+      },
+    }),
+    [],
+  );
+  assert.deepEqual(allRecordedVisited, ["/?provider=recorded_city"]);
 });
 
 test("multi-endpoint live feeds match by family and reject any failed endpoint", async () => {

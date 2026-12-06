@@ -440,34 +440,80 @@ const server = createServer((request, response) => {
 	}
 	if (url.pathname === '/v2/cities' && !url.search) {
 		const { default_provider, providers } = JSON.parse(files['/v1/providers.json']);
+		const scope = request.headers['x-transit-fixture-scope'];
 		response.writeHead(200, { 'content-type': 'application/json' }).end(
 			JSON.stringify({
 				default_provider,
 				cleaning_version: 12,
-				providers: providers.map((provider) => ({
-					...provider,
-					attribution: JSON.parse(files[`/v1/${provider.id}/manifest.json`]).attribution,
-					timezone: 'America/Toronto',
-					...(request.headers['x-transit-fixture-scope'] === 'record-yesterday'
-						? { record_through: '2026-11-25' }
-						: process.env.TRANSIT_E2E_DAILY_ARTWORK === '1'
-							? { record_through: '2026-11-23' }
-							: {}),
-					download_licence: {
-						attribution: sourceCredits[provider.id],
-						source: declaredSources[provider.id],
-					},
-					bounds: provider.max_bounds,
-					...(provider.id === 'octranspo'
-						? { name_separators: { ends: '<>', languages: '~', language_order: ['en', 'fr'] } }
-						: {}),
-					lines_without_live_data: [
-						{
-							route_types: [provider.id === 'stm' ? 1 : 0],
-							route_ids: provider.id === 'stm' ? ['m2'] : [],
+				providers: [
+					...providers.map((provider) => ({
+						...provider,
+						attribution: JSON.parse(files[`/v1/${provider.id}/manifest.json`]).attribution,
+						timezone: 'America/Toronto',
+						...(scope === 'record-yesterday' || scope === 'first-day'
+							? { record_through: '2026-11-25' }
+							: process.env.TRANSIT_E2E_DAILY_ARTWORK === '1'
+								? { record_through: '2026-11-23' }
+								: {}),
+						download_licence: {
+							attribution: sourceCredits[provider.id],
+							source: declaredSources[provider.id],
 						},
-					],
-				})),
+						bounds: provider.max_bounds,
+						...(provider.id === 'octranspo'
+							? { name_separators: { ends: '<>', languages: '~', language_order: ['en', 'fr'] } }
+							: {}),
+						lines_without_live_data: [
+							{
+								route_types: [provider.id === 'stm' ? 1 : 0],
+								route_ids: provider.id === 'stm' ? ['m2'] : [],
+							},
+						],
+					})),
+					...(scope === 'first-day'
+						? [
+								{
+									id: 'first_day',
+									labels: {
+										en: { city: 'Harbourview', operator: 'Harbour Transit' },
+										fr: {
+											city: 'Havre-sur-Mer',
+											operator: 'Transport du Havre',
+											city_of: 'de Havre-sur-Mer',
+										},
+									},
+									fit_bounds: [-73.62, 45.49, -73.57, 45.53],
+									max_bounds: [-73.7, 45.45, -73.5, 45.57],
+									bounds: [-73.7, 45.45, -73.5, 45.57],
+									geocode_context: 'Harbourview, Québec',
+									posters_url: null,
+									alert_links: {},
+									timezone: 'America/Toronto',
+									record_from: new Intl.DateTimeFormat('en-CA', {
+										timeZone: 'America/Toronto',
+									}).format(new Date()),
+									record_through: null,
+									attribution: null,
+									download_licence: {
+										attribution: {
+											en: 'Fixture open data licence.',
+											fr: 'Licence de données ouvertes de test.',
+										},
+										source: { en: 'Harbour Transit', fr: 'de Transport du Havre' },
+									},
+									inputs: {
+										static_schedule: true,
+										gis_static: true,
+										trip_updates: true,
+										vehicle_positions: true,
+										i3_alerts: true,
+										service_alerts: false,
+									},
+									lines_without_live_data: [],
+								},
+							]
+						: []),
+				],
 			}),
 		);
 		return;
@@ -475,7 +521,7 @@ const server = createServer((request, response) => {
 	const live = /^\/v2\/([a-z0-9_-]+)\/(live|live-trips)$/.exec(url.pathname);
 	if (live) {
 		const [, city] = live;
-		if (!['stm', 'octranspo'].includes(city)) {
+		if (!['stm', 'octranspo', 'first_day'].includes(city)) {
 			response.writeHead(404).end();
 			return;
 		}
@@ -539,8 +585,8 @@ const server = createServer((request, response) => {
 					city,
 					feed: {
 						...feed('trip_updates', 90),
-						captured_at: tripScope ? timestamp : generated_utc,
-						source_at: tripScope ? timestamp : generated_utc,
+						captured_at: tripScope || city === 'first_day' ? timestamp : generated_utc,
+						source_at: tripScope || city === 'first_day' ? timestamp : generated_utc,
 					},
 					trip_updates,
 				}),
@@ -577,10 +623,10 @@ const server = createServer((request, response) => {
 				feeds: {
 					vehicle_positions: feed('vehicle_positions', 60),
 					trip_updates: feed('trip_updates', 90),
-					...(city === 'stm' ? { i3_alerts: feed('alerts', 900) } : {}),
+					...(city !== 'octranspo' ? { i3_alerts: feed('alerts', 900) } : {}),
 				},
 				vehicle_positions: [vehicle],
-				alerts: city === 'stm' ? [] : null,
+				alerts: city !== 'octranspo' ? [] : null,
 			}),
 		);
 		return;
@@ -713,6 +759,9 @@ const server = createServer((request, response) => {
 			installLineRecordFixtures(city, editionRoutes, routeDirections, editionStops);
 		for (const stop of fromRoute) {
 			if (!editionStops.has(stop.id)) editionStops.set(stop.id, stop);
+		}
+		if (city === 'first_day' && editionStops.has('S1')) {
+			editionStops.set('S1', { ...editionStops.get('S1'), routes: ['24'] });
 		}
 		if (city === 'stm' && kind === 'schedule-index') {
 			for (const id of registeredScheduleLines) {
