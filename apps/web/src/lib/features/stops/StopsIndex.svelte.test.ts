@@ -65,3 +65,31 @@ describe('StopsIndex on Day 1', () => {
 		expect(table?.textContent).toMatch(/Stop arrivals/);
 	});
 });
+
+describe('StopsIndex while the Engine is busy', () => {
+	const recordedCity = { ...provider, record_through: '2026-12-04' } as unknown as PublicCity;
+	const busy = {
+		...props,
+		provider: recordedCity,
+		record: {
+			period: { from: '2026-12-04', to: '2026-12-04', preset: null },
+			city: 'newcity',
+			punctuality: { kind: 'busy' as const },
+		},
+	};
+
+	it('asks for patience instead of calling the record unavailable', () => {
+		const view = render(StopsIndex, { props: busy });
+		expect(view.container.querySelector('[data-record-busy]')).not.toBeNull();
+		expect(view.container.textContent).toMatch(/Waiting for a turn/);
+		expect(view.container.textContent).not.toMatch(/temporarily unavailable|Unavailable/);
+	});
+
+	it('still says unavailable when the Engine did not answer', () => {
+		const view = render(StopsIndex, {
+			props: { ...busy, record: { ...busy.record, punctuality: { kind: 'timeout' as const } } },
+		});
+		expect(view.container.querySelector('[data-record-busy]')).toBeNull();
+		expect(view.container.textContent).toMatch(/The record is temporarily unavailable\./);
+	});
+});

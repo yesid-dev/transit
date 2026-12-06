@@ -19,6 +19,7 @@ import {
 	methodEvidence,
 	singularCount,
 } from '#lib/site/presenter.ts';
+import { answered, recordOutcome } from '../record/recordOutcome.ts';
 import { recordState } from '../record/recordStates.ts';
 import type {
 	EngineResult,
@@ -29,12 +30,9 @@ import type {
 } from '#lib/server/engine.ts';
 import type { loadStopRecord, StopSection } from '#lib/server/stopRecord.ts';
 
-export function stopLowCoverage(result: EngineResult<RecordAnswer>) {
-	return (
-		result.kind === 'answer' &&
-		'value' in result.answer &&
-		insufficientRecordCoverage(result.answer)
-	);
+/** A rate too thinly observed here to give: Not measured, with its reason. */
+export function stopLowCoverage(answer: RecordAnswer | null) {
+	return !!answer && 'value' in answer && insufficientRecordCoverage(answer);
 }
 
 export async function stopArchiveAvailability(record: Ready<ReturnType<typeof loadStopRecord>>) {
@@ -45,18 +43,22 @@ export async function stopArchiveAvailability(record: Ready<ReturnType<typeof lo
 		('value' in answer &&
 			answer.state === 'measured' &&
 			Object.values(answer.value).some((value) => typeof value === 'number' && value !== 0));
-	const hasResult = (result: EngineResult<RecordAnswer>) =>
-		result.kind === 'answer' &&
-		('value' in result.answer || 'cells' in result.answer) &&
-		(hasReading(result.answer) ||
-			('cells' in result.answer && result.answer.cells.some(hasReading)));
+	const hasResult = (result: EngineResult<RecordAnswer>) => {
+		const answer = answered(recordOutcome(result))?.answer;
+		return (
+			!!answer &&
+			('value' in answer || 'cells' in answer) &&
+			(hasReading(answer) || ('cells' in answer && answer.cells.some(hasReading)))
+		);
+	};
 	if (results.some(hasResult)) return 'available';
 	// A trip can have a known outcome even when the record has no timing reading here.
 	const delivery = await record.delivery;
 	if (hasResult(delivery)) return 'available';
 	results.push(delivery);
-	if (results.some((result) => result.kind === 'busy')) return 'busy';
-	return results.every((result) => result.kind === 'answer') ? 'empty' : 'unavailable';
+	const outcomes = results.map((result) => recordOutcome(result));
+	if (outcomes.some(({ kind }) => kind === 'busy')) return 'busy';
+	return outcomes.every((outcome) => answered(outcome)) ? 'empty' : 'unavailable';
 }
 
 export const stopSectionTitles = {
@@ -112,15 +114,15 @@ export function stopEvidenceSample(
 }
 
 export function presentStopLead(
-	result: Extract<EngineResult<RecordMeasure>, { kind: 'answer' }>,
+	answer: RecordMeasure,
+	lastGood: true | undefined,
 	sentence: string,
 	locale: Locale,
 ) {
-	const { answer } = result;
 	const { classified, observed_trips } = answer.evidence.counts;
 	const trips = answer.evidence.trip_ids?.length ?? observed_trips;
 	const lead = presentRecordLead(
-		result,
+		lastGood ? { kind: 'answer', answer, lastGood } : { kind: 'answer', answer },
 		'on_time',
 		{
 			sentence,
@@ -279,19 +281,16 @@ export function stopCitation(
 		.join(' ');
 }
 
-export function stopComparison(
-	stop: RecordMeasure,
-	network: EngineResult<RecordAnswer>,
-	locale: Locale,
-) {
-	if (network.kind !== 'answer' || !('value' in network.answer)) return undefined;
+/** The network's answer, when it brought one, is the baseline; without it there is no comparison. */
+export function stopComparison(stop: RecordMeasure, network: RecordAnswer | null, locale: Locale) {
+	if (!network || !('value' in network)) return undefined;
 	if (
-		stop.evidence.start_date !== network.answer.evidence.start_date ||
-		stop.evidence.end_date !== network.answer.evidence.end_date
+		stop.evidence.start_date !== network.evidence.start_date ||
+		stop.evidence.end_date !== network.evidence.end_date
 	)
 		return undefined;
 	const stopShare = measuredShare(stop, 'on_time');
-	const networkShare = measuredShare(network.answer, 'on_time');
+	const networkShare = measuredShare(network, 'on_time');
 	if (stopShare == null || networkShare == null) return undefined;
 	// From the shares as shown (one decimal), so the reader's own subtraction matches: 64.1% and
 	// 54.9% are 9.2 points apart, never 9.1 from the unrounded shares.

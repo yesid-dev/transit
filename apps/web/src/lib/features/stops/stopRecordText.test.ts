@@ -145,21 +145,18 @@ it('cites the stop, dates, scope, and versions and marks older results', () => {
 
 it('compares measured shares over the same dates in both languages', () => {
 	const stop = { ...answer, value: { on_time: 0.751 } };
-	const network = { kind: 'answer', answer: { ...answer, value: { on_time: 0.807 } } } as const;
+	const network = { ...answer, value: { on_time: 0.807 } };
 	expect(stopComparison(stop, network, 'en')).toBe(
 		'5.6 points below the network, which was at 80.7% over the same dates.',
 	);
 	expect(stopComparison(stop, network, 'fr')).toMatch(
 		/^5,6 points sous la part du réseau, qui était de 80,7\s% sur les mêmes dates\.$/,
 	);
-	expect(stopComparison(stop, { kind: 'unreachable' }, 'en')).toBeUndefined();
+	expect(stopComparison(stop, null, 'en')).toBeUndefined();
 	expect(
 		stopComparison(
 			stop,
-			{
-				...network,
-				answer: { ...network.answer, evidence: { ...answer.evidence, start_date: '2026-11-01' } },
-			},
+			{ ...network, evidence: { ...answer.evidence, start_date: '2026-11-01' } },
 			'en',
 		),
 	).toBeUndefined();
@@ -181,7 +178,7 @@ it.each(['en', 'fr'] as const)(
 it('takes the point difference from the shares as shown', () => {
 	// 54.94% and 64.06% show as 54.9% and 64.1%: the reader subtracts 9.2, not 9.1.
 	const stop = { ...answer, value: { on_time: 0.5494 } };
-	const network = { kind: 'answer', answer: { ...answer, value: { on_time: 0.6406 } } } as const;
+	const network = { ...answer, value: { on_time: 0.6406 } };
 	expect(stopComparison(stop, network, 'en')).toBe(
 		'9.2 points below the network, which was at 64.1% over the same dates.',
 	);

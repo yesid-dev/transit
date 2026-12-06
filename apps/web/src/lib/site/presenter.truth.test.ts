@@ -84,7 +84,7 @@ it('keeps an insufficient-coverage answer distinct from an unavailable answer an
 		'Not measured: too little observed · 40.0% of 200 scheduled stops observed',
 	);
 	expect(lead.evidence).toBeUndefined();
-	const stop = presentStopLead({ kind: 'answer', answer }, scope.sentence, 'en');
+	const stop = presentStopLead(answer, undefined, scope.sentence, 'en');
 	expect(stop.sentence).toBe(
 		'80 of 200 scheduled stop arrivals were observed here on these dates.',
 	);

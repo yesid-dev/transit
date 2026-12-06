@@ -49,6 +49,7 @@
 	import ListingScreen from '../listing/ListingScreen.svelte';
 	import { finderCells, finderCsv, finderRecordUrl, finderShare } from '../record/finderText.ts';
 	import { createSettledAwait } from '../record/settledRecord.svelte.ts';
+	import { answered, recordOutcome } from '../record/recordOutcome.ts';
 	import { recordAvailabilityReader } from '#lib/site/dayOneRecordContext.ts';
 	import { recordStateFor } from '../record/recordStates.ts';
 	import { countedRecordDays, recordConnection, tally, timingBasis } from '../record/recordText.ts';
@@ -133,9 +134,12 @@
 	const result = $derived<StopListingResult | null>(
 		loadedSearch ? (loadedSearch.finderRecord?.punctuality ?? null) : initialResult(),
 	);
+	// The listing's Day 1 is its missing Record columns; the reading itself is decided as usual.
+	const outcome = $derived(recordOutcome(result));
+	const reading = $derived(answered(outcome));
 	const cells = $derived(finderCells(result, 'stop'));
-	const answer = $derived(result?.kind === 'answer' ? result.answer : undefined);
-	const evidence = $derived(result?.kind === 'answer' ? result.answer.evidence : undefined);
+	const answer = $derived(reading?.answer);
+	const evidence = $derived(reading?.answer.evidence);
 	const counts = $derived(result?.totals?.counts);
 	const observed = $derived(result?.totals?.observed);
 	const sample = $derived(
@@ -468,11 +472,12 @@
 		>{/each}{/snippet}
 {#snippet shareCell(row: Row)}
 	{#if row.share !== null}<strong>{recordPercent(row.share, locale)}</strong>
-	{:else if record && !result}
+	{:else if record && (outcome.kind === 'pending' || outcome.kind === 'busy')}
+		<!-- Busy waits for its turn like a reading still on its way: never "Unavailable". -->
 		<Skeleton class="ms-auto h-4 w-12 max-w-full" />
 	{:else}<RecordTableValue
 			{locale}
-			text={result && result.kind !== 'answer' ? t('Unavailable', 'Indisponible') : null}
+			text={outcome.kind === 'unavailable' ? t('Unavailable', 'Indisponible') : null}
 			state={row.state}
 		/>{/if}
 {/snippet}
@@ -593,7 +598,7 @@
 		evidence={evidence
 			? {
 					sample: sample ?? '',
-					lastGood: result?.kind === 'answer' && result.lastGood,
+					lastGood: reading?.lastGood,
 				}
 			: undefined}
 	/>
@@ -726,8 +731,10 @@
 			/>
 			{@render moreAction?.()}
 		{/if}
-		{#if result && result.kind !== 'answer' && !searchFailed && listing && !updatingSearch}
-			{#if result.kind === 'unconfigured'}
+		{#if (outcome.kind === 'busy' || outcome.kind === 'unavailable') && !searchFailed && listing && !updatingSearch}
+			{#if outcome.kind === 'busy'}
+				<RecordPending {locale} busy />
+			{:else if outcome.connection === 'unconfigured'}
 				<p>{recordConnection.unconfigured[locale]}</p>
 			{:else}
 				<RecordUnavailable
@@ -766,7 +773,7 @@
 									)
 								: '',
 							timingBasis(counts, locale),
-							result?.kind === 'answer' ? result.answer.coverage_note?.[locale] : '',
+							answer?.coverage_note?.[locale] ?? '',
 						]
 							.filter(Boolean)
 							.join(' ')

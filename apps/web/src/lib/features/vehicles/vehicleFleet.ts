@@ -1,5 +1,6 @@
 import { intl, type Locale } from '#lib/i18n/index.ts';
 import type { EngineResult, RecordAnswer, RecordSeries } from '#lib/server/engine.ts';
+import { recordOutcome } from '#lib/features/record/recordOutcome.ts';
 import { recordStateFor, type RecordState } from '#lib/features/record/recordStates.ts';
 
 export const fleetPageSize = 20;
@@ -91,16 +92,21 @@ export function projectVehicleFleet(answer: RecordSeries, view: FleetView, local
 	};
 }
 
+/** A city whose vehicles are not tracked: the answer says so, with no rows to project. */
+const fleetNotTracked = { state: 'not_tracked' } as const;
+
+export type VehicleFleetAnswer = EngineResult<
+	ReturnType<typeof projectVehicleFleet> | typeof fleetNotTracked
+>;
+
 export function projectFleetAnswer(
 	result: EngineResult<RecordAnswer>,
 	view: FleetView,
 	locale: Locale,
-) {
+): VehicleFleetAnswer {
+	if (recordOutcome(result).kind === 'not_tracked')
+		return { kind: 'answer', answer: fleetNotTracked };
 	if (result.kind !== 'answer') return result;
-	if ('state' in result.answer && result.answer.state === 'not_tracked')
-		return { kind: 'not_tracked' as const };
-	if (!('cells' in result.answer)) return { kind: 'unreachable' as const };
+	if (!('cells' in result.answer)) return { kind: 'unreachable' };
 	return { ...result, answer: projectVehicleFleet(result.answer, view, locale) };
 }
-
-export type VehicleFleetAnswer = ReturnType<typeof projectFleetAnswer>;

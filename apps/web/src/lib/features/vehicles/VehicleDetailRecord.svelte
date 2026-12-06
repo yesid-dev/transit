@@ -48,6 +48,7 @@
 	import StateMark from '#lib/features/record/StateMark.svelte';
 	import { recordSectionLinks } from '#lib/features/record/recordLinks.ts';
 	import { recordState, recordStateFor } from '#lib/features/record/recordStates.ts';
+	import { answered, recordOutcome } from '#lib/features/record/recordOutcome.ts';
 	import {
 		lastGoodNote,
 		recordConnection,
@@ -145,8 +146,17 @@
 	const serviceFacts: RecordWaiting = { shape: 'facts', count: 3 };
 	const lineShape: RecordWaiting = { shape: 'rows', count: 3, lines: 2, lead: 'plate' };
 	const dayShape: RecordWaiting = { shape: 'table', rows: 7, header: false };
-	const measureOf = (result: EngineResult<Answer> | null) =>
-		result?.kind === 'answer' && 'value' in result.answer ? result.answer : null;
+	const measureOf = (result: EngineResult<Answer> | null) => {
+		const answer = answered(recordOutcome(result))?.answer;
+		return answer && 'value' in answer ? answer : null;
+	};
+	/** The vehicle's service reading, when it measured the vehicle in service on some day. */
+	const inService = (result: EngineResult<Answer>) => {
+		const answer = measureOf(result);
+		return answer?.state === 'measured' && (answer.value.vehicle_days_in_service ?? 0) > 0
+			? answer
+			: null;
+	};
 	// Readings that came drawn on the server are used at once; streamed ones when they arrive.
 	const serviceResult = createSettledAwait(() => service?.answer);
 	const timingResult = createSettledAwait(() => timing?.answer);
@@ -251,16 +261,19 @@
 				<RecordPending shape="answer" {locale} answer={service.answer} />
 			</div>
 		{:then result}
-			{#if result.kind === 'busy'}
+			{@const outcome = recordOutcome(result)}
+			{@const arrived = answered(outcome)}
+			{@const serving = inService(result)}
+			{#if outcome.kind === 'busy'}
 				<div class="vehicle-answer" data-slot="screen-answer">
 					<RecordPending shape="answer" {locale} busy />
 				</div>
-			{:else if result.kind === 'unreachable' && result.retry}
+			{:else if outcome.kind === 'unavailable' && outcome.retry}
 				<div class="vehicle-answer" class:held={streamedService} data-slot="screen-answer">
-					<RecordUnavailable {locale} retry={result.retry} />
+					<RecordUnavailable {locale} retry={outcome.retry} />
 				</div>
-			{:else if result.kind === 'answer' && 'value' in result.answer && result.answer.state === 'measured' && (result.answer.value.vehicle_days_in_service ?? 0) > 0}
-				{@const answer = result.answer}
+			{:else if serving}
+				{@const answer = serving}
 				{@const serviceDays = vehicleServiceDays(answer, locale)}
 				{@const serviceSample = sampleFor(answer)}
 
@@ -288,11 +301,10 @@
 							{#if silentNote}<p class="mt-2">{silentNote}</p>{/if}
 						{/if}
 					{/await}
-					{#if result.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
+					{#if arrived?.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
 				</div>
 			{:else}
-				{@const reading =
-					result.kind === 'answer' && 'value' in result.answer ? result.answer : null}
+				{@const reading = measureOf(result)}
 				{@const noReports =
 					reading?.state === 'measured' &&
 					reading.evidence.days_included.length > 0 &&
@@ -312,14 +324,14 @@
 										'Aucun signalement les jours mesurés. Cela ne veut pas dire que le véhicule était hors service.',
 									)
 								: noReport
-							: result.kind !== 'answer'
-								? recordConnection[result.kind][locale]
+							: outcome.kind === 'unavailable'
+								? recordConnection[outcome.connection][locale]
 								: state === 'not_tracked'
 									? notTracked[locale]
 									: recordState(state)[locale]}
-						actions={result.kind === 'answer' ? actions : undefined}
+						actions={arrived ? actions : undefined}
 					/>
-					{#if result.kind === 'answer' && result.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
+					{#if arrived?.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
 				</div>
 			{/if}
 		{/await}
@@ -339,8 +351,9 @@
 							/></DashboardGrid
 						>
 					{:then result}
-						{#if result.kind === 'answer' && 'value' in result.answer && result.answer.state === 'measured' && (result.answer.value.vehicle_days_in_service ?? 0) > 0}
-							{@const answer = result.answer}
+						{@const serving = inService(result)}
+						{#if serving}
+							{@const answer = serving}
 							{@const serviceDays = vehicleServiceDays(answer, locale)}
 							{@const {
 								vehicle_days_in_service: active,

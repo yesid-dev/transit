@@ -1,0 +1,69 @@
+import { render } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
+import { describe, expect, it, vi } from 'vitest';
+import { dayOneRecordContext } from '#lib/site/dayOneRecordContext.ts';
+import LineRecord from './LineRecord.svelte';
+
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('$app/state', () => ({
+	page: { url: new URL('https://transit.yesid.dev/lines/10?provider=newcity'), data: {} },
+}));
+
+const unanswered = { kind: 'unconfigured' as const };
+const sections = [
+	'punctuality',
+	'daily',
+	'hourly',
+	'directions',
+	'stops',
+	'waiting',
+	'offered',
+	'delivery',
+	'late',
+	'crowding',
+	'alerts',
+	'frequency',
+	'boundaries',
+] as const;
+const record = {
+	period: { from: '2026-12-04', to: '2026-12-04' },
+	city: 'newcity',
+	line: '10',
+	direction: null,
+	directionalFrequency: null,
+	network: unanswered,
+	networkDaily: unanswered,
+	sections: sections.map((section) => ({ section, answer: unanswered })),
+};
+const heading = createRawSnippet(() => ({ render: () => '<h1>Line 10</h1>' }));
+const props = {
+	heading,
+	name: 'Line 10',
+	locale: 'en' as const,
+	url: new URL('https://transit.yesid.dev/lines/10?provider=newcity'),
+	record,
+	headsigns: { 0: 'North', 1: 'South' },
+	stopNames: { S1: 'Main Street' },
+	stopCodes: { S1: '1001' },
+	operator: 'New City Transit',
+} as unknown as Parameters<typeof LineRecord>[1];
+const dayOne = {
+	title: 'No full day recorded yet',
+	text: 'Capture started 4 December 2026. The first full-day record will appear after that service day closes.',
+	live: null,
+};
+
+describe('LineRecord on Day 1', () => {
+	it('keeps the title and draws no empty Record cards', () => {
+		const view = render(LineRecord, { props, context: dayOneRecordContext(() => dayOne) });
+		expect(view.getByText('Line 10')).toBeTruthy();
+		expect(view.container.querySelector('[data-slot="record-card"]')).toBeNull();
+		expect(view.container.textContent).not.toMatch(/unavailable|Schedule|Where and when/);
+	});
+
+	it('draws every card for a city with a Closed day', () => {
+		const view = render(LineRecord, { props });
+		expect(view.getByText('Where and when it fails')).toBeTruthy();
+		expect(view.container.textContent).toMatch(/The record is temporarily unavailable\./);
+	});
+});

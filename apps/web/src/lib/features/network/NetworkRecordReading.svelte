@@ -17,6 +17,8 @@
 	import RecordSkeleton from '../record/RecordSkeleton.svelte';
 	import { skeletonBlockSize, type RecordWaiting } from '../record/recordWaiting.ts';
 	import { countedRecordDays, lastGoodNote, recordConnection } from '../record/recordText.ts';
+	import { answered } from '../record/recordOutcome.ts';
+	import { recordOutcomeReader } from '../record/recordOutcomeReader.ts';
 
 	let {
 		answer,
@@ -55,6 +57,12 @@
 		foot?: boolean;
 	} = $props();
 	const reserved = $derived(skeletonBlockSize(waiting));
+	const readings = recordOutcomeReader();
+	/** The reading's answer, when it is one this card draws (a ranking is not). */
+	function drawn(result: EngineResult<RecordAnswer>) {
+		const answer = readings.answer(result);
+		return answer && !('rows' in answer) ? answer : null;
+	}
 
 	function sample(result: RecordMeasure | RecordSeries) {
 		const values = (key: string) => {
@@ -88,30 +96,29 @@
 				{#key answer}<RecordPending {locale} {answer} shape={waiting} />{/key}
 				{#if more}<RecordSkeleton shape={more} />{/if}
 			{:then result}
-				{#if result.kind === 'busy'}<RecordPending {locale} busy shape={waiting} />
+				{@const outcome = readings.outcome(result)}
+				{@const arrived = answered(outcome)}
+				{#if outcome.kind === 'busy'}<RecordPending {locale} busy shape={waiting} />
 					{#if more}<RecordSkeleton shape={more} />{/if}
-				{:else if result.kind !== 'answer'}<p>{recordConnection.unreachable[locale]}</p>
-				{:else if !('rows' in result.answer)}
-					{@render reading(result.answer)}
-					{#if result.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
+				{:else if outcome.kind === 'unavailable'}<p>{recordConnection.unreachable[locale]}</p>
+				{:else if arrived && !('rows' in arrived.answer)}
+					{@render reading(arrived.answer)}
+					{#if arrived.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
 				{/if}
 			{/await}
 		</div>
 		{@render after?.()}
 		{#snippet evidence()}
 			{#await answer}<WaitingFoot />{:then result}
-				{#if foot && result.kind === 'answer' && !('rows' in result.answer)}
-					<RecordEvidenceLine
-						evidence={result.answer.evidence}
-						sample={sample(result.answer)}
-						{locale}
-					/>
+				{@const counted = drawn(result)}
+				{#if foot && counted}
+					<RecordEvidenceLine evidence={counted.evidence} sample={sample(counted)} {locale} />
 				{/if}
 			{/await}
 		{/snippet}
 		{#snippet toggle()}
 			{#await answer then result}
-				{#if result.kind === 'answer' && !('rows' in result.answer)}
+				{#if drawn(result)}
 					{#if control}{@render control()}{/if}
 				{/if}
 			{/await}

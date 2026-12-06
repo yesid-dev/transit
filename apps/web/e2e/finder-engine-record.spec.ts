@@ -453,21 +453,29 @@ for (const locale of ['en', 'fr'] as const) {
 		}
 	});
 
-	test(`${locale} stops offers one retry when the reading ends busy`, async ({
+	test(`${locale} stops wait for a busy reading and offer one retry when it fails`, async ({
 		page,
 		request,
 		stopSearch,
 	}) => {
 		const { questions } = stopSearch;
+		const unavailable = fr
+			? 'Le bilan est temporairement indisponible.'
+			: 'The record is temporarily unavailable.';
+		// A busy Engine asks for patience while the page asks again; it is never unavailable.
 		await page.goto(`${prefix}/stops?${query.replace('2026-11-08', '2026-11-06')}&q=Fixture`);
 		await expect(page.locator('html[data-hydrated]')).toBeAttached();
 		const results = page.locator('#stop-results');
-		await expect(
-			results.getByText(
-				fr ? 'Le bilan est temporairement indisponible.' : 'The record is temporarily unavailable.',
-				{ exact: true },
-			),
-		).toHaveCount(1);
+		await expect(results.locator('[data-record-busy]')).toHaveCount(1);
+		await expect(results.getByText(unavailable, { exact: true })).toHaveCount(0);
+		await expect(results.getByRole('button', { name: fr ? 'Réessayer' : 'Try again' })).toHaveCount(
+			0,
+		);
+
+		// An Engine that did not answer is unavailable, with one retry that asks once.
+		await page.goto(`${prefix}/stops?${query.replace('2026-11-08', '2026-11-05')}&q=Fixture`);
+		await expect(page.locator('html[data-hydrated]')).toBeAttached();
+		await expect(results.getByText(unavailable, { exact: true })).toHaveCount(1);
 		await expect(
 			results.getByText(fr ? 'Calcul en cours…' : 'Calculating…', { exact: true }),
 		).toHaveCount(0);

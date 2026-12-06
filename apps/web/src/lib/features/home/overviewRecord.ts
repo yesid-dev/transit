@@ -15,10 +15,11 @@ import {
 	rateStateText,
 	coverageText,
 	presentRecordLead,
-	recordConnection,
 	tally,
+	unansweredText,
 } from '../record/recordText.ts';
 import { comparePeriods, periodDays } from './periodComparison.ts';
+import { answered, recordOutcome } from '../record/recordOutcome.ts';
 import { recordState, recordStateFor, type RecordState } from '../record/recordStates';
 export { dateRange, tally };
 
@@ -34,16 +35,18 @@ export function measureText(
 	period: DateWindow,
 	locale: Locale,
 ): string {
-	if (result.kind !== 'answer') return recordConnection[result.kind][locale];
-	const answer = result.answer;
+	const outcome = recordOutcome(result);
+	const answer = answered(outcome)?.answer;
+	if (!answer) return unansweredText(outcome, locale);
 	if (answer.state !== 'measured') return rateStateText(answer, locale);
 
 	const value = answer.value[answer.measure === 'trips_run' ? 'trips_run' : 'on_time'];
 	const { on_time, classified, ran, eligible } = answer.evidence.counts;
 	const punctuality = answer.measure !== 'trips_run';
 	const [top, bottom] = punctuality ? [on_time, classified] : [ran, eligible];
+	// A measured answer without its figure or counts is Not measured, never a failure.
 	if (value == null || top == null || bottom == null || bottom === 0)
-		return recordConnection.unreachable[locale];
+		return recordState('not_measured')[locale];
 
 	const share = recordPercent(value, locale);
 	const dates = dateRange(period, locale);
@@ -64,10 +67,23 @@ export function comparisonText(
 	previous: EngineResult<MeasureAnswer>,
 	locale: Locale,
 ): string | null {
-	if (current.kind !== 'answer' || previous.kind !== 'answer') return null;
-	if (current.answer.state !== 'measured' || previous.answer.state !== 'measured') return null;
-	const now = comparisonSample(current.answer);
-	const then = comparisonSample(previous.answer);
+	const now = measuredAnswer(current);
+	const then = measuredAnswer(previous);
+	if (!now || !then) return null;
+	return periodComparisonText(comparisonSample(now), comparisonSample(then), locale);
+}
+
+/** The answer a reading brought, when it measured its figure. */
+function measuredAnswer(result: EngineResult<MeasureAnswer>) {
+	const answer = answered(recordOutcome(result))?.answer;
+	return answer?.state === 'measured' ? answer : null;
+}
+
+function periodComparisonText(
+	now: ReturnType<typeof comparisonSample>,
+	then: ReturnType<typeof comparisonSample>,
+	locale: Locale,
+): string | null {
 	if (!now || !then) return null;
 	const change = comparePeriods(now, then);
 	if (!change) return null;
@@ -117,9 +133,8 @@ export function citationText(answer: MeasureAnswer, period: DateWindow, locale: 
 }
 
 export function overviewValue(result: EngineResult<MeasureAnswer>, measure: string) {
-	return result.kind === 'answer' && result.answer.state === 'measured'
-		? (result.answer.value[measure] ?? null)
-		: null;
+	const answer = measuredAnswer(result);
+	return answer ? (answer.value[measure] ?? null) : null;
 }
 
 export function overviewLead(
@@ -136,8 +151,9 @@ export function overviewLead(
 }
 
 export function overviewState(result: EngineResult<MeasureAnswer>, locale: Locale) {
-	if (result.kind !== 'answer') return { sentence: recordConnection[result.kind][locale] };
-	const { answer } = result;
+	const outcome = recordOutcome(result);
+	const answer = answered(outcome)?.answer;
+	if (!answer) return { sentence: unansweredText(outcome, locale) };
 	const state = answer.state === 'measured' ? 'not_measured' : answer.state;
 	const isTrips = answer.measure === 'trips_run';
 	const count = answer.evidence.counts[isTrips ? 'eligible' : 'classified'];

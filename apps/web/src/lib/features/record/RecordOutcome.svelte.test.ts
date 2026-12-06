@@ -68,8 +68,8 @@ describe('RecordOutcome', () => {
 			expect(view.getByText(said.unconfigured)).toBeTruthy();
 		});
 
-		it(`offers a retry the screen passes when the Engine is unreachable (${locale})`, () => {
-			const view = show({ kind: 'unreachable' }, { retry: () => {} });
+		it(`offers the reading's own retry when the Engine is unreachable (${locale})`, () => {
+			const view = show({ kind: 'unreachable', retry: () => {} });
 			expect(view.getByRole('button')).toBeTruthy();
 		});
 
