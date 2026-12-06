@@ -57,6 +57,17 @@ const city = {
 // A city on its first capture day: no complete day yet.
 const dayOneCity = { ...city, record_through: null, record_from: '2026-12-05' };
 
+function serverUrl(pathname: string): URL {
+	const url = new URL(`https://transit.yesid.dev${pathname}`);
+	// Server load addresses forbid reading `hash` (`url_hash_unavailable`).
+	Object.defineProperty(url, 'hash', {
+		get() {
+			throw new Error('url_hash_unavailable');
+		},
+	});
+	return url;
+}
+
 function serverEvent(lang: 'fr' | undefined, pathname: string, binding = true) {
 	return {
 		params: lang ? { lang } : {},
@@ -274,6 +285,38 @@ describe('root server layout boot', () => {
 		const request = serverEvent(undefined, path);
 		harness.bootProvider.mockResolvedValue({ ...selection(null), provider });
 		await expect(loadServerLayout(request)).resolves.toMatchObject({ v1: null });
+	});
+
+	it('never reads url.hash in the root server load for first-day or recorded-day cities', async () => {
+		const { bootProvider: realBootProvider } =
+			await vi.importActual<typeof import('#lib/live/boot.ts')>('#lib/live/boot.ts');
+		const recorded = { ...city, id: 'city_a' };
+		const firstDay = { ...dayOneCity, id: 'city_b' };
+		const catalog = {
+			default_provider: 'city_a',
+			providers: [recorded, firstDay],
+		};
+		harness.bootProvider.mockImplementation((url: URL) =>
+			realBootProvider(url, async () => catalog as never),
+		);
+
+		const firstDayRequest = {
+			...serverEvent(undefined, '/status?provider=city_b'),
+			url: serverUrl('/status?provider=city_b'),
+		};
+		await expect(loadServerLayout(firstDayRequest)).rejects.toMatchObject({
+			status: 307,
+			location: '/status?provider=city_b&frameMode=live',
+		});
+
+		const recordedRequest = {
+			...serverEvent(undefined, '/status?provider=city_a'),
+			url: serverUrl('/status?provider=city_a'),
+		};
+		await expect(loadServerLayout(recordedRequest)).resolves.toMatchObject({
+			providerId: 'city_a',
+			loadSnapshots: false,
+		});
 	});
 
 	it('does not redirect unmatched 404 routes for a first-day city', async () => {

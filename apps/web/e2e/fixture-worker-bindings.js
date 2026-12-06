@@ -2,6 +2,7 @@
 // Requests for each scenario need their own application cache.
 export const fixtureWorkerBindings = {
 	alerts: 'FIXTURE_ALERTS',
+	'first-day': 'FIXTURE_FIRST_DAY',
 	'lines-named': 'FIXTURE_LINES_NAMED',
 	'record-yesterday': 'FIXTURE_RECORD_YESTERDAY',
 	'schedule-isolation': 'FIXTURE_SCHEDULE_ISOLATION',
