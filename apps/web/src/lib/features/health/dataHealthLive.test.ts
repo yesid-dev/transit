@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'vitest';
+import {
+	captureDisplayState,
+	type CaptureFeed,
+	type CaptureSnapshot,
+} from '#lib/live/captureSnapshot.ts';
+import { readDataHealthFeeds } from './dataHealthLive.ts';
+
+const NOW = Date.parse('2026-06-21T12:00:00Z');
+const ago = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
+
+function feed(family: CaptureFeed['family'], overrides: Partial<CaptureFeed> = {}): CaptureFeed {
+	return {
+		family,
+		captured_at: ago(10),
+		source_at: ago(10),
+		fresh_for_seconds: 60,
+		source_lag_seconds: 0,
+		read_failed: false,
+		expected_every_seconds: 30,
+		...overrides,
+	};
+}
+
+function snapshot(feeds: CaptureFeed[]): CaptureSnapshot {
+	return {
+		version: 2,
+		city: 'demo',
+		published_at: ago(5),
+		stable_vehicle_ids: true,
+		feeds: Object.fromEntries(feeds.map((entry, index) => [`f${index}`, entry])),
+		vehicle_positions: [],
+		alerts: [],
+	};
+}
+
+describe('Data health capture feed reading', () => {
+	// Compare the old captureDisplayState reading beside readDataHealthFeeds on every capture state.
+	// Two intentional differences align Data health with the Feed health union in GLOSSARY.md:
+	// 1. Unknown age (future timestamp) counts as stale -> State "Late", listed in lateNames.
+	// 2. Late + read_failed is a failed refresh -> State "Refresh unavailable", still listed in lateNames.
+	const rows = [
+		{
+			name: 'never captured',
+			input: { captured_at: null, source_at: null },
+			old: 'no_live_data',
+			enState: 'No live data',
+			frState: 'Aucune donnée en direct',
+			fresh: 0,
+			late: false,
+		},
+		{
+			name: 'captured in the future',
+			input: { captured_at: ago(-600), source_at: ago(-600) },
+			old: 'unknown',
+			enState: 'Late',
+			frState: 'En retard',
+			fresh: 0,
+			late: true,
+		},
+		{
+			name: 'late',
+			input: { captured_at: ago(900), source_at: ago(900) },
+			old: 'stale',
+			enState: 'Late: last received 15 min ago',
+			frState: 'En retard : dernière réception il y a 15 min',
+			fresh: 0,
+			late: true,
+		},
+		{
+			name: 'late and unread',
+			input: { captured_at: ago(900), source_at: ago(900), read_failed: true },
+			old: 'stale',
+			enState: 'Refresh unavailable',
+			frState: 'Actualisation indisponible',
+			fresh: 0,
+			late: true,
+		},
+		{
+			name: 'current but unread',
+			input: { read_failed: true },
+			old: 'refresh_unavailable',
+			enState: 'Refresh unavailable',
+			frState: 'Actualisation indisponible',
+			fresh: 0,
+			late: false,
+		},
+		{
+			name: 'current',
+			input: {},
+			old: 'live',
+			enState: 'Fresh',
+			frState: 'À jour',
+			fresh: 1,
+			late: false,
+		},
+	] as const;
+
+	for (const [family, enLabel, frLabel] of [
+		['vehicle_positions', 'Vehicle positions', 'Positions des véhicules'],
+		['trip_updates', 'Trip updates', 'Mises à jour des trajets'],
+		['alerts', 'Service alerts', 'Avis de service'],
+	] as const) {
+		it.each(rows)(
+			`reads a $name ${family} feed in English and French`,
+			({ input, old, enState, frState, fresh, late }) => {
+				const entry = feed(family, input);
+				const answer = snapshot([entry]);
+				expect(captureDisplayState(entry, NOW, answer.published_at)).toBe(old);
+
+				const en = readDataHealthFeeds(answer, NOW, 'en');
+				expect(en.freshCount).toBe(fresh);
+				expect(en.lateNames).toEqual(late ? [enLabel] : []);
+				expect(en.rows[0]?.state).toBe(enState);
+
+				const fr = readDataHealthFeeds(answer, NOW, 'fr');
+				expect(fr.freshCount).toBe(fresh);
+				expect(fr.lateNames).toEqual(late ? [frLabel] : []);
+				expect(fr.rows[0]?.state).toBe(frState);
+			},
+		);
+	}
+});

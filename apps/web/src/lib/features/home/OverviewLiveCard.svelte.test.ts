@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import { observePhoneSwitch } from '#lib/features/record/__fixtures__/observePhoneSwitch.ts';
+import { healthFrom, type HealthShape } from '#lib/live/__fixtures__/feedHealth.ts';
 import { ManifestSchema } from '#lib/schemas/index.ts';
 import { overviewCopy } from './overviewRecord.copy';
 import { lateLines } from './overviewRecord';
@@ -32,7 +33,7 @@ function renderLive(
 	counts: { non_responding: number | null; scheduled_now?: number },
 	noticePublications?: readonly string[],
 ) {
-	const family = { phase: 'ready', health: { state: 'live', retained: true } };
+	const family = { phase: 'ready', health: healthFrom({ state: 'live', ageSeconds: 10 }) };
 	createLiveStore.mockReturnValue({
 		start: vi.fn(),
 		stop: vi.fn(),
@@ -125,5 +126,94 @@ it.each([
 	(locale, missing, counts) => {
 		const row = renderLive(locale, counts);
 		expect(row.getByText(missing)).toBeVisible();
+	},
+);
+
+it.each([
+	[
+		'en',
+		'source-unreadable',
+		'Live · unreadable file from Example Transit',
+		'Example Transit published a live file that could not be read. Showing the last readable data, updated 5 minutes ago.',
+	],
+	[
+		'fr',
+		'source-unreadable',
+		'En direct · fichier illisible de la Société Exemple',
+		'La Société Exemple a publié un fichier en direct illisible. Les dernières données lisibles, mises à jour il y a 5 minutes, restent affichées.',
+	],
+	['en', 'unknown', 'Live · late', 'Live data is late. Showing data last updated 5 minutes ago.'],
+	[
+		'fr',
+		'unknown',
+		'En direct · en retard',
+		'Les données en direct sont en retard. Les données affichées ont été mises à jour il y a 5 minutes.',
+	],
+] as const)(
+	'speaks the shared late notice and stamp on the Live now card (%s, %s)',
+	(locale, gap, expectedStamp, expectedNotice) => {
+		const healthShape: HealthShape = { state: 'stale', ageSeconds: 300, gap };
+		const alertHealthShape: HealthShape = { state: 'stale', ageSeconds: 600, gap };
+		createLiveStore.mockReturnValue({
+			start: vi.fn(),
+			stop: vi.fn(),
+			familyStates: {
+				network: { phase: 'ready', health: healthFrom(healthShape) },
+				alerts: { phase: 'ready', health: healthFrom(alertHealthShape) },
+			},
+			alerts: { alerts: [{ id: 'a1' }] },
+			network: {
+				generated_utc: generated,
+				vehicles_in_service: 5,
+				status_dist: { early: 1, on_time: 1, late: 3, unknown: 0 },
+				non_responding: 2,
+				scheduled_now: 10,
+				late_lines: [],
+			},
+		});
+		render(OverviewLiveCard, {
+			props: {
+				locale,
+				manifest,
+				alertsAvailable: true,
+				operator: locale === 'fr' ? 'Société Exemple' : 'Example Transit',
+				operatorOf: locale === 'fr' ? 'de la Société Exemple' : undefined,
+				link: (path) => path,
+			},
+		});
+		expect(document.querySelector('[data-slot="stamp"]')).toHaveTextContent(expectedStamp);
+		expect(screen.getByText(expectedNotice, { collapseWhitespace: false })).toBeVisible();
+	},
+);
+
+it.each([
+	['en', 'Live numbers unavailable'],
+	['fr', 'Chiffres en direct indisponibles'],
+] as const)(
+	'keeps an unloaded failed feed as unavailable without a late notice in %s',
+	(locale, unavailable) => {
+		createLiveStore.mockReturnValue({
+			start: vi.fn(),
+			stop: vi.fn(),
+			familyStates: {
+				network: { phase: 'failed', health: healthFrom({ state: 'failed-no-data' }) },
+				alerts: { phase: 'failed', health: healthFrom({ state: 'failed-no-data' }) },
+			},
+			alerts: null,
+			network: null,
+		});
+		render(OverviewLiveCard, {
+			props: {
+				locale,
+				manifest,
+				alertsAvailable: false,
+				operator: 'Example Transit',
+				link: (path) => path,
+			},
+		});
+		expect(screen.getByText(unavailable)).toBeVisible();
+		expect(document.body.textContent).not.toMatch(
+			/Live data is late|Les données en direct sont en retard/,
+		);
 	},
 );

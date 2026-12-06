@@ -3,7 +3,6 @@ import { livePresentation, type LivePresentationInput } from './livePresentation
 import type { LiveFamilyState } from './store.svelte';
 import { healthFrom, type HealthShape } from './__fixtures__/feedHealth.ts';
 import { copy as mapCopy } from '#lib/features/map/map.copy.ts';
-import { tripCopy } from '#lib/features/trips/trips.copy.ts';
 import { liveDataLate, liveDataLateShort } from '#lib/site/format/gaps.ts';
 import { formatRelativeSeconds, formatUtc } from '#lib/utils/time.ts';
 
@@ -85,14 +84,6 @@ describe.each(['en', 'fr'] as const)('Live notice in %s', (locale) => {
 		).toBe('none');
 		expect(
 			present({ vehicles: family(), trips: { ...stale(), active: false } }, { locale }).notice.kind,
-		).toBe('none');
-	});
-	it('ignores trip notices outside the shown active families', () => {
-		expect(
-			present({ trips: stale() }, { locale, page: 'trip', families: ['vehicles'] }).notice.kind,
-		).toBe('none');
-		expect(
-			present({ trips: { ...stale(), active: false } }, { locale, page: 'trip' }).notice.kind,
 		).toBe('none');
 	});
 	it('keeps selected failures first, including a failed first load and competing failures', () => {
@@ -186,24 +177,6 @@ describe.each(['en', 'fr'] as const)('Live notice in %s', (locale) => {
 			expect(result.stamp.degraded).toBe(true);
 		}
 	});
-	it('words a late trip report as a Live notice and keeps the refresh-unavailable message', () => {
-		const late = present({ trips: family({ state: 'stale' }) }, { locale, page: 'trip' });
-		expect(late.notice).toMatchObject({
-			kind: 'report-behind',
-			message: liveDataLate('unknown', null, locale, { age: formatRelativeSeconds(20, locale) }),
-			tone: 'warning',
-		});
-		const failed = present(
-			{ trips: family({ state: 'refresh-unavailable', isStale: true }) },
-			{ locale, page: 'trip' },
-		);
-		expect(failed.notice).toMatchObject({
-			kind: 'refresh-unavailable',
-			message: tripCopy[locale].refreshUnavailable,
-			body: tripCopy[locale].retainedReport,
-			tone: 'warning',
-		});
-	});
 	it('names the agency when the late data is its gap, and Transit when it is Transit’s', () => {
 		const agency = { name: 'Example Transit', frenchOf: 'd’Example Transit' };
 		for (const gap of ['source-unreadable', 'source-unreachable', 'transit'] as const) {
@@ -238,7 +211,7 @@ it('selects Live age and its timestamp from the oldest shown non-alert family', 
 			trips: family({ ageSeconds: 93600, ageSource: 'serving-capture', ageTimestamp: capture }),
 			alerts: family({ ageSeconds: 999999 }),
 		},
-		{ page: 'trip' },
+		{ page: 'network' },
 	);
 	expect(result.stamp).toMatchObject({
 		ageSeconds: 93600,
@@ -253,7 +226,7 @@ it.each(['en', 'fr'] as const)('prints the age source timestamp after 24 hours i
 	const timeZone = 'America/Los_Angeles';
 	const result = present(
 		{ trips: family({ ageSeconds: 93600, ageSource: 'serving-capture', ageTimestamp: capture }) },
-		{ page: 'trip', locale, timeZone },
+		{ page: 'network', locale, timeZone },
 	);
 	expect(result.stamp.ageText).toBe(
 		formatUtc(capture, locale, {
@@ -272,7 +245,7 @@ it.each(['en', 'fr'] as const)('prints the age source timestamp after 24 hours i
 it('propagates unknown age instead of recomputing from a valid publication', () => {
 	const result = present(
 		{ vehicles: family(), trips: family({ state: 'stale', ageSeconds: null }) },
-		{ page: 'trip' },
+		{ page: 'network' },
 	);
 	expect(result.stamp.ageSeconds).toBeNull();
 	expect(result.stamp.ageText).toBe('unknown');

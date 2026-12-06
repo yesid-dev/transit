@@ -14,10 +14,12 @@
 	import VehicleMapPreview from './VehicleMapPreview.svelte';
 	import { vehicleLocationRoute } from './vehicleLocationRoute.ts';
 	import {
+		agencyName,
 		tickingLiveStamp,
 		liveStatusWords,
 		recordDate,
 		relativeReportAge,
+		type AgencyName,
 	} from '#lib/site/presenter.ts';
 	import * as Sheet from '@yesid/ui/sheet';
 	import { onMount, untrack, type Snippet } from 'svelte';
@@ -39,7 +41,8 @@
 	import { closeSentence } from '#lib/site/format/sentence.ts';
 	import { OCCUPANCY_LABELS } from '#lib/providers/enumLabels.ts';
 	import { createLiveStore } from '#lib/live/store.svelte.ts';
-	import { feedAge, feedIsStale } from '#lib/live/feedHealth.ts';
+	import { feedAge, feedIsStale, feedRetained } from '#lib/live/feedHealth.ts';
+	import { lateNotice } from '#lib/live/liveNotice.ts';
 	import {
 		getScheduleShapes,
 		withScheduleShapes,
@@ -49,7 +52,12 @@
 	import type { Manifest, RouteFile, Vehicle } from '#lib/schemas/index.ts';
 	import type { SlimStopsIndex } from '#lib/providers/repositories/stopsSlim.ts';
 	import { vehicleHref } from './vehicleLinks.ts';
-	import { vehicleHeadline, vehicleStatus } from './vehicleText.ts';
+	import {
+		vehicleHeadline,
+		vehicleLastPositionNotice,
+		vehicleNoReportNotice,
+		vehicleStatus,
+	} from './vehicleText.ts';
 
 	let {
 		manifest,
@@ -59,6 +67,7 @@
 		url,
 		city,
 		operator,
+		agency,
 		recordHref,
 		lastSeen = null,
 		titleBlock,
@@ -70,6 +79,7 @@
 		url: URL;
 		city: string;
 		operator?: string;
+		agency?: AgencyName | null;
 		recordHref?: string;
 		/** When the record last saw this vehicle in service, for the not-reporting state. */
 		lastSeen?: Awaitable<VehicleLastSeen> | null;
@@ -77,6 +87,9 @@
 	} = $props();
 	const display = transitDisplay();
 	const t = (en: string, fr: string) => choose(locale, en, fr);
+	const resolvedAgency = $derived(
+		agency !== undefined ? agency : operator ? agencyName(operator) : null,
+	);
 	const unknown = $derived(t('Unknown', 'Inconnu'));
 	const live = createLiveStore(
 		untrack(() => manifest),
@@ -93,6 +106,9 @@
 	const cutoff = $derived(liveTimingFor(manifest).staleCutoffS);
 	const health = $derived(live.familyStates.vehicles.health);
 	const healthStale = $derived(feedIsStale(health));
+	const late = $derived(
+		feedRetained(health) ? lateNotice([health], { agency: resolvedAgency, locale }) : null,
+	);
 	const reportsSettled = $derived(
 		Boolean(live.vehicles) || live.familyStates.vehicles.phase === 'failed',
 	);
@@ -311,11 +327,7 @@
 						'Les signalements en direct sont temporairement indisponibles.',
 					)
 				: t('Loading live reports…', 'Chargement des signalements en direct…');
-		if (healthStale)
-			return t(
-				'No report from this vehicle yet. Live reports are late.',
-				'Aucun signalement de ce véhicule pour l’instant. Les signalements en direct sont en retard.',
-			);
+		if (late) return vehicleNoReportNotice(late, resolvedAgency, locale);
 		return t('Not reporting now.', 'Ne se signale pas en ce moment.');
 	});
 	function lastSeenSentence(seen: VehicleLastSeen) {
@@ -350,15 +362,8 @@
 						{locale}
 						time={liveTime ?? feedTime}
 					/>
-					{#if healthStale}<p
-							class="text-small text-muted-foreground"
-							data-slot="last-vehicle-position"
-						>
-							{t('Last report', 'Dernier signalement')}
-							{@render reportedAt()}. {t(
-								'The feed is late; this is the last position received.',
-								'Le flux est en retard; voici la dernière position reçue.',
-							)}
+					{#if late}<p class="text-small text-muted-foreground" data-slot="last-vehicle-position">
+							{vehicleLastPositionNotice(late, locale)}
 						</p>{/if}
 				</div>
 				<DashboardGrid gutter={false} minTile="20rem" class="items-start">

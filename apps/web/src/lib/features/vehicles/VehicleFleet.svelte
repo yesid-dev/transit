@@ -23,6 +23,7 @@
 		countedUnit,
 		singularCount,
 		agencyName,
+		cityAgency,
 		dateRange,
 		daysInService,
 		didNotReport,
@@ -46,7 +47,8 @@
 	import { notReporting } from '#lib/components/map/vehicleProjection.ts';
 	import { liveReader } from '#lib/live/adapter/index.ts';
 	import { createLiveStore } from '#lib/live/store.svelte.ts';
-	import { feedAge, feedIsStale } from '#lib/live/feedHealth.ts';
+	import { feedAge, feedIsStale, feedRetained } from '#lib/live/feedHealth.ts';
+	import { lateNotice } from '#lib/live/liveNotice.ts';
 	import { getRoute } from '#lib/providers/repositories/static.ts';
 	import { getV1Runtime } from '#lib/live/runtime.ts';
 	import type { RouteFile, Vehicle } from '#lib/schemas/index.ts';
@@ -78,7 +80,7 @@
 	import { answered, recordOutcome } from '../record/recordOutcome.ts';
 	import FleetLiveAnswer from './FleetLiveAnswer.svelte';
 	import { vehicleHref } from './vehicleLinks.ts';
-	import { notTracked, sectionTitles } from './vehicleText.ts';
+	import { fleetLateSentence, notTracked, sectionTitles } from './vehicleText.ts';
 
 	let { data: incomingData }: { data: PageData } = $props();
 	const incoming = $derived({ data: incomingData, location: page.shallow?.url ?? page.url });
@@ -95,6 +97,7 @@
 	const display = transitDisplay();
 	const about = $derived(overviewCopy[locale]);
 	const operator = $derived(data.provider?.labels[locale].operator);
+	const agency = $derived(cityAgency(data.provider));
 	const liveMode = $derived(data.mode === 'live');
 	// A list that came drawn on the server is shown at once; a streamed one when it arrives.
 	const fleetResult = createSettledAwait(() => data.fleet);
@@ -149,6 +152,9 @@
 	const { clock } = getV1Runtime();
 	const health = $derived(live?.familyStates.vehicles.health);
 	const healthStale = $derived(!!health && feedIsStale(health));
+	const late = $derived(
+		health && feedRetained(health) ? lateNotice([health], { agency, locale }) : null,
+	);
 	const cutoff = manifest ? liveTimingFor(manifest).staleCutoffS : undefined;
 	// Hold the reporting fleet as it was at capture time while the feed is late.
 	const membershipTime = $derived(
@@ -602,16 +608,8 @@
 				value={live?.vehicles ? tally(reporting.length, locale) : null}
 				size="md"
 				sentence={live?.vehicles
-					? healthStale
-						? singularCount(reporting.length, locale)
-							? t(
-									'vehicle in the last capture. Live reports are late.',
-									'véhicule dans le dernier relevé. Les signalements en direct sont en retard.',
-								)
-							: t(
-									'vehicles in the last capture. Live reports are late.',
-									'véhicules dans le dernier relevé. Les signalements en direct sont en retard.',
-								)
+					? late
+						? fleetLateSentence(reporting.length, late, locale)
 						: singularCount(reporting.length, locale)
 							? about.reportingOne
 							: about.reporting

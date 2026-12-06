@@ -13,9 +13,6 @@ export const tripCopy = defineCopy({
 		predictionCaveat:
 			'Les prévisions couvrent jusqu’à une heure au moment de la préparation du rapport. Elles peuvent changer.',
 		noPredictions: 'Aucune prévision communiquée pour ce trajet dans cette fenêtre.',
-		latestReport: 'Dernier rapport',
-		refreshUnavailable: 'Actualisation indisponible',
-		reportBehind: 'Rapport en retard',
 		retainedReport:
 			'Le dernier rapport reçu reste affiché. Ses prévisions peuvent ne plus être à jour.',
 	},
@@ -31,9 +28,6 @@ export const tripCopy = defineCopy({
 		predictionCaveat:
 			'Predictions cover up to one hour when the report is prepared. They may change.',
 		noPredictions: 'No predictions reported for this trip in this window.',
-		latestReport: 'Latest report',
-		refreshUnavailable: 'Refresh unavailable',
-		reportBehind: 'Report behind schedule',
 		retainedReport: 'Showing the last report received. Its predictions may no longer be current.',
 	},
 });

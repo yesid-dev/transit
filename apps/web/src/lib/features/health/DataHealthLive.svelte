@@ -4,15 +4,13 @@
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import type { DataTableColumn } from '@yesid/ui/table';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import { type CaptureSnapshot, captureDisplayState } from '#lib/live/captureSnapshot.ts';
+	import type { CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
 	import {
 		alertsNotPublished,
 		officialAlertsLabel,
 		singularCount,
-		healthFeedName,
 		captureAge,
-		captureCadence,
 		captureFacts,
 		tickingLiveStamp,
 		recordRatio,
@@ -27,6 +25,7 @@
 	import StateMark from '../record/StateMark.svelte';
 	import { choose } from '../record/recordText.ts';
 	import AgencyCapabilitiesList from './AgencyCapabilitiesList.svelte';
+	import { readDataHealthFeeds, type DataHealthFeedRow } from './dataHealthLive.ts';
 	import FeedValidationCard from './FeedValidationCard.svelte';
 	import type { FeedValidationReport } from '#lib/schemas/feed_validation.ts';
 	import {
@@ -70,41 +69,12 @@
 		),
 	);
 	const labels = $derived({
-		live: t('Fresh', 'À jour'),
-		stale: t('Late', 'En retard'),
 		no_live_data: t('No live data', 'Aucune donnée en direct'),
-		refresh_unavailable: t('Refresh unavailable', 'Actualisation indisponible'),
-		not_tracked: t('Transit did not track this feed', 'Transit n’a pas suivi ce flux'),
 		unknown: t('Unknown', 'Inconnu'),
 		not_measured: t('Not measured', 'Non mesuré'),
 	});
 
-	function reading(
-		snapshot: CaptureSnapshot | null,
-		now: number,
-	): {
-		id: string;
-		name: string;
-		age: string | null;
-		cadence: string | null;
-		state: ReturnType<typeof captureDisplayState>;
-	}[] {
-		return Object.entries(snapshot?.feeds ?? {}).map(([id, feed]) => ({
-			id,
-			name: healthFeedName(feed.family, locale),
-			age: captureAge(feed.captured_at, now, locale),
-			cadence: captureCadence(feed.expected_every_seconds, locale),
-			state: captureDisplayState(feed, now, snapshot?.published_at),
-		}));
-	}
-	type FeedRow = {
-		id: string;
-		label: string;
-		age: string;
-		cadence: string;
-		state: string;
-		facts: string | null;
-	};
+	type FeedRow = DataHealthFeedRow;
 	const feedColumns = $derived<DataTableColumn<FeedRow>[]>([
 		{ key: 'age', header: t('Last capture', 'Dernière collecte'), cell: ageCell },
 		{ key: 'cadence', header: t('Expected', 'Fréquence prévue'), cell: cadenceCell, font: 'body' },
@@ -179,17 +149,14 @@
 				<RecordGroup>{@render about(null)}</RecordGroup>
 			{/snippet}
 			{#snippet children(snapshot, now)}
-				{@const feeds = reading(snapshot, now)}
+				{@const {
+					rows: feedRows,
+					freshCount,
+					lateNames,
+					lastCapture,
+				} = readDataHealthFeeds(snapshot, now, locale)}
 				{@const schedule = snapshot?.schedule}
-				{@const fresh = feeds.filter((feed) => feed.state === 'live')}
-				{@const lastCapture = Object.values(snapshot?.feeds ?? {})
-					.flatMap((feed) => feed.captured_at ?? [])
-					.sort((left, right) => Date.parse(left) - Date.parse(right))
-					.at(-1)}
-				{@const late = feeds
-					.filter((feed) => feed.state === 'stale')
-					.map((feed) => feed.name)
-					.join(', ')}
+				{@const late = lateNames.join(', ')}
 				{@const stamp = snapshot
 					? tickingLiveStamp(new Date(snapshot.published_at), locale, { now })
 					: undefined}
@@ -198,17 +165,19 @@
 					<div data-slot="screen-answer">
 						<RecordAnswer
 							{locale}
-							value={feeds.length ? recordRatio(fresh.length, String(feeds.length), locale) : null}
-							state={feeds.length ? undefined : 'no_live_data'}
-							sentence={feeds.length
+							value={feedRows.length
+								? recordRatio(freshCount, String(feedRows.length), locale)
+								: null}
+							state={feedRows.length ? undefined : 'no_live_data'}
+							sentence={feedRows.length
 								? late
 									? t(
 											`live feeds are fresh. Late: ${late}.`,
-											`${singularCount(fresh.length, locale) ? 'flux en direct est à jour' : 'flux en direct sont à jour'}. En retard\u00a0: ${late}.`,
+											`${singularCount(freshCount, locale) ? 'flux en direct est à jour' : 'flux en direct sont à jour'}. En retard\u00a0: ${late}.`,
 										)
 									: t(
 											'live feeds are fresh.',
-											singularCount(fresh.length, locale)
+											singularCount(freshCount, locale)
 												? 'flux en direct est à jour.'
 												: 'flux en direct sont à jour.',
 										)
@@ -223,27 +192,14 @@
 							reserve={feedShape}
 							interactive={Boolean(provider) || (!alerts.tracked && Boolean(alerts.officialUrl))}
 						>
-							{#if feeds.length || schedule}
+							{#if feedRows.length || schedule}
 								<RecordDataTable
 									{locale}
 									title={table}
 									rowHeader={t('Feed', 'Flux')}
 									columns={feedColumns}
 									rows={[
-										...feeds.map(({ id, name, age, cadence, state }) => ({
-											id: 'feed:' + id,
-											label: name,
-											age: age ?? labels.unknown,
-											cadence: cadence ?? labels.not_measured,
-											state:
-												state === 'stale' && age
-													? t(
-															`Late: last received ${age}`,
-															`En retard\u00a0: dernière réception ${age}`,
-														)
-													: labels[state],
-											facts: captureFacts(state === 'stale' ? null : age, cadence, null, locale),
-										})),
+										...feedRows,
 										...(schedule
 											? [
 													{

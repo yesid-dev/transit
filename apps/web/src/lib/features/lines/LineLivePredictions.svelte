@@ -4,7 +4,8 @@
 	import { StatusMark, type StampProps } from '@yesid/ui/brand';
 	import { Badge } from '@yesid/ui/badge';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import { feedState, type CaptureTripReport } from '#lib/live/captureSnapshot.ts';
+	import type { CaptureTripReport } from '#lib/live/captureSnapshot.ts';
+	import { captureFeedHealth } from '#lib/live/feedHealth.ts';
 	import LiveTripReport from '#lib/live/LiveTripReport.svelte';
 	import {
 		clockTime,
@@ -50,7 +51,7 @@
 	const agency = $derived(cityAgency(page.data.provider));
 	function stamp(report: CaptureTripReport | null): StampProps | undefined {
 		const at = report?.feed.captured_at;
-		return at && feedState(report?.feed, now) === 'live'
+		return at && captureFeedHealth(report?.feed, now).state === 'live'
 			? tickingLiveStamp(new Date(at), locale, { now })
 			: undefined;
 	}

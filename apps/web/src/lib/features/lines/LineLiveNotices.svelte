@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { StateNotice } from '@yesid/ui/feedback';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import { captureFamily, feedState, type CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
+	import { captureFamily, type CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
+	import { captureFeedHealth } from '#lib/live/feedHealth.ts';
 	import { sortAgencyMessages } from '#lib/site/agencyMessages.ts';
 	import { page } from '$app/state';
 	import {
@@ -51,7 +52,9 @@
 	const stopName = (id: string) => (stopNames[id] ? display.readName(stopNames[id], locale) : id);
 	const officialAlertsUrl = $derived(city?.alert_links?.[locale]);
 	const feed = $derived(captureFamily(snapshot, 'alerts'));
-	const ready = $derived(tracked && feedState(feed, now) === 'live' && snapshot?.alerts != null);
+	const ready = $derived(
+		tracked && captureFeedHealth(feed, now).state === 'live' && snapshot?.alerts != null,
+	);
 	const stamp = $derived(
 		ready && feed?.captured_at
 			? tickingLiveStamp(new Date(feed.captured_at), locale, { now })

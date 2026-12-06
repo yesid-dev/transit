@@ -111,8 +111,9 @@ test('fleet and vehicle keep a published capture past one minute and retain late
 		const status = await table.getByText('On time', { exact: true }).boundingBox();
 		const offset = await table.getByText('(4 min behind)', { exact: true }).boundingBox();
 		expect(Math.abs(status!.y - offset!.y)).toBeLessThan(4);
-		if (phase === 'late') await expect(answer).toContainText('in the last capture');
-		else await expect(answer).not.toContainText('in the last capture');
+		if (phase === 'late')
+			await expect(answer).toContainText('in the last report. Live data is late.');
+		else await expect(answer).not.toContainText('in the last report');
 		if (art) await page.screenshot({ path: join(art, `fleet-${phase}-1366.png`) });
 
 		const vehicleCapture = page.waitForResponse((response) => captureUrl.test(response.url()));
@@ -121,7 +122,8 @@ test('fleet and vehicle keep a published capture past one minute and retain late
 		await expect(answer).toContainText('On time');
 		await expect(preview).toBeVisible();
 		if (phase === 'late') {
-			await expect(position).toContainText('this is the last position received');
+			await expect(position).toContainText('Live data is late.');
+			await expect(position).toContainText('This is the last position received.');
 		} else {
 			await expect(position).toHaveCount(0);
 		}
@@ -129,6 +131,52 @@ test('fleet and vehicle keep a published capture past one minute and retain late
 			await page.screenshot({ path: join(art, 'vehicle-late-1366.png') });
 		}
 	}
+});
+
+test('late notice names the agency for a recent unreadable source and blames nobody without attempt fields', async ({
+	page,
+}) => {
+	const query = 'provider=stm&frameMode=live';
+	let unreadable = true;
+	await page.route(captureUrl, (route) => {
+		const now = Date.now();
+		const capturedAt = now - 180_000;
+		const capture = captureFixture(capturedAt, {
+			vehicle_positions: [captureVehicle(capturedAt, { bearing: 80 })],
+		});
+		return route.fulfill({
+			json: {
+				...capture,
+				published_at: new Date(now - 5_000).toISOString(),
+				feeds: {
+					...capture.feeds,
+					vehicle_positions: {
+						...capture.feeds.vehicle_positions,
+						expected_every_seconds: 20,
+						...(unreadable
+							? {
+									attempted_at: new Date(now - 10_000).toISOString(),
+									attempt_failure: 'source_unreadable' as const,
+								}
+							: {}),
+					},
+				},
+			},
+		});
+	});
+
+	const answer = page.getByRole('main').locator('[data-slot="screen-answer"]');
+	const firstCapture = page.waitForResponse((response) => captureUrl.test(response.url()));
+	await page.goto('/vehicles?' + query);
+	expect((await firstCapture).ok()).toBe(true);
+	await expect(answer).toContainText('STM published a live file that could not be read.');
+
+	unreadable = false;
+	const secondCapture = page.waitForResponse((response) => captureUrl.test(response.url()));
+	await page.goto('/vehicles?' + query);
+	expect((await secondCapture).ok()).toBe(true);
+	await expect(answer).toContainText('Live data is late.');
+	await expect(answer).not.toContainText('STM');
 });
 
 for (const locale of ['en', 'fr'] as const) {

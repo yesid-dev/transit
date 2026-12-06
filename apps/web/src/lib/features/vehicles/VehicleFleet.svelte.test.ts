@@ -3,14 +3,31 @@ import { page } from '$app/state';
 import { tick, type ComponentProps } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import { observePhoneSwitch } from '#lib/features/record/__fixtures__/observePhoneSwitch.ts';
+import { healthFrom, type HealthShape } from '#lib/live/__fixtures__/feedHealth.ts';
+import { ManifestSchema } from '#lib/schemas/index.ts';
 import VehicleFleet from './VehicleFleet.svelte';
 import { fleetView, projectVehicleFleet } from './vehicleFleet.ts';
 
+const { createLiveStore, localeState } = vi.hoisted(() => ({
+	createLiveStore: vi.fn(),
+	localeState: { value: 'en' as 'en' | 'fr' },
+}));
+vi.mock('#lib/i18n/index.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/i18n/index.ts')>()),
+	getLocale: () => localeState.value,
+}));
+vi.mock('#lib/live/store.svelte.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/live/store.svelte.ts')>()),
+	createLiveStore,
+}));
 vi.mock('$app/state', () => ({
 	page: { url: new URL('https://transit.test/vehicles?reporting=reported&q=40061'), data: {} },
 }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), replaceState: vi.fn() }));
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	localeState.value = 'en';
+	vi.unstubAllGlobals();
+});
 
 type FleetData = ComponentProps<typeof VehicleFleet>['data'];
 
@@ -81,3 +98,136 @@ it('keeps the filtered rows when the outgoing fleet receives vehicle detail data
 	await rerender({ data: { ...data, view: updatedView } });
 	expect(screen.getByRole('searchbox', { name: 'Vehicle number' })).toHaveValue('0061');
 });
+
+const liveManifest = ManifestSchema.parse({
+	provider: 'demo',
+	display_name: 'Demo',
+	bbox: [],
+	attribution: '',
+	dataset_version: 'demo',
+	labels: {},
+	surfaces: [],
+	capabilities: { live_map: 'enabled' },
+	files: { live: { generated_utc: '2026-11-25T04:05:00Z', ttl_s: 30 } },
+});
+
+it.each([
+	[
+		'en',
+		'source-unreadable',
+		'vehicle in the last report. Example Transit published a live file that could not be read. Showing the last readable data, updated 5 minutes ago.',
+	],
+	[
+		'fr',
+		'source-unreadable',
+		'véhicule dans le dernier relevé. La Société Exemple a publié un fichier en direct illisible. Les dernières données lisibles, mises à jour il y a 5 minutes, restent affichées.',
+	],
+	[
+		'en',
+		'unknown',
+		'vehicle in the last report. Live data is late. Showing data last updated 5 minutes ago.',
+	],
+	[
+		'fr',
+		'unknown',
+		'véhicule dans le dernier relevé. Les données en direct sont en retard. Les données affichées ont été mises à jour il y a 5 minutes.',
+	],
+] as const)(
+	'speaks the shared late notice for the retained live fleet (%s, %s)',
+	async (locale, gap, expectedSentence) => {
+		observePhoneSwitch(1024);
+		localeState.value = locale;
+		const generated = '2026-11-25T04:05:00Z';
+		const healthShape: HealthShape = { state: 'stale', ageSeconds: 300, gap };
+		createLiveStore.mockReturnValue({
+			start: vi.fn(),
+			stop: vi.fn(),
+			familyStates: {
+				vehicles: { phase: 'ready', health: healthFrom(healthShape) },
+			},
+			vehicles: {
+				generated_utc: generated,
+				vehicles: [
+					{
+						id: '40061',
+						route: '24',
+						trip: null,
+						direction_id: null,
+						lat: 45.5,
+						lon: -73.6,
+						bearing: null,
+						speed_kmh: null,
+						status: 'on_time',
+						delay_min: 0,
+						occupancy: null,
+						next_stop: null,
+						updated_utc: generated,
+						reported_utc: generated,
+					},
+				],
+			},
+		});
+		Object.assign(page, { url: new URL('https://transit.test/vehicles?frameMode=live') });
+		render(VehicleFleet, {
+			data: {
+				city: 'demo',
+				mode: 'live',
+				seoTitle: 'Vehicles',
+				view: fleetView(new URLSearchParams()),
+				v1: { manifest: liveManifest },
+				provider: {
+					labels: {
+						en: { city: 'Example', operator: 'Example Transit' },
+						fr: { city: 'Exemple', operator: 'Société Exemple' },
+					},
+					download_licence:
+						locale === 'fr' ? { source: { fr: 'de la Société Exemple' } } : undefined,
+					inputs: { vehicle_positions: true, stable_vehicle_ids: true },
+				},
+			} as unknown as FleetData,
+		});
+		await tick();
+		expect(screen.getByText(expectedSentence, { collapseWhitespace: false })).toBeVisible();
+	},
+);
+
+it.each([
+	['en', 'Current vehicle activity is unavailable.'],
+	['fr', 'L’activité actuelle des véhicules est indisponible.'],
+] as const)(
+	'keeps a failed first load as unavailable without a late notice in %s',
+	async (locale, unavailable) => {
+		observePhoneSwitch(1024);
+		localeState.value = locale;
+		createLiveStore.mockReturnValue({
+			start: vi.fn(),
+			stop: vi.fn(),
+			familyStates: {
+				vehicles: { phase: 'failed', health: healthFrom({ state: 'failed-no-data' }) },
+			},
+			vehicles: null,
+		});
+		Object.assign(page, { url: new URL('https://transit.test/vehicles?frameMode=live') });
+		render(VehicleFleet, {
+			data: {
+				city: 'demo',
+				mode: 'live',
+				seoTitle: 'Vehicles',
+				view: fleetView(new URLSearchParams()),
+				v1: { manifest: liveManifest },
+				provider: {
+					labels: {
+						en: { city: 'Example', operator: 'Example Transit' },
+						fr: { city: 'Exemple', operator: 'Société Exemple' },
+					},
+					inputs: { vehicle_positions: true, stable_vehicle_ids: true },
+				},
+			} as unknown as FleetData,
+		});
+		await tick();
+		expect(screen.getByText(unavailable)).toBeVisible();
+		expect(document.querySelector('[data-slot="screen-answer"]')?.textContent).not.toMatch(
+			/in the last report|dans le dernier relevé/,
+		);
+	},
+);

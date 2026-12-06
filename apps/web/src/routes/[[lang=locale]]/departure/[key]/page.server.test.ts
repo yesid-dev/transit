@@ -1,4 +1,5 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { captureDisplayState, type CaptureFeed } from '#lib/live/captureSnapshot.ts';
 
 const getRecordAnswer = vi.hoisted(() => vi.fn());
 vi.mock('#lib/server/engine.ts', () => ({ getRecordAnswer }));
@@ -97,6 +98,8 @@ it('redirects a confirmed legacy key before asking for the record sections', asy
 	expect(getRecordAnswer).toHaveBeenCalledOnce();
 });
 
+afterEach(() => vi.useRealTimers());
+
 it('answers 404 for a departure absent from the archive and 503 for an unavailable identity', async () => {
 	const search = 'recordFrom=2026-11-16&recordTo=2026-11-19';
 	getRecordAnswer.mockResolvedValueOnce(archive(false));
@@ -112,3 +115,58 @@ it('answers 404 for a departure absent from the archive and 503 for an unavailab
 	getRecordAnswer.mockResolvedValueOnce({ kind: 'timeout' });
 	await expect(load(event(search))).rejects.toMatchObject({ status: 503 });
 });
+
+it.each([
+	['never captured', { captured_at: null }, 'no_live_data', 503],
+	['future capture', { captured_at: '2026-11-27T15:10:00Z' }, 'unknown', 503],
+	['late', { captured_at: '2026-11-27T14:55:00Z' }, 'stale', 503],
+	['current unread', { read_failed: true }, 'refresh_unavailable', 503],
+	['current', {}, 'live', 200],
+] as const)(
+	'gates a trip-only live departure load on capture health (%s)',
+	async (_name, overrides, old, expected) => {
+		const now = '2026-11-27T15:00:00Z';
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date(now));
+		const feed: CaptureFeed = {
+			family: 'trip_updates',
+			captured_at: now,
+			source_at: now,
+			fresh_for_seconds: 60,
+			source_lag_seconds: 0,
+			read_failed: false,
+			...overrides,
+		};
+		expect(captureDisplayState(feed, Date.parse(now))).toBe(old);
+		const req = {
+			...event('frameMode=live&trip=T1', 'trip'),
+			fetch: vi.fn().mockResolvedValue(
+				new Response(
+					JSON.stringify({
+						version: 2,
+						city: 'demo',
+						feed,
+						trip_updates: [
+							{
+								trip_id: 'T1',
+								route_id: 'A',
+								direction_id: 1,
+								start_date: null,
+								start_time: '07:42:00',
+								relationship: 0,
+								delay: 0,
+								stops: [],
+							},
+						],
+					}),
+					{ status: 200, headers: { 'content-type': 'application/json' } },
+				),
+			),
+		} as unknown as Parameters<typeof load>[0];
+		if (expected === 200) {
+			await expect(load(req)).resolves.toMatchObject({ mode: 'live' });
+		} else {
+			await expect(load(req)).rejects.toMatchObject({ status: expected });
+		}
+	},
+);

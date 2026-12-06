@@ -1,9 +1,14 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { healthFrom } from '#lib/live/__fixtures__/feedHealth.ts';
+import { lateNotice } from '#lib/live/liveNotice.ts';
 import type { RecordMeasure, RecordSeries } from '#lib/server/engine.ts';
 import {
 	assignmentCaution,
+	fleetLateSentence,
 	notTracked,
 	vehicleHeadline,
+	vehicleLastPositionNotice,
+	vehicleNoReportNotice,
 	vehicleRecordState,
 	vehicleReading,
 	vehicleReportDays,
@@ -241,4 +246,129 @@ it('leaves an unmeasured day out of the days it did not report', () => {
 	expect(vehicleSilentDaysNote(days, 'en')).toBe(
 		'On the other day it did not report. That is not the same as out of service.',
 	);
+});
+
+describe('late notice wording on the vehicle and fleet screens', () => {
+	const declared = { name: 'Société Exemple', frenchOf: 'de la Société Exemple' };
+	const undeclared = { name: 'Example Transit' };
+
+	it.each([
+		[
+			'source-unreadable',
+			'Example Transit published a live file that could not be read. Showing the last readable data, updated 5 minutes ago. This is the last position received.',
+			'La Société Exemple a publié un fichier en direct illisible. Les dernières données lisibles, mises à jour il y a 5 minutes, restent affichées. Voici la dernière position reçue.',
+		],
+		[
+			'source-unreachable',
+			'Example Transit’s live feed is not answering. Showing data last updated 5 minutes ago. This is the last position received.',
+			'Le flux en direct de la Société Exemple ne répond pas. Les données affichées ont été mises à jour il y a 5 minutes. Voici la dernière position reçue.',
+		],
+		[
+			'transit',
+			'Transit could not refresh live data. Showing data last updated 5 minutes ago. This is the last position received.',
+			'Transit n’a pas pu actualiser les données en direct. Les données affichées ont été mises à jour il y a 5 minutes. Voici la dernière position reçue.',
+		],
+		[
+			'unknown',
+			'Live data is late. Showing data last updated 5 minutes ago. This is the last position received.',
+			'Les données en direct sont en retard. Les données affichées ont été mises à jour il y a 5 minutes. Voici la dernière position reçue.',
+		],
+	] as const)('words a reporting vehicle held while late (%s)', (gap, en, fr) => {
+		const health = [healthFrom({ state: 'stale', ageSeconds: 300, gap })];
+		const enNotice = lateNotice(health, { agency: undeclared, locale: 'en' })!;
+		const frNotice = lateNotice(health, { agency: declared, locale: 'fr' })!;
+		expect(vehicleLastPositionNotice(enNotice, 'en')).toBe(en);
+		expect(vehicleLastPositionNotice(frNotice, 'fr')).toBe(fr);
+	});
+
+	it.each([
+		[
+			'source-unreadable',
+			300,
+			'Example Transit published a live file that could not be read. Last update: 5 minutes ago. No report from this vehicle yet.',
+			'La Société Exemple a publié un fichier en direct illisible. Dernière mise à jour : il y a 5 minutes. Aucun signalement de ce véhicule pour l’instant.',
+		],
+		[
+			'source-unreachable',
+			300,
+			'Example Transit’s live feed is not answering. Last update: 5 minutes ago. No report from this vehicle yet.',
+			'Le flux en direct de la Société Exemple ne répond pas. Dernière mise à jour : il y a 5 minutes. Aucun signalement de ce véhicule pour l’instant.',
+		],
+		[
+			'transit',
+			300,
+			'Transit could not refresh live data. Last update: 5 minutes ago. No report from this vehicle yet.',
+			'Transit n’a pas pu actualiser les données en direct. Dernière mise à jour : il y a 5 minutes. Aucun signalement de ce véhicule pour l’instant.',
+		],
+		[
+			'unknown',
+			300,
+			'Live data is late. Last update: 5 minutes ago. No report from this vehicle yet.',
+			'Les données en direct sont en retard. Dernière mise à jour : il y a 5 minutes. Aucun signalement de ce véhicule pour l’instant.',
+		],
+		[
+			'unknown',
+			null,
+			'Live data is late, and its last update time is unknown. No report from this vehicle yet.',
+			'Les données en direct sont en retard et l’heure de leur dernière mise à jour est inconnue. Aucun signalement de ce véhicule pour l’instant.',
+		],
+	] as const)(
+		'words a silent vehicle while late without claiming data is shown (%s, age %s)',
+		(gap, ageSeconds, en, fr) => {
+			const health = [healthFrom({ state: 'stale', ageSeconds, gap })];
+			const enNotice = lateNotice(health, { agency: undeclared, locale: 'en' })!;
+			const frNotice = lateNotice(health, { agency: declared, locale: 'fr' })!;
+			expect(vehicleNoReportNotice(enNotice, undeclared, 'en')).toBe(en);
+			expect(vehicleNoReportNotice(frNotice, declared, 'fr')).toBe(fr);
+		},
+	);
+
+	it.each([
+		[
+			0,
+			'unknown',
+			'vehicles in the last report. Live data is late. Showing data last updated 5 minutes ago.',
+			'véhicule dans le dernier relevé. Les données en direct sont en retard. Les données affichées ont été mises à jour il y a 5 minutes.',
+		],
+		[
+			1,
+			'source-unreadable',
+			'vehicle in the last report. Example Transit published a live file that could not be read. Showing the last readable data, updated 5 minutes ago.',
+			'véhicule dans le dernier relevé. La Société Exemple a publié un fichier en direct illisible. Les dernières données lisibles, mises à jour il y a 5 minutes, restent affichées.',
+		],
+		[
+			12,
+			'source-unreachable',
+			'vehicles in the last report. Example Transit’s live feed is not answering. Showing data last updated 5 minutes ago.',
+			'véhicules dans le dernier relevé. Le flux en direct de la Société Exemple ne répond pas. Les données affichées ont été mises à jour il y a 5 minutes.',
+		],
+	] as const)('words the fleet count (%i) with the shared notice (%s)', (count, gap, en, fr) => {
+		const health = [healthFrom({ state: 'stale', ageSeconds: 300, gap })];
+		const enNotice = lateNotice(health, { agency: undeclared, locale: 'en' })!;
+		const frNotice = lateNotice(health, { agency: declared, locale: 'fr' })!;
+		expect(fleetLateSentence(count, enNotice, 'en')).toBe(en);
+		expect(fleetLateSentence(count, frNotice, 'fr')).toBe(fr);
+	});
+
+	it('uses plain rider words with no long dashes, exclamation marks or jargon', () => {
+		const said: string[] = [];
+		for (const gap of ['source-unreadable', 'source-unreachable', 'transit', 'unknown'] as const)
+			for (const locale of ['en', 'fr'] as const)
+				for (const agency of [declared, undeclared, null])
+					for (const ageSeconds of [300, null]) {
+						const notice = lateNotice([healthFrom({ state: 'stale', ageSeconds, gap })], {
+							agency,
+							locale,
+						})!;
+						said.push(
+							vehicleLastPositionNotice(notice, locale),
+							vehicleNoReportNotice(notice, agency, locale),
+							fleetLateSentence(0, notice, locale),
+							fleetLateSentence(2, notice, locale),
+						);
+					}
+		const text = said.join(' ');
+		expect(text).not.toMatch(/[\u{2014}\u{2013}!]/u);
+		expect(text).not.toMatch(/\b(?:bus|feed family|capture|poll|endpoint)\b/iu);
+	});
 });
