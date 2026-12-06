@@ -79,6 +79,11 @@ from transit_ops.live.trip_schedule import (
 )
 from transit_ops.providers.alert_record import AlertRecord
 from transit_ops.providers.schedule import service_day_start
+from transit_ops.raw_capture import (
+    LIVE_BACKOFF_SECONDS,
+    SOURCE_UNREACHABLE,
+    SOURCE_UNREADABLE,
+)
 from transit_ops.s3 import format_storage_error
 
 LOGGER = logging.getLogger(__name__)
@@ -274,10 +279,14 @@ def _trip_updates(
     return tuple(rows)
 
 
-def _active_trip_feed(feeds: Mapping[str, FeedStatus], idle: set[str]) -> FeedStatus | None:
+def _active_trip_feed(
+    feeds: Mapping[str, FeedStatus], idle: set[str], now: datetime
+) -> FeedStatus | None:
     """Combined trip_updates status over non-idle endpoints, falling back if all are idle."""
     active = {key: feed for key, feed in feeds.items() if key not in idle}
-    return combined_feed(active, "trip_updates") or combined_feed(feeds, "trip_updates")
+    return combined_feed(active, "trip_updates", now) or combined_feed(
+        feeds, "trip_updates", now
+    )
 
 
 def _captured_by_feed(feeds: Mapping[str, FeedStatus]) -> dict[str, str | None]:
@@ -344,6 +353,43 @@ def _read_capture_state(path: Path | None, city: str) -> tuple[datetime, dict[st
     if updated_at is None or not isinstance(feeds, dict):
         return None
     return updated_at, feeds
+
+
+def _attempt_from_capture_state(
+    state: tuple[datetime, dict[str, Any]] | None,
+    endpoint: str,
+    now: datetime,
+    *,
+    max_age: float,
+    shown: datetime | None,
+) -> tuple[str | None, str | None]:
+    """When the capture worker last asked the source, and the source's failure if it failed.
+
+    A failure is the source's only when the worker holds no capture newer than the
+    one ``shown``: a newer capture that the answer does not show is a gap on this
+    side. A missing or old heartbeat says nothing.
+    """
+    if state is None:
+        return None, None
+    updated_at, feeds = state
+    if (
+        updated_at > now + _CAPTURE_STATE_FUTURE_SKEW
+        or (now - updated_at).total_seconds() > max_age
+    ):
+        return None, None
+    entry = feeds.get(endpoint)
+    if not isinstance(entry, dict):
+        return None, None
+    attempted = _parse_utc(entry.get("attempted_at"))
+    if attempted is None or attempted > now + _CAPTURE_STATE_FUTURE_SKEW:
+        return None, None
+    failure = entry.get("failure")
+    if entry.get("status") != "error" or failure not in (SOURCE_UNREADABLE, SOURCE_UNREACHABLE):
+        return _iso(attempted), None
+    captured = _parse_utc(entry.get("captured_at"))
+    if captured is not None and (shown is None or captured > shown):
+        return _iso(attempted), None
+    return _iso(attempted), failure
 
 
 def _latest_from_capture_state(
@@ -461,6 +507,9 @@ class LivePublisher:
         self.captures: dict[str, Observation] = {}
         self.checked: dict[str, datetime] = {}
         self.failures: set[str] = set()
+        # The capture worker's last attempt per feed, refreshed with each check so
+        # the answer changes no more often than its captures do.
+        self.attempts: dict[str, tuple[str | None, str | None]] = {}
         self._route_types: Mapping[str, int] = {}
         # Scheduled trips and routes of the loaded service days, to complete
         # realtime descriptors that omit a trip_id or carry a route short name.
@@ -687,6 +736,19 @@ class LivePublisher:
                             self.raw.describe_location(f"{self.prefix}{city}/{endpoint}"),
                             format_storage_error(error),
                         )
+                if not capture_state_loaded:
+                    capture_state_doc = _read_capture_state(self.capture_state, city)
+                    capture_state_loaded = True
+                self.attempts[endpoint] = _attempt_from_capture_state(
+                    capture_state_doc,
+                    endpoint,
+                    now,
+                    # While every feed of a city backs off, the worker writes its
+                    # heartbeat only when it asks again.
+                    max_age=max(2 * cadence, fresh_for, LIVE_BACKOFF_SECONDS + cadence),
+                    shown=observed.captured if observed else None,
+                )
+            attempted_at, attempt_failure = self.attempts.get(endpoint, (None, None))
             feeds[endpoint] = FeedStatus(
                 family=family,
                 captured_at=_iso(observed.captured) if observed else None,
@@ -696,6 +758,8 @@ class LivePublisher:
                 read_failed=endpoint in self.failures,
                 expected_every_seconds=interval,
                 bytes=observed.payload_bytes if observed else None,
+                attempted_at=attempted_at,
+                attempt_failure=attempt_failure,
             )
             if observed:
                 if is_alert:
@@ -755,7 +819,7 @@ class LivePublisher:
                 coverage=coverage,
                 idle_out=idle,
             )
-            trip_feed = _active_trip_feed(result.feeds, idle)
+            trip_feed = _active_trip_feed(result.feeds, idle, now)
             updates = result.trip_updates
             positions = result.vehicle_positions
             publication = None
@@ -886,7 +950,7 @@ class LivePublisher:
                             idle_out=idle,
                         )
                     )
-                    trip_feed = _active_trip_feed(snapshot.feeds, idle)
+                    trip_feed = _active_trip_feed(snapshot.feeds, idle, now)
                     if not publication.publish(snapshot, now, trip_feed=trip_feed).ok:
                         exit_code = 1
             except (OSError, BotoCoreError, ClientError, ValueError) as error:

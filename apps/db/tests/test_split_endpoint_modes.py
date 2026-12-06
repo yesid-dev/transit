@@ -1,6 +1,7 @@
 """Split-mode endpoints, live schedule order, edition choice and adapter edge cases."""
 
 import json
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
@@ -714,6 +715,7 @@ def test_combined_feed_respects_mixed_cadence_expiry_and_idle_filtering():
     active = _active_trip_feed(
         {"trip_updates_bus": bus, "trip_updates_metro": stale_idle},
         {"trip_updates_metro"},
+        now,
     )
     assert active is not None
     assert active.captured_at == bus.captured_at
@@ -749,3 +751,36 @@ def test_use_schedule_clears_cached_captures_when_schedule_arrives(tmp_path):
     assert publisher.captures == {}
     second = publisher.poll(LIVE_NOW)
     assert [(row.trip_id, row.route_id) for row in second.trip_updates or ()] == [("t1", "R1")]
+
+
+def _attempt(captured: str, failure: str | None) -> FeedStatus:
+    return replace(
+        _status(captured), attempted_at="2026-11-23T00:02:00+00:00", attempt_failure=failure
+    )
+
+
+def test_a_family_names_the_source_only_when_it_explains_every_stale_endpoint():
+    now = datetime(2026, 11, 23, 0, 2, 10, tzinfo=UTC)
+    stale_unreadable = _attempt("2026-11-23T00:00:30+00:00", "source_unreadable")
+    stale_unreachable = _attempt("2026-11-23T00:00:20+00:00", "source_unreachable")
+    stale_ours = _attempt("2026-11-23T00:00:40+00:00", None)
+    fresh = _attempt("2026-11-23T00:02:00+00:00", None)
+
+    def family(*members: FeedStatus, at: datetime | None = now) -> FeedStatus:
+        feeds = {f"trip_updates_{index}": feed for index, feed in enumerate(members)}
+        combined = combined_feed(feeds, "trip_updates", at)
+        assert combined is not None
+        return combined
+
+    # A fresh endpoint does not hide a stale one the source explains.
+    assert family(stale_unreadable, fresh).attempt_failure == "source_unreadable"
+    # Every stale endpoint must be the source's; the stalest one names the reason.
+    assert family(stale_unreadable, stale_ours).attempt_failure is None
+    assert family(stale_unreadable, stale_unreachable).attempt_failure == "source_unreachable"
+    # Without a time, every endpoint must be the source's.
+    assert family(stale_unreadable, fresh, at=None).attempt_failure is None
+    assert family(stale_unreadable, stale_unreachable, at=None).attempt_failure is not None
+    # The family's last attempt is its oldest; one unknown attempt makes it unknown.
+    earlier = replace(fresh, attempted_at="2026-11-23T00:01:30+00:00")
+    assert family(stale_unreadable, earlier).attempted_at == "2026-11-23T00:01:30+00:00"
+    assert family(stale_unreadable, replace(fresh, attempted_at=None)).attempted_at is None

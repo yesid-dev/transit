@@ -636,6 +636,104 @@ def test_capture_pointer_accepted_across_utc_hour_boundary_when_fresh(tmp_path):
     assert prev_key in storage.read_calls  # type: ignore[attr-defined]
 
 
+def _attempt_fixture(tmp_path: Path, now: datetime) -> tuple[Path, Path, datetime]:
+    """A trip update capture shown 100 s ago and its pointer entry."""
+    updates = message()
+    updates.entity.add(id="upd-1").trip_update.trip.trip_id = "trip-1"
+    shown = now - timedelta(seconds=100)
+    path = capture(tmp_path, "trip_updates", updates, shown)
+    return tmp_path / "heartbeat.json", path, shown
+
+
+def _attempt_entry(
+    path: Path, root: Path, captured: datetime, attempted: datetime, **extra: object
+) -> dict[str, object]:
+    return {
+        "captured_at": captured.isoformat(),
+        "key": path.relative_to(root).as_posix(),
+        "sha256": sha256(path.read_bytes()).hexdigest(),
+        "attempted_at": attempted.isoformat(),
+        **extra,
+    }
+
+
+def test_live_answer_says_when_the_source_was_asked_and_why_it_failed(tmp_path):
+    now = datetime(2026, 11, 23, 14, 0, 15, tzinfo=UTC)
+    pointer, path, shown = _attempt_fixture(tmp_path, now)
+    attempted = now - timedelta(seconds=8)
+    _write_pointer(
+        pointer,
+        "stm",
+        now - timedelta(seconds=2),
+        {
+            "trip_updates": _attempt_entry(
+                path,
+                tmp_path,
+                shown,
+                attempted,
+                status="error",
+                error="DecodeError",
+                failure="source_unreadable",
+            )
+        },
+    )
+    storage = _CountingStorage(tmp_path)
+    publisher = LivePublisher(declaration_for("stm"), storage, capture_state=pointer)
+    feed = publisher.poll(now).feeds["trip_updates"]
+    assert feed.captured_at == shown.isoformat()
+    assert (feed.attempted_at, feed.attempt_failure) == (attempted.isoformat(), "source_unreadable")
+    wire = feed.to_wire()
+    assert (wire["attempted_at"], wire["attempt_failure"]) == (
+        attempted.isoformat(),
+        "source_unreadable",
+    )
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        ("succeeded", "attempted"),
+        ("own_failure", "attempted"),
+        ("newer_capture_not_shown", "attempted"),
+        ("older_worker", "attempted"),
+        ("old_heartbeat", None),
+        ("no_heartbeat", None),
+    ],
+)
+def test_live_answer_blames_the_source_only_when_the_heartbeat_shows_it(tmp_path, case, expected):
+    now = datetime(2026, 11, 23, 14, 0, 15, tzinfo=UTC)
+    pointer, path, shown = _attempt_fixture(tmp_path, now)
+    attempted = now - timedelta(seconds=8)
+    updated = now - timedelta(seconds=2)
+    details: dict[str, object] = {
+        "status": "error",
+        "error": "DecodeError",
+        "failure": "source_unreadable",
+    }
+    if case == "succeeded":
+        details = {"status": "active", "error": None, "failure": None}
+    elif case == "own_failure":
+        details = {"status": "error", "error": "Concurrent object write", "failure": "capture"}
+    elif case == "older_worker":
+        details = {"status": "error", "error": "DecodeError"}
+    elif case == "old_heartbeat":
+        updated = now - timedelta(seconds=600)
+    entry = _attempt_entry(path, tmp_path, shown, attempted, **details)
+    if case == "newer_capture_not_shown":
+        # The worker holds a newer file than the answer shows: the gap is on this side.
+        entry["captured_at"] = (now - timedelta(seconds=40)).isoformat()
+        del entry["key"]
+    if case != "no_heartbeat":
+        _write_pointer(pointer, "stm", updated, {"trip_updates": entry})
+    storage = _CountingStorage(tmp_path)
+    publisher = LivePublisher(declaration_for("stm"), storage, capture_state=pointer)
+    feed = publisher.poll(now).feeds["trip_updates"]
+    assert feed.captured_at == shown.isoformat()
+    assert feed.attempted_at == (attempted.isoformat() if expected else None)
+    assert feed.attempt_failure is None
+    assert "attempt_failure" not in feed.to_wire()
+
+
 @pytest.mark.parametrize("mode", ["missing", "corrupt", "stale", "missing_key"])
 def test_capture_pointer_falls_back_to_list_keys_when_unusable(tmp_path, mode):
     now = datetime(2026, 11, 23, 14, 0, 15, tzinfo=UTC)

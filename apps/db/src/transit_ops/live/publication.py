@@ -428,7 +428,9 @@ class LivePublication:
     ) -> PublishOutcome:
         city = snapshot.city
         resolved_trip_feed = (
-            trip_feed if trip_feed is not None else combined_feed(snapshot.feeds, "trip_updates")
+            trip_feed
+            if trip_feed is not None
+            else combined_feed(snapshot.feeds, "trip_updates", now)
         )
         updates = snapshot.trip_updates
         if (

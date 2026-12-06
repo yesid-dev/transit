@@ -622,3 +622,81 @@ def test_realtime_download_accept_header_supports_nonstandard_protobuf_mime_type
 
     assert result.data == payload
     assert seen == ["application/x-protobuf, application/octet-stream;q=0.9, */*;q=0.1"]
+
+
+def _trip_update_calls(calls):
+    return [at for at, path, _ in calls if path == "/trip_updates"]
+
+
+def test_unreadable_live_file_keeps_the_poll_pace_and_names_the_source(feeds, tmp_path):
+    manifest, clock, calls, _, paths, _ = feeds
+    feed = manifest.feeds["trip_updates"]
+    interval = feed.refresh_interval_seconds
+    first = _first_poll(feed)
+    # A complete answer that is cut off inside its first field.
+    paths["/trip_updates"] = b"\x0a\x05abc"
+    heartbeat = tmp_path / "heartbeat.json"
+    storage = LocalBronzeStorage("local", tmp_path)
+    runner = CaptureRunner(manifest, storage, clock=clock, wall=clock.wall, heartbeat=heartbeat)
+    _run_until(runner, clock, first + 2 * interval + 1)
+    assert _trip_update_calls(calls) == [first, first + interval, first + 2 * interval]
+    entry = json.loads(heartbeat.read_text())["feeds"]["trip_updates"]
+    assert entry["status"] == "error"
+    assert entry["error"] == "DecodeError"
+    assert entry["failure"] == "source_unreadable"
+    assert entry["captured_at"] is None
+
+
+def test_failing_live_server_still_backs_off_and_names_the_source(feeds, tmp_path):
+    manifest, clock, calls, failed, _, _ = feeds
+    feed = manifest.feeds["trip_updates"]
+    interval = feed.refresh_interval_seconds
+    first = _first_poll(feed)
+    failed["/trip_updates"] = 503
+    heartbeat = tmp_path / "heartbeat.json"
+    storage = LocalBronzeStorage("local", tmp_path)
+    runner = CaptureRunner(manifest, storage, clock=clock, wall=clock.wall, heartbeat=heartbeat)
+    _run_until(runner, clock, first + 3 * interval + 1)
+    assert _trip_update_calls(calls) == [first, first + interval, first + 3 * interval]
+    entry = json.loads(heartbeat.read_text())["feeds"]["trip_updates"]
+    assert (entry["error"], entry["failure"]) == ("HTTP 503", "source_unreachable")
+
+    # A readable file clears the failure.
+    del failed["/trip_updates"]
+    _run_until(runner, clock, first + 7 * interval + 1)
+    entry = json.loads(heartbeat.read_text())["feeds"]["trip_updates"]
+    assert (entry["status"], entry["error"], entry["failure"]) == ("active", None, None)
+
+
+def test_failing_live_server_is_asked_again_within_five_minutes(feeds, tmp_path):
+    manifest, clock, calls, failed, _, _ = feeds
+    first = _first_poll(manifest.feeds["trip_updates"])
+    failed["/trip_updates"] = 503
+    storage = LocalBronzeStorage("local", tmp_path)
+    runner = CaptureRunner(manifest, storage, clock=clock, wall=clock.wall)
+    _run_until(runner, clock, first + 3600)
+    polls = _trip_update_calls(calls)
+    gaps = [later - earlier for earlier, later in zip(polls, polls[1:], strict=False)]
+    # The wait doubles up to the live ceiling and stays there, so capture resumes
+    # within minutes of the source coming back.
+    assert max(gaps) == raw_capture.LIVE_BACKOFF_SECONDS
+    assert gaps[-3:] == [raw_capture.LIVE_BACKOFF_SECONDS] * 3
+
+
+@pytest.mark.parametrize(
+    ("error", "kind"),
+    [
+        (raw_capture.SourceUnreadable("Incomplete GTFS-Realtime message"), "source_unreadable"),
+        (raw_capture.CaptureHTTPError(429), "source_unreachable"),
+        (raw_capture.SourceUnreachable("Empty download"), "source_unreachable"),
+        (CaptureError("Concurrent object write"), "capture"),
+        (OSError("disk full"), "capture"),
+    ],
+)
+def test_failure_kind_names_whose_side_a_failed_poll_is_on(error, kind):
+    assert raw_capture.failure_kind(error) == kind
+
+
+def test_unreadable_json_alerts_are_the_source_side():
+    with pytest.raises(raw_capture.SourceUnreadable):
+        raw_capture.count_json_alerts(b"{not json")

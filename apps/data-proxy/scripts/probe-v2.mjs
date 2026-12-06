@@ -83,6 +83,22 @@ async function check(label, run) {
   }
 }
 
+const SOURCE_FAILURES = new Set(["source_unreadable", "source_unreachable"]);
+// The capture worker asks a failing live source again at least every five minutes, and
+// the answer shows that attempt within half a minute.
+const SOURCE_RETRY_MS = 330_000;
+
+/**
+ * Whether a stale feed is the source's gap: the last attempt failed on the source's side,
+ * and the source is still being asked. An attempt older than the retry ceiling means the
+ * capture worker or the publisher has stopped, which is a gap on this side.
+ */
+function sourceGap(feed, limit, deliveryGrace, now) {
+  if (feed.read_failed !== false || !SOURCE_FAILURES.has(feed.attempt_failure)) return false;
+  const attemptAge = now - Date.parse(feed.attempted_at);
+  return attemptAge >= -deliveryGrace && attemptAge < Math.max(limit, SOURCE_RETRY_MS) + deliveryGrace;
+}
+
 function checkFeed(feed, family, requireFresh, now) {
   if (feed?.family !== family) return "shape";
   const captured = Date.parse(feed.captured_at);
@@ -99,7 +115,8 @@ function checkFeed(feed, family, requireFresh, now) {
     capturedAge >= -deliveryGrace && capturedAge < limit + deliveryGrace &&
     sourceAge >= -deliveryGrace &&
     sourceAge < limit + feed.source_lag_seconds * 1_000 + Math.max(0, Math.min(deliveryGrace, capturedAge));
-  return fresh ? null : "stale";
+  if (fresh) return null;
+  return sourceGap(feed, limit, deliveryGrace, now) ? "source" : "stale";
 }
 
 /** @param {{ fetchFn?: typeof fetch; webOrigin?: string; commit?: string }} [options] */
@@ -140,9 +157,13 @@ export async function probeV2({
   if (catalogFailure) return [catalogFailure];
 
   const checks = [];
+  // Cities with a live check, and those whose stale feed is explained by their own source.
+  let liveCities = 0;
+  const sourceGaps = new Set();
   for (const { id, inputs, basemap_v2_url, record_from, record_through, download_licence } of catalog.providers) {
     const city = `${root}/${id}`;
     const feeds = ["vehicle_positions", "trip_updates"].filter((feed) => inputs[feed] === true);
+    if (feeds.length) liveCities += 1;
     if (feeds.length) checks.push(check(`v2 ${id} ${requireFresh ? "fresh live" : "live answer"}`, async () => {
       const result = await readJson(fetchFn, `${city}/live`, { allowStale: !requireFresh });
       if (!result.ok) return result.reason;
@@ -163,6 +184,7 @@ export async function probeV2({
           const reason = checkFeed(entry, feed, requireFresh, time);
           if (reason === "shape") return "shape";
           if (reason === "stale") stale = true;
+          if (reason === "source") sourceGaps.add(id);
         }
       }
       return stale ? "stale" : null;
@@ -175,7 +197,10 @@ export async function probeV2({
       if (trips?.version !== 2 || trips.city !== id || !Array.isArray(trips.trip_updates)) {
         return "shape";
       }
-      return checkFeed(trips.feed, "trip_updates", requireFresh, now());
+      const reason = checkFeed(trips.feed, "trip_updates", requireFresh, now());
+      if (reason !== "source") return reason;
+      sourceGaps.add(id);
+      return null;
     }));
     if (basemap_v2_url != null) checks.push(check(`v2 ${id} clean PMTiles range`, async () => {
       const tile = new URL(basemap_v2_url, dataOrigin);
@@ -233,7 +258,13 @@ export async function probeV2({
       return valid ? null : "shape";
     }));
   }
-  return (await Promise.all(checks)).filter(Boolean);
+  const failures = (await Promise.all(checks)).filter(Boolean);
+  // Sources fail independently of each other. When most cities blame theirs at the same
+  // moment, the common cause is on this side: the capture host cannot reach or read anyone.
+  if (sourceGaps.size >= 3 && sourceGaps.size * 2 > liveCities) {
+    failures.push(`v2 live failed (sources failing in ${sourceGaps.size} of ${liveCities} cities)`);
+  }
+  return failures;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

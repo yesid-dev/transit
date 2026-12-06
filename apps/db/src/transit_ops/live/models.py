@@ -19,9 +19,15 @@ class FeedStatus:
     read_failed: bool
     expected_every_seconds: int | None = None
     bytes: int | None = None
+    # When the capture worker last asked the source, and, when that attempt failed
+    # on the source's side, "source_unreadable" (it answered with a file that is
+    # not a readable feed) or "source_unreachable" (it did not deliver a complete
+    # file). Both are None when unknown or when the gap is on this side.
+    attempted_at: str | None = None
+    attempt_failure: str | None = None
 
     def to_wire(self) -> dict[str, object]:
-        return {
+        wire: dict[str, object] = {
             "family": self.family,
             "captured_at": self.captured_at,
             "source_at": self.source_at,
@@ -31,6 +37,12 @@ class FeedStatus:
             "expected_every_seconds": self.expected_every_seconds,
             "bytes": self.bytes,
         }
+        # Optional and left out when unknown, so answers without them stay as they were.
+        if self.attempted_at is not None:
+            wire["attempted_at"] = self.attempted_at
+        if self.attempt_failure is not None:
+            wire["attempt_failure"] = self.attempt_failure
+        return wire
 
 
 def _utc_key(value: str | None) -> datetime:
@@ -38,14 +50,38 @@ def _utc_key(value: str | None) -> datetime:
     return datetime.fromisoformat(value)
 
 
-def combined_feed(feeds: Mapping[str, FeedStatus], family: str) -> FeedStatus | None:
+def _stale(feed: FeedStatus, now: datetime) -> bool:
+    captured = feed.captured_at
+    return (
+        captured is None
+        or (now - datetime.fromisoformat(captured)).total_seconds() >= feed.fresh_for_seconds
+    )
+
+
+def _family_failure(members: list[FeedStatus], now: datetime | None) -> str | None:
+    """The source's failure for a family, only when it explains every stale endpoint.
+
+    Without ``now`` every endpoint must have failed on the source's side.
+    """
+    stale = [feed for feed in members if now is not None and _stale(feed, now)]
+    judged = stale or members
+    if any(feed.attempt_failure is None for feed in judged):
+        return None
+    return min(judged, key=lambda feed: feed.captured_at or "").attempt_failure
+
+
+def combined_feed(
+    feeds: Mapping[str, FeedStatus], family: str, now: datetime | None = None
+) -> FeedStatus | None:
     """One status for every endpoint of a family: as fresh as its stalest endpoint.
 
     A family published from several endpoints is complete only when each one is,
     so the combined capture and source times are the oldest, and a read failure
     of any endpoint is a failure of the family. When endpoints poll at different
     cadences, ``fresh_for_seconds`` tracks the earliest member expiry relative
-    to the oldest capture/source timestamp.
+    to the oldest capture/source timestamp. The family's last attempt is its
+    oldest endpoint's, and it names the source's failure only when every endpoint
+    that is stale at ``now`` failed on the source's side.
     """
     members = [feed for feed in feeds.values() if feed.family == family]
     if len(members) <= 1:
@@ -72,6 +108,7 @@ def combined_feed(feeds: Mapping[str, FeedStatus], family: str) -> FeedStatus | 
         )
     else:
         fresh_for = min(feed.fresh_for_seconds for feed in members)
+    attempts = [feed.attempted_at for feed in members]
     return replace(
         members[0],
         captured_at=oldest_captured,
@@ -85,6 +122,8 @@ def combined_feed(feeds: Mapping[str, FeedStatus], family: str) -> FeedStatus | 
         bytes=None
         if any(feed.bytes is None for feed in members)
         else sum(feed.bytes or 0 for feed in members),
+        attempted_at=None if None in attempts else min(attempts, key=_utc_key),
+        attempt_failure=_family_failure(members, now),
     )
 
 
