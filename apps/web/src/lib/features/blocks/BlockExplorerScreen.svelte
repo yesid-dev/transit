@@ -363,14 +363,14 @@
 				{/snippet}
 			</Field>
 		{:else}
-			<Field label={t('GTFS block ID', 'Identifiant de bloc GTFS')}>
+			<Field label={t('Block', 'Bloc de service')}>
 				{#snippet children({ id })}
 					<Input
 						{id}
 						type="text"
 						name="block"
 						bind:value={blockInput}
-						placeholder={t('Enter block ID', 'Saisir l’identifiant de bloc')}
+						placeholder={t('Block name in the timetable', 'Nom du bloc dans l’horaire')}
 					/>
 				{/snippet}
 			</Field>
@@ -494,7 +494,7 @@
 								? 'blocks_not_tracked'
 								: 'not_tracked'
 							: gap.kind}
-					sentence={(gap) => formatBlocksReason(gap.answer.reason, locale)}
+					sentence={(gap) => formatBlocksReason(gap.answer.reason, locale, agency)}
 				>
 					{#snippet none()}
 						{#if invalidSelector}
@@ -515,8 +515,8 @@
 									{locale}
 									value={null}
 									sentence={t(
-										'Pick a line to list its blocks or vehicles for the day, or enter a vehicle number or GTFS block ID directly.',
-										'Choisissez une ligne pour lister ses blocs ou véhicules de la journée, ou saisissez directement un numéro de véhicule ou un identifiant de bloc GTFS.',
+										'Pick a line to list its blocks or vehicles for the day, or enter a vehicle number or a block directly. A block is the chain of trips the timetable gives one vehicle for the day.',
+										'Choisissez une ligne pour lister ses blocs ou véhicules de la journée, ou saisissez directement un numéro de véhicule ou un bloc. Un bloc de service est l’enchaînement de trajets que l’horaire confie à un même véhicule pour la journée.',
 									)}
 									time={stamp}
 								/>
@@ -526,7 +526,7 @@
 					{#snippet children(shown)}
 						{@const answer = shown.answer}
 						{@const summary = shown.summary}
-						{@const banner = formatBlockTrackingBanner(answer.block_tracking, locale)}
+						{@const banner = formatBlockTrackingBanner(answer.block_tracking, locale, agency)}
 
 						{#if answer.mode === 'line'}
 							{@const candidateRows = answer.candidates.map((cand) => ({
@@ -826,8 +826,8 @@
 						key: 'counted',
 						label: about.counted,
 						text: t(
-							'Scheduled trips linked by GTFS block_id and observed vehicle IDs across one service day.',
-							'Trajets prévus reliés par block_id GTFS et numéros de véhicules observés sur une journée.',
+							'Scheduled trips grouped into blocks, the chain of trips the timetable gives one vehicle, and the vehicle numbers seen running them across one service day.',
+							'Trajets prévus regroupés en blocs de service, l’enchaînement de trajets que l’horaire confie à un même véhicule, et numéros des véhicules vus les effectuer sur une journée.',
 						),
 					},
 					{

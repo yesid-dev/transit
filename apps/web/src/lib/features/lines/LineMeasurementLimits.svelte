@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import { cityAgency, frenchAgency } from '#lib/site/presenter.ts';
+	import { cityAgency, vehiclePositionsNotPublishedForLine } from '#lib/site/presenter.ts';
 	import RecordCard from '../record/RecordCard.svelte';
 	import { choose } from '../record/recordText.ts';
 
@@ -30,15 +30,7 @@
 		</li>
 		{#if scheduleOnly}
 			<li>
-				{agency
-					? t(
-							`${agency.name} publishes no vehicle positions for this line.`,
-							`${frenchAgency(agency).start} ne publie aucune position de véhicule pour cette ligne.`,
-						)
-					: t(
-							'The agency publishes no vehicle positions for this line.',
-							'La société de transport ne publie aucune position de véhicule pour cette ligne.',
-						)}
+				{vehiclePositionsNotPublishedForLine(agency, locale)}
 			</li>{/if}
 		<li>
 			{t(

@@ -287,6 +287,10 @@ _Avoid_: outage, invalid response
 A field or signal the agency's published feed omits altogether, such as GTFS `block_id` on a provider that does not publish blocks. Distinguished from Not measured (an incomplete Transit capture) and Not tracked (an older clean edition that predates the field).
 _Avoid_: missing data, zero
 
+**Declared French form** (FR _forme française déclarée_):
+A city's or network's name with the French preposition and article it takes after a noun, written once in its provider declaration (`labels.fr.city_of`: "de la Région de Durham", "du Grand Montréal", "d’Ottawa"). Screens read it instead of guessing an article; where it is absent they use a construction that needs none.
+_Avoid_: guessed article, vowel test
+
 **Threshold explorer** (FR _explorateur de seuils_):
 An interactive check on the Record page that re-bins a line or network's published `delay_distribution` under alternate early/late limits and optionally counts announced cancelled stops as late, while keeping Transit's canonical `-1 to +5 min` headline separate.
 _Avoid_: custom OTP, alternate standard

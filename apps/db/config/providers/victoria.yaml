@@ -6,7 +6,7 @@ id: victoria
 name: BC Transit (Victoria Regional)
 labels:
   en: {city: Victoria, operator: BC Transit}
-  fr: {city: Victoria, operator: BC Transit}
+  fr: {city: Victoria, operator: BC Transit, city_of: "de Victoria"}
 timezone: America/Vancouver
 default_locale: en
 feed_languages: [en]

@@ -9,8 +9,8 @@ const reviewed = {
 		fingerprint: '973d85878fbcf8f1c32f88fc8be5824ef0e688b767f94abfe74673b46e49cb0d',
 	},
 	terms: {
-		date: '2026-11-27',
-		fingerprint: '266286bc1fee32609803876681c92b16dedf851d8505b748efef8ffddc5ac9ec',
+		date: '2026-12-05',
+		fingerprint: 'd7e9f607a1e4ef5c4d9f1e0fd7046b9538e5ad2c9e9544669cc0855608622b3c',
 	},
 } as const;
 

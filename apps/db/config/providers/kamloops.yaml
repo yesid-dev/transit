@@ -6,7 +6,7 @@ id: kamloops
 name: BC Transit (Kamloops)
 labels:
   en: {city: Kamloops, operator: BC Transit}
-  fr: {city: Kamloops, operator: BC Transit}
+  fr: {city: Kamloops, operator: BC Transit, city_of: "de Kamloops"}
 timezone: America/Vancouver
 default_locale: en
 feed_languages: [en]

@@ -9,7 +9,7 @@ id: exo_citsv
 name: "exo - Sorel-Varennes"
 labels:
   en: {city: "Sorel-Varennes", operator: exo}
-  fr: {city: "Sorel-Varennes", operator: exo}
+  fr: {city: "Sorel-Varennes", operator: exo, city_of: "de Sorel-Varennes"}
 timezone: America/Toronto
 default_locale: fr
 feed_languages: [fr]

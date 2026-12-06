@@ -9,7 +9,7 @@ id: exo_mrclm
 name: "exo - Terrebonne-Mascouche"
 labels:
   en: {city: "Terrebonne-Mascouche", operator: exo}
-  fr: {city: "Terrebonne-Mascouche", operator: exo}
+  fr: {city: "Terrebonne-Mascouche", operator: exo, city_of: "de Terrebonne-Mascouche"}
 timezone: America/Toronto
 default_locale: fr
 feed_languages: [fr]

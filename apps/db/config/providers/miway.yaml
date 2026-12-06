@@ -7,7 +7,7 @@ id: miway
 name: MiWay (City of Mississauga)
 labels:
   en: {city: Mississauga, operator: MiWay}
-  fr: {city: Mississauga, operator: MiWay}
+  fr: {city: Mississauga, operator: MiWay, city_of: "de Mississauga"}
 timezone: America/Toronto
 default_locale: en
 feed_languages: [en]

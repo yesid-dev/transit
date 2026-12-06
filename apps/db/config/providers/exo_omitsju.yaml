@@ -9,7 +9,7 @@ id: exo_omitsju
 name: "exo - Sainte-Julie"
 labels:
   en: {city: "Sainte-Julie", operator: exo}
-  fr: {city: "Sainte-Julie", operator: exo}
+  fr: {city: "Sainte-Julie", operator: exo, city_of: "de Sainte-Julie"}
 timezone: America/Toronto
 default_locale: fr
 feed_languages: [fr]

@@ -45,10 +45,8 @@ LEGACY = {
 
 LEGAL_COPY = (
     r"'To choose the initial transit network, [^']+',",
-    r"'Transit is not affiliated with, [^']+',",
     r"'STM data is credited to [^']+',",
     r"'Pour choisir le réseau de transport initial, [^']+',",
-    r"'Transit n’est ni affilié, [^']+',",
     r"'Les données de la STM sont attribuées à [^']+',",
 )
 EXCLUDED_PARTS = {"test", "tests", "__tests__", "fixtures", "__fixtures__"}

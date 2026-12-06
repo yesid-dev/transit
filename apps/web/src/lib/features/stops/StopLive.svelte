@@ -37,7 +37,6 @@
 	import type { RecordWaiting } from '../record/recordWaiting.ts';
 	import { choose, tally } from '../record/recordText.ts';
 	import StopPredictionTable from './StopPredictionTable.svelte';
-	import { stopErrorLink } from './stops.copy.ts';
 	import { riderToward, stopLiveReadings, type StopPrediction } from './stopLiveReadings.ts';
 	import type { LinePattern } from '#lib/site/linePatterns.ts';
 
@@ -277,14 +276,7 @@
 				{locale}
 				{operator}
 				healthLink={link('/status?frameMode=live')}
-				additionalFields={[
-					{
-						key: 'feedback',
-						label: stopErrorLink[locale].label,
-						text: null,
-						link: { href: link('/metrics#about-transit'), label: stopErrorLink[locale].title },
-					},
-				]}
+				errorLink={link('/metrics#about-transit')}
 				scope={t(
 					'Agency predictions for this stop. The count includes trips expected here in the next 15 minutes.',
 					'Prévisions de la société de transport pour cet arrêt. Le décompte couvre les trajets attendus ici dans les 15 prochaines minutes.',

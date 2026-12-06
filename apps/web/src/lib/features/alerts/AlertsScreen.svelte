@@ -25,6 +25,7 @@
 		countedNotice,
 		dateRange,
 		frenchAgency,
+		noticeEffectNotPublished,
 		tickingLiveStamp,
 		methodEvidence,
 		noPublishedNotices,
@@ -106,12 +107,7 @@
 	const subtitle = $derived([data.operator, data.cityName].filter(Boolean).join(', '));
 	const operator = $derived({ name: data.operator ?? data.cityName, frenchOf: data.operatorOf });
 	// An agency gap names the agency.
-	const effectNotPublished = $derived(
-		t(
-			`${operator.name} does not publish the effect of its notices.`,
-			`${frenchAgency(operator).start} ne publie pas l’effet de ses avis.`,
-		),
-	);
+	const effectNotPublished = $derived(noticeEffectNotPublished(operator, locale));
 	const liveMode = $derived(data.mode === 'live');
 	const display = transitDisplay();
 	const section = (id: string) => data.sections.find(({ section }) => section === id)?.answer;

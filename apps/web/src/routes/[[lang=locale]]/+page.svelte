@@ -10,6 +10,7 @@
 	import { groupCityChoices } from '#lib/site/cityChoices.ts';
 	import { liveModeUnavailableNotice } from '#lib/site/providerCapabilities.ts';
 	import { dayOneRecordNotice } from '#lib/site/dayOneRecord.ts';
+	import { frenchCityForm } from '#lib/site/providerDisplay.ts';
 	import Overview from '#lib/features/home/Overview.svelte';
 	import OverviewLiveOnly from '#lib/features/home/OverviewLiveOnly.svelte';
 	import { overviewCopy } from '#lib/features/home/overviewRecord.copy.ts';
@@ -79,6 +80,7 @@
 		<Overview
 			{locale}
 			{city}
+			cityOf={frenchCityForm(data.provider)}
 			{operator}
 			mode={data.mode}
 			provider={data.providerId}
@@ -98,6 +100,7 @@
 		<OverviewLiveOnly
 			{locale}
 			{city}
+			cityOf={frenchCityForm(data.provider)}
 			{operator}
 			mode={data.mode}
 			provider={data.providerId}
@@ -115,7 +118,7 @@
 			{modeNotice}
 		/>
 	{:else}
-		<ScreenTitle title={overviewCopy[locale].title(city)} />
+		<ScreenTitle title={overviewCopy[locale].title(city, frenchCityForm(data.provider))} />
 		<div data-slot="screen-state"><StateMark state="not_measured" {locale} /></div>
 	{/if}
 </Surface>

@@ -42,7 +42,8 @@ export const indexCopy = defineCopy({
 		clearFilters: 'Clear filters',
 	},
 });
+/** The link to How we measure's About Transit card, which says how to report an error. */
 export const stopErrorLink = {
-	en: { label: 'Seen an error?', title: 'About Transit' },
-	fr: { label: 'Vous avez vu une erreur\u00a0?', title: 'À propos de Transit' },
+	en: { label: 'Seen an error?' },
+	fr: { label: 'Vous avez vu une erreur\u00a0?' },
 } as const;

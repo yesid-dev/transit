@@ -6,7 +6,7 @@ id: hsr
 name: Hamilton Street Railway (HSR)
 labels:
   en: {city: Hamilton, operator: HSR}
-  fr: {city: Hamilton, operator: HSR}
+  fr: {city: Hamilton, operator: HSR, city_of: "de Hamilton"}
 timezone: America/Toronto
 default_locale: en
 feed_languages: [en]

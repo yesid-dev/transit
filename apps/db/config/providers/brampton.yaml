@@ -6,7 +6,7 @@ id: brampton
 name: Brampton Transit
 labels:
   en: {city: Brampton, operator: Brampton Transit}
-  fr: {city: Brampton, operator: Brampton Transit}
+  fr: {city: Brampton, operator: Brampton Transit, city_of: "de Brampton"}
 timezone: America/Toronto
 default_locale: en
 feed_languages: [en]

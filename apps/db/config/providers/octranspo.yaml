@@ -8,7 +8,7 @@ id: octranspo
 name: OC Transpo
 labels:
   en: {city: Ottawa, operator: OC Transpo}
-  fr: {city: Ottawa, operator: OC Transpo}
+  fr: {city: Ottawa, operator: OC Transpo, city_of: "d’Ottawa"}
 timezone: America/Toronto
 default_locale: en
 feed_languages: [en, fr]

@@ -6,7 +6,7 @@ id: whistler
 name: BC Transit (Whistler)
 labels:
   en: {city: Whistler, operator: BC Transit}
-  fr: {city: Whistler, operator: BC Transit}
+  fr: {city: Whistler, operator: BC Transit, city_of: "de Whistler"}
 timezone: America/Vancouver
 default_locale: en
 feed_languages: [en]

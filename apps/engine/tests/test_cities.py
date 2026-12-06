@@ -60,6 +60,10 @@ def test_public_cities_shape_declaration_v2(tmp_path: Path) -> None:
     assert all(city["record_through"] is None for city in cities.values())
     assert all(city["stretch_receipts"] == {"days": {}, "months": {}} for city in cities.values())
     assert cities["stm"]["labels"]["fr"]["city"] == "Montréal"
+    # French screens read the declared form after a noun instead of guessing an article.
+    assert cities["drt"]["labels"]["fr"]["city_of"] == "de la Région de Durham"
+    assert cities["octranspo"]["labels"]["fr"]["city_of"] == "d’Ottawa"
+    assert all("city_of" not in city["labels"]["en"] for city in cities.values())
     assert cities["stm"]["inputs"]["i3_alerts"] is True
     assert cities["stm"]["inputs"]["occupancy"] is True
     [metro] = cities["stm"]["lines_without_live_data"]

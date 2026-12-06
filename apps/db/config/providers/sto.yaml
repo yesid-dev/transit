@@ -8,7 +8,7 @@ id: sto
 name: Société de transport de l'Outaouais
 labels:
   en: {city: Gatineau, operator: STO}
-  fr: {city: Gatineau, operator: STO}
+  fr: {city: Gatineau, operator: STO, city_of: "de Gatineau"}
 timezone: America/Toronto
 default_locale: fr
 feed_languages: [fr, en]
