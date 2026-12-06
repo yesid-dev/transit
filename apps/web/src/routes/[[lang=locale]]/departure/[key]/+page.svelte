@@ -222,7 +222,7 @@
 
 {#snippet connection(result: EngineResult<Answer>, shape: RecordWaiting)}
 	{#if result.kind !== 'answer'}
-		<RecordOutcome {result} locale={data.lang} {shape} />
+		<RecordOutcome reading={result} locale={data.lang} {shape} />
 	{/if}
 {/snippet}
 

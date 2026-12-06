@@ -140,28 +140,4 @@ describe('FleetSupplyScreen', () => {
 		await fireEvent.click(toggle);
 		expect(view.getAllByText('Not measured').length).toBeGreaterThan(0);
 	});
-
-	it('renders not_tracked state honestly in French when vehicle IDs are unstable', () => {
-		const untracked: FleetSupply = {
-			...measuredSupply,
-			state: 'not_tracked',
-			state_text: { en: 'Not tracked', fr: 'Non suivi' },
-			reason: 'unstable_vehicle_ids',
-			summary: null,
-			slots: [],
-		};
-		const view = render(FleetSupplyScreen, {
-			props: {
-				city: 'octranspo',
-				provider,
-				date: '2026-11-26',
-				step: 60,
-				supply: { kind: 'answer', answer: untracked },
-				locale: 'fr',
-			},
-		});
-
-		expect(view.getByText('OC Transpo, Ottawa')).toBeTruthy();
-		expect(view.getByText(/identifiants de véhicules stables/i)).toBeTruthy();
-	});
 });

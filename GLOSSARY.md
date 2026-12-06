@@ -1,4 +1,5 @@
 # Transit
+
 A public dashboard that tells riders how reliable their transit service is, from live feeds and published history.
 
 ## Language
@@ -132,6 +133,14 @@ Published figures for completed days.
 **Closed day**:
 A provider-local day whose figures are final in the published record.
 _Avoid_: finished UTC day, build day
+
+**Day 1** (FR _premier jour_):
+A city's first capture day: live data exists but there is no Closed day, so the city has no Record yet. Its Record screens say so once, under their title.
+_Avoid_: empty record, new city
+
+**Record outcome**:
+The one thing a Record reading lets a screen show: pending, busy, unavailable, Not measured, Not published, not tracked, no Record yet (Day 1), or measured.
+_Avoid_: result kind, answer state
 
 **Build family**:
 One of the twelve sets of revision 2 rollups and published files whose engine switches together.
