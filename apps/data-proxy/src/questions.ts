@@ -26,6 +26,7 @@ import {
   type LiveSourceName,
 } from "./live-source.ts";
 import { readLiveTrips } from "./live-trips.ts";
+import { QUESTIONS } from "./question-catalogue.ts";
 import { parseQuestion, type ParsedQuestion } from "./question-params.ts";
 import { loadPurgeState, pairReceiptScope, receiptScope, stretchReceiptScope } from "./record-cache.ts";
 import type {
@@ -36,11 +37,11 @@ import type {
 import { isRecord, parsePublicCityCatalog } from "./validate.ts";
 
 const LIVE_TTL = 5;
-// Timetables and vehicle IDs can change when the mirror updates without a code revision.
-const INDEX_REFRESH_MS = 60 * 60 * 1000;
-// A feed audit is replaced in place when its city is audited again, so it is checked sooner.
-const VALIDATION_REFRESH_MS = 10 * 60 * 1000;
-const INDEX_ROUTES = new Set(["schedule-index", "schedule-map", "corridor-map", "search-index", "feed-validation"]);
+const catalogue = [...QUESTIONS.values()];
+// How long each index answer stays fresh before it is refreshed, from the Engine's catalogue.
+const INDEX_REFRESH_MS = new Map(catalogue.flatMap(({ name, cache }) =>
+  cache.kind === "index" && cache.refresh_s !== undefined ? [[name, cache.refresh_s * 1000] as const] : []));
+const LIVE_ROUTES = new Set(catalogue.filter(({ cache }) => cache.kind === "live").map(({ name }) => name));
 const MAX_LIVE_BYTES = 8 * 1024 * 1024;
 const CITY_CATALOG_KEY = "transit-city-catalog";
 const VERSION_HEADER = "x-transit-cleaning-version";
@@ -305,7 +306,7 @@ export function serveQuestion(
 }
 
 export const WARM_ROUTE_PREFIX = "/v2/internal/warm/";
-const WARM_ROUTES = new Set(["cities", "how-we-measure", "schedule-index", "measure", "ranking", "data-health", "missing-data", "gps-integrity"]);
+const WARM_ROUTES = new Set(catalogue.filter(({ warm }) => warm).map(({ name }) => name));
 
 export async function serveWarmQuestion(
   request: Request,
@@ -471,7 +472,7 @@ async function answerQuestion(
 
   const dated = Boolean(question.start || question.before);
   const deadline = warm && dated ? Date.now() + MAX_RECORD_BUDGET_MS : boundDeadline;
-  if (question.route === "live" || question.route === "live-trips" || question.route === "live-arrivals") {
+  if (LIVE_ROUTES.has(question.route)) {
     if (!question.city || !ctx.publicCities.has(question.city)) return message(404, "not found");
     return serveLive(ctx, url.origin, question, authorize);
   }
@@ -518,7 +519,7 @@ async function answerQuestion(
     return response;
   }
   const catalog = cities.body ? parsePublicCityCatalog(cities.body) : null;
-  const index = INDEX_ROUTES.has(question.route);
+  const index = INDEX_REFRESH_MS.has(question.route);
   const city = catalog?.providers.find((entry) => entry.id === question.city);
   if ((dated || index) && catalog && !city) return message(400, "unknown city");
 
@@ -722,7 +723,7 @@ async function serveIndex(
     edgeKey: key,
     kvKey: storeKey,
     contentType,
-    freshMs: question.route === "feed-validation" ? VALIDATION_REFRESH_MS : INDEX_REFRESH_MS,
+    freshMs: INDEX_REFRESH_MS.get(question.route) ?? 0,
     tag,
     backfillEdgeOnStale: true,
     edgeWriteLabel: "Transit index cache write failed",

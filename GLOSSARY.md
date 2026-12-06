@@ -152,6 +152,10 @@ _Avoid_: feed family, history family
 **Engine**:
 The DuckDB query service (`apps/engine`) that answers historical Record questions over clean Parquet tables in local mirror storage or R2.
 
+**Question catalogue**:
+The one list of public questions the Engine declares: each question's name, parameters and their rules, lane, and the cache and warm-up policy the proxy applies. The proxy reads a generated copy at build time.
+_Avoid_: route table, question registry
+
 **Feed family**:
 One kind of live data from a provider, such as vehicle positions, trip updates or alerts.
 _Avoid_: feed, tier, source

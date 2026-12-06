@@ -1,6 +1,5 @@
-const COMMON_CUTS = [
-  "line", "direction", "hour", "time_band", "hour_from", "hour_to", "day_type", "route_type", "effect", "cause", "format", "lang", "from_stop", "to_stop", "include_method",
-] as const;
+import { QUESTIONS, scheduleId, valueCheck, type QuestionRule } from "./question-catalogue.ts";
+
 const LAYER_CUTS = ["lines"] as const;
 const STRETCH_MEASURES = ["stretch_timing", "stretch_time_lost", "stretch_clear_run_speed"] as const;
 
@@ -9,67 +8,27 @@ export interface RouteParamSpec {
   optional: string[];
 }
 
-export const QUESTION_PARAMS: Record<string, RouteParamSpec> = {
-  measure: {
-    required: ["from", "to", "measure"],
-    optional: [...COMMON_CUTS, ...LAYER_CUTS, "stop", "departure", "vehicle", "group", "alert_details", "view", "include_overall"],
-  },
-  ranking: {
-    required: ["from", "to", "measure", "kind"],
-    optional: [...COMMON_CUTS, "class", "limit"],
-  },
-  "search-index": { required: [], optional: ["cache"] },
-  "schedule-index": { required: [], optional: [] },
-  "schedule-map": { required: [], optional: ["lines"] },
-  "corridor-map": { required: [], optional: [] },
-  "feed-validation": { required: [], optional: ["date"] },
-  live: { required: [], optional: [] },
-  "live-trips": { required: [], optional: ["line", "stop", "trip"] },
-  "live-arrivals": { required: ["stops"], optional: ["lines", "limit"] },
-  cities: { required: [], optional: [] },
-  "data-health": { required: ["from", "to"], optional: [] },
-  "missing-data": { required: ["from", "to"], optional: ["group", "format", "lang"] },
-  "gps-integrity": { required: ["from", "to"], optional: ["group", "format", "lang"] },
-  blocks: { required: ["date"], optional: ["block", "vehicle", "line", "format", "lang"] },
-  "fleet-supply": { required: ["date"], optional: ["step", "format", "lang"] },
-  "schedule-diff": { required: ["before", "after"], optional: ["line", "direction", "format", "lang"] },
-  "how-we-measure": { required: [], optional: ["lang"] },
-};
-
-const oneOf = (...values: string[]) => (value: string): boolean => values.includes(value);
-const scheduleId = (value: string): boolean => value === value.trim() && !/[^\S ]|\p{C}/u.test(value);
-const VALID: Record<string, (value: string) => boolean> = {
-  measure: (value) => /^[a-z][a-z0-9_]*$/.test(value),
-  line: scheduleId,
-  stop: scheduleId,
-  trip: scheduleId,
-  from_stop: scheduleId,
-  to_stop: scheduleId,
-  vehicle: scheduleId,
-  block: scheduleId,
-  effect: scheduleId,
-  cause: scheduleId,
-  direction: oneOf("0", "1"),
-  departure: (value) => /^[0-9]{2,6}:[0-5][0-9]:[0-5][0-9]$/.test(value),
-  alert_details: oneOf("1"),
-  include_overall: oneOf("1"),
-  include_method: oneOf("0", "1"),
-  hour: (value) => /^(?:[01]?[0-9]|2[0-3])$/.test(value),
-  hour_from: (value) => /^(?:[01]?[0-9]|2[0-3])$/.test(value),
-  hour_to: (value) => /^(?:[01]?[0-9]|2[0-4])$/.test(value),
-  route_type: (value) => /^[0-9]{1,4}$/.test(value),
-  time_band: oneOf("all", "overnight", "morning", "midday", "afternoon", "evening"),
-  day_type: oneOf("weekday", "weekend", "saturday", "sunday"),
-  group: oneOf("day", "week", "hour", "day_type", "weekday_hour", "direction", "stop", "departure", "line", "stop_id", "segment", "line_stop", "stretch", "vehicle", "effect", "cause"),
-  kind: oneOf("line", "stop", "departure", "vehicle", "segment"),
-  class: (value) => /^(?:all|(?:[0-9]+|unknown|mixed):(?:night|frequent|regular))$/.test(value),
-  limit: (value) => /^[0-9]{1,3}$/.test(value) && Number(value) >= 1 && Number(value) <= 500,
-  step: oneOf("15", "60"),
-  format: oneOf("json", "csv"),
-  lang: oneOf("en", "fr"),
-  view: oneOf("map"),
-  cache: oneOf("only"),
-};
+/** Each question's parameter names, from the Engine's catalogue. */
+export const QUESTION_PARAMS: Record<string, RouteParamSpec> = Object.fromEntries(
+  [...QUESTIONS.values()].map((question) => [question.name, {
+    required: question.params.filter((param) => param.required).map((param) => param.name),
+    optional: question.params.filter((param) => !param.required).map((param) => param.name),
+  }]),
+);
+const RULES = new Map([...QUESTIONS.values()].map((question) => [
+  question.name,
+  new Map(question.params.map((param) => [param.name, param.rule])),
+]));
+const CHECKS = new Map([...RULES].map(([route, rules]) => [
+  route,
+  new Map([...rules].map(([name, rule]) => [name, valueCheck(rule)])),
+]));
+const ruleOf = (route: string, name: string): QuestionRule | undefined => RULES.get(route)?.get(name);
+// /v2/{city}/{name} questions, /v2/{name} questions, and those whose city must be a plain ID.
+const CITY_ROUTES = new Set([...QUESTIONS.values()].filter((q) => q.city === "path").map((q) => q.name));
+const NETWORK_PATHS = new Set([...QUESTIONS.values()].filter((q) => q.city === "none").map((q) => `/v2/${q.name}`));
+const CITY_ID_ROUTES = new Set([...QUESTIONS.values()]
+  .filter((q) => q.cache.kind === "index" || q.cache.kind === "live").map((q) => q.name));
 
 export interface LiveTripScope {
   kind: string;
@@ -109,13 +68,14 @@ export function serviceDate(value: string): number {
 }
 
 export function parseQuestion(url: URL): ParsedQuestion | null {
-  const catalog = ["/v2/how-we-measure", "/v2/cities"].includes(url.pathname);
-  const match = /^\/v2\/([^/]+)\/(measure|ranking|data-health|missing-data|gps-integrity|blocks|fleet-supply|schedule-diff|search-index|schedule-index|schedule-map|corridor-map|feed-validation|live|live-trips|live-arrivals)$/.exec(url.pathname);
+  const catalog = NETWORK_PATHS.has(url.pathname);
+  const pathMatch = /^\/v2\/([^/]+)\/([^/]+)$/.exec(url.pathname);
+  const match = pathMatch && CITY_ROUTES.has(pathMatch[2] ?? "") ? pathMatch : null;
   if (!catalog && !match) return null;
 
   const city = match?.[1] ?? null;
   const route = match?.[2] ?? url.pathname.slice("/v2/".length);
-  if (["search-index", "schedule-index", "schedule-map", "corridor-map", "feed-validation", "live", "live-trips", "live-arrivals"].includes(route) && (!city || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(city))) {
+  if (CITY_ID_ROUTES.has(route) && (!city || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(city))) {
     throw new Error("invalid city");
   }
   const spec = QUESTION_PARAMS[route];
@@ -130,10 +90,8 @@ export function parseQuestion(url: URL): ParsedQuestion | null {
     const name = decodeURIComponent(field.slice(0, separator).replaceAll("+", " "));
     const value = decodeURIComponent(field.slice(separator + 1).replaceAll("+", " "));
     if (!required.includes(name) && !optional.includes(name)) throw new Error("unknown parameter");
-    const validator = VALID[name];
-    const isValid = name === "group" && route === "gps-integrity"
-      ? ["day", "week"].includes(value)
-      : !validator || validator(value);
+    const check = CHECKS.get(route)?.get(name);
+    const isValid = !check || check(value);
     if (params.has(name) || !value || !isValid) {
       throw new Error(`invalid or repeated ${name}`);
     }
@@ -142,7 +100,7 @@ export function parseQuestion(url: URL): ParsedQuestion | null {
   for (const name of required) {
     if (!params.has(name)) throw new Error(`provide ${name}`);
   }
-  if (params.has("lines") && route !== "live-arrivals") {
+  if (params.has("lines") && ruleOf(route, "lines")?.kind === "line_ids") {
     const ids: unknown = JSON.parse(params.get("lines")!);
     if (!Array.isArray(ids) || ids.length < 1 || ids.length > 256 ||
         !ids.every((id): id is string => typeof id === "string" && id.length > 0 && [...id].length <= 256 &&
@@ -301,11 +259,12 @@ export function parseQuestion(url: URL): ParsedQuestion | null {
       }
       return items.sort();
     };
-    const stopIds = parseCsvIds(params.get("stops")!, 10, "stop IDs");
+    const listSize = (name: string) => ruleOf(route, name)?.maximum ?? 0;
+    const stopIds = parseCsvIds(params.get("stops")!, listSize("stops"), "stop IDs");
     params.set("stops", stopIds.join(","));
     let lines: string[] | null = null;
     if (params.has("lines")) {
-      lines = parseCsvIds(params.get("lines")!, 20, "line IDs");
+      lines = parseCsvIds(params.get("lines")!, listSize("lines"), "line IDs");
       params.set("lines", lines.join(","));
     }
     const rawLimit = params.has("limit") ? Number(params.get("limit")) : 12;

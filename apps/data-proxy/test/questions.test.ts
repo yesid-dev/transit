@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   KPI_FRESHNESS_LIMIT_S,
@@ -720,28 +720,6 @@ test("a dated warm read uses the engine Worker's one bounded busy retry", async 
   assert.equal(starts.length, 2);
   assert.equal(starts[0], starts[1]);
   assert.equal(f.visitors.length, 0);
-});
-
-test("dated public routes accept the same query names as the engine HTTP parser", () => {
-  const source = readFileSync(
-    new URL("../../engine/src/transit_engine/server.py", import.meta.url), "utf8",
-  );
-  const match = /def _question\([\s\S]*?required = (\{[^}]*\})\s+optional = (\{[^}]*\})\s+if ranking:\s+required\.add\("([^"]+)"\)\s+optional\.update\(\s*(\{[^}]*\})\s*\)\s+else:\s+required\.add\("([^"]+)"\)\s+optional\.update\(\s*(\{[^}]*\})\s*\)/.exec(source);
-  const health = /def _health\([^\n]*\n\s+required = (\{[^}]*\})/.exec(source);
-  assert.ok(match && health, "Review the proxy parameter contract when the engine parser changes");
-  const names = (literal: string | undefined) =>
-    [...(literal ?? "").matchAll(/"([a-z_]+)"/g)].map((entry) => entry[1] ?? "");
-  const [, required, optional, rankRequired, rankOptional, measureRequired, measureOptional] = match;
-  const common = [...names(required), ...names(optional)];
-  for (const [route, accepted] of Object.entries({
-    measure: [...common, measureRequired, ...names(measureOptional)],
-    ranking: [...common, rankRequired, ...names(rankOptional)],
-    "data-health": names(health[1]),
-  })) {
-    const proxy = QUESTION_PARAMS[route];
-    assert.ok(proxy);
-    assert.deepEqual(new Set(["city", ...proxy.required, ...proxy.optional]), new Set(accepted), route);
-  }
 });
 
 test("forwards map layer cuts and keeps older engines and the timetable map usable", async (t) => {
@@ -2969,4 +2947,94 @@ test("forwards route_type on standard measure and ranking queries, caches separa
     assert.equal((await f.fetch(bad)).status, 400, bad);
   }
   assert.equal(f.requests.length, 5);
+});
+
+// Every question's cache keys, lifetimes and stored-answer keys, recorded before the question
+// catalogue moved to the Engine. A changed key would discard every stored answer in production.
+// Record again only after an intended change, with TRANSIT_RECORD_QUESTION_BEHAVIOUR=1.
+const CACHE_BASELINE = new URL("./fixtures/question-cache-keys.json", import.meta.url);
+const CACHE_QUESTIONS = [
+  MEASURE,
+  `${MEASURE}&format=csv&lang=fr`,
+  `${MEASURE}&include_method=0&group=day`,
+  `/v2/demo/measure?measure=late&group=stop_id&view=map&${WINDOW}`,
+  `/v2/demo/measure?measure=stretch_timing&group=stretch&view=map&${WINDOW}`,
+  "/v2/demo/measure?measure=on_time&from=2020-01-02&to=2020-01-03",
+  "/v2/demo/measure?measure=on_time&from=2020-01-03&to=2020-01-04",
+  RANKING,
+  `${RANKING}&limit=5&format=csv`,
+  HEALTH,
+  `/v2/demo/missing-data?${WINDOW}&group=week`,
+  `/v2/demo/gps-integrity?${WINDOW}&format=csv`,
+  "/v2/demo/blocks?date=2020-01-01&vehicle=V1",
+  "/v2/demo/fleet-supply?date=2020-01-01&step=15",
+  "/v2/demo/fleet-supply?date=2020-01-02&step=60",
+  "/v2/demo/schedule-diff?before=2020-01-01&after=2020-01-02&line=L1",
+  "/v2/demo/schedule-diff?before=2020-01-02&after=2020-01-03",
+  "/v2/demo/feed-validation",
+  "/v2/demo/feed-validation?date=2020-01-01",
+  "/v2/demo/search-index",
+  "/v2/demo/schedule-index",
+  `/v2/demo/schedule-map?lines=${encodeURIComponent('["B","A"]')}`,
+  "/v2/demo/corridor-map",
+  "/v2/how-we-measure",
+  "/v2/cities",
+];
+
+test("every question keeps its cache keys, lifetimes, stored keys and warm admission", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2020-01-03T14:00:00Z") });
+  const observed: Record<string, unknown> = {};
+  for (const warm of [false, true]) {
+    for (const path of CACHE_QUESTIONS) {
+      const f = fixture(t, (request) => {
+        const url = new URL(request.url);
+        const headers: Record<string, string> = { "x-transit-days-pending": "0" };
+        if (url.searchParams.get("format") === "csv") {
+          return new Response("a,b\r\n1,2\r\n", { headers: { ...headers, "content-type": "text/csv" } });
+        }
+        if (url.pathname === "/how-we-measure") return Response.json([{ id: "on_time" }], { headers });
+        if (url.searchParams.get("view") === "map") return Response.json({ ...ANSWER, state: ["measured"] }, { headers });
+        return Response.json(ANSWER, { headers });
+      });
+      const objects: string[] = [];
+      f.env.QUESTION_ANSWERS = {
+        async get() {
+          return null;
+        },
+        async put(key) {
+          objects.push(key);
+        },
+      };
+      const provider = at(f.cities.providers, 0);
+      provider.record_receipts = { "2020-01-01": "a".repeat(64), "2020-01-02": "b".repeat(64) };
+      provider.stretch_receipts = { "2020-01-01": "c".repeat(64), "2020-01-02": "d".repeat(64) } as unknown as PublicCityProvider["stretch_receipts"];
+      const target = warm ? path.replace("/v2/", "/v2/internal/warm/") : path;
+      const response = await f.fetch(target, warm ? { authorization: "Bearer fixture-token" } : {});
+      const first = {
+        status: response.status,
+        body: await response.text(),
+        upstream: f.requests.map((request) => [request.url, request.headers.get("x-transit-warm")]),
+        edge: [...f.answers].map(([key, entry]) => [key, entry.ttl]).sort(),
+        kv: [...f.saved].map(([key, entry]) => [key, entry.expirationTtl ?? null, entry.metadata]).sort(),
+        r2: objects.sort(),
+        visitors: f.visitors.length,
+      };
+      // How long each answer stays fresh: ask again after 11 minutes and after 61 minutes.
+      const asked: number[] = [];
+      for (const minutes of [11, 50]) {
+        t.mock.timers.tick(minutes * 60_000);
+        await f.fetch(path);
+        asked.push(f.requests.length);
+      }
+      t.mock.timers.setTime(new Date("2020-01-03T14:00:00Z").getTime());
+      observed[`${warm ? "warm " : ""}${path}`] = { ...first, asked };
+    }
+  }
+  if (process.env.TRANSIT_RECORD_QUESTION_BEHAVIOUR === "1") {
+    const rows = Object.keys(observed).sort().map((key) => `${JSON.stringify(key)}: ${JSON.stringify(observed[key])}`);
+    writeFileSync(CACHE_BASELINE, `{\n${rows.join(",\n")}\n}\n`);
+  }
+  const recorded = JSON.parse(readFileSync(CACHE_BASELINE, "utf8")) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(observed).sort(), Object.keys(recorded).sort());
+  for (const key of Object.keys(recorded)) assert.deepEqual(observed[key], recorded[key], key);
 });
