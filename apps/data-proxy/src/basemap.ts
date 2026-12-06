@@ -1,6 +1,6 @@
 import { cleanStorage, type CleanStorage } from "./clean-download-store.ts";
+import type { ProxyContext } from "./context.ts";
 import { formatContentRange, isForwardableByteRange, parseContentRange } from "./http-range.ts";
-import type { ProxyEnv } from "./types.ts";
 
 export function publicBasemapUrl(city: string, legacyUrl: unknown): string | null {
   if (typeof legacyUrl !== "string") return null;
@@ -83,12 +83,12 @@ async function readyBody(
 
 export async function serveCleanBasemap(
   request: Request,
-  env: ProxyEnv,
+  ctx: Pick<ProxyContext, "env" | "fetch">,
   city: string,
   file: string,
 ): Promise<Response | null> {
   request.signal.throwIfAborted();
-  const storage = cleanStorage(env);
+  const storage = cleanStorage(ctx);
   const controller = new AbortController();
   const signal = AbortSignal.any([request.signal, controller.signal]);
   const timer = setTimeout(() => {

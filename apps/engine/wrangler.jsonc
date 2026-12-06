@@ -8,7 +8,20 @@
   "vars": {
     "ENGINE_ORIGIN": "",
     "ENGINE_CLEAN_ROOT": "s3://transit-clean",
-    "ENGINE_CLEANING_VERSION": "13"
+    "ENGINE_CLEANING_VERSION": "13",
+    "ENGINE_CONCURRENCY": "2",
+    "ENGINE_QUERY_THREADS": "1",
+    "ENGINE_QUERY_MEMORY_MIB": "256",
+    "ENGINE_QUEUE_SIZE": "16",
+    "ENGINE_QUEUE_WAIT_MS": "5000"
+  },
+  "secrets": {
+    "required": [
+      "ENGINE_S3_ENDPOINT",
+      "AWS_ACCESS_KEY_ID",
+      "AWS_SECRET_ACCESS_KEY",
+      "TRANSIT1_ENGINE_ACCESS_TOKEN"
+    ]
   },
   "containers": [
     {

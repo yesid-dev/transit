@@ -48,6 +48,7 @@ function usableFeed(feed, family, requireFresh, now) {
     sourceAge < limit + feed.source_lag_seconds * 1_000 + Math.max(0, Math.min(deliveryGrace, capturedAge));
 }
 
+/** @param {{ fetchFn?: typeof fetch; webOrigin?: string; commit?: string }} [options] */
 export async function probeWebHealth({ fetchFn = fetch, webOrigin = WEB_ORIGIN, commit } = {}) {
   return check("transit1-web health", async () => {
     const health = await json(fetchFn, `${webOrigin}/health`, { headers: { "cache-control": "no-cache" } });

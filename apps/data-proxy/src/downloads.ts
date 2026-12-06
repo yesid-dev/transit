@@ -1,5 +1,6 @@
-import { cacheMatch, CLOSED_TTL, defaultEdgeCache, OPEN_TTL, scheduleCachePut } from "./answer-cache.ts";
+import { cacheMatch, CLOSED_TTL, OPEN_TTL, scheduleCachePut } from "./answer-cache.ts";
 import { cleanStorage, type CleanStorage } from "./clean-download-store.ts";
+import type { ProxyContext } from "./context.ts";
 import { exposedCorsHeaders, jsonMessage, noStoreHeaders, noStoreJson, preflightResponse, type HeaderRecord } from "./cors.ts";
 import {
   downloadLicence,
@@ -11,7 +12,8 @@ import {
 import { formatContentRange, formatUnsatisfiableRange, parseByteRange } from "./http-range.ts";
 import { serviceDate } from "./question-params.ts";
 import { admit, cleaningVersion, loadPublicCities, serviceToday } from "./questions.ts";
-import type { EdgeCache, ProxyContext, ProxyEnv, PublicCityCatalog, PublicCityProvider } from "./types.ts";
+import type { PublicCityProvider } from "./types.ts";
+import { isRecord, parsePublicCityCatalog } from "./validate.ts";
 
 const TABLES = [
   "stop_events", "trip_days", "scheduled_stop_times", "vehicle_positions",
@@ -23,21 +25,6 @@ const HEADERS = noStoreHeaders(exposedCorsHeaders("Content-Disposition", "Retry-
 const ALLOW = "GET, HEAD, OPTIONS";
 const MAX_RANGE_DAYS = 400;
 const RANGE_CONCURRENCY = 16;
-
-interface ManifestFileEntry {
-  sha256?: unknown;
-  byte_size?: unknown;
-}
-
-interface CleanManifest {
-  provider?: unknown;
-  service_date?: unknown;
-  cleaning_version?: unknown;
-  status?: unknown;
-  alerts?: unknown;
-  source_date?: unknown;
-  files?: Record<string, ManifestFileEntry>;
-}
 
 interface RawDownloadDay {
   status: "missing" | "not_measured" | "complete";
@@ -59,6 +46,42 @@ interface DownloadDayListing {
   readme_url: string | null;
 }
 
+function parseDownloadFileEntry(value: unknown): DownloadFileEntry | null {
+  if (!isRecord(value)) return null;
+  if (
+    typeof value.name !== "string" ||
+    typeof value.byte_size !== "number" || !Number.isSafeInteger(value.byte_size) || value.byte_size <= 0 ||
+    typeof value.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.sha256)
+  ) {
+    return null;
+  }
+  return { name: value.name, byte_size: value.byte_size, sha256: value.sha256 };
+}
+
+function parseRawDownloadDay(value: unknown): RawDownloadDay | null {
+  if (!isRecord(value)) return null;
+  if (value.status !== "missing" && value.status !== "not_measured" && value.status !== "complete") {
+    return null;
+  }
+  if (!Array.isArray(value.files)) return null;
+  const files: DownloadFileEntry[] = [];
+  for (const entry of value.files) {
+    const parsed = parseDownloadFileEntry(entry);
+    if (!parsed) return null;
+    files.push(parsed);
+  }
+  if (value.reason !== undefined && typeof value.reason !== "string") return null;
+  if (value.alerts_not_tracked !== undefined && typeof value.alerts_not_tracked !== "boolean") return null;
+  if (value.source_date !== undefined && typeof value.source_date !== "string") return null;
+  return {
+    status: value.status,
+    ...(value.reason !== undefined ? { reason: value.reason } : {}),
+    ...(value.alerts_not_tracked !== undefined ? { alerts_not_tracked: value.alerts_not_tracked } : {}),
+    ...(value.source_date !== undefined ? { source_date: value.source_date } : {}),
+    files,
+  };
+}
+
 export function isDownloadPath(path: string): boolean {
   return /^\/v2\/[^/]+\/download(?:\/|$)/.test(path);
 }
@@ -68,47 +91,43 @@ function message(status: number, text: string, headers: HeaderRecord = {}): Resp
 }
 
 function remember(
-  cache: EdgeCache | null,
-  ctx: ProxyContext | undefined,
+  ctx: ProxyContext,
   key: Request,
   body: string,
   ttl: number,
 ): void {
-  scheduleCachePut(cache, key, body, {
+  scheduleCachePut(ctx.cache, key, body, {
     ttl,
-    waitUntil: ctx?.waitUntil ? (promise) => ctx.waitUntil!(promise) : null,
+    waitUntil: ctx.waitUntil,
     label: "Transit download cache write failed",
   });
 }
 
 async function activeVersion(
-  env: ProxyEnv,
-  cache: EdgeCache | null,
-  ctx: ProxyContext | undefined,
+  ctx: ProxyContext,
   origin: string,
   city: string,
   date: string,
 ): Promise<string | null> {
   const key = new Request(`${origin}/__transit_download_cache/v2/version`);
-  const cached = await cacheMatch(cache, key);
+  const cached = await cacheMatch(ctx.cache, key);
   if (cached) return cleaningVersion(await cached.text());
-  if (!env.ENGINE) return null;
+  if (!ctx.env.ENGINE) return null;
   // A single-day health request reports the live engine's version, including on missing days.
   const query = new URLSearchParams({ city, from: date, to: date });
-  const response = await env.ENGINE.fetch(new Request(`https://transit-engine.internal/data-health?${query}`, {
-    headers: { authorization: `Bearer ${env.TRANSIT1_ENGINE_ACCESS_TOKEN}` },
+  const response = await ctx.env.ENGINE.fetch(new Request(`https://transit-engine.internal/data-health?${query}`, {
+    headers: { authorization: `Bearer ${ctx.env.TRANSIT1_ENGINE_ACCESS_TOKEN}` },
   }));
   if (!response.ok) return null;
   const version = cleaningVersion(response.headers.get("x-transit-cleaning-version"));
   await response.body?.cancel();
-  if (version) remember(cache, ctx, key, version, OPEN_TTL);
+  if (version) remember(ctx, key, version, OPEN_TTL);
   return version;
 }
 
 async function readDay(
   bucket: CleanStorage,
-  cache: EdgeCache | null,
-  ctx: ProxyContext | undefined,
+  ctx: ProxyContext,
   origin: string,
   city: string,
   date: string,
@@ -117,17 +136,27 @@ async function readDay(
 ): Promise<RawDownloadDay> {
   const directory = `${city}/${date}/v${version}`;
   const key = new Request(`${origin}/__transit_download_cache/v2/${directory}`);
-  const cached = await cacheMatch(cache, key);
-  if (cached) return cached.json() as Promise<RawDownloadDay>;
+  const cached = await cacheMatch(ctx.cache, key);
+  if (cached) {
+    try {
+      const parsed = parseRawDownloadDay(await cached.json());
+      if (parsed) return parsed;
+    } catch {}
+  }
 
   const object = await bucket.get(`${directory}/manifest.json`);
   if (!object) {
     const missing: RawDownloadDay = { status: "missing", reason: "no_manifest", files: [] };
-    remember(cache, ctx, key, JSON.stringify(missing), OPEN_TTL);
+    remember(ctx, key, JSON.stringify(missing), OPEN_TTL);
     return missing;
   }
-  const manifest = await object.json<CleanManifest>();
-  if (manifest?.provider !== city || manifest.service_date !== date || manifest.cleaning_version !== version) {
+  const manifest: unknown = await object.json();
+  if (
+    !isRecord(manifest) ||
+    manifest.provider !== city ||
+    manifest.service_date !== date ||
+    manifest.cleaning_version !== version
+  ) {
     throw new Error("Clean download manifest identity mismatch");
   }
 
@@ -140,13 +169,14 @@ async function readDay(
       (!alertsNotTracked || name !== "alerts.parquet") &&
       (Number(version) >= 12 || name !== SEGMENT_RUNS));
     if (manifest.status !== undefined || (manifest.alerts !== undefined && !alertsNotTracked) ||
-        !manifest.files || Object.keys(manifest.files).length !== expected.length) {
+        !isRecord(manifest.files) || Object.keys(manifest.files).length !== expected.length) {
       throw new Error("Invalid clean download manifest");
     }
     const manifestFiles = manifest.files;
     const files: DownloadFileEntry[] = expected.map((name) => {
       const entry = manifestFiles[name];
-      if (typeof entry?.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(entry.sha256) ||
+      if (!isRecord(entry) ||
+          typeof entry.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(entry.sha256) ||
           typeof entry.byte_size !== "number" || !Number.isSafeInteger(entry.byte_size) || entry.byte_size <= 0) {
         throw new Error("Invalid clean download file identity");
       }
@@ -155,7 +185,7 @@ async function readDay(
     day = { status: "complete", alerts_not_tracked: alertsNotTracked, files };
     if (typeof manifest.source_date === "string") day.source_date = manifest.source_date;
   }
-  remember(cache, ctx, key, JSON.stringify(day), date < today ? CLOSED_TTL : OPEN_TTL);
+  remember(ctx, key, JSON.stringify(day), date < today ? CLOSED_TTL : OPEN_TTL);
   return day;
 }
 
@@ -243,7 +273,10 @@ async function mapWithConcurrency<T, R>(
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
     while (next < items.length) {
       const index = next++;
-      results[index] = await fn(items[index], index);
+      const item = items[index];
+      if (item !== undefined) {
+        results[index] = await fn(item, index);
+      }
     }
   });
   await Promise.all(workers);
@@ -252,30 +285,32 @@ async function mapWithConcurrency<T, R>(
 
 export async function serveDownload(
   request: Request,
-  env: ProxyEnv,
-  ctx?: ProxyContext,
+  ctx: ProxyContext,
   visitorIp: string | null = request.headers.get("cf-connecting-ip"),
 ): Promise<Response> {
   const url = new URL(request.url);
   const match = /^\/v2\/([a-z0-9][a-z0-9_-]{0,63})\/download(?:\/([\d-]+)\/([\w.]+))?$/.exec(url.pathname);
-  if (!match) return message(404, "not found");
-  const [, city, pathDate, name] = match;
+  const city = match?.[1];
+  if (!match || !city) return message(404, "not found");
+  const pathDate = match[2];
+  const name = match[3];
   if (name && name !== "README.txt" && !TABLES.includes(name)) return message(404, "file not found");
 
   const params = [...url.searchParams];
+  const firstParam = params[0];
   let requestedDate: string | null = pathDate ?? null;
   let requestedRange: { from: string; to: string; fromMs: number; toMs: number } | null = null;
   let requestedVersion: string | null = null;
   if (name) {
     const param = url.searchParams.get("version");
-    if (params.length > 1 || (params.length === 1 && (params[0][0] !== "version" || !param)) ||
+    if (params.length > 1 || (params.length === 1 && (firstParam?.[0] !== "version" || !param)) ||
         (param && !cleaningVersion(param))) return message(400, "invalid download parameter");
     requestedVersion = param;
     if (requestedDate !== null && !Number.isFinite(serviceDate(requestedDate))) return message(404, "invalid date");
   } else if (params.length === 0) {
     requestedDate = null;
-  } else if (params.length === 1 && params[0][0] === "date" && params[0][1]) {
-    requestedDate = params[0][1];
+  } else if (params.length === 1 && firstParam?.[0] === "date" && firstParam[1]) {
+    requestedDate = firstParam[1];
     if (!Number.isFinite(serviceDate(requestedDate))) return message(404, "invalid date");
   } else if (params.length === 2 &&
       url.searchParams.has("from") && url.searchParams.has("to") &&
@@ -302,19 +337,21 @@ export async function serveDownload(
   if (request.method !== "GET" && (request.method !== "HEAD" || !name)) {
     return message(405, "use GET", { allow: name ? ALLOW : "GET, OPTIONS" });
   }
-  const bucket = cleanStorage(env);
-  if (!bucket || !env.ENGINE || !env.TRANSIT1_ENGINE_ACCESS_TOKEN) return message(503, "downloads not configured");
+  const bucket = cleanStorage(ctx);
+  if (!bucket || !ctx.env.ENGINE || !ctx.env.TRANSIT1_ENGINE_ACCESS_TOKEN) {
+    return message(503, "downloads not configured");
+  }
 
-  const cache = defaultEdgeCache();
   let admission: Promise<Response | null> | undefined;
-  const authorize = (): Promise<Response | null> => (admission ??= admit(env, visitorIp));
+  const authorize = (): Promise<Response | null> => (admission ??= admit(ctx.env, visitorIp));
   const denied = await authorize();
   if (denied) return denied;
 
   try {
-    const cities = await loadPublicCities(env, cache, url.origin, authorize, ctx);
+    const cities = await loadPublicCities(ctx, url.origin, authorize);
     if (cities.error) return cities.error;
-    const catalog = JSON.parse(cities.body) as PublicCityCatalog;
+    const catalog = parsePublicCityCatalog(cities.body);
+    if (!catalog) return message(503, "downloads unavailable", { "retry-after": "30" });
     const provider = catalog.providers.find((entry) => entry.id === city);
     if (!provider) return message(404, "unknown city");
 
@@ -324,7 +361,7 @@ export async function serveDownload(
       ? requestedRange.to
       : (requestedDate ?? new Date(serviceDate(today) - 86_400_000).toISOString().slice(0, 10));
     const version = cleaningVersion(catalog.cleaning_version) ??
-      await activeVersion(env, cache, ctx, url.origin, city, referenceDate);
+      await activeVersion(ctx, url.origin, city, referenceDate);
     if (!version) return message(503, "cleaning version unavailable", { "retry-after": "30" });
     if (name && requestedVersion && requestedVersion !== version) return message(404, "cleaning version unavailable");
 
@@ -340,7 +377,7 @@ export async function serveDownload(
           return null;
         }
         try {
-          const rawDay = await readDay(bucket, cache, ctx, url.origin, city, date, version, today);
+          const rawDay = await readDay(bucket, ctx, url.origin, city, date, version, today);
           return buildDayListing(city, date, version, terms, provider, rawDay);
         } catch {
           unavailable = true;
@@ -364,7 +401,7 @@ export async function serveDownload(
     const date = referenceDate;
     const terms = downloadLicence(provider, date);
     if (!terms) return message(404, "download licence unavailable");
-    const rawDay = await readDay(bucket, cache, ctx, url.origin, city, date, version, today);
+    const rawDay = await readDay(bucket, ctx, url.origin, city, date, version, today);
     const listing = buildDayListing(city, date, version, terms, provider, rawDay);
     if (!name) {
       return noStoreJson(listing, { headers: HEADERS });

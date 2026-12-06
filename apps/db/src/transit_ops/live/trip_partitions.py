@@ -52,6 +52,8 @@ def trip_partitions(
             if stop.stop_id is not None:
                 # Stop scopes include only their own stop updates. The ID is implied
                 # by the range key and restored at the proxy boundary.
+                # Positional order is pinned by STOP_REPORT_FIELDS in
+                # apps/data-proxy/src/stop-report.ts; keep both sides in sync.
                 by_stop[stop.stop_id].append(
                     [
                         trip_id,

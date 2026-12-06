@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { probeV2, probeWebHealth } from "../scripts/probe-v2.mjs";
 
+type ProbeFetch = typeof fetch;
+
 const day = "2026-11-24";
 const captured = "2026-11-26T17:00:00Z";
 const feed = {
@@ -12,13 +14,13 @@ const feed = {
   read_failed: false,
 };
 
-function fixture(path, response) {
+function fixture(path?: string, response?: () => Response): ProbeFetch {
   return async (url, options) => {
-    const target = new URL(url);
+    const target = new URL(url instanceof Request ? url.url : url);
     assert.equal(target.origin, "https://data.example");
-    assert.equal(options.redirect, "manual");
+    assert.equal(options?.redirect, "manual");
     const key = target.pathname + target.search;
-    if (key === path) return response();
+    if (key === path && response) return response();
     switch (key) {
       case "/v2/cities":
         return Response.json({
@@ -39,7 +41,7 @@ function fixture(path, response) {
       case "/v2/fixture/live-trips?stop=1":
         return Response.json({ version: 2, city: "fixture", feed, trip_updates: [] });
       case "/v2/fixture/basemap/city.pmtiles":
-        assert.equal(options.headers.range, "bytes=0-6");
+        assert.equal(new Headers(options?.headers).get("range"), "bytes=0-6");
         return new Response("PMTiles", {
           status: 206,
           headers: { "content-range": "bytes 0-6/1234", "x-transit-source": "clean" },
@@ -54,7 +56,7 @@ function fixture(path, response) {
   };
 }
 
-const run = (fetchFn, seconds = 30, requireFresh = false) => probeV2({
+const run = (fetchFn: ProbeFetch, seconds = 30, requireFresh = false) => probeV2({
   fetchFn,
   dataOrigin: "https://data.example",
   requireFresh,
@@ -73,12 +75,14 @@ test("stale, well-formed live answers pass deploy verification and fail schedule
   ]);
 });
 
-const markedStale = (headers = {}) => {
+const markedStale = (headers: Record<string, string> = {}): ProbeFetch => {
   const fetchFn = fixture();
   return async (url, init) => {
     const response = await fetchFn(url, init);
-    if (!new URL(url).pathname.startsWith("/v2/fixture/live")) return response;
-    return Response.json({ ...await response.json(), stale: true }, { headers });
+    const target = new URL(url instanceof Request ? url.url : url);
+    if (!target.pathname.startsWith("/v2/fixture/live")) return response;
+    const body = await response.json() as Record<string, unknown>;
+    return Response.json({ ...body, stale: true }, { headers });
   };
 };
 
@@ -105,11 +109,12 @@ test("unparseable feed timestamps fail deploy verification", async () => {
 });
 
 test("a legacy tile source, missing downloads and last-good Record answers fail independently", async () => {
-  for (const [path, response, name] of [
+  const cases: Array<[string, () => Response, string]> = [
     ["/v2/fixture/basemap/city.pmtiles", () => new Response("private detail", { status: 206 }), "clean PMTiles range"],
     [`/v2/fixture/download?date=${day}`, () => Response.json({ city: "fixture", service_date: day, status: "missing", files: [] }), "dated downloads"],
     [`/v2/fixture/data-health?from=${day}&to=${day}`, () => Response.json({ city: "fixture", from: day, to: day, days: [{ service_date: day }] }, { headers: { "x-transit-answer": "last-good" } }), "Record answer"],
-  ]) {
+  ];
+  for (const [path, response, name] of cases) {
     assert.deepEqual(await run(fixture(path, response)), [`v2 fixture ${name} failed`]);
   }
 });
@@ -170,8 +175,8 @@ test("multi-endpoint live feeds match by family and reject any failed endpoint",
 });
 
 test("first-day cities without record_through skip Record and download checks for 48 hours only", async () => {
-  const dayOne = async (url) => {
-    const key = new URL(url).pathname;
+  const dayOne: ProbeFetch = async (url) => {
+    const key = new URL(url instanceof Request ? url.url : url).pathname;
     if (key === "/v2/cities") {
       return Response.json({
         default_provider: "newcity",
@@ -208,7 +213,7 @@ test("first-day cities without record_through skip Record and download checks fo
     [],
   );
   // Impossible calendar date (e.g. Feb 30) fails closed instead of rolling into March.
-  const badCalendar = async () =>
+  const badCalendar: ProbeFetch = async () =>
     Response.json({
       default_provider: "newcity",
       providers: [

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { timingSafeEqual } from "node:crypto";
 import { registerHooks } from "node:module";
 import test, { after } from "node:test";
+import type { EngineContainerNamespace } from "../upstream.ts";
 
 const VIRTUAL_CONTAINERS = "virtual:cloudflare-containers";
 const hooks = registerHooks({
@@ -30,12 +31,15 @@ const hooks = registerHooks({
   },
 });
 
-const hadTimingSafeEqual = typeof crypto.subtle.timingSafeEqual === "function";
-const originalTimingSafeEqual = crypto.subtle.timingSafeEqual;
+const subtleRecord = crypto.subtle as unknown as {
+  timingSafeEqual?: (a: ArrayBufferView | ArrayBuffer, b: ArrayBufferView | ArrayBuffer) => boolean;
+};
+const hadTimingSafeEqual = typeof subtleRecord.timingSafeEqual === "function";
+const originalTimingSafeEqual = subtleRecord.timingSafeEqual;
 if (!hadTimingSafeEqual) {
   Object.defineProperty(crypto.subtle, "timingSafeEqual", {
     configurable: true,
-    value(left, right) {
+    value(left: ArrayBuffer, right: ArrayBuffer) {
       return timingSafeEqual(new Uint8Array(left), new Uint8Array(right));
     },
   });
@@ -44,22 +48,22 @@ if (!hadTimingSafeEqual) {
 after(() => {
   hooks.deregister();
   if (!hadTimingSafeEqual) {
-    delete crypto.subtle.timingSafeEqual;
-  } else if (crypto.subtle.timingSafeEqual !== originalTimingSafeEqual) {
-    crypto.subtle.timingSafeEqual = originalTimingSafeEqual;
+    delete subtleRecord.timingSafeEqual;
+  } else if (subtleRecord.timingSafeEqual !== originalTimingSafeEqual) {
+    subtleRecord.timingSafeEqual = originalTimingSafeEqual;
   }
 });
 
-const { TransitEngine, default: worker } = await import("../worker.ts");
+const { TransitEngine, handleEngineRequest } = await import("../worker.ts");
 
-function engineBinding(responseText = "Container ok") {
-  const calls = [];
+function engineBinding(responseText = "Container ok"): EngineContainerNamespace & { calls: Request[] } {
+  const calls: Request[] = [];
   return {
     calls,
-    getByName(name) {
+    getByName(name: string) {
       assert.equal(name, "network");
       return {
-        fetch(upstream) {
+        fetch(upstream: Request) {
           calls.push(upstream);
           return new Response(responseText, {
             headers: { "content-type": "application/json" },
@@ -70,8 +74,12 @@ function engineBinding(responseText = "Container ok") {
   };
 }
 
+const unusedFetch = async (): Promise<Response> => {
+  throw new Error("unexpected origin fetch");
+};
+
 test("TransitEngine configures Container defaults and forwards only allowlisted env vars", () => {
-  const ctx = { id: "ctx-1" };
+  const ctx = { id: "ctx-1" } as unknown as ConstructorParameters<typeof TransitEngine>[0];
   const env = {
     ENGINE_CLEAN_ROOT: "s3://transit-clean",
     ENGINE_S3_ENDPOINT: "acct.r2.cloudflarestorage.com",
@@ -87,7 +95,7 @@ test("TransitEngine configures Container defaults and forwards only allowlisted 
     TRANSIT1_ENGINE_ACCESS_TOKEN: "must-not-leak",
     ENGINE_ORIGIN: "https://origin.invalid",
     UNRELATED_VAR: "ignored",
-  };
+  } as unknown as Env;
 
   const container = new TransitEngine(ctx, env);
   assert.equal(container.defaultPort, 8080);
@@ -107,7 +115,11 @@ test("TransitEngine configures Container defaults and forwards only allowlisted 
   });
 });
 
-const unauthorizedCases = [
+const unauthorizedCases: Array<{
+  name: string;
+  headers: Record<string, string>;
+  token: string | undefined;
+}> = [
   { name: "missing Authorization header", headers: {}, token: "secret-token" },
   {
     name: "wrong bearer token of same length",
@@ -138,57 +150,63 @@ const unauthorizedCases = [
 
 for (const { name, headers, token } of unauthorizedCases) {
   test(`rejects ${name} with 401 and does not call Container`, async () => {
-    const ENGINE = engineBinding();
+    const container = engineBinding();
     const request = new Request("https://engine.invalid/cities", { headers });
-    const response = await worker.fetch(request, {
-      ENGINE,
-      TRANSIT1_ENGINE_ACCESS_TOKEN: token,
+    const response = await handleEngineRequest(request, {
+      container,
+      token,
+      fetch: unusedFetch,
     });
     assert.equal(response.status, 401);
     assert.equal(response.headers.get("WWW-Authenticate"), "Bearer");
     assert.equal(response.headers.get("Cache-Control"), "no-store");
     assert.deepEqual(await response.json(), { message: "Unauthorized" });
-    assert.equal(ENGINE.calls.length, 0);
+    assert.equal(container.calls.length, 0);
   });
 }
 
 test("valid bearer token forwards to Container fallback and strips Authorization", async () => {
-  const ENGINE = engineBinding('{"cities":[]}');
+  const container = engineBinding('{"cities":[]}');
   const request = new Request("https://engine.invalid/cities?foo=bar", {
     headers: { Authorization: "Bearer good-token", "X-Custom": "keep" },
   });
-  const response = await worker.fetch(request, {
-    ENGINE,
-    TRANSIT1_ENGINE_ACCESS_TOKEN: "good-token",
+  const response = await handleEngineRequest(request, {
+    container,
+    token: "good-token",
+    fetch: unusedFetch,
   });
   assert.equal(response.status, 200);
   assert.equal(await response.text(), '{"cities":[]}');
-  assert.equal(ENGINE.calls.length, 1);
-  assert.equal(ENGINE.calls[0].url, "https://engine.invalid/cities?foo=bar");
-  assert.equal(ENGINE.calls[0].headers.has("Authorization"), false);
-  assert.equal(ENGINE.calls[0].headers.get("X-Custom"), "keep");
+  assert.equal(container.calls.length, 1);
+  const call = container.calls[0];
+  assert.ok(call);
+  assert.equal(call.url, "https://engine.invalid/cities?foo=bar");
+  assert.equal(call.headers.has("Authorization"), false);
+  assert.equal(call.headers.get("X-Custom"), "keep");
 });
 
-test("valid bearer token forwards to configured HTTPS origin with Authorization intact", async (t) => {
-  const ENGINE = engineBinding();
-  const originCalls = [];
-  t.mock.method(globalThis, "fetch", async (upstream, options) => {
-    originCalls.push({ upstream, options });
-    return new Response('{"ok":true}', { status: 200 });
-  });
+test("valid bearer token forwards to configured HTTPS origin with Authorization intact", async () => {
+  const container = engineBinding();
+  const originCalls: Array<{ upstream: Request; options?: RequestInit }> = [];
 
   const request = new Request("https://engine.invalid/measure?city=stm", {
     headers: { Authorization: "Bearer good-token" },
   });
-  const response = await worker.fetch(request, {
-    ENGINE,
-    ENGINE_ORIGIN: "https://origin.invalid",
-    TRANSIT1_ENGINE_ACCESS_TOKEN: "good-token",
+  const response = await handleEngineRequest(request, {
+    container,
+    origin: "https://origin.invalid",
+    token: "good-token",
+    fetch: async (upstream, options) => {
+      originCalls.push({ upstream, options });
+      return new Response('{"ok":true}', { status: 200 });
+    },
   });
   assert.equal(response.status, 200);
   assert.equal(await response.text(), '{"ok":true}');
   assert.equal(originCalls.length, 1);
-  assert.equal(originCalls[0].upstream.url, "https://origin.invalid/measure?city=stm");
-  assert.equal(originCalls[0].upstream.headers.get("Authorization"), "Bearer good-token");
-  assert.equal(ENGINE.calls.length, 0);
+  const call = originCalls[0];
+  assert.ok(call);
+  assert.equal(call.upstream.url, "https://origin.invalid/measure?city=stm");
+  assert.equal(call.upstream.headers.get("Authorization"), "Bearer good-token");
+  assert.equal(container.calls.length, 0);
 });

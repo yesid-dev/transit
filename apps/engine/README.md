@@ -50,7 +50,7 @@ Set `ENGINE_S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, and `AWS_SECRET_ACCESS_KEY` (with
 uv run --locked --managed-python pytest
 uv run --locked --managed-python ruff check src tests
 uv run --locked --managed-python mypy
-node --test test/*.test.mjs
+node --test test/*.test.ts
 ```
 
 ## Operational scripts

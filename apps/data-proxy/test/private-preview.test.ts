@@ -77,18 +77,20 @@ test("serves the local publisher's live objects with R2's range and ETag rules",
 
   const part = localLiveResponse(dir, "gamma", "live/v2/gamma/trips.bin", "GET",
     new Headers({ range: "bytes=5-9", "if-match": etag }));
+  assert.ok(part);
   assert.equal(part.status, 206);
   assert.equal(part.headers.get("content-range"), "bytes 5-9/10");
   assert.equal(await part.text(), "[3,4]");
   assert.equal(localLiveResponse(dir, "gamma", "live/v2/gamma/trips.bin", "GET",
-    new Headers({ "if-match": '"stale"' })).status, 412);
-  assert.equal(localLiveResponse(dir, "gamma", "live/v2/gamma.json", "GET", new Headers()).status,
+    new Headers({ "if-match": '"stale"' }))?.status, 412);
+  assert.equal(localLiveResponse(dir, "gamma", "live/v2/gamma.json", "GET", new Headers())?.status,
     404);
   assert.equal(localLiveResponse(dir, "gamma", "live/v2/alpha.json", "GET", new Headers()), null);
   mkdirSync(join(dir, "live", "v2", "bundles", "gamma"), { recursive: true });
   writeFileSync(join(dir, "live", "v2", "bundles", "gamma", "trips.0123456789ab.bin"), bundle);
   const immutable = localLiveResponse(dir, "gamma", "live/v2/bundles/gamma/trips.0123456789ab.bin",
     "GET", new Headers({ range: "bytes=0-4" }));
+  assert.ok(immutable);
   assert.equal(await immutable.text(), "[1,2]");
   assert.equal(localLiveResponse(dir, "gamma", "live/v2/bundles/gamma/../gamma.json", "GET",
     new Headers()), null);
@@ -105,7 +107,8 @@ test("points public tile addresses at the preview origin", () => {
       { id: "beta", basemap_v2_url: null },
     ],
   });
-  assert.deepEqual(JSON.parse(sameOriginCatalog(body)).providers.map((p) => p.basemap_v2_url), [
+  const parsed = JSON.parse(sameOriginCatalog(body)) as { providers: Array<{ basemap_v2_url: string | null }> };
+  assert.deepEqual(parsed.providers.map((p) => p.basemap_v2_url), [
     "/v2/alpha/basemap/alpha.pmtiles",
     null,
   ]);
