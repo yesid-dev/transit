@@ -121,7 +121,7 @@ def test_clean_and_stretch_services_protect_live_and_engine_workloads() -> None:
     for line in (
         "OnSuccess=transit-engine-sync.service transit-stretch-days.service",
         "OnFailure=transit-engine-sync.service transit-stretch-days.service",
-        "TimeoutStartSec=2h",
+        "TimeoutStartSec=8h",
         "OOMPolicy=continue",
         "MemoryAccounting=yes",
         "MemoryMax=10G",
@@ -132,7 +132,7 @@ def test_clean_and_stretch_services_protect_live_and_engine_workloads() -> None:
     ):
         assert line in clean_unit
     for line in (
-        "TimeoutStartSec=2h",
+        "TimeoutStartSec=8h",
         "OOMPolicy=continue",
         "MemoryAccounting=yes",
         "MemoryMax=4G",

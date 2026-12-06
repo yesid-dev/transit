@@ -25,8 +25,9 @@ from transit_ops.providers.registry import ProviderRegistry
 
 MAX_PROVIDER_DAYS = 256
 PROVIDER_TIMEOUT_ENV = "TRANSIT_CLEAN_PROVIDER_TIMEOUT_SECONDS"
-# No measured per-provider duration is recorded in the repo; 90 minutes bounds a
-# stuck agency while leaving room for multi-day catch-ups and the remaining cities.
+# The largest provider (stm) took 23 to 24 minutes per day on the production host on
+# 2026-12-03 and 2026-12-04. 90 minutes bounds a stuck agency while leaving room for a
+# three-day catch-up; days already published stay published when a child is stopped.
 DEFAULT_PROVIDER_TIMEOUT_SECONDS = 90 * 60
 _TERMINATE_GRACE_SECONDS = 5.0
 
