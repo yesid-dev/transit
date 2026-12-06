@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 
 from transit_ops.gtfs.vehicle_instance_rule import SANITY_DELAY_SECONDS
 
@@ -30,6 +31,61 @@ class FeedStatus:
             "expected_every_seconds": self.expected_every_seconds,
             "bytes": self.bytes,
         }
+
+
+def _utc_key(value: str | None) -> datetime:
+    assert value is not None
+    return datetime.fromisoformat(value)
+
+
+def combined_feed(feeds: Mapping[str, FeedStatus], family: str) -> FeedStatus | None:
+    """One status for every endpoint of a family: as fresh as its stalest endpoint.
+
+    A family published from several endpoints is complete only when each one is,
+    so the combined capture and source times are the oldest, and a read failure
+    of any endpoint is a failure of the family. When endpoints poll at different
+    cadences, ``fresh_for_seconds`` tracks the earliest member expiry relative
+    to the oldest capture/source timestamp.
+    """
+    members = [feed for feed in feeds.values() if feed.family == family]
+    if len(members) <= 1:
+        return members[0] if members else None
+    captured = [feed.captured_at for feed in members]
+    sources = [feed.source_at or feed.captured_at for feed in members]
+    oldest_captured = None if None in captured else min(captured, key=_utc_key)
+    oldest_source = None if None in sources else min(sources, key=_utc_key)
+    if oldest_captured is not None and oldest_source is not None:
+        cap_expiry = min(
+            _utc_key(feed.captured_at) + timedelta(seconds=feed.fresh_for_seconds)
+            for feed in members
+        )
+        src_expiry = min(
+            _utc_key(feed.source_at or feed.captured_at) + timedelta(seconds=feed.fresh_for_seconds)
+            for feed in members
+        )
+        fresh_for = max(
+            0,
+            min(
+                int((cap_expiry - _utc_key(oldest_captured)).total_seconds()),
+                int((src_expiry - _utc_key(oldest_source)).total_seconds()),
+            ),
+        )
+    else:
+        fresh_for = min(feed.fresh_for_seconds for feed in members)
+    return replace(
+        members[0],
+        captured_at=oldest_captured,
+        source_at=oldest_source,
+        fresh_for_seconds=fresh_for,
+        read_failed=any(feed.read_failed for feed in members),
+        expected_every_seconds=max(
+            feed.expected_every_seconds or 0 for feed in members
+        )
+        or None,
+        bytes=None
+        if any(feed.bytes is None for feed in members)
+        else sum(feed.bytes or 0 for feed in members),
+    )
 
 
 def _predicted(time: int | None, scheduled: int | None, delay: int | None) -> int | None:
