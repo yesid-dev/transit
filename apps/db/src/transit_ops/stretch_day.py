@@ -13,8 +13,10 @@ published, so nothing stays on the builder's disk.
 
 import hashlib
 import json
+import math
 import re
-from collections.abc import Iterator
+from array import array
+from collections.abc import Iterator, Mapping
 from dataclasses import asdict
 from datetime import UTC, date, datetime
 from io import BytesIO
@@ -105,64 +107,183 @@ def _member(archive: ZipFile, member: str, provider: str) -> Iterator[dict[str, 
         yield row
 
 
+_EMPTY_SHAPE: tuple[tuple[float, float], ...] = ()
+
+
+class _DayPaths(Mapping[str, TripPath]):
+    """Compact scheduled trip paths backed by flat stop-sequence and stop-index arrays.
+
+    Materialises ``TripPath`` and its ``PathStop`` list for one trip at a time on
+    lookup instead of holding millions of ``PathStop`` tuples simultaneously.
+    """
+
+    __slots__ = (
+        "_trip_meta",
+        "_shape_of",
+        "_shapes",
+        "_kinds",
+        "_stop_ids",
+        "_stop_lats",
+        "_stop_lons",
+        "_sequences",
+        "_stop_indices",
+    )
+
+    def __init__(
+        self,
+        *,
+        trip_meta: dict[str, tuple[int, int, str | None, int | None]],
+        shape_of: dict[str, str],
+        shapes: dict[str, list[tuple[float, float]]],
+        kinds: dict[str, int],
+        stop_ids: tuple[str, ...],
+        stop_lats: array[float],
+        stop_lons: array[float],
+        sequences: array[int],
+        stop_indices: array[int],
+    ) -> None:
+        self._trip_meta = trip_meta
+        self._shape_of = shape_of
+        self._shapes = shapes
+        self._kinds = kinds
+        self._stop_ids = stop_ids
+        self._stop_lats = stop_lats
+        self._stop_lons = stop_lons
+        self._sequences = sequences
+        self._stop_indices = stop_indices
+
+    def __contains__(self, key: object) -> bool:
+        return key in self._trip_meta
+
+    def __len__(self) -> int:
+        return len(self._trip_meta)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._trip_meta)
+
+    def __getitem__(self, trip_id: str) -> TripPath:
+        start, end, route_id, direction_id = self._trip_meta[trip_id]
+        shape_id = self._shape_of.get(trip_id, "")
+        stop_ids = self._stop_ids
+        stop_lats = self._stop_lats
+        stop_lons = self._stop_lons
+        sequences = self._sequences
+        stop_indices = self._stop_indices
+        ordered = [
+            PathStop(
+                sequences[i],
+                stop_ids[sidx],
+                None if math.isnan(lat) else lat,
+                None if math.isnan(lon) else lon,
+            )
+            for i in range(start, end)
+            for sidx in (stop_indices[i],)
+            for lat, lon in ((stop_lats[sidx], stop_lons[sidx]),)
+        ]
+        return TripPath(
+            route_id,
+            direction_id,
+            shape_id,
+            self._shapes.get(shape_id, _EMPTY_SHAPE),
+            ordered,
+            self._kinds.get(trip_id),
+        )
+
+
 def day_paths(
     clean_dir: Path, archive: bytes, provider: str, temp_dir: Path
-) -> dict[str, TripPath]:
+) -> Mapping[str, TripPath]:
     """The day's scheduled trips with their shapes, ordered stops and vehicle type."""
+    stop_ids: list[str] = []
+    stop_index: dict[str, int] = {}
+    route_intern: dict[str, str] = {}
+    sequences: array[int] = array("q")
+    stop_indices: array[int] = array("I")
+    trip_meta: dict[str, tuple[int, int, str | None, int | None]] = {}
+
     with connect(temp_dir) as connection:
-        times = connection.execute(
-            """SELECT trip_id, route_id, direction_id, stop_sequence, stop_id
-            FROM read_parquet(?, hive_partitioning = false)
-            ORDER BY trip_id, stop_sequence""",
-            [str(clean_dir / "scheduled_stop_times.parquet")],
-        ).fetchall()
-        kinds = dict(
-            connection.execute(
+        kinds: dict[str, int] = {
+            str(trip_id): int(route_type)
+            for trip_id, route_type in connection.execute(
                 """SELECT trip_id, route_type FROM read_parquet(?, hive_partitioning = false)
                 WHERE route_type IS NOT NULL""",
                 [str(clean_dir / "trip_days.parquet")],
             ).fetchall()
+        }
+        cursor = connection.execute(
+            """SELECT trip_id, route_id, direction_id, stop_sequence, stop_id
+            FROM read_parquet(?, hive_partitioning = false)
+            ORDER BY trip_id, stop_sequence""",
+            [str(clean_dir / "scheduled_stop_times.parquet")],
         )
-    trips = {str(row[0]) for row in times}
+        current_trip: str | None = None
+        current_start = 0
+        current_route: str | None = None
+        current_dir: int | None = None
+        pos = 0
+        while rows := cursor.fetchmany(50_000):
+            for trip_id, route_id, direction_id, sequence, stop_id in rows:
+                trip_s = str(trip_id)
+                if trip_s != current_trip:
+                    if current_trip is not None:
+                        trip_meta[current_trip] = (
+                            current_start,
+                            pos,
+                            current_route,
+                            current_dir,
+                        )
+                    current_trip = trip_s
+                    current_start = pos
+                stop_s = str(stop_id)
+                sidx = stop_index.get(stop_s)
+                if sidx is None:
+                    sidx = len(stop_ids)
+                    stop_index[stop_s] = sidx
+                    stop_ids.append(stop_s)
+                sequences.append(int(sequence))
+                stop_indices.append(sidx)
+                current_route = (
+                    route_intern.setdefault(route_id, route_id)
+                    if isinstance(route_id, str)
+                    else None
+                )
+                current_dir = direction_id if isinstance(direction_id, int) else None
+                pos += 1
+        if current_trip is not None:
+            trip_meta[current_trip] = (current_start, pos, current_route, current_dir)
+
+    stop_lats = array("d", [math.nan]) * len(stop_ids)
+    stop_lons = array("d", [math.nan]) * len(stop_ids)
     with ZipFile(BytesIO(archive)) as zipped:
-        shape_of = {
-            str(row["trip_id"]): str(row["shape_id"])
-            for row in _member(zipped, "trips.txt", provider)
-            if row.get("shape_id")
-        }
-        points = {
-            str(row["stop_id"]): (row["stop_lat"], row["stop_lon"])
-            for row in _member(zipped, "stops.txt", provider)
-        }
-        shapes = shape_coordinates(
-            zipped, provider, 0, {shape_of[trip] for trip in trips if trip in shape_of}
-        )
-    stops: dict[str, list[PathStop]] = {}
-    lines: dict[str, tuple[object, object]] = {}
-    for trip_id, route_id, direction_id, sequence, stop_id in times:
-        lat, lon = points.get(stop_id, (None, None))
-        stops.setdefault(trip_id, []).append(
-            PathStop(
-                int(sequence),
-                str(stop_id),
-                lat if isinstance(lat, float) else None,
-                lon if isinstance(lon, float) else None,
-            )
-        )
-        lines[trip_id] = (route_id, direction_id)
-    paths = {}
-    for trip_id, ordered in stops.items():
-        route_id, direction_id = lines[trip_id]
-        shape_id = shape_of.get(trip_id, "")
-        paths[trip_id] = TripPath(
-            route_id if isinstance(route_id, str) else None,
-            direction_id if isinstance(direction_id, int) else None,
-            shape_id,
-            shapes.get(shape_id, []),
-            ordered,
-            kinds.get(trip_id),
-        )
-    return paths
+        shape_intern: dict[str, str] = {}
+        shape_of: dict[str, str] = {}
+        for row in _member(zipped, "trips.txt", provider):
+            shape_val = row.get("shape_id")
+            if not shape_val:
+                continue
+            trip_s = str(row["trip_id"])
+            if trip_s in trip_meta:
+                shape_s = str(shape_val)
+                shape_of[trip_s] = shape_intern.setdefault(shape_s, shape_s)
+        for row in _member(zipped, "stops.txt", provider):
+            sidx = stop_index.get(str(row["stop_id"]))
+            if sidx is not None:
+                lat, lon = row["stop_lat"], row["stop_lon"]
+                stop_lats[sidx] = lat if isinstance(lat, float) else math.nan
+                stop_lons[sidx] = lon if isinstance(lon, float) else math.nan
+        shapes = shape_coordinates(zipped, provider, 0, set(shape_of.values()))
+
+    return _DayPaths(
+        trip_meta=trip_meta,
+        shape_of=shape_of,
+        shapes=shapes,
+        kinds=kinds,
+        stop_ids=tuple(stop_ids),
+        stop_lats=stop_lats,
+        stop_lons=stop_lons,
+        sequences=sequences,
+        stop_indices=stop_indices,
+    )
 
 
 _INTERVAL_SQL = """
@@ -209,14 +330,33 @@ def stage_stretch_day(
     staged = temporary / "version"
     staged.mkdir()
     written = {
-        name: stage_table_parquet(
-            name, schema, rows, staged, temporary, metadata, content_named=True
-        )
-        for name, schema, rows in (
-            ("stretches", STRETCHES, day.stretch_rows()),
-            ("stretch_passes", STRETCH_PASSES, day.pass_rows()),
-            ("stretch_summary", STRETCH_SUMMARY, day.summary_rows(zone)),
-        )
+        "stretches": stage_table_parquet(
+            "stretches",
+            STRETCHES,
+            day.stretch_rows(),
+            staged,
+            temporary,
+            metadata,
+            content_named=True,
+        ),
+        "stretch_passes": stage_table_parquet(
+            "stretch_passes",
+            STRETCH_PASSES,
+            day.iter_pass_rows(),
+            staged,
+            temporary,
+            metadata,
+            content_named=True,
+        ),
+        "stretch_summary": stage_table_parquet(
+            "stretch_summary",
+            STRETCH_SUMMARY,
+            day.iter_summary_rows(zone),
+            staged,
+            temporary,
+            metadata,
+            content_named=True,
+        ),
     }
     files: dict[str, dict[str, int | str]] = {
         window.path.name: {

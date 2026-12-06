@@ -349,6 +349,7 @@ def run_clean_days(
     unmeasured: dict[date, UnmeasuredReason] = {}
     failed: dict[date, str] = {}
     stretch_built: list[date] = []
+    stretch_busy: list[date] = []
     stretch_failed: dict[date, str] = {}
     archives: dict[str, bytes] = {}
     for ordinal in range(start_day.toordinal(), end_day.toordinal() + 1):
@@ -450,7 +451,10 @@ def run_clean_days(
             with claim_clean_day(
                 clean, f"{clean_prefix}{stretch_key_prefix(provider, day)}"
             ) as acquired:
-                if not acquired or (clean.is_remote and clean.exists(stretch_marker)):
+                if not acquired:
+                    stretch_busy.append(day)
+                    continue
+                if clean.is_remote and clean.exists(stretch_marker):
                     continue
                 if editions is None:
                     editions = discover_editions(raw, raw_prefix, declaration)
@@ -496,6 +500,11 @@ def run_clean_days(
             except Exception as error:
                 months_failed[month] = format_storage_error(error)
         typer.echo(f"Stretch timing built {len(stretch_built)}, failed {len(stretch_failed)}")
+        if stretch_busy:
+            typer.echo(
+                f"Deferred {len(stretch_busy)} locked stretch days: "
+                f"{', '.join(map(str, stretch_busy))}"
+            )
         typer.echo(f"Stretch months built {len(months_built)}, failed {len(months_failed)}")
     if summary is not None:
         print(f"## Clean service days for {provider}\n", file=summary)
@@ -509,6 +518,7 @@ def run_clean_days(
         }
         if stretch_tables:
             groups["Stretch timing built"] = stretch_built
+            groups["Stretch timing deferred while locked"] = stretch_busy
             groups["Stretch timing failed"] = stretch_failed
             groups["Stretch months built"] = months_built
             groups["Stretch months failed"] = months_failed
