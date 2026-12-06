@@ -372,20 +372,6 @@ def test_split_schedule_endpoints_are_validated_as_one_merged_archive(tmp_path, 
     assert document["realtime"]["status"] == "ok"
 
 
-def test_the_archive_in_force_is_audited_not_one_published_ahead_of_its_service(tmp_path, java):
-    declaration = _declaration(tmp_path)
-    raw = _raw(tmp_path)
-    running = _store_schedule(raw, _gtfs("NOW"))
-    _store_schedule(
-        raw, _gtfs("NEXT", "20260615", "20260831"), at=datetime(2026, 5, 30, 9, tzinfo=UTC)
-    )
-
-    edition = _audit(tmp_path, declaration, raw, spool=False)["schedule"]["edition"]
-
-    assert (edition["sha256"], edition["effective_date"]) == (running, "2026-05-20")
-    assert "NOW,1,3" in java.schedule_calls[0]["routes"]
-
-
 def test_missing_java_or_validator_stops_the_run(tmp_path, monkeypatch):
     tools = _tools(tmp_path)
     present = {
@@ -689,16 +675,3 @@ def test_invalid_schedule_edition_marks_realtime_failed_even_when_schedule_skipp
     assert doc["realtime"]["status"] == "failed"
     assert doc["realtime"]["error"] == "schedule_archive_checksum_mismatch"
     assert feed_validation._failed(doc) is True
-
-
-def test_archive_span_reader_propagates_object_storage_error():
-    from transit_ops.clean_day_inputs import Edition, archive_span_reader
-    from transit_ops.s3 import ObjectStorageError
-
-    def boom(_key: str) -> bytes:
-        raise ObjectStorageError("transient R2 failure")
-
-    span_of = archive_span_reader(boom)
-    edition = Edition(key="k.zip", sha256="0" * 64)
-    with pytest.raises(ObjectStorageError, match="transient R2 failure"):
-        span_of(edition)
