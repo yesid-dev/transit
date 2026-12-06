@@ -50,8 +50,10 @@ for (const locale of PUBLISHED_LOCALES) {
 		page,
 	}) => {
 		const fr = locale === 'fr';
-		// The capture names no source failure, so the notice blames no one.
-		const staleNotice = fr ? 'Les données en direct sont en retard.' : 'Live data is late.';
+		// The capture names no source failure and Line Live hides stale rows.
+		const staleNotice = fr
+			? 'Les données en direct sont en retard. Dernière mise à jour\u00a0:'
+			: 'Live data is late. Last update:';
 		const lateStamp = fr ? 'pas à jour' : 'not current';
 		let captureAge = 49;
 		await page.clock.install();
@@ -93,6 +95,7 @@ for (const locale of PUBLISHED_LOCALES) {
 		captureAge = 91;
 		await refresh();
 		await expect(answer).toContainText(staleNotice);
+		await expect(answer).not.toContainText(fr ? 'Les données affichées' : 'Showing data');
 		await expect(answer).toContainText(lateStamp);
 	});
 

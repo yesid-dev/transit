@@ -7,6 +7,7 @@ import {
 	feedAge,
 	feedGap,
 	feedIsStale,
+	feedRetained,
 	type FeedGap,
 	type FeedHealth,
 } from './feedHealth.ts';
@@ -31,18 +32,21 @@ export interface LateNotice {
 export interface LateNoticeContext {
 	readonly agency: AgencyName | null;
 	readonly locale: Locale;
+	/** Whether the page still displays the late data (default: true, as on the map). */
+	readonly shown?: boolean;
 }
 
 /**
- * The one Live notice for the families a page shows, or null when none is late. The oldest late
- * family decides whose gap it is (one of unknown age counts as the oldest). The age is given only
- * when every family shown is late and every age is known.
+ * The one Live notice for the families a page shows, or null when none holds late data. Transit's
+ * own failure wins over any source failure; otherwise the oldest late family decides whose gap it
+ * is (one of unknown age counts as the oldest). The age is given only when every family shown is
+ * late and every age is known.
  */
 export function lateNotice(
 	families: readonly FeedHealth[],
-	{ agency, locale }: LateNoticeContext,
+	{ agency, locale, shown = true }: LateNoticeContext,
 ): LateNotice | null {
-	const late = families.filter(feedIsStale);
+	const late = families.filter((health) => feedRetained(health) && feedIsStale(health));
 	if (late.length === 0) return null;
 	const some = late.length < families.length;
 	const oldest = late.reduce((prior, next) =>
@@ -50,7 +54,9 @@ export function lateNotice(
 	);
 	const known = late.every((health) => feedAge(health) != null);
 	const ageSeconds = some || !known ? null : (feedAge(oldest)?.seconds ?? null);
-	const gap = feedGap(oldest);
+	const gap: FeedGap = late.some((health) => feedGap(health) === 'transit')
+		? 'transit'
+		: feedGap(oldest);
 	return {
 		gap,
 		ageSeconds,
@@ -58,6 +64,7 @@ export function lateNotice(
 		message: liveDataLate(gap, agency, locale, {
 			age: ageSeconds == null ? null : formatRelativeSeconds(ageSeconds, locale),
 			some,
+			shown,
 		}),
 		short: liveDataLateShort(gap, agency, locale),
 	};

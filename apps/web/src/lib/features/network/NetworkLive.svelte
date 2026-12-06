@@ -11,7 +11,7 @@
 	import LiveModeNotice from '#lib/components/shared/LiveModeNotice.svelte';
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
 	import type { CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
-	import type { FeedHealth } from '#lib/live/feedHealth.ts';
+	import { feedAge, type FeedHealth } from '#lib/live/feedHealth.ts';
 	import { capturePageHealth, lateNotice } from '#lib/live/liveNotice.ts';
 	import { page } from '$app/state';
 	import { frameLink } from '#lib/site/frameRoutes.ts';
@@ -121,14 +121,10 @@
 	};
 
 	function liveView(snapshot: CaptureSnapshot | null, now: number) {
-		const feed = Object.values(snapshot?.feeds ?? {}).find(
-			(feed) => feed.family === 'vehicle_positions',
-		);
-		const captureAge = feed?.captured_at
-			? Math.max(0, (now - Date.parse(feed.captured_at)) / 1000)
-			: null;
 		const health = capturePageHealth('network', { snapshot }, now);
-		const late = lateNotice(health, { agency, locale });
+		const healthAge = feedAge(health[0]);
+		const captureAge = healthAge?.seconds ?? null;
+		const late = lateNotice(health, { agency, locale, shown: false });
 		const live = reading(snapshot, health[0], now);
 		const silentTrips = selectSilentTripRows(
 			live,
@@ -156,8 +152,8 @@
 				})
 			: [];
 		const stamp =
-			live && feed?.captured_at
-				? tickingLiveStamp(new Date(feed.captured_at), locale, { now })
+			live && healthAge?.timestamp
+				? tickingLiveStamp(new Date(healthAge.timestamp), locale, { now })
 				: live
 					? { kind: 'live' as const, label: liveStampAge(null, locale) }
 					: undefined;

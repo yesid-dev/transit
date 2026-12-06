@@ -7,6 +7,7 @@
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
 	import LiveTripReport from '#lib/live/LiveTripReport.svelte';
 	import type { CaptureSnapshot, CaptureTripReport } from '#lib/live/captureSnapshot.ts';
+	import { feedAge } from '#lib/live/feedHealth.ts';
 	import { capturePageHealth, lateNotice } from '#lib/live/liveNotice.ts';
 	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 	import { frameLink } from '#lib/site/frameRoutes.ts';
@@ -111,19 +112,22 @@
 )}
 	{@const health = capturePageHealth('stop', { tripFeed: report?.feed ?? null }, now)}
 	{@const feed = health[0].state}
-	{@const late = lateNotice(health, { agency, locale })}
+	{@const healthAge = feedAge(health[0])}
+	{@const age = healthAge?.seconds ?? null}
+	{@const late = tripUpdatesPublished ? lateNotice(health, { agency, locale, shown: false }) : null}
 	{@const readings =
 		report && feed === 'live' ? stopLiveReadings(report, id, now, directions) : null}
-	{@const time = report?.feed.captured_at ? Date.parse(report.feed.captured_at) : null}
-	{@const age = time === null ? null : Math.max(0, now - time) / 1000}
-	{@const stamp =
-		time === null
-			? undefined
-			: tickingLiveStamp(new Date(time), locale, {
+	{@const stamp = !tripUpdatesPublished
+		? undefined
+		: healthAge?.timestamp != null
+			? tickingLiveStamp(new Date(healthAge.timestamp), locale, {
 					now,
 					late: feed !== 'live',
 					label: feed !== 'live' ? liveStampAge(age, locale, 'behind') : undefined,
-				})}
+				})
+			: late
+				? { kind: 'live' as const, late: true, label: liveStampAge(null, locale, 'behind') }
+				: undefined}
 	<RecordGroup class="gap-[var(--space-card-gap)]">
 		<div data-screen-intro>{@render heading()}</div>
 		<div id="stop-detail-departures" class="stop-live-answer" data-slot="screen-answer">
@@ -160,7 +164,7 @@
 					{locale}
 					value={null}
 					time={stamp}
-					state={late ? 'not_reporting' : !tripUpdatesPublished ? 'not_tracked' : 'no_live_data'}
+					state={!tripUpdatesPublished ? 'not_tracked' : late ? 'not_reporting' : 'no_live_data'}
 					sentence={scheduleOnly
 						? t(
 								'Only timetable data is published for the lines serving this stop.',
@@ -208,7 +212,7 @@
 				{:else}
 					<StateMark
 						{locale}
-						state={late ? 'not_reporting' : !tripUpdatesPublished ? 'not_tracked' : 'no_live_data'}
+						state={!tripUpdatesPublished ? 'not_tracked' : late ? 'not_reporting' : 'no_live_data'}
 					/>
 				{/if}
 				{#snippet evidence()}

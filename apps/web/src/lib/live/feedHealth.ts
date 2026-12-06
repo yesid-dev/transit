@@ -52,10 +52,15 @@ export type FeedHealth =
 
 export type FeedHealthState = FeedHealth['state'];
 
-/** Data still held while a retry runs. */
+/** Data still held while a retry runs. A retry only follows a failed refresh on Transit's side. */
 export interface RetainedFeed {
 	readonly age: FeedAge | null;
 	readonly behind: boolean;
+	readonly gap: 'transit';
+}
+
+function exhaustive(value: never): never {
+	throw new Error(`Unhandled FeedHealth state: ${String(value)}`);
 }
 
 /** Whether the page holds data for this family. */
@@ -67,8 +72,12 @@ export function feedRetained(health: FeedHealth): boolean {
 			return true;
 		case 'retrying':
 			return health.retained != null;
-		default:
+		case 'not-tracked':
+		case 'never-loaded':
+		case 'failed-no-data':
 			return false;
+		default:
+			return exhaustive(health);
 	}
 }
 
@@ -85,8 +94,12 @@ export function feedIsStale(health: FeedHealth): boolean {
 			return health.behind;
 		case 'retrying':
 			return health.retained?.behind ?? false;
-		default:
+		case 'not-tracked':
+		case 'never-loaded':
+		case 'live':
 			return false;
+		default:
+			return exhaustive(health);
 	}
 }
 
@@ -99,8 +112,12 @@ export function feedAge(health: FeedHealth): FeedAge | null {
 			return health.age;
 		case 'retrying':
 			return health.retained?.age ?? null;
-		default:
+		case 'not-tracked':
+		case 'never-loaded':
+		case 'failed-no-data':
 			return null;
+		default:
+			return exhaustive(health);
 	}
 }
 
@@ -113,16 +130,31 @@ export function feedWarning(health: FeedHealth): 'stale' | 'refresh-unavailable'
 		case 'retrying':
 		case 'failed-no-data':
 			return 'refresh-unavailable';
-		default:
+		case 'not-tracked':
+		case 'never-loaded':
+		case 'live':
 			return null;
+		default:
+			return exhaustive(health);
 	}
 }
 
-/** Whose gap it is, for the states that hold data past its time. */
+/** Whose gap it is, for the states that hold data past its time or retry after a failed refresh. */
 export function feedGap(health: FeedHealth): FeedGap {
-	return health.state === 'stale' || health.state === 'refresh-unavailable'
-		? health.gap
-		: 'unknown';
+	switch (health.state) {
+		case 'stale':
+		case 'refresh-unavailable':
+			return health.gap;
+		case 'retrying':
+			return health.retained?.gap ?? 'unknown';
+		case 'not-tracked':
+		case 'never-loaded':
+		case 'failed-no-data':
+		case 'live':
+			return 'unknown';
+		default:
+			return exhaustive(health);
+	}
 }
 
 /**
@@ -133,20 +165,28 @@ const SOURCE_RETRY_S = 330;
 
 /**
  * The source's own failure, while the source is still being asked. An attempt older than the retry
- * ceiling means the capture or the publication has stopped, and that is not the source's gap.
+ * ceiling, more than 5 s ahead of the clock, or judged against a non-finite clock is not attributed
+ * to the source.
  */
 function sourceGap(feed: CaptureFeed | undefined, now: number): FeedGap | null {
 	const failure = feed?.attempt_failure;
 	if (!feed || !failure) return null;
 	const attempted = Date.parse(feed.attempted_at ?? '');
+	const elapsed = now - attempted;
 	const limitMs = Math.max(feed.fresh_for_seconds, SOURCE_RETRY_S) * 1000;
-	if (!Number.isFinite(attempted) || now - attempted >= limitMs) return null;
+	if (!Number.isFinite(elapsed) || elapsed < -5_000 || elapsed >= limitMs) return null;
 	return failure === 'source_unreadable' ? 'source-unreadable' : 'source-unreachable';
 }
 
 /** Transit's own failure comes first: the source is named only when nothing on this side failed. */
-function gapOf(feed: CaptureFeed | undefined, transitFailed: boolean, now: number): FeedGap {
+function gapOf(
+	feed: CaptureFeed | undefined,
+	transitFailed: boolean,
+	now: number,
+	captureState: ReturnType<typeof feedState> | null,
+): FeedGap {
 	if (transitFailed || feed?.read_failed) return 'transit';
+	if (captureState === 'unknown') return 'unknown';
 	return sourceGap(feed, now) ?? 'unknown';
 }
 
@@ -180,8 +220,8 @@ export function captureFeedHealth(
 	if (state === 'live' && age) return { state: 'live', age };
 	const behind = state !== 'refresh_unavailable';
 	if (feed.read_failed)
-		return { state: 'refresh-unavailable', age, behind, gap: gapOf(feed, true, now) };
-	return { state: 'stale', age, gap: gapOf(feed, false, now) };
+		return { state: 'refresh-unavailable', age, behind, gap: gapOf(feed, true, now, state) };
+	return { state: 'stale', age, gap: gapOf(feed, false, now, state) };
 }
 
 /** What the live store knows about one family when it derives its health. */
@@ -231,7 +271,8 @@ export function storeFeedHealth(evidence: StoreFamilyEvidence): FeedHealth {
 			? (payload?.feed_captured_utc ?? null)
 			: null;
 	const captureEnabled = !!feed || legacyCapture;
-	const captureAge = freshnessAgeSeconds(timestamp, now, feed ? 5 : ttlS);
+	const captureAge =
+		captureState === 'unknown' ? null : freshnessAgeSeconds(timestamp, now, feed ? 5 : ttlS);
 	let seconds = publicationAge;
 	if (vehicleCapture) seconds = captureAge;
 	else if (captureEnabled)
@@ -261,9 +302,9 @@ export function storeFeedHealth(evidence: StoreFamilyEvidence): FeedHealth {
 		if (retrying) return { state: 'retrying', retained: null };
 		return refreshFailed ? { state: 'failed-no-data' } : { state: 'never-loaded' };
 	}
-	if (retrying) return { state: 'retrying', retained: { age, behind } };
+	if (retrying) return { state: 'retrying', retained: { age, behind, gap: 'transit' } };
 	if (refreshFailed || feed?.read_failed)
-		return { state: 'refresh-unavailable', age, behind, gap: gapOf(feed, true, now) };
-	if (behind || !age) return { state: 'stale', age, gap: gapOf(feed, false, now) };
+		return { state: 'refresh-unavailable', age, behind, gap: gapOf(feed, true, now, captureState) };
+	if (behind || !age) return { state: 'stale', age, gap: gapOf(feed, false, now, captureState) };
 	return { state: 'live', age };
 }

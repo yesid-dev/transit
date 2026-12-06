@@ -58,24 +58,69 @@ describe('which feed families a capture page shows', () => {
 describe('one Live notice per page', () => {
 	const context = { agency: undeclared, locale: 'en' } as const;
 
-	it('says nothing while every family shown is current, or none has loaded', () => {
+	it('says nothing while every family shown is current, untracked, or holds no data', () => {
 		expect(lateNotice([healthFrom({ state: 'live', ageSeconds: 10 })], context)).toBeNull();
 		expect(lateNotice([healthFrom({ state: 'never-loaded' })], context)).toBeNull();
+		expect(lateNotice([healthFrom({ state: 'not-tracked' })], context)).toBeNull();
+		expect(lateNotice([healthFrom({ state: 'failed-no-data' })], context)).toBeNull();
+		expect(
+			lateNotice(
+				[healthFrom({ state: 'live', ageSeconds: 10 }), healthFrom({ state: 'failed-no-data' })],
+				context,
+			),
+		).toBeNull();
 		expect(lateNotice([], context)).toBeNull();
 	});
 
-	it('speaks once for several late families, from the oldest, with its age', () => {
+	it('speaks once for several late families, from the oldest when none is Transit', () => {
 		const notice = lateNotice(
 			[
-				healthFrom({ state: 'stale', ageSeconds: 120, gap: 'transit' }),
+				healthFrom({ state: 'stale', ageSeconds: 120, gap: 'unknown' }),
 				healthFrom({ state: 'stale', ageSeconds: 600, gap: 'source-unreachable' }),
 			],
 			context,
 		);
 		expect(notice).toMatchObject({ gap: 'source-unreachable', ageSeconds: 600, some: false });
 		expect(notice?.message).toBe(
-			'Example Transit’s live feed is not answering. Showing data last updated 10 minutes ago.',
+			'Example Transit’s live feed is not answering. Showing data last updated 10\u00a0minutes ago.',
 		);
+	});
+
+	it('names Transit when any late family is Transit’s, even if a source-blamed family is older or of unknown age', () => {
+		const olderSource = lateNotice(
+			[
+				healthFrom({ state: 'stale', ageSeconds: 120, gap: 'transit' }),
+				healthFrom({ state: 'stale', ageSeconds: 600, gap: 'source-unreachable' }),
+			],
+			context,
+		);
+		expect(olderSource).toMatchObject({ gap: 'transit', ageSeconds: 600, some: false });
+
+		const unknownSource = lateNotice(
+			[
+				healthFrom({
+					state: 'refresh-unavailable',
+					ageSeconds: 120,
+					isStale: true,
+					gap: 'transit',
+				}),
+				healthFrom({ state: 'stale', ageSeconds: null, gap: 'source-unreadable' }),
+			],
+			context,
+		);
+		expect(unknownSource).toMatchObject({ gap: 'transit', ageSeconds: null, some: false });
+	});
+
+	it('keeps Transit’s gap while retrying stale retained data', () => {
+		const notice = lateNotice(
+			[healthFrom({ state: 'retrying', retained: true, isStale: true, ageSeconds: 300 })],
+			context,
+		);
+		expect(notice).toMatchObject({
+			gap: 'transit',
+			ageSeconds: 300,
+			short: 'refresh unavailable',
+		});
 	});
 
 	it('gives no age when only part of the page is late, or an age is unknown', () => {
@@ -87,7 +132,15 @@ describe('one Live notice per page', () => {
 			context,
 		);
 		expect(partial).toMatchObject({ some: true, ageSeconds: null });
-		expect(partial?.message).toBe('Live data is late. Some data shown is late.');
+		expect(partial?.message).toBe('Some live data shown is late.');
+		const partialFr = lateNotice(
+			[
+				healthFrom({ state: 'live', ageSeconds: 5 }),
+				healthFrom({ state: 'stale', ageSeconds: 600 }),
+			],
+			{ agency: declared, locale: 'fr' },
+		);
+		expect(partialFr?.message).toBe('Une partie des données en direct affichées est en retard.');
 		const unknown = lateNotice([healthFrom({ state: 'stale', ageSeconds: null })], context);
 		expect(unknown?.ageSeconds).toBeNull();
 	});
@@ -117,10 +170,10 @@ describe('the Live notice says whose gap late data is', () => {
 	const cases = [
 		{
 			gap: 'source-unreadable',
-			en: 'Example Transit published a live file that could not be read. Showing the last readable data, updated 5 minutes ago.',
-			fr: 'La Société Exemple a publié un fichier en direct illisible. Les dernières données lisibles, mises à jour il y a 5 minutes, restent affichées.',
+			en: 'Example Transit published a live file that could not be read. Showing the last readable data, updated 5\u00a0minutes ago.',
+			fr: 'La Société Exemple a publié des données en direct illisibles. Les dernières données lisibles, mises à jour il y a 5\u00a0minutes, restent affichées.',
 			enShort: 'unreadable file from Example Transit',
-			frShort: 'fichier illisible de la Société Exemple',
+			frShort: 'données illisibles de la Société Exemple',
 		},
 		{
 			gap: 'source-unreachable',
@@ -162,7 +215,7 @@ describe('the Live notice says whose gap late data is', () => {
 		[
 			'source-unreadable',
 			'Example Transit published a live file that could not be read. Showing the last readable data.',
-			'La Société Exemple a publié un fichier en direct illisible. Les dernières données lisibles restent affichées.',
+			'La Société Exemple a publié des données en direct illisibles. Les dernières données lisibles restent affichées.',
 		],
 		[
 			'source-unreachable',
@@ -192,11 +245,73 @@ describe('the Live notice says whose gap late data is', () => {
 		);
 	});
 
-	it('names no one when the city is not known yet', () => {
-		const health = [healthFrom({ state: 'stale', ageSeconds: age, gap: 'source-unreadable' })];
-		expect(lateNotice(health, { agency: null, locale: 'en' })?.message).toMatch(/^The agency /);
-		expect(lateNotice(health, { agency: null, locale: 'fr' })?.message).toMatch(
+	it.each([
+		{
+			gap: 'source-unreadable',
+			en: 'Example Transit published a live file that could not be read. Last readable update: 5\u00a0minutes ago.',
+			fr: 'La Société Exemple a publié des données en direct illisibles. Dernière mise à jour lisible\u00a0: il y a 5\u00a0minutes.',
+			enUnknown: 'Example Transit published a live file that could not be read.',
+			frUnknown: 'La Société Exemple a publié des données en direct illisibles.',
+		},
+		{
+			gap: 'source-unreachable',
+			en: 'Example Transit’s live feed is not answering. Last update: 5\u00a0minutes ago.',
+			fr: 'Le flux en direct de la Société Exemple ne répond pas. Dernière mise à jour\u00a0: il y a 5\u00a0minutes.',
+			enUnknown: 'Example Transit’s live feed is not answering.',
+			frUnknown: 'Le flux en direct de la Société Exemple ne répond pas.',
+		},
+		{
+			gap: 'transit',
+			en: 'Transit could not refresh live data. Last update: 5\u00a0minutes ago.',
+			fr: 'Transit n’a pas pu actualiser les données en direct. Dernière mise à jour\u00a0: il y a 5\u00a0minutes.',
+			enUnknown: 'Transit could not refresh live data.',
+			frUnknown: 'Transit n’a pas pu actualiser les données en direct.',
+		},
+		{
+			gap: 'unknown',
+			en: 'Live data is late. Last update: 5\u00a0minutes ago.',
+			fr: 'Les données en direct sont en retard. Dernière mise à jour\u00a0: il y a 5\u00a0minutes.',
+			enUnknown: 'Live data is late, and its last update time is unknown.',
+			frUnknown:
+				'Les données en direct sont en retard et l’heure de leur dernière mise à jour est inconnue.',
+		},
+	] as const)(
+		'never says data is shown when the page hides late data ($gap)',
+		({ gap, en, fr, enUnknown, frUnknown }) => {
+			const withAge = [healthFrom({ state: 'stale', ageSeconds: age, gap })];
+			const withoutAge = [healthFrom({ state: 'stale', ageSeconds: null, gap })];
+			expect(lateNotice(withAge, { agency: undeclared, locale: 'en', shown: false })?.message).toBe(
+				en,
+			);
+			expect(lateNotice(withAge, { agency: declared, locale: 'fr', shown: false })?.message).toBe(
+				fr,
+			);
+			expect(
+				lateNotice(withoutAge, { agency: undeclared, locale: 'en', shown: false })?.message,
+			).toBe(enUnknown);
+			expect(
+				lateNotice(withoutAge, { agency: declared, locale: 'fr', shown: false })?.message,
+			).toBe(frUnknown);
+		},
+	);
+
+	it('names no one when the city is not known yet, with natural short labels', () => {
+		const unreadable = [healthFrom({ state: 'stale', ageSeconds: age, gap: 'source-unreadable' })];
+		expect(lateNotice(unreadable, { agency: null, locale: 'en' })?.message).toMatch(/^The agency /);
+		expect(lateNotice(unreadable, { agency: null, locale: 'fr' })?.message).toMatch(
 			/^La société de transport /,
+		);
+		expect(lateNotice(unreadable, { agency: null, locale: 'fr' })?.short).toBe(
+			'données illisibles de la société de transport',
+		);
+		const unreachable = [
+			healthFrom({ state: 'stale', ageSeconds: age, gap: 'source-unreachable' }),
+		];
+		expect(lateNotice(unreachable, { agency: null, locale: 'en' })?.short).toBe(
+			'agency not answering',
+		);
+		expect(lateNotice(unreachable, { agency: null, locale: 'fr' })?.short).toBe(
+			'la société de transport ne répond pas',
 		);
 	});
 
@@ -236,16 +351,22 @@ describe('the Live notice says whose gap late data is', () => {
 		for (const gap of ['source-unreadable', 'source-unreachable', 'transit', 'unknown'] as const)
 			for (const locale of ['en', 'fr'] as const)
 				for (const seconds of [age, null])
-					for (const agency of [declared, undeclared, null]) {
-						const notice = lateNotice(
-							[
-								healthFrom({ state: 'stale', ageSeconds: seconds, gap }),
-								healthFrom({ state: 'live', ageSeconds: 5 }),
-							].slice(0, seconds === null ? 2 : 1),
-							{ agency, locale },
-						);
-						words.push(notice?.message ?? '', notice?.short ?? '');
-					}
+					for (const some of [false, true])
+						for (const shown of [true, false])
+							for (const agency of [declared, undeclared, null]) {
+								const families = some
+									? [
+											healthFrom({ state: 'stale', ageSeconds: seconds, gap }),
+											healthFrom({ state: 'live', ageSeconds: 5 }),
+										]
+									: [healthFrom({ state: 'stale', ageSeconds: seconds, gap })];
+								const notice = lateNotice(families, { agency, locale, shown });
+								expect(notice).not.toBeNull();
+								if (!shown) {
+									expect(notice?.message).not.toMatch(/\bshowing\b|\bshown\b|affichées/iu);
+								}
+								words.push(notice?.message ?? '', notice?.short ?? '');
+							}
 		const text = words.join(' ');
 		expect(text).not.toMatch(/[\u{2014}\u{2013}!]/u);
 		expect(text).not.toMatch(/\b(?:bus|feed family|capture|poll|endpoint)\b/iu);

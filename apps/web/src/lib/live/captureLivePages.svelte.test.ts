@@ -1,0 +1,374 @@
+import { render } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import LineLive from '#lib/features/lines/LineLive.svelte';
+import NetworkLive from '#lib/features/network/NetworkLive.svelte';
+import StopLive from '#lib/features/stops/StopLive.svelte';
+import { configureV1Runtime } from './runtime.ts';
+import {
+	captureDisplayState,
+	feedState,
+	type CaptureFeed,
+	type CaptureSnapshot,
+	type CaptureTripReport,
+} from './captureSnapshot.ts';
+
+vi.mock('$app/state', () => ({
+	page: {
+		url: new URL('https://transit.yesid.dev/lines/10?provider=example-city&frameMode=live'),
+		data: {
+			provider: {
+				labels: { en: { operator: 'Example Transit' } },
+				download_licence: { source: { fr: 'd’Example Transit' } },
+			},
+		},
+	},
+}));
+
+const NOW = Date.parse('2026-06-21T12:00:00Z');
+const ago = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
+const URL_BASE = new URL('https://transit.yesid.dev/lines/10?provider=example-city&frameMode=live');
+const heading = createRawSnippet(() => ({ render: () => '<h1>Line 10</h1>' }));
+
+function feed(family: CaptureFeed['family'], overrides: Partial<CaptureFeed> = {}): CaptureFeed {
+	return {
+		family,
+		captured_at: ago(10),
+		source_at: ago(10),
+		fresh_for_seconds: 60,
+		source_lag_seconds: 0,
+		read_failed: false,
+		expected_every_seconds: 30,
+		...overrides,
+	};
+}
+
+function snapshot(vehicleFeed?: CaptureFeed): CaptureSnapshot {
+	return {
+		version: 2,
+		city: 'example-city',
+		published_at: ago(5),
+		stable_vehicle_ids: true,
+		feeds: vehicleFeed ? { vehicle_positions: vehicleFeed } : {},
+		vehicle_positions: [],
+		alerts: [],
+		scheduled_now: null,
+		non_responding: null,
+		cancelled_now: null,
+		non_responding_by_route: null,
+		silent_trips: null,
+		by_route_type: null,
+		schedule: null,
+	};
+}
+
+function tripReport(tripFeed: CaptureFeed): CaptureTripReport {
+	return {
+		version: 2,
+		city: 'example-city',
+		feed: tripFeed,
+		trip_updates: [],
+	};
+}
+
+let restoreRuntime: (() => void) | null = null;
+
+beforeEach(() => {
+	vi.useFakeTimers();
+	vi.setSystemTime(NOW);
+	restoreRuntime = configureV1Runtime({
+		clock: {
+			get serverNow() {
+				return NOW;
+			},
+			noteServerEpochMs: () => {},
+			subscribe: () => () => {},
+		},
+	});
+});
+
+afterEach(() => {
+	restoreRuntime?.();
+	restoreRuntime = null;
+	vi.useRealTimers();
+});
+
+describe('LineLive capture-state parity with c30d15cf, no-data wording and stamp age', () => {
+	const cases = [
+		{
+			name: 'not_tracked (no feed entry)',
+			feed: undefined,
+			oldState: 'not_tracked',
+			oldMark: 'no_live_data',
+			mark: 'no_live_data',
+			sentence: 'Live vehicle positions are temporarily unavailable.',
+			stamp: null,
+		},
+		{
+			name: 'no_live_data (never captured)',
+			feed: feed('vehicle_positions', { captured_at: null, source_at: null }),
+			oldState: 'no_live_data',
+			oldMark: 'no_live_data',
+			mark: 'no_live_data',
+			sentence: 'Live vehicle positions are temporarily unavailable.',
+			stamp: null,
+		},
+		{
+			name: 'refresh_unavailable (current but unread)',
+			feed: feed('vehicle_positions', { read_failed: true }),
+			oldState: 'refresh_unavailable',
+			oldMark: 'no_live_data',
+			mark: 'no_live_data',
+			sentence: 'Live vehicle positions are temporarily unavailable.',
+			stamp: 'Live · updated 10\u00a0s ago',
+		},
+		{
+			name: 'stale (unknown cause, hides rows)',
+			feed: feed('vehicle_positions', { captured_at: ago(600), source_at: ago(600) }),
+			oldState: 'stale',
+			oldMark: 'not_reporting',
+			mark: 'not_reporting',
+			sentence: 'Live data is late. Last update: 10\u00a0minutes ago.',
+			stamp: 'Live · updated 10\u00a0minutes ago · not current',
+		},
+		{
+			name: 'stale with frozen source_at (stamp and notice agree)',
+			feed: feed('vehicle_positions', { captured_at: ago(10), source_at: ago(600) }),
+			oldState: 'stale',
+			oldMark: 'not_reporting',
+			mark: 'not_reporting',
+			sentence: 'Live data is late. Last update: 10\u00a0minutes ago.',
+			stamp: 'Live · updated 10\u00a0minutes ago · not current',
+		},
+		{
+			name: 'unknown (future capture time: unknown age, stamp shows no age)',
+			feed: feed('vehicle_positions', { captured_at: ago(-600), source_at: ago(-600) }),
+			oldState: 'unknown',
+			oldMark: 'no_live_data',
+			mark: 'not_reporting',
+			sentence: 'Live data is late, and its last update time is unknown.',
+			stamp: 'Live · update time unknown · not current',
+		},
+		{
+			name: 'live (no vehicles on known line)',
+			feed: feed('vehicle_positions'),
+			oldState: 'live',
+			oldMark: null,
+			mark: null,
+			sentence: 'No vehicle is reporting on this line now.',
+			stamp: 'Live · updated 10\u00a0s ago',
+		},
+	] as const;
+
+	it.each(cases)('$name', ({ feed: entry, oldState, mark, sentence, stamp }) => {
+		const snap = snapshot(entry);
+		expect(captureDisplayState(entry, NOW, snap.published_at)).toBe(oldState);
+		const view = render(LineLive, {
+			props: {
+				heading,
+				line: '10',
+				name: 'Line 10',
+				city: 'example-city',
+				locale: 'en',
+				url: URL_BASE,
+				operator: 'Example Transit',
+				timeZone: 'America/Toronto',
+				scheduleOnly: false,
+				knownLine: true,
+				tracksVehicles: false,
+				hasAlerts: false,
+				mainStops: [],
+				capture: snap,
+				trips: null,
+				record: null,
+				stopNames: {},
+				headsigns: {},
+				predictionHeadsigns: {},
+			},
+		});
+		const answer = view.container.querySelector('#line-detail-profile')!;
+		expect(
+			answer.querySelector('[data-record-state]')?.getAttribute('data-record-state') ?? null,
+		).toBe(mark);
+		expect(answer.textContent).toContain(sentence);
+		expect(answer.textContent).not.toMatch(/\bShowing\b/);
+		expect(answer.querySelector('[data-slot="stamp"]')?.textContent?.trim() ?? null).toBe(stamp);
+	});
+});
+
+describe('StopLive capture-state parity with c30d15cf, not-published precedence and stamp age', () => {
+	const cases = [
+		{
+			name: 'not_tracked (null report, published)',
+			report: null,
+			tripUpdatesPublished: true,
+			oldState: 'not_tracked',
+			mark: 'no_live_data',
+			sentence: 'Live predictions for this stop are temporarily unavailable.',
+			stamp: null,
+		},
+		{
+			name: 'no_live_data (never captured, published)',
+			report: tripReport(feed('trip_updates', { captured_at: null, source_at: null })),
+			tripUpdatesPublished: true,
+			oldState: 'no_live_data',
+			mark: 'no_live_data',
+			sentence: 'Live predictions for this stop are temporarily unavailable.',
+			stamp: null,
+		},
+		{
+			name: 'not published comes before stale',
+			report: tripReport(feed('trip_updates', { captured_at: ago(600), source_at: ago(600) })),
+			tripUpdatesPublished: false,
+			oldState: 'stale',
+			mark: 'not_tracked',
+			sentence: 'This network does not publish live trip updates.',
+			stamp: null,
+		},
+		{
+			name: 'stale (hides predictions, says Last update)',
+			report: tripReport(feed('trip_updates', { captured_at: ago(600), source_at: ago(600) })),
+			tripUpdatesPublished: true,
+			oldState: 'stale',
+			mark: 'not_reporting',
+			sentence: 'Live data is late. Last update: 10\u00a0minutes ago.',
+			stamp: 'Live · updated 10\u00a0minutes ago · not current',
+		},
+		{
+			name: 'stale with older source_at than captured_at (stamp and notice agree)',
+			report: tripReport(feed('trip_updates', { captured_at: ago(10), source_at: ago(600) })),
+			tripUpdatesPublished: true,
+			oldState: 'stale',
+			mark: 'not_reporting',
+			sentence: 'Live data is late. Last update: 10\u00a0minutes ago.',
+			stamp: 'Live · updated 10\u00a0minutes ago · not current',
+		},
+		{
+			name: 'unknown (future capture time: stamp shows no age)',
+			report: tripReport(feed('trip_updates', { captured_at: ago(-600), source_at: ago(-600) })),
+			tripUpdatesPublished: true,
+			oldState: 'unknown',
+			mark: 'not_reporting',
+			sentence: 'Live data is late, and its last update time is unknown.',
+			stamp: 'Live · update time unknown · not current',
+		},
+		{
+			name: 'live with empty predictions',
+			report: tripReport(feed('trip_updates')),
+			tripUpdatesPublished: true,
+			oldState: 'live',
+			mark: 'no_live_data',
+			sentence: 'No vehicle is predicted now.',
+			stamp: 'Live · updated 10\u00a0s ago',
+		},
+	] as const;
+
+	it.each(cases)('$name', ({ report, tripUpdatesPublished, oldState, mark, sentence, stamp }) => {
+		expect(feedState(report?.feed, NOW)).toBe(oldState);
+		const view = render(StopLive, {
+			props: {
+				id: 'S1',
+				lines: ['10'],
+				name: 'Main & 1st',
+				operator: 'Example Transit',
+				locale: 'en',
+				city: 'example-city',
+				url: URL_BASE,
+				timeZone: 'America/Toronto',
+				capture: snapshot(feed('vehicle_positions')),
+				trips: report,
+				scheduleOnly: false,
+				tripUpdatesPublished,
+				hasAlerts: false,
+				heading,
+			},
+		});
+		const answer = view.container.querySelector('#stop-detail-departures')!;
+		const predictions = view.container.querySelector('[data-slot="stop-live-predictions"]')!;
+		expect(answer.querySelector('[data-record-state]')?.getAttribute('data-record-state')).toBe(
+			mark,
+		);
+		expect(
+			predictions.querySelector('[data-record-state]')?.getAttribute('data-record-state'),
+		).toBe(mark);
+		expect(answer.textContent).toContain(sentence);
+		expect(answer.textContent).not.toMatch(/\bShowing\b/);
+		expect(answer.querySelector('[data-slot="stamp"]')?.textContent?.trim() ?? null).toBe(stamp);
+	});
+});
+
+describe('NetworkLive capture-state parity with c30d15cf and no-data wording', () => {
+	const cases = [
+		{
+			name: 'not_tracked (no feed entry)',
+			feed: undefined,
+			oldState: 'not_tracked',
+			mark: 'no_live_data',
+			sentence: 'No live data',
+		},
+		{
+			name: 'no_live_data (never captured)',
+			feed: feed('vehicle_positions', { captured_at: null, source_at: null }),
+			oldState: 'no_live_data',
+			mark: 'no_live_data',
+			sentence: 'No live data',
+		},
+		{
+			name: 'refresh_unavailable (current but unread)',
+			feed: feed('vehicle_positions', { read_failed: true }),
+			oldState: 'refresh_unavailable',
+			mark: 'no_live_data',
+			sentence: 'No live data',
+		},
+		{
+			name: 'stale (hides counts, says Last update)',
+			feed: feed('vehicle_positions', { captured_at: ago(600), source_at: ago(600) }),
+			oldState: 'stale',
+			mark: 'not_reporting',
+			sentence: 'Live data is late. Last update: 10\u00a0minutes ago.',
+		},
+		{
+			name: 'stale unreadable (hides counts, says Last readable update)',
+			feed: feed('vehicle_positions', {
+				captured_at: ago(600),
+				source_at: ago(600),
+				attempted_at: ago(5),
+				attempt_failure: 'source_unreadable',
+			}),
+			oldState: 'stale',
+			mark: 'not_reporting',
+			sentence:
+				'Example Transit published a live file that could not be read. Last readable update: 10\u00a0minutes ago.',
+		},
+		{
+			name: 'unknown (future capture time)',
+			feed: feed('vehicle_positions', { captured_at: ago(-600), source_at: ago(-600) }),
+			oldState: 'unknown',
+			mark: 'not_reporting',
+			sentence: 'Live data is late, and its last update time is unknown.',
+		},
+	] as const;
+
+	it.each(cases)('$name', ({ feed: entry, oldState, mark, sentence }) => {
+		const snap = snapshot(entry);
+		expect(captureDisplayState(entry, NOW, snap.published_at)).toBe(oldState);
+		const view = render(NetworkLive, {
+			props: {
+				capture: snap,
+				subject: 'Example City',
+				operator: 'Example Transit',
+				healthLink: '/status?provider=example-city&frameMode=live',
+				locale: 'en',
+				city: 'example-city',
+				schedule: null,
+				url: URL_BASE,
+			},
+		});
+		const answer = view.container.querySelector('[data-slot="screen-answer"]')!;
+		expect(answer.querySelector('[data-record-state]')?.getAttribute('data-record-state')).toBe(
+			mark,
+		);
+		expect(answer.textContent).toContain(sentence);
+		expect(answer.textContent).not.toMatch(/\bShowing\b/);
+	});
+});
