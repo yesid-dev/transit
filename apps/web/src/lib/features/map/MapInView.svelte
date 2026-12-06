@@ -3,7 +3,8 @@
 	import { Separator } from '@yesid/ui/separator';
 	import { StatusMark } from '@yesid/ui/brand';
 	import type { Snippet } from 'svelte';
-	import { intl, localizeHref, type Locale } from '#lib/i18n/index.ts';
+	import { intl, type Locale } from '#lib/i18n/index.ts';
+	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import MapPanelAnswer from './MapPanelAnswer.svelte';
 	import MapPanelRow from './MapPanelRow.svelte';
 	import RecordActionGroup from '#lib/features/record/RecordActionGroup.svelte';
@@ -129,11 +130,11 @@
 								)
 							: null}
 						vehicleId={row.vehicleId}
-						href={localizeHref(
-							`/vehicle/${encodeURIComponent(row.vehicleId)}?frameMode=live`,
+						href={frameLink(`/vehicle/${encodeURIComponent(row.vehicleId)}`, {
 							locale,
-							model.providerId,
-						)}
+							city: model.providerId,
+							mode: 'live',
+						})}
 						onselect={() => onselect(row.vehicleId)}
 					>
 						{#snippet value()}

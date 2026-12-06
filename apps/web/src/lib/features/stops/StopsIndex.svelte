@@ -16,6 +16,7 @@
 	import { compareLineLabels, uniqueLineLabels } from '#lib/site/lineOrder.ts';
 	import { routeFor } from '#lib/nav/index.ts';
 	import { foldSearchText, tokenMatchScore } from '#lib/search/normalize.ts';
+	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import { carryFrameState, recordStart } from '#lib/site/frameState.ts';
 	import {
 		agencyName,
@@ -412,7 +413,7 @@
 		!nearOrigin && !total && view.query && cells.has(view.query) ? view.query : null,
 	);
 	const address = $derived(
-		localizeHref('/map?frameMode=live&lookup=address', locale, provider?.id),
+		frameLink('/map', { locale, city: provider?.id, mode: 'live', params: { lookup: 'address' } }),
 	);
 	async function showMore(count: number) {
 		const before = rows.length;

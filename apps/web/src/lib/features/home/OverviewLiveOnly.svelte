@@ -2,9 +2,8 @@
 	import type { ComponentProps } from 'svelte';
 	import { DashboardGrid } from '@yesid/ui/layout';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import { localizeHref } from '#lib/i18n/routing.ts';
 	import type { Manifest } from '#lib/schemas/index.ts';
-	import { carryFrameState } from '#lib/site/frameState.ts';
+	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import { countedUnit } from '#lib/site/presenter.ts';
 	import type { Awaitable } from '#lib/site/ready.ts';
 	import AboutLiveFigures from '../record/AboutLiveFigures.svelte';
@@ -72,9 +71,12 @@
 
 	/** Links keep the page's own view and filters; `live` opens the target in Live now. */
 	function link(path: string, live = false) {
-		const source = new URL(href);
-		if (live) source.searchParams.set('frameMode', 'live');
-		return carryFrameState(localizeHref(path, locale, provider), source);
+		return frameLink(path, {
+			locale,
+			city: provider,
+			source: new URL(href),
+			...(live ? { mode: 'live' as const } : {}),
+		});
 	}
 </script>
 

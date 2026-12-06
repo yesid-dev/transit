@@ -1084,6 +1084,12 @@ describe('frame route table', () => {
 			expect(liveControls.mode).toBe(expected.modeLive);
 			expect(recordControls.mode).toBe(expected.modeRecord);
 			expect(bareControls.showRail).toBe(expected.rail);
+			expect(bareControls.showViewHint).toBe(
+				expected.rail &&
+					byPath?.mode !== 'record-only' &&
+					byPath?.mode !== 'live-only' &&
+					byPath?.id !== 'map',
+			);
 			expect(bareControls.usesFrameRecord).toBe(expected.usesFrameRecord);
 			expect(recordControls.usesAboutRail).toBe(expected.aboutRecord);
 			expect(liveControls.usesAboutRail).toBe(expected.aboutLive);
