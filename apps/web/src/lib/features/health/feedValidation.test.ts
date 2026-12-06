@@ -115,6 +115,34 @@ describe('the feed audit wording', () => {
 		expect(feedAuditReason(error, 'fr')).not.toContain(error);
 	});
 
+	it.each([
+		[
+			'validator_out_of_memory_6144m',
+			'Transit’s checker ran out of memory on these files. This is a limit on Transit’s side, not a fault in the feed.',
+			'Le vérificateur de Transit a manqué de mémoire avec ces fichiers. C’est une limite de Transit, pas un défaut du flux.',
+		],
+		[
+			'validator_rejected_input: MissingRequiredFieldException: missing required field: wkt',
+			'The validator could not read one of the published files, so this check has no result.',
+			'Le validateur n’a pas pu lire l’un des fichiers publiés; cette vérification n’a donc pas de résultat.',
+		],
+	])('says whose limit it was for %s, in both languages, without the raw text', (error, en, fr) => {
+		expect(feedAuditReason(error, 'en')).toBe(en);
+		expect(feedAuditReason(error, 'fr')).toBe(fr);
+		for (const sentence of [en, fr]) {
+			expect(sentence).not.toContain(String.fromCharCode(0x2014));
+			expect(sentence).not.toContain('MissingRequiredFieldException');
+			expect(sentence).not.toContain('wkt');
+			expect(sentence).not.toContain('6144');
+			expect(sentence).not.toContain('validator_');
+		}
+	});
+
+	it('does not match a reason that only resembles a new family', () => {
+		for (const error of ['out_of_memory', 'validator_rejected', 'x_validator_rejected_input'])
+			expect(feedAuditReason(error, 'en')).toBe('This check has no result for now.');
+	});
+
 	it('never shows a code it does not know', () => {
 		for (const error of [null, 'brand_new_reason', 'constructor', '__proto__'])
 			expect(feedAuditReason(error, 'en')).toBe('This check has no result for now.');
