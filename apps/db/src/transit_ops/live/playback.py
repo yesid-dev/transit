@@ -79,7 +79,7 @@ from transit_ops.live.trip_schedule import (
 )
 from transit_ops.providers.alert_record import AlertRecord
 from transit_ops.providers.schedule import service_day_start
-from transit_ops.s3 import ObjectStorageError, format_storage_error
+from transit_ops.s3 import format_storage_error
 
 LOGGER = logging.getLogger(__name__)
 NAME = re.compile(r"(\d{8}T\d{12}Z)__([a-f0-9]{12})__[^/]+\.(?:pb|json)")
@@ -92,24 +92,13 @@ ALERT_POLL_SECONDS = 60
 # A mode's endpoint counts as running from this long before its first departure,
 # matching the lead a missing trip needs before it is judged.
 IDLE_LEAD_SECONDS = 300
-# Exit status for --once --require-captures when a city has no usable movement
-# capture (agency feed absent or unreadable). Matches sysexits.h EX_TEMPFAIL
+# Exit status for --once --require-captures when a movement feed has no capture at
+# all: nothing was collected from the agency lately, which says nothing about this
+# code. A capture that exists and cannot be read keeps the general failure, because
+# it cannot be told apart from a reader that broke. Matches sysexits.h EX_TEMPFAIL
 # and stays clear of general failures (1), CLI usage errors (2), timeout/shell
 # codes (124-127), signals (128+) and systemd internal exit codes (200-242).
 NO_CAPTURES_EXIT_CODE = 75
-
-
-def _is_storage_error(error: Exception) -> bool:
-    """Whether a capture-read failure came from storage I/O rather than a missing/bad payload."""
-    if isinstance(error, ObjectStorageError):
-        cause = error.__cause__
-        if isinstance(cause, ClientError):
-            code = str(cause.response.get("Error", {}).get("Code", ""))
-            return code not in {"404", "NoSuchKey", "NotFound"}
-        return True
-    if isinstance(error, (BotoCoreError, ClientError)):
-        return True
-    return isinstance(error, OSError) and not isinstance(error, FileNotFoundError)
 
 
 def _default_capture_state(city: str) -> Path:
@@ -472,7 +461,6 @@ class LivePublisher:
         self.captures: dict[str, Observation] = {}
         self.checked: dict[str, datetime] = {}
         self.failures: set[str] = set()
-        self._storage_failures: set[str] = set()
         self._route_types: Mapping[str, int] = {}
         # Scheduled trips and routes of the loaded service days, to complete
         # realtime descriptors that omit a trip_id or carry a route short name.
@@ -644,7 +632,6 @@ class LivePublisher:
                             observed = newer
                             self.captures[endpoint] = observed
                         self.failures.discard(endpoint)
-                        self._storage_failures.discard(endpoint)
                     except (OSError, ValueError, OverflowError) as error:
                         LOGGER.warning(
                             "Live spool read failed for %s/%s at %s (%s); reading raw storage",
@@ -691,13 +678,8 @@ class LivePublisher:
                             observed = newer
                             self.captures[endpoint] = observed
                         self.failures.discard(endpoint)
-                        self._storage_failures.discard(endpoint)
                     except (OSError, ValueError, OverflowError) as error:
                         self.failures.add(endpoint)
-                        if _is_storage_error(error):
-                            self._storage_failures.add(endpoint)
-                        else:
-                            self._storage_failures.discard(endpoint)
                         LOGGER.warning(
                             "Live capture read failed for %s/%s at %s (%s)",
                             city,
@@ -875,18 +857,18 @@ class LivePublisher:
                 snapshot = self.poll(now)
                 if require_captures:
                     movement = [
-                        (endpoint, feed)
-                        for endpoint, feed in snapshot.feeds.items()
+                        feed
+                        for feed in snapshot.feeds.values()
                         if feed.family in ("vehicle_positions", "trip_updates")
                     ]
                     if not movement:
                         raise ValueError("No movement feeds configured for dry check")
-                    if any(endpoint in self._storage_failures for endpoint, _ in movement):
-                        raise ValueError("Storage read failed for dry check")
-                    if any(not feed.captured_at or feed.read_failed for _, feed in movement):
+                    if any(feed.read_failed for feed in movement):
+                        raise ValueError("A movement capture could not be read for dry check")
+                    if any(not feed.captured_at for feed in movement):
                         exit_code = NO_CAPTURES_EXIT_CODE
                         LOGGER.warning(
-                            "Live dry check for %s found no usable movement capture",
+                            "Live dry check for %s found no movement capture to publish",
                             city,
                         )
                 if exit_code == 0:
@@ -1162,8 +1144,8 @@ def main() -> None:
         "--require-captures",
         action="store_true",
         help=(
-            f"Require a usable capture for every movement feed; exits {NO_CAPTURES_EXIT_CODE} "
-            "when none is available and 1 on other failures"
+            f"Require a capture for every movement feed; exits {NO_CAPTURES_EXIT_CODE} when a "
+            "feed has none at all and 1 on any other failure, an unreadable capture included"
         ),
     )
     parser.add_argument(

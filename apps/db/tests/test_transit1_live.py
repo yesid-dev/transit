@@ -414,7 +414,7 @@ def test_installer_dry_check_requires_real_movement_captures(tmp_path):
     assert not dest.exists("live/v2/stm.json")
 
 
-def test_installer_dry_check_exits_no_captures_when_payload_is_unreadable(tmp_path):
+def test_installer_dry_check_fails_when_a_capture_exists_and_cannot_be_read(tmp_path):
     raw_root = tmp_path / "raw"
     capture(raw_root, "vehicle_positions", message(), NOW).write_bytes(b"not-a-protobuf")
     capture(raw_root, "trip_updates", message(), NOW)
@@ -424,7 +424,8 @@ def test_installer_dry_check_exits_no_captures_when_payload_is_unreadable(tmp_pa
     dest = LocalBronzeStorage("local", tmp_path / "scratch")
     with pytest.raises(SystemExit) as error:
         publisher.run(dest, "", once=True, require_captures=True)
-    assert error.value.code == NO_CAPTURES_EXIT_CODE
+    # An unreadable capture is not told apart from a reader broken by the release.
+    assert error.value.code == 1
     assert not dest.exists("live/v2/stm.json")
 
 
