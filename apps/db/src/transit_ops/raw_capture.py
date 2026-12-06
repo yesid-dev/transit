@@ -17,16 +17,18 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from hashlib import sha256
+from http.client import HTTPException
 from io import BytesIO
 from pathlib import Path
 from threading import Event
 from typing import Any
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import ZipFile
 from zoneinfo import ZoneInfo
 
+from google.protobuf.message import DecodeError  # type: ignore[import-untyped]
 from google.transit.gtfs_realtime_pb2 import FeedMessage
 
 from transit_ops.clean_day_inputs import declaration_for
@@ -69,6 +71,12 @@ MAX_429_BACKOFF_SECONDS = 300
 REMOTE_HEARTBEAT_SECONDS = 900
 FLUSH_RETRY_SECONDS = 60
 HEARTBEAT_ROOT = "heartbeats/v1"
+# Whose side a failed poll is on, as the local heartbeat records it. The source
+# answered in full but the file is not a readable feed; the source did not
+# deliver a complete file; or the failure is on this side.
+SOURCE_UNREADABLE = "source_unreadable"
+SOURCE_UNREACHABLE = "source_unreachable"
+CAPTURE_FAILED = "capture"
 
 
 class Environment:
@@ -81,7 +89,15 @@ class CaptureError(Exception):
     """A failure described without any request data."""
 
 
-class CaptureHTTPError(CaptureError):
+class SourceUnreadable(CaptureError):
+    """The source answered in full, but the file is not a readable feed."""
+
+
+class SourceUnreachable(CaptureError):
+    """The source did not deliver a complete file: an HTTP error, timeout or lost connection."""
+
+
+class CaptureHTTPError(SourceUnreachable):
     def __init__(self, status: int, retry_after: float | None = None) -> None:
         super().__init__(f"HTTP {status}")
         self.status = status
@@ -118,6 +134,15 @@ def backoff_after_429(
     if retry_after is not None:
         return min(cap, max(default, retry_after))
     return min(cap, default * 2.0 ** max(0, consecutive - 1))
+
+
+def failure_kind(error: BaseException) -> str:
+    """Whose side a failed poll is on: the source's file, the source's server, or this side."""
+    if isinstance(error, SourceUnreadable):
+        return SOURCE_UNREADABLE
+    if isinstance(error, SourceUnreachable):
+        return SOURCE_UNREACHABLE
+    return CAPTURE_FAILED
 
 
 def archive_feed(feed: FeedConfig) -> str:
@@ -280,6 +305,7 @@ class FeedPoll:
     key: str | None = None
     sha256: str | None = None
     error: str | None = None
+    failure: str | None = None
     etag: str | None = None
     last_modified: str | None = None
 
@@ -331,9 +357,9 @@ def _request(
             response_modified = response.headers.get("Last-Modified")
             while block := response.read1(128 * 1024):
                 if stop.is_set() or clock() >= end:
-                    raise CaptureError("Download interrupted or timed out")
+                    raise SourceUnreachable("Download interrupted or timed out")
                 if data.tell() + len(block) > max_size:
-                    raise CaptureError("Download exceeds size limit")
+                    raise SourceUnreachable("Download exceeds size limit")
                 data.write(block)
     except HTTPError as error:
         with error:
@@ -346,8 +372,11 @@ def _request(
             raise CaptureHTTPError(
                 error.code, parse_retry_after(error.headers.get("Retry-After"), now)
             ) from None
+    except (URLError, HTTPException, TimeoutError, ConnectionError) as error:
+        # Only the class name: the message can carry the request URL.
+        raise SourceUnreachable(type(error).__name__) from None
     if not data.tell():
-        raise CaptureError("Empty download")
+        raise SourceUnreachable("Empty download")
     return _FetchResult(data.getvalue(), response_etag, response_modified)
 
 
@@ -399,7 +428,7 @@ def count_json_alerts(data: bytes) -> int:
     try:
         payload = json.loads(data.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise CaptureError("Invalid JSON alerts payload") from error
+        raise SourceUnreadable("Invalid JSON alerts payload") from error
     if isinstance(payload, list):
         return len(payload)
     if isinstance(payload, dict):
@@ -408,7 +437,7 @@ def count_json_alerts(data: bytes) -> int:
             if isinstance(value, list):
                 return len(value)
         return 0
-    raise CaptureError("JSON alerts payload must be an object or array")
+    raise SourceUnreadable("JSON alerts payload must be an object or array")
 
 
 def _artifact(
@@ -442,9 +471,12 @@ def _artifact(
             digest,
             count,
         )
-    message = FeedMessage.FromString(data)
+    try:
+        message = FeedMessage.FromString(data)
+    except DecodeError:
+        raise SourceUnreadable("DecodeError") from None
     if not message.IsInitialized():
-        raise CaptureError("Incomplete GTFS-Realtime message")
+        raise SourceUnreadable("Incomplete GTFS-Realtime message")
     if feed.feed_kind == FeedKind.SERVICE_ALERTS:
         key = build_service_alerts_object_storage_path(
             provider_id=city, captured_at_utc=now, checksum_sha256=digest, endpoint_key=endpoint
@@ -729,6 +761,7 @@ class CaptureRunner:
                         "key": item.key,
                         "sha256": item.sha256,
                         "error": item.error,
+                        "failure": item.failure,
                         "status": item.status,
                         "fresh_for_seconds": capture_fresh_for_seconds(item.feed),
                     }
@@ -744,7 +777,7 @@ class CaptureRunner:
         feed = poll.feed
         poll.attempted_at = now.isoformat()
         poll.status = "not_scheduled"
-        poll.error = None
+        poll.error = poll.failure = None
         poll.failures = poll.rate_limited = 0
         self._record(feed, now, "not_scheduled")
         end = quiet_hours_end(self.quiet, self.zone, now)
@@ -786,6 +819,7 @@ class CaptureRunner:
             return 0
         poll.attempted_at = now.isoformat()
         pause = None
+        unreadable = False
         try:
             source = _source(feed)
             budget.reserve(current)
@@ -809,7 +843,7 @@ class CaptureRunner:
                 poll.last_modified = fetched.last_modified
                 if not self.stop.is_set():
                     poll.captured_at = poll.attempted_at
-                    poll.error = None
+                    poll.error = poll.failure = None
                     poll.failures = poll.rate_limited = 0
                     poll.status = "active"
                     self._save_static_state()
@@ -874,11 +908,16 @@ class CaptureRunner:
                         poll.etag = fetched.etag
                         poll.last_modified = fetched.last_modified
                         self._save_static_state()
-                    poll.error = None
+                    poll.error = poll.failure = None
                     poll.failures = poll.rate_limited = 0
                     poll.status = "active"
         except Exception as error:
-            poll.failures = min(poll.failures + 1, 8)
+            poll.failure = failure_kind(error)
+            # A live source that answered with an unreadable file is not struggling:
+            # its next upload is independent, so the feed keeps its normal pace and
+            # the failure streak that sizes the backoff starts over.
+            unreadable = poll.failure == SOURCE_UNREADABLE and feed.feed_kind not in STATIC
+            poll.failures = 1 if unreadable else min(poll.failures + 1, 8)
             poll.status = "error"
             # Third-party exceptions can embed a signed URL or credentials.
             poll.error = str(error) if isinstance(error, CaptureError) else type(error).__name__
@@ -905,7 +944,7 @@ class CaptureRunner:
             poll.due = max(poll.due, current + interval)
         if pause is not None:
             poll.due = max(finished + pause, current + interval)
-        elif poll.failures:
+        elif poll.failures and not unreadable:
             base = 300 if feed.feed_kind in STATIC else interval
             poll.due = finished + min(3600, base * 2 ** (poll.failures - 1))
         self._write_heartbeat()

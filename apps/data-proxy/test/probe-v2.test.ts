@@ -75,6 +75,48 @@ test("stale, well-formed live answers pass deploy verification and fail schedule
   ]);
 });
 
+const withFeed = (changes: Record<string, unknown>): ProbeFetch => {
+  const changed = { ...feed, ...changes };
+  const fetchFn = fixture();
+  return async (url, init) => {
+    const key = new URL(url instanceof Request ? url.url : url).pathname;
+    if (key === "/v2/fixture/live") {
+      return Response.json({ version: 2, city: "fixture", feeds: { trip_updates: changed } });
+    }
+    if (key === "/v2/fixture/live-trips") {
+      return Response.json({ version: 2, city: "fixture", feed: changed, trip_updates: [] });
+    }
+    return fetchFn(url, init);
+  };
+};
+
+test("scheduled monitoring passes a stale feed only when its source was just asked and failed", async () => {
+  const at = (seconds: number) => new Date(Date.parse(captured) + seconds * 1_000).toISOString();
+  const stale = ["v2 fixture fresh live failed (stale)", "v2 fixture live trips failed (stale)"];
+  const recent = { attempted_at: at(110) };
+  // Fresh feeds pass with or without the attempt fields.
+  assert.deepEqual(await run(withFeed({ ...recent, attempt_failure: "source_unreadable" }), 30, true), []);
+  // Stale, and the source answered with an unreadable file or did not answer 10 s ago.
+  for (const attempt_failure of ["source_unreadable", "source_unreachable"]) {
+    assert.deepEqual(await run(withFeed({ ...recent, attempt_failure }), 120, true), []);
+  }
+  const failing: Array<Record<string, unknown>> = [
+    // The last attempt is older than the feed's freshness window.
+    { attempted_at: at(10), attempt_failure: "source_unreadable" },
+    // The publisher could not read what was captured.
+    { ...recent, attempt_failure: "source_unreadable", read_failed: true },
+    // Today's answers carry no attempt fields.
+    {},
+    // The attempt is known but did not fail on the source's side.
+    recent,
+    { ...recent, attempt_failure: "capture" },
+    { attempted_at: "unavailable", attempt_failure: "source_unreadable" },
+  ];
+  for (const changes of failing) {
+    assert.deepEqual(await run(withFeed(changes), 120, true), stale);
+  }
+});
+
 const markedStale = (headers: Record<string, string> = {}): ProbeFetch => {
   const fetchFn = fixture();
   return async (url, init) => {

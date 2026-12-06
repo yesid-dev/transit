@@ -83,6 +83,20 @@ async function check(label, run) {
   }
 }
 
+const SOURCE_FAILURES = new Set(["source_unreadable", "source_unreachable"]);
+
+/**
+ * Whether a stale feed is the source's gap: its source was asked within the feed's
+ * freshness window, and that attempt failed on the source's side. The answer refreshes
+ * the attempt time each time the publisher re-reads a feed, so the window is wider than
+ * one poll interval.
+ */
+function sourceGap(feed, limit, deliveryGrace, now) {
+  if (feed.read_failed !== false || !SOURCE_FAILURES.has(feed.attempt_failure)) return false;
+  const attemptAge = now - Date.parse(feed.attempted_at);
+  return attemptAge >= -deliveryGrace && attemptAge < limit + deliveryGrace;
+}
+
 function checkFeed(feed, family, requireFresh, now) {
   if (feed?.family !== family) return "shape";
   const captured = Date.parse(feed.captured_at);
@@ -99,7 +113,7 @@ function checkFeed(feed, family, requireFresh, now) {
     capturedAge >= -deliveryGrace && capturedAge < limit + deliveryGrace &&
     sourceAge >= -deliveryGrace &&
     sourceAge < limit + feed.source_lag_seconds * 1_000 + Math.max(0, Math.min(deliveryGrace, capturedAge));
-  return fresh ? null : "stale";
+  return fresh || sourceGap(feed, limit, deliveryGrace, now) ? null : "stale";
 }
 
 /** @param {{ fetchFn?: typeof fetch; webOrigin?: string; commit?: string }} [options] */
