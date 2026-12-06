@@ -79,7 +79,11 @@ from transit_ops.live.trip_schedule import (
 )
 from transit_ops.providers.alert_record import AlertRecord
 from transit_ops.providers.schedule import service_day_start
-from transit_ops.raw_capture import SOURCE_UNREACHABLE, SOURCE_UNREADABLE
+from transit_ops.raw_capture import (
+    LIVE_BACKOFF_SECONDS,
+    SOURCE_UNREACHABLE,
+    SOURCE_UNREADABLE,
+)
 from transit_ops.s3 import format_storage_error
 
 LOGGER = logging.getLogger(__name__)
@@ -739,7 +743,9 @@ class LivePublisher:
                     capture_state_doc,
                     endpoint,
                     now,
-                    max_age=max(2 * cadence, fresh_for),
+                    # While every feed of a city backs off, the worker writes its
+                    # heartbeat only when it asks again.
+                    max_age=max(2 * cadence, fresh_for, LIVE_BACKOFF_SECONDS + cadence),
                     shown=observed.captured if observed else None,
                 )
             attempted_at, attempt_failure = self.attempts.get(endpoint, (None, None))

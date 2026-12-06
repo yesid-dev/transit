@@ -668,6 +668,21 @@ def test_failing_live_server_still_backs_off_and_names_the_source(feeds, tmp_pat
     assert (entry["status"], entry["error"], entry["failure"]) == ("active", None, None)
 
 
+def test_failing_live_server_is_asked_again_within_five_minutes(feeds, tmp_path):
+    manifest, clock, calls, failed, _, _ = feeds
+    first = _first_poll(manifest.feeds["trip_updates"])
+    failed["/trip_updates"] = 503
+    storage = LocalBronzeStorage("local", tmp_path)
+    runner = CaptureRunner(manifest, storage, clock=clock, wall=clock.wall)
+    _run_until(runner, clock, first + 3600)
+    polls = _trip_update_calls(calls)
+    gaps = [later - earlier for earlier, later in zip(polls, polls[1:], strict=False)]
+    # The wait doubles up to the live ceiling and stays there, so capture resumes
+    # within minutes of the source coming back.
+    assert max(gaps) == raw_capture.LIVE_BACKOFF_SECONDS
+    assert gaps[-3:] == [raw_capture.LIVE_BACKOFF_SECONDS] * 3
+
+
 @pytest.mark.parametrize(
     ("error", "kind"),
     [

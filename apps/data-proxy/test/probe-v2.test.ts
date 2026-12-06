@@ -90,7 +90,7 @@ const withFeed = (changes: Record<string, unknown>): ProbeFetch => {
   };
 };
 
-test("scheduled monitoring passes a stale feed only when its source was just asked and failed", async () => {
+test("scheduled monitoring passes a stale feed only while its source is still asked and failing", async () => {
   const at = (seconds: number) => new Date(Date.parse(captured) + seconds * 1_000).toISOString();
   const stale = ["v2 fixture fresh live failed (stale)", "v2 fixture live trips failed (stale)"];
   const recent = { attempted_at: at(110) };
@@ -100,9 +100,14 @@ test("scheduled monitoring passes a stale feed only when its source was just ask
   for (const attempt_failure of ["source_unreadable", "source_unreachable"]) {
     assert.deepEqual(await run(withFeed({ ...recent, attempt_failure }), 120, true), []);
   }
+  // A long outage: the worker backs off, and its last attempt is four minutes old.
+  assert.deepEqual(
+    await run(withFeed({ attempted_at: at(360), attempt_failure: "source_unreachable" }), 600, true),
+    [],
+  );
   const failing: Array<Record<string, unknown>> = [
-    // The last attempt is older than the feed's freshness window.
-    { attempted_at: at(10), attempt_failure: "source_unreadable" },
+    // The last attempt is older than the retry ceiling: nobody is asking the source any more.
+    { attempted_at: at(-240), attempt_failure: "source_unreadable" },
     // The publisher could not read what was captured.
     { ...recent, attempt_failure: "source_unreadable", read_failed: true },
     // Today's answers carry no attempt fields.
@@ -115,6 +120,34 @@ test("scheduled monitoring passes a stale feed only when its source was just ask
   for (const changes of failing) {
     assert.deepEqual(await run(withFeed(changes), 120, true), stale);
   }
+});
+
+test("scheduled monitoring does not accept most cities blaming their source at once", async () => {
+  const cities = ["a", "b", "c", "d", "e"];
+  const now = Date.parse(captured) + 120_000;
+  const blamed = { ...feed, attempted_at: new Date(now - 10_000).toISOString(), attempt_failure: "source_unreachable" };
+  const fresh = { ...feed, captured_at: new Date(now - 10_000).toISOString() };
+  const probe = (failing: number) => probeV2({
+    dataOrigin: "https://data.example",
+    requireFresh: true,
+    now: () => now,
+    fetchFn: async (url) => {
+      const [, , id, answer] = new URL(url instanceof Request ? url.url : url).pathname.split("/");
+      if (id === "cities") {
+        return Response.json({
+          default_provider: "a",
+          providers: cities.map((city) => ({ id: city, inputs: { trip_updates: true } })),
+        });
+      }
+      const status = cities.indexOf(id ?? "") < failing ? blamed : fresh;
+      return answer === "live"
+        ? Response.json({ version: 2, city: id, feeds: { trip_updates: status } })
+        : Response.json({ version: 2, city: id, feed: status, trip_updates: [] });
+    },
+  });
+  // Two of five sources failing is theirs; three of five points at this side.
+  assert.deepEqual(await probe(2), []);
+  assert.deepEqual(await probe(3), ["v2 live failed (sources failing in 3 of 5 cities)"]);
 });
 
 const markedStale = (headers: Record<string, string> = {}): ProbeFetch => {

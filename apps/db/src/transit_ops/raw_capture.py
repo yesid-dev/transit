@@ -68,6 +68,9 @@ _DAY_PARTITION = re.compile(r"\d{4}-\d{2}-\d{2}/")
 # inside [DEFAULT_429_BACKOFF_SECONDS, max_429_backoff_seconds].
 DEFAULT_429_BACKOFF_SECONDS = 60
 MAX_429_BACKOFF_SECONDS = 300
+# A failing live source is asked again at least this often, so capture resumes within
+# minutes of the source coming back. Schedules keep their hourly ceiling.
+LIVE_BACKOFF_SECONDS = 300
 REMOTE_HEARTBEAT_SECONDS = 900
 FLUSH_RETRY_SECONDS = 60
 HEARTBEAT_ROOT = "heartbeats/v1"
@@ -356,7 +359,10 @@ def _request(
             response_etag = response.headers.get("ETag")
             response_modified = response.headers.get("Last-Modified")
             while block := response.read1(128 * 1024):
-                if stop.is_set() or clock() >= end:
+                if stop.is_set():
+                    # This worker was told to stop: not the source's failure.
+                    raise CaptureError("Download interrupted or timed out")
+                if clock() >= end:
                     raise SourceUnreachable("Download interrupted or timed out")
                 if data.tell() + len(block) > max_size:
                     raise SourceUnreachable("Download exceeds size limit")
@@ -945,8 +951,10 @@ class CaptureRunner:
         if pause is not None:
             poll.due = max(finished + pause, current + interval)
         elif poll.failures and not unreadable:
-            base = 300 if feed.feed_kind in STATIC else interval
-            poll.due = finished + min(3600, base * 2 ** (poll.failures - 1))
+            static = feed.feed_kind in STATIC
+            base = 300 if static else interval
+            ceiling = 3600 if static else max(interval, LIVE_BACKOFF_SECONDS)
+            poll.due = finished + min(ceiling, base * 2 ** (poll.failures - 1))
         self._write_heartbeat()
         return 0
 
