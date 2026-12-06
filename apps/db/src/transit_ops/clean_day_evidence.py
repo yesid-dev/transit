@@ -21,7 +21,8 @@ from transit_ops.clean_day import (
 )
 from transit_ops.clean_day_inputs import declaration_for, load_contexts
 from transit_ops.clean_day_realtime import DayCapture, FeedPoll, distance_metres, read_capture
-from transit_ops.clean_days import day_captures, discover_editions
+from transit_ops.clean_days import day_captures
+from transit_ops.edition_in_force import discover_editions
 from transit_ops.ingestion.storage import storage_for_location
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext
 

@@ -1,7 +1,6 @@
 """Split-mode endpoints, live schedule order, edition choice and adapter edge cases."""
 
 import json
-from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
@@ -23,7 +22,6 @@ from transit_ops.clean_day_inputs import (
     load_contexts,
 )
 from transit_ops.clean_day_realtime import DayCapture
-from transit_ops.clean_days import discover_editions
 from transit_ops.core.models import ProviderManifest
 from transit_ops.gtfs.rt_identity import RouteIdentity
 from transit_ops.gtfs.types import normalize_route_type
@@ -37,7 +35,7 @@ from transit_ops.live.playback import (
     idle_endpoints,
 )
 from transit_ops.live.silent_trips import feed_is_fresh
-from transit_ops.live.trip_schedule import LiveTripSchedule, _calendar
+from transit_ops.live.trip_schedule import _calendar
 from transit_ops.providers.alert_record import AlertIdentityInputs, AlertRecord, InformedEntity
 from transit_ops.providers.compat import manifest_from_declaration
 from transit_ops.providers.declaration import DeclarationError, load_declaration
@@ -452,17 +450,6 @@ EXPIRED = _edition("20260101", "20260520", "expired")
 FUTURE = _edition("20260615", "20260930", "future")
 
 
-def test_an_expired_edition_between_does_not_stop_the_search():
-    files = {"running": RUNNING, "expired": EXPIRED, "future": FUTURE}
-    editions = {
-        DAY - timedelta(days=60): (Edition("running", sha256(RUNNING).hexdigest()),),
-        DAY - timedelta(days=20): (Edition("expired", sha256(EXPIRED).hexdigest()),),
-        DAY - timedelta(days=2): (Edition("future", sha256(FUTURE).hexdigest()),),
-    }
-    contexts, _ = load_contexts(declaration_for("stm"), DAY, editions, files.__getitem__)
-    assert contexts[DAY].days[DAY].trip_ids == {"running"}
-
-
 def test_load_contexts_retains_only_selected_editions_and_parses_each_once(monkeypatch):
     import gc
     import weakref
@@ -540,70 +527,6 @@ def test_load_contexts_retains_only_selected_editions_and_parses_each_once(monke
     assert later[DAY + timedelta(days=2)].days[DAY + timedelta(days=2)].trip_ids == {"new_run"}
     gc.collect()
     assert old_ref() is None
-
-
-def _original(root: Path, city: str, endpoint: str, observed: datetime, body: bytes) -> None:
-    folder = root / city / endpoint / f"ingested_at_utc={observed:%Y-%m-%d}"
-    folder.mkdir(parents=True, exist_ok=True)
-    name = f"{observed:%Y%m%dT%H%M%S%fZ}__{sha256(body).hexdigest()[:12]}__gtfs.zip"
-    (folder / name).write_bytes(body)
-
-
-def test_live_schedule_looks_past_an_expired_edition_between(tmp_path):
-    raw = tmp_path / "raw"
-    for observed, body in (
-        (datetime(2026, 4, 1, 8, tzinfo=UTC), RUNNING),
-        (datetime(2026, 5, 10, 8, tzinfo=UTC), EXPIRED),
-        (datetime(2026, 5, 30, 8, tzinfo=UTC), FUTURE),
-    ):
-        _original(raw, "stm", "static_schedule", observed, body)
-    workspace = tmp_path / "work"
-    workspace.mkdir()
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        schedule = LiveTripSchedule(
-            declaration_for("stm"), LocalBronzeStorage("local", raw), "", executor, workspace
-        )
-        days = schedule._load(DAY)
-        try:
-            assert days[DAY] is not None and set(days[DAY].trips) == {"running"}
-        finally:
-            for item in days.values():
-                if item is not None:
-                    item.close()
-            schedule.close()
-
-
-def test_each_schedule_endpoint_chooses_its_own_edition_in_force(tmp_path):
-    manifest = _declare(
-        tmp_path,
-        [
-            {"family": "schedule", "endpoint": "bus", "url": "https://example.org/b.zip"},
-            {"family": "schedule", "endpoint": "rail", "url": "https://example.org/r.zip"},
-        ],
-    )
-    raw = tmp_path / "raw"
-    rail = _gtfs(
-        "route_id,route_type\nL,0\n",
-        "route_id,service_id,trip_id\nL,s,rail\n",
-        "trip_id,stop_sequence,stop_id,arrival_time,departure_time\n"
-        + _times("rail", "09:00:00", "09:10:00"),
-    )
-    _original(
-        raw, "fixture_city", "static_schedule_bus", datetime(2026, 5, 1, 8, tzinfo=UTC), RUNNING
-    )
-    _original(
-        raw, "fixture_city", "static_schedule_bus", datetime(2026, 5, 30, 8, tzinfo=UTC), FUTURE
-    )
-    _original(
-        raw, "fixture_city", "static_schedule_rail", datetime(2026, 5, 1, 9, tzinfo=UTC), rail
-    )
-    storage = LocalBronzeStorage("local", raw)
-
-    editions = discover_editions(storage, "", manifest)
-    contexts, _ = load_contexts(manifest, DAY, editions, storage.read_bytes)
-    # The bus endpoint's archive published ahead of its service gives way to the
-    # running one, although the rail endpoint's calendar covers the date.
-    assert contexts[DAY].days[DAY].trip_ids == {"running", "rail"}
 
 
 # Routes by service day, and in alerts

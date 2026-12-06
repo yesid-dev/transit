@@ -36,18 +36,14 @@ from google.protobuf.message import DecodeError  # type: ignore[import-untyped]
 from google.transit.gtfs_realtime_pb2 import FeedMessage
 
 from transit_ops.clean_day_inputs import (
-    CALENDAR_LOOKBACK_EDITIONS,
-    Edition,
-    archive_span_reader,
     declaration_for,
-    edition_bytes,
     find_hour_packs,
     merged_captures,
-    resolve_merged,
 )
 from transit_ops.clean_day_realtime import DayCapture
-from transit_ops.clean_days import discover_editions, parse_date
+from transit_ops.clean_days import parse_date
 from transit_ops.core.models import ProviderManifest, SourceFormat
+from transit_ops.edition_in_force import choose_edition, discover_editions, edition_bytes
 from transit_ops.ingestion.storage import BronzeStorage, storage_for_location
 from transit_ops.providers.registry import ProviderRegistry
 from transit_ops.providers.schedule import InvalidScheduleEdition
@@ -340,31 +336,6 @@ def validate_schedule(
     return section
 
 
-def _edition_in_force(
-    editions: Mapping[date, tuple[Edition, ...]], day: date, read: Callable[[str], bytes]
-) -> tuple[date, Edition] | None:
-    """The edition the cleaner would use on ``day``: the newest whose calendar reaches it."""
-    candidates = [
-        (effective, edition)
-        for effective in sorted(editions, reverse=True)
-        if effective <= day
-        for edition in editions[effective]
-    ]
-    if not candidates:
-        return None
-    span_of = archive_span_reader(read)
-    effective, newest = candidates[0]
-    if newest.history:
-        return effective, resolve_merged(newest, day, span_of)
-    for examined, (candidate_day, candidate) in enumerate(candidates):
-        span = span_of(candidate)
-        if span is not None and span[0] <= day <= span[1]:
-            return candidate_day, candidate
-        if examined >= CALENDAR_LOOKBACK_EDITIONS:
-            break
-    return effective, newest
-
-
 def stage_schedule(
     raw: BronzeStorage, prefix: str, declaration: ProviderManifest, day: date, target: Path
 ) -> ScheduleEdition | None:
@@ -383,10 +354,10 @@ def stage_schedule(
         return None
     # Choosing an edition reads its calendar, so keep those archives for the copy below.
     read = lru_cache(maxsize=4)(raw.read_bytes)
-    chosen = _edition_in_force(editions, day, read)
+    chosen = choose_edition(editions, day, read=read, count_unreadable_in_lookback=True)
     if chosen is None:
         return None
-    effective, edition = chosen
+    effective, edition = chosen.effective_date, chosen.edition
     payload = edition_bytes(edition, read)
     read.cache_clear()
     checksum = hashlib.sha256(payload).hexdigest()

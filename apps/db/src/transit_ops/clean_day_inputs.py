@@ -3,10 +3,9 @@
 import csv
 import hashlib
 import json
-import re
 import zlib
 from collections import deque
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
@@ -26,6 +25,12 @@ from transit_ops.clean_day_alerts import (
 )
 from transit_ops.clean_day_realtime import DayCapture, FeedPoll
 from transit_ops.core.models import ProviderManifest, SourceFormat
+from transit_ops.edition_in_force import (
+    Edition,
+    choose_edition,
+    edition_bytes,
+    edition_index,
+)
 from transit_ops.gtfs.rt_identity import RouteIdentity
 from transit_ops.gtfs.types import normalize_route_type
 from transit_ops.history.manifest import (
@@ -47,106 +52,8 @@ from transit_ops.providers.declaration import validate_provider_id
 from transit_ops.providers.registry import load_provider_manifest
 from transit_ops.providers.schedule import InvalidScheduleEdition, ScheduleMembersUnknown
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext, archive_service_span
-from transit_ops.providers.schedule_merge import merged_schedule_archive
-from transit_ops.s3 import ObjectStorageError
 
-
-@dataclass(frozen=True)
-class Edition:
-    """One schedule archive, or the merge of one archive per schedule endpoint.
-
-    A merged edition reads and checks each part, in declared endpoint order; its
-    ``sha256`` names the combination, and the merged archive's own checksum pins
-    the day.
-    """
-
-    key: str
-    sha256: str
-    original_key: str | None = None
-    parts: tuple["Edition", ...] = ()
-    # Per endpoint, its archives on or before the day, newest first. A merged
-    # edition picks each endpoint's archive in force on the date it serves.
-    history: tuple[tuple["Edition", ...], ...] = ()
-
-
-# Older editions examined, beyond the newest, for one whose calendar reaches a date.
-CALENDAR_LOOKBACK_EDITIONS = 14
-type SpanOf = Callable[[Edition], tuple[date, date] | None]
-
-
-def merged_edition(
-    parts: Sequence[Edition], history: tuple[tuple[Edition, ...], ...] = ()
-) -> Edition:
-    """The edition merging ``parts``, one per schedule endpoint in declared order."""
-    identity = "\n".join(f"{part.key}:{part.sha256}" for part in parts)
-    newest = max(parts, key=lambda part: (part.original_key or part.key).rsplit("/", 1)[-1])
-    return Edition(
-        "+".join(part.key for part in parts),
-        hashlib.sha256(identity.encode()).hexdigest()[:12],
-        newest.original_key or newest.key,
-        tuple(parts),
-        history,
-    )
-
-
-def _in_force(candidates: Sequence[Edition], day: date, span_of: SpanOf) -> Edition | None:
-    """The newest candidate whose calendar reaches ``day`` within the lookback."""
-    for examined, candidate in enumerate(candidates):
-        span = span_of(candidate)
-        if span is not None and span[0] <= day <= span[1]:
-            return candidate
-        if examined >= CALENDAR_LOOKBACK_EDITIONS:
-            break
-    return None
-
-
-def resolve_merged(edition: Edition, day: date, span_of: SpanOf) -> Edition:
-    """Each endpoint's archive in force on ``day``, merged; its newest when none is.
-
-    Endpoints choose independently, so one endpoint publishing ahead of its service
-    never hides behind another endpoint's running calendar.
-    """
-    if not edition.history:
-        return edition
-    return merged_edition(
-        [_in_force(history, day, span_of) or history[0] for history in edition.history]
-    )
-
-
-def archive_span_reader(
-    read: Callable[[str], bytes], cache: dict[Edition, tuple[date, date] | None] | None = None
-) -> SpanOf:
-    """Calendar spans of single archives, read once each; unreadable ones have none."""
-    spans = cache if cache is not None else {}
-
-    def span_of(edition: Edition) -> tuple[date, date] | None:
-        if edition not in spans:
-            try:
-                spans[edition] = archive_service_span(read(edition.key))
-            except ObjectStorageError:
-                raise
-            except (ValueError, BadZipFile, EOFError, RuntimeError, zlib.error, csv.Error):
-                spans[edition] = None
-        return spans[edition]
-
-    return span_of
-
-
-def _part_bytes(edition: Edition, read: Callable[[str], bytes]) -> list[bytes]:
-    payloads = []
-    for ident, part in enumerate(edition.parts, 1):
-        payload = read(part.key)
-        if not hashlib.sha256(payload).hexdigest().startswith(part.sha256):
-            raise InvalidScheduleEdition(ident, "checksum_mismatch")
-        payloads.append(payload)
-    return payloads
-
-
-def edition_bytes(edition: Edition, read: Callable[[str], bytes]) -> bytes:
-    """The archive of a single edition, or the merged archive of its checked parts."""
-    if not edition.parts:
-        return read(edition.key)
-    return merged_schedule_archive(_part_bytes(edition, read))
+_SPAN_ERRORS = (ValueError, BadZipFile, EOFError, RuntimeError, zlib.error, csv.Error)
 
 
 def declaration_for(provider: str, *, directory: Path | None = None) -> ProviderManifest:
@@ -265,27 +172,6 @@ def schedule_contexts(
     return contexts
 
 
-def edition_index(value: object, provider: str) -> dict[date, Edition]:
-    if not isinstance(value, dict) or value.get("provider") != provider:
-        raise ValueError("Schedule index must name the selected provider")
-    records = value.get("editions")
-    if not isinstance(records, list) or not records:
-        raise ValueError("Schedule index must supply a nonempty editions list")
-    editions: dict[date, Edition] = {}
-    for record in records:
-        if not isinstance(record, dict) or not all(
-            isinstance(record.get(key), str) for key in ("effective_date", "path", "sha256")
-        ):
-            raise ValueError("Each edition needs effective_date, path and sha256 strings")
-        effective = date.fromisoformat(record["effective_date"])
-        if effective in editions:
-            raise ValueError(f"Competing schedule editions effective {effective}")
-        if not re.fullmatch(r"[0-9a-f]{64}", record["sha256"]):
-            raise ValueError(f"Invalid schedule checksum for {effective}")
-        editions[effective] = Edition(record["path"], record["sha256"])
-    return editions
-
-
 def load_contexts(
     manifest: ProviderManifest,
     day: date,
@@ -299,22 +185,18 @@ def load_contexts(
 ) -> tuple[dict[date, ArchiveScheduleContext], list[dict[str, str]]]:
     """Use the latest valid original for each day and keep evidence of rejected originals.
 
-    For each day, the newest edition whose calendar reaches it is used, looking back
-    past editions published ahead of their service or already expired; when none
-    within the lookback reaches the day, the newest valid edition is kept.
-
     Only editions actually selected for the three service dates remain referenced
     after return, and each selected edition is parsed once.
     """
     spans: dict[Edition, tuple[date, date] | None] = span_cache if span_cache is not None else {}
-    span_of = archive_span_reader(read, spans)
     provider = manifest.provider
     zone = ZoneInfo(provider.timezone)
-    candidates = [
-        (effective, edition)
-        for effective in sorted(editions, reverse=True)
-        for edition in editions[effective]
-    ]
+    ident_by_edition: dict[Edition, int] = {}
+    for ident, edition in enumerate(
+        (ed for effective in sorted(editions, reverse=True) for ed in editions[effective]),
+        1,
+    ):
+        ident_by_edition.setdefault(edition, ident)
     days = [day + timedelta(days=offset) for offset in (0, -1, 1)]
     contexts: dict[Edition, ArchiveScheduleContext | None] = cache if cache is not None else {}
     ignored_by_edition: dict[Edition, dict[str, str]] = (
@@ -325,15 +207,17 @@ def load_contexts(
     selected_edition_by_day: dict[date, Edition] = {}
     ignored: list[dict[str, str]] = []
     seen_ignored: set[Edition] = set()
+    # One-slot buffer so a single archive read during span inspection is parsed without
+    # re-reading storage, while never retaining unselected archive bytes.
+    last_read: tuple[Edition, bytes] | None = None
 
     def record_ignored(edition: Edition) -> None:
         if edition not in seen_ignored and (record := ignored_by_edition.get(edition)):
             seen_ignored.add(edition)
             ignored.append(record)
 
-    def parse_edition(
-        ident: int, edition: Edition, payload: bytes | None = None
-    ) -> ArchiveScheduleContext | None:
+    def parse_edition(ident: int, edition: Edition) -> ArchiveScheduleContext | None:
+        nonlocal last_read
         if edition in loaded:
             return loaded[edition]
         if edition in contexts:
@@ -344,14 +228,15 @@ def load_contexts(
             rescoped = cached.for_dates(days)
             loaded[edition] = rescoped
             return rescoped
+        payload: bytes | None = None
+        if last_read is not None and last_read[0] == edition:
+            payload = last_read[1]
+            last_read = None
         checksum = ""
-        parts: list[bytes] = []
-        if payload is None:
+        if payload is None and not edition.parts:
             if archive_cache is not None and len(edition.sha256) == 64:
                 payload = archive_cache.get(edition.sha256)
-            if payload is None and edition.parts:
-                parts = _part_bytes(edition, read)
-            if payload is None and not parts:
+            if payload is None:
                 payload = read(edition.key)
         if payload is not None:
             checksum = hashlib.sha256(payload).hexdigest()
@@ -361,7 +246,7 @@ def load_contexts(
         try:
             if payload is None:
                 # Parts that disagree about a shared ID refuse the merged edition.
-                payload = merged_schedule_archive(parts)
+                payload = edition_bytes(edition, read)
                 checksum = hashlib.sha256(payload).hexdigest()
             parsed = ArchiveScheduleContext(
                 provider_id=provider.provider_id,
@@ -371,8 +256,10 @@ def load_contexts(
                 service_dates=days,
                 timezone=zone,
             )
-        except (InvalidScheduleEdition, ScheduleMembersUnknown):
-            if edition.original_key is None:
+        except (InvalidScheduleEdition, ScheduleMembersUnknown) as error:
+            if edition.original_key is None or (
+                isinstance(error, InvalidScheduleEdition) and error.reason == "checksum_mismatch"
+            ):
                 raise
             contexts[edition] = None
             ignored_by_edition[edition] = {
@@ -387,11 +274,15 @@ def load_contexts(
         loaded[edition] = parsed
         return parsed
 
-    def check_single_span(
-        ident: int, edition: Edition
-    ) -> tuple[tuple[date, date] | None, bytes | None, bool]:
+    def span_for_edition(edition: Edition) -> tuple[date, date] | None:
+        nonlocal last_read
+        if edition in loaded:
+            return loaded[edition].service_span
+        if edition in contexts:
+            cached = contexts[edition]
+            return None if cached is None else cached.service_span
         if edition in spans:
-            return spans[edition], None, spans[edition] is not None
+            return spans[edition]
         payload = (
             archive_cache.get(edition.sha256)
             if archive_cache is not None and len(edition.sha256) == 64
@@ -401,66 +292,27 @@ def load_contexts(
             payload = read(edition.key)
         checksum = hashlib.sha256(payload).hexdigest()
         if not checksum.startswith(edition.sha256):
-            raise InvalidScheduleEdition(ident, "checksum_mismatch")
+            raise InvalidScheduleEdition(ident_by_edition.get(edition, 0), "checksum_mismatch")
+        last_read = (edition, payload)
         try:
             span = archive_service_span(payload)
-        except (ValueError, BadZipFile, EOFError, RuntimeError, zlib.error, csv.Error):
-            return None, payload, False
+        except _SPAN_ERRORS:
+            return None
         spans[edition] = span
-        return span, payload, span is not None
+        return span
 
     for candidate_day in days:
-        fallbacks: list[tuple[int, Edition]] = []
-        examined = 0
-        for ident, (effective, listed) in enumerate(candidates, 1):
-            if effective > candidate_day:
-                continue
-            edition = resolve_merged(listed, candidate_day, span_of)
-            if edition in contexts and contexts[edition] is None:
-                record_ignored(edition)
-                continue
-            if listed.history:
-                context = parse_edition(ident, edition)
-                if context is None:
-                    continue
-                # A merged edition already holds each endpoint's archive in force.
-                selected[candidate_day] = context
-                selected_edition_by_day[candidate_day] = edition
-                break
-            if edition in loaded or edition in contexts or edition.parts:
-                context = parse_edition(ident, edition)
-                if context is None:
-                    continue
-                fallbacks.append((ident, edition))
-                if context.serves(candidate_day):
-                    selected[candidate_day] = context
-                    selected_edition_by_day[candidate_day] = edition
-                    break
-            else:
-                span, payload, span_ok = check_single_span(ident, edition)
-                if span_ok and span is not None and not (span[0] <= candidate_day <= span[1]):
-                    # An edition whose calendar does not reach the day is skipped without
-                    # full parsing unless no older edition within lookback covers it.
-                    fallbacks.append((ident, edition))
-                else:
-                    context = parse_edition(ident, edition, payload=payload)
-                    if context is None:
-                        continue
-                    fallbacks.append((ident, edition))
-                    if context.serves(candidate_day):
-                        selected[candidate_day] = context
-                        selected_edition_by_day[candidate_day] = edition
-                        break
-            examined += 1
-            if examined > CALENDAR_LOOKBACK_EDITIONS:
-                break
-        if candidate_day not in selected:
-            for fb_ident, fb_edition in fallbacks:
-                context = parse_edition(fb_ident, fb_edition)
-                if context is not None:
-                    selected[candidate_day] = context
-                    selected_edition_by_day[candidate_day] = fb_edition
-                    break
+        choice = choose_edition(
+            editions,
+            candidate_day,
+            span_of=span_for_edition,
+            accept=parse_edition,
+            count_unreadable_in_lookback=False,
+        )
+        last_read = None
+        if choice is not None:
+            selected[candidate_day] = choice.value
+            selected_edition_by_day[candidate_day] = choice.edition
         if candidate_day == day and day not in selected:
             break
 

@@ -24,6 +24,9 @@ The stable name that distinguishes one registered schedule edition in the archiv
 **Edition index**:
 The record that groups a schedule edition's table copies and their proofs, identifies their GTFS file and field names, and states whether its source zip is archived.
 
+**Edition in force**:
+The schedule edition that applies to one provider on one service day: the newest observed edition on or before that day whose calendar span reaches it within the lookback window, falling back to the newest valid edition when none reaches it; for split schedule endpoints, each endpoint chooses independently before merging.
+
 **Schema version**:
 The numbered, write-once description of a table copy's ordered columns and primary key. Copies with identical schema bytes reuse that version.
 _Avoid_: content version (which distinguishes copies of a window)

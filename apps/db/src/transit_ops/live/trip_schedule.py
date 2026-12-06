@@ -24,9 +24,8 @@ from zoneinfo import ZoneInfo
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from transit_ops.clean_day_inputs import CALENDAR_LOOKBACK_EDITIONS, Edition, resolve_merged
-from transit_ops.clean_days import discover_editions
 from transit_ops.core.models import ProviderManifest
+from transit_ops.edition_in_force import Edition, choose_edition, discover_editions
 from transit_ops.gtfs.rt_identity import RouteIdentity
 from transit_ops.gtfs.types import normalize_route_type, parse_gtfs_date, parse_gtfs_service_time
 from transit_ops.ingestion.storage import BronzeStorage
@@ -368,50 +367,23 @@ class LiveTripSchedule:
                 self._spans[edition.sha256] = _calendar(archive).coverage
         return self._spans[edition.sha256]
 
-    def _part_span(self, edition: Edition) -> tuple[date, date] | None:
-        try:
-            return self._span(edition)
-        except SCHEDULE_ERRORS:
-            return None
-
-    def _in_force(
-        self, editions: Mapping[date, tuple[Edition, ...]], by_date: list[date], day: date
-    ) -> tuple[date, Edition] | None:
-        """The newest edition on or before ``day`` whose calendar reaches it.
-
-        An edition that does not reach the day, published ahead of its service or
-        expired, gives way to an older one that does, within the lookback; when
-        none does, the newest stays. A merged edition picks each endpoint's
-        archive this way on its own.
-        """
-        listed = [(effective, editions[effective][0]) for effective in by_date if effective <= day]
-        if not listed:
-            return None
-        effective, newest = listed[0]
-        if newest.history:
-            return effective, resolve_merged(newest, day, self._part_span)
-        for examined, (effective, edition) in enumerate(listed[: CALENDAR_LOOKBACK_EDITIONS + 1]):
-            try:
-                span = self._span(edition)
-            except SCHEDULE_ERRORS:
-                if examined == 0:
-                    # An unreadable newest edition is still chosen, and reported, as before.
-                    return effective, edition
-                continue
-            if span is not None and span[0] <= day <= span[1]:
-                return effective, edition
-        return listed[0]
-
     def _load(self, today: date) -> dict[date, DaySchedule | None]:
         editions = discover_editions(self.raw, self.prefix, self.manifest)
-        by_date = sorted(editions, reverse=True)
         selections = {}
         build = defaultdict(list)
         for offset in DAY_OFFSETS:
             day = today + timedelta(days=offset)
-            choice = self._in_force(editions, by_date, day)
+            choice = choose_edition(
+                editions,
+                day,
+                span_of=self._span,
+                span_errors=SCHEDULE_ERRORS,
+                one_per_effective_date=True,
+                keep_unreadable_newest=True,
+                count_unreadable_in_lookback=True,
+            )
             if choice is not None:
-                effective, edition = choice
+                effective, edition = choice.effective_date, choice.edition
                 selections[day] = (effective, edition)
                 if (edition.sha256, day) not in self._cache:
                     build[edition].append(day)

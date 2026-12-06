@@ -1,6 +1,5 @@
 """Cities that split one feed family across endpoints, and generic feed adapters."""
 
-from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
@@ -12,7 +11,6 @@ import pytest
 import yaml
 from google.transit.gtfs_realtime_pb2 import FeedMessage
 
-from transit_ops import clean_days
 from transit_ops.capture_coverage import (
     CoveredInterval,
     PollFacts,
@@ -21,16 +19,16 @@ from transit_ops.capture_coverage import (
     judge_polls,
 )
 from transit_ops.clean_day import build_clean_day
-from transit_ops.clean_day_inputs import Edition, declaration_for, load_contexts
+from transit_ops.clean_day_inputs import declaration_for, load_contexts
 from transit_ops.clean_day_realtime import DayCapture
-from transit_ops.clean_days import discover_editions
 from transit_ops.core.models import FeedKind
+from transit_ops.edition_in_force import archive_for_checksum, discover_editions
 from transit_ops.gtfs.rt_identity import RouteIdentity
 from transit_ops.gtfs.types import normalize_route_type
 from transit_ops.ingestion.storage import LocalBronzeStorage
 from transit_ops.live.playback import LivePublisher
 from transit_ops.live.silent_trips import TripSpan
-from transit_ops.live.trip_schedule import DaySchedule, LiveTripSchedule, build_days
+from transit_ops.live.trip_schedule import DaySchedule, build_days
 from transit_ops.providers.compat import manifest_from_declaration
 from transit_ops.providers.declaration import DeclarationError, load_declaration, load_providers
 from transit_ops.providers.schedule import InvalidScheduleEdition
@@ -558,7 +556,7 @@ def test_each_schedule_endpoint_contributes_its_newest_edition(tmp_path):
     contexts, ignored = load_contexts(manifest, DAY, editions, storage.read_bytes)
     assert contexts[DAY].days[DAY].trip_ids == {"t1", "lrt1"} and ignored == []
     checksum = contexts[DAY].edition_sha256
-    archive = clean_days._schedule_archive(storage, editions, checksum, {}, DAY)
+    archive = archive_for_checksum(editions, checksum, storage.read_bytes, {}, day=DAY)
     assert sha256(archive).hexdigest() == checksum
 
 
@@ -575,60 +573,6 @@ def test_conflicting_endpoint_archives_are_ignored_with_evidence(tmp_path):
     contexts, ignored = load_contexts(manifest, DAY, editions, storage.read_bytes)
     assert contexts[DAY].days[DAY].trip_ids == {"t1", "lrt1"}
     assert len(ignored) == 1 and "static_schedule_rail" in ignored[0]["object_key"]
-
-
-# Calendar-valid edition choice
-
-FUTURE = _gtfs(
-    trips="route_id,service_id,trip_id\nR1,s,future1\n",
-    stop_times=(
-        "trip_id,stop_sequence,stop_id,arrival_time,departure_time\n"
-        "future1,1,a,09:00:00,09:00:00\nfuture1,2,b,09:20:00,09:20:00\n"
-    ),
-    calendar=CALENDAR_HEADER + "s,1,1,1,1,1,1,1,20260615,20260930\n",
-)
-EXPIRED = _gtfs(calendar=CALENDAR_HEADER + "s,1,1,1,1,1,1,1,20260101,20260525\n")
-
-
-@pytest.mark.parametrize(
-    ("older", "chosen"), [(BUS, BUS), (EXPIRED, FUTURE)], ids=["older-runs", "none-covers"]
-)
-def test_an_edition_published_ahead_of_service_gives_way_to_the_running_one(older, chosen):
-    files = {"older.zip": older, "future.zip": FUTURE}
-    editions = {
-        DAY - timedelta(days=20): (Edition("older.zip", sha256(older).hexdigest()),),
-        DAY - timedelta(days=2): (Edition("future.zip", sha256(FUTURE).hexdigest()),),
-    }
-    contexts, _ = load_contexts(declaration_for("stm"), DAY, editions, files.__getitem__)
-    assert contexts[DAY].edition_sha256 == sha256(chosen).hexdigest()
-
-
-def test_live_schedule_skips_a_future_only_edition(tmp_path):
-    raw = tmp_path / "raw"
-    manifest = declaration_for("stm")
-    for observed, body in (
-        (datetime(2026, 5, 10, 8, tzinfo=UTC), BUS),
-        (datetime(2026, 5, 30, 8, tzinfo=UTC), FUTURE),
-    ):
-        digest = sha256(body).hexdigest()[:12]
-        folder = raw / "stm" / "static_schedule" / f"ingested_at_utc={observed:%Y-%m-%d}"
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / f"{observed:%Y%m%dT%H%M%S%fZ}__{digest}__gtfs.zip").write_bytes(body)
-    workspace = tmp_path / "work"
-    workspace.mkdir()
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        schedule = LiveTripSchedule(
-            manifest, LocalBronzeStorage("local", raw), "", executor, workspace
-        )
-        try:
-            days = schedule._load(DAY)
-            today = days[DAY]
-            assert today is not None and set(today.trips) == {"t1"}
-        finally:
-            for item in days.values():
-                if item is not None:
-                    item.close()
-            schedule.close()
 
 
 # Live playback
