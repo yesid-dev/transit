@@ -515,6 +515,12 @@ def test_search_index_lists_only_routes_in_force_by_calendar_span():
     assert april_index["stops"][0]["routes"] == ["r_next"]
     assert set(april_index["route_directions"]) == {"r_next"}
 
+    # A day outside every calendar has no service in force: the whole edition is
+    # listed (every route that has trips) instead of an empty index.
+    after_all = ctx.search_index(date(2026, 8, 1))
+    assert [route["id"] for route in after_all["routes"]] == ["r_cur", "r_exc", "r_next", "r_wd"]
+    assert after_all["stops"][0]["routes"] == ["r_cur", "r_exc", "r_next", "r_wd"]
+
 
 def _synthetic_schedule_bytes(
     *, num_trips: int = 10_000, stops_per_trip: int = 30, num_stops: int = 500, num_routes: int = 30

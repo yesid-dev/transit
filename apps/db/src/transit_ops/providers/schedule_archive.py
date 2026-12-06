@@ -449,6 +449,10 @@ class ArchiveScheduleContext:
             for sid, (start, end) in self._service_spans.items()
             if start <= day <= end
         }
+        if not services_in_force:
+            # A day between two bookings, or outside every calendar, has no service in
+            # force. Listing the whole edition is better than publishing an empty index.
+            services_in_force = {trip.service_id for trip in self._trips.values()}
         routes_in_force: set[str] = set()
         routes_by_stop: dict[str, set[str]] = defaultdict(set)
         for trip_id, trip in self._trips.items():
