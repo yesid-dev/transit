@@ -74,9 +74,8 @@ function unsupported(question: ParsedQuestion, engine: EngineCapabilities): stri
   return [...new Set(missing)];
 }
 
-export function decide(question: ParsedQuestion, engine: EngineCapabilities): SkewDecision {
-  const missing = unsupported(question, engine);
-  if (!missing.length) return ASK;
+/** What a question the Engine cannot answer gets, or null when it has no such form. */
+function notAvailable(question: ParsedQuestion): SkewDecision | null {
   if (question.layerMap) return { kind: "unavailable", conflict: { reason: "map_layer_unsupported" } };
   if (question.networkCorridors) {
     return { kind: "unavailable", conflict: { reason: "network_corridors_unsupported" } };
@@ -88,6 +87,29 @@ export function decide(question: ParsedQuestion, engine: EngineCapabilities): Sk
       conflict: { reason: "delay_distribution_unsupported", message: "engine unavailable" },
     };
   }
+  return null;
+}
+
+/**
+ * The statement is read from the cities answer, but the Engine has two origins and a
+ * failover can hand the question to the other one on another release. When the Engine
+ * that answered is not the one that made the statement and it refuses the question, the
+ * answer is not available yet; it is not the caller's mistake. Null when the question has
+ * no such form, or when the stated Engine itself refused.
+ */
+export function refusedByAnotherRelease(
+  question: ParsedQuestion,
+  stated: string | null,
+  answered: string | null,
+): SkewDecision | null {
+  return stated && answered && stated !== answered ? notAvailable(question) : null;
+}
+
+export function decide(question: ParsedQuestion, engine: EngineCapabilities): SkewDecision {
+  const missing = unsupported(question, engine);
+  if (!missing.length) return ASK;
+  const gone = notAvailable(question);
+  if (gone) return gone;
   const filters = FILTERS[question.route] ?? [];
   if (missing.every((name) => filters.includes(name))) {
     const upstream = new URL(question.upstream);

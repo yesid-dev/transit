@@ -119,6 +119,36 @@ const ROWS: Row[] = [
     asked: `/measure?city=demo&${WINDOW}&measure=on_time`,
   },
   {
+    engine: "failover: the other origin, on another release, refuses a layer the stated Engine draws",
+    statement: statement(),
+    ask: `${MAP}&measure=clear_run_time_lost&group=segment`,
+    reply: () => Response.json({ message: "unknown measure" }, {
+      status: 400, headers: { "x-transit-answer-revision": "fedcba9876543210" },
+    }),
+    status: 409, body: { reason: "map_layer_unsupported" },
+    asked: `/measure?city=demo&${WINDOW}&group=segment&measure=clear_run_time_lost&view=map`,
+  },
+  {
+    engine: "failover: the other origin refuses a late share map, so the last good answer or a retry",
+    statement: statement(),
+    ask: `${MAP}&measure=late&group=stop_id`,
+    reply: () => Response.json({ message: "unknown parameter" }, {
+      status: 400, headers: { "x-transit-answer-revision": "fedcba9876543210" },
+    }),
+    status: 503, body: { message: "engine unavailable" }, headers: { "retry-after": "30" },
+    asked: `/measure?city=demo&${WINDOW}&group=stop_id&measure=late&view=map`,
+  },
+  {
+    engine: "the stated Engine itself refuses a layer: its own message stands",
+    statement: statement(),
+    ask: `${MAP}&measure=clear_run_time_lost&group=segment`,
+    reply: () => Response.json({ message: "unknown measure" }, {
+      status: 400, headers: { "x-transit-answer-revision": "0123456789abcdef" },
+    }),
+    status: 400, body: { message: "unknown measure" },
+    asked: `/measure?city=demo&${WINDOW}&group=segment&measure=clear_run_time_lost&view=map`,
+  },
+  {
     engine: "2026-11-23: a proxy deployed ahead of an Engine that sends no statement",
     statement: "none",
     ask: `${MAP}&measure=clear_run_time_lost&group=segment`,

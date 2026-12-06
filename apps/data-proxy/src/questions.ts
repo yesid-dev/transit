@@ -16,7 +16,9 @@ import { CleanObjectChanged } from "./clean-download-store.ts";
 import type { ProxyContext } from "./context.ts";
 import { exposedCorsHeaders, jsonMessage, noStoreHeaders, noStoreJson, preflightResponse, type HeaderRecord } from "./cors.ts";
 import { hasEngineBearer } from "./engine-auth.ts";
-import { decide, engineCapabilities, type EngineCapabilities } from "./engine-skew.ts";
+import {
+  decide, engineCapabilities, refusedByAnotherRelease, type EngineCapabilities,
+} from "./engine-skew.ts";
 import { readLiveArrivals } from "./live-arrivals.ts";
 import {
   r2LiveSource,
@@ -615,6 +617,13 @@ async function answerQuestion(
           }
         }
         if (response.status === 400) {
+          const other = refusedByAnotherRelease(question, revision, reportedRevision);
+          if (other?.kind === "unavailable") {
+            await response.body?.cancel();
+            return other.conflict
+              ? { ok: false, response: publicJson(409, other.conflict) }
+              : { ok: false, fallback: true };
+          }
           return { ok: false, response: publicEngineError(await response.json().catch(() => null)) };
         }
         if (!response.ok) {
