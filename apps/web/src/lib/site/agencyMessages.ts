@@ -8,7 +8,6 @@ import {
 import { providerLocalDateKey } from '#lib/utils/time.ts';
 import { clockTime, dateRange, noticeStopName } from './presenter.ts';
 import { presenterCopy } from './presenter.copy.ts';
-import { compareLineLabels } from './lineOrder.ts';
 
 export type AgencyTranslation = Readonly<Record<string, string | null | undefined>>;
 export type AgencyReading = { text: string; lang?: Locale };
@@ -159,7 +158,7 @@ export function sortAgencyMessages<Message extends AgencyMessage>(
 	locale: Locale,
 	lineLabel: (id: string) => string,
 ) {
-	const compare = compareLineLabels(locale);
+	const collator = new Intl.Collator(locale, { numeric: true });
 	return cards
 		.map((card) => ({
 			card,
@@ -171,9 +170,9 @@ export function sortAgencyMessages<Message extends AgencyMessage>(
 			(a, b) =>
 				b.start - a.start ||
 				Number(a.line === null) - Number(b.line === null) ||
-				compare(a.line ?? '', b.line ?? '') ||
-				compare(a.message.title.text, b.message.title.text) ||
-				compare(a.message.body?.text ?? '', b.message.body?.text ?? ''),
+				collator.compare(a.line ?? '', b.line ?? '') ||
+				collator.compare(a.message.title.text, b.message.title.text) ||
+				collator.compare(a.message.body?.text ?? '', b.message.body?.text ?? ''),
 		)
 		.map(({ card }) => card);
 }
