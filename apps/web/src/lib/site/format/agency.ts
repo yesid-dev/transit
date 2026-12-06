@@ -1,3 +1,4 @@
+import { publishedNetwork } from '../providerDisplay.ts';
 import { frenchOf as elidedOf } from './french.ts';
 
 /**
@@ -33,11 +34,17 @@ export function agencyName(
 
 /**
  * The city or network after a noun in French, as the declaration writes it ("de la Région de
- * Durham", "du Grand Montréal"), or null when the labels declare none: an Engine released before
- * the field existed omits it, and the caller then uses a construction that needs no article.
+ * Durham", "du Grand Montréal"). An Engine released before the field existed omits it, so the
+ * copy of the public declarations bundled with this build answers next. Null only when neither
+ * declares a form, and the caller then uses a construction that needs no article.
  */
-export function frenchCityOf(provider: Pick<ProviderVoice, 'labels'> | null | undefined) {
-	return provider?.labels.fr?.city_of?.trim() || null;
+export function frenchCityOf(
+	provider: (Pick<ProviderVoice, 'labels'> & { id?: string }) | null | undefined,
+) {
+	const declared = provider?.labels.fr?.city_of?.trim();
+	if (declared) return declared;
+	const bundled = provider?.id ? publishedNetwork(provider.id)?.labels.fr : undefined;
+	return bundled?.city_of.trim() || null;
 }
 
 const frenchContractions: [RegExp, string][] = [

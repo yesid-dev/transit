@@ -9,7 +9,8 @@
         },
         "fr": {
           "city": "Barrie",
-          "operator": "Barrie Transit"
+          "operator": "Barrie Transit",
+          "city_of": "de Barrie"
         }
       }
     },
@@ -22,7 +23,8 @@
         },
         "fr": {
           "city": "Brampton",
-          "operator": "Brampton Transit"
+          "operator": "Brampton Transit",
+          "city_of": "de Brampton"
         }
       }
     },
@@ -35,7 +37,8 @@
         },
         "fr": {
           "city": "Calgary",
-          "operator": "Calgary Transit"
+          "operator": "Calgary Transit",
+          "city_of": "de Calgary"
         }
       }
     },
@@ -48,7 +51,8 @@
         },
         "fr": {
           "city": "Vallée de Comox",
-          "operator": "BC Transit"
+          "operator": "BC Transit",
+          "city_of": "de la vallée de Comox"
         }
       }
     },
@@ -61,7 +65,8 @@
         },
         "fr": {
           "city": "Région de Durham",
-          "operator": "DRT"
+          "operator": "DRT",
+          "city_of": "de la Région de Durham"
         }
       }
     },
@@ -74,7 +79,8 @@
         },
         "fr": {
           "city": "Edmonton",
-          "operator": "ETS"
+          "operator": "ETS",
+          "city_of": "d’Edmonton"
         }
       }
     },
@@ -87,7 +93,8 @@
         },
         "fr": {
           "city": "Grand Montréal",
-          "operator": "exo"
+          "operator": "exo",
+          "city_of": "du Grand Montréal"
         }
       }
     },
@@ -100,7 +107,8 @@
         },
         "fr": {
           "city": "Chambly-Richelieu-Carignan",
-          "operator": "exo"
+          "operator": "exo",
+          "city_of": "de Chambly-Richelieu-Carignan"
         }
       }
     },
@@ -113,7 +121,8 @@
         },
         "fr": {
           "city": "Laurentides",
-          "operator": "exo"
+          "operator": "exo",
+          "city_of": "des Laurentides"
         }
       }
     },
@@ -126,7 +135,8 @@
         },
         "fr": {
           "city": "La Presqu'île",
-          "operator": "exo"
+          "operator": "exo",
+          "city_of": "de La Presqu’île"
         }
       }
     },
@@ -139,7 +149,8 @@
         },
         "fr": {
           "city": "Sud-Ouest",
-          "operator": "exo"
+          "operator": "exo",
+          "city_of": "du Sud-Ouest"
         }
       }
     },
@@ -152,7 +163,8 @@
         },
         "fr": {
           "city": "Sorel-Varennes",
-          "operator": "exo"
+          "operator": "exo",
+          "city_of": "de Sorel-Varennes"
         }
       }
     },
@@ -165,7 +177,8 @@
         },
         "fr": {
           "city": "Vallée-du-Richelieu",
-          "operator": "exo"
+          "operator": "exo",
+          "city_of": "de la Vallée-du-Richelieu"
         }
       }
     },
@@ -178,7 +191,8 @@
         },
         "fr": {
           "city": "Le Richelain et Roussillon",
-          "operator": "exo"
+          "operator": "exo",
+          "city_of": "du Richelain et de Roussillon"
         }
       }
     },
@@ -191,7 +205,8 @@
         },
         "fr": {
           "city": "L'Assomption",
-          "operator": "exo"
+          "operator": "exo",
+          "city_of": "de L’Assomption"
         }
       }
     },
@@ -204,7 +219,8 @@
         },
         "fr": {
           "city": "Terrebonne-Mascouche",
-          "operator": "exo"
+          "operator": "exo",
+          "city_of": "de Terrebonne-Mascouche"
         }
       }
     },
@@ -217,7 +233,8 @@
         },
         "fr": {
           "city": "Sainte-Julie",
-          "operator": "exo"
+          "operator": "exo",
+          "city_of": "de Sainte-Julie"
         }
       }
     },
@@ -230,7 +247,8 @@
         },
         "fr": {
           "city": "Vallée du Fraser centrale",
-          "operator": "BC Transit"
+          "operator": "BC Transit",
+          "city_of": "de la vallée du Fraser centrale"
         }
       }
     },
@@ -243,7 +261,8 @@
         },
         "fr": {
           "city": "Région de Waterloo",
-          "operator": "GRT"
+          "operator": "GRT",
+          "city_of": "de la Région de Waterloo"
         }
       }
     },
@@ -256,7 +275,8 @@
         },
         "fr": {
           "city": "Guelph",
-          "operator": "Guelph Transit"
+          "operator": "Guelph Transit",
+          "city_of": "de Guelph"
         }
       }
     },
@@ -269,7 +289,8 @@
         },
         "fr": {
           "city": "Halifax",
-          "operator": "Halifax Transit"
+          "operator": "Halifax Transit",
+          "city_of": "d’Halifax"
         }
       }
     },
@@ -282,7 +303,8 @@
         },
         "fr": {
           "city": "Hamilton",
-          "operator": "HSR"
+          "operator": "HSR",
+          "city_of": "de Hamilton"
         }
       }
     },
@@ -295,7 +317,8 @@
         },
         "fr": {
           "city": "Kamloops",
-          "operator": "BC Transit"
+          "operator": "BC Transit",
+          "city_of": "de Kamloops"
         }
       }
     },
@@ -308,7 +331,8 @@
         },
         "fr": {
           "city": "Kelowna",
-          "operator": "BC Transit"
+          "operator": "BC Transit",
+          "city_of": "de Kelowna"
         }
       }
     },
@@ -321,7 +345,8 @@
         },
         "fr": {
           "city": "Kingston",
-          "operator": "Kingston Transit"
+          "operator": "Kingston Transit",
+          "city_of": "de Kingston"
         }
       }
     },
@@ -334,7 +359,8 @@
         },
         "fr": {
           "city": "London",
-          "operator": "LTC"
+          "operator": "LTC",
+          "city_of": "de London"
         }
       }
     },
@@ -347,7 +373,8 @@
         },
         "fr": {
           "city": "Mississauga",
-          "operator": "MiWay"
+          "operator": "MiWay",
+          "city_of": "de Mississauga"
         }
       }
     },
@@ -360,7 +387,8 @@
         },
         "fr": {
           "city": "Nanaimo",
-          "operator": "BC Transit"
+          "operator": "BC Transit",
+          "city_of": "de Nanaimo"
         }
       }
     },
@@ -373,7 +401,8 @@
         },
         "fr": {
           "city": "Ottawa",
-          "operator": "OC Transpo"
+          "operator": "OC Transpo",
+          "city_of": "d’Ottawa"
         }
       }
     },
@@ -386,7 +415,8 @@
         },
         "fr": {
           "city": "Prince George",
-          "operator": "BC Transit"
+          "operator": "BC Transit",
+          "city_of": "de Prince George"
         }
       }
     },
@@ -399,7 +429,8 @@
         },
         "fr": {
           "city": "Longueuil",
-          "operator": "RTL"
+          "operator": "RTL",
+          "city_of": "de Longueuil"
         }
       }
     },
@@ -412,7 +443,8 @@
         },
         "fr": {
           "city": "Squamish",
-          "operator": "BC Transit"
+          "operator": "BC Transit",
+          "city_of": "de Squamish"
         }
       }
     },
@@ -425,7 +457,8 @@
         },
         "fr": {
           "city": "Montréal",
-          "operator": "STM"
+          "operator": "STM",
+          "city_of": "de Montréal"
         }
       }
     },
@@ -438,7 +471,8 @@
         },
         "fr": {
           "city": "Gatineau",
-          "operator": "STO"
+          "operator": "STO",
+          "city_of": "de Gatineau"
         }
       }
     },
@@ -451,7 +485,8 @@
         },
         "fr": {
           "city": "Sherbrooke",
-          "operator": "STS"
+          "operator": "STS",
+          "city_of": "de Sherbrooke"
         }
       }
     },
@@ -464,7 +499,8 @@
         },
         "fr": {
           "city": "Thunder Bay",
-          "operator": "Thunder Bay Transit"
+          "operator": "Thunder Bay Transit",
+          "city_of": "de Thunder Bay"
         }
       }
     },
@@ -477,7 +513,8 @@
         },
         "fr": {
           "city": "Toronto",
-          "operator": "TTC"
+          "operator": "TTC",
+          "city_of": "de Toronto"
         }
       }
     },
@@ -490,7 +527,8 @@
         },
         "fr": {
           "city": "Victoria",
-          "operator": "BC Transit"
+          "operator": "BC Transit",
+          "city_of": "de Victoria"
         }
       }
     },
@@ -503,7 +541,8 @@
         },
         "fr": {
           "city": "Whistler",
-          "operator": "BC Transit"
+          "operator": "BC Transit",
+          "city_of": "de Whistler"
         }
       }
     }

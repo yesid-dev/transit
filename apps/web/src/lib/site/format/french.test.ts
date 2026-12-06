@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { overviewCopy } from '#lib/features/home/overviewRecord.copy.ts';
 import { PublicCitySchema } from '#lib/schemas/providers.ts';
+import { providers as publishedNetworks } from '../../../../static/og/manifest.json';
 import { agencyName, frenchAgency, frenchCityOf } from './agency.ts';
 import { frenchOf, frenchStart } from './french.ts';
 import { blocksNotPublished, liveFeedNotPublishedForLines } from './gaps.ts';
@@ -102,6 +103,32 @@ describe('the declared French form of a city', () => {
 			'Réseau\u00a0: Région de Durham',
 		);
 		expect(overviewCopy.fr.title('Laurentides')).toBe('Réseau\u00a0: Laurentides');
+	});
+});
+
+describe('the city form before the Engine sends it', () => {
+	const catalogCity = (id: string, fr: { city: string; operator: string; city_of?: string }) =>
+		PublicCitySchema.parse({
+			id,
+			labels: { en: { city: 'Somewhere', operator: 'X' }, fr },
+			alert_links: {},
+			inputs: {},
+			timezone: 'America/Toronto',
+			bounds: null,
+			lines_without_live_data: [],
+		});
+
+	it('reads the form bundled with the build, and the Engine wins once it sends one', () => {
+		const known = publishedNetworks[0];
+		expect(known.labels.fr.city_of).toMatch(/^(?:de |du |des |d’)/u);
+		const undeclared = catalogCity(known.id, { city: known.labels.fr.city, operator: 'X' });
+		expect(frenchCityOf(undeclared)).toBe(known.labels.fr.city_of);
+		const declared = catalogCity(known.id, {
+			city: 'Ailleurs',
+			operator: 'X',
+			city_of: 'd’Ailleurs',
+		});
+		expect(frenchCityOf(declared)).toBe('d’Ailleurs');
 	});
 });
 
