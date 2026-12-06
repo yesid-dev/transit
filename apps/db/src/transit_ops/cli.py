@@ -393,7 +393,7 @@ def validate_feeds_command(
     if (dest is None) != dry_run:
         raise typer.BadParameter("Give --dest, or --dry-run to print without publishing")
     try:
-        failed = run_feed_validation(
+        result = run_feed_validation(
             public_cities() if all_public else list(city or ()),
             source=source,
             dest=dest,
@@ -410,8 +410,8 @@ def validate_feeds_command(
     except (ValueError, OSError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from None
-    if failed:
-        typer.echo(f"Failed: {', '.join(failed)}", err=True)
+    if result.run_errors:
+        typer.echo(f"Failed: {', '.join(result.run_errors)}", err=True)
         raise typer.Exit(1)
 
 

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
+import sys
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
@@ -21,6 +23,7 @@ from transit_ops.clean_day_inputs import declaration_for
 from transit_ops.cli import app
 from transit_ops.feed_validation import (
     FeedValidationError,
+    ValidationRun,
     ValidatorTools,
     audit_city,
     country_for_timezone,
@@ -35,6 +38,7 @@ from transit_ops.ingestion.common import (
 )
 from transit_ops.ingestion.storage import LocalBronzeStorage
 from transit_ops.raw_spool import RawSpool, feed_kinds
+from transit_ops.s3 import ObjectStorageError
 
 FIXTURES = Path(__file__).parent / "fixtures" / "feed_validation"
 PROVIDER = Path(__file__).parent / "fixtures" / "providers" / "fixture_city.yaml"
@@ -444,6 +448,7 @@ def test_a_validator_that_does_not_finish_is_failed_without_counts(
         assert section["counts"] is None and section["notices"] == []
     assert document["schedule"]["error"] == error
     assert document["schedule"]["system_error_count"] is None
+    assert document["realtime"]["error"] == error
     assert {record["error"] for record in document["realtime"]["endpoints"]} == {error}
     assert {record["status"] for record in document["realtime"]["endpoints"]} == {"failed"}
 
@@ -554,7 +559,7 @@ def test_the_run_continues_past_a_failed_city_and_reports_it(tmp_path, monkeypat
     monkeypatch.setattr(feed_validation, "declaration_for", declared)
     lines: list[str] = []
 
-    failed = run_feed_validation(
+    run = run_feed_validation(
         ["missing_city", CITY],
         source=str(raw.root),
         dest=str(tmp_path / "clean"),
@@ -565,14 +570,25 @@ def test_the_run_continues_past_a_failed_city_and_reports_it(tmp_path, monkeypat
         echo=lines.append,
     )
 
-    assert failed == ["missing_city"]
+    assert run == ValidationRun(
+        completed=(CITY,),
+        partial=(),
+        not_completed=(),
+        run_errors=("missing_city",),
+    )
     assert lines[0].startswith("missing_city: audit failed")
-    assert lines[1].startswith(f"{CITY} 2026-06-01: schedule ok (21 errors, 449 warnings)")
+    assert lines[1].startswith(
+        f"{CITY} 2026-06-01: completed; schedule ok (21 errors, 449 warnings)"
+    )
+    assert (
+        lines[2]
+        == f"Summary: 1 completed ({CITY}), 0 partly, 0 not completed, 1 run failed (missing_city)"
+    )
     published = tmp_path / "clean" / "validation" / "v1" / CITY
     assert json.loads((published / "latest.json").read_bytes())["schedule"]["status"] == "ok"
     assert (published / "2026-06-01.json").read_bytes() == (published / "latest.json").read_bytes()
 
-    # A validator failure is published as failed and makes the run exit non-zero.
+    # A validator failure is published as failed and recorded in not_completed, not run_errors.
     monkeypatch.setattr(feed_validation.subprocess, "run", FakeJava(fail=3))
     assert run_feed_validation(
         [CITY],
@@ -583,7 +599,12 @@ def test_the_run_continues_past_a_failed_city_and_reports_it(tmp_path, monkeypat
         timeout_seconds=30,
         max_heap_mb=512,
         echo=lines.append,
-    ) == [CITY]
+    ) == ValidationRun(
+        completed=(),
+        partial=(),
+        not_completed=(CITY,),
+        run_errors=(),
+    )
     assert json.loads((published / "latest.json").read_bytes())["schedule"] == {
         "status": "failed",
         "validator": {
@@ -674,4 +695,674 @@ def test_invalid_schedule_edition_marks_realtime_failed_even_when_schedule_skipp
     assert doc["schedule"]["status"] == "unavailable"
     assert doc["realtime"]["status"] == "failed"
     assert doc["realtime"]["error"] == "schedule_archive_checksum_mismatch"
-    assert feed_validation._failed(doc) is True
+    assert feed_validation._city_outcome(doc) == "not_completed"
+
+
+_STANDIN_SCRIPT = """\
+import json
+import shutil
+import sys
+import time
+from pathlib import Path
+from zipfile import ZipFile
+
+config = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+log_path = Path(sys.argv[2])
+fixtures = Path(sys.argv[3])
+args = sys.argv[4:]
+
+heap_arg = args[0]
+assert heap_arg.startswith("-Xmx") and heap_arg.endswith("m"), heap_arg
+heap_mb = int(heap_arg[4:-1])
+jar_path = Path(args[2])
+val_args = args[3:]
+
+if "-i" in val_args:
+    target = "schedule"
+    schedule_path = Path(val_args[val_args.index("-i") + 1])
+    output_dir = Path(val_args[val_args.index("-o") + 1])
+    workdir = schedule_path.parent
+    rt_folder = None
+else:
+    schedule_path = Path(val_args[val_args.index("-gtfs") + 1])
+    rt_folder = Path(val_args[val_args.index("-gtfsRealtimePath") + 1])
+    target = rt_folder.name
+    output_dir = None
+    workdir = schedule_path.parent
+
+with ZipFile(schedule_path) as archive:
+    route_id = archive.read("routes.txt").decode("utf-8").splitlines()[1].split(",")[0]
+
+with log_path.open("a", encoding="utf-8") as handle:
+    handle.write(
+        json.dumps(
+            {
+                "route": route_id,
+                "target": target,
+                "heap_mb": heap_mb,
+                "jar": jar_path.name,
+            }
+        )
+        + "\\n"
+    )
+
+rule = (
+    config.get(f"{route_id}:{target}")
+    or config.get(target)
+    or config.get("default")
+    or {"action": "ok"}
+)
+action = rule["action"]
+
+if action == "sleep":
+    time.sleep(rule.get("seconds", 2.5))
+    sys.exit(0)
+
+if action == "oom_below" and heap_mb < rule["min_heap_mb"]:
+    if rule.get("write_partial"):
+        if output_dir is not None:
+            output_dir.mkdir(exist_ok=True)
+            (output_dir / "report.json").write_text("{broken", encoding="utf-8")
+        elif rt_folder is not None:
+            for poll in sorted(rt_folder.glob("*.pb")):
+                poll.with_name(poll.name + ".results.json").write_text(
+                    "{broken", encoding="utf-8"
+                )
+    sys.stderr.write(
+        'Exception in thread "main" java.lang.OutOfMemoryError: Java heap space\\n'
+        "\\tat org.example.Validator.run(Validator.java:42)\\n"
+    )
+    sys.exit(1)
+
+if action == "exit":
+    message = rule.get("stderr", "").replace("{workdir}", str(workdir))
+    sys.stderr.write(message)
+    sys.exit(rule.get("code", 1))
+
+if target == "schedule":
+    assert output_dir is not None
+    output_dir.mkdir(exist_ok=True)
+    for name in ("report.json", "system_errors.json"):
+        shutil.copy(fixtures / name, output_dir / name)
+else:
+    assert rt_folder is not None
+    polls = sorted(rt_folder.glob("*.pb"))
+    for index, poll in enumerate(polls):
+        source = "first-poll.pb.results.json" if index == 0 else "later-poll.pb.results.json"
+        shutil.copy(fixtures / source, poll.with_name(poll.name + ".results.json"))
+sys.exit(0)
+"""
+
+
+def _standin_tools(
+    tmp_path: Path,
+    rules: dict[str, dict],
+    *,
+    max_heap_mb: int = 2048,
+    timeout_seconds: int = 10,
+    schedule: bool = True,
+    realtime: bool = True,
+) -> tuple[ValidatorTools, Path]:
+    """Create a real stand-in executable driven through subprocess.run."""
+    folder = tmp_path / "standin"
+    folder.mkdir(parents=True, exist_ok=True)
+    script = folder / "validator.py"
+    script.write_text(_STANDIN_SCRIPT, encoding="utf-8")
+    rules_path = folder / "rules.json"
+    rules_path.write_text(json.dumps(rules), encoding="utf-8")
+    log_path = folder / "calls.jsonl"
+    log_path.write_text("", encoding="utf-8")
+    if os.name == "nt":
+        launcher = folder / "java.cmd"
+        launcher.write_text(
+            f'@echo off\r\n"{sys.executable}" "{script}" '
+            f'"{rules_path}" "{log_path}" "{FIXTURES}" %*\r\n',
+            encoding="utf-8",
+        )
+    else:
+        launcher = folder / "java"
+        launcher.write_text(
+            f"#!{sys.executable}\n"
+            "import subprocess, sys\n"
+            f"raise SystemExit(subprocess.call([sys.executable, {str(script)!r}, "
+            f"{str(rules_path)!r}, {str(log_path)!r}, {str(FIXTURES)!r}, *sys.argv[1:]]))\n",
+            encoding="utf-8",
+        )
+        launcher.chmod(0o755)
+    for name in (SCHEDULE_JAR, REALTIME_JAR):
+        (folder / name).write_bytes(b"")
+    tools = ValidatorTools(
+        str(launcher),
+        folder / SCHEDULE_JAR if schedule else None,
+        folder / REALTIME_JAR if realtime else None,
+        max_heap_mb=max_heap_mb,
+        timeout_seconds=timeout_seconds,
+    )
+    return tools, log_path
+
+
+def _read_calls(log_path: Path) -> list[dict]:
+    return [
+        json.loads(line)
+        for line in log_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+
+
+def _city_declaration(tmp_path: Path, city: str) -> object:
+    payload = yaml.safe_load(PROVIDER.read_text(encoding="utf-8"))
+    payload["id"] = city
+    folder = tmp_path / "providers"
+    folder.mkdir(exist_ok=True)
+    (folder / f"{city}.yaml").write_text(yaml.safe_dump(payload), encoding="utf-8")
+    return declaration_for(city, directory=folder)
+
+
+def _store_city_inputs(
+    tmp_path: Path, raw: LocalBronzeStorage, city: str, route: str
+) -> None:
+    payload = _gtfs(route)
+    digest = sha256(payload).hexdigest()
+    key = build_static_object_storage_path(
+        city,
+        "static_schedule",
+        datetime(2026, 5, 20, 9, tzinfo=UTC),
+        "https://example.org/g.zip",
+        digest,
+    )
+    target = raw.root / key
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(payload)
+    spool = RawSpool(tmp_path / "spool", city, max_bytes=1 << 30)
+    recent_end = datetime.now(UTC) - timedelta(minutes=1)
+    for endpoint in REALTIME:
+        for at in _poll_times(end=recent_end):
+            rt_payload = _feed(at - timedelta(seconds=5))
+            rt_key = build_realtime_object_storage_path(
+                city, endpoint, at, sha256(rt_payload).hexdigest()
+            )
+            spool.write_capture(rt_key, rt_payload)
+            spool.record_poll(
+                endpoint, at, "stored", name=rt_key.rsplit("/", 1)[-1], entity_count=0
+            )
+
+
+def test_standin_oom_retries_once_at_ceiling_and_clears_partial_output(tmp_path):
+    declaration = _declaration(tmp_path)
+    raw = _raw(tmp_path)
+    _store_schedule(raw, _gtfs())
+    _spool(tmp_path, ("trip_updates",))
+    tools, log_path = _standin_tools(
+        tmp_path,
+        {
+            "schedule": {"action": "oom_below", "min_heap_mb": 6144, "write_partial": True},
+            "trip_updates": {"action": "oom_below", "min_heap_mb": 6144, "write_partial": True},
+        },
+    )
+
+    document = _audit(tmp_path, declaration, raw, tools=tools)
+
+    assert document["schedule"]["status"] == "ok"
+    assert document["schedule"]["counts"]["errors"] == 21
+    assert document["realtime"]["status"] == "ok"
+    assert document["realtime"]["counts"]["errors"] == 2
+    calls = _read_calls(log_path)
+    assert [(c["target"], c["heap_mb"]) for c in calls] == [
+        ("schedule", 2048),
+        ("schedule", 6144),
+        ("trip_updates", 2048),
+        ("trip_updates", 6144),
+    ]
+
+
+def test_standin_oom_at_ceiling_stops_after_second_attempt_with_ceiling_reason(tmp_path):
+    declaration = _declaration(tmp_path)
+    raw = _raw(tmp_path)
+    _store_schedule(raw, _gtfs())
+    _spool(tmp_path, ("trip_updates",))
+    tools, log_path = _standin_tools(
+        tmp_path,
+        {
+            "schedule": {"action": "oom_below", "min_heap_mb": 9999},
+            "trip_updates": {"action": "oom_below", "min_heap_mb": 9999},
+        },
+    )
+
+    document = _audit(tmp_path, declaration, raw, tools=tools)
+
+    assert document["schedule"]["status"] == "failed"
+    assert document["schedule"]["error"] == "validator_out_of_memory_6144m"
+    assert document["schedule"]["counts"] is None
+    assert document["realtime"]["status"] == "failed"
+    assert document["realtime"]["error"] == "validator_out_of_memory_6144m"
+    by_endpoint = {r["endpoint"]: r for r in document["realtime"]["endpoints"]}
+    assert by_endpoint["trip_updates"]["error"] == "validator_out_of_memory_6144m"
+    calls = _read_calls(log_path)
+    assert [(c["target"], c["heap_mb"]) for c in calls] == [
+        ("schedule", 2048),
+        ("schedule", 6144),
+        ("trip_updates", 2048),
+        ("trip_updates", 6144),
+    ]
+
+    # When already starting at the ceiling, OOM is not retried a second time.
+    at_ceiling, ceiling_log = _standin_tools(
+        tmp_path / "at-ceiling",
+        {"default": {"action": "oom_below", "min_heap_mb": 9999}},
+        max_heap_mb=6144,
+        realtime=False,
+    )
+    ceiling_doc = _audit(tmp_path, declaration, raw, tools=at_ceiling)
+    assert ceiling_doc["schedule"]["error"] == "validator_out_of_memory_6144m"
+    assert [(c["target"], c["heap_mb"]) for c in _read_calls(ceiling_log)] == [("schedule", 6144)]
+
+
+def test_standin_distinguishes_all_stop_reasons_and_redacts_outside_paths(tmp_path):
+    declaration = _declaration(tmp_path)
+    raw = _raw(tmp_path)
+    _store_schedule(raw, _gtfs())
+    _spool(tmp_path)
+
+    # Rejected input with wrapped root cause, outside paths, and workdir path; no retry.
+    rejected_stderr = (
+        'Exception in thread "main" org.onebusaway.csv_entities.exceptions.CsvEntityIOException: '
+        "io error path={workdir}/schedule.zip\n"
+        "\tat org.onebusaway.csv_entities.CsvEntityReader.readEntities(CsvEntityReader.java:162)\n"
+        "Caused by: org.onebusaway.csv_entities.exceptions.MissingRequiredFieldException: "
+        "missing required field: wkt while reading {workdir}/schedule.zip and "
+        "/opt/secret/agency.zip and C:\\Users\\private\\dump.pb and ../outside.txt\n"
+        "\tat org.onebusaway.csv_entities.schema.DefaultFieldMapping.translate("
+        "DefaultFieldMapping.java:100)\n"
+    )
+    bare_stack = (
+        "\tat org.onebusaway.gtfs.serialization.GtfsReader.readEntities(GtfsReader.java:210)\n"
+        "\tat org.onebusaway.gtfs.serialization.GtfsReader.run(GtfsReader.java:150)\n"
+    )
+    tools, log_path = _standin_tools(
+        tmp_path,
+        {
+            "schedule": {"action": "exit", "code": 1, "stderr": rejected_stderr},
+            "trip_updates": {"action": "exit", "code": 137, "stderr": ""},
+            "vehicle_positions": {"action": "exit", "code": 1, "stderr": bare_stack},
+            "service_alerts": {"action": "sleep", "seconds": 2.5},
+        },
+        timeout_seconds=1,
+    )
+
+    document = _audit(tmp_path, declaration, raw, tools=tools)
+
+    schedule_error = document["schedule"]["error"]
+    assert schedule_error.startswith(
+        "validator_rejected_input: MissingRequiredFieldException: missing required field: wkt"
+    )
+    assert "\n" not in schedule_error and "\r" not in schedule_error
+    assert len(schedule_error) <= 160
+    assert "schedule.zip" in schedule_error
+    assert "/opt/secret" not in schedule_error
+    assert "private" not in schedule_error
+    assert "../outside.txt" not in schedule_error
+    assert "<path>" in schedule_error
+
+    # A very long rejected-input message is clipped cleanly at 160 characters.
+    long_tools, _ = _standin_tools(
+        tmp_path / "long-msg",
+        {
+            "schedule": {
+                "action": "exit",
+                "code": 1,
+                "stderr": (
+                    "InvalidProtocolBufferException: bad /etc/secret/path " + ("x" * 240) + "\n"
+                ),
+            }
+        },
+        realtime=False,
+    )
+    long_error = _audit(tmp_path, declaration, raw, tools=long_tools, spool=False)["schedule"][
+        "error"
+    ]
+    assert len(long_error) == 160 and long_error.endswith("…")
+    assert "/etc/secret" not in long_error
+    assert "<path>" in long_error
+
+    by_endpoint = {r["endpoint"]: r for r in document["realtime"]["endpoints"]}
+    assert by_endpoint["trip_updates"]["error"] == "validator_out_of_memory_2048m"
+    assert by_endpoint["vehicle_positions"]["error"] == "validator_exit_1"
+    assert by_endpoint["service_alerts"]["error"] == "validator_timeout"
+    # With no endpoint checked, the section carries the first stop's reason as one code.
+    assert document["realtime"]["status"] == "failed"
+    assert document["realtime"]["error"] == "validator_out_of_memory_2048m"
+
+    # None of these non-Java-OOM failures are retried.
+    calls = _read_calls(log_path)
+    assert [c["target"] for c in calls] == [
+        "schedule",
+        "trip_updates",
+        "vehicle_positions",
+        "service_alerts",
+    ]
+
+    # Missing executable records validator_not_started without retrying.
+    missing_java = ValidatorTools(
+        str(tmp_path / "does-not-exist-java"),
+        tools.schedule_jar,
+        None,
+        max_heap_mb=2048,
+        timeout_seconds=5,
+    )
+    not_started = _audit(tmp_path, declaration, raw, tools=missing_java, spool=False)
+    assert not_started["schedule"]["status"] == "failed"
+    assert not_started["schedule"]["error"] == "validator_not_started"
+
+
+def test_partly_failed_agency_keeps_good_results_and_names_the_rest(tmp_path):
+    declaration = _declaration(tmp_path)
+    raw = _raw(tmp_path)
+    _store_schedule(raw, _gtfs())
+    _spool(tmp_path)
+    tools, _ = _standin_tools(
+        tmp_path,
+        {
+            "schedule": {"action": "ok"},
+            "trip_updates": {"action": "oom_below", "min_heap_mb": 9999},
+            "vehicle_positions": {
+                "action": "exit",
+                "code": 1,
+                "stderr": "MissingRequiredFieldException: missing required field: wkt\n",
+            },
+            "service_alerts": {"action": "ok"},
+        },
+    )
+
+    document = _audit(tmp_path, declaration, raw, tools=tools)
+
+    assert document["schedule"]["status"] == "ok"
+    # The one endpoint that was checked still reports; the other two carry their own stop.
+    assert document["realtime"]["status"] == "ok"
+    assert document["realtime"]["error"] is None
+    assert document["realtime"]["counts"] is not None
+    by_endpoint = {r["endpoint"]: r for r in document["realtime"]["endpoints"]}
+    assert by_endpoint["service_alerts"]["status"] == "ok"
+    assert by_endpoint["trip_updates"]["status"] == "failed"
+    assert by_endpoint["trip_updates"]["error"] == "validator_out_of_memory_6144m"
+    assert by_endpoint["vehicle_positions"]["status"] == "failed"
+    assert (
+        by_endpoint["vehicle_positions"]["error"]
+        == "validator_rejected_input: MissingRequiredFieldException: missing required field: wkt"
+    )
+    assert feed_validation._city_outcome(document) == "partial"
+    summary = feed_validation._summary(document)
+    assert summary.startswith(f"{CITY} 2026-06-01: partly; schedule ok (21 errors, 449 warnings)")
+    assert "; 1/3 endpoints ok; trip_updates: validator_out_of_memory_6144m, " in summary
+    assert "vehicle_positions: validator_rejected_input: MissingRequiredFieldException" in summary
+    assert "realtime failed" not in summary
+
+
+def test_cli_mixed_run_exits_zero_writes_all_documents_and_prints_summary(tmp_path, monkeypatch):
+    raw = _raw(tmp_path)
+    cities = {
+        "city_ok": _city_declaration(tmp_path, "city_ok"),
+        "city_part": _city_declaration(tmp_path, "city_part"),
+        "city_fail": _city_declaration(tmp_path, "city_fail"),
+    }
+    _store_city_inputs(tmp_path, raw, "city_ok", "OK")
+    _store_city_inputs(tmp_path, raw, "city_part", "PART")
+    _store_city_inputs(tmp_path, raw, "city_fail", "FAIL")
+
+    tools, _ = _standin_tools(
+        tmp_path,
+        {
+            "default": {"action": "ok"},
+            "PART:trip_updates": {"action": "oom_below", "min_heap_mb": 9999},
+            "FAIL:schedule": {
+                "action": "exit",
+                "code": 1,
+                "stderr": "MissingRequiredFieldException: missing required field: wkt\n",
+            },
+            "FAIL:trip_updates": {"action": "oom_below", "min_heap_mb": 9999},
+            "FAIL:vehicle_positions": {"action": "oom_below", "min_heap_mb": 9999},
+            "FAIL:service_alerts": {"action": "oom_below", "min_heap_mb": 9999},
+        },
+    )
+    monkeypatch.setenv("TRANSIT_VALIDATOR_JAVA", tools.java)
+    monkeypatch.setenv("TRANSIT_GTFS_VALIDATOR_JAR", str(tools.schedule_jar))
+    monkeypatch.setenv("TRANSIT_GTFS_RT_VALIDATOR_JAR", str(tools.realtime_jar))
+    monkeypatch.setattr(feed_validation, "declaration_for", lambda city: cities[city])
+
+    out = tmp_path / "clean"
+    result = CliRunner().invoke(
+        app,
+        [
+            "validate-feeds",
+            "--source",
+            str(raw.root),
+            "--dest",
+            str(out),
+            "--spool-root",
+            str(tmp_path / "spool"),
+            "--date",
+            "2026-06-01",
+            "--city",
+            "city_ok",
+            "--city",
+            "city_part",
+            "--city",
+            "city_fail",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Failed:" not in result.output
+    assert (
+        "Summary: 1 completed (city_ok), 1 partly (city_part), 1 not completed (city_fail)"
+        in result.output
+    )
+    assert "city_part 2026-06-01: partly; schedule ok" in result.output
+    part_line = next(line for line in result.output.splitlines() if line.startswith("city_part "))
+    assert part_line.startswith(
+        "city_part 2026-06-01: partly; schedule ok (21 errors, 449 warnings), realtime ok ("
+    )
+    assert "; 2/3 endpoints ok; " in part_line
+    assert part_line.endswith(": validator_out_of_memory_6144m)")
+    assert "city_fail 2026-06-01: not completed; schedule failed" in result.output
+
+    for city in ("city_ok", "city_part", "city_fail"):
+        folder = out / "validation" / "v1" / city
+        assert (folder / "2026-06-01.json").is_file()
+        assert (folder / "latest.json").is_file()
+
+    part_doc = json.loads((out / "validation" / "v1" / "city_part" / "latest.json").read_bytes())
+    assert part_doc["schedule"]["status"] == "ok"
+    assert part_doc["realtime"]["status"] == "ok"
+    stopped = [r for r in part_doc["realtime"]["endpoints"] if r["status"] == "failed"]
+    assert [r["error"] for r in stopped] == ["validator_out_of_memory_6144m"]
+
+
+def test_a_repeated_newest_capture_is_not_handed_to_the_validator():
+    def poll(second: int, payload: bytes) -> feed_validation.Poll:
+        return feed_validation.Poll(NOW + timedelta(seconds=second), payload)
+
+    # Captured every 30 s from a feed that refreshes every 60 s: each payload comes twice.
+    polls = [poll(0, b"a"), poll(30, b"a"), poll(60, b"b"), poll(90, b"b"), poll(120, b"c")]
+    kept = feed_validation.distinct_polls([*polls, poll(150, b"c")], 3)
+
+    assert [item.payload for item in kept] == [b"a", b"b", b"c"]
+    # Each kept poll is the first capture of its payload, so its time is when it appeared.
+    assert [item.captured_at_utc for item in kept] == [
+        polls[0].captured_at_utc,
+        polls[2].captured_at_utc,
+        polls[4].captured_at_utc,
+    ]
+    # A feed that returns to an earlier payload is still a change.
+    returned = feed_validation.distinct_polls([poll(0, b"a"), poll(30, b"b"), poll(60, b"a")], 3)
+    assert [item.payload for item in returned] == [b"a", b"b", b"a"]
+    assert feed_validation.distinct_polls([], 3) == []
+
+
+def test_repeated_captures_in_the_spool_still_give_every_endpoint_a_result(tmp_path, java):
+    declaration = _declaration(tmp_path)
+    raw = _raw(tmp_path)
+    _store_schedule(raw, _gtfs())
+    # Six captures, 30 s apart, of a feed whose content changes every second capture.
+    spool = RawSpool(tmp_path / "spool", CITY, max_bytes=1 << 30)
+    times = _poll_times(count=6)
+    for endpoint in REALTIME:
+        for index, at in enumerate(times):
+            payload = _feed(times[index - index % 2] - timedelta(seconds=5))
+            key = build_realtime_object_storage_path(
+                CITY, endpoint, at, sha256(payload).hexdigest()
+            )
+            spool.write_capture(key, payload)
+            spool.record_poll(endpoint, at, "stored", name=key.rsplit("/", 1)[-1], entity_count=0)
+
+    document = _audit(tmp_path, declaration, raw)
+
+    assert document["realtime"]["status"] == "ok"
+    for record in document["realtime"]["endpoints"]:
+        assert (record["status"], record["error"], record["poll_count"]) == ("ok", None, 3)
+    # Each endpoint was handed the first capture of each of its three contents.
+    assert len(java.realtime_calls) == len(REALTIME)
+    for call in java.realtime_calls:
+        assert call["modified"] == [times[0], times[2], times[4]]
+
+
+def test_realtime_validator_gets_a_schedule_copy_without_the_newer_areas_file(tmp_path):
+    def archive(areas: str | None) -> Path:
+        target = tmp_path / f"schedule-{len(list(tmp_path.glob('schedule-*')))}.zip"
+        with ZipFile(BytesIO(_gtfs())) as source, ZipFile(target, "w") as copy:
+            for info in source.infolist():
+                copy.writestr(info, source.read(info))
+            if areas is not None:
+                copy.writestr("areas.txt", areas)
+                copy.writestr("stop_areas.txt", "area_id,stop_id\nA,aR1\n")
+        return target
+
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+
+    # Fare areas: the file the realtime validator's reader misreads is left out, nothing else.
+    fares = archive("area_id,area_name\nA,Downtown\n")
+    copy = feed_validation.realtime_schedule(fares, workdir)
+    assert copy != fares and copy.parent == workdir
+    with ZipFile(fares) as before, ZipFile(copy) as after:
+        assert sorted(after.namelist()) == sorted(set(before.namelist()) - {"areas.txt"})
+        for name in after.namelist():
+            assert after.read(name) == before.read(name)
+
+    # The older form of the file, and an archive without it, are used exactly as published.
+    older = archive("area_id,wkt\nA,POLYGON EMPTY\n")
+    assert feed_validation.realtime_schedule(older, workdir) == older
+    plain = archive(None)
+    assert feed_validation.realtime_schedule(plain, workdir) == plain
+    # An unreadable archive is handed over as it is, for the validator to name.
+    broken = tmp_path / "schedule-broken.zip"
+    broken.write_bytes(b"not a zip")
+    assert feed_validation.realtime_schedule(broken, workdir) == broken
+
+
+def test_once_memory_ran_out_the_rest_of_the_agency_starts_at_the_larger_heap(tmp_path):
+    declaration = _declaration(tmp_path)
+    raw = _raw(tmp_path)
+    _store_schedule(raw, _gtfs())
+    _spool(tmp_path)
+    tools, log_path = _standin_tools(
+        tmp_path,
+        {
+            "schedule": {"action": "ok"},
+            "default": {"action": "oom_below", "min_heap_mb": 2500},
+        },
+    )
+
+    document = _audit(tmp_path, declaration, raw, tools=tools)
+
+    assert document["realtime"]["status"] == "ok"
+    assert all(r["status"] == "ok" for r in document["realtime"]["endpoints"])
+    realtime_heaps = [c["heap_mb"] for c in _read_calls(log_path) if c["target"] != "schedule"]
+    # The first endpoint pays for the discovery once; the others load the same schedule.
+    assert realtime_heaps == [2048, 6144, 6144, 6144]
+
+
+def test_cli_run_level_failures_still_exit_nonzero(tmp_path, monkeypatch):
+    raw = _raw(tmp_path)
+    declaration = _city_declaration(tmp_path, "city_ok")
+    _store_city_inputs(tmp_path, raw, "city_ok", "OK")
+    tools, _ = _standin_tools(tmp_path, {"default": {"action": "ok"}})
+    monkeypatch.setenv("TRANSIT_VALIDATOR_JAVA", tools.java)
+    monkeypatch.setenv("TRANSIT_GTFS_VALIDATOR_JAR", str(tools.schedule_jar))
+    monkeypatch.setenv("TRANSIT_GTFS_RT_VALIDATOR_JAR", str(tools.realtime_jar))
+    monkeypatch.setattr(feed_validation, "declaration_for", lambda _city: declaration)
+
+    # Destination write failure exits non-zero.
+    def broken_publish(*_args, **_kwargs):
+        raise ObjectStorageError("dest unreachable")
+
+    monkeypatch.setattr(feed_validation, "publish_validation", broken_publish)
+    result = CliRunner().invoke(
+        app,
+        [
+            "validate-feeds",
+            "--source",
+            str(raw.root),
+            "--dest",
+            str(tmp_path / "clean"),
+            "--spool-root",
+            str(tmp_path / "spool"),
+            "--date",
+            "2026-06-01",
+            "--city",
+            "city_ok",
+        ],
+    )
+    assert result.exit_code == 1
+    assert "city_ok: audit failed" in result.output
+    assert "Failed: city_ok" in result.output
+
+    # Source storage unreachable also exits non-zero.
+    monkeypatch.undo()
+    monkeypatch.setenv("TRANSIT_VALIDATOR_JAVA", tools.java)
+    monkeypatch.setenv("TRANSIT_GTFS_VALIDATOR_JAR", str(tools.schedule_jar))
+    monkeypatch.setenv("TRANSIT_GTFS_RT_VALIDATOR_JAR", str(tools.realtime_jar))
+    monkeypatch.setattr(feed_validation, "declaration_for", lambda _city: declaration)
+
+    def unreachable_source(*_args, **_kwargs):
+        raise ObjectStorageError("source unreachable")
+
+    monkeypatch.setattr(feed_validation, "discover_editions", unreachable_source)
+    source_result = CliRunner().invoke(
+        app,
+        [
+            "validate-feeds",
+            "--source",
+            str(raw.root),
+            "--dest",
+            str(tmp_path / "clean-source-err"),
+            "--spool-root",
+            str(tmp_path / "spool"),
+            "--date",
+            "2026-06-01",
+            "--city",
+            "city_ok",
+        ],
+    )
+    assert source_result.exit_code == 1
+    assert "city_ok: audit failed" in source_result.output
+    assert "Failed: city_ok" in source_result.output
+
+
+def test_feed_validation_systemd_unit_stops_cleanly_without_throttling():
+    unit = (
+        Path(__file__).parents[1] / "ops" / "linux" / "transit-feed-validation.service"
+    ).read_text(encoding="utf-8")
+    for line in (
+        "OnSuccess=transit-engine-sync.service",
+        "TimeoutStartSec=2h30min",
+        "OOMPolicy=continue",
+        "MemoryAccounting=yes",
+        "MemoryMax=8G",
+        "NoNewPrivileges=yes",
+        "PrivateTmp=yes",
+        "ProtectSystem=strict",
+        "ProtectHome=yes",
+    ):
+        assert line in unit
+    assert "MemoryHigh=" not in unit
+    assert "RuntimeMaxSec=" not in unit
