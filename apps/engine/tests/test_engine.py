@@ -38,8 +38,9 @@ from transit_engine.measures import (
     methods,
 )
 from transit_engine.partials import PartialKey, PartialResults
+from transit_engine.question_catalogue import ENGINE_QUESTIONS, is_heavy
 from transit_engine.ranking import Ranking, rank
-from transit_engine.server import Engine, _question, is_heavy
+from transit_engine.server import Engine
 from transit_engine.store import Store
 
 THURSDAY = date(2026, 11, 19)
@@ -1361,7 +1362,7 @@ def test_bounded_wait_queue(store: Store, monkeypatch: pytest.MonkeyPatch) -> No
         assert release.wait(5)
         return answer
 
-    monkeypatch.setattr("transit_engine.server.ask", blocking_query)
+    monkeypatch.setattr("transit_engine.question_catalogue.ask", blocking_query)
 
     async def run() -> None:
         app = Engine(store, concurrency=1, queue_size=1, queue_wait_ms=50)
@@ -1490,8 +1491,10 @@ def test_short_queries_bypass_record_work_and_disconnects_reclaim_slots(
             loop.call_soon_threadsafe(outcome.set_result, None)
             raise AssertionError("the disconnected query completed")
 
-        monkeypatch.setattr("transit_engine.server.ask", long_query)
-        monkeypatch.setattr("transit_engine.server.schedule_index", lambda *_a, **_kw: {})
+        monkeypatch.setattr("transit_engine.question_catalogue.ask", long_query)
+        monkeypatch.setattr(
+            "transit_engine.question_catalogue.schedule_index", lambda *_a, **_kw: {}
+        )
         query = urlencode({"city": "stm", "from": str(THURSDAY), "to": str(THURSDAY)})
 
         async def abandoned(gone: asyncio.Event, query_string: str) -> None:
@@ -1570,7 +1573,7 @@ def test_quick_lane_bounds_waiters_and_keeps_record_capacity(
                     raise
             raise AssertionError("the disconnected query should have been interrupted")
 
-        monkeypatch.setattr("transit_engine.server.ask", alert_query)
+        monkeypatch.setattr("transit_engine.question_catalogue.ask", alert_query)
         query = f"city=stm&from={THURSDAY}&to={THURSDAY}"
         alert = query + "&measure=alert_counts"
 
@@ -1611,7 +1614,7 @@ def test_quick_lane_bounds_waiters_and_keeps_record_capacity(
                 assert app.quick.slots.locked()
                 release.set()
                 await stopped.wait()
-                monkeypatch.setattr("transit_engine.server.ask", ask)
+                monkeypatch.setattr("transit_engine.question_catalogue.ask", ask)
                 status, _, _ = await http(app, "/measure", alert)
                 assert status == 200
         finally:
@@ -1638,7 +1641,7 @@ def test_cheap_question_never_waits_behind_heavy_scans(
                 assert finish.wait(5)
             return ask(source, question)
 
-        monkeypatch.setattr("transit_engine.server.ask", heavy_scan)
+        monkeypatch.setattr("transit_engine.question_catalogue.ask", heavy_scan)
         query = f"city=stm&from={THURSDAY}&to={THURSDAY}"
         heavy = query + "&measure=waiting_and_gaps"
         async with asyncio.timeout(5):
@@ -1675,7 +1678,7 @@ def test_a_scan_waiting_too_long_says_busy_and_when_to_ask_again(
                 assert finish.wait(5)
             return ask(source, question)
 
-        monkeypatch.setattr("transit_engine.server.ask", heavy_scan)
+        monkeypatch.setattr("transit_engine.question_catalogue.ask", heavy_scan)
         query = f"city=stm&from={THURSDAY}&to={THURSDAY}"
         async with asyncio.timeout(5):
             first = asyncio.create_task(http(app, "/measure", query + "&measure=crowding"))
@@ -1705,7 +1708,7 @@ def test_warm_query_in_flight_does_not_starve_public_record_questions(
                 assert release.wait(5)
             return ask(source, question)
 
-        monkeypatch.setattr("transit_engine.server.ask", slow_warm_measure)
+        monkeypatch.setattr("transit_engine.question_catalogue.ask", slow_warm_measure)
         day_query = f"city=stm&from={THURSDAY}&to={THURSDAY}"
         warm_headers = ((b"x-transit-warm", b"1"),)
         async with asyncio.timeout(5):
@@ -1762,7 +1765,7 @@ def test_warm_query_yields_when_public_record_query_is_in_flight(
                 assert release.wait(5)
             return ask(source, question)
 
-        monkeypatch.setattr("transit_engine.server.ask", slow_public_measure)
+        monkeypatch.setattr("transit_engine.question_catalogue.ask", slow_public_measure)
         day_query = f"city=stm&from={THURSDAY}&to={THURSDAY}"
         warm_headers = ((b"x-transit-warm", b"1"),)
         async with asyncio.timeout(5):
@@ -1796,6 +1799,12 @@ def test_warm_query_yields_when_public_record_query_is_in_flight(
     asyncio.run(exercise())
 
 
+def _selection(path: str, query: str) -> Any:
+    row = ENGINE_QUESTIONS[path]
+    assert row.arguments is not None
+    return row.arguments(row.fields(query.encode()))[0]
+
+
 @pytest.mark.parametrize(
     ("query", "heavy"),
     [
@@ -1809,18 +1818,16 @@ def test_warm_query_yields_when_public_record_query_is_in_flight(
     ],
 )
 def test_heavy_questions_are_the_period_scans(query: str, heavy: bool) -> None:
-    question, *_ = _question(
-        f"city=stm&from={THURSDAY}&to={THURSDAY}&{query}".encode(), ranking=False
-    )
+    question = _selection("/measure", f"city=stm&from={THURSDAY}&to={THURSDAY}&{query}")
     assert is_heavy(question) is heavy
 
 
 def test_vehicle_rankings_are_heavy() -> None:
     query = f"city=stm&from={THURSDAY}&to={THURSDAY}"
-    vehicles, *_ = _question(
-        f"{query}&measure=vehicle_reporting_gaps_per_100_hours&kind=vehicle".encode(), ranking=True
+    vehicles = _selection(
+        "/ranking", f"{query}&measure=vehicle_reporting_gaps_per_100_hours&kind=vehicle"
     )
-    lines, *_ = _question(f"{query}&measure=on_time&kind=line".encode(), ranking=True)
+    lines = _selection("/ranking", f"{query}&measure=on_time&kind=line")
     assert is_heavy(vehicles) and not is_heavy(lines)
 
 
@@ -1952,7 +1959,7 @@ def test_singleflight_coalesces_concurrent_identical_queries_across_endpoints(
         assert release.wait(5)
         return sample_measure
 
-    monkeypatch.setattr("transit_engine.server.ask", slow_ask)
+    monkeypatch.setattr("transit_engine.question_catalogue.ask", slow_ask)
 
     async def run() -> None:
         # queue_size=0 proves coalesced callers consume zero extra lane slots or queue spots.
@@ -1991,7 +1998,7 @@ def test_singleflight_coalesces_diagnostic_endpoints(
         assert release.wait(5)
         return {"cleaning_version": str(source.cleaning_version), "days": []}
 
-    monkeypatch.setattr("transit_engine.server.data_health", slow_health)
+    monkeypatch.setattr("transit_engine.question_catalogue.data_health", slow_health)
 
     async def run() -> None:
         app = Engine(store, concurrency=1, queue_size=0, queue_wait_ms=50)
@@ -2032,7 +2039,7 @@ def test_singleflight_keeps_running_when_one_waiter_disconnects_and_cancels_when
                 raise
         return sample
 
-    monkeypatch.setattr("transit_engine.server.ask", blocking_ask)
+    monkeypatch.setattr("transit_engine.question_catalogue.ask", blocking_ask)
 
     async def run() -> None:
         app = Engine(store, concurrency=1, queue_size=0, queue_wait_ms=50)
@@ -2088,7 +2095,7 @@ def test_singleflight_keeps_running_when_one_waiter_disconnects_and_cancels_when
                 await asyncio.sleep(0.005)
         assert not app._in_flight
         # Subsequent request succeeds on reclaimed slot.
-        monkeypatch.setattr("transit_engine.server.ask", lambda *_a, **_kw: sample)
+        monkeypatch.setattr("transit_engine.question_catalogue.ask", lambda *_a, **_kw: sample)
         s_after, _, _ = await asyncio.wait_for(http(app, "/measure", qs), 3)
         assert s_after == 200
 
@@ -2113,7 +2120,7 @@ def test_oom_returns_503_with_retry_after_and_is_not_cached(
             raise exc
         return sample
 
-    monkeypatch.setattr("transit_engine.server.ask", fail_once)
+    monkeypatch.setattr("transit_engine.question_catalogue.ask", fail_once)
 
     async def run() -> None:
         app = Engine(store, concurrency=1, queue_size=1, queue_wait_ms=50)

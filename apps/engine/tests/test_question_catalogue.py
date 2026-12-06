@@ -1,0 +1,136 @@
+import asyncio
+import json
+from pathlib import Path
+from threading import Event
+from typing import Any, cast
+
+import pytest
+from uvicorn._types import ASGIReceiveEvent, ASGISendEvent, HTTPScope
+
+from transit_engine import question_catalogue
+from transit_engine.cancellation import QueryAbandoned, check_query
+from transit_engine.question_catalogue import (
+    CANCELLED_ON_DISCONNECT,
+    ENGINE_QUESTIONS,
+    PUBLIC_FILE,
+    QUESTIONS,
+    RECEIPT_PATHS,
+    REFRESH_COMMAND,
+    public_text,
+)
+from transit_engine.server import Engine
+from transit_engine.store import Store
+
+RECORD_PATHS = {
+    "/measure",
+    "/ranking",
+    "/data-health",
+    "/missing-data",
+    "/gps-integrity",
+    "/blocks",
+    "/fleet-supply",
+    "/schedule-diff",
+}
+SCHEDULE_PATHS = {"/search-index", "/schedule-index", "/schedule-map", "/corridor-map"}
+
+
+def test_the_proxy_copy_of_the_catalogue_is_current() -> None:
+    assert PUBLIC_FILE.read_text("utf-8") == public_text(), (
+        f"{PUBLIC_FILE.name} is stale: run `{REFRESH_COMMAND}` in apps/engine and commit it"
+    )
+
+
+def test_the_engine_routes_receipts_and_cancellation_come_from_the_rows() -> None:
+    assert set(ENGINE_QUESTIONS) == RECORD_PATHS | SCHEDULE_PATHS | {"/feed-validation"}
+    assert RECEIPT_PATHS == RECORD_PATHS
+    # /feed-validation joined the questions that stop when their caller leaves.
+    assert CANCELLED_ON_DISCONNECT == RECORD_PATHS | SCHEDULE_PATHS | {
+        "/cities",
+        "/feed-validation",
+    }
+
+
+def test_public_rows_keep_the_proxy_policy() -> None:
+    rows = {row.name: row for row in QUESTIONS}
+    assert {name for name, row in rows.items() if row.warm} == {
+        "cities", "how-we-measure", "schedule-index", "measure", "ranking", "data-health",
+        "missing-data", "gps-integrity",
+    }  # fmt: skip
+    assert {name: row.refresh_s for name, row in rows.items() if row.cache == "index"} == {
+        "search-index": 3600,
+        "schedule-index": 3600,
+        "schedule-map": 3600,
+        "corridor-map": 3600,
+        "feed-validation": 600,
+    }
+    assert {name for name, row in rows.items() if row.cache == "live"} == {
+        "live", "live-trips", "live-arrivals",
+    }  # fmt: skip
+    assert {name for name, row in rows.items() if row.city == "none"} == {
+        "cities", "how-we-measure",
+    }  # fmt: skip
+
+
+def test_rules_mean_the_same_in_python_as_in_their_public_form() -> None:
+    for row in QUESTIONS:
+        for param in row.params:
+            rule = param.rule
+            if rule is None or rule.kind not in ("one_of", "pattern", "integer"):
+                continue
+            shown = json.loads(json.dumps(rule.public()))
+            if rule.kind == "one_of":
+                assert shown["values"] == list(rule.values)
+            else:
+                assert shown["pattern"] == rule.pattern
+            if param.default is not None:
+                assert rule.check(param.default), (row.name, param.name)
+
+
+def test_a_feed_audit_stops_when_its_caller_leaves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started = Event()
+    release = Event()
+    stopped = Event()
+
+    def blocking_audit(store: Store, city: str, day: Any = None) -> dict[str, Any]:
+        started.set()
+        release.wait(5)
+        try:
+            check_query()
+        except QueryAbandoned:
+            stopped.set()
+            raise
+        return {"city": city}
+
+    monkeypatch.setattr(question_catalogue, "feed_validation", blocking_audit)
+
+    async def run() -> None:
+        app = Engine(Store(tmp_path.as_posix(), 12), concurrency=1, queue_size=0, queue_wait_ms=50)
+        scope = cast(HTTPScope, {
+            "type": "http", "method": "GET", "path": "/feed-validation", "headers": [],
+            "query_string": b"city=stm",
+        })  # fmt: skip
+        gone = asyncio.Event()
+        sent: list[ASGISendEvent] = []
+
+        async def receive() -> ASGIReceiveEvent:
+            await gone.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message: ASGISendEvent) -> None:
+            sent.append(message)
+
+        caller = asyncio.create_task(app(scope, receive, send))
+        assert await asyncio.to_thread(started.wait, 5)
+        gone.set()
+        await asyncio.wait_for(caller, 3)
+        release.set()
+        assert await asyncio.to_thread(stopped.wait, 5)
+        assert sent == []
+        async with asyncio.timeout(3):
+            while app.catalogue.slots.locked():
+                await asyncio.sleep(0.005)
+        assert not app._in_flight
+
+    asyncio.run(run())

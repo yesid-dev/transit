@@ -7,20 +7,18 @@ import re
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime
 from hashlib import sha256
 from hmac import compare_digest
 from pathlib import Path
 from time import monotonic
-from typing import Any, Literal, cast
-from urllib.parse import parse_qs, parse_qsl, urlencode
+from typing import Any, cast
+from urllib.parse import parse_qsl, urlencode
 from uuid import uuid4
 
 import duckdb
 import uvicorn
 from uvicorn._types import ASGIReceiveCallable, ASGISendCallable, ASGISendEvent, HTTPScope, Scope
 
-from transit_engine.blocks import block_shifts, block_shifts_csv
 from transit_engine.cancellation import (
     QueryAbandoned,
     QueryCancellation,
@@ -32,20 +30,8 @@ from transit_engine.cities import (
     UnknownCity,
     city_catalog,
     public_declaration,
-    service_zone,
 )
-from transit_engine.coverage import missing_data, missing_data_csv
-from transit_engine.feed_validation import feed_validation
-from transit_engine.fleet_supply import VALID_STEPS, fleet_supply, fleet_supply_csv
-from transit_engine.gps_integrity import gps_integrity, gps_integrity_csv
-from transit_engine.health import data_health
 from transit_engine.measures import (
-    ALERT_COUNTS_ID,
-    CORRIDOR_RANKING_DEFAULT,
-    SELECTIONS,
-    STRETCH_MEASURES,
-    VEHICLE_RANKING_DEFAULT,
-    EntityKind,
     Language,
     NetworkCorridorsUnavailable,
     Question,
@@ -54,10 +40,13 @@ from transit_engine.measures import (
     methods,
 )
 from transit_engine.partials import PartialResults
-from transit_engine.ranking import DEFAULT_LIMIT, Ranking, rank, ranking_csv
-from transit_engine.schedule_diff import schedule_diff, schedule_diff_csv
-from transit_engine.search import schedule_index, search_index
-from transit_engine.series import VALID_DAY_TYPES, SeriesGroup
+from transit_engine.question_catalogue import (
+    CANCELLED_ON_DISCONNECT,
+    ENGINE_QUESTIONS,
+    RECEIPT_PATHS,
+    QuestionRow,
+    without_method_text,
+)
 from transit_engine.store import Store, env_int
 from transit_engine.stretches import STRETCH_ANSWER_TTL_S, stretch_stamp
 
@@ -68,7 +57,6 @@ WARM_RETRY_AFTER_S = 2
 # keeps going; the reader retries after STRETCH_RETRY_AFTER_S and gets the finished answer.
 STRETCH_SOFT_DEADLINE_S = env_int("ENGINE_STRETCH_SOFT_DEADLINE_S", 20)
 STRETCH_RETRY_AFTER_S = 15
-SCHEDULE_ROUTES = {"/search-index", "/schedule-index", "/schedule-map", "/corridor-map"}
 LOGGER = logging.getLogger("uvicorn.error")
 
 
@@ -144,387 +132,6 @@ async def respond(
     await send({"type": "http.response.start", "status": status, "headers": headers})
     body = payload if isinstance(payload, str) else json.dumps(payload, separators=(",", ":"))
     await send({"type": "http.response.body", "body": body.encode()})
-
-
-def _date(value: str) -> date:
-    parsed = date.fromisoformat(value)
-    if parsed.isoformat() != value:
-        raise ValueError("dates must be YYYY-MM-DD")
-    return parsed
-
-
-def _line_ids(value: str) -> tuple[str, ...]:
-    ids = json.loads(value)
-    if not isinstance(ids, list) or not 1 <= len(ids) <= 256 or not all(
-        isinstance(line, str)
-        and 1 <= len(line) <= 256
-        and line.isprintable()
-        and line == line.strip()
-        for line in ids
-    ):
-        raise ValueError("provide 1 to 256 valid line IDs")
-    return tuple(sorted(set(ids)))
-
-
-def _question(
-    raw: bytes, *, ranking: bool = False
-) -> tuple[Question | Ranking, Literal["json", "csv"], Language, bool]:
-    required = {"city", "from", "to"}
-    optional = {
-        "line",
-        "direction",
-        "from_stop",
-        "to_stop",
-        "hour",
-        "time_band",
-        "hour_from",
-        "hour_to",
-        "day_type",
-        "route_type",
-        "effect",
-        "cause",
-        "format",
-        "lang",
-        "include_method",
-    }
-    if ranking:
-        required.add("kind")
-        optional.update({"measure", "class", "limit"})
-    else:
-        required.add("measure")
-        optional.update({
-            "stop", "departure", "vehicle", "group", "alert_details", "view", "include_overall",
-            "lines",
-        })
-    if len(raw) > 4096 or re.search(rb"%(?![a-fA-F0-9]{2})", raw):
-        raise ValueError("invalid query string")
-    fields = parse_qs(
-        raw.decode("ascii"),
-        keep_blank_values=True,
-        strict_parsing=True,
-        errors="strict",
-        max_num_fields=len(required | optional),
-    )
-    if not required <= fields.keys() <= required | optional or any(
-        len(values) != 1 or not values[0] for values in fields.values()
-    ):
-        raise ValueError(f"provide {', '.join(sorted(required))} and use each parameter once")
-    params = {name: values[0] for name, values in fields.items()}
-    for name in ("line", "stop", "from_stop", "to_stop"):
-        if (value := params.get(name)) is not None and (
-            not value.isprintable() or value != value.strip()
-        ):
-            raise ValueError(f"{name} must be a valid schedule ID")
-    for name in ("effect", "cause"):
-        if (value := params.get(name)) is not None and (
-            not value.isprintable() or value != value.strip()
-        ):
-            raise ValueError(f"{name} must be a published alert value")
-    vehicle = params.get("vehicle")
-    if vehicle is not None and (not vehicle.isprintable() or vehicle != vehicle.strip()):
-        raise ValueError("vehicle must be a valid vehicle ID")
-    direction = params.get("direction")
-    if direction is not None and direction not in {"0", "1"}:
-        raise ValueError("direction must be 0 or 1")
-    hour = params.get("hour")
-    if hour is not None and not re.fullmatch(r"[01]?[0-9]|2[0-3]", hour):
-        raise ValueError("hour must be from 0 to 23")
-    for key, pattern in (
-        ("hour_from", r"[01]?[0-9]|2[0-3]"),
-        ("hour_to", r"[01]?[0-9]|2[0-4]"),
-        ("route_type", r"[0-9]{1,4}"),
-    ):
-        if key in params and not re.fullmatch(pattern, params[key]):
-            raise ValueError(f"invalid {key}")
-    day_type = params.get("day_type")
-    if day_type is not None and day_type not in VALID_DAY_TYPES:
-        raise ValueError("day_type must be weekday, weekend, saturday or sunday")
-    departure = params.get("departure")
-    if departure is not None and not re.fullmatch(r"[0-9]{2,6}:[0-5][0-9]:[0-5][0-9]", departure):
-        raise ValueError("departure must be a GTFS service time (HH:MM:SS)")
-    if "alert_details" in params and params["alert_details"] != "1":
-        raise ValueError("alert_details must be 1")
-    output = params.get("format", "json")
-    language = params.get("lang", "en")
-    if output not in ("json", "csv") or language not in ("en", "fr"):
-        raise ValueError("format must be json or csv and lang must be en or fr")
-    include_method = params.get("include_method", "1")
-    if include_method not in ("0", "1") or (output == "csv" and include_method == "0"):
-        raise ValueError("include_method=0 requires JSON")
-    if "view" in params and (params["view"] != "map" or output != "json"):
-        raise ValueError("view=map requires JSON")
-    if "include_overall" in params and (params["include_overall"] != "1" or output != "json"):
-        raise ValueError("include_overall=1 requires JSON")
-    output_format: Literal["json", "csv"] = "csv" if output == "csv" else "json"
-    output_language: Language = "fr" if language == "fr" else "en"
-    question = Question(
-        params.get(
-            "measure",
-            {
-                "segment": CORRIDOR_RANKING_DEFAULT,
-                "vehicle": VEHICLE_RANKING_DEFAULT,
-            }.get(params.get("kind", ""), "on_time"),
-        ),
-        params["city"],
-        _date(params["from"]),
-        _date(params["to"]),
-        params.get("line"),
-        int(direction) if direction is not None else None,
-        params.get("stop"),
-        departure,
-        int(hour) if hour is not None else None,
-        day_type,
-        ranking=ranking,
-        effect=params.get("effect"),
-        cause=params.get("cause"),
-        vehicle=vehicle,
-        group=cast(SeriesGroup | None, params.get("group")),
-        from_stop=params.get("from_stop"),
-        to_stop=params.get("to_stop"),
-        alert_details="alert_details" in params,
-        map_view=params.get("view") == "map",
-        include_overall="include_overall" in params,
-        lines=_line_ids(params["lines"]) if "lines" in params else (),
-        route_type=int(params["route_type"]) if "route_type" in params else None,
-        time_band=params.get("time_band"),
-        hour_from=int(params["hour_from"]) if "hour_from" in params else None,
-        hour_to=int(params["hour_to"]) if "hour_to" in params else None,
-    )
-    if ranking:
-        kind = params["kind"]
-        if kind not in ("line", "stop", "departure", "vehicle", "segment"):
-            raise ValueError("kind must be line, stop, departure, vehicle or segment")
-        limit = params.get("limit", str(DEFAULT_LIMIT))
-        if not re.fullmatch(r"[0-9]{1,3}", limit):
-            raise ValueError("limit must be a positive integer")
-        selection = Ranking(question, cast(EntityKind, kind), params.get("class"), int(limit))
-        return selection, output_format, output_language, include_method == "1"
-    return question, output_format, output_language, include_method == "1"
-
-
-def without_method_text(answer: dict[str, Any]) -> dict[str, Any]:
-    stripped = {
-        **answer,
-        "info": [
-            {key: value for key, value in entry.items() if key not in ("text", "csv_columns")}
-            for entry in answer.get("info", ())
-        ],
-    }
-    if "overall" in stripped:
-        stripped["overall"] = without_method_text(stripped["overall"])
-    if "reference" in stripped:
-        stripped["reference"] = without_method_text(stripped["reference"])
-    return stripped
-
-
-def _blocks_params(
-    raw: bytes,
-) -> tuple[str, date, str | None, str | None, str | None, Literal["json", "csv"], Language]:
-    allowed = {"city", "date", "block", "vehicle", "line", "format", "lang"}
-    if len(raw) > 4096 or re.search(rb"%(?![a-fA-F0-9]{2})", raw):
-        raise ValueError("invalid query string")
-    fields = parse_qs(
-        raw.decode("ascii"),
-        keep_blank_values=True,
-        strict_parsing=True,
-        errors="strict",
-        max_num_fields=len(allowed),
-    )
-    if not {"city", "date"} <= fields.keys() or not fields.keys() <= allowed or any(
-        len(values) != 1 or not values[0] for values in fields.values()
-    ):
-        raise ValueError("provide city, date and one of block, vehicle or line")
-    params = {name: values[0] for name, values in fields.items()}
-    selectors = [key for key in ("block", "vehicle", "line") if key in params]
-    if len(selectors) != 1:
-        raise ValueError("provide exactly one of block, vehicle or line")
-    for key in selectors:
-        if len(params[key]) > 256:
-            raise ValueError(f"{key} is too long")
-    fmt = params.get("format", "json")
-    if fmt not in ("json", "csv"):
-        raise ValueError("format must be json or csv")
-    lang = params.get("lang", "en")
-    if lang not in ("en", "fr"):
-        raise ValueError("lang must be en or fr")
-    return (
-        params["city"],
-        _date(params["date"]),
-        params.get("block"),
-        params.get("vehicle"),
-        params.get("line"),
-        cast(Literal["json", "csv"], fmt),
-        cast(Language, lang),
-    )
-
-
-def _fleet_supply_params(raw: bytes) -> tuple[str, date, int, Literal["json", "csv"], Language]:
-    allowed = {"city", "date", "step", "format", "lang"}
-    if len(raw) > 4096 or re.search(rb"%(?![a-fA-F0-9]{2})", raw):
-        raise ValueError("invalid query string")
-    fields = parse_qs(
-        raw.decode("ascii"),
-        keep_blank_values=True,
-        strict_parsing=True,
-        errors="strict",
-        max_num_fields=len(allowed),
-    )
-    if not {"city", "date"} <= fields.keys() or not fields.keys() <= allowed or any(
-        len(values) != 1 or not values[0] for values in fields.values()
-    ):
-        raise ValueError("provide city and date, and use each parameter once")
-    params = {name: values[0] for name, values in fields.items()}
-    step_raw = params.get("step", "60")
-    if not step_raw.isdigit() or int(step_raw) not in VALID_STEPS:
-        raise ValueError("step must be 15 or 60")
-    fmt = params.get("format", "json")
-    if fmt not in ("json", "csv"):
-        raise ValueError("format must be json or csv")
-    lang = params.get("lang", "en")
-    if lang not in ("en", "fr"):
-        raise ValueError("lang must be en or fr")
-    return (
-        params["city"],
-        _date(params["date"]),
-        int(step_raw),
-        cast(Literal["json", "csv"], fmt),
-        cast(Language, lang),
-    )
-
-
-def _schedule_diff_params(
-    raw: bytes,
-) -> tuple[str, date, date, str | None, int | None, Literal["json", "csv"], Language]:
-    required = {"city", "before", "after"}
-    optional = {"line", "direction", "format", "lang"}
-    if len(raw) > 4096 or re.search(rb"%(?![a-fA-F0-9]{2})", raw):
-        raise ValueError("invalid query string")
-    fields = parse_qs(
-        raw.decode("ascii"),
-        keep_blank_values=True,
-        strict_parsing=True,
-        errors="strict",
-        max_num_fields=len(required | optional),
-    )
-    if not required <= fields.keys() <= required | optional or any(
-        len(values) != 1 or not values[0] for values in fields.values()
-    ):
-        raise ValueError("provide city, before and after, and use each parameter once")
-    params = {name: values[0] for name, values in fields.items()}
-    line = params.get("line")
-    if line is not None and (not line.isprintable() or line != line.strip()):
-        raise ValueError("line must be a valid schedule ID")
-    direction = params.get("direction")
-    if direction is not None and direction not in {"0", "1"}:
-        raise ValueError("direction must be 0 or 1")
-    if direction is not None and line is None:
-        raise ValueError("direction requires line")
-    output = params.get("format", "json")
-    language = params.get("lang", "en")
-    if output not in ("json", "csv") or language not in ("en", "fr"):
-        raise ValueError("format must be json or csv and lang must be en or fr")
-    return (
-        params["city"],
-        _date(params["before"]),
-        _date(params["after"]),
-        line,
-        int(direction) if direction is not None else None,
-        "csv" if output == "csv" else "json",
-        "fr" if language == "fr" else "en",
-    )
-
-
-def _feed_validation_params(raw: bytes) -> tuple[str, date | None]:
-    if len(raw) > 4096 or re.search(rb"%(?![a-fA-F0-9]{2})", raw):
-        raise ValueError("invalid query string")
-    fields = parse_qs(
-        raw.decode("ascii"),
-        keep_blank_values=True,
-        strict_parsing=True,
-        errors="strict",
-        max_num_fields=2,
-    )
-    if not {"city"} <= fields.keys() <= {"city", "date"} or any(
-        len(values) != 1 or not values[0] for values in fields.values()
-    ):
-        raise ValueError("provide city and an optional date, and use each parameter once")
-    return fields["city"][0], _date(fields["date"][0]) if "date" in fields else None
-
-
-def _health(raw: bytes) -> tuple[str, date, date]:
-    required = {"city", "from", "to"}
-    if len(raw) > 4096 or re.search(rb"%(?![a-fA-F0-9]{2})", raw):
-        raise ValueError("invalid query string")
-    fields = parse_qs(
-        raw.decode("ascii"),
-        keep_blank_values=True,
-        strict_parsing=True,
-        errors="strict",
-        max_num_fields=len(required),
-    )
-    if fields.keys() != required or any(
-        len(values) != 1 or not values[0] for values in fields.values()
-    ):
-        raise ValueError("provide city, from and to, and use each parameter once")
-    params = {name: values[0] for name, values in fields.items()}
-    return params["city"], _date(params["from"]), _date(params["to"])
-
-
-def _range_diagnostic_params(
-    raw: bytes,
-) -> tuple[str, date, date, Literal["day", "week"], Literal["json", "csv"], Language]:
-    required = {"city", "from", "to"}
-    optional = {"group", "format", "lang"}
-    if len(raw) > 4096 or re.search(rb"%(?![a-fA-F0-9]{2})", raw):
-        raise ValueError("invalid query string")
-    fields = parse_qs(
-        raw.decode("ascii"),
-        keep_blank_values=True,
-        strict_parsing=True,
-        errors="strict",
-        max_num_fields=len(required | optional),
-    )
-    if not required <= fields.keys() <= required | optional or any(
-        len(values) != 1 or not values[0] for values in fields.values()
-    ):
-        raise ValueError("provide city, from and to, and use each parameter once")
-    params = {name: values[0] for name, values in fields.items()}
-    group = params.get("group", "day")
-    if group not in ("day", "week"):
-        raise ValueError("group must be day or week")
-    output = params.get("format", "json")
-    language = params.get("lang", "en")
-    if output not in ("json", "csv") or language not in ("en", "fr"):
-        raise ValueError("format must be json or csv and lang must be en or fr")
-    return (
-        params["city"],
-        _date(params["from"]),
-        _date(params["to"]),
-        cast(Literal["day", "week"], group),
-        cast(Literal["json", "csv"], output),
-        cast(Language, language),
-    )
-
-
-# Questions that scan every reading of the period: seconds of engine time for each week asked.
-_HEAVY_MEASURES = frozenset((
-    "crowding",
-    "vehicle_days_in_service",
-    "vehicle_field_completeness",
-    "vehicle_reporting_gaps_per_100_hours",
-    "vehicle_unfinished_trips",
-    "waiting_and_gaps",
-    *STRETCH_MEASURES,
-))
-
-
-def is_heavy(question: Question | Ranking) -> bool:
-    """A period scan, which takes the heavy lane instead of the record lane."""
-    if isinstance(question, Ranking):
-        return question.kind == "vehicle" or is_heavy(question.question)
-    return question.measure in _HEAVY_MEASURES or (
-        question.measure == "vehicles" and question.vehicle is not None
-    )
 
 
 class QueryLane:
@@ -848,19 +455,9 @@ class Engine:
         if scope["method"] != "GET":
             await respond(send, 405, {"message": "use GET"})
             return
-        if scope["path"] in {
-            "/measure",
-            "/ranking",
-            "/data-health",
-            "/missing-data",
-            "/gps-integrity",
-            "/blocks",
-            "/fleet-supply",
-            "/schedule-diff",
-        }:
-            revision = self._published_receipts_revision()
-        else:
-            revision = None
+        revision = (
+            self._published_receipts_revision() if scope["path"] in RECEIPT_PATHS else None
+        )
 
         async def send_answer(message: ASGISendEvent) -> None:
             if (message["type"] == "http.response.start" and revision is not None
@@ -871,17 +468,7 @@ class Engine:
                 ]
             await send(message)
 
-        if scope["path"] in SCHEDULE_ROUTES | {
-            "/measure",
-            "/ranking",
-            "/data-health",
-            "/missing-data",
-            "/gps-integrity",
-            "/blocks",
-            "/fleet-supply",
-            "/schedule-diff",
-            "/cities",
-        }:
+        if scope["path"] in CANCELLED_ON_DISCONNECT:
             cancellation = QueryCancellation()
             token = current_query.set(cancellation)
             try:
@@ -922,64 +509,36 @@ class Engine:
             else:
                 await respond(send, 200, methods(), cleaning_version=self.store.cleaning_version)
             return
-        require_public_city = (b"x-transit-require-public-city", b"1") in scope["headers"]
-        warm = (b"x-transit-warm", b"1") in scope["headers"]
-        if scope["path"] == "/data-health":
-            await self._data_health(scope["query_string"], send, warm=warm)
-            return
-        if scope["path"] == "/missing-data":
-            await self._missing_data(scope["query_string"], send, warm=warm)
-            return
-        if scope["path"] == "/gps-integrity":
-            await self._gps_integrity(scope["query_string"], send, warm=warm)
-            return
-        if scope["path"] == "/blocks":
-            await self._blocks(scope["query_string"], send, warm=warm)
-            return
-        if scope["path"] == "/fleet-supply":
-            await self._fleet_supply(scope["query_string"], send, warm=warm)
-            return
-        if scope["path"] == "/schedule-diff":
-            await self._schedule_diff(scope["query_string"], send, warm=warm)
-            return
-        if scope["path"] == "/feed-validation":
-            await self._feed_validation(scope["query_string"], send, warm=warm)
-            return
-        route = scope["path"]
-        if route not in SCHEDULE_ROUTES | {"/measure", "/ranking"}:
+        row = ENGINE_QUESTIONS.get(scope["path"])
+        if row is None:
             await respond(send, 404, {"message": "not found"})
             return
+        await self._ask(
+            row,
+            scope["query_string"],
+            send,
+            warm=(b"x-transit-warm", b"1") in scope["headers"],
+            require_public_city=(b"x-transit-require-public-city", b"1") in scope["headers"],
+        )
+
+    async def _ask(
+        self,
+        row: QuestionRow,
+        raw: bytes,
+        send: ASGISendCallable,
+        *,
+        warm: bool,
+        require_public_city: bool,
+    ) -> None:
+        """Run one catalogue question: parse, check the city, pick a lane and answer."""
+        arguments = cast(Callable[[dict[str, str]], Any], row.arguments)
         try:
-            question: Question | Ranking | str
-            language: Language
-            include_method = True
-            raw = scope["query_string"]
-            lines = None
-            if route in SCHEDULE_ROUTES:
-                scoped_map = route == "/schedule-map"
-                if scoped_map and (len(raw) > 4096 or re.search(rb"%(?![a-fA-F0-9]{2})", raw)):
-                    raise ValueError("invalid query encoding or length")
-                fields = parse_qs(
-                    raw.decode("ascii"),
-                    strict_parsing=True,
-                    max_num_fields=2 if scoped_map else 1,
-                    keep_blank_values=scoped_map,
-                    errors="strict" if scoped_map else "replace",
-                )
-                if "city" not in fields or any(len(values) != 1 for values in fields.values()):
-                    raise ValueError("provide city")
-                if set(fields) - ({"city", "lines"} if scoped_map else {"city"}):
-                    raise ValueError("unknown parameter")
-                if "lines" in fields:
-                    lines = set(_line_ids(fields["lines"][0]))
-                question, output, language = fields["city"][0], "json", "en"
-            else:
-                question, output, language, include_method = _question(
-                    raw, ranking=route == "/ranking"
-                )
-                if require_public_city:
-                    selection = question.question if isinstance(question, Ranking) else question
-                    await asyncio.to_thread(public_declaration, selection.city)
+            fields = row.fields(raw)
+            parsed = arguments(fields)
+            if row.public_city == "always" or (
+                row.public_city == "on_request" and require_public_city
+            ):
+                await asyncio.to_thread(public_declaration, fields["city"])
         except UnicodeError:
             await respond(send, 400, {"message": "invalid query encoding"})
             return
@@ -987,68 +546,35 @@ class Engine:
             await respond(send, 400, {"message": str(error)})
             return
 
-        if isinstance(question, Question) and question.measure in STRETCH_MEASURES:
+        if row.detached is not None and row.detached(parsed):
+            question, output, language, include_method = parsed
             await self._stretch(question, output, language, include_method, send, warm=warm)
             return
-        lane = self.record
-        if isinstance(question, str):
-            lane = self.catalogue
-        elif warm or is_heavy(question):
-            # Background warm queries use the heavy lane so public Record slots stay free.
-            lane = self.heavy
-        elif (
-            isinstance(question, Question)
-            and output == "json"
-            and (question.end - question.start).days < 31
-            and SELECTIONS[question.measure][0].id == ALERT_COUNTS_ID
-        ):
-            # Alert questions read the compact advisory history. Long exports
-            # and rankings can read additional data and stay on the record lane.
-            lane = self.quick
+        lane = {"record": self.record, "heavy": self.heavy, "catalogue": self.catalogue}[
+            cast(str, row.lane)
+        ]
+        if lane is self.record:
+            if warm or (row.heavy is not None and row.heavy(parsed)):
+                # Background warm queries use the heavy lane so public Record slots stay free.
+                lane = self.heavy
+            elif row.quick is not None and row.quick(parsed):
+                lane = self.quick
+        store = self.small_store if row.small_store or lane is self.quick else self.store
+        answer = cast(Callable[[Store, Any], tuple[dict[str, Any] | str, int]], row.answer)
 
-        def run_query() -> tuple[dict[str, Any] | str, int]:
+        def work() -> tuple[dict[str, Any] | str, int]:
             check_query()
-            if isinstance(question, str):
-                if route in {"/schedule-index", "/schedule-map", "/corridor-map"}:
-                    declaration, _ = public_declaration(question)
-                    today = datetime.now(UTC).astimezone(service_zone(declaration)).date()
-                    # From today: a city's first day has an index ahead of its clean day.
-                    schedule = schedule_index(
-                        self.small_store, question, today,
-                        index=(
-                            "corridors" if route == "/corridor-map"
-                            else "maps" if route == "/schedule-map"
-                            else "search"
-                        ),
-                    )
-                    if schedule is not None and lines is not None:
-                        shapes = schedule["route_shapes"]
-                        schedule["route_shapes"] = {
-                            line: shapes[line] for line in sorted(lines) if line in shapes
-                        }
-                    return {"schedule": schedule}, 0
-                return search_index(self.small_store, question), 0
-            if isinstance(question, Ranking):
-                answer = rank(self.store, question, with_reference=output == "json")
-                answer["excluded_count"] = len(answer["excluded"])
-                answer["excluded"] = answer["excluded"][: question.limit]
-                if not include_method:
-                    answer = without_method_text(answer)
-                payload = ranking_csv(answer, language) if output == "csv" else answer
-            else:
-                answer = ask(self.small_store if lane is self.quick else self.store, question)
-                if not include_method:
-                    answer = without_method_text(answer)
-                payload = answer_csv(answer, language) if output == "csv" else answer
-            return payload, len(answer["evidence"]["days_pending"])
+            return answer(store, parsed)
 
+        error_label, error_message = row.failure
         await self._run_coalesced(
-            self._singleflight_key(scope["method"], route, raw),
+            self._singleflight_key("GET", row.path, raw),
             lane,
-            run_query,
+            work,
             send,
-            error_label="engine query",
-            error_message="query failed",
+            error_label=error_label,
+            error_message=error_message,
+            value_error_400=row.value_errors_are_400,
             warm=warm,
         )
 
@@ -1133,227 +659,6 @@ class Engine:
             send, 200, payload, timing=timing, cleaning_version=self.store.cleaning_version,
             days_pending=len(answer["evidence"]["days_pending"]),
         )  # fmt: skip
-
-    async def _data_health(
-        self, raw: bytes, send: ASGISendCallable, *, warm: bool = False
-    ) -> None:
-        try:
-            city, start, end = _health(raw)
-            # A private city has no answer, whoever asks, like /measure and /ranking.
-            await asyncio.to_thread(public_declaration, city)
-        except UnicodeError:
-            await respond(send, 400, {"message": "invalid query encoding"})
-            return
-        except ValueError as error:
-            await respond(send, 400, {"message": str(error)})
-            return
-
-        def run_health() -> tuple[dict[str, Any] | str, int]:
-            answer = data_health(self.store, city, start, end)
-            days_pending = sum(
-                day["status"] not in {"present", "not_measured"} for day in answer["days"]
-            )
-            return answer, days_pending
-
-        # Same admission as /measure, so health cannot bypass the overload limits.
-        await self._run_coalesced(
-            self._singleflight_key("GET", "/data-health", raw),
-            self.heavy if warm else self.record,
-            run_health,
-            send,
-            error_label="data health",
-            error_message="data health failed",
-            value_error_400=True,
-            warm=warm,
-        )
-
-    async def _missing_data(
-        self, raw: bytes, send: ASGISendCallable, *, warm: bool = False
-    ) -> None:
-        try:
-            city, start, end, group, output, language = _range_diagnostic_params(raw)
-            await asyncio.to_thread(public_declaration, city)
-        except UnicodeError:
-            await respond(send, 400, {"message": "invalid query encoding"})
-            return
-        except ValueError as error:
-            await respond(send, 400, {"message": str(error)})
-            return
-
-        def run_missing() -> tuple[dict[str, Any] | str, int]:
-            answer = missing_data(self.store, city, start, end)
-            payload: dict[str, Any] | str = (
-                missing_data_csv(answer, language, group=group) if output == "csv" else answer
-            )
-            return payload, int(answer["evidence"]["days_pending"])
-
-        await self._run_coalesced(
-            self._singleflight_key("GET", "/missing-data", raw),
-            self.heavy if warm else self.record,
-            run_missing,
-            send,
-            error_label="missing data",
-            error_message="missing data failed",
-            value_error_400=True,
-            warm=warm,
-        )
-
-    async def _gps_integrity(
-        self, raw: bytes, send: ASGISendCallable, *, warm: bool = False
-    ) -> None:
-        try:
-            city, start, end, group, output, language = _range_diagnostic_params(raw)
-            await asyncio.to_thread(public_declaration, city)
-        except UnicodeError:
-            await respond(send, 400, {"message": "invalid query encoding"})
-            return
-        except ValueError as error:
-            await respond(send, 400, {"message": str(error)})
-            return
-
-        def run_gps() -> tuple[dict[str, Any] | str, int]:
-            answer = gps_integrity(self.store, city, start, end)
-            payload: dict[str, Any] | str = (
-                gps_integrity_csv(answer, language, group=group) if output == "csv" else answer
-            )
-            return payload, int(answer["evidence"]["days_pending"])
-
-        # Period scan over vehicle positions uses the heavy lane so record queries stay fast.
-        await self._run_coalesced(
-            self._singleflight_key("GET", "/gps-integrity", raw),
-            self.heavy,
-            run_gps,
-            send,
-            error_label="gps integrity",
-            error_message="gps integrity failed",
-            value_error_400=True,
-            warm=warm,
-        )
-
-    async def _blocks(
-        self, raw: bytes, send: ASGISendCallable, *, warm: bool = False
-    ) -> None:
-        try:
-            city, day, block, vehicle, line, fmt, language = _blocks_params(raw)
-            await asyncio.to_thread(public_declaration, city)
-        except UnicodeError:
-            await respond(send, 400, {"message": "invalid query encoding"})
-            return
-        except ValueError as error:
-            await respond(send, 400, {"message": str(error)})
-            return
-
-        def run_blocks() -> tuple[dict[str, Any] | str, int]:
-            answer = block_shifts(
-                self.store,
-                city,
-                day,
-                block=block,
-                vehicle=vehicle,
-                line=line,
-            )
-            payload: dict[str, Any] | str = (
-                block_shifts_csv(answer, language) if fmt == "csv" else answer
-            )
-            return payload, int(answer["evidence"]["days_pending"])
-
-        await self._run_coalesced(
-            self._singleflight_key("GET", "/blocks", raw),
-            self.heavy if warm else self.record,
-            run_blocks,
-            send,
-            error_label="block shifts",
-            error_message="block shifts failed",
-            value_error_400=True,
-            warm=warm,
-        )
-
-    async def _fleet_supply(
-        self, raw: bytes, send: ASGISendCallable, *, warm: bool = False
-    ) -> None:
-        try:
-            city, day, step, fmt, language = _fleet_supply_params(raw)
-            await asyncio.to_thread(public_declaration, city)
-        except UnicodeError:
-            await respond(send, 400, {"message": "invalid query encoding"})
-            return
-        except ValueError as error:
-            await respond(send, 400, {"message": str(error)})
-            return
-
-        def run_supply() -> tuple[dict[str, Any] | str, int]:
-            answer = fleet_supply(self.store, city, day, step=step)
-            payload: dict[str, Any] | str = (
-                fleet_supply_csv(answer, language) if fmt == "csv" else answer
-            )
-            return payload, int(answer["evidence"]["days_pending"])
-
-        await self._run_coalesced(
-            self._singleflight_key("GET", "/fleet-supply", raw),
-            self.heavy if warm else self.record,
-            run_supply,
-            send,
-            error_label="fleet supply",
-            error_message="fleet supply failed",
-            value_error_400=True,
-            warm=warm,
-        )
-
-    async def _schedule_diff(
-        self, raw: bytes, send: ASGISendCallable, *, warm: bool = False
-    ) -> None:
-        try:
-            city, before, after, line, direction, output, language = _schedule_diff_params(raw)
-            await asyncio.to_thread(public_declaration, city)
-        except UnicodeError:
-            await respond(send, 400, {"message": "invalid query encoding"})
-            return
-        except ValueError as error:
-            await respond(send, 400, {"message": str(error)})
-            return
-
-        def run_diff() -> tuple[dict[str, Any] | str, int]:
-            answer = schedule_diff(
-                self.store, city, before, after, line=line, direction=direction
-            )
-            payload: dict[str, Any] | str = (
-                schedule_diff_csv(answer, language) if output == "csv" else answer
-            )
-            return payload, int(answer["evidence"]["days_pending"])
-
-        await self._run_coalesced(
-            self._singleflight_key("GET", "/schedule-diff", raw),
-            self.heavy if warm else self.record,
-            run_diff,
-            send,
-            error_label="schedule diff",
-            error_message="schedule diff failed",
-            value_error_400=True,
-            warm=warm,
-        )
-
-    async def _feed_validation(
-        self, raw: bytes, send: ASGISendCallable, *, warm: bool = False
-    ) -> None:
-        try:
-            city, day = _feed_validation_params(raw)
-            await asyncio.to_thread(public_declaration, city)
-        except UnicodeError:
-            await respond(send, 400, {"message": "invalid query encoding"})
-            return
-        except ValueError as error:
-            await respond(send, 400, {"message": str(error)})
-            return
-
-        await self._run_coalesced(
-            self._singleflight_key("GET", "/feed-validation", raw),
-            self.catalogue,
-            lambda: ({"city": city, "validation": feed_validation(self.small_store, city, day)}, 0),
-            send,
-            error_label="feed validation",
-            error_message="feed validation failed",
-            warm=warm,
-        )
 
 
 def main() -> None:
