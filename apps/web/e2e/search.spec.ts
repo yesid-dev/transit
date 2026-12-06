@@ -7,6 +7,7 @@ import { SURFACE_NAV } from '../src/lib/content/nav';
 import { copy as searchCopy } from '../src/lib/features/search/search.copy';
 import { PUBLISHED_LOCALES } from '../src/lib/i18n/config';
 import { localizeHref } from '../src/lib/i18n/routing';
+import { readAfterFrame, wheelOver } from './wheel-scroll';
 
 const fixture = (name: string) =>
 	JSON.parse(readFileSync(new URL(`./${name}`, import.meta.url), 'utf8'));
@@ -343,17 +344,17 @@ test('desktop header search scrolls its results list on mouse wheel over the lis
 	expect(overflow).toBeGreaterThan(240);
 
 	// Wheel over the results list scrolls the list and keeps the page still.
-	const listBox = (await scroller.boundingBox())!;
-	await page.mouse.move(listBox.x + listBox.width / 2, listBox.y + listBox.height / 2);
-	await page.mouse.wheel(0, 240);
-	await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+	await wheelOver(page, scroller, 0, 240);
+	await expect
+		.poll(() => readAfterFrame(page, () => scroller.evaluate((el) => el.scrollTop)))
+		.toBeGreaterThan(0);
 	const afterListWheel = await scroller.evaluate((el) => el.scrollTop);
 	expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
 	// Wheel over the search input itself scrolls the results list further without scrolling the page.
-	const inputBox = (await input.boundingBox())!;
-	await page.mouse.move(inputBox.x + inputBox.width / 2, inputBox.y + inputBox.height / 2);
-	await page.mouse.wheel(0, 240);
-	await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(afterListWheel);
+	await wheelOver(page, input, 0, 240);
+	await expect
+		.poll(() => readAfterFrame(page, () => scroller.evaluate((el) => el.scrollTop)))
+		.toBeGreaterThan(afterListWheel);
 	expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });

@@ -58,9 +58,11 @@ export function healthFrom(shape: HealthShape): FeedHealth {
 		case 'retrying':
 			return {
 				state: 'retrying',
-				retained: shape.retained ? { age, behind: shape.isStale ?? false } : null,
+				retained: shape.retained ? { age, behind: shape.isStale ?? false, gap: 'transit' } : null,
 			};
-		default:
+		case 'not-tracked':
+		case 'never-loaded':
+		case 'failed-no-data':
 			return { state: shape.state };
 	}
 }

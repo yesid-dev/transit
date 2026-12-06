@@ -128,7 +128,10 @@ describe.each(['en', 'fr'] as const)('Live notice in %s', (locale) => {
 			const result = present({ vehicles: stale(), trips }, { locale });
 			expect(result.notice).toMatchObject({
 				kind: 'partial-stall',
-				message: liveDataLate('unknown', null, locale, { age: null, some: true }),
+				message:
+					locale === 'fr'
+						? 'Une partie des données en direct affichées est en retard.'
+						: 'Some live data shown is late.',
 				tone: 'warning',
 			});
 			expect(result.bannerState).toBe('partial-stall');
@@ -213,6 +216,17 @@ describe.each(['en', 'fr'] as const)('Live notice in %s', (locale) => {
 			);
 			expect(result.stamp.ageText).toBe(liveDataLateShort(gap, agency, locale));
 		}
+	});
+	it('keeps Transit’s cause on the banner and stamp while retrying stale retained data', () => {
+		const retrying = present(
+			{ vehicles: family({ state: 'retrying', retained: true, isStale: true, ageSeconds: 300 }) },
+			{ locale },
+		);
+		expect(retrying.notice).toMatchObject({
+			kind: 'whole-feed-stall',
+			message: liveDataLate('transit', null, locale, { age: formatRelativeSeconds(300, locale) }),
+		});
+		expect(retrying.stamp.ageText).toBe(liveDataLateShort('transit', null, locale));
 	});
 });
 

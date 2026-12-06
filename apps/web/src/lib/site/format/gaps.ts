@@ -164,23 +164,24 @@ export function roomOnBoardUnavailable(agency: AgencyName, locale: Locale, publi
 export type LiveDataGap = 'source-unreadable' | 'source-unreachable' | 'transit' | 'unknown';
 
 /**
- * The Live notice for late live data, in one or two short sentences: whose gap it is, then what
- * is shown and when it was last updated. `age` is a relative time ("5 minutes ago"), or null when
- * it is unknown. With `some`, only part of what the page shows is late, so no age is given.
- * An unknown gap blames no one: it says plainly that the data is late.
+ * The Live notice for late live data, in one or two short sentences: whose gap it is, then when
+ * the data was last updated (and, when `shown` is true, that the retained data is still shown).
+ * `age` is a relative time ("5 minutes ago"), or null when it is unknown. With `some`, only part
+ * of what the page shows is late, so no age is given. An unknown gap blames no one: it says
+ * plainly that the data is late.
  */
 export function liveDataLate(
 	gap: LiveDataGap,
 	agency: AgencyName | null,
 	locale: Locale,
-	{ age, some = false }: { age: string | null; some?: boolean },
+	{ age, some = false, shown = true }: { age: string | null; some?: boolean; shown?: boolean },
 ) {
 	const fr = agency ? frenchAgency(agency) : null;
 	const cause = {
 		'source-unreadable': either(
 			locale,
 			`${agency?.name ?? 'The agency'} published a live file that could not be read.`,
-			`${fr?.start ?? 'La société de transport'} a publié un fichier en direct illisible.`,
+			`${fr?.start ?? 'La société de transport'} a publié des données en direct illisibles.`,
 		),
 		'source-unreachable': either(
 			locale,
@@ -194,36 +195,65 @@ export function liveDataLate(
 		),
 		unknown: null,
 	}[gap];
-	const shown = some
-		? either(locale, 'Some data shown is late.', 'Une partie des données affichées est en retard.')
-		: gap === 'source-unreadable'
-			? age
-				? either(
-						locale,
-						`Showing the last readable data, updated ${age}.`,
-						`Les dernières données lisibles, mises à jour ${age}, restent affichées.`,
-					)
-				: either(
-						locale,
-						'Showing the last readable data.',
-						'Les dernières données lisibles restent affichées.',
-					)
-			: age
-				? either(
-						locale,
-						`Showing data last updated ${age}.`,
-						`Les données affichées ont été mises à jour ${age}.`,
-					)
-				: cause
+	if (some && !cause) {
+		return shown
+			? either(
+					locale,
+					'Some live data shown is late.',
+					'Une partie des données en direct affichées est en retard.',
+				)
+			: either(
+					locale,
+					'Some live data is late.',
+					'Une partie des données en direct est en retard.',
+				);
+	}
+	const second = some
+		? shown
+			? either(
+					locale,
+					'Some data shown is late.',
+					'Une partie des données affichées est en retard.',
+				)
+			: either(locale, 'Some live data is late.', 'Une partie des données en direct est en retard.')
+		: shown
+			? gap === 'source-unreadable'
+				? age
 					? either(
 							locale,
-							'Showing the last data received.',
-							'Les dernières données reçues restent affichées.',
+							`Showing the last readable data, updated ${age}.`,
+							`Les dernières données lisibles, mises à jour ${age}, restent affichées.`,
 						)
-					: null;
-	if (cause) return `${cause} ${shown}`;
-	if (some || age)
-		return `${either(locale, 'Live data is late.', 'Les données en direct sont en retard.')} ${shown}`;
+					: either(
+							locale,
+							'Showing the last readable data.',
+							'Les dernières données lisibles restent affichées.',
+						)
+				: age
+					? either(
+							locale,
+							`Showing data last updated ${age}.`,
+							`Les données affichées ont été mises à jour ${age}.`,
+						)
+					: cause
+						? either(
+								locale,
+								'Showing the last data received.',
+								'Les dernières données reçues restent affichées.',
+							)
+						: null
+			: age
+				? gap === 'source-unreadable'
+					? either(
+							locale,
+							`Last readable update: ${age}.`,
+							`Dernière mise à jour lisible\u00a0: ${age}.`,
+						)
+					: either(locale, `Last update: ${age}.`, `Dernière mise à jour\u00a0: ${age}.`)
+				: null;
+	if (cause) return second ? `${cause} ${second}` : cause;
+	if (second)
+		return `${either(locale, 'Live data is late.', 'Les données en direct sont en retard.')} ${second}`;
 	return either(
 		locale,
 		'Live data is late, and its last update time is unknown.',
@@ -239,12 +269,12 @@ export function liveDataLateShort(gap: LiveDataGap, agency: AgencyName | null, l
 			return either(
 				locale,
 				`unreadable file from ${agency?.name ?? 'the agency'}`,
-				`fichier illisible ${fr?.of ?? 'de la société de transport'}`,
+				`données illisibles ${fr?.of ?? 'de la société de transport'}`,
 			);
 		case 'source-unreachable':
 			return either(
 				locale,
-				`${agency?.name ?? 'the agency'} not answering`,
+				`${agency?.name ?? 'agency'} not answering`,
 				`${fr?.subject ?? 'la société de transport'} ne répond pas`,
 			);
 		case 'transit':

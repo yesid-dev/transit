@@ -11,6 +11,7 @@
 		type CaptureSnapshot,
 		type CaptureTripReport,
 	} from '#lib/live/captureSnapshot.ts';
+	import { feedAge } from '#lib/live/feedHealth.ts';
 	import { capturePageHealth, lateNotice } from '#lib/live/liveNotice.ts';
 	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import { page } from '$app/state';
@@ -155,7 +156,10 @@
 	waiting = false,
 )}
 	{@const feed = captureFamily(snapshot, 'vehicle_positions')}
-	{@const late = lateNotice(capturePageHealth('line', { snapshot }, now), { agency, locale })}
+	{@const health = capturePageHealth('line', { snapshot }, now)}
+	{@const healthAge = feedAge(health[0])}
+	{@const age = healthAge?.seconds ?? null}
+	{@const late = lateNotice(health, { agency, locale, shown: false, countNoData: false })}
 	{@const rows = describeRows(snapshot, now)}
 	{@const live = rows !== null && (!!rows.length || knownLine)}
 	{@const counts = vehicleCounts(rows ?? [])}
@@ -166,15 +170,16 @@
 		share: counts[status],
 		valueLabel: countedUnit(counts[status], 'vehicle', locale),
 	}))}
-	{@const capturedAt = feed?.captured_at}
-	{@const age = capturedAt ? Math.max(0, now - Date.parse(capturedAt)) / 1000 : null}
-	{@const stamp = capturedAt
-		? tickingLiveStamp(new Date(capturedAt), locale, {
-				now,
-				late: !!late,
-				label: late ? liveStampAge(age, locale, 'behind') : undefined,
-			})
-		: undefined}
+	{@const stamp =
+		healthAge?.timestamp != null
+			? tickingLiveStamp(new Date(healthAge.timestamp), locale, {
+					now,
+					late: !!late,
+					label: late ? liveStampAge(age, locale, 'behind') : undefined,
+				})
+			: late
+				? { kind: 'live' as const, late: true, label: liveStampAge(null, locale, 'behind') }
+				: undefined}
 	{@const silent = lineSilentCount(snapshot, line, now)}
 	{@const limits =
 		historical &&

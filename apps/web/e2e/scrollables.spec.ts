@@ -1,6 +1,7 @@
-import { expect, test, type CDPSession, type Locator, type Page } from '@playwright/test';
+import { expect, test, type CDPSession, type Locator } from '@playwright/test';
 import { localizeHref } from '../src/lib/i18n/routing';
 import { navPillCopy } from '../src/lib/i18n/messages';
+import { readAfterFrame, wheelOver } from './wheel-scroll';
 
 const SEARCH_INDEX_FIXTURE = {
 	schedule: {
@@ -23,18 +24,6 @@ const SEARCH_INDEX_FIXTURE = {
 	vehicles: [],
 	vehicle_state: 'ready',
 };
-
-async function wheelOver(
-	page: Page,
-	target: Locator,
-	deltaX: number,
-	deltaY: number,
-): Promise<void> {
-	const box = (await target.boundingBox())!;
-	expect(box).not.toBeNull();
-	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-	await page.mouse.wheel(deltaX, deltaY);
-}
 
 async function touchSwipe(
 	cdp: CDPSession,
@@ -113,7 +102,9 @@ test.describe('native scrollables on desktop', () => {
 
 		const beforePageY = await page.evaluate(() => window.scrollY);
 		await wheelOver(page, listbox, 0, 200);
-		await expect.poll(() => listbox.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+		await expect
+			.poll(() => readAfterFrame(page, () => listbox.evaluate((el) => el.scrollTop)))
+			.toBeGreaterThan(0);
 		expect(await page.evaluate(() => window.scrollY)).toBe(beforePageY);
 	});
 
@@ -136,7 +127,9 @@ test.describe('native scrollables on desktop', () => {
 
 		expect(await scroller.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(200);
 		await wheelOver(page, scroller, 0, 220);
-		await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+		await expect
+			.poll(() => readAfterFrame(page, () => scroller.evaluate((el) => el.scrollTop)))
+			.toBeGreaterThan(0);
 		expect(await page.evaluate(() => window.scrollY)).toBe(0);
 	});
 
@@ -152,7 +145,9 @@ test.describe('native scrollables on desktop', () => {
 			.poll(() => details.evaluate((el) => el.scrollHeight - el.clientHeight))
 			.toBeGreaterThan(20);
 		await wheelOver(page, details, 0, 180);
-		await expect.poll(() => details.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+		await expect
+			.poll(() => readAfterFrame(page, () => details.evaluate((el) => el.scrollTop)))
+			.toBeGreaterThan(0);
 
 		const leftRail = page.locator(
 			'.app-frame-controls-rail[data-slot="surface-rail"]:not(.surface-rail--mobile)',
@@ -162,7 +157,9 @@ test.describe('native scrollables on desktop', () => {
 			.poll(() => leftRail.evaluate((el) => el.scrollHeight - el.clientHeight))
 			.toBeGreaterThan(20);
 		await wheelOver(page, leftRail, 0, 180);
-		await expect.poll(() => leftRail.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+		await expect
+			.poll(() => readAfterFrame(page, () => leftRail.evaluate((el) => el.scrollTop)))
+			.toBeGreaterThan(0);
 	});
 
 	test('sticky rail, horizontal hour grid, and centered dialog scroll natively on desktop', async ({
@@ -184,7 +181,9 @@ test.describe('native scrollables on desktop', () => {
 			.poll(() => rail.evaluate((el) => el.scrollHeight - el.clientHeight))
 			.toBeGreaterThan(20);
 		await wheelOver(page, rail, 0, 180);
-		await expect.poll(() => rail.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+		await expect
+			.poll(() => readAfterFrame(page, () => rail.evaluate((el) => el.scrollTop)))
+			.toBeGreaterThan(0);
 
 		// Horizontal hour grid overflows at 1024px and scrolls sideways on horizontal wheel.
 		const hourGridScroll = page.locator('#hours [data-slot="hour-grid"] .scroll');
@@ -195,7 +194,9 @@ test.describe('native scrollables on desktop', () => {
 			.toBeGreaterThan(10);
 		const beforeLeft = await hourGridScroll.evaluate((el) => el.scrollLeft);
 		await wheelOver(page, hourGridScroll, beforeLeft > 0 ? -180 : 180, 0);
-		await expect.poll(() => hourGridScroll.evaluate((el) => el.scrollLeft)).not.toBe(beforeLeft);
+		await expect
+			.poll(() => readAfterFrame(page, () => hourGridScroll.evaluate((el) => el.scrollLeft)))
+			.not.toBe(beforeLeft);
 
 		// Centered Cite sheet dialog body scrolls vertically while background page stays fixed.
 		await page.setViewportSize({ width: 1280, height: 260 });
@@ -212,7 +213,9 @@ test.describe('native scrollables on desktop', () => {
 			.toBeGreaterThan(20);
 		const beforeDialogPageY = await page.evaluate(() => window.scrollY);
 		await wheelOver(page, sheetBody, 0, 200);
-		await expect.poll(() => sheetBody.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+		await expect
+			.poll(() => readAfterFrame(page, () => sheetBody.evaluate((el) => el.scrollTop)))
+			.toBeGreaterThan(0);
 		expect(await page.evaluate(() => window.scrollY)).toBe(beforeDialogPageY);
 	});
 });

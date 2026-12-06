@@ -116,20 +116,68 @@ describe('Feed health from a capture answer', () => {
 	});
 
 	it.each([
-		['asked five minutes ago, during a long outage', ago(300), 'source-unreadable'],
-		['not asked for ten minutes', ago(600), 'unknown'],
-		['with no time of the last attempt', undefined, 'unknown'],
-	] as const)('names a source only while it is still being asked (%s)', (_, attempted_at, gap) => {
-		const health = captureFeedHealth(
-			feed('vehicle_positions', {
-				captured_at: ago(900),
-				source_at: ago(900),
-				attempted_at,
-				attempt_failure: 'source_unreadable',
-			}),
-			NOW,
-		);
-		expect(health).toMatchObject({ state: 'stale', gap });
+		['asked 329 s ago, just under the retry ceiling', ago(329), 60, 'source-unreadable'],
+		['asked 330 s ago, at the retry ceiling', ago(330), 60, 'unknown'],
+		['asked five minutes ago, during a long outage', ago(300), 60, 'source-unreadable'],
+		['asked 599 s ago on a feed fresh for 600 s', ago(599), 600, 'source-unreadable'],
+		['asked 600 s ago on a feed fresh for 600 s', ago(600), 600, 'unknown'],
+		['not asked for ten minutes', ago(600), 60, 'unknown'],
+		['with an attempt 5 s ahead of the clock', ago(-5), 60, 'source-unreadable'],
+		['with an attempt 6 s ahead of the clock', ago(-6), 60, 'unknown'],
+		['with no time of the last attempt', undefined, 60, 'unknown'],
+	] as const)(
+		'names a source only while it is still being asked (%s)',
+		(_, attempted_at, fresh_for_seconds, gap) => {
+			const health = captureFeedHealth(
+				feed('vehicle_positions', {
+					captured_at: ago(900),
+					source_at: ago(900),
+					fresh_for_seconds,
+					attempted_at,
+					attempt_failure: 'source_unreadable',
+				}),
+				NOW,
+			);
+			expect(health).toMatchObject({ state: 'stale', gap });
+		},
+	);
+
+	it('blames no one when the clock is NaN or the capture state is unknown', () => {
+		const staleAnswer = feed('vehicle_positions', {
+			captured_at: ago(900),
+			source_at: ago(900),
+			attempted_at: ago(10 * 86_400),
+			attempt_failure: 'source_unreadable',
+		});
+		expect(captureFeedHealth(staleAnswer, Number.NaN)).toMatchObject({
+			state: 'stale',
+			age: null,
+			gap: 'unknown',
+		});
+
+		const futureCapture = feed('vehicle_positions', {
+			captured_at: ago(-600),
+			source_at: ago(-600),
+			attempted_at: ago(5),
+			attempt_failure: 'source_unreadable',
+		});
+		expect(captureFeedHealth(futureCapture, NOW)).toMatchObject({
+			state: 'stale',
+			age: null,
+			gap: 'unknown',
+		});
+
+		const unparseableCapture = feed('trip_updates', {
+			captured_at: 'not-a-timestamp',
+			source_at: null,
+			attempted_at: ago(5),
+			attempt_failure: 'source_unreachable',
+		});
+		expect(captureFeedHealth(unparseableCapture, NOW)).toMatchObject({
+			state: 'stale',
+			age: null,
+			gap: 'unknown',
+		});
 	});
 
 	it('reads the age from the frozen source time of a vehicle capture', () => {
@@ -185,13 +233,37 @@ describe('Feed health from the live store', () => {
 			name: 'retry with nothing held',
 			input: { payload: null, phase: 'loading', consecutiveFailures: 1 },
 			old: 'retrying',
-			view: { state: 'retrying', isStale: false, retained: false, notice: 'refresh-unavailable' },
+			view: {
+				state: 'retrying',
+				isStale: false,
+				retained: false,
+				notice: 'refresh-unavailable',
+				gap: 'unknown',
+			},
 		},
 		{
-			name: 'retry with data held',
+			name: 'retry with current data held',
 			input: { phase: 'loading', consecutiveFailures: 1 },
 			old: 'retrying',
-			view: { state: 'retrying', isStale: false, retained: true, notice: 'refresh-unavailable' },
+			view: {
+				state: 'retrying',
+				isStale: false,
+				retained: true,
+				notice: 'refresh-unavailable',
+				gap: 'transit',
+			},
+		},
+		{
+			name: 'retry with stale data held',
+			input: { phase: 'loading', consecutiveFailures: 1, payload: { generated_utc: ago(300) } },
+			old: 'retrying',
+			view: {
+				state: 'retrying',
+				isStale: true,
+				retained: true,
+				notice: 'refresh-unavailable',
+				gap: 'transit',
+			},
 		},
 		{
 			name: 'current',
@@ -275,6 +347,78 @@ describe('Feed health from the live store', () => {
 		expect(health).toMatchObject({ state: 'stale', gap: 'source-unreadable' });
 	});
 
+	it('names Transit when a store refresh fails while holding an answer that blamed the source', () => {
+		const health = storeFeedHealth(
+			evidence({
+				phase: 'failed',
+				consecutiveFailures: 1,
+				payload: {
+					generated_utc: ago(10),
+					captureFeed: feed('vehicle_positions', {
+						captured_at: ago(900),
+						source_at: ago(900),
+						attempted_at: ago(5),
+						attempt_failure: 'source_unreadable',
+					}),
+				},
+			}),
+		);
+		expect(health).toMatchObject({ state: 'refresh-unavailable', behind: true, gap: 'transit' });
+	});
+
+	it('gives a null age and unknown gap when a vehicle capture source or publication time is ahead', () => {
+		const futureSource = feed('vehicle_positions', {
+			captured_at: ago(10),
+			source_at: ago(-600),
+			attempted_at: ago(5),
+			attempt_failure: 'source_unreadable',
+		});
+		const fromCapture = captureFeedHealth(futureSource, NOW);
+		const fromStore = storeFeedHealth(
+			evidence({
+				payload: { generated_utc: ago(10), captureFeed: futureSource },
+			}),
+		);
+		expect(fromCapture).toMatchObject({ state: 'stale', age: null, gap: 'unknown' });
+		expect(fromStore).toMatchObject({ state: 'stale', age: null, gap: 'unknown' });
+
+		const normalFeed = feed('vehicle_positions', {
+			captured_at: ago(10),
+			source_at: ago(10),
+			attempted_at: ago(5),
+			attempt_failure: 'source_unreachable',
+		});
+		const futurePubCapture = captureFeedHealth(normalFeed, NOW, { publishedAt: ago(-600) });
+		const futurePubStore = storeFeedHealth(
+			evidence({
+				payload: {
+					generated_utc: ago(10),
+					captureFeed: normalFeed,
+					capturePublishedAt: ago(-600),
+				},
+			}),
+		);
+		expect(futurePubCapture).toMatchObject({ state: 'stale', age: null, gap: 'unknown' });
+		expect(futurePubStore).toMatchObject({ state: 'stale', age: null, gap: 'unknown' });
+
+		expect(
+			storeFeedHealth(
+				evidence({
+					now: Number.NaN,
+					payload: {
+						generated_utc: ago(10),
+						captureFeed: feed('vehicle_positions', {
+							captured_at: ago(900),
+							source_at: ago(900),
+							attempted_at: ago(10 * 86_400),
+							attempt_failure: 'source_unreadable',
+						}),
+					},
+				}),
+			),
+		).toMatchObject({ state: 'stale', age: null, gap: 'unknown' });
+	});
+
 	it('cannot build a state with facts that belong to another', () => {
 		const age = { seconds: 5, timestamp: null, source: 'publication' } as const;
 		// @ts-expect-error A live feed carries no gap: nothing is late.
@@ -283,6 +427,19 @@ describe('Feed health from the live store', () => {
 		const neverLoadedWithAge: FeedHealth = { state: 'never-loaded', age };
 		// @ts-expect-error A live feed always has a known age.
 		const liveWithoutAge: FeedHealth = { state: 'live' };
-		expect([liveWithGap, neverLoadedWithAge, liveWithoutAge]).toHaveLength(3);
+		const retryingWithSourceGap: FeedHealth = {
+			state: 'retrying',
+			// @ts-expect-error A retry with retained data always carries Transit's gap, never the source's.
+			retained: { age, behind: true, gap: 'source-unreachable' },
+		};
+		// @ts-expect-error A retry with nothing held carries no gap.
+		const retryingEmptyWithGap: FeedHealth = { state: 'retrying', retained: null, gap: 'transit' };
+		expect([
+			liveWithGap,
+			neverLoadedWithAge,
+			liveWithoutAge,
+			retryingWithSourceGap,
+			retryingEmptyWithGap,
+		]).toHaveLength(5);
 	});
 });
