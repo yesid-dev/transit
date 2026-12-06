@@ -92,6 +92,13 @@ ALERT_POLL_SECONDS = 60
 # A mode's endpoint counts as running from this long before its first departure,
 # matching the lead a missing trip needs before it is judged.
 IDLE_LEAD_SECONDS = 300
+# Exit status for --once --require-captures when a movement feed has no capture at
+# all: nothing was collected from the agency lately, which says nothing about this
+# code. A capture that exists and cannot be read keeps the general failure, because
+# it cannot be told apart from a reader that broke. Matches sysexits.h EX_TEMPFAIL
+# and stays clear of general failures (1), CLI usage errors (2), timeout/shell
+# codes (124-127), signals (128+) and systemd internal exit codes (200-242).
+NO_CAPTURES_EXIT_CODE = 75
 
 
 def _default_capture_state(city: str) -> Path:
@@ -839,7 +846,7 @@ class LivePublisher:
         city = self.manifest.provider.provider_id
         reporting = TripReporting(self.manifest.provider.live_source_lag_seconds)
         while True:
-            failed = False
+            exit_code = 0
             try:
                 now = self._clock()
                 if not require_captures:
@@ -854,36 +861,44 @@ class LivePublisher:
                         for feed in snapshot.feeds.values()
                         if feed.family in ("vehicle_positions", "trip_updates")
                     ]
-                    if not movement or any(
-                        not feed.captured_at or feed.read_failed for feed in movement
-                    ):
-                        raise ValueError("No complete movement capture for dry check")
-                idle: set[str] = set()
-                snapshot = (
-                    replace(snapshot, silent=UNMEASURED, schedule=None)
-                    if require_captures
-                    else _scheduled_snapshot(
-                        snapshot,
-                        schedule,
-                        reporting,
-                        now,
-                        manifest=self.manifest,
-                        wait=once,
-                        idle_out=idle,
+                    if not movement:
+                        raise ValueError("No movement feeds configured for dry check")
+                    if any(feed.read_failed for feed in movement):
+                        raise ValueError("A movement capture could not be read for dry check")
+                    if any(not feed.captured_at for feed in movement):
+                        exit_code = NO_CAPTURES_EXIT_CODE
+                        LOGGER.warning(
+                            "Live dry check for %s found no movement capture to publish",
+                            city,
+                        )
+                if exit_code == 0:
+                    idle: set[str] = set()
+                    snapshot = (
+                        replace(snapshot, silent=UNMEASURED, schedule=None)
+                        if require_captures
+                        else _scheduled_snapshot(
+                            snapshot,
+                            schedule,
+                            reporting,
+                            now,
+                            manifest=self.manifest,
+                            wait=once,
+                            idle_out=idle,
+                        )
                     )
-                )
-                trip_feed = _active_trip_feed(snapshot.feeds, idle)
-                failed = not publication.publish(snapshot, now, trip_feed=trip_feed).ok
+                    trip_feed = _active_trip_feed(snapshot.feeds, idle)
+                    if not publication.publish(snapshot, now, trip_feed=trip_feed).ok:
+                        exit_code = 1
             except (OSError, BotoCoreError, ClientError, ValueError) as error:
-                failed = True
+                exit_code = 1
                 LOGGER.error(
                     "Live publication failed for %s during poll/schedule (%s)",
                     city,
                     format_storage_error(error),
                 )
             if once:
-                if failed:
-                    raise SystemExit(1) from None
+                if exit_code:
+                    raise SystemExit(exit_code) from None
                 return
             self._sleep(MOTION_POLL_SECONDS)
 
@@ -1125,7 +1140,14 @@ def main() -> None:
     )
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--at", help="Capture cutoff as an ISO timestamp for --inspect-delays")
-    parser.add_argument("--require-captures", action="store_true")
+    parser.add_argument(
+        "--require-captures",
+        action="store_true",
+        help=(
+            f"Require a capture for every movement feed; exits {NO_CAPTURES_EXIT_CODE} when a "
+            "feed has none at all and 1 on any other failure, an unreadable capture included"
+        ),
+    )
     parser.add_argument(
         "--local-dest",
         type=Path,

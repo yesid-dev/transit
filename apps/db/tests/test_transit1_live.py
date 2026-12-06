@@ -22,6 +22,7 @@ from transit_ops.live.models import (
     LiveTripUpdate,
 )
 from transit_ops.live.playback import (
+    NO_CAPTURES_EXIT_CODE,
     READ_FALLBACKS,
     LivePublisher,
 )
@@ -407,8 +408,68 @@ def test_installer_dry_check_requires_real_movement_captures(tmp_path):
     dest = LocalBronzeStorage("local", tmp_path / "scratch")
     with pytest.raises(SystemExit) as error:
         publisher.run(dest, "", once=True, require_captures=True)
+    assert error.value.code == NO_CAPTURES_EXIT_CODE
+    assert NO_CAPTURES_EXIT_CODE not in {0, 1, 2, 124, 126, 127}
+    assert NO_CAPTURES_EXIT_CODE < 128
+    assert not dest.exists("live/v2/stm.json")
+
+
+def test_installer_dry_check_fails_when_a_capture_exists_and_cannot_be_read(tmp_path):
+    raw_root = tmp_path / "raw"
+    capture(raw_root, "vehicle_positions", message(), NOW).write_bytes(b"not-a-protobuf")
+    capture(raw_root, "trip_updates", message(), NOW)
+    publisher = LivePublisher(
+        declaration_for("stm"), LocalBronzeStorage("local", raw_root), clock=lambda: NOW
+    )
+    dest = LocalBronzeStorage("local", tmp_path / "scratch")
+    with pytest.raises(SystemExit) as error:
+        publisher.run(dest, "", once=True, require_captures=True)
+    # An unreadable capture is not told apart from a reader broken by the release.
     assert error.value.code == 1
     assert not dest.exists("live/v2/stm.json")
+
+
+def test_installer_dry_check_keeps_general_failure_for_storage_and_publication_errors(tmp_path):
+    class _FailingSource(LocalBronzeStorage):
+        def list_keys(self, prefix: str):
+            err = ObjectStorageError(f"Failed to list {prefix}")
+            err.__cause__ = ClientError({"Error": {"Code": "AccessDenied"}}, "ListObjectsV2")
+            raise err
+
+    source_publisher = LivePublisher(
+        declaration_for("stm"), _FailingSource("local", tmp_path / "raw"), clock=lambda: NOW
+    )
+    dest = LocalBronzeStorage("local", tmp_path / "scratch")
+    with pytest.raises(SystemExit) as storage_error:
+        source_publisher.run(dest, "", once=True, require_captures=True)
+    assert storage_error.value.code == 1
+    assert not dest.exists("live/v2/stm.json")
+
+    raw_root = tmp_path / "valid-raw"
+    capture(raw_root, "vehicle_positions", message(), NOW)
+    capture(raw_root, "trip_updates", message(), NOW)
+
+    class _FailingDestination(LocalBronzeStorage):
+        def put_overwrite(
+            self, storage_path: str, body: bytes, *, content_type: str = "application/json"
+        ) -> str:
+            raise OSError("disk full")
+
+    publish_publisher = LivePublisher(
+        declaration_for("stm"), LocalBronzeStorage("local", raw_root), clock=lambda: NOW
+    )
+    with pytest.raises(SystemExit) as publish_error:
+        publish_publisher.run(
+            _FailingDestination("local", tmp_path / "broken-dest"),
+            "",
+            once=True,
+            require_captures=True,
+        )
+    assert publish_error.value.code == 1
+
+    ok_dest = LocalBronzeStorage("local", tmp_path / "ok-dest")
+    publish_publisher.run(ok_dest, "", once=True, require_captures=True)
+    assert ok_dest.exists("live/v2/stm.json")
 
 
 class _CountingStorage(LocalBronzeStorage):
