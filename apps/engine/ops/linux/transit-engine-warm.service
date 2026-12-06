@@ -14,7 +14,6 @@ Environment=ENGINE_ACCESS_TOKEN_FILE=%d/engine-token
 ExecStart=/opt/transit-engine/bin/bun --no-install /opt/transit-engine/current/apps/web/scripts/warm-default-views.ts
 StateDirectory=transit-engine-warm
 MemoryAccounting=yes
-MemoryHigh=192M
 MemoryMax=256M
 CPUWeight=10
 CPUQuota=50%
