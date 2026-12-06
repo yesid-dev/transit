@@ -1,4 +1,5 @@
 import json
+import logging
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
@@ -8,6 +9,7 @@ from zipfile import ZipFile
 from zoneinfo import ZoneInfo
 
 import pytest
+from botocore.exceptions import ClientError
 from google.transit.gtfs_realtime_pb2 import FeedMessage, VehiclePosition
 
 from transit_ops.clean_day_inputs import declaration_for
@@ -22,10 +24,14 @@ from transit_ops.live.models import (
 from transit_ops.live.playback import (
     READ_FALLBACKS,
     LivePublisher,
-    _publish,
-    _publish_trip_scopes,
+)
+from transit_ops.live.publication import (
+    LivePublication,
+    MemoryPublicationTarget,
+    TargetSpec,
 )
 from transit_ops.live.silent_trips import TripSpan, count_silent_trips
+from transit_ops.s3 import ObjectStorageError
 
 NOW = datetime(2026, 11, 23, 0, 0, 5, tzinfo=UTC)
 
@@ -335,15 +341,6 @@ def test_observed_empty_feed_and_corrupt_successor_keep_distinct_states(tmp_path
     assert feed.read_failed is True
 
 
-def test_local_destination_replaces_only_the_city_snapshot(tmp_path):
-    dest = LocalBronzeStorage("local", tmp_path)
-    key = "live/v2/stm.json"
-    _publish(dest, key, b'{"version":2,"vehicle_positions":[]}')
-    _publish(dest, key, b'{"version":2,"vehicle_positions":null}')
-    assert json.loads(dest.read_bytes(key))["vehicle_positions"] is None
-    assert list(dest.list_keys("live/")) == [key]
-
-
 def test_city_poll_publishes_no_inline_updates_and_scopes_durable_trip_ranges(
     tmp_path, monkeypatch
 ):
@@ -397,13 +394,11 @@ def test_city_poll_publishes_no_inline_updates_and_scopes_durable_trip_ranges(
     assert [row[0] for row in read("stop:dwelling")] == ["linked"]
 
     # A scoped publication failure must leave the main city report available.
-    monkeypatch.setattr("transit_ops.live.playback.MAX_TRIP_BUNDLE_BYTES", 1)
-    small = LocalBronzeStorage("local", tmp_path / "limited")
-    with pytest.raises(SystemExit) as error:
-        publisher.run(small, "", once=True)
-    assert error.value.code == 1
-    assert json.loads(small.read_bytes("live/v2/stm.json"))["version"] == 2
-    assert not small.exists("live/v2/stm/trips.json")
+    small = MemoryPublicationTarget()
+    outcome = LivePublication([TargetSpec(small)], max_trip_bundle_bytes=1).publish(observed, NOW)
+    assert not outcome.ok
+    assert json.loads(small.objects["live/v2/stm.json"].body)["version"] == 2
+    assert "live/v2/stm/trips.json" not in small.objects
 
 
 def test_installer_dry_check_requires_real_movement_captures(tmp_path):
@@ -640,18 +635,19 @@ def test_capture_pointer_falls_back_to_list_keys_when_unusable(tmp_path, mode):
     assert v_path.relative_to(tmp_path).as_posix() in storage.read_calls  # type: ignore[attr-defined]
 
 
-def test_unchanged_trip_partitions_skip_put_and_republish_on_change_or_failure(tmp_path):
-    dest = LocalBronzeStorage("local", tmp_path / "dest")
-    published: dict[str, tuple[str, str]] = {}
-    writes: list[str] = []
+def test_unchanged_trip_partitions_skip_put_and_republish_on_change_or_failure(monkeypatch):
+    target = MemoryPublicationTarget()
     fail_next: set[str] = set()
+    real_put = target.put
 
-    def tracked_publish(destination, key, body, mime="application/json"):
-        writes.append(key)
+    def tracked_put(key: str, body: bytes, *, content_type: str = "application/json") -> str:
         if key in fail_next:
             fail_next.remove(key)
             raise OSError("transient write error")
-        return _publish(destination, key, body, mime)
+        return real_put(key, body, content_type=content_type)
+
+    monkeypatch.setattr(target, "put", tracked_put)
+    publication = LivePublication([TargetSpec(target)])
 
     updates = (
         LiveTripUpdate(
@@ -685,69 +681,78 @@ def test_unchanged_trip_partitions_skip_put_and_republish_on_change_or_failure(t
         expected_every_seconds=30,
         bytes=128,
     )
-
-    # Initial publish writes both trips.bin and trips.json.
-    _publish_trip_scopes(
-        dest, "", "stm", feed_t1, updates, None, published=published, publish=tracked_publish
+    snap_t1 = LiveSnapshot(
+        city="stm",
+        stable_vehicle_ids=None,
+        feeds={"trip_updates": feed_t1},
+        vehicle_positions=None,
+        trip_updates=updates,
+        alerts=None,
     )
-    assert writes == ["live/v2/stm/trips.bin", "live/v2/stm/trips.json"]
-    first_index = json.loads(dest.read_bytes("live/v2/stm/trips.json"))
+
+    # Initial publish writes snapshot, trips.bin and trips.json.
+    assert publication.publish(snap_t1, NOW).ok
+    assert [write.key for write in target.writes] == [
+        "live/v2/stm.json",
+        "live/v2/stm/trips.bin",
+        "live/v2/stm/trips.json",
+    ]
+    first_index = json.loads(target.objects["live/v2/stm/trips.json"].body)
     assert first_index["etag"]
 
-    # Identical payload and feed metadata skip both writes.
-    writes.clear()
-    _publish_trip_scopes(
-        dest, "", "stm", feed_t1, updates, None, published=published, publish=tracked_publish
-    )
-    assert writes == []
+    # Identical payload and feed metadata skip every write.
+    target.writes.clear()
+    assert publication.publish(snap_t1, NOW).ok
+    assert target.writes == []
 
     # New capture timestamp with identical trip updates skips trips.bin and reuses its ETag.
     feed_t2 = replace(feed_t1, captured_at=(NOW + timedelta(seconds=30)).isoformat())
-    _publish_trip_scopes(
-        dest, "", "stm", feed_t2, updates, None, published=published, publish=tracked_publish
-    )
-    assert writes == ["live/v2/stm/trips.json"]
-    second_index = json.loads(dest.read_bytes("live/v2/stm/trips.json"))
+    snap_t2 = replace(snap_t1, feeds={"trip_updates": feed_t2})
+    assert publication.publish(snap_t2, NOW + timedelta(seconds=30)).ok
+    assert [write.key for write in target.writes] == [
+        "live/v2/stm.json",
+        "live/v2/stm/trips.json",
+    ]
+    second_index = json.loads(target.objects["live/v2/stm/trips.json"].body)
     assert second_index["etag"] == first_index["etag"]
     assert second_index["feed"]["captured_at"] == feed_t2.captured_at
 
     # When bytes change and trips.bin fails, digest is not updated so the retry writes both.
     changed_updates = (replace(updates[0], delay=120),)
     feed_t3 = replace(feed_t1, captured_at=(NOW + timedelta(seconds=60)).isoformat())
-    writes.clear()
+    snap_t3 = replace(snap_t1, feeds={"trip_updates": feed_t3}, trip_updates=changed_updates)
+    target.writes.clear()
     fail_next.add("live/v2/stm/trips.bin")
-    with pytest.raises(OSError, match="transient write error"):
-        _publish_trip_scopes(
-            dest,
-            "",
-            "stm",
-            feed_t3,
-            changed_updates,
-            None,
-            published=published,
-            publish=tracked_publish,
-        )
-    assert writes == ["live/v2/stm/trips.bin"]
+    failed = publication.publish(snap_t3, NOW + timedelta(seconds=60))
+    assert not failed.ok
+    assert [write.key for write in target.writes] == ["live/v2/stm.json"]
 
-    writes.clear()
-    _publish_trip_scopes(
-        dest,
-        "",
-        "stm",
-        feed_t3,
-        changed_updates,
-        None,
-        published=published,
-        publish=tracked_publish,
-    )
-    assert writes == ["live/v2/stm/trips.bin", "live/v2/stm/trips.json"]
-    third_index = json.loads(dest.read_bytes("live/v2/stm/trips.json"))
+    target.writes.clear()
+    assert publication.publish(snap_t3, NOW + timedelta(seconds=60)).ok
+    assert [write.key for write in target.writes] == [
+        "live/v2/stm/trips.bin",
+        "live/v2/stm/trips.json",
+    ]
+    third_index = json.loads(target.objects["live/v2/stm/trips.json"].body)
     assert third_index["etag"] != first_index["etag"]
 
 
-def test_run_loop_skips_unchanged_snapshot_and_retries_after_failure(tmp_path, monkeypatch):
-    source = LocalBronzeStorage("local", tmp_path / "raw")
-    dest = LocalBronzeStorage("local", tmp_path / "dest")
+def test_publication_skips_unchanged_snapshot_and_retries_after_failure(monkeypatch):
+    target = MemoryPublicationTarget()
+    attempts: list[str] = []
+    fail_first = True
+    real_put = target.put
+
+    def tracked_put(key: str, body: bytes, *, content_type: str = "application/json") -> str:
+        nonlocal fail_first
+        attempts.append(key)
+        if fail_first:
+            fail_first = False
+            raise OSError("temporary failure")
+        return real_put(key, body, content_type=content_type)
+
+    monkeypatch.setattr(target, "put", tracked_put)
+    publication = LivePublication([TargetSpec(target)])
 
     base_feed = FeedStatus(
         family="vehicle_positions",
@@ -775,54 +780,41 @@ def test_run_loop_skips_unchanged_snapshot_and_retries_after_failure(tmp_path, m
             )
         },
     )
-    snapshots = iter([base_snapshot, base_snapshot, base_snapshot, updated_snapshot])
-
-    writes: list[str] = []
-    fail_first = True
-
-    def tracked_publish(destination, key, body, mime="application/json"):
-        nonlocal fail_first
-        writes.append(key)
-        if fail_first:
-            fail_first = False
-            raise OSError("temporary failure")
-        return _publish(destination, key, body, mime)
-
-    class _Done(Exception):
-        pass
-
-    sleeps = 0
-
-    def stop_after_four(_seconds):
-        nonlocal sleeps
-        sleeps += 1
-        if sleeps >= 4:
-            raise _Done
-
-    publisher = LivePublisher(
-        declaration_for("stm"),
-        source,
-        clock=lambda: NOW,
-        sleep=stop_after_four,
-        publish=tracked_publish,
-    )
-    monkeypatch.setattr(publisher, "poll", lambda _: next(snapshots))
-    monkeypatch.setattr(
-        "transit_ops.live.playback._scheduled_snapshot",
-        lambda snap, *args, **kwargs: replace(snap, schedule=None),
-    )
-
-    with pytest.raises(_Done):
-        publisher.run(dest, "", once=False)
 
     # Tick 1 failed, tick 2 retried and succeeded, tick 3 skipped identical snapshot,
     # tick 4 republished after captured_at changed.
-    assert writes == ["live/v2/stm.json", "live/v2/stm.json", "live/v2/stm.json"]
-    final_doc = json.loads(dest.read_bytes("live/v2/stm.json"))
+    assert not publication.publish(base_snapshot, NOW).ok
+    assert publication.publish(base_snapshot, NOW).ok
+    assert publication.publish(base_snapshot, NOW).ok
+    assert publication.publish(updated_snapshot, NOW).ok
+    assert attempts == ["live/v2/stm.json", "live/v2/stm.json", "live/v2/stm.json"]
+    final_doc = json.loads(target.objects["live/v2/stm.json"].body)
     assert (
         final_doc["feeds"]["vehicle_positions"]["captured_at"]
         == (NOW + timedelta(seconds=20)).isoformat()
     )
+
+
+def test_capture_read_storage_error_logs_location_and_formatted_cause(tmp_path, caplog):
+    class _FailingStorage(LocalBronzeStorage):
+        def list_keys(self, prefix: str):
+            err = ObjectStorageError(
+                f"Failed to list {prefix} via https://u:s3cret@r2.invalid/?X-Amz-Signature=abc"
+            )
+            err.__cause__ = ClientError({"Error": {"Code": "AccessDenied"}}, "ListObjectsV2")
+            raise err
+
+    publisher = LivePublisher(declaration_for("stm"), _FailingStorage("local", tmp_path))
+    with caplog.at_level(logging.WARNING, logger="transit_ops.live.playback"):
+        snapshot = publisher.poll(NOW)
+    assert snapshot.feeds["vehicle_positions"].read_failed is True
+    assert any(
+        "S3 ListObjectsV2 failed (AccessDenied)" in record.getMessage()
+        and "vehicle_positions" in record.getMessage()
+        for record in caplog.records
+    )
+    assert "s3cret" not in caplog.text
+    assert "X-Amz-Signature" not in caplog.text
 
 
 def test_linux_service_units_expose_world_readable_capture_state():

@@ -337,3 +337,7 @@ _Avoid_: private feed, scrape endpoint
 **Live origin** (FR _origine en direct_):
 The publisher's local `live/v2` tree (`/var/lib/transit-live/public`), written every tick and served read-only by `transit-live-origin.service` through its own Cloudflare Tunnel ingress. The data proxy reads it first when `LIVE_ORIGIN` is set and falls back to the copy in R2, refreshed every five minutes, when the origin fails, has no copy or has not published for 90 seconds; the newer `published_at_utc` wins. Trip ranges come from immutable content-addressed bundles (`live/v2/bundles/{city}/trips.<sha12>.bin`) named by the index's `bundle` field, and the newest three generations stay on disk.
 _Avoid_: live database, engine origin
+
+**Publication target** (FR _cible de publication_):
+One destination where live publication writes a city's `live/v2` snapshot, trip bundles and trip index, with its own write, presence-check and bundle-pruning behaviour: the local origin tree, object storage, or an in-memory target in tests.
+_Avoid_: live destination, storage sink

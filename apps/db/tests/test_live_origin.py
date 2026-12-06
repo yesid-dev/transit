@@ -7,14 +7,12 @@ import stat
 import sys
 import threading
 from collections.abc import Iterator
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 
 import pytest
 
-from transit_ops.clean_day_inputs import declaration_for
 from transit_ops.ingestion.storage import LocalBronzeStorage, S3BronzeStorage
 from transit_ops.live.models import (
     FeedStatus,
@@ -28,16 +26,15 @@ from transit_ops.live.origin_server import (
     parse_range,
     resolve_public_file,
 )
-from transit_ops.live.playback import (
+from transit_ops.live.publication import (
     BUNDLE_GENERATIONS,
     BUNDLE_REFRESH_SECONDS,
     LOCAL_HEARTBEAT_SECONDS,
-    BundleState,
-    LivePublisher,
+    LivePublication,
+    LocalOriginTarget,
+    MemoryPublicationTarget,
     PublicLiveDirectory,
-    _prune_bundles,
-    _publish,
-    _publish_trip_scopes,
+    TargetSpec,
 )
 
 NOW = datetime(2026, 11, 23, 0, 0, 5, tzinfo=UTC)
@@ -97,52 +94,99 @@ def _snapshot(tick: int) -> LiveSnapshot:
     )
 
 
-class _Stop(Exception):
-    pass
+def _dual_publication(
+    local,
+    remote,
+    *,
+    fallback: int = 300,
+) -> LivePublication:
+    return LivePublication(
+        [
+            TargetSpec(
+                local,
+                heartbeat_seconds=LOCAL_HEARTBEAT_SECONDS,
+                content_addressed_bundles=True,
+                legacy_bundle=False,
+            ),
+            TargetSpec(
+                remote,
+                every_seconds=fallback,
+                content_addressed_bundles=True,
+            ),
+        ]
+    )
 
 
-def _run_ticks(tmp_path, monkeypatch, ticks, *, fallback=300, fail=None):
-    """Run the dual publication loop for ``ticks`` 20-second ticks; return writes per tick."""
-    clock = {"tick": 0}
+def _run_ticks(ticks, *, fallback=300, fail_put=None, fail_delete=False):
+    """Run dual publication into in-memory targets for ``ticks`` 20-second ticks."""
+    tick_ref = {"tick": 0}
     writes: list[tuple[int, str, str]] = []
-    local = PublicLiveDirectory("live-origin", tmp_path / "public")
-    remote = LocalBronzeStorage("r2", tmp_path / "r2")
+    local = MemoryPublicationTarget(scan_bundles=True)
+    remote = MemoryPublicationTarget()
 
-    def tracked(destination, key, body, mime="application/json"):
-        where = "local" if destination is local else "r2"
-        writes.append((clock["tick"], where, key))
-        if fail is not None and fail(clock["tick"], where, key):
-            raise OSError("temporary failure")
-        return _publish(destination, key, body, mime)
+    def wrap_put(target: MemoryPublicationTarget, where: str) -> None:
+        real_put = target.put
 
-    def advance(_seconds):
-        clock["tick"] += 1
-        if clock["tick"] >= ticks:
-            raise _Stop
+        def tracked(key: str, body: bytes, *, content_type: str = "application/json") -> str:
+            writes.append((tick_ref["tick"], where, key))
+            if fail_put is not None and fail_put(tick_ref["tick"], where, key):
+                raise OSError("temporary failure")
+            return real_put(key, body, content_type=content_type)
 
-    publisher = LivePublisher(
-        declaration_for("stm"),
-        LocalBronzeStorage("raw", tmp_path / "raw"),
-        clock=lambda: NOW + timedelta(seconds=20 * clock["tick"]),
-        sleep=advance,
-        publish=tracked,
-    )
-    monkeypatch.setattr(publisher, "poll", lambda _now: _snapshot(clock["tick"]))
-    monkeypatch.setattr(
-        "transit_ops.live.playback._scheduled_snapshot",
-        lambda snap, *args, **kwargs: replace(snap, schedule=None),
-    )
-    with pytest.raises(_Stop):
-        publisher.run(remote, "", once=False, local=local, r2_fallback_seconds=fallback)
+        target.put = tracked  # type: ignore[method-assign]
+
+    wrap_put(local, "local")
+    wrap_put(remote, "r2")
+    if fail_delete:
+
+        def refuse_delete(key: str) -> None:
+            del key
+            raise OSError("delete refused")
+
+        remote.delete = refuse_delete  # type: ignore[method-assign]
+
+    publication = _dual_publication(local, remote, fallback=fallback)
+    for tick in range(ticks):
+        tick_ref["tick"] = tick
+        publication.publish(_snapshot(tick), NOW + timedelta(seconds=20 * tick))
     return local, remote, writes
 
 
 def test_dual_publication_writes_content_addressed_bundles_and_falls_back_every_five_minutes(
-    tmp_path, monkeypatch
+    tmp_path,
 ):
-    local, remote, writes = _run_ticks(tmp_path, monkeypatch, 17)
+    local_dir = PublicLiveDirectory("live-origin", tmp_path / "public")
+    local_target = LocalOriginTarget(local_dir)
+    remote = MemoryPublicationTarget()
+    writes: list[tuple[int, str, str]] = []
+    tick_ref = {"tick": 0}
 
-    local_ticks = sorted({tick for tick, where, key in writes if where == "local"})
+    class _TrackedLocal:
+        def put(self, key: str, body: bytes, *, content_type: str = "application/json") -> str:
+            writes.append((tick_ref["tick"], "local", key))
+            return local_target.put(key, body, content_type=content_type)
+
+        def delete(self, key: str) -> None:
+            local_target.delete(key)
+
+        def bundle_present(self, key: str) -> bool:
+            return local_target.bundle_present(key)
+
+        def prunable_bundles(self, bundle_dir: str, *, generations, keep: int) -> list[str]:
+            return local_target.prunable_bundles(bundle_dir, generations=generations, keep=keep)
+
+        def describe(self, key: str) -> str:
+            return local_target.describe(key)
+
+    publication = _dual_publication(_TrackedLocal(), remote, fallback=300)
+    for tick in range(17):
+        tick_ref["tick"] = tick
+        before = len(remote.writes)
+        assert publication.publish(_snapshot(tick), NOW + timedelta(seconds=20 * tick)).ok
+        for write in remote.writes[before:]:
+            writes.append((tick, "r2", write.key))
+
+    local_ticks = sorted({tick for tick, where, _ in writes if where == "local"})
     remote_ticks = sorted({tick for tick, where, _ in writes if where == "r2"})
     assert local_ticks == list(range(17))
     # First publication, then once 300 s (15 ticks of 20 s) later.
@@ -157,20 +201,23 @@ def test_dual_publication_writes_content_addressed_bundles_and_falls_back_every_
         "live/v2/stm/trips.json",
     ]
 
-    for storage, legacy in ((local, False), (remote, True)):
-        index = json.loads(storage.read_bytes("live/v2/stm/trips.json"))
-        snapshot = json.loads(storage.read_bytes("live/v2/stm.json"))
+    for read_bytes, exists, legacy in (
+        (local_dir.read_bytes, local_dir.exists, False),
+        (lambda k: remote.objects[k].body, lambda k: k in remote.objects, True),
+    ):
+        index = json.loads(read_bytes("live/v2/stm/trips.json"))
+        snapshot = json.loads(read_bytes("live/v2/stm.json"))
         assert BUNDLE_FIELD.fullmatch(index["bundle"])
-        body = storage.read_bytes(f"live/v2/bundles/stm/{index['bundle']}")
+        body = read_bytes(f"live/v2/bundles/stm/{index['bundle']}")
         assert index["bundle"] == f"trips.{sha256(body).hexdigest()[:12]}.bin"
         assert datetime.fromisoformat(index["published_at_utc"]).utcoffset() == timedelta(0)
         assert snapshot["published_at_utc"] == snapshot["published_at"]
-        assert storage.exists("live/v2/stm/trips.bin") is legacy
+        assert exists("live/v2/stm/trips.bin") is legacy
         assert (index["etag"] is not None) is legacy
         start, length = index["ranges"]["trip:trip-1"]
         assert json.loads(body[start : start + length])["trip_id"] == "trip-1"
-    local_index = json.loads(local.read_bytes("live/v2/stm/trips.json"))
-    remote_index = json.loads(remote.read_bytes("live/v2/stm/trips.json"))
+    local_index = json.loads(local_dir.read_bytes("live/v2/stm/trips.json"))
+    remote_index = json.loads(remote.objects["live/v2/stm/trips.json"].body)
     assert local_index["published_at_utc"] > remote_index["published_at_utc"]
 
     bundles = sorted(path.name for path in (tmp_path / "public/live/v2/bundles/stm").iterdir())
@@ -182,82 +229,92 @@ def test_dual_publication_writes_content_addressed_bundles_and_falls_back_every_
             assert mode & 0o055 == 0o055 if path.is_dir() else mode == 0o644
 
 
-def test_fallback_retries_the_next_tick_after_a_failed_r2_publication(tmp_path, monkeypatch):
+def test_fallback_retries_the_next_tick_after_a_failed_r2_publication():
     _, remote, writes = _run_ticks(
-        tmp_path,
-        monkeypatch,
         3,
-        fail=lambda tick, where, key: where == "r2" and tick == 0 and key.endswith(".json"),
+        fail_put=lambda tick, where, key: where == "r2" and tick == 0 and key.endswith(".json"),
     )
     assert sorted({tick for tick, where, _ in writes if where == "r2"}) == [0, 1]
-    assert remote.exists("live/v2/stm/trips.json")
+    assert "live/v2/stm/trips.json" in remote.objects
 
 
-def test_zero_fallback_publishes_r2_every_tick_and_deletes_replaced_r2_bundles(
-    tmp_path, monkeypatch
-):
-    _, remote, writes = _run_ticks(tmp_path, monkeypatch, 5, fallback=0)
+def test_zero_fallback_publishes_r2_every_tick_and_deletes_replaced_r2_bundles():
+    _, remote, writes = _run_ticks(5, fallback=0)
     assert sorted({tick for tick, where, _ in writes if where == "r2"}) == [0, 1, 2, 3, 4]
-    index = json.loads(remote.read_bytes("live/v2/stm/trips.json"))
-    on_r2 = {path.name for path in (tmp_path / "r2/live/v2/bundles/stm").iterdir()}
+    index = json.loads(remote.objects["live/v2/stm/trips.json"].body)
+    on_r2 = {
+        key.rsplit("/", 1)[-1]
+        for key in remote.objects
+        if key.startswith("live/v2/bundles/stm/")
+    }
     assert len(on_r2) == BUNDLE_GENERATIONS
     assert index["bundle"] in on_r2
 
 
-def test_a_failed_r2_bundle_delete_never_withholds_the_publication(tmp_path, monkeypatch):
-    def refuse(self, storage_path):
-        raise OSError("delete refused")
-
-    monkeypatch.setattr(LocalBronzeStorage, "delete_overwritable", refuse)
-    _, remote, writes = _run_ticks(tmp_path, monkeypatch, 5, fallback=0)
+def test_a_failed_r2_bundle_delete_never_withholds_the_publication():
+    _, remote, writes = _run_ticks(5, fallback=0, fail_delete=True)
     assert sorted({tick for tick, where, _ in writes if where == "r2"}) == [0, 1, 2, 3, 4]
-    on_r2 = {path.name for path in (tmp_path / "r2/live/v2/bundles/stm").iterdir()}
+    on_r2 = {
+        key.rsplit("/", 1)[-1]
+        for key in remote.objects
+        if key.startswith("live/v2/bundles/stm/")
+    }
     assert len(on_r2) == 5
 
 
-def test_destination_only_publication_keeps_the_legacy_trip_contract(tmp_path, monkeypatch):
-    dest = LocalBronzeStorage("local", tmp_path / "dest")
-    publisher = LivePublisher(
-        declaration_for("stm"), LocalBronzeStorage("raw", tmp_path / "raw"), clock=lambda: NOW
-    )
-    monkeypatch.setattr(publisher, "poll", lambda _now: _snapshot(0))
-    monkeypatch.setattr(
-        "transit_ops.live.playback._scheduled_snapshot",
-        lambda snap, *args, **kwargs: replace(snap, schedule=None),
-    )
-    publisher.run(dest, "", once=True)
-    index = json.loads(dest.read_bytes("live/v2/stm/trips.json"))
+def test_destination_only_publication_keeps_the_legacy_trip_contract():
+    dest = MemoryPublicationTarget()
+    assert LivePublication([TargetSpec(dest)]).publish(_snapshot(0), NOW).ok
+    index = json.loads(dest.objects["live/v2/stm/trips.json"].body)
     assert "bundle" not in index and "published_at_utc" not in index
-    assert index["etag"] and dest.exists("live/v2/stm/trips.bin")
-    assert not (tmp_path / "dest/live/v2/bundles").exists()
+    assert index["etag"] and "live/v2/stm/trips.bin" in dest.objects
+    assert not any(key.startswith("live/v2/bundles/") for key in dest.objects)
 
 
-def test_pruning_keeps_three_generations_and_rewrites_a_returning_bundle(tmp_path):
-    directory = PublicLiveDirectory("live-origin", tmp_path)
-    state = BundleState()
-    feed = _feed("trip_updates", NOW)
+def test_pruning_keeps_three_generations_and_rewrites_a_returning_bundle():
+    target = MemoryPublicationTarget(scan_bundles=True)
+    publication = LivePublication(
+        [
+            TargetSpec(
+                target,
+                heartbeat_seconds=LOCAL_HEARTBEAT_SECONDS,
+                content_addressed_bundles=True,
+                legacy_bundle=False,
+            )
+        ]
+    )
     names = []
     for step, delay in enumerate((0, 10, 20, 30, 0)):
-        _publish_trip_scopes(
-            directory,
-            "",
-            "stm",
-            replace(feed, captured_at=(NOW + timedelta(seconds=step)).isoformat()),
-            _updates(delay),
-            None,
-            now=NOW + timedelta(seconds=step),
-            bundles=state,
-            legacy=False,
+        at = NOW + timedelta(seconds=step)
+        snap = LiveSnapshot(
+            city="stm",
+            stable_vehicle_ids=None,
+            feeds={
+                "vehicle_positions": _feed("vehicle_positions", at),
+                "trip_updates": _feed("trip_updates", at),
+            },
+            vehicle_positions=(),
+            trip_updates=_updates(delay),
+            alerts=None,
         )
-        index = json.loads(directory.read_bytes("live/v2/stm/trips.json"))
+        assert publication.publish(snap, at).ok
+        index = json.loads(target.objects["live/v2/stm/trips.json"].body)
         names.append(index["bundle"])
-        _prune_bundles(directory, "", "stm", state)
-        on_disk = {path.name for path in (tmp_path / "live/v2/bundles/stm").iterdir()}
-        assert index["bundle"] in on_disk
-        assert len(on_disk) == min(step + 1, BUNDLE_GENERATIONS)
+        kept = {
+            key.rsplit("/", 1)[-1]
+            for key in target.objects
+            if key.startswith("live/v2/bundles/stm/")
+        }
+        assert index["bundle"] in kept
+        assert len(kept) == min(step + 1, BUNDLE_GENERATIONS)
     # The first bundle was pruned after the fourth publication and written again on return.
     assert names[0] == names[4]
-    assert set(state.generations) == {names[2], names[3], names[4]}
+    kept = {
+        key.rsplit("/", 1)[-1]
+        for key in target.objects
+        if key.startswith("live/v2/bundles/stm/")
+    }
+    assert kept == {names[2], names[3], names[4]}
 
 
 def test_pruning_after_restart_keeps_the_newest_earlier_bundles(tmp_path):
@@ -268,18 +325,33 @@ def test_pruning_after_restart_keeps_the_newest_earlier_bundles(tmp_path):
         os.utime(folder / name, ns=(offset * 10**9, offset * 10**9))
     (folder / ".trips.cccccccccccc.bin.tmp").write_bytes(b"partial")
     (folder / "notes.txt").write_bytes(b"kept")
-    state = BundleState(generations=["trips.dddddddddddd.bin", "trips.eeeeeeeeeeee.bin"])
-    for name in state.generations:
-        (folder / name).write_bytes(b"x")
-    removed = _prune_bundles(PublicLiveDirectory("live-origin", tmp_path), "", "stm", state)
-    assert removed == ["trips.aaaaaaaaaaaa.bin"]
-    assert sorted(path.name for path in folder.iterdir()) == [
-        ".trips.cccccccccccc.bin.tmp",
-        "notes.txt",
-        "trips.bbbbbbbbbbbb.bin",
-        "trips.dddddddddddd.bin",
-        "trips.eeeeeeeeeeee.bin",
-    ]
+
+    directory = PublicLiveDirectory("live-origin", tmp_path)
+    publication = LivePublication(
+        [
+            TargetSpec(
+                LocalOriginTarget(directory),
+                heartbeat_seconds=LOCAL_HEARTBEAT_SECONDS,
+                content_addressed_bundles=True,
+                legacy_bundle=False,
+            )
+        ]
+    )
+    written: list[str] = []
+    for step in (0, 1):
+        at = NOW + timedelta(seconds=20 * step)
+        assert publication.publish(_snapshot(step), at).ok
+        index = json.loads(directory.read_bytes("live/v2/stm/trips.json"))
+        written.append(index["bundle"])
+
+    assert sorted(path.name for path in folder.iterdir()) == sorted(
+        [
+            ".trips.cccccccccccc.bin.tmp",
+            "notes.txt",
+            "trips.bbbbbbbbbbbb.bin",
+            *written,
+        ]
+    )
 
 
 def test_public_directory_rejects_keys_outside_its_root(tmp_path):
@@ -492,44 +564,25 @@ def test_origin_closes_connection_on_request_bodies_and_rejects_expect_100(origi
     assert b"100 Continue" not in expect_response
 
 
-def test_quiet_window_refreshes_local_heartbeat_without_r2_timestamp_inversion(
-    tmp_path, monkeypatch
-):
-    clock = {"tick": 0}
+def test_quiet_window_refreshes_local_heartbeat_without_r2_timestamp_inversion():
+    local = MemoryPublicationTarget(scan_bundles=True)
+    remote = MemoryPublicationTarget()
+    publication = _dual_publication(local, remote, fallback=300)
     writes: list[tuple[int, str, str]] = []
-    local = PublicLiveDirectory("live-origin", tmp_path / "public")
-    remote = LocalBronzeStorage("r2", tmp_path / "r2")
-
-    def tracked(destination, key, body, mime="application/json"):
-        where = "local" if destination is local else "r2"
-        writes.append((clock["tick"], where, key))
-        return _publish(destination, key, body, mime)
-
-    def advance(_seconds):
-        clock["tick"] += 1
-        if clock["tick"] >= 17:
-            raise _Stop
 
     # Snapshot changes once at tick 1 (t=20s), then remains unchanged through tick 16 (t=320s).
-    publisher = LivePublisher(
-        declaration_for("stm"),
-        LocalBronzeStorage("raw", tmp_path / "raw"),
-        clock=lambda: NOW + timedelta(seconds=20 * clock["tick"]),
-        sleep=advance,
-        publish=tracked,
-    )
-    monkeypatch.setattr(
-        publisher, "poll", lambda _now: _snapshot(0 if clock["tick"] == 0 else 1)
-    )
-    monkeypatch.setattr(
-        "transit_ops.live.playback._scheduled_snapshot",
-        lambda snap, *args, **kwargs: replace(snap, schedule=None),
-    )
-    with pytest.raises(_Stop):
-        publisher.run(remote, "", once=False, local=local, r2_fallback_seconds=300)
+    for tick in range(17):
+        lw, rw = len(local.writes), len(remote.writes)
+        assert publication.publish(
+            _snapshot(0 if tick == 0 else 1), NOW + timedelta(seconds=20 * tick)
+        ).ok
+        for write in local.writes[lw:]:
+            writes.append((tick, "local", write.key))
+        for write in remote.writes[rw:]:
+            writes.append((tick, "r2", write.key))
 
-    local_snap = json.loads(local.read_bytes("live/v2/stm.json"))
-    r2_snap = json.loads(remote.read_bytes("live/v2/stm.json"))
+    local_snap = json.loads(local.objects["live/v2/stm.json"].body)
+    r2_snap = json.loads(remote.objects["live/v2/stm.json"].body)
     expected_change = (NOW + timedelta(seconds=20)).isoformat()
     assert local_snap["published_at"] == expected_change
     assert r2_snap["published_at"] == expected_change
@@ -540,8 +593,8 @@ def test_quiet_window_refreshes_local_heartbeat_without_r2_timestamp_inversion(
     ).total_seconds()
     assert local_age < LOCAL_HEARTBEAT_SECONDS
 
-    local_index = json.loads(local.read_bytes("live/v2/stm/trips.json"))
-    r2_index = json.loads(remote.read_bytes("live/v2/stm/trips.json"))
+    local_index = json.loads(local.objects["live/v2/stm/trips.json"].body)
+    r2_index = json.loads(remote.objects["live/v2/stm/trips.json"].body)
     assert r2_index["published_at_utc"] == expected_change
     assert local_index["published_at_utc"] > r2_index["published_at_utc"]
     # Local heartbeat never rewrites the unchanged .bin bundle after tick 1.
@@ -551,43 +604,23 @@ def test_quiet_window_refreshes_local_heartbeat_without_r2_timestamp_inversion(
     assert local_bundle_ticks == [0, 1]
 
 
-def test_unchanged_r2_bundle_refreshes_after_six_hours_without_rewriting_index(
-    tmp_path, monkeypatch
-):
+def test_unchanged_r2_bundle_refreshes_after_six_hours_without_rewriting_index():
     times = [
         NOW,
         NOW + timedelta(seconds=300),
         NOW + timedelta(seconds=BUNDLE_REFRESH_SECONDS + 300),
     ]
-    step = {"i": 0}
+    local = MemoryPublicationTarget(scan_bundles=True)
+    remote = MemoryPublicationTarget()
+    publication = _dual_publication(local, remote, fallback=300)
     writes: list[tuple[int, str, str]] = []
-    local = PublicLiveDirectory("live-origin", tmp_path / "public")
-    remote = LocalBronzeStorage("r2", tmp_path / "r2")
+    snap = _snapshot(0)
 
-    def tracked(destination, key, body, mime="application/json"):
-        where = "local" if destination is local else "r2"
-        writes.append((step["i"], where, key))
-        return _publish(destination, key, body, mime)
-
-    def advance(_seconds):
-        step["i"] += 1
-        if step["i"] >= len(times):
-            raise _Stop
-
-    publisher = LivePublisher(
-        declaration_for("stm"),
-        LocalBronzeStorage("raw", tmp_path / "raw"),
-        clock=lambda: times[step["i"]],
-        sleep=advance,
-        publish=tracked,
-    )
-    monkeypatch.setattr(publisher, "poll", lambda _now: _snapshot(0))
-    monkeypatch.setattr(
-        "transit_ops.live.playback._scheduled_snapshot",
-        lambda snap, *args, **kwargs: replace(snap, schedule=None),
-    )
-    with pytest.raises(_Stop):
-        publisher.run(remote, "", once=False, local=local, r2_fallback_seconds=300)
+    for idx, at in enumerate(times):
+        rw = len(remote.writes)
+        assert publication.publish(snap, at).ok
+        for write in remote.writes[rw:]:
+            writes.append((idx, "r2", write.key))
 
     r2_step2 = [key for idx, where, key in writes if where == "r2" and idx == 2]
     assert len(r2_step2) == 1

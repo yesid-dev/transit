@@ -13,14 +13,12 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
-from hashlib import md5, sha256
 from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
-from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from botocore.exceptions import BotoCoreError, ClientError
@@ -50,15 +48,29 @@ from transit_ops.live.models import (
     LiveStopUpdate,
     LiveTripUpdate,
     LiveVehiclePosition,
+    combined_feed,
+)
+from transit_ops.live.publication import (
+    LOCAL_HEARTBEAT_SECONDS,
+    R2_FALLBACK_SECONDS,
+    LivePublication,
+    LocalOriginTarget,
+    MemoryPublicationTarget,
+    ObjectStorageTarget,
+    PublicLiveDirectory,
+    TargetSpec,
+)
+from transit_ops.live.publication import (
+    public_trip_updates as _public_trip_updates,
 )
 from transit_ops.live.silent_trips import (
     TripReporting,
     count_silent_trips,
     feed_is_fresh,
 )
-from transit_ops.live.trip_delays import last_prediction_time, reconcile_delays
+from transit_ops.live.trip_delays import reconcile_delays
 from transit_ops.live.trip_instances import LiveTripInstances
-from transit_ops.live.trip_partitions import encode, trip_partitions
+from transit_ops.live.trip_partitions import encode
 from transit_ops.live.trip_schedule import (
     DAY_OFFSETS,
     MAX_SERVICE_SECONDS,
@@ -67,6 +79,7 @@ from transit_ops.live.trip_schedule import (
 )
 from transit_ops.providers.alert_record import AlertRecord
 from transit_ops.providers.schedule import service_day_start
+from transit_ops.s3 import format_storage_error
 
 LOGGER = logging.getLogger(__name__)
 NAME = re.compile(r"(\d{8}T\d{12}Z)__([a-f0-9]{12})__[^/]+\.(?:pb|json)")
@@ -76,22 +89,9 @@ MOTION_POLL_SECONDS = 20
 # Captures tried, newest first, when a payload cannot be decoded.
 READ_FALLBACKS = 4
 ALERT_POLL_SECONDS = 60
-MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024
-MAX_TRIP_BUNDLE_BYTES = 64 * 1024 * 1024
-# A content-addressed bundle stays on disk for two publications after it is replaced,
-# so a reader holding the previous index never meets a missing generation.
-BUNDLE_GENERATIONS = 3
-BUNDLE_NAME = re.compile(r"trips\.[a-f0-9]{12}\.bin")
-# Rewrite an unchanged bundle before a one-day storage expiry rule can remove it.
-BUNDLE_REFRESH_SECONDS = 6 * 3600
-# Refresh local origin published_at_utc before the proxy's 90 s stale check triggers R2 reads.
-LOCAL_HEARTBEAT_SECONDS = 60
-R2_FALLBACK_SECONDS = 300
 # A mode's endpoint counts as running from this long before its first departure,
 # matching the lead a missing trip needs before it is judged.
 IDLE_LEAD_SECONDS = 300
-
-type PublishFn = Callable[[BronzeStorage, str, bytes, str], str]
 
 
 def _default_capture_state(city: str) -> Path:
@@ -267,64 +267,10 @@ def _trip_updates(
     return tuple(rows)
 
 
-def combined_feed(feeds: Mapping[str, FeedStatus], family: str) -> FeedStatus | None:
-    """One status for every endpoint of a family: as fresh as its stalest endpoint.
-
-    A family published from several endpoints is complete only when each one is,
-    so the combined capture and source times are the oldest, and a read failure
-    of any endpoint is a failure of the family. When endpoints poll at different
-    cadences, ``fresh_for_seconds`` tracks the earliest member expiry relative
-    to the oldest capture/source timestamp.
-    """
-    members = [feed for feed in feeds.values() if feed.family == family]
-    if len(members) <= 1:
-        return members[0] if members else None
-    captured = [feed.captured_at for feed in members]
-    sources = [feed.source_at or feed.captured_at for feed in members]
-    oldest_captured = None if None in captured else min(captured, key=_utc_key)
-    oldest_source = None if None in sources else min(sources, key=_utc_key)
-    if oldest_captured is not None and oldest_source is not None:
-        cap_expiry = min(
-            _utc_key(feed.captured_at) + timedelta(seconds=feed.fresh_for_seconds)
-            for feed in members
-        )
-        src_expiry = min(
-            _utc_key(feed.source_at or feed.captured_at) + timedelta(seconds=feed.fresh_for_seconds)
-            for feed in members
-        )
-        fresh_for = max(
-            0,
-            min(
-                int((cap_expiry - _utc_key(oldest_captured)).total_seconds()),
-                int((src_expiry - _utc_key(oldest_source)).total_seconds()),
-            ),
-        )
-    else:
-        fresh_for = min(feed.fresh_for_seconds for feed in members)
-    return replace(
-        members[0],
-        captured_at=oldest_captured,
-        source_at=oldest_source,
-        fresh_for_seconds=fresh_for,
-        read_failed=any(feed.read_failed for feed in members),
-        expected_every_seconds=max(
-            feed.expected_every_seconds or 0 for feed in members
-        ) or None,
-        bytes=None
-        if any(feed.bytes is None for feed in members)
-        else sum(feed.bytes or 0 for feed in members),
-    )
-
-
 def _active_trip_feed(feeds: Mapping[str, FeedStatus], idle: set[str]) -> FeedStatus | None:
     """Combined trip_updates status over non-idle endpoints, falling back if all are idle."""
     active = {key: feed for key, feed in feeds.items() if key not in idle}
     return combined_feed(active, "trip_updates") or combined_feed(feeds, "trip_updates")
-
-
-def _utc_key(value: str | None) -> datetime:
-    assert value is not None
-    return datetime.fromisoformat(value)
 
 
 def _captured_by_feed(feeds: Mapping[str, FeedStatus]) -> dict[str, str | None]:
@@ -339,29 +285,6 @@ def _captured_by_feed(feeds: Mapping[str, FeedStatus]) -> dict[str, str | None]:
         (feed.family if counts[feed.family] == 1 else endpoint): feed.captured_at
         for endpoint, feed in movement.items()
     }
-
-
-def _public_trip_updates(
-    updates: Sequence[LiveTripUpdate], feed: FeedStatus
-) -> tuple[LiveTripUpdate, ...]:
-    # Keep the complete capture through delay matching so expiry can be
-    # distinguished from a missing prediction. Trim the packed answer only.
-    assert feed.captured_at is not None
-    captured = datetime.fromisoformat(feed.captured_at)
-    tolerance = max(120, feed.fresh_for_seconds + feed.source_lag_seconds)
-    cutoff = captured.timestamp() - tolerance
-    return tuple(
-        replace(
-            row,
-            published_at=None,
-            stops=tuple(
-                stop
-                for stop in row.stops
-                if (stamp := last_prediction_time(stop)) is None or stamp >= cutoff
-            ),
-        )
-        for row in updates
-    )
 
 
 def _alerts(records: tuple[AlertRecord, ...], now: datetime) -> tuple[dict[str, object], ...]:
@@ -501,163 +424,6 @@ def _recent(
     return sorted(found, reverse=True)[:limit]
 
 
-def _publish(
-    destination: BronzeStorage,
-    key: str,
-    body: bytes,
-    mime: str = "application/json",
-) -> str:
-    return destination.put_overwrite(key, body, content_type=mime)
-
-
-def _publish_if_changed(
-    destination: BronzeStorage,
-    key: str,
-    body: bytes,
-    published: dict[str, tuple[str, str]] | None,
-    *,
-    mime: str = "application/json",
-    content_digest: str | None = None,
-    publish: PublishFn = _publish,
-) -> tuple[str, bool]:
-    digest = content_digest if content_digest is not None else sha256(body).hexdigest()
-    if published is not None:
-        cached = published.get(key)
-        if cached is not None and cached[0] == digest:
-            return cached[1], False
-    etag = publish(destination, key, body, mime)
-    if published is not None:
-        published[key] = (digest, etag)
-    return etag, True
-
-
-@dataclass(frozen=True)
-class PublicLiveDirectory(LocalBronzeStorage):
-    """The local live/v2 tree the live origin serves read-only.
-
-    Each file appears whole through a same-directory rename, readable by the origin's
-    separate account (files 0644, directories 0755 under the service umask).
-    """
-
-    def put_overwrite(
-        self, storage_path: str, body: bytes, *, content_type: str = "application/json"
-    ) -> str:
-        del content_type
-        self.root.mkdir(mode=0o755, parents=True, exist_ok=True)
-        target, _ = self._validated_destination(storage_path)
-        target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-        # A leading dot keeps partial files out of the origin and out of bundle pruning.
-        temporary = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
-        try:
-            with temporary.open("xb") as stream:
-                stream.write(body)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.chmod(temporary, 0o644)
-            os.replace(temporary, target)
-        except BaseException:
-            temporary.unlink(missing_ok=True)
-            raise
-        return f'"{md5(body, usedforsecurity=False).hexdigest()}"'
-
-
-@dataclass
-class BundleState:
-    """Content-addressed trip bundles one destination holds, oldest generation first."""
-
-    written: dict[str, datetime] = field(default_factory=dict)
-    generations: list[str] = field(default_factory=list)
-    active: str | None = None
-
-    def use(self, name: str) -> None:
-        self.active = name
-        if name in self.generations:
-            self.generations.remove(name)
-        self.generations.append(name)
-
-
-def _bundle_key(prefix: str, city: str, name: str) -> str:
-    return f"{prefix}live/v2/bundles/{city}/{name}"
-
-
-def _prune_bundles(
-    storage: BronzeStorage,
-    prefix: str,
-    city: str,
-    state: BundleState,
-    keep: int = BUNDLE_GENERATIONS,
-) -> list[str]:
-    """Delete bundles older than the newest ``keep`` generations; return removed names.
-
-    The served directory is scanned, so bundles an earlier process left are pruned too.
-    Elsewhere only generations this process replaced are deleted, without listing; the
-    storage expiry rule on ``live/v2/bundles/`` removes anything a restart leaves behind.
-    """
-    kept = set(state.generations[-keep:])
-    if isinstance(storage, PublicLiveDirectory):
-        folder = storage.root / _bundle_key(prefix, city, "")
-        others: list[tuple[int, str]] = []
-        if folder.is_dir():
-            for path in folder.iterdir():
-                if path.name in kept or BUNDLE_NAME.fullmatch(path.name) is None:
-                    continue
-                try:
-                    stat = path.lstat()
-                except FileNotFoundError:
-                    continue
-                others.append((stat.st_mtime_ns, path.name))
-        # Bundles from an earlier process fill any free slots, newest first.
-        others.sort(reverse=True)
-        removed = [name for _, name in others[max(0, keep - len(kept)) :]]
-    else:
-        removed = [name for name in state.generations[:-keep] if name not in kept]
-    for name in removed:
-        key = _bundle_key(prefix, city, name)
-        state.written.pop(key, None)
-        storage.delete_overwritable(key)
-    del state.generations[:-keep]
-    return removed
-
-
-def _bundle_refresh_due(target: PublishTarget, city: str, now: datetime) -> bool:
-    if target.bundles is None or target.bundles.active is None:
-        return False
-    key = _bundle_key(target.prefix, city, target.bundles.active)
-    written = target.bundles.written.get(key)
-    if written is None or (now - written).total_seconds() >= BUNDLE_REFRESH_SECONDS:
-        return True
-    return not target.storage.is_remote and not target.storage.exists(key)
-
-
-@dataclass
-class PublishTarget:
-    """One place the live contract is written, with its own change tracking."""
-
-    storage: BronzeStorage
-    prefix: str
-    every_seconds: int | None = None
-    heartbeat_seconds: int | None = None
-    bundles: BundleState | None = None
-    legacy_bundle: bool = True
-    published: dict[str, tuple[str, str]] = field(default_factory=dict)
-    previous_trips: tuple[tuple[LiveTripUpdate, ...], FeedStatus] | None = None
-    last_published: datetime | None = None
-    snapshot_published_at: datetime | None = None
-    trips_published_at: datetime | None = None
-
-    def due(self, now: datetime) -> bool:
-        return (
-            not self.every_seconds
-            or self.last_published is None
-            or (now - self.last_published).total_seconds() >= self.every_seconds
-        )
-
-    def heartbeat_due(self, last: datetime | None, now: datetime) -> bool:
-        return self.heartbeat_seconds is not None and (
-            last is None or (now - last).total_seconds() >= self.heartbeat_seconds
-        )
-
-
 class LivePublisher:
     def __init__(
         self,
@@ -668,7 +434,6 @@ class LivePublisher:
         capture_state: Path | None = None,
         clock: Callable[[], datetime] | None = None,
         sleep: Callable[[float], None] | None = None,
-        publish: PublishFn | None = None,
         raw_spool: Path | None = None,
     ):
         self.manifest = manifest
@@ -684,7 +449,6 @@ class LivePublisher:
         self._sleep: Callable[[float], None] = (
             sleep if sleep is not None else lambda seconds: time.sleep(seconds)
         )
-        self._publish: PublishFn = publish if publish is not None else _publish
         self.feeds = capture_feeds(manifest)
         self.alerts = alert_sources(manifest)
         self.captures: dict[str, Observation] = {}
@@ -807,9 +571,9 @@ class LivePublisher:
             except (OSError, ValueError, OverflowError) as exc:
                 error = exc
                 LOGGER.warning(
-                    "Unreadable capture %s skipped (%s)",
-                    capture.key.rsplit("/", 1)[-1],
-                    type(exc).__name__,
+                    "Unreadable capture skipped during read capture at %s (%s)",
+                    storage.describe_location(capture.key),
+                    format_storage_error(exc),
                 )
         # A newer capture that cannot be read leaves the last good one in use; only
         # a feed with no good capture, or a run of unreadable ones, is a failure.
@@ -863,10 +627,11 @@ class LivePublisher:
                         self.failures.discard(endpoint)
                     except (OSError, ValueError, OverflowError) as error:
                         LOGGER.warning(
-                            "Live spool read failed for %s/%s (%s); reading raw storage",
+                            "Live spool read failed for %s/%s at %s (%s); reading raw storage",
                             city,
                             endpoint,
-                            type(error).__name__,
+                            spool.describe_location(f"{city}/{endpoint}"),
+                            format_storage_error(error),
                         )
                         local = None
                 if local is None:
@@ -909,10 +674,11 @@ class LivePublisher:
                     except (OSError, ValueError, OverflowError) as error:
                         self.failures.add(endpoint)
                         LOGGER.warning(
-                            "Live capture read failed for %s/%s (%s)",
+                            "Live capture read failed for %s/%s at %s (%s)",
                             city,
                             endpoint,
-                            type(error).__name__,
+                            self.raw.describe_location(f"{self.prefix}{city}/{endpoint}"),
+                            format_storage_error(error),
                         )
             feeds[endpoint] = FeedStatus(
                 family=family,
@@ -988,11 +754,11 @@ class LivePublisher:
             publication = None
             if updates is not None and trip_feed is not None and trip_feed.captured_at:
                 publication = _inspect_trip_publication(
-                    schedule.workspace,
                     self.manifest.provider.provider_id,
                     trip_feed,
                     updates,
                     positions,
+                    now,
                 )
         peak_rss_kib = None
         if sys.platform == "linux":
@@ -1041,32 +807,30 @@ class LivePublisher:
             raise ValueError("Live publication requires an active public city")
         if r2_fallback_seconds < 0:
             raise ValueError("The fallback interval cannot be negative")
-        targets = (
-            [PublishTarget(destination, prefix)]
+        publication = LivePublication(
+            [TargetSpec(ObjectStorageTarget(destination, prefix))]
             if local is None
             else [
-                PublishTarget(
-                    local,
-                    "",
+                TargetSpec(
+                    LocalOriginTarget(local),
                     heartbeat_seconds=LOCAL_HEARTBEAT_SECONDS,
-                    bundles=BundleState(),
+                    content_addressed_bundles=True,
                     legacy_bundle=False,
                 ),
                 # Readers deployed before bundles still range trips.bin with the index ETag.
-                PublishTarget(
-                    destination,
-                    prefix,
+                TargetSpec(
+                    ObjectStorageTarget(destination, prefix),
                     every_seconds=r2_fallback_seconds,
-                    bundles=BundleState(),
+                    content_addressed_bundles=True,
                 ),
             ]
         )
         with self._schedule_workspace() as schedule:
-            self._run(targets, schedule, once=once, require_captures=require_captures)
+            self._run(publication, schedule, once=once, require_captures=require_captures)
 
     def _run(
         self,
-        targets: Sequence[PublishTarget],
+        publication: LivePublication,
         schedule: LiveTripSchedule,
         *,
         once: bool,
@@ -1074,10 +838,6 @@ class LivePublisher:
     ) -> None:
         city = self.manifest.provider.provider_id
         reporting = TripReporting(self.manifest.provider.live_source_lag_seconds)
-        last_snapshot_digest: str | None = None
-        snapshot_changed_at: datetime | None = None
-        last_trips_signature: tuple[tuple[LiveTripUpdate, ...], FeedStatus] | None = None
-        trips_changed_at: datetime | None = None
         while True:
             failed = False
             try:
@@ -1113,132 +873,19 @@ class LivePublisher:
                     )
                 )
                 trip_feed = _active_trip_feed(snapshot.feeds, idle)
-                updates = snapshot.trip_updates
-                if updates is not None and trip_feed is not None and trip_feed.captured_at:
-                    updates = _public_trip_updates(updates, trip_feed)
-                encoded = encode(snapshot.to_public_wire())
-                content_digest = sha256(encoded).hexdigest()
-                if content_digest != last_snapshot_digest or snapshot_changed_at is None:
-                    last_snapshot_digest = content_digest
-                    snapshot_changed_at = now
-                trips_signature = (
-                    (updates, trip_feed)
-                    if updates is not None and trip_feed is not None
-                    else None
-                )
-                if trips_signature != last_trips_signature or trips_changed_at is None:
-                    last_trips_signature = trips_signature
-                    trips_changed_at = now
-                for target in targets:
-                    if not target.due(now):
-                        continue
-                    try:
-                        self._publish_target(
-                            target,
-                            city,
-                            now,
-                            encoded,
-                            content_digest,
-                            snapshot_changed_at,
-                            trip_feed,
-                            updates,
-                            trips_changed_at,
-                            snapshot,
-                        )
-                    except (OSError, BotoCoreError, ClientError, ValueError) as error:
-                        failed = True
-                        LOGGER.error(
-                            "Live publication failed for %s (%s)", city, type(error).__name__
-                        )
-                    else:
-                        target.last_published = now
+                failed = not publication.publish(snapshot, now, trip_feed=trip_feed).ok
             except (OSError, BotoCoreError, ClientError, ValueError) as error:
                 failed = True
-                LOGGER.error("Live publication failed for %s (%s)", city, type(error).__name__)
+                LOGGER.error(
+                    "Live publication failed for %s during poll/schedule (%s)",
+                    city,
+                    format_storage_error(error),
+                )
             if once:
                 if failed:
                     raise SystemExit(1) from None
                 return
             self._sleep(MOTION_POLL_SECONDS)
-
-    def _publish_target(
-        self,
-        target: PublishTarget,
-        city: str,
-        now: datetime,
-        encoded: bytes,
-        content_digest: str,
-        snapshot_changed_at: datetime,
-        trip_feed: FeedStatus | None,
-        updates: tuple[LiveTripUpdate, ...] | None,
-        trips_changed_at: datetime,
-        snapshot: LiveSnapshot,
-    ) -> None:
-        snapshot_key = f"{target.prefix}live/v2/{city}.json"
-        cached = target.published.get(snapshot_key)
-        changed = cached is None or cached[0] != content_digest
-        heartbeat = target.heartbeat_due(target.snapshot_published_at, now)
-        if changed or heartbeat:
-            data_stamp = encode(_iso(snapshot_changed_at))
-            fresh_stamp = encode(_iso(now)) if target.heartbeat_seconds is not None else data_stamp
-            body = (
-                encoded[:-1]
-                + b',"published_at":'
-                + data_stamp
-                + b',"published_at_utc":'
-                + fresh_stamp
-                + b"}"
-            )
-            if len(body) > MAX_SNAPSHOT_BYTES:
-                raise ValueError("Live snapshot exceeds the publication size limit")
-            if changed:
-                _, wrote = _publish_if_changed(
-                    target.storage,
-                    snapshot_key,
-                    body,
-                    target.published,
-                    content_digest=content_digest,
-                    publish=self._publish,
-                )
-                if wrote:
-                    LOGGER.info("Published %s live snapshot (%s bytes)", city, len(body))
-            else:
-                etag = self._publish(target.storage, snapshot_key, body, "application/json")
-                target.published[snapshot_key] = (content_digest, etag)
-            target.snapshot_published_at = now
-        if updates is None or trip_feed is None:
-            return
-        signature = (updates, trip_feed)
-        trips_changed = signature != target.previous_trips
-        trips_heartbeat = target.heartbeat_due(target.trips_published_at, now)
-        bundle_due = _bundle_refresh_due(target, city, now)
-        if not trips_changed and not trips_heartbeat and not bundle_due:
-            return
-        index_stamp = now if target.heartbeat_seconds is not None else trips_changed_at
-        _publish_trip_scopes(
-            target.storage,
-            target.prefix,
-            city,
-            trip_feed,
-            updates,
-            snapshot.vehicle_positions,
-            published=target.published,
-            publish=self._publish,
-            now=now,
-            published_at_utc=index_stamp,
-            bundles=target.bundles,
-            legacy=target.legacy_bundle,
-        )
-        target.previous_trips = signature
-        target.trips_published_at = now
-        if not trips_changed or target.bundles is None:
-            return
-        # The new index is already in place, so older generations can go. A failed delete
-        # is retried with the next publication and never withholds this one.
-        try:
-            _prune_bundles(target.storage, target.prefix, city, target.bundles)
-        except (OSError, BotoCoreError, ClientError, ValueError) as error:
-            LOGGER.warning("Live bundle pruning failed for %s (%s)", city, type(error).__name__)
 
 
 def _scheduled_snapshot(
@@ -1325,7 +972,7 @@ def _scheduled_snapshot(
             positions_captured=positions_captured,
         )
     except (OSError, sqlite3.Error) as error:
-        LOGGER.warning("Live scheduled calls unavailable (%s)", type(error).__name__)
+        LOGGER.warning("Live scheduled calls unavailable (%s)", format_storage_error(error))
         days = {}
         instances = LiveTripInstances({}, schedule.zone)
         projected_vehicles, projected_updates = reconcile_delays(
@@ -1384,92 +1031,37 @@ def idle_endpoints(
     return {key for key, kinds in declared.items() if not kinds & running}
 
 
-def _publish_trip_scopes(
-    destination: BronzeStorage,
-    prefix: str,
-    city: str,
-    feed: FeedStatus,
-    updates: Sequence[LiveTripUpdate],
-    vehicles: Sequence[LiveVehiclePosition] | None,
-    *,
-    published: dict[str, tuple[str, str]] | None = None,
-    publish: PublishFn = _publish,
-    now: datetime | None = None,
-    published_at_utc: datetime | None = None,
-    bundles: BundleState | None = None,
-    legacy: bool = True,
-) -> tuple[int, int]:
-    """Write the ranged trip bundle, then the index that points to it.
-
-    With ``bundles``, the bundle is immutable at ``live/v2/bundles/{city}/trips.<sha12>.bin``
-    and the index names it; with ``legacy``, ``trips.bin`` and its ETag are kept as well.
-    """
-    scoped = trip_partitions(updates, vehicles)
-    if len(scoped.body) > MAX_TRIP_BUNDLE_BYTES:
-        raise ValueError("Live trips exceed the publication size limit")
-    trip_prefix = f"{prefix}live/v2/{city}/trips"
-    etag = None
-    bundle = None
-    if bundles is not None:
-        if scoped.body:
-            bundle = f"trips.{sha256(scoped.body).hexdigest()[:12]}.bin"
-            key = _bundle_key(prefix, city, bundle)
-            stamp = now if now is not None else datetime.now(UTC)
-            written = bundles.written.get(key)
-            if (
-                written is None
-                or (stamp - written).total_seconds() >= BUNDLE_REFRESH_SECONDS
-                or (not destination.is_remote and not destination.exists(key))
-            ):
-                publish(destination, key, scoped.body, "application/octet-stream")
-                bundles.written[key] = stamp
-            bundles.use(bundle)
-        else:
-            bundles.active = None
-    if scoped.body and legacy:
-        etag, _ = _publish_if_changed(
-            destination,
-            f"{trip_prefix}.bin",
-            scoped.body,
-            published,
-            mime="application/octet-stream",
-            publish=publish,
-        )
-    document: dict[str, object] = {
-        "version": 2,
-        "city": city,
-        "feed": feed.to_wire(),
-        "etag": etag,
-    }
-    if bundles is not None:
-        document["bundle"] = bundle
-    document["ranges"] = scoped.ranges
-    index_stamp = published_at_utc if published_at_utc is not None else now
-    if bundles is not None and index_stamp is not None:
-        document["published_at_utc"] = _iso(index_stamp)
-    index = encode(document)
-    if len(index) > MAX_SNAPSHOT_BYTES:
-        raise ValueError("Live trip index exceeds the publication size limit")
-    _publish_if_changed(destination, f"{trip_prefix}.json", index, published, publish=publish)
-    return len(scoped.body), len(index)
-
-
 def _inspect_trip_publication(
-    workspace: Path,
     city: str,
     feed: FeedStatus,
     updates: Sequence[LiveTripUpdate],
     vehicles: Sequence[LiveVehiclePosition] | None,
+    now: datetime,
 ) -> dict[str, object]:
     started = time.perf_counter()
-    updates = _public_trip_updates(updates, feed)
-    dest = LocalBronzeStorage("inspect", workspace / "publication")
-    bundle, index = _publish_trip_scopes(dest, "", city, feed, updates, vehicles)
+    trimmed = _public_trip_updates(updates, feed)
+    memory = MemoryPublicationTarget()
+    publication = LivePublication([TargetSpec(memory)])
+    probe = LiveSnapshot(
+        city=city,
+        stable_vehicle_ids=None,
+        feeds={"trip_updates": feed},
+        vehicle_positions=None if vehicles is None else tuple(vehicles),
+        trip_updates=trimmed,
+        alerts=None,
+    )
+    outcome = publication.publish(probe, now, trip_feed=feed)
+    if not outcome.ok:
+        raise ValueError(outcome.failures[0].detail)
+    bundle_obj = memory.objects.get(f"live/v2/{city}/trips.bin")
+    index_obj = memory.objects[f"live/v2/{city}/trips.json"]
+    bundle = len(bundle_obj.body) if bundle_obj is not None else 0
+    index = len(index_obj.body)
     seconds = round(time.perf_counter() - started, 3)
     stops = 0
     scheduled = 0
     samples: dict[str, dict[str, object]] = {}
-    for trip in updates:
+    for trip in trimmed:
         for stop in trip.stops:
             stops += 1
             scheduled += int(
@@ -1494,10 +1086,10 @@ def _inspect_trip_publication(
                     }
                     break
     return {
-        "trips": len(updates),
+        "trips": len(trimmed),
         "stops": stops,
         "stops_with_schedule": scheduled,
-        "trips_with_headsign": sum(trip.trip_headsign is not None for trip in updates),
+        "trips_with_headsign": sum(trip.trip_headsign is not None for trip in trimmed),
         "bundle_bytes": bundle,
         "index_bytes": index,
         "publication_seconds": seconds,
