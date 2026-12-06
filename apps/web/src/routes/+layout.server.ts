@@ -17,7 +17,7 @@ import {
 	routeNeedsRecordSourceDate,
 	routeNeedsSchedule,
 	routeUsesLiveSnapshots,
-} from '#lib/site/routes.ts';
+} from '#lib/site/frameRoutes.ts';
 import { departureFromKey } from '#lib/features/record/departureIdentity.ts';
 import { dayOneLiveRedirect } from '#lib/site/dayOneRecord.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';

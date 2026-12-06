@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { isDataIndependentRoute as routeIsDataIndependent } from '#lib/site/routes.ts';
+	import { isDataIndependentRoute as routeIsDataIndependent } from '#lib/site/frameRoutes.ts';
 	export function isDataIndependentRoute(pathname: string): boolean {
 		return routeIsDataIndependent(pathname);
 	}
@@ -14,7 +14,7 @@
 	import { providerSourceAttribution } from '#lib/i18n/providerAttribution.ts';
 	import { setContext, type Snippet } from 'svelte';
 	import { mapLayerFor } from '#lib/site/frameState.ts';
-	import { isLegalRoute } from '#lib/site/routes.ts';
+	import { frameRouteForPath, isLegalRoute } from '#lib/site/frameRoutes.ts';
 	import {
 		footerTopContext,
 		mapRecordSourceDateContext,
@@ -128,7 +128,7 @@
 		!canIndexSite(siteConfig, page.url.origin) || isEphemeralPath(page.url.pathname),
 	);
 
-	const isFullBleed = $derived(seoPath === '/map');
+	const isFullBleed = $derived(frameRouteForPath(seoPath)?.fullViewport === true);
 	const dataIndependentRoute = $derived(isDataIndependentRoute(seoPath));
 
 	const v1 = $derived(data.v1);

@@ -5,8 +5,7 @@ import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks'
 import { pathLocale } from '#lib/i18n/index.ts';
 import { readRequestLocation } from '#lib/providers/requestLocation.ts';
 import { canIndexSite, readPublicSiteConfig } from '#lib/site/config.ts';
-import { lineFrameView } from '#lib/site/lineFrame.ts';
-import { networkRecordView } from '#lib/site/networkFrame.ts';
+import { routeStreamsRecord } from '#lib/site/frameRoutes.ts';
 import { DOCUMENT_SECURITY_HEADERS } from '#lib/site/securityHeaders.ts';
 import { configureTransitUi } from '#lib/ui/configure.ts';
 import { preloadFont } from '@yesid/tokens/fonts';
@@ -147,40 +146,7 @@ function applyDocumentHeaders(response: Response, url: URL): void {
 
 export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.approximateLocation = readRequestLocation(event.request);
-	const overviewRecord =
-		event.route.id === '/[[lang=locale]]' && event.url.searchParams.get('frameMode') !== 'live';
-	const lineView =
-		event.route.id === '/[[lang=locale]]/lines/[id]' ? lineFrameView(event.url) : null;
-	const stopDetail = event.route.id === '/[[lang=locale]]/stop/[id]';
-	const vehicleRecord =
-		(event.route.id === '/[[lang=locale]]/vehicles' ||
-			event.route.id === '/[[lang=locale]]/vehicle/[id]') &&
-		event.url.searchParams.get('frameMode') !== 'live';
-	const rankingsRecord = event.route.id === '/[[lang=locale]]/rankings';
-	const method = event.route.id === '/[[lang=locale]]/metrics';
-	const healthRecord =
-		event.route.id === '/[[lang=locale]]/status' &&
-		event.url.searchParams.get('frameMode') !== 'live';
-	const finderRecord =
-		event.route.id === '/[[lang=locale]]/lines' || event.route.id === '/[[lang=locale]]/stops';
-	const streamedRecord =
-		overviewRecord ||
-		(event.route.id === '/[[lang=locale]]/network' && networkRecordView(event.url)) ||
-		stopDetail ||
-		vehicleRecord ||
-		rankingsRecord ||
-		finderRecord ||
-		lineView !== null ||
-		method ||
-		healthRecord ||
-		(event.route.id === '/[[lang=locale]]/alerts' &&
-			event.url.searchParams.get('frameMode') !== 'live') ||
-		event.route.id === '/[[lang=locale]]/receipt' ||
-		event.route.id === '/[[lang=locale]]/download' ||
-		event.route.id === '/[[lang=locale]]/blocks' ||
-		event.route.id === '/[[lang=locale]]/fleet-supply' ||
-		event.route.id === '/[[lang=locale]]/schedule-changes' ||
-		event.route.id === '/[[lang=locale]]/departure/[key]';
+	const streamedRecord = routeStreamsRecord(event.route.id, event.url);
 	const automaticSelection =
 		event.locals.approximateLocation != null &&
 		event.route.id?.startsWith('/[[lang=locale]]') === true &&
