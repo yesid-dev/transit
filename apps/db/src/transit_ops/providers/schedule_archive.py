@@ -1,9 +1,12 @@
 """Dated GTFS schedule reader over one caller-identified archive, without storage reads."""
 
 import csv
+import logging
+import math
 import zlib
+from array import array
 from collections import Counter, defaultdict
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from functools import cached_property
@@ -21,7 +24,6 @@ from transit_ops.gtfs.static_gtfs import (
     iter_member_rows,
     required_members,
 )
-from transit_ops.gtfs.types import parse_gtfs_service_time
 from transit_ops.providers.corridor_paths import (
     Coordinate,
     CorridorPath,
@@ -35,9 +37,11 @@ from transit_ops.providers.schedule import (
     ScheduledStopTime,
     ScheduledTrip,
     ScheduleMembersUnknown,
+    check_unstopped_trips,
     service_day_start,
 )
 
+LOGGER = logging.getLogger(__name__)
 _SCHEDULE_MEMBERS: Mapping[str, str] = {
     "routes": "routes.txt",
     "trips": "trips.txt",
@@ -48,6 +52,133 @@ _SCHEDULE_MEMBERS: Mapping[str, str] = {
     "frequencies": FREQUENCIES_MEMBER,
 }
 _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_STOP_TIMES_REQUIRED_COLUMNS = frozenset({"trip_id", "stop_id", "stop_sequence"})
+_STOP_TIMES_EXTRA_INT_COLUMNS = (
+    "pickup_type",
+    "drop_off_type",
+    "continuous_pickup",
+    "continuous_drop_off",
+)
+_INT32_MIN = -(1 << 31)
+_INT32_MAX = (1 << 31) - 1
+_UINT16_MAX = (1 << 16) - 1
+_UINT32_MAX = (1 << 32) - 1
+_NONE_TIME = -1
+_NONE_TIMEPOINT_I8 = -128
+_NONE_TIMEPOINT_I64 = -(1 << 62)
+
+
+class _CompactStopTimes:
+    """Edition-wide columnar storage for GTFS stop_times rows.
+
+    Stores one flat typed array per column and maps each trip_id to its
+    contiguous [start, end) slice sorted by stop_sequence. Stop IDs are held
+    once in ``_stop_ids``; ``ScheduledStopTime`` instances are materialised
+    only when a caller asks for a trip's stop times.
+    """
+
+    __slots__ = (
+        "_trip_index",
+        "_offsets",
+        "_stop_ids",
+        "_sequences",
+        "_stop_indices",
+        "_arrivals",
+        "_departures",
+        "_timepoints",
+        "_timepoint_none",
+        "_shape_dists",
+    )
+
+    def __init__(
+        self,
+        *,
+        trip_index: Mapping[str, int],
+        offsets: array[int],
+        stop_ids: tuple[str, ...],
+        sequences: array[int],
+        stop_indices: array[int],
+        arrivals: array[int],
+        departures: array[int],
+        timepoints: array[int] | None,
+        timepoint_none: int,
+        shape_dists: array[float] | None,
+    ) -> None:
+        self._trip_index = trip_index
+        self._offsets = offsets
+        self._stop_ids = stop_ids
+        self._sequences = sequences
+        self._stop_indices = stop_indices
+        self._arrivals = arrivals
+        self._departures = departures
+        self._timepoints = timepoints
+        self._timepoint_none = timepoint_none
+        self._shape_dists = shape_dists
+
+    def trip_endpoints(self, trip_id: str) -> tuple[int, int | None, int | None, int] | None:
+        """Return (first_sequence, first_departure_s, last_arrival_s, count) or None."""
+        ordinal = self._trip_index.get(trip_id)
+        if ordinal is None:
+            return None
+        start = self._offsets[ordinal]
+        end = self._offsets[ordinal + 1]
+        if start == end:
+            return None
+        raw_dep = self._departures[start]
+        raw_arr = self._arrivals[end - 1]
+        return (
+            self._sequences[start],
+            None if raw_dep == _NONE_TIME else raw_dep,
+            None if raw_arr == _NONE_TIME else raw_arr,
+            end - start,
+        )
+
+    def stop_ids_of(self, trip_id: str) -> tuple[str, ...]:
+        ordinal = self._trip_index.get(trip_id)
+        if ordinal is None:
+            return ()
+        start = self._offsets[ordinal]
+        end = self._offsets[ordinal + 1]
+        stop_ids = self._stop_ids
+        indices = self._stop_indices
+        return tuple(stop_ids[indices[i]] for i in range(start, end))
+
+    def iter_stop_ids(self, trip_id: str) -> Iterator[str]:
+        ordinal = self._trip_index.get(trip_id)
+        if ordinal is None:
+            return
+        start = self._offsets[ordinal]
+        end = self._offsets[ordinal + 1]
+        stop_ids = self._stop_ids
+        indices = self._stop_indices
+        for i in range(start, end):
+            yield stop_ids[indices[i]]
+
+    def for_trip(self, trip_id: str) -> tuple[ScheduledStopTime, ...]:
+        ordinal = self._trip_index.get(trip_id)
+        if ordinal is None:
+            return ()
+        start = self._offsets[ordinal]
+        end = self._offsets[ordinal + 1]
+        stop_ids = self._stop_ids
+        sequences = self._sequences
+        indices = self._stop_indices
+        arrivals = self._arrivals
+        departures = self._departures
+        timepoints = self._timepoints
+        tp_none = self._timepoint_none
+        shape_dists = self._shape_dists
+        return tuple(
+            ScheduledStopTime(
+                sequences[i],
+                stop_ids[indices[i]],
+                None if (arr := arrivals[i]) == _NONE_TIME else arr,
+                None if (dep := departures[i]) == _NONE_TIME else dep,
+                None if timepoints is None or (tp := timepoints[i]) == tp_none else tp,
+                None if shape_dists is None or math.isnan(dist := shape_dists[i]) else dist,
+            )
+            for i in range(start, end)
+        )
 
 
 @dataclass(frozen=True, init=False)
@@ -56,7 +187,7 @@ class ArchiveScheduleContext:
     edition_sha256: str
     days: Mapping[date, ScheduleDay]
     _trips: Mapping[str, ScheduledTrip]
-    _times: Mapping[str, tuple[ScheduledStopTime, ...]]
+    _times: _CompactStopTimes
     _stops: Mapping[str, ScheduledStop]
     _calendar: tuple[dict[str, Any], ...]
     _calendar_dates: tuple[dict[str, Any], ...]
@@ -129,7 +260,7 @@ class ArchiveScheduleContext:
                 if trip_id in trips:
                     direction = row["direction_id"] or 0
                     headsign = row["trip_headsign"] or ""
-                    pattern = tuple(time.stop_id for time in times[trip_id])
+                    pattern = times.stop_ids_of(trip_id)
                     branches[row["route_id"], direction, headsign][pattern] += 1
                     if shape_id := trips[trip_id].shape_id:
                         shapes_by_branch[row["route_id"], direction, headsign, pattern][
@@ -180,7 +311,7 @@ class ArchiveScheduleContext:
         object.__setattr__(self, "edition_sha256", edition_sha256)
         object.__setattr__(self, "days", MappingProxyType(days))
         object.__setattr__(self, "_trips", MappingProxyType(trips))
-        object.__setattr__(self, "_times", MappingProxyType(times))
+        object.__setattr__(self, "_times", times)
         object.__setattr__(self, "_stops", MappingProxyType(stops))
         object.__setattr__(self, "_calendar", calendar)
         object.__setattr__(self, "_calendar_dates", calendar_dates)
@@ -250,8 +381,9 @@ class ArchiveScheduleContext:
             "_shape_paths",
         ):
             object.__setattr__(copy, name, getattr(self, name))
-        if "corridor_paths" in self.__dict__:
-            object.__setattr__(copy, "corridor_paths", self.__dict__["corridor_paths"])
+        for cached_name in ("corridor_paths", "service_span", "_service_spans"):
+            if cached_name in self.__dict__:
+                object.__setattr__(copy, cached_name, self.__dict__[cached_name])
         days = _days(
             self._calendar, self._calendar_dates, self._trips, requested, self.edition_sha256
         )
@@ -268,6 +400,32 @@ class ArchiveScheduleContext:
             return None
         return min(starts + added), max(ends + added)
 
+    @cached_property
+    def _service_spans(self) -> Mapping[str, tuple[date, date]]:
+        """Each service_id's [earliest, latest] active calendar span."""
+        starts: dict[str, date] = {}
+        ends: dict[str, date] = {}
+        for row in self._calendar:
+            if not any(row[weekday] for weekday in _WEEKDAYS):
+                continue
+            sid = row["service_id"]
+            start = row["start_date"]
+            end = row["end_date"]
+            if sid not in starts or start < starts[sid]:
+                starts[sid] = start
+            if sid not in ends or end > ends[sid]:
+                ends[sid] = end
+        for row in self._calendar_dates:
+            if row["exception_type"] != 1:
+                continue
+            sid = row["service_id"]
+            service_date = row["service_date"]
+            if sid not in starts or service_date < starts[sid]:
+                starts[sid] = service_date
+            if sid not in ends or service_date > ends[sid]:
+                ends[sid] = service_date
+        return MappingProxyType({sid: (starts[sid], ends[sid]) for sid in starts})
+
     def serves(self, service_date: date) -> bool:
         """Whether ``service_date`` lies within this edition's calendar."""
         span = self.service_span
@@ -283,11 +441,26 @@ class ArchiveScheduleContext:
         return cut_corridor_paths(self._corridor_patterns, self._shape_paths, self._stops)
 
     def search_index(self, day: date) -> dict[str, Any]:
-        # Include the full edition so a weekend index still lists weekday-only service.
+        # Include routes whose service calendar span covers ``day`` so a weekend
+        # index still lists weekday-only service while excluding future or expired
+        # bookings carried in the same edition.
+        services_in_force = {
+            sid
+            for sid, (start, end) in self._service_spans.items()
+            if start <= day <= end
+        }
+        if not services_in_force:
+            # A day between two bookings, or outside every calendar, has no service in
+            # force. Listing the whole edition is better than publishing an empty index.
+            services_in_force = {trip.service_id for trip in self._trips.values()}
+        routes_in_force: set[str] = set()
         routes_by_stop: dict[str, set[str]] = defaultdict(set)
         for trip_id, trip in self._trips.items():
-            for time in self._times[trip_id]:
-                routes_by_stop[time.stop_id].add(trip.route_id)
+            if trip.service_id not in services_in_force:
+                continue
+            routes_in_force.add(trip.route_id)
+            for stop_id in self._times.iter_stop_ids(trip_id):
+                routes_by_stop[stop_id].add(trip.route_id)
         stops = []
         modes = {0: "tram", 1: "metro", 2: "rail", 3: "bus", 4: "ferry"}
         for row in self.search_stops:
@@ -302,16 +475,22 @@ class ArchiveScheduleContext:
             )
         return {
             "date": day.isoformat(),
-            "routes": self.search_routes,
+            "routes": tuple(row for row in self.search_routes if row["id"] in routes_in_force),
             "stops": stops,
-            "route_directions": dict(self.route_directions),
+            "route_directions": {
+                route_id: branches
+                for route_id, branches in self.route_directions.items()
+                if route_id in routes_in_force
+            },
         }
 
     def trip(self, service_date: date, trip_id: str) -> ScheduledTrip | None:
         return self._trips[trip_id] if trip_id in self.days[service_date].trip_ids else None
 
     def stop_times(self, service_date: date, trip_id: str) -> tuple[ScheduledStopTime, ...]:
-        return self._times[trip_id] if trip_id in self.days[service_date].trip_ids else ()
+        return (
+            self._times.for_trip(trip_id) if trip_id in self.days[service_date].trip_ids else ()
+        )
 
     def stop(self, service_date: date, stop_id: str) -> ScheduledStop | None:
         self.days[service_date]
@@ -344,10 +523,17 @@ def archive_service_span(archive_bytes: bytes) -> tuple[date, date] | None:
     return (min(starts), max(ends)) if starts else None
 
 
-def _seconds(value: str | None) -> int | None:
-    return (
-        None if value is None else parse_gtfs_service_time(value, field_name="time").total_seconds
-    )
+def _parse_service_seconds(raw: str) -> int:
+    """Parse GTFS HH:MM:SS into elapsed service seconds, matching parse_gtfs_service_time."""
+    parts = raw.split(":")
+    if len(parts) != 3:
+        raise ValueError("stop_times time must be in HH:MM:SS format.")
+    hours = int(parts[0])
+    minutes = int(parts[1])
+    seconds = int(parts[2])
+    if hours < 0 or minutes < 0 or minutes >= 60 or seconds < 0 or seconds >= 60:
+        raise ValueError("stop_times time has an invalid HH:MM:SS value.")
+    return hours * 3600 + minutes * 60 + seconds
 
 
 def shape_coordinates(
@@ -429,7 +615,7 @@ def _inherit_wheelchair_boarding(
 
 def _trips(
     rows: dict[str, list[dict[str, Any]]],
-    times: dict[str, tuple[ScheduledStopTime, ...]],
+    times: _CompactStopTimes,
     edition: int,
     *,
     wheelchair_accessible_present: bool,
@@ -440,31 +626,48 @@ def _trips(
     frequency_ids = {r["trip_id"] for r in rows["frequencies"]}
     if frequency_ids - set(trip_ids):
         raise InvalidScheduleEdition(edition, "unknown_frequency_trip")
-    trips = {}
+    strings: dict[str, str] = {}
+
+    def pool(value: str | None) -> str | None:
+        if value is None:
+            return None
+        return strings.setdefault(value, value)
+
+    trips: dict[str, ScheduledTrip] = {}
+    skipped_unstopped = 0
     for r in rows["trips"]:
-        stops = times.get(r["trip_id"], ())
-        if not stops:
-            if r["trip_id"] in frequency_ids:
+        trip_id = r["trip_id"]
+        endpoints = times.trip_endpoints(trip_id)
+        if endpoints is None:
+            if trip_id in frequency_ids:
                 raise InvalidScheduleEdition(edition, "missing_trip_endpoints")
+            skipped_unstopped += 1
             continue
-        if stops[0].departure_s is None or stops[-1].arrival_s is None:
+        first_seq, first_dep, last_arr, stop_count = endpoints
+        if first_dep is None or last_arr is None:
             raise InvalidScheduleEdition(edition, "missing_trip_endpoints")
-        trips[r["trip_id"]] = ScheduledTrip(
-            r["trip_id"],
-            r["route_id"],
+        route_id = strings.setdefault(r["route_id"], r["route_id"])
+        service_id = strings.setdefault(r["service_id"], r["service_id"])
+        trips[trip_id] = ScheduledTrip(
+            trip_id,
+            route_id,
             r["direction_id"],
-            r["service_id"],
-            stops[0].stop_sequence,
-            stops[0].departure_s,
-            stops[-1].arrival_s,
-            len(stops),
-            r["trip_id"] in frequency_ids,
-            r["block_id"],
-            r["shape_id"],
+            service_id,
+            first_seq,
+            first_dep,
+            last_arr,
+            stop_count,
+            trip_id in frequency_ids,
+            pool(r["block_id"]),
+            pool(r["shape_id"]),
             _declared_value(r["wheelchair_accessible"], present=wheelchair_accessible_present),
         )
-    if rows["trips"] and not trips:
-        raise InvalidScheduleEdition(edition, "missing_trip_endpoints")
+    check_unstopped_trips(
+        skipped=skipped_unstopped,
+        total=len(rows["trips"]),
+        logger=LOGGER,
+        error_factory=lambda: InvalidScheduleEdition(edition, "missing_trip_endpoints"),
+    )
     return trips
 
 
@@ -492,11 +695,296 @@ def _days(
     return days
 
 
+def _sort_and_validate_slice(
+    start: int,
+    end: int,
+    edition: int,
+    sequences: array[int],
+    stop_indices: array[int],
+    arrivals: array[int],
+    departures: array[int],
+    timepoints: array[int] | None,
+    shape_dists: array[float] | None,
+) -> None:
+    order = sorted(range(start, end), key=sequences.__getitem__)
+    sorted_seqs = [sequences[i] for i in order]
+    for idx in range(len(sorted_seqs) - 1):
+        if sorted_seqs[idx] == sorted_seqs[idx + 1]:
+            raise InvalidScheduleEdition(edition, "duplicate_stop_sequence")
+    sequences[start:end] = array(sequences.typecode, sorted_seqs)
+    stop_indices[start:end] = array(stop_indices.typecode, (stop_indices[i] for i in order))
+    arrivals[start:end] = array(arrivals.typecode, (arrivals[i] for i in order))
+    departures[start:end] = array(departures.typecode, (departures[i] for i in order))
+    if timepoints is not None:
+        timepoints[start:end] = array(timepoints.typecode, (timepoints[i] for i in order))
+    if shape_dists is not None:
+        shape_dists[start:end] = array("d", (shape_dists[i] for i in order))
+
+
+def _read_compact_stop_times(
+    archive: ZipFile,
+    member_name: str,
+    edition: int,
+    known_trips: Mapping[str, str],
+    known_stops: Mapping[str, str],
+) -> _CompactStopTimes:
+    """Stream stop_times.txt directly into compact flat arrays without per-row objects."""
+    sequences: array[int] = array("i")
+    stop_indices: array[int] = array("H")
+    arrivals: array[int] = array("i")
+    departures: array[int] = array("i")
+    timepoints: array[int] | None = None
+    tp_none = _NONE_TIMEPOINT_I8
+    shape_dists: array[float] | None = None
+
+    stop_ids: list[str] = []
+    stop_to_idx: dict[str, int] = {}
+    trip_index: dict[str, int] = {}
+    counts: array[int] = array("I")
+    starts: array[int] = array("I")
+    contiguous = True
+    raw_trip_ords: array[int] | None = None
+    prev_trip_ord = -1
+    prev_seq = 0
+    unsorted_trips: set[int] = set()
+    row_count = 0
+
+    with (
+        archive.open(member_name, "r") as raw_handle,
+        TextIOWrapper(raw_handle, encoding="utf-8-sig", newline="") as text_handle,
+    ):
+        reader = csv.reader(text_handle)
+        header = next(reader, None)
+        if not header:
+            raise ValueError(f"{member_name} is missing a header row.")
+        col_idx = {name: i for i, name in enumerate(header)}
+        missing_columns = sorted(_STOP_TIMES_REQUIRED_COLUMNS - col_idx.keys())
+        if missing_columns:
+            missing_display = ", ".join(missing_columns)
+            raise ValueError(f"{member_name} is missing required columns: {missing_display}")
+
+        i_trip = col_idx["trip_id"]
+        i_seq = col_idx["stop_sequence"]
+        i_stop = col_idx["stop_id"]
+        i_arr = col_idx.get("arrival_time")
+        i_dep = col_idx.get("departure_time")
+        i_tp = col_idx.get("timepoint")
+        i_dist = col_idx.get("shape_dist_traveled")
+        extra_int_cols = tuple(
+            col_idx[col] for col in _STOP_TIMES_EXTRA_INT_COLUMNS if col in col_idx
+        )
+
+        for raw_row in reader:
+            row_len = len(raw_row)
+            try:
+                trip_id = raw_row[i_trip].strip() if i_trip < row_len else ""
+                if not trip_id:
+                    raise ValueError("stop_times.txt requires non-empty column 'trip_id'.")
+                seq_raw = raw_row[i_seq].strip() if i_seq < row_len else ""
+                if not seq_raw:
+                    raise ValueError("stop_times.txt requires non-empty column 'stop_sequence'.")
+                seq = int(seq_raw)
+                stop_id = raw_row[i_stop].strip() if i_stop < row_len else ""
+                if not stop_id:
+                    raise ValueError("stop_times.txt requires non-empty column 'stop_id'.")
+                arr_raw = raw_row[i_arr].strip() if i_arr is not None and i_arr < row_len else ""
+                arr_s = _parse_service_seconds(arr_raw) if arr_raw else _NONE_TIME
+                dep_raw = raw_row[i_dep].strip() if i_dep is not None and i_dep < row_len else ""
+                dep_s = _parse_service_seconds(dep_raw) if dep_raw else _NONE_TIME
+                tp_raw = raw_row[i_tp].strip() if i_tp is not None and i_tp < row_len else ""
+                tp_val = int(tp_raw) if tp_raw else None
+                dist_raw = (
+                    raw_row[i_dist].strip() if i_dist is not None and i_dist < row_len else ""
+                )
+                dist_val = float(dist_raw) if dist_raw else None
+                for col_i in extra_int_cols:
+                    if col_i < row_len:
+                        extra_raw = raw_row[col_i].strip()
+                        if extra_raw:
+                            int(extra_raw)
+            except ValueError as exc:
+                raise InvalidScheduleEdition(edition, "invalid_member_row") from exc
+
+            stop_idx = stop_to_idx.get(stop_id)
+            if stop_idx is None:
+                stop_id = known_stops.get(stop_id, stop_id)
+                stop_idx = len(stop_ids)
+                stop_ids.append(stop_id)
+                stop_to_idx[stop_id] = stop_idx
+                if stop_idx > _UINT16_MAX and stop_indices.typecode == "H":
+                    stop_indices = array("I", stop_indices)
+
+            trip_ord = trip_index.get(trip_id)
+            if trip_ord is None:
+                trip_id = known_trips.get(trip_id, trip_id)
+                trip_ord = len(counts)
+                trip_index[trip_id] = trip_ord
+                counts.append(1)
+                if contiguous:
+                    if row_count > _UINT32_MAX and starts.typecode == "I":
+                        starts = array("Q", starts)
+                    starts.append(row_count)
+                    prev_trip_ord = trip_ord
+                    prev_seq = seq
+                else:
+                    assert raw_trip_ords is not None
+                    raw_trip_ords.append(trip_ord)
+            else:
+                counts[trip_ord] += 1
+                if contiguous:
+                    if trip_ord == prev_trip_ord:
+                        if seq <= prev_seq:
+                            unsorted_trips.add(trip_ord)
+                        prev_seq = seq
+                    else:
+                        contiguous = False
+                        raw_trip_ords = array("I")
+                        for t_ord, cnt in enumerate(counts):
+                            prior = cnt - 1 if t_ord == trip_ord else cnt
+                            if prior:
+                                raw_trip_ords.extend(array("I", [t_ord]) * prior)
+                        raw_trip_ords.append(trip_ord)
+                else:
+                    assert raw_trip_ords is not None
+                    raw_trip_ords.append(trip_ord)
+
+            if sequences.typecode == "i" and not (_INT32_MIN <= seq <= _INT32_MAX):
+                sequences = array("q", sequences)
+            sequences.append(seq)
+            stop_indices.append(stop_idx)
+            if arrivals.typecode == "i" and arr_s > _INT32_MAX:
+                arrivals = array("q", arrivals)
+            arrivals.append(arr_s)
+            if departures.typecode == "i" and dep_s > _INT32_MAX:
+                departures = array("q", departures)
+            departures.append(dep_s)
+
+            if tp_val is not None:
+                if timepoints is None:
+                    if -127 <= tp_val <= 127:
+                        timepoints = array("b", [_NONE_TIMEPOINT_I8]) * row_count
+                        tp_none = _NONE_TIMEPOINT_I8
+                    else:
+                        timepoints = array("q", [_NONE_TIMEPOINT_I64]) * row_count
+                        tp_none = _NONE_TIMEPOINT_I64
+                elif timepoints.typecode == "b" and not (-127 <= tp_val <= 127):
+                    timepoints = array(
+                        "q",
+                        (_NONE_TIMEPOINT_I64 if v == _NONE_TIMEPOINT_I8 else v for v in timepoints),
+                    )
+                    tp_none = _NONE_TIMEPOINT_I64
+                timepoints.append(tp_val)
+            elif timepoints is not None:
+                timepoints.append(tp_none)
+
+            if dist_val is not None:
+                if shape_dists is None:
+                    shape_dists = array("d", [math.nan]) * row_count
+                shape_dists.append(dist_val)
+            elif shape_dists is not None:
+                shape_dists.append(math.nan)
+
+            row_count += 1
+
+    if contiguous:
+        offsets = starts
+        if row_count > _UINT32_MAX and offsets.typecode == "I":
+            offsets = array("Q", offsets)
+        offsets.append(row_count)
+        for t_ord in unsorted_trips:
+            _sort_and_validate_slice(
+                offsets[t_ord],
+                offsets[t_ord + 1],
+                edition,
+                sequences,
+                stop_indices,
+                arrivals,
+                departures,
+                timepoints,
+                shape_dists,
+            )
+    else:
+        assert raw_trip_ords is not None
+        offset_code = "I" if row_count <= _UINT32_MAX else "Q"
+        offsets = array(offset_code, [0]) * (len(counts) + 1)
+        running = 0
+        for t_ord, cnt in enumerate(counts):
+            offsets[t_ord] = running
+            running += cnt
+        offsets[len(counts)] = running
+
+        write_pos = array(offset_code, offsets[:-1])
+        grouped_seq = array(sequences.typecode, [0]) * row_count
+        grouped_stop = array(stop_indices.typecode, [0]) * row_count
+        grouped_arr = array(arrivals.typecode, [0]) * row_count
+        grouped_dep = array(departures.typecode, [0]) * row_count
+        grouped_tp = (
+            array(timepoints.typecode, [tp_none]) * row_count if timepoints is not None else None
+        )
+        grouped_dist = (
+            array("d", [math.nan]) * row_count if shape_dists is not None else None
+        )
+        for idx, t_ord in enumerate(raw_trip_ords):
+            pos = write_pos[t_ord]
+            write_pos[t_ord] = pos + 1
+            grouped_seq[pos] = sequences[idx]
+            grouped_stop[pos] = stop_indices[idx]
+            grouped_arr[pos] = arrivals[idx]
+            grouped_dep[pos] = departures[idx]
+            if grouped_tp is not None and timepoints is not None:
+                grouped_tp[pos] = timepoints[idx]
+            if grouped_dist is not None and shape_dists is not None:
+                grouped_dist[pos] = shape_dists[idx]
+        sequences = grouped_seq
+        stop_indices = grouped_stop
+        arrivals = grouped_arr
+        departures = grouped_dep
+        timepoints = grouped_tp
+        shape_dists = grouped_dist
+        del raw_trip_ords, write_pos
+
+        for t_ord in range(len(counts)):
+            start = offsets[t_ord]
+            end = offsets[t_ord + 1]
+            if end - start <= 1:
+                continue
+            in_order = True
+            for i in range(start + 1, end):
+                if sequences[i] <= sequences[i - 1]:
+                    in_order = False
+                    break
+            if not in_order:
+                _sort_and_validate_slice(
+                    start,
+                    end,
+                    edition,
+                    sequences,
+                    stop_indices,
+                    arrivals,
+                    departures,
+                    timepoints,
+                    shape_dists,
+                )
+
+    return _CompactStopTimes(
+        trip_index=MappingProxyType(trip_index),
+        offsets=offsets,
+        stop_ids=tuple(stop_ids),
+        sequences=sequences,
+        stop_indices=stop_indices,
+        arrivals=arrivals,
+        departures=departures,
+        timepoints=timepoints,
+        timepoint_none=tp_none,
+        shape_dists=shape_dists,
+    )
+
+
 def _read_members(
     archive: ZipFile, names: list[str], provider: str, edition: int
 ) -> tuple[
     dict[str, list[dict[str, Any]]],
-    dict[str, tuple[ScheduledStopTime, ...]],
+    _CompactStopTimes,
     set[str],
     set[str],
 ]:
@@ -508,39 +996,34 @@ def _read_members(
             raise InvalidScheduleEdition(edition, "invalid_member_path")
     if len(names) != len(set(names)):
         raise InvalidScheduleEdition(edition, "duplicate_member_basename")
+    member_names = {
+        PurePosixPath(name).name.lower(): name
+        for name in archive.namelist()
+        if not name.endswith("/")
+    }
     rows: dict[str, list[dict[str, Any]]] = {}
-    times: dict[str, dict[int, ScheduledStopTime]] = {}
+    times: _CompactStopTimes | None = None
     try:
         required_members(archive)
         for table, member in _SCHEDULE_MEMBERS.items():
+            if table == "stop_times":
+                known_trips = {str(r["trip_id"]): str(r["trip_id"]) for r in rows["trips"]}
+                known_stops = {str(r["stop_id"]): str(r["stop_id"]) for r in rows["stops"]}
+                times = _read_compact_stop_times(
+                    archive,
+                    member_names[member],
+                    edition,
+                    known_trips,
+                    known_stops,
+                )
+                continue
             records = rows.setdefault(table, [])
             for row in iter_member_rows(
                 archive, member, provider_id=provider, dataset_version_id=edition
             ):
                 if isinstance(row, RowRejection):
                     raise InvalidScheduleEdition(edition, "invalid_member_row")
-                if table != "stop_times":
-                    records.append(row)
-                    continue
-                # Store each parsed stop once. Real schedule ZIPs can contain
-                # millions of stop times across their service calendar.
-                trip_times = times.setdefault(str(row["trip_id"]), {})
-                sequence = row["stop_sequence"]
-                assert isinstance(sequence, int)
-                if sequence in trip_times:
-                    raise InvalidScheduleEdition(edition, "duplicate_stop_sequence")
-                arrival = row["arrival_time"]
-                departure = row["departure_time"]
-                trip_times[sequence] = ScheduledStopTime(
-                    sequence,
-                    str(row["stop_id"]),
-                    _seconds(arrival if isinstance(arrival, str) else None),
-                    _seconds(departure if isinstance(departure, str) else None),
-                    row["timepoint"] if isinstance(row["timepoint"], int) else None,
-                    row["shape_dist_traveled"]
-                    if isinstance(row["shape_dist_traveled"], float)
-                    else None,
-                )
+                records.append(row)
     except InvalidScheduleEdition:
         raise
     except (
@@ -553,15 +1036,10 @@ def _read_members(
         EOFError,
     ) as exc:
         raise InvalidScheduleEdition(edition, "invalid_member") from exc
-    member_names = {
-        PurePosixPath(name).name.lower(): name
-        for name in archive.namelist()
-        if not name.endswith("/")
-    }
+    assert times is not None
     trips_columns = _member_columns(archive, member_names[_SCHEDULE_MEMBERS["trips"]])
     stops_columns = _member_columns(archive, member_names[_SCHEDULE_MEMBERS["stops"]])
-    ordered = {trip: tuple(stops[seq] for seq in sorted(stops)) for trip, stops in times.items()}
-    return rows, ordered, trips_columns, stops_columns
+    return rows, times, trips_columns, stops_columns
 
 
 def _read_shapes_and_verify_remaining(

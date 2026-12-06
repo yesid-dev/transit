@@ -463,6 +463,85 @@ def test_an_expired_edition_between_does_not_stop_the_search():
     assert contexts[DAY].days[DAY].trip_ids == {"running"}
 
 
+def test_load_contexts_retains_only_selected_editions_and_parses_each_once(monkeypatch):
+    import gc
+    import weakref
+
+    import transit_ops.clean_day_inputs as inputs_mod
+
+    parsed_digests: list[str] = []
+    real_init = ArchiveScheduleContext.__init__
+
+    def counting_init(self, **kwargs):
+        parsed_digests.append(kwargs["edition_sha256"])
+        return real_init(self, **kwargs)
+
+    monkeypatch.setattr(inputs_mod.ArchiveScheduleContext, "__init__", counting_init)
+
+    rollover_old = _edition("20260501", "20260601", "old_run")
+    rollover_new = _edition("20260602", "20260731", "new_run")
+    files = {
+        "expired": EXPIRED,
+        "old": rollover_old,
+        "new": rollover_new,
+        "future": FUTURE,
+    }
+    ed_expired = Edition("expired", sha256(EXPIRED).hexdigest())
+    ed_old = Edition("old", sha256(rollover_old).hexdigest())
+    ed_new = Edition("new", sha256(rollover_new).hexdigest())
+    ed_future = Edition("future", sha256(FUTURE).hexdigest())
+    editions = {
+        DAY - timedelta(days=60): (ed_expired,),
+        DAY - timedelta(days=30): (ed_old,),
+        DAY - timedelta(days=3): (ed_new,),
+        DAY - timedelta(days=1): (ed_future,),
+    }
+    cache: dict[Edition, ArchiveScheduleContext | None] = {}
+    archive_cache: dict[str, bytes] = {}
+    span_cache: dict[Edition, tuple[date, date] | None] = {}
+
+    # On DAY (2026-06-01): DAY and DAY-1 use ed_old; DAY+1 uses ed_new.
+    # Neither ed_expired nor ed_future should be parsed or retained.
+    selected, _ = load_contexts(
+        declaration_for("stm"),
+        DAY,
+        editions,
+        files.__getitem__,
+        cache=cache,
+        archive_cache=archive_cache,
+        span_cache=span_cache,
+    )
+    assert selected[DAY].days[DAY].trip_ids == {"old_run"}
+    assert selected[DAY - timedelta(days=1)].days[DAY - timedelta(days=1)].trip_ids == {"old_run"}
+    assert selected[DAY + timedelta(days=1)].days[DAY + timedelta(days=1)].trip_ids == {"new_run"}
+    assert selected[DAY] is selected[DAY - timedelta(days=1)]
+    assert set(cache) == {ed_old, ed_new}
+    assert set(archive_cache) == {ed_old.sha256, ed_new.sha256}
+    assert parsed_digests == [ed_old.sha256, ed_new.sha256]
+
+    old_ref = weakref.ref(selected[DAY])
+    del selected
+
+    # Two days later (2026-06-03): all three days use ed_new. ed_old is evicted
+    # from cache and archive_cache, and ed_new is reused without re-parsing.
+    parsed_digests.clear()
+    later, _ = load_contexts(
+        declaration_for("stm"),
+        DAY + timedelta(days=2),
+        editions,
+        files.__getitem__,
+        cache=cache,
+        archive_cache=archive_cache,
+        span_cache=span_cache,
+    )
+    assert set(cache) == {ed_new}
+    assert set(archive_cache) == {ed_new.sha256}
+    assert parsed_digests == []
+    assert later[DAY + timedelta(days=2)].days[DAY + timedelta(days=2)].trip_ids == {"new_run"}
+    gc.collect()
+    assert old_ref() is None
+
+
 def _original(root: Path, city: str, endpoint: str, observed: datetime, body: bytes) -> None:
     folder = root / city / endpoint / f"ingested_at_utc={observed:%Y-%m-%d}"
     folder.mkdir(parents=True, exist_ok=True)
