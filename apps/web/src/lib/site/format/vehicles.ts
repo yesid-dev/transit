@@ -1,7 +1,6 @@
 import { intl, type Locale } from '#lib/i18n/copy.ts';
 import { transitTerms } from '#lib/i18n/transitTerms.copy.ts';
 import { presenterCopy } from '../presenter.copy.ts';
-import { frenchAgency, type AgencyName } from './agency.ts';
 import { closeSentence } from './sentence.ts';
 import { hoursReading, minuteReading, recordRatio, searchCount, singularCount } from './units.ts';
 
@@ -89,31 +88,6 @@ export function lineNoVehicleSentence(firstTrip: string | null, locale: Locale) 
 }
 
 /**
- * Said once under a live table when the city's feed gives no direction for its vehicles (and,
- * with `nextStop`, no next stop either), instead of "Unknown" on every row.
- */
-export function noHeadingNote(agency: AgencyName, locale: Locale, nextStop = false) {
-	if (locale === 'fr') {
-		const of = frenchAgency(agency).of;
-		return nextStop
-			? `Le flux ${of} n’indique ni la direction ni le prochain arrêt de ses véhicules.`
-			: `Le flux ${of} n’indique pas la direction de ses véhicules.`;
-	}
-	return nextStop
-		? `${agency.name}’s feed does not say where a vehicle is heading or its next stop.`
-		: `${agency.name}’s feed does not say where a vehicle is heading.`;
-}
-
-/**
- * Said where a vehicle's next stop would be when the city's live feed gives no next stop for any
- * vehicle: the gap is the agency's, not Transit's.
- */
-export function noNextStopNote(agency: AgencyName, locale: Locale) {
-	if (locale === 'fr') return `Le flux ${frenchAgency(agency).of} n’indique pas le prochain arrêt.`;
-	return `${agency.name}’s feed does not give the next stop.`;
-}
-
-/**
  * What a vehicle's reporting interruptions mean, after their count: "times it stopped reporting,
  * about 2.4 an hour". The rate per 100 hours stays on How we measure. Without a count the rate
  * leads: "About 2.4 times an hour it stopped reporting".
@@ -196,18 +170,4 @@ export function didNotReport(locale: Locale) {
 
 export function lastReport(age: string, locale: Locale) {
 	return locale === 'fr' ? `dernier signalement ${age}` : `last report ${age}`;
-}
-
-export function roomOnBoardUnavailable(agency: AgencyName, locale: Locale, published?: boolean) {
-	if (published === false)
-		return locale === 'fr'
-			? `${frenchAgency(agency).start} ne publie pas la place à bord.`
-			: `${agency.name} does not publish room on board.`;
-	if (published === true)
-		return locale === 'fr'
-			? `Transit n’a pas relevé la place à bord des véhicules ${frenchAgency(agency).of} à ces dates.`
-			: `Transit did not record room on board for ${agency.name} on these dates.`;
-	return locale === 'fr'
-		? 'Les données sur la place à bord sont indisponibles à ces dates.'
-		: 'Room-on-board data is unavailable for these dates.';
 }

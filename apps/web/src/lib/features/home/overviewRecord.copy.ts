@@ -3,7 +3,7 @@ import { frenchAgency, type AgencyName } from '#lib/site/presenter.ts';
 
 export const overviewCopy = {
 	en: {
-		title: (city: string) => `${city} network`,
+		title: (city: string, _cityOf?: string | null) => `${city} network`,
 		intro: (cities: string | null) =>
 			`Transit is an independent public record of the service transit agencies actually deliver, built from their own open data. ${cities ? `It covers ${cities} today, and more cities are coming. ` : ''}It is not a trip planner.`,
 		// A long catalog is counted in the sentence; the names open below it.
@@ -78,8 +78,10 @@ export const overviewCopy = {
 		},
 	},
 	fr: {
-		title: (city: string) =>
-			`Réseau ${/^[aeiouyàâäéèêëîïôöùûüÿœ]/iu.test(city) ? 'd’' : 'de '}${city}`,
+		// The declared form carries the article ("du Grand Montréal"); without it no article is
+		// guessed, and the name follows a colon.
+		title: (city: string, cityOf?: string | null) =>
+			cityOf ? `Réseau ${cityOf}` : `Réseau\u00a0: ${city}`,
 		intro: (cities: string | null) =>
 			`Transit dresse un bilan public et indépendant du service réellement offert, à partir des données ouvertes des sociétés de transport. ${cities ? `Il couvre ${cities} aujourd’hui, et d’autres villes suivront. ` : ''}Ce n’est pas un planificateur de trajets.`,
 		// French: 0 and 1 are singular.

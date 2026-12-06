@@ -1,9 +1,18 @@
+import { frenchOf as elidedOf } from './french.ts';
+
 /**
- * An agency's name with the French form its city declares after "de" (the source line of its
- * download licence). The subject form comes from that declared form; a city that declares none
- * keeps its bare name.
+ * An agency's name with the French form it takes after "de". The name comes from the provider
+ * labels; the French form is the one the declaration writes on its download licence source
+ * ("de la Société …"), since the labels declare the city's form only. Without a declared form, the subject is the bare name and only the
+ * conservative elision rule of `french.ts` applies: no article is ever guessed.
  */
 export type AgencyName = { name: string; frenchOf?: string | null };
+
+/** What agency grammar reads from a provider: its labels and its declared licence source. */
+type ProviderVoice = {
+	labels: { en: { operator: string }; fr?: { city_of?: string | null } };
+	download_licence?: { source?: { fr: string } } | null;
+};
 
 /** An English possessive of a proper name: "Example Transit’s". */
 export function possessive(name: string) {
@@ -11,23 +20,24 @@ export function possessive(name: string) {
 }
 
 /** The agency of the city a page shows, or null before the city is known. */
-export function cityAgency(
-	provider:
-		| {
-				labels: { en: { operator: string } };
-				download_licence?: { source?: { fr: string } } | null;
-		  }
-		| null
-		| undefined,
-): AgencyName | null {
+export function cityAgency(provider: ProviderVoice | null | undefined): AgencyName | null {
 	return provider ? agencyName(provider.labels.en.operator, provider) : null;
 }
 
 export function agencyName(
 	name: string,
-	provider?: { download_licence?: { source?: { fr: string } } | null } | null,
+	provider?: Pick<ProviderVoice, 'download_licence'> | null,
 ): AgencyName {
 	return { name, frenchOf: provider?.download_licence?.source?.fr ?? null };
+}
+
+/**
+ * The city or network after a noun in French, as the declaration writes it ("de la Région de
+ * Durham", "du Grand Montréal"), or null when the labels declare none: an Engine released before
+ * the field existed omits it, and the caller then uses a construction that needs no article.
+ */
+export function frenchCityOf(provider: Pick<ProviderVoice, 'labels'> | null | undefined) {
+	return provider?.labels.fr?.city_of?.trim() || null;
 }
 
 const frenchContractions: [RegExp, string][] = [
@@ -40,20 +50,17 @@ const frenchContractions: [RegExp, string][] = [
 ];
 
 /**
- * The agency in a French sentence, from the form its city declares after "de": as its subject
- * ("la …" for a declared "de la …"), after "de", after "par" and "avec", and capitalized to start
- * a sentence.
+ * The agency in a French sentence, from its declared form after "de": as its subject ("la …"
+ * for a declared "de la …"), after "de", after "par" and "avec", and capitalized to start a
+ * sentence.
  */
 export function frenchAgency({ name, frenchOf }: AgencyName) {
 	const declared = frenchOf?.trim();
 	const rule = declared && frenchContractions.find(([pattern]) => pattern.test(declared));
-	// Without a declared form, only French elision applies; no article is guessed.
 	const subject = rule ? declared.replace(rule[0], rule[1]) : name;
-	const of = rule
-		? declared
-		: /^[aeiouyhàâäéèêëîïôöùûüœ]/iu.test(name)
-			? `d’${name}`
-			: `de ${name}`;
+	// Undeclared: elide only before a clear vowel; when the rule cannot tell, the full "de" is
+	// kept, since an agency name inside a sentence has no preposition-free construction.
+	const of = rule ? declared : (elidedOf(name) ?? `de ${name}`);
 	return {
 		subject,
 		of,

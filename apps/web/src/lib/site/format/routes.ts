@@ -4,6 +4,7 @@ import type { NameSeparators } from '#lib/schemas/providers.ts';
 import { compassSign, signKey, type LinePattern } from '../linePatterns';
 import { presenterCopy } from '../presenter.copy.ts';
 import { formatTransitName, stopDisplayName } from '../transitDisplay.ts';
+import { frenchOf } from './french.ts';
 import { readerClock } from './time.ts';
 import { countedUnit, minuteReading, singularCount } from './units.ts';
 
@@ -190,7 +191,11 @@ export function lineSubtitle(
 	return [mode, routeBetween(stops, locale, mode != null)].filter(Boolean).join(' · ') || undefined;
 }
 
-/** "Gare Montréal-Ouest to Station Laurier"; in French "De Gare Montréal-Ouest à Station Laurier". */
+/**
+ * "Gare Montréal-Ouest to Station Laurier"; in French "De Gare Montréal-Ouest à Station Laurier".
+ * When French elision cannot be told from the name ("De Lorimier", "Honoré-Beaugrand", an English
+ * "Yonge"), the line reads with an arrow, which needs no preposition.
+ */
 function routeBetween(stops: string[], locale: Locale, afterMode: boolean) {
 	if (locale !== 'fr') {
 		const route = stops.join(' to ');
@@ -198,13 +203,8 @@ function routeBetween(stops: string[], locale: Locale, afterMode: boolean) {
 	}
 	if (stops.length !== 2) return stops.join(' à ');
 	const [from, to] = stops;
-	// "De De Lorimier / Crémazie à …" stumbles: a terminus that starts with "De" takes an arrow.
-	if (/^d(?:e|u|es)\s|^d['’]/iu.test(from)) return `${from} → ${to}`;
-	const de = afterMode ? 'de' : 'De';
-	const start = /^[aeiouyhàâäéèêëîïôöùûüœ]/iu.test(from)
-		? `${de.slice(0, 1)}’${from}`
-		: `${de} ${from}`;
-	return `${start} à ${to}`;
+	const start = frenchOf(from, !afterMode);
+	return start ? `${start} à ${to}` : `${from} → ${to}`;
 }
 
 export function lineRecordHeading(

@@ -2,7 +2,13 @@ import { z } from 'zod';
 import { payloadEnvelopeFields } from './types';
 
 const providerId = z.string().regex(/^[a-z0-9][a-z0-9_-]*$/);
-const label = z.object({ city: z.string().min(1), operator: z.string().min(1) });
+const label = z.object({
+	city: z.string().min(1),
+	operator: z.string().min(1),
+	// French only (declarations refuse it in English): the city after a noun, with its preposition
+	// and article ("du Grand Montréal"). Optional: an Engine released before the field omits it.
+	city_of: z.string().min(1).optional(),
+});
 const nameLanguage = z.enum(['en', 'fr']);
 const nameSeparator = z.string().regex(/^\S+$/u);
 const nameSeparators = z

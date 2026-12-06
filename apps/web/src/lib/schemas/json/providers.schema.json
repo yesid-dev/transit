@@ -7,6 +7,11 @@
           "title": "City",
           "type": "string"
         },
+        "city_of": {
+          "minLength": 1,
+          "title": "City Of",
+          "type": "string"
+        },
         "operator": {
           "minLength": 1,
           "title": "Operator",
