@@ -2,11 +2,13 @@ import type { Locale } from '#lib/i18n/index.ts';
 import type { CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 import {
 	captureFeedHealth,
+	feedAge,
 	feedIsStale,
 	feedRetained,
 	type FeedHealth,
 } from '#lib/live/feedHealth.ts';
 import { captureAge, captureCadence, captureFacts, healthFeedName } from '#lib/site/presenter.ts';
+import { formatRelativeSeconds } from '#lib/utils/time.ts';
 import { choose } from '../record/recordText.ts';
 
 export interface DataHealthFeedRow {
@@ -25,15 +27,20 @@ export interface DataHealthReading {
 	readonly lastCapture: string | null;
 }
 
-function feedStateLabel(health: FeedHealth, age: string | null, locale: Locale): string {
+function feedStateLabel(health: FeedHealth, locale: Locale): string {
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	switch (health.state) {
 		case 'live':
 			return t('Fresh', 'À jour');
-		case 'stale':
-			return age
-				? t(`Late: last received ${age}`, `En retard\u00a0: dernière réception ${age}`)
-				: t('Late', 'En retard');
+		case 'stale': {
+			const age = feedAge(health);
+			if (!age) return t('Update time unknown', 'Heure de mise à jour inconnue');
+			const received = formatRelativeSeconds(age.seconds, locale).replace(/\bminutes?\b/u, 'min');
+			return t(
+				`Late: last received ${received}`,
+				`En retard\u00a0: dernière réception ${received}`,
+			);
+		}
 		case 'refresh-unavailable':
 		case 'retrying':
 			return t('Refresh unavailable', 'Actualisation indisponible');
@@ -83,12 +90,19 @@ export function readDataHealthFeeds(
 			label: name,
 			age: age ?? unknown,
 			cadence: cadence ?? notMeasured,
-			state: feedStateLabel(health, age, locale),
-			facts: captureFacts(health.state === 'stale' ? null : age, cadence, null, locale),
+			state: feedStateLabel(health, locale),
+			facts: captureFacts(
+				health.state === 'stale' && feedAge(health) != null ? null : age,
+				cadence,
+				null,
+				locale,
+			),
 		})),
 		freshCount: entries.filter(({ health }) => health.state === 'live').length,
 		lateNames: entries
-			.filter(({ health }) => feedRetained(health) && feedIsStale(health))
+			.filter(
+				({ health }) => feedRetained(health) && feedIsStale(health) && feedAge(health) != null,
+			)
 			.map(({ name }) => name),
 		lastCapture,
 	};

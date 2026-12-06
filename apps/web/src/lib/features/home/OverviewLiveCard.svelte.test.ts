@@ -139,8 +139,8 @@ it.each([
 	[
 		'fr',
 		'source-unreadable',
-		'En direct · fichier illisible de la Société Exemple',
-		'La Société Exemple a publié un fichier en direct illisible. Les dernières données lisibles, mises à jour il y a 5 minutes, restent affichées.',
+		'En direct · données illisibles de la Société Exemple',
+		'La Société Exemple a publié des données en direct illisibles. Les dernières données lisibles, mises à jour il y a 5 minutes, restent affichées.',
 	],
 	['en', 'unknown', 'Live · late', 'Live data is late. Showing data last updated 5 minutes ago.'],
 	[

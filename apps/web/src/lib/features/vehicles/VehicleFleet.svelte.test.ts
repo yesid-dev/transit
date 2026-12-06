@@ -120,7 +120,7 @@ it.each([
 	[
 		'fr',
 		'source-unreadable',
-		'véhicule dans le dernier relevé. La Société Exemple a publié un fichier en direct illisible. Les dernières données lisibles, mises à jour il y a 5 minutes, restent affichées.',
+		'véhicule dans le dernier relevé. La Société Exemple a publié des données en direct illisibles. Les dernières données lisibles, mises à jour il y a 5 minutes, restent affichées.',
 	],
 	[
 		'en',

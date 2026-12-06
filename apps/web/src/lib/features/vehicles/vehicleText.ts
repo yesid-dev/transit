@@ -1,23 +1,19 @@
 import {
-	frenchAgency,
 	hoursReading,
 	liveStatusWords,
 	longDate,
 	minuteReading,
-	possessive,
 	recordDate,
 	recordPercent,
 	recordRatio,
 	serviceWeekday,
 	singularCount,
-	type AgencyName,
 } from '#lib/site/presenter.ts';
 import type { Locale } from '#lib/i18n/index.ts';
 import { intl } from '#lib/i18n/index.ts';
 import { choose, tally } from '#lib/features/record/recordText.ts';
 import type { LateNotice } from '#lib/live/liveNotice.ts';
 import type { RecordMeasure, RecordSeries } from '#lib/server/engine.ts';
-import { formatRelativeSeconds } from '#lib/utils/time.ts';
 import { addIsoDays } from '#lib/record/selection.ts';
 import { recordState } from '#lib/features/record/recordStates.ts';
 import type { Vehicle } from '#lib/schemas/index.ts';
@@ -243,43 +239,10 @@ export function vehicleLastPositionNotice(notice: LateNotice, locale: Locale): s
 
 /**
  * Notice for a vehicle page whose feed is late while no live reading is shown for this vehicle:
- * says whose gap it is and when the feed was last updated without claiming data is shown, followed
- * by this vehicle's state.
+ * the shared hidden-data Live notice (`shown: false`), followed by this vehicle's state.
  */
-export function vehicleNoReportNotice(
-	notice: LateNotice,
-	agency: AgencyName | null,
-	locale: Locale,
-): string {
-	const fr = agency ? frenchAgency(agency) : null;
-	const age = notice.ageSeconds == null ? null : formatRelativeSeconds(notice.ageSeconds, locale);
-	const lastUpdate = age
-		? choose(locale, `Last update: ${age}.`, `Dernière mise à jour\u00a0: ${age}.`)
-		: null;
-	const cause = {
-		'source-unreadable': choose(
-			locale,
-			`${agency?.name ?? 'The agency'} published a live file that could not be read.`,
-			`${fr?.start ?? 'La société de transport'} a publié un fichier en direct illisible.`,
-		),
-		'source-unreachable': choose(
-			locale,
-			`${agency ? possessive(agency.name) : 'The agency’s'} live feed is not answering.`,
-			`Le flux en direct ${fr?.of ?? 'de la société de transport'} ne répond pas.`,
-		),
-		transit: choose(
-			locale,
-			'Transit could not refresh live data.',
-			'Transit n’a pas pu actualiser les données en direct.',
-		),
-		unknown: null,
-	}[notice.gap];
-	const lead = cause
-		? [cause, lastUpdate].filter(Boolean).join(' ')
-		: lastUpdate
-			? `${choose(locale, 'Live data is late.', 'Les données en direct sont en retard.')} ${lastUpdate}`
-			: notice.message;
-	return `${lead} ${choose(
+export function vehicleNoReportNotice(notice: LateNotice, locale: Locale): string {
+	return `${notice.message} ${choose(
 		locale,
 		'No report from this vehicle yet.',
 		'Aucun signalement de ce véhicule pour l’instant.',

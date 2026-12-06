@@ -8,7 +8,7 @@
 	import type { Locale } from '#lib/i18n/index.ts';
 	import type { Manifest } from '#lib/schemas/index.ts';
 	import { createLiveStore, type LiveFamilyState } from '#lib/live/store.svelte.ts';
-	import { feedAge, feedRetained, feedWarning } from '#lib/live/feedHealth.ts';
+	import { feedAge, feedGap, feedRetained, feedWarning } from '#lib/live/feedHealth.ts';
 	import { lateNotice } from '#lib/live/liveNotice.ts';
 	import { liveStamp, stampText } from '#lib/live/stamp.ts';
 	import {
@@ -88,10 +88,10 @@
 	const healthAge = $derived(health ? (feedAge(health)?.seconds ?? null) : null);
 	$effect(() => onCaptureAge?.(healthAge));
 	const late = $derived(
-		health && feedRetained(health) ? lateNotice([health], { agency, locale }) : null,
+		health ? lateNotice([health], { agency, locale, countNoData: false }) : null,
 	);
 	const alertLate = $derived(
-		alertHealth && feedRetained(alertHealth) ? lateNotice([alertHealth], { agency, locale }) : null,
+		alertHealth ? lateNotice([alertHealth], { agency, locale, countNoData: false }) : null,
 	);
 	const distribution = $derived(live?.network?.status_dist);
 	const lines = $derived(summaryLateLines(live?.network));
@@ -191,7 +191,7 @@
 								subject: 'alerts',
 								ageSeconds: feedAge(alertHealth)?.seconds ?? null,
 								notResponding: true,
-								lateLabel: liveDataLateShort('transit', agency, locale),
+								lateLabel: liveDataLateShort(feedGap(alertHealth), agency, locale),
 							}),
 							locale,
 							undefined,

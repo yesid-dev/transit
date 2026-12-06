@@ -256,7 +256,7 @@ describe('late notice wording on the vehicle and fleet screens', () => {
 		[
 			'source-unreadable',
 			'Example Transit published a live file that could not be read. Showing the last readable data, updated 5 minutes ago. This is the last position received.',
-			'La Société Exemple a publié un fichier en direct illisible. Les dernières données lisibles, mises à jour il y a 5 minutes, restent affichées. Voici la dernière position reçue.',
+			'La Société Exemple a publié des données en direct illisibles. Les dernières données lisibles, mises à jour il y a 5 minutes, restent affichées. Voici la dernière position reçue.',
 		],
 		[
 			'source-unreachable',
@@ -285,26 +285,32 @@ describe('late notice wording on the vehicle and fleet screens', () => {
 		[
 			'source-unreadable',
 			300,
-			'Example Transit published a live file that could not be read. Last update: 5 minutes ago. No report from this vehicle yet.',
-			'La Société Exemple a publié un fichier en direct illisible. Dernière mise à jour : il y a 5 minutes. Aucun signalement de ce véhicule pour l’instant.',
+			'Example Transit published a live file that could not be read. Last readable update: 5 minutes ago. No report from this vehicle yet.',
+			'La Société Exemple a publié des données en direct illisibles. Dernière mise à jour lisible\u00a0: il y a 5 minutes. Aucun signalement de ce véhicule pour l’instant.',
 		],
 		[
 			'source-unreachable',
 			300,
 			'Example Transit’s live feed is not answering. Last update: 5 minutes ago. No report from this vehicle yet.',
-			'Le flux en direct de la Société Exemple ne répond pas. Dernière mise à jour : il y a 5 minutes. Aucun signalement de ce véhicule pour l’instant.',
+			'Le flux en direct de la Société Exemple ne répond pas. Dernière mise à jour\u00a0: il y a 5 minutes. Aucun signalement de ce véhicule pour l’instant.',
 		],
 		[
 			'transit',
 			300,
 			'Transit could not refresh live data. Last update: 5 minutes ago. No report from this vehicle yet.',
-			'Transit n’a pas pu actualiser les données en direct. Dernière mise à jour : il y a 5 minutes. Aucun signalement de ce véhicule pour l’instant.',
+			'Transit n’a pas pu actualiser les données en direct. Dernière mise à jour\u00a0: il y a 5 minutes. Aucun signalement de ce véhicule pour l’instant.',
 		],
 		[
 			'unknown',
 			300,
 			'Live data is late. Last update: 5 minutes ago. No report from this vehicle yet.',
-			'Les données en direct sont en retard. Dernière mise à jour : il y a 5 minutes. Aucun signalement de ce véhicule pour l’instant.',
+			'Les données en direct sont en retard. Dernière mise à jour\u00a0: il y a 5 minutes. Aucun signalement de ce véhicule pour l’instant.',
+		],
+		[
+			'source-unreadable',
+			null,
+			'Example Transit published a live file that could not be read. No report from this vehicle yet.',
+			'La Société Exemple a publié des données en direct illisibles. Aucun signalement de ce véhicule pour l’instant.',
 		],
 		[
 			'unknown',
@@ -316,10 +322,10 @@ describe('late notice wording on the vehicle and fleet screens', () => {
 		'words a silent vehicle while late without claiming data is shown (%s, age %s)',
 		(gap, ageSeconds, en, fr) => {
 			const health = [healthFrom({ state: 'stale', ageSeconds, gap })];
-			const enNotice = lateNotice(health, { agency: undeclared, locale: 'en' })!;
-			const frNotice = lateNotice(health, { agency: declared, locale: 'fr' })!;
-			expect(vehicleNoReportNotice(enNotice, undeclared, 'en')).toBe(en);
-			expect(vehicleNoReportNotice(frNotice, declared, 'fr')).toBe(fr);
+			const enNotice = lateNotice(health, { agency: undeclared, locale: 'en', shown: false })!;
+			const frNotice = lateNotice(health, { agency: declared, locale: 'fr', shown: false })!;
+			expect(vehicleNoReportNotice(enNotice, 'en')).toBe(en);
+			expect(vehicleNoReportNotice(frNotice, 'fr')).toBe(fr);
 		},
 	);
 
@@ -334,7 +340,7 @@ describe('late notice wording on the vehicle and fleet screens', () => {
 			1,
 			'source-unreadable',
 			'vehicle in the last report. Example Transit published a live file that could not be read. Showing the last readable data, updated 5 minutes ago.',
-			'véhicule dans le dernier relevé. La Société Exemple a publié un fichier en direct illisible. Les dernières données lisibles, mises à jour il y a 5 minutes, restent affichées.',
+			'véhicule dans le dernier relevé. La Société Exemple a publié des données en direct illisibles. Les dernières données lisibles, mises à jour il y a 5 minutes, restent affichées.',
 		],
 		[
 			12,
@@ -356,13 +362,12 @@ describe('late notice wording on the vehicle and fleet screens', () => {
 			for (const locale of ['en', 'fr'] as const)
 				for (const agency of [declared, undeclared, null])
 					for (const ageSeconds of [300, null]) {
-						const notice = lateNotice([healthFrom({ state: 'stale', ageSeconds, gap })], {
-							agency,
-							locale,
-						})!;
+						const health = [healthFrom({ state: 'stale', ageSeconds, gap })];
+						const notice = lateNotice(health, { agency, locale })!;
+						const hidden = lateNotice(health, { agency, locale, shown: false })!;
 						said.push(
 							vehicleLastPositionNotice(notice, locale),
-							vehicleNoReportNotice(notice, agency, locale),
+							vehicleNoReportNotice(hidden, locale),
 							fleetLateSentence(0, notice, locale),
 							fleetLateSentence(2, notice, locale),
 						);

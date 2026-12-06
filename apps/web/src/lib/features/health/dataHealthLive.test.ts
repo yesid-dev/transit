@@ -36,9 +36,8 @@ function snapshot(feeds: CaptureFeed[]): CaptureSnapshot {
 
 describe('Data health capture feed reading', () => {
 	// Compare the old captureDisplayState reading beside readDataHealthFeeds on every capture state.
-	// Two intentional differences align Data health with the Feed health union in GLOSSARY.md:
-	// 1. Unknown age (future timestamp) counts as stale -> State "Late", listed in lateNames.
-	// 2. Late + read_failed is a failed refresh -> State "Refresh unavailable", still listed in lateNames.
+	// Unknown-age feeds say "Update time unknown" without joining the "Late:" headline; unread feeds
+	// say "Refresh unavailable" (and join "Late:" only when their held data has a known late age).
 	const rows = [
 		{
 			name: 'never captured',
@@ -53,10 +52,28 @@ describe('Data health capture feed reading', () => {
 			name: 'captured in the future',
 			input: { captured_at: ago(-600), source_at: ago(-600) },
 			old: 'unknown',
-			enState: 'Late',
-			frState: 'En retard',
+			enState: 'Update time unknown',
+			frState: 'Heure de mise à jour inconnue',
 			fresh: 0,
-			late: true,
+			late: false,
+		},
+		{
+			name: 'fresh capture with future source time',
+			input: { captured_at: ago(10), source_at: ago(-60) },
+			old: 'unknown',
+			enState: 'Update time unknown',
+			frState: 'Heure de mise à jour inconnue',
+			fresh: 0,
+			late: false,
+		},
+		{
+			name: 'unread with unknown age',
+			input: { captured_at: ago(10), source_at: ago(-60), read_failed: true },
+			old: 'unknown',
+			enState: 'Refresh unavailable',
+			frState: 'Actualisation indisponible',
+			fresh: 0,
+			late: false,
 		},
 		{
 			name: 'late',
@@ -120,4 +137,49 @@ describe('Data health capture feed reading', () => {
 			},
 		);
 	}
+
+	it('keeps Last capture and Facts on a fresh capture whose source or publication clock is ahead', () => {
+		const futureSource = snapshot([
+			feed('vehicle_positions', { captured_at: ago(10), source_at: ago(-60) }),
+		]);
+		const en = readDataHealthFeeds(futureSource, NOW, 'en');
+		expect(en.rows[0]).toMatchObject({
+			age: '10 s ago',
+			cadence: 'every 30 s',
+			state: 'Update time unknown',
+			facts: 'Captured 10 s ago, expected every 30 s',
+		});
+		expect(en.lateNames).toEqual([]);
+
+		const fr = readDataHealthFeeds(futureSource, NOW, 'fr');
+		expect(fr.rows[0]).toMatchObject({
+			age: 'il y a 10 s',
+			cadence: 'toutes les 30 s',
+			state: 'Heure de mise à jour inconnue',
+			facts: 'Relevé il y a 10 s, prévu toutes les 30 s',
+		});
+		expect(fr.lateNames).toEqual([]);
+
+		const futurePublished: CaptureSnapshot = {
+			...snapshot([feed('vehicle_positions', { captured_at: ago(10), source_at: ago(10) })]),
+			published_at: ago(-60),
+		};
+		expect(readDataHealthFeeds(futurePublished, NOW, 'en').rows[0]?.state).toBe(
+			'Update time unknown',
+		);
+		expect(readDataHealthFeeds(futurePublished, NOW, 'en').lateNames).toEqual([]);
+	});
+
+	it('uses feedAge rather than capture age when a vehicle source timestamp froze', () => {
+		const frozenSource = snapshot([
+			feed('vehicle_positions', { captured_at: ago(10), source_at: ago(900) }),
+		]);
+		const en = readDataHealthFeeds(frozenSource, NOW, 'en');
+		expect(en.rows[0]).toMatchObject({
+			age: '10 s ago',
+			cadence: 'every 30 s',
+			state: 'Late: last received 15 min ago',
+		});
+		expect(en.lateNames).toEqual(['Vehicle positions']);
+	});
 });

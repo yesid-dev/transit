@@ -41,7 +41,7 @@
 	import { closeSentence } from '#lib/site/format/sentence.ts';
 	import { OCCUPANCY_LABELS } from '#lib/providers/enumLabels.ts';
 	import { createLiveStore } from '#lib/live/store.svelte.ts';
-	import { feedAge, feedIsStale, feedRetained } from '#lib/live/feedHealth.ts';
+	import { feedAge, feedIsStale } from '#lib/live/feedHealth.ts';
 	import { lateNotice } from '#lib/live/liveNotice.ts';
 	import {
 		getScheduleShapes,
@@ -107,7 +107,15 @@
 	const health = $derived(live.familyStates.vehicles.health);
 	const healthStale = $derived(feedIsStale(health));
 	const late = $derived(
-		feedRetained(health) ? lateNotice([health], { agency: resolvedAgency, locale }) : null,
+		lateNotice([health], { agency: resolvedAgency, locale, countNoData: false }),
+	);
+	const hiddenLate = $derived(
+		lateNotice([health], {
+			agency: resolvedAgency,
+			locale,
+			shown: false,
+			countNoData: false,
+		}),
 	);
 	const reportsSettled = $derived(
 		Boolean(live.vehicles) || live.familyStates.vehicles.phase === 'failed',
@@ -327,7 +335,7 @@
 						'Les signalements en direct sont temporairement indisponibles.',
 					)
 				: t('Loading live reports…', 'Chargement des signalements en direct…');
-		if (late) return vehicleNoReportNotice(late, resolvedAgency, locale);
+		if (hiddenLate) return vehicleNoReportNotice(hiddenLate, locale);
 		return t('Not reporting now.', 'Ne se signale pas en ce moment.');
 	});
 	function lastSeenSentence(seen: VehicleLastSeen) {

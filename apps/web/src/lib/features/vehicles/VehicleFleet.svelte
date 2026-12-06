@@ -47,7 +47,7 @@
 	import { notReporting } from '#lib/components/map/vehicleProjection.ts';
 	import { liveReader } from '#lib/live/adapter/index.ts';
 	import { createLiveStore } from '#lib/live/store.svelte.ts';
-	import { feedAge, feedIsStale, feedRetained } from '#lib/live/feedHealth.ts';
+	import { feedAge, feedIsStale } from '#lib/live/feedHealth.ts';
 	import { lateNotice } from '#lib/live/liveNotice.ts';
 	import { getRoute } from '#lib/providers/repositories/static.ts';
 	import { getV1Runtime } from '#lib/live/runtime.ts';
@@ -153,7 +153,7 @@
 	const health = $derived(live?.familyStates.vehicles.health);
 	const healthStale = $derived(!!health && feedIsStale(health));
 	const late = $derived(
-		health && feedRetained(health) ? lateNotice([health], { agency, locale }) : null,
+		health ? lateNotice([health], { agency, locale, countNoData: false }) : null,
 	);
 	const cutoff = manifest ? liveTimingFor(manifest).staleCutoffS : undefined;
 	// Hold the reporting fleet as it was at capture time while the feed is late.
