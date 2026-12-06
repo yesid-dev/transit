@@ -1,9 +1,24 @@
 import type { Locale } from '#lib/i18n/config.ts';
 import type { PublicProvider } from '#lib/providers/providers.ts';
+import { frenchCityOf } from './format/agency.ts';
 import { providers as publishedNetworks } from '../../../static/og/manifest.json';
 
 export const publishedNetwork = (id: string) =>
 	publishedNetworks.find((provider) => provider.id === id);
+
+/**
+ * The city or network after a noun in French ("de la Région de Durham"): the catalog's form
+ * when the Engine sends one, otherwise the form in the declarations bundled with this build,
+ * so a title keeps its article while an older Engine is still running. Null when neither has
+ * one, and the caller then uses a construction that needs no article.
+ */
+export function frenchCityForm(
+	provider: (Pick<PublicProvider, 'id'> & Parameters<typeof frenchCityOf>[0]) | null | undefined,
+) {
+	const declared = frenchCityOf(provider);
+	if (declared || !provider) return declared;
+	return publishedNetwork(provider.id)?.labels.fr.city_of.trim() || null;
+}
 
 export function providerDisplayNames(
 	provider: Pick<PublicProvider, 'id' | 'labels'> | null | undefined,

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { overviewCopy } from '#lib/features/home/overviewRecord.copy.ts';
 import { PublicCitySchema } from '#lib/schemas/providers.ts';
 import { providers as publishedNetworks } from '../../../../static/og/manifest.json';
+import { frenchCityForm } from '../providerDisplay.ts';
 import { agencyName, frenchAgency, frenchCityOf } from './agency.ts';
 import { frenchOf, frenchStart } from './french.ts';
 import { blocksNotPublished, liveFeedNotPublishedForLines } from './gaps.ts';
@@ -122,13 +123,15 @@ describe('the city form before the Engine sends it', () => {
 		const known = publishedNetworks[0];
 		expect(known.labels.fr.city_of).toMatch(/^(?:de |du |des |d’)/u);
 		const undeclared = catalogCity(known.id, { city: known.labels.fr.city, operator: 'X' });
-		expect(frenchCityOf(undeclared)).toBe(known.labels.fr.city_of);
+		expect(frenchCityOf(undeclared)).toBeNull();
+		expect(frenchCityForm(undeclared)).toBe(known.labels.fr.city_of);
+		expect(frenchCityForm(null)).toBeNull();
 		const declared = catalogCity(known.id, {
 			city: 'Ailleurs',
 			operator: 'X',
 			city_of: 'd’Ailleurs',
 		});
-		expect(frenchCityOf(declared)).toBe('d’Ailleurs');
+		expect(frenchCityForm(declared)).toBe('d’Ailleurs');
 	});
 });
 
