@@ -12,9 +12,10 @@ import pytest
 from google.transit.gtfs_realtime_pb2 import FeedMessage
 
 from transit_ops import clean_days, clean_days_plan, stretch_day, stretch_passes
+from transit_ops.clean_day_lock import claim_clean_day
 from transit_ops.clean_day_output import version_key
 from transit_ops.ingestion.common import build_realtime_object_storage_path
-from transit_ops.ingestion.storage import LocalBronzeStorage
+from transit_ops.ingestion.storage import LocalBronzeStorage, ObjectLeaseHead
 from transit_ops.providers.registry import ProviderRegistry
 from transit_ops.stretch_day import CleanDayNotMeasured, fetch_clean_day, stretch_key_prefix
 
@@ -445,3 +446,118 @@ def test_month_rollup_aggregates_day_types_dedups_stretches_and_skips_unchanged_
     store.reads.clear()  # type: ignore[attr-defined]
     assert sync_month_rollup(store, "", "stm", "2026-06") is None
     assert store.reads == [f"{folder}/manifest.json"]  # type: ignore[attr-defined]
+
+
+class _LeaseLocalStorage(LocalBronzeStorage):
+    """Local storage with in-memory leases so claim_clean_day runs end-to-end."""
+
+    def __init__(self, root: Path) -> None:
+        super().__init__("local", root)
+        object.__setattr__(self, "_leases", {})
+        object.__setattr__(self, "_counter", 0)
+
+    @property
+    def supports_leases(self) -> bool:
+        return True
+
+    def head_lease(self, key: str) -> ObjectLeaseHead | None:
+        entry = self._leases.get(key)  # type: ignore[attr-defined]
+        if entry is None:
+            return None
+        etag, state = entry
+        return ObjectLeaseHead(etag=etag, state=state, age=timedelta(minutes=5))
+
+    def put_lease(
+        self,
+        key: str,
+        *,
+        body: bytes,
+        state: str,
+        if_none_match: str | None = None,
+        if_match: str | None = None,
+    ) -> str | None:
+        del body
+        leases: dict[str, tuple[str, str]] = self._leases  # type: ignore[attr-defined]
+        current = leases.get(key)
+        if if_none_match == "*" and current is not None:
+            return None
+        if if_match is not None and (current is None or current[0] != if_match):
+            return None
+        counter = int(self._counter) + 1  # type: ignore[attr-defined]
+        object.__setattr__(self, "_counter", counter)
+        etag = f'"v{counter}"'
+        leases[key] = (etag, state)
+        return etag
+
+
+def test_a_locked_stretch_day_is_reported_and_retried_once_released(
+    raw: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    dest = tmp_path / "clean"
+    clean_store = _LeaseLocalStorage(dest)
+    raw_store = LocalBronzeStorage("local", raw)
+
+    def _resolve(location: str, role: str, **_: object) -> tuple[LocalBronzeStorage, str]:
+        if role == "DEST":
+            return clean_store, ""
+        assert location == str(raw)
+        return raw_store, ""
+
+    monkeypatch.setattr(clean_days, "storage_for_location", _resolve)
+
+    # First build the v13 clean day without stretch timing.
+    first_summary = StringIO()
+    clean_days.run_clean_days(
+        "stm",
+        str(raw),
+        str(dest),
+        selection=(DAY.isoformat(), DAY.isoformat()),
+        summary=first_summary,
+        stretch_tables=False,
+    )
+    capsys.readouterr()
+    assert f"- Built: {DAY}\n" in first_summary.getvalue()
+
+    # Hold the stretch day lease, simulating a killed worker whose 3-hour claim remains active.
+    with claim_clean_day(clean_store, stretch_key_prefix("stm", DAY)) as held:
+        assert held
+        locked_summary = StringIO()
+        clean_days.run_clean_days(
+            "stm",
+            str(raw),
+            str(dest),
+            selection=(DAY.isoformat(), DAY.isoformat()),
+            summary=locked_summary,
+            clean_tables=False,
+            stretch_tables=True,
+        )
+        locked_out = capsys.readouterr().out
+        assert "Stretch timing built 0, failed 0\n" in locked_out
+        assert f"Deferred 1 locked stretch days: {DAY}\n" in locked_out
+        report = locked_summary.getvalue()
+        assert "- Stretch timing built: none\n" in report
+        assert f"- Stretch timing deferred while locked: {DAY}\n" in report
+        assert "- Stretch timing failed: none\n" in report
+        assert not (dest / stretch_key_prefix("stm", DAY)).exists()
+
+    # Once the lease is released, the next run builds the stretch day normally.
+    retry_summary = StringIO()
+    clean_days.run_clean_days(
+        "stm",
+        str(raw),
+        str(dest),
+        selection=(DAY.isoformat(), DAY.isoformat()),
+        summary=retry_summary,
+        clean_tables=False,
+        stretch_tables=True,
+    )
+    retry_out = capsys.readouterr().out
+    assert "Stretch timing built 1, failed 0\n" in retry_out
+    assert "Deferred" not in retry_out
+    retry_report = retry_summary.getvalue()
+    assert f"- Stretch timing built: {DAY}\n" in retry_report
+    assert "- Stretch timing deferred while locked: none\n" in retry_report
+    assert (dest / stretch_key_prefix("stm", DAY) / "manifest.json").exists()

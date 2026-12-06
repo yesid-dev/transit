@@ -1,4 +1,6 @@
+import gc
 import json
+import tracemalloc
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from hashlib import sha256
@@ -417,3 +419,94 @@ def test_random_trips_keep_the_math_of_every_pass():
     errors.sort()
     assert errors[int(len(errors) * 0.9)] <= 5  # nine runs in ten within 5 s of the truth
     assert errors[-1] <= 45  # none off by more than one reading interval
+
+
+def test_iter_pass_rows_handles_interleaved_runs_and_loose_appends():
+    paths = {
+        "t1": replace(_path(), route_id="r2", direction_id=1, route_type=3),
+        "t2": replace(_path(), route_id="r1", direction_id=0, route_type=3),
+    }
+    first_half = _drive()[:4]
+    second_half = _drive()[4:]
+    other = [r._replace(trip_id="t2", vehicle_id="v2") for r in _drive()]
+    # Interleave t1/v1 across two separate runs so _CompactPasses merges them cleanly.
+    day = build_stretch_day("stm", DAY, paths, [*first_half, *other, *second_half])
+    expected = sorted(
+        list(day.passes),
+        key=lambda row: (
+            row.route_id or "",
+            -1 if row.direction_id is None else row.direction_id,
+            row.trip_id,
+            row.vehicle_id,
+            row.from_sequence,
+            row.piece,
+        ),
+    )
+    assert list(day.iter_pass_rows()) == expected
+    assert day.pass_rows() == expected
+    assert day.passes[0] == list(day.passes)[0]
+    assert day.passes[-1] == list(day.passes)[-1]
+    assert day.passes[:2] == list(day.passes)[:2]
+
+    # Loose PassRow.append falls back to exact full sort and stays summary-compatible.
+    extra = day.passes[0]._replace(trip_id="t0", route_id="r0")
+    day.route_types["t0"] = 3
+    day.passes.append(extra)
+    assert day.pass_rows()[0] == extra
+    assert sum(row[8] for row in day.iter_summary_rows(ZONE)) == day.facts.summary_passes
+
+
+def test_compact_passes_keeps_retained_and_streaming_memory_bounded():
+    # 2,000 trips x 10 stretches = 20,000 passes sharing one shape.
+    shared_shape = [(_lon(x), LAT) for x in range(0, 1001, 50)]
+    stops = [PathStop(i + 1, f"stop{i + 1}", LAT, _lon(x)) for i, x in enumerate((0, 500, 1000))]
+    num_trips = 2_000
+    paths = {
+        f"t{i:04d}": TripPath(f"r{i % 20}", i % 2, "s1", shared_shape, stops, 3)
+        for i in range(num_trips)
+    }
+    base_drive = _drive()
+
+    def intervals():
+        for i in range(num_trips):
+            trip_id = f"t{i:04d}"
+            vehicle_id = f"v{i % 100}"
+            offset = (i % 60) * 60.0
+            for reading in base_drive:
+                yield reading._replace(
+                    trip_id=trip_id,
+                    vehicle_id=vehicle_id,
+                    observed=reading.observed + offset,
+                    captured=reading.captured + offset,
+                    last_seen=reading.last_seen + offset,
+                )
+
+    gc.collect()
+    tracemalloc.start()
+    try:
+        before, _ = tracemalloc.get_traced_memory()
+        day = build_stretch_day("stm", DAY, paths, intervals())
+        gc.collect()
+        after_build, _ = tracemalloc.get_traced_memory()
+        tracemalloc.reset_peak()
+        streamed_passes = sum(1 for _ in day.iter_pass_rows())
+        _, pass_stream_peak = tracemalloc.get_traced_memory()
+        tracemalloc.reset_peak()
+        streamed_summary = sum(row[8] for row in day.iter_summary_rows(ZONE))  # type: ignore[misc]
+        _, summary_stream_peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    total_passes = len(day.passes)
+    assert total_passes == num_trips * 10
+    assert streamed_passes == total_passes
+    assert streamed_summary == day.facts.summary_passes == total_passes
+
+    retained_per_pass = (after_build - before) / total_passes
+    # Flat typed arrays retain ~65 B/pass (down from ~450+ B/pass with PassRow + datetime objects).
+    assert retained_per_pass < 120.0, f"retained {retained_per_pass:.1f} B/pass >= 120.0 B/pass"
+    # Streaming iterators avoid materialising the sorted PassRow list or whole-day summary dict.
+    pass_peak_delta = (pass_stream_peak - after_build) / total_passes
+    summary_peak_delta = (summary_stream_peak - after_build) / total_passes
+    assert pass_peak_delta < 48.0, f"pass stream peak delta {pass_peak_delta:.1f} B/pass"
+    assert summary_peak_delta < 48.0, f"summary stream peak delta {summary_peak_delta:.1f} B/pass"

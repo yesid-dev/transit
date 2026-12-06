@@ -12,13 +12,14 @@ This module is pure: :mod:`transit_ops.stretch_day` reads the inputs and writes
 the receipts.
 """
 
+from array import array
 from bisect import bisect_right
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from hashlib import sha256
-from math import cos, hypot, pi, radians
-from typing import NamedTuple
+from math import cos, hypot, isnan, nan, pi, radians
+from typing import NamedTuple, overload
 from zoneinfo import ZoneInfo
 
 from transit_ops.lake.table_schema import TableSchema
@@ -256,22 +257,267 @@ class StretchFacts:
 type Row = tuple[object, ...]
 
 
+class _CompactPasses(Sequence[PassRow]):
+    """Columnar storage for one day's stretch passes.
+
+    Holds per-pass numbers in flat typed arrays and deduplicates repeated trip,
+    vehicle and stretch metadata so multi-million-pass days fit comfortably in
+    memory. ``PassRow`` tuples and ``datetime`` instances are materialised on
+    demand when iterated or indexed.
+    """
+
+    __slots__ = (
+        "_provider",
+        "_service_date",
+        "_cleaning_version",
+        "_trip_info",
+        "_trip_index",
+        "_vehicles",
+        "_vehicle_index",
+        "_stretch_idents",
+        "_stretch_keys",
+        "_stretch_index",
+        "_trip_ids",
+        "_vehicle_ids",
+        "_stretch_ids",
+        "_from_sequences",
+        "_entered",
+        "_exited",
+        "_speeds",
+        "_at_stop",
+        "_between",
+        "_gap",
+        "_runs",
+        "_has_loose_appends",
+    )
+
+    def __init__(
+        self, provider: str, service_date: date, cleaning_version: str = STRETCH_VERSION
+    ) -> None:
+        self._provider = provider
+        self._service_date = service_date
+        self._cleaning_version = cleaning_version
+        self._trip_info: list[tuple[str, str | None, int | None]] = []
+        self._trip_index: dict[str, int] = {}
+        self._vehicles: list[str] = []
+        self._vehicle_index: dict[str, int] = {}
+        self._stretch_idents: list[tuple[str, str, int, int]] = []
+        self._stretch_keys: array[int] = array("q")
+        self._stretch_index: dict[tuple[str, str, int, int], int] = {}
+        self._trip_ids: array[int] = array("I")
+        self._vehicle_ids: array[int] = array("I")
+        self._stretch_ids: array[int] = array("I")
+        self._from_sequences: array[int] = array("q")
+        self._entered: array[int] = array("q")
+        self._exited: array[int] = array("q")
+        self._speeds: array[float] = array("d")
+        self._at_stop: array[int] = array("i")
+        self._between: array[int] = array("i")
+        self._gap: array[int] = array("i")
+        self._runs: list[tuple[int, int, int, int, bool]] = []
+        self._has_loose_appends = False
+
+    def intern_trip(self, trip_id: str, route_id: str | None, direction_id: int | None) -> int:
+        idx = self._trip_index.get(trip_id)
+        if idx is None:
+            idx = len(self._trip_info)
+            self._trip_index[trip_id] = idx
+            self._trip_info.append((trip_id, route_id, direction_id))
+        return idx
+
+    def intern_vehicle(self, vehicle_id: str) -> int:
+        idx = self._vehicle_index.get(vehicle_id)
+        if idx is None:
+            idx = len(self._vehicles)
+            self._vehicle_index[vehicle_id] = idx
+            self._vehicles.append(vehicle_id)
+        return idx
+
+    def intern_stretch(self, ident: tuple[str, str, int, int], key: int | None = None) -> int:
+        idx = self._stretch_index.get(ident)
+        if idx is None:
+            idx = len(self._stretch_idents)
+            self._stretch_index[ident] = idx
+            self._stretch_idents.append(ident)
+            self._stretch_keys.append(stretch_key(*ident) if key is None else key)
+        return idx
+
+    def append_compact(
+        self,
+        trip_idx: int,
+        vehicle_idx: int,
+        stretch_idx: int,
+        from_sequence: int,
+        entered: int,
+        exited: int,
+        speed: float | None,
+        at_stop_s: int,
+        between_s: int,
+        gap_s: int,
+    ) -> None:
+        self._trip_ids.append(trip_idx)
+        self._vehicle_ids.append(vehicle_idx)
+        self._stretch_ids.append(stretch_idx)
+        self._from_sequences.append(from_sequence)
+        self._entered.append(entered)
+        self._exited.append(exited)
+        self._speeds.append(nan if speed is None else speed)
+        self._at_stop.append(at_stop_s)
+        self._between.append(between_s)
+        self._gap.append(gap_s)
+
+    def record_run(
+        self, trip_idx: int, vehicle_idx: int, start: int, end: int, ordered: bool
+    ) -> None:
+        if end > start:
+            self._runs.append((trip_idx, vehicle_idx, start, end, ordered))
+
+    def append(self, row: PassRow) -> None:
+        trip_idx = self.intern_trip(row.trip_id, row.route_id, row.direction_id)
+        vehicle_idx = self.intern_vehicle(row.vehicle_id)
+        stretch_idx = self.intern_stretch((row.from_stop, row.to_stop, row.pieces, row.piece))
+        self.append_compact(
+            trip_idx,
+            vehicle_idx,
+            stretch_idx,
+            row.from_sequence,
+            int(row.entered_at.timestamp()),
+            int(row.exited_at.timestamp()),
+            row.moving_speed_kmh,
+            row.stopped_at_stop_seconds,
+            row.stopped_between_stops_seconds,
+            row.gap_seconds,
+        )
+        self._has_loose_appends = True
+
+    def __len__(self) -> int:
+        return len(self._trip_ids)
+
+    def _row_at(self, index: int) -> PassRow:
+        trip_id, route_id, direction_id = self._trip_info[self._trip_ids[index]]
+        from_stop, to_stop, pieces, piece = self._stretch_idents[self._stretch_ids[index]]
+        speed = self._speeds[index]
+        return PassRow(
+            self._provider,
+            self._service_date,
+            self._cleaning_version,
+            trip_id,
+            route_id,
+            direction_id,
+            self._vehicles[self._vehicle_ids[index]],
+            from_stop,
+            to_stop,
+            self._from_sequences[index],
+            pieces,
+            piece,
+            datetime.fromtimestamp(self._entered[index], UTC),
+            datetime.fromtimestamp(self._exited[index], UTC),
+            None if isnan(speed) else speed,
+            self._at_stop[index],
+            self._between[index],
+            self._gap[index],
+        )
+
+    @overload
+    def __getitem__(self, index: int) -> PassRow: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> list[PassRow]: ...
+
+    def __getitem__(self, index: int | slice) -> PassRow | list[PassRow]:
+        n = len(self._trip_ids)
+        if isinstance(index, slice):
+            return [self._row_at(i) for i in range(*index.indices(n))]
+        if index < 0:
+            index += n
+        if not 0 <= index < n:
+            raise IndexError(index)
+        return self._row_at(index)
+
+    def __iter__(self) -> Iterator[PassRow]:
+        for i in range(len(self._trip_ids)):
+            yield self._row_at(i)
+
+    def iter_sorted(self) -> Iterator[PassRow]:
+        """Yield passes ordered by route, direction, trip, vehicle, sequence and piece."""
+        n = len(self._trip_ids)
+        if n == 0:
+            return
+        trip_info = self._trip_info
+        vehicles = self._vehicles
+        stretch_idents = self._stretch_idents
+        stretch_ids = self._stretch_ids
+        from_sequences = self._from_sequences
+        if self._has_loose_appends:
+            trip_ids = self._trip_ids
+            vehicle_ids = self._vehicle_ids
+
+            def _row_key(i: int) -> tuple[str, int, str, str, int, int]:
+                trip_id, route_id, direction_id = trip_info[trip_ids[i]]
+                return (
+                    route_id or "",
+                    -1 if direction_id is None else direction_id,
+                    trip_id,
+                    vehicles[vehicle_ids[i]],
+                    from_sequences[i],
+                    stretch_idents[stretch_ids[i]][3],
+                )
+
+            for i in sorted(range(n), key=_row_key):
+                yield self._row_at(i)
+            return
+
+        grouped: dict[tuple[int, int], list[tuple[int, int, bool]]] = {}
+        for trip_idx, vehicle_idx, start, end, ordered in self._runs:
+            grouped.setdefault((trip_idx, vehicle_idx), []).append((start, end, ordered))
+
+        def _group_key(pair: tuple[int, int]) -> tuple[str, int, str, str]:
+            trip_id, route_id, direction_id = trip_info[pair[0]]
+            return (
+                route_id or "",
+                -1 if direction_id is None else direction_id,
+                trip_id,
+                vehicles[pair[1]],
+            )
+
+        for pair in sorted(grouped, key=_group_key):
+            runs = grouped[pair]
+            if len(runs) == 1 and runs[0][2]:
+                start, end, _ = runs[0]
+                for i in range(start, end):
+                    yield self._row_at(i)
+            else:
+                indices = [i for start, end, _ in runs for i in range(start, end)]
+                indices.sort(
+                    key=lambda i: (from_sequences[i], stretch_idents[stretch_ids[i]][3])
+                )
+                for i in indices:
+                    yield self._row_at(i)
+
+
 @dataclass
 class StretchDay:
     provider: str
     date: date
     stretches: dict[tuple[str, str, int, int], Row] = field(default_factory=dict)
-    passes: list[PassRow] = field(default_factory=list)
+    passes: _CompactPasses | list[PassRow] = field(default=None)  # type: ignore[assignment]
     route_types: dict[str, int] = field(default_factory=dict)  # by trip
     facts: StretchFacts = field(default_factory=StretchFacts)
+
+    def __post_init__(self) -> None:
+        if self.passes is None:
+            self.passes = _CompactPasses(self.provider, self.date, STRETCH_VERSION)
 
     def stretch_rows(self) -> Iterator[Row]:
         for key in sorted(self.stretches):
             yield self.stretches[key]
 
-    def pass_rows(self) -> list[PassRow]:
-        """Passes sorted by line and direction, so a line reads few row groups."""
-        return sorted(
+    def iter_pass_rows(self) -> Iterator[PassRow]:
+        """Stream passes sorted by line and direction, so a line reads few row groups."""
+        if isinstance(self.passes, _CompactPasses):
+            yield from self.passes.iter_sorted()
+            return
+        yield from sorted(
             self.passes,
             key=lambda row: (
                 row.route_id or "",
@@ -283,38 +529,151 @@ class StretchDay:
             ),
         )
 
+    def pass_rows(self) -> list[PassRow]:
+        """Passes sorted by line and direction, so a line reads few row groups."""
+        return list(self.iter_pass_rows())
+
+    def iter_summary_rows(self, zone: ZoneInfo) -> Iterator[Row]:
+        """Stream pass counts per stretch, vehicle type, local hour, pass time and km/h.
+
+        Only passes timed from readings at most SUMMARY_MAX_GAP_SECONDS apart and
+        with a measured speed count, so every row is one the questions would use.
+        Groups passes by stretch first so only one stretch's cells are live at once.
+        """
+        if not isinstance(self.passes, _CompactPasses):
+            cells: dict[tuple[int, int, int, int, int], list[int]] = {}
+            keys: dict[tuple[str, str, int, int], int] = {}
+            for row in self.passes:
+                route_type = self.route_types.get(row.trip_id)
+                speed = row.moving_speed_kmh
+                if speed is None or route_type is None or row.gap_seconds > SUMMARY_MAX_GAP_SECONDS:
+                    continue
+                ident = (row.from_stop, row.to_stop, row.pieces, row.piece)
+                if (key := keys.get(ident)) is None:
+                    key = keys[ident] = stretch_key(*ident)
+                cell = (
+                    key,
+                    route_type,
+                    row.entered_at.astimezone(zone).hour,
+                    int((row.exited_at - row.entered_at).total_seconds()),
+                    int(speed),
+                )
+                totals = cells.setdefault(cell, [0, 0, 0])
+                totals[0] += 1
+                totals[1] += row.stopped_at_stop_seconds
+                totals[2] += row.stopped_between_stops_seconds
+            self.facts.summary_passes = sum(totals[0] for totals in cells.values())
+            for cell in sorted(cells):
+                yield (self.provider, self.date, STRETCH_VERSION, *cell, *cells[cell])
+            return
+
+        passes = self.passes
+        n = len(passes)
+        stretch_count = len(passes._stretch_idents)
+        if n == 0 or stretch_count == 0:
+            self.facts.summary_passes = 0
+            return
+
+        trip_route_types: list[int | None] = [
+            self.route_types.get(trip_id) for trip_id, _, _ in passes._trip_info
+        ]
+        trip_ids = passes._trip_ids
+        stretch_ids = passes._stretch_ids
+        speeds = passes._speeds
+        gaps = passes._gap
+
+        counts = array("I", [0]) * stretch_count
+        total_usable = 0
+        for i in range(n):
+            if (
+                gaps[i] > SUMMARY_MAX_GAP_SECONDS
+                or trip_route_types[trip_ids[i]] is None
+                or isnan(speeds[i])
+            ):
+                continue
+            counts[stretch_ids[i]] += 1
+            total_usable += 1
+        self.facts.summary_passes = total_usable
+        if total_usable == 0:
+            return
+
+        offsets = array("I", [0]) * (stretch_count + 1)
+        running = 0
+        for s in range(stretch_count):
+            running += counts[s]
+            offsets[s + 1] = running
+        cursor = array("I", offsets[:-1])
+        del counts
+        order = array("I", [0]) * total_usable
+        for i in range(n):
+            if (
+                gaps[i] > SUMMARY_MAX_GAP_SECONDS
+                or trip_route_types[trip_ids[i]] is None
+                or isnan(speeds[i])
+            ):
+                continue
+            s = stretch_ids[i]
+            order[cursor[s]] = i
+            cursor[s] += 1
+        del cursor
+
+        stretch_keys = passes._stretch_keys
+        sorted_stretches = sorted(range(stretch_count), key=stretch_keys.__getitem__)
+        entered = passes._entered
+        exited = passes._exited
+        at_stop = passes._at_stop
+        between = passes._between
+        provider = self.provider
+        service_date = self.date
+
+        pos = 0
+        while pos < stretch_count:
+            skey = stretch_keys[sorted_stretches[pos]]
+            group_end = pos + 1
+            while group_end < stretch_count and stretch_keys[sorted_stretches[group_end]] == skey:
+                group_end += 1
+            stretch_cells: dict[tuple[int, int, int, int], list[int]] = {}
+            for k in range(pos, group_end):
+                s = sorted_stretches[k]
+                for idx_pos in range(offsets[s], offsets[s + 1]):
+                    i = order[idx_pos]
+                    rt = trip_route_types[trip_ids[i]]
+                    assert rt is not None
+                    entered_s = entered[i]
+                    subkey = (
+                        rt,
+                        datetime.fromtimestamp(entered_s, zone).hour,
+                        exited[i] - entered_s,
+                        int(speeds[i]),
+                    )
+                    bucket = stretch_cells.get(subkey)
+                    if bucket is None:
+                        stretch_cells[subkey] = [1, at_stop[i], between[i]]
+                    else:
+                        bucket[0] += 1
+                        bucket[1] += at_stop[i]
+                        bucket[2] += between[i]
+            for subkey in sorted(stretch_cells):
+                bucket = stretch_cells[subkey]
+                yield (
+                    provider,
+                    service_date,
+                    STRETCH_VERSION,
+                    skey,
+                    *subkey,
+                    bucket[0],
+                    bucket[1],
+                    bucket[2],
+                )
+            pos = group_end
+
     def summary_rows(self, zone: ZoneInfo) -> list[Row]:
         """Count passes per stretch, vehicle type, local hour, pass time and km/h.
 
         Only passes timed from readings at most SUMMARY_MAX_GAP_SECONDS apart and
         with a measured speed count, so every row is one the questions would use.
         """
-        cells: dict[tuple[int, int, int, int, int], list[int]] = {}
-        keys: dict[tuple[str, str, int, int], int] = {}
-        for row in self.passes:
-            route_type = self.route_types.get(row.trip_id)
-            speed = row.moving_speed_kmh
-            if speed is None or route_type is None or row.gap_seconds > SUMMARY_MAX_GAP_SECONDS:
-                continue
-            ident = (row.from_stop, row.to_stop, row.pieces, row.piece)
-            if (key := keys.get(ident)) is None:
-                key = keys[ident] = stretch_key(*ident)
-            cell = (
-                key,
-                route_type,
-                row.entered_at.astimezone(zone).hour,
-                int((row.exited_at - row.entered_at).total_seconds()),
-                int(speed),
-            )
-            totals = cells.setdefault(cell, [0, 0, 0])
-            totals[0] += 1
-            totals[1] += row.stopped_at_stop_seconds
-            totals[2] += row.stopped_between_stops_seconds
-        self.facts.summary_passes = sum(totals[0] for totals in cells.values())
-        return [
-            (self.provider, self.date, STRETCH_VERSION, *cell, *cells[cell])
-            for cell in sorted(cells)
-        ]
+        return list(self.iter_summary_rows(zone))
 
 
 @dataclass
@@ -501,6 +860,16 @@ def _passes(
     walker = _Walker(vertices)
     stops = path.stops
     origin, terminus = stops[0][1], stops[-1][1]
+    compact = day.passes if isinstance(day.passes, _CompactPasses) else None
+    trip_idx = (
+        compact.intern_trip(trip_id, path.trip.route_id, path.trip.direction_id)
+        if compact is not None
+        else -1
+    )
+    vehicle_idx = compact.intern_vehicle(vehicle) if compact is not None else -1
+    run_start = len(compact) if compact is not None else 0
+    prev_order: tuple[int, int] | None = None
+    ordered_in_run = True
     count = 0
     for index in range(len(stops) - 1):
         (start_stop, start), (end_stop, end) = stops[index], stops[index + 1]
@@ -511,13 +880,17 @@ def _passes(
         for piece in range(1, pieces + 1):
             low, high = start + (piece - 1) * step, start + piece * step
             ident = (start_stop.stop_id, end_stop.stop_id, pieces, piece)
-            if ident not in day.stretches:
+            existing = day.stretches.get(ident)
+            if existing is None:
                 from_lat, from_lon = path.line.latlon(low)
                 to_lat, to_lon = path.line.latlon(high)
+                skey = stretch_key(*ident)
                 day.stretches[ident] = (
-                    day.provider, day.date, STRETCH_VERSION, stretch_key(*ident), *ident,
+                    day.provider, day.date, STRETCH_VERSION, skey, *ident,
                     round(step, 1), from_lat, from_lon, to_lat, to_lon, path.trip.shape_id,
                 )  # fmt: skip
+            else:
+                skey = existing[3]  # type: ignore[assignment]
             # Leave line-end layovers out: time from leaving the first stop's
             # surroundings, and up to reaching the last stop's surroundings.
             entry = (
@@ -554,29 +927,52 @@ def _passes(
             entered, exited = round(entry), round(exit_)
             at_stop_s = min(round(at_stop), exited - entered)
             between_s = min(round(between), exited - entered - at_stop_s)
-            day.passes.append(
-                PassRow(
-                    day.provider,
-                    day.date,
-                    STRETCH_VERSION,
-                    trip_id,
-                    path.trip.route_id,
-                    path.trip.direction_id,
-                    vehicle,
-                    start_stop.stop_id,
-                    end_stop.stop_id,
+            speed_kmh = None if speed is None else round(speed * 3.6, 1)
+            gap_s = round(gap)
+            if compact is not None:
+                order_pair = (start_stop.sequence, piece)
+                if prev_order is not None and order_pair < prev_order:
+                    ordered_in_run = False
+                prev_order = order_pair
+                stretch_idx = compact.intern_stretch(ident, skey)
+                compact.append_compact(
+                    trip_idx,
+                    vehicle_idx,
+                    stretch_idx,
                     start_stop.sequence,
-                    pieces,
-                    piece,
-                    datetime.fromtimestamp(entered, UTC),
-                    datetime.fromtimestamp(exited, UTC),
-                    None if speed is None else round(speed * 3.6, 1),
+                    entered,
+                    exited,
+                    speed_kmh,
                     at_stop_s,
                     between_s,
-                    round(gap),
-                )  # fmt: skip
-            )
+                    gap_s,
+                )
+            else:
+                day.passes.append(
+                    PassRow(
+                        day.provider,
+                        day.date,
+                        STRETCH_VERSION,
+                        trip_id,
+                        path.trip.route_id,
+                        path.trip.direction_id,
+                        vehicle,
+                        start_stop.stop_id,
+                        end_stop.stop_id,
+                        start_stop.sequence,
+                        pieces,
+                        piece,
+                        datetime.fromtimestamp(entered, UTC),
+                        datetime.fromtimestamp(exited, UTC),
+                        speed_kmh,
+                        at_stop_s,
+                        between_s,
+                        gap_s,
+                    )  # fmt: skip
+                )
             count += 1
+    if compact is not None and count:
+        compact.record_run(trip_idx, vehicle_idx, run_start, len(compact), ordered_in_run)
     return count
 
 
@@ -588,27 +984,42 @@ def build_stretch_day(
 ) -> StretchDay:
     """Stretch passes from intervals sorted by trip, vehicle and observed time."""
     result = StretchDay(provider, day)
-    result.route_types = {
-        trip_id: trip.route_type for trip_id, trip in paths.items() if trip.route_type is not None
-    }
     facts = result.facts
-    built: dict[str, _Path | None] = {}
+    # Share projected shape geometry across trips that reuse the same shape
+    # sequence, and retain only the active trip's prepared stop distances.
+    lines_by_shape: dict[int, tuple[Sequence[tuple[float, float]], _Line | None]] = {}
+    current_trip_id: str | None = None
+    current_path: _Path | None = None
+    seen_shapeless: set[str] = set()
 
     def prepared(trip_id: str) -> _Path | None:
-        if trip_id in built:
-            return built[trip_id]
+        nonlocal current_trip_id, current_path
+        if trip_id == current_trip_id:
+            return current_path
         trip = paths.get(trip_id)
         path = None
         if trip is not None and len(trip.shape) >= 2 and len(trip.stops) >= 2:
-            lon0, lat0 = trip.shape[0]
-            line = _Line(trip.shape, (lat0, lon0))
-            if line.length > 0:
-                stops = list(trip.stops)
+            shape_key = id(trip.shape)
+            cached = lines_by_shape.get(shape_key)
+            if cached is not None:
+                line = cached[1]
+            else:
+                lon0, lat0 = trip.shape[0]
+                built_line = _Line(trip.shape, (lat0, lon0))
+                line = built_line if built_line.length > 0 else None
+                lines_by_shape[shape_key] = (trip.shape, line)
+            if line is not None:
+                stops = trip.stops
                 distances = _stop_distances(line, stops, facts)
                 path = _Path(trip, line, list(zip(stops, distances, strict=True)))
+                if trip.route_type is not None:
+                    result.route_types[trip_id] = trip.route_type
         elif trip is not None:
-            facts.trips_without_shape += 1
-        built[trip_id] = path
+            if trip_id not in seen_shapeless:
+                seen_shapeless.add(trip_id)
+                facts.trips_without_shape += 1
+        current_trip_id = trip_id
+        current_path = path
         return path
 
     group: list[VehicleInterval] = []
