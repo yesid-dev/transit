@@ -281,19 +281,16 @@ export function stopCitation(
 		.join(' ');
 }
 
-export function stopComparison(
-	stop: RecordMeasure,
-	network: EngineResult<RecordAnswer>,
-	locale: Locale,
-) {
-	if (network.kind !== 'answer' || !('value' in network.answer)) return undefined;
+/** The network's answer, when it brought one, is the baseline; without it there is no comparison. */
+export function stopComparison(stop: RecordMeasure, network: RecordAnswer | null, locale: Locale) {
+	if (!network || !('value' in network)) return undefined;
 	if (
-		stop.evidence.start_date !== network.answer.evidence.start_date ||
-		stop.evidence.end_date !== network.answer.evidence.end_date
+		stop.evidence.start_date !== network.evidence.start_date ||
+		stop.evidence.end_date !== network.evidence.end_date
 	)
 		return undefined;
 	const stopShare = measuredShare(stop, 'on_time');
-	const networkShare = measuredShare(network.answer, 'on_time');
+	const networkShare = measuredShare(network, 'on_time');
 	if (stopShare == null || networkShare == null) return undefined;
 	// From the shares as shown (one decimal), so the reader's own subtraction matches: 64.1% and
 	// 54.9% are 9.2 points apart, never 9.1 from the unrounded shares.

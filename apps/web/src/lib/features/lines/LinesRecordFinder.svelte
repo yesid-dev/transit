@@ -45,6 +45,7 @@
 	import ListingSort from '../listing/ListingSort.svelte';
 	import StateMark from '../record/StateMark.svelte';
 	import { finderCsv, finderRecordUrl, type FinderResult } from '../record/finderText.ts';
+	import { answered, recordOutcome } from '../record/recordOutcome.ts';
 	import { captureCardScrollAnchor } from '../record/settledRecord.svelte.ts';
 	import { recordState, recordStateFor } from '../record/recordStates.ts';
 	import {
@@ -214,12 +215,15 @@
 	);
 	type Row = (typeof all)[number] & { hold?: LineHold | null };
 
+	// The finder's two readings, decided once: pending while null, then busy, unavailable or answered.
+	const timingOutcome = $derived(recordOutcome(punctuality));
+	const deliveryOutcome = $derived(recordOutcome(delivery));
+	const timingReading = $derived(answered(timingOutcome));
+	const deliveryReading = $derived(answered(deliveryOutcome));
 	const scheduleOnly = $derived(all.filter((row) => row.noLive));
 	// Rankings' floors for a line: the headline uses the lines Rankings would rank.
 	const floors = $derived(
-		punctuality?.kind === 'answer'
-			? punctuality.answer.info?.find(({ id }) => id === 'on_time')?.ranking_floors?.line
-			: undefined,
+		timingReading?.answer.info?.find(({ id }) => id === 'on_time')?.ranking_floors?.line,
 	);
 	const measured = $derived(
 		orderedLines(
@@ -314,25 +318,19 @@
 			'Aucune ligne n’a assez de données pour conclure pour ces dates. Chacune figure dans le tableau avec son état.',
 		),
 	);
-	const timingAnswer = $derived(punctuality?.kind === 'answer' ? punctuality.answer : null);
-	const timingFailure = $derived(
-		!timingPending && punctuality && punctuality.kind !== 'answer' && punctuality.kind !== 'busy',
-	);
-	const tripsFailure = $derived(
-		!timingPending && delivery && delivery.kind !== 'answer' && delivery.kind !== 'busy',
-	);
+	const timingAnswer = $derived(timingReading?.answer ?? null);
+	const timingFailure = $derived(!timingPending && timingOutcome.kind === 'unavailable');
+	const tripsFailure = $derived(!timingPending && deliveryOutcome.kind === 'unavailable');
 	const busy = $derived(
-		(!timingPending && punctuality?.kind === 'busy') ||
-			(!timingPending && !tripsPending && delivery?.kind === 'busy'),
+		(!timingPending && timingOutcome.kind === 'busy') ||
+			(!timingPending && !tripsPending && deliveryOutcome.kind === 'busy'),
 	);
 	const minimum = $derived(
 		timingAnswer?.info?.find(({ id }) => id === 'on_time')?.minimum_sample ??
 			timingAnswer?.info?.[0]?.minimum_sample,
 	);
 	const timingEvidence = $derived(timingAnswer?.evidence);
-	const deliveryEvidence = $derived(
-		delivery?.kind === 'answer' ? delivery.answer.evidence : undefined,
-	);
+	const deliveryEvidence = $derived(deliveryReading?.answer.evidence);
 
 	// Keep the established headings, row order, values and filenames in the downloads.
 	const csvTiming = $derived(t('On-time share', 'Part à l’heure'));
@@ -650,7 +648,7 @@
 {/snippet}
 
 {#snippet lead()}
-	{#if !punctuality || punctuality.kind === 'busy'}
+	{#if timingOutcome.kind === 'pending' || timingOutcome.kind === 'busy'}
 		<RecordAnswer
 			listing
 			{locale}
@@ -929,11 +927,8 @@
 						: '',
 					observed,
 					timingAnswer?.coverage_note?.[locale],
-					delivery?.kind === 'answer' ? delivery.answer.coverage_note?.[locale] : '',
-					(punctuality?.kind === 'answer' && punctuality.lastGood) ||
-					(delivery?.kind === 'answer' && delivery.lastGood)
-						? lastGoodNote[locale]
-						: '',
+					deliveryReading?.answer.coverage_note?.[locale] ?? '',
+					timingReading?.lastGood || deliveryReading?.lastGood ? lastGoodNote[locale] : '',
 				]
 					.filter(Boolean)
 					.join(' '),

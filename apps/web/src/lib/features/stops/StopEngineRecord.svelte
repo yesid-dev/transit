@@ -20,8 +20,8 @@
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
 	import RecordUnavailable from '#lib/features/record/RecordUnavailable.svelte';
 	import { pinnedRecordUrl } from '#lib/features/record/recordScreen.ts';
-	import { answered, recordOutcome } from '#lib/features/record/recordOutcome.ts';
-	import { recordAvailabilityReader } from '#lib/site/dayOneRecordContext.ts';
+	import { answered } from '#lib/features/record/recordOutcome.ts';
+	import { recordOutcomeReader } from '#lib/features/record/recordOutcomeReader.ts';
 	import { createRetainedHeight } from '#lib/features/record/settledRecord.svelte.ts';
 	import { providerHasAlerts } from '#lib/site/providerCapabilities.ts';
 	import {
@@ -159,13 +159,10 @@
 	let dailyTable = $state(false);
 
 	// Day 1: the city has no Record yet. The title explains it once and no Record card is drawn.
-	const readAvailability = recordAvailabilityReader();
-	const recorded = $derived(readAvailability() === 'recorded');
-	const outcomeOf = (result: EngineResult<EngineAnswer>) =>
-		recordOutcome(result, { availability: readAvailability() });
-	/** The answer a reading brought, measured or naming a gap; null when none arrived. */
-	const answerOf = (result: EngineResult<EngineAnswer> | undefined) =>
-		result ? (answered(outcomeOf(result))?.answer ?? null) : null;
+	const readings = recordOutcomeReader();
+	const recorded = $derived(readings.availability() === 'recorded');
+	const outcomeOf = readings.outcome;
+	const answerOf = readings.answer;
 	/** A rate the card draws as a figure. */
 	function rateOf(result: EngineResult<EngineAnswer> | undefined) {
 		const answer = answerOf(result);
@@ -413,7 +410,7 @@
 						{locale}
 						evidence={lead.evidence}
 						actions={comparisonActions}
-						comparison={stopComparison(data, network, locale)}
+						comparison={stopComparison(data, answerOf(network), locale)}
 					/>
 				{/await}
 			{:else}

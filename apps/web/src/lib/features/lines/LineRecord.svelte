@@ -18,6 +18,8 @@
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
 	import { heldWhileLoading, releaseWhenDrawn } from '#lib/features/record/heldReading.ts';
 	import { pinnedRecordUrl } from '#lib/features/record/recordScreen.ts';
+	import { answered } from '#lib/features/record/recordOutcome.ts';
+	import { recordOutcomeReader } from '#lib/features/record/recordOutcomeReader.ts';
 	import {
 		preserveScrollAnchor,
 		settleReading,
@@ -29,9 +31,9 @@
 	import { chartState } from '#lib/features/record/charts/recordCharts.ts';
 	import RecordChartToggle from '#lib/features/record/charts/RecordChartToggle.svelte';
 	import {
+		answerMessage,
 		choose,
 		lastGoodNote,
-		recordMessage,
 		tally,
 		timingBasis,
 	} from '#lib/features/record/recordText.ts';
@@ -134,8 +136,15 @@
 			active = false;
 		};
 	});
-	const timetableOnlyOf = (result: EngineResult<RecordAnswer>) =>
-		result.kind === 'answer' && 'value' in result.answer && lineTimetableOnly(result.answer);
+	// Day 1: the city has no Record yet. The title explains it once and no Record card is drawn.
+	const readings = recordOutcomeReader();
+	const recorded = $derived(readings.availability() === 'recorded');
+	const outcomeOf = readings.outcome;
+	const answerOf = readings.answer;
+	const timetableOnlyOf = (result: EngineResult<RecordAnswer>) => {
+		const answer = answerOf(result);
+		return !!answer && 'value' in answer && lineTimetableOnly(answer);
+	};
 	// A reading drawn on the server decides at once, on the server and on hydration alike.
 	let timetableOnly = $state(
 		untrack(() => {
@@ -234,18 +243,20 @@
 {/snippet}
 
 {#snippet gap(result: EngineResult<RecordAnswer>, section: keyof typeof shapes)}
-	{#if result.kind === 'busy'}
+	{@const outcome = outcomeOf(result)}
+	{@const arrived = answered(outcome)}
+	{#if outcome.kind === 'busy'}
 		{@render pending(undefined, section, true)}
-	{:else if result.kind !== 'answer'}
-		<RecordUnavailable {locale} retry={result.kind === 'unreachable' ? result.retry : undefined} />
-	{:else}
+	{:else if outcome.kind === 'unavailable'}
+		<RecordUnavailable {locale} retry={outcome.retry} />
+	{:else if arrived}
 		<p>
 			<StateMark
-				state={chartState('state' in result.answer ? result.answer.state : undefined)}
+				state={chartState('state' in arrived.answer ? arrived.answer.state : undefined)}
 				{locale}
 				hiddenLabel
 			/>
-			{recordMessage(result, locale)}
+			{answerMessage(arrived.answer, locale)}
 		</p>
 	{/if}
 {/snippet}
@@ -255,15 +266,15 @@
 	{#await answer}
 		{@render pending(answer, section)}
 	{:then result}
+		{@const arrived = answered(outcomeOf(result))}
 		{@const explainsUntracked =
-			result.kind === 'answer' &&
-			'value' in result.answer &&
-			result.answer.state === 'not_tracked' &&
+			arrived?.kind === 'not_tracked' &&
+			'value' in arrived.answer &&
 			(section === 'alerts' || section === 'crowding')}
-		{#if result.kind === 'answer' && (explainsUntracked || !recordMessage(result, locale))}
-			{#if section === 'stops' && 'cells' in result.answer}
+		{#if arrived && (explainsUntracked || !answerMessage(arrived.answer, locale))}
+			{#if section === 'stops' && 'cells' in arrived.answer}
 				<LineStopLadder
-					series={result.answer}
+					series={arrived.answer}
 					title={title(section)}
 					{locale}
 					{headsigns}
@@ -275,7 +286,7 @@
 				/>
 			{:else}
 				<LineRecordReadings
-					answer={result.answer}
+					answer={arrived.answer}
 					{section}
 					{locale}
 					title={title(section)}
@@ -287,7 +298,7 @@
 					{operator}
 				/>
 			{/if}
-			{#if result.lastGood}<p class="mt-3 text-small text-muted-foreground">
+			{#if arrived.lastGood}<p class="mt-3 text-small text-muted-foreground">
 					{lastGoodNote[locale]}
 				</p>{/if}
 		{:else}{@render gap(result, section)}{/if}
@@ -297,10 +308,8 @@
 {#snippet sectionEvidence(section: LineSection)}
 	{@const answer = answerFor(section)}
 	{#await answer then result}
-		{#if result.kind === 'answer'}<LineRecordEvidence
-				evidence={result.answer.evidence}
-				{locale}
-			/>{/if}
+		{@const arrived = answerOf(result)}
+		{#if arrived}<LineRecordEvidence evidence={arrived.evidence} {locale} />{/if}
 	{/await}
 {/snippet}
 
@@ -345,7 +354,8 @@
 					{#snippet toggle()}
 						{#if section === 'stops'}
 							{#await stopsAnswer then result}
-								{#if result.kind === 'answer' && 'cells' in result.answer && result.answer.cells.length}
+								{@const ladder = answerOf(result)}
+								{#if ladder && 'cells' in ladder && ladder.cells.length}
 									<RecordChartToggle bind:table={stopsTable} controls="line-stop-ladder" {locale} />
 								{/if}
 							{/await}
@@ -436,22 +446,30 @@
 		<!-- One head for every detail page in both views: the title on its own row, as on Line Live,
 		     Stop and Vehicle; the figure row carries the stamp and the actions. -->
 		<div data-screen-intro class="min-[1280px]:-mb-4">{@render heading()}</div>
-		<LineRecordTop
-			{name}
-			{scheduleOnly}
-			{timetableOnly}
-			{locale}
-			{record}
-			{pinned}
-			{headsigns}
-			{operator}
-		/>
-		{#if scheduleOnly}
-			<LineScheduleCard {record} {locale} {url} {headsigns} />
-		{:else if !timetableOnly}
-			{@render failureGroup()}
-		{/if}
+		{#if recorded}{@render recordTop()}{/if}
 	</RecordGroup>
+	{#if recorded}{@render recordGroups()}{/if}
+</div>
+
+{#snippet recordTop()}
+	<LineRecordTop
+		{name}
+		{scheduleOnly}
+		{timetableOnly}
+		{locale}
+		{record}
+		{pinned}
+		{headsigns}
+		{operator}
+	/>
+	{#if scheduleOnly}
+		<LineScheduleCard {record} {locale} {url} {headsigns} />
+	{:else if !timetableOnly}
+		{@render failureGroup()}
+	{/if}
+{/snippet}
+
+{#snippet recordGroups()}
 	{#if scheduleOnly}
 		<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)"
 			><LineMeasurementLimits {locale} methodHref={link('/metrics')} /></RecordGroup
@@ -462,16 +480,15 @@
 			{#if !timetableOnly}
 				<!-- The reserve holds the notices while they load; a one-sentence answer keeps no empty space. -->
 				{#snippet alertsCard(result?: Awaited<ReturnType<typeof answerFor>>)}
+					{@const alerts = answerOf(result)}
 					{@const notices =
-						result?.kind === 'answer' &&
-						'value' in result.answer &&
-						!!result.answer.evidence.alert_messages?.length}
+						!!alerts && 'value' in alerts && !!alerts.evidence.alert_messages?.length}
 					<RecordCard
 						interactive
 						title={title('alerts')}
 						{stamp}
 						reserve={providerHasAlerts(page.data.provider) &&
-						(!result || result.kind === 'busy' || notices)
+						(!result || outcomeOf(result).kind === 'busy' || notices)
 							? shapes.alerts
 							: undefined}
 					>
@@ -508,15 +525,16 @@
 				{#await punctualityAnswer}
 					{@render about(null, true)}
 				{:then result}
+					{@const arrived = answerOf(result)}
 					{@render about(
-						result.kind === 'answer' && 'value' in result.answer ? result.answer : null,
-						result.kind === 'busy',
+						arrived && 'value' in arrived ? arrived : null,
+						outcomeOf(result).kind === 'busy',
 					)}
 				{/await}
 			</RecordGroup>
 		{/if}
 	{/if}
-</div>
+{/snippet}
 
 <style>
 	/* A disclosure keeps its room only while its reading loads (heldReading.ts). */

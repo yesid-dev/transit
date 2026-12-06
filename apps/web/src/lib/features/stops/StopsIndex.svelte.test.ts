@@ -72,7 +72,7 @@ describe('StopsIndex while the Engine is busy', () => {
 		...props,
 		provider: recordedCity,
 		record: {
-			period: { from: '2026-12-04', to: '2026-12-04' },
+			period: { from: '2026-12-04', to: '2026-12-04', preset: null },
 			city: 'newcity',
 			punctuality: { kind: 'busy' as const },
 		},

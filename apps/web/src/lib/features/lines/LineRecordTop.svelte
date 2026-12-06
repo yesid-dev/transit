@@ -20,12 +20,14 @@
 	import RecordUnavailable from '#lib/features/record/RecordUnavailable.svelte';
 	import StateMark from '#lib/features/record/StateMark.svelte';
 	import { recordSectionLinks } from '#lib/features/record/recordLinks.ts';
+	import { answered } from '#lib/features/record/recordOutcome.ts';
+	import { recordOutcomeReader } from '#lib/features/record/recordOutcomeReader.ts';
 	import {
 		choose,
 		measuredShare,
 		presentRecordLead,
 		rateStateText,
-		recordMessage,
+		answerMessage,
 	} from '#lib/features/record/recordText.ts';
 	import type { EngineResult, RecordAnswer as Answer, RecordMeasure } from '#lib/server/engine.ts';
 	import type { loadLineRecord, LineSection } from '#lib/server/lineRecord.ts';
@@ -106,6 +108,14 @@
 			.filter((id) => headsigns[Number(id)] || record.direction === id)
 			.map((key) => ({ key, label: directionLabel(key, headsigns, locale) })),
 	]);
+	const readings = recordOutcomeReader();
+	const outcomeOf = readings.outcome;
+	const answerOf = readings.answer;
+	/** A series with cells to draw. */
+	function seriesOf(result: EngineResult<Answer>) {
+		const answer = answerOf(result);
+		return answer && 'cells' in answer && answer.cells.length ? answer : null;
+	}
 	let dailyTable = $state(false);
 	let hoursTable = $state(false);
 	let directionField = $state<HTMLDivElement>();
@@ -142,19 +152,20 @@
 {/snippet}
 
 {#snippet gap(result: EngineResult<Answer>, shape?: RecordWaiting)}
-	{#if result.kind === 'busy'}
+	{@const outcome = outcomeOf(result)}
+	{@const answer = answerOf(result)}
+	{#if outcome.kind === 'busy'}
 		<RecordPending {locale} busy {shape} />
-	{:else if result.kind !== 'answer'}
-		<RecordUnavailable {locale} retry={result.kind === 'unreachable' ? result.retry : undefined} />
-	{:else}
-		{@const answer = result.answer}
+	{:else if outcome.kind === 'unavailable'}
+		<RecordUnavailable {locale} retry={outcome.retry} />
+	{:else if answer}
 		<p>
 			<StateMark
 				state={chartState('state' in answer ? answer.state : undefined)}
 				{locale}
 				hiddenLabel
 			/>
-			{recordMessage(result, locale)}
+			{answerMessage(answer, locale)}
 		</p>
 	{/if}
 {/snippet}
@@ -175,13 +186,14 @@
 {#snippet figures()}
 	{#each record.sections as { section, answer } (section)}
 		{#await answer then result}
-			{#if result.kind === 'answer'}
+			{@const cited = answerOf(result)}
+			{#if cited}
 				<CiteBlock
 					{locale}
 					text={lineCitation(
 						name,
 						title(section),
-						result.answer,
+						cited,
 						locale,
 						recordSectionLinks(pinned, section).share,
 					)}
@@ -257,8 +269,9 @@
 					answer={punctualityAnswer}
 				/>{/key}
 		{:then result}
-			{#if result.kind === 'answer' && 'value' in result.answer}
-				{@const answer = result.answer}
+			{@const arrived = answered(outcomeOf(result))}
+			{#if arrived && 'value' in arrived.answer}
+				{@const answer = arrived.answer}
 				{#if lineTimetableOnly(answer)}
 					{#snippet reason()}<p>
 							{answer.coverage_note?.[locale] ??
@@ -278,12 +291,12 @@
 					/>
 				{:else}
 					{#await networkAnswer}
-						{@render lead(answer, result.lastGood)}
+						{@render lead(answer, arrived.lastGood)}
 					{:then network}
 						{@render lead(
 							answer,
-							result.lastGood,
-							network ? stopComparison(answer, network, locale) : undefined,
+							arrived.lastGood,
+							network ? stopComparison(answer, answerOf(network), locale) : undefined,
 						)}
 					{/await}
 				{/if}
@@ -312,10 +325,11 @@
 								answer={punctualityAnswer}
 							/>{/key}
 					{:then result}
-						{#if result.kind === 'answer' && 'value' in result.answer && result.answer.state === 'measured'}
+						{@const rate = answerOf(result)}
+						{#if rate && 'value' in rate && rate.state === 'measured'}
 							<RecordChart
 								title={bands}
-								input={{ kind: 'bands', answer: result.answer }}
+								input={{ kind: 'bands', answer: rate }}
 								{locale}
 								id="line-bands-chart"
 							/>
@@ -337,9 +351,10 @@
 								answer={directionsAnswer}
 							/>{/key}
 					{:then result}
+						{@const directions = answerOf(result)}
 						{@const cells =
-							result.kind === 'answer' && 'cells' in result.answer
-								? result.answer.cells.filter(
+							directions && 'cells' in directions
+								? directions.cells.filter(
 										(cell) =>
 											// An unknown direction with nothing observed is no reading.
 											!(
@@ -373,7 +388,7 @@
 							</FactList>
 						{:else}
 							{#await punctualityAnswer then headline}
-								{#if result.kind === 'answer' || headline.kind === 'answer'}
+								{#if answerOf(result) || answerOf(headline)}
 									{@render gap(result, directionShape)}
 								{/if}
 							{/await}
@@ -384,10 +399,8 @@
 					{#await punctualityAnswer}
 						<Skeleton busy class="h-5 w-48 max-w-full" />
 					{:then result}
-						{#if result.kind === 'answer'}<LineRecordEvidence
-								evidence={result.answer.evidence}
-								{locale}
-							/>{/if}
+						{@const counted = answerOf(result)}
+						{#if counted}<LineRecordEvidence evidence={counted.evidence} {locale} />{/if}
 					{/await}
 				{/snippet}
 			</RecordCard>
@@ -411,9 +424,10 @@
 						{#await dailyAnswer}
 							{#key dailyAnswer}<RecordPending shape="trend" {locale} answer={dailyAnswer} />{/key}
 						{:then result}
-							{#if result.kind === 'answer' && 'cells' in result.answer && result.answer.cells.length}
-								{@const answer = result.answer}
+							{@const answer = seriesOf(result)}
+							{#if answer}
 								{#snippet trend(network?: EngineResult<Answer> | null)}
+									{@const daily = network ? answerOf(network) : null}
 									<RecordChart
 										title={title('daily')}
 										id="line-daily-chart"
@@ -422,11 +436,11 @@
 											kind: 'trend',
 											answer,
 											network:
-												network?.kind === 'answer' &&
-												'cells' in network.answer &&
-												network.answer.evidence.start_date === answer.evidence.start_date &&
-												network.answer.evidence.end_date === answer.evidence.end_date
-													? network.answer
+												daily &&
+												'cells' in daily &&
+												daily.evidence.start_date === answer.evidence.start_date &&
+												daily.evidence.end_date === answer.evidence.end_date
+													? daily
 													: undefined,
 										}}
 										{locale}
@@ -440,8 +454,9 @@
 					</div>
 					{#snippet evidence()}
 						{#await dailyAnswer then result}
-							{#if result.kind === 'answer'}
-								<LineRecordEvidence evidence={result.answer.evidence} {locale} />
+							{@const counted = answerOf(result)}
+							{#if counted}
+								<LineRecordEvidence evidence={counted.evidence} {locale} />
 							{/if}
 						{/await}
 					{/snippet}
@@ -449,10 +464,8 @@
 						{#await dailyAnswer}
 							<Skeleton busy class="h-11 w-24" />
 						{:then result}
-							{#if result.kind === 'answer'}
-								{#if 'cells' in result.answer && result.answer.cells.length}
-									<RecordChartToggle bind:table={dailyTable} controls="line-daily-chart" {locale} />
-								{/if}
+							{#if seriesOf(result)}
+								<RecordChartToggle bind:table={dailyTable} controls="line-daily-chart" {locale} />
 							{/if}
 						{/await}
 					{/snippet}
@@ -480,12 +493,13 @@
 				{#await hourlyAnswer}
 					{#key hourlyAnswer}<RecordPending shape="grid" {locale} answer={hourlyAnswer} />{/key}
 				{:then result}
-					{#if result.kind === 'answer' && 'cells' in result.answer && result.answer.cells.length}
+					{@const grid = seriesOf(result)}
+					{#if grid}
 						<RecordChart
 							title={title('hourly')}
 							id="line-hour-chart"
 							table={hoursTable}
-							input={{ kind: 'hours', answer: result.answer }}
+							input={{ kind: 'hours', answer: grid }}
 							{locale}
 						/>
 					{:else}{@render gap(result, 'grid')}{/if}
@@ -493,8 +507,9 @@
 			</div>
 			{#snippet evidence()}
 				{#await hourlyAnswer then result}
-					{#if result.kind === 'answer'}
-						<LineRecordEvidence evidence={result.answer.evidence} {locale} />
+					{@const counted = answerOf(result)}
+					{#if counted}
+						<LineRecordEvidence evidence={counted.evidence} {locale} />
 					{/if}
 				{/await}
 			{/snippet}
@@ -502,10 +517,8 @@
 				{#await hourlyAnswer}
 					<Skeleton busy class="h-11 w-24" />
 				{:then result}
-					{#if result.kind === 'answer'}
-						{#if 'cells' in result.answer && result.answer.cells.length}
-							<RecordChartToggle bind:table={hoursTable} controls="line-hour-chart" {locale} />
-						{/if}
+					{#if seriesOf(result)}
+						<RecordChartToggle bind:table={hoursTable} controls="line-hour-chart" {locale} />
 					{/if}
 				{/await}
 			{/snippet}

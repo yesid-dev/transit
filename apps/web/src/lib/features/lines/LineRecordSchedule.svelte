@@ -18,6 +18,7 @@
 	import RecordPending from '../record/RecordPending.svelte';
 	import RecordUnavailable from '../record/RecordUnavailable.svelte';
 	import LineReadingTable from './LineReadingTable.svelte';
+	import { recordOutcomeReader } from '../record/recordOutcomeReader.ts';
 	import LineRecordEvidence from './LineRecordEvidence.svelte';
 
 	let {
@@ -48,6 +49,7 @@
 
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	const display = transitDisplay();
+	const readings = recordOutcomeReader();
 	const tableShape = { shape: 'table', rows: 5 } as const;
 	const title = $derived(t('Schedule', 'Horaire'));
 	const dayTypes = $derived([
@@ -169,7 +171,8 @@
 									retry?.();
 									if (directionalFrequency)
 										void Promise.resolve(directionalFrequency).then((result) => {
-											if (result.kind === 'unreachable') result.retry?.();
+											const outcome = readings.outcome(result);
+											if (outcome.kind === 'unavailable') outcome.retry?.();
 										});
 								})}
 						/>
@@ -189,28 +192,27 @@
 							{#await directionalFrequency}
 								<RecordPending {locale} answer={directionalFrequency} shape={tableShape} />
 							{:then result}
-								{#if result.kind === 'answer' && 'cells' in result.answer && result.answer.cells.some((cell) => cell.state === 'measured' && typeof cell.key.direction === 'number')}
+								{@const outcome = readings.outcome(result)}
+								{@const directions = readings.answer(result)}
+								{#if directions && 'cells' in directions && directions.cells.some((cell) => cell.state === 'measured' && typeof cell.key.direction === 'number')}
 									<p class="text-small text-muted-foreground">
 										{t(
 											'Each row shows the direction with the most scheduled trips at that time.',
 											'Chaque ligne du tableau indique la direction qui compte le plus de trajets prévus à ces heures.',
 										)}
 									</p>
-									{@render timetable(result.answer)}
-								{:else if result.kind === 'busy'}
+									{@render timetable(directions)}
+								{:else if outcome.kind === 'busy'}
 									<RecordPending {locale} busy shape={tableShape} />
-								{:else if result.kind === 'answer'}
+								{:else if directions}
 									<p>
 										{t(
 											'Planned frequency by direction is unavailable.',
 											'La fréquence prévue par direction est indisponible.',
 										)}
 									</p>
-								{:else if !unavailable}
-									<RecordUnavailable
-										{locale}
-										retry={result.kind === 'unreachable' ? result.retry : undefined}
-									/>
+								{:else if outcome.kind === 'unavailable' && !unavailable}
+									<RecordUnavailable {locale} retry={outcome.retry} />
 								{/if}
 							{/await}
 						{:else}
