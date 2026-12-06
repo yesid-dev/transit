@@ -469,6 +469,28 @@ def test_choose_edition_propagates_object_storage_error():
         choose_edition({DAY: (merged,)}, DAY, read=boom)
 
 
+def test_storage_failure_never_hands_the_day_to_an_older_edition():
+    """A caller's own span reader failing once must not pick the older edition in span."""
+    newest = Edition(key="newest.zip", sha256="1" * 64)
+    older = Edition(key="older.zip", sha256="2" * 64)
+    editions = {DAY: (newest,), DAY - timedelta(days=7): (older,)}
+    failures = iter([ObjectStorageError("transient R2 failure")])
+
+    def span_of(edition: Edition) -> tuple[date, date] | None:
+        if edition == newest and (failure := next(failures, None)) is not None:
+            raise failure
+        return (DAY - timedelta(days=30), DAY + timedelta(days=30))
+
+    with pytest.raises(ObjectStorageError, match="transient R2 failure"):
+        choose_edition(editions, DAY, span_of=span_of, accept=lambda _ident, edition: edition)
+
+    # A caller that names storage failures among its span errors keeps looking back.
+    failures = iter([ObjectStorageError("transient R2 failure")])
+    choice = choose_edition(editions, DAY, span_of=span_of, span_errors=(ValueError,))
+    assert choice is not None
+    assert (choice.edition, choice.reason) == (older, "in_span")
+
+
 def test_discover_editions_and_archive_for_checksum_resolve_split_endpoints(tmp_path: Path):
     manifest = _split_manifest(tmp_path)
     raw = tmp_path / "raw"

@@ -371,13 +371,14 @@ def choose_edition[T](
     - ``count_unreadable_in_lookback``: count unreadable or rejected candidates
       against the lookback limit.
     """
-    propagate_storage_error = False
+    # A storage failure says nothing about the edition, so it is never a reason to
+    # pass over one: it stops the choice unless the caller names its own span errors.
+    propagate_storage_error = not span_errors
     if span_of is None:
         if read is None:
             raise ValueError("choose_edition requires either read or span_of")
         span_of = _raising_span_reader(read)
         effective_errors = span_errors or _SPAN_READ_ERRORS
-        propagate_storage_error = not span_errors
     else:
         effective_errors = span_errors
     part_span = _safe_span_reader(
