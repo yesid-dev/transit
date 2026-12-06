@@ -88,6 +88,10 @@ export const captureFeedSchema = z.object({
 	read_failed: z.boolean(),
 	expected_every_seconds: z.int().positive().nullish(),
 	bytes: optionalCount,
+	// When the capture worker last asked the source, and the source's own failure when it failed.
+	// Older answers omit both; an unrecognised failure reads as unknown, never as a parse error.
+	attempted_at: stamp.nullish().catch(undefined),
+	attempt_failure: z.enum(['source_unreadable', 'source_unreachable']).nullish().catch(undefined),
 });
 
 export const captureSnapshotSchema = z.object({

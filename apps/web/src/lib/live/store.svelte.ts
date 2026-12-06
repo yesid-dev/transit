@@ -1,12 +1,10 @@
 import { browser } from '$app/env';
 import {
 	CaptureScopeRefreshing,
-	captureDisplayState,
-	captureSourceStale,
-	feedState,
 	type CaptureEvidence,
 	type LiveTripScope,
 } from '#lib/live/captureSnapshot.ts';
+import { feedIsStale, storeFeedHealth, type FeedHealth } from '#lib/live/feedHealth.ts';
 import { registerLiveSourceDate } from '#lib/live/sourceDate.ts';
 import { DEFAULT_LIVE_TTL_S, freshnessAgeSeconds } from '#lib/live/freshness.ts';
 import { getV1Runtime } from '#lib/live/runtime.ts';
@@ -35,22 +33,7 @@ export type LiveFamily = (typeof LIVE_FAMILIES)[number];
 
 export type LiveFamilyPhase = 'idle' | 'loading' | 'ready' | 'failed';
 
-export type FeedHealthState =
-	| 'never-loaded'
-	| 'live'
-	| 'retained-stale'
-	| 'retrying'
-	| 'failed-no-data';
-
-export interface FeedHealth {
-	readonly ageSource: 'publication' | 'serving-capture' | null;
-	readonly ageTimestamp: string | null;
-	readonly state: FeedHealthState;
-	readonly ageSeconds: number | null;
-	readonly isStale: boolean;
-	readonly retained: boolean;
-	readonly notice: 'stale' | 'refresh-unavailable' | null;
-}
+export type { FeedHealth, FeedHealthState } from './feedHealth.ts';
 
 interface FamilyState {
 	readonly refreshing?: boolean;
@@ -121,7 +104,6 @@ export function createLiveStore(
 ): LiveStore {
 	const runtime = getV1Runtime();
 	const ttlMs = liveTtlMs(manifest);
-	const staleThresholdS = (ttlMs / 1000) * STALE_TTL_MULTIPLIER;
 	const adapterCtx: LiveReadContext = { manifest };
 	let tripScope = options.tripScope ?? null;
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- non-reactive internal config set
@@ -174,77 +156,17 @@ export function createLiveStore(
 		const result = {} as Record<LiveFamily, LiveFamilyState>;
 		for (const family of LIVE_FAMILIES) {
 			const { consecutiveFailures, ...state } = familyStatesValue[family];
-			const payload = currentFamilyPayload(family);
-			const now = runtime.clock.serverNow;
-			const feed = payload?.captureFeed;
-			// Overview's network counts and the vehicle list both come from the same capture.
-			const vehicleCapture = feed?.family === 'vehicle_positions';
-			const captureState = vehicleCapture
-				? captureDisplayState(feed, now, payload?.capturePublishedAt)
-				: feed && feedState(feed, now, CAPTURE_PROXY_CACHE_S + ttlMs / 1_000);
-			const publicationAge = freshnessAgeSeconds(payload?.generated_utc, now, ttlMs / 1000);
-			const legacyCapture =
-				payload != null && 'feed_captured_utc' in payload && family in CAPTURE_STALE_SECONDS;
-			const sourceStale = vehicleCapture && captureSourceStale(feed);
-			const captureTimestamp = feed
-				? vehicleCapture
-					? sourceStale
-						? feed.source_at
-						: feed.captured_at
-					: (feed.source_at ?? feed.captured_at)
-				: legacyCapture
-					? payload.feed_captured_utc
-					: null;
-			const captureEnabled = !!feed || legacyCapture;
-			const captureAge = freshnessAgeSeconds(captureTimestamp, now, feed ? 5 : ttlMs / 1000);
-			let age = publicationAge;
-			if (vehicleCapture) age = captureAge;
-			else if (captureEnabled)
-				age =
-					publicationAge == null || captureAge == null
-						? null
-						: Math.max(publicationAge, captureAge);
-			const captureLimit = CAPTURE_STALE_SECONDS[family as keyof typeof CAPTURE_STALE_SECONDS];
-			const ageIsStale = feed
-				? captureState === 'stale' || captureState === 'unknown' || captureState === 'no_live_data'
-				: publicationAge == null ||
-					publicationAge >= staleThresholdS ||
-					(captureEnabled && (captureAge == null || captureAge >= captureLimit));
-			const retained = payload != null;
-			const retrying = state.phase === 'loading' && consecutiveFailures > 0;
-			const failed =
-				state.phase === 'failed' || consecutiveFailures > 0 || feed?.read_failed === true;
-			const unknownAge = retained && age == null;
-			let verdict: FeedHealthState;
-			if (!retained) verdict = retrying ? 'retrying' : failed ? 'failed-no-data' : 'never-loaded';
-			else if (retrying) verdict = 'retrying';
-			else if (unknownAge) verdict = 'retained-stale';
-			else verdict = failed || ageIsStale ? 'retained-stale' : 'live';
-			const isStale = retained ? ageIsStale : verdict === 'failed-no-data';
-			let notice: FeedHealth['notice'] = null;
-			if (failed) notice = 'refresh-unavailable';
-			else if (unknownAge) notice = 'stale';
-			else if (retained && isStale) notice = 'stale';
-			const useCaptureAge =
-				vehicleCapture ||
-				(captureEnabled &&
-					captureAge != null &&
-					publicationAge != null &&
-					captureAge > publicationAge);
-			const health: FeedHealth = {
-				ageSource: age == null ? null : useCaptureAge ? 'serving-capture' : 'publication',
-				ageTimestamp:
-					age == null
-						? null
-						: useCaptureAge
-							? (captureTimestamp ?? null)
-							: (payload?.generated_utc ?? null),
-				state: verdict,
-				ageSeconds: age,
-				isStale,
-				retained,
-				notice,
-			};
+			const health = storeFeedHealth({
+				payload: currentFamilyPayload(family),
+				legacyCaptureLimitS:
+					CAPTURE_STALE_SECONDS[family as keyof typeof CAPTURE_STALE_SECONDS] ?? null,
+				phase: state.phase,
+				consecutiveFailures,
+				now: runtime.clock.serverNow,
+				ttlS: ttlMs / 1000,
+				proxyCacheS: CAPTURE_PROXY_CACHE_S,
+				staleTtlMultiplier: STALE_TTL_MULTIPLIER,
+			});
 			result[family] = { ...state, health };
 		}
 		return result;
@@ -426,7 +348,8 @@ export function createLiveStore(
 			Date.parse(payload.generated_utc) < Date.parse(context.manifest.files.live.generated_utc);
 		return (
 			behindManifest ||
-			(unchanged && (age == null || age >= ttlMs / 1000 || familyStates[family].health.isStale))
+			(unchanged &&
+				(age == null || age >= ttlMs / 1000 || feedIsStale(familyStates[family].health)))
 		);
 	}
 

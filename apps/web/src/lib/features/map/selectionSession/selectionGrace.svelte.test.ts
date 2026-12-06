@@ -2,23 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import { createSelectionGrace, type VehiclesFamilyTruth } from './selectionGrace.svelte';
 import type { FeedHealth } from '#lib/live/store.svelte.ts';
+import { healthFrom, type HealthShape } from '#lib/live/__fixtures__/feedHealth.ts';
 
 type Detail = { id: string; label: string };
 
 const selection = { kind: 'vehicle' as const, id: 'bus-1' };
 const detail: Detail = { id: 'bus-1', label: 'Bus 1' };
 
-function health(overrides: Partial<FeedHealth> = {}): FeedHealth {
-	return {
-		ageSource: 'publication',
-		ageTimestamp: null,
-		state: 'live',
-		ageSeconds: 0,
-		isStale: false,
-		retained: true,
-		notice: null,
-		...overrides,
-	};
+function health(overrides: Partial<HealthShape> = {}): FeedHealth {
+	return healthFrom({ state: 'live', ageSeconds: 0, retained: true, ...overrides });
 }
 
 function vehicles(overrides: Partial<VehiclesFamilyTruth> = {}): VehiclesFamilyTruth {
@@ -83,7 +75,7 @@ describe('selection grace', () => {
 			resolvedDetail: null,
 			vehicles: vehicles({
 				phase: 'failed',
-				health: health({ state: 'retained-stale', notice: 'refresh-unavailable' }),
+				health: health({ state: 'refresh-unavailable' }),
 				successRevision: 2,
 			}),
 		});
@@ -114,7 +106,7 @@ describe('selection grace', () => {
 			resolvedDetail: null,
 			vehicles: vehicles({
 				phase: 'loading',
-				health: health({ state: 'retrying', notice: 'refresh-unavailable' }),
+				health: health({ state: 'retrying' }),
 			}),
 		});
 		expect(grace.state).toMatchObject({ presence: 'present', detail, sourceHealth: 'retrying' });
@@ -124,7 +116,7 @@ describe('selection grace', () => {
 			resolvedDetail: null,
 			vehicles: vehicles({
 				phase: 'failed',
-				health: health({ state: 'retained-stale', notice: 'refresh-unavailable' }),
+				health: health({ state: 'refresh-unavailable' }),
 			}),
 		});
 		expect(grace.state).toMatchObject({ presence: 'present', detail, sourceHealth: 'failed' });

@@ -1,3 +1,4 @@
+import { feedIsStale } from '#lib/live/feedHealth.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureV1Runtime } from './runtime';
 import type { Manifest } from '../schemas/manifest';
@@ -146,7 +147,7 @@ describe('explicit live refresh', () => {
 		vi.setSystemTime(Date.parse(ISO) + 120_000);
 		await store.refresh({ force: true });
 		expect(reader.vehicles).toHaveBeenCalledTimes(3);
-		expect(store.familyStates.vehicles.health.isStale).toBe(true);
+		expect(feedIsStale(store.familyStates.vehicles.health)).toBe(true);
 		expect(store.familyStates.vehicles.successRevision).toBe(1);
 	});
 });

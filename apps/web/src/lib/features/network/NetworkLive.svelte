@@ -10,9 +10,13 @@
 	import { captureNetwork, routeTypeMap } from '#lib/live/captureProjection.ts';
 	import LiveModeNotice from '#lib/components/shared/LiveModeNotice.svelte';
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
-	import { captureDisplayState, type CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
+	import type { CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
+	import type { FeedHealth } from '#lib/live/feedHealth.ts';
+	import { capturePageHealth, lateNotice } from '#lib/live/liveNotice.ts';
+	import { page } from '$app/state';
 	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import {
+		agencyName,
 		countedUnit,
 		departureAt,
 		liveStampAge,
@@ -68,6 +72,7 @@
 	const silentTitle = $derived(t('Silent trips', 'Trajets silencieux'));
 	const delayLabels = $derived(transitTerms[locale].band);
 	const term = $derived(overviewCopy[locale]);
+	const agency = $derived(agencyName(operator, page.data.provider));
 	const display = transitDisplay();
 	const register = getRecordPatience();
 	const silentTripLimit = 8;
@@ -92,16 +97,8 @@
 		});
 	}
 
-	function reading(
-		snapshot: CaptureSnapshot | null,
-		feed: CaptureSnapshot['feeds'][string] | undefined,
-		now: number,
-	) {
-		if (
-			!snapshot?.vehicle_positions ||
-			captureDisplayState(feed, now, snapshot.published_at) !== 'live'
-		)
-			return null;
+	function reading(snapshot: CaptureSnapshot | null, health: FeedHealth, now: number) {
+		if (!snapshot?.vehicle_positions || health.state !== 'live') return null;
 		return captureNetwork(snapshot, now, undefined, { routeType, routeTypesById });
 	}
 
@@ -130,7 +127,9 @@
 		const captureAge = feed?.captured_at
 			? Math.max(0, (now - Date.parse(feed.captured_at)) / 1000)
 			: null;
-		const live = reading(snapshot, feed, now);
+		const health = capturePageHealth('network', { snapshot }, now);
+		const late = lateNotice(health, { agency, locale });
+		const live = reading(snapshot, health[0], now);
 		const silentTrips = selectSilentTripRows(
 			live,
 			schedule,
@@ -162,7 +161,7 @@
 				: live
 					? { kind: 'live' as const, label: liveStampAge(null, locale) }
 					: undefined;
-		return { snapshot, live, captureAge, silentTrips, bands, stamp };
+		return { snapshot, live, late, captureAge, silentTrips, bands, stamp };
 	}
 	type LiveView = ReturnType<typeof liveView>;
 </script>
@@ -219,10 +218,10 @@
 					<RecordAnswer
 						{locale}
 						value={live ? (trips ?? tally(live.vehicles_in_service, locale)) : null}
-						state={live ? undefined : 'no_live_data'}
+						state={live ? undefined : view.late ? 'not_reporting' : 'no_live_data'}
 						sentence={live
 							? liveAnswer(live.vehicles_in_service, scheduled, confirmed)
-							: t('No live data', 'Aucune donnée en direct')}
+							: (view.late?.message ?? t('No live data', 'Aucune donnée en direct'))}
 						time={stamp}
 					/>
 				{:else}

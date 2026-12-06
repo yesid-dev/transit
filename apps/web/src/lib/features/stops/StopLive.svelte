@@ -6,11 +6,8 @@
 	import type { Locale } from '#lib/i18n/index.ts';
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
 	import LiveTripReport from '#lib/live/LiveTripReport.svelte';
-	import {
-		feedState,
-		type CaptureSnapshot,
-		type CaptureTripReport,
-	} from '#lib/live/captureSnapshot.ts';
+	import type { CaptureSnapshot, CaptureTripReport } from '#lib/live/captureSnapshot.ts';
+	import { capturePageHealth, lateNotice } from '#lib/live/liveNotice.ts';
 	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import {
@@ -112,7 +109,9 @@
 	now: number,
 	waiting = false,
 )}
-	{@const feed = feedState(report?.feed, now)}
+	{@const health = capturePageHealth('stop', { tripFeed: report?.feed ?? null }, now)}
+	{@const feed = health[0].state}
+	{@const late = lateNotice(health, { agency, locale })}
 	{@const readings =
 		report && feed === 'live' ? stopLiveReadings(report, id, now, directions) : null}
 	{@const time = report?.feed.captured_at ? Date.parse(report.feed.captured_at) : null}
@@ -161,11 +160,7 @@
 					{locale}
 					value={null}
 					time={stamp}
-					state={feed === 'stale'
-						? 'not_reporting'
-						: !tripUpdatesPublished
-							? 'not_tracked'
-							: 'no_live_data'}
+					state={late ? 'not_reporting' : !tripUpdatesPublished ? 'not_tracked' : 'no_live_data'}
 					sentence={scheduleOnly
 						? t(
 								'Only timetable data is published for the lines serving this stop.',
@@ -176,11 +171,8 @@
 									'This network does not publish live trip updates.',
 									'Ce réseau ne publie pas de mises à jour des trajets en direct.',
 								)
-							: feed === 'stale'
-								? t(
-										'Live predictions for this stop are out of date.',
-										'Les prévisions en direct pour cet arrêt ne sont plus à jour.',
-									)
+							: late
+								? late.message
 								: readings
 									? t('No vehicle is predicted now.', 'Aucun véhicule n’est annoncé en ce moment.')
 									: t(
@@ -216,11 +208,7 @@
 				{:else}
 					<StateMark
 						{locale}
-						state={feed === 'stale'
-							? 'not_reporting'
-							: !tripUpdatesPublished
-								? 'not_tracked'
-								: 'no_live_data'}
+						state={late ? 'not_reporting' : !tripUpdatesPublished ? 'not_tracked' : 'no_live_data'}
 					/>
 				{/if}
 				{#snippet evidence()}

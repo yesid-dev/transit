@@ -39,6 +39,7 @@
 	import { closeSentence } from '#lib/site/format/sentence.ts';
 	import { OCCUPANCY_LABELS } from '#lib/providers/enumLabels.ts';
 	import { createLiveStore } from '#lib/live/store.svelte.ts';
+	import { feedAge, feedIsStale } from '#lib/live/feedHealth.ts';
 	import {
 		getScheduleShapes,
 		withScheduleShapes,
@@ -91,6 +92,7 @@
 	const { clock } = getV1Runtime();
 	const cutoff = $derived(liveTimingFor(manifest).staleCutoffS);
 	const health = $derived(live.familyStates.vehicles.health);
+	const healthStale = $derived(feedIsStale(health));
 	const reportsSettled = $derived(
 		Boolean(live.vehicles) || live.familyStates.vehicles.phase === 'failed',
 	);
@@ -166,7 +168,7 @@
 		selected ? notReporting(selected, clock.serverNow, cutoff) !== null : false,
 	);
 
-	const liveReading = $derived(selected && (!silent || health.isStale) ? selected : null);
+	const liveReading = $derived(selected && (!silent || healthStale) ? selected : null);
 	// A reporting vehicle is drawn once, with its direction, stop names and departure in hand,
 	// or after a short wait without them; until then the page keeps the not-reporting shape.
 	let detailsDue = $state(false);
@@ -228,13 +230,13 @@
 	});
 	const liveTime = $derived(
 		report && Number.isFinite(Date.parse(report))
-			? tickingLiveStamp(new Date(report), locale, { late: !liveReading || health.isStale })
+			? tickingLiveStamp(new Date(report), locale, { late: !liveReading || healthStale })
 			: undefined,
 	);
 	// One stamp per screen: the vehicle's report, or the feed's capture when it is not in it.
 	const feedTime = $derived(
 		live.vehicles?.generated_utc
-			? tickingLiveStamp(new Date(live.vehicles.generated_utc), locale, { late: health.isStale })
+			? tickingLiveStamp(new Date(live.vehicles.generated_utc), locale, { late: healthStale })
 			: undefined,
 	);
 	const waitingTime = $derived({
@@ -282,7 +284,7 @@
 	const readingState = $derived(
 		liveReading
 			? 'delay_unknown'
-			: live.vehicles && !health.isStale
+			: live.vehicles && !healthStale
 				? 'not_reporting'
 				: 'no_live_data',
 	);
@@ -309,7 +311,7 @@
 						'Les signalements en direct sont temporairement indisponibles.',
 					)
 				: t('Loading live reports…', 'Chargement des signalements en direct…');
-		if (health.isStale)
+		if (healthStale)
 			return t(
 				'No report from this vehicle yet. Live reports are late.',
 				'Aucun signalement de ce véhicule pour l’instant. Les signalements en direct sont en retard.',
@@ -337,7 +339,7 @@
 	{@const mapHref = href('/map?' + new URLSearchParams({ selectedVehicle: id }))}
 	<div class="min-w-0" data-slot="screen-content">
 		<RecordGroup class="gap-(--space-card-gap)">
-			{@render titleBlock?.(view !== 'reporting' || health.isStale ? null : liveReading?.route)}
+			{@render titleBlock?.(view !== 'reporting' || healthStale ? null : liveReading?.route)}
 			{#if view === 'reporting' && liveReading}
 				{@const running = liveReading}
 				<div data-slot="screen-answer">
@@ -348,7 +350,7 @@
 						{locale}
 						time={liveTime ?? feedTime}
 					/>
-					{#if health.isStale}<p
+					{#if healthStale}<p
 							class="text-small text-muted-foreground"
 							data-slot="last-vehicle-position"
 						>
@@ -579,7 +581,7 @@
 					{locale}
 					{operator}
 					healthLink={href('/status')}
-					captureAge={health.ageSeconds}
+					captureAge={feedAge(health)?.seconds ?? null}
 				/>
 			</RecordGroup>{/if}
 	</div>

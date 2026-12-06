@@ -165,8 +165,12 @@ One kind of live data from a provider, such as vehicle positions, trip updates o
 _Avoid_: feed, tier, source
 
 **Feed health**:
-What a rider can trust about a feed family right now: never loaded, live, stale, retrying, or failed with no data. Unknown age counts as stale for a retained snapshot; a family that has never loaded is not stale. Retrying means another attempt after a failure, even when retained data has an unknown age.
+What a rider can trust about a feed family right now: not tracked, never loaded, live, stale, refresh unavailable, retrying, or failed with no data. It is the same whether a page reads the live store or the capture answer. Unknown age counts as stale for a retained snapshot; a family that has never loaded is not stale. Refresh unavailable means data is held but the last refresh failed, whether or not that data is also late. Retrying means another attempt after a failure, even when retained data has an unknown age.
 _Avoid_: degraded, freshness
+
+**Whose gap**:
+Who a late or missing value is owed to. The agency's only when the live answer says its source failed: it published a file that could not be read, or its feed did not answer. Transit's when Transit could not read its own capture or the page could not refresh. Otherwise unknown, and no one is blamed.
+_Avoid_: fault, blame, outage owner
 
 **Capture coverage**:
 The share of a period during which Transit held a fresh, usable copy of a feed. It describes Transit's own capture, not the agency's service.
@@ -234,7 +238,7 @@ Where a vehicle probably is now, projected along its route from its reported pos
 _Avoid_: motion emulation, smooth mode, dead reckoning, interpolated position
 
 **Live notice**:
-The one message that tells a rider how far to trust the live data on a page, chosen from the feed health of the feed families that page shows: nothing to report, report behind, refresh unavailable, partial stall, whole-feed stall, unavailable, or no vehicles.
+The one message that tells a rider how far to trust the live data on a page, chosen from the feed health of the feed families that page shows: nothing to report, report behind, refresh unavailable, partial stall, whole-feed stall, unavailable, or no vehicles. When the data is late it says whose gap it is, naming the agency when the gap is the agency's.
 _Avoid_: banner, banner state, edge state, alert (alerts are service messages from the agency)
 
 **Metric**:

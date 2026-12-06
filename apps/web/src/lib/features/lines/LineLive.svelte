@@ -7,11 +7,11 @@
 	import type { Locale } from '#lib/i18n/index.ts';
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
 	import {
-		captureDisplayState,
 		captureFamily,
 		type CaptureSnapshot,
 		type CaptureTripReport,
 	} from '#lib/live/captureSnapshot.ts';
+	import { capturePageHealth, lateNotice } from '#lib/live/liveNotice.ts';
 	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import { page } from '$app/state';
 	import {
@@ -155,7 +155,7 @@
 	waiting = false,
 )}
 	{@const feed = captureFamily(snapshot, 'vehicle_positions')}
-	{@const state = captureDisplayState(feed, now, snapshot?.published_at)}
+	{@const late = lateNotice(capturePageHealth('line', { snapshot }, now), { agency, locale })}
 	{@const rows = describeRows(snapshot, now)}
 	{@const live = rows !== null && (!!rows.length || knownLine)}
 	{@const counts = vehicleCounts(rows ?? [])}
@@ -171,8 +171,8 @@
 	{@const stamp = capturedAt
 		? tickingLiveStamp(new Date(capturedAt), locale, {
 				now,
-				late: state === 'stale',
-				label: state === 'stale' ? liveStampAge(age, locale, 'behind') : undefined,
+				late: !!late,
+				label: late ? liveStampAge(age, locale, 'behind') : undefined,
 			})
 		: undefined}
 	{@const silent = lineSilentCount(snapshot, line, now)}
@@ -265,13 +265,10 @@
 				<RecordAnswer
 					{locale}
 					value={null}
-					state={state === 'stale' ? 'not_reporting' : 'no_live_data'}
+					state={late ? 'not_reporting' : 'no_live_data'}
 					time={stamp}
-					sentence={state === 'stale'
-						? t(
-								'Vehicle positions are out of date.',
-								'Les positions des véhicules ne sont plus à jour.',
-							)
+					sentence={late
+						? late.message
 						: t(
 								'Live vehicle positions are temporarily unavailable.',
 								'Les positions des véhicules en direct sont temporairement indisponibles.',

@@ -1,3 +1,5 @@
+import { healthView } from '#lib/live/__fixtures__/feedHealth.ts';
+import { feedAge, feedIsStale, feedWarning } from '#lib/live/feedHealth.ts';
 import { createMemoryLiveReader } from './__fixtures__/reader';
 import { clock } from '@yesid/ui/state';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -116,7 +118,7 @@ describe('Live age excludes service alerts', () => {
 				expect(present(store).stamp.ageSeconds).toBe(vehicleAge);
 				expect(present(store).stamp.isStale).toBe(vehicleAge >= 90);
 				expect(present(store).isPartialStale).toBe(false);
-				if (hasAlerts) expect(store.familyStates.alerts.health.isStale).toBe(alertAge >= 900);
+				if (hasAlerts) expect(feedIsStale(store.familyStates.alerts.health)).toBe(alertAge >= 900);
 				expect(present(store).bannerState).toBe(vehicleAge >= 90 ? 'global-stall' : 'idle');
 			} finally {
 				mounted.dispose();
@@ -154,13 +156,13 @@ describe('partial feed capture health', () => {
 			const mounted = mountLiveStore(30, ['vehicles']);
 			try {
 				await mounted.store.refresh();
-				expect(mounted.store.familyStates.vehicles.health).toMatchObject({
-					state: stalled ? 'retained-stale' : 'live',
+				expect(healthView(mounted.store.familyStates.vehicles.health)).toMatchObject({
+					state: stalled ? 'stale' : 'live',
 					ageSeconds: age,
 				});
 				expect(present(mounted.store)).toMatchObject({
 					bannerState: stalled ? 'global-stall' : 'idle',
-					stamp: { ageLabel: stalled ? 'not responding' : null },
+					stamp: { ageLabel: stalled ? 'late' : null },
 				});
 			} finally {
 				mounted.dispose();
@@ -226,7 +228,7 @@ describe('partial feed capture health', () => {
 		const mounted = mountLiveStore(30, ['vehicles']);
 		try {
 			await mounted.store.refresh();
-			expect(mounted.store.familyStates.vehicles.health).toMatchObject({
+			expect(healthView(mounted.store.familyStates.vehicles.health)).toMatchObject({
 				state: 'live',
 				ageSource: 'serving-capture',
 				ageTimestamp: capturedAt,
@@ -241,7 +243,7 @@ describe('partial feed capture health', () => {
 				captureRevision: new Date(mocks.nowMs + 1000).toISOString(),
 			});
 			await mounted.store.refresh();
-			expect(mounted.store.familyStates.vehicles.health).toMatchObject({
+			expect(healthView(mounted.store.familyStates.vehicles.health)).toMatchObject({
 				isStale: false,
 				notice: 'refresh-unavailable',
 				ageSeconds: 0,
@@ -259,8 +261,8 @@ describe('partial feed capture health', () => {
 				captureRevision: new Date(mocks.nowMs + 2000).toISOString(),
 			});
 			await mounted.store.refresh();
-			expect(mounted.store.familyStates.vehicles.health).toMatchObject({
-				state: 'retained-stale',
+			expect(healthView(mounted.store.familyStates.vehicles.health)).toMatchObject({
+				state: 'stale',
 				ageSource: 'serving-capture',
 				ageTimestamp: frozenSourceAt,
 				isStale: true,
@@ -269,7 +271,7 @@ describe('partial feed capture health', () => {
 			});
 			expect(present(mounted.store)).toMatchObject({
 				bannerState: 'global-stall',
-				stamp: { ageLabel: 'not responding', isStale: true },
+				stamp: { ageLabel: 'late', isStale: true },
 			});
 		} finally {
 			mounted.dispose();
@@ -292,7 +294,7 @@ describe('partial feed capture health', () => {
 			try {
 				// Legacy publisher: absence keeps publication-age health.
 				await mounted.store.refresh();
-				expect(mounted.store.familyStates[family].health).toMatchObject({
+				expect(healthView(mounted.store.familyStates[family].health)).toMatchObject({
 					state: 'live',
 					ageSource: 'publication',
 					ageTimestamp: mocks.generatedUtc,
@@ -310,16 +312,18 @@ describe('partial feed capture health', () => {
 						feed_captured_utc: capture,
 					});
 					await mounted.store.refresh();
-					expect(mounted.store.familyStates[family].health.isStale).toBe(stale);
+					expect(feedIsStale(mounted.store.familyStates[family].health)).toBe(stale);
 					const knownCapture =
 						capture != null &&
 						Number.isFinite(Date.parse(capture)) &&
 						Date.parse(capture) <= mocks.nowMs;
-					expect(mounted.store.familyStates[family].health).toMatchObject({
+					expect(healthView(mounted.store.familyStates[family].health)).toMatchObject({
 						ageSource: knownCapture ? 'serving-capture' : null,
 						ageTimestamp: knownCapture ? capture : null,
 					});
-					expect(mounted.store.familyStates[family].health.notice).toBe(stale ? 'stale' : null);
+					expect(feedWarning(mounted.store.familyStates[family].health)).toBe(
+						stale ? 'stale' : null,
+					);
 					expect(mounted.store.familyStates.vehicles.health.state).toBe('live');
 				}
 				// A new capture also cannot hide an old publication.
@@ -329,7 +333,7 @@ describe('partial feed capture health', () => {
 					feed_captured_utc: mocks.generatedUtc,
 				});
 				await mounted.store.refresh();
-				expect(mounted.store.familyStates[family].health).toMatchObject({
+				expect(healthView(mounted.store.familyStates[family].health)).toMatchObject({
 					isStale: true,
 					ageSource: 'publication',
 					ageTimestamp: new Date(mocks.nowMs - 90_000).toISOString(),
@@ -469,7 +473,7 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 		mocks.nowMs = Date.parse('2026-06-21T12:00:10Z');
 		mocks.offsetMs = 0;
 		const { store } = setup(30, ['vehicles']);
-		expect(store.familyStates.vehicles.health).toMatchObject({
+		expect(healthView(store.familyStates.vehicles.health)).toMatchObject({
 			state: 'never-loaded',
 			ageSeconds: null,
 			isStale: false,
@@ -480,7 +484,7 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 		expect(present(store).stamp.ageSeconds).toBeNull();
 		await store.refresh();
 		flushSync();
-		expect(store.familyStates.vehicles.health).toMatchObject({
+		expect(healthView(store.familyStates.vehicles.health)).toMatchObject({
 			state: 'live',
 			ageSeconds: 10,
 			isStale: false,
@@ -542,17 +546,17 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 		const { store } = setup(ttl, ['vehicles']);
 		await store.refresh();
 		flushSync();
-		expect(store.familyStates.vehicles.health).toEqual({
+		expect(healthView(store.familyStates.vehicles.health)).toMatchObject({
 			ageSource: 'publication',
 			ageTimestamp: '2026-06-21T12:00:00Z',
-			state: stale ? 'retained-stale' : 'live',
+			state: stale ? 'stale' : 'live',
 			ageSeconds: age,
 			isStale: stale,
 			retained: true,
 			notice: stale ? 'stale' : null,
 		});
 		expect(present(store).stamp.isStale).toBe(stale);
-		expect(store.familyStates.vehicles.health.isStale).toBe(stale);
+		expect(feedIsStale(store.familyStates.vehicles.health)).toBe(stale);
 	});
 
 	it.each([null, undefined, 'not-a-date'])(
@@ -565,10 +569,10 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 			mocks.vehicles.mockResolvedValueOnce({ generated_utc: generatedUtc, vehicles: [] });
 			await store.refresh();
 			flushSync();
-			expect(store.familyStates.vehicles.health).toEqual({
+			expect(healthView(store.familyStates.vehicles.health)).toMatchObject({
 				ageSource: null,
 				ageTimestamp: null,
-				state: 'retained-stale',
+				state: 'stale',
 				ageSeconds: null,
 				isStale: true,
 				retained: true,
@@ -576,7 +580,7 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 			});
 			expect(present(store).stamp.ageSeconds).toBeNull();
 			expect(present(store).stamp.isStale).toBe(true);
-			expect(store.familyStates.vehicles.health.isStale).toBe(true);
+			expect(feedIsStale(store.familyStates.vehicles.health)).toBe(true);
 		},
 	);
 
@@ -590,10 +594,10 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 		await store.refresh();
 		flushSync();
 		expect(store.trips).toBe(retained);
-		expect(store.familyStates.trips.health).toEqual({
+		expect(healthView(store.familyStates.trips.health)).toMatchObject({
 			ageSource: 'publication',
 			ageTimestamp: '2026-06-21T12:00:00Z',
-			state: 'retained-stale',
+			state: 'refresh-unavailable',
 			ageSeconds: 10,
 			isStale: false,
 			retained: true,
@@ -608,7 +612,7 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 		);
 		const pending = store.refresh();
 		await settleLivePoll();
-		expect(store.familyStates.trips.health).toMatchObject({
+		expect(healthView(store.familyStates.trips.health)).toMatchObject({
 			state: 'retrying',
 			retained: true,
 			notice: 'refresh-unavailable',
@@ -616,7 +620,10 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 		finish();
 		await pending;
 		flushSync();
-		expect(store.familyStates.trips.health).toMatchObject({ state: 'live', notice: null });
+		expect(healthView(store.familyStates.trips.health)).toMatchObject({
+			state: 'live',
+			notice: null,
+		});
 	});
 
 	it('reports an unknown-age retained snapshot as retrying only while its retry is in flight', async () => {
@@ -629,16 +636,16 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 			grace.update({ selection, resolvedDetail: detail, vehicles: store.familyStates.vehicles });
 		await store.refresh();
 		flushSync();
-		expect(store.familyStates.vehicles.health.notice).toBe('stale');
+		expect(feedWarning(store.familyStates.vehicles.health)).toBe('stale');
 		expect(updateSelection().sourceHealth).toBe('ok');
 		const failure = new Error('refresh unavailable');
 		mocks.vehicles.mockRejectedValueOnce(failure);
 		await store.refresh();
 		flushSync();
-		expect(store.familyStates.vehicles.health).toEqual({
+		expect(healthView(store.familyStates.vehicles.health)).toMatchObject({
 			ageSource: null,
 			ageTimestamp: null,
-			state: 'retained-stale',
+			state: 'refresh-unavailable',
 			ageSeconds: null,
 			isStale: true,
 			retained: true,
@@ -656,7 +663,7 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 		const pending = store.refresh();
 		await settleLivePoll();
 		expect(store.familyStates.vehicles.phase).toBe('loading');
-		expect.soft(store.familyStates.vehicles.health).toEqual({
+		expect.soft(healthView(store.familyStates.vehicles.health)).toMatchObject({
 			ageSource: null,
 			ageTimestamp: null,
 			state: 'retrying',
@@ -671,10 +678,10 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 		await pending;
 		flushSync();
 		expect(store.familyStates.vehicles.phase).toBe('failed');
-		expect(store.familyStates.vehicles.health).toEqual({
+		expect(healthView(store.familyStates.vehicles.health)).toMatchObject({
 			ageSource: null,
 			ageTimestamp: null,
-			state: 'retained-stale',
+			state: 'refresh-unavailable',
 			ageSeconds: null,
 			isStale: true,
 			retained: true,
@@ -689,7 +696,7 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 		const { store } = setup(30, ['alerts']);
 		await store.refresh();
 		flushSync();
-		expect(store.familyStates.alerts.health).toEqual({
+		expect(healthView(store.familyStates.alerts.health)).toMatchObject({
 			ageSource: null,
 			ageTimestamp: null,
 			state: 'failed-no-data',
@@ -707,8 +714,11 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 		);
 		const pending = store.refresh();
 		await settleLivePoll();
-		expect(store.familyStates.alerts.health).toMatchObject({ state: 'retrying', retained: false });
-		expect(store.familyStates.alerts.health.isStale).toBe(false);
+		expect(healthView(store.familyStates.alerts.health)).toMatchObject({
+			state: 'retrying',
+			retained: false,
+		});
+		expect(feedIsStale(store.familyStates.alerts.health)).toBe(false);
 		expect(present(store).stamp.isStale).toBe(false);
 		finish();
 		await pending;
@@ -732,12 +742,12 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 			expect(store.familyStates.vehicles.health.state).toBe('live');
 			now += 1000;
 			flushSync();
-			expect(store.familyStates.vehicles.health).toMatchObject({
-				state: 'retained-stale',
+			expect(healthView(store.familyStates.vehicles.health)).toMatchObject({
+				state: 'stale',
 				ageSeconds: 90,
 				notice: 'stale',
 			});
-			expect(store.familyStates.vehicles.health.isStale).toBe(true);
+			expect(feedIsStale(store.familyStates.vehicles.health)).toBe(true);
 			expect(present(store).stamp.isStale).toBe(true);
 			expect(mocks.vehicles).toHaveBeenCalledOnce();
 		} finally {
@@ -759,8 +769,8 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 			const { store } = setup(ttl, ['vehicles']);
 			await store.refresh();
 			flushSync();
-			expect(store.familyStates.vehicles.health).toMatchObject({
-				state: unknown ? 'retained-stale' : 'live',
+			expect(healthView(store.familyStates.vehicles.health)).toMatchObject({
+				state: unknown ? 'stale' : 'live',
 				ageSeconds: unknown ? null : 0,
 				isStale: unknown,
 				notice: unknown ? 'stale' : null,
@@ -775,8 +785,8 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 		const { store } = setup(30, ['vehicles']);
 		await store.refresh();
 		flushSync();
-		expect(store.familyStates.vehicles.health).toMatchObject({
-			state: 'retained-stale',
+		expect(healthView(store.familyStates.vehicles.health)).toMatchObject({
+			state: 'stale',
 			ageSeconds: null,
 			isStale: true,
 			notice: 'stale',
@@ -792,25 +802,28 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 		const { store } = setup(30, ['vehicles', 'alerts']);
 		await store.refresh();
 		flushSync();
-		expect(store.familyStates.alerts.health).toMatchObject({
-			state: 'retained-stale',
+		expect(healthView(store.familyStates.alerts.health)).toMatchObject({
+			state: 'stale',
 			ageSeconds: null,
 			notice: 'stale',
 		});
-		expect(store.familyStates.vehicles.health).toMatchObject({ state: 'live', ageSeconds: 10 });
-		expect(store.familyStates.vehicles.health.isStale).toBe(false);
+		expect(healthView(store.familyStates.vehicles.health)).toMatchObject({
+			state: 'live',
+			ageSeconds: 10,
+		});
+		expect(feedIsStale(store.familyStates.vehicles.health)).toBe(false);
 		expect(present(store).stamp.ageSeconds).toBe(10);
 		expect(present(store).stamp.isStale).toBe(false);
 	});
 
-	it('treats an unknown server clock as retained-stale even with a valid generation', async () => {
+	it('treats an unknown server clock as stale even with a valid generation', async () => {
 		mocks.nowMs = Number.NaN;
 		mocks.offsetMs = 0;
 		const { store } = setup(30, ['vehicles']);
 		await store.refresh();
 		flushSync();
-		expect(store.familyStates.vehicles.health).toMatchObject({
-			state: 'retained-stale',
+		expect(healthView(store.familyStates.vehicles.health)).toMatchObject({
+			state: 'stale',
 			ageSeconds: null,
 			isStale: true,
 			notice: 'stale',
@@ -835,8 +848,8 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 		await pending;
 		flushSync();
 		expect(store.familyStates.vehicles.phase).toBe('ready');
-		expect(store.familyStates.vehicles.health).toMatchObject({
-			state: 'retained-stale',
+		expect(healthView(store.familyStates.vehicles.health)).toMatchObject({
+			state: 'stale',
 			ageSeconds: null,
 			notice: 'stale',
 		});
@@ -1219,7 +1232,7 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 		await store.refresh();
 		flushSync();
 		expect(store.familyStates.vehicles.phase).toBe('failed');
-		expect(store.familyStates.vehicles.health.notice).toBe('refresh-unavailable');
+		expect(feedWarning(store.familyStates.vehicles.health)).toBe('refresh-unavailable');
 		expect(store.familyStates.vehicles.error).toBe(failure);
 
 		mocks.nowMs = Date.parse(generatedUtc) + 40_000;
@@ -1265,10 +1278,10 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 
 		expect(store.vehicles?.generated_utc).toBe('2026-06-21T12:00:00Z');
 		expect(store.familyStates.vehicles.phase).toBe('ready');
-		expect(store.familyStates.vehicles.health.notice).not.toBe('refresh-unavailable');
+		expect(feedWarning(store.familyStates.vehicles.health)).not.toBe('refresh-unavailable');
 		expect(store.familyStates.network.phase).toBe('failed');
 		expect(store.familyStates.network.error?.name).toBe('TimeoutError');
-		expect(store.familyStates.network.health.notice).toBe('refresh-unavailable');
+		expect(feedWarning(store.familyStates.network.health)).toBe('refresh-unavailable');
 
 		releaseNetwork();
 		await settleLivePoll();
@@ -1436,8 +1449,8 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 		expect(present(store).publicationUtc).toBe(store.familyStates.vehicles.retainedGeneration);
 		expect(present(store).stamp.isStale).toBe(false);
 		expect(store.familyStates.vehicles.retainedGeneration).toBe('2026-06-21T12:00:00Z');
-		expect(store.familyStates.vehicles.health.ageSeconds).toBe(60);
-		expect(store.familyStates.vehicles.health.isStale).toBe(false);
+		expect(feedAge(store.familyStates.vehicles.health)?.seconds ?? null).toBe(60);
+		expect(feedIsStale(store.familyStates.vehicles.health)).toBe(false);
 
 		await store.refresh();
 		flushSync();
@@ -1445,8 +1458,8 @@ describe('createLiveStore request-conscious browser lifecycle', () => {
 		expect(present(store).publicationUtc).toBe(store.familyStates.vehicles.retainedGeneration);
 		expect(present(store).stamp.isStale).toBe(false);
 		expect(store.familyStates.vehicles.retainedGeneration).toBe('2026-06-21T12:00:30Z');
-		expect(store.familyStates.vehicles.health.ageSeconds).toBe(30);
-		expect(store.familyStates.vehicles.health.isStale).toBe(false);
+		expect(feedAge(store.familyStates.vehicles.health)?.seconds ?? null).toBe(30);
+		expect(feedIsStale(store.familyStates.vehicles.health)).toBe(false);
 	});
 
 	it('preserves family and index identity when its generation is unchanged', async () => {

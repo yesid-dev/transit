@@ -10,6 +10,7 @@ import { copy as mapCopy } from '../src/lib/features/map/map.copy';
 import { PUBLISHED_LOCALES } from '../src/lib/i18n/config';
 import { localizeHref } from '../src/lib/i18n/routing';
 import { stampCopy } from '../src/lib/live/stamp.copy';
+import { liveDataLate, liveDataLateShort } from '../src/lib/site/format/gaps';
 
 const fixture = (name: string) =>
 	JSON.parse(readFileSync(new URL(`./${name}`, import.meta.url), 'utf8'));
@@ -172,8 +173,10 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
 
 for (const locale of PUBLISHED_LOCALES) {
 	const t = mapCopy[locale];
-	// The stall message at any age.
-	const stall = new RegExp(literal(t.feedNotResponding('\0')).replace('\0', '.+'));
+	// The stall message at any age. The capture names no source failure, so it blames no one.
+	const stall = new RegExp(
+		literal(liveDataLate('unknown', null, locale, { age: '\0' })).replace('\0', '.+'),
+	);
 
 	test(`${locale}: an address lists the stop beside it, which opens its details without motion`, async ({
 		page,
@@ -250,7 +253,15 @@ for (const locale of PUBLISHED_LOCALES) {
 		const chip = page.locator('[data-slot="map-live-chip"]');
 		const compact = await chip.isVisible();
 		if (compact) {
-			await expect(chip).toContainText(stampCopy[locale].live('data', 'not-responding', null));
+			await expect(chip).toContainText(
+				stampCopy[locale].live(
+					'data',
+					'not-responding',
+					null,
+					false,
+					liveDataLateShort('unknown', null, locale),
+				),
+			);
 		}
 		const controls = [
 			compact ? chip : banner,

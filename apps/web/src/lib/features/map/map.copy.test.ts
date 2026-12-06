@@ -68,24 +68,6 @@ describe('map copy', () => {
 		expect(all).not.toContain('\u2013');
 	});
 
-	it('carries a bilingual feed-stall banner that interpolates the last-update age', () => {
-		for (const c of [copy.en, copy.fr]) {
-			expect(c.feedNotResponding('2 minutes ago').trim()).toBeTruthy();
-		}
-		expect(copy.en.feedNotResponding('5 minutes ago')).toBe(
-			'Live feed not responding. Last update 5 minutes ago.',
-		);
-		expect(copy.fr.feedNotResponding('il y a 5 minutes')).toBe(
-			'Le flux en direct ne répond pas. Dernière mise à jour il y a 5 minutes.',
-		);
-	});
-
-	it('keeps the feed-stall banner em-dash-free (repo doctrine)', () => {
-		const all = [copy.en, copy.fr].map((c) => c.feedNotResponding('2 minutes ago')).join(' ');
-		expect(all).not.toContain('\u2014');
-		expect(all).not.toContain('\u2013');
-	});
-
 	it('carries the bilingual motion-mode switch copy (raw default + almost real-time)', () => {
 		for (const c of [copy.en, copy.fr]) {
 			for (const key of [

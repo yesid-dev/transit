@@ -1,5 +1,5 @@
 import type { Locale } from '#lib/i18n/copy.ts';
-import { frenchAgency, type AgencyName } from './agency.ts';
+import { frenchAgency, possessive, type AgencyName } from './agency.ts';
 
 /**
  * Whose gap it is. A value the agency does not publish names that agency ("… does not publish
@@ -158,4 +158,98 @@ export function roomOnBoardUnavailable(agency: AgencyName, locale: Locale, publi
 	return locale === 'fr'
 		? 'Les données sur la place à bord sont indisponibles à ces dates.'
 		: 'Room-on-board data is unavailable for these dates.';
+}
+
+/** Whose gap late live data is: the agency's source, Transit, or not known. */
+export type LiveDataGap = 'source-unreadable' | 'source-unreachable' | 'transit' | 'unknown';
+
+/**
+ * The Live notice for late live data, in one or two short sentences: whose gap it is, then what
+ * is shown and when it was last updated. `age` is a relative time ("5 minutes ago"), or null when
+ * it is unknown. With `some`, only part of what the page shows is late, so no age is given.
+ * An unknown gap blames no one: it says plainly that the data is late.
+ */
+export function liveDataLate(
+	gap: LiveDataGap,
+	agency: AgencyName | null,
+	locale: Locale,
+	{ age, some = false }: { age: string | null; some?: boolean },
+) {
+	const fr = agency ? frenchAgency(agency) : null;
+	const cause = {
+		'source-unreadable': either(
+			locale,
+			`${agency?.name ?? 'The agency'} published a live file that could not be read.`,
+			`${fr?.start ?? 'La société de transport'} a publié un fichier en direct illisible.`,
+		),
+		'source-unreachable': either(
+			locale,
+			`${agency ? possessive(agency.name) : 'The agency’s'} live feed is not answering.`,
+			`Le flux en direct ${fr?.of ?? 'de la société de transport'} ne répond pas.`,
+		),
+		transit: either(
+			locale,
+			'Transit could not refresh live data.',
+			'Transit n’a pas pu actualiser les données en direct.',
+		),
+		unknown: null,
+	}[gap];
+	const shown = some
+		? either(locale, 'Some data shown is late.', 'Une partie des données affichées est en retard.')
+		: gap === 'source-unreadable'
+			? age
+				? either(
+						locale,
+						`Showing the last readable data, updated ${age}.`,
+						`Les dernières données lisibles, mises à jour ${age}, restent affichées.`,
+					)
+				: either(
+						locale,
+						'Showing the last readable data.',
+						'Les dernières données lisibles restent affichées.',
+					)
+			: age
+				? either(
+						locale,
+						`Showing data last updated ${age}.`,
+						`Les données affichées ont été mises à jour ${age}.`,
+					)
+				: cause
+					? either(
+							locale,
+							'Showing the last data received.',
+							'Les dernières données reçues restent affichées.',
+						)
+					: null;
+	if (cause) return `${cause} ${shown}`;
+	if (some || age)
+		return `${either(locale, 'Live data is late.', 'Les données en direct sont en retard.')} ${shown}`;
+	return either(
+		locale,
+		'Live data is late, and its last update time is unknown.',
+		'Les données en direct sont en retard et l’heure de leur dernière mise à jour est inconnue.',
+	);
+}
+
+/** A few words for a live stamp that replaces its age while the data is late. */
+export function liveDataLateShort(gap: LiveDataGap, agency: AgencyName | null, locale: Locale) {
+	const fr = agency ? frenchAgency(agency) : null;
+	switch (gap) {
+		case 'source-unreadable':
+			return either(
+				locale,
+				`unreadable file from ${agency?.name ?? 'the agency'}`,
+				`fichier illisible ${fr?.of ?? 'de la société de transport'}`,
+			);
+		case 'source-unreachable':
+			return either(
+				locale,
+				`${agency?.name ?? 'the agency'} not answering`,
+				`${fr?.subject ?? 'la société de transport'} ne répond pas`,
+			);
+		case 'transit':
+			return either(locale, 'refresh unavailable', 'actualisation indisponible');
+		case 'unknown':
+			return either(locale, 'late', 'en retard');
+	}
 }

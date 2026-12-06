@@ -4,6 +4,9 @@ import {
 	liveMapStatusCopy as mapCopy,
 	liveTripStatusCopy as tripCopy,
 } from './livePresentation.copy.ts';
+import type { AgencyName } from '#lib/site/format/agency.ts';
+import { feedAge, feedIsStale, feedRetained, feedWarning } from './feedHealth.ts';
+import { lateNotice, type LateNotice } from './liveNotice.ts';
 import type { LiveFamily, LiveFamilyState } from './store.svelte';
 
 const SNAPSHOT_REFRESH_FAILED: Record<Locale, string> = {
@@ -50,6 +53,8 @@ export interface LivePresentationInput {
 	readonly selection?: { readonly kind: 'vehicle' | 'stop' | 'route' | 'route-line' } | null;
 	readonly vehicleCount?: number | null;
 	readonly networkFeedAgeAtPublication?: number | null;
+	/** The city's agency, named in the notice when late data is its gap; null before it is known. */
+	readonly agency?: AgencyName | null;
 }
 
 export interface LivePresentation {
@@ -87,27 +92,28 @@ function stampAgeText(
 
 function liveAge(states: readonly Family[], locale: Locale, timeZone?: string): StampPresentation {
 	const loaded = states.filter(
-		({ health }) => health.retained || health.state === 'failed-no-data',
+		({ health }) => feedRetained(health) || health.state === 'failed-no-data',
 	);
-	const unknown = loaded.length === 0 || loaded.some(({ health }) => health.ageSeconds == null);
+	const unknown = loaded.length === 0 || loaded.some(({ health }) => feedAge(health) == null);
 	const oldest = loaded.reduce<Family | null>(
 		(prior, next) =>
-			prior == null || (next.health.ageSeconds ?? 0) > (prior.health.ageSeconds ?? 0)
+			prior == null || (feedAge(next.health)?.seconds ?? 0) > (feedAge(prior.health)?.seconds ?? 0)
 				? next
 				: prior,
 		null,
 	);
-	const ageSeconds = unknown ? null : oldest!.health.ageSeconds;
+	const age = unknown ? null : feedAge(oldest!.health);
+	const ageSeconds = age?.seconds ?? null;
 	// Health owns the clock and future tolerance. Never infer age from a timestamp here.
 	const generatedUtc = unknown
 		? oldestPublication(states)
-		: (oldest!.health.ageTimestamp ?? oldest!.retainedGeneration);
+		: (age?.timestamp ?? oldest!.retainedGeneration);
 	return {
 		generatedUtc,
 		ageSeconds,
-		ageSource: unknown ? null : (oldest!.health.ageSource ?? 'publication'),
+		ageSource: age?.source ?? null,
 		ageText: stampAgeText(ageSeconds, generatedUtc, locale, timeZone),
-		isStale: states.some(({ health }) => health.isStale),
+		isStale: states.some(({ health }) => feedIsStale(health)),
 		degraded: false,
 		visible: generatedUtc != null || ageSeconds != null,
 	};
@@ -134,9 +140,9 @@ function selectedFailure(input: LivePresentationInput): string | null {
 		if (
 			input.families.includes(family) &&
 			state?.active &&
-			state.health.notice === 'refresh-unavailable'
+			feedWarning(state.health) === 'refresh-unavailable'
 		)
-			return t.selectedFamilyFailure(labels[family], state.health.retained);
+			return t.selectedFamilyFailure(labels[family], feedRetained(state.health));
 	}
 	return null;
 }
@@ -163,6 +169,7 @@ function mapNotice(
 	input: LivePresentationInput,
 	stamp: StampPresentation,
 	partial: boolean,
+	late: LateNotice | null,
 ): NoticeResult {
 	const t = mapCopy[input.locale];
 	const failure = selectedFailure(input);
@@ -172,19 +179,15 @@ function mapNotice(
 	const unavailable = vehicles?.state === 'failed-no-data';
 	if (stamp.ageSeconds == null && unavailable)
 		return noticeResult('unavailable', t.liveUnavailable, 'unavailable');
-	if (stamp.isStale) {
-		const message =
-			partial || stamp.ageSeconds == null
-				? t.feedAgeUnknown
-				: t.feedNotResponding(formatRelativeSeconds(stamp.ageSeconds, input.locale));
+	if (stamp.isStale && late) {
 		return noticeResult(
 			partial ? 'partial-stall' : 'whole-feed-stall',
-			message,
+			late.message,
 			partial ? 'partial-stall' : 'global-stall',
 		);
 	}
 	if (unavailable) return noticeResult('unavailable', t.liveUnavailable, 'unavailable');
-	if (vehicles?.retained && !vehicles.isStale && input.vehicleCount === 0)
+	if (vehicles && feedRetained(vehicles) && !feedIsStale(vehicles) && input.vehicleCount === 0)
 		return noticeResult('no-vehicles', t.liveNoVehicles, 'no-vehicles');
 	return noticeResult('none');
 }
@@ -192,12 +195,13 @@ function mapNotice(
 function mapStamp(
 	stamp: StampPresentation,
 	result: NoticeResult,
+	late: LateNotice | null,
 	locale: Locale,
 	degraded: boolean,
 ): StampPresentation {
 	const ageLabel =
 		result.bannerState === 'global-stall' && stamp.isStale && stamp.ageSeconds != null
-			? mapCopy[locale].feedNotRespondingShort
+			? (late?.short ?? null)
 			: null;
 	return {
 		...stamp,
@@ -213,16 +217,19 @@ function tripPresentation(input: LivePresentationInput, stamp: StampPresentation
 	const state = input.familyStates.trips;
 	const health = input.families.includes('trips') && state?.active ? state.health : undefined;
 	const t = tripCopy[input.locale];
-	const failed = health?.notice === 'refresh-unavailable';
-	const result = health?.notice
-		? noticeResult(
-				failed ? 'refresh-unavailable' : 'report-behind',
-				failed ? t.refreshUnavailable : t.reportBehind,
-				'idle',
-				t.retainedReport,
-			)
-		: noticeResult('none');
+	const warning = health ? feedWarning(health) : null;
+	const failed = warning === 'refresh-unavailable';
+	const late = health && !failed ? lateNotice([health], context(input)) : null;
+	const result = failed
+		? noticeResult('refresh-unavailable', t.refreshUnavailable, 'idle', t.retainedReport)
+		: warning && late
+			? noticeResult('report-behind', late.message)
+			: noticeResult('none');
 	return { stamp: { ...stamp, degraded: failed, label: t.latestReport }, ...result };
+}
+
+function context(input: LivePresentationInput) {
+	return { agency: input.agency ?? null, locale: input.locale };
 }
 
 function oldestPublication(states: readonly Family[]): string | null {
@@ -237,7 +244,7 @@ function oldestPublication(states: readonly Family[]): string | null {
 function networkFeedAgeText(input: LivePresentationInput): string | null {
 	const state = input.familyStates.network;
 	const publishedAge = input.networkFeedAgeAtPublication;
-	const snapshotAge = state?.health.ageSeconds;
+	const snapshotAge = state ? feedAge(state.health)?.seconds : null;
 	if (
 		!input.families.includes('network') ||
 		!state?.active ||
@@ -260,16 +267,20 @@ export function livePresentation(input: LivePresentationInput): LivePresentation
 	const stampFamilies = primary.length ? primary : headline;
 	const stamp = liveAge(stampFamilies, input.locale, input.timeZone);
 	const shownHealth = primary.length ? liveAge(headline, input.locale, input.timeZone) : stamp;
-	const isPartialStale = shownHealth.isStale && headline.some(({ health }) => !health.isStale);
-	const degraded = states.some(({ health }) => health.notice === 'refresh-unavailable');
+	const isPartialStale = shownHealth.isStale && headline.some(({ health }) => !feedIsStale(health));
+	const degraded = states.some(({ health }) => feedWarning(health) === 'refresh-unavailable');
 	const base = {
 		publicationUtc: oldestPublication(headline),
 		isPartialStale,
 		networkFeedAgeText: networkFeedAgeText(input),
 	};
 	if (input.page === 'map') {
-		const result = mapNotice(input, shownHealth, isPartialStale);
-		return { ...base, stamp: mapStamp(stamp, result, input.locale, degraded), ...result };
+		const late = lateNotice(
+			headline.map(({ health }) => health),
+			context(input),
+		);
+		const result = mapNotice(input, shownHealth, isPartialStale, late);
+		return { ...base, stamp: mapStamp(stamp, result, late, input.locale, degraded), ...result };
 	}
 	if (input.page === 'trip') return { ...base, ...tripPresentation(input, stamp) };
 	if (input.page === 'network')

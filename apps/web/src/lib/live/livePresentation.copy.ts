@@ -13,9 +13,6 @@ export const liveMapStatusCopy = {
 			retained
 				? `Live data for ${family} is unavailable. Showing the last successful update.`
 				: `Live data for ${family} is unavailable right now.`,
-		feedNotResponding: (age: string) => `Live feed not responding. Last update ${age}.`,
-		feedAgeUnknown: 'Data may be out of date.',
-		feedNotRespondingShort: 'not responding',
 	},
 	fr: {
 		latestReport: 'Dernier rapport',
@@ -30,10 +27,6 @@ export const liveMapStatusCopy = {
 			retained
 				? `Les données en direct pour ${family} sont indisponibles. La dernière mise à jour réussie reste affichée.`
 				: `Les données en direct pour ${family} sont indisponibles pour l’instant.`,
-		feedNotResponding: (age: string) =>
-			`Le flux en direct ne répond pas. Dernière mise à jour ${age}.`,
-		feedAgeUnknown: 'Les données peuvent ne plus être à jour.',
-		feedNotRespondingShort: 'ne répond pas',
 	},
 } as const satisfies Record<
 	Locale,
@@ -46,9 +39,6 @@ export const liveMapStatusCopy = {
 		familyDepartures: string;
 		familyAlerts: string;
 		selectedFamilyFailure: (family: string, retained: boolean) => string;
-		feedNotResponding: (age: string) => string;
-		feedAgeUnknown: string;
-		feedNotRespondingShort: string;
 	}
 >;
 
@@ -56,13 +46,11 @@ export const liveTripStatusCopy = {
 	en: {
 		latestReport: 'Latest report',
 		refreshUnavailable: 'Refresh unavailable',
-		reportBehind: 'Report behind schedule',
 		retainedReport: 'Showing the last report received. Its predictions may no longer be current.',
 	},
 	fr: {
 		latestReport: 'Dernier rapport',
 		refreshUnavailable: 'Actualisation indisponible',
-		reportBehind: 'Rapport en retard',
 		retainedReport:
 			'Le dernier rapport reçu reste affiché. Ses prévisions peuvent ne plus être à jour.',
 	},
@@ -71,7 +59,6 @@ export const liveTripStatusCopy = {
 	{
 		latestReport: string;
 		refreshUnavailable: string;
-		reportBehind: string;
 		retainedReport: string;
 	}
 >;

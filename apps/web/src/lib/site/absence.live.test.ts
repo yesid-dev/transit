@@ -17,10 +17,12 @@ const fields = [
 ] as const;
 const states: FeedHealthState[] = [
 	'live',
-	'retained-stale',
+	'stale',
+	'refresh-unavailable',
 	'retrying',
 	'failed-no-data',
 	'never-loaded',
+	'not-tracked',
 ];
 describe('live absence reasons', () => {
 	for (const field of fields)
@@ -34,7 +36,7 @@ describe('live absence reasons', () => {
 							notReporting: silent,
 						});
 						const expected =
-							state === 'retained-stale'
+							state === 'stale' || state === 'refresh-unavailable'
 								? 'report-behind'
 								: state === 'retrying' || state === 'failed-no-data'
 									? 'refresh-unavailable'
@@ -52,7 +54,7 @@ describe('live absence reasons', () => {
 	it('uses only the owning family', () => {
 		const familyStates = {
 			vehicles: { health: { state: 'live' as const } },
-			trips: { health: { state: 'retained-stale' as const } },
+			trips: { health: { state: 'stale' as const } },
 		};
 		expect(liveAbsenceReason('occupancy', { familyStates })).toBe('not-reported');
 		expect(liveAbsenceReason('trip-delay', { familyStates })).toBe('report-behind');
