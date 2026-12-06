@@ -18,6 +18,7 @@ from transit_engine.capture import (
     feed_family_sql,
 )
 from transit_engine.clean_manifest import (
+    ALERT_VERSION,
     FEED_POLLS,
     PREDICTION_SAMPLES,
     STOP_EVENTS,
@@ -59,7 +60,7 @@ from transit_engine.series import (
     local_hour_sql,
     local_offset_periods,
 )
-from transit_engine.store import Store
+from transit_engine.store import Store, parquet_relation, parquet_scope, table_scan
 
 FEEDS = ("trip_updates", "vehicle_positions", "alerts")
 VEHICLE_FIELDS = {
@@ -94,7 +95,7 @@ _STATE_PRIORITY = (
     "not_measured",
 )
 _POLL_SCOPE = f"""
-    provider = ? AND cleaning_version = ANY(?)
+    {parquet_scope(multi_version=True)}
     AND regexp_matches(feed, '{POLL_FEED_PATTERN}')
 """
 _FAMILY = feed_family_sql(pattern=POLL_FEED_PATTERN)
@@ -109,7 +110,7 @@ _POLLS = f"""
         epoch_us(feed_timestamp_utc) AS published
     FROM (
         SELECT *, feed AS endpoint, {_FAMILY} AS family
-        FROM read_parquet(?, hive_partitioning = false)
+        FROM {parquet_relation()}
         WHERE {_POLL_SCOPE} AND captured_at_utc >= ? AND captured_at_utc < ?
     )
     ORDER BY endpoint, captured_at_utc, attempt_id,
@@ -164,7 +165,7 @@ def _poll_batches(
     for path, first, last in conn.execute(
         f"""
         SELECT filename, epoch_us(min(captured_at_utc)), epoch_us(max(captured_at_utc))
-        FROM read_parquet(?, hive_partitioning = false)
+        FROM {parquet_relation()}
         WHERE {_POLL_SCOPE} GROUP BY filename
         """,
         [paths, city, versions],
@@ -460,13 +461,14 @@ def vehicle_counts(
     end_date: date | None = None,
 ) -> tuple[dict[str, int], list[str]]:
     direction = "t.direction_id" if trips else "NULL::INTEGER"
+    trip_join_scan = table_scan(trips, alias="t") if trips else None
     join = (
-        """
-        LEFT JOIN read_parquet(?, hive_partitioning = false) t
+        f"""
+        LEFT JOIN {trip_join_scan.relation}
         ON (v.provider, v.cleaning_version, v.service_date, v.trip_id) =
            (t.provider, t.cleaning_version, t.service_date, t.trip_id)
     """
-        if trips
+        if trip_join_scan is not None
         else ""
     )
     tail = vehicle_tail_sql("v.next_start", "v.last_seen_at_utc", "cadence.cadence_us")
@@ -512,14 +514,14 @@ def vehicle_counts(
     fields = ", ".join(
         f"coalesce(sum(weight) FILTER ({published}), 0)" for published in VEHICLE_FIELDS.values()
     )
+    pos_scan = table_scan(paths, city=city, version=versions)
     row = conn.execute(
         f"""
         WITH sequenced AS (
             SELECT *, lead(captured_at_utc) OVER (
                 PARTITION BY vehicle_id ORDER BY captured_at_utc{tie_breaker}
             ) AS next_start
-            FROM read_parquet(?, hive_partitioning = false)
-            WHERE provider = ? AND cleaning_version = ANY(?)
+            {pos_scan.from_where}
         ), cadence AS ({vehicle_cadence_sql("cleaning_version = ANY(?)")}
         ), vehicles AS (
             SELECT v.*, cadence.cadence_us, {direction} AS direction_id,
@@ -538,13 +540,11 @@ def vehicle_counts(
         FROM selected
         """,
         [
-            paths,
-            city,
-            versions,
+            *pos_scan.params,
             polls,
             city,
             versions,
-            *([trips] if trips else []),
+            *(trip_join_scan.params if trip_join_scan is not None else ()),
             *weight_args,
             *arguments,
             *reading_args,
@@ -570,9 +570,9 @@ def coverage_counts(
         route_type, str(min(int(v) for v in versions)) if versions else "0", alias="t"
     )
     stop_filter = (
-        """
+        f"""
         AND EXISTS (
-            SELECT 1 FROM read_parquet(?, hive_partitioning = false) s
+            SELECT 1 FROM {parquet_relation(alias="s")}
             WHERE (t.provider, t.cleaning_version, t.service_date, t.trip_id) =
                   (s.provider, s.cleaning_version, s.service_date, s.trip_id) AND s.stop_id = ?
         )
@@ -589,11 +589,11 @@ def coverage_counts(
     appeared_by_route: Counter[str | None] = Counter()
     added = 0
     for paths in batches:
+        trip_scan = table_scan(paths[TRIP_DAYS], city=city, version=versions)
         days, routes, rows = conn.execute(
             f"""
             WITH trips AS MATERIALIZED (
-                SELECT * FROM read_parquet(?, hive_partitioning = false)
-                WHERE provider = ? AND cleaning_version = ANY(?)
+                SELECT * {trip_scan.from_where}
             ), gap_days AS (
                 SELECT DISTINCT service_date FROM trips WHERE state_reason = 'capture_gap'
             ), selected AS (
@@ -613,9 +613,7 @@ def coverage_counts(
                 (SELECT list(by_route) FROM by_route)
             """,
             [
-                paths[TRIP_DAYS],
-                city,
-                versions,
+                *trip_scan.params,
                 *arguments,
                 *rt_params,
                 *([paths[STOP_EVENTS], stop] if stop is not None else []),
@@ -684,29 +682,31 @@ def prediction_result(
         route_type, str(min(int(v) for v in versions)) if versions else "0", alias="t"
     )
     for batch in batches:
-        paths = batch[PREDICTION_SAMPLES]
+        pred_scan = table_scan(
+            batch[PREDICTION_SAMPLES], city=city, version=versions, alias="p"
+        )
         type_cut = ""
         type_args: list[object] = []
         if rt_clause:
             if rt_params:
+                trip_type_scan = table_scan(batch[TRIP_DAYS], alias="t")
                 type_cut = f"""
                     AND EXISTS (
-                        SELECT 1 FROM read_parquet(?, hive_partitioning = false) t
+                        SELECT 1 FROM {trip_type_scan.relation}
                         WHERE t.provider = p.provider
                             AND t.cleaning_version = p.cleaning_version
                             AND t.service_date = p.service_date AND t.trip_id = p.trip_id
                             {rt_clause}
                     )
                 """
-                type_args = [batch[TRIP_DAYS], *rt_params]
+                type_args = [*trip_type_scan.params, *rt_params]
             else:
                 type_cut = rt_clause
         rows = conn.execute(
             f"""
             WITH samples AS (
                 SELECT p.horizon_minutes, p.basis, p.error_seconds
-                FROM read_parquet(?, hive_partitioning = false) p
-                WHERE p.provider = ? AND p.cleaning_version = ANY(?) AND {filters} {type_cut}
+                {pred_scan.from_where} AND {filters} {type_cut}
             )
             SELECT horizon_minutes, basis,
                 CASE WHEN basis = 'vehicle_stopped' THEN
@@ -719,7 +719,7 @@ def prediction_result(
                 count(*), count(*) FILTER (basis = 'vehicle_stopped' AND abs(error_seconds) <= 60)
             FROM samples GROUP BY horizon_minutes, basis, signed, absolute
             """,
-            [paths, city, versions, *arguments, *type_args],
+            [*pred_scan.params, *arguments, *type_args],
         ).fetchall()
         for horizon, basis, signed_edge, absolute_edge, count, in_band in rows:
             bases[horizon][basis] += count
@@ -1060,7 +1060,8 @@ def scorecard_answer(
         if group == FEED_MEASURES:
             feeds = {feed for entry in declarations.values() for feed in entry.get("feeds", [])}
             if any(
-                window.versions[day] >= 5 and "alerts" not in receipt for day, receipt in included
+                window.versions[day] >= ALERT_VERSION and "alerts" not in receipt
+                for day, receipt in included
             ):
                 feeds.add("alerts")
             results.update(

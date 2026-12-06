@@ -96,6 +96,7 @@ def _probe_schedule_day(
 
 def _read_day_trips(
     conn: duckdb.DuckDBPyConnection,
+    store: Store,
     path: str,
     city: str,
     version: str,
@@ -106,8 +107,9 @@ def _read_day_trips(
 ) -> list[tuple[str, int | None, str | None, int | None, int | None, int | None]]:
     """Return (route_id, direction_id, first_stop_id, first_sec, duration_sec, local_hour)."""
     check_query()
-    filters = ["provider = ?", "cleaning_version = ?", "service_date = ?", "route_id IS NOT NULL"]
-    params: list[object] = [path, city, version, day]
+    sched_scan = store.scan(path, city=city, version=version, day=day)
+    filters = ["route_id IS NOT NULL"]
+    params: list[object] = [*sched_scan.params]
     if line is not None:
         filters.append("route_id = ?")
         params.append(line)
@@ -131,8 +133,8 @@ def _read_day_trips(
                     coalesce(scheduled_arrival_seconds, scheduled_departure_seconds),
                     stop_sequence
                 ) AS last_sec
-            FROM read_parquet(?, hive_partitioning = false)
-            WHERE {" AND ".join(filters)}
+            {sched_scan.from_where}
+                AND {" AND ".join(filters)}
             GROUP BY trip_id, route_id, direction_id
         )
         SELECT
@@ -314,10 +316,10 @@ def schedule_diff(
     with service_query(store, city) as conn:
         store.prepare_paths(conn, (before_path, after_path))
         before_trips = _read_day_trips(
-            conn, before_path, city, version, before, line=line, direction=direction
+            conn, store, before_path, city, version, before, line=line, direction=direction
         )
         after_trips = _read_day_trips(
-            conn, after_path, city, version, after, line=line, direction=direction
+            conn, store, after_path, city, version, after, line=line, direction=direction
         )
 
     before_sum = _summarize_day(before_trips)

@@ -11,6 +11,8 @@ from typing import Any
 import duckdb
 import yaml  # type: ignore[import-untyped]
 
+from transit_engine.store import parquet_relation, parquet_scope
+
 # Match the cleaner's base freshness and usable-poll spacing limits.
 MAX_POLL_AGE_SECONDS = 120
 MAX_POLL_SPACING_SECONDS = 120
@@ -131,8 +133,8 @@ def poll_coverage_sql(source: str | None = None) -> str:
     if source is None:
         polls = f"""
             SELECT {columns}
-            FROM read_parquet(?, hive_partitioning = false)
-            WHERE provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?
+            FROM {parquet_relation()}
+            WHERE {parquet_scope(dated="range")}
                 AND regexp_matches(feed, '{REALTIME_FEED_PATTERN}')
         """
     else:

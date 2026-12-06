@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 import pytest
+from conftest import FakeStoreIO
 from test_engine import http
 
 from transit_engine.feed_validation import feed_validation
@@ -23,12 +24,12 @@ def _audit(day: str, status: str = "ok") -> bytes:
     ).encode()
 
 
-def _store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Store:
-    def refuse(self: Store) -> None:
-        raise AssertionError("a feed audit must not open a database connection")
-
-    monkeypatch.setattr(Store, "connect", refuse)
-    return Store(tmp_path.as_posix(), 12)
+def _store(tmp_path: Path) -> Store:
+    return Store(
+        tmp_path.as_posix(),
+        12,
+        io=FakeStoreIO(forbid_connect="a feed audit must not open a database connection"),
+    )
 
 
 def _publish(tmp_path: Path, key: str, body: bytes) -> None:
@@ -37,10 +38,8 @@ def _publish(tmp_path: Path, key: str, body: bytes) -> None:
     target.write_bytes(body)
 
 
-def test_feed_audit_is_read_from_the_mirror_without_a_database(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    store = _store(tmp_path, monkeypatch)
+def test_feed_audit_is_read_from_the_mirror_without_a_database(tmp_path: Path) -> None:
+    store = _store(tmp_path)
     assert feed_validation(store, "stm") is None
 
     _publish(tmp_path, LATEST, _audit("2026-12-05"))
@@ -54,10 +53,8 @@ def test_feed_audit_is_read_from_the_mirror_without_a_database(
     assert feed_validation(store, "octranspo") is None
 
 
-def test_feed_validation_endpoint_answers_null_until_an_audit_is_published(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    engine = Engine(_store(tmp_path, monkeypatch), concurrency=1, queue_size=2, queue_wait_ms=1000)
+def test_feed_validation_endpoint_answers_null_until_an_audit_is_published(tmp_path: Path) -> None:
+    engine = Engine(_store(tmp_path), concurrency=1, queue_size=2, queue_wait_ms=1000)
 
     status, headers, body = asyncio.run(http(engine, "/feed-validation", "city=stm"))
     assert status == 200
@@ -93,9 +90,9 @@ def test_feed_validation_endpoint_answers_null_until_an_audit_is_published(
     ],
 )
 def test_feed_validation_endpoint_refuses_invalid_cities_and_dates(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, query: str
+    tmp_path: Path, query: str
 ) -> None:
-    engine = Engine(_store(tmp_path, monkeypatch), concurrency=1, queue_size=2, queue_wait_ms=1000)
+    engine = Engine(_store(tmp_path), concurrency=1, queue_size=2, queue_wait_ms=1000)
     _publish(tmp_path, LATEST, _audit("2026-12-05"))
 
     status, _, body = asyncio.run(http(engine, "/feed-validation", query))
@@ -104,10 +101,8 @@ def test_feed_validation_endpoint_refuses_invalid_cities_and_dates(
     assert set(json.loads(body)) == {"message"}
 
 
-def test_an_unreadable_audit_is_an_error_not_an_absent_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    engine = Engine(_store(tmp_path, monkeypatch), concurrency=1, queue_size=2, queue_wait_ms=1000)
+def test_an_unreadable_audit_is_an_error_not_an_absent_one(tmp_path: Path) -> None:
+    engine = Engine(_store(tmp_path), concurrency=1, queue_size=2, queue_wait_ms=1000)
     _publish(tmp_path, LATEST, b'["not", "an", "audit"]')
 
     status, _, body = asyncio.run(http(engine, "/feed-validation", "city=stm"))

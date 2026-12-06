@@ -161,19 +161,9 @@ def _empty_answer(
     }
 
 
-def _block_column_present(conn: duckdb.DuckDBPyConnection, trip_days_path: str) -> bool:
-    cols = {
-        str(row[0])
-        for row in conn.execute(
-            "DESCRIBE SELECT * FROM read_parquet(?, hive_partitioning = false)",
-            [trip_days_path],
-        ).fetchall()
-    }
-    return "block_id" in cols
-
-
 def _load_trip_days(
     conn: duckdb.DuckDBPyConnection,
+    store: Store,
     trip_days_path: str,
     city: str,
     version: str,
@@ -184,6 +174,7 @@ def _load_trip_days(
     """Read lightweight trip_days rows first so graph expansion avoids scanning stop_events."""
     check_query()
     block_expr = "block_id" if has_block_column else "NULL::VARCHAR"
+    trip_scan = store.scan(trip_days_path, city=city, version=version, day=day)
     rows = conn.execute(
         f"""
         SELECT
@@ -196,11 +187,10 @@ def _load_trip_days(
             state_reason,
             route_has_live_data,
             CASE WHEN scheduled_start_utc IS NOT NULL THEN epoch(scheduled_start_utc) END
-        FROM read_parquet(?, hive_partitioning = false)
-        WHERE provider = ? AND cleaning_version = ? AND service_date = ?
+        {trip_scan.from_where}
             AND state <> 'added'
         """,
-        [trip_days_path, city, version, day],
+        [*trip_scan.params],
     ).fetchall()
     trips: list[dict[str, Any]] = []
     for (
@@ -240,6 +230,7 @@ def _load_trip_days(
 
 def _attach_timings_and_delays(
     conn: duckdb.DuckDBPyConnection,
+    store: Store,
     paths: dict[str, str],
     city: str,
     version: str,
@@ -253,8 +244,9 @@ def _attach_timings_and_delays(
         return
     check_query()
     trip_ids = [trip["trip_id"] for trip in trips]
+    sched_scan = store.scan(paths[SCHEDULED_STOP_TIMES], city=city, version=version, day=day)
     sched_rows = conn.execute(
-        """
+        f"""
         SELECT
             trip_id,
             arg_min(
@@ -265,12 +257,11 @@ def _attach_timings_and_delays(
                 coalesce(scheduled_arrival_seconds, scheduled_departure_seconds),
                 stop_sequence
             ) AS end_sec
-        FROM read_parquet(?, hive_partitioning = false)
-        WHERE provider = ? AND cleaning_version = ? AND service_date = ?
+        {sched_scan.from_where}
             AND trip_id = ANY(?)
         GROUP BY trip_id
         """,
-        [paths[SCHEDULED_STOP_TIMES], city, version, day, trip_ids],
+        [*sched_scan.params, trip_ids],
     ).fetchall()
     sched_map = {
         str(tid): (
@@ -283,20 +274,20 @@ def _attach_timings_and_delays(
     delay_map: dict[str, tuple[int | None, int | None]] = {}
     if include_delays:
         check_query()
+        stop_scan = store.scan(paths[STOP_EVENTS], city=city, version=version, day=day)
         delay_rows = conn.execute(
-            """
+            f"""
             SELECT
                 trip_id,
                 arg_min(delay_seconds, stop_sequence)
                     FILTER (WHERE delay_seconds IS NOT NULL) AS first_delay,
                 arg_max(delay_seconds, stop_sequence)
                     FILTER (WHERE delay_seconds IS NOT NULL) AS last_delay
-            FROM read_parquet(?, hive_partitioning = false)
-            WHERE provider = ? AND cleaning_version = ? AND service_date = ?
+            {stop_scan.from_where}
                 AND trip_id = ANY(?)
             GROUP BY trip_id
             """,
-            [paths[STOP_EVENTS], city, version, day, trip_ids],
+            [*stop_scan.params, trip_ids],
         ).fetchall()
         delay_map = {
             str(tid): (
@@ -501,7 +492,9 @@ def block_shifts(
 
     with service_query(store, city) as conn:
         store.prepare_paths(conn, paths.values())
-        has_block_col = blocks_supported and _block_column_present(conn, paths[TRIP_DAYS])
+        has_block_col = blocks_supported and store.parquet_has_column(
+            conn, paths[TRIP_DAYS], "block_id"
+        )
         if mode == "block" and not has_block_col:
             return _empty_answer(
                 city=city,
@@ -518,7 +511,7 @@ def block_shifts(
             )
 
         all_trips = _load_trip_days(
-            conn, paths[TRIP_DAYS], city, version, day, has_block_column=has_block_col
+            conn, store, paths[TRIP_DAYS], city, version, day, has_block_column=has_block_col
         )
         any_block_published = has_block_col and any(
             trip["block_id"] is not None for trip in all_trips
@@ -569,7 +562,7 @@ def block_shifts(
                 if trip[key_field] is not None and trip[key_field] in selected_ids
             ]
             _attach_timings_and_delays(
-                conn, paths, city, version, day, candidate_trips, include_delays=False
+                conn, store, paths, city, version, day, candidate_trips, include_delays=False
             )
             grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
             for trip in candidate_trips:
@@ -671,7 +664,7 @@ def block_shifts(
             )
 
         _attach_timings_and_delays(
-            conn, paths, city, version, day, matched, include_delays=True
+            conn, store, paths, city, version, day, matched, include_delays=True
         )
         matched.sort(key=_trip_sort_key)
 

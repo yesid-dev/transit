@@ -7,7 +7,6 @@ import re
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from hashlib import sha256
 from hmac import compare_digest
 from pathlib import Path
 from time import monotonic
@@ -216,12 +215,7 @@ class Engine:
         self._in_flight: dict[tuple[Any, ...], _InFlightQuery] = {}
 
     def _current_mirror_stamp(self) -> int | None:
-        if self.store.s3_endpoint:
-            return None
-        try:
-            return self.store.mirror_stamp().stat().st_mtime_ns
-        except FileNotFoundError:
-            return None
+        return self.store.mirror_revision()
 
     def _singleflight_key(self, method: str, path: str, raw: bytes) -> tuple[Any, ...]:
         pairs = parse_qsl(raw.decode("ascii"), keep_blank_values=True)
@@ -397,12 +391,7 @@ class Engine:
         )
 
     def _load_cities(self) -> dict[str, Any]:
-        stamp = None
-        if not self.store.s3_endpoint:
-            try:
-                stamp = self.store.mirror_stamp().stat().st_mtime_ns
-            except FileNotFoundError:
-                pass
+        stamp = self.store.mirror_revision()
         if (
             self._cities is None
             or stamp != self._mirror_stamp
@@ -411,20 +400,9 @@ class Engine:
             catalog = city_catalog()
             for provider in catalog["providers"]:
                 provider["record_through"] = self.store.record_through(provider["id"])
-                if not self.store.s3_endpoint:
-                    provider["record_receipts"] = self.store.record_receipts(provider["id"])
-                    provider["stretch_receipts"] = self.store.stretch_receipts(provider["id"])
-            if not self.store.s3_endpoint:
-                receipts = {
-                    row["id"]: {
-                        "record": row["record_receipts"],
-                        "stretch": row["stretch_receipts"],
-                    }
-                    for row in catalog["providers"]
-                }
-                catalog["record_receipts_revision"] = sha256(
-                    json.dumps(receipts, sort_keys=True).encode()
-                ).hexdigest()
+            receipts_revision = self.store.local_receipts(catalog["providers"])
+            if receipts_revision is not None:
+                catalog["record_receipts_revision"] = receipts_revision
             catalog["cleaning_version"] = self.store.cleaning_version
             catalog["capabilities"] = CAPABILITIES
             self._cities = catalog
@@ -434,13 +412,9 @@ class Engine:
         return self._cities
 
     def _published_receipts_revision(self) -> str | None:
-        if self._cities is None or self.store.s3_endpoint:
+        if self._cities is None or "record_receipts_revision" not in self._cities:
             return None
-        try:
-            stamp = self.store.mirror_stamp().stat().st_mtime_ns
-        except FileNotFoundError:
-            stamp = None
-        if stamp != self._mirror_stamp:
+        if self.store.mirror_revision() != self._mirror_stamp:
             return None
         return cast(str, self._cities["record_receipts_revision"])
 
@@ -664,9 +638,7 @@ class Engine:
 
 
 def main() -> None:
-    store = Store.from_env()
-    if not store.s3_endpoint:
-        store = replace(store, partial_results=PartialResults())
+    store = Store.from_env().with_default_partial_results()
     token_file = os.environ.get("ENGINE_ACCESS_TOKEN_FILE")
     access_token = None
     if token_file is not None:

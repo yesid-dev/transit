@@ -28,7 +28,7 @@ from transit_engine.measures.families.vehicles import (
 )
 from transit_engine.measures.model import STATES, Language, Text, format_gtfs_time, render_csv
 from transit_engine.series import DAY_TYPES
-from transit_engine.store import CITY, ProbeSession, Store
+from transit_engine.store import CITY, ProbeSession, Store, trip_has_live_data
 
 FLEET_SUPPLY_METHOD_VERSION = "fleet-supply-v1"
 VALID_STEPS = (15, 60)
@@ -330,13 +330,13 @@ def fleet_supply(
             )
 
         # 2. Check whether any vehicle-position readings exist before running the stable-ID gate.
+        pos_scan = store.scan(paths[VEHICLE_POSITIONS], city=city, version=version)
         pos_count_row = conn.execute(
-            """
+            f"""
             SELECT count(*)
-            FROM read_parquet(?, hive_partitioning = false)
-            WHERE provider = ? AND cleaning_version = ?
+            {pos_scan.from_where}
             """,
-            [paths[VEHICLE_POSITIONS], city, version],
+            [*pos_scan.params],
         ).fetchone()
         if not pos_count_row or int(pos_count_row[0]) == 0:
             return _unmeasured_answer(
@@ -353,27 +353,18 @@ def fleet_supply(
 
         # 3. Verify stable vehicle IDs with the exact rule used across Vehicles measures.
         check_query()
+        trip_day_scan = store.scan(paths[TRIP_DAYS], city=city, version=version, day=day)
         tracked_row = conn.execute(
             f"""
             WITH positions AS MATERIALIZED (
                 SELECT vehicle_id, readings, service_date, trip_id
-                FROM read_parquet(?, hive_partitioning = false)
-                WHERE provider = ? AND cleaning_version = ?
+                {pos_scan.from_where}
             ), ran_source AS (
                 SELECT service_date, trip_id, vehicle_id, state
-                FROM read_parquet(?, hive_partitioning = false)
-                WHERE provider = ? AND cleaning_version = ? AND service_date = ?
+                {trip_day_scan.from_where}
             ), {_tracked_vehicles_ctes("positions", "ran_source")}
             """,
-            [
-                paths[VEHICLE_POSITIONS],
-                city,
-                version,
-                paths[TRIP_DAYS],
-                city,
-                version,
-                day,
-            ],
+            [*pos_scan.params, *trip_day_scan.params],
         ).fetchone()
         stable_ids: list[str] | None = tracked_row[0] if tracked_row else None
         if not stable_ids:
@@ -391,8 +382,12 @@ def fleet_supply(
 
         # 4. Scheduled trips joined with scheduled_stop_times endpoints and delivery outcomes.
         check_query()
+        sched_scan = store.scan(paths[SCHEDULED_STOP_TIMES], city=city, version=version, day=day)
+        trip_aliased_scan = store.scan(
+            paths[TRIP_DAYS], city=city, version=version, day=day, alias="t"
+        )
         trip_rows = conn.execute(
-            """
+            f"""
             WITH sched AS (
                 SELECT
                     trip_id,
@@ -404,8 +399,7 @@ def fleet_supply(
                         coalesce(scheduled_arrival_seconds, scheduled_departure_seconds),
                         stop_sequence
                     ) AS last_sec
-                FROM read_parquet(?, hive_partitioning = false)
-                WHERE provider = ? AND cleaning_version = ? AND service_date = ?
+                {sched_scan.from_where}
                 GROUP BY trip_id
             )
             SELECT
@@ -414,21 +408,12 @@ def fleet_supply(
                 t.route_has_live_data,
                 s.first_sec,
                 s.last_sec
-            FROM read_parquet(?, hive_partitioning = false) t
+            FROM {trip_aliased_scan.relation}
             LEFT JOIN sched s USING (trip_id)
-            WHERE t.provider = ? AND t.cleaning_version = ? AND t.service_date = ?
+            WHERE {trip_aliased_scan.where}
                 AND t.state <> 'added'
             """,
-            [
-                paths[SCHEDULED_STOP_TIMES],
-                city,
-                version,
-                day,
-                paths[TRIP_DAYS],
-                city,
-                version,
-                day,
-            ],
+            [*sched_scan.params, *trip_aliased_scan.params],
         ).fetchall()
 
         # 5. Stable vehicle active intervals (excluding unscheduled 'added' trips so supply
@@ -444,8 +429,7 @@ def fleet_supply(
             WITH cadence AS ({vehicle_cadence_sql()}),
             added_trips AS (
                 SELECT trip_id
-                FROM read_parquet(?, hive_partitioning = false)
-                WHERE provider = ? AND cleaning_version = ? AND service_date = ?
+                {trip_day_scan.from_where}
                     AND state = 'added'
             ),
             ordered AS (
@@ -458,8 +442,7 @@ def fleet_supply(
                     lead(captured_at_utc) OVER (
                         PARTITION BY vehicle_id ORDER BY captured_at_utc
                     ) AS next_capture
-                FROM read_parquet(?, hive_partitioning = false)
-                WHERE provider = ? AND cleaning_version = ?
+                {pos_scan.from_where}
                     AND vehicle_id = ANY(?)
             ),
             extended AS (
@@ -487,13 +470,8 @@ def fleet_supply(
                 paths[FEED_POLLS],
                 city,
                 version,
-                paths[TRIP_DAYS],
-                city,
-                version,
-                day,
-                paths[VEHICLE_POSITIONS],
-                city,
-                version,
+                *trip_day_scan.params,
+                *pos_scan.params,
                 stable_ids,
                 day,
                 day,
@@ -521,7 +499,7 @@ def fleet_supply(
     max_active_slot = (24 * 3600) // step_s - 1
 
     for state, state_reason, route_has_live_data, first_sec, last_sec in trip_rows:
-        has_live = bool(route_has_live_data) and state_reason != "route_without_live_data"
+        has_live = trip_has_live_data(route_has_live_data, state_reason)
         if has_live:
             scheduled_live_trips += 1
             if state == "ran":

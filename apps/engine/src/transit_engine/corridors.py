@@ -5,6 +5,7 @@ from transit_engine.capture import (
     COVERAGE_BUCKET_MS,
     POLL_COVERAGE_SQL,
 )
+from transit_engine.store import ROUTE_WITHOUT_LIVE_DATA, parquet_relation, parquet_scope
 
 # A five-second bin bounds midpoint error to 2.5 seconds on short segments.
 SEGMENT_BIN_SECONDS = 5
@@ -24,11 +25,11 @@ CORRIDOR_RUNS_SQL = f"""
                 WHEN 'arrival' THEN coalesce(s.scheduled_arrival_utc, s.scheduled_departure_utc)
                 WHEN 'departure' THEN s.scheduled_departure_utc
             END AS scheduled_event_at
-        FROM (SELECT * FROM read_parquet(?, hive_partitioning = false) s
-            WHERE s.provider = ? AND s.cleaning_version = ? AND s.service_date BETWEEN ? AND ?
+        FROM (SELECT * FROM {parquet_relation(alias="s")}
+            WHERE {parquet_scope(alias="s", dated="range")}
             {{stop_filter}}) s
-        JOIN (SELECT * FROM read_parquet(?, hive_partitioning = false) t
-            WHERE t.provider = ? AND t.cleaning_version = ? AND t.service_date BETWEEN ? AND ?
+        JOIN (SELECT * FROM {parquet_relation(alias="t")}
+            WHERE {parquet_scope(alias="t", dated="range")}
                 AND t.state <> 'added' AND t.route_id IS NOT NULL {{trip_filter}}) t
             USING (provider, cleaning_version, service_date, trip_id)
     ), pairs AS (
@@ -47,7 +48,7 @@ CORRIDOR_RUNS_SQL = f"""
     runs AS (
         SELECT p.*, observed_seconds - scheduled_seconds AS lost_seconds,
             CASE
-                WHEN NOT route_has_live_data THEN 'route_without_live_data'
+                WHEN NOT route_has_live_data THEN '{ROUTE_WITHOUT_LIVE_DATA}'
                 WHEN state = 'cancelled' THEN 'cancelled'
                 WHEN state_reason = 'capture_gap' THEN 'capture_gap'
                 WHEN state <> 'ran' OR observed_from IS NULL OR observed_to IS NULL
@@ -86,8 +87,8 @@ SEGMENT_RUNS_SQL = f"""
             observed_departure_at, observed_arrival_at,
             observed_run_seconds AS observed_seconds, scheduled_run_seconds AS scheduled_seconds,
             exclusion
-        FROM read_parquet(?, hive_partitioning = false) s
-        WHERE s.provider = ? AND s.cleaning_version = ? AND s.service_date BETWEEN ? AND ?
+        FROM {parquet_relation(alias="s")}
+        WHERE {parquet_scope(alias="s", dated="range")}
             AND ({{cut}})
     ), runs AS (
         SELECT s.* EXCLUDE (exclusion), observed_seconds - scheduled_seconds AS lost_seconds,

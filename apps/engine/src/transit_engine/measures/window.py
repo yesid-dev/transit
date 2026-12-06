@@ -3,28 +3,23 @@
 from __future__ import annotations
 
 import json
-from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator
-from concurrent.futures import ThreadPoolExecutor
-from contextvars import copy_context
 from dataclasses import dataclass, field, replace
 from datetime import date
 from hashlib import sha256
-from itertools import batched
-from pathlib import Path
-from threading import Lock
 from time import perf_counter
 from typing import TYPE_CHECKING, Any
 
 import duckdb
 
-from transit_engine.cancellation import check_query, track_connection
+from transit_engine.cancellation import check_query
 from transit_engine.capture import set_poll_age_limits
 from transit_engine.cities import public_declaration
 from transit_engine.clean_manifest import (
     ALERTS,
     FEED_POLLS,
     PREDICTION_SAMPLES,
+    SCHEDULE_TABLES_VERSION,
     SCHEDULED_STOP_TIMES,
     SEGMENT_RUNS,
     STOP_EVENTS,
@@ -59,14 +54,20 @@ from transit_engine.measures.model import (
     Text,
 )
 from transit_engine.measures.model import DAYS_PER_QUERY_BATCH as DAYS_PER_QUERY_BATCH
-from transit_engine.series import SeriesGroup, day_type_matches, series_sql
-from transit_engine.store import CheckedDay, Store
+from transit_engine.series import SeriesGroup, day_type_matches, matches_date, series_sql
+from transit_engine.store import (
+    CheckedDay,
+    Store,
+    table_scan,
+)
+from transit_engine.store import (
+    parquet_has_column as parquet_has_column,
+)
+from transit_engine.store import (
+    route_type_clause as route_type_clause,
+)
 
 type DayProbeCache = dict[tuple[date, int], tuple[bytes | None, set[str] | None]]
-
-_PARQUET_SCHEMA_CACHE: OrderedDict[tuple[str, int, int] | str, frozenset[str]] = OrderedDict()
-_PARQUET_SCHEMA_LOCK = Lock()
-_MAX_SCHEMA_CACHE = 4096
 
 
 def hour_range_sql(hour_sql: str, hours: tuple[int, int]) -> tuple[str, list[object]]:
@@ -118,32 +119,22 @@ def cuts(
     return " AND ".join(filters) or "true", parameters
 
 
-def route_type_clause(
-    route_type: int | None, version: str, *, alias: str = ""
-) -> tuple[str, list[object]]:
-    if route_type is None:
-        return "", []
-    if int(version) < 6:
-        return "AND false", []
-    prefix = f"{alias}." if alias else ""
-    return f"AND {prefix}route_type = ?", [route_type]
-
-
 def trip_type_cut(
     question: Question, version: str, paths: dict[str, list[str]], *, alias: str = "s"
 ) -> tuple[str, list[object]]:
     clause, params = route_type_clause(question.route_type, version, alias="t")
     if not clause or not params:
         return clause, params
+    trips = table_scan(paths[TRIP_DAYS], alias="t")
     return f"""
         AND EXISTS (
-            SELECT 1 FROM read_parquet(?, hive_partitioning = false) t
+            SELECT 1 FROM {trips.relation}
             WHERE t.provider = {alias}.provider
                 AND t.cleaning_version = {alias}.cleaning_version
                 AND t.service_date = {alias}.service_date AND t.trip_id = {alias}.trip_id
                 {clause}
         )
-    """, [paths[TRIP_DAYS], *params]
+    """, [*trips.params, *params]
 
 
 def entity_sql(
@@ -201,56 +192,6 @@ def packed_batches(
         if routes:
             result.scheduled_routes.update(routes)
     return groups
-
-
-def _schema_key(path: str) -> tuple[str, int, int] | str:
-    if path.startswith("s3://"):
-        return path
-    info = Path(path).stat()
-    return (path, info.st_mtime_ns, info.st_size)
-
-
-def _normalize_schema_path(path: str) -> str:
-    return path if path.startswith("s3://") else Path(path).as_posix()
-
-
-def parquet_has_column(
-    conn: duckdb.DuckDBPyConnection, paths: list[str], column: str
-) -> bool:
-    if not paths:
-        return False
-    missing: list[tuple[str, str, tuple[str, int, int] | str]] = []
-    with _PARQUET_SCHEMA_LOCK:
-        for path in paths:
-            key = _schema_key(path)
-            cols = _PARQUET_SCHEMA_CACHE.get(key)
-            if cols is None:
-                missing.append((path, _normalize_schema_path(path), key))
-            else:
-                _PARQUET_SCHEMA_CACHE.move_to_end(key)
-                if column in cols:
-                    return True
-    if not missing:
-        return False
-    by_file: dict[str, set[str]] = {normalized: set() for _, normalized, _ in missing}
-    for file_name, name in conn.execute(
-        "SELECT file_name, name FROM parquet_schema(?)",
-        [[path for path, _, _ in missing]],
-    ).fetchall():
-        normalized = _normalize_schema_path(file_name)
-        if normalized in by_file:
-            by_file[normalized].add(name)
-    found = False
-    with _PARQUET_SCHEMA_LOCK:
-        for _, normalized, key in missing:
-            cols = frozenset(by_file[normalized])
-            _PARQUET_SCHEMA_CACHE[key] = cols
-            _PARQUET_SCHEMA_CACHE.move_to_end(key)
-            if column in cols:
-                found = True
-        while len(_PARQUET_SCHEMA_CACHE) > _MAX_SCHEMA_CACHE:
-            _PARQUET_SCHEMA_CACHE.popitem(last=False)
-    return found
 
 
 @dataclass
@@ -312,6 +253,39 @@ class ReadWindow:
             check_query()
             yield {table: files[offset : offset + size] for table, files in self.paths.items()}
 
+    def hours_covered(
+        self,
+        family: Family,
+        *,
+        group: SeriesGroup | None = None,
+        key: EntityKey | None = None,
+        included: list[str] | None = None,
+    ) -> dict[str, Any] | None:
+        """Shape partial-day hours-covered evidence for punctuality windows and day/week cells."""
+        if family.id != PUNCTUALITY_ID or not self.day_coverage:
+            return None
+        from transit_engine.coverage import summarize_hours_covered
+
+        if group is None:
+            target_days = self.included or self.days_excluded_low_coverage
+            days = [day for day in target_days if day in self.day_coverage]
+        elif group in ("day", "week") and key is not None:
+            days = [
+                day
+                for day in (included or self.days_excluded_low_coverage)
+                if matches_date(group, key, day) and day in self.day_coverage
+            ]
+            if (
+                not days
+                and group == "day"
+                and isinstance(key[0], str)
+                and key[0] in self.day_coverage
+            ):
+                days = [key[0]]
+        else:
+            return None
+        return summarize_hours_covered([self.day_coverage[day] for day in days])
+
     def evidence(
         self,
         store: Store,
@@ -326,6 +300,7 @@ class ReadWindow:
             day for day in self.included if day not in untracked
         ]
         latest = max((self.source_dates.get(day, "") for day in included), default="")
+        hours_summary = self.hours_covered(family)
         return {
             "city": question.city,
             "start_date": question.start.isoformat(),
@@ -356,6 +331,7 @@ class ReadWindow:
                 if question.measure in VEHICLE_COMPLETION_IDS
                 else {}
             ),
+            **({"hours_covered": hours_summary} if hours_summary is not None else {}),
         }
 
     def record_vehicle_tracking(
@@ -434,7 +410,7 @@ def read_window(
     if (
         family.id == PUNCTUALITY_ID
         and question.group == "stop"
-        and store.cleaning_version >= 4
+        and store.cleaning_version >= SCHEDULE_TABLES_VERSION
         and SCHEDULED_STOP_TIMES not in tables
     ):
         tables += (SCHEDULED_STOP_TIMES,)
@@ -467,7 +443,7 @@ def read_window(
     window = ReadWindow({table: [] for table in tables}, batch_days=resolved_batch_days)
     uses_poll_coverage = FEED_POLLS in tables and family.query is not None
     cacheable = (
-        store.partial_results is not None and store.s3_endpoint is None
+        store.can_cache_partials
         and (group is None or (family.id == WAITING_ID and group == "line"))
         and partial_scope(question, family)
     )
@@ -484,26 +460,17 @@ def read_window(
         window.missing_in_cut = True
         return window
     ordinals = range(question.start.toordinal(), question.end.toordinal() + 1)
-    checked_days: dict[date, CheckedDay] = {}
-    if family.id == WAITING_ID and store.s3_endpoint and len(ordinals) > 1:
-        # Overlap independent receipt requests. Separate cursors share this
-        # query's HTTP metadata, including file sizes needed by the Parquet scan.
-        conn.execute("SET enable_http_metadata_cache = true")
-
-        def check(day: date) -> tuple[date, CheckedDay, dict[str, bytes]]:
-            receipt: dict[str, bytes] = {}
-            with track_connection(conn.cursor()) as cursor:
-                checked = store.query_day(cursor, question.city, day, tables, receipts=receipt)
-            return day, checked, receipt
-
-        with ThreadPoolExecutor(max_workers=4) as executor:
-            for days in batched(map(date.fromordinal, ordinals), 16):
-                futures = [executor.submit(copy_context().run, check, day) for day in days]
-                for future in futures:
-                    day, checked, receipt = future.result()
-                    checked_days[day] = checked
-                    if receipts is not None:
-                        receipts.update(receipt)
+    checked_days: dict[date, CheckedDay] = (
+        store.probe_days(
+            conn,
+            question.city,
+            [date.fromordinal(ordinal) for ordinal in ordinals],
+            tables,
+            receipts=receipts,
+        )
+        if family.id == WAITING_ID
+        else {}
+    )
 
     for day in map(date.fromordinal, ordinals):
         day_key = day.isoformat()
@@ -594,10 +561,9 @@ def read_window(
                     window.paths[table].append(path)
     if uses_poll_coverage and window.included:
         set_poll_age_limits(conn, question.city, parsed_manifests, window.included)
-    if family.id == WAITING_ID and store.s3_endpoint and not (question.line or question.stop):
-        # Broad waiting queries read most of these small daily files. Fetch them
-        # in one request each and leave larger objects on range reads.
-        conn.execute("SET force_download_threshold = 8388608")
+    if family.id == WAITING_ID and not (question.line or question.stop):
+        # Broad waiting queries read most of these small daily files.
+        store.configure_broad_scan(conn)
     return window
 
 

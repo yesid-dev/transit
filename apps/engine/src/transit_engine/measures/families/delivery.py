@@ -38,8 +38,9 @@ from transit_engine.measures.window import (
     route_type_clause,
 )
 from transit_engine.series import local_hour_sql
+from transit_engine.store import ROUTE_WITHOUT_LIVE_DATA, table_scan, trip_without_live_data_sql
 
-DELIVERY_EXCLUDED = ("added", "route_without_live_data", "capture_gap")
+DELIVERY_EXCLUDED = ("added", ROUTE_WITHOUT_LIVE_DATA, "capture_gap")
 DELIVERY_AGGREGATES = {
     "scheduled": "count(*) FILTER (state <> 'added')",
     "eligible": "count(*) FILTER (eligible)",
@@ -91,36 +92,49 @@ def service_delivered_rows(
     version: str,
     group: EntityKind | None,
 ) -> dict[EntityKey, Batch]:
-    window = "provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?"
     hour_sql = local_hour_sql(conn, "scheduled_start_utc", question.start, question.end)
     trip_cut = replace(question, stop=None) if question.stop is not None else question
     cut_sql, filters = cuts(trip_cut, hour_sql)
-    scope = [question.city, version, question.start, question.end]
     stop_join = ""
     stop_params: list[object] = []
     if question.stop is not None:
         # A scheduled trip's stop rows keep its timetable, including untimed calls.
         # A semi join keeps one trip instance even if it calls at the stop twice.
+        stop_scan = table_scan(
+            paths[STOP_EVENTS],
+            city=question.city,
+            version=version,
+            start=question.start,
+            end=question.end,
+        )
         stop_join = f"""
             SEMI JOIN (
-                SELECT service_date, trip_id FROM read_parquet(?, hive_partitioning = false)
-                WHERE {window} AND stop_id = ?
+                SELECT service_date, trip_id {stop_scan.from_where} AND stop_id = ?
             ) stops USING (service_date, trip_id)
         """
-        stop_params = [paths[STOP_EVENTS], *scope, question.stop]
+        stop_params = [*stop_scan.params, question.stop]
     rt_clause, rt_params = route_type_clause(question.route_type, version)
+    trip_scan = table_scan(
+        paths[TRIP_DAYS],
+        city=question.city,
+        version=version,
+        start=question.start,
+        end=question.end,
+    )
     trips_sql = f"""
         SELECT service_date, trip_id, route_id, direction_id, scheduled_start_utc, state,
             route_has_live_data,
-            state_reason IS NOT DISTINCT FROM 'route_without_live_data' AS without_live_data,
+            {trip_without_live_data_sql()} AS without_live_data,
             state_reason IS NOT DISTINCT FROM 'capture_gap' AS capture_gap,
             state IN ('ran', 'cancelled', 'missing') AS eligible,
             CASE WHEN state = 'cancelled'
                 THEN epoch(scheduled_start_utc - cancellation_notice_utc) END AS lead_seconds
-        FROM read_parquet(?, hive_partitioning = false) {stop_join}
-        WHERE {window} AND {cut_sql} {rt_clause}
+        FROM {trip_scan.relation} {stop_join}
+        WHERE {trip_scan.where} AND {cut_sql} {rt_clause}
     """
-    parameters = [paths[TRIP_DAYS], *stop_params, *scope, *filters, *rt_params]
+    parameters = [
+        *trip_scan.relation_params, *stop_params, *trip_scan.where_params, *filters, *rt_params
+    ]
     counters = dict(DELIVERY_AGGREGATES)
     if group:
         counters["live_candidates"] = "count(*) FILTER (state <> 'added' AND route_has_live_data)"
@@ -151,6 +165,13 @@ def service_delivered_rows(
         if question.direction is not None:
             schedule_filters.append("AND direction_id = ?")
             schedule_params.append(question.direction)
+        sched_scan = table_scan(
+            paths[SCHEDULED_STOP_TIMES],
+            city=question.city,
+            version=version,
+            start=question.start,
+            end=question.end,
+        )
         duration_sql = f"""
             SELECT trips.*, CASE WHEN last_time >= first_time
                 THEN last_time - first_time END AS duration
@@ -160,12 +181,11 @@ def service_delivered_rows(
                         stop_sequence) AS first_time,
                     arg_max(coalesce(scheduled_arrival_seconds, scheduled_departure_seconds),
                         stop_sequence) AS last_time
-                FROM read_parquet(?, hive_partitioning = false)
-                WHERE {window} {" ".join(schedule_filters)}
+                {sched_scan.from_where} {" ".join(schedule_filters)}
                 GROUP BY service_date, trip_id
             ) times USING (service_date, trip_id)
         """
-        duration_params = [paths[SCHEDULED_STOP_TIMES], *scope, *schedule_params]
+        duration_params = [*sched_scan.params, *schedule_params]
     entity = entity_sql(group, question.group, hour_sql)
     boundaries = question.stop is None and (
         question.line is not None if group is None else question.measure in BOUNDARIES

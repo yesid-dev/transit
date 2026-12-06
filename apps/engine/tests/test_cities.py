@@ -1,11 +1,13 @@
 import asyncio
 import json
 import shutil
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
 import pytest
 import yaml  # type: ignore[import-untyped]
+from conftest import FakeStoreIO
 from test_engine import _build_store, http
 
 from transit_engine.cities import UnknownCity, city_catalog, public_declaration
@@ -349,11 +351,10 @@ def test_cities_exposes_stretch_receipts_and_local_record_through_skips_duckdb(
     month_manifest = month_dir / "manifest.json"
     month_manifest.write_bytes(b'{"month":"2026-11","version":"13"}')
 
-    def fail_connect(self: Store) -> None:
-        raise AssertionError("local record_through should not open DuckDB")
-
-    monkeypatch.setattr(Store, "connect", fail_connect)
-    app = Engine(store, concurrency=1, queue_size=0, queue_wait_ms=10)
+    no_connect = replace(
+        store, io=FakeStoreIO(forbid_connect="local record_through should not open DuckDB")
+    )
+    app = Engine(no_connect, concurrency=1, queue_size=0, queue_wait_ms=10)
     tick = 0.0
     monkeypatch.setattr("transit_engine.server.monotonic", lambda: tick)
     status, _, body = asyncio.run(http(app, "/cities"))

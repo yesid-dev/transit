@@ -23,14 +23,12 @@ def schedule_index(
     store: Store, city: str, end: date, *, index: Literal["search", "maps", "corridors"] = "search"
 ) -> dict[str, Any] | None:
     schedule = None
-    context = track_connection(store.connect()) if store.s3_endpoint else nullcontext(None)
-    with context as conn:
+    with store.probe_session() as session:
         for offset in range(7):
             check_query()
             day = end - timedelta(days=offset)
-            prefix = f"{store.root.rstrip('/')}/{index}/v1"
-            path = f"{prefix}/{city}/{day}/v{store.cleaning_version}.json"
-            raw = store.read_bytes(conn, path)
+            relative = f"{index}/v1/{city}/{day}/v{store.cleaning_version}.json"
+            raw = store.read_side_file(relative, conn=session.connection)
             if raw is not None:
                 schedule = json.loads(raw)
                 break
@@ -55,9 +53,10 @@ def _recent_vehicles(
     if not day_entries:
         return None, "unavailable"
 
-    version = str(store.cleaning_version)
     pos_files = [entry["pos_file"] for entry in day_entries]
     trip_files = [entry["trip_file"] for entry in day_entries]
+    pos_scan = store.scan(pos_files, city=city, alias="p", filename=True)
+    trip_scan = store.scan(trip_files, city=city, alias="t", filename=True)
     context = track_connection(store.connect()) if conn is None else nullcontext(conn)
     with context as query_conn:
         store.prepare_paths(query_conn, (*pos_files, *trip_files))
@@ -74,9 +73,9 @@ def _recent_vehicles(
                 )
             ), positions AS MATERIALIZED (
                 SELECT d.day_id, p.vehicle_id, p.readings, p.service_date, p.trip_id
-                FROM read_parquet(?, hive_partitioning = false, filename = true) p
+                FROM {pos_scan.relation}
                 JOIN day_files d ON p.filename = d.pos_file
-                WHERE p.provider = ? AND p.cleaning_version = ?
+                WHERE {pos_scan.where}
             ), readings AS (
                 SELECT day_id, vehicle_id, sum(readings) AS n,
                     bool_or(service_date IS NOT NULL AND trip_id IS NOT NULL) AS in_service
@@ -89,10 +88,10 @@ def _recent_vehicles(
                 FROM readings
             ), ran_trips AS (
                 SELECT d.day_id, t.service_date, t.trip_id, coalesce(i.stable, false) AS stable
-                FROM read_parquet(?, hive_partitioning = false, filename = true) t
+                FROM {trip_scan.relation}
                 JOIN day_files d ON t.filename = d.trip_file
                 LEFT JOIN identities i ON i.day_id = d.day_id AND i.vehicle_id = t.vehicle_id
-                WHERE t.provider = ? AND t.cleaning_version = ? AND t.state = 'ran'
+                WHERE {trip_scan.where} AND t.state = 'ran'
             ), identified_trips AS (
                 SELECT DISTINCT p.day_id, p.service_date, p.trip_id
                 FROM positions p
@@ -119,7 +118,7 @@ def _recent_vehicles(
                 list_distinct(flatten(list(coalesce(in_service_ids, [])) FILTER (tracked)))
             FROM day_summary
             """,
-            [day_entries, pos_files, city, version, trip_files, city, version],
+            [day_entries, *pos_scan.params, *trip_scan.params],
         ).fetchone()
     assert row is not None
     any_tracked, raw_ids = row
@@ -140,9 +139,6 @@ def search_index(store: Store, city: str) -> dict[str, Any]:
         vehicles, vehicle_state = None, "not_tracked"
     else:
         days = [end - timedelta(days=offset) for offset in range(7)]
-        if store.s3_endpoint:
-            with track_connection(store.connect()) as conn:
-                vehicles, vehicle_state = _recent_vehicles(store, conn, city, days)
-        else:
-            vehicles, vehicle_state = _recent_vehicles(store, None, city, days)
+        with store.probe_session() as session:
+            vehicles, vehicle_state = _recent_vehicles(store, session.connection, city, days)
     return {"schedule": schedule, "vehicles": vehicles, "vehicle_state": vehicle_state}

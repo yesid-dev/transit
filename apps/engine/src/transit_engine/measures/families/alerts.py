@@ -35,6 +35,7 @@ from transit_engine.series import (
     local_hour_sql,
     local_offset_periods,
 )
+from transit_engine.store import has_route_type, table_scan
 
 
 def alert_rows(
@@ -48,7 +49,7 @@ def alert_rows(
     alert_paths = [path for path in paths[ALERTS] if path]
     if not alert_paths:
         return {(): Batch()} if group is None and question.group is None else {}
-    if question.route_type is not None and int(version) < 6:
+    if question.route_type is not None and not has_route_type(version):
         return {(): Batch()} if group is None and question.group is None else {}
     filters = []
     arguments: list[object] = []
@@ -57,20 +58,19 @@ def alert_rows(
     entity_filter = ""
     for cut, value in question.cuts().items():
         if cut == "route_type":
-            mode_cte = """mode_routes AS (
+            mode_scan = table_scan(
+                paths[TRIP_DAYS],
+                city=question.city,
+                version=version,
+                start=question.start,
+                end=question.end,
+            )
+            mode_cte = f"""mode_routes AS (
             SELECT DISTINCT route_id
-            FROM read_parquet(?, hive_partitioning = false)
-            WHERE provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?
+            {mode_scan.from_where}
                 AND route_id IS NOT NULL AND route_type = ?
         ), """
-            mode_params = [
-                paths[TRIP_DAYS],
-                question.city,
-                version,
-                question.start,
-                question.end,
-                value,
-            ]
+            mode_params = [*mode_scan.params, value]
             filters.append(
                 "EXISTS (SELECT 1 FROM unnest(route_ids) r(route_id) "
                 "SEMI JOIN mode_routes USING (route_id))"
@@ -137,6 +137,7 @@ def alert_rows(
             CROSS JOIN LATERAL {series} AS buckets(bucket)
             WHERE {bucket_start} < ends OR (starts = ends AND starts >= {bucket_start})
         """
+    alert_scan = table_scan(alert_paths, city=question.city, version=version)
     rows = conn.execute(
         f"""
         WITH {mode_cte}bounds AS (
@@ -151,8 +152,7 @@ def alert_rows(
                 unnest(CASE WHEN len(active_periods) = 0
                     THEN [{{'start_utc': NULL, 'end_utc': NULL}}]
                     ELSE active_periods END) AS period
-            FROM read_parquet(?, hive_partitioning = false)
-            WHERE provider = ? AND cleaning_version = ? AND ({" AND ".join(filters) or "true"})
+            {alert_scan.from_where} AND ({" AND ".join(filters) or "true"})
         ), clipped AS (
             SELECT {group_sql} AS entity, source, alert_id, version,
                 greatest(coalesce(period.start_utc, first_seen_at_utc), window_start) AS starts,
@@ -170,7 +170,7 @@ def alert_rows(
         SELECT DISTINCT {projection}{notice_columns} FROM valid {segments}
         """,
         [
-            *mode_params, question.start, question.end, alert_paths, question.city, version,
+            *mode_params, question.start, question.end, *alert_scan.params,
             *arguments,
         ],
     ).fetchall()

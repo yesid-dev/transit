@@ -52,6 +52,11 @@ from transit_engine.measures.window import (
 )
 from transit_engine.series import HOUR_GROUPS, local_hour_sql
 from transit_engine.series import LOCAL_HOUR as _LOCAL_HOUR
+from transit_engine.store import (
+    ROUTE_WITHOUT_LIVE_DATA,
+    stop_without_live_data_sql,
+    table_scan,
+)
 
 
 def punctuality_rows(
@@ -124,15 +129,31 @@ def punctuality_query(
     )
     departure_sql = "scheduled_start_seconds" if clean_events else DEPARTURE_SECONDS
     cut_sql, filters = cuts(question, hour, departure_sql=departure_sql)
-    scope = [question.city, version, question.start, question.end]
     trip_cut = "AND route_id = ?" if question.line is not None else ""
     type_cut, type_parameters = (
         trip_type_cut(question, version, paths) if clean_events else ("", [])
     )
-    parameters: list[object] = [paths[STOP_EVENTS], *scope, *type_parameters, *filters]
+    stop_scan_obj = table_scan(
+        paths[STOP_EVENTS],
+        city=question.city,
+        version=version,
+        start=question.start,
+        end=question.end,
+        alias="s",
+        union_by_name=(timepoint_source == "stop_events"),
+    )
+    parameters: list[object] = [*stop_scan_obj.params, *type_parameters, *filters]
+    trip_scan_obj = None
     if not clean_events:
+        trip_scan_obj = table_scan(
+            paths[TRIP_DAYS],
+            city=question.city,
+            version=version,
+            start=question.start,
+            end=question.end,
+        )
         trip_parameters: list[object] = [
-            paths[TRIP_DAYS], *scope, *([question.line] if trip_cut else [])
+            *trip_scan_obj.params, *([question.line] if trip_cut else [])
         ]
         rt_clause, rt_params = route_type_clause(question.route_type, version)
         if rt_clause:
@@ -145,17 +166,24 @@ def punctuality_query(
     if timepoint_source == "stop_events":
         timepoint_select = ", s.timepoint AS timepoint"
     elif timepoint_source == "scheduled_stop_times":
-        timepoint_cte = """stop_timepoints AS (
+        tp_scan = table_scan(
+            paths[SCHEDULED_STOP_TIMES],
+            city=question.city,
+            version=version,
+            start=question.start,
+            end=question.end,
+            union_by_name=True,
+        )
+        timepoint_cte = f"""stop_timepoints AS (
             SELECT service_date, trip_id, stop_sequence, timepoint
-            FROM read_parquet(?, hive_partitioning = false, union_by_name = true)
-            WHERE provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?
+            {tp_scan.from_where}
         ), """
         timepoint_join = (
             "LEFT JOIN stop_timepoints tp ON tp.service_date = s.service_date "
             "AND tp.trip_id = s.trip_id AND tp.stop_sequence = s.stop_sequence"
         )
         timepoint_select = ", tp.timepoint AS timepoint"
-        parameters[:0] = [paths[SCHEDULED_STOP_TIMES], *scope]
+        parameters[:0] = [*tp_scan.params]
     counters = {name: sql for name, (sql, _) in PUNCTUALITY_COUNTS.items()}
     counters.update({m.id: f"count(*) FILTER ({m.band})" for m in family.measures if m.band})
     if group:
@@ -220,14 +248,8 @@ def punctuality_query(
         and question.hour_range() is None
         and question.stop is None
     )
-    stop_read_opts = (
-        "hive_partitioning = false, union_by_name = true"
-        if timepoint_source == "stop_events"
-        else "hive_partitioning = false"
-    )
     stop_scan = f"""
-        FROM read_parquet(?, {stop_read_opts}) s
-        WHERE s.provider = ? AND s.cleaning_version = ? AND s.service_date BETWEEN ? AND ?
+        {stop_scan_obj.from_where}
         {type_cut}
     """
     rank_by_bin = group in {"line", "stop", "departure"} and (clean_events or not by_trip)
@@ -252,28 +274,31 @@ def punctuality_query(
         if by_delay_bin
         else "CASE WHEN scheduled AND NOT capture_gap THEN s.delay_seconds END"
     )
-    ctes = f"""
+    without_live_expr = stop_without_live_data_sql(version)
+    ctes = ""
+    if not clean_events:
+        assert trip_scan_obj is not None
+        ctes = f"""
         WITH {timepoint_cte}trips AS MATERIALIZED (
             SELECT service_date, trip_id, route_id, direction_id, scheduled_start_utc,
                 scheduled_start_utc IS NULL AS added,
                 NOT added AND state = 'cancelled' AS cancelled,
-                NOT added AND NOT cancelled AND NOT route_has_live_data AS without_live_data,
+                {without_live_expr} AS without_live_data,
                 NOT (added OR cancelled OR without_live_data) AS scheduled,
                 route_has_live_data,
                 state_reason IS NOT DISTINCT FROM 'capture_gap' AS capture_gap
                 {departure}
                 {f", {stop_status}" if by_delay_bin else ""}
-            FROM read_parquet(?, hive_partitioning = false)
-            WHERE provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?
+            {trip_scan_obj.from_where}
                 {trip_cut}
         )"""
     if clean_events:
-        clean_status = """
+        clean_status = f"""
             CASE
                 WHEN trip_exclusion_reason IS NULL THEN 5
                 WHEN trip_exclusion_reason = 'added' THEN 1
                 WHEN trip_exclusion_reason = 'cancelled' THEN 2
-                WHEN trip_exclusion_reason = 'route_without_live_data' THEN 3
+                WHEN trip_exclusion_reason = '{ROUTE_WITHOUT_LIVE_DATA}' THEN 3
                 WHEN trip_exclusion_reason = 'capture_gap' THEN 4
                 ELSE 6
             END
@@ -285,17 +310,16 @@ def punctuality_query(
                     s.trip_exclusion_reason,
                     trip_exclusion_reason IS NOT DISTINCT FROM 'added' AS added,
                     trip_exclusion_reason IS NOT DISTINCT FROM 'cancelled' AS cancelled,
-                    trip_exclusion_reason IS NOT DISTINCT FROM 'route_without_live_data'
-                        AS without_live_data,
+                    {without_live_expr} AS without_live_data,
                     trip_exclusion_reason IS NOT DISTINCT FROM 'capture_gap' AS capture_gap,
                     (trip_exclusion_reason IS NULL OR capture_gap) AS scheduled,
                     route_has_live_data, s.trip_id, s.basis, {delay} AS delay_seconds
                     {timepoint_select}
                     {departure}
                     {f", {clean_status} AS unclassified_bucket" if by_delay_bin else ""}
-                FROM read_parquet(?, {stop_read_opts}) s
+                FROM {stop_scan_obj.relation}
                 {timepoint_join}
-                WHERE s.provider = ? AND s.cleaning_version = ? AND s.service_date BETWEEN ? AND ?
+                WHERE {stop_scan_obj.where}
                 {type_cut} {vehicle_filter}
             )"""
     elif by_trip:

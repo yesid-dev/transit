@@ -10,7 +10,11 @@ from typing import Any
 
 import duckdb
 
-from transit_engine.clean_manifest import SCHEDULED_STOP_TIMES, TRIP_DAYS
+from transit_engine.clean_manifest import (
+    ACCESSIBILITY_VERSION,
+    SCHEDULED_STOP_TIMES,
+    TRIP_DAYS,
+)
 from transit_engine.measures.model import (
     ACCESSIBILITY_ID,
     SERVICE_OFFERED_ID,
@@ -40,6 +44,7 @@ from transit_engine.series import (
     local_hour_sql,
     local_offset_periods,
 )
+from transit_engine.store import table_scan
 
 OFFERED_COLUMNS = {
     "scheduled_trips": Text("Scheduled trips", "Trajets prévus"),
@@ -117,13 +122,14 @@ def offered_rows(
         )
     first_stop_hour = local_hour_sql(conn, "first_stop", question.start, question.end)
     entity = entity_sql(None, question.group, "local_hour")
-    scope_params: list[object] = [
+    sched_scan = table_scan(
         paths[family.tables[0]],
-        question.city,
-        version,
-        question.start,
-        question.end,
-    ]
+        city=question.city,
+        version=version,
+        start=question.start,
+        end=question.end,
+        alias="s",
+    )
     type_cut, type_params = trip_type_cut(question, version, paths, alias="s")
     if question.departure is not None:
         # Departure cuts require the trip's first stop across all stops before stop_id filtering.
@@ -142,8 +148,7 @@ def offered_rows(
                     min(stop_time) OVER (
                         PARTITION BY s.service_date, s.trip_id
                     ) AS scheduled_start_utc
-                FROM read_parquet(?, hive_partitioning = false) s
-                WHERE s.provider = ? AND s.cleaning_version = ? AND s.service_date BETWEEN ? AND ?
+                {sched_scan.from_where}
                     AND s.route_id IS NOT NULL {" ".join(trip_filters)} {type_cut}
             ), trip_starts AS (
                 SELECT service_date, route_id, direction_id, min(stop_time) AS first_stop
@@ -151,21 +156,22 @@ def offered_rows(
                 GROUP BY service_date, route_id, direction_id, trip_id
             )
         """
-        query_params = [*scope_params, *trip_params, *type_params, *parameters, *filter_params]
+        query_params = [
+            *sched_scan.params, *trip_params, *type_params, *parameters, *filter_params
+        ]
     else:
         timetable_sql = f"""
             trip_starts AS (
                 SELECT s.service_date, s.route_id, s.direction_id,
                     min(coalesce(s.scheduled_departure_utc, s.scheduled_arrival_utc)) AS first_stop
-                FROM read_parquet(?, hive_partitioning = false) s
-                WHERE s.provider = ? AND s.cleaning_version = ? AND s.service_date BETWEEN ? AND ?
+                {sched_scan.from_where}
                     AND s.route_id IS NOT NULL
                     AND coalesce(s.scheduled_departure_utc, s.scheduled_arrival_utc) IS NOT NULL
                     AND {cut} {type_cut}
                 GROUP BY s.service_date, s.route_id, s.direction_id, s.trip_id
             )
         """
-        query_params = [*scope_params, *parameters, *type_params, *filter_params]
+        query_params = [*sched_scan.params, *parameters, *type_params, *filter_params]
     rows = conn.execute(
         f"""
         WITH {timetable_sql}, departures AS (
@@ -380,7 +386,6 @@ def accessibility_rows(
     _group: EntityKind | None,
 ) -> dict[EntityKey, Batch]:
     counts: Counter[str] = Counter()
-    window = [question.city, version, question.start, question.end]
     periods = (
         local_offset_periods(conn, question.start, question.end)
         if question.has_time_cut
@@ -407,30 +412,38 @@ def accessibility_rows(
                 filters.append(f"({trip_hour}) = ?")
                 parameters.append(value)
             elif name == "stop":
+                stop_exists = table_scan(paths[SCHEDULED_STOP_TIMES], alias="s")
                 filters.append(
-                    "EXISTS (SELECT 1 FROM read_parquet(?, hive_partitioning = false) s"
+                    f"EXISTS (SELECT 1 FROM {stop_exists.relation}"
                     " WHERE s.provider = t.provider AND s.cleaning_version = t.cleaning_version"
                     " AND s.service_date = t.service_date AND s.trip_id = t.trip_id"
                     " AND s.stop_id = ?)"
                 )
-                parameters.extend([paths[SCHEDULED_STOP_TIMES], value])
+                parameters.extend([*stop_exists.params, value])
         if (hours := question.hour_range()) is not None:
             clause, bounds = hour_range_sql(trip_hour, hours)
             filters.append(clause)
             parameters.extend(bounds)
         rt_clause, rt_params = route_type_clause(question.route_type, version, alias="t")
+        trip_scan = table_scan(
+            paths[TRIP_DAYS],
+            city=question.city,
+            version=version,
+            start=question.start,
+            end=question.end,
+            alias="t",
+        )
         trips = conn.execute(
             f"""
             SELECT count(*),
                 count(*) FILTER (WHERE wheelchair_accessible = 1),
                 count(*) FILTER (WHERE wheelchair_accessible = 2),
                 count(*) FILTER (WHERE wheelchair_accessible = 0)
-            FROM read_parquet(?, hive_partitioning = false) t
-            WHERE t.provider = ? AND t.cleaning_version = ?
-                AND t.service_date BETWEEN ? AND ? AND t.state <> 'added'
+            {trip_scan.from_where}
+                AND t.state <> 'added'
                 AND {" AND ".join(filters) or "true"} {rt_clause}
             """,
-            [paths[TRIP_DAYS], *window, *parameters, *rt_params],
+            [*trip_scan.params, *parameters, *rt_params],
         ).fetchone()
         assert trips is not None
         trips_total, trips_accessible, trips_not_accessible, trips_no_information = trips
@@ -456,17 +469,24 @@ def accessibility_rows(
         )
         cut, parameters = cuts(question, stop_hour)
         type_cut, type_params = trip_type_cut(question, version, paths, alias="s")
+        stop_scan = table_scan(
+            paths[SCHEDULED_STOP_TIMES],
+            city=question.city,
+            version=version,
+            start=question.start,
+            end=question.end,
+            alias="s",
+        )
         rows = conn.execute(
             f"""
             SELECT s.stop_id, max(s.service_date),
                 arg_max_null(s.wheelchair_boarding, s.service_date)
-            FROM read_parquet(?, hive_partitioning = false) s
-            WHERE s.provider = ? AND s.cleaning_version = ?
-                AND s.service_date BETWEEN ? AND ? AND s.stop_id IS NOT NULL
+            {stop_scan.from_where}
+                AND s.stop_id IS NOT NULL
                 AND {cut} {type_cut}
             GROUP BY s.stop_id
             """,
-            [paths[SCHEDULED_STOP_TIMES], *window, *parameters, *type_params],
+            [*stop_scan.params, *parameters, *type_params],
         ).fetchall()
         result.stop_accessibility = {stop: (day, value) for stop, day, value in rows}
     return {(): result}
@@ -534,7 +554,7 @@ ACCESSIBILITY = Family(
     query=accessibility_rows,
     evaluator=accessibility_answer,
     minimum_sample=1,
-    minimum_cleaning_version=8,
+    minimum_cleaning_version=ACCESSIBILITY_VERSION,
     columns=ACCESSIBILITY_COUNTS,
     counts=Text(
         "Divides scheduled trips or distinct served stops declared wheelchair accessible by "

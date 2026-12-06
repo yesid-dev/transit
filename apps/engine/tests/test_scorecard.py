@@ -12,6 +12,7 @@ from typing import Any, NamedTuple
 
 import duckdb
 import pytest
+from conftest import FakeStoreIO
 from test_engine import FRIDAY, SATURDAY, THURSDAY, Trip, _build_store, http
 from test_historical_measures import _write_table, utc
 
@@ -618,19 +619,9 @@ def test_scorecard_cuts_missing_tables_and_csv(
 
 def test_scorecard_shares_day_probing_and_unifies_state_priority(
     sample: tuple[Store, list[Poll], dict[date, list[Vehicle]], list[int]],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert scorecard._state({"a": "not_tracked", "b": "not_published"}) == "not_published"
-    store = sample[0]
-    probed: list[str] = []
-    original = Store.probe_directory
-
-    def counted(
-        self: Store, conn: duckdb.DuckDBPyConnection | None, directory: str
-    ) -> tuple[bytes | None, set[str] | None]:
-        probed.append(directory)
-        return original(self, conn, directory)
-
-    monkeypatch.setattr(Store, "probe_directory", counted)
+    io = FakeStoreIO()
+    store = replace(sample[0], io=io)
     ask(store, Question(FAMILY, CITY, THURSDAY, SATURDAY))
-    assert len(probed) == len(set(probed))
+    assert len(io.probed) == len(set(io.probed))

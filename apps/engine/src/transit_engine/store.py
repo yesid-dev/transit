@@ -1,14 +1,19 @@
+from __future__ import annotations
+
 import json
 import os
 import re
 import threading
 from collections import OrderedDict
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager, nullcontext
-from dataclasses import dataclass
-from datetime import date
+from contextvars import copy_context
+from dataclasses import dataclass, field, replace
+from datetime import UTC, date, datetime
 from hashlib import file_digest, sha256
 from importlib.metadata import distribution
+from itertools import batched
 from pathlib import Path
 from stat import S_ISREG
 from typing import Any, Literal, Self
@@ -19,7 +24,9 @@ from transit_engine.cancellation import check_query, track_connection
 from transit_engine.clean_manifest import (
     ALERT_VERSION,
     ALERTS,
+    ROUTE_TYPE_VERSION,
     SEGMENT_RUNS_VERSION,
+    STOP_ELIGIBILITY_VERSION,
     STOP_EVENTS,
     STRETCH_VERSION,
     TRIP_DAYS,
@@ -38,6 +45,237 @@ _R2_ENDPOINT = re.compile(r"[a-z0-9-]+\.r2\.cloudflarestorage\.com")
 _COLD_VERIFIED_MAX = 4096
 _COLD_VERIFIED_LOCK = threading.Lock()
 _COLD_VERIFIED: OrderedDict[tuple[str, str, str, str, str], dict[str, int]] = OrderedDict()
+_PARQUET_SCHEMA_CACHE: OrderedDict[tuple[str, int, int] | str, frozenset[str]] = OrderedDict()
+_PARQUET_SCHEMA_LOCK = threading.Lock()
+_MAX_SCHEMA_CACHE = 4096
+ROUTE_WITHOUT_LIVE_DATA = "route_without_live_data"
+
+
+def has_route_type(version: str | int) -> bool:
+    """Return whether clean edition ``version`` carries ``route_type`` on ``trip_days``."""
+    return int(version) >= ROUTE_TYPE_VERSION
+
+
+def route_type_clause(
+    route_type: int | None, version: str | int, *, alias: str = ""
+) -> tuple[str, list[object]]:
+    """Build a ``route_type`` filter clause that fails closed before ``ROUTE_TYPE_VERSION``."""
+    if route_type is None:
+        return "", []
+    if not has_route_type(version):
+        return "AND false", []
+    prefix = f"{alias}." if alias else ""
+    return f"AND {prefix}route_type = ?", [route_type]
+
+
+def scheduled_live_trip_sql(alias: str = "") -> str:
+    """SQL predicate for scheduled trips on lines with live data."""
+    prefix = f"{alias}." if alias else ""
+    return f"{prefix}scheduled_start_utc IS NOT NULL AND {prefix}route_has_live_data"
+
+
+def trip_without_live_data_sql(alias: str = "") -> str:
+    """SQL predicate for trip rows marked as belonging to a line without live data."""
+    prefix = f"{alias}." if alias else ""
+    return f"{prefix}state_reason IS NOT DISTINCT FROM '{ROUTE_WITHOUT_LIVE_DATA}'"
+
+
+def trip_has_live_data(route_has_live_data: object, state_reason: object) -> bool:
+    """Return whether one trip_days row belongs to a line with live data."""
+    return bool(route_has_live_data) and state_reason != ROUTE_WITHOUT_LIVE_DATA
+
+
+def stop_without_live_data_sql(version: str | int) -> str:
+    """SQL predicate for stop-event rows excluded because their line has no live data."""
+    if int(version) >= STOP_ELIGIBILITY_VERSION:
+        return f"trip_exclusion_reason IS NOT DISTINCT FROM '{ROUTE_WITHOUT_LIVE_DATA}'"
+    return "NOT added AND NOT cancelled AND NOT route_has_live_data"
+
+
+def parquet_relation(
+    *,
+    alias: str = "",
+    union_by_name: bool = False,
+    filename: bool = False,
+) -> str:
+    """Build a parameterized DuckDB ``read_parquet`` relation expression."""
+    options = ["hive_partitioning = false"]
+    if union_by_name:
+        options.append("union_by_name = true")
+    if filename:
+        options.append("filename = true")
+    source = f"read_parquet(?, {', '.join(options)})"
+    return f"{source} {alias}" if alias else source
+
+
+def parquet_scope(
+    *,
+    alias: str = "",
+    multi_version: bool = False,
+    dated: Literal["none", "day", "range"] = "none",
+) -> str:
+    """Build the provider, clean edition, and optional service-date scope predicate."""
+    prefix = f"{alias}." if alias else ""
+    version_op = "= ANY(?)" if multi_version else "= ?"
+    clauses = [f"{prefix}provider = ?", f"{prefix}cleaning_version {version_op}"]
+    if dated == "day":
+        clauses.append(f"{prefix}service_date = ?")
+    elif dated == "range":
+        clauses.append(f"{prefix}service_date BETWEEN ? AND ?")
+    return " AND ".join(clauses)
+
+
+@dataclass(frozen=True)
+class TableScan:
+    """One scoped Parquet scan built by Store."""
+
+    relation: str
+    where: str
+    relation_params: tuple[object, ...]
+    where_params: tuple[object, ...]
+
+    @property
+    def params(self) -> tuple[object, ...]:
+        return (*self.relation_params, *self.where_params)
+
+    @property
+    def from_where(self) -> str:
+        if self.where:
+            return f"FROM {self.relation}\nWHERE {self.where}"
+        return f"FROM {self.relation}"
+
+
+def table_scan(
+    paths: str | Sequence[str],
+    *,
+    city: str | None = None,
+    version: str | int | Sequence[str] | None = None,
+    day: date | None = None,
+    start: date | None = None,
+    end: date | None = None,
+    alias: str = "",
+    union_by_name: bool = False,
+    filename: bool = False,
+) -> TableScan:
+    """Build a scoped Parquet scan for one file or list of files."""
+    relation = parquet_relation(alias=alias, union_by_name=union_by_name, filename=filename)
+    bound_paths: object = paths if isinstance(paths, str) else list(paths)
+    if city is None:
+        return TableScan(relation, "", (bound_paths,), ())
+    if version is None:
+        raise ValueError("version is required when city scope is set")
+    if isinstance(version, (str, int)):
+        multi_version = False
+        bound_version: object = str(version)
+    else:
+        multi_version = True
+        bound_version = list(version)
+    if day is not None:
+        where = parquet_scope(alias=alias, multi_version=multi_version, dated="day")
+        where_params: tuple[object, ...] = (city, bound_version, day)
+    elif start is not None and end is not None:
+        where = parquet_scope(alias=alias, multi_version=multi_version, dated="range")
+        where_params = (city, bound_version, start, end)
+    else:
+        where = parquet_scope(alias=alias, multi_version=multi_version, dated="none")
+        where_params = (city, bound_version)
+    return TableScan(relation, where, (bound_paths,), where_params)
+
+
+def _schema_key(path: str) -> tuple[str, int, int] | str:
+    if path.startswith("s3://"):
+        return path
+    info = Path(path).stat()
+    return (path, info.st_mtime_ns, info.st_size)
+
+
+def _normalize_schema_path(path: str) -> str:
+    return path if path.startswith("s3://") else Path(path).as_posix()
+
+
+def parquet_has_column(
+    conn: duckdb.DuckDBPyConnection, paths: str | Sequence[str], column: str
+) -> bool:
+    """Check whether any Parquet file in ``paths`` declares ``column`` (with bounded caching)."""
+    file_list = [paths] if isinstance(paths, str) else list(paths)
+    if not file_list:
+        return False
+    missing: list[tuple[str, str, tuple[str, int, int] | str]] = []
+    with _PARQUET_SCHEMA_LOCK:
+        for path in file_list:
+            key = _schema_key(path)
+            cols = _PARQUET_SCHEMA_CACHE.get(key)
+            if cols is None:
+                missing.append((path, _normalize_schema_path(path), key))
+            else:
+                _PARQUET_SCHEMA_CACHE.move_to_end(key)
+                if column in cols:
+                    return True
+    if not missing:
+        return False
+    by_file: dict[str, set[str]] = {normalized: set() for _, normalized, _ in missing}
+    for file_name, name in conn.execute(
+        "SELECT file_name, name FROM parquet_schema(?)",
+        [[path for path, _, _ in missing]],
+    ).fetchall():
+        normalized = _normalize_schema_path(file_name)
+        if normalized in by_file:
+            by_file[normalized].add(name)
+    found = False
+    with _PARQUET_SCHEMA_LOCK:
+        for _, normalized, key in missing:
+            cols = frozenset(by_file[normalized])
+            _PARQUET_SCHEMA_CACHE[key] = cols
+            _PARQUET_SCHEMA_CACHE.move_to_end(key)
+            if column in cols:
+                found = True
+        while len(_PARQUET_SCHEMA_CACHE) > _MAX_SCHEMA_CACHE:
+            _PARQUET_SCHEMA_CACHE.popitem(last=False)
+    return found
+
+
+class StoreIO:
+    """Default storage IO seam for Store; tests can subclass to intercept or fake remote IO."""
+
+    def connect(self, store: Store) -> duckdb.DuckDBPyConnection:
+        return store._connect_default()
+
+    def list_glob(
+        self,
+        store: Store,
+        conn: duckdb.DuckDBPyConnection | None,
+        directory: str,
+        pattern: str,
+    ) -> list[str]:
+        return store._list_glob_default(conn, directory, pattern)
+
+    def read_bytes(
+        self,
+        store: Store,
+        conn: duckdb.DuckDBPyConnection | None,
+        path: str,
+        *,
+        present: set[str] | None = None,
+    ) -> bytes | None:
+        return store._read_bytes_default(conn, path, present=present)
+
+    def file_size(
+        self,
+        store: Store,
+        conn: duckdb.DuckDBPyConnection | None,
+        path: str,
+        *,
+        present: set[str] | None = None,
+    ) -> int | None:
+        return store._file_size_default(conn, path, present=present)
+
+    def probe_directory(
+        self,
+        store: Store,
+        conn: duckdb.DuckDBPyConnection | None,
+        directory: str,
+    ) -> tuple[bytes | None, set[str] | None]:
+        return store._probe_directory_default(conn, directory)
 
 
 def _cold_cache_get(key: tuple[str, str, str, str, str]) -> dict[str, int]:
@@ -146,7 +384,7 @@ class DayInspection:
 
 
 class ProbeSession:
-    def __init__(self, store: "Store") -> None:
+    def __init__(self, store: Store) -> None:
         self._store = store
         self._stack = ExitStack()
         self._conn: duckdb.DuckDBPyConnection | None = None
@@ -179,6 +417,170 @@ class Store:
     max_temp_mib: int = 2048
     cold_r2_root: str | None = None
     cold_s3_endpoint: str | None = None
+    io: StoreIO | None = field(default=None, repr=False, compare=False)
+
+    @property
+    def can_cache_partials(self) -> bool:
+        return self.partial_results is not None and self.s3_endpoint is None
+
+    def with_default_partial_results(self) -> Store:
+        if self.s3_endpoint is not None or self.partial_results is not None:
+            return self
+        return replace(self, partial_results=PartialResults())
+
+    def supports_route_type(self, version: str | int | None = None) -> bool:
+        return has_route_type(self.cleaning_version if version is None else version)
+
+    def scan(
+        self,
+        paths: str | Sequence[str],
+        *,
+        city: str | None = None,
+        version: str | int | Sequence[str] | None = None,
+        day: date | None = None,
+        start: date | None = None,
+        end: date | None = None,
+        alias: str = "",
+        union_by_name: bool = False,
+        filename: bool = False,
+    ) -> TableScan:
+        resolved_version = (
+            self.cleaning_version if city is not None and version is None else version
+        )
+        return table_scan(
+            paths,
+            city=city,
+            version=resolved_version,
+            day=day,
+            start=start,
+            end=end,
+            alias=alias,
+            union_by_name=union_by_name,
+            filename=filename,
+        )
+
+    def parquet_has_column(
+        self,
+        conn: duckdb.DuckDBPyConnection,
+        paths: str | Sequence[str],
+        column: str,
+    ) -> bool:
+        return parquet_has_column(conn, paths, column)
+
+    def mirror_revision(self) -> int | None:
+        if self.s3_endpoint is not None:
+            return None
+        try:
+            return self.mirror_stamp().stat().st_mtime_ns
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+
+    def local_receipts(self, providers: Iterable[dict[str, Any]]) -> str | None:
+        """Attach local record and stretch receipts to providers and return their digest."""
+        if self.s3_endpoint is not None:
+            return None
+        receipts: dict[str, dict[str, Any]] = {}
+        for provider in providers:
+            city = str(provider["id"])
+            record_receipts = self.record_receipts(city)
+            stretch_receipts = self.stretch_receipts(city)
+            provider["record_receipts"] = record_receipts
+            provider["stretch_receipts"] = stretch_receipts
+            receipts[city] = {"record": record_receipts, "stretch": stretch_receipts}
+        return sha256(json.dumps(receipts, sort_keys=True).encode()).hexdigest()
+
+    def read_side_file(
+        self,
+        relative_path: str,
+        *,
+        conn: duckdb.DuckDBPyConnection | None = None,
+    ) -> bytes | None:
+        path = f"{self.root.rstrip('/')}/{relative_path.lstrip('/')}"
+        if not self._is_remote_path(path):
+            return self.read_bytes(None, path)
+        if conn is not None:
+            return self.read_bytes(conn, path)
+        with track_connection(self.connect()) as active_conn:
+            return self.read_bytes(active_conn, path)
+
+    def read_local_cold_manifest(
+        self,
+        city: str,
+        day: date,
+        version: str,
+        required_tables: tuple[str, ...],
+    ) -> tuple[dict[str, Any], str] | None:
+        """Validate a local cold day's manifest and .cold-r2 marker without touching R2."""
+        if self.s3_endpoint is not None or not self.cold_r2_root or not CITY.fullmatch(city):
+            return None
+        day_dir = Path(self.root) / city / day.isoformat() / f"v{version}"
+        try:
+            manifest_bytes = (day_dir / "manifest.json").read_bytes()
+            cold_raw = (day_dir / COLD_MARKER).read_bytes()
+        except OSError:
+            return None
+        receipt_sha = sha256(manifest_bytes).hexdigest()
+        if not parse_cold_marker(cold_raw, receipt_sha):
+            return None
+        parsed = parse_manifest(manifest_bytes, city, day.isoformat(), version)
+        if parsed is None:
+            return None
+        manifest, identities = parsed
+        if not identities or not all(table in identities for table in required_tables):
+            return None
+        return manifest, receipt_sha
+
+    def probe_days(
+        self,
+        conn: duckdb.DuckDBPyConnection,
+        city: str,
+        days: Sequence[date],
+        tables: tuple[str, ...],
+        *,
+        receipts: dict[str, bytes] | None = None,
+    ) -> dict[date, CheckedDay]:
+        """Overlap independent receipt checks on remote storage."""
+        if self.s3_endpoint is None or len(days) <= 1:
+            return {}
+        conn.execute("SET enable_http_metadata_cache = true")
+
+        def check(day: date) -> tuple[date, CheckedDay, dict[str, bytes]]:
+            receipt: dict[str, bytes] = {}
+            with track_connection(conn.cursor()) as cursor:
+                checked = self.query_day(cursor, city, day, tables, receipts=receipt)
+            return day, checked, receipt
+
+        checked_days: dict[date, CheckedDay] = {}
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            for chunk in batched(days, 16):
+                futures = [executor.submit(copy_context().run, check, day) for day in chunk]
+                for future in futures:
+                    day, checked, receipt = future.result()
+                    checked_days[day] = checked
+                    if receipts is not None:
+                        receipts.update(receipt)
+        return checked_days
+
+    def configure_broad_scan(self, conn: duckdb.DuckDBPyConnection) -> None:
+        """Fetch small remote Parquet files in one request on broad multi-day scans."""
+        if self.s3_endpoint is not None:
+            conn.execute("SET force_download_threshold = 8388608")
+
+    def stretch_stamp(self, city: str) -> tuple[str, str, str]:
+        """Key local stretch answers by today, stretch receipts digest, and mirror stamp."""
+        today = datetime.now(UTC).date().isoformat()
+        if self.s3_endpoint is not None:
+            return today, "-", "-"
+        receipts = self.stretch_receipts(city)
+        digest = sha256(json.dumps(receipts, sort_keys=True).encode()).hexdigest()
+        revision = self.mirror_revision()
+        return today, digest, "-" if revision is None else str(revision)
+
+    def remote_stretch_store(self, conn: duckdb.DuckDBPyConnection) -> Store | None:
+        """Return an R2 Store for stretch days older than the local mirror, or None."""
+        if self.s3_endpoint is not None:
+            return None
+        return remote_stretch_store_from_env(conn)
 
     @classmethod
     def from_env(cls) -> Self:
@@ -241,6 +643,11 @@ class Store:
         )
 
     def connect(self) -> duckdb.DuckDBPyConnection:
+        if self.io is not None:
+            return self.io.connect(self)
+        return self._connect_default()
+
+    def _connect_default(self) -> duckdb.DuckDBPyConnection:
         check_query()
         if self.temp_dir and self.max_temp_mib > 0:
             temp_directory = self.temp_dir
@@ -346,6 +753,13 @@ class Store:
     def list_glob(
         self, conn: duckdb.DuckDBPyConnection | None, directory: str, pattern: str
     ) -> list[str]:
+        if self.io is not None:
+            return self.io.list_glob(self, conn, directory, pattern)
+        return self._list_glob_default(conn, directory, pattern)
+
+    def _list_glob_default(
+        self, conn: duckdb.DuckDBPyConnection | None, directory: str, pattern: str
+    ) -> list[str]:
         if self._is_remote_path(directory):
             assert conn is not None
             return [
@@ -357,6 +771,17 @@ class Store:
         return [path.as_posix() for path in Path(directory).glob(pattern)]
 
     def read_bytes(
+        self,
+        conn: duckdb.DuckDBPyConnection | None,
+        path: str,
+        *,
+        present: set[str] | None = None,
+    ) -> bytes | None:
+        if self.io is not None:
+            return self.io.read_bytes(self, conn, path, present=present)
+        return self._read_bytes_default(conn, path, present=present)
+
+    def _read_bytes_default(
         self,
         conn: duckdb.DuckDBPyConnection | None,
         path: str,
@@ -384,6 +809,17 @@ class Store:
         *,
         present: set[str] | None = None,
     ) -> int | None:
+        if self.io is not None:
+            return self.io.file_size(self, conn, path, present=present)
+        return self._file_size_default(conn, path, present=present)
+
+    def _file_size_default(
+        self,
+        conn: duckdb.DuckDBPyConnection | None,
+        path: str,
+        *,
+        present: set[str] | None = None,
+    ) -> int | None:
         if self._is_remote_path(path):
             assert conn is not None
             if present is not None and path not in present:
@@ -398,6 +834,13 @@ class Store:
         return info.st_size if S_ISREG(info.st_mode) else None
 
     def probe_directory(
+        self, conn: duckdb.DuckDBPyConnection | None, directory: str
+    ) -> tuple[bytes | None, set[str] | None]:
+        if self.io is not None:
+            return self.io.probe_directory(self, conn, directory)
+        return self._probe_directory_default(conn, directory)
+
+    def _probe_directory_default(
         self, conn: duckdb.DuckDBPyConnection | None, directory: str
     ) -> tuple[bytes | None, set[str] | None]:
         marker = f"{directory}/manifest.json"
@@ -904,3 +1347,26 @@ class Store:
                 return file_digest(stream, "sha256").hexdigest() == digest
         except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
             return False
+
+
+def remote_stretch_store_from_env(conn: duckdb.DuckDBPyConnection) -> Store | None:
+    """Configure an R2 Store for stretch days older than the local mirror, or return None."""
+    root = os.environ.get("ENGINE_STRETCH_R2_ROOT", "")
+    if not root:
+        return None
+    endpoint = os.environ.get("TRANSIT1_R2_ENDPOINT", "").removeprefix("https://").rstrip("/")
+    key = os.environ.get("TRANSIT1_R2_READ_ACCESS_KEY_ID", "")
+    secret = os.environ.get("TRANSIT1_R2_READ_SECRET_ACCESS_KEY", "")
+    if not re.fullmatch(r"s3://[a-z0-9][a-z0-9.-]*", root.rstrip("/")) or not (
+        _R2_ENDPOINT.fullmatch(endpoint) and key and secret
+    ):
+        raise ValueError("ENGINE_STRETCH_R2_ROOT needs an s3:// bucket and the R2 read key")
+    load_httpfs(conn)
+    conn.execute(
+        """CREATE OR REPLACE SECRET stretch_r2 (
+            TYPE s3, KEY_ID ?, SECRET ?, ENDPOINT ?, REGION 'auto', URL_STYLE 'path',
+            USE_SSL true, SCOPE ?
+        )""",
+        [key, secret, endpoint, f"{root.rstrip('/')}/stretch/"],
+    )
+    return Store(root.rstrip("/"), s3_endpoint=endpoint)

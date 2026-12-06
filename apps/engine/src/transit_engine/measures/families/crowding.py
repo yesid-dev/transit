@@ -41,6 +41,7 @@ from transit_engine.series import (
     local_hour_sql,
     local_offset_periods,
 )
+from transit_engine.store import table_scan
 
 OCCUPANCY_LEVELS = {
     0: (
@@ -117,7 +118,8 @@ def crowding_rows(
     join = ""
     direction = "NULL::INTEGER"
     tie_breaker = ", filename" if len(paths[VEHICLE_POSITIONS]) > 1 else ""
-    inputs: list[object] = [paths[VEHICLE_POSITIONS], question.city, version]
+    pos_scan = table_scan(paths[VEHICLE_POSITIONS], city=question.city, version=version)
+    inputs: list[object] = [*pos_scan.params]
     if question.line is not None:
         # A position on a different line can end an interval on the requested line.
         # Keep the whole partition for every vehicle seen on the requested line.
@@ -126,8 +128,7 @@ def crowding_rows(
             SELECT provider, cleaning_version, service_date, trip_id, route_id, stop_id,
                 vehicle_id, captured_at_utc, last_seen_at_utc, readings, occupancy_status,
                 occupancy_percentage{tie_breaker}
-            FROM read_parquet(?, hive_partitioning = false)
-            WHERE provider = ? AND cleaning_version = ?
+            {pos_scan.from_where}
         ), line_vehicles AS (
             SELECT DISTINCT vehicle_id FROM raw_positions WHERE route_id = ?
         ), sequenced AS (
@@ -154,8 +155,7 @@ def crowding_rows(
                 occupancy_percentage, lead(captured_at_utc) OVER (
                     PARTITION BY vehicle_id ORDER BY captured_at_utc{tie_breaker}
                 ) AS next_start
-            FROM read_parquet(?, hive_partitioning = false)
-            WHERE provider = ? AND cleaning_version = ?
+            {pos_scan.from_where}
         )"""
     if (
         question.direction is not None
@@ -164,12 +164,13 @@ def crowding_rows(
     ):
         if question.direction is not None or question.group == "direction":
             direction = "t.direction_id"
-        join = """
-            LEFT JOIN read_parquet(?, hive_partitioning = false) t
+        trip_join_scan = table_scan(paths[TRIP_DAYS], alias="t")
+        join = f"""
+            LEFT JOIN {trip_join_scan.relation}
               ON (v.provider, v.cleaning_version, v.service_date, v.trip_id) =
                  (t.provider, t.cleaning_version, t.service_date, t.trip_id)
         """
-        inputs.append(paths[TRIP_DAYS])
+        inputs.extend(trip_join_scan.params)
     rt_clause, rt_params = route_type_clause(question.route_type, version, alias="t")
     weight = vehicle_duration_us_sql(
         "captured_at_utc", "last_seen_at_utc", "tail_us", "cadence_us"

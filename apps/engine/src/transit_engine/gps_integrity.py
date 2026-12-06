@@ -209,7 +209,7 @@ def compute_day_gps_integrity(
         if try_rollup:
             from_rollup = _try_load_day_gps_rollup(
                 store,
-                conn if store.s3_endpoint is not None else None,
+                conn,
                 city,
                 version,
                 day,
@@ -227,6 +227,7 @@ def compute_day_gps_integrity(
             else "false"
         )
         dist_sql = _haversine_sql("prev_lat", "prev_lon", "latitude", "longitude")
+        pos_scan = store.scan(positions_path, city=city, version=version)
         base_cte = f"""
             WITH raw_pos AS (
                 SELECT
@@ -243,8 +244,7 @@ def compute_day_gps_integrity(
                         AND abs(latitude) < {NULL_ISLAND_EPSILON_DEG}
                         AND abs(longitude) < {NULL_ISLAND_EPSILON_DEG}
                     ) AS is_null_island
-                FROM read_parquet(?, hive_partitioning = false)
-                WHERE provider = ? AND cleaning_version = ?
+                {pos_scan.from_where}
             ), classified AS (
                 SELECT
                     *,
@@ -338,7 +338,7 @@ def compute_day_gps_integrity(
                 FROM flagged_jumps
             )
         """
-        params: list[object] = [positions_path, city, version]
+        params: list[object] = [*pos_scan.params]
         if has_bounds:
             params.extend([west, east, south, north])
 
@@ -536,7 +536,7 @@ def gps_integrity(store: Store, city: str, start: date, end: date) -> dict[str, 
             if status == "present" and receipt_sha is not None:
                 hydrated = _try_load_day_gps_rollup(
                     store,
-                    probe_session.connection if store.s3_endpoint is not None else None,
+                    probe_session.connection,
                     city,
                     version,
                     day,

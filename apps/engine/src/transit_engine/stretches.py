@@ -18,20 +18,17 @@ speed is the speed at the same boundary from the fast end, in whole km/h.
 """
 
 import json
-import os
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
-from hashlib import sha256
-from pathlib import Path
+from datetime import date
 
 import duckdb
 
 from transit_engine.cancellation import check_query
 from transit_engine.clean_manifest import STRETCH_VERSION
 from transit_engine.series import local_hour_sql
-from transit_engine.store import CITY, Store, load_httpfs
+from transit_engine.store import CITY, Store, remote_stretch_store_from_env, table_scan
 
 TABLES = ("stretches", "stretch_passes", "stretch_summary")
 MONTH_TABLES = ("stretches", "stretch_summary")
@@ -178,19 +175,7 @@ def month_rollup(
 
 def stretch_stamp(store: Store, city: str) -> tuple[str, str, str]:
     """Key local stretch answers by today, stretch receipts digest, and mirror stamp."""
-
-    def changed(path: Path) -> str:
-        try:
-            return str(path.stat().st_mtime_ns)
-        except (FileNotFoundError, NotADirectoryError):
-            return "-"
-
-    today = datetime.now(UTC).date().isoformat()
-    if store.s3_endpoint:
-        return today, "-", "-"
-    receipts = store.stretch_receipts(city)
-    digest = sha256(json.dumps(receipts, sort_keys=True).encode()).hexdigest()
-    return today, digest, changed(store.mirror_stamp())
+    return store.stretch_stamp(city)
 
 
 def remote_stretches(conn: duckdb.DuckDBPyConnection) -> Store | None:
@@ -199,25 +184,7 @@ def remote_stretches(conn: duckdb.DuckDBPyConnection) -> Store | None:
     The engine host keeps the latest 30 days. With ``ENGINE_STRETCH_R2_ROOT`` and the
     R2 read key, older days are read from R2 with the same receipt checks.
     """
-    root = os.environ.get("ENGINE_STRETCH_R2_ROOT", "")
-    if not root:
-        return None
-    endpoint = os.environ.get("TRANSIT1_R2_ENDPOINT", "").removeprefix("https://").rstrip("/")
-    key = os.environ.get("TRANSIT1_R2_READ_ACCESS_KEY_ID", "")
-    secret = os.environ.get("TRANSIT1_R2_READ_SECRET_ACCESS_KEY", "")
-    if not re.fullmatch(r"s3://[a-z0-9][a-z0-9.-]*", root.rstrip("/")) or not (
-        re.fullmatch(r"[a-z0-9-]+\.r2\.cloudflarestorage\.com", endpoint) and key and secret
-    ):
-        raise ValueError("ENGINE_STRETCH_R2_ROOT needs an s3:// bucket and the R2 read key")
-    load_httpfs(conn)
-    conn.execute(
-        """CREATE OR REPLACE SECRET stretch_r2 (
-            TYPE s3, KEY_ID ?, SECRET ?, ENDPOINT ?, REGION 'auto', URL_STYLE 'path',
-            USE_SSL true, SCOPE ?
-        )""",
-        [key, secret, endpoint, f"{root.rstrip('/')}/stretch/"],
-    )
-    return Store(root.rstrip("/"), s3_endpoint=endpoint)
+    return remote_stretch_store_from_env(conn)
 
 
 @dataclass(frozen=True)
@@ -257,10 +224,6 @@ class Cut:
         return f"(hour >= ? {'AND' if start < end else 'OR'} hour < ?)"
 
 
-def _listed(files: Sequence[str]) -> str:
-    return "[" + ", ".join(["?"] * len(files)) + "]"
-
-
 def _cells_sql(
     conn: duckdb.DuckDBPyConnection,
     cut: Cut,
@@ -284,7 +247,7 @@ def _cells_sql(
             if not sources:
                 continue
             # A month counts its passes by day type; read_window already chose the days.
-            files = [paths["stretch_summary"] for paths in sources]
+            summary_scan = table_scan([paths["stretch_summary"] for paths in sources])
             if kind == "weekend":
                 day_cut = "AND day_type IN ('saturday', 'sunday')"
                 day_params: list[object] = []
@@ -296,17 +259,17 @@ def _cells_sql(
                 day_params = []
             parts.append(f"""
                 SELECT stretch_key, pass_seconds, speed_kmh, passes
-                FROM read_parquet({_listed(files)}, hive_partitioning = false)
+                FROM {summary_scan.relation}
                 WHERE {cut.hour_sql} {type_cut} {day_cut}
             """)
-            summary += [*files, *typed, *day_params]
+            summary += [*summary_scan.params, *typed, *day_params]
         union = " UNION ALL ".join(parts)
         sql = f"""SELECT stretch_key, pass_seconds, speed_kmh, sum(passes) AS n
             FROM ({union}) GROUP BY ALL"""
         return sql, summary
-    passes = [paths["stretch_passes"] for paths in days]
+    passes_scan = table_scan([paths["stretch_passes"] for paths in days])
     inner_filters = ["gap_seconds <= ?", "moving_speed_kmh IS NOT NULL"]
-    parameters: list[object] = [*passes, MAX_GAP_SECONDS]
+    parameters: list[object] = [*passes_scan.params, MAX_GAP_SECONDS]
     if cut.lines:
         inner_filters.append("route_id = ANY(?)")
         parameters.append(list(cut.lines))
@@ -316,10 +279,12 @@ def _cells_sql(
     parameters.extend(cut.hours)
     join = ""
     if cut.route_type is not None:
-        trips = _listed(trip_days)
-        join = f"""JOIN (SELECT DISTINCT service_date, trip_id FROM read_parquet({trips},
-            hive_partitioning = false) WHERE route_type = ?) t USING (service_date, trip_id)"""
-        parameters += [*trip_days, cut.route_type]
+        trips_scan = table_scan(trip_days)
+        join = (
+            f"JOIN (SELECT DISTINCT service_date, trip_id FROM {trips_scan.relation}"
+            " WHERE route_type = ?) t USING (service_date, trip_id)"
+        )
+        parameters += [*trips_scan.params, cut.route_type]
     hour_expr = (
         local_hour_sql(conn, "entered_at", start, end)
         if start is not None and end is not None
@@ -335,7 +300,7 @@ def _cells_sql(
                 SELECT service_date, trip_id, from_stop, to_stop, pieces, piece,
                     entered_at, exited_at, moving_speed_kmh,
                     {hour_expr} AS hour
-                FROM read_parquet({_listed(passes)}, hive_partitioning = false)
+                FROM {passes_scan.relation}
                 WHERE {" AND ".join(inner_filters)}
             )
             WHERE {cut.hour_sql}
@@ -367,17 +332,19 @@ def stretch_readings(
     if months and cut.by_line:
         raise ValueError("Month rollups hold no line or direction")
     check_query()
-    stretch_files = [paths["stretches"] for paths in (*days, *months)]
+    stretches_scan = table_scan(
+        [paths["stretches"] for paths in (*days, *months)], union_by_name=True
+    )
     # The latest day names each stretch's geometry; keys are the same on every day.
     conn.execute(
-        """CREATE OR REPLACE TEMP TABLE stretch_keys AS
+        f"""CREATE OR REPLACE TEMP TABLE stretch_keys AS
         SELECT * EXCLUDE (rank) FROM (
             SELECT stretch_key, from_stop, to_stop, pieces, piece, length_m,
                 from_lat, from_lon, to_lat, to_lon,
                 row_number() OVER (PARTITION BY stretch_key ORDER BY service_date DESC) AS rank
-            FROM read_parquet(?, hive_partitioning = false, union_by_name = true)
+            FROM {stretches_scan.relation}
         ) WHERE rank = 1""",
-        [stretch_files],
+        [*stretches_scan.params],
     )
     cells, parameters = _cells_sql(conn, cut, days, months, trip_days, day_type, start, end)
     rows = conn.execute(
