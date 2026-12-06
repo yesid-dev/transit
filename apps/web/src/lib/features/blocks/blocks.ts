@@ -2,6 +2,7 @@ import { intl, type Locale } from '#lib/i18n/index.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import type { BlockShifts } from '#lib/server/engine.ts';
 import { choose } from '#lib/features/record/recordText.ts';
+import { blocksNotPublished, type AgencyName } from '#lib/site/presenter.ts';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86_400_000;
@@ -137,10 +138,6 @@ const REASON_COPY: Record<string, [string, string]> = {
 		'Block IDs are not stored for this service date yet. Vehicle shift lookup by vehicle number or line is still available.',
 		'Les identifiants de bloc ne sont pas encore enregistrés pour cette date de service. La recherche par numéro de véhicule ou par ligne reste disponible.',
 	],
-	blocks_not_published: [
-		'This agency did not publish GTFS block IDs on this service date. Inspect a vehicle shift by vehicle number or line instead.',
-		'Cette société de transport n’a pas publié d’identifiants de bloc GTFS à cette date de service. Inspectez plutôt un quart par numéro de véhicule ou par ligne.',
-	],
 	entity_not_found: [
 		'No scheduled trips matched this block or vehicle on this service date.',
 		'Aucun trajet prévu ne correspond à ce bloc ou véhicule à cette date de service.',
@@ -175,7 +172,13 @@ const REASON_COPY: Record<string, [string, string]> = {
 	],
 };
 
-export function formatBlocksReason(reason: string | null, locale: Locale): string {
+/** Why a day has no blocks to show; a gap of the agency names it. */
+export function formatBlocksReason(
+	reason: string | null,
+	locale: Locale,
+	agency: AgencyName | null = null,
+): string {
+	if (reason === 'blocks_not_published') return blocksNotPublished(agency, locale, 'lookup');
 	if (reason && REASON_COPY[reason]) return choose(locale, ...REASON_COPY[reason]);
 	return choose(
 		locale,
@@ -187,6 +190,7 @@ export function formatBlocksReason(reason: string | null, locale: Locale): strin
 export function formatBlockTrackingBanner(
 	tracking: BlockShifts['block_tracking'],
 	locale: Locale,
+	agency: AgencyName | null = null,
 ): string | null {
 	if (tracking === 'not_tracked') {
 		return choose(
@@ -195,12 +199,6 @@ export function formatBlockTrackingBanner(
 			'Les identifiants de bloc n’étaient pas enregistrés pour cette date de service. Affichage direct des quarts par véhicule.',
 		);
 	}
-	if (tracking === 'not_published') {
-		return choose(
-			locale,
-			'This agency did not publish GTFS block IDs on this service date. Showing vehicle shifts directly.',
-			'Cette société de transport n’a pas publié d’identifiants de bloc GTFS à cette date de service. Affichage direct des quarts par véhicule.',
-		);
-	}
+	if (tracking === 'not_published') return blocksNotPublished(agency, locale, 'shifts');
 	return null;
 }
