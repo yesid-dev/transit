@@ -6,53 +6,9 @@ import {
 	formatDelaySpan,
 	formatLayoverSeconds,
 	formatTripState,
-	parseBlocksQuery,
 } from './blocks.ts';
 
 describe('blocks helpers', () => {
-	it('parses block, vehicle and line selectors with validation and default date', () => {
-		expect(
-			parseBlocksQuery(new URLSearchParams({ block: 'BLK-1' }), { record_through: '2026-11-26' }),
-		).toEqual({
-			date: '2026-11-26',
-			mode: 'block',
-			block: 'BLK-1',
-			vehicle: null,
-			line: null,
-			invalidSelector: false,
-		});
-
-		expect(
-			parseBlocksQuery(new URLSearchParams({ date: '2026-11-20', vehicle: '4401' }), {
-				record_through: '2026-11-26',
-			}),
-		).toEqual({
-			date: '2026-11-20',
-			mode: 'vehicle',
-			block: null,
-			vehicle: '4401',
-			line: null,
-			invalidSelector: false,
-		});
-
-		expect(
-			parseBlocksQuery(new URLSearchParams({ line: '88' }), { record_through: '2026-11-26' }),
-		).toEqual({
-			date: '2026-11-26',
-			mode: 'line',
-			block: null,
-			vehicle: null,
-			line: '88',
-			invalidSelector: false,
-		});
-
-		expect(
-			parseBlocksQuery(new URLSearchParams({ vehicle: 'bad\tid' }), {
-				record_through: '2026-11-26',
-			}).invalidSelector,
-		).toBe(true);
-	});
-
 	it('formats delays, layovers, trip states and bilingual honesty notices cleanly', () => {
 		expect(formatDelaySeconds(0, 'en')).toBe('On time');
 		expect(formatDelaySeconds(240, 'en')).toBe('+4 min');

@@ -1,4 +1,4 @@
-import { isIsoDate } from '#lib/features/scheduleDiff/scheduleDiff.ts';
+import { strictIsoDate } from '#lib/record/selection.ts';
 import { getCityCatalog, getScheduleDiffCsv } from '#lib/server/engine.ts';
 import { validCityId } from '#lib/server/entityIdentity.ts';
 import { csvFilename, downloadError, invalidRecordCsv } from '#lib/server/recordCsv.ts';
@@ -17,7 +17,7 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 		line && (rawDirection === '0' || rawDirection === '1') ? rawDirection : undefined;
 
 	if (!city || !validCityId(city)) return invalidRecordCsv(lang, 'city');
-	if (!isIsoDate(before) || !isIsoDate(after) || before >= after)
+	if (!strictIsoDate(before) || !strictIsoDate(after) || before >= after)
 		return invalidRecordCsv(lang, 'dates');
 
 	const visitorIp = request.headers.get('cf-connecting-ip');

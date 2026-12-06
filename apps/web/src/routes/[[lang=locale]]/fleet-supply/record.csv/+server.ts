@@ -1,4 +1,4 @@
-import { isIsoDate } from '#lib/features/fleetSupply/fleetSupply.ts';
+import { strictIsoDate } from '#lib/record/selection.ts';
 import { getCityCatalog, getFleetSupplyCsv } from '#lib/server/engine.ts';
 import { validCityId } from '#lib/server/entityIdentity.ts';
 import { csvFilename, downloadError, invalidRecordCsv } from '#lib/server/recordCsv.ts';
@@ -13,7 +13,7 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 	const step: 15 | 60 = url.searchParams.get('step') === '15' ? 15 : 60;
 
 	if (!city || !validCityId(city)) return invalidRecordCsv(lang, 'city');
-	if (!isIsoDate(date)) return invalidRecordCsv(lang, 'dates');
+	if (!strictIsoDate(date)) return invalidRecordCsv(lang, 'dates');
 
 	const visitorIp = request.headers.get('cf-connecting-ip');
 	const catalog = await getCityCatalog(visitorIp).catch(() => null);

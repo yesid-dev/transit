@@ -1,3 +1,4 @@
+import { strictIsoDate } from '#lib/record/selection.ts';
 import type { FilterState, IdSetKey } from './state';
 import { MAP_READING_KEYS, readMapReadingFilters, writeMapReadingFilters } from './mapReadings';
 import {
@@ -9,7 +10,6 @@ import {
 	normalizeWindow,
 	normalizeSeverity,
 	isGrain,
-	isIsoDate,
 } from './state';
 
 const KEY_ORDER = [
@@ -101,7 +101,7 @@ export function fromSearchParams(sp: URLSearchParams): FilterState {
 	if (window) state.window = window;
 
 	const date = sp.get('date');
-	if (isIsoDate(date)) state.date = date;
+	if (strictIsoDate(date)) state.date = date;
 
 	const alertSeverity = normalizeSeverity(sp.get('severity'));
 	if (alertSeverity) state.alertSeverity = alertSeverity;

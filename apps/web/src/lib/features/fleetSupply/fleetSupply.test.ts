@@ -6,29 +6,9 @@ import {
 	formatFleetSupplyReason,
 	formatSignedGap,
 	formatSupplyRatio,
-	parseFleetSupplyQuery,
 } from './fleetSupply.ts';
 
 describe('fleetSupply helpers', () => {
-	it('parses date and step with safe defaults', () => {
-		expect(parseFleetSupplyQuery(new URLSearchParams(), { record_through: '2026-11-26' })).toEqual({
-			date: '2026-11-26',
-			step: 60,
-		});
-
-		expect(
-			parseFleetSupplyQuery(new URLSearchParams({ date: '2026-11-20', step: '15' }), {
-				record_through: '2026-11-26',
-			}),
-		).toEqual({ date: '2026-11-20', step: 15 });
-
-		expect(
-			parseFleetSupplyQuery(new URLSearchParams({ date: 'bad', step: '30' }), {
-				record_through: '2026-11-26',
-			}),
-		).toEqual({ date: '2026-11-26', step: 60 });
-	});
-
 	it('emits null y values on capture-gap slots so ChartLineSeries never draws fake zeros', () => {
 		const sample: FleetSupply = {
 			city: 'octranspo',

@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import {
-	isIsoDate,
 	normalizeWindow,
 	normalizeEntities,
 	cloneFilterState,
@@ -9,18 +8,6 @@ import {
 	isSeverityCode,
 	normalizeSeverity,
 } from './state';
-
-describe('isIsoDate: the YYYY-MM-DD shape gate', () => {
-	it('accepts a well-formed YYYY-MM-DD string only', () => {
-		expect(isIsoDate('2026-06-18')).toBe(true);
-		expect(isIsoDate('2026-6-1')).toBe(false);
-		expect(isIsoDate('2026/06/18')).toBe(false);
-		expect(isIsoDate('not-a-date')).toBe(false);
-		expect(isIsoDate('')).toBe(false);
-		expect(isIsoDate(null)).toBe(false);
-		expect(isIsoDate(undefined)).toBe(false);
-	});
-});
 
 describe('normalizeWindow: a complete, valid, from<=to span or nothing', () => {
 	it('builds a window from two valid, ordered bounds', () => {

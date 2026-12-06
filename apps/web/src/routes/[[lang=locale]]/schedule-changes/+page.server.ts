@@ -1,11 +1,11 @@
 import type { PageServerLoad } from './$types';
 import { getScheduleDiff } from '#lib/server/engine.ts';
 import { readyAnswers } from '#lib/server/readyAnswers.ts';
-import { parseScheduleDiffQuery } from '#lib/features/scheduleDiff/scheduleDiff.ts';
+import { readScheduleDiffSelection } from '#lib/record/selection.ts';
 
 export const load: PageServerLoad = async (event) => {
 	const { providerId: city, provider } = await event.parent();
-	const selection = parseScheduleDiffQuery(event.url.searchParams, provider);
+	const selection = readScheduleDiffSelection(event.url.searchParams, provider);
 	const visitorIp = event.request.headers.get('cf-connecting-ip');
 	const validOrder = Boolean(
 		selection.before && selection.after && selection.before < selection.after,

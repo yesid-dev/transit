@@ -1,6 +1,7 @@
 import type { StatusCode, OccupancyCode, SeverityCode, Grain } from '#lib/schemas/types.ts';
 import { STATUS_CODES, OCCUPANCY_CODES, SEVERITY_CODES, GRAINS } from '#lib/schemas/types.ts';
 import type { DateWindow } from '#lib/record/window.ts';
+import { strictIsoDate } from '#lib/record/selection.ts';
 import type { MapReadingFilters } from './mapReadings';
 
 export type { DateWindow } from '#lib/record/window.ts';
@@ -10,15 +11,11 @@ export type EntityKind = (typeof ENTITY_KINDS)[number];
 export const ALERT_ENTITY_KINDS = ['has_alert'] as const;
 export type AlertEntityKind = (typeof ALERT_ENTITY_KINDS)[number];
 
-export function isIsoDate(v: string | null | undefined): v is string {
-	return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
-}
-
 export function normalizeWindow(
 	from: string | null | undefined,
 	to: string | null | undefined,
 ): DateWindow | undefined {
-	if (!isIsoDate(from) || !isIsoDate(to)) return undefined;
+	if (!strictIsoDate(from) || !strictIsoDate(to)) return undefined;
 	return from <= to ? { from, to } : { from: to, to: from };
 }
 

@@ -1,72 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
-	defaultScheduleDiffDates,
 	formatDayReceiptStatus,
 	formatEditionNotice,
 	formatFrequencyPerHour,
 	formatGapMinutes,
 	formatSignedHours,
 	formatSignedInt,
-	isIsoDate,
-	parseScheduleDiffQuery,
 	scheduleDiffStatusLabel,
-	shiftIsoDate,
 } from './scheduleDiff.ts';
 
 describe('scheduleDiff helpers', () => {
-	it('picks same-weekday 28 days prior when history allows, and returns null for 1-day history', () => {
-		expect(
-			defaultScheduleDiffDates({ record_from: '2026-09-01', record_through: '2026-11-26' }),
-		).toEqual({ before: '2026-10-29', after: '2026-11-26' });
-
-		expect(
-			defaultScheduleDiffDates({ record_from: '2026-11-15', record_through: '2026-11-26' }),
-		).toEqual({ before: '2026-11-19', after: '2026-11-26' });
-
-		expect(
-			defaultScheduleDiffDates({ record_from: '2026-11-25', record_through: '2026-11-26' }),
-		).toEqual({ before: '2026-11-25', after: '2026-11-26' });
-
-		expect(
-			defaultScheduleDiffDates({ record_from: '2026-11-26', record_through: '2026-11-26' }),
-		).toBeNull();
-
-		expect(defaultScheduleDiffDates(undefined)).toBeNull();
-	});
-
-	it('validates ISO dates and ignores direction without line', () => {
-		expect(isIsoDate('2026-11-26')).toBe(true);
-		expect(isIsoDate('2026-02-30')).toBe(false);
-		expect(shiftIsoDate('2026-11-26', -28)).toBe('2026-10-29');
-
-		const parsed = parseScheduleDiffQuery(
-			new URLSearchParams({ before: '2026-10-01', after: '2026-11-01', direction: '0' }),
-			{ record_from: '2026-09-01', record_through: '2026-11-26' },
-		);
-		expect(parsed).toEqual({
-			before: '2026-10-01',
-			after: '2026-11-01',
-			line: null,
-			direction: null,
-		});
-
-		const withLine = parseScheduleDiffQuery(
-			new URLSearchParams({
-				before: '2026-10-01',
-				after: '2026-11-01',
-				line: '88',
-				direction: '1',
-			}),
-			{ record_from: '2026-09-01', record_through: '2026-11-26' },
-		);
-		expect(withLine).toEqual({
-			before: '2026-10-01',
-			after: '2026-11-01',
-			line: '88',
-			direction: '1',
-		});
-	});
-
 	it('formats signed counts, hours, frequency, headway gaps, day receipts and bilingual statuses cleanly', () => {
 		expect(formatSignedInt(12, 'en')).toBe('+12');
 		expect(formatSignedInt(-4, 'en')).toBe('-4');

@@ -1,60 +1,6 @@
 import { intl, type Locale } from '#lib/i18n/index.ts';
-import type { PublicCity } from '#lib/schemas/providers.ts';
 import type { ScheduleDiff } from '#lib/server/engine.ts';
 import { choose, tally } from '#lib/features/record/recordText.ts';
-import { recordStart } from '#lib/site/frameState.ts';
-
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const DAY_MS = 86_400_000;
-
-export function isIsoDate(value: string | null | undefined): value is string {
-	if (!value || !ISO_DATE.test(value)) return false;
-	const parsed = Date.parse(`${value}T00:00:00Z`);
-	return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
-}
-
-export function shiftIsoDate(day: string, days: number): string {
-	const parsed = Date.parse(`${day}T00:00:00Z`);
-	return new Date(parsed + days * DAY_MS).toISOString().slice(0, 10);
-}
-
-/**
- * Default comparison pair: latest closed service day against the same weekday 28 or 7 days earlier,
- * falling back to 1 day earlier when history is shorter, or null if fewer than two dates exist.
- */
-export function defaultScheduleDiffDates(
-	provider: Pick<PublicCity, 'record_from' | 'record_through'> | null | undefined,
-): { before: string; after: string } | null {
-	const after = provider?.record_through;
-	if (!isIsoDate(after)) return null;
-	const floor = recordStart(provider);
-	if (floor && floor >= after) return null;
-	for (const offset of [28, 7, 1]) {
-		const candidate = shiftIsoDate(after, -offset);
-		if (!floor || candidate >= floor) return { before: candidate, after };
-	}
-	return floor && floor < after ? { before: floor, after } : null;
-}
-
-export function parseScheduleDiffQuery(
-	searchParams: URLSearchParams,
-	provider: Pick<PublicCity, 'record_from' | 'record_through'> | null | undefined,
-): {
-	before: string | null;
-	after: string | null;
-	line: string | null;
-	direction: '0' | '1' | null;
-} {
-	const defaults = defaultScheduleDiffDates(provider);
-	const rawBefore = searchParams.get('before');
-	const rawAfter = searchParams.get('after');
-	const before = isIsoDate(rawBefore) ? rawBefore : (defaults?.before ?? null);
-	const after = isIsoDate(rawAfter) ? rawAfter : (defaults?.after ?? null);
-	const rawLine = searchParams.get('line')?.trim() || null;
-	const rawDirection = searchParams.get('direction');
-	const direction = rawLine && (rawDirection === '0' || rawDirection === '1') ? rawDirection : null;
-	return { before, after, line: rawLine, direction };
-}
 
 export function scheduleDiffStatusLabel(
 	status: ScheduleDiff['lines'][number]['status'],
