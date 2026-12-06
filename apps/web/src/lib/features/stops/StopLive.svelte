@@ -114,7 +114,9 @@
 	{@const feed = health[0].state}
 	{@const healthAge = feedAge(health[0])}
 	{@const age = healthAge?.seconds ?? null}
-	{@const late = tripUpdatesPublished ? lateNotice(health, { agency, locale, shown: false }) : null}
+	{@const late = tripUpdatesPublished
+		? lateNotice(health, { agency, locale, shown: false, countNoData: false })
+		: null}
 	{@const readings =
 		report && feed === 'live' ? stopLiveReadings(report, id, now, directions) : null}
 	{@const stamp = !tripUpdatesPublished

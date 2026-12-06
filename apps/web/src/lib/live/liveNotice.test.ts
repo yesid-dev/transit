@@ -58,18 +58,26 @@ describe('which feed families a capture page shows', () => {
 describe('one Live notice per page', () => {
 	const context = { agency: undeclared, locale: 'en' } as const;
 
-	it('says nothing while every family shown is current, untracked, or holds no data', () => {
+	it('says nothing while every family shown is current, untracked, or not loaded yet', () => {
 		expect(lateNotice([healthFrom({ state: 'live', ageSeconds: 10 })], context)).toBeNull();
 		expect(lateNotice([healthFrom({ state: 'never-loaded' })], context)).toBeNull();
 		expect(lateNotice([healthFrom({ state: 'not-tracked' })], context)).toBeNull();
-		expect(lateNotice([healthFrom({ state: 'failed-no-data' })], context)).toBeNull();
-		expect(
-			lateNotice(
-				[healthFrom({ state: 'live', ageSeconds: 10 }), healthFrom({ state: 'failed-no-data' })],
-				context,
-			),
-		).toBeNull();
 		expect(lateNotice([], context)).toBeNull();
+	});
+
+	it('counts a family with no data on the map, and not on a page that reads the capture answer', () => {
+		const noData = healthFrom({ state: 'failed-no-data' });
+		const live = healthFrom({ state: 'live', ageSeconds: 10 });
+		// The map: a family whose first read failed is part of what the page could not show.
+		expect(lateNotice([live, noData], context)).toMatchObject({
+			some: true,
+			message: 'Some live data shown is late.',
+		});
+		expect(lateNotice([noData], context)).not.toBeNull();
+		// A capture page: a feed that was never captured holds nothing that could be late.
+		const capturePage = { ...context, shown: false, countNoData: false } as const;
+		expect(lateNotice([noData], capturePage)).toBeNull();
+		expect(lateNotice([live, noData], capturePage)).toBeNull();
 	});
 
 	it('speaks once for several late families, from the oldest when none is Transit', () => {

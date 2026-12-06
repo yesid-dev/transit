@@ -124,7 +124,7 @@
 		const health = capturePageHealth('network', { snapshot }, now);
 		const healthAge = feedAge(health[0]);
 		const captureAge = healthAge?.seconds ?? null;
-		const late = lateNotice(health, { agency, locale, shown: false });
+		const late = lateNotice(health, { agency, locale, shown: false, countNoData: false });
 		const live = reading(snapshot, health[0], now);
 		const silentTrips = selectSilentTripRows(
 			live,

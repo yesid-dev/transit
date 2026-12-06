@@ -34,19 +34,27 @@ export interface LateNoticeContext {
 	readonly locale: Locale;
 	/** Whether the page still displays the late data (default: true, as on the map). */
 	readonly shown?: boolean;
+	/**
+	 * Whether a family with no data at all counts (default: true). On the map that is a family
+	 * whose first read failed, and the banner says so. On a page that reads the capture answer it
+	 * is a feed that was never captured, which holds nothing that could be late.
+	 */
+	readonly countNoData?: boolean;
 }
 
 /**
- * The one Live notice for the families a page shows, or null when none holds late data. Transit's
+ * The one Live notice for the families a page shows, or null when none is late. Transit's
  * own failure wins over any source failure; otherwise the oldest late family decides whose gap it
  * is (one of unknown age counts as the oldest). The age is given only when every family shown is
  * late and every age is known.
  */
 export function lateNotice(
 	families: readonly FeedHealth[],
-	{ agency, locale, shown = true }: LateNoticeContext,
+	{ agency, locale, shown = true, countNoData = true }: LateNoticeContext,
 ): LateNotice | null {
-	const late = families.filter((health) => feedRetained(health) && feedIsStale(health));
+	const late = families.filter(
+		(health) => feedIsStale(health) && (countNoData || feedRetained(health)),
+	);
 	if (late.length === 0) return null;
 	const some = late.length < families.length;
 	const oldest = late.reduce((prior, next) =>

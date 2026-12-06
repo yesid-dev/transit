@@ -159,7 +159,7 @@
 	{@const health = capturePageHealth('line', { snapshot }, now)}
 	{@const healthAge = feedAge(health[0])}
 	{@const age = healthAge?.seconds ?? null}
-	{@const late = lateNotice(health, { agency, locale, shown: false })}
+	{@const late = lateNotice(health, { agency, locale, shown: false, countNoData: false })}
 	{@const rows = describeRows(snapshot, now)}
 	{@const live = rows !== null && (!!rows.length || knownLine)}
 	{@const counts = vehicleCounts(rows ?? [])}
