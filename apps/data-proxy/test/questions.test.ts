@@ -635,11 +635,25 @@ test("only authenticated warming bypasses visitor admission and fills the public
   assert.deepEqual(await (await f.fetch(warm(MEASURE), valid)).json(), ANSWER);
   assert.equal(f.cityRequests.length, 1);
   assert.equal(f.requests.length, 1);
+  assert.equal(at(f.requests, 0).headers.get("x-transit-warm"), "1");
   assert.equal(visitorAdmissions, 1);
   const fromPublicCache = await f.fetch(MEASURE);
   assert.equal(fromPublicCache.headers.get("cache-status"), "Transit; hit");
   assert.deepEqual(await fromPublicCache.json(), ANSWER);
   assert.equal(visitorAdmissions, 1);
+});
+
+test("public callers cannot forge x-transit-warm upstream", async (t) => {
+  const f = fixture(t);
+  const publicResponse = await f.fetch(MEASURE, { "x-transit-warm": "1" });
+  assert.equal(publicResponse.status, 200);
+  assert.equal(at(f.requests, 0).headers.get("x-transit-warm"), null);
+
+  const warmIndex = await f.fetch("/v2/internal/warm/demo/schedule-index", {
+    authorization: "Bearer fixture-token",
+  });
+  assert.equal(warmIndex.status, 200);
+  assert.equal(at(f.requests, 1).headers.get("x-transit-warm"), "1");
 });
 
 test("warming is still subject to engine backpressure", async (t) => {
@@ -1648,7 +1662,7 @@ test("the deployment probe accepts an aging catalogue until a refill actually fa
   engine.fetch = async () => new Response(null, { status: 502 });
   t.mock.timers.tick(31_000);
   assert.deepEqual(await probe(), []);
-  assert.deepEqual(await probe(), ["v2 public cities failed"]);
+  assert.deepEqual(await probe(), ["v2 public cities failed (last-good)"]);
 
   engine.fetch = upstream;
   assert.equal((await f.fetch("/v2/cities")).headers.get("x-transit-answer"), "last-good");

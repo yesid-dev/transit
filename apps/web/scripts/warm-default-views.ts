@@ -21,6 +21,8 @@ import {
 const REQUEST_TIMEOUT_MS = 30_000;
 // Allow the proxy's 45-second Record budget and time to store and return the answer.
 const RECORD_REQUEST_TIMEOUT_MS = 50_000;
+const DEFAULT_MAX_BUSY_RETRIES = 20;
+const MAX_RETRY_AFTER_S = 60;
 
 export type FetchQuestion = (url: string | URL, options?: RequestInit) => Promise<Response>;
 
@@ -54,8 +56,10 @@ export type WarmRunSummary = {
 	sent: number;
 	answered: number;
 	busy: number;
+	busyRetries: number;
 	deferred: number;
 	failed: number;
+	coldUrls: string[];
 	hits: number;
 	responseBytes: number;
 	stored: number;
@@ -189,6 +193,14 @@ function requestOptions(timeoutMs = REQUEST_TIMEOUT_MS) {
 	return { signal: AbortSignal.timeout(timeoutMs), redirect: 'error' } as const;
 }
 
+function parseRetryAfterMs(header: string | null, fallbackSeconds = 5): number {
+	const trimmed = header?.trim() ?? '';
+	if (/^\d+$/.test(trimmed)) {
+		return Math.min(MAX_RETRY_AFTER_S, Math.max(1, Number(trimmed))) * 1000;
+	}
+	return fallbackSeconds * 1000;
+}
+
 export async function warmQuestions(
 	urls: string[],
 	{
@@ -197,21 +209,26 @@ export async function warmQuestions(
 		wait = delay,
 		pacingMs = 0,
 		deadlineMs = null,
+		maxBusyRetries = DEFAULT_MAX_BUSY_RETRIES,
 	}: {
 		fetcher?: FetchQuestion;
 		now?: () => number;
 		wait?: (ms: number) => Promise<void>;
 		pacingMs?: number;
 		deadlineMs?: number | null;
+		maxBusyRetries?: number;
 	} = {},
 ) {
 	const start = now();
 	const requests = [];
+	const coldUrls: string[] = [];
 	let budgetReached = false;
+	let totalBusyRetries = 0;
 	// The VM allows one request per engine lane. Keep one request in flight across all cities.
 	for (let index = 0; index < urls.length; index++) {
 		if (deadlineMs !== null && now() >= deadlineMs) {
 			budgetReached = true;
+			coldUrls.push(...urls.slice(index));
 			break;
 		}
 		const url = urls[index]!;
@@ -223,39 +240,77 @@ export async function warmQuestions(
 		let status: number | null = null;
 		let bytes = 0;
 		let stored = false;
-		try {
-			const { searchParams } = new URL(url);
-			const dated = searchParams.has('from') && searchParams.has('to');
-			const response = await fetcher(
-				url,
-				requestOptions(dated ? RECORD_REQUEST_TIMEOUT_MS : undefined),
-			);
-			status = response.status;
-			hit =
-				response.headers.get('cache-status')?.includes('Transit; hit') === true ||
-				response.headers.get('x-transit-cache')?.toLowerCase() === 'hit';
-			edge = response.headers.get('cf-ray')?.match(/-([A-Z]{3})$/)?.[1] ?? null;
-			stored = /(?:^|, )store;desc=r2;dur=/.test(response.headers.get('server-timing') ?? '');
-			if (response.status === 409) {
-				const { reason } = await response.json();
-				if (
-					reason === 'segment_runs_version_required' ||
-					reason === 'network_corridors_unsupported' ||
-					reason === 'delay_distribution_unsupported'
-				)
-					outcome = 'deferred';
-			} else {
-				bytes = (await response.arrayBuffer()).byteLength;
-				if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
-					if (response.headers.get('x-transit-answer') !== 'last-good') outcome = 'answered';
-				} else if (response.status === 503 && response.headers.has('retry-after')) {
+		let urlBusyRetries = 0;
+		let stoppedForBudget = false;
+		const { searchParams } = new URL(url);
+		const dated = searchParams.has('from') && searchParams.has('to');
+
+		while (true) {
+			try {
+				const response = await fetcher(
+					url,
+					requestOptions(dated ? RECORD_REQUEST_TIMEOUT_MS : undefined),
+				);
+				status = response.status;
+				hit =
+					response.headers.get('cache-status')?.includes('Transit; hit') === true ||
+					response.headers.get('x-transit-cache')?.toLowerCase() === 'hit';
+				edge = response.headers.get('cf-ray')?.match(/-([A-Z]{3})$/)?.[1] ?? null;
+				stored = /(?:^|, )store;desc=r2;dur=/.test(response.headers.get('server-timing') ?? '');
+				if (response.status === 503 && response.headers.has('retry-after')) {
+					await response.body?.cancel();
+					const retryWaitMs = Math.max(
+						parseRetryAfterMs(response.headers.get('retry-after')),
+						pacingMs,
+					);
+					if (deadlineMs !== null && now() + retryWaitMs >= deadlineMs) {
+						stoppedForBudget = true;
+						break;
+					}
+					if (urlBusyRetries < maxBusyRetries) {
+						urlBusyRetries++;
+						totalBusyRetries++;
+						await wait(retryWaitMs);
+						if (deadlineMs !== null && now() >= deadlineMs) {
+							stoppedForBudget = true;
+							break;
+						}
+						continue;
+					}
 					outcome = 'busy';
-					backoffMs = Math.max(1, Number(response.headers.get('retry-after')) || 5) * 1000;
+					backoffMs = retryWaitMs;
+					break;
 				}
+				if (response.status === 409) {
+					const { reason } = await response.json();
+					if (
+						reason === 'segment_runs_version_required' ||
+						reason === 'network_corridors_unsupported' ||
+						reason === 'delay_distribution_unsupported'
+					) {
+						outcome = 'deferred';
+					}
+				} else {
+					bytes = (await response.arrayBuffer()).byteLength;
+					if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
+						if (response.headers.get('x-transit-answer') !== 'last-good') outcome = 'answered';
+					}
+				}
+				break;
+			} catch {
+				// A transport failure is counted and the remaining questions still run.
+				backoffMs = 15_000;
+				break;
 			}
-		} catch {
-			// A transport failure is counted and the remaining questions still run.
-			backoffMs = 15_000;
+		}
+
+		if (stoppedForBudget) {
+			budgetReached = true;
+			coldUrls.push(...urls.slice(index));
+			break;
+		}
+		if (outcome === 'busy' || outcome === 'failed') {
+			coldUrls.push(url);
 		}
 		requests.push({
 			outcome,
@@ -264,6 +319,7 @@ export async function warmQuestions(
 			edge,
 			bytes,
 			stored,
+			busyRetries: urlBusyRetries,
 			elapsedMs: Math.round(now() - sent),
 		});
 		// Carry engine backpressure across batch boundaries too, and apply inter-request pacing.
@@ -274,14 +330,21 @@ export async function warmQuestions(
 					? pacingMs
 					: 0;
 		if (nextPauseMs > 0) {
-			if (deadlineMs !== null && now() >= deadlineMs) {
+			if (deadlineMs !== null && now() + nextPauseMs >= deadlineMs) {
 				budgetReached = true;
+				coldUrls.push(...urls.slice(index + 1));
 				break;
 			}
 			await wait(nextPauseMs);
 		}
 	}
-	return { requests, elapsedMs: Math.round(now() - start), budgetReached };
+	return {
+		requests,
+		elapsedMs: Math.round(now() - start),
+		budgetReached,
+		busyRetries: totalBusyRetries,
+		coldUrls,
+	};
 }
 
 async function publicCatalog(fetcher: FetchQuestion) {
@@ -556,8 +619,10 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 			sent: 0,
 			answered: 0,
 			busy: 0,
+			busyRetries: 0,
 			deferred: 0,
 			failed: 0,
+			coldUrls: [],
 			hits: 0,
 			responseBytes: 0,
 			stored: 0,
@@ -573,24 +638,34 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 	let sent = 0;
 	let answered = 0;
 	let busy = 0;
+	let busyRetries = 0;
 	let deferred = 0;
 	let failed = 0;
+	const coldUrls: string[] = [];
 	let hits = 0;
 	let responseBytes = 0;
 	let stored = 0;
 	let storedBytes = 0;
 	let incompleteExtended = false;
 
-	for (const { city, pass, urls } of orderedBatches) {
+	for (let batchIndex = 0; batchIndex < orderedBatches.length; batchIndex++) {
+		const { city, pass, urls } = orderedBatches[batchIndex]!;
 		if (!urls.length) continue;
 		if (deadlineMs !== null && nowMs() >= deadlineMs) {
 			budgetReached = true;
+			for (const remaining of orderedBatches.slice(batchIndex)) coldUrls.push(...remaining.urls);
 			break;
 		}
 		if (options.pacingMs > 0 && sent > 0) {
+			if (deadlineMs !== null && nowMs() + options.pacingMs >= deadlineMs) {
+				budgetReached = true;
+				for (const remaining of orderedBatches.slice(batchIndex)) coldUrls.push(...remaining.urls);
+				break;
+			}
 			await wait(options.pacingMs);
 			if (deadlineMs !== null && nowMs() >= deadlineMs) {
 				budgetReached = true;
+				for (const remaining of orderedBatches.slice(batchIndex)) coldUrls.push(...remaining.urls);
 				break;
 			}
 		}
@@ -600,6 +675,8 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 			requests,
 			elapsedMs,
 			budgetReached: batchBudgetReached,
+			busyRetries: batchBusyRetries,
+			coldUrls: batchColdUrls,
 		} = await warmQuestions(urls, {
 			fetcher,
 			now: nowMs,
@@ -630,15 +707,29 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 				log(JSON.stringify({ city, pass, url: urls[index], ...request }));
 			}
 		}
-		log(JSON.stringify({ city, pass, sent: requests.length, ...outcomes, elapsedMs }));
+		log(
+			JSON.stringify({
+				city,
+				pass,
+				sent: requests.length,
+				...outcomes,
+				busyRetries: batchBusyRetries,
+				cold: batchColdUrls.length,
+				elapsedMs,
+			}),
+		);
 		sent += requests.length;
 		answered += outcomes.answered;
 		busy += outcomes.busy;
+		busyRetries += batchBusyRetries;
 		deferred += outcomes.deferred;
 		failed += outcomes.failed;
+		coldUrls.push(...batchColdUrls);
 
 		if (batchBudgetReached) {
 			budgetReached = true;
+			for (const remaining of orderedBatches.slice(batchIndex + 1))
+				coldUrls.push(...remaining.urls);
 			break;
 		}
 
@@ -685,8 +776,11 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 			sent,
 			answered,
 			busy,
+			busyRetries,
 			deferred,
 			failed,
+			coldCount: coldUrls.length,
+			coldUrls,
 			hits,
 			responseBytes,
 			stored,
@@ -708,8 +802,10 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 		sent,
 		answered,
 		busy,
+		busyRetries,
 		deferred,
 		failed,
+		coldUrls,
 		hits,
 		responseBytes,
 		stored,

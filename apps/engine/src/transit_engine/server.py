@@ -63,6 +63,7 @@ from transit_engine.stretches import STRETCH_ANSWER_TTL_S, stretch_stamp
 
 BUSY_MESSAGE = "busy, try again"
 OOM_RETRY_AFTER_S = 5
+WARM_RETRY_AFTER_S = 2
 # The origin deadline is 25 s. A stretch question still running after this says busy and
 # keeps going; the reader retries after STRETCH_RETRY_AFTER_S and gets the finished answer.
 STRETCH_SOFT_DEADLINE_S = env_int("ENGINE_STRETCH_SOFT_DEADLINE_S", 20)
@@ -533,12 +534,15 @@ class QueryLane:
         self.queue_timeout = queue_timeout
         self.waiting = 0
 
-    async def acquire(self) -> tuple[bool, QueryTiming]:
+    def is_busy(self) -> bool:
+        return self.slots.locked() or self.waiting > 0
+
+    async def acquire(self, *, wait: bool = True) -> tuple[bool, QueryTiming]:
         arrived = monotonic()
-        if not self.slots.locked():
+        if not self.slots.locked() and (wait or self.waiting == 0):
             await self.slots.acquire()
             return True, QueryTiming(False, 0, monotonic())
-        if self.waiting >= self.queue_size:
+        if not wait or self.waiting >= self.queue_size:
             return False, QueryTiming(False, 0)
         self.waiting += 1
         try:
@@ -551,10 +555,14 @@ class QueryLane:
         started = monotonic()
         return True, QueryTiming(True, (started - arrived) * 1000, started)
 
-    async def admit(self, send: ASGISendCallable) -> QueryTiming | None:
-        admitted, timing = await self.acquire()
+    async def admit(
+        self, send: ASGISendCallable, *, wait: bool = True, retry_after: int = 1
+    ) -> QueryTiming | None:
+        admitted, timing = await self.acquire(wait=wait)
         if not admitted:
-            await respond(send, 503, {"message": BUSY_MESSAGE}, timing=timing)
+            await respond(
+                send, 503, {"message": BUSY_MESSAGE}, timing=timing, retry_after=retry_after
+            )
             return None
         return timing
 
@@ -624,6 +632,12 @@ class Engine:
             return timing
         return replace(timing, engine_ms=(monotonic() - timing.started) * 1000)
 
+    def _warm_can_admit(self, lane: QueryLane) -> bool:
+        if lane.is_busy():
+            return False
+        # Do not start background warm work while public Record queries are active or waiting.
+        return not (lane is self.heavy and self.record.is_busy())
+
     async def _run_coalesced(
         self,
         key: tuple[Any, ...],
@@ -634,24 +648,41 @@ class Engine:
         error_label: str,
         error_message: str,
         value_error_400: bool = False,
+        warm: bool = False,
     ) -> None:
         entry = self._in_flight.get(key)
         if entry is not None and entry.task.done():
             self._in_flight.pop(key, None)
             entry = None
+        if entry is None and warm and not self._warm_can_admit(lane):
+            await respond(
+                send,
+                503,
+                {"message": BUSY_MESSAGE},
+                timing=QueryTiming(False, 0),
+                retry_after=WARM_RETRY_AFTER_S,
+            )
+            return
         if entry is None:
             cancellation = QueryCancellation()
 
             async def runner() -> _CoalescedOutcome:
                 current_task = asyncio.current_task()
                 try:
-                    admitted, timing = await lane.acquire()
+                    if warm and not self._warm_can_admit(lane):
+                        return _CoalescedOutcome(
+                            status=503,
+                            payload={"message": BUSY_MESSAGE},
+                            timing=QueryTiming(False, 0),
+                            retry_after=WARM_RETRY_AFTER_S,
+                        )
+                    admitted, timing = await lane.acquire(wait=not warm)
                     if not admitted:
                         return _CoalescedOutcome(
                             status=503,
                             payload={"message": BUSY_MESSAGE},
                             timing=timing,
-                            retry_after=1,
+                            retry_after=WARM_RETRY_AFTER_S if warm else 1,
                         )
                     try:
                         cancellation.check()
@@ -892,26 +923,27 @@ class Engine:
                 await respond(send, 200, methods(), cleaning_version=self.store.cleaning_version)
             return
         require_public_city = (b"x-transit-require-public-city", b"1") in scope["headers"]
+        warm = (b"x-transit-warm", b"1") in scope["headers"]
         if scope["path"] == "/data-health":
-            await self._data_health(scope["query_string"], send)
+            await self._data_health(scope["query_string"], send, warm=warm)
             return
         if scope["path"] == "/missing-data":
-            await self._missing_data(scope["query_string"], send)
+            await self._missing_data(scope["query_string"], send, warm=warm)
             return
         if scope["path"] == "/gps-integrity":
-            await self._gps_integrity(scope["query_string"], send)
+            await self._gps_integrity(scope["query_string"], send, warm=warm)
             return
         if scope["path"] == "/blocks":
-            await self._blocks(scope["query_string"], send)
+            await self._blocks(scope["query_string"], send, warm=warm)
             return
         if scope["path"] == "/fleet-supply":
-            await self._fleet_supply(scope["query_string"], send)
+            await self._fleet_supply(scope["query_string"], send, warm=warm)
             return
         if scope["path"] == "/schedule-diff":
-            await self._schedule_diff(scope["query_string"], send)
+            await self._schedule_diff(scope["query_string"], send, warm=warm)
             return
         if scope["path"] == "/feed-validation":
-            await self._feed_validation(scope["query_string"], send)
+            await self._feed_validation(scope["query_string"], send, warm=warm)
             return
         route = scope["path"]
         if route not in SCHEDULE_ROUTES | {"/measure", "/ranking"}:
@@ -956,12 +988,13 @@ class Engine:
             return
 
         if isinstance(question, Question) and question.measure in STRETCH_MEASURES:
-            await self._stretch(question, output, language, include_method, send)
+            await self._stretch(question, output, language, include_method, send, warm=warm)
             return
         lane = self.record
         if isinstance(question, str):
             lane = self.catalogue
-        elif is_heavy(question):
+        elif warm or is_heavy(question):
+            # Background warm queries use the heavy lane so public Record slots stay free.
             lane = self.heavy
         elif (
             isinstance(question, Question)
@@ -1016,6 +1049,7 @@ class Engine:
             send,
             error_label="engine query",
             error_message="query failed",
+            warm=warm,
         )
 
     async def _stretch(
@@ -1025,6 +1059,8 @@ class Engine:
         language: Language,
         include_method: bool,
         send: ASGISendCallable,
+        *,
+        warm: bool = False,
     ) -> None:
         """Answer within the soft deadline, or say busy and keep going for the retry.
 
@@ -1040,7 +1076,18 @@ class Engine:
         else:
             task = self.stretch_pending.get(key)
             if task is None:
-                admitted = await self.heavy.admit(send)
+                if warm and not self._warm_can_admit(self.heavy):
+                    await respond(
+                        send,
+                        503,
+                        {"message": BUSY_MESSAGE},
+                        timing=QueryTiming(False, 0),
+                        retry_after=WARM_RETRY_AFTER_S,
+                    )
+                    return
+                admitted = await self.heavy.admit(
+                    send, wait=not warm, retry_after=WARM_RETRY_AFTER_S if warm else 1
+                )
                 if admitted is None:
                     return
                 timing = admitted
@@ -1087,7 +1134,9 @@ class Engine:
             days_pending=len(answer["evidence"]["days_pending"]),
         )  # fmt: skip
 
-    async def _data_health(self, raw: bytes, send: ASGISendCallable) -> None:
+    async def _data_health(
+        self, raw: bytes, send: ASGISendCallable, *, warm: bool = False
+    ) -> None:
         try:
             city, start, end = _health(raw)
             # A private city has no answer, whoever asks, like /measure and /ranking.
@@ -1109,15 +1158,18 @@ class Engine:
         # Same admission as /measure, so health cannot bypass the overload limits.
         await self._run_coalesced(
             self._singleflight_key("GET", "/data-health", raw),
-            self.record,
+            self.heavy if warm else self.record,
             run_health,
             send,
             error_label="data health",
             error_message="data health failed",
             value_error_400=True,
+            warm=warm,
         )
 
-    async def _missing_data(self, raw: bytes, send: ASGISendCallable) -> None:
+    async def _missing_data(
+        self, raw: bytes, send: ASGISendCallable, *, warm: bool = False
+    ) -> None:
         try:
             city, start, end, group, output, language = _range_diagnostic_params(raw)
             await asyncio.to_thread(public_declaration, city)
@@ -1137,15 +1189,18 @@ class Engine:
 
         await self._run_coalesced(
             self._singleflight_key("GET", "/missing-data", raw),
-            self.record,
+            self.heavy if warm else self.record,
             run_missing,
             send,
             error_label="missing data",
             error_message="missing data failed",
             value_error_400=True,
+            warm=warm,
         )
 
-    async def _gps_integrity(self, raw: bytes, send: ASGISendCallable) -> None:
+    async def _gps_integrity(
+        self, raw: bytes, send: ASGISendCallable, *, warm: bool = False
+    ) -> None:
         try:
             city, start, end, group, output, language = _range_diagnostic_params(raw)
             await asyncio.to_thread(public_declaration, city)
@@ -1172,9 +1227,12 @@ class Engine:
             error_label="gps integrity",
             error_message="gps integrity failed",
             value_error_400=True,
+            warm=warm,
         )
 
-    async def _blocks(self, raw: bytes, send: ASGISendCallable) -> None:
+    async def _blocks(
+        self, raw: bytes, send: ASGISendCallable, *, warm: bool = False
+    ) -> None:
         try:
             city, day, block, vehicle, line, fmt, language = _blocks_params(raw)
             await asyncio.to_thread(public_declaration, city)
@@ -1201,15 +1259,18 @@ class Engine:
 
         await self._run_coalesced(
             self._singleflight_key("GET", "/blocks", raw),
-            self.record,
+            self.heavy if warm else self.record,
             run_blocks,
             send,
             error_label="block shifts",
             error_message="block shifts failed",
             value_error_400=True,
+            warm=warm,
         )
 
-    async def _fleet_supply(self, raw: bytes, send: ASGISendCallable) -> None:
+    async def _fleet_supply(
+        self, raw: bytes, send: ASGISendCallable, *, warm: bool = False
+    ) -> None:
         try:
             city, day, step, fmt, language = _fleet_supply_params(raw)
             await asyncio.to_thread(public_declaration, city)
@@ -1229,15 +1290,18 @@ class Engine:
 
         await self._run_coalesced(
             self._singleflight_key("GET", "/fleet-supply", raw),
-            self.record,
+            self.heavy if warm else self.record,
             run_supply,
             send,
             error_label="fleet supply",
             error_message="fleet supply failed",
             value_error_400=True,
+            warm=warm,
         )
 
-    async def _schedule_diff(self, raw: bytes, send: ASGISendCallable) -> None:
+    async def _schedule_diff(
+        self, raw: bytes, send: ASGISendCallable, *, warm: bool = False
+    ) -> None:
         try:
             city, before, after, line, direction, output, language = _schedule_diff_params(raw)
             await asyncio.to_thread(public_declaration, city)
@@ -1259,15 +1323,18 @@ class Engine:
 
         await self._run_coalesced(
             self._singleflight_key("GET", "/schedule-diff", raw),
-            self.record,
+            self.heavy if warm else self.record,
             run_diff,
             send,
             error_label="schedule diff",
             error_message="schedule diff failed",
             value_error_400=True,
+            warm=warm,
         )
 
-    async def _feed_validation(self, raw: bytes, send: ASGISendCallable) -> None:
+    async def _feed_validation(
+        self, raw: bytes, send: ASGISendCallable, *, warm: bool = False
+    ) -> None:
         try:
             city, day = _feed_validation_params(raw)
             await asyncio.to_thread(public_declaration, city)
@@ -1285,6 +1352,7 @@ class Engine:
             send,
             error_label="feed validation",
             error_message="feed validation failed",
+            warm=warm,
         )
 
 

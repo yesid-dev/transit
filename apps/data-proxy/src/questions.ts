@@ -466,7 +466,7 @@ async function answerQuestion(
       (question.city !== null && !ctx.publicCities.has(question.city)))) return message(404, "not found");
 
   let admission: Promise<Response | null> | undefined;
-  // The warmer uses the same cache key and engine queue as public requests.
+  // The warmer uses the same cache key as public requests and marks upstream fetches so the engine keeps public record capacity free.
   const authorize: Authorize = sharedAuthorize ?? (() => warm ? null : (admission ??= admit(ctx.env, visitorIp)));
 
   const dated = Boolean(question.start || question.before);
@@ -548,7 +548,7 @@ async function answerQuestion(
   const registry = question.route === "how-we-measure";
   const reusable = closed || registry;
   if (index && key && version && revision && city) {
-    return serveIndex(ctx, url.origin, question, version, revision, city, authorize);
+    return serveIndex(ctx, url.origin, question, version, revision, city, authorize, warm);
   }
 
   const storageKey = key && (ctx.env.QUESTION_ANSWERS || ctx.env.QUESTION_LAST_GOOD) ? await hash(key) : null;
@@ -573,6 +573,7 @@ async function answerQuestion(
       if (deadline) headers["x-transit-record-deadline"] = String(deadline);
       const requirePublicCity = dated && !catalog;
       if (requirePublicCity) headers["x-transit-require-public-city"] = "1";
+      if (warm) headers["x-transit-warm"] = "1";
       try {
         const signal = canCoalesce
           ? (deadline ? AbortSignal.timeout(Math.max(0, deadline - Date.now())) : undefined)
@@ -708,6 +709,7 @@ async function serveIndex(
   revision: string,
   city: PublicCityProvider,
   authorize: Authorize,
+  warm = false,
 ): Promise<Response> {
   // The canonical cut identifies a single last copy. Its tag controls when it needs refreshing.
   const tag = `${version}/${revision}/${city.record_through ?? ""}`;
@@ -732,7 +734,9 @@ async function serveIndex(
           timing,
           version: reportedVersion,
           revision: reportedRevision,
-        } = await fetchEngine(ctx.env, question.upstream);
+        } = await fetchEngine(ctx.env, question.upstream, {
+          headers: warm ? { "x-transit-warm": "1" } : {},
+        });
         const retryAfter = response.headers.get("retry-after");
         if (response.status === 400) {
           return { ok: false, response: publicEngineError(await response.json()), failed: true };
