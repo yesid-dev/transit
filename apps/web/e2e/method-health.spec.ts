@@ -127,7 +127,16 @@ for (const locale of ['en', 'fr'] as const) {
 					});
 					await scroll.hover();
 					await page.mouse.wheel(distance, 0);
-					await expect.poll(() => dateInView(repeated)).toBe(true);
+					// The grid sits in a rounded, clipped card, so Chromium finds the wheel's scroll
+					// target on the main thread. When a frame tick lands during that lookup, the scroll
+					// stays queued on the compositor until the next frame, and a still page asks for
+					// none. Each look therefore asks for one frame; the wheel is sent once.
+					await expect
+						.poll(async () => {
+							await page.evaluate(() => new Promise((done) => requestAnimationFrame(done)));
+							return dateInView(repeated);
+						})
+						.toBe(true);
 				}
 				await chart.press('End');
 				await expect.poll(() => dateInView(dates.last())).toBe(true);
