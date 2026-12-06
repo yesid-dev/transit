@@ -38,7 +38,7 @@ def test_every_lane_can_use_its_memory_inside_the_unit_limit() -> None:
     query_mib = int(environment["ENGINE_QUERY_MEMORY_MIB"])
     # The record and heavy lanes each run ENGINE_CONCURRENCY queries.
     needed = 2 * concurrency * query_mib + 2 * SMALL_LANE_MIB + PYTHON_MIB
-    assert needed <= _mib(service["MemoryHigh"]) <= _mib(service["MemoryMax"])
+    assert needed <= _mib(service["MemoryMax"])
 
 
 def test_unit_configures_bounded_spill_directory_and_headroom() -> None:
@@ -48,7 +48,6 @@ def test_unit_configures_bounded_spill_directory_and_headroom() -> None:
     assert environment["ENGINE_TEMP_DIR"] == "%C/transit-engine-tmp"
     assert int(environment["ENGINE_MAX_TEMP_MIB"]) == 2048
     assert int(environment["ENGINE_QUERY_MEMORY_MIB"]) == 4096
-    assert service["MemoryHigh"] == "9G"
     assert service["MemoryMax"] == "10G"
 
 
@@ -71,7 +70,6 @@ def test_sync_and_warm_units_set_12_city_defaults_staggering_and_guardrails() ->
     sync_lines = SYNC_UNIT.read_text(encoding="utf-8").splitlines()
     for line in (
         "MemoryAccounting=yes",
-        "MemoryHigh=320M",
         "MemoryMax=384M",
         "CPUWeight=10",
         "CPUQuota=50%",
@@ -92,7 +90,6 @@ def test_sync_and_warm_units_set_12_city_defaults_staggering_and_guardrails() ->
     assert warm_defaults_idx < warm_env_file_idx
     for line in (
         "MemoryAccounting=yes",
-        "MemoryHigh=192M",
         "MemoryMax=256M",
         "CPUWeight=10",
         "CPUQuota=50%",
@@ -100,3 +97,11 @@ def test_sync_and_warm_units_set_12_city_defaults_staggering_and_guardrails() ->
         "Nice=15",
     ):
         assert line in warm_lines
+
+
+def test_no_unit_sets_a_soft_memory_limit() -> None:
+    # The host has no swap: a soft limit cannot reclaim a heap, so it throttles an
+    # overshoot into a hang. The hard limit stops the unit instead, which is seen.
+    for unit in (UNIT, SYNC_UNIT, WARM_UNIT):
+        assert "MemoryHigh=" not in unit.read_text(encoding="utf-8")
+        assert "MemoryMax=" in unit.read_text(encoding="utf-8")
