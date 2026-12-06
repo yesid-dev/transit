@@ -244,12 +244,36 @@ describe('warm-default-views 12-city scalability', () => {
 			log: () => {},
 			fetcher: makeFakeFetcher(withUnmeasured),
 		});
-		expect(result.missing).toEqual(['newcity']);
+		// A city with no recorded day has nothing to warm: it is named, and the run still succeeds.
+		expect(result.awaitingFirstDay).toEqual(['newcity']);
+		expect(result.missing).toEqual([]);
+		expect(result.ok).toBe(true);
 		// Healthy alpha still persisted its generation file despite newcity being unmeasured.
 		expect(result.savedCities).toEqual(['alpha']);
 		expect(await readFile(join(stateDir, 'city-alpha.generation'), 'utf8')).toMatch(
 			/^[0-9a-f]{64}\n$/,
 		);
+	});
+
+	it('still fails when a city with a recorded day has no day file on this host', async () => {
+		const cleanRoot = await makeTempDir('warm-clean-');
+		const stateDir = await makeTempDir('warm-state-');
+		await writeCityManifest(cleanRoot, 'alpha', '2026-11-20', '13');
+
+		const result = await runWarm([], {
+			env: {
+				ENGINE_CLEAN_ROOT: cleanRoot,
+				ENGINE_CLEANING_VERSION: '13',
+				STATE_DIRECTORY: stateDir,
+			},
+			nowDate: fixedNow,
+			wait: async () => {},
+			log: () => {},
+			fetcher: makeFakeFetcher(providers),
+		});
+		expect(result.missing).toEqual(['beta']);
+		expect(result.awaitingFirstDay).toEqual([]);
+		expect(result.ok).toBe(false);
 	});
 
 	it('stops cleanly at a batch boundary when --max-minutes budget is reached without failing', async () => {
