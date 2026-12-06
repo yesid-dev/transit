@@ -113,12 +113,14 @@ export function parseQuestion(url: URL): ParsedQuestion | null {
   const match = /^\/v2\/([^/]+)\/(measure|ranking|data-health|missing-data|gps-integrity|blocks|fleet-supply|schedule-diff|search-index|schedule-index|schedule-map|corridor-map|feed-validation|live|live-trips|live-arrivals)$/.exec(url.pathname);
   if (!catalog && !match) return null;
 
-  const city = match ? match[1] : null;
-  const route = match ? match[2] : url.pathname.slice("/v2/".length);
+  const city = match?.[1] ?? null;
+  const route = match?.[2] ?? url.pathname.slice("/v2/".length);
   if (["search-index", "schedule-index", "schedule-map", "corridor-map", "feed-validation", "live", "live-trips", "live-arrivals"].includes(route) && (!city || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(city))) {
     throw new Error("invalid city");
   }
-  const { required, optional } = QUESTION_PARAMS[route];
+  const spec = QUESTION_PARAMS[route];
+  if (!spec) return null;
+  const { required, optional } = spec;
   const query = url.search.slice(1);
   if (query.length > 4096) throw new Error("query string is too long");
   const params = new URLSearchParams();
@@ -169,10 +171,12 @@ export function parseQuestion(url: URL): ParsedQuestion | null {
       throw new Error("provide a valid YYYY-MM-DD date");
     }
     const selectors = ["block", "vehicle", "line"].filter((name) => params.has(name));
-    if (selectors.length !== 1) {
+    const selector = selectors[0];
+    if (selectors.length !== 1 || !selector) {
       throw new Error("provide exactly one of block, vehicle or line");
     }
-    if (params.get(selectors[0])!.length > 256) {
+    const selectorValue = params.get(selector);
+    if (!selectorValue || selectorValue.length > 256) {
       throw new Error("selector is too long");
     }
     start = day;

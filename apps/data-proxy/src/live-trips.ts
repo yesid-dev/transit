@@ -2,7 +2,9 @@ import { cacheDelete, cacheMatch, scheduleCachePut } from "./answer-cache.ts";
 import { CleanObjectChanged, type CleanObject } from "./clean-download-store.ts";
 import type { LiveTripScope } from "./question-params.ts";
 import { epochMs, type LiveStore } from "./live-source.ts";
+import { decodeStopReports, type DecodedStopUpdate, type DecodedTripUpdate } from "./stop-report.ts";
 import type { EdgeCache, WaitUntil } from "./types.ts";
+import { isRecord } from "./validate.ts";
 
 const MAX_INDEX_BYTES = 8 * 1024 * 1024;
 const MAX_BUNDLE_BYTES = 64 * 1024 * 1024;
@@ -30,32 +32,11 @@ export interface LiveTripIndex {
   bundle?: string | null;
   published_at_utc?: string | null;
   feed: LiveTripFeed;
-  ranges: Record<string, [number, number]>;
+  ranges: Record<string, unknown>;
 }
 
-export interface LiveStopUpdate {
-  stop_id?: string;
-  sequence?: number | string | null;
-  arrival?: string | number | null;
-  departure?: string | number | null;
-  arrival_delay?: number | null;
-  departure_delay?: number | null;
-  relationship?: string | null;
-  scheduled_arrival?: string | number | null;
-  scheduled_departure?: string | number | null;
-}
-
-export interface LiveTripUpdate {
-  trip_id?: string | null;
-  route_id?: string | null;
-  direction_id?: number | string | null;
-  start_date?: string | null;
-  start_time?: string | null;
-  relationship?: string | null;
-  delay?: number | null;
-  trip_headsign?: string | null;
-  stops?: LiveStopUpdate[];
-}
+export type LiveStopUpdate = DecodedStopUpdate;
+export type LiveTripUpdate = DecodedTripUpdate;
 
 export interface LiveTripsResult {
   version: 2;
@@ -73,25 +54,6 @@ export interface LiveTripReadOptions {
   /** Receives when the index used was published. */
   onPublished?: (publishedAtMs: number | null) => void;
 }
-
-type StopReportTuple = [
-  string | null | undefined,
-  string | null | undefined,
-  number | string | null | undefined,
-  string | null | undefined,
-  string | null | undefined,
-  string | null | undefined,
-  number | null | undefined,
-  number | string | null | undefined,
-  string | number | null | undefined,
-  string | number | null | undefined,
-  number | null | undefined,
-  number | null | undefined,
-  string | null | undefined,
-  string | number | null | undefined,
-  string | number | null | undefined,
-  string | null | undefined,
-];
 
 interface LoadedIndex {
   index: LiveTripIndex;
@@ -111,7 +73,7 @@ const indexMemoKey = (origin: string | null, city: string, source: string): stri
 /** A quoted identity for one index generation, used to reuse its parsed form. */
 function indexTag(index: LiveTripIndex): string | null {
   if (typeof index.bundle === "string" && BUNDLE_PATTERN.test(index.bundle)) {
-    const published = String(index.published_at_utc ?? index.feed?.captured_at ?? "");
+    const published = String(index.published_at_utc ?? index.feed.captured_at ?? "");
     return /^[^"\r\n]*$/.test(published) ? `"${index.bundle}@${published}"` : null;
   }
   return typeof index.etag === "string" && ETAG_PATTERN.test(index.etag) ? index.etag : null;
@@ -119,7 +81,7 @@ function indexTag(index: LiveTripIndex): string | null {
 
 export function indexPublishedAt(index: LiveTripIndex): number | null {
   return epochMs(index.published_at_utc) ??
-    epochMs(index.feed?.captured_at_utc ?? index.feed?.captured_at);
+    epochMs(index.feed.captured_at_utc ?? index.feed.captured_at);
 }
 
 function setParsedIndex(memoKey: string, index: LiveTripIndex): void {
@@ -133,12 +95,107 @@ function setParsedIndex(memoKey: string, index: LiveTripIndex): void {
   parsedIndexCache.set(memoKey, { etag, index });
 }
 
+function isStringOrNumberOrNull(value: unknown): value is string | number | null {
+  return value === null || typeof value === "string" || (typeof value === "number" && Number.isFinite(value));
+}
+
+function parseLiveTripFeed(value: unknown): LiveTripFeed | null {
+  if (!isRecord(value) || value.family !== "trip_updates") return null;
+  if (value.captured_at_utc !== undefined && !isStringOrNumberOrNull(value.captured_at_utc)) return null;
+  if (value.captured_at !== undefined && !isStringOrNumberOrNull(value.captured_at)) return null;
+  if (value.feed_timestamp_utc !== undefined && !isStringOrNumberOrNull(value.feed_timestamp_utc)) return null;
+  if (value.timestamp !== undefined && !isStringOrNumberOrNull(value.timestamp)) return null;
+  return {
+    ...value,
+    family: value.family,
+    ...(value.captured_at_utc !== undefined ? { captured_at_utc: value.captured_at_utc } : {}),
+    ...(value.captured_at !== undefined ? { captured_at: value.captured_at } : {}),
+    ...(value.feed_timestamp_utc !== undefined ? { feed_timestamp_utc: value.feed_timestamp_utc } : {}),
+    ...(value.timestamp !== undefined ? { timestamp: value.timestamp } : {}),
+  };
+}
+
 function parseLiveTripIndex(raw: string, city: string): LiveTripIndex {
-  const index = JSON.parse(raw) as Partial<LiveTripIndex> | null;
-  if (index?.version !== 2 || index.city !== city || index.feed?.family !== "trip_updates") {
+  const parsed: unknown = JSON.parse(raw);
+  if (!isRecord(parsed) || parsed.version !== 2 || parsed.city !== city) {
     throw new Error("Unexpected live trip index");
   }
-  return index as LiveTripIndex;
+  const feed = parseLiveTripFeed(parsed.feed);
+  if (!feed || !isRecord(parsed.ranges)) {
+    throw new Error("Unexpected live trip index");
+  }
+  const etag = parsed.etag === undefined ? null : parsed.etag;
+  if (etag !== null && typeof etag !== "string") {
+    throw new Error("Unexpected live trip index");
+  }
+  if (parsed.bundle !== undefined && parsed.bundle !== null && typeof parsed.bundle !== "string") {
+    throw new Error("Unexpected live trip index");
+  }
+  if (
+    parsed.published_at_utc !== undefined &&
+    parsed.published_at_utc !== null &&
+    typeof parsed.published_at_utc !== "string"
+  ) {
+    throw new Error("Unexpected live trip index");
+  }
+  return {
+    version: 2,
+    city,
+    etag,
+    ...(parsed.bundle !== undefined ? { bundle: parsed.bundle } : {}),
+    ...(parsed.published_at_utc !== undefined ? { published_at_utc: parsed.published_at_utc } : {}),
+    feed,
+    ranges: parsed.ranges,
+  };
+}
+
+const isOptionalNullableString = (value: unknown): value is string | null | undefined =>
+  value === undefined || value === null || typeof value === "string";
+const isOptionalNullableNumber = (value: unknown): value is number | null | undefined =>
+  value === undefined || value === null || (typeof value === "number" && Number.isFinite(value));
+const isOptionalNullableScalar = (value: unknown): value is number | string | null | undefined =>
+  isOptionalNullableString(value) || isOptionalNullableNumber(value);
+
+function isLiveStopUpdate(value: unknown): value is LiveStopUpdate {
+  if (!isRecord(value)) return false;
+  return (
+    (value.stop_id === undefined || typeof value.stop_id === "string") &&
+    isOptionalNullableScalar(value.sequence) &&
+    isOptionalNullableScalar(value.arrival) &&
+    isOptionalNullableScalar(value.departure) &&
+    isOptionalNullableNumber(value.arrival_delay) &&
+    isOptionalNullableNumber(value.departure_delay) &&
+    isOptionalNullableScalar(value.relationship) &&
+    isOptionalNullableScalar(value.scheduled_arrival) &&
+    isOptionalNullableScalar(value.scheduled_departure)
+  );
+}
+
+function isLiveTripUpdate(value: unknown): value is LiveTripUpdate {
+  if (!isRecord(value)) return false;
+  return (
+    isOptionalNullableString(value.trip_id) &&
+    isOptionalNullableString(value.route_id) &&
+    isOptionalNullableScalar(value.direction_id) &&
+    isOptionalNullableString(value.start_date) &&
+    isOptionalNullableString(value.start_time) &&
+    isOptionalNullableScalar(value.relationship) &&
+    isOptionalNullableNumber(value.delay) &&
+    isOptionalNullableString(value.trip_headsign) &&
+    (value.stops === undefined || (Array.isArray(value.stops) && value.stops.every(isLiveStopUpdate)))
+  );
+}
+
+function parseLiveTripUpdates(payload: unknown): LiveTripUpdate[] {
+  const items = Array.isArray(payload) ? payload : [payload];
+  const updates: LiveTripUpdate[] = [];
+  for (const item of items) {
+    if (!isLiveTripUpdate(item)) {
+      throw new Error("Unexpected live trip update payload");
+    }
+    updates.push(item);
+  }
+  return updates;
 }
 
 function rememberIndex(
@@ -214,24 +271,6 @@ async function loadIndex(
   return pending;
 }
 
-function tripAtStop(stopId: string, report: StopReportTuple): LiveTripUpdate {
-  const [
-    trip_id, route_id, direction_id, start_date, start_time, relationship, delay,
-    sequence, arrival, departure, arrival_delay, departure_delay, stopRelationship,
-    scheduled_arrival, scheduled_departure, trip_headsign,
-  ] = report;
-  // JSON omits undefined fields when reading an older stop range.
-  return {
-    trip_id, route_id, direction_id, start_date, start_time, relationship, delay,
-    trip_headsign,
-    stops: [{
-      stop_id: stopId, sequence, arrival, departure, arrival_delay, departure_delay,
-      relationship: stopRelationship,
-      scheduled_arrival, scheduled_departure,
-    }],
-  };
-}
-
 async function readRange(
   store: LiveStore,
   city: string,
@@ -285,17 +324,23 @@ export async function readLiveTrips(
       if (!fromCache && raw !== null) rememberIndex(edgeCache, origin, city, source, index, raw, waitUntil);
       return { ...header, trip_updates: [] };
     }
-    const [offset, length] = index.ranges[key];
+    const rawRange = index.ranges[key];
+    if (!Array.isArray(rawRange) || rawRange.length !== 2) {
+      throw new Error("Invalid live trip range");
+    }
+    const offset = rawRange[0];
+    const length = rawRange[1];
     if (
+      typeof offset !== "number" || typeof length !== "number" ||
       !Number.isSafeInteger(offset) || !Number.isSafeInteger(length) ||
       offset < 0 || length <= 0 || offset + length > MAX_BUNDLE_BYTES
     ) throw new Error("Invalid live trip range");
     const part = await readRange(store, city, index, offset, length);
     if (!fromCache && raw !== null) rememberIndex(edgeCache, origin, city, source, index, raw, waitUntil);
-    const payload = await part.json();
+    const payload: unknown = await part.json();
     const tripUpdates: LiveTripUpdate[] = scope.kind === "stop"
-      ? (payload as StopReportTuple[]).map((report) => tripAtStop(scope.id, report))
-      : Array.isArray(payload) ? (payload as LiveTripUpdate[]) : [payload as LiveTripUpdate];
+      ? decodeStopReports(scope.id, payload)
+      : parseLiveTripUpdates(payload);
     return { ...header, trip_updates: tripUpdates };
   }
 

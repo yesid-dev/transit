@@ -4,7 +4,6 @@ import {
   createRefreshState,
   DEFAULT_SHARED_CACHE_MIN_ENGINE_MS,
   DEFAULT_SHARED_WRITE_BUDGET,
-  defaultEdgeCache,
   LAST_GOOD_TTL,
   OPEN_TTL,
   scheduleCachePut,
@@ -14,6 +13,7 @@ import {
 } from "./answer-cache.ts";
 import { publicBasemapUrl } from "./basemap.ts";
 import { CleanObjectChanged } from "./clean-download-store.ts";
+import type { ProxyContext } from "./context.ts";
 import { exposedCorsHeaders, jsonMessage, noStoreHeaders, noStoreJson, preflightResponse, type HeaderRecord } from "./cors.ts";
 import { hasEngineBearer } from "./engine-auth.ts";
 import { readLiveArrivals } from "./live-arrivals.ts";
@@ -30,12 +30,10 @@ import { parseQuestion, type ParsedQuestion } from "./question-params.ts";
 import { loadPurgeState, pairReceiptScope, receiptScope, stretchReceiptScope } from "./record-cache.ts";
 import type {
   Authorize,
-  EdgeCache,
-  ProxyContext,
-  ProxyEnv,
-  PublicCityCatalog,
+  ProxyBindings,
   PublicCityProvider,
 } from "./types.ts";
+import { isRecord, parsePublicCityCatalog } from "./validate.ts";
 
 const LIVE_TTL = 5;
 // Timetables and vehicle IDs can change when the mirror updates without a code revision.
@@ -78,24 +76,22 @@ function parseNonNegativeInt(raw: string | undefined, fallback: number): number 
 }
 
 function answerCacheFor(
-  env: ProxyEnv,
-  cache: EdgeCache | null | undefined,
+  ctx: ProxyContext,
   authorize: Authorize | null,
-  ctx: ProxyContext | null | undefined,
 ): AnswerCache {
   return createAnswerCache({
-    edgeCache: cache ?? null,
-    kvStore: env.QUESTION_LAST_GOOD ?? null,
-    r2Store: env.QUESTION_ANSWERS ?? null,
+    edgeCache: ctx.cache,
+    kvStore: ctx.env.QUESTION_LAST_GOOD ?? null,
+    r2Store: ctx.env.QUESTION_ANSWERS ?? null,
     admit: authorize,
-    waitUntil: ctx?.waitUntil ? (promise) => ctx.waitUntil!(promise) : null,
+    waitUntil: ctx.waitUntil,
     refreshState,
     minSharedWriteEngineMs: parseNonNegativeInt(
-      env.SHARED_CACHE_MIN_ENGINE_MS,
+      ctx.env.SHARED_CACHE_MIN_ENGINE_MS,
       DEFAULT_SHARED_CACHE_MIN_ENGINE_MS,
     ),
     maxSharedWritesPerWindow: parseNonNegativeInt(
-      env.SHARED_CACHE_MAX_WRITES_PER_MINUTE,
+      ctx.env.SHARED_CACHE_MAX_WRITES_PER_MINUTE,
       DEFAULT_SHARED_WRITE_BUDGET,
     ),
   });
@@ -124,7 +120,7 @@ function engineTiming(response: Response, started: number): string {
 }
 
 async function fetchEngine(
-  env: ProxyEnv,
+  env: ProxyBindings,
   path: string | URL,
   { headers = {}, signal, redirect = "manual" }: {
     headers?: HeaderRecord;
@@ -227,7 +223,7 @@ export function serviceToday(timezone: string): string | null {
   }
 }
 
-export async function admit(env: ProxyEnv, visitorIp: string | null | undefined): Promise<Response | null> {
+export async function admit(env: ProxyBindings, visitorIp: string | null | undefined): Promise<Response | null> {
   try {
     if (!env.QUESTION_LIMIT) throw new Error("question limiter unavailable");
     const key = await visitorLimitKey(env.TRANSIT1_ENGINE_ACCESS_TOKEN, visitorIp);
@@ -256,14 +252,12 @@ export type PublicCitiesResult =
     };
 
 export async function loadPublicCities(
-  env: ProxyEnv,
-  cache: EdgeCache | null,
+  ctx: ProxyContext,
   origin: string,
   authorize: Authorize | null,
-  ctx?: ProxyContext | null,
   refresh = false,
 ): Promise<PublicCitiesResult> {
-  const answerCache = answerCacheFor(env, cache, authorize, ctx);
+  const answerCache = answerCacheFor(ctx, authorize);
   const key = new Request(`${origin}/__transit_question_cache/v2/unversioned/cities`);
   const result = await answerCache.readSwr({
     edgeKey: key,
@@ -275,14 +269,11 @@ export async function loadPublicCities(
     kvWriteLabel: "Last-good city catalog write failed",
     fetch: async () => {
       try {
-        const { response, timing } = await fetchEngine(env, "/cities");
+        const { response, timing } = await fetchEngine(ctx.env, "/cities");
         if (response.ok && response.headers.get("content-type")?.startsWith("application/json")) {
           const body = await response.text();
-          const catalog = JSON.parse(body) as Partial<PublicCityCatalog> | null;
-          if (Array.isArray(catalog?.providers) &&
-              catalog.providers.every((provider) =>
-                typeof provider?.id === "string" && typeof provider?.timezone === "string") &&
-              catalog.providers.some((provider) => provider.id === catalog.default_provider)) {
+          const catalog = parsePublicCityCatalog(body);
+          if (catalog && catalog.providers.some((provider) => provider.id === catalog.default_provider)) {
             return { ok: true, body, contentType: "application/json", cacheable: true, source: "engine", timing };
           }
         }
@@ -304,12 +295,10 @@ export async function loadPublicCities(
 
 export function serveQuestion(
   request: Request,
-  env: ProxyEnv,
-  ctx?: ProxyContext,
-  publicCities?: Set<string>,
+  ctx: ProxyContext,
   { authorize }: { authorize?: Authorize } = {},
 ): Promise<Response> {
-  return answerQuestion(request, env, ctx, publicCities, {
+  return answerQuestion(request, ctx, {
     visitorIp: request.headers.get("cf-connecting-ip"),
     authorize,
   });
@@ -320,57 +309,53 @@ const WARM_ROUTES = new Set(["cities", "how-we-measure", "schedule-index", "meas
 
 export async function serveWarmQuestion(
   request: Request,
-  env: ProxyEnv,
-  ctx?: ProxyContext,
-  publicCities?: Set<string>,
+  ctx: ProxyContext,
 ): Promise<Response> {
   if (request.method !== "GET") return message(405, "use GET", { allow: "GET" });
-  if (!await hasEngineBearer(request, env.TRANSIT1_ENGINE_ACCESS_TOKEN)) return message(401, "unauthorized");
-  return answerQuestion(request, env, ctx, publicCities, { warm: true });
+  if (!await hasEngineBearer(request, ctx.env.TRANSIT1_ENGINE_ACCESS_TOKEN)) return message(401, "unauthorized");
+  return answerQuestion(request, ctx, { warm: true });
 }
 
 export function serveBoundQuestion(
   request: Request,
-  env: ProxyEnv,
-  ctx?: ProxyContext,
-  publicCities?: Set<string>,
+  ctx: ProxyContext,
 ): Promise<Response> {
   const deadline = Number(request.headers.get("x-transit-record-deadline"));
-  return answerQuestion(request, env, ctx, publicCities, {
+  return answerQuestion(request, ctx, {
     visitorIp: request.headers.get("x-transit-visitor-ip"),
     deadline: deadline > Date.now() ? Math.min(deadline, Date.now() + MAX_RECORD_BUDGET_MS) : undefined,
   });
 }
 
-export async function probeEngine(env: ProxyEnv, signal?: AbortSignal): Promise<Response> {
+export async function probeEngine(
+  ctx: Pick<ProxyContext, "env">,
+  signal?: AbortSignal,
+): Promise<Response> {
   let engine = "unconfigured";
-  if (env.ENGINE && env.TRANSIT1_ENGINE_ACCESS_TOKEN) {
+  if (ctx.env.ENGINE && ctx.env.TRANSIT1_ENGINE_ACCESS_TOKEN) {
     engine = "unavailable";
     try {
-      const { response } = await fetchEngine(env, "/healthz", { signal });
-      const body = response.ok ? (await response.json() as { boot_id?: unknown } | null) : null;
-      if (typeof body?.boot_id === "string") engine = "ok";
+      const { response } = await fetchEngine(ctx.env, "/healthz", { signal });
+      const body: unknown = response.ok ? await response.json() : null;
+      if (isRecord(body) && typeof body.boot_id === "string") engine = "ok";
     } catch {}
   }
   return noStoreJson({ engine }, { status: engine === "ok" ? 200 : 503, cors: false });
 }
 
 async function serveLive(
-  env: ProxyEnv,
-  ctx: ProxyContext | undefined,
+  ctx: ProxyContext,
   origin: string,
   question: ParsedQuestion,
   authorize: Authorize,
 ): Promise<Response> {
-  if (env.TRANSIT1_LIVE_ENABLED === "0") return message(503, "live publication unavailable");
-  const r2 = r2LiveSource(env);
-  const tunnel = tunnelLiveSource(env);
+  if (ctx.env.TRANSIT1_LIVE_ENABLED === "0") return message(503, "live publication unavailable");
+  const r2 = r2LiveSource(ctx);
+  const tunnel = tunnelLiveSource(ctx);
   if ((!r2 && !tunnel) || !question.city) return message(503, "live publication unavailable");
   const city = question.city;
-  const cache = defaultEdgeCache();
-  const waitUntil = ctx?.waitUntil ? (promise: Promise<unknown>) => ctx.waitUntil!(promise) : null;
   const key = new Request(`${origin}/__transit_question_cache/v2/live${question.key}`);
-  const cached = await cacheMatch(cache, key);
+  const cached = await cacheMatch(ctx.cache, key);
   if (cached) return publicAnswer(cached.body, "application/json", { cached: true, source: "edge" });
   const denied = await authorize();
   if (denied) return denied;
@@ -379,9 +364,9 @@ async function serveLive(
     let body: BodyInit | null;
     let source: LiveSourceName;
     const reading = (store: LiveSource, onPublished: (publishedAtMs: number | null) => void) => ({
-      edgeCache: cache,
+      edgeCache: ctx.cache,
       origin,
-      waitUntil,
+      waitUntil: ctx.waitUntil,
       source: store.name,
       onPublished,
     });
@@ -435,11 +420,11 @@ async function serveLive(
       body = choice.read.value;
     }
     const response = publicAnswer(body, "application/json", { source });
-    if (cache) {
-      scheduleCachePut(cache, key, response.clone().body, {
+    if (ctx.cache) {
+      scheduleCachePut(ctx.cache, key, response.clone().body, {
         ttl: LIVE_TTL,
         contentType: "application/json",
-        waitUntil,
+        waitUntil: ctx.waitUntil,
         label: "Transit live cache write failed",
       });
     }
@@ -454,9 +439,7 @@ async function serveLive(
 
 async function answerQuestion(
   request: Request,
-  env: ProxyEnv,
-  ctx: ProxyContext | undefined,
-  publicCities: Set<string> | undefined,
+  ctx: ProxyContext,
   { visitorIp, deadline: boundDeadline, warm = false, authorize: sharedAuthorize }: {
     visitorIp?: string | null;
     deadline?: number;
@@ -480,47 +463,46 @@ async function answerQuestion(
   }
   if (!question) return message(404, "not found");
   if (warm && (!WARM_ROUTES.has(question.route) ||
-      (question.city !== null && !publicCities?.has(question.city)))) return message(404, "not found");
+      (question.city !== null && !ctx.publicCities.has(question.city)))) return message(404, "not found");
 
   let admission: Promise<Response | null> | undefined;
   // The warmer uses the same cache key and engine queue as public requests.
-  const authorize: Authorize = sharedAuthorize ?? (() => warm ? null : (admission ??= admit(env, visitorIp)));
+  const authorize: Authorize = sharedAuthorize ?? (() => warm ? null : (admission ??= admit(ctx.env, visitorIp)));
 
   const dated = Boolean(question.start || question.before);
   const deadline = warm && dated ? Date.now() + MAX_RECORD_BUDGET_MS : boundDeadline;
   if (question.route === "live" || question.route === "live-trips" || question.route === "live-arrivals") {
-    if (!question.city || !publicCities?.has(question.city)) return message(404, "not found");
-    return serveLive(env, ctx, url.origin, question, authorize);
+    if (!question.city || !ctx.publicCities.has(question.city)) return message(404, "not found");
+    return serveLive(ctx, url.origin, question, authorize);
   }
-  const cache = defaultEdgeCache();
   if (question.cacheOnly) {
-    if (!question.city || !publicCities?.has(question.city)) return message(404, "not found");
-    return cachedVehicleIndex(env, cache, url.origin, question);
+    if (!question.city || !ctx.publicCities.has(question.city)) return message(404, "not found");
+    return cachedVehicleIndex(ctx, url.origin, question);
   }
 
-  if (!env.ENGINE || !env.TRANSIT1_ENGINE_ACCESS_TOKEN) {
+  if (!ctx.env.ENGINE || !ctx.env.TRANSIT1_ENGINE_ACCESS_TOKEN) {
     return message(503, "engine not configured");
   }
 
-  const waitUntil = ctx?.waitUntil ? (promise: Promise<unknown>) => ctx.waitUntil!(promise) : null;
   const [cities, purges] = await Promise.all([
     loadPublicCities(
-      env, cache, url.origin, authorize, ctx,
+      ctx, url.origin, authorize,
       // The mirror's warm-up revalidates the public catalog immediately after copying.
       question.route === "cities" &&
         /(?:^|,)\s*no-cache\s*(?:,|$)/i.test(request.headers.get("cache-control") ?? ""),
     ),
-    dated && question.city && publicCities?.has(question.city) && env.QUESTION_ANSWERS
-      ? loadPurgeState(env.QUESTION_ANSWERS, question.city, {
-        edgeCache: cache,
+    dated && question.city && ctx.publicCities.has(question.city) && ctx.env.QUESTION_ANSWERS
+      ? loadPurgeState(ctx.env.QUESTION_ANSWERS, question.city, {
+        edgeCache: ctx.cache,
         origin: url.origin,
-        waitUntil,
+        waitUntil: ctx.waitUntil,
       })
-      : Promise.resolve({} as Record<string, string>),
+      : Promise.resolve<Record<string, string>>({}),
   ]);
   if (question.route === "cities") {
     if (cities.error) return cities.error;
-    const catalog = JSON.parse(cities.body) as PublicCityCatalog;
+    const catalog = parsePublicCityCatalog(cities.body);
+    if (!catalog) return message(503, "provider catalog unavailable");
     const receiptsRevision = catalog.record_receipts_revision;
     delete catalog.record_receipts_revision;
     catalog.providers = catalog.providers.map(
@@ -535,7 +517,7 @@ async function answerQuestion(
     }
     return response;
   }
-  const catalog = cities.body ? (JSON.parse(cities.body) as PublicCityCatalog) : null;
+  const catalog = cities.body ? parsePublicCityCatalog(cities.body) : null;
   const index = INDEX_ROUTES.has(question.route);
   const city = catalog?.providers.find((entry) => entry.id === question.city);
   if ((dated || index) && catalog && !city) return message(400, "unknown city");
@@ -559,19 +541,19 @@ async function answerQuestion(
     ? `${version}/${revision}${edition}${question.key}` : null;
   const cacheKey = key ? new Request(`${url.origin}/__transit_question_cache/v2/${key}`) : null;
   const today = dated && city ? serviceToday(city.timezone) : null;
-  const closed = Boolean(today) && (question.before && question.after
-    ? question.before < today! && question.after < today!
-    : Boolean(question.end && question.end < today!));
+  const closed = today !== null && (question.before && question.after
+    ? question.before < today && question.after < today
+    : Boolean(question.end && question.end < today));
   // The method registry is built from the same engine code as the answer revision.
   const registry = question.route === "how-we-measure";
   const reusable = closed || registry;
   if (index && key && version && revision && city) {
-    return serveIndex(env, ctx, cache, url.origin, question, version, revision, city, authorize);
+    return serveIndex(ctx, url.origin, question, version, revision, city, authorize);
   }
 
-  const storageKey = key && (env.QUESTION_ANSWERS || env.QUESTION_LAST_GOOD) ? await hash(key) : null;
+  const storageKey = key && (ctx.env.QUESTION_ANSWERS || ctx.env.QUESTION_LAST_GOOD) ? await hash(key) : null;
   const r2Key = reusable && storageKey ? `${SHARED_ANSWER_PREFIX}${storageKey}` : null;
-  const answerCache = answerCacheFor(env, cache, authorize, ctx);
+  const answerCache = answerCacheFor(ctx, authorize);
 
   const canCoalesce = Boolean(cacheKey || r2Key || storageKey);
   const result = await answerCache.readVersioned({
@@ -603,7 +585,7 @@ async function answerQuestion(
           version: reportedVersion,
           revision: reportedRevision,
           receipts: reportedReceipts,
-        } = await fetchEngine(env, question.upstream, { headers, signal });
+        } = await fetchEngine(ctx.env, question.upstream, { headers, signal });
         // Older engines do not validate public city membership for dated questions.
         if (requirePublicCity && !reportedRevision) {
           return { ok: false, response: cities.error ?? message(503, "provider catalog unavailable") };
@@ -614,30 +596,38 @@ async function answerQuestion(
           return { ok: false, response: busy(retryAfter, answerTiming("engine", "miss", timing)) };
         }
         if ((question.networkCorridors || question.layerMap) && response.status === 409) {
-          const { reason, message: errorMessage } = await response.json() as { reason?: string; message?: string };
-          if (reason && ["segment_runs_version_required", "segment_runs_missing"].includes(reason)) {
-            return { ok: false, response: publicJson(409, { reason, message: errorMessage }) };
+          const conflictBody: unknown = await response.json();
+          if (
+            isRecord(conflictBody) &&
+            typeof conflictBody.reason === "string" &&
+            ["segment_runs_version_required", "segment_runs_missing"].includes(conflictBody.reason)
+          ) {
+            const errorMessage = typeof conflictBody.message === "string" ? conflictBody.message : undefined;
+            return { ok: false, response: publicJson(409, { reason: conflictBody.reason, message: errorMessage }) };
           }
         }
         if (response.status === 400) {
-          const error = await response.json().catch(() => null) as { message?: string } | null;
-          if (question.layerMap && typeof error?.message === "string" && UNSUPPORTED_MAP_LAYER_ERRORS.has(error.message)) {
+          const rawError: unknown = await response.json().catch(() => null);
+          const errorMessage = isRecord(rawError) && typeof rawError.message === "string"
+            ? rawError.message
+            : undefined;
+          if (question.layerMap && errorMessage !== undefined && UNSUPPORTED_MAP_LAYER_ERRORS.has(errorMessage)) {
             // A proxy deploy can arrive before the engine understands the new map questions.
             return { ok: false, response: publicJson(409, { reason: "map_layer_unsupported" }) };
           }
-          if (question.networkCorridors && error?.message === "unknown parameter") {
+          if (question.networkCorridors && errorMessage === "unknown parameter") {
             return { ok: false, response: publicJson(409, { reason: "network_corridors_unsupported" }) };
           }
-          if (question.map && !question.networkCorridors && error?.message === "unknown parameter") {
+          if (question.map && !question.networkCorridors && errorMessage === "unknown parameter") {
             return { ok: false, fallback: true };
           }
-          if (question.delayDistribution && error?.message === "unknown measure") {
+          if (question.delayDistribution && errorMessage === "unknown measure") {
             return {
               ok: false,
               response: publicJson(409, { reason: "delay_distribution_unsupported", message: "engine unavailable" }),
             };
           }
-          return { ok: false, response: publicEngineError(error) };
+          return { ok: false, response: publicEngineError(rawError) };
         }
         if (!response.ok) {
           await response.body?.cancel();
@@ -648,7 +638,7 @@ async function answerQuestion(
         }
 
         const contentType = response.headers.get("content-type");
-        const mime = contentType?.split(";")[0].trim().toLowerCase();
+        const mime = contentType ? (contentType.split(";")[0] ?? "").trim().toLowerCase() : undefined;
         if (!contentType || mime !== (question.csv ? "text/csv" : "application/json")) {
           return { ok: false, fallback: true };
         }
@@ -658,7 +648,7 @@ async function answerQuestion(
             Array.isArray(json) !== (question.route === "how-we-measure"))) {
           return { ok: false, fallback: true };
         }
-        if (question.map && !Array.isArray((json as { state?: unknown }).state)) return { ok: false, fallback: true };
+        if (question.map && (!isRecord(json) || !Array.isArray(json.state))) return { ok: false, fallback: true };
         const settled = registry || response.headers.get(PENDING_DAYS_HEADER) === "0";
         const receiptRevision = dated && catalog?.record_receipts_revision;
         const matchesCatalog = reportedVersion === version &&
@@ -688,19 +678,18 @@ const indexCacheKey = (origin: string, key: string): Request =>
 const indexStoreKey = (key: string): Promise<string> => hash(`index${key}`);
 
 async function cachedVehicleIndex(
-  env: ProxyEnv,
-  cache: EdgeCache | null,
+  ctx: ProxyContext,
   origin: string,
   question: ParsedQuestion,
 ): Promise<Response> {
   try {
-    const answerCache = answerCacheFor(env, cache, null, null);
+    const answerCache = answerCacheFor(ctx, null);
     const saved = await answerCache.readCachedSwr({
       edgeKey: indexCacheKey(origin, question.key),
-      kvKey: env.QUESTION_LAST_GOOD ? await indexStoreKey(question.key) : null,
+      kvKey: ctx.env.QUESTION_LAST_GOOD ? await indexStoreKey(question.key) : null,
     });
-    const body = saved ? (JSON.parse(saved.raw) as { vehicle_state?: unknown; vehicles?: unknown } | null) : null;
-    if (saved && body && typeof body.vehicle_state === "string" &&
+    const body: unknown = saved ? JSON.parse(saved.raw) : null;
+    if (saved && isRecord(body) && typeof body.vehicle_state === "string" &&
         (body.vehicles === null || Array.isArray(body.vehicles))) {
       return publicAnswer(JSON.stringify({ vehicles: body.vehicles, vehicle_state: body.vehicle_state }),
         "application/json", { cached: true, stale: saved.stale });
@@ -712,9 +701,7 @@ async function cachedVehicleIndex(
 }
 
 async function serveIndex(
-  env: ProxyEnv,
-  ctx: ProxyContext | undefined,
-  cache: EdgeCache | null,
+  ctx: ProxyContext,
   origin: string,
   question: ParsedQuestion,
   version: string,
@@ -725,9 +712,9 @@ async function serveIndex(
   // The canonical cut identifies a single last copy. Its tag controls when it needs refreshing.
   const tag = `${version}/${revision}/${city.record_through ?? ""}`;
   const key = indexCacheKey(origin, question.key);
-  const storeKey = env.QUESTION_LAST_GOOD ? await indexStoreKey(question.key) : null;
+  const storeKey = ctx.env.QUESTION_LAST_GOOD ? await indexStoreKey(question.key) : null;
   const contentType = "application/json";
-  const answerCache = answerCacheFor(env, cache, authorize, ctx);
+  const answerCache = answerCacheFor(ctx, authorize);
 
   const result = await answerCache.readSwr({
     edgeKey: key,
@@ -745,7 +732,7 @@ async function serveIndex(
           timing,
           version: reportedVersion,
           revision: reportedRevision,
-        } = await fetchEngine(env, question.upstream);
+        } = await fetchEngine(ctx.env, question.upstream);
         const retryAfter = response.headers.get("retry-after");
         if (response.status === 400) {
           return { ok: false, response: publicEngineError(await response.json()), failed: true };
@@ -786,6 +773,5 @@ async function serveIndex(
 }
 
 function publicEngineError(payload: unknown): Response {
-  const err = payload as { message?: unknown } | null;
-  return message(400, typeof err?.message === "string" ? err.message : "invalid question");
+  return message(400, isRecord(payload) && typeof payload.message === "string" ? payload.message : "invalid question");
 }

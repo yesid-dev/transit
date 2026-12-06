@@ -1,8 +1,9 @@
-import { cacheMatch, cachePut, defaultEdgeCache, OPEN_TTL, scheduleCachePut } from "./answer-cache.ts";
+import { cacheMatch, cachePut, OPEN_TTL, scheduleCachePut } from "./answer-cache.ts";
+import type { ProxyContext } from "./context.ts";
 import { jsonMessage, noStoreJson, type HeaderRecord } from "./cors.ts";
 import { hasEngineBearer } from "./engine-auth.ts";
 import { serviceDate } from "./question-params.ts";
-import type { EdgeCache, ProxyEnv, R2Store, StretchReceipts, WaitUntil } from "./types.ts";
+import type { EdgeCache, R2Store, StretchReceipts, WaitUntil } from "./types.ts";
 
 const DAY = 86_400_000;
 const PURGE_CACHE_TTL = OPEN_TTL;
@@ -17,7 +18,7 @@ const inFlightPurgeReads = new Map<string, Promise<PurgeDays | null>>();
 let purgeGeneration = 0;
 
 function own(record: Record<string, string> | undefined, key: string): string | null {
-  return record && Object.hasOwn(record, key) ? record[key] : null;
+  return record && Object.hasOwn(record, key) ? (record[key] ?? null) : null;
 }
 
 function recordDays(from: string, to: string): string[] {
@@ -138,22 +139,23 @@ export function stretchReceiptScope(
 
 export async function purgeRecord(
   request: Request,
-  env: ProxyEnv,
-  publicCities?: Set<string>,
+  ctx: ProxyContext,
 ): Promise<Response> {
   const errorReply = (status: number, text: string, headers: HeaderRecord = {}): Response =>
     jsonMessage(status, text, { headers, cors: false });
   if (request.method !== "POST") return errorReply(405, "use POST", { allow: "POST" });
-  if (!await hasEngineBearer(request, env.TRANSIT1_ENGINE_ACCESS_TOKEN)) {
+  if (!await hasEngineBearer(request, ctx.env.TRANSIT1_ENGINE_ACCESS_TOKEN)) {
     return errorReply(401, "unauthorized");
   }
   const { origin, searchParams: params } = new URL(request.url);
-  const [city, from, to] = ["city", "from", "to"].map((name) => params.get(name));
+  const city = params.get("city");
+  const from = params.get("from");
+  const to = params.get("to");
   const days = from && to ? recordDays(from, to) : [];
-  if (params.size !== 3 || !city || !publicCities?.has(city) || !days.length) {
+  if (params.size !== 3 || !city || !ctx.publicCities.has(city) || !days.length) {
     return errorReply(400, "provide a public city and an ordered date range of at most 400 days");
   }
-  const bucket = env.QUESTION_ANSWERS;
+  const bucket = ctx.env.QUESTION_ANSWERS;
   if (!bucket) return errorReply(503, "shared answer cache unavailable");
   const revision = crypto.randomUUID();
   try {
@@ -169,9 +171,8 @@ export async function purgeRecord(
         for (const key of inFlightPurgeReads.keys()) {
           if (key.endsWith(`|${city}`)) inFlightPurgeReads.delete(key);
         }
-        const cache = defaultEdgeCache();
-        if (cache) {
-          await cachePut(cache, purgeCacheKey(origin, city), JSON.stringify(updated), {
+        if (ctx.cache) {
+          await cachePut(ctx.cache, purgeCacheKey(origin, city), JSON.stringify(updated), {
             ttl: PURGE_CACHE_TTL,
             contentType: "application/json",
           }).catch(() => console.warn("Transit purge cache write failed"));

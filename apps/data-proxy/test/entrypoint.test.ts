@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test, { after } from "node:test";
+import type { ProxyBindings } from "../src/types.ts";
 
 const VIRTUAL_WORKERS = "virtual:cloudflare-workers";
 const VIRTUAL_PUBLIC_ASSETS = "virtual:generated-public-cities";
@@ -55,13 +56,21 @@ after(() => {
 
 const { default: entrypoint, Questions } = await import("../src/entrypoint.ts");
 
-function makeEnv(overrides = {}) {
-  const engineCalls = [];
-  const limitKeys = [];
+function makeExecutionContext(): ExecutionContext {
+  return {
+    waitUntil() {},
+    passThroughOnException() {},
+    props: {},
+  } as unknown as ExecutionContext;
+}
+
+function makeEnv(overrides: ProxyBindings = {}) {
+  const engineCalls: Request[] = [];
+  const limitKeys: string[] = [];
   const env = {
     TRANSIT1_ENGINE_ACCESS_TOKEN: "entry-token",
     ENGINE: {
-      async fetch(request) {
+      async fetch(request: Request) {
         engineCalls.push(request);
         const { pathname } = new URL(request.url);
         if (pathname === "/healthz") return Response.json({ boot_id: "boot-1" });
@@ -98,13 +107,13 @@ function makeEnv(overrides = {}) {
       },
     },
     QUESTION_LIMIT: {
-      async limit({ key }) {
+      async limit({ key }: { key: string }) {
         limitKeys.push(key);
         return { success: true };
       },
     },
     ...overrides,
-  };
+  } as unknown as Env;
   return { env, engineCalls, limitKeys };
 }
 
@@ -113,7 +122,7 @@ test("default entrypoint delegates public routes with generated public cities an
   const redirect = await entrypoint.fetch(
     new Request("https://data.yesid.dev/v1/stm/static/basemap/montreal.pmtiles"),
     env,
-    { waitUntil() {} },
+    makeExecutionContext(),
   );
   assert.equal(redirect.status, 308);
   assert.equal(redirect.headers.get("location"), "https://data.yesid.dev/v2/stm/basemap/montreal.pmtiles");
@@ -121,19 +130,21 @@ test("default entrypoint delegates public routes with generated public cities an
   const privateLive = await entrypoint.fetch(
     new Request("https://data.yesid.dev/v2/private-city/live"),
     env,
-    { waitUntil() {} },
+    makeExecutionContext(),
   );
   assert.equal(privateLive.status, 404);
 });
 
 test("Questions entrypoint probes engine health on GET /v2/health and routes bound questions", async () => {
   const { env, engineCalls, limitKeys } = makeEnv();
-  const questions = new Questions({ waitUntil() {} }, env);
+  const questions = new Questions(makeExecutionContext(), env);
 
   const health = await questions.fetch(new Request("https://data.yesid.dev/v2/health"));
   assert.equal(health.status, 200);
   assert.deepEqual(await health.json(), { engine: "ok" });
-  assert.equal(new URL(engineCalls[0].url).pathname, "/healthz");
+  const firstEngineCall = engineCalls[0];
+  assert.ok(firstEngineCall);
+  assert.equal(new URL(firstEngineCall.url).pathname, "/healthz");
 
   // Non-GET /v2/health does not probe /healthz and returns 405 from serveBoundQuestion.
   const postHealth = await questions.fetch(
@@ -172,14 +183,15 @@ test("Questions entrypoint routes downloads and uses x-transit-visitor-ip for ad
     TRANSIT1_R2_READ_ACCESS_KEY_ID: "fixture-key",
     TRANSIT1_R2_READ_SECRET_ACCESS_KEY: "fixture-secret",
   });
+  // Questions instantiates the production Workers adapter, which reads globalThis.fetch.
   t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 404 }));
 
-  const questions = new Questions({ waitUntil() {} }, env);
+  const questions = new Questions(makeExecutionContext(), env);
   const first = await questions.fetch(new Request("https://data.yesid.dev/v2/stm/download?date=2026-11-20", {
     headers: { "cf-connecting-ip": "192.0.2.10", "x-transit-visitor-ip": "203.0.113.5" },
   }));
   assert.equal(first.status, 200);
-  assert.equal((await first.json()).status, "missing");
+  assert.equal((await first.json() as { status: string }).status, "missing");
 
   const second = await questions.fetch(new Request("https://data.yesid.dev/v2/stm/download?date=2026-11-20", {
     headers: { "cf-connecting-ip": "192.0.2.20", "x-transit-visitor-ip": "203.0.113.5" },

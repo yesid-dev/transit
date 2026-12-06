@@ -1,7 +1,8 @@
-import { cacheMatch, defaultEdgeCache, scheduleCachePut } from "./answer-cache.ts";
+import { cacheMatch, scheduleCachePut } from "./answer-cache.ts";
+import type { ProxyContext } from "./context.ts";
 import { noStoreHeaders, noStoreResponse, preflightResponse } from "./cors.ts";
 import { admit, serveQuestion } from "./questions.ts";
-import type { ProxyContext, ProxyEnv } from "./types.ts";
+import { isRecord } from "./validate.ts";
 
 export const KPI_CADENCE_SECONDS = 30;
 export const KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS = 60;
@@ -15,22 +16,6 @@ interface FeedHealth {
   fresh_for_seconds: number;
   source_lag_seconds: number;
   read_failed: boolean;
-}
-
-interface LiveCapturePayload {
-  version?: number;
-  city?: string;
-  vehicle_positions?: Array<{ route_id?: unknown; delay?: unknown }>;
-  feeds?: {
-    vehicle_positions?: FeedHealth;
-    trip_updates?: FeedHealth;
-  };
-}
-
-interface ScheduleIndexPayload {
-  schedule?: {
-    routes?: Array<{ type?: unknown }>;
-  };
 }
 
 interface TopRouteSummary {
@@ -48,6 +33,77 @@ interface KpiReading {
   routesLive: number;
   routesTotal: number | null;
   topRoutes: TopRouteSummary[];
+}
+
+function parseFeedHealth(value: unknown): FeedHealth | undefined {
+  if (!isRecord(value)) return undefined;
+  if (
+    typeof value.captured_at !== "string" ||
+    typeof value.fresh_for_seconds !== "number" ||
+    !Number.isFinite(value.fresh_for_seconds) ||
+    typeof value.source_lag_seconds !== "number" ||
+    !Number.isFinite(value.source_lag_seconds) ||
+    typeof value.read_failed !== "boolean"
+  ) {
+    return undefined;
+  }
+  const sourceAt = typeof value.source_at === "string" ? value.source_at : undefined;
+  return {
+    captured_at: value.captured_at,
+    ...(sourceAt !== undefined ? { source_at: sourceAt } : {}),
+    fresh_for_seconds: value.fresh_for_seconds,
+    source_lag_seconds: value.source_lag_seconds,
+    read_failed: value.read_failed,
+  };
+}
+
+function parseTopRouteSummary(value: unknown): TopRouteSummary | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.route !== "string" || typeof value.vehicles !== "number" || !Number.isFinite(value.vehicles)) {
+    return null;
+  }
+  if (value.avgDelayS !== null && (typeof value.avgDelayS !== "number" || !Number.isFinite(value.avgDelayS))) {
+    return null;
+  }
+  return {
+    route: value.route,
+    vehicles: value.vehicles,
+    avgDelayS: value.avgDelayS,
+  };
+}
+
+function parseKpiReading(value: unknown): KpiReading | null {
+  if (!isRecord(value)) return null;
+  if (
+    typeof value.vehicles !== "number" || !Number.isFinite(value.vehicles) ||
+    (value.avgDelayS !== null && (typeof value.avgDelayS !== "number" || !Number.isFinite(value.avgDelayS))) ||
+    (value.coverage !== null && (typeof value.coverage !== "number" || !Number.isFinite(value.coverage))) ||
+    typeof value.routesLive !== "number" || !Number.isFinite(value.routesLive) ||
+    (value.routesTotal !== null && (typeof value.routesTotal !== "number" || !Number.isFinite(value.routesTotal))) ||
+    !Array.isArray(value.topRoutes)
+  ) {
+    return null;
+  }
+  const topRoutes: TopRouteSummary[] = [];
+  for (const entry of value.topRoutes) {
+    const parsed = parseTopRouteSummary(entry);
+    if (!parsed) return null;
+    topRoutes.push(parsed);
+  }
+  const vehicleFeed = value.vehicleFeed === undefined ? undefined : parseFeedHealth(value.vehicleFeed);
+  if (value.vehicleFeed !== undefined && vehicleFeed === undefined) return null;
+  const tripFeed = value.tripFeed === undefined ? undefined : parseFeedHealth(value.tripFeed);
+  if (value.tripFeed !== undefined && tripFeed === undefined) return null;
+  return {
+    ...(vehicleFeed !== undefined ? { vehicleFeed } : {}),
+    ...(tripFeed !== undefined ? { tripFeed } : {}),
+    vehicles: value.vehicles,
+    avgDelayS: value.avgDelayS,
+    coverage: value.coverage,
+    routesLive: value.routesLive,
+    routesTotal: value.routesTotal,
+    topRoutes,
+  };
 }
 
 function isCurrentFeed(
@@ -69,16 +125,20 @@ function mean({ sum, count }: { sum: number; count: number }): number | null {
 }
 
 function summarize(
-  capture: LiveCapturePayload | null,
-  schedule: ScheduleIndexPayload | null,
+  capture: unknown,
+  schedule: unknown,
   city: string,
 ): KpiReading | null {
-  if (capture?.version !== 2 || capture.city !== city || !Array.isArray(capture.vehicle_positions))
+  if (!isRecord(capture) || capture.version !== 2 || capture.city !== city || !Array.isArray(capture.vehicle_positions)) {
     return null;
+  }
   const vehicles = capture.vehicle_positions;
   const observed = { sum: 0, count: 0 };
   const byRoute = new Map<string, { vehicles: number; sum: number; count: number }>();
-  for (const { route_id: route, delay } of vehicles) {
+  for (const item of vehicles) {
+    if (!isRecord(item)) continue;
+    const route = item.route_id;
+    const delay = item.delay;
     if (typeof delay === "number" && Number.isFinite(delay)) {
       observed.sum += delay;
       observed.count++;
@@ -95,24 +155,29 @@ function summarize(
       entry.count++;
     }
   }
-  const routes = schedule?.schedule?.routes;
-  const typedRoutes = Array.isArray(routes)
-    ? routes.filter((route): route is { type: number } => typeof route.type === "number" && Number.isInteger(route.type))
+  const scheduleBlock = isRecord(schedule) && isRecord(schedule.schedule) ? schedule.schedule : null;
+  const routes = scheduleBlock && Array.isArray(scheduleBlock.routes) ? scheduleBlock.routes : null;
+  const typedRoutes = routes
+    ? routes.filter(
+      (route): route is { type: number } =>
+        isRecord(route) && typeof route.type === "number" && Number.isInteger(route.type),
+    )
     : [];
   const topRoutes = [...byRoute.entries()]
     .sort(([a, left], [b, right]) => right.vehicles - left.vehicles || a.localeCompare(b))
     .slice(0, 5)
     .map(([route, entry]) => ({ route, vehicles: entry.vehicles, avgDelayS: mean(entry) }));
+  const feeds = isRecord(capture.feeds) ? capture.feeds : null;
   return {
-    vehicleFeed: capture.feeds?.vehicle_positions,
-    tripFeed: capture.feeds?.trip_updates,
+    vehicleFeed: feeds ? parseFeedHealth(feeds.vehicle_positions) : undefined,
+    tripFeed: feeds ? parseFeedHealth(feeds.trip_updates) : undefined,
     vehicles: vehicles.length,
     avgDelayS: mean(observed),
     coverage: vehicles.length ? observed.count / vehicles.length : null,
     routesLive: byRoute.size,
     routesTotal: typedRoutes.length
       ? typedRoutes.filter(({ type }) => type === 3).length
-      : Array.isArray(routes) ? routes.length : null,
+      : routes ? routes.length : null,
     topRoutes,
   };
 }
@@ -135,42 +200,37 @@ function payload(reading: KpiReading | null, now: number) {
   };
 }
 
-export async function serveLiveKpis(
-  request: Request,
-  env: ProxyEnv,
-  ctx?: ProxyContext,
-  publicCities?: Set<string>,
-  defaultCity?: string,
-): Promise<Response> {
+export async function serveLiveKpis(request: Request, ctx: ProxyContext): Promise<Response> {
   if (request.method === "OPTIONS") return preflightResponse();
   if (!["GET", "HEAD"].includes(request.method)) {
     return noStoreResponse(null, { status: 405, headers: { ...RESPONSE_HEADERS, allow: "GET, HEAD, OPTIONS" } });
   }
 
   const origin = new URL(request.url).origin;
-  const cache = defaultEdgeCache();
+  const defaultCity = ctx.defaultCity;
   const key = new Request(`${origin}/__transit_live_kpis/v2/${defaultCity}`);
   let reading: KpiReading | null = null;
   try {
-    const cached = await cacheMatch(cache, key);
-    if (cached) reading = await cached.json() as KpiReading | null;
-    if (!reading && defaultCity && publicCities?.has(defaultCity)) {
+    const cached = await cacheMatch(ctx.cache, key);
+    if (cached) reading = parseKpiReading(await cached.json());
+    if (!reading && defaultCity && ctx.publicCities.has(defaultCity)) {
       let admission: Promise<Response | null> | undefined;
       const visitorIp = request.headers.get("cf-connecting-ip");
-      const authorize = (): Promise<Response | null> => (admission ??= admit(env, visitorIp));
-      const load = async <T>(path: string): Promise<T | null> => {
+      const authorize = (): Promise<Response | null> => (admission ??= admit(ctx.env, visitorIp));
+      const load = async (path: string): Promise<unknown> => {
         const response = await serveQuestion(new Request(`${origin}/v2/${defaultCity}/${path}`, {
           headers: request.headers,
           signal: request.signal,
-        }), env, ctx, publicCities, { authorize });
-        if (response.ok && response.headers.get("x-transit-answer") !== "last-good")
-          return response.json() as Promise<T>;
+        }), ctx, { authorize });
+        if (response.ok && response.headers.get("x-transit-answer") !== "last-good") {
+          return response.json();
+        }
         await response.body?.cancel();
         return null;
       };
       const [capture, schedule] = await Promise.allSettled([
-        load<LiveCapturePayload>("live"),
-        load<ScheduleIndexPayload>("schedule-index"),
+        load("live"),
+        load("schedule-index"),
       ]);
       reading = summarize(
         capture.status === "fulfilled" ? capture.value : null,
@@ -178,11 +238,11 @@ export async function serveLiveKpis(
         defaultCity,
       );
       // This transient cache limits recomputation. Check data timestamps again on every serve.
-      if (cache && reading) {
-        scheduleCachePut(cache, key, JSON.stringify(reading), {
+      if (ctx.cache && reading) {
+        scheduleCachePut(ctx.cache, key, JSON.stringify(reading), {
           ttl: KPI_CADENCE_SECONDS,
           contentType: "application/json",
-          waitUntil: ctx?.waitUntil ? (promise) => ctx.waitUntil!(promise) : null,
+          waitUntil: ctx.waitUntil,
           label: "Transit KPI cache write failed",
         });
       }
