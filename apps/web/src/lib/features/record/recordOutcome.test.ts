@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EngineResult } from '#lib/server/engine.ts';
-import { measuredMark, recordOutcome, type RecordAvailability } from './recordOutcome.ts';
+import { answered, measuredMark, recordOutcome, type RecordAvailability } from './recordOutcome.ts';
 
 type Day = { state: string; summary: { trips: number } | null };
 
@@ -90,5 +90,31 @@ describe('recordOutcome', () => {
 			kind: 'unavailable',
 			connection: 'unconfigured',
 		});
+	});
+
+	it('hands over the answer only when one arrived, measured or naming a gap', () => {
+		const kinds = readings.map(([, reading]) => answered(recordOutcome(reading))?.kind ?? null);
+		expect(kinds).toEqual([
+			null,
+			null,
+			null,
+			null,
+			null,
+			'not_measured',
+			'not_published',
+			'not_tracked',
+			'measured',
+			'measured',
+			'measured',
+		]);
+		const gap = answered(recordOutcome({ ...answer('not_measured', null), lastGood: true }));
+		expect(gap).toEqual({
+			kind: 'not_measured',
+			answer: { state: 'not_measured', summary: null },
+			lastGood: true,
+		});
+		expect(answered(recordOutcome(answer('measured'), { availability: 'no_record_yet' }))).toBe(
+			null,
+		);
 	});
 });

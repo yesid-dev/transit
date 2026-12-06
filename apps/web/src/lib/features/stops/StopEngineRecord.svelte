@@ -20,6 +20,8 @@
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
 	import RecordUnavailable from '#lib/features/record/RecordUnavailable.svelte';
 	import { pinnedRecordUrl } from '#lib/features/record/recordScreen.ts';
+	import { answered, recordOutcome } from '#lib/features/record/recordOutcome.ts';
+	import { recordAvailabilityReader } from '#lib/site/dayOneRecordContext.ts';
 	import { createRetainedHeight } from '#lib/features/record/settledRecord.svelte.ts';
 	import { providerHasAlerts } from '#lib/site/providerCapabilities.ts';
 	import {
@@ -156,6 +158,25 @@
 	let hoursTable = $state(false);
 	let dailyTable = $state(false);
 
+	// Day 1: the city has no Record yet. The title explains it once and no Record card is drawn.
+	const readAvailability = recordAvailabilityReader();
+	const recorded = $derived(readAvailability() === 'recorded');
+	const outcomeOf = (result: EngineResult<EngineAnswer>) =>
+		recordOutcome(result, { availability: readAvailability() });
+	/** The answer a reading brought, measured or naming a gap; null when none arrived. */
+	const answerOf = (result: EngineResult<EngineAnswer> | undefined) =>
+		result ? (answered(outcomeOf(result))?.answer ?? null) : null;
+	/** A rate the card draws as a figure. */
+	function rateOf(result: EngineResult<EngineAnswer> | undefined) {
+		const answer = answerOf(result);
+		return answer && 'value' in answer && answer.state === 'measured' ? answer : null;
+	}
+	/** A series with cells to draw. */
+	function seriesOf(result: EngineResult<EngineAnswer> | undefined) {
+		const answer = answerOf(result);
+		return answer && 'cells' in answer && answer.cells.length ? answer : null;
+	}
+
 	/**
 	 * A card drawn with a short state gives back the height it holds for its reading. An answer that
 	 * streams in after the first screen keeps it: shrinking then would move the screen under the
@@ -167,8 +188,8 @@
 	) =>
 		isSettled(answer) &&
 		result !== undefined &&
-		result.kind !== 'busy' &&
-		!(result.kind === 'answer' && 'value' in result.answer && result.answer.state === 'measured');
+		outcomeOf(result).kind !== 'busy' &&
+		!rateOf(result);
 
 	function counted(answer: RecordMeasure) {
 		return stopEvidenceSample(answer, 'punctuality', locale);
@@ -176,13 +197,14 @@
 </script>
 
 {#snippet gap(result: EngineResult<EngineAnswer>, shape?: RecordWaiting)}
-	{#if result.kind === 'busy'}<RecordPending {locale} busy {shape} />
-	{:else if result.kind === 'unreachable' && result.retry}<RecordUnavailable
+	{@const outcome = outcomeOf(result)}
+	{#if outcome.kind === 'busy'}<RecordPending {locale} busy {shape} />
+	{:else if outcome.kind === 'unavailable' && outcome.retry}<RecordUnavailable
 			{locale}
-			retry={result.retry}
+			retry={outcome.retry}
 		/>
-	{:else}
-		{@const answer = result.kind === 'answer' ? result.answer : null}
+	{:else if outcome.kind !== 'no_record_yet'}
+		{@const answer = answerOf(result)}
 		{@const state = answer && 'state' in answer ? answer.state : undefined}
 		{@const message = recordMessage(result, locale)}
 		<p>
@@ -212,16 +234,17 @@
 {#snippet figures()}
 	{#each record.sections as { section, answer } (section)}
 		{#await answer then result}
-			{#if result.kind === 'answer'}
+			{@const reading = answered(outcomeOf(result))}
+			{#if reading}
 				<CiteBlock
 					{locale}
 					text={stopCitation(
 						subject,
 						section,
-						result.answer,
+						reading.answer,
 						locale,
 						recordSectionLinks(pinned, section).share,
-						result.lastGood,
+						reading.lastGood,
 					)}
 				/>
 			{/if}
@@ -283,12 +306,12 @@
 
 {#snippet evidenceFooter(section: StopSection)}
 	{#await section === 'hourly' ? record.grid : answers[section] then result}
-		{#if result.kind === 'answer' && ('value' in result.answer || 'cells' in result.answer) && !stopLowCoverage(result)}
-			{@const sample = stopEvidenceSample(result.answer, section, locale)}
+		{@const answer = answerOf(result)}
+		{#if answer && ('value' in answer || 'cells' in answer) && !stopLowCoverage(answer)}
+			{@const sample = stopEvidenceSample(answer, section, locale)}
 			{@const versions =
-				result.answer.evidence.method_version.trim() ||
-				result.answer.evidence.cleaning_versions.length
-					? methodEvidence(result.answer.evidence, locale, true)
+				answer.evidence.method_version.trim() || answer.evidence.cleaning_versions.length
+					? methodEvidence(answer.evidence, locale, true)
 					: null}
 			<RecordEvidenceLine {locale} {sample} versions={versions ?? ''} />
 		{/if}
@@ -296,10 +319,9 @@
 {/snippet}
 
 {#snippet bandsCard(result?: EngineResult<EngineAnswer>)}
+	{@const rate = rateOf(result)}
 	<RecordCard
-		interactive={result?.kind === 'answer' &&
-			'value' in result.answer &&
-			result.answer.state === 'measured'}
+		interactive={rate !== null}
 		title={bands}
 		{stamp}
 		reserve="bands"
@@ -308,10 +330,10 @@
 		{#if result === undefined}
 			{@render pending(answers.punctuality, 'bands')}
 		{:else}
-			{#if result.kind === 'answer' && 'value' in result.answer && result.answer.state === 'measured'}
+			{#if rate}
 				<RecordChart
 					title={bands}
-					input={{ kind: 'bands', answer: result.answer }}
+					input={{ kind: 'bands', answer: rate }}
 					{locale}
 					id="stop-bands-chart"
 					table={bandsTable}
@@ -322,7 +344,7 @@
 						'En avance signifie plus d’une minute avant l’heure prévue. En retard signifie plus de 5 minutes après l’heure prévue.',
 					)}
 				</p>
-			{:else if stopLowCoverage(result)}
+			{:else if stopLowCoverage(answerOf(result))}
 				<!-- The state and its reason, once, with no empty chart and no held height. -->
 				<p data-settled-empty={drawnEmpty(answers.punctuality, result) ? '' : undefined}>
 					<StateMark state="not_measured" {locale} />
@@ -339,7 +361,7 @@
 			{@render evidenceFooter('punctuality')}
 		{/snippet}
 		{#snippet toggle()}
-			{#if result?.kind === 'answer' && 'value' in result.answer && result.answer.state === 'measured'}
+			{#if rate}
 				<RecordChartToggle bind:table={bandsTable} controls="stop-bands-chart" {locale} />
 			{/if}
 		{/snippet}
@@ -354,145 +376,158 @@
 >
 	<RecordGroup class="gap-[var(--space-card-gap)]">
 		<div data-screen-intro>{@render heading()}</div>
-		<div id="punctuality" class="stop-record-answer" data-slot="screen-answer">
-			<span id="stop-rel-pane" class="absolute" aria-hidden="true"></span>
-			{#await answers.punctuality}
-				{@render pending(answers.punctuality, answerShape)}
-			{:then result}
-				{#if result.kind === 'answer' && 'value' in result.answer}
-					{@const data = result.answer}
-					{@const lead = presentStopLead({ ...result, answer: data }, sentence, locale)}
-					{#snippet comparisonActions()}
-						<RecordActionGroup {locale} href={pinned.href} {files} {citation} {figures} />
-					{/snippet}
-					{#await record.network}
-						<RecordAnswer
-							value={lead.value}
-							sentence={lead.sentence}
-							state={lead.state}
-							time={lead.time}
-							{locale}
-							evidence={lead.evidence}
-							actions={comparisonActions}
-						/>
-					{:then network}
-						<RecordAnswer
-							value={lead.value}
-							sentence={lead.sentence}
-							state={lead.state}
-							time={lead.time}
-							{locale}
-							evidence={lead.evidence}
-							actions={comparisonActions}
-							comparison={stopComparison(data, network, locale)}
-						/>
-					{/await}
-				{:else}
-					{@render gap(result, answerShape)}
-				{/if}
-			{/await}
-		</div>
+		{#if recorded}{@render recordCards()}{/if}
+	</RecordGroup>
+	{#if recorded}{@render recordGroups()}{/if}
+</div>
 
-		<div
-			class="stop-timing-cards grid items-stretch gap-[var(--space-card-gap)] [grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))]"
-		>
-			{#await answers.punctuality}
-				{@render bandsCard()}
-			{:then result}
-				{@render bandsCard(result)}
-			{/await}
-			{#snippet delayCard(result?: EngineResult<EngineAnswer>)}
-				<RecordCard title={titleFor('delay')} {stamp} reserve="facts" reserveFor={delayReserve}>
-					{#snippet evidence()}
-						{@render evidenceFooter('delay')}
-					{/snippet}
-					<div id="delay" class="grid gap-4">
-						<span id="stop-rel-percentiles" class="absolute" aria-hidden="true"></span>
-						{#snippet delayFacts(measure?: RecordMeasure)}
-							<FactList leading={false}>
-								{#if measure}
+{#snippet recordCards()}
+	<div id="punctuality" class="stop-record-answer" data-slot="screen-answer">
+		<span id="stop-rel-pane" class="absolute" aria-hidden="true"></span>
+		{#await answers.punctuality}
+			{@render pending(answers.punctuality, answerShape)}
+		{:then result}
+			{@const reading = answered(outcomeOf(result))}
+			{#if reading && 'value' in reading.answer}
+				{@const data = reading.answer}
+				{@const lead = presentStopLead(data, reading.lastGood, sentence, locale)}
+				{#snippet comparisonActions()}
+					<RecordActionGroup {locale} href={pinned.href} {files} {citation} {figures} />
+				{/snippet}
+				{#await record.network}
+					<RecordAnswer
+						value={lead.value}
+						sentence={lead.sentence}
+						state={lead.state}
+						time={lead.time}
+						{locale}
+						evidence={lead.evidence}
+						actions={comparisonActions}
+					/>
+				{:then network}
+					<RecordAnswer
+						value={lead.value}
+						sentence={lead.sentence}
+						state={lead.state}
+						time={lead.time}
+						{locale}
+						evidence={lead.evidence}
+						actions={comparisonActions}
+						comparison={stopComparison(data, network, locale)}
+					/>
+				{/await}
+			{:else}
+				{@render gap(result, answerShape)}
+			{/if}
+		{/await}
+	</div>
+
+	<div
+		class="stop-timing-cards grid items-stretch gap-[var(--space-card-gap)] [grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))]"
+	>
+		{#await answers.punctuality}
+			{@render bandsCard()}
+		{:then result}
+			{@render bandsCard(result)}
+		{/await}
+		{#snippet delayCard(result?: EngineResult<EngineAnswer>)}
+			{@const rate = rateOf(result)}
+			<RecordCard title={titleFor('delay')} {stamp} reserve="facts" reserveFor={delayReserve}>
+				{#snippet evidence()}
+					{@render evidenceFooter('delay')}
+				{/snippet}
+				<div id="delay" class="grid gap-4">
+					<span id="stop-rel-percentiles" class="absolute" aria-hidden="true"></span>
+					{#snippet delayFacts(measure?: RecordMeasure)}
+						<FactList leading={false}>
+							{#if measure}
+								<FactRow
+									label={t(...delayReadingNotes.median.label)}
+									emphasis
+									detail={t(...delayReadingNotes.median.note)}
+								>
+									{delayReading(measure.value.median_delay, locale)}
+								</FactRow>
+								<FactRow
+									label={t(...delayReadingNotes.latest.label)}
+									emphasis
+									detail={t(...delayReadingNotes.latest.note)}
+								>
+									{delayReading(measure.value.p90_delay, locale)}
+								</FactRow>
+							{/if}
+							{#await answers.accessibility}
+								<FactRow id="accessibility" label={titleFor('accessibility')}>
+									{@render pending(answers.accessibility)}
+								</FactRow>
+							{:then result}
+								{@const boarding = answerOf(result)}
+								{#if boarding && 'value' in boarding}
+									{@const notPublished = stopBoardingNotPublished(boarding)}
 									<FactRow
-										label={t(...delayReadingNotes.median.label)}
-										emphasis
-										detail={t(...delayReadingNotes.median.note)}
+										id="accessibility"
+										label={titleFor('accessibility')}
+										detail={notPublished
+											? t(
+													`${operator} does not declare wheelchair boarding for this stop.`,
+													`${agencyFr.start} ne déclare pas l’accessibilité en fauteuil roulant pour cet arrêt.`,
+												)
+											: undefined}
+										font="body"
 									>
-										{delayReading(measure.value.median_delay, locale)}
+										{#if notPublished}
+											<StateMark state="not_published" {locale} />
+										{:else}
+											{stopAccessibility(boarding, locale)}
+										{/if}
 									</FactRow>
-									<FactRow
-										label={t(...delayReadingNotes.latest.label)}
-										emphasis
-										detail={t(...delayReadingNotes.latest.note)}
-									>
-										{delayReading(measure.value.p90_delay, locale)}
+								{:else}
+									<FactRow id="accessibility" label={titleFor('accessibility')}>
+										{@render gap(result)}
 									</FactRow>
 								{/if}
-								{#await answers.accessibility}
-									<FactRow id="accessibility" label={titleFor('accessibility')}>
-										{@render pending(answers.accessibility)}
-									</FactRow>
-								{:then result}
-									{#if result.kind === 'answer' && 'value' in result.answer}
-										{@const notPublished = stopBoardingNotPublished(result.answer)}
-										<FactRow
-											id="accessibility"
-											label={titleFor('accessibility')}
-											detail={notPublished
-												? t(
-														`${operator} does not declare wheelchair boarding for this stop.`,
-														`${agencyFr.start} ne déclare pas l’accessibilité en fauteuil roulant pour cet arrêt.`,
-													)
-												: undefined}
-											font="body"
-										>
-											{#if notPublished}
-												<StateMark state="not_published" {locale} />
-											{:else}
-												{stopAccessibility(result.answer, locale)}
-											{/if}
-										</FactRow>
-									{:else}
-										<FactRow id="accessibility" label={titleFor('accessibility')}>
-											{@render gap(result)}
-										</FactRow>
-									{/if}
-								{/await}
-							</FactList>
-						{/snippet}
-						{#if result === undefined}
-							{@render pending(answers.delay, 'facts')}
-						{:else if result.kind === 'answer' && 'value' in result.answer && result.answer.state === 'measured'}
-							{@render delayFacts(result.answer)}
-						{:else}
-							<!-- The card says why it has no delay, once, before the stop's own fact. -->
-							<div data-settled-empty={drawnEmpty(answers.delay, result) ? '' : undefined}>
-								{#if stopLowCoverage(result)}<p>
-										<StateMark state="not_measured" {locale} />
-										{t(
-											'Too few stop arrivals were observed here to calculate typical delay.',
-											'Trop peu de passages ont été observés ici pour calculer le retard typique.',
-										)}
-									</p>{:else}{@render gap(result, 'facts')}{/if}
-							</div>
-							{@render delayFacts()}
-						{/if}
-					</div>
-				</RecordCard>
-			{/snippet}
-			{#await answers.delay}
-				{@render delayCard()}
-			{:then result}
-				{@render delayCard(result)}
-			{/await}
-		</div>
-	</RecordGroup>
+							{/await}
+						</FactList>
+					{/snippet}
+					{#if result === undefined}
+						{@render pending(answers.delay, 'facts')}
+					{:else if rate}
+						{@render delayFacts(rate)}
+					{:else}
+						<!-- The card says why it has no delay, once, before the stop's own fact. -->
+						<div data-settled-empty={drawnEmpty(answers.delay, result) ? '' : undefined}>
+							{#if stopLowCoverage(answerOf(result))}<p>
+									<StateMark state="not_measured" {locale} />
+									{t(
+										'Too few stop arrivals were observed here to calculate typical delay.',
+										'Trop peu de passages ont été observés ici pour calculer le retard typique.',
+									)}
+								</p>{:else}{@render gap(result, 'facts')}{/if}
+						</div>
+						{@render delayFacts()}
+					{/if}
+				</div>
+			</RecordCard>
+		{/snippet}
+		{#await answers.delay}
+			{@render delayCard()}
+		{:then result}
+			{@render delayCard(result)}
+		{/await}
+	</div>
+{/snippet}
+
+{#snippet recordGroups()}
 	<RecordGroup class="gap-[var(--space-card-gap)]">
 		<div id="byLine" class="min-w-0">
 			<span id="stop-rel-by-route" class="absolute" aria-hidden="true"></span>
 			{#snippet byLineCard(result?: EngineResult<EngineAnswer>)}
+				{@const answer = answerOf(result)}
+				{@const series = seriesOf(result)}
 				<RecordCard
-					interactive={result?.kind === 'answer' &&
-						'cells' in result.answer &&
-						result.answer.cells.some(
+					interactive={answer !== null &&
+						'cells' in answer &&
+						answer.cells.some(
 							(cell) => typeof cell.key.line === 'string' && cell.state !== 'no_frequent_periods',
 						)}
 					title={titleFor('byLine')}
@@ -505,9 +540,9 @@
 					{#if result === undefined}
 						{@render pending(answers.byLine, byLineShape)}
 					{:else}
-						{#if result.kind === 'answer' && 'cells' in result.answer && result.answer.cells.length}
+						{#if series}
 							<StopRecordLines
-								series={result.answer}
+								{series}
 								{locale}
 								city={record.city}
 								{pinned}
@@ -529,20 +564,18 @@
 			<span id="stop-rel-weekday" class="absolute" aria-hidden="true"></span>
 			<span id="stop-rel-time" class="absolute" aria-hidden="true"></span>
 			{#snippet hourlyCard(result?: EngineResult<EngineAnswer>)}
-				{@const chart =
-					result?.kind === 'answer' &&
-					'cells' in result.answer &&
-					result.answer.cells.length > 0 &&
-					hourGridEmpty(result.answer) === null}
+				{@const answer = answerOf(result)}
+				{@const grid = seriesOf(result)}
+				{@const chart = grid !== null && hourGridEmpty(grid) === null}
 				<!-- A grid with no hour observed that streams in keeps its room, as a busy one does. -->
 				{@const reserveGrid =
 					result === undefined ||
-					result.kind === 'busy' ||
+					outcomeOf(result).kind === 'busy' ||
 					chart ||
 					(!isSettled(record.grid) &&
-						result.kind === 'answer' &&
-						'cells' in result.answer &&
-						hourGridEmpty(result.answer) === 'not_measured')}
+						answer !== null &&
+						'cells' in answer &&
+						hourGridEmpty(answer) === 'not_measured')}
 				<div data-grid-space={reserveGrid ? '' : undefined}>
 					<RecordCard
 						interactive={chart}
@@ -554,10 +587,10 @@
 						{#if result === undefined}
 							{@render pending(record.grid, 'grid')}
 						{:else}
-							{#if result.kind === 'answer' && 'cells' in result.answer && result.answer.cells.length}
+							{#if grid}
 								<RecordChart
 									title={hourly}
-									input={{ kind: 'hours', answer: result.answer }}
+									input={{ kind: 'hours', answer: grid }}
 									{locale}
 									id="stop-hours-chart"
 									table={hoursTable}
@@ -568,7 +601,7 @@
 							{@render evidenceFooter('hourly')}
 						{/snippet}
 						{#snippet toggle()}
-							{#if result?.kind === 'answer' && 'cells' in result.answer && result.answer.cells.length && hourGridEmpty(result.answer) === null}
+							{#if chart}
 								<RecordChartToggle bind:table={hoursTable} controls="stop-hours-chart" {locale} />
 							{/if}
 						{/snippet}
@@ -585,10 +618,9 @@
 		<div id="waiting">
 			<span id="stop-schedule-service" class="absolute" aria-hidden="true"></span>
 			{#snippet waitingCard(result?: EngineResult<EngineAnswer>)}
+				{@const series = seriesOf(result)}
 				<RecordCard
-					interactive={result?.kind === 'answer' &&
-						'cells' in result.answer &&
-						result.answer.cells.length > 0}
+					interactive={series !== null}
 					title={titleFor('waiting')}
 					{stamp}
 					reserve={waitingShape}
@@ -599,9 +631,9 @@
 					{#if result === undefined}
 						{@render pending(answers.waiting, waitingShape)}
 					{:else}
-						{#if result.kind === 'answer' && 'cells' in result.answer && result.answer.cells.length}
+						{#if series}
 							<StopRecordLines
-								series={result.answer}
+								{series}
 								{locale}
 								city={record.city}
 								{pinned}
@@ -623,10 +655,9 @@
 			<div id="daily" class="grid min-w-0">
 				<span id="stop-rel-trend" class="absolute" aria-hidden="true"></span>
 				{#snippet dailyCard(result?: EngineResult<EngineAnswer>)}
+					{@const series = seriesOf(result)}
 					<RecordCard
-						interactive={result?.kind === 'answer' &&
-							'cells' in result.answer &&
-							result.answer.cells.length > 0}
+						interactive={series !== null}
 						title={titleFor('daily')}
 						{stamp}
 						reserve="trend"
@@ -635,28 +666,26 @@
 						{#if result === undefined}
 							{@render pending(answers.daily, 'trend')}
 						{:else}
-							{#if result.kind === 'answer' && 'cells' in result.answer && result.answer.cells.length}
+							{#if series}
 								{#await record.networkDaily}
 									<RecordChart
 										title={titleFor('daily')}
 										id="stop-daily-chart"
 										table={dailyTable}
-										input={{ kind: 'trend', answer: result.answer, stop: true }}
+										input={{ kind: 'trend', answer: series, stop: true }}
 										{locale}
 									/>
 								{:then network}
+									{@const daily = answerOf(network)}
 									<RecordChart
 										title={titleFor('daily')}
 										id="stop-daily-chart"
 										table={dailyTable}
 										input={{
 											kind: 'trend',
-											answer: result.answer,
+											answer: series,
 											stop: true,
-											network:
-												network.kind === 'answer' && 'cells' in network.answer
-													? network.answer
-													: undefined,
+											network: daily && 'cells' in daily ? daily : undefined,
 										}}
 										{locale}
 									/>
@@ -667,7 +696,7 @@
 							{@render evidenceFooter('daily')}
 						{/snippet}
 						{#snippet toggle()}
-							{#if result?.kind === 'answer' && 'cells' in result.answer && result.answer.cells.length}
+							{#if series}
 								<RecordChartToggle bind:table={dailyTable} controls="stop-daily-chart" {locale} />
 							{/if}
 						{/snippet}
@@ -699,10 +728,11 @@
 					{#await answers.alerts}
 						{@render pending(answers.alerts, noticeShape)}
 					{:then result}
-						{#if result.kind === 'answer' && 'value' in result.answer && result.answer.state === 'measured'}
-							{@const count = result.answer.value.alerts}
+						{@const rate = rateOf(result)}
+						{#if rate}
+							{@const count = rate.value.alerts}
 							{@const notices = groupAlertCards(
-								recordAlertCards(result.answer.evidence.alert_messages).filter((notice) =>
+								recordAlertCards(rate.evidence.alert_messages).filter((notice) =>
 									notice.stops.includes(stop.id),
 								),
 							)}
@@ -712,8 +742,8 @@
 										agencyName(operator, provider),
 										'stop',
 										locale,
-										!result.answer.evidence.days_not_measured.length &&
-											!result.answer.evidence.days_not_tracked?.length,
+										!rate.evidence.days_not_measured.length &&
+											!rate.evidence.days_not_tracked?.length,
 									)}
 								</p>
 							{:else if notices.length}
@@ -732,7 +762,7 @@
 							{:else}
 								<StateMark state="unknown" {locale} />
 							{/if}
-						{:else if result.kind === 'answer' && 'state' in result.answer && result.answer.state === 'not_tracked'}
+						{:else if outcomeOf(result).kind === 'not_tracked'}
 							<p>{alertsNotTrackedOnDates(agencyName(operator, provider), locale)}</p>
 						{:else}{@render gap(result, noticeShape)}{/if}
 					{/await}
@@ -754,8 +784,9 @@
 			{#await answers.punctuality}
 				{@render about(null)}
 			{:then result}
-				{@render about(result.kind === 'answer' && 'value' in result.answer ? result.answer : null)}
+				{@const answer = answerOf(result)}
+				{@render about(answer && 'value' in answer ? answer : null)}
 			{/await}
 		</div>
 	</RecordGroup>
-</div>
+{/snippet}

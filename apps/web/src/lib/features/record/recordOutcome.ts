@@ -105,3 +105,15 @@ export function gapMark(gap: RecordGap): RecordState {
 export function measuredMark(answer: unknown): RecordState {
 	return recordStateFor(answerState(answer));
 }
+
+/**
+ * What a reading brought: its answer, measured or naming a gap. Null while it waits, when the
+ * Engine was busy or did not answer, and on Day 1, so a screen never draws an answer it should not.
+ */
+export function answered<A, M>(
+	outcome: RecordOutcome<A, M>,
+): RecordGapOutcome<A> | MeasuredOutcome<M> | null {
+	return outcome.kind === 'measured' || gaps.has(outcome.kind)
+		? (outcome as RecordGapOutcome<A> | MeasuredOutcome<M>)
+		: null;
+}

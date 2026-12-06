@@ -379,7 +379,14 @@ export function recordMessage(
 	locale: Locale,
 ): string | null {
 	if (result.kind !== 'answer') return recordConnection[result.kind][locale];
-	const answer = result.answer;
+	return answerMessage(result.answer, locale);
+}
+
+/** The sentence an answer says instead of a figure, or null when it has a figure to show. */
+export function answerMessage(
+	answer: RecordAnswer | RankingsRecord,
+	locale: Locale,
+): string | null {
 	if ('rows' in answer) {
 		if (answer.rows.length) return null;
 		if (
