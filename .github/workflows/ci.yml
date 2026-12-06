@@ -95,7 +95,7 @@ jobs:
         run: node --test .github/scripts/ci-paths.test.mjs
 
       - name: Run Worker routing tests
-        run: node --test apps/engine/test/*.test.mjs
+        run: node --test apps/engine/test/*.test.ts
 
       - name: Classify DB paths
         id: classify
