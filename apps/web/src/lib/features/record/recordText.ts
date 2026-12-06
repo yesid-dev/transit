@@ -1,6 +1,7 @@
 import { intl, type Locale } from '#lib/i18n/index.ts';
 import { countedUnit, recordPercent, recordStamp } from '#lib/site/presenter.ts';
 import { recordState, recordStateFor } from './recordStates.ts';
+import type { RecordOutcome } from './recordOutcome.ts';
 import type {
 	EngineResult,
 	HoursCovered,
@@ -31,6 +32,12 @@ export const recordConnection = {
 		fr: 'Le bilan est très sollicité en ce moment.',
 	},
 };
+
+/** What a reading that brought no answer says: busy, or why the Engine did not answer. */
+export function unansweredText(outcome: RecordOutcome<unknown, unknown>, locale: Locale): string {
+	if (outcome.kind === 'unavailable') return recordConnection[outcome.connection][locale];
+	return outcome.kind === 'busy' ? recordConnection.busy[locale] : '';
+}
 
 export const lastGoodNote = {
 	en: 'This is an older answer. The latest answer is temporarily unavailable.',

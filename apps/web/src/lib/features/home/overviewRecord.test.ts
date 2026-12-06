@@ -95,6 +95,14 @@ describe('Overview record text', () => {
 		expect(measureText(missing, period, 'fr')).toBe('Le bilan n’est pas disponible.');
 	});
 
+	it('says Not measured, never unavailable, for a measured answer without its figure', () => {
+		const value = measure();
+		value.value.on_time = null;
+		expect(measureText(answer(value), period, 'en')).toBe('Not measured');
+		expect(measureText(answer(value), period, 'fr')).toBe('Non mesuré');
+		expect(measureText({ kind: 'busy' }, period, 'en')).toBe('The record is busy right now.');
+	});
+
 	it('keeps a measured zero with its denominator', () => {
 		const value = measure();
 		value.value.on_time = 0;

@@ -67,6 +67,7 @@
 	import ListingScreen from '../listing/ListingScreen.svelte';
 	import StateMark from '../record/StateMark.svelte';
 	import { fleetPageSize, fleetView, type VehicleFleetAnswer } from './vehicleFleet.ts';
+	import { answered, recordOutcome } from '../record/recordOutcome.ts';
 	import FleetLiveAnswer from './FleetLiveAnswer.svelte';
 	import { vehicleHref } from './vehicleLinks.ts';
 	import { notTracked, sectionTitles } from './vehicleText.ts';
@@ -90,10 +91,12 @@
 	// A list that came drawn on the server is shown at once; a streamed one when it arrives.
 	const fleetResult = createSettledAwait(() => data.fleet);
 	const result = $derived<VehicleFleetAnswer | null>(fleetResult());
+	// The fleet listing keeps its Day-1 view: on Day 1 the page opens on Live (dayOneRecord.ts).
+	const outcome = $derived(recordOutcome(result));
 	const untracked = $derived(
 		data.provider?.inputs.vehicle_positions === false ||
 			data.provider?.inputs.stable_vehicle_ids === false ||
-			result?.kind === 'not_tracked',
+			outcome.kind === 'not_tracked',
 	);
 	const title = $derived(t('Find a vehicle', 'Trouver un véhicule'));
 	const url = $derived(new URL(location.href));
@@ -120,7 +123,9 @@
 	});
 	const href = (path: string) => vehicleHref(path, pinned, locale, data.city);
 
-	const record = $derived(result?.kind === 'answer' ? result.answer : null);
+	const record = $derived(
+		outcome.kind === 'measured' && 'fleet' in outcome.answer ? outcome.answer : null,
+	);
 	const periodDays = $derived(
 		data.period
 			? (Date.parse(data.period.to) - Date.parse(data.period.from)) / 86_400_000 + 1
@@ -412,7 +417,9 @@
 	);
 	// While the first rows load, the list keeps the room of a page of rows, so nothing below jumps.
 	const waitingForRows = $derived(
-		pending || searchTyping || (liveMode ? liveLoading : !result || result.kind === 'busy'),
+		pending ||
+			searchTyping ||
+			(liveMode ? liveLoading : outcome.kind === 'pending' || outcome.kind === 'busy'),
 	);
 </script>
 
@@ -616,8 +623,8 @@
 		</FleetLiveAnswer>
 	{:else if untracked}
 		<RecordAnswer listing {locale} value={null} state="not_tracked" sentence={notTracked[locale]} />
-	{:else if !result || result.kind === 'busy'}
-		<RecordPending {locale} shape="answer" busy={result?.kind === 'busy'} />
+	{:else if outcome.kind === 'pending' || outcome.kind === 'busy'}
+		<RecordPending {locale} shape="answer" busy={outcome.kind === 'busy'} />
 	{:else}
 		<RecordAnswer
 			listing
@@ -639,7 +646,7 @@
 			evidence={record
 				? {
 						sample,
-						lastGood: result?.kind === 'answer' && result.lastGood,
+						lastGood: answered(outcome)?.lastGood,
 					}
 				: undefined}
 			actions={record ? actions : undefined}
@@ -730,7 +737,7 @@
 						live={liveMode}
 						answer={data.fleet}
 						shape={rowShape}
-						busy={!liveMode && result?.kind === 'busy'}
+						busy={!liveMode && outcome.kind === 'busy'}
 					/>{/key}
 			{:else if liveMode && !live?.vehicles}
 				<p role="status">
@@ -739,10 +746,10 @@
 						'Les signalements en direct sont temporairement indisponibles.',
 					)}
 				</p>
-			{:else if !liveMode && result?.kind === 'unreachable'}
-				<RecordUnavailable {locale} retry={'retry' in result ? result.retry : undefined} />
-			{:else if !liveMode && result && result.kind !== 'answer' && result.kind !== 'not_tracked'}
-				<p role="status">{recordConnection[result.kind][locale]}</p>
+			{:else if !liveMode && outcome.kind === 'unavailable' && outcome.connection === 'unreachable'}
+				<RecordUnavailable {locale} retry={outcome.retry} />
+			{:else if !liveMode && outcome.kind === 'unavailable'}
+				<p role="status">{recordConnection[outcome.connection][locale]}</p>
 			{:else if !count}
 				<StateNotice
 					presentation="frameless"

@@ -31,6 +31,7 @@
 	import RecordAnswer from '#lib/features/record/RecordAnswer.svelte';
 	import RecordCard from '#lib/features/record/RecordCard.svelte';
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
+	import { answered, recordOutcome } from '#lib/features/record/recordOutcome.ts';
 	import ScreenTitle from '#lib/features/record/ScreenTitle.svelte';
 	import StateMark from '#lib/features/record/StateMark.svelte';
 	import { LoadingSpinner } from '@yesid/ui/dashboard';
@@ -511,8 +512,9 @@
 									</p>
 									{#if data.openDataCatalog}
 										{#await data.openDataCatalog then catalogResult}
-											{#if catalogResult?.kind === 'answer'}
-												{@const providerEntry = catalogResult.answer.providers[data.providerId]}
+											{@const catalog = answered(recordOutcome(catalogResult))?.answer}
+											{#if catalog}
+												{@const providerEntry = catalog.providers[data.providerId]}
 												{#if providerEntry && providerEntry.first_date && providerEntry.last_date}
 													<p class="text-muted-foreground tabular-nums">
 														{t(
@@ -645,9 +647,11 @@
 										<span>{t('Loading…', 'Chargement…')}</span>
 									</p>
 								{:then result}
-									{#if result?.kind === 'answer'}
+									{@const outcome = recordOutcome(result)}
+									{@const entries = answered(outcome)?.answer}
+									{#if entries}
 										<dl class="grid gap-3">
-											{#each result.answer.filter((entry) => entry.csv_columns[locale].length) as entry (entry.id)}
+											{#each entries.filter((entry) => entry.csv_columns[locale].length) as entry (entry.id)}
 												<div>
 													<dt class="font-semibold">{entry.text[locale].definition}</dt>
 													<dd>
@@ -662,6 +666,9 @@
 												</div>
 											{/each}
 										</dl>
+									{:else if outcome.kind === 'busy'}
+										<!-- A busy Engine waits for its turn; it is not unavailable. -->
+										<RecordPending {locale} busy />
 									{:else}
 										<p>{recordConnection.unreachable[locale]}</p>
 									{/if}

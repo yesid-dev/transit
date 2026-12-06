@@ -24,6 +24,7 @@
 	import RecordCard from '#lib/features/record/RecordCard.svelte';
 	import RecordDataTable from '#lib/features/record/RecordDataTable.svelte';
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
+	import { answered, recordOutcome } from '#lib/features/record/recordOutcome.ts';
 	import ScreenTitle from '#lib/features/record/ScreenTitle.svelte';
 	import StateMark from '#lib/features/record/StateMark.svelte';
 	import RecordChart from '#lib/features/record/charts/RecordChart.svelte';
@@ -152,13 +153,15 @@
 	): Awaitable<EngineResult<RankingAnswer>> {
 		return whenAll([answer], ([result]): EngineResult<RankingAnswer> => {
 			if (!result) return { kind: 'unconfigured' };
-			return result.kind === 'answer' && !('rows' in result.answer)
+			const arrived = answered(recordOutcome(result));
+			return arrived && !('rows' in arrived.answer)
 				? { kind: 'unreachable' }
 				: (result as EngineResult<RankingAnswer>);
 		});
 	}
 	function measure(result: EngineResult<EngineAnswer> | undefined) {
-		return result?.kind === 'answer' && 'value' in result.answer ? result.answer : undefined;
+		const answer = answered(recordOutcome(result))?.answer;
+		return answer && 'value' in answer ? answer : undefined;
 	}
 	function tripsRun(answer: RecordMeasure | undefined) {
 		const counts = answer?.evidence.counts;
@@ -173,7 +176,9 @@
 		const answer = measure(result);
 		if (answer) return recordState(readingState(answer))[lang];
 		// Waiting words for a busy card, inline in the answer sentence.
-		return result?.kind === 'busy' ? t('Waiting for a turn', 'En attente') : unavailable;
+		return recordOutcome(result).kind === 'busy'
+			? t('Waiting for a turn', 'En attente')
+			: unavailable;
 	}
 	function evidenceSample(answer: EngineAnswer, section: DailySection) {
 		const days = countedUnit(answer.evidence.days_included.length, 'day', lang);
@@ -215,8 +220,9 @@
 		] as const;
 		const separator = t(': ', ' : ');
 		const readings = inputs.flatMap(([result, label]) => {
-			if (result.kind !== 'answer') return [];
-			const { answer, lastGood } = result;
+			const arrived = answered(recordOutcome(result));
+			if (!arrived) return [];
+			const { answer, lastGood } = arrived;
 			return [
 				{
 					label,
@@ -239,9 +245,8 @@
 	}
 	function citationText(
 		section: DailySection,
-		result: Extract<EngineResult<EngineAnswer>, { kind: 'answer' }>,
+		{ answer, lastGood }: { answer: EngineAnswer; lastGood?: true },
 	) {
-		const { answer, lastGood } = result;
 		// As every page citation: the source and licence of the data and the day it was read.
 		return dailySectionCitation(
 			{
@@ -320,10 +325,8 @@
 {#snippet figures()}
 	{#each data.sections as { section, answer } (section)}
 		{#await answer then result}
-			{#if result.kind === 'answer'}<CiteBlock
-					locale={lang}
-					text={citationText(section, result)}
-				/>{/if}
+			{@const arrived = answered(recordOutcome(result))}
+			{#if arrived}<CiteBlock locale={lang} text={citationText(section, arrived)} />{/if}
 		{/await}
 	{/each}
 {/snippet}
@@ -347,7 +350,7 @@
 	</div>
 {/snippet}
 {#snippet failure(result: EngineResult<EngineAnswer> | undefined, shape?: RecordWaiting)}
-	{#if result?.kind === 'busy'}<RecordPending locale={lang} busy {shape} />
+	{#if recordOutcome(result).kind === 'busy'}<RecordPending locale={lang} busy {shape} />
 	{:else}<p>{connection}</p>{/if}
 {/snippet}
 {#snippet missingMeasure(answer: RecordMeasure, trip = false)}
@@ -364,12 +367,13 @@
 	{/if}
 {/snippet}
 {#snippet footerEvidence(result: EngineResult<EngineAnswer>, section: DailySection)}
-	{#if result.kind === 'answer'}
+	{@const arrived = answered(recordOutcome(result))}
+	{#if arrived}
 		<RecordEvidenceLine
 			locale={lang}
-			evidence={result.answer.evidence}
-			sample={evidenceSample(result.answer, section)}
-			note={result.lastGood ? lastGoodNote[lang] : undefined}
+			evidence={arrived.answer.evidence}
+			sample={evidenceSample(arrived.answer, section)}
+			note={arrived.lastGood ? lastGoodNote[lang] : undefined}
 		/>
 	{/if}
 {/snippet}
@@ -453,8 +457,9 @@
 							role="status"
 						/>
 					</p>{/if}
-				{#if current.kind !== 'answer'}{@render failure(current)}{/if}
-				{#if current.kind === 'answer' && current.lastGood}<p>{lastGoodNote[lang]}</p>{/if}
+				{@const arrived = answered(recordOutcome(current))}
+				{#if !arrived}{@render failure(current)}{/if}
+				{#if arrived?.lastGood}<p>{lastGoodNote[lang]}</p>{/if}
 				{#if punctuality?.state === 'too_few_to_judge' && punctuality.info?.[0]?.minimum_sample != null && currentSample != null}
 					<p>
 						{sampleWithMinimum(
@@ -578,7 +583,7 @@
 											answer={pending}
 										/>{/key}
 								{:then current}
-									{#if current?.kind === 'busy'}
+									{#if recordOutcome(current).kind === 'busy'}
 										<RecordPending shape={waiting.answer} locale={lang} busy />
 									{:else if current}
 										{#await answers.get('delivery')}
@@ -700,7 +705,8 @@
 												shape={waiting.periods}
 											/>{/key}
 									{:then result}
-										{#if result?.kind === 'answer' && 'cells' in result.answer}
+										{@const periods = answered(recordOutcome(result))?.answer}
+										{#if periods && 'cells' in periods}
 											<RecordDataTable
 												locale={lang}
 												title={t(
@@ -709,7 +715,7 @@
 												)}
 												rowHeader={t('Part of the day', 'Période de la journée')}
 												{columns}
-												rows={dailyPeriods(result.answer, lang).map(({ detail, ...row }) => ({
+												rows={dailyPeriods(periods, lang).map(({ detail, ...row }) => ({
 													...row,
 													id: String(row.start),
 													stateDetail: detail,
@@ -731,7 +737,7 @@
 											/>
 										{:else}
 											{@render failure(result, waiting.periods)}
-											{#if result?.kind !== 'busy'}
+											{#if recordOutcome(result).kind !== 'busy'}
 												<ul>
 													{#each dailyPeriods(null, lang) as row (row.start)}<li>
 															{row.label} · {unavailable}
@@ -874,7 +880,7 @@
 									stampRule
 								>
 									{#await rankings then results}
-										{#if results.some(({ kind }) => kind !== 'answer' && kind !== 'busy')}<p>
+										{#if results.some((result) => recordOutcome(result).kind === 'unavailable')}<p>
 												{connection}
 											</p>{/if}
 									{/await}
@@ -934,7 +940,8 @@
 						{/await}
 						<div class="hidden print:block report-citation">
 							{#await answers.get('punctuality') then result}
-								{#if result?.kind === 'answer'}<p>{citationText('punctuality', result)}</p>{/if}
+								{@const arrived = answered(recordOutcome(result))}
+								{#if arrived}<p>{citationText('punctuality', arrived)}</p>{/if}
 							{/await}
 						</div>
 					</RecordGroup>

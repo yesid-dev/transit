@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { RecordSeries } from '#lib/server/engine.ts';
-import { fleetView, projectVehicleFleet } from './vehicleFleet.ts';
+import { fleetView, projectFleetAnswer, projectVehicleFleet } from './vehicleFleet.ts';
 
 const date = '2026-11-04';
 const evidence = {
@@ -69,4 +69,18 @@ it('keeps an unmeasured vehicle apart from one known not to have reported', () =
 	};
 	const reading = projectVehicleFleet(answer, fleetView(new URLSearchParams('q=49-26')), 'en');
 	expect(reading.reportingCounts).toEqual({ reported: 0, didNotReport: 0, unmeasured: 1 });
+});
+
+it('reports a city that does not track vehicles as an answer, and passes other readings through', () => {
+	const view = fleetView(new URLSearchParams());
+	const untracked = {
+		state: 'not_tracked',
+		state_text: { en: 'Not tracked', fr: 'Non suivi' },
+	} as unknown as RecordSeries;
+	expect(projectFleetAnswer({ kind: 'answer', answer: untracked }, view, 'en')).toEqual({
+		kind: 'answer',
+		answer: { state: 'not_tracked' },
+	});
+	expect(projectFleetAnswer({ kind: 'busy' }, view, 'en')).toEqual({ kind: 'busy' });
+	expect(projectFleetAnswer({ kind: 'timeout' }, view, 'en')).toEqual({ kind: 'timeout' });
 });

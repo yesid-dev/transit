@@ -48,6 +48,7 @@
 	import StateMark from '../record/StateMark.svelte';
 	import { recordSectionLinks } from '../record/recordLinks.ts';
 	import { unsettledTrips } from '../record/tripOutcomes.ts';
+	import { answered, recordOutcome } from '../record/recordOutcome.ts';
 	import {
 		countedRecordDays,
 		lastGoodNote,
@@ -164,6 +165,8 @@
 		file('stops', t.downloadStops),
 	]);
 	let liveCaptureAge = $state<number | null>(null);
+	// The home route decides Day 1 itself (OverviewLiveOnly), so these readings are decided as read.
+	const answerOf = <A,>(result: EngineResult<A>) => answered(recordOutcome(result))?.answer ?? null;
 	const overviewReadings = $derived(
 		whenAll(
 			[record.punctuality, record.baseline, record.delivery],
@@ -174,8 +177,9 @@
 
 {#snippet citeMeasure(promise: Measure, period: DateWindow)}
 	{#await promise then result}
-		{#if result.kind === 'answer' && result.answer.state === 'measured'}
-			<CiteBlock {locale} text={citationText(result.answer, period, locale)} />
+		{@const cited = answerOf(result)}
+		{#if cited?.state === 'measured'}
+			<CiteBlock {locale} text={citationText(cited, period, locale)} />
 		{/if}
 	{/await}
 {/snippet}
@@ -227,7 +231,7 @@
 {/snippet}
 
 {#snippet gap(result: EngineResult<MeasureAnswer>)}
-	{#if result.kind === 'busy'}<RecordPending {locale} busy />
+	{#if recordOutcome(result).kind === 'busy'}<RecordPending {locale} busy />
 	{:else}
 		{@const state = overviewState(result, locale)}
 		{#if state.state}<StateMark state={state.state} {locale} />
@@ -239,14 +243,10 @@
 {#snippet evidenceFooter()}
 	{#await record.punctuality then current}
 		{#await record.delivery then delivery}
-			{@const events =
-				current.kind === 'answer' && current.answer.state === 'measured'
-					? current.answer.evidence.counts.classified
-					: null}
-			{@const trips =
-				delivery.kind === 'answer' && delivery.answer.state === 'measured'
-					? delivery.answer.evidence.counts.ran
-					: null}
+			{@const timing = answerOf(current)}
+			{@const run = answerOf(delivery)}
+			{@const events = timing?.state === 'measured' ? timing.evidence.counts.classified : null}
+			{@const trips = run?.state === 'measured' ? run.evidence.counts.ran : null}
 			{@const counted = recordCounts(
 				events,
 				trips,
@@ -257,8 +257,8 @@
 				<RecordEvidenceLine
 					{locale}
 					sample={counted}
-					versions={current.kind === 'answer' && current.answer.state === 'measured'
-						? methodEvidence(current.answer.evidence, locale, true)
+					versions={timing?.state === 'measured'
+						? methodEvidence(timing.evidence, locale, true)
 						: ''}
 				/>
 			{/if}
@@ -276,15 +276,18 @@
 				{@render actions()}
 				<RecordSkeleton shape="facts" />
 			{:then { current, previous, delivery }}
-				{#if current.kind === 'busy'}
+				{@const currentOutcome = recordOutcome(current)}
+				{@const timing = answerOf(current)}
+				{@const delivered = answered(recordOutcome(delivery))}
+				{#if currentOutcome.kind === 'busy'}
 					<RecordPending {locale} busy shape="reading" />
 					{@render actions()}
 				{:else}
 					{@render lead(current)}
 				{/if}
 				<FactList class="mt-4">
-					{#if current.kind === 'answer' && overviewValue(current, 'on_time') != null}
-						{@const { on_time, classified } = current.answer.evidence.counts}
+					{#if timing && overviewValue(current, 'on_time') != null}
+						{@const { on_time, classified } = timing.evidence.counts}
 						{#if on_time != null && classified != null}
 							<FactRow
 								label={t.onTime}
@@ -293,7 +296,7 @@
 								<strong>{tally(on_time, locale)}</strong>
 							</FactRow>
 						{/if}
-					{:else if current.kind !== 'answer' && current.kind !== 'busy'}
+					{:else if currentOutcome.kind === 'unavailable'}
 						<FactRow label={t.onTime}>{t.unavailable}</FactRow>
 					{/if}
 					{@const share = overviewValue(previous, 'on_time')}
@@ -309,31 +312,31 @@
 							<strong>{comparisonText(current, previous, locale) ?? t.comparisonUnavailable}</strong
 							>
 						{/if}
-						{#if previous.kind === 'answer' && previous.lastGood}<p>
+						{#if answered(recordOutcome(previous))?.lastGood}<p>
 								{lastGoodNote[locale]}
 							</p>{/if}
 					</FactRow>
 					{@const deliveryShare = overviewValue(delivery, 'trips_run')}
-					{#if delivery.kind === 'answer' && deliveryShare != null}
-						{@const { ran, eligible } = delivery.answer.evidence.counts}
-						{@const unconfirmed = unsettledTrips(delivery.answer.evidence)}
+					{#if delivered && deliveryShare != null}
+						{@const { ran, eligible } = delivered.answer.evidence.counts}
+						{@const unconfirmed = unsettledTrips(delivered.answer.evidence)}
 						{@const bounds =
 							ran != null && eligible != null && unconfirmed != null
 								? unconfirmedTripsRange(ran, eligible, unconfirmed, locale)
 								: null}
 						{#snippet deliveryNote()}
 							{#if bounds}<p>{bounds}</p>{/if}
-							{#if delivery.answer.evidence.low_coverage}
-								<p>{coverageText(delivery.answer.evidence, locale)}</p>
+							{#if delivered.answer.evidence.low_coverage}
+								<p>{coverageText(delivered.answer.evidence, locale)}</p>
 							{/if}
-							{#if delivery.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
+							{#if delivered.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
 						{/snippet}
 						<FactRow
 							label={tripsRunShareLabel(locale)}
 							detail={ran != null && eligible != null
 								? recordRatio(ran, countedUnit(eligible, 'trip', locale), locale)
 								: undefined}
-							note={bounds || delivery.answer.evidence.low_coverage || delivery.lastGood
+							note={bounds || delivered.answer.evidence.low_coverage || delivered.lastGood
 								? deliveryNote
 								: undefined}
 						>
@@ -361,18 +364,20 @@
 				{#await record.trend}
 					{#key record.trend}<RecordPending {skeleton} {locale} answer={record.trend} />{/key}
 				{:then trend}
-					{#if trend.kind === 'busy'}<RecordPending {locale} busy {skeleton} />
-					{:else if trend.kind !== 'answer'}<p>{t.unavailable}</p>
-					{:else if 'cells' in trend.answer && trend.answer.cells.length}
+					{@const trendOutcome = recordOutcome(trend)}
+					{@const series = answerOf(trend)}
+					{#if trendOutcome.kind === 'busy'}<RecordPending {locale} busy {skeleton} />
+					{:else if !series}<p>{t.unavailable}</p>
+					{:else if 'cells' in series && series.cells.length}
 						<RecordChart
 							title={t.trend}
 							id="overview-record-trend"
 							table={trendTable}
-							input={{ kind: 'trend', answer: trend.answer }}
+							input={{ kind: 'trend', answer: series }}
 							{locale}
 						/>
 					{:else}
-						{@const state = 'cells' in trend.answer ? trend.answer.state : undefined}
+						{@const state = 'cells' in series ? series.state : undefined}
 						<StateMark
 							state={state != null && state !== 'measured' ? state : 'not_measured'}
 							{locale}
@@ -392,7 +397,8 @@
 		{#snippet toggle()}
 			{#if record.trend}
 				{#await record.trend then trend}
-					{#if trend.kind === 'answer' && 'cells' in trend.answer && trend.answer.cells.length}
+					{@const series = answerOf(trend)}
+					{#if series && 'cells' in series && series.cells.length}
 						<RecordChartToggle bind:table={trendTable} controls="overview-record-trend" {locale} />
 					{/if}
 				{/await}
@@ -514,9 +520,9 @@
 			<p class="mb-3 text-muted-foreground">{t.rankingIntro}</p>
 			{#await rankings then results}
 				{@const failure = results
-					.map(({ kind }) => kind)
-					.find((kind) => kind !== 'answer' && kind !== 'busy')}
-				{#if failure}<p class="mb-3">{recordConnection[failure][locale]}</p>{/if}
+					.map((result) => recordOutcome(result))
+					.find((outcome) => outcome.kind === 'unavailable')}
+				{#if failure}<p class="mb-3">{recordConnection[failure.connection][locale]}</p>{/if}
 			{/await}
 			<DashboardGrid gutter={false} minTile="18rem">
 				<RecordRanking {locale} kind="line" ranking={record.lines} {link} />
@@ -549,10 +555,7 @@
 			{#await overviewReadings}
 				{@render evidence(null, null, true)}
 			{:then { current, delivery }}
-				{@render evidence(
-					current.kind === 'answer' ? current.answer : null,
-					delivery.kind === 'answer' ? delivery.answer : null,
-				)}
+				{@render evidence(answerOf(current), answerOf(delivery))}
 			{/await}
 		{/if}
 	</RecordGroup>

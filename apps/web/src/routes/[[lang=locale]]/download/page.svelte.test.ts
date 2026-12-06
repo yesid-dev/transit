@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { expect, it, vi } from 'vitest';
 import { downloadLayouts, downloadTables } from '#lib/features/record/downloadTables.ts';
 import { tableName } from '#lib/features/record/dataHealthText.ts';
@@ -326,3 +326,47 @@ it.each([
 		expect(screen.queryByRole('link', { name: /Earlier dates|Dates précédentes/ })).toBeNull();
 	},
 );
+
+it('waits for its turn, never says unavailable, when the method list is busy', async () => {
+	language.value = 'en';
+	const listing = {
+		kind: 'answer' as const,
+		unavailable: false,
+		busy: false,
+		listings: [
+			{
+				city: 'stm',
+				service_date: day,
+				cleaning_version: '12',
+				status: 'complete' as const,
+				files: [],
+				readme_url: null,
+				alerts_not_tracked: false,
+				licence,
+			},
+		],
+	};
+	const page = (methods: { kind: 'busy' } | { kind: 'unreachable' }) =>
+		render(Page, {
+			props: {
+				data: {
+					providerId: 'stm',
+					city: null,
+					period: { from: day, to: day, preset: null },
+					window: { from: day, to: day },
+					methods: Promise.resolve(methods),
+					listing: Promise.resolve(listing),
+				},
+			},
+		});
+	const busy = page({ kind: 'busy' });
+	await screen.findByRole('link', { name: attribution.en });
+	await waitFor(() => expect(busy.container.querySelector('[data-record-busy]')).not.toBeNull());
+	expect(busy.container.textContent).not.toMatch(/temporarily unavailable/);
+	busy.unmount();
+	const unreachable = page({ kind: 'unreachable' });
+	await waitFor(() =>
+		expect(unreachable.container.textContent).toMatch(/The record is temporarily unavailable\./),
+	);
+	expect(unreachable.container.querySelector('[data-record-busy]')).toBeNull();
+});

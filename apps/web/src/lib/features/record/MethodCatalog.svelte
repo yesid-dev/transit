@@ -38,6 +38,7 @@
 	import { pinnedRecordUrl } from './recordScreen.ts';
 	import { createSettledAwait } from './settledRecord.svelte.ts';
 	import { choose, lastGoodNote, recordConnection, tally } from './recordText.ts';
+	import { answered, recordOutcome } from './recordOutcome.ts';
 
 	let {
 		catalog,
@@ -56,12 +57,15 @@
 	const copy = $derived(methodCopy[locale]);
 	const catalogue = $derived.by(() => {
 		const language = locale;
-		return whenAll([catalog], ([result]) => ({
-			result,
-			...(result.kind === 'answer'
-				? methodGroups(result.answer, language)
-				: { groups: [], extra: [] }),
-		}));
+		return whenAll([catalog], ([result]) => {
+			// The catalog lists methods, not a city's Record: Day 1 has the same catalog.
+			const outcome = recordOutcome(result);
+			const arrived = answered(outcome);
+			return {
+				outcome,
+				...(arrived ? methodGroups(arrived.answer, language) : { groups: [], extra: [] }),
+			};
+		});
 	});
 	const rangeFields = ['counts', 'exclusions', 'limits'] as const;
 	const title = $derived(choose(locale, 'How we measure', 'Comment on mesure'));
@@ -121,7 +125,7 @@
 	);
 
 	const answerEntries = $derived(
-		views?.result.kind === 'answer' ? views.result.answer : ([] as MethodEntry[]),
+		(views && answered(views.outcome)?.answer) || ([] as MethodEntry[]),
 	);
 	const allViews = $derived(
 		views ? buildMethodViews([...views.groups, ...views.extra], locale) : [],
@@ -490,17 +494,18 @@
 								{locale}
 								answer={catalog}
 							/>{/key}
-					{:then { result }}
-						{#if result.kind === 'busy'}<RecordPending {locale} busy />
-						{:else if result.kind !== 'answer'}
+					{:then { outcome }}
+						{@const arrived = answered(outcome)}
+						{#if outcome.kind === 'busy'}<RecordPending {locale} busy />
+						{:else if outcome.kind === 'unavailable'}
 							<RecordAnswer
 								value={null}
-								sentence={recordConnection[result.kind][locale]}
+								sentence={recordConnection[outcome.connection][locale]}
 								{locale}
 							/>
-						{:else}
-							{#if result.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
-							{#if !result.answer.length}
+						{:else if arrived}
+							{#if arrived.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
+							{#if !arrived.answer.length}
 								<p>
 									{choose(
 										locale,
