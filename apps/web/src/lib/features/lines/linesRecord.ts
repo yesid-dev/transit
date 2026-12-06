@@ -28,11 +28,6 @@ export function lineSort(params: URLSearchParams): LineSort {
 		: firstLineSort(key ?? 'line');
 }
 
-/** The Lines field's text from the address, as one trimmed query. */
-export function lineQuery(params: Pick<URLSearchParams, 'get'>) {
-	return (params.get('q') ?? '').trim().slice(0, 80);
-}
-
 /** Whether a line matches the Lines field by its public number or its name. */
 export function lineMatches(row: { number: string; label: string }, query: string) {
 	if (!foldSearchText(query)) return true;

@@ -3,21 +3,9 @@ import { compareLineLabels } from '#lib/site/lineOrder.ts';
 import type { EngineResult, RecordAnswer, RecordSeries } from '#lib/server/engine.ts';
 import { recordOutcome } from '#lib/features/record/recordOutcome.ts';
 import { recordStateFor, type RecordState } from '#lib/features/record/recordStates.ts';
+import { fleetPageSize, fleetView, type FleetView } from '#lib/features/listing/addressState.ts';
 
-export const fleetPageSize = 20;
-
-export function fleetView(params: Pick<URLSearchParams, 'get'>) {
-	const reporting = params.get('reporting');
-	const shown = params.get('shown') ?? '';
-	return {
-		query: (params.get('q') ?? '').trim().slice(0, 80),
-		line: params.get('route') ?? '',
-		reporting: reporting === 'reported' || reporting === 'silent' ? reporting : null,
-		shown: /^\d{1,6}$/.test(shown) ? Math.max(fleetPageSize, Number(shown)) : fleetPageSize,
-	};
-}
-
-export type FleetView = ReturnType<typeof fleetView>;
+export { fleetPageSize, fleetView, type FleetView };
 
 export type VehicleRecordRow = {
 	id: string;

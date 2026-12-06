@@ -10,6 +10,7 @@
 		lineSortKeys,
 		type LineSort,
 	} from '#lib/features/lines/linesRecord.ts';
+	import { writeLinesQueryUrl, writeLinesSortUrl } from '#lib/features/listing/addressState.ts';
 	import { recoverReadings } from '#lib/features/record/recordRecovery.svelte.ts';
 	import { parseFrameRouteType, resolveCityRouteType } from '#lib/site/frameState.ts';
 	import type { PageData } from './$types';
@@ -46,16 +47,12 @@
 				? { key: choice, direction: sort.direction === 'asc' ? 'desc' : 'asc' }
 				: firstLineSort(choice);
 		if (sort.key === target.key && sort.direction === target.direction) return;
-		const next = new URL(url);
-		next.searchParams.set('sort', target.key);
-		next.searchParams.set('direction', target.direction);
+		const next = writeLinesSortUrl(url, target);
 		void goto(next, { shallow: true, state: page.state });
 	}
 
 	function setQuery(text: string, replace: boolean) {
-		const next = new URL(url);
-		if (text.trim()) next.searchParams.set('q', text.trim());
-		else next.searchParams.delete('q');
+		const next = writeLinesQueryUrl(url, text);
 		if (next.href === url.href) return;
 		void goto(next, { shallow: true, replace, state: page.state });
 	}
