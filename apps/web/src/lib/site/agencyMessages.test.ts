@@ -4,6 +4,7 @@ import {
 	agencyMessageLink,
 	agencyMessagePeriods,
 	sortAgencyMessages,
+	untaggedTranslation,
 	type AgencyMessage,
 } from './agencyMessages';
 
@@ -235,6 +236,28 @@ it('keeps the empty fallback when header and description are genuinely empty', (
 	});
 	expect(agencyMessage({ ...card, header: {}, description: {} }, 'fr')).toEqual({
 		title: { text: 'Avis sans texte', lang: 'fr' },
+		body: null,
+	});
+});
+
+it('keeps en/fr entries out of untaggedTranslation and uses an untagged heading past a generic one', () => {
+	expect(
+		untaggedTranslation({ 'en-CA': 'Use detour.', 'fr-CA': 'Utilisez le détour.' }),
+	).toBeNull();
+	expect(untaggedTranslation({ en: 'Your stop', '': 'Stop 402 moved north' })).toBe(
+		'Stop 402 moved north',
+	);
+	expect(
+		agencyMessage(
+			{
+				...card,
+				header: { en: 'Your stop', '': 'Stop 402 moved north' },
+				description: {},
+			},
+			'en',
+		),
+	).toEqual({
+		title: { text: 'Stop 402 moved north' },
 		body: null,
 	});
 });

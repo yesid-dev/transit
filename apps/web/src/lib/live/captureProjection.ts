@@ -221,27 +221,35 @@ function delayHistogram(delays: readonly number[]) {
 	});
 }
 
-export function captureAlerts(
-	snapshot: CaptureSnapshot,
-	now: number,
-): AlertsFile & CaptureEvidence {
+export function captureAlertsMeta(snapshot: CaptureSnapshot, now: number) {
 	const feed = captureFeed(snapshot, 'alerts', now);
 	if (snapshot.alerts == null) throw new Error('Alerts unavailable');
 	return {
 		...publication(snapshot.city, feed),
 		feed_captured_utc: asIsoUtc(feed.captured_at),
-		alerts: snapshot.alerts.map((alert) => {
+		captureFeed: feed,
+		captureRevision: JSON.stringify([snapshot.published_at, feed]),
+	};
+}
+
+export function captureAlerts(
+	snapshot: CaptureSnapshot,
+	now: number,
+): AlertsFile & CaptureEvidence {
+	const meta = captureAlertsMeta(snapshot, now);
+	const captured = meta.feed_captured_utc;
+	return {
+		...meta,
+		alerts: snapshot.alerts!.map((alert, index) => {
+			const headerFr = translationForLocale(alert.header, 'fr');
 			const headerEn = translationForLocale(alert.header, 'en');
-			const headerPrimary =
-				translationForLocale(alert.header, 'fr') ??
-				(headerEn ? null : untaggedTranslation(alert.header));
+			const headerPrimary = headerFr ?? untaggedTranslation(alert.header);
+			const descFr = translationForLocale(alert.description, 'fr');
 			const descEn = translationForLocale(alert.description, 'en');
-			const descPrimary =
-				translationForLocale(alert.description, 'fr') ??
-				(descEn ? null : untaggedTranslation(alert.description));
+			const descPrimary = descFr ?? untaggedTranslation(alert.description);
+			const urlFr = translationForLocale(alert.url, 'fr');
 			const urlEn = translationForLocale(alert.url, 'en');
-			const urlPrimary =
-				translationForLocale(alert.url, 'fr') ?? (urlEn ? null : untaggedTranslation(alert.url));
+			const urlPrimary = urlFr ?? untaggedTranslation(alert.url);
 			return {
 				id: alert.id,
 				severity: severity(alert.severity),
@@ -252,6 +260,14 @@ export function captureAlerts(
 				description_en: descEn,
 				url: urlPrimary,
 				url_en: urlEn,
+				message: {
+					snapshot_id: `${snapshot.city}@alerts:${captured}`,
+					alert_index: index,
+					captured_utc: captured,
+					header_language: headerFr ? 'fr' : null,
+					description_language: descFr ? 'fr' : null,
+					url_language: urlFr ? 'fr' : null,
+				},
 				cause: alert.cause,
 				effect: alert.effect,
 				severity_level: alert.severity,
@@ -265,8 +281,6 @@ export function captureAlerts(
 				})),
 			};
 		}),
-		captureFeed: feed,
-		captureRevision: JSON.stringify([snapshot.published_at, feed]),
 	};
 }
 

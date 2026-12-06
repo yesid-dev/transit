@@ -9,8 +9,8 @@ import { providerLocalDateKey } from '#lib/utils/time.ts';
 import { clockTime, dateRange, noticeStopName } from './presenter.ts';
 import { presenterCopy } from './presenter.copy.ts';
 
-type AgencyTranslation = Readonly<Record<string, string | null | undefined>>;
-type AgencyReading = { text: string; lang?: Locale };
+export type AgencyTranslation = Readonly<Record<string, string | null | undefined>>;
+export type AgencyReading = { text: string; lang?: Locale };
 
 export type AgencyMessage = {
 	routes: readonly string[];
@@ -36,12 +36,15 @@ export function translationForLocale(text: AgencyTranslation, locale: Locale): s
 	return null;
 }
 
-/** Pick an untagged (`""`) agency translation, or the first non-empty entry in another tag. */
+/** Pick an untagged (`""`) agency translation, or the first non-empty entry in a non-EN/FR tag. */
 export function untaggedTranslation(text: AgencyTranslation): string | null {
 	const untagged = text[''];
 	if (untagged?.trim()) return untagged;
-	for (const value of Object.values(text)) {
-		if (value?.trim()) return value;
+	for (const [key, value] of Object.entries(text)) {
+		const tag = key.trim();
+		if (value?.trim() && !localeTagPatterns.en.test(tag) && !localeTagPatterns.fr.test(tag)) {
+			return value;
+		}
 	}
 	return null;
 }
@@ -109,7 +112,9 @@ function readAgencyMessage(card: AgencyMessage, locale: Locale) {
 	const other: Locale = locale === 'en' ? 'fr' : 'en';
 	const otherHeader = translationForLocale(card.header, other);
 	const alternate = otherHeader ? agencyText({ [other]: otherHeader }, other) : null;
-	const title = [heading, alternate].find(
+	const untaggedHeader = untaggedTranslation(card.header);
+	const untagged = untaggedHeader ? agencyText({ '': untaggedHeader }, locale) : null;
+	const title = [heading, alternate, untagged].find(
 		(reading) => reading && !isGenericAlertHeading(reading.text),
 	);
 	const emptyTitle: AgencyReading = {

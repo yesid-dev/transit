@@ -1,7 +1,13 @@
 import { expect, it } from 'vitest';
 import { agencyMessage } from '#lib/site/agencyMessages.ts';
 import { noPublishedNotices, noticeLineName, noticesForLines } from '#lib/site/presenter.ts';
-import { groupAlertCards, recordAlertCards, sortAlertLineCut } from './alertCards';
+import {
+	groupAlertCards,
+	liveAlertCards,
+	liveNoticeCount,
+	recordAlertCards,
+	sortAlertLineCut,
+} from './alertCards';
 
 it('groups the same bilingual roadworks notice across lines and retains its published IDs', () => {
 	const period = { start: '2026-11-24T17:00:00Z', end: '2026-11-28T04:59:00Z' };
@@ -117,4 +123,119 @@ it('ranks line counts before natural published line numbers and keeps unavailabl
 		'route-1',
 		'route-24',
 	]);
+});
+
+const liveNow = Date.parse('2026-11-25T12:00:00Z');
+const activePeriod: [string | null, string | null][] = [['2026-11-25T00:00:00Z', null]];
+
+function liveAlert(
+	id: string,
+	header: Record<string, string>,
+	description: Record<string, string> = {},
+	routes: string[] = ['24'],
+) {
+	return {
+		id,
+		header,
+		description,
+		url: {},
+		cause: null,
+		effect: null,
+		severity: null,
+		routes,
+		stops: [],
+		periods: activePeriod,
+	};
+}
+
+it('groups a tagged English copy and an untagged copy of identical text into one notice', () => {
+	const tagged = liveAlert(
+		'alert-en',
+		{ en: 'Detour on Main Street' },
+		{ en: 'Use temporary stop on 5th.' },
+		['24'],
+	);
+	const untagged = liveAlert(
+		'alert-untagged',
+		{ '': 'Detour on Main Street' },
+		{ '': 'Use temporary stop on 5th.' },
+		['55'],
+	);
+	for (const pair of [
+		[tagged, untagged],
+		[untagged, tagged],
+	]) {
+		const grouped = groupAlertCards(liveAlertCards(pair, liveNow));
+		expect(grouped).toHaveLength(1);
+		expect(grouped[0]?.ids.toSorted()).toEqual(['alert-en', 'alert-untagged']);
+		expect(grouped[0]?.routes.toSorted()).toEqual(['24', '55']);
+		expect(agencyMessage(grouped[0]!, 'en')).toEqual({
+			title: { text: 'Detour on Main Street', lang: 'en' },
+			body: { text: 'Use temporary stop on 5th.', lang: 'en' },
+		});
+		expect(liveNoticeCount(pair, liveNow)).toBe(1);
+	}
+});
+
+it('groups a tagged French copy and an untagged copy of identical text into one notice', () => {
+	const pair = [
+		liveAlert('alert-fr', { fr: 'Travaux sur Beaubien' }, { fr: 'Utilisez l’arrêt temporaire.' }),
+		liveAlert('alert-raw', { '': 'Travaux sur Beaubien' }, { '': 'Utilisez l’arrêt temporaire.' }),
+	];
+	const grouped = groupAlertCards(liveAlertCards(pair, liveNow));
+	expect(grouped).toHaveLength(1);
+	expect(liveNoticeCount(pair, liveNow)).toBe(1);
+});
+
+it('shows only-untagged alert text in both locales without labelling it French', () => {
+	const alerts = [
+		liveAlert(
+			'untagged-only',
+			{ '': 'STOP CLOSURE - Robb Ave Roadwork' },
+			{ '': 'Detour along Cooke Avenue.' },
+		),
+	];
+	const grouped = groupAlertCards(liveAlertCards(alerts, liveNow));
+	expect(grouped).toHaveLength(1);
+	for (const locale of ['en', 'fr'] as const) {
+		const message = agencyMessage(grouped[0]!, locale);
+		expect(message.title).toEqual({ text: 'STOP CLOSURE - Robb Ave Roadwork' });
+		expect(message.body).toEqual({ text: 'Detour along Cooke Avenue.' });
+		expect(message.title.lang).toBeUndefined();
+		expect(message.body?.lang).toBeUndefined();
+	}
+});
+
+it('keeps fully tagged en and fr live notices unchanged', () => {
+	const alerts = [
+		liveAlert(
+			'bilingual-1',
+			{ en: 'Bridge closure', fr: 'Fermeture du pont' },
+			{ en: 'Use shuttle bus.', fr: 'Prenez la navette.' },
+			['10'],
+		),
+		liveAlert(
+			'bilingual-1-dup',
+			{ en: 'Bridge closure', fr: 'Fermeture du pont' },
+			{ en: 'Use shuttle bus.', fr: 'Prenez la navette.' },
+			['12'],
+		),
+		liveAlert(
+			'bilingual-2',
+			{ en: 'Bridge closure', fr: 'Fermeture partielle du pont' },
+			{ en: 'Use shuttle bus.', fr: 'Prenez la navette.' },
+			['15'],
+		),
+	];
+	const grouped = groupAlertCards(liveAlertCards(alerts, liveNow));
+	expect(grouped).toHaveLength(2);
+	expect(grouped[0]?.routes).toEqual(['10', '12']);
+	expect(agencyMessage(grouped[0]!, 'en')).toEqual({
+		title: { text: 'Bridge closure', lang: 'en' },
+		body: { text: 'Use shuttle bus.', lang: 'en' },
+	});
+	expect(agencyMessage(grouped[0]!, 'fr')).toEqual({
+		title: { text: 'Fermeture du pont', lang: 'fr' },
+		body: { text: 'Prenez la navette.', lang: 'fr' },
+	});
 });
