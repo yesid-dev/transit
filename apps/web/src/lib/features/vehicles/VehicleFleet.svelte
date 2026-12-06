@@ -46,6 +46,7 @@
 	import { notReporting } from '#lib/components/map/vehicleProjection.ts';
 	import { liveReader } from '#lib/live/adapter/index.ts';
 	import { createLiveStore } from '#lib/live/store.svelte.ts';
+	import { feedAge, feedIsStale } from '#lib/live/feedHealth.ts';
 	import { getRoute } from '#lib/providers/repositories/static.ts';
 	import { getV1Runtime } from '#lib/live/runtime.ts';
 	import type { RouteFile, Vehicle } from '#lib/schemas/index.ts';
@@ -147,10 +148,11 @@
 	const live = manifest ? createLiveStore(manifest, liveReader, { families: ['vehicles'] }) : null;
 	const { clock } = getV1Runtime();
 	const health = $derived(live?.familyStates.vehicles.health);
+	const healthStale = $derived(!!health && feedIsStale(health));
 	const cutoff = manifest ? liveTimingFor(manifest).staleCutoffS : undefined;
 	// Hold the reporting fleet as it was at capture time while the feed is late.
 	const membershipTime = $derived(
-		health?.isStale && live?.vehicles ? Date.parse(live.vehicles.generated_utc) : clock.serverNow,
+		healthStale && live?.vehicles ? Date.parse(live.vehicles.generated_utc) : clock.serverNow,
 	);
 	const reporting = $derived(
 		cutoff === undefined
@@ -163,7 +165,7 @@
 	);
 	const reportStamp = $derived(
 		live?.vehicles?.generated_utc
-			? tickingLiveStamp(new Date(live.vehicles.generated_utc), locale, { late: health?.isStale })
+			? tickingLiveStamp(new Date(live.vehicles.generated_utc), locale, { late: healthStale })
 			: undefined,
 	);
 	const stamp = $derived(liveMode ? reportStamp : recordStampProps);
@@ -600,7 +602,7 @@
 				value={live?.vehicles ? tally(reporting.length, locale) : null}
 				size="md"
 				sentence={live?.vehicles
-					? health?.isStale
+					? healthStale
 						? singularCount(reporting.length, locale)
 							? t(
 									'vehicle in the last capture. Live reports are late.',
@@ -853,7 +855,7 @@
 			{locale}
 			{operator}
 			healthLink={href('/status')}
-			captureAge={health?.ageSeconds}
+			captureAge={health ? (feedAge(health)?.seconds ?? null) : undefined}
 		/>
 	{:else}
 		<AboutFigures

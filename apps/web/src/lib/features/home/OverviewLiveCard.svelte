@@ -8,6 +8,7 @@
 	import type { Locale } from '#lib/i18n/index.ts';
 	import type { Manifest } from '#lib/schemas/index.ts';
 	import { createLiveStore, type LiveFamilyState } from '#lib/live/store.svelte.ts';
+	import { feedAge, feedIsStale, feedRetained, feedWarning } from '#lib/live/feedHealth.ts';
 	import {
 		alertsNotPublished,
 		countedUnit,
@@ -81,16 +82,17 @@
 	const pulse = $derived(selectLivePulse(live?.network ?? null, locale));
 	const health = $derived(live?.familyStates.network.health);
 	const alertHealth = $derived(live?.familyStates.alerts.health);
-	$effect(() => onCaptureAge?.(health?.ageSeconds ?? null));
+	const healthAge = $derived(health ? (feedAge(health)?.seconds ?? null) : null);
+	$effect(() => onCaptureAge?.(healthAge));
 	const stale = (health: LiveFamilyState['health'] | undefined) =>
-		!!health?.retained && (health.isStale || health.notice != null);
-	const networkStale = $derived(health?.retained === true && health.isStale);
+		!!health && feedRetained(health) && (feedIsStale(health) || feedWarning(health) != null);
+	const networkStale = $derived(!!health && feedRetained(health) && feedIsStale(health));
 	const distribution = $derived(live?.network?.status_dist);
 	const lines = $derived(summaryLateLines(live?.network));
 	const generated = $derived(live?.network?.generated_utc);
 	const stamp: StampProps = $derived(
 		tickingLiveStamp(generated ? new Date(generated) : new Date(Number.NaN), locale, {
-			label: networkStale ? liveStampAge(health?.ageSeconds ?? null, locale, 'behind') : t.live,
+			label: networkStale ? liveStampAge(healthAge, locale, 'behind') : t.live,
 			late: networkStale || health?.state === 'failed-no-data',
 		}),
 	);
@@ -102,7 +104,7 @@
 		if (!available) return { kind: 'absent', state: 'no_live_data' } as const;
 		if (value != null) return { kind: 'value', value } as const;
 		if (!family || family.health.state === 'failed-no-data') return { kind: 'failed' } as const;
-		if (!family.health.retained && (family.phase === 'idle' || family.phase === 'loading'))
+		if (!feedRetained(family.health) && (family.phase === 'idle' || family.phase === 'loading'))
 			return { kind: 'pending' } as const;
 		return { kind: 'absent', state: 'not_measured' } as const;
 	}
@@ -161,7 +163,11 @@
 					Boolean(officialAlertsUrl),
 				)
 			: stale(alertHealth)
-				? liveStampAge(alertHealth?.ageSeconds ?? null, locale, 'behind')
+				? liveStampAge(
+						alertHealth ? (feedAge(alertHealth)?.seconds ?? null) : null,
+						locale,
+						'behind',
+					)
 				: undefined}
 	>
 		{@render readingValue(alerts)}

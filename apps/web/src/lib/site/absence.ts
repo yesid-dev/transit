@@ -266,7 +266,7 @@ export function liveAbsenceReason(
 	if (context.scheduleMissing) return 'not-in-schedule';
 	const state = context.familyStates?.[LIVE_FIELD_FAMILY[field]]?.health.state;
 	if (state === 'retrying' || state === 'failed-no-data') return 'refresh-unavailable';
-	if (state === 'retained-stale') return 'report-behind';
+	if (state === 'stale' || state === 'refresh-unavailable') return 'report-behind';
 	if (state === 'never-loaded') return 'not-loaded';
 	if (context.notReporting) return 'not-reporting';
 	return field === 'prediction' || field === 'trip-prediction' ? 'no-prediction' : 'not-reported';

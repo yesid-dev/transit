@@ -12,6 +12,8 @@ export interface LiveStamp {
 	readonly state: LiveState;
 	readonly ageSeconds: number | null;
 	readonly generatedUtc: string | null;
+	/** While the data is late, a few words for whose gap it is, said in place of the age. */
+	readonly lateLabel?: string | null;
 }
 
 export function liveStamp(input: {
@@ -20,6 +22,7 @@ export function liveStamp(input: {
 	readonly generatedUtc?: string | null;
 	readonly isStale?: boolean;
 	readonly notResponding?: boolean;
+	readonly lateLabel?: string | null;
 }): LiveStamp {
 	return {
 		form: 'live',
@@ -33,6 +36,7 @@ export function liveStamp(input: {
 					: 'current',
 		ageSeconds: input.ageSeconds,
 		generatedUtc: input.generatedUtc ?? null,
+		lateLabel: input.notResponding ? (input.lateLabel ?? null) : null,
 	};
 }
 
@@ -56,6 +60,7 @@ export function stampText(
 			stamp.state,
 			stamp.ageSeconds == null ? null : formatRelativeSeconds(stamp.ageSeconds, locale),
 			livePause.paused,
+			stamp.lateLabel,
 		);
 	return recordStamp(stamp, locale, timeZone);
 }

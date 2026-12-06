@@ -12,6 +12,7 @@ import { lineLabel } from '#lib/site/transitDisplay.ts';
 import type { AlertsFile, RouteIndexEntry, Vehicle, VehiclesFile } from '#lib/schemas/index.ts';
 import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
 import type { LiveFamilyState } from '#lib/live/store.svelte.ts';
+import { feedIsStale, feedRetained, feedWarning } from '#lib/live/feedHealth.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import type { MapRecordLayerChoice } from './mapFilterController.svelte';
 import { nearbyStopDescriptions } from './mapNearMe';
@@ -141,7 +142,7 @@ function isFailingHealth(health: LiveFamilyState['health']): boolean {
 	return (
 		health.state === 'retrying' ||
 		health.state === 'failed-no-data' ||
-		health.notice === 'refresh-unavailable'
+		feedWarning(health) === 'refresh-unavailable'
 	);
 }
 
@@ -230,18 +231,18 @@ export function createMapReportState(dependencies: MapReportStateDependencies): 
 		return buildMapReportView({
 			source: mapVehicles,
 			health: {
-				retained: health.retained,
+				retained: feedRetained(health),
 				failing: isFailingHealth(health),
-				stale: health.isStale,
+				stale: feedIsStale(health),
 			},
 			filter,
 			alertVehicleIds: selection.alertVehicleIds,
 			alertPublication: live.alerts,
 			alertHealth: {
 				loading: alerts.phase === 'loading',
-				retained: alerts.health.retained,
+				retained: feedRetained(alerts.health),
 				failing: isFailingHealth(alerts.health),
-				stale: alerts.health.isStale,
+				stale: feedIsStale(alerts.health),
 			},
 			camera,
 			serverNow: dependencies.serverNow(),

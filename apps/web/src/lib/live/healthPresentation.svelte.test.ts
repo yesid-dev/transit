@@ -1,3 +1,4 @@
+import { feedIsStale } from '#lib/live/feedHealth.ts';
 import { createMemoryLiveReader } from './__fixtures__/reader';
 const reader = createMemoryLiveReader();
 import { afterEach, expect, it, vi } from 'vitest';
@@ -53,7 +54,7 @@ it.each(['en', 'fr'] as const)(
 			);
 			await live.refresh();
 			flushSync();
-			expect(live.familyStates.alerts.health.isStale).toBe(true);
+			expect(feedIsStale(live.familyStates.alerts.health)).toBe(true);
 			expect(present().notice.kind).toBe('none');
 			expect(present().stamp.isStale).toBe(false);
 			expect(present().stamp.ageSeconds).not.toBeNull();
@@ -68,7 +69,7 @@ it.each(['en', 'fr'] as const)(
 			flushSync();
 			expect(present().notice.kind).toBe('whole-feed-stall');
 			expect(present().notice.message).toContain(
-				locale === 'en' ? 'Live feed not responding' : 'Le flux en direct ne répond pas',
+				locale === 'en' ? 'Live data is late.' : 'Les données en direct sont en retard.',
 			);
 		} finally {
 			dispose();
@@ -102,7 +103,7 @@ it('keeps the notice empty while vehicles are pending and alert capture is stale
 		await Promise.resolve();
 		await Promise.resolve();
 		flushSync();
-		expect(live.familyStates.alerts.health.isStale).toBe(true);
+		expect(feedIsStale(live.familyStates.alerts.health)).toBe(true);
 		expect(
 			livePresentation({
 				familyStates: live.familyStates,

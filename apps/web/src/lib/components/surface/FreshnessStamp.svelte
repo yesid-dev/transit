@@ -42,7 +42,12 @@
 		stamp?.form === 'live'
 			? stamp
 			: presentation
-				? liveStamp({ ...presentation, subject, notResponding: presentation.ageLabel != null })
+				? liveStamp({
+						...presentation,
+						subject,
+						notResponding: presentation.ageLabel != null,
+						lateLabel: presentation.ageLabel,
+					})
 				: null,
 	);
 </script>

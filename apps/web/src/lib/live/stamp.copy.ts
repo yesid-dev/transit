@@ -2,11 +2,17 @@ export type LiveState = 'current' | 'behind' | 'not-responding' | 'unknown';
 
 export const stampCopy = {
 	en: {
-		live: (subject: 'data' | 'alerts', state: LiveState, age: string | null, paused = false) =>
+		live: (
+			subject: 'data' | 'alerts',
+			state: LiveState,
+			age: string | null,
+			paused = false,
+			late?: string | null,
+		) =>
 			(paused ? 'Paused' : subject === 'alerts' ? 'Live notices' : 'Live') +
 			' · ' +
 			(state === 'not-responding'
-				? 'not responding'
+				? (late ?? 'not responding')
 				: state === 'unknown'
 					? 'update time unknown'
 					: 'updated ' + age + (state === 'behind' ? ' · not current' : '')),
@@ -26,11 +32,17 @@ export const stampCopy = {
 		switchOff: 'Off',
 	},
 	fr: {
-		live: (subject: 'data' | 'alerts', state: LiveState, age: string | null, paused = false) =>
+		live: (
+			subject: 'data' | 'alerts',
+			state: LiveState,
+			age: string | null,
+			paused = false,
+			late?: string | null,
+		) =>
 			(paused ? 'En pause' : subject === 'alerts' ? 'Avis en direct' : 'En direct') +
 			' · ' +
 			(state === 'not-responding'
-				? 'ne répond pas'
+				? (late ?? 'ne répond pas')
 				: state === 'unknown'
 					? 'heure de mise à jour inconnue'
 					: 'mis à jour ' + age + (state === 'behind' ? ' · pas à jour' : '')),

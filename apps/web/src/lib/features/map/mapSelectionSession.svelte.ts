@@ -4,6 +4,7 @@ import type { Locale } from '#lib/i18n/index.ts';
 import type { LiveTripScope } from '#lib/live/captureSnapshot.ts';
 import type { RouteFile, RouteIndexEntry } from '#lib/schemas/index.ts';
 import type { LiveStore } from '#lib/live/store.svelte.ts';
+import { feedRetained } from '#lib/live/feedHealth.ts';
 import type { FilterStore } from '#lib/filters/index.ts';
 import type * as StaticRepositories from '#lib/providers/repositories/static.ts';
 import {
@@ -208,7 +209,7 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 	});
 	const selectedVehicleId = $derived(selected?.kind === 'vehicle' ? selected.id : null);
 	const selectedStopId = $derived(selected?.kind === 'stop' ? selected.id : null);
-	const departuresAvailable = $derived(live.familyStates.departures.health.retained);
+	const departuresAvailable = $derived(feedRetained(live.familyStates.departures.health));
 	const resolvedSelectedDetail = $derived(
 		resolveMapSelection(selected, {
 			locale,

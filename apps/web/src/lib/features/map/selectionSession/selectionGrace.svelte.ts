@@ -1,4 +1,5 @@
 import type { FeedHealth, LiveFamilyPhase } from '#lib/live/store.svelte.ts';
+import { feedWarning } from '#lib/live/feedHealth.ts';
 
 export type SelectionPresence = 'loading' | 'present' | 'missing-grace' | 'gone';
 export type SelectionSourceHealth = 'ok' | 'retrying' | 'failed';
@@ -40,7 +41,7 @@ const EMPTY_STATE: SelectionGraceState<never> = {
 };
 
 function sourceHealth(vehicles: VehiclesFamilyTruth): SelectionSourceHealth {
-	if (vehicles.health.notice !== 'refresh-unavailable') return 'ok';
+	if (feedWarning(vehicles.health) !== 'refresh-unavailable') return 'ok';
 	return vehicles.health.state === 'retrying' ? 'retrying' : 'failed';
 }
 

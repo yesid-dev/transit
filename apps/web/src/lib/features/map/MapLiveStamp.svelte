@@ -19,7 +19,9 @@
 
 	let { stamp, locale, timeZone, wide, latestReportLabel }: Props = $props();
 
-	const liveTime = $derived(liveStamp({ ...stamp, notResponding: stamp.ageLabel != null }));
+	const liveTime = $derived(
+		liveStamp({ ...stamp, notResponding: stamp.ageLabel != null, lateLabel: stamp.ageLabel }),
+	);
 	const liveStampLabel = $derived(stampText(liveTime, locale, timeZone));
 	const liveStampProps = $derived(
 		liveTime.state === 'current' && liveTime.generatedUtc

@@ -13,6 +13,8 @@ export {
 	alertsNotPublishedLine,
 	alertsNotTrackedOnDates,
 	blocksNotPublished,
+	liveDataLate,
+	liveDataLateShort,
 	liveFeedNotPublishedForLine,
 	liveFeedNotPublishedForLines,
 	noHeadingNote,
@@ -21,6 +23,7 @@ export {
 	roomOnBoardUnavailable,
 	vehiclePositionsNotPublishedForLine,
 	wheelchairBoardingNotDeclared,
+	type LiveDataGap,
 } from './format/gaps.ts';
 export {
 	alertAnswerSentence,

@@ -5,6 +5,7 @@ import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import type { AlertsFile, RouteIndexEntry, Vehicle, VehiclesFile } from '#lib/schemas/index.ts';
 import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
 import type { LiveFamilyState } from '#lib/live/store.svelte.ts';
+import { healthFrom, type HealthShape } from '#lib/live/__fixtures__/feedHealth.ts';
 import { LiveVehicleSchema } from '#lib/schemas/vehicles.ts';
 import { RECORD_LAYER_KEYS, recordLayerLabels } from './map.copy';
 import type { NearMeOrigin } from './mapNearMeController.svelte';
@@ -83,17 +84,8 @@ function makeVehiclesFile(vehicles: Vehicle[]): VehiclesFile {
 	} as unknown as VehiclesFile;
 }
 
-function liveHealth(overrides: Partial<LiveFamilyState['health']> = {}): LiveFamilyState['health'] {
-	return {
-		ageSource: null,
-		ageTimestamp: null,
-		state: 'live',
-		ageSeconds: 20,
-		isStale: false,
-		retained: true,
-		notice: null,
-		...overrides,
-	};
+function liveHealth(overrides: Partial<HealthShape> = {}): LiveFamilyState['health'] {
+	return healthFrom({ state: 'live', ageSeconds: 20, retained: true, ...overrides });
 }
 
 function setup(

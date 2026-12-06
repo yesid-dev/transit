@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { livePresentation, type LivePresentationInput } from './livePresentation';
-import type { FeedHealth, LiveFamilyState } from './store.svelte';
+import type { LiveFamilyState } from './store.svelte';
+import { healthFrom, type HealthShape } from './__fixtures__/feedHealth.ts';
 import { copy as mapCopy } from '#lib/features/map/map.copy.ts';
 import { tripCopy } from '#lib/features/trips/trips.copy.ts';
-import { formatUtc } from '#lib/utils/time.ts';
+import { liveDataLate, liveDataLateShort } from '#lib/site/format/gaps.ts';
+import { formatRelativeSeconds, formatUtc } from '#lib/utils/time.ts';
 
 const timestamp = '2026-06-21T12:00:00Z';
 
@@ -15,9 +17,8 @@ it('keeps the map counter on vehicles while preserving selected trip-feed failur
 				ageSeconds: 3600,
 				ageSource: 'serving-capture',
 				ageTimestamp: '2026-06-21T11:00:00Z',
-				state: 'retained-stale',
+				state: 'refresh-unavailable',
 				isStale: true,
-				notice: 'refresh-unavailable',
 			}),
 		},
 		{ page: 'map', selection: { kind: 'vehicle' } },
@@ -25,7 +26,7 @@ it('keeps the map counter on vehicles while preserving selected trip-feed failur
 	expect(result.stamp).toMatchObject({ ageSeconds: 20, generatedUtc: timestamp });
 	expect(result.notice.kind).toBe('refresh-unavailable');
 });
-function family(health: Partial<FeedHealth> = {}, active = true): LiveFamilyState {
+function family(health: Partial<HealthShape> = {}, active = true): LiveFamilyState {
 	return {
 		active,
 		phase: 'ready',
@@ -33,38 +34,24 @@ function family(health: Partial<FeedHealth> = {}, active = true): LiveFamilyStat
 		retainedGeneration: timestamp,
 		error: null,
 		successRevision: 1,
-		health: {
+		health: healthFrom({
 			state: 'live',
 			retained: true,
 			ageSeconds: 20,
 			ageSource: 'publication',
 			ageTimestamp: timestamp,
-			isStale: false,
-			notice: null,
 			...health,
-		},
+		}),
 	};
 }
-const stale = () =>
-	family({ state: 'retained-stale', ageSeconds: 300, isStale: true, notice: 'stale' });
+const stale = () => family({ state: 'stale', ageSeconds: 300 });
 const unloaded = () => ({
-	...family({
-		state: 'never-loaded',
-		retained: false,
-		ageSeconds: null,
-		ageSource: null,
-		ageTimestamp: null,
-	}),
+	...family({ state: 'never-loaded' }),
 	retainedGeneration: null,
 });
 const failed = () => ({
 	...unloaded(),
-	health: {
-		...unloaded().health,
-		state: 'failed-no-data' as const,
-		isStale: true,
-		notice: 'refresh-unavailable' as const,
-	},
+	health: healthFrom({ state: 'failed-no-data' }),
 });
 function present(
 	familyStates: LivePresentationInput['familyStates'],
@@ -110,7 +97,7 @@ describe.each(['en', 'fr'] as const)('Live notice in %s', (locale) => {
 	});
 	it('keeps selected failures first, including a failed first load and competing failures', () => {
 		const vehicles = failed();
-		const trips = family({ state: 'retrying', notice: 'refresh-unavailable' });
+		const trips = family({ state: 'retrying' });
 		const selected = present({ vehicles, trips }, { locale, selection: { kind: 'vehicle' } });
 		expect(selected.notice.message).toBe(
 			mapCopy[locale].selectedFamilyFailure(mapCopy[locale].familyVehicles, false),
@@ -120,11 +107,7 @@ describe.each(['en', 'fr'] as const)('Live notice in %s', (locale) => {
 	it('keeps a retry without retained data unknown without announcing a whole-feed stall', () => {
 		const vehicles = {
 			...unloaded(),
-			health: {
-				...unloaded().health,
-				state: 'retrying' as const,
-				notice: 'refresh-unavailable' as const,
-			},
+			health: healthFrom({ state: 'retrying', retained: false }),
 		};
 		const result = present({ vehicles }, { locale });
 		expect(result.notice.kind).toBe('none');
@@ -145,7 +128,7 @@ describe.each(['en', 'fr'] as const)('Live notice in %s', (locale) => {
 			const result = present({ vehicles: stale(), trips }, { locale });
 			expect(result.notice).toMatchObject({
 				kind: 'partial-stall',
-				message: mapCopy[locale].feedAgeUnknown,
+				message: liveDataLate('unknown', null, locale, { age: null, some: true }),
 				tone: 'warning',
 			});
 			expect(result.bannerState).toBe('partial-stall');
@@ -157,9 +140,9 @@ describe.each(['en', 'fr'] as const)('Live notice in %s', (locale) => {
 		expect(known.notice.message).toContain(
 			locale === 'en' ? '5\u00a0minutes ago' : 'il y a 5\u00a0minutes',
 		);
-		expect(known.stamp.ageText).toBe(mapCopy[locale].feedNotRespondingShort);
-		const unknown = present({ vehicles: family({ ageSeconds: null, isStale: true }) }, { locale });
-		expect(unknown.notice.message).toBe(mapCopy[locale].feedAgeUnknown);
+		expect(known.stamp.ageText).toBe(liveDataLateShort('unknown', null, locale));
+		const unknown = present({ vehicles: family({ state: 'stale', ageSeconds: null }) }, { locale });
+		expect(unknown.notice.message).toBe(liveDataLate('unknown', null, locale, { age: null }));
 	});
 	it('keeps unavailable ahead of unknown age, and identifies an empty fresh vehicle report', () => {
 		expect(present({ vehicles: failed() }, { locale }).notice).toMatchObject({
@@ -175,7 +158,7 @@ describe.each(['en', 'fr'] as const)('Live notice in %s', (locale) => {
 		);
 	});
 	it('retains selection failure precedence and candidate order while retrying', () => {
-		const retry = family({ state: 'retrying', notice: 'refresh-unavailable', ageSeconds: null });
+		const retry = family({ state: 'retrying', ageSeconds: null });
 		for (const [kind, familyName] of [
 			['vehicle', 'trips'],
 			['stop', 'departures'],
@@ -200,19 +183,35 @@ describe.each(['en', 'fr'] as const)('Live notice in %s', (locale) => {
 			expect(result.stamp.degraded).toBe(true);
 		}
 	});
-	it('keeps the trip report-behind and refresh-unavailable messages and retained body', () => {
-		for (const notice of ['stale', 'refresh-unavailable'] as const) {
+	it('words a late trip report as a Live notice and keeps the refresh-unavailable message', () => {
+		const late = present({ trips: family({ state: 'stale' }) }, { locale, page: 'trip' });
+		expect(late.notice).toMatchObject({
+			kind: 'report-behind',
+			message: liveDataLate('unknown', null, locale, { age: formatRelativeSeconds(20, locale) }),
+			tone: 'warning',
+		});
+		const failed = present(
+			{ trips: family({ state: 'refresh-unavailable', isStale: true }) },
+			{ locale, page: 'trip' },
+		);
+		expect(failed.notice).toMatchObject({
+			kind: 'refresh-unavailable',
+			message: tripCopy[locale].refreshUnavailable,
+			body: tripCopy[locale].retainedReport,
+			tone: 'warning',
+		});
+	});
+	it('names the agency when the late data is its gap, and Transit when it is Transit’s', () => {
+		const agency = { name: 'Example Transit', frenchOf: 'd’Example Transit' };
+		for (const gap of ['source-unreadable', 'source-unreachable', 'transit'] as const) {
 			const result = present(
-				{ trips: family({ notice, isStale: true }) },
-				{ locale, page: 'trip' },
+				{ vehicles: family({ state: 'stale', ageSeconds: 300, gap }) },
+				{ locale, agency },
 			);
-			expect(result.notice).toMatchObject({
-				kind: notice === 'stale' ? 'report-behind' : 'refresh-unavailable',
-				message:
-					notice === 'stale' ? tripCopy[locale].reportBehind : tripCopy[locale].refreshUnavailable,
-				body: tripCopy[locale].retainedReport,
-				tone: 'warning',
-			});
+			expect(result.notice.message).toBe(
+				liveDataLate(gap, agency, locale, { age: formatRelativeSeconds(300, locale) }),
+			);
+			expect(result.stamp.ageText).toBe(liveDataLateShort(gap, agency, locale));
 		}
 	});
 });
@@ -258,7 +257,7 @@ it.each(['en', 'fr'] as const)('prints the age source timestamp after 24 hours i
 
 it('propagates unknown age instead of recomputing from a valid publication', () => {
 	const result = present(
-		{ vehicles: family(), trips: family({ ageSeconds: null }) },
+		{ vehicles: family(), trips: family({ state: 'stale', ageSeconds: null }) },
 		{ page: 'trip' },
 	);
 	expect(result.stamp.ageSeconds).toBeNull();
@@ -273,7 +272,8 @@ it.each(['en', 'fr'] as const)(
 			locale === 'en' ? '2\u00a0minutes ago' : 'il y a 2\u00a0minutes',
 		);
 		expect(
-			present({ network: family({ ageSeconds: null }) }, options).networkFeedAgeText,
+			present({ network: family({ state: 'stale', ageSeconds: null }) }, options)
+				.networkFeedAgeText,
 		).toBeNull();
 		expect(
 			present({ network: family() }, { ...options, networkFeedAgeAtPublication: null })

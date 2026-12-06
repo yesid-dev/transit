@@ -257,7 +257,7 @@ test('stale and empty trip captures have different states', async ({ page }) => 
 	await page.goto(localizeHref('/stop/S1?frameMode=live', 'en', provider));
 	await refresh();
 	const answer = page.locator('[data-slot="screen-answer"]');
-	await expect(answer).toContainText('out of date');
+	await expect(answer).toContainText('Live data is late.');
 	stale = false;
 	await refresh();
 	await expect(answer).toContainText('No vehicle is predicted now.');

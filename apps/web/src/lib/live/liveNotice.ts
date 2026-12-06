@@ -1,0 +1,94 @@
+import type { Locale } from '#lib/i18n/index.ts';
+import type { AgencyName } from '#lib/site/format/agency.ts';
+import { liveDataLate, liveDataLateShort } from '#lib/site/format/gaps.ts';
+import { formatRelativeSeconds } from '#lib/utils/time.ts';
+import {
+	captureFeedHealth,
+	feedAge,
+	feedGap,
+	feedIsStale,
+	type FeedGap,
+	type FeedHealth,
+} from './feedHealth.ts';
+import { captureFamily, type CaptureFamily, type CaptureSnapshot } from './captureSnapshot.ts';
+
+/**
+ * The Live notice a page speaks when its data is late: one message, chosen from the feed health
+ * of the feed families the page shows, that says whose gap it is and when the data shown was last
+ * updated.
+ */
+export interface LateNotice {
+	readonly gap: FeedGap;
+	/** Age of the oldest late family, or null when unknown or when only part of the page is late. */
+	readonly ageSeconds: number | null;
+	/** Only part of what the page shows is late. */
+	readonly some: boolean;
+	readonly message: string;
+	/** A few words for a stamp that replaces its age; names the agency when the gap is its own. */
+	readonly short: string;
+}
+
+export interface LateNoticeContext {
+	readonly agency: AgencyName | null;
+	readonly locale: Locale;
+}
+
+/**
+ * The one Live notice for the families a page shows, or null when none is late. The oldest late
+ * family decides whose gap it is (one of unknown age counts as the oldest). The age is given only
+ * when every family shown is late and every age is known.
+ */
+export function lateNotice(
+	families: readonly FeedHealth[],
+	{ agency, locale }: LateNoticeContext,
+): LateNotice | null {
+	const late = families.filter(feedIsStale);
+	if (late.length === 0) return null;
+	const some = late.length < families.length;
+	const oldest = late.reduce((prior, next) =>
+		(feedAge(next)?.seconds ?? Infinity) > (feedAge(prior)?.seconds ?? Infinity) ? next : prior,
+	);
+	const known = late.every((health) => feedAge(health) != null);
+	const ageSeconds = some || !known ? null : (feedAge(oldest)?.seconds ?? null);
+	const gap = feedGap(oldest);
+	return {
+		gap,
+		ageSeconds,
+		some,
+		message: liveDataLate(gap, agency, locale, {
+			age: ageSeconds == null ? null : formatRelativeSeconds(ageSeconds, locale),
+			some,
+		}),
+		short: liveDataLateShort(gap, agency, locale),
+	};
+}
+
+/** The pages that read the capture answer directly, and the feed families each one shows. */
+export const CAPTURE_PAGE_FAMILIES = {
+	line: ['vehicle_positions'],
+	network: ['vehicle_positions'],
+	stop: ['trip_updates'],
+} as const satisfies Record<string, readonly CaptureFamily[]>;
+
+export type CapturePage = keyof typeof CAPTURE_PAGE_FAMILIES;
+
+/**
+ * Feed health of each family a capture page shows, from the capture answer (vehicle positions)
+ * or the page's trip report (trip updates).
+ */
+export function capturePageHealth(
+	page: CapturePage,
+	sources: {
+		readonly snapshot?: CaptureSnapshot | null;
+		readonly tripFeed?: CaptureSnapshot['feeds'][string] | null;
+	},
+	now: number,
+): FeedHealth[] {
+	return CAPTURE_PAGE_FAMILIES[page].map((family) =>
+		family === 'trip_updates' && sources.tripFeed !== undefined
+			? captureFeedHealth(sources.tripFeed ?? undefined, now)
+			: captureFeedHealth(captureFamily(sources.snapshot ?? null, family), now, {
+					publishedAt: sources.snapshot?.published_at,
+				}),
+	);
+}

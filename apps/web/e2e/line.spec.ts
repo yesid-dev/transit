@@ -50,9 +50,8 @@ for (const locale of PUBLISHED_LOCALES) {
 		page,
 	}) => {
 		const fr = locale === 'fr';
-		const staleNotice = fr
-			? 'Les positions des véhicules ne sont plus à jour.'
-			: 'Vehicle positions are out of date.';
+		// The capture names no source failure, so the notice blames no one.
+		const staleNotice = fr ? 'Les données en direct sont en retard.' : 'Live data is late.';
 		const lateStamp = fr ? 'pas à jour' : 'not current';
 		let captureAge = 49;
 		await page.clock.install();

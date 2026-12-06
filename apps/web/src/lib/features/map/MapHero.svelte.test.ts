@@ -9,6 +9,7 @@ import { mapHeroReceiptSignals } from './__fixtures__/MapHeroReceiptSignals.svel
 import type { PublicProvider } from '#lib/providers/providers.ts';
 import type { Chip } from '#lib/filters/index.ts';
 import { parseMapViewHint } from './mapViewHint';
+import { healthFrom } from '#lib/live/__fixtures__/feedHealth.ts';
 
 const providerContext = vi.hoisted(() => ({ value: undefined as PublicProvider | undefined }));
 
@@ -218,13 +219,8 @@ const harness = vi.hoisted(() => {
 				lastGoodAt: Date.parse('2026-06-20T12:00:30Z'),
 				retainedGeneration: '2026-06-20T12:00:00Z',
 				health: {
-					ageSource: null,
-					ageTimestamp: null,
 					state: 'live',
-					ageSeconds: 30,
-					isStale: false,
-					retained: true,
-					notice: null,
+					age: { seconds: 30, timestamp: null, source: 'publication' },
 				},
 				error: null,
 				successRevision: 1,
@@ -234,15 +230,7 @@ const harness = vi.hoisted(() => {
 				active: false,
 				lastGoodAt: null,
 				retainedGeneration: null,
-				health: {
-					ageSource: null,
-					ageTimestamp: null,
-					state: 'never-loaded',
-					ageSeconds: null,
-					isStale: false,
-					retained: false,
-					notice: null,
-				},
+				health: { state: 'never-loaded' },
 				error: null,
 				successRevision: 0,
 			},
@@ -251,15 +239,7 @@ const harness = vi.hoisted(() => {
 				active: false,
 				lastGoodAt: null,
 				retainedGeneration: null,
-				health: {
-					ageSource: null,
-					ageTimestamp: null,
-					state: 'never-loaded',
-					ageSeconds: null,
-					isStale: false,
-					retained: false,
-					notice: null,
-				},
+				health: { state: 'never-loaded' },
 				error: null,
 				successRevision: 0,
 			},
@@ -269,13 +249,8 @@ const harness = vi.hoisted(() => {
 				lastGoodAt: Date.parse('2026-06-20T12:00:30Z'),
 				retainedGeneration: '2026-06-20T12:00:00Z',
 				health: {
-					ageSource: null,
-					ageTimestamp: null,
 					state: 'live',
-					ageSeconds: 30,
-					isStale: false,
-					retained: true,
-					notice: null,
+					age: { seconds: 30, timestamp: null, source: 'publication' },
 				},
 				error: null,
 				successRevision: 1,
@@ -285,15 +260,7 @@ const harness = vi.hoisted(() => {
 				active: false,
 				lastGoodAt: null,
 				retainedGeneration: null,
-				health: {
-					ageSource: null,
-					ageTimestamp: null,
-					state: 'never-loaded',
-					ageSeconds: null,
-					isStale: false,
-					retained: false,
-					notice: null,
-				},
+				health: { state: 'never-loaded' },
 				error: null,
 				successRevision: 0,
 			},
@@ -844,7 +811,11 @@ describe('MapHero stage lifecycle', () => {
 			const previousHealth = harness.liveStore.familyStates.alerts.health;
 			harness.liveStore.alerts.alerts = [];
 			Object.assign(harness.liveStore.familyStates.alerts, {
-				health: { ...previousHealth, notice, isStale: true },
+				health: healthFrom(
+					notice === 'stale'
+						? { state: 'stale', ageSeconds: 30 }
+						: { state: 'refresh-unavailable', ageSeconds: 30, isStale: true },
+				),
 			});
 			try {
 				render(MapHero);

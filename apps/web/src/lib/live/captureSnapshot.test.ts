@@ -112,6 +112,22 @@ describe('capture-backed Live projection', () => {
 		expect(captureTripScopeSchema.parse(scoped)).toEqual(scoped);
 	});
 
+	it('reads when the source was last asked and how it failed, and works without either', () => {
+		const attempted = new Date(now - 20_000).toISOString();
+		const feed = { ...scoped.feed, attempted_at: attempted, attempt_failure: 'source_unreadable' };
+		expect(captureTripScopeSchema.parse({ ...scoped, feed }).feed).toMatchObject({
+			attempted_at: attempted,
+			attempt_failure: 'source_unreadable',
+		});
+		const unknown = captureTripScopeSchema.parse({
+			...scoped,
+			feed: { ...scoped.feed, attempted_at: 'not a time', attempt_failure: 'something_new' },
+		}).feed;
+		expect(unknown.attempted_at).toBeUndefined();
+		expect(unknown.attempt_failure).toBeUndefined();
+		expect(captureTripScopeSchema.parse(scoped).feed.attempt_failure).toBeUndefined();
+	});
+
 	it('carries the timetable first departure to the trip, and none from an older publication', () => {
 		const [trip] = scoped.trip_updates;
 		const start = now / 1000 - 600;

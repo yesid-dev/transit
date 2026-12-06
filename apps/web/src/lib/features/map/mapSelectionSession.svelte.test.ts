@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, settled } from 'svelte';
 import { buildLiveIndex } from '#lib/live/index.ts';
 import type { LiveFamily, LiveFamilyState } from '#lib/live/store.svelte.ts';
+import { healthFrom } from '#lib/live/__fixtures__/feedHealth.ts';
 import { createFilterStore, emptyFilterState, fromSearchParams } from '#lib/filters/index.ts';
 import { RouteFileSchema, LiveVehicleSchema } from '#lib/schemas/index.ts';
 import { createMapSelectionSession } from './mapSelectionSession.svelte';
@@ -91,15 +92,10 @@ function setup(search = '', stopsRequest?: Promise<SlimStopsIndex>) {
 				active: name === 'vehicles' || name === 'alerts',
 				lastGoodAt: null,
 				retainedGeneration: name === 'vehicles' || name === 'alerts' ? generation : null,
-				health: {
-					ageSource: null,
-					ageTimestamp: null,
+				health: healthFrom({
 					state: name === 'vehicles' || name === 'alerts' ? 'live' : 'never-loaded',
 					ageSeconds: name === 'vehicles' || name === 'alerts' ? 0 : null,
-					isStale: false,
-					retained: name === 'vehicles' || name === 'alerts',
-					notice: null,
-				},
+				}),
 				error: null,
 				successRevision: 1,
 			},
@@ -173,11 +169,7 @@ function setup(search = '', stopsRequest?: Promise<SlimStopsIndex>) {
 			familyStates.vehicles = {
 				...familyStates.vehicles,
 				phase: 'failed',
-				health: {
-					...familyStates.vehicles.health,
-					state: 'retained-stale',
-					notice: 'refresh-unavailable',
-				},
+				health: healthFrom({ state: 'refresh-unavailable', ageSeconds: 0 }),
 				error: new Error('offline'),
 			};
 			flushSync();
@@ -187,15 +179,7 @@ function setup(search = '', stopsRequest?: Promise<SlimStopsIndex>) {
 			familyStates.vehicles = {
 				...familyStates.vehicles,
 				phase: 'ready',
-				health: {
-					ageSource: null,
-					ageTimestamp: null,
-					state: 'live',
-					ageSeconds: 0,
-					isStale: false,
-					retained: true,
-					notice: null,
-				},
+				health: healthFrom({ state: 'live', ageSeconds: 0 }),
 				error: null,
 				successRevision: familyStates.vehicles.successRevision + 1,
 			};

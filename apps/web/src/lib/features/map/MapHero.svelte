@@ -23,7 +23,7 @@
 	import type { SheetDetent } from '@yesid/ui/sheet';
 	import { frameCopy } from '#lib/components/shell/frameControlsState.ts';
 	import { sheetCopy } from '#lib/components/shell/sheet.copy.ts';
-	import { recordStamp } from '#lib/site/presenter.ts';
+	import { cityAgency, recordStamp } from '#lib/site/presenter.ts';
 	import { recordPeriodNoticeReader } from '#lib/site/recordPeriodNoticeContext.ts';
 	import RefreshButton from '#lib/components/shell/RefreshButton.svelte';
 	import { livePause } from '#lib/live/livePause.ts';
@@ -50,6 +50,7 @@
 	import { getV1Runtime } from '#lib/live/runtime.ts';
 	import { livePresentation } from '#lib/live/livePresentation.ts';
 	import { LIVE_FAMILIES, createLiveStore } from '#lib/live/store.svelte.ts';
+	import { feedIsStale } from '#lib/live/feedHealth.ts';
 	import { getV1Context } from '#lib/live/boot.ts';
 	import { getBasemap } from '#lib/providers/repositories/basemap.ts';
 	import {
@@ -725,6 +726,7 @@
 			page: 'map',
 			selection: session.selected,
 			vehicleCount: live.vehicles?.vehicles.length ?? null,
+			agency: cityAgency(page.data.provider),
 		}),
 	);
 
@@ -1022,7 +1024,7 @@
 			// Paused live updates (WCAG 2.2.2) also stop vehicles gliding between reports.
 			reducedMotion: $prefersReducedMotion || livePause.paused,
 			ready: hasFirstIdle,
-			stale: live.familyStates.vehicles.health.isStale,
+			stale: feedIsStale(live.familyStates.vehicles.health),
 			ttlS: manifest.files.live.ttl_s,
 			sourceLagS: liveTimingFor(manifest).sourceLagS,
 			stops: stopList,
@@ -1460,7 +1462,7 @@
 	data-ripple-exempt
 	data-selection-presence={session.presence}
 	data-selection-source-health={session.sourceHealth}
-	data-motion-stale={live.familyStates.vehicles.health.isStale}
+	data-motion-stale={feedIsStale(live.familyStates.vehicles.health)}
 	data-motion-tick-key={runtime.processedMotion?.tickKey}
 	data-motion-vehicle-count={runtime.processedMotion?.vehicleCount}
 	bind:this={heroEl}
