@@ -696,8 +696,12 @@ def test_live_answer_says_when_the_source_was_asked_and_why_it_failed(tmp_path):
         ("own_failure", "attempted"),
         ("newer_capture_not_shown", "attempted"),
         ("older_worker", "attempted"),
+        ("old_attempt", "attempted"),
+        ("unparseable_captured_at", "attempted"),
         ("old_heartbeat", None),
         ("no_heartbeat", None),
+        ("other_city", None),
+        ("future_heartbeat", None),
     ],
 )
 def test_live_answer_blames_the_source_only_when_the_heartbeat_shows_it(tmp_path, case, expected):
@@ -705,6 +709,7 @@ def test_live_answer_blames_the_source_only_when_the_heartbeat_shows_it(tmp_path
     pointer, path, shown = _attempt_fixture(tmp_path, now)
     attempted = now - timedelta(seconds=8)
     updated = now - timedelta(seconds=2)
+    city = "stm"
     details: dict[str, object] = {
         "status": "error",
         "error": "DecodeError",
@@ -716,15 +721,24 @@ def test_live_answer_blames_the_source_only_when_the_heartbeat_shows_it(tmp_path
         details = {"status": "error", "error": "Concurrent object write", "failure": "capture"}
     elif case == "older_worker":
         details = {"status": "error", "error": "DecodeError"}
+    elif case == "old_attempt":
+        attempted = now - timedelta(seconds=600)
     elif case == "old_heartbeat":
         updated = now - timedelta(seconds=600)
+    elif case == "other_city":
+        city = "sto"
+    elif case == "future_heartbeat":
+        updated = now + timedelta(seconds=60)
     entry = _attempt_entry(path, tmp_path, shown, attempted, **details)
     if case == "newer_capture_not_shown":
         # The worker holds a newer file than the answer shows: the gap is on this side.
         entry["captured_at"] = (now - timedelta(seconds=40)).isoformat()
         del entry["key"]
+    elif case == "unparseable_captured_at":
+        entry["captured_at"] = "not-a-timestamp"
+        del entry["key"]
     if case != "no_heartbeat":
-        _write_pointer(pointer, "stm", updated, {"trip_updates": entry})
+        _write_pointer(pointer, city, updated, {"trip_updates": entry})
     storage = _CountingStorage(tmp_path)
     publisher = LivePublisher(declaration_for("stm"), storage, capture_state=pointer)
     feed = publisher.poll(now).feeds["trip_updates"]
@@ -732,6 +746,8 @@ def test_live_answer_blames_the_source_only_when_the_heartbeat_shows_it(tmp_path
     assert feed.attempted_at == (attempted.isoformat() if expected else None)
     assert feed.attempt_failure is None
     assert "attempt_failure" not in feed.to_wire()
+    if expected is None:
+        assert "attempted_at" not in feed.to_wire()
 
 
 @pytest.mark.parametrize("mode", ["missing", "corrupt", "stale", "missing_key"])

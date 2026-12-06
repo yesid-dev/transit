@@ -84,8 +84,11 @@ async function check(label, run) {
 }
 
 const SOURCE_FAILURES = new Set(["source_unreadable", "source_unreachable"]);
-// The capture worker asks a failing live source again at least every five minutes, and
-// the answer shows that attempt within half a minute.
+// Keep aligned with LIVE_BACKOFF_SECONDS (150 s) in apps/db/src/transit_ops/raw_capture.py
+// and SOURCE_RETRY_S (330 s) in apps/web/src/lib/live/feedHealth.ts.
+// Arithmetic: 150 s backoff ceiling + up to 120 s of serial timeouts across a city's
+// realtime feeds (20 s download deadline, 5 s socket timeout) + 20 s publisher re-check
+// + 5 s edge cache = 295 to 300 s, leaving >= 30 s margin under 330 s (+ 5 s grace here).
 const SOURCE_RETRY_MS = 330_000;
 
 /**
@@ -101,6 +104,13 @@ function sourceGap(feed, limit, deliveryGrace, now) {
 
 function checkFeed(feed, family, requireFresh, now) {
   if (feed?.family !== family) return "shape";
+  // The live edge cache retains answers for five seconds.
+  const deliveryGrace = 5_000;
+  const limit = feed?.fresh_for_seconds * 1_000;
+  if (feed.captured_at == null && feed.source_at == null) {
+    if (requireFresh && sourceGap(feed, limit, deliveryGrace, now)) return "source";
+    return "shape";
+  }
   const captured = Date.parse(feed.captured_at);
   const source = Date.parse(feed.source_at ?? feed.captured_at);
   if (!Number.isFinite(captured) || !Number.isFinite(source)) return "shape";
@@ -108,9 +118,6 @@ function checkFeed(feed, family, requireFresh, now) {
 
   const capturedAge = now - captured;
   const sourceAge = now - source;
-  const limit = feed?.fresh_for_seconds * 1_000;
-  // The live edge cache retains answers for five seconds.
-  const deliveryGrace = 5_000;
   const fresh = feed?.read_failed === false &&
     capturedAge >= -deliveryGrace && capturedAge < limit + deliveryGrace &&
     sourceAge >= -deliveryGrace &&

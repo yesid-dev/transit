@@ -116,10 +116,83 @@ test("scheduled monitoring passes a stale feed only while its source is still as
     recent,
     { ...recent, attempt_failure: "capture" },
     { attempted_at: "unavailable", attempt_failure: "source_unreadable" },
+    // An attempt dated in the future is not accepted.
+    { attempted_at: at(180), attempt_failure: "source_unreachable" },
   ];
   for (const changes of failing) {
     assert.deepEqual(await run(withFeed(changes), 120, true), stale);
   }
+});
+
+test("scheduled monitoring excuses a feed with no capture time only while its source is failing", async () => {
+  const at = (seconds: number) => new Date(Date.parse(captured) + seconds * 1_000).toISOString();
+  const shape = ["v2 fixture fresh live failed (shape)", "v2 fixture live trips failed (shape)"];
+  const deployShape = ["v2 fixture live answer failed (shape)", "v2 fixture live trips failed (shape)"];
+  const uncaptured = {
+    captured_at: null,
+    source_at: null,
+    attempted_at: at(110),
+    attempt_failure: "source_unreachable",
+  };
+  // After a restart during a long source outage, scheduled monitoring accepts the source gap.
+  assert.deepEqual(await run(withFeed(uncaptured), 120, true), []);
+  // Deploy verification (without requireFresh) keeps failing on a missing capture time.
+  assert.deepEqual(await run(withFeed(uncaptured), 120, false), deployShape);
+  // Without a valid recent source failure, or with a corrupt timestamp, it fails with shape.
+  for (const changes of [
+    { captured_at: null, source_at: null },
+    { ...uncaptured, attempt_failure: "capture" },
+    { ...uncaptured, read_failed: true },
+    { ...uncaptured, attempted_at: at(-240) },
+    { ...uncaptured, captured_at: "unavailable" },
+  ]) {
+    assert.deepEqual(await run(withFeed(changes), 120, true), shape);
+  }
+});
+
+test("scheduled monitoring still fails a city with one feed excused and another stale", async () => {
+  const now = Date.parse(captured) + 120_000;
+  const excused = {
+    ...feed,
+    family: "vehicle_positions",
+    attempted_at: new Date(now - 10_000).toISOString(),
+    attempt_failure: "source_unreachable",
+  };
+  const unattributedStale = { ...feed, family: "trip_updates" };
+  const fetchFn: ProbeFetch = async (url) => {
+    const key = new URL(url instanceof Request ? url.url : url).pathname;
+    if (key === "/v2/cities") {
+      return Response.json({
+        default_provider: "fixture",
+        providers: [
+          {
+            id: "fixture",
+            inputs: { vehicle_positions: true, trip_updates: true },
+          },
+        ],
+      });
+    }
+    if (key === "/v2/fixture/live") {
+      return Response.json({
+        version: 2,
+        city: "fixture",
+        feeds: { vehicle_positions: excused, trip_updates: unattributedStale },
+      });
+    }
+    if (key === "/v2/fixture/live-trips") {
+      return Response.json({
+        version: 2,
+        city: "fixture",
+        feed: unattributedStale,
+        trip_updates: [],
+      });
+    }
+    assert.fail(`Unexpected public request ${key}`);
+  };
+  assert.deepEqual(
+    await probeV2({ fetchFn, dataOrigin: "https://data.example", requireFresh: true, now: () => now }),
+    ["v2 fixture fresh live failed (stale)", "v2 fixture live trips failed (stale)"],
+  );
 });
 
 test("scheduled monitoring does not accept most cities blaming their source at once", async () => {

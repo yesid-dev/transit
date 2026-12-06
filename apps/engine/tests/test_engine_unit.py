@@ -41,7 +41,7 @@ def test_every_lane_can_use_its_memory_inside_the_unit_limit() -> None:
     assert needed <= _mib(service["MemoryMax"])
 
 
-def test_unit_configures_bounded_spill_directory_and_headroom() -> None:
+def test_unit_configures_bounded_spill_directory_and_memory_limit() -> None:
     environment, service = _settings()
     assert service["CacheDirectory"] == "transit-engine-tmp"
     assert service["CacheDirectoryMode"] == "0700"
