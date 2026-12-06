@@ -67,6 +67,14 @@ it('keeps the optional complete service date in the public city catalog', () => 
 	);
 });
 
+it('accepts the Engine capability statement a proxy forwards in the city catalog', () => {
+	const capabilities = {
+		questions: { measure: { from: true } },
+		map_readings: [['late', 'stop_id']],
+	};
+	expect(CityCatalogSchema.parse({ ...cities, capabilities })).toEqual(cities);
+});
+
 const unavailable = async () => {
 	throw new Error('catalog unavailable');
 };

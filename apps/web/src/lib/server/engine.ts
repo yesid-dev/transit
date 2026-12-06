@@ -397,13 +397,12 @@ export async function getScheduleMap(
 	const question = cityQuestion(city, '/schedule-map');
 	const signal = AbortSignal.timeout(ENGINE_TIMEOUT_MS);
 	try {
-		let response = await engineFetch(
+		// The proxy asks an Engine without the line cut for every shape, so keep only those asked.
+		const response = await engineFetch(
 			{ ...question, parameters: { lines: JSON.stringify(lines) } },
 			signal,
 			visitorIp,
 		);
-		// Older engines may reject or ignore the line cut during rollout.
-		if (response?.status === 400) response = await engineFetch(question, signal, visitorIp);
 		if (!response?.ok) return null;
 		const { schedule } = (await response.json()) as {
 			schedule?: { date: unknown; route_shapes: Record<string, unknown> };

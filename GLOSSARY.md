@@ -156,6 +156,10 @@ The DuckDB query service (`apps/engine`) that answers historical Record question
 The one list of public questions the Engine declares: each question's name, parameters and their rules, lane, and the cache and warm-up policy the proxy applies. The proxy reads a generated copy at build time.
 _Avoid_: route table, question registry
 
+**Capability statement**:
+What the running Engine answers, built from its question catalogue and sent in its cities answer: each question, the parameters and values it accepts, and the map readings it draws. The proxy decides from it, before asking, whether to ask a question as is, ask a narrower form, or answer that it is not available yet. An Engine that sends none is read as the frozen baseline of the last release without one.
+_Avoid_: feature flags, version check
+
 **Feed family**:
 One kind of live data from a provider, such as vehicle positions, trip updates or alerts.
 _Avoid_: feed, tier, source

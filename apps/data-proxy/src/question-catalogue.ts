@@ -1,8 +1,8 @@
 // The Question catalogue the Engine declares, read at build time from its generated copy.
 // Refresh question-catalogue.json from apps/engine with
 // `uv run --locked python -m transit_engine.question_catalogue`; never edit it by hand.
-// The proxy never asks the running Engine for its catalogue, so a new proxy works with an
-// older Engine and the other way round.
+// The proxy's rules come from this copy, never from the running Engine. What an older
+// running Engine can answer is decided in engine-skew.ts from its capability statement.
 import generated from "./question-catalogue.json" with { type: "json" };
 import { isRecord } from "./validate.ts";
 

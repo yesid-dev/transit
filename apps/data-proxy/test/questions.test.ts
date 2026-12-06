@@ -722,20 +722,8 @@ test("a dated warm read uses the engine Worker's one bounded busy retry", async 
   assert.equal(f.visitors.length, 0);
 });
 
-test("forwards map layer cuts and keeps older engines and the timetable map usable", async (t) => {
-  let old = false;
-  const f = fixture(t, (request) => {
-    const query = new URL(request.url).searchParams;
-    if (old && query.get("measure") === "clear_run_time_lost") {
-      return Response.json({ message: "unknown measure" }, { status: 400 });
-    }
-    if (old && query.get("group") === "line_stop") {
-      return Response.json({
-        message: "provide city, from, measure, to, and use each parameter once",
-      }, { status: 400 });
-    }
-    return Response.json({ state: ["measured"], value: [30] });
-  });
+test("forwards map layer cuts", async (t) => {
+  const f = fixture(t, () => Response.json({ state: ["measured"], value: [30] }));
   const period = "/v2/demo/measure?from=2020-01-01&to=2020-01-02&view=map";
   const clear = `${period}&measure=clear_run_time_lost&group=segment`;
   const waits = `${period}&measure=excess_wait_time&group=line_stop`;
@@ -760,25 +748,10 @@ test("forwards map layer cuts and keeps older engines and the timetable map usab
   assert.equal((await f.fetch(`${clear}&line=A&lines=${lines}`)).status, 400);
   assert.equal((await f.fetch(`${waits}&hour=9&time_band=midday`)).status, 400);
   assert.equal(f.requests.length, requestCount);
-
-  old = true;
-  for (const path of [clear, `${waits}&route_type=3`]) {
-    const response = await f.fetch(path);
-    assert.equal(response.status, 409);
-    assert.deepEqual(await response.json(), { reason: "map_layer_unsupported" });
-  }
-  assert.equal((await f.fetch(`${period}&measure=mean_time_lost&group=segment`)).status, 200);
 });
 
-test("forwards stretch timing layers and falls back for engines without them", async (t) => {
-  let old = false;
-  const f = fixture(t, (request) => {
-    const query = new URL(request.url).searchParams;
-    if (old && query.get("measure")?.startsWith("stretch_")) {
-      return Response.json({ message: "unknown measure" }, { status: 400 });
-    }
-    return Response.json({ state: ["measured"], value: [12] });
-  });
+test("forwards stretch timing layers", async (t) => {
+  const f = fixture(t, () => Response.json({ state: ["measured"], value: [12] }));
   const period = "/v2/demo/measure?from=2020-01-01&to=2020-01-30&view=map";
   const lost = `${period}&measure=stretch_time_lost&group=stretch`;
   const speed = `${period}&measure=stretch_clear_run_speed&group=stretch`;
@@ -805,13 +778,6 @@ test("forwards stretch timing layers and falls back for engines without them", a
     assert.equal((await f.fetch(path)).status, 400, path);
   }
   assert.equal(f.requests.length, requestCount);
-
-  old = true;
-  for (const path of [lost, speed]) {
-    const response = await f.fetch(path);
-    assert.equal(response.status, 409);
-    assert.deepEqual(await response.json(), { reason: "map_layer_unsupported" });
-  }
 });
 
 test("stretch-only repairs bypass old answers while Record keeps shared reuse", async (t) => {
@@ -973,30 +939,26 @@ test("forwards the finders' network groups without ranking limits", async (t) =>
   assert.ok(params.every((entry) => !["limit", "line", "stop", "vehicle"].some((key) => entry.has(key))));
 });
 
-test("validates and forwards map questions while an older engine degrades to unavailable", async (t) => {
-  const f = fixture(t, () => Response.json({ message: "unknown parameter" }, { status: 400 }));
+test("validates and forwards map questions", async (t) => {
+  const f = fixture(t, () => Response.json({ state: ["measured"], value: [1] }));
   const base = "/v2/demo/measure?from=2026-10-17&to=2026-10-23";
-  const stop = await f.fetch(`${base}&view=map&measure=late&group=stop_id`);
-  assert.equal(stop.status, 503);
-  assert.ok(stop.headers.has("retry-after"));
+  assert.equal((await f.fetch(`${base}&view=map&measure=late&group=stop_id`)).status, 200);
   const corridor = `${base}&view=map&measure=mean_time_lost&group=segment`;
-  const network = await f.fetch(corridor);
-  assert.equal(network.status, 409);
-  assert.deepEqual(await network.json(), { reason: "network_corridors_unsupported" });
-  assert.equal((await f.fetch(`${corridor}&direction=0`)).status, 409);
-  assert.equal((await f.fetch(`${corridor}&line=51&direction=0`)).status, 503);
+  assert.equal((await f.fetch(corridor)).status, 200);
+  assert.equal((await f.fetch(`${corridor}&direction=0`)).status, 200);
+  assert.equal((await f.fetch(`${corridor}&line=51&direction=0`)).status, 200);
   assert.deepEqual(f.requests.map(({ url }) => new URL(url).searchParams.get("line")), [null, null, null, "51"]);
   assert.ok(f.requests.every(({ url }) => new URL(url).searchParams.get("view") === "map"));
 });
 
 test("normalizes map viewing filters and keeps them scoped to map questions", async (t) => {
-  const f = fixture(t, () => Response.json({ message: "unknown parameter" }, { status: 400 }));
+  const f = fixture(t, () => Response.json({ state: ["measured"], value: [1] }));
   const base = "/v2/demo/measure?from=2026-10-17&to=2026-10-23&measure=late&group=stop_id";
   const lines = encodeURIComponent('["51","24","51"]');
   const filters = `&lines=${lines}&route_type=0&direction=1&hour_from=22&hour_to=06`;
   assert.equal((await f.fetch(`${base}${filters}`)).status, 400);
   assert.equal((await f.fetch(`${base}&view=map&hour_from=7`)).status, 400);
-  assert.equal((await f.fetch(`${base}&view=map${filters}`)).status, 503);
+  assert.equal((await f.fetch(`${base}&view=map${filters}`)).status, 200);
   const query = new URL(at(f.requests, 0).url).searchParams;
   assert.equal(query.get("lines"), '["24","51"]');
   assert.equal(query.get("route_type"), "0");
@@ -1459,13 +1421,12 @@ test("missing binding and unknown registry measures get honest responses", async
   assert.equal(preflight.headers.get("access-control-allow-methods"), "GET, OPTIONS");
 });
 
-test("delay distribution validates its cuts and handles an older engine", async (t) => {
+test("delay distribution validates its cuts and forwards them", async (t) => {
   const distribution = `/v2/demo/measure?measure=delay_distribution&${WINDOW}`;
   const answer = { measure: "delay_distribution", group: "delay_minute", cells: [] };
   const f = fixture(t, (request) => {
     const params = new URL(request.url).searchParams;
     if (params.get("measure") !== "delay_distribution") return Response.json(ANSWER);
-    if (!params.has("line")) return Response.json({ message: "unknown measure" }, { status: 400 });
     assert.equal(params.get("line"), "24");
     assert.equal(params.get("direction"), "1");
     assert.equal(params.get("stop"), "S1");
@@ -1482,12 +1443,6 @@ test("delay distribution validates its cuts and handles an older engine", async 
     distribution.replace("/measure?", "/ranking?kind=line&"),
   ]) assert.equal((await f.fetch(path)).status, 400);
   assert.equal(f.requests.length, 0);
-  const unavailable = await f.fetch(distribution);
-  assert.equal(unavailable.status, 409);
-  assert.equal(unavailable.headers.get("retry-after"), null);
-  assert.deepEqual(await unavailable.json(), {
-    reason: "delay_distribution_unsupported", message: "engine unavailable",
-  });
   assert.equal((await f.fetch(MEASURE)).status, 200);
   const response = await f.fetch(distribution + "&line=24&direction=1&stop=S1&hour=07&day_type=weekday");
   assert.equal(response.status, 200);

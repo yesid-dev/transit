@@ -101,6 +101,13 @@ STRETCH_ID = "stretch_timing"
 STRETCH_TIME_LOST = "stretch_time_lost"
 STRETCH_CLEAR_RUN_SPEED = "stretch_clear_run_speed"
 STRETCH_MEASURES = frozenset((STRETCH_ID, STRETCH_TIME_LOST, STRETCH_CLEAR_RUN_SPEED))
+# The (measure, group) pairs a map view answers. Layer maps also take the layer cuts.
+LAYER_MAP_READINGS = frozenset((
+    (CLEAR_RUN_TIME_LOST, "segment"),
+    *((measure, "stretch") for measure in STRETCH_MEASURES),
+    ("excess_wait_time", "line_stop"),
+))
+MAP_READINGS = LAYER_MAP_READINGS | {("late", "stop_id"), ("mean_time_lost", "segment")}
 CORRIDOR_RANKING_DEFAULT = "median_time_lost"
 ACCESSIBILITY_ID = "accessibility"
 DELAY_DISTRIBUTION_ID = "delay_distribution"
@@ -312,10 +319,7 @@ class Question:
         ):
             if not self.layer_map:
                 raise ValueError("clear runs and waits by line and stop require their map view")
-        map_readings = self.map_view and (self.measure, self.group) in {
-            ("late", "stop_id"),
-            ("mean_time_lost", "segment"),
-        }
+        map_reading = self.map_view and (self.measure, self.group) in MAP_READINGS
         if self.time_band is not None and (
             self.time_band != "all" and self.time_band not in {period.id for period in PERIODS}
         ):
@@ -333,7 +337,7 @@ class Question:
         if self.route_type is not None and not 0 <= self.route_type <= 9999:
             raise ValueError("invalid route_type")
         layer_cuts = {"lines"}
-        if self.layer_map or map_readings:
+        if map_reading:
             allowed = layer_cuts | {
                 "route_type", "line", "direction", "hour", "time_band", "hour_from", "hour_to",
                 "day_type",
@@ -352,7 +356,7 @@ class Question:
             self.measure == VEHICLES_ID and self.group == "day" and self.vehicle is not None
         ):
             raise ValueError("include_overall requires vehicles by day for one vehicle")
-        if self.map_view and not (self.layer_map or map_readings):
+        if self.map_view and not map_reading:
             raise ValueError("map view requires a supported map reading")
         if self.alert_details:
             if self.measure != ALERT_COUNTS_ID or self.group or ranking:
@@ -468,11 +472,7 @@ class Question:
 
     @property
     def layer_map(self) -> bool:
-        return self.map_view and (
-            (self.measure == CLEAR_RUN_TIME_LOST and self.group == "segment")
-            or (self.measure in STRETCH_MEASURES and self.group == "stretch")
-            or (self.measure == "excess_wait_time" and self.group == "line_stop")
-        )
+        return self.map_view and (self.measure, self.group) in LAYER_MAP_READINGS
 
     @property
     def has_time_cut(self) -> bool:
