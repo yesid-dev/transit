@@ -2,15 +2,25 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
+from typing import Any, cast
 
+import duckdb
 import pytest
-from conftest import FakeStoreIO
+from conftest import DummyConnection, FakeStoreIO
+from test_engine import FRIDAY, THURSDAY, Poll, Trip, _build_store
 
-from transit_engine.clean_manifest import ROUTE_TYPE_VERSION, STOP_ELIGIBILITY_VERSION
+from transit_engine.clean_manifest import (
+    ROUTE_TYPE_VERSION,
+    STOP_ELIGIBILITY_VERSION,
+    STOP_EVENTS,
+    TRIP_DAYS,
+)
 from transit_engine.coverage import DayCoverageSummary
+from transit_engine.measures import Question, ask
 from transit_engine.measures.families.punctuality import PUNCTUALITY
 from transit_engine.measures.families.waiting import WAITING
 from transit_engine.measures.window import ReadWindow
@@ -20,6 +30,7 @@ from transit_engine.store import (
     Store,
     has_route_type,
     parquet_relation,
+    remote_stretch_store_from_env,
     route_type_clause,
     scheduled_live_trip_sql,
     stop_without_live_data_sql,
@@ -105,6 +116,16 @@ def test_store_read_side_file_handles_local_without_duckdb_and_remote_via_store_
     )
     assert remote_store.read_side_file("search/v1/demo/2026-11-20/v13.json") == b'{"ok":true}'
     assert remote_io.reads == [f"{remote_root}/search/v1/demo/2026-11-20/v13.json"]
+    with pytest.raises(duckdb.HTTPException, match="404"):
+        remote_store.read_side_file("search/v1/demo/2026-11-20/missing.json")
+    assert (
+        remote_store.read_bytes(
+            cast(duckdb.DuckDBPyConnection, DummyConnection()),
+            f"{remote_root}/search/v1/demo/2026-11-20/missing.json",
+            present={f"{remote_root}/search/v1/demo/2026-11-20/v13.json"},
+        )
+        is None
+    )
 
 
 def test_store_edition_and_live_data_rules() -> None:
@@ -269,16 +290,227 @@ def test_read_window_hours_covered_shapes_window_day_and_week_cells() -> None:
     assert window.hours_covered(PUNCTUALITY, group="hour", key=(8,)) is None
 
 
-def test_storage_boundary_keeps_read_parquet_and_s3_endpoint_inside_store() -> None:
-    read_parquet_files: list[str] = []
-    s3_endpoint_files: list[str] = []
+def test_punctuality_measure_evidence_pins_hours_covered_after_family_evidence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    declarations = tmp_path / "declarations"
+    declarations.mkdir()
+    (declarations / "fixture_city.yaml").write_text(
+        "stage: public\ntimezone: America/Toronto\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("ENGINE_PROVIDER_DECLARATIONS", str(declarations))
+    store = _build_store(
+        tmp_path / "clean",
+        cleaning_version=13,
+        city="fixture_city",
+        trips_by_day={
+            THURSDAY: (
+                Trip("t1", "L1", 0, "ran", None, True, (0,) * 20, offset_minutes=0),
+                Trip("t2", "L1", 0, "ran", None, True, (10,) * 20, offset_minutes=120),
+            )
+        },
+        polls_by_day={
+            THURSDAY: (
+                Poll("trip_updates", 0),
+                Poll("trip_updates", 300),
+                Poll("trip_updates", 600),
+            )
+        },
+    )
+    answer = ask(store, Question("on_time", "fixture_city", THURSDAY, THURSDAY))
+    assert answer["evidence"]["hours_covered"]["partial_day"] is True
+    assert list(answer["evidence"].keys()) == [
+        "city",
+        "start_date",
+        "end_date",
+        "cuts",
+        "days_measured",
+        "days_not_measured",
+        "days_not_measured_reasons",
+        "days_pending",
+        "days_included",
+        "cleaning_versions",
+        "method_version",
+        "query_ms",
+        "counts",
+        "excluded",
+        "share_observed",
+        "hours_covered",
+    ]
+
+
+def test_store_probe_days_uses_remote_cursors_and_skips_local_or_single_day(
+    tmp_path: Path,
+) -> None:
+    local_store = _build_store(
+        tmp_path,
+        cleaning_version=13,
+        city="fixture_city",
+        trips_by_day={
+            THURSDAY: (Trip("t1", "L1", 0, "ran", None, True, (0,) * 5),),
+            FRIDAY: (Trip("t2", "L1", 0, "ran", None, True, (0,) * 5),),
+        },
+    )
+
+    class _FakeConn(DummyConnection):
+        def __init__(self) -> None:
+            self.statements: list[str] = []
+            self.cursors_opened = 0
+
+        def execute(self, sql: str, *_args: object) -> _FakeConn:
+            self.statements.append(sql)
+            return self
+
+        def cursor(self) -> _FakeConn:
+            self.cursors_opened += 1
+            return self
+
+    conn = _FakeConn()
+    assert (
+        local_store.probe_days(
+            cast(duckdb.DuckDBPyConnection, conn),
+            "fixture_city",
+            [THURSDAY, FRIDAY],
+            (STOP_EVENTS, TRIP_DAYS),
+        )
+        == {}
+    )
+    assert conn.statements == []
+
+    remote_root = "s3://transit-clean"
+    remote_io = FakeStoreIO(remote_prefix=remote_root, local_mirror=tmp_path)
+    remote_store = Store(
+        remote_root,
+        cleaning_version=local_store.cleaning_version,
+        s3_endpoint="fixture.r2.cloudflarestorage.com",
+        io=remote_io,
+    )
+    assert (
+        remote_store.probe_days(
+            cast(duckdb.DuckDBPyConnection, conn),
+            "fixture_city",
+            [THURSDAY],
+            (STOP_EVENTS, TRIP_DAYS),
+        )
+        == {}
+    )
+    assert conn.statements == []
+
+    receipts: dict[str, bytes] = {}
+    checked = remote_store.probe_days(
+        cast(duckdb.DuckDBPyConnection, conn),
+        "fixture_city",
+        [THURSDAY, FRIDAY],
+        (STOP_EVENTS, TRIP_DAYS),
+        receipts=receipts,
+    )
+    assert conn.statements == ["SET enable_http_metadata_cache = true"]
+    assert conn.cursors_opened == 2
+    assert set(checked) == {THURSDAY, FRIDAY}
+    assert all(day.files is not None and day.settled for day in checked.values())
+    assert set(receipts) == {THURSDAY.isoformat(), FRIDAY.isoformat()}
+
+
+def test_store_configure_broad_scan_sets_threshold_only_for_remote() -> None:
+    class _RecordingConn:
+        def __init__(self) -> None:
+            self.statements: list[str] = []
+
+        def execute(self, sql: str, *_args: object) -> None:
+            self.statements.append(sql)
+
+    local = Store("/clean", cleaning_version=13)
+    local_conn = _RecordingConn()
+    local.configure_broad_scan(cast(duckdb.DuckDBPyConnection, local_conn))
+    assert local_conn.statements == []
+
+    remote = Store(
+        "s3://transit-clean",
+        cleaning_version=13,
+        s3_endpoint="fixture.r2.cloudflarestorage.com",
+    )
+    remote_conn = _RecordingConn()
+    remote.configure_broad_scan(cast(duckdb.DuckDBPyConnection, remote_conn))
+    assert remote_conn.statements == ["SET force_download_threshold = 8388608"]
+
+
+def test_store_remote_stretch_store_and_env_cannot_open_real_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _SecretConn:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, list[Any]]] = []
+
+        def execute(self, sql: str, params: list[Any] | None = None) -> _SecretConn:
+            self.calls.append((sql, list(params or [])))
+            return self
+
+        def fetchone(self) -> None:
+            return None
+
+    monkeypatch.delenv("ENGINE_STRETCH_R2_ROOT", raising=False)
+    monkeypatch.delenv("AWS_ACCESS_KEY_ID", raising=False)
+    monkeypatch.delenv("AWS_SECRET_ACCESS_KEY", raising=False)
+    monkeypatch.setattr("transit_engine.store.load_httpfs", lambda _conn: None)
+
+    conn = _SecretConn()
+    local = Store(
+        "/clean",
+        cleaning_version=13,
+        io=FakeStoreIO(forbid_connect="stretch store must not open a real connection"),
+    )
+    assert local.remote_stretch_store(cast(duckdb.DuckDBPyConnection, conn)) is None
+
+    monkeypatch.setenv("ENGINE_STRETCH_R2_ROOT", "s3://fixture-clean")
+    monkeypatch.setenv("TRANSIT1_R2_ENDPOINT", "https://fixture.r2.cloudflarestorage.com/")
+    monkeypatch.setenv("TRANSIT1_R2_READ_ACCESS_KEY_ID", "fixture-key")
+    monkeypatch.setenv("TRANSIT1_R2_READ_SECRET_ACCESS_KEY", "fixture-secret")
+
+    remote_only = Store(
+        "s3://transit-clean",
+        cleaning_version=13,
+        s3_endpoint="fixture.r2.cloudflarestorage.com",
+    )
+    assert remote_only.remote_stretch_store(cast(duckdb.DuckDBPyConnection, conn)) is None
+
+    from_store = local.remote_stretch_store(cast(duckdb.DuckDBPyConnection, conn))
+    assert from_store is not None
+    assert from_store.root == "s3://fixture-clean"
+    assert from_store.s3_endpoint == "fixture.r2.cloudflarestorage.com"
+    assert any("CREATE OR REPLACE SECRET stretch_r2" in sql for sql, _ in conn.calls)
+    with pytest.raises(AssertionError, match="must not open a real connection"):
+        from_store.connect()
+
+    from_env = remote_stretch_store_from_env(cast(duckdb.DuckDBPyConnection, conn))
+    assert from_env is not None
+    assert from_env.root == "s3://fixture-clean"
+    with pytest.raises(KeyError, match="AWS_ACCESS_KEY_ID"):
+        from_env.connect()
+
+
+def test_storage_boundary_keeps_parquet_scans_and_mode_fields_inside_store() -> None:
+    patterns = {
+        "read_parquet": re.compile(r"\bread_parquet\s*\(", re.IGNORECASE),
+        "parquet_scan": re.compile(r"\bparquet_scan\s*\(", re.IGNORECASE),
+        "quoted_parquet_sql": re.compile(
+            r"\b(?:from|join)\s+['\"][^'\"]+\.parquet['\"]", re.IGNORECASE
+        ),
+        "s3_endpoint": re.compile(r"\bs3_endpoint\b"),
+        "_is_remote_path": re.compile(r"\b_is_remote_path\b"),
+        "cold_r2_root": re.compile(r"\bcold_r2_root\b"),
+    }
+    hits: dict[str, list[str]] = {name: [] for name in patterns}
     for path in sorted(SRC_ROOT.rglob("*.py")):
         rel = path.relative_to(SRC_ROOT).as_posix()
         text = path.read_text(encoding="utf8")
-        if "read_parquet(" in text:
-            read_parquet_files.append(rel)
-        if "s3_endpoint" in text:
-            s3_endpoint_files.append(rel)
+        for name, pattern in patterns.items():
+            if pattern.search(text):
+                hits[name].append(rel)
 
-    assert read_parquet_files == ["store.py"]
-    assert s3_endpoint_files == ["store.py"]
+    assert hits["read_parquet"] == ["store.py"]
+    assert hits["parquet_scan"] == []
+    assert hits["quoted_parquet_sql"] == []
+    assert hits["s3_endpoint"] == ["store.py"]
+    assert hits["_is_remote_path"] == ["store.py"]
+    assert hits["cold_r2_root"] == ["store.py"]

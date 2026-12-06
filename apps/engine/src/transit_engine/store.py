@@ -183,6 +183,7 @@ def table_scan(
 
 
 def _schema_key(path: str) -> tuple[str, int, int] | str:
+    # Remote schema cache entries are keyed by path only; published clean files are immutable.
     if path.startswith("s3://"):
         return path
     info = Path(path).stat()
@@ -580,7 +581,7 @@ class Store:
         """Return an R2 Store for stretch days older than the local mirror, or None."""
         if self.s3_endpoint is not None:
             return None
-        return remote_stretch_store_from_env(conn)
+        return remote_stretch_store_from_env(conn, io=self.io)
 
     @classmethod
     def from_env(cls) -> Self:
@@ -1349,7 +1350,9 @@ class Store:
             return False
 
 
-def remote_stretch_store_from_env(conn: duckdb.DuckDBPyConnection) -> Store | None:
+def remote_stretch_store_from_env(
+    conn: duckdb.DuckDBPyConnection, *, io: StoreIO | None = None
+) -> Store | None:
     """Configure an R2 Store for stretch days older than the local mirror, or return None."""
     root = os.environ.get("ENGINE_STRETCH_R2_ROOT", "")
     if not root:
@@ -1369,4 +1372,4 @@ def remote_stretch_store_from_env(conn: duckdb.DuckDBPyConnection) -> Store | No
         )""",
         [key, secret, endpoint, f"{root.rstrip('/')}/stretch/"],
     )
-    return Store(root.rstrip("/"), s3_endpoint=endpoint)
+    return Store(root.rstrip("/"), s3_endpoint=endpoint, io=io)

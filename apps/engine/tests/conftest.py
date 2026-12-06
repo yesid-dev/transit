@@ -98,7 +98,9 @@ class FakeStoreIO(StoreIO):
             if present is not None and path not in present:
                 return None
             local = self._mirror_path(path)
-            return local.read_bytes() if local.is_file() else None
+            if not local.is_file():
+                raise duckdb.HTTPException(f'HTTP Error: Unable to connect to URL "{path}" (404)')
+            return local.read_bytes()
         return super().read_bytes(store, conn, path, present=present)
 
     def file_size(

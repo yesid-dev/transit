@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
 from hashlib import sha256
@@ -294,6 +294,7 @@ class ReadWindow:
         started: float,
         *,
         clock: Callable[[], float] = perf_counter,
+        extra: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         untracked = set(self.not_tracked) if family.id == VEHICLES_ID else set()
         included = self.measured if family.id == ALERT_COUNTS_ID else [
@@ -331,6 +332,7 @@ class ReadWindow:
                 if question.measure in VEHICLE_COMPLETION_IDS
                 else {}
             ),
+            **(extra or {}),
             **({"hours_covered": hours_summary} if hours_summary is not None else {}),
         }
 

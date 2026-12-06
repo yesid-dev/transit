@@ -979,10 +979,9 @@ def measure_answer(
         "state": state,
         "state_text": STATES[state]._asdict(),
         "coverage_note": window.coverage_note,
-        "evidence": {
-            **window.evidence(store, question, family, started, clock=clock),
-            **family_evidence,
-        },
+        "evidence": window.evidence(
+            store, question, family, started, clock=clock, extra=family_evidence
+        ),
         "info": [
             info(
                 family,

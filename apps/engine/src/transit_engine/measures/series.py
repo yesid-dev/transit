@@ -586,10 +586,9 @@ def series_answer(
             "state": state,
             "state_text": STATES[state]._asdict(),
             "coverage_note": window.coverage_note,
-            "evidence": {
-                **window.evidence(store, overall_question, family, started, clock=clock),
-                **evidence,
-            },
+            "evidence": window.evidence(
+                store, overall_question, family, started, clock=clock, extra=evidence
+            ),
             "info": [info(family, measure) for measure in selected],
         }
     return {
