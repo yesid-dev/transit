@@ -6,7 +6,7 @@ id: nanaimo
 name: BC Transit (Regional District of Nanaimo)
 labels:
   en: {city: Nanaimo, operator: BC Transit}
-  fr: {city: Nanaimo, operator: BC Transit}
+  fr: {city: Nanaimo, operator: BC Transit, city_of: "de Nanaimo"}
 timezone: America/Vancouver
 default_locale: en
 feed_languages: [en]

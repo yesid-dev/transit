@@ -9,7 +9,7 @@ id: exo_citvr
 name: "exo - Vallée-du-Richelieu"
 labels:
   en: {city: "Vallée-du-Richelieu", operator: exo}
-  fr: {city: "Vallée-du-Richelieu", operator: exo}
+  fr: {city: "Vallée-du-Richelieu", operator: exo, city_of: "de la Vallée-du-Richelieu"}
 timezone: America/Toronto
 default_locale: fr
 feed_languages: [fr]

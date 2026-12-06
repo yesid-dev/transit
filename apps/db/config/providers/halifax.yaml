@@ -7,7 +7,7 @@ id: halifax
 name: Halifax Transit
 labels:
   en: {city: Halifax, operator: Halifax Transit}
-  fr: {city: Halifax, operator: Halifax Transit}
+  fr: {city: Halifax, operator: Halifax Transit, city_of: "d’Halifax"}
 timezone: America/Halifax
 default_locale: en
 feed_languages: [en]

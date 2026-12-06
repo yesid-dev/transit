@@ -6,7 +6,7 @@ id: barrie
 name: Barrie Transit
 labels:
   en: {city: Barrie, operator: Barrie Transit}
-  fr: {city: Barrie, operator: Barrie Transit}
+  fr: {city: Barrie, operator: Barrie Transit, city_of: "de Barrie"}
 timezone: America/Toronto
 default_locale: en
 feed_languages: [en]

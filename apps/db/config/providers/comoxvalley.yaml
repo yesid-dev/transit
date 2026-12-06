@@ -6,7 +6,7 @@ id: comoxvalley
 name: BC Transit (Comox Valley)
 labels:
   en: {city: Comox Valley, operator: BC Transit}
-  fr: {city: Vallée de Comox, operator: BC Transit}
+  fr: {city: Vallée de Comox, operator: BC Transit, city_of: "de la vallée de Comox"}
 timezone: America/Vancouver
 default_locale: en
 feed_languages: [en]

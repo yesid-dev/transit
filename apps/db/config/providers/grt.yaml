@@ -7,7 +7,7 @@ id: grt
 name: Grand River Transit
 labels:
   en: {city: Waterloo Region, operator: GRT}
-  fr: {city: Région de Waterloo, operator: GRT}
+  fr: {city: Région de Waterloo, operator: GRT, city_of: "de la Région de Waterloo"}
 timezone: America/Toronto
 default_locale: en
 feed_languages: [en]

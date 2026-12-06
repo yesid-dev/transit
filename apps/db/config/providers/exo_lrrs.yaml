@@ -9,7 +9,7 @@ id: exo_lrrs
 name: "exo - Le Richelain et Roussillon"
 labels:
   en: {city: "Le Richelain & Roussillon", operator: exo}
-  fr: {city: "Le Richelain et Roussillon", operator: exo}
+  fr: {city: "Le Richelain et Roussillon", operator: exo, city_of: "du Richelain et de Roussillon"}
 timezone: America/Toronto
 default_locale: fr
 feed_languages: [fr]

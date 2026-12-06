@@ -6,7 +6,7 @@ id: calgary
 name: Calgary Transit
 labels:
   en: {city: Calgary, operator: Calgary Transit}
-  fr: {city: Calgary, operator: Calgary Transit}
+  fr: {city: Calgary, operator: Calgary Transit, city_of: "de Calgary"}
 timezone: America/Edmonton
 default_locale: en
 feed_languages: [en]

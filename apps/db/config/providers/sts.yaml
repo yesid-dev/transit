@@ -9,7 +9,7 @@ id: sts
 name: Société de transport de Sherbrooke
 labels:
   en: {city: Sherbrooke, operator: STS}
-  fr: {city: Sherbrooke, operator: STS}
+  fr: {city: Sherbrooke, operator: STS, city_of: "de Sherbrooke"}
 timezone: America/Toronto
 default_locale: fr
 feed_languages: [fr]

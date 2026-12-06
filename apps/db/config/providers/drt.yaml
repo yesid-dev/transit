@@ -7,7 +7,7 @@ id: drt
 name: Durham Region Transit
 labels:
   en: {city: Durham Region, operator: DRT}
-  fr: {city: Région de Durham, operator: DRT}
+  fr: {city: Région de Durham, operator: DRT, city_of: "de la Région de Durham"}
 timezone: America/Toronto
 default_locale: en
 feed_languages: [en]
