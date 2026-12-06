@@ -8,8 +8,9 @@
 		FeedValidationStatus,
 		RealtimeEndpoint,
 	} from '#lib/schemas/feed_validation.ts';
-	import { dateAndClock, longDate, singularCount } from '#lib/site/presenter.ts';
+	import { clockTime, longDate, singularCount } from '#lib/site/presenter.ts';
 	import type { Awaitable } from '#lib/site/ready.ts';
+	import { providerLocalDateKey } from '#lib/utils/time.ts';
 	import RecordCard from '../record/RecordCard.svelte';
 	import { choose, tally } from '../record/recordText.ts';
 	import {
@@ -18,6 +19,7 @@
 		feedFamilyName,
 		realtimeAuditNotices,
 		scheduleAuditNotices,
+		validatorVersion,
 		type AuditNotice,
 	} from './feedValidation.ts';
 
@@ -88,6 +90,9 @@
 			`${tally(polls, locale)} ${polls === 1 ? 'capture' : 'captures'} checked`,
 			`${tally(polls, locale)} ${singularCount(polls, locale) ? 'collecte vérifiée' : 'collectes vérifiées'}`,
 		);
+	/** The card's one date style, with the city's clock time where the time matters. */
+	const capturedAt = (iso: string) =>
+		`${longDate(providerLocalDateKey(iso, timeZone)!, locale)}, ${clockTime(new Date(iso), locale, timeZone)}`;
 	/** An endpoint is named by its family; its own id only tells two feeds of one family apart. */
 	function endpointName(endpoint: RealtimeEndpoint, all: readonly RealtimeEndpoint[]) {
 		return {
@@ -117,14 +122,15 @@
 {/snippet}
 
 {#snippet validatorLine(validator: FeedValidationReport['schedule']['validator'])}
+	{@const version = validatorVersion(validator.version)}
 	<p class="text-small text-muted-foreground" data-slot="feed-audit-validator">
 		{t('Checked with', 'Vérifié avec')}
 		{#if validator.source_url}{@render externalLink(
 				validator.source_url,
 				validator.name,
 				false,
-			)}{:else}{validator.name}{/if}{#if validator.version}, version <span class="tabular-nums"
-				>{validator.version}</span
+			)}{:else}{validator.name}{/if}{#if version}, version <span class="tabular-nums"
+				>{version}</span
 			>{/if}.
 	</p>
 {/snippet}
@@ -375,11 +381,7 @@
 																	<time
 																		class="tabular-nums"
 																		datetime={endpoint.latest_captured_at_utc}
-																		>{dateAndClock(
-																			endpoint.latest_captured_at_utc,
-																			locale,
-																			timeZone,
-																		)}</time
+																		>{capturedAt(endpoint.latest_captured_at_utc)}</time
 																	>
 																</span>
 															{/if}

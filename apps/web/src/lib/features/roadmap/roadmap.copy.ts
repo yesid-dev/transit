@@ -138,8 +138,8 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 			fr: 'Transparent sur ses propres chiffres',
 		},
 		description: {
-			en: 'One definition for every number, daily service hours covered, bus-silent vs. feed-down missing-data trends, vehicle position checks, cleaned files, a Frozen DuckLake catalog, an in-browser SQL explorer, and a public multi-stop live arrivals API.',
-			fr: 'Une seule définition pour chaque chiffre, les heures de service couvertes par jour, les tendances de données manquantes (véhicule muet vs flux indisponible), la vérification des positions GPS, les fichiers nettoyés, un catalogue DuckLake figé, un explorateur SQL dans le navigateur et une API publique d’arrivées en direct multi-arrêts.',
+			en: 'One definition for every number, how many of each day’s service hours Transit captured, whether missing data comes from vehicles that did not report or from a feed that was unavailable, checks on reported vehicle positions, cleaned files to download, one catalog for querying every published day with your own tools, queries you can run in your browser, and a public API for live arrivals at several stops at once.',
+			fr: 'Une seule définition pour chaque chiffre, la part des heures de service que Transit a captées chaque jour, l’origine des données manquantes (véhicules qui n’ont rien transmis ou flux indisponible), la vérification des positions signalées par les véhicules, des fichiers nettoyés à télécharger, un catalogue pour interroger tous les jours publiés avec vos propres outils, des requêtes à lancer dans votre navigateur et une API publique des passages en direct à plusieurs arrêts à la fois.',
 		},
 		screens: ['metrics', 'status', 'download'],
 	},
@@ -151,7 +151,7 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 			fr: 'Gatineau',
 		},
 		description: {
-			en: 'Gatineau is live alongside Montreal and Ottawa, with its own daily record, live map, diagnostics and cleaned downloads.',
+			en: 'Gatineau is live alongside Montréal and Ottawa, with its own daily record, live map, diagnostics and cleaned downloads.',
 			fr: 'Gatineau est en ligne aux côtés de Montréal et d’Ottawa, avec son bilan quotidien, sa carte en direct, ses diagnostics et ses téléchargements nettoyés.',
 		},
 		screens: ['overview', 'map', 'download'],

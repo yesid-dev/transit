@@ -86,12 +86,23 @@ describe('FeedValidationCard', () => {
 		expect(feeds[0]).toHaveTextContent('3 captures checked');
 		expect(feeds[0].querySelector('time')).toHaveAttribute('datetime', '2026-12-05T09:10:00Z');
 		// The capture time is told in the city's own time zone.
-		expect(feeds[0].querySelector('time')).toHaveTextContent(/4:10|04:10/);
+		// The same date style as the card's other dates.
+		expect(feeds[0].querySelector('time')).toHaveTextContent('5 December 2026, 04:10');
 		expect(feeds[1]).toHaveTextContent('1 capture checked');
 		expect(feeds[2]).toHaveTextContent('Service alerts: Unavailable');
 		expect(feeds[2]).toHaveTextContent('No capture from the last 24 hours was available to check.');
 		// One feed per family needs no internal name beside it.
 		expect(realtime.querySelector('[data-slot="feed-audit-endpoints"] code')).toBeNull();
+	});
+
+	it('shows a version only when it is a version number, never a build’s commit hash', () => {
+		const { container } = draw(
+			report((payload) => (payload.realtime.validator.version = '7041fa3f')),
+		);
+		expect(
+			part(container, 'realtime').querySelector('[data-slot="feed-audit-validator"]'),
+		).toHaveTextContent('Checked with MobilityData GTFS Realtime Validator (opens in a new tab).');
+		expect(container).not.toHaveTextContent('7041fa3f');
 	});
 
 	it('keeps the rules closed until asked, then shows each rule with its samples and link', async () => {
@@ -418,6 +429,7 @@ describe('FeedValidationCard', () => {
 		expect(feeds[0]).toHaveTextContent('3 collectes vérifiées');
 		expect(feeds[0].textContent).toContain('dernière collecte\u00a0:');
 		expect(feeds[1]).toHaveTextContent('1 collecte vérifiée');
+		expect(feeds[0].querySelector('time')).toHaveTextContent('5 décembre 2026, 4 h 10');
 		expect(feeds[2].textContent).toContain('Avis de service\u00a0:');
 		expect(feeds[2]).toHaveTextContent('Indisponible');
 		expect(realtime).toHaveTextContent('12 occurrences · Mises à jour des trajets');

@@ -66,6 +66,10 @@ const REASON_FAMILIES: [prefix: string, copy: Copy][] = [
 	],
 ];
 
+/** The version when it reads as a version number; a build's commit hash is not shown. */
+export const validatorVersion = (version: string | null) =>
+	version && /^v?\d+(?:\.\d+)+(?:[-+][\w.-]+)?$/u.test(version) ? version : null;
+
 /** Why a check has no counts, in plain words. An unknown reason reads as no result, never as its code. */
 export function feedAuditReason(error: string | null, locale: Locale): string {
 	const copy =

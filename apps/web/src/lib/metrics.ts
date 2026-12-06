@@ -58,7 +58,7 @@ export const METRIC_SUMMARIES: Readonly<
 	},
 	severe: {
 		anchor: 'severe',
-		name: { fr: 'Part des retards graves', en: 'Severe-delay share' },
+		name: { fr: 'Taux de retard', en: 'Late rate' },
 		oneLiner: {
 			fr: 'La part des prévisions à plus de cinq minutes et au plus une heure de retard, parmi les observations de la vue affichée.',
 			en: 'The share of predictions more than five minutes and at most one hour late, among the displayed view’s observations.',
@@ -143,8 +143,8 @@ export const METRIC_SUMMARIES: Readonly<
 		anchor: 'seasonality',
 		name: { fr: 'Saisonnalité hebdomadaire', en: 'Weekday seasonality' },
 		oneLiner: {
-			fr: 'Regroupe les relevés par jour de la semaine (lun. au dim., heure locale) et montre par jour le retard moyen et la part de retards graves sur tout l’historique conservé (jusqu’à 730 jours), donc un motif de long terme plutôt que les derniers jours.',
-			en: 'Groups readings by weekday (Mon to Sun, local time) and shows, per weekday, the average lateness and severe-delay share over the route’s full retained history (730-day retention), showing a long-run pattern rather than just the last few days.',
+			fr: 'Regroupe les relevés par jour de la semaine (lun. au dim., heure locale) et montre par jour le retard moyen et le taux de retard sur tout l’historique conservé (jusqu’à 730 jours), donc un motif de long terme plutôt que les derniers jours.',
+			en: 'Groups readings by weekday (Mon to Sun, local time) and shows, per weekday, the average lateness and late rate over the route’s full retained history (730-day retention), showing a long-run pattern rather than just the last few days.',
 		},
 	},
 };
@@ -189,8 +189,8 @@ const SUPPLEMENTAL_METRIC_TIPS: Readonly<Record<SupplementalMetricKey, Supplemen
 	stopNotSevere: {
 		anchor: 'severe',
 		oneLiner: {
-			fr: 'La part des prévisions connues admissibles à cet arrêt dont le retard ne dépasse pas 300\u00a0s, y compris les avances. Les retards hors de [−3\u00a0600, 3\u00a0600]\u00a0s sont exclus. Cette part est le complément des retards graves, pas une ponctualité mesurée.',
-			en: 'The share of eligible known predictions at this stop no more than 300 s late, including early predictions. Delays outside [−3,600, 3,600] s are excluded. This is the complement of severe-delay share, not measured on-time performance.',
+			fr: 'La part des prévisions connues admissibles à cet arrêt dont le retard ne dépasse pas 300\u00a0s, y compris les avances. Les retards hors de [−3\u00a0600, 3\u00a0600]\u00a0s sont exclus. Cette part est le complément du taux de retard, pas une ponctualité mesurée.',
+			en: 'The share of eligible known predictions at this stop no more than 300 s late, including early predictions. Delays outside [−3,600, 3,600] s are excluded. This is the complement of the late rate, not measured on-time performance.',
 		},
 	},
 	liveDelayPercentiles: {
