@@ -73,6 +73,8 @@
 	import WaitingFoot from '../home/WaitingFoot.svelte';
 	import RecordDataTable from '../record/RecordDataTable.svelte';
 	import NetworkRecordReading from './NetworkRecordReading.svelte';
+	import { answered } from '../record/recordOutcome.ts';
+	import { recordOutcomeReader } from '../record/recordOutcomeReader.ts';
 	import { networkCrowdingRows } from './networkRecordText.ts';
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 
@@ -115,6 +117,9 @@
 		record ? localizeHref('/schedule-changes', locale, record.city) : null,
 	);
 	// The weekday and weekend rows, and the days of the trips table at its page size.
+	// Day 1: the city has no Record yet. The title explains it once and no Record card is drawn.
+	const readings = recordOutcomeReader();
+	const recorded = $derived(readings.availability() === 'recorded');
 	const dayTypesWaiting: RecordWaiting = { shape: 'facts', count: 2 };
 	const deliveryDaysWaiting: RecordWaiting = { shape: 'table', rows: 7 };
 	let trendTable = $state(false);
@@ -300,78 +305,82 @@
 	<RecordGroup>
 		<ScreenTitle title={t('Network health', 'Santé du réseau')} subtitle={subject} />
 		<div class="screen-content" data-slot="screen-content">
-			<div data-slot="screen-answer">
-				{#if !record || !stamp}
-					<RecordAnswer
-						{locale}
-						value={null}
-						state="not_measured"
-						sentence={recordState('not_measured')[locale]}
-					/>
-				{:else}
-					{#await record.punctuality}
-						{#key record.punctuality}<RecordPending
-								shape="answer"
-								{locale}
-								answer={record.punctuality}
-							/>{/key}
-					{:then result}
-						{#if result.kind === 'busy'}<RecordPending {locale} busy shape="answer" />
-						{:else if result.kind !== 'answer'}
-							<RecordAnswer
-								{locale}
-								value={null}
-								sentence={recordConnection.unreachable[locale]}
-								time={stamp}
-							/>
-						{:else if 'value' in result.answer}
-							{@const answer = result.answer}
-							{@const lead = presentRecordLead(
-								{ ...result, answer },
-								'on_time',
-								{
-									sentence: t(
-										'of recorded stop arrivals were on time across the network.',
-										'des passages enregistrés aux arrêts étaient à l’heure sur le réseau.',
-									),
-									sample: [
-										answer.evidence.counts.classified == null
-											? null
-											: countedUnit(answer.evidence.counts.classified, 'event', locale),
-									],
-								},
-								locale,
-							)}
-							<RecordAnswer
-								{locale}
-								value={lead.value}
-								state={lead.state}
-								sentence={lead.sentence}
-								time={lead.time}
-								evidence={lead.evidence}
-							>
-								{#snippet actions()}
-									<RecordActionGroup {locale} href={pinned.href} files={csv}>
-										{#snippet citation()}
-											<CiteBlock
-												{locale}
-												text={pageCitation(
-													`${t('Network health', 'Santé du réseau')}, ${subject}`,
-													record.period,
-													pinned.href,
-													locale,
-													citationSource(operator, page.data.provider, locale),
-												)}
-											/>
-										{/snippet}
-									</RecordActionGroup>
-								{/snippet}
-							</RecordAnswer>
-						{/if}
-					{/await}
-				{/if}
-			</div>
-			{#if record && stamp}
+			{#if recorded}<div data-slot="screen-answer">
+					{#if !record || !stamp}
+						<RecordAnswer
+							{locale}
+							value={null}
+							state="not_measured"
+							sentence={recordState('not_measured')[locale]}
+						/>
+					{:else}
+						{#await record.punctuality}
+							{#key record.punctuality}<RecordPending
+									shape="answer"
+									{locale}
+									answer={record.punctuality}
+								/>{/key}
+						{:then result}
+							{@const outcome = readings.outcome(result)}
+							{@const arrived = answered(outcome)}
+							{#if outcome.kind === 'busy'}<RecordPending {locale} busy shape="answer" />
+							{:else if outcome.kind === 'unavailable'}
+								<RecordAnswer
+									{locale}
+									value={null}
+									sentence={recordConnection.unreachable[locale]}
+									time={stamp}
+								/>
+							{:else if arrived && 'value' in arrived.answer}
+								{@const answer = arrived.answer}
+								{@const lead = presentRecordLead(
+									arrived.lastGood
+										? { kind: 'answer', answer, lastGood: true }
+										: { kind: 'answer', answer },
+									'on_time',
+									{
+										sentence: t(
+											'of recorded stop arrivals were on time across the network.',
+											'des passages enregistrés aux arrêts étaient à l’heure sur le réseau.',
+										),
+										sample: [
+											answer.evidence.counts.classified == null
+												? null
+												: countedUnit(answer.evidence.counts.classified, 'event', locale),
+										],
+									},
+									locale,
+								)}
+								<RecordAnswer
+									{locale}
+									value={lead.value}
+									state={lead.state}
+									sentence={lead.sentence}
+									time={lead.time}
+									evidence={lead.evidence}
+								>
+									{#snippet actions()}
+										<RecordActionGroup {locale} href={pinned.href} files={csv}>
+											{#snippet citation()}
+												<CiteBlock
+													{locale}
+													text={pageCitation(
+														`${t('Network health', 'Santé du réseau')}, ${subject}`,
+														record.period,
+														pinned.href,
+														locale,
+														citationSource(operator, page.data.provider, locale),
+													)}
+												/>
+											{/snippet}
+										</RecordActionGroup>
+									{/snippet}
+								</RecordAnswer>
+							{/if}
+						{/await}
+					{/if}
+				</div>{/if}
+			{#if record && stamp && recorded}
 				<DashboardGrid gutter={false} minTile="24rem" class="items-start">
 					<NetworkRecordReading
 						id="bands"
@@ -408,10 +417,11 @@
 										answer={record.dayTypes}
 									/>{/key}
 							{:then days}
-								{#if days.kind === 'answer' && 'cells' in days.answer}
+								{@const split = readings.answer(days)}
+								{#if split && 'cells' in split}
 									<FactList>
 										{#each [true, false] as weekday (weekday)}
-											{@const reading = dayTypeReading(days.answer, weekday)}
+											{@const reading = dayTypeReading(split, weekday)}
 											<FactRow
 												label={weekday
 													? t('Monday to Friday', 'Du lundi au vendredi')
@@ -429,7 +439,7 @@
 											</FactRow>
 										{/each}
 									</FactList>
-								{:else if days.kind === 'busy'}<RecordPending
+								{:else if readings.outcome(days).kind === 'busy'}<RecordPending
 										{locale}
 										busy
 										shape={dayTypesWaiting}
@@ -447,12 +457,13 @@
 										answer={record.delayDistribution}
 									/>{/key}
 							{:then distribution}
-								{#if distribution.kind === 'answer'}
+								{@const histogram = readings.answer(distribution)}
+								{#if histogram}
 									<div class="grid gap-3">
 										<RecordChart
 											input={{
 												kind: 'histogram',
-												answer: distribution.answer,
+												answer: histogram,
 												boundaries: [
 													thresholdSelection.earlyMinutes,
 													thresholdSelection.lateMinutes,
@@ -463,15 +474,15 @@
 											id="network-delay"
 											table={delayTable}
 										/>
-										{#if distribution.answer.state === 'measured' && distribution.answer.cells.length > 0}
+										{#if histogram.state === 'measured' && histogram.cells.length > 0}
 											<ThresholdExplorer
-												distribution={distribution.answer}
+												distribution={histogram}
 												bind:selection={thresholdSelection}
 												{locale}
 											/>
 										{/if}
 									</div>
-								{:else if distribution.kind === 'busy'}<RecordPending
+								{:else if readings.outcome(distribution).kind === 'busy'}<RecordPending
 										{locale}
 										busy
 										shape="histogram"
@@ -482,8 +493,9 @@
 								<!-- The median and the latest 1 in 10: two facts, each with its detail line. -->
 								<RecordSkeleton shape={{ shape: 'facts', count: 4 }} />
 							{:then result}
-								{#if result.kind === 'answer' && 'value' in result.answer && result.answer.state === 'measured'}
-									{@const reading = result.answer}
+								{@const rate = readings.answer(result)}
+								{#if rate && 'value' in rate && rate.state === 'measured'}
+									{@const reading = rate}
 									<div class="grid gap-4">
 										<FactList>
 											<FactRow
@@ -506,10 +518,11 @@
 							{/await}
 							{#snippet evidence()}
 								{#await record.delayDistribution}<WaitingFoot />{:then result}
-									{#if result.kind === 'answer'}
+									{@const counted = readings.answer(result)}
+									{#if counted}
 										<RecordEvidenceLine
-											evidence={result.answer.evidence}
-											sample={sample(result.answer)}
+											evidence={counted.evidence}
+											sample={sample(counted)}
 											{locale}
 										/>
 									{/if}
@@ -517,8 +530,9 @@
 							{/snippet}
 							{#snippet toggle()}
 								{#await record.delayDistribution then result}
-									{#if result.kind === 'answer'}
-										{#if result.answer.cells.length}
+									{@const histogram = readings.answer(result)}
+									{#if histogram}
+										{#if histogram.cells.length}
 											<RecordChartToggle
 												bind:table={delayTable}
 												controls="network-delay"
@@ -630,8 +644,9 @@
 										shape={deliveryDaysWaiting}
 									/>{/key}
 							{:then days}
-								{#if days.kind === 'answer' && 'cells' in days.answer && days.answer.cells.length}
-									{@const rows = days.answer.cells.flatMap((cell) =>
+								{@const byDay = readings.answer(days)}
+								{#if byDay && 'cells' in byDay && byDay.cells.length}
+									{@const rows = byDay.cells.flatMap((cell) =>
 										typeof cell.key.day !== 'string' ? [] : [deliveryDay(cell.key.day, cell)],
 									)}
 									<RecordDataTable
@@ -649,7 +664,7 @@
 											line: (row) => (row.measured ? row.facts : row.ran),
 										}}
 									/>
-								{:else if days.kind === 'busy'}<RecordPending
+								{:else if readings.outcome(days).kind === 'busy'}<RecordPending
 										{locale}
 										busy
 										shape={deliveryDaysWaiting}
@@ -721,17 +736,14 @@
 			{/if}
 		</div>
 	</RecordGroup>
-	{#if record && stamp}
+	{#if record && stamp && recorded}
 		<RecordGroup>
 			<!-- On the page from the first frame; the two sentences that need the answer pulse. -->
 			{#await record.punctuality}
 				{@render about(record.period, record.city, null, true)}
 			{:then result}
-				{@render about(
-					record.period,
-					record.city,
-					result.kind === 'answer' && 'value' in result.answer ? result.answer : null,
-				)}
+				{@const rate = readings.answer(result)}
+				{@render about(record.period, record.city, rate && 'value' in rate ? rate : null)}
 			{/await}
 		</RecordGroup>
 	{/if}
