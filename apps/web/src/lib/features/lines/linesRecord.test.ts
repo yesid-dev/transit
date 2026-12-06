@@ -5,7 +5,6 @@ import {
 	lineHold,
 	lineHoldText,
 	lineMatches,
-	lineQuery,
 	lineSort,
 	lineSortKeys,
 	orderedLines,
@@ -67,8 +66,6 @@ describe('Lines Record', () => {
 		expect(find('')).toEqual(['24', '51', '105']);
 		expect(find(' - ')).toEqual(['24', '51', '105']);
 		expect(find('Laurier')).toEqual([]);
-		expect(lineQuery(new URLSearchParams('q=%20%2051%20'))).toBe('51');
-		expect(lineQuery(new URLSearchParams(''))).toBe('');
 	});
 	const rows = [
 		{ id: '2', number: '2', onTime: 0.847, late: 0.1, trips: null },

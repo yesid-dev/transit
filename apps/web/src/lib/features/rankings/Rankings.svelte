@@ -14,7 +14,8 @@
 	import { Surface } from '@yesid/ui/layout';
 	import RailCard from '#lib/components/shell/RailCard.svelte';
 	import type { DataTableColumn } from '@yesid/ui/table';
-	import { intl, localizeHref, type Locale } from '#lib/i18n/index.ts';
+	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
+	import { compareLineLabels } from '#lib/site/lineOrder.ts';
 	import type { EngineResult, RankingsRecord } from '#lib/server/engine.ts';
 	import type { loadRankingsRecord, RankingIdentities } from '#lib/server/rankingsRecord.ts';
 	import { stopNameFallback } from '#lib/site/absence.ts';
@@ -317,7 +318,7 @@
 	}
 	/** Excluded rows in the order riders read numbers: 1, 2, 4, 139, not 1, 139, 2. */
 	function excludedRows(data: RankingsRecord, identities: RankingIdentities) {
-		const compare = intl.collator(locale, { numeric: true, sensitivity: 'base' }).compare;
+		const compare = compareLineLabels(locale);
 		const key = (row: RecordTableRow) => row.plate?.code ?? row.leadingCode?.text ?? row.label;
 		return data.excluded
 			.filter(showExclusion)

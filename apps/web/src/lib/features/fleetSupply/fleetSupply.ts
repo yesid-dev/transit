@@ -1,35 +1,6 @@
 import { intl, type Locale } from '#lib/i18n/index.ts';
-import type { PublicCity } from '#lib/schemas/providers.ts';
 import type { FleetSupply } from '#lib/server/engine.ts';
 import { choose, tally } from '#lib/features/record/recordText.ts';
-
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const DAY_MS = 86_400_000;
-
-export function isIsoDate(value: string | null | undefined): value is string {
-	if (!value || !ISO_DATE.test(value)) return false;
-	const parsed = Date.parse(`${value}T00:00:00Z`);
-	return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
-}
-
-export function shiftIsoDate(day: string, days: number): string {
-	const parsed = Date.parse(`${day}T00:00:00Z`);
-	return new Date(parsed + days * DAY_MS).toISOString().slice(0, 10);
-}
-
-export function parseFleetSupplyQuery(
-	searchParams: URLSearchParams,
-	provider: Pick<PublicCity, 'record_through'> | null | undefined,
-): { date: string | null; step: 15 | 60 } {
-	const rawDate = searchParams.get('date');
-	const date = isIsoDate(rawDate)
-		? rawDate
-		: isIsoDate(provider?.record_through)
-			? provider.record_through
-			: null;
-	const step: 15 | 60 = searchParams.get('step') === '15' ? 15 : 60;
-	return { date, step };
-}
 
 export function formatConcurrency(value: number | null, locale: Locale): string {
 	if (value === null) return choose(locale, 'Not measured', 'Non mesuré');

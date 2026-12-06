@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { getContext, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { SegmentedChoice } from '@yesid/ui/brand';
@@ -7,44 +7,38 @@
 	import { Combobox, type ComboboxOption } from '@yesid/ui/combobox';
 	import { StateNotice } from '@yesid/ui/feedback';
 	import { Field, Input } from '@yesid/ui/input';
-	import { DashboardGrid, Surface, type SurfaceRailContext } from '@yesid/ui/layout';
+	import { DashboardGrid, type SurfaceRailContext } from '@yesid/ui/layout';
 	import RailCard from '#lib/components/shell/RailCard.svelte';
 	import { FactList, FactRow } from '@yesid/ui/reporting';
 	import type { DataTableColumn } from '@yesid/ui/table';
 	import { railCardStyle } from '#lib/components/shell/railCard.ts';
-	import {
-		frameSurfaceRailContext,
-		type RegisterFrameSurfaceRail,
-	} from '#lib/components/shell/shellContext.ts';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import { localizeHref } from '#lib/i18n/routing.ts';
+	import {
+		addIsoDays,
+		routeChoiceOptions,
+		scheduleDiffHref,
+		strictIsoDate,
+		type RouteChoice,
+	} from '#lib/record/selection.ts';
 	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import type { EngineResult, ScheduleDiff } from '#lib/server/engine.ts';
 	import { foldSearchText } from '#lib/search/normalize.ts';
 	import { recordStart } from '#lib/site/frameState.ts';
 	import {
-		agencyName,
 		countedUnit,
-		dateRange,
 		frenchAgency,
 		recordCitation,
-		recordStamp,
 		scheduledClock,
 	} from '#lib/site/presenter.ts';
-	import { providerDisplayNames } from '#lib/site/providerDisplay.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
-	import { overviewCopy } from '#lib/features/home/overviewRecord.copy.ts';
-	import AboutFigures from '#lib/features/record/AboutFigures.svelte';
 	import CiteBlock from '#lib/features/record/CiteBlock.svelte';
 	import RecordActionGroup from '#lib/features/record/RecordActionGroup.svelte';
 	import RecordAnswer from '#lib/features/record/RecordAnswer.svelte';
 	import RecordCard from '#lib/features/record/RecordCard.svelte';
 	import RecordDataTable from '#lib/features/record/RecordDataTable.svelte';
 	import RecordEvidenceLine from '#lib/features/record/RecordEvidenceLine.svelte';
-	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import RecordOutcome from '#lib/features/record/RecordOutcome.svelte';
-	import RecordScreen from '#lib/features/record/RecordScreen.svelte';
-	import ScreenTitle from '#lib/features/record/ScreenTitle.svelte';
+	import RecordToolScreen from '#lib/features/record/RecordToolScreen.svelte';
 	import { choose, tally } from '#lib/features/record/recordText.ts';
 	import { recordCsvHref } from '#lib/features/record/recordLinks.ts';
 	import {
@@ -57,17 +51,10 @@
 		formatSignedHours,
 		formatSignedInt,
 		formatTripsDeltaPct,
-		isIsoDate,
 		scheduleDiffDayType,
 		scheduleDiffStatusLabel,
-		shiftIsoDate,
 	} from './scheduleDiff.ts';
 
-	interface RouteChoice {
-		id: string;
-		short?: string | null;
-		long?: string | null;
-	}
 	interface StopChoice {
 		id: string;
 		name: string;
@@ -105,20 +92,9 @@
 
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	const display = transitDisplay();
-	const about = $derived(overviewCopy[locale]);
-	const names = $derived(providerDisplayNames(provider, locale, city));
-	const agency = $derived(agencyName(names.short, provider));
 	const minDate = $derived(recordStart(provider) ?? undefined);
 	const maxDate = $derived(provider?.record_through ?? undefined);
-	const stamp = $derived(
-		before && after
-			? { kind: 'record' as const, label: recordStamp({ from: before, to: after }, locale) }
-			: undefined,
-	);
-	const methodHref = $derived(localizeHref('/metrics', locale, city));
-	const register = getContext<RegisterFrameSurfaceRail | undefined>(frameSurfaceRailContext);
 	const railSummary = $derived(before && after ? `${before} → ${after}` : undefined);
-	$effect(() => untrack(() => register?.(controls, () => railSummary)));
 
 	let beforeInput = $state(untrack(() => before) ?? '');
 	let afterInput = $state(untrack(() => after) ?? '');
@@ -135,16 +111,7 @@
 	});
 
 	const routeOptions = $derived<ComboboxOption[]>(
-		routes.map((route) => {
-			const code = route.short?.trim() || route.id;
-			const name = route.long ? display.readName(route.long, locale) : '';
-			return {
-				value: route.id,
-				label: name && name !== code ? `${code} ${name}` : code,
-				glyph: code,
-				search: foldSearchText(`${route.id} ${code} ${name}`),
-			};
-		}),
+		routeChoiceOptions(routes, display.readName, locale),
 	);
 
 	const routeMeta = $derived(
@@ -193,19 +160,12 @@
 		line: string | null;
 		direction: 'all' | '0' | '1';
 	}) {
-		const target = new URL(localizeHref('/schedule-changes', locale, city), page.url.origin);
-		target.searchParams.set('before', next.before);
-		target.searchParams.set('after', next.after);
-		if (next.line) {
-			target.searchParams.set('line', next.line);
-			if (next.direction !== 'all') target.searchParams.set('direction', next.direction);
-		}
-		return `${target.pathname}${target.search}`;
+		return scheduleDiffHref(next, { locale, city, origin: page.url.origin });
 	}
 
 	function applySelection(event?: SubmitEvent, context?: SurfaceRailContext) {
 		event?.preventDefault();
-		if (!isIsoDate(beforeInput) || !isIsoDate(afterInput)) return;
+		if (!strictIsoDate(beforeInput) || !strictIsoDate(afterInput)) return;
 		if (beforeInput >= afterInput) {
 			orderError = true;
 			return;
@@ -223,9 +183,9 @@
 	}
 
 	function applyPreset(daysBack: number, context?: SurfaceRailContext) {
-		const anchor = isIsoDate(afterInput) ? afterInput : (maxDate ?? '');
-		if (!isIsoDate(anchor)) return;
-		const shifted = shiftIsoDate(anchor, -daysBack);
+		const anchor = strictIsoDate(afterInput) ? afterInput : (maxDate ?? '');
+		if (!strictIsoDate(anchor)) return;
+		const shifted = addIsoDays(anchor, -daysBack);
 		const nextBefore = minDate && shifted < minDate ? minDate : shifted;
 		if (nextBefore >= anchor) {
 			orderError = true;
@@ -483,323 +443,286 @@
 	{/if}
 {/snippet}
 
-<Surface>
-	<RecordScreen class="min-w-0">
-		<RecordGroup>
-			<ScreenTitle
-				title={t('Schedule changes', 'Changements d’horaire')}
-				subtitle={names.operatorCity}
-			/>
+{#snippet inlineControls()}
+	{@render controlForm()}
+{/snippet}
 
-			<div class="grid min-w-0 grid-cols-1 gap-(--space-card-gap)" data-slot="screen-content">
-				{#if !register}
+<RecordToolScreen
+	title={t('Schedule changes', 'Changements d’horaire')}
+	{city}
+	{provider}
+	{locale}
+	controlsTitle={t('Choose two dates to compare', 'Choisir deux dates à comparer')}
+	{controls}
+	{inlineControls}
+	{railSummary}
+	period={before && after ? { from: before, to: after } : null}
+	periodKey="dates"
+	countedText={t(
+		'Published GTFS scheduled trips and first-to-last stop hours on each date.',
+		'Trajets prévus au GTFS publié et heures entre le premier et le dernier arrêt à chaque date.',
+	)}
+>
+	{#snippet children({ agency, stamp })}
+		<RecordOutcome
+			reading={(before && after && before >= after) || !before || !after ? null : diff}
+			{locale}
+			slot="screen-answer"
+			shape="answer"
+			measured={(answer) =>
+				answer.state === 'measured' && answer.summary ? { answer, summary: answer.summary } : null}
+		>
+			{#snippet none()}
+				{#if before && after && before >= after}
+					<div data-slot="screen-answer">
+						<RecordAnswer
+							{locale}
+							value={null}
+							state="not_measured"
+							sentence={t(
+								'Choose a before date earlier than the after date to compare published timetables.',
+								'Choisissez une date avant antérieure à la date après pour comparer les horaires publiés.',
+							)}
+						/>
+					</div>
+				{:else}
+					<div data-slot="screen-answer">
+						<RecordAnswer
+							{locale}
+							value={null}
+							state="not_measured"
+							sentence={t(
+								'No published record dates are available yet for this network.',
+								'Aucune date de bilan publiée n’est encore disponible pour ce réseau.',
+							)}
+						/>
+					</div>
+				{/if}
+			{/snippet}
+			{#snippet gap({ kind, answer })}
+				<div data-slot="screen-answer">
+					<RecordAnswer
+						{locale}
+						value={null}
+						state={kind}
+						sentence={t(
+							'Both service dates need a validated published timetable before Transit compares them.',
+							'Les deux dates de service doivent avoir un horaire publié validé pour être comparées.',
+						)}
+						time={stamp}
+					/>
+				</div>
+				<RecordCard title={t('Comparison unavailable', 'Comparaison indisponible')}>
+					<ul class="grid gap-1 text-small text-muted-foreground">
+						<li>{formatDayReceiptStatus(answer.before_day, locale)}</li>
+						<li>{formatDayReceiptStatus(answer.after_day, locale)}</li>
+					</ul>
+				</RecordCard>
+			{/snippet}
+			{#snippet children(shown)}
+				{@const answer = shown.answer}
+				{@const summary = shown.summary}
+				{@const pct = formatTripsDeltaPct(summary.trips_delta_pct, locale)}
+				{@const periodRows = answer.periods.map((period) => ({
+					id: period.period,
+					label: period.period_text[locale],
+					before: tally(period.before_trips, locale),
+					after: tally(period.after_trips, locale),
+					delta: formatSignedInt(period.trips_delta, locale),
+					frequency: `${formatFrequencyPerHour(period.before_frequency, locale)} → ${formatFrequencyPerHour(period.after_frequency, locale)}`,
+				}))}
+				{@const lineRows = answer.lines.map((row) => {
+					const meta = routeMeta.get(row.route_id);
+					return {
+						id: row.route_id,
+						plate: { code: meta?.code ?? row.route_id },
+						label: meta?.name || meta?.code || row.route_id,
+						href: buildUrl({
+							before: answer.before,
+							after: answer.after,
+							line: row.route_id,
+							direction: 'all',
+						}),
+						status: scheduleDiffStatusLabel(row.status, locale),
+						before: tally(row.before_trips, locale),
+						after: tally(row.after_trips, locale),
+						delta: formatSignedInt(row.trips_delta, locale),
+						hours: formatSignedHours(row.hours_delta, locale),
+					};
+				})}
+				{@const originStopsPerDir = new Set(
+					answer.departures.map(
+						(row) => `${row.direction_id ?? 'none'}:${row.first_stop_id ?? ''}`,
+					),
+				)}
+				{@const showOriginStop =
+					originStopsPerDir.size >
+					new Set(answer.departures.map((row) => row.direction_id ?? 'none')).size}
+				{@const departureRows = answer.departures.map((row) => {
+					const dirText =
+						row.direction_id === 0 || row.direction_id === 1
+							? directionLabel(answer.cuts.line ?? null, row.direction_id)
+							: null;
+					const originText =
+						showOriginStop && row.first_stop_id
+							? (stopLabels.get(row.first_stop_id) ?? row.first_stop_id)
+							: null;
+					return {
+						id: `${row.direction_id ?? 'none'}-${row.first_stop_id ?? 'none'}-${row.departure_seconds}`,
+						label: [scheduledClock(row.departure, locale), dirText, originText]
+							.filter(Boolean)
+							.join(' · '),
+						status: scheduleDiffStatusLabel(row.status, locale),
+						delta: formatSignedInt(row.delta, locale),
+						beforeGap: formatGapMinutes(row.before_gap_seconds, row.before_count, locale),
+						afterGap: formatGapMinutes(row.after_gap_seconds, row.after_count, locale),
+					};
+				})}
+
+				<div data-slot="screen-answer">
+					<RecordAnswer
+						{locale}
+						value={formatSignedInt(summary.trips_delta, locale)}
+						sentence={answer.cuts.line
+							? t(
+									`scheduled trips changed on line ${routeLabels.get(answer.cuts.line) ?? answer.cuts.line} between published ${agency.name} timetables.`,
+									`trajets prévus modifiés sur la ligne ${routeLabels.get(answer.cuts.line) ?? answer.cuts.line} entre les horaires publiés ${frenchAgency(agency).of}.`,
+								)
+							: t(
+									`scheduled trips changed between published ${agency.name} timetables.`,
+									`trajets prévus modifiés entre les horaires publiés ${frenchAgency(agency).of}.`,
+								)}
+						time={stamp}
+						evidence={{
+							sample: `${formatCountSummary(summary.before_trips, summary.after_trips, locale)}${pct ? ` (${pct})` : ''}`,
+							coverage: formatEditionNotice(answer, locale),
+						}}
+						actions={csvHref ? recordActions : undefined}
+					/>
+				</div>
+
+				<DashboardGrid gutter={false} minTile="24rem" class="items-start">
+					<RecordCard title={t('Timetable summary', 'Résumé de l’horaire')}>
+						<FactList>
+							<FactRow
+								label={t('Scheduled trips change', 'Écart de trajets prévus')}
+								emphasis
+								detail={`${formatCountSummary(summary.before_trips, summary.after_trips, locale)}${pct ? ` (${pct})` : ''}`}
+							>
+								{formatSignedInt(summary.trips_delta, locale)}
+							</FactRow>
+							<FactRow
+								label={t('Scheduled hours change', 'Écart d’heures prévues')}
+								emphasis
+								detail={`${formatHours(summary.before_hours, locale)} → ${formatHours(summary.after_hours, locale)}`}
+							>
+								{formatSignedHours(summary.hours_delta, locale)}
+							</FactRow>
+							{#if !answer.cuts.line}
+								<FactRow
+									label={t('Lines in timetable', 'Lignes à l’horaire')}
+									detail={t(
+										`${countedUnit(summary.lines_added, 'line', locale)} added · ${countedUnit(summary.lines_removed, 'line', locale)} removed`,
+										`${countedUnit(summary.lines_added, 'line', locale)} ${summary.lines_added === 1 ? 'ajoutée' : 'ajoutées'} · ${countedUnit(summary.lines_removed, 'line', locale)} ${summary.lines_removed === 1 ? 'supprimée' : 'supprimées'}`,
+									)}
+								>
+									{formatCountSummary(summary.before_lines, summary.after_lines, locale)}
+								</FactRow>
+							{/if}
+						</FactList>
+						{#snippet evidence()}
+							<RecordEvidenceLine
+								versions=""
+								{locale}
+								sample={`${answer.before} (${scheduleDiffDayType(answer.before_day.day_type, locale)}) → ${answer.after} (${scheduleDiffDayType(answer.after_day.day_type, locale)})`}
+							/>
+						{/snippet}
+					</RecordCard>
+
+					<RecordCard title={t('By time of day', 'Par période de la journée')}>
+						<RecordDataTable
+							{locale}
+							title={t('Scheduled trips by period', 'Trajets prévus par période')}
+							rowHeader={t('Period', 'Période')}
+							columns={periodColumns}
+							rows={periodRows}
+							value="delta"
+							scrollMinWidth="26rem"
+							phone={{ line: (row) => `${row.before} → ${row.after} · ${row.frequency}` }}
+						/>
+					</RecordCard>
+				</DashboardGrid>
+
+				{#if answer.cuts.line}
 					<RecordCard
 						interactive
-						title={t('Choose two dates to compare', 'Choisir deux dates à comparer')}
+						title={t(
+							`Departures on line ${routeLabels.get(answer.cuts.line) ?? answer.cuts.line}`,
+							`Départs de la ligne ${routeLabels.get(answer.cuts.line) ?? answer.cuts.line}`,
+						)}
 					>
-						{@render controlForm()}
+						{#if departureRows.length}
+							<RecordDataTable
+								{locale}
+								title={t('Scheduled departures comparison', 'Comparaison des départs prévus')}
+								rowHeader={t('Departure', 'Départ')}
+								columns={departureColumns}
+								rows={departureRows}
+								value="status"
+								pageSize={25}
+								scrollMinWidth="30rem"
+								phone={{ line: (row) => `${row.beforeGap} → ${row.afterGap}` }}
+							/>
+						{:else}
+							<StateNotice
+								presentation="frameless"
+								role="status"
+								title={t(
+									'No scheduled departures found for this line on either date.',
+									'Aucun départ prévu pour cette ligne à ces deux dates.',
+								)}
+							/>
+						{/if}
+					</RecordCard>
+				{:else}
+					<RecordCard interactive title={t('Changes by line', 'Changements par ligne')}>
+						{#if lineRows.length}
+							<RecordDataTable
+								{locale}
+								title={t('Schedule changes by line', 'Changements d’horaire par ligne')}
+								rowHeader={t('Line', 'Ligne')}
+								columns={lineColumns}
+								rows={lineRows}
+								value="delta"
+								pageSize={25}
+								scrollMinWidth="32rem"
+								phone={{ line: (row) => `${row.status} · ${row.before} → ${row.after}` }}
+							/>
+						{:else}
+							<StateNotice
+								presentation="frameless"
+								role="status"
+								title={t(
+									'No scheduled lines found on either date.',
+									'Aucune ligne prévue à ces deux dates.',
+								)}
+							/>
+						{/if}
+						{#snippet evidence()}
+							{#if lineRows.length}
+								<RecordEvidenceLine
+									versions=""
+									{locale}
+									sample={t(
+										'Ordered by largest change in scheduled trips. Select any line to inspect departure-by-departure headway shifts.',
+										'Classé selon le plus grand écart de trajets prévus. Sélectionnez une ligne pour voir chaque départ et son intervalle.',
+									)}
+								/>
+							{/if}
+						{/snippet}
 					</RecordCard>
 				{/if}
-
-				<RecordOutcome
-					reading={(before && after && before >= after) || !before || !after ? null : diff}
-					{locale}
-					slot="screen-answer"
-					shape="answer"
-					measured={(answer) =>
-						answer.state === 'measured' && answer.summary
-							? { answer, summary: answer.summary }
-							: null}
-				>
-					{#snippet none()}
-						{#if before && after && before >= after}
-							<div data-slot="screen-answer">
-								<RecordAnswer
-									{locale}
-									value={null}
-									state="not_measured"
-									sentence={t(
-										'Choose a before date earlier than the after date to compare published timetables.',
-										'Choisissez une date avant antérieure à la date après pour comparer les horaires publiés.',
-									)}
-								/>
-							</div>
-						{:else}
-							<div data-slot="screen-answer">
-								<RecordAnswer
-									{locale}
-									value={null}
-									state="not_measured"
-									sentence={t(
-										'No published record dates are available yet for this network.',
-										'Aucune date de bilan publiée n’est encore disponible pour ce réseau.',
-									)}
-								/>
-							</div>
-						{/if}
-					{/snippet}
-					{#snippet gap({ kind, answer })}
-						<div data-slot="screen-answer">
-							<RecordAnswer
-								{locale}
-								value={null}
-								state={kind}
-								sentence={t(
-									'Both service dates need a validated published timetable before Transit compares them.',
-									'Les deux dates de service doivent avoir un horaire publié validé pour être comparées.',
-								)}
-								time={stamp}
-							/>
-						</div>
-						<RecordCard title={t('Comparison unavailable', 'Comparaison indisponible')}>
-							<ul class="grid gap-1 text-small text-muted-foreground">
-								<li>{formatDayReceiptStatus(answer.before_day, locale)}</li>
-								<li>{formatDayReceiptStatus(answer.after_day, locale)}</li>
-							</ul>
-						</RecordCard>
-					{/snippet}
-					{#snippet children(shown)}
-						{@const answer = shown.answer}
-						{@const summary = shown.summary}
-						{@const pct = formatTripsDeltaPct(summary.trips_delta_pct, locale)}
-						{@const periodRows = answer.periods.map((period) => ({
-							id: period.period,
-							label: period.period_text[locale],
-							before: tally(period.before_trips, locale),
-							after: tally(period.after_trips, locale),
-							delta: formatSignedInt(period.trips_delta, locale),
-							frequency: `${formatFrequencyPerHour(period.before_frequency, locale)} → ${formatFrequencyPerHour(period.after_frequency, locale)}`,
-						}))}
-						{@const lineRows = answer.lines.map((row) => {
-							const meta = routeMeta.get(row.route_id);
-							return {
-								id: row.route_id,
-								plate: { code: meta?.code ?? row.route_id },
-								label: meta?.name || meta?.code || row.route_id,
-								href: buildUrl({
-									before: answer.before,
-									after: answer.after,
-									line: row.route_id,
-									direction: 'all',
-								}),
-								status: scheduleDiffStatusLabel(row.status, locale),
-								before: tally(row.before_trips, locale),
-								after: tally(row.after_trips, locale),
-								delta: formatSignedInt(row.trips_delta, locale),
-								hours: formatSignedHours(row.hours_delta, locale),
-							};
-						})}
-						{@const originStopsPerDir = new Set(
-							answer.departures.map(
-								(row) => `${row.direction_id ?? 'none'}:${row.first_stop_id ?? ''}`,
-							),
-						)}
-						{@const showOriginStop =
-							originStopsPerDir.size >
-							new Set(answer.departures.map((row) => row.direction_id ?? 'none')).size}
-						{@const departureRows = answer.departures.map((row) => {
-							const dirText =
-								row.direction_id === 0 || row.direction_id === 1
-									? directionLabel(answer.cuts.line ?? null, row.direction_id)
-									: null;
-							const originText =
-								showOriginStop && row.first_stop_id
-									? (stopLabels.get(row.first_stop_id) ?? row.first_stop_id)
-									: null;
-							return {
-								id: `${row.direction_id ?? 'none'}-${row.first_stop_id ?? 'none'}-${row.departure_seconds}`,
-								label: [scheduledClock(row.departure, locale), dirText, originText]
-									.filter(Boolean)
-									.join(' · '),
-								status: scheduleDiffStatusLabel(row.status, locale),
-								delta: formatSignedInt(row.delta, locale),
-								beforeGap: formatGapMinutes(row.before_gap_seconds, row.before_count, locale),
-								afterGap: formatGapMinutes(row.after_gap_seconds, row.after_count, locale),
-							};
-						})}
-
-						<div data-slot="screen-answer">
-							<RecordAnswer
-								{locale}
-								value={formatSignedInt(summary.trips_delta, locale)}
-								sentence={answer.cuts.line
-									? t(
-											`scheduled trips changed on line ${routeLabels.get(answer.cuts.line) ?? answer.cuts.line} between published ${agency.name} timetables.`,
-											`trajets prévus modifiés sur la ligne ${routeLabels.get(answer.cuts.line) ?? answer.cuts.line} entre les horaires publiés ${frenchAgency(agency).of}.`,
-										)
-									: t(
-											`scheduled trips changed between published ${agency.name} timetables.`,
-											`trajets prévus modifiés entre les horaires publiés ${frenchAgency(agency).of}.`,
-										)}
-								time={stamp}
-								evidence={{
-									sample: `${formatCountSummary(summary.before_trips, summary.after_trips, locale)}${pct ? ` (${pct})` : ''}`,
-									coverage: formatEditionNotice(answer, locale),
-								}}
-								actions={csvHref ? recordActions : undefined}
-							/>
-						</div>
-
-						<DashboardGrid gutter={false} minTile="24rem" class="items-start">
-							<RecordCard title={t('Timetable summary', 'Résumé de l’horaire')}>
-								<FactList>
-									<FactRow
-										label={t('Scheduled trips change', 'Écart de trajets prévus')}
-										emphasis
-										detail={`${formatCountSummary(summary.before_trips, summary.after_trips, locale)}${pct ? ` (${pct})` : ''}`}
-									>
-										{formatSignedInt(summary.trips_delta, locale)}
-									</FactRow>
-									<FactRow
-										label={t('Scheduled hours change', 'Écart d’heures prévues')}
-										emphasis
-										detail={`${formatHours(summary.before_hours, locale)} → ${formatHours(summary.after_hours, locale)}`}
-									>
-										{formatSignedHours(summary.hours_delta, locale)}
-									</FactRow>
-									{#if !answer.cuts.line}
-										<FactRow
-											label={t('Lines in timetable', 'Lignes à l’horaire')}
-											detail={t(
-												`${countedUnit(summary.lines_added, 'line', locale)} added · ${countedUnit(summary.lines_removed, 'line', locale)} removed`,
-												`${countedUnit(summary.lines_added, 'line', locale)} ${summary.lines_added === 1 ? 'ajoutée' : 'ajoutées'} · ${countedUnit(summary.lines_removed, 'line', locale)} ${summary.lines_removed === 1 ? 'supprimée' : 'supprimées'}`,
-											)}
-										>
-											{formatCountSummary(summary.before_lines, summary.after_lines, locale)}
-										</FactRow>
-									{/if}
-								</FactList>
-								{#snippet evidence()}
-									<RecordEvidenceLine
-										versions=""
-										{locale}
-										sample={`${answer.before} (${scheduleDiffDayType(answer.before_day.day_type, locale)}) → ${answer.after} (${scheduleDiffDayType(answer.after_day.day_type, locale)})`}
-									/>
-								{/snippet}
-							</RecordCard>
-
-							<RecordCard title={t('By time of day', 'Par période de la journée')}>
-								<RecordDataTable
-									{locale}
-									title={t('Scheduled trips by period', 'Trajets prévus par période')}
-									rowHeader={t('Period', 'Période')}
-									columns={periodColumns}
-									rows={periodRows}
-									value="delta"
-									scrollMinWidth="26rem"
-									phone={{ line: (row) => `${row.before} → ${row.after} · ${row.frequency}` }}
-								/>
-							</RecordCard>
-						</DashboardGrid>
-
-						{#if answer.cuts.line}
-							<RecordCard
-								interactive
-								title={t(
-									`Departures on line ${routeLabels.get(answer.cuts.line) ?? answer.cuts.line}`,
-									`Départs de la ligne ${routeLabels.get(answer.cuts.line) ?? answer.cuts.line}`,
-								)}
-							>
-								{#if departureRows.length}
-									<RecordDataTable
-										{locale}
-										title={t('Scheduled departures comparison', 'Comparaison des départs prévus')}
-										rowHeader={t('Departure', 'Départ')}
-										columns={departureColumns}
-										rows={departureRows}
-										value="status"
-										pageSize={25}
-										scrollMinWidth="30rem"
-										phone={{ line: (row) => `${row.beforeGap} → ${row.afterGap}` }}
-									/>
-								{:else}
-									<StateNotice
-										presentation="frameless"
-										role="status"
-										title={t(
-											'No scheduled departures found for this line on either date.',
-											'Aucun départ prévu pour cette ligne à ces deux dates.',
-										)}
-									/>
-								{/if}
-							</RecordCard>
-						{:else}
-							<RecordCard interactive title={t('Changes by line', 'Changements par ligne')}>
-								{#if lineRows.length}
-									<RecordDataTable
-										{locale}
-										title={t('Schedule changes by line', 'Changements d’horaire par ligne')}
-										rowHeader={t('Line', 'Ligne')}
-										columns={lineColumns}
-										rows={lineRows}
-										value="delta"
-										pageSize={25}
-										scrollMinWidth="32rem"
-										phone={{ line: (row) => `${row.status} · ${row.before} → ${row.after}` }}
-									/>
-								{:else}
-									<StateNotice
-										presentation="frameless"
-										role="status"
-										title={t(
-											'No scheduled lines found on either date.',
-											'Aucune ligne prévue à ces deux dates.',
-										)}
-									/>
-								{/if}
-								{#snippet evidence()}
-									{#if lineRows.length}
-										<RecordEvidenceLine
-											versions=""
-											{locale}
-											sample={t(
-												'Ordered by largest change in scheduled trips. Select any line to inspect departure-by-departure headway shifts.',
-												'Classé selon le plus grand écart de trajets prévus. Sélectionnez une ligne pour voir chaque départ et son intervalle.',
-											)}
-										/>
-									{/if}
-								{/snippet}
-							</RecordCard>
-						{/if}
-					{/snippet}
-				</RecordOutcome>
-			</div>
-		</RecordGroup>
-
-		<RecordGroup>
-			<AboutFigures
-				title={about.about}
-				compact
-				fields={[
-					{
-						key: 'dates',
-						label: about.period,
-						text: before && after ? dateRange({ from: before, to: after }, locale) : null,
-					},
-					{
-						key: 'counted',
-						label: about.counted,
-						text: t(
-							'Published GTFS scheduled trips and first-to-last stop hours on each date.',
-							'Trajets prévus au GTFS publié et heures entre le premier et le dernier arrêt à chaque date.',
-						),
-					},
-					{
-						key: 'method',
-						label: about.methodRow,
-						text: null,
-						links: [
-							{ href: methodHref, label: about.method },
-							{ href: `${methodHref}#about-transit`, label: about.errorRow },
-						],
-					},
-					{
-						key: 'source',
-						label: about.source,
-						text: about.feeds(agency),
-					},
-				]}
-			/>
-		</RecordGroup>
-	</RecordScreen>
-</Surface>
+			{/snippet}
+		</RecordOutcome>
+	{/snippet}
+</RecordToolScreen>

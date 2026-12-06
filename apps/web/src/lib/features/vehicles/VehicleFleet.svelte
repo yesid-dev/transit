@@ -12,7 +12,8 @@
 	import { Skeleton } from '@yesid/ui/skeleton';
 	import { ShowMore, type DataTableColumn } from '@yesid/ui/table';
 	import type { PageData } from '../../../routes/[[lang=locale]]/vehicles/$types';
-	import { getLocale, intl } from '#lib/i18n/index.ts';
+	import { getLocale } from '#lib/i18n/index.ts';
+	import { compareLineLabels } from '#lib/site/lineOrder.ts';
 	import { parseFrameRouteType, recordStart, resolveCityRouteType } from '#lib/site/frameState.ts';
 	import { liveModeUnavailableNotice } from '#lib/site/providerCapabilities.ts';
 	import { routeTypeMap, vehicleRouteType } from '#lib/live/captureProjection.ts';
@@ -66,7 +67,13 @@
 	import RecordTableValue from '../record/RecordTableValue.svelte';
 	import ListingScreen from '../listing/ListingScreen.svelte';
 	import StateMark from '../record/StateMark.svelte';
-	import { fleetPageSize, fleetView, type VehicleFleetAnswer } from './vehicleFleet.ts';
+	import {
+		clearFleetHref,
+		fleetPageSize,
+		fleetView,
+		writeFleetUrl,
+	} from '../listing/addressState.ts';
+	import type { VehicleFleetAnswer } from './vehicleFleet.ts';
 	import { answered, recordOutcome } from '../record/recordOutcome.ts';
 	import FleetLiveAnswer from './FleetLiveAnswer.svelte';
 	import { vehicleHref } from './vehicleLinks.ts';
@@ -165,7 +172,7 @@
 		return () => live?.stop();
 	});
 
-	const compare = intl.collator(locale, { numeric: true, sensitivity: 'base' }).compare;
+	const compare = $derived(compareLineLabels(locale));
 	const liveMatches = $derived(
 		reporting
 			.filter(
@@ -263,16 +270,8 @@
 			nextRow = null;
 		});
 	});
-	function listingUrl(text: string, filter: string | null, shown = fleetPageSize) {
-		const next = new URL(location.href);
-		for (const key of ['q', 'route', 'reporting', 'shown']) next.searchParams.delete(key);
-		if (text.trim()) next.searchParams.set('q', text.trim());
-		if (filter) next.searchParams.set(liveMode ? 'route' : 'reporting', filter);
-		if (shown > fleetPageSize) next.searchParams.set('shown', String(shown));
-		return next;
-	}
 	const selectedFilter = $derived(liveMode ? lineFilter : view.reporting);
-	const clearUrl = $derived(listingUrl('', null));
+	const clearHref = $derived(clearFleetHref(location, liveMode));
 	async function navigate(
 		text: string,
 		filter: string | null,
@@ -280,7 +279,7 @@
 		shown = fleetPageSize,
 	) {
 		const version = ++searchVersion;
-		const next = listingUrl(text, filter, shown);
+		const next = writeFleetUrl(location, { query: text, filter, shown }, liveMode);
 		try {
 			if (next.href === location.href) return;
 			pending = true;
@@ -672,9 +671,7 @@
 					}}
 				/>
 				{#if view.query || selectedFilter}<noscript
-						><a href={clearUrl.pathname + clearUrl.search}
-							>{t('Clear filters', 'Effacer les filtres')}</a
-						></noscript
+						><a href={clearHref}>{t('Clear filters', 'Effacer les filtres')}</a></noscript
 					>{/if}
 			{/if}
 		</div>

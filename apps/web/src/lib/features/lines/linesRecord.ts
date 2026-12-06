@@ -1,6 +1,7 @@
 import { intl, type Locale } from '#lib/i18n/index.ts';
 import type { FinderCell } from '#lib/server/engine.ts';
 import { createLineDirectory } from '#lib/site/lineDirectory.ts';
+import { compareLineLabels } from '#lib/site/lineOrder.ts';
 import { routeNameFallback } from '#lib/site/absence.ts';
 import { lineIsScheduleOnly } from '#lib/site/providerCapabilities.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
@@ -25,11 +26,6 @@ export function lineSort(params: URLSearchParams): LineSort {
 	return key && (direction === 'asc' || direction === 'desc')
 		? { key, direction }
 		: firstLineSort(key ?? 'line');
-}
-
-/** The Lines field's text from the address, as one trimmed query. */
-export function lineQuery(params: Pick<URLSearchParams, 'get'>) {
-	return (params.get('q') ?? '').trim().slice(0, 80);
 }
 
 /** Whether a line matches the Lines field by its public number or its name. */
@@ -66,7 +62,7 @@ export function orderedLines<T extends Reading>(
 	sort: LineSort,
 	locale: Locale,
 ) {
-	const compare = intl.collator(locale, { numeric: true, sensitivity: 'base' }).compare;
+	const compare = compareLineLabels(locale);
 	const sign = sort.direction === 'asc' ? 1 : -1;
 	const key = sort.key;
 	return rows.toSorted((a, b) => {

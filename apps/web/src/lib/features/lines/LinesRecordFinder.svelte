@@ -64,9 +64,9 @@
 		tally,
 		timingBasis,
 	} from '../record/recordText.ts';
+	import { clearLinesQueryHref, readLineQuery } from '../listing/addressState.ts';
 	import {
 		lineMatches,
-		lineQuery,
 		lineRecordRows,
 		lineSpread,
 		observedLineReadings,
@@ -250,7 +250,7 @@
 			.map((row) => ({ ...row, detail: undefined })),
 	);
 	// The field narrows the three lists. The answer, evidence and downloads keep every line.
-	const appliedQuery = $derived(lineQuery(url.searchParams));
+	const appliedQuery = $derived(readLineQuery(url.searchParams));
 	let query = $state(untrack(() => appliedQuery));
 	let typing = $state(false);
 	const matching = (row: Row) =>
@@ -295,11 +295,7 @@
 			'Aucune ligne de cette liste ne correspond à ce numéro ou à ce nom.',
 		),
 	);
-	const clearHref = $derived.by(() => {
-		const next = new URL(url);
-		next.searchParams.delete('q');
-		return next.pathname + next.search;
-	});
+	const clearHref = $derived(clearLinesQueryHref(url));
 	const spread = $derived(lineSpread(ranked, locale));
 	const answer = $derived(
 		ranked.length === 1

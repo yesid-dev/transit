@@ -12,7 +12,8 @@
 	import type { SurfaceRailContext } from '@yesid/ui/layout';
 	import RailCard from '#lib/components/shell/RailCard.svelte';
 	import { ShowMore, type DataTableColumn } from '@yesid/ui/table';
-	import { intl, localizeHref, type Locale } from '#lib/i18n/index.ts';
+	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
+	import { compareLineLabels, uniqueLineLabels } from '#lib/site/lineOrder.ts';
 	import { routeFor } from '#lib/nav/index.ts';
 	import { foldSearchText, tokenMatchScore } from '#lib/search/normalize.ts';
 	import { carryFrameState, recordStart } from '#lib/site/frameState.ts';
@@ -47,6 +48,12 @@
 	import RecordTableValue from '../record/RecordTableValue.svelte';
 	import RecordUnavailable from '../record/RecordUnavailable.svelte';
 	import ListingScreen from '../listing/ListingScreen.svelte';
+	import {
+		clearStopsHref,
+		stopListingView,
+		stopPageSize,
+		writeStopsUrl,
+	} from '../listing/addressState.ts';
 	import { finderCells, finderCsv, finderRecordUrl, finderShare } from '../record/finderText.ts';
 	import { createSettledAwait } from '../record/settledRecord.svelte.ts';
 	import { answered, recordOutcome } from '../record/recordOutcome.ts';
@@ -55,11 +62,8 @@
 	import { countedRecordDays, recordConnection, tally, timingBasis } from '../record/recordText.ts';
 	import { indexCopy, stopErrorLink } from './stops.copy.ts';
 	import {
-		stopPageSize,
 		stopReading,
-		stopLineCodes,
 		type NearbyStop,
-		stopListingView,
 		type StopListing,
 		type StopListingResult,
 	} from './stopListing.ts';
@@ -178,20 +182,12 @@
 		pendingQuery = null;
 		searchFailed = false;
 	});
-	function listingUrl(nextQuery: string, route: string | null, shown = stopPageSize) {
-		const url = new URL(location.href);
-		for (const key of ['q', 'route', 'shown', 'stop', 'sort']) url.searchParams.delete(key);
-		if (nextQuery.trim()) url.searchParams.set('q', nextQuery.trim());
-		if (route) url.searchParams.set('route', route);
-		if (shown > stopPageSize) url.searchParams.set('shown', String(shown));
-		return url;
-	}
-	const clearUrl = $derived(listingUrl('', null));
+	const clearHref = $derived(clearStopsHref(location));
 	const searchId = 'stops-record-search';
 	async function search(value: string, route: string | null = view.route, replace = true) {
 		cancelSearch();
 		searchFailed = false;
-		const next = listingUrl(value, route);
+		const next = writeStopsUrl(location, { query: value, route });
 		if (next.href === location.href) {
 			pendingQuery = null;
 			return;
@@ -221,6 +217,7 @@
 		}
 	}
 
+	const compareLines = $derived(compareLineLabels(locale));
 	const lineOptions = $derived<ComboboxOption[]>(
 		(listing?.lines ?? [])
 			.map((line) => ({
@@ -231,7 +228,7 @@
 					: undefined,
 				search: foldSearchText(`${line.short} ${line.long ?? ''}`),
 			}))
-			.sort((a, b) => intl.collator(locale, { numeric: true }).compare(a.label, b.label)),
+			.sort((a, b) => compareLines(a.label, b.label)),
 	);
 	const hasLines = $derived(lineOptions.length > 0);
 
@@ -362,7 +359,7 @@
 			return {
 				...stop,
 				label: stopDisplayName(stop.name),
-				lineCodes: stopLineCodes(stop.lineCodes, locale),
+				lineCodes: uniqueLineLabels(stop.lineCodes, locale),
 				href: stopHref(stop.id),
 				state,
 				share: reading.share,
@@ -420,7 +417,13 @@
 	async function showMore(count: number) {
 		const before = rows.length;
 		if (nearOrigin) nearShown += count;
-		else await goto(listingUrl(view.query, view.route, before + count), { reset: false });
+		else
+			await goto(
+				writeStopsUrl(location, { query: view.query, route: view.route, shown: before + count }),
+				{
+					reset: false,
+				},
+			);
 		await tick();
 		results?.querySelectorAll<HTMLAnchorElement>('tbody a')[before]?.focus();
 	}
@@ -637,11 +640,7 @@
 				void search('', null, false);
 			}}
 		/>
-		<noscript
-			><Button href={clearUrl.pathname + clearUrl.search} variant="outline"
-				>{copy.clearFilters}</Button
-			></noscript
-		>
+		<noscript><Button href={clearHref} variant="outline">{copy.clearFilters}</Button></noscript>
 	{/if}
 {/snippet}
 

@@ -12,11 +12,12 @@
 	import { countLabels as countTemplates, countedUnit } from '#lib/site/presenter.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import ListingScreen from '../listing/ListingScreen.svelte';
+	import { clearLinesQueryHref, readLineQuery } from '../listing/addressState.ts';
 	import RecordAnswer from '../record/RecordAnswer.svelte';
 	import RecordDataTable from '../record/RecordDataTable.svelte';
 	import { recordState } from '../record/recordStates.ts';
 	import { choose } from '../record/recordText.ts';
-	import { lineMatches, lineQuery, lineRecordRows } from './linesRecord.ts';
+	import { lineMatches, lineRecordRows } from './linesRecord.ts';
 
 	/*
 	 * The Lines list of a city that has no record period yet, as on its first capture day: every
@@ -74,7 +75,7 @@
 			};
 		}),
 	);
-	const appliedQuery = $derived(lineQuery(url.searchParams));
+	const appliedQuery = $derived(readLineQuery(url.searchParams));
 	let query = $state(untrack(() => appliedQuery));
 	let typing = $state(false);
 	const shown = $derived(
@@ -90,11 +91,7 @@
 			locale,
 		),
 	);
-	const clearHref = $derived.by(() => {
-		const next = new URL(url);
-		next.searchParams.delete('q');
-		return next.pathname + next.search;
-	});
+	const clearHref = $derived(clearLinesQueryHref(url));
 </script>
 
 {#snippet lead()}

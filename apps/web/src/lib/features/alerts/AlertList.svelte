@@ -15,6 +15,7 @@
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import { alertPaging, noticeCount, noticeLineName } from '#lib/site/presenter.ts';
 	import { agencyMessageLink, sortAgencyMessages } from '#lib/site/agencyMessages.ts';
+	import { compareLineLabels } from '#lib/site/lineOrder.ts';
 	import {
 		alertEffect,
 		alertTarget,
@@ -55,12 +56,14 @@
 			alertEffect(a, locale).localeCompare(alertEffect(b, locale), locale),
 		),
 	);
+	const compare = $derived(compareLineLabels(locale));
 	const lines = $derived(
 		[...new Set(cards.flatMap(({ routes }) => routes))].sort((a, b) =>
-			display.line(a).localeCompare(display.line(b), locale, { numeric: true }),
+			compare(display.line(a), display.line(b)),
 		),
 	);
 	const stops = $derived(
+		// Stop names are text, not line labels: accents and capitals keep their own order.
 		[...new Set(cards.flatMap((card) => card.stops))].sort((a, b) =>
 			a.localeCompare(b, locale, { numeric: true }),
 		),

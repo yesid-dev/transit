@@ -73,3 +73,40 @@ it.each([
 		expect(container.querySelector('[data-record-state], [data-record-pending]')).toBeNull();
 	},
 );
+
+it.each([
+	['en', '', 'Stop 56789, lines 1, 6, 11, 13, 15'],
+	['fr', '/fr', 'Arrêt 56789, lignes 1, 6, 11, 13, 15'],
+] as const)('lists a stop’s lines in natural order in %s', (locale, prefix, subtitle) => {
+	language.value = locale;
+	address.value = `https://transit.test${prefix}/stop/S1?provider=fixture-city&frameMode=record`;
+	const { container } = render(Page, {
+		props: {
+			data: {
+				lang: locale,
+				providerId: 'fixture-city',
+				provider: {
+					id: 'fixture-city',
+					labels: {
+						en: { city: 'Fixtureville', operator: 'Fixture Transit' },
+						fr: { city: 'Fixtureville', operator: 'Fixture Transit' },
+					},
+					timezone: 'America/Toronto',
+				},
+				schedule: null,
+				seed: { id: 'S1', name: 'Van Horne / Rockland' },
+				stopCode: '56789',
+				stopLines: ['1', '11', '13', '15', '6'],
+				outsideCurrentTimetable: false,
+				frameLive: false,
+				scheduleOnly: false,
+				tripUpdatesPublished: true,
+				hasAlerts: false,
+				record: null,
+				capture: null,
+				trips: null,
+			} as unknown as ComponentProps<typeof Page>['data'],
+		},
+	});
+	expect(container.querySelector('.screen-subtitle')).toHaveTextContent(subtitle);
+});

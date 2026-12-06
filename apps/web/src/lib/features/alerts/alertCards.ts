@@ -9,6 +9,7 @@ import {
 import { effectLabel } from '#lib/features/alerts/gtfsAlertLabels.ts';
 import type { CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 import { isGenericAlertHeading } from '#lib/features/alerts/alertDisplay.ts';
+import { compareLineLabels } from '#lib/site/lineOrder.ts';
 
 export type AlertCard = AgencyMessage & {
 	key: string;
@@ -178,12 +179,12 @@ export function sortAlertLineCut(
 	locale: Locale,
 	lineNumber: (id: string) => string,
 ): AlertCut[] {
-	const order = new Intl.Collator(locale, { numeric: true });
+	const compare = compareLineLabels(locale);
 	return rows.toSorted(
 		(a, b) =>
 			(b.value ?? -Infinity) - (a.value ?? -Infinity) ||
 			Number(!a.key) - Number(!b.key) ||
-			order.compare(lineNumber(a.key), lineNumber(b.key)),
+			compare(lineNumber(a.key), lineNumber(b.key)),
 	);
 }
 

@@ -1,4 +1,3 @@
-import { fromSearchParams } from '#lib/filters/index.ts';
 import { foldSearchText, tokenMatchScore } from '#lib/search/normalize.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import {
@@ -6,26 +5,14 @@ import {
 	parseFrameRouteType,
 	resolveCityRouteType,
 } from '#lib/site/frameState.ts';
-import { intl, type Locale } from '#lib/i18n/index.ts';
+import type { Locale } from '#lib/i18n/index.ts';
+import { compareLineLabels } from '#lib/site/lineOrder.ts';
 import type { FinderCell, FinderSeries } from '#lib/server/engine.ts';
 import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
 import type { FinderResult } from '#lib/features/record/finderText.ts';
+import { stopListingView, stopPageSize } from '#lib/features/listing/addressState.ts';
 
-export const stopPageSize = 20;
-
-export function stopListingView(params: URLSearchParams) {
-	const query = (params.get('q') ?? '')
-		.replace(/[\p{Cc}\s]+/gu, ' ')
-		.trim()
-		.slice(0, 80);
-	const route = [...fromSearchParams(params).routes][0] ?? null;
-	const requested = params.get('shown');
-	const shown =
-		requested && /^\d{1,6}$/u.test(requested)
-			? Math.max(stopPageSize, Number(requested))
-			: stopPageSize;
-	return { query, route, shown };
-}
+export { stopListingView, stopPageSize };
 
 /** Match only the current timetable, preserving travel order when a line is selected. */
 export function listStops(schedule: ScheduleEdition, params: URLSearchParams, locale: Locale) {
@@ -51,7 +38,7 @@ export function listStops(schedule: ScheduleEdition, params: URLSearchParams, lo
 			if (!order.has(stop.id)) order.set(stop.id, order.size);
 		}
 	}
-	const compare = intl.collator(locale, { numeric: true, sensitivity: 'base' }).compare;
+	const compare = compareLineLabels(locale);
 	const matching = scopedStops.flatMap((stop) => {
 		const ids = stop.routes ?? [];
 		if (route && !ids.includes(route) && !order.has(stop.id)) return [];
@@ -86,10 +73,6 @@ export function listStops(schedule: ScheduleEdition, params: URLSearchParams, lo
 }
 
 export type StopListing = ReturnType<typeof listStops>;
-
-export function stopLineCodes(codes: readonly string[], locale: Locale): string[] {
-	return [...new Set(codes)].sort(intl.collator(locale, { numeric: true }).compare);
-}
 
 export function stopReading(cell: FinderCell | undefined, answer?: Pick<FinderSeries, 'info'>) {
 	const measured = cell?.state === 'measured';

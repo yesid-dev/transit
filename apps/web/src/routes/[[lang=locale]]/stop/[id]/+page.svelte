@@ -16,6 +16,7 @@
 	import { stopViewHref } from '#lib/site/stopFrame.ts';
 	import { errorPageCopy } from '#lib/site/errorPage.ts';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
+	import { uniqueLineLabels } from '#lib/site/lineOrder.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import { recoverReadings } from '#lib/features/record/recordRecovery.svelte.ts';
 	import type { PageData } from './$types';
@@ -39,7 +40,8 @@
 	const code = $derived(data.stopCode || data.seed.id);
 	const stopLabel = $derived(locale === 'fr' ? `Arrêt ${code}` : `Stop ${code}`);
 	const name = $derived(data.seed.name === data.seed.id ? null : stopDisplayName(data.seed.name));
-	const lines = $derived(data.stopLines.map(display.line).join(', '));
+	const lineLabels = $derived(uniqueLineLabels(data.stopLines.map(display.line), locale));
+	const lines = $derived(lineLabels.join(', '));
 	const timetableNotice =
 		locale === 'fr'
 			? 'Cet arrêt ne figure pas à l’horaire actuel.'
@@ -49,8 +51,8 @@
 			? timetableNotice
 			: lines
 				? locale === 'fr'
-					? `${stopLabel}, ${data.stopLines.length === 1 ? 'ligne' : 'lignes'} ${lines}`
-					: `${stopLabel}, ${data.stopLines.length === 1 ? 'line' : 'lines'} ${lines}`
+					? `${stopLabel}, ${lineLabels.length === 1 ? 'ligne' : 'lignes'} ${lines}`
+					: `${stopLabel}, ${lineLabels.length === 1 ? 'line' : 'lines'} ${lines}`
 				: name
 					? stopLabel
 					: undefined,
