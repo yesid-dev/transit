@@ -687,7 +687,16 @@ def test_failing_live_server_is_asked_again_within_five_minutes(feeds, tmp_path)
     ("error", "kind"),
     [
         (raw_capture.SourceUnreadable("Incomplete GTFS-Realtime message"), "source_unreadable"),
-        (raw_capture.CaptureHTTPError(429), "source_unreachable"),
+        (raw_capture.CaptureHTTPError(408), "source_unreachable"),
+        (raw_capture.CaptureHTTPError(500), "source_unreachable"),
+        (raw_capture.CaptureHTTPError(503), "source_unreachable"),
+        (raw_capture.CaptureHTTPError(302), "capture"),
+        (raw_capture.CaptureHTTPError(400), "capture"),
+        (raw_capture.CaptureHTTPError(401), "capture"),
+        (raw_capture.CaptureHTTPError(403), "capture"),
+        (raw_capture.CaptureHTTPError(404), "capture"),
+        (raw_capture.CaptureHTTPError(410), "capture"),
+        (raw_capture.CaptureHTTPError(429), "capture"),
         (raw_capture.SourceUnreachable("Empty download"), "source_unreachable"),
         (CaptureError("Concurrent object write"), "capture"),
         (OSError("disk full"), "capture"),
@@ -700,3 +709,385 @@ def test_failure_kind_names_whose_side_a_failed_poll_is_on(error, kind):
 def test_unreadable_json_alerts_are_the_source_side():
     with pytest.raises(raw_capture.SourceUnreadable):
         raw_capture.count_json_alerts(b"{not json")
+
+
+@pytest.mark.parametrize(
+    ("status", "expected_failure"),
+    [
+        (401, "capture"),
+        (403, "capture"),
+        (429, "capture"),
+        (302, "capture"),
+        (408, "source_unreachable"),
+        (503, "source_unreachable"),
+    ],
+)
+def test_http_status_and_refused_redirect_attribution(feeds, tmp_path, status, expected_failure):
+    manifest, clock, calls, failed, _, _ = feeds
+    feed = manifest.feeds["trip_updates"]
+    first = _first_poll(feed)
+    failed["/trip_updates"] = status
+    heartbeat = tmp_path / "heartbeat.json"
+    storage = LocalBronzeStorage("local", tmp_path)
+    runner = CaptureRunner(
+        manifest,
+        storage,
+        clock=clock,
+        wall=clock.wall,
+        heartbeat=heartbeat,
+        endpoints=frozenset({"trip_updates"}),
+    )
+    _run_until(runner, clock, first + 1)
+    entry = json.loads(heartbeat.read_text())["feeds"]["trip_updates"]
+    assert (entry["error"], entry["failure"]) == (f"HTTP {status}", expected_failure)
+    if status == 429:
+        # 429 pause logic is unchanged.
+        assert runner.paused_until[""] == first + raw_capture.DEFAULT_429_BACKOFF_SECONDS
+        assert len(_trip_update_calls(calls)) == 1
+
+
+def test_all_feeds_timing_out_stay_inside_attempt_and_heartbeat_bounds(tmp_path, monkeypatch):
+    # Drive a full multi-feed city against a source where every request hits the daemon
+    # download timeout and verify both attempt gaps and heartbeat ages stay inside bounds.
+    manifest = load_provider_manifest(CONFIG / "grt.yaml")
+    clock = Clock()
+    heartbeat = tmp_path / "heartbeat.json"
+    storage = LocalBronzeStorage("local", tmp_path / "raw")
+    attempt_times: dict[str, list[float]] = {
+        key: [] for key, feed in manifest.feeds.items() if feed.is_enabled
+    }
+    heartbeat_updates: list[float] = []
+    max_movement_attempt_age_before_rewrite = 0.0
+    prev_stamps: dict[str, float] = {}
+    movement_feeds = {
+        key
+        for key, feed in manifest.feeds.items()
+        if feed.is_enabled and feed.feed_kind.value in ("trip_updates", "vehicle_positions")
+    }
+
+    def slow_timeout(*_args, **_kwargs):
+        # Worst-case slow-drip timeout: DOWNLOAD_SECONDS deadline plus one 5 s socket timeout.
+        clock.elapsed += raw_capture.DOWNLOAD_SECONDS + 5
+        raise raw_capture.SourceUnreachable("Download interrupted or timed out")
+
+    monkeypatch.setattr(raw_capture, "_request", slow_timeout)
+    runner = CaptureRunner(manifest, storage, clock=clock, wall=clock.wall, heartbeat=heartbeat)
+    # Run past backoff saturation across every feed.
+    while clock.elapsed < 3600:
+        wait = runner.step()
+        if wait > 0:
+            clock.elapsed += wait
+            continue
+        doc = json.loads(heartbeat.read_text())
+        updated = (datetime.fromisoformat(doc["updated_at"]) - NOW).total_seconds()
+        heartbeat_updates.append(updated)
+        for key, prev in prev_stamps.items():
+            if key in movement_feeds:
+                max_movement_attempt_age_before_rewrite = max(
+                    max_movement_attempt_age_before_rewrite, updated - prev
+                )
+        for key, entry in doc["feeds"].items():
+            if entry["attempted_at"] is None:
+                continue
+            stamp = (datetime.fromisoformat(entry["attempted_at"]) - NOW).total_seconds()
+            if not attempt_times[key] or attempt_times[key][-1] != stamp:
+                attempt_times[key].append(stamp)
+            prev_stamps[key] = stamp
+
+    publisher_and_edge = 20 + 5
+    # Leave at least 30 s of margin under the 330 s retry window.
+    probe_budget = 330 - 30
+    for key in movement_feeds:
+        stamps = attempt_times[key]
+        assert len(stamps) >= 5
+        max_gap = max(later - earlier for earlier, later in zip(stamps, stamps[1:], strict=False))
+        assert max_gap + publisher_and_edge <= probe_budget
+    assert max_movement_attempt_age_before_rewrite + publisher_and_edge <= probe_budget
+    max_hb_gap = max(
+        later - earlier
+        for earlier, later in zip(heartbeat_updates, heartbeat_updates[1:], strict=False)
+    )
+    assert max_hb_gap <= raw_capture.LIVE_BACKOFF_SECONDS + 120
+
+
+def test_ssl_and_read1_errors_are_source_unreachable_without_leaking_text(monkeypatch):
+    import http.client
+    import ssl
+    from threading import Event
+
+    manifest = load_provider_manifest(CONFIG / "edmonton.yaml")
+    feed = manifest.feeds["vehicle_positions"]
+
+    class FailingResponse:
+        headers: dict[str, str] = {}
+
+        def __init__(self, exc: BaseException) -> None:
+            self._exc = exc
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read1(self, _size: int) -> bytes:
+            raise self._exc
+
+    class FakeOpener:
+        def __init__(self, exc: BaseException) -> None:
+            self._exc = exc
+
+        def open(self, _request, timeout: int = 5):
+            return FailingResponse(self._exc)
+
+    for exc, expected_name in (
+        (ssl.SSLError("secret-ssl-token"), "SSLError"),
+        (ssl.SSLEOFError("secret-eof-token"), "SSLEOFError"),
+        (ConnectionResetError("secret-rst-token"), "ConnectionResetError"),
+        (http.client.IncompleteRead(b"secret-partial"), "IncompleteRead"),
+    ):
+        monkeypatch.setattr(raw_capture, "build_opener", lambda *_a, _e=exc: FakeOpener(_e))
+        with pytest.raises(raw_capture.SourceUnreachable) as raised:
+            raw_capture._request(
+                feed, "https://example.invalid/feed.pb", NOW, Event(), Clock(), limited=False
+            )
+        assert str(raised.value) == expected_name
+        assert "secret-" not in str(raised.value)
+
+    # Bare OSError is not classed as the source's failure.
+    monkeypatch.setattr(
+        raw_capture, "build_opener", lambda *_a: FakeOpener(OSError("local-disk-error"))
+    )
+    with pytest.raises(OSError, match="local-disk-error") as raised_os:
+        raw_capture._request(
+            feed, "https://example.invalid/feed.pb", NOW, Event(), Clock(), limited=False
+        )
+    assert raw_capture.failure_kind(raised_os.value) == "capture"
+
+
+def test_shutdown_during_poll_does_not_pair_new_attempt_with_old_failure(
+    feeds, tmp_path, monkeypatch
+):
+    manifest, clock, _, failed, _, _ = feeds
+    feed = manifest.feeds["trip_updates"]
+    first = _first_poll(feed)
+    failed["/trip_updates"] = 503
+    heartbeat = tmp_path / "heartbeat.json"
+    storage = LocalBronzeStorage("local", tmp_path / "raw")
+    runner = CaptureRunner(
+        manifest,
+        storage,
+        clock=clock,
+        wall=clock.wall,
+        heartbeat=heartbeat,
+        endpoints=frozenset({"trip_updates"}),
+    )
+    _run_until(runner, clock, first + 1)
+    before = json.loads(heartbeat.read_text())["feeds"]["trip_updates"]
+    assert before["failure"] == "source_unreachable"
+    old_attempt = before["attempted_at"]
+
+    # Next poll downloads fine, but stop is set before success is recorded.
+    del failed["/trip_updates"]
+    real_artifact = raw_capture._artifact
+
+    def stop_during_artifact(*args, **kwargs):
+        runner.stop.set()
+        return real_artifact(*args, **kwargs)
+
+    monkeypatch.setattr(raw_capture, "_artifact", stop_during_artifact)
+    clock.elapsed = runner.polls[0].due
+    assert runner.step() == 0
+    after = json.loads(heartbeat.read_text())["feeds"]["trip_updates"]
+    assert after["attempted_at"] == old_attempt
+    assert runner.polls[0].attempted_at == old_attempt
+
+
+def test_unreadable_file_resets_backoff_streak_before_a_later_server_error(feeds, tmp_path):
+    manifest, clock, calls, failed, paths, _ = feeds
+    feed = manifest.feeds["trip_updates"]
+    interval = feed.refresh_interval_seconds
+    first = _first_poll(feed)
+    paths["/trip_updates"] = b"\x0a\x05abc"
+    storage = LocalBronzeStorage("local", tmp_path / "raw")
+    runner = CaptureRunner(
+        manifest,
+        storage,
+        clock=clock,
+        wall=clock.wall,
+        endpoints=frozenset({"trip_updates"}),
+    )
+    # First poll: unreadable file -> normal interval.
+    _run_until(runner, clock, first + 1)
+    assert _trip_update_calls(calls) == [first]
+    assert runner.polls[0].failures == 1
+
+    # Second poll: HTTP 503 -> must back off by 1 interval, not 2.
+    failed["/trip_updates"] = 503
+    _run_until(runner, clock, first + 2 * interval + 1)
+    assert _trip_update_calls(calls) == [first, first + interval, first + 2 * interval]
+
+    # One-shot mode still exits 1 on an unreadable file.
+    del failed["/trip_updates"]
+    once_runner = CaptureRunner(
+        manifest,
+        storage,
+        clock=clock,
+        wall=clock.wall,
+        endpoints=frozenset({"trip_updates"}),
+        once=True,
+    )
+    assert once_runner.run() == 1
+
+
+def test_truncated_chunked_response_is_source_unreachable():
+    from threading import Event
+
+    class TruncatedChunkedHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            # Announce a 10-byte chunk, send only 3 bytes, then close the socket.
+            self.wfile.write(b"a\r\nabc")
+            self.wfile.flush()
+            self.close_connection = True
+
+        def log_message(self, *_args):
+            pass
+
+    manifest = load_provider_manifest(CONFIG / "edmonton.yaml")
+    feed = manifest.feeds["vehicle_positions"]
+    with ThreadingHTTPServer(("127.0.0.1", 0), TruncatedChunkedHandler) as server:
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread.start()
+        try:
+            url = f"http://127.0.0.1:{server.server_port}/feed.pb"
+            with pytest.raises(raw_capture.SourceUnreachable) as raised:
+                raw_capture._request(feed, url, NOW, Event(), Clock(), limited=False)
+        finally:
+            server.shutdown()
+            thread.join()
+    assert str(raised.value) == "IncompleteRead"
+
+
+def test_stop_during_download_is_classed_as_capture(feeds, tmp_path, monkeypatch):
+    from threading import Event
+
+    manifest, clock, _, _, _, _ = feeds
+    feed = manifest.feeds["trip_updates"]
+    stop = Event()
+
+    class StoppingResponse:
+        headers: dict[str, str] = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read1(self, _size: int) -> bytes:
+            stop.set()
+            return b"partial"
+
+    class FakeOpener:
+        def open(self, _request, timeout: int = 5):
+            return StoppingResponse()
+
+    monkeypatch.setattr(raw_capture, "build_opener", lambda *_a: FakeOpener())
+    with pytest.raises(CaptureError) as raised:
+        raw_capture._request(
+            feed, "https://example.invalid/feed.pb", NOW, stop, clock, limited=False
+        )
+    assert not isinstance(raised.value, raw_capture.SourceUnreachable)
+    assert raw_capture.failure_kind(raised.value) == "capture"
+
+    # Also verify through CaptureRunner.step().
+    storage = LocalBronzeStorage("local", tmp_path / "raw")
+    runner = CaptureRunner(
+        manifest,
+        storage,
+        clock=clock,
+        wall=clock.wall,
+        endpoints=frozenset({"trip_updates"}),
+    )
+
+    class RunnerStoppingResponse(StoppingResponse):
+        def read1(self, _size: int) -> bytes:
+            runner.stop.set()
+            return b"partial"
+
+    class RunnerFakeOpener:
+        def open(self, _request, timeout: int = 5):
+            return RunnerStoppingResponse()
+
+    monkeypatch.setattr(raw_capture, "build_opener", lambda *_a: RunnerFakeOpener())
+    clock.elapsed = _first_poll(feed)
+    assert runner.step() == 0
+    assert runner.polls[0].failure == "capture"
+
+
+@pytest.mark.parametrize("error_factory", ["url_error", "http_exception"])
+def test_network_exception_text_never_reaches_error_heartbeat_or_log(
+    feeds, tmp_path, caplog, monkeypatch, error_factory
+):
+    from http.client import HTTPException
+    from urllib.error import URLError
+
+    secret = "FAKE_SECRET_TOKEN_DO_NOT_LEAK"
+    exc: Exception = (
+        URLError(f"https://source.invalid/feed?key={secret}")
+        if error_factory == "url_error"
+        else HTTPException(f"bad header with {secret}")
+    )
+    expected_name = type(exc).__name__
+
+    class FailingOpener:
+        def open(self, _request, timeout: int = 5):
+            raise exc
+
+    manifest, clock, _, _, _, _ = feeds
+    first = _first_poll(manifest.feeds["trip_updates"])
+    heartbeat = tmp_path / "heartbeat.json"
+    storage = LocalBronzeStorage("local", tmp_path / "raw")
+    monkeypatch.setattr(raw_capture, "build_opener", lambda *_a: FailingOpener())
+    caplog.set_level(logging.WARNING)
+    runner = CaptureRunner(
+        manifest,
+        storage,
+        clock=clock,
+        wall=clock.wall,
+        heartbeat=heartbeat,
+        endpoints=frozenset({"trip_updates"}),
+    )
+    _run_until(runner, clock, first + 1)
+    assert runner.polls[0].error == expected_name
+    assert runner.polls[0].failure == "source_unreachable"
+    hb_text = heartbeat.read_text(encoding="utf-8")
+    assert secret not in (runner.polls[0].error or "")
+    assert secret not in hb_text
+    assert secret not in caplog.text
+
+
+def test_failing_static_feed_keeps_the_one_hour_backoff_ceiling(feeds, tmp_path):
+    manifest, clock, calls, failed, _, _ = feeds
+    static_feed = manifest.feeds["static_schedule"]
+    first = _first_poll(static_feed)
+    failed["/GTFS.zip"] = 503
+    storage = LocalBronzeStorage("local", tmp_path / "raw")
+    runner = CaptureRunner(
+        manifest,
+        storage,
+        clock=clock,
+        wall=clock.wall,
+        endpoints=frozenset({"static_schedule"}),
+    )
+    clock.elapsed = first
+    _run_until(runner, clock, first + 25000)
+    polls = [at for at, path, _ in calls if path == "/GTFS.zip"]
+    gaps = [later - earlier for earlier, later in zip(polls, polls[1:], strict=False)]
+    assert max(gaps) == 3600
+    assert gaps[-2:] == [3600, 3600]

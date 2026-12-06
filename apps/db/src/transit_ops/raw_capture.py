@@ -9,6 +9,7 @@ import math
 import os
 import re
 import signal
+import ssl
 import time
 from collections import deque
 from collections.abc import Callable
@@ -70,7 +71,14 @@ DEFAULT_429_BACKOFF_SECONDS = 60
 MAX_429_BACKOFF_SECONDS = 300
 # A failing live source is asked again at least this often, so capture resumes within
 # minutes of the source coming back. Schedules keep their hourly ceiling.
-LIVE_BACKOFF_SECONDS = 300
+# Keep aligned with SOURCE_RETRY_MS (330_000 ms) in apps/data-proxy/scripts/probe-v2.mjs,
+# SOURCE_RETRY_S (330 s) in apps/web/src/lib/live/feedHealth.ts, and the heartbeat age
+# limit (LIVE_BACKOFF_SECONDS + 120 s) in apps/db/src/transit_ops/live/playback.py.
+# Arithmetic: 150 s ceiling + up to 120 s of serial timeouts across a city's realtime
+# feeds (DOWNLOAD_SECONDS = 20 s, 5 s socket timeout: up to five realtime feeds plus the
+# retry before the heartbeat is written, or four slow-drip feeds at 25 s) + 20 s publisher
+# re-check + 5 s edge cache = 295 to 300 s, leaving >= 30 s margin under 330 s.
+LIVE_BACKOFF_SECONDS = 150
 REMOTE_HEARTBEAT_SECONDS = 900
 FLUSH_RETRY_SECONDS = 60
 HEARTBEAT_ROOT = "heartbeats/v1"
@@ -97,10 +105,10 @@ class SourceUnreadable(CaptureError):
 
 
 class SourceUnreachable(CaptureError):
-    """The source did not deliver a complete file: an HTTP error, timeout or lost connection."""
+    """The source did not deliver a complete file: a 5xx/408 response, timeout or lost socket."""
 
 
-class CaptureHTTPError(SourceUnreachable):
+class CaptureHTTPError(CaptureError):
     def __init__(self, status: int, retry_after: float | None = None) -> None:
         super().__init__(f"HTTP {status}")
         self.status = status
@@ -143,6 +151,12 @@ def failure_kind(error: BaseException) -> str:
     """Whose side a failed poll is on: the source's file, the source's server, or this side."""
     if isinstance(error, SourceUnreadable):
         return SOURCE_UNREADABLE
+    if isinstance(error, CaptureHTTPError):
+        return (
+            SOURCE_UNREACHABLE
+            if error.status == 408 or 500 <= error.status < 600
+            else CAPTURE_FAILED
+        )
     if isinstance(error, SourceUnreachable):
         return SOURCE_UNREACHABLE
     return CAPTURE_FAILED
@@ -301,6 +315,7 @@ class FeedPoll:
     feed: FeedConfig
     due: float
     failures: int = 0
+    backoff_streak: int = 0
     rate_limited: int = 0
     status: str = "active"
     attempted_at: str | None = None
@@ -378,7 +393,7 @@ def _request(
             raise CaptureHTTPError(
                 error.code, parse_retry_after(error.headers.get("Retry-After"), now)
             ) from None
-    except (URLError, HTTPException, TimeoutError, ConnectionError) as error:
+    except (URLError, HTTPException, TimeoutError, ConnectionError, ssl.SSLError) as error:
         # Only the class name: the message can carry the request URL.
         raise SourceUnreachable(type(error).__name__) from None
     if not data.tell():
@@ -784,7 +799,7 @@ class CaptureRunner:
         poll.attempted_at = now.isoformat()
         poll.status = "not_scheduled"
         poll.error = poll.failure = None
-        poll.failures = poll.rate_limited = 0
+        poll.failures = poll.backoff_streak = poll.rate_limited = 0
         self._record(feed, now, "not_scheduled")
         end = quiet_hours_end(self.quiet, self.zone, now)
         wake = min(end, hour_of(now) + timedelta(hours=1))
@@ -823,9 +838,8 @@ class CaptureRunner:
         if quiet and self.quiet is not None and self.quiet.interval_seconds is None:
             self._skip_quiet(poll, current, now)
             return 0
-        poll.attempted_at = now.isoformat()
+        attempt = now.isoformat()
         pause = None
-        unreadable = False
         try:
             source = _source(feed)
             budget.reserve(current)
@@ -848,9 +862,9 @@ class CaptureRunner:
                 poll.etag = fetched.etag
                 poll.last_modified = fetched.last_modified
                 if not self.stop.is_set():
-                    poll.captured_at = poll.attempted_at
+                    poll.attempted_at = poll.captured_at = attempt
                     poll.error = poll.failure = None
-                    poll.failures = poll.rate_limited = 0
+                    poll.failures = poll.backoff_streak = poll.rate_limited = 0
                     poll.status = "active"
                     self._save_static_state()
             else:
@@ -906,7 +920,7 @@ class CaptureRunner:
                             )
                     stored_key = key
                 if not self.stop.is_set():
-                    poll.captured_at = poll.attempted_at
+                    poll.attempted_at = poll.captured_at = attempt
                     if stored_key is not None:
                         poll.key = stored_key
                         poll.sha256 = digest
@@ -915,15 +929,17 @@ class CaptureRunner:
                         poll.last_modified = fetched.last_modified
                         self._save_static_state()
                     poll.error = poll.failure = None
-                    poll.failures = poll.rate_limited = 0
+                    poll.failures = poll.backoff_streak = poll.rate_limited = 0
                     poll.status = "active"
         except Exception as error:
+            poll.attempted_at = attempt
             poll.failure = failure_kind(error)
             # A live source that answered with an unreadable file is not struggling:
             # its next upload is independent, so the feed keeps its normal pace and
-            # the failure streak that sizes the backoff starts over.
+            # the backoff streak resets while failures stays set for one-shot exit.
             unreadable = poll.failure == SOURCE_UNREADABLE and feed.feed_kind not in STATIC
-            poll.failures = 1 if unreadable else min(poll.failures + 1, 8)
+            poll.failures = 1
+            poll.backoff_streak = 0 if unreadable else min(poll.backoff_streak + 1, 8)
             poll.status = "error"
             # Third-party exceptions can embed a signed URL or credentials.
             poll.error = str(error) if isinstance(error, CaptureError) else type(error).__name__
@@ -950,12 +966,13 @@ class CaptureRunner:
             poll.due = max(poll.due, current + interval)
         if pause is not None:
             poll.due = max(finished + pause, current + interval)
-        elif poll.failures and not unreadable:
+        elif poll.backoff_streak:
             static = feed.feed_kind in STATIC
             base = 300 if static else interval
             ceiling = 3600 if static else max(interval, LIVE_BACKOFF_SECONDS)
-            poll.due = finished + min(ceiling, base * 2 ** (poll.failures - 1))
-        self._write_heartbeat()
+            poll.due = finished + min(ceiling, base * 2 ** (poll.backoff_streak - 1))
+        if not self.stop.is_set():
+            self._write_heartbeat()
         return 0
 
     def run(self) -> int:

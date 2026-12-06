@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from transit_ops.gtfs.vehicle_instance_rule import SANITY_DELAY_SECONDS
 
@@ -51,23 +51,40 @@ def _utc_key(value: str | None) -> datetime:
 
 
 def _stale(feed: FeedStatus, now: datetime) -> bool:
-    captured = feed.captured_at
-    return (
-        captured is None
-        or (now - datetime.fromisoformat(captured)).total_seconds() >= feed.fresh_for_seconds
+    if feed.captured_at is None:
+        return True
+    if (now - _utc_key(feed.captured_at)).total_seconds() >= feed.fresh_for_seconds:
+        return True
+    source = feed.source_at or feed.captured_at
+    return (now - _utc_key(source)).total_seconds() >= (
+        feed.fresh_for_seconds + feed.source_lag_seconds
     )
 
 
-def _family_failure(members: list[FeedStatus], now: datetime | None) -> str | None:
-    """The source's failure for a family, only when it explains every stale endpoint.
+def _capture_order(feed: FeedStatus) -> tuple[bool, datetime]:
+    if feed.captured_at is None:
+        return (False, datetime.min.replace(tzinfo=UTC))
+    return (True, _utc_key(feed.captured_at))
 
-    Without ``now`` every endpoint must have failed on the source's side.
+
+def _family_failure(members: list[FeedStatus], now: datetime | None) -> str | None:
+    """The source's failure for a family, only when no stale endpoint lacks one.
+
+    With ``now``, every stale endpoint must have a source failure and at least one
+    endpoint must have a source failure; the reason is taken from the member with
+    the oldest capture among those with a source failure. Without ``now``, every
+    endpoint must have failed on the source's side.
     """
-    stale = [feed for feed in members if now is not None and _stale(feed, now)]
-    judged = stale or members
-    if any(feed.attempt_failure is None for feed in judged):
+    if now is None:
+        if any(feed.attempt_failure is None for feed in members):
+            return None
+        return min(members, key=_capture_order).attempt_failure
+    if any(_stale(feed, now) and feed.attempt_failure is None for feed in members):
         return None
-    return min(judged, key=lambda feed: feed.captured_at or "").attempt_failure
+    failed = [feed for feed in members if feed.attempt_failure is not None]
+    if not failed:
+        return None
+    return min(failed, key=_capture_order).attempt_failure
 
 
 def combined_feed(
@@ -80,8 +97,9 @@ def combined_feed(
     of any endpoint is a failure of the family. When endpoints poll at different
     cadences, ``fresh_for_seconds`` tracks the earliest member expiry relative
     to the oldest capture/source timestamp. The family's last attempt is its
-    oldest endpoint's, and it names the source's failure only when every endpoint
-    that is stale at ``now`` failed on the source's side.
+    oldest endpoint's, and it names the source's failure when no endpoint that is
+    stale at ``now`` lacks one and at least one endpoint failed on the source's
+    side.
     """
     members = [feed for feed in feeds.values() if feed.family == family]
     if len(members) <= 1:

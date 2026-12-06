@@ -383,12 +383,16 @@ def _attempt_from_capture_state(
     attempted = _parse_utc(entry.get("attempted_at"))
     if attempted is None or attempted > now + _CAPTURE_STATE_FUTURE_SKEW:
         return None, None
+    if (now - attempted).total_seconds() > max_age:
+        return _iso(attempted), None
     failure = entry.get("failure")
     if entry.get("status") != "error" or failure not in (SOURCE_UNREADABLE, SOURCE_UNREACHABLE):
         return _iso(attempted), None
-    captured = _parse_utc(entry.get("captured_at"))
-    if captured is not None and (shown is None or captured > shown):
-        return _iso(attempted), None
+    raw_captured = entry.get("captured_at")
+    if raw_captured is not None:
+        captured = _parse_utc(raw_captured)
+        if captured is None or shown is None or captured > shown:
+            return _iso(attempted), None
     return _iso(attempted), failure
 
 
@@ -744,8 +748,8 @@ class LivePublisher:
                     endpoint,
                     now,
                     # While every feed of a city backs off, the worker writes its
-                    # heartbeat only when it asks again.
-                    max_age=max(2 * cadence, fresh_for, LIVE_BACKOFF_SECONDS + cadence),
+                    # heartbeat only when a poll finishes; +120 s covers serial timeouts.
+                    max_age=max(2 * cadence, fresh_for, LIVE_BACKOFF_SECONDS + 120),
                     shown=observed.captured if observed else None,
                 )
             attempted_at, attempt_failure = self.attempts.get(endpoint, (None, None))

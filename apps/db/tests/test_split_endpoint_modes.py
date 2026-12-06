@@ -779,7 +779,23 @@ def test_a_family_names_the_source_only_when_it_explains_every_stale_endpoint():
     assert family(stale_unreadable, stale_unreachable).attempt_failure == "source_unreachable"
     # Without a time, every endpoint must be the source's.
     assert family(stale_unreadable, fresh, at=None).attempt_failure is None
-    assert family(stale_unreadable, stale_unreachable, at=None).attempt_failure is not None
+    assert family(stale_unreadable, stale_unreachable, at=None).attempt_failure == (
+        "source_unreachable"
+    )
+    # A member failing at the source before it goes stale still attributes the family,
+    # so the family is not left unattributed if it ticks over before the next publish.
+    fresh_failing = _attempt("2026-11-23T00:01:20+00:00", "source_unreachable")
+    assert family(fresh_failing, fresh).attempt_failure == "source_unreachable"
+    # A member whose source time froze counts as stale and cannot be masked by a sibling.
+    frozen_source = replace(
+        _attempt("2026-11-23T00:02:00+00:00", None),
+        source_at="2026-11-23T00:00:30+00:00",
+        source_lag_seconds=20,
+    )
+    assert family(stale_unreachable, frozen_source).attempt_failure is None
+    # Oldest capture is chosen by parsed UTC time, not string order.
+    older_offset = _attempt("2026-11-23T01:00:20+01:00", "source_unreachable")
+    assert family(stale_unreadable, older_offset).attempt_failure == "source_unreachable"
     # The family's last attempt is its oldest; one unknown attempt makes it unknown.
     earlier = replace(fresh, attempted_at="2026-11-23T00:01:30+00:00")
     assert family(stale_unreadable, earlier).attempted_at == "2026-11-23T00:01:30+00:00"

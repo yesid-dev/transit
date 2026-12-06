@@ -126,8 +126,11 @@ export function feedGap(health: FeedHealth): FeedGap {
 }
 
 /**
- * A failing live source is asked again at least every five minutes, and the answer shows that
- * attempt within half a minute.
+ * Keep aligned with LIVE_BACKOFF_SECONDS (150 s) in apps/db/src/transit_ops/raw_capture.py
+ * and SOURCE_RETRY_MS (330_000 ms) in apps/data-proxy/scripts/probe-v2.mjs.
+ * Arithmetic: 150 s backoff ceiling + up to 120 s of serial timeouts across a city's realtime
+ * feeds (20 s download deadline, 5 s socket timeout) + 20 s publisher re-check + 5 s edge
+ * cache = 295 to 300 s, leaving >= 30 s margin under 330 s.
  */
 const SOURCE_RETRY_S = 330;
 
