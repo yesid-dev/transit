@@ -138,7 +138,7 @@
 			style:--delivery-wide={block?.wide}
 			style:--delivery-phone={block?.phone}
 		>
-			<RecordOutcome reading={answer} {locale} {shape} waitFor={answer} restart>
+			<RecordOutcome reading={answer} {locale} {shape} restart>
 				{#snippet unavailable(connection)}
 					<!-- No reading: the card says so in the place its figure would be. -->
 					<p>

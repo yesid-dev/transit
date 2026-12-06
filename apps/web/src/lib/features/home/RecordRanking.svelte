@@ -111,7 +111,7 @@
 
 <div class="min-w-0" data-slot="record-ranking">
 	<h3 class="font-semibold">{heading ?? title}</h3>
-	<RecordOutcome reading={ranking} {locale} shape={waiting} waitFor={ranking} restart>
+	<RecordOutcome reading={ranking} {locale} shape={waiting} restart>
 		{#snippet unavailable()}<p>{overviewCopy[locale].unavailable}</p>{/snippet}
 		{#snippet gap({ answer, lastGood })}{@render ranked(answer, lastGood)}{/snippet}
 		{#snippet children(answer, { lastGood })}{@render ranked(answer, lastGood)}{/snippet}

@@ -14,7 +14,6 @@
 		measuredMark,
 		recordOutcome,
 		type MeasuredOutcome,
-		type RecordAvailability,
 		type RecordConnection,
 		type RecordGapOutcome,
 	} from './recordOutcome.ts';
@@ -25,11 +24,9 @@
 	let {
 		reading,
 		locale,
-		availability: chosenAvailability,
 		measured,
 		shape,
 		waitFor,
-		retry,
 		slot,
 		time,
 		sentence,
@@ -38,20 +35,19 @@
 		unavailable,
 		restart = false,
 		none,
-		noRecordYet,
 		children,
 	}: {
 		/** The reading as the page sent it; null or undefined when the screen asked no question. */
 		reading: Awaitable<EngineResult<A>> | null | undefined;
 		locale: Locale;
-		/** Defaults to the city's availability, read from the screen title's Day-1 decision. */
-		availability?: RecordAvailability;
 		measured?: (answer: A) => M | null | undefined;
 		/** The final shape of the answer, held while the reading waits. */
 		shape?: RecordWaiting;
-		/** The reading the screen's patience region follows, so it hears when the answer arrives. */
+		/**
+		 * The reading the screen's patience region follows, so it hears when the answer arrives. With
+		 * `restart`, the reading itself unless the screen names another.
+		 */
 		waitFor?: Awaitable<{ kind: string }>;
-		retry?: () => void;
 		/** Wraps each shared state in `<div data-slot={slot}>`; a screen's own snippets wrap themselves. */
 		slot?: string;
 		/** The Record stamp beside a gap's sentence. */
@@ -68,14 +64,13 @@
 		restart?: boolean;
 		/** What the screen shows when it asked no question, such as before a date is chosen. */
 		none?: Snippet;
-		/** Shown on Day 1; by default nothing, since the screen title already explains it once. */
-		noRecordYet?: Snippet;
 		/** The measured answer, drawn by the screen. */
 		children?: Snippet<[M, MeasuredOutcome<M>]>;
 	} = $props();
 
+	// Day 1 shows nothing here: the screen title already explains it once.
 	const readAvailability = recordAvailabilityReader();
-	const availability = $derived(chosenAvailability ?? readAvailability());
+	const availability = $derived(readAvailability());
 	const before = $derived(recordOutcome<A, M>(null, { availability }));
 </script>
 
@@ -84,14 +79,14 @@
 {/snippet}
 
 {#if before.kind === 'no_record_yet'}
-	{@render noRecordYet?.()}
+	<!-- No Record yet: nothing to add under the title's explanation. -->
 {:else if reading == null}
 	{@render none?.()}
 {:else}
 	{#await reading}
 		{#snippet pending()}
 			{#if restart}
-				{#key reading}<RecordPending {locale} {shape} answer={waitFor} />{/key}
+				{#key reading}<RecordPending {locale} {shape} answer={waitFor ?? reading} />{/key}
 			{:else}
 				<RecordPending {locale} {shape} answer={waitFor} />
 			{/if}
@@ -116,7 +111,7 @@
 				{:else}
 					<RecordUnavailable
 						{locale}
-						retry={retry ?? (outcome.kind === 'unavailable' ? outcome.retry : undefined)}
+						retry={outcome.kind === 'unavailable' ? outcome.retry : undefined}
 					/>
 				{/if}
 			{/snippet}
