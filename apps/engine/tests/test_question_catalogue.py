@@ -1,5 +1,6 @@
 import asyncio
 import json
+from datetime import date
 from pathlib import Path
 from threading import Event
 from typing import Any, cast
@@ -9,8 +10,10 @@ from uvicorn._types import ASGIReceiveEvent, ASGISendEvent, HTTPScope
 
 from transit_engine import question_catalogue
 from transit_engine.cancellation import QueryAbandoned, check_query
+from transit_engine.measures import MAP_READINGS, SELECTIONS, Question
 from transit_engine.question_catalogue import (
     CANCELLED_ON_DISCONNECT,
+    CAPABILITIES,
     ENGINE_QUESTIONS,
     PUBLIC_FILE,
     QUESTIONS,
@@ -38,6 +41,47 @@ def test_the_proxy_copy_of_the_catalogue_is_current() -> None:
     assert PUBLIC_FILE.read_text("utf-8") == public_text(), (
         f"{PUBLIC_FILE.name} is stale: run `{REFRESH_COMMAND}` in apps/engine and commit it"
     )
+
+
+def test_every_catalogue_row_is_in_the_capability_statement() -> None:
+    questions = CAPABILITIES["questions"]
+    answered = [row for row in QUESTIONS if row.cache != "live"]
+    assert sorted(questions) == sorted(row.name for row in answered)
+    for row in answered:
+        expected: dict[str, list[str] | bool] = {}
+        for param in row.params:
+            if not param.forwarded:
+                continue
+            values = param.accepted or (param.rule.values if param.rule else ())
+            expected[param.name] = list(values) if values else True
+        assert questions[row.name] == expected, row.name
+    assert questions["measure"]["measure"] == sorted(SELECTIONS)
+    assert questions["ranking"]["measure"] == sorted(SELECTIONS)
+
+
+def test_the_statement_lists_the_map_readings_the_engine_draws() -> None:
+    readings = CAPABILITIES["map_readings"]
+    assert readings == sorted([measure, group] for measure, group in MAP_READINGS)
+    day = date(2026, 1, 5)
+    for measure, group in readings:
+        Question(measure, "stm", day, day, group=group, map_view=True)
+    with pytest.raises(ValueError, match="map view requires a supported map reading"):
+        Question("on_time", "stm", day, day, group="day", map_view=True)
+
+
+def test_the_engine_still_answers_what_proxies_assume_without_a_statement() -> None:
+    # A proxy reads an Engine without a statement as this frozen baseline, and a proxy
+    # released before the statement asks without checking. Dropping any of it breaks them.
+    baseline_file = PUBLIC_FILE.parent / "engine-baseline.json"
+    baseline = json.loads(baseline_file.read_text("utf-8"))["capabilities"]
+    current = CAPABILITIES["questions"]
+    for name, params in baseline["questions"].items():
+        for param, accepted in params.items():
+            now = current[name][param]
+            assert now is True or (accepted is not True and set(accepted) <= set(now)), (
+                f"{name} {param}"
+            )
+    assert {tuple(pair) for pair in baseline["map_readings"]} <= MAP_READINGS
 
 
 def test_the_engine_routes_receipts_and_cancellation_come_from_the_rows() -> None:

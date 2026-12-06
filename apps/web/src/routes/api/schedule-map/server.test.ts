@@ -41,22 +41,19 @@ it('serves the edition from only the schedule index and strips shape fields', as
 	);
 });
 
-it.each(['honors', 'ignores', 'rejects'] as const)(
-	'returns only requested shapes when the engine %s the cut',
+it.each(['kept', 'left out'] as const)(
+	'returns only requested shapes when the line cut is %s',
 	async (mode) => {
 		proxy.fetch.mockImplementation(async (input) => {
 			const url = new URL(input.url);
 			expect(url.pathname).toBe('/v2/demo/schedule-map');
-			if (url.search) {
-				expect(JSON.parse(url.searchParams.get('lines')!)).toEqual(['A/B,é', 'B']);
-				if (mode === 'rejects') return new Response(null, { status: 400 });
-			}
+			expect(JSON.parse(url.searchParams.get('lines')!)).toEqual(['A/B,é', 'B']);
 			return Response.json({
 				schedule: {
 					date,
 					route_shapes: {
 						'A/B,é': [branch],
-						...(mode === 'honors' ? {} : { unrelated: 'never validate this line' }),
+						...(mode === 'kept' ? {} : { unrelated: 'never validate this line' }),
 					},
 				},
 			});
@@ -72,6 +69,6 @@ it.each(['honors', 'ignores', 'rejects'] as const)(
 				},
 			},
 		});
-		expect(proxy.fetch).toHaveBeenCalledTimes(mode === 'rejects' ? 2 : 1);
+		expect(proxy.fetch).toHaveBeenCalledTimes(1);
 	},
 );

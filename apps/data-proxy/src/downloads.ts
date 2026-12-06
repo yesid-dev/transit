@@ -11,7 +11,7 @@ import {
 } from "./download-licences.ts";
 import { formatContentRange, formatUnsatisfiableRange, parseByteRange } from "./http-range.ts";
 import { serviceDate } from "./question-params.ts";
-import { admit, cleaningVersion, loadPublicCities, serviceToday } from "./questions.ts";
+import { admit, cleaningVersion, fetchEngine, loadPublicCities, serviceToday } from "./questions.ts";
 import type { PublicCityProvider } from "./types.ts";
 import { isRecord, parsePublicCityCatalog } from "./validate.ts";
 
@@ -115,11 +115,9 @@ async function activeVersion(
   if (!ctx.env.ENGINE) return null;
   // A single-day health request reports the live engine's version, including on missing days.
   const query = new URLSearchParams({ city, from: date, to: date });
-  const response = await ctx.env.ENGINE.fetch(new Request(`https://transit-engine.internal/data-health?${query}`, {
-    headers: { authorization: `Bearer ${ctx.env.TRANSIT1_ENGINE_ACCESS_TOKEN}` },
-  }));
+  const { response, version: reported } = await fetchEngine(ctx.env, `/data-health?${query}`);
   if (!response.ok) return null;
-  const version = cleaningVersion(response.headers.get("x-transit-cleaning-version"));
+  const version = cleaningVersion(reported);
   await response.body?.cancel();
   if (version) remember(ctx, key, version, OPEN_TTL);
   return version;

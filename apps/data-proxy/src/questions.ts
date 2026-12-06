@@ -16,6 +16,9 @@ import { CleanObjectChanged } from "./clean-download-store.ts";
 import type { ProxyContext } from "./context.ts";
 import { exposedCorsHeaders, jsonMessage, noStoreHeaders, noStoreJson, preflightResponse, type HeaderRecord } from "./cors.ts";
 import { hasEngineBearer } from "./engine-auth.ts";
+import {
+  decide, engineCapabilities, refusedByAnotherRelease, type EngineCapabilities,
+} from "./engine-skew.ts";
 import { readLiveArrivals } from "./live-arrivals.ts";
 import {
   r2LiveSource,
@@ -49,14 +52,6 @@ const REVISION_HEADER = "x-transit-answer-revision";
 const RECEIPTS_HEADER = "x-transit-record-receipts";
 const PENDING_DAYS_HEADER = "x-transit-days-pending";
 const MAX_RECORD_BUDGET_MS = 45_000;
-const UNSUPPORTED_MAP_LAYER_ERRORS = new Set([
-  "unknown measure",
-  "unknown parameter",
-  "map view requires a supported map reading",
-  "map view requires network late share or time lost by segment",
-  "provide city, from, measure, to and use each parameter once",
-  "provide city, from, measure, to, and use each parameter once",
-]);
 const PUBLIC_HEADERS = noStoreHeaders(
   exposedCorsHeaders(
     "Retry-After",
@@ -120,7 +115,8 @@ function engineTiming(response: Response, started: number): string {
   return [`upstream;dur=${(performance.now() - started).toFixed(2)}`, ...durations].join(", ");
 }
 
-async function fetchEngine(
+/** The one way the proxy calls the Engine. */
+export async function fetchEngine(
   env: ProxyBindings,
   path: string | URL,
   { headers = {}, signal, redirect = "manual" }: {
@@ -506,6 +502,7 @@ async function answerQuestion(
     if (!catalog) return message(503, "provider catalog unavailable");
     const receiptsRevision = catalog.record_receipts_revision;
     delete catalog.record_receipts_revision;
+    delete catalog.capabilities;
     catalog.providers = catalog.providers.map(
       ({ basemap_url, record_receipts: _r, stretch_receipts: _s, ...provider }) => ({
         ...provider,
@@ -519,6 +516,7 @@ async function answerQuestion(
     return response;
   }
   const catalog = cities.body ? parsePublicCityCatalog(cities.body) : null;
+  const engine = engineCapabilities(catalog?.capabilities);
   const index = INDEX_REFRESH_MS.has(question.route);
   const city = catalog?.providers.find((entry) => entry.id === question.city);
   if ((dated || index) && catalog && !city) return message(400, "unknown city");
@@ -536,7 +534,8 @@ async function answerQuestion(
         : null
     : null;
   const edition = scope ? `/${await hash(scope)}` : "";
-  // Stretch queries require stretch receipts in the catalog before caching; older engines stay uncached.
+  // Stretch answers are keyed by their stretch receipts. An Engine reading R2 directly publishes
+  // none, so its stretch answers stay uncached.
   const canKey = !question.stretch || scope !== null;
   const key = canKey && version && revision && purges !== null
     ? `${version}/${revision}${edition}${question.key}` : null;
@@ -549,7 +548,7 @@ async function answerQuestion(
   const registry = question.route === "how-we-measure";
   const reusable = closed || registry;
   if (index && key && version && revision && city) {
-    return serveIndex(ctx, url.origin, question, version, revision, city, authorize, warm);
+    return serveIndex(ctx, url.origin, question, engine, version, revision, city, authorize, warm);
   }
 
   const storageKey = key && (ctx.env.QUESTION_ANSWERS || ctx.env.QUESTION_LAST_GOOD) ? await hash(key) : null;
@@ -570,6 +569,12 @@ async function answerQuestion(
     signal: request.signal,
     fallbackResponse: () => message(503, "engine unavailable", { "retry-after": "30" }),
     fetch: async () => {
+      const decision = decide(question, engine);
+      if (decision.kind === "unavailable") {
+        return decision.conflict
+          ? { ok: false, response: publicJson(409, decision.conflict) }
+          : { ok: false, fallback: true };
+      }
       const headers: HeaderRecord = {};
       if (deadline) headers["x-transit-record-deadline"] = String(deadline);
       const requirePublicCity = dated && !catalog;
@@ -587,8 +592,11 @@ async function answerQuestion(
           version: reportedVersion,
           revision: reportedRevision,
           receipts: reportedReceipts,
-        } = await fetchEngine(ctx.env, question.upstream, { headers, signal });
-        // Older engines do not validate public city membership for dated questions.
+        } = await fetchEngine(
+          ctx.env, decision.kind === "narrower" ? decision.upstream : question.upstream, { headers, signal },
+        );
+        // Without the catalog, only an answer the Engine itself marked proves it checked that the
+        // city is public. The Engine Worker's own errors carry no revision.
         if (requirePublicCity && !reportedRevision) {
           return { ok: false, response: cities.error ?? message(503, "provider catalog unavailable") };
         }
@@ -609,27 +617,14 @@ async function answerQuestion(
           }
         }
         if (response.status === 400) {
-          const rawError: unknown = await response.json().catch(() => null);
-          const errorMessage = isRecord(rawError) && typeof rawError.message === "string"
-            ? rawError.message
-            : undefined;
-          if (question.layerMap && errorMessage !== undefined && UNSUPPORTED_MAP_LAYER_ERRORS.has(errorMessage)) {
-            // A proxy deploy can arrive before the engine understands the new map questions.
-            return { ok: false, response: publicJson(409, { reason: "map_layer_unsupported" }) };
+          const other = refusedByAnotherRelease(question, revision, reportedRevision);
+          if (other?.kind === "unavailable") {
+            await response.body?.cancel();
+            return other.conflict
+              ? { ok: false, response: publicJson(409, other.conflict) }
+              : { ok: false, fallback: true };
           }
-          if (question.networkCorridors && errorMessage === "unknown parameter") {
-            return { ok: false, response: publicJson(409, { reason: "network_corridors_unsupported" }) };
-          }
-          if (question.map && !question.networkCorridors && errorMessage === "unknown parameter") {
-            return { ok: false, fallback: true };
-          }
-          if (question.delayDistribution && errorMessage === "unknown measure") {
-            return {
-              ok: false,
-              response: publicJson(409, { reason: "delay_distribution_unsupported", message: "engine unavailable" }),
-            };
-          }
-          return { ok: false, response: publicEngineError(rawError) };
+          return { ok: false, response: publicEngineError(await response.json().catch(() => null)) };
         }
         if (!response.ok) {
           await response.body?.cancel();
@@ -706,6 +701,7 @@ async function serveIndex(
   ctx: ProxyContext,
   origin: string,
   question: ParsedQuestion,
+  engine: EngineCapabilities,
   version: string,
   revision: string,
   city: PublicCityProvider,
@@ -729,13 +725,16 @@ async function serveIndex(
     edgeWriteLabel: "Transit index cache write failed",
     kvWriteLabel: "Last-good transit index write failed",
     fetch: async () => {
+      // Index questions have no unavailable form: an Engine without one refuses it itself.
+      const decision = decide(question, engine);
+      const narrower = decision.kind === "narrower";
       try {
         const {
           response,
           timing,
           version: reportedVersion,
           revision: reportedRevision,
-        } = await fetchEngine(ctx.env, question.upstream, {
+        } = await fetchEngine(ctx.env, narrower ? decision.upstream : question.upstream, {
           headers: warm ? { "x-transit-warm": "1" } : {},
         });
         const retryAfter = response.headers.get("retry-after");
@@ -762,7 +761,8 @@ async function serveIndex(
           ok: true,
           body,
           contentType,
-          cacheable: matchesCatalog,
+          // A narrower answer holds more than was asked, so it is never kept under the question's key.
+          cacheable: matchesCatalog && !narrower,
           stale: !matchesCatalog,
           source: "engine",
           timing,

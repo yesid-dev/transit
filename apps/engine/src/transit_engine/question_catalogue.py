@@ -12,6 +12,11 @@ rewrites apps/data-proxy/src/question-catalogue.json. A test fails while it is s
 A parameter's rule is the public contract, which the proxy enforces before a question
 reaches the Engine. The Engine checks again what it needs to build its call, with its
 own messages, so a direct caller still gets the answers it got before.
+
+`CAPABILITIES` is what this Engine answers, built from the same rows: each question it
+answers, the parameters it accepts and the values it accepts for them, and the map
+readings it draws. The Engine sends it with its cities answer, so a newer proxy decides
+what to ask this Engine before it asks.
 """
 
 import json
@@ -34,6 +39,7 @@ from transit_engine.health import data_health
 from transit_engine.measures import (
     ALERT_COUNTS_ID,
     CORRIDOR_RANKING_DEFAULT,
+    MAP_READINGS,
     SELECTIONS,
     STRETCH_MEASURES,
     VEHICLE_RANKING_DEFAULT,
@@ -131,6 +137,8 @@ LANG = one_of("en", "fr")
 FLAG = one_of("1")
 INCLUDE_METHOD = one_of("0", "1")
 VIEW = one_of("map")
+# Every measure name the Engine answers; the public rule only checks their spelling.
+MEASURE_NAMES = tuple(sorted(SELECTIONS))
 
 
 @dataclass(frozen=True)
@@ -139,7 +147,8 @@ class Param:
 
     `default` is the value the Engine uses when the parameter is left out. `forwarded`
     is false for a parameter only the proxy reads. `engine_optional` marks a parameter
-    the public route requires while the Engine still answers without it.
+    the public route requires while the Engine still answers without it. `accepted`
+    lists the values the Engine answers when they are narrower than the rule.
     """
 
     name: str
@@ -148,6 +157,12 @@ class Param:
     default: str | None = None
     forwarded: bool = True
     engine_optional: bool = False
+    accepted: tuple[str, ...] = ()
+
+    def capability(self) -> list[str] | bool:
+        """The values the Engine accepts, or true when its rule is not a list of values."""
+        values = self.accepted or (self.rule.values if self.rule is not None else ())
+        return list(values) if values else True
 
     def public(self) -> dict[str, Any]:
         shown: dict[str, Any] = {"name": self.name, "required": self.required}
@@ -286,6 +301,9 @@ class QuestionRow:
             "warm": self.warm,
         }
         return shown
+
+    def capability(self) -> dict[str, list[str] | bool]:
+        return {param.name: param.capability() for param in self.params if param.forwarded}
 
 
 def parse_date(value: str) -> date:
@@ -662,7 +680,7 @@ def _record_questions() -> tuple[QuestionRow, ...]:
             "measure",
             (
                 *window,
-                Param("measure", MEASURE, required=True),
+                Param("measure", MEASURE, required=True, accepted=MEASURE_NAMES),
                 *cuts,
                 Param("lines", LINE_IDS),
                 Param("stop", SCHEDULE_ID),
@@ -682,7 +700,10 @@ def _record_questions() -> tuple[QuestionRow, ...]:
             (
                 *window,
                 # A direct Engine caller may leave it out for the kind's default measure.
-                Param("measure", MEASURE, required=True, engine_optional=True),
+                Param(
+                    "measure", MEASURE, required=True, engine_optional=True,
+                    accepted=MEASURE_NAMES,
+                ),
                 Param("kind", KIND, required=True),
                 *cuts,
                 Param("class", CLASS),
@@ -881,6 +902,11 @@ CANCELLED_ON_DISCONNECT = frozenset(
 )
 # Paths whose answers carry the published record receipts revision.
 RECEIPT_PATHS = frozenset(row.path for row in QUESTIONS if row.dated)
+# What this Engine answers. Live questions are answered by the proxy alone.
+CAPABILITIES: dict[str, Any] = {
+    "questions": {row.name: row.capability() for row in QUESTIONS if row.cache != "live"},
+    "map_readings": sorted([measure, group] for measure, group in MAP_READINGS),
+}
 
 
 def public_catalogue() -> dict[str, Any]:

@@ -42,6 +42,7 @@ from transit_engine.measures import (
 from transit_engine.partials import PartialResults
 from transit_engine.question_catalogue import (
     CANCELLED_ON_DISCONNECT,
+    CAPABILITIES,
     ENGINE_QUESTIONS,
     RECEIPT_PATHS,
     QuestionRow,
@@ -425,6 +426,7 @@ class Engine:
                     json.dumps(receipts, sort_keys=True).encode()
                 ).hexdigest()
             catalog["cleaning_version"] = self.store.cleaning_version
+            catalog["capabilities"] = CAPABILITIES
             self._cities = catalog
             self._mirror_stamp = stamp
             # A repaired receipt can be replaced without the scheduled mirror touching its stamp.

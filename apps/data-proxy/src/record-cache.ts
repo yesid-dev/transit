@@ -122,11 +122,8 @@ export function stretchReceiptScope(
   stretchReceipts: StretchReceipts | undefined,
   purges: PurgeDays,
 ): string | null {
-  if (!stretchReceipts || typeof stretchReceipts !== "object" || Array.isArray(stretchReceipts) ||
-      !stretchReceipts.days || typeof stretchReceipts.days !== "object" || Array.isArray(stretchReceipts.days) ||
-      !stretchReceipts.months || typeof stretchReceipts.months !== "object" || Array.isArray(stretchReceipts.months)) {
-    return null;
-  }
+  // parsePublicCityCatalog keeps only well-formed stretch receipts.
+  if (!stretchReceipts) return null;
   const days = recordDays(from, to);
   if (!days.length) return null;
   const months = [...new Set(days.map((day) => day.slice(0, 7)))];
