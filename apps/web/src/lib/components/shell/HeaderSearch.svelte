@@ -4,7 +4,7 @@
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import { resetFocusAfterNavigation } from '@yesid/ui/brand';
 	import { Input } from '@yesid/ui/input';
-	import { delocalizePath, localizeHref, type Locale } from '#lib/i18n/index.ts';
+	import { delocalizePath, type Locale } from '#lib/i18n/index.ts';
 	import { navPillCopy } from '#lib/i18n/messages.ts';
 	import { createAddressLookup } from '#lib/search/addressLookup.svelte.ts';
 	import { readLiveMapChoice } from '#lib/search/liveMapChoice.ts';
@@ -20,7 +20,7 @@
 	import type { LivePresentation } from '#lib/live/livePresentation.ts';
 	import { headerSearchCopy, searchListNotice } from './headerSearch.copy.ts';
 	import SearchResultsList from './SearchResultsList.svelte';
-	import { carryFrameState } from '#lib/site/frameState.ts';
+	import { frameLink } from '#lib/site/frameRoutes.ts';
 
 	interface Props {
 		locale: Locale;
@@ -68,20 +68,10 @@
 		queryState === 'ready' && (list.groups.length > 0 || !list.pending || address !== null),
 	);
 	const shown = $derived((open || sheet !== null) && queryState !== 'empty');
-	const localized = (href: string) => carryFrameState(localizeHref(href, locale, providerId), url);
-	const localizedHit = (href: string) => {
-		const raw = localizeHref(href, locale, providerId);
-		const target = new URL(raw, url);
-		const explicitMode = target.searchParams.get('frameMode');
-		const carried = carryFrameState(raw, url);
-		if (!explicitMode) return carried;
-		const finalTarget = new URL(carried, url);
-		finalTarget.searchParams.set('frameMode', explicitMode);
-		return finalTarget.pathname + finalTarget.search + finalTarget.hash;
-	};
+	const localized = (href: string) => frameLink(href, { locale, city: providerId, source: url });
 	const hrefs = $derived({
 		hit: (hit: SearchHit) =>
-			localizedHit(
+			localized(
 				searchHitHref(hit, { path: delocalizePath(url.pathname), params: url.searchParams }),
 			),
 		all: localized(searchPageHref(text, searchScope(list.groups[0]?.kind ?? null))),

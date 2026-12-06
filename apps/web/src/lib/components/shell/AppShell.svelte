@@ -3,7 +3,8 @@
 	import type { LivePresentation } from '#lib/live/livePresentation.ts';
 	import type { NavigationLifecycle } from '@yesid/ui/brand';
 	import { setContext, type Snippet } from 'svelte';
-	import { DEFAULT_LOCALE, delocalizePath, getLocale, type Locale } from '#lib/i18n/index.ts';
+	import { DEFAULT_LOCALE, getLocale, type Locale } from '#lib/i18n/index.ts';
+	import { frameRouteForPath } from '#lib/site/frameRoutes.ts';
 	import { providerHasAlerts } from '#lib/providers/providers.ts';
 	import type { SearchList } from '#lib/search/transitSearch.ts';
 	import { AppFrame, AnnouncementBanner, type SurfaceRailContext } from '@yesid/ui/layout';
@@ -95,7 +96,7 @@
 	const noAlertChoices = $derived(
 		provider != null &&
 			!providerHasAlerts(provider) &&
-			delocalizePath(url.pathname).replace(/\/$/, '') === '/alerts',
+			frameRouteForPath(url.pathname)?.id === 'alerts',
 	);
 	const usesAboutRail = $derived(!fullViewport && frame.usesAboutRail && !noAlertChoices);
 	const aboutLabel = $derived(frame.mode === 'live' ? copy.aboutLiveFigures : copy.aboutFigures);

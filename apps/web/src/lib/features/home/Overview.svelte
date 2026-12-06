@@ -4,9 +4,9 @@
 	import { whenAll, type Awaitable } from '#lib/site/ready.ts';
 	import { DashboardGrid } from '@yesid/ui/layout';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import { localizeHref } from '#lib/i18n/routing.ts';
 	import { page } from '$app/state';
-	import { carryFrameState, recordStart } from '#lib/site/frameState.ts';
+	import { frameLink } from '#lib/site/frameRoutes.ts';
+	import { recordStart } from '#lib/site/frameState.ts';
 	import { pinnedRecordUrl } from '../record/recordScreen.ts';
 	import {
 		agencyName,
@@ -146,17 +146,25 @@
 	);
 
 	function link(path: string, live = false) {
-		const source = new URL(pinned);
-		if (live) source.searchParams.set('frameMode', 'live');
-		return carryFrameState(localizeHref(path, locale, provider), source);
+		return frameLink(path, {
+			locale,
+			city: provider,
+			source: new URL(pinned),
+			...(live ? { mode: 'live' as const } : {}),
+		});
 	}
 
 	function file(section: string, label: string) {
-		const url = new URL(href);
-		url.searchParams.set('provider', provider);
-		url.searchParams.set('recordFrom', record.period.from);
-		url.searchParams.set('recordTo', record.period.to);
-		return { href: recordSectionLinks(url, section).csv, label };
+		const base = new URL(href);
+		const target = new URL(
+			frameLink(base.pathname + base.search, {
+				locale,
+				city: provider,
+				params: { recordFrom: record.period.from, recordTo: record.period.to },
+			}),
+			base,
+		);
+		return { href: recordSectionLinks(target, section).csv, label };
 	}
 
 	const files = $derived([

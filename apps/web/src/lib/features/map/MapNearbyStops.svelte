@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { Button } from '@yesid/ui/button';
 	import type { WithDistance } from '#lib/components/map/index.ts';
-	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
+	import type { Locale } from '#lib/i18n/index.ts';
+	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import { distanceReading } from '#lib/site/presenter.ts';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
@@ -54,7 +55,7 @@
 					code={stop.code ?? stop.id}
 					name={stopDisplayName(stop.name)}
 					detail={details.get(stop.id)}
-					href={localizeHref(`/stop/${encodeURIComponent(stop.id)}?frameMode=live`, locale, city)}
+					href={frameLink(`/stop/${encodeURIComponent(stop.id)}`, { locale, city, mode: 'live' })}
 					onselect={() => {
 						trackEvent('Nearby Stop');
 						onselect(stop);

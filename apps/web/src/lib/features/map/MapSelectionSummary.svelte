@@ -1,9 +1,8 @@
 <script lang="ts">
 	import { RoutePlate, StatusMark } from '@yesid/ui/brand';
-	import { intl, localizeHref, type Locale } from '#lib/i18n/index.ts';
+	import { intl, type Locale } from '#lib/i18n/index.ts';
 	import { absenceShort } from '#lib/site/absence.ts';
-	import { carryFrameState } from '#lib/site/frameState.ts';
-	import { stopViewHref } from '#lib/site/stopFrame.ts';
+	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import { liveStatusWords } from '#lib/site/presenter.ts';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
@@ -40,11 +39,12 @@
 	const tr = (en: string, fr: string) => (locale === 'fr' ? fr : en);
 
 	function pageHref(kind: 'lines' | 'stop', id: string, mode: 'live' | 'record') {
-		const path = localizeHref(`/${kind}/${encodeURIComponent(id)}`, locale, city);
-		const target = new URL(carryFrameState(path, url), url);
-		target.searchParams.set('frameMode', mode);
-		const view = kind === 'stop' ? stopViewHref(target, mode) : target;
-		return view.pathname + view.search;
+		return frameLink(`/${kind}/${encodeURIComponent(id)}`, {
+			locale,
+			city,
+			mode,
+			source: url,
+		});
 	}
 </script>
 

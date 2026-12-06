@@ -5,7 +5,6 @@
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import RecordBandBar from '../record/charts/RecordBandBar.svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import { localizeHref } from '#lib/i18n/routing.ts';
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
 	import {
 		captureDisplayState,
@@ -13,7 +12,7 @@
 		type CaptureSnapshot,
 		type CaptureTripReport,
 	} from '#lib/live/captureSnapshot.ts';
-	import { carryFrameState } from '#lib/site/frameState.ts';
+	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import { page } from '$app/state';
 	import {
 		agencyName,
@@ -106,14 +105,15 @@
 	const display = transitDisplay();
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	const agency = $derived(agencyName(operator, page.data.provider));
-	const link = (path: string) => carryFrameState(localizeHref(path, locale, city), url);
+	const link = (
+		path: string,
+		options?: { mode?: 'live' | 'record'; params?: Record<string, string> },
+	) => frameLink(path, { locale, city, source: url, ...options });
 	const stopHref = (id: string) => link('/stop/' + encodeURIComponent(id));
-	const share = $derived.by(() => {
-		const target = new URL(url);
-		target.searchParams.set('provider', city);
-		target.searchParams.set('frameMode', 'live');
-		return target.href;
-	});
+	const share = $derived(
+		new URL(frameLink(url.pathname + url.search + url.hash, { locale, city, mode: 'live' }), url)
+			.href,
+	);
 	const punctuality = $derived(
 		record?.sections.find(({ section }) => section === 'punctuality')?.answer,
 	);
@@ -363,7 +363,7 @@
 					{stopNames}
 					pending={waiting && hasAlerts}
 					tracked={hasAlerts}
-					href={link('/alerts?frameMode=live&' + new URLSearchParams({ route: line }))}
+					href={link('/alerts', { mode: 'live', params: { route: line } })}
 				/>
 			</div>
 		{/if}
@@ -376,7 +376,7 @@
 			<AboutLiveFigures
 				{locale}
 				{operator}
-				healthLink={link('/status?frameMode=live')}
+				healthLink={link('/status', { mode: 'live' })}
 				captureAge={age}
 			/>
 		{/if}

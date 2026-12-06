@@ -5,9 +5,6 @@ import {
 	RECORD_START,
 	distinctRouteTypes,
 	frameDateLimit,
-	lineFrameView,
-	mapLayerFor,
-	networkRecordView,
 	parseFrameDayType,
 	parseFrameRouteType,
 	parseFrameState,
@@ -15,11 +12,10 @@ import {
 	receiptFrameParams,
 	recordAnswerPeriod,
 	resolveCityRouteType,
-	stopFrameView,
 	unpublishedRecordDates,
 	type FrameClock,
 } from '#lib/site/frameState.ts';
-import { classifyFrameRoute } from '#lib/site/routes.ts';
+import { frameRouteForPath, resolveScreenMode } from '#lib/site/frameRoutes.ts';
 import { frameCopy } from './frameCopy.ts';
 
 export { frameCopy };
@@ -30,47 +26,26 @@ export function frameControlsState(
 	errorPage = false,
 	availableRouteTypes: readonly number[] = [],
 ) {
-	const {
-		path,
-		recordOnly,
-		line,
-		stop,
-		vehicle,
-		departure,
-		map,
-		liveOnly,
-		reading,
-		multiDayCutPath,
-		usesFrameRecord,
-	} = classifyFrameRoute(url.pathname);
-	const showRail = !errorPage && !reading;
-	const params =
-		path === '/receipt' ? receiptFrameParams(url.searchParams, clock) : url.searchParams;
+	const route = frameRouteForPath(url.pathname);
+	const recordOnly = route?.mode === 'record-only';
+	const liveOnly = route?.mode === 'live-only';
+	const map = route?.id === 'map';
+	const detail = route?.id === 'line' || route?.id === 'stop';
+	const usesFrameRecord = route?.usesFrameRecord ?? false;
+	const showRail = !errorPage && (route?.rail ?? true);
+	const params = route?.legacyDateParam
+		? receiptFrameParams(url.searchParams, clock)
+		: url.searchParams;
 	const parsed = parseFrameState(params, clock);
-	let mode = parsed.mode;
-	if (recordOnly) mode = 'record';
-	else if (liveOnly) mode = 'live';
-	else if (line) mode = lineFrameView(url) === 'live' ? 'live' : 'record';
-	else if (stop) mode = stopFrameView(url);
-	else if (map) mode = mapLayerFor(url.searchParams) === 'live' ? 'live' : 'record';
-	else if (path === '/network') mode = networkRecordView(url) ? 'record' : 'live';
+	const mode = resolveScreenMode(route, url);
 	const usesAboutRail =
 		!errorPage &&
-		(multiDayCutPath ||
-			vehicle ||
-			path === '/alerts' ||
-			path === '/status' ||
-			path === '/schedule-changes' ||
-			path === '/fleet-supply' ||
-			path === '/blocks' ||
-			(mode === 'record' && departure));
+		(route?.aboutRail === 'always' || (route?.aboutRail === 'record' && mode === 'record'));
 	const routeTypes = distinctRouteTypes(availableRouteTypes.map((type) => ({ type })));
-	const showDayCut = !errorPage && mode === 'record' && (multiDayCutPath || vehicle || map);
-	const showHourCut = !errorPage && mode === 'record' && (multiDayCutPath || map);
-	const modeCutPath = multiDayCutPath && !line && !stop;
+	const showDayCut = !errorPage && mode === 'record' && Boolean(route?.cuts.day);
+	const showHourCut = !errorPage && mode === 'record' && Boolean(route?.cuts.hour);
 	// Live and Record both slice by vehicle type on the Overview, Network, Vehicles and Map.
-	const showModeCut =
-		!errorPage && routeTypes.length >= 2 && (modeCutPath || path === '/vehicles' || map);
+	const showModeCut = !errorPage && routeTypes.length >= 2 && Boolean(route?.cuts.mode);
 	const mapCuts = map ? readMapRecordCuts(url.searchParams) : undefined;
 	const day_type =
 		parsed.day_type ?? (map ? parseFrameDayType(mapCuts?.dayType ?? null) : undefined);
@@ -85,7 +60,7 @@ export function frameControlsState(
 			? mapCuts.dayType
 			: undefined;
 	const period =
-		mode === 'record' && path !== '/download' && (usesFrameRecord || map)
+		mode === 'record' && route?.clampsRecordPeriod
 			? recordAnswerPeriod(parsed.period, clock)
 			: parsed.period;
 	const start = clock.recordStart ?? RECORD_START;
@@ -116,7 +91,7 @@ export function frameControlsState(
 		showViewHint: showRail && !recordOnly && !liveOnly && !map,
 		recordOnly,
 		liveOnly,
-		detail: line || stop,
+		detail,
 		map,
 		usesFrameRecord,
 		// A link whose dates fall before the city's record is answered with other dates: say so once.

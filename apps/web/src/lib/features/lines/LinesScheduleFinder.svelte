@@ -2,13 +2,13 @@
 	import { untrack } from 'svelte';
 	import { FilterSummary, filterCountText } from '@yesid/ui/brand';
 	import { StateNotice } from '@yesid/ui/feedback';
-	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
+	import type { Locale } from '#lib/i18n/index.ts';
 	import { transitTerms } from '#lib/i18n/transitTerms.copy.ts';
 	import { routeFor } from '#lib/nav/index.ts';
 	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import type { RouteIndexEntry } from '#lib/schemas/routes_index.ts';
 	import { publishesLiveFeeds } from '#lib/site/dayOneRecord.ts';
-	import { carryFrameState } from '#lib/site/frameState.ts';
+	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import { countLabels as countTemplates, countedUnit } from '#lib/site/presenter.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import ListingScreen from '../listing/ListingScreen.svelte';
@@ -51,20 +51,17 @@
 		return operator ? `${operator}${locale === 'fr' ? '\u00a0' : ''}: ${count}` : count;
 	});
 	// With no record to open, a line's page is worth reading in Live now.
-	const lineSource = $derived.by(() => {
-		const source = new URL(url);
-		if (publishesLiveFeeds(provider)) source.searchParams.set('frameMode', 'live');
-		return source;
-	});
 	const all = $derived(
 		lineRecordRows(routes, provider, null, null, locale).map((row) => {
 			const { number, name, label } = display.lineName(row.id);
 			return {
 				id: row.id,
-				href: carryFrameState(
-					localizeHref(routeFor({ kind: 'line', id: row.id }), locale, provider?.id),
-					lineSource,
-				),
+				href: frameLink(routeFor({ kind: 'line', id: row.id }), {
+					locale,
+					city: provider?.id,
+					source: url,
+					...(publishesLiveFeeds(provider) ? { mode: 'live' as const } : {}),
+				}),
 				label: name ?? number ?? label,
 				// Every row carries its plate, the route ID when the timetable gives no number.
 				plate: { code: number ?? row.id, scheduleOnly: row.noLive },

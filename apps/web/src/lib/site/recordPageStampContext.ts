@@ -1,5 +1,5 @@
 import { getContext, setContext } from 'svelte';
-import { isReportPrintPath } from './routes.ts';
+import { routePrintsRecord } from './frameRoutes.ts';
 
 const KEY = Symbol('record page stamp');
 
@@ -22,7 +22,5 @@ export function recordPrints(
 	url: { pathname: string; searchParams: { get(name: string): string | null } } | undefined,
 	recordStamp: string | undefined,
 ) {
-	if (!url) return false;
-	if (url.searchParams.get('frameMode') === 'record') return true;
-	return Boolean(recordStamp) && isReportPrintPath(url.pathname);
+	return routePrintsRecord(url, recordStamp);
 }

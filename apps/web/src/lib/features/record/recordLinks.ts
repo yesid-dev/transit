@@ -20,7 +20,6 @@ export function recordCsvHref(
 ): string {
 	const target = new URL(localizeHref(path, locale, city), origin);
 	target.pathname = `${target.pathname.replace(/\/$/, '')}/record.csv`;
-	target.searchParams.set('provider', city);
 	for (const [key, value] of Object.entries(params)) {
 		if (value) target.searchParams.set(key, value);
 	}

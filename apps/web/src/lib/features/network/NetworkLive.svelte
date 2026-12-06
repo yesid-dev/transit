@@ -6,13 +6,12 @@
 	import RecordBandBar from '../record/charts/RecordBandBar.svelte';
 	import type { DataTableColumn } from '@yesid/ui/table';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import { localizeHref } from '#lib/i18n/routing.ts';
 	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 	import { captureNetwork, routeTypeMap } from '#lib/live/captureProjection.ts';
 	import LiveModeNotice from '#lib/components/shared/LiveModeNotice.svelte';
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
 	import { captureDisplayState, type CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
-	import { carryFrameState } from '#lib/site/frameState.ts';
+	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import {
 		countedUnit,
 		departureAt,
@@ -85,14 +84,12 @@
 	]);
 
 	function lineHref(routeId: string) {
-		return carryFrameState(
-			localizeHref(
-				'/lines/' + encodeURIComponent(routeId) + '?frameMode=live',
-				locale,
-				city ?? undefined,
-			),
-			url,
-		);
+		return frameLink('/lines/' + encodeURIComponent(routeId), {
+			locale,
+			city,
+			source: url,
+			mode: 'live',
+		});
 	}
 
 	function reading(

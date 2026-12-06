@@ -3,7 +3,7 @@
 	import type { Snippet } from 'svelte';
 	import './stopCards.css';
 	import { page } from '$app/state';
-	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
+	import type { Locale } from '#lib/i18n/index.ts';
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
 	import LiveTripReport from '#lib/live/LiveTripReport.svelte';
 	import {
@@ -12,7 +12,7 @@
 		type CaptureTripReport,
 	} from '#lib/live/captureSnapshot.ts';
 	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
-	import { carryFrameState } from '#lib/site/frameState.ts';
+	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import {
 		agencyName,
 		frenchAgency,
@@ -79,7 +79,8 @@
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	const agency = $derived(agencyName(operator, page.data.provider));
 	const title = $derived(t('Next vehicles at this stop', 'Prochains véhicules à cet arrêt'));
-	const link = (path: string) => carryFrameState(localizeHref(path, locale, city), url);
+	const link = (path: string, mode?: 'live' | 'record') =>
+		frameLink(path, { locale, city, source: url, ...(mode ? { mode } : {}) });
 	const display = transitDisplay();
 	const predictionPageSize = 6;
 	const predictionsShape = {
@@ -265,7 +266,7 @@
 					stopNames={{ [id]: name }}
 					scope={{ kind: 'stop', id, lines }}
 					tracked={hasAlerts}
-					href={link('/alerts?frameMode=live')}
+					href={link('/alerts', 'live')}
 				/>
 			{/if}
 		</div>
@@ -275,7 +276,7 @@
 			<AboutLiveFigures
 				{locale}
 				{operator}
-				healthLink={link('/status?frameMode=live')}
+				healthLink={link('/status', 'live')}
 				errorLink={link('/metrics#about-transit')}
 				scope={t(
 					'Agency predictions for this stop. The count includes trips expected here in the next 15 minutes.',
