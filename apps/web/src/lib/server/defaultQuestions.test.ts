@@ -281,6 +281,7 @@ it('keeps the source date in the network corridor response', async () => {
 
 it('runs one question at a time and waits only on engine or transport backpressure', async () => {
 	let clock = 0;
+	let busyAnswers = 0;
 	const starts: number[] = [];
 	const urls = Array.from({ length: 64 }, (_, index) => `https://example.test/v2/${index}`);
 	const { requests } = await warmQuestions(urls, {
@@ -293,7 +294,9 @@ it('runs one question at a time and waits only on engine or transport backpressu
 				clock += 5_000;
 				return Response.json({});
 			}
-			if (index === 1) return new Response(null, { status: 503, headers: { 'Retry-After': '60' } });
+			// Busy once: the same question is asked again after the engine's Retry-After.
+			if (index === 1 && busyAnswers++ === 0)
+				return new Response(null, { status: 503, headers: { 'Retry-After': '60' } });
 			if (index === 2) return Response.json({}, { headers: { 'X-Transit-Answer': 'last-good' } });
 			if (index === 3) throw new Error('connection error');
 			if (index === 4)
@@ -304,11 +307,11 @@ it('runs one question at a time and waits only on engine or transport backpressu
 			return Response.json({});
 		},
 	});
-	expect(starts.slice(0, 6)).toEqual([0, 5_000, 65_000, 65_000, 80_000, 80_000]);
+	expect(starts.slice(0, 7)).toEqual([0, 5_000, 65_000, 65_000, 65_000, 80_000, 80_000]);
 	expect(starts.at(-1)).toBe(80_000);
 	expect(requests.slice(0, 7).map(({ outcome }) => outcome)).toEqual([
 		'answered',
-		'busy',
+		'answered',
 		'failed',
 		'failed',
 		'deferred',
@@ -316,6 +319,8 @@ it('runs one question at a time and waits only on engine or transport backpressu
 		'deferred',
 	]);
 	expect(requests).toHaveLength(urls.length);
+	expect(requests[1]).toMatchObject({ outcome: 'answered', busyRetries: 1 });
+	expect(starts).toHaveLength(urls.length + 1);
 });
 
 it('sends the existing bearer only to the protected route on the Transit proxy', async () => {
