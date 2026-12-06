@@ -4,10 +4,10 @@ import {
 	agencyMessage,
 	type AgencyMessage,
 	type AgencyMessagePeriod,
+	type AgencyTranslation,
 } from '#lib/site/agencyMessages.ts';
 import { effectLabel } from '#lib/features/alerts/gtfsAlertLabels.ts';
 import type { CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
-import type { Alert } from '#lib/schemas/generated/live_alerts.ts';
 import { isGenericAlertHeading } from '#lib/features/alerts/alertDisplay.ts';
 
 export type AlertCard = AgencyMessage & {
@@ -37,6 +37,17 @@ function periodInstant(value: string | null) {
 	return Number.isFinite(instant) ? instant : value;
 }
 
+function mergeTranslations(
+	base: AgencyTranslation | undefined,
+	extra: AgencyTranslation | undefined,
+): AgencyTranslation {
+	const merged: Record<string, string | null | undefined> = { ...base };
+	for (const [lang, value] of Object.entries(extra ?? {})) {
+		if (value?.trim() && !merged[lang]?.trim()) merged[lang] = value;
+	}
+	return merged;
+}
+
 /** Match the readable text in both languages and the same set of active intervals. */
 export function groupAlertCards(
 	cards: readonly AlertCard[],
@@ -47,7 +58,7 @@ export function groupAlertCards(
 	for (const card of cards) {
 		const text = (['en', 'fr'] as const).map((locale) => {
 			const { title, body } = agencyMessage(card, locale);
-			return [title, body].map((part) => part && [part.lang, normalizedNoticeText(part.text)]);
+			return [title, body].map((part) => part && normalizedNoticeText(part.text));
 		});
 		const intervals = [
 			...new Set(
@@ -69,7 +80,9 @@ export function groupAlertCards(
 			group.routes = [...new Set([...group.routes, ...card.routes])];
 			group.stops = [...new Set([...group.stops, ...card.stops])];
 			if (group.effect !== card.effect) group.effect = null;
-			group.url = { ...card.url, ...group.url };
+			group.header = mergeTranslations(group.header, card.header);
+			group.description = mergeTranslations(group.description, card.description);
+			if (group.url || card.url) group.url = mergeTranslations(group.url, card.url);
 		} else {
 			groups.set(key, {
 				...card,
@@ -127,32 +140,6 @@ type LiveAlert = NonNullable<CaptureSnapshot['alerts']>[number];
  */
 export function liveNoticeCount(alerts: readonly LiveAlert[], now: number) {
 	return groupAlertCards(liveAlertCards(alerts, now)).length;
-}
-
-/** A published alert file's entry in the shape of a live capture's alert. */
-export function captureAlertOf(alert: Alert): LiveAlert {
-	const texts = (fr: string | null | undefined, en: string | null | undefined) =>
-		Object.fromEntries(
-			Object.entries({ fr, en }).filter((entry): entry is [string, string] => !!entry[1]),
-		);
-	return {
-		id: alert.id,
-		header: texts(alert.header_text, alert.header_text_en),
-		description: texts(alert.description, alert.description_en),
-		url: texts(alert.url, alert.url_en),
-		cause: alert.cause ?? null,
-		effect: alert.effect ?? null,
-		severity: alert.severity_level ?? null,
-		routes: alert.routes ?? [],
-		stops: alert.stops ?? [],
-		periods: (alert.active_periods?.length
-			? alert.active_periods
-			: [{ start_utc: alert.start_utc, end_utc: alert.end_utc }]
-		).map(
-			({ start_utc, end_utc }) =>
-				[start_utc ?? null, end_utc ?? null] as [string | null, string | null],
-		),
-	};
 }
 
 export function liveAlertCards(

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-	captureAlerts,
+	captureAlertsMeta,
 	captureNetwork,
 	captureVehicles,
 	vehicleRouteType,
@@ -42,6 +42,18 @@ export const liveSummarySchema = z.object({
 export type LiveSummary = z.infer<typeof liveSummarySchema>;
 export type LateLine = z.infer<typeof lateLine>;
 
+/** Alerts metadata and active notice count directly from the language-keyed capture alerts. */
+export function liveAlertsSummary(
+	snapshot: CaptureSnapshot,
+	now: number,
+): NonNullable<LiveSummary['alerts']> {
+	return {
+		...captureAlertsMeta(snapshot, now),
+		alerts: [],
+		alert_count: liveNoticeCount(snapshot.alerts ?? [], now),
+	};
+}
+
 /**
  * The summary, worked out with the same projections the full capture goes through. With a
  * vehicle type (the rail's Mode), the network reading and late lines count only that type.
@@ -63,9 +75,8 @@ export function liveSummary(
 				);
 	let alerts: LiveSummary['alerts'] = null;
 	try {
-		const file = captureAlerts(snapshot, now);
 		// The notices in effect now, as Service alerts counts them live, not every published copy.
-		alerts = { ...file, alerts: [], alert_count: liveNoticeCount(snapshot.alerts ?? [], now) };
+		alerts = liveAlertsSummary(snapshot, now);
 	} catch {
 		// No live alerts feed in this capture: the card reads it as unavailable, as before.
 	}

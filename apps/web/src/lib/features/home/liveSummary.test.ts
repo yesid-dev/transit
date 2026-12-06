@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { captureAlerts, captureNetwork, captureVehicles } from '#lib/live/captureProjection.ts';
 import { captureSnapshotSchema } from '#lib/live/captureSnapshot.ts';
+import { AlertsFileSchema } from '#lib/schemas/alerts.ts';
 import { ManifestSchema } from '#lib/schemas/manifest.ts';
 import { liveSummary, liveSummarySchema } from './liveSummary';
 import {
@@ -346,9 +347,22 @@ it('preserves untagged ("") and BCP-47 alert text in captureAlerts', () => {
 				stops: [],
 				periods: [[stamp, null]],
 			},
+			{
+				id: 'mixed-en-untagged',
+				header: { en: 'Your stop', '': 'Stop 402 moved north' },
+				description: { en: 'Follow posted signs.', '': 'Follow posted signs.' },
+				url: {},
+				cause: null,
+				effect: 'DETOUR',
+				severity: null,
+				routes: ['2'],
+				stops: [],
+				periods: [[stamp, null]],
+			},
 		],
 	};
 	const projected = captureAlerts(captureSnapshotSchema.parse(raw), now);
+	expect(() => AlertsFileSchema.parse(projected)).not.toThrow();
 	expect(projected.alerts[0]).toMatchObject({
 		header_key: 'STOP CLOSURE - Robb Ave Roadwork',
 		header_text: 'STOP CLOSURE - Robb Ave Roadwork',
@@ -357,6 +371,11 @@ it('preserves untagged ("") and BCP-47 alert text in captureAlerts', () => {
 		description_en: null,
 		url: 'https://bctransit.com/alerts/1',
 		url_en: null,
+		message: {
+			header_language: null,
+			description_language: null,
+			url_language: null,
+		},
 	});
 	expect(projected.alerts[1]).toMatchObject({
 		header_key: 'Fermeture du pont',
@@ -364,5 +383,102 @@ it('preserves untagged ("") and BCP-47 alert text in captureAlerts', () => {
 		header_text_en: 'Bridge closure',
 		description: null,
 		description_en: 'Use detour.',
+		message: {
+			header_language: 'fr',
+			description_language: null,
+			url_language: null,
+		},
+	});
+	expect(projected.alerts[2]).toMatchObject({
+		header_text: 'Stop 402 moved north',
+		header_text_en: 'Your stop',
+		description: 'Follow posted signs.',
+		description_en: 'Follow posted signs.',
+		message: {
+			header_language: null,
+			description_language: null,
+			url_language: null,
+		},
 	});
 });
+
+it.each([
+	[
+		'tagged en plus untagged copy of identical text',
+		[
+			{ header: { en: 'Detour on Main' }, description: { en: 'Use 5th Ave.' } },
+			{ header: { '': 'Detour on Main' }, description: { '': 'Use 5th Ave.' } },
+		],
+		1,
+	],
+	[
+		'tagged fr plus untagged copy of identical text',
+		[
+			{ header: { fr: 'Travaux sur Beaubien' }, description: { fr: 'Utilisez le détour.' } },
+			{ header: { '': 'Travaux sur Beaubien' }, description: { '': 'Utilisez le détour.' } },
+		],
+		1,
+	],
+	[
+		'only untagged text with duplicate copy',
+		[
+			{ header: { '': 'STOP CLOSURE - Robb Ave' }, description: { '': 'Use Cooke Ave.' } },
+			{ header: { '': 'STOP CLOSURE - Robb Ave' }, description: { '': 'Use Cooke Ave.' } },
+		],
+		1,
+	],
+	[
+		'fully tagged en and fr notices',
+		[
+			{
+				header: { en: 'Bridge closure', fr: 'Fermeture du pont' },
+				description: { en: 'Shuttle in service.', fr: 'Navette en service.' },
+			},
+			{
+				header: { en: 'Bridge closure', fr: 'Fermeture du pont' },
+				description: { en: 'Shuttle in service.', fr: 'Navette en service.' },
+			},
+			{
+				header: { en: 'Stop moved', fr: 'Arrêt déplacé' },
+				description: { en: '50 m north.', fr: '50 m au nord.' },
+			},
+		],
+		2,
+	],
+] as const)(
+	'counts %s alike on the summary and fallback paths',
+	async (_label, entries, expectedCount) => {
+		const raw = {
+			...capture('stm'),
+			alerts: entries.map((entry, index) => ({
+				id: `alert-${index}`,
+				header: entry.header,
+				description: entry.description,
+				url: {},
+				cause: null,
+				effect: null,
+				severity: null,
+				routes: ['24'],
+				stops: [],
+				periods: [[stamp, null]],
+			})),
+		};
+		const snapshot = captureSnapshotSchema.parse(raw);
+		const summary = liveSummary(snapshot, now);
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: RequestInfo | URL) =>
+				String(url).startsWith('/api/live-summary?')
+					? Response.json({ state: 'unavailable' }, { status: 503 })
+					: Response.json(raw),
+			),
+		);
+		const fallbackAlerts = await liveSummaryReader.alerts({
+			manifest,
+			signal: new AbortController().signal,
+		});
+		expect(summaryAlertCount(fallbackAlerts)).toBe(summary.alerts?.alert_count);
+		expect(summary.alerts?.alert_count).toBe(expectedCount);
+		expect(summaryAlertCount(fallbackAlerts)).toBe(expectedCount);
+	},
+);
