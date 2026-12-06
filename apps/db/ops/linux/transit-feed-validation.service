@@ -25,7 +25,8 @@ TimeoutStartSec=2h30min
 # Let one OOM-killed validator child stop and be recorded without ending the whole run.
 OOMPolicy=continue
 MemoryAccounting=yes
-MemoryMax=5G
+# Room for the validator at its largest heap, the Python process and file cache.
+MemoryMax=8G
 Nice=19
 CPUWeight=5
 CPUQuota=100%

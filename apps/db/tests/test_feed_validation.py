@@ -895,8 +895,8 @@ def test_standin_oom_retries_once_at_ceiling_and_clears_partial_output(tmp_path)
     tools, log_path = _standin_tools(
         tmp_path,
         {
-            "schedule": {"action": "oom_below", "min_heap_mb": 3072, "write_partial": True},
-            "trip_updates": {"action": "oom_below", "min_heap_mb": 3072, "write_partial": True},
+            "schedule": {"action": "oom_below", "min_heap_mb": 6144, "write_partial": True},
+            "trip_updates": {"action": "oom_below", "min_heap_mb": 6144, "write_partial": True},
         },
     )
 
@@ -909,9 +909,9 @@ def test_standin_oom_retries_once_at_ceiling_and_clears_partial_output(tmp_path)
     calls = _read_calls(log_path)
     assert [(c["target"], c["heap_mb"]) for c in calls] == [
         ("schedule", 2048),
-        ("schedule", 3072),
+        ("schedule", 6144),
         ("trip_updates", 2048),
-        ("trip_updates", 3072),
+        ("trip_updates", 6144),
     ]
 
 
@@ -931,30 +931,30 @@ def test_standin_oom_at_ceiling_stops_after_second_attempt_with_ceiling_reason(t
     document = _audit(tmp_path, declaration, raw, tools=tools)
 
     assert document["schedule"]["status"] == "failed"
-    assert document["schedule"]["error"] == "validator_out_of_memory_3072m"
+    assert document["schedule"]["error"] == "validator_out_of_memory_6144m"
     assert document["schedule"]["counts"] is None
     assert document["realtime"]["status"] == "failed"
-    assert document["realtime"]["error"] == "validator_out_of_memory_3072m"
+    assert document["realtime"]["error"] == "validator_out_of_memory_6144m"
     by_endpoint = {r["endpoint"]: r for r in document["realtime"]["endpoints"]}
-    assert by_endpoint["trip_updates"]["error"] == "validator_out_of_memory_3072m"
+    assert by_endpoint["trip_updates"]["error"] == "validator_out_of_memory_6144m"
     calls = _read_calls(log_path)
     assert [(c["target"], c["heap_mb"]) for c in calls] == [
         ("schedule", 2048),
-        ("schedule", 3072),
+        ("schedule", 6144),
         ("trip_updates", 2048),
-        ("trip_updates", 3072),
+        ("trip_updates", 6144),
     ]
 
     # When already starting at the ceiling, OOM is not retried a second time.
     at_ceiling, ceiling_log = _standin_tools(
         tmp_path / "at-ceiling",
         {"default": {"action": "oom_below", "min_heap_mb": 9999}},
-        max_heap_mb=3072,
+        max_heap_mb=6144,
         realtime=False,
     )
     ceiling_doc = _audit(tmp_path, declaration, raw, tools=at_ceiling)
-    assert ceiling_doc["schedule"]["error"] == "validator_out_of_memory_3072m"
-    assert [(c["target"], c["heap_mb"]) for c in _read_calls(ceiling_log)] == [("schedule", 3072)]
+    assert ceiling_doc["schedule"]["error"] == "validator_out_of_memory_6144m"
+    assert [(c["target"], c["heap_mb"]) for c in _read_calls(ceiling_log)] == [("schedule", 6144)]
 
 
 def test_standin_distinguishes_all_stop_reasons_and_redacts_outside_paths(tmp_path):
@@ -1028,10 +1028,9 @@ def test_standin_distinguishes_all_stop_reasons_and_redacts_outside_paths(tmp_pa
     assert by_endpoint["trip_updates"]["error"] == "validator_out_of_memory_2048m"
     assert by_endpoint["vehicle_positions"]["error"] == "validator_exit_1"
     assert by_endpoint["service_alerts"]["error"] == "validator_timeout"
+    # With no endpoint checked, the section carries the first stop's reason as one code.
     assert document["realtime"]["status"] == "failed"
-    assert "validator_out_of_memory_2048m" in document["realtime"]["error"]
-    assert "validator_exit_1" in document["realtime"]["error"]
-    assert "validator_timeout" in document["realtime"]["error"]
+    assert document["realtime"]["error"] == "validator_out_of_memory_2048m"
 
     # None of these non-Java-OOM failures are retried.
     calls = _read_calls(log_path)
@@ -1055,7 +1054,7 @@ def test_standin_distinguishes_all_stop_reasons_and_redacts_outside_paths(tmp_pa
     assert not_started["schedule"]["error"] == "validator_not_started"
 
 
-def test_partly_failed_agency_reports_failed_realtime_and_matching_log_line(tmp_path):
+def test_partly_failed_agency_keeps_good_results_and_names_the_rest(tmp_path):
     declaration = _declaration(tmp_path)
     raw = _raw(tmp_path)
     _store_schedule(raw, _gtfs())
@@ -1077,13 +1076,14 @@ def test_partly_failed_agency_reports_failed_realtime_and_matching_log_line(tmp_
     document = _audit(tmp_path, declaration, raw, tools=tools)
 
     assert document["schedule"]["status"] == "ok"
-    assert document["realtime"]["status"] == "failed"
-    assert document["realtime"]["counts"] is None
-    assert document["realtime"]["notices"] == []
+    # The one endpoint that was checked still reports; the other two carry their own stop.
+    assert document["realtime"]["status"] == "ok"
+    assert document["realtime"]["error"] is None
+    assert document["realtime"]["counts"] is not None
     by_endpoint = {r["endpoint"]: r for r in document["realtime"]["endpoints"]}
     assert by_endpoint["service_alerts"]["status"] == "ok"
     assert by_endpoint["trip_updates"]["status"] == "failed"
-    assert by_endpoint["trip_updates"]["error"] == "validator_out_of_memory_3072m"
+    assert by_endpoint["trip_updates"]["error"] == "validator_out_of_memory_6144m"
     assert by_endpoint["vehicle_positions"]["status"] == "failed"
     assert (
         by_endpoint["vehicle_positions"]["error"]
@@ -1092,8 +1092,9 @@ def test_partly_failed_agency_reports_failed_realtime_and_matching_log_line(tmp_
     assert feed_validation._city_outcome(document) == "partial"
     summary = feed_validation._summary(document)
     assert summary.startswith(f"{CITY} 2026-06-01: partly; schedule ok (21 errors, 449 warnings)")
-    assert "realtime failed (1/3 endpoints ok;" in summary
-    assert "realtime ok" not in summary
+    assert "; 1/3 endpoints ok; trip_updates: validator_out_of_memory_6144m, " in summary
+    assert "vehicle_positions: validator_rejected_input: MissingRequiredFieldException" in summary
+    assert "realtime failed" not in summary
 
 
 def test_cli_mixed_run_exits_zero_writes_all_documents_and_prints_summary(tmp_path, monkeypatch):
@@ -1156,10 +1157,12 @@ def test_cli_mixed_run_exits_zero_writes_all_documents_and_prints_summary(tmp_pa
         in result.output
     )
     assert "city_part 2026-06-01: partly; schedule ok" in result.output
-    assert (
-        "city_part 2026-06-01: partly; schedule ok (21 errors, 449 warnings), "
-        "realtime failed (2/3 endpoints ok; validator_out_of_memory_3072m)" in result.output
+    part_line = next(line for line in result.output.splitlines() if line.startswith("city_part "))
+    assert part_line.startswith(
+        "city_part 2026-06-01: partly; schedule ok (21 errors, 449 warnings), realtime ok ("
     )
+    assert "; 2/3 endpoints ok; " in part_line
+    assert part_line.endswith(": validator_out_of_memory_6144m)")
     assert "city_fail 2026-06-01: not completed; schedule failed" in result.output
 
     for city in ("city_ok", "city_part", "city_fail"):
@@ -1169,8 +1172,113 @@ def test_cli_mixed_run_exits_zero_writes_all_documents_and_prints_summary(tmp_pa
 
     part_doc = json.loads((out / "validation" / "v1" / "city_part" / "latest.json").read_bytes())
     assert part_doc["schedule"]["status"] == "ok"
-    assert part_doc["realtime"]["status"] == "failed"
-    assert part_doc["realtime"]["error"] == "validator_out_of_memory_3072m"
+    assert part_doc["realtime"]["status"] == "ok"
+    stopped = [r for r in part_doc["realtime"]["endpoints"] if r["status"] == "failed"]
+    assert [r["error"] for r in stopped] == ["validator_out_of_memory_6144m"]
+
+
+def test_a_repeated_newest_capture_is_not_handed_to_the_validator():
+    def poll(second: int, payload: bytes) -> feed_validation.Poll:
+        return feed_validation.Poll(NOW + timedelta(seconds=second), payload)
+
+    # Captured every 30 s from a feed that refreshes every 60 s: each payload comes twice.
+    polls = [poll(0, b"a"), poll(30, b"a"), poll(60, b"b"), poll(90, b"b"), poll(120, b"c")]
+    kept = feed_validation.distinct_polls([*polls, poll(150, b"c")], 3)
+
+    assert [item.payload for item in kept] == [b"a", b"b", b"c"]
+    # Each kept poll is the first capture of its payload, so its time is when it appeared.
+    assert [item.captured_at_utc for item in kept] == [
+        polls[0].captured_at_utc,
+        polls[2].captured_at_utc,
+        polls[4].captured_at_utc,
+    ]
+    # A feed that returns to an earlier payload is still a change.
+    returned = feed_validation.distinct_polls([poll(0, b"a"), poll(30, b"b"), poll(60, b"a")], 3)
+    assert [item.payload for item in returned] == [b"a", b"b", b"a"]
+    assert feed_validation.distinct_polls([], 3) == []
+
+
+def test_repeated_captures_in_the_spool_still_give_every_endpoint_a_result(tmp_path, java):
+    declaration = _declaration(tmp_path)
+    raw = _raw(tmp_path)
+    _store_schedule(raw, _gtfs())
+    # Six captures, 30 s apart, of a feed whose content changes every second capture.
+    spool = RawSpool(tmp_path / "spool", CITY, max_bytes=1 << 30)
+    times = _poll_times(count=6)
+    for endpoint in REALTIME:
+        for index, at in enumerate(times):
+            payload = _feed(times[index - index % 2] - timedelta(seconds=5))
+            key = build_realtime_object_storage_path(
+                CITY, endpoint, at, sha256(payload).hexdigest()
+            )
+            spool.write_capture(key, payload)
+            spool.record_poll(endpoint, at, "stored", name=key.rsplit("/", 1)[-1], entity_count=0)
+
+    document = _audit(tmp_path, declaration, raw)
+
+    assert document["realtime"]["status"] == "ok"
+    for record in document["realtime"]["endpoints"]:
+        assert (record["status"], record["error"], record["poll_count"]) == ("ok", None, 3)
+    # Each endpoint was handed the first capture of each of its three contents.
+    assert len(java.realtime_calls) == len(REALTIME)
+    for call in java.realtime_calls:
+        assert call["modified"] == [times[0], times[2], times[4]]
+
+
+def test_realtime_validator_gets_a_schedule_copy_without_the_newer_areas_file(tmp_path):
+    def archive(areas: str | None) -> Path:
+        target = tmp_path / f"schedule-{len(list(tmp_path.glob('schedule-*')))}.zip"
+        with ZipFile(BytesIO(_gtfs())) as source, ZipFile(target, "w") as copy:
+            for info in source.infolist():
+                copy.writestr(info, source.read(info))
+            if areas is not None:
+                copy.writestr("areas.txt", areas)
+                copy.writestr("stop_areas.txt", "area_id,stop_id\nA,aR1\n")
+        return target
+
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+
+    # Fare areas: the file the realtime validator's reader misreads is left out, nothing else.
+    fares = archive("area_id,area_name\nA,Downtown\n")
+    copy = feed_validation.realtime_schedule(fares, workdir)
+    assert copy != fares and copy.parent == workdir
+    with ZipFile(fares) as before, ZipFile(copy) as after:
+        assert sorted(after.namelist()) == sorted(set(before.namelist()) - {"areas.txt"})
+        for name in after.namelist():
+            assert after.read(name) == before.read(name)
+
+    # The older form of the file, and an archive without it, are used exactly as published.
+    older = archive("area_id,wkt\nA,POLYGON EMPTY\n")
+    assert feed_validation.realtime_schedule(older, workdir) == older
+    plain = archive(None)
+    assert feed_validation.realtime_schedule(plain, workdir) == plain
+    # An unreadable archive is handed over as it is, for the validator to name.
+    broken = tmp_path / "schedule-broken.zip"
+    broken.write_bytes(b"not a zip")
+    assert feed_validation.realtime_schedule(broken, workdir) == broken
+
+
+def test_once_memory_ran_out_the_rest_of_the_agency_starts_at_the_larger_heap(tmp_path):
+    declaration = _declaration(tmp_path)
+    raw = _raw(tmp_path)
+    _store_schedule(raw, _gtfs())
+    _spool(tmp_path)
+    tools, log_path = _standin_tools(
+        tmp_path,
+        {
+            "schedule": {"action": "ok"},
+            "default": {"action": "oom_below", "min_heap_mb": 2500},
+        },
+    )
+
+    document = _audit(tmp_path, declaration, raw, tools=tools)
+
+    assert document["realtime"]["status"] == "ok"
+    assert all(r["status"] == "ok" for r in document["realtime"]["endpoints"])
+    realtime_heaps = [c["heap_mb"] for c in _read_calls(log_path) if c["target"] != "schedule"]
+    # The first endpoint pays for the discovery once; the others load the same schedule.
+    assert realtime_heaps == [2048, 6144, 6144, 6144]
 
 
 def test_cli_run_level_failures_still_exit_nonzero(tmp_path, monkeypatch):
@@ -1249,7 +1357,7 @@ def test_feed_validation_systemd_unit_stops_cleanly_without_throttling():
         "TimeoutStartSec=2h30min",
         "OOMPolicy=continue",
         "MemoryAccounting=yes",
-        "MemoryMax=5G",
+        "MemoryMax=8G",
         "NoNewPrivileges=yes",
         "PrivateTmp=yes",
         "ProtectSystem=strict",

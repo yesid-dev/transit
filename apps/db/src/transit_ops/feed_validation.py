@@ -22,7 +22,7 @@ import shutil
 import subprocess
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 from importlib.resources import files
@@ -30,6 +30,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal
 from urllib.parse import quote
+from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 from zoneinfo import ZoneInfo
 
 from google.protobuf.message import DecodeError  # type: ignore[import-untyped]
@@ -73,7 +74,9 @@ MAX_SAMPLES = 3
 MAX_SAMPLE_CHARS = 160
 MAX_SAMPLE_FIELDS = 12
 DEFAULT_HEAP_MB = 2048
-HEAP_CEILING_MB = 3072
+# The realtime validator builds every trip shape in memory. Measured on the host, the
+# largest schedules stop for lack of memory at 3,072 MB and complete at 6,144 MB.
+HEAP_CEILING_MB = 6144
 # The realtime validator reports a refresh interval above 35 seconds between two
 # consecutive polls. Polls captured further apart than that trigger it by themselves.
 REFRESH_RULE = "W007"
@@ -90,6 +93,9 @@ _REALTIME_FORMATS = frozenset(
         SourceFormat.GTFS_RT_SERVICE_ALERTS,
     }
 )
+_AREAS_FILE = "areas.txt"
+# Captures read for each one kept: a feed can refresh several times slower than it is captured.
+POLL_READ_FACTOR = 4
 _CAPTURE_STAMP = re.compile(r"([0-9]{8}T[0-9]{12}Z)__")
 _JAR_VERSION = re.compile(r"gtfs-(?:realtime-)?validator-(?:lib-)?(.+?)(?:-cli)?\.jar")
 _OOM_STDERR = re.compile(
@@ -618,6 +624,54 @@ def archived_polls(
     return {endpoint: list(found) for endpoint, found in polls.items()}
 
 
+def distinct_polls(polls: Sequence[Poll], count: int) -> list[Poll]:
+    """The newest ``count`` polls that each differ from the one before, oldest first.
+
+    A feed refreshed less often than it is captured repeats byte for byte. The realtime
+    validator skips a file identical to the previous one and writes no results for it,
+    so a repeated newest poll would read as a check that produced nothing.
+    """
+    kept: list[Poll] = []
+    for poll in polls:
+        if not kept or poll.payload != kept[-1].payload:
+            kept.append(poll)
+    return kept[-count:]
+
+
+def realtime_schedule(schedule: Path, workdir: Path) -> Path:
+    """The schedule archive in a form the realtime validator can read.
+
+    Its schedule reader predates fare areas: it takes ``areas.txt`` for an older file of
+    the same name and stops at the first row without a ``wkt`` column. No realtime rule
+    reads that file, so an archive that carries the newer form is checked from a copy
+    without it. Every other archive is used exactly as published.
+    """
+    try:
+        with ZipFile(schedule) as source:
+            if _AREAS_FILE not in source.namelist():
+                return schedule
+            with source.open(_AREAS_FILE) as stream:
+                header = stream.readline(4096).decode("utf-8-sig", "replace")
+            columns = {name.strip().strip('"').lower() for name in header.split(",")}
+            if "wkt" in columns:
+                return schedule
+            target = workdir / "schedule-realtime.zip"
+            with ZipFile(target, "w", ZIP_DEFLATED, compresslevel=1) as copy:
+                for info in source.infolist():
+                    if info.filename == _AREAS_FILE:
+                        continue
+                    with (
+                        source.open(info) as reader,
+                        copy.open(info.filename, "w", force_zip64=True) as writer,
+                    ):
+                        shutil.copyfileobj(reader, writer, 1 << 20)
+    except (BadZipFile, OSError):
+        # An archive that cannot be copied is handed over as it is; the validator's
+        # own stop then names what is wrong with it.
+        return schedule
+    return target
+
+
 def _header_timestamp(payload: bytes) -> str | None:
     message = FeedMessage()
     try:
@@ -677,6 +731,8 @@ def validate_endpoint(
     workdir: Path,
     endpoint: RealtimeEndpoint,
     polls: Sequence[Poll],
+    *,
+    on_heap_raised: Callable[[], None] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Validate one endpoint's consecutive polls in a folder of its own.
 
@@ -707,9 +763,12 @@ def validate_endpoint(
         latest.write_bytes(poll.payload)
         seconds = poll.captured_at_utc.timestamp()
         os.utime(latest, (seconds, seconds))
+
     def clear_results() -> None:
         for path in folder.glob("*.results.json"):
             path.unlink(missing_ok=True)
+        if on_heap_raised is not None:
+            on_heap_raised()
 
     record["status"] = "failed"
     record["error"] = _run(
@@ -791,20 +850,30 @@ def validate_realtime(
 ) -> dict[str, Any]:
     """Validate every realtime endpoint, one at a time, and merge what they report."""
     section = _unavailable(REALTIME_VALIDATOR, tools.realtime_jar, "no_recent_polls")
+    schedule = realtime_schedule(schedule, workdir)
     records = []
     reported = []
+    heap_raised = False
+
+    def note_heap_raised() -> None:
+        nonlocal heap_raised
+        heap_raised = True
+
     for endpoint, endpoint_polls in polls:
-        record, findings = validate_endpoint(tools, schedule, workdir, endpoint, endpoint_polls)
+        record, findings = validate_endpoint(
+            tools, schedule, workdir, endpoint, endpoint_polls, on_heap_raised=note_heap_raised
+        )
         records.append(record)
         if record["status"] == "ok":
             reported.append((endpoint, findings))
+        if heap_raised and tools.max_heap_mb < tools.heap_ceiling_mb:
+            # Every endpoint loads the same schedule, so the rest start at the size that fits.
+            tools = replace(tools, max_heap_mb=tools.heap_ceiling_mb)
     section["endpoints"] = records
     failed = [record for record in records if record["status"] == "failed"]
-    if failed:
-        reasons = list(dict.fromkeys(record["error"] for record in failed if record["error"]))
-        reason = _clip("; ".join(reasons)) if reasons else "validator_failed"
-        section.update(status="failed", error=reason, counts=None, notices=[])
-    elif reported:
+    if reported:
+        # What the completed endpoints report is kept; each endpoint carries its own result,
+        # so a feed that was not checked is named beside the ones that were.
         notices = merge_findings(reported)
         section.update(status="ok", error=None, notices=notices)
         section["counts"] = {
@@ -815,6 +884,8 @@ def validate_realtime(
                 ("s", sum(n["total_occurrences"] for n in notices if n["severity"] == severity)),
             )
         }
+    elif failed:
+        section.update(status="failed", error=failed[0]["error"] or "validator_failed")
     return section
 
 
@@ -904,8 +975,9 @@ def audit_city(
                     error=edition_error,
                 )
             else:
+                wanted = rt_polls * POLL_READ_FACTOR
                 polls = {
-                    endpoint.endpoint: spool_polls(spool_root, city, endpoint.endpoint, rt_polls)
+                    endpoint.endpoint: spool_polls(spool_root, city, endpoint.endpoint, wanted)
                     if spool_root is not None
                     else []
                     for endpoint in endpoints
@@ -913,8 +985,11 @@ def audit_city(
                 missing = [endpoint for endpoint, found in polls.items() if not found]
                 if missing:
                     polls.update(
-                        archived_polls(raw, raw_prefix, declaration, missing, rt_polls, now)
+                        archived_polls(raw, raw_prefix, declaration, missing, wanted, now)
                     )
+                polls = {
+                    endpoint: distinct_polls(found, rt_polls) for endpoint, found in polls.items()
+                }
                 recent = [
                     (
                         endpoint,
@@ -968,6 +1043,15 @@ def _summary(document: Mapping[str, Any]) -> str:
         counts = section["counts"]
         if counts is not None:
             detail = f"{counts['errors']} errors, {counts['warnings']} warnings"
+            stopped = [
+                record for record in section.get("endpoints", ()) if record["status"] == "failed"
+            ]
+            if stopped:
+                ok_count = sum(record["status"] == "ok" for record in section["endpoints"])
+                reasons = ", ".join(
+                    f"{record['endpoint']}: {record['error']}" for record in stopped
+                )
+                detail += f"; {ok_count}/{len(section['endpoints'])} endpoints ok; {reasons}"
         elif name == "realtime" and section["status"] == "failed":
             endpoints = section["endpoints"]
             ok_count = sum(record["status"] == "ok" for record in endpoints)
