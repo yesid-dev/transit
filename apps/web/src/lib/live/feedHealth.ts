@@ -22,10 +22,10 @@ export interface FeedAge {
 }
 
 /**
- * Whose gap a late or failed feed is. The operator's only when the answer says its source failed
- * (`source-unreadable`: it answered with a file that is not a readable feed; `source-unreachable`:
- * it did not deliver a complete file). Transit's when Transit could not read its own capture or
- * the page could not refresh. Otherwise unknown: no one is blamed.
+ * Whose gap a late or failed feed is. Transit's when Transit could not read its own capture or the
+ * page could not refresh. Otherwise the operator's, only when the answer says its source failed and
+ * is still being asked (`source-unreadable`: it answered with a file that is not a readable feed;
+ * `source-unreachable`: it did not deliver a complete file). Otherwise unknown: no one is blamed.
  */
 export type FeedGap = LiveDataGap;
 
@@ -125,16 +125,29 @@ export function feedGap(health: FeedHealth): FeedGap {
 		: 'unknown';
 }
 
-/** The source's own failure, when the answer names one; it explains late data before anything else. */
-function sourceGap(feed: CaptureFeed | undefined): FeedGap | null {
+/**
+ * A failing live source is asked again at least every five minutes, and the answer shows that
+ * attempt within half a minute.
+ */
+const SOURCE_RETRY_S = 330;
+
+/**
+ * The source's own failure, while the source is still being asked. An attempt older than the retry
+ * ceiling means the capture or the publication has stopped, and that is not the source's gap.
+ */
+function sourceGap(feed: CaptureFeed | undefined, now: number): FeedGap | null {
 	const failure = feed?.attempt_failure;
-	if (failure === 'source_unreadable') return 'source-unreadable';
-	if (failure === 'source_unreachable') return 'source-unreachable';
-	return null;
+	if (!feed || !failure) return null;
+	const attempted = Date.parse(feed.attempted_at ?? '');
+	const limitMs = Math.max(feed.fresh_for_seconds, SOURCE_RETRY_S) * 1000;
+	if (!Number.isFinite(attempted) || now - attempted >= limitMs) return null;
+	return failure === 'source_unreadable' ? 'source-unreadable' : 'source-unreachable';
 }
 
-function gapOf(feed: CaptureFeed | undefined, transitFailed: boolean): FeedGap {
-	return sourceGap(feed) ?? (transitFailed || feed?.read_failed ? 'transit' : 'unknown');
+/** Transit's own failure comes first: the source is named only when nothing on this side failed. */
+function gapOf(feed: CaptureFeed | undefined, transitFailed: boolean, now: number): FeedGap {
+	if (transitFailed || feed?.read_failed) return 'transit';
+	return sourceGap(feed, now) ?? 'unknown';
 }
 
 /** The timestamp a capture feed's age is read from: the frozen source time when it froze. */
@@ -167,8 +180,8 @@ export function captureFeedHealth(
 	if (state === 'live' && age) return { state: 'live', age };
 	const behind = state !== 'refresh_unavailable';
 	if (feed.read_failed)
-		return { state: 'refresh-unavailable', age, behind, gap: gapOf(feed, true) };
-	return { state: 'stale', age, gap: gapOf(feed, false) };
+		return { state: 'refresh-unavailable', age, behind, gap: gapOf(feed, true, now) };
+	return { state: 'stale', age, gap: gapOf(feed, false, now) };
 }
 
 /** What the live store knows about one family when it derives its health. */
@@ -250,7 +263,7 @@ export function storeFeedHealth(evidence: StoreFamilyEvidence): FeedHealth {
 	}
 	if (retrying) return { state: 'retrying', retained: { age, behind } };
 	if (refreshFailed || feed?.read_failed)
-		return { state: 'refresh-unavailable', age, behind, gap: gapOf(feed, true) };
-	if (behind || !age) return { state: 'stale', age, gap: gapOf(feed, false) };
+		return { state: 'refresh-unavailable', age, behind, gap: gapOf(feed, true, now) };
+	if (behind || !age) return { state: 'stale', age, gap: gapOf(feed, false, now) };
 	return { state: 'live', age };
 }

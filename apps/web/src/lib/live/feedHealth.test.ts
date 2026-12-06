@@ -102,16 +102,34 @@ describe('Feed health from a capture answer', () => {
 		expect(health).toMatchObject({ state: 'stale', gap });
 	});
 
-	it('names the source before Transit when both failed', () => {
+	it('says it is Transit when Transit also failed, whatever the source did', () => {
 		const health = captureFeedHealth(
 			feed('trip_updates', {
 				captured_at: ago(900),
 				read_failed: true,
+				attempted_at: ago(5),
 				attempt_failure: 'source_unreachable',
 			}),
 			NOW,
 		);
-		expect(health).toMatchObject({ state: 'refresh-unavailable', gap: 'source-unreachable' });
+		expect(health).toMatchObject({ state: 'refresh-unavailable', gap: 'transit' });
+	});
+
+	it.each([
+		['asked five minutes ago, during a long outage', ago(300), 'source-unreadable'],
+		['not asked for ten minutes', ago(600), 'unknown'],
+		['with no time of the last attempt', undefined, 'unknown'],
+	] as const)('names a source only while it is still being asked (%s)', (_, attempted_at, gap) => {
+		const health = captureFeedHealth(
+			feed('vehicle_positions', {
+				captured_at: ago(900),
+				source_at: ago(900),
+				attempted_at,
+				attempt_failure: 'source_unreadable',
+			}),
+			NOW,
+		);
+		expect(health).toMatchObject({ state: 'stale', gap });
 	});
 
 	it('reads the age from the frozen source time of a vehicle capture', () => {
@@ -248,6 +266,7 @@ describe('Feed health from the live store', () => {
 					captureFeed: feed('vehicle_positions', {
 						captured_at: ago(900),
 						source_at: ago(900),
+						attempted_at: ago(5),
 						attempt_failure: 'source_unreadable',
 					}),
 				},
