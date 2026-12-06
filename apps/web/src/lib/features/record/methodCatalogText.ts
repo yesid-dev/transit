@@ -324,7 +324,9 @@ export function buildMethodViews(groups: readonly MethodGroup[], locale: Locale)
 			}
 		}
 
-		const allMin = group.entries.map((e) => (e.minimum_sample > 0 ? e.minimum_sample : null));
+		// A minimum of 1 or less tells the reader nothing, and a bare "1" reads against the page's floors.
+		const shownMinimum = (value: number) => (value > 1 ? value : null);
+		const allMin = group.entries.map((e) => shownMinimum(e.minimum_sample));
 		const sharedMinimumSample = isMulti ? commonValue(allMin) : null;
 		const allRankMin = group.entries.map((e) => e.ranking_minimum_sample ?? null);
 		const sharedRankingMinimumSample = isMulti ? commonValue(allRankMin) : null;
@@ -333,8 +335,8 @@ export function buildMethodViews(groups: readonly MethodGroup[], locale: Locale)
 
 		const measures: MeasureView[] = rawMeasures.map((m) => {
 			const minSample =
-				m.entry.minimum_sample > 0 && m.entry.minimum_sample !== sharedMinimumSample
-					? m.entry.minimum_sample
+				m.entry.minimum_sample !== sharedMinimumSample
+					? shownMinimum(m.entry.minimum_sample)
 					: null;
 			const rankMin =
 				m.entry.ranking_minimum_sample &&

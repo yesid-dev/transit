@@ -2,6 +2,7 @@ import { intl, type Locale } from '#lib/i18n/copy.ts';
 import { transitTerms } from '#lib/i18n/transitTerms.copy.ts';
 import { presenterCopy } from '../presenter.copy.ts';
 import { frenchAgency, type AgencyName } from './agency.ts';
+import { closeSentence } from './sentence.ts';
 import { hoursReading, minuteReading, recordRatio, searchCount, singularCount } from './units.ts';
 
 /**
@@ -70,7 +71,7 @@ export function stopNextVehicleSentence(
 		: null;
 	const detail = [where || null, when].filter(Boolean).join(', ');
 	const lead = fr ? 'avant le prochain véhicule' : 'until the next vehicle';
-	return detail ? `${lead}${fr ? '\u00a0:' : ':'} ${detail}.` : `${lead}.`;
+	return closeSentence(detail ? `${lead}${fr ? '\u00a0:' : ':'} ${detail}` : lead);
 }
 
 /**

@@ -215,8 +215,13 @@ export function lineRecordHeading(
 	if (!name || !number || !/^\d+$/u.test(number) || name === number) return name ?? label;
 	const prefix = locale === 'fr' ? 'Ligne' : 'Line';
 	const leading = /^(?:line|ligne)[\s\p{P}\p{S}]+(\d+)(?=$|[\s\p{P}\p{S}])/iu.exec(name);
-	const remainder =
+	let remainder =
 		leading?.[1] === number ? name.slice(leading[0].length).replace(/^[\s\p{P}\p{S}]+/u, '') : name;
+	// "Route 216" only says the number again.
+	const restated = /^(?:route|line|ligne|bus|circuit)[\s\p{P}\p{S}]+(\d+)[\s\p{P}\p{S}]*$/iu.exec(
+		remainder,
+	);
+	if (restated?.[1] === number) remainder = '';
 	return [prefix, number, remainder].filter(Boolean).join(' ');
 }
 

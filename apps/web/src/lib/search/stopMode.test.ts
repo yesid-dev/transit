@@ -66,21 +66,28 @@ describe('stop mode — the published mode only', () => {
 
 describe('routeModeHint — GTFS route_type → glyph + tag', () => {
 	it('maps the known route types to the shared glyph + a mode tag', () => {
-		expect(routeModeHint(0)).toEqual({ glyph: '╤', tag: 'Tram' });
-		expect(routeModeHint(1)).toEqual({ glyph: '◉', tag: 'Métro' });
-		expect(routeModeHint(2)).toEqual({ glyph: '╪', tag: 'Train' });
-		expect(routeModeHint(3)).toEqual({ glyph: '═', tag: 'Bus' });
-		expect(routeModeHint(4)).toEqual({ glyph: '≈', tag: 'Ferry' });
+		expect(routeModeHint(0, 'en')).toEqual({ glyph: '╤', tag: 'Tram' });
+		expect(routeModeHint(1, 'en')).toEqual({ glyph: '◉', tag: 'Metro' });
+		expect(routeModeHint(1, 'fr')).toEqual({ glyph: '◉', tag: 'Métro' });
+		expect(routeModeHint(2, 'en')).toEqual({ glyph: '╪', tag: 'Train' });
+		expect(routeModeHint(3, 'en')).toEqual({ glyph: '═', tag: 'Bus' });
+		expect(routeModeHint(4, 'en')).toEqual({ glyph: '≈', tag: 'Ferry' });
 	});
 
 	it('defaults an unmapped type to the bus glyph with no tag', () => {
-		expect(routeModeHint(99)).toEqual({ glyph: '═', tag: null });
+		expect(routeModeHint(99, 'en')).toEqual({ glyph: '═', tag: null });
 	});
 });
 
 describe('routeModeKey — canonical GTFS route_type mode key', () => {
 	it('uses the shared mode vocabulary and stands down unknown types', () => {
-		expect([0, 1, 2, 3, 4].map(routeModeKey)).toEqual(['tram', 'metro', 'rail', 'bus', 'ferry']);
+		expect([0, 1, 2, 3, 4].map((type) => routeModeKey(type))).toEqual([
+			'tram',
+			'metro',
+			'rail',
+			'bus',
+			'ferry',
+		]);
 		expect(routeModeKey(99)).toBeNull();
 	});
 });

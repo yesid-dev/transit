@@ -283,10 +283,29 @@ it.each([
 	['1', 'Old Line 1', 'en', 'Line 1 Old Line 1'],
 	['51', 'Édouard-Montpetit', 'en', 'Line 51 Édouard-Montpetit'],
 	['A', 'Baker Street', 'en', 'Baker Street'],
+	['216', 'Route 216', 'en', 'Line 216'],
+	['216', 'Route 216', 'fr', 'Ligne 216'],
+	['216', 'Circuit 216', 'fr', 'Ligne 216'],
+	['216', 'Bus 216', 'en', 'Line 216'],
+	['216', 'Line 216 - Route 216', 'en', 'Line 216'],
+	['216', 'Route 21', 'en', 'Line 216 Route 21'],
+	['216', 'Route 216 Express', 'en', 'Line 216 Route 216 Express'],
 ] as const)(
 	'presents line %s with the published name %s in %s',
 	(number, name, locale, expected) => {
 		expect(lineRecordHeading({ number, name, label: number }, locale)).toBe(expected);
+	},
+);
+
+it.each([
+	['en', 'until the next vehicle: line 5 toward Centre via N.I.C.'],
+	['fr', 'avant le prochain véhicule\u00a0: ligne 5 vers Centre via N.I.C.'],
+] as const)(
+	'closes a sentence once after a headsign that ends with a period, in %s',
+	(locale, text) => {
+		expect(
+			stopNextVehicleSentence({ line: '5', toward: 'Centre via N.I.C.', scheduled: null }, locale),
+		).toBe(text);
 	},
 );
 

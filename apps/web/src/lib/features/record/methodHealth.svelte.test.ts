@@ -287,6 +287,13 @@ it.each([
 			locale === 'fr' ? 'Ce que la mesure exclut' : 'What it leaves out',
 		);
 		expect(crowding.querySelectorAll('#family-crowding-notes')).toHaveLength(1);
+		// Both crowding measures have a minimum of 1, which tells the reader nothing.
+		expect(
+			within(crowding).queryByText(locale === 'fr' ? 'Échantillon minimal' : 'Minimum sample', {
+				exact: true,
+				selector: 'dt',
+			}),
+		).toBeNull();
 	},
 );
 

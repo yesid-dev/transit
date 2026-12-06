@@ -36,6 +36,7 @@
 	import { routeFor } from '#lib/nav/index.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import { liveReader } from '#lib/live/adapter/index.ts';
+	import { closeSentence } from '#lib/site/format/sentence.ts';
 	import { OCCUPANCY_LABELS } from '#lib/providers/enumLabels.ts';
 	import { createLiveStore } from '#lib/live/store.svelte.ts';
 	import {
@@ -288,14 +289,14 @@
 	const liveSentence = $derived.by(() => {
 		if (liveReading && headline) {
 			const line = liveReading.route ? display.line(liveReading.route) : null;
-			const sentence = [
+			const parts = [
 				headline.timing,
 				line ? t(`on line ${line}${toward}`, `sur la ligne ${line}${toward}`) : null,
 			]
 				.filter(Boolean)
 				.join(', ');
-			return sentence
-				? sentence + '.'
+			return parts
+				? closeSentence(parts)
 				: t(
 						'The last report gave no timetable offset.',
 						'Le dernier signalement ne donnait aucun écart à l’horaire.',
@@ -322,9 +323,11 @@
 		const day = recordDate(seen.day, locale);
 		const line = seen.line ? display.line(seen.line) : null;
 		return line
-			? t(
-					`Last seen in the record on ${day}, on line ${line}.`,
-					`Vu pour la dernière fois au bilan le ${day}, sur la ligne ${line}.`,
+			? closeSentence(
+					t(
+						`Last seen in the record on ${day}, on line ${line}`,
+						`Vu pour la dernière fois au bilan le ${day}, sur la ligne ${line}`,
+					),
 				)
 			: t(`Last seen in the record on ${day}.`, `Vu pour la dernière fois au bilan le ${day}.`);
 	}
@@ -370,9 +373,11 @@
 							/>
 							{#if previous && next}
 								<p>
-									{t(
-										`Between ${previous.name} and ${next.name}${toward ? ', heading' + toward : ''}.`,
-										`Entre ${previous.name} et ${next.name}${toward ? ',' + toward : ''}.`,
+									{closeSentence(
+										t(
+											`Between ${previous.name} and ${next.name}${toward ? ', heading' + toward : ''}`,
+											`Entre ${previous.name} et ${next.name}${toward ? ',' + toward : ''}`,
+										),
 									)}
 								</p>
 							{/if}

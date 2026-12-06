@@ -1,4 +1,5 @@
-const sentence = (text: string) => (text.endsWith('.') ? text : `${text}.`);
+import { closeSentence as sentence } from '#lib/site/format/sentence.ts';
+
 export const refreshCopy = {
 	en: {
 		updated: (time: string) => sentence(`Live data updated at ${time}`),

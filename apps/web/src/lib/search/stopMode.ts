@@ -3,18 +3,13 @@ import type { StopIndexEntry } from '#lib/schemas/stops_index.ts';
 import { foldSearchText } from './normalize';
 
 const MODE_TAGS = {
-	metro: 'Métro',
-	tram: 'Tram',
-	rail: 'Train',
-	bus: 'Bus',
-	ferry: 'Ferry',
-} as const;
+	metro: { en: 'Metro', fr: 'Métro' },
+	tram: { en: 'Tram', fr: 'Tram' },
+	rail: { en: 'Train', fr: 'Train' },
+	bus: { en: 'Bus', fr: 'Bus' },
+	ferry: { en: 'Ferry', fr: 'Ferry' },
+} as const satisfies Record<string, Record<Locale, string>>;
 export type TransitModeKey = keyof typeof MODE_TAGS;
-type TransitModeTag = (typeof MODE_TAGS)[keyof typeof MODE_TAGS];
-
-const TAG_TO_MODE_KEY = Object.fromEntries(
-	(Object.entries(MODE_TAGS) as [TransitModeKey, TransitModeTag][]).map(([key, tag]) => [tag, key]),
-) as Record<TransitModeTag, TransitModeKey>;
 
 const ROUTE_TYPE_GLYPH: Record<number, string> = {
 	0: '╤',
@@ -24,12 +19,12 @@ const ROUTE_TYPE_GLYPH: Record<number, string> = {
 	4: '≈',
 };
 
-const ROUTE_TYPE_TAG: Record<number, TransitModeTag> = {
-	0: MODE_TAGS.tram,
-	1: MODE_TAGS.metro,
-	2: MODE_TAGS.rail,
-	3: MODE_TAGS.bus,
-	4: MODE_TAGS.ferry,
+const ROUTE_TYPE_MODE: Record<number, TransitModeKey> = {
+	0: 'tram',
+	1: 'metro',
+	2: 'rail',
+	3: 'bus',
+	4: 'ferry',
 };
 
 const ROUTE_TYPE_LABELS: Record<number, Record<Locale, string>> = {
@@ -58,19 +53,19 @@ export function routeTypeLabel(type: number, locale: Locale): string {
 
 interface RouteModeHint {
 	readonly glyph: string;
-	readonly tag: TransitModeTag | null;
+	readonly tag: string | null;
 }
 
-export function routeModeHint(type: number): RouteModeHint {
+export function routeModeHint(type: number, locale: Locale): RouteModeHint {
+	const key = routeModeKey(type);
 	return {
 		glyph: ROUTE_TYPE_GLYPH[type] ?? '═',
-		tag: ROUTE_TYPE_TAG[type] ?? null,
+		tag: key ? MODE_TAGS[key][locale] : null,
 	};
 }
 
 export function routeModeKey(type: number): TransitModeKey | null {
-	const tag = routeModeHint(type).tag;
-	return tag ? TAG_TO_MODE_KEY[tag] : null;
+	return ROUTE_TYPE_MODE[type] ?? null;
 }
 
 /** Published métro and rail platforms share their station's name; every other stop keeps its code. */
