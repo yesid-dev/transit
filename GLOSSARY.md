@@ -345,3 +345,7 @@ _Avoid_: live database, engine origin
 **Publication target** (FR _cible de publication_):
 One destination where live publication writes a city's `live/v2` snapshot, trip bundles and trip index, with its own write, presence-check and bundle-pruning behaviour: the local origin tree, object storage, or an in-memory target in tests.
 _Avoid_: live destination, storage sink
+
+**Frame route table**:
+The one table in `apps/web` that declares each screen once: how its URL and SvelteKit route id are matched, its Live or Record mode, its controls rail, Record stamp, server-hook streaming and data-loading needs, and its SEO metadata, and builds mode-carrying links to it.
+_Avoid_: route list, path table
