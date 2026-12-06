@@ -17,6 +17,8 @@ current=$root/current
 public=/var/lib/transit-live/public
 unit_dir=/etc/systemd/system
 live_units=(transit-live@.service transit-live-origin.service)
+# Matches transit_ops.live.playback.NO_CAPTURES_EXIT_CODE (EX_TEMPFAIL).
+no_capture_exit_code=75
 uv=${TRANSIT_LIVE_UV:-/opt/transit-engine/bin/uv}
 ref=$1
 shift
@@ -49,6 +51,7 @@ next=$root/.current.${release##*/}
 unit_backup=$(mktemp -d)
 units_installed=false
 switch_attempted=false
+no_capture_cities=()
 running=()
 for city in "$@"; do
   service="transit-live@$city.service"
@@ -99,6 +102,52 @@ restore_live_units() {
     fi
   done
   systemctl daemon-reload
+}
+
+run_live_checks() {
+  local city unit status
+  local passed=0
+  local failed=()
+  no_capture_cities=()
+  for city in "$@"; do
+    unit="transit-live-check-$$-$city"
+    status=0
+    systemd-run --quiet --pipe --wait --collect --unit="$unit" \
+      -p EnvironmentFile=/etc/transit-live/r2-read.env \
+      -p EnvironmentFile=-/etc/transit-live/live-publisher.env \
+      -p ReadOnlyPaths=-/var/lib/transit-capture/spool \
+      -p DynamicUser=yes -p ProtectHome=yes -p ProtectSystem=strict \
+      -p MemoryMax=512M -p CPUWeight=25 -p RuntimeMaxSec=180 \
+      -p RuntimeDirectory="$unit" \
+      "$release/apps/db/.venv/bin/python" -m transit_ops.live.playback "$city" \
+      --provider-dir "$release/apps/db/config/providers" --source s3://transit-raw \
+      --dest "/run/$unit" --once --require-captures || status=$?
+    if (( status == 0 )); then
+      passed=$((passed + 1))
+    elif (( status == no_capture_exit_code )); then
+      no_capture_cities+=("$city")
+    else
+      failed+=("$city")
+    fi
+  done
+  local no_capture_list="none"
+  if (( ${#no_capture_cities[@]} )); then
+    no_capture_list="${no_capture_cities[*]}"
+  fi
+  local failed_list="none"
+  if (( ${#failed[@]} )); then
+    failed_list="${failed[*]}"
+  fi
+  printf 'Live check summary: %d passed; no capture: %s; failed: %s\n' \
+    "$passed" "$no_capture_list" "$failed_list"
+  if (( ${#failed[@]} )); then
+    echo "Aborting live release: check failed for ${failed[*]}" >&2
+    return 1
+  fi
+  if (( passed == 0 )); then
+    echo "Aborting live release: every listed city had no usable capture (capture appears down)" >&2
+    return 1
+  fi
 }
 
 prune_releases() {
@@ -208,19 +257,7 @@ if $enable_clean_days || [[ -e $unit_dir/transit-clean-days.timer ]]; then
   chmod -R a+rX "$release/duckdb-home"
 fi
 
-for city in "$@"; do
-  unit="transit-live-check-$$-$city"
-  systemd-run --quiet --pipe --wait --collect --unit="$unit" \
-    -p EnvironmentFile=/etc/transit-live/r2-read.env \
-    -p EnvironmentFile=-/etc/transit-live/live-publisher.env \
-    -p ReadOnlyPaths=-/var/lib/transit-capture/spool \
-    -p DynamicUser=yes -p ProtectHome=yes -p ProtectSystem=strict \
-    -p MemoryMax=512M -p CPUWeight=25 -p RuntimeMaxSec=180 \
-    -p RuntimeDirectory="$unit" \
-    "$release/apps/db/.venv/bin/python" -m transit_ops.live.playback "$city" \
-    --provider-dir "$release/apps/db/config/providers" --source s3://transit-raw \
-    --dest "/run/$unit" --once --require-captures
-done
+run_live_checks "$@"
 
 "$release/apps/db/.venv/bin/python" -m transit_ops.live.origin_server --help >/dev/null
 provision_public_dir
@@ -237,6 +274,10 @@ else
   echo "Live origin not started: /etc/transit-live/live-origin.env is missing" >&2
 fi
 printf 'Installed Transit1 live publisher commit %s\n' "$commit"
+if (( ${#no_capture_cities[@]} )); then
+  printf 'Released without a passing check (no agency capture at release time): %s\n' \
+    "${no_capture_cities[*]}"
+fi
 switch_attempted=false
 rm -rf -- "$unit_backup"
 
