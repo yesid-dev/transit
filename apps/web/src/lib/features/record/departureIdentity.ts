@@ -1,5 +1,6 @@
-import { localizeHref, type Locale } from '#lib/i18n/index.ts';
-import { carryFrameState, type FrameMode } from '#lib/site/frameState.ts';
+import type { Locale } from '#lib/i18n/index.ts';
+import { frameLink } from '#lib/site/frameRoutes.ts';
+import type { FrameMode } from '#lib/site/frameState.ts';
 
 export function departureIdentity(line: unknown, direction: unknown, departure: unknown) {
 	if (
@@ -37,13 +38,13 @@ export function isDepartureTripId(trip: string | null): trip is string {
 /** Live departures remain reachable by an opaque trip ID when their timetable key is absent. */
 export function departureByTripHref(source: URL, locale: Locale, city: string, trip: string) {
 	if (!isDepartureTripId(trip)) return null;
-	const target = new URL(
-		carryFrameState(localizeHref('/departure/trip', locale, city), source),
+	return frameLink('/departure/trip', {
+		locale,
+		city,
 		source,
-	);
-	target.searchParams.set('frameMode', 'live');
-	target.searchParams.set('trip', trip);
-	return target.pathname + target.search;
+		mode: 'live',
+		params: { trip },
+	});
 }
 
 export function departureHref(
@@ -58,13 +59,13 @@ export function departureHref(
 ) {
 	const identity = departureIdentity(line, direction, departure);
 	if (!identity) return null;
-	const target = new URL(
-		carryFrameState(localizeHref(departurePath(identity), locale, city), source),
+	return frameLink(departurePath(identity), {
+		locale,
+		city,
 		source,
-	);
-	target.searchParams.set('frameMode', mode);
-	if (trip) target.searchParams.set('trip', trip);
-	return target.pathname + target.search;
+		mode,
+		...(trip ? { params: { trip } } : {}),
+	});
 }
 
 export function departureFromKey(key: string) {

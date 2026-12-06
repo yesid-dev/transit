@@ -1,5 +1,5 @@
-import { delocalizePath, localizeHref, pathLocale } from '#lib/i18n/index.ts';
-import { carryFrameState } from '#lib/site/frameState.ts';
+import { pathLocale } from '#lib/i18n/index.ts';
+import { citySwitchPath, frameLink } from '#lib/site/frameRoutes.ts';
 import { isInsideBounds } from '#lib/geocode/types.ts';
 import type { ApproximateLocation } from './requestLocation';
 import type { PublicCity } from '#lib/schemas/providers.ts';
@@ -43,23 +43,21 @@ export function routeHasNoLiveData(
 export { providerHasAlerts } from '#lib/site/providerCapabilities.ts';
 
 export function providerHref(url: URL, provider: string, lang = pathLocale(url.pathname)): string {
-	let path = delocalizePath(url.pathname);
-	if (path.startsWith('/lines/')) path = '/lines';
-	if (path.startsWith('/vehicle/')) path = '/vehicles';
-	if (path.startsWith('/departure/')) path = '/network';
-	if (/^\/(stop|trip)\//.test(path)) path = '/map';
-	const next = new URL(localizeHref(path, lang), url);
+	const path = citySwitchPath(url.pathname);
+	const kept = new URLSearchParams();
 	if (path !== '/map' && path !== '/receipt') {
 		for (const key of ['date', 'mode']) {
 			const value = url.searchParams.get(key);
-			if (value !== null) next.searchParams.set(key, value);
+			if (value !== null) kept.set(key, value);
 		}
 	}
-	next.searchParams.set('provider', provider);
-	const carried = new URL(carryFrameState(next.pathname + next.search, url), url);
-	carried.searchParams.delete('route_type');
-	carried.searchParams.delete('vehicleType');
-	return carried.pathname + carried.search + carried.hash;
+	const targetPath = kept.size ? `${path}?${kept}` : path;
+	return frameLink(targetPath, {
+		locale: lang,
+		city: provider,
+		source: url,
+		params: { route_type: null, vehicleType: null },
+	});
 }
 
 function normalizeProviderUrl(url: URL, provider: string): URL {

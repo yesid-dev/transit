@@ -1,4 +1,5 @@
-import type { Locale } from '#lib/i18n/index.ts';
+import { pathLocale, type Locale } from '#lib/i18n/index.ts';
+import { frameLink } from '#lib/site/frameRoutes.ts';
 import type {
 	DepartureRanking,
 	RecordAnswer,
@@ -292,15 +293,15 @@ export function lineViewHref(
 	view: 'record' | 'schedule' | 'live',
 	direction?: LineDirection,
 ) {
-	const target = new URL(url);
-	target.hash = '';
-	target.searchParams.set('frameMode', view === 'live' ? 'live' : 'record');
-	target.searchParams.delete('tab');
-	if (view === 'live') target.searchParams.set('tab', 'detail');
-	if (view === 'schedule') target.searchParams.set('tab', 'schedule');
-	if (direction !== undefined) {
-		target.searchParams.delete('direction');
-		if (direction !== null) target.searchParams.set('direction', direction);
-	}
-	return target;
+	return new URL(
+		frameLink(url.pathname + url.search, {
+			locale: pathLocale(url.pathname),
+			mode: view === 'live' ? 'live' : 'record',
+			params: {
+				tab: view === 'live' ? 'detail' : view === 'schedule' ? 'schedule' : null,
+				...(direction !== undefined ? { direction } : {}),
+			},
+		}),
+		url,
+	);
 }

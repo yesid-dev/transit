@@ -4,7 +4,6 @@
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import { page } from '$app/state';
 	import { Surface } from '@yesid/ui/layout';
-	import { SvelteURL } from 'svelte/reactivity';
 	import { getLocale } from '#lib/i18n/index.ts';
 	import { vehicleTrackingDisabled } from '#lib/site/providerCapabilities.ts';
 	import { choose } from '#lib/features/record/recordText.ts';
@@ -15,6 +14,7 @@
 	import VehicleDetailRecord from './VehicleDetailRecord.svelte';
 	import type { loadVehiclePage } from '#lib/server/vehicleRecord.ts';
 	import { frameHref } from '#lib/site/frameState.ts';
+	import { pinnedRecordUrl } from '#lib/features/record/recordScreen.ts';
 	import type { Manifest } from '#lib/schemas/index.ts';
 	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import VehicleLive from './VehicleLive.svelte';
@@ -32,12 +32,15 @@
 	} = $props();
 	const locale = getLocale();
 	const t = (en: string, fr: string) => choose(locale, en, fr);
-	const pinned = $derived.by(() => {
-		const url = new SvelteURL(page.url.href);
-		url.searchParams.set('provider', data.city);
-		url.hash = '';
-		return new URL(frameHref(url, { mode: data.mode, period: data.period }), url);
-	});
+	const pinned = $derived(
+		pinnedRecordUrl(page.url.href, {
+			city: data.city,
+			mode: data.mode,
+			period: data.period,
+			keepPreset: true,
+			clearHash: true,
+		}),
+	);
 	const title = $derived(data.seoTitle);
 	const notTrackedLive = $derived(vehicleTrackingDisabled(data.provider));
 	const display = transitDisplay();
