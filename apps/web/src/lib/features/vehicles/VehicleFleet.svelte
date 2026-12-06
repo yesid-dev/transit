@@ -12,7 +12,8 @@
 	import { Skeleton } from '@yesid/ui/skeleton';
 	import { ShowMore, type DataTableColumn } from '@yesid/ui/table';
 	import type { PageData } from '../../../routes/[[lang=locale]]/vehicles/$types';
-	import { getLocale, intl } from '#lib/i18n/index.ts';
+	import { getLocale } from '#lib/i18n/index.ts';
+	import { compareLineLabels } from '#lib/site/lineOrder.ts';
 	import { parseFrameRouteType, recordStart, resolveCityRouteType } from '#lib/site/frameState.ts';
 	import { liveModeUnavailableNotice } from '#lib/site/providerCapabilities.ts';
 	import { routeTypeMap, vehicleRouteType } from '#lib/live/captureProjection.ts';
@@ -165,7 +166,7 @@
 		return () => live?.stop();
 	});
 
-	const compare = intl.collator(locale, { numeric: true, sensitivity: 'base' }).compare;
+	const compare = $derived(compareLineLabels(locale));
 	const liveMatches = $derived(
 		reporting
 			.filter(

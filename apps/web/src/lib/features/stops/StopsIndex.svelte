@@ -12,7 +12,8 @@
 	import type { SurfaceRailContext } from '@yesid/ui/layout';
 	import RailCard from '#lib/components/shell/RailCard.svelte';
 	import { ShowMore, type DataTableColumn } from '@yesid/ui/table';
-	import { intl, localizeHref, type Locale } from '#lib/i18n/index.ts';
+	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
+	import { compareLineLabels, uniqueLineLabels } from '#lib/site/lineOrder.ts';
 	import { routeFor } from '#lib/nav/index.ts';
 	import { foldSearchText, tokenMatchScore } from '#lib/search/normalize.ts';
 	import { carryFrameState, recordStart } from '#lib/site/frameState.ts';
@@ -57,7 +58,6 @@
 	import {
 		stopPageSize,
 		stopReading,
-		stopLineCodes,
 		type NearbyStop,
 		stopListingView,
 		type StopListing,
@@ -221,6 +221,7 @@
 		}
 	}
 
+	const compareLines = $derived(compareLineLabels(locale));
 	const lineOptions = $derived<ComboboxOption[]>(
 		(listing?.lines ?? [])
 			.map((line) => ({
@@ -231,7 +232,7 @@
 					: undefined,
 				search: foldSearchText(`${line.short} ${line.long ?? ''}`),
 			}))
-			.sort((a, b) => intl.collator(locale, { numeric: true }).compare(a.label, b.label)),
+			.sort((a, b) => compareLines(a.label, b.label)),
 	);
 	const hasLines = $derived(lineOptions.length > 0);
 
@@ -362,7 +363,7 @@
 			return {
 				...stop,
 				label: stopDisplayName(stop.name),
-				lineCodes: stopLineCodes(stop.lineCodes, locale),
+				lineCodes: uniqueLineLabels(stop.lineCodes, locale),
 				href: stopHref(stop.id),
 				state,
 				share: reading.share,

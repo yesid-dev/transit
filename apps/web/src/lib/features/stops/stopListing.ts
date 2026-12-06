@@ -6,7 +6,8 @@ import {
 	parseFrameRouteType,
 	resolveCityRouteType,
 } from '#lib/site/frameState.ts';
-import { intl, type Locale } from '#lib/i18n/index.ts';
+import type { Locale } from '#lib/i18n/index.ts';
+import { compareLineLabels } from '#lib/site/lineOrder.ts';
 import type { FinderCell, FinderSeries } from '#lib/server/engine.ts';
 import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
 import type { FinderResult } from '#lib/features/record/finderText.ts';
@@ -51,7 +52,7 @@ export function listStops(schedule: ScheduleEdition, params: URLSearchParams, lo
 			if (!order.has(stop.id)) order.set(stop.id, order.size);
 		}
 	}
-	const compare = intl.collator(locale, { numeric: true, sensitivity: 'base' }).compare;
+	const compare = compareLineLabels(locale);
 	const matching = scopedStops.flatMap((stop) => {
 		const ids = stop.routes ?? [];
 		if (route && !ids.includes(route) && !order.has(stop.id)) return [];
@@ -86,10 +87,6 @@ export function listStops(schedule: ScheduleEdition, params: URLSearchParams, lo
 }
 
 export type StopListing = ReturnType<typeof listStops>;
-
-export function stopLineCodes(codes: readonly string[], locale: Locale): string[] {
-	return [...new Set(codes)].sort(intl.collator(locale, { numeric: true }).compare);
-}
 
 export function stopReading(cell: FinderCell | undefined, answer?: Pick<FinderSeries, 'info'>) {
 	const measured = cell?.state === 'measured';
