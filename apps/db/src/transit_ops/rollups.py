@@ -48,6 +48,10 @@ TRIP_DAYS = "trip_days.parquet"
 FEED_POLLS = "feed_polls.parquet"
 VEHICLE_POSITIONS = "vehicle_positions.parquet"
 COLD_MARKER = ".cold-r2"
+# Cap DuckDB RAM while the clean-day Python heap is still live; spills stay within
+# run-clean-days.sh's 4608 MiB scratch reserve.
+MEMORY_LIMIT = "512MiB"
+MAX_TEMP_DIRECTORY_SIZE = "4GiB"
 
 _DAY_MANIFEST_RE = re.compile(r"^([0-9]{4}-[0-9]{2}-[0-9]{2})/v([1-9][0-9]*)/manifest\.json$")
 
@@ -732,13 +736,17 @@ def _compute_missing_data_section(
     }
 
 
-def _open_local_duckdb() -> duckdb.DuckDBPyConnection:
+def _open_local_duckdb(temp_dir: Path) -> duckdb.DuckDBPyConnection:
     return duckdb.connect(
+        database=":memory:",
         config={
             "threads": 1,
             "autoload_known_extensions": False,
             "autoinstall_known_extensions": False,
-        }
+            "memory_limit": MEMORY_LIMIT,
+            "temp_directory": str(temp_dir),
+            "max_temp_directory_size": MAX_TEMP_DIRECTORY_SIZE,
+        },
     )
 
 
@@ -792,7 +800,10 @@ def build_daily_rollup_from_dir(
     manifest_sha256 = hashlib.sha256(raw_manifest).hexdigest()
     bounds = _declared_bounds(declaration)
 
-    with _open_local_duckdb() as conn:
+    with (
+        TemporaryDirectory(prefix="rollup-duckdb-") as spill_dir,
+        _open_local_duckdb(Path(spill_dir)) as conn,
+    ):
         gps_section = (
             _compute_gps_integrity_section(
                 conn,

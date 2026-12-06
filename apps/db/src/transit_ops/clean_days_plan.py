@@ -8,8 +8,15 @@ public logs.
 
 import argparse
 import json
+import math
 import os
+import signal
+import subprocess
+import sys
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from tempfile import TemporaryDirectory
 
 import typer
 
@@ -17,6 +24,30 @@ from transit_ops.clean_days import parse_date, run_clean_days
 from transit_ops.providers.registry import ProviderRegistry
 
 MAX_PROVIDER_DAYS = 256
+PROVIDER_TIMEOUT_ENV = "TRANSIT_CLEAN_PROVIDER_TIMEOUT_SECONDS"
+# No measured per-provider duration is recorded in the repo; 90 minutes bounds a
+# stuck agency while leaving room for multi-day catch-ups and the remaining cities.
+DEFAULT_PROVIDER_TIMEOUT_SECONDS = 90 * 60
+_TERMINATE_GRACE_SECONDS = 5.0
+
+ProviderCommandBuilder = Callable[[str, datetime, bool], Sequence[str]]
+
+
+@dataclass(frozen=True)
+class ProviderFailure:
+    provider: str
+    reason: str
+    returncode: int | None = None
+
+
+@dataclass(frozen=True)
+class ScheduledRunResult:
+    succeeded: tuple[str, ...]
+    failed: tuple[ProviderFailure, ...]
+
+    @property
+    def exit_code(self) -> int:
+        return 1 if self.failed else 0
 
 
 def plan_entries(
@@ -66,28 +97,196 @@ def plan_entries(
     return entries
 
 
-def _run_scheduled(*, stretch: bool = False) -> None:
-    """Build missing v13 days, or with ``stretch`` only the stretch timing of built days."""
+def _provider_timeout_seconds(explicit: float | None = None) -> float:
+    if explicit is not None:
+        if not math.isfinite(explicit) or explicit <= 0:
+            raise ValueError("Provider deadline must be a positive finite number of seconds")
+        return float(explicit)
+    raw = os.environ.get(PROVIDER_TIMEOUT_ENV, "").strip()
+    if not raw:
+        return float(DEFAULT_PROVIDER_TIMEOUT_SECONDS)
+    try:
+        parsed = float(raw)
+    except ValueError as error:
+        raise ValueError(
+            f"{PROVIDER_TIMEOUT_ENV} must be a positive finite number of seconds"
+        ) from error
+    if not math.isfinite(parsed) or parsed <= 0:
+        raise ValueError(f"{PROVIDER_TIMEOUT_ENV} must be a positive finite number of seconds")
+    return parsed
+
+
+def _default_provider_command(provider: str, scheduled_at: datetime, stretch: bool) -> list[str]:
+    command = [
+        sys.executable,
+        "-m",
+        "transit_ops.clean_days_plan",
+        "--run-provider",
+        provider,
+        "--scheduled-at",
+        scheduled_at.isoformat(),
+    ]
+    if stretch:
+        command.append("--stretch")
+    return command
+
+
+def _signal_process_group(pid: int, signum: int) -> None:
+    killpg = getattr(os, "killpg", None)
+    if killpg is None:
+        return
+    try:
+        killpg(pid, signum)
+    except ProcessLookupError:
+        pass
+
+
+def _terminate_process(proc: subprocess.Popen[bytes], *, grace_seconds: float) -> None:
+    if os.name == "posix":
+        _signal_process_group(proc.pid, int(signal.SIGTERM))
+    else:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    try:
+        proc.wait(timeout=grace_seconds)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    if os.name == "posix":
+        _signal_process_group(proc.pid, int(getattr(signal, "SIGKILL", 9)))
+    else:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+    proc.wait()
+
+
+def _format_exit_failure(returncode: int) -> str:
+    if returncode < 0:
+        signum = -returncode
+        try:
+            name = signal.Signals(signum).name
+        except ValueError:
+            name = f"signal {signum}"
+        return f"killed by {name} (exit {returncode})"
+    return f"exited with status {returncode}"
+
+
+def _run_provider_child(
+    provider: str,
+    command: Sequence[str],
+    *,
+    deadline_seconds: float,
+    grace_seconds: float = _TERMINATE_GRACE_SECONDS,
+) -> ProviderFailure | None:
+    sys.stdout.flush()
+    sys.stderr.flush()
+    with TemporaryDirectory(prefix=f"clean-provider-{provider}-") as scratch_dir:
+        env = os.environ.copy()
+        env["TMPDIR"] = scratch_dir
+        if os.name == "nt":
+            env["TEMP"] = scratch_dir
+            env["TMP"] = scratch_dir
+        try:
+            proc = subprocess.Popen(
+                list(command),
+                env=env,
+                start_new_session=(os.name == "posix"),
+            )
+        except OSError as error:
+            return ProviderFailure(provider=provider, reason=f"failed to start: {error}")
+        try:
+            returncode = proc.wait(timeout=deadline_seconds)
+        except subprocess.TimeoutExpired:
+            _terminate_process(proc, grace_seconds=grace_seconds)
+            return ProviderFailure(
+                provider=provider,
+                reason=f"timed out after {deadline_seconds:g}s",
+                returncode=proc.returncode,
+            )
+        except BaseException:
+            _terminate_process(proc, grace_seconds=grace_seconds)
+            raise
+        if returncode != 0:
+            return ProviderFailure(
+                provider=provider,
+                reason=_format_exit_failure(returncode),
+                returncode=returncode,
+            )
+        return None
+
+
+def run_scheduled(
+    *,
+    stretch: bool = False,
+    registry: ProviderRegistry | None = None,
+    deadline_seconds: float | None = None,
+    provider_command: ProviderCommandBuilder | None = None,
+) -> ScheduledRunResult:
+    """Build missing v13 days, or with ``stretch`` only the stretch timing of built days.
+
+    Runs each provider in its own child process with a per-provider deadline so heap
+    memory and scratch files return to the host between providers and one hung,
+    OOM-killed, or failing city does not block the rest.
+    """
+    timeout = _provider_timeout_seconds(deadline_seconds)
+    active_registry = registry if registry is not None else ProviderRegistry.from_project_root()
+    build_command = provider_command if provider_command is not None else _default_provider_command
     scheduled_at = datetime.now(UTC)
-    failed = False
-    for entry in plan_entries(ProviderRegistry.from_project_root()):
+    entries = plan_entries(active_registry)
+    succeeded: list[str] = []
+    failures: list[ProviderFailure] = []
+    for entry in entries:
         provider = str(entry["provider"])
         typer.echo(f"{'Timing stretches for' if stretch else 'Cleaning'} {provider}")
-        try:
-            run_clean_days(
-                provider,
-                "s3://transit-raw",
-                "s3://transit-clean",
-                selection=scheduled_at,
-                clean_tables=not stretch,
-                stretch_tables=stretch,
-            )
-        except typer.Exit:
-            failed = True
-    if failed:
-        raise SystemExit(1)
-    if not stretch and os.environ.get("TRANSIT_PUBLISH_OPEN_DATA") == "1":
+        command = build_command(provider, scheduled_at, stretch)
+        failure = _run_provider_child(provider, command, deadline_seconds=timeout)
+        if failure is None:
+            succeeded.append(provider)
+        else:
+            failures.append(failure)
+            typer.echo(f"Failed {provider}: {failure.reason}", err=True)
+    if failures:
+        mode_label = "stretch-days" if stretch else "clean-days"
+        summary = ", ".join(f"{item.provider} ({item.reason})" for item in failures)
+        typer.echo(
+            f"Scheduled {mode_label} finished with {len(failures)} failed "
+            f"provider(s) out of {len(entries)}: {summary}",
+            err=True,
+        )
+    elif not stretch and os.environ.get("TRANSIT_PUBLISH_OPEN_DATA") == "1":
         _run_open_data()
+    return ScheduledRunResult(succeeded=tuple(succeeded), failed=tuple(failures))
+
+
+def _parse_scheduled_at(value: str | None) -> datetime:
+    if value is None:
+        return datetime.now(UTC)
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError as error:
+        raise ValueError("--scheduled-at must be an ISO timestamp") from error
+    if parsed.utcoffset() is None:
+        raise ValueError("--scheduled-at needs a UTC offset")
+    return parsed
+
+
+def _run_provider(provider: str, *, scheduled_at: datetime, stretch: bool = False) -> None:
+    try:
+        run_clean_days(
+            provider,
+            "s3://transit-raw",
+            "s3://transit-clean",
+            selection=scheduled_at,
+            clean_tables=not stretch,
+            stretch_tables=stretch,
+        )
+    except typer.Exit as error:
+        if error.exit_code:
+            raise SystemExit(error.exit_code) from None
 
 
 def _run_open_data() -> None:
@@ -110,12 +309,33 @@ def main() -> None:
     mode.add_argument("--run-scheduled", action="store_true")
     mode.add_argument("--run-stretch", action="store_true")
     mode.add_argument("--run-open-data", action="store_true")
+    mode.add_argument("--run-provider")
+    parser.add_argument("--scheduled-at")
+    parser.add_argument("--stretch", action="store_true")
     arguments = parser.parse_args()
+    if (arguments.scheduled_at is not None or arguments.stretch) and not arguments.run_provider:
+        parser.error("--scheduled-at and --stretch require --run-provider")
     if arguments.run_open_data:
         _run_open_data()
         return
+    if arguments.run_provider:
+        try:
+            scheduled_at = _parse_scheduled_at(arguments.scheduled_at)
+        except ValueError as error:
+            raise SystemExit(str(error)) from None
+        _run_provider(
+            arguments.run_provider,
+            scheduled_at=scheduled_at,
+            stretch=arguments.stretch,
+        )
+        return
     if arguments.run_scheduled or arguments.run_stretch:
-        _run_scheduled(stretch=arguments.run_stretch)
+        try:
+            result = run_scheduled(stretch=arguments.run_stretch)
+        except ValueError as error:
+            raise SystemExit(str(error)) from None
+        if result.exit_code:
+            raise SystemExit(result.exit_code)
         return
     manual = os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
     try:

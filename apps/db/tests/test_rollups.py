@@ -422,3 +422,33 @@ def test_backfill_rollups_skips_existing_and_unmeasured_and_uses_local_mirror(
     assert second.built == 0
     assert second.skipped_existing == 2
     assert second.skipped_unmeasured == 1
+
+
+def test_local_duckdb_connection_caps_memory_and_cleans_spill_dir(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import tempfile
+
+    from transit_ops.rollups import _open_local_duckdb
+
+    spill_root = tmp_path / "spill"
+    spill_root.mkdir()
+    with _open_local_duckdb(spill_root) as conn:
+        row = conn.execute(
+            "SELECT current_setting('memory_limit'), current_setting('temp_directory'), "
+            "current_setting('max_temp_directory_size')"
+        ).fetchone()
+    assert row is not None
+    assert row[0] == "512.0 MiB"
+    assert Path(str(row[1])) == spill_root
+    assert row[2] == "4.0 GiB"
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    day = date(2026, 6, 10)
+    day_dir, _ = _write_measured_clean_day(tmp_path / "clean", "stm", day)
+    monkeypatch.setattr(tempfile, "tempdir", str(workspace))
+    payload = build_daily_rollup_from_dir(declaration_for("stm"), day, day_dir)
+    assert payload["provider"] == "stm"
+    assert list(workspace.iterdir()) == []

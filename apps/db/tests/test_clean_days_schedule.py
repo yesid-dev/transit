@@ -119,8 +119,11 @@ def test_clean_and_stretch_services_protect_live_and_engine_workloads() -> None:
     clean_unit = (ops / "transit-clean-days.service").read_text(encoding="utf-8")
     stretch_unit = (ops / "transit-stretch-days.service").read_text(encoding="utf-8")
     for line in (
+        "OnSuccess=transit-engine-sync.service transit-stretch-days.service",
+        "OnFailure=transit-engine-sync.service transit-stretch-days.service",
+        "TimeoutStartSec=2h",
+        "OOMPolicy=continue",
         "MemoryAccounting=yes",
-        "MemoryHigh=8G",
         "MemoryMax=10G",
         "Nice=15",
         "CPUWeight=10",
@@ -129,8 +132,9 @@ def test_clean_and_stretch_services_protect_live_and_engine_workloads() -> None:
     ):
         assert line in clean_unit
     for line in (
+        "TimeoutStartSec=2h",
+        "OOMPolicy=continue",
         "MemoryAccounting=yes",
-        "MemoryHigh=3G",
         "MemoryMax=4G",
         "Nice=19",
         "CPUWeight=5",
@@ -138,3 +142,7 @@ def test_clean_and_stretch_services_protect_live_and_engine_workloads() -> None:
         "IOWeight=5",
     ):
         assert line in stretch_unit
+    # Type=oneshot ignores RuntimeMaxSec; MemoryHigh throttles batch heaps into hangs.
+    for unit in (clean_unit, stretch_unit):
+        assert "RuntimeMaxSec=" not in unit
+        assert "MemoryHigh=" not in unit
