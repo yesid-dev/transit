@@ -391,7 +391,8 @@ SERVICE_DELIVERED = Family(
         "confirmed stop, so they count as neither run nor missing.",
         "Les trajets ajoutés, les lignes sans données en direct, les interruptions de la "
         "réception et les trajets non confirmés sont exclus du taux et présentés à part. Les "
-        "trajets non confirmés ont été vus sans arrêt confirmé; ils ne sont donc comptés ni comme "
+        "trajets non confirmés ont été vus sans arrêt confirmé\u00a0; ils ne sont donc comptés ni "
+        "comme "
         "effectués ni comme manquants.",
     ),
     limits=Text(
@@ -423,7 +424,8 @@ SERVICE_DELIVERED = Family(
                 "departure. Notice 30 minutes ahead is +30 minutes; negative offsets mark "
                 "notices issued after scheduled start and are counted separately.",
                 "Compte les trajets annulés et estime le préavis médian avant le départ prévu. "
-                "Un avis donné 30 minutes à l’avance vaut +30 minutes; un délai négatif indique "
+                "Un avis donné 30 minutes à l’avance vaut +30 minutes\u00a0; un délai négatif "
+                "indique "
                 "un avis publié après le départ prévu, compté à part.",
             ),
             limits=Text(

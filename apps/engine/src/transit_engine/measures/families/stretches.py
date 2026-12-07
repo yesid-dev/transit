@@ -510,7 +510,7 @@ CORRIDORS = Family(
         "(or arrival if missing), and day type uses the trip’s service date.",
         "Compare le temps de parcours observé entre deux arrêts consécutifs d’un même trajet "
         "au temps prévu à l’horaire. Le temps perdu correspond à la durée observée moins la "
-        "durée prévue entre les passages correspondants; une arrivée au premier arrêt ou un "
+        "durée prévue entre les passages correspondants\u00a0; une arrivée au premier arrêt ou un "
         "départ au second inclut le temps d’arrêt correspondant dans les deux durées. L’heure "
         "suit le départ prévu au premier arrêt (ou son arrivée à défaut), et le type de jour "
         "suit la date de service du trajet.",

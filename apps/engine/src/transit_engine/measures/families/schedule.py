@@ -322,7 +322,8 @@ SERVICE_OFFERED = Family(
         "line and direction on dates when the published timetable includes that line; an "
         "evening or weekend period on such a date may still have zero trips.",
         "Les dates sans horaire validé sont exclues. Le seuil de service minimal est vérifié "
-        "pour chaque ligne et direction aux dates où l’horaire publié inclut cette ligne; une "
+        "pour chaque ligne et direction aux dates où l’horaire publié inclut cette ligne\u00a0; "
+        "une "
         "période en soirée ou en fin de semaine à cette date peut tout de même ne compter "
         "aucun trajet.",
     ),

@@ -5,8 +5,8 @@
       "checked_on": "2026-11-22",
       "contact": "contact@yesid.dev",
       "non_endorsement": {
-        "en": "Transit is independent of STM, the City of Ottawa and OC Transpo. None of these organisations sponsors or endorses Transit.",
-        "fr": "Transit est indépendant de la STM, de la Ville d’Ottawa et d’OC Transpo. Aucun de ces organismes ne commandite ni n’approuve Transit."
+        "en": "Transit is independent of the STM. The STM does not sponsor or endorse Transit.",
+        "fr": "Transit est indépendant de la STM. La STM ne commandite ni n’approuve Transit."
       },
       "name": {
         "en": "Creative Commons Attribution 4.0 (CC BY 4.0)",
@@ -33,8 +33,8 @@
       "checked_on": "2026-11-22",
       "contact": "contact@yesid.dev",
       "non_endorsement": {
-        "en": "Transit is independent of STM, the City of Ottawa and OC Transpo. None of these organisations sponsors or endorses Transit.",
-        "fr": "Transit est indépendant de la STM, de la Ville d’Ottawa et d’OC Transpo. Aucun de ces organismes ne commandite ni n’approuve Transit."
+        "en": "Transit is independent of the City of Ottawa and OC Transpo. Neither sponsors nor endorses Transit.",
+        "fr": "Transit est indépendant de la Ville d’Ottawa et d’OC Transpo. Aucun de ces organismes ne commandite ni n’approuve Transit."
       },
       "name": {
         "en": "Open Government Licence, City of Ottawa, v2.0",

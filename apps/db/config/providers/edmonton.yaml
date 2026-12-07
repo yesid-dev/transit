@@ -34,7 +34,7 @@ download_licence:
     en: "The data is provided as is, without warranty, and may contain errors."
     fr: "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs."
   non_endorsement:
-    en: "Transit is independent of the City of Edmonton and ETS. Neither sponsors or endorses Transit."
+    en: "Transit is independent of the City of Edmonton and ETS. Neither sponsors nor endorses Transit."
     fr: "Transit est indépendant de la Ville d'Edmonton et d'ETS. Aucun de ces organismes ne commandite ni n'approuve Transit."
   source: {en: "ETS", fr: "d'ETS"}
 attribution:
