@@ -375,7 +375,7 @@ The deliberate act that moves production to a commit staging has served. A merge
 _Avoid_: deploy (a merge also deploys, to staging)
 
 **Released commit**:
-The commit the back-end services were last released at. Every builder of public data runs it, including the backup clean-day builder.
+The commit the back-end services were last released at. The clean-day builders run it: the VM and the backup clean-day builder on GitHub. The monthly basemap refresh still builds from main.
 _Avoid_: latest main
 
 **Vehicle display label** (FR _numéro affiché du véhicule_):
