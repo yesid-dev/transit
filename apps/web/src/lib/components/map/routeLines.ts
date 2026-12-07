@@ -23,8 +23,6 @@ interface LineStringGeometry {
 	coordinates: [number, number][];
 }
 
-type GeoJsonData = Parameters<GeoJSONSource['setData']>[0];
-
 interface RouteLineProperties {
 	id: string;
 	route_id: string;
@@ -259,5 +257,5 @@ export function setRouteLines(
 	selected?: SelectedRouteLine | null,
 ): void {
 	const src = map.getSource(ROUTE_LINE_SOURCE) as GeoJSONSource | undefined;
-	src?.setData(toRouteLineFeatures(routes, selected) as GeoJsonData);
+	src?.setData(toRouteLineFeatures(routes, selected));
 }

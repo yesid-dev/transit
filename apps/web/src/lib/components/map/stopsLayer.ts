@@ -13,8 +13,6 @@ export const STOPS_SOURCE = 'stops';
 export const STOP_HIGHLIGHT_LAYER = 'stop-highlight';
 export const STOPS_LAYER = 'stops';
 
-type GeoJsonData = Parameters<GeoJSONSource['setData']>[0];
-
 interface StopFeature {
 	type: 'Feature';
 	geometry: { type: 'Point'; coordinates: [number, number] };
@@ -225,7 +223,5 @@ export function setStops(
 	upcomingStops?: ReadonlySet<string>,
 ): void {
 	const src = map.getSource(STOPS_SOURCE) as GeoJSONSource | undefined;
-	src?.setData(
-		toStopFeatures(stops, filter, alertStopIds, selectedStopId, upcomingStops) as GeoJsonData,
-	);
+	src?.setData(toStopFeatures(stops, filter, alertStopIds, selectedStopId, upcomingStops));
 }

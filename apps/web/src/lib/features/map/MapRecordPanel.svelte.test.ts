@@ -7,6 +7,7 @@ import { getScheduleShapes } from '#lib/providers/repositories/scheduleShapes.ts
 import { getRoute } from '#lib/providers/repositories/static.ts';
 import { RouteFileSchema } from '#lib/schemas/route.ts';
 import { attachRecordMap } from './recordMapLayers';
+import { MAP_RECORD_STATE } from './recordMapAnswer';
 import MapRecordPanel from './MapRecordPanel.svelte';
 import MapRecordPanelHarness from './__fixtures__/MapRecordPanelHarness.svelte';
 
@@ -105,7 +106,8 @@ it('draws a line answer before shapes arrive and uses straight segments for unav
 		},
 	});
 	const draw = vi.mocked(attachRecordMap);
-	const drawn = () => draw.mock.lastCall?.[1].features.find((f) => f.properties.state === 3);
+	const drawn = () =>
+		draw.mock.lastCall?.[1].features.find((f) => f.properties.state === MAP_RECORD_STATE.measured);
 	await waitFor(() => expect(drawn()?.geometry.coordinates).toEqual(straight));
 	expect(draw.mock.lastCall?.[3]).toMatchObject({ network: true, waits: false });
 	expect(loadShapes).not.toHaveBeenCalled();

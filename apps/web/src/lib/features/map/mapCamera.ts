@@ -19,9 +19,20 @@ import {
 	readRenderedPointColumnMarks,
 	readRenderedRecordHeights,
 } from './recordLayerIds';
-import { MAP_RECORD_STATE } from './recordMapAnswer';
+import { isMapRecordState, MAP_RECORD_STATE } from './recordMapAnswer';
 
 type FeatureProperties = Readonly<Record<string, unknown>>;
+
+/** MapLibre types a style layer's evaluated paint as `unknown`; the probe needs its evaluator. */
+interface PaintEvaluator {
+	get(name: string): { evaluate(feature: { properties: unknown }, state: object): number };
+}
+
+function hasPaintEvaluator(paint: unknown): paint is PaintEvaluator {
+	return (
+		typeof paint === 'object' && paint !== null && 'get' in paint && typeof paint.get === 'function'
+	);
+}
 
 function featureProperties(feature: { readonly properties?: unknown }): FeatureProperties {
 	const props = feature.properties;
@@ -153,12 +164,8 @@ export function exposeCameraProbe(instance: MapLibreMap): () => void {
 		const id = kind === 'stops' ? 'record-map-stops' : 'record-map-measured';
 		const layer = instance.getLayer(id);
 		if (!layer) return null;
-		const paint = layer.paint as {
-			get: (name: string) => {
-				evaluate: (feature: { properties: unknown }, state: object) => number;
-			};
-		};
-		const size = paint.get(kind === 'stops' ? 'circle-radius' : 'line-width');
+		if (!hasPaintEvaluator(layer.paint)) return null;
+		const size = layer.paint.get(kind === 'stops' ? 'circle-radius' : 'line-width');
 		const layers = instance.getStyle().layers;
 		const rendered: string[] = [id];
 		if (kind === 'corridors' && instance.getLayer(RECORD_CORRIDOR_DETAIL_LAYER))
@@ -176,7 +183,9 @@ export function exposeCameraProbe(instance: MapLibreMap): () => void {
 					const properties = featureProperties(feature);
 					return {
 						id: typeof properties.id === 'string' ? properties.id : '',
-						state: typeof properties.state === 'number' ? properties.state : 0,
+						state: isMapRecordState(properties.state)
+							? properties.state
+							: MAP_RECORD_STATE.notMeasured,
 						step: typeof properties.step === 'number' ? properties.step : undefined,
 						size: size.evaluate(feature, {}),
 					};
