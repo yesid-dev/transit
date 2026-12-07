@@ -506,12 +506,14 @@ async function queryUsageRange(
     token,
     fromDay,
     toDay,
+    allowMissingDataset,
   }: {
     accountId: string;
     dataset: string;
     token: string;
     fromDay: string;
     toDay: string;
+    allowMissingDataset: boolean;
   },
 ): Promise<SqlDayRow[]> {
   if (!ACCOUNT_ID_RE.test(accountId)) throw new Error("Invalid Cloudflare account id");
@@ -554,7 +556,10 @@ async function queryUsageRange(
 
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
-    if (response.status === 404 || /unknown table|does not exist/i.test(detail)) {
+    if (
+      allowMissingDataset &&
+      (response.status === 404 || /unknown table|does not exist/i.test(detail))
+    ) {
       return [];
     }
     throw new Error(`Analytics Engine SQL query failed with HTTP ${response.status}`);
@@ -647,6 +652,7 @@ export async function rollupProxyUsage(
       token,
       fromDay: chunkStart,
       toDay: chunkEnd,
+      allowMissingDataset: existingSummary === null,
     });
     for (const { day, ...rest } of rows) {
       let bucketRows = rowsByDay.get(day);

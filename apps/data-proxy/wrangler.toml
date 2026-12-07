@@ -86,9 +86,9 @@ enabled = false
 name = "transit-data-proxy-staging"
 routes = [{ pattern = "data1.yesid.dev", custom_domain = true }]
 
-# Wrangler inherits top-level triggers unless overridden; only production runs the daily rollup.
+# Staging runs the same daily schedule against its own dataset and answer bucket.
 [env.staging.triggers]
-crons = []
+crons = ["17 5 * * *"]
 
 [env.staging.vars]
 CLOUDFLARE_ACCOUNT_ID = "eccfb9bedd87d413eaf4cac6ae2285d3"

@@ -106,7 +106,9 @@ describe('LegalDocument', () => {
 		expect(enPrivacy).toContain('insert the script');
 		expect(enPrivacy).toContain('Pause live updates choice in sessionStorage');
 		expect(enPrivacy).toContain('public data address (data.yesid.dev)');
+		expect(enPrivacy).toContain('the time Cloudflare received it');
 		expect(enPrivacy).toContain('kept indefinitely');
+		expect(enPrivacy).toContain('after about three months');
 		expect(frPrivacy).toContain('empreinte de l’adresse calculée avec une clé secrète');
 		expect(frPrivacy).toContain('minuit UTC');
 		expect(frPrivacy).toContain('fenêtre de comptage est d’une minute');
@@ -114,7 +116,9 @@ describe('LegalDocument', () => {
 		expect(frPrivacy).toContain('insérer le script');
 		expect(frPrivacy).toContain('choix Suspendre les mises à jour dans sessionStorage');
 		expect(frPrivacy).toContain('adresse publique de données (data.yesid.dev)');
+		expect(frPrivacy).toContain('l’heure à laquelle Cloudflare la reçoit');
 		expect(frPrivacy).toContain('conservés indéfiniment');
+		expect(frPrivacy).toContain('après environ trois mois');
 		expect(enPrivacy).toContain('public website');
 		expect(enPrivacy).not.toContain('public service');
 		expect(frPrivacy).toContain('accessible au public');

@@ -567,3 +567,74 @@ test("rollupProxyUsage backfills missing days in the 90-day window, preserves ol
   );
   assert.equal(missingDayResp.status, 404);
 });
+
+test("rollupProxyUsage treats missing dataset responses as empty only before a stored summary exists", async () => {
+  const r2 = createMemoryR2Store();
+  let nextResponse = () => new Response("unknown table transit_data_proxy_usage", { status: 404 });
+
+  const env: ProxyBindings = {
+    CLOUDFLARE_ACCOUNT_ID: ACCOUNT_ID,
+    PROXY_USAGE_DATASET: "transit_data_proxy_usage",
+    TRANSIT1_ANALYTICS_READ_TOKEN: "analytics-read-secret",
+    QUESTION_ANSWERS: r2.store,
+  };
+
+  const { ctx } = createTestContext({
+    env,
+    fetch: async () => nextResponse(),
+    publicCities: PUBLIC_CITIES,
+  });
+
+  // Before any request creates the Analytics Engine dataset, no stored summary exists yet.
+  const cold404 = await rollupProxyUsage(ctx, { now: new Date("2026-12-07T05:17:00Z") });
+  assert.deepEqual(cold404, { status: "up-to-date", writtenDays: [] });
+  assert.equal(r2.objects.size, 0);
+
+  nextResponse = () => new Response("unknown table transit_data_proxy_usage", { status: 400 });
+  const coldUnknownTable = await rollupProxyUsage(ctx, { now: new Date("2026-12-07T05:17:00Z") });
+  assert.deepEqual(coldUnknownTable, { status: "up-to-date", writtenDays: [] });
+  assert.equal(r2.objects.size, 0);
+
+  // Seed a stored summary through 2026-12-05 so 2026-12-06 is missing.
+  const seededSummary: UsageSummaryReport = {
+    version: 1,
+    timezone: "America/Toronto",
+    updated_at: "2026-12-06T05:17:00Z",
+    total_requests: 15,
+    days: [
+      {
+        day: "2026-12-05",
+        requests: 15,
+        by_caller: { website: 15 },
+        by_route: { cities: 15 },
+        by_city: { none: 15 },
+        by_status: { "200": 15 },
+        by_cache: { edge: 15 },
+        by_bot: { unmarked: 15 },
+      },
+    ],
+  };
+  const seededBody = JSON.stringify(seededSummary);
+  await r2.store.put(USAGE_SUMMARY_KEY, seededBody, {
+    httpMetadata: { contentType: "application/json" },
+  });
+
+  // Once a stored summary exists, HTTP 404 must throw rather than freezing 2026-12-06 as 0.
+  nextResponse = () => new Response("not found", { status: 404 });
+  await assert.rejects(
+    () => rollupProxyUsage(ctx, { now: new Date("2026-12-07T05:17:00Z") }),
+    /Analytics Engine SQL query failed with HTTP 404/,
+  );
+  assert.equal(r2.objects.has(dailyUsageKey("2026-12-06")), false);
+  assert.equal(r2.objects.get(USAGE_SUMMARY_KEY)?.body, seededBody);
+
+  // An "unknown table" or "does not exist" SQL error must also throw once a stored summary exists.
+  nextResponse = () =>
+    new Response("Code: 60, Table transit_data_proxy_usage does not exist", { status: 400 });
+  await assert.rejects(
+    () => rollupProxyUsage(ctx, { now: new Date("2026-12-07T05:17:00Z") }),
+    /Analytics Engine SQL query failed with HTTP 400/,
+  );
+  assert.equal(r2.objects.has(dailyUsageKey("2026-12-06")), false);
+  assert.equal(r2.objects.get(USAGE_SUMMARY_KEY)?.body, seededBody);
+});

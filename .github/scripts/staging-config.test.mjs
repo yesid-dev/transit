@@ -93,8 +93,8 @@ test("the staging proxy shares the Engine and live origin but no cache, store or
     entry(proxy, "[[env.staging.analytics_engine_datasets]]"),
     `binding = "PROXY_USAGE"\ndataset = "${stagingVars.PROXY_USAGE_DATASET}"`,
   );
-  assert.match(proxy, /\n\[triggers\]\ncrons = \["17 5 \* \* \*"\]\n/);
-  assert.match(proxy, /\n\[env\.staging\.triggers\]\ncrons = \[\]\n/);
+  assert.equal(entry(proxy, "[triggers]"), 'crons = ["17 5 * * *"]');
+  assert.equal(entry(proxy, "[env.staging.triggers]"), entry(proxy, "[triggers]"));
   const required = (header) => proxy.split(`\n${header}\nrequired = [\n`)[1].split("\n]")[0];
   assert.equal(required("[env.staging.secrets]"), required("[secrets]"));
   assert.match(
