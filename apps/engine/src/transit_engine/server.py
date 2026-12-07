@@ -86,12 +86,14 @@ class _CoalescedOutcome:
     retry_after: int = 1
 
 
-@dataclass
+@dataclass(eq=False)
 class _InFlightQuery:
     key: tuple[Any, ...]
     cancellation: QueryCancellation
     task: asyncio.Task[_CoalescedOutcome]
     waiters: int = 0
+    visitor_waiters: int = 0
+    preempted: bool = False
 
 
 def peak_rss_bytes() -> int | None:
@@ -193,6 +195,7 @@ class Engine:
         queue_wait_ms: int,
         *,
         access_token: bytes | None = None,
+        warm_cooldown_ms: int = 0,
     ):
         self.store = store
         self.record = QueryLane(concurrency, queue_size, queue_wait_ms / 1000)
@@ -212,7 +215,12 @@ class Engine:
             max_bytes=64 * 1024 * 1024, max_entries=32, ttl_s=STRETCH_ANSWER_TTL_S
         )
         self.stretch_pending: dict[tuple[str, ...], asyncio.Task[dict[str, Any]]] = {}
+        self._warm_stretches: dict[tuple[str, ...], QueryCancellation] = {}
         self._in_flight: dict[tuple[Any, ...], _InFlightQuery] = {}
+        self._warm_in_flight: set[_InFlightQuery] = set()
+        self._visitors_active = 0
+        self._warm_cooldown_s = max(0, warm_cooldown_ms) / 1000
+        self._warm_blocked_until = 0.0
 
     def _current_mirror_stamp(self) -> int | None:
         return self.store.mirror_revision()
@@ -235,10 +243,34 @@ class Engine:
         return replace(timing, engine_ms=(monotonic() - timing.started) * 1000)
 
     def _warm_can_admit(self, lane: QueryLane) -> bool:
-        if lane.is_busy():
+        if self._visitors_active > 0 or monotonic() < self._warm_blocked_until:
             return False
-        # Do not start background warm work while public Record queries are active or waiting.
-        return not (lane is self.heavy and self.record.is_busy())
+        return not any(
+            candidate.is_busy()
+            for candidate in (self.record, self.heavy, self.catalogue, self.quick)
+        )
+
+    def _preempt_warm(
+        self,
+        *,
+        exclude_key: tuple[Any, ...] | None = None,
+        exclude_stretch_key: tuple[str, ...] | None = None,
+    ) -> None:
+        # Yield any background warm-only query so arriving visitors get the lane and CPU.
+        for active in list(self._warm_in_flight):
+            if active.key == exclude_key or active.visitor_waiters > 0 or active.preempted:
+                continue
+            active.preempted = True
+            self._warm_in_flight.discard(active)
+            if self._in_flight.get(active.key) is active:
+                self._in_flight.pop(active.key, None)
+            active.cancellation.stop()
+        for stretch_key, cancellation in list(self._warm_stretches.items()):
+            if stretch_key == exclude_stretch_key:
+                continue
+            self._warm_stretches.pop(stretch_key, None)
+            self.stretch_pending.pop(stretch_key, None)
+            cancellation.stop()
 
     async def _run_coalesced(
         self,
@@ -252,143 +284,193 @@ class Engine:
         value_error_400: bool = False,
         warm: bool = False,
     ) -> None:
-        entry = self._in_flight.get(key)
-        if entry is not None and entry.task.done():
-            self._in_flight.pop(key, None)
-            entry = None
-        if entry is None and warm and not self._warm_can_admit(lane):
-            await respond(
-                send,
-                503,
-                {"message": BUSY_MESSAGE},
-                timing=QueryTiming(False, 0),
-                retry_after=WARM_RETRY_AFTER_S,
-            )
-            return
-        if entry is None:
-            cancellation = QueryCancellation()
+        if not warm:
+            self._visitors_active += 1
+        try:
+            entry = self._in_flight.get(key)
+            if entry is not None and (entry.task.done() or entry.preempted):
+                if self._in_flight.get(key) is entry:
+                    self._in_flight.pop(key, None)
+                self._warm_in_flight.discard(entry)
+                entry = None
+            if not warm:
+                if entry is not None:
+                    # Promote an existing warm query to visitor priority instead of preempting it.
+                    entry.visitor_waiters += 1
+                    self._warm_in_flight.discard(entry)
+                self._preempt_warm(exclude_key=key)
+            if entry is None and warm and not self._warm_can_admit(lane):
+                await respond(
+                    send,
+                    503,
+                    {"message": BUSY_MESSAGE},
+                    timing=QueryTiming(False, 0),
+                    retry_after=WARM_RETRY_AFTER_S,
+                )
+                return
+            if entry is None:
+                cancellation = QueryCancellation()
+                created: _InFlightQuery | None = None
 
-            async def runner() -> _CoalescedOutcome:
-                current_task = asyncio.current_task()
-                try:
-                    if warm and not self._warm_can_admit(lane):
-                        return _CoalescedOutcome(
-                            status=503,
-                            payload={"message": BUSY_MESSAGE},
-                            timing=QueryTiming(False, 0),
-                            retry_after=WARM_RETRY_AFTER_S,
-                        )
-                    admitted, timing = await lane.acquire(wait=not warm)
-                    if not admitted:
-                        return _CoalescedOutcome(
-                            status=503,
-                            payload={"message": BUSY_MESSAGE},
-                            timing=timing,
-                            retry_after=WARM_RETRY_AFTER_S if warm else 1,
-                        )
+                async def runner() -> _CoalescedOutcome:
+                    current_task = asyncio.current_task()
+                    assert created is not None
                     try:
-                        cancellation.check()
-                    except QueryAbandoned:
-                        lane.slots.release()
-                        raise
-                    ctx = contextvars.Context()
-                    ctx.run(current_query.set, cancellation)
-                    # Keep the slot until DuckDB stops, including when all callers disconnect.
-                    thread_task = asyncio.create_task(asyncio.to_thread(ctx.run, work))
-                    thread_task.add_done_callback(lane.release_when_done)
-                    try:
-                        payload, days_pending = await asyncio.shield(thread_task)
-                    except UnknownCity as error:
-                        return _CoalescedOutcome(
-                            status=400,
-                            payload={"message": str(error)},
-                            timing=self._finish_timing(timing),
-                        )
-                    except NetworkCorridorsUnavailable as error:
-                        return _CoalescedOutcome(
-                            status=409,
-                            payload={"reason": error.reason, "message": str(error)},
-                            timing=self._finish_timing(timing),
-                        )
-                    except ValueError as error:
-                        if value_error_400:
+                        warm_only = warm and created.visitor_waiters == 0
+                        if warm_only and (created.preempted or not self._warm_can_admit(lane)):
+                            return _CoalescedOutcome(
+                                status=503,
+                                payload={"message": BUSY_MESSAGE},
+                                timing=QueryTiming(False, 0),
+                                retry_after=WARM_RETRY_AFTER_S,
+                            )
+                        admitted, timing = await lane.acquire(wait=not warm_only)
+                        if not admitted:
+                            return _CoalescedOutcome(
+                                status=503,
+                                payload={"message": BUSY_MESSAGE},
+                                timing=timing,
+                                retry_after=WARM_RETRY_AFTER_S if warm_only else 1,
+                            )
+                        try:
+                            cancellation.check()
+                        except QueryAbandoned:
+                            lane.slots.release()
+                            if created.preempted:
+                                return _CoalescedOutcome(
+                                    status=503,
+                                    payload={"message": BUSY_MESSAGE},
+                                    timing=QueryTiming(False, 0),
+                                    retry_after=WARM_RETRY_AFTER_S,
+                                )
+                            raise
+                        ctx = contextvars.Context()
+                        ctx.run(current_query.set, cancellation)
+                        # Keep the slot until DuckDB stops, including when all callers disconnect.
+                        thread_task = asyncio.create_task(asyncio.to_thread(ctx.run, work))
+                        thread_task.add_done_callback(lane.release_when_done)
+                        try:
+                            payload, days_pending = await asyncio.shield(thread_task)
+                        except UnknownCity as error:
                             return _CoalescedOutcome(
                                 status=400,
                                 payload={"message": str(error)},
                                 timing=self._finish_timing(timing),
                             )
-                        LOGGER.error("%s failed (%s)", error_label, type(error).__name__)
-                        return _CoalescedOutcome(
-                            status=500,
-                            payload={"message": error_message},
-                            timing=self._finish_timing(timing),
-                        )
-                    except (duckdb.OutOfMemoryException, MemoryError) as error:
-                        LOGGER.error("%s out of memory (%s)", error_label, type(error).__name__)
-                        return _CoalescedOutcome(
-                            status=503,
-                            payload={"message": BUSY_MESSAGE},
-                            timing=self._finish_timing(timing),
-                            retry_after=OOM_RETRY_AFTER_S,
-                        )
-                    except QueryAbandoned:
-                        raise
-                    except Exception as error:
-                        # DuckDB errors can include storage configuration. Log the class only.
-                        LOGGER.error("%s failed (%s)", error_label, type(error).__name__)
-                        return _CoalescedOutcome(
-                            status=500,
-                            payload={"message": error_message},
-                            timing=self._finish_timing(timing),
-                        )
-                    else:
-                        return _CoalescedOutcome(
-                            status=200,
-                            payload=payload,
-                            timing=self._finish_timing(timing),
-                            cleaning_version=self.store.cleaning_version,
-                            days_pending=days_pending,
-                        )
-                finally:
-                    current = self._in_flight.get(key)
-                    if current is not None and current.task is current_task:
+                        except NetworkCorridorsUnavailable as error:
+                            return _CoalescedOutcome(
+                                status=409,
+                                payload={"reason": error.reason, "message": str(error)},
+                                timing=self._finish_timing(timing),
+                            )
+                        except ValueError as error:
+                            if value_error_400:
+                                return _CoalescedOutcome(
+                                    status=400,
+                                    payload={"message": str(error)},
+                                    timing=self._finish_timing(timing),
+                                )
+                            LOGGER.error("%s failed (%s)", error_label, type(error).__name__)
+                            return _CoalescedOutcome(
+                                status=500,
+                                payload={"message": error_message},
+                                timing=self._finish_timing(timing),
+                            )
+                        except (duckdb.OutOfMemoryException, MemoryError) as error:
+                            LOGGER.error("%s out of memory (%s)", error_label, type(error).__name__)
+                            return _CoalescedOutcome(
+                                status=503,
+                                payload={"message": BUSY_MESSAGE},
+                                timing=self._finish_timing(timing),
+                                retry_after=OOM_RETRY_AFTER_S,
+                            )
+                        except (QueryAbandoned, duckdb.InterruptException):
+                            if created.preempted:
+                                return _CoalescedOutcome(
+                                    status=503,
+                                    payload={"message": BUSY_MESSAGE},
+                                    timing=QueryTiming(False, 0),
+                                    retry_after=WARM_RETRY_AFTER_S,
+                                )
+                            raise
+                        except Exception as error:
+                            # DuckDB errors can include storage configuration. Log the class only.
+                            LOGGER.error("%s failed (%s)", error_label, type(error).__name__)
+                            return _CoalescedOutcome(
+                                status=500,
+                                payload={"message": error_message},
+                                timing=self._finish_timing(timing),
+                            )
+                        else:
+                            return _CoalescedOutcome(
+                                status=200,
+                                payload=payload,
+                                timing=self._finish_timing(timing),
+                                cleaning_version=self.store.cleaning_version,
+                                days_pending=days_pending,
+                            )
+                    finally:
+                        self._warm_in_flight.discard(created)
+                        current = self._in_flight.get(key)
+                        if current is not None and current.task is current_task:
+                            self._in_flight.pop(key, None)
+
+                task = asyncio.create_task(runner())
+                entry = _InFlightQuery(
+                    key=key,
+                    cancellation=cancellation,
+                    task=task,
+                    visitor_waiters=0 if warm else 1,
+                )
+                created = entry
+                self._in_flight[key] = entry
+                if warm:
+                    self._warm_in_flight.add(entry)
+
+                def cleanup(
+                    done: asyncio.Task[_CoalescedOutcome], target: _InFlightQuery = entry
+                ) -> None:
+                    self._warm_in_flight.discard(target)
+                    if self._in_flight.get(key) is target:
                         self._in_flight.pop(key, None)
+                    if not done.cancelled():
+                        done.exception()
 
-            task = asyncio.create_task(runner())
-            entry = _InFlightQuery(key=key, cancellation=cancellation, task=task)
-            self._in_flight[key] = entry
+                task.add_done_callback(cleanup)
 
-            def cleanup(
-                done: asyncio.Task[_CoalescedOutcome], target: _InFlightQuery = entry
-            ) -> None:
-                if self._in_flight.get(key) is target:
-                    self._in_flight.pop(key, None)
-                if not done.cancelled():
-                    done.exception()
+            entry.waiters += 1
+            try:
+                outcome = await asyncio.shield(entry.task)
+            finally:
+                entry.waiters -= 1
+                if not warm:
+                    entry.visitor_waiters -= 1
+                    if entry.waiters > 0 and entry.visitor_waiters == 0 and not entry.task.done():
+                        self._warm_in_flight.add(entry)
+                        if self._visitors_active > 1:
+                            self._preempt_warm()
+                if entry.waiters == 0 and not entry.task.done():
+                    self._warm_in_flight.discard(entry)
+                    if self._in_flight.get(key) is entry:
+                        self._in_flight.pop(key, None)
+                    entry.cancellation.stop()
+                    entry.task.cancel()
+                    await asyncio.shield(asyncio.gather(entry.task, return_exceptions=True))
 
-            task.add_done_callback(cleanup)
-
-        entry.waiters += 1
-        try:
-            outcome = await asyncio.shield(entry.task)
+            await respond(
+                send,
+                outcome.status,
+                outcome.payload,
+                timing=outcome.timing,
+                cleaning_version=outcome.cleaning_version,
+                days_pending=outcome.days_pending,
+                retry_after=outcome.retry_after,
+            )
         finally:
-            entry.waiters -= 1
-            if entry.waiters == 0 and not entry.task.done():
-                if self._in_flight.get(key) is entry:
-                    self._in_flight.pop(key, None)
-                entry.cancellation.stop()
-                entry.task.cancel()
-                await asyncio.shield(asyncio.gather(entry.task, return_exceptions=True))
-
-        await respond(
-            send,
-            outcome.status,
-            outcome.payload,
-            timing=outcome.timing,
-            cleaning_version=outcome.cleaning_version,
-            days_pending=outcome.days_pending,
-            retry_after=outcome.retry_after,
-        )
+            if not warm:
+                self._visitors_active -= 1
+                if self._warm_cooldown_s > 0:
+                    self._warm_blocked_until = monotonic() + self._warm_cooldown_s
 
     def _load_cities(self) -> dict[str, Any]:
         stamp = self.store.mirror_revision()
@@ -572,69 +654,104 @@ class Engine:
         """
         key = (repr(question), *stretch_stamp(self.store, question.city))
         timing = QueryTiming(False, 0, monotonic())
-        cached: dict[str, Any] | None = self.stretch_answers.get(key)
-        if cached is not None:
-            answer = cached
-        else:
-            task = self.stretch_pending.get(key)
-            if task is None:
-                if warm and not self._warm_can_admit(self.heavy):
-                    await respond(
-                        send,
-                        503,
-                        {"message": BUSY_MESSAGE},
-                        timing=QueryTiming(False, 0),
-                        retry_after=WARM_RETRY_AFTER_S,
+        if not warm:
+            self._visitors_active += 1
+        try:
+            cached: dict[str, Any] | None = self.stretch_answers.get(key)
+            if cached is not None:
+                answer = cached
+            else:
+                if not warm:
+                    if key in self.stretch_pending:
+                        self._warm_stretches.pop(key, None)
+                    self._preempt_warm(exclude_stretch_key=key)
+                task = self.stretch_pending.get(key)
+                if task is None:
+                    if warm and not self._warm_can_admit(self.heavy):
+                        await respond(
+                            send,
+                            503,
+                            {"message": BUSY_MESSAGE},
+                            timing=QueryTiming(False, 0),
+                            retry_after=WARM_RETRY_AFTER_S,
+                        )
+                        return
+                    admitted = await self.heavy.admit(
+                        send, wait=not warm, retry_after=WARM_RETRY_AFTER_S if warm else 1
                     )
-                    return
-                admitted = await self.heavy.admit(
-                    send, wait=not warm, retry_after=WARM_RETRY_AFTER_S if warm else 1
-                )
-                if admitted is None:
-                    return
-                timing = admitted
-                # A fresh context: a disconnected caller does not interrupt this query.
-                task = asyncio.create_task(
-                    asyncio.to_thread(contextvars.Context().run, ask, self.store, question)
-                )
-                task.add_done_callback(self.heavy.release_when_done)
-                self.stretch_pending[key] = task
+                    if admitted is None:
+                        return
+                    timing = admitted
+                    # A fresh context: a disconnected visitor does not interrupt this query,
+                    # while a warm-only stretch can still yield if an unrelated visitor arrives.
+                    ctx = contextvars.Context()
+                    stretch_cancel: QueryCancellation | None = None
+                    if warm:
+                        stretch_cancel = QueryCancellation()
+                        ctx.run(current_query.set, stretch_cancel)
+                        self._warm_stretches[key] = stretch_cancel
+                    task = asyncio.create_task(
+                        asyncio.to_thread(ctx.run, ask, self.store, question)
+                    )
+                    task.add_done_callback(self.heavy.release_when_done)
+                    self.stretch_pending[key] = task
 
-                def settle(done: asyncio.Task[dict[str, Any]], key: tuple[str, ...] = key) -> None:
-                    self.stretch_pending.pop(key, None)
-                    if not done.cancelled() and done.exception() is None:
-                        self.stretch_answers.put(key, done.result())
+                    def settle(
+                        done: asyncio.Task[dict[str, Any]],
+                        key: tuple[str, ...] = key,
+                        target: asyncio.Task[dict[str, Any]] = task,
+                    ) -> None:
+                        if self.stretch_pending.get(key) is target:
+                            self.stretch_pending.pop(key, None)
+                        if (
+                            stretch_cancel is not None
+                            and self._warm_stretches.get(key) is stretch_cancel
+                        ):
+                            self._warm_stretches.pop(key, None)
+                        if not done.cancelled() and done.exception() is None:
+                            self.stretch_answers.put(key, done.result())
 
-                task.add_done_callback(settle)
-            try:
-                answer = await asyncio.wait_for(asyncio.shield(task), STRETCH_SOFT_DEADLINE_S)
-            except TimeoutError:
-                await respond(
-                    send, 503, {"message": BUSY_MESSAGE}, timing=timing,
-                    retry_after=STRETCH_RETRY_AFTER_S,
-                )  # fmt: skip
-                return
-            except UnknownCity as error:
-                await respond(send, 400, {"message": str(error)}, timing=timing)
-                return
-            except (duckdb.OutOfMemoryException, MemoryError) as error:
-                LOGGER.error("engine query out of memory (%s)", type(error).__name__)
-                await respond(
-                    send, 503, {"message": BUSY_MESSAGE}, timing=timing,
-                    retry_after=OOM_RETRY_AFTER_S,
-                )  # fmt: skip
-                return
-            except Exception as error:
-                LOGGER.error("engine query failed (%s)", type(error).__name__)
-                await respond(send, 500, {"message": "query failed"}, timing=timing)
-                return
-        if not include_method:
-            answer = without_method_text(answer)
-        payload = answer_csv(answer, language) if output == "csv" else answer
-        await respond(
-            send, 200, payload, timing=timing, cleaning_version=self.store.cleaning_version,
-            days_pending=len(answer["evidence"]["days_pending"]),
-        )  # fmt: skip
+                    task.add_done_callback(settle)
+                try:
+                    answer = await asyncio.wait_for(asyncio.shield(task), STRETCH_SOFT_DEADLINE_S)
+                except TimeoutError:
+                    await respond(
+                        send, 503, {"message": BUSY_MESSAGE}, timing=timing,
+                        retry_after=STRETCH_RETRY_AFTER_S,
+                    )  # fmt: skip
+                    return
+                except (QueryAbandoned, duckdb.InterruptException):
+                    await respond(
+                        send, 503, {"message": BUSY_MESSAGE}, timing=QueryTiming(False, 0),
+                        retry_after=WARM_RETRY_AFTER_S,
+                    )  # fmt: skip
+                    return
+                except UnknownCity as error:
+                    await respond(send, 400, {"message": str(error)}, timing=timing)
+                    return
+                except (duckdb.OutOfMemoryException, MemoryError) as error:
+                    LOGGER.error("engine query out of memory (%s)", type(error).__name__)
+                    await respond(
+                        send, 503, {"message": BUSY_MESSAGE}, timing=timing,
+                        retry_after=OOM_RETRY_AFTER_S,
+                    )  # fmt: skip
+                    return
+                except Exception as error:
+                    LOGGER.error("engine query failed (%s)", type(error).__name__)
+                    await respond(send, 500, {"message": "query failed"}, timing=timing)
+                    return
+            if not include_method:
+                answer = without_method_text(answer)
+            payload = answer_csv(answer, language) if output == "csv" else answer
+            await respond(
+                send, 200, payload, timing=timing, cleaning_version=self.store.cleaning_version,
+                days_pending=len(answer["evidence"]["days_pending"]),
+            )  # fmt: skip
+        finally:
+            if not warm:
+                self._visitors_active -= 1
+                if self._warm_cooldown_s > 0:
+                    self._warm_blocked_until = monotonic() + self._warm_cooldown_s
 
 
 def main() -> None:
@@ -651,6 +768,7 @@ def main() -> None:
         queue_size=env_int("ENGINE_QUEUE_SIZE", 16, minimum=0),
         queue_wait_ms=env_int("ENGINE_QUEUE_WAIT_MS", 5000),
         access_token=access_token,
+        warm_cooldown_ms=env_int("ENGINE_WARM_COOLDOWN_MS", 2000, minimum=0),
     )
     uvicorn.run(
         app,

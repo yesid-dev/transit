@@ -484,11 +484,52 @@ describe('warm-default-views 12-city scalability', () => {
 		});
 
 		expect(result.budgetReached).toBe(false);
+		expect(result.pressureYielded).toBe(false);
 		expect(result.busyRetries).toBe(2);
 		expect(result.coldUrls).toEqual([]);
 		expect(result.requests.map((r) => r.outcome)).toEqual(['answered', 'answered']);
 		expect(result.requests[0]?.busyRetries).toBe(2);
-		expect(waits).toEqual([2_000, 3_000, 150]);
+		// Retry-After backs off exponentially on repeated busy refusals for the same view.
+		expect(waits).toEqual([2_000, 6_000, 150]);
+	});
+
+	it('stops a batch early under sustained visitor pressure and leaves the remaining views cold', async () => {
+		let clock = 0;
+		const waits: number[] = [];
+		const seen: string[] = [];
+		const urls = [
+			'https://example.test/v2/demo/1',
+			'https://example.test/v2/demo/2',
+			'https://example.test/v2/demo/3',
+		];
+		const result = await warmQuestions(urls, {
+			now: () => clock,
+			pacingMs: 150,
+			maxBusyRetries: 5,
+			maxBatchBusyRetries: 3,
+			wait: async (ms) => {
+				waits.push(ms);
+				clock += ms;
+			},
+			fetcher: async (address) => {
+				seen.push(String(address));
+				if (String(address) === urls[0]) {
+					return Response.json({ ok: true });
+				}
+				return Response.json(
+					{ message: 'busy, try again' },
+					{ status: 503, headers: { 'retry-after': '2' } },
+				);
+			},
+		});
+
+		expect(result.budgetReached).toBe(false);
+		expect(result.pressureYielded).toBe(true);
+		expect(result.busyRetries).toBe(3);
+		expect(result.requests.map((r) => r.outcome)).toEqual(['answered']);
+		expect(result.coldUrls).toEqual([urls[1], urls[2]]);
+		expect(waits).toEqual([150, 2_000, 4_000, 8_000]);
+		expect(seen).toEqual([urls[0], urls[1], urls[1], urls[1], urls[1]]);
 	});
 
 	it('stops cleanly and lists cold views when Retry-After would exceed the time budget', async () => {
@@ -518,7 +559,7 @@ describe('warm-default-views 12-city scalability', () => {
 			},
 		});
 
-		// First busy waits 4s (t=5s); second busy needs 4s (5+4 >= 7s budget) so it stops without sleeping.
+		// First busy waits 4s (t=5s); second busy needs 8s (4s * 2, 5+8 >= 7s budget) so it stops without sleeping.
 		expect(result.budgetReached).toBe(true);
 		expect(result.busyRetries).toBe(1);
 		expect(waits).toEqual([4_000]);

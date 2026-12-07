@@ -21,7 +21,8 @@ import {
 const REQUEST_TIMEOUT_MS = 30_000;
 // Allow the proxy's 45-second Record budget and time to store and return the answer.
 const RECORD_REQUEST_TIMEOUT_MS = 50_000;
-const DEFAULT_MAX_BUSY_RETRIES = 20;
+const DEFAULT_MAX_BUSY_RETRIES = 6;
+const DEFAULT_MAX_BATCH_BUSY_RETRIES = 10;
 const MAX_RETRY_AFTER_S = 60;
 
 export type FetchQuestion = (url: string | URL, options?: RequestInit) => Promise<Response>;
@@ -55,6 +56,7 @@ export type WarmRunSummary = {
 	skippedCities: string[];
 	savedCities: string[];
 	budgetReached: boolean;
+	pressureYielded: boolean;
 	sent: number;
 	answered: number;
 	busy: number;
@@ -212,6 +214,7 @@ export async function warmQuestions(
 		pacingMs = 0,
 		deadlineMs = null,
 		maxBusyRetries = DEFAULT_MAX_BUSY_RETRIES,
+		maxBatchBusyRetries = DEFAULT_MAX_BATCH_BUSY_RETRIES,
 	}: {
 		fetcher?: FetchQuestion;
 		now?: () => number;
@@ -219,12 +222,14 @@ export async function warmQuestions(
 		pacingMs?: number;
 		deadlineMs?: number | null;
 		maxBusyRetries?: number;
+		maxBatchBusyRetries?: number;
 	} = {},
 ) {
 	const start = now();
 	const requests = [];
 	const coldUrls: string[] = [];
 	let budgetReached = false;
+	let pressureYielded = false;
 	let totalBusyRetries = 0;
 	// The VM allows one request per engine lane. Keep one request in flight across all cities.
 	for (let index = 0; index < urls.length; index++) {
@@ -244,6 +249,7 @@ export async function warmQuestions(
 		let stored = false;
 		let urlBusyRetries = 0;
 		let stoppedForBudget = false;
+		let stoppedForPressure = false;
 		const { searchParams } = new URL(url);
 		const dated = searchParams.has('from') && searchParams.has('to');
 
@@ -261,15 +267,20 @@ export async function warmQuestions(
 				stored = /(?:^|, )store;desc=r2;dur=/.test(response.headers.get('server-timing') ?? '');
 				if (response.status === 503 && response.headers.has('retry-after')) {
 					await response.body?.cancel();
-					const retryWaitMs = Math.max(
+					const baseWaitMs = Math.max(
 						parseRetryAfterMs(response.headers.get('retry-after')),
 						pacingMs,
 					);
+					const retryWaitMs = Math.min(MAX_RETRY_AFTER_S * 1000, baseWaitMs * 2 ** urlBusyRetries);
 					if (deadlineMs !== null && now() + retryWaitMs >= deadlineMs) {
 						stoppedForBudget = true;
 						break;
 					}
 					if (urlBusyRetries < maxBusyRetries) {
+						if (maxBatchBusyRetries > 0 && totalBusyRetries >= maxBatchBusyRetries) {
+							stoppedForPressure = true;
+							break;
+						}
 						urlBusyRetries++;
 						totalBusyRetries++;
 						await wait(retryWaitMs);
@@ -311,6 +322,11 @@ export async function warmQuestions(
 			coldUrls.push(...urls.slice(index));
 			break;
 		}
+		if (stoppedForPressure) {
+			pressureYielded = true;
+			coldUrls.push(...urls.slice(index));
+			break;
+		}
 		if (outcome === 'busy' || outcome === 'failed') {
 			coldUrls.push(url);
 		}
@@ -344,6 +360,7 @@ export async function warmQuestions(
 		requests,
 		elapsedMs: Math.round(now() - start),
 		budgetReached,
+		pressureYielded,
 		busyRetries: totalBusyRetries,
 		coldUrls,
 	};
@@ -623,6 +640,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 			skippedCities,
 			savedCities,
 			budgetReached: false,
+			pressureYielded: false,
 			sent: 0,
 			answered: 0,
 			busy: 0,
@@ -642,6 +660,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 
 	const deadlineMs = options.maxMinutes > 0 ? started + options.maxMinutes * 60_000 : null;
 	let budgetReached = false;
+	let pressureYielded = false;
 	let sent = 0;
 	let answered = 0;
 	let busy = 0;
@@ -682,6 +701,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 			requests,
 			elapsedMs,
 			budgetReached: batchBudgetReached,
+			pressureYielded: batchPressureYielded,
 			busyRetries: batchBusyRetries,
 			coldUrls: batchColdUrls,
 		} = await warmQuestions(urls, {
@@ -694,6 +714,11 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 		const outcomes = { answered: 0, busy: 0, deferred: 0, failed: 0 };
 		const tracker = city !== null ? trackers.get(city) : undefined;
 		let sharedOk = true;
+		if (batchPressureYielded) {
+			pressureYielded = true;
+			if (tracker) tracker.healthy = false;
+			sharedOk = false;
+		}
 		for (const [index, request] of requests.entries()) {
 			outcomes[request.outcome]++;
 			responseBytes += request.bytes;
@@ -721,6 +746,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 				sent: requests.length,
 				...outcomes,
 				busyRetries: batchBusyRetries,
+				pressureYielded: batchPressureYielded,
 				cold: batchColdUrls.length,
 				elapsedMs,
 			}),
@@ -781,6 +807,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 			skippedCities,
 			savedCities,
 			budgetReached,
+			pressureYielded,
 			sent,
 			answered,
 			busy,
@@ -808,6 +835,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 		skippedCities,
 		savedCities,
 		budgetReached,
+		pressureYielded,
 		sent,
 		answered,
 		busy,
