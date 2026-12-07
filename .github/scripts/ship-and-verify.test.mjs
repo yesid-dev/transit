@@ -245,11 +245,8 @@ function productionMutations(name, source) {
 
 // A merge must never change what a visitor of transit.yesid.dev gets.
 test("no automatic workflow can deploy, upload to or roll back a production Worker", () => {
-  for (const name of readdirSync(new URL("../workflows/", import.meta.url))) {
-    // The data proxy split is separate: this workflow still deploys the production proxy.
-    if (name === "deploy-data-proxy.yml") continue;
+  for (const name of readdirSync(new URL("../workflows/", import.meta.url)))
     assert.deepEqual(productionMutations(name, read(name)), [], name);
-  }
   for (const [name, source] of [["deploy-now.yml", promotion], ["rollback.yml", rollback]]) {
     assert.deepEqual(workflowShape(name, source).triggers, ["workflow_dispatch"], name);
   }

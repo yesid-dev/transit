@@ -126,14 +126,20 @@ function checkFeed(feed, family, requireFresh, now) {
   return sourceGap(feed, limit, deliveryGrace, now) ? "source" : "stale";
 }
 
-/** @param {{ fetchFn?: typeof fetch; webOrigin?: string; commit?: string }} [options] */
-export async function probeWebHealth({ fetchFn = fetch, webOrigin = WEB_ORIGIN, commit } = {}) {
-  return check("transit1-web health", async () => {
+/** @param {{ fetchFn?: typeof fetch; webOrigin?: string; commit?: string; service?: string }} [options] */
+export async function probeWebHealth({
+  fetchFn = fetch,
+  webOrigin = WEB_ORIGIN,
+  commit,
+  // Production is transit1-web; the staging Worker names itself transit-web-staging.
+  service = "transit1-web",
+} = {}) {
+  return check(`${service} health`, async () => {
     const result = await readJson(fetchFn, `${webOrigin}/health`, { headers: { "cache-control": "no-cache" } });
     if (!result.ok) return result.reason;
     const health = result.body;
     const valid = health?.status === "ok" && health.engine === "ok" && health.proxy === "ok" &&
-      health.service === "transit1-web" && /^[a-f0-9]{40}$/.test(health.commit) &&
+      health.service === service && /^[a-f0-9]{40}$/.test(health.commit) &&
       typeof health.branch === "string" && health.branch.length > 0 &&
       (commit === undefined || health.commit === commit);
     return valid ? null : "shape";
@@ -334,9 +340,10 @@ export async function probeV2({
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const dataOrigin = process.env.CANONICAL_BASE;
   const webOrigin = process.env.V2_WEB_ORIGIN;
+  const service = process.env.V2_WEB_SERVICE || undefined;
   const result = await Promise.all([
     probeV2({ dataOrigin }),
-    probeWebHealth({ webOrigin, commit: process.argv[2] }),
+    probeWebHealth({ webOrigin, commit: process.argv[2], service }),
     probeWebPages({ dataOrigin, webOrigin }),
   ]);
   const failures = result.flat().filter(Boolean);

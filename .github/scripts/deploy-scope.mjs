@@ -16,8 +16,8 @@ export const DEPLOY_TARGETS = Object.freeze({
 		origin: 'https://transit1.yesid.dev',
 		service: 'transit-web-staging',
 		worker: 'transit-web-staging',
-		// Staging reads the production proxy until it has one of its own.
-		dataOrigin: 'https://data.yesid.dev',
+		// The staging proxy; the browser reads its map tiles there.
+		dataOrigin: 'https://data1.yesid.dev',
 	}),
 });
 

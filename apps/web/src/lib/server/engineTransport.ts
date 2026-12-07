@@ -37,7 +37,10 @@ export function engineFetch(
 	const fixture = env.QUESTION_FIXTURE_ORIGIN;
 	const direct = fixture ?? (local ? QUESTION_ORIGIN : undefined);
 	if (!proxy && !direct) return null;
-	const url = questionUrl(question, proxy ? QUESTION_ORIGIN : direct);
+	// Staging names its own proxy's address, so the two proxies never share an edge-cache key.
+	const proxyOrigin =
+		typeof env.QUESTION_PROXY_ORIGIN === 'string' ? env.QUESTION_PROXY_ORIGIN : QUESTION_ORIGIN;
+	const url = questionUrl(question, proxy ? proxyOrigin : direct);
 	const headers = new Headers();
 	if (proxy && visitorIp) headers.set('x-transit-visitor-ip', visitorIp);
 	if (proxy && recordDeadline) headers.set('x-transit-record-deadline', String(recordDeadline));

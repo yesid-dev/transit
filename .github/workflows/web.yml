@@ -356,7 +356,9 @@ jobs:
 
       - name: Data proxy Wrangler dry run
         working-directory: apps/data-proxy
-        run: ../../node_modules/.bin/wrangler deploy --dry-run
+        run: |
+          ../../node_modules/.bin/wrangler deploy --dry-run
+          ../../node_modules/.bin/wrangler deploy --dry-run --env staging
 
       - name: Web CI policy contract
         working-directory: ${{ github.workspace }}

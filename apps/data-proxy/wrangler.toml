@@ -66,3 +66,45 @@ enabled = false
 
 [observability.issues]
 enabled = false
+
+# Staging: every merge that touches the proxy deploys here (deploy-data-proxy.yml); production
+# changes only by promotion (deploy-now.yml). It answers on its own address and keeps its own
+# caches, KV and rate limiter, so it can never write an answer production would serve. It talks
+# to the same Engine and live origin. Wrangler does not carry vars or bindings into an
+# environment, so each one is declared again; staging-config.test.mjs keeps them in step.
+[env.staging]
+name = "transit-data-proxy-staging"
+routes = [{ pattern = "data1.yesid.dev", custom_domain = true }]
+
+[env.staging.vars]
+SHARED_CACHE_MIN_ENGINE_MS = "250"
+SHARED_CACHE_MAX_WRITES_PER_MINUTE = "60"
+LIVE_ORIGIN = "https://transit-live-origin.yesid.dev"
+TRANSIT1_LIVE_ENABLED = "1"
+
+[env.staging.secrets]
+required = [
+  "TRANSIT1_ENGINE_ACCESS_TOKEN",
+  "TRANSIT1_LIVE_ORIGIN_TOKEN",
+  "TRANSIT1_R2_ENDPOINT",
+  "TRANSIT1_R2_READ_ACCESS_KEY_ID",
+  "TRANSIT1_R2_READ_SECRET_ACCESS_KEY",
+]
+
+# A person creates this bucket and its settled/v1/ 30-day expiration rule before the first deploy.
+[[env.staging.r2_buckets]]
+binding = "QUESTION_ANSWERS"
+bucket_name = "transit-question-answers-staging"
+
+[[env.staging.services]]
+binding = "ENGINE"
+service = "transit-engine"
+
+# Wrangler provisions and reuses a namespace for the staging Worker on its first deployment.
+[[env.staging.kv_namespaces]]
+binding = "QUESTION_LAST_GOOD"
+
+[[env.staging.ratelimits]]
+name = "QUESTION_LIMIT"
+namespace_id = "25261129"
+simple = { limit = 100, period = 60 }

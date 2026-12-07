@@ -2,6 +2,7 @@ declare module 'cloudflare:workers' {
 	export const env: {
 		QUESTION_PROXY?: { fetch(request: Request): Promise<Response> };
 		QUESTION_FIXTURE_ORIGIN?: string;
+		QUESTION_PROXY_ORIGIN?: string;
 		WEB_VITALS?: {
 			writeDataPoint(point: {
 				indexes?: string[];

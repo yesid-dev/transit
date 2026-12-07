@@ -3,58 +3,103 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { DEPLOY_TARGETS } from "./deploy-scope.mjs";
 
-const config = readFileSync(new URL("../../apps/web/wrangler.toml", import.meta.url), "utf8");
+const read = (app) =>
+  readFileSync(new URL(`../../apps/${app}/wrangler.toml`, import.meta.url), "utf8");
+const web = read("web");
+const proxy = read("data-proxy");
 
-// Enough TOML for this file: top-level keys and the key = "string" lines of one table.
-function table(name) {
+// Enough TOML for these files: the key = "string" lines of one table ("" is the top level).
+function table(config, name) {
   const lines = config.split("\n");
   const start = name === "" ? 0 : lines.indexOf(`[${name}]`) + 1;
   assert.ok(start > 0 || name === "", `Missing [${name}]`);
   const entries = {};
   for (const line of lines.slice(start)) {
     if (/^\[/.test(line)) break;
-    const match = line.match(/^([A-Za-z_][\w]*) = "([^"]*)"$/);
+    const match = line.match(/^([A-Za-z_]\w*) = "([^"]*)"$/);
     if (match) entries[match[1]] = match[2];
   }
   return entries;
 }
 
-const block = (header) => {
+// The lines of one array-of-tables entry, without comments.
+function entry(config, header) {
   const after = config.split(`\n${header}\n`)[1];
   assert.ok(after, `Missing ${header}`);
-  return after.split(/\n\[/)[0];
-};
+  return after
+    .split(/\n\[|\n\n/)[0]
+    .split("\n")
+    .filter((line) => !line.startsWith("#"))
+    .join("\n");
+}
 
-test("staging is the production Worker's settings with only its own differences", () => {
-  const production = table("vars");
-  const staging = table("env.staging.vars");
-  // Not indexed, no production analytics, and a visible preview notice.
+const limiter = (config, header) => entry(config, header).match(/namespace_id = "(\d+)"/)?.[1];
+
+test("staging web is the production Worker's settings with only its own differences", () => {
+  const production = table(web, "vars");
+  const staging = table(web, "env.staging.vars");
+  // Not indexed, no production analytics, a visible preview notice, and its own proxy address.
   const differences = {
     PUBLIC_INDEXING: "false",
     PUBLIC_PLAUSIBLE_DOMAIN: "",
     PUBLIC_SITE_STAGE: "staging",
+    QUESTION_PROXY_ORIGIN: DEPLOY_TARGETS.staging.dataOrigin,
   };
   assert.deepEqual(staging, { ...production, ...differences });
   assert.equal(production.PUBLIC_SITE_STAGE, undefined);
+  assert.equal(production.QUESTION_PROXY_ORIGIN, undefined);
   assert.equal(production.PUBLIC_INDEXING, "true");
   // Canonical links and the public data address stay the production ones on both sites.
   assert.equal(staging.PUBLIC_SITE_ORIGIN, DEPLOY_TARGETS.production.origin);
 });
 
-test("each Worker keeps its own name, address and rate limiter, and the same proxy binding", () => {
-  assert.equal(table("").name, DEPLOY_TARGETS.production.worker);
-  assert.equal(table("env.staging").name, DEPLOY_TARGETS.staging.worker);
-  const routes = config.split("\nroutes = [\n")[1].split("\n]")[0];
+test("each web Worker keeps its own name, address, rate limiter and proxy", () => {
+  assert.equal(table(web, "").name, DEPLOY_TARGETS.production.worker);
+  assert.equal(table(web, "env.staging").name, DEPLOY_TARGETS.staging.worker);
+  const routes = web.split("\nroutes = [\n")[1].split("\n]")[0];
   assert.match(routes, /pattern = "transit\.yesid\.dev\/\*", zone_name = "yesid\.dev"/);
   assert.doesNotMatch(routes, /transit1|custom_domain/);
   assert.match(
-    config,
+    web,
     /\[env\.staging\]\nname = "transit-web-staging"\nroutes = \[\{ pattern = "transit1\.yesid\.dev", custom_domain = true \}\]\n/,
   );
-  const limiter = (header) => block(header).match(/namespace_id = "(\d+)"/)?.[1];
-  assert.ok(limiter("[[ratelimits]]"));
-  assert.ok(limiter("[[env.staging.ratelimits]]"));
-  assert.notEqual(limiter("[[ratelimits]]"), limiter("[[env.staging.ratelimits]]"));
-  const binding = (header) => block(header).replace(/\s+/g, " ").trim();
-  assert.equal(binding("[[env.staging.services]]"), binding("[[services]]"));
+  assert.notEqual(limiter(web, "[[ratelimits]]"), limiter(web, "[[env.staging.ratelimits]]"));
+  assert.equal(
+    entry(web, "[[services]]"),
+    'binding = "QUESTION_PROXY"\nservice = "transit-data-proxy"\nentrypoint = "Questions"',
+  );
+  assert.equal(
+    entry(web, "[[env.staging.services]]"),
+    'binding = "QUESTION_PROXY"\nservice = "transit-data-proxy-staging"\nentrypoint = "Questions"',
+  );
+});
+
+test("the staging proxy shares the Engine and live origin but no cache, store or limiter", () => {
+  assert.equal(table(proxy, "").name, "transit-data-proxy");
+  assert.equal(table(proxy, "env.staging").name, "transit-data-proxy-staging");
+  assert.deepEqual(table(proxy, "env.staging.vars"), table(proxy, "vars"));
+  const required = (header) => proxy.split(`\n${header}\nrequired = [\n`)[1].split("\n]")[0];
+  assert.equal(required("[env.staging.secrets]"), required("[secrets]"));
+  assert.match(
+    proxy,
+    /\[env\.staging\]\nname = "transit-data-proxy-staging"\nroutes = \[\{ pattern = "data1\.yesid\.dev", custom_domain = true \}\]\n/,
+  );
+  assert.equal(`https://${proxy.match(/pattern = "(data1\.yesid\.dev)"/)[1]}`, DEPLOY_TARGETS.staging.dataOrigin);
+  assert.equal(entry(proxy, "[[services]]"), entry(proxy, "[[env.staging.services]]"));
+  assert.match(entry(proxy, "[[r2_buckets]]"), /bucket_name = "transit-question-answers"$/);
+  assert.match(entry(proxy, "[[env.staging.r2_buckets]]"), /bucket_name = "transit-question-answers-staging"$/);
+  // No namespace id: Wrangler provisions a separate namespace for each Worker.
+  assert.equal(entry(proxy, "[[env.staging.kv_namespaces]]"), 'binding = "QUESTION_LAST_GOOD"');
+  const namespaces = [
+    limiter(proxy, "[[ratelimits]]"),
+    limiter(proxy, "[[env.staging.ratelimits]]"),
+    limiter(web, "[[ratelimits]]"),
+    limiter(web, "[[env.staging.ratelimits]]"),
+  ];
+  assert.ok(namespaces.every(Boolean));
+  assert.equal(new Set(namespaces).size, namespaces.length);
+  assert.equal(
+    entry(proxy, "[[env.staging.ratelimits]]").match(/simple = .*/)[0],
+    entry(proxy, "[[ratelimits]]").match(/simple = .*/)[0],
+  );
 });

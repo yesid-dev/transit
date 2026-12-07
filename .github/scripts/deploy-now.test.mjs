@@ -44,16 +44,23 @@ test("production changes only by a person promoting a staging-verified build of 
   assert.match(triggers, /ref:[\s\S]*required: false/);
   assert.match(triggers, /options: \[web, data-proxy, both\]/);
   const promote = jobIn("promote-web");
-  const proxy = jobIn("deploy-data-proxy");
+  const proxy = jobIn("promote-data-proxy");
+  assert.match(promote, /github.ref == 'refs\/heads\/main'/);
+  assert.match(promote, /\(inputs.target == 'web' \|\| inputs.target == 'both'\)/);
+  assert.match(
+    proxy,
+    /if: github.ref == 'refs\/heads\/main' && \(inputs.target == 'data-proxy' \|\| inputs.target == 'both'\)/,
+  );
+  // With both, the proxy goes first and the web never follows a failed proxy promotion.
+  assert.match(promote, /needs: \[promote-data-proxy\]/);
   assert.match(
     promote,
-    /if: github.ref == 'refs\/heads\/main' && \(inputs.target == 'web' \|\| inputs.target == 'both'\)/,
+    /needs.promote-data-proxy.result == 'success' \|\| needs.promote-data-proxy.result == 'skipped'/,
   );
-  assert.match(proxy, /github.ref == 'refs\/heads\/main'/);
-  assert.match(proxy, /\(inputs.target == 'data-proxy' \|\| inputs.target == 'both'\)/);
-  // With both, the proxy follows the web promotion as before and never runs after a failed one.
-  assert.match(proxy, /needs: \[promote-web\]/);
-  assert.match(proxy, /needs.promote-web.result == 'success' \|\| needs.promote-web.result == 'skipped'/);
+  // The proxy, too, takes only a commit on main: the one named or the one staging serves.
+  assert.match(proxy, /deploy-scope.mjs promotion-candidate/);
+  assert.match(proxy, /ref: \$\{\{ steps.candidate.outputs.sha \}\}/);
+  assert.doesNotMatch(proxy, /ref: \$\{\{ inputs.ref \}\}|--env staging/);
   for (const setting of [
     "TRANSIT_BUILD_TARGET: production",
     "PUBLIC_SITE_ORIGIN: https://transit.yesid.dev",
@@ -71,7 +78,7 @@ test("production changes only by a person promoting a staging-verified build of 
     );
   }
   // Promotion never builds: it deploys the exact build staging verified and served.
-  assert.doesNotMatch(promote, /bun run build|needs:/);
+  assert.doesNotMatch(promote, /bun run build/);
   assert.match(promote, /TRANSIT_DEPLOY_TARGET: production/);
   assert.match(promote, /deploy-scope.mjs promotion-candidate/);
   assert.match(promote, /web-artifact-promotion.mjs release/);
@@ -117,17 +124,17 @@ function runStep(name, cwd, env = {}) {
   });
 }
 
-test("data proxy request rejects empty, option-like and invalid refs and targets before checkout", () => {
+test("data proxy request takes a full commit SHA or nothing, and only its own targets", () => {
   const directory = mkdtempSync(join(tmpdir(), "transit-deploy-input-"));
   try {
     for (const ref of [
-      "",
       " ",
       "--help",
-      "main..other",
+      "main",
+      "refs/heads/feature/admin-release",
       "main~1",
-      "bad ref",
-      "bad\nref",
+      "a".repeat(39),
+      `${"a".repeat(40)}\n`,
     ]) {
       const result = runStep("Validate deployment request", directory, {
         REQUESTED_REF: ref,
@@ -137,16 +144,12 @@ test("data proxy request rejects empty, option-like and invalid refs and targets
     }
     for (const target of ["invalid", "web"]) {
       const badTarget = runStep("Validate deployment request", directory, {
-        REQUESTED_REF: "main",
+        REQUESTED_REF: "",
         DEPLOY_TARGET: target,
       });
       assert.notEqual(badTarget.status, 0, target);
     }
-    for (const ref of [
-      "main",
-      "refs/heads/feature/admin-release",
-      "a".repeat(40),
-    ]) {
+    for (const ref of ["", "a".repeat(40)]) {
       const result = runStep("Validate deployment request", directory, {
         REQUESTED_REF: ref,
         DEPLOY_TARGET: "both",
@@ -348,7 +351,7 @@ test("older application refs use deployment control files preserved from the mai
         workflow.indexOf("Check out deployment ref"),
     );
     assert.match(workflow, /run: bun install --frozen-lockfile/);
-    assert.doesNotMatch(jobIn("deploy-data-proxy"), /uses: \.\/\.github\/actions\/setup/);
+    assert.doesNotMatch(jobIn("promote-data-proxy"), /uses: \.\/\.github\/actions\/setup/);
     for (const asset of assets.slice(2)) {
       assert.equal(
         readFileSync(join(temporary, "transit-deploy-control", asset), "utf8"),

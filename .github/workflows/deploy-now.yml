@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Commit SHA on main to promote (blank promotes the commit staging serves). The data proxy also takes a branch.
+        description: Commit SHA on main to promote (blank promotes the commit the staging site serves)
         required: false
         type: string
         default: ""
@@ -22,7 +22,13 @@ permissions:
 jobs:
   promote-web:
     name: promote web
-    if: github.ref == 'refs/heads/main' && (inputs.target == 'web' || inputs.target == 'both')
+    # With both, the proxy goes first: answers only grow until a promotion, so a newer proxy
+    # serves an older web, while a newer web may need the newer proxy. A failed proxy stops here.
+    needs: [promote-data-proxy]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
+          (inputs.target == 'web' || inputs.target == 'both') &&
+          (needs.promote-data-proxy.result == 'success' || needs.promote-data-proxy.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: production
@@ -214,13 +220,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: node .github/scripts/post-deploy-layout.mjs report
 
-  deploy-data-proxy:
-    name: deploy data proxy
-    needs: [promote-web]
-    if: >-
-      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
-          (inputs.target == 'data-proxy' || inputs.target == 'both') &&
-          (needs.promote-web.result == 'success' || needs.promote-web.result == 'skipped') }}
+  # The proxy has no sealed build: it is built from the promoted commit, with main's pinned tools.
+  promote-data-proxy:
+    name: promote data proxy
+    if: github.ref == 'refs/heads/main' && (inputs.target == 'data-proxy' || inputs.target == 'both')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: production
@@ -235,18 +238,16 @@ jobs:
           DEPLOY_TARGET: ${{ inputs.target }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $requestedRef = $env:REQUESTED_REF
-          if ([string]::IsNullOrWhiteSpace($requestedRef) -or $requestedRef -ne $requestedRef.Trim() -or $requestedRef.StartsWith('-')) {
-            throw 'Invalid deployment ref: the data proxy needs a commit SHA or branch'
+          if ($env:REQUESTED_REF -cnotmatch '\A([a-f0-9]{40})?\z') {
+            throw 'Promote a full 40-character commit SHA on main, or leave it blank for the commit staging serves'
           }
-          git check-ref-format --branch $requestedRef
-          if ($LASTEXITCODE -ne 0) { throw 'Invalid deployment ref' }
           if ($env:DEPLOY_TARGET -cnotin @('data-proxy', 'both')) { throw 'Invalid deployment target' }
 
       - name: Check out main dispatch revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
 
       - name: Set up deployment Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -273,10 +274,16 @@ jobs:
           if ($wrangler -cnotmatch '^[0-9]+[.][0-9]+[.][0-9]+$') { throw 'Invalid deployment Wrangler pin' }
           @{ private = $true; dependencies = @{ wrangler = $wrangler } } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $control 'package.json') -Encoding utf8
 
+      - name: Resolve the commit to promote
+        id: candidate
+        env:
+          TRANSIT_PROMOTE_REF: ${{ inputs.ref }}
+        run: node .github/scripts/deploy-scope.mjs promotion-candidate >> "$GITHUB_OUTPUT"
+
       - name: Check out deployment ref
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ steps.candidate.outputs.sha }}
 
       - name: Resolve deployed commit
         shell: pwsh
