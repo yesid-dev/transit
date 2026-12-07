@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import {
+	CORRIDOR_REASONS,
+	PROXY_HEALTH_STATES,
+	type CorridorReason,
+	type ProxyHealthAnswer,
+} from '../../../../../contracts/v2.ts';
 import type {
 	MeasureCounts,
 	MeasureExclusions,
@@ -60,16 +66,13 @@ const rankingFloors = z.object({
 	departure: z.object({ observed_service_dates: count, classified: count }).optional(),
 });
 
-export const corridorReasons = [
-	'network_corridors_unsupported',
-	'segment_runs_version_required',
-	'segment_runs_missing',
-] as const;
-export type CorridorReason = (typeof corridorReasons)[number];
+export const corridorReasons = CORRIDOR_REASONS;
+export type { CorridorReason, ProxyHealthAnswer };
 
 export const healthResponseSchema = z.object({
-	engine: z.enum(['ok', 'unavailable', 'unconfigured']),
-});
+	engine: z.enum(PROXY_HEALTH_STATES),
+}) satisfies z.ZodType<ProxyHealthAnswer>;
+const _exactProxyHealth: z.infer<typeof healthResponseSchema> = {} as ProxyHealthAnswer;
 
 /**
  * The form of a Record answer: one figure for each measure asked, a series of cells, a delay

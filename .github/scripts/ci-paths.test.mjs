@@ -160,7 +160,7 @@ test("DB, CI, shared configuration and unknown paths run the DB checks", () => {
     "bun.lock",
     "package.json",
     "turbo.json",
-    "contracts/kpis-v1.js",
+    "contracts/v2.ts",
     "new-root-file",
   ]) {
     assert.equal(classifyPaths([path]), true);

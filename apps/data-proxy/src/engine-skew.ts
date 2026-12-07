@@ -5,6 +5,7 @@
 // An Engine released before that statement existed sends none: it is read as the frozen
 // baseline in engine-baseline.json, never as "answers everything" or "answers nothing".
 import baseline from "./engine-baseline.json" with { type: "json" };
+import type { RecordConflictAnswer } from "../../../contracts/v2.ts";
 import type { ParsedQuestion } from "./question-params.ts";
 import { isRecord } from "./validate.ts";
 
@@ -26,7 +27,7 @@ export type SkewDecision =
    * Do not ask: the answer is not available yet. `conflict` is the 409 body, or null to
    * serve the last good answer, else "engine unavailable".
    */
-  | { kind: "unavailable"; conflict: { reason: string; message?: string } | null };
+  | { kind: "unavailable"; conflict: RecordConflictAnswer | null };
 
 // Parameters that only cut down an answer the caller filters again, so an Engine that
 // lacks them can be asked without them.

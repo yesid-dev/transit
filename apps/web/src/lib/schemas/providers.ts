@@ -1,6 +1,17 @@
 import { z } from 'zod';
+import type {
+	CityCatalog,
+	LocalizedText,
+	NameSeparators,
+	PublicCity,
+	PublicCityDownloadLicence,
+	PublicProvider,
+} from '../../../../../contracts/v2.ts';
 import { payloadEnvelopeFields } from './types';
 
+export type { CityCatalog, NameSeparators, PublicCity, PublicProvider };
+
+const bilingual = z.object({ en: z.string(), fr: z.string() }) satisfies z.ZodType<LocalizedText>;
 const providerId = z.string().regex(/^[a-z0-9][a-z0-9_-]*$/);
 const label = z.object({
 	city: z.string().min(1),
@@ -21,8 +32,7 @@ const nameSeparators = z
 		if ((languages === undefined) !== (language_order === undefined)) return false;
 		if (languages === undefined || language_order === undefined) return true;
 		return ends !== languages && language_order[0] !== language_order[1];
-	});
-export type NameSeparators = z.infer<typeof nameSeparators>;
+	}) satisfies z.ZodType<NameSeparators>;
 const bounds = z
 	.tuple([z.number(), z.number(), z.number(), z.number()])
 	.refine(
@@ -39,7 +49,19 @@ export const PublicProviderSchema = z.object({
 	posters_url: z.string().nullable().optional(),
 	alert_links: z.object({ en: z.url().optional(), fr: z.url().optional() }),
 	inputs: z.record(z.string(), z.boolean()),
-});
+}) satisfies z.ZodType<PublicProvider>;
+
+const publicCityDownloadLicence = z.object({
+	checked_on: z.iso.date().optional(),
+	source_date_required: z.boolean().optional(),
+	attribution: bilingual,
+	name: bilingual.optional(),
+	url: z.object({ en: z.url(), fr: z.url() }).optional(),
+	limits: bilingual.optional(),
+	non_endorsement: bilingual.optional(),
+	source: bilingual.optional(),
+}) satisfies z.ZodType<PublicCityDownloadLicence>;
+
 export const PublicCitySchema = PublicProviderSchema.extend({
 	name_separators: nameSeparators.optional(),
 	timezone: z.string().min(1),
@@ -47,16 +69,7 @@ export const PublicCitySchema = PublicProviderSchema.extend({
 	bounds: bounds.nullable(),
 	basemap_v2_url: z.string().nullable().optional(),
 	attribution: z.string().nullable().optional(),
-	download_licence: z
-		.object({
-			source_date_required: z.boolean().optional(),
-			attribution: z.object({ en: z.string(), fr: z.string() }),
-			name: z.object({ en: z.string(), fr: z.string() }).optional(),
-			url: z.object({ en: z.url(), fr: z.url() }).optional(),
-			source: z.object({ en: z.string(), fr: z.string() }).optional(),
-		})
-		.nullable()
-		.optional(),
+	download_licence: publicCityDownloadLicence.nullable().optional(),
 	live_source_lag_seconds: z.int().nonnegative().optional(),
 	/** Declared capture spacing after which a missing reading counts as a gap. */
 	max_gap_seconds: z.int().positive().optional(),
@@ -78,10 +91,7 @@ export const PublicCitySchema = PublicProviderSchema.extend({
 				.optional(),
 		}),
 	),
-});
-export type PublicCity = z.infer<typeof PublicCitySchema>;
-
-export type PublicProvider = z.infer<typeof PublicProviderSchema>;
+}) satisfies z.ZodType<PublicCity>;
 
 export const PublicProviderCatalogSchema = z
 	.object({
@@ -104,7 +114,10 @@ export const CityCatalogSchema = z
 	.refine(({ default_provider, providers }) => {
 		const ids = new Set(providers.map(({ id }) => id));
 		return ids.size === providers.length && ids.has(default_provider);
-	}, 'Catalog providers must be unique and include the default');
+	}, 'Catalog providers must be unique and include the default') satisfies z.ZodType<CityCatalog>;
+
+const _exactPublicProvider: z.infer<typeof PublicProviderSchema> = {} as PublicProvider;
+const _exactPublicCity: z.infer<typeof PublicCitySchema> = {} as PublicCity;
+const _exactCityCatalog: z.infer<typeof CityCatalogSchema> = {} as CityCatalog;
 
 export type PublicProviderCatalog = z.infer<typeof PublicProviderCatalogSchema>;
-export type CityCatalog = z.infer<typeof CityCatalogSchema>;

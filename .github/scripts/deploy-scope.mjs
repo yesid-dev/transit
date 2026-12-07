@@ -38,6 +38,7 @@ const DEPLOYABLE_PREFIXES = [
 	'.github/actions/',
 	'apps/data-proxy/',
 	'apps/web/',
+	'contracts/',
 ];
 const NON_DEPLOYABLE_PATHS = new Set([
 	'.github/scripts/deploy-scope.mjs',

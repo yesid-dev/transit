@@ -1,5 +1,18 @@
 import '#lib/site/configureBrowserValidation.ts';
 import { z } from 'zod';
+import {
+	CAPTURE_ATTEMPT_FAILURES,
+	CAPTURE_FAMILIES,
+	CAPTURE_SCOPE_KINDS,
+	type CaptureAttemptFailure,
+	type CaptureFamily,
+	type CaptureFeed,
+	type CaptureScope,
+	type CaptureScopeKind,
+	type CaptureTripReport,
+	type LiveStopUpdate,
+	type LiveTripUpdate,
+} from '../../../../../contracts/v2.ts';
 import { CITY_ID } from '#lib/engine/cityId.ts';
 import {
 	ByRouteTypeSchema,
@@ -39,6 +52,18 @@ const vehicle = z.object({
 	label: text.optional(),
 });
 
+const stopUpdate = z.object({
+	stop_id: text,
+	sequence: ordinal,
+	arrival: ordinal,
+	departure: ordinal,
+	scheduled_arrival: ordinal.optional(),
+	scheduled_departure: ordinal.optional(),
+	arrival_delay: reading,
+	departure_delay: reading,
+	relationship: z.int(),
+}) satisfies z.ZodType<LiveStopUpdate>;
+
 const tripUpdate = z.object({
 	trip_id: z.string(),
 	trip_headsign: text.optional(),
@@ -51,20 +76,8 @@ const tripUpdate = z.object({
 	start_time: text,
 	relationship: z.int(),
 	delay: reading,
-	stops: z.array(
-		z.object({
-			stop_id: text,
-			sequence: ordinal,
-			arrival: ordinal,
-			departure: ordinal,
-			scheduled_arrival: ordinal.optional(),
-			scheduled_departure: ordinal.optional(),
-			arrival_delay: reading,
-			departure_delay: reading,
-			relationship: z.int(),
-		}),
-	),
-});
+	stops: z.array(stopUpdate),
+}) satisfies z.ZodType<LiveTripUpdate>;
 
 const translations = z.record(z.string(), z.string());
 const alert = z.object({
@@ -80,7 +93,7 @@ const alert = z.object({
 	periods: z.array(z.tuple([sourceStamp, sourceStamp])),
 });
 
-const family = z.enum(['vehicle_positions', 'trip_updates', 'alerts']);
+const family = z.enum(CAPTURE_FAMILIES);
 export const captureFeedSchema = z.object({
 	family,
 	captured_at: sourceStamp,
@@ -93,8 +106,8 @@ export const captureFeedSchema = z.object({
 	// When the capture worker last asked the source, and the source's own failure when it failed.
 	// Older answers omit both; an unrecognised failure reads as unknown, never as a parse error.
 	attempted_at: stamp.nullish().catch(undefined),
-	attempt_failure: z.enum(['source_unreadable', 'source_unreachable']).nullish().catch(undefined),
-});
+	attempt_failure: z.enum(CAPTURE_ATTEMPT_FAILURES).nullish().catch(undefined),
+}) satisfies z.ZodType<CaptureFeed>;
 
 export const captureSnapshotSchema = z.object({
 	version: z.literal(2),
@@ -121,15 +134,27 @@ export const captureTripScopeSchema = z.object({
 	city: z.string(),
 	feed: captureFeedSchema,
 	trip_updates: z.array(tripUpdate),
-});
+}) satisfies z.ZodType<CaptureTripReport>;
 
-export type CaptureScope = { kind: 'line' | 'stop' | 'trip'; id: string };
+const _exactStopUpdate: z.infer<typeof stopUpdate> = {} as LiveStopUpdate;
+const _exactTripUpdate: z.infer<typeof tripUpdate> = {} as LiveTripUpdate;
+const _exactCaptureFeed: z.infer<typeof captureFeedSchema> = {} as CaptureFeed;
+const _exactCaptureTripReport: z.infer<typeof captureTripScopeSchema> = {} as CaptureTripReport;
+
+export { CAPTURE_SCOPE_KINDS };
+export type {
+	CaptureAttemptFailure,
+	CaptureFamily,
+	CaptureFeed,
+	CaptureScope,
+	CaptureScopeKind,
+	CaptureTripReport,
+	LiveStopUpdate,
+	LiveTripUpdate,
+};
 export type LiveTripScope = CaptureScope | { kind: 'vehicle'; id: string };
-export type CaptureTripReport = z.infer<typeof captureTripScopeSchema>;
 
 export type CaptureSnapshot = z.infer<typeof captureSnapshotSchema>;
-export type CaptureFamily = z.infer<typeof family>;
-export type CaptureFeed = z.infer<typeof captureFeedSchema>;
 
 export function captureFamily(snapshot: CaptureSnapshot | null, family: CaptureFamily) {
 	return Object.values(snapshot?.feeds ?? {}).find((feed) => feed.family === family);

@@ -1,4 +1,5 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
+import { CAPTURE_SCOPE_KINDS } from '#lib/live/captureSnapshot.ts';
 import { getCaptureResponse } from '#lib/server/engine.ts';
 import { validCityId, validEntityId } from '#lib/server/entityIdentity.ts';
 
@@ -6,7 +7,7 @@ const noStore = { 'cache-control': 'no-store' };
 
 export const GET: RequestHandler = async ({ url, request }) => {
 	const city = url.searchParams.get('city');
-	const kind = (['line', 'stop', 'trip'] as const).find((key) => url.searchParams.has(key));
+	const kind = CAPTURE_SCOPE_KINDS.find((key) => url.searchParams.has(key));
 	const id = kind ? url.searchParams.get(kind) : null;
 	if (url.searchParams.size !== 2 || !validCityId(city) || !kind || !validEntityId(id)) {
 		return json({ state: 'invalid_scope' }, { status: 400, headers: noStore });
