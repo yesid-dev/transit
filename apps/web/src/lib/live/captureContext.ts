@@ -21,11 +21,18 @@ function trustedBasemapUrl(
 	}
 	try {
 		const expected = new URL(allowedOrigin);
-		if (expected.protocol !== 'https:') return null;
+		if (expected.protocol !== 'https:' || expected.username || expected.password) return null;
 		const parsed = new URL(raw);
-		if (parsed.origin !== expected.origin || parsed.search || parsed.hash) return null;
+		if (
+			parsed.origin !== expected.origin ||
+			parsed.username ||
+			parsed.password ||
+			parsed.search ||
+			parsed.hash
+		)
+			return null;
 		const match = BASEMAP_PATH.exec(parsed.pathname);
-		return match?.[1] === cityId ? parsed.href : null;
+		return match?.[1] === cityId ? `${expected.origin}${match[0]}` : null;
 	} catch {
 		return null;
 	}

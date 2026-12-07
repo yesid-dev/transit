@@ -38,7 +38,8 @@ export const load: PageServerLoad = async (event) => {
 	const { period, mode } = parseAnswerFrameState(event.url.searchParams, clock);
 	const visitorIp = event.request.headers.get('cf-connecting-ip');
 	const explicitDay = period ? explicitDepartureDay(event.url.searchParams, period) : null;
-	let day = explicitDay ?? period?.to ?? today;
+	const fallbackDay = explicitDay ?? period?.to ?? today;
+	let day: string | Promise<string> = fallbackDay;
 	const scope = { city: providerId, visitorIp };
 	const line = identity
 		? schedule?.routes.find(({ id }) => id === identity.line)?.short || identity.line
@@ -98,33 +99,33 @@ export const load: PageServerLoad = async (event) => {
 	if (identity && mode === 'record' && period) {
 		const recordPeriod = { ...scope, ...period };
 		if (explicitDay) {
-			sections = loadDepartureRecord(recordPeriod, identity, day);
+			sections = loadDepartureRecord(recordPeriod, identity, explicitDay);
 		} else {
-			// Start the period-wide queries first; when no day was chosen, open Stop by stop on the
-			// latest day in the period the departure actually ran instead of an unscheduled day.
+			// Start the period-wide queries immediately and stream the chosen day and Stop by stop
+			// answer once observed settles, so first byte never blocks beyond READY_WAIT_MS.
 			const initial = loadDepartureRecord(
 				recordPeriod,
 				identity,
-				day,
+				fallbackDay,
 				new Set(['observed', 'delay', 'missed']),
 			);
 			const observedSection = initial.find(({ section }) => section === 'observed');
-			if (observedSection) {
-				let timer: ReturnType<typeof setTimeout> | undefined;
-				const observedResult = await Promise.race([
-					observedSection.answer,
-					new Promise<null>((resolve) => {
-						timer = setTimeout(() => resolve(null), 1_500);
-					}),
-				]);
-				clearTimeout(timer);
-				if (observedResult?.kind === 'answer') {
-					day = latestDepartureRunDay(observedResult.answer, period) ?? day;
-				}
-			}
-			const [stopsSection] = loadDepartureRecord(recordPeriod, identity, day, new Set(['stops']));
+			const resolvedDay = observedSection
+				? observedSection.answer.then(
+						(result) =>
+							result.kind === 'answer'
+								? (latestDepartureRunDay(result.answer, period) ?? fallbackDay)
+								: fallbackDay,
+						() => fallbackDay,
+					)
+				: Promise.resolve(fallbackDay);
+			day = resolvedDay;
+			const stopsAnswer = resolvedDay.then((targetDay) => {
+				const [entry] = loadDepartureRecord(recordPeriod, identity, targetDay, new Set(['stops']));
+				return entry ? entry.answer : ({ kind: 'unconfigured' } as const);
+			});
 			const bySection = new Map(initial.map((entry) => [entry.section, entry]));
-			if (stopsSection) bySection.set('stops', stopsSection);
+			bySection.set('stops', { section: 'stops', answer: stopsAnswer });
 			sections = (['observed', 'delay', 'stops', 'missed'] as const).flatMap((section) => {
 				const entry = bySection.get(section);
 				return entry ? [entry] : [];
@@ -152,6 +153,7 @@ export const load: PageServerLoad = async (event) => {
 			city: providerId,
 			period,
 			day,
+			fallbackDay,
 			mode,
 			headsigns: directionHeadsigns(
 				identity ? schedule?.route_directions?.[identity.line] : undefined,

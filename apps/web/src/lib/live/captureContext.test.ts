@@ -47,6 +47,28 @@ it('accepts the configured staging data origin without opening arbitrary hosts',
 			'http://data1.yesid.dev',
 		).manifest.basemap,
 	).toBeNull();
+	expect(
+		captureContext(
+			{
+				...city,
+				basemap_v2_url: 'https://evil.com@data1.yesid.dev/v2/stm/basemap/montreal.pmtiles',
+			},
+			'en',
+			null,
+			'https://data1.yesid.dev',
+		).manifest.basemap,
+	).toBeNull();
+	expect(
+		captureContext(
+			{
+				...city,
+				basemap_v2_url: 'https://user:pass@data1.yesid.dev/v2/stm/basemap/montreal.pmtiles',
+			},
+			'en',
+			null,
+			'https://data1.yesid.dev',
+		).manifest.basemap,
+	).toBeNull();
 });
 
 it('keeps a same-origin v2 basemap path from a local preview gateway', () => {
