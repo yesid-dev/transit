@@ -1706,8 +1706,7 @@ def test_warm_query_in_flight_does_not_starve_public_record_questions(
             )
             try:
                 await started.wait()
-                # Public /data-health and Record queries stay on the free record lane and
-                # signal the in-flight warm query to yield instead of contending for CPU.
+                # Public /data-health and Record queries stay on the free record lane.
                 health_status, health_headers, health_body = await http(
                     app, "/data-health", day_query
                 )
@@ -1734,8 +1733,7 @@ def test_warm_query_in_flight_does_not_starve_public_record_questions(
             finally:
                 release.set()
             warm_status, warm_headers_out, _ = await warm
-            assert warm_status == 503
-            assert warm_headers_out[b"retry-after"] == b"2"
+            assert warm_status == 200
             assert warm_headers_out[b"x-engine-queued"] == b"false"
 
     asyncio.run(exercise())

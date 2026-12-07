@@ -310,8 +310,9 @@ describe('warm-default-views 12-city scalability', () => {
 		expect(result.budgetReached).toBe(true);
 		expect(result.ok).toBe(true);
 		expect(batchesLogged[0]).toEqual({ city: 'alpha', pass: 'default' });
-		// Incomplete cities must not be persisted as warmed, and cold views are listed truthfully.
+		// Incomplete cities must not be persisted as warmed, and cold views/cities are listed truthfully.
 		expect(result.savedCities).toEqual([]);
+		expect(result.coldCities).toEqual(['alpha', 'beta']);
 		expect(result.coldUrls.length).toBeGreaterThan(0);
 		expect(result.coldUrls.some((url) => url.includes('/v2/beta/'))).toBe(true);
 	});
@@ -526,10 +527,63 @@ describe('warm-default-views 12-city scalability', () => {
 		expect(result.budgetReached).toBe(false);
 		expect(result.pressureYielded).toBe(true);
 		expect(result.busyRetries).toBe(3);
+		expect(result.busyReasons).toEqual({ busy: 4 });
 		expect(result.requests.map((r) => r.outcome)).toEqual(['answered']);
 		expect(result.coldUrls).toEqual([urls[1], urls[2]]);
 		expect(waits).toEqual([150, 2_000, 4_000, 8_000]);
 		expect(seen).toEqual([urls[0], urls[1], urls[1], urls[1], urls[1]]);
+	});
+
+	it('logs coldCities and per-reason warm refusal counts when a city yields under pressure in runWarm', async () => {
+		const cleanRoot = await makeTempDir('warm-clean-');
+		const stateDir = await makeTempDir('warm-state-');
+		await writeCityManifest(cleanRoot, 'alpha', '2026-11-20', '13');
+		const oneProvider = [providers[0]!];
+		const lines: Record<string, unknown>[] = [];
+		const baseFetcher = makeFakeFetcher(oneProvider);
+		const urlAttempts = new Map<string, number>();
+		const result = await runWarm(['--max-minutes', '10'], {
+			env: {
+				ENGINE_CLEAN_ROOT: cleanRoot,
+				ENGINE_CLEANING_VERSION: '13',
+				STATE_DIRECTORY: stateDir,
+			},
+			nowDate: fixedNow,
+			wait: async () => {},
+			log: (line) => {
+				lines.push(JSON.parse(line) as Record<string, unknown>);
+			},
+			fetcher: async (address, options) => {
+				const url = new URL(address);
+				if (url.pathname !== '/v2/cities') {
+					const count = (urlAttempts.get(url.href) ?? 0) + 1;
+					urlAttempts.set(url.href, count);
+					// Busy 4 times per URL so the batch yields under sustained pressure (10 total)
+					// without exhausting a single URL's retry cap.
+					if (count <= 4) {
+						return Response.json(
+							{ message: 'busy, try again' },
+							{
+								status: 503,
+								headers: {
+									'retry-after': '2',
+									'x-transit-warm-reason': 'visitor_active',
+								},
+							},
+						);
+					}
+				}
+				return baseFetcher(address, options);
+			},
+		});
+
+		expect(result.ok).toBe(true);
+		expect(result.pressureYielded).toBe(true);
+		expect(result.savedCities).toEqual([]);
+		expect(result.coldCities).toEqual(['alpha']);
+		expect(lines.some((entry) => entry.warmRefusalReason === 'visitor_active')).toBe(true);
+		const summary = lines.at(-1);
+		expect(summary?.coldCities).toEqual(['alpha']);
 	});
 
 	it('stops cleanly and lists cold views when Retry-After would exceed the time budget', async () => {

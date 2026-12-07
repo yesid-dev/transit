@@ -63,6 +63,7 @@ export type WarmRunSummary = {
 	busyRetries: number;
 	deferred: number;
 	failed: number;
+	coldCities: string[];
 	coldUrls: string[];
 	hits: number;
 	responseBytes: number;
@@ -231,6 +232,7 @@ export async function warmQuestions(
 	let budgetReached = false;
 	let pressureYielded = false;
 	let totalBusyRetries = 0;
+	const busyReasons: Record<string, number> = {};
 	// The VM allows one request per engine lane. Keep one request in flight across all cities.
 	for (let index = 0; index < urls.length; index++) {
 		if (deadlineMs !== null && now() >= deadlineMs) {
@@ -267,6 +269,8 @@ export async function warmQuestions(
 				stored = /(?:^|, )store;desc=r2;dur=/.test(response.headers.get('server-timing') ?? '');
 				if (response.status === 503 && response.headers.has('retry-after')) {
 					await response.body?.cancel();
+					const reason = response.headers.get('x-transit-warm-reason')?.trim() || 'busy';
+					busyReasons[reason] = (busyReasons[reason] ?? 0) + 1;
 					const baseWaitMs = Math.max(
 						parseRetryAfterMs(response.headers.get('retry-after')),
 						pacingMs,
@@ -362,6 +366,7 @@ export async function warmQuestions(
 		budgetReached,
 		pressureYielded,
 		busyRetries: totalBusyRetries,
+		busyReasons,
 		coldUrls,
 	};
 }
@@ -647,6 +652,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 			busyRetries: 0,
 			deferred: 0,
 			failed: 0,
+			coldCities: [],
 			coldUrls: [],
 			hits: 0,
 			responseBytes: 0,
@@ -667,7 +673,16 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 	let busyRetries = 0;
 	let deferred = 0;
 	let failed = 0;
+	const coldCities: string[] = [];
+	const coldCitySet = new Set<string>();
+	const noteColdCity = (city: string | null) => {
+		if (city !== null && !coldCitySet.has(city)) {
+			coldCitySet.add(city);
+			coldCities.push(city);
+		}
+	};
 	const coldUrls: string[] = [];
+	const busyReasons: Record<string, number> = {};
 	let hits = 0;
 	let responseBytes = 0;
 	let stored = 0;
@@ -679,19 +694,28 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 		if (!urls.length) continue;
 		if (deadlineMs !== null && nowMs() >= deadlineMs) {
 			budgetReached = true;
-			for (const remaining of orderedBatches.slice(batchIndex)) coldUrls.push(...remaining.urls);
+			for (const remaining of orderedBatches.slice(batchIndex)) {
+				noteColdCity(remaining.city);
+				coldUrls.push(...remaining.urls);
+			}
 			break;
 		}
 		if (options.pacingMs > 0 && sent > 0) {
 			if (deadlineMs !== null && nowMs() + options.pacingMs >= deadlineMs) {
 				budgetReached = true;
-				for (const remaining of orderedBatches.slice(batchIndex)) coldUrls.push(...remaining.urls);
+				for (const remaining of orderedBatches.slice(batchIndex)) {
+					noteColdCity(remaining.city);
+					coldUrls.push(...remaining.urls);
+				}
 				break;
 			}
 			await wait(options.pacingMs);
 			if (deadlineMs !== null && nowMs() >= deadlineMs) {
 				budgetReached = true;
-				for (const remaining of orderedBatches.slice(batchIndex)) coldUrls.push(...remaining.urls);
+				for (const remaining of orderedBatches.slice(batchIndex)) {
+					noteColdCity(remaining.city);
+					coldUrls.push(...remaining.urls);
+				}
 				break;
 			}
 		}
@@ -703,6 +727,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 			budgetReached: batchBudgetReached,
 			pressureYielded: batchPressureYielded,
 			busyRetries: batchBusyRetries,
+			busyReasons: batchBusyReasons,
 			coldUrls: batchColdUrls,
 		} = await warmQuestions(urls, {
 			fetcher,
@@ -711,6 +736,9 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 			pacingMs: options.pacingMs,
 			deadlineMs,
 		});
+		for (const [reason, count] of Object.entries(batchBusyReasons)) {
+			busyReasons[reason] = (busyReasons[reason] ?? 0) + count;
+		}
 		const outcomes = { answered: 0, busy: 0, deferred: 0, failed: 0 };
 		const tracker = city !== null ? trackers.get(city) : undefined;
 		let sharedOk = true;
@@ -757,12 +785,17 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 		busyRetries += batchBusyRetries;
 		deferred += outcomes.deferred;
 		failed += outcomes.failed;
+		if (batchColdUrls.length > 0 || batchPressureYielded) {
+			noteColdCity(city);
+		}
 		coldUrls.push(...batchColdUrls);
 
 		if (batchBudgetReached) {
 			budgetReached = true;
-			for (const remaining of orderedBatches.slice(batchIndex + 1))
+			for (const remaining of orderedBatches.slice(batchIndex + 1)) {
+				noteColdCity(remaining.city);
 				coldUrls.push(...remaining.urls);
+			}
 			break;
 		}
 
@@ -800,6 +833,11 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 	}
 
 	const elapsedMs = Math.round(nowMs() - started);
+	for (const [reason, count] of Object.entries(busyReasons).sort(([a], [b]) =>
+		a.localeCompare(b),
+	)) {
+		log(JSON.stringify({ warmRefusalReason: reason, count }));
+	}
 	log(
 		JSON.stringify({
 			missing,
@@ -814,6 +852,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 			busyRetries,
 			deferred,
 			failed,
+			coldCities,
 			coldCount: coldUrls.length,
 			coldUrls,
 			hits,
@@ -842,6 +881,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 		busyRetries,
 		deferred,
 		failed,
+		coldCities,
 		coldUrls,
 		hits,
 		responseBytes,

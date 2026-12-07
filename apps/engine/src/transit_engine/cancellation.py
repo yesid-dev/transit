@@ -25,6 +25,11 @@ class QueryCancellation:
             for conn in self._connections:
                 conn.interrupt()
 
+    @property
+    def stopped(self) -> bool:
+        with self._lock:
+            return self._stopped
+
     def check(self) -> None:
         with self._lock:
             if self._stopped:
