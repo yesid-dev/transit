@@ -33,7 +33,7 @@ from transit_ops.providers.registry import ProviderRegistry
 OPEN_DATA_FORMAT_VERSION = 1
 OPEN_DATA_PREFIX = "open-data/v1"
 DEFAULT_PUBLIC_BASE_URL = "https://data.yesid.dev/v2/open-data"
-DUCKDB_MIN_VERSION = "1.3.0"
+DUCKDB_MIN_VERSION = "2.0.0"
 
 _DAY_MANIFEST_RE = re.compile(r"^([0-9]{4}-[0-9]{2}-[0-9]{2})/v([1-9][0-9]*)/manifest\.json$")
 

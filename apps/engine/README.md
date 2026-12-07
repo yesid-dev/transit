@@ -2,7 +2,8 @@
 
 `apps/engine` answers historical Record questions with DuckDB over clean Parquet
 tables (`v12`/`v13` daily editions, `corridors/v1`, `search/v1`, `maps/v1`, and
-`stretch/v13`) for Montreal (`stm`), Ottawa (`octranspo`), and Gatineau (`sto`).
+`stretch/v13`) for every enabled provider declared in
+`apps/db/config/providers`.
 Production serves from a Linux VM mirror behind `transit-engine-origin.yesid.dev`
 with a Cloudflare Container fallback reading `s3://transit-clean` via DuckDB
 `httpfs`.

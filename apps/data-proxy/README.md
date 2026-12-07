@@ -1,8 +1,9 @@
 # Transit Data Proxy
 
 `apps/data-proxy` (`transit-data-proxy`) is the Cloudflare Worker serving
-`/v2/*` on `https://data.yesid.dev` for Montréal (`stm`), Ottawa (`octranspo`),
-and Gatineau (`sto`). It sits in front of the `transit-engine` service binding,
+`/v2/*` on `https://data.yesid.dev` for every enabled public transit provider
+declared in `apps/db/config/providers`. It sits in front of the `transit-engine`
+service binding,
 clean storage (`transit-clean` in R2), the warmed `transit-question-answers` R2
 cache, and the `QUESTION_LAST_GOOD` KV fallback. The web app (`transit1-web`)
 also calls its `Questions` Worker entrypoint over a service binding.
