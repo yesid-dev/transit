@@ -911,8 +911,9 @@
 									<!-- Keep keyboard jumps clear of the sticky label and the table's edge spacing. -->
 									<div
 										class={[
-											'severity-hour-grid days-in-record-grid',
+											'severity-hour-grid',
 											'[&_[role=region]]:[scroll-padding-inline:calc(var(--scroll-fade-start-offset)_+_var(--spacing))_var(--spacing)]',
+											'[&_thead_th]:px-1',
 											'[&_thead_td]:sticky [&_thead_td]:start-0 [&_thead_td]:z-[1] [&_thead_td]:bg-[var(--surface-2)]',
 										]}
 									>
@@ -1093,10 +1094,3 @@
 		{/if}
 	</div>
 </RecordScreen>
-
-<style>
-	/* HourGrid zeroes thead th inline padding in unlayered CSS; keep multi-word date headers separated at narrow widths. */
-	.days-in-record-grid :global(thead th) {
-		padding-inline: 0.375rem;
-	}
-</style>
