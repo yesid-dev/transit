@@ -35,7 +35,13 @@ MIB = 1024**2
 # the engine unit enables ENGINE_COLD_R2_ROOT. The systemd sync unit sets 180d / 12 GiB.
 DEFAULT_HOT_DAYS_MAX = 0
 DEFAULT_HOT_CITY_MAX_MIB = 0
-SCHEDULE_FILE_PREFIXES = ("search/v1", "maps/v1", "corridors/v1", "rollups/v1")
+SCHEDULE_FILE_PREFIXES = (
+    "search/v1",
+    "maps/v1",
+    "corridors/v1",
+    "rollups/v1",
+    "vehicle_labels/v1",
+)
 SCHEDULE_FILE_PATTERN = re.compile(
     rf"(?:{'|'.join(map(re.escape, SCHEDULE_FILE_PREFIXES))})/{CITY.pattern}/{DATE}/v[0-9]+\.json"
 )
@@ -142,7 +148,11 @@ class R2:
         for city in targets:
             items.update(self.listing(city, "--include", f"/*/v{version}/**"))
         for prefix in SCHEDULE_FILE_PREFIXES:
-            items.update(self.listing(prefix))
+            try:
+                items.update(self.listing(prefix))
+            except RcloneFailed as error:
+                if error.code != RCLONE_DIRECTORY_NOT_FOUND:
+                    raise
         return items
 
     def inventory_hashes(

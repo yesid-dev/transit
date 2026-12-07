@@ -292,6 +292,7 @@ def test_r2_listing_and_inventory_scope_rclone_to_prefixes(tmp_path: Path) -> No
         ("lsjson", f"{REMOTE}/maps/v1", *base_flags),
         ("lsjson", f"{REMOTE}/corridors/v1", *base_flags),
         ("lsjson", f"{REMOTE}/rollups/v1", *base_flags),
+        ("lsjson", f"{REMOTE}/vehicle_labels/v1", *base_flags),
     ]
     assert all(call[1] != REMOTE for call in calls)
 

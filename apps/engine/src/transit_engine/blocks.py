@@ -20,6 +20,7 @@ from transit_engine.clean_manifest import (
 from transit_engine.measures.model import STATES, Language, Text, format_gtfs_time, render_csv
 from transit_engine.series import DAY_TYPES
 from transit_engine.store import CITY, ProbeSession, Store
+from transit_engine.vehicle_labels import load_vehicle_labels
 
 BLOCKS_METHOD_VERSION = "blocks-v1"
 MAX_BFS_HOPS = 4
@@ -605,6 +606,23 @@ def block_shifts(
             total_candidates = len(candidates)
             truncated_candidates = total_candidates > MAX_LINE_CANDIDATES
             candidates = candidates[:MAX_LINE_CANDIDATES]
+            vehicle_ids = (
+                {row["id"] for row in candidates}
+                if candidate_kind == "vehicle"
+                else {pid for row in candidates for pid in row["partners"]}
+            )
+            labels = load_vehicle_labels(store, city, (day,), only_ids=vehicle_ids)
+            if labels:
+                for row in candidates:
+                    if candidate_kind == "vehicle":
+                        if row["id"] in labels:
+                            row["label"] = labels[row["id"]]
+                    else:
+                        partner_labels = {
+                            pid: labels[pid] for pid in row["partners"] if pid in labels
+                        }
+                        if partner_labels:
+                            row["partner_labels"] = partner_labels
             return {
                 "city": city,
                 "service_date": day.isoformat(),
@@ -674,6 +692,21 @@ def block_shifts(
         detect_swaps=any_block_published,
     )
 
+    vehicle_ids = set(visited_vehicles) | {
+        t["swapped_from_vehicle"]
+        for t in annotated
+        if t.get("swapped_from_vehicle") is not None
+    }
+    labels = load_vehicle_labels(store, city, (day,), only_ids=vehicle_ids)
+    if labels:
+        for trip in annotated:
+            vid = trip["vehicle_id"]
+            if vid in labels:
+                trip["vehicle_label"] = labels[vid]
+            swapped = trip.get("swapped_from_vehicle")
+            if swapped in labels:
+                trip["swapped_from_vehicle_label"] = labels[swapped]
+
     block_summaries = [
         {
             "block_id": bid,
@@ -693,6 +726,7 @@ def block_shifts(
     vehicle_summaries = [
         {
             "vehicle_id": vid,
+            **({"label": labels[vid]} if vid in labels else {}),
             "trip_count": sum(t["vehicle_id"] == vid for t in annotated),
             "routes": sorted(
                 {t["route_id"] for t in annotated if t["vehicle_id"] == vid and t["route_id"]}

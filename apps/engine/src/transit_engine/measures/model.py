@@ -981,8 +981,16 @@ def measure_answer(
         }
     else:
         payload = {"value": values}
+    vehicle_label: str | None = None
+    if question.vehicle is not None:
+        from transit_engine.vehicle_labels import load_vehicle_label
+
+        vehicle_label = load_vehicle_label(
+            store, question.city, window.included, question.vehicle
+        )
     return {
         "measure": question.measure,
+        **({"label": vehicle_label} if vehicle_label is not None else {}),
         **payload,
         "state": state,
         "state_text": STATES[state]._asdict(),

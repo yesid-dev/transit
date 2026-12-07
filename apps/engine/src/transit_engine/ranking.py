@@ -59,6 +59,7 @@ from transit_engine.measures import (
 from transit_engine.schedule import FREQUENT_HEADWAY_SECONDS, FREQUENT_SPAN_SECONDS
 from transit_engine.series import day_type_matches, local_hour_sql, local_offset_periods
 from transit_engine.store import Store, table_scan
+from transit_engine.vehicle_labels import load_vehicle_labels
 
 # One worst-first list per kind. Compare like lines, show the uncertainty and
 # disclose each unranked entity's reason. Capabilities come from the cleaned data.
@@ -653,6 +654,18 @@ def rank(
         else:
             state = "not_measured" if window.no_days_measured else "unknown"
         historical_state = {"state": state, "state_text": STATES[state]._asdict()}
+    selected_rows = rows[: ranking.limit]
+    vehicle_labels = (
+        load_vehicle_labels(
+            store,
+            question.city,
+            window.included,
+            only_ids={row["id"] for row, _, _ in selected_rows}
+            | {entry["id"] for entry in excluded},
+        )
+        if ranking.kind == "vehicle"
+        else {}
+    )
     return {
         "measure": measure.id,
         "kind": ranking.kind,
@@ -663,13 +676,22 @@ def rank(
             {
                 "rank": position,
                 **row,
+                **({"label": vehicle_labels[row["id"]]} if row["id"] in vehicle_labels else {}),
                 **(punctuality_evidence(family, counts, window.included) if punctuality else {}),
                 "range": row["range"] if "range" in row else
                     _range(row["value"], sample, measure, counts, family),
             }
-            for position, (row, sample, counts) in enumerate(rows[: ranking.limit], start=1)
+            for position, (row, sample, counts) in enumerate(selected_rows, start=1)
         ],
-        "excluded": excluded,
+        "excluded": [
+            {
+                **entry,
+                **({"label": vehicle_labels[entry["id"]]} if entry["id"] in vehicle_labels else {}),
+            }
+            if entry["id"] in vehicle_labels
+            else entry
+            for entry in excluded
+        ],
         "coverage_note": window.coverage_note,
         "range_notes": {method: note._asdict() for method, note in _RANGE_NOTES.items()},
         "info": [info(family, measure)],

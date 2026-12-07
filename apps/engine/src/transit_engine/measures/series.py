@@ -75,6 +75,7 @@ from transit_engine.series import (
     week_start_iso,
 )
 from transit_engine.store import Store
+from transit_engine.vehicle_labels import load_vehicle_label, load_vehicle_labels
 
 # Unmeasured (0) covers both insufficient coverage and an unknown observation.
 _MAP_STATES = {"too_few_to_judge": 1, "no_live_data": 2, "measured": 3}
@@ -472,6 +473,21 @@ def series_answer(
         terminal_keys = {
             k for keys in direction_keys.values() if keys for k in (keys[0], keys[-1])
         }
+    vehicle_labels: dict[str, str] = (
+        load_vehicle_labels(
+            store,
+            question.city,
+            window.included,
+            only_ids={str(key[0]) for key in ordered_keys if key[0] is not None},
+        )
+        if group == "vehicle"
+        else {}
+    )
+    single_vehicle_label: str | None = (
+        load_vehicle_label(store, question.city, window.included, question.vehicle)
+        if question.vehicle is not None
+        else None
+    )
     hour_range = question.hour_range()
     for key in ordered_keys:
         cell_hour = key[-1] if hourly else question.hour
@@ -543,9 +559,15 @@ def series_answer(
             assert isinstance(seconds, int)
             display_key = (direction, format_gtfs_time(seconds))
         cell_hours = window.hours_covered(family, group=group, key=key, included=included)
+        cell_label = (
+            vehicle_labels.get(str(display_key[0]))
+            if group == "vehicle" and display_key[0] is not None
+            else None
+        )
         cells.append(
             {
                 "key": dict(zip(columns, display_key, strict=True)),
+                **({"label": cell_label} if cell_label is not None else {}),
                 "value": values,
                 "state": state,
                 "state_text": STATES[state]._asdict(),
@@ -582,6 +604,7 @@ def series_answer(
         overall_question = replace(question, group=None, include_overall=False)
         combined["overall"] = {
             "measure": question.measure,
+            **({"label": single_vehicle_label} if single_vehicle_label is not None else {}),
             "value": values,
             "state": state,
             "state_text": STATES[state]._asdict(),
@@ -594,6 +617,7 @@ def series_answer(
     return {
         "measure": question.measure,
         "group": group,
+        **({"label": single_vehicle_label} if single_vehicle_label is not None else {}),
         "cells": cells,
         **series_state,
         **combined,
