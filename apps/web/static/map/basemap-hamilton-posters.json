@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "provider_id": "hsr",
-  "rendered_utc": "2026-12-07T10:24:16.113Z",
+  "rendered_utc": "2026-12-07T19:45:57.196Z",
   "source": {
     "pmtiles_url": "/data/v1/hsr/static/basemap/hamilton.pmtiles",
     "sha256": "746d345e1933323563f5751d7e9d1a4dc59e511d750cd91cbec6e3f7bbe7632a",
@@ -32,7 +32,7 @@
     },
     {
       "path": "src/lib/components/map/basemap.ts",
-      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+      "sha256": "097cf480c31eaa7b355dc5bd47d786a09756c78d1b8048fe04af3673af4aca53"
     },
     {
       "path": "src/lib/components/map/mapGlyphs.ts",

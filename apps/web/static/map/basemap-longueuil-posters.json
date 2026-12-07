@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "provider_id": "rtl",
-  "rendered_utc": "2026-12-07T10:25:37.898Z",
+  "rendered_utc": "2026-12-07T19:47:27.307Z",
   "source": {
     "pmtiles_url": "/data/v1/rtl/static/basemap/longueuil.pmtiles",
     "sha256": "df4e5190b9d14fc1bdf45606c0db4935bd6d02ba5f94e269b835c8bad35587df",
@@ -32,7 +32,7 @@
     },
     {
       "path": "src/lib/components/map/basemap.ts",
-      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+      "sha256": "097cf480c31eaa7b355dc5bd47d786a09756c78d1b8048fe04af3673af4aca53"
     },
     {
       "path": "src/lib/components/map/mapGlyphs.ts",

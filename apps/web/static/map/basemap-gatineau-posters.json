@@ -1,18 +1,18 @@
 {
   "schema_version": 2,
   "provider_id": "sto",
-  "rendered_utc": "2026-12-07T10:23:16.574Z",
+  "rendered_utc": "2026-12-07T19:45:04.219Z",
   "source": {
     "pmtiles_url": "/data/v1/sto/static/basemap/gatineau.pmtiles",
-    "sha256": "bbeda7c669e6228d1e23c3e084d135e614e523ff6ddec7b73d72f3bf6ed42ca3",
-    "bytes": 180332270,
+    "sha256": "074c0620ad99f7192438b8e321e46d3c8f09fa6143a8f178b4b9aea8064b01bf",
+    "bytes": 180409692,
     "bounds": [
       -77.25,
       44.7,
       -74.2,
       46.4
     ],
-    "osm_updated_utc": "2026-11-25T04:00:00Z",
+    "osm_updated_utc": "2026-11-30T04:00:00Z",
     "attribution": "c OpenStreetMap contributors, c Protomaps",
     "min_zoom": 0,
     "max_zoom": 15
@@ -32,7 +32,7 @@
     },
     {
       "path": "src/lib/components/map/basemap.ts",
-      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+      "sha256": "097cf480c31eaa7b355dc5bd47d786a09756c78d1b8048fe04af3673af4aca53"
     },
     {
       "path": "src/lib/components/map/mapGlyphs.ts",
@@ -53,40 +53,40 @@
   ],
   "posters": [
     {
-      "filename": "basemap-gatineau-dark-mobile-bbeda7c669e6.avif",
+      "filename": "basemap-gatineau-dark-mobile-074c0620ad99.avif",
       "theme": "dark",
       "width": 390,
       "height": 844,
       "format": "avif",
-      "bytes": 19507,
-      "sha256": "f101451e18a484ce2c3dda03807b4749cb6b83367618decf39a1432bac17edab"
+      "bytes": 19515,
+      "sha256": "f3790fa015df72583493b321d9b74369212f7247212ba4f11095e709e4e2a9fc"
     },
     {
-      "filename": "basemap-gatineau-dark-desktop-bbeda7c669e6.avif",
+      "filename": "basemap-gatineau-dark-desktop-074c0620ad99.avif",
       "theme": "dark",
       "width": 1280,
       "height": 720,
       "format": "avif",
-      "bytes": 72356,
-      "sha256": "df9e17ea786dcfd555159a1dca52360bbb6c8a5e5d41b25efd2cfcd3becdf4e6"
+      "bytes": 72331,
+      "sha256": "771335ced63102fe6713f438c6df0324f19769a3dc9070069cf5a9d4330d9b4f"
     },
     {
-      "filename": "basemap-gatineau-light-mobile-bbeda7c669e6.avif",
+      "filename": "basemap-gatineau-light-mobile-074c0620ad99.avif",
       "theme": "light",
       "width": 390,
       "height": 844,
       "format": "avif",
-      "bytes": 21290,
-      "sha256": "e5fdefa0d545d1b78042e054260941fcd454ebae8cea52d82992a1d2446bd5ce"
+      "bytes": 21287,
+      "sha256": "3aee57ea515033c941bcb316cd327e263df412cc4cd89823fa7d3ab30639dd8a"
     },
     {
-      "filename": "basemap-gatineau-light-desktop-bbeda7c669e6.avif",
+      "filename": "basemap-gatineau-light-desktop-074c0620ad99.avif",
       "theme": "light",
       "width": 1280,
       "height": 720,
       "format": "avif",
-      "bytes": 79499,
-      "sha256": "3a7e51d43f0e02bcd3801bb3036c1a7177f4e8991e754a79dd4d0d353e76f3be"
+      "bytes": 79485,
+      "sha256": "ee44d5fdd7d22fad7dd9653197b1b4476e32661a0df9b4a65fc95100b1c0eb85"
     }
   ]
 }

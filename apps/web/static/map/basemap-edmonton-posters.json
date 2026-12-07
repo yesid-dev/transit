@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "provider_id": "edmonton",
-  "rendered_utc": "2026-12-07T10:14:38.176Z",
+  "rendered_utc": "2026-12-07T19:40:57.573Z",
   "source": {
     "pmtiles_url": "/data/v1/edmonton/static/basemap/edmonton.pmtiles",
     "sha256": "20357593295cce94978df0ddcaed441c483f6e49caecb4329330841a84ff917c",
@@ -32,7 +32,7 @@
     },
     {
       "path": "src/lib/components/map/basemap.ts",
-      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+      "sha256": "097cf480c31eaa7b355dc5bd47d786a09756c78d1b8048fe04af3673af4aca53"
     },
     {
       "path": "src/lib/components/map/mapGlyphs.ts",
