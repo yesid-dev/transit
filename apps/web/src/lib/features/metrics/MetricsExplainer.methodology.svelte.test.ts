@@ -3,6 +3,7 @@ import { beforeEach, afterEach, describe, it, expect, inject, vi } from 'vitest'
 import { render, screen } from '@testing-library/svelte';
 import MetricsExplainer from './MetricsExplainer.svelte';
 import { metricsCopy } from './metrics.copy';
+import { defined } from '../../../tests/defined.ts';
 
 const { provState } = vi.hoisted(() => ({
 	provState: {
@@ -90,7 +91,7 @@ describe('MetricsExplainer provenance edge states (supplementary, never blocking
 		expect(screen.getByRole('heading', { level: 1, name: en.heading })).toBeInTheDocument();
 		expect(screen.getByText(en.provenance.body)).toBeInTheDocument();
 		expect(container.querySelector('#structural-gaps')).not.toBeNull();
-		expect(screen.getByText(en.lacunes.gaps[0].body)).toBeInTheDocument();
+		expect(screen.getByText(defined(en.lacunes.gaps[0]).body)).toBeInTheDocument();
 		expect(screen.queryByText(en.provenance.unavailable)).toBeNull();
 	});
 

@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "provider_id": "exo_citla",
-  "rendered_utc": "2026-12-05T16:51:41.996Z",
+  "rendered_utc": "2026-12-07T10:15:16.229Z",
   "source": {
     "pmtiles_url": "/data/v1/exo_citla/static/basemap/exo_citla.pmtiles",
     "sha256": "8065b63f285f8c9126a5de66ae397dc84d35438012d14cd3c64cf6204bef858c",
@@ -40,7 +40,7 @@
     },
     {
       "path": "src/lib/components/map/viewport.ts",
-      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+      "sha256": "5ccee1e270403c8221629836e2c08002e1c69eb32d63ecf28358d3c66c1ffa7d"
     },
     {
       "path": "src/lib/features/map/mapCameraFraming.ts",

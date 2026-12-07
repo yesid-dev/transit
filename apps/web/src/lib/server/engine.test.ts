@@ -17,6 +17,7 @@ import { finderQuestions } from './engineQuestion.ts';
 import { LEAD_HEAD_START_MS, QUICK_HEAD_START_MS } from './engineTransport.ts';
 import { loadLineRecord } from './lineRecord.ts';
 import { loadStopRecord } from './stopRecord.ts';
+import { defined } from '../../tests/defined.ts';
 
 const { env } = vi.hoisted(() => ({
 	env: {
@@ -100,7 +101,9 @@ it('asks a record question once, with its deadline on that first request', async
 	await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
 	// One try with the record limit: no 20-second try whose work is thrown away.
 	expect(timeout).toHaveBeenCalledExactlyOnceWith(45_000);
-	const deadline = Number(fetcher.mock.calls[0][0].headers.get('x-transit-record-deadline'));
+	const deadline = Number(
+		defined(fetcher.mock.calls[0])[0].headers.get('x-transit-record-deadline'),
+	);
 	expect(deadline).toBeGreaterThan(asked + 40_000);
 	expect(deadline).toBeLessThanOrEqual(Date.now() + 45_000);
 	limit.abort(new DOMException('Timed out', 'TimeoutError'));
@@ -135,8 +138,12 @@ describe('questions asked while a page is served', () => {
 			await getRecordAnswer({ path: '/measure', parameters: { measure: 'punctuality' } }, dates);
 			await vi.advanceTimersByTimeAsync(1);
 			expect(fetcher).toHaveBeenCalledTimes(2);
-			expect(new URL(fetcher.mock.calls[0][0].url).searchParams.get('measure')).toBe('punctuality');
-			expect(new URL(fetcher.mock.calls[1][0].url).searchParams.get('measure')).toBe('crowding');
+			expect(new URL(defined(fetcher.mock.calls[0])[0].url).searchParams.get('measure')).toBe(
+				'punctuality',
+			);
+			expect(new URL(defined(fetcher.mock.calls[1])[0].url).searchParams.get('measure')).toBe(
+				'crowding',
+			);
 			expect((await heavy).kind).toBe('answer');
 		} finally {
 			vi.useRealTimers();
@@ -187,7 +194,9 @@ describe('questions asked while a page is served', () => {
 			// The lead question goes first; the other one follows its short head start.
 			await vi.advanceTimersByTimeAsync(1);
 			expect(fetcher).toHaveBeenCalledTimes(1);
-			expect(new URL(fetcher.mock.calls[0][0].url).searchParams.get('measure')).toBe('punctuality');
+			expect(new URL(defined(fetcher.mock.calls[0])[0].url).searchParams.get('measure')).toBe(
+				'punctuality',
+			);
 			await vi.advanceTimersByTimeAsync(LEAD_HEAD_START_MS - 1);
 			expect(fetcher).toHaveBeenCalledTimes(2);
 			expect((await other).kind).toBe('answer');
@@ -253,7 +262,7 @@ describe('questions asked while a page is served', () => {
 		const read = getRecordAnswer({ path: '/measure', parameters: { measure: 'on_time' } }, dates);
 		await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
 		leave.abort();
-		expect(fetcher.mock.calls[0][0].signal.aborted).toBe(true);
+		expect(defined(fetcher.mock.calls[0])[0].signal.aborted).toBe(true);
 		expect((await read).kind).toBe('timeout');
 	});
 });
@@ -401,7 +410,7 @@ it('preserves the proxy request and leaves the loopback transport unadorned', as
 
 	env.QUESTION_PROXY = { fetch: fetcher };
 	await getRecordAnswer(question, scope);
-	const proxied = fetcher.mock.calls[0]?.[0];
+	const proxied = defined(fetcher.mock.calls[0]?.[0], 'the proxied request');
 	// A record question carries its deadline, so the proxy and the engine give it the same time.
 	expect([...proxied.headers].map(([name]) => name)).toEqual([
 		'x-transit-record-deadline',

@@ -85,6 +85,7 @@ function buildHomogeneousClip(
 		const [mcx, mcy] = mercatorXY(coord[0], coord[1]);
 		const mx = mcx * worldSize;
 		const my = mcy * worldSize;
+		// `m` copies a pixel matrix of at least 16 entries, checked above.
 		return {
 			x: m[0]! * mx + m[4]! * my + m[12]!,
 			y: m[1]! * mx + m[5]! * my + m[13]!,
@@ -210,14 +211,16 @@ export function isLineInCapturedView(
 	if (!coordinates.length) return false;
 	if (camera.clip) {
 		const clipped = coordinates.map(camera.clip);
-		if (clipped.length === 1) {
-			const { x, y, w } = clipped[0]!;
+		const [only] = clipped;
+		if (clipped.length === 1 && only) {
+			const { x, y, w } = only;
 			return (
 				Number.isFinite(w) &&
 				w > NEAR_CLIP_W &&
 				pointInRect(x / w, y / w, camera.width, camera.height)
 			);
 		}
+		// Both neighbours of a loop index inside `clipped` exist.
 		for (let i = 1; i < clipped.length; i++) {
 			let { x: ax, y: ay, w: aw } = clipped[i - 1]!;
 			let { x: bx, y: by, w: bw } = clipped[i]!;
@@ -240,8 +243,9 @@ export function isLineInCapturedView(
 		return false;
 	}
 	const points = coordinates.map(camera.project);
-	if (points.length === 1)
-		return pointInRect(points[0]!.x, points[0]!.y, camera.width, camera.height);
+	const [only] = points;
+	if (points.length === 1 && only) return pointInRect(only.x, only.y, camera.width, camera.height);
+	// Both neighbours of a loop index inside `points` exist.
 	for (let i = 1; i < points.length; i++) {
 		const previous = points[i - 1]!;
 		const point = points[i]!;

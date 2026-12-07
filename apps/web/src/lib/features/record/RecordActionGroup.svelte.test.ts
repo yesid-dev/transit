@@ -3,6 +3,7 @@ import { createRawSnippet } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import { recordPageStampContext } from '#lib/site/recordPageStampContext.ts';
 import RecordActionGroup from './RecordActionGroup.svelte';
+import { defined } from '../../../tests/defined.ts';
 
 afterEach(() => {
 	cleanup();
@@ -65,7 +66,7 @@ it.each([
 		expect(closeButtons).toHaveLength(1);
 		expect(dialog.querySelector('[data-slot="sheet-footer"]')).toBeNull();
 		if (!wide) expect(dialog).toHaveClass('overscroll-contain');
-		await fireEvent.click(closeButtons[0]);
+		await fireEvent.click(defined(closeButtons[0], 'the close button'));
 
 		const fr = locale === 'fr';
 		await fireEvent.click(view.getByRole('button', { name: fr ? 'Télécharger' : 'Download' }));

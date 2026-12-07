@@ -76,6 +76,7 @@ export type RecordRampMode = boolean | 'speed';
 
 export function recordRampStep(state: MapRecordState, value: number | null, mode: RecordRampMode) {
 	if (state !== MAP_RECORD_STATE.measured || value === null) return null;
+	// Each cut list is shorter than SEVERITY_LEVELS (five levels), so every slot below names one.
 	if (mode === 'speed') {
 		const slot = speedWorstCuts.findIndex((cut) => value < cut);
 		return SEVERITY_LEVELS[slot === -1 ? 0 : speedWorstCuts.length - slot]!;
@@ -197,19 +198,22 @@ function slicePathFraction(
 	const clampedEnd = Math.max(clampedStart, Math.min(1, endFraction));
 	if (clampedStart <= 0 && clampedEnd >= 1) return [...points];
 	const distances = [0];
+	// `distances` holds one entry per point, so every index below is inside both arrays.
 	for (let i = 1; i < points.length; i++) {
 		const a = points[i - 1]!;
 		const b = points[i]!;
 		const scale = Math.cos((((a[1] + b[1]) / 2) * Math.PI) / 180);
 		distances.push(distances[i - 1]! + Math.hypot((b[0] - a[0]) * scale, b[1] - a[1]));
 	}
-	const total = distances.at(-1)!;
-	if (total <= 0) return [points[0]!, points.at(-1)!];
+	const [first, last] = [points[0], points.at(-1)];
+	const total = distances.at(-1) ?? 0;
+	if (!first || !last) return [...points];
+	if (total <= 0) return [first, last];
 	const targetStart = clampedStart * total;
 	const targetEnd = clampedEnd * total;
 	const pointAt = (target: number): Coordinate => {
-		if (target <= 0) return points[0]!;
-		if (target >= total) return points.at(-1)!;
+		if (target <= 0) return first;
+		if (target >= total) return last;
 		for (let i = 1; i < distances.length; i++) {
 			if (distances[i]! >= target) {
 				const span = distances[i]! - distances[i - 1]!;
@@ -219,7 +223,7 @@ function slicePathFraction(
 				return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 			}
 		}
-		return points.at(-1)!;
+		return last;
 	};
 	const sliced: Coordinate[] = [pointAt(targetStart)];
 	for (let i = 1; i < points.length - 1; i++) {
@@ -246,6 +250,7 @@ export function recordLayerMarks(
 	for (const variant of shapes?.directions ?? []) {
 		if (!variant.shape) continue;
 		const ordered = variant.stops ?? [];
+		// Both neighbours of a loop index inside `ordered` exist.
 		for (let i = 1; i < ordered.length; i++) {
 			const fromId = ordered[i - 1]!.id;
 			const toId = ordered[i]!.id;
@@ -265,6 +270,7 @@ export function recordLayerMarks(
 				: undefined;
 		const activeDir = filter?.direction ?? '';
 		const activeDirNum = activeDir === '0' ? 0 : activeDir === '1' ? 1 : null;
+		// recordLayerAnswer checks that every column has one entry per state.
 		for (const [index, readingState] of answer.state.entries()) {
 			const fromId = answer.from_stop[index]!;
 			const toId = answer.to_stop[index]!;
@@ -336,6 +342,7 @@ export function recordLayerMarks(
 		}
 		return marks;
 	}
+	// recordLayerAnswer checks that every column has one entry per state.
 	for (const [index, readingState] of answer.state.entries()) {
 		const stop = byStop.get(answer.stop[index]!);
 		if (!stop) continue;
@@ -385,6 +392,7 @@ function shapeSection(path: unknown, from: Coordinate, to: Coordinate): Coordina
 	if (points.length < 2) return undefined;
 	function nearest(point: Coordinate) {
 		let result = { index: 0, offset: 0, point, distance: Infinity };
+		// The loop stops one short of the end, so both points exist.
 		for (let i = 0; i < points.length - 1; i++) {
 			const a = points[i]!;
 			const b = points[i + 1]!;
@@ -417,6 +425,7 @@ const absent: Reading = { state: MAP_RECORD_STATE.notMeasured, sample: null, val
 function readings(answer: MapRecordAnswer | null): Map<string, Reading> {
 	const rows = new Map<string, Reading>();
 	if (!answer) return rows;
+	// mapRecordAnswer checks that every column has one entry per state.
 	answer.state.forEach((state, i) => {
 		const id =
 			answer.measure === 'late'
@@ -501,10 +510,12 @@ export function recordCorridors(
 		(a, b) => Number(Boolean(b.shape)) - Number(Boolean(a.shape)),
 	)) {
 		const ordered = variant.stops ?? [];
+		// Both neighbours of a loop index inside `ordered` exist.
 		for (let i = 1; i < ordered.length; i++)
 			add(variant.dir, ordered[i - 1]!.id, ordered[i]!.id, variant);
 	}
 	if (answer?.measure === 'mean_time_lost') {
+		// mapRecordAnswer checks that `to_stop` has one entry per `from_stop`.
 		answer.from_stop.forEach((from, i) =>
 			add(answer.direction?.[i] ?? null, from, answer.to_stop[i]!),
 		);
@@ -532,7 +543,7 @@ export function recordFeatures(
 					...(approximate ? { approximate: true } : {}),
 					...(overview ? { overview: overview.has(id) } : {}),
 					step,
-					colour: step === null ? mutedInk : colours[step]!,
+					colour: step === null ? mutedInk : (colours[step] ?? mutedInk),
 					offset: direction == null ? 0 : 3,
 				},
 			};

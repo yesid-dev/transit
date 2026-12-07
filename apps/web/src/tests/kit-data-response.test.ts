@@ -51,8 +51,9 @@ const extracted = functions.map((name) => {
 	const matches = ast.body.filter(
 		(node) => node.type === 'FunctionDeclaration' && node.id?.name === name,
 	);
-	if (matches.length !== 1) throw new Error(`Expected one Kit ${name} declaration`);
-	return clientSource.slice(matches[0].start, matches[0].end);
+	const [only] = matches;
+	if (matches.length !== 1 || !only) throw new Error(`Expected one Kit ${name} declaration`);
+	return clientSource.slice(only.start, only.end);
 });
 const kitFunctions = `${extracted.join('\n')}\n({ load_data, process_stream, deserialize_uses })`;
 
@@ -96,10 +97,10 @@ function loadResponse(
 		[true, false],
 	);
 	expect(requests).toHaveLength(1);
-	expect(requests[0].input).toBe(
+	expect(requests[0]?.input).toBe(
 		`https://transit.test${route.dataPath}?near=45.489010&x-sveltekit-invalidated=10`,
 	);
-	expect(requests[0].init).toEqual({});
+	expect(requests[0]?.init).toEqual({});
 	return promise;
 }
 

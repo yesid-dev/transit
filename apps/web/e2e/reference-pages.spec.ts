@@ -81,7 +81,7 @@ test('dark Daily report and How we measure print with readable ink and no site c
 					.match(/[\d.]+/g)!
 					.slice(0, 3)
 					.map(Number);
-				const [red, green, blue] = channels.map((channel) => {
+				const [red = 0, green = 0, blue = 0] = channels.map((channel) => {
 					const value = channel / 255;
 					return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 				});

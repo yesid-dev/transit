@@ -110,7 +110,9 @@ test('the late-share hour grid has five contrasting, ordered swatches @layout', 
 		}
 		const sample = document.createElement('span');
 		sample.style.color = 'var(--card)';
-		nodes[0].append(sample);
+		const host = nodes[0];
+		if (!host) throw new Error('No element to sample the card colour in');
+		host.append(sample);
 		const card = color(getComputedStyle(sample).color).luminance;
 		sample.remove();
 		const steps = nodes.map((node) => ({

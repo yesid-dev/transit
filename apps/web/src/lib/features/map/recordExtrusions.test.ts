@@ -19,6 +19,7 @@ import {
 	recordStopRadiusPixels,
 	recordStopStrokePixels,
 } from './recordMarkSizes';
+import { defined } from '../../../tests/defined.ts';
 
 const a: [number, number] = [-73.6, 45.5];
 const bend: [number, number] = [-73.59, 45.51];
@@ -75,7 +76,9 @@ it('keeps the GTFS bend, joins different readings across their shared stop, and 
 			],
 		}),
 	);
-	const [first, second] = corridorProfiles(marks);
+	const profiles = corridorProfiles(marks);
+	const first = defined(profiles[0], 'the first corridor');
+	const second = defined(profiles[1], 'the second corridor');
 	// Dead-end tips gently taper down while the middle keeps the exact measured value.
 	expect(first.stations[0]!.height).toBeCloseTo(3, 5);
 	expect(Math.max(...first.stations.map(({ height }) => height))).toBeCloseTo(36, 5);
@@ -111,8 +114,10 @@ it('blends multi-branch arterial stops to a shared junction height without cliff
 it('bevels sharp turns and clamps miter spikes on acute bends', () => {
 	const corner: [number, number] = [-73.58, 45.5];
 	const hairpinBack: [number, number] = [-73.599, 45.5005];
-	const [sharp] = corridorProfiles([corridor('a', 'b', 90, [a, corner, hairpinBack])]);
-	expect(sharp).toBeDefined();
+	const sharp = defined(
+		corridorProfiles([corridor('a', 'b', 90, [a, corner, hairpinBack])])[0],
+		'the sharp corridor',
+	);
 	const mercatorWidth = (station: (typeof sharp.stations)[number]) =>
 		Math.hypot(station.right[0] - station.left[0], station.right[1] - station.left[1]);
 	const baseWidth = mercatorWidth(sharp.stations[0]!);

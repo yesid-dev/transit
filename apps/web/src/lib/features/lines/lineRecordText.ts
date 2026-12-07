@@ -155,6 +155,7 @@ export function crowdingFinding(
 	locale: Locale,
 ) {
 	const share = recordPercent(level.share, locale);
+	const crowded = crowdingPhrases[level.key];
 	const phrase =
 		level.key === 'percentage' && level.percentage != null
 			? choose(
@@ -162,8 +163,8 @@ export function crowdingFinding(
 					`were reported ${recordPercent(level.percentage / 100, locale)} full`,
 					`étaient déclarés pleins à ${recordPercent(level.percentage / 100, locale)}`,
 				)
-			: crowdingPhrases[level.key]
-				? choose(locale, ...crowdingPhrases[level.key])
+			: crowded
+				? choose(locale, ...crowded)
 				: null;
 	if (!phrase) return null;
 	return choose(
@@ -205,6 +206,7 @@ export function delayBuilds(cells: RecordSeries['cells']) {
 		const from = to - 1;
 		const a = cells[from];
 		const b = cells[to];
+		if (!a || !b) break;
 		const sequence = Number(a.key.stop_sequence);
 		const nextSequence = Number(b.key.stop_sequence);
 		const early = a.value.median_delay;
@@ -225,7 +227,9 @@ export function delayBuilds(cells: RecordSeries['cells']) {
 			start = to;
 			continue;
 		}
-		const seconds = late - cells[start].value.median_delay!;
+		const base = cells[start]?.value.median_delay;
+		if (base == null) continue;
+		const seconds = late - base;
 		if (seconds > (largest?.seconds ?? 0)) largest = { from: start, to, seconds };
 	}
 	return largest;

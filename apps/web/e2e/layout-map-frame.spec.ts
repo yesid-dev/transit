@@ -100,7 +100,7 @@ for (const locale of ['en', 'fr']) {
 		for (const [width, height] of [
 			[320, 640],
 			[390, 844],
-		]) {
+		] as const) {
 			await page.setViewportSize({ width, height });
 			await expect(page.locator('[data-slot="map-mobile-primary-trigger"]')).toBeVisible();
 			await expect(page.locator('[data-slot="map-source-footer"]')).toBeHidden();

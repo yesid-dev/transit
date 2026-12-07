@@ -27,7 +27,7 @@ function luminance(hex: string): number {
 }
 
 function contrastRatio(first: string, second: string): number {
-	const [hi, lo] = [luminance(first), luminance(second)].sort((a, b) => b - a);
+	const [hi = 0, lo = 0] = [luminance(first), luminance(second)].sort((a, b) => b - a);
 	return (hi + 0.05) / (lo + 0.05);
 }
 

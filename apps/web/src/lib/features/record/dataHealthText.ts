@@ -38,13 +38,15 @@ const reasons: Record<string, [string, string]> = {
 };
 
 export function healthReason(reason: string | undefined, locale: Locale) {
-	return reason && Object.hasOwn(reasons, reason)
-		? choose(locale, ...reasons[reason])
+	const known = reason && Object.hasOwn(reasons, reason) ? reasons[reason] : undefined;
+	return known
+		? choose(locale, ...known)
 		: choose(locale, 'Transit cannot tell why', 'Transit ne peut pas en déterminer la raison');
 }
 
 export function tableName(table: string, locale: Locale) {
-	return Object.hasOwn(tables, table) ? choose(locale, ...tables[table]) : table;
+	const known = Object.hasOwn(tables, table) ? tables[table] : undefined;
+	return known ? choose(locale, ...known) : table;
 }
 
 export function healthReading(cell: TableHealth | undefined, locale: Locale, dayReason?: string) {

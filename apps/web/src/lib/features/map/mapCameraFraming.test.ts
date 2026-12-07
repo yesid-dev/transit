@@ -227,8 +227,16 @@ function transformCamera(viewport: Viewport, inputs: CameraInputs, padding?: Map
 
 describe('camera interface through the transform adapter', () => {
 	function bbox(value: number[]): [number, number, number, number] {
-		if (value.length !== 4) throw new Error('Expected fixture bbox');
-		return [value[0], value[1], value[2], value[3]];
+		const [west, south, east, north, ...rest] = value;
+		if (
+			west === undefined ||
+			south === undefined ||
+			east === undefined ||
+			north === undefined ||
+			rest.length
+		)
+			throw new Error('Expected fixture bbox');
+		return [west, south, east, north];
 	}
 	const providers = providerFixtures.providers.map((provider) => ({
 		name: provider.labels.en.operator,

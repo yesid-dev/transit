@@ -13,6 +13,7 @@ import catalog from '../../../../e2e/providers.json';
 import { PublicProviderCatalogSchema } from '#lib/providers/providers.ts';
 import { NAV_ITEMS } from '#lib/content/nav.ts';
 import { navPillCopy } from '#lib/i18n/messages.ts';
+import { defined } from '../../../tests/defined.ts';
 
 // The owner's approved menu (R4.26, S0.4 Design E): four labelled groups, plain labels.
 const MENU = {
@@ -94,7 +95,10 @@ it.each(['en', 'fr'] as const)(
 it.each(['en', 'fr'] as const)(
 	'links to the alert page even without a feed in %s',
 	async (locale) => {
-		const base = PublicProviderCatalogSchema.parse(catalog).providers[0];
+		const base = defined(
+			PublicProviderCatalogSchema.parse(catalog).providers[0],
+			'the fixture city',
+		);
 		const provider = {
 			...base,
 			id: 'made-up',
@@ -426,7 +430,7 @@ it.each(['en', 'fr'] as const)(
 );
 
 describe('city picker size', () => {
-	const base = PublicProviderCatalogSchema.parse(catalog).providers[0];
+	const base = defined(PublicProviderCatalogSchema.parse(catalog).providers[0], 'the fixture city');
 	// Invented cities in two provinces; the first keeps the fixture's own labels.
 	const many = (count: number) =>
 		Array.from({ length: count }, (_, index) => ({

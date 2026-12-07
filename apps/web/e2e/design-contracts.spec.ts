@@ -63,7 +63,7 @@ for (const locale of PUBLISHED_LOCALES) {
 			[`/network?${dates}`, '[data-slot="screen-content"]'],
 			['/receipt?recordFrom=2026-11-26&recordTo=2026-11-26', 'article.daily-report'],
 			[`/rankings?kind=departure&${dates}`, '#ranking'],
-		]) {
+		] as const) {
 			await page.goto(localizeHref(path, locale));
 			await expect(page.locator(surface)).toBeVisible();
 			await expect(page.getByTestId('toc-pill')).toHaveCount(0);

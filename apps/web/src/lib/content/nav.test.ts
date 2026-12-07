@@ -44,11 +44,15 @@ describe('grouped navigation', () => {
 		const alerts = NAV_ITEMS.find((item) => item.key === 'alerts')!;
 		for (const capability of [true, null])
 			expect(visibleNav({ alerts: capability })).toContain(alerts);
+		const base = defined(
+			PublicProviderCatalogSchema.parse(catalog).providers[0],
+			'the fixture city',
+		);
 		const provider = {
-			...PublicProviderCatalogSchema.parse(catalog).providers[0],
+			...base,
 			id: 'made-up',
 			inputs: {
-				...PublicProviderCatalogSchema.parse(catalog).providers[0].inputs,
+				...base.inputs,
 				i3_alerts: false,
 				service_alerts: false,
 			},
@@ -70,7 +74,7 @@ describe('grouped navigation', () => {
 		]);
 	});
 	it('the landmark is Overview on home and Search on search', () => {
-		expect(mainLandmarkLabel('/')).toEqual(NAV_ITEMS[0].label);
+		expect(mainLandmarkLabel('/')).toEqual(NAV_ITEMS[0]?.label);
 		expect(mainLandmarkLabel('/search')).toEqual(navigation.SEARCH_LABEL);
 	});
 	it('an unknown path names no landmark', () => expect(mainLandmarkLabel('/unknown')).toBeNull());
@@ -83,6 +87,7 @@ import {
 	isSurfaceActive,
 	mainLandmarkLabel,
 } from './nav';
+import { defined } from '../../tests/defined.ts';
 
 const ROUTES = resolve(process.cwd(), 'src/routes/[[lang=locale]]');
 const surface = (key: SurfaceKey) => SURFACE_NAV.find((i) => i.key === key)!;

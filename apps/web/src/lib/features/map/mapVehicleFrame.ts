@@ -28,6 +28,7 @@ export function vehicleFrame(
 	if (inside.length < VEHICLE_FRAME_MIN_VEHICLES) return null;
 	const pick = (values: number[], share: number) => {
 		const sorted = [...values].sort((a, b) => a - b);
+		// The index is clamped into the sorted list, which holds at least the minimum vehicles.
 		return sorted[
 			Math.min(sorted.length - 1, Math.max(0, Math.round(share * (sorted.length - 1))))
 		]!;

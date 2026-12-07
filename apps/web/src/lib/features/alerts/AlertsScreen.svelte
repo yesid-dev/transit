@@ -399,7 +399,7 @@
 				{#if reading}
 					{@render evidenceFooter(
 						reading.evidence,
-						rows.length === 1 ? rows[0].value : undefined,
+						rows.length === 1 ? rows[0]?.value : undefined,
 						result?.kind === 'answer' && result.lastGood ? lastGoodNote[locale] : undefined,
 					)}
 				{/if}

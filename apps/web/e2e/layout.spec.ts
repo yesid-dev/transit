@@ -12,6 +12,7 @@ import {
 	captureVehicle,
 	layoutCapture,
 } from './capture-fixture';
+import { defined } from '../src/tests/defined';
 
 const fixture = (name: string) =>
 	JSON.parse(readFileSync(new URL(`./${name}.json`, import.meta.url), 'utf8'));
@@ -167,7 +168,7 @@ for (const locale of ['en', 'fr'] as const)
 				})
 				.click();
 			const link = page.locator('.trip-stop-link').first();
-			await expect(link).toHaveAccessibleName(new RegExp(name.split(' / ')[0]));
+			await expect(link).toHaveAccessibleName(new RegExp(defined(name.split(' / ')[0])));
 			await expect(link.locator('[title]')).toHaveAttribute('title', name);
 			const geometry = await link.evaluate((el) => {
 				const row = el.closest('tr')!;

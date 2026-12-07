@@ -49,7 +49,8 @@ export function observedLineReadings(readings: readonly Coverage[]) {
 	const shares = readings.flatMap(({ share_observed }) =>
 		share_observed == null ? [] : [share_observed],
 	);
-	return shares.length === 1 ? { share: shares[0]!, scheduled: undefined } : null;
+	const [only] = shares;
+	return shares.length === 1 && only !== undefined ? { share: only, scheduled: undefined } : null;
 }
 
 type Reading = { id: string; number: string; hold?: LineHold | null } & Record<

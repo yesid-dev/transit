@@ -4,6 +4,7 @@ import { expect, type Page } from '@playwright/test';
 import { forwardRoute } from './layout-helpers';
 import { captureUrl, layoutCapture } from './capture-fixture';
 import { openMapLegend } from './map-frame-controls';
+import { defined } from '../src/tests/defined';
 const read = (name: string) =>
 	JSON.parse(readFileSync(new URL(`./${name}.json`, import.meta.url), 'utf8'));
 const epoch = Date.parse(read('departures').generated_utc);
@@ -214,7 +215,7 @@ test('estimated vehicle draws move before the next feed poll @layout', async ({ 
 		samples.every((sample) => !sample.cameraMoving),
 		'camera stayed settled during sampling',
 	).toBe(true);
-	expect(samples.at(-1)!.time).toBeGreaterThan(samples[0].time);
+	expect(defined(samples.at(-1)).time).toBeGreaterThan(defined(samples[0]).time);
 	expect(
 		Math.max(...samples.map((s) => s.x)) - Math.min(...samples.map((s) => s.x)),
 	).toBeGreaterThan(0.01);

@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { cumulativeLengths, projectToPolyline, walkAlong, type Coord } from './polyline';
+import { defined } from '../../../tests/defined.ts';
 
 const EAST = [-73.6, 45.5] as Coord;
 const CORNER = [-73.58, 45.5] as Coord;
 const NORTH = [-73.58, 45.52] as Coord;
 const L_PATH: Coord[] = [EAST, CORNER, NORTH];
+
+/** The running length at each of L_PATH's three points: start, corner, end. */
+function pathLengths(): [number, number, number] {
+	const [start, corner, end] = cumulativeLengths(L_PATH);
+	return [defined(start), defined(corner), defined(end)];
+}
 
 describe('cumulativeLengths', () => {
 	it('is a prefix sum starting at 0 and ending at the total length', () => {
@@ -12,7 +19,7 @@ describe('cumulativeLengths', () => {
 		expect(cum).toHaveLength(3);
 		expect(cum[0]).toBe(0);
 		expect(cum[1]).toBeGreaterThan(0);
-		expect(cum[2]).toBeGreaterThan(cum[1]);
+		expect(cum[2]).toBeGreaterThan(defined(cum[1]));
 	});
 
 	it('handles degenerate inputs (empty → [], single point → [0])', () => {
@@ -63,7 +70,7 @@ describe('projectToPolyline', () => {
 		const probe = [-73.59, 45.501] as Coord;
 		const proj = projectToPolyline(L_PATH, probe);
 		expect(proj).not.toBeNull();
-		const cum = cumulativeLengths(L_PATH);
+		const cum = pathLengths();
 		expect(proj!.s).toBeGreaterThan(cum[1] * 0.3);
 		expect(proj!.s).toBeLessThan(cum[1] * 0.7);
 		expect(proj!.distance).toBeGreaterThan(80);
@@ -86,7 +93,7 @@ describe('projectToPolyline', () => {
 
 describe('walkAlong', () => {
 	it('walks distance d to the right position and reports the segment tangent', () => {
-		const cum = cumulativeLengths(L_PATH);
+		const cum = pathLengths();
 		const start = walkAlong(L_PATH, 0)!;
 		expect(start.coord[0]).toBeCloseTo(EAST[0], 6);
 		expect(start.bearing).toBeCloseTo(90, 0);
@@ -103,7 +110,7 @@ describe('walkAlong', () => {
 	});
 
 	it('advancing by half the total length lands ~halfway in arc terms', () => {
-		const cum = cumulativeLengths(L_PATH);
+		const cum = pathLengths();
 		const total = cum[2];
 		const half = walkAlong(L_PATH, total / 2)!;
 		const back = projectToPolyline(L_PATH, half.coord)!;
@@ -111,7 +118,7 @@ describe('walkAlong', () => {
 	});
 
 	it('clamps s beyond the ends (no extrapolation past the last vertex)', () => {
-		const cum = cumulativeLengths(L_PATH);
+		const cum = pathLengths();
 		const past = walkAlong(L_PATH, cum[2] + 9999)!;
 		expect(past.coord[0]).toBeCloseTo(NORTH[0], 6);
 		expect(past.coord[1]).toBeCloseTo(NORTH[1], 6);
@@ -125,7 +132,7 @@ describe('walkAlong', () => {
 });
 
 describe('project + walk round-trip (forward-projection helpers)', () => {
-	const cum = cumulativeLengths(L_PATH);
+	const cum = pathLengths();
 
 	it('advancing from a projected point by d lands d metres further along the arc', () => {
 		const start = projectToPolyline(L_PATH, [-73.595, 45.5005])!;
@@ -136,7 +143,7 @@ describe('project + walk round-trip (forward-projection helpers)', () => {
 
 	it('advancing past the shape end pins at the final vertex (no extrapolation)', () => {
 		const start = projectToPolyline(L_PATH, EAST)!;
-		const advanced = walkAlong(L_PATH, start.s + cum[cum.length - 1] + 9999)!;
+		const advanced = walkAlong(L_PATH, start.s + cum[2] + 9999)!;
 		expect(advanced.coord[0]).toBeCloseTo(NORTH[0], 6);
 		expect(advanced.coord[1]).toBeCloseTo(NORTH[1], 6);
 	});

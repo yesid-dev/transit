@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/svelte';
 import { expect, it, vi } from 'vitest';
 import type { EngineResult, RecordAnswer } from '#lib/server/engine.ts';
 import RecordRecoveryNoticeHarness from './RecordRecoveryNoticeHarness.svelte';
+import { defined } from '../../../tests/defined.ts';
 
 type Navigation = { from: { url: URL }; to: { url: URL }; complete: Promise<void> };
 const navigation = vi.hoisted(() => ({ listeners: new Set<(navigation: Navigation) => void>() }));
@@ -165,9 +166,9 @@ it('waits while the page is hidden and preserves the answered control and its fo
 		await vi.advanceTimersByTimeAsync(0);
 		expect(fetcher).toHaveBeenCalledTimes(1);
 		expect(asked(fetcher)).toEqual(['sections.Lines']);
-		expect(new URL(fetcher.mock.calls[0][0], location.origin).searchParams.get('screen')).toBe(
-			'vehicle',
-		);
+		expect(
+			new URL(defined(fetcher.mock.calls[0])[0], location.origin).searchParams.get('screen'),
+		).toBe('vehicle');
 		expect(screen.getByRole('button', { name: 'Days' })).toBe(days);
 		expect(days).toHaveFocus();
 		expect(screen.getByRole('button', { name: 'Lines' })).toBeInTheDocument();
@@ -235,7 +236,7 @@ it('a manual retry cancels an automatic re-ask already in flight', async () => {
 		await vi.advanceTimersByTimeAsync(5_000);
 		expect(fetcher).toHaveBeenCalledTimes(1);
 		const finished = reloadPage();
-		expect(signals[0].aborted).toBe(true);
+		expect(signals[0]?.aborted).toBe(true);
 		await vi.advanceTimersByTimeAsync(30_000);
 		expect(fetcher).toHaveBeenCalledTimes(1);
 		finished();

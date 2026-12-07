@@ -17,6 +17,7 @@ vi.mock('#lib/geocode/geoCa.ts', async (importOriginal) => ({
 
 import { GET } from './+server';
 import { getCityCatalog } from '#lib/server/engine.ts';
+import { defined } from '../../../tests/defined.ts';
 vi.mock('#lib/server/engine.ts', () => ({ getCityCatalog: vi.fn() }));
 const OTTAWA_BOUNDS = [-76.05, 45.1, -75.33, 45.55];
 const AREA = { bbox: [-74.1, 45.25, -73.2, 45.75], context: 'Montréal, Québec', lang: 'en' };
@@ -432,7 +433,7 @@ describe('/api/geocode upstream failure', () => {
 		});
 		try {
 			const response = await GET({ ...request, fetch: fetcher });
-			expect(fetcher.mock.calls[0][1]?.signal?.aborted).toBe(true);
+			expect(defined(fetcher.mock.calls[0])[1]?.signal?.aborted).toBe(true);
 			expect(response.status).toBe(status);
 			expect(await responseBody(response)).toEqual({ error: `geocoder_${reason}` });
 			if (deadline) expect(deadline).toHaveBeenCalledWith(4000);

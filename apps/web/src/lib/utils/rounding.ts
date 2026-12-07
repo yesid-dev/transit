@@ -6,7 +6,7 @@ export function roundHalfAwayFromZero(value: number, digits: number): number {
 		throw new RangeError(`digits must be an integer between 0 and ${MAX_FRACTION_DIGITS}`);
 	}
 
-	const [mantissa, exponentText] = Math.abs(value).toString().toLowerCase().split('e');
+	const [mantissa = '', exponentText] = Math.abs(value).toString().toLowerCase().split('e');
 	const [whole, fraction = ''] = mantissa.split('.');
 	const coefficient = BigInt(`${whole}${fraction}`);
 	const sourceScale = fraction.length - Number(exponentText ?? 0);

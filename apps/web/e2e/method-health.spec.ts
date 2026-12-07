@@ -6,6 +6,7 @@ import { csvText } from '../src/tests/csv';
 import { doubleText, textDefects } from './layout-helpers';
 import { installHealthCapture } from './capture-fixture';
 import { readAfterFrame } from './wheel-scroll';
+import { defined } from '../src/tests/defined';
 
 test.beforeEach(({ browserName }, info) => {
 	test.skip(browserName !== 'chromium' || info.project.name !== 'desktop');
@@ -71,7 +72,7 @@ for (const locale of ['en', 'fr'] as const) {
 				const table = scroll.getByRole('table', { name: title });
 				const dates = table.getByRole('columnheader');
 				await expect(dates).toHaveText(days.map(({ service_date }) => dateLabel(service_date)));
-				const kinds = Object.keys(days[0].tables);
+				const kinds = Object.keys(defined(days[0], 'the first health day').tables);
 				await expect(table.getByRole('rowheader')).toHaveCount(kinds.length);
 				await expect(
 					table.getByRole('rowheader', {
@@ -89,7 +90,7 @@ for (const locale of ['en', 'fr'] as const) {
 				).toEqual(
 					kinds.map((kind) =>
 						days.map(({ tables, reason }) => {
-							const { status } = tables[kind];
+							const { status } = defined(tables[kind], `the ${kind} table`);
 							return labels[status === 'not_measured' ? (reason ?? '') : status];
 						}),
 					),
@@ -246,8 +247,8 @@ for (const locale of ['en', 'fr'] as const) {
 			expect((await hold('release')).ok()).toBe(true);
 			await expect(page.locator('#more-methods')).toBeVisible();
 			const after = await positions();
-			expect(after[0]).toBeCloseTo(before[0], 0);
-			expect(after[1]).toBeCloseTo(before[1], 0);
+			expect(after[0]).toBeCloseTo(defined(before[0]), 0);
+			expect(after[1]).toBeCloseTo(defined(before[1]), 0);
 		} finally {
 			await hold('release');
 		}

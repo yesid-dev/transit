@@ -74,22 +74,23 @@ export default defineConfig({
 			testIgnore: [/layout.*\.spec\.ts/, httpSpecs],
 		})),
 		...(['chromium', 'webkit'] as const).flatMap((browserName) =>
-			(browserName === 'chromium'
-				? [
-						[360, 800],
-						[390, 844],
-						[768, 1024],
-						[1280, 900],
-						[1440, 900],
-						[1920, 1080],
-						[844, 390],
-					]
-				: [
-						[1440, 900],
-						[390, 844],
-						[844, 390],
-						[1280, 900],
-					]
+			(
+				(browserName === 'chromium'
+					? [
+							[360, 800],
+							[390, 844],
+							[768, 1024],
+							[1280, 900],
+							[1440, 900],
+							[1920, 1080],
+							[844, 390],
+						]
+					: [
+							[1440, 900],
+							[390, 844],
+							[844, 390],
+							[1280, 900],
+						]) satisfies [number, number][]
 			).flatMap(([width, height]) =>
 				(['light', 'dark'] as const)
 					.filter(

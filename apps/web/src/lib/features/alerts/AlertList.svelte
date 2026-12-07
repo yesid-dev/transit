@@ -99,8 +99,9 @@
 	);
 	const ordered = $derived.by(() => {
 		const index = target ? filtered.findIndex((card) => card.ids.includes(target)) : -1;
-		if (index < pageSize) return filtered;
-		return [filtered[index], ...filtered.slice(0, index), ...filtered.slice(index + 1)];
+		const selected = filtered[index];
+		if (index < pageSize || !selected) return filtered;
+		return [selected, ...filtered.slice(0, index), ...filtered.slice(index + 1)];
 	});
 	const selectedOutsideFilters = $derived(
 		target && !filtered.some(({ ids }) => ids.includes(target))

@@ -11,6 +11,7 @@ import {
 	summaryLateLines,
 } from './liveSummaryReader';
 import { lateLines } from './overviewRecord';
+import { defined } from '../../../tests/defined.ts';
 
 const now = Date.now();
 const stamp = new Date(now).toISOString();
@@ -189,7 +190,7 @@ it.each([
 it('counts the notices in effect now once each, as Service alerts does live', async () => {
 	const body = capture('stm');
 	const later = new Date(now + 3_600_000).toISOString();
-	const [detour] = body.alerts!;
+	const detour = defined(body.alerts?.[0], 'the detour notice');
 	body.alerts!.push(
 		// A reissue of the detour under another ID is the same notice.
 		{ ...detour, id: 'detour-reissue' },

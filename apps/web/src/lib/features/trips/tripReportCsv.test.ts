@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LiveTripsFileSchema } from '#lib/schemas/index.ts';
 import { reportedOffset, tripReportCsv } from './tripReportCsv';
+import { defined } from '../../../tests/defined.ts';
 
 const report = LiveTripsFileSchema.parse({
 	generated_utc: '2026-06-15T12:00:00Z',
@@ -16,7 +17,7 @@ const report = LiveTripsFileSchema.parse({
 const input = {
 	provider: 'octranspo',
 	tripId: 'T1',
-	trip: report.trips.T1,
+	trip: defined(report.trips.T1, 'trip T1'),
 	report,
 	timeZone: 'America/Vancouver',
 	stopNames: { s1: 'Published stop' },
@@ -84,7 +85,10 @@ describe('trip report export', () => {
 			stopNames: { s1: 'Station, "Central"\nPlatform' },
 			trip: {
 				...input.trip,
-				stops: [...input.trip.stops!, { ...input.trip.stops![0], stop: 's2', delay_min: 0 }],
+				stops: [
+					...input.trip.stops!,
+					{ ...defined(input.trip.stops?.[0]), stop: 's2', delay_min: 0 },
+				],
 			},
 		});
 		expect(csv).toContain('"Station, ""Central""\nPlatform"');
@@ -107,7 +111,7 @@ describe('trip report export', () => {
 		expect(
 			tripReportCsv({
 				...input,
-				trip: { ...input.trip, stops: [{ ...input.trip.stops![0], delay_min: value }] },
+				trip: { ...input.trip, stops: [{ ...defined(input.trip.stops?.[0]), delay_min: value }] },
 			}).endsWith(',' + text),
 		).toBe(true);
 	});

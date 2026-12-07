@@ -4,6 +4,7 @@ import { localizeHref } from '../src/lib/i18n/routing';
 import { openNetworkCapture } from './capture-fixture';
 import { settled } from './design-pass-measure';
 import type { SearchIndex } from '../src/lib/search/searchIndex';
+import { defined } from '../src/tests/defined';
 
 const searchLineName = 'Sherbrooke / Boulevard des Anciens-Combattants';
 
@@ -170,12 +171,11 @@ for (const locale of ['en', 'fr'] as const)
 					next: (await status.boundingBox())!.y,
 				});
 			}
+			const first = defined(sizes[0], 'the first fleet size');
 			for (const [i, size] of sizes.entries()) {
-				const at = `${width}px, ${fleets[i].join(' in service, ')} readings`;
-				expect(Math.abs(size.height - sizes[0].height), `${at}: answer height`).toBeLessThan(0.5);
-				expect(Math.abs(size.next - sizes[0].next), `${at}: status card position`).toBeLessThan(
-					0.5,
-				);
+				const at = `${width}px, ${defined(fleets[i]).join(' in service, ')} readings`;
+				expect(Math.abs(size.height - first.height), `${at}: answer height`).toBeLessThan(0.5);
+				expect(Math.abs(size.next - first.next), `${at}: status card position`).toBeLessThan(0.5);
 			}
 		}
 	});

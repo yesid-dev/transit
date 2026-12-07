@@ -5,6 +5,7 @@ import { navPillCopy } from '../src/lib/i18n/messages';
 import { AUDIT_NAV, SURFACE_NAV } from '../src/lib/content/nav';
 import { PUBLISHED_LOCALES, type Locale } from '../src/lib/i18n/config';
 import { localizeHref } from '../src/lib/i18n/routing';
+import { defined } from '../src/tests/defined';
 
 const fixture = (name: string) =>
 	JSON.parse(readFileSync(new URL(`./${name}`, import.meta.url), 'utf8'));
@@ -15,9 +16,9 @@ const other: string = catalog.providers.find(
 ).id;
 const stop = fixture('stops-index.json').stops[0].id;
 const line = fixture('routes-index.json').routes[0].id;
-const [map, lines] = ['map', 'lines'].map(
-	(key) => SURFACE_NAV.find((item) => item.key === key)!.href,
-);
+const surfaceHref = (key: string) => SURFACE_NAV.find((item) => item.key === key)!.href;
+const map = surfaceHref('map');
+const lines = surfaceHref('lines');
 const status = AUDIT_NAV.find((item) => item.key === 'status')!.href;
 
 test.use({ bypassCSP: true });
@@ -40,8 +41,10 @@ async function switchProvider(page: Page, locale: Locale) {
 }
 
 for (const locale of PUBLISHED_LOCALES) {
-	const next =
-		PUBLISHED_LOCALES[(PUBLISHED_LOCALES.indexOf(locale) + 1) % PUBLISHED_LOCALES.length];
+	const next = defined(
+		PUBLISHED_LOCALES[(PUBLISHED_LOCALES.indexOf(locale) + 1) % PUBLISHED_LOCALES.length],
+		'the next locale',
+	);
 
 	test(`${locale}: the network picker reloads the status page with that provider's data`, async ({
 		page,
@@ -64,7 +67,7 @@ for (const locale of PUBLISHED_LOCALES) {
 	for (const [from, listing] of [
 		[`/stop/${stop}`, map],
 		[`/lines/${line}`, lines],
-	]) {
+	] as const) {
 		test(`${locale}: switching provider on ${from} lands on ${listing}`, async ({ page }) => {
 			await page.goto(localizeHref(from, locale));
 			await switchProvider(page, locale);

@@ -208,14 +208,14 @@ describe('missingAndGpsText', () => {
 			'bus_silent',
 			'feed_down',
 		]);
-		expect(en.facts[2].value).toBe('15.0%');
-		expect(en.facts[3].value).toBe('5.0%');
+		expect(en.facts[2]?.value).toBe('15.0%');
+		expect(en.facts[3]?.value).toBe('5.0%');
 		expect(en.notice).toContain('2 days had under 90%');
 		expect(en.notice).toContain('1 day fell under 25%');
 
 		const fr = missingDataFacts(missingFixture, 'fr');
-		expect(fr.facts[2].label).toBe('Véhicule muet');
-		expect(fr.facts[3].label).toBe('Flux indisponible');
+		expect(fr.facts[2]?.label).toBe('Véhicule muet');
+		expect(fr.facts[3]?.label).toBe('Flux indisponible');
 		expect(fr.notice).toContain('90\u00a0%');
 	});
 
@@ -224,8 +224,8 @@ describe('missingAndGpsText', () => {
 		expect(trend?.granularity).toBe('week');
 		expect(trend?.busSilent).toHaveLength(2);
 		expect(trend?.feedDown).toHaveLength(2);
-		expect(trend?.tableRows[0].busSilent).toBe('12.0%');
-		expect(trend?.tableRows[1].feedDown).toBe('6.0%');
+		expect(trend?.tableRows[0]?.busSilent).toBe('12.0%');
+		expect(trend?.tableRows[1]?.feedDown).toBe('6.0%');
 	});
 
 	it('summarizes GPS integrity anomalies neutrally in EN and FR', () => {
@@ -238,12 +238,12 @@ describe('missingAndGpsText', () => {
 			'teleport_jumps',
 			'affected',
 		]);
-		expect(en.examples[0].kind).toBe(gpsAnomalyKindLabel('teleport_jump', 'en'));
-		expect(en.examples[0].detail).toContain('667 km/h');
-		expect(en.examples[1].line).toBe('Unknown');
+		expect(en.examples[0]?.kind).toBe(gpsAnomalyKindLabel('teleport_jump', 'en'));
+		expect(en.examples[0]?.detail).toContain('667 km/h');
+		expect(en.examples[1]?.line).toBe('Unknown');
 
 		const fr = gpsIntegritySummary(gpsFixture, 'fr');
-		expect(fr.examples[0].kind).toBe('Saut impossible');
-		expect(fr.examples[1].line).toBe('Inconnue');
+		expect(fr.examples[0]?.kind).toBe('Saut impossible');
+		expect(fr.examples[1]?.line).toBe('Inconnue');
 	});
 });

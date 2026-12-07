@@ -82,10 +82,11 @@ export function createVehicleMotionController(
 			if (cachedMiss?.tickKey === tickKey && cachedMiss.missRevision === revision) return null;
 		}
 		const shape = shapeFor?.(entry.feature) ?? null;
-		if (!shape || shape.length < 2) return memoizeInvariantMiss(id, revision);
-		const refLat = shape[0]![1];
+		const first = shape?.[0];
+		if (!shape || shape.length < 2 || !first) return memoizeInvariantMiss(id, revision);
+		const refLat = first[1];
 		const lengths = cumulativeLengths(shape, refLat);
-		if (lengths[lengths.length - 1]! <= 0) return memoizeInvariantMiss(id, revision);
+		if ((lengths.at(-1) ?? 0) <= 0) return memoizeInvariantMiss(id, revision);
 		const coord = entry.feature.geometry.coordinates as Coord;
 		const projection = projectToPolyline(shape, coord, lengths, refLat);
 		if (!projection) return memoizeInvariantMiss(id, revision);

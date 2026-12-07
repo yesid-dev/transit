@@ -73,9 +73,10 @@
 					: (active + step + items.length) % items.length;
 			document.getElementById(optionId(active))?.scrollIntoView?.({ block: 'nearest' });
 		}
-		if (event.key === 'Enter' && listOpen && items[active]) {
+		const item = items[active];
+		if (event.key === 'Enter' && listOpen && item) {
 			event.preventDefault();
-			choose(items[active]!);
+			choose(item);
 		}
 	}
 

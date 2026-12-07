@@ -7,6 +7,7 @@ import type { VehiclesFile } from '../schemas/vehicles';
 import { liveSourceDate } from '#lib/live/sourceDate.ts';
 import { createLiveStore } from './store.svelte';
 import { createMemoryLiveReader } from './__fixtures__/reader';
+import { defined } from '../../tests/defined.ts';
 
 vi.mock('$app/env', () => ({ browser: true }));
 const ISO = isoUtc().parse('2026-06-21T12:00:00Z');
@@ -97,7 +98,7 @@ describe('explicit live refresh', () => {
 			.mockImplementationOnce(() => old)
 			.mockResolvedValueOnce({ generated_utc: newer, vehicles: [] });
 		await vi.advanceTimersByTimeAsync(30_000);
-		const oldSignal = reader.vehicles.mock.calls[1][0].signal!;
+		const oldSignal = defined(reader.vehicles.mock.calls[1])[0].signal!;
 		const forced = store.refresh({ force: true });
 		try {
 			await vi.advanceTimersByTimeAsync(1);

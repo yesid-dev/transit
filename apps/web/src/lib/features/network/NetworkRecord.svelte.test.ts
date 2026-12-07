@@ -2,6 +2,7 @@ import { render } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { dayOneRecordContext } from '#lib/site/dayOneRecordContext.ts';
 import NetworkRecord from './NetworkRecord.svelte';
+import { defined } from '../../../tests/defined.ts';
 
 vi.mock('$app/state', () => ({
 	page: { url: new URL('https://transit.yesid.dev/network?provider=newcity'), data: {} },
@@ -41,7 +42,9 @@ describe('NetworkRecord on Day 1', () => {
 		// The only card is the Day-1 explanation itself.
 		const cards = view.container.querySelectorAll('[data-slot="record-card"]');
 		expect(cards).toHaveLength(1);
-		expect(cards[0].closest('[data-slot="day-one-record"]')).not.toBeNull();
+		expect(
+			defined(cards[0], 'the first card').closest('[data-slot="day-one-record"]'),
+		).not.toBeNull();
 		expect(view.container.textContent).not.toMatch(/unavailable|Unavailable/);
 	});
 

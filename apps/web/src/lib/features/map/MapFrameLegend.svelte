@@ -128,6 +128,7 @@
 			] satisfies MapLegendItem[],
 		};
 		if (colourBy === 'occupancy') return [network];
+		// mapLegend always opens with the colour group.
 		const colour = live.groups[0]!;
 		return [
 			{
@@ -191,7 +192,7 @@
 						];
 		return {
 			title: recordLayerTitle(layer, locale),
-			steps: labels.map((label, index) => ({ label, swatch: recordColours[index]! })),
+			steps: labels.map((label, index) => ({ label, swatch: recordColours[index] ?? '' })),
 			states: [
 				{ label: tr('Too few to judge', 'Trop peu pour juger'), symbol: lowSampleMark },
 				{ label: tr('Not measured', 'Non mesuré'), symbol: noSampleMark },

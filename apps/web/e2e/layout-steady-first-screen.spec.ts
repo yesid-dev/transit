@@ -15,6 +15,7 @@ import {
 import { designPassCases, type Screen } from './design-pass-cases';
 import { settled } from './design-pass-measure';
 import { localizeHref } from '../src/lib/i18n/routing';
+import { defined } from '../src/tests/defined';
 
 type ShiftRect = { x: number; y: number; width: number; height: number };
 type Shift = {
@@ -1075,11 +1076,12 @@ for (const { locale, height, isolated } of [
 		const settledIndex = result.frames.findIndex((frame) => frame.aboveH < 440);
 		expect(waitingFrame, JSON.stringify(result.frames)).toBeDefined();
 		expect(settledIndex, JSON.stringify(result.frames)).toBeGreaterThan(0);
-		const preSettleFrame = result.frames[settledIndex - 1];
+		const preSettleFrame = defined(result.frames[settledIndex - 1], 'the frame before settling');
 		const postSettleFrames = result.frames.slice(settledIndex);
+		const firstSettled = defined(postSettleFrames[0], 'the first settled frame');
 
 		// Above-view hour card shrank cleanly in one frame with zero spurious held marks.
-		expect(preSettleFrame.aboveH - postSettleFrames[0].aboveH).toBeGreaterThan(100);
+		expect(preSettleFrame.aboveH - firstSettled.aboveH).toBeGreaterThan(100);
 		for (const frame of postSettleFrames) {
 			expect(frame.aboveHeld).toBe(0);
 			expect(frame.pageHeld).toBe(0);
@@ -1089,12 +1091,12 @@ for (const { locale, height, isolated } of [
 		const totalShift = result.shifts.reduce((sum, entry) => sum + entry.value, 0);
 		if (isolated) {
 			// Anchor card height is unchanged, so above-view shrink must contribute zero shift.
-			expect(postSettleFrames[0].targetH).toBe(preSettleFrame.targetH);
+			expect(firstSettled.targetH).toBe(preSettleFrame.targetH);
 			expect(totalShift, JSON.stringify(result.shifts)).toBe(0);
 		} else {
 			// #late genuinely shrinks (296 -> 121 px), but the enclosing section must not take a
 			// second separate-frame shift from #hourly collapsing above the viewport.
-			expect(preSettleFrame.targetH - postSettleFrames[0].targetH).toBeGreaterThan(100);
+			expect(preSettleFrame.targetH - firstSettled.targetH).toBeGreaterThan(100);
 			expect(result.shifts.length, JSON.stringify(result.shifts)).toBeLessThanOrEqual(1);
 			const sectionSources = result.shifts.flatMap((entry) =>
 				entry.sources.filter((source) => source.node.startsWith('SECTION')),

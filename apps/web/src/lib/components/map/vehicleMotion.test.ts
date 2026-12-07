@@ -12,6 +12,7 @@ import {
 import type { VehicleFC, VehicleFeature } from './vehicleLayer';
 import { STALE_CUTOFF_S } from './vehicleProjection';
 import { cumulativeLengths, projectToPolyline, type Coord } from './polyline';
+import { defined } from '../../../tests/defined.ts';
 
 const W = [-73.7, 45.5] as Coord;
 const E = [-73.4, 45.5] as Coord;
@@ -47,7 +48,7 @@ function fcAt(lon: number, lat: number, bearing = 0, id = '40061'): VehicleFC {
 }
 
 function feature(lon: number, lat: number, bearing = 0): VehicleFeature {
-	return fcAt(lon, lat, bearing).features[0];
+	return defined(fcAt(lon, lat, bearing).features[0], 'the vehicle feature');
 }
 
 const straightShape: ShapeResolver = () => STRAIGHT;
@@ -70,12 +71,11 @@ function stubMap() {
 }
 
 function lastLon(setData: ReturnType<typeof vi.fn>): number {
-	const fc = setData.mock.calls.at(-1)?.[0] as VehicleFC;
-	return fc.features[0].geometry.coordinates[0];
+	return defined(lastFeature(setData).geometry.coordinates[0], 'the drawn longitude');
 }
 function lastFeature(setData: ReturnType<typeof vi.fn>): VehicleFeature {
 	const fc = setData.mock.calls.at(-1)?.[0] as VehicleFC;
-	return fc.features[0];
+	return defined(fc.features[0], 'a drawn vehicle');
 }
 
 function controlledRuntime() {
@@ -1051,7 +1051,7 @@ describe('createVehicleMotionController forward projection', () => {
 		const { runtime, serverNowFn } = controlledRuntime();
 		const c = createVehicleMotionController(runtime, setData);
 		const selected = fcAt(W[0], W[1]);
-		selected.features[0].properties.selected = 1;
+		defined(selected.features[0]).properties.selected = 1;
 		const options = {
 			animate: true,
 			fixFor: fixFor(0, 0),

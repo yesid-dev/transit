@@ -6,6 +6,7 @@ import { sections } from '@yesid/ui/state';
 import MetricsExplainer from './MetricsExplainer.svelte';
 import { METRICS } from './metrics.content';
 import { metricsCopy } from './metrics.copy';
+import { defined } from '../../../tests/defined.ts';
 
 const { provState } = vi.hoisted(() => ({
 	provState: {
@@ -123,7 +124,7 @@ describe('MetricsExplainer', () => {
 	});
 
 	it('keeps a metric one-liner linked to its article-summary trigger across collapse', async () => {
-		const first = METRICS[0];
+		const first = defined(METRICS[0], 'the first measure');
 		const { container } = render(MetricsExplainer);
 		const card = container.querySelector(
 			`#${CSS.escape(first.anchor)} > [data-slot="card"].section-card--article-summary`,
@@ -305,7 +306,7 @@ describe('MetricsExplainer', () => {
 			expect(trigger).toHaveAttribute('aria-expanded', 'false');
 		}
 		const firstBody = container.querySelector(
-			`#${CSS.escape(METRICS[0].anchor)} [data-slot="collapsible-content"]`,
+			`#${CSS.escape(defined(METRICS[0]).anchor)} [data-slot="collapsible-content"]`,
 		);
 		expect(firstBody).toHaveAttribute('data-state', 'closed');
 
@@ -349,8 +350,8 @@ describe('MetricsExplainer', () => {
 		});
 		try {
 			await vi.waitFor(() => expect(scrollCalls.length).toBeGreaterThanOrEqual(1));
-			expect(scrollCalls[0].expanded).toBe('true');
-			expect(scrollCalls[0].args).toMatchObject({ block: 'start' });
+			expect(scrollCalls[0]?.expanded).toBe('true');
+			expect(scrollCalls[0]?.args).toMatchObject({ block: 'start' });
 		} finally {
 			if (original) Object.defineProperty(Element.prototype, 'scrollIntoView', original);
 			else Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
@@ -443,14 +444,17 @@ describe('MetricsExplainer', () => {
 		await fireEvent.click(screen.getByTestId('sections-toggle'));
 		const rail = container.querySelector('[data-testid="archive-contents"]') as HTMLElement;
 
-		const target = METRICS[3];
+		const target = defined(METRICS[3], 'the fourth measure');
 		expect(cardTrigger(container, target.anchor)).toHaveAttribute('aria-expanded', 'false');
 		const toc = tocTrigger(container);
 		expect(toc).not.toHaveAttribute('open');
 		await fireEvent.click(within(rail).getByRole('link', { name: target.name.en }));
 
 		expect(cardTrigger(container, target.anchor)).toHaveAttribute('aria-expanded', 'true');
-		expect(cardTrigger(container, METRICS[0].anchor)).toHaveAttribute('aria-expanded', 'false');
+		expect(cardTrigger(container, defined(METRICS[0]).anchor)).toHaveAttribute(
+			'aria-expanded',
+			'false',
+		);
 	});
 });
 

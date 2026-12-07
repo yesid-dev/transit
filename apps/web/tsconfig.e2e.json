@@ -3,6 +3,7 @@
 	"include": ["e2e/**/*.ts", "src/app.d.ts", "src/cloudflare.d.ts"],
 	"compilerOptions": {
 		"rewriteRelativeImportExtensions": false,
-		"allowImportingTsExtensions": true
+		"allowImportingTsExtensions": true,
+		"noUncheckedIndexedAccess": true
 	}
 }

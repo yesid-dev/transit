@@ -91,7 +91,8 @@ export function projectVehicle(input: ProjectVehicleInput): ProjectVehicleResult
 	}
 
 	const lengths = input.invariants?.lengths ?? cumulativeLengths(shape);
-	if (lengths[lengths.length - 1] <= 0) {
+	const total = lengths.at(-1) ?? 0;
+	if (total <= 0) {
 		return { coord, bearing, frozen: true, stale };
 	}
 
@@ -110,7 +111,7 @@ export function projectVehicle(input: ProjectVehicleInput): ProjectVehicleResult
 	// behind it (the stop just served, or GPS jitter while dwelling) must not freeze
 	// it; a dwelling vehicle already holds still because its reported speed is ~0.
 	const stopAhead = stopS != null && stopS > proj.s + NEXT_STOP_AHEAD_TOLERANCE_M;
-	const end = Math.min(lengths[lengths.length - 1], stopAhead ? stopS : Infinity);
+	const end = Math.min(total, stopAhead ? stopS : Infinity);
 	const sample = walkAlong(shape, Math.min(proj.s + d, end), lengths);
 	if (!sample) {
 		return { coord, bearing, frozen: true, stale };

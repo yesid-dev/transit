@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildLiveIndex } from '#lib/live/index.ts';
 import type { Alert, IsoUtc, RouteFile, StopIndexEntry, Vehicle } from '#lib/schemas/index.ts';
 import { resolveMapSelection, sameNullableSelection, sameSelection } from './mapSelection';
+import { defined } from '../../../../tests/defined.ts';
 
 const utc = (value: string) => value as IsoUtc;
 
@@ -154,7 +155,10 @@ describe('resolveMapSelection', () => {
 		(next_stop) => {
 			const changedIndex = {
 				...index,
-				byVehicleId: new Map(index.byVehicleId).set('veh-1', { ...vehicles[0], next_stop }),
+				byVehicleId: new Map(index.byVehicleId).set('veh-1', {
+					...defined(vehicles[0]),
+					next_stop,
+				}),
 			};
 			const detail = resolveMapSelection(
 				{ kind: 'vehicle', id: 'veh-1' },
@@ -262,7 +266,7 @@ describe('resolveMapSelection', () => {
 		expect(vehicleDetail?.kind).toBe('vehicle');
 		if (vehicleDetail?.kind !== 'vehicle') throw new Error('expected vehicle detail');
 
-		expect(vehicleDetail.routeDirectionVariant?.key).toBe(routeDetail.directions[1].variantKey);
+		expect(vehicleDetail.routeDirectionVariant?.key).toBe(routeDetail.directions[1]?.variantKey);
 		expect(vehicleDetail.routeDirectionVariant?.label).toBe(
 			'toward Station Sherbrooke (Édicule Est )',
 		);
@@ -301,7 +305,7 @@ describe('resolveMapSelection', () => {
 		expect(detail?.alerts?.map((alert) => alert.id)).toEqual(['route-alert']);
 		expect(detail?.vehicles.map((vehicle) => vehicle.id)).toEqual(['veh-1', 'veh-2']);
 		expect(detail.directions).toHaveLength(1);
-		expect(detail.directions[0].stops.map((stop) => stop.id)).toEqual([
+		expect(detail.directions[0]?.stops.map((stop) => stop.id)).toEqual([
 			'stop-1',
 			'stop-2',
 			'stop-3',
@@ -330,7 +334,7 @@ describe('resolveMapSelection', () => {
 		]);
 
 		const selected = resolveMapSelection(
-			{ kind: 'route', id: '24', variantKey: directionSummaries[1].variantKey } as never,
+			{ kind: 'route', id: '24', variantKey: defined(directionSummaries[1]).variantKey } as never,
 			{ index, stops, alerts, routes: [routeWithVariants] },
 		);
 		expect(selected?.kind).toBe('route');
@@ -338,9 +342,9 @@ describe('resolveMapSelection', () => {
 
 		expect(selected.directions).toHaveLength(1);
 		expect((selected.directions[0] as { variantKey?: string }).variantKey).toBe(
-			directionSummaries[1].variantKey,
+			defined(directionSummaries[1]).variantKey,
 		);
-		expect(selected.directions[0].stops.map((stop) => stop.id)).toEqual(['52819', '52508']);
+		expect(selected.directions[0]?.stops.map((stop) => stop.id)).toEqual(['52819', '52508']);
 	});
 
 	it.each([

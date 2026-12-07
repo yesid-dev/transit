@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { VEHICLE_FRAME_MIN_VEHICLES, vehicleFrame } from './mapVehicleFrame';
 
-const service = [-74, 45.3, -73.3, 45.8];
+const service = [-74, 45.3, -73.3, 45.8] as const;
 
-function grid(count: number, [west, south, east, north]: number[]) {
+function grid(
+	count: number,
+	[west, south, east, north]: readonly [number, number, number, number],
+) {
 	return Array.from({ length: count }, (_, index) => ({
 		lon: west + ((east - west) * (index % 10)) / 9,
 		lat:

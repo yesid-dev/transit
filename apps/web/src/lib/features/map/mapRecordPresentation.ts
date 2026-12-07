@@ -359,7 +359,9 @@ export function createMapRecordPresentation(
 		// One phrase for a stretch: where it ends, then the way the line runs.
 		const place = [
 			mark.toName ? tr('to', 'à') + ' ' + mark.toName : '',
-			towards && mark.toName ? towards[0]!.toLocaleLowerCase(locale) + towards.slice(1) : towards,
+			towards && mark.toName
+				? towards.charAt(0).toLocaleLowerCase(locale) + towards.slice(1)
+				: towards,
 		]
 			.filter(Boolean)
 			.join(', ');

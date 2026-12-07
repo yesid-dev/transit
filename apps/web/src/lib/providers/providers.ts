@@ -82,7 +82,7 @@ export function resolveProvider<T extends import('#lib/schemas/providers.ts').Pu
 		values.length === 1
 			? values[0]
 			: matches.length === 1
-				? matches[0].id
+				? (matches[0]?.id ?? catalog.default_provider)
 				: catalog.default_provider;
 	const provider =
 		catalog.providers.find(({ id }) => id === requested) ??

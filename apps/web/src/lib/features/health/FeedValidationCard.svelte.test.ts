@@ -7,6 +7,7 @@ import {
 import RecordDataHealth from '../record/RecordDataHealth.svelte';
 import FeedValidationCard from './FeedValidationCard.svelte';
 import { feedValidationPayload } from './feedValidation.fixture.ts';
+import { defined } from '../../../tests/defined.ts';
 
 type Payload = ReturnType<typeof feedValidationPayload>;
 
@@ -84,10 +85,10 @@ describe('FeedValidationCard', () => {
 		expect(feeds.map((feed) => feed.dataset.state)).toEqual(['ok', 'ok', 'unavailable']);
 		expect(feeds[0]).toHaveTextContent('Trip updates: Checked');
 		expect(feeds[0]).toHaveTextContent('3 received files checked');
-		expect(feeds[0].querySelector('time')).toHaveAttribute('datetime', '2026-12-05T09:10:00Z');
+		expect(feeds[0]?.querySelector('time')).toHaveAttribute('datetime', '2026-12-05T09:10:00Z');
 		// The capture time is told in the city's own time zone.
 		// The same date style as the card's other dates.
-		expect(feeds[0].querySelector('time')).toHaveTextContent('5 December 2026, 04:10');
+		expect(feeds[0]?.querySelector('time')).toHaveTextContent('5 December 2026, 04:10');
 		expect(feeds[1]).toHaveTextContent('1 received file checked');
 		expect(feeds[2]).toHaveTextContent('Service alerts: Unavailable');
 		expect(feeds[2]).toHaveTextContent(
@@ -109,7 +110,9 @@ describe('FeedValidationCard', () => {
 
 	it('keeps the rules closed until asked, then shows each rule with its samples and link', async () => {
 		const { container } = draw(report());
-		const [scheduleRules, liveRules] = container.querySelectorAll('details');
+		const details = container.querySelectorAll('details');
+		const scheduleRules = defined(details[0], 'the timetable rules');
+		const liveRules = defined(details[1], 'the live feed rules');
 		expect(scheduleRules.open).toBe(false);
 		expect(liveRules.open).toBe(false);
 		const summary = scheduleRules.querySelector('summary')!;
@@ -131,7 +134,7 @@ describe('FeedValidationCard', () => {
 			['expired_calendar', 'WARNING'],
 			['unknown_column', 'INFO'],
 		]);
-		const missingField = rules[2];
+		const missingField = defined(rules[2], 'the missing field rule');
 		expect(missingField.querySelector('[data-slot="badge"]')).toHaveTextContent('Warning');
 		expect(missingField.querySelector('code')).toHaveTextContent('missing_recommended_field');
 		expect(missingField).toHaveTextContent('Missing recommended field');
@@ -152,10 +155,12 @@ describe('FeedValidationCard', () => {
 		expect(link).toHaveAttribute('target', '_blank');
 		expect(link).toHaveAttribute('rel', 'noopener noreferrer');
 		// Long codes and sample values wrap instead of widening the card.
-		expect(rules[0].className).toContain('[overflow-wrap:anywhere]');
-		expect(rules[0].className).toContain('min-w-0');
+		expect(rules[0]?.className).toContain('[overflow-wrap:anywhere]');
+		expect(rules[0]?.className).toContain('min-w-0');
 
-		const [missingUpdates, refresh] = liveRules.querySelectorAll<HTMLElement>('li[data-rule]');
+		const liveRuleItems = liveRules.querySelectorAll<HTMLElement>('li[data-rule]');
+		const missingUpdates = defined(liveRuleItems[0], 'the missing updates rule');
+		const refresh = liveRuleItems[1];
 		expect(missingUpdates.querySelector('[data-slot="badge"]')).toHaveTextContent('Error');
 		expect(missingUpdates).toHaveTextContent('E041');
 		expect(missingUpdates).toHaveTextContent('trip doesn’t have any stop time updates');
@@ -168,13 +173,13 @@ describe('FeedValidationCard', () => {
 		const { container } = draw(report());
 		const notes = container.querySelectorAll('[data-slot="feed-audit-interval-note"]');
 		expect(notes).toHaveLength(1);
-		expect(notes[0].closest('li')).toHaveAttribute('data-rule', 'W007');
+		expect(notes[0]?.closest('li')).toHaveAttribute('data-rule', 'W007');
 		expect(notes[0]).toHaveTextContent(
 			'Transit waits more than 35 seconds between requests for this feed, to respect the agency’s usage limits. This warning reflects how often Transit asks for it, not necessarily a slow feed.',
 		);
 
 		const agencyFeedIsSlow = draw(
-			report((payload) => (payload.realtime.notices[1].capture_interval_note = false)),
+			report((payload) => (defined(payload.realtime.notices[1]).capture_interval_note = false)),
 		);
 		expect(
 			agencyFeedIsSlow.container.querySelector('[data-slot="feed-audit-interval-note"]'),
@@ -330,7 +335,7 @@ describe('FeedValidationCard', () => {
 		const { container } = draw(
 			report((payload) => {
 				payload.schedule.validator.source_url = 'javascript:alert(1)';
-				payload.schedule.notices[0].rules_url = 'javascript:alert(2)';
+				defined(payload.schedule.notices[0]).rules_url = 'javascript:alert(2)';
 			}),
 		);
 		const hrefs = [...container.querySelectorAll('a')].map((link) => link.getAttribute('href'));
@@ -364,15 +369,15 @@ describe('FeedValidationCard', () => {
 		const { container } = draw(
 			report((payload) => {
 				payload.realtime.endpoints[2] = {
-					...payload.realtime.endpoints[0],
+					...defined(payload.realtime.endpoints[0]),
 					endpoint: 'trip_updates_rail',
 				};
 			}),
 		);
 		const feeds = container.querySelectorAll('[data-slot="feed-audit-endpoints"] > li');
-		expect(feeds[0].querySelector('code')).toHaveTextContent('trip_updates');
-		expect(feeds[1].querySelector('code')).toBeNull();
-		expect(feeds[2].querySelector('code')).toHaveTextContent('trip_updates_rail');
+		expect(feeds[0]?.querySelector('code')).toHaveTextContent('trip_updates');
+		expect(defined(feeds[1], 'the second feed').querySelector('code')).toBeNull();
+		expect(feeds[2]?.querySelector('code')).toHaveTextContent('trip_updates_rail');
 	});
 
 	it('speaks Québec French, with its spacing and its words', () => {
@@ -426,13 +431,13 @@ describe('FeedValidationCard', () => {
 			'Flux en direct (GTFS-Realtime)',
 		);
 		const feeds = realtime.querySelectorAll('[data-slot="feed-audit-endpoints"] > li');
-		expect(feeds[0].textContent).toContain('Mises à jour des trajets\u00a0:');
+		expect(feeds[0]?.textContent).toContain('Mises à jour des trajets\u00a0:');
 		expect(feeds[0]).toHaveTextContent('Vérifié');
 		expect(feeds[0]).toHaveTextContent('3 fichiers reçus vérifiés');
-		expect(feeds[0].textContent).toContain('dernière réception\u00a0:');
+		expect(feeds[0]?.textContent).toContain('dernière réception\u00a0:');
 		expect(feeds[1]).toHaveTextContent('1 fichier reçu vérifié');
-		expect(feeds[0].querySelector('time')).toHaveTextContent('5 décembre 2026, 4 h 10');
-		expect(feeds[2].textContent).toContain('Avis de service\u00a0:');
+		expect(feeds[0]?.querySelector('time')).toHaveTextContent('5 décembre 2026, 4 h 10');
+		expect(feeds[2]?.textContent).toContain('Avis de service\u00a0:');
 		expect(feeds[2]).toHaveTextContent('Indisponible');
 		expect(realtime).toHaveTextContent('12 occurrences · Mises à jour des trajets');
 		expect(realtime.querySelector('[data-slot="feed-audit-interval-note"]')).toHaveTextContent(
@@ -449,13 +454,13 @@ describe('FeedValidationCard', () => {
 		const { container } = draw(
 			report((payload) => {
 				payload.realtime.endpoints[2] = {
-					...payload.realtime.endpoints[2],
+					...defined(payload.realtime.endpoints[2]),
 					status: 'failed',
 					error:
 						'validator_rejected_input: MissingRequiredFieldException: missing required field: wkt',
 				};
 				payload.realtime.endpoints[1] = {
-					...payload.realtime.endpoints[1],
+					...defined(payload.realtime.endpoints[1]),
 					status: 'failed',
 					error: 'validator_out_of_memory_6144m',
 				};

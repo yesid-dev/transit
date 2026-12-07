@@ -28,6 +28,7 @@ import {
 	vehicleReportRows,
 } from './agencyHealthText.ts';
 import { noticeTotal } from '../alerts/alertCards.ts';
+import { defined } from '../../../tests/defined.ts';
 
 const days = ['2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21', '2026-11-22', '2026-11-23'];
 const evidence = {
@@ -218,7 +219,7 @@ describe('what the agency publishes', () => {
 					locale,
 				),
 				locale,
-			)[0][2]?.replace(/\s/gu, ' ');
+			)[0]?.[2]?.replace(/\s/gu, ' ');
 		const current = { notices: 1_023, alerts: 1_296, alert_versions: 1_470 };
 		expect(noticeTotal(current)).toBe(1_023);
 		expect(total(measured(current), 'en')).toBe('1,023 notices');
@@ -414,8 +415,8 @@ describe('the agency scorecard in plain words', () => {
 		);
 		const readings = predictionReadings(predictions, 'en');
 		expect(readings.sentence).toBeNull();
-		expect(readings.rows[0].right).toBe('Too few to judge');
-		expect(readings.rows[0].state).toBe('too_few_to_judge');
+		expect(readings.rows[0]?.right).toBe('Too few to judge');
+		expect(readings.rows[0]?.state).toBe('too_few_to_judge');
 	});
 
 	it('reads live trip coverage with both counts', () => {
@@ -623,13 +624,15 @@ it.each([
 			form: 'series' as const,
 			coverage_note: null,
 			evidence,
-			cells: [
-				[19, 3],
-				[20, 1061],
-				[21, 2],
-				[22, 0],
-				[25, 12],
-			].map(([day, count]) => ({
+			cells: (
+				[
+					[19, 3],
+					[20, 1061],
+					[21, 2],
+					[22, 0],
+					[25, 12],
+				] as const
+			).map(([day, count]) => ({
 				key: { day: `2026-11-${day}` },
 				state: 'measured' as const,
 				state_text: { en: '', fr: '' },
@@ -665,12 +668,12 @@ it.each([
 			id: '2026-11-20',
 			label: locale === 'fr' ? '20 nov.' : '20 Nov',
 		});
-		expect(spaces(leftOutRows[1].trips)).toBe(
+		expect(spaces(leftOutRows[1]?.trips)).toBe(
 			locale === 'fr' ? '1\u00a0061 trajets' : '1,061 trips',
 		);
 		const rows = feedCheckRows(polls, locale, age);
 		expect(spaces(rows.slice(0, 2).map(({ detail }) => detail))).toEqual(stale);
-		expect(rows[2].detail).toBeUndefined();
+		expect(defined(rows[2], 'the alerts feed row').detail).toBeUndefined();
 	},
 );
 

@@ -93,7 +93,7 @@
 		count: string | null;
 		state: ReturnType<typeof recordStateFor>;
 	};
-	function lineRows(answer: RecordSeries, trips: number | null): VehicleLineRow[] {
+	function lineRows(answer: RecordSeries, trips: number | null | undefined): VehicleLineRow[] {
 		return vehicleLines(answer).flatMap((cell) => {
 			const line = cell.key.line;
 			if (typeof line !== 'string') return [];

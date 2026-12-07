@@ -3,6 +3,7 @@ import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { groupCityChoices } from '#lib/site/cityChoices.ts';
 import CityPicker from './CityPicker.svelte';
+import { defined } from '../../../tests/defined.ts';
 
 // Invented cities; two share an operator so each choice must name both.
 const groups = (locale: 'en' | 'fr') =>
@@ -212,7 +213,9 @@ describe('CityPicker', () => {
 
 	it('moves between the field, the provinces and the open links with arrow keys', async () => {
 		const { panel, field, province } = await setup();
-		const [hillview, lakeside] = within(panel).getAllByRole('link');
+		const links = within(panel).getAllByRole('link');
+		const hillview = defined(links[0], 'the first city link');
+		const lakeside = defined(links[1], 'the second city link');
 		field.focus();
 		await fireEvent.keyDown(field, { key: 'ArrowDown' });
 		expect(province(/British Columbia/)).toHaveFocus();
@@ -231,7 +234,7 @@ describe('CityPicker', () => {
 		expect(field).toHaveFocus();
 
 		await fireEvent.input(field, { target: { value: 'hill' } });
-		const [hill] = within(panel).getAllByRole('link');
+		const hill = defined(within(panel).getAllByRole('link')[0], 'the matching city link');
 		const click = vi.fn((event: Event) => event.preventDefault());
 		hill.addEventListener('click', click);
 		await fireEvent.keyDown(field, { key: 'Enter' });

@@ -2,6 +2,7 @@ import { test } from './layout-test';
 import { expect, type Page } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { defined } from '../src/tests/defined';
 import providers from './providers.json' with { type: 'json' };
 
 const sizes = [
@@ -11,10 +12,17 @@ const sizes = [
 	[1440, 900],
 	[1280, 800],
 	[2560, 1440],
-];
+] as const;
 const phase = process.env.TRANSIT_FRAMING_PHASE ?? 'after';
 test.describe.configure({ mode: 'parallel' });
-async function sample(page: Page, bounds: number[]) {
+async function sample(page: Page, bounds: readonly number[]) {
+	const [west, south, east, north] = bounds;
+	const box = [
+		defined(west, 'the west edge'),
+		defined(south, 'the south edge'),
+		defined(east, 'the east edge'),
+		defined(north, 'the north edge'),
+	] as const;
 	return page.evaluate((b) => {
 		const map = document.querySelector('[data-map-runtime]')!.getBoundingClientRect();
 		const panel = document
@@ -49,7 +57,7 @@ async function sample(page: Page, bounds: number[]) {
 			panel: { left: panel.left, width: panel.width, right: panel.right - map.left },
 			padding,
 		};
-	}, bounds);
+	}, box);
 }
 for (const provider of providers.providers)
 	for (const [width, height] of sizes)

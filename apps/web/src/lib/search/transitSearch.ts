@@ -239,9 +239,9 @@ export function searchTransit(request: ListSearchRequest, sources: SearchSources
 		total: groups.reduce((total, group) => total + group.total, 0),
 		exact:
 			first === 'vehicle' ||
-			(first === 'route' && matches.routes[0]!.score === 0) ||
-			(first === 'stop' && matches.stops[0]!.score === 0) ||
-			(first === 'page' && pages[0]!.score === 0),
+			(first === 'route' && matches.routes[0]?.score === 0) ||
+			(first === 'stop' && matches.stops[0]?.score === 0) ||
+			(first === 'page' && pages[0]?.score === 0),
 		pending: unsearched.length > 0,
 		unsearched,
 	};

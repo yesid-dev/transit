@@ -26,7 +26,7 @@ export function rankingPathForKind(kind: RankingKind) {
 }
 export type LegacyRankingPath = '/hotspots' | '/repeat-offenders';
 export type RankingPath = typeof rankingPath | LegacyRankingPath;
-export const rankingKinds = Object.keys(rankingLists) as RankingKind[];
+export const rankingKinds = Object.keys(rankingLists) as [RankingKind, ...RankingKind[]];
 
 export function isRankingPath(path: string): path is RankingPath {
 	return path === rankingPath || path === '/hotspots' || path === '/repeat-offenders';
@@ -83,7 +83,8 @@ const aliases: Partial<Record<string, RankingKind>> = {
 export function rankingSelection(path: RankingPath, params: URLSearchParams) {
 	const raw = params.get('kind');
 	const requested = raw !== null && Object.hasOwn(aliases, raw) ? aliases[raw] : raw;
-	const kinds: readonly RankingKind[] = path === rankingPath ? rankingKinds : legacyKinds[path];
+	const kinds: readonly [RankingKind, ...RankingKind[]] =
+		path === rankingPath ? rankingKinds : legacyKinds[path];
 	const kind = kinds.find((key) => key === requested) ?? kinds[0];
 	const options = rankingMeasures[kind];
 	const measure = options.find((option) => option === params.get('measure')) ?? options[0];

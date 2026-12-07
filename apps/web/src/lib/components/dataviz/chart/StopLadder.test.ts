@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/svelte';
 import { expect, it } from 'vitest';
 import StopLadder from './StopLadder.svelte';
+import { defined } from '../../../../tests/defined.ts';
 
 it('keeps the ordered ladder, stop links, highlight, and missing readings', () => {
 	render(StopLadder, {
@@ -31,7 +32,9 @@ it('keeps the ordered ladder, stop links, highlight, and missing readings', () =
 		},
 	});
 	const ladder = screen.getByRole('list', { name: 'Delay by stop' });
-	const [first, second] = within(ladder).getAllByRole('listitem');
+	const items = within(ladder).getAllByRole('listitem');
+	const first = defined(items[0], 'the first stop');
+	const second = defined(items[1], 'the second stop');
 	expect(ladder.tagName).toBe('OL');
 	expect(ladder.getAttribute('data-threshold')).toBe('true');
 	expect(first.getAttribute('data-timing-point')).toBe('true');

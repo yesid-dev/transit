@@ -4,6 +4,7 @@ import type { DownloadListing } from '#lib/server/downloads.ts';
 import { BROWSER_STARTER_QUERIES } from './openDataSnippets.ts';
 import type { SqlQueryResult } from './duckdbBrowser.ts';
 import SqlExplorer from './SqlExplorer.svelte';
+import { defined } from '../../../tests/defined.ts';
 
 const runBrowserSql =
 	vi.fn<(sql: string, tableUrls: Record<string, readonly string[]>) => Promise<SqlQueryResult>>();
@@ -64,7 +65,7 @@ describe('SqlExplorer', () => {
 		];
 		runBrowserSql.mockResolvedValue({
 			columns: ['line', 'observed_stops'],
-			rows: [allRows[0]],
+			rows: allRows.slice(0, 1),
 			allRows,
 			totalRows: 2,
 			truncated: true,
@@ -109,8 +110,10 @@ describe('SqlExplorer', () => {
 			expect(editor.value).toBe(BROWSER_STARTER_QUERIES[0].sql);
 
 			// Switch starter button
-			await fireEvent.click(getByRole('button', { name: BROWSER_STARTER_QUERIES[3].title.en }));
-			expect(editor.value).toBe(BROWSER_STARTER_QUERIES[3].sql);
+			await fireEvent.click(
+				getByRole('button', { name: defined(BROWSER_STARTER_QUERIES[3]).title.en }),
+			);
+			expect(editor.value).toBe(BROWSER_STARTER_QUERIES[3]?.sql);
 
 			// Edit SQL and run query
 			await fireEvent.input(editor, {
@@ -146,7 +149,7 @@ describe('SqlExplorer', () => {
 
 			// Reset restores the active starter SQL and clears results + export buttons
 			await fireEvent.click(getByRole('button', { name: 'Reset' }));
-			expect(editor.value).toBe(BROWSER_STARTER_QUERIES[3].sql);
+			expect(editor.value).toBe(BROWSER_STARTER_QUERIES[3]?.sql);
 			expect(queryByRole('button', { name: 'Download CSV' })).toBeNull();
 			expect(queryByRole('button', { name: 'Download JSON' })).toBeNull();
 			expect(queryByRole('table')).toBeNull();

@@ -26,6 +26,7 @@ export function cumulativeLengths(coords: readonly Coord[], refLat = DEFAULT_REF
 	}
 	const mPerDegLon = metersPerDegLon(refLat);
 	out.push(0);
+	// `out` gains one entry per point, so both neighbours of a loop index exist.
 	for (let i = 1; i < coords.length; i++) {
 		const [aLon, aLat] = coords[i - 1]!;
 		const [bLon, bLat] = coords[i]!;
@@ -55,6 +56,7 @@ export function projectToPolyline(
 	const py = pLat * M_PER_DEG_LAT;
 
 	let best: PolylineProjection | null = null;
+	// `cum` has one entry per point (cumulativeLengths of the same shape), as `coords` does.
 	for (let i = 1; i < coords.length; i++) {
 		const [aLon, aLat] = coords[i - 1]!;
 		const [bLon, bLat] = coords[i]!;
@@ -92,13 +94,15 @@ export function walkAlong(
 	lengths?: readonly number[],
 	refLat = DEFAULT_REF_LAT,
 ): PathSample | null {
-	if (coords.length === 0) return null;
-	if (coords.length === 1) return { coord: coords[0]!, bearing: 0 };
+	const [first] = coords;
+	if (!first) return null;
+	if (coords.length === 1) return { coord: first, bearing: 0 };
 	const cum = lengths ?? cumulativeLengths(coords, refLat);
-	const total = cum[cum.length - 1]!;
-	if (total <= 0) return { coord: coords[0]!, bearing: 0 };
+	const total = cum.at(-1) ?? 0;
+	if (total <= 0) return { coord: first, bearing: 0 };
 	const clamped = s <= 0 ? 0 : s >= total ? total : s;
 
+	// `cum` has one entry per point, and the search keeps 1 <= low <= high < cum.length.
 	let low = 1;
 	let high = cum.length - 1;
 	while (low < high) {

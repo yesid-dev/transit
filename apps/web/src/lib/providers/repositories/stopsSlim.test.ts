@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StopsIndex } from '#lib/schemas/index.ts';
 import { isSlimStopsIndex, toSlimStop, toSlimStopsIndex } from './stopsSlim';
+import { defined } from '../../../tests/defined.ts';
 
 const FULL = {
 	generated_utc: '2026-07-03T00:00:00Z',
@@ -21,7 +22,7 @@ const FULL = {
 
 describe('toSlimStop — drops mode + routes, keeps the map minimum', () => {
 	it('projects to {id,name,lat,lon,code} only', () => {
-		expect(toSlimStop(FULL.stops[0])).toEqual({
+		expect(toSlimStop(defined(FULL.stops[0]))).toEqual({
 			id: 'S1',
 			name: 'Berri',
 			lat: 45.5,
@@ -31,7 +32,7 @@ describe('toSlimStop — drops mode + routes, keeps the map minimum', () => {
 	});
 
 	it('coerces an absent code to null', () => {
-		expect(toSlimStop(FULL.stops[2]).code).toBeNull();
+		expect(toSlimStop(defined(FULL.stops[2])).code).toBeNull();
 	});
 });
 

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { captureFixture, captureUrl, captureVehicle } from './capture-fixture';
+import { defined } from '../src/tests/defined';
 
 test.use({ bypassCSP: true });
 
@@ -57,7 +58,8 @@ for (const scheme of ['light', 'dark'] as const) {
 							};
 							samples.set(source, pixels);
 						}
-						state.vehiclePaints?.push({ ...pixels, size });
+						// A draw without a size records NaN, which no expected size matches.
+						state.vehiclePaints?.push({ ...pixels, size: size ?? Number.NaN });
 					}
 					return Reflect.apply(draw, this, args);
 				};
@@ -105,8 +107,9 @@ for (const scheme of ['light', 'dark'] as const) {
 					.poll(async () => (await painted()).map(({ center }) => center))
 					.toEqual([pair[0], ...expected.slice(1).map(() => pair[1])]);
 				const forced = await painted();
-				expect(forced[0].halo).toEqual(pair[1]);
-				expect(forced[0].corner[3]).toBe(0);
+				const vehicle = defined(forced[0], 'the forced-colours vehicle');
+				expect(vehicle.halo).toEqual(pair[1]);
+				expect(vehicle.corner[3]).toBe(0);
 				for (const badge of forced.slice(1)) expect(badge.plate).toEqual(pair[0]);
 				expect(await sizes()).toEqual(forcedSizes);
 			}

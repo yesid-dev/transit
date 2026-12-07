@@ -8,6 +8,7 @@ import {
 	recordAlertCards,
 	sortAlertLineCut,
 } from './alertCards';
+import { defined } from '../../../tests/defined.ts';
 
 it('groups the same bilingual roadworks notice across lines and retains its published IDs', () => {
 	const period = { start: '2026-11-24T17:00:00Z', end: '2026-11-28T04:59:00Z' };
@@ -116,7 +117,7 @@ it('ranks line counts before natural published line numbers and keeps unavailabl
 		{ key: 'route-80', value: 12 },
 		{ key: 'route-24', value: null },
 	];
-	expect(sortAlertLineCut(rows, 'fr', (id) => numbers[id]).map(({ key }) => key)).toEqual([
+	expect(sortAlertLineCut(rows, 'fr', (id) => defined(numbers[id])).map(({ key }) => key)).toEqual([
 		'route-80',
 		'route-2',
 		'route-10',

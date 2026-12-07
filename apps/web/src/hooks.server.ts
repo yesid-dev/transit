@@ -100,7 +100,8 @@ function acceptsGzip(request: Request): boolean {
 		const match = /^\s*([\w*-]+)\s*(?:;\s*q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?\s*$/.exec(
 			entry,
 		);
-		if (match) weights.set(match[1], match[2] == null ? 1 : Number(match[2]));
+		const [, coding, quality] = match ?? [];
+		if (coding) weights.set(coding, quality == null ? 1 : Number(quality));
 	}
 	const gzip = weights.get('gzip') ?? weights.get('*') ?? 0;
 	return gzip > 0 && gzip >= (weights.get('identity') ?? 0);

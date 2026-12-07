@@ -62,7 +62,7 @@ for (const locale of ['en', 'fr'])
 				['ArrowUp', 'full'],
 				['Home', 'peek'],
 				['ArrowUp', 'half'],
-			]) {
+			] as const) {
 				if (detent === 'full') {
 					// Repeating ArrowUp at the top detent is harmless, so retry the first step.
 					await expect(async () => {

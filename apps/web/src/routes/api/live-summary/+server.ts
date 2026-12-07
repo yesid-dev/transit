@@ -36,7 +36,8 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	}
 	// An optional vehicle type (the rail's Mode) narrows the card to that type.
 	const routeTypes = params.getAll('route_type');
-	const routeType = routeTypes.length ? parseFrameRouteType(routeTypes[0]!) : undefined;
+	const [requestedType] = routeTypes;
+	const routeType = requestedType === undefined ? undefined : parseFrameRouteType(requestedType);
 	if (routeTypes.length > 1 || (routeTypes.length === 1 && routeType === undefined)) {
 		return json({ state: 'invalid_route_type' }, { status: 400, headers: noStore });
 	}

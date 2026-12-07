@@ -16,9 +16,10 @@ vi.mock('$app/navigation', () => ({
 
 import { mirrorSearchParam, mirrorSearchParams } from './urlMirror';
 import { page } from '$app/state';
+import { defined } from '../../tests/defined.ts';
 
 const writtenParam = (key: string): string | null => {
-	const u = replaceState.mock.calls[0][0] as string | URL;
+	const u = defined(replaceState.mock.calls[0])[0] as string | URL;
 	return new URL(u, 'http://localhost').searchParams.get(key);
 };
 
@@ -32,8 +33,8 @@ describe('mirrorSearchParam', () => {
 		mirrorSearchParam('grain', 'week');
 		expect(replaceState).toHaveBeenCalledOnce();
 		expect(writtenParam('grain')).toBe('week');
-		expect(replaceState.mock.calls[0][1]).toEqual(page.state);
-		expect(replaceState.mock.calls[0][1]).not.toBe(page.state);
+		expect(defined(replaceState.mock.calls[0])[1]).toEqual(page.state);
+		expect(defined(replaceState.mock.calls[0])[1]).not.toBe(page.state);
 	});
 
 	it('deletes the param when the value is null (default-omit → clean URL)', () => {
@@ -57,7 +58,7 @@ describe('mirrorSearchParam', () => {
 	it('preserves other params + the hash when mirroring', () => {
 		mockUrl = new URL('http://localhost/lines/51?tab=reliability#rel-the-wait');
 		mirrorSearchParam('grain', 'month');
-		const u = new URL(replaceState.mock.calls[0][0] as string, 'http://localhost');
+		const u = new URL(defined(replaceState.mock.calls[0])[0] as string, 'http://localhost');
 		expect(u.searchParams.get('tab')).toBe('reliability');
 		expect(u.searchParams.get('grain')).toBe('month');
 		expect(u.hash).toBe('#rel-the-wait');
@@ -70,7 +71,10 @@ describe('mirrorSearchParam', () => {
 		mirrorSearchParam('tab', null);
 
 		expect(replaceState).toHaveBeenCalledOnce();
-		const u = new URL(replaceState.mock.calls[0][0] as string | URL, window.location.origin);
+		const u = new URL(
+			defined(replaceState.mock.calls[0])[0] as string | URL,
+			window.location.origin,
+		);
 		expect(u.searchParams.has('tab')).toBe(false);
 		expect(u.searchParams.get('line')).toBe('51');
 		expect(u.hash).toBe('#service-profile');
@@ -96,7 +100,7 @@ describe('mirrorSearchParams (batched, race-free)', () => {
 		);
 		mirrorSearchParams({ grain: null, from: null, to: null });
 		expect(replaceState).toHaveBeenCalledOnce();
-		const u = new URL(replaceState.mock.calls[0][0] as string, 'http://localhost');
+		const u = new URL(defined(replaceState.mock.calls[0])[0] as string, 'http://localhost');
 		expect(u.searchParams.get('grain')).toBeNull();
 		expect(u.searchParams.get('from')).toBeNull();
 		expect(u.searchParams.get('to')).toBeNull();
@@ -107,7 +111,7 @@ describe('mirrorSearchParams (batched, race-free)', () => {
 		mockUrl = new URL('http://localhost/lines/51?grain=day');
 		mirrorSearchParams({ grain: 'range', from: '2026-06-20', to: '2026-06-25' });
 		expect(replaceState).toHaveBeenCalledOnce();
-		const u = new URL(replaceState.mock.calls[0][0] as string, 'http://localhost');
+		const u = new URL(defined(replaceState.mock.calls[0])[0] as string, 'http://localhost');
 		expect(u.searchParams.get('grain')).toBe('range');
 		expect(u.searchParams.get('from')).toBe('2026-06-20');
 		expect(u.searchParams.get('to')).toBe('2026-06-25');

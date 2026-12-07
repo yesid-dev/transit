@@ -10,8 +10,8 @@ export function parseWallClockMinutes(value: string | null | undefined): number 
 	if (value == null) return null;
 	const m = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
 	if (!m) return null;
-	const hour = Number.parseInt(m[1], 10);
-	const minute = Number.parseInt(m[2], 10);
+	const hour = Number.parseInt(m[1] ?? '', 10);
+	const minute = Number.parseInt(m[2] ?? '', 10);
 	if (Number.isNaN(hour) || Number.isNaN(minute)) return null;
 	if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
 	return hour * 60 + minute;
@@ -45,8 +45,8 @@ export function stopServiceWindow(
 	for (const raw of times) {
 		const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(raw.trim());
 		if (!m) continue;
-		const hour = Number.parseInt(m[1], 10);
-		const minute = Number.parseInt(m[2], 10);
+		const hour = Number.parseInt(m[1] ?? '', 10);
+		const minute = Number.parseInt(m[2] ?? '', 10);
 		if (Number.isNaN(hour) || Number.isNaN(minute) || minute > 59) continue;
 		const abs = hour * 60 + minute;
 		if (abs < min) min = abs;

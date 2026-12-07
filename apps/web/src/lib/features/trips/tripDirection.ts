@@ -21,5 +21,6 @@ export function tripDirection(
 		}
 		return count >= 2;
 	});
-	return matches.length === 1 && matches[0].headsign?.trim() ? matches[0].headsign : null;
+	const [only] = matches;
+	return matches.length === 1 && only?.headsign?.trim() ? only.headsign : null;
 }

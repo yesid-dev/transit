@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 import { PublicProviderCatalogSchema } from '#lib/providers/providers.ts';
 import * as s from './index';
+import { defined } from '../../tests/defined.ts';
 
 vi.mock('$app/env/public', async () => ({
 	...(await import('./../../tests/publicEnv.ts')).PUBLIC_ENV,
@@ -51,7 +52,7 @@ function unwrap(schema: z.ZodType): ZNode {
 function differences(schema: z.ZodType, root: Node): string[] {
 	const out: string[] = [];
 	const deref = (node: Node): Node =>
-		node.$ref ? deref(root.$defs![node.$ref.split('/').at(-1)!]) : node;
+		node.$ref ? deref(defined(root.$defs?.[node.$ref.split('/').at(-1) ?? ''], node.$ref)) : node;
 	function visit(schema: z.ZodType, node: Node, path: string): void {
 		node = deref(node);
 		const nullable = node.type === 'null' || !!node.anyOf?.some((b) => deref(b).type === 'null');
@@ -102,7 +103,7 @@ describe('hand-written production schema conformance', () => {
 
 	it('detects a mirror making PublicProvider.inputs optional', () => {
 		const root = mirror('providers');
-		const provider = root.$defs!.PublicProvider;
+		const provider = defined(root.$defs?.PublicProvider, 'PublicProvider');
 		provider.required = provider.required!.filter((field) => field !== 'inputs');
 		expect(differences(PublicProviderCatalogSchema, root)).toContain(
 			'providers[].inputs: required',

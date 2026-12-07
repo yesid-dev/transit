@@ -90,12 +90,11 @@ export async function runBrowserSql(
 			const signature = (tableUrls[table] ?? []).join('|');
 			return signature.length > 0 && session.views.get(table) !== signature;
 		});
-		if (toBind.length) {
-			const statements = buildCreateViewStatements(tableUrls, toBind);
-			for (let i = 0; i < toBind.length; i++) {
-				await session.conn.query(statements[i]);
-				session.views.set(toBind[i], (tableUrls[toBind[i]] ?? []).join('|'));
-			}
+		for (const table of toBind) {
+			const [statement] = buildCreateViewStatements(tableUrls, [table]);
+			if (statement === undefined) continue;
+			await session.conn.query(statement);
+			session.views.set(table, (tableUrls[table] ?? []).join('|'));
 		}
 		const table = await session.conn.query(sql);
 		const columns = table.schema.fields.map((field) => field.name);

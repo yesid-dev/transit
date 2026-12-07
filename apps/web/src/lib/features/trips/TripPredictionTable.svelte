@@ -32,7 +32,9 @@
 	let expanded = $state(false);
 	const rows = $derived(expanded ? predictions : predictions.slice(0, 6));
 	const nameFor = (id: string) =>
-		Object.hasOwn(stopNames, id) ? stopDisplayName(stopNames[id]) : stopNameFallback(id, locale);
+		Object.hasOwn(stopNames, id) && stopNames[id] !== undefined
+			? stopDisplayName(stopNames[id])
+			: stopNameFallback(id, locale);
 </script>
 
 {#snippet stopCell(prediction: StopEta)}

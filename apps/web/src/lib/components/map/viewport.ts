@@ -21,7 +21,7 @@ function boundsFromProviderBbox(
 	bbox?: readonly number[] | null,
 ): [[number, number], [number, number]] | null {
 	if (bbox?.length !== 4 || !bbox.every(Number.isFinite)) return null;
-	const [minLon, minLat, maxLon, maxLat] = bbox;
+	const [minLon = NaN, minLat = NaN, maxLon = NaN, maxLat = NaN] = bbox;
 	if (minLon < -180 || maxLon > 180 || minLat < -90 || maxLat > 90) return null;
 	if (minLon >= maxLon || minLat >= maxLat) return null;
 	return [

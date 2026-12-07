@@ -7,6 +7,7 @@ import {
 	openMapLegend,
 	closeMapInView,
 } from './map-frame-controls';
+import { defined } from '../src/tests/defined';
 
 async function expectSingleRailScroll(target: Locator, slot: string) {
 	const layout = await target.evaluate((element) => {
@@ -175,10 +176,10 @@ for (const locale of ['en', 'fr'])
 				clipped: [root, ...rows].some((row) => row.scrollWidth > row.clientWidth + 1),
 			};
 		});
-		for (const value of geometry.centres)
-			expect(Math.abs(value - geometry.centres[0])).toBeLessThanOrEqual(1);
-		for (const value of geometry.labels)
-			expect(Math.abs(value - geometry.labels[0])).toBeLessThanOrEqual(1);
+		const centre = defined(geometry.centres[0], 'the first mark');
+		const label = defined(geometry.labels[0], 'the first label');
+		for (const value of geometry.centres) expect(Math.abs(value - centre)).toBeLessThanOrEqual(1);
+		for (const value of geometry.labels) expect(Math.abs(value - label)).toBeLessThanOrEqual(1);
 		expect(geometry.clipped).toBe(false);
 		expect(geometry.x).toBeGreaterThanOrEqual(0);
 		expect(geometry.right).toBeLessThanOrEqual(page.viewportSize()!.width);

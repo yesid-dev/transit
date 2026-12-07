@@ -79,7 +79,7 @@ describe('city choices', () => {
 			'Quebec',
 			'Other',
 		]);
-		expect(en[1].choices.map(({ city }) => city)).toEqual(['Hillview', 'Lakeside']);
+		expect(en[1]?.choices.map(({ city }) => city)).toEqual(['Hillview', 'Lakeside']);
 		const fr = groupCityChoices(inputs, 'fr');
 		expect(fr.map(({ name }) => name)).toEqual([
 			'Alberta',
@@ -101,7 +101,7 @@ describe('city choices', () => {
 			],
 			'en',
 		);
-		expect(groups.map(({ key, choices }) => [key, choices[0].city])).toEqual([
+		expect(groups.map(({ key, choices }) => [key, choices[0]?.city])).toEqual([
 			['ab', 'Prairie'],
 			['yt', 'Northtown'],
 			['other', 'Elsewhere'],

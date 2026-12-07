@@ -135,7 +135,7 @@
 				nextStop:
 					row.stop && stopNames[row.stop]
 						? {
-								name: stopDisplayName(display.readName(stopNames[row.stop], locale)),
+								name: stopDisplayName(display.readName(stopNames[row.stop] ?? '', locale)),
 								href: stopHref(row.stop),
 							}
 						: undefined,

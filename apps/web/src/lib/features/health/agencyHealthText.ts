@@ -587,7 +587,7 @@ export function feedCheckRows(
 		Object.entries(feedLabels).map(([feed, labels]) => [choose(locale, ...labels), ages[feed]]),
 	);
 	return networkRows('poll_success', answer, locale, alertsPublished).rows.map(
-		([label, answered, ratio]) => {
+		([label = '', answered = '', ratio = '']) => {
 			const { overflow, attempts } = object(countsByLabel.get(label));
 			const checked = ratio ? choose(locale, `${ratio} checks`, `${ratio} contrôles`) : null;
 			const stale =

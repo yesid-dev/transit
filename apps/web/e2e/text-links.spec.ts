@@ -19,7 +19,7 @@ test('legal text links are underlined and readable', { tag: '@theme' }, async ({
 					const s = v / 255;
 					return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
 				})
-				.reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+				.reduce((sum, v, i) => sum + v * ([0.2126, 0.7152, 0.0722][i] ?? 0), 0);
 		return links.map((link) => {
 			let ancestor: Element | null = link;
 			while (ancestor && rgb(getComputedStyle(ancestor).backgroundColor)[3] === 0)

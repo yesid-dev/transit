@@ -7,6 +7,7 @@ import { ManifestSchema } from '#lib/schemas/index.ts';
 import { overviewCopy } from './overviewRecord.copy';
 import { lateLines } from './overviewRecord';
 import OverviewLiveCard from './OverviewLiveCard.svelte';
+import { defined } from '../../../tests/defined.ts';
 
 const { createLiveStore } = vi.hoisted(() => ({ createLiveStore: vi.fn() }));
 vi.mock('#lib/live/store.svelte.ts', async (importOriginal) => ({
@@ -110,7 +111,9 @@ it.each([
 			line,
 			late,
 		]);
-		const [, first, second] = table.getAllByRole('row');
+		const rows = table.getAllByRole('row');
+		const first = defined(rows[1], 'the first line row');
+		const second = defined(rows[2], 'the second line row');
 		expect(within(first).getByRole('link')).toHaveAttribute('href', '/lines/51');
 		expect(within(first).getByRole('cell')).toHaveTextContent(ratio);
 		expect(within(second).getByRole('link')).toHaveAttribute('href', '/lines/24');

@@ -11,6 +11,7 @@ import {
 	retryDelay,
 } from './engineTransport.ts';
 import { READY_WAIT_MS, readyAnswers } from './readyAnswers.ts';
+import { defined } from '../../tests/defined.ts';
 
 const { env } = vi.hoisted(() => ({
 	env: {
@@ -177,13 +178,17 @@ describe('recordQuery request-scoped coordination', () => {
 
 		await vi.advanceTimersByTimeAsync(1);
 		expect(fetcher).toHaveBeenCalledTimes(1);
-		expect(new URL(fetcher.mock.calls[0][0].url).searchParams.get('measure')).toBe('on_time');
+		expect(new URL(defined(fetcher.mock.calls[0])[0].url).searchParams.get('measure')).toBe(
+			'on_time',
+		);
 
 		resolveQuick(Response.json({ ok: true }));
 		await quick;
 		await vi.advanceTimersByTimeAsync(1);
 		expect(fetcher).toHaveBeenCalledTimes(2);
-		expect(new URL(fetcher.mock.calls[1][0].url).searchParams.get('measure')).toBe('crowding');
+		expect(new URL(defined(fetcher.mock.calls[1])[0].url).searchParams.get('measure')).toBe(
+			'crowding',
+		);
 		expect(await heavy).toEqual({ kind: 'answer', answer: { ok: true } });
 	});
 

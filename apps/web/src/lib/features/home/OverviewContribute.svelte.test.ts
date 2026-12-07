@@ -6,6 +6,7 @@ import OverviewContribute from './OverviewContribute.svelte';
 import { delivered, measure, period, ranking } from './overviewRecord.fixture.ts';
 import { previousPeriod } from './overviewRecord.ts';
 import { overviewCopy } from './overviewRecord.copy.ts';
+import { defined } from '../../../tests/defined.ts';
 
 const answer = <T>(value: T) => Promise.resolve({ kind: 'answer' as const, answer: value });
 const href = 'https://transit.test/?provider=stm&recordFrom=2026-11-08&recordTo=2026-11-14';
@@ -77,13 +78,13 @@ for (const locale of ['en', 'fr'] as const) {
 		const cards = [...container.querySelectorAll('[data-slot="record-card"]')];
 		expect(cards.at(-1)).toBe(invitation.closest('[data-slot="record-card"]'));
 		const links = within(invitation).getAllByRole('link');
-		const error = new URL(links[0].getAttribute('href')!, href);
+		const error = new URL(defined(links[0], 'the error link').getAttribute('href') ?? '', href);
 		expect(error.pathname + error.hash).toBe(
 			locale === 'fr' ? '/fr/metrics#about-transit' : '/metrics#about-transit',
 		);
-		expect(new URL(links[1].getAttribute('href')!, href).pathname).toBe(
-			locale === 'fr' ? '/fr/download' : '/download',
-		);
+		expect(
+			new URL(defined(links[1], 'the download link').getAttribute('href') ?? '', href).pathname,
+		).toBe(locale === 'fr' ? '/fr/download' : '/download');
 	});
 }
 

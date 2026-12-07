@@ -8,6 +8,7 @@ import RecordAnswer from '../record/RecordAnswer.svelte';
 import { delivered, measure, period, ranking, stateText } from './overviewRecord.fixture.ts';
 import { previousPeriod } from './overviewRecord.ts';
 import { overviewCopy } from './overviewRecord.copy.ts';
+import { defined } from '../../../tests/defined.ts';
 
 const answer = <T>(value: T) => Promise.resolve({ kind: 'answer' as const, answer: value });
 const provider = 'fixture-network';
@@ -192,7 +193,7 @@ for (const locale of ['en', 'fr'] as const) {
 						...ranking,
 						rows: [
 							{
-								...ranking.rows[0],
+								...defined(ranking.rows[0]),
 								id: '659',
 								sample: 778,
 								value: 170 / 778,

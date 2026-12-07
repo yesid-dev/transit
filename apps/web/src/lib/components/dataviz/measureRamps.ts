@@ -3,6 +3,7 @@ const darkLightness = [...lightness].reverse();
 
 function sequentialRamp(anchor: string, chroma: number) {
 	const paint = (level: number) => `lch(from var(${anchor}) ${level} ${chroma} h)`;
+	// `darkLightness` is `lightness` reversed: the same length.
 	return lightness.map(
 		(level, index) => `light-dark(${paint(level)}, ${paint(darkLightness[index]!)})`,
 	);

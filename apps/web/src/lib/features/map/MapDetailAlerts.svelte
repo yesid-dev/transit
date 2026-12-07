@@ -22,8 +22,8 @@
 </script>
 
 <!-- One passive line for the hover card: the first alert, clamped, plus a count. -->
-{#if alerts && alerts.length > 0}
-	{@const alert = alerts[0]!}
+{#if alerts?.[0]}
+	{@const alert = alerts[0]}
 	{@const display = displayAlert(alert)}
 	{@const marker = alertLanguageNotice(display, locale)}
 	<section class="map-alerts map-alerts-peek" aria-label={t.alerts}>

@@ -201,7 +201,7 @@ export function methodEvidence(
 	const text = cleaning_versions
 		? `${method}, ${copy.cleaning(cleaning_versions.map(versionNumber).join(', ') || copy.unknownVersion)}`
 		: method;
-	return compact ? text[0].toLocaleLowerCase(locale) + text.slice(1) : `${text}.`;
+	return compact ? text.charAt(0).toLocaleLowerCase(locale) + text.slice(1) : `${text}.`;
 }
 
 /** Registry descriptions can document raw sub-minute inputs and export columns. */

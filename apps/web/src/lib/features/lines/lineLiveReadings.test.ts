@@ -15,6 +15,7 @@ import {
 	nextStopPredictions,
 	vehicleCounts,
 } from './lineLiveReadings.ts';
+import { defined } from '../../../tests/defined.ts';
 
 const now = Date.parse('2026-11-25T13:12:00Z');
 
@@ -80,7 +81,7 @@ describe('Line Live readings', () => {
 			{ ...call('cancelled', 120_000, 0), relationship: 3 },
 			{
 				...call('skipped', 60_000, 0),
-				stops: [{ ...call('skipped', 60_000, 0).stops[0], relationship: 1 }],
+				stops: [{ ...defined(call('skipped', 60_000, 0).stops[0]), relationship: 1 }],
 			},
 		]);
 		expect(nextStopPredictions(report, now).get('snowdon')).toEqual({

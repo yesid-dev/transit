@@ -80,7 +80,7 @@ const sentenceSegments = {
 };
 
 export function agencyMessagePreview({ text, lang }: AgencyReading) {
-	const line = text.trim().split(/\r?\n/, 1)[0];
+	const line = text.trim().split(/\r?\n/, 1)[0] ?? '';
 	return (
 		sentenceSegments[lang ?? 'en'].segment(line)[Symbol.iterator]().next().value?.segment.trim() ??
 		line
@@ -94,8 +94,9 @@ export function agencyMessage(
 	stopName: (id: string) => string = (id) => id,
 ) {
 	const reading = readAgencyMessage(card, locale);
-	if (stops.length !== 1) return reading;
-	const name = stopName(stops[0]);
+	const [stop] = stops;
+	if (stops.length !== 1 || stop === undefined) return reading;
+	const name = stopName(stop);
 	const title = {
 		...reading.title,
 		text: noticeStopName(reading.title.text, name, reading.title.lang ?? locale),
@@ -125,8 +126,8 @@ function readAgencyMessage(card: AgencyMessage, locale: Locale) {
 	if (!description) return { title: title ?? emptyTitle, body: null };
 
 	const lines = description.text.trim().split(/\r?\n/);
-	while (lines.length && (!lines[0].trim() || isGenericAlertHeading(lines[0]))) lines.shift();
-	const text = lines.join('\n').trim();
+	const start = lines.findIndex((line) => line.trim() !== '' && !isGenericAlertHeading(line));
+	const text = (start === -1 ? [] : lines.slice(start)).join('\n').trim();
 	if (!text) return { title: title ?? emptyTitle, body: null };
 	const first = agencyMessagePreview({ text, lang: description.lang });
 	const sameHeading =

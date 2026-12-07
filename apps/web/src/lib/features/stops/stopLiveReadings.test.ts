@@ -3,6 +3,7 @@ import { captureTripScopeSchema, type CaptureTripReport } from '#lib/live/captur
 import { createLineDirectory } from '#lib/site/lineDirectory.ts';
 import { directionName, stopNextVehicleSentence } from '#lib/site/presenter.ts';
 import { riderToward, stopLiveReadings } from './stopLiveReadings.ts';
+import { defined } from '../../../tests/defined.ts';
 
 const now = Date.parse('2026-11-25T13:12:00Z');
 const captured = new Date(now).toISOString();
@@ -53,11 +54,11 @@ describe('Stop trip predictions', () => {
 	it('orders future stop calls, counts distinct trip instances inside fifteen minutes, and omits cancelled calls', () => {
 		const near = trip('near', 5);
 		const recurring = trip('near', 0);
-		recurring.stops[0].sequence = 12;
+		defined(recurring.stops[0]).sequence = 12;
 		const skipped = trip('skip', 3);
-		skipped.stops[0].relationship = 1;
+		defined(skipped.stops[0]).relationship = 1;
 		const otherStop = trip('other', 3);
-		otherStop.stops[0].stop_id = 'other';
+		defined(otherStop.stops[0]).stop_id = 'other';
 		const readings = stopLiveReadings(
 			report(
 				trip('later', 17),
@@ -75,18 +76,18 @@ describe('Stop trip predictions', () => {
 		);
 		expect(readings.count).toBe(2);
 		expect(readings.rows.map(({ trip }) => trip)).toEqual(['near', 'near', 'boundary', 'later']);
-		expect(readings.rows[1].scheduledAt).toBeNull();
+		expect(defined(readings.rows[1], 'the second reading').scheduledAt).toBeNull();
 	});
 
 	it('uses published departure and arrival calls, and falls back only to a single headsign', () => {
 		const departure = trip('departure', 5, { trip_headsign: ' Montréal-Ouest ', delay: 120 });
-		Object.assign(departure.stops[0], {
+		Object.assign(defined(departure.stops[0]), {
 			arrival: now / 1000 + 280,
 			scheduled_arrival: now / 1000 + 155,
 			scheduled_departure: now / 1000 + 180,
 		});
 		const arrival = trip('arrival', 6, { route_id: '165', trip_headsign: null });
-		Object.assign(arrival.stops[0], {
+		Object.assign(defined(arrival.stops[0]), {
 			departure: null,
 			arrival: now / 1000 + 360,
 			arrival_delay: 60,
@@ -94,7 +95,7 @@ describe('Stop trip predictions', () => {
 			scheduled_departure: now / 1000 + 390,
 		});
 		const unmatched = trip('unmatched', 7, { trip_headsign: ' ' });
-		Object.assign(unmatched.stops[0], {
+		Object.assign(defined(unmatched.stops[0]), {
 			scheduled_departure: null,
 			scheduled_arrival: now / 1000 + 300,
 		});

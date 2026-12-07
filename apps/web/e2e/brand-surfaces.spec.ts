@@ -116,6 +116,7 @@ test('Record listings keep the title, answer and results before the page edge', 
 				section.contains(listing) &&
 				precedes(title, answer) &&
 				precedes(answer, listing) &&
+				!!nextSection &&
 				precedes(listing, nextSection)
 			);
 		});

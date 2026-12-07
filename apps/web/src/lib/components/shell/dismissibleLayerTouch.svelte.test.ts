@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tick, type ComponentProps } from 'svelte';
 import Harness from './__fixtures__/DismissibleLayerTouchHarness.svelte';
 import SheetHarness from './__fixtures__/SheetTouchHarness.svelte';
+import { defined } from '../../../tests/defined.ts';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(async () => {
@@ -188,7 +189,7 @@ describe('tracked Bits touch outside-interaction patch', () => {
 		await down(screen.getByTestId('outside'), 'mouse');
 		await advance();
 		expect(onOuterOutside).toHaveBeenCalledOnce();
-		expect(onOuterOutside.mock.calls[0][0].type).toBe('pointerdown');
+		expect(defined(onOuterOutside.mock.calls[0])[0].type).toBe('pointerdown');
 		expect(screen.queryByRole('dialog', { name: 'Outer' })).not.toBeInTheDocument();
 	});
 });

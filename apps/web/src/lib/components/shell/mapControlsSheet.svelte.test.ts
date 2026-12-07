@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import MapControlsSheetHarness from './__fixtures__/MapControlsSheetHarness.svelte';
+import { defined } from '../../../tests/defined.ts';
 
 afterEach(() => {
 	cleanup();
@@ -40,7 +41,7 @@ it.each([
 		const closeButtons = within(dialog).getAllByRole('button', { name: closeName });
 		expect(closeButtons).toHaveLength(1);
 
-		await fireEvent.click(closeButtons[0]);
+		await fireEvent.click(defined(closeButtons[0], 'the close button'));
 		await waitFor(() => {
 			expect(carrier).toHaveAttribute('data-open', 'false');
 			expect(trigger).toHaveAttribute('aria-expanded', 'false');

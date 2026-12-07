@@ -287,7 +287,10 @@
 						<ChartLineSeries
 							{plot}
 							points={reading.props.reference.length === 1
-								? reading.props.xDomain.map((x) => ({ x, y: reading.props.reference[0].y }))
+								? reading.props.xDomain.map((x) => ({
+										x,
+										y: reading.props.reference[0]?.y ?? null,
+									}))
 								: reading.props.reference}
 							reference
 						/>

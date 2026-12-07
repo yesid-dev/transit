@@ -11,13 +11,18 @@ export interface GeocodeArea {
 }
 
 export function isInsideBounds(lat: number, lon: number, bbox: readonly number[]): boolean {
+	const [west, south, east, north] = bbox;
 	return (
 		Number.isFinite(lat) &&
 		Number.isFinite(lon) &&
-		lat >= bbox[1] &&
-		lat <= bbox[3] &&
-		lon >= bbox[0] &&
-		lon <= bbox[2]
+		west !== undefined &&
+		south !== undefined &&
+		east !== undefined &&
+		north !== undefined &&
+		lat >= south &&
+		lat <= north &&
+		lon >= west &&
+		lon <= east
 	);
 }
 

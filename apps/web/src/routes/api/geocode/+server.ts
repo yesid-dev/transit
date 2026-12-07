@@ -111,12 +111,16 @@ export const GET: RequestHandler = async ({ url, request, fetch }) => {
 };
 
 function parseGeocodeRequest(searchParams: URLSearchParams): ParseResult {
-	const queries = searchParams.getAll('q');
-	if (queries.length !== 1 || searchParams.has('placeId') || searchParams.has('session')) {
+	const [rawQuery, ...extra] = searchParams.getAll('q');
+	if (
+		rawQuery === undefined ||
+		extra.length ||
+		searchParams.has('placeId') ||
+		searchParams.has('session')
+	) {
 		return { ok: false, error: 'invalid_mode' };
 	}
 
-	const rawQuery = queries[0];
 	const query = rawQuery.trim();
 	if (
 		!query ||

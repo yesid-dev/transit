@@ -227,7 +227,7 @@
 						Object.groupBy(listings, ({ licence: { changes: _changes, ...terms } }) =>
 							JSON.stringify(terms),
 						),
-					)}
+					).flatMap((days = []) => (days[0] ? [{ first: days[0], days }] : []))}
 					{#if !(awaitingFirstRecordDay(provider) && !result)}
 						<div data-slot="screen-answer" class="reading-column">
 							{#if result?.kind === 'busy'}<RecordPending {locale} shape="answer" busy />
@@ -282,11 +282,11 @@
 							title={t('Licence and attribution', 'Licence et attribution')}
 						>
 							<div class="grid gap-3">
-								{#each notices as group (group![0].service_date)}
-									{@const licence = group![0].licence}
+								{#each notices as { first, days } (first.service_date)}
+									{@const licence = first.licence}
 									{@const changes = [
 										...new Set(
-											group!
+											days
 												.filter((day) => day.status === 'complete')
 												.map((day) => day.licence.changes[locale]),
 										),

@@ -69,7 +69,7 @@
 	const boundary = $derived(boundaries?.cells.find(({ key }) => key.day_type === selected));
 	const edges = $derived(boundary?.evidence.boundary_departures ?? []);
 	const trips = $derived(
-		periods.length && periods[0].days
+		periods[0]?.days
 			? periods.reduce((total, period) => total + period.scheduled_trips, 0) / periods[0].days
 			: null,
 	);

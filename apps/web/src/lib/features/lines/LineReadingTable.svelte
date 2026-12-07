@@ -45,13 +45,20 @@
 		})),
 	);
 	const columns = $derived<DataTableColumn<Row>[]>(
-		headers.slice(1).map((header, index) => ({
-			key: String(index),
-			header,
-			numeric,
-			font: fonts?.[index] ?? (numeric ? 'mono' : 'body'),
-			cell: [first, second, third, fourth][index],
-		})),
+		headers.slice(1).flatMap((header, index) => {
+			const cell = [first, second, third, fourth][index];
+			return cell
+				? [
+						{
+							key: String(index),
+							header,
+							numeric,
+							font: fonts?.[index] ?? (numeric ? 'mono' : 'body'),
+							cell,
+						},
+					]
+				: [];
+		}),
 	);
 	const text = (item: Reading | undefined) =>
 		item === undefined ? '' : typeof item === 'string' ? item : item.value;
@@ -65,7 +72,9 @@
 				...row.values
 					.slice(1)
 					.map((item, index) =>
-						text(item) ? `${headers[index + 2].toLocaleLowerCase(locale)} ${text(item)}` : null,
+						text(item)
+							? `${headers[index + 2]?.toLocaleLowerCase(locale) ?? ''} ${text(item)}`
+							: null,
 					),
 			],
 			locale,
@@ -78,9 +87,9 @@
 {#snippet third(row: Row)}{@render reading(row.values[2])}{/snippet}
 {#snippet fourth(row: Row)}{@render reading(row.values[3])}{/snippet}
 {#snippet phoneValue(row: Row)}{row.phone?.value ?? text(row.values[0])}{/snippet}
-{#snippet reading(item: Reading)}
+{#snippet reading(item: Reading | undefined)}
 	<span class:fit-reading={fitReadings}>
-		{#if typeof item === 'string'}{item}{:else}
+		{#if item === undefined}{:else if typeof item === 'string'}{item}{:else}
 			{item.value}
 			{#if item.detail}<span class="reading-detail block font-sans text-small text-muted-foreground"
 					>{item.detail}</span
@@ -91,7 +100,7 @@
 <RecordDataTable
 	{locale}
 	{title}
-	rowHeader={headers[0]}
+	rowHeader={headers[0] ?? ''}
 	rows={tableRows}
 	{columns}
 	value="0"

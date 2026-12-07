@@ -12,6 +12,7 @@ import type { RecordSeries } from '#lib/server/engine.ts';
 import type { NameSeparators } from '#lib/schemas/providers.ts';
 import { measure } from '#lib/features/home/overviewRecord.fixture.ts';
 import { delayBuilds, deliveryFinding } from './lineRecordText.ts';
+import { defined } from '../../../tests/defined.ts';
 
 describe('Line Record readings', () => {
 	it('reads both endpoints in the chosen language when the provider declares separators', () => {
@@ -58,7 +59,7 @@ describe('Line Record readings', () => {
 					],
 				},
 			})['51'];
-			expect(lineSubtitle(3, facts.ends, locale)).toBe(route);
+			expect(lineSubtitle(3, defined(facts, 'line 51 patterns').ends, locale)).toBe(route);
 			expect(towardReading(riderHeadsign('Est', facts)!, locale)).toBe(destination);
 			expect(towardReading('Est', locale)).toBe(fallback);
 			expect(riderHeadsign('Billings Bridge', facts)).toBe('Billings Bridge');

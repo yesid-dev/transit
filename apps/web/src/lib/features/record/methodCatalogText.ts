@@ -125,7 +125,7 @@ export function methodGroups(entries: MethodEntry[], locale: Locale) {
 	const groups: MethodGroup[] = featured.flatMap(({ id, name, summary, has }) => {
 		const matching = entries.filter((entry) => has(entry.id));
 		return matching.length
-			? [{ id, name: name[index], summary: summary?.[index], entries: matching }]
+			? [{ id, name: name[index] ?? id, summary: summary?.[index], entries: matching }]
 			: [];
 	});
 	const used = new Set(groups.flatMap((group) => group.entries.map((entry) => entry.id)));
@@ -136,7 +136,7 @@ export function methodGroups(entries: MethodEntry[], locale: Locale) {
 		),
 	).map(([id, members = []]) => ({
 		id: 'family-' + id,
-		name: members[0].family_text?.[locale] ?? id,
+		name: members[0]?.family_text?.[locale] ?? id,
 		summary: familySummaries[id]?.[locale],
 		entries: members,
 	}));
@@ -216,8 +216,8 @@ function nonEmptyPart(part: FieldPart) {
 }
 
 function commonValue<T>(values: readonly T[]): T | null {
-	if (!values.length) return null;
-	const first = values[0];
+	const [first] = values;
+	if (first === undefined) return null;
 	return values.every((value) => value === first) ? first : null;
 }
 
@@ -372,8 +372,9 @@ export function buildMethodViews(groups: readonly MethodGroup[], locale: Locale)
 			const matching = rawMeasures
 				.map((m) => ({ entry: m.entry, note: m.fieldNotes.find((n) => n.field === field)?.text }))
 				.filter((item): item is { entry: MethodEntry; note: string } => Boolean(item.note));
-			if (matching.length === 1) {
-				const [{ entry, note }] = matching;
+			const [only] = matching;
+			if (matching.length === 1 && only) {
+				const { entry, note } = only;
 				const label = isMulti && !liftedByField.has(field) ? methodName(entry, locale) : undefined;
 				dataUsers.push({ field: dataUserField[field], label, text: note });
 			} else if (matching.length > 1) {

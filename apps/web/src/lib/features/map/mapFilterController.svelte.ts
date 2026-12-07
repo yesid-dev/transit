@@ -211,8 +211,8 @@ export function createMapFilterController(
 			: '';
 	});
 	const readingDirections = $derived.by<readonly MapReadingDirectionOption[]>(() => {
-		if (readingLineIds.length !== 1) return [];
-		const id = readingLineIds[0]!;
+		const [id] = readingLineIds;
+		if (readingLineIds.length !== 1 || id === undefined) return [];
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local lookup map inside $derived
 		const stopNames = new Map(
 			dependencies.selection().stops.map(({ id: stopId, name }) => [stopId, name]),

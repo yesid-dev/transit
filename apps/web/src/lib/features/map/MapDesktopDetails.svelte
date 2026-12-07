@@ -13,8 +13,8 @@
 
 	function splitTail(text: string): { head: string; tail: string } {
 		const clean = text.replace(/\.$/, '');
-		const match = /^([\s\S]*\s)(\S+)$/.exec(clean);
-		return match ? { head: match[1], tail: match[2] } : { head: '', tail: clean };
+		const [, head = '', tail] = /^([\s\S]*\s)(\S+)$/.exec(clean) ?? [];
+		return tail ? { head, tail } : { head: '', tail: clean };
 	}
 	const titleParts = $derived(splitTail(title));
 

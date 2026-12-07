@@ -85,7 +85,7 @@ const capital = (word: string) => word.charAt(0).toLocaleUpperCase() + word.slic
 function titleWord(lower: string, leading: boolean): string {
 	const elided = /^(\p{L}{1,2})(['’])(\p{L}.*)$/u.exec(lower);
 	if (elided) {
-		const [, prefix, mark, rest] = elided;
+		const [, prefix = '', mark = '', rest = ''] = elided;
 		const head = prefix === 'o' || leading ? capital(prefix) : prefix;
 		return head + mark + titleWord(rest, true);
 	}

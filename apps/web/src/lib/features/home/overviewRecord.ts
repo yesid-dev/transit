@@ -200,14 +200,14 @@ export function rankingState(answer: RankingAnswer, locale: Locale) {
 						? 'unknown'
 						: 'not_measured';
 	const metadata = answer.info[0];
-	const floors = metadata.ranking_floors?.[answer.kind];
+	const floors = metadata?.ranking_floors?.[answer.kind];
 	const details =
 		state === 'too_few_to_judge'
 			? [
 					sampleDetails(
 						answer.excluded.flatMap(({ sample }) => (sample == null ? [] : [sample])),
 						'event',
-						floors?.classified ?? metadata.ranking_minimum_sample ?? metadata.minimum_sample,
+						floors?.classified ?? metadata?.ranking_minimum_sample ?? metadata?.minimum_sample,
 						locale,
 					),
 					floors?.observed_trips == null

@@ -7,6 +7,7 @@ import { METRICS, type MetricEntry } from './metrics.content';
 import { metricsCopy } from './metrics.copy';
 import MetricBody, { type MetricSqlHtml } from './MetricBody.svelte';
 import MetricsExplainer from './MetricsExplainer.svelte';
+import { defined } from '../../../tests/defined.ts';
 
 const state = vi.hoisted(() => ({
 	provenance: null as { methodology: Record<string, string> } | null,
@@ -107,7 +108,7 @@ describe('server-rendered methodology bodies', () => {
 		const adversarial =
 			'<script>window.injected = true</script><img src=x onerror="alert(1)"> & "é"';
 		const entry: MetricEntry = {
-			...METRICS[0],
+			...defined(METRICS[0]),
 			definition: { en: adversarial, fr: adversarial },
 			math: { en: adversarial, fr: adversarial },
 			notReally: { en: adversarial, fr: adversarial },
@@ -135,7 +136,7 @@ describe('server-rendered methodology bodies', () => {
 		expect(staticBody.querySelector('pre')).toBe(code);
 		await fireEvent.click(trigger);
 		expect(body).not.toHaveAttribute('inert');
-		expectContent(staticBody, METRICS[0], 'en');
+		expectContent(staticBody, defined(METRICS[0]), 'en');
 		expect(view.container.querySelector('a[href="#metrics-title"]')).toBeInTheDocument();
 	});
 });

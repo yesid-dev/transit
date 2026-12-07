@@ -103,9 +103,11 @@ export function recoverReadings<T extends object>(
 		}
 
 		function queue(path: string, attempt: number) {
+			const delay = delays[attempt];
+			if (delay === undefined) return;
 			waiting.set(path, {
 				attempt,
-				due: Math.max(Date.now() + delays[attempt], windows.get(path) ?? 0),
+				due: Math.max(Date.now() + delay, windows.get(path) ?? 0),
 			});
 		}
 

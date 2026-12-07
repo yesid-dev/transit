@@ -48,14 +48,14 @@ describe('geocode token bucket', () => {
 			const decisions = trace(GEOCODE_RATE_LIMIT.trusted, cadenceMs, deniedCall);
 
 			expect(decisions.slice(0, acceptedCalls).every((decision) => decision.allowed)).toBe(true);
-			expect(decisions[17].tokensRemaining).toBeCloseTo(after18, 3);
-			expect(decisions[35].tokensRemaining).toBeCloseTo(after36, 3);
-			expect(decisions[53].tokensRemaining).toBeCloseTo(after54, 3);
+			expect(decisions[17]?.tokensRemaining).toBeCloseTo(after18, 3);
+			expect(decisions[35]?.tokensRemaining).toBeCloseTo(after36, 3);
+			expect(decisions[53]?.tokensRemaining).toBeCloseTo(after54, 3);
 			expect(decisions[deniedCall - 1]).toMatchObject({
 				allowed: false,
 				retryAfterSeconds: 1,
 			});
-			expect(decisions[deniedCall - 1].tokensRemaining).toBeCloseTo(atDenial, 3);
+			expect(decisions[deniedCall - 1]?.tokensRemaining).toBeCloseTo(atDenial, 3);
 		},
 	);
 

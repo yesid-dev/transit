@@ -378,6 +378,7 @@ export function captureNetwork(
 	const percentile = (share: number) => {
 		if (!delays.length) return null;
 		const index = share * (delays.length - 1);
+		// `index` lies in [0, delays.length - 1] for a share in [0, 1].
 		const low = delays[Math.floor(index)]!;
 		const high = delays[Math.ceil(index)]!;
 		return Math.round(low + (high - low) * (index % 1));
