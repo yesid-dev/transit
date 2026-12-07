@@ -24,7 +24,7 @@ jobs:
   sites:
     if: ${{ github.event.schedule != '37 10 * * 1' && inputs.check_links != true }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

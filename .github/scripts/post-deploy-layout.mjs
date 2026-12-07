@@ -6,6 +6,7 @@ import { setupFailureDetails } from "./layout-setup-result.mjs";
 import { deployTarget, liveSha } from "./deploy-scope.mjs";
 import {
   WEB_ORIGIN as CANONICAL_ORIGIN,
+  createPacer,
   probeV2,
   probeWebHealth,
   probeWebPages,
@@ -18,13 +19,14 @@ const sourceSha = (env) => env.TRANSIT_SOURCE_SHA || env.GITHUB_SHA;
  * The public v2 contract, the deployed Worker's health and the pages of the default, a recorded
  * and a first-day city, read from the address of the Worker just deployed.
  */
-export async function smoke(target, sha, fetchFn = fetch) {
+export async function smoke(target, sha, fetchFn = fetch, { now, wait } = {}) {
   const { origin, service, dataOrigin } = deployTarget(target);
+  const pacer = createPacer({ now, wait });
   const failures = (
     await Promise.all([
-      probeV2({ fetchFn, dataOrigin }),
+      probeV2({ fetchFn, dataOrigin, now, wait, pacer, historicalLimit: Number.POSITIVE_INFINITY }),
       probeWebHealth({ fetchFn, webOrigin: origin, commit: sha, service }),
-      probeWebPages({ fetchFn, dataOrigin, webOrigin: origin }),
+      probeWebPages({ fetchFn, dataOrigin, webOrigin: origin, now, wait, pacer }),
     ])
   )
     .flat()

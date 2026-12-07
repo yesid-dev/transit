@@ -6,6 +6,126 @@ export const WEB_ORIGIN = "https://transit.yesid.dev";
 
 const REQUEST_TIMEOUT_MS = 15_000;
 const MIN_RETRY_RESPONSE_MARGIN_MS = 1_000;
+// Stay under QUESTION_LIMIT (100 admissions / 60 s per visitor IP): 15 burst + floor(60_000 / 850)
+// = at most 85 admitted requests in any 60 s window, leaving margin for adjacent page checks.
+export const PACE_BURST = 15;
+export const PACE_INTERVAL_MS = 850;
+export const RECORDED_PAGE_ADMISSION_COST = 9;
+const FIRST_DAY_PAGE_ADMISSION_COST = 2;
+const MAX_ADMITTED_CONCURRENCY = 20;
+const MAX_PMTILES_CONCURRENCY = 14;
+export const RECORD_ROTATION_COUNT = 5;
+export const ROTATION_WINDOW_MS = 15 * 60_000;
+
+/** @typedef {{ acquire: (cost?: number, options?: { priority?: boolean }) => Promise<void> | undefined }} RequestPacer */
+
+/**
+ * Pace admitted requests so concurrent checks and back-to-back runs never trip QUESTION_LIMIT.
+ * Returns undefined synchronously when burst capacity is ready, or a Promise when waiting is needed.
+ * @param {{ burst?: number; intervalMs?: number; now?: () => number; wait?: (ms: number) => Promise<unknown> }} [options]
+ * @returns {RequestPacer}
+ */
+export function createPacer({
+  burst = PACE_BURST,
+  intervalMs = PACE_INTERVAL_MS,
+  now = Date.now,
+  wait = delay,
+} = {}) {
+  let nextSlot = -Infinity;
+  let running = false;
+  /** @type {Array<{ cost: number; resolve: () => void }>} */
+  const queue = [];
+
+  async function drain() {
+    running = true;
+    try {
+      while (queue.length > 0) {
+        const item = queue.shift();
+        if (!item) break;
+        const waitMs = Math.max(0, Math.ceil(nextSlot - (burst - item.cost) * intervalMs - now()));
+        if (waitMs > 0) await wait(waitMs);
+        const current = now();
+        nextSlot = Math.max(nextSlot, current) + item.cost * intervalMs;
+        item.resolve();
+      }
+    } finally {
+      running = false;
+    }
+  }
+
+  return {
+    /** @param {number} [cost] @param {{ priority?: boolean }} [options] */
+    acquire(cost = 1, { priority = false } = {}) {
+      const clamped = Math.max(1, Math.min(burst, Math.ceil(cost)));
+      if (!running && queue.length === 0) {
+        const current = now();
+        if (nextSlot - (burst - clamped) * intervalMs <= current) {
+          nextSlot = Math.max(nextSlot, current) + clamped * intervalMs;
+          return undefined;
+        }
+      }
+      return new Promise((resolve) => {
+        const entry = { cost: clamped, resolve };
+        if (priority) queue.unshift(entry);
+        else queue.push(entry);
+        if (!running) void drain();
+      });
+    },
+  };
+}
+
+function createPool(limit) {
+  let active = 0;
+  /** @type {Array<() => void>} */
+  const waiting = [];
+  return async function run(task) {
+    if (active >= limit) {
+      await new Promise((resolve) => waiting.push(resolve));
+    }
+    active += 1;
+    try {
+      return await task();
+    } finally {
+      active -= 1;
+      waiting.shift()?.();
+    }
+  };
+}
+
+/**
+ * Pick a deterministic slice of eligible cities for per-city Record and dated-download checks.
+ * Always includes the default city when eligible and steps through the remaining cities by run
+ * slot (or 15-minute clock window when no run slot is supplied).
+ * @param {string[]} eligibleIds
+ * @param {string | undefined} defaultId
+ * @param {number} timeMs
+ * @param {number} [limit]
+ * @param {number} [rotationSlot]
+ */
+export function selectHistoricalCities(
+  eligibleIds,
+  defaultId,
+  timeMs,
+  limit = RECORD_ROTATION_COUNT,
+  rotationSlot = undefined,
+) {
+  if (!(limit < eligibleIds.length)) return new Set(eligibleIds);
+  const selected = new Set();
+  const hasDefault = typeof defaultId === "string" && eligibleIds.includes(defaultId);
+  if (hasDefault) selected.add(defaultId);
+  const pool = hasDefault ? eligibleIds.filter((id) => id !== defaultId) : eligibleIds;
+  const slots = limit - selected.size;
+  if (slots <= 0 || pool.length === 0) return selected;
+  const batches = Math.ceil(pool.length / slots);
+  const slot = Number.isInteger(rotationSlot) && rotationSlot >= 0
+    ? rotationSlot
+    : Math.floor(Math.max(0, timeMs) / ROTATION_WINDOW_MS);
+  const offset = (slot % batches) * slots;
+  for (let i = 0; i < slots && i < pool.length; i += 1) {
+    selected.add(pool[(offset + i) % pool.length]);
+  }
+  return selected;
+}
 
 function errorReason(error) {
   return error?.name === "TimeoutError" || error?.name === "AbortError" ? "timeout" : "network";
@@ -56,7 +176,14 @@ async function readJson(fetchFn, url, { headers, allowStale = false, timeoutMs =
   return { ok: true, body };
 }
 
-async function readRecordJson(fetchFn, url, { now, wait }) {
+/** @param {RequestPacer} pacer @param {number} [cost] @param {{ priority?: boolean }} [options] */
+async function acquire(pacer, cost = 1, options) {
+  const gate = pacer.acquire(cost, options);
+  if (gate) await gate;
+}
+
+async function readRecordJson(fetchFn, url, { now, wait, pacer }) {
+  await acquire(pacer);
   const deadline = now() + REQUEST_TIMEOUT_MS;
   const first = await readJson(fetchFn, url, { timeoutMs: REQUEST_TIMEOUT_MS });
   if (first.ok || first.reason !== "busy") return first;
@@ -68,6 +195,7 @@ async function readRecordJson(fetchFn, url, { now, wait }) {
   if (retryMs + MIN_RETRY_RESPONSE_MARGIN_MS >= deadline - now()) return first;
 
   await wait(retryMs);
+  await acquire(pacer, 1, { priority: true });
   const remainingMs = deadline - now();
   if (remainingMs <= 0) return { ok: false, reason: "busy" };
   return readJson(fetchFn, url, { timeoutMs: remainingMs });
@@ -146,14 +274,18 @@ export async function probeWebHealth({
   });
 }
 
-/** @param {{ fetchFn?: typeof fetch; dataOrigin?: string; webOrigin?: string }} [options] */
+/** @param {{ fetchFn?: typeof fetch; dataOrigin?: string; webOrigin?: string; now?: () => number; wait?: (ms: number) => Promise<unknown>; pacer?: RequestPacer }} [options] */
 export async function probeWebPages({
   fetchFn = fetch,
   dataOrigin = DATA_ORIGIN,
   webOrigin = WEB_ORIGIN,
+  now = Date.now,
+  wait = delay,
+  pacer = createPacer({ now, wait }),
 } = {}) {
   let catalog;
   const catalogFailure = await check("transit1-web cities", async () => {
+    await acquire(pacer);
     const result = await readJson(fetchFn, `${dataOrigin}/v2/cities`);
     if (!result.ok) return result.reason;
     catalog = result.body;
@@ -178,7 +310,10 @@ export async function probeWebPages({
     if (city && !selected.some(({ id }) => id === city.id)) selected.push(city);
   }
 
-  const results = await Promise.all(selected.map(({ id }) => check(`transit1-web ${id} page`, async () => {
+  // SSR forwards cf-connecting-ip as x-transit-visitor-ip, sharing QUESTION_LIMIT with direct v2 reads.
+  const results = await Promise.all(selected.map(({ id, record_through }) => check(`transit1-web ${id} page`, async () => {
+    const pageCost = record_through != null ? RECORDED_PAGE_ADMISSION_COST : FIRST_DAY_PAGE_ADMISSION_COST;
+    await acquire(pacer, pageCost);
     let response;
     try {
       response = await fetchFn(`${webOrigin}/?provider=${id}`, {
@@ -203,17 +338,21 @@ export async function probeWebPages({
   return results.filter(Boolean);
 }
 
-/** @param {{ fetchFn?: typeof fetch; dataOrigin?: string; requireFresh?: boolean; now?: () => number; wait?: (ms: number) => Promise<void> }} [options] */
+/** @param {{ fetchFn?: typeof fetch; dataOrigin?: string; requireFresh?: boolean; now?: () => number; wait?: (ms: number) => Promise<unknown>; pacer?: RequestPacer; historicalLimit?: number; rotationSlot?: number }} [options] */
 export async function probeV2({
   fetchFn = fetch,
   dataOrigin = DATA_ORIGIN,
   requireFresh = false,
   now = Date.now,
   wait = delay,
+  pacer = createPacer({ now, wait }),
+  historicalLimit = Number.POSITIVE_INFINITY,
+  rotationSlot = undefined,
 } = {}) {
   const root = `${dataOrigin}/v2`;
   let catalog;
   const catalogFailure = await check("v2 public cities", async () => {
+    await acquire(pacer);
     const result = await readJson(fetchFn, `${root}/cities`);
     if (!result.ok) return result.reason;
     catalog = result.body;
@@ -226,74 +365,9 @@ export async function probeV2({
   });
   if (catalogFailure) return [catalogFailure];
 
-  const checks = [];
-  // Cities with a live check, and those whose stale feed is explained by their own source.
-  let liveCities = 0;
-  const sourceGaps = new Set();
-  for (const { id, inputs, basemap_v2_url, record_from, record_through, download_licence } of catalog.providers) {
-    const city = `${root}/${id}`;
-    const feeds = ["vehicle_positions", "trip_updates"].filter((feed) => inputs[feed] === true);
-    if (feeds.length) liveCities += 1;
-    if (feeds.length) checks.push(check(`v2 ${id} ${requireFresh ? "fresh live" : "live answer"}`, async () => {
-      const result = await readJson(fetchFn, `${city}/live`, { allowStale: !requireFresh });
-      if (!result.ok) return result.reason;
-      const live = result.body;
-      const time = now();
-      if (
-        live?.version !== 2 || live.city !== id ||
-        !live.feeds || typeof live.feeds !== "object" || Array.isArray(live.feeds)
-      ) {
-        return "shape";
-      }
-      const entries = Object.values(live.feeds);
-      let stale = false;
-      for (const feed of feeds) {
-        const matched = entries.filter((entry) => entry?.family === feed);
-        if (matched.length === 0) return "shape";
-        for (const entry of matched) {
-          const reason = checkFeed(entry, feed, requireFresh, time);
-          if (reason === "shape") return "shape";
-          if (reason === "stale") stale = true;
-          if (reason === "source") sourceGaps.add(id);
-        }
-      }
-      return stale ? "stale" : null;
-    }));
-    if (inputs.trip_updates === true) checks.push(check(`v2 ${id} live trips`, async () => {
-      // Stop scopes allow an empty array when no passing trip is being tracked.
-      const result = await readJson(fetchFn, `${city}/live-trips?stop=1`, { allowStale: !requireFresh });
-      if (!result.ok) return result.reason;
-      const trips = result.body;
-      if (trips?.version !== 2 || trips.city !== id || !Array.isArray(trips.trip_updates)) {
-        return "shape";
-      }
-      const reason = checkFeed(trips.feed, "trip_updates", requireFresh, now());
-      if (reason !== "source") return reason;
-      sourceGaps.add(id);
-      return null;
-    }));
-    if (basemap_v2_url != null) checks.push(check(`v2 ${id} clean PMTiles range`, async () => {
-      const tile = new URL(basemap_v2_url, dataOrigin);
-      const [, version, cityId, directory, name, ...rest] = tile.pathname.split("/");
-      if (tile.origin !== new URL(dataOrigin).origin || tile.username || tile.password ||
-          tile.search || tile.hash || version !== "v2" || cityId !== id || directory !== "basemap" ||
-          !/^[\w-]+\.pmtiles$/.test(name ?? "") || rest.length) return "shape";
-      const response = await request(fetchFn, tile.href, { range: "bytes=0-6" });
-      if (response.status !== 206) {
-        await response.body?.cancel();
-        return statusReason(response);
-      }
-      if (response.headers.get("x-transit-source") !== "clean") {
-        await response.body?.cancel();
-        return "source";
-      }
-      if (!/^bytes 0-6\/\d+$/.test(response.headers.get("content-range") ?? "")) {
-        await response.body?.cancel();
-        return "shape";
-      }
-      return (await response.text()) === "PMTiles" ? null : "shape";
-    }));
-
+  const selectionTime = now();
+  const providerMeta = catalog.providers.map((provider) => {
+    const { id, record_from, record_through, download_licence } = provider;
     const validDate = /^\d{4}-\d{2}-\d{2}$/.test(record_through ?? "");
     const recordFromMs = /^\d{4}-\d{2}-\d{2}$/.test(record_from ?? "")
       ? Date.parse(`${record_from}T00:00:00Z`)
@@ -304,31 +378,170 @@ export async function probeV2({
     const awaitingFirstCleanDay =
       record_through == null &&
       validRecordFrom &&
-      now() - recordFromMs < 48 * 3_600_000;
-    if (download_licence && !awaitingFirstCleanDay) checks.push(check(`v2 ${id} dated downloads`, async () => {
-      if (!validDate) return "shape";
-      const result = await readJson(fetchFn, `${city}/download?date=${record_through}`);
-      if (!result.ok) return result.reason;
-      const day = result.body;
-      const valid = day?.city === id && day.service_date === record_through &&
-        day.status === "complete" && Array.isArray(day.files) && day.files.length > 0;
-      return valid ? null : "shape";
-    }));
-    if ((record_through != null || download_licence) && !awaitingFirstCleanDay) checks.push(check(`v2 ${id} Record answer`, async () => {
-      if (!validDate) return "shape";
-      const result = await readRecordJson(
-        fetchFn,
-        `${city}/data-health?from=${record_through}&to=${record_through}`,
-        { now, wait },
-      );
-      if (!result.ok) return result.reason;
-      const answer = result.body;
-      const valid = answer?.city === id && answer.from === record_through && answer.to === record_through &&
-        Array.isArray(answer.days) && answer.days.some((day) => day.service_date === record_through);
-      return valid ? null : "shape";
-    }));
+      selectionTime - recordFromMs < 48 * 3_600_000;
+    const expectsDownloads = Boolean(download_licence) && !awaitingFirstCleanDay;
+    const expectsRecord = (record_through != null || Boolean(download_licence)) && !awaitingFirstCleanDay;
+    return {
+      provider,
+      validDate,
+      expectsDownloads,
+      expectsRecord,
+      eligibleHistorical: validDate && (expectsDownloads || expectsRecord),
+    };
+  });
+  const selectedHistorical = selectHistoricalCities(
+    providerMeta.filter(({ eligibleHistorical }) => eligibleHistorical).map(({ provider }) => provider.id),
+    catalog.default_provider,
+    selectionTime,
+    historicalLimit,
+    rotationSlot,
+  );
+
+  const admittedPool = createPool(MAX_ADMITTED_CONCURRENCY);
+  const basemapPool = createPool(MAX_PMTILES_CONCURRENCY);
+  /** @type {Array<{ index: number; run: () => Promise<string | null> }>} */
+  const recordTasks = [];
+  /** @type {Array<{ index: number; run: () => Promise<string | null> }>} */
+  const liveAndDownloadTasks = [];
+  /** @type {Array<{ index: number; run: () => Promise<string | null> }>} */
+  const basemapTasks = [];
+  let nextIndex = 0;
+
+  // Cities with a live check, and those whose stale feed is explained by their own source.
+  let liveCities = 0;
+  const sourceGaps = new Set();
+  for (const { provider, validDate, expectsDownloads, expectsRecord } of providerMeta) {
+    const { id, inputs, basemap_v2_url, record_through } = provider;
+    const city = `${root}/${id}`;
+    const feeds = ["vehicle_positions", "trip_updates"].filter((feed) => inputs[feed] === true);
+    if (feeds.length) liveCities += 1;
+    if (feeds.length) {
+      const index = nextIndex++;
+      liveAndDownloadTasks.push({
+        index,
+        run: () => admittedPool(() => check(`v2 ${id} ${requireFresh ? "fresh live" : "live answer"}`, async () => {
+          await acquire(pacer);
+          const result = await readJson(fetchFn, `${city}/live`, { allowStale: !requireFresh });
+          if (!result.ok) return result.reason;
+          const live = result.body;
+          const time = now();
+          if (
+            live?.version !== 2 || live.city !== id ||
+            !live.feeds || typeof live.feeds !== "object" || Array.isArray(live.feeds)
+          ) {
+            return "shape";
+          }
+          const entries = Object.values(live.feeds);
+          let stale = false;
+          for (const feed of feeds) {
+            const matched = entries.filter((entry) => entry?.family === feed);
+            if (matched.length === 0) return "shape";
+            for (const entry of matched) {
+              const reason = checkFeed(entry, feed, requireFresh, time);
+              if (reason === "shape") return "shape";
+              if (reason === "stale") stale = true;
+              if (reason === "source") sourceGaps.add(id);
+            }
+          }
+          return stale ? "stale" : null;
+        })),
+      });
+    }
+    if (inputs.trip_updates === true) {
+      const index = nextIndex++;
+      liveAndDownloadTasks.push({
+        index,
+        run: () => admittedPool(() => check(`v2 ${id} live trips`, async () => {
+          // Stop scopes allow an empty array when no passing trip is being tracked.
+          await acquire(pacer);
+          const result = await readJson(fetchFn, `${city}/live-trips?stop=1`, { allowStale: !requireFresh });
+          if (!result.ok) return result.reason;
+          const trips = result.body;
+          if (trips?.version !== 2 || trips.city !== id || !Array.isArray(trips.trip_updates)) {
+            return "shape";
+          }
+          const reason = checkFeed(trips.feed, "trip_updates", requireFresh, now());
+          if (reason !== "source") return reason;
+          sourceGaps.add(id);
+          return null;
+        })),
+      });
+    }
+    if (basemap_v2_url != null) {
+      const index = nextIndex++;
+      basemapTasks.push({
+        index,
+        run: () => basemapPool(() => check(`v2 ${id} clean PMTiles range`, async () => {
+          const tile = new URL(basemap_v2_url, dataOrigin);
+          const [, version, cityId, directory, name, ...rest] = tile.pathname.split("/");
+          if (tile.origin !== new URL(dataOrigin).origin || tile.username || tile.password ||
+              tile.search || tile.hash || version !== "v2" || cityId !== id || directory !== "basemap" ||
+              !/^[\w-]+\.pmtiles$/.test(name ?? "") || rest.length) return "shape";
+          const response = await request(fetchFn, tile.href, { range: "bytes=0-6" });
+          if (response.status !== 206) {
+            await response.body?.cancel();
+            return statusReason(response);
+          }
+          if (response.headers.get("x-transit-source") !== "clean") {
+            await response.body?.cancel();
+            return "source";
+          }
+          if (!/^bytes 0-6\/\d+$/.test(response.headers.get("content-range") ?? "")) {
+            await response.body?.cancel();
+            return "shape";
+          }
+          return (await response.text()) === "PMTiles" ? null : "shape";
+        })),
+      });
+    }
+    if (expectsDownloads && (!validDate || selectedHistorical.has(id))) {
+      const index = nextIndex++;
+      liveAndDownloadTasks.push({
+        index,
+        run: () => validDate
+          ? admittedPool(() => check(`v2 ${id} dated downloads`, async () => {
+              await acquire(pacer);
+              const result = await readJson(fetchFn, `${city}/download?date=${record_through}`);
+              if (!result.ok) return result.reason;
+              const day = result.body;
+              const valid = day?.city === id && day.service_date === record_through &&
+                day.status === "complete" && Array.isArray(day.files) && day.files.length > 0;
+              return valid ? null : "shape";
+            }))
+          : Promise.resolve(`v2 ${id} dated downloads failed (shape)`),
+      });
+    }
+    if (expectsRecord && (!validDate || selectedHistorical.has(id))) {
+      const index = nextIndex++;
+      // Queue Record checks ahead of live pacing so Engine warm-up overlaps with live checks.
+      recordTasks.push({
+        index,
+        run: () => validDate
+          ? admittedPool(() => check(`v2 ${id} Record answer`, async () => {
+              const result = await readRecordJson(
+                fetchFn,
+                `${city}/data-health?from=${record_through}&to=${record_through}`,
+                { now, wait, pacer },
+              );
+              if (!result.ok) return result.reason;
+              const answer = result.body;
+              const valid = answer?.city === id && answer.from === record_through && answer.to === record_through &&
+                Array.isArray(answer.days) && answer.days.some((day) => day.service_date === record_through);
+              return valid ? null : "shape";
+            }))
+          : Promise.resolve(`v2 ${id} Record answer failed (shape)`),
+      });
+    }
   }
-  const failures = (await Promise.all(checks)).filter(Boolean);
+
+  /** @type {Array<string | null>} */
+  const ordered = new Array(nextIndex).fill(null);
+  await Promise.all(
+    [...recordTasks, ...liveAndDownloadTasks, ...basemapTasks].map(async ({ index, run }) => {
+      ordered[index] = await run();
+    }),
+  );
+  const failures = ordered.filter(Boolean);
   // Sources fail independently of each other. When most cities blame theirs at the same
   // moment, the common cause is on this side: the capture host cannot reach or read anyone.
   if (sourceGaps.size >= 3 && sourceGaps.size * 2 > liveCities) {
@@ -341,10 +554,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const dataOrigin = process.env.CANONICAL_BASE;
   const webOrigin = process.env.V2_WEB_ORIGIN;
   const service = process.env.V2_WEB_SERVICE || undefined;
+  const pacer = createPacer();
   const result = await Promise.all([
-    probeV2({ dataOrigin }),
+    probeV2({ dataOrigin, pacer, historicalLimit: Number.POSITIVE_INFINITY }),
     probeWebHealth({ webOrigin, commit: process.argv[2], service }),
-    probeWebPages({ dataOrigin, webOrigin }),
+    probeWebPages({ dataOrigin, webOrigin, pacer }),
   ]);
   const failures = result.flat().filter(Boolean);
   if (failures.length) {

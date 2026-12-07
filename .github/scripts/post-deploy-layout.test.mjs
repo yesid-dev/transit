@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { report, verifyDeployedSha, verifySitePolicy } from "./post-deploy-layout.mjs";
+import { report, smoke, verifyDeployedSha, verifySitePolicy } from "./post-deploy-layout.mjs";
 
 // A fake of both sites. `broken` names the site that misbehaves; a deploy must read only its own.
 function sites({ broken = null, relay = {}, extraHtml = "", header = {}, sitemap = {} } = {}) {
@@ -277,4 +277,146 @@ test("a failed staging deployment alerts without a production rollback and names
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("staging policy check followed by 39-city smoke covers all eligible cities and stays <= 85 smoke admissions per 60s", async () => {
+  const sha = "a".repeat(40);
+  let clock = Date.parse("2026-12-07T14:00:00Z");
+  const startClock = clock;
+  const admissions = [];
+  const smokeAdmissions = [];
+  let inSmoke = false;
+  let maxSmokeWindow = 0;
+  let maxTotalWindow = 0;
+  const liveSeen = new Set();
+  const tripsSeen = new Set();
+  const basemapSeen = new Set();
+  const downloadsSeen = new Set();
+  const recordSeen = new Set();
+  const providers = Array.from({ length: 39 }, (_, i) => {
+    const id = `city-${String(i + 1).padStart(2, "0")}`;
+    return {
+      id,
+      inputs: { vehicle_positions: true, trip_updates: true },
+      basemap_v2_url: `/v2/${id}/basemap/city.pmtiles`,
+      record_through: "2026-12-06",
+      download_licence: {},
+    };
+  });
+  const admit = (count) => {
+    while (admissions.length > 0 && admissions[0] <= clock - 60_000) admissions.shift();
+    while (smokeAdmissions.length > 0 && smokeAdmissions[0] <= clock - 60_000) smokeAdmissions.shift();
+    for (let i = 0; i < count; i += 1) {
+      if (admissions.length >= 100) {
+        return Response.json(
+          { message: "question limit exceeded" },
+          { status: 503, headers: { "retry-after": "60" } },
+        );
+      }
+      admissions.push(clock);
+      maxTotalWindow = Math.max(maxTotalWindow, admissions.length);
+      if (inSmoke) {
+        smokeAdmissions.push(clock);
+        maxSmokeWindow = Math.max(maxSmokeWindow, smokeAdmissions.length);
+      }
+    }
+    return null;
+  };
+  const fetcher = async (url, options = {}) => {
+    const { origin, pathname, search } = new URL(url instanceof Request ? url.url : url);
+    if (origin === "https://transit1.yesid.dev") {
+      if (pathname === "/health") {
+        return Response.json({
+          status: "ok",
+          engine: "ok",
+          proxy: "ok",
+          service: "transit-web-staging",
+          commit: sha,
+          branch: "main",
+        });
+      }
+      if (pathname === "/robots.txt") return new Response("Allow: /\n");
+      if (pathname === "/sitemap.xml") return new Response("<urlset/>");
+      if (pathname === "/relay/e") {
+        assert.equal(options.method, "POST");
+        return new Response(null, { status: 404 });
+      }
+      const denied = admit(9);
+      if (denied) return denied;
+      const html = `<!doctype html><html><head><title>Transit</title><link rel="canonical" href="https://transit.yesid.dev/${search}"><link rel="alternate" hreflang="fr" href="https://transit.yesid.dev/fr${search}"><meta name="robots" content="noindex,nofollow"></head><body></body></html>`;
+      return new Response(html, {
+        headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex, nofollow" },
+      });
+    }
+    assert.equal(origin, "https://data1.yesid.dev");
+    if (pathname === "/v2/cities") {
+      const denied = admit(1);
+      return denied ?? Response.json({ default_provider: "city-01", providers });
+    }
+    const [, , id, endpoint] = pathname.split("/");
+    if (endpoint === "basemap") {
+      basemapSeen.add(id);
+      return new Response("PMTiles", {
+        status: 206,
+        headers: { "content-range": "bytes 0-6/1234", "x-transit-source": "clean" },
+      });
+    }
+    const denied = admit(1);
+    if (denied) return denied;
+    const baseFeed = {
+      captured_at: "2026-12-07T13:59:50Z",
+      fresh_for_seconds: 90,
+      source_lag_seconds: 0,
+      read_failed: false,
+    };
+    if (endpoint === "live") {
+      liveSeen.add(id);
+      return Response.json({
+        version: 2,
+        city: id,
+        feeds: {
+          vehicle_positions: { ...baseFeed, family: "vehicle_positions" },
+          trip_updates: { ...baseFeed, family: "trip_updates" },
+        },
+      });
+    }
+    if (endpoint === "live-trips") {
+      tripsSeen.add(id);
+      return Response.json({
+        version: 2,
+        city: id,
+        feed: { ...baseFeed, family: "trip_updates" },
+        trip_updates: [],
+      });
+    }
+    if (endpoint === "download") {
+      downloadsSeen.add(id);
+      return Response.json({ city: id, service_date: "2026-12-06", status: "complete", files: [{}] });
+    }
+    recordSeen.add(id);
+    return Response.json({
+      city: id,
+      from: "2026-12-06",
+      to: "2026-12-06",
+      days: [{ service_date: "2026-12-06" }],
+    });
+  };
+
+  await verifySitePolicy("staging", fetcher);
+  inSmoke = true;
+  await smoke("staging", sha, fetcher, {
+    now: () => clock,
+    wait: async (ms) => {
+      clock += ms;
+    },
+  });
+
+  assert.equal(liveSeen.size, 39);
+  assert.equal(tripsSeen.size, 39);
+  assert.equal(basemapSeen.size, 39);
+  assert.equal(downloadsSeen.size, 39);
+  assert.equal(recordSeen.size, 39);
+  assert.ok(maxSmokeWindow <= 85, `Expected smoke <= 85 admissions per 60 s, got ${maxSmokeWindow}`);
+  assert.ok(maxTotalWindow < 100, `Expected policy + smoke < 100 admissions per 60 s, got ${maxTotalWindow}`);
+  assert.ok(clock - startClock < 140_000, `Expected full smoke < 140 s, got ${clock - startClock} ms`);
 });

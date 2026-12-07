@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { probeV2, probeWebHealth, probeWebPages } from "../scripts/probe-v2.mjs";
+import {
+  RECORD_ROTATION_COUNT,
+  ROTATION_WINDOW_MS,
+  createPacer,
+  probeV2,
+  probeWebHealth,
+  probeWebPages,
+} from "../scripts/probe-v2.mjs";
 
 type ProbeFetch = typeof fetch;
 
@@ -613,4 +620,278 @@ test("Record check honours one Retry-After inside its 15 s budget and fails on a
   assert.deepEqual(exhaustedAfterFirst, ["v2 fixture Record answer failed (busy)"]);
   assert.equal(attempts, 1);
   assert.deepEqual(exhaustedWaits, []);
+});
+
+function manyCitiesCatalog(count = 39) {
+  const ids = Array.from({ length: count }, (_, i) => `city-${String(i + 1).padStart(2, "0")}`);
+  return {
+    default_provider: ids[0],
+    providers: ids.map((id) => ({
+      id,
+      inputs: { vehicle_positions: true, trip_updates: true },
+      basemap_v2_url: `/v2/${id}/basemap/city.pmtiles`,
+      record_through: day,
+      download_licence: {},
+    })),
+  };
+}
+
+test("39-city probe and web smoke check every eligible city and stay at or below 85 admissions per 60s", async () => {
+  let clock = Date.parse(captured) + 20_000;
+  const startClock = clock;
+  const wait = async (ms: number) => {
+    clock += ms;
+  };
+  const catalog = manyCitiesCatalog(39);
+  const admissions: number[] = [];
+  const liveSeen = new Set<string>();
+  const tripsSeen = new Set<string>();
+  const basemapSeen = new Set<string>();
+  const downloadsSeen = new Set<string>();
+  const recordSeen = new Set<string>();
+  let inFlightAdmitted = 0;
+  let maxInFlightAdmitted = 0;
+  let maxWindowAdmissions = 0;
+
+  const admit = (count: number): Response | null => {
+    const windowStart = clock - 60_000;
+    while (admissions.length > 0 && (admissions[0] ?? 0) <= windowStart) {
+      admissions.shift();
+    }
+    for (let i = 0; i < count; i += 1) {
+      if (admissions.length >= 100) {
+        return Response.json(
+          { message: "question limit exceeded" },
+          { status: 503, headers: { "retry-after": "60" } },
+        );
+      }
+      admissions.push(clock);
+      maxWindowAdmissions = Math.max(maxWindowAdmissions, admissions.length);
+    }
+    return null;
+  };
+
+  const fetchFn: ProbeFetch = async (url) => {
+    const target = new URL(url instanceof Request ? url.url : url);
+    if (target.origin === "https://web.example") {
+      // A recorded Overview SSR page forwards x-transit-visitor-ip across up to 9 proxy reads.
+      const denied = admit(9);
+      if (denied) return denied;
+      return new Response("<!doctype html><html><head><title>Transit</title></head><body></body></html>", {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    }
+    const parts = target.pathname.split("/").filter(Boolean);
+    if (target.pathname === "/v2/cities") {
+      const denied = admit(1);
+      return denied ?? Response.json(catalog);
+    }
+    const [, id, endpoint] = parts;
+    assert.ok(id, `Expected city in ${target.pathname}`);
+    if (endpoint === "basemap") {
+      basemapSeen.add(id);
+      return new Response("PMTiles", {
+        status: 206,
+        headers: { "content-range": "bytes 0-6/1234", "x-transit-source": "clean" },
+      });
+    }
+    inFlightAdmitted += 1;
+    maxInFlightAdmitted = Math.max(maxInFlightAdmitted, inFlightAdmitted);
+    try {
+      const denied = admit(1);
+      if (denied) return denied;
+      await Promise.resolve();
+      const freshFeed = {
+        ...feed,
+        captured_at: new Date(clock - 10_000).toISOString(),
+      };
+      if (endpoint === "live") {
+        liveSeen.add(id);
+        return Response.json({
+          version: 2,
+          city: id,
+          feeds: {
+            vehicle_positions: { ...freshFeed, family: "vehicle_positions" },
+            trip_updates: { ...freshFeed, family: "trip_updates" },
+          },
+        });
+      }
+      if (endpoint === "live-trips") {
+        tripsSeen.add(id);
+        return Response.json({ version: 2, city: id, feed: freshFeed, trip_updates: [] });
+      }
+      if (endpoint === "download") {
+        downloadsSeen.add(id);
+        return Response.json({ city: id, service_date: day, status: "complete", files: [{}] });
+      }
+      if (endpoint === "data-health") {
+        recordSeen.add(id);
+        return Response.json({ city: id, from: day, to: day, days: [{ service_date: day }] });
+      }
+      assert.fail(`Unexpected endpoint ${target.pathname}`);
+    } finally {
+      inFlightAdmitted -= 1;
+    }
+  };
+
+  const pacer = createPacer({ now: () => clock, wait });
+  const [v2Failures, pageFailures] = await Promise.all([
+    probeV2({
+      fetchFn,
+      dataOrigin: "https://data.example",
+      requireFresh: true,
+      now: () => clock,
+      wait,
+      pacer,
+    }),
+    probeWebPages({
+      fetchFn,
+      dataOrigin: "https://data.example",
+      webOrigin: "https://web.example",
+      now: () => clock,
+      wait,
+      pacer,
+    }),
+  ]);
+
+  assert.deepEqual(v2Failures, []);
+  assert.deepEqual(pageFailures, []);
+  assert.equal(liveSeen.size, 39);
+  assert.equal(tripsSeen.size, 39);
+  assert.equal(basemapSeen.size, 39);
+  assert.equal(downloadsSeen.size, 39);
+  assert.equal(recordSeen.size, 39);
+  assert.ok(maxWindowAdmissions <= 85, `Expected <= 85 admissions per 60 s, got ${maxWindowAdmissions}`);
+  assert.ok(maxInFlightAdmitted <= 20, `Expected bounded concurrency <= 20, got ${maxInFlightAdmitted}`);
+  assert.ok(clock - startClock < 140_000, `Expected full smoke < 140 s, got ${clock - startClock} ms`);
+});
+
+test("scheduled probe rotation covers all 39 cities across 10 runs while keeping shape and warm-up checks intact", async () => {
+  const catalog = manyCitiesCatalog(39);
+  const allDownloads = new Set<string>();
+  const allRecords = new Set<string>();
+
+  // Irregular multi-hour spacing simulates dropped cron firings while run slots advance sequentially.
+  for (let slot = 0; slot < 10; slot += 1) {
+    let clock = Date.parse(captured) + slot * (5 * 3_600_000 + 7 * ROTATION_WINDOW_MS);
+    const freshAt = () => new Date(clock - 10_000).toISOString();
+    const runDownloads = new Set<string>();
+    const runRecords = new Set<string>();
+    const failures = await probeV2({
+      dataOrigin: "https://data.example",
+      requireFresh: true,
+      historicalLimit: RECORD_ROTATION_COUNT,
+      rotationSlot: 100 + slot,
+      now: () => clock,
+      wait: async (ms) => {
+        clock += ms;
+      },
+      fetchFn: async (url) => {
+        const target = new URL(url instanceof Request ? url.url : url);
+        if (target.pathname === "/v2/cities") return Response.json(catalog);
+        const [, , id, endpoint] = target.pathname.split("/");
+        assert.ok(id);
+        const freshFeed = { ...feed, captured_at: freshAt() };
+        if (endpoint === "basemap") {
+          return new Response("PMTiles", {
+            status: 206,
+            headers: { "content-range": "bytes 0-6/1234", "x-transit-source": "clean" },
+          });
+        }
+        if (endpoint === "live") {
+          return Response.json({
+            version: 2,
+            city: id,
+            feeds: {
+              vehicle_positions: { ...freshFeed, family: "vehicle_positions" },
+              trip_updates: { ...freshFeed, family: "trip_updates" },
+            },
+          });
+        }
+        if (endpoint === "live-trips") {
+          return Response.json({ version: 2, city: id, feed: freshFeed, trip_updates: [] });
+        }
+        if (endpoint === "download") {
+          runDownloads.add(id);
+          allDownloads.add(id);
+          return Response.json({ city: id, service_date: day, status: "complete", files: [{}] });
+        }
+        if (endpoint === "data-health") {
+          runRecords.add(id);
+          allRecords.add(id);
+          return Response.json({ city: id, from: day, to: day, days: [{ service_date: day }] });
+        }
+        assert.fail(`Unexpected endpoint ${target.pathname}`);
+      },
+    });
+    assert.deepEqual(failures, []);
+    assert.equal(runDownloads.size, RECORD_ROTATION_COUNT);
+    assert.equal(runRecords.size, RECORD_ROTATION_COUNT);
+    assert.ok(runDownloads.has("city-01"));
+    assert.ok(runRecords.has("city-01"));
+  }
+
+  assert.equal(allDownloads.size, 39);
+  assert.equal(allRecords.size, 39);
+
+  // A malformed record_through on a non-rotated city still fails immediately, and a real Engine
+  // warm-up busy on a selected city retries once without starving behind live pacing.
+  let warmClock = Date.parse(captured);
+  let warmAttempts = 0;
+  const brokenCatalog = manyCitiesCatalog(39);
+  const nonRotated = brokenCatalog.providers[29];
+  assert.ok(nonRotated);
+  nonRotated.record_through = "invalid-date";
+
+  const failuresWithBrokenAndWarm = await probeV2({
+    dataOrigin: "https://data.example",
+    historicalLimit: RECORD_ROTATION_COUNT,
+    rotationSlot: 0,
+    now: () => warmClock,
+    wait: async (ms) => {
+      warmClock += ms;
+    },
+    fetchFn: async (url) => {
+      const target = new URL(url instanceof Request ? url.url : url);
+      if (target.pathname === "/v2/cities") return Response.json(brokenCatalog);
+      const [, , id, endpoint] = target.pathname.split("/");
+      assert.ok(id);
+      if (endpoint === "basemap") {
+        return new Response("PMTiles", {
+          status: 206,
+          headers: { "content-range": "bytes 0-6/1234", "x-transit-source": "clean" },
+        });
+      }
+      if (endpoint === "live") {
+        return Response.json({
+          version: 2,
+          city: id,
+          feeds: {
+            vehicle_positions: { ...feed, family: "vehicle_positions" },
+            trip_updates: { ...feed, family: "trip_updates" },
+          },
+        });
+      }
+      if (endpoint === "live-trips") {
+        return Response.json({ version: 2, city: id, feed, trip_updates: [] });
+      }
+      if (endpoint === "download") {
+        return Response.json({ city: id, service_date: day, status: "complete", files: [{}] });
+      }
+      if (endpoint === "data-health" && id === "city-01" && ++warmAttempts === 1) {
+        return Response.json(
+          { message: "engine warming" },
+          { status: 503, headers: { "retry-after": "3" } },
+        );
+      }
+      return Response.json({ city: id, from: day, to: day, days: [{ service_date: day }] });
+    },
+  });
+
+  assert.equal(warmAttempts, 2);
+  assert.deepEqual(failuresWithBrokenAndWarm, [
+    "v2 city-30 dated downloads failed (shape)",
+    "v2 city-30 Record answer failed (shape)",
+  ]);
 });
