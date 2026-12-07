@@ -65,6 +65,18 @@ test("production changes only by a person promoting a staging-verified build of 
   assert.match(proxy, /ref: \$\{\{ steps.candidate.outputs.sha \}\}/);
   assert.match(promote, /TRANSIT_PROMOTE_REF: \$\{\{ needs.promote-data-proxy.outputs.sha \|\| inputs.ref \}\}/);
   assert.doesNotMatch(proxy, /ref: \$\{\{ inputs.ref \}\}|--env staging/);
+  // With both, the web's staging-verified build must exist before the proxy deploys anything.
+  const preflight = proxy.split("      - name: Require the web's staging-verified build before the proxy changes\n")[1]
+    ?.split("\n      - name:")[0];
+  assert.ok(preflight, "Missing web release preflight");
+  assert.match(preflight, /if: inputs.target == 'both'/);
+  assert.match(preflight, /TRANSIT_SOURCE_SHA: \$\{\{ steps.candidate.outputs.sha \}\}/);
+  assert.match(preflight, /run: node .github\/scripts\/web-artifact-promotion.mjs release/);
+  assert.doesNotMatch(preflight, /CLOUDFLARE_API_TOKEN|wrangler/);
+  const step = (name) => proxy.indexOf(`      - name: ${name}\n`);
+  assert.ok(step("Resolve the commit to promote") < step("Require the web's staging-verified build before the proxy changes"));
+  assert.ok(step("Require the web's staging-verified build before the proxy changes") < step("Deploy production data proxy Worker"));
+  assert.equal(proxy.split("CLOUDFLARE_API_TOKEN:").length - 1, 1, "the deploy is the proxy job's only Cloudflare call");
   // A rotated or new secret reaches production exactly as it reaches staging.
   const required = readFileSync(new URL("../../apps/data-proxy/wrangler.toml", import.meta.url), "utf8")
     .split("\n[secrets]\nrequired = [\n")[1].split("\n]")[0].match(/"(\w+)"/g).map((name) => name.slice(1, -1));

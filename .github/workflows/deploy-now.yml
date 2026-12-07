@@ -287,6 +287,15 @@ jobs:
           TRANSIT_PROMOTE_SOURCE: ${{ inputs.target == 'both' && 'web' || 'proxy' }}
         run: node .github/scripts/proxy-promotion.mjs
 
+      - name: Require the web's staging-verified build before the proxy changes
+        # Read-only: with both, a missing web release (staging smoke failed, still running, or
+        # expired) stops here, so production is never left split across two commits.
+        if: inputs.target == 'both'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRANSIT_SOURCE_SHA: ${{ steps.candidate.outputs.sha }}
+        run: node .github/scripts/web-artifact-promotion.mjs release
+
       - name: Check out deployment ref
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

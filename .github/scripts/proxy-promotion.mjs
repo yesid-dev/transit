@@ -17,14 +17,31 @@ import { DEPLOY_TARGETS, liveSha } from "./deploy-scope.mjs";
 const WORKFLOW = ".github/workflows/deploy-data-proxy.yml";
 const SHA = /^[a-f0-9]{40}$/;
 
-/** The proxy's paths, as the staging deploy workflow triggers on them. */
+/**
+ * The proxy's paths, as the staging deploy workflow triggers on them. Every entry of the push
+ * paths: list is read, double-quoted, single-quoted or bare; anything else fails, so a path can
+ * never be dropped from the proof without notice.
+ */
 export function proxyPaths(workflow) {
-  const block = workflow.replace(/\r/g, "").split("\n    paths:\n")[1]?.split(/\n(?! {6}- )/)[0];
-  const paths = [...(block ?? "").matchAll(/^ {6}- "([^"]+)"$/gm)].map(([, path]) => path);
+  const lines = workflow.replace(/\r/g, "").split("\n");
+  const at = lines.findIndex((line) => /^ {4}paths:\s*(?:#.*)?$/.test(line));
+  if (at < 0) throw new Error(`No paths in ${WORKFLOW}`);
+  const paths = [];
+  for (const raw of lines.slice(at + 1)) {
+    const line = raw.replace(/(?:^|\s)#.*$/, "");
+    if (line.trim() === "") continue;
+    if (!/^ {6}/.test(line)) break;
+    const entry = line.match(/^ {6}- (?:"([^"]+)"|'([^']+)'|([^\s"'][^\s]*))\s*$/);
+    const path = entry?.[1] ?? entry?.[2] ?? entry?.[3];
+    if (!path || path.startsWith("!"))
+      throw new Error(`Unreadable path entry in ${WORKFLOW}: ${raw.trim()}`);
+    paths.push(path);
+  }
   if (paths.length === 0) throw new Error(`No paths in ${WORKFLOW}`);
   return paths;
 }
 
+// Newest first by run id, as selectRelease orders web runs; the API order is not relied on.
 function successfulStagingRuns(page, repository) {
   return (page.workflow_runs ?? []).filter(
     (run) =>
@@ -34,8 +51,10 @@ function successfulStagingRuns(page, repository) {
       run.conclusion === "success" &&
       run.path === WORKFLOW &&
       run.repository?.full_name === repository &&
-      SHA.test(run.head_sha ?? ""),
-  );
+      SHA.test(run.head_sha ?? "") &&
+      Number.isSafeInteger(run.id) &&
+      run.id > 0,
+  ).sort((a, b) => b.id - a.id);
 }
 
 export async function resolveProxyPromotion(env, { cwd = process.cwd(), api, fetcher = fetch } = {}) {
@@ -64,7 +83,7 @@ export async function resolveProxyPromotion(env, { cwd = process.cwd(), api, fet
 
   let sha = requested;
   if (!sha && env.TRANSIT_PROMOTE_SOURCE === "web") sha = await liveSha(DEPLOY_TARGETS.staging, fetcher);
-  // Runs are listed newest first; the staging proxy serves the last one that deployed.
+  // The staging proxy serves what its newest successful deploy run put there.
   if (!sha && env.TRANSIT_PROMOTE_SOURCE === "proxy") sha = runs[0]?.head_sha;
   if (!sha) throw new Error("Staging does not report a commit; name the commit to promote");
   if (!ancestor(sha, "refs/remotes/origin/main")) throw new Error(`${sha} is not a commit on main`);

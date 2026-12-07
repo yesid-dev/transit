@@ -16,6 +16,23 @@ test("the proxy's paths are the ones its staging deploy triggers on", () => {
   assert.throws(() => proxyPaths("on:\n  push:\n"), /No paths/);
 });
 
+test("every path entry is read in all three quoting forms, and anything else fails", () => {
+  const block = (entries) => `on:\n  push:\n    branches: [main]\n    paths:\n${entries}\n\npermissions:\n  contents: read\n`;
+  assert.deepEqual(
+    proxyPaths(block([
+      '      - "apps/data-proxy/**"',
+      "      - 'apps/db/config/providers/**' # comment",
+      "      # a comment line",
+      "      - bun.lock",
+      "",
+      "      - .nvmrc",
+    ].join("\n"))),
+    ["apps/data-proxy/**", "apps/db/config/providers/**", "bun.lock", ".nvmrc"],
+  );
+  for (const entry of ['      - "!docs/**"', "      - [a, b]", '      - "unclosed', "      -apps/x"])
+    assert.throws(() => proxyPaths(block('      - "apps/data-proxy/**"\n' + entry)), /Unreadable path entry/, entry);
+});
+
 test("a proxy promotion takes only a commit whose proxy code staging deployed", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "transit-proxy-promotion-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -44,8 +61,10 @@ test("a proxy promotion takes only a commit whose proxy code staging deployed", 
   git("checkout", "--detach", tip);
   git("remote", "add", "origin", root);
 
+  // Run ids grow with each commit's position, so later code has the larger id.
+  const ids = new Map([[proxyOne, 101], [webOnly, 102], [proxyTwo, 103], [tip, 104], [stray, 105]]);
   const run = (head_sha, extra = {}) => ({
-    head_sha, event: "push", head_branch: "main", status: "completed", conclusion: "success",
+    id: ids.get(head_sha), head_sha, event: "push", head_branch: "main", status: "completed", conclusion: "success",
     path: ".github/workflows/deploy-data-proxy.yml", repository: { full_name: "yesid-dev/transit" }, ...extra,
   });
   const api = (runs) => async (path) => {
@@ -80,6 +99,8 @@ test("a proxy promotion takes only a commit whose proxy code staging deployed", 
   assert.equal(await resolveWith({ TRANSIT_PROMOTE_REF: tip }, [run(tip)]), tip);
   // Blank: the commit the staging proxy last deployed, or with the web, the commit staging serves.
   assert.equal(await resolveWith({}, [run(proxyTwo), run(proxyOne)]), proxyTwo);
+  // The newest run by id, whatever order the API lists them in.
+  assert.equal(await resolveWith({}, [run(proxyOne), run(proxyTwo)]), proxyTwo);
   assert.equal(
     await resolveWith({ TRANSIT_PROMOTE_SOURCE: "web" }, [run(proxyTwo)], stagingServes(tip)),
     tip,
