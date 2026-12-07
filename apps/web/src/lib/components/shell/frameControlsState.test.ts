@@ -73,7 +73,7 @@ describe('frame control state', () => {
 			duration: '7 days',
 		});
 		expect(framePeriodSummary(period, 'fr')).toEqual({
-			dates: 'du 1 au 7 nov. 2026',
+			dates: 'du 1er au 7 nov. 2026',
 			duration: '7 jours',
 		});
 		expect(framePeriodSummary({ from: today, to: today, preset: null }, 'fr')?.duration).toBe(

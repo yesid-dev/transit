@@ -444,7 +444,8 @@
 		position: absolute;
 		z-index: 1;
 		right: 0.65rem;
-		bottom: 0.55rem;
+		/* Live and Record posters both sit above the source line, so the map credit stays readable. */
+		bottom: calc(var(--map-source-clearance, 0px) + 0.55rem);
 		margin: 0;
 		padding: 0.28rem 0.42rem;
 		border-radius: var(--radius-sm);
@@ -460,9 +461,6 @@
 	}
 	.poster-mobile-credit {
 		display: none;
-	}
-	[data-record-poster] .map-progressive-attribution {
-		bottom: calc(var(--map-source-clearance, 0px) + 0.55rem);
 	}
 
 	.map-progressive-noscript {

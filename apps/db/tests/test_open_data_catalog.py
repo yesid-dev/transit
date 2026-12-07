@@ -176,6 +176,15 @@ def test_frozen_ducklake_publishes_public_providers_and_attaches_over_http(
 
         catalog_path = tmp_path / OPEN_DATA_PREFIX / "catalog.json"
         catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+        assert catalog["ducklake"]["duckdb_min_version"] == "2.0.0"
+        meta = duckdb.connect(str(tmp_path / OPEN_DATA_PREFIX / "transit.ducklake"), read_only=True)
+        try:
+            meta_row = meta.execute(
+                "SELECT value FROM ducklake_metadata WHERE key = 'version'"
+            ).fetchone()
+        finally:
+            meta.close()
+        assert meta_row == ("1.1",)
         provider_ids = [item["id"] for item in catalog["providers"]]
         assert provider_ids == expected_public
         assert "private_city" not in provider_ids

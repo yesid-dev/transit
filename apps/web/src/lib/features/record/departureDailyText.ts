@@ -1,5 +1,6 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import type { RecordCell, RecordSeries } from '#lib/server/engine.ts';
+import { readerDate } from '#lib/utils/time.ts';
 import { choose, rateStateText, tally, withCoverage } from './recordText.ts';
 import {
 	countedUnit,
@@ -127,12 +128,16 @@ export function shortDay(day: string, locale: Locale) {
 }
 
 export function unscheduledDepartureDay(day: string, locale: Locale) {
-	const date = new Intl.DateTimeFormat(locale === 'fr' ? 'fr-CA' : 'en-GB', {
-		weekday: 'long',
-		day: 'numeric',
-		month: 'long',
-		timeZone: 'UTC',
-	}).format(new Date(`${day}T00:00:00Z`));
+	const date = readerDate(
+		new Intl.DateTimeFormat(locale === 'fr' ? 'fr-CA' : 'en-GB', {
+			weekday: 'long',
+			day: 'numeric',
+			month: 'long',
+			timeZone: 'UTC',
+		}),
+		new Date(`${day}T00:00:00Z`),
+		locale,
+	);
 	return choose(
 		locale,
 		`This departure is not scheduled on ${date}.`,

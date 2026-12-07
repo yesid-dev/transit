@@ -3,6 +3,7 @@ import { minuteReading } from '#lib/site/presenter.ts';
 import { intl, type Locale } from '#lib/i18n/index.ts';
 import { healthReading } from '#lib/features/record/dataHealthText.ts';
 import { choose, tally } from '#lib/features/record/recordText.ts';
+import { readerDate } from '#lib/utils/time.ts';
 import type { RecordMeasure, ScorecardAnswer } from '#lib/server/engine.ts';
 
 import type { NetworkMeasure } from './networkMeasures.ts';
@@ -234,7 +235,7 @@ export function networkUnmeasuredDays(
 	const gaps = new Set(capture_gap_days[measure]);
 	const date = intl.dateTime(locale, { dateStyle: 'medium', timeZone: 'UTC' });
 	return days_not_measured.map((day) => [
-		date.format(new Date(day)),
+		readerDate(date, new Date(day), locale),
 		gaps.has(day)
 			? choose(locale, 'Data interrupted', 'Réception interrompue')
 			: healthReading(

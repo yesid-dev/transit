@@ -20,6 +20,43 @@ export function elapsedUtcMinutes(
 	return Number.isFinite(minutes) && minutes >= 0 ? minutes : null;
 }
 
+/** A day of the month as the reader writes it: French writes the first as "1er". */
+export function dayOfMonth(day: number | string, lang: TimeLang): string {
+	const value = Number(day);
+	// A day that is not a plain number (a runtime that already writes "1er") stays as given.
+	if (!Number.isInteger(value)) return String(day);
+	return lang === 'fr' && value === 1 ? '1er' : String(value);
+}
+
+/** French day parts for the first of the month become "1er"; every other part, padding included, is kept. */
+export function frenchFirstDayParts(parts: Intl.DateTimeFormatPart[]): Intl.DateTimeFormatPart[] {
+	return parts.map((part) =>
+		part.type === 'day' && /^0?1$/u.test(part.value) ? { ...part, value: '1er' } : part,
+	);
+}
+
+/**
+ * A formatter's parts with French first-of-month days as "1er décembre". A numeric month
+ * ("01/12/2026") keeps its plain day.
+ */
+export function readerDateParts(
+	formatter: Intl.DateTimeFormat,
+	date: Date,
+	lang: TimeLang,
+): Intl.DateTimeFormatPart[] {
+	const parts = formatter.formatToParts(date);
+	const namedMonth = parts.some((part) => part.type === 'month' && !/^\d+$/u.test(part.value));
+	if (lang !== 'fr' || !namedMonth) return parts;
+	return frenchFirstDayParts(parts);
+}
+
+/** A formatted date with French first-of-month days written "1er". */
+export function readerDate(formatter: Intl.DateTimeFormat, date: Date, lang: TimeLang): string {
+	return readerDateParts(formatter, date, lang)
+		.map((part) => part.value)
+		.join('');
+}
+
 export function formatUtc(iso: string, lang: TimeLang, opts?: Intl.DateTimeFormatOptions): string {
 	const date = parseIso(iso);
 	if (!date) return '·';
@@ -31,7 +68,7 @@ export function formatUtc(iso: string, lang: TimeLang, opts?: Intl.DateTimeForma
 		...(opts ?? base),
 		timeZone: opts?.timeZone ?? 'UTC',
 	};
-	return intl.dateTime(lang, resolved).format(date);
+	return readerDate(intl.dateTime(lang, resolved), date, lang);
 }
 
 export function formatDateKey(
@@ -49,8 +86,8 @@ export function formatDateKey(
 		...(includeYear ? { year: 'numeric' as const } : {}),
 		timeZone: 'UTC',
 	});
-	if (order !== 'day-first') return formatter.format(date);
-	const parts = formatter.formatToParts(date);
+	if (order !== 'day-first') return readerDate(formatter, date, lang);
+	const parts = readerDateParts(formatter, date, lang);
 	return ['day', 'month', 'year']
 		.map((type) => parts.find((part) => part.type === type)?.value)
 		.filter(Boolean)

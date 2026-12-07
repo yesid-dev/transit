@@ -1,7 +1,52 @@
 import { describe, expect, it } from 'vitest';
-import { formatClock, formatLocalClock, formatRelativeSeconds } from './time';
+import {
+	dayOfMonth,
+	formatClock,
+	formatLocalClock,
+	formatRelativeSeconds,
+	readerDate,
+} from './time';
+import { serviceWeekday } from '../site/format/time';
 
 const at = (iso: string) => new Date(iso);
+
+describe('French first of the month', () => {
+	it('writes "1er" from a number or an ISO day and keeps a day that is already written', () => {
+		expect(dayOfMonth('01', 'fr')).toBe('1er');
+		expect(dayOfMonth(1, 'en')).toBe('1');
+		expect(dayOfMonth('05', 'fr')).toBe('5');
+		expect(dayOfMonth('1er', 'fr')).toBe('1er');
+	});
+
+	it('keeps two-digit padding on other days and writes the first as "1er"', () => {
+		const padded = new Intl.DateTimeFormat('fr-CA', {
+			day: '2-digit',
+			month: 'short',
+			timeZone: 'UTC',
+		});
+		expect(readerDate(padded, at('2026-12-02T12:00:00Z'), 'fr')).toBe(
+			padded.format(at('2026-12-02T12:00:00Z')),
+		);
+		expect(readerDate(padded, at('2026-12-01T12:00:00Z'), 'fr')).toMatch(/^1er /u);
+	});
+
+	it('keeps a runtime that already writes "1er" as it is', () => {
+		const ordinal = {
+			formatToParts: () => [
+				{ type: 'day', value: '1er' },
+				{ type: 'literal', value: ' ' },
+				{ type: 'month', value: 'décembre' },
+			],
+		} as unknown as Intl.DateTimeFormat;
+		expect(readerDate(ordinal, at('2026-12-01T12:00:00Z'), 'fr')).toBe('1er décembre');
+	});
+
+	it('writes the weekday strip as "1er" in French only', () => {
+		expect(serviceWeekday('2026-12-01', 'fr')).toMatch(/ 1er$/u);
+		expect(serviceWeekday('2026-12-02', 'fr')).toMatch(/ 2$/u);
+		expect(serviceWeekday('2026-12-01', 'en')).toMatch(/ 1$/u);
+	});
+});
 
 describe('formatLocalClock', () => {
 	it.each([
