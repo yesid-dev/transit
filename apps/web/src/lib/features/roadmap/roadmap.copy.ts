@@ -1,5 +1,4 @@
-import { defineCopy } from '#lib/i18n/copy.ts';
-import type { Locale } from '#lib/i18n/config.ts';
+import { defineCopy, type Locale } from '#lib/i18n/copy.ts';
 
 export type RoadmapState = 'done' | 'in-progress' | 'next';
 
@@ -144,17 +143,42 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 		screens: ['metrics', 'status', 'download'],
 	},
 	{
-		id: 'gatineau',
+		id: 'whose-gap',
 		state: 'done',
 		title: {
-			en: 'Gatineau',
-			fr: 'Gatineau',
+			en: 'Says whose gap it is',
+			fr: 'Dit à qui revient chaque lacune',
 		},
 		description: {
-			en: 'Gatineau is live alongside Montréal and Ottawa, with its own daily record, live map, diagnostics and cleaned downloads.',
-			fr: 'Gatineau est en ligne aux côtés de Montréal et d’Ottawa, avec son bilan quotidien, sa carte en direct, ses diagnostics et ses téléchargements nettoyés.',
+			en: 'When live data is late or missing, Transit says why: the agency published data that could not be read, its feed did not answer, or Transit itself fell behind. Each agency’s feeds are also checked every day against the open standard.',
+			fr: 'Quand des données en direct sont en retard ou absentes, Transit dit pourquoi\u00a0: la société de transport a publié des données illisibles, son flux n’a pas répondu, ou Transit a pris du retard. Les flux de chaque société sont aussi vérifiés chaque jour par rapport à la norme ouverte.',
+		},
+		screens: ['map', 'status'],
+	},
+	{
+		id: 'canada',
+		state: 'done',
+		title: {
+			en: '39 transit networks, from coast to coast',
+			fr: '39 réseaux de transport, d’un océan à l’autre',
+		},
+		description: {
+			en: 'Three networks came first. 36 more now have their live map, their diagnostics, their notices where published and a daily record that began on their first full day and grows every day.',
+			fr: 'Trois réseaux ont été les premiers. 36 autres ont maintenant leur carte en direct, leurs diagnostics, leurs avis lorsqu’ils sont publiés et un bilan quotidien qui a commencé à leur première journée complète et s’allonge chaque jour.',
 		},
 		screens: ['overview', 'map', 'download'],
+	},
+	{
+		id: 'steadier',
+		state: 'in-progress',
+		title: {
+			en: 'A steadier Transit',
+			fr: 'Un Transit plus solide',
+		},
+		description: {
+			en: 'Riders now read Transit every day, so new work is tried on a preview site first and reaches this one only once it has been checked. We are also tidying the code so that each number is computed in one place.',
+			fr: 'Des usagers consultent maintenant Transit chaque jour\u00a0: les changements sont donc d’abord testés sur un site d’aperçu et n’arrivent ici qu’une fois vérifiés. Nous mettons aussi de l’ordre dans le code pour que chaque chiffre soit calculé à un seul endroit.',
+		},
 	},
 	{
 		id: 'new-cities',
