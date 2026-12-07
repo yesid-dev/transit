@@ -793,7 +793,7 @@ _VEHICLE_LIMITS = Text(
     f"fewer than {MIN_STABLE_READING_SHARE:.0%} of vehicle readings carry an ID seen at least "
     f"{MIN_STABLE_ID_READINGS} times, or when fewer than that share of confirmed trips link to "
     "those IDs. Repeated IDs provide continuity within the day. Vehicle hours use the times data "
-    "was received and never extend past the next time data is received.",
+    "was received and never extend past the vehicle’s next report.",
     "Une interruption signale un silence dans le flux reçu\u00a0: elle ne dit pas si le véhicule "
     "était au garage ou sur la route avec un émetteur silencieux. Un jour est marqué comme non "
     f"suivi si moins de {fr_pct(MIN_STABLE_READING_SHARE)} des relevés portent un identifiant vu "

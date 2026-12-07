@@ -126,14 +126,14 @@ _FEED_HISTOGRAM_LIMITS = Text(
 )
 _VEHICLE_SCORECARD_LIMITS = Text(
     "Vehicle reporting time is inferred from received positions rather than continuous tracking. "
-    "Each state extends until data is next received, capped at three reporting intervals after its "
-    "last sighting (or one interval for the final sighting), using that day’s median spacing "
-    "between feed publications; an hour filter keeps only time within that local hour.",
+    "Each state extends toward the vehicle’s next report, capped at three reporting intervals "
+    "after its last sighting (or one interval for the final sighting), using that day’s median "
+    "spacing between feed publications; an hour filter keeps only time within that local hour.",
     "La durée de signalement est estimée à partir des positions reçues plutôt que d’un suivi "
-    "continu. Chaque état se prolonge jusqu’à la réception suivante, au plus trois intervalles de "
-    "signalement après sa dernière réception (ou un intervalle pour la dernière), selon l’écart "
-    "médian entre les publications du flux ce jour-là; le filtre horaire ne retient que la durée "
-    "comprise dans cette heure locale.",
+    "continu. Chaque état se prolonge jusqu’au relevé suivant du véhicule, au plus trois "
+    "intervalles de signalement après son dernier relevé (ou un intervalle pour le dernier), selon "
+    "l’écart médian entre les publications du flux ce jour-là; le filtre horaire ne retient que la "
+    "durée comprise dans cette heure locale.",
 )
 
 
@@ -827,8 +827,8 @@ SCORECARD_FAMILY = Family(
                 "repérer les interruptions.",
             ),
             limits=Text(
-                "Transit cannot see updates faster than its own polling interval: faster feeds "
-                "appear to update on every poll. " + _FEED_HISTOGRAM_LIMITS.en,
+                "How often data is received limits the updates Transit can see: faster feeds "
+                "appear to update each time data is received. " + _FEED_HISTOGRAM_LIMITS.en,
                 "Transit ne peut pas observer de mises à jour plus rapides que sa propre "
                 "fréquence de réception\u00a0: un flux plus rapide semble se mettre à jour à "
                 "chaque réception. " + _FEED_HISTOGRAM_LIMITS.fr,

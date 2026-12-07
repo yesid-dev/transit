@@ -521,7 +521,7 @@ CORRIDORS = Family(
         "the same observation basis (stopped vehicle, nearby GPS fix, exact agency report or "
         "passed-stop estimate). Runs with nonpositive scheduled time, negative observed time or "
         f"observed time above {MAX_SEGMENT_RUN_MULTIPLE} times the schedule are also excluded. "
-        "Every recorded trip or vehicle feed must cover the run with polls at most "
+        "Every recorded trip or vehicle feed must cover the run with readings at most "
         f"{MAX_POLL_SPACING_SECONDS} s apart and publication age at most {MAX_POLL_AGE_SECONDS} s "
         "plus the declared source lag.",
         "Les trajets annulés, les lignes sans données en direct, les segments sans observation "
