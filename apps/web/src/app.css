@@ -15,24 +15,6 @@ html {
 	scroll-padding-block-start: calc(var(--chrome-offset) + var(--announcement-height, 0px));
 }
 
-/* Every page renders the city selector in SiteHeader, so declare the compact network-row clearance
-   directly on :root instead of waiting for @yesid/ui/base.css's :root:has(...) rule, which Blink
-   can miss during streamed incremental parsing on first paint. */
-@media (width < 1024px) {
-	:root {
-		--nav-extra-clearance: var(--nav-network-clearance);
-	}
-}
-
-@supports (width: calc(1px * sign(1vw - 1px))) {
-	:root {
-		--nav-extra-clearance: calc(
-			var(--nav-network-clearance) *
-				max(0, sign(max(1024px, 824px + 12.5rem) - (100vw - var(--site-header-inset-end, 0px))))
-		);
-	}
-}
-
 :root {
 	--transit-early-light: #7a3f84;
 	--transit-early-dark: #d78cdb;
