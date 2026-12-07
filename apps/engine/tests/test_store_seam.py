@@ -632,3 +632,19 @@ def test_storage_boundary_keeps_parquet_scans_and_mode_fields_inside_store() -> 
     assert hits["s3_endpoint"] == ["store.py"]
     assert hits["_is_remote_path"] == ["store.py"]
     assert hits["cold_r2_root"] == ["store.py"]
+
+
+def test_engine_connections_keep_asof_joins_for_small_estimates(tmp_path: Path) -> None:
+    # A small estimated side must not turn an ASOF join into a nested loop join: the
+    # waiting query's join then takes minutes instead of seconds.
+    sql = """
+        EXPLAIN
+        SELECT p.k, u.t
+        FROM (SELECT 1 AS k, 5 AS t UNION ALL SELECT 1, 9) p
+        ASOF LEFT JOIN (SELECT 1 AS k, range AS t FROM range(100000)) u
+            ON p.k = u.k AND p.t > u.t
+    """
+    with Store(str(tmp_path)).connect() as conn:
+        plan = "\n".join(str(row[1]) for row in conn.execute(sql).fetchall())
+    assert "ASOF_JOIN" in plan.replace(" ", "_").upper()
+    assert "NESTED_LOOP" not in plan.replace(" ", "_").upper()
