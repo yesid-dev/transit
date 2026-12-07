@@ -2,14 +2,14 @@
 
 [![web](https://github.com/yesid-dev/transit/actions/workflows/web.yml/badge.svg?branch=main)](https://github.com/yesid-dev/transit/actions/workflows/web.yml)
 
-Transit is an independent public record of transit service in Montréal (`stm`,
-STM), Ottawa (`octranspo`, OC Transpo), and Gatineau (`sto`, STO). It captures
-GTFS and GTFS-Realtime feeds to `transit-raw` (R2), builds daily clean Parquet
-tables and live snapshots in `transit-clean` (R2) with no PostgreSQL database,
-answers historical Record questions with DuckDB, and serves `/v2/*` through
-`data.yesid.dev` for the bilingual (EN/FR) web app. When an agency does not
-publish a value, Transit shows it as unknown or not measured instead of
-estimating it.
+Transit is an independent public record of Canadian transit service across every
+enabled agency declared in [apps/db/config/providers](apps/db/config/providers).
+It captures GTFS and GTFS-Realtime feeds to `transit-raw` (R2), builds daily
+clean Parquet tables and live snapshots in `transit-clean` (R2) with no
+PostgreSQL database, answers historical Record questions with DuckDB, and serves
+`/v2/*` through `data.yesid.dev` for the bilingual (EN/FR) web app. When an
+agency does not publish a value, Transit shows it as unknown or not measured
+instead of estimating it.
 
 Live at [transit.yesid.dev](https://transit.yesid.dev).
 
@@ -28,11 +28,11 @@ release pinned in `package.json` and `apps/web/package.json`.
 
 ## How it works
 
-- **Providers are configuration.** Each agency is declared in
-  [apps/db/config/providers](apps/db/config/providers) (`stm.yaml`,
-  `octranspo.yaml`, `sto.yaml`): feeds and capture cadence, map bounds and
-  framing, basemap, lines without live data (`lines_without_live_data`), and
-  source lag (`live_source_lag_seconds`).
+- **Providers are configuration.** Each agency is declared in its own YAML file
+  under [apps/db/config/providers](apps/db/config/providers) (for example
+  `stm.yaml`, `octranspo.yaml`, and `sto.yaml`): feeds and capture cadence, map
+  bounds and framing, basemap, lines without live data
+  (`lines_without_live_data`), and source lag (`live_source_lag_seconds`).
 - **Live capture and publication.** Per-city capture units poll enabled feeds
   into `transit-raw` (R2) and write a local heartbeat pointer; live units read
   new captures directly, combine them with the dated schedule, skip unchanged
