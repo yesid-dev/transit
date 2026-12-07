@@ -65,12 +65,12 @@
 		"Total vehicle-minutes lost",
 		"Total des minutes-véhicules perdues"
 	],
-	"poll_success": ["Successful captures", "Collectes réussies"],
+	"poll_success": ["Successful receptions", "Réceptions réussies"],
 	"feed_update_interval": [
 		"Time between feed updates",
 		"Intervalle entre les mises à jour du flux"
 	],
-	"feed_age_at_capture": ["Age of the feed at capture", "Âge du flux à la collecte"],
+	"feed_age_at_capture": ["Age of the feed when received", "Âge du flux à la réception"],
 	"vehicle_field_completeness": [
 		"Completeness of vehicle reports",
 		"Données présentes dans les relevés de véhicules"

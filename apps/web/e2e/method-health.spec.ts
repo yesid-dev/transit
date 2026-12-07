@@ -497,7 +497,7 @@ test('Data health opens the agency figures from a previously copied Network link
 	);
 	expect(csvText(await csv.body())).toBe(
 		'Measure ID,Measure,Value,Data source and licence,Licence URL\r\n' +
-			'poll_success,Successful captures,2026-11-11,"STM open data, computed by Transit",\r\n',
+			'poll_success,Successful receptions,2026-11-11,"STM open data, computed by Transit",\r\n',
 	);
 });
 
@@ -730,14 +730,14 @@ for (const width of [390, 1024, 1440]) {
 							'Données des véhicules',
 							'Précision des prévisions d’arrivée',
 							'Vérifications réussies des flux',
-							'Âge des flux à la réception',
+							'Âge du flux à la réception',
 						]
 					: [
 							'Live trip coverage',
 							'Details in vehicle reports',
 							'Arrival prediction accuracy',
 							'Feed check success',
-							'Feed age when received',
+							'Age of the feed when received',
 						],
 			);
 			for (const href of await files.evaluateAll((links) =>
