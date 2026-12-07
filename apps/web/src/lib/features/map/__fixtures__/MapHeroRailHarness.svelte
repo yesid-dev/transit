@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { setContext, type Component } from 'svelte';
+	import { setContext } from 'svelte';
+	import type { MapStage } from '#lib/components/map/index.ts';
 	import { desktop } from '@yesid/ui/state';
 	import {
 		FrameControlsExtensionContext,
@@ -14,7 +15,7 @@
 	import MapHero from '../MapHero.svelte';
 
 	interface HarnessProps extends ProgressiveMapHeroProps {
-		stage?: Component<Record<string, unknown>>;
+		stage?: typeof MapStage;
 		mapPort?: MapSessionMapPort;
 		livePort?: Partial<MapSessionLivePort>;
 	}

@@ -177,7 +177,7 @@ export function exposeCameraProbe(instance: MapLibreMap): () => void {
 					return {
 						id: typeof properties.id === 'string' ? properties.id : '',
 						state: typeof properties.state === 'number' ? properties.state : 0,
-						step: typeof properties.step === 'number' ? properties.step : null,
+						step: typeof properties.step === 'number' ? properties.step : undefined,
 						size: size.evaluate(feature, {}),
 					};
 				}),

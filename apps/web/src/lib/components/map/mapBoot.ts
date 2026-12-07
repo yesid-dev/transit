@@ -895,12 +895,11 @@ export function createMapBoot(options: MapBootOptions): MapBootController {
 	): (() => void) | undefined {
 		const m = map;
 		if (!m) return undefined;
-		const props = options.readProps();
 		if (basemap === undefined) {
 			if (activeTheme !== theme) {
 				applyTheme(m, theme);
 				activeTheme = theme;
-				props.onthemerepaint?.(m);
+				options.readProps().onthemerepaint?.(m);
 			}
 			return undefined;
 		}
@@ -915,7 +914,7 @@ export function createMapBoot(options: MapBootOptions): MapBootController {
 			if (activeTheme !== theme) {
 				applyTheme(m, theme);
 				activeTheme = theme;
-				props.onthemerepaint?.(m);
+				options.readProps().onthemerepaint?.(m);
 			}
 			return undefined;
 		}

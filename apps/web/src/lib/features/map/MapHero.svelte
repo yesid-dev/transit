@@ -5,15 +5,7 @@
 	import { measureMapFocusInset } from './mapFocusInset';
 	import { providerHasAlerts } from '#lib/providers/providers.ts';
 	import { hasScheduleOnlyLines } from '#lib/site/providerCapabilities.ts';
-	import {
-		flushSync,
-		getContext,
-		onMount,
-		tick,
-		untrack,
-		type Component,
-		type Snippet,
-	} from 'svelte';
+	import { flushSync, getContext, onMount, tick, untrack, type Snippet } from 'svelte';
 	import {
 		mapRecordSourceDateContext,
 		mapSourceCreditContext,
@@ -70,7 +62,7 @@
 		controlsVisible?: boolean;
 		onrecovering?: () => void;
 		onfailure?: (failure: MapStageFailure | null) => void;
-		stage?: Component<Record<string, unknown>>;
+		stage?: typeof MapStage;
 		mapPort?: MapSessionMapPort;
 		livePort?: Partial<MapSessionLivePort>;
 	}
@@ -82,7 +74,7 @@
 		controlsVisible = true,
 		onrecovering,
 		onfailure,
-		stage: StageComponent = MapStage as unknown as Component<Record<string, unknown>>,
+		stage: StageComponent = MapStage,
 		mapPort,
 		livePort,
 	}: Props = $props();

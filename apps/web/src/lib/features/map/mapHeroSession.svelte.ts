@@ -157,11 +157,15 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 	let recovering = $state(false);
 	let hasFirstIdle = $state(false);
 	let referenceReady = $state(false);
-	let processedMotion = $state<{ readonly tickKey: string; readonly vehicleCount: number } | null>(
-		null,
-	);
+	let processedMotion = $state.raw<{
+		readonly tickKey: string;
+		readonly vehicleCount: number;
+	} | null>(null);
 	let layerRevision = $state(0);
-	let orientation = $state({ bearing: 0, pitch: 0 });
+	let orientation = $state.raw<{ readonly bearing: number; readonly pitch: number }>({
+		bearing: 0,
+		pitch: 0,
+	});
 	let recordThreeD = $state(false);
 	let northStatus = $state('');
 	let vehicleBounds = $state.raw<[number, number, number, number] | null>(null);
@@ -278,16 +282,26 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		onhoverpoint: (point) => (liveHoverPoint = point),
 		mapPort: options.mapPort,
 		onStateChange(next) {
-			map = next.map;
-			recovering = next.recovering;
-			hasFirstIdle = next.hasFirstIdle;
-			referenceReady = next.referenceReady;
-			processedMotion = next.processedMotion;
-			layerRevision = next.layerRevision;
-			orientation = next.orientation;
-			recordThreeD = next.recordThreeD;
-			northStatus = next.northStatus;
-			vehicleBounds = next.vehicleBounds;
+			if (map !== next.map) map = next.map;
+			if (recovering !== next.recovering) recovering = next.recovering;
+			if (hasFirstIdle !== next.hasFirstIdle) hasFirstIdle = next.hasFirstIdle;
+			if (referenceReady !== next.referenceReady) referenceReady = next.referenceReady;
+			if (
+				processedMotion?.tickKey !== next.processedMotion?.tickKey ||
+				processedMotion?.vehicleCount !== next.processedMotion?.vehicleCount
+			) {
+				processedMotion = next.processedMotion;
+			}
+			if (layerRevision !== next.layerRevision) layerRevision = next.layerRevision;
+			if (
+				orientation.bearing !== next.orientation.bearing ||
+				orientation.pitch !== next.orientation.pitch
+			) {
+				orientation = next.orientation;
+			}
+			if (recordThreeD !== next.recordThreeD) recordThreeD = next.recordThreeD;
+			if (northStatus !== next.northStatus) northStatus = next.northStatus;
+			if (vehicleBounds !== next.vehicleBounds) vehicleBounds = next.vehicleBounds;
 		},
 	});
 

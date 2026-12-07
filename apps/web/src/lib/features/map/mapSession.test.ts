@@ -1113,4 +1113,57 @@ describe('mapSession focus intent precedence, recovery, and camera rules', () =>
 		session.handleOrientation({ bearing: 0, pitch: 0 }, 'Map aligned north');
 		expect(session.northStatus).toBe('Map aligned north');
 	});
+
+	it('keeps stop emphasis independent of vehicle and route selections, preserves selected state on unhover, and clears across replacement or retry', () => {
+		const { port, state, registerSurface } = createFakeMapSessionPort();
+		const selection = createSelectionPort();
+		const session = createMapSession({
+			selection,
+			readFeed: () => sampleFeed(),
+			onpick: () => {},
+			mapPort: port,
+		});
+		const first = registerSurface(createFakeMapSurface('m1'));
+		const second = registerSurface(createFakeMapSurface('m2'));
+		session.ready(first.map);
+
+		// Vehicle and route selections never write stop feature state.
+		selection.selected = { kind: 'vehicle', id: 'bus-1' };
+		selection.setHovered({ kind: 'route', id: '24' });
+		session.syncEmphasis();
+		expect(state.stopEmphasis.size).toBe(0);
+
+		// Selected stop keeps its selected state when hover clears on the same stop.
+		selection.selected = { kind: 'stop', id: 'stop-1' };
+		selection.setHovered({ kind: 'stop', id: 'stop-1' });
+		session.syncEmphasis();
+		expect([...(state.stopEmphasis.get('stop-1') ?? [])].sort()).toEqual(['hovered', 'selected']);
+
+		selection.setHovered(null);
+		session.syncEmphasis();
+		expect([...(state.stopEmphasis.get('stop-1') ?? [])]).toEqual(['selected']);
+
+		// Non-stop replacement and close clear stop feature state.
+		selection.selected = { kind: 'vehicle', id: 'bus-1' };
+		session.syncEmphasis();
+		expect(state.stopEmphasis.size).toBe(0);
+
+		// Map identity swap clears the predecessor map and replays active stop states on the new map.
+		selection.selected = { kind: 'stop', id: 'stop-1' };
+		selection.setHovered({ kind: 'stop', id: 'stop-2' });
+		session.syncEmphasis();
+		state.timeline.length = 0;
+		session.ready(second.map);
+		expect(state.timeline).toContain('emphasis:remove:stop-1:selected');
+		expect(state.timeline).toContain('emphasis:remove:stop-2:hovered');
+		expect([...(state.stopEmphasis.get('stop-1') ?? [])]).toEqual(['selected']);
+		expect([...(state.stopEmphasis.get('stop-2') ?? [])]).toEqual(['hovered']);
+
+		// Pre-mutation removeStopEmphasis fault keeps state retained until disposeRuntime retries to zero.
+		state.emphasisFaults = { error: new Error('feature-state clear failed'), remaining: 4 };
+		expect(() => session.release(second.map)).toThrow('Map runtime owner cleanup failed');
+		expect(state.stopEmphasis.size).toBeGreaterThan(0);
+		session.disposeRuntime();
+		expect(state.stopEmphasis.size).toBe(0);
+	});
 });

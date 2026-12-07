@@ -1,5 +1,5 @@
 import type { StyleSpecification } from 'maplibre-gl';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createMapCamera } from '#lib/features/map/mapCamera.ts';
 import type { BasemapFile, IsoUtc } from '#lib/schemas/index.ts';
 import {
@@ -51,6 +51,7 @@ interface FakeAttributionControl {
 class FakeMapInstance {
 	readonly handlers = new Map<string, Set<(...args: unknown[]) => void>>();
 	readonly registrations: Array<[string, (...args: unknown[]) => void]> = [];
+	readonly offHistory: Array<[string, (...args: unknown[]) => void]> = [];
 	readonly controls: FakeAttributionControl[] = [];
 	readonly controlPositions: Array<{ control: FakeAttributionControl; position?: string }> = [];
 	readonly canvas = document.createElement('canvas');
@@ -159,6 +160,7 @@ class FakeMapInstance {
 	}
 
 	off(type: string, handler: (...args: unknown[]) => void): this {
+		this.offHistory.push([type, handler]);
 		if (
 			this.faults.offCleanupFailure?.type === type &&
 			(this.faults.offCleanupFailure.phase ?? 'after') === 'before'
@@ -1057,5 +1059,263 @@ describe('mapBoot trusted native recovery and camera ownership', () => {
 		map.emit('movestart', { originalEvent: { type: 'wheel' } });
 		h.setCameraProps({ fitPadding: 96 });
 		expect(map.cameraOps.filter((op) => op.kind === 'fitBounds')).toHaveLength(1);
+	});
+
+	it('carries provider licence attribution byte-for-byte and omits the attribution key without a licence', async () => {
+		const licence = 'Open Data Licence - City Transit, CC BY 4.0 (2026)';
+		const withLicence = createBootHarness({ customAttribution: licence });
+		const mapWithLicence = await withLicence.bootToMap();
+		expect(mapWithLicence.controlPositions).toHaveLength(1);
+		expect(mapWithLicence.controlPositions[0]!.position).toBe('bottom-right');
+		expect(mapWithLicence.controls[0]!.options).toEqual({
+			compact: true,
+			customAttribution: licence,
+		});
+
+		const withoutLicence = createBootHarness({ customAttribution: null });
+		const mapWithoutLicence = await withoutLicence.bootToMap();
+		expect(mapWithoutLicence.controlPositions[0]!.position).toBe('bottom-right');
+		expect('customAttribution' in mapWithoutLicence.controls[0]!.options).toBe(false);
+	});
+
+	it('keeps a copied ResizeObserver callback inert after teardown', async () => {
+		const h = createBootHarness();
+		const map = await h.bootToMap();
+		const observer = h.state.observers[0]!;
+		const copiedCallback = observer.callback;
+		h.boot.unmount();
+
+		expect(observer.connected).toBe(false);
+		copiedCallback();
+		expect(map.resizeCount).toBe(0);
+		expect(map.cameraOps).toEqual([]);
+	});
+
+	it('uses the normalized constructor viewport as the first fit with zero boot fitBounds and requests a desynchronized canvas without overriding native DPR', async () => {
+		const h = createBootHarness();
+		h.setCameraProps({
+			bounds: STAGE_BOUNDS,
+			fitPadding: { top: 12, right: 24, bottom: 36, left: 48 },
+		});
+		const map = await h.bootToMap();
+		map.emit('load');
+		map.emit('idle');
+		await flushMicrotasks();
+
+		expect(map.options.bounds).toEqual([
+			[-74, 45],
+			[-73, 46],
+		]);
+		expect(map.options.fitBoundsOptions).toMatchObject({
+			padding: { top: 12, right: 24, bottom: 36, left: 48 },
+		});
+		expect(map.cameraOps.filter((op) => op.kind === 'fitBounds')).toHaveLength(0);
+		expect(map.options.canvasContextAttributes).toMatchObject({ desynchronized: true });
+		expect('pixelRatio' in map.options).toBe(false);
+	});
+
+	it('re-derives constructor viewport and fit padding from retry-time props after a failure', async () => {
+		const h = createBootHarness();
+		h.state.constructFailures = 1;
+		h.setCameraProps({ bounds: [-74, 45, -73, 46], fitPadding: 20 });
+		h.boot.mount();
+		h.releaseImports();
+		await flushMicrotasks();
+		expect(h.boot.activeFailure?.kind).toBe('construct');
+
+		h.setCameraProps({ bounds: [-123.3, 49.0, -122.5, 49.4], fitPadding: 72 });
+		await h.failures.at(-1)!.retry();
+		await flushMicrotasks();
+
+		expect(h.state.maps).toHaveLength(1);
+		expect(h.state.maps[0]!.options.bounds).toEqual([
+			[-123.3, 49.0],
+			[-122.5, 49.4],
+		]);
+		expect(h.state.maps[0]!.options.fitBoundsOptions).toMatchObject({ padding: 72 });
+	});
+
+	it('disposes camera ownership listeners with the owning boot attempt', async () => {
+		const h = createBootHarness();
+		const map = await h.bootToMap();
+		expect(map.listenerCount('movestart')).toBe(1);
+		expect(map.listenerCount('boxzoomend')).toBe(1);
+
+		h.boot.unmount();
+		expect(map.listenerCount('movestart')).toBe(0);
+		expect(map.listenerCount('boxzoomend')).toBe(0);
+	});
+
+	it('keeps a user-owned camera through changed fit inputs during trusted recovery', async () => {
+		const h = createBootHarness();
+		const first = await h.bootToMap();
+		first.emit('load');
+		first.emit('idle');
+		// User claims camera via wheel interaction and moves to a custom view.
+		first.emit('movestart', { originalEvent: { type: 'wheel' } });
+		first.center = { lng: -73.55, lat: 45.5 };
+		first.zoom = 14.5;
+		first.bearing = 42;
+		first.pitch = 18;
+
+		const releaseGate = deferred<void>();
+		h.propsState.onbeforeremove = () => releaseGate.promise;
+		first.emit('webglcontextrestored', restoreEvent(first, true));
+		await flushMicrotasks();
+
+		// Fit inputs change while recovery is awaiting consumer release (same provider bounds).
+		h.setCameraProps({ fitPadding: 96, center: [-73.5, 45.55], zoom: 12 });
+		releaseGate.resolve();
+		await flushMicrotasks(16);
+
+		expect(h.state.maps).toHaveLength(2);
+		const recovered = h.state.maps[1]!;
+		expect(recovered.cameraOps).toContainEqual({
+			kind: 'jumpTo',
+			payload: {
+				center: [-73.55, 45.5],
+				zoom: 14.5,
+				bearing: 42,
+				pitch: 18,
+				roll: 7,
+				padding: { top: 10, right: 20, bottom: 30, left: 40 },
+			},
+		});
+		expect(recovered.cameraOps.filter((op) => op.kind === 'fitBounds')).toHaveLength(0);
+	});
+
+	it('retries the exact listener receipt when registration and the first rollback both throw', async () => {
+		const h = createBootHarness();
+		const rollbackError = new Error('load off failed before removal');
+		h.state.setupFailure = 'on:load';
+		h.state.offCleanupFailure = { type: 'load', error: rollbackError, phase: 'before' };
+
+		h.boot.mount();
+		h.releaseImports();
+		await flushMicrotasks();
+
+		expect(h.boot.activeFailure?.kind).toBe('setup');
+		const map = h.state.maps[0]!;
+		const registeredLoad = map.registrations.find(([type]) => type === 'load');
+		expect(registeredLoad).toBeDefined();
+		expect(map.listenerCount('load')).toBe(0);
+		expect(map.offHistory.filter(([type]) => type === 'load')).toEqual([
+			registeredLoad,
+			registeredLoad,
+		]);
+		expect(map.removed).toBe(true);
+	});
+
+	it('observes a rejected consumer teardown thenable and contains synchronous and rejected cleanup reporter faults', async () => {
+		// 1. Rejected thenable from onbeforeremove.
+		const releaseError = new Error('async consumer release failed');
+		const rejectedThenable = {
+			then(
+				_onfulfilled?: ((value: unknown) => unknown) | null,
+				onrejected?: ((reason: unknown) => unknown) | null,
+			) {
+				onrejected?.(releaseError);
+			},
+		};
+		const h1 = createBootHarness({
+			onbeforeremove: () => rejectedThenable as unknown as Promise<void>,
+		});
+		const map1 = await h1.bootToMap();
+		h1.boot.unmount();
+		await flushMicrotasks();
+		expect(h1.cleanupErrors).toEqual([releaseError]);
+		expect(map1.removed).toBe(true);
+		expect(map1.styleAttached).toBe(false);
+		for (const type of MAP_LISTENER_TYPES) expect(map1.listenerCount(type)).toBe(0);
+
+		// 2. Synchronous cleanup reporter throw and rejected cleanup reporter promise both fall back cleanly.
+		const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const syncRelease = new Error('owner release failed sync');
+			const syncReporter = new Error('cleanup reporter threw');
+			const h2 = createBootHarness({
+				onbeforeremove: () => {
+					throw syncRelease;
+				},
+				oncleanupfailure: () => {
+					throw syncReporter;
+				},
+			});
+			const map2 = await h2.bootToMap();
+			expect(() => h2.boot.unmount()).not.toThrow();
+			expect(map2.removed).toBe(true);
+			expect(map2.styleAttached).toBe(false);
+			const syncCall = consoleSpy.mock.calls.find(
+				(call) => call[0] === 'MapStage cleanup reporter failed',
+			);
+			expect(syncCall?.[1]).toBeInstanceOf(AggregateError);
+			expect((syncCall?.[1] as AggregateError).errors).toEqual([syncRelease, syncReporter]);
+
+			consoleSpy.mockClear();
+			const asyncRelease = new Error('owner release failed async');
+			const asyncReporter = new Error('cleanup reporter rejected');
+			const reporterGate = deferred<void>();
+			void reporterGate.promise.catch(() => {});
+			const h3 = createBootHarness({
+				onbeforeremove: () => {
+					throw asyncRelease;
+				},
+				oncleanupfailure: () => reporterGate.promise,
+			});
+			const map3 = await h3.bootToMap();
+			expect(() => h3.boot.unmount()).not.toThrow();
+			reporterGate.reject(asyncReporter);
+			await flushMicrotasks();
+			expect(map3.removed).toBe(true);
+			const asyncCall = consoleSpy.mock.calls.find(
+				(call) => call[0] === 'MapStage cleanup reporter failed',
+			);
+			expect(asyncCall?.[1]).toBeInstanceOf(AggregateError);
+			expect((asyncCall?.[1] as AggregateError).errors).toEqual([asyncRelease, asyncReporter]);
+		} finally {
+			consoleSpy.mockRestore();
+		}
+	});
+
+	it('contains and reports style-load disposer faults both inside the callback and on a superseding swap', async () => {
+		const basemap = (suffix: string): BasemapFile => ({
+			url: `https://example.com/city-${suffix}.pmtiles`,
+			attribution: 'Example',
+			generated_utc: '2026-07-31T00:00:00Z' as IsoUtc,
+		});
+
+		// Case A: style.load callback disposer throws after mutation; onstyleload still delivers.
+		const hA = createBootHarness();
+		const mapA = await hA.bootToMap();
+		hA.boot.syncStyle(null, 'dark');
+		hA.boot.syncStyle(basemap('a'), 'dark');
+		expect(mapA.listenerCount('style.load')).toBe(1);
+		const callbackFault = new Error('style.load off failed in callback');
+		hA.state.offCleanupFailure = { type: 'style.load', error: callbackFault };
+		expect(() => mapA.emit('style.load')).not.toThrow();
+		expect(hA.styleLoadMaps).toEqual([mapA]);
+		expect(hA.cleanupErrors).toEqual([callbackFault]);
+		expect(mapA.listenerCount('style.load')).toBe(0);
+		hA.boot.unmount();
+		expect(mapA.removed).toBe(true);
+
+		// Case B: pending style.load effect-disposer throws when superseded by a newer swap.
+		const hB = createBootHarness();
+		const mapB = await hB.bootToMap();
+		hB.boot.syncStyle(null, 'dark');
+		const cleanupFirstSwap = hB.boot.syncStyle(basemap('first'), 'dark');
+		expect(mapB.listenerCount('style.load')).toBe(1);
+		const swapFault = new Error('pending style.load off failed on swap');
+		hB.state.offCleanupFailure = { type: 'style.load', error: swapFault };
+		expect(() => cleanupFirstSwap?.()).not.toThrow();
+		expect(hB.cleanupErrors).toEqual([swapFault]);
+		expect(mapB.listenerCount('style.load')).toBe(0);
+
+		const cleanupSecondSwap = hB.boot.syncStyle(basemap('second'), 'dark');
+		expect(mapB.listenerCount('style.load')).toBe(1);
+		mapB.emit('style.load');
+		expect(hB.styleLoadMaps).toEqual([mapB]);
+		expect(mapB.listenerCount('style.load')).toBe(0);
+		cleanupSecondSwap?.();
 	});
 });

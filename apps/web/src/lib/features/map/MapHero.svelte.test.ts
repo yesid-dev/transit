@@ -1,18 +1,23 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { settled, tick, type Component } from 'svelte';
+import { settled, tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type {
+	MapStage,
 	VehicleMotionController,
 	VehicleOverlay,
 	VehicleSpriteReceipt,
 } from '#lib/components/map/index.ts';
+import { createVehicleMotionController } from '#lib/components/map/index.ts';
+import type { FilterState } from '#lib/filters/index.ts';
 import type { PublicProvider } from '#lib/providers/providers.ts';
-import type { IsoUtc, Vehicle } from '#lib/schemas/index.ts';
+import type { IsoUtc, RouteFile, Vehicle } from '#lib/schemas/index.ts';
+import { motionMode } from '#lib/stores/index.ts';
 import MapHero from './__fixtures__/MapHeroRailHarness.svelte';
 import MapHeroNavigationHarness from '../../../routes/__fixtures__/MapHeroNavigationHarness.svelte';
 import { mapHeroReceiptSignals } from './__fixtures__/MapHeroReceiptSignals.svelte';
 import MapStageStub from './__fixtures__/MapStageStub.svelte';
+import { createMapLayerFeedController } from './mapLayerModules';
 import {
 	createMapLibreSessionPort,
 	type MapSessionLivePort,
@@ -29,8 +34,14 @@ const envState = vi.hoisted(() => {
 	let currentHref = 'http://localhost/map';
 	const visitedUrls: string[] = [];
 	let publishPage: (href: string, state: Readonly<Record<string, unknown>>) => void = () => {};
+	let gotoOverride: ((target: string, options?: unknown) => Promise<void>) | null = null;
 
-	function navigateTo(target: string): Promise<void> {
+	function navigateTo(target: string, options?: unknown): Promise<void> {
+		if (gotoOverride) {
+			const handler = gotoOverride;
+			gotoOverride = null;
+			return handler(target, options);
+		}
 		const next = new URL(target, currentHref).href;
 		currentHref = next;
 		visitedUrls.push(next);
@@ -70,6 +81,9 @@ const envState = vi.hoisted(() => {
 		installPublisher(fn: (href: string, state: Readonly<Record<string, unknown>>) => void) {
 			publishPage = fn;
 		},
+		setNextGoto(fn: ((target: string, options?: unknown) => Promise<void>) | null) {
+			gotoOverride = fn;
+		},
 		goto: navigateTo,
 		reset() {
 			locale = 'en';
@@ -77,6 +91,7 @@ const envState = vi.hoisted(() => {
 			provider = undefined;
 			currentHref = 'http://localhost/map';
 			visitedUrls.length = 0;
+			gotoOverride = null;
 			publishPage(currentHref, {});
 		},
 	};
@@ -100,7 +115,7 @@ vi.mock('$app/state', async () => {
 });
 
 vi.mock('$app/navigation', () => ({
-	goto: (target: string) => envState.goto(target),
+	goto: (target: string, options?: unknown) => envState.goto(target, options),
 	beforeNavigate: () => () => {},
 	onNavigate: () => () => {},
 	afterNavigate: () => () => {},
@@ -152,6 +167,17 @@ const FIXTURE_VEHICLE: Vehicle = {
 	next_stop: 'stop-1',
 };
 
+const SECOND_GENERATION_VEHICLE: Vehicle = {
+	id: 'bus-2',
+	trip: 'second-trip',
+	lat: 45.52,
+	lon: -73.58,
+	status: 'late',
+	updated_utc: '2026-06-20T12:00:30Z' as IsoUtc,
+	route: '55',
+	next_stop: 'stop-2',
+};
+
 const FIXTURE_STOPS = [
 	{
 		id: 'stop-1',
@@ -171,11 +197,52 @@ const FIXTURE_STOPS = [
 	},
 ];
 
-function createStubPorts() {
+function fixtureRouteFile(id: string): RouteFile {
+	return {
+		id,
+		generated_utc: UTC,
+		directions: [
+			{
+				dir: 0,
+				shape: {
+					type: 'LineString',
+					coordinates: [
+						[-73.58, 45.51],
+						[-73.56, 45.51],
+					],
+				},
+			},
+		],
+	};
+}
+
+interface StubPortOptions {
+	readonly useRealMotionController?: boolean;
+	readonly deferStopsIndex?: boolean;
+	readonly initialAlerts?: MapSessionLivePort['live']['alerts'];
+}
+
+function createStubPorts(options: StubPortOptions = {}) {
 	let activeLeases = 0;
+	let leaseSubscriptions = 0;
 	let liveRunning = false;
+	let liveStopError: Error | null = null;
+	let leaseReleaseError: Error | null = null;
+	let overlayDraws = 0;
+	let lastMotionOptions: { animate?: boolean } | null = null;
+	let lastFilter: FilterState | null = null;
+	const bulkFeeds = { routes: 0, stops: 0, vehicles: 0 };
+	const requestedRoutes: Array<{ id: string; via: 'selection' | 'prefetch' }> = [];
+	const routeCache = new Map<string, RouteFile>();
 	const focusedCoords: Array<{ coord: [number, number]; minZoom: number }> = [];
 	const basePort = createMapLibreSessionPort();
+
+	let resolveDeferredStops: (() => void) | null = null;
+	const stopsGate = options.deferStopsIndex
+		? new Promise<void>((resolve) => {
+				resolveDeferredStops = resolve;
+			})
+		: null;
 
 	const mapPort: MapSessionMapPort = {
 		...basePort,
@@ -183,30 +250,48 @@ function createStubPorts() {
 			const raw = map as unknown as {
 				addSource(id: string, source: { setData: (data: unknown) => void }): void;
 			};
-			raw.addSource('route-lines', { setData: () => {} });
-			raw.addSource('stops', { setData: () => {} });
+			raw.addSource('route-lines', {
+				setData: () => {
+					bulkFeeds.routes += 1;
+				},
+			});
+			raw.addSource('stops', {
+				setData: () => {
+					bulkFeeds.stops += 1;
+				},
+			});
 			return {
 				sprites: {} as VehicleSpriteReceipt,
 				pin: { width: 44, height: 60 } as ImageData,
 			};
 		},
 		createLayerFeed() {
+			const realFeed = createMapLayerFeedController();
 			return {
-				feed(_map, ctx) {
-					if (ctx.vehicles.motion) {
-						ctx.vehicles.draw(
-							ctx.vehicles.motion,
-							ctx.vehicles.filter,
-							ctx.vehicles.alertIds,
-							ctx.vehicles.selectedId,
-						);
-					}
+				feed(map, ctx, revision) {
+					lastFilter = ctx.vehicles.filter;
+					realFeed.feed(map, ctx, revision);
 				},
 			};
 		},
 		createMotionController(publish) {
+			if (options.useRealMotionController) {
+				const real = createVehicleMotionController({}, publish);
+				return {
+					set(features, opts) {
+						bulkFeeds.vehicles += 1;
+						lastMotionOptions = opts ? { animate: opts.animate } : null;
+						real.set(features, opts);
+					},
+					destroy() {
+						real.destroy();
+					},
+				} as VehicleMotionController;
+			}
 			return {
-				set(features) {
+				set(features, opts) {
+					bulkFeeds.vehicles += 1;
+					lastMotionOptions = opts ? { animate: opts.animate } : null;
 					publish(features);
 				},
 				destroy() {},
@@ -225,6 +310,7 @@ function createStubPorts() {
 			return {
 				receipt,
 				draw(features: Parameters<VehicleOverlay['draw']>[0]) {
+					overlayDraws += 1;
 					receipt.drawSequence += 1;
 					receipt.drawable = true;
 					receipt.projectedCount = features.features.length;
@@ -252,76 +338,119 @@ function createStubPorts() {
 		fitRouteBounds: () => true,
 	};
 
+	const currentVehicles = (): Vehicle[] =>
+		mapHeroReceiptSignals.vehiclesGeneration === UTC
+			? [FIXTURE_VEHICLE]
+			: [
+					{
+						...FIXTURE_VEHICLE,
+						lat: 45.51,
+						lon: -73.568,
+						updated_utc: mapHeroReceiptSignals.vehiclesGeneration as IsoUtc,
+					},
+					SECOND_GENERATION_VEHICLE,
+				];
+
 	const liveStore: MapSessionLivePort['live'] = {
 		sourceDate: null,
-		vehicles: { generated_utc: UTC, vehicles: [FIXTURE_VEHICLE] },
-		alerts: { generated_utc: UTC, alerts: [] },
-		index: {
-			byVehicleId: new Map([[FIXTURE_VEHICLE.id, FIXTURE_VEHICLE]]),
-			byTripId: new Map(),
-			byStopId: new Map(),
-			vehiclesByRoute: new Map([['24', new Set([FIXTURE_VEHICLE.id])]]),
-			vehiclesByStop: new Map([['stop-1', new Set([FIXTURE_VEHICLE.id])]]),
+		get vehicles() {
+			return {
+				generated_utc: mapHeroReceiptSignals.vehiclesGeneration as IsoUtc,
+				vehicles: currentVehicles(),
+			};
 		},
-		familyStates: {
-			vehicles: {
-				phase: 'ready',
-				active: true,
-				lastGoodAt: Date.parse('2026-06-20T12:00:30Z'),
-				retainedGeneration: UTC,
-				health: { state: 'live', age: { seconds: 30, timestamp: null, source: 'publication' } },
-				error: null,
-				successRevision: 1,
-			},
-			trips: {
-				phase: 'idle',
-				active: false,
-				lastGoodAt: null,
-				retainedGeneration: null,
-				health: { state: 'never-loaded' },
-				error: null,
-				successRevision: 0,
-			},
-			departures: {
-				phase: 'idle',
-				active: false,
-				lastGoodAt: null,
-				retainedGeneration: null,
-				health: { state: 'never-loaded' },
-				error: null,
-				successRevision: 0,
-			},
-			alerts: {
-				phase: 'ready',
-				active: true,
-				lastGoodAt: Date.parse('2026-06-20T12:00:30Z'),
-				retainedGeneration: UTC,
-				health: { state: 'live', age: { seconds: 30, timestamp: null, source: 'publication' } },
-				error: null,
-				successRevision: 1,
-			},
-			network: {
-				phase: 'idle',
-				active: false,
-				lastGoodAt: null,
-				retainedGeneration: null,
-				health: { state: 'never-loaded' },
-				error: null,
-				successRevision: 0,
-			},
+		alerts: options.initialAlerts ?? { generated_utc: UTC, alerts: [] },
+		get index() {
+			const list = currentVehicles();
+			return {
+				byVehicleId: new Map(list.map((v) => [v.id, v])),
+				byTripId: new Map(),
+				byStopId: new Map(),
+				vehiclesByRoute: new Map([
+					['24', new Set([FIXTURE_VEHICLE.id])],
+					...(list.length > 1 ? ([['55', new Set([SECOND_GENERATION_VEHICLE.id])]] as const) : []),
+				]),
+				vehiclesByStop: new Map([['stop-1', new Set([FIXTURE_VEHICLE.id])]]),
+			};
+		},
+		get familyStates() {
+			return {
+				vehicles: {
+					phase: 'ready' as const,
+					active: true,
+					lastGoodAt: Date.parse('2026-06-20T12:00:30Z'),
+					retainedGeneration: mapHeroReceiptSignals.vehiclesGeneration as IsoUtc,
+					health: {
+						state: 'live' as const,
+						age: { seconds: 30, timestamp: null, source: 'publication' as const },
+					},
+					error: null,
+					successRevision: 1,
+				},
+				trips: {
+					phase: 'idle' as const,
+					active: false,
+					lastGoodAt: null,
+					retainedGeneration: null,
+					health: { state: 'never-loaded' as const },
+					error: null,
+					successRevision: 0,
+				},
+				departures: {
+					phase: 'idle' as const,
+					active: false,
+					lastGoodAt: null,
+					retainedGeneration: null,
+					health: { state: 'never-loaded' as const },
+					error: null,
+					successRevision: 0,
+				},
+				alerts: {
+					phase: 'ready' as const,
+					active: true,
+					lastGoodAt: Date.parse('2026-06-20T12:00:30Z'),
+					retainedGeneration: UTC,
+					health: {
+						state: 'live' as const,
+						age: { seconds: 30, timestamp: null, source: 'publication' as const },
+					},
+					error: null,
+					successRevision: 1,
+				},
+				network: {
+					phase: 'idle' as const,
+					active: false,
+					lastGoodAt: null,
+					retainedGeneration: null,
+					health: { state: 'never-loaded' as const },
+					error: null,
+					successRevision: 0,
+				},
+			};
 		},
 		start() {
 			liveRunning = true;
 		},
 		stop() {
 			liveRunning = false;
+			if (liveStopError) {
+				const err = liveStopError;
+				liveStopError = null;
+				throw err;
+			}
 		},
 		setTripScope() {},
 		subscribeFamilies() {
 			activeLeases += 1;
+			leaseSubscriptions += 1;
 			let active = true;
 			return () => {
 				if (!active) return;
+				if (leaseReleaseError) {
+					const err = leaseReleaseError;
+					leaseReleaseError = null;
+					throw err;
+				}
 				active = false;
 				activeLeases = Math.max(0, activeLeases - 1);
 			};
@@ -332,20 +461,65 @@ function createStubPorts() {
 		live: liveStore,
 		clock: mapHeroReceiptSignals.clock,
 		repositories: {
-			getRoute: async () => null,
-			getRoutesIndex: async () => ({ generated_utc: UTC, routes: [] }),
-			getStopsIndexSlim: async () => ({ generated_utc: UTC, stops: FIXTURE_STOPS }),
-			getMapRoutes: async () => [],
+			getRoute: async (id) => {
+				const cached = routeCache.get(id);
+				if (cached) return cached;
+				requestedRoutes.push({ id, via: 'selection' });
+				const route = fixtureRouteFile(id);
+				routeCache.set(id, route);
+				return route;
+			},
+			getRoutesIndex: async () => ({
+				generated_utc: UTC,
+				routes: [
+					{ id: '24', short: '24', long: 'Sherbrooke', type: 3 },
+					{ id: '55', short: '55', long: 'Saint-Laurent', type: 3 },
+				],
+			}),
+			getStopsIndexSlim: async () => {
+				if (stopsGate) await stopsGate;
+				return { generated_utc: UTC, stops: FIXTURE_STOPS };
+			},
+			getMapRoutes: async (ids) =>
+				ids.map((id) => {
+					const cached = routeCache.get(id);
+					if (cached) return cached;
+					requestedRoutes.push({ id, via: 'prefetch' });
+					const route = fixtureRouteFile(id);
+					routeCache.set(id, route);
+					return route;
+				}),
 			getMapRouteDirections: async () => ({}),
 			getBasemap: async () => null,
 		},
 	};
 
 	return {
-		stage: MapStageStub as unknown as Component<Record<string, unknown>>,
+		stage: MapStageStub as unknown as typeof MapStage,
 		mapPort,
 		livePort,
 		focusedCoords,
+		requestedRoutes,
+		bulkFeeds,
+		resolveStops: () => resolveDeferredStops?.(),
+		setLiveStopError(err: Error | null) {
+			liveStopError = err;
+		},
+		setLeaseReleaseError(err: Error | null) {
+			leaseReleaseError = err;
+		},
+		get overlayDraws() {
+			return overlayDraws;
+		},
+		get lastMotionOptions() {
+			return lastMotionOptions;
+		},
+		get lastFilter() {
+			return lastFilter;
+		},
+		get leaseSubscriptions() {
+			return leaseSubscriptions;
+		},
 		get activeLeases() {
 			return activeLeases;
 		},
@@ -365,6 +539,7 @@ function peekText(container: HTMLElement): string {
 beforeEach(() => {
 	envState.reset();
 	mapHeroReceiptSignals.reset();
+	motionMode.set('raw');
 });
 
 afterEach(async () => {
@@ -694,5 +869,486 @@ describe('MapHero UI state and DOM bindings', () => {
 		for (const count of Object.values(mapHeroReceiptSignals.mapStageListenerCounts)) {
 			expect(count).toBe(0);
 		}
+	});
+
+	it('covers all five motion prefetch rules across raw, smooth, selected route reuse, newly polled route, and raw linework', async () => {
+		envState.isDesktop = true;
+
+		// 1. Cold raw map never prefetches shapes for a non-empty routed fleet.
+		const coldPorts = createStubPorts();
+		const coldView = render(MapHero, {
+			props: { stage: coldPorts.stage, mapPort: coldPorts.mapPort, livePort: coldPorts.livePort },
+		});
+		await tick();
+		expect(coldPorts.requestedRoutes).toEqual([]);
+
+		// 2. Toggling raw -> smooth prefetches route 24 immediately without a vehicle poll.
+		motionMode.set('smooth');
+		await waitFor(() => expect(coldPorts.requestedRoutes).toEqual([{ id: '24', via: 'prefetch' }]));
+
+		// 4. Newly polled route 55 prefetches while smooth mode is active.
+		mapHeroReceiptSignals.setVehiclesGeneration('2026-06-20T12:00:30Z');
+		await waitFor(() =>
+			expect(coldPorts.requestedRoutes).toEqual([
+				{ id: '24', via: 'prefetch' },
+				{ id: '55', via: 'prefetch' },
+			]),
+		);
+		coldView.unmount();
+
+		// 3 & 5. Raw mode fetches selected route linework independently and reuses it after closing and enabling smooth.
+		motionMode.set('raw');
+		mapHeroReceiptSignals.reset();
+		const reusePorts = createStubPorts();
+		render(MapHero, {
+			props: {
+				stage: reusePorts.stage,
+				mapPort: reusePorts.mapPort,
+				livePort: reusePorts.livePort,
+			},
+		});
+		await tick();
+		expect(reusePorts.requestedRoutes).toEqual([]);
+
+		await fireEvent.click(screen.getByTestId('map-stage-stub-pick-vehicle'));
+		await waitFor(() =>
+			expect(reusePorts.requestedRoutes).toEqual([{ id: '24', via: 'selection' }]),
+		);
+		await settled();
+		await fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+		await settled();
+
+		motionMode.set('smooth');
+		await tick();
+		await settled();
+		// Route 24 was already cached by selection, so smooth prefetch issues no duplicate request.
+		expect(reusePorts.requestedRoutes).toEqual([{ id: '24', via: 'selection' }]);
+	});
+
+	it('waits for each new map to reach first idle before resuming saved smooth motion', async () => {
+		motionMode.set('smooth');
+		for (let visit = 0; visit < 2; visit += 1) {
+			const ports = createStubPorts();
+			const view = render(MapHero, {
+				props: { stage: ports.stage, mapPort: ports.mapPort, livePort: ports.livePort },
+			});
+			await tick();
+			expect(ports.lastMotionOptions).toEqual({ animate: false });
+			expect(motionMode.current).toBe('smooth');
+
+			await fireEvent.click(screen.getByTestId('map-stage-stub-idle'));
+			await tick();
+			expect(ports.lastMotionOptions).toEqual({ animate: true });
+			view.unmount();
+		}
+	});
+
+	it('updates motion only on a live generation and never re-feeds on clock ticks', async () => {
+		motionMode.set('smooth');
+		const ports = createStubPorts();
+		render(MapHero, {
+			props: { stage: ports.stage, mapPort: ports.mapPort, livePort: ports.livePort },
+		});
+		await fireEvent.click(screen.getByTestId('map-stage-stub-idle'));
+		await tick();
+		const beforeClock = { ...ports.bulkFeeds };
+
+		for (let second = 0; second < 5; second += 1) {
+			mapHeroReceiptSignals.advanceClock(1_000);
+			await tick();
+		}
+		expect(ports.bulkFeeds).toEqual(beforeClock);
+
+		mapHeroReceiptSignals.setVehiclesGeneration('2026-06-20T12:00:30Z');
+		await tick();
+		expect(ports.bulkFeeds).toEqual({
+			routes: beforeClock.routes,
+			stops: beforeClock.stops,
+			vehicles: beforeClock.vehicles + 1,
+		});
+	});
+
+	it('keeps a settled hover storm off bulk feeds, route reads, and live-family leases', async () => {
+		motionMode.set('smooth');
+		const ports = createStubPorts();
+		render(MapHero, {
+			props: { stage: ports.stage, mapPort: ports.mapPort, livePort: ports.livePort },
+		});
+		await fireEvent.click(screen.getByTestId('map-stage-stub-idle'));
+		await settled();
+		await tick();
+
+		const before = {
+			feeds: { ...ports.bulkFeeds },
+			routes: ports.requestedRoutes.length,
+			leases: ports.leaseSubscriptions,
+		};
+
+		for (let i = 0; i < 4; i += 1) {
+			await fireEvent.click(screen.getByTestId('map-stage-stub-hover-vehicle'));
+			await fireEvent.click(screen.getByTestId('map-stage-stub-hover-stop'));
+		}
+		await fireEvent.click(screen.getByTestId('map-stage-stub-mouseleave'));
+		await tick();
+
+		expect(ports.bulkFeeds).toEqual(before.feeds);
+		expect(ports.requestedRoutes.length).toBe(before.routes);
+		expect(ports.leaseSubscriptions).toBe(before.leases);
+	});
+
+	it('reacts to reduced motion by snapping and cancelling the pending animated upload', async () => {
+		const originalMatchMedia = window.matchMedia;
+		let reduced = false;
+		const listeners = new Set<(event: MediaQueryListEvent) => void>();
+		const frames = new Map<number, FrameRequestCallback>();
+		let nextFrame = 0;
+		vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+			const id = ++nextFrame;
+			frames.set(id, cb);
+			return id;
+		});
+		vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+			frames.delete(id);
+		});
+		Object.defineProperty(window, 'matchMedia', {
+			configurable: true,
+			value: (query: string) =>
+				({
+					matches: query === '(prefers-reduced-motion: reduce)' ? reduced : false,
+					media: query,
+					addEventListener: (_type: string, fn: (event: MediaQueryListEvent) => void) => {
+						if (query === '(prefers-reduced-motion: reduce)') listeners.add(fn);
+					},
+					removeEventListener: (_type: string, fn: (event: MediaQueryListEvent) => void) => {
+						listeners.delete(fn);
+					},
+				}) as unknown as MediaQueryList,
+		});
+		try {
+			motionMode.set('smooth');
+			const ports = createStubPorts({ useRealMotionController: true });
+			render(MapHero, {
+				props: { stage: ports.stage, mapPort: ports.mapPort, livePort: ports.livePort },
+			});
+			await fireEvent.click(screen.getByTestId('map-stage-stub-idle'));
+			await settled();
+			await tick();
+			mapHeroReceiptSignals.setVehiclesGeneration('2026-06-20T12:00:30Z');
+			await tick();
+			expect(ports.lastMotionOptions).toEqual({ animate: true });
+			const pendingEntry = [...frames.entries()][0];
+			expect(pendingEntry).toBeDefined();
+
+			reduced = true;
+			for (const listener of listeners) {
+				listener({ matches: true } as MediaQueryListEvent);
+			}
+			await tick();
+			expect(ports.lastMotionOptions).toEqual({ animate: false });
+			const drawsAfterSnap = ports.overlayDraws;
+			pendingEntry![1](0);
+			expect(ports.overlayDraws).toBe(drawsAfterSnap);
+		} finally {
+			Object.defineProperty(window, 'matchMedia', {
+				configurable: true,
+				value: originalMatchMedia,
+			});
+		}
+	});
+
+	it('isolates throwing live.stop and throwing selection-lease release without skipping sibling teardown owners', async () => {
+		envState.isDesktop = true;
+		const consoleErrors: unknown[][] = [];
+		const spy = vi.spyOn(console, 'error').mockImplementation((...args) => {
+			consoleErrors.push(args);
+		});
+		try {
+			// Case 1: live.stop throws.
+			const stopError = new Error('live stop failed');
+			const stopPorts = createStubPorts();
+			stopPorts.setLiveStopError(stopError);
+			const first = render(MapHeroNavigationHarness, {
+				props: { stage: stopPorts.stage, mapPort: stopPorts.mapPort, livePort: stopPorts.livePort },
+			});
+			await fireEvent.click(screen.getByTestId('map-stage-stub-pick-vehicle'));
+			await screen.findByRole('button', { name: 'Clear selection' });
+			envState.setPageUrl('http://localhost/lines');
+			await settled();
+			await tick();
+
+			expect(screen.getByRole('heading', { level: 1, name: 'Lines' })).toBeInTheDocument();
+			expect(stopPorts.activeLeases).toBe(0);
+			expect(mapHeroReceiptSignals.mapStageSourceCounts).toEqual({});
+			expect(consoleErrors).toContainEqual(['MapHero cleanup failed', stopError]);
+			first.unmount();
+
+			// Case 2: selection lease release throws on first try, sibling live.stop runs and lease retries to zero.
+			consoleErrors.length = 0;
+			envState.setPageUrl('http://localhost/map');
+			const leaseError = new Error('selection lease release failed');
+			const leasePorts = createStubPorts();
+			leasePorts.setLeaseReleaseError(leaseError);
+			render(MapHeroNavigationHarness, {
+				props: {
+					stage: leasePorts.stage,
+					mapPort: leasePorts.mapPort,
+					livePort: leasePorts.livePort,
+				},
+			});
+			await fireEvent.click(screen.getByTestId('map-stage-stub-pick-vehicle'));
+			await screen.findByRole('button', { name: 'Clear selection' });
+			envState.setPageUrl('http://localhost/lines');
+			await settled();
+			await tick();
+
+			expect(screen.getByRole('heading', { level: 1, name: 'Lines' })).toBeInTheDocument();
+			expect(leasePorts.liveRunning).toBe(false);
+			expect(leasePorts.activeLeases).toBe(0);
+			expect(mapHeroReceiptSignals.mapStageSourceCounts).toEqual({});
+			expect(consoleErrors).toContainEqual(['MapHero cleanup failed', leaseError]);
+		} finally {
+			spy.mockRestore();
+		}
+	});
+
+	it('keeps a device fix alive across later navigation, ignores post-destroy callbacks, replays device focus after recovery, and opens nearby stop without a stop filter', async () => {
+		envState.isDesktop = true;
+		const position = {
+			coords: {
+				latitude: 45.5105,
+				longitude: -73.5705,
+				accuracy: 12,
+				altitude: null,
+				altitudeAccuracy: null,
+				heading: null,
+				speed: null,
+				toJSON: () => ({}),
+			},
+			timestamp: Date.parse('2026-06-20T12:00:30Z'),
+			toJSON: () => ({}),
+		} as GeolocationPosition;
+		Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true });
+
+		// 1. Device callback delivered after owner destruction is ignored.
+		let deliverLate!: PositionCallback;
+		Object.defineProperty(navigator, 'geolocation', {
+			configurable: true,
+			value: {
+				getCurrentPosition: (success: PositionCallback) => {
+					deliverLate = success;
+				},
+			},
+		});
+		const destroyedPorts = createStubPorts();
+		const destroyedView = render(MapHero, {
+			props: {
+				stage: destroyedPorts.stage,
+				mapPort: destroyedPorts.mapPort,
+				livePort: destroyedPorts.livePort,
+			},
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Stops near me' }));
+		const beforeDestroyFocus = destroyedPorts.focusedCoords.length;
+		const beforeDestroyUrls = envState.visitedUrls.length;
+		destroyedView.unmount();
+		deliverLate(position);
+		await tick();
+		expect(destroyedPorts.focusedCoords.length).toBe(beforeDestroyFocus);
+		expect(envState.visitedUrls.length).toBe(beforeDestroyUrls);
+
+		// 2. Device fix survives a later navigation dropping near params, and nearby-stop pick writes no stop filter.
+		Object.defineProperty(navigator, 'geolocation', {
+			configurable: true,
+			value: { getCurrentPosition: (success: PositionCallback) => success(position) },
+		});
+		const livePorts = createStubPorts();
+		const liveView = render(MapHero, {
+			props: { stage: livePorts.stage, mapPort: livePorts.mapPort, livePort: livePorts.livePort },
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Stops near me' }));
+		await waitFor(() =>
+			expect(screen.getByRole('button', { name: 'Clear location' })).toBeTruthy(),
+		);
+		// Nearby-stop pick opens detail and focuses without writing a stop filter.
+		await fireEvent.click(await screen.findByRole('link', { name: /Sherbrooke \/ Saint-Denis/u }));
+		await waitFor(() => {
+			expect(
+				screen
+					.getAllByRole('heading', { level: 2 })
+					.some((heading) => /Sherbrooke/u.test(heading.textContent ?? '')),
+			).toBe(true);
+		});
+		expect(livePorts.focusedCoords.at(-1)?.coord).toEqual([-73.57, 45.51]);
+		for (const visited of envState.visitedUrls) {
+			expect(new URL(visited).searchParams.has('stop')).toBe(false);
+		}
+		// Closing detail returns to nearby stops; later navigation dropping near params keeps the device fix alive.
+		await fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+		envState.setPageUrl('http://localhost/map?route=55');
+		await tick();
+		expect(screen.getByRole('button', { name: 'Clear location' })).toBeTruthy();
+		liveView.unmount();
+
+		// 3. Device-origin focus requested while map is absent replays on recovery without writing near params.
+		envState.reset();
+		envState.isDesktop = true;
+		const recoveryPorts = createStubPorts();
+		render(MapHero, {
+			props: {
+				stage: recoveryPorts.stage,
+				mapPort: recoveryPorts.mapPort,
+				livePort: recoveryPorts.livePort,
+			},
+		});
+		await fireEvent.click(screen.getByTestId('map-stage-stub-pick-vehicle'));
+		recoveryPorts.focusedCoords.length = 0;
+		await fireEvent.click(screen.getByTestId('map-stage-stub-begin-recovery'));
+		await fireEvent.click(screen.getByRole('button', { name: 'Stops near me' }));
+		await tick();
+		expect(recoveryPorts.focusedCoords).toEqual([]);
+
+		await fireEvent.click(screen.getByTestId('map-stage-stub-complete-recovery'));
+		await tick();
+		expect(recoveryPorts.focusedCoords).toEqual([{ coord: [-73.5705, 45.5105], minZoom: 14 }]);
+		for (const visited of envState.visitedUrls) {
+			expect(new URL(visited).searchParams.has('near')).toBe(false);
+		}
+	});
+
+	it('waits for the stop index before focusing once and stripping the one-shot focus param', async () => {
+		envState.setPageUrl('http://localhost/map?focus=stop:stop-1');
+		const ports = createStubPorts({ deferStopsIndex: true });
+		render(MapHero, {
+			props: { stage: ports.stage, mapPort: ports.mapPort, livePort: ports.livePort },
+		});
+		await tick();
+		expect(ports.focusedCoords).toEqual([]);
+		expect(envState.visitedUrls).toEqual([]);
+
+		ports.resolveStops();
+		await waitFor(() => expect(ports.focusedCoords).toHaveLength(1));
+		expect(ports.focusedCoords[0]!.coord).toEqual([-73.57, 45.51]);
+		expect(envState.visitedUrls).toHaveLength(1);
+		expect(new URL(envState.visitedUrls[0]!).search).toBe('');
+
+		await tick();
+		expect(ports.focusedCoords).toHaveLength(1);
+	});
+
+	it('keeps a superseded explicit detail filter after its stale-token rejection and preserves it when detail closes', async () => {
+		envState.isDesktop = true;
+		const ports = createStubPorts();
+		render(MapHero, {
+			props: { stage: ports.stage, mapPort: ports.mapPort, livePort: ports.livePort },
+		});
+		await fireEvent.click(screen.getByTestId('map-stage-stub-pick-vehicle'));
+		const close = await screen.findByRole('button', { name: 'Clear selection' });
+
+		// Simulate a filter write whose goto rejects as aborted, followed by the committed route URL.
+		let rejectedTarget = '';
+		envState.setNextGoto((target) => {
+			rejectedTarget = target;
+			return Promise.reject(new Error('navigation aborted'));
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Map filters' }));
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'Late' }));
+		await tick();
+		expect(rejectedTarget).toContain('status=late');
+
+		envState.setPageUrl('http://localhost/map?selectedVehicle=bus-1&route=24');
+		await tick();
+		await fireEvent.click(close);
+		await tick();
+
+		await waitFor(() => {
+			expect(ports.lastFilter?.routes.has('24')).toBe(true);
+			expect(ports.lastFilter?.vehicles.has('bus-1')).toBe(false);
+		});
+		expect(new URL(envState.currentHref).searchParams.has('selectedVehicle')).toBe(false);
+	});
+
+	it('reaches physical zero on listeners, sources, feature state, and live leases across three map-to-lines round trips', async () => {
+		envState.isDesktop = true;
+		const ports = createStubPorts();
+		render(MapHeroNavigationHarness, {
+			props: { stage: ports.stage, mapPort: ports.mapPort, livePort: ports.livePort },
+		});
+
+		for (let round = 0; round < 3; round += 1) {
+			if (round > 0) {
+				envState.setPageUrl('http://localhost/map');
+				await settled();
+				await tick();
+			}
+			await fireEvent.click(screen.getByTestId('map-stage-stub-pick-vehicle'));
+			await screen.findByRole('button', { name: 'Clear selection' });
+			expect(ports.liveRunning).toBe(true);
+			expect(ports.activeLeases).toBe(1);
+			expect(mapHeroReceiptSignals.mapStageSourceCounts).toEqual({
+				'route-lines': 1,
+				stops: 1,
+			});
+
+			envState.setPageUrl('http://localhost/lines');
+			await settled();
+			await tick();
+			expect(screen.getByRole('heading', { level: 1, name: 'Lines' })).toBeInTheDocument();
+			expect(ports.liveRunning).toBe(false);
+			expect(ports.activeLeases).toBe(0);
+			expect(mapHeroReceiptSignals.mapStageSourceCounts).toEqual({});
+			expect(mapHeroReceiptSignals.mapStageFeatureStateCount).toBe(0);
+			for (const count of Object.values(mapHeroReceiptSignals.mapStageListenerCounts)) {
+				expect(count).toBe(0);
+			}
+		}
+	});
+
+	it('keeps a provider without an alert feed unavailable even when a snapshot contains alerts', async () => {
+		envState.provider = {
+			id: 'fixture',
+			labels: {
+				en: { city: 'Fixture City', operator: 'Fixture Transit' },
+				fr: { city: 'Ville Test', operator: 'Transport Test' },
+			},
+			inputs: { i3_alerts: false, service_alerts: false },
+			lines_without_live_data: [],
+			alert_links: {},
+		} as unknown as PublicProvider;
+		envState.setPageUrl('http://localhost/map?provider=fixture&alert=has_alert');
+		const ports = createStubPorts({
+			initialAlerts: {
+				generated_utc: UTC,
+				alerts: [
+					{
+						id: 'alert-1',
+						header_en: 'Detour',
+						header_fr: 'Detour',
+						routes: ['24'],
+						stops: ['stop-1'],
+					} as unknown as MapSessionLivePort['live']['alerts'] extends {
+						alerts: (infer A)[];
+					} | null
+						? A
+						: never,
+				],
+			},
+		});
+		const { container } = render(MapHero, {
+			props: { stage: ports.stage, mapPort: ports.mapPort, livePort: ports.livePort },
+		});
+
+		await waitFor(() =>
+			expect(new URL(envState.currentHref).searchParams.has('alert')).toBe(false),
+		);
+		expect(screen.queryByRole('button', { name: /With notices/i })).toBeNull();
+		await waitFor(() =>
+			expect(container.querySelector('.map-hero')).toHaveAttribute(
+				'data-motion-vehicle-count',
+				'1',
+			),
+		);
+		await fireEvent.click(screen.getByTestId('map-stage-stub-pick-vehicle'));
+		expect(await screen.findByRole('link', { name: 'Vehicle bus-1' })).toBeVisible();
+		expect(screen.queryByText('No alerts attached')).not.toBeInTheDocument();
 	});
 });

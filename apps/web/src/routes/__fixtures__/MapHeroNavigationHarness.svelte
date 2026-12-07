@@ -1,11 +1,11 @@
 <script lang="ts">
-	import type { Component } from 'svelte';
+	import type { MapStage } from '#lib/components/map/index.ts';
 	import { page } from '$app/state';
 	import MapHero from '#lib/features/map/__fixtures__/MapHeroRailHarness.svelte';
 	import type { MapSessionLivePort, MapSessionMapPort } from '#lib/features/map/mapSession.ts';
 
 	interface Props {
-		stage?: Component<Record<string, unknown>>;
+		stage?: typeof MapStage;
 		mapPort?: MapSessionMapPort;
 		livePort?: Partial<MapSessionLivePort>;
 	}

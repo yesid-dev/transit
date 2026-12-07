@@ -288,4 +288,46 @@ describe('MapStage DOM bindings', () => {
 		summary.click();
 		expect(details.open).toBe(false);
 	});
+
+	it('preserves an in-flight style.load listener across unrelated prop changes', async () => {
+		const maps: DomMapAdapter[] = [];
+		const styleLoads: unknown[] = [];
+		const baseProps = {
+			importers: createStageImporters(maps),
+			bounds: STAGE_BOUNDS,
+			basemap: null as { url: string; attribution: string; generated_utc: `${string}Z` } | null,
+			theme: 'dark' as const,
+			customAttribution: null as string | null,
+			onstyleload: (map: unknown) => styleLoads.push(map),
+		};
+		const view = render(Stage, { props: baseProps });
+		await waitFor(() => expect(maps).toHaveLength(1));
+		const instance = maps[0]!;
+		instance.emit('load');
+		instance.emit('idle');
+		await tick();
+
+		const nextBasemap = {
+			url: 'https://example.com/city.pmtiles',
+			attribution: 'Example',
+			generated_utc: '2026-07-31T00:00:00Z' as const,
+		};
+		await view.rerender({ ...baseProps, basemap: nextBasemap });
+		await tick();
+		expect(instance.handlers.get('style.load')?.size).toBe(1);
+
+		// Unrelated prop updates (attribution, bounds) must not tear down the pending style.load listener.
+		await view.rerender({
+			...baseProps,
+			basemap: nextBasemap,
+			customAttribution: 'Updated licence line',
+			bounds: [-74.1, 45.1, -73.1, 45.9],
+		});
+		await tick();
+		expect(instance.handlers.get('style.load')?.size).toBe(1);
+
+		instance.emit('style.load');
+		expect(styleLoads).toEqual([instance]);
+		expect(instance.handlers.get('style.load')?.size).toBe(0);
+	});
 });

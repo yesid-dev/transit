@@ -161,9 +161,20 @@
 		untrack(() => boot.syncCameraInputs(values, cameraInputs));
 	});
 
+	const styleIdentity = $derived(
+		basemap === undefined
+			? undefined
+			: basemap
+				? `${basemap.url}\0${basemap.attribution ?? ''}`
+				: null,
+	);
+	const styleTheme = $derived(theme);
+
 	$effect(() => {
 		void map;
-		return boot.syncStyle(basemap, theme);
+		void styleIdentity;
+		const nextTheme = styleTheme;
+		return untrack(() => boot.syncStyle(basemap, nextTheme));
 	});
 </script>
 
