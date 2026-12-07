@@ -1,0 +1,97 @@
+# STL, Société de transport de Laval (Laval, QC).
+# Keyless HTTPS static GTFS and GTFS-Realtime feeds; RT access granted 2026-12-07.
+# Feeds refresh once per minute; keep realtime polling at 60 s.
+# Note: GTF_STL.zip currently prefixes static route_id, trip_id, stop_id, service_id
+# and shape_id with the booking code (e.g. OCTO26), while GTFS-RT emits unprefixed IDs.
+# Raw capture archives unmodified feeds immediately; live/clean matching requires
+# generic static-schedule ID prefix normalization before promotion to public.
+
+declaration: 2
+id: stl
+name: Société de transport de Laval
+labels:
+  en: {city: Laval, operator: STL}
+  fr: {city: Laval, operator: STL, city_of: "de Laval"}
+timezone: America/Toronto
+default_locale: fr
+feed_languages: [fr, en]
+website: https://stlaval.ca/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-08"
+licence:
+  name: Conditions d'utilisation des données ouvertes de la STL
+  terms_url: https://stlaval.ca/affaires/donnees-ouvertes
+  review: accepted
+download_licence:
+  checked_on: "2026-12-07"
+  name:
+    en: "STL Open Data Terms of Use"
+    fr: "Conditions d'utilisation des données ouvertes de la STL"
+  attribution:
+    en: "Contains open data from the Société de transport de Laval (STL)."
+    fr: "Contient des données ouvertes provenant de la Société de transport de Laval (STL)."
+  url:
+    en: https://stlaval.ca/affaires/donnees-ouvertes
+    fr: https://stlaval.ca/affaires/donnees-ouvertes
+  limits:
+    en: "The STL grants non-exclusive, limited and revocable rights to use, reproduce and redistribute its open data, while retaining all intellectual property rights. The data is provided as is, without warranty, and may be modified or withdrawn without notice. STL official marks, logos and copyrighted material may not be used without prior written authorization."
+    fr: "La STL accorde des droits non exclusifs, limités et révocables d'utilisation, de reproduction et de redistribution de ses données ouvertes, tout en conservant tous ses droits de propriété intellectuelle. Les données sont fournies telles quelles, sans garantie, et peuvent être modifiées ou retirées sans préavis. Les marques officielles, logos et contenus protégés par droit d'auteur de la STL ne peuvent être utilisés sans autorisation écrite préalable."
+  non_endorsement:
+    en: "Transit is independent of the STL. The STL does not sponsor or endorse Transit."
+    fr: "Transit est indépendant de la STL. La STL ne commandite ni n'approuve Transit."
+  source: {en: "the STL", fr: "de la STL"}
+attribution:
+  en: "Contains open data from the Société de transport de Laval (STL)."
+  fr: "Contient des données ouvertes provenant de la Société de transport de Laval (STL)."
+reading_population: vehicle_evidence
+live_source_lag_seconds: 60
+# 60 s source refresh cadence: allow up to two missed polls before marking a capture gap.
+max_gap_seconds: 180
+alert_links:
+  en: https://stlaval.ca/en/status/notices
+  fr: https://stlaval.ca/service/avis
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://www.stlaval.ca/datas/opendata/GTF_STL.zip
+    url_env: STL_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:17 UTC (01:17 EST / 02:17 EDT).
+    phase_seconds: 22620
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://apps.stl.laval.qc.ca/googlefeedtempsreel/v2/VehiculePositions.pb
+    url_env: STL_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 60
+    phase_seconds: 26
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://apps.stl.laval.qc.ca/googlefeedtempsreel/v2/TripUpdates.pb
+    url_env: STL_RT_TRIP_UPDATES_URL
+    every_seconds: 60
+    phase_seconds: 31
+  - family: alerts
+    format: gtfs-rt
+    url: https://apps.stl.laval.qc.ca/googlefeedtempsreel/v2/ServiceAlerts.pb
+    url_env: STL_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 135
+
+# Live verification on 2026-12-07 confirmed vehicle positions omit occupancy and
+# set vehicle.label equal to vehicle.id (no distinct rider-facing fleet label).
+unpublished_vehicle_fields: [occupancy]
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/stl/static/basemap/laval.pmtiles
+  basemap_bounds: [-74.50, 45.10, -73.00, 46.15]
+  posters_url: /map/basemap-laval-posters.json
+overrides:
+  # Reading filter padded beyond verified stops bbox [-73.913188, 45.513228, -73.534375, 45.699302].
+  bounds: [-74.05, 45.45, -73.45, 45.78]
+  fit_bounds: [-73.92, 45.51, -73.53, 45.70]
+  max_bounds: [-74.25, 45.35, -73.30, 45.88]
+  geocode_context: Laval, Québec
