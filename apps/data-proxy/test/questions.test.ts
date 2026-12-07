@@ -668,6 +668,77 @@ test("warming is still subject to engine backpressure", async (t) => {
   assert.equal(f.visitors.length, 0);
 });
 
+test("a concurrent visitor does not inherit a warm request's 503 Retry-After", async (t) => {
+  let releaseWarm!: () => void;
+  const warmGate = new Promise<void>((resolve) => {
+    releaseWarm = resolve;
+  });
+  let warmStarted!: () => void;
+  const warmInFlight = new Promise<void>((resolve) => {
+    warmStarted = resolve;
+  });
+  const f = fixture(t, async (request) => {
+    if (request.headers.get("x-transit-warm") === "1") {
+      warmStarted();
+      await warmGate;
+      return Response.json({ message: "busy, try again" }, {
+        status: 503, headers: { "retry-after": "2", "x-transit-warm-reason": "visitor_active" },
+      });
+    }
+    return Response.json(ANSWER);
+  });
+
+  const warmPromise = f.fetch(MEASURE.replace("/v2/", "/v2/internal/warm/"), {
+    authorization: "Bearer fixture-token",
+  });
+  let warmResponse: Response;
+  try {
+    await warmInFlight;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const visitorResponse = await Promise.race([
+      f.fetch(MEASURE),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("visitor waited on in-flight warm request")),
+          500,
+        );
+      }),
+    ]).finally(() => {
+      if (timer !== undefined) clearTimeout(timer);
+    });
+    assert.equal(visitorResponse.status, 200);
+    assert.deepEqual(await visitorResponse.json(), ANSWER);
+  } finally {
+    releaseWarm();
+    warmResponse = await warmPromise;
+  }
+  assert.equal(warmResponse.status, 503);
+  assert.equal(warmResponse.headers.get("retry-after"), "2");
+  assert.equal(warmResponse.headers.get("x-transit-warm-reason"), "visitor_active");
+  assert.equal(f.requests.length, 2);
+  assert.equal(at(f.requests, 0).headers.get("x-transit-warm"), "1");
+  assert.equal(at(f.requests, 1).headers.get("x-transit-warm"), null);
+});
+
+test("warm 503 forwards valid x-transit-warm-reason on index reads and omits it on public reads", async (t) => {
+  const f = fixture(t, () => Response.json({ message: "busy, try again" }, {
+    status: 503,
+    headers: { "retry-after": "2", "x-transit-warm-reason": "cooldown" },
+  }));
+  const warmIndex = await f.fetch("/v2/internal/warm/demo/schedule-index", {
+    authorization: "Bearer fixture-token",
+  });
+  assert.equal(warmIndex.status, 503);
+  assert.equal(warmIndex.headers.get("retry-after"), "2");
+  assert.equal(warmIndex.headers.get("x-transit-warm-reason"), "cooldown");
+
+  const publicMeasure = await f.fetch(MEASURE);
+  assert.equal(publicMeasure.status, 503);
+  assert.equal(publicMeasure.headers.get("retry-after"), "2");
+  assert.equal(publicMeasure.headers.get("x-transit-warm-reason"), null);
+});
+
 test("dated warm reads can finish beyond the public origin timeout", async (t) => {
   const now = Date.now();
   t.mock.method(Date, "now", () => now);

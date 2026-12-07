@@ -152,6 +152,7 @@ export interface ReadVersionedOptions {
   kvTtl?: number;
   awaitSharedWrite?: boolean;
   alwaysPersist?: boolean;
+  shareInFlight?: boolean;
   signal?: AbortSignal;
   fallbackResponse: () => Response;
   fetch: () => Promise<VersionedFetchResult>;
@@ -693,6 +694,7 @@ export function createAnswerCache({
     kvTtl = LAST_GOOD_TTL,
     awaitSharedWrite = false,
     alwaysPersist = false,
+    shareInFlight = true,
     signal,
     fallbackResponse,
     fetch: fetchFresh,
@@ -817,13 +819,13 @@ export function createAnswerCache({
           sharedPersisted,
         };
       } finally {
-        if (flightKey && refreshState.inFlight.get(flightKey) === flightPromise) {
+        if (flightKey && shareInFlight && refreshState.inFlight.get(flightKey) === flightPromise) {
           refreshState.inFlight.delete(flightKey);
         }
       }
     })();
 
-    if (flightKey) {
+    if (flightKey && shareInFlight) {
       refreshState.inFlight.set(flightKey, flightPromise);
       schedule(flightPromise);
     }
