@@ -35,6 +35,7 @@ from transit_ops.ingestion.common import (
 )
 from transit_ops.ingestion.storage import S3BronzeStorage
 from transit_ops.providers.registry import load_provider_manifest
+from transit_ops.providers.schedule_archive import ArchiveScheduleContext
 from transit_ops.stretch_day import stretch_key_prefix
 
 DAY = date(2026, 6, 1)
@@ -2352,29 +2353,91 @@ def _demo_schedule(
 def test_clean_day_bounds_forecasts_on_time_and_delay_but_keeps_gps_stopped_actuals(
     tmp_path: Path,
 ) -> None:
-    # Long trip (12:00..13:30) so a GPS-verified STOPPED_AT reading at stop2 (12:05)
-    # that is >3 h late (+11_100 s, at 15:10) remains within the trip instance window.
-    schedules = _demo_schedule(tmp_path, times=("12:00:00", "12:05:00", "13:30:00"))
+    # Build two trips: t1 tests forecast promotion and prediction sampling within
+    # coverage; t2 has a longer span (12:00..13:30) so a GPS-verified STOPPED_AT
+    # actual >3 h late (+11_100 s at stop2) stays inside the trip instance window.
+    day = DAY
+    zip_path = tmp_path / "demo_bounds.zip"
+    with ZipFile(zip_path, "w") as archive:
+        archive.writestr("routes.txt", "route_id,route_type\nr1,3\n")
+        archive.writestr(
+            "trips.txt",
+            "route_id,service_id,trip_id,direction_id\nr1,s,t1,0\nr1,s,t2,0\n",
+        )
+        archive.writestr(
+            "stops.txt",
+            "stop_id,stop_name,stop_lat,stop_lon\n"
+            "stop1,Stop 1,45.5000,-73.6000\n"
+            "stop2,Stop 2,45.5100,-73.6000\n"
+            "stop3,Stop 3,45.5200,-73.6000\n",
+        )
+        archive.writestr(
+            "stop_times.txt",
+            "trip_id,stop_sequence,stop_id,arrival_time,departure_time\n"
+            "t1,10,stop1,12:00:00,12:00:00\n"
+            "t1,20,stop2,12:02:00,12:02:00\n"
+            "t1,30,stop3,12:05:00,12:05:00\n"
+            "t2,10,stop1,12:00:00,12:00:00\n"
+            "t2,20,stop2,12:05:00,12:05:00\n"
+            "t2,30,stop3,13:30:00,13:30:00\n",
+        )
+        archive.writestr(
+            "calendar_dates.txt",
+            "service_id,date,exception_type\n"
+            + "".join(f"s,{day + timedelta(days=offset):%Y%m%d},1\n" for offset in range(-1, 2)),
+        )
+    raw = zip_path.read_bytes()
+    context = ArchiveScheduleContext(
+        provider_id="demo",
+        dataset_version_id=1,
+        edition_sha256=sha256(raw).hexdigest(),
+        archive_bytes=raw,
+        service_dates=(day - timedelta(days=1), day, day + timedelta(days=1)),
+        timezone=ZoneInfo("America/Toronto"),
+    )
+    schedules = {d: context for d in (day - timedelta(days=1), day, day + timedelta(days=1))}
     zone = ZoneInfo("America/Toronto")
     t12 = datetime.combine(DAY, time(12, 0), zone).astimezone(UTC)
 
-    # Bogus forecasts beyond the 3 h sanity bound on both absolute time and delay.
-    tu_bad = _feed(t12 + timedelta(minutes=2))
+    # Bogus forecasts beyond the 3 h sanity bound:
+    # - stop1 (time) and stop2 (delay) are >3 h early and fall BEFORE passage at 12:05,
+    #   so unbounded code promotes both to trip_update_passed;
+    # - stop3 (delay) is >3 h late and published 4 min before GPS-observed arrival at 12:05
+    #   under continuous trip_updates coverage, so unbounded code writes a prediction sample.
+    tu_bad = _feed(t12 + timedelta(minutes=1))
     u_bad = tu_bad.entity.add(id="u1").trip_update
     u_bad.trip.trip_id, u_bad.trip.start_date = "t1", DAY.strftime("%Y%m%d")
     u_bad.vehicle.id = "v1"
     u_bad.stop_time_update.add(stop_sequence=10, stop_id="stop1").arrival.time = (
-        int(t12.timestamp()) + 20_000
+        int(t12.timestamp()) - 20_000
     )
-    u_bad.stop_time_update.add(stop_sequence=20, stop_id="stop2").arrival.delay = 20_000
+    u_bad.stop_time_update.add(stop_sequence=20, stop_id="stop2").arrival.delay = -20_000
+    u_bad.stop_time_update.add(stop_sequence=30, stop_id="stop3").arrival.delay = 20_000
 
-    # Vehicle reports GPS-verified STOPPED_AT at stop2 >3 h late (12:05 + 11_100 s = 15:10),
-    # which also passes stop1 (so any valid forecast for stop1 would promote).
+    # Keep trip_updates coverage continuous across [12:01, 12:05] (<=120 s between polls).
+    tu_mid1 = _feed(t12 + timedelta(minutes=2, seconds=30))
+    tu_mid1.entity.add(id="k1").trip_update.trip.trip_id = "other"
+    tu_mid2 = _feed(t12 + timedelta(minutes=4))
+    tu_mid2.entity.add(id="k2").trip_update.trip.trip_id = "other"
+    tu_end = _feed(t12 + timedelta(minutes=5, seconds=30))
+    tu_end.entity.add(id="k3").trip_update.trip.trip_id = "other"
+
+    # Vehicle v1 stops at stop3 on t1 at 12:05, passing stop1 and stop2 and observing stop3.
+    vp_t1 = _feed(t12 + timedelta(minutes=5))
+    v1 = vp_t1.entity.add(id="v1").vehicle
+    v1.trip.trip_id, v1.trip.start_date = "t1", DAY.strftime("%Y%m%d")
+    v1.vehicle.id = "v1"
+    v1.current_stop_sequence = 30
+    v1.stop_id = "stop3"
+    v1.current_status = VehiclePosition.STOPPED_AT
+    v1.position.latitude, v1.position.longitude = 45.5200, -73.6000
+
+    # Vehicle v2 reports GPS-verified STOPPED_AT on t2 stop2 >3 h late (+11_100 s).
     late_actual = t12 + timedelta(minutes=5) + timedelta(seconds=11_100)
     vp_late = _feed(late_actual)
-    v_late = vp_late.entity.add(id="v1").vehicle
-    v_late.trip.trip_id, v_late.trip.start_date = "t1", DAY.strftime("%Y%m%d")
-    v_late.vehicle.id = "v1"
+    v_late = vp_late.entity.add(id="v2").vehicle
+    v_late.trip.trip_id, v_late.trip.start_date = "t2", DAY.strftime("%Y%m%d")
+    v_late.vehicle.id = "v2"
     v_late.current_stop_sequence = 20
     v_late.stop_id = "stop2"
     v_late.current_status = VehiclePosition.STOPPED_AT
@@ -2384,25 +2447,55 @@ def test_clean_day_bounds_forecasts_on_time_and_delay_but_keeps_gps_stopped_actu
         DayCapture(
             "trip_updates",
             "trip_updates",
-            t12 + timedelta(minutes=2),
+            t12 + timedelta(minutes=1),
             "1",
             tu_bad.SerializeToString(),
+        ),
+        DayCapture(
+            "trip_updates",
+            "trip_updates",
+            t12 + timedelta(minutes=2, seconds=30),
+            "2",
+            tu_mid1.SerializeToString(),
+        ),
+        DayCapture(
+            "trip_updates",
+            "trip_updates",
+            t12 + timedelta(minutes=4),
+            "3",
+            tu_mid2.SerializeToString(),
+        ),
+        DayCapture(
+            "vehicle_positions",
+            "vehicle_positions",
+            t12 + timedelta(minutes=5),
+            "4",
+            vp_t1.SerializeToString(),
+        ),
+        DayCapture(
+            "trip_updates",
+            "trip_updates",
+            t12 + timedelta(minutes=5, seconds=30),
+            "5",
+            tu_end.SerializeToString(),
         ),
         DayCapture(
             "vehicle_positions",
             "vehicle_positions",
             late_actual,
-            "2",
+            "6",
             vp_late.SerializeToString(),
         ),
     ]
     cleaned = build_clean_day("demo", DAY, schedules, captures)
-    stops = {row[7]: row for row in cleaned.stop_rows()}
-    # Out-of-bounds absolute time forecast for stop1 must not promote on passage.
-    assert stops[10][12] == "not_observed"
-    # GPS-verified vehicle_stopped actual at +11_100 s stays intact on stop2.
-    assert stops[20][12] == "vehicle_stopped"
-    assert stops[20][11] == 11_100
+    stops = {(row[2], row[7]): row for row in cleaned.stop_rows()}
+    # Out-of-bounds absolute-time and delay forecasts must not promote on passage.
+    assert stops[("t1", 10)][12] == "not_observed"
+    assert stops[("t1", 20)][12] == "not_observed"
+    assert stops[("t1", 30)][12] == "vehicle_stopped"
+    # GPS-verified vehicle_stopped actual at +11_100 s stays intact on t2 stop2.
+    assert stops[("t2", 20)][12] == "vehicle_stopped"
+    assert stops[("t2", 20)][11] == 11_100
     # Out-of-bounds forecasts must not enter prediction_samples either.
     assert list(cleaned.prediction_rows()) == []
 
@@ -2515,3 +2608,123 @@ def test_clean_day_shared_one_field_stop_fallback_and_conflict_drop(tmp_path: Pa
     assert stops[20][11] == 30
     assert stops[30][12] == "vehicle_stopped"
     assert stops[30][11] == 60
+
+
+def test_clean_day_one_field_fallback_requires_proximity_before_advancing_progress(
+    tmp_path: Path,
+) -> None:
+    # Reproduce an out-of-order stop-id fallback: the vehicle sends bogus sequence
+    # numbers 24, 25, 26 beside timetable stop_ids for stops 5, 3, 4 while far from
+    # stop 5 in transit. Without a proximity check on one-field fallback progress,
+    # the first reading jumps progress to 5 at 683 m away, dropping 3 and 4 as
+    # backwards and leaving the origin layover unconfirmed.
+    day = DAY
+    zip_path = tmp_path / "demo_fallback_order.zip"
+    coords = (
+        ("stop1", "45.5000,-73.6000", "12:00:00"),
+        ("stop2", "45.5050,-73.6000", "12:02:00"),
+        ("stop3", "45.5100,-73.6000", "12:04:00"),
+        ("stop4", "45.5150,-73.6000", "12:06:00"),
+        ("stop5", "45.5200,-73.6000", "12:08:00"),
+        ("stop6", "45.5250,-73.6000", "12:10:00"),
+    )
+    with ZipFile(zip_path, "w") as archive:
+        archive.writestr("routes.txt", "route_id,route_type\nr1,3\n")
+        archive.writestr("trips.txt", "route_id,service_id,trip_id,direction_id\nr1,s,t1,0\n")
+        archive.writestr(
+            "stops.txt",
+            "stop_id,stop_name,stop_lat,stop_lon\n"
+            + "".join(f"{sid},Stop {i},{pos}\n" for i, (sid, pos, _) in enumerate(coords, 1)),
+        )
+        archive.writestr(
+            "stop_times.txt",
+            "trip_id,stop_sequence,stop_id,arrival_time,departure_time\n"
+            + "".join(f"t1,{i},{sid},{t},{t}\n" for i, (sid, _, t) in enumerate(coords, 1)),
+        )
+        archive.writestr(
+            "calendar_dates.txt",
+            "service_id,date,exception_type\n"
+            + "".join(f"s,{day + timedelta(days=offset):%Y%m%d},1\n" for offset in range(-1, 2)),
+        )
+    raw = zip_path.read_bytes()
+    context = ArchiveScheduleContext(
+        provider_id="demo",
+        dataset_version_id=1,
+        edition_sha256=sha256(raw).hexdigest(),
+        archive_bytes=raw,
+        service_dates=(day - timedelta(days=1), day, day + timedelta(days=1)),
+        timezone=ZoneInfo("America/Toronto"),
+    )
+    schedules = {d: context for d in (day - timedelta(days=1), day, day + timedelta(days=1))}
+    zone = ZoneInfo("America/Toronto")
+    t12 = datetime.combine(DAY, time(12, 0), zone).astimezone(UTC)
+
+    def _vp(
+        offset_s: int, seq: int, stop_id: str, lat: float, status: int
+    ) -> DayCapture:
+        ts = t12 + timedelta(seconds=offset_s)
+        feed = _feed(ts)
+        v = feed.entity.add(id="v1").vehicle
+        v.trip.trip_id, v.trip.start_date = "t1", DAY.strftime("%Y%m%d")
+        v.vehicle.id = "v1"
+        v.current_stop_sequence = seq
+        v.stop_id = stop_id
+        v.current_status = status
+        v.position.latitude, v.position.longitude = lat, -73.6000
+        return DayCapture(
+            "vehicle_positions",
+            "vehicle_positions",
+            ts,
+            f"vp-{offset_s}",
+            feed.SerializeToString(),
+        )
+
+    tu = _feed(t12 + timedelta(seconds=30))
+    u = tu.entity.add(id="u1").trip_update
+    u.trip.trip_id, u.trip.start_date = "t1", DAY.strftime("%Y%m%d")
+    u.vehicle.id = "v1"
+    for seq, sid, offset_s in (
+        (2, "stop2", 125),
+        (3, "stop3", 245),
+        (4, "stop4", 365),
+        (5, "stop5", 485),
+    ):
+        u.stop_time_update.add(stop_sequence=seq, stop_id=sid).arrival.time = (
+            int(t12.timestamp()) + offset_s
+        )
+
+    captures = [
+        # Origin layover at stop1 (exact match, within 50 m).
+        _vp(10, 1, "stop1", 45.5000, VehiclePosition.STOPPED_AT),
+        DayCapture(
+            "trip_updates",
+            "trip_updates",
+            t12 + timedelta(seconds=30),
+            "tu-30",
+            tu.SerializeToString(),
+        ),
+        # Bogus sequence 24 beside stop5 while >600 m away in transit: must NOT jump progress to 5.
+        _vp(90, 24, "stop5", 45.5138, VehiclePosition.IN_TRANSIT_TO),
+        # Bogus sequence 25 beside stop3 while within 50 m of stop3: advances progress to 3,
+        # releases the origin layover, and promotes stop2.
+        _vp(250, 25, "stop3", 45.5101, VehiclePosition.IN_TRANSIT_TO),
+        # Bogus sequence 26 beside stop4 while within 50 m of stop4: advances progress to 4,
+        # promoting stop3 (not dropped as backwards).
+        _vp(370, 26, "stop4", 45.5151, VehiclePosition.IN_TRANSIT_TO),
+        # Exact stop6 reading: promotes stop4 and stop5.
+        _vp(610, 6, "stop6", 45.5250, VehiclePosition.STOPPED_AT),
+    ]
+    cleaned = build_clean_day("demo", DAY, schedules, captures)
+    stops = {row[7]: row for row in cleaned.stop_rows()}
+    assert stops[1][12] == "vehicle_stopped"
+    assert stops[1][11] == 10
+    assert stops[2][12] == "trip_update_passed"
+    assert stops[2][11] == 5
+    assert stops[3][12] == "trip_update_passed"
+    assert stops[3][11] == 5
+    assert stops[4][12] == "trip_update_passed"
+    assert stops[4][11] == 5
+    assert stops[5][12] == "trip_update_passed"
+    assert stops[5][11] == 5
+    assert stops[6][12] == "vehicle_stopped"
+    assert stops[6][11] == 10

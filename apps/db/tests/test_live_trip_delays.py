@@ -714,21 +714,40 @@ def test_trip_update_fails_closed_on_ambiguous_or_conflicting_stop_reference(tmp
     )
 
 
-def test_out_of_bounds_arrival_timestamp_is_cleared_even_with_feed_delay(tmp_path):
-    [vehicle], [trip] = reconcile_delays(
+def test_out_of_bounds_arrival_timestamp_is_cleared_and_keeps_exact_stop_feed_delay(tmp_path):
+    days = schedule(tmp_path)
+    [v_no_feed], [t_no_feed] = reconcile_delays(
         [position()],
-        [report(call(arrival=EXPECTED + 86_400), delay=15)],
-        schedule(tmp_path),
+        [report(call(arrival=EXPECTED + 86_400), delay=None)],
+        days,
         ZONE,
         NOW,
         update_window=90,
     )
-    [stop] = trip.stops
-    assert stop.scheduled_arrival == EXPECTED
-    assert stop.arrival is None
-    assert stop.arrival_delay is None
-    assert stop.predicted_arrival() is None
-    assert trip.delay is vehicle.delay is None
+    [stop_no_feed] = t_no_feed.stops
+    assert stop_no_feed.scheduled_arrival == EXPECTED
+    assert stop_no_feed.arrival is None
+    assert stop_no_feed.arrival_delay is None
+    assert stop_no_feed.predicted_arrival() is None
+    assert t_no_feed.delay is v_no_feed.delay is None
+
+    # When the matched exact stop has no usable prediction time, main's rule falls back
+    # to the trip-level feed delay while keeping the out-of-bounds stop fields cleared.
+    [v_with_feed], [t_with_feed] = reconcile_delays(
+        [position()],
+        [report(call(arrival=EXPECTED + 86_400), delay=15)],
+        days,
+        ZONE,
+        NOW,
+        update_window=90,
+    )
+    [stop_with_feed] = t_with_feed.stops
+    assert stop_with_feed.scheduled_arrival == EXPECTED
+    assert stop_with_feed.arrival is None
+    assert stop_with_feed.arrival_delay is None
+    assert stop_with_feed.predicted_arrival() is None
+    assert t_with_feed.delay is None
+    assert v_with_feed.delay == 15
 
 
 def test_unmatched_vehicle_and_trip_update_drop_invalid_direction_id(tmp_path):

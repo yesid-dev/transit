@@ -13,7 +13,11 @@ from transit_ops.providers.formats import decode_gtfs_rt
 from transit_ops.realtime_decode import (
     SOURCE_CLOCK_LIMIT_SECONDS as SOURCE_CLOCK_LIMIT_SECONDS,
 )
-from transit_ops.realtime_decode import DecodedVehicle
+from transit_ops.realtime_decode import (
+    DecodedVehicle,
+    RecordVehicle,
+    decode_vehicle_occupancy,
+)
 from transit_ops.realtime_decode import (
     plausible_source_second as plausible_source_second,
 )
@@ -138,13 +142,17 @@ class VehicleStateInterval:
 
 
 def vehicle_reading(
-    live: DecodedVehicle,
+    live: DecodedVehicle | RecordVehicle,
     captured: datetime,
     header: datetime | None,
     observed: datetime,
     dated: date | None,
     route_id: str | None,
 ) -> VehicleReading:
+    if isinstance(live, RecordVehicle):
+        occupancy_status, occupancy_percentage = decode_vehicle_occupancy(live.raw)
+    else:
+        occupancy_status, occupancy_percentage = live.occupancy_status, live.occupancy_percentage
     return VehicleReading(
         live.vehicle_id or "",
         captured,
@@ -157,8 +165,8 @@ def vehicle_reading(
             live.stop_id,
             live.stop_sequence,
             live.raw_current_status,
-            live.occupancy_status,
-            live.occupancy_percentage,
+            occupancy_status,
+            occupancy_percentage,
         ),
         live.coords,
     )

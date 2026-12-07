@@ -221,8 +221,7 @@ def _vehicle_delay(
             return None, "ambiguous"
         if (
             exact
-            and (stamp := exact[0].last_prediction_time()) is not None
-            and stamp >= expiry
+            and not _expired(exact[0], expiry)
             and (delay := _stop_delay(exact[0], feed_delay)) is not None
         ):
             return delay, "delay"

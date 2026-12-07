@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from math import isfinite
-from typing import Literal
+from typing import Literal, NamedTuple
 
-from google.transit.gtfs_realtime_pb2 import FeedMessage, VehiclePosition
+from google.transit.gtfs_realtime_pb2 import (
+    FeedMessage,
+    TripDescriptor,
+    TripUpdate,
+    VehiclePosition,
+)
 
 from transit_ops.core.models import ProviderBoundsConfig, ProviderManifest
 from transit_ops.gtfs.types import validate_wgs84_position
@@ -19,6 +24,10 @@ from transit_ops.gtfs.vehicle_instance_rule import SANITY_DELAY_SECONDS
 SOURCE_CLOCK_LIMIT_SECONDS = 86_400
 
 type StopMatchReason = Literal["call", "ambiguous", "no_schedule"]
+type StopMatchKind = Literal[
+    "exact", "single_field", "fallback_seq", "fallback_stop_id", "ambiguous", "no_schedule"
+]
+type StopEventKind = Literal["arrival", "departure"]
 
 
 def plausible_source_second(stamp: int, captured_second: int) -> bool:
@@ -101,35 +110,44 @@ class StopCallIndex[T]:
             by_stop_id[sid] = None if sid in by_stop_id else call
         return cls(by_sequence, by_stop_id)
 
+    def resolve_detailed(
+        self, sequence: int | None, stop_id: str | None
+    ) -> tuple[T | None, StopMatchKind]:
+        """Resolve one realtime stop reference and classify how it matched."""
+        sid = stop_id or None
+        if sequence is not None and sid is not None:
+            seq_entry = self._by_sequence.get(sequence)
+            if seq_entry is not None and seq_entry[0] == sid:
+                return seq_entry[1], "exact"
+            has_stop = sid in self._by_stop_id
+            if seq_entry is not None and has_stop:
+                return None, "ambiguous"
+            if seq_entry is not None:
+                return seq_entry[1], "fallback_seq"
+            if has_stop:
+                matched = self._by_stop_id[sid]
+                return (
+                    (matched, "fallback_stop_id") if matched is not None else (None, "ambiguous")
+                )
+            return None, "no_schedule"
+        if sequence is not None:
+            entry = self._by_sequence.get(sequence)
+            return (entry[1], "single_field") if entry is not None else (None, "no_schedule")
+        if sid is not None:
+            if sid not in self._by_stop_id:
+                return None, "no_schedule"
+            matched = self._by_stop_id[sid]
+            return (matched, "single_field") if matched is not None else (None, "ambiguous")
+        return None, "no_schedule"
+
     def resolve(
         self, sequence: int | None, stop_id: str | None
     ) -> tuple[T | None, StopMatchReason]:
         """Resolve one realtime stop reference against the indexed scheduled calls."""
-        sid = stop_id or None
-        if sequence is None and sid is None:
-            return None, "no_schedule"
-        if sid is None:
-            assert sequence is not None
-            entry = self._by_sequence.get(sequence)
-            return (entry[1], "call") if entry is not None else (None, "no_schedule")
-        if sequence is None:
-            if sid not in self._by_stop_id:
-                return None, "no_schedule"
-            matched = self._by_stop_id[sid]
-            return (matched, "call") if matched is not None else (None, "ambiguous")
-
-        seq_entry = self._by_sequence.get(sequence)
-        if seq_entry is not None and seq_entry[0] == sid:
-            return seq_entry[1], "call"
-        has_stop = sid in self._by_stop_id
-        if seq_entry is not None and has_stop:
-            return None, "ambiguous"
-        if seq_entry is not None:
-            return seq_entry[1], "call"
-        if has_stop:
-            matched = self._by_stop_id[sid]
-            return (matched, "call") if matched is not None else (None, "ambiguous")
-        return None, "no_schedule"
+        matched, kind = self.resolve_detailed(sequence, stop_id)
+        if matched is not None:
+            return matched, "call"
+        return None, "ambiguous" if kind == "ambiguous" else "no_schedule"
 
 
 def resolve_stop_call[T](
@@ -423,3 +441,204 @@ def decode_trip_updates(
             )
         )
     return tuple(rows)
+
+
+class RecordVehicle(NamedTuple):
+    """Lightweight VehiclePosition view for Record builds without unused kinematics."""
+
+    vehicle_id: str | None
+    has_trip: bool
+    trip_id: str | None
+    route_id: str | None
+    start_date: str | None
+    start_time: str | None
+    schedule_relationship: int
+    stop_id: str | None
+    stop_sequence: int | None
+    raw_current_status: int | None
+    coords: tuple[float, float] | None
+    source_second: int
+    raw: VehiclePosition
+
+
+class RecordTripUpdate(NamedTuple):
+    """Lightweight TripUpdate view with lazy stop-update decoding for Record builds."""
+
+    has_trip: bool
+    trip_id: str | None
+    route_id: str | None
+    start_date: str | None
+    start_time: str | None
+    schedule_relationship: int
+    published_second: int
+    raw: TripUpdate
+
+
+def decode_trip_direction(trip: TripDescriptor) -> int | None:
+    """Validated direction_id from a TripDescriptor."""
+    return valid_direction_id(trip.direction_id) if trip.HasField("direction_id") else None
+
+
+def decode_vehicle_occupancy(live: VehiclePosition) -> tuple[int | None, int | None]:
+    """Optional occupancy status and percentage from a VehiclePosition."""
+    return (
+        live.occupancy_status if live.HasField("occupancy_status") else None,
+        live.occupancy_percentage if live.HasField("occupancy_percentage") else None,
+    )
+
+
+def iter_record_vehicles(
+    message: FeedMessage, capture_second: int, feed_second: int
+) -> Iterator[RecordVehicle]:
+    """Yield Record vehicle positions under the shared rules without live-only fields."""
+    for entity in message.entity:
+        if entity.is_deleted or not entity.HasField("vehicle"):
+            continue
+        live = entity.vehicle
+        has_trip = live.HasField("trip")
+        if has_trip:
+            trip = live.trip
+            trip_id = trip.trip_id or None
+            route_id = trip.route_id or None
+            start_date = trip.start_date or None
+            start_time = trip.start_time or None
+            relationship = trip.schedule_relationship
+        else:
+            trip_id = None
+            route_id = None
+            start_date = None
+            start_time = None
+            relationship = 0
+        seq = live.current_stop_sequence
+        stop_sequence = seq if seq or live.HasField("current_stop_sequence") else None
+        raw_status = live.current_status if live.HasField("current_status") else None
+        yield RecordVehicle(
+            vehicle_id=live.vehicle.id or None,
+            has_trip=has_trip,
+            trip_id=trip_id,
+            route_id=route_id,
+            start_date=start_date,
+            start_time=start_time,
+            schedule_relationship=relationship,
+            stop_id=live.stop_id or None,
+            stop_sequence=stop_sequence,
+            raw_current_status=raw_status,
+            coords=position_coords(live),
+            source_second=source_second(live.timestamp, feed_second, capture_second),
+            raw=live,
+        )
+
+
+def iter_record_trip_updates(
+    message: FeedMessage,
+    capture_second: int,
+    feed_second: int,
+    *,
+    trip_filter: Callable[[str], bool] | None = None,
+) -> Iterator[RecordTripUpdate]:
+    """Yield Record trip-update headers lazily; stops are decoded only after trip/day filtering."""
+    for entity in message.entity:
+        if entity.is_deleted or not entity.HasField("trip_update"):
+            continue
+        update = entity.trip_update
+        has_trip = update.HasField("trip")
+        if has_trip:
+            trip = update.trip
+            trip_id = trip.trip_id or None
+            if trip_filter is not None and (trip_id is None or not trip_filter(trip_id)):
+                continue
+            route_id = trip.route_id or None
+            start_date = trip.start_date or None
+            start_time = trip.start_time or None
+            relationship = trip.schedule_relationship
+        else:
+            if trip_filter is not None:
+                continue
+            trip_id = None
+            route_id = None
+            start_date = None
+            start_time = None
+            relationship = 0
+        yield RecordTripUpdate(
+            has_trip=has_trip,
+            trip_id=trip_id,
+            route_id=route_id,
+            start_date=start_date,
+            start_time=start_time,
+            schedule_relationship=relationship,
+            published_second=source_second(update.timestamp, feed_second, capture_second),
+            raw=update,
+        )
+
+
+def decode_stop_forecast(
+    item: TripUpdate.StopTimeUpdate,
+    scheduled_arrival: int | None,
+    scheduled_departure: int | None,
+    stamp: int,
+    may_forecast: bool,
+) -> tuple[int, StopEventKind, bool] | None:
+    """Decode one StopTimeUpdate lazily under the shared exact-report and sanity-bound rules."""
+    arrival = item.arrival
+    arrival_time = arrival.time
+    # A past absolute timestamp explicitly marked exact is the feed's
+    # report of a stop time. Absent uncertainty does not mean zero.
+    if (
+        0 < arrival_time <= stamp
+        and arrival.HasField("uncertainty")
+        and arrival.uncertainty == 0
+    ):
+        return arrival_time, "arrival", True
+    departure = item.departure
+    departure_time = departure.time
+    if (
+        0 < departure_time <= stamp
+        and departure.HasField("uncertainty")
+        and departure.uncertainty == 0
+    ):
+        return departure_time, "departure", True
+    if not may_forecast:
+        return None
+    if arrival_time > 0:
+        if (
+            scheduled_arrival is None
+            or abs(arrival_time - scheduled_arrival) <= SANITY_DELAY_SECONDS
+        ):
+            return arrival_time, "arrival", False
+    elif scheduled_arrival is not None and arrival.HasField("delay"):
+        delay = arrival.delay
+        if abs(delay) <= SANITY_DELAY_SECONDS:
+            return scheduled_arrival + delay, "arrival", False
+    if departure_time > 0:
+        if (
+            scheduled_departure is None
+            or abs(departure_time - scheduled_departure) <= SANITY_DELAY_SECONDS
+        ):
+            return departure_time, "departure", False
+    elif scheduled_departure is not None and departure.HasField("delay"):
+        delay = departure.delay
+        if abs(delay) <= SANITY_DELAY_SECONDS:
+            return scheduled_departure + delay, "departure", False
+    return None
+
+
+def decode_stop_sample(
+    item: TripUpdate.StopTimeUpdate,
+    event: StopEventKind,
+    scheduled: int | None,
+    stamp: int,
+) -> int | None:
+    """Decode one StopTimeUpdate forecast for prediction sampling under the shared sanity bound."""
+    event_pb = item.arrival if event == "arrival" else item.departure
+    time_val = event_pb.time
+    if 0 < time_val <= stamp and event_pb.HasField("uncertainty") and event_pb.uncertainty == 0:
+        return None
+    if time_val > 0:
+        if scheduled is None or abs(time_val - scheduled) <= SANITY_DELAY_SECONDS:
+            return time_val
+        return None
+    if scheduled is not None and event_pb.HasField("delay"):
+        delay = event_pb.delay
+        if abs(delay) <= SANITY_DELAY_SECONDS:
+            return scheduled + delay
+    return None

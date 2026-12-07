@@ -11,8 +11,12 @@ from transit_ops.realtime_decode import (
     StopCallIndex,
     bounded_delay,
     bounded_predicted_second,
+    decode_stop_forecast,
+    decode_stop_sample,
     decode_trip_updates,
     decode_vehicle_positions,
+    iter_record_trip_updates,
+    iter_record_vehicles,
     plausible_source_second,
     resolve_stop_call,
     source_second,
@@ -212,3 +216,68 @@ def test_decode_trip_updates_validates_direction_clock_and_exact_flags():
     assert stop.departure_exact is False
     assert stop.arrival_time == int(CAPTURED.timestamp()) - 5
     assert stop.departure_delay == 90
+
+
+def test_stop_call_index_resolve_detailed_distinguishes_exact_single_and_fallback():
+    calls = [(10, "loop"), (20, "mid"), (30, "end"), (40, "loop")]
+    index = StopCallIndex.from_calls(calls, lambda c: c[0], lambda c: c[1])
+    assert index.resolve_detailed(20, "mid") == ((20, "mid"), "exact")
+    assert index.resolve_detailed(20, None) == ((20, "mid"), "single_field")
+    assert index.resolve_detailed(None, "mid") == ((20, "mid"), "single_field")
+    assert index.resolve_detailed(20, "internal-999") == ((20, "mid"), "fallback_seq")
+    assert index.resolve_detailed(2, "mid") == ((20, "mid"), "fallback_stop_id")
+    assert index.resolve_detailed(10, "mid") == (None, "ambiguous")
+    assert index.resolve_detailed(2, "loop") == (None, "ambiguous")
+    assert index.resolve_detailed(99, "internal-999") == (None, "no_schedule")
+
+
+def test_lazy_record_decoders_enforce_bounds_and_filter_trips():
+    feed = FeedMessage()
+    feed.header.gtfs_realtime_version = "2.0"
+    feed.header.timestamp = int(HEADER.timestamp())
+    u1 = feed.entity.add(id="u1").trip_update
+    u1.trip.trip_id = "keep"
+    s1 = u1.stop_time_update.add(stop_sequence=1, stop_id="s1")
+    s1.arrival.time = 1000 + SANITY_DELAY_SECONDS + 1
+    s1.departure.delay = 60
+    s2 = u1.stop_time_update.add(stop_sequence=2, stop_id="s2")
+    s2.arrival.time = 1100
+    s2.arrival.uncertainty = 0
+    u2 = feed.entity.add(id="u2").trip_update
+    u2.trip.trip_id = "skip"
+
+    cap_s = int(CAPTURED.timestamp())
+    hdr_s = int(HEADER.timestamp())
+    updates = list(iter_record_trip_updates(feed, cap_s, hdr_s, trip_filter={"keep"}.__contains__))
+    assert [u.trip_id for u in updates] == ["keep"]
+    # Out-of-bounds arrival.time is rejected and falls through to bounded departure.delay.
+    assert decode_stop_forecast(updates[0].raw.stop_time_update[0], 1000, 1020, 1200, True) == (
+        1080,
+        "departure",
+        False,
+    )
+    assert decode_stop_sample(updates[0].raw.stop_time_update[0], "arrival", 1000, 1200) is None
+    assert decode_stop_sample(updates[0].raw.stop_time_update[0], "departure", 1020, 1200) == 1080
+    # Past exact report (uncertainty == 0) is reported, not sampled.
+    assert decode_stop_forecast(updates[0].raw.stop_time_update[1], 1000, 1000, 1200, False) == (
+        1100,
+        "arrival",
+        True,
+    )
+    assert decode_stop_sample(updates[0].raw.stop_time_update[1], "arrival", 1000, 1200) is None
+
+    vp_feed = FeedMessage()
+    vp_feed.header.gtfs_realtime_version = "2.0"
+    v = vp_feed.entity.add(id="v1").vehicle
+    v.vehicle.id = "bus-1"
+    v.trip.trip_id = "keep"
+    v.current_stop_sequence = 3
+    v.stop_id = "s3"
+    v.position.latitude, v.position.longitude = 45.5, -73.6
+    vehicles = list(iter_record_vehicles(vp_feed, cap_s, hdr_s))
+    assert len(vehicles) == 1
+    assert (vehicles[0].vehicle_id, vehicles[0].stop_sequence, vehicles[0].stop_id) == (
+        "bus-1",
+        3,
+        "s3",
+    )
