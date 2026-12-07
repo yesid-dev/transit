@@ -305,7 +305,8 @@ def _cleanup_empty_staging(root: Path) -> None:
 def _sweep_staging(root: Path) -> None:
     """Remove leftover staged directories from an interrupted sync run."""
     staging_root = root / _STAGING_DIR
-    if not staging_root.is_dir():
+    # A symlinked staging root would point the sweep at someone else's files.
+    if staging_root.is_symlink() or not staging_root.is_dir():
         return
     for entry in list(staging_root.iterdir()):
         if entry.is_dir() and not entry.is_symlink():
