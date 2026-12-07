@@ -143,30 +143,42 @@ test("staging publishes for promotion only the build it verified and served", ()
 // The parts of a workflow this guard needs: its triggers and the text of every run: scalar. The
 // repository's scripts have no YAML library, so this reads the GitHub Actions shapes in use: an
 // `on:` mapping, list or scalar, and run: values that are plain, literal (|) or folded (>), with
-// shell line continuations joined. A workflow without an `on:` key fails the guard.
+// comments removed and shell line continuations joined. It fails closed: a workflow with no `on:`
+// key, or with a trigger it does not know, fails the guard.
+const uncomment = (line) => line.replace(/(?:^|\s)#.*$/, "");
+
 function workflowShape(name, source) {
-  const lines = source.replace(/\r/g, "").split("\n");
-  const at = lines.findIndex((line) => /^(?:on|"on"|'on'):(?:\s|$)/.test(line));
+  const lines = source.replace(/\r/g, "").split("\n").map(uncomment);
+  const at = lines.findIndex((line) => /^(?:on|"on"|'on')\s*:(?:\s|$)/.test(line));
   assert.ok(at >= 0, `${name}: no on: block`);
-  const inline = lines[at].replace(/^[^:]+:\s*/, "").replace(/\s+#.*$/, "").trim();
+  const inline = lines[at].replace(/^[^:]+:\s*/, "").trim();
   const triggers = [];
   if (inline) {
     for (const value of inline.replace(/^\[|\]$/g, "").split(","))
       if (value.trim()) triggers.push(value.trim().replace(/^["']|["']$/g, ""));
   } else {
+    let indent;
     for (const line of lines.slice(at + 1)) {
+      if (line.trim() === "") continue;
       if (/^\S/.test(line)) break;
-      const key = line.match(/^ {2}["']?([A-Za-z_]+)["']?:/);
-      if (key) triggers.push(key[1]);
+      const width = line.match(/^ */)[0].length;
+      indent ??= width;
+      if (width !== indent) continue;
+      const key = line.match(/^ *["']?([^"':\s]+)["']?\s*:/);
+      assert.ok(key, `${name}: unreadable trigger line ${JSON.stringify(line)}`);
+      triggers.push(key[1]);
     }
   }
   assert.ok(triggers.length > 0, `${name}: empty on: block`);
+  for (const trigger of triggers)
+    assert.ok(KNOWN_TRIGGERS.has(trigger), `${name}: unknown trigger ${JSON.stringify(trigger)}`);
   const commands = [];
   for (const [index, line] of lines.entries()) {
-    const run = line.match(/^(\s*)(?:- )?run:\s*(.*)$/);
+    const run = line.match(/^(\s*)(?:- )?run\s*:\s*(.*)$/);
     if (!run) continue;
     let value = run[2].trim();
-    if (/^[|>][-+]?$/.test(value)) {
+    // Block scalar headers: | or >, with an optional chomping sign and indentation digit.
+    if (/^[|>](?:[-+]?\d?|\d[-+]?)$/.test(value)) {
       const folded = value.startsWith(">");
       const body = [];
       for (const next of lines.slice(index + 1)) {
@@ -183,21 +195,45 @@ function workflowShape(name, source) {
 const AUTOMATIC = new Set([
   "push", "pull_request", "pull_request_target", "merge_group", "schedule",
   "workflow_run", "repository_dispatch", "workflow_call", "check_run", "check_suite",
-  "deployment", "release", "issues", "issue_comment", "create", "delete",
+  "deployment", "deployment_status", "release", "issues", "issue_comment", "create", "delete",
+  "label", "milestone", "page_build", "project", "project_card", "project_column", "public",
+  "pull_request_review", "pull_request_review_comment", "registry_package", "status", "watch",
+  "discussion", "discussion_comment", "fork", "gollum", "branch_protection_rule",
 ]);
-const PRODUCTION = /transit1-web|transit-data-proxy(?![\w-])|environment:\s*production\b|worker-rollback\.mjs|deploy:(?:web|data-proxy)\b/;
-const MUTATION = /wrangler(?:\.js"?)?\s+(?:deploy|versions\s+(?:upload|deploy)|rollback|triggers\s+deploy|secret\s+(?:put|bulk)|delete)\b[^\n]*/g;
+const KNOWN_TRIGGERS = new Set([...AUTOMATIC, "workflow_dispatch"]);
+const PRODUCTION = new RegExp(
+  [
+    String.raw`transit1-web`,
+    String.raw`transit-data-proxy(?![\w-])`,
+    String.raw`environment:\s*["']?production\b`,
+    String.raw`environment:\s*\n(?:\s+[\w-]+:.*\n)*?\s+name:\s*["']?production\b`,
+    String.raw`worker-rollback\.mjs`,
+    String.raw`deploy:(?:web|data-proxy)\b`,
+  ].join("|"),
+);
+// A wrangler call is safe only when it names staging, is a dry run, or only reads.
+const WRANGLER = /(?:^|[\s/"'=])wrangler(?:\.js)?["']?(?=\s|$)/;
+const READ_ONLY = new Set(["whoami", "types", "list", "view", "status", "tail", "--version", "-v", "--help", "-h"]);
+
+function unsafeWrangler(segment) {
+  const at = segment.search(WRANGLER);
+  if (at < 0) return false;
+  const rest = segment.slice(at).replace(WRANGLER, "").trim();
+  if (/(?:^|\s)--env(?:\s+|=)["']?staging["']?(?=\s|$)|(?:^|\s)--dry-run(?=\s|$)/.test(rest)) return false;
+  const words = rest.split(/\s+/).filter(Boolean);
+  return !words.some((word) => READ_ONLY.has(word));
+}
 
 // Every finding of the guard for one workflow, so the rule itself can be tested.
 function productionMutations(name, source) {
   const { triggers, commands } = workflowShape(name, source);
   if (!triggers.some((trigger) => AUTOMATIC.has(trigger))) return [];
   const findings = [];
-  const production = source.match(PRODUCTION);
-  if (production) findings.push(`${name}: names ${production[0]}`);
+  const production = source.replace(/\r/g, "").split("\n").map(uncomment).join("\n").match(PRODUCTION);
+  if (production) findings.push(`${name}: names ${production[0].trim()}`);
   for (const command of commands)
-    for (const [mutation] of command.matchAll(MUTATION))
-      if (!/--env[ =]staging(?![\w-])|--dry-run\b/.test(mutation)) findings.push(`${name}: ${mutation}`);
+    for (const segment of command.split(/&&|\|\||[;|\n]/))
+      if (unsafeWrangler(segment)) findings.push(`${name}: ${segment.trim()}`);
   return findings;
 }
 
@@ -213,7 +249,7 @@ test("no automatic workflow can deploy, upload to or roll back a production Work
   }
 });
 
-test("the production guard reads every trigger form and joined commands", () => {
+test("the production guard reads every trigger form and judges each command on its own", () => {
   const steps = (run) => `jobs:\n  deploy:\n    steps:\n      - name: Deploy\n        run: ${run}\n`;
   const flagged = [
     ["on: [push, workflow_dispatch]\n" + steps("wrangler deploy --name x"), /wrangler deploy --name x/],
@@ -224,18 +260,40 @@ test("the production guard reads every trigger form and joined commands", () => 
     ["'on':\n  pull_request:\n" + steps("bun run deploy:web"), /names deploy:web/],
     ["on:\n  push:\n" + steps("echo transit-data-proxy is production"), /names transit-data-proxy/],
     ["on:\n  push:\njobs:\n  x:\n    environment: production\n", /environment: production/],
+    // A comment after on: still leaves the triggers readable.
+    ["on: # triggers\n  push:\n" + steps("wrangler deploy"), /wrangler deploy/],
+    // A dry run or a staging deploy cannot hide a second, production command.
+    ["on:\n  push:\n" + steps("wrangler deploy --dry-run && wrangler deploy"), /^fixture\.yml: wrangler deploy$/],
+    ["on:\n  push:\n" + steps("wrangler deploy --env staging; wrangler rollback"), /wrangler rollback/],
+    ["on:\n  push:\n" + steps(">-\n          wrangler deploy --env staging\n          && wrangler deploy --name x"), /wrangler deploy --name x/],
+    // Global flags before the subcommand.
+    ["on:\n  push:\n" + steps("wrangler --cwd apps/web deploy"), /--cwd apps\/web deploy/],
+    // Block headers with a comment or an indentation digit.
+    ["on:\n  push:\n" + steps("| # deploy\n          wrangler deploy"), /wrangler deploy/],
+    ["on:\n  push:\n" + steps("|2\n          wrangler deploy"), /wrangler deploy/],
+    ["on:\n  push:\n" + steps(">-2\n          wrangler deploy"), /wrangler deploy/],
+    // The environment as a mapping.
+    ["on:\n  push:\njobs:\n  x:\n    environment:\n      name: production\n      url: https://transit.yesid.dev\n", /name: production/],
+    ["on:\n  push:\njobs:\n  x:\n    environment:\n      url: https://transit.yesid.dev\n      name: 'production'\n", /name: 'production/],
+    ["on:\n  push:\njobs:\n  x:\n    environment: \"production\"\n", /environment: "production/],
   ];
   for (const [source, expected] of flagged) {
     const findings = productionMutations("fixture.yml", source);
-    assert.equal(findings.length, 1, source);
+    assert.equal(findings.length, 1, `${source}\n${JSON.stringify(findings)}`);
     assert.match(findings[0], expected, source);
   }
   for (const source of [
     "on:\n  push:\n" + steps(">-\n          wrangler deploy\n          --env staging"),
     "on:\n  push:\n" + steps("wrangler deploy --dry-run"),
+    "on:\n  push:\n" + steps("wrangler --cwd apps/web deploy --env=staging"),
+    "on:\n  push:\n" + steps("wrangler whoami && wrangler deployments list --json"),
     "on:\n  push:\n" + steps("echo transit-data-proxy-staging"),
+    "on:\n  push:\njobs:\n  x:\n    environment: staging\n",
     "on:\n  workflow_dispatch:\n" + steps("wrangler deploy --name transit1-web"),
+    "on: # manual only\n  workflow_dispatch:\n" + steps("wrangler deploy"),
   ])
     assert.deepEqual(productionMutations("fixture.yml", source), [], source);
   assert.throws(() => productionMutations("fixture.yml", steps("wrangler deploy")), /no on: block/);
+  for (const source of ["on:\n  pushh:\n", "on: [push, nightly]\n", "on:\n  push:\n  my_event:\n"])
+    assert.throws(() => productionMutations("fixture.yml", source), /unknown trigger/, source);
 });
