@@ -13,10 +13,12 @@ from test_engine import FRIDAY, THURSDAY, Trip, _build_store, http
 from test_health import unmeasured_receipt
 from test_historical_measures import _write_table
 
+from transit_engine.answer_contract import ExcludedRow, RankingAnswer, violations
 from transit_engine.cities import service_query
 from transit_engine.clean_manifest import STOP_EVENTS, TRIP_DAYS, VEHICLE_POSITIONS
 from transit_engine.measures import (
     PUNCTUALITY,
+    STATES,
     EntityKind,
     Question,
     ReadWindow,
@@ -584,3 +586,80 @@ def test_service_class_keeps_ferry_and_communal_taxi_route_types(
 ) -> None:
     # The web names each mode from this numeric key; extended types are never folded away.
     assert LineSchedule(route_types=route_types, trips=4).service_class == expected
+
+
+def test_every_ranking_exclusion_reason_has_a_state_and_survives_single_reason_rollups(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import types
+    from typing import Literal, TypeAliasType, Union, get_args, get_origin, get_type_hints
+
+    def literal_values(hint: Any) -> set[str]:
+        while isinstance(hint, TypeAliasType):
+            hint = hint.__value__
+        origin = get_origin(hint)
+        if origin is Literal:
+            return {value for value in get_args(hint) if isinstance(value, str)}
+        if origin in (Union, types.UnionType):
+            out: set[str] = set()
+            for part in get_args(hint):
+                out |= literal_values(part)
+            return out
+        return set()
+
+    declared_reasons = literal_values(get_type_hints(ExcludedRow)["reason"])
+    assert declared_reasons
+    assert declared_reasons <= set(STATES), (
+        f"ExcludedRow reasons missing from STATES: {sorted(declared_reasons - set(STATES))}"
+    )
+    for name in declared_reasons:
+        label = STATES[name]
+        assert label.en and label.fr
+        assert " :" not in label.fr
+
+    trips = _service("A", 4, (0, 0))
+    store = _build_store(tmp_path, 6, {THURSDAY: trips})
+    for reason in sorted(declared_reasons - {"measured"}):
+        if reason == "low_coverage":
+            def stub_evaluate(
+                family: Any,
+                selected: Any,
+                totals: Any,
+                window: Any,
+                /,
+                *,
+                _reason: str = reason,
+                **kwargs: Any,
+            ) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]:
+                return (
+                    "measured",
+                    {"total_vehicle_minutes_lost": 1.0},
+                    {"counts": {}, "excluded": {}, "share_observed": 0.3, "low_coverage": True},
+                    {"total_vehicle_minutes_lost": 24},
+                )
+        else:
+            def stub_evaluate(
+                family: Any,
+                selected: Any,
+                totals: Any,
+                window: Any,
+                /,
+                *,
+                _reason: str = reason,
+                **kwargs: Any,
+            ) -> tuple[str, dict[str, float | None], dict[str, Any], dict[str, int]]:
+                return (
+                    _reason,
+                    {"total_vehicle_minutes_lost": None},
+                    {"counts": {}, "excluded": {}},
+                    {"total_vehicle_minutes_lost": 0},
+                )
+
+        monkeypatch.setattr("transit_engine.ranking.evaluate", stub_evaluate)
+        answer = _json(
+            store, kind="line", measure="total_vehicle_minutes_lost", to=str(THURSDAY)
+        )
+        assert answer["rows"] == []
+        assert answer["state"] == reason
+        assert answer["state_text"] == STATES[reason]._asdict()
+        assert violations(RankingAnswer, answer) == []

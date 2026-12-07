@@ -3,6 +3,16 @@ const states = {
 	not_measured: { glyph: '□', en: 'Not measured', fr: 'Non mesuré' },
 	not_published: { glyph: '□', en: 'Not published', fr: 'Non publié' },
 	too_few_to_judge: { glyph: '△', en: 'Too few to judge', fr: 'Trop peu de données pour conclure' },
+	low_coverage: {
+		glyph: '◐',
+		en: 'Measured, but too little observed to rank',
+		fr: 'Mesuré, mais trop peu observé pour être classé',
+	},
+	no_frequent_periods: {
+		glyph: '⊘',
+		en: 'No frequent periods in this selection',
+		fr: 'Aucune période de service fréquent dans ce choix',
+	},
 	unknown: { glyph: '○', en: 'Unknown', fr: 'Inconnu' },
 	delay_unknown: { glyph: '○', en: 'Delay unknown', fr: 'Retard inconnu' },
 	not_reporting: { glyph: '◇', en: 'Not reporting', fr: 'Sans signalement' },
@@ -28,6 +38,8 @@ export function recordStateFor(state: string | undefined): RecordState {
 		case 'not_measured':
 		case 'not_published':
 		case 'too_few_to_judge':
+		case 'low_coverage':
+		case 'no_frequent_periods':
 		case 'not_reporting':
 			return state;
 		default:

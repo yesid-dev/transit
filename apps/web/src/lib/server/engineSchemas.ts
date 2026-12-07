@@ -404,8 +404,9 @@ const rankingIdentity = z.object({
 });
 
 const rankingsRecordBody = rankingEnvelope.extend({
-	// An excess-wait ranking where no line has frequent periods says so for the whole ranking.
-	state: engineState.or(z.literal('no_frequent_periods')).optional(),
+	// An excess-wait ranking where no line has frequent periods, or any ranking where every
+	// candidate is below its coverage limit, says so for the whole ranking.
+	state: exclusionReason.optional(),
 	kind: z.enum(['line', 'stop', 'departure', 'vehicle']),
 	measure: z.string(),
 	reference: recordMeasure.optional(),

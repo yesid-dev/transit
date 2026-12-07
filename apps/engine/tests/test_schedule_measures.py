@@ -12,9 +12,10 @@ from test_engine import FRIDAY, SATURDAY, SUNDAY, THURSDAY, Poll, Trip, _build_s
 from test_ranking import _json, _request
 
 from transit_engine import measures
+from transit_engine.answer_contract import RankingAnswer, violations
 from transit_engine.cities import service_query
 from transit_engine.clean_manifest import STOP_EVENTS
-from transit_engine.measures import answer_csv
+from transit_engine.measures import STATES, answer_csv
 from transit_engine.partials import PartialResults
 from transit_engine.server import Engine
 
@@ -613,3 +614,40 @@ def test_line_waiting_reuses_each_day_for_its_own_line_and_direction(
             assert answer == reference
     # Each cut computes each of its two days once; the second ask reuses them.
     assert misses == 2 * len(cuts)
+
+
+def test_excess_wait_line_ranking_returns_low_coverage_state_when_every_line_is_below_limit(
+    tmp_path: Path,
+) -> None:
+    # 11 of 30 frequent trips observed at 3 stops on 2 days: 60 of 174 scheduled intervals
+    # observed (~34.5%), above the 25% measurement floor and 50-interval / 20-pair ranking
+    # floors, but under the 50% low-coverage ranking limit.
+    trips = tuple(
+        Trip(
+            f"A-{index:02}",
+            "A",
+            0,
+            "ran" if index < 11 else "missing",
+            None,
+            True,
+            (0, 0, 0) if index < 11 else (None, None, None),
+            120 + index * 5,
+            duration_minutes=10,
+            stop_ids=("s1", "s2", "s3"),
+        )
+        for index in range(30)
+    )
+    days = {THURSDAY: trips, FRIDAY: trips}
+    store = _build_store(tmp_path, 9, days, {day: _polls(7200, 16200) for day in days})
+    answer = _json(store, measure="excess_wait_time", **{"class": "all"})
+    assert answer["rows"] == []
+    assert answer["ranked_count"] == 0
+    assert answer["state"] == "low_coverage"
+    assert answer["state_text"] == STATES["low_coverage"]._asdict()
+    assert len(answer["excluded"]) == 1
+    excluded = answer["excluded"][0]
+    assert excluded["id"] == "A"
+    assert excluded["reason"] == "low_coverage"
+    assert excluded["low_coverage"] is True
+    assert excluded["share_observed"] == pytest.approx(60 / 174)
+    assert violations(RankingAnswer, answer) == []

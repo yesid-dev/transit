@@ -134,6 +134,10 @@ STATES = {
     "not_tracked": Text("Not tracked", "Non suivi"),
     "not_published": Text("Not published", "Non publié"),
     "too_few_to_judge": Text("Too few to judge", "Trop peu de données pour conclure"),
+    "low_coverage": Text(
+        "Measured, but too little observed to rank",
+        "Mesuré, mais trop peu observé pour être classé",
+    ),
     "unknown": Text("Unknown", "Inconnu"),
     "no_frequent_periods": Text(
         "No frequent periods in this selection", "Aucune période de service fréquent dans ce choix"

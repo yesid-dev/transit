@@ -152,9 +152,10 @@ const figure = (at: string) => [
 	`${at}.state: may be ${evening}`,
 ];
 // The question a schema reads fixes these: its measure and kind, a share ranking's bounds, a
-// count as its sample, and a departure for each departure row.
+// count as its sample, and a departure for each departure row. Punctuality rankings carry no
+// top-level state, so rankingAnswer and departureRanking never see low_coverage there.
 const askedRanking = (measure: boolean, kinds: string) => [
-	`.state: may be ${unasked}`,
+	`.state: may be ${unasked}, low_coverage`,
 	...(measure ? ['.measure: may be any string'] : []),
 	`.kind: may be ${kinds}`,
 	'.rows[].sample: may be fractional',
