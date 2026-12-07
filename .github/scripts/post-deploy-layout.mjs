@@ -3,13 +3,57 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { setupFailureDetails } from "./layout-setup-result.mjs";
-import { liveProductionSha, WEB_ORIGIN } from "./deploy-scope.mjs";
-import { DATA_ORIGIN, WEB_ORIGIN as CANONICAL_ORIGIN } from "../../apps/data-proxy/scripts/probe-v2.mjs";
+import { deployTarget, liveSha } from "./deploy-scope.mjs";
+import {
+  WEB_ORIGIN as CANONICAL_ORIGIN,
+  probeV2,
+  probeWebHealth,
+  probeWebPages,
+} from "../../apps/data-proxy/scripts/probe-v2.mjs";
+
+// A promotion deploys a named commit from a run started on the main tip.
+const sourceSha = (env) => env.TRANSIT_SOURCE_SHA || env.GITHUB_SHA;
+
+/**
+ * The public v2 contract, the deployed Worker's health and the pages of the default, a recorded
+ * and a first-day city, read from the address of the Worker just deployed.
+ */
+export async function smoke(target, sha, fetchFn = fetch) {
+  const { origin, service } = deployTarget(target);
+  const health =
+    target === "production"
+      ? probeWebHealth({ fetchFn, webOrigin: origin, commit: sha })
+      : stagingHealth(origin, service, sha, fetchFn);
+  const failures = (
+    await Promise.all([probeV2({ fetchFn }), health, probeWebPages({ fetchFn, webOrigin: origin })])
+  )
+    .flat()
+    .filter(Boolean);
+  if (failures.length) throw new Error(`Smoke failed on ${origin}: ${failures.join("; ")}`);
+}
+
+// probeWebHealth accepts only the production name. Staging must answer the same health contract.
+async function stagingHealth(origin, service, sha, fetchFn) {
+  try {
+    const response = await fetchFn(`${origin}/health`, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(15_000),
+      headers: { "cache-control": "no-cache", "user-agent": "Transit-site-probe" },
+    });
+    const health = response.status === 200 ? await response.json() : null;
+    const valid = health?.status === "ok" && health.engine === "ok" && health.proxy === "ok" &&
+      health.service === service && health.commit === sha && health.branch?.length > 0;
+    return valid ? null : `${service} health failed (${response.status === 200 ? "shape" : `HTTP ${response.status}`})`;
+  } catch {
+    return `${service} health failed (network)`;
+  }
+}
 
 export async function verifyDeployedSha(
   sha,
   fetcher = fetch,
   {
+    target = "production",
     waitForDomain = false,
     deadlineMs = waitForDomain ? 300_000 : 90_000,
     intervalMs = 3_000,
@@ -18,25 +62,22 @@ export async function verifyDeployedSha(
     log = console.log,
   } = {},
 ) {
+  const deployed = deployTarget(target);
   if (!/^[a-f0-9]{40}$/.test(sha ?? "")) {
-    throw new Error(
-      "Production Worker does not report the deployed source SHA",
-    );
+    throw new Error(`${deployed.worker} does not report the deployed source SHA`);
   }
   const start = now();
   while (true) {
-    const reported = await liveProductionSha(fetcher);
+    const reported = await liveSha(deployed, fetcher);
     const elapsed = now() - start;
     const seconds = elapsed / 1_000;
     if (reported === sha) {
-      log(
-        `Production Worker reports the deployed source SHA after ${seconds}s`,
-      );
+      log(`${deployed.worker} reports the deployed source SHA after ${seconds}s`);
       return;
     }
     if (elapsed >= deadlineMs) {
       throw new Error(
-        `Production Worker does not report the deployed source SHA: expected ${sha}, reported ${reported ?? "nothing"}, waited ${seconds}s`,
+        `${deployed.worker} does not report the deployed source SHA: expected ${sha}, reported ${reported ?? "nothing"}, waited ${seconds}s`,
       );
     }
     log(
@@ -46,57 +87,60 @@ export async function verifyDeployedSha(
   }
 }
 
-export async function verifySitePolicy(fetcher = fetch) {
-  const request = (origin, path, options = {}) => fetcher(`${origin}${path}`, {
+/**
+ * The deployed site's own indexing and analytics policy. Each deploy checks only its own Worker
+ * and data address, so a broken production never blocks a staging fix and a broken staging never
+ * fails a healthy promotion. Production is indexable and relays analytics; staging is neither.
+ */
+export async function verifySitePolicy(target, fetcher = fetch) {
+  const { origin, dataOrigin } = deployTarget(target);
+  const indexable = target === "production";
+  const request = (base, path, options = {}) => fetcher(`${base}${path}`, {
     redirect: "error",
     signal: AbortSignal.timeout(20_000),
     ...options,
   });
-  const catalog = await request(DATA_ORIGIN, "/v2/cities");
+  const catalog = await request(dataOrigin, "/v2/cities");
   const city = catalog.ok ? (await catalog.json())?.default_provider : null;
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(city ?? ""))
     throw new Error("Cannot identify the default public city for the indexing check");
   // Explicit city selection makes this independent of the runner's location.
   const query = `?provider=${city}`;
-  for (const origin of [CANONICAL_ORIGIN, WEB_ORIGIN]) {
-    const indexable = origin === CANONICAL_ORIGIN;
-    const [page, robots, sitemap] = await Promise.all([
-      request(origin, `/${query}`),
-      request(origin, "/robots.txt"),
-      request(origin, "/sitemap.xml"),
-    ]);
-    if (!page.ok || !page.headers.get("content-type")?.includes("text/html"))
-      throw new Error("Cannot read Transit HTML");
-    const robotsTag = page.headers.get("x-robots-tag");
-    const hasNoindex = /\bnoindex\b/i.test(robotsTag ?? "");
-    if (hasNoindex === indexable) throw new Error("Unexpected Transit indexing header");
-    const html = await page.text();
-    const head = html.split("</head>")[0];
-    if (!head.includes(`rel="canonical" href="${CANONICAL_ORIGIN}/${query}"`) ||
-        !head.includes(`hreflang="fr" href="${CANONICAL_ORIGIN}/fr${query}"`) ||
-        /name="robots" content="[^"]*\bnoindex\b/.test(head) === indexable)
-      throw new Error("Unexpected Transit canonical, hreflang or robots metadata");
-    if (/static\.cloudflareinsights\.com\/beacon|\/cdn-cgi\/rum/i.test(html))
-      throw new Error("Cloudflare Web Analytics beacon found on Transit");
+  const [page, robots, sitemap] = await Promise.all([
+    request(origin, `/${query}`),
+    request(origin, "/robots.txt"),
+    request(origin, "/sitemap.xml"),
+  ]);
+  if (!page.ok || !page.headers.get("content-type")?.includes("text/html"))
+    throw new Error("Cannot read Transit HTML");
+  const robotsTag = page.headers.get("x-robots-tag");
+  const hasNoindex = /\bnoindex\b/i.test(robotsTag ?? "");
+  if (hasNoindex === indexable) throw new Error("Unexpected Transit indexing header");
+  const html = await page.text();
+  const head = html.split("</head>")[0];
+  if (!head.includes(`rel="canonical" href="${CANONICAL_ORIGIN}/${query}"`) ||
+      !head.includes(`hreflang="fr" href="${CANONICAL_ORIGIN}/fr${query}"`) ||
+      /name="robots" content="[^"]*\bnoindex\b/.test(head) === indexable)
+    throw new Error("Unexpected Transit canonical, hreflang or robots metadata");
+  if (/static\.cloudflareinsights\.com\/beacon|\/cdn-cgi\/rum/i.test(html))
+    throw new Error("Cloudflare Web Analytics beacon found on Transit");
 
-    const robotsTxt = await robots.text();
-    const sitemapXml = await sitemap.text();
-    if (!robots.ok || !sitemap.ok || !robotsTxt.includes("Allow: /") ||
-        robotsTxt.includes(`Sitemap: ${CANONICAL_ORIGIN}/sitemap.xml`) !== indexable ||
-        sitemapXml.includes(`<loc>${CANONICAL_ORIGIN}/</loc>`) !== indexable)
-      throw new Error("Unexpected Transit robots or sitemap policy");
-  }
+  const robotsTxt = await robots.text();
+  const sitemapXml = await sitemap.text();
+  if (!robots.ok || !sitemap.ok || !robotsTxt.includes("Allow: /") ||
+      robotsTxt.includes(`Sitemap: ${CANONICAL_ORIGIN}/sitemap.xml`) !== indexable ||
+      sitemapXml.includes(`<loc>${CANONICAL_ORIGIN}/</loc>`) !== indexable)
+    throw new Error("Unexpected Transit robots or sitemap policy");
 
   // An empty object cannot pass the relay's event schema or reach Plausible.
-  for (const [origin, expected] of [[CANONICAL_ORIGIN, 400], [WEB_ORIGIN, 404]]) {
-    const relay = await request(origin, "/relay/e", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "{}",
-    });
-    if (relay.status !== expected)
-      throw new Error(`Expected analytics relay on ${origin} to return ${expected}, got ${relay.status}`);
-  }
+  const expected = indexable ? 400 : 404;
+  const relay = await request(origin, "/relay/e", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  if (relay.status !== expected)
+    throw new Error(`Expected analytics relay on ${origin} to return ${expected}, got ${relay.status}`);
 }
 
 export function report(
@@ -104,9 +148,11 @@ export function report(
   execute = execFileSync,
   { throwOnFailure = true } = {},
 ) {
+  const sha = sourceSha(env);
+  const staging = env.TRANSIT_DEPLOY_TARGET === "staging";
   if (
     !/^[\w.-]+\/[\w.-]+$/.test(env.GH_REPO ?? "") ||
-    !/^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? "") ||
+    !/^[a-f0-9]{40}$/.test(sha ?? "") ||
     !/^[1-9][0-9]{0,19}$/.test(env.GITHUB_RUN_ID ?? "") ||
     !/^[1-9][0-9]{0,9}$/.test(env.GITHUB_RUN_ATTEMPT ?? "")
   )
@@ -115,17 +161,19 @@ export function report(
     /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(
       env.ROLLBACK_VERSION ?? "",
     );
-  const rollback = validVersion
+  const rollback = staging
+    ? "Staging only: transit.yesid.dev did not change. Fix forward on main, and do not promote this commit."
+    : validVersion
     ? `Rollback command (captured pre-deployment Worker version):\n\n\`\`\`sh\ngh workflow run rollback.yml -R ${env.GH_REPO} --ref main -f version=${env.ROLLBACK_VERSION}\n\`\`\``
-    : "No pre-deployment Worker version was captured. For a failed first release, fix forward or detach the transit1.yesid.dev Custom Domain.";
+    : "No pre-deployment Worker version was captured. Promote the last good commit on main to replace this one.";
   const slug = `${env.LAYOUT_SETUP_FAILURE ? "layout-setup" : "layout"}-${env.GITHUB_RUN_ID}-${env.GITHUB_RUN_ATTEMPT}`;
   const url = `https://github.com/${env.GH_REPO}/actions/runs/${env.GITHUB_RUN_ID}/attempts/${env.GITHUB_RUN_ATTEMPT}`;
   const failed =
     env.DEPLOY_RESULT !== "success" || env.LAYOUT_RESULT !== "success";
   const setup = env.LAYOUT_SETUP_FAILURE || null;
   const body = setup
-    ? `Verification could not run for SHA ${env.GITHUB_SHA}.\n${setup.startsWith("Shard/step evidence unavailable:") ? "Whether layout ran could not be confirmed." : "Layout was not checked on the affected shards."}\n${setup}\nHealth checks: ${env.HEALTH_RESULT === "success" ? "passed" : env.HEALTH_RESULT === "failure" ? "failed" : "not confirmed (" + (env.HEALTH_RESULT ?? "unknown") + ")"}.\nRun: ${url}, attempt ${env.GITHUB_RUN_ATTEMPT}.`
-    : `Deployment verification for SHA ${env.GITHUB_SHA}: ${env.DEPLOY_RESULT ?? "unknown"}.\nFull layout grid: ${env.LAYOUT_RESULT}.\nRun: ${url}, attempt ${env.GITHUB_RUN_ATTEMPT}.\n\n${rollback}`;
+    ? `Verification could not run for SHA ${sha}.\n${setup.startsWith("Shard/step evidence unavailable:") ? "Whether layout ran could not be confirmed." : "Layout was not checked on the affected shards."}\n${setup}\nHealth checks: ${env.HEALTH_RESULT === "success" ? "passed" : env.HEALTH_RESULT === "failure" ? "failed" : "not confirmed (" + (env.HEALTH_RESULT ?? "unknown") + ")"}.\nRun: ${url}, attempt ${env.GITHUB_RUN_ATTEMPT}.`
+    : `${staging ? "Staging deployment" : "Deployment"} verification for SHA ${sha}: ${env.DEPLOY_RESULT ?? "unknown"}.\nFull layout grid: ${env.LAYOUT_RESULT}.\nRun: ${url}, attempt ${env.GITHUB_RUN_ATTEMPT}.\n\n${rollback}`;
   appendFileSync(env.GITHUB_STEP_SUMMARY, `${body}\n`);
   const helper = fileURLToPath(new URL("./alert-issue.sh", import.meta.url));
   const args = failed
@@ -134,8 +182,8 @@ export function report(
         "fire",
         slug,
         setup
-          ? `Layout verification could not run for ${env.GITHUB_SHA.slice(0, 12)}`
-          : `Deployment verification failed for ${env.GITHUB_SHA.slice(0, 12)}`,
+          ? `Layout verification could not run for ${sha.slice(0, 12)}`
+          : `${staging ? "Staging deployment" : "Deployment"} verification failed for ${sha.slice(0, 12)}`,
         body,
       ]
     : [helper, "resolve", slug, body];
@@ -151,7 +199,7 @@ export function report(
     throw new Error(
       setup
         ? "Layout verification could not run; setup alert published"
-        : `Post-deploy verification failed; alert published${validVersion ? " and rollback command recorded" : ""}`,
+        : `Post-deploy verification failed; alert published${validVersion && !staging ? " and rollback command recorded" : ""}`,
     );
 }
 
@@ -179,10 +227,13 @@ if (
   pathToFileURL(resolve(process.argv[1])).href === import.meta.url
 ) {
   if (process.argv[2] === "verify")
-    await verifyDeployedSha(process.env.GITHUB_SHA, fetch, {
+    await verifyDeployedSha(sourceSha(process.env), fetch, {
+      target: process.env.TRANSIT_DEPLOY_TARGET,
       waitForDomain: process.env.TRANSIT_WAIT_FOR_DOMAIN === "true",
     });
-  else if (process.argv[2] === "policy") await verifySitePolicy();
+  else if (process.argv[2] === "policy") await verifySitePolicy(process.env.TRANSIT_DEPLOY_TARGET);
+  else if (process.argv[2] === "smoke")
+    await smoke(process.env.TRANSIT_DEPLOY_TARGET, sourceSha(process.env));
   else if (process.argv[2] === "report") reportAttempt();
-  else throw new Error("Expected verify, policy, or report");
+  else throw new Error("Expected verify, policy, smoke, or report");
 }

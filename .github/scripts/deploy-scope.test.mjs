@@ -5,10 +5,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import {
+	DEPLOY_TARGETS,
 	deploymentEligible,
 	main,
-	liveProductionSha,
+	liveSha,
+	promotionCandidate,
 } from './deploy-scope.mjs';
+
+const { production, staging } = DEPLOY_TARGETS;
+const liveProductionSha = (fetcher) => liveSha(production, fetcher);
 
 function git(repository, args) {
 	return execFileSync('git', args, {
@@ -23,7 +28,7 @@ test('live deployment SHA is read from the Worker identity even during a data ou
 	for (const status of [200, 503]) {
 		assert.equal(
 			await liveProductionSha(async (url, options) => {
-				assert.equal(url, 'https://transit1.yesid.dev/health');
+				assert.equal(url, 'https://transit.yesid.dev/health');
 				assert.equal(options.redirect, 'error');
 				return {
 					status,
@@ -222,6 +227,60 @@ test('a cancelled main push cannot hide product changes behind a workflow-only e
 		assert.equal(decide(live), 'deploy_web=true\n');
 		assert.equal(decide(after), 'deploy_web=false\n');
 		assert.equal(decide(undefined), 'deploy_web=true\n');
+	} finally {
+		rmSync(repository, { recursive: true, force: true });
+	}
+});
+
+test('staging and production are told apart by the name each health answer gives', async () => {
+	const sha = 'a'.repeat(40);
+	const answer = (service) => async (url) => ({
+		status: 200,
+		json: async () => ({ service, commit: sha, url }),
+	});
+	assert.equal(await liveSha(staging, answer('transit-web-staging')), sha);
+	assert.equal(await liveSha(staging, answer('transit1-web')), undefined);
+	assert.equal(await liveSha(production, answer('transit-web-staging')), undefined);
+	assert.notEqual(staging.origin, production.origin);
+	assert.notEqual(staging.worker, production.worker);
+});
+
+test('a promotion takes the named commit or the one staging serves, and only from main', async () => {
+	const repository = mkdtempSync(join(tmpdir(), 'transit-promotion-'));
+	try {
+		git(repository, ['init', '--initial-branch=main']);
+		git(repository, ['config', 'user.email', 'test@example.invalid']);
+		git(repository, ['config', 'user.name', 'Transit test']);
+		git(repository, ['commit', '--allow-empty', '-m', 'served on staging']);
+		const served = git(repository, ['rev-parse', 'HEAD']);
+		git(repository, ['commit', '--allow-empty', '-m', 'main tip']);
+		git(repository, ['checkout', '--detach', served]);
+		git(repository, ['commit', '--allow-empty', '-m', 'never merged']);
+		const stray = git(repository, ['rev-parse', 'HEAD']);
+		git(repository, ['remote', 'add', 'origin', repository]);
+		const stagingServes = (commit) => async () => ({
+			status: 200,
+			json: async () => ({ service: 'transit-web-staging', commit }),
+		});
+		const unreachable = async () => assert.fail('a named commit needs no staging read');
+		assert.equal(await promotionCandidate({}, repository, stagingServes(served)), served);
+		assert.equal(
+			await promotionCandidate({ TRANSIT_PROMOTE_REF: served }, repository, unreachable),
+			served,
+		);
+		await assert.rejects(
+			promotionCandidate({ TRANSIT_PROMOTE_REF: stray }, repository, unreachable),
+			/is not a commit on main/,
+		);
+		await assert.rejects(
+			promotionCandidate({}, repository, stagingServes('short')),
+			/Staging does not report its commit/,
+		);
+		for (const ref of ['main', served.slice(0, 12), `${served}\n`])
+			await assert.rejects(
+				promotionCandidate({ TRANSIT_PROMOTE_REF: ref }, repository, unreachable),
+				/full 40-character commit SHA/,
+			);
 	} finally {
 		rmSync(repository, { recursive: true, force: true });
 	}

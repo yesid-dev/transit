@@ -87,7 +87,7 @@ test("web jobs restore the run's exact Bun lockfile cache and install offline", 
   assert.doesNotMatch(offline, /continue-on-error|\|\|/);
 
   const consumers = [
-    "ci-work", "unit", "e2e", "layout", "preview", "deploy-production",
+    "ci-work", "unit", "e2e", "layout", "preview", "deploy-staging",
   ];
   for (const name of consumers) {
     const block = job(name);
@@ -110,7 +110,7 @@ test("web jobs restore the run's exact Bun lockfile cache and install offline", 
     );
   }
   assert.match(job("layout"), /Provision layout cache compressor[\s\S]*sha256sum --check --strict SHA256SUMS[\s\S]*\*restore-bun-cache/);
-  assert.match(job("post-deploy-layout"), /needs: \[deploy-production, web-dependencies\]/);
+  assert.match(job("post-deploy-layout"), /needs: \[deploy-staging, web-dependencies\]/);
   assert.match(job("post-deploy-layout"), /steps: \*layout-steps/);
   assert.equal(workflow.split(setupAction + "\n").length - 1, consumers.length + 1);
 });
@@ -441,10 +441,10 @@ test("workflow only skips main push gates after verified proof and deploys that 
         `needs.queue-gate.outputs.${name} || needs.ci-work.outputs.${name}`,
       ),
     );
-    assert.ok(job("deploy-production").includes(`needs.ci.outputs.${name}`));
+    assert.ok(job("deploy-staging").includes(`needs.ci.outputs.${name}`));
   }
-  assert.doesNotMatch(job("deploy-production"), /needs.ci-work.outputs/);
-  assert.match(job("deploy-production"), /needs.ci.result == 'success'/);
+  assert.doesNotMatch(job("deploy-staging"), /needs.ci-work.outputs/);
+  assert.match(job("deploy-staging"), /needs.ci.result == 'success'/);
 });
 
 test("real job expressions always retain PR, queue, dispatch and unproven main gates", () => {

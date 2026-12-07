@@ -7,6 +7,8 @@ export const variables = defineEnvVars({
 	PUBLIC_V1_PROVIDER: { public: true, schema: (input) => input ?? '' },
 	PUBLIC_SITE_ORIGIN: { public: true, schema: (input) => input ?? '' },
 	PUBLIC_INDEXING: { public: true, schema: (input) => input ?? '' },
+	// "staging" on the Worker every merge reaches first; empty on production.
+	PUBLIC_SITE_STAGE: { public: true, schema: (input) => input ?? '' },
 	PUBLIC_PROVIDER_SHORT_NAME: { public: true, schema: (input) => input ?? '' },
 	PUBLIC_PROVIDER_CITY: { public: true, schema: (input) => input ?? '' },
 	PUBLIC_TWITTER_SITE: { public: true, schema: (input) => input ?? '' },

@@ -2,10 +2,30 @@
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { workerMissing } from './worker-rollback.mjs';
+import { customDomainOwner, workerMissing } from './worker-rollback.mjs';
 
-// Check the Worker directly through its Custom Domain, including before a rider route transfer.
-export const WEB_ORIGIN = 'https://transit1.yesid.dev';
+// A merge reaches staging only. Production changes when a person promotes a commit on main.
+export const DEPLOY_TARGETS = Object.freeze({
+	production: Object.freeze({
+		origin: 'https://transit.yesid.dev',
+		service: 'transit1-web',
+		worker: 'transit1-web',
+		dataOrigin: 'https://data.yesid.dev',
+	}),
+	staging: Object.freeze({
+		origin: 'https://transit1.yesid.dev',
+		service: 'transit-web-staging',
+		worker: 'transit-web-staging',
+		// Staging reads the production proxy until it has one of its own.
+		dataOrigin: 'https://data.yesid.dev',
+	}),
+});
+
+export function deployTarget(name) {
+	if (!Object.hasOwn(DEPLOY_TARGETS, name ?? ''))
+		throw new Error('Invalid deployment target');
+	return DEPLOY_TARGETS[name];
+}
 
 const DEPLOYABLE_PATHS = new Set([
 	'.nvmrc',
@@ -105,16 +125,16 @@ export function main(
 	return 0;
 }
 
-export async function liveProductionSha(fetcher = fetch) {
+export async function liveSha(target, fetcher = fetch) {
 	try {
-		const response = await fetcher(`${WEB_ORIGIN}/health`, {
+		const response = await fetcher(`${target.origin}/health`, {
 			redirect: 'error',
 			signal: AbortSignal.timeout(5_000),
 			headers: { 'cache-control': 'no-cache' },
 		});
 		const body = await response.json();
 		return [200, 503].includes(response.status) &&
-			body?.service === 'transit1-web' &&
+			body?.service === target.service &&
 			/^[a-f0-9]{40}$/.test(body.commit ?? '')
 			? body.commit
 			: undefined;
@@ -127,11 +147,16 @@ export async function lockedDeploymentDecision(
 	env,
 	cwd = process.cwd(),
 	fetcher = fetch,
-	checkWorkerMissing = () => workerMissing(env.CLOUDFLARE_API_TOKEN),
+	checkWorkerMissing = (worker) => workerMissing(env.CLOUDFLARE_API_TOKEN, fetch, worker),
+	domainOwner = (hostname) => customDomainOwner(env.CLOUDFLARE_API_TOKEN, hostname),
 ) {
 	if (!['push', 'workflow_dispatch'].includes(env.TRANSIT_DEPLOY_EVENT)) {
 		throw new Error('Invalid locked deployment event');
 	}
+	const target = deployTarget(env.TRANSIT_DEPLOY_TARGET);
+	const automatic = env.TRANSIT_DEPLOY_EVENT === 'push';
+	if (automatic && target === DEPLOY_TARGETS.production)
+		throw new Error('A push never deploys production; promote a commit instead');
 	const candidate = env.TRANSIT_DEPLOY_AFTER;
 	if (!/^[a-f0-9]{40}$/.test(candidate ?? ''))
 		throw new Error('Invalid deployment candidate');
@@ -143,21 +168,37 @@ export async function lockedDeploymentDecision(
 		}).trim();
 	if (git('rev-parse', 'HEAD') !== candidate)
 		throw new Error('Deployment checkout does not match candidate');
-	const automatic = env.TRANSIT_DEPLOY_EVENT === 'push';
 	git(
 		'fetch',
 		'--no-tags',
 		'origin',
 		'+refs/heads/main:refs/remotes/origin/main',
 	);
-	if (git('rev-parse', 'refs/remotes/origin/main') !== candidate)
-		return { deployWeb: false, bootstrap: false, recovery: false };
-	const live = await liveProductionSha(fetcher);
+	if (target === DEPLOY_TARGETS.production) {
+		// A promotion names any commit already on main, usually the one staging serves.
+		try {
+			git('merge-base', '--is-ancestor', candidate, 'refs/remotes/origin/main');
+		} catch {
+			throw new Error('Only a commit on main can be promoted to production');
+		}
+	} else {
+		if (git('rev-parse', 'refs/remotes/origin/main') !== candidate)
+			return { deployWeb: false, bootstrap: false, recovery: false };
+		// transit1.yesid.dev moves to staging once, when a person runs the cutover by dispatch.
+		// Until then a merge must not take the address from the Worker that holds it.
+		const hostname = new URL(target.origin).hostname;
+		const owner = await domainOwner(hostname);
+		if (owner !== undefined && owner !== target.worker && automatic)
+			throw new Error(
+				`${hostname} belongs to ${owner}; dispatch web.yml on main to move it to ${target.worker}`,
+			);
+	}
+	const live = await liveSha(target, fetcher);
 	if (!live) {
-		if (await checkWorkerMissing())
+		if (await checkWorkerMissing(target.worker))
 			return { deployWeb: true, bootstrap: true, recovery: false };
 		if (automatic)
-			throw new Error('Cannot read live production SHA for existing transit1-web');
+			throw new Error(`Cannot read the live SHA of existing ${target.worker}`);
 		return { deployWeb: true, bootstrap: false, recovery: true };
 	}
 	if (automatic && live !== candidate) {
@@ -185,6 +226,24 @@ export async function lockedDeploymentDecision(
 	return { deployWeb: output === 'deploy_web=true\n', bootstrap: false, recovery: false };
 }
 
+/** The commit a promotion deploys: the one named, or the one staging serves now. */
+export async function promotionCandidate(env, cwd = process.cwd(), fetcher = fetch) {
+	const requested = env.TRANSIT_PROMOTE_REF ?? '';
+	if (requested !== '' && !/^[a-f0-9]{40}$/.test(requested))
+		throw new Error('Promote a full 40-character commit SHA, or leave it blank for staging');
+	const sha = requested || (await liveSha(DEPLOY_TARGETS.staging, fetcher));
+	if (!sha) throw new Error('Staging does not report its commit; name the commit to promote');
+	const git = (...args) =>
+		execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+	git('fetch', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main');
+	try {
+		git('merge-base', '--is-ancestor', sha, 'refs/remotes/origin/main');
+	} catch {
+		throw new Error(`${sha} is not a commit on main`);
+	}
+	return sha;
+}
+
 if (
 	process.argv[1] &&
 	pathToFileURL(resolve(process.argv[1])).href === import.meta.url
@@ -193,15 +252,18 @@ if (
 		const { deployWeb, bootstrap, recovery } = await lockedDeploymentDecision(process.env);
 		process.stdout.write(`deploy_web=${deployWeb}\nbootstrap=${bootstrap}\nrecovery=${recovery}\n`);
 	} else if (process.argv[2] === 'preview-ready') {
-		process.stdout.write(`ready=${Boolean(await liveProductionSha())}\n`);
+		// Version upload can create a Worker; the staging deployment owns its creation.
+		process.stdout.write(`ready=${Boolean(await liveSha(DEPLOY_TARGETS.staging))}\n`);
+	} else if (process.argv[2] === 'promotion-candidate') {
+		process.stdout.write(`sha=${await promotionCandidate(process.env)}\n`);
 	} else {
-		const liveSha =
+		const live =
 			process.env.TRANSIT_DEPLOY_EVENT === 'push'
-				? await liveProductionSha()
+				? await liveSha(deployTarget(process.env.TRANSIT_DEPLOY_TARGET))
 				: undefined;
 		process.exitCode = main({
 			...process.env,
-			TRANSIT_DEPLOY_LIVE_SHA: liveSha,
+			TRANSIT_DEPLOY_LIVE_SHA: live,
 		});
 	}
 }

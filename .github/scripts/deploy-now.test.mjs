@@ -31,43 +31,71 @@ const web = readFileSync(
   "utf8",
 );
 
-test("manual production deployment checks out the selected ref without CI dependencies", () => {
+const jobIn = (name) =>
+  workflow.split(`\n  ${name}:\n`)[1]?.split(/\n {2}[\w-]+:\n/)[0];
+
+test("production changes only by a person promoting a staging-verified build of a commit on main", () => {
   const triggers = workflow.split("\non:\n")[1].split("\npermissions:")[0];
   assert.match(triggers, /workflow_dispatch:/);
   assert.doesNotMatch(
     triggers,
-    /(?:push|pull_request|workflow_run|merge_group):/,
+    /(?:push|pull_request|workflow_run|merge_group|schedule):/,
   );
-  assert.match(triggers, /ref:[\s\S]*required: true/);
+  assert.match(triggers, /ref:[\s\S]*required: false/);
   assert.match(triggers, /options: \[web, data-proxy, both\]/);
-  assert.match(workflow, /if: github.ref == 'refs\/heads\/main'/);
-  assert.match(workflow, /ref: \$\{\{ inputs.ref \}\}/);
-  assert.match(workflow, /git rev-parse --verify 'HEAD\^\{commit\}'/);
-  assert.doesNotMatch(workflow, /needs:|run:.*(?:test|smoke)|workflow_run/);
+  const promote = jobIn("promote-web");
+  const proxy = jobIn("deploy-data-proxy");
+  assert.match(
+    promote,
+    /if: github.ref == 'refs\/heads\/main' && \(inputs.target == 'web' \|\| inputs.target == 'both'\)/,
+  );
+  assert.match(proxy, /github.ref == 'refs\/heads\/main'/);
+  assert.match(proxy, /\(inputs.target == 'data-proxy' \|\| inputs.target == 'both'\)/);
+  // With both, the proxy follows the web promotion as before and never runs after a failed one.
+  assert.match(proxy, /needs: \[promote-web\]/);
+  assert.match(proxy, /needs.promote-web.result == 'success' \|\| needs.promote-web.result == 'skipped'/);
   for (const setting of [
     "TRANSIT_BUILD_TARGET: production",
     "PUBLIC_SITE_ORIGIN: https://transit.yesid.dev",
     "PUBLIC_V1_BASE: https://data.yesid.dev/v1",
     'PUBLIC_INDEXING: "true"',
   ]) {
-    assert.ok(workflow.includes(setting), setting);
+    assert.ok(promote.includes(setting), setting);
     assert.ok(web.includes(setting), setting);
   }
-  for (const source of [workflow, web.split("\n  deploy-production:")[1]]) {
+  for (const source of [promote, proxy]) {
     assert.match(source, /environment: production/);
     assert.match(
       source,
       /group: transit-data-edge-production\n\s+cancel-in-progress: false/,
     );
   }
-  for (const target of ["web", "data-proxy"]) {
-    assert.match(
-      workflow,
-      new RegExp(
-        `if: inputs.target == '${target}' \\|\\| inputs.target == 'both'`,
-      ),
-    );
-  }
+  // Promotion never builds: it deploys the exact build staging verified and served.
+  assert.doesNotMatch(promote, /bun run build|needs:/);
+  assert.match(promote, /TRANSIT_DEPLOY_TARGET: production/);
+  assert.match(promote, /deploy-scope.mjs promotion-candidate/);
+  assert.match(promote, /web-artifact-promotion.mjs release/);
+  assert.match(promote, /ref: \$\{\{ steps.candidate.outputs.sha \}\}/);
+  assert.match(promote, /run-id: \$\{\{ steps.release.outputs.run_id \}\}/);
+  assert.match(promote, /TRANSIT_PRODUCER_RUN_ID: \$\{\{ steps.release.outputs.producer_run_id \}\}/);
+  assert.match(promote, /wrangler deploy --name transit1-web\n/);
+  assert.match(promote, /id: previous\n\s+if: .*steps.locked_scope.outputs.bootstrap == 'false'/);
+  assert.match(promote, /ROLLBACK_VERSION: \$\{\{ steps.previous.outputs.version_id \}\}/);
+  const order = [
+    "Validate promotion request",
+    "Resolve the commit to promote",
+    "Find its staging-verified build",
+    "Check out the promoted commit",
+    "Recheck the commit inside the production lock",
+    "Restore the verified deployment build",
+    "Capture rollback version before deployment",
+    "Deploy production Worker",
+    "Verify deployed source identity",
+    "Verify web indexing policy, public v2 and city pages",
+  ].map((name) => promote.indexOf(`- name: ${name}\n`));
+  assert.ok(order.every((index, i) => index > 0 && (i === 0 || index > order[i - 1])), String(order));
+  assert.match(promote, /post-deploy-layout.mjs smoke/);
+  assert.match(promote, /post-deploy-layout.mjs report/);
 });
 
 function runStep(name, cwd, env = {}) {
@@ -89,7 +117,7 @@ function runStep(name, cwd, env = {}) {
   });
 }
 
-test("deployment request rejects empty, option-like and invalid refs and targets before checkout", () => {
+test("data proxy request rejects empty, option-like and invalid refs and targets before checkout", () => {
   const directory = mkdtempSync(join(tmpdir(), "transit-deploy-input-"));
   try {
     for (const ref of [
@@ -103,15 +131,17 @@ test("deployment request rejects empty, option-like and invalid refs and targets
     ]) {
       const result = runStep("Validate deployment request", directory, {
         REQUESTED_REF: ref,
-        DEPLOY_TARGET: "web",
+        DEPLOY_TARGET: "data-proxy",
       });
       assert.notEqual(result.status, 0, ref);
     }
-    const badTarget = runStep("Validate deployment request", directory, {
-      REQUESTED_REF: "main",
-      DEPLOY_TARGET: "invalid",
-    });
-    assert.notEqual(badTarget.status, 0);
+    for (const target of ["invalid", "web"]) {
+      const badTarget = runStep("Validate deployment request", directory, {
+        REQUESTED_REF: "main",
+        DEPLOY_TARGET: target,
+      });
+      assert.notEqual(badTarget.status, 0, target);
+    }
     for (const ref of [
       "main",
       "refs/heads/feature/admin-release",
@@ -132,7 +162,29 @@ test("deployment request rejects empty, option-like and invalid refs and targets
   }
 });
 
-test("resolved deployment identity is the selected historical checkout and fails closed without a commit", () => {
+test("a promotion request takes a full commit SHA or nothing", () => {
+  const directory = mkdtempSync(join(tmpdir(), "transit-promote-input-"));
+  try {
+    for (const ref of ["main", "a".repeat(39), "A".repeat(40), "--help", ` ${"a".repeat(40)}`, `${"a".repeat(40)}\n`, `${"a".repeat(40)}\nx`]) {
+      const result = runStep("Validate promotion request", directory, { REQUESTED_REF: ref });
+      assert.notEqual(result.status, 0, ref);
+    }
+    for (const ref of ["", "a".repeat(40)]) {
+      const result = runStep("Validate promotion request", directory, { REQUESTED_REF: ref, DEPLOY_TARGET: "web" });
+      assert.equal(result.status, 0, result.stderr);
+    }
+    // Both with a blank ref would change the web and then fail on the proxy: refuse it first.
+    const both = runStep("Validate promotion request", directory, { REQUESTED_REF: "", DEPLOY_TARGET: "both" });
+    assert.notEqual(both.status, 0);
+    assert.match(both.stderr, /Promoting both needs a named commit SHA/);
+    const named = runStep("Validate promotion request", directory, { REQUESTED_REF: "a".repeat(40), DEPLOY_TARGET: "both" });
+    assert.equal(named.status, 0, named.stderr);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("resolved data proxy identity is the selected historical checkout and fails closed without a commit", () => {
   const directory = mkdtempSync(join(tmpdir(), "transit-deploy-ref-"));
   const output = join(directory, "env");
   const git = (...args) =>
@@ -160,35 +212,15 @@ test("resolved deployment identity is the selected historical checkout and fails
     git("commit", "--quiet", "--allow-empty", "-m", "Historical source");
     const selected = git("rev-parse", "HEAD");
     git("commit", "--quiet", "--allow-empty", "-m", "Newer main");
-    const dispatch = git("rev-parse", "HEAD");
-    assert.notEqual(dispatch, selected);
     git("checkout", "--quiet", "--detach", selected);
-    for (const target of ["web", "both"]) {
-      const rejected = runStep("Resolve deployed commit", directory, {
-        GITHUB_ENV: output,
-        DISPATCH_SHA: dispatch,
-        DEPLOY_TARGET: target,
-      });
-      assert.notEqual(rejected.status, 0, target);
-      assert.match(rejected.stderr, /Web deployment requires the current main/);
-    }
     const resolved = runStep("Resolve deployed commit", directory, {
       GITHUB_ENV: output,
-      DISPATCH_SHA: dispatch,
-      DEPLOY_TARGET: "data-proxy",
     });
     assert.equal(resolved.status, 0, resolved.stderr);
     assert.equal(
       readFileSync(output, "utf8").trim(),
       `TRANSIT_COMMIT_SHA=${selected}`,
     );
-    git("checkout", "--quiet", "--detach", dispatch);
-    const current = runStep("Resolve deployed commit", directory, {
-      GITHUB_ENV: output,
-      DISPATCH_SHA: dispatch,
-      DEPLOY_TARGET: "web",
-    });
-    assert.equal(current.status, 0, current.stderr);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -316,7 +348,7 @@ test("older application refs use deployment control files preserved from the mai
         workflow.indexOf("Check out deployment ref"),
     );
     assert.match(workflow, /run: bun install --frozen-lockfile/);
-    assert.doesNotMatch(workflow, /uses: \.\/\.github\/actions\/setup/);
+    assert.doesNotMatch(jobIn("deploy-data-proxy"), /uses: \.\/\.github\/actions\/setup/);
     for (const asset of assets.slice(2)) {
       assert.equal(
         readFileSync(join(temporary, "transit-deploy-control", asset), "utf8"),

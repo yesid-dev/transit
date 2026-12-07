@@ -61,6 +61,8 @@ VERSION_OWNERS = {
     ".github/scripts/install-gitleaks.sh",
 }
 COMPATIBILITY_PROOFS = {
+    # Its fixtures spell out the ad-hoc and pinned Wrangler runs the workflow guard must reject.
+    ".github/scripts/ship-and-verify.test.mjs",
     ".github/scripts/web-build-artifact.test.mjs",
     "apps/db/tests/test_toolchain_contract.py",
     "apps/db/tests/test_deploy_artifacts.py",
@@ -810,7 +812,7 @@ def test_pr_and_deployed_layout_share_the_complete_measured_grid() -> None:
     assert after["container"] == before["container"]
     assert after["defaults"] == before["defaults"]
     assert after["steps"] == before["steps"]
-    assert after["needs"] == ["deploy-production", "web-dependencies"]
+    assert after["needs"] == ["deploy-staging", "web-dependencies"]
     assert "identity_verified == 'true'" in after["if"]
     result = jobs["post-deploy-result"]
     audit = next(step for step in result["steps"] if step.get("id") == "coverage")
