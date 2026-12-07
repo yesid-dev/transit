@@ -2,6 +2,27 @@ import { describe, expect, it } from 'vitest';
 import { formatBlockTrackingBanner, formatBlocksReason } from '#lib/features/blocks/blocks.ts';
 import { formatFleetSupplyReason } from '#lib/features/fleetSupply/fleetSupply.ts';
 import { formatDayReceiptStatus } from '#lib/features/scheduleDiff/scheduleDiff.ts';
+import type { AgencyName } from './agency.ts';
+import { noLiveStopNotices, noPublishedNotices, noticeCountEvidence } from './alerts.ts';
+import {
+	alertsNotPublished,
+	blocksNotPublished,
+	liveDataLate,
+	liveDataLateShort,
+	liveFeedNotPublishedForLine,
+	liveFeedNotPublishedForLines,
+	livePredictionsNotPublished,
+	noHeadingNote,
+	noLiveFeedToCheck,
+	noticeEffectNotPublished,
+	onlyTimetableForStopLines,
+	realTimeNotPublishedForType,
+	roomOnBoardUnavailable,
+	vehiclePositionsNotPublished,
+	vehiclePositionsNotPublishedForLine,
+	vehiclesNotTracked,
+	wheelchairBoardingNotDeclared,
+} from './gaps.ts';
 
 // A Record screen with a missing value says whose gap it is: the agency by name, or Transit.
 const agency = { name: 'Example Transit', frenchOf: 'de la Société Exemple' };
@@ -58,6 +79,145 @@ describe('a service date Transit cannot show', () => {
 		expect(formatFleetSupplyReason('capture_gap', 'en', agency)).toBe(
 			'Transit did not receive vehicle positions for enough of this service date to measure it.',
 		);
+	});
+});
+
+// A declared "des …" form is a plural subject: its verbs and possessives agree with it.
+describe('the French agreement with the agency', () => {
+	const one = { name: 'Exemple', frenchOf: 'de la Société Exemple' };
+	const many = { name: 'Exemple', frenchOf: 'des Transports Exemple' };
+	const sentences: [string, (agency: AgencyName) => string, string, string][] = [
+		[
+			'alerts',
+			(agency) => alertsNotPublished(agency, 'fr', true),
+			'La Société Exemple ne publie pas ses avis de service en données ouvertes. Ils sont affichés sur son site Web.',
+			'Les Transports Exemple ne publient pas leurs avis de service en données ouvertes. Ils sont affichés sur leur site Web.',
+		],
+		[
+			'notice effect',
+			(agency) => noticeEffectNotPublished(agency, 'fr'),
+			'La Société Exemple ne publie pas l’effet de ses avis.',
+			'Les Transports Exemple ne publient pas l’effet de leurs avis.',
+		],
+		[
+			'one line',
+			(agency) => liveFeedNotPublishedForLine(agency, 'fr'),
+			'La Société Exemple ne publie pas de flux en temps réel pour cette ligne. Son horaire est présenté ci-dessous.',
+			'Les Transports Exemple ne publient pas de flux en temps réel pour cette ligne. Leur horaire est présenté ci-dessous.',
+		],
+		[
+			'lines',
+			(agency) => liveFeedNotPublishedForLines(agency, 'fr'),
+			'La Société Exemple ne publie aucun flux',
+			'Les Transports Exemple ne publient aucun flux',
+		],
+		[
+			'positions of a line',
+			(agency) => vehiclePositionsNotPublishedForLine(agency, 'fr'),
+			'La Société Exemple ne publie aucune position',
+			'Les Transports Exemple ne publient aucune position',
+		],
+		[
+			'wheelchair boarding',
+			(agency) => wheelchairBoardingNotDeclared(agency, 'fr'),
+			'La Société Exemple ne déclare pas',
+			'Les Transports Exemple ne déclarent pas',
+		],
+		[
+			'blocks',
+			(agency) => blocksNotPublished(agency, 'fr', 'shifts'),
+			'La Société Exemple n’a pas regroupé ses trajets en blocs de service dans son horaire',
+			'Les Transports Exemple n’ont pas regroupé leurs trajets en blocs de service dans leur horaire',
+		],
+		[
+			'vehicle positions',
+			(agency) => vehiclePositionsNotPublished(agency, 'fr'),
+			'La Société Exemple ne publie pas les positions de ses véhicules.',
+			'Les Transports Exemple ne publient pas les positions de leurs véhicules.',
+		],
+		[
+			'untracked vehicles without positions',
+			(agency) => vehiclesNotTracked(agency, 'fr', false),
+			'La Société Exemple ne publie pas les positions de ses véhicules',
+			'Les Transports Exemple ne publient pas les positions de leurs véhicules',
+		],
+		[
+			'vehicle type',
+			(agency) => realTimeNotPublishedForType(agency, 'métro', 'fr'),
+			'La Société Exemple ne publie pas de données',
+			'Les Transports Exemple ne publient pas de données',
+		],
+		[
+			'feed check',
+			(agency) => noLiveFeedToCheck(agency, 'fr'),
+			'La Société Exemple ne publie aucun flux',
+			'Les Transports Exemple ne publient aucun flux',
+		],
+		[
+			'predictions',
+			(agency) => livePredictionsNotPublished(agency, 'fr'),
+			'La Société Exemple ne publie pas de prévisions',
+			'Les Transports Exemple ne publient pas de prévisions',
+		],
+		[
+			'timetable only',
+			(agency) => onlyTimetableForStopLines(agency, 'fr'),
+			'La Société Exemple ne publie qu’un horaire',
+			'Les Transports Exemple ne publient qu’un horaire',
+		],
+		[
+			'no heading',
+			(agency) => noHeadingNote(agency, 'fr'),
+			'la direction de ses véhicules',
+			'la direction de leurs véhicules',
+		],
+		[
+			'room on board',
+			(agency) => roomOnBoardUnavailable(agency, 'fr', false),
+			'La Société Exemple ne publie pas la place',
+			'Les Transports Exemple ne publient pas la place',
+		],
+		[
+			'unreadable live file',
+			(agency) => liveDataLate('source-unreadable', agency, 'fr', { age: null }),
+			'La Société Exemple a publié',
+			'Les Transports Exemple ont publié',
+		],
+		[
+			'short live stamp',
+			(agency) => liveDataLateShort('source-unreachable', agency, 'fr'),
+			'la Société Exemple ne répond pas',
+			'les Transports Exemple ne répondent pas',
+		],
+		[
+			'a notice published again',
+			(agency) => noticeCountEvidence(1, 3, agency, 'fr'),
+			'La Société Exemple l’a publié 3 fois.',
+			'Les Transports Exemple l’ont publié 3 fois.',
+		],
+		[
+			'notices published again',
+			(agency) => noticeCountEvidence(2, 3, agency, 'fr'),
+			'La Société Exemple les a publiés 3 fois.',
+			'Les Transports Exemple les ont publiés 3 fois.',
+		],
+		[
+			'no live stop notice',
+			(agency) => noLiveStopNotices(agency, 'fr'),
+			'La Société Exemple n’a aucun avis',
+			'Les Transports Exemple n’ont aucun avis',
+		],
+		[
+			'no published notice',
+			(agency) => noPublishedNotices(agency, 'line', 'fr'),
+			'La Société Exemple n’a publié aucun avis',
+			'Les Transports Exemple n’ont publié aucun avis',
+		],
+	];
+
+	it.each(sentences)('agrees in the sentence about %s', (_, say, singular, plural) => {
+		expect(say(one)).toContain(singular);
+		expect(say(many)).toContain(plural);
 	});
 });
 

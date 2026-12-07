@@ -69,19 +69,51 @@ it('fetches catalog and schedule edition in parallel for details=search when pro
 	expect(body.listing.rows).toHaveLength(1);
 });
 
-it('fetches schedule edition and finder readings in parallel for details=record', async () => {
+it('fetches the readings without waiting for the schedule edition for details=record', async () => {
 	const pendingEdition = Promise.withResolvers<typeof edition>();
 	getScheduleEdition.mockReturnValueOnce(pendingEdition.promise);
 
 	const pending = request('provider=stm&details=record&recordFrom=2026-11-18&recordTo=2026-11-24');
+	// The edition starts with the catalog; the readings start once the catalog names the city.
 	expect(getScheduleEdition).toHaveBeenCalledTimes(1);
-	expect(getFinderSeries).toHaveBeenCalledTimes(1);
+	expect(getCityCatalog).toHaveBeenCalledTimes(1);
+	await vi.waitFor(() => expect(getFinderSeries).toHaveBeenCalledTimes(1));
 	pendingEdition.resolve(edition);
 
 	const response = await pending;
 	expect(response.status).toBe(200);
 	const body = await response.json();
 	expect(body.stops[0]).toMatchObject({ id: 'S1', routeIds: ['51'], lineCodes: ['51'] });
+});
+
+it('asks no reading for nearby stops in a city with no full day', async () => {
+	getCityCatalog.mockResolvedValue({
+		default_provider: 'stm',
+		providers: [{ ...provider, record_from: '2026-12-05', record_through: null }],
+	});
+	for (const search of ['provider=stm&details=record', 'details=record']) {
+		const response = await request(search);
+		expect(response.status).toBe(200);
+		const body = await response.json();
+		expect(isNearbyStopsIndex(body)).toBe(true);
+		expect(body.stops[0]).not.toHaveProperty('reading');
+	}
+	expect(getFinderSeries).not.toHaveBeenCalled();
+});
+
+it('reads nearby stops of a recorded city up to its last full day', async () => {
+	expect((await request('provider=stm&details=record')).status).toBe(200);
+	expect(getFinderSeries).toHaveBeenCalledTimes(1);
+	expect(getFinderSeries.mock.calls[0]?.[1]).toMatchObject({
+		city: 'stm',
+		from: '2026-11-18',
+		to: '2026-11-24',
+	});
+});
+
+it('reads nothing for nearby stops in a city the catalog does not name', async () => {
+	expect((await request('provider=elsewhere&details=record')).status).toBe(400);
+	expect(getFinderSeries).not.toHaveBeenCalled();
 });
 
 it('answers in the shapes the Stops page accepts, and an error body does not pass', async () => {

@@ -37,7 +37,7 @@ it.each([
 	['de la Société Exemple', 'La Société Exemple ne publie pas'],
 	['du Réseau Exemple', 'Le Réseau Exemple ne publie pas'],
 	['de l’Agence Exemple', 'L’Agence Exemple ne publie pas'],
-	['des Transports Exemple', 'Les Transports Exemple ne publie pas'],
+	['des Transports Exemple', 'Les Transports Exemple ne publient pas'],
 ])('builds the French article from the declared form “%s”', (declared, start) => {
 	const provider = {
 		labels: { en: { operator: 'Exemple' }, fr: { operator: 'Exemple' } },

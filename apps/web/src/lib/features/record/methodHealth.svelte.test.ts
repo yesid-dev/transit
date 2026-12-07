@@ -570,6 +570,7 @@ it.each([
 		'What OC Transpo publishes',
 		'OC Transpo does not publish its service alerts as open data. It posts them on its website.',
 		'Check the official notices',
+		undefined,
 	],
 	[
 		'fr',
@@ -578,15 +579,26 @@ it.each([
 		'Ce que publie OC Transpo',
 		'OC Transpo ne publie pas ses avis de service en données ouvertes. Ils sont affichés sur son site Web.',
 		'Consulter les avis officiels',
+		undefined,
+	],
+	[
+		'fr',
+		/^65,1\s%$/u,
+		'des passages prévus aux arrêts ont un relevé.',
+		'Ce que publient les Transports Exemple',
+		'Les Transports Exemple ne publient pas leurs avis de service en données ouvertes. Ils sont affichés sur leur site Web.',
+		'Consulter les avis officiels',
+		'des Transports Exemple',
 	],
 ] as const)(
 	'leads with the agency in %s',
-	async (locale, value, sentence, publishes, notCollected, official) => {
+	async (locale, value, sentence, publishes, notCollected, official, operatorOf) => {
 		const waiting = agencyWaiting();
 		render(RecordDataHealth, {
 			locale,
 			url: new URL('https://transit1.yesid.dev/status'),
 			operator: 'OC Transpo',
+			operatorOf,
 			subject: 'OC Transpo, Ottawa',
 			alerts: { tracked: false, officialUrl: 'https://example.test/alerts' },
 			record: {
@@ -645,6 +657,11 @@ it.each([
 			headings.indexOf(locale === 'fr' ? 'Jours dans le bilan' : 'Days in the record'),
 		);
 		expect(document.body).not.toHaveTextContent(/feed diagnostics|diagnostic des flux/iu);
+		if (operatorOf) {
+			// A plural agency takes plural verbs and "leurs" wherever Data health speaks of it.
+			expect(document.body).toHaveTextContent('et leurs flux en direct');
+			expect(document.body).not.toHaveTextContent(/Exemple ne (le )?publie |et ses flux/u);
+		}
 	},
 );
 
@@ -694,4 +711,32 @@ it('renders operational diagnostics without broken /measure CSV links', async ()
 	expect(fileList).not.toBeNull();
 	expect(within(fileList).queryByRole('link', { name: 'Blocks and vehicle shifts' })).toBeNull();
 	expect(within(fileList).getByText('Blocks and vehicle shifts', { selector: 'p' })).toBeVisible();
+});
+
+it('opens a sentence about a plural agency with its capital and plural verb', async () => {
+	// Every kept file present, so the days summary speaks of the feed the agency leaves out.
+	const complete = structuredClone(health) as unknown as DataHealthAnswer;
+	for (const day of complete.days)
+		for (const table of Object.values(day.tables)) table.status = 'present';
+	const waiting = agencyWaiting();
+	render(RecordDataHealth, {
+		locale: 'fr',
+		url: new URL('https://transit1.yesid.dev/fr/status'),
+		operator: 'Exemple',
+		operatorOf: 'des Transports Exemple',
+		subject: 'Exemple',
+		alerts: { tracked: false, officialUrl: undefined },
+		record: {
+			...waiting,
+			city: 'octranspo',
+			period,
+			health: Promise.resolve<EngineResult<DataHealthAnswer>>({ kind: 'answer', answer: complete }),
+			methods: Promise.resolve<EngineResult<MethodEntry[]>>({ kind: 'answer', answer: [] }),
+		},
+	});
+	await vi.waitFor(() =>
+		expect(document.body).toHaveTextContent(
+			'de cette période. Les Transports Exemple ne publient pas d’avis de service.',
+		),
+	);
 });

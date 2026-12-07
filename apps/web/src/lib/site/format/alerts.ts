@@ -30,8 +30,10 @@ export function noticeCountEvidence(
 	if (grouped === published) return `${noticeCount(grouped, locale)}.`;
 	const total = intl.number(locale).format(published);
 	const one = singularCount(grouped, locale);
+	const french = frenchAgency(agency);
+	const has = french.plural ? 'ont' : 'a';
 	return locale === 'fr'
-		? `${noticeCount(grouped, locale)}. ${frenchAgency(agency).start} ${one ? 'l’a publié' : 'les a publiés'} ${total} fois.`
+		? `${noticeCount(grouped, locale)}. ${french.start} ${one ? `l’${has} publié` : `les ${has} publiés`} ${total} fois.`
 		: `${noticeCount(grouped, locale)}. ${agency.name} published ${one ? 'it' : 'them'} ${total} times.`;
 }
 
@@ -112,8 +114,8 @@ export function noticesForLines(lines: readonly string[], locale: Locale) {
 
 export function noLiveStopNotices(agency: AgencyName, locale: Locale) {
 	if (locale === 'en') return `${agency.name} has no notice in effect for this stop.`;
-	const subject = frenchAgency(agency).subject;
-	return `${subject.charAt(0).toLocaleUpperCase('fr')}${subject.slice(1)} n’a aucun avis en vigueur pour cet arrêt.`;
+	const french = frenchAgency(agency);
+	return `${french.start} ${french.plural ? 'n’ont' : 'n’a'} aucun avis en vigueur pour cet arrêt.`;
 }
 
 export function noPublishedNotices(
@@ -129,9 +131,9 @@ export function noPublishedNotices(
 	if (locale === 'en') {
 		return `${agency.name} published no notice${scope === 'network' ? '' : ` for this ${scope}`} on these dates.`;
 	}
-	const subject = frenchAgency(agency).subject;
+	const french = frenchAgency(agency);
 	const forScope = { stop: ' pour cet arrêt', line: ' pour cette ligne', network: '' }[scope];
-	return `${subject.charAt(0).toLocaleUpperCase('fr')}${subject.slice(1)} n’a publié aucun avis${forScope} à ces dates.`;
+	return `${french.start} ${french.plural ? 'n’ont' : 'n’a'} publié aucun avis${forScope} à ces dates.`;
 }
 
 export function officialAlertsLabel(locale: Locale) {
