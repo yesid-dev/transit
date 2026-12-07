@@ -72,6 +72,7 @@ feeds:
     every_seconds: 300
     phase_seconds: 220
 
+vehicle_label_source: label
 lines_without_live_data: []
 
 map:

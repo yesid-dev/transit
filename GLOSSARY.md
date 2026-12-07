@@ -365,3 +365,7 @@ _Avoid_: live destination, storage sink
 **Frame route table**:
 The one table in `apps/web` that declares each screen once: how its URL and SvelteKit route id are matched, its Live or Record mode, its controls rail, Record stamp, server-hook streaming and data-loading needs, and its SEO metadata, and builds mode-carrying links to it.
 _Avoid_: route list, path table
+
+**Vehicle display label** (FR _numéro affiché du véhicule_):
+The rider-facing fleet number from a feed's `vehicle.label` when a provider declares `vehicle_label_source: label` and the label is non-empty, differs from `vehicle_id`, and is unique within that city's service day. Shown in copy, tables, cards and search; `vehicle_id` remains the canonical vehicle identity in URLs, API parameters, filters and joins.
+_Avoid_: vehicle ID, bus ID (those name `vehicle_id`)

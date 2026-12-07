@@ -118,6 +118,11 @@ def clean_from_inputs(
             for endpoint in feeds
             if (route_types := declaration.feeds[endpoint].route_types)
         },
+        vehicle_label_source=(
+            declaration.realtime.vehicle_label_source
+            if declaration.public.stable_vehicle_ids is not False
+            else None
+        ),
     )
     result.alerts = versions if sources else None
     licence = declaration.public.download_licence

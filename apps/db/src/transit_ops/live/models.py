@@ -240,9 +240,10 @@ class LiveVehiclePosition:
     observed_at: str | None = None
     delay: int | None = None
     route_type: int | None = None
+    label: str | None = None
 
     def to_wire(self) -> dict[str, object]:
-        return {
+        wire: dict[str, object] = {
             "id": self.id,
             "vehicle_id": self.vehicle_id,
             "trip_id": self.trip_id,
@@ -263,6 +264,9 @@ class LiveVehiclePosition:
             "delay": self.delay,
             "route_type": self.route_type,
         }
+        if self.label is not None:
+            wire["label"] = self.label
+        return wire
 
 
 @dataclass(frozen=True, slots=True)

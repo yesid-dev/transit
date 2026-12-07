@@ -2974,3 +2974,72 @@ def test_clean_day_drops_predictions_published_over_30s_after_predicted_time(
     assert stops[3][12] == "not_observed"
     assert stops[4][12] == "trip_update_passed"
     assert stops[4][10] == datetime.fromtimestamp(base_s + 150, UTC)
+
+
+def test_clean_day_vehicle_labels_side_file_uniqueness_and_unlabelled_omission(
+    tmp_path: Path,
+) -> None:
+    from transit_ops.clean_days import _publish_vehicle_labels
+    from transit_ops.ingestion.storage import LocalBronzeStorage
+
+    schedules = _demo_schedule(tmp_path)
+    zone = ZoneInfo("America/Toronto")
+    t12 = datetime.combine(DAY, time(12, 0), zone).astimezone(UTC)
+
+    vp1 = _feed(t12 + timedelta(seconds=10))
+    for eid, vid, lbl in (
+        ("e1", "uuid-1", "1001"),
+        ("e2", "uuid-2", "uuid-2"),
+        ("e3", "uuid-3", "dup"),
+        ("e4", "uuid-4", "dup"),
+        ("e5", "uuid-5", "first"),
+    ):
+        v = vp1.entity.add(id=eid).vehicle
+        v.vehicle.id = vid
+        v.vehicle.label = lbl
+        v.position.latitude, v.position.longitude = 45.5000, -73.6000
+
+    vp2 = _feed(t12 + timedelta(seconds=40))
+    v5 = vp2.entity.add(id="e5").vehicle
+    v5.vehicle.id = "uuid-5"
+    v5.vehicle.label = "second"
+    v5.position.latitude, v.position.longitude = 45.5000, -73.6000
+
+    captures = [
+        DayCapture(
+            "vehicle_positions",
+            "vehicle_positions",
+            t12 + timedelta(seconds=10),
+            "1",
+            vp1.SerializeToString(),
+        ),
+        DayCapture(
+            "vehicle_positions",
+            "vehicle_positions",
+            t12 + timedelta(seconds=40),
+            "2",
+            vp2.SerializeToString(),
+        ),
+    ]
+
+    unlabelled = build_clean_day("demo", DAY, schedules, captures)
+    assert unlabelled.vehicle_labels == {}
+
+    labelled = build_clean_day("demo", DAY, schedules, captures, vehicle_label_source="label")
+    assert labelled.vehicle_labels == {"uuid-1": "1001"}
+
+    storage = LocalBronzeStorage("local", tmp_path / "clean")
+    _publish_vehicle_labels(storage, "", DAY, "demo", unlabelled.vehicle_labels)
+    assert not (tmp_path / "clean" / "vehicle_labels").exists()
+
+    _publish_vehicle_labels(storage, "", DAY, "demo", labelled.vehicle_labels)
+    target = (
+        tmp_path
+        / "clean"
+        / "vehicle_labels"
+        / "v1"
+        / "demo"
+        / DAY.isoformat()
+        / f"v{CLEANING_VERSION}.json"
+    )
+    assert json.loads(target.read_text(encoding="utf-8")) == {"uuid-1": "1001"}

@@ -139,3 +139,39 @@ def test_reading_never_duplicates_a_trip_from_extra_unnamed_updates(tmp_path):
     )
     observation = publisher._read(capture)
     assert [row.trip_id for row in observation.rows] == ["34194530", "41"]
+
+
+def test_vehicle_display_label_wire_omission_and_uniqueness():
+    feed = FeedMessage()
+    feed.header.gtfs_realtime_version = "2.0"
+    feed.header.timestamp = int(HEADER.timestamp())
+    for eid, vid, lbl in (
+        ("e1", "uuid-1", "101"),
+        ("e2", "uuid-2", "uuid-2"),
+        ("e3", "uuid-3", "dup"),
+        ("e4", "uuid-4", "dup"),
+    ):
+        v = feed.entity.add(id=eid).vehicle
+        v.vehicle.id = vid
+        v.vehicle.label = lbl
+        v.position.latitude, v.position.longitude = 45.5, -73.6
+
+    # Unlabelled declaration omits "label" from every wire object.
+    plain_rows = _vehicles(feed, CAPTURED, HEADER, _manifest())
+    assert all("label" not in row.to_wire() for row in plain_rows)
+
+    # Labelled declaration emits "label" only for unique labels differing from vehicle_id.
+    labelled_manifest = _manifest()
+    labelled_manifest = labelled_manifest.model_copy(
+        update={
+            "realtime": labelled_manifest.realtime.model_copy(
+                update={"vehicle_label_source": "label"}
+            )
+        }
+    )
+    labelled_rows = _vehicles(feed, CAPTURED, HEADER, labelled_manifest)
+    wires = {row.id: row.to_wire() for row in labelled_rows}
+    assert wires["e1"]["label"] == "101"
+    assert "label" not in wires["e2"]
+    assert "label" not in wires["e3"]
+    assert "label" not in wires["e4"]

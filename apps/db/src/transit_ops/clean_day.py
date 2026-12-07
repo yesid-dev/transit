@@ -62,6 +62,7 @@ from transit_ops.realtime_decode import (
     iter_record_trip_updates,
     iter_record_vehicles,
     source_second,
+    unique_vehicle_labels,
     valid_direction_id,
 )
 from transit_ops.realtime_decode import (
@@ -648,6 +649,7 @@ class CleanDay:
     # Per endpoint serving only some modes, the capture window outside their service.
     endpoint_idle: dict[str, list[tuple[datetime, datetime]]] = field(default_factory=dict)
     source_date: str | None = None
+    vehicle_labels: dict[str, str] = field(default_factory=dict)
 
     def _covered(self, trip: Trip) -> bool:
         assert trip.start is not None and trip.end is not None
@@ -890,6 +892,7 @@ def build_clean_day(
     max_gap_seconds: int = USABLE_SPACING_MAX_SECONDS,
     feed_endpoints: Mapping[str, Feed] | None = None,
     endpoint_route_types: Mapping[str, frozenset[int]] | None = None,
+    vehicle_label_source: Literal["label"] | None = None,
 ) -> CleanDay:
     """Build one clean day.
 
@@ -919,6 +922,7 @@ def build_clean_day(
             max_gap_seconds,
             feed_endpoints,
             endpoint_route_types,
+            vehicle_label_source,
         )
 
 
@@ -934,6 +938,7 @@ def _build_clean_day(
     max_gap_seconds: int = USABLE_SPACING_MAX_SECONDS,
     feed_endpoints: Mapping[str, Feed] | None = None,
     endpoint_route_types: Mapping[str, frozenset[int]] | None = None,
+    vehicle_label_source: Literal["label"] | None = None,
 ) -> CleanDay:
     schedule = schedules[day]
     anchor = int(schedule.service_day_start(day).timestamp())
@@ -1009,6 +1014,7 @@ def _build_clean_day(
     stopped_feeds: set[str] = set()
     nearby: dict[str, NearbyFeed] = {}
     polls: list[PollFacts] = []
+    label_observations: list[tuple[str, str]] = []
     prior_capture: datetime | None = None
     for capture in captures:
         if isinstance(capture, FeedPoll):
@@ -1056,7 +1062,12 @@ def _build_clean_day(
         decoded_entities: Iterator[RecordTripUpdate] | Iterator[RecordVehicle] = (
             iter_record_trip_updates(message, capture_second, feed_second)
             if is_update
-            else iter_record_vehicles(message, capture_second, feed_second)
+            else iter_record_vehicles(
+                message,
+                capture_second,
+                feed_second,
+                vehicle_label_source=vehicle_label_source,
+            )
         )
         for live in decoded_entities:
             if (
@@ -1130,6 +1141,8 @@ def _build_clean_day(
                 and (dated == day or (dated is None and captured_local_date == day))
             ):
                 matched = trips.get(live.trip_id) if dated == day and live.trip_id else None
+                if live.vehicle_label is not None:
+                    label_observations.append((live.vehicle_id, live.vehicle_label))
                 reading = vehicle_reading(
                     live,
                     captured,
@@ -1186,6 +1199,8 @@ def _build_clean_day(
             visits.apply(trips[trip_id], vehicle)
     for trip in trips.values():
         trip.discard_reversed_readings()
+    if label_observations:
+        result.vehicle_labels = unique_vehicle_labels(label_observations)
     window = capture_window(schedule, day)
     sources = {poll.source for poll in polls}
     if feed_endpoints is not None:

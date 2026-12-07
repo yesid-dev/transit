@@ -71,6 +71,7 @@ feeds:
     phase_seconds: 190
 
 unpublished_vehicle_fields: [current_status, stop]
+vehicle_label_source: label
 lines_without_live_data: []
 
 map:

@@ -272,6 +272,7 @@ class Declaration(_Block):
     disclaimer: dict[_Locale, _Text] | None = None
     feeds: list[FeedDeclaration]
     unpublished_vehicle_fields: list[VehicleField] = Field(default_factory=list)
+    vehicle_label_source: Literal["label"] | None = None
     lines_without_live_data: list[GapDeclaration] | None = None
     reading_population: ReadingPopulation | None = None
     live_source_lag_seconds: _Nonnegative | None = None

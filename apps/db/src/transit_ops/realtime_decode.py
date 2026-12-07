@@ -192,6 +192,7 @@ class DecodePolicy:
     unpublished_vehicle_fields: frozenset[str] = frozenset()
     bounds: ProviderBoundsConfig | None = None
     stable_vehicle_ids: bool | None = None
+    vehicle_label_source: Literal["label"] | None = None
     mask_unpublished: bool = False
     filter_bounds: bool = False
     require_coords: bool = False
@@ -204,6 +205,7 @@ class DecodePolicy:
             unpublished_vehicle_fields=frozenset(manifest.realtime.unpublished_vehicle_fields),
             bounds=manifest.provider.bounds,
             stable_vehicle_ids=manifest.public.stable_vehicle_ids,
+            vehicle_label_source=manifest.realtime.vehicle_label_source,
             mask_unpublished=True,
             filter_bounds=True,
             require_coords=True,
@@ -212,11 +214,34 @@ class DecodePolicy:
         )
 
     @classmethod
-    def for_record(cls) -> DecodePolicy:
-        return cls()
+    def for_record(cls, *, vehicle_label_source: Literal["label"] | None = None) -> DecodePolicy:
+        return cls(vehicle_label_source=vehicle_label_source)
 
 
 RECORD_POLICY = DecodePolicy.for_record()
+
+
+def unique_vehicle_labels(pairs: Iterable[tuple[str | None, str | None]]) -> dict[str, str]:
+    """Return a 1-to-1 vehicle_id -> label map, dropping empty, equal, or ambiguous labels."""
+    labels_by_id: dict[str, set[str]] = {}
+    ids_by_label: dict[str, set[str]] = {}
+    for vehicle_id, label in pairs:
+        if not vehicle_id or not label:
+            continue
+        cleaned = label.strip()
+        if not cleaned or cleaned == vehicle_id:
+            continue
+        labels_by_id.setdefault(vehicle_id, set()).add(cleaned)
+        ids_by_label.setdefault(cleaned, set()).add(vehicle_id)
+    resolved: dict[str, str] = {}
+    for vehicle_id in sorted(labels_by_id):
+        labels = labels_by_id[vehicle_id]
+        if len(labels) != 1:
+            continue
+        label = next(iter(labels))
+        if len(ids_by_label[label]) == 1:
+            resolved[vehicle_id] = label
+    return resolved
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,6 +270,7 @@ class DecodedVehicle:
     speed_mps: float | None
     source_second: int
     observed_at_utc: datetime | None
+    vehicle_label: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -361,6 +387,15 @@ def decode_vehicle_positions(
             if policy.respect_stable_vehicle_ids and policy.stable_vehicle_ids is False
             else raw_vehicle_id
         )
+        raw_label = live.vehicle.label.strip() or None
+        vehicle_label = (
+            raw_label
+            if policy.vehicle_label_source == "label"
+            and vehicle_id is not None
+            and raw_label is not None
+            and raw_label != vehicle_id
+            else None
+        )
         position = live.position
         bearing = position.bearing
         speed = position.speed
@@ -396,6 +431,7 @@ def decode_vehicle_positions(
                 ),
                 source_second=eff_second,
                 observed_at_utc=observed_at,
+                vehicle_label=vehicle_label,
             )
         )
     return tuple(rows)
@@ -482,6 +518,7 @@ class RecordVehicle(NamedTuple):
     coords: tuple[float, float] | None
     source_second: int
     raw: VehiclePosition
+    vehicle_label: str | None = None
 
 
 class RecordTripUpdate(NamedTuple):
@@ -511,9 +548,14 @@ def decode_vehicle_occupancy(live: VehiclePosition) -> tuple[int | None, int | N
 
 
 def iter_record_vehicles(
-    message: FeedMessage, capture_second: int, feed_second: int
+    message: FeedMessage,
+    capture_second: int,
+    feed_second: int,
+    *,
+    vehicle_label_source: Literal["label"] | None = None,
 ) -> Iterator[RecordVehicle]:
     """Yield Record vehicle positions under the shared rules without live-only fields."""
+    read_label = vehicle_label_source == "label"
     for entity in message.entity:
         if entity.is_deleted or not entity.HasField("vehicle"):
             continue
@@ -535,8 +577,14 @@ def iter_record_vehicles(
         seq = live.current_stop_sequence
         stop_sequence = seq if seq or live.HasField("current_stop_sequence") else None
         raw_status = live.current_status if live.HasField("current_status") else None
+        vehicle_id = live.vehicle.id or None
+        vehicle_label: str | None = None
+        if read_label:
+            raw_label = live.vehicle.label.strip()
+            if raw_label and raw_label != vehicle_id:
+                vehicle_label = raw_label
         yield RecordVehicle(
-            vehicle_id=live.vehicle.id or None,
+            vehicle_id=vehicle_id,
             has_trip=has_trip,
             trip_id=trip_id,
             route_id=route_id,
@@ -549,6 +597,7 @@ def iter_record_vehicles(
             coords=position_coords(live),
             source_second=source_second(live.timestamp, feed_second, capture_second),
             raw=live,
+            vehicle_label=vehicle_label,
         )
 
 

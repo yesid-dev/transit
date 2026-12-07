@@ -65,6 +65,7 @@ feeds:
     url_env: EDMONTON_SERVICE_ALERTS_URL
     every_seconds: 300
 
+vehicle_label_source: label
 lines_without_live_data:
   # LRT lines are the light-rail (route_type 0) routes in routes.txt.
   - gap_id: edmonton_lrt_realtime
