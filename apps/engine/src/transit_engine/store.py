@@ -682,6 +682,10 @@ class Store:
                 "temp_directory": temp_directory,
                 "autoload_known_extensions": False,
                 "autoinstall_known_extensions": False,
+                # Keep ASOF joins as ASOF joins. With DuckDB 2.0.1's cardinality estimates
+                # (duckdb#28193, duckdb#28243) a small estimated side turns the waiting
+                # query's ASOF join into a nested loop join that takes minutes.
+                "asof_loop_join_threshold": 0,
             },
         )
         if self.s3_endpoint:
