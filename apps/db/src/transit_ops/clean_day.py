@@ -1200,7 +1200,9 @@ def _build_clean_day(
     for trip in trips.values():
         trip.discard_reversed_readings()
     if label_observations:
-        result.vehicle_labels = unique_vehicle_labels(label_observations)
+        result.vehicle_labels = unique_vehicle_labels(
+            label_observations, seen_vehicle_ids=last_vehicle
+        )
     window = capture_window(schedule, day)
     sources = {poll.source for poll in polls}
     if feed_endpoints is not None:

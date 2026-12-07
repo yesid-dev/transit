@@ -383,3 +383,20 @@ def test_vehicle_label_decoding_respects_source_and_stable_vehicle_ids():
         ),
     )
     assert [(r.vehicle_id, r.vehicle_label) for r in live_unstable] == [(None, None), (None, None)]
+
+
+def test_unique_vehicle_labels_drops_label_equal_to_another_vehicles_id() -> None:
+    # Vehicle 40141 claims label "40175" while unlabelled vehicle 40175 was seen that day;
+    # vehicle 40142 claims label "40143" while labelled vehicle 40143 was seen that day.
+    pairs = [
+        ("40141", "40175"),
+        ("40175", None),
+        ("40142", "40143"),
+        ("40143", "3001"),
+        ("40144", "3002"),
+    ]
+    assert unique_vehicle_labels(pairs) == {"40143": "3001", "40144": "3002"}
+    # Also drops when the colliding id is passed via seen_vehicle_ids only.
+    assert unique_vehicle_labels(
+        [("40141", "40175"), ("40144", "3002")], seen_vehicle_ids={"40141", "40175", "40144"}
+    ) == {"40144": "3002"}

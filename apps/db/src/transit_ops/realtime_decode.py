@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from math import isfinite
@@ -221,25 +221,40 @@ class DecodePolicy:
 RECORD_POLICY = DecodePolicy.for_record()
 
 
-def unique_vehicle_labels(pairs: Iterable[tuple[str | None, str | None]]) -> dict[str, str]:
-    """Return a 1-to-1 vehicle_id -> label map, dropping empty, equal, or ambiguous labels."""
+def unique_vehicle_labels(
+    pairs: Iterable[tuple[str | None, str | None]],
+    *,
+    seen_vehicle_ids: Collection[str] | None = None,
+) -> dict[str, str]:
+    """Return 1-to-1 vehicle_id -> label map, dropping empty, ambiguous, or id-colliding labels."""
+    all_ids: set[str] = (
+        {vid.strip() for vid in seen_vehicle_ids if vid and vid.strip()}
+        if seen_vehicle_ids is not None
+        else set()
+    )
     labels_by_id: dict[str, set[str]] = {}
     ids_by_label: dict[str, set[str]] = {}
     for vehicle_id, label in pairs:
-        if not vehicle_id or not label:
+        if not vehicle_id:
+            continue
+        vid = vehicle_id.strip()
+        if not vid:
+            continue
+        all_ids.add(vid)
+        if not label:
             continue
         cleaned = label.strip()
-        if not cleaned or cleaned == vehicle_id:
+        if not cleaned or cleaned == vid:
             continue
-        labels_by_id.setdefault(vehicle_id, set()).add(cleaned)
-        ids_by_label.setdefault(cleaned, set()).add(vehicle_id)
+        labels_by_id.setdefault(vid, set()).add(cleaned)
+        ids_by_label.setdefault(cleaned, set()).add(vid)
     resolved: dict[str, str] = {}
     for vehicle_id in sorted(labels_by_id):
         labels = labels_by_id[vehicle_id]
         if len(labels) != 1:
             continue
         label = next(iter(labels))
-        if len(ids_by_label[label]) == 1:
+        if len(ids_by_label[label]) == 1 and label not in all_ids:
             resolved[vehicle_id] = label
     return resolved
 

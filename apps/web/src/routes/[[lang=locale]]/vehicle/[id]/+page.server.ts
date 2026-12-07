@@ -1,7 +1,6 @@
 import { frameClock } from '#lib/site/frameState.ts';
 import { loadVehiclePage } from '#lib/server/vehicleRecord.ts';
 import { validEntityId, vehicleIdentity } from '#lib/server/entityIdentity.ts';
-import { getCachedVehicleIndex } from '#lib/server/engine.ts';
 import { fetchCaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
 import { error } from '@sveltejs/kit';
@@ -18,22 +17,17 @@ export const load: PageServerLoad = async ({ parent, url, request, params, fetch
 	const { providerId, provider, lang } = await parent();
 	const clock = frameClock(provider);
 	const visitorIp = request.headers.get('cf-connecting-ip');
-	const live: { label?: string } = {};
-	const readLive = async () => {
-		const snapshot = await fetchCaptureSnapshot(providerId, request.signal, fetch);
-		const label = snapshot?.vehicle_positions?.find(
-			(row) => (row.vehicle_id ?? row.id) === id,
-		)?.label;
-		if (label) live.label = label;
-		return snapshot;
-	};
+	const resolved: { label?: string } = {};
 	const identity = await vehicleIdentity(
 		id,
 		clock,
 		{ city: providerId, visitorIp },
 		provider?.inputs.vehicle_positions,
-		readLive,
+		() => fetchCaptureSnapshot(providerId, request.signal, fetch),
 		request.signal,
+		(label) => {
+			resolved.label ??= label;
+		},
 	);
 	if (identity === 'missing') missingVehicle();
 	if (identity === 'unconfirmed')
@@ -43,15 +37,7 @@ export const load: PageServerLoad = async ({ parent, url, request, params, fetch
 				? 'Ce véhicule est temporairement indisponible.'
 				: 'This vehicle is temporarily unavailable.',
 		);
-	let vehicleLabel = live.label;
-	if (!vehicleLabel) {
-		const cached = await getCachedVehicleIndex(providerId, visitorIp, request.signal).catch(
-			() => null,
-		);
-		if (cached?.kind === 'answer') {
-			vehicleLabel = cached.answer.vehicles?.find((v) => v.id === id)?.label;
-		}
-	}
+	const vehicleLabel = resolved.label;
 	const displayId = vehicleLabel ?? id;
 	return readyAnswers({
 		...loadVehiclePage(url, request, providerId, clock, id),

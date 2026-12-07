@@ -246,4 +246,15 @@ describe('missingAndGpsText', () => {
 		expect(fr.examples[0]?.kind).toBe('Saut impossible');
 		expect(fr.examples[1]?.line).toBe('Inconnue');
 	});
+
+	it('displays optional vehicle_label on GPS anomaly examples while keeping id keyed by vehicle_id', () => {
+		const labelled = {
+			...gpsFixture,
+			examples: [{ ...gpsFixture.examples[0]!, vehicle_label: '2204' }, gpsFixture.examples[1]!],
+		};
+		const summary = gpsIntegritySummary(labelled, 'en');
+		expect(summary.examples[0]?.vehicle).toBe('2204');
+		expect(summary.examples[0]?.id).toBe('2026-01-08-V-402-0');
+		expect(summary.examples[1]?.vehicle).toBe('V-101');
+	});
 });

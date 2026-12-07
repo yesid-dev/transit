@@ -58,8 +58,9 @@ Notion owns intent, decisions, standing rules and how to work with Yesito. Befor
 ## Protect project boundaries
 
 - `apps/db` owns raw feed capture (`transit-raw`), daily clean Parquet builds
-  (`v12`/`v13`, `corridors/v1`, `search/v1`, `stretch/v13`) and live publication
-  (`live/v2`) in `transit-clean` (R2), with no PostgreSQL database.
+  (`v12`/`v13`, `corridors/v1`, `search/v1`, `stretch/v13`, `vehicle_labels/v1`)
+  and live publication (`live/v2`) in `transit-clean` (R2), with no PostgreSQL
+  database.
 - `apps/engine` answers historical Record questions with DuckDB over mirrored or
   R2 clean Parquet tables; `apps/data-proxy` serves `/v2/*` on `data.yesid.dev`;
   `apps/web` consumes `apps/data-proxy` and never reads R2 or clean storage directly.

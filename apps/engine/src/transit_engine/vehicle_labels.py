@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Collection, Sequence
 from datetime import date
 
@@ -19,11 +20,11 @@ def city_uses_vehicle_labels(city: str) -> bool:
     if not CITY.fullmatch(city):
         return False
     try:
-        _, overrides = public_declaration(city)
+        declaration, overrides = public_declaration(city)
     except UnknownCity:
         return False
     return (
-        overrides.get("vehicle_label_source") == "label"
+        declaration.get("vehicle_label_source") == "label"
         and overrides.get("stable_vehicle_ids") is not False
     )
 
@@ -77,22 +78,25 @@ def load_vehicle_labels(
             if raw is None:
                 continue
             parsed = _parse_label_file(raw)
-            if wanted is not None:
-                for vid in wanted:
-                    if vid not in resolved and vid in parsed:
-                        resolved[vid] = parsed[vid]
-                if len(resolved) == len(wanted):
-                    break
-            else:
-                for vid, label in parsed.items():
-                    resolved.setdefault(vid, label)
+            for vid, label in parsed.items():
+                resolved.setdefault(vid, label)
 
     if session is not None:
         _read_days(session)
     else:
         with store.probe_session() as owned_session:
             _read_days(owned_session)
-    return resolved
+    # Drop any label held by more than one vehicle across the loaded window so
+    # multi-day answers preserve uniqueness.
+    counts = Counter(resolved.values())
+    unique = {
+        vid: label
+        for vid, label in resolved.items()
+        if counts[label] == 1 and label not in resolved
+    }
+    if wanted is not None:
+        return {vid: label for vid, label in unique.items() if vid in wanted}
+    return unique
 
 
 def load_vehicle_label(

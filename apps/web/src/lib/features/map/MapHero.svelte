@@ -506,6 +506,7 @@
 			{providerName}
 			routesIndex={hero.selection.routesIndex}
 			stops={hero.stopList}
+			vehicles={hero.live.vehicles?.vehicles ?? []}
 			onLocateMe={() => {
 				trackEvent('Locate Me');
 				hero.showNearbyPanel();

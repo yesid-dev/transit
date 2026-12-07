@@ -894,6 +894,7 @@ export const gpsIntegrityExample = z.object({
 	service_date: z.iso.date(),
 	kind: z.enum(['null_island', 'out_of_bounds', 'teleport_jump']),
 	vehicle_id: z.string(),
+	vehicle_label: z.string().optional(),
 	route_id: z.string().nullable(),
 	observed_at_utc: z.string(),
 	latitude: z.number(),

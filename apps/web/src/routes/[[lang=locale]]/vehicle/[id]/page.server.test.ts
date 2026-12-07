@@ -40,15 +40,12 @@ it('distinguishes unknown vehicles from vehicles in the archive', async () => {
 		id: 'retired',
 		seoTitle: 'Vehicle retired',
 	});
+	// No second search-index lookup after vehicleIdentity settles.
+	expect(getCachedVehicleIndex).toHaveBeenCalledTimes(2);
 });
 
-it('resolves display label for seoTitle and vehicleLabel while keeping internal id', async () => {
-	const archive = (cells: unknown[]) => ({
-		kind: 'answer',
-		answer: { cells, evidence: { days_included: ['2026-11-15'] } },
-	});
-	getRecordAnswer.mockResolvedValueOnce(archive([{ key: { vehicle: 'veh-uuid-1' } }]));
-	getCachedVehicleIndex.mockResolvedValue({
+it('resolves display label from vehicleIdentity without an extra search-index lookup', async () => {
+	getCachedVehicleIndex.mockResolvedValueOnce({
 		kind: 'answer',
 		answer: { vehicle_state: 'ready', vehicles: [{ id: 'veh-uuid-1', label: '2204' }] },
 	});
@@ -57,4 +54,5 @@ it('resolves display label for seoTitle and vehicleLabel while keeping internal 
 		vehicleLabel: '2204',
 		seoTitle: 'Vehicle 2204',
 	});
+	expect(getCachedVehicleIndex).toHaveBeenCalledTimes(1);
 });

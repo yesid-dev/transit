@@ -1,8 +1,9 @@
 # Transit engine
 
 `apps/engine` answers historical Record questions with DuckDB over clean Parquet
-tables (`v12`/`v13` daily editions, `corridors/v1`, `search/v1`, `maps/v1`, and
-`stretch/v13`) for Montreal (`stm`), Ottawa (`octranspo`), and Gatineau (`sto`).
+tables and side files (`v12`/`v13` daily editions, `corridors/v1`, `search/v1`,
+`maps/v1`, `stretch/v13`, and `vehicle_labels/v1`) for Montreal (`stm`), Ottawa
+(`octranspo`), and Gatineau (`sto`).
 Production serves from a Linux VM mirror behind `transit-engine-origin.yesid.dev`
 with a Cloudflare Container fallback reading `s3://transit-clean` via DuckDB
 `httpfs`.
@@ -56,7 +57,8 @@ node --test test/*.test.ts
 ## Operational scripts
 
 - `python -m transit_engine.sync_clean` syncs prefix-scoped clean tables,
-  schedule indexes, and stretch tables from `transit-clean` to the Linux mirror.
+  schedule indexes, stretch tables, and `vehicle_labels/v1` side files from
+  `transit-clean` to the Linux mirror.
 - `transit-engine-timing` and `transit-engine-burst` benchmark live or local
   queries against the running engine.
 - `ops/linux/` holds the Linux systemd units, environment template, and update

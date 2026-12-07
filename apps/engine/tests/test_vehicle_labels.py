@@ -16,7 +16,9 @@ from test_engine import Trip, _build_store, http
 from test_historical_measures import _write_table
 
 from transit_engine.blocks import block_shifts
+from transit_engine.capture import provider_directory
 from transit_engine.clean_manifest import STOP_EVENTS, TRIP_DAYS, VEHICLE_POSITIONS
+from transit_engine.gps_integrity import gps_integrity
 from transit_engine.measures import VEHICLE_RANKING_DEFAULT, Question, ask
 from transit_engine.ranking import Ranking, rank
 from transit_engine.search import search_index
@@ -40,21 +42,47 @@ from transit_engine.vehicle_labels import (
 def _setup_declarations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     declarations = tmp_path / "providers"
     declarations.mkdir(exist_ok=True)
+    vp_feed = "feeds:\n  - family: vehicle_positions\n"
     (declarations / "demo.yaml").write_text(
-        "stage: public\ntimezone: America/Toronto\noverrides:\n  vehicle_label_source: label\n",
+        f"stage: public\ntimezone: America/Toronto\nvehicle_label_source: label\n{vp_feed}",
         encoding="utf8",
     )
     (declarations / "plain.yaml").write_text(
-        "stage: public\ntimezone: America/Toronto\n",
+        f"stage: public\ntimezone: America/Toronto\n{vp_feed}",
         encoding="utf8",
     )
     (declarations / "unstable.yaml").write_text(
         "stage: public\ntimezone: America/Toronto\n"
-        "overrides:\n  vehicle_label_source: label\n  stable_vehicle_ids: false\n",
+        "vehicle_label_source: label\n"
+        "overrides:\n  stable_vehicle_ids: false\n"
+        f"{vp_feed}",
         encoding="utf8",
     )
     monkeypatch.setenv("ENGINE_PROVIDER_DECLARATIONS", str(declarations))
     return declarations
+
+
+def test_real_repo_provider_declarations_enable_labels_from_top_level_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import yaml
+
+    monkeypatch.delenv("ENGINE_PROVIDER_DECLARATIONS", raising=False)
+    labelled_cities: list[str] = []
+    unlabelled_cities: list[str] = []
+    for path in sorted(provider_directory().glob("*.yaml")):
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict) or raw.get("stage") != "public":
+            continue
+        overrides = raw.get("overrides") if isinstance(raw.get("overrides"), dict) else {}
+        expected = (
+            raw.get("vehicle_label_source") == "label"
+            and overrides.get("stable_vehicle_ids") is not False
+        )
+        assert city_uses_vehicle_labels(path.stem) is expected, path.stem
+        (labelled_cities if expected else unlabelled_cities).append(path.stem)
+    assert len(labelled_cities) >= 7
+    assert len(unlabelled_cities) >= 1
 
 
 def _write_label_side_file(
@@ -111,20 +139,17 @@ def test_load_vehicle_labels_prefers_newest_day_filters_invalid_and_supports_rem
     assert load_vehicle_label(store, "demo", [day1, day2, day3], "v1") == "101"
     assert load_vehicle_label(store, "demo", [day1, day2, day3], "v3") is None
 
-    # Early exit when all requested ids are found on the newest day.
-    calls: list[str] = []
-    original = Store.read_side_file
-
-    def tracked(self: Store, relative_path: str, **kwargs: object) -> bytes | None:
-        calls.append(relative_path)
-        return original(self, relative_path, **kwargs)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(Store, "read_side_file", tracked)
+    # Cross-day uniqueness: a label held by two different vehicles across loaded days
+    # is dropped from both vehicles in multi-day answers (even when only_ids is passed).
+    _write_label_side_file(
+        tmp_path, "demo", day1, {"v1": "old-1", "v2": "202", "v3": "v3", "v_old": "X1"}
+    )
+    _write_label_side_file(tmp_path, "demo", day3, {"v1": " 101 ", "v4": "   ", "v_new": "X1"})
+    assert load_vehicle_labels(store, "demo", [day1, day2, day3]) == {"v1": "101", "v2": "202"}
+    assert load_vehicle_labels(store, "demo", [day1, day2, day3], only_ids=("v_new",)) == {}
     assert load_vehicle_labels(store, "demo", [day1, day2, day3], only_ids=("v1",)) == {"v1": "101"}
-    assert len(calls) == 1
 
     # Remote storage mode via FakeStoreIO reads the same side files over s3://.
-    monkeypatch.setattr(Store, "read_side_file", original)
     remote_root = "s3://transit-clean"
     remote_io = FakeStoreIO(
         dummy_connect=True,
@@ -247,7 +272,7 @@ def _prepare_vehicle_store(root: Path, city: str, day: date) -> Store:
             city=city,
         )
         vp_rows = [
-            ("uuid-1", "t1", "L1", t0, t0 + timedelta(minutes=30), 10, t0, t0),
+            ("uuid-1", "t1", "L1", t0, t0 + timedelta(minutes=30), 10, t0, t0, 0.0, 0.0),
             (
                 "uuid-2",
                 "t2",
@@ -257,6 +282,8 @@ def _prepare_vehicle_store(root: Path, city: str, day: date) -> Store:
                 10,
                 t0 + timedelta(minutes=40),
                 t0 + timedelta(minutes=40),
+                45.5,
+                -73.6,
             ),
         ]
         _write_table(
@@ -266,7 +293,8 @@ def _prepare_vehicle_store(root: Path, city: str, day: date) -> Store:
             VEHICLE_POSITIONS,
             "vehicle_id VARCHAR, trip_id VARCHAR, route_id VARCHAR, "
             "captured_at_utc TIMESTAMPTZ, last_seen_at_utc TIMESTAMPTZ, readings BIGINT, "
-            "feed_timestamp_utc TIMESTAMPTZ, observed_at_utc TIMESTAMPTZ",
+            "feed_timestamp_utc TIMESTAMPTZ, observed_at_utc TIMESTAMPTZ, "
+            "latitude DOUBLE, longitude DOUBLE",
             vp_rows,
             city=city,
         )
@@ -385,7 +413,17 @@ def test_engine_vehicle_answers_attach_labels_only_for_labelled_cities(
         else:
             assert all("label" not in e for e in all_entries)
 
-        # 5. HTTP /search-index smoke
+        # 5. /gps-integrity examples
+        gps = gps_integrity(store, city, day, day)
+        assert gps["examples"]
+        if city == "demo":
+            assert gps["examples"][0]["vehicle_id"] == "uuid-1"
+            assert gps["examples"][0]["vehicle_label"] == "2204"
+        else:
+            assert gps["examples"][0]["vehicle_id"] == "uuid-1"
+            assert "vehicle_label" not in gps["examples"][0]
+
+        # 6. HTTP /search-index smoke
         app = Engine(store, concurrency=1, queue_size=0, queue_wait_ms=10)
         status, _, body = asyncio.run(http(app, "/search-index", f"city={city}"))
         assert status == 200

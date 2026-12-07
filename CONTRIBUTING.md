@@ -81,11 +81,28 @@ uv run --locked pytest tests
 ```
 
 Neither `apps/db` nor `apps/engine` uses a PostgreSQL database; clean Parquet
-builds (`v13`, `corridors/v1`, `search/v1`, `stretch/v13`), Frozen DuckLake
-open-data catalog builds (`open-data/v1`), and Record queries run in DuckDB
-over local directories or R2 (`transit-raw` and `transit-clean`).
+builds (`v13`, `corridors/v1`, `search/v1`, `stretch/v13`, `vehicle_labels/v1`),
+Frozen DuckLake open-data catalog builds (`open-data/v1`), and Record queries
+run in DuckDB over local directories or R2 (`transit-raw` and `transit-clean`).
 Capturing live feeds from agencies needs provider API keys. Some tests exercise
 Bash scripts and POSIX processes, so only a Linux run, as in CI, covers them.
+
+To backfill missing daily `vehicle_labels/v1` side files for already-built days
+without touching Parquet tables or manifests (idempotent; skips days that
+already have a side file):
+
+```sh
+uv run --directory apps/db transit-ops backfill-vehicle-labels \
+  --source s3://transit-raw \
+  --dest s3://transit-clean \
+  --provider <city> \
+  --from 2026-11-01 \
+  --to 2026-12-06
+```
+
+Repeat `--provider` for multiple cities, omit `--provider` to process every
+declared network with `vehicle_label_source: label`, or pass `--dry-run` to
+inspect which days would be written.
 
 ## Deploys and operations
 

@@ -155,16 +155,16 @@ function candidates(sources: SearchSources, query: string): Candidates {
 		const folded = foldSearchText(value);
 		return folded === query || (numberQuery !== null && folded.replaceAll(' ', '') === numberQuery);
 	};
-	const labelMatches: SearchVehicle[] = [];
 	const idMatches: SearchVehicle[] = [];
+	const labelMatches: SearchVehicle[] = [];
 	for (const vehicle of sources.vehicles ?? []) {
-		if (matchesVehicleToken(vehicle.label)) {
-			labelMatches.push(vehicle);
-		} else if (matchesVehicleToken(vehicle.id)) {
+		if (matchesVehicleToken(vehicle.id)) {
 			idMatches.push(vehicle);
+		} else if (matchesVehicleToken(vehicle.label)) {
+			labelMatches.push(vehicle);
 		}
 	}
-	const vehicles = [...labelMatches, ...idMatches];
+	const vehicles = [...idMatches, ...labelMatches];
 	return { routes, stops, vehicles };
 }
 

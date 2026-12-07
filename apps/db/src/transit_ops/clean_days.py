@@ -244,6 +244,17 @@ def _build_day(
         # own edition in its manifest.
         typer.echo(f"Warning: kept an earlier schedule index: {exc}", err=True)
     cleaned = clean_from_inputs(declaration, day, schedules, captures)
+    if cleaned.vehicle_labels:
+        try:
+            _publish_vehicle_labels(
+                clean,
+                clean_prefix,
+                day,
+                declaration.provider.provider_id,
+                cleaned.vehicle_labels,
+            )
+        except ObjectKeyTaken as exc:
+            typer.echo(f"Warning: kept an earlier vehicle labels file: {exc}", err=True)
     rollup_payload: dict[str, object] | None = None
 
     def _capture_rollup(staged_dir: Path) -> None:
@@ -264,17 +275,6 @@ def _build_day(
         ignored_invalid_original=ignored,
         on_staged=_capture_rollup,
     )
-    if cleaned.vehicle_labels:
-        try:
-            _publish_vehicle_labels(
-                clean,
-                clean_prefix,
-                day,
-                declaration.provider.provider_id,
-                cleaned.vehicle_labels,
-            )
-        except ObjectKeyTaken as exc:
-            typer.echo(f"Warning: kept an earlier vehicle labels file: {exc}", err=True)
     if rollup_payload is not None:
         try:
             publish_daily_rollup(rollup_payload, clean, clean_prefix)
