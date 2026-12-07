@@ -2,6 +2,10 @@
 set -euo pipefail
 umask 022
 
+# Releases /opt/transit-live/current (live publishers and transit-clean-days).
+# After releasing clean-days on the VM, pin the GitHub backup builder (.github/workflows/clean-days.yml):
+#   gh variable set BACKEND_RELEASE_SHA -R yesid-dev/transit --body <sha>
+
 enable_clean_days=false
 if [[ ${1:-} == --with-clean-days ]]; then
   enable_clean_days=true
@@ -287,6 +291,7 @@ if $update_clean_days; then
   if $enable_clean_days; then
     systemctl enable --now transit-clean-days.timer
   fi
+  printf 'Pin GitHub backup clean-day builder: gh variable set BACKEND_RELEASE_SHA -R yesid-dev/transit --body %s\n' "$commit"
 fi
 
 prune_releases || echo "Warning: could not prune old releases" >&2

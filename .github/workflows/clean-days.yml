@@ -3,7 +3,8 @@ name: Clean service days
 on:
   schedule:
     # One backup slot 30 minutes after each VM slot, before its mirror slot.
-    # Scheduled and manual runs use the same R2 provider-day lease as the VM.
+    # Scheduled and manual runs use the same R2 provider-day lease as the VM
+    # and check out vars.BACKEND_RELEASE_SHA, never main.
     - cron: "47 16 * * *"
     - cron: "13 19 * * *"
     - cron: "43 21 * * *"
@@ -44,9 +45,23 @@ jobs:
     outputs:
       matrix: ${{ steps.days.outputs.matrix }}
       scheduled_at: ${{ steps.days.outputs.scheduled_at }}
+      release_sha: ${{ steps.release.outputs.sha }}
     steps:
+      - name: Validate released back-end commit
+        id: release
+        working-directory: ${{ github.workspace }}
+        env:
+          BACKEND_RELEASE_SHA: ${{ vars.BACKEND_RELEASE_SHA }}
+        run: |
+          if [[ ! "$BACKEND_RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::BACKEND_RELEASE_SHA is missing or not a full 40-character lowercase hex commit SHA. Set it on release with: gh variable set BACKEND_RELEASE_SHA -R yesid-dev/transit --body <sha>" >&2
+            exit 1
+          fi
+          printf 'sha=%s\n' "$BACKEND_RELEASE_SHA" >> "$GITHUB_OUTPUT"
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ vars.BACKEND_RELEASE_SHA }}
       - name: Set up Python workspace
         uses: ./.github/actions/setup-py
       - name: Select provider days
@@ -67,8 +82,24 @@ jobs:
       max-parallel: 8
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
+      - name: Validate released back-end commit
+        working-directory: ${{ github.workspace }}
+        env:
+          BACKEND_RELEASE_SHA: ${{ vars.BACKEND_RELEASE_SHA }}
+          PLANNED_RELEASE_SHA: ${{ needs.plan.outputs.release_sha }}
+        run: |
+          if [[ ! "$BACKEND_RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::BACKEND_RELEASE_SHA is missing or not a full 40-character lowercase hex commit SHA. Set it on release with: gh variable set BACKEND_RELEASE_SHA -R yesid-dev/transit --body <sha>" >&2
+            exit 1
+          fi
+          if [[ "$BACKEND_RELEASE_SHA" != "$PLANNED_RELEASE_SHA" ]]; then
+            echo "::error::BACKEND_RELEASE_SHA changed during the workflow run ($PLANNED_RELEASE_SHA to $BACKEND_RELEASE_SHA); aborting so plan and clean never split across commits." >&2
+            exit 1
+          fi
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ vars.BACKEND_RELEASE_SHA }}
       - name: Set up Python workspace
         uses: ./.github/actions/setup-py
       - name: Build and publish clean days
