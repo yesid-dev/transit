@@ -529,10 +529,7 @@
 	{#if gaps.length}
 		<div class="mt-3">
 			<p class="mb-2 text-small text-muted-foreground">
-				{t(
-					'Days with a gap in data received:',
-					'Jours avec une lacune dans les données reçues\u00a0:',
-				)}
+				{t('Days with a gap in data received:', 'Lacunes dans les données reçues\u00a0:')}
 			</p>
 			<FactList>
 				{#each gaps as gap (gap.id)}

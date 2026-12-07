@@ -569,7 +569,7 @@ describe('gaps in collection', () => {
 		['en', 'Days with a gap in data received: 24 Nov (Transit received no source data).'],
 		[
 			'fr',
-			'Jours avec une lacune dans les données reçues\u00a0: 24 nov. (Transit n’a reçu aucune donnée source).',
+			'Lacunes dans les données reçues\u00a0: 24 nov. (Transit n’a reçu aucune donnée source).',
 		],
 	] as const)('names each day and its reason in %s', (locale, sentence) => {
 		const checks = scorecard('poll_success', {}, {}, {});
