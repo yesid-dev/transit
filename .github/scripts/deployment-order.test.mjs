@@ -16,7 +16,7 @@ import { report } from "./post-deploy-layout.mjs";
 
 const version = "12345678-1234-1234-1234-123456789abc";
 
-test("inside the production lock, only the main tip can bootstrap and an older push cannot overwrite newer code", async () => {
+test("inside the staging lock, only the main tip can bootstrap and an older push cannot overwrite newer code", async () => {
   const root = mkdtempSync(join(tmpdir(), "transit-deploy-order-"));
   const git = (...args) =>
     execFileSync(
@@ -46,64 +46,125 @@ test("inside the production lock, only the main tip can bootstrap and an older p
     const b = git("rev-parse", "HEAD");
     git("remote", "add", "origin", root);
     git("checkout", "--detach", a);
-    const env = { TRANSIT_DEPLOY_EVENT: "push", TRANSIT_DEPLOY_AFTER: a };
+    const env = {
+      TRANSIT_DEPLOY_TARGET: "staging",
+      TRANSIT_DEPLOY_EVENT: "push",
+      TRANSIT_DEPLOY_AFTER: a,
+    };
     const dispatch = { ...env, TRANSIT_DEPLOY_EVENT: "workflow_dispatch" };
     const live = async () => ({
       status: 200,
-      json: async () => ({ service: "transit1-web", commit: b }),
+      json: async () => ({ service: "transit-web-staging", commit: b }),
     });
-    assert.equal(typeof scope.lockedDeploymentDecision, "function");
     const unavailable = async () => {
       throw new Error("identity unavailable");
     };
     const missing = async () => true;
     const existing = async () => false;
+    const ownStaging = async () => "transit-web-staging";
+    const decide = (environment, health, workerMissing = existing, owner = ownStaging) =>
+      scope.lockedDeploymentDecision(environment, root, health, workerMissing, owner);
     const skip = { deployWeb: false, bootstrap: false, recovery: false };
     const deploy = { deployWeb: true, bootstrap: false, recovery: false };
-    assert.deepEqual(await scope.lockedDeploymentDecision(env, root, live), skip);
-    assert.deepEqual(await scope.lockedDeploymentDecision(env, root, unavailable, missing), skip);
-    assert.deepEqual(await scope.lockedDeploymentDecision(dispatch, root, unavailable, existing), skip);
+    assert.deepEqual(await decide(env, live), skip);
+    assert.deepEqual(await decide(env, unavailable, missing), skip);
+    assert.deepEqual(await decide(dispatch, unavailable), skip);
     git("branch", "-f", "main", a);
+    await assert.rejects(decide(env, unavailable), /Cannot read the live SHA of existing transit-web-staging/);
     await assert.rejects(
-      scope.lockedDeploymentDecision(env, root, unavailable, existing),
-      /Cannot read live production SHA/,
-    );
-    await assert.rejects(
-      scope.lockedDeploymentDecision(env, root, unavailable, async () => {
+      decide(env, unavailable, async () => {
         throw new Error("Cloudflare lookup failed");
       }),
       /Cloudflare lookup failed/,
     );
-    assert.deepEqual(
-      await scope.lockedDeploymentDecision(env, root, unavailable, missing),
-      { deployWeb: true, bootstrap: true, recovery: false },
-    );
-    assert.deepEqual(
-      await scope.lockedDeploymentDecision(dispatch, root, unavailable, existing),
-      { deployWeb: true, bootstrap: false, recovery: true },
-    );
-    assert.deepEqual(await scope.lockedDeploymentDecision(env, root, live), skip);
-    assert.deepEqual(
-      await scope.lockedDeploymentDecision(
-        dispatch,
-        root,
-        live,
-      ),
-      deploy,
-    );
+    assert.deepEqual(await decide(env, unavailable, missing), { deployWeb: true, bootstrap: true, recovery: false });
+    assert.deepEqual(await decide(dispatch, unavailable), { deployWeb: true, bootstrap: false, recovery: true });
+    assert.deepEqual(await decide(env, live), skip);
+    assert.deepEqual(await decide(dispatch, live), deploy);
     git("branch", "-f", "main", b);
     git("checkout", "--detach", b);
     const olderLive = async () => ({
       status: 200,
-      json: async () => ({ service: "transit1-web", commit: a }),
+      json: async () => ({ service: "transit-web-staging", commit: a }),
     });
+    assert.deepEqual(await decide({ ...env, TRANSIT_DEPLOY_AFTER: b }, olderLive), deploy);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a push never deploys production, and transit1.yesid.dev moves to staging only by dispatch", async () => {
+  const root = mkdtempSync(join(tmpdir(), "transit-promotion-order-"));
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      ["-c", "core.hooksPath=", "-c", "commit.gpgsign=false", "-c", "user.name=Transit test",
+        "-c", "user.email=test@example.invalid", ...args],
+      { cwd: root, encoding: "utf8", stdio: "pipe" },
+    ).trim();
+  try {
+    git("init", "--initial-branch=main");
+    git("commit", "--allow-empty", "-m", "promoted");
+    const promoted = git("rev-parse", "HEAD");
+    git("commit", "--allow-empty", "-m", "newer main");
+    const tip = git("rev-parse", "HEAD");
+    git("checkout", "--detach", promoted);
+    git("commit", "--allow-empty", "-m", "never merged");
+    const stray = git("rev-parse", "HEAD");
+    git("remote", "add", "origin", root);
+    const health = (service, commit) => async () => ({ status: 200, json: async () => ({ service, commit }) });
+    const existing = async () => false;
+    const noDomainRead = async () => assert.fail("production never reads the staging domain");
+    const production = (event, after) => ({
+      TRANSIT_DEPLOY_TARGET: "production",
+      TRANSIT_DEPLOY_EVENT: event,
+      TRANSIT_DEPLOY_AFTER: after,
+    });
+
+    git("checkout", "--quiet", "--detach", promoted);
+    await assert.rejects(
+      scope.lockedDeploymentDecision(production("push", promoted), root, health("transit1-web", tip), existing, noDomainRead),
+      /A push never deploys production/,
+    );
+    await assert.rejects(
+      scope.lockedDeploymentDecision({ ...production("push", promoted), TRANSIT_DEPLOY_TARGET: "" }, root),
+      /Invalid deployment target/,
+    );
+    // A promotion may name a commit behind the main tip, even one older than production serves.
     assert.deepEqual(
-      await scope.lockedDeploymentDecision(
-        { ...env, TRANSIT_DEPLOY_AFTER: b },
-        root,
-        olderLive,
-      ),
-      deploy,
+      await scope.lockedDeploymentDecision(production("workflow_dispatch", promoted), root, health("transit1-web", tip), existing, noDomainRead),
+      { deployWeb: true, bootstrap: false, recovery: false },
+    );
+    git("checkout", "--quiet", "--detach", stray);
+    await assert.rejects(
+      scope.lockedDeploymentDecision(production("workflow_dispatch", stray), root, health("transit1-web", tip), existing, noDomainRead),
+      /Only a commit on main can be promoted/,
+    );
+
+    git("checkout", "--quiet", "--detach", tip);
+    const staging = { TRANSIT_DEPLOY_TARGET: "staging", TRANSIT_DEPLOY_AFTER: tip };
+    const heldByProduction = async (hostname) => {
+      assert.equal(hostname, "transit1.yesid.dev");
+      return "transit1-web";
+    };
+    const productionAnswers = health("transit1-web", promoted);
+    await assert.rejects(
+      scope.lockedDeploymentDecision({ ...staging, TRANSIT_DEPLOY_EVENT: "push" }, root, productionAnswers, existing, heldByProduction),
+      /transit1\.yesid\.dev belongs to transit1-web; dispatch web\.yml/,
+    );
+    await assert.rejects(
+      scope.lockedDeploymentDecision({ ...staging, TRANSIT_DEPLOY_EVENT: "push" }, root, productionAnswers, existing, async () => {
+        throw new Error("Cannot read the Custom Domain transit1.yesid.dev");
+      }),
+      /Cannot read the Custom Domain/,
+    );
+    assert.deepEqual(
+      await scope.lockedDeploymentDecision({ ...staging, TRANSIT_DEPLOY_EVENT: "workflow_dispatch" }, root, productionAnswers, async () => true, heldByProduction),
+      { deployWeb: true, bootstrap: true, recovery: false },
+    );
+    assert.deepEqual(
+      await scope.lockedDeploymentDecision({ ...staging, TRANSIT_DEPLOY_EVENT: "push" }, root, productionAnswers, async () => true, async () => undefined),
+      { deployWeb: true, bootstrap: true, recovery: false },
     );
   } finally {
     rmSync(root, { recursive: true, force: true });

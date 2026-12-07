@@ -77,8 +77,64 @@ export async function selectPromotion(env, api) {
   return null;
 }
 
-export async function main(env = process.env, fetcher = fetch) {
-  const api = async (path) => {
+// The staging deployment re-publishes the sealed build it verified and served, named
+// transit-web-release-<sha>-<producer run>-<producer attempt>-<manifest sha256>, so a person can
+// promote that exact build to production after the producer's short-lived artifact expires.
+export const RELEASE_PREFIX = "transit-web-release-";
+
+export async function selectRelease(env, api) {
+  const sha = env.TRANSIT_SOURCE_SHA ?? "";
+  if (
+    !/^[a-f0-9]{40}$/.test(sha) ||
+    !/^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY ?? "")
+  )
+    throw new Error("Invalid release identity");
+  const runs = await api(
+    `/actions/workflows/web.yml/runs?event=push&branch=main&head_sha=${sha}&per_page=100`,
+  );
+  const pushes = (runs.workflow_runs ?? [])
+    .filter(
+      (run) =>
+        run.event === "push" &&
+        run.head_branch === "main" &&
+        run.head_sha === sha &&
+        run.path === ".github/workflows/web.yml" &&
+        run.repository?.full_name === env.GITHUB_REPOSITORY &&
+        Number.isSafeInteger(run.id) &&
+        run.id > 0,
+    )
+    .sort((a, b) => b.id - a.id);
+  const pattern = new RegExp(
+    `^${RELEASE_PREFIX}${sha}-([1-9][0-9]*)-([1-9][0-9]*)-([a-f0-9]{64})$`,
+  );
+  for (const run of pushes) {
+    const artifacts = await api(`/actions/runs/${run.id}/artifacts?per_page=100`);
+    const matches = (artifacts.artifacts ?? []).filter(
+      (artifact) =>
+        artifact.expired === false &&
+        Number.isSafeInteger(artifact.id) &&
+        artifact.id > 0 &&
+        artifact.workflow_run?.id === run.id &&
+        artifact.workflow_run?.head_sha === sha &&
+        pattern.test(artifact.name ?? ""),
+    );
+    if (matches.length !== 1) continue;
+    const [, producerRun, producerAttempt, manifest] = matches[0].name.match(pattern);
+    return {
+      artifact_id: String(matches[0].id),
+      run_id: String(run.id),
+      producer_run_id: producerRun,
+      producer_attempt: producerAttempt,
+      manifest_sha256: manifest,
+    };
+  }
+  throw new Error(
+    `No staging-verified build of ${sha} on main. Promote a commit that staging has served.`,
+  );
+}
+
+function githubApi(env, fetcher) {
+  return async (path) => {
     const response = await fetcher(
       `https://api.github.com/repos/${env.GITHUB_REPOSITORY}${path}`,
       {
@@ -95,6 +151,25 @@ export async function main(env = process.env, fetcher = fetch) {
       throw new Error(`Artifact lookup HTTP ${response.status}`);
     return response.json();
   };
+}
+
+function emit(path, outputs) {
+  appendFileSync(
+    path,
+    Object.entries(outputs)
+      .map(([key, value]) => `${key}=${value}\n`)
+      .join(""),
+  );
+}
+
+export async function release(env = process.env, fetcher = fetch) {
+  const selected = await selectRelease(env, githubApi(env, fetcher));
+  emit(env.GITHUB_OUTPUT, selected);
+  return selected;
+}
+
+export async function main(env = process.env, fetcher = fetch) {
+  const api = githubApi(env, fetcher);
   let selected;
   try {
     selected = await selectPromotion(env, api);
@@ -105,17 +180,14 @@ export async function main(env = process.env, fetcher = fetch) {
     );
   }
   const outputs = { promoted: String(Boolean(selected)), ...selected };
-  appendFileSync(
-    env.GITHUB_OUTPUT,
-    Object.entries(outputs)
-      .map(([key, value]) => `${key}=${value}\n`)
-      .join(""),
-  );
+  emit(env.GITHUB_OUTPUT, outputs);
   return outputs;
 }
 
 if (
   process.argv[1] &&
   pathToFileURL(resolve(process.argv[1])).href === import.meta.url
-)
-  await main();
+) {
+  if (process.argv[2] === "release") await release();
+  else await main();
+}

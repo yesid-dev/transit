@@ -28,7 +28,8 @@ export const GET: RequestHandler = async () => {
 			status: healthy ? 'ok' : 'unavailable',
 			engine,
 			proxy,
-			service: 'transit1-web',
+			// Deployment checks tell the staging Worker from production by this name.
+			service: env.PUBLIC_SITE_STAGE === 'staging' ? 'transit-web-staging' : 'transit1-web',
 			commit: env.TRANSIT_COMMIT_SHA ?? null,
 			branch: env.TRANSIT_BRANCH ?? null,
 			time: new Date().toISOString(),

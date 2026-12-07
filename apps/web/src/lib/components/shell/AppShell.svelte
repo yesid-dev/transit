@@ -9,7 +9,8 @@
 	import type { SearchList } from '#lib/search/transitSearch.ts';
 	import { AppFrame, AnnouncementBanner, type SurfaceRailContext } from '@yesid/ui/layout';
 	import { Skeleton } from '@yesid/ui/skeleton';
-	import { announcement } from '#lib/site/announcement.ts';
+	import * as publicEnv from '$app/env/public';
+	import { siteBanner } from '#lib/site/announcement.ts';
 	import { clockOnFocus, frameClock } from '#lib/site/frameState.ts';
 	import type { PublicCity, PublicProvider } from '#lib/schemas/providers.ts';
 	import NavPill from './NavPill.svelte';
@@ -88,6 +89,7 @@
 	const contextLocale = getLocale();
 	const locale = $derived<Locale>(localeProp ?? contextLocale ?? DEFAULT_LOCALE);
 	const copy = $derived(frameCopy[locale]);
+	const banner = siteBanner(publicEnv.PUBLIC_SITE_STAGE);
 	let announcementHeight = $state(0);
 	let now = $state(new Date());
 	const clock = $derived(frameClock(provider, now));
@@ -254,12 +256,12 @@
 </script>
 
 {#snippet header()}
-	{#if announcement.enabled}
+	{#if banner}
 		<div
 			data-slot="app-shell-chrome"
 			{@attach observedSize('clientHeight', (value) => (announcementHeight = value))}
 		>
-			<AnnouncementBanner id={announcement.id} {...announcement[locale]} />
+			<AnnouncementBanner id={banner.id} {...banner[locale]} />
 		</div>
 	{/if}
 	<NavPill

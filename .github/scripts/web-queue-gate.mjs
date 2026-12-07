@@ -23,7 +23,7 @@ const OPTIONAL_QUEUE_JOBS = new Set([
   "layout",
   "preview",
   "deploy_scope",
-  "deploy production",
+  "deploy staging",
   "post-deploy-layout",
   "post-deploy-result",
 ]);

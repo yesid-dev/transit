@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { main, selectPromotion } from "./web-artifact-promotion.mjs";
+import { main, selectPromotion, selectRelease } from "./web-artifact-promotion.mjs";
 
 const env = {
   GITHUB_EVENT_NAME: "push",
@@ -123,4 +123,53 @@ test("API failure explicitly selects a source build, never an unverified artifac
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("promotion takes the one staging-verified build of the exact commit from a main push", async () => {
+  const sha = "c".repeat(40);
+  const manifest = "d".repeat(64);
+  const releaseEnv = { TRANSIT_SOURCE_SHA: sha, GITHUB_REPOSITORY: "yesid-dev/transit" };
+  const push = (id, extra = {}) => ({
+    id,
+    event: "push",
+    head_branch: "main",
+    head_sha: sha,
+    path: ".github/workflows/web.yml",
+    repository: { full_name: "yesid-dev/transit" },
+    ...extra,
+  });
+  const release = (id, runId, extra = {}) => ({
+    id,
+    name: `transit-web-release-${sha}-777-2-${manifest}`,
+    expired: false,
+    workflow_run: { id: runId, head_sha: sha },
+    ...extra,
+  });
+  const api = (runs, artifactsByRun) => async (path) => {
+    if (path.startsWith("/actions/workflows/web.yml/runs?")) {
+      assert.match(path, new RegExp(`event=push&branch=main&head_sha=${sha}`));
+      return { workflow_runs: runs };
+    }
+    const runId = Number(path.match(/^\/actions\/runs\/(\d+)\/artifacts/)[1]);
+    return { artifacts: artifactsByRun[runId] ?? [] };
+  };
+  assert.deepEqual(
+    await selectRelease(releaseEnv, api([push(40), push(41)], { 40: [release(9, 40)], 41: [release(10, 41)] })),
+    { artifact_id: "10", run_id: "41", producer_run_id: "777", producer_attempt: "2", manifest_sha256: manifest },
+  );
+  for (const [runs, artifacts] of [
+    [[push(41, { event: "pull_request" })], { 41: [release(10, 41)] }],
+    [[push(41, { head_branch: "feature" })], { 41: [release(10, 41)] }],
+    [[push(41, { repository: { full_name: "fork/transit" } })], { 41: [release(10, 41)] }],
+    [[push(41)], { 41: [release(10, 41, { expired: true })] }],
+    [[push(41)], { 41: [release(10, 41, { workflow_run: { id: 40, head_sha: sha } })] }],
+    [[push(41)], { 41: [release(10, 41, { name: `transit-web-${sha}-production-1-${manifest}` })] }],
+    [[push(41)], { 41: [release(10, 41), release(11, 41)] }],
+    [[], {}],
+  ])
+    await assert.rejects(selectRelease(releaseEnv, api(runs, artifacts)), /No staging-verified build/);
+  await assert.rejects(
+    selectRelease({ ...releaseEnv, TRANSIT_SOURCE_SHA: "main" }, api([], {})),
+    /Invalid release identity/,
+  );
 });

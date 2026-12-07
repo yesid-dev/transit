@@ -67,7 +67,7 @@ test("both container grids guard timing records when tests never start and repor
   assert.match(result, /actions: read/);
   assert.ok(
     result.includes(
-      "HEALTH_RESULT: ${{ needs.deploy-production.outputs.health_checks }}",
+      "HEALTH_RESULT: ${{ needs.deploy-staging.outputs.health_checks }}",
     ),
   );
 });

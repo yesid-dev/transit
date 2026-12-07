@@ -10,7 +10,8 @@ import { DOCUMENT_SECURITY_HEADERS } from '#lib/site/securityHeaders.ts';
 import { configureTransitUi } from '#lib/ui/configure.ts';
 import { preloadFont } from '@yesid/tokens/fonts';
 import { injectAnnouncementBannerBoot, injectThemeBoot } from '@yesid/ui/head';
-import { announcement } from '#lib/site/announcement.ts';
+import { siteBanner } from '#lib/site/announcement.ts';
+import * as publicEnv from '$app/env/public';
 import { documentServerTiming } from '#lib/server/questionTiming.ts';
 import { version } from '$app/env';
 import reloadNotice from '#lib/pwa/reloadNotice.js?raw';
@@ -188,7 +189,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 						.replace('%transit.appVersion%', encodeURIComponent(version))
 						.replace('%transit.reloadBoot%', () => `<script>${reloadNotice}</script>`),
 				),
-				announcement.enabled ? announcement.id : undefined,
+				siteBanner(publicEnv.PUBLIC_SITE_STAGE)?.id,
 			),
 		preload: ({ type, path }) => type !== 'font' || preloadFont(path),
 	});

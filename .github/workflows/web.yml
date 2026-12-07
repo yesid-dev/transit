@@ -364,7 +364,7 @@ jobs:
 
       - name: Deployment scope contract
         working-directory: ${{ github.workspace }}
-        run: node --test .github/scripts/web-queue-gate.test.mjs .github/scripts/web-queue-gate-workflow.test.mjs .github/scripts/deploy-scope.test.mjs .github/scripts/deploy-now.test.mjs .github/scripts/web-artifact-promotion.test.mjs .github/scripts/worker-rollback.test.mjs .github/scripts/post-deploy-layout.test.mjs .github/scripts/layout-setup-result.test.mjs .github/scripts/ship-and-verify.test.mjs .github/scripts/deployment-order.test.mjs .github/scripts/web-immutable-carry.test.mjs
+        run: node --test .github/scripts/web-queue-gate.test.mjs .github/scripts/web-queue-gate-workflow.test.mjs .github/scripts/deploy-scope.test.mjs .github/scripts/deploy-now.test.mjs .github/scripts/web-artifact-promotion.test.mjs .github/scripts/worker-rollback.test.mjs .github/scripts/post-deploy-layout.test.mjs .github/scripts/layout-setup-result.test.mjs .github/scripts/ship-and-verify.test.mjs .github/scripts/deployment-order.test.mjs .github/scripts/web-immutable-carry.test.mjs .github/scripts/staging-config.test.mjs
 
       - name: Public site probe contract
         working-directory: ${{ github.workspace }}
@@ -451,7 +451,9 @@ jobs:
         run: node .github/scripts/web-build-artifact.mjs prepare "$RUNNER_TEMP/transit-web-build"
 
       - name: Web Wrangler dry run
-        run: ../../node_modules/.bin/wrangler deploy --dry-run
+        run: |
+          ../../node_modules/.bin/wrangler deploy --dry-run
+          ../../node_modules/.bin/wrangler deploy --dry-run --env staging
 
       - name: Browser toolchain contract
         run: node --test scripts/install-browser-toolchain.test.mjs ../../.github/scripts/install-layout-unzip.test.mjs
@@ -874,6 +876,7 @@ jobs:
         id: scope
         working-directory: ${{ github.workspace }}
         env:
+          TRANSIT_DEPLOY_TARGET: staging
           TRANSIT_DEPLOY_EVENT: ${{ github.event_name }}
           TRANSIT_DEPLOY_AFTER: ${{ github.sha }}
         run: node .github/scripts/deploy-scope.mjs >> "$GITHUB_OUTPUT"
@@ -900,8 +903,8 @@ jobs:
         with:
           offline: "true"
 
-      # Version upload can create a Worker. Production owns the first deployment.
-      - name: Check that transit1 has been deployed
+      # Version upload can create a Worker. The staging deployment owns its creation.
+      - name: Check that staging has been deployed
         id: preview_ready
         working-directory: ${{ github.workspace }}
         run: node .github/scripts/deploy-scope.mjs preview-ready >> "$GITHUB_OUTPUT"
@@ -912,7 +915,7 @@ jobs:
           PUBLIC_INDEXING: "false"
         run: bun run build
 
-      # Uploads a version without deploying it; production traffic is untouched.
+      # Uploads a version of the staging Worker without deploying it; no traffic changes.
       - name: Upload preview version
         id: upload
         if: steps.preview_ready.outputs.ready == 'true'
@@ -924,30 +927,31 @@ jobs:
           TRANSIT_BRANCH: ${{ github.head_ref }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
         run: |
-          ../../node_modules/.bin/wrangler versions upload --name transit1-web --preview-alias "pr-$PR_NUMBER" \
+          ../../node_modules/.bin/wrangler versions upload --env staging --preview-alias "pr-$PR_NUMBER" \
             --message "Preview of PR #$PR_NUMBER, never deploy" --var PUBLIC_INDEXING:false \
             --var "TRANSIT_COMMIT_SHA:$TRANSIT_COMMIT_SHA" --var "TRANSIT_BRANCH:$TRANSIT_BRANCH"
           url="$(jq -r 'select(.type == "version-upload") | .preview_alias_url // empty' "$WRANGLER_OUTPUT_FILE_PATH")"
           if [ -z "$url" ]; then
-            echo "::error::No preview URL: verify Version URLs are enabled on transit1-web."
+            echo "::error::No preview URL: verify Version URLs are enabled on transit-web-staging."
             exit 1
           fi
           printf 'url=%s\n' "$url" >> "$GITHUB_OUTPUT"
           printf 'Preview for PR #%s: %s\n' "$PR_NUMBER" "$url" >> "$GITHUB_STEP_SUMMARY"
 
-  deploy-production:
-    name: deploy production
+  # Every merge lands on staging (transit1.yesid.dev). Production changes only when a person
+  # promotes a commit with deploy-now.yml; no job here can deploy the production Worker.
+  deploy-staging:
+    name: deploy staging
     outputs:
       deployed: ${{ steps.deploy.outputs.deployed }}
       identity_verified: ${{ steps.identity.outcome == 'success' }}
       health_checks: ${{ steps.smoke.outcome }}
-      rollback_version: ${{ steps.previous.outputs.version_id }}
     permissions:
       contents: read
       actions: read
       issues: write
     concurrency:
-      group: transit-data-edge-production
+      group: transit-web-staging
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -956,8 +960,10 @@ jobs:
       ${{ !cancelled() && needs.ci.result == 'success' && needs.deploy_scope.result == 'success' &&
           github.ref == 'refs/heads/main' &&
           (github.event_name == 'workflow_dispatch' || github.event_name == 'push') }}
-    environment: production
+    environment: staging
     env:
+      TRANSIT_DEPLOY_TARGET: staging
+      # The sealed build is the production build; staging differs only by its Worker settings.
       TRANSIT_BUILD_TARGET: production
       PUBLIC_SITE_ORIGIN: https://transit.yesid.dev
       PUBLIC_V1_BASE: https://data.yesid.dev/v1
@@ -977,7 +983,7 @@ jobs:
         with:
           offline: "true"
 
-      - name: Recheck live deployment inside the production lock
+      - name: Recheck live deployment inside the staging lock
         id: locked_scope
         working-directory: ${{ github.workspace }}
         env:
@@ -1023,13 +1029,14 @@ jobs:
 
       # A page rendered by the old version can ask the new one for its scripts while the deploy
       # rolls out. Each deploy keeps the content-named scripts of the builds of the last 7 days.
+      # Staging keeps its own lineage so it never adds files to production's carry.
       - name: Restore recent builds' immutable files
         if: steps.locked_scope.outputs.deploy_web == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/transit-web-immutable
-          key: transit-web-immutable-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: transit-web-immutable-
+          key: transit-web-staging-immutable-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: transit-web-staging-immutable-
 
       - name: Keep recent builds' immutable files in this deployment
         if: steps.locked_scope.outputs.deploy_web == 'true'
@@ -1038,16 +1045,7 @@ jobs:
           node .github/scripts/web-immutable-carry.mjs next apps/web/.svelte-kit/cloudflare "$RUNNER_TEMP/transit-web-immutable" "$RUNNER_TEMP/transit-web-immutable-next"
           node .github/scripts/web-immutable-carry.mjs merge "$RUNNER_TEMP/transit-web-immutable" apps/web/.svelte-kit/cloudflare
 
-      - name: Capture rollback version before deployment
-        id: previous
-        if: steps.locked_scope.outputs.deploy_web == 'true' && steps.locked_scope.outputs.bootstrap == 'false'
-        working-directory: ${{ github.workspace }}
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          TRANSIT_ALLOW_EMPTY_DEPLOYMENTS: ${{ steps.locked_scope.outputs.recovery }}
-        run: node .github/scripts/worker-rollback.mjs capture
-
-      - name: Deploy production Worker
+      - name: Deploy staging Worker
         id: deploy
         if: steps.locked_scope.outputs.deploy_web == 'true'
         working-directory: apps/web
@@ -1056,7 +1054,7 @@ jobs:
           TRANSIT_COMMIT_SHA: ${{ github.sha }}
           TRANSIT_BRANCH: ${{ github.ref_name }}
         run: >-
-          ../../node_modules/.bin/wrangler deploy --name transit1-web
+          ../../node_modules/.bin/wrangler deploy --env staging
           --var "TRANSIT_COMMIT_SHA:$TRANSIT_COMMIT_SHA"
           --var "TRANSIT_BRANCH:$TRANSIT_BRANCH"
           && printf 'deployed=true\n' >> "$GITHUB_OUTPUT"
@@ -1070,7 +1068,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/transit-web-immutable
-          key: transit-web-immutable-${{ github.run_id }}-${{ github.run_attempt }}
+          key: transit-web-staging-immutable-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Verify deployed source identity
         id: identity
@@ -1083,10 +1081,22 @@ jobs:
       - name: Verify web indexing policy and public v2
         id: smoke
         if: steps.deploy.outputs.deployed == 'true'
-        working-directory: apps/data-proxy
+        working-directory: ${{ github.workspace }}
         run: |
-          node ../../.github/scripts/post-deploy-layout.mjs policy
-          bash smoke.sh "$GITHUB_SHA"
+          node .github/scripts/post-deploy-layout.mjs policy
+          node .github/scripts/post-deploy-layout.mjs smoke
+
+      # deploy-now.yml promotes only builds published here: verified, served and checked on staging.
+      - name: Publish the staging-verified build for promotion
+        if: steps.smoke.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: transit-web-release-${{ github.sha }}-${{ needs.ci.outputs.producer_run_id }}-${{ needs.ci.outputs.producer_attempt }}-${{ needs.ci.outputs.manifest_sha256 }}
+          path: ${{ runner.temp }}/transit-web-build/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
 
       - name: Alert immediately on failed deployment verification
         if: ${{ always() && steps.deploy.outputs.deployed == 'true' && (steps.identity.outcome != 'success' || steps.smoke.outcome != 'success') }}
@@ -1094,14 +1104,13 @@ jobs:
         env:
           DEPLOY_RESULT: failure
           LAYOUT_RESULT: ${{ steps.identity.outcome == 'success' && 'pending' || 'not-run' }}
-          ROLLBACK_VERSION: ${{ steps.previous.outputs.version_id }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: node .github/scripts/post-deploy-layout.mjs report
 
   post-deploy-layout:
-    needs: [deploy-production, web-dependencies]
-    if: ${{ always() && needs.deploy-production.outputs.deployed == 'true' && needs.deploy-production.outputs.identity_verified == 'true' }}
+    needs: [deploy-staging, web-dependencies]
+    if: ${{ always() && needs.deploy-staging.outputs.deployed == 'true' && needs.deploy-staging.outputs.identity_verified == 'true' }}
     runs-on: ubuntu-24.04
     container: *layout-container
     defaults: *layout-defaults
@@ -1113,8 +1122,8 @@ jobs:
     steps: *layout-steps
 
   post-deploy-result:
-    needs: [deploy-production, post-deploy-layout]
-    if: ${{ always() && needs.deploy-production.outputs.deployed == 'true' }}
+    needs: [deploy-staging, post-deploy-layout]
+    if: ${{ always() && needs.deploy-staging.outputs.deployed == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -1147,13 +1156,13 @@ jobs:
           TRANSIT_LAYOUT_HEAD_SHA: ${{ github.sha }}
         run: node .github/scripts/layout-shards.mjs verify "$RUNNER_TEMP/layout-coverage" 12
 
-      - name: Report layout result and rollback command
+      - name: Report layout result
         if: ${{ always() }}
         env:
+          TRANSIT_DEPLOY_TARGET: staging
           LAYOUT_RESULT: ${{ needs.post-deploy-layout.result == 'success' && steps.coverage.outcome != 'success' && 'coverage-failure' || needs.post-deploy-layout.result }}
-          DEPLOY_RESULT: ${{ needs.deploy-production.result }}
-          HEALTH_RESULT: ${{ needs.deploy-production.outputs.health_checks }}
-          ROLLBACK_VERSION: ${{ needs.deploy-production.outputs.rollback_version }}
+          DEPLOY_RESULT: ${{ needs.deploy-staging.result }}
+          HEALTH_RESULT: ${{ needs.deploy-staging.outputs.health_checks }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: node .github/scripts/post-deploy-layout.mjs report

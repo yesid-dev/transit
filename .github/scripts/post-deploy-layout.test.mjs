@@ -132,7 +132,7 @@ test("fails when the deadline passes", async () => {
     readTimes.push(clock.now());
     return health(previous);
   }, clock), (error) => {
-    assert.match(error.message, /^Production Worker does not report the deployed source SHA/);
+    assert.match(error.message, /^transit1-web does not report the deployed source SHA/);
     assert.ok(error.message.includes(sha));
     assert.ok(error.message.includes(previous));
     assert.match(error.message, /6s/);
@@ -148,7 +148,7 @@ test("an invalid commit fails at once", async () => {
     const clock = fakeClock();
     let reads = 0;
     await assert.rejects(verifyDeployedSha(sha, async () => { reads++; }, clock),
-      /^Error: Production Worker does not report the deployed source SHA$/);
+      /^Error: transit1-web does not report the deployed source SHA$/);
     assert.equal(reads, 0);
     assert.deepEqual(clock.sleeps, []);
   }
@@ -205,6 +205,51 @@ test("a seeded failure opens the shared alert and records the rollback command; 
     );
     assert.match(calls.at(-1)[1].at(-1), /No pre-deployment Worker version was captured/);
     assert.doesNotMatch(calls.at(-1)[1].at(-1), /gh workflow run rollback/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("staging identity is read from staging and never accepts the production Worker", async () => {
+  const sha = "a".repeat(40);
+  const answer = (service) => async (url) => {
+    assert.equal(url, "https://transit1.yesid.dev/health");
+    return { status: 200, json: async () => ({ service, commit: sha }) };
+  };
+  await verifyDeployedSha(sha, answer("transit-web-staging"), { target: "staging" });
+  await assert.rejects(
+    verifyDeployedSha(sha, answer("transit1-web"), { ...fakeClock(), target: "staging" }),
+    /^Error: transit-web-staging does not report/,
+  );
+  await assert.rejects(verifyDeployedSha(sha, answer("transit1-web"), { target: "preview" }), /Invalid deployment target/);
+});
+
+test("a failed staging deployment alerts without a production rollback and names the promoted commit", () => {
+  const directory = mkdtempSync(join(tmpdir(), "transit-staging-alert-"));
+  try {
+    const env = {
+      GH_REPO: "yesid-dev/transit",
+      GITHUB_SHA: "a".repeat(40),
+      GITHUB_RUN_ID: "123",
+      GITHUB_RUN_ATTEMPT: "1",
+      DEPLOY_RESULT: "failure",
+      LAYOUT_RESULT: "not-run",
+      ROLLBACK_VERSION: "12345678-1234-1234-1234-123456789abc",
+      GITHUB_STEP_SUMMARY: join(directory, "summary"),
+    };
+    const calls = [];
+    const execute = (_command, args) => {
+      calls.push(args);
+      return "";
+    };
+    assert.throws(() => report({ ...env, TRANSIT_DEPLOY_TARGET: "staging" }, execute), /alert published$/);
+    assert.match(calls[0][3], /^Staging deployment verification failed for a{12}$/);
+    assert.match(calls[0][4], /transit\.yesid\.dev did not change/);
+    assert.doesNotMatch(calls[0][4], /rollback\.yml/);
+    const promoted = "c".repeat(40);
+    assert.throws(() => report({ ...env, TRANSIT_SOURCE_SHA: promoted }, execute), /rollback command recorded/);
+    assert.match(calls[1][3], /^Deployment verification failed for c{12}$/);
+    assert.match(calls[1][4], /gh workflow run rollback\.yml/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

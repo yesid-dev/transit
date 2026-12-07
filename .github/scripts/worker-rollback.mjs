@@ -6,10 +6,16 @@ import { resolve } from "node:path";
 const VERSION =
   /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
-export async function workerMissing(token, fetcher = fetch) {
-  if (!token) throw new Error("Missing Cloudflare token for transit1-web lookup");
+// The account_id in apps/web/wrangler.toml; an identifier, not a credential.
+const ACCOUNT_ID = "eccfb9bedd87d413eaf4cac6ae2285d3";
+const ACCOUNT = `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}`;
+const WORKER = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
+export async function workerMissing(token, fetcher = fetch, worker = "transit1-web") {
+  if (!WORKER.test(worker)) throw new Error("Invalid Worker name");
+  if (!token) throw new Error(`Missing Cloudflare token for ${worker} lookup`);
   const response = await fetcher(
-    "https://api.cloudflare.com/client/v4/accounts/eccfb9bedd87d413eaf4cac6ae2285d3/workers/scripts/transit1-web/script-settings",
+    `${ACCOUNT}/workers/scripts/${worker}/script-settings`,
     {
       headers: { authorization: `Bearer ${token}` },
       redirect: "error",
@@ -28,8 +34,31 @@ export async function workerMissing(token, fetcher = fetch) {
     return true;
   }
   throw new Error(
-    `Cannot confirm whether transit1-web exists (Cloudflare HTTP ${response.status})`,
+    `Cannot confirm whether ${worker} exists (Cloudflare HTTP ${response.status})`,
   );
+}
+
+/** The Worker a Custom Domain serves, or undefined when no Worker holds the hostname. */
+export async function customDomainOwner(token, hostname, fetcher = fetch) {
+  if (!token) throw new Error(`Missing Cloudflare token for ${hostname} lookup`);
+  const response = await fetcher(
+    `${ACCOUNT}/workers/domains?hostname=${encodeURIComponent(hostname)}`,
+    {
+      headers: { authorization: `Bearer ${token}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
+  const body = await response.json().catch(() => null);
+  const domains = body?.result;
+  if (!response.ok || body?.success !== true || !Array.isArray(domains))
+    throw new Error(
+      `Cannot read the Custom Domain ${hostname} (Cloudflare HTTP ${response.status})`,
+    );
+  const matching = domains.filter((domain) => domain?.hostname === hostname);
+  if (matching.length > 1 || matching.some(({ service }) => !WORKER.test(service ?? "")))
+    throw new Error(`Cannot identify the Worker behind ${hostname}`);
+  return matching[0]?.service;
 }
 
 function runWrangler(args, execute) {

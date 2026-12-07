@@ -72,3 +72,9 @@ it.each([
 	expect(response.status).toBe(503);
 	expect(await response.json()).toMatchObject({ proxy: 'unavailable', engine: 'unknown' });
 });
+
+it('names the staging Worker so deployment checks can tell it from production', async () => {
+	workers.env.PUBLIC_SITE_STAGE = 'staging';
+	const request = await handler();
+	expect(await (await request()).json()).toMatchObject({ service: 'transit-web-staging' });
+});

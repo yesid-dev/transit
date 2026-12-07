@@ -1,14 +1,17 @@
-name: Admin deploy now
+name: Promote to production
 
+# The only way transit.yesid.dev changes. A merge reaches staging (web.yml); a person promotes a
+# commit on main here, as the exact build staging verified and served.
 on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Commit SHA or branch to deploy (web requires the current main dispatch SHA)
-        required: true
+        description: Commit SHA on main to promote (blank promotes the commit staging serves). The data proxy also takes a branch.
+        required: false
         type: string
+        default: ""
       target:
-        description: Production Worker to deploy
+        description: Production Worker to update
         type: choice
         options: [web, data-proxy, both]
         default: web
@@ -17,19 +20,208 @@ permissions:
   contents: read
 
 jobs:
-  deploy:
-    if: github.ref == 'refs/heads/main'
+  promote-web:
+    name: promote web
+    if: github.ref == 'refs/heads/main' && (inputs.target == 'web' || inputs.target == 'both')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    concurrency:
+      group: transit-data-edge-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    env:
+      TRANSIT_DEPLOY_TARGET: production
+      TRANSIT_BUILD_TARGET: production
+      PUBLIC_SITE_ORIGIN: https://transit.yesid.dev
+      PUBLIC_V1_BASE: https://data.yesid.dev/v1
+      PUBLIC_INDEXING: "true"
+    steps:
+      - name: Validate promotion request
+        shell: pwsh
+        env:
+          REQUESTED_REF: ${{ inputs.ref }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:REQUESTED_REF -cnotmatch '\A([a-f0-9]{40})?\z') {
+            throw 'Promote a full 40-character commit SHA on main, or leave it blank for the commit staging serves'
+          }
+
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Set up pinned Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Resolve the commit to promote
+        id: candidate
+        env:
+          TRANSIT_PROMOTE_REF: ${{ inputs.ref }}
+        run: node .github/scripts/deploy-scope.mjs promotion-candidate >> "$GITHUB_OUTPUT"
+
+      - name: Find its staging-verified build
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRANSIT_SOURCE_SHA: ${{ steps.candidate.outputs.sha }}
+        run: node .github/scripts/web-artifact-promotion.mjs release
+
+      # From here the promoted commit's own scripts, config and lockfile run, as on staging.
+      - name: Check out the promoted commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ steps.candidate.outputs.sha }}
+          fetch-depth: 0
+
+      - name: Set up JS workspace
+        uses: ./.github/actions/setup
+
+      - name: Recheck the commit inside the production lock
+        id: locked_scope
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TRANSIT_DEPLOY_EVENT: ${{ github.event_name }}
+          TRANSIT_DEPLOY_AFTER: ${{ steps.candidate.outputs.sha }}
+        run: node .github/scripts/deploy-scope.mjs locked >> "$GITHUB_OUTPUT"
+
+      - name: Download the staging-verified build
+        if: steps.locked_scope.outputs.deploy_web == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ steps.release.outputs.artifact_id }}
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.release.outputs.run_id }}
+          path: ${{ runner.temp }}/transit-web-build
+          merge-multiple: true
+          digest-mismatch: error
+
+      - name: Restore the verified deployment build
+        if: steps.locked_scope.outputs.deploy_web == 'true'
+        env:
+          TRANSIT_SOURCE_SHA: ${{ steps.candidate.outputs.sha }}
+          TRANSIT_EXPECTED_MANIFEST_SHA256: ${{ steps.release.outputs.manifest_sha256 }}
+          TRANSIT_PRODUCER_ATTEMPT: ${{ steps.release.outputs.producer_attempt }}
+          TRANSIT_PRODUCER_RUN_ID: ${{ steps.release.outputs.producer_run_id }}
+        run: node .github/scripts/web-build-artifact.mjs restore "$RUNNER_TEMP/transit-web-build"
+
+      # A page rendered by the old version can ask the new one for its scripts while the deploy
+      # rolls out. Each deploy keeps the content-named scripts of the builds of the last 7 days.
+      - name: Restore recent builds' immutable files
+        if: steps.locked_scope.outputs.deploy_web == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/transit-web-immutable
+          key: transit-web-immutable-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: transit-web-immutable-
+
+      - name: Keep recent builds' immutable files in this deployment
+        if: steps.locked_scope.outputs.deploy_web == 'true'
+        run: |
+          node .github/scripts/web-immutable-carry.mjs next apps/web/.svelte-kit/cloudflare "$RUNNER_TEMP/transit-web-immutable" "$RUNNER_TEMP/transit-web-immutable-next"
+          node .github/scripts/web-immutable-carry.mjs merge "$RUNNER_TEMP/transit-web-immutable" apps/web/.svelte-kit/cloudflare
+
+      - name: Capture rollback version before deployment
+        id: previous
+        if: steps.locked_scope.outputs.deploy_web == 'true' && steps.locked_scope.outputs.bootstrap == 'false'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TRANSIT_ALLOW_EMPTY_DEPLOYMENTS: ${{ steps.locked_scope.outputs.recovery }}
+        run: node .github/scripts/worker-rollback.mjs capture
+
+      - name: Deploy production Worker
+        id: deploy
+        if: steps.locked_scope.outputs.deploy_web == 'true'
+        working-directory: apps/web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TRANSIT_COMMIT_SHA: ${{ steps.candidate.outputs.sha }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/deploy-web.ndjson
+        run: >-
+          ../../node_modules/.bin/wrangler deploy --name transit1-web
+          --var "TRANSIT_COMMIT_SHA:$TRANSIT_COMMIT_SHA"
+          --var "TRANSIT_BRANCH:main"
+          && printf 'deployed=true\n' >> "$GITHUB_OUTPUT"
+
+      - name: Stage immutable files for the next deployment
+        if: steps.deploy.outputs.deployed == 'true'
+        run: rm -rf "$RUNNER_TEMP/transit-web-immutable" && mv "$RUNNER_TEMP/transit-web-immutable-next" "$RUNNER_TEMP/transit-web-immutable"
+
+      - name: Save immutable files for the next deployment
+        if: steps.deploy.outputs.deployed == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/transit-web-immutable
+          key: transit-web-immutable-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Record web deployment
+        if: steps.deploy.outputs.deployed == 'true'
+        env:
+          DEPLOY_TARGET: web
+          TRANSIT_COMMIT_SHA: ${{ steps.candidate.outputs.sha }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/deploy-web.ndjson
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync, readFileSync } from 'node:fs';
+
+          const records = readFileSync(process.env.WRANGLER_OUTPUT_FILE_PATH, 'utf8')
+            .trim().split('\n').map((line) => JSON.parse(line));
+          const deployment = records.findLast((record) => record.type === 'deploy');
+          if (!deployment?.version_id) throw new Error('Wrangler did not report a deployed Worker version');
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+            `Deployed SHA: ${process.env.TRANSIT_COMMIT_SHA}\n\nTarget: ${process.env.DEPLOY_TARGET}\n\nWorker version: ${deployment.version_id}\n\n`);
+          NODE
+
+      - name: Verify deployed source identity
+        id: identity
+        if: steps.deploy.outputs.deployed == 'true'
+        env:
+          TRANSIT_SOURCE_SHA: ${{ steps.candidate.outputs.sha }}
+          TRANSIT_WAIT_FOR_DOMAIN: ${{ steps.locked_scope.outputs.bootstrap == 'true' || steps.locked_scope.outputs.recovery == 'true' }}
+        run: node .github/scripts/post-deploy-layout.mjs verify
+
+      - name: Verify web indexing policy, public v2 and city pages
+        id: smoke
+        if: steps.deploy.outputs.deployed == 'true'
+        env:
+          TRANSIT_SOURCE_SHA: ${{ steps.candidate.outputs.sha }}
+        run: |
+          node .github/scripts/post-deploy-layout.mjs policy
+          node .github/scripts/post-deploy-layout.mjs smoke
+
+      - name: Alert immediately on failed promotion verification
+        if: ${{ always() && steps.deploy.outputs.deployed == 'true' && (steps.identity.outcome != 'success' || steps.smoke.outcome != 'success') }}
+        env:
+          TRANSIT_SOURCE_SHA: ${{ steps.candidate.outputs.sha }}
+          DEPLOY_RESULT: failure
+          # The full layout grid ran for this commit on staging, not on production.
+          LAYOUT_RESULT: not-run
+          ROLLBACK_VERSION: ${{ steps.previous.outputs.version_id }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node .github/scripts/post-deploy-layout.mjs report
+
+  deploy-data-proxy:
+    name: deploy data proxy
+    needs: [promote-web]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
+          (inputs.target == 'data-proxy' || inputs.target == 'both') &&
+          (needs.promote-web.result == 'success' || needs.promote-web.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: production
     concurrency:
       group: transit-data-edge-production
       cancel-in-progress: false
-    env:
-      TRANSIT_BUILD_TARGET: production
-      PUBLIC_SITE_ORIGIN: https://transit.yesid.dev
-      PUBLIC_V1_BASE: https://data.yesid.dev/v1
-      PUBLIC_INDEXING: "true"
     steps:
       - name: Validate deployment request
         shell: pwsh
@@ -40,11 +232,11 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $requestedRef = $env:REQUESTED_REF
           if ([string]::IsNullOrWhiteSpace($requestedRef) -or $requestedRef -ne $requestedRef.Trim() -or $requestedRef.StartsWith('-')) {
-            throw 'Invalid deployment ref'
+            throw 'Invalid deployment ref: the data proxy needs a commit SHA or branch'
           }
           git check-ref-format --branch $requestedRef
           if ($LASTEXITCODE -ne 0) { throw 'Invalid deployment ref' }
-          if ($env:DEPLOY_TARGET -cnotin @('web', 'data-proxy', 'both')) { throw 'Invalid deployment target' }
+          if ($env:DEPLOY_TARGET -cnotin @('data-proxy', 'both')) { throw 'Invalid deployment target' }
 
       - name: Check out main dispatch revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -83,16 +275,10 @@ jobs:
 
       - name: Resolve deployed commit
         shell: pwsh
-        env:
-          DISPATCH_SHA: ${{ github.sha }}
-          DEPLOY_TARGET: ${{ inputs.target }}
         run: |
           $ErrorActionPreference = 'Stop'
           $sha = (git rev-parse --verify 'HEAD^{commit}').Trim()
           if ($LASTEXITCODE -ne 0 -or $sha -cnotmatch '^[a-f0-9]{40}$') { throw 'Cannot resolve deployment commit' }
-          if ($env:DEPLOY_TARGET -cin @('web', 'both') -and $sha -cne $env:DISPATCH_SHA) {
-            throw 'Web deployment requires the current main dispatch revision. Use Roll back production web for earlier transit1 versions.'
-          }
           "TRANSIT_COMMIT_SHA=$sha" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Install selected application dependencies
@@ -101,68 +287,7 @@ jobs:
       - name: Install pinned deployment Wrangler
         run: bun install --cwd "$RUNNER_TEMP/transit-deploy-control" --ignore-scripts
 
-      - name: Build production web
-        if: inputs.target == 'web' || inputs.target == 'both'
-        working-directory: apps/web
-        run: bun run build
-
-      # Same carry as web.yml: the scripts of the builds of the last 7 days stay deployable.
-      - name: Restore recent builds' immutable files
-        if: inputs.target == 'web' || inputs.target == 'both'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/transit-web-immutable
-          key: transit-web-immutable-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: transit-web-immutable-
-
-      - name: Keep recent builds' immutable files in this deployment
-        if: inputs.target == 'web' || inputs.target == 'both'
-        run: |
-          node .github/scripts/web-immutable-carry.mjs next apps/web/.svelte-kit/cloudflare "$RUNNER_TEMP/transit-web-immutable" "$RUNNER_TEMP/transit-web-immutable-next"
-          node .github/scripts/web-immutable-carry.mjs merge "$RUNNER_TEMP/transit-web-immutable" apps/web/.svelte-kit/cloudflare
-
-      - name: Deploy production web Worker
-        if: inputs.target == 'web' || inputs.target == 'both'
-        working-directory: apps/web
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          TRANSIT_BRANCH: ${{ inputs.ref }}
-          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/deploy-web.ndjson
-        run: >-
-          node "$RUNNER_TEMP/transit-deploy-control/node_modules/wrangler/bin/wrangler.js" deploy --name transit1-web
-          --var "TRANSIT_COMMIT_SHA:$TRANSIT_COMMIT_SHA"
-          --var "TRANSIT_BRANCH:$TRANSIT_BRANCH"
-
-      - name: Stage immutable files for the next deployment
-        if: inputs.target == 'web' || inputs.target == 'both'
-        run: rm -rf "$RUNNER_TEMP/transit-web-immutable" && mv "$RUNNER_TEMP/transit-web-immutable-next" "$RUNNER_TEMP/transit-web-immutable"
-
-      - name: Save immutable files for the next deployment
-        if: inputs.target == 'web' || inputs.target == 'both'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/transit-web-immutable
-          key: transit-web-immutable-${{ github.run_id }}-${{ github.run_attempt }}
-
-      - name: Record web deployment
-        if: inputs.target == 'web' || inputs.target == 'both'
-        env:
-          DEPLOY_TARGET: web
-          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/deploy-web.ndjson
-        run: |
-          node --input-type=module <<'NODE'
-          import { appendFileSync, readFileSync } from 'node:fs';
-
-          const records = readFileSync(process.env.WRANGLER_OUTPUT_FILE_PATH, 'utf8')
-            .trim().split('\n').map((line) => JSON.parse(line));
-          const deployment = records.findLast((record) => record.type === 'deploy');
-          if (!deployment?.version_id) throw new Error('Wrangler did not report a deployed Worker version');
-          appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-            `Deployed SHA: ${process.env.TRANSIT_COMMIT_SHA}\n\nTarget: ${process.env.DEPLOY_TARGET}\n\nWorker version: ${deployment.version_id}\n\n`);
-          NODE
-
       - name: Deploy production data proxy Worker
-        if: inputs.target == 'data-proxy' || inputs.target == 'both'
         working-directory: apps/data-proxy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -170,7 +295,6 @@ jobs:
         run: node "$RUNNER_TEMP/transit-deploy-control/node_modules/wrangler/bin/wrangler.js" deploy
 
       - name: Record data proxy deployment
-        if: inputs.target == 'data-proxy' || inputs.target == 'both'
         env:
           DEPLOY_TARGET: data-proxy
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/deploy-data-proxy.ndjson
@@ -186,16 +310,5 @@ jobs:
             `Deployed SHA: ${process.env.TRANSIT_COMMIT_SHA}\n\nTarget: ${process.env.DEPLOY_TARGET}\n\nWorker version: ${deployment.version_id}\n\n`);
           NODE
 
-      - name: Verify public v2 and transit1-web
-        env:
-          DEPLOY_TARGET: ${{ inputs.target }}
-        run: |
-          expected=()
-          if [[ "$DEPLOY_TARGET" != data-proxy ]]; then
-            expected=("$TRANSIT_COMMIT_SHA")
-          fi
-          node "$RUNNER_TEMP/transit-deploy-control/apps/data-proxy/scripts/probe-v2.mjs" "${expected[@]}"
-
-      - name: Verify production indexing policy
-        if: inputs.target == 'web' || inputs.target == 'both'
-        run: node .github/scripts/post-deploy-layout.mjs policy
+      - name: Verify public v2 and production web
+        run: node "$RUNNER_TEMP/transit-deploy-control/apps/data-proxy/scripts/probe-v2.mjs"

@@ -1,4 +1,4 @@
-# The new Worker is the origin. Cloudflare provisions DNS and TLS for its Custom Domain.
+# Production: transit.yesid.dev. It changes only by promotion (deploy-now.yml), never on a merge.
 name = "transit1-web"
 main = ".svelte-kit/cloudflare/_worker.js"
 compatibility_date = "2025-01-01"
@@ -10,7 +10,6 @@ workers_dev = false
 preview_urls = true
 
 routes = [
-  { pattern = "transit1.yesid.dev", custom_domain = true },
   { pattern = "transit.yesid.dev/*", zone_name = "yesid.dev" },
 ]
 
@@ -57,3 +56,33 @@ enabled = false
 
 [observability.issues]
 enabled = false
+
+# Staging: every merge to main deploys here first, on transit1.yesid.dev. Wrangler does not carry
+# vars or bindings into an environment, so each one is declared again; staging-config.test.mjs
+# keeps these vars equal to production's except for the staging differences.
+[env.staging]
+name = "transit-web-staging"
+routes = [{ pattern = "transit1.yesid.dev", custom_domain = true }]
+
+[[env.staging.services]]
+binding = "QUESTION_PROXY"
+service = "transit-data-proxy"
+entrypoint = "Questions"
+
+[[env.staging.ratelimits]]
+name = "TELEMETRY_RATE_LIMITER"
+namespace_id = "25261128"
+simple = { limit = 60, period = 60 }
+
+[env.staging.vars]
+PUBLIC_SITE_ORIGIN = "https://transit.yesid.dev"
+PUBLIC_INDEXING = "false"
+PUBLIC_PLAUSIBLE_DOMAIN = ""
+PUBLIC_SITE_STAGE = "staging"
+PUBLIC_CF_BEACON_TOKEN = ""
+PUBLIC_VITALS_ENABLED = ""
+PUBLIC_PROVIDER_SHORT_NAME = "STM"
+PUBLIC_PROVIDER_CITY = "Montréal"
+PUBLIC_SITE_AUTHOR = "Yesid"
+PUBLIC_TWITTER_SITE = ""
+PUBLIC_TWITTER_CREATOR = ""

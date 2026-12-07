@@ -170,7 +170,10 @@ function context(
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     }).trim();
-  const sha = required(env, "GITHUB_SHA", /^[a-f0-9]{40}$/);
+  // A promotion restores a named commit's build from a run started on the main tip.
+  const sha = env.TRANSIT_SOURCE_SHA
+    ? required(env, "TRANSIT_SOURCE_SHA", /^[a-f0-9]{40}$/)
+    : required(env, "GITHUB_SHA", /^[a-f0-9]{40}$/);
   same(git("rev-parse", "HEAD"), sha, "Checkout HEAD");
   same(
     git("status", "--porcelain", "--untracked-files=all"),
