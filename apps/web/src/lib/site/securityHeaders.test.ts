@@ -67,6 +67,7 @@ describe('content security policy', () => {
 		expect(csp?.directives?.['connect-src']).toEqual([
 			'self',
 			'https://data.yesid.dev',
+			'https://data1.yesid.dev',
 			'https://cdn.jsdelivr.net',
 			'https://extensions.duckdb.org',
 			'https://cloudflareinsights.com',

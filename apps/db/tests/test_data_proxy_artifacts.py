@@ -77,7 +77,8 @@ def test_deploy_workflow_runs_worker_tests_then_wrangler_action() -> None:
     assert deploy_job["needs"] == "test-data-proxy", "tests must gate the deploy"
 
     assert deploy_job["if"] == ("github.event_name == 'push' && github.ref == 'refs/heads/main'")
-    assert deploy_job["environment"] == "production"
+    # A merge reaches the staging proxy only; production changes by promotion (deploy-now.yml).
+    assert deploy_job["environment"] == "staging"
 
     deploy_steps = deploy_job["steps"]
     wrangler_steps = [
@@ -112,7 +113,8 @@ def test_deploy_workflow_runs_worker_tests_then_wrangler_action() -> None:
     assert "umask 077" in deploy_commands
     assert "writeFileSync(process.argv[2], JSON.stringify(secrets));" in deploy_commands
     assert (
-        '../../node_modules/.bin/wrangler deploy --secrets-file "$proxy_secrets"' in deploy_commands
+        '../../node_modules/.bin/wrangler deploy --env staging --secrets-file "$proxy_secrets"'
+        in deploy_commands
     )
 
 

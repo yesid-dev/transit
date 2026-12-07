@@ -356,7 +356,9 @@ jobs:
 
       - name: Data proxy Wrangler dry run
         working-directory: apps/data-proxy
-        run: ../../node_modules/.bin/wrangler deploy --dry-run
+        run: |
+          ../../node_modules/.bin/wrangler deploy --dry-run
+          ../../node_modules/.bin/wrangler deploy --dry-run --env staging
 
       - name: Web CI policy contract
         working-directory: ${{ github.workspace }}
@@ -364,7 +366,7 @@ jobs:
 
       - name: Deployment scope contract
         working-directory: ${{ github.workspace }}
-        run: node --test .github/scripts/web-queue-gate.test.mjs .github/scripts/web-queue-gate-workflow.test.mjs .github/scripts/deploy-scope.test.mjs .github/scripts/deploy-now.test.mjs .github/scripts/web-artifact-promotion.test.mjs .github/scripts/worker-rollback.test.mjs .github/scripts/post-deploy-layout.test.mjs .github/scripts/layout-setup-result.test.mjs .github/scripts/ship-and-verify.test.mjs .github/scripts/deployment-order.test.mjs .github/scripts/web-immutable-carry.test.mjs .github/scripts/staging-config.test.mjs
+        run: node --test .github/scripts/web-queue-gate.test.mjs .github/scripts/web-queue-gate-workflow.test.mjs .github/scripts/deploy-scope.test.mjs .github/scripts/deploy-now.test.mjs .github/scripts/web-artifact-promotion.test.mjs .github/scripts/worker-rollback.test.mjs .github/scripts/post-deploy-layout.test.mjs .github/scripts/layout-setup-result.test.mjs .github/scripts/ship-and-verify.test.mjs .github/scripts/deployment-order.test.mjs .github/scripts/web-immutable-carry.test.mjs .github/scripts/staging-config.test.mjs .github/scripts/proxy-promotion.test.mjs
 
       - name: Public site probe contract
         working-directory: ${{ github.workspace }}

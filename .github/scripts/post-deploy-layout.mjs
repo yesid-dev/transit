@@ -19,34 +19,17 @@ const sourceSha = (env) => env.TRANSIT_SOURCE_SHA || env.GITHUB_SHA;
  * and a first-day city, read from the address of the Worker just deployed.
  */
 export async function smoke(target, sha, fetchFn = fetch) {
-  const { origin, service } = deployTarget(target);
-  const health =
-    target === "production"
-      ? probeWebHealth({ fetchFn, webOrigin: origin, commit: sha })
-      : stagingHealth(origin, service, sha, fetchFn);
+  const { origin, service, dataOrigin } = deployTarget(target);
   const failures = (
-    await Promise.all([probeV2({ fetchFn }), health, probeWebPages({ fetchFn, webOrigin: origin })])
+    await Promise.all([
+      probeV2({ fetchFn, dataOrigin }),
+      probeWebHealth({ fetchFn, webOrigin: origin, commit: sha, service }),
+      probeWebPages({ fetchFn, dataOrigin, webOrigin: origin }),
+    ])
   )
     .flat()
     .filter(Boolean);
   if (failures.length) throw new Error(`Smoke failed on ${origin}: ${failures.join("; ")}`);
-}
-
-// probeWebHealth accepts only the production name. Staging must answer the same health contract.
-async function stagingHealth(origin, service, sha, fetchFn) {
-  try {
-    const response = await fetchFn(`${origin}/health`, {
-      redirect: "manual",
-      signal: AbortSignal.timeout(15_000),
-      headers: { "cache-control": "no-cache", "user-agent": "Transit-site-probe" },
-    });
-    const health = response.status === 200 ? await response.json() : null;
-    const valid = health?.status === "ok" && health.engine === "ok" && health.proxy === "ok" &&
-      health.service === service && health.commit === sha && health.branch?.length > 0;
-    return valid ? null : `${service} health failed (${response.status === 200 ? "shape" : `HTTP ${response.status}`})`;
-  } catch {
-    return `${service} health failed (network)`;
-  }
 }
 
 export async function verifyDeployedSha(

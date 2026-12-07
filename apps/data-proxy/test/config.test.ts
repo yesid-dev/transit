@@ -40,13 +40,18 @@ test("clean downloads use only the read credentials supplied by the proxy deploy
   assert.doesNotMatch(workflow, /TRANSIT1_R2_WRITE_/);
 });
 
-test("production deploys are push-only from main", () => {
+test("a merge deploys only the staging proxy, push-only from main, and smokes it on its own address", () => {
   const workflow = readFileSync(workflowPath, "utf8");
   assert.doesNotMatch(workflow, /^\s*workflow_dispatch:/m);
-  assert.match(workflow, /deploy-data-proxy:[\s\S]*?environment: production/);
+  assert.match(workflow, /deploy-data-proxy:[\s\S]*?environment: staging/);
+  assert.doesNotMatch(workflow, /environment: production/);
+  assert.match(workflow, /wrangler deploy --env staging --secrets-file/);
   assert.match(
     workflow,
     /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/,
   );
-  assert.match(workflow, /- name: Run production v2 smoke\n\s+run: bash smoke\.sh/);
+  assert.match(
+    workflow,
+    /- name: Run staging v2 smoke\n\s+env:\n\s+CANONICAL_BASE: https:\/\/data1\.yesid\.dev\n[\s\S]*?run: bash smoke\.sh/,
+  );
 });

@@ -38,6 +38,8 @@ export function cspDirectives(...scriptHashes) {
 		'connect-src': [
 			'self',
 			'https://data.yesid.dev',
+			// The staging proxy, which serves the staging map's tiles.
+			'https://data1.yesid.dev',
 			'https://cdn.jsdelivr.net',
 			'https://extensions.duckdb.org',
 			'https://cloudflareinsights.com',

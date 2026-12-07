@@ -64,9 +64,10 @@ enabled = false
 name = "transit-web-staging"
 routes = [{ pattern = "transit1.yesid.dev", custom_domain = true }]
 
+# The staging proxy, deployed by deploy-data-proxy.yml before this Worker can bind it.
 [[env.staging.services]]
 binding = "QUESTION_PROXY"
-service = "transit-data-proxy"
+service = "transit-data-proxy-staging"
 entrypoint = "Questions"
 
 [[env.staging.ratelimits]]
@@ -79,6 +80,8 @@ PUBLIC_SITE_ORIGIN = "https://transit.yesid.dev"
 PUBLIC_INDEXING = "false"
 PUBLIC_PLAUSIBLE_DOMAIN = ""
 PUBLIC_SITE_STAGE = "staging"
+# The staging proxy's own address keeps its edge-cache keys apart from production's.
+QUESTION_PROXY_ORIGIN = "https://data1.yesid.dev"
 PUBLIC_CF_BEACON_TOKEN = ""
 PUBLIC_VITALS_ENABLED = ""
 PUBLIC_PROVIDER_SHORT_NAME = "STM"

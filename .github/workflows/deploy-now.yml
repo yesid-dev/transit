@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Commit SHA on main to promote (blank promotes the commit staging serves). The data proxy also takes a branch.
+        description: Commit SHA on main to promote (blank promotes the commit the staging site serves)
         required: false
         type: string
         default: ""
@@ -22,7 +22,13 @@ permissions:
 jobs:
   promote-web:
     name: promote web
-    if: github.ref == 'refs/heads/main' && (inputs.target == 'web' || inputs.target == 'both')
+    # With both, the proxy goes first: answers only grow until a promotion, so a newer proxy
+    # serves an older web, while a newer web may need the newer proxy. A failed proxy stops here.
+    needs: [promote-data-proxy]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
+          (inputs.target == 'web' || inputs.target == 'both') &&
+          (needs.promote-data-proxy.result == 'success' || needs.promote-data-proxy.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: production
@@ -50,10 +56,6 @@ jobs:
           if ($env:REQUESTED_REF -cnotmatch '\A([a-f0-9]{40})?\z') {
             throw 'Promote a full 40-character commit SHA on main, or leave it blank for the commit staging serves'
           }
-          # The data proxy job after this one needs a named commit; refuse before the web changes.
-          if ($env:DEPLOY_TARGET -ceq 'both' -and $env:REQUESTED_REF -eq '') {
-            throw 'Promoting both needs a named commit SHA'
-          }
 
       - name: Check out main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -67,10 +69,12 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
 
+      # With both, the web takes the commit the proxy job resolved, so the pair stays one commit
+      # even if a merge reaches staging between the two jobs.
       - name: Resolve the commit to promote
         id: candidate
         env:
-          TRANSIT_PROMOTE_REF: ${{ inputs.ref }}
+          TRANSIT_PROMOTE_REF: ${{ needs.promote-data-proxy.outputs.sha || inputs.ref }}
         run: node .github/scripts/deploy-scope.mjs promotion-candidate >> "$GITHUB_OUTPUT"
 
       - name: Find its staging-verified build
@@ -214,19 +218,21 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: node .github/scripts/post-deploy-layout.mjs report
 
-  deploy-data-proxy:
-    name: deploy data proxy
-    needs: [promote-web]
-    if: >-
-      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
-          (inputs.target == 'data-proxy' || inputs.target == 'both') &&
-          (needs.promote-web.result == 'success' || needs.promote-web.result == 'skipped') }}
+  # The proxy has no sealed build: it is built from the promoted commit, with main's pinned tools.
+  promote-data-proxy:
+    name: promote data proxy
+    if: github.ref == 'refs/heads/main' && (inputs.target == 'data-proxy' || inputs.target == 'both')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: production
     concurrency:
       group: transit-data-edge-production
       cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.candidate.outputs.sha }}
     steps:
       - name: Validate deployment request
         shell: pwsh
@@ -235,18 +241,16 @@ jobs:
           DEPLOY_TARGET: ${{ inputs.target }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $requestedRef = $env:REQUESTED_REF
-          if ([string]::IsNullOrWhiteSpace($requestedRef) -or $requestedRef -ne $requestedRef.Trim() -or $requestedRef.StartsWith('-')) {
-            throw 'Invalid deployment ref: the data proxy needs a commit SHA or branch'
+          if ($env:REQUESTED_REF -cnotmatch '\A([a-f0-9]{40})?\z') {
+            throw 'Promote a full 40-character commit SHA on main, or leave it blank for the commit staging serves'
           }
-          git check-ref-format --branch $requestedRef
-          if ($LASTEXITCODE -ne 0) { throw 'Invalid deployment ref' }
           if ($env:DEPLOY_TARGET -cnotin @('data-proxy', 'both')) { throw 'Invalid deployment target' }
 
       - name: Check out main dispatch revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
 
       - name: Set up deployment Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -273,10 +277,29 @@ jobs:
           if ($wrangler -cnotmatch '^[0-9]+[.][0-9]+[.][0-9]+$') { throw 'Invalid deployment Wrangler pin' }
           @{ private = $true; dependencies = @{ wrangler = $wrangler } } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $control 'package.json') -Encoding utf8
 
+      - name: Resolve the commit to promote
+        # Blank means the commit the staging proxy last deployed, or with both, the commit the
+        # staging site serves. Staging must have deployed that commit's proxy code either way.
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRANSIT_PROMOTE_REF: ${{ inputs.ref }}
+          TRANSIT_PROMOTE_SOURCE: ${{ inputs.target == 'both' && 'web' || 'proxy' }}
+        run: node .github/scripts/proxy-promotion.mjs
+
+      - name: Require the web's staging-verified build before the proxy changes
+        # Read-only: with both, a missing web release (staging smoke failed, still running, or
+        # expired) stops here, so production is never left split across two commits.
+        if: inputs.target == 'both'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRANSIT_SOURCE_SHA: ${{ steps.candidate.outputs.sha }}
+        run: node .github/scripts/web-artifact-promotion.mjs release
+
       - name: Check out deployment ref
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ steps.candidate.outputs.sha }}
 
       - name: Resolve deployed commit
         shell: pwsh
@@ -292,12 +315,35 @@ jobs:
       - name: Install pinned deployment Wrangler
         run: bun install --cwd "$RUNNER_TEMP/transit-deploy-control" --ignore-scripts
 
+      # The same secrets the staging deploy sends, so a rotation reaches both proxies alike.
       - name: Deploy production data proxy Worker
         working-directory: apps/data-proxy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/deploy-data-proxy.ndjson
-        run: node "$RUNNER_TEMP/transit-deploy-control/node_modules/wrangler/bin/wrangler.js" deploy
+          TRANSIT1_ENGINE_ACCESS_TOKEN: ${{ secrets.TRANSIT1_ENGINE_ACCESS_TOKEN }}
+          TRANSIT1_LIVE_ORIGIN_TOKEN: ${{ secrets.TRANSIT1_LIVE_ORIGIN_TOKEN }}
+          TRANSIT1_R2_ENDPOINT: ${{ secrets.TRANSIT1_R2_ENDPOINT }}
+          TRANSIT1_R2_READ_ACCESS_KEY_ID: ${{ secrets.TRANSIT1_R2_READ_ACCESS_KEY_ID }}
+          TRANSIT1_R2_READ_SECRET_ACCESS_KEY: ${{ secrets.TRANSIT1_R2_READ_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          proxy_secrets="$(mktemp "$RUNNER_TEMP/proxy-secrets.XXXXXX.json")"
+          trap 'rm -f "$proxy_secrets"' EXIT
+          node --input-type=module - "$proxy_secrets" <<'JS'
+          import { writeFileSync } from 'node:fs';
+
+          const names = ['TRANSIT1_ENGINE_ACCESS_TOKEN', 'TRANSIT1_LIVE_ORIGIN_TOKEN',
+            'TRANSIT1_R2_ENDPOINT', 'TRANSIT1_R2_READ_ACCESS_KEY_ID',
+            'TRANSIT1_R2_READ_SECRET_ACCESS_KEY'];
+          const secrets = Object.fromEntries(names.map((name) => {
+            if (!process.env[name]) throw new Error(`Missing deployment secret ${name}`);
+            return [name, process.env[name]];
+          }));
+          writeFileSync(process.argv[2], JSON.stringify(secrets));
+          JS
+          node "$RUNNER_TEMP/transit-deploy-control/node_modules/wrangler/bin/wrangler.js" deploy --secrets-file "$proxy_secrets"
 
       - name: Record data proxy deployment
         env:

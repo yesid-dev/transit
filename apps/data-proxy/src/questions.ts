@@ -506,7 +506,7 @@ async function answerQuestion(
     catalog.providers = catalog.providers.map(
       ({ basemap_url, record_receipts: _r, stretch_receipts: _s, ...provider }) => ({
         ...provider,
-        basemap_v2_url: publicBasemapUrl(provider.id, basemap_url),
+        basemap_v2_url: publicBasemapUrl(provider.id, basemap_url, url.origin),
       }),
     );
     const response = publicAnswer(JSON.stringify(catalog), "application/json", cities);

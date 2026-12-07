@@ -40,14 +40,17 @@ jobs:
       - name: Run worker behavioral suite
         run: node --test "test/*.test.ts"
 
+  # A merge reaches the staging proxy on data1.yesid.dev only. The production proxy changes when a
+  # person promotes a commit with deploy-now.yml.
   deploy-data-proxy:
+    name: deploy staging data proxy
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     needs: test-data-proxy
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    environment: production
+    environment: staging
     concurrency:
-      group: transit-data-edge-production
+      group: transit-data-proxy-staging
       cancel-in-progress: false
     defaults:
       run:
@@ -77,7 +80,7 @@ jobs:
           }));
           writeFileSync(process.argv[2], JSON.stringify(secrets));
           JS
-          ../../node_modules/.bin/wrangler deploy --secrets-file "$proxy_secrets"
+          ../../node_modules/.bin/wrangler deploy --env staging --secrets-file "$proxy_secrets"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           TRANSIT1_ENGINE_ACCESS_TOKEN: ${{ secrets.TRANSIT1_ENGINE_ACCESS_TOKEN }}
@@ -86,5 +89,9 @@ jobs:
           TRANSIT1_R2_READ_ACCESS_KEY_ID: ${{ secrets.TRANSIT1_R2_READ_ACCESS_KEY_ID }}
           TRANSIT1_R2_READ_SECRET_ACCESS_KEY: ${{ secrets.TRANSIT1_R2_READ_SECRET_ACCESS_KEY }}
 
-      - name: Run production v2 smoke
+      - name: Run staging v2 smoke
+        env:
+          CANONICAL_BASE: https://data1.yesid.dev
+          V2_WEB_ORIGIN: https://transit1.yesid.dev
+          V2_WEB_SERVICE: transit-web-staging
         run: bash smoke.sh

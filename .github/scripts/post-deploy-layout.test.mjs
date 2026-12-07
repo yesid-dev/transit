@@ -42,10 +42,13 @@ function sites({ broken = null, relay = {}, extraHtml = "", header = {}, sitemap
 }
 
 test("each deploy checks only its own site's indexing and analytics policy", async () => {
-  for (const [target, origin] of [["production", "https://transit.yesid.dev"], ["staging", "https://transit1.yesid.dev"]]) {
+  for (const [target, origin, data] of [
+    ["production", "https://transit.yesid.dev", "https://data.yesid.dev"],
+    ["staging", "https://transit1.yesid.dev", "https://data1.yesid.dev"],
+  ]) {
     const { fetcher, reads } = sites();
     await verifySitePolicy(target, fetcher);
-    assert.deepEqual([...new Set(reads)].sort(), ["https://data.yesid.dev", origin].sort(), target);
+    assert.deepEqual([...new Set(reads)].sort(), [data, origin].sort(), target);
   }
   await assert.rejects(verifySitePolicy("production", sites({ relay: { production: 404 } }).fetcher), /transit\.yesid\.dev to return 400/);
   await assert.rejects(verifySitePolicy("staging", sites({ relay: { staging: 400 } }).fetcher), /transit1\.yesid\.dev to return 404/);

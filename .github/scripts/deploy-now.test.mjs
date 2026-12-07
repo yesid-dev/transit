@@ -44,16 +44,49 @@ test("production changes only by a person promoting a staging-verified build of 
   assert.match(triggers, /ref:[\s\S]*required: false/);
   assert.match(triggers, /options: \[web, data-proxy, both\]/);
   const promote = jobIn("promote-web");
-  const proxy = jobIn("deploy-data-proxy");
+  const proxy = jobIn("promote-data-proxy");
+  assert.match(promote, /github.ref == 'refs\/heads\/main'/);
+  assert.match(promote, /\(inputs.target == 'web' \|\| inputs.target == 'both'\)/);
+  assert.match(
+    proxy,
+    /if: github.ref == 'refs\/heads\/main' && \(inputs.target == 'data-proxy' \|\| inputs.target == 'both'\)/,
+  );
+  // With both, the proxy goes first and the web never follows a failed proxy promotion.
+  assert.match(promote, /needs: \[promote-data-proxy\]/);
   assert.match(
     promote,
-    /if: github.ref == 'refs\/heads\/main' && \(inputs.target == 'web' \|\| inputs.target == 'both'\)/,
+    /needs.promote-data-proxy.result == 'success' \|\| needs.promote-data-proxy.result == 'skipped'/,
   );
-  assert.match(proxy, /github.ref == 'refs\/heads\/main'/);
-  assert.match(proxy, /\(inputs.target == 'data-proxy' \|\| inputs.target == 'both'\)/);
-  // With both, the proxy follows the web promotion as before and never runs after a failed one.
-  assert.match(proxy, /needs: \[promote-web\]/);
-  assert.match(proxy, /needs.promote-web.result == 'success' \|\| needs.promote-web.result == 'skipped'/);
+  // The proxy, too, takes only a commit on main whose proxy code staging deployed, and with both
+  // the web promotes the very commit the proxy job resolved.
+  assert.match(proxy, /run: node .github\/scripts\/proxy-promotion.mjs/);
+  assert.match(proxy, /TRANSIT_PROMOTE_SOURCE: \$\{\{ inputs.target == 'both' && 'web' \|\| 'proxy' \}\}/);
+  assert.match(proxy, /sha: \$\{\{ steps.candidate.outputs.sha \}\}/);
+  assert.match(proxy, /ref: \$\{\{ steps.candidate.outputs.sha \}\}/);
+  assert.match(promote, /TRANSIT_PROMOTE_REF: \$\{\{ needs.promote-data-proxy.outputs.sha \|\| inputs.ref \}\}/);
+  assert.doesNotMatch(proxy, /ref: \$\{\{ inputs.ref \}\}|--env staging/);
+  // With both, the web's staging-verified build must exist before the proxy deploys anything.
+  const preflight = proxy.split("      - name: Require the web's staging-verified build before the proxy changes\n")[1]
+    ?.split("\n      - name:")[0];
+  assert.ok(preflight, "Missing web release preflight");
+  assert.match(preflight, /if: inputs.target == 'both'/);
+  assert.match(preflight, /TRANSIT_SOURCE_SHA: \$\{\{ steps.candidate.outputs.sha \}\}/);
+  assert.match(preflight, /run: node .github\/scripts\/web-artifact-promotion.mjs release/);
+  assert.doesNotMatch(preflight, /CLOUDFLARE_API_TOKEN|wrangler/);
+  const step = (name) => proxy.indexOf(`      - name: ${name}\n`);
+  assert.ok(step("Resolve the commit to promote") < step("Require the web's staging-verified build before the proxy changes"));
+  assert.ok(step("Require the web's staging-verified build before the proxy changes") < step("Deploy production data proxy Worker"));
+  assert.equal(proxy.split("CLOUDFLARE_API_TOKEN:").length - 1, 1, "the deploy is the proxy job's only Cloudflare call");
+  // A rotated or new secret reaches production exactly as it reaches staging.
+  const required = readFileSync(new URL("../../apps/data-proxy/wrangler.toml", import.meta.url), "utf8")
+    .split("\n[secrets]\nrequired = [\n")[1].split("\n]")[0].match(/"(\w+)"/g).map((name) => name.slice(1, -1));
+  const staging = readFileSync(new URL("../workflows/deploy-data-proxy.yml", import.meta.url), "utf8");
+  const sent = (source) => source.match(/const names = \[([\s\S]*?)\];/)[1].match(/'(\w+)'/g).map((name) => name.slice(1, -1));
+  assert.deepEqual(sent(proxy), required);
+  assert.deepEqual(sent(staging), required);
+  for (const name of required) assert.ok(proxy.includes(`${name}: \${{ secrets.${name} }}`), name);
+  assert.match(proxy, /umask 077/);
+  assert.match(proxy, /wrangler\.js" deploy --secrets-file "\$proxy_secrets"/);
   for (const setting of [
     "TRANSIT_BUILD_TARGET: production",
     "PUBLIC_SITE_ORIGIN: https://transit.yesid.dev",
@@ -71,7 +104,7 @@ test("production changes only by a person promoting a staging-verified build of 
     );
   }
   // Promotion never builds: it deploys the exact build staging verified and served.
-  assert.doesNotMatch(promote, /bun run build|needs:/);
+  assert.doesNotMatch(promote, /bun run build/);
   assert.match(promote, /TRANSIT_DEPLOY_TARGET: production/);
   assert.match(promote, /deploy-scope.mjs promotion-candidate/);
   assert.match(promote, /web-artifact-promotion.mjs release/);
@@ -117,17 +150,17 @@ function runStep(name, cwd, env = {}) {
   });
 }
 
-test("data proxy request rejects empty, option-like and invalid refs and targets before checkout", () => {
+test("data proxy request takes a full commit SHA or nothing, and only its own targets", () => {
   const directory = mkdtempSync(join(tmpdir(), "transit-deploy-input-"));
   try {
     for (const ref of [
-      "",
       " ",
       "--help",
-      "main..other",
+      "main",
+      "refs/heads/feature/admin-release",
       "main~1",
-      "bad ref",
-      "bad\nref",
+      "a".repeat(39),
+      `${"a".repeat(40)}\n`,
     ]) {
       const result = runStep("Validate deployment request", directory, {
         REQUESTED_REF: ref,
@@ -137,16 +170,12 @@ test("data proxy request rejects empty, option-like and invalid refs and targets
     }
     for (const target of ["invalid", "web"]) {
       const badTarget = runStep("Validate deployment request", directory, {
-        REQUESTED_REF: "main",
+        REQUESTED_REF: "",
         DEPLOY_TARGET: target,
       });
       assert.notEqual(badTarget.status, 0, target);
     }
-    for (const ref of [
-      "main",
-      "refs/heads/feature/admin-release",
-      "a".repeat(40),
-    ]) {
+    for (const ref of ["", "a".repeat(40)]) {
       const result = runStep("Validate deployment request", directory, {
         REQUESTED_REF: ref,
         DEPLOY_TARGET: "both",
@@ -173,12 +202,6 @@ test("a promotion request takes a full commit SHA or nothing", () => {
       const result = runStep("Validate promotion request", directory, { REQUESTED_REF: ref, DEPLOY_TARGET: "web" });
       assert.equal(result.status, 0, result.stderr);
     }
-    // Both with a blank ref would change the web and then fail on the proxy: refuse it first.
-    const both = runStep("Validate promotion request", directory, { REQUESTED_REF: "", DEPLOY_TARGET: "both" });
-    assert.notEqual(both.status, 0);
-    assert.match(both.stderr, /Promoting both needs a named commit SHA/);
-    const named = runStep("Validate promotion request", directory, { REQUESTED_REF: "a".repeat(40), DEPLOY_TARGET: "both" });
-    assert.equal(named.status, 0, named.stderr);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -348,7 +371,7 @@ test("older application refs use deployment control files preserved from the mai
         workflow.indexOf("Check out deployment ref"),
     );
     assert.match(workflow, /run: bun install --frozen-lockfile/);
-    assert.doesNotMatch(jobIn("deploy-data-proxy"), /uses: \.\/\.github\/actions\/setup/);
+    assert.doesNotMatch(jobIn("promote-data-proxy"), /uses: \.\/\.github\/actions\/setup/);
     for (const asset of assets.slice(2)) {
       assert.equal(
         readFileSync(join(temporary, "transit-deploy-control", asset), "utf8"),

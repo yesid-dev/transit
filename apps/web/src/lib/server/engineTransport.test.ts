@@ -16,6 +16,7 @@ const { env } = vi.hoisted(() => ({
 	env: {
 		QUESTION_PROXY: undefined as { fetch(request: Request): Promise<Response> } | undefined,
 		QUESTION_FIXTURE_ORIGIN: undefined as string | undefined,
+		QUESTION_PROXY_ORIGIN: undefined as string | undefined,
 	},
 }));
 vi.mock('cloudflare:workers', () => ({ env }));
@@ -25,6 +26,7 @@ const fetcher = vi.fn<(request: Request) => Promise<Response>>();
 beforeEach(() => {
 	env.QUESTION_PROXY = { fetch: fetcher };
 	env.QUESTION_FIXTURE_ORIGIN = undefined;
+	env.QUESTION_PROXY_ORIGIN = undefined;
 	fetcher.mockReset();
 });
 
@@ -95,6 +97,18 @@ describe('engineFetch and query status handling', () => {
 		expect(
 			engineFetch({ path: '/health', parameters: {} }, new AbortController().signal),
 		).toBeNull();
+	});
+
+	it('asks the bound proxy under the address it names, so staging never shares production cache keys', async () => {
+		fetcher.mockResolvedValue(new Response(null, { status: 204 }));
+		const signal = new AbortController().signal;
+		await engineFetch({ path: '/health', parameters: {} }, signal);
+		env.QUESTION_PROXY_ORIGIN = 'https://data1.yesid.dev';
+		await engineFetch({ path: '/health', parameters: {} }, signal);
+		expect(fetcher.mock.calls.map(([request]) => new URL(request.url).origin)).toEqual([
+			'https://data.yesid.dev',
+			'https://data1.yesid.dev',
+		]);
 	});
 
 	it('preserves typed 409 corridor reasons for network segment map queries', async () => {

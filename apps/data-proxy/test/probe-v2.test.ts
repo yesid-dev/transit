@@ -274,6 +274,14 @@ test("web health requires the new worker and the deployed SHA when supplied", as
   for (const change of [{ service: "transit-web" }, { commit: "b".repeat(40) }]) {
     assert.equal(await probeWebHealth({ fetchFn: async () => Response.json({ ...health, ...change }), commit }), "transit1-web health failed (shape)");
   }
+  // The staging Worker passes only when staging is what the check expects, and never as production.
+  const staging = { ...health, service: "transit-web-staging" };
+  assert.equal(await probeWebHealth({ fetchFn: async () => Response.json(staging), commit, service: "transit-web-staging" }), null);
+  assert.equal(await probeWebHealth({ fetchFn: async () => Response.json(staging), commit }), "transit1-web health failed (shape)");
+  assert.equal(
+    await probeWebHealth({ fetchFn: async () => Response.json(health), commit, service: "transit-web-staging" }),
+    "transit-web-staging health failed (shape)",
+  );
 });
 
 test("web pages probe loads the default recorded-day city and first live first-day city while following redirects", async () => {

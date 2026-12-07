@@ -17,7 +17,7 @@
     "test": "bun run test:changed:selection && turbo run test",
     "check": "turbo run check",
     "lint": "turbo run lint",
-    "deploy:web": "cd apps/web && bun run build && node ../../node_modules/wrangler/bin/wrangler.js deploy",
+    "deploy:web": "cd apps/web && bun run build && node ../../node_modules/wrangler/bin/wrangler.js deploy --env staging",
     "deploy:data-proxy": "bun run --cwd apps/data-proxy deploy",
     "smoke": "bash apps/data-proxy/smoke.sh"
   },
