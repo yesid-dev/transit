@@ -32,7 +32,7 @@ def test_setup_py_composite_pins_the_folded_setup_contract() -> None:
     assert steps[0]["with"] == {"python-version-file": ".python-version"}
     assert (
         steps[1]["uses"]
-        == "astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2"
+        == "astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e"
     )
     assert steps[1]["with"] == {"version": "0.13.4"}
     assert steps[2] == {
