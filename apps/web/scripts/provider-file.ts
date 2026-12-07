@@ -9,12 +9,14 @@ const declaration = z.object({
 	id: PublicProviderSchema.shape.id,
 	stage: z.enum(['candidate', 'capturing', 'public']),
 	labels: labels.optional(),
+	feed_languages: z.array(z.string()).optional(),
 });
 const projection = z.object({
 	id: PublicProviderSchema.shape.id,
 	active: z.boolean(),
 	publicEnabled: z.boolean(),
 	labels: labels.optional(),
+	feed_languages: z.array(z.string()).optional(),
 });
 
 export function readProviderFile(path: string): z.infer<typeof projection> {
@@ -27,6 +29,7 @@ export function readProviderFile(path: string): z.infer<typeof projection> {
 			active: config.stage !== 'candidate',
 			publicEnabled: config.stage === 'public',
 			labels: config.labels,
+			...(config.feed_languages ? { feed_languages: config.feed_languages } : {}),
 		});
 		if (result.active && result.publicEnabled) labels.parse(result.labels);
 		return result;

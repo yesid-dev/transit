@@ -218,6 +218,12 @@ export function serviceDateGap(
 	return either(locale, en, fr);
 }
 
+/** Said on a French page whose agency writes its names and notices in English only. */
+export function publishesInEnglishOnly(agency: AgencyName) {
+	const who = frenchSubject(agency);
+	return `${who.start} ${who.agree('publie ses', 'publient leurs')} noms et ${who.agree('ses', 'leurs')} avis en anglais seulement.`;
+}
+
 /** The agency publishes no vehicle positions at all. */
 export function vehiclePositionsNotPublished(agency: AgencyName | null, locale: Locale) {
 	const who = frenchSubject(agency);
@@ -264,6 +270,26 @@ export function vehiclesNotTracked(
 		locale,
 		`${agency ? possessive(agency.name) : 'The agency’s'} feed does not give stable vehicle numbers, so vehicles are not tracked.`,
 		`Le flux ${fr?.of ?? 'de la société de transport'} ne fournit pas de numéros de véhicule stables\u00a0: les véhicules ne sont pas suivis.`,
+	);
+}
+
+/** The agency identifies its vehicles by feed codes only: said once for a list of them. */
+export function fleetNumbersNotPublished(agency: AgencyName | null, locale: Locale) {
+	const who = frenchSubject(agency);
+	return either(
+		locale,
+		`${agency?.name ?? 'The agency'} does not publish the numbers painted on its vehicles. Each code is the vehicle’s ID in its live feed.`,
+		`${who.start} ${who.agree('ne publie pas les numéros inscrits sur ses', 'ne publient pas les numéros inscrits sur leurs')} véhicules. Chaque code est l’identifiant du véhicule dans ${who.agree('son', 'leur')} flux en direct.`,
+	);
+}
+
+/** The same gap on one vehicle's page, with its feed code. */
+export function fleetNumberNotPublished(agency: AgencyName | null, id: string, locale: Locale) {
+	const who = frenchSubject(agency);
+	return either(
+		locale,
+		`${agency?.name ?? 'The agency'} does not publish the number painted on this vehicle. ID in its live feed: ${id}`,
+		`${who.start} ${who.agree('ne publie', 'ne publient')} pas le numéro inscrit sur ce véhicule. Identifiant dans ${who.agree('son', 'leur')} flux en direct\u00a0: ${id}`,
 	);
 }
 

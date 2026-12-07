@@ -59,3 +59,29 @@ describe('StopEngineRecord on Day 1', () => {
 		expect(view.container.textContent).toMatch(/The record is not available\./);
 	});
 });
+
+describe('StopEngineRecord for a stop with no live data from the agency', () => {
+	it.each([
+		[
+			'en',
+			'New City Transit publishes only a timetable for the lines serving this stop.',
+			'Wheelchair boarding',
+		],
+		[
+			'fr',
+			'New City Transit ne publie qu’un horaire pour les lignes qui desservent cet arrêt.',
+			'Embarquement en fauteuil roulant',
+		],
+	] as const)('names the agency once and draws no empty cards (%s)', (locale, said, boarding) => {
+		const view = render(StopEngineRecord, {
+			props: { ...props, locale, scheduleOnly: true },
+		});
+		const text = view.container.textContent!;
+		expect(text.split(said)).toHaveLength(2);
+		expect(text).toContain(boarding);
+		expect(
+			view.container.querySelector('#byLine, #hourly, #waiting, #daily, #delivery'),
+		).toBeNull();
+		expect(text).not.toMatch(/Typical delay|Retard typique|No live data|Aucune donnée en direct/);
+	});
+});

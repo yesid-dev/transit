@@ -26,8 +26,10 @@
 	import { recordStart } from '#lib/site/frameState.ts';
 	import {
 		countedUnit,
+		datedDayType,
 		frenchAgency,
 		recordCitation,
+		recordDate,
 		scheduledClock,
 	} from '#lib/site/presenter.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
@@ -402,7 +404,9 @@
 {#snippet controls(context: SurfaceRailContext)}
 	<RailCard
 		label={t('Compare', 'Comparer')}
-		summary={beforeInput && afterInput ? `${beforeInput} → ${afterInput}` : undefined}
+		summary={beforeInput && afterInput
+			? `${recordDate(beforeInput, locale)} → ${recordDate(afterInput, locale)}`
+			: undefined}
 		persistKey="transit:rail-compare"
 		style={railCardStyle}
 	>
@@ -634,7 +638,7 @@
 							<RecordEvidenceLine
 								versions=""
 								{locale}
-								sample={`${answer.before} (${scheduleDiffDayType(answer.before_day.day_type, locale)}) → ${answer.after} (${scheduleDiffDayType(answer.after_day.day_type, locale)})`}
+								sample={`${datedDayType(answer.before, scheduleDiffDayType(answer.before_day.day_type, locale), locale)} → ${datedDayType(answer.after, scheduleDiffDayType(answer.after_day.day_type, locale), locale)}`}
 							/>
 						{/snippet}
 					</RecordCard>

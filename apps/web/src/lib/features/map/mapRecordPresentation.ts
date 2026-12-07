@@ -343,14 +343,13 @@ export function createMapRecordPresentation(
 	function readingDirection(mark: Pick<RecordMark, 'line' | 'direction'>): string {
 		if (!mark.line) return '';
 		const scheduled = routeDirections?.[mark.line] ?? [];
-		const directions =
-			mark.line === line ? [...(route?.directions ?? []), ...scheduled] : scheduled;
-		return display.directionLabel(
-			mark.direction,
-			directionHeadsigns(directions, stopNames),
-			locale,
-			mark.line,
-		);
+		// The open line's own route file names its directions before the schedule does.
+		const own = mark.line === line ? (route?.directions ?? []) : [];
+		const signs = {
+			...directionHeadsigns([...own, ...scheduled], stopNames),
+			...directionHeadsigns(own.filter((direction) => direction.headsign?.trim())),
+		};
+		return display.directionLabel(mark.direction, signs, locale, mark.line);
 	}
 
 	function rowDetail(mark: RecordMark): string {

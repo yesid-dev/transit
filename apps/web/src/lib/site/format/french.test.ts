@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { overviewCopy } from '#lib/features/home/overviewRecord.copy.ts';
 import { PublicCitySchema } from '#lib/schemas/providers.ts';
 import { providers as publishedNetworks } from '../../../../static/og/manifest.json';
-import { frenchCityForm } from '../providerDisplay.ts';
+import { frenchCityForm, withFeedLanguages } from '../providerDisplay.ts';
 import { agencyName, frenchAgency, frenchCityOf } from './agency.ts';
 import { frenchOf, frenchStart } from './french.ts';
 import { blocksNotPublished, liveFeedNotPublishedForLines } from './gaps.ts';
@@ -157,5 +157,33 @@ describe('whose gap it is', () => {
 		expect(liveFeedNotPublishedForLines(null, 'en')).toBe(
 			'The agency publishes no real-time feed for these lines, so they are listed apart and never ranked.',
 		);
+	});
+});
+
+describe('an agency that publishes its feed in English only', () => {
+	const only = agencyName('Example Transit', { feed_languages: ['en'] });
+
+	it('is said once on the French source line, and nowhere in English', () => {
+		expect(overviewCopy.fr.feeds(only)).toBe(
+			'Flux GTFS et GTFS-Realtime publiés par Example Transit. Example Transit publie ses noms et ses avis en anglais seulement.',
+		);
+		expect(overviewCopy.fr.liveFeeds(only)).toContain('en anglais seulement.');
+		expect(overviewCopy.en.feeds(only)).not.toMatch(/English/u);
+	});
+
+	it.each([[['fr']], [['fr', 'en']], [['en', 'fr']], [undefined]])(
+		'is not said for a feed published as %j',
+		(feed_languages) => {
+			const agency = agencyName('Example Transit', { feed_languages });
+			expect(overviewCopy.fr.feeds(agency)).not.toMatch(/anglais/u);
+		},
+	);
+
+	it('comes from the declarations bundled with the build', () => {
+		const city = (id: string) => withFeedLanguages({ id });
+		expect(city('ttc')?.feed_languages).toEqual(['en']);
+		expect(city('stm')?.feed_languages).toContain('fr');
+		expect(city('not-a-city')?.feed_languages).toBeUndefined();
+		expect(withFeedLanguages(null)).toBeNull();
 	});
 });

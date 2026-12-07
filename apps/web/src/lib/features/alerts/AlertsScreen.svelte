@@ -15,6 +15,7 @@
 	} from '#lib/server/engine.ts';
 	import type { loadAlertRecord } from '#lib/server/alertRecord.ts';
 	import {
+		agencyName,
 		alertAnswerSentence,
 		alertPaging,
 		alertsNotPublished,
@@ -33,6 +34,7 @@
 		noticeCountEvidence,
 		noticeLineName,
 		publishedAlertCount,
+		publishesInEnglishOnly,
 		recordStamp,
 	} from '#lib/site/presenter.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
@@ -523,7 +525,14 @@
 					text: data.operator
 						? t(
 								`Notices published by ${data.operator}.`,
-								`Avis publiés par ${frenchAgency(operator).subject}.`,
+								[
+									`Avis publiés par ${frenchAgency(operator).subject}.`,
+									agencyName(data.operator, page.data.provider).englishOnly
+										? publishesInEnglishOnly(operator)
+										: null,
+								]
+									.filter(Boolean)
+									.join(' '),
 							)
 						: null,
 				},

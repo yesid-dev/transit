@@ -12,6 +12,27 @@ describe('directionHeadsigns', () => {
 		expect(map).toEqual({ 0: 'Est', 1: 'Ouest' });
 	});
 
+	it('names a direction after its longest pattern, not a short turn listed first', () => {
+		const pattern = (dir: number, headsign: string, stops: number) => ({
+			dir,
+			headsign,
+			stops: Array.from({ length: stops }, (_, seq) => ({ id: `${dir}-${seq}`, seq })),
+		});
+		const signs = directionHeadsigns([
+			pattern(0, 'East - 5 Example Short Turn towards Midway', 4),
+			pattern(0, 'East - 5 Example towards East Station', 12),
+			pattern(0, 'East - 5B Example towards East Station', 3),
+			pattern(1, 'West - 5 Example Short Turn towards Midway', 2),
+			pattern(1, 'West - 5 Example towards West Station', 12),
+		]);
+		expect(signs).toEqual({
+			0: 'East - 5 Example towards East Station',
+			1: 'West - 5 Example towards West Station',
+		});
+		expect(directionLabel(1, signs, 'en')).toContain('towards West Station');
+		expect(directionLabel(1, signs, 'fr')).toContain('towards West Station');
+	});
+
 	it('skips empty / whitespace headsigns + null dirs, and is honest-empty for no data', () => {
 		expect(
 			directionHeadsigns([

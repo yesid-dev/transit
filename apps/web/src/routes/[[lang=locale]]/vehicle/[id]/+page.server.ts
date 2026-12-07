@@ -3,6 +3,7 @@ import { loadVehiclePage } from '#lib/server/vehicleRecord.ts';
 import { validEntityId, vehicleIdentity } from '#lib/server/entityIdentity.ts';
 import { fetchCaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
+import { isFeedCode } from '#lib/site/format/vehicles.ts';
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { readyAnswers } from '#lib/server/readyAnswers.ts';
@@ -38,7 +39,8 @@ export const load: PageServerLoad = async ({ parent, url, request, params, fetch
 				: 'This vehicle is temporarily unavailable.',
 		);
 	const vehicleLabel = resolved.label;
-	const displayId = vehicleLabel ?? id;
+	// A feed code is titled as an ID, never as the vehicle's number.
+	const displayId = vehicleLabel ?? (isFeedCode(id) ? `ID ${id}` : id);
 	return readyAnswers({
 		...loadVehiclePage(url, request, providerId, clock, id),
 		...(vehicleLabel ? { vehicleLabel } : {}),

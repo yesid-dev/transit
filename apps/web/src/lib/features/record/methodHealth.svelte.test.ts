@@ -740,3 +740,24 @@ it('opens a sentence about a plural agency with its capital and plural verb', as
 		),
 	);
 });
+
+it('names the missing data card in the app’s words: vehicle, never bus', () => {
+	render(RecordDataHealth, {
+		locale: 'en',
+		url: new URL('https://transit1.yesid.dev/status'),
+		operator: 'Example Transit',
+		subject: 'Example Transit',
+		alerts: { tracked: true, officialUrl: undefined },
+		record: {
+			...agencyWaiting(),
+			city: 'octranspo',
+			period,
+			missingData: new Promise<never>(() => {}),
+			health: new Promise<never>(() => {}),
+			methods: new Promise<never>(() => {}),
+		},
+	});
+	expect(
+		screen.getByRole('heading', { name: 'Missing data: vehicle silent vs. feed down' }),
+	).toBeInTheDocument();
+});

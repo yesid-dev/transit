@@ -19,6 +19,7 @@ vi.mock('#lib/server/timetable.ts', () => ({
 	}),
 }));
 import { load as loadUniversalLayout } from './+layout';
+import { directionHeadsigns } from '#lib/features/lines/directions.ts';
 
 const manifest = {
 	provider: 'stm',
@@ -152,6 +153,26 @@ describe('root server layout boot', () => {
 		});
 		expect(harness.getScheduleEdition).toHaveBeenCalledExactlyOnceWith('stm', null);
 	});
+	it('keeps a direction’s longest pattern first once the page copy drops the stops', async () => {
+		const pattern = (headsign: string, stops: number) => ({
+			dir: 0,
+			headsign,
+			stops: Array.from({ length: stops }, (_, seq) => ({ id: `s${seq}`, seq })),
+		});
+		harness.getScheduleEdition.mockResolvedValue({
+			date: '2026-11-20',
+			routes: [{ id: 'A' }],
+			stops: [],
+			route_directions: { A: [pattern('Short turn', 3), pattern('Full route', 9)] },
+		});
+		harness.bootProvider.mockResolvedValue({ ...selection(null), provider: city });
+		const event = serverEvent(undefined, '/lines/A');
+		Object.assign(event, { params: { id: 'A' }, route: { id: '/[[lang=locale]]/lines/[id]' } });
+		const result = await loadServerLayout(event);
+		const kept = result && 'schedule' in result ? result.schedule?.route_directions?.['A'] : [];
+		expect(directionHeadsigns(kept)).toEqual({ 0: 'Full route' });
+	});
+
 	it('keeps a fixture header out of the production schedule loader', async () => {
 		harness.bootProvider.mockResolvedValue({ ...selection(null), provider: city });
 		const event = serverEvent(undefined, '/lines');

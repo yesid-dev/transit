@@ -6,7 +6,7 @@ export const navPillCopy = defineCopy({
 		mapLabel: 'Carte du réseau',
 		refresh: 'Actualiser les données',
 		refreshing: 'Actualisation…',
-		refreshFailed: 'Échec de l’actualisation ; réessayer',
+		refreshFailed: 'Échec de l’actualisation\u00a0; réessayer',
 		searchPlaceholder: {
 			route: 'Rechercher une ligne…',
 			stop: 'Rechercher un arrêt…',

@@ -134,6 +134,11 @@
 	} = $props();
 	const t = $derived(overviewCopy[locale]);
 	const cityStart = $derived(recordStart(page.data.provider));
+	const startDate = $derived(
+		locale === 'fr'
+			? longDate(cityStart, locale)
+			: dateRange({ from: cityStart, to: cityStart }, locale),
+	);
 	let trendTable = $state(false);
 	const stamp = $derived({ kind: 'record' as const, label: recordStamp(record.period, locale) });
 	const days = $derived(
@@ -317,7 +322,11 @@
 						detail={share == null ? range : `${recordPercent(share, locale)}, ${range}`}
 						font="body"
 					>
-						{#if share == null}
+						{#if share == null && record.previous.from < cityStart}
+							<!-- Dates before the city's first day have nothing to compare with. -->
+							<StateMark state="not_measured" {locale} />
+							<p class="text-muted-foreground">{t.recordStart(startDate)}</p>
+						{:else if share == null}
 							{@render gap(previous)}
 						{:else}
 							<strong>{comparisonText(current, previous, locale) ?? t.comparisonUnavailable}</strong
@@ -491,7 +500,7 @@
 		{
 			key: 'source',
 			label: t.source,
-			text: `${t.feeds(agencyName(operator, page.data.provider))} ${t.recordStart(locale === 'fr' ? longDate(cityStart, locale) : dateRange({ from: cityStart, to: cityStart }, locale))}`,
+			text: `${t.feeds(agencyName(operator, page.data.provider))} ${t.recordStart(startDate)}`,
 		},
 	]}
 	{#if waiting}<AboutFiguresWaiting title={t.about} {fields} />

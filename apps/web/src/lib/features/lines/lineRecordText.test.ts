@@ -4,6 +4,7 @@ import { measure, period, stateText } from '#lib/features/home/overviewRecord.fi
 import { punctualityBands, recordMessage } from '#lib/features/record/recordText.ts';
 import {
 	crowdingFinding,
+	deliveryFinding,
 	lineAnswer,
 	lineCitation,
 	offeredFinding,
@@ -119,4 +120,28 @@ it('says the busiest planned hour in trips an hour', () => {
 	expect(offeredFinding(series, 'fr')?.replace(/[\u00a0\u202f]/gu, ' ')).toBe(
 		'Le service prévu culminait de 7 h à 8 h : environ 21 trajets par heure.',
 	);
+});
+
+it('agrees the French delivery finding with one trip of each kind', () => {
+	const cell = (cancelled: number, missing: number) =>
+		({
+			form: 'series',
+			evidence: { days_not_measured: [] },
+			cells: [
+				{
+					key: { line: '10' },
+					state: 'measured',
+					value: {},
+					evidence: { counts: { scheduled: 40, cancelled, missing } },
+				},
+			],
+		}) as unknown as RecordSeries;
+	const one = deliveryFinding(cell(1, 0), 'fr')!;
+	expect(one).toContain('1 des 40 trajets prévus n’a pas été effectué');
+	expect(one).toContain('1 annulé ');
+	expect(one).toContain('0 manquant,');
+	const several = deliveryFinding(cell(2, 3), 'fr')!;
+	expect(several).toContain('5 des 40 trajets prévus n’ont pas été effectués');
+	expect(several).toContain('2 annulés ');
+	expect(several).toContain('3 manquants,');
 });

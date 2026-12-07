@@ -1,3 +1,5 @@
+import { longestPatternsFirst } from '#lib/features/lines/directions.ts';
+import { withFeedLanguages } from '#lib/site/providerDisplay.ts';
 import type { LayoutServerLoad } from './$types';
 import { waitUntil } from 'cloudflare:workers';
 import { redirect } from '@sveltejs/kit';
@@ -30,7 +32,11 @@ function scheduleForPage(
 	schedule: ScheduleEdition,
 	{ route, params, url }: Parameters<LayoutServerLoad>[0],
 ): ScheduleEdition {
-	const { date, routes, stops, route_directions } = schedule;
+	const { date, routes, stops } = schedule;
+	// A copy that drops each pattern's stops can no longer tell them apart, so the longest comes
+	// first: it names the direction.
+	const route_directions =
+		schedule.route_directions && longestPatternsFirst(schedule.route_directions);
 	switch (route.id) {
 		case localRoute + '/network':
 			return {
@@ -198,7 +204,7 @@ export const load: LayoutServerLoad = async (event) => {
 	if (route === localRoute + '/stops') locals.stopsSchedule = schedule;
 	const v1 =
 		loadSnapshots && selection.provider ? captureContext(selection.provider, lang, schedule) : null;
-	const provider = selection.provider;
+	const provider = withFeedLanguages(selection.provider);
 	const lines = schedule ? patternLines(route, params, event.url, schedule) : null;
 	const patterns = schedule && lines ? linePatterns(schedule, lines) : undefined;
 	const sourceFrame =
@@ -225,6 +231,7 @@ export const load: LayoutServerLoad = async (event) => {
 		...(patterns ? { patterns } : {}),
 		lang,
 		...selection,
+		provider,
 		v1,
 		...(recordSourceDate ? { recordSourceDate } : {}),
 		loadSnapshots,

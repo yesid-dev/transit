@@ -1,5 +1,10 @@
 import { cityPickerCopy } from '#lib/components/shell/cityPicker.copy.ts';
-import { frenchAgency, type AgencyName } from '#lib/site/presenter.ts';
+import { frenchAgency, publishesInEnglishOnly, type AgencyName } from '#lib/site/presenter.ts';
+
+/** The French source line, saying so when the agency writes in English only. */
+function frenchSource(source: string, agency: AgencyName) {
+	return agency.englishOnly ? `${source} ${publishesInEnglishOnly(agency)}` : source;
+}
 
 export const overviewCopy = {
 	en: {
@@ -108,7 +113,8 @@ export const overviewCopy = {
 		liveStatus: 'Comment est déterminé l’état d’un véhicule',
 		liveDefinition:
 			'Au dernier relevé\u00a0: le véhicule est en avance de plus d’une minute, en retard de plus de 5 minutes ou à l’heure entre les deux.',
-		liveFeeds: (agency: AgencyName) => `Flux GTFS-Realtime publiés ${frenchAgency(agency).by}.`,
+		liveFeeds: (agency: AgencyName) =>
+			frenchSource(`Flux GTFS-Realtime publiés ${frenchAgency(agency).by}.`, agency),
 		dataHealth: 'Santé des données',
 		liveUnavailable: 'Chiffres en direct indisponibles',
 		period: 'Période',
@@ -121,7 +127,8 @@ export const overviewCopy = {
 		method: 'Comment on mesure',
 		errorRow: 'Vous avez vu une erreur\u00a0?',
 		source: 'Source',
-		feeds: (agency: AgencyName) => `Flux GTFS et GTFS-Realtime publiés ${frenchAgency(agency).by}.`,
+		feeds: (agency: AgencyName) =>
+			frenchSource(`Flux GTFS et GTFS-Realtime publiés ${frenchAgency(agency).by}.`, agency),
 		recordStart: (date: string) => `Le bilan commence le ${date}.`,
 		observedShare: (share: string, scheduled?: string) =>
 			scheduled === '1'

@@ -19,7 +19,7 @@ export const serviceComparisonCopy = defineCopy({
 		section: 'Décomptes de service',
 		label: 'Trajets observés / prévus',
 		explanation:
-			'Les jours-trajets non annulés signalés dans le flux divisés par le nombre prévu, avec un plafond de 100\u00a0%. Les trajets ne sont pas rapprochés par identifiant; le service ajouté peut masquer des trajets prévus manquants.',
+			'Les jours-trajets non annulés signalés dans le flux divisés par le nombre prévu, avec un plafond de 100\u00a0%. Les trajets ne sont pas rapprochés par identifiant\u00a0; le service ajouté peut masquer des trajets prévus manquants.',
 		tip: 'Jours-trajets observés non annulés ÷ jours-trajets prévus, avec un plafond de 100\u00a0%.',
 		split: 'Décomptes rapportés à l’horaire',
 		observed: 'Observés, non annulés',

@@ -139,3 +139,34 @@ it('formats hours covered and partial-day notices in both languages', () => {
 	expect(lead.evidence?.notice).toContain('2 of 7 measured days had partial live data');
 	expect(lead.evidence?.notice).toContain('1 day excluded');
 });
+
+// French counts of one take a singular verb.
+it.each([
+	[1, '1 des 7 jours mesurés avait des données'],
+	[2, '2 des 7 jours mesurés avaient des données'],
+])('agrees the French verb with %i partial days', (partial_days, said) => {
+	const hours = {
+		scheduled: 140,
+		covered: 120,
+		partial_days,
+		days_evaluated: 7,
+		partial_day: false,
+		share: null,
+	};
+	expect(partialDayNotice({ hours_covered: hours }, 'fr')).toContain(said);
+});
+
+it.each([
+	[1, '1 des 20 heures de service prévues avait des données'],
+	[14, '14 des 20 heures de service prévues avaient des données'],
+])('agrees the French verb with %i covered hours of one day', (covered, said) => {
+	const hours = {
+		scheduled: 20,
+		covered,
+		partial_days: 1,
+		days_evaluated: 1,
+		partial_day: true,
+		share: null,
+	};
+	expect(partialDayNotice({ hours_covered: hours }, 'fr')).toContain(said);
+});

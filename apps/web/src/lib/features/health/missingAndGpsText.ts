@@ -5,7 +5,13 @@ import type {
 	GpsIntegrityExample,
 	MissingDataAnswer,
 } from '#lib/server/engine.ts';
-import { compactServiceDay, countedUnit, recordDate, recordPercent } from '#lib/site/presenter.ts';
+import {
+	compactServiceDay,
+	countedUnit,
+	recordDate,
+	recordPercent,
+	singularCount,
+} from '#lib/site/presenter.ts';
 import { choose, tally } from '../record/recordText.ts';
 
 const axisPercent = (value: number, locale: Locale) =>
@@ -83,7 +89,7 @@ export function missingDataFacts(
 				: '';
 		facts.push({
 			id: 'bus_silent',
-			label: choose(locale, 'Bus reported nothing', 'Véhicule muet'),
+			label: choose(locale, 'Vehicle reported nothing', 'Véhicule muet'),
 			value:
 				stops.bus_silent_share == null
 					? tally(stops.bus_silent, locale)
@@ -133,8 +139,8 @@ export function missingDataFacts(
 		notices.push(
 			choose(
 				locale,
-				`${tally(summary.days_below_min_coverage, locale)} ${summary.days_below_min_coverage === 1 ? 'day fell' : 'days fell'} under 25% of scheduled stops observed and is excluded from multi-day on-time totals.`,
-				`${tally(summary.days_below_min_coverage, locale)} ${summary.days_below_min_coverage === 1 ? 'jour est tombé' : 'jours sont tombés'} sous 25\u00a0% des passages prévus observés et est exclu des totaux sur plusieurs jours.`,
+				`${tally(summary.days_below_min_coverage, locale)} ${summary.days_below_min_coverage === 1 ? 'day fell' : 'days fell'} under 25% of scheduled stops observed and ${summary.days_below_min_coverage === 1 ? 'is' : 'are'} excluded from multi-day on-time totals.`,
+				`${tally(summary.days_below_min_coverage, locale)} ${summary.days_below_min_coverage === 1 ? 'jour est tombé' : 'jours sont tombés'} sous 25\u00a0% des passages prévus observés et ${summary.days_below_min_coverage === 1 ? 'est exclu' : 'sont exclus'} des totaux sur plusieurs jours.`,
 			),
 		);
 	}
@@ -233,7 +239,7 @@ export function missingDataTrend(
 	);
 
 	const notMeasured = choose(locale, 'Not measured', 'Non mesuré');
-	const busSilentLabel = choose(locale, 'Bus reported nothing', 'Véhicule muet');
+	const busSilentLabel = choose(locale, 'Vehicle reported nothing', 'Véhicule muet');
 	const feedDownLabel = choose(locale, 'Feed was down', 'Flux indisponible');
 	const totalMissingLabel = choose(locale, 'Total missing', 'Total manquant');
 	const hoursLabel = choose(locale, 'Hours covered', 'Heures couvertes');
@@ -329,13 +335,13 @@ export function gpsIntegritySummary(
 			: summary.flagged_share == null
 				? choose(
 						locale,
-						`${tally(summary.flagged_positions, locale)} vehicle positions were flagged for implausible coordinates or jumps.`,
-						`${tally(summary.flagged_positions, locale)} positions de véhicules ont été relevées pour des coordonnées ou sauts invraisemblables.`,
+						`${tally(summary.flagged_positions, locale)} ${summary.flagged_positions === 1 ? 'vehicle position was' : 'vehicle positions were'} flagged for implausible coordinates or jumps.`,
+						`${tally(summary.flagged_positions, locale)} ${singularCount(summary.flagged_positions, locale) ? 'position de véhicule a été relevée' : 'positions de véhicules ont été relevées'} pour des coordonnées ou sauts invraisemblables.`,
 					)
 				: choose(
 						locale,
 						`${recordPercent(summary.flagged_share, locale)} of vehicle positions with coordinates had an implausible location or speed jump (${tally(summary.flagged_positions, locale)} flagged).`,
-						`${recordPercent(summary.flagged_share, locale)} des positions de véhicules avec coordonnées présentaient un emplacement ou un saut de vitesse invraisemblable (${tally(summary.flagged_positions, locale)} relevées).`,
+						`${recordPercent(summary.flagged_share, locale)} des positions de véhicules avec coordonnées présentaient un emplacement ou un saut de vitesse invraisemblable (${tally(summary.flagged_positions, locale)} ${singularCount(summary.flagged_positions, locale) ? 'relevée' : 'relevées'}).`,
 					);
 
 	const facts: HealthFact[] = [
@@ -347,8 +353,8 @@ export function gpsIntegritySummary(
 				summary.missing_coords > 0
 					? choose(
 							locale,
-							`${tally(summary.missing_coords, locale)} additional reports had no coordinates`,
-							`${tally(summary.missing_coords, locale)} autres signalements n’avaient pas de coordonnées`,
+							`${tally(summary.missing_coords, locale)} additional ${summary.missing_coords === 1 ? 'report' : 'reports'} had no coordinates`,
+							`${tally(summary.missing_coords, locale)} ${singularCount(summary.missing_coords, locale) ? 'autre signalement n’avait' : 'autres signalements n’avaient'} pas de coordonnées`,
 						)
 					: undefined,
 		},

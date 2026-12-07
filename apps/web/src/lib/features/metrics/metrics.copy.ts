@@ -23,14 +23,14 @@ export const metricsCopy = defineCopy({
 		},
 		provenance: {
 			label: 'Sources et populations',
-			body: 'Les mesures dérivent des horaires GTFS, des prévisions GTFS-RT, des positions de véhicules et des avis. Les statistiques historiques de retard comptent des observations, y compris les mises à jour répétées. En direct, la ponctualité et la couverture décrivent les positions admissibles sur la carte; les centiles donnent le même poids au retard moyen de chaque trajet. Les définitions précisent la population et la période de chaque indicateur. Ces données ne mesurent pas directement les arrivées aux arrêts ni le nombre d’usagers. Un dénominateur absent reste inconnu.',
+			body: 'Les mesures dérivent des horaires GTFS, des prévisions GTFS-RT, des positions de véhicules et des avis. Les statistiques historiques de retard comptent des observations, y compris les mises à jour répétées. En direct, la ponctualité et la couverture décrivent les positions admissibles sur la carte\u00a0; les centiles donnent le même poids au retard moyen de chaque trajet. Les définitions précisent la population et la période de chaque indicateur. Ces données ne mesurent pas directement les arrivées aux arrêts ni le nombre d’usagers. Un dénominateur absent reste inconnu.',
 			unavailable:
 				'La vérification de conformité du flux n’a pas pu être chargée pour l’instant. Les définitions ci-dessous restent disponibles.',
 			howWeMeasure: {
 				label: 'Comment on mesure (vaut pour chaque indicateur)',
 				serviceDay: {
 					heading: 'Jour de réception ou jour de service',
-					body: 'Les résumés historiques de retard utilisent le jour local du fournisseur où les données ont été reçues. Les comptes et plages de service gardent le jour de service GTFS. Les heures d’horaire peuvent dépasser 24:00\u00a0: ce sont des durées écoulées depuis midi local moins 12 heures. Les mesures en direct décrivent les données actuelles; chaque famille conserve sa propre période et ses limites.',
+					body: 'Les résumés historiques de retard utilisent le jour local du fournisseur où les données ont été reçues. Les comptes et plages de service gardent le jour de service GTFS. Les heures d’horaire peuvent dépasser 24:00\u00a0: ce sont des durées écoulées depuis midi local moins 12 heures. Les mesures en direct décrivent les données actuelles\u00a0; chaque famille conserve sa propre période et ses limites.',
 				},
 				confidenceInterval: {
 					heading: 'Lire un intervalle de confiance',
@@ -47,7 +47,7 @@ export const metricsCopy = defineCopy({
 					body: (minN: string, wilsonZ: string) =>
 						`Le seuil de fiabilité est fixé à ${minN} relevés à retard connu\u00a0: sous ce seuil, un taux conserve son nombre brut d’observations mais est signalé comme peu fiable, jamais supprimé. L’intervalle de confiance utilise le score de Wilson à 95\u00a0% (z = ${wilsonZ}). Ces deux valeurs proviennent directement des données publiées pour l’exécution en cours.`,
 					absent:
-						'Les seuils de l’exécution en cours (nombre minimal de relevés et facteur z de Wilson) n’ont pas pu être chargés pour l’instant; la méthodologie ci-dessous reste exacte.',
+						'Les seuils de l’exécution en cours (nombre minimal de relevés et facteur z de Wilson) n’ont pas pu être chargés pour l’instant\u00a0; la méthodologie ci-dessous reste exacte.',
 				},
 			},
 		},
@@ -61,7 +61,7 @@ export const metricsCopy = defineCopy({
 				},
 				{
 					heading: 'Aucun temps réel pour les modes rapides qui n’en diffusent pas',
-					body: 'Certains modes de transport rapide ne publient aucun flux GTFS temps réel. Pour eux, la fiabilité en direct (retards, occupation, non-réponse) n’existe pas dans nos données\u00a0: seul l’horaire est affiché. La fiabilité en direct sur ce site ne couvre donc que les modes de surface qui diffusent leur position; les autres montrent l’horaire seul.',
+					body: 'Certains modes de transport rapide ne publient aucun flux GTFS temps réel. Pour eux, la fiabilité en direct (retards, occupation, non-réponse) n’existe pas dans nos données\u00a0: seul l’horaire est affiché. La fiabilité en direct sur ce site ne couvre donc que les modes de surface qui diffusent leur position\u00a0; les autres montrent l’horaire seul.',
 				},
 				{
 					heading: 'Par arrêt et par ligne, pas par déplacement (origine vers destination)',
@@ -71,27 +71,27 @@ export const metricsCopy = defineCopy({
 		},
 		livePositions: {
 			title: 'Positions des véhicules en direct, presque en temps réel, pas en temps réel',
-			lede: 'Sur la carte en direct, chaque véhicule est dessiné à partir du flux GTFS temps réel. Mais ce flux n’est pas continu\u00a0: voici, honnêtement, comment la carte décide où placer un véhicule entre deux relevés, et le choix que vous contrôlez avec le réglage « Position ».',
+			lede: 'Sur la carte en direct, chaque véhicule est dessiné à partir du flux GTFS temps réel. Mais ce flux n’est pas continu\u00a0: voici, honnêtement, comment la carte décide où placer un véhicule entre deux relevés, et le choix que vous contrôlez avec le réglage «\u00a0Position\u00a0».',
 			points: [
 				{
 					heading: 'Un relevé de position arrive seulement toutes les ~20 à 60 secondes',
 					body: 'La position GPS d’un véhicule n’arrive pas en continu\u00a0: le flux publie un nouveau relevé seulement toutes les ~20 à 60 secondes, pas à chaque instant. Entre deux relevés, nous n’avons aucune mesure réelle de l’endroit où se trouve le véhicule. Tout ce qui s’affiche entre les relevés est donc soit l’ancienne position figée, soit une estimation, jamais une nouvelle mesure.',
 				},
 				{
-					heading: '« Estimées » = on estime la position entre les relevés',
-					body: 'En mode « Estimées », entre deux relevés nous estimons où le véhicule se trouve le plus probablement en le projetant vers l’avant le long de sa ligne, à la dernière vitesse qu’il a signalée. C’est une estimation bornée et décroissante\u00a0: on fait confiance à un relevé frais brièvement, puis on arrête d’inventer du déplacement, et le prochain relevé réel corrige la position. C’est une approximation, pas une mesure\u00a0: c’est plus fluide à regarder, mais ce n’est pas la vérité GPS.',
+					heading: '«\u00a0Estimées\u00a0» = on estime la position entre les relevés',
+					body: 'En mode «\u00a0Estimées\u00a0», entre deux relevés nous estimons où le véhicule se trouve le plus probablement en le projetant vers l’avant le long de sa ligne, à la dernière vitesse qu’il a signalée. C’est une estimation bornée et décroissante\u00a0: on fait confiance à un relevé frais brièvement, puis on arrête d’inventer du déplacement, et le prochain relevé réel corrige la position. C’est une approximation, pas une mesure\u00a0: c’est plus fluide à regarder, mais ce n’est pas la vérité GPS.',
 				},
 				{
 					heading: 'Un véhicule qui ne répond plus fige et porte un grand «\u00a0!\u00a0»',
 					body: 'Si un véhicule n’a pas signalé sa position depuis un moment, on ne fait jamais semblant qu’il bouge encore. Il fige à son dernier emplacement connu et reçoit un grand «\u00a0!\u00a0» bien visible, pour que vous sachiez d’un coup d’œil que sa position n’est plus fraîche. On préfère un véhicule immobile honnête à un véhicule inventé en mouvement.',
 				},
 				{
-					heading: '« Signalées » = uniquement les positions mesurées',
-					body: 'En mode « Signalées » (le mode par défaut), on n’affiche que les positions réellement mesurées\u00a0: à chaque mise à jour du flux (~30\u00a0s), chaque véhicule passe directement à son dernier emplacement signalé, sans aucune estimation entre les deux. C’est plus saccadé, mais c’est la vérité non embellie\u00a0: chaque point est une vraie mesure, jamais une supposition.',
+					heading: '«\u00a0Signalées\u00a0» = uniquement les positions mesurées',
+					body: 'En mode «\u00a0Signalées\u00a0» (le mode par défaut), on n’affiche que les positions réellement mesurées\u00a0: à chaque mise à jour du flux (~30\u00a0s), chaque véhicule passe directement à son dernier emplacement signalé, sans aucune estimation entre les deux. C’est plus saccadé, mais c’est la vérité non embellie\u00a0: chaque point est une vraie mesure, jamais une supposition.',
 				},
 				{
 					heading: 'Pourquoi les deux modes',
-					body: 'Le mode « Estimées » estime le déplacement entre les mises à jour du flux. Le mode « Signalées » affiche les positions rapportées. Vous pouvez changer de mode à tout moment.',
+					body: 'Le mode «\u00a0Estimées\u00a0» estime le déplacement entre les mises à jour du flux. Le mode «\u00a0Signalées\u00a0» affiche les positions rapportées. Vous pouvez changer de mode à tout moment.',
 				},
 			],
 		},

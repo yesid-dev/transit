@@ -50,6 +50,13 @@ const glossary: [RegExp, string, exceptIn?: RegExp][] = [
 	[/\d%|\d %/, 'no no-break space before %'],
 	// The legal pages keep their reviewed wording, checked by fingerprint (legalDate.test.ts).
 	[breakingColon, 'breaking space before :', /^features\/legal\//],
+	// A guillemet keeps its word on its line, and ";" takes a no-break space like ":".
+	[
+		/«(?![\u00a0\u202f]|$)|(?<![\u00a0\u202f]|^)»/u,
+		'no no-break space inside guillemets',
+		/^features\/legal\//,
+	],
+	[/(?<![\u00a0\u202f]);(?=\s|$)/u, 'no no-break space before ;', /^features\/legal\//],
 	// "?" and "!" take a no-break space before them, like ":".
 	[/\p{L}[?!](?=\s|$)/u, 'no no-break space before ? or !'],
 	[/\p{L}'\p{L}/u, 'straight apostrophe'],

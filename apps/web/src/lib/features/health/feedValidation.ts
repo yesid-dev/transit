@@ -64,7 +64,7 @@ const REASON_FAMILIES: [prefix: string, copy: Copy][] = [
 		'validator_rejected_input',
 		{
 			en: 'The validator could not read one of the published files, so this check has no result.',
-			fr: 'Le validateur n’a pas pu lire l’un des fichiers publiés; cette vérification n’a donc pas de résultat.',
+			fr: 'Le validateur n’a pas pu lire l’un des fichiers publiés\u00a0; cette vérification n’a donc pas de résultat.',
 		},
 	],
 	[

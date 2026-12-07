@@ -151,7 +151,7 @@ it.each([
 		[
 			'Parcourir toutes les lignes',
 			'Parcourir tous les arrêts',
-			'Chercher des adresses pour « zzz »',
+			'Chercher des adresses pour «\u00a0zzz\u00a0»',
 		],
 		'/fr',
 	],

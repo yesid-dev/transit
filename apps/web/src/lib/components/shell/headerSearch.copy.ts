@@ -65,14 +65,15 @@ export const headerSearchCopy = {
 		heading: (kind: Kind, n: number | null) =>
 			`${{ route: 'Lignes', stop: 'Arrêts', vehicle: 'Véhicules', page: 'Pages', address: 'Adresses' }[kind]}${n === null ? '' : ` · ${n}`}`,
 		seeAll: 'Voir tous les résultats',
-		noResult: (query: string, kinds: string) => `Aucun résultat pour « ${query} » dans ${kinds}.`,
+		noResult: (query: string, kinds: string) =>
+			`Aucun résultat pour «\u00a0${query}\u00a0» dans ${kinds}.`,
 		browseLines: 'Parcourir toutes les lignes',
 		browseStops: 'Parcourir tous les arrêts',
-		askAddresses: (query: string) => `Chercher des adresses pour « ${query} »`,
+		askAddresses: (query: string) => `Chercher des adresses pour «\u00a0${query}\u00a0»`,
 		addressNotice:
 			'Envoie ce texte à notre serveur et au service Géo.ca du gouvernement du Canada.',
 		addressesLoading: 'Recherche d’adresses…',
-		addressesNone: (query: string) => `Aucune adresse trouvée pour « ${query} ».`,
+		addressesNone: (query: string) => `Aucune adresse trouvée pour «\u00a0${query}\u00a0».`,
 		addressesFailed: 'La recherche d’adresse est indisponible pour le moment.',
 		totals: (lines: number | null, stops: number | null, vehicles: number, pages = 0) =>
 			counts(

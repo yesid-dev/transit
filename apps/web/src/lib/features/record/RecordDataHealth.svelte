@@ -153,7 +153,7 @@
 		predictions: t('Arrival predictions', 'Prévisions d’arrivée'),
 		feeds: t('Feed checks and outages', 'Vérifications des flux et interruptions'),
 		missingData: t(
-			'Missing data: bus silent vs. feed down',
+			'Missing data: vehicle silent vs. feed down',
 			'Données manquantes\u00a0: véhicule muet ou flux indisponible',
 		),
 		gpsIntegrity: t('Vehicle position checks', 'Vérification des positions GPS'),

@@ -33,7 +33,7 @@ export const historyDepthCopy = defineCopy({
 		intro:
 			'Voici les dates publiées pour chaque groupe de mesures et dimension\u00a0: le réseau entier, les lignes ou les arrêts. Elles ne garantissent pas que chaque mesure, ligne ou arrêt possède des données sur toute cette période.',
 		limits:
-			'Les groupes additifs combinent leurs décomptes sous-jacents sur plusieurs jours; il ne s’agit pas de faire la moyenne des pourcentages quotidiens. Les valeurs quotidiennes restent distinctes. En particulier, les centiles quotidiens ne peuvent être moyennés ni regroupés pour obtenir le centile d’une autre période.',
+			'Les groupes additifs combinent leurs décomptes sous-jacents sur plusieurs jours\u00a0; il ne s’agit pas de faire la moyenne des pourcentages quotidiens. Les valeurs quotidiennes restent distinctes. En particulier, les centiles quotidiens ne peuvent être moyennés ni regroupés pour obtenir le centile d’une autre période.',
 		unknown: 'Non publié',
 		noList:
 			'La liste des dates historiques n’est pas publiée. La profondeur disponible est inconnue, et non nulle.',
@@ -42,7 +42,7 @@ export const historyDepthCopy = defineCopy({
 		noGaps: 'Aucun jour manquant déclaré',
 		unknownGaps: 'Jours manquants non publiés',
 		retained:
-			'La liste des dates n’a pas pu être actualisée. Voici la dernière liste chargée ici; ses détails de publication figurent ci-dessous.',
+			'La liste des dates n’a pas pu être actualisée. Voici la dernière liste chargée ici\u00a0; ses détails de publication figurent ci-dessous.',
 		first: 'Première date',
 		last: 'Dernière date',
 		metric: 'Groupe de mesures',

@@ -3,9 +3,11 @@ import { healthFrom } from '#lib/live/__fixtures__/feedHealth.ts';
 import { lateNotice } from '#lib/live/liveNotice.ts';
 import type { RecordMeasure, RecordSeries } from '#lib/server/engine.ts';
 import { vehiclesNotTracked } from '#lib/site/format/gaps.ts';
+import { isFeedCode } from '#lib/site/format/vehicles.ts';
 import {
 	assignmentCaution,
 	fleetLateSentence,
+	vehicleHeading,
 	vehicleHeadline,
 	vehicleLastPositionNotice,
 	vehicleNoReportNotice,
@@ -54,6 +56,38 @@ it.each([
 	['unknown', 'Inconnu'],
 ])('keeps the engine’s %s explanation', (state, text) => {
 	expect(vehicleRecordState(state, text, 'fr')).toBe(text);
+});
+
+it.each([
+	['5af54e49-d005-4cbf-90e4-bc42b52593ad', true],
+	['2G9B32AA0RA098733', true],
+	['3131069309', true],
+	['3131-359990', true],
+	['38701014', true],
+	['40061', false],
+	['0041', false],
+	['RTL11927', false],
+])('tells a feed code from a number painted on a vehicle: %s', (id, code) => {
+	expect(isFeedCode(id)).toBe(code);
+});
+
+it('says whose gap a missing fleet number is and labels the feed code as such', () => {
+	const agency = { name: 'Example Transit', frenchOf: 'de la Société Exemple' };
+	const code = '5af54e49-d005-4cbf-90e4-bc42b52593ad';
+	expect(vehicleHeading(undefined, code, agency, 'en')).toEqual({
+		title: 'Vehicle',
+		note: `Example Transit does not publish the number painted on this vehicle. ID in its live feed: ${code}`,
+	});
+	expect(vehicleHeading(undefined, code, agency, 'fr')).toEqual({
+		title: 'Véhicule',
+		note: `La Société Exemple ne publie pas le numéro inscrit sur ce véhicule. Identifiant dans son flux en direct\u00a0: ${code}`,
+	});
+	// A published label or a painted number is the title, with nothing to explain.
+	expect(vehicleHeading('1204', code, agency, 'en')).toEqual({ title: 'Vehicle 1204', note: null });
+	expect(vehicleHeading(undefined, '40061', agency, 'fr')).toEqual({
+		title: 'Véhicule 40061',
+		note: null,
+	});
 });
 
 it('explains the tracking limit and the influence of assignments in both languages', () => {

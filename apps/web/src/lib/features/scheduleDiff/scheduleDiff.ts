@@ -1,7 +1,7 @@
 import { intl, type Locale } from '#lib/i18n/index.ts';
 import type { ScheduleDiff } from '#lib/server/engine.ts';
 import { choose, tally } from '#lib/features/record/recordText.ts';
-import { serviceDateGap } from '#lib/site/presenter.ts';
+import { datedDayType, serviceDateGap } from '#lib/site/presenter.ts';
 
 export function scheduleDiffStatusLabel(
 	status: ScheduleDiff['lines'][number]['status'],
@@ -100,13 +100,9 @@ export function formatEditionNotice(answer: ScheduleDiff, locale: Locale): strin
 }
 
 export function formatDayReceiptStatus(day: ScheduleDiff['before_day'], locale: Locale): string {
-	const dayType = scheduleDiffDayType(day.day_type, locale);
+	const dated = datedDayType(day.service_date, scheduleDiffDayType(day.day_type, locale), locale);
 	if (day.status === 'present') {
-		return choose(
-			locale,
-			`${day.service_date} (${dayType}): timetable present`,
-			`${day.service_date} (${dayType})\u00a0: horaire présent`,
-		);
+		return choose(locale, `${dated}: timetable present`, `${dated}\u00a0: horaire présent`);
 	}
 	const detail =
 		serviceDateGap(day.reason, locale, 'short') ??
@@ -115,11 +111,7 @@ export function formatDayReceiptStatus(day: ScheduleDiff['before_day'], locale: 
 			: day.status === 'incomplete'
 				? serviceDateGap('size_mismatch', locale, 'short')
 				: choose(locale, 'not measured', 'non mesuré'));
-	return choose(
-		locale,
-		`${day.service_date} (${dayType}): ${detail}`,
-		`${day.service_date} (${dayType})\u00a0: ${detail}`,
-	);
+	return choose(locale, `${dated}: ${detail}`, `${dated}\u00a0: ${detail}`);
 }
 
 export function formatTripsDeltaPct(pct: number | null, locale: Locale): string | null {

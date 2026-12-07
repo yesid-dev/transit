@@ -134,7 +134,7 @@ describe('the feed audit wording', () => {
 		[
 			'validator_rejected_input: MissingRequiredFieldException: missing required field: wkt',
 			'The validator could not read one of the published files, so this check has no result.',
-			'Le validateur n’a pas pu lire l’un des fichiers publiés; cette vérification n’a donc pas de résultat.',
+			'Le validateur n’a pas pu lire l’un des fichiers publiés\u00a0; cette vérification n’a donc pas de résultat.',
 		],
 	])('says whose limit it was for %s, in both languages, without the raw text', (error, en, fr) => {
 		expect(feedAuditReason(error, 'en')).toBe(en);

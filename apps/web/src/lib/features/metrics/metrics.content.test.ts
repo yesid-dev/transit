@@ -126,10 +126,10 @@ describe('metrics.content — EN/FR parity', () => {
 		};
 		const [en, fr] = [text('en'), text('fr')];
 		expect(en).toContain('the “Position” setting');
-		expect(fr).toContain('le réglage « Position »');
+		expect(fr).toContain('le réglage «\u00a0Position\u00a0»');
 		for (const [locale, said, open, close] of [
 			['en', en, '“', '”'],
-			['fr', fr, '« ', ' »'],
+			['fr', fr, '«\u00a0', '\u00a0»'],
 		] as const) {
 			const { label, smooth, raw } = mapCopy[locale].motion;
 			for (const name of [label, smooth, raw]) expect(said).toContain(`${open}${name}${close}`);

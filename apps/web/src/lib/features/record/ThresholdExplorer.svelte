@@ -239,7 +239,7 @@
 							{#if reading.cancelledIncluded}
 								{t(
 									'Re-grouped from the whole-minute delay bands above (custom late limits exclude the exact minute edge). Cancelled stops are added to the denominator here; missing trips stay separate under Service delivered.',
-									'Recalculé à partir des tranches d’une minute ci-dessus (les limites de retard personnalisées excluent la borne exacte). Les arrêts annulés sont ajoutés au dénominateur ici; les trajets manquants restent distincts sous Service effectué.',
+									'Recalculé à partir des tranches d’une minute ci-dessus (les limites de retard personnalisées excluent la borne exacte). Les arrêts annulés sont ajoutés au dénominateur ici\u00a0; les trajets manquants restent distincts sous Service effectué.',
 								)}
 							{:else}
 								{t(

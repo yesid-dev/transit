@@ -24,7 +24,13 @@
 	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import type { EngineResult, FleetSupply } from '#lib/server/engine.ts';
 	import { recordStart } from '#lib/site/frameState.ts';
-	import { frenchAgency, recordCitation, singularCount } from '#lib/site/presenter.ts';
+	import {
+		datedDayType,
+		frenchAgency,
+		recordCitation,
+		recordDate,
+		singularCount,
+	} from '#lib/site/presenter.ts';
 	import CiteBlock from '#lib/features/record/CiteBlock.svelte';
 	import RecordActionGroup from '#lib/features/record/RecordActionGroup.svelte';
 	import RecordAnswer from '#lib/features/record/RecordAnswer.svelte';
@@ -225,7 +231,7 @@
 	<SegmentedChoice
 		options={stepOptions}
 		value={selectedStep}
-		label={t('Time bucket', 'Granularité')}
+		label={t('Interval', 'Intervalle')}
 		variant="fit-row"
 		onSelect={(next) => {
 			selectedStep = next;
@@ -238,14 +244,14 @@
 {#snippet controls(context: SurfaceRailContext)}
 	<RailCard
 		label={t('Service day', 'Journée')}
-		summary={dateInput || undefined}
+		summary={strictIsoDate(dateInput) ? recordDate(dateInput, locale) : undefined}
 		persistKey="transit:rail-service-day"
 		style={railCardStyle}
 	>
 		{@render dateControls(context)}
 	</RailCard>
 	<RailCard
-		label={t('Time bucket', 'Granularité')}
+		label={t('Interval', 'Intervalle')}
 		summary={stepOptions.find((option) => option.key === selectedStep)?.label}
 		persistKey="transit:rail-time-bucket"
 		style={railCardStyle}
@@ -449,7 +455,7 @@
 							<RecordEvidenceLine
 								versions=""
 								{locale}
-								sample={`${answer.service_date} (${formatDayType(answer.day_type, locale)}) · ${t(
+								sample={`${datedDayType(answer.service_date, formatDayType(answer.day_type, locale), locale)} · ${t(
 									`Data received for ${formatCoveragePercent(summary.capture_coverage_share, locale)} of the time on average. ${summary.measured_slots} of ${summary.total_slots} slots measured.`,
 									`Données reçues pendant ${formatCoveragePercent(summary.capture_coverage_share, locale)} du temps en moyenne. ${summary.measured_slots} ${frenchSlots(summary.measured_slots)} sur ${summary.total_slots} ${frenchMeasured(summary.measured_slots)}.`,
 								)}`}
