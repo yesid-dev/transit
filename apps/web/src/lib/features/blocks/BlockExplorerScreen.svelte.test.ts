@@ -186,4 +186,65 @@ describe('BlockExplorerScreen', () => {
 		expect(view.getByText(/ne sont pas encore enregistrés/i)).toBeTruthy();
 		expect(view.queryByText(/véhicules ne sont pas suivis/i)).toBeNull();
 	});
+
+	it('renders vehicle display labels in shifts and swaps while keeping vehicle links keyed by id', () => {
+		const labelledBlock: BlockShifts = {
+			...measuredBlock,
+			vehicles: [
+				{
+					vehicle_id: 'veh-uuid-1',
+					label: '2201',
+					trip_count: 1,
+					routes: ['88'],
+					blocks: ['BLK-1'],
+				},
+				{
+					vehicle_id: 'veh-uuid-2',
+					label: '2204',
+					trip_count: 1,
+					routes: ['11'],
+					blocks: ['BLK-1'],
+				},
+			],
+			trips: [
+				{ ...measuredBlock.trips[0]!, vehicle_id: 'veh-uuid-1', vehicle_label: '2201' },
+				{
+					...measuredBlock.trips[1]!,
+					vehicle_id: 'veh-uuid-2',
+					vehicle_label: '2204',
+					swapped_from_vehicle: 'veh-uuid-1',
+					swapped_from_vehicle_label: '2201',
+				},
+			],
+		};
+
+		const view = render(BlockExplorerScreen, {
+			props: {
+				city: 'octranspo',
+				provider,
+				date: '2026-11-26',
+				mode: 'block',
+				block: 'BLK-1',
+				vehicle: null,
+				line: null,
+				shifts: { kind: 'answer', answer: labelledBlock },
+				routes: [
+					{ id: '88', short: '88', long: 'Baseline' },
+					{ id: '11', short: '11', long: 'Parliament' },
+				],
+				locale: 'en',
+			},
+		});
+
+		expect(view.getAllByText(/2204 \(swap from 2201\)/).length).toBeGreaterThan(0);
+		const vehicleLinks = view
+			.getAllByRole('link')
+			.filter((el) => el.getAttribute('href')?.includes('/vehicle/'));
+		expect(
+			vehicleLinks.some((el) => el.getAttribute('href')?.includes('/vehicle/veh-uuid-2')),
+		).toBe(true);
+		expect(vehicleLinks.every((el) => !el.getAttribute('href')?.includes('/vehicle/2204'))).toBe(
+			true,
+		);
+	});
 });

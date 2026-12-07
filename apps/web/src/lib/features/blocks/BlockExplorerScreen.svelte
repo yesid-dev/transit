@@ -478,24 +478,27 @@
 				{@const banner = formatBlockTrackingBanner(answer.block_tracking, locale, agency)}
 
 				{#if answer.mode === 'line'}
-					{@const candidateRows = answer.candidates.map((cand) => ({
-						id: cand.id,
-						label:
-							cand.kind === 'block'
-								? t(`Block ${cand.id}`, `Bloc ${cand.id}`)
-								: t(`Vehicle ${cand.id}`, `Véhicule ${cand.id}`),
-						href: buildUrl(
-							answer.service_date,
-							cand.kind === 'block' ? { block: cand.id } : { vehicle: cand.id },
-						),
-						trips: tally(cand.trip_count, locale),
-						disrupted: `${tally(cand.cancelled_count, locale)} / ${tally(cand.missing_count, locale)}`,
-						span:
-							cand.first_departure && cand.last_departure
-								? `${scheduledClock(cand.first_departure, locale)} → ${scheduledClock(cand.last_departure, locale)}`
-								: t('Unknown', 'Inconnu'),
-						routes: cand.routes.map((r) => routeShort.get(r) ?? r).join(', '),
-					}))}
+					{@const candidateRows = answer.candidates.map((cand) => {
+						const displayId = cand.label ?? cand.id;
+						return {
+							id: cand.id,
+							label:
+								cand.kind === 'block'
+									? t(`Block ${cand.id}`, `Bloc ${cand.id}`)
+									: t(`Vehicle ${displayId}`, `Véhicule ${displayId}`),
+							href: buildUrl(
+								answer.service_date,
+								cand.kind === 'block' ? { block: cand.id } : { vehicle: cand.id },
+							),
+							trips: tally(cand.trip_count, locale),
+							disrupted: `${tally(cand.cancelled_count, locale)} / ${tally(cand.missing_count, locale)}`,
+							span:
+								cand.first_departure && cand.last_departure
+									? `${scheduledClock(cand.first_departure, locale)} → ${scheduledClock(cand.last_departure, locale)}`
+									: t('Unknown', 'Inconnu'),
+							routes: cand.routes.map((r) => routeShort.get(r) ?? r).join(', '),
+						};
+					})}
 
 					<div data-slot="screen-answer">
 						<RecordAnswer
@@ -567,10 +570,16 @@
 						</div>
 					</RecordCard>
 				{:else}
+					{@const queryVehicleDisplay =
+						answer.mode === 'vehicle'
+							? (answer.vehicles.find((v) => v.vehicle_id === answer.query)?.label ?? answer.query)
+							: answer.query}
 					{@const tripRows = answer.trips.map((trip) => {
 						const lineCode = trip.route_id
 							? (routeShort.get(trip.route_id) ?? trip.route_id)
 							: null;
+						const vehicleDisplay = trip.vehicle_label ?? trip.vehicle_id;
+						const swappedDisplay = trip.swapped_from_vehicle_label ?? trip.swapped_from_vehicle;
 						return {
 							id: trip.trip_id,
 							label:
@@ -584,13 +593,13 @@
 								(answer.block_tracking === 'not_tracked'
 									? t('Not tracked', 'Non suivi')
 									: t('Not published', 'Non publié')),
-							vehicle: trip.vehicle_id
-								? trip.swapped_from_vehicle
+							vehicle: vehicleDisplay
+								? swappedDisplay
 									? t(
-											`${trip.vehicle_id} (swap from ${trip.swapped_from_vehicle})`,
-											`${trip.vehicle_id} (relève de ${trip.swapped_from_vehicle})`,
+											`${vehicleDisplay} (swap from ${swappedDisplay})`,
+											`${vehicleDisplay} (relève de ${swappedDisplay})`,
 										)
-									: trip.vehicle_id
+									: vehicleDisplay
 								: t('None reported', 'Aucun signalé'),
 							state: formatTripState(trip.state, locale),
 							delay: formatDelaySpan(trip.first_delay_seconds, trip.last_delay_seconds, locale),
@@ -608,8 +617,8 @@
 										`trajets prévus pour le bloc ${answer.query} (${tally(summary.vehicle_count, locale)} véhicules, ${tally(summary.swap_count, locale)} relèves).`,
 									)
 								: t(
-										`scheduled trips in Vehicle ${answer.query}’s shift (${tally(summary.block_count, locale)} blocks, ${tally(summary.swap_count, locale)} swaps).`,
-										`trajets prévus dans le quart du véhicule ${answer.query} (${tally(summary.block_count, locale)} blocs, ${tally(summary.swap_count, locale)} relèves).`,
+										`scheduled trips in Vehicle ${queryVehicleDisplay}’s shift (${tally(summary.block_count, locale)} blocks, ${tally(summary.swap_count, locale)} swaps).`,
+										`trajets prévus dans le quart du véhicule ${queryVehicleDisplay} (${tally(summary.block_count, locale)} blocs, ${tally(summary.swap_count, locale)} relèves).`,
 									)}
 							time={stamp}
 							evidence={{
@@ -680,7 +689,7 @@
 									sample={`${answer.service_date} (${formatDayType(answer.day_type, locale)}) · ${
 										answer.mode === 'block'
 											? t(`Block ${answer.query}`, `Bloc ${answer.query}`)
-											: t(`Vehicle ${answer.query}`, `Véhicule ${answer.query}`)
+											: t(`Vehicle ${queryVehicleDisplay}`, `Véhicule ${queryVehicleDisplay}`)
 									}`}
 								/>
 							{/snippet}
@@ -714,6 +723,7 @@
 									<FactRow label={t('Vehicles', 'Véhicules')} font="body">
 										<div class="flex flex-wrap gap-2">
 											{#each answer.vehicles as veh (veh.vehicle_id)}
+												{@const vehDisplay = veh.label ?? veh.vehicle_id}
 												<Button
 													variant="outline"
 													size="sm"
@@ -724,7 +734,7 @@
 														city,
 													)}
 												>
-													{t(`Vehicle ${veh.vehicle_id}`, `Véhicule ${veh.vehicle_id}`)} ({tally(
+													{t(`Vehicle ${vehDisplay}`, `Véhicule ${vehDisplay}`)} ({tally(
 														veh.trip_count,
 														locale,
 													)})

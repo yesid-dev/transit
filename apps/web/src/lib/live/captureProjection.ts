@@ -66,6 +66,7 @@ export function captureVehicles(
 			const delay = usableDelay ? vehicle.delay : null;
 			return {
 				id: vehicle.vehicle_id ?? vehicle.id,
+				...(vehicle.label ? { label: vehicle.label } : {}),
 				route: vehicle.route_id,
 				trip: vehicle.trip_id,
 				direction_id: vehicle.direction_id,

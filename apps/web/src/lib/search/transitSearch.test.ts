@@ -299,3 +299,26 @@ it('includes bilingual app pages in the same ranked list on both surfaces', () =
 		});
 	}
 });
+
+it('matches vehicle display label first and internal id only as exact fallback', () => {
+	const vehicles = [
+		{ ...vehicle('2204'), route: '24' },
+		{ ...vehicle('veh-uuid-1'), label: '2204', route: '8A' },
+		{ ...vehicle('40001'), route: '24' },
+	];
+	const byLabelFirst = hits(searchTransit({ query: '2204', rows: 2 }, { vehicles }), 'vehicle');
+	expect(byLabelFirst).toMatchObject([
+		{ kind: 'vehicle', id: 'veh-uuid-1', label: '2204', line: '8A' },
+		{ kind: 'vehicle', id: '2204', label: '2204', line: '24' },
+	]);
+	const defaultTop = hits(searchTransit({ query: '2204' }, { vehicles }), 'vehicle');
+	expect(defaultTop).toMatchObject([
+		{ kind: 'vehicle', id: 'veh-uuid-1', label: '2204', line: '8A' },
+	]);
+	const byIdPrefix = hits(searchTransit({ query: 'veh-uuid' }, { vehicles }), 'vehicle');
+	expect(byIdPrefix).toEqual([]);
+	const byExactId = hits(searchTransit({ query: 'veh-uuid-1' }, { vehicles }), 'vehicle');
+	expect(byExactId).toMatchObject([{ kind: 'vehicle', id: 'veh-uuid-1', label: '2204' }]);
+	const unlabelled = hits(searchTransit({ query: '40001' }, { vehicles }), 'vehicle');
+	expect(unlabelled).toMatchObject([{ kind: 'vehicle', id: '40001', label: '40001' }]);
+});

@@ -69,6 +69,27 @@ describe('Line Live readings', () => {
 		expect(lineVehicleRows(null, '51', now)).toBeNull();
 	});
 
+	it('preserves optional display labels on live vehicle rows while keying rows by internal id', () => {
+		const snapshot = captureFixture(now, {
+			vehicle_positions: [
+				captureVehicle(now - 5_000, {
+					vehicle_id: 'veh-uuid-1',
+					label: '2204',
+					route_id: '51',
+					delay: 0,
+				}),
+				captureVehicle(now - 5_000, {
+					vehicle_id: '40001',
+					route_id: '51',
+					delay: 0,
+				}),
+			],
+		});
+		const rows = lineVehicleRows(snapshot, '51', now)!;
+		expect(rows.find((row) => row.id === 'veh-uuid-1')?.label).toBe('2204');
+		expect(rows.find((row) => row.id === '40001')?.label).toBeUndefined();
+	});
+
 	it('selects the first future stop call with its own delay and excludes cancelled trips and skipped calls', () => {
 		const call = (id: string, offset: number, delay: number | null) =>
 			captureTrip(id, '51', [

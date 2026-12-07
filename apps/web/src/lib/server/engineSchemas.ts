@@ -245,6 +245,7 @@ const recordMethod = z.object({
 
 const recordMeasureBody = recordEnvelope.extend({
 	...recordCell.shape,
+	label: z.string().optional(),
 	evidence: evidence
 		.extend({
 			...recordCell.shape.evidence.shape,
@@ -267,6 +268,7 @@ export const recordMeasure = formed('measure', recordMeasureBody);
 
 const recordSeriesBody = recordEnvelope.extend({
 	...state.partial().shape,
+	label: z.string().optional(),
 	info: z
 		.array(
 			recordMethod.extend({
@@ -278,6 +280,7 @@ const recordSeriesBody = recordEnvelope.extend({
 	cells: z.array(
 		recordCell.extend({
 			key: z.record(z.string(), z.union([z.string(), z.number(), z.null()])),
+			label: z.string().optional(),
 		}),
 	),
 });
@@ -395,6 +398,7 @@ const rankingIdentity = z.object({
 	...rateCoverage.shape,
 	excluded: recordCounts.optional(),
 	id: z.string(),
+	label: z.string().optional(),
 	classes: z.array(z.string()),
 	line: z.string().optional(),
 	direction: z.number().nullable().optional(),
@@ -535,6 +539,7 @@ const blockShiftTrip = z.object({
 	direction_id: z.number().int().nullable(),
 	block_id: z.string().nullable(),
 	vehicle_id: z.string().nullable(),
+	vehicle_label: z.string().optional(),
 	state: z.string(),
 	state_reason: z.string().nullable(),
 	route_has_live_data: z.boolean(),
@@ -546,6 +551,7 @@ const blockShiftTrip = z.object({
 	last_delay_seconds: z.number().int().nullable(),
 	scheduled_layover_seconds: z.number().int().nullable(),
 	swapped_from_vehicle: z.string().nullable(),
+	swapped_from_vehicle_label: z.string().optional(),
 });
 
 export const blockShifts = z.object({
@@ -592,6 +598,7 @@ export const blockShifts = z.object({
 	vehicles: z.array(
 		z.object({
 			vehicle_id: z.string(),
+			label: z.string().optional(),
 			trip_count: count,
 			routes: z.array(z.string()),
 			blocks: z.array(z.string()),
@@ -601,6 +608,7 @@ export const blockShifts = z.object({
 	candidates: z.array(
 		z.object({
 			id: z.string(),
+			label: z.string().optional(),
 			kind: z.enum(['block', 'vehicle']),
 			trip_count: count,
 			ran_count: count,
@@ -610,6 +618,7 @@ export const blockShifts = z.object({
 			last_departure: z.string().nullable(),
 			routes: z.array(z.string()),
 			partners: z.array(z.string()),
+			partner_labels: z.record(z.string(), z.string()).optional(),
 		}),
 	),
 	evidence: z.object({

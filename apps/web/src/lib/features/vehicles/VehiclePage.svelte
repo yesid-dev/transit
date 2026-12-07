@@ -29,6 +29,7 @@
 			v1: { manifest: Manifest } | null;
 			provider: PublicCity | null;
 			seoTitle: string;
+			vehicleLabel?: string;
 		};
 	} = $props();
 	const locale = getLocale();
@@ -42,12 +43,24 @@
 			clearHash: true,
 		}),
 	);
-	const title = $derived(data.seoTitle);
+	const baseDisplayLabel = $derived(data.vehicleLabel ?? data.id);
+	const title = $derived(
+		baseDisplayLabel
+			? t(`Vehicle ${baseDisplayLabel}`, `Véhicule ${baseDisplayLabel}`)
+			: data.seoTitle,
+	);
 	const notTrackedLive = $derived(vehicleTrackingDisabled(data.provider));
 	const display = transitDisplay();
 	const operator = $derived(data.provider?.labels[locale].operator);
+	const serviceAnswer = $derived(
+		data.sections.find(({ section }) => section === 'service')?.answer,
+	);
 	const lineAnswer = $derived(data.sections.find(({ section }) => section === 'lines')?.answer);
 	const recordHref = $derived(frameHref(pinned, { mode: 'record', period: data.period }));
+	function vehicleTitle(label: string | null | undefined) {
+		const shown = label ?? baseDisplayLabel;
+		return shown ? t(`Vehicle ${shown}`, `Véhicule ${shown}`) : data.seoTitle;
+	}
 	function mostlyOnLine(line: string) {
 		const { number, name } = display.lineName(line);
 		const label = [number ?? line, name && name !== number ? name : null].filter(Boolean).join(' ');
@@ -57,9 +70,9 @@
 	}
 </script>
 
-{#snippet heading(subtitle: string | undefined)}
+{#snippet heading(subtitle: string | undefined, resolvedTitle?: string)}
 	<ScreenTitle
-		{title}
+		title={resolvedTitle ?? title}
 		{subtitle}
 		back={{
 			href: vehicleHref('/vehicles', pinned, locale, data.city),
@@ -70,20 +83,27 @@
 {/snippet}
 
 {#snippet recordTitle()}
-	{#await lineAnswer}
+	{#await Promise.all([lineAnswer, serviceAnswer])}
 		{@render heading(operator)}
-	{:then result}
+	{:then [lineResult, serviceResult]}
 		{@const line =
-			result?.kind === 'answer' && result.answer.form === 'series' && !notTrackedLive
-				? vehicleLines(result.answer).find(
+			lineResult?.kind === 'answer' && lineResult.answer.form === 'series' && !notTrackedLive
+				? vehicleLines(lineResult.answer).find(
 						(cell) => cell.state === 'measured' && (cell.value.vehicle_trips_run ?? 0) > 0,
 					)?.key.line
 				: undefined}
-		{@render heading(typeof line === 'string' ? mostlyOnLine(line) : operator)}
+		{@const recordLabel =
+			serviceResult?.kind === 'answer' && 'label' in serviceResult.answer
+				? serviceResult.answer.label
+				: undefined}
+		{@render heading(
+			typeof line === 'string' ? mostlyOnLine(line) : operator,
+			vehicleTitle(recordLabel),
+		)}
 	{/await}
 {/snippet}
 
-{#snippet liveTitle(line: string | null | undefined)}
+{#snippet liveTitle(line: string | null | undefined, liveLabel?: string | null)}
 	{@render heading(
 		line
 			? [
@@ -93,6 +113,7 @@
 					.filter(Boolean)
 					.join(', ')
 			: operator,
+		vehicleTitle(liveLabel),
 	)}
 {/snippet}
 
@@ -123,6 +144,7 @@
 								{data}
 								{locale}
 								{title}
+								displayLabel={baseDisplayLabel}
 								url={pinned}
 								trackingDisabled={notTrackedLive}
 								titleBlock={recordTitle}

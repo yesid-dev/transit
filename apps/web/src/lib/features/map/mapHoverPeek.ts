@@ -449,7 +449,7 @@ export function resolveMapHoverPeek(
 		return {
 			kind: 'vehicle',
 			id: vehicle.id,
-			title: vehicle.id,
+			title: vehicle.label ?? vehicle.id,
 			route: routeRef(vehicle.route, context.routesIndex),
 			status: vehicle.status,
 			delayMin: vehicle.delay_min ?? null,

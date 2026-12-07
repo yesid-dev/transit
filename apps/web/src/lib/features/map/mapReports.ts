@@ -36,6 +36,7 @@ export interface MapReportRow {
 	/** Source order and duplicates are preserved; this is the row's own position. */
 	readonly index: number;
 	readonly vehicleId: string;
+	readonly vehicleLabel?: string | null;
 	readonly routeId: string | null;
 	readonly directionId?: number | null;
 	readonly tripId: string | null;
@@ -141,6 +142,7 @@ function reportRow(
 	return {
 		index,
 		vehicleId: vehicle.id,
+		...(vehicle.label ? { vehicleLabel: vehicle.label } : {}),
 		routeId: vehicle.route ?? null,
 		directionId: vehicle.direction_id ?? null,
 		tripId: vehicle.trip ?? null,

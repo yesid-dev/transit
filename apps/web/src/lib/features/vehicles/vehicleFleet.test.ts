@@ -85,3 +85,30 @@ it('reports a city that does not track vehicles as an answer, and passes other r
 	expect(projectFleetAnswer({ kind: 'busy' }, view, 'en')).toEqual({ kind: 'busy' });
 	expect(projectFleetAnswer({ kind: 'timeout' }, view, 'en')).toEqual({ kind: 'timeout' });
 });
+
+it('carries optional vehicle labels, filters by label or id, and sorts by display label', () => {
+	const answer: RecordSeries = {
+		...source,
+		cells: [
+			{
+				...source.cells[1]!,
+				key: { vehicle: 'veh-uuid-z' },
+				label: '200',
+			},
+			{
+				...source.cells[1]!,
+				key: { vehicle: 'veh-uuid-a' },
+				label: '100',
+			},
+		],
+	};
+	const sorted = projectVehicleFleet(answer, fleetView(new URLSearchParams('sort=vehicle')), 'en');
+	expect(sorted.rows.map(({ id, label }) => ({ id, label }))).toEqual([
+		{ id: 'veh-uuid-a', label: '100' },
+		{ id: 'veh-uuid-z', label: '200' },
+	]);
+	const byLabel = projectVehicleFleet(answer, fleetView(new URLSearchParams('q=200')), 'en');
+	expect(byLabel.rows.map(({ id }) => id)).toEqual(['veh-uuid-z']);
+	const byId = projectVehicleFleet(answer, fleetView(new URLSearchParams('q=veh-uuid-a')), 'en');
+	expect(byId.rows.map(({ id }) => id)).toEqual(['veh-uuid-a']);
+});

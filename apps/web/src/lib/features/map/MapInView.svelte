@@ -121,7 +121,7 @@
 					<MapPanelRow
 						code={row.routeId ? line(row.routeId) : undefined}
 						routePlate
-						name={row.vehicleId}
+						name={row.vehicleLabel ?? row.vehicleId}
 						detail={heading
 							? display.toward(
 									display.directory.headsign(row.routeId, heading) ?? heading,

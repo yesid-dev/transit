@@ -143,6 +143,18 @@ describe('capture-backed Live projection', () => {
 		).toBeUndefined();
 	});
 
+	it('forwards optional vehicle display label from live snapshots and omits it when absent', () => {
+		const [base] = snapshot.vehicle_positions!;
+		const labelled = captureSnapshotSchema.parse({
+			...snapshot,
+			vehicle_positions: [{ ...base!, vehicle_id: 'veh-uuid-1', label: '2204' }, base!],
+		});
+		const projected = captureVehicles(labelled, now).vehicles;
+		expect(projected[0]).toMatchObject({ id: 'veh-uuid-1', label: '2204' });
+		expect(projected[1]?.id).toBe('40001');
+		expect('label' in (projected[1] ?? {})).toBe(false);
+	});
+
 	it('projects optional silent rows and evidence while the prior reader drops added facts', () => {
 		const current = {
 			...snapshot,

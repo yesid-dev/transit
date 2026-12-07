@@ -111,9 +111,10 @@
 					: absenceShort(detail.nextStopAbsence, locale)}
 			</p>
 		{/if}
+		{@const vehicleDisplay = detail.vehicle.label ?? detail.id}
 		<div class="selection-links">
 			<a class="text-primary underline" href={vehicleLiveHref(detail.id, url, locale, city)}
-				>{tr(`Vehicle ${detail.id}`, `Véhicule ${detail.id}`)}</a
+				>{tr(`Vehicle ${vehicleDisplay}`, `Véhicule ${vehicleDisplay}`)}</a
 			>
 			{#if routeId}{@render lineNow(routeId)}{/if}
 		</div>
@@ -145,7 +146,8 @@
 						{#if departure.route}{line(departure.route)}{/if}
 						<time datetime={departure.eta_utc}>{clock}</time>
 						{#if vehicle}
-							{@const label = tr(`Vehicle ${vehicle.id}`, `Véhicule ${vehicle.id}`)}
+							{@const vehicleDisplay = vehicle.label ?? vehicle.id}
+							{@const label = tr(`Vehicle ${vehicleDisplay}`, `Véhicule ${vehicleDisplay}`)}
 							<a
 								class="prediction-vehicle text-primary underline"
 								href={vehicleLiveHref(vehicle.id, url, locale, city)}

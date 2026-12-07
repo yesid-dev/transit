@@ -9,6 +9,7 @@ export { fleetPageSize, fleetView, type FleetView };
 
 export type VehicleRecordRow = {
 	id: string;
+	label?: string;
 	state?: RecordState;
 	days: number | null;
 	hours: number | null;
@@ -27,6 +28,7 @@ function recordRow(id: string, cell: RecordSeries['cells'][number]): VehicleReco
 			: recordStateFor(cell.state);
 	return {
 		id,
+		...(cell.label ? { label: cell.label } : {}),
 		state,
 		days: state ? null : days,
 		hours: state ? null : (counts.hours_in_service ?? null),
@@ -44,7 +46,8 @@ export function projectVehicleFleet(answer: RecordSeries, view: FleetView, local
 	const query = view.query.toLowerCase();
 	const matches = all.filter(
 		(row) =>
-			row.id.toLowerCase().includes(query) &&
+			((row.label ?? row.id).toLowerCase().includes(query) ||
+				row.id.toLowerCase().includes(query)) &&
 			(view.reporting === 'reported'
 				? (row.days ?? 0) > 0
 				: view.reporting === 'silent'
@@ -53,7 +56,10 @@ export function projectVehicleFleet(answer: RecordSeries, view: FleetView, local
 	);
 	// Vehicles that did not report come last, after every vehicle with a reading.
 	const silent = (row: VehicleRecordRow) => (row.state === 'not_reporting' ? 1 : 0);
-	matches.sort((a, b) => silent(a) - silent(b) || compare(a.id, b.id));
+	matches.sort(
+		(a, b) =>
+			silent(a) - silent(b) || compare(a.label ?? a.id, b.label ?? b.id) || compare(a.id, b.id),
+	);
 	const reported = matches.filter(({ days }) => (days ?? 0) > 0).length;
 	const didNotReport = matches.filter(({ state }) => state === 'not_reporting').length;
 	return {

@@ -39,11 +39,14 @@
 	// A feed that gives no vehicle a next stop loses the column, not each row.
 	const stops = $derived(rows.some(({ stop }) => stop !== null));
 	const tableRows = $derived(
-		rows.map((row) => ({
-			...row,
-			label: t(`Vehicle ${row.id}`, `Véhicule ${row.id}`),
-			detail: row.destination ?? undefined,
-		})),
+		rows.map((row) => {
+			const displayId = row.label ?? row.id;
+			return {
+				...row,
+				label: t(`Vehicle ${displayId}`, `Véhicule ${displayId}`),
+				detail: row.destination ?? undefined,
+			};
+		}),
 	);
 	type TableRow = (typeof tableRows)[number];
 	const columns = $derived<DataTableColumn<TableRow>[]>([

@@ -322,13 +322,14 @@ export function createMapReportState(dependencies: MapReportStateDependencies): 
 		dedupeBy(
 			(live.vehicles?.vehicles ?? []).flatMap((vehicle) => {
 				if (vehicle.route !== detailLineId || !vehicle.trip) return [];
-				const label = tr(`Vehicle ${vehicle.id}`, `Véhicule ${vehicle.id}`);
+				const displayId = vehicle.label ?? vehicle.id;
+				const label = tr(`Vehicle ${displayId}`, `Véhicule ${displayId}`);
 				return [
 					{
 						value: vehicle.trip,
 						label,
 						sublabel: vehicle.trip,
-						search: foldSearchText(`${label} ${vehicle.trip}`),
+						search: foldSearchText(`${label} ${vehicle.id} ${vehicle.trip}`),
 					},
 				];
 			}),

@@ -57,7 +57,7 @@ export const searchIndexSchema = z.object({
 			}),
 		)
 		.optional(),
-	vehicles: z.array(z.object({ id: z.string() })).nullable(),
+	vehicles: z.array(z.object({ id: z.string(), label: z.string().optional() })).nullable(),
 	vehicle_state: z.enum(['ready', 'not_tracked', 'unavailable']),
 });
 
