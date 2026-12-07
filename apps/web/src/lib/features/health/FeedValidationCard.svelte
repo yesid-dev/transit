@@ -87,8 +87,8 @@
 		);
 	const capturesChecked = (polls: number) =>
 		t(
-			`${tally(polls, locale)} ${polls === 1 ? 'capture' : 'captures'} checked`,
-			`${tally(polls, locale)} ${singularCount(polls, locale) ? 'collecte vérifiée' : 'collectes vérifiées'}`,
+			`${tally(polls, locale)} ${polls === 1 ? 'received file' : 'received files'} checked`,
+			`${tally(polls, locale)} ${singularCount(polls, locale) ? 'fichier reçu vérifié' : 'fichiers reçus vérifiés'}`,
 		);
 	/** The card's one date style, with the city's clock time where the time matters. */
 	const capturedAt = (iso: string) =>
@@ -211,8 +211,8 @@
 						{#if notice.intervalNote}
 							<p class="text-small" data-slot="feed-audit-interval-note">
 								{t(
-									'Transit captures this feed more than 35 seconds apart, to respect the agency’s usage limits. This warning reflects Transit’s own capture interval, not necessarily a slow feed.',
-									'Transit collecte ce flux à plus de 35 secondes d’intervalle pour respecter les limites d’utilisation de la société de transport. Cet avertissement reflète l’intervalle de collecte de Transit, et pas nécessairement un flux lent.',
+									'Transit waits more than 35 seconds between requests for this feed, to respect the agency’s usage limits. This warning reflects how often Transit asks for it, not necessarily a slow feed.',
+									'Transit attend plus de 35 secondes entre deux demandes de ce flux pour respecter les limites d’utilisation de la société de transport. Cet avertissement reflète la fréquence des demandes de Transit, et pas nécessairement un flux lent.',
 								)}
 							</p>
 						{/if}
@@ -377,7 +377,7 @@
 															>
 															{#if endpoint.latest_captured_at_utc}
 																<span>
-																	· {t('last capture', 'dernière collecte')}{colon}
+																	· {t('last received', 'dernière réception')}{colon}
 																	<time
 																		class="tabular-nums"
 																		datetime={endpoint.latest_captured_at_utc}

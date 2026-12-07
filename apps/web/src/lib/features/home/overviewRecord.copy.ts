@@ -26,7 +26,7 @@ export const overviewCopy = {
 		about: 'About these figures',
 		aboutLive: 'About live figures',
 		liveShows: 'What live shows',
-		liveScope: 'Vehicles that reported a position in the latest feed capture.',
+		liveScope: 'Vehicles that reported a position in the data Transit last received.',
 		liveStatus: 'How a vehicle gets its status',
 		liveDefinition:
 			'At its last report: early is more than 1 minute ahead, late is more than 5 minutes behind, on time is between the two.',
@@ -104,7 +104,7 @@ export const overviewCopy = {
 		about: 'À propos de ces chiffres',
 		aboutLive: 'À propos des chiffres en direct',
 		liveShows: 'Ce que montre le direct',
-		liveScope: 'Les véhicules ayant transmis leur position dans le dernier relevé du flux.',
+		liveScope: 'Les véhicules ayant transmis leur position dans les dernières données reçues.',
 		liveStatus: 'Comment est déterminé l’état d’un véhicule',
 		liveDefinition:
 			'Au dernier relevé\u00a0: le véhicule est en avance de plus d’une minute, en retard de plus de 5 minutes ou à l’heure entre les deux.',

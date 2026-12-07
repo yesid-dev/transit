@@ -37,8 +37,8 @@ function feedStateLabel(health: FeedHealth, locale: Locale): string {
 			if (!age) return t('Update time unknown', 'Heure de mise à jour inconnue');
 			const received = formatRelativeSeconds(age.seconds, locale).replace(/\bminutes?\b/u, 'min');
 			return t(
-				`Late: last received ${received}`,
-				`En retard\u00a0: dernière réception ${received}`,
+				`Late: last updated ${received}`,
+				`En retard\u00a0: dernière mise à jour ${received}`,
 			);
 		}
 		case 'refresh-unavailable':

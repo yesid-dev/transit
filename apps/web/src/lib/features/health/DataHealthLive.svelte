@@ -61,7 +61,9 @@
 	} = $props();
 
 	const t = (en: string, fr: string) => choose(locale, en, fr);
-	const table = $derived(t('Each feed, at its last capture', 'Dernière collecte de chaque flux'));
+	const table = $derived(
+		t('When each feed was last received', 'Dernière réception de chaque flux'),
+	);
 	const hold = $derived(
 		t(
 			'A late feed is held: the screens keep showing what was last received, and say so.',
@@ -76,7 +78,7 @@
 
 	type FeedRow = DataHealthFeedRow;
 	const feedColumns = $derived<DataTableColumn<FeedRow>[]>([
-		{ key: 'age', header: t('Last capture', 'Dernière collecte'), cell: ageCell },
+		{ key: 'age', header: t('Last received', 'Dernière réception'), cell: ageCell },
 		{ key: 'cadence', header: t('Expected', 'Fréquence prévue'), cell: cadenceCell, font: 'body' },
 		{ key: 'state', header: t('State', 'État'), cell: stateCell, font: 'body' },
 	]);
@@ -113,13 +115,13 @@
 		{locale}
 		{operator}
 		scope={t(
-			'The state of each feed at its last capture.',
-			'L’état de chaque flux à son dernier relevé.',
+			'The state of each feed when Transit last received it.',
+			'L’état de chaque flux à sa dernière réception.',
 		)}
 		statusLabel={t('How a feed gets its state', 'Comment est déterminé l’état d’un flux')}
 		definition={t(
-			'A feed is fresh while its latest capture is within its freshness window.',
-			'Un flux reste à jour tant que son dernier relevé respecte le délai de fraîcheur.',
+			'A feed is fresh while the data Transit last received is within its freshness window.',
+			'Un flux reste à jour tant que les dernières données reçues respectent le délai de fraîcheur.',
 		)}
 		errorLink={localizeHref('/metrics', locale, city ?? undefined) + '#about-transit'}
 		captureText={text ?? labels.no_live_data}

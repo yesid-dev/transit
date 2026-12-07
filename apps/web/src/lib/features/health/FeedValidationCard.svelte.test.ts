@@ -83,14 +83,16 @@ describe('FeedValidationCard', () => {
 		];
 		expect(feeds.map((feed) => feed.dataset.state)).toEqual(['ok', 'ok', 'unavailable']);
 		expect(feeds[0]).toHaveTextContent('Trip updates: Checked');
-		expect(feeds[0]).toHaveTextContent('3 captures checked');
+		expect(feeds[0]).toHaveTextContent('3 received files checked');
 		expect(feeds[0].querySelector('time')).toHaveAttribute('datetime', '2026-12-05T09:10:00Z');
 		// The capture time is told in the city's own time zone.
 		// The same date style as the card's other dates.
 		expect(feeds[0].querySelector('time')).toHaveTextContent('5 December 2026, 04:10');
-		expect(feeds[1]).toHaveTextContent('1 capture checked');
+		expect(feeds[1]).toHaveTextContent('1 received file checked');
 		expect(feeds[2]).toHaveTextContent('Service alerts: Unavailable');
-		expect(feeds[2]).toHaveTextContent('No capture from the last 24 hours was available to check.');
+		expect(feeds[2]).toHaveTextContent(
+			'No file received in the last 24 hours was available to check.',
+		);
 		// One feed per family needs no internal name beside it.
 		expect(realtime.querySelector('[data-slot="feed-audit-endpoints"] code')).toBeNull();
 	});
@@ -168,7 +170,7 @@ describe('FeedValidationCard', () => {
 		expect(notes).toHaveLength(1);
 		expect(notes[0].closest('li')).toHaveAttribute('data-rule', 'W007');
 		expect(notes[0]).toHaveTextContent(
-			'Transit captures this feed more than 35 seconds apart, to respect the agency’s usage limits. This warning reflects Transit’s own capture interval, not necessarily a slow feed.',
+			'Transit waits more than 35 seconds between requests for this feed, to respect the agency’s usage limits. This warning reflects how often Transit asks for it, not necessarily a slow feed.',
 		);
 
 		const agencyFeedIsSlow = draw(
@@ -426,15 +428,15 @@ describe('FeedValidationCard', () => {
 		const feeds = realtime.querySelectorAll('[data-slot="feed-audit-endpoints"] > li');
 		expect(feeds[0].textContent).toContain('Mises à jour des trajets\u00a0:');
 		expect(feeds[0]).toHaveTextContent('Vérifié');
-		expect(feeds[0]).toHaveTextContent('3 collectes vérifiées');
-		expect(feeds[0].textContent).toContain('dernière collecte\u00a0:');
-		expect(feeds[1]).toHaveTextContent('1 collecte vérifiée');
+		expect(feeds[0]).toHaveTextContent('3 fichiers reçus vérifiés');
+		expect(feeds[0].textContent).toContain('dernière réception\u00a0:');
+		expect(feeds[1]).toHaveTextContent('1 fichier reçu vérifié');
 		expect(feeds[0].querySelector('time')).toHaveTextContent('5 décembre 2026, 4 h 10');
 		expect(feeds[2].textContent).toContain('Avis de service\u00a0:');
 		expect(feeds[2]).toHaveTextContent('Indisponible');
 		expect(realtime).toHaveTextContent('12 occurrences · Mises à jour des trajets');
 		expect(realtime.querySelector('[data-slot="feed-audit-interval-note"]')).toHaveTextContent(
-			'Transit collecte ce flux à plus de 35 secondes d’intervalle pour respecter les limites d’utilisation de la société de transport. Cet avertissement reflète l’intervalle de collecte de Transit, et pas nécessairement un flux lent.',
+			'Transit attend plus de 35 secondes entre deux demandes de ce flux pour respecter les limites d’utilisation de la société de transport. Cet avertissement reflète la fréquence des demandes de Transit, et pas nécessairement un flux lent.',
 		);
 		expect(
 			within(realtime).getByRole('link', {

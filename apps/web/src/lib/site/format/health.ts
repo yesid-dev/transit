@@ -62,7 +62,7 @@ export function captureFacts(
 	const fr = locale === 'fr';
 	return rowSentence(
 		[
-			age && (fr ? `relevé ${age}` : `captured ${age}`),
+			age && (fr ? `reçu ${age}` : `received ${age}`),
 			cadence && (fr ? `prévu ${cadence}` : `expected ${cadence}`),
 			size,
 		],

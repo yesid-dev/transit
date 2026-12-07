@@ -7,7 +7,7 @@ export const networkMeasures = {
 		],
 	},
 	feed_age_at_capture: {
-		title: ['Feed age at capture', 'Âge des flux à la collecte'],
+		title: ['Feed age when received', 'Âge des flux à la réception'],
 		description: [
 			'This shows how old the live information was when Transit received it.',
 			'Cette mesure indique depuis combien de temps les données en direct avaient été publiées quand Transit les a reçues.',
