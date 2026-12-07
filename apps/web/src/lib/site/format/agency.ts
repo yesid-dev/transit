@@ -25,6 +25,11 @@ export function cityAgency(provider: ProviderVoice | null | undefined): AgencyNa
 	return provider ? agencyName(provider.labels.en.operator, provider) : null;
 }
 
+/** A language tag whose primary subtag is English ("en", "en-CA"). */
+function isEnglish(tag: string) {
+	return tag.split('-')[0]?.toLowerCase() === 'en';
+}
+
 export function agencyName(
 	name: string,
 	provider?: Pick<ProviderVoice, 'download_licence' | 'feed_languages'> | null,
@@ -34,7 +39,7 @@ export function agencyName(
 		name,
 		frenchOf: provider?.download_licence?.source?.fr ?? null,
 		// What the agency writes reaches a French page in English.
-		...(languages?.length && !languages.includes('fr') ? { englishOnly: true } : {}),
+		...(languages?.length && languages.every(isEnglish) ? { englishOnly: true } : {}),
 	};
 }
 

@@ -1,4 +1,3 @@
-import { longestPatternsFirst } from '#lib/features/lines/directions.ts';
 import { withFeedLanguages } from '#lib/site/providerDisplay.ts';
 import type { LayoutServerLoad } from './$types';
 import { waitUntil } from 'cloudflare:workers';
@@ -32,11 +31,7 @@ function scheduleForPage(
 	schedule: ScheduleEdition,
 	{ route, params, url }: Parameters<LayoutServerLoad>[0],
 ): ScheduleEdition {
-	const { date, routes, stops } = schedule;
-	// A copy that drops each pattern's stops can no longer tell them apart, so the longest comes
-	// first: it names the direction.
-	const route_directions =
-		schedule.route_directions && longestPatternsFirst(schedule.route_directions);
+	const { date, routes, stops, route_directions } = schedule;
 	switch (route.id) {
 		case localRoute + '/network':
 			return {

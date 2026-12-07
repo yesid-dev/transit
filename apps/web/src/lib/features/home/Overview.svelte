@@ -322,8 +322,12 @@
 						detail={share == null ? range : `${recordPercent(share, locale)}, ${range}`}
 						font="body"
 					>
-						{#if share == null && record.previous.from < cityStart}
-							<!-- Dates before the city's first day have nothing to compare with. -->
+						{@const beforeStart =
+							record.previous.to < cityStart ||
+							(record.previous.from < cityStart && recordOutcome(previous).kind === 'not_measured')}
+						{#if share == null && beforeStart}
+							<!-- Dates before the city's first day have nothing to compare with. A window that
+							     only reaches back past it keeps its own state unless it is not measured. -->
 							<StateMark state="not_measured" {locale} />
 							<p class="text-muted-foreground">{t.recordStart(startDate)}</p>
 						{:else if share == null}

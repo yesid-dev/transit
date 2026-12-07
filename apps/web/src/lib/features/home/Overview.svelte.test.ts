@@ -358,3 +358,37 @@ it.each([
 		expect(said()).toContain(thin);
 	},
 );
+
+// The two days before 13 and 14 October are the 11th and 12th; those before the 14th and 15th are
+// the 12th, before the record, and the 13th, its first day.
+const straddling = { from: '2026-10-14', to: '2026-10-15' };
+it.each([
+	['busy', { kind: 'busy' } as const, false],
+	['unreachable', { kind: 'unreachable' } as const, false],
+	['too few to judge', answer(measure('too_few_to_judge')), false],
+	['not measured', answer(measure('not_measured')), true],
+])(
+	'a comparison window that straddles the record start keeps its own state: %s',
+	async (_, baseline, blamesTheStart) => {
+		render(Overview, {
+			props: {
+				city: 'Montr\u00e9al',
+				locale: 'en',
+				provider,
+				href,
+				record: {
+					period: straddling,
+					previous: previousPeriod(straddling),
+					punctuality: answer(measure()),
+					baseline,
+					delivery: answer(delivered),
+					lines: answer(ranking),
+					stops: answer(ranking),
+				},
+			},
+		});
+		const record = screen.getByRole('article', { name: overviewCopy.en.record });
+		await waitFor(() => expect(record.textContent).toContain('12 to 13 Oct 2026'));
+		expect(record.textContent!.includes('The record starts')).toBe(blamesTheStart);
+	},
+);

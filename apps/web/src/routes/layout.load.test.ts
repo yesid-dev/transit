@@ -153,7 +153,7 @@ describe('root server layout boot', () => {
 		});
 		expect(harness.getScheduleEdition).toHaveBeenCalledExactlyOnceWith('stm', null);
 	});
-	it('keeps a direction’s longest pattern first once the page copy drops the stops', async () => {
+	it('still names a direction past a short turn once the page copy drops the stops', async () => {
 		const pattern = (headsign: string, stops: number) => ({
 			dir: 0,
 			headsign,

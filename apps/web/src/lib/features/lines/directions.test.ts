@@ -12,18 +12,19 @@ describe('directionHeadsigns', () => {
 		expect(map).toEqual({ 0: 'Est', 1: 'Ouest' });
 	});
 
-	it('names a direction after its longest pattern, not a short turn listed first', () => {
-		const pattern = (dir: number, headsign: string, stops: number) => ({
-			dir,
-			headsign,
-			stops: Array.from({ length: stops }, (_, seq) => ({ id: `${dir}-${seq}`, seq })),
-		});
+	const pattern = (dir: number, headsign: string, stops = 2) => ({
+		dir,
+		headsign,
+		stops: Array.from({ length: stops }, (_, seq) => ({ id: `${dir}-${seq}`, seq })),
+	});
+
+	it('passes over a short turn listed first, so two directions are not named alike', () => {
 		const signs = directionHeadsigns([
-			pattern(0, 'East - 5 Example Short Turn towards Midway', 4),
-			pattern(0, 'East - 5 Example towards East Station', 12),
-			pattern(0, 'East - 5B Example towards East Station', 3),
-			pattern(1, 'West - 5 Example Short Turn towards Midway', 2),
-			pattern(1, 'West - 5 Example towards West Station', 12),
+			pattern(0, 'East - 5 Example Short Turn towards Midway', 40),
+			pattern(0, 'East - 5 Example towards East Station', 50),
+			pattern(0, 'East - 5B Example towards East Station', 8),
+			pattern(1, 'West - 5 Example Short Turn towards Midway', 10),
+			pattern(1, 'West - 5 Example towards West Station', 50),
 		]);
 		expect(signs).toEqual({
 			0: 'East - 5 Example towards East Station',
@@ -31,6 +32,27 @@ describe('directionHeadsigns', () => {
 		});
 		expect(directionLabel(1, signs, 'en')).toContain('towards West Station');
 		expect(directionLabel(1, signs, 'fr')).toContain('towards West Station');
+	});
+
+	it.each(['Not In Service', 'Sorry, Out Of Service', 'Hors service', '5S Example Short-Turn'])(
+		'never names a direction “%s” when it has another headsign',
+		(exception) => {
+			expect(directionHeadsigns([pattern(0, exception, 63), pattern(0, 'Bus Terminal')])).toEqual({
+				0: 'Bus Terminal',
+			});
+			// Alone, it is still what the agency publishes.
+			expect(directionHeadsigns([pattern(0, exception)])).toEqual({ 0: exception });
+		},
+	);
+
+	it('keeps the first headsign when a later branch is longer', () => {
+		expect(
+			directionHeadsigns([
+				pattern(0, 'Main Terminus (East)', 30),
+				pattern(0, 'Via the secondary school', 33),
+				pattern(0, 'Not In Service', 63),
+			]),
+		).toEqual({ 0: 'Main Terminus (East)' });
 	});
 
 	it('skips empty / whitespace headsigns + null dirs, and is honest-empty for no data', () => {

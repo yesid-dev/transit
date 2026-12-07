@@ -40,10 +40,14 @@ export const load: PageServerLoad = async ({ parent, url, request, params, fetch
 		);
 	const vehicleLabel = resolved.label;
 	// A feed code is titled as an ID, never as the vehicle's number.
-	const displayId = vehicleLabel ?? (isFeedCode(id) ? `ID ${id}` : id);
+	const code = !vehicleLabel && isFeedCode(id);
+	const displayId = vehicleLabel ?? id;
 	return readyAnswers({
 		...loadVehiclePage(url, request, providerId, clock, id),
 		...(vehicleLabel ? { vehicleLabel } : {}),
-		seoTitle: lang === 'fr' ? `Véhicule ${displayId}` : `Vehicle ${displayId}`,
+		seoTitle:
+			lang === 'fr'
+				? `Véhicule${code ? ', identifiant' : ''} ${displayId}`
+				: `Vehicle${code ? ' ID' : ''} ${displayId}`,
 	});
 };

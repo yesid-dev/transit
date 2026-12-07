@@ -171,13 +171,25 @@ describe('an agency that publishes its feed in English only', () => {
 		expect(overviewCopy.en.feeds(only)).not.toMatch(/English/u);
 	});
 
-	it.each([[['fr']], [['fr', 'en']], [['en', 'fr']], [undefined]])(
-		'is not said for a feed published as %j',
-		(feed_languages) => {
-			const agency = agencyName('Example Transit', { feed_languages });
-			expect(overviewCopy.fr.feeds(agency)).not.toMatch(/anglais/u);
-		},
-	);
+	it.each([[['en']], [['en-CA']], [['en', 'en-US']]])('is said for %j', (feed_languages) => {
+		const agency = agencyName('Example Transit', { feed_languages });
+		expect(overviewCopy.fr.feeds(agency)).toMatch(/en anglais seulement/u);
+	});
+
+	it.each([
+		[['fr']],
+		[['fr-CA']],
+		[['fr', 'en']],
+		[['en', 'fr']],
+		[['en', 'fr-CA']],
+		[['es']],
+		[['en', 'es']],
+		[[]],
+		[undefined],
+	])('is not said for a feed published as %j', (feed_languages) => {
+		const agency = agencyName('Example Transit', { feed_languages });
+		expect(overviewCopy.fr.feeds(agency)).not.toMatch(/anglais/u);
+	});
 
 	it('comes from the declarations bundled with the build', () => {
 		const city = (id: string) => withFeedLanguages({ id });
