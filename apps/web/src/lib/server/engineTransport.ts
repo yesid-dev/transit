@@ -25,6 +25,11 @@ export function retryDelay(header: string) {
 	return Math.min(60_000, Math.max(0, Number.isNaN(delay) ? 60_000 : delay));
 }
 
+export function questionProxyOrigin(): string {
+	const configured = env.QUESTION_PROXY_ORIGIN;
+	return typeof configured === 'string' && configured.trim() ? configured.trim() : QUESTION_ORIGIN;
+}
+
 export function engineFetch(
 	question: EngineQuestion,
 	signal: AbortSignal,
@@ -38,8 +43,7 @@ export function engineFetch(
 	const direct = fixture ?? (local ? QUESTION_ORIGIN : undefined);
 	if (!proxy && !direct) return null;
 	// Staging names its own proxy's address, so the two proxies never share an edge-cache key.
-	const proxyOrigin =
-		typeof env.QUESTION_PROXY_ORIGIN === 'string' ? env.QUESTION_PROXY_ORIGIN : QUESTION_ORIGIN;
+	const proxyOrigin = questionProxyOrigin();
 	const url = questionUrl(question, proxy ? proxyOrigin : direct);
 	const headers = new Headers();
 	if (proxy && visitorIp) headers.set('x-transit-visitor-ip', visitorIp);

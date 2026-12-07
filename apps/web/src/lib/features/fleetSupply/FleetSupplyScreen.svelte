@@ -198,7 +198,7 @@
 			<Button
 				type="button"
 				variant="outline"
-				size="cta-sm"
+				size="default"
 				wrap
 				class="w-full"
 				disabled={!canStepBack}
@@ -209,7 +209,7 @@
 			<Button
 				type="button"
 				variant="outline"
-				size="cta-sm"
+				size="default"
 				wrap
 				class="w-full"
 				disabled={!canStepForward}

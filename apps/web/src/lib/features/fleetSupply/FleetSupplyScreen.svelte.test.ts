@@ -159,5 +159,7 @@ describe('FleetSupplyScreen', () => {
 		expect(words).toContain('1 plage sur 2 mesurée (données reçues');
 		expect(words).toContain('1 plage sur 2 mesurée.');
 		expect(words).toContain('Dans 1 plage sur 2,');
+		const prevButton = view.getByRole('button', { name: 'Précédent' });
+		expect(prevButton.className).not.toContain('px-5');
 	});
 });

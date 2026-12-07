@@ -247,4 +247,26 @@ describe('BlockExplorerScreen', () => {
 			true,
 		);
 	});
+
+	it('keeps French line placeholder concise and pager buttons off wide CTA padding', () => {
+		const view = render(BlockExplorerScreen, {
+			props: {
+				city: 'octranspo',
+				provider,
+				date: '2026-11-26',
+				mode: 'line',
+				block: null,
+				vehicle: null,
+				line: null,
+				shifts: null,
+				routes: [{ id: '88', short: '88', long: 'Baseline' }],
+				locale: 'fr',
+			},
+		});
+
+		const lineInput = view.getByRole('combobox', { name: 'Choisir une ligne' });
+		expect(lineInput.getAttribute('placeholder')).toBe('Choisir');
+		const prevLink = view.getByRole('link', { name: 'Précédent' });
+		expect(prevLink.className).not.toContain('px-5');
+	});
 });

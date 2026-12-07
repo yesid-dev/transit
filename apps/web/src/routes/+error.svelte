@@ -12,10 +12,7 @@
 	const is404 = $derived(status === 404);
 
 	const copy = $derived(errorPageCopy[locale]);
-	const detailSign = $derived({
-		signLabel: 'STATION',
-		statusNote: locale === 'fr' ? '// introuvable' : '// not found',
-	});
+	const detailSign = { signLabel: 'STATION' } as const;
 	const localized = (suggestions: readonly { label: string; href: string }[]) =>
 		suggestions.map((suggestion) => ({
 			...suggestion,
@@ -72,7 +69,6 @@
 			return {
 				heading: copy.notFound.heading,
 				body: copy.notFound.description,
-				statusNote: copy.notFound.statusNote,
 				signLabel: 'STATION',
 				suggestions: localized(copy.notFound.suggestions),
 			};

@@ -326,7 +326,7 @@
 		kind: string;
 		vehicle: string;
 		line: string;
-		detail: string;
+		reading: string;
 	};
 </script>
 
@@ -337,7 +337,7 @@
 {#snippet gpsKindCell(row: GpsExampleRow)}{row.kind}{/snippet}
 {#snippet gpsVehicleCell(row: GpsExampleRow)}{row.vehicle}{/snippet}
 {#snippet gpsLineCell(row: GpsExampleRow)}{row.line}{/snippet}
-{#snippet gpsDetailCell(row: GpsExampleRow)}{row.detail}{/snippet}
+{#snippet gpsReadingCell(row: GpsExampleRow)}{row.reading}{/snippet}
 
 {#snippet stateCell(row: RecordTableRow & HealthRow)}
 	{#if row.state === 'published'}<span class="font-semibold"
@@ -851,7 +851,10 @@
 													{locale}
 													title={titles.gpsIntegrity}
 													rowHeader={t('Date', 'Date')}
-													rows={gps.examples}
+													rows={gps.examples.map(({ detail, ...row }) => ({
+														...row,
+														reading: detail,
+													}))}
 													columns={[
 														{
 															key: 'kind',
@@ -866,13 +869,17 @@
 														},
 														{ key: 'line', header: t('Line', 'Ligne'), cell: gpsLineCell },
 														{
-															key: 'detail',
+															key: 'reading',
 															header: t('Reading', 'Relevé'),
-															cell: gpsDetailCell,
+															cell: gpsReadingCell,
 															font: 'body',
 														},
 													]}
 													value="kind"
+													phone={{
+														line: (row) =>
+															`${t('Vehicle', 'Véhicule')} ${row.vehicle} · ${t('Line', 'Ligne')} ${row.line} · ${row.reading}`,
+													}}
 												/>
 											</div>
 										{/if}

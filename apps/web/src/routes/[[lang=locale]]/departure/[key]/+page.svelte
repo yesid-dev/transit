@@ -69,11 +69,30 @@
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
+	let streamedDay = $state<{ source: Promise<string>; value: string } | null>(null);
+	$effect(() => {
+		const pending = data.day;
+		if (typeof pending === 'string') return;
+		let current = true;
+		void pending.then((value) => {
+			if (current) streamedDay = { source: pending, value };
+		});
+		return () => {
+			current = false;
+		};
+	});
+	const activeDay = $derived(
+		typeof data.day === 'string'
+			? data.day
+			: streamedDay?.source === data.day
+				? streamedDay.value
+				: data.fallbackDay,
+	);
 	const initial = $derived({ sections: data.sections });
 	const recovered = recoverReadings(
 		() => (data.mode === 'record' ? initial : null),
 		() => {
-			const { period, identity, day, city } = data;
+			const { period, identity, city } = data;
 			return period && identity
 				? {
 						screen: 'departure',
@@ -81,7 +100,7 @@
 						city,
 						from: period.from,
 						to: period.to,
-						page: new URLSearchParams({ day }).toString(),
+						page: new URLSearchParams({ day: activeDay }).toString(),
 					}
 				: null;
 		},
@@ -113,7 +132,7 @@
 			mode: data.mode,
 			period: data.period,
 			keepPreset: true,
-			setParams: data.mode === 'record' ? { day: data.day } : undefined,
+			setParams: data.mode === 'record' ? { day: activeDay } : undefined,
 		}),
 	);
 	const local = (path: string) => carryFrameState(localizeHref(path, data.lang, data.city), pinned);
@@ -126,7 +145,7 @@
 		url.hash = 'delivery';
 		return frameHref(url, {
 			mode: 'record',
-			period: { from: data.day, to: data.day, preset: null },
+			period: { from: activeDay, to: activeDay, preset: null },
 		});
 	}
 	const recordHref = $derived.by(() => {
@@ -174,7 +193,7 @@
 	);
 	const dayTime = $derived({
 		kind: 'record' as const,
-		label: recordStamp({ from: data.day, to: data.day }, data.lang),
+		label: recordStamp({ from: activeDay, to: activeDay }, data.lang),
 	});
 	const dates = $derived.by(() => {
 		const days: string[] = [];
@@ -183,7 +202,7 @@
 				days.push(day);
 		return days;
 	});
-	const start = $derived(Math.max(0, Math.floor(dates.indexOf(data.day) / 7) * 7));
+	const start = $derived(Math.max(0, Math.floor(dates.indexOf(activeDay) / 7) * 7));
 
 	function dateHref(day: string) {
 		const url = new SvelteURL(pinned);
@@ -367,9 +386,9 @@
 							{#each dates.slice(start, start + 7) as day (day)}
 								<Button
 									href={dateHref(day)}
-									variant={day === data.day ? 'default' : 'outline'}
+									variant={day === activeDay ? 'default' : 'outline'}
 									class="min-h-11 min-w-11"
-									aria-current={day === data.day ? 'date' : undefined}
+									aria-current={day === activeDay ? 'date' : undefined}
 									aria-label={longDate(day, data.lang)}>{compactServiceDay(day, data.lang)}</Button
 								>
 							{/each}
@@ -398,11 +417,27 @@
 						{/snippet}
 					</RecordCard>
 				{:then result}
+					{@const unscheduledStopDay =
+						section === 'stops' &&
+						result.kind === 'answer' &&
+						result.answer.form === 'series' &&
+						!result.lastGood &&
+						!result.cacheStale &&
+						result.answer.evidence.days_included.includes(activeDay) &&
+						result.answer.cells.every(({ evidence }) => evidence.counts.scheduled === 0)}
+					{@const keepReserve =
+						result.kind === 'busy' ||
+						(section !== 'stops' && result.kind === 'answer') ||
+						(section === 'stops' &&
+							result.kind === 'answer' &&
+							!unscheduledStopDay &&
+							result.answer.form === 'series' &&
+							result.answer.cells.length > 0)}
 					<RecordCard
 						interactive={section === 'stops' && dates.length > 0}
 						title={heading}
 						stamp={section === 'stops' ? dayTime : recordTime}
-						reserve={shapes[section]}
+						reserve={keepReserve ? shapes[section] : undefined}
 					>
 						<div class="grid min-w-0 gap-3">
 							{@render dayChoices()}
@@ -411,8 +446,8 @@
 							{:else}
 								{@const reading = result.answer}
 								{#if result.lastGood}<p>{lastGoodNote[data.lang]}</p>{/if}
-								{#if section === 'stops' && reading.form === 'series' && !result.lastGood && !result.cacheStale && reading.evidence.days_included.includes(data.day) && reading.cells.every(({ evidence }) => evidence.counts.scheduled === 0)}
-									<p>{unscheduledDepartureDay(data.day, data.lang)}</p>
+								{#if unscheduledStopDay}
+									<p>{unscheduledDepartureDay(activeDay, data.lang)}</p>
 								{:else if section === 'stops' && reading.form === 'series' && reading.cells.length}
 									{@const stopId = reading.cells.find(({ key }) => typeof key.stop === 'string')
 										?.key.stop}

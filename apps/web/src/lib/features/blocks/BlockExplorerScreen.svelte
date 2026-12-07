@@ -294,7 +294,7 @@
 					options={routeOptions}
 					bind:value={selectedLine}
 					label={t('Choose a line', 'Choisir une ligne')}
-					placeholder={t('Select a line', 'Sélectionner une ligne')}
+					placeholder={t('Select a line', 'Choisir')}
 					emptyLabel={t('No matching lines', 'Aucune ligne correspondante')}
 					clearLabel={t('Clear line', 'Effacer la ligne')}
 				/>
@@ -335,7 +335,7 @@
 					href={prevDayHref ?? undefined}
 					disabled={!prevDayHref}
 					variant="outline"
-					size="cta-sm"
+					size="default"
 					wrap
 					class="w-full"
 					onclick={() => context?.closeSheet()}
@@ -346,7 +346,7 @@
 					href={nextDayHref ?? undefined}
 					disabled={!nextDayHref}
 					variant="outline"
-					size="cta-sm"
+					size="default"
 					wrap
 					class="w-full"
 					onclick={() => context?.closeSheet()}

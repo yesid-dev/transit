@@ -71,10 +71,17 @@ export function presentHourCell(value: number, locale: Locale) {
 	>;
 	const upper = floors[level];
 	const percent = value * 100;
-	const crosses = upper !== undefined && Math.round(percent) >= upper * 100;
-	const text = crosses
-		? `<${intl.number(locale).format(upper * 100)}`
-		: intl.number(locale, { maximumFractionDigits: 0 }).format(percent);
+	const whole =
+		upper !== undefined && Math.round(percent) >= upper * 100
+			? Math.floor(percent)
+			: Math.round(percent);
+	const formatWhole = (n: number) => intl.number(locale, { maximumFractionDigits: 0 }).format(n);
+	const text =
+		value > 0 && whole === 0
+			? `<${formatWhole(1)}`
+			: value < 1 && whole >= 100
+				? `>${formatWhole(99)}`
+				: formatWhole(whole);
 	const rounded = Math.round(percent * 10) / 10;
 	const share =
 		upper !== undefined && rounded >= upper * 100
@@ -83,10 +90,7 @@ export function presentHourCell(value: number, locale: Locale) {
 	return {
 		level,
 		share,
-		text:
-			crosses && rounded < upper * 100
-				? intl.number(locale, { maximumFractionDigits: 1 }).format(percent)
-				: text,
+		text,
 	};
 }
 
