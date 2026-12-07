@@ -1,5 +1,5 @@
 import type { Locale } from '#lib/i18n/index.ts';
-import type { GeocodeSuggestion } from '#lib/geocode/types.ts';
+import { geocodeSuggestionsSchema, type GeocodeSuggestion } from '#lib/geocode/types.ts';
 import { canSearchAddresses } from './transitSearch.ts';
 
 export interface AddressAnswer {
@@ -41,7 +41,7 @@ export function createAddressLookup(where: () => { providerId: string; locale: L
 					`/api/geocode?provider=${encodeURIComponent(providerId)}&lang=${locale}&q=${encodeURIComponent(query)}&suggest=1&limit=2`,
 				);
 				if (!response.ok) return settle('failed');
-				const payload = (await response.json()) as { results?: GeocodeSuggestion[] };
+				const payload = geocodeSuggestionsSchema.parse(await response.json());
 				settle('done', payload.results ?? []);
 			} catch {
 				settle('failed');

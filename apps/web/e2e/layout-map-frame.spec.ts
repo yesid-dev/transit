@@ -289,7 +289,7 @@ test('the hidden desktop controls rail paints no scrollbar over the loading map 
 	await expect(rail).toHaveCSS('overflow-y', 'clip');
 	await expect(rail).toHaveCSS('pointer-events', 'none');
 	expect(await rail.boundingBox()).toEqual(size);
-	expect(await rail.evaluate((node) => node.offsetWidth - node.clientWidth)).toBe(0);
+	expect(await rail.evaluate((node: HTMLElement) => node.offsetWidth - node.clientWidth)).toBe(0);
 
 	await controls.evaluate((node) => node.setAttribute('data-map-rail-visible', 'true'));
 	await expect(rail).toHaveCSS('overflow-y', 'auto');

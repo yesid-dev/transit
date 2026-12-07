@@ -296,13 +296,13 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 			const page = await context.newPage();
 			await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
 			await page.addInitScript(() => {
-				(window as unknown as { __cls?: number }).__cls = 0;
+				(window as typeof window & { __cls?: number }).__cls = 0;
 				new PerformanceObserver((list) => {
 					for (const entry of list.getEntries() as Array<
 						PerformanceEntry & { hadRecentInput?: boolean; value?: number }
 					>) {
 						if (!entry.hadRecentInput) {
-							(window as unknown as { __cls: number }).__cls += entry.value ?? 0;
+							(window as typeof window & { __cls: number }).__cls += entry.value ?? 0;
 						}
 					}
 				}).observe({ type: 'layout-shift', buffered: true });
@@ -336,7 +336,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 				.toBeGreaterThanOrEqual(0.99);
 			const heightAfter = (await ground.boundingBox())!.height;
 			expect(heightAfter).toBeCloseTo(heightBefore, 0);
-			const cls = await page.evaluate(() => (window as unknown as { __cls: number }).__cls);
+			const cls = await page.evaluate(() => (window as typeof window & { __cls: number }).__cls);
 			expect(cls).toBe(0);
 
 			await page.goto('/stops?provider=stm');

@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { vectorStyleFromBasemap } from '../src/lib/components/map/basemap';
+import { isoUtc } from '../src/lib/schemas/types';
 import { recordCorridorSideShade } from '../src/lib/features/map/recordMarkSizes';
 import { deltaE00, labHue } from './colour-distance';
 import { test } from './layout-test';
@@ -144,7 +145,11 @@ test('map fills share the grid’s hue order, stay distinct from early, and sepa
 	await page.goto('/network?provider=stm');
 	const theme = info.project.use.colorScheme === 'dark' ? 'dark' : 'light';
 	const basemap = vectorStyleFromBasemap(
-		{ url: 'fixture.pmtiles', attribution: '', generated_utc: '2026-11-21T00:00:00Z' },
+		{
+			url: 'fixture.pmtiles',
+			attribution: '',
+			generated_utc: isoUtc().parse('2026-11-21T00:00:00Z'),
+		},
 		theme,
 	);
 	const grounds = [

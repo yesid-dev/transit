@@ -51,7 +51,6 @@
 		recordPercent,
 		recordStamp,
 	} from '#lib/site/presenter.ts';
-	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import type {
 		EngineResult,
 		RecordAnswer as EngineAnswer,
@@ -97,7 +96,7 @@
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	const agency = $derived(agencyName(operator, page.data.provider));
 	const term = $derived(overviewCopy[locale]);
-	const provider = $derived(page.data.provider as PublicCity | undefined);
+	const provider = $derived(page.data.provider);
 	const hasAlertFeed = $derived(providerHasAlerts(provider));
 	const officialAlertsUrl = $derived(hasAlertFeed ? undefined : provider?.alert_links[locale]);
 	const stopCode = $derived(code || stop.id);

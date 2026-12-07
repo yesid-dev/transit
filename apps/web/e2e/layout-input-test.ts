@@ -16,7 +16,7 @@ export const test = base.extend<{ inputEvents: InputEventRecord[] }>({
 				const record = (value: Record<string, unknown>) => {
 					if (sent++ >= 1000) return;
 					const bridge = (
-						window as unknown as {
+						window as typeof window & {
 							__transitInputEvidence(value: Record<string, unknown>): Promise<void>;
 						}
 					).__transitInputEvidence;

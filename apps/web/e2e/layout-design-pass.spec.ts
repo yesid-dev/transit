@@ -420,7 +420,10 @@ async function expectReadingStructure(page: Page, provider: string, locale: stri
 	const links = await main.locator('a[href]').evaluateAll((anchors) =>
 		anchors.map((anchor) => ({
 			href: anchor.getAttribute('href')!,
-			target: anchor.hash ? Boolean(document.getElementById(anchor.hash.slice(1))) : true,
+			target:
+				anchor instanceof HTMLAnchorElement && anchor.hash
+					? Boolean(document.getElementById(anchor.hash.slice(1)))
+					: true,
 		})),
 	);
 	for (const { href, target } of links) {

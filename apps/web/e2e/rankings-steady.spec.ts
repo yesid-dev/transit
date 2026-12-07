@@ -54,7 +54,10 @@ for (const [name, dates, rows, verdict] of [
 				() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
 			);
 			const total = await page.evaluate(() =>
-				(window as unknown as { rankingShifts: number[] }).rankingShifts.reduce((a, b) => a + b, 0),
+				(window as typeof window & { rankingShifts: number[] }).rankingShifts.reduce(
+					(a, b) => a + b,
+					0,
+				),
 			);
 			expect(total).toBeLessThanOrEqual(0.01);
 		} finally {

@@ -38,7 +38,7 @@ for (const [scheme, forcedColors] of [
 			};
 			const draw = CanvasRenderingContext2D.prototype.drawImage;
 			CanvasRenderingContext2D.prototype.drawImage = function (
-				...args: [CanvasImageSource, number, number, number, number]
+				...args: [CanvasImageSource, number, number, ...number[]]
 			) {
 				const [source, x, y, size] = args;
 				if (this.canvas.dataset.slot === 'vehicle-overlay' && source instanceof HTMLCanvasElement)

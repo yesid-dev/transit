@@ -8,6 +8,7 @@ import {
 	cacheNameFor,
 	isNavigationRequest,
 	isShellAsset,
+	parseKillFlag,
 	precachePathnames,
 	shouldIntercept,
 	shouldKill,
@@ -158,7 +159,7 @@ async function fetchKillFlag(): Promise<KillFlag | null> {
 	try {
 		const res = await fetch(KILL_FLAG_PATH, { cache: 'no-store' });
 		if (!res.ok) return null;
-		return (await res.json()) as KillFlag;
+		return parseKillFlag(await res.json());
 	} catch {
 		return null;
 	}

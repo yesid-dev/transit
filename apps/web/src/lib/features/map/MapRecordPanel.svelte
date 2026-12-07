@@ -5,7 +5,8 @@
 	import { distanceReading } from '#lib/site/presenter.ts';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import type { Map as MapLibreMap } from 'maplibre-gl';
-	import { MAP_RECORD_STATE } from './recordMapAnswer';
+	import { z } from 'zod';
+	import { MAP_RECORD_STATE, mapRecordAnswer } from './recordMapAnswer';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { Badge } from '@yesid/ui/badge';
 	import { Card } from '@yesid/ui/card';
@@ -35,9 +36,8 @@
 	import { recordLayerLabels } from './map.copy';
 	import { focusCoordinate } from './mapCamera';
 	import type { NearMeOrigin } from './mapNearMeController.svelte';
-	import type { MapRecordAnswer } from './recordMapAnswer';
 	import { corridorMapAnswer, indexCorridorPaths, type CorridorIndex } from './corridorMap';
-	import type { RecordLayerAnswer } from './recordLayerAnswer';
+	import { recordLayerAnswer } from './recordLayerAnswer';
 	import type { MapReportCamera } from './mapReportCamera';
 	import { measureMapFocusInset } from './mapFocusInset';
 	import {
@@ -68,6 +68,12 @@
 		recordStops,
 		type RecordMapLayer,
 	} from './recordMap';
+
+	/** `/api/map-record`: the answer, and whether it is the last good one kept while the Engine is away. */
+	const mapRecordResponse = z.intersection(
+		mapRecordAnswer.or(recordLayerAnswer),
+		z.object({ stale: z.boolean().optional() }),
+	);
 
 	interface Props {
 		map: MapLibreMap | null;
@@ -223,7 +229,7 @@
 	const scheduleOnly = $derived(lineIsScheduleOnly(provider, line, routeTypes.get(line) ?? null));
 	let request = $state.raw<{
 		key: string;
-		answer: ((MapRecordAnswer | RecordLayerAnswer) & { stale?: boolean }) | null;
+		answer: z.infer<typeof mapRecordResponse> | null;
 		chooseLine?: boolean;
 	} | null>(null);
 	const answer = $derived(request?.key === scope ? request.answer : null);
@@ -348,8 +354,7 @@
 					return;
 				}
 				if (!response.ok) throw new Error('Record unavailable');
-				const answer: (MapRecordAnswer | RecordLayerAnswer) & { stale?: boolean } =
-					await response.json();
+				const answer = mapRecordResponse.parse(await response.json());
 				if (!controller.signal.aborted) request = { key, answer };
 			})
 			.catch(() => {

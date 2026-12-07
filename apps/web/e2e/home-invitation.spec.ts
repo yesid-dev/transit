@@ -150,7 +150,7 @@ async function scrollToEnd(page: Page) {
 		);
 	}
 	await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
-	return page.evaluate(() => (window as unknown as { homeShifts: unknown[] }).homeShifts);
+	return page.evaluate(() => (window as typeof window & { homeShifts: unknown[] }).homeShifts);
 }
 
 test('the ground reserves its height flush on the footer and reveals props when the footer enters view', async ({

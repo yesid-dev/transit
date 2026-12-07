@@ -8,6 +8,8 @@ import type {
 	CaptureTripReport,
 } from '../src/lib/live/captureSnapshot';
 
+export type CaptureAlert = NonNullable<CaptureSnapshot['alerts']>[number];
+
 export const captureUrl = /\/api\/live\?city=[a-z0-9_-]+$/;
 export const liveTripsUrl = /\/api\/live-trips\?city=[a-z0-9_-]+&/;
 // The Overview's Live now card reads a summary the Worker works out from the capture.

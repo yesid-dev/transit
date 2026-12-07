@@ -205,7 +205,7 @@ for (const locale of PUBLISHED_LOCALES) {
 		// Reduced motion (the suite's default): nothing on the surface animated in. The click
 		expect(
 			await detail.evaluate((surface) =>
-				(window as unknown as { started: Element[] }).started
+				(window as typeof window & { started: Element[] }).started
 					.filter((target) => target.contains(surface) || surface.contains(target))
 					.map((target) => target.getAttribute('class')),
 			),

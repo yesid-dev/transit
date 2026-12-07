@@ -17,9 +17,7 @@
 
 	const locale = getLocale();
 	const copy = $derived(roadmapCopy[locale]);
-	const provider = $derived(
-		typeof page.data.providerId === 'string' ? page.data.providerId : undefined,
-	);
+	const provider = $derived(page.data.providerId);
 
 	function screenLink(key: RoadmapScreen) {
 		const item =

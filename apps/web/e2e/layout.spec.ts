@@ -99,7 +99,7 @@ for (const locale of ['en', 'fr'] as const)
 						.toBeGreaterThan(0);
 					const point = await page.evaluate(() =>
 						(
-							window as unknown as {
+							window as typeof window & {
 								__transitMap: { project(c: [number, number]): { x: number; y: number } };
 							}
 						).__transitMap.project([-73.59, 45.51]),

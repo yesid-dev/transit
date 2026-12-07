@@ -170,15 +170,18 @@ test('opening vehicle details keeps the global map report timestamp @layout', as
 	await expect
 		.poll(() =>
 			page.evaluate(() => {
-				const probe = (window as unknown as { __transitMap?: { loaded: boolean; moving: boolean } })
-					.__transitMap;
+				const probe = (
+					window as typeof window & { __transitMap?: { loaded: boolean; moving: boolean } }
+				).__transitMap;
 				return Boolean(probe?.loaded && !probe.moving);
 			}),
 		)
 		.toBe(true);
 	const point = await page.evaluate(() =>
 		(
-			window as unknown as { __transitMap: { project(point: number[]): { x: number; y: number } } }
+			window as typeof window & {
+				__transitMap: { project(point: number[]): { x: number; y: number } };
+			}
 		).__transitMap.project([-73.59, 45.51]),
 	);
 	const trips = page.waitForResponse(tripScope);

@@ -1,4 +1,5 @@
 import { WAITING_KINDS } from '#lib/site/ready.ts';
+import { z } from 'zod';
 import { untrack } from 'svelte';
 import { beforeNavigate } from '$app/navigation';
 import { SvelteMap, SvelteSet, SvelteURLSearchParams } from 'svelte/reactivity';
@@ -22,7 +23,16 @@ export type RecoveryQuery = DateWindow & {
 	page?: string;
 };
 
-type Settled = { kind?: unknown; retryAfterMs?: number } | null | undefined;
+/** What recovery reads from a settled reading: its kind and, when busy, how long to wait. */
+const settledSchema = z
+	.object({
+		kind: z.string().optional().catch(undefined),
+		retryAfterMs: z.number().optional().catch(undefined),
+	})
+	.catch({});
+type Settled = z.infer<typeof settledSchema>;
+/** `/api/record-recovery` answers each reading it asked again by its place. */
+const recoveredReadingsSchema = z.record(z.string(), z.unknown());
 const waitingKinds = WAITING_KINDS;
 
 /**
@@ -69,8 +79,8 @@ export function recoverReadings<T extends object>(
 		const query = current && untrack(() => getQuery(current));
 		if (!current || !query) return;
 		const isWaiting = (result: Settled) =>
-			waitingKinds.has(String(result?.kind)) ||
-			(query.screen === 'departure' && result?.kind === 'unreachable');
+			waitingKinds.has(String(result.kind)) ||
+			(query.screen === 'departure' && result.kind === 'unreachable');
 		const initial: T = current;
 		const readings = readingPaths(initial);
 		if (!readings.size) return;
@@ -87,8 +97,8 @@ export function recoverReadings<T extends object>(
 		let releaseRetry: (() => void) | undefined;
 
 		function rememberWindow(path: string, result: Settled) {
-			const delay = result?.retryAfterMs;
-			if (result?.kind === 'busy' && delay !== undefined && Number.isFinite(delay))
+			const delay = result.retryAfterMs;
+			if (result.kind === 'busy' && delay !== undefined && Number.isFinite(delay))
 				windows.set(path, Date.now() + Math.min(60_000, Math.max(0, delay)));
 		}
 
@@ -122,14 +132,15 @@ export function recoverReadings<T extends object>(
 				]);
 				const response = await fetch(`/api/record-recovery?${params}`, { signal });
 				if (!response.ok) return;
-				const results: Record<string, Settled> = await response.json();
+				const results = recoveredReadingsSchema.parse(await response.json());
 				if (signal.aborted) return;
 				for (const [path, result] of Object.entries(results)) {
 					// Readings that come with another (stop names with their ranking) replace theirs.
 					if (!readings.has(path)) continue;
-					rememberWindow(path, result);
-					if (isWaiting(result)) continue;
-					if (waiting.delete(path) && result?.kind === 'unreachable') failed.add(path);
+					const settled = settledSchema.parse(result);
+					rememberWindow(path, settled);
+					if (isWaiting(settled)) continue;
+					if (waiting.delete(path) && settled.kind === 'unreachable') failed.add(path);
 					answers.set(path, Promise.resolve(result));
 				}
 				if (!waiting.size) recordRecovered?.();
@@ -218,11 +229,11 @@ export function recoverReadings<T extends object>(
 
 		const settled = [...readings].map(async ([path, reading]) => {
 			try {
-				const result = (await reading) as Settled;
+				const result = settledSchema.parse(await reading);
 				rememberWindow(path, result);
 				return [path, result] as const;
 			} catch {
-				return [path, null] as const;
+				return [path, settledSchema.parse(null)] as const;
 			}
 		});
 		void Promise.all(settled).then((results) => {
@@ -231,7 +242,7 @@ export function recoverReadings<T extends object>(
 				if (!isWaiting(result)) continue;
 				queue(path, 0);
 				// A reading cut at its limit waits like a busy one while it is asked again.
-				if (result?.kind === 'timeout' && query.screen !== 'departure')
+				if (result.kind === 'timeout' && query.screen !== 'departure')
 					answers.set(path, Promise.resolve({ kind: 'busy' }));
 			}
 			if (!waiting.size) return;

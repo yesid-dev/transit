@@ -10,11 +10,8 @@ type Probe = {
 	pitch: number;
 	setOrientation(bearing: number, pitch: number): void;
 };
-declare global {
-	interface Window {
-		__transitMap: Probe;
-	}
-}
+/** The map's test probe, installed by the e2e build. */
+type ProbeWindow = Window & { __transitMap?: Probe };
 const providers = JSON.parse(readFileSync(new URL('./providers.json', import.meta.url), 'utf8'))
 	.providers as { id: string }[];
 const epoch = Date.parse(
@@ -29,7 +26,9 @@ for (const provider of providers)
 			await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
 			await page.clock.setFixedTime(epoch + 30_000);
 			await page.goto(localizeHref(`/map?provider=${provider.id}`, locale));
-			await expect.poll(() => page.evaluate(() => window.__transitMap?.loaded)).toBe(true);
+			await expect
+				.poll(() => page.evaluate(() => (window as ProbeWindow).__transitMap?.loaded))
+				.toBe(true);
 			const t = copy[locale];
 			const north = page.getByRole('button', { name: t.northControl, exact: true });
 			const canvas = page.getByRole('region', { name: t.mapCanvasLabel, exact: true });
@@ -48,7 +47,7 @@ for (const provider of providers)
 				await expect(north).toBeFocused();
 			}
 			const before = await Promise.all(neighbours.map((el) => el.boundingBox()));
-			await page.evaluate(() => window.__transitMap.setOrientation(35, 30));
+			await page.evaluate(() => (window as ProbeWindow).__transitMap!.setOrientation(35, 30));
 			await expect(north).toBeVisible();
 			const northBox = (await north.boundingBox())!;
 			expect(northBox.width).toBe(44);
@@ -71,13 +70,18 @@ for (const provider of providers)
 			await expect(page.getByRole('region', { name: t.mapCanvasLabel })).toBeFocused();
 			await expect(page.getByRole('status').filter({ hasText: t.northStatus })).toBeVisible();
 			await expect
-				.poll(() => page.evaluate(() => [window.__transitMap.bearing, window.__transitMap.pitch]))
+				.poll(() =>
+					page.evaluate(() => {
+						const probe = (window as ProbeWindow).__transitMap!;
+						return [probe.bearing, probe.pitch];
+					}),
+				)
 				.toEqual([0, 0]);
-			await page.evaluate(() => window.__transitMap.setOrientation(0, 20));
+			await page.evaluate(() => (window as ProbeWindow).__transitMap!.setOrientation(0, 20));
 			await north.click();
 			await expect(north).toHaveCount(0);
 			await expect(page.getByRole('region', { name: t.mapCanvasLabel })).toBeFocused();
-			await page.evaluate(() => window.__transitMap.setOrientation(-20, 0));
+			await page.evaluate(() => (window as ProbeWindow).__transitMap!.setOrientation(-20, 0));
 			await tabToNorth();
 			await page.keyboard.press('Space');
 			await expect(north).toHaveCount(0);

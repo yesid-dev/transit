@@ -502,7 +502,7 @@ test('Data health opens the agency figures from a previously copied Network link
 });
 
 for (const width of [390, 1024, 1440]) {
-	for (const locale of ['en', 'fr']) {
+	for (const locale of ['en', 'fr'] as const) {
 		const fr = locale === 'fr';
 		const path = fr ? '/fr' : '';
 		const provider = fr ? 'octranspo' : 'stm';

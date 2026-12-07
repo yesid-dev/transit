@@ -81,6 +81,7 @@ async function richRecordFixture(page: Page) {
 						short: 'Jean-Talon Station',
 						lat: 45.5468,
 						lon: -73.6208,
+						source: 'geo_ca',
 						precision: 'address',
 					},
 				],

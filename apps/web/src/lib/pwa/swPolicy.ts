@@ -64,6 +64,13 @@ export function shouldIntercept(
 	return isNavigationRequest(req) || isShellAsset(url, precachedAssets);
 }
 
+/** Reads the kill flag file's JSON: anything but an object is no flag. */
+export function parseKillFlag(value: unknown): KillFlag | null {
+	if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+	const { disabled } = value as Record<string, unknown>;
+	return typeof disabled === 'boolean' ? { disabled } : {};
+}
+
 export function shouldKill(flag: KillFlag | null | undefined): boolean {
 	return flag?.disabled === true;
 }

@@ -46,12 +46,12 @@ test.describe('search before its index arrives', () => {
 			});
 			await page.addInitScript(() => {
 				const shifts: number[] = [];
-				(window as unknown as { searchShifts: number[] }).searchShifts = shifts;
+				(window as typeof window & { searchShifts: number[] }).searchShifts = shifts;
 				new PerformanceObserver((list) => {
-					for (const entry of list.getEntries() as unknown as {
+					for (const entry of list.getEntries() as (PerformanceEntry & {
 						value: number;
 						hadRecentInput: boolean;
-					}[])
+					})[])
 						if (!entry.hadRecentInput) shifts.push(entry.value);
 				}).observe({ type: 'layout-shift', buffered: true });
 			});
@@ -66,7 +66,7 @@ test.describe('search before its index arrives', () => {
 				() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
 			);
 			const shifts = await page.evaluate(
-				() => (window as unknown as { searchShifts: number[] }).searchShifts,
+				() => (window as typeof window & { searchShifts: number[] }).searchShifts,
 			);
 			expect(shifts.reduce((sum, value) => sum + value, 0)).toBeLessThan(0.01);
 		});

@@ -240,7 +240,9 @@ it.each([
 it('sends an address only on request and focuses the address result', async () => {
 	const fetch = vi.fn(async () =>
 		Response.json({
-			results: [{ label: '100 Casgrain', lat: 45.52, lon: -73.6, precision: 'address' }],
+			results: [
+				{ label: '100 Casgrain', lat: 45.52, lon: -73.6, source: 'geo_ca', precision: 'address' },
+			],
 		}),
 	);
 	vi.stubGlobal('fetch', fetch);
