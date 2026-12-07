@@ -154,9 +154,10 @@ def month_rollup(
     if not re.fullmatch(r"[0-9]{4}-[0-9]{2}", month):
         raise ValueError("Invalid month")
     markers = store.list_glob(conn, months_directory(store, city), f"{month}-*/manifest.json")
+    present_markers = set(markers)
     best: tuple[int, str, dict[str, str], tuple[date, ...]] | None = None
     for marker in markers:
-        payload = store.read_bytes(conn, marker)
+        payload = store.read_bytes(conn, marker, present=present_markers)
         parsed = None if payload is None else month_receipt(payload, city, month)
         if parsed is None:
             continue

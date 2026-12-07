@@ -314,11 +314,13 @@ class Question:
             raise ValueError("provide a city and an ordered service date range")
         family, _ = SELECTIONS[self.measure]
         if (
-            self.measure in STRETCH_MEASURES or self.measure == CLEAR_RUN_TIME_LOST
+            family.id in (STRETCH_ID, CLEAR_RUN_ID)
             or self.group in ("line_stop", "stretch")
         ):
             if not self.layer_map:
                 raise ValueError("clear runs and waits by line and stop require their map view")
+        if family.evaluator is None and family.query is not None and not self.layer_map:
+            raise ValueError(f"{self.measure} requires a supported map view")
         map_reading = self.map_view and (self.measure, self.group) in MAP_READINGS
         if self.time_band is not None and (
             self.time_band != "all" and self.time_band not in {period.id for period in PERIODS}
