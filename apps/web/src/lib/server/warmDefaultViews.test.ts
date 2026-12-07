@@ -310,8 +310,9 @@ describe('warm-default-views 12-city scalability', () => {
 		expect(result.budgetReached).toBe(true);
 		expect(result.ok).toBe(true);
 		expect(batchesLogged[0]).toEqual({ city: 'alpha', pass: 'default' });
-		// Incomplete cities must not be persisted as warmed, and cold views are listed truthfully.
+		// Incomplete cities must not be persisted as warmed, and cold views/cities are listed truthfully.
 		expect(result.savedCities).toEqual([]);
+		expect(result.coldCities).toEqual(['alpha', 'beta']);
 		expect(result.coldUrls.length).toBeGreaterThan(0);
 		expect(result.coldUrls.some((url) => url.includes('/v2/beta/'))).toBe(true);
 	});
@@ -484,11 +485,137 @@ describe('warm-default-views 12-city scalability', () => {
 		});
 
 		expect(result.budgetReached).toBe(false);
+		expect(result.pressureYielded).toBe(false);
 		expect(result.busyRetries).toBe(2);
 		expect(result.coldUrls).toEqual([]);
 		expect(result.requests.map((r) => r.outcome)).toEqual(['answered', 'answered']);
 		expect(result.requests[0]?.busyRetries).toBe(2);
-		expect(waits).toEqual([2_000, 3_000, 150]);
+		// Retry-After backs off exponentially on repeated busy refusals for the same view.
+		expect(waits).toEqual([2_000, 6_000, 150]);
+	});
+
+	it('stops a batch early under sustained visitor pressure and leaves the remaining views cold', async () => {
+		let clock = 0;
+		const waits: number[] = [];
+		const seen: string[] = [];
+		const urls = [
+			'https://example.test/v2/demo/1',
+			'https://example.test/v2/demo/2',
+			'https://example.test/v2/demo/3',
+		];
+		const result = await warmQuestions(urls, {
+			now: () => clock,
+			pacingMs: 150,
+			maxBusyRetries: 5,
+			maxBatchBusyRetries: 3,
+			wait: async (ms) => {
+				waits.push(ms);
+				clock += ms;
+			},
+			fetcher: async (address) => {
+				seen.push(String(address));
+				if (String(address) === urls[0]) {
+					return Response.json({ ok: true });
+				}
+				return Response.json(
+					{ message: 'busy, try again' },
+					{ status: 503, headers: { 'retry-after': '2' } },
+				);
+			},
+		});
+
+		expect(result.budgetReached).toBe(false);
+		expect(result.pressureYielded).toBe(true);
+		expect(result.busyRetries).toBe(3);
+		expect(result.busyReasons).toEqual({ busy: 4 });
+		expect(result.requests.map((r) => r.outcome)).toEqual(['answered']);
+		expect(result.coldUrls).toEqual([urls[1], urls[2]]);
+		expect(waits).toEqual([150, 2_000, 4_000, 8_000]);
+		expect(seen).toEqual([urls[0], urls[1], urls[1], urls[1], urls[1]]);
+	});
+
+	it('logs coldCities and per-reason warm refusal counts when a city yields under pressure in runWarm', async () => {
+		const cleanRoot = await makeTempDir('warm-clean-');
+		const stateDir = await makeTempDir('warm-state-');
+		await writeCityManifest(cleanRoot, 'alpha', '2026-11-20', '13');
+		const oneProvider = [providers[0]!];
+		const lines: Record<string, unknown>[] = [];
+		const baseFetcher = makeFakeFetcher(oneProvider);
+		const result = await runWarm(['--max-minutes', '10'], {
+			env: {
+				ENGINE_CLEAN_ROOT: cleanRoot,
+				ENGINE_CLEANING_VERSION: '13',
+				STATE_DIRECTORY: stateDir,
+			},
+			nowDate: fixedNow,
+			wait: async () => {},
+			log: (line) => {
+				lines.push(JSON.parse(line) as Record<string, unknown>);
+			},
+			fetcher: async (address, options) => {
+				const url = new URL(address);
+				if (url.pathname !== '/v2/cities') {
+					return Response.json(
+						{ message: 'busy, try again' },
+						{
+							status: 503,
+							headers: {
+								'retry-after': '2',
+								'x-transit-warm-reason': 'visitor_active',
+							},
+						},
+					);
+				}
+				return baseFetcher(address, options);
+			},
+		});
+
+		expect(result.ok).toBe(true);
+		expect(result.pressureYielded).toBe(true);
+		expect(result.savedCities).toEqual([]);
+		expect(result.coldCities).toEqual(['alpha']);
+		expect(lines.some((entry) => entry.warmRefusalReason === 'visitor_active')).toBe(true);
+		const summary = lines.at(-1);
+		expect(summary?.coldCities).toEqual(['alpha']);
+	});
+
+	it('keeps warming a city when views succeed after occasional busy retries', async () => {
+		let clock = 0;
+		const attempts = new Map<string, number>();
+		const urls = Array.from({ length: 12 }, (_, idx) => `https://example.test/v2/demo/${idx + 1}`);
+		const result = await warmQuestions(urls, {
+			now: () => clock,
+			pacingMs: 0,
+			maxBusyRetries: 4,
+			maxBatchBusyRetries: 3,
+			wait: async (ms) => {
+				clock += ms;
+			},
+			fetcher: async (address) => {
+				const key = String(address);
+				const count = (attempts.get(key) ?? 0) + 1;
+				attempts.set(key, count);
+				if (count === 1) {
+					return Response.json(
+						{ message: 'busy, try again' },
+						{
+							status: 503,
+							headers: {
+								'retry-after': '2',
+								'x-transit-warm-reason': 'visitor_active',
+							},
+						},
+					);
+				}
+				return Response.json({ ok: true });
+			},
+		});
+
+		expect(result.pressureYielded).toBe(false);
+		expect(result.coldUrls).toEqual([]);
+		expect(result.busyRetries).toBe(12);
+		expect(result.busyReasons).toEqual({ visitor_active: 12 });
+		expect(result.requests.every((r) => r.outcome === 'answered')).toBe(true);
 	});
 
 	it('stops cleanly and lists cold views when Retry-After would exceed the time budget', async () => {
@@ -518,7 +645,7 @@ describe('warm-default-views 12-city scalability', () => {
 			},
 		});
 
-		// First busy waits 4s (t=5s); second busy needs 4s (5+4 >= 7s budget) so it stops without sleeping.
+		// First busy waits 4s (t=5s); second busy needs 8s (4s * 2, 5+8 >= 7s budget) so it stops without sleeping.
 		expect(result.budgetReached).toBe(true);
 		expect(result.busyRetries).toBe(1);
 		expect(waits).toEqual([4_000]);
