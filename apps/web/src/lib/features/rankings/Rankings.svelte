@@ -51,7 +51,7 @@
 	import { pinnedRecordUrl } from '../record/recordScreen.ts';
 	import { createSettledAwait } from '../record/settledRecord.svelte.ts';
 	import { recordOutcome } from '../record/recordOutcome.ts';
-	import { recordStateFor } from '../record/recordStates.ts';
+	import { recordState, recordStateFor } from '../record/recordStates.ts';
 	import { recordAvailabilityReader } from '#lib/site/dayOneRecordContext.ts';
 	import {
 		cautiousOrder,
@@ -330,6 +330,21 @@
 		const missing = data.evidence.days_measured.length ? 'unknown' : 'not_measured';
 		return recordStateFor(data.state ?? (reasons.length === 1 ? reasons[0] : missing));
 	}
+	function emptySentence(data: RankingsRecord) {
+		const state = resultState(data);
+		if (state === 'low_coverage') {
+			const text = data.state_text?.[locale] ?? recordState('low_coverage')[locale];
+			return text.endsWith('.') ? text : `${text}.`;
+		}
+		if (data.state === 'no_frequent_periods' && data.state_text?.[locale]) {
+			const text = data.state_text[locale];
+			return text.endsWith('.') ? text : `${text}.`;
+		}
+		return t(
+			'No entries can be ranked on these dates.',
+			'Aucun élément ne peut être classé à ces dates.',
+		);
+	}
 
 	function domain(data: RankingsRecord): [number, number] {
 		if (measure !== reporting && measure !== 'median_delay' && measure !== 'excess_wait_time')
@@ -513,10 +528,7 @@
 		<RecordAnswer
 			{locale}
 			value={null}
-			sentence={t(
-				'No entries can be ranked on these dates.',
-				'Aucun élément ne peut être classé à ces dates.',
-			)}
+			sentence={emptySentence(data)}
 			state={resultState(data)}
 			time={stamp}
 			{actions}

@@ -290,6 +290,74 @@ it('reads an excess-wait ranking that leaves out lines with no frequent periods'
 	expect(recordMessage(result!, 'fr')).toBe(reason_text.fr);
 });
 
+it('reads a ranking where every candidate is excluded for low coverage', async () => {
+	const url = new URL(
+		`https://transit1.yesid.dev/rankings?kind=line&measure=excess_wait_time&${dates}`,
+	);
+	const evidence = {
+		start_date: '2026-10-15',
+		end_date: '2026-11-21',
+		days_included: ['2026-11-21'],
+		days_measured: ['2026-11-21'],
+		days_not_measured: [],
+		method_version: '4',
+		cleaning_versions: [12],
+		query_ms: 10,
+	};
+	const state_text = {
+		en: 'Measured, but too little observed to rank',
+		fr: 'Mesuré, mais trop peu observé pour être classé',
+	};
+	const reason_text = { en: 'Low coverage', fr: 'Faible couverture' };
+	fetcher.mockResolvedValue(
+		Response.json({
+			kind: 'line',
+			measure: 'excess_wait_time',
+			class: 'all',
+			available_classes: ['3:frequent'],
+			ranked_count: 0,
+			state: 'low_coverage',
+			state_text,
+			rows: [],
+			excluded: [
+				{
+					id: '24',
+					classes: ['3:frequent'],
+					sample: 60,
+					counts: { frequent_headways: 200, observed_headways: 60 },
+					share_observed: 0.3,
+					low_coverage: true,
+					reason: 'low_coverage',
+					reason_text,
+				},
+			],
+			range_notes: {},
+			coverage_note: null,
+			evidence,
+			info: [
+				{ minimum_sample: 20, text: { en: { definition: 'Wait' }, fr: { definition: 'Attente' } } },
+			],
+		}),
+	);
+	const record = await loadRankingsRecord('/rankings', {
+		url,
+		request: new Request(url),
+		parent: async () => ({ providerId: 'agency' }),
+	});
+	const result = await record.answer;
+	expect(result).toMatchObject({
+		kind: 'answer',
+		answer: {
+			measure: 'excess_wait_time',
+			state: 'low_coverage',
+			state_text,
+			excluded: [{ reason: 'low_coverage', reason_text }],
+		},
+	});
+	expect(recordMessage(result!, 'en')).toBe(state_text.en);
+	expect(recordMessage(result!, 'fr')).toBe(state_text.fr);
+});
+
 it('names a direction by the compass word its destinations share, and nothing when none is shared', () => {
 	expect(
 		rankingHeadsigns([

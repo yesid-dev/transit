@@ -1,6 +1,6 @@
 {
   "generated_by": "uv run --locked python -m transit_engine.answer_contract",
-  "states": ["measured", "no_live_data", "not_measured", "not_tracked", "not_published", "too_few_to_judge", "unknown", "no_frequent_periods", "no_evening_or_weekend_periods"],
+  "states": ["measured", "no_live_data", "not_measured", "not_tracked", "not_published", "too_few_to_judge", "low_coverage", "unknown", "no_frequent_periods", "no_evening_or_weekend_periods"],
   "questions": {
     "measure": [
       {"$ref": "#/$defs/MeasureAnswer"},
@@ -969,7 +969,12 @@
             {"type": "null"}
           ]
         },
-        "class": {"type": "string"}
+        "class": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        }
       },
       "required": ["id", "classes", "counts", "reason", "reason_text", "sample"],
       "additionalProperties": false
@@ -1871,7 +1876,12 @@
           ]
         },
         "range": {"$ref": "#/$defs/RankingRange"},
-        "class": {"type": "string"}
+        "class": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        }
       },
       "required": ["id", "classes", "counts", "rank", "value", "sample", "range"],
       "additionalProperties": false
@@ -1905,7 +1915,12 @@
         },
         "excluded_count": {"type": "integer"},
         "state": {
-          "enum": ["measured", "no_live_data", "not_measured", "not_tracked", "not_published", "too_few_to_judge", "unknown", "no_frequent_periods", "no_evening_or_weekend_periods"]
+          "anyOf": [
+            {"$ref": "#/$defs/EngineState"},
+            {
+              "enum": ["low_coverage"]
+            }
+          ]
         },
         "state_text": {"$ref": "#/$defs/Bilingual"},
         "coverage_note": {

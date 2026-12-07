@@ -70,11 +70,12 @@ type SeriesCell = RecordSeries['cells'][number];
 const axisPercent = (value: number, locale: Locale) =>
 	intl.number(locale, { style: 'percent', maximumFractionDigits: 1 }).format(value);
 
-export function chartState(state?: RecordCell['state']): RecordState {
+export function chartState(state?: RecordCell['state'] | 'low_coverage'): RecordState {
 	switch (state) {
 		case 'no_live_data':
 		case 'not_measured':
 		case 'too_few_to_judge':
+		case 'low_coverage':
 		case 'not_tracked':
 		case 'unknown':
 			return state;

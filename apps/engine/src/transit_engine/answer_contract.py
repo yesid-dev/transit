@@ -456,14 +456,17 @@ class RankedRow(RankingEntry):
     sample: Number
     ranking_bound: NotRequired[Number | None]
     range: RankingRange
-    class_: NotRequired[str]
+    class_: NotRequired[str | None]
+
+
+type RankingState = EngineState | Literal["low_coverage"]
 
 
 class ExcludedRow(RankingEntry):
-    reason: EngineState | Literal["low_coverage"]
+    reason: RankingState
     reason_text: Bilingual
     sample: Number | None
-    class_: NotRequired[str]
+    class_: NotRequired[str | None]
 
 
 class RankingAnswer(TypedDict):
@@ -477,7 +480,7 @@ class RankingAnswer(TypedDict):
     rows: list[RankedRow]
     excluded: list[ExcludedRow]
     excluded_count: NotRequired[int]
-    state: NotRequired[EngineState]
+    state: NotRequired[RankingState]
     state_text: NotRequired[Bilingual]
     coverage_note: Bilingual | None
     range_notes: dict[str, Bilingual]

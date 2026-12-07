@@ -13,8 +13,10 @@ import pytest
 from test_engine import FRIDAY, SUNDAY, THURSDAY, Poll, StopTiming, Trip, _build_store, http, query
 from test_ranking import _json, _request
 
+from transit_engine.answer_contract import RankingAnswer, violations
 from transit_engine.clean_manifest import SEGMENT_RUNS, STOP_EVENTS
 from transit_engine.corridors import SEGMENT_BIN_SECONDS, clear_run_times
+from transit_engine.measures import STATES
 from transit_engine.partials import PartialResults
 from transit_engine.server import Engine
 
@@ -477,3 +479,40 @@ def test_map_answers_keep_samples_and_non_value_states(tmp_path: Path) -> None:
     assert refusal["reason"] == "segment_runs_version_required"
     assert ask_map(measure="mean_time_lost", group="segment", direction=0)[0] == 409
     assert ask_map(measure="late", group="stop_id", format="csv")[0] == 400
+
+
+def test_corridor_rankings_return_low_coverage_state_when_every_candidate_is_below_limit(
+    tmp_path: Path,
+) -> None:
+    # 24 of 80 scheduled runs observed (30%): above the 25% floor, under the 50% ranking limit.
+    trips = (
+        *(_trip("A", index, (0, 30), 59) for index in range(24)),
+        *(_trip("A", index, (0, None), 59) for index in range(24, 80)),
+    )
+    polls = tuple(Poll("trip_updates", second) for second in range(3480, 3961, 60))
+    store = _build_store(tmp_path, 6, {THURSDAY: trips}, {THURSDAY: polls})
+    for kind, measure in (
+        ("line", "total_vehicle_minutes_lost"),
+        ("segment", "total_vehicle_minutes_lost"),
+        ("segment", "median_time_lost"),
+    ):
+        answer = _json(store, kind=kind, measure=measure, to=str(THURSDAY))
+        assert answer["rows"] == []
+        assert answer["ranked_count"] == 0
+        assert answer["state"] == "low_coverage"
+        assert answer["state_text"] == STATES["low_coverage"]._asdict()
+        assert answer["excluded"]
+        assert all(row["reason"] == "low_coverage" for row in answer["excluded"])
+        assert all(row["low_coverage"] is True for row in answer["excluded"])
+        assert violations(RankingAnswer, answer) == []
+    for lang in ("en", "fr"):
+        status, _, body = _request(
+            store,
+            kind="line",
+            measure="total_vehicle_minutes_lost",
+            to=str(THURSDAY),
+            format="csv",
+            lang=lang,
+        )
+        assert status == 200
+        assert body.decode().splitlines()

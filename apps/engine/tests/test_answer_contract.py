@@ -28,7 +28,7 @@ from transit_engine.answer_contract import (
     public_text,
     violations,
 )
-from transit_engine.measures.model import SELECTIONS
+from transit_engine.measures.model import SELECTIONS, STATES
 from transit_engine.question_catalogue import QUESTIONS
 from transit_engine.server import Engine
 from transit_engine.store import Store
@@ -148,3 +148,23 @@ def test_the_export_is_closed_json_schema() -> None:
     assert contract["$defs"]["DiagnosticEvidence"]["properties"]["days_pending"] == {
         "type": "integer",
     }
+
+
+def test_every_ranking_exclusion_reason_has_a_state_in_the_contract() -> None:
+    contract = json.loads(Path(TARGET).read_text("utf-8"))
+    defs = contract["$defs"]
+
+    def enum_values(node: dict[str, Any]) -> set[str]:
+        if "$ref" in node:
+            return enum_values(defs[node["$ref"].split("/")[-1]])
+        if "enum" in node:
+            return set(node["enum"])
+        if "anyOf" in node:
+            return set().union(*(enum_values(option) for option in node["anyOf"]))
+        return set()
+
+    exclusion_reasons = enum_values(defs["ExcludedRow"]["properties"]["reason"])
+    ranking_states = enum_values(defs["RankingAnswer"]["properties"]["state"])
+    assert exclusion_reasons <= set(STATES)
+    assert exclusion_reasons <= ranking_states
+    assert set(contract["states"]) == set(STATES)

@@ -95,20 +95,24 @@ export const measureAnswer = formed(
 	}),
 );
 
-const rankingEnvelope = state.partial().extend({
-	class: z.string().nullable(),
-	coverage_note: bilingual.nullable(),
-	info: z
-		.array(
-			z.object({
-				minimum_sample: count,
-				ranking_minimum_sample: count.optional(),
-				ranking_floors: rankingFloors.optional(),
-			}),
-		)
-		.nonempty(),
-	evidence,
-});
+const rankingState = engineState.or(z.literal('low_coverage'));
+const rankingEnvelope = state
+	.extend({ state: rankingState })
+	.partial()
+	.extend({
+		class: z.string().nullable(),
+		coverage_note: bilingual.nullable(),
+		info: z
+			.array(
+				z.object({
+					minimum_sample: count,
+					ranking_minimum_sample: count.optional(),
+					ranking_floors: rankingFloors.optional(),
+				}),
+			)
+			.nonempty(),
+		evidence,
+	});
 
 const rankingAnswerBody = rankingEnvelope.extend({
 	measure: z.literal('on_time'),
@@ -404,8 +408,9 @@ const rankingIdentity = z.object({
 });
 
 const rankingsRecordBody = rankingEnvelope.extend({
-	// An excess-wait ranking where no line has frequent periods says so for the whole ranking.
-	state: engineState.or(z.literal('no_frequent_periods')).optional(),
+	// An excess-wait ranking where no line has frequent periods, or any ranking where every
+	// candidate is below its coverage limit, says so for the whole ranking.
+	state: exclusionReason.optional(),
 	kind: z.enum(['line', 'stop', 'departure', 'vehicle']),
 	measure: z.string(),
 	reference: recordMeasure.optional(),

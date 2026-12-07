@@ -1,5 +1,6 @@
-import { render } from '@testing-library/svelte';
+import { render, waitFor } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
+import type { RankingsRecord } from '#lib/server/engine.ts';
 import { dayOneRecordContext } from '#lib/site/dayOneRecordContext.ts';
 import Rankings from './Rankings.svelte';
 import { rankingMeasures } from './rankingSelection.ts';
@@ -46,4 +47,106 @@ describe('Rankings on Day 1', () => {
 		expect(view.getAllByText(noEntries)).toHaveLength(1);
 		expect(view.getByText('Excluded, with the reason')).toBeTruthy();
 	});
+});
+
+describe('Rankings when every line has low coverage', () => {
+	const lowCoverageAnswer: RankingsRecord = {
+		form: 'ranking',
+		kind: 'line',
+		measure: 'excess_wait_time',
+		class: '3:frequent',
+		available_classes: ['3:frequent'],
+		ranked_count: 0,
+		state: 'low_coverage',
+		state_text: {
+			en: 'Measured, but too little observed to rank',
+			fr: 'Mesuré, mais trop peu observé pour être classé',
+		},
+		rows: [],
+		excluded: [
+			{
+				id: '24',
+				classes: ['3:frequent'],
+				sample: 60,
+				counts: { frequent_headways: 200, observed_headways: 60 },
+				share_observed: 0.3,
+				low_coverage: true,
+				reason: 'low_coverage',
+				reason_text: { en: 'Low coverage', fr: 'Faible couverture' },
+			},
+		],
+		range_notes: {},
+		coverage_note: null,
+		evidence: {
+			start_date: '2026-11-12',
+			end_date: '2026-11-18',
+			days_included: ['2026-11-12'],
+			days_measured: ['2026-11-12'],
+			days_not_measured: [],
+			method_version: '4',
+			cleaning_versions: [12],
+			query_ms: 12,
+		},
+		info: [
+			{
+				minimum_sample: 20,
+				text: {
+					en: { definition: 'Excess wait time.' },
+					fr: { definition: 'Temps d’attente excédentaire.' },
+				},
+			},
+		],
+	};
+
+	it.each([
+		[
+			'en',
+			'Measured, but too little observed to rank.',
+			'Measured, but too little observed to rank',
+		],
+		[
+			'fr',
+			'Mesuré, mais trop peu observé pour être classé.',
+			'Mesuré, mais trop peu observé pour être classé',
+		],
+	] as const)(
+		'shows a clear %s sentence and low-coverage mark, never an error card',
+		async (locale, sentence, label) => {
+			const view = render(Rankings, {
+				props: {
+					locale,
+					url,
+					record: {
+						selection: { kind: 'line', measure: 'excess_wait_time', serviceClass: null },
+						period: { preset: '7-days', from: '2026-11-12', to: '2026-11-18' },
+						city: 'newcity',
+						notTracked: false,
+						answer: Promise.resolve({
+							kind: 'answer' as const,
+							answer: lowCoverageAnswer,
+							identities: { stops: {}, headsigns: {} },
+						}),
+						reference: null,
+					},
+				},
+			});
+			await waitFor(() => {
+				expect(view.container.querySelector('[data-slot="screen-answer"]')).toHaveTextContent(
+					sentence,
+				);
+			});
+			expect(
+				view.container.querySelectorAll('[data-record-state="low_coverage"]').length,
+			).toBeGreaterThanOrEqual(2);
+			expect(view.container.querySelector('[data-record-state="unknown"]')).toBeNull();
+			expect(view.container.querySelector('[role="alert"]')).toBeNull();
+			expect(view.container.querySelector('#ranking')).toHaveTextContent(label);
+			expect(view.container.querySelector('[data-slot="screen-answer"]')).not.toHaveTextContent(
+				/unavailable|indisponible/iu,
+			);
+			expect(view.container.querySelector('#ranking')).not.toHaveTextContent(
+				/unavailable|indisponible/iu,
+			);
+		},
+	);
 });
