@@ -18,7 +18,7 @@ export const methodCopy = {
 			title: 'How Transit measures service',
 			paragraphs: [
 				'When trips are unconfirmed or stop counts fall below the minimum sample, Transit does not guess. It shows a range for unconfirmed trips, or Too few to judge when counts are too small.',
-				'On the Record page, the threshold explorer also lets you test stricter or wider early and late limits and optionally count announced cancelled stops as late, while keeping the canonical 1 minute early to 5 minutes late headline separate.',
+				'On the Record page, the threshold explorer also lets you test stricter or wider early and late limits and optionally count announced cancelled stops as late, while the main figure, 1 minute early to 5 minutes late, stays separate.',
 				'Transit also separates whose gap you see. Feeds an agency does not release are marked Not published, while data Transit did not receive is marked Missing.',
 			],
 		},

@@ -80,6 +80,7 @@ it.each(['en', 'fr'] as const)(
 		expect(text).not.toMatch(/\bbus(?:es)?\b|\bautobus\b/iu);
 		expect(text).not.toMatch(/\b(?:v1|v2|duckdb|r2|snapshot|stuckin\.to)\b/iu);
 		expect(text).not.toMatch(/\b(?:method|cleaning|méthode|nettoyage)\s+v\d/iu);
+		expect(text).not.toMatch(/\b(?:canonical|canonique)\b/iu);
 		if (locale === 'fr') expect(text).not.toMatch(/\bagence\b/iu);
 	},
 );
