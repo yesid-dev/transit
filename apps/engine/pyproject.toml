@@ -8,14 +8,14 @@ version = "0.1.0"
 description = "On-demand measures over Transit's clean Parquet tables."
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "duckdb==2.0.0",
+    "duckdb==2.0.1",
     "pyyaml>=6.0,<7.0",
     "tzdata>=2026.1",
-    "uvicorn>=0.52.0,<0.53",
+    "uvicorn>=0.52.0,<0.56",
 ]
 
 [project.optional-dependencies]
-r2 = ["duckdb-core-ext-httpfs==2.0.0"]
+r2 = ["duckdb-core-ext-httpfs==2.0.1"]
 
 [project.scripts]
 transit-engine = "transit_engine.server:main"
