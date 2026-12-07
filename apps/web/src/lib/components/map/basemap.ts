@@ -263,69 +263,69 @@ const PMTILES_SCHEME = 'pmtiles://';
 /** The vector source id every generated vector style registers under. */
 export const BASEMAP_SOURCE_ID = 'basemap';
 
-const ROAD_NAME_FIELD: ExpressionSpecification = [
+const ROAD_NAME_FIELD = [
 	'coalesce',
 	['get', 'name'],
 	['get', 'name:fr'],
 	['get', 'name:en'],
 	['get', 'ref'],
-];
-const ROAD_SORT_KEY: ExpressionSpecification = ['coalesce', ['get', 'sort_rank'], 0];
-const PLACE_SORT_KEY: ExpressionSpecification = [
+] as ExpressionSpecification;
+const ROAD_SORT_KEY = ['coalesce', ['get', 'sort_rank'], 0] as ExpressionSpecification;
+const PLACE_SORT_KEY = [
 	'coalesce',
 	['get', 'population_rank'],
 	['get', 'sort_rank'],
 	0,
-];
-const POI_SORT_KEY: ExpressionSpecification = [
+] as ExpressionSpecification;
+const POI_SORT_KEY = [
 	'coalesce',
 	['get', 'min_zoom'],
 	['get', 'sort_rank'],
 	0,
-];
-const ORIENTATION_NAME_FIELD: ExpressionSpecification = [
+] as ExpressionSpecification;
+const ORIENTATION_NAME_FIELD = [
 	'coalesce',
 	['get', 'name:fr'],
 	['get', 'name:en'],
 	['get', 'name'],
 	['get', 'ref'],
-];
-const ROAD_SHIELD_FIELD: ExpressionSpecification = [
+] as ExpressionSpecification;
+const ROAD_SHIELD_FIELD = [
 	'coalesce',
 	['get', 'shield_text'],
 	['get', 'ref'],
-];
-const MAJOR_ROAD_FILTER: FilterSpecification = [
+] as ExpressionSpecification;
+const MAJOR_ROAD_FILTER = [
 	'match',
 	['get', 'kind'],
 	['highway', 'major_road', 'medium_road'],
 	true,
 	false,
-];
-const ROAD_TUNNEL_FILTER: FilterSpecification = ['==', ['get', 'is_tunnel'], true];
-const ROAD_LINK_FILTER: FilterSpecification = ['==', ['get', 'is_link'], true];
-const ROAD_BRIDGE_FILTER: FilterSpecification = ['==', ['get', 'is_bridge'], true];
-const ROAD_SHIELD_FILTER: FilterSpecification = ['any', ['has', 'shield_text'], ['has', 'ref']];
-const GREEN_LANDUSE_FILTER: FilterSpecification = [
+] as FilterSpecification;
+const ROAD_TUNNEL_FILTER = ['==', ['get', 'is_tunnel'], true] as FilterSpecification;
+const ROAD_LINK_FILTER = ['==', ['get', 'is_link'], true] as FilterSpecification;
+const ROAD_BRIDGE_FILTER = ['==', ['get', 'is_bridge'], true] as FilterSpecification;
+const ROAD_SHIELD_FILTER = ['any', ['has', 'shield_text'], ['has', 'ref']] as FilterSpecification;
+const GREEN_LANDUSE_FILTER = [
 	'match',
 	['get', 'kind'],
 	['park', 'garden', 'recreation_ground', 'nature_reserve', 'forest', 'wood', 'grass', 'cemetery'],
 	true,
 	false,
-];
-const CITY_PLACE_FILTER: FilterSpecification = [
+] as FilterSpecification;
+const CITY_PLACE_FILTER = [
 	'match',
 	['get', 'kind_detail'],
 	['city', 'town', 'village'],
 	true,
 	false,
-];
-const NEIGHBOURHOOD_FILTER: FilterSpecification = [
+] as FilterSpecification;
+const NEIGHBOURHOOD_FILTER = [
 	'any',
 	['match', ['get', 'kind'], ['macrohood', 'neighbourhood'], true, false],
 	['match', ['get', 'kind_detail'], ['neighbourhood', 'quarter'], true, false],
-];
-const LOCALITY_PLACE_FILTER: FilterSpecification = [
+] as FilterSpecification;
+const LOCALITY_PLACE_FILTER = [
 	'any',
 	['match', ['get', 'kind'], ['locality'], true, false],
 	[
@@ -335,7 +335,7 @@ const LOCALITY_PLACE_FILTER: FilterSpecification = [
 		true,
 		false,
 	],
-];
+] as FilterSpecification;
 const PARK_POI_KINDS = ['park', 'garden', 'recreation_ground', 'nature_reserve', 'forest', 'wood'];
 const LANDMARK_POI_KINDS = [
 	'museum',
@@ -356,24 +356,24 @@ const LANDMARK_POI_KINDS = [
 	'landmark',
 	'viewpoint',
 ];
-const PARK_POI_FILTER: FilterSpecification = [
+const PARK_POI_FILTER = [
 	'any',
 	['match', ['get', 'kind'], PARK_POI_KINDS, true, false],
 	['match', ['get', 'kind_detail'], PARK_POI_KINDS, true, false],
-];
-const LANDMARK_POI_FILTER: FilterSpecification = [
+] as FilterSpecification;
+const LANDMARK_POI_FILTER = [
 	'any',
 	['match', ['get', 'kind'], LANDMARK_POI_KINDS, true, false],
 	['match', ['get', 'kind_detail'], LANDMARK_POI_KINDS, true, false],
-];
+] as FilterSpecification;
 
-const MINOR_ROAD_FILTER: FilterSpecification = [
+const MINOR_ROAD_FILTER = [
 	'match',
 	['get', 'kind'],
 	['highway', 'major_road', 'medium_road'],
 	false,
 	true,
-];
+] as FilterSpecification;
 
 // Minimal local GeoJSON shapes for the inline graticule. We define these here
 // rather than import the global `GeoJSON.*` namespace (@types/geojson) — that
