@@ -691,14 +691,28 @@ test("a concurrent visitor does not inherit a warm request's 503 Retry-After", a
   const warmPromise = f.fetch(MEASURE.replace("/v2/", "/v2/internal/warm/"), {
     authorization: "Bearer fixture-token",
   });
-  await warmInFlight;
+  let warmResponse: Response;
+  try {
+    await warmInFlight;
 
-  const visitorResponse = await f.fetch(MEASURE);
-  assert.equal(visitorResponse.status, 200);
-  assert.deepEqual(await visitorResponse.json(), ANSWER);
-
-  releaseWarm();
-  const warmResponse = await warmPromise;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const visitorResponse = await Promise.race([
+      f.fetch(MEASURE),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("visitor waited on in-flight warm request")),
+          500,
+        );
+      }),
+    ]).finally(() => {
+      if (timer !== undefined) clearTimeout(timer);
+    });
+    assert.equal(visitorResponse.status, 200);
+    assert.deepEqual(await visitorResponse.json(), ANSWER);
+  } finally {
+    releaseWarm();
+    warmResponse = await warmPromise;
+  }
   assert.equal(warmResponse.status, 503);
   assert.equal(warmResponse.headers.get("retry-after"), "2");
   assert.equal(f.requests.length, 2);
