@@ -682,7 +682,7 @@ test("a concurrent visitor does not inherit a warm request's 503 Retry-After", a
       warmStarted();
       await warmGate;
       return Response.json({ message: "busy, try again" }, {
-        status: 503, headers: { "retry-after": "2" },
+        status: 503, headers: { "retry-after": "2", "x-transit-warm-reason": "visitor_active" },
       });
     }
     return Response.json(ANSWER);
@@ -715,9 +715,28 @@ test("a concurrent visitor does not inherit a warm request's 503 Retry-After", a
   }
   assert.equal(warmResponse.status, 503);
   assert.equal(warmResponse.headers.get("retry-after"), "2");
+  assert.equal(warmResponse.headers.get("x-transit-warm-reason"), "visitor_active");
   assert.equal(f.requests.length, 2);
   assert.equal(at(f.requests, 0).headers.get("x-transit-warm"), "1");
   assert.equal(at(f.requests, 1).headers.get("x-transit-warm"), null);
+});
+
+test("warm 503 forwards valid x-transit-warm-reason on index reads and omits it on public reads", async (t) => {
+  const f = fixture(t, () => Response.json({ message: "busy, try again" }, {
+    status: 503,
+    headers: { "retry-after": "2", "x-transit-warm-reason": "cooldown" },
+  }));
+  const warmIndex = await f.fetch("/v2/internal/warm/demo/schedule-index", {
+    authorization: "Bearer fixture-token",
+  });
+  assert.equal(warmIndex.status, 503);
+  assert.equal(warmIndex.headers.get("retry-after"), "2");
+  assert.equal(warmIndex.headers.get("x-transit-warm-reason"), "cooldown");
+
+  const publicMeasure = await f.fetch(MEASURE);
+  assert.equal(publicMeasure.status, 503);
+  assert.equal(publicMeasure.headers.get("retry-after"), "2");
+  assert.equal(publicMeasure.headers.get("x-transit-warm-reason"), null);
 });
 
 test("dated warm reads can finish beyond the public origin timeout", async (t) => {

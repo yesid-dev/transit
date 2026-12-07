@@ -101,10 +101,17 @@ function message(status: number, text: string, headers: HeaderRecord = {}): Resp
   return jsonMessage(status, text, { headers: { ...PUBLIC_HEADERS, ...headers } });
 }
 
-function busy(retryAfter: string, timing?: string): Response {
+function parseWarmReason(response: Response, warm: boolean): string | undefined {
+  if (!warm) return undefined;
+  const reason = response.headers.get("x-transit-warm-reason")?.trim();
+  return reason && /^[a-z0-9_-]{1,32}$/.test(reason) ? reason : undefined;
+}
+
+function busy(retryAfter: string, timing?: string, warmReason?: string): Response {
   return message(503, "busy, try again", {
     "retry-after": retryAfter,
     ...(timing && { "server-timing": timing }),
+    ...(warmReason && { "x-transit-warm-reason": warmReason }),
   });
 }
 
@@ -605,7 +612,10 @@ async function answerQuestion(
         const retryAfter = response.headers.get("retry-after");
         if (response.status === 503 && retryAfter) {
           await response.body?.cancel();
-          return { ok: false, response: busy(retryAfter, answerTiming("engine", "miss", timing)) };
+          return {
+            ok: false,
+            response: busy(retryAfter, answerTiming("engine", "miss", timing), parseWarmReason(response, warm)),
+          };
         }
         if ((question.networkCorridors || question.layerMap) && response.status === 409) {
           const conflictBody: unknown = await response.json();
@@ -748,7 +758,7 @@ async function serveIndex(
           return {
             ok: false,
             response: retryAfter
-              ? busy(retryAfter, answerTiming("engine", "miss", timing))
+              ? busy(retryAfter, answerTiming("engine", "miss", timing), parseWarmReason(response, warm))
               : message(503, "index unavailable"),
             failed: true,
           };
