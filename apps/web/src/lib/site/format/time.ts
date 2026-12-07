@@ -3,11 +3,13 @@ import { livePause } from '#lib/live/livePause.ts';
 import { serviceClockParts } from '#lib/utils/serviceDate.ts';
 import {
 	clockFace,
+	dayOfMonth,
 	formatClock,
 	formatDateKey,
 	formatRelativeSeconds,
 	formatUtc,
 	providerLocalDateKey,
+	readerDateParts,
 } from '#lib/utils/time.ts';
 import { stampCopy, type LiveState } from '#lib/live/stamp.copy.ts';
 import type { StampProps } from '@yesid/ui/brand';
@@ -85,7 +87,8 @@ export function recordNoticeDates(
 ) {
 	const format = (day: string) => formatDateKey(day, locale, year, 'day-first', 'long');
 	if (from === to) return format(to);
-	const start = from.slice(0, 7) === to.slice(0, 7) ? String(Number(from.slice(8))) : format(from);
+	const start =
+		from.slice(0, 7) === to.slice(0, 7) ? dayOfMonth(from.slice(8), locale) : format(from);
 	return presenterCopy[locale].dateRange(start, format(to));
 }
 
@@ -98,9 +101,11 @@ export function compactServiceDay(date: string, locale: Locale): string {
 }
 
 export function shortServiceDay(date: string, locale: Locale) {
-	const parts = intl
-		.dateTime(locale, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
-		.formatToParts(new Date(date));
+	const parts = readerDateParts(
+		intl.dateTime(locale, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }),
+		new Date(date),
+		locale,
+	);
 	return ['weekday', 'day', 'month']
 		.map((key) => parts.find((part) => part.type === key)?.value)
 		.join(' ');
@@ -112,7 +117,7 @@ export function dateRange({ from, to }: { from: string; to: string }, locale: Lo
 	const sameYear = from.slice(0, 4) === to.slice(0, 4);
 	const sameMonth = from.slice(0, 7) === to.slice(0, 7);
 	const start = sameMonth
-		? String(Number(from.slice(8, 10)))
+		? dayOfMonth(from.slice(8, 10), locale)
 		: formatDateKey(from, locale, !sameYear, 'day-first');
 	return presenterCopy[locale].dateRange(start, end);
 }
@@ -128,7 +133,7 @@ export function dailyReportTitle({ from, to }: { from: string; to: string }, loc
 	}
 	const start =
 		from.slice(0, 7) === to.slice(0, 7)
-			? String(Number(from.slice(8)))
+			? dayOfMonth(from.slice(8), locale)
 			: formatDateKey(from, locale, from.slice(0, 4) !== to.slice(0, 4), 'day-first', 'long');
 	return fr ? `Rapport du ${start} au ${end}` : `Report for ${start} to ${end}`;
 }

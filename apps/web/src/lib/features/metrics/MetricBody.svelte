@@ -40,6 +40,7 @@
 		<!-- eslint-disable svelte/no-at-html-tags -- sqlHtml is escaped token markup from @yesid/seo-kit/highlight. -->
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 		<pre
+			class="metric__code"
 			tabindex="0"
 			role="region"
 			aria-label={`${t.sqlAria}${locale === 'fr' ? '\u00a0: ' : ': '}${entry.sciName}`}><code
@@ -84,6 +85,12 @@
 	.metric__caveats {
 		font-size: inherit;
 		line-height: inherit;
+	}
+
+	/* Long lines wrap inside the panel: no statement ends past its edge at any width. */
+	.metric__code {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
 	}
 
 	.metric__caveats {

@@ -20,6 +20,36 @@ export function elapsedUtcMinutes(
 	return Number.isFinite(minutes) && minutes >= 0 ? minutes : null;
 }
 
+/** A day of the month as the reader writes it: French writes the first as "1er". */
+export function dayOfMonth(day: number | string, lang: TimeLang): string {
+	const value = Number(day);
+	return lang === 'fr' && value === 1 ? '1er' : String(value);
+}
+
+/**
+ * A formatter's parts with French first-of-month days as "1er décembre". A numeric month
+ * ("01/12/2026") keeps its plain day.
+ */
+export function readerDateParts(
+	formatter: Intl.DateTimeFormat,
+	date: Date,
+	lang: TimeLang,
+): Intl.DateTimeFormatPart[] {
+	const parts = formatter.formatToParts(date);
+	const namedMonth = parts.some((part) => part.type === 'month' && !/^\d+$/u.test(part.value));
+	if (lang !== 'fr' || !namedMonth) return parts;
+	return parts.map((part) =>
+		part.type === 'day' ? { ...part, value: dayOfMonth(part.value, lang) } : part,
+	);
+}
+
+/** A formatted date with French first-of-month days written "1er". */
+export function readerDate(formatter: Intl.DateTimeFormat, date: Date, lang: TimeLang): string {
+	return readerDateParts(formatter, date, lang)
+		.map((part) => part.value)
+		.join('');
+}
+
 export function formatUtc(iso: string, lang: TimeLang, opts?: Intl.DateTimeFormatOptions): string {
 	const date = parseIso(iso);
 	if (!date) return '·';
@@ -31,7 +61,7 @@ export function formatUtc(iso: string, lang: TimeLang, opts?: Intl.DateTimeForma
 		...(opts ?? base),
 		timeZone: opts?.timeZone ?? 'UTC',
 	};
-	return intl.dateTime(lang, resolved).format(date);
+	return readerDate(intl.dateTime(lang, resolved), date, lang);
 }
 
 export function formatDateKey(
@@ -49,8 +79,8 @@ export function formatDateKey(
 		...(includeYear ? { year: 'numeric' as const } : {}),
 		timeZone: 'UTC',
 	});
-	if (order !== 'day-first') return formatter.format(date);
-	const parts = formatter.formatToParts(date);
+	if (order !== 'day-first') return readerDate(formatter, date, lang);
+	const parts = readerDateParts(formatter, date, lang);
 	return ['day', 'month', 'year']
 		.map((type) => parts.find((part) => part.type === type)?.value)
 		.filter(Boolean)
