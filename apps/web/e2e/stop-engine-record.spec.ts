@@ -324,6 +324,9 @@ test('Stop delivery distinguishes a measured stop from a stop with too few known
 });
 
 test('changing the Stop record period keeps the reading position', async ({ page }) => {
+	// "28 days" counts back from the reader's yesterday. Without a fixed clock, the day the window
+	// starts on 2026-11-09 asks the fixture's held and busy answers and the cards never settle.
+	await page.clock.setFixedTime(new Date('2026-12-01T17:00:00Z'));
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/stop/S1?provider=stm&recordFrom=2026-11-08&recordTo=2026-11-14');
 	await expect(page.locator('#daily [data-slot="chart-line-series"]').first()).toBeVisible();
