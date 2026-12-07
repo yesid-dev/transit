@@ -25,12 +25,21 @@ export const lineRecordQueries = { ...record, ...lineScheduleQueries };
 export type LineSection = keyof typeof lineRecordQueries;
 export type LineDirection = '0' | '1' | null;
 
-export function lineRecordQuery(
-	section: LineSection,
+/**
+ * A line screen's question for one section, with the line's cuts. Its direction and alert
+ * details are cuts too, which never change the form of its answer.
+ */
+type LineParameters = { [S in LineSection]: (typeof lineRecordQueries)[S] & { line: string } };
+export type LineQuery<S extends LineSection = LineSection> = RecordQuery<LineParameters[S]>;
+
+export function lineRecordQuery<S extends LineSection>(
+	section: S,
 	line: string,
 	direction: LineDirection,
-): RecordQuery {
+): LineQuery<S> {
 	const parameters = lineRecordQueries[section];
+	// A generic section cannot pair its parameters with its query in the type; each table entry
+	// is the section's own parameters, so the pairing holds.
 	return {
 		path: 'kind' in parameters ? '/ranking' : '/measure',
 		parameters: {
@@ -39,24 +48,24 @@ export function lineRecordQuery(
 			// The comparison always shows both directions. Alerts have only a line cut.
 			...(direction && section !== 'alerts' && section !== 'directions' ? { direction } : {}),
 		},
-	};
+	} as LineQuery<S>;
 }
 
-export function lineScreenQuery(
-	section: LineSection,
+export function lineScreenQuery<S extends LineSection>(
+	section: S,
 	line: string,
 	direction: LineDirection,
 	period: DateWindow,
-) {
+): LineQuery<S> {
 	const query = lineRecordQuery(section, line, direction);
 	return section === 'alerts' && alertDetailsAllowed(period)
 		? { ...query, parameters: { ...query.parameters, alert_details: '1' } }
 		: query;
 }
 
-export function lineDirectionalFrequency(line: string): RecordQuery {
+export function lineDirectionalFrequency(line: string) {
 	return {
 		path: '/measure',
 		parameters: { ...lineScheduleQueries.frequency, line, group: 'direction' },
-	};
+	} as const satisfies RecordQuery;
 }

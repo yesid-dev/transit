@@ -241,7 +241,9 @@
 						{:then answer}
 							{@render quiet(
 								firstTripAhead(
-									answer.kind === 'answer' && 'cells' in answer.answer ? answer.answer : undefined,
+									answer.kind === 'answer' && answer.answer.form === 'series'
+										? answer.answer
+										: undefined,
 									now,
 									timeZone,
 								),
@@ -421,7 +423,7 @@
 						{@render body(
 							snapshot,
 							now,
-							result.kind === 'answer' && 'value' in result.answer ? result.answer : null,
+							result.kind === 'answer' && result.answer.form === 'measure' ? result.answer : null,
 							refreshed,
 						)}
 					{/await}

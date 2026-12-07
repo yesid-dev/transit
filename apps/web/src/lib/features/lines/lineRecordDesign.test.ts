@@ -104,6 +104,7 @@ describe('Line Record readings', () => {
 			evidence: { counts: { scheduled, cancelled, missing }, days_included: [] },
 		});
 		const answer: RecordSeries = {
+			form: 'series',
 			cells: [cell(800, 5, 12), cell(777, 7, 20)],
 			evidence: { ...measure().evidence, days_not_measured: [] },
 			coverage_note: null,

@@ -194,7 +194,7 @@
 							{:then result}
 								{@const outcome = readings.outcome(result)}
 								{@const directions = readings.answer(result)}
-								{#if directions && 'cells' in directions && directions.cells.some((cell) => cell.state === 'measured' && typeof cell.key.direction === 'number')}
+								{#if directions && directions.form === 'series' && directions.cells.some((cell) => cell.state === 'measured' && typeof cell.key.direction === 'number')}
 									<p class="text-small text-muted-foreground">
 										{t(
 											'Each row shows the direction with the most scheduled trips at that time.',

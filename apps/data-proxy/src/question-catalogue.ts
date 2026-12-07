@@ -76,6 +76,7 @@ function readParam(value: unknown): QuestionParam {
 /** Check the generated catalogue's shape, so a bad copy fails the build and the tests. */
 export function readCatalogue(value: unknown): Map<string, CatalogueQuestion> {
   if (!isRecord(value) || !Array.isArray(value.questions)) fail("missing questions");
+  if (typeof value.city_id !== "string") fail("missing city_id");
   const questions = new Map<string, CatalogueQuestion>();
   for (const row of value.questions) {
     if (!isRecord(row) || typeof row.name !== "string" || !/^[a-z][a-z-]*$/.test(row.name) ||
@@ -95,6 +96,9 @@ export function readCatalogue(value: unknown): Map<string, CatalogueQuestion> {
 export const QUESTIONS: ReadonlyMap<string, CatalogueQuestion> = readCatalogue(generated);
 
 const anchored = (pattern: string) => new RegExp(`^(?:${pattern})$`);
+
+/** The one form a city id takes in a question path, as the Engine's catalogue declares it. */
+export const CITY_ID: RegExp = anchored(generated.city_id);
 
 /**
  * The first check a value gets on its question's route. Dates and ID lists have none: their

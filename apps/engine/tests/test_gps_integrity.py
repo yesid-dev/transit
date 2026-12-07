@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from test_engine import THURSDAY, Trip, _build_store, http
 from test_historical_measures import _write_table
 
+from transit_engine.answer_contract import GpsIntegrityAnswer, violations
 from transit_engine.clean_manifest import VEHICLE_POSITIONS
 from transit_engine.gps_integrity import gps_integrity, gps_integrity_csv
 from transit_engine.measures import methods
@@ -75,6 +76,7 @@ def test_gps_integrity_flags_null_island_out_of_bounds_and_teleport_jumps(
     _write_positions(store, day, positions)
 
     answer = gps_integrity(store, "stm", day, day)
+    assert violations(GpsIntegrityAnswer, answer) == []
     assert answer["state"] == "measured"
     assert answer["method_version"] == "gps-integrity-v1"
     assert answer["bounds"] == [-74.1, 45.25, -73.2, 45.75]

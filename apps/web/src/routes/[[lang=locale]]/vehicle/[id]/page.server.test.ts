@@ -26,7 +26,7 @@ beforeEach(() => getRecordAnswer.mockReset());
 it('distinguishes unknown vehicles from vehicles in the archive', async () => {
 	const archive = (cells: unknown[]) => ({
 		kind: 'answer',
-		answer: { cells, evidence: { days_included: ['2026-11-15'] } },
+		answer: { form: 'series', cells, evidence: { days_included: ['2026-11-15'] } },
 	});
 	getRecordAnswer.mockResolvedValueOnce(archive([]));
 	await expect(loadVehicle('unknown')).rejects.toMatchObject({ status: 404 });

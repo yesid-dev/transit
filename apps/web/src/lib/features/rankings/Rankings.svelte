@@ -846,7 +846,7 @@
 				key: 'observed',
 				label: t('Observed', 'Ce qui est observé'),
 				text:
-					reference && result?.kind === 'answer' && 'value' in result.answer
+					reference && result?.kind === 'answer' && result.answer.form === 'measure'
 						? coverageText(result.answer.evidence, locale) || null
 						: null,
 			},

@@ -45,6 +45,7 @@ it('keeps the filtered rows when the outgoing fleet receives vehicle detail data
 			kind: 'answer',
 			answer: projectVehicleFleet(
 				{
+					form: 'series',
 					evidence: {
 						start_date: date,
 						end_date: date,

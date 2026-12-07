@@ -52,8 +52,8 @@
 			{@const planned = readings.answer(frequency)}
 			{@const edges = readings.answer(boundaries)}
 			<LineRecordSchedule
-				frequency={planned && 'value' in planned ? planned : undefined}
-				boundaries={edges && 'cells' in edges ? edges : undefined}
+				frequency={planned && planned.form === 'measure' ? planned : undefined}
+				boundaries={edges && edges.form === 'series' ? edges : undefined}
 				{locale}
 				{stamp}
 				{headsigns}

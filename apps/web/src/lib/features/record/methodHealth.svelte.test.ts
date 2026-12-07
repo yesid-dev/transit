@@ -592,6 +592,7 @@ it.each([
 				coverage: Promise.resolve<EngineResult<MeasureAnswer>>({
 					kind: 'answer',
 					answer: {
+						form: 'measure',
 						measure: 'punctuality',
 						state: 'measured',
 						state_text: { en: '', fr: '' },

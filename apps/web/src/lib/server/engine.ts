@@ -1,4 +1,4 @@
-import type { ZodType } from 'zod';
+import type { FleetSupplyStep } from '#lib/engine/questionCatalogue.ts';
 import type { CaptureScope } from '#lib/live/captureSnapshot.ts';
 import {
 	FeedValidationResponseSchema,
@@ -26,7 +26,6 @@ import {
 	blockShifts,
 	dataHealth,
 	delayDistribution,
-	departureRanking,
 	finderSeries,
 	fleetSupply,
 	gpsIntegrity,
@@ -36,11 +35,8 @@ import {
 	missingData,
 	rankingAnswer,
 	rankingsRecord,
-	recordMeasure,
-	recordSeries,
 	scheduleDiff,
 	scorecardAnswer,
-	vehicleDayBundle,
 	vehicleIndexSchema,
 	type BlockShifts,
 	type DataHealthAnswer,
@@ -60,12 +56,20 @@ import {
 	type RecordAnswer,
 	type RecordCell,
 	type RecordEvidence,
+	type RecordForm,
 	type RecordMeasure,
 	type RecordSeries,
 	type ScheduleDiff,
 	type ScorecardAnswer,
 	type TableHealth,
 } from './engineSchemas.ts';
+import {
+	answerSchema,
+	measureSchema,
+	seriesSchema,
+	vehicleDaysSchema,
+	type MeasureOf,
+} from './recordAnswer.ts';
 import {
 	ENGINE_TIMEOUT_MS,
 	engineFetch,
@@ -97,12 +101,14 @@ export type {
 	RecordAnswer,
 	RecordCell,
 	RecordEvidence,
+	RecordForm,
 	RecordMeasure,
 	RecordSeries,
 	ScheduleDiff,
 	ScorecardAnswer,
 	TableHealth,
 };
+export type { AnswerFor, MeasureOf } from './recordAnswer.ts';
 export { ENGINE_TIMEOUT_MS, query, type EngineResult, type RecordOrder };
 
 export async function getEngineHealth() {
@@ -144,32 +150,29 @@ export function getRankingsRecord(parameters: Record<string, string>, period: En
 	return periodQuery('/ranking', period, parameters, rankingsRecord);
 }
 
-export function getRecordAnswer(
-	{ path, parameters }: RecordQuery,
+/** Asks a Record question; the answer's type follows from the question's parameters. */
+export function getRecordAnswer<const Q extends RecordQuery>(
+	query: Q,
 	period: EnginePeriod,
 	order?: RecordOrder,
 ) {
-	const schema: ZodType<RecordAnswer> =
-		path === '/ranking'
-			? parameters.kind === 'departure'
-				? departureRanking
-				: rankingAnswer
-			: parameters.measure === 'delay_distribution'
-				? delayDistribution
-				: parameters.group
-					? recordSeries
-					: recordMeasure;
-	return periodQuery(path, period, parameters, schema, undefined, order);
+	return periodQuery(query.path, period, query.parameters, answerSchema(query), undefined, order);
 }
 
 /** One /measure answer without a group, with its counts by name. */
-export function getRecordMeasure(parameters: Record<string, string>, period: EnginePeriod) {
-	return periodQuery('/measure', period, parameters, recordMeasure);
+export function getRecordMeasure<const P extends Record<string, string>>(
+	parameters: P,
+	period: EnginePeriod,
+) {
+	return periodQuery('/measure', period, parameters, measureSchema<MeasureOf<P>>());
 }
 
 /** One grouped /measure answer: a cell for each key. */
-export function getRecordSeries(parameters: Record<string, string>, period: EnginePeriod) {
-	return periodQuery('/measure', period, parameters, recordSeries);
+export function getRecordSeries<const P extends Record<string, string>>(
+	parameters: P,
+	period: EnginePeriod,
+) {
+	return periodQuery('/measure', period, parameters, seriesSchema<MeasureOf<P>>());
 }
 
 type DelayDistributionCuts = Partial<
@@ -186,28 +189,32 @@ export function getDelayDistribution(period: EnginePeriod, cuts: DelayDistributi
 }
 
 export function getVehicleDayAnswers(vehicle: string, period: EnginePeriod) {
-	const parameters = { measure: 'vehicles', vehicle };
-	const grouped = { ...parameters, group: 'day' };
+	const parameters = { measure: 'vehicles', vehicle } as const;
+	const grouped = { ...parameters, group: 'day' } as const;
 	const bundle = periodQuery(
 		'/measure',
 		period,
 		{ ...grouped, include_overall: '1' },
-		vehicleDayBundle,
+		vehicleDaysSchema(),
 	);
-	const split = (daily: boolean): Promise<EngineResult<RecordAnswer>> =>
-		bundle.then((result) => {
-			if (result.kind === 'answer' && result.answer.overall) {
-				const { overall, ...days } = result.answer;
-				return { ...result, answer: daily ? days : overall };
-			}
-			if (result.kind === 'answer' || (result.kind === 'unreachable' && result.status === 400))
-				return getRecordAnswer(
-					{ path: '/measure', parameters: daily ? grouped : parameters },
-					period,
-				);
-			return result;
-		});
-	return { service: split(false), days: split(true) };
+	// An Engine that does not bundle the whole period's figure is asked for each part on its own.
+	const service = bundle.then((result) => {
+		if (result.kind === 'answer' && result.answer.overall)
+			return { ...result, answer: result.answer.overall };
+		if (result.kind === 'answer' || (result.kind === 'unreachable' && result.status === 400))
+			return getRecordAnswer({ path: '/measure', parameters }, period);
+		return result;
+	});
+	const days = bundle.then((result) => {
+		if (result.kind === 'answer' && result.answer.overall) {
+			const { overall: _, ...days } = result.answer;
+			return { ...result, answer: days };
+		}
+		if (result.kind === 'answer' || (result.kind === 'unreachable' && result.status === 400))
+			return getRecordAnswer({ path: '/measure', parameters: grouped }, period);
+		return result;
+	});
+	return { service, days };
 }
 
 export function getScorecardAnswer({ path, parameters }: RecordQuery, period: EnginePeriod) {
@@ -354,11 +361,11 @@ export async function getBlockShiftsCsv(
 export function getFleetSupply(
 	city: string,
 	date: string,
-	options: { step?: 15 | 60; visitorIp?: string | null } = {},
+	options: { step?: FleetSupplyStep; visitorIp?: string | null } = {},
 	signal?: AbortSignal,
 ) {
 	return recordQuery(
-		fleetSupplyQuestion(city, date, options.step ?? 60),
+		fleetSupplyQuestion(city, date, options.step),
 		fleetSupply,
 		options.visitorIp,
 		signal,
@@ -369,10 +376,10 @@ export async function getFleetSupplyCsv(
 	city: string,
 	date: string,
 	lang: 'en' | 'fr',
-	options: { step?: 15 | 60; visitorIp?: string | null } = {},
+	options: { step?: FleetSupplyStep; visitorIp?: string | null } = {},
 	signal?: AbortSignal,
 ) {
-	const question = fleetSupplyQuestion(city, date, options.step ?? 60);
+	const question = fleetSupplyQuestion(city, date, options.step);
 	const timeout = AbortSignal.timeout(ENGINE_TIMEOUT_MS);
 	return engineFetch(
 		{ ...question, parameters: { ...question.parameters, format: 'csv', lang } },

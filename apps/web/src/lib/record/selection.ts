@@ -1,3 +1,4 @@
+import type { FleetSupplyStep } from '#lib/engine/questionCatalogue.ts';
 import type { Locale } from '#lib/i18n/config.ts';
 import { localizeHref } from '#lib/i18n/routing.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
@@ -82,7 +83,7 @@ export function recordToolHref(
 
 export interface FleetSupplySelection {
 	date: string | null;
-	step: 15 | 60;
+	step: FleetSupplyStep;
 }
 
 export function readFleetSupplySelection(
@@ -90,12 +91,12 @@ export function readFleetSupplySelection(
 	provider: Pick<PublicCity, 'record_through'> | null | undefined,
 ): FleetSupplySelection {
 	const date = resolveRecordDate(searchParams.get('date'), provider);
-	const step: 15 | 60 = searchParams.get('step') === '15' ? 15 : 60;
+	const step: FleetSupplyStep = searchParams.get('step') === '15' ? 15 : 60;
 	return { date, step };
 }
 
 export function fleetSupplyHref(
-	selection: { date: string; step: 15 | 60 | '15' | '60' },
+	selection: { date: string; step: FleetSupplyStep | `${FleetSupplyStep}` },
 	context: RecordToolContext,
 ): string {
 	const step = selection.step === 15 || selection.step === '15' ? '15' : undefined;

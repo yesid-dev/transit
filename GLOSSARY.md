@@ -153,8 +153,16 @@ _Avoid_: feed family, history family
 The DuckDB query service (`apps/engine`) that answers historical Record questions over clean Parquet tables in local mirror storage or R2.
 
 **Question catalogue**:
-The one list of public questions the Engine declares: each question's name, parameters and their rules, lane, and the cache and warm-up policy the proxy applies. The proxy reads a generated copy at build time.
+The one list of public questions the Engine declares: each question's name, parameters and their rules, lane, and the cache and warm-up policy the proxy applies, and the one form a city id takes. The proxy and the web each read a generated copy at build time.
 _Avoid_: route table, question registry
+
+**Answer contract**:
+The shape of each Record answer the web reads, declared once in the Engine: every field, whether it is always sent, whether it can be null, the values it takes, and the count, exclusion and value names each measure family sends. The Engine's tests check real answers against it; the web checks its schemas against a generated copy, so a field the Engine renames fails both.
+_Avoid_: response types, API schema
+
+**Answer form**:
+Which of the shapes a Record answer takes: one figure for each measure asked, a series of cells, a delay distribution, a ranking, or an open data scorecard. The web names it on each answer as it reads it, so a screen tells answers apart by form instead of probing their fields.
+_Avoid_: answer kind (a result's kind is answer, busy, unreachable, timeout or unconfigured)
 
 **Capability statement**:
 What the running Engine answers, built from its question catalogue and sent in its cities answer: each question, the parameters and values it accepts, and the map readings it draws. The proxy decides from it, before asking, whether to ask a question as is, ask a narrower form, or answer that it is not available yet. An Engine that sends none is read as the frozen baseline of the last release without one.

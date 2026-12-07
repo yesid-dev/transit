@@ -394,23 +394,30 @@ export function answerMessage(
 	answer: RecordAnswer | RankingsRecord,
 	locale: Locale,
 ): string | null {
-	if ('rows' in answer) {
-		if (answer.rows.length) return null;
-		if (
-			answer.kind === 'departure' &&
-			answer.excluded.some((row) => row.reason === 'too_few_to_judge')
-		) {
-			const floors = answer.info[0]?.ranking_floors?.departure;
-			if (floors) return departureRankingFloor(floors, locale, true);
+	switch (answer.form) {
+		case 'ranking': {
+			if (answer.rows.length) return null;
+			if (
+				answer.kind === 'departure' &&
+				answer.excluded.some((row) => row.reason === 'too_few_to_judge')
+			) {
+				const floors = answer.info[0]?.ranking_floors?.departure;
+				if (floors) return departureRankingFloor(floors, locale, true);
+			}
+			if (answer.state_text) return answer.state_text[locale];
+			const first = answer.excluded[0];
+			if (first && answer.excluded.every((entry) => entry.reason === first.reason))
+				return first.reason_text[locale];
+			break;
 		}
-		if (answer.state_text) return answer.state_text[locale];
-		const first = answer.excluded[0];
-		if (first && answer.excluded.every((entry) => entry.reason === first.reason))
-			return first.reason_text[locale];
+		case 'series':
+		case 'distribution':
+			if (answer.cells.length) return null;
+			if (answer.state_text) return answer.state_text[locale];
+			break;
+		case 'measure':
+			return answer.state === 'measured' ? null : rateStateText(answer, locale);
 	}
-	if ('cells' in answer && answer.cells.length) return null;
-	if ('cells' in answer && answer.state_text) return answer.state_text[locale];
-	if ('value' in answer) return answer.state === 'measured' ? null : rateStateText(answer, locale);
 	return emptyRecord(answer.evidence, locale);
 }
 

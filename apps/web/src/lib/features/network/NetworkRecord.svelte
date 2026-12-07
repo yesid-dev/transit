@@ -331,7 +331,7 @@
 									sentence={recordConnection.unreachable[locale]}
 									time={stamp}
 								/>
-							{:else if arrived && 'value' in arrived.answer}
+							{:else if arrived && arrived.answer.form === 'measure'}
 								{@const answer = arrived.answer}
 								{@const lead = presentRecordLead(
 									arrived.lastGood
@@ -391,7 +391,7 @@
 						waiting="bands"
 					>
 						{#snippet reading(result)}
-							{#if !('cells' in result)}
+							{#if result.form !== 'series'}
 								<RecordChart
 									input={{ kind: 'bands', answer: result }}
 									title={copy.bands}
@@ -418,7 +418,7 @@
 									/>{/key}
 							{:then days}
 								{@const split = readings.answer(days)}
-								{#if split && 'cells' in split}
+								{#if split && split.form === 'series'}
 									<FactList>
 										{#each [true, false] as weekday (weekday)}
 											{@const reading = dayTypeReading(split, weekday)}
@@ -494,7 +494,7 @@
 								<RecordSkeleton shape={{ shape: 'facts', count: 4 }} />
 							{:then result}
 								{@const rate = readings.answer(result)}
-								{#if rate && 'value' in rate && rate.state === 'measured'}
+								{#if rate && rate.form === 'measure' && rate.state === 'measured'}
 									{@const reading = rate}
 									<div class="grid gap-4">
 										<FactList>
@@ -557,7 +557,7 @@
 						fill
 					>
 						{#snippet reading(result)}
-							{#if 'cells' in result}<RecordChart
+							{#if result.form === 'series'}<RecordChart
 									input={{ kind: 'trend', answer: result }}
 									title={copy.trend}
 									{locale}
@@ -584,10 +584,10 @@
 					>
 						{#snippet reading(result)}
 							{@const outcomes =
-								!('cells' in result) && result.state === 'measured'
+								result.form !== 'series' && result.state === 'measured'
 									? tripOutcomes(result.evidence)
 									: null}
-							{#if outcomes && !('cells' in result)}
+							{#if outcomes && result.form !== 'series'}
 								{@const uncertainty = unconfirmedTripsRange(
 									outcomes.ran,
 									outcomes.known,
@@ -645,7 +645,7 @@
 									/>{/key}
 							{:then days}
 								{@const byDay = readings.answer(days)}
-								{#if byDay && 'cells' in byDay && byDay.cells.length}
+								{#if byDay && byDay.form === 'series' && byDay.cells.length}
 									{@const rows = byDay.cells.flatMap((cell) =>
 										typeof cell.key.day !== 'string' ? [] : [deliveryDay(cell.key.day, cell)],
 									)}
@@ -682,7 +682,7 @@
 					waiting="grid"
 				>
 					{#snippet reading(result)}
-						{#if 'cells' in result}<RecordChart
+						{#if result.form === 'series'}<RecordChart
 								input={{ kind: 'hours', answer: result }}
 								title={copy.hours}
 								{locale}
@@ -707,7 +707,7 @@
 					foot={page.data.provider?.inputs.occupancy !== false}
 				>
 					{#snippet reading(result)}
-						{#if !('cells' in result) && result.state === 'measured'}
+						{#if result.form !== 'series' && result.state === 'measured'}
 							<RecordDataTable
 								{locale}
 								title={copy.crowding}
@@ -743,7 +743,7 @@
 				{@render about(record.period, record.city, null, true)}
 			{:then result}
 				{@const rate = readings.answer(result)}
-				{@render about(record.period, record.city, rate && 'value' in rate ? rate : null)}
+				{@render about(record.period, record.city, rate && rate.form === 'measure' ? rate : null)}
 			{/await}
 		</RecordGroup>
 	{/if}

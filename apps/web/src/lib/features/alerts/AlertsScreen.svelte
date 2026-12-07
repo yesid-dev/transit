@@ -154,7 +154,7 @@
 		const evidence = result.evidence;
 		return [
 			`Transit · ${title}, ${data.cityName}. ${alertSections[key][locale]}. ${citeDates({ from: evidence.start_date, to: evidence.end_date }, locale)}.`,
-			key === 'answer' && 'value' in result && result.state === 'measured'
+			key === 'answer' && result.form === 'measure' && result.state === 'measured'
 				? alertReadings(result, locale)
 						.map(({ label, reading }) => `${label}${locale === 'fr' ? '\u00a0' : ''}: ${reading}.`)
 						.join(' ')
@@ -319,7 +319,9 @@
 	result?: EngineResult<EngineAnswer>,
 )}
 	{@const rows =
-		result?.kind === 'answer' && 'cells' in result.answer && result.answer.state === 'measured'
+		result?.kind === 'answer' &&
+		result.answer.form === 'series' &&
+		result.answer.state === 'measured'
 			? recordAlertCut(result.answer, 'effect')
 			: null}
 	{@const stated = rows?.some(({ key, value }) => key !== unstatedEffect && value != null)}
@@ -360,13 +362,10 @@
 		<RecordPending {locale} {shape} busy />
 	{:else if result.kind === 'unreachable' && result.retry}
 		<RecordUnavailable {locale} retry={result.retry} />
-	{:else if result.kind === 'answer' && 'state' in result.answer && result.answer.state === 'not_tracked'}
+	{:else if result.kind === 'answer' && result.answer.state === 'not_tracked'}
 		<p>{alertsNotTrackedOnDates(operator, locale)}</p>
 	{:else if result.kind === 'answer'}
-		<StateMark
-			state={recordStateFor('state' in result.answer ? result.answer.state : undefined)}
-			{locale}
-		/>
+		<StateMark state={recordStateFor(result.answer.state)} {locale} />
 	{:else}
 		<StateNotice presentation="frameless" title={recordMessage(result, locale) ?? unavailable} />
 	{/if}
@@ -377,7 +376,7 @@
 	{#snippet cutCard(result?: EngineResult<EngineAnswer>)}
 		{@const reading =
 			result?.kind === 'answer' &&
-			'cells' in result.answer &&
+			result.answer.form === 'series' &&
 			(result.answer.cells.length || result.answer.state === 'measured')
 				? result.answer
 				: null}
@@ -425,7 +424,9 @@
 
 {#snippet archive(result?: EngineResult<EngineAnswer>)}
 	{@const reading =
-		result?.kind === 'answer' && 'value' in result.answer && result.answer.state === 'measured'
+		result?.kind === 'answer' &&
+		result.answer.form === 'measure' &&
+		result.answer.state === 'measured'
 			? result.answer
 			: null}
 	{#if reading}
@@ -734,7 +735,7 @@
 								<RecordPending shape={answerWaiting} {locale} {answer} fullWidthContext />
 							</div>
 						{:then result}
-							{#if result.kind === 'answer' && 'value' in result.answer && result.answer.state === 'measured' && noticeTotal(result.answer.value) != null}
+							{#if result.kind === 'answer' && result.answer.form === 'measure' && result.answer.state === 'measured' && noticeTotal(result.answer.value) != null}
 								{@const count = noticeTotal(result.answer.value) ?? 0}
 								{@const published = result.answer.value.alert_versions ?? count}
 								{#if result.answer.value.notices != null}
@@ -746,7 +747,7 @@
 									{:then detail}
 										{@const reading =
 											detail?.kind === 'answer' &&
-											'value' in detail.answer &&
+											detail.answer.form === 'measure' &&
 											detail.answer.state === 'measured'
 												? detail.answer
 												: null}
@@ -775,7 +776,9 @@
 				</RecordGroup>
 				<RecordGroup density="compact"
 					>{#await answer}{@render recordAbout()}{:then result}{@render recordAbout(
-							result.kind === 'answer' && 'value' in result.answer ? result.answer : undefined,
+							result.kind === 'answer' && result.answer.form === 'measure'
+								? result.answer
+								: undefined,
 						)}{/await}</RecordGroup
 				>
 			{:else}

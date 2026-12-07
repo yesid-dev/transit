@@ -1,5 +1,6 @@
 import '#lib/site/configureBrowserValidation.ts';
 import { z } from 'zod';
+import { CITY_ID } from '#lib/engine/cityId.ts';
 import {
 	ByRouteTypeSchema,
 	LiveScheduleEvidenceSchema,
@@ -96,7 +97,7 @@ export const captureFeedSchema = z.object({
 
 export const captureSnapshotSchema = z.object({
 	version: z.literal(2),
-	city: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/),
+	city: z.string().regex(CITY_ID),
 	published_at: stamp,
 	stable_vehicle_ids: z.boolean().nullable(),
 	feeds: z.record(z.string(), captureFeedSchema),

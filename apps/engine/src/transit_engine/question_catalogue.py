@@ -7,7 +7,8 @@ the public part of the catalogue from a generated file at build time:
 
     uv run --locked python -m transit_engine.question_catalogue
 
-rewrites apps/data-proxy/src/question-catalogue.json. A test fails while it is stale.
+rewrites apps/data-proxy/src/question-catalogue.json and the web's copy,
+apps/web/src/lib/engine/question-catalogue.json. A test fails while either is stale.
 
 A parameter's rule is the public contract, which the proxy enforces before a question
 reaches the Engine. The Engine checks again what it needs to build its call, with its
@@ -62,7 +63,15 @@ type Output = Literal["json", "csv"]
 PUBLIC_FILE = (
     Path(__file__).resolve().parents[3] / "data-proxy" / "src" / "question-catalogue.json"
 )
+# The web builds its questions from its own copy: the Engine host's warm runner is built from
+# apps/web alone, so the web cannot read the proxy's.
+WEB_FILE = Path(__file__).resolve().parents[3] / "web" / "src" / "lib" / "engine" / (
+    "question-catalogue.json"
+)
 REFRESH_COMMAND = "uv run --locked python -m transit_engine.question_catalogue"
+# A city's id as a question path carries it: the proxy refuses any other form before asking
+# its index and live questions, and the web checks the same form before building one.
+CITY_ID = "[a-z0-9][a-z0-9_-]{0,63}"
 
 
 @dataclass(frozen=True)
@@ -913,6 +922,7 @@ def public_catalogue() -> dict[str, Any]:
     """The part of the catalogue the proxy reads at build time."""
     return {
         "generated_by": REFRESH_COMMAND,
+        "city_id": CITY_ID,
         "questions": [row.public() for row in QUESTIONS],
     }
 
@@ -922,9 +932,9 @@ def public_text() -> str:
 
 
 def main() -> None:
-    target = Path(sys.argv[1]) if len(sys.argv) > 1 else PUBLIC_FILE
-    target.write_text(public_text(), "utf-8", newline="\n")
-    print(f"wrote {target}")
+    for target in [Path(sys.argv[1])] if len(sys.argv) > 1 else [PUBLIC_FILE, WEB_FILE]:
+        target.write_text(public_text(), "utf-8", newline="\n")
+        print(f"wrote {target}")
 
 
 if __name__ == "__main__":

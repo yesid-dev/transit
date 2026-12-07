@@ -32,24 +32,21 @@ import type { loadStopRecord, StopSection } from '#lib/server/stopRecord.ts';
 
 /** A rate too thinly observed here to give: Not measured, with its reason. */
 export function stopLowCoverage(answer: RecordAnswer | null) {
-	return !!answer && 'value' in answer && insufficientRecordCoverage(answer);
+	return answer?.form === 'measure' && insufficientRecordCoverage(answer);
 }
 
 export async function stopArchiveAvailability(record: Ready<ReturnType<typeof loadStopRecord>>) {
 	const results = await Promise.all([...record.sections.map(({ answer }) => answer), record.grid]);
-	const hasReading = (answer: RecordMeasure | RecordSeries | RecordSeries['cells'][number]) =>
-		('counts' in answer.evidence &&
-			Object.values(answer.evidence.counts).some((value) => value != null && value > 0)) ||
-		('value' in answer &&
-			answer.state === 'measured' &&
+	// A figure or a cell has a reading when it counted something or measured a value; a series
+	// has one when any of its cells does. The stop screen asks no ranking or distribution.
+	const hasReading = (answer: RecordMeasure | RecordCell) =>
+		Object.values(answer.evidence.counts).some((value) => value != null && value > 0) ||
+		(answer.state === 'measured' &&
 			Object.values(answer.value).some((value) => typeof value === 'number' && value !== 0));
 	const hasResult = (result: EngineResult<RecordAnswer>) => {
 		const answer = answered(recordOutcome(result))?.answer;
-		return (
-			!!answer &&
-			('value' in answer || 'cells' in answer) &&
-			(hasReading(answer) || ('cells' in answer && answer.cells.some(hasReading)))
-		);
+		if (answer?.form === 'measure') return hasReading(answer);
+		return answer?.form === 'series' && answer.cells.some(hasReading);
 	};
 	if (results.some(hasResult)) return 'available';
 	// A trip can have a known outcome even when the record has no timing reading here.
@@ -79,12 +76,12 @@ export function stopEvidenceSample(
 ) {
 	const unit = section === 'waiting' ? 'observed_headways' : 'classified';
 	const counts =
-		'cells' in answer
+		answer.form === 'series'
 			? answer.cells.flatMap(({ evidence }) => evidence.counts[unit] ?? [])
 			: [answer.evidence.counts[unit]].filter((count) => count != null);
 	const total = counts.length ? counts.reduce((sum, count) => sum + count, 0) : null;
 	const trips =
-		'value' in answer
+		answer.form === 'measure'
 			? (answer.evidence.trip_ids?.length ?? answer.evidence.counts.observed_trips)
 			: null;
 	const intervals =
@@ -269,8 +266,8 @@ export function stopCitation(
 	const dates = citeDates({ from: evidence.start_date, to: evidence.end_date }, locale);
 	return [
 		`Transit · ${subject}. ${choose(locale, ...stopSectionTitles[section])}. ${dates}.`,
-		section === 'punctuality' && 'value' in answer ? stopAnswer(answer, locale, false) : '',
-		section === 'accessibility' && 'value' in answer
+		section === 'punctuality' && answer.form === 'measure' ? stopAnswer(answer, locale, false) : '',
+		section === 'accessibility' && answer.form === 'measure'
 			? `${stopAccessibilityDescription[locale]} ${stopAccessibility(answer, locale)}.`
 			: '',
 		methodEvidence(evidence, locale),
@@ -283,7 +280,7 @@ export function stopCitation(
 
 /** The network's answer, when it brought one, is the baseline; without it there is no comparison. */
 export function stopComparison(stop: RecordMeasure, network: RecordAnswer | null, locale: Locale) {
-	if (!network || !('value' in network)) return undefined;
+	if (network?.form !== 'measure') return undefined;
 	if (
 		stop.evidence.start_date !== network.evidence.start_date ||
 		stop.evidence.end_date !== network.evidence.end_date

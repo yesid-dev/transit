@@ -245,17 +245,19 @@ test("the generated catalogue keeps the proxy's route, warm and refresh policy",
 
 test("a malformed catalogue copy fails before the proxy serves anything", () => {
   const row = { name: "measure", city: "path", params: [], lane: "record", cache: { kind: "record" }, warm: true };
-  assert.equal(readCatalogue({ questions: [row] }).size, 1);
+  const city_id = "[a-z]+";
+  assert.equal(readCatalogue({ city_id, questions: [row] }).size, 1);
   for (const bad of [
     null,
-    { questions: {} },
-    { questions: [{ ...row, city: "both" }] },
-    { questions: [{ ...row, lane: "fast" }] },
-    { questions: [{ ...row, cache: { kind: "index" } }] },
-    { questions: [{ ...row, cache: { kind: "record", refresh_s: 60 } }] },
-    { questions: [{ ...row, params: [{ name: "from" }] }] },
-    { questions: [{ ...row, params: [{ name: "from", required: true, rule: { kind: "regex" } }] }] },
-    { questions: [row, row] },
+    { city_id, questions: {} },
+    { questions: [row] },
+    { city_id, questions: [{ ...row, city: "both" }] },
+    { city_id, questions: [{ ...row, lane: "fast" }] },
+    { city_id, questions: [{ ...row, cache: { kind: "index" } }] },
+    { city_id, questions: [{ ...row, cache: { kind: "record", refresh_s: 60 } }] },
+    { city_id, questions: [{ ...row, params: [{ name: "from" }] }] },
+    { city_id, questions: [{ ...row, params: [{ name: "from", required: true, rule: { kind: "regex" } }] }] },
+    { city_id, questions: [row, row] },
   ]) {
     assert.throws(() => readCatalogue(bad), /question-catalogue\.json/);
   }

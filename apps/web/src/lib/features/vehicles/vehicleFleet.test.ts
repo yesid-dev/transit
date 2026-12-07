@@ -14,6 +14,7 @@ const evidence = {
 	query_ms: 1,
 };
 const source: RecordSeries = {
+	form: 'series',
 	evidence,
 	coverage_note: null,
 	cells: Array.from({ length: 25 }, (_, index) => ({

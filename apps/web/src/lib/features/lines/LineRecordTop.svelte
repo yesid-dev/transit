@@ -31,6 +31,7 @@
 	} from '#lib/features/record/recordText.ts';
 	import type { EngineResult, RecordAnswer as Answer, RecordMeasure } from '#lib/server/engine.ts';
 	import type { loadLineRecord, LineSection } from '#lib/server/lineRecord.ts';
+	import { lineSectionAnswer } from './lineSections.ts';
 	import { page } from '$app/state';
 	import {
 		agencyName,
@@ -77,8 +78,8 @@
 	const title = (section: LineSection) => t(...lineSectionTitles[section]);
 	const bands = $derived(t('Early, on time and late', 'En avance, à l’heure et en retard'));
 	const stamp = $derived({ kind: 'record' as const, label: recordStamp(record.period, locale) });
-	const answerFor = (section: LineSection) =>
-		record.sections.find((item) => item.section === section)!.answer;
+	const answerFor = <S extends LineSection>(section: S) =>
+		lineSectionAnswer(record.sections, section)!;
 	const punctualityAnswer = $derived(answerFor('punctuality'));
 	const directionsAnswer = $derived(answerFor('directions'));
 	const dailyAnswer = $derived(answerFor('daily'));
@@ -114,7 +115,7 @@
 	/** A series with cells to draw. */
 	function seriesOf(result: EngineResult<Answer>) {
 		const answer = answerOf(result);
-		return answer && 'cells' in answer && answer.cells.length ? answer : null;
+		return answer && answer.form === 'series' && answer.cells.length ? answer : null;
 	}
 	let dailyTable = $state(false);
 	let hoursTable = $state(false);
@@ -160,11 +161,7 @@
 		<RecordUnavailable {locale} retry={outcome.retry} />
 	{:else if answer}
 		<p>
-			<StateMark
-				state={chartState('state' in answer ? answer.state : undefined)}
-				{locale}
-				hiddenLabel
-			/>
+			<StateMark state={chartState(answer.state)} {locale} hiddenLabel />
 			{answerMessage(answer, locale)}
 		</p>
 	{/if}
@@ -267,7 +264,7 @@
 				/>{/key}
 		{:then result}
 			{@const arrived = answered(outcomeOf(result))}
-			{#if arrived && 'value' in arrived.answer}
+			{#if arrived && arrived.answer.form === 'measure'}
 				{@const answer = arrived.answer}
 				{#if lineTimetableOnly(answer)}
 					{#snippet reason()}<p>
@@ -323,7 +320,7 @@
 							/>{/key}
 					{:then result}
 						{@const rate = answerOf(result)}
-						{#if rate && 'value' in rate && rate.state === 'measured'}
+						{#if rate && rate.form === 'measure' && rate.state === 'measured'}
 							<RecordChart
 								title={bands}
 								input={{ kind: 'bands', answer: rate }}
@@ -350,7 +347,7 @@
 					{:then result}
 						{@const directions = answerOf(result)}
 						{@const cells =
-							directions && 'cells' in directions
+							directions && directions.form === 'series'
 								? directions.cells.filter(
 										(cell) =>
 											// An unknown direction with nothing observed is no reading.
@@ -434,7 +431,7 @@
 											answer,
 											network:
 												daily &&
-												'cells' in daily &&
+												daily.form === 'series' &&
 												daily.evidence.start_date === answer.evidence.start_date &&
 												daily.evidence.end_date === answer.evidence.end_date
 													? daily

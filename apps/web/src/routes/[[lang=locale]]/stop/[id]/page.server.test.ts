@@ -57,7 +57,11 @@ const identityQuery = (stop: string) => [
 ];
 const identity = (stop: string | null, days = ['2026-10-20']) => ({
 	kind: 'answer',
-	answer: { evidence: { days_included: days }, cells: stop ? [{ key: { stop } }] : [] },
+	answer: {
+		form: 'series',
+		evidence: { days_included: days },
+		cells: stop ? [{ key: { stop } }] : [],
+	},
 });
 
 afterEach(() => vi.useRealTimers());

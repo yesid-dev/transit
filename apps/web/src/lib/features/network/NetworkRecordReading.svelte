@@ -61,12 +61,12 @@
 	/** The reading's answer, when it is one this card draws (a ranking is not). */
 	function drawn(result: EngineResult<RecordAnswer>) {
 		const answer = readings.answer(result);
-		return answer && !('rows' in answer) ? answer : null;
+		return answer?.form === 'measure' || answer?.form === 'series' ? answer : null;
 	}
 
 	function sample(result: RecordMeasure | RecordSeries) {
 		const values = (key: string) => {
-			if (!('cells' in result)) return result.evidence.counts[key] ?? null;
+			if (result.form !== 'series') return result.evidence.counts[key] ?? null;
 			const counts = result.cells.flatMap((cell) => cell.evidence.counts[key] ?? []);
 			return counts.length ? counts.reduce((sum, count) => sum + count, 0) : null;
 		};
@@ -101,7 +101,7 @@
 				{#if outcome.kind === 'busy'}<RecordPending {locale} busy shape={waiting} />
 					{#if more}<RecordSkeleton shape={more} />{/if}
 				{:else if outcome.kind === 'unavailable'}<p>{recordConnection.unreachable[locale]}</p>
-				{:else if arrived && !('rows' in arrived.answer)}
+				{:else if arrived && (arrived.answer.form === 'measure' || arrived.answer.form === 'series')}
 					{@render reading(arrived.answer)}
 					{#if arrived.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
 				{/if}

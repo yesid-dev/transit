@@ -8,7 +8,7 @@ import type { EnginePeriod, RecordQuery } from './engineQuestion.ts';
 export const overviewTrendQuery = {
 	path: '/measure',
 	parameters: { measure: 'on_time', group: 'day' },
-} satisfies RecordQuery;
+} as const satisfies RecordQuery;
 
 export function overviewSelection(period: EnginePeriod) {
 	const previous = previousPeriod(period);
@@ -37,18 +37,22 @@ const sections = {
 type AlertSection = keyof typeof sections;
 const alertScreenSections = ['answer', 'effect', 'line', 'messages'] as const;
 
-export function alertQuery(section: string): RecordQuery | null {
-	if (!Object.hasOwn(sections, section)) return null;
+function alertSectionQuery<S extends AlertSection>(section: S) {
 	return {
 		path: '/measure',
-		parameters: { measure: 'alert_counts', ...sections[section as AlertSection] },
-	};
+		parameters: { measure: 'alert_counts', ...sections[section] },
+	} as const satisfies RecordQuery;
+}
+
+/** A Service alerts section's question, by its name in an address. */
+export function alertQuery(section: string): RecordQuery | null {
+	return Object.hasOwn(sections, section) ? alertSectionQuery(section as AlertSection) : null;
 }
 
 export function alertQuestions(period: DateWindow) {
 	return alertScreenSections
 		.filter((section) => section !== 'messages' || alertDetailsAllowed(period))
-		.map((section) => ({ section, query: alertQuery(section)! }));
+		.map((section) => ({ section, query: alertSectionQuery(section) }));
 }
 
 const daily = {
@@ -62,17 +66,21 @@ const daily = {
 
 export type DailySection = keyof typeof daily;
 
-export function dailyQuery(section: string): RecordQuery | null {
-	if (!Object.hasOwn(daily, section)) return null;
-	const parameters = daily[section as DailySection];
+function dailySectionQuery<S extends DailySection>(section: S): RecordQuery<(typeof daily)[S]> {
+	const parameters = daily[section];
 	return { path: 'kind' in parameters ? '/ranking' : '/measure', parameters };
+}
+
+/** A Daily report section's question, by its name in an address. */
+export function dailyQuery(section: string): RecordQuery | null {
+	return Object.hasOwn(daily, section) ? dailySectionQuery(section as DailySection) : null;
 }
 
 export function dailyQuestions(period: DateWindow) {
 	const messagesLimited = !alertDetailsAllowed(period);
 	const questions = (Object.keys(daily) as DailySection[])
 		.filter((section) => section !== 'messages' || !messagesLimited)
-		.map((section) => ({ section, query: dailyQuery(section)! }));
+		.map((section) => ({ section, query: dailySectionQuery(section) }));
 	return { questions, messagesLimited };
 }
 
@@ -84,7 +92,7 @@ export const networkRecordQuestions = {
 	deliveryDays: { measure: 'service_delivered', group: 'day' },
 	hours: { measure: 'late', group: 'weekday_hour' },
 	crowding: { measure: 'crowding' },
-} satisfies Record<string, RecordQuery['parameters']>;
+} as const satisfies Record<string, RecordQuery['parameters']>;
 
 /** The Vehicles screen's one question: every vehicle's days in service. */
 export const fleetQuestion = {
@@ -92,8 +100,8 @@ export const fleetQuestion = {
 	group: 'vehicle',
 } as const satisfies RecordQuery['parameters'];
 
-export function healthDiagnosticQuery(measure: NetworkMeasure): RecordQuery {
-	return { path: '/measure', parameters: { measure } };
+export function healthDiagnosticQuery<M extends NetworkMeasure>(measure: M) {
+	return { path: '/measure', parameters: { measure } } as const satisfies RecordQuery;
 }
 
 /** The agency's own figures that Data health reads, in the order of its cards. */
@@ -114,10 +122,10 @@ export function agencyHealthQuestions() {
 			query: healthDiagnosticQuery(measure),
 		})),
 		// One answer carries the trip and the stop counts.
-		accessibility: { measure: 'accessible_trips' },
-		alertEffects: alertQuery('effect')!.parameters,
+		accessibility: { measure: 'accessible_trips' } as const,
+		alertEffects: alertSectionQuery('effect').parameters,
 		// The distinct notices, the same question Service alerts answers first.
-		alertCount: alertQuery('answer')!.parameters,
+		alertCount: alertSectionQuery('answer').parameters,
 	};
 }
 

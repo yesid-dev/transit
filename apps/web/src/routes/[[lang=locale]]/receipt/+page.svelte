@@ -154,14 +154,14 @@
 		return whenAll([answer], ([result]): EngineResult<RankingAnswer> => {
 			if (!result) return { kind: 'unconfigured' };
 			const arrived = answered(recordOutcome(result));
-			return arrived && !('rows' in arrived.answer)
+			return arrived && arrived.answer.form !== 'ranking'
 				? { kind: 'unreachable' }
 				: (result as EngineResult<RankingAnswer>);
 		});
 	}
 	function measure(result: EngineResult<EngineAnswer> | undefined) {
 		const answer = answered(recordOutcome(result))?.answer;
-		return answer && 'value' in answer ? answer : undefined;
+		return answer && answer.form === 'measure' ? answer : undefined;
 	}
 	function tripsRun(answer: RecordMeasure | undefined) {
 		const counts = answer?.evidence.counts;
@@ -182,7 +182,7 @@
 	}
 	function evidenceSample(answer: EngineAnswer, section: DailySection) {
 		const days = countedUnit(answer.evidence.days_included.length, 'day', lang);
-		if ('value' in answer) {
+		if (answer.form === 'measure') {
 			const counts = answer.evidence.counts;
 			if (section === 'messages') {
 				const notices =
@@ -206,7 +206,7 @@
 				lang,
 			);
 		}
-		if (!('cells' in answer)) return null;
+		if (answer.form !== 'series') return null;
 		const events = answer.cells.reduce(
 			(total, cell) => total + (cell.evidence.counts.classified ?? 0),
 			0,
@@ -254,7 +254,7 @@
 				section: dailyTitles[section][lang === 'fr' ? 1 : 0],
 				period: { from: answer.evidence.start_date, to: answer.evidence.end_date },
 				statement:
-					section === 'punctuality' && 'value' in answer
+					section === 'punctuality' && answer.form === 'measure'
 						? onTimeStatement(answer, lang)
 						: undefined,
 				method: methodEvidence(answer.evidence, lang),
@@ -706,7 +706,7 @@
 											/>{/key}
 									{:then result}
 										{@const periods = answered(recordOutcome(result))?.answer}
-										{#if periods && 'cells' in periods}
+										{#if periods && periods.form === 'series'}
 											<RecordDataTable
 												locale={lang}
 												title={t(

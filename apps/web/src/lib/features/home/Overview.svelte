@@ -379,7 +379,7 @@
 					{@const series = answerOf(trend)}
 					{#if trendOutcome.kind === 'busy'}<RecordPending {locale} busy {skeleton} />
 					{:else if !series}<p>{t.unavailable}</p>
-					{:else if 'cells' in series && series.cells.length}
+					{:else if series.form === 'series' && series.cells.length}
 						<RecordChart
 							title={t.trend}
 							id="overview-record-trend"
@@ -388,7 +388,7 @@
 							{locale}
 						/>
 					{:else}
-						{@const state = 'cells' in series ? series.state : undefined}
+						{@const state = series.form === 'series' ? series.state : undefined}
 						<StateMark
 							state={state != null && state !== 'measured' ? state : 'not_measured'}
 							{locale}
@@ -409,7 +409,7 @@
 			{#if record.trend}
 				{#await record.trend then trend}
 					{@const series = answerOf(trend)}
-					{#if series && 'cells' in series && series.cells.length}
+					{#if series && series.form === 'series' && series.cells.length}
 						<RecordChartToggle bind:table={trendTable} controls="overview-record-trend" {locale} />
 					{/if}
 				{/await}

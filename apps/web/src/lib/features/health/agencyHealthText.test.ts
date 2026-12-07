@@ -53,6 +53,7 @@ function scorecard(
 	state = 'measured',
 ): ScorecardAnswer {
 	return {
+		form: 'scorecard',
 		state,
 		state_text: { en: '', fr: '' },
 		value: { [measure]: value },
@@ -343,6 +344,7 @@ describe('the alerts sentence', () => {
 
 describe('stop arrivals with a reading', () => {
 	const punctuality = {
+		form: 'measure' as const,
 		measure: 'punctuality',
 		state: 'measured',
 		state_text: { en: '', fr: '' },
@@ -618,6 +620,7 @@ it.each([
 	'names excluded trips and stale checks in %s even when all checks succeed',
 	(locale, trips, stale) => {
 		const delivery = {
+			form: 'series' as const,
 			coverage_note: null,
 			evidence,
 			cells: [

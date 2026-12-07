@@ -5,6 +5,7 @@ import {
 	type EngineResult,
 	type EnginePeriod,
 	type RecordAnswer,
+	type RecordMeasure,
 	type RecordQuery,
 } from './engine.ts';
 import { cityQuestion } from './engineQuestion.ts';
@@ -14,7 +15,7 @@ import type { Locale } from '#lib/i18n/copy.ts';
 import { sortAgencyMessages } from '#lib/site/agencyMessages.ts';
 import { groupAlertCards, recordAlertCards } from '#lib/features/alerts/alertCards.ts';
 import { readingFilter } from './readingFilter.ts';
-import { dailyQuestions } from './screenQuestions.ts';
+import { dailyQuestions, type DailySection } from './screenQuestions.ts';
 import {
 	archivePeriod,
 	validEntityId,
@@ -51,7 +52,7 @@ export async function identifyDeparture(
 		},
 		period,
 	);
-	if (result.kind !== 'answer' || !('cells' in result.answer)) return 'unconfirmed';
+	if (result.kind !== 'answer' || result.answer.form !== 'series') return 'unconfirmed';
 	if (
 		result.answer.cells.some(
 			({ key }) => key.departure === identity.departure && key.direction === identity.direction,
@@ -87,42 +88,48 @@ export function loadDailyRecord(
 ) {
 	const include = readingFilter(only);
 	const { questions, messagesLimited } = dailyQuestions(period);
-	if (messagesLimited) {
-		questions.push({
-			section: 'messages',
-			query: { path: '/measure', parameters: { measure: 'alert_counts' } },
-		});
-	}
-	const sections = questions
+	// Past the details window the report still counts the notices, without their text.
+	const limitedMessages = {
+		section: 'messages',
+		query: { path: '/measure', parameters: { measure: 'alert_counts' } },
+	} as const;
+	const sections = (messagesLimited ? [...questions, limitedMessages] : questions)
 		.filter(({ section }) => (tracked || section !== 'messages') && include(section))
-		.map(({ section, query }) => {
-			const answer = getRecordAnswer(query, period);
-			if (section !== 'messages') return { section, answer };
-			return {
+		// The report draws each section as any Record answer, so it keeps them as one type.
+		.map(
+			({
 				section,
-				answer: answer.then((result) => {
-					if (result.kind !== 'answer' || !('value' in result.answer)) return result;
-					const { evidence } = result.answer;
-					if (!evidence.alert_messages?.length) return result;
-					return {
-						...result,
-						answer: {
-							...result.answer,
-							evidence: {
-								...evidence,
-								// The report shows a few notices; it names how many there were in all.
-								notice_total: groupAlertCards(recordAlertCards(evidence.alert_messages)).length,
-								alert_messages: sortAgencyMessages(
-									evidence.alert_messages,
-									locale,
-									lineNumber,
-								).slice(0, 5),
+				query,
+			}): { section: DailySection; answer: Promise<EngineResult<RecordAnswer>> } => {
+				const answer = getRecordAnswer(query, period);
+				if (section !== 'messages') return { section, answer };
+				return {
+					section,
+					answer: answer.then((result) => {
+						if (result.kind !== 'answer' || result.answer.form !== 'measure') return result;
+						const notices: RecordMeasure = result.answer;
+						const { evidence } = notices;
+						if (!evidence.alert_messages?.length) return result;
+						return {
+							...result,
+							answer: {
+								...notices,
+								evidence: {
+									...evidence,
+									// The report shows a few notices; it names how many there were in all.
+									notice_total: groupAlertCards(recordAlertCards(evidence.alert_messages)).length,
+									alert_messages: sortAgencyMessages(
+										evidence.alert_messages,
+										locale,
+										lineNumber,
+									).slice(0, 5),
+								},
 							},
-						},
-					};
-				}),
-			};
-		});
+						};
+					}),
+				};
+			},
+		);
 	return { sections, messagesLimited };
 }
 
@@ -132,7 +139,7 @@ export function dailyDirectory(
 	schedule: () => Promise<ScheduleEdition | null>,
 ) {
 	return ranking?.then(async (result) => {
-		if (result.kind !== 'answer' || !('rows' in result.answer) || !result.answer.rows.length)
+		if (result.kind !== 'answer' || result.answer.form !== 'ranking' || !result.answer.rows.length)
 			return [];
 		const edition = await schedule();
 		const ids = new Set(result.answer.rows.map(({ id }) => id));
@@ -162,7 +169,7 @@ export async function loadDepartureLive(period: EnginePeriod, identity: Departur
 		{ path: '/measure', parameters: { measure: 'trips_run', ...departureCut(identity) } },
 		period,
 	);
-	if (result.kind !== 'answer' || !('value' in result.answer) || result.lastGood) return [];
+	if (result.kind !== 'answer' || result.answer.form !== 'measure' || result.lastGood) return [];
 	return result.answer.evidence.trip_ids ?? [];
 }
 

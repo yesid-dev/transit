@@ -1,0 +1,1016 @@
+{
+  "generated_by": "uv run --locked python -m transit_engine.question_catalogue",
+  "city_id": "[a-z0-9][a-z0-9_-]{0,63}",
+  "questions": [
+    {
+      "name": "measure",
+      "city": "path",
+      "params": [
+        {
+          "name": "from",
+          "required": true,
+          "rule": {
+            "kind": "date"
+          }
+        },
+        {
+          "name": "to",
+          "required": true,
+          "rule": {
+            "kind": "date"
+          }
+        },
+        {
+          "name": "measure",
+          "required": true,
+          "rule": {
+            "kind": "pattern",
+            "pattern": "[a-z][a-z0-9_]*"
+          }
+        },
+        {
+          "name": "line",
+          "required": false,
+          "rule": {
+            "kind": "schedule_id"
+          }
+        },
+        {
+          "name": "direction",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "0",
+              "1"
+            ]
+          }
+        },
+        {
+          "name": "hour",
+          "required": false,
+          "rule": {
+            "kind": "pattern",
+            "pattern": "[01]?[0-9]|2[0-3]"
+          }
+        },
+        {
+          "name": "time_band",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "all",
+              "overnight",
+              "morning",
+              "midday",
+              "afternoon",
+              "evening"
+            ]
+          }
+        },
+        {
+          "name": "hour_from",
+          "required": false,
+          "rule": {
+            "kind": "pattern",
+            "pattern": "[01]?[0-9]|2[0-3]"
+          }
+        },
+        {
+          "name": "hour_to",
+          "required": false,
+          "rule": {
+            "kind": "pattern",
+            "pattern": "[01]?[0-9]|2[0-4]"
+          }
+        },
+        {
+          "name": "day_type",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "saturday",
+              "sunday",
+              "weekday",
+              "weekend"
+            ]
+          }
+        },
+        {
+          "name": "route_type",
+          "required": false,
+          "rule": {
+            "kind": "pattern",
+            "pattern": "[0-9]{1,4}"
+          }
+        },
+        {
+          "name": "effect",
+          "required": false,
+          "rule": {
+            "kind": "schedule_id"
+          }
+        },
+        {
+          "name": "cause",
+          "required": false,
+          "rule": {
+            "kind": "schedule_id"
+          }
+        },
+        {
+          "name": "format",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "json",
+              "csv"
+            ]
+          },
+          "default": "json"
+        },
+        {
+          "name": "lang",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "en",
+              "fr"
+            ]
+          },
+          "default": "en"
+        },
+        {
+          "name": "from_stop",
+          "required": false,
+          "rule": {
+            "kind": "schedule_id"
+          }
+        },
+        {
+          "name": "to_stop",
+          "required": false,
+          "rule": {
+            "kind": "schedule_id"
+          }
+        },
+        {
+          "name": "include_method",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "0",
+              "1"
+            ]
+          },
+          "default": "1"
+        },
+        {
+          "name": "lines",
+          "required": false,
+          "rule": {
+            "kind": "line_ids",
+            "maximum": 256
+          }
+        },
+        {
+          "name": "stop",
+          "required": false,
+          "rule": {
+            "kind": "schedule_id"
+          }
+        },
+        {
+          "name": "departure",
+          "required": false,
+          "rule": {
+            "kind": "pattern",
+            "pattern": "[0-9]{2,6}:[0-5][0-9]:[0-5][0-9]"
+          }
+        },
+        {
+          "name": "vehicle",
+          "required": false,
+          "rule": {
+            "kind": "schedule_id"
+          }
+        },
+        {
+          "name": "group",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "day",
+              "week",
+              "hour",
+              "day_type",
+              "weekday_hour",
+              "direction",
+              "stop",
+              "departure",
+              "line",
+              "stop_id",
+              "segment",
+              "line_stop",
+              "stretch",
+              "vehicle",
+              "effect",
+              "cause"
+            ]
+          }
+        },
+        {
+          "name": "alert_details",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "1"
+            ]
+          }
+        },
+        {
+          "name": "view",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "map"
+            ]
+          }
+        },
+        {
+          "name": "include_overall",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "1"
+            ]
+          }
+        }
+      ],
+      "lane": "record",
+      "cache": {
+        "kind": "record"
+      },
+      "warm": true
+    },
+    {
+      "name": "ranking",
+      "city": "path",
+      "params": [
+        {
+          "name": "from",
+          "required": true,
+          "rule": {
+            "kind": "date"
+          }
+        },
+        {
+          "name": "to",
+          "required": true,
+          "rule": {
+            "kind": "date"
+          }
+        },
+        {
+          "name": "measure",
+          "required": true,
+          "rule": {
+            "kind": "pattern",
+            "pattern": "[a-z][a-z0-9_]*"
+          }
+        },
+        {
+          "name": "kind",
+          "required": true,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "line",
+              "stop",
+              "departure",
+              "vehicle",
+              "segment"
+            ]
+          }
+        },
+        {
+          "name": "line",
+          "required": false,
+          "rule": {
+            "kind": "schedule_id"
+          }
+        },
+        {
+          "name": "direction",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "0",
+              "1"
+            ]
+          }
+        },
+        {
+          "name": "hour",
+          "required": false,
+          "rule": {
+            "kind": "pattern",
+            "pattern": "[01]?[0-9]|2[0-3]"
+          }
+        },
+        {
+          "name": "time_band",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "all",
+              "overnight",
+              "morning",
+              "midday",
+              "afternoon",
+              "evening"
+            ]
+          }
+        },
+        {
+          "name": "hour_from",
+          "required": false,
+          "rule": {
+            "kind": "pattern",
+            "pattern": "[01]?[0-9]|2[0-3]"
+          }
+        },
+        {
+          "name": "hour_to",
+          "required": false,
+          "rule": {
+            "kind": "pattern",
+            "pattern": "[01]?[0-9]|2[0-4]"
+          }
+        },
+        {
+          "name": "day_type",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "saturday",
+              "sunday",
+              "weekday",
+              "weekend"
+            ]
+          }
+        },
+        {
+          "name": "route_type",
+          "required": false,
+          "rule": {
+            "kind": "pattern",
+            "pattern": "[0-9]{1,4}"
+          }
+        },
+        {
+          "name": "effect",
+          "required": false,
+          "rule": {
+            "kind": "schedule_id"
+          }
+        },
+        {
+          "name": "cause",
+          "required": false,
+          "rule": {
+            "kind": "schedule_id"
+          }
+        },
+        {
+          "name": "format",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "json",
+              "csv"
+            ]
+          },
+          "default": "json"
+        },
+        {
+          "name": "lang",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "en",
+              "fr"
+            ]
+          },
+          "default": "en"
+        },
+        {
+          "name": "from_stop",
+          "required": false,
+          "rule": {
+            "kind": "schedule_id"
+          }
+        },
+        {
+          "name": "to_stop",
+          "required": false,
+          "rule": {
+            "kind": "schedule_id"
+          }
+        },
+        {
+          "name": "include_method",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "0",
+              "1"
+            ]
+          },
+          "default": "1"
+        },
+        {
+          "name": "class",
+          "required": false,
+          "rule": {
+            "kind": "pattern",
+            "pattern": "all|(?:[0-9]+|unknown|mixed):(?:night|frequent|regular)"
+          }
+        },
+        {
+          "name": "limit",
+          "required": false,
+          "rule": {
+            "kind": "integer",
+            "pattern": "[0-9]{1,3}",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "default": "100"
+        }
+      ],
+      "lane": "record",
+      "cache": {
+        "kind": "record"
+      },
+      "warm": true
+    },
+    {
+      "name": "data-health",
+      "city": "path",
+      "params": [
+        {
+          "name": "from",
+          "required": true,
+          "rule": {
+            "kind": "date"
+          }
+        },
+        {
+          "name": "to",
+          "required": true,
+          "rule": {
+            "kind": "date"
+          }
+        }
+      ],
+      "lane": "record",
+      "cache": {
+        "kind": "record"
+      },
+      "warm": true
+    },
+    {
+      "name": "missing-data",
+      "city": "path",
+      "params": [
+        {
+          "name": "from",
+          "required": true,
+          "rule": {
+            "kind": "date"
+          }
+        },
+        {
+          "name": "to",
+          "required": true,
+          "rule": {
+            "kind": "date"
+          }
+        },
+        {
+          "name": "group",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "day",
+              "week",
+              "hour",
+              "day_type",
+              "weekday_hour",
+              "direction",
+              "stop",
+              "departure",
+              "line",
+              "stop_id",
+              "segment",
+              "line_stop",
+              "stretch",
+              "vehicle",
+              "effect",
+              "cause"
+            ]
+          },
+          "default": "day"
+        },
+        {
+          "name": "format",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "json",
+              "csv"
+            ]
+          },
+          "default": "json"
+        },
+        {
+          "name": "lang",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "en",
+              "fr"
+            ]
+          },
+          "default": "en"
+        }
+      ],
+      "lane": "record",
+      "cache": {
+        "kind": "record"
+      },
+      "warm": true
+    },
+    {
+      "name": "gps-integrity",
+      "city": "path",
+      "params": [
+        {
+          "name": "from",
+          "required": true,
+          "rule": {
+            "kind": "date"
+          }
+        },
+        {
+          "name": "to",
+          "required": true,
+          "rule": {
+            "kind": "date"
+          }
+        },
+        {
+          "name": "group",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "day",
+              "week"
+            ]
+          },
+          "default": "day"
+        },
+        {
+          "name": "format",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "json",
+              "csv"
+            ]
+          },
+          "default": "json"
+        },
+        {
+          "name": "lang",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "en",
+              "fr"
+            ]
+          },
+          "default": "en"
+        }
+      ],
+      "lane": "heavy",
+      "cache": {
+        "kind": "record"
+      },
+      "warm": true
+    },
+    {
+      "name": "blocks",
+      "city": "path",
+      "params": [
+        {
+          "name": "date",
+          "required": true,
+          "rule": {
+            "kind": "date"
+          }
+        },
+        {
+          "name": "block",
+          "required": false,
+          "rule": {
+            "kind": "schedule_id"
+          }
+        },
+        {
+          "name": "vehicle",
+          "required": false,
+          "rule": {
+            "kind": "schedule_id"
+          }
+        },
+        {
+          "name": "line",
+          "required": false,
+          "rule": {
+            "kind": "schedule_id"
+          }
+        },
+        {
+          "name": "format",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "json",
+              "csv"
+            ]
+          },
+          "default": "json"
+        },
+        {
+          "name": "lang",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "en",
+              "fr"
+            ]
+          },
+          "default": "en"
+        }
+      ],
+      "lane": "record",
+      "cache": {
+        "kind": "record"
+      },
+      "warm": false
+    },
+    {
+      "name": "fleet-supply",
+      "city": "path",
+      "params": [
+        {
+          "name": "date",
+          "required": true,
+          "rule": {
+            "kind": "date"
+          }
+        },
+        {
+          "name": "step",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "15",
+              "60"
+            ]
+          },
+          "default": "60"
+        },
+        {
+          "name": "format",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "json",
+              "csv"
+            ]
+          },
+          "default": "json"
+        },
+        {
+          "name": "lang",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "en",
+              "fr"
+            ]
+          },
+          "default": "en"
+        }
+      ],
+      "lane": "record",
+      "cache": {
+        "kind": "record"
+      },
+      "warm": false
+    },
+    {
+      "name": "schedule-diff",
+      "city": "path",
+      "params": [
+        {
+          "name": "before",
+          "required": true,
+          "rule": {
+            "kind": "date"
+          }
+        },
+        {
+          "name": "after",
+          "required": true,
+          "rule": {
+            "kind": "date"
+          }
+        },
+        {
+          "name": "line",
+          "required": false,
+          "rule": {
+            "kind": "schedule_id"
+          }
+        },
+        {
+          "name": "direction",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "0",
+              "1"
+            ]
+          }
+        },
+        {
+          "name": "format",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "json",
+              "csv"
+            ]
+          },
+          "default": "json"
+        },
+        {
+          "name": "lang",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "en",
+              "fr"
+            ]
+          },
+          "default": "en"
+        }
+      ],
+      "lane": "record",
+      "cache": {
+        "kind": "record"
+      },
+      "warm": false
+    },
+    {
+      "name": "search-index",
+      "city": "path",
+      "params": [
+        {
+          "name": "cache",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "only"
+            ]
+          },
+          "forwarded": false
+        }
+      ],
+      "lane": "catalogue",
+      "cache": {
+        "kind": "index",
+        "refresh_s": 3600
+      },
+      "warm": false
+    },
+    {
+      "name": "schedule-index",
+      "city": "path",
+      "params": [],
+      "lane": "catalogue",
+      "cache": {
+        "kind": "index",
+        "refresh_s": 3600
+      },
+      "warm": true
+    },
+    {
+      "name": "schedule-map",
+      "city": "path",
+      "params": [
+        {
+          "name": "lines",
+          "required": false,
+          "rule": {
+            "kind": "line_ids",
+            "maximum": 256
+          }
+        }
+      ],
+      "lane": "catalogue",
+      "cache": {
+        "kind": "index",
+        "refresh_s": 3600
+      },
+      "warm": false
+    },
+    {
+      "name": "corridor-map",
+      "city": "path",
+      "params": [],
+      "lane": "catalogue",
+      "cache": {
+        "kind": "index",
+        "refresh_s": 3600
+      },
+      "warm": false
+    },
+    {
+      "name": "feed-validation",
+      "city": "path",
+      "params": [
+        {
+          "name": "date",
+          "required": false,
+          "rule": {
+            "kind": "date"
+          }
+        }
+      ],
+      "lane": "catalogue",
+      "cache": {
+        "kind": "index",
+        "refresh_s": 600
+      },
+      "warm": false
+    },
+    {
+      "name": "live",
+      "city": "path",
+      "params": [],
+      "lane": null,
+      "cache": {
+        "kind": "live"
+      },
+      "warm": false
+    },
+    {
+      "name": "live-trips",
+      "city": "path",
+      "params": [
+        {
+          "name": "line",
+          "required": false,
+          "rule": {
+            "kind": "schedule_id"
+          }
+        },
+        {
+          "name": "stop",
+          "required": false,
+          "rule": {
+            "kind": "schedule_id"
+          }
+        },
+        {
+          "name": "trip",
+          "required": false,
+          "rule": {
+            "kind": "schedule_id"
+          }
+        }
+      ],
+      "lane": null,
+      "cache": {
+        "kind": "live"
+      },
+      "warm": false
+    },
+    {
+      "name": "live-arrivals",
+      "city": "path",
+      "params": [
+        {
+          "name": "stops",
+          "required": true,
+          "rule": {
+            "kind": "id_list",
+            "maximum": 10
+          }
+        },
+        {
+          "name": "lines",
+          "required": false,
+          "rule": {
+            "kind": "id_list",
+            "maximum": 20
+          }
+        },
+        {
+          "name": "limit",
+          "required": false,
+          "rule": {
+            "kind": "integer",
+            "pattern": "[0-9]{1,3}",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "default": "12"
+        }
+      ],
+      "lane": null,
+      "cache": {
+        "kind": "live"
+      },
+      "warm": false
+    },
+    {
+      "name": "cities",
+      "city": "none",
+      "params": [],
+      "lane": null,
+      "cache": {
+        "kind": "cities"
+      },
+      "warm": true
+    },
+    {
+      "name": "how-we-measure",
+      "city": "none",
+      "params": [
+        {
+          "name": "lang",
+          "required": false,
+          "rule": {
+            "kind": "one_of",
+            "values": [
+              "en",
+              "fr"
+            ]
+          },
+          "forwarded": false
+        }
+      ],
+      "lane": null,
+      "cache": {
+        "kind": "record"
+      },
+      "warm": true
+    }
+  ]
+}

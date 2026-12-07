@@ -1,4 +1,4 @@
-import { QUESTIONS, scheduleId, valueCheck, type QuestionRule } from "./question-catalogue.ts";
+import { CITY_ID, QUESTIONS, scheduleId, valueCheck, type QuestionRule } from "./question-catalogue.ts";
 
 const LAYER_CUTS = ["lines"] as const;
 const STRETCH_MEASURES = ["stretch_timing", "stretch_time_lost", "stretch_clear_run_speed"] as const;
@@ -75,7 +75,7 @@ export function parseQuestion(url: URL): ParsedQuestion | null {
 
   const city = match?.[1] ?? null;
   const route = match?.[2] ?? url.pathname.slice("/v2/".length);
-  if (CITY_ID_ROUTES.has(route) && (!city || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(city))) {
+  if (CITY_ID_ROUTES.has(route) && (!city || !CITY_ID.test(city))) {
     throw new Error("invalid city");
   }
   const spec = QUESTION_PARAMS[route];

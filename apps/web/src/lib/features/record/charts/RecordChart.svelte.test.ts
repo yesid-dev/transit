@@ -14,6 +14,7 @@ function trendSeries(startDate: string, endDate: string, measured: boolean): Rec
 	}
 	const counts: Record<string, number | null> = measured ? { classified: 100, on_time: 80 } : {};
 	return {
+		form: 'series',
 		state: measured ? 'measured' : 'not_measured',
 		state_text: measured
 			? { en: 'Measured', fr: 'Mesuré' }
@@ -112,6 +113,7 @@ describe('RecordChart trend grouping', () => {
 
 	it('places timing-point labels on the stop row header and keeps delay cells numeric', () => {
 		const stops: RecordSeries = {
+			form: 'series',
 			state: 'measured',
 			state_text: { en: 'Measured', fr: 'Mesuré' },
 			coverage_note: null,

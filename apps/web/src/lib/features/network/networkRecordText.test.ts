@@ -10,6 +10,7 @@ import {
 
 const base: ScorecardAnswer = {
 	...measure(),
+	form: 'scorecard',
 	value: {},
 	info: [],
 	evidence: {

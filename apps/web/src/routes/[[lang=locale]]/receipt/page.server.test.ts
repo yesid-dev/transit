@@ -109,7 +109,10 @@ it('streams the five newest agency messages by first start, natural line order, 
 	await getRecordAnswer.withImplementation(
 		async ({ parameters }) =>
 			parameters.alert_details
-				? { kind: 'answer', answer: { value: {}, evidence: { alert_messages: messages } } }
+				? {
+						kind: 'answer',
+						answer: { form: 'measure', value: {}, evidence: { alert_messages: messages } },
+					}
 				: { kind: 'unconfigured' },
 		async () => {
 			const result = await load(

@@ -32,7 +32,7 @@ it.each(['too_few_to_judge', 'not_measured', 'no_live_data', 'unknown'] as const
 
 it('distinguishes a missing row in a measured period from a period without days', () => {
 	const evidence = measure().evidence;
-	const answer = { cells: [], coverage_note: null, evidence };
+	const answer = { form: 'series' as const, cells: [], coverage_note: null, evidence };
 	expect(finderShare(undefined, { kind: 'answer', answer }, 'on_time', 'en').text).toBe('Unknown');
 	expect(
 		finderShare(

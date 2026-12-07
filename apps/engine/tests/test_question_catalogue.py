@@ -19,6 +19,7 @@ from transit_engine.question_catalogue import (
     QUESTIONS,
     RECEIPT_PATHS,
     REFRESH_COMMAND,
+    WEB_FILE,
     public_text,
 )
 from transit_engine.server import Engine
@@ -37,9 +38,10 @@ RECORD_PATHS = {
 SCHEDULE_PATHS = {"/search-index", "/schedule-index", "/schedule-map", "/corridor-map"}
 
 
-def test_the_proxy_copy_of_the_catalogue_is_current() -> None:
-    assert PUBLIC_FILE.read_text("utf-8") == public_text(), (
-        f"{PUBLIC_FILE.name} is stale: run `{REFRESH_COMMAND}` in apps/engine and commit it"
+@pytest.mark.parametrize("copy", [PUBLIC_FILE, WEB_FILE], ids=["proxy", "web"])
+def test_each_copy_of_the_catalogue_is_current(copy: Path) -> None:
+    assert copy.read_text("utf-8") == public_text(), (
+        f"{copy} is stale: run `{REFRESH_COMMAND}` in apps/engine and commit it"
     )
 
 
