@@ -765,16 +765,19 @@ VEHICLE_COLUMNS = {
     "longest_silent_seconds": Text("Longest silence (s)", "Plus long silence (s)"),
     "longest_silent_date": Text("Date of longest silence", "Date du plus long silence"),
     "reporting_gaps_capture_gap": Text(
-        "Silences excluded for capture gaps", "Silences exclus pour interruption de la collecte"
+        "Silences excluded for data interruptions",
+        "Silences exclus pour interruption de la réception",
     ),
     "reporting_gaps_capture_gap_hours": Text(
-        "Hours excluded for capture gaps", "Heures exclues pour interruption de la collecte"
+        "Hours excluded for data interruptions", "Heures exclues pour interruption de la réception"
     ),
     "completion_confirmed_upstream_reassignments": Text(
         "Confirmed upstream reassignments", "Réaffectations confirmées avant le terminus"
     ),
     "completion_sample": Text("Trips assessed for completion", "Trajets évalués"),
-    "completion_capture_gap": Text("Trips with capture gaps", "Trajets avec collecte interrompue"),
+    "completion_capture_gap": Text(
+        "Trips with data interruptions", "Trajets avec réception interrompue"
+    ),
     "completion_unknown": Text("Trips with unknown status", "Trajets à l’état inconnu"),
     **{f"punctuality_{key}": label for key, (_, label) in PUNCTUALITY_COUNTS.items()},
     **{f"punctuality_{key}": label for key, label in PUNCTUALITY_BASES.items()},
@@ -785,32 +788,31 @@ VEHICLE_COLUMNS = {
     },
 }
 _VEHICLE_LIMITS = Text(
-    "A reporting gap shows silence in the captured feed: it cannot tell whether the vehicle "
-    "was in the garage or on the road with a silent transmitter. A day is marked not tracked "
-    f"when fewer than {MIN_STABLE_READING_SHARE:.0%} of vehicle readings carry an ID seen at "
-    f"least {MIN_STABLE_ID_READINGS} times, or when fewer than that share of confirmed trips "
-    "link to those IDs. Repeated IDs provide continuity within the day. Vehicle hours use "
-    "capture times and never extend past the next capture.",
-    "Une interruption signale un silence dans le flux capturé\u00a0: elle ne dit pas si le "
-    "véhicule était au garage ou sur la route avec un émetteur silencieux. Un jour est marqué "
-    f"comme non suivi si moins de {fr_pct(MIN_STABLE_READING_SHARE)} des relevés portent un "
-    f"identifiant vu au moins {MIN_STABLE_ID_READINGS} fois, ou si une part inférieure des "
-    "trajets confirmés est liée à ces identifiants. La répétition d’un identifiant témoigne "
-    "de sa continuité dans la journée. Les heures-véhicules utilisent les heures de collecte "
-    "et ne dépassent jamais le relevé suivant.",
+    "A reporting gap shows silence in the received feed: it cannot tell whether the vehicle was "
+    "in the garage or on the road with a silent transmitter. A day is marked not tracked when "
+    f"fewer than {MIN_STABLE_READING_SHARE:.0%} of vehicle readings carry an ID seen at least "
+    f"{MIN_STABLE_ID_READINGS} times, or when fewer than that share of confirmed trips link to "
+    "those IDs. Repeated IDs provide continuity within the day. Vehicle hours use the times data "
+    "was received and never extend past the next time data is received.",
+    "Une interruption signale un silence dans le flux reçu\u00a0: elle ne dit pas si le véhicule "
+    "était au garage ou sur la route avec un émetteur silencieux. Un jour est marqué comme non "
+    f"suivi si moins de {fr_pct(MIN_STABLE_READING_SHARE)} des relevés portent un identifiant vu "
+    f"au moins {MIN_STABLE_ID_READINGS} fois, ou si une part inférieure des trajets confirmés est "
+    "liée à ces identifiants. La répétition d’un identifiant témoigne de sa continuité dans la "
+    "journée. Les heures-véhicules utilisent les heures de réception et ne dépassent jamais le "
+    "relevé suivant.",
 )
 _VEHICLE_REPORTING_EXCLUSIONS = Text(
-    "Silences that overlap a capture gap are left out of the count and duration. The "
-    "vehicle-position feed must have continuous capture across the silence, with advancing, "
-    f"nonempty publications at most {MAX_POLL_AGE_SECONDS} s old plus the declared source lag "
-    f"and at most {MAX_POLL_SPACING_SECONDS} s apart. Excluded silences appear separately in "
-    "the evidence.",
-    "Les silences qui coïncident avec une interruption de la collecte sont exclus du nombre "
-    "et de la durée. La collecte du flux de positions doit être continue pendant le silence, "
-    "avec des publications non vides et plus récentes que les précédentes datant d’au plus "
-    f"{MAX_POLL_AGE_SECONDS}\u00a0s plus le décalage déclaré de la source et espacées d’au "
-    f"plus {MAX_POLL_SPACING_SECONDS}\u00a0s. Les silences exclus figurent à part dans les "
-    "données justificatives.",
+    "Silences that overlap a data interruption are left out of the count and duration. The "
+    "vehicle-position feed must keep arriving throughout the silence, with advancing, nonempty "
+    f"publications at most {MAX_POLL_AGE_SECONDS} s old plus the declared source lag and at most "
+    f"{MAX_POLL_SPACING_SECONDS} s apart. Excluded silences appear separately in the evidence.",
+    "Les silences qui coïncident avec une interruption de la réception sont exclus du nombre et "
+    "de la durée. La réception du flux de positions doit être continue pendant le silence, avec "
+    "des publications non vides et plus récentes que les précédentes datant d’au plus "
+    f"{MAX_POLL_AGE_SECONDS}\u00a0s plus le décalage déclaré de la source et espacées d’au plus "
+    f"{MAX_POLL_SPACING_SECONDS}\u00a0s. Les silences exclus figurent à part dans les données "
+    "justificatives.",
 )
 _VEHICLE_COMPLETION_METHOD = Text(
     "Trips not finished are marked not tracked because live feeds do not reliably show when "
@@ -1114,13 +1116,13 @@ VEHICLES = Family(
         "Reports without a stable vehicle ID or without a trip link are left out of vehicle "
         "service totals. Because live feeds cannot reliably confirm early trip endings, "
         "unfinished-trip measures remain marked not tracked while diagnostic evidence separates "
-        "reached termini, confirmed reassignments, unknown outcomes and capture gaps.",
+        "reached termini, confirmed reassignments, unknown outcomes and data interruptions.",
         "Les relevés sans identifiant de véhicule stable ou sans trajet associé sont exclus "
         "des totaux de service par véhicule. Comme les flux en direct ne permettent pas de "
         "confirmer de façon fiable les fins de trajet anticipées, les mesures sur les trajets "
         "non terminés restent marquées comme non suivies, tandis que les données de diagnostic "
         "distinguent les terminus atteints, les réaffectations confirmées, les issues "
-        "inconnues et les interruptions de collecte.",
+        "inconnues et les interruptions de la réception.",
     ),
     limits=_VEHICLE_LIMITS,
     columns=VEHICLE_COLUMNS,

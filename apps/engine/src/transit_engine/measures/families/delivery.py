@@ -386,13 +386,13 @@ SERVICE_DELIVERED = Family(
         "plus de cinq points de pourcentage.",
     ),
     exclusions=Text(
-        "Added trips, lines without live data, capture gaps and unconfirmed trips stay out of "
-        "the rate and are shown separately. Unconfirmed trips appeared in the feed without a "
+        "Added trips, lines without live data, data interruptions and unconfirmed trips stay out "
+        "of the rate and are shown separately. Unconfirmed trips appeared in the feed without a "
         "confirmed stop, so they count as neither run nor missing.",
         "Les trajets ajoutés, les lignes sans données en direct, les interruptions de la "
-        "collecte et les trajets non confirmés sont exclus du taux et présentés à part. Les "
-        "trajets non confirmés ont été vus sans arrêt confirmé; ils ne sont donc comptés ni "
-        "comme effectués ni comme manquants.",
+        "réception et les trajets non confirmés sont exclus du taux et présentés à part. Les "
+        "trajets non confirmés ont été vus sans arrêt confirmé; ils ne sont donc comptés ni comme "
+        "effectués ni comme manquants.",
     ),
     limits=Text(
         "It cannot tell whether a trip served every scheduled stop or how many riders were on "
@@ -440,10 +440,10 @@ SERVICE_DELIVERED = Family(
             "missing_trips",
             "share",
             Text(
-                "Share of scheduled trips with a known outcome that were never seen while "
-                "capture was complete.",
-                "Part des trajets prévus à l’issue connue qui n’ont jamais été vus malgré une "
-                "collecte complète.",
+                "Share of scheduled trips with a known outcome that were never seen although data "
+                "kept arriving.",
+                "Part des trajets prévus à l’issue connue qui n’ont jamais été vus alors que les "
+                "données arrivaient sans interruption.",
             ),
             ratio=("missing", "eligible"),
             worst_first_descending=True,

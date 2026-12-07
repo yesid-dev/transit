@@ -54,7 +54,7 @@ _REASON_LABELS: dict[str, Text] = {
     "invalid_manifest": Text("Receipt unreadable", "Reçu illisible"),
     "file_missing": Text("Clean table missing", "Table propre manquante"),
     "size_mismatch": Text("Clean table incomplete", "Table propre incomplète"),
-    "no_raw_captures": Text("No raw captures archived", "Aucune capture brute archivée"),
+    "no_raw_captures": Text("No raw live data archived", "Aucune donnée brute en direct archivée"),
     "no_schedule_edition": Text("No GTFS timetable archived", "Aucun horaire GTFS archivé"),
     "schedule_archive_unreadable": Text(
         "Archived GTFS timetable unreadable", "Horaire GTFS archivé illisible"

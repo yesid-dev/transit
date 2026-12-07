@@ -54,7 +54,7 @@ _SLOT_CSV_COLUMNS = {
     "supply_ratio": Text("Supply ratio", "Ratio d’offre"),
     "trips_cancelled_active": Text("Mean cancelled trips", "Moyenne de trajets annulés"),
     "trips_missing_active": Text("Mean missing trips", "Moyenne de trajets manquants"),
-    "capture_coverage": Text("Capture coverage", "Couverture de capture"),
+    "capture_coverage": Text("Data received", "Données reçues"),
 }
 
 _UNMEASURED_CSV_COLUMNS = {
@@ -74,14 +74,14 @@ _REASON_LABELS: dict[str, Text] = {
         "Identifiants de véhicules instables",
     ),
     "capture_gap": Text(
-        "Vehicle-position capture gap",
-        "Lacune de capture des positions de véhicules",
+        "Gap in vehicle positions received",
+        "Lacune dans les positions de véhicules reçues",
     ),
     "no_manifest": Text("Service date not built yet", "Date de service pas encore construite"),
     "invalid_manifest": Text("Receipt unreadable", "Reçu illisible"),
     "file_missing": Text("Clean table missing", "Table propre manquante"),
     "size_mismatch": Text("Clean table incomplete", "Table propre incomplète"),
-    "no_raw_captures": Text("No raw captures archived", "Aucune capture brute archivée"),
+    "no_raw_captures": Text("No raw live data archived", "Aucune donnée brute en direct archivée"),
     "no_schedule_edition": Text("No GTFS timetable archived", "Aucun horaire GTFS archivé"),
     "schedule_archive_unreadable": Text(
         "Archived GTFS timetable unreadable", "Horaire GTFS archivé illisible"

@@ -58,8 +58,8 @@ WAITING_EXCLUDED = {
         "Intervalles prévus se terminant sans observation",
     ),
     "capture_gap": Text(
-        "Observed headways without continuous capture",
-        "Intervalles observés sans collecte continue",
+        "Observed headways with interrupted data",
+        "Intervalles observés avec réception interrompue",
     ),
     "unknown_passage": Text(
         "Covered intervals with an unobserved passage",
@@ -600,16 +600,16 @@ WAITING = Family(
     ),
     exclusions=Text(
         "Non-frequent periods, lines without live data, stops with unknown direction and gaps "
-        "broken by a missed observation or capture gap are left out. Both passages must fall "
-        "in the same local period, and no unobserved trip that ran or could not be confirmed "
-        "may be scheduled between them. Every recorded vehicle or trip-update feed must cover "
-        f"the entire interval, with usable polls at most {MAX_POLL_SPACING_SECONDS} s apart "
-        f"and publication age at most {MAX_POLL_AGE_SECONDS} s plus the declared source lag. "
-        "The ending passage sets the hour; a departure filter uses the ending trip’s scheduled "
+        "broken by a missed observation or data interruption are left out. Both passages must "
+        "fall in the same local period, and no unobserved trip that ran or could not be confirmed "
+        "may be scheduled between them. Every recorded vehicle or trip-update feed must cover the "
+        f"entire interval, with usable polls at most {MAX_POLL_SPACING_SECONDS} s apart and "
+        f"publication age at most {MAX_POLL_AGE_SECONDS} s plus the declared source lag. The "
+        "ending passage sets the hour; a departure filter uses the ending trip’s scheduled "
         "departure.",
         "Les périodes non fréquentes, les lignes sans données en direct, les arrêts sans "
         "direction connue et les intervalles rompus par un passage non observé ou une "
-        "interruption de collecte sont exclus. Les deux passages doivent appartenir à la même "
+        "interruption de la réception sont exclus. Les deux passages doivent appartenir à la même "
         "période locale, sans trajet effectué ou non confirmé prévu entre eux qui n’aurait pas "
         "été observé à cet arrêt. Chaque flux de positions ou de mises à jour des trajets "
         "enregistré doit couvrir tout l’intervalle, avec des relevés utilisables espacés d’au "

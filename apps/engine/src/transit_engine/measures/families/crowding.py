@@ -361,22 +361,22 @@ CROWDING = Family(
     counts=Text(
         "Divides vehicle time spent at each level by total vehicle time with a usable occupancy "
         "report. Coverage divides readings carrying occupancy by all readings in the selection. "
-        "Each state runs from its first capture to its last, then extends toward the vehicle’s "
-        "next report by up to three reporting intervals (or one for the day’s last report), "
-        "where the reporting interval is that day’s median spacing between feed publications. "
-        "Vehicle time splits at hour boundaries; readings count in their interval’s starting "
-        "hour. Published categories take priority over percentages, and percentage-only values "
-        "of 100% or higher also count toward full.",
+        "Each state runs from the first time it is received to the last, then extends toward the "
+        "vehicle’s next report by up to three reporting intervals (or one for the day’s last "
+        "report), where the reporting interval is that day’s median spacing between feed "
+        "publications. Vehicle time splits at hour boundaries; readings count in their interval’s "
+        "starting hour. Published categories take priority over percentages, and percentage-only "
+        "values of 100% or higher also count toward full.",
         "Divise le temps-véhicule passé à chaque niveau par le temps-véhicule total disposant "
         "d’un relevé d’occupation utilisable. La couverture divise les relevés comportant "
         "l’occupation par l’ensemble des relevés de la sélection. Chaque état court de sa "
-        "première à sa dernière collecte, puis se prolonge jusqu’au relevé suivant du véhicule, "
+        "première à sa dernière réception, puis se prolonge jusqu’au relevé suivant du véhicule, "
         "jusqu’à trois intervalles de signalement (ou un seul pour le dernier relevé du jour), "
         "l’intervalle de signalement étant l’écart médian entre les publications du flux ce "
         "jour-là. Le temps-véhicule est réparti aux changements d’heure et les relevés sont "
         "comptés dans l’heure de début de l’intervalle. L’état publié a priorité sur le "
-        "pourcentage, et les pourcentages seuls d’au moins 100\u00a0% entrent aussi dans la "
-        "part des véhicules pleins.",
+        "pourcentage, et les pourcentages seuls d’au moins 100\u00a0% entrent aussi dans la part "
+        "des véhicules pleins.",
     ),
     exclusions=Text(
         "Reports without a usable occupancy level, boarding restrictions and unavailable codes "
