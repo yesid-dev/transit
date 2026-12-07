@@ -21,16 +21,18 @@ const proxyPackage = JSON.parse(
   readFileSync(join(checkout, "apps/data-proxy/package.json"), "utf8"),
 );
 const fixtureParent = resolve(tmpdir(), "transit-deploy-commands");
+// By hand, a deploy reaches staging only; production changes by promotion (deploy-now.yml).
+const stagingArgs = ["--env", "staging"];
 const forwardedArgs = [
-  "--env",
-  "preview environment",
+  "--message",
+  "release note with spaces",
   "--name",
   "worker with spaces",
 ];
 const sentinel = "environment value with spaces";
 
 const localDeploy =
-  /^(?:\.\.\/\.\.\/node_modules\/\.bin\/wrangler|node \.\.\/\.\.\/node_modules\/wrangler\/bin\/wrangler\.js) deploy$/;
+  /^(?:\.\.\/\.\.\/node_modules\/\.bin\/wrangler|node \.\.\/\.\.\/node_modules\/wrangler\/bin\/wrangler\.js) deploy --env staging$/;
 
 function fixture(t) {
   assert.match(proxyPackage.scripts.deploy, localDeploy);
@@ -169,7 +171,7 @@ function expectedEvent(f, kind, app) {
   return {
     kind,
     cwd: join(f.root, "apps", app),
-    args: kind === "build" ? [] : ["deploy", ...forwardedArgs],
+    args: kind === "build" ? [] : ["deploy", ...stagingArgs, ...forwardedArgs],
     sentinel,
   };
 }

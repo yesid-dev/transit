@@ -57,10 +57,24 @@ test("production changes only by a person promoting a staging-verified build of 
     promote,
     /needs.promote-data-proxy.result == 'success' \|\| needs.promote-data-proxy.result == 'skipped'/,
   );
-  // The proxy, too, takes only a commit on main: the one named or the one staging serves.
-  assert.match(proxy, /deploy-scope.mjs promotion-candidate/);
+  // The proxy, too, takes only a commit on main whose proxy code staging deployed, and with both
+  // the web promotes the very commit the proxy job resolved.
+  assert.match(proxy, /run: node .github\/scripts\/proxy-promotion.mjs/);
+  assert.match(proxy, /TRANSIT_PROMOTE_SOURCE: \$\{\{ inputs.target == 'both' && 'web' \|\| 'proxy' \}\}/);
+  assert.match(proxy, /sha: \$\{\{ steps.candidate.outputs.sha \}\}/);
   assert.match(proxy, /ref: \$\{\{ steps.candidate.outputs.sha \}\}/);
+  assert.match(promote, /TRANSIT_PROMOTE_REF: \$\{\{ needs.promote-data-proxy.outputs.sha \|\| inputs.ref \}\}/);
   assert.doesNotMatch(proxy, /ref: \$\{\{ inputs.ref \}\}|--env staging/);
+  // A rotated or new secret reaches production exactly as it reaches staging.
+  const required = readFileSync(new URL("../../apps/data-proxy/wrangler.toml", import.meta.url), "utf8")
+    .split("\n[secrets]\nrequired = [\n")[1].split("\n]")[0].match(/"(\w+)"/g).map((name) => name.slice(1, -1));
+  const staging = readFileSync(new URL("../workflows/deploy-data-proxy.yml", import.meta.url), "utf8");
+  const sent = (source) => source.match(/const names = \[([\s\S]*?)\];/)[1].match(/'(\w+)'/g).map((name) => name.slice(1, -1));
+  assert.deepEqual(sent(proxy), required);
+  assert.deepEqual(sent(staging), required);
+  for (const name of required) assert.ok(proxy.includes(`${name}: \${{ secrets.${name} }}`), name);
+  assert.match(proxy, /umask 077/);
+  assert.match(proxy, /wrangler\.js" deploy --secrets-file "\$proxy_secrets"/);
   for (const setting of [
     "TRANSIT_BUILD_TARGET: production",
     "PUBLIC_SITE_ORIGIN: https://transit.yesid.dev",
@@ -176,12 +190,6 @@ test("a promotion request takes a full commit SHA or nothing", () => {
       const result = runStep("Validate promotion request", directory, { REQUESTED_REF: ref, DEPLOY_TARGET: "web" });
       assert.equal(result.status, 0, result.stderr);
     }
-    // Both with a blank ref would change the web and then fail on the proxy: refuse it first.
-    const both = runStep("Validate promotion request", directory, { REQUESTED_REF: "", DEPLOY_TARGET: "both" });
-    assert.notEqual(both.status, 0);
-    assert.match(both.stderr, /Promoting both needs a named commit SHA/);
-    const named = runStep("Validate promotion request", directory, { REQUESTED_REF: "a".repeat(40), DEPLOY_TARGET: "both" });
-    assert.equal(named.status, 0, named.stderr);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
