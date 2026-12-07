@@ -34,12 +34,15 @@ export async function smoke(target, sha, fetchFn = fetch, { now, wait } = {}) {
   if (failures.length) throw new Error(`Smoke failed on ${origin}: ${failures.join("; ")}`);
 }
 
+export const ROLLOUT_CONFIRMATIONS = 5;
+
 export async function verifyDeployedSha(
   sha,
   fetcher = fetch,
   {
     target = "production",
     waitForDomain = false,
+    confirmations = ROLLOUT_CONFIRMATIONS,
     deadlineMs = waitForDomain ? 300_000 : 90_000,
     intervalMs = 3_000,
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -51,22 +54,38 @@ export async function verifyDeployedSha(
   if (!/^[a-f0-9]{40}$/.test(sha ?? "")) {
     throw new Error(`${deployed.worker} does not report the deployed source SHA`);
   }
+  if (!Number.isInteger(confirmations) || confirmations < 1) {
+    throw new RangeError(`Expected confirmations to be a positive integer, got ${confirmations}`);
+  }
   const start = now();
+  let streak = 0;
+  const seen = [];
   while (true) {
     const reported = await liveSha(deployed, fetcher);
+    const label = reported ?? "nothing";
+    if (!seen.includes(label)) seen.push(label);
+    streak = reported === sha ? streak + 1 : 0;
     const elapsed = now() - start;
     const seconds = elapsed / 1_000;
-    if (reported === sha) {
-      log(`${deployed.worker} reports the deployed source SHA after ${seconds}s`);
+    if (streak >= confirmations) {
+      log(
+        `${deployed.worker} reports the deployed source SHA (${streak}/${confirmations} consecutive reads) after ${seconds}s`,
+      );
       return;
     }
     if (elapsed >= deadlineMs) {
+      const detail =
+        seen.length > 1
+          ? `last reported ${label} (saw ${seen.join(", ")})`
+          : `reported ${label}`;
       throw new Error(
-        `${deployed.worker} does not report the deployed source SHA: expected ${sha}, reported ${reported ?? "nothing"}, waited ${seconds}s`,
+        `${deployed.worker} does not report the deployed source SHA: expected ${sha} (${streak}/${confirmations} consecutive reads), ${detail}, waited ${seconds}s`,
       );
     }
     log(
-      `Waiting for deployed source SHA: waited ${seconds}s, reported ${reported ?? "nothing"}`,
+      streak > 0
+        ? `Confirming deployed source SHA (${streak}/${confirmations}): waited ${seconds}s`
+        : `Waiting for deployed source SHA: waited ${seconds}s, reported ${label}`,
     );
     await sleep(intervalMs);
   }

@@ -3,7 +3,13 @@ import test from "node:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { report, smoke, verifyDeployedSha, verifySitePolicy } from "./post-deploy-layout.mjs";
+import {
+  ROLLOUT_CONFIRMATIONS,
+  report,
+  smoke,
+  verifyDeployedSha,
+  verifySitePolicy,
+} from "./post-deploy-layout.mjs";
 
 // A fake of both sites. `broken` names the site that misbehaves; a deploy must read only its own.
 function sites({ broken = null, relay = {}, extraHtml = "", header = {}, sitemap = {} } = {}) {
@@ -75,19 +81,19 @@ test("layout replay verifies that production reports the intended source SHA", a
     status: 200,
     json: async () => ({ service: "transit1-web", commit: sha }),
   });
-  await verifyDeployedSha(sha, fetcher);
+  await verifyDeployedSha(sha, fetcher, fakeClock());
   await assert.rejects(
-    verifyDeployedSha("b".repeat(40), fetcher, fakeClock()),
+    verifyDeployedSha("b".repeat(40), fetcher, fakeClock({ deadlineMs: 5_000 })),
     /does not report/,
   );
 });
 
-function fakeClock() {
+function fakeClock(overrides = {}) {
   let time = 0;
   const sleeps = [];
   const logs = [];
   return {
-    deadlineMs: 5_000,
+    deadlineMs: 20_000,
     intervalMs: 3_000,
     sleeps, logs,
     now: () => time,
@@ -96,23 +102,24 @@ function fakeClock() {
       time += ms;
     },
     log: (line) => logs.push(line),
+    ...overrides,
   };
 }
 
-const health = (commit) => ({
+const health = (commit, service = "transit1-web") => ({
   status: 200,
-  json: async () => ({ service: "transit1-web", commit }),
+  json: async () => ({ service, commit }),
 });
 
-test("waits until production reports the deployed commit", async () => {
+test("waits until production reports the deployed commit consistently", async () => {
+  assert.equal(ROLLOUT_CONFIRMATIONS, 5);
   const sha = "a".repeat(40);
   const clock = fakeClock();
   let reads = 0;
   await verifyDeployedSha(sha, async () => health(++reads < 3 ? "b".repeat(40) : sha), clock);
-  assert.equal(reads, 3);
-  assert.deepEqual(clock.sleeps, [3_000, 3_000]);
-  assert.equal(clock.logs.length, 3);
-  assert.match(clock.logs[2], /6s/);
+  assert.equal(reads, 2 + ROLLOUT_CONFIRMATIONS);
+  assert.deepEqual(clock.sleeps, Array(1 + ROLLOUT_CONFIRMATIONS).fill(3_000));
+  assert.match(clock.logs.at(-1), /18s/);
 });
 
 test("a newly attached domain gets a longer window to report the deploy", async () => {
@@ -126,7 +133,7 @@ test("a newly attached domain gets a longer window to report the deploy", async 
     }, { ...clock, waitForDomain });
     if (waitForDomain) {
       await verifies;
-      assert.equal(clock.now(), 120_000);
+      assert.equal(clock.now(), 120_000 + (ROLLOUT_CONFIRMATIONS - 1) * 3_000);
     } else {
       await assert.rejects(verifies, /waited 90s/);
     }
@@ -142,15 +149,15 @@ test("a read that fails is not the end", async () => {
     if (++reads === 1) throw new Error("unavailable");
     return health(sha);
   }, clock);
-  assert.equal(reads, 2);
-  assert.deepEqual(clock.sleeps, [3_000]);
+  assert.equal(reads, 1 + ROLLOUT_CONFIRMATIONS);
+  assert.deepEqual(clock.sleeps, Array(ROLLOUT_CONFIRMATIONS).fill(3_000));
   assert.match(clock.logs[0], /nothing/);
 });
 
 test("fails when the deadline passes", async () => {
   const sha = "a".repeat(40);
   const previous = "b".repeat(40);
-  const clock = fakeClock();
+  const clock = fakeClock({ deadlineMs: 5_000 });
   const readTimes = [];
   await assert.rejects(verifyDeployedSha(sha, async () => {
     readTimes.push(clock.now());
@@ -159,12 +166,139 @@ test("fails when the deadline passes", async () => {
     assert.match(error.message, /^transit1-web does not report the deployed source SHA/);
     assert.ok(error.message.includes(sha));
     assert.ok(error.message.includes(previous));
+    assert.match(error.message, /0\/5 consecutive reads/);
     assert.match(error.message, /6s/);
     return true;
   });
   await Promise.resolve();
   assert.deepEqual(readTimes, [0, 3_000, 6_000]);
   assert.deepEqual(clock.sleeps, [3_000, 3_000]);
+});
+
+const fullHealth = (commit, service = "transit1-web") =>
+  Response.json({
+    status: "ok",
+    engine: "ok",
+    proxy: "ok",
+    service,
+    commit,
+    branch: "main",
+  });
+
+function deployMock({ target, nextCommit }) {
+  const indexable = target === "production";
+  const webOrigin = indexable ? "https://transit.yesid.dev" : "https://transit1.yesid.dev";
+  const dataOrigin = indexable ? "https://data.yesid.dev" : "https://data1.yesid.dev";
+  const service = indexable ? "transit1-web" : "transit-web-staging";
+  return async (url, init = {}) => {
+    const { origin, pathname, search } = new URL(url instanceof Request ? url.url : url);
+    if (origin === webOrigin) {
+      if (pathname === "/health") {
+        const headers = new Headers(init.headers);
+        assert.equal(headers.get("cache-control"), "no-cache");
+        assert.equal(headers.get("connection"), "close");
+        return fullHealth(nextCommit(), service);
+      }
+      if (pathname === "/robots.txt") {
+        return new Response(
+          "Allow: /\n" + (indexable ? "Sitemap: https://transit.yesid.dev/sitemap.xml\n" : ""),
+        );
+      }
+      if (pathname === "/sitemap.xml") {
+        return new Response(
+          indexable ? "<urlset><loc>https://transit.yesid.dev/</loc></urlset>" : "<urlset/>",
+        );
+      }
+      if (pathname === "/relay/e") {
+        assert.equal(init.method, "POST");
+        return new Response(null, { status: indexable ? 400 : 404 });
+      }
+      const robots = indexable ? "max-image-preview:large" : "noindex,nofollow";
+      const headers = { "content-type": "text/html; charset=utf-8" };
+      if (!indexable) headers["x-robots-tag"] = "noindex, nofollow";
+      const html = `<!doctype html><html><head><title>Transit</title><link rel="canonical" href="https://transit.yesid.dev/${search}"><link rel="alternate" hreflang="fr" href="https://transit.yesid.dev/fr${search}"><meta name="robots" content="${robots}"></head><body></body></html>`;
+      return new Response(html, { headers });
+    }
+    assert.equal(origin, dataOrigin);
+    if (pathname === "/v2/cities") {
+      return Response.json({
+        default_provider: "fixture",
+        providers: [
+          {
+            id: "fixture",
+            inputs: { static_schedule: true },
+            record_through: null,
+          },
+        ],
+      });
+    }
+    throw new Error(`Unexpected request to ${url}`);
+  };
+}
+
+test("requires consecutive matching reads across fresh connections before staging or production smoke runs", async () => {
+  const oldSha = "4".repeat(40);
+  const newSha = "0".repeat(40);
+  for (const target of ["staging", "production"]) {
+    const sequence = [
+      oldSha,
+      newSha,
+      oldSha,
+      newSha,
+      newSha,
+      oldSha,
+      newSha,
+      newSha,
+      newSha,
+      newSha,
+      newSha,
+    ];
+    let healthReads = 0;
+    const fetcher = deployMock({
+      target,
+      nextCommit: () => sequence[healthReads++] ?? newSha,
+    });
+    const clock = fakeClock({ deadlineMs: 90_000 });
+    await verifyDeployedSha(newSha, fetcher, { ...clock, target });
+    assert.equal(healthReads, sequence.length);
+    assert.deepEqual(clock.sleeps, Array(sequence.length - 1).fill(3_000));
+    await verifySitePolicy(target, fetcher);
+    await smoke(target, newSha, fetcher, { now: () => 0, wait: async () => {} });
+    assert.equal(healthReads, sequence.length + 1);
+
+    await assert.rejects(
+      smoke(target, newSha, deployMock({ target, nextCommit: () => oldSha }), {
+        now: () => 0,
+        wait: async () => {},
+      }),
+      new RegExp(`health failed \\(commit ${oldSha}, expected ${newSha}\\)`),
+    );
+  }
+});
+
+test("fails with a clear message naming expected and observed commits when a rollout never converges", async () => {
+  const oldSha = "4".repeat(40);
+  const newSha = "0".repeat(40);
+  const flapping = [oldSha, newSha, oldSha, newSha, newSha];
+  let index = 0;
+  const clock = fakeClock({ deadlineMs: 12_000 });
+  await assert.rejects(
+    verifyDeployedSha(
+      newSha,
+      async () => health(flapping[index++] ?? oldSha, "transit-web-staging"),
+      { ...clock, target: "staging" },
+    ),
+    (error) => {
+      assert.match(error.message, /^transit-web-staging does not report the deployed source SHA/);
+      assert.ok(error.message.includes(`expected ${newSha}`));
+      assert.match(error.message, /2\/5 consecutive reads/);
+      assert.ok(error.message.includes(oldSha));
+      assert.ok(error.message.includes(`saw ${oldSha}, ${newSha}`));
+      assert.match(error.message, /waited 12s/);
+      return true;
+    },
+  );
+  assert.equal(index, 5);
 });
 
 test("an invalid commit fails at once", async () => {
@@ -240,9 +374,15 @@ test("staging identity is read from staging and never accepts the production Wor
     assert.equal(url, "https://transit1.yesid.dev/health");
     return { status: 200, json: async () => ({ service, commit: sha }) };
   };
-  await verifyDeployedSha(sha, answer("transit-web-staging"), { target: "staging" });
+  await verifyDeployedSha(sha, answer("transit-web-staging"), {
+    ...fakeClock(),
+    target: "staging",
+  });
   await assert.rejects(
-    verifyDeployedSha(sha, answer("transit1-web"), { ...fakeClock(), target: "staging" }),
+    verifyDeployedSha(sha, answer("transit1-web"), {
+      ...fakeClock({ deadlineMs: 5_000 }),
+      target: "staging",
+    }),
     /^Error: transit-web-staging does not report/,
   );
   await assert.rejects(verifyDeployedSha(sha, answer("transit1-web"), { target: "preview" }), /Invalid deployment target/);

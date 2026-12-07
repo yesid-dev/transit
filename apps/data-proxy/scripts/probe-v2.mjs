@@ -263,14 +263,20 @@ export async function probeWebHealth({
   service = "transit1-web",
 } = {}) {
   return check(`${service} health`, async () => {
-    const result = await readJson(fetchFn, `${webOrigin}/health`, { headers: { "cache-control": "no-cache" } });
+    if (commit !== undefined && !/^[a-f0-9]{40}$/.test(commit)) return "shape";
+    const result = await readJson(fetchFn, `${webOrigin}/health`, {
+      headers: { "cache-control": "no-cache", connection: "close" },
+    });
     if (!result.ok) return result.reason;
     const health = result.body;
-    const valid = health?.status === "ok" && health.engine === "ok" && health.proxy === "ok" &&
+    const validShape = health?.status === "ok" && health.engine === "ok" && health.proxy === "ok" &&
       health.service === service && /^[a-f0-9]{40}$/.test(health.commit) &&
-      typeof health.branch === "string" && health.branch.length > 0 &&
-      (commit === undefined || health.commit === commit);
-    return valid ? null : "shape";
+      typeof health.branch === "string" && health.branch.length > 0;
+    if (!validShape) return "shape";
+    if (commit !== undefined && health.commit !== commit) {
+      return `commit ${health.commit}, expected ${commit}`;
+    }
+    return null;
   });
 }
 

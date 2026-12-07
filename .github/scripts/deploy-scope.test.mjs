@@ -30,6 +30,8 @@ test('live deployment SHA is read from the Worker identity even during a data ou
 			await liveProductionSha(async (url, options) => {
 				assert.equal(url, 'https://transit.yesid.dev/health');
 				assert.equal(options.redirect, 'error');
+				assert.equal(options.headers['cache-control'], 'no-cache');
+				assert.equal(options.headers.connection, 'close');
 				return {
 					status,
 					json: async () => ({ service: 'transit1-web', commit: sha }),
