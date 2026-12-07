@@ -37,6 +37,13 @@ import type {
   ProxyBindings,
   PublicCityProvider,
 } from "./types.ts";
+import {
+  isCorridorReason,
+  type LiveTripsRefreshing,
+  type ProxyHealthAnswer,
+  type ProxyHealthState,
+  type RecordConflictAnswer,
+} from "../../../contracts/v2.ts";
 import { isRecord, parsePublicCityCatalog } from "./validate.ts";
 
 const LIVE_TTL = 5;
@@ -335,7 +342,7 @@ export async function probeEngine(
   ctx: Pick<ProxyContext, "env">,
   signal?: AbortSignal,
 ): Promise<Response> {
-  let engine = "unconfigured";
+  let engine: ProxyHealthState = "unconfigured";
   if (ctx.env.ENGINE && ctx.env.TRANSIT1_ENGINE_ACCESS_TOKEN) {
     engine = "unavailable";
     try {
@@ -344,7 +351,8 @@ export async function probeEngine(
       if (isRecord(body) && typeof body.boot_id === "string") engine = "ok";
     } catch {}
   }
-  return noStoreJson({ engine }, { status: engine === "ok" ? 200 : 503, cors: false });
+  const health: ProxyHealthAnswer = { engine };
+  return noStoreJson(health, { status: engine === "ok" ? 200 : 503, cors: false });
 }
 
 async function serveLive(
@@ -435,7 +443,8 @@ async function serveLive(
     return response;
   } catch (error) {
     if (error instanceof CleanObjectChanged) {
-      return publicJson(503, { message: "live trips refreshing", state: "refreshing" }, { "retry-after": "1" });
+      const refreshing: LiveTripsRefreshing = { message: "live trips refreshing", state: "refreshing" };
+      return publicJson(503, refreshing, { "retry-after": "1" });
     }
     return message(503, "live publication unavailable");
   }
@@ -621,11 +630,15 @@ async function answerQuestion(
           const conflictBody: unknown = await response.json();
           if (
             isRecord(conflictBody) &&
-            typeof conflictBody.reason === "string" &&
-            ["segment_runs_version_required", "segment_runs_missing"].includes(conflictBody.reason)
+            isCorridorReason(conflictBody.reason) &&
+            conflictBody.reason !== "network_corridors_unsupported"
           ) {
             const errorMessage = typeof conflictBody.message === "string" ? conflictBody.message : undefined;
-            return { ok: false, response: publicJson(409, { reason: conflictBody.reason, message: errorMessage }) };
+            const conflict: RecordConflictAnswer = {
+              reason: conflictBody.reason,
+              ...(errorMessage !== undefined ? { message: errorMessage } : {}),
+            };
+            return { ok: false, response: publicJson(409, conflict) };
           }
         }
         if (response.status === 400) {

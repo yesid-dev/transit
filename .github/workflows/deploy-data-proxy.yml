@@ -6,6 +6,7 @@ on:
     paths:
       - "apps/data-proxy/**"
       - "apps/db/config/providers/**"
+      - "contracts/**"
       - ".bun-version"
       - ".nvmrc"
       - ".github/actions/setup/action.yml"

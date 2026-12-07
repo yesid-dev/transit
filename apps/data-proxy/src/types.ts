@@ -79,49 +79,12 @@ export type ProxyBindings = Partial<Omit<Env, keyof BindingPorts>> & BindingPort
 
 export type Authorize = () => Response | null | Promise<Response | null>;
 
-export interface LocalizedText {
-  en: string;
-  fr: string;
-}
-
-export interface ProviderDownloadLicence {
-  checked_on: string;
-  source_date_required?: boolean;
-  name: LocalizedText;
-  attribution: LocalizedText;
-  url: LocalizedText;
-  limits: LocalizedText;
-  non_endorsement: LocalizedText;
-  source: LocalizedText;
-}
-
-export interface StretchReceipts {
-  days: Record<string, string>;
-  months: Record<string, string>;
-}
-
-export interface PublicCityProvider {
-  id: string;
-  timezone: string;
-  basemap_url?: string | null;
-  basemap_v2_url?: string | null;
-  record_through?: string | null;
-  record_receipts?: Record<string, string>;
-  stretch_receipts?: StretchReceipts;
-  download_licence?: ProviderDownloadLicence | null;
-  inputs?: {
-    i3_alerts?: boolean;
-    service_alerts?: boolean;
-    [key: string]: unknown;
-  };
-  [key: string]: unknown;
-}
-
-export interface PublicCityCatalog {
-  cleaning_version?: string | number;
-  answer_revision?: string;
-  default_provider?: string;
-  record_receipts_revision?: string;
-  providers: PublicCityProvider[];
-  [key: string]: unknown;
-}
+export type {
+  CityCatalog,
+  LocalizedText,
+  ProviderDownloadLicence,
+  PublicCity,
+  PublicCityCatalog,
+  PublicCityProvider,
+  StretchReceipts,
+} from "../../../contracts/v2.ts";

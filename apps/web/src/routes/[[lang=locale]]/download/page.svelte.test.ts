@@ -371,3 +371,86 @@ it('waits for its turn, never says unavailable, when the method list is busy', a
 	);
 	expect(unreachable.container.querySelector('[data-record-busy]')).toBeNull();
 });
+
+it('renders the DuckLake archive coverage summary from the openDataCatalog answer', async () => {
+	language.value = 'en';
+	const view = render(Page, {
+		props: {
+			data: {
+				providerId: 'demo',
+				city: { city: 'Demo', operator: 'Demo Transit' },
+				period: { from: '2026-12-05', to: '2026-12-06', preset: null },
+				window: { from: '2026-12-05', to: '2026-12-06' },
+				methods: null,
+				openDataCatalog: Promise.resolve({
+					kind: 'answer' as const,
+					answer: {
+						format_version: 1,
+						generated_at_utc: '2026-12-07T16:27:50.440492+00:00',
+						cleaning_version: '13',
+						builder_git_commit: 'e0b68a9004cab6c2188206cb51d1f6ad3304ccc0',
+						ducklake: {
+							url: 'https://data.yesid.dev/v2/open-data/catalog.ducklake',
+							snapshot_url:
+								'https://data.yesid.dev/v2/open-data/snapshots/transit-d7726492dbb513ce.ducklake',
+							sha256: 'd'.repeat(64),
+							byte_size: 6_565_888,
+							duckdb_min_version: '1.3.0',
+							attach_sql: 'SELECT 1;',
+						},
+						files_base_url: 'https://data.yesid.dev/v2/open-data/files/',
+						live_api: {
+							snapshot_url_template: 'https://data.yesid.dev/v2/{city}/live',
+							trips_url_template: 'https://data.yesid.dev/v2/{city}/live-trips?stop={stop_id}',
+							arrivals_url_template:
+								'https://data.yesid.dev/v2/{city}/live-arrivals?stops={stop_ids}&limit=10',
+						},
+						summary: { providers: 1, days: 2, files: 16, total_bytes: 4_800_000 },
+						providers: [
+							{
+								id: 'demo',
+								name: 'Demo Transit',
+								timezone: 'America/Toronto',
+								labels: {
+									en: { city: 'Demo', operator: 'Demo Transit' },
+									fr: { city: 'Demo', operator: 'Demo Transit' },
+								},
+								record_from: '2026-12-05',
+								record_through: '2026-12-06',
+								days_measured: 2,
+								latest_source_date: null,
+								alerts_tracked: true,
+								total_bytes: 4_800_000,
+								total_rows: 100_000,
+								licence: null,
+								days: [],
+							},
+						],
+						tables: [],
+						starter_queries: [],
+					},
+				}),
+				listing: Promise.resolve({
+					kind: 'answer' as const,
+					unavailable: false,
+					busy: false,
+					listings: [
+						{
+							city: 'demo',
+							service_date: '2026-12-06',
+							cleaning_version: '13',
+							status: 'complete' as const,
+							files: [],
+							readme_url: null,
+							alerts_not_tracked: false,
+							licence,
+						},
+					],
+				}),
+			},
+		},
+	});
+	await waitFor(() =>
+		expect(view.container.textContent).toMatch(/Catalog covers 2 days .*4\.8 MB/),
+	);
+});

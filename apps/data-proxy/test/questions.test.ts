@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
-import {
-  KPI_FRESHNESS_LIMIT_S,
-  KPI_LIVE_TTL_S,
-  kpiSampleState,
-} from "../../../contracts/kpis-v1.js";
+import { isRecord } from "../../../contracts/v2.ts";
 import { createProxyContext, type ProxyContext } from "../src/context.ts";
 import { KPI_CADENCE_SECONDS, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS } from "../src/live-kpis.ts";
 import { parseQuestion, QUESTION_PARAMS } from "../src/question-params.ts";
@@ -2221,12 +2217,71 @@ test("live-trips coalesces cold index reads and retries once when a cached index
   assert.equal(indexGets, 2);
 });
 
-test("live KPIs bill admission once on cold miss and match contracts/kpis-v1.js and examples", async (t) => {
-  assert.equal(KPI_LIVE_TTL_S, KPI_CADENCE_SECONDS);
-  assert.equal(KPI_FRESHNESS_LIMIT_S, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS);
+function kpiSampleState(
+  body: unknown,
+  status: number,
+  _retryAfter: string | null = null,
+): "live" | "demo" | null {
+  const count = (v: unknown): v is number =>
+    typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+  const delay = (v: unknown): v is number | null =>
+    v === null || (typeof v === "number" && Number.isSafeInteger(v));
+  if (!isRecord(body) || status !== 200) return null;
+  if (body.snapshotAt === null) {
+    return body.freshnessS === null &&
+      body.vehicles === null &&
+      body.avgDelayS === null &&
+      body.coverage === null &&
+      body.routesLive === null &&
+      (body.routesTotal === null || count(body.routesTotal)) &&
+      Array.isArray(body.topRoutes) &&
+      body.topRoutes.length === 0
+      ? "demo"
+      : null;
+  }
+  if (
+    typeof body.snapshotAt !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(body.snapshotAt) ||
+    !Number.isFinite(Date.parse(body.snapshotAt)) ||
+    !count(body.freshnessS) ||
+    body.freshnessS >= KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS ||
+    !count(body.vehicles) ||
+    !count(body.routesLive) ||
+    !(body.routesTotal === null || count(body.routesTotal)) ||
+    !delay(body.avgDelayS) ||
+    !(
+      body.coverage === null ||
+      (typeof body.coverage === "number" &&
+        Number.isFinite(body.coverage) &&
+        body.coverage >= 0 &&
+        body.coverage <= 1)
+    ) ||
+    !Array.isArray(body.topRoutes) ||
+    !body.topRoutes.every(
+      (route) =>
+        isRecord(route) &&
+        typeof route.route === "string" &&
+        route.route.length > 0 &&
+        count(route.vehicles) &&
+        delay(route.avgDelayS),
+    )
+  ) {
+    return null;
+  }
+  return body.avgDelayS !== null &&
+    body.coverage !== null &&
+    body.routesTotal !== null &&
+    body.topRoutes.some((route) => isRecord(route) && route.avgDelayS !== null)
+    ? "live"
+    : "demo";
+}
+
+test("live KPIs bill admission once on cold miss and match kpis-v1 examples", async (t) => {
+  assert.equal(KPI_CADENCE_SECONDS, 30);
+  assert.equal(KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS, 60);
 
   const examples = JSON.parse(readFileSync(
-    new URL("../../../contracts/kpis-v1.examples.json", import.meta.url),
+    new URL("./fixtures/kpis-v1.examples.json", import.meta.url),
     "utf8",
   ));
   for (const example of examples.examples) {

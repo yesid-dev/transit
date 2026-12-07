@@ -1,3 +1,15 @@
+import {
+  isDownloadDayReason,
+  isDownloadDayStatus,
+  isDownloadUnmeasuredReason,
+  type DownloadDayListing,
+  type DownloadDayReason,
+  type DownloadDayStatus,
+  type DownloadFileEntry,
+  type DownloadLicence,
+  type DownloadRangeListing,
+  type PublicCityProvider,
+} from "../../../contracts/v2.ts";
 import { cacheMatch, CLOSED_TTL, OPEN_TTL, scheduleCachePut } from "./answer-cache.ts";
 import { cleanStorage, type CleanStorage } from "./clean-download-store.ts";
 import type { ProxyContext } from "./context.ts";
@@ -6,13 +18,10 @@ import {
   downloadLicence,
   downloadReadme,
   renderDownloadLicence,
-  type DownloadFileEntry,
-  type DownloadLicence,
 } from "./download-licences.ts";
 import { formatContentRange, formatUnsatisfiableRange, parseByteRange } from "./http-range.ts";
 import { serviceDate } from "./question-params.ts";
 import { admit, cleaningVersion, fetchEngine, loadPublicCities, serviceToday } from "./questions.ts";
-import type { PublicCityProvider } from "./types.ts";
 import { isRecord, parsePublicCityCatalog } from "./validate.ts";
 
 const TABLES = [
@@ -20,30 +29,17 @@ const TABLES = [
   "alerts", "feed_polls", "prediction_samples", "segment_runs",
 ].map((table) => `${table}.parquet`);
 const SEGMENT_RUNS = "segment_runs.parquet";
-const UNMEASURED = new Set(["no_raw_captures", "no_schedule_edition", "schedule_archive_unreadable"]);
 const HEADERS = noStoreHeaders(exposedCorsHeaders("Content-Disposition", "Retry-After"));
 const ALLOW = "GET, HEAD, OPTIONS";
 const MAX_RANGE_DAYS = 400;
 const RANGE_CONCURRENCY = 16;
 
 interface RawDownloadDay {
-  status: "missing" | "not_measured" | "complete";
-  reason?: string;
+  status: DownloadDayStatus;
+  reason?: DownloadDayReason;
   alerts_not_tracked?: boolean;
   source_date?: string;
   files: DownloadFileEntry[];
-}
-
-interface DownloadDayListing {
-  city: string;
-  service_date: string;
-  cleaning_version: string;
-  licence: DownloadLicence;
-  status: "missing" | "not_measured" | "complete";
-  reason?: string;
-  alerts_not_tracked: boolean;
-  files: Array<DownloadFileEntry & { url: string }>;
-  readme_url: string | null;
 }
 
 function parseDownloadFileEntry(value: unknown): DownloadFileEntry | null {
@@ -60,7 +56,7 @@ function parseDownloadFileEntry(value: unknown): DownloadFileEntry | null {
 
 function parseRawDownloadDay(value: unknown): RawDownloadDay | null {
   if (!isRecord(value)) return null;
-  if (value.status !== "missing" && value.status !== "not_measured" && value.status !== "complete") {
+  if (!isDownloadDayStatus(value.status)) {
     return null;
   }
   if (!Array.isArray(value.files)) return null;
@@ -70,7 +66,7 @@ function parseRawDownloadDay(value: unknown): RawDownloadDay | null {
     if (!parsed) return null;
     files.push(parsed);
   }
-  if (value.reason !== undefined && typeof value.reason !== "string") return null;
+  if (value.reason !== undefined && !isDownloadDayReason(value.reason)) return null;
   if (value.alerts_not_tracked !== undefined && typeof value.alerts_not_tracked !== "boolean") return null;
   if (value.source_date !== undefined && typeof value.source_date !== "string") return null;
   return {
@@ -159,7 +155,7 @@ async function readDay(
   }
 
   let day: RawDownloadDay;
-  if (typeof manifest.status === "string" && UNMEASURED.has(manifest.status) && !("files" in manifest)) {
+  if (isDownloadUnmeasuredReason(manifest.status) && !("files" in manifest)) {
     day = { status: "not_measured", reason: manifest.status, files: [] };
   } else {
     const alertsNotTracked = manifest.alerts === "not_tracked";
@@ -386,14 +382,15 @@ export async function serveDownload(
       if (days.length === 0 && unlicensed === dates.length) {
         return message(404, "download licence unavailable");
       }
-      return noStoreJson({
+      const rangeListing: DownloadRangeListing = {
         city,
         from: requestedRange.from,
         to: requestedRange.to,
         cleaning_version: version,
         unavailable,
         days,
-      }, { headers: HEADERS });
+      };
+      return noStoreJson(rangeListing, { headers: HEADERS });
     }
 
     const date = referenceDate;

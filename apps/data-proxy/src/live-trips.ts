@@ -1,3 +1,9 @@
+import type {
+  CaptureFeed,
+  CaptureTripReport,
+  LiveStopUpdate as ContractStopUpdate,
+  LiveTripUpdate as ContractTripUpdate,
+} from "../../../contracts/v2.ts";
 import { cacheDelete, cacheMatch, scheduleCachePut } from "./answer-cache.ts";
 import { CleanObjectChanged, type CleanObject } from "./clean-download-store.ts";
 import type { LiveTripScope } from "./question-params.ts";
@@ -5,6 +11,13 @@ import { epochMs, type LiveStore } from "./live-source.ts";
 import { decodeStopReports, type DecodedStopUpdate, type DecodedTripUpdate } from "./stop-report.ts";
 import type { EdgeCache, WaitUntil } from "./types.ts";
 import { isRecord } from "./validate.ts";
+
+export type {
+  CaptureFeed,
+  CaptureTripReport,
+  ContractStopUpdate,
+  ContractTripUpdate,
+};
 
 const MAX_INDEX_BYTES = 8 * 1024 * 1024;
 const MAX_BUNDLE_BYTES = 64 * 1024 * 1024;
@@ -14,14 +27,14 @@ const ETAG_PATTERN = /^"[^"\r\n]+"$/;
 // Content-addressed bundles are immutable, so a name never needs an ETag check.
 export const BUNDLE_PATTERN = /^trips\.[a-f0-9]{12}\.bin$/;
 
-export interface LiveTripFeed {
-  family: string;
-  captured_at_utc?: string | number | null;
+export type LiveTripFeed = Partial<Omit<CaptureFeed, "family" | "captured_at">> & {
+  family: CaptureFeed["family"] | string;
   captured_at?: string | number | null;
+  captured_at_utc?: string | number | null;
   feed_timestamp_utc?: string | number | null;
   timestamp?: string | number | null;
   [key: string]: unknown;
-}
+};
 
 export interface LiveTripIndex {
   version: 2;
@@ -38,12 +51,10 @@ export interface LiveTripIndex {
 export type LiveStopUpdate = DecodedStopUpdate;
 export type LiveTripUpdate = DecodedTripUpdate;
 
-export interface LiveTripsResult {
-  version: 2;
-  city: string;
+export type LiveTripsResult = Omit<CaptureTripReport, "feed" | "trip_updates"> & {
   feed: LiveTripFeed;
   trip_updates: LiveTripUpdate[];
-}
+};
 
 export interface LiveTripReadOptions {
   edgeCache?: EdgeCache | null;
@@ -159,7 +170,7 @@ const isOptionalNullableScalar = (value: unknown): value is number | string | nu
 function isLiveStopUpdate(value: unknown): value is LiveStopUpdate {
   if (!isRecord(value)) return false;
   return (
-    (value.stop_id === undefined || typeof value.stop_id === "string") &&
+    isOptionalNullableString(value.stop_id) &&
     isOptionalNullableScalar(value.sequence) &&
     isOptionalNullableScalar(value.arrival) &&
     isOptionalNullableScalar(value.departure) &&
@@ -182,6 +193,8 @@ function isLiveTripUpdate(value: unknown): value is LiveTripUpdate {
     isOptionalNullableScalar(value.relationship) &&
     isOptionalNullableNumber(value.delay) &&
     isOptionalNullableString(value.trip_headsign) &&
+    isOptionalNullableNumber(value.scheduled_start) &&
+    isOptionalNullableString(value.scheduled_origin) &&
     (value.stops === undefined || (Array.isArray(value.stops) && value.stops.every(isLiveStopUpdate)))
   );
 }

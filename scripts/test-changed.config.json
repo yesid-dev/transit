@@ -70,6 +70,13 @@
         "apps/web"
       ],
       "prefix": "apps/data-proxy/src/"
+    },
+    {
+      "workspaces": [
+        "apps/data-proxy",
+        "apps/web"
+      ],
+      "prefix": "contracts/"
     }
   ],
   "unitFileTests": [

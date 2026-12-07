@@ -7,7 +7,15 @@ import {
   MIN_STOP_REPORT_LENGTH,
   STOP_REPORT_FIELDS,
 } from "../src/stop-report.ts";
-import { parsePublicCityCatalog } from "../src/validate.ts";
+import {
+  isCorridorReason,
+  isDownloadDayReason,
+  isDownloadDayStatus,
+  isLocalizedText,
+  isProviderDownloadLicence,
+  parsePublicCityCatalog,
+} from "../../../contracts/v2.ts";
+import { readLiveTrips } from "../src/live-trips.ts";
 
 test("STOP_REPORT_FIELDS pins the exact 16-column wire order against a literal row", () => {
   assert.deepEqual(STOP_REPORT_FIELDS, [
@@ -206,4 +214,93 @@ test("parsePublicCityCatalog validates required fields and rejects malformed cat
   assert.equal(valid.cleaning_version, 13);
   assert.equal(valid.extra_flag, true);
   assert.equal(valid.providers[0]?.id, "stm");
+});
+
+test("shared /v2 contract guards and live-trips reader accept scheduled_start, scheduled_origin and nullable stop_id", async () => {
+  assert.equal(isLocalizedText({ en: "Yes", fr: "Oui" }), true);
+  assert.equal(isLocalizedText({ en: "Yes" }), false);
+  assert.equal(
+    isProviderDownloadLicence({
+      checked_on: "2026-12-05",
+      source_date_required: false,
+      name: { en: "Licence", fr: "Licence" },
+      attribution: { en: "Credit", fr: "Mention" },
+      url: { en: "https://example.org", fr: "https://example.org" },
+      limits: { en: "As is", fr: "Tel quel" },
+      non_endorsement: { en: "Independent", fr: "Independant" },
+      source: { en: "Demo", fr: "de Demo" },
+    }),
+    true,
+  );
+  assert.equal(isDownloadDayStatus("complete"), true);
+  assert.equal(isDownloadDayStatus("unknown"), false);
+  assert.equal(isDownloadDayReason("no_manifest"), true);
+  assert.equal(isDownloadDayReason("other"), false);
+  assert.equal(isCorridorReason("segment_runs_missing"), true);
+  assert.equal(isCorridorReason("other"), false);
+
+  const updates = [
+    {
+      trip_id: "trip-1",
+      trip_headsign: "North",
+      scheduled_start: 28800,
+      scheduled_origin: "stop-1",
+      route_id: "10",
+      direction_id: 0,
+      start_date: "20261207",
+      start_time: "08:00:00",
+      relationship: 0,
+      delay: 15,
+      stops: [
+        {
+          stop_id: null,
+          sequence: 1,
+          arrival: null,
+          departure: 1796664840,
+          scheduled_arrival: null,
+          scheduled_departure: 1796664825,
+          arrival_delay: null,
+          departure_delay: 15,
+          relationship: 2,
+        },
+      ],
+    },
+  ];
+  const rawUpdates = JSON.stringify(updates);
+  const index = JSON.stringify({
+    version: 2,
+    city: "demo",
+    etag: null,
+    bundle: "trips.0123456789ab.bin",
+    published_at_utc: "2026-12-07T17:19:23Z",
+    feed: {
+      family: "trip_updates",
+      captured_at: "2026-12-07T17:19:23+00:00",
+      source_at: "2026-12-07T17:19:10+00:00",
+      fresh_for_seconds: 90,
+      source_lag_seconds: 30,
+      read_failed: false,
+      expected_every_seconds: 30,
+      bytes: 1024,
+    },
+    ranges: { "line:10": [0, Buffer.byteLength(rawUpdates)] },
+  });
+  const result = await readLiveTrips(
+    {
+      async get(key) {
+        const text = key.endsWith("/trips.json") ? index : rawUpdates;
+        const bytes = new TextEncoder().encode(text);
+        return {
+          size: bytes.byteLength,
+          etag: '"etag"',
+          body: new Response(bytes).body,
+          json: async () => JSON.parse(text),
+        };
+      },
+    },
+    "demo",
+    { kind: "line", id: "10" },
+  );
+  assert.ok(result);
+  assert.deepEqual(result.trip_updates, updates);
 });

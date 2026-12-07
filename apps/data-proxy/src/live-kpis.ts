@@ -1,3 +1,4 @@
+import type { CaptureFeed } from "../../../contracts/v2.ts";
 import { cacheMatch, scheduleCachePut } from "./answer-cache.ts";
 import type { ProxyContext } from "./context.ts";
 import { noStoreHeaders, noStoreResponse, preflightResponse } from "./cors.ts";
@@ -10,13 +11,13 @@ const RESPONSE_HEADERS = noStoreHeaders({
   "content-type": "application/json; charset=utf-8",
 });
 
-interface FeedHealth {
+type FeedHealth = Pick<
+  CaptureFeed,
+  "fresh_for_seconds" | "source_lag_seconds" | "read_failed"
+> & {
   captured_at: string;
   source_at?: string;
-  fresh_for_seconds: number;
-  source_lag_seconds: number;
-  read_failed: boolean;
-}
+};
 
 interface TopRouteSummary {
   route: string;

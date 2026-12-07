@@ -1,46 +1,53 @@
 import { z } from 'zod';
+import {
+	DOWNLOAD_DAY_REASONS,
+	DOWNLOAD_DAY_STATUSES,
+	type DownloadDayListing,
+	type DownloadLicence,
+	type DownloadListedFile,
+	type DownloadRangeListing,
+	type LocalizedText,
+} from '../../../../../contracts/v2.ts';
 import { query } from './engine.ts';
 import { cityQuestion, QUESTION_ORIGIN } from './engineQuestion.ts';
 import { addIsoDays } from '#lib/record/selection.ts';
 import type { DateWindow } from '#lib/record/window.ts';
 
-const bilingual = z.object({ en: z.string(), fr: z.string() });
-const links = z.object({ en: z.url(), fr: z.url() });
+const bilingual = z.object({ en: z.string(), fr: z.string() }) satisfies z.ZodType<LocalizedText>;
+const links = z.object({ en: z.url(), fr: z.url() }) satisfies z.ZodType<LocalizedText>;
 const fileUrl = z
 	.string()
 	.regex(/^\/v2\/[a-z0-9_-]+\/download\/[\d-]+\/[\w.]+\?version=\d+$/)
 	.transform((path) => new URL(path, QUESTION_ORIGIN).href);
+const listedFile = z.object({
+	name: z.string(),
+	byte_size: z.int().positive(),
+	sha256: z.string().regex(/^[a-f0-9]{64}$/),
+	url: fileUrl,
+}) satisfies z.ZodType<DownloadListedFile>;
+const downloadLicence = z.object({
+	name: bilingual,
+	checked_on: z.iso.date(),
+	attribution: bilingual,
+	url: links,
+	changes: bilingual,
+	non_endorsement: bilingual,
+	limits: bilingual,
+	contact: z.email(),
+}) satisfies z.ZodType<DownloadLicence>;
 const listing = z.object({
 	city: z.string(),
 	service_date: z.iso.date(),
 	cleaning_version: z.string(),
-	status: z.enum(['complete', 'missing', 'not_measured']),
-	reason: z
-		.enum(['no_manifest', 'no_raw_captures', 'no_schedule_edition', 'schedule_archive_unreadable'])
-		.optional(),
+	status: z.enum(DOWNLOAD_DAY_STATUSES),
+	reason: z.enum(DOWNLOAD_DAY_REASONS).optional(),
 	alerts_not_tracked: z.boolean(),
-	files: z.array(
-		z.object({
-			name: z.string(),
-			byte_size: z.int().positive(),
-			sha256: z.string().regex(/^[a-f0-9]{64}$/),
-			url: fileUrl,
-		}),
-	),
+	files: z.array(listedFile),
 	readme_url: fileUrl.nullable(),
-	licence: z.object({
-		name: bilingual,
-		checked_on: z.iso.date(),
-		attribution: bilingual,
-		url: links,
-		changes: bilingual,
-		non_endorsement: bilingual,
-		limits: bilingual,
-		contact: z.email(),
-	}),
-});
+	licence: downloadLicence,
+}) satisfies z.ZodType<DownloadDayListing>;
 
-export type DownloadListing = z.infer<typeof listing>;
+export type DownloadListing = DownloadDayListing;
 
 const rangeListing = z.object({
 	city: z.string(),
@@ -49,7 +56,10 @@ const rangeListing = z.object({
 	cleaning_version: z.string(),
 	unavailable: z.boolean(),
 	days: z.array(listing),
-});
+}) satisfies z.ZodType<DownloadRangeListing>;
+
+const _exactDownloadListing: z.infer<typeof listing> = {} as DownloadDayListing;
+const _exactDownloadRange: z.infer<typeof rangeListing> = {} as DownloadRangeListing;
 
 export function getDownloadListing(city: string, date: string | null, visitorIp?: string | null) {
 	return query(

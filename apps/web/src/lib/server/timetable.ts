@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { VersionedCityCatalog } from '../../../../../contracts/v2.ts';
 import { resolveProvider } from '#lib/providers/providers.ts';
 import { v1Provider } from '#lib/providers/config.ts';
 import { CityCatalogSchema } from '#lib/schemas/providers.ts';
@@ -13,8 +14,9 @@ const catalogSchema = CityCatalogSchema.safeExtend({
 		.regex(/^[a-f0-9]{16}$/)
 		.optional()
 		.catch(undefined),
-});
-type Catalog = z.infer<typeof catalogSchema>;
+}) satisfies z.ZodType<VersionedCityCatalog>;
+const _exactVersionedCatalog: z.infer<typeof catalogSchema> = {} as VersionedCityCatalog;
+type Catalog = VersionedCityCatalog;
 const CATALOG_REFRESH_MS = 30_000;
 const TIMETABLE_REFRESH_MS = 60 * 60 * 1000;
 const BOOT_BUDGET_MS = 1500;

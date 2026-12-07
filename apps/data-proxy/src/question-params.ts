@@ -1,3 +1,8 @@
+import {
+  CAPTURE_SCOPE_KINDS,
+  type CaptureScope,
+  type CaptureScopeKind,
+} from "../../../contracts/v2.ts";
 import { CITY_ID, QUESTIONS, scheduleId, valueCheck, type QuestionRule } from "./question-catalogue.ts";
 
 const LAYER_CUTS = ["lines"] as const;
@@ -30,10 +35,7 @@ const NETWORK_PATHS = new Set([...QUESTIONS.values()].filter((q) => q.city === "
 const CITY_ID_ROUTES = new Set([...QUESTIONS.values()]
   .filter((q) => q.cache.kind === "index" || q.cache.kind === "live").map((q) => q.name));
 
-export interface LiveTripScope {
-  kind: string;
-  id: string;
-}
+export type LiveTripScope = CaptureScope;
 
 export interface LiveArrivalsParams {
   stops: string[];
@@ -247,8 +249,11 @@ export function parseQuestion(url: URL): ParsedQuestion | null {
     const first = params.entries().next().value;
     if (!first) throw new Error("provide one line, stop, or trip");
     const [kind, id] = first;
+    if (!(CAPTURE_SCOPE_KINDS as readonly string[]).includes(kind)) {
+      throw new Error("provide one line, stop, or trip");
+    }
     if (id.length > 256) throw new Error("invalid scope ID");
-    scope = { kind, id };
+    scope = { kind: kind as CaptureScopeKind, id };
   }
   if (route === "live-arrivals") {
     const parseCsvIds = (raw: string, max: number, label: string): string[] => {

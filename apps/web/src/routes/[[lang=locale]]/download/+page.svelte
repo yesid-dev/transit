@@ -514,12 +514,14 @@
 										{#await data.openDataCatalog then catalogResult}
 											{@const catalog = answered(recordOutcome(catalogResult))?.answer}
 											{#if catalog}
-												{@const providerEntry = catalog.providers[data.providerId]}
-												{#if providerEntry && providerEntry.first_date && providerEntry.last_date}
+												{@const providerEntry = catalog.providers.find(
+													(entry) => entry.id === data.providerId,
+												)}
+												{#if providerEntry && providerEntry.record_from && providerEntry.record_through}
 													<p class="text-muted-foreground tabular-nums">
 														{t(
-															`Catalog covers ${countedUnit(providerEntry.day_count, 'day', locale)} (${dateRange({ from: providerEntry.first_date, to: providerEntry.last_date }, locale)}, ${fileSize(providerEntry.total_bytes, locale)}).`,
-															`Le catalogue couvre ${countedUnit(providerEntry.day_count, 'day', locale)} (${dateRange({ from: providerEntry.first_date, to: providerEntry.last_date }, locale)}, ${fileSize(providerEntry.total_bytes, locale)}).`,
+															`Catalog covers ${countedUnit(providerEntry.days_measured, 'day', locale)} (${dateRange({ from: providerEntry.record_from, to: providerEntry.record_through }, locale)}, ${fileSize(providerEntry.total_bytes, locale)}).`,
+															`Le catalogue couvre ${countedUnit(providerEntry.days_measured, 'day', locale)} (${dateRange({ from: providerEntry.record_from, to: providerEntry.record_through }, locale)}, ${fileSize(providerEntry.total_bytes, locale)}).`,
 														)}
 													</p>
 												{/if}

@@ -7,6 +7,11 @@
  * this module owns the field order and validates every row at the seam.
  */
 
+import type {
+  LiveStopUpdate as ContractStopUpdate,
+  LiveTripUpdate as ContractTripUpdate,
+} from "../../../contracts/v2.ts";
+
 export const STOP_REPORT_FIELDS = [
   "trip_id",
   "route_id",
@@ -48,29 +53,26 @@ export interface StopReport {
   trip_headsign?: string | null;
 }
 
-export interface DecodedStopUpdate {
-  stop_id?: string;
-  sequence?: number | string | null;
-  arrival?: string | number | null;
-  departure?: string | number | null;
-  arrival_delay?: number | null;
-  departure_delay?: number | null;
-  relationship?: number | string | null;
-  scheduled_arrival?: string | number | null;
-  scheduled_departure?: string | number | null;
-}
+type StoredScalar<T> = [number] extends [NonNullable<T>] ? T | string : T;
 
-export interface DecodedTripUpdate {
-  trip_id?: string | null;
-  route_id?: string | null;
-  direction_id?: number | string | null;
-  start_date?: string | null;
-  start_time?: string | null;
-  relationship?: number | string | null;
-  delay?: number | null;
-  trip_headsign?: string | null;
+/**
+ * Storage-decoded form of `LiveStopUpdate` (`contracts/v2.ts`): current publications emit the exact
+ * `LiveStopUpdate` shape (`relationship: number`), while legacy 13/15-field rows may carry string
+ * scalars or omit trailing fields.
+ */
+export type DecodedStopUpdate = {
+  [K in keyof ContractStopUpdate]?: StoredScalar<ContractStopUpdate[K]> | null;
+};
+
+/**
+ * Storage-decoded form of `LiveTripUpdate` (`contracts/v2.ts`), derived from the shared contract so
+ * field names cannot drift.
+ */
+export type DecodedTripUpdate = {
+  [K in keyof Omit<ContractTripUpdate, "stops">]?: StoredScalar<ContractTripUpdate[K]> | null;
+} & {
   stops?: DecodedStopUpdate[];
-}
+};
 
 function fail(rowIndex: number, detail: string): never {
   throw new Error(`Invalid stop report row ${rowIndex}: ${detail}`);

@@ -1,6 +1,6 @@
 {
 	"extends": ["$app/tsconfig", "@yesid/config/tsconfig/svelte-kit.json"],
-	"include": ["e2e/**/*.ts", "src/app.d.ts", "src/cloudflare.d.ts"],
+	"include": ["e2e/**/*.ts", "src/app.d.ts", "src/cloudflare.d.ts", "../../contracts/**/*.ts"],
 	"compilerOptions": {
 		"rewriteRelativeImportExtensions": false,
 		"allowImportingTsExtensions": true,

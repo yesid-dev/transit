@@ -8,7 +8,7 @@ output=$3
 build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
 
-git archive "$commit" .bun-version .npmrc bun.lock package.json patches \
+git archive "$commit" .bun-version .npmrc bun.lock package.json patches contracts \
   'apps/*/package.json' apps/web/scripts/warm-default-views.ts apps/web/src/lib |
   tar --extract --directory "$build" --no-same-owner --no-same-permissions
 

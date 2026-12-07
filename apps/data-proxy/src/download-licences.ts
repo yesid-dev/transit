@@ -1,22 +1,7 @@
+import type { DownloadFileEntry, DownloadLicence, LocalizedText, PublicCityProvider } from "../../../contracts/v2.ts";
 import { serviceDate } from "./question-params.ts";
-import type { LocalizedText, PublicCityProvider } from "./types.ts";
 
-export interface DownloadLicence {
-  checked_on: string;
-  contact: string;
-  non_endorsement: LocalizedText;
-  name: LocalizedText;
-  attribution: LocalizedText;
-  url: LocalizedText;
-  limits: LocalizedText;
-  changes: LocalizedText;
-}
-
-export interface DownloadFileEntry {
-  name: string;
-  byte_size: number;
-  sha256: string;
-}
+export type { DownloadFileEntry, DownloadLicence } from "../../../contracts/v2.ts";
 
 const LANGUAGES = ["en", "fr"] as const;
 const LICENCE_FIELDS = ["name", "attribution", "url", "limits", "non_endorsement", "source"] as const;
