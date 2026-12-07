@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import re
 from dataclasses import replace
 from datetime import date
@@ -11,7 +13,7 @@ from typing import Any, cast
 import duckdb
 import pytest
 from conftest import DummyConnection, FakeStoreIO
-from test_engine import FRIDAY, THURSDAY, Poll, Trip, _build_store
+from test_engine import FRIDAY, THURSDAY, Poll, Trip, _build_store, http
 
 from transit_engine.clean_manifest import (
     ROUTE_TYPE_VERSION,
@@ -20,11 +22,15 @@ from transit_engine.clean_manifest import (
     TRIP_DAYS,
 )
 from transit_engine.coverage import DayCoverageSummary
+from transit_engine.feed_validation import feed_validation
 from transit_engine.measures import Question, ask
 from transit_engine.measures.families.punctuality import PUNCTUALITY
 from transit_engine.measures.families.waiting import WAITING
+from transit_engine.measures.model import SCORECARD, SELECTIONS, STRETCH_ID
 from transit_engine.measures.window import ReadWindow
 from transit_engine.partials import PartialResults
+from transit_engine.search import schedule_index
+from transit_engine.server import Engine
 from transit_engine.store import (
     ROUTE_WITHOUT_LIVE_DATA,
     Store,
@@ -116,16 +122,128 @@ def test_store_read_side_file_handles_local_without_duckdb_and_remote_via_store_
     )
     assert remote_store.read_side_file("search/v1/demo/2026-11-20/v13.json") == b'{"ok":true}'
     assert remote_io.reads == [f"{remote_root}/search/v1/demo/2026-11-20/v13.json"]
+    assert remote_store.read_side_file("search/v1/demo/2026-11-20/missing.json") is None
+    assert remote_io.globs == [
+        f"{remote_root}/search/v1/demo/2026-11-20",
+        f"{remote_root}/search/v1/demo/2026-11-20",
+    ]
+    # Direct StoreIO read without a present set still raises like real remote read_blob.
     with pytest.raises(duckdb.HTTPException, match="404"):
-        remote_store.read_side_file("search/v1/demo/2026-11-20/missing.json")
-    assert (
-        remote_store.read_bytes(
+        remote_io.read_bytes(
+            remote_store,
             cast(duckdb.DuckDBPyConnection, DummyConnection()),
             f"{remote_root}/search/v1/demo/2026-11-20/missing.json",
-            present={f"{remote_root}/search/v1/demo/2026-11-20/v13.json"},
+            present=None,
         )
-        is None
+
+
+def test_remote_side_file_reuses_parent_listing_and_surfaces_access_errors(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "validation" / "v1" / "demo"
+    folder.mkdir(parents=True)
+    (folder / "2026-11-20.json").write_bytes(b'{"date":"2026-11-20"}')
+
+    prev_index = tmp_path / "search" / "v1" / "demo" / "2026-11-19" / "v13.json"
+    prev_index.parent.mkdir(parents=True)
+    prev_index.write_bytes(b'{"date":"2026-11-19","routes":[],"stops":[]}')
+
+    remote_root = "s3://transit-clean"
+    remote_io = FakeStoreIO(dummy_connect=True, remote_prefix=remote_root, local_mirror=tmp_path)
+    remote_store = Store(
+        remote_root,
+        cleaning_version=13,
+        s3_endpoint="fixture.r2.cloudflarestorage.com",
+        io=remote_io,
     )
+
+    with remote_store.probe_session() as session:
+        assert (
+            remote_store.read_side_file("validation/v1/demo/2026-11-20.json", session=session)
+            == b'{"date":"2026-11-20"}'
+        )
+        assert (
+            remote_store.read_side_file("validation/v1/demo/2026-11-21.json", session=session)
+            is None
+        )
+        assert (
+            remote_store.read_side_file("validation/v1/demo/latest.json", session=session) is None
+        )
+    assert remote_io.globs == [f"{remote_root}/validation/v1/demo"]
+
+    remote_io.globs.clear()
+    assert feed_validation(remote_store, "demo", date(2026, 11, 21)) is None
+    assert schedule_index(remote_store, "demo", date(2026, 11, 20)) == {
+        "date": "2026-11-19",
+        "routes": [],
+        "stops": [],
+    }
+    assert remote_io.globs == [
+        f"{remote_root}/validation/v1/demo",
+        f"{remote_root}/search/v1/demo/2026-11-20",
+        f"{remote_root}/search/v1/demo/2026-11-19",
+    ]
+
+    class _AccessErrorIO(FakeStoreIO):
+        def list_glob(
+            self,
+            store: Store,
+            conn: duckdb.DuckDBPyConnection | None,
+            directory: str,
+            pattern: str,
+        ) -> list[str]:
+            raise duckdb.HTTPException("HTTP Error: Access Denied (403)")
+
+    denied_store = Store(
+        remote_root,
+        cleaning_version=13,
+        s3_endpoint="fixture.r2.cloudflarestorage.com",
+        io=_AccessErrorIO(dummy_connect=True, remote_prefix=remote_root, local_mirror=tmp_path),
+    )
+    with pytest.raises(duckdb.HTTPException, match="403"):
+        denied_store.read_side_file("validation/v1/demo/2026-11-21.json")
+    with pytest.raises(duckdb.HTTPException, match="403"):
+        feed_validation(denied_store, "demo", date(2026, 11, 21))
+
+
+def test_catalogue_refuses_unsupported_views_for_every_family_without_evaluator(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    declarations = tmp_path / "declarations"
+    declarations.mkdir()
+    (declarations / "fixture_city.yaml").write_text(
+        "stage: public\ntimezone: America/Toronto\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("ENGINE_PROVIDER_DECLARATIONS", str(declarations))
+    store = Store((tmp_path / "clean").as_posix(), cleaning_version=13)
+    app = Engine(store, concurrency=1, queue_size=0, queue_wait_ms=10)
+
+    for key, (family, _selected) in sorted(SELECTIONS.items()):
+        if family.evaluator is not None:
+            continue
+        if family.id == SCORECARD:
+            # Scorecard has its own ungrouped handler and rejects series grouping.
+            Question(key, "fixture_city", THURSDAY, THURSDAY)
+            with pytest.raises(ValueError, match="scorecard measures do not support group"):
+                Question(key, "fixture_city", THURSDAY, THURSDAY, group="day")
+            continue
+        # Map-only families (clear_run, stretch_timing) must fail closed with 400 outside map view.
+        assert family.id in (STRETCH_ID, "clear_run")
+        with pytest.raises(ValueError):
+            Question(key, "fixture_city", THURSDAY, THURSDAY)
+        with pytest.raises(ValueError):
+            Question(key, "fixture_city", THURSDAY, THURSDAY, group="day")
+        status, _, body = asyncio.run(
+            http(
+                app,
+                "/measure",
+                f"city=fixture_city&from={THURSDAY}&to={THURSDAY}&measure={key}",
+            )
+        )
+        assert status == 400, f"{key} returned {status}: {body!r}"
+        payload = json.loads(body)
+        assert isinstance(payload.get("message"), str) and payload["message"]
 
 
 def test_store_edition_and_live_data_rules() -> None:

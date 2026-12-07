@@ -389,6 +389,7 @@ class ProbeSession:
         self._store = store
         self._stack = ExitStack()
         self._conn: duckdb.DuckDBPyConnection | None = None
+        self._listings: dict[str, set[str]] = {}
         if store.s3_endpoint:
             self._conn = self._stack.enter_context(track_connection(store.connect()))
 
@@ -401,9 +402,17 @@ class ProbeSession:
             self._conn = self._stack.enter_context(track_connection(self._store.connect()))
         return self._conn
 
+    def present_in(self, directory: str) -> set[str]:
+        cached = self._listings.get(directory)
+        if cached is None:
+            cached = set(self._store.list_glob(self._conn, directory, "*"))
+            self._listings[directory] = cached
+        return cached
+
     def close(self) -> None:
         self._stack.close()
         self._conn = None
+        self._listings.clear()
 
 
 @dataclass(frozen=True)
@@ -495,14 +504,21 @@ class Store:
         relative_path: str,
         *,
         conn: duckdb.DuckDBPyConnection | None = None,
+        session: ProbeSession | None = None,
     ) -> bytes | None:
         path = f"{self.root.rstrip('/')}/{relative_path.lstrip('/')}"
         if not self._is_remote_path(path):
             return self.read_bytes(None, path)
-        if conn is not None:
-            return self.read_bytes(conn, path)
-        with track_connection(self.connect()) as active_conn:
-            return self.read_bytes(active_conn, path)
+        active_conn = session.connection if session is not None else conn
+        if active_conn is not None:
+            present = (
+                session.present_in(path.rsplit("/", 1)[0])
+                if session is not None
+                else None
+            )
+            return self.read_bytes(active_conn, path, present=present)
+        with track_connection(self.connect()) as opened_conn:
+            return self.read_bytes(opened_conn, path)
 
     def read_local_cold_manifest(
         self,
@@ -778,6 +794,9 @@ class Store:
         *,
         present: set[str] | None = None,
     ) -> bytes | None:
+        if self._is_remote_path(path) and present is None:
+            parent = path.rsplit("/", 1)[0]
+            present = set(self.list_glob(conn, parent, "*"))
         if self.io is not None:
             return self.io.read_bytes(self, conn, path, present=present)
         return self._read_bytes_default(conn, path, present=present)
@@ -791,10 +810,10 @@ class Store:
     ) -> bytes | None:
         if self._is_remote_path(path):
             assert conn is not None
-            if present is not None:
-                if path not in present:
-                    return None
-            elif not conn.execute("SELECT file FROM glob(?)", [path]).fetchone():
+            if present is None:
+                parent = path.rsplit("/", 1)[0]
+                present = set(self.list_glob(conn, parent, "*"))
+            if path not in present:
                 return None
             row = conn.execute("SELECT content FROM read_blob(?)", [path]).fetchone()
             return None if row is None else bytes(row[0])

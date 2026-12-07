@@ -28,7 +28,7 @@ def schedule_index(
             check_query()
             day = end - timedelta(days=offset)
             relative = f"{index}/v1/{city}/{day}/v{store.cleaning_version}.json"
-            raw = store.read_side_file(relative, conn=session.connection)
+            raw = store.read_side_file(relative, session=session)
             if raw is not None:
                 schedule = json.loads(raw)
                 break
