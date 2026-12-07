@@ -1,5 +1,6 @@
 {
   "generated_by": "uv run --locked python -m transit_engine.question_catalogue",
+  "city_id": "[a-z0-9][a-z0-9_-]{0,63}",
   "questions": [
     {
       "name": "measure",

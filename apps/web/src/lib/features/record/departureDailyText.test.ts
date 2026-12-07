@@ -38,7 +38,7 @@ function cell(
 	};
 }
 function series(cells: RecordSeries['cells']): RecordSeries {
-	return { evidence, cells, coverage_note: null, info: [{ minimum_sample: 30 }] };
+	return { form: 'series', evidence, cells, coverage_note: null, info: [{ minimum_sample: 30 }] };
 }
 
 describe('Departure and Daily report text', () => {

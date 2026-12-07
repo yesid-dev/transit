@@ -387,6 +387,7 @@ it('reads vehicle reporting per hour everywhere and never shows a non-zero fleet
 		{
 			kind: 'answer',
 			answer: {
+				form: 'measure',
 				measure: reporting,
 				state: 'measured',
 				state_text: { en: 'Measured', fr: 'Mesuré' },

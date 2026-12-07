@@ -140,7 +140,10 @@ it.each([
 			}),
 		);
 		expect(await record.answer).toMatchObject({ kind: 'answer', answer: { measure } });
-		expect(await record.reference).toEqual({ kind: 'answer', answer: reference });
+		expect(await record.reference).toEqual({
+			kind: 'answer',
+			answer: { form: 'measure', ...reference },
+		});
 		expect(fetcher).toHaveBeenCalledTimes(combined ? 1 : 2);
 		if (!combined) {
 			const fallback = new URL(fetcher.mock.calls[1]![0].url);

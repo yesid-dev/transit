@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 import pytest
 from uvicorn._types import ASGISendEvent, HTTPScope
 
+from transit_engine.answer_contract import DataHealthAnswer, violations
 from transit_engine.clean_manifest import (
     ALERTS,
     FEED_POLLS,
@@ -131,6 +132,7 @@ def test_source_date_comes_from_the_receipt_and_remains_optional(tmp_path: Path)
 def test_present_day_reports_each_table_and_its_rows(tmp_path: Path) -> None:
     clean_day(tmp_path, DAY)
     result = data_health(Store(tmp_path.as_posix()), "stm", DAY, DAY)
+    assert violations(DataHealthAnswer, result) == []
     assert result["city"] == "stm"
     assert result["from"] == result["to"] == DAY.isoformat()
     assert result["cleaning_version"] == "12"

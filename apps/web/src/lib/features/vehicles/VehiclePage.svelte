@@ -74,7 +74,7 @@
 		{@render heading(operator)}
 	{:then result}
 		{@const line =
-			result?.kind === 'answer' && 'cells' in result.answer && !notTrackedLive
+			result?.kind === 'answer' && result.answer.form === 'series' && !notTrackedLive
 				? vehicleLines(result.answer).find(
 						(cell) => cell.state === 'measured' && (cell.value.vehicle_trips_run ?? 0) > 0,
 					)?.key.line

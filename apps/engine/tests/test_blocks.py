@@ -6,6 +6,7 @@ from pathlib import Path
 from test_engine import FRIDAY, THURSDAY, Trip, _build_store, http
 from test_historical_measures import _write_table
 
+from transit_engine.answer_contract import BlockShiftsAnswer, violations
 from transit_engine.blocks import block_shifts, block_shifts_csv
 from transit_engine.clean_manifest import TRIP_DAYS
 from transit_engine.server import Engine
@@ -111,6 +112,7 @@ def test_blocks_v13_swap_graph_layovers_delays_and_line_candidates(tmp_path: Pat
     )
 
     answer = block_shifts(store, "stm", day, block="BLK-1")
+    assert violations(BlockShiftsAnswer, answer) == []
     assert answer["state"] == "measured"
     assert answer["block_tracking"] == "published"
     assert answer["summary"]["block_count"] == 2
@@ -130,6 +132,7 @@ def test_blocks_v13_swap_graph_layovers_delays_and_line_candidates(tmp_path: Pat
 
     # Line lookup lists blocks working route 88.
     line_answer = block_shifts(store, "stm", day, line="88")
+    assert violations(BlockShiftsAnswer, line_answer) == []
     assert line_answer["state"] == "measured"
     assert [c["id"] for c in line_answer["candidates"]] == ["BLK-1"]
     assert line_answer["candidates"][0]["kind"] == "block"
@@ -137,6 +140,7 @@ def test_blocks_v13_swap_graph_layovers_delays_and_line_candidates(tmp_path: Pat
 
     # Vehicle lookup computes layovers across blocks for V200 (09:10 -> 09:20 = 600s).
     veh_answer = block_shifts(store, "stm", day, vehicle="V200")
+    assert violations(BlockShiftsAnswer, veh_answer) == []
     veh_by_id = {row["trip_id"]: row for row in veh_answer["trips"]}
     assert veh_by_id["T5"]["scheduled_layover_seconds"] == 600
     assert veh_by_id["T4"]["swapped_from_vehicle"] == "V100"

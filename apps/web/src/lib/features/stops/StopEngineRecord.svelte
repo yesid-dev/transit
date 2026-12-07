@@ -166,12 +166,12 @@
 	/** A rate the card draws as a figure. */
 	function rateOf(result: EngineResult<EngineAnswer> | undefined) {
 		const answer = answerOf(result);
-		return answer && 'value' in answer && answer.state === 'measured' ? answer : null;
+		return answer && answer.form === 'measure' && answer.state === 'measured' ? answer : null;
 	}
 	/** A series with cells to draw. */
 	function seriesOf(result: EngineResult<EngineAnswer> | undefined) {
 		const answer = answerOf(result);
-		return answer && 'cells' in answer && answer.cells.length ? answer : null;
+		return answer && answer.form === 'series' && answer.cells.length ? answer : null;
 	}
 
 	/**
@@ -202,7 +202,7 @@
 		/>
 	{:else if outcome.kind !== 'no_record_yet'}
 		{@const answer = answerOf(result)}
-		{@const state = answer && 'state' in answer ? answer.state : undefined}
+		{@const state = answer?.state}
 		{@const message = recordMessage(result, locale)}
 		<p>
 			<StateMark state={chartState(state)} {locale} hiddenLabel={message !== null} />
@@ -304,7 +304,7 @@
 {#snippet evidenceFooter(section: StopSection)}
 	{#await section === 'hourly' ? record.grid : answers[section] then result}
 		{@const answer = answerOf(result)}
-		{#if answer && ('value' in answer || 'cells' in answer) && !stopLowCoverage(answer)}
+		{#if answer && (answer.form === 'measure' || answer.form === 'series') && !stopLowCoverage(answer)}
 			{@const sample = stopEvidenceSample(answer, section, locale)}
 			{@const versions =
 				answer.evidence.method_version.trim() || answer.evidence.cleaning_versions.length
@@ -385,7 +385,7 @@
 			{@render pending(answers.punctuality, answerShape)}
 		{:then result}
 			{@const reading = answered(outcomeOf(result))}
-			{#if reading && 'value' in reading.answer}
+			{#if reading && reading.answer.form === 'measure'}
 				{@const data = reading.answer}
 				{@const lead = presentStopLead(data, reading.lastGood, sentence, locale)}
 				{#snippet comparisonActions()}
@@ -459,7 +459,7 @@
 								</FactRow>
 							{:then result}
 								{@const boarding = answerOf(result)}
-								{#if boarding && 'value' in boarding}
+								{#if boarding && boarding.form === 'measure'}
 									{@const notPublished = stopBoardingNotPublished(boarding)}
 									<FactRow
 										id="accessibility"
@@ -520,7 +520,7 @@
 				{@const series = seriesOf(result)}
 				<RecordCard
 					interactive={answer !== null &&
-						'cells' in answer &&
+						answer.form === 'series' &&
 						answer.cells.some(
 							(cell) => typeof cell.key.line === 'string' && cell.state !== 'no_frequent_periods',
 						)}
@@ -568,7 +568,7 @@
 					chart ||
 					(!isSettled(record.grid) &&
 						answer !== null &&
-						'cells' in answer &&
+						answer.form === 'series' &&
 						hourGridEmpty(answer) === 'not_measured')}
 				<div data-grid-space={reserveGrid ? '' : undefined}>
 					<RecordCard
@@ -679,7 +679,7 @@
 											kind: 'trend',
 											answer: series,
 											stop: true,
-											network: daily && 'cells' in daily ? daily : undefined,
+											network: daily && daily.form === 'series' ? daily : undefined,
 										}}
 										{locale}
 									/>
@@ -779,7 +779,7 @@
 				{@render about(null)}
 			{:then result}
 				{@const answer = answerOf(result)}
-				{@render about(answer && 'value' in answer ? answer : null)}
+				{@render about(answer && answer.form === 'measure' ? answer : null)}
 			{/await}
 		</div>
 	</RecordGroup>

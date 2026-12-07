@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from test_engine import FRIDAY, THURSDAY, Trip, _build_store, http
 from test_historical_measures import _write_table
 
+from transit_engine.answer_contract import MissingDataAnswer, violations
 from transit_engine.clean_manifest import FEED_POLLS
 from transit_engine.coverage import missing_data, missing_data_csv
 from transit_engine.measures import Question, ask, methods
@@ -79,6 +80,7 @@ def test_missing_data_separates_bus_silent_from_feed_down_and_tracks_partial_hou
     _write_polls(store, day, hours=(13, 14, 15), empty_polls=2)
 
     answer = missing_data(store, "stm", day, day)
+    assert violations(MissingDataAnswer, answer) == []
     assert answer["city"] == "stm"
     assert answer["method_version"] == "missing-data-v1"
     assert len(answer["days"]) == 1

@@ -65,13 +65,14 @@ it('reads complete finder groups and streams only the displayed Stops readings',
 	});
 	// Readings that answer within the page's short wait come drawn on the server.
 	for (const section of [lines.finderRecord?.punctuality, lines.finderRecord?.trips]) {
-		expect(section).toEqual({ kind: 'answer', answer });
+		// The answer reads with its form, as every Record answer does.
+		expect(section).toEqual({ kind: 'answer', answer: { form: 'series', ...answer } });
 	}
 	expect(stops.listing?.total).toBe(21);
 	expect(stops.listing?.rows).toHaveLength(20);
 	expect(stops.finderRecord?.punctuality).toEqual({
 		kind: 'answer',
-		answer: { ...answer, cells: [stopCells[0]] },
+		answer: { form: 'series', ...answer, cells: [stopCells[0]] },
 		totals: { counts: { classified: 200 }, observed: null },
 	});
 	expect(fetcher.mock.calls.map(([request]) => request.url)).toEqual([

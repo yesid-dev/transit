@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import type { FleetSupplyStep } from '#lib/engine/questionCatalogue.ts';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { SegmentedChoice } from '@yesid/ui/brand';
@@ -59,7 +60,7 @@
 		city: string;
 		provider: PublicCity | null | undefined;
 		date: string | null;
-		step: 15 | 60;
+		step: FleetSupplyStep;
 		supply: Promise<EngineResult<FleetSupply>> | EngineResult<FleetSupply> | null;
 		locale: Locale;
 	} = $props();

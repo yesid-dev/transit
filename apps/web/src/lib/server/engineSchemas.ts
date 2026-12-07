@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import type {
+	MeasureCounts,
+	MeasureExclusions,
+	MeasureValues,
+} from '#lib/engine/measureFamilies.ts';
+import { FLEET_SUPPLY_STEPS } from '#lib/engine/questionCatalogue.ts';
 import { searchIndexSchema } from '#lib/search/searchIndex.ts';
 
 const bilingual = z.object({ en: z.string(), fr: z.string() });
@@ -65,15 +71,29 @@ export const healthResponseSchema = z.object({
 	engine: z.enum(['ok', 'unavailable', 'unconfigured']),
 });
 
-export const measureAnswer = state.extend({
-	measure: z.enum(['on_time', 'trips_run', 'punctuality']),
-	value: z.record(z.string(), z.number().nullable()),
-	coverage_note: bilingual.nullable(),
-	info: z
-		.array(z.object({ id: z.string().optional(), minimum_sample: count.optional() }))
-		.optional(),
-	evidence: evidence.extend({ ...rateCoverage.shape, counts, excluded: counts }),
-});
+/**
+ * The form of a Record answer: one figure for each measure asked, a series of cells, a delay
+ * distribution, a ranking or an open data scorecard. Each answer carries its form, added when it
+ * is read, so a screen tells them apart by name instead of probing their fields.
+ */
+export type RecordForm = 'measure' | 'series' | 'distribution' | 'ranking' | 'scorecard';
+
+function formed<const F extends RecordForm, S extends z.ZodType<object>>(form: F, schema: S) {
+	return schema.transform((answer) => ({ form, ...(answer as z.output<S>) }));
+}
+
+export const measureAnswer = formed(
+	'measure',
+	state.extend({
+		measure: z.enum(['on_time', 'trips_run', 'punctuality']),
+		value: z.record(z.string(), z.number().nullable()),
+		coverage_note: bilingual.nullable(),
+		info: z
+			.array(z.object({ id: z.string().optional(), minimum_sample: count.optional() }))
+			.optional(),
+		evidence: evidence.extend({ ...rateCoverage.shape, counts, excluded: counts }),
+	}),
+);
 
 const rankingEnvelope = state.partial().extend({
 	class: z.string().nullable(),
@@ -90,7 +110,7 @@ const rankingEnvelope = state.partial().extend({
 	evidence,
 });
 
-export const rankingAnswer = rankingEnvelope.extend({
+const rankingAnswerBody = rankingEnvelope.extend({
 	measure: z.literal('on_time'),
 	kind: z.enum(['line', 'stop']),
 	rows: z.array(
@@ -116,6 +136,8 @@ export const rankingAnswer = rankingEnvelope.extend({
 		}),
 	),
 });
+
+export const rankingAnswer = formed('ranking', rankingAnswerBody);
 
 export type MeasureAnswer = z.infer<typeof measureAnswer>;
 export type RankingAnswer = z.infer<typeof rankingAnswer>;
@@ -221,7 +243,7 @@ const recordMethod = z.object({
 		.optional(),
 });
 
-export const recordMeasure = recordEnvelope.extend({
+const recordMeasureBody = recordEnvelope.extend({
 	...recordCell.shape,
 	evidence: evidence
 		.extend({
@@ -241,7 +263,9 @@ export const recordMeasure = recordEnvelope.extend({
 	info: z.array(recordMethod).optional(),
 });
 
-export const recordSeries = recordEnvelope.extend({
+export const recordMeasure = formed('measure', recordMeasureBody);
+
+const recordSeriesBody = recordEnvelope.extend({
 	...state.partial().shape,
 	info: z
 		.array(
@@ -258,48 +282,109 @@ export const recordSeries = recordEnvelope.extend({
 	),
 });
 
-export const vehicleDayBundle = recordSeries.extend({
-	overall: recordMeasure.optional(),
-});
+export const recordSeries = formed('series', recordSeriesBody);
 
-export const delayDistribution = recordSeries.extend({
+export const vehicleDayBundle = formed(
+	'series',
+	recordSeriesBody.extend({ overall: recordMeasure.optional() }),
+);
+
+const delayDistributionBody = recordSeriesBody.extend({
 	...state.shape,
 	measure: z.literal('delay_distribution'),
 	group: z.literal('delay_minute'),
-	evidence: evidence.extend(recordCell.shape.evidence.shape),
+	// A distribution's evidence is its window and the punctuality counts it bins, nothing else.
+	evidence: evidence.extend({
+		...rateCoverage.pick({ share_observed: true, low_coverage: true, coverage_reason: true }).shape,
+		counts: recordCounts,
+		excluded: recordCounts.optional(),
+		hours_covered: hoursCovered.optional(),
+	}),
 	cells: z.array(
-		recordSeries.shape.cells.element.extend({
+		z.object({
 			state: z.literal('measured'),
+			state_text: bilingual,
 			key: z.object({
 				min_seconds: z.int().nullable(),
 				max_seconds: z.int().nullable(),
 				band: z.enum(['early', 'on_time', 'late']),
 			}),
 			value: z.object({ delay_distribution: share, stop_events: count }),
+			evidence: z.object({
+				counts: recordCounts,
+				excluded: recordCounts.optional(),
+				days_included: z.array(z.iso.date()),
+			}),
 		}),
 	),
 });
 
-export const departureRanking = rankingAnswer.extend({
-	kind: z.literal('departure'),
-	measure: z.literal('late'),
-	rows: z.array(
-		rankingAnswer.shape.rows.element.extend({
-			departure: z.string(),
-			direction: z.number().nullable(),
-			counts: recordCounts,
-		}),
-	),
-});
+export const delayDistribution = formed('distribution', delayDistributionBody);
+
+export const departureRanking = formed(
+	'ranking',
+	rankingAnswerBody.extend({
+		kind: z.literal('departure'),
+		measure: z.literal('late'),
+		rows: z.array(
+			rankingAnswerBody.shape.rows.element.extend({
+				departure: z.string(),
+				direction: z.number().nullable(),
+				counts: recordCounts,
+			}),
+		),
+	}),
+);
 
 export type HoursCovered = z.infer<typeof hoursCovered>;
 export type RecordEvidence = z.infer<typeof evidence>;
-export type RecordMeasure = z.infer<typeof recordMeasure>;
-export type RecordCell = z.infer<typeof recordCell>;
-export type RecordSeries = z.infer<typeof recordSeries>;
 export type DelayDistribution = z.infer<typeof delayDistribution>;
 export type DepartureRanking = z.infer<typeof departureRanking>;
-export type RecordAnswer = RecordMeasure | RecordSeries | DepartureRanking | RankingAnswer;
+
+type CellShape = z.infer<typeof recordCell>;
+type MeasureShape = z.infer<typeof recordMeasure>;
+type SeriesShape = z.infer<typeof recordSeries>;
+
+/** Evidence whose counts and exclusions are keyed by what the measure's family declares. */
+type KeyedEvidence<E extends { counts: object; excluded?: object }, M extends string> = Omit<
+	E,
+	'counts' | 'excluded'
+> & { counts: MeasureCounts<M>; excluded?: MeasureExclusions<M> };
+
+/**
+ * One cell of a series. Its values and counts are keyed by its measure, so reading a name the
+ * measure does not declare fails to compile. A measure known only as a string reads the cell as
+ * the schema parses it, with any name.
+ */
+export type RecordCell<M extends string = string> = string extends M
+	? CellShape
+	: Omit<CellShape, 'value' | 'evidence'> & {
+			value: MeasureValues<M>;
+			evidence: KeyedEvidence<CellShape['evidence'], M>;
+		};
+
+/** One figure for each measure asked, with the evidence behind it. */
+export type RecordMeasure<M extends string = string> = string extends M
+	? MeasureShape
+	: Omit<MeasureShape, 'value' | 'evidence'> & {
+			value: MeasureValues<M>;
+			evidence: KeyedEvidence<MeasureShape['evidence'], M>;
+		};
+
+/** A cell for each key of the group the question asked for. */
+export type RecordSeries<M extends string = string> = string extends M
+	? SeriesShape
+	: Omit<SeriesShape, 'cells'> & {
+			cells: (RecordCell<M> & Pick<SeriesShape['cells'][number], 'key'>)[];
+		};
+
+/** Every form a /measure or /ranking question can answer in; `form` tells them apart. */
+export type RecordAnswer =
+	| RecordMeasure
+	| RecordSeries
+	| DelayDistribution
+	| RankingAnswer
+	| DepartureRanking;
 
 const rankingIdentity = z.object({
 	...rateCoverage.shape,
@@ -313,7 +398,7 @@ const rankingIdentity = z.object({
 	counts: recordCounts,
 });
 
-export const rankingsRecord = rankingEnvelope.extend({
+const rankingsRecordBody = rankingEnvelope.extend({
 	kind: z.enum(['line', 'stop', 'departure', 'vehicle']),
 	measure: z.string(),
 	reference: recordMeasure.optional(),
@@ -349,6 +434,8 @@ export const rankingsRecord = rankingEnvelope.extend({
 		.nonempty(),
 });
 
+export const rankingsRecord = formed('ranking', rankingsRecordBody);
+
 export type RankingsRecord = z.infer<typeof rankingsRecord>;
 
 // Each scorecard answer has one numeric value or readings by feed, field or horizon.
@@ -357,7 +444,7 @@ const scorecardValues = z.union([
 	scorecardReading,
 	z.record(z.string(), z.union([scorecardReading, z.record(z.string(), scorecardReading)])),
 ]);
-export const scorecardAnswer = recordEnvelope.extend({
+const scorecardAnswerBody = recordEnvelope.extend({
 	...recordState.shape,
 	value: z.record(z.string(), scorecardValues),
 	info: z.array(z.object({ id: z.string(), minimum_sample: count })),
@@ -369,12 +456,14 @@ export const scorecardAnswer = recordEnvelope.extend({
 	}),
 });
 
+export const scorecardAnswer = formed('scorecard', scorecardAnswerBody);
+
 export type ScorecardAnswer = z.infer<typeof scorecardAnswer>;
 
-export const finderSeries = recordEnvelope.extend({
-	info: recordSeries.shape.info,
+const finderSeriesBody = recordEnvelope.extend({
+	info: recordSeriesBody.shape.info,
 	cells: z.array(
-		recordSeries.shape.cells.element.extend({
+		recordSeriesBody.shape.cells.element.extend({
 			evidence: rateCoverage.omit({ share_occupancy_readings: true }).extend({
 				counts: recordCounts,
 				excluded: z.object({ route_without_live_data: count.nullable().optional() }).optional(),
@@ -382,6 +471,8 @@ export const finderSeries = recordEnvelope.extend({
 		}),
 	),
 });
+
+export const finderSeries = formed('series', finderSeriesBody);
 
 export type FinderSeries = z.infer<typeof finderSeries>;
 export type FinderCell = FinderSeries['cells'][number];
@@ -541,7 +632,7 @@ export const fleetSupply = z.object({
 	city: z.string(),
 	service_date: z.iso.date(),
 	day_type: z.enum(['weekday', 'saturday', 'sunday']),
-	step_minutes: z.union([z.literal(15), z.literal(60)]),
+	step_minutes: z.literal(FLEET_SUPPLY_STEPS),
 	state: z.enum(['measured', 'not_measured', 'not_tracked']),
 	state_text: bilingual,
 	reason: z.string().nullable(),

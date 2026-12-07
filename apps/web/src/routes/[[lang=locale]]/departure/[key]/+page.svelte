@@ -158,7 +158,7 @@
 						result.kind === 'answer' &&
 						!result.lastGood &&
 						!result.cacheStale &&
-						'cells' in result.answer &&
+						result.answer.form === 'series' &&
 						result.answer.evidence.days_included.length > 0 &&
 						!result.answer.cells.some(
 							({ evidence }) =>
@@ -250,7 +250,7 @@
 			{#await observed.answer}
 				<RecordPending locale={data.lang} shape="answer" answer={observed.answer} />
 			{:then result}
-				{#if result.kind === 'answer' && 'cells' in result.answer}
+				{#if result.kind === 'answer' && result.answer.form === 'series'}
 					{@const answer = result.answer}
 					{@const days = departureDays(answer)}
 					{@const lateShare = departureLateShare(answer)}
@@ -409,9 +409,9 @@
 							{:else}
 								{@const reading = result.answer}
 								{#if result.lastGood}<p>{lastGoodNote[data.lang]}</p>{/if}
-								{#if section === 'stops' && 'cells' in reading && !result.lastGood && !result.cacheStale && reading.evidence.days_included.includes(data.day) && reading.cells.every(({ evidence }) => evidence.counts.scheduled === 0)}
+								{#if section === 'stops' && reading.form === 'series' && !result.lastGood && !result.cacheStale && reading.evidence.days_included.includes(data.day) && reading.cells.every(({ evidence }) => evidence.counts.scheduled === 0)}
 									<p>{unscheduledDepartureDay(data.day, data.lang)}</p>
-								{:else if section === 'stops' && 'cells' in reading && reading.cells.length}
+								{:else if section === 'stops' && reading.form === 'series' && reading.cells.length}
 									{@const stopId = reading.cells.find(({ key }) => typeof key.stop === 'string')
 										?.key.stop}
 									<RecordChart
@@ -450,7 +450,7 @@
 											)}
 										</p>
 									{/if}
-								{:else if section === 'delay' && 'value' in reading && reading.state === 'measured'}
+								{:else if section === 'delay' && reading.form === 'measure' && reading.state === 'measured'}
 									<dl class="delay-readings">
 										<div>
 											<dt>{t(...delayReadingNotes.median.label)}</dt>
@@ -479,7 +479,7 @@
 											</dd>
 										</div>
 									</dl>
-								{:else if section === 'missed' && 'cells' in reading && reading.cells.some(({ evidence }) => (evidence.counts.eligible ?? 0) > 0)}
+								{:else if section === 'missed' && reading.form === 'series' && reading.cells.some(({ evidence }) => (evidence.counts.eligible ?? 0) > 0)}
 									{@const rows = reading.cells.flatMap(
 										({ key, evidence: { counts } }): MissedRow[] =>
 											typeof key.day === 'string' &&
@@ -520,9 +520,12 @@
 						{#snippet evidence()}
 							{#if result.kind === 'answer'}
 								{@const evidence = result.answer.evidence}
-								{@const count = 'counts' in evidence ? evidence.counts.classified : undefined}
+								{@const count =
+									result.answer.form === 'measure' || result.answer.form === 'distribution'
+										? result.answer.evidence.counts.classified
+										: undefined}
 								{@const seriesCount =
-									'cells' in result.answer
+									result.answer.form === 'series'
 										? result.answer.cells.reduce(
 												(sum, cell) =>
 													sum +
@@ -627,7 +630,9 @@
 		{@render about(undefined, true)}
 	{:then result}
 		{@render about(
-			result?.kind === 'answer' && 'value' in result.answer ? result.answer.evidence : undefined,
+			result?.kind === 'answer' && result.answer.form === 'measure'
+				? result.answer.evidence
+				: undefined,
 			result?.kind === 'busy',
 		)}
 	{/await}

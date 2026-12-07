@@ -3,7 +3,13 @@ import type { PublicCity } from '#lib/schemas/providers.ts';
 import type { RouteFile } from '#lib/schemas/index.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import { recordCsvResponse } from './recordCsv.ts';
-import { getRankingsRecord, getRecordAnswer, type RankingsRecord } from './engine.ts';
+import {
+	getRankingsRecord,
+	getRecordAnswer,
+	type EngineResult,
+	type RankingsRecord,
+	type RecordMeasure,
+} from './engine.ts';
 import { frameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
 import {
 	canRankVehicles,
@@ -136,13 +142,15 @@ export async function loadRankingsRecord(
 			}) ?? null,
 		reference:
 			ranking && bundledReference && readReference
-				? ranking.then((result) => {
-						if (result.kind !== 'answer')
-							return selection.kind === 'vehicle' ? result : readReference();
-						return result.answer.reference
-							? { ...result, answer: result.answer.reference }
-							: readReference();
-					})
+				? ranking.then(
+						(result): Promise<EngineResult<RecordMeasure>> | EngineResult<RecordMeasure> => {
+							if (result.kind !== 'answer')
+								return selection.kind === 'vehicle' ? result : readReference();
+							return result.answer.reference
+								? { ...result, answer: result.answer.reference }
+								: readReference();
+						},
+					)
 				: (readReference?.() ?? null),
 	};
 }

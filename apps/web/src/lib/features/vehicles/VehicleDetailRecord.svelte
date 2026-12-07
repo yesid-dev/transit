@@ -148,7 +148,7 @@
 	const dayShape: RecordWaiting = { shape: 'table', rows: 7, header: false };
 	const measureOf = (result: EngineResult<Answer> | null) => {
 		const answer = answered(recordOutcome(result))?.answer;
-		return answer && 'value' in answer ? answer : null;
+		return answer && answer.form === 'measure' ? answer : null;
 	};
 	/** The vehicle's service reading, when it measured the vehicle in service on some day. */
 	const inService = (result: EngineResult<Answer>) => {
@@ -295,7 +295,7 @@
 						{/snippet}
 					</RecordAnswer>
 					{#await dailyAnswer then daily}
-						{#if daily?.kind === 'answer' && 'cells' in daily.answer}
+						{#if daily?.kind === 'answer' && daily.answer.form === 'series'}
 							<!-- The strip's own days, so the sentence and the strip name the same days. -->
 							{@const silentNote = vehicleSilentDaysNote(days(daily.answer), locale)}
 							{#if silentNote}<p class="mt-2">{silentNote}</p>{/if}
@@ -413,7 +413,7 @@
 										{#await lines.answer}
 											<RecordPending {locale} shape={lineShape} answer={lines.answer} />
 										{:then series}
-											{#if series.kind === 'answer' && 'cells' in series.answer && series.answer.cells.length}
+											{#if series.kind === 'answer' && series.answer.form === 'series' && series.answer.cells.length}
 												{@const rows = lineRows(series.answer, trips)}
 												{#snippet lineCount(row: VehicleLineRow)}
 													<RecordTableValue {locale} text={row.count} state={row.state} />
@@ -450,7 +450,7 @@
 			{#await dailyAnswer}
 				{#if dailyAnswer}<RecordPending {locale} shape={dayShape} answer={dailyAnswer} />{/if}
 			{:then result}
-				{#if result?.kind === 'answer' && 'cells' in result.answer}
+				{#if result?.kind === 'answer' && result.answer.form === 'series'}
 					{@const cells = days(result.answer)}
 					{@const dayReadings = cells.slice(0, shownDays).map((day) => ({
 						key: day.id,
@@ -534,7 +534,7 @@
 			{/await}
 			{#snippet evidence()}
 				{#await dailyAnswer then result}
-					{#if result?.kind === 'answer' && 'cells' in result.answer}
+					{#if result?.kind === 'answer' && result.answer.form === 'series'}
 						{@const entries = days(result.answer)}
 						{@const reported = entries.filter((entry) => entry.state === 'in_service').length}
 						{@const measured = entries.filter((entry) => entry.state !== 'not_measured').length}
@@ -564,7 +564,7 @@
 					<RecordCard title={heading} stamp={time} stampRule>
 						{#await answer}<RecordPending {locale} {answer} shape={serviceFacts} />
 						{:then result}
-							{#if result.kind === 'answer' && 'value' in result.answer}
+							{#if result.kind === 'answer' && result.answer.form === 'measure'}
 								{@const reading = result.answer}
 								{@const counts = reading.evidence.counts}
 								{#if result.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
@@ -601,7 +601,7 @@
 						{/await}
 						{#snippet evidence()}
 							{#await answer then result}
-								{#if result.kind === 'answer' && 'value' in result.answer}
+								{#if result.kind === 'answer' && result.answer.form === 'measure'}
 									{@const hours = result.answer.evidence.counts.hours_in_service}
 									<RecordEvidenceLine
 										evidence={result.answer.evidence}
@@ -633,7 +633,7 @@
 						<div class="grid min-w-0 gap-2">
 							{#await timing.answer}<RecordPending {locale} shape="bands" answer={timing.answer} />
 							{:then result}
-								{#if result.kind === 'answer' && 'value' in result.answer}
+								{#if result.kind === 'answer' && result.answer.form === 'measure'}
 									{@const reading = result.answer}
 									{@const count = reading.evidence.counts.punctuality_classified}
 									{@const minimum = reading.info?.find(
@@ -673,7 +673,7 @@
 					</DashboardGrid>
 					{#snippet evidence()}
 						{#await timing.answer then result}
-							{#if result.kind === 'answer' && 'value' in result.answer}
+							{#if result.kind === 'answer' && result.answer.form === 'measure'}
 								{@const count = result.answer.evidence.counts.punctuality_classified}
 								<RecordEvidenceLine
 									evidence={result.answer.evidence}

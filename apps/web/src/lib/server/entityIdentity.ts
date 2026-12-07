@@ -9,11 +9,7 @@ import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 export type EntityIdentity = 'available' | 'missing' | 'unconfirmed';
 export type IdentityScope = Pick<EnginePeriod, 'city' | 'visitorIp'>;
 
-const CITY_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-
-export function validCityId(id: string | null | undefined): id is string {
-	return Boolean(id && CITY_ID.test(id));
-}
+export { validCityId } from '#lib/engine/cityId.ts';
 
 export function validEntityId(id: string | null | undefined): id is string {
 	return Boolean(id && id.length <= 256 && id === id.trim() && !/[^\S ]|\p{C}/u.test(id));
@@ -74,7 +70,7 @@ export async function archivedIdentity(
 		{ path: '/measure', parameters: { ...lookups[kind], [kind]: id } },
 		period,
 	).catch(() => null);
-	if (result?.kind !== 'answer' || !('cells' in result.answer)) return 'unconfirmed';
+	if (result?.kind !== 'answer' || result.answer.form !== 'series') return 'unconfirmed';
 	if (result.answer.cells.some(({ key }) => key[kind] === id)) return 'available';
 	if (result.lastGood || result.cacheStale || !result.answer.evidence.days_included.length)
 		return 'unconfirmed';

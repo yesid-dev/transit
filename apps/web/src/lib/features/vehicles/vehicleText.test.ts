@@ -75,6 +75,7 @@ const evidence = {
 	query_ms: 1,
 };
 const measures: RecordMeasure = {
+	form: 'measure',
 	state: 'measured',
 	state_text: { en: 'Measured', fr: 'Mesuré' },
 	value: { vehicle_days_in_service: 1, vehicle_reporting_gaps_per_100_hours: 130.76 },
@@ -106,6 +107,7 @@ it.each([
 		expect(vehicleReading(measures, 'vehicle_reporting_gaps_per_100_hours', locale)).toBe(rate);
 		const days = vehicleReportDays(
 			{
+				form: 'series',
 				evidence,
 				coverage_note: null,
 				cells: [
@@ -139,6 +141,7 @@ it.each([
 ] as const)('reads a measured day without a row as a day with no report, in %s', (locale, said) => {
 	const days = vehicleReportDays(
 		{
+			form: 'series',
 			evidence: { ...evidence, days_measured: [...evidence.days_measured, '2026-11-11'] },
 			coverage_note: null,
 			cells: [dailyCell('2026-11-08', 1)],
@@ -168,7 +171,12 @@ it.each([
 			value: { vehicle_days_in_service: null, vehicle_hours_in_service: null },
 		};
 		const days = vehicleReportDays(
-			{ evidence, coverage_note: null, cells: [dailyCell('2026-11-08', 1), silent] },
+			{
+				form: 'series',
+				evidence,
+				coverage_note: null,
+				cells: [dailyCell('2026-11-08', 1), silent],
+			},
 			period,
 			locale,
 		);
@@ -189,6 +197,7 @@ const weekDays = ['21', '22', '23', '24', '25', '26', '27'].map((day) => `2026-1
 function weekWith(silent: readonly string[]) {
 	return vehicleReportDays(
 		{
+			form: 'series',
 			evidence: {
 				...evidence,
 				start_date: week.from,
@@ -238,7 +247,7 @@ it.each([
 
 it('leaves an unmeasured day out of the days it did not report', () => {
 	const days = vehicleReportDays(
-		{ evidence, coverage_note: null, cells: [dailyCell('2026-11-08', 1)] },
+		{ form: 'series', evidence, coverage_note: null, cells: [dailyCell('2026-11-08', 1)] },
 		period,
 		'en',
 	);

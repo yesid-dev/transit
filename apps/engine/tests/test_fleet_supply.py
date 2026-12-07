@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from test_engine import FRIDAY, THURSDAY, Trip, _build_store, http
 from test_historical_measures import _write_table
 
+from transit_engine.answer_contract import FleetSupplyAnswer, violations
 from transit_engine.clean_manifest import FEED_POLLS, TRIP_DAYS, VEHICLE_POSITIONS
 from transit_engine.fleet_supply import fleet_supply, fleet_supply_csv
 from transit_engine.server import Engine
@@ -179,6 +180,7 @@ def test_fleet_supply_time_weighted_concurrency_and_capture_gap_gating(tmp_path:
     )
 
     answer = fleet_supply(store, "stm", day, step=60)
+    assert violations(FleetSupplyAnswer, answer) == []
     assert answer["state"] == "measured"
     assert answer["evidence"]["days_pending"] == 0
 
@@ -231,6 +233,7 @@ def test_fleet_supply_time_weighted_concurrency_and_capture_gap_gating(tmp_path:
 
     # 15-minute step preserves 08:00 capture gap and shows exact concurrency in 07:00..07:15.
     quarter = fleet_supply(store, "stm", day, step=15)
+    assert violations(FleetSupplyAnswer, quarter) == []
     q_slots = {slot["slot"]: slot for slot in quarter["slots"]}
     assert q_slots["07:00"]["scheduled_trips_active"] == 3.0
     assert q_slots["07:00"]["vehicles_in_service"] == 2.0

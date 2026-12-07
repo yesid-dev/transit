@@ -4,6 +4,7 @@ import type { RecordMeasure } from '#lib/server/engine.ts';
 import StopDelivered from './StopDelivered.svelte';
 
 const reading: RecordMeasure = {
+	form: 'measure',
 	state: 'measured',
 	state_text: { en: 'Measured', fr: 'Mesuré' },
 	value: { trips_run: 0.98 },

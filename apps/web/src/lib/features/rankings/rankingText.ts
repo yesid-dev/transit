@@ -166,7 +166,7 @@ export function rankingReference(
 ) {
 	if (
 		result?.kind !== 'answer' ||
-		!('value' in result.answer) ||
+		result.answer.form !== 'measure' ||
 		result.answer.state !== 'measured'
 	)
 		return null;

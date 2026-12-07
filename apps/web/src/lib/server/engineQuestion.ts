@@ -1,3 +1,4 @@
+import { DEFAULT_FLEET_SUPPLY_STEP, type FleetSupplyStep } from '#lib/engine/questionCatalogue.ts';
 import type { MapDayType } from '#lib/filters/mapReadings.ts';
 import type { FrameCuts } from '#lib/site/frameState.ts';
 import type { DateWindow } from '#lib/record/window.ts';
@@ -10,7 +11,11 @@ export type EnginePeriod = DateWindow &
 		visitorIp?: string | null;
 	};
 export type EngineQuestion = { path: string; parameters: Record<string, string> };
-export type RecordQuery = EngineQuestion & { path: '/measure' | '/ranking' };
+/** A /measure or /ranking question. Literal parameters give AnswerFor its exact answer. */
+export type RecordQuery<P extends Record<string, string> = Record<string, string>> = {
+	path: '/measure' | '/ranking';
+	parameters: P;
+};
 
 const ALERT_MEASURES = new Set([
 	'alert_counts',
@@ -191,14 +196,12 @@ export function blocksQuestion(
 export function fleetSupplyQuestion(
 	city: string,
 	date: string,
-	step: 15 | 60 = 60,
+	step: FleetSupplyStep = DEFAULT_FLEET_SUPPLY_STEP,
 ): EngineQuestion {
 	return {
 		...cityQuestion(city, '/fleet-supply'),
-		parameters: {
-			date,
-			...(step === 15 ? { step: '15' } : {}),
-		},
+		// The Engine's own step is left out, so both forms share one answer.
+		parameters: { date, ...(step === DEFAULT_FLEET_SUPPLY_STEP ? {} : { step: String(step) }) },
 	};
 }
 

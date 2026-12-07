@@ -30,6 +30,7 @@ const evidence = {
 
 export function measure(state: MeasureAnswer['state'] = 'measured'): MeasureAnswer {
 	return {
+		form: 'measure',
 		measure: 'on_time',
 		state,
 		state_text: stateText[state],
@@ -60,6 +61,7 @@ export const delivered: MeasureAnswer = {
 };
 
 export const ranking: RankingAnswer = {
+	form: 'ranking',
 	measure: 'on_time',
 	kind: 'line',
 	class: '3:frequent',

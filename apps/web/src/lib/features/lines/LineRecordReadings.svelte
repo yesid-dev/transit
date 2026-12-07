@@ -115,7 +115,7 @@
 		crowding_full: t('Full', 'Plein'),
 	});
 	const occupancy = $derived.by(() => {
-		if (!('value' in answer) || section !== 'crowding') return [];
+		if (answer.form !== 'measure' || section !== 'crowding') return [];
 		const total = answer.evidence.counts.occupancy_vehicle_seconds;
 		return [
 			...Object.entries(levelLabels).flatMap(([key, label]) => {
@@ -154,12 +154,12 @@
 {#snippet opening(finding: string | null)}
 	<p class="mb-3">
 		{#if finding}{finding}{:else}
-			<StateMark state={chartState('state' in answer ? answer.state : undefined)} {locale} />
+			<StateMark state={chartState(answer.state)} {locale} />
 		{/if}
 	</p>
 {/snippet}
 
-{#if 'value' in answer}
+{#if answer.form === 'measure'}
 	{#if section === 'alerts' && answer.state === 'not_tracked'}
 		<p>{alertsNotTrackedOnDates(agencyName(operator, provider), locale)}</p>
 	{:else if section === 'crowding' && answer.state === 'not_tracked'}
@@ -238,7 +238,7 @@
 			}))}
 		/>
 	{/if}
-{:else if 'rows' in answer && answer.kind === 'departure'}
+{:else if answer.form === 'ranking' && answer.kind === 'departure'}
 	{@const floors = answer.info[0]?.ranking_floors?.departure}
 	{@render opening(departureFinding(answer, destination(answer.rows[0]?.direction), locale))}
 	{#if answer.rows.some((row) => row.ranking_bound != null)}<p class="mb-3 text-small">
@@ -258,7 +258,7 @@
 	{#if floors}<p class="mt-3 text-small text-muted-foreground">
 			{departureRankingFloor(floors, locale)}
 		</p>{/if}
-{:else if 'cells' in answer}
+{:else if answer.form === 'series'}
 	{#if section === 'offered'}
 		{@const points = answer.cells
 			.flatMap((cell) => {

@@ -1,0 +1,2865 @@
+{
+  "generated_by": "uv run --locked python -m transit_engine.answer_contract",
+  "states": ["measured", "no_live_data", "not_measured", "not_tracked", "not_published", "too_few_to_judge", "unknown", "no_frequent_periods", "no_evening_or_weekend_periods"],
+  "questions": {
+    "measure": [
+      {"$ref": "#/$defs/MeasureAnswer"},
+      {"$ref": "#/$defs/SeriesAnswer"},
+      {"$ref": "#/$defs/StopSeriesAnswer"},
+      {"$ref": "#/$defs/DistributionAnswer"},
+      {"$ref": "#/$defs/ScorecardAnswer"}
+    ],
+    "ranking": [
+      {"$ref": "#/$defs/RankingAnswer"}
+    ],
+    "how-we-measure": [
+      {
+        "type": "array",
+        "items": {"$ref": "#/$defs/CatalogueMethod"}
+      }
+    ],
+    "data-health": [
+      {"$ref": "#/$defs/DataHealthAnswer"}
+    ],
+    "missing-data": [
+      {"$ref": "#/$defs/MissingDataAnswer"}
+    ],
+    "gps-integrity": [
+      {"$ref": "#/$defs/GpsIntegrityAnswer"}
+    ],
+    "blocks": [
+      {"$ref": "#/$defs/BlockShiftsAnswer"}
+    ],
+    "fleet-supply": [
+      {"$ref": "#/$defs/FleetSupplyAnswer"}
+    ],
+    "schedule-diff": [
+      {"$ref": "#/$defs/ScheduleDiffAnswer"}
+    ]
+  },
+  "families": {
+    "punctuality": {
+      "measures": ["early", "on_time", "late", "median_delay", "p90_delay"],
+      "counts": ["scheduled", "classified", "on_time", "early", "late", "vehicle_stopped", "vehicle_nearby", "trip_update_reported", "trip_update_passed", "observed_trips", "observed_service_dates"],
+      "excluded": ["added", "cancelled", "capture_gap", "route_without_live_data", "unclassified"]
+    },
+    "service_delivered": {
+      "measures": ["trips_run", "cancelled_trips", "missing_trips", "service_hours", "first_trip", "last_trip"],
+      "counts": ["scheduled", "eligible", "ran", "cancelled", "missing", "unconfirmed", "not_measured", "cancellation_notices", "cancellations_announced_after_departure", "ran_hours", "scheduled_hours", "trips_with_duration"],
+      "excluded": ["added", "route_without_live_data", "capture_gap", "unconfirmed"]
+    },
+    "crowding": {
+      "measures": ["crowding_empty", "crowding_many_seats", "crowding_few_seats", "crowding_standing", "crowding_crushed", "crowding_full"],
+      "counts": ["intervals", "readings", "occupancy_readings", "occupancy_vehicle_seconds", "level_vehicle_seconds"],
+      "excluded": ["capped_intervals", "readings_without_occupancy"]
+    },
+    "alert_counts": {
+      "measures": ["notices", "alerts", "alert_versions", "alert_hours"],
+      "counts": ["notices", "alerts", "alert_versions", "alert_seconds", "active_spans"],
+      "excluded": []
+    },
+    "waiting_and_gaps": {
+      "measures": ["observed_headway", "scheduled_headway", "bunching", "long_gaps", "excess_wait_time"],
+      "counts": ["scheduled_headways", "frequent_headways", "covered_scheduled_headways", "observed_headways", "observed_trip_pairs", "scheduled_seconds", "scheduled_squared_seconds", "observed_seconds", "observed_squared_seconds", "wait_weight", "weighted_excess", "bunching", "long_gaps"],
+      "excluded": ["capture_gap", "missing_observation", "non_frequent", "route_without_live_data", "unknown_direction", "unknown_passage"]
+    },
+    "service_offered": {
+      "measures": ["scheduled_trips", "scheduled_frequency", "below_minimum_service"],
+      "counts": ["scheduled_trips", "scheduled_clock_hours", "service_units", "eligible_periods", "below_minimum_service"],
+      "excluded": []
+    },
+    "vehicles": {
+      "measures": ["vehicle_days_in_service", "vehicle_hours_in_service", "vehicle_lines_run", "vehicle_trips_run", "vehicle_reporting_gaps", "vehicle_silent_hours", "vehicle_reporting_gaps_per_100_hours", "vehicle_unfinished_trips", "vehicle_unfinished_trips_per_100_trips", "vehicle_early", "vehicle_on_time", "vehicle_late", "vehicle_median_delay", "vehicle_p90_delay"],
+      "counts": ["days_in_service", "hours_in_service", "lines_run", "trips_run", "silent_hours", "reporting_gaps", "longest_silent_seconds", "longest_silent_date", "completion_sample", "completion_confirmed_upstream_reassignments", "punctuality_scheduled", "punctuality_classified", "punctuality_on_time", "punctuality_early", "punctuality_late", "punctuality_added", "punctuality_cancelled", "punctuality_capture_gap", "punctuality_route_without_live_data", "punctuality_unclassified", "punctuality_vehicle_stopped", "punctuality_vehicle_nearby", "punctuality_trip_update_reported", "punctuality_trip_update_passed"],
+      "excluded": ["completion_capture_gap", "completion_unknown", "reporting_gaps_capture_gap", "reporting_gaps_capture_gap_hours"]
+    },
+    "corridors": {
+      "measures": ["median_time_lost", "p90_time_lost", "mean_time_lost", "total_vehicle_minutes_lost"],
+      "counts": ["scheduled_runs", "observed_runs", "scheduled_seconds", "observed_seconds", "vehicle_stopped", "vehicle_nearby", "trip_update_reported", "trip_update_passed"],
+      "excluded": ["route_without_live_data", "cancelled", "missing_observation", "capture_gap", "incomparable_basis", "invalid_scheduled_run", "negative_observed_run", "excessive_observed_run"]
+    },
+    "open_data_scorecard": {
+      "measures": ["poll_success", "feed_update_interval", "feed_age_at_capture", "vehicle_field_completeness", "live_trip_coverage", "vehicles_without_trip", "prediction_error"],
+      "counts": ["poll_success", "feed_update_interval", "feed_age_at_capture", "live_trip_coverage", "prediction_error", "vehicle_field_completeness", "vehicles_without_trip"],
+      "excluded": ["poll_success", "feed_update_interval", "feed_age_at_capture", "live_trip_coverage", "prediction_error", "vehicle_field_completeness", "vehicles_without_trip"]
+    },
+    "accessibility": {
+      "measures": ["accessible_trips", "accessible_stops"],
+      "counts": ["trips_accessible", "trips_not_accessible", "trips_no_information", "trips_not_published", "stops_accessible", "stops_not_accessible", "stops_no_information", "stops_not_published"],
+      "excluded": []
+    }
+  },
+  "measures": {"accessibility": "accessibility", "accessible_stops": "accessibility", "accessible_trips": "accessibility", "alert_counts": "alert_counts", "alert_hours": "alert_counts", "alert_versions": "alert_counts", "alerts": "alert_counts", "below_minimum_service": "service_offered", "bunching": "waiting_and_gaps", "cancelled_trips": "service_delivered", "clear_run": "clear_run", "clear_run_time_lost": "clear_run", "corridors": "corridors", "crowding": "crowding", "crowding_crushed": "crowding", "crowding_empty": "crowding", "crowding_few_seats": "crowding", "crowding_full": "crowding", "crowding_many_seats": "crowding", "crowding_standing": "crowding", "delay_distribution": "punctuality", "early": "punctuality", "excess_wait_time": "waiting_and_gaps", "feed_age_at_capture": "open_data_scorecard", "feed_update_interval": "open_data_scorecard", "first_trip": "service_delivered", "last_trip": "service_delivered", "late": "punctuality", "live_trip_coverage": "open_data_scorecard", "long_gaps": "waiting_and_gaps", "mean_time_lost": "corridors", "median_delay": "punctuality", "median_time_lost": "corridors", "missing_trips": "service_delivered", "notices": "alert_counts", "observed_headway": "waiting_and_gaps", "on_time": "punctuality", "open_data_scorecard": "open_data_scorecard", "p90_delay": "punctuality", "p90_time_lost": "corridors", "poll_success": "open_data_scorecard", "prediction_error": "open_data_scorecard", "punctuality": "punctuality", "scheduled_frequency": "service_offered", "scheduled_headway": "waiting_and_gaps", "scheduled_trips": "service_offered", "service_delivered": "service_delivered", "service_hours": "service_delivered", "service_offered": "service_offered", "stretch_clear_run_speed": "stretch_timing", "stretch_time_lost": "stretch_timing", "stretch_timing": "stretch_timing", "total_vehicle_minutes_lost": "corridors", "trips_run": "service_delivered", "vehicle_days_in_service": "vehicles", "vehicle_early": "vehicles", "vehicle_field_completeness": "open_data_scorecard", "vehicle_hours_in_service": "vehicles", "vehicle_late": "vehicles", "vehicle_lines_run": "vehicles", "vehicle_median_delay": "vehicles", "vehicle_on_time": "vehicles", "vehicle_p90_delay": "vehicles", "vehicle_reporting_gaps": "vehicles", "vehicle_reporting_gaps_per_100_hours": "vehicles", "vehicle_silent_hours": "vehicles", "vehicle_trips_run": "vehicles", "vehicle_unfinished_trips": "vehicles", "vehicle_unfinished_trips_per_100_trips": "vehicles", "vehicles": "vehicles", "vehicles_without_trip": "open_data_scorecard", "waiting_and_gaps": "waiting_and_gaps"},
+  "$defs": {
+    "AlertMessage": {
+      "type": "object",
+      "properties": {
+        "source": {"type": "string"},
+        "id": {"type": "string"},
+        "version": {"type": "string"},
+        "reissue_ids": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "routes": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "stops": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "effect": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "cause": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "header": {"$ref": "#/$defs/NullableBilingual"},
+        "description": {"$ref": "#/$defs/NullableBilingual"},
+        "periods": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/AlertPeriod"}
+        }
+      },
+      "required": ["source", "id", "version", "routes", "stops", "header", "description"],
+      "additionalProperties": false
+    },
+    "AlertPeriod": {
+      "type": "object",
+      "properties": {
+        "start": {"type": "string"},
+        "end": {"type": "string"}
+      },
+      "required": ["start", "end"],
+      "additionalProperties": false
+    },
+    "Bilingual": {
+      "type": "object",
+      "properties": {
+        "en": {"type": "string"},
+        "fr": {"type": "string"}
+      },
+      "required": ["en", "fr"],
+      "additionalProperties": false
+    },
+    "BilingualColumns": {
+      "type": "object",
+      "properties": {
+        "en": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "fr": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      },
+      "required": ["en", "fr"],
+      "additionalProperties": false
+    },
+    "BilingualMethodText": {
+      "type": "object",
+      "properties": {
+        "en": {"$ref": "#/$defs/MethodText"},
+        "fr": {"$ref": "#/$defs/MethodText"}
+      },
+      "required": ["en", "fr"],
+      "additionalProperties": false
+    },
+    "BlockCandidate": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "kind": {
+          "enum": ["block", "vehicle"]
+        },
+        "trip_count": {"type": "integer"},
+        "ran_count": {"type": "integer"},
+        "cancelled_count": {"type": "integer"},
+        "missing_count": {"type": "integer"},
+        "first_departure": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "last_departure": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "routes": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "partners": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      },
+      "required": ["id", "kind", "trip_count", "ran_count", "cancelled_count", "missing_count", "first_departure", "last_departure", "routes", "partners"],
+      "additionalProperties": false
+    },
+    "BlockShiftsAnswer": {
+      "type": "object",
+      "properties": {
+        "city": {"type": "string"},
+        "service_date": {"type": "string"},
+        "day_type": {"$ref": "#/$defs/DayType"},
+        "mode": {
+          "enum": ["block", "vehicle", "line"]
+        },
+        "query": {"type": "string"},
+        "state": {
+          "enum": ["measured", "not_measured", "not_tracked", "not_published"]
+        },
+        "state_text": {"$ref": "#/$defs/Bilingual"},
+        "block_tracking": {
+          "enum": ["published", "not_published", "not_tracked", "unknown"]
+        },
+        "reason": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "day": {"$ref": "#/$defs/ServiceDay"},
+        "summary": {
+          "anyOf": [
+            {"$ref": "#/$defs/BlocksSummary"},
+            {"type": "null"}
+          ]
+        },
+        "blocks": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/BlockSummary"}
+        },
+        "vehicles": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/VehicleSummary"}
+        },
+        "trips": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/BlockTrip"}
+        },
+        "candidates": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/BlockCandidate"}
+        },
+        "candidates_truncated": {"type": "boolean"},
+        "candidate_total": {"type": "integer"},
+        "evidence": {"$ref": "#/$defs/DiagnosticEvidence"}
+      },
+      "required": ["city", "service_date", "day_type", "mode", "query", "state", "state_text", "block_tracking", "reason", "day", "summary", "blocks", "vehicles", "trips", "candidates", "evidence"],
+      "additionalProperties": false
+    },
+    "BlockSummary": {
+      "type": "object",
+      "properties": {
+        "block_id": {"type": "string"},
+        "trip_count": {"type": "integer"},
+        "routes": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "vehicles": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "swap_count": {"type": "integer"}
+      },
+      "required": ["block_id", "trip_count", "routes", "vehicles", "swap_count"],
+      "additionalProperties": false
+    },
+    "BlockTrip": {
+      "type": "object",
+      "properties": {
+        "trip_id": {"type": "string"},
+        "route_id": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "direction_id": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "block_id": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "vehicle_id": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "state": {"type": "string"},
+        "state_reason": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "route_has_live_data": {"type": "boolean"},
+        "scheduled_start_seconds": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "scheduled_end_seconds": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "scheduled_start": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "scheduled_end": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "first_delay_seconds": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "last_delay_seconds": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "scheduled_layover_seconds": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "swapped_from_vehicle": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        }
+      },
+      "required": ["trip_id", "route_id", "direction_id", "block_id", "vehicle_id", "state", "state_reason", "route_has_live_data", "scheduled_start_seconds", "scheduled_end_seconds", "scheduled_start", "scheduled_end", "first_delay_seconds", "last_delay_seconds", "scheduled_layover_seconds", "swapped_from_vehicle"],
+      "additionalProperties": false
+    },
+    "BlocksSummary": {
+      "type": "object",
+      "properties": {
+        "trip_count": {"type": "integer"},
+        "ran_count": {"type": "integer"},
+        "cancelled_count": {"type": "integer"},
+        "missing_count": {"type": "integer"},
+        "unconfirmed_count": {"type": "integer"},
+        "not_measured_count": {"type": "integer"},
+        "block_count": {"type": "integer"},
+        "vehicle_count": {"type": "integer"},
+        "swap_count": {"type": "integer"},
+        "routes_touched": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "graph_truncated": {"type": "boolean"}
+      },
+      "required": ["trip_count", "ran_count", "cancelled_count", "missing_count", "unconfirmed_count", "not_measured_count", "block_count", "vehicle_count", "swap_count", "routes_touched", "graph_truncated"],
+      "additionalProperties": false
+    },
+    "BoundaryCoverage": {
+      "type": "object",
+      "properties": {
+        "first_trip": {"$ref": "#/$defs/BoundaryShare"},
+        "last_trip": {"$ref": "#/$defs/BoundaryShare"}
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "BoundaryDeparture": {
+      "type": "object",
+      "properties": {
+        "measure": {
+          "enum": ["first_trip", "last_trip"]
+        },
+        "service_date": {"type": "string"},
+        "scheduled_departure": {"type": "string"},
+        "scheduled": {"type": "integer"},
+        "eligible": {"type": "integer"},
+        "ran": {"type": "integer"},
+        "unconfirmed": {"type": "integer"},
+        "capture_gap": {"type": "integer"},
+        "route_without_live_data": {"type": "integer"}
+      },
+      "required": ["measure", "service_date", "scheduled_departure", "scheduled", "eligible", "ran", "unconfirmed", "capture_gap", "route_without_live_data"],
+      "additionalProperties": false
+    },
+    "BoundaryShare": {
+      "type": "object",
+      "properties": {
+        "share_eligible": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        }
+      },
+      "required": ["share_eligible"],
+      "additionalProperties": false
+    },
+    "CatalogueMethod": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "family": {"type": "string"},
+        "unit": {"type": "string"},
+        "method_version": {"type": "string"},
+        "since": {"type": "string"},
+        "tables": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "minimum_sample": {"type": "integer"},
+        "ranking_minimum_sample": {"type": "integer"},
+        "ranking_floors": {"$ref": "#/$defs/RankingFloors"},
+        "minimum_coverage": {"type": "number"},
+        "low_coverage_below": {"type": "number"},
+        "source": {"type": "string"},
+        "evidence_fields": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "csv_columns": {"$ref": "#/$defs/BilingualColumns"},
+        "text": {"$ref": "#/$defs/BilingualMethodText"},
+        "family_text": {"$ref": "#/$defs/Bilingual"}
+      },
+      "required": ["id", "family", "unit", "method_version", "since", "tables", "minimum_sample", "evidence_fields", "csv_columns", "text"],
+      "additionalProperties": false
+    },
+    "CellEvidence": {
+      "type": "object",
+      "properties": {
+        "counts": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "excluded": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "share_observed": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "share_eligible": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "share_unconfirmed": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "share_occupancy_readings": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "low_coverage": {"type": "boolean"},
+        "coverage_reason": {
+          "enum": ["insufficient_coverage"]
+        },
+        "measure_states": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/EngineState"}
+        },
+        "trip_ids": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "alert_messages": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {"$ref": "#/$defs/AlertMessage"}
+            },
+            {"type": "null"}
+          ]
+        },
+        "periods": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/OfferedPeriod"}
+        },
+        "boundary_departures": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {"$ref": "#/$defs/BoundaryDeparture"}
+            },
+            {"type": "null"}
+          ]
+        },
+        "boundary_coverage": {"$ref": "#/$defs/BoundaryCoverage"},
+        "cancellation_lead_state": {
+          "enum": ["measured", "no_live_data", "not_measured", "not_tracked", "not_published", "too_few_to_judge", "unknown", "no_frequent_periods", "no_evening_or_weekend_periods"]
+        },
+        "median_cancellation_lead_seconds": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "percentage_levels": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/PercentageLevel"}
+        },
+        "completion_coverage": {"$ref": "#/$defs/CompletionCoverage"},
+        "timepoint": {
+          "anyOf": [
+            {"type": "boolean"},
+            {"type": "null"}
+          ]
+        },
+        "observed_delay_seconds": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "dimension_states": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {"$ref": "#/$defs/EngineState"}
+          }
+        },
+        "capture_gap_days": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {"type": "string"}
+          }
+        },
+        "measure_days": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/ScorecardDays"}
+        },
+        "hours_covered": {"$ref": "#/$defs/HoursCovered"},
+        "days_included": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      },
+      "required": ["counts", "excluded", "days_included"],
+      "additionalProperties": false
+    },
+    "CompletionCoverage": {
+      "type": "object",
+      "properties": {
+        "days_below_threshold": {"type": "integer"},
+        "minimum_share": {"type": "number"},
+        "observed_termini": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "observed_terminus_share": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "ran_trips": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        }
+      },
+      "required": ["days_below_threshold", "minimum_share", "observed_termini", "observed_terminus_share", "ran_trips", "reason"],
+      "additionalProperties": false
+    },
+    "DataHealthAnswer": {
+      "type": "object",
+      "properties": {
+        "city": {"type": "string"},
+        "from": {"type": "string"},
+        "to": {"type": "string"},
+        "cleaning_version": {"type": "string"},
+        "days": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/DayHealth"}
+        }
+      },
+      "required": ["city", "from", "to", "cleaning_version", "days"],
+      "additionalProperties": false
+    },
+    "DayHealth": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": ["present", "missing", "incomplete", "not_measured", "not_tracked"]
+        },
+        "reason": {"type": "string"},
+        "rows": {"type": "integer"},
+        "service_date": {"type": "string"},
+        "cleaning_version": {"type": "string"},
+        "source_date": {"type": "string"},
+        "built_at_utc": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "tables": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/TableHealth"}
+        }
+      },
+      "required": ["status", "service_date", "cleaning_version", "tables"],
+      "additionalProperties": false
+    },
+    "DayType": {
+      "enum": ["weekday", "saturday", "sunday"]
+    },
+    "DepartureFloors": {
+      "type": "object",
+      "properties": {
+        "observed_service_dates": {"type": "integer"},
+        "classified": {"type": "integer"}
+      },
+      "required": ["observed_service_dates", "classified"],
+      "additionalProperties": false
+    },
+    "DiagnosticEvidence": {
+      "type": "object",
+      "description": "A diagnostic's evidence. `days_pending` counts the days still being prepared.",
+      "properties": {
+        "cleaning_version": {"type": "string"},
+        "method_version": {"type": "string"},
+        "days_pending": {"type": "integer"},
+        "query_ms": {"type": "number"}
+      },
+      "required": ["cleaning_version", "method_version", "days_pending", "query_ms"],
+      "additionalProperties": false
+    },
+    "DistributionAnswer": {
+      "type": "object",
+      "description": "/measure?measure=delay_distribution: one cell for each delay band.",
+      "properties": {
+        "measure": {
+          "enum": ["delay_distribution"]
+        },
+        "group": {
+          "enum": ["delay_minute"]
+        },
+        "cells": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/DistributionCell"}
+        },
+        "state": {"$ref": "#/$defs/EngineState"},
+        "state_text": {"$ref": "#/$defs/Bilingual"},
+        "coverage_note": {
+          "anyOf": [
+            {"$ref": "#/$defs/Bilingual"},
+            {"type": "null"}
+          ]
+        },
+        "evidence": {"$ref": "#/$defs/DistributionEvidence"},
+        "info": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/Method"}
+        }
+      },
+      "required": ["measure", "group", "cells", "state", "state_text", "coverage_note", "evidence", "info"],
+      "additionalProperties": false
+    },
+    "DistributionCell": {
+      "type": "object",
+      "properties": {
+        "key": {"$ref": "#/$defs/DistributionKey"},
+        "value": {"$ref": "#/$defs/DistributionValue"},
+        "state": {
+          "enum": ["measured"]
+        },
+        "state_text": {"$ref": "#/$defs/Bilingual"},
+        "evidence": {"$ref": "#/$defs/DistributionCellEvidence"}
+      },
+      "required": ["key", "value", "state", "state_text", "evidence"],
+      "additionalProperties": false
+    },
+    "DistributionCellEvidence": {
+      "type": "object",
+      "properties": {
+        "counts": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {"type": "integer"},
+              {"type": "null"}
+            ]
+          }
+        },
+        "excluded": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {"type": "integer"},
+              {"type": "null"}
+            ]
+          }
+        },
+        "days_included": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      },
+      "required": ["counts", "excluded", "days_included"],
+      "additionalProperties": false
+    },
+    "DistributionEvidence": {
+      "type": "object",
+      "properties": {
+        "city": {"type": "string"},
+        "start_date": {"type": "string"},
+        "end_date": {"type": "string"},
+        "cuts": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {"type": "string"},
+              {"type": "integer"}
+            ]
+          }
+        },
+        "days_measured": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_not_measured": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_not_measured_reasons": {
+          "type": "object",
+          "additionalProperties": {"type": "string"}
+        },
+        "days_pending": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_included": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_excluded_low_coverage": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "source_date": {"type": "string"},
+        "cleaning_versions": {
+          "type": "array",
+          "items": {"type": "integer"}
+        },
+        "method_version": {"type": "string"},
+        "query_ms": {"type": "number"},
+        "days_not_tracked": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_alerts_tracked": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_not_tracked_reasons": {
+          "type": "object",
+          "additionalProperties": {"type": "string"}
+        },
+        "hours_covered": {"$ref": "#/$defs/HoursCovered"},
+        "counts": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {"type": "integer"},
+              {"type": "null"}
+            ]
+          }
+        },
+        "excluded": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {"type": "integer"},
+              {"type": "null"}
+            ]
+          }
+        },
+        "share_observed": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "low_coverage": {"type": "boolean"},
+        "coverage_reason": {
+          "enum": ["insufficient_coverage"]
+        }
+      },
+      "required": ["city", "start_date", "end_date", "cuts", "days_measured", "days_not_measured", "days_not_measured_reasons", "days_pending", "days_included", "cleaning_versions", "method_version", "query_ms", "counts", "excluded"],
+      "additionalProperties": false
+    },
+    "DistributionKey": {
+      "type": "object",
+      "properties": {
+        "min_seconds": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "max_seconds": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "band": {
+          "enum": ["early", "on_time", "late"]
+        }
+      },
+      "required": ["min_seconds", "max_seconds", "band"],
+      "additionalProperties": false
+    },
+    "DistributionValue": {
+      "type": "object",
+      "properties": {
+        "delay_distribution": {"type": "number"},
+        "stop_events": {"type": "integer"}
+      },
+      "required": ["delay_distribution", "stop_events"],
+      "additionalProperties": false
+    },
+    "EngineState": {
+      "enum": ["measured", "no_live_data", "not_measured", "not_tracked", "not_published", "too_few_to_judge", "unknown", "no_frequent_periods", "no_evening_or_weekend_periods"]
+    },
+    "ExcludedRow": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "classes": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "line": {"type": "string"},
+        "direction": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "departure": {"type": "string"},
+        "from_stop": {"type": "string"},
+        "to_stop": {"type": "string"},
+        "counts": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "excluded": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "share_observed": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "share_eligible": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "share_unconfirmed": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "share_occupancy_readings": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "low_coverage": {"type": "boolean"},
+        "coverage_reason": {
+          "enum": ["insufficient_coverage"]
+        },
+        "measure_states": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/EngineState"}
+        },
+        "boundary_departures": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {"$ref": "#/$defs/BoundaryDeparture"}
+            },
+            {"type": "null"}
+          ]
+        },
+        "cancellation_lead_state": {
+          "enum": ["measured", "no_live_data", "not_measured", "not_tracked", "not_published", "too_few_to_judge", "unknown", "no_frequent_periods", "no_evening_or_weekend_periods"]
+        },
+        "median_cancellation_lead_seconds": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "completion_coverage": {"$ref": "#/$defs/CompletionCoverage"},
+        "hours_covered": {"$ref": "#/$defs/HoursCovered"},
+        "reason": {
+          "anyOf": [
+            {"$ref": "#/$defs/EngineState"},
+            {
+              "enum": ["low_coverage"]
+            }
+          ]
+        },
+        "reason_text": {"$ref": "#/$defs/Bilingual"},
+        "sample": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "class": {"type": "string"}
+      },
+      "required": ["id", "classes", "counts", "reason", "reason_text", "sample"],
+      "additionalProperties": false
+    },
+    "FleetDay": {
+      "type": "object",
+      "description": "Fleet supply's day: a day without stable vehicle ids is not tracked.",
+      "properties": {
+        "service_date": {"type": "string"},
+        "day_type": {"$ref": "#/$defs/DayType"},
+        "cleaning_version": {"type": "string"},
+        "status": {
+          "enum": ["present", "missing", "incomplete", "not_measured", "not_tracked"]
+        },
+        "reason": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        }
+      },
+      "required": ["service_date", "day_type", "cleaning_version", "status", "reason"],
+      "additionalProperties": false
+    },
+    "FleetEvidence": {
+      "type": "object",
+      "properties": {
+        "cleaning_version": {"type": "string"},
+        "method_version": {"type": "string"},
+        "days_pending": {"type": "integer"},
+        "query_ms": {"type": "number"},
+        "min_slot_coverage_share": {"type": "number"}
+      },
+      "required": ["cleaning_version", "method_version", "days_pending", "query_ms", "min_slot_coverage_share"],
+      "additionalProperties": false
+    },
+    "FleetSlot": {
+      "type": "object",
+      "properties": {
+        "slot": {"type": "string"},
+        "start_seconds": {"type": "integer"},
+        "end_seconds": {"type": "integer"},
+        "state": {
+          "enum": ["measured", "not_measured"]
+        },
+        "capture_coverage": {"type": "number"},
+        "scheduled_trips_active": {"type": "number"},
+        "scheduled_no_live_data": {"type": "number"},
+        "vehicles_in_service": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "vehicles_out_of_service": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "supply_gap": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "supply_ratio": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "trips_cancelled_active": {"type": "number"},
+        "trips_missing_active": {"type": "number"}
+      },
+      "required": ["slot", "start_seconds", "end_seconds", "state", "capture_coverage", "scheduled_trips_active", "scheduled_no_live_data", "vehicles_in_service", "vehicles_out_of_service", "supply_gap", "supply_ratio", "trips_cancelled_active", "trips_missing_active"],
+      "additionalProperties": false
+    },
+    "FleetSummary": {
+      "type": "object",
+      "properties": {
+        "scheduled_live_trips": {"type": "integer"},
+        "scheduled_no_live_data_trips": {"type": "integer"},
+        "trips_ran": {"type": "integer"},
+        "trips_cancelled": {"type": "integer"},
+        "trips_missing": {"type": "integer"},
+        "trips_unconfirmed": {"type": "integer"},
+        "trips_not_measured": {"type": "integer"},
+        "trips_capture_gap": {"type": "integer"},
+        "distinct_vehicles_in_service": {"type": "integer"},
+        "distinct_vehicles_out_of_service": {"type": "integer"},
+        "scheduled_hours": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "observed_vehicle_hours": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "peak_scheduled_trips": {"type": "number"},
+        "peak_scheduled_slot": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "peak_vehicles_in_service": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "peak_vehicles_slot": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "worst_deficit": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "worst_deficit_slot": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "measured_slots": {"type": "integer"},
+        "unmeasured_slots": {"type": "integer"},
+        "total_slots": {"type": "integer"},
+        "capture_coverage_share": {"type": "number"}
+      },
+      "required": ["scheduled_live_trips", "scheduled_no_live_data_trips", "trips_ran", "trips_cancelled", "trips_missing", "trips_unconfirmed", "trips_not_measured", "trips_capture_gap", "distinct_vehicles_in_service", "distinct_vehicles_out_of_service", "scheduled_hours", "observed_vehicle_hours", "peak_scheduled_trips", "peak_scheduled_slot", "peak_vehicles_in_service", "peak_vehicles_slot", "worst_deficit", "worst_deficit_slot", "measured_slots", "unmeasured_slots", "total_slots", "capture_coverage_share"],
+      "additionalProperties": false
+    },
+    "FleetSupplyAnswer": {
+      "type": "object",
+      "properties": {
+        "city": {"type": "string"},
+        "service_date": {"type": "string"},
+        "day_type": {"$ref": "#/$defs/DayType"},
+        "step_minutes": {
+          "enum": [15, 60]
+        },
+        "state": {
+          "enum": ["measured", "not_measured", "not_tracked"]
+        },
+        "state_text": {"$ref": "#/$defs/Bilingual"},
+        "reason": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "day": {"$ref": "#/$defs/FleetDay"},
+        "summary": {
+          "anyOf": [
+            {"$ref": "#/$defs/FleetSummary"},
+            {"type": "null"}
+          ]
+        },
+        "slots": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/FleetSlot"}
+        },
+        "evidence": {"$ref": "#/$defs/FleetEvidence"}
+      },
+      "required": ["city", "service_date", "day_type", "step_minutes", "state", "state_text", "reason", "day", "summary", "slots", "evidence"],
+      "additionalProperties": false
+    },
+    "GpsDay": {
+      "type": "object",
+      "properties": {
+        "total_positions": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "with_coords": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "missing_coords": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "null_island": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "out_of_bounds": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "teleport_jumps": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "flagged_positions": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "flagged_share": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "affected_vehicles": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "affected_routes": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "service_date": {"type": "string"},
+        "week_start": {"type": "string"},
+        "status": {
+          "enum": ["measured", "not_measured", "missing", "incomplete"]
+        },
+        "reason": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        }
+      },
+      "required": ["total_positions", "with_coords", "missing_coords", "null_island", "out_of_bounds", "teleport_jumps", "flagged_positions", "flagged_share", "affected_vehicles", "affected_routes", "service_date", "week_start", "status", "reason"],
+      "additionalProperties": false
+    },
+    "GpsEvidence": {
+      "type": "object",
+      "properties": {
+        "cleaning_version": {"type": "string"},
+        "method_version": {"type": "string"},
+        "days_pending": {"type": "integer"},
+        "query_ms": {"type": "number"},
+        "city": {"type": "string"},
+        "start_date": {"type": "string"},
+        "end_date": {"type": "string"},
+        "max_plausible_speed_kmh": {"type": "number"},
+        "min_jump_metres": {"type": "number"},
+        "source_date": {"type": "string"}
+      },
+      "required": ["cleaning_version", "method_version", "days_pending", "query_ms", "city", "start_date", "end_date", "max_plausible_speed_kmh", "min_jump_metres"],
+      "additionalProperties": false
+    },
+    "GpsExample": {
+      "type": "object",
+      "properties": {
+        "service_date": {"type": "string"},
+        "kind": {
+          "enum": ["null_island", "out_of_bounds", "teleport_jump"]
+        },
+        "vehicle_id": {"type": "string"},
+        "route_id": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "observed_at_utc": {"type": "string"},
+        "latitude": {"type": "number"},
+        "longitude": {"type": "number"},
+        "prev_latitude": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "prev_longitude": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "distance_m": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "elapsed_seconds": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "implied_speed_kmh": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        }
+      },
+      "required": ["service_date", "kind", "vehicle_id", "route_id", "observed_at_utc", "latitude", "longitude"],
+      "additionalProperties": false
+    },
+    "GpsIntegrityAnswer": {
+      "type": "object",
+      "properties": {
+        "city": {"type": "string"},
+        "from": {"type": "string"},
+        "to": {"type": "string"},
+        "cleaning_version": {"type": "string"},
+        "method_version": {"type": "string"},
+        "state": {
+          "enum": ["measured", "not_measured", "not_tracked"]
+        },
+        "bounds": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {"type": "number"}
+            },
+            {"type": "null"}
+          ]
+        },
+        "summary": {
+          "anyOf": [
+            {"$ref": "#/$defs/GpsSummary"},
+            {"type": "null"}
+          ]
+        },
+        "days": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/GpsDay"}
+        },
+        "weeks": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/GpsWeek"}
+        },
+        "examples": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/GpsExample"}
+        },
+        "evidence": {"$ref": "#/$defs/GpsEvidence"}
+      },
+      "required": ["city", "from", "to", "cleaning_version", "method_version", "state", "bounds", "summary", "days", "weeks", "examples", "evidence"],
+      "additionalProperties": false
+    },
+    "GpsSummary": {
+      "type": "object",
+      "properties": {
+        "days_in_range": {"type": "integer"},
+        "days_measured": {"type": "integer"},
+        "days_not_measured": {"type": "integer"},
+        "days_missing": {"type": "integer"},
+        "total_positions": {"type": "integer"},
+        "with_coords": {"type": "integer"},
+        "missing_coords": {"type": "integer"},
+        "null_island": {"type": "integer"},
+        "out_of_bounds": {"type": "integer"},
+        "teleport_jumps": {"type": "integer"},
+        "flagged_positions": {"type": "integer"},
+        "flagged_share": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "affected_vehicles": {"type": "integer"},
+        "affected_routes": {"type": "integer"}
+      },
+      "required": ["days_in_range", "days_measured", "days_not_measured", "days_missing", "total_positions", "with_coords", "missing_coords", "null_island", "out_of_bounds", "teleport_jumps", "flagged_positions", "flagged_share", "affected_vehicles", "affected_routes"],
+      "additionalProperties": false
+    },
+    "GpsWeek": {
+      "type": "object",
+      "properties": {
+        "total_positions": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "with_coords": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "missing_coords": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "null_island": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "out_of_bounds": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "teleport_jumps": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "flagged_positions": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "flagged_share": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "affected_vehicles": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "affected_routes": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "week_start": {"type": "string"},
+        "week_end": {"type": "string"},
+        "days_in_range": {"type": "integer"},
+        "days_measured": {"type": "integer"}
+      },
+      "required": ["total_positions", "with_coords", "missing_coords", "null_island", "out_of_bounds", "teleport_jumps", "flagged_positions", "flagged_share", "affected_vehicles", "affected_routes", "week_start", "week_end", "days_in_range", "days_measured"],
+      "additionalProperties": false
+    },
+    "HoursCovered": {
+      "type": "object",
+      "properties": {
+        "covered": {"type": "integer"},
+        "scheduled": {"type": "integer"},
+        "share": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "partial_day": {"type": "boolean"},
+        "partial_days": {"type": "integer"},
+        "days_evaluated": {"type": "integer"},
+        "missing_hours": {
+          "type": "array",
+          "items": {"type": "integer"}
+        },
+        "partial_dates": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      },
+      "required": ["covered", "scheduled", "share", "partial_day", "partial_days", "days_evaluated"],
+      "additionalProperties": false
+    },
+    "MeasureAnswer": {
+      "type": "object",
+      "description": "An ungrouped /measure answer: one value for each measure asked.",
+      "properties": {
+        "measure": {"type": "string"},
+        "value": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {"type": "number"},
+              {"type": "null"}
+            ]
+          }
+        },
+        "state": {"$ref": "#/$defs/EngineState"},
+        "state_text": {"$ref": "#/$defs/Bilingual"},
+        "coverage_note": {
+          "anyOf": [
+            {"$ref": "#/$defs/Bilingual"},
+            {"type": "null"}
+          ]
+        },
+        "evidence": {"$ref": "#/$defs/WindowEvidence"},
+        "info": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/Method"}
+        }
+      },
+      "required": ["measure", "value", "state", "state_text", "coverage_note", "evidence", "info"],
+      "additionalProperties": false
+    },
+    "Method": {
+      "type": "object",
+      "description": "How one measure is computed: the `info` entries of an answer.",
+      "properties": {
+        "id": {"type": "string"},
+        "family": {"type": "string"},
+        "unit": {"type": "string"},
+        "method_version": {"type": "string"},
+        "since": {"type": "string"},
+        "tables": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "minimum_sample": {"type": "integer"},
+        "ranking_minimum_sample": {"type": "integer"},
+        "ranking_floors": {"$ref": "#/$defs/RankingFloors"},
+        "minimum_coverage": {"type": "number"},
+        "low_coverage_below": {"type": "number"},
+        "source": {"type": "string"},
+        "evidence_fields": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "csv_columns": {"$ref": "#/$defs/BilingualColumns"},
+        "text": {"$ref": "#/$defs/BilingualMethodText"}
+      },
+      "required": ["id", "family", "unit", "method_version", "since", "tables", "minimum_sample", "evidence_fields", "csv_columns", "text"],
+      "additionalProperties": false
+    },
+    "MethodText": {
+      "type": "object",
+      "properties": {
+        "definition": {"type": "string"},
+        "unit": {"type": "string"},
+        "counts": {"type": "string"},
+        "exclusions": {"type": "string"},
+        "limits": {"type": "string"},
+        "histogram": {"type": "string"}
+      },
+      "required": ["definition", "unit", "counts", "exclusions", "limits"],
+      "additionalProperties": false
+    },
+    "MissingDataAnswer": {
+      "type": "object",
+      "properties": {
+        "city": {"type": "string"},
+        "from": {"type": "string"},
+        "to": {"type": "string"},
+        "cleaning_version": {"type": "string"},
+        "method_version": {"type": "string"},
+        "summary": {"$ref": "#/$defs/MissingDataSummary"},
+        "days": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/MissingDataDay"}
+        },
+        "weeks": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/MissingDataWeek"}
+        },
+        "evidence": {"$ref": "#/$defs/MissingDataEvidence"}
+      },
+      "required": ["city", "from", "to", "cleaning_version", "method_version", "summary", "days", "weeks", "evidence"],
+      "additionalProperties": false
+    },
+    "MissingDataDay": {
+      "type": "object",
+      "properties": {
+        "service_date": {"type": "string"},
+        "week_start": {"type": "string"},
+        "status": {
+          "enum": ["measured", "partial", "not_measured", "missing", "incomplete"]
+        },
+        "reason": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "partial_day": {"type": "boolean"},
+        "covered_hours": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "scheduled_hours": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "hours_coverage_share": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "missing_hours": {
+          "type": "array",
+          "items": {"type": "integer"}
+        },
+        "stops": {
+          "anyOf": [
+            {"$ref": "#/$defs/StopBreakdown"},
+            {"type": "null"}
+          ]
+        },
+        "trips": {
+          "anyOf": [
+            {"$ref": "#/$defs/TripBreakdown"},
+            {"type": "null"}
+          ]
+        },
+        "polls": {
+          "anyOf": [
+            {"$ref": "#/$defs/PollBreakdown"},
+            {"type": "null"}
+          ]
+        }
+      },
+      "required": ["service_date", "week_start", "status", "reason", "partial_day", "covered_hours", "scheduled_hours", "hours_coverage_share", "missing_hours", "stops", "trips", "polls"],
+      "additionalProperties": false
+    },
+    "MissingDataEvidence": {
+      "type": "object",
+      "properties": {
+        "cleaning_version": {"type": "string"},
+        "method_version": {"type": "string"},
+        "days_pending": {"type": "integer"},
+        "query_ms": {"type": "number"},
+        "city": {"type": "string"},
+        "start_date": {"type": "string"},
+        "end_date": {"type": "string"},
+        "min_hour_capture_coverage": {"type": "number"},
+        "partial_day_hours_ratio": {"type": "number"},
+        "source_date": {"type": "string"}
+      },
+      "required": ["cleaning_version", "method_version", "days_pending", "query_ms", "city", "start_date", "end_date", "min_hour_capture_coverage", "partial_day_hours_ratio"],
+      "additionalProperties": false
+    },
+    "MissingDataSummary": {
+      "type": "object",
+      "properties": {
+        "days_in_range": {"type": "integer"},
+        "days_measured": {"type": "integer"},
+        "days_partial": {"type": "integer"},
+        "days_below_min_coverage": {"type": "integer"},
+        "days_not_measured": {"type": "integer"},
+        "days_missing": {"type": "integer"},
+        "covered_hours": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "scheduled_hours": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "hours_coverage_share": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "stops": {
+          "anyOf": [
+            {"$ref": "#/$defs/StopBreakdown"},
+            {"type": "null"}
+          ]
+        },
+        "trips": {
+          "anyOf": [
+            {"$ref": "#/$defs/TripBreakdown"},
+            {"type": "null"}
+          ]
+        }
+      },
+      "required": ["days_in_range", "days_measured", "days_partial", "days_below_min_coverage", "days_not_measured", "days_missing", "covered_hours", "scheduled_hours", "hours_coverage_share", "stops", "trips"],
+      "additionalProperties": false
+    },
+    "MissingDataWeek": {
+      "type": "object",
+      "properties": {
+        "week_start": {"type": "string"},
+        "week_end": {"type": "string"},
+        "days_in_range": {"type": "integer"},
+        "days_measured": {"type": "integer"},
+        "days_partial": {"type": "integer"},
+        "days_below_min_coverage": {"type": "integer"},
+        "covered_hours": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "scheduled_hours": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "hours_coverage_share": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "stops": {
+          "anyOf": [
+            {"$ref": "#/$defs/StopBreakdown"},
+            {"type": "null"}
+          ]
+        },
+        "trips": {
+          "anyOf": [
+            {"$ref": "#/$defs/TripBreakdown"},
+            {"type": "null"}
+          ]
+        }
+      },
+      "required": ["week_start", "week_end", "days_in_range", "days_measured", "days_partial", "days_below_min_coverage", "covered_hours", "scheduled_hours", "hours_coverage_share", "stops", "trips"],
+      "additionalProperties": false
+    },
+    "NullableBilingual": {
+      "type": "object",
+      "properties": {
+        "en": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "fr": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        }
+      },
+      "required": ["en", "fr"],
+      "additionalProperties": false
+    },
+    "OfferedPeriod": {
+      "type": "object",
+      "properties": {
+        "period": {"type": "string"},
+        "period_text": {"$ref": "#/$defs/Bilingual"},
+        "start_hour": {"type": "integer"},
+        "end_hour": {"type": "integer"},
+        "day_type": {"type": "string"},
+        "days": {"type": "integer"},
+        "scheduled_trips": {"type": "integer"},
+        "scheduled_clock_hours": {"type": "integer"},
+        "scheduled_frequency": {"type": "number"}
+      },
+      "required": ["period_text", "start_hour", "end_hour", "day_type", "days", "scheduled_trips", "scheduled_clock_hours", "scheduled_frequency"],
+      "additionalProperties": false
+    },
+    "PercentageLevel": {
+      "type": "object",
+      "properties": {
+        "percentage": {"type": "integer"},
+        "vehicle_seconds": {"type": "number"},
+        "share": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        }
+      },
+      "required": ["percentage", "vehicle_seconds", "share"],
+      "additionalProperties": false
+    },
+    "PollBreakdown": {
+      "type": "object",
+      "properties": {
+        "usable": {"type": "integer"},
+        "empty": {"type": "integer"},
+        "error": {"type": "integer"},
+        "stale_or_duplicate": {"type": "integer"},
+        "largest_gap_seconds": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        }
+      },
+      "required": ["usable", "empty", "error", "stale_or_duplicate", "largest_gap_seconds"],
+      "additionalProperties": false
+    },
+    "RankedRow": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "classes": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "line": {"type": "string"},
+        "direction": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "departure": {"type": "string"},
+        "from_stop": {"type": "string"},
+        "to_stop": {"type": "string"},
+        "counts": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "excluded": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "share_observed": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "share_eligible": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "share_unconfirmed": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "share_occupancy_readings": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "low_coverage": {"type": "boolean"},
+        "coverage_reason": {
+          "enum": ["insufficient_coverage"]
+        },
+        "measure_states": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/EngineState"}
+        },
+        "boundary_departures": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {"$ref": "#/$defs/BoundaryDeparture"}
+            },
+            {"type": "null"}
+          ]
+        },
+        "cancellation_lead_state": {
+          "enum": ["measured", "no_live_data", "not_measured", "not_tracked", "not_published", "too_few_to_judge", "unknown", "no_frequent_periods", "no_evening_or_weekend_periods"]
+        },
+        "median_cancellation_lead_seconds": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "completion_coverage": {"$ref": "#/$defs/CompletionCoverage"},
+        "hours_covered": {"$ref": "#/$defs/HoursCovered"},
+        "rank": {"type": "integer"},
+        "value": {"type": "number"},
+        "sample": {"type": "number"},
+        "ranking_bound": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "range": {"$ref": "#/$defs/RankingRange"},
+        "class": {"type": "string"}
+      },
+      "required": ["id", "classes", "counts", "rank", "value", "sample", "range"],
+      "additionalProperties": false
+    },
+    "RankingAnswer": {
+      "type": "object",
+      "description": "A /ranking answer: the ranked entries and those left out, with why.",
+      "properties": {
+        "measure": {"type": "string"},
+        "kind": {
+          "enum": ["line", "stop", "departure", "vehicle", "segment"]
+        },
+        "class": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "available_classes": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "ranked_count": {"type": "integer"},
+        "rows": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/RankedRow"}
+        },
+        "excluded": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/ExcludedRow"}
+        },
+        "excluded_count": {"type": "integer"},
+        "state": {
+          "enum": ["measured", "no_live_data", "not_measured", "not_tracked", "not_published", "too_few_to_judge", "unknown", "no_frequent_periods", "no_evening_or_weekend_periods"]
+        },
+        "state_text": {"$ref": "#/$defs/Bilingual"},
+        "coverage_note": {
+          "anyOf": [
+            {"$ref": "#/$defs/Bilingual"},
+            {"type": "null"}
+          ]
+        },
+        "range_notes": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/Bilingual"}
+        },
+        "info": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/Method"}
+        },
+        "evidence": {"$ref": "#/$defs/SeriesEvidence"},
+        "reference": {"$ref": "#/$defs/MeasureAnswer"}
+      },
+      "required": ["measure", "kind", "class", "available_classes", "ranked_count", "rows", "excluded", "coverage_note", "range_notes", "info", "evidence"],
+      "additionalProperties": false
+    },
+    "RankingFloors": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "object",
+          "additionalProperties": {"type": "integer"}
+        },
+        "stop": {
+          "type": "object",
+          "additionalProperties": {"type": "integer"}
+        },
+        "departure": {"$ref": "#/$defs/DepartureFloors"},
+        "vehicle": {
+          "type": "object",
+          "additionalProperties": {"type": "integer"}
+        },
+        "segment": {
+          "type": "object",
+          "additionalProperties": {"type": "integer"}
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "RankingRange": {
+      "type": "object",
+      "properties": {
+        "lower": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "upper": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "method": {"type": "string"}
+      },
+      "required": ["lower", "upper", "method"],
+      "additionalProperties": false
+    },
+    "ScheduleChange": {
+      "enum": ["added", "removed", "increased", "decreased", "unchanged"]
+    },
+    "ScheduleDay": {
+      "type": "object",
+      "properties": {
+        "service_date": {"type": "string"},
+        "day_type": {"$ref": "#/$defs/DayType"},
+        "cleaning_version": {"type": "string"},
+        "schedule_sha256": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "status": {
+          "enum": ["present", "missing", "incomplete", "not_measured"]
+        },
+        "reason": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        }
+      },
+      "required": ["service_date", "day_type", "cleaning_version", "schedule_sha256", "status", "reason"],
+      "additionalProperties": false
+    },
+    "ScheduleDiffAnswer": {
+      "type": "object",
+      "properties": {
+        "city": {"type": "string"},
+        "before": {"type": "string"},
+        "after": {"type": "string"},
+        "cuts": {"$ref": "#/$defs/ScheduleDiffCuts"},
+        "state": {
+          "enum": ["measured", "not_measured"]
+        },
+        "state_text": {"$ref": "#/$defs/Bilingual"},
+        "same_schedule_edition": {
+          "anyOf": [
+            {"type": "boolean"},
+            {"type": "null"}
+          ]
+        },
+        "before_day": {"$ref": "#/$defs/ScheduleDay"},
+        "after_day": {"$ref": "#/$defs/ScheduleDay"},
+        "summary": {
+          "anyOf": [
+            {"$ref": "#/$defs/ScheduleDiffSummary"},
+            {"type": "null"}
+          ]
+        },
+        "periods": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/ScheduleDiffPeriod"}
+        },
+        "lines": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/ScheduleDiffLine"}
+        },
+        "departures": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/ScheduleDiffDeparture"}
+        },
+        "evidence": {"$ref": "#/$defs/DiagnosticEvidence"}
+      },
+      "required": ["city", "before", "after", "cuts", "state", "state_text", "same_schedule_edition", "before_day", "after_day", "summary", "periods", "lines", "departures", "evidence"],
+      "additionalProperties": false
+    },
+    "ScheduleDiffCuts": {
+      "type": "object",
+      "properties": {
+        "line": {"type": "string"},
+        "direction": {"type": "integer"}
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "ScheduleDiffDeparture": {
+      "type": "object",
+      "properties": {
+        "direction_id": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "first_stop_id": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        },
+        "departure": {"type": "string"},
+        "departure_seconds": {"type": "integer"},
+        "before_count": {"type": "integer"},
+        "after_count": {"type": "integer"},
+        "delta": {"type": "integer"},
+        "before_gap_seconds": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "after_gap_seconds": {
+          "anyOf": [
+            {"type": "integer"},
+            {"type": "null"}
+          ]
+        },
+        "status": {"$ref": "#/$defs/ScheduleChange"}
+      },
+      "required": ["direction_id", "first_stop_id", "departure", "departure_seconds", "before_count", "after_count", "delta", "before_gap_seconds", "after_gap_seconds", "status"],
+      "additionalProperties": false
+    },
+    "ScheduleDiffLine": {
+      "type": "object",
+      "properties": {
+        "route_id": {"type": "string"},
+        "before_trips": {"type": "integer"},
+        "after_trips": {"type": "integer"},
+        "trips_delta": {"type": "integer"},
+        "trips_delta_pct": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "before_hours": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "after_hours": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "hours_delta": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "status": {"$ref": "#/$defs/ScheduleChange"}
+      },
+      "required": ["route_id", "before_trips", "after_trips", "trips_delta", "trips_delta_pct", "before_hours", "after_hours", "hours_delta", "status"],
+      "additionalProperties": false
+    },
+    "ScheduleDiffPeriod": {
+      "type": "object",
+      "properties": {
+        "period": {"type": "string"},
+        "period_text": {"$ref": "#/$defs/Bilingual"},
+        "start_hour": {"type": "integer"},
+        "end_hour": {"type": "integer"},
+        "before_trips": {"type": "integer"},
+        "after_trips": {"type": "integer"},
+        "trips_delta": {"type": "integer"},
+        "before_frequency": {"type": "number"},
+        "after_frequency": {"type": "number"},
+        "frequency_delta": {"type": "number"}
+      },
+      "required": ["period", "period_text", "start_hour", "end_hour", "before_trips", "after_trips", "trips_delta", "before_frequency", "after_frequency", "frequency_delta"],
+      "additionalProperties": false
+    },
+    "ScheduleDiffSummary": {
+      "type": "object",
+      "properties": {
+        "before_trips": {"type": "integer"},
+        "after_trips": {"type": "integer"},
+        "trips_delta": {"type": "integer"},
+        "trips_delta_pct": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "before_hours": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "after_hours": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "hours_delta": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "before_lines": {"type": "integer"},
+        "after_lines": {"type": "integer"},
+        "lines_added": {"type": "integer"},
+        "lines_removed": {"type": "integer"}
+      },
+      "required": ["before_trips", "after_trips", "trips_delta", "trips_delta_pct", "before_hours", "after_hours", "hours_delta", "before_lines", "after_lines", "lines_added", "lines_removed"],
+      "additionalProperties": false
+    },
+    "ScorecardAnswer": {
+      "type": "object",
+      "description": "An ungrouped open data scorecard answer: readings by feed, field or horizon.",
+      "properties": {
+        "measure": {"type": "string"},
+        "value": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {"type": "number"},
+              {
+                "enum": ["over_10_minutes"]
+              },
+              {"type": "null"},
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "anyOf": [
+                    {"type": "number"},
+                    {
+                      "enum": ["over_10_minutes"]
+                    },
+                    {"type": "null"},
+                    {
+                      "type": "object",
+                      "additionalProperties": {
+                        "anyOf": [
+                          {"type": "number"},
+                          {
+                            "enum": ["over_10_minutes"]
+                          },
+                          {"type": "null"}
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "state": {"$ref": "#/$defs/EngineState"},
+        "state_text": {"$ref": "#/$defs/Bilingual"},
+        "coverage_note": {
+          "anyOf": [
+            {"$ref": "#/$defs/Bilingual"},
+            {"type": "null"}
+          ]
+        },
+        "evidence": {"$ref": "#/$defs/WindowEvidence"},
+        "info": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/Method"}
+        }
+      },
+      "required": ["measure", "value", "state", "state_text", "coverage_note", "evidence", "info"],
+      "additionalProperties": false
+    },
+    "ScorecardDays": {
+      "type": "object",
+      "properties": {
+        "cleaning_versions": {
+          "type": "array",
+          "items": {"type": "integer"}
+        },
+        "days_included": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_measured": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_not_measured": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      },
+      "required": ["cleaning_versions", "days_included", "days_measured", "days_not_measured"],
+      "additionalProperties": false
+    },
+    "SeriesAnswer": {
+      "type": "object",
+      "description": "A grouped /measure answer: a cell for each key of the group.",
+      "properties": {
+        "measure": {"type": "string"},
+        "group": {"type": "string"},
+        "cells": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/SeriesCell"}
+        },
+        "state": {
+          "enum": ["measured", "no_live_data", "not_measured", "not_tracked", "not_published", "too_few_to_judge", "unknown", "no_frequent_periods", "no_evening_or_weekend_periods"]
+        },
+        "state_text": {"$ref": "#/$defs/Bilingual"},
+        "overall": {"$ref": "#/$defs/MeasureAnswer"},
+        "coverage_note": {
+          "anyOf": [
+            {"$ref": "#/$defs/Bilingual"},
+            {"type": "null"}
+          ]
+        },
+        "evidence": {"$ref": "#/$defs/SeriesEvidence"},
+        "info": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/Method"}
+        }
+      },
+      "required": ["measure", "group", "cells", "coverage_note", "evidence", "info"],
+      "additionalProperties": false
+    },
+    "SeriesCell": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {"type": "string"},
+              {"type": "integer"},
+              {"type": "null"}
+            ]
+          }
+        },
+        "value": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {"type": "number"},
+              {"type": "null"}
+            ]
+          }
+        },
+        "state": {"$ref": "#/$defs/EngineState"},
+        "state_text": {"$ref": "#/$defs/Bilingual"},
+        "evidence": {"$ref": "#/$defs/CellEvidence"}
+      },
+      "required": ["key", "value", "state", "state_text", "evidence"],
+      "additionalProperties": false
+    },
+    "SeriesEvidence": {
+      "type": "object",
+      "description": "A series' own evidence: its window, without the family counts its cells carry.",
+      "properties": {
+        "city": {"type": "string"},
+        "start_date": {"type": "string"},
+        "end_date": {"type": "string"},
+        "cuts": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {"type": "string"},
+              {"type": "integer"}
+            ]
+          }
+        },
+        "days_measured": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_not_measured": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_not_measured_reasons": {
+          "type": "object",
+          "additionalProperties": {"type": "string"}
+        },
+        "days_pending": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_included": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_excluded_low_coverage": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "source_date": {"type": "string"},
+        "cleaning_versions": {
+          "type": "array",
+          "items": {"type": "integer"}
+        },
+        "method_version": {"type": "string"},
+        "query_ms": {"type": "number"},
+        "days_not_tracked": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_alerts_tracked": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_not_tracked_reasons": {
+          "type": "object",
+          "additionalProperties": {"type": "string"}
+        },
+        "hours_covered": {"$ref": "#/$defs/HoursCovered"}
+      },
+      "required": ["city", "start_date", "end_date", "cuts", "days_measured", "days_not_measured", "days_not_measured_reasons", "days_pending", "days_included", "cleaning_versions", "method_version", "query_ms"],
+      "additionalProperties": false
+    },
+    "ServiceDay": {
+      "type": "object",
+      "description": "The day a day tool reads, as the Store inspects it.",
+      "properties": {
+        "service_date": {"type": "string"},
+        "day_type": {"$ref": "#/$defs/DayType"},
+        "cleaning_version": {"type": "string"},
+        "status": {
+          "enum": ["present", "missing", "incomplete", "not_measured"]
+        },
+        "reason": {
+          "anyOf": [
+            {"type": "string"},
+            {"type": "null"}
+          ]
+        }
+      },
+      "required": ["service_date", "day_type", "cleaning_version", "status", "reason"],
+      "additionalProperties": false
+    },
+    "StopBreakdown": {
+      "type": "object",
+      "properties": {
+        "scheduled": {"type": "integer"},
+        "observed": {"type": "integer"},
+        "bus_silent": {"type": "integer"},
+        "feed_down": {"type": "integer"},
+        "missing": {"type": "integer"},
+        "observed_share": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "missing_share": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "bus_silent_share": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "feed_down_share": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        }
+      },
+      "required": ["scheduled", "observed", "bus_silent", "feed_down", "missing", "observed_share", "missing_share", "bus_silent_share", "feed_down_share"],
+      "additionalProperties": false
+    },
+    "StopCell": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {"type": "string"},
+              {"type": "integer"},
+              {"type": "null"}
+            ]
+          }
+        },
+        "value": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {"type": "number"},
+              {"type": "null"}
+            ]
+          }
+        },
+        "state": {"$ref": "#/$defs/EngineState"},
+        "state_text": {"$ref": "#/$defs/Bilingual"},
+        "evidence": {"$ref": "#/$defs/StopCellEvidence"}
+      },
+      "required": ["key", "value", "state", "state_text", "evidence"],
+      "additionalProperties": false
+    },
+    "StopCellEvidence": {
+      "type": "object",
+      "description": "A stop's evidence in a series by stop: its window is kept once, in the answer's.",
+      "properties": {
+        "counts": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "excluded": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "share_observed": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "share_eligible": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "share_unconfirmed": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "share_occupancy_readings": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "low_coverage": {"type": "boolean"},
+        "coverage_reason": {
+          "enum": ["insufficient_coverage"]
+        },
+        "measure_states": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/EngineState"}
+        },
+        "trip_ids": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "alert_messages": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {"$ref": "#/$defs/AlertMessage"}
+            },
+            {"type": "null"}
+          ]
+        },
+        "periods": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/OfferedPeriod"}
+        },
+        "boundary_departures": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {"$ref": "#/$defs/BoundaryDeparture"}
+            },
+            {"type": "null"}
+          ]
+        },
+        "boundary_coverage": {"$ref": "#/$defs/BoundaryCoverage"},
+        "cancellation_lead_state": {
+          "enum": ["measured", "no_live_data", "not_measured", "not_tracked", "not_published", "too_few_to_judge", "unknown", "no_frequent_periods", "no_evening_or_weekend_periods"]
+        },
+        "median_cancellation_lead_seconds": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "percentage_levels": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/PercentageLevel"}
+        },
+        "completion_coverage": {"$ref": "#/$defs/CompletionCoverage"},
+        "timepoint": {
+          "anyOf": [
+            {"type": "boolean"},
+            {"type": "null"}
+          ]
+        },
+        "observed_delay_seconds": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "dimension_states": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {"$ref": "#/$defs/EngineState"}
+          }
+        },
+        "capture_gap_days": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {"type": "string"}
+          }
+        },
+        "measure_days": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/ScorecardDays"}
+        },
+        "hours_covered": {"$ref": "#/$defs/HoursCovered"}
+      },
+      "required": ["counts", "excluded"],
+      "additionalProperties": false
+    },
+    "StopSeriesAnswer": {
+      "type": "object",
+      "description": "A /measure answer grouped by stop (`group=stop_id`), whose cells leave out their days.",
+      "properties": {
+        "measure": {"type": "string"},
+        "group": {
+          "enum": ["stop_id"]
+        },
+        "cells": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/StopCell"}
+        },
+        "state": {
+          "enum": ["measured", "no_live_data", "not_measured", "not_tracked", "not_published", "too_few_to_judge", "unknown", "no_frequent_periods", "no_evening_or_weekend_periods"]
+        },
+        "state_text": {"$ref": "#/$defs/Bilingual"},
+        "coverage_note": {
+          "anyOf": [
+            {"$ref": "#/$defs/Bilingual"},
+            {"type": "null"}
+          ]
+        },
+        "evidence": {"$ref": "#/$defs/SeriesEvidence"},
+        "info": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/Method"}
+        }
+      },
+      "required": ["measure", "group", "cells", "coverage_note", "evidence", "info"],
+      "additionalProperties": false
+    },
+    "TableHealth": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": ["present", "missing", "incomplete", "not_measured", "not_tracked"]
+        },
+        "reason": {"type": "string"},
+        "rows": {"type": "integer"}
+      },
+      "required": ["status"],
+      "additionalProperties": false
+    },
+    "TripBreakdown": {
+      "type": "object",
+      "properties": {
+        "scheduled": {"type": "integer"},
+        "ran": {"type": "integer"},
+        "bus_silent": {"type": "integer"},
+        "missing": {"type": "integer"},
+        "unconfirmed": {"type": "integer"},
+        "feed_down": {"type": "integer"},
+        "total_missing": {"type": "integer"},
+        "ran_share": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "missing_share": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "bus_silent_share": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "feed_down_share": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        }
+      },
+      "required": ["scheduled", "ran", "bus_silent", "missing", "unconfirmed", "feed_down", "total_missing", "ran_share", "missing_share", "bus_silent_share", "feed_down_share"],
+      "additionalProperties": false
+    },
+    "VehicleSummary": {
+      "type": "object",
+      "properties": {
+        "vehicle_id": {"type": "string"},
+        "trip_count": {"type": "integer"},
+        "routes": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "blocks": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      },
+      "required": ["vehicle_id", "trip_count", "routes", "blocks"],
+      "additionalProperties": false
+    },
+    "WindowEvidence": {
+      "type": "object",
+      "description": "A whole answer's evidence: its window, cuts and days, then what its family adds. `days_pending` lists the dates still being prepared. The diagnostics count them instead.",
+      "properties": {
+        "counts": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "excluded": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "share_observed": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "share_eligible": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "share_unconfirmed": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "share_occupancy_readings": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "low_coverage": {"type": "boolean"},
+        "coverage_reason": {
+          "enum": ["insufficient_coverage"]
+        },
+        "measure_states": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/EngineState"}
+        },
+        "trip_ids": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "alert_messages": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {"$ref": "#/$defs/AlertMessage"}
+            },
+            {"type": "null"}
+          ]
+        },
+        "periods": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/OfferedPeriod"}
+        },
+        "boundary_departures": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {"$ref": "#/$defs/BoundaryDeparture"}
+            },
+            {"type": "null"}
+          ]
+        },
+        "boundary_coverage": {"$ref": "#/$defs/BoundaryCoverage"},
+        "cancellation_lead_state": {
+          "enum": ["measured", "no_live_data", "not_measured", "not_tracked", "not_published", "too_few_to_judge", "unknown", "no_frequent_periods", "no_evening_or_weekend_periods"]
+        },
+        "median_cancellation_lead_seconds": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "percentage_levels": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/PercentageLevel"}
+        },
+        "completion_coverage": {"$ref": "#/$defs/CompletionCoverage"},
+        "timepoint": {
+          "anyOf": [
+            {"type": "boolean"},
+            {"type": "null"}
+          ]
+        },
+        "observed_delay_seconds": {
+          "anyOf": [
+            {"type": "number"},
+            {"type": "null"}
+          ]
+        },
+        "dimension_states": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {"$ref": "#/$defs/EngineState"}
+          }
+        },
+        "capture_gap_days": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {"type": "string"}
+          }
+        },
+        "measure_days": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/ScorecardDays"}
+        },
+        "city": {"type": "string"},
+        "start_date": {"type": "string"},
+        "end_date": {"type": "string"},
+        "cuts": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {"type": "string"},
+              {"type": "integer"}
+            ]
+          }
+        },
+        "days_measured": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_not_measured": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_not_measured_reasons": {
+          "type": "object",
+          "additionalProperties": {"type": "string"}
+        },
+        "days_pending": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_included": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_excluded_low_coverage": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "source_date": {"type": "string"},
+        "cleaning_versions": {
+          "type": "array",
+          "items": {"type": "integer"}
+        },
+        "method_version": {"type": "string"},
+        "query_ms": {"type": "number"},
+        "days_not_tracked": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_alerts_tracked": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "days_not_tracked_reasons": {
+          "type": "object",
+          "additionalProperties": {"type": "string"}
+        },
+        "hours_covered": {"$ref": "#/$defs/HoursCovered"}
+      },
+      "required": ["counts", "excluded", "city", "start_date", "end_date", "cuts", "days_measured", "days_not_measured", "days_not_measured_reasons", "days_pending", "days_included", "cleaning_versions", "method_version", "query_ms"],
+      "additionalProperties": false
+    }
+  }
+}

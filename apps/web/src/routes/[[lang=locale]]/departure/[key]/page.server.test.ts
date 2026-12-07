@@ -21,6 +21,7 @@ function event(search: string, id = key) {
 const archive = (present: boolean) => ({
 	kind: 'answer',
 	answer: {
+		form: 'series',
 		cells: present ? [{ key: { direction: 1, departure: '07:42:00' } }] : [],
 		evidence: { days_included: ['2026-11-18'] },
 	},

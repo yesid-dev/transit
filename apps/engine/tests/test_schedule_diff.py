@@ -7,6 +7,7 @@ from pathlib import Path
 import duckdb
 from test_engine import FRIDAY, THURSDAY, Trip, _build_store, http
 
+from transit_engine.answer_contract import ScheduleDiffAnswer, violations
 from transit_engine.schedule_diff import schedule_diff, schedule_diff_csv
 from transit_engine.server import Engine
 
@@ -79,6 +80,7 @@ def test_schedule_diff_network_summary_periods_and_lines(tmp_path: Path) -> None
     _set_schedule_sha(tmp_path, FRIDAY, "b" * 64)
 
     answer = schedule_diff(store, "stm", THURSDAY, FRIDAY)
+    assert violations(ScheduleDiffAnswer, answer) == []
     assert answer["state"] == "measured"
     assert answer["same_schedule_edition"] is False
     assert answer["evidence"]["days_pending"] == 0
@@ -129,6 +131,7 @@ def test_schedule_diff_line_departures_and_headway_gaps(tmp_path: Path) -> None:
     store = _build_store(tmp_path, 12, {THURSDAY: before_trips, FRIDAY: after_trips})
 
     answer = schedule_diff(store, "stm", THURSDAY, FRIDAY, line="10", direction=0)
+    assert violations(ScheduleDiffAnswer, answer) == []
     assert answer["state"] == "measured"
     assert answer["same_schedule_edition"] is True
     assert answer["lines"] == []

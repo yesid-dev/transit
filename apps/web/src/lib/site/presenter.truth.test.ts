@@ -16,6 +16,7 @@ import {
 } from './presenter.ts';
 
 const leadAnswer = {
+	form: 'measure',
 	state: 'measured',
 	coverage_note: null,
 	state_text: { en: 'Measured', fr: 'Mesuré' },

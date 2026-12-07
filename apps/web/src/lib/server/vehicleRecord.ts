@@ -73,7 +73,7 @@ export async function readVehicleLastSeen(
 		{ path: '/measure', parameters: { measure: 'vehicles', vehicle: id, group: 'day' } },
 		scope,
 	);
-	if (days.kind !== 'answer' || !('cells' in days.answer)) return { kind: 'unavailable' };
+	if (days.kind !== 'answer' || days.answer.form !== 'series') return { kind: 'unavailable' };
 	const measured = days.answer.cells.filter(({ state }) => state === 'measured');
 	const day = measured
 		.flatMap(({ key, value }) =>
@@ -88,7 +88,7 @@ export async function readVehicleLastSeen(
 	const lines = await getRecordAnswer(recordQuery('lines', id), { ...scope, from: day, to: day });
 	let line: string | null = null;
 	let most = 0;
-	if (lines.kind === 'answer' && 'cells' in lines.answer)
+	if (lines.kind === 'answer' && lines.answer.form === 'series')
 		for (const { key, state, value } of lines.answer.cells) {
 			const trips = state === 'measured' ? (value.vehicle_trips_run ?? 0) : 0;
 			if (typeof key.line === 'string' && trips > most) [line, most] = [key.line, trips];
@@ -148,7 +148,7 @@ export function loadVehiclePage(
 					assignments,
 					getRecordSeries({ measure: 'on_time', group: 'line' }, recordScope),
 				]).then(([lines, network]) =>
-					lines.kind === 'answer' && 'cells' in lines.answer && network.kind === 'answer'
+					lines.kind === 'answer' && lines.answer.form === 'series' && network.kind === 'answer'
 						? vehicleLineBenchmark(lines.answer, network.answer)
 						: null,
 				)

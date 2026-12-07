@@ -39,7 +39,10 @@ function event(id = '24'): Parameters<typeof load>[0] {
 }
 
 function archive(cells: unknown[]) {
-	return { kind: 'answer', answer: { cells, evidence: { days_included: ['2026-11-15'] } } };
+	return {
+		kind: 'answer',
+		answer: { form: 'series', cells, evidence: { days_included: ['2026-11-15'] } },
+	};
 }
 
 beforeEach(() => {
@@ -225,6 +228,7 @@ describe('Line Live Schedule card', () => {
 				return {
 					kind: 'answer',
 					answer: {
+						form: 'series',
 						coverage_note: null,
 						evidence,
 						cells: [0, 1].map((direction) => ({
@@ -240,13 +244,17 @@ describe('Line Live Schedule card', () => {
 					kind: 'answer',
 					answer: {
 						...measured,
+						form: 'measure',
 						coverage_note: null,
 						value: { scheduled_frequency: 7 },
 						evidence: { ...evidence, periods: [weekday] },
 					},
 				};
 			if (parameters.measure === 'service_delivered')
-				return { kind: 'answer', answer: { coverage_note: null, evidence, cells: [] } };
+				return {
+					kind: 'answer',
+					answer: { form: 'series', coverage_note: null, evidence, cells: [] },
+				};
 			return { kind: 'unconfigured' };
 		});
 	});

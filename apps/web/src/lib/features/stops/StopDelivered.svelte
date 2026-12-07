@@ -59,7 +59,7 @@
 			outcome.kind !== 'busy' &&
 			!(
 				outcome.kind === 'measured' &&
-				'value' in outcome.answer &&
+				outcome.answer.form === 'measure' &&
 				outcome.answer.state === 'measured'
 			)
 		);
@@ -67,7 +67,7 @@
 </script>
 
 {#snippet facts(answer: RecordAnswer, lastGood: true | undefined)}
-	{@const data = 'value' in answer ? answer : null}
+	{@const data = answer.form === 'measure' ? answer : null}
 	{@const outcomes = data?.state === 'measured' ? tripOutcomes(data.evidence) : null}
 	{@const share = data?.value.trips_run}
 	{@const info = data?.info?.find(({ id }) => id === 'trips_run')}

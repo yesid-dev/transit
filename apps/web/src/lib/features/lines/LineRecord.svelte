@@ -47,6 +47,7 @@
 	} from '#lib/site/presenter.ts';
 	import { providerHasAlerts } from '#lib/site/providerCapabilities.ts';
 	import type { loadLineRecord, LineSection } from '#lib/server/lineRecord.ts';
+	import { lineSectionAnswer, type LineAnswer } from './lineSections.ts';
 	import type { EngineResult, RecordAnswer, RecordMeasure } from '#lib/server/engine.ts';
 	import { carryFrameState, frameHref } from '#lib/site/frameState.ts';
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
@@ -143,7 +144,7 @@
 	const answerOf = readings.answer;
 	const timetableOnlyOf = (result: EngineResult<RecordAnswer>) => {
 		const answer = answerOf(result);
-		return !!answer && 'value' in answer && lineTimetableOnly(answer);
+		return !!answer && answer.form === 'measure' && lineTimetableOnly(answer);
 	};
 	// A reading drawn on the server decides at once, on the server and on hydration alike.
 	let timetableOnly = $state(
@@ -202,8 +203,8 @@
 		return frameHref(target, { mode: 'record', period: { ...record.period, preset: null } });
 	});
 	const stamp = $derived({ kind: 'record' as const, label: recordStamp(record.period, locale) });
-	const answerFor = (section: LineSection) =>
-		record.sections.find((item) => item.section === section)!.answer;
+	const answerFor = <S extends LineSection>(section: S) =>
+		lineSectionAnswer(record.sections, section)!;
 	const stopsAnswer = $derived(answerFor('stops'));
 
 	const punctualityAnswer = $derived(answerFor('punctuality'));
@@ -214,8 +215,7 @@
 	const anyOpen = $derived(failures.some((section) => section !== 'delivery' && opened(section)));
 	let stopsTable = $state(false);
 
-	const sectionAnswer = (section: LineSection) =>
-		record.sections.find((item) => item.section === section)?.answer;
+	const sectionAnswer = (section: LineSection) => lineSectionAnswer(record.sections, section);
 	/** The room a disclosure keeps while its reading loads (see heldReading.ts). */
 	function disclosureBlockSize(section: (typeof failures)[number]) {
 		const body = pendingBlockSize(shapes[section])?.wide;
@@ -251,11 +251,7 @@
 		<RecordUnavailable {locale} retry={outcome.retry} />
 	{:else if arrived}
 		<p>
-			<StateMark
-				state={chartState('state' in arrived.answer ? arrived.answer.state : undefined)}
-				{locale}
-				hiddenLabel
-			/>
+			<StateMark state={chartState(arrived.answer.state)} {locale} hiddenLabel />
 			{answerMessage(arrived.answer, locale)}
 		</p>
 	{/if}
@@ -269,10 +265,10 @@
 		{@const arrived = answered(outcomeOf(result))}
 		{@const explainsUntracked =
 			arrived?.kind === 'not_tracked' &&
-			'value' in arrived.answer &&
+			arrived.answer.form === 'measure' &&
 			(section === 'alerts' || section === 'crowding')}
 		{#if arrived && (explainsUntracked || !answerMessage(arrived.answer, locale))}
-			{#if section === 'stops' && 'cells' in arrived.answer}
+			{#if section === 'stops' && arrived.answer.form === 'series'}
 				<LineStopLadder
 					series={arrived.answer}
 					title={title(section)}
@@ -355,7 +351,7 @@
 						{#if section === 'stops'}
 							{#await stopsAnswer then result}
 								{@const ladder = answerOf(result)}
-								{#if ladder && 'cells' in ladder && ladder.cells.length}
+								{#if ladder && ladder.form === 'series' && ladder.cells.length}
 									<RecordChartToggle bind:table={stopsTable} controls="line-stop-ladder" {locale} />
 								{/if}
 							{/await}
@@ -479,10 +475,10 @@
 			<LineScheduleCard {record} {locale} {url} {headsigns} />
 			{#if !timetableOnly}
 				<!-- The reserve holds the notices while they load; a one-sentence answer keeps no empty space. -->
-				{#snippet alertsCard(result?: Awaited<ReturnType<typeof answerFor>>)}
+				{#snippet alertsCard(result?: EngineResult<LineAnswer<'alerts'>>)}
 					{@const alerts = answerOf(result)}
 					{@const notices =
-						!!alerts && 'value' in alerts && !!alerts.evidence.alert_messages?.length}
+						!!alerts && alerts.form === 'measure' && !!alerts.evidence.alert_messages?.length}
 					<RecordCard
 						interactive
 						title={title('alerts')}
@@ -527,7 +523,7 @@
 				{:then result}
 					{@const arrived = answerOf(result)}
 					{@render about(
-						arrived && 'value' in arrived ? arrived : null,
+						arrived && arrived.form === 'measure' ? arrived : null,
 						outcomeOf(result).kind === 'busy',
 					)}
 				{/await}

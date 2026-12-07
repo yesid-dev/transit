@@ -92,7 +92,7 @@ const measured = (key: Record<string, string>, value: Record<string, number>) =>
 });
 const series = (cells: unknown[]) => ({
 	kind: 'answer',
-	answer: { cells, evidence: { days_measured: ['2026-11-08'] } },
+	answer: { form: 'series', cells, evidence: { days_measured: ['2026-11-08'] } },
 });
 
 it('weights the same-window benchmark by assigned trips on measured lines only', async () => {

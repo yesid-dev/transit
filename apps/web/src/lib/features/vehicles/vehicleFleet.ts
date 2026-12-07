@@ -96,6 +96,6 @@ export function projectFleetAnswer(
 	if (recordOutcome(result).kind === 'not_tracked')
 		return { kind: 'answer', answer: fleetNotTracked };
 	if (result.kind !== 'answer') return result;
-	if (!('cells' in result.answer)) return { kind: 'unreachable' };
+	if (result.answer.form !== 'series') return { kind: 'unreachable' };
 	return { ...result, answer: projectVehicleFleet(result.answer, view, locale) };
 }

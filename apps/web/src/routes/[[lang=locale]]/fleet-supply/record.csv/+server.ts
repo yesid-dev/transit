@@ -1,3 +1,4 @@
+import type { FleetSupplyStep } from '#lib/engine/questionCatalogue.ts';
 import { strictIsoDate } from '#lib/record/selection.ts';
 import { getCityCatalog, getFleetSupplyCsv } from '#lib/server/engine.ts';
 import { validCityId } from '#lib/server/entityIdentity.ts';
@@ -10,7 +11,7 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 	const lang = params.lang === 'fr' ? 'fr' : 'en';
 	const city = url.searchParams.get('provider') ?? '';
 	const date = url.searchParams.get('date') ?? '';
-	const step: 15 | 60 = url.searchParams.get('step') === '15' ? 15 : 60;
+	const step: FleetSupplyStep = url.searchParams.get('step') === '15' ? 15 : 60;
 
 	if (!city || !validCityId(city)) return invalidRecordCsv(lang, 'city');
 	if (!strictIsoDate(date)) return invalidRecordCsv(lang, 'dates');

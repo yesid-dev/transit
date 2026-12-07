@@ -75,7 +75,7 @@ beforeEach(() => {
 	engine.getCachedVehicleIndex.mockReset().mockResolvedValue({ kind: 'unreachable' });
 	engine.getRecordAnswer.mockReset().mockResolvedValue({
 		kind: 'answer',
-		answer: { cells: [], evidence: { days_included: ['2026-11-24'] } },
+		answer: { form: 'series', cells: [], evidence: { days_included: ['2026-11-24'] } },
 	});
 });
 

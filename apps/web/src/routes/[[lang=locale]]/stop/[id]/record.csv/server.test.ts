@@ -15,6 +15,7 @@ const schedule = { date: '2026-11-25', routes: [], stops: [{ id: 'S1', name: 'St
 const archive = (ids: string[]) => ({
 	kind: 'answer',
 	answer: {
+		form: 'series',
 		cells: ids.map((stop) => ({ key: { stop } })),
 		evidence: { days_included: ['2026-11-24'] },
 	},

@@ -34,6 +34,7 @@ function makeDistribution(cancelled: number | null = 25): DelayDistribution {
 		});
 	}
 	return {
+		form: 'distribution',
 		measure: 'delay_distribution',
 		group: 'delay_minute',
 		state: 'measured',

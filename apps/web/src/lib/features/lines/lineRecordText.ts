@@ -265,7 +265,7 @@ export function lineCitation(
 	const dates = citeDates({ from: evidence.start_date, to: evidence.end_date }, locale);
 	return [
 		`Transit · ${subject}. ${section}. ${dates}.`,
-		'value' in answer && section === choose(locale, ...lineSectionTitles.punctuality)
+		answer.form === 'measure' && section === choose(locale, ...lineSectionTitles.punctuality)
 			? lineAnswer(answer, evidence, locale, false)
 			: '',
 		methodEvidence(evidence, locale),
