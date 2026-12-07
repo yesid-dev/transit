@@ -14,10 +14,8 @@ Environment=ENGINE_ACCESS_TOKEN_FILE=%d/engine-token
 Environment=ENGINE_PROVIDER_DECLARATIONS=/opt/transit-engine/current/apps/db/config/providers
 Environment=ENGINE_HOST=127.0.0.1 ENGINE_PORT=8081
 Environment=ENGINE_CONCURRENCY=1 ENGINE_QUERY_THREADS=2 ENGINE_QUERY_MEMORY_MIB=4096
-# Optional warm-up scheduling settings (override in /etc/transit-engine/engine.env):
-# ENGINE_WARM_COOLDOWN_MS=2000 holds off new warm admission briefly after a contending visitor query.
-# ENGINE_WARM_STARVATION_MS=2000 admits one aged warm query when its own lane is idle so steady traffic does not stall warm-up.
-# ENGINE_WARM_PREEMPT=0 (default) keeps running warm queries undisturbed until proxy warm isolation is live on both proxies.
+# Optional warm-up scheduling setting (override in /etc/transit-engine/engine.env):
+# ENGINE_WARM_PREEMPT=0 (default) keeps running warm queries undisturbed until enabled explicitly.
 CacheDirectory=transit-engine-tmp
 CacheDirectoryMode=0700
 Environment=ENGINE_TEMP_DIR=%C/transit-engine-tmp

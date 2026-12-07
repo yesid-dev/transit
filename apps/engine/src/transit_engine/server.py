@@ -53,7 +53,6 @@ from transit_engine.stretches import STRETCH_ANSWER_TTL_S, stretch_stamp
 BUSY_MESSAGE = "busy, try again"
 OOM_RETRY_AFTER_S = 5
 WARM_RETRY_AFTER_S = 2
-_WARM_STARVATION_RESET_S = 65.0
 # Cheap visitor routes that read manifests only and do not contend with heavy warm-up queries.
 _CHEAP_VISITOR_ROUTES = frozenset(("data-health",))
 # The origin deadline is 25 s. A stretch question still running after this says busy and
@@ -213,12 +212,9 @@ class Engine:
         queue_wait_ms: int,
         *,
         access_token: bytes | None = None,
-        warm_cooldown_ms: int = 0,
-        warm_starvation_ms: int = 2000,
         preempt_warm: bool = False,
     ):
         self.store = store
-        self._concurrency = concurrency
         self.record = QueryLane(concurrency, queue_size, queue_wait_ms / 1000)
         # Period scans take their own lane, so a cheap question never waits behind one.
         self.heavy = QueryLane(concurrency, queue_size, queue_wait_ms / 1000)
@@ -240,11 +236,6 @@ class Engine:
         self._in_flight: dict[tuple[Any, ...], _InFlightQuery] = {}
         self._warm_in_flight: set[_InFlightQuery] = set()
         self._visitors_active = 0
-        self._warm_cooldown_s = max(0, warm_cooldown_ms) / 1000
-        self._warm_starvation_s = max(0, warm_starvation_ms) / 1000
-        self._warm_blocked_until = 0.0
-        self._warm_starved_since: float | None = None
-        self._warm_last_refused_at = 0.0
         self._preempt_warm_enabled = preempt_warm
         self.warm_yield_counts: dict[str, int] = {}
 
@@ -299,38 +290,13 @@ class Engine:
             warm_reason=reason,
         )
 
-    def _warm_refusal_reason(self, lane: QueryLane, *, commit: bool = True) -> str | None:
-        # Never admit a warm query ahead of a visitor running or waiting on the same lane.
+    def _warm_refusal_reason(self, lane: QueryLane) -> str | None:
         if lane.is_busy():
-            if self._warm_starved_since is not None:
-                self._warm_last_refused_at = monotonic()
             return "lane_busy"
-        soft_reason: str | None = None
-        if self._visitors_active >= self._concurrency:
-            soft_reason = "visitor_active"
-        elif monotonic() < self._warm_blocked_until:
-            soft_reason = "cooldown"
-        elif lane is self.heavy and self.record.is_busy():
-            soft_reason = "lane_busy"
-        if soft_reason is None:
-            if commit:
-                self._warm_starved_since = None
-            return None
-        now = monotonic()
-        if (
-            self._warm_starved_since is None
-            or now - self._warm_last_refused_at > _WARM_STARVATION_RESET_S
-        ):
-            self._warm_starved_since = now
-        if (
-            self._warm_starvation_s > 0
-            and now - self._warm_starved_since >= self._warm_starvation_s
-        ):
-            if commit:
-                self._warm_starved_since = None
-            return None
-        self._warm_last_refused_at = now
-        return soft_reason
+        # Do not start background warm work while public Record queries are active or waiting.
+        if lane is self.heavy and self.record.is_busy():
+            return "record_busy"
+        return None
 
     def _preempt_warm(
         self,
@@ -395,7 +361,7 @@ class Engine:
                 elif preempt_same_lane:
                     self._preempt_warm(exclude_key=key, only_lane=lane)
             if entry is None and warm:
-                reason = self._warm_refusal_reason(lane, commit=False)
+                reason = self._warm_refusal_reason(lane)
                 if reason is not None:
                     await self._respond_warm_busy(send, reason, note=True)
                     return
@@ -411,7 +377,7 @@ class Engine:
                         if warm_only:
                             if created.preempted:
                                 return self._warm_busy_outcome("preempted")
-                            reason = self._warm_refusal_reason(lane, commit=True)
+                            reason = self._warm_refusal_reason(lane)
                             if reason is not None:
                                 self._note_warm_yield(reason)
                                 return self._warm_busy_outcome(reason)
@@ -564,10 +530,7 @@ class Engine:
             )
         finally:
             if not warm and contends_globally:
-                reached_capacity = self._visitors_active >= self._concurrency
                 self._visitors_active -= 1
-                if reached_capacity and self._warm_cooldown_s > 0:
-                    self._warm_blocked_until = monotonic() + self._warm_cooldown_s
 
     def _load_cities(self) -> dict[str, Any]:
         stamp = self.store.mirror_revision()
@@ -773,7 +736,7 @@ class Engine:
                 stretch_cancel = self._warm_stretches.get(key) if warm else None
                 if task is None:
                     if warm:
-                        reason = self._warm_refusal_reason(self.heavy, commit=True)
+                        reason = self._warm_refusal_reason(self.heavy)
                         if reason is not None:
                             await self._respond_warm_busy(send, reason, note=True)
                             return
@@ -859,10 +822,7 @@ class Engine:
                     return
             finally:
                 if not warm:
-                    reached_capacity = self._visitors_active >= self._concurrency
                     self._visitors_active -= 1
-                    if reached_capacity and self._warm_cooldown_s > 0:
-                        self._warm_blocked_until = monotonic() + self._warm_cooldown_s
         if not include_method:
             answer = without_method_text(answer)
         payload = answer_csv(answer, language) if output == "csv" else answer
@@ -886,8 +846,6 @@ def main() -> None:
         queue_size=env_int("ENGINE_QUEUE_SIZE", 16, minimum=0),
         queue_wait_ms=env_int("ENGINE_QUEUE_WAIT_MS", 5000),
         access_token=access_token,
-        warm_cooldown_ms=env_int("ENGINE_WARM_COOLDOWN_MS", 2000, minimum=0),
-        warm_starvation_ms=env_int("ENGINE_WARM_STARVATION_MS", 2000, minimum=0),
         preempt_warm=os.environ.get("ENGINE_WARM_PREEMPT") == "1",
     )
     uvicorn.run(
