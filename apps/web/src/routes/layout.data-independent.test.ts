@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, within } from '@testing-library/svelte';
 import { createRawSnippet, settled, tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { KitNavigationSimulator } from '#lib/features/map/__fixtures__/KitNavigationSimulator.ts';
+import { parseCityId } from '#lib/engine/cityId.ts';
 import type { V1Context } from '#lib/live/boot.ts';
 import type { IsoUtc } from '#lib/schemas/index.ts';
 import type { SearchList } from '#lib/search/transitSearch.ts';
@@ -239,8 +240,8 @@ function renderRoot(pathname: string, lang: 'en' | 'fr', v1: V1Context | null) {
 		schedule: null,
 		routeTypes: [],
 		serverBoot: v1 ? ('succeeded' as const) : ('failed' as const),
-		providerId: v1?.manifest.provider ?? 'stm',
-		defaultProviderId: 'stm',
+		providerId: parseCityId(v1?.manifest.provider ?? 'stm'),
+		defaultProviderId: parseCityId('stm'),
 		provider: null,
 		providers: [],
 		discoveryError: false,

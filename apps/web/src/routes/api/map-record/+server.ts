@@ -5,7 +5,7 @@ import { mapRecordQuestion } from '#lib/server/engineQuestion.ts';
 import { getCityCatalog, query } from '#lib/server/engine.ts';
 import { frameClock, periodError } from '#lib/site/frameState.ts';
 import { readMapDayType, readMapHours, readMapVehicleType } from '#lib/filters/mapReadings.ts';
-import { readScheduleLineIds, validCityId, validEntityId } from '#lib/server/entityIdentity.ts';
+import { readScheduleLineIds, validCityId, validLineId } from '#lib/server/entityIdentity.ts';
 import { isReadingsLayer } from '#lib/site/mapFrame.ts';
 
 const FALLBACK_TIMEZONE = 'America/Toronto';
@@ -63,7 +63,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	const hours = readMapHours(hourFrom, hourTo);
 	const corridors = layer === 'corridors';
 	const network = corridors && line === undefined;
-	if (line !== undefined && !validEntityId(line)) {
+	if (line !== undefined && !validLineId(line)) {
 		return json({ state: 'invalid_line' }, { status: 400 });
 	}
 	if (

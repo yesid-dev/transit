@@ -2,7 +2,9 @@ import { render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import { healthFrom, type HealthShape } from '#lib/live/__fixtures__/feedHealth.ts';
+import { parseCityId } from '#lib/engine/cityId.ts';
 import { ManifestSchema } from '#lib/schemas/index.ts';
+import { vehicleIdSchema } from '#lib/schemas/types.ts';
 import VehicleLive from './VehicleLive.svelte';
 
 const { createLiveStore, getStopsIndexSlim, getRoute } = vi.hoisted(() => ({
@@ -19,6 +21,8 @@ vi.mock('#lib/providers/repositories/static.ts', () => ({
 	getRoute,
 }));
 
+const CITY = parseCityId('demo');
+const VEHICLE = vehicleIdSchema().parse('40061');
 const generated = '2026-11-25T04:05:00Z';
 const manifest = ManifestSchema.parse({
 	provider: 'demo',
@@ -98,10 +102,10 @@ it.each([
 			props: {
 				manifest,
 				timeZone: 'America/Toronto',
-				id: '40061',
+				id: VEHICLE,
 				locale,
 				url: new URL('https://transit.test/vehicle/40061?frameMode=live'),
-				city: 'demo',
+				city: CITY,
 				operator: locale === 'fr' ? 'Société Exemple' : 'Example Transit',
 				agency:
 					locale === 'fr'
@@ -159,10 +163,10 @@ it.each([
 			props: {
 				manifest,
 				timeZone: 'America/Toronto',
-				id: '40061',
+				id: VEHICLE,
 				locale,
 				url: new URL('https://transit.test/vehicle/40061?frameMode=live'),
-				city: 'demo',
+				city: CITY,
 				operator: locale === 'fr' ? 'Société Exemple' : 'Example Transit',
 				agency:
 					locale === 'fr'
@@ -198,10 +202,10 @@ it.each([
 			props: {
 				manifest,
 				timeZone: 'America/Toronto',
-				id: '40061',
+				id: VEHICLE,
 				locale,
 				url: new URL('https://transit.test/vehicle/40061?frameMode=live'),
-				city: 'demo',
+				city: CITY,
 				operator: 'Example Transit',
 			},
 		});

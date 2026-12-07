@@ -337,7 +337,8 @@
 				.filter((line) =>
 					provider?.lines_without_live_data.some(
 						(gap) =>
-							gap.route_ids.includes(line.id) || gap.route_types.some((type) => type === line.type),
+							gap.route_ids.some((id) => id === line.id) ||
+							gap.route_types.some((type) => type === line.type),
 					),
 				)
 				.map(({ id }) => id),

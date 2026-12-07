@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ZodType } from 'zod';
 import { questionUrl } from '#lib/server/engineQuestion.ts';
+import { lineIdSchema, stopIdSchema } from '#lib/schemas/types.ts';
 import { scorecardAnswer } from '#lib/server/engineSchemas.ts';
 import { lineRecordQueries, lineScreenQuery, type LineSection } from '#lib/server/lineQuestions.ts';
 import { answerSchema } from '#lib/server/recordAnswer.ts';
@@ -41,7 +42,7 @@ describe('the Engine fixtures the browser tests serve', () => {
 		const lineEngine = await fixture('line-engine.mjs', 'lineEngine');
 		const sections = Object.keys(lineRecordQueries) as LineSection[];
 		const refused = sections.flatMap((section) =>
-			read(lineEngine, lineScreenQuery(section, '10', null, period)),
+			read(lineEngine, lineScreenQuery(section, lineIdSchema().parse('10'), null, period)),
 		);
 		expect(refused).toEqual([]);
 	});
@@ -49,7 +50,9 @@ describe('the Engine fixtures the browser tests serve', () => {
 	it('answer every Stop record question in the form the web reads', async () => {
 		const stopEngine = await fixture('stop-engine.mjs', 'stopEngine');
 		const sections = Object.keys(stopRecordQueries) as StopSection[];
-		const refused = sections.flatMap((section) => read(stopEngine, stopRecordQuery(section, 'S1')));
+		const refused = sections.flatMap((section) =>
+			read(stopEngine, stopRecordQuery(section, stopIdSchema().parse('S1'))),
+		);
 		expect(refused).toEqual([]);
 	});
 

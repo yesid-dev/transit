@@ -1,4 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import type { CaptureScope } from '../../../../../contracts/v2.ts';
+import {
+	parseCityId,
+	validBlockId,
+	validLineId,
+	validStopId,
+	validVehicleId,
+	type BlockId,
+	type LineId,
+	type StopId,
+	type VehicleId,
+} from './entityIdentity.ts';
 import {
 	blocksQuestion,
 	dataHealthQuestion,
@@ -12,8 +24,15 @@ import {
 	type EnginePeriod,
 } from './engineQuestion.ts';
 
+function must<T extends string>(raw: string, guard: (id: string) => id is T): T {
+	if (!guard(raw)) throw new Error(`Invalid fixture ID: ${raw}`);
+	return raw;
+}
+
+const stm = parseCityId('stm');
+const octranspo = parseCityId('octranspo');
 const cutPeriod: EnginePeriod = {
-	city: 'stm',
+	city: stm,
 	from: '2026-11-08',
 	to: '2026-11-14',
 	day_type: 'weekday',
@@ -57,28 +76,52 @@ describe('periodQuestion day_type and time_band cuts', () => {
 		expect(mapRecordQuestion(cutPeriod).parameters).not.toHaveProperty('time_band');
 	});
 
-	it('builds city-scoped /v2/{city}/blocks URLs', () => {
+	it('builds city-scoped /v2/{city}/blocks URLs and rejects mixed or mismatched branded IDs at compile time', () => {
+		const blockId: BlockId = must('BLK-1', validBlockId);
+		const vehicleId: VehicleId = must('4401', validVehicleId);
+		const lineId: LineId = must('24', validLineId);
+		const stopId: StopId = must('51234', validStopId);
+
 		expect(
 			questionUrl(
-				blocksQuestion('octranspo', '2026-11-26', { block: 'BLK-1' }),
+				blocksQuestion(octranspo, '2026-11-26', { block: blockId }),
 				'https://data.yesid.dev',
 			).href,
 		).toBe('https://data.yesid.dev/v2/octranspo/blocks?date=2026-11-26&block=BLK-1');
 		expect(
 			questionUrl(
-				blocksQuestion('stm', '2026-11-26', { vehicle: '4401' }),
+				blocksQuestion(stm, '2026-11-26', { vehicle: vehicleId }),
 				'https://data.yesid.dev',
 			).href,
 		).toBe('https://data.yesid.dev/v2/stm/blocks?date=2026-11-26&vehicle=4401');
+		expect(
+			questionUrl(blocksQuestion(stm, '2026-11-26', { line: lineId }), 'https://data.yesid.dev')
+				.href,
+		).toBe('https://data.yesid.dev/v2/stm/blocks?date=2026-11-26&line=24');
+
+		if (false as boolean) {
+			// @ts-expect-error blocksQuestion rejects multiple selectors in one call
+			blocksQuestion(stm, '2026-11-26', { block: blockId, vehicle: vehicleId });
+			// @ts-expect-error blocksQuestion rejects empty selector
+			blocksQuestion(stm, '2026-11-26', {});
+			// @ts-expect-error blocksQuestion rejects a VehicleId passed as block
+			blocksQuestion(stm, '2026-11-26', { block: vehicleId });
+			// @ts-expect-error blocksQuestion rejects a StopId passed as line
+			blocksQuestion(stm, '2026-11-26', { line: stopId });
+			// @ts-expect-error blocksQuestion rejects a LineId passed as city
+			blocksQuestion(lineId, '2026-11-26', { block: blockId });
+			// @ts-expect-error CaptureScope rejects a StopId paired with kind 'line'
+			const _badScope: CaptureScope = { kind: 'line', id: stopId };
+			void _badScope;
+		}
 	});
 
 	it('builds city-scoped /v2/{city}/fleet-supply URLs', () => {
+		expect(questionUrl(fleetSupplyQuestion(stm, '2026-11-26'), 'https://data.yesid.dev').href).toBe(
+			'https://data.yesid.dev/v2/stm/fleet-supply?date=2026-11-26',
+		);
 		expect(
-			questionUrl(fleetSupplyQuestion('stm', '2026-11-26'), 'https://data.yesid.dev').href,
-		).toBe('https://data.yesid.dev/v2/stm/fleet-supply?date=2026-11-26');
-		expect(
-			questionUrl(fleetSupplyQuestion('octranspo', '2026-11-26', 15), 'https://data.yesid.dev')
-				.href,
+			questionUrl(fleetSupplyQuestion(octranspo, '2026-11-26', 15), 'https://data.yesid.dev').href,
 		).toBe('https://data.yesid.dev/v2/octranspo/fleet-supply?date=2026-11-26&step=15');
 	});
 

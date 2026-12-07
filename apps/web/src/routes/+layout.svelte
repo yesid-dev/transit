@@ -70,6 +70,7 @@
 	import { loadSearchIndex, searchIndexList } from '#lib/search/searchIndex.ts';
 	import { sitePages } from '#lib/search/sitePages.ts';
 	import { createResource } from '#lib/live/resource.svelte.ts';
+	import { validCityId } from '#lib/engine/cityId.ts';
 	import { dataPulse } from '#lib/stores/index.ts';
 	import { registerServiceWorker } from '#lib/pwa/register.ts';
 	import { decideFreshnessReload } from '#lib/pwa/appVersion.ts';
@@ -315,7 +316,10 @@
 			...jsonLd,
 		],
 	});
-	$effect(() => dataPulse.subscribeCapture(v1?.manifest.provider ?? null));
+	$effect(() => {
+		const pulseProvider = v1?.manifest.provider ?? null;
+		return dataPulse.subscribeCapture(validCityId(pulseProvider) ? pulseProvider : null);
+	});
 
 	const edgeLayout = $derived(desktop.current ? 'desktop' : 'mobile');
 	let topSearch = $state('');

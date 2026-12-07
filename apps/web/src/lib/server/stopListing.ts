@@ -1,3 +1,4 @@
+import type { CityId } from '../../../../../contracts/v2.ts';
 import type { Locale } from '#lib/i18n/index.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
@@ -10,7 +11,7 @@ export function projectStops(
 	schedule: ScheduleEdition | null | undefined,
 	url: URL,
 	request: Request,
-	providerId: string,
+	providerId: CityId,
 	provider: PublicCity | null,
 	lang: Locale,
 ) {

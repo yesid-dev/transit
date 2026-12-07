@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import LineLive from '#lib/features/lines/LineLive.svelte';
 import NetworkLive from '#lib/features/network/NetworkLive.svelte';
 import StopLive from '#lib/features/stops/StopLive.svelte';
+import { parseCityId } from '#lib/engine/cityId.ts';
+import { lineIdSchema, stopIdSchema } from '#lib/schemas/types.ts';
 import { configureV1Runtime } from './runtime.ts';
 import {
 	captureDisplayState,
@@ -25,6 +27,9 @@ vi.mock('$app/state', () => ({
 	},
 }));
 
+const CITY = parseCityId('example-city');
+const LINE = lineIdSchema().parse('10');
+const STOP = stopIdSchema().parse('S1');
 const NOW = Date.parse('2026-06-21T12:00:00Z');
 const ago = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
 const URL_BASE = new URL('https://transit.yesid.dev/lines/10?provider=example-city&frameMode=live');
@@ -46,7 +51,7 @@ function feed(family: CaptureFeed['family'], overrides: Partial<CaptureFeed> = {
 function snapshot(vehicleFeed?: CaptureFeed): CaptureSnapshot {
 	return {
 		version: 2,
-		city: 'example-city',
+		city: CITY,
 		published_at: ago(5),
 		stable_vehicle_ids: true,
 		feeds: vehicleFeed ? { vehicle_positions: vehicleFeed } : {},
@@ -65,7 +70,7 @@ function snapshot(vehicleFeed?: CaptureFeed): CaptureSnapshot {
 function tripReport(tripFeed: CaptureFeed): CaptureTripReport {
 	return {
 		version: 2,
-		city: 'example-city',
+		city: CITY,
 		feed: tripFeed,
 		trip_updates: [],
 	};
@@ -166,9 +171,9 @@ describe('LineLive capture-state parity with c30d15cf, no-data wording and stamp
 		const view = render(LineLive, {
 			props: {
 				heading,
-				line: '10',
+				line: LINE,
 				name: 'Line 10',
-				city: 'example-city',
+				city: CITY,
 				locale: 'en',
 				url: URL_BASE,
 				operator: 'Example Transit',
@@ -267,12 +272,12 @@ describe('StopLive capture-state parity with c30d15cf, not-published precedence 
 		expect(feedState(report?.feed, NOW)).toBe(oldState);
 		const view = render(StopLive, {
 			props: {
-				id: 'S1',
-				lines: ['10'],
+				id: STOP,
+				lines: [LINE],
 				name: 'Main & 1st',
 				operator: 'Example Transit',
 				locale: 'en',
-				city: 'example-city',
+				city: CITY,
 				url: URL_BASE,
 				timeZone: 'America/Toronto',
 				capture: snapshot(feed('vehicle_positions')),
@@ -359,7 +364,7 @@ describe('NetworkLive capture-state parity with c30d15cf and no-data wording', (
 				operator: 'Example Transit',
 				healthLink: '/status?provider=example-city&frameMode=live',
 				locale: 'en',
-				city: 'example-city',
+				city: CITY,
 				schedule: null,
 				url: URL_BASE,
 			},

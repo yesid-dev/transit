@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
-import { isRecord } from "../../../contracts/v2.ts";
+import { isRecord, parsePublicCityCatalog } from "../../../contracts/v2.ts";
 import { createProxyContext, type ProxyContext } from "../src/context.ts";
 import { KPI_CADENCE_SECONDS, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS } from "../src/live-kpis.ts";
 import { parseQuestion, QUESTION_PARAMS } from "../src/question-params.ts";
@@ -481,7 +481,7 @@ function fixture(_t: unknown, respond: (request: Request) => Response | Promise<
   const saved = new Map<string, StoredKvEntry>();
   const requests: Request[] = [];
   const cityRequests: Request[] = [];
-  const cities: PublicCityCatalog = {
+  const cities: PublicCityCatalog = parsePublicCityCatalog(JSON.stringify({
     answer_revision: REVISION,
     cleaning_version: 6,
     default_provider: "demo",
@@ -489,7 +489,7 @@ function fixture(_t: unknown, respond: (request: Request) => Response | Promise<
       { id: "demo", timezone: "America/Toronto" },
       { id: "other-city", timezone: "Europe/Paris" },
     ],
-  };
+  }))!;
   const visitors: string[] = [];
   const engine: { revision: string | null; version: number } = { revision: REVISION, version: 6 };
   let fetchHandler: FetchFn = async () => {
@@ -1560,12 +1560,16 @@ test("the city endpoint and dated questions share the declaration catalog", asyn
 
 test("fresh and cached public catalogs expose only canonical v2 basemap URLs", async (t) => {
   const f = fixture(t);
-  f.cities.default_provider = "stm";
-  f.cities.providers = [
-    { id: "stm", timezone: "America/Toronto", basemap_url: "/data/v1/stm/static/basemap/montreal.pmtiles" },
-    { id: "octranspo", timezone: "America/Toronto", basemap_url: "/data/v1/octranspo/static/basemap/ottawa.pmtiles" },
-    { id: "other-city", timezone: "Europe/Paris", basemap_url: "/data/v1/stm/static/basemap/montreal.pmtiles" },
-  ];
+  const parsed = parsePublicCityCatalog(JSON.stringify({
+    default_provider: "stm",
+    providers: [
+      { id: "stm", timezone: "America/Toronto", basemap_url: "/data/v1/stm/static/basemap/montreal.pmtiles" },
+      { id: "octranspo", timezone: "America/Toronto", basemap_url: "/data/v1/octranspo/static/basemap/ottawa.pmtiles" },
+      { id: "other-city", timezone: "Europe/Paris", basemap_url: "/data/v1/stm/static/basemap/montreal.pmtiles" },
+    ],
+  }))!;
+  f.cities.default_provider = parsed.default_provider;
+  f.cities.providers = parsed.providers;
   const expected = JSON.parse(readFileSync(new URL("./fixtures/cities-basemaps.golden.json", import.meta.url), "utf8"));
   for (let request = 0; request < 2; request++) {
     assert.deepEqual(await (await f.fetch("/v2/cities")).json(), expected);

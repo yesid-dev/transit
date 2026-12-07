@@ -2,12 +2,14 @@ import { z } from 'zod';
 import {
 	DOWNLOAD_DAY_REASONS,
 	DOWNLOAD_DAY_STATUSES,
+	type CityId,
 	type DownloadDayListing,
 	type DownloadLicence,
 	type DownloadListedFile,
 	type DownloadRangeListing,
 	type LocalizedText,
 } from '../../../../../contracts/v2.ts';
+import { cityIdSchema } from '#lib/schemas/types.ts';
 import { query } from './engine.ts';
 import { cityQuestion, QUESTION_ORIGIN } from './engineQuestion.ts';
 import { addIsoDays } from '#lib/record/selection.ts';
@@ -36,7 +38,7 @@ const downloadLicence = z.object({
 	contact: z.email(),
 }) satisfies z.ZodType<DownloadLicence>;
 const listing = z.object({
-	city: z.string(),
+	city: cityIdSchema(),
 	service_date: z.iso.date(),
 	cleaning_version: z.string(),
 	status: z.enum(DOWNLOAD_DAY_STATUSES),
@@ -50,7 +52,7 @@ const listing = z.object({
 export type DownloadListing = DownloadDayListing;
 
 const rangeListing = z.object({
-	city: z.string(),
+	city: cityIdSchema(),
 	from: z.iso.date(),
 	to: z.iso.date(),
 	cleaning_version: z.string(),
@@ -61,7 +63,7 @@ const rangeListing = z.object({
 const _exactDownloadListing: z.infer<typeof listing> = {} as DownloadDayListing;
 const _exactDownloadRange: z.infer<typeof rangeListing> = {} as DownloadRangeListing;
 
-export function getDownloadListing(city: string, date: string | null, visitorIp?: string | null) {
+export function getDownloadListing(city: CityId, date: string | null, visitorIp?: string | null) {
 	return query(
 		{
 			...cityQuestion(city, '/download'),
@@ -72,7 +74,7 @@ export function getDownloadListing(city: string, date: string | null, visitorIp?
 	);
 }
 
-export function getDownloadRange(city: string, window: DateWindow, visitorIp?: string | null) {
+export function getDownloadRange(city: CityId, window: DateWindow, visitorIp?: string | null) {
 	return query(
 		{
 			...cityQuestion(city, '/download'),
@@ -88,7 +90,7 @@ export function downloadWindow(period: DateWindow): DateWindow {
 }
 
 async function getDownloadWindowByDay(
-	city: string,
+	city: CityId,
 	days: readonly string[],
 	visitorIp?: string | null,
 ) {
@@ -112,7 +114,7 @@ async function getDownloadWindowByDay(
 }
 
 export async function getDownloadWindow(
-	city: string,
+	city: CityId,
 	window: DateWindow,
 	visitorIp?: string | null,
 ) {

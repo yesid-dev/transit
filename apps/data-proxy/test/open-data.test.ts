@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readLiveArrivals, type LiveArrivalsBoard } from "../src/live-arrivals.ts";
+import { parseQuestion } from "../src/question-params.ts";
+import { parsePublicCityCatalog } from "../src/validate.ts";
 import type { FetchFn, ProxyBindings } from "../src/types.ts";
 import worker from "../src/worker.ts";
 import { createMemoryCache, createTestContext } from "./helpers/proxy-context.ts";
@@ -328,10 +330,16 @@ test("readLiveArrivals maps GTFS-RT integer relationships, enforces 1-hour cance
     },
   };
 
+  const stmCity = parsePublicCityCatalog(
+    JSON.stringify({ providers: [{ id: "stm", timezone: "America/Toronto" }] }),
+  )!.providers[0]!.id;
+  const parsedArrivals = parseQuestion(
+    new URL("https://data.yesid.dev/v2/stm/live-arrivals?stops=51234&limit=20"),
+  )!.arrivals!;
   const board = await readLiveArrivals(
     store as unknown as Parameters<typeof readLiveArrivals>[0],
-    "stm",
-    { stops: ["51234"], limit: 20 },
+    stmCity,
+    parsedArrivals,
     { nowMs },
   );
   assert.ok(board);

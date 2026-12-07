@@ -1,11 +1,13 @@
 <script lang="ts">
 	import type { Awaitable } from '#lib/site/ready.ts';
 	import type { Snippet } from 'svelte';
+	import { parseCaptureScope } from '../../../../../contracts/v2.ts';
 	import {
 		CaptureScopeRefreshing,
 		fetchCaptureTripScope,
 		type CaptureScope,
 		type CaptureTripReport,
+		type CityId,
 	} from './captureSnapshot.ts';
 	import { canPoll, waitWithSignal, watchPollLifecycle } from './livePoll.ts';
 	import { getV1Runtime } from './runtime.ts';
@@ -20,15 +22,13 @@
 		children,
 		pending,
 	}: {
-		city: string;
-		kind: CaptureScope['kind'];
-		id: string;
+		city: CityId;
 		seed: Awaitable<CaptureTripReport | null>;
 		now: number;
 		refreshed: boolean;
 		children: Snippet<[CaptureTripReport | null]>;
 		pending?: Snippet;
-	} = $props();
+	} & CaptureScope = $props();
 
 	const scopeKey = $derived(`${city}:${kind}:${id}`);
 	let result = $state.raw<{
@@ -53,8 +53,7 @@
 		// Track poll tick so every successful capture refresh re-reads the trip scope.
 		void now;
 		const currentCity = city;
-		const currentKind = kind;
-		const currentId = id;
+		const currentScope = parseCaptureScope(kind, id);
 		const currentScopeKey = scopeKey;
 		const currentSeed = seed;
 		const controller = new AbortController();
@@ -63,11 +62,7 @@
 		async function load() {
 			while (!controller.signal.aborted) {
 				try {
-					const pendingRead = fetchCaptureTripScope(
-						currentCity,
-						{ kind: currentKind, id: currentId },
-						controller.signal,
-					);
+					const pendingRead = fetchCaptureTripScope(currentCity, currentScope, controller.signal);
 					getV1Runtime().refresh.track?.(pendingRead, controller.signal);
 					const report = await pendingRead;
 					if (!controller.signal.aborted) {

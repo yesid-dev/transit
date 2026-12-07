@@ -5,6 +5,7 @@ import type { Manifest } from '#lib/schemas/manifest.ts';
 import { installBrowserAdapterManifest } from '#lib/live/adapter/browserManifest.ts';
 import { resolveProvider } from '#lib/providers/providers.ts';
 import { v1Provider } from '#lib/providers/config.ts';
+import { validCityId, type CityId } from '#lib/engine/cityId.ts';
 import type { CityCatalog, PublicCity } from '#lib/schemas/providers.ts';
 import type { ApproximateLocation } from '#lib/providers/requestLocation.ts';
 
@@ -25,7 +26,7 @@ export async function bootProvider(
 ) {
 	const requested = url.searchParams.getAll('provider');
 	let defaultProviderId = v1Provider();
-	let providerId = requested[0] ?? defaultProviderId;
+	let providerId: CityId = validCityId(requested[0]) ? requested[0] : defaultProviderId;
 	let provider: PublicCity | null = null;
 	let providers: PublicCity[] = [];
 	let cleaningVersion: number | undefined;

@@ -1,12 +1,17 @@
 import { render } from '@testing-library/svelte';
 import { afterEach, expect, it, vi } from 'vitest';
+import { parseCityId } from '#lib/engine/cityId.ts';
+import { stopIdSchema } from '#lib/schemas/types.ts';
 import type { CaptureTripReport } from './captureSnapshot.ts';
 import LiveTripReportHarness from './LiveTripReportHarness.svelte';
+
+const CITY = parseCityId('fixture-city');
+const STOP = stopIdSchema().parse('S1');
 
 function reportAt(capturedAt: string): CaptureTripReport {
 	return {
 		version: 2,
-		city: 'fixture-city',
+		city: CITY,
 		feed: {
 			family: 'trip_updates',
 			captured_at: capturedAt,
@@ -39,8 +44,8 @@ it('retains the seed report on transient error and retries 503 refreshing respon
 
 	const seed = Promise.resolve(initial);
 	const { getByTestId, rerender } = render(LiveTripReportHarness, {
-		city: 'fixture-city',
-		id: 'S1',
+		city: CITY,
+		id: STOP,
 		seed,
 		now: 1,
 		refreshed: true,
@@ -54,7 +59,7 @@ it('retains the seed report on transient error and retries 503 refreshing respon
 	expect(getByTestId('report')).toHaveTextContent('2026-06-21T12:00:25Z');
 
 	// Next poll fails with 500: the retained refreshed report stays visible instead of wiping to null.
-	await rerender({ city: 'fixture-city', id: 'S1', seed, now: 2, refreshed: true });
+	await rerender({ city: CITY, id: STOP, seed, now: 2, refreshed: true });
 	await vi.advanceTimersByTimeAsync(0);
 	expect(fetcher).toHaveBeenCalledTimes(3);
 	expect(getByTestId('report')).toHaveTextContent('2026-06-21T12:00:25Z');

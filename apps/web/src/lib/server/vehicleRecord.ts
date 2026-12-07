@@ -1,3 +1,4 @@
+import type { CityId, VehicleId } from '../../../../../contracts/v2.ts';
 import { frameClock, type FrameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
 import {
 	getRecordAnswer,
@@ -8,7 +9,7 @@ import {
 	type RecordSeries,
 } from './engine.ts';
 import { invalidRecordCsv, missingRecordCsv, recordCsvResponse } from './recordCsv.ts';
-import { validEntityId, vehicleIdentity } from './entityIdentity.ts';
+import { validVehicleId, vehicleIdentity } from './entityIdentity.ts';
 import { fetchCaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 import { readingFilter } from './readingFilter.ts';
 import { fleetQuestion } from './screenQuestions.ts';
@@ -24,11 +25,15 @@ const queries = {
 
 export type VehicleSection = keyof typeof queries;
 
-function recordQuery(section: VehicleSection, id?: string): RecordQuery {
+function recordQuery(section: VehicleSection, id?: VehicleId): RecordQuery {
 	return { path: '/measure', parameters: { ...queries[section], ...(id ? { vehicle: id } : {}) } };
 }
 
-export function readVehicleSections(scope: EnginePeriod, id?: string, only?: ReadonlySet<string>) {
+export function readVehicleSections(
+	scope: EnginePeriod,
+	id?: VehicleId,
+	only?: ReadonlySet<string>,
+) {
 	// Unfinished trips are not tracked for any vehicle: the page says so once, under About these
 	// figures, and its CSV section stays available by address.
 	const sections: VehicleSection[] = id
@@ -67,7 +72,7 @@ export type VehicleLastSeen =
 
 export async function readVehicleLastSeen(
 	scope: EnginePeriod,
-	id: string,
+	id: VehicleId,
 ): Promise<VehicleLastSeen> {
 	const days = await getRecordAnswer(
 		{ path: '/measure', parameters: { measure: 'vehicles', vehicle: id, group: 'day' } },
@@ -120,9 +125,9 @@ export function vehicleLineBenchmark(assignments: RecordSeries, network: RecordS
 export function loadVehiclePage(
 	url: URL,
 	request: Request,
-	city: string,
+	city: CityId,
 	clock: FrameClock,
-	id?: string,
+	id?: VehicleId,
 	routeTypes?: readonly number[],
 ) {
 	const { mode, period, day_type, route_type } = parseAnswerFrameState(
@@ -173,7 +178,7 @@ export function vehicleCsv(
 ) {
 	const section = url.searchParams.get('section') ?? '';
 	const lang = language === 'fr' ? 'fr' : 'en';
-	if (id !== undefined && !validEntityId(id)) return missingRecordCsv(lang, 'VEHICLE_NOT_FOUND');
+	if (id !== undefined && !validVehicleId(id)) return missingRecordCsv(lang, 'VEHICLE_NOT_FOUND');
 	if (!Object.hasOwn(queries, section) || (section === 'fleet') === Boolean(id))
 		return invalidRecordCsv(lang);
 	return recordCsvResponse(

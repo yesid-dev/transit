@@ -7,6 +7,7 @@
 		CaptureScopeRefreshing,
 		fetchCaptureSnapshot,
 		type CaptureSnapshot,
+		type CityId,
 	} from './captureSnapshot.ts';
 	import { livePause } from './livePause.ts';
 	import { canPoll, watchPollLifecycle } from './livePoll.ts';
@@ -21,7 +22,7 @@
 		children,
 		pending,
 	}: {
-		city: string | null;
+		city: CityId | null;
 		capture: Awaitable<CaptureSnapshot | null>;
 		children: Snippet<[CaptureSnapshot | null, number, boolean]>;
 		pending: Snippet;

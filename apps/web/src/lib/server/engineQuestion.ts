@@ -1,3 +1,4 @@
+import type { BlockId, CityId, LineId, VehicleId } from '../../../../../contracts/v2.ts';
 import { DEFAULT_FLEET_SUPPLY_STEP, type FleetSupplyStep } from '#lib/engine/questionCatalogue.ts';
 import type { MapDayType } from '#lib/filters/mapReadings.ts';
 import type { FrameCuts } from '#lib/site/frameState.ts';
@@ -7,7 +8,7 @@ export const QUESTION_ORIGIN = 'https://data.yesid.dev';
 
 export type EnginePeriod = DateWindow &
 	FrameCuts & {
-		city: string;
+		city: CityId;
 		visitorIp?: string | null;
 	};
 export type EngineQuestion = { path: string; parameters: Record<string, string> };
@@ -75,15 +76,15 @@ export function questionUrl({ path, parameters }: EngineQuestion, origin = QUEST
 	return url;
 }
 
-export function cityQuestion(city: string, path: string): EngineQuestion {
+export function cityQuestion(city: CityId, path: string): EngineQuestion {
 	return { path: `/${encodeURIComponent(city)}${path}`, parameters: {} };
 }
 
 export function scheduleDiffQuestion(
-	city: string,
+	city: CityId,
 	before: string,
 	after: string,
-	cuts: { line?: string; direction?: '0' | '1'; format?: 'csv'; lang?: 'en' | 'fr' } = {},
+	cuts: { line?: LineId; direction?: '0' | '1'; format?: 'csv'; lang?: 'en' | 'fr' } = {},
 ): EngineQuestion {
 	const parameters: Record<string, string> = { before, after };
 	if (cuts.line) parameters.line = cuts.line;
@@ -181,20 +182,25 @@ export function gpsIntegrityQuestion(period: EnginePeriod) {
 	return periodQuestion(period, '/gps-integrity');
 }
 
+export type BlocksSelector =
+	| { block: BlockId; vehicle?: never; line?: never }
+	| { vehicle: VehicleId; block?: never; line?: never }
+	| { line: LineId; block?: never; vehicle?: never };
+
 export function blocksQuestion(
-	city: string,
+	city: CityId,
 	date: string,
-	selector: { block?: string; vehicle?: string; line?: string },
+	selector: BlocksSelector,
 ): EngineQuestion {
 	const parameters: Record<string, string> = { date };
-	if (selector.block) parameters.block = selector.block;
-	else if (selector.vehicle) parameters.vehicle = selector.vehicle;
-	else if (selector.line) parameters.line = selector.line;
+	if ('block' in selector && selector.block) parameters.block = selector.block;
+	else if ('vehicle' in selector && selector.vehicle) parameters.vehicle = selector.vehicle;
+	else if ('line' in selector && selector.line) parameters.line = selector.line;
 	return { ...cityQuestion(city, '/blocks'), parameters };
 }
 
 export function fleetSupplyQuestion(
-	city: string,
+	city: CityId,
 	date: string,
 	step: FleetSupplyStep = DEFAULT_FLEET_SUPPLY_STEP,
 ): EngineQuestion {
@@ -208,17 +214,17 @@ export function fleetSupplyQuestion(
 export const methodQuestion: EngineQuestion = { path: '/how-we-measure', parameters: {} };
 export const citiesQuestion: EngineQuestion = { path: '/cities', parameters: {} };
 
-export function scheduleQuestion(city: string) {
+export function scheduleQuestion(city: CityId) {
 	return cityQuestion(city, '/schedule-index');
 }
 
 export function mapRecordQuestion(
 	period: EnginePeriod,
-	line?: string,
+	line?: LineId,
 	direction?: string,
 	layer?: 'corridors' | 'clear-run' | 'speed' | 'waits',
 	cuts?: {
-		lines?: readonly string[];
+		lines?: readonly LineId[];
 		vehicleType?: number;
 		hours?: readonly [number, number];
 		dayType?: MapDayType;

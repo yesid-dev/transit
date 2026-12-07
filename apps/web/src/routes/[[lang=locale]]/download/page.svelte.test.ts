@@ -1,9 +1,14 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { expect, it, vi } from 'vitest';
 import { downloadLayouts, downloadTables } from '#lib/features/record/downloadTables.ts';
+import { parseCityId } from '#lib/engine/cityId.ts';
 import { tableName } from '#lib/features/record/dataHealthText.ts';
 import Page from './+page.svelte';
 import { defined } from '../../../tests/defined.ts';
+
+const OCTRANSPO = parseCityId('octranspo');
+const STM = parseCityId('stm');
+const DEMO = parseCityId('demo');
 
 const { language } = vi.hoisted(() => ({ language: { value: 'en' as 'en' | 'fr' } }));
 vi.mock('#lib/i18n/index.ts', async (importOriginal) => ({
@@ -49,7 +54,7 @@ it.each(cases)(
 		render(Page, {
 			props: {
 				data: {
-					providerId: 'octranspo',
+					providerId: OCTRANSPO,
 					city,
 					period: { from: '2026-11-19', to: day, preset: null },
 					window: { from: '2026-11-19', to: day },
@@ -60,7 +65,7 @@ it.each(cases)(
 						busy: false,
 						listings: [
 							{
-								city: 'octranspo',
+								city: OCTRANSPO,
 								service_date: day,
 								cleaning_version: version,
 								status: 'complete' as const,
@@ -70,7 +75,7 @@ it.each(cases)(
 								licence,
 							},
 							{
-								city: 'octranspo',
+								city: OCTRANSPO,
 								service_date: '2026-11-19',
 								cleaning_version: version,
 								status: 'missing' as const,
@@ -171,7 +176,7 @@ it.each([
 	const { container } = render(Page, {
 		props: {
 			data: {
-				providerId: 'stm',
+				providerId: STM,
 				city: null,
 				period,
 				window: { from: period.from, to: period.to },
@@ -181,7 +186,7 @@ it.each([
 					unavailable: false,
 					busy: false,
 					listings: dates.map((date, i) => ({
-						city: 'stm',
+						city: STM,
 						service_date: date,
 						cleaning_version: '12',
 						status: 'complete' as const,
@@ -218,7 +223,7 @@ it.each([
 		const { container } = render(Page, {
 			props: {
 				data: {
-					providerId: 'octranspo',
+					providerId: OCTRANSPO,
 					city: { city: 'Ottawa', operator: 'OC Transpo' },
 					period: { from: day, to: day, preset: null },
 					window: { from: day, to: day },
@@ -292,7 +297,7 @@ it.each([
 		render(Page, {
 			props: {
 				data: {
-					providerId: 'stm',
+					providerId: STM,
 					city: { city: 'Montréal', operator: 'STM' },
 					period: { from: defined(dates[0]), to: defined(dates.at(-1)), preset: null },
 					window: { from: defined(dates[0]), to: defined(dates.at(-1)) },
@@ -302,7 +307,7 @@ it.each([
 						unavailable,
 						busy: false,
 						listings: dates.map((date, i) => ({
-							city: 'stm',
+							city: STM,
 							service_date: date,
 							cleaning_version: '12',
 							status: 'complete' as const,
@@ -336,7 +341,7 @@ it('waits for its turn, never says unavailable, when the method list is busy', a
 		busy: false,
 		listings: [
 			{
-				city: 'stm',
+				city: STM,
 				service_date: day,
 				cleaning_version: '12',
 				status: 'complete' as const,
@@ -351,7 +356,7 @@ it('waits for its turn, never says unavailable, when the method list is busy', a
 		render(Page, {
 			props: {
 				data: {
-					providerId: 'stm',
+					providerId: STM,
 					city: null,
 					period: { from: day, to: day, preset: null },
 					window: { from: day, to: day },
@@ -377,7 +382,7 @@ it('renders the DuckLake archive coverage summary from the openDataCatalog answe
 	const view = render(Page, {
 		props: {
 			data: {
-				providerId: 'demo',
+				providerId: DEMO,
 				city: { city: 'Demo', operator: 'Demo Transit' },
 				period: { from: '2026-12-05', to: '2026-12-06', preset: null },
 				window: { from: '2026-12-05', to: '2026-12-06' },
@@ -408,7 +413,7 @@ it('renders the DuckLake archive coverage summary from the openDataCatalog answe
 						summary: { providers: 1, days: 2, files: 16, total_bytes: 4_800_000 },
 						providers: [
 							{
-								id: 'demo',
+								id: DEMO,
 								name: 'Demo Transit',
 								timezone: 'America/Toronto',
 								labels: {
@@ -436,7 +441,7 @@ it('renders the DuckLake archive coverage summary from the openDataCatalog answe
 					busy: false,
 					listings: [
 						{
-							city: 'demo',
+							city: DEMO,
 							service_date: '2026-12-06',
 							cleaning_version: '13',
 							status: 'complete' as const,

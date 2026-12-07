@@ -1,3 +1,4 @@
+import type { StopId } from '../../../../../contracts/v2.ts';
 import {
 	getRecordAnswer,
 	type EnginePeriod,
@@ -20,7 +21,7 @@ export const stopRecordQueries = {
 
 export type StopSection = keyof typeof stopRecordQueries | 'delay';
 
-export function stopRecordQuery(section: StopSection, stop: string): RecordQuery {
+export function stopRecordQuery(section: StopSection, stop: StopId): RecordQuery {
 	return {
 		path: '/measure',
 		parameters: {
@@ -32,7 +33,7 @@ export function stopRecordQuery(section: StopSection, stop: string): RecordQuery
 
 function readStopRecord(
 	scope: EnginePeriod,
-	stop: string,
+	stop: StopId,
 	only?: ReadonlySet<string>,
 	identity?: Promise<EntityIdentity>,
 ) {
@@ -94,19 +95,19 @@ type StopRecord = Complete<ReturnType<typeof readStopRecord>>;
 /** The stop's readings; with `only`, just the named readings, asked again. */
 export function loadStopRecord(
 	scope: EnginePeriod,
-	stop: string,
+	stop: StopId,
 	only: ReadonlySet<string>,
 ): Partial<StopRecord>;
 // Last, so `ReturnType` names the whole record.
 export function loadStopRecord(
 	scope: EnginePeriod,
-	stop: string,
+	stop: StopId,
 	only?: undefined,
 	identity?: Promise<EntityIdentity>,
 ): StopRecord;
 export function loadStopRecord(
 	scope: EnginePeriod,
-	stop: string,
+	stop: StopId,
 	only?: ReadonlySet<string>,
 	identity?: Promise<EntityIdentity>,
 ) {

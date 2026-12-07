@@ -1,3 +1,4 @@
+import type { CityId, LineId, VehicleId } from '../../../../../contracts/v2.ts';
 import type { FleetSupplyStep } from '#lib/engine/questionCatalogue.ts';
 import type { CaptureScope } from '#lib/live/captureSnapshot.ts';
 import {
@@ -18,6 +19,7 @@ import {
 	overviewRankingQuestion,
 	periodQuestion,
 	scheduleDiffQuestion,
+	type BlocksSelector,
 	type EnginePeriod,
 	type FinderQuestionParameters,
 	type RecordQuery,
@@ -81,7 +83,7 @@ import {
 } from './engineTransport.ts';
 import { cachedCityCatalog, cachedScheduleEdition } from './timetable.ts';
 
-export type { EnginePeriod, RecordQuery } from './engineQuestion.ts';
+export type { BlocksSelector, EnginePeriod, RecordQuery } from './engineQuestion.ts';
 export type {
 	BlockShifts,
 	DataHealthAnswer,
@@ -127,7 +129,7 @@ export async function getEngineHealth() {
 }
 
 export async function getCaptureResponse(
-	city: string,
+	city: CityId,
 	requestSignal: AbortSignal,
 	visitorIp?: string | null,
 	scope?: CaptureScope,
@@ -188,7 +190,7 @@ export function getDelayDistribution(period: EnginePeriod, cuts: DelayDistributi
 	);
 }
 
-export function getVehicleDayAnswers(vehicle: string, period: EnginePeriod) {
+export function getVehicleDayAnswers(vehicle: VehicleId, period: EnginePeriod) {
 	const parameters = { measure: 'vehicles', vehicle } as const;
 	const grouped = { ...parameters, group: 'day' } as const;
 	const bundle = periodQuery(
@@ -257,7 +259,7 @@ export function getRecordDataHealth(period: EnginePeriod) {
  * the audit is an extra card, so its absence never fails the page that asks for it.
  */
 export async function getFeedValidation(
-	city: string,
+	city: CityId,
 	visitorIp?: string | null,
 	signal?: AbortSignal,
 ): Promise<FeedValidationReport | null> {
@@ -281,10 +283,10 @@ export function getGpsIntegrity(period: EnginePeriod) {
 }
 
 export function getScheduleDiff(
-	city: string,
+	city: CityId,
 	before: string,
 	after: string,
-	options: { line?: string; direction?: '0' | '1'; visitorIp?: string | null } = {},
+	options: { line?: LineId; direction?: '0' | '1'; visitorIp?: string | null } = {},
 	signal?: AbortSignal,
 ) {
 	return recordQuery(
@@ -299,11 +301,11 @@ export function getScheduleDiff(
 }
 
 export async function getScheduleDiffCsv(
-	city: string,
+	city: CityId,
 	before: string,
 	after: string,
 	lang: 'en' | 'fr',
-	options: { line?: string; direction?: '0' | '1'; visitorIp?: string | null } = {},
+	options: { line?: LineId; direction?: '0' | '1'; visitorIp?: string | null } = {},
 	requestSignal?: AbortSignal,
 ) {
 	const timeout = AbortSignal.timeout(ENGINE_TIMEOUT_MS);
@@ -319,12 +321,12 @@ export async function getScheduleDiffCsv(
 	);
 }
 
-export function getSearchIndex(city: string, visitorIp?: string | null, signal?: AbortSignal) {
+export function getSearchIndex(city: CityId, visitorIp?: string | null, signal?: AbortSignal) {
 	return query(cityQuestion(city, '/search-index'), searchIndexSchema, visitorIp, false, signal);
 }
 
 export function getCachedVehicleIndex(
-	city: string,
+	city: CityId,
 	visitorIp?: string | null,
 	signal?: AbortSignal,
 ) {
@@ -334,19 +336,19 @@ export function getCachedVehicleIndex(
 }
 
 export function getBlockShifts(
-	city: string,
+	city: CityId,
 	date: string,
-	selector: { block?: string; vehicle?: string; line?: string; visitorIp?: string | null },
+	selector: BlocksSelector & { visitorIp?: string | null },
 	signal?: AbortSignal,
 ) {
 	return recordQuery(blocksQuestion(city, date, selector), blockShifts, selector.visitorIp, signal);
 }
 
 export async function getBlockShiftsCsv(
-	city: string,
+	city: CityId,
 	date: string,
 	lang: 'en' | 'fr',
-	selector: { block?: string; vehicle?: string; line?: string; visitorIp?: string | null },
+	selector: BlocksSelector & { visitorIp?: string | null },
 	signal?: AbortSignal,
 ) {
 	const question = blocksQuestion(city, date, selector);
@@ -359,7 +361,7 @@ export async function getBlockShiftsCsv(
 }
 
 export function getFleetSupply(
-	city: string,
+	city: CityId,
 	date: string,
 	options: { step?: FleetSupplyStep; visitorIp?: string | null } = {},
 	signal?: AbortSignal,
@@ -373,7 +375,7 @@ export function getFleetSupply(
 }
 
 export async function getFleetSupplyCsv(
-	city: string,
+	city: CityId,
 	date: string,
 	lang: 'en' | 'fr',
 	options: { step?: FleetSupplyStep; visitorIp?: string | null } = {},
@@ -392,13 +394,13 @@ export function getCityCatalog(visitorIp?: string | null) {
 	return cachedCityCatalog(visitorIp);
 }
 
-export function getScheduleEdition(city: string, visitorIp?: string | null, signal?: AbortSignal) {
+export function getScheduleEdition(city: CityId, visitorIp?: string | null, signal?: AbortSignal) {
 	return cachedScheduleEdition(city, visitorIp, signal);
 }
 
 export async function getScheduleMap(
-	city: string,
-	lines: readonly string[],
+	city: CityId,
+	lines: readonly LineId[],
 	visitorIp?: string | null,
 ) {
 	const question = cityQuestion(city, '/schedule-map');

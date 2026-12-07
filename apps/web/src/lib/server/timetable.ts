@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { VersionedCityCatalog } from '../../../../../contracts/v2.ts';
+import type { CityId, VersionedCityCatalog } from '../../../../../contracts/v2.ts';
 import { resolveProvider } from '#lib/providers/providers.ts';
 import { v1Provider } from '#lib/providers/config.ts';
 import { CityCatalogSchema } from '#lib/schemas/providers.ts';
@@ -26,7 +26,7 @@ let catalogRead: Promise<void> | undefined;
 let catalogRetryAt = 0;
 let discoveryFailed = false;
 const timetables = new Map<
-	string,
+	CityId,
 	{
 		edition: ScheduleEdition | null;
 		revision?: string;
@@ -54,7 +54,7 @@ function ensureCatalogRead(visitorIp: string | null, waitUntil?: (work: Promise<
 	}
 }
 
-function scheduleRevision(city: string, knownCatalog: Catalog | undefined) {
+function scheduleRevision(city: CityId, knownCatalog: Catalog | undefined) {
 	const provider = knownCatalog?.providers.find(({ id }) => id === city);
 	return provider && knownCatalog?.answer_revision && knownCatalog.cleaning_version !== undefined
 		? `${knownCatalog.cleaning_version}/${knownCatalog.answer_revision}/${provider.record_through ?? ''}`
@@ -62,7 +62,7 @@ function scheduleRevision(city: string, knownCatalog: Catalog | undefined) {
 }
 
 function readEdition(
-	city: string,
+	city: CityId,
 	knownCatalog: Catalog | undefined,
 	visitorIp: string | null,
 	waitUntil?: (work: Promise<void>) => void,
@@ -126,7 +126,7 @@ export async function cachedCityCatalog(visitorIp?: string | null): Promise<Cata
 }
 
 export async function cachedScheduleEdition(
-	city: string,
+	city: CityId,
 	visitorIp?: string | null,
 	signal?: AbortSignal,
 ): Promise<ScheduleEdition | null> {
@@ -195,7 +195,7 @@ export function readTimetable({
 	return {
 		loadCatalog,
 		lastCatalog,
-		async loadEdition(city: string) {
+		async loadEdition(city: CityId) {
 			if (!needsSchedule) return null;
 			const state =
 				speculative && city === likelyCity

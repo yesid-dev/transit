@@ -17,7 +17,7 @@ import { scheduledClock } from '#lib/site/presenter.ts';
 import { frameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
 import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
 import { localizeHref } from '#lib/i18n/index.ts';
-import { validEntityId } from '#lib/server/entityIdentity.ts';
+import { validEntityId, validTripId } from '#lib/server/entityIdentity.ts';
 import { READY_WAIT_MS, readyAnswers, streamed } from '#lib/server/readyAnswers.ts';
 import { fetchCaptureTripScope } from '#lib/live/captureSnapshot.ts';
 import { captureFeedHealth } from '#lib/live/feedHealth.ts';
@@ -135,8 +135,9 @@ export const load: PageServerLoad = async (event) => {
 						? streamed(
 								loadDepartureLive({ ...scope, from: today, to: today }, identity).then(
 									async (trips) => {
-										const selected =
-											!requestedTrip || trips.includes(requestedTrip)
+										const selected = !requestedTrip
+											? null
+											: validTripId(requestedTrip) && trips.includes(requestedTrip)
 												? requestedTrip
 												: await publishedDepartureTrip(
 														providerId,

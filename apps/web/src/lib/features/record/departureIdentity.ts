@@ -1,3 +1,4 @@
+import type { CityId, LineId, TripId } from '../../../../../../contracts/v2.ts';
 import type { Locale } from '#lib/i18n/index.ts';
 import { frameLink } from '#lib/site/frameRoutes.ts';
 import type { FrameMode } from '#lib/site/frameState.ts';
@@ -13,7 +14,7 @@ export function departureIdentity(line: unknown, direction: unknown, departure: 
 		!/^\d{2,6}:[0-5]\d:[0-5]\d$/.test(departure)
 	)
 		return null;
-	return { line, direction, departure };
+	return { line: line as LineId, direction, departure };
 }
 
 export type DepartureIdentity = NonNullable<ReturnType<typeof departureIdentity>>;
@@ -31,12 +32,17 @@ export function canonicalDepartureHref(url: URL, identity: DepartureIdentity) {
 	return path === url.pathname ? null : path + url.search;
 }
 
-export function isDepartureTripId(trip: string | null): trip is string {
+export function isDepartureTripId(trip: string | null): trip is TripId {
 	return Boolean(trip && trip.length <= 256 && trip === trip.trim() && !/[^\S ]|\p{C}/u.test(trip));
 }
 
 /** Live departures remain reachable by an opaque trip ID when their timetable key is absent. */
-export function departureByTripHref(source: URL, locale: Locale, city: string, trip: string) {
+export function departureByTripHref(
+	source: URL,
+	locale: Locale,
+	city: CityId | string,
+	trip: string,
+) {
 	if (!isDepartureTripId(trip)) return null;
 	return frameLink('/departure/trip', {
 		locale,
@@ -50,12 +56,12 @@ export function departureByTripHref(source: URL, locale: Locale, city: string, t
 export function departureHref(
 	source: URL,
 	locale: Locale,
-	city: string,
+	city: CityId | string,
 	line: string,
 	direction: number | null,
 	departure: string,
 	mode: FrameMode = 'record',
-	trip?: string,
+	trip?: TripId | string,
 ) {
 	const identity = departureIdentity(line, direction, departure);
 	if (!identity) return null;

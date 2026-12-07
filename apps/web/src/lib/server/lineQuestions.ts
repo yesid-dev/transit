@@ -1,3 +1,4 @@
+import type { LineId } from '../../../../../contracts/v2.ts';
 import { alertDetailsAllowed } from '#lib/features/alerts/alertDetailsAllowed.ts';
 import type { DateWindow } from '#lib/record/window.ts';
 import type { RecordQuery } from './engineQuestion.ts';
@@ -29,12 +30,12 @@ export type LineDirection = '0' | '1' | null;
  * A line screen's question for one section, with the line's cuts. Its direction and alert
  * details are cuts too, which never change the form of its answer.
  */
-type LineParameters = { [S in LineSection]: (typeof lineRecordQueries)[S] & { line: string } };
+type LineParameters = { [S in LineSection]: (typeof lineRecordQueries)[S] & { line: LineId } };
 export type LineQuery<S extends LineSection = LineSection> = RecordQuery<LineParameters[S]>;
 
 export function lineRecordQuery<S extends LineSection>(
 	section: S,
-	line: string,
+	line: LineId,
 	direction: LineDirection,
 ): LineQuery<S> {
 	const parameters = lineRecordQueries[section];
@@ -53,7 +54,7 @@ export function lineRecordQuery<S extends LineSection>(
 
 export function lineScreenQuery<S extends LineSection>(
 	section: S,
-	line: string,
+	line: LineId,
 	direction: LineDirection,
 	period: DateWindow,
 ): LineQuery<S> {
@@ -63,7 +64,7 @@ export function lineScreenQuery<S extends LineSection>(
 		: query;
 }
 
-export function lineDirectionalFrequency(line: string) {
+export function lineDirectionalFrequency(line: LineId) {
 	return {
 		path: '/measure',
 		parameters: { ...lineScheduleQueries.frequency, line, group: 'direction' },

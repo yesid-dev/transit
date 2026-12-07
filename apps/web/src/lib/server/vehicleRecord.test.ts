@@ -9,6 +9,8 @@ vi.mock('./engine.ts', () => ({ getRecordAnswer, getRecordSeries, getVehicleDayA
 vi.mock('./recordCsv.ts', () => ({ recordCsvResponse: vi.fn() }));
 
 import { frameClock } from '#lib/site/frameState.ts';
+import { parseCityId } from '#lib/engine/cityId.ts';
+import { vehicleIdSchema } from '#lib/schemas/types.ts';
 import { loadVehiclePage } from './vehicleRecord.ts';
 
 const dates = 'recordFrom=2026-11-08&recordTo=2026-11-14';
@@ -16,14 +18,19 @@ const now = new Date('2026-11-20T15:00:00Z');
 const request = new Request('https://transit1.yesid.dev', {
 	headers: { 'cf-connecting-ip': '192.0.2.24' },
 });
-const scope = { city: 'test-city', from: '2026-11-08', to: '2026-11-14', visitorIp: '192.0.2.24' };
+const scope = {
+	city: parseCityId('test-city'),
+	from: '2026-11-08',
+	to: '2026-11-14',
+	visitorIp: '192.0.2.24',
+};
 const load = (path: string, id?: string) =>
 	loadVehiclePage(
 		new URL(path, request.url),
 		request,
 		scope.city,
 		frameClock({ timezone: 'UTC' }, now),
-		id,
+		id === undefined ? undefined : vehicleIdSchema().parse(id),
 	);
 
 beforeEach(() => {

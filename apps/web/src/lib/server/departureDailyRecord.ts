@@ -18,9 +18,11 @@ import { readingFilter } from './readingFilter.ts';
 import { dailyQuestions, type DailySection } from './screenQuestions.ts';
 import {
 	archivePeriod,
-	validEntityId,
+	validTripId,
+	type CityId,
 	type EntityIdentity,
 	type IdentityScope,
+	type TripId,
 } from './entityIdentity.ts';
 import type { FrameClock } from '#lib/site/frameState.ts';
 export { dailyQuery, type DailySection } from './screenQuestions.ts';
@@ -174,12 +176,12 @@ export async function loadDepartureLive(period: EnginePeriod, identity: Departur
 }
 
 export async function publishedDepartureTrip(
-	city: string,
+	city: CityId,
 	trip: string,
 	identity: DepartureIdentity,
 	visitorIp?: string | null,
-) {
-	if (!validEntityId(trip)) return null;
+): Promise<TripId | null> {
+	if (!validTripId(trip)) return null;
 	const question = cityQuestion(city, '/live-trips');
 	question.parameters.trip = trip;
 	const result = await query(question, captureTripScopeSchema, visitorIp);

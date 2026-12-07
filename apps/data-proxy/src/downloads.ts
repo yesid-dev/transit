@@ -2,6 +2,7 @@ import {
   isDownloadDayReason,
   isDownloadDayStatus,
   isDownloadUnmeasuredReason,
+  type CityId,
   type DownloadDayListing,
   type DownloadDayReason,
   type DownloadDayStatus,
@@ -226,7 +227,7 @@ async function downloadFile(
 }
 
 function buildDayListing(
-  city: string,
+  city: CityId,
   date: string,
   version: string,
   terms: DownloadLicence,
@@ -371,8 +372,8 @@ export async function serveDownload(
           return null;
         }
         try {
-          const rawDay = await readDay(bucket, ctx, url.origin, city, date, version, today);
-          return buildDayListing(city, date, version, terms, provider, rawDay);
+          const rawDay = await readDay(bucket, ctx, url.origin, provider.id, date, version, today);
+          return buildDayListing(provider.id, date, version, terms, provider, rawDay);
         } catch {
           unavailable = true;
           return null;
@@ -383,7 +384,7 @@ export async function serveDownload(
         return message(404, "download licence unavailable");
       }
       const rangeListing: DownloadRangeListing = {
-        city,
+        city: provider.id,
         from: requestedRange.from,
         to: requestedRange.to,
         cleaning_version: version,
@@ -396,8 +397,8 @@ export async function serveDownload(
     const date = referenceDate;
     const terms = downloadLicence(provider, date);
     if (!terms) return message(404, "download licence unavailable");
-    const rawDay = await readDay(bucket, ctx, url.origin, city, date, version, today);
-    const listing = buildDayListing(city, date, version, terms, provider, rawDay);
+    const rawDay = await readDay(bucket, ctx, url.origin, provider.id, date, version, today);
+    const listing = buildDayListing(provider.id, date, version, terms, provider, rawDay);
     if (!name) {
       return noStoreJson(listing, { headers: HEADERS });
     }

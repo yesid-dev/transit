@@ -168,7 +168,9 @@ export function captureDepartures(
 ): StopDeparturesFile & CaptureEvidence {
 	const trips = projectedTrips ?? captureTrips(report, now);
 	const stops = new Map<string, StopDeparture[]>();
-	const descriptions = new Map(report.trip_updates.map((trip) => [trip.trip_id, trip]));
+	const descriptions = new Map<string, CaptureTripReport['trip_updates'][number]>(
+		report.trip_updates.map((trip) => [trip.trip_id, trip]),
+	);
 	for (const [tripId, trip] of Object.entries(trips.trips)) {
 		const description = descriptions.get(tripId);
 		for (const stop of trip.stops ?? []) {

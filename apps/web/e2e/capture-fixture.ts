@@ -6,9 +6,28 @@ import type {
 	CaptureFamily,
 	CaptureSnapshot,
 	CaptureTripReport,
+	CityId,
+	LineId,
+	StopId,
+	TripId,
+	VehicleId,
 } from '../src/lib/live/captureSnapshot';
 
+const brand = <T extends string>(value: string): T => value as T;
+
 export type CaptureAlert = NonNullable<CaptureSnapshot['alerts']>[number];
+export type CaptureAlertFixture = Omit<CaptureAlert, 'routes' | 'stops'> & {
+	routes: readonly string[];
+	stops: readonly string[];
+};
+
+export function captureAlert(alert: CaptureAlertFixture): CaptureAlert {
+	return {
+		...alert,
+		routes: alert.routes.map((id) => brand<LineId>(id)),
+		stops: alert.stops.map((id) => brand<StopId>(id)),
+	};
+}
 
 export const captureUrl = /\/api\/live\?city=[a-z0-9_-]+$/;
 export const liveTripsUrl = /\/api\/live-trips\?city=[a-z0-9_-]+&/;
@@ -41,18 +60,37 @@ type Prediction = {
 	scheduled_utc?: string | null;
 };
 
-export function captureVehicle(at: number, overrides: Partial<Vehicle> = {}): Vehicle {
+type VehicleOverrides = Omit<
+	Partial<Vehicle>,
+	'id' | 'vehicle_id' | 'route_id' | 'trip_id' | 'stop_id'
+> & {
+	id?: string;
+	vehicle_id?: string | null;
+	route_id?: string | null;
+	trip_id?: string | null;
+	stop_id?: string | null;
+};
+
+export function captureVehicle(at: number, overrides: VehicleOverrides = {}): Vehicle {
+	const {
+		id = 'report-40061',
+		vehicle_id = '40061',
+		route_id = '24',
+		trip_id = 'T1',
+		stop_id = 'S1',
+		...rest
+	} = overrides;
 	return {
-		id: 'report-40061',
-		vehicle_id: '40061',
-		route_id: '24',
-		trip_id: 'T1',
+		id: brand<VehicleId>(id),
+		vehicle_id: vehicle_id === null ? null : brand<VehicleId>(vehicle_id),
+		route_id: route_id === null ? null : brand<LineId>(route_id),
+		trip_id: trip_id === null ? null : brand<TripId>(trip_id),
 		start_date: null,
 		start_time: null,
 		direction_id: 1,
 		status: 1,
 		delay: 240,
-		stop_id: 'S1',
+		stop_id: stop_id === null ? null : brand<StopId>(stop_id),
 		stop_sequence: 1,
 		occupancy: 2,
 		occupancy_percentage: null,
@@ -61,7 +99,7 @@ export function captureVehicle(at: number, overrides: Partial<Vehicle> = {}): Ve
 		bearing: null,
 		speed_mps: null,
 		observed_at: new Date(at).toISOString(),
-		...overrides,
+		...rest,
 	};
 }
 
@@ -72,15 +110,15 @@ export function captureTrip(
 	delay: number | null = null,
 ): TripUpdate {
 	return {
-		trip_id: id,
-		route_id: route,
+		trip_id: brand<TripId>(id),
+		route_id: route === null ? null : brand<LineId>(route),
 		direction_id: null,
 		start_date: null,
 		start_time: null,
 		relationship: 0,
 		delay,
 		stops: stops.map(({ stop, eta_utc, delay_min, scheduled_utc }, i) => ({
-			stop_id: stop,
+			stop_id: brand<StopId>(stop),
 			sequence: i + 1,
 			arrival: null,
 			departure: Math.floor(Date.parse(eta_utc) / 1_000),
@@ -102,7 +140,7 @@ export function captureTripReport(
 ): CaptureTripReport {
 	return {
 		version: 2,
-		city,
+		city: brand<CityId>(city),
 		feed: {
 			family: 'trip_updates',
 			fresh_for_seconds: 90,
@@ -256,12 +294,24 @@ export function layoutCapture(city: string, overrides: Partial<Vehicle> = {}) {
 	});
 }
 
+type VehicleFixture = Omit<Vehicle, 'id' | 'vehicle_id' | 'route_id' | 'trip_id' | 'stop_id'> & {
+	id: string;
+	vehicle_id: string | null;
+	route_id: string | null;
+	trip_id: string | null;
+	stop_id: string | null;
+};
+
 export function captureFixture(
 	at: number,
-	options: Partial<
-		Pick<CaptureSnapshot, 'city' | 'vehicle_positions' | 'alerts' | 'non_responding_by_route'>
-	> = {},
+	options: {
+		city?: string;
+		vehicle_positions?: readonly VehicleFixture[] | null;
+		alerts?: readonly CaptureAlertFixture[] | null;
+		non_responding_by_route?: readonly { route_id: string; count: number }[] | null;
+	} = {},
 ): CaptureSnapshot {
+	const { city = 'stm', vehicle_positions, alerts, non_responding_by_route } = options;
 	const timestamp = new Date(at).toISOString();
 	const feed = (family: CaptureFamily, fresh_for_seconds: number) => ({
 		family,
@@ -273,7 +323,7 @@ export function captureFixture(
 	});
 	return {
 		version: 2,
-		city: 'stm',
+		city: brand<CityId>(city),
 		published_at: timestamp,
 		stable_vehicle_ids: true,
 		feeds: {
@@ -281,8 +331,36 @@ export function captureFixture(
 			trip_updates: feed('trip_updates', 90),
 			i3_alerts: feed('alerts', 900),
 		},
-		vehicle_positions: [],
-		alerts: [],
-		...options,
+		vehicle_positions:
+			vehicle_positions === undefined
+				? []
+				: vehicle_positions === null
+					? null
+					: vehicle_positions.map((position) => ({
+							...position,
+							id: brand<VehicleId>(position.id),
+							vehicle_id:
+								position.vehicle_id === null ? null : brand<VehicleId>(position.vehicle_id),
+							route_id: position.route_id === null ? null : brand<LineId>(position.route_id),
+							trip_id: position.trip_id === null ? null : brand<TripId>(position.trip_id),
+							stop_id: position.stop_id === null ? null : brand<StopId>(position.stop_id),
+						})),
+		alerts:
+			alerts === undefined
+				? []
+				: alerts === null
+					? null
+					: alerts.map((alert) => captureAlert(alert)),
+		...(non_responding_by_route !== undefined
+			? {
+					non_responding_by_route:
+						non_responding_by_route === null
+							? null
+							: non_responding_by_route.map((entry) => ({
+									route_id: brand<LineId>(entry.route_id),
+									count: entry.count,
+								})),
+				}
+			: {}),
 	};
 }

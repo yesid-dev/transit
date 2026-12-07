@@ -1,18 +1,20 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { parseCityId } from '#lib/engine/cityId.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 
 const { query } = vi.hoisted(() => ({ query: vi.fn() }));
 vi.mock('./engineTransport.ts', () => ({ query }));
 
+const DEMO = parseCityId('demo');
 let readTimetable: typeof import('./timetable.ts').readTimetable;
 let cachedCityCatalog: typeof import('./timetable.ts').cachedCityCatalog;
 let cachedScheduleEdition: typeof import('./timetable.ts').cachedScheduleEdition;
 const edition: ScheduleEdition = { date: '2026-11-22', routes: [], stops: [] };
 const catalog = {
-	default_provider: 'demo',
+	default_provider: DEMO,
 	cleaning_version: 6,
 	answer_revision: '0123456789abcdef',
-	providers: [{ id: 'demo', record_through: '2026-11-22' }],
+	providers: [{ id: DEMO, record_through: '2026-11-22' }],
 };
 const answer = <T>(value: T) => ({ kind: 'answer', answer: value });
 const options = {
@@ -40,7 +42,7 @@ it('starts the catalogue and timetable together and applies a single cold boot b
 	const firstDraw = boot
 		.loadCatalog()
 		.catch(() => null)
-		.then(() => boot.loadEdition('demo'));
+		.then(() => boot.loadEdition(DEMO));
 	await vi.advanceTimersByTimeAsync(1500);
 	await expect(firstDraw).resolves.toBeNull();
 });
@@ -55,13 +57,13 @@ it('keeps the checked timetable through ordinary requests and during a revision 
 	);
 	const first = readTimetable(options);
 	await first.loadCatalog();
-	await expect(first.loadEdition('demo')).resolves.toBe(edition);
+	await expect(first.loadEdition(DEMO)).resolves.toBe(edition);
 	// The speculative read was started before the first known revision.
 	const warm = readTimetable(options);
-	await warm.loadEdition('demo');
+	await warm.loadEdition(DEMO);
 	await Promise.resolve();
 	query.mockClear();
-	await expect(readTimetable(options).loadEdition('demo')).resolves.toBe(edition);
+	await expect(readTimetable(options).loadEdition(DEMO)).resolves.toBe(edition);
 	expect(query).not.toHaveBeenCalled();
 
 	await vi.advanceTimersByTimeAsync(30_000);
@@ -70,20 +72,20 @@ it('keeps the checked timetable through ordinary requests and during a revision 
 	readTimetable(options);
 	await Promise.resolve();
 	const changed = readTimetable(options);
-	await expect(changed.loadEdition('demo')).resolves.toBe(edition);
+	await expect(changed.loadEdition(DEMO)).resolves.toBe(edition);
 	expect(query.mock.calls.map(([question]) => question.path)).toEqual([
 		'/cities',
 		'/demo/schedule-index',
 	]);
 	refresh.resolve({ ...answer({ schedule: edition }), cacheStale: true });
 	await vi.advanceTimersByTimeAsync(0);
-	await expect(readTimetable(options).loadEdition('demo')).resolves.toBe(edition);
+	await expect(readTimetable(options).loadEdition(DEMO)).resolves.toBe(edition);
 
 	await vi.advanceTimersByTimeAsync(30_000);
 	schedule = Promise.resolve(answer({ schedule: newEdition }));
 	readTimetable(options);
 	await vi.advanceTimersByTimeAsync(0);
-	await expect(readTimetable(options).loadEdition('demo')).resolves.toBe(newEdition);
+	await expect(readTimetable(options).loadEdition(DEMO)).resolves.toBe(newEdition);
 });
 
 it('reuses the Worker cache across cachedCityCatalog, cachedScheduleEdition and readTimetable', async () => {
@@ -92,7 +94,7 @@ it('reuses the Worker cache across cachedCityCatalog, cachedScheduleEdition and 
 	);
 	const loadedCatalog = await cachedCityCatalog(null);
 	expect(loadedCatalog).toEqual(catalog);
-	expect(await cachedScheduleEdition('demo', null)).toBe(edition);
+	expect(await cachedScheduleEdition(DEMO, null)).toBe(edition);
 	expect(query.mock.calls.map(([question]) => question.path)).toEqual([
 		'/cities',
 		'/demo/schedule-index',
@@ -100,23 +102,23 @@ it('reuses the Worker cache across cachedCityCatalog, cachedScheduleEdition and 
 
 	query.mockClear();
 	expect(await cachedCityCatalog(null)).toEqual(catalog);
-	expect(await cachedScheduleEdition('demo', null)).toBe(edition);
-	expect(await readTimetable(options).loadEdition('demo')).toBe(edition);
+	expect(await cachedScheduleEdition(DEMO, null)).toBe(edition);
+	expect(await readTimetable(options).loadEdition(DEMO)).toBe(edition);
 	expect(query).not.toHaveBeenCalled();
 });
 
 it('fetches fresh schedules when the catalog has no answer_revision', async () => {
 	const revisionlessCatalog = {
-		default_provider: 'demo',
+		default_provider: DEMO,
 		cleaning_version: 12,
-		providers: [{ id: 'demo', record_through: '2026-11-21' }],
+		providers: [{ id: DEMO, record_through: '2026-11-21' }],
 	};
 	query.mockImplementation(({ path }) =>
 		Promise.resolve(answer(path === '/cities' ? revisionlessCatalog : { schedule: edition })),
 	);
-	await expect(readTimetable(options).loadEdition('demo')).resolves.toBe(edition);
+	await expect(readTimetable(options).loadEdition(DEMO)).resolves.toBe(edition);
 	query.mockClear();
-	await expect(readTimetable(options).loadEdition('demo')).resolves.toBe(edition);
+	await expect(readTimetable(options).loadEdition(DEMO)).resolves.toBe(edition);
 	expect(query.mock.calls.map(([question]) => question.path)).toEqual(['/demo/schedule-index']);
 });
 
@@ -128,7 +130,7 @@ it('passes caller AbortSignal through cachedScheduleEdition without leaving a sh
 	});
 	query.mockResolvedValueOnce(answer({ schedule: edition }));
 
-	await expect(cachedScheduleEdition('demo', null, controller.signal)).resolves.toBeNull();
-	await expect(cachedScheduleEdition('demo', null)).resolves.toBe(edition);
+	await expect(cachedScheduleEdition(DEMO, null, controller.signal)).resolves.toBeNull();
+	await expect(cachedScheduleEdition(DEMO, null)).resolves.toBe(edition);
 	expect(query).toHaveBeenCalledTimes(2);
 });

@@ -2,6 +2,20 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 /** @typedef {import('./capture-fixture.ts').CaptureAlert} CaptureAlert */
+/** @typedef {import('../src/lib/live/captureSnapshot.ts').LineId} LineId */
+/** @typedef {import('../src/lib/live/captureSnapshot.ts').StopId} StopId */
+
+/**
+ * @param {string} id
+ * @returns {LineId}
+ */
+const asLineId = (id) => /** @type {LineId} */ (id);
+
+/**
+ * @param {string} id
+ * @returns {StopId}
+ */
+const asStopId = (id) => /** @type {StopId} */ (id);
 
 /**
  * The fixture item a list must hold; a missing one fails loudly. Plain Node loads this module
@@ -71,7 +85,7 @@ export function stmAlertFixtures(total) {
 				cause: null,
 				effect: null,
 				severity: null,
-				routes: manyLines
+				routes: (manyLines
 					? [
 							id,
 							...displayLines
@@ -79,8 +93,9 @@ export function stmAlertFixtures(total) {
 								.slice(0, 9)
 								.map((line) => line.id),
 						]
-					: [id],
-				stops,
+					: [id]
+				).map(asLineId),
+				stops: stops.map(asStopId),
 			};
 		},
 	);
@@ -154,8 +169,8 @@ export function alertFixtures(total) {
 				cause: 'CONSTRUCTION',
 				effect: index === 1 ? null : defined(effects[index % effects.length], 'an alert effect'),
 				severity: null,
-				routes: index === 2 ? lines : [defined(lines[line], 'an alert line')],
-				stops: index % 4 === 0 ? ['51234'] : [],
+				routes: (index === 2 ? lines : [defined(lines[line], 'an alert line')]).map(asLineId),
+				stops: (index % 4 === 0 ? ['51234'] : []).map(asStopId),
 			};
 		},
 	);

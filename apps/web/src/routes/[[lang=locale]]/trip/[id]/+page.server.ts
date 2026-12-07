@@ -11,7 +11,7 @@ import { localizeHref } from '#lib/i18n/index.ts';
 import { vehicleLiveHref } from '#lib/features/vehicles/vehicleLinks.ts';
 import { query, type EngineResult } from '#lib/server/engine.ts';
 import { cityQuestion } from '#lib/server/engineQuestion.ts';
-import { validEntityId } from '#lib/server/entityIdentity.ts';
+import { validTripId } from '#lib/server/entityIdentity.ts';
 import type { PageServerLoad } from './$types';
 
 function currentAnswer<T extends { city: string }>(result: EngineResult<T> | null, city: string) {
@@ -25,7 +25,7 @@ function currentAnswer<T extends { city: string }>(result: EngineResult<T> | nul
 
 export const load: PageServerLoad = async ({ params, parent, url, request, setHeaders }) => {
 	const id = params.id;
-	if (!validEntityId(id)) error(404);
+	if (!validTripId(id)) error(404);
 	const { providerId: city, lang, provider, discoveryError } = await parent();
 	if (discoveryError) error(503);
 	if (!provider) error(404);

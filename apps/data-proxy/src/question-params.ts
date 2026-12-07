@@ -1,7 +1,9 @@
 import {
-  CAPTURE_SCOPE_KINDS,
+  isCaptureScopeKind,
+  parseCaptureScope,
   type CaptureScope,
-  type CaptureScopeKind,
+  type LineId,
+  type StopId,
 } from "../../../contracts/v2.ts";
 import { CITY_ID, QUESTIONS, scheduleId, valueCheck, type QuestionRule } from "./question-catalogue.ts";
 
@@ -38,8 +40,8 @@ const CITY_ID_ROUTES = new Set([...QUESTIONS.values()]
 export type LiveTripScope = CaptureScope;
 
 export interface LiveArrivalsParams {
-  stops: string[];
-  lines: string[] | null;
+  stops: StopId[];
+  lines: LineId[] | null;
   limit: number;
 }
 
@@ -249,27 +251,27 @@ export function parseQuestion(url: URL): ParsedQuestion | null {
     const first = params.entries().next().value;
     if (!first) throw new Error("provide one line, stop, or trip");
     const [kind, id] = first;
-    if (!(CAPTURE_SCOPE_KINDS as readonly string[]).includes(kind)) {
+    if (!isCaptureScopeKind(kind)) {
       throw new Error("provide one line, stop, or trip");
     }
     if (id.length > 256) throw new Error("invalid scope ID");
-    scope = { kind: kind as CaptureScopeKind, id };
+    scope = parseCaptureScope(kind, id);
   }
   if (route === "live-arrivals") {
-    const parseCsvIds = (raw: string, max: number, label: string): string[] => {
+    const parseCsvIds = <T extends string>(raw: string, max: number, label: string): T[] => {
       const items = [...new Set(raw.split(",").map((item) => item.trim()).filter(Boolean))];
       if (items.length < 1 || items.length > max ||
           !items.every((id) => id.length <= 256 && scheduleId(id))) {
         throw new Error(`provide 1 to ${max} valid ${label}`);
       }
-      return items.sort();
+      return items.sort() as T[];
     };
     const listSize = (name: string) => ruleOf(route, name)?.maximum ?? 0;
-    const stopIds = parseCsvIds(params.get("stops")!, listSize("stops"), "stop IDs");
+    const stopIds = parseCsvIds<StopId>(params.get("stops")!, listSize("stops"), "stop IDs");
     params.set("stops", stopIds.join(","));
-    let lines: string[] | null = null;
+    let lines: LineId[] | null = null;
     if (params.has("lines")) {
-      lines = parseCsvIds(params.get("lines")!, listSize("lines"), "line IDs");
+      lines = parseCsvIds<LineId>(params.get("lines")!, listSize("lines"), "line IDs");
       params.set("lines", lines.join(","));
     }
     const rawLimit = params.has("limit") ? Number(params.get("limit")) : 12;

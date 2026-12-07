@@ -11,6 +11,7 @@ import NavPill from './__fixtures__/NavPillHarness.svelte';
 import { createNavigationRouter } from './__fixtures__/navigationRouter';
 import catalog from '../../../../e2e/providers.json';
 import { PublicProviderCatalogSchema } from '#lib/providers/providers.ts';
+import { parseCityId } from '#lib/engine/cityId.ts';
 import { NAV_ITEMS } from '#lib/content/nav.ts';
 import { navPillCopy } from '#lib/i18n/messages.ts';
 import { defined } from '../../../tests/defined.ts';
@@ -101,7 +102,7 @@ it.each(['en', 'fr'] as const)(
 		);
 		const provider = {
 			...base,
-			id: 'made-up',
+			id: parseCityId('made-up'),
 			inputs: { ...base.inputs, i3_alerts: false, service_alerts: false },
 		};
 		for (const providers of [[provider], []]) {
@@ -290,7 +291,12 @@ it('uses the operator name when snapshot boot only knows the city id', () => {
 			locale: 'en',
 			providerId: 'private-provider',
 			providers: [
-				{ id: 'private-provider', labels: { en: label, fr: label }, inputs: {}, alert_links: {} },
+				{
+					id: parseCityId('private-provider'),
+					labels: { en: label, fr: label },
+					inputs: {},
+					alert_links: {},
+				},
 			],
 			discoveryError: true,
 		},
@@ -435,7 +441,7 @@ describe('city picker size', () => {
 	const many = (count: number) =>
 		Array.from({ length: count }, (_, index) => ({
 			...base,
-			id: `city-${index}`,
+			id: parseCityId(`city-${index}`),
 			labels: {
 				en: { city: `Town ${index}`, operator: `Lines ${index}` },
 				fr: { city: `Ville ${index}`, operator: `Lignes ${index}` },
