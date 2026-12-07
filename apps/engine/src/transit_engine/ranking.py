@@ -58,7 +58,7 @@ from transit_engine.measures import (
 )
 from transit_engine.schedule import FREQUENT_HEADWAY_SECONDS, FREQUENT_SPAN_SECONDS
 from transit_engine.series import day_type_matches, local_hour_sql, local_offset_periods
-from transit_engine.store import Store
+from transit_engine.store import Store, table_scan
 
 # One worst-first list per kind. Compare like lines, show the uncertainty and
 # disclose each unranked entity's reason. Capabilities come from the cleaned data.
@@ -208,11 +208,12 @@ def _line_schedules(
     *,
     periods: tuple[tuple[int, int, int], ...] | None = None,
 ) -> None:
-    route_type = "route_type" if store.cleaning_version >= 6 else "NULL::INTEGER"
+    route_type = "route_type" if store.supports_route_type() else "NULL::INTEGER"
     rt_clause, rt_params = route_type_clause(question.route_type, str(store.cleaning_version))
     hour = local_hour_sql(
         conn, "scheduled_start_utc", question.start, question.end, periods=periods
     )
+    trip_scan = store.scan(paths, city=question.city, start=question.start, end=question.end)
     # Only a sustained peak on one date and in one direction can contribute headways.
     # Collapse coincident trips, which add capacity without shortening the wait.
     rows = conn.execute(
@@ -220,8 +221,7 @@ def _line_schedules(
         WITH trips AS (
             SELECT service_date, route_id, direction_id, scheduled_start_utc,
                 {route_type} AS route_type, {hour} AS local_hour
-            FROM read_parquet(?, hive_partitioning = false)
-            WHERE provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?
+            {trip_scan.from_where}
                 AND state <> 'added' AND route_id IS NOT NULL {rt_clause}
         ), peak AS (
             SELECT DISTINCT service_date, route_id, direction_id, scheduled_start_utc
@@ -246,7 +246,7 @@ def _line_schedules(
         FROM service LEFT JOIN frequency USING (route_id)
         """,
         [
-            paths, question.city, str(store.cleaning_version), question.start, question.end,
+            *trip_scan.params,
             *rt_params,
             not any(
                 date.fromordinal(day).weekday() < 5
@@ -386,26 +386,28 @@ def _historical_schedule(
         else trips
     )
     rt_clause, rt_params = route_type_clause(route_type, version, alias="t")
-    source = "read_parquet(?, hive_partitioning = false) t"
+    trip_scan = table_scan(trips, city=city, version=version, alias="t")
+    source = trip_scan.relation
     entity = "t.route_id"
-    bindings: list[object] = [tracked, tracked, trips]
+    bindings: list[object] = [tracked, tracked, *trip_scan.relation_params]
     if kind == "stop":
-        source += """
-            JOIN read_parquet(?, hive_partitioning = false) s
+        stop_scan = table_scan(paths[STOP_EVENTS], alias="s")
+        source += f"""
+            JOIN {stop_scan.relation}
             USING (provider, cleaning_version, service_date, trip_id)
         """
         entity = "s.stop_id"
-        bindings.append(paths[STOP_EVENTS])
+        bindings.extend(stop_scan.relation_params)
     rows = conn.execute(
         f"""
         SELECT {entity} AS entity, t.route_id, bool_or(list_contains(?, t.filename)),
             bool_or(NOT list_contains(?, t.filename))
         FROM {source}
-        WHERE t.provider = ? AND t.cleaning_version = ? AND t.state <> 'added'
+        WHERE {trip_scan.where} AND t.state <> 'added'
             AND t.route_id IS NOT NULL AND entity IS NOT NULL {rt_clause}
         GROUP BY entity, t.route_id
         """,
-        [*bindings, city, version, *rt_params],
+        [*bindings, *trip_scan.where_params, *rt_params],
     ).fetchall()
     for key, route, has_tracking, lacks_tracking in rows:
         result = totals.setdefault((key,), Batch())

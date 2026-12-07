@@ -60,12 +60,11 @@ from transit_engine.measures.window import (
     trip_type_cut,
 )
 from transit_engine.series import local_hour_sql
-from transit_engine.store import Store
+from transit_engine.store import ROUTE_WITHOUT_LIVE_DATA, Store
 from transit_engine.stretches import MIN_PASSES as MIN_STRETCH_PASSES
 from transit_engine.stretches import Cut as StretchCut
 from transit_engine.stretches import (
     month_rollup,
-    remote_stretches,
     stretch_day,
     stretch_readings,
 )
@@ -110,7 +109,7 @@ def stretch_answer(
     cut = StretchCut(hours, question.route_type, lines, question.direction)
     with service_query(store, question.city) as conn:
         window = read_window(conn, store, question, family, selected)
-        remote = None if store.s3_endpoint else remote_stretches(conn)
+        remote = store.remote_stretch_store(conn)
         measured = set(window.measured)
         months: list[dict[str, str]] = []
         rolled: set[str] = set()
@@ -284,7 +283,7 @@ def clear_run_rows(
             count(*) FILTER (timed) AS observed_runs,
             count(DISTINCT (service_date, trip_id)) FILTER (timed) AS trips_counted,
             coalesce(sum(observed_seconds) FILTER (timed), 0) AS observed_seconds,
-            count(*) FILTER (exclusion = 'route_without_live_data') AS without_live,
+            count(*) FILTER (exclusion = '{ROUTE_WITHOUT_LIVE_DATA}') AS without_live,
             count(*) FILTER (exclusion = 'cancelled') AS cancelled,
             count(*) FILTER (exclusion = 'capture_gap') AS capture_gap
         FROM timed_runs GROUP BY route_id, direction_id, from_stop, to_stop

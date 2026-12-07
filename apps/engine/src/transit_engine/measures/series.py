@@ -542,23 +542,7 @@ def series_answer(
             direction, seconds = key
             assert isinstance(seconds, int)
             display_key = (direction, format_gtfs_time(seconds))
-        cell_hours: dict[str, Any] | None = None
-        if family.id == PUNCTUALITY_ID and window.day_coverage and group in ("day", "week"):
-            from transit_engine.coverage import summarize_hours_covered
-
-            cell_days = [
-                day
-                for day in (included or window.days_excluded_low_coverage)
-                if matches_date(group, key, day) and day in window.day_coverage
-            ]
-            if (
-                not cell_days
-                and group == "day"
-                and isinstance(key[0], str)
-                and key[0] in window.day_coverage
-            ):
-                cell_days = [key[0]]
-            cell_hours = summarize_hours_covered([window.day_coverage[d] for d in cell_days])
+        cell_hours = window.hours_covered(family, group=group, key=key, included=included)
         cells.append(
             {
                 "key": dict(zip(columns, display_key, strict=True)),
@@ -602,20 +586,11 @@ def series_answer(
             "state": state,
             "state_text": STATES[state]._asdict(),
             "coverage_note": window.coverage_note,
-            "evidence": {
-                **window.evidence(store, overall_question, family, started, clock=clock),
-                **evidence,
-            },
+            "evidence": window.evidence(
+                store, overall_question, family, started, clock=clock, extra=evidence
+            ),
             "info": [info(family, measure) for measure in selected],
         }
-    top_hours: dict[str, Any] | None = None
-    if family.id == PUNCTUALITY_ID and window.day_coverage:
-        from transit_engine.coverage import summarize_hours_covered
-
-        target_days = window.included or window.days_excluded_low_coverage
-        top_hours = summarize_hours_covered(
-            [window.day_coverage[day] for day in target_days if day in window.day_coverage]
-        )
     return {
         "measure": question.measure,
         "group": group,
@@ -623,10 +598,7 @@ def series_answer(
         **series_state,
         **combined,
         "coverage_note": window.coverage_note,
-        "evidence": {
-            **window.evidence(store, question, family, started, clock=clock),
-            **({"hours_covered": top_hours} if top_hours is not None else {}),
-        },
+        "evidence": window.evidence(store, question, family, started, clock=clock),
         "info": [
             {
                 **info(family, measure),

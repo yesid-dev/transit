@@ -10,6 +10,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
+from conftest import FakeStoreIO
 from test_engine import FRIDAY, SATURDAY, THURSDAY, Trip, _build_store
 from test_historical_measures import _write_table
 
@@ -257,7 +258,6 @@ def _make_multiday_fixture(tmp_path: Path) -> tuple[Path, Path, Store]:
 
 def test_rollups_match_live_duckdb_identically_with_zero_duckdb_across_mixed_hot_and_cold_days(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     hot_root, cold_root, store = _make_multiday_fixture(tmp_path)
 
@@ -272,13 +272,13 @@ def test_rollups_match_live_duckdb_identically_with_zero_duckdb_across_mixed_hot
     _evict_day_to_cold(hot_root, cold_root, "stm", THURSDAY, 13)
     _evict_day_to_cold(hot_root, cold_root, "stm", FRIDAY, 13)
 
-    mixed_store = Store(hot_root.as_posix(), cleaning_version=13, cold_r2_root=cold_root.as_posix())
-
     # 3. Forbid DuckDB connections entirely: all 3 days (2 cold + 1 hot) must hydrate from rollups.
-    def fail_connect(self: Store) -> Any:
-        raise AssertionError("Rollup-served window must not open DuckDB")
-
-    monkeypatch.setattr(Store, "connect", fail_connect)
+    mixed_store = Store(
+        hot_root.as_posix(),
+        cleaning_version=13,
+        cold_r2_root=cold_root.as_posix(),
+        io=FakeStoreIO(forbid_connect="Rollup-served window must not open DuckDB"),
+    )
 
     rollup_gps = gps_integrity(mixed_store, "stm", THURSDAY, SATURDAY)
     rollup_missing = missing_data(mixed_store, "stm", THURSDAY, SATURDAY)
@@ -353,7 +353,6 @@ def test_rollups_fail_closed_and_fallback_to_duckdb_when_missing_or_tampered(
 
 def test_partial_results_hits_skip_service_query_even_without_rollups(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _, _, base_store = _make_multiday_fixture(tmp_path)
     cached_store = replace(base_store, partial_results=PartialResults())
@@ -361,12 +360,12 @@ def test_partial_results_hits_skip_service_query_even_without_rollups(
     first_gps = gps_integrity(cached_store, "stm", THURSDAY, FRIDAY)
     first_missing = missing_data(cached_store, "stm", THURSDAY, FRIDAY)
 
-    def fail_connect(self: Store) -> Any:
-        raise AssertionError("PartialResults-cached window must not open DuckDB")
-
-    monkeypatch.setattr(Store, "connect", fail_connect)
-    second_gps = gps_integrity(cached_store, "stm", THURSDAY, FRIDAY)
-    second_missing = missing_data(cached_store, "stm", THURSDAY, FRIDAY)
+    no_connect = replace(
+        cached_store,
+        io=FakeStoreIO(forbid_connect="PartialResults-cached window must not open DuckDB"),
+    )
+    second_gps = gps_integrity(no_connect, "stm", THURSDAY, FRIDAY)
+    second_missing = missing_data(no_connect, "stm", THURSDAY, FRIDAY)
 
     assert _strip_query_ms(second_gps) == _strip_query_ms(first_gps)
     assert _strip_query_ms(second_missing) == _strip_query_ms(first_missing)
@@ -383,50 +382,13 @@ def test_s3_endpoint_mode_reads_rollups_via_store_read_bytes_without_service_que
     _write_rollup(hot_root, "stm", THURSDAY, 13, payload)
 
     s3_root = "s3://transit-clean"
-    s3_store = Store(s3_root, cleaning_version=13, s3_endpoint="fixture.r2.cloudflarestorage.com")
-
-    def to_local(path: str) -> Path:
-        rel = path.removeprefix(f"{s3_root}/")
-        return hot_root / rel
-
-    class _DummyConn:
-        def __enter__(self) -> _DummyConn:
-            return self
-
-        def __exit__(self, *_exc: object) -> None:
-            return None
-
-        def close(self) -> None:
-            pass
-
-    monkeypatch.setattr(Store, "connect", lambda self: _DummyConn())
-    monkeypatch.setattr(
-        Store,
-        "list_glob",
-        lambda self, conn, directory, pattern: [
-            f"{directory}/{item.name}"
-            for item in sorted(to_local(directory).glob(pattern))
-        ]
-        if to_local(directory).is_dir()
-        else [],
+    io = FakeStoreIO(dummy_connect=True, remote_prefix=s3_root, local_mirror=hot_root)
+    s3_store = Store(
+        s3_root,
+        cleaning_version=13,
+        s3_endpoint="fixture.r2.cloudflarestorage.com",
+        io=io,
     )
-    read_paths: list[str] = []
-
-    def fake_read_bytes(
-        self: Store, conn: Any, path: str, *, present: set[str] | None = None
-    ) -> bytes | None:
-        read_paths.append(path)
-        local = to_local(path)
-        return local.read_bytes() if local.is_file() else None
-
-    def fake_file_size(
-        self: Store, conn: Any, path: str, *, present: set[str] | None = None
-    ) -> int | None:
-        local = to_local(path)
-        return local.stat().st_size if local.is_file() else None
-
-    monkeypatch.setattr(Store, "read_bytes", fake_read_bytes)
-    monkeypatch.setattr(Store, "file_size", fake_file_size)
     monkeypatch.setattr(
         gps_mod,
         "service_query",
@@ -441,7 +403,7 @@ def test_s3_endpoint_mode_reads_rollups_via_store_read_bytes_without_service_que
     s3_gps = gps_integrity(s3_store, "stm", THURSDAY, THURSDAY)
     s3_missing = missing_data(s3_store, "stm", THURSDAY, THURSDAY)
     expected_rollup = f"{s3_root}/{ROLLUPS_PREFIX}/stm/{THURSDAY.isoformat()}/v13.json"
-    assert read_paths.count(expected_rollup) == 2
+    assert io.reads.count(expected_rollup) == 2
     assert _strip_query_ms(s3_gps) == _strip_query_ms(live_gps)
     assert _strip_query_ms(s3_missing) == _strip_query_ms(live_missing)
 
@@ -465,22 +427,13 @@ def test_cold_day_with_rollup_fails_closed_when_cold_r2_root_is_unset(
 
 def test_missing_rollup_is_probed_only_once_per_day_in_window_queries(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     hot_root, _cold_root, store = _make_multiday_fixture(tmp_path)
-    probed_rollups: list[str] = []
-    real_read_bytes = Store.read_bytes
-
-    def spy_read_bytes(
-        self: Store, conn: Any, path: str, *, present: set[str] | None = None
-    ) -> bytes | None:
-        if ROLLUPS_PREFIX in path:
-            probed_rollups.append(path)
-        return real_read_bytes(self, conn, path, present=present)
-
-    monkeypatch.setattr(Store, "read_bytes", spy_read_bytes)
-    gps_integrity(store, "stm", THURSDAY, THURSDAY)
-    missing_data(store, "stm", THURSDAY, THURSDAY)
+    io = FakeStoreIO()
+    traced_store = replace(store, io=io)
+    gps_integrity(traced_store, "stm", THURSDAY, THURSDAY)
+    missing_data(traced_store, "stm", THURSDAY, THURSDAY)
     expected = f"{hot_root.as_posix()}/{ROLLUPS_PREFIX}/stm/{THURSDAY.isoformat()}/v13.json"
+    probed_rollups = [path for path in io.reads if ROLLUPS_PREFIX in path]
     # Once for gps_integrity, once for missing_data (never re-probed inside compute_day_*).
     assert probed_rollups == [expected, expected]

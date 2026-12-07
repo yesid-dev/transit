@@ -17,7 +17,13 @@ from transit_engine.capture import (
     feed_family_sql,
     poll_coverage_sql,
 )
-from transit_engine.clean_manifest import FEED_POLLS, STOP_EVENTS, TRIP_DAYS, VEHICLE_POSITIONS
+from transit_engine.clean_manifest import (
+    FEED_POLLS,
+    GPS_TERMINUS_VERSION,
+    STOP_EVENTS,
+    TRIP_DAYS,
+    VEHICLE_POSITIONS,
+)
 from transit_engine.measures.families.punctuality import (
     PUNCTUALITY,
     punctuality_answer,
@@ -52,6 +58,7 @@ from transit_engine.series import (
     local_hour_sql,
     local_offset_periods,
 )
+from transit_engine.store import parquet_relation, parquet_scope, table_scan
 
 # Each feed publishes at its own cadence, so silences are measured in reporting intervals.
 # Carry a reading for up to three intervals. A counted silence also has a five-minute floor.
@@ -98,7 +105,7 @@ def vehicle_cadence_sql(
     if source is None:
         polls_select = f"""
             SELECT DISTINCT feed, epoch_us(captured_at_utc) AS instant
-            FROM read_parquet(?, hive_partitioning = false)
+            FROM {parquet_relation()}
             WHERE provider = ? AND {version} AND {family} = 'vehicle_positions'
                 AND result = 'ok'
         """
@@ -206,12 +213,12 @@ def _tracked_vehicles_ctes(positions_source: str, trips_source: str) -> str:
 TRACKED_VEHICLES_SQL = f"""
     WITH positions AS MATERIALIZED (
         SELECT vehicle_id, readings, service_date, trip_id
-        FROM read_parquet(?, hive_partitioning = false)
-        WHERE provider = ? AND cleaning_version = ?
+        FROM {parquet_relation()}
+        WHERE {parquet_scope()}
     ), ran_source AS (
         SELECT service_date, trip_id, vehicle_id, state
-        FROM read_parquet(?, hive_partitioning = false)
-        WHERE provider = ? AND cleaning_version = ?
+        FROM {parquet_relation()}
+        WHERE {parquet_scope()}
     ), {_tracked_vehicles_ctes("positions", "ran_source")}
 """
 
@@ -313,24 +320,28 @@ def _vehicle_stats_body(
         )
     rt_clause, rt_params = route_type_clause(route_type, str(scope[1]))
     params: list[object] = []
+    city_id = str(scope[0])
+    ver_id = str(scope[1])
+    start_date = scope[2]
+    end_date = scope[3]
+    polls_scan = table_scan(paths[FEED_POLLS], city=city_id, version=ver_id)
     if shared_sources:
         if reporting or completion:
-            polls_cte = """
+            polls_cte = f"""
                 day_polls AS MATERIALIZED (
                     SELECT service_date, feed, captured_at_utc, feed_timestamp_utc, result,
                         entity_count
-                    FROM read_parquet(?, hive_partitioning = false)
-                    WHERE provider = ? AND cleaning_version = ?
+                    {polls_scan.from_where}
                 ),
             """
-            params.extend([paths[FEED_POLLS], *scope[:2]])
+            params.extend(polls_scan.params)
             cadence_cte = f"cadence AS ({vehicle_cadence_sql(source='day_polls')})"
             coverage_sql = f", {poll_coverage_sql(source='day_polls')}"
-            coverage_params: list[object] = [scope[2], scope[3]]
+            coverage_params: list[object] = [start_date, end_date]
         else:
             polls_cte = ""
             cadence_cte = f"cadence AS ({vehicle_cadence_sql()})"
-            params.extend([paths[FEED_POLLS], *scope[:2]])
+            params.extend(polls_scan.params)
             coverage_sql = ""
             coverage_params = []
         source_ctes = f"""
@@ -340,24 +351,28 @@ def _vehicle_stats_body(
                 SELECT * FROM all_trips WHERE service_date BETWEEN ? AND ? {rt_clause}
             )
         """
-        params.extend([scope[2], scope[3], *rt_params])
+        params.extend([start_date, end_date, *rt_params])
         position_vehicle_filter = ""
         if vehicle is not None and not by_hour:
             position_vehicle_filter = "WHERE vehicle_id = ?"
             params.append(vehicle)
     else:
+        pos_scan = table_scan(paths[VEHICLE_POSITIONS], city=city_id, version=ver_id)
+        assert isinstance(start_date, date) and isinstance(end_date, date)
+        trip_scan = table_scan(
+            paths[TRIP_DAYS], city=city_id, version=ver_id, start=start_date, end=end_date
+        )
         if reporting or completion:
-            polls_cte = """
+            polls_cte = f"""
                 day_polls AS MATERIALIZED (
                     SELECT service_date, feed, captured_at_utc, feed_timestamp_utc, result,
                         entity_count
-                    FROM read_parquet(?, hive_partitioning = false)
-                    WHERE provider = ? AND cleaning_version = ?
+                    {polls_scan.from_where}
                 ),
             """
             cadence_cte = f"cadence AS ({vehicle_cadence_sql(source='day_polls')})"
             coverage_sql = f", {poll_coverage_sql(source='day_polls')}"
-            coverage_params = [scope[2], scope[3]]
+            coverage_params = [start_date, end_date]
         else:
             polls_cte = ""
             cadence_cte = f"cadence AS ({vehicle_cadence_sql()})"
@@ -367,22 +382,20 @@ def _vehicle_stats_body(
             all_positions AS MATERIALIZED (
                 SELECT vehicle_id, service_date, trip_id, route_id, observed_at_utc,
                     last_seen_at_utc, captured_at_utc
-                FROM read_parquet(?, hive_partitioning = false)
-                WHERE provider = ? AND cleaning_version = ?
+                {pos_scan.from_where}
             ),
             {polls_cte}
             {cadence_cte},
             trips AS MATERIALIZED (
-                SELECT * FROM read_parquet(?, hive_partitioning = false)
-                WHERE provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?
+                SELECT * {trip_scan.from_where}
                     {rt_clause}
             )
         """
-        params.extend([paths[VEHICLE_POSITIONS], *scope[:2], paths[FEED_POLLS], *scope[:2]])
+        params.extend([*pos_scan.params, *polls_scan.params])
         position_vehicle_filter = ""
         if vehicle is not None and not by_hour:
             position_vehicle_filter = "WHERE vehicle_id = ?"
-        params.extend([paths[TRIP_DAYS], *scope, *rt_params])
+        params.extend([*trip_scan.params, *rt_params])
         if position_vehicle_filter:
             params.append(vehicle)
 
@@ -459,7 +472,12 @@ def _vehicle_stats_body(
     completion_counts = "0, 0, 0, 0, 0, 0, 0"
     completion_join = ""
     if completion:
-        gps_terminus = int(str(scope[1])) >= 10
+        gps_terminus = int(str(scope[1])) >= GPS_TERMINUS_VERSION
+        assert isinstance(start_date, date) and isinstance(end_date, date)
+        stop_scan = table_scan(
+            paths[STOP_EVENTS], city=city_id, version=ver_id, start=start_date, end=end_date,
+            alias="s",
+        )
         terminus = "NULL::TIMESTAMPTZ"
         if gps_terminus:
             terminus = """CASE WHEN t.terminus_vehicle_id = v.assigned_vehicle
@@ -502,8 +520,8 @@ def _vehicle_stats_body(
                 arg_min_null(vehicle_id, stop_sequence) AS origin_vehicle_id,
                 arg_min_null(observed_at_utc, stop_sequence) AS origin_seen_at,
                 arg_min_null(basis, stop_sequence) AS origin_basis
-            FROM read_parquet(?, hive_partitioning = false) s {candidate_join}
-            WHERE s.provider = ? AND s.cleaning_version = ? AND s.service_date BETWEEN ? AND ?
+            FROM {stop_scan.relation} {candidate_join}
+            WHERE {stop_scan.where}
             GROUP BY s.service_date, s.trip_id
         ), terminus_counts AS (
             SELECT t.service_date, count(*) AS ran_trips,
@@ -599,7 +617,7 @@ def _vehicle_stats_body(
         completion_counts += ", tc.ran_trips, tc.observed_termini, tc.days_below_threshold"
         completion_join = """LEFT JOIN completions c ON k.entity IS NOT DISTINCT FROM c.entity
             CROSS JOIN terminus_summary tc"""
-        params.extend([paths[STOP_EVENTS], *scope])
+        params.extend(stop_scan.params)
 
     assignment_join = (
         "JOIN trips t USING (service_date, trip_id) "
@@ -847,16 +865,16 @@ def vehicle_rows(
         timing_rows = "UNION ALL SELECT NULL, timing, false FROM timing"
 
     stats_columns = ", ".join(("entity", "routes", *VEHICLE_STAT_COLUMNS))
+    pos_scan = table_scan(paths[VEHICLE_POSITIONS], city=question.city, version=version)
+    trip_scan = table_scan(paths[TRIP_DAYS], city=question.city, version=version)
     rows = conn.execute(
         f"""
         WITH all_positions AS MATERIALIZED (
             SELECT vehicle_id, readings, service_date, trip_id, route_id, observed_at_utc,
                 last_seen_at_utc, captured_at_utc
-            FROM read_parquet(?, hive_partitioning = false)
-            WHERE provider = ? AND cleaning_version = ?
+            {pos_scan.from_where}
         ), all_trips AS MATERIALIZED (
-            SELECT * FROM read_parquet(?, hive_partitioning = false)
-            WHERE provider = ? AND cleaning_version = ?
+            SELECT * {trip_scan.from_where}
         ), tracking AS (
             WITH {_tracked_vehicles_ctes("all_positions", "all_trips")}
         ), selected_vehicles AS (
@@ -869,12 +887,8 @@ def vehicle_rows(
         UNION ALL SELECT NULL, NULL, true FROM tracking WHERE ids IS NULL
         """,
         [
-            paths[VEHICLE_POSITIONS],
-            question.city,
-            version,
-            paths[TRIP_DAYS],
-            question.city,
-            version,
+            *pos_scan.params,
+            *trip_scan.params,
             question.vehicle,
             question.vehicle,
             *stats_params,

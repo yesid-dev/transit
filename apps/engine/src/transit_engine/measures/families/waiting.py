@@ -45,6 +45,7 @@ from transit_engine.schedule import (
     periods_text,
 )
 from transit_engine.series import local_epoch_us_sql, local_offset_periods
+from transit_engine.store import table_scan
 
 WAITING_EXCLUDED = {
     "unknown_direction": Text(
@@ -304,6 +305,21 @@ def waiting_rows(
     # Each batch holds one service day. Share the projected scan across the
     # scheduled, observed and unknown passages for that day.
     trip_type, trip_type_params = route_type_clause(question.route_type, version)
+    stop_scan = table_scan(
+        paths[STOP_EVENTS],
+        city=question.city,
+        version=version,
+        start=question.start,
+        end=question.end,
+        alias="s",
+    )
+    trip_scan = table_scan(
+        paths[TRIP_DAYS],
+        city=question.city,
+        version=version,
+        start=question.start,
+        end=question.end,
+    )
     rows = conn.execute(
         f"""
         WITH events AS MATERIALIZED (
@@ -319,7 +335,7 @@ def waiting_rows(
                 SELECT s.service_date, t.trip_order, s.stop_id, s.stop_sequence,
                     t.route_id, t.direction_id, t.route_has_live_data, t.scheduled_start_utc,
                     t.state, s.scheduled_arrival_utc, s.scheduled_departure_utc, s.observed_at_utc
-                FROM read_parquet(?, hive_partitioning = false) s
+                FROM {stop_scan.relation}
                 JOIN (
                     -- Preserve trip-id order at tied timestamps without carrying
                     -- trip strings through every stop sequence and distinct pair.
@@ -328,14 +344,12 @@ def waiting_rows(
                         state,
                         row_number() OVER (PARTITION BY service_date ORDER BY trip_id)
                             AS trip_order
-                    FROM read_parquet(?, hive_partitioning = false)
-                    WHERE provider = ? AND cleaning_version = ?
-                        AND service_date BETWEEN ? AND ? AND route_id IS NOT NULL
+                    {trip_scan.from_where}
+                        AND route_id IS NOT NULL
                         AND ({trip_cut}) {trip_type}
                 ) t
                     USING (provider, cleaning_version, service_date, trip_id)
-                WHERE s.provider = ? AND s.cleaning_version = ?
-                    AND s.service_date BETWEEN ? AND ? {stop_cut}
+                WHERE {stop_scan.where} {stop_cut}
             )
         ), scheduled_periods AS NOT MATERIALIZED (
             SELECT service_date, trip_order, stop_id, stop_sequence, route_id, direction_id,
@@ -465,12 +479,11 @@ def waiting_rows(
         LEFT JOIN waiting USING (entity)
         """,
         [
-            paths[STOP_EVENTS],
-            paths[TRIP_DAYS],
-            *window,
+            *stop_scan.relation_params,
+            *trip_scan.params,
             *trip_cut_params,
             *trip_type_params,
-            *window,
+            *stop_scan.where_params,
             *([question.stop] if stop_cut else []),
             paths[FEED_POLLS],
             *window,

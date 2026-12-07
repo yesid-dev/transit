@@ -35,7 +35,7 @@ from transit_engine.rollups import (
     inspect_local_cold_manifest,
     load_validated_rollup,
 )
-from transit_engine.store import CITY, ProbeSession, Store
+from transit_engine.store import CITY, ProbeSession, Store, scheduled_live_trip_sql
 
 MISSING_DATA_METHOD_VERSION = "missing-data-v1"
 # Match fleet_supply.py: an hour counts as covered when >= 80% has continuous feed capture.
@@ -253,7 +253,7 @@ def compute_day_coverage(
         if try_rollup and feed_polls_path is not None and trip_days_path is not None:
             from_rollup = _try_load_day_coverage_rollup(
                 store,
-                conn if store.s3_endpoint is not None else None,
+                conn,
                 city,
                 version,
                 day,
@@ -322,8 +322,9 @@ def compute_day_coverage(
                 )
 
         if int(version) >= STOP_ELIGIBILITY_VERSION:
+            stop_scan = store.scan(stop_events_path, city=city, version=version, day=day)
             stop_row = conn.execute(
-                """
+                f"""
                 SELECT
                     count(*) FILTER (
                         trip_exclusion_reason IS NULL OR trip_exclusion_reason = 'capture_gap'
@@ -348,22 +349,21 @@ def compute_day_coverage(
                         (trip_exclusion_reason IS NULL OR trip_exclusion_reason = 'capture_gap')
                         AND scheduled_local_hour IS NOT NULL
                     ) AS local_hours
-                FROM read_parquet(?, hive_partitioning = false)
-                WHERE provider = ? AND cleaning_version = ? AND service_date = ?
+                {stop_scan.from_where}
                 """,
-                [anchor_ts, stop_events_path, city, version, day],
+                [anchor_ts, *stop_scan.params],
             ).fetchone()
         elif trip_days_path is not None:
+            trip_scan = store.scan(trip_days_path, city=city, version=version, day=day)
+            stop_scan = store.scan(stop_events_path, city=city, version=version, day=day, alias="s")
+            live_trip = scheduled_live_trip_sql()
             stop_row = conn.execute(
-                """
+                f"""
                 WITH trips AS (
                     SELECT trip_id,
-                        scheduled_start_utc IS NOT NULL
-                            AND state != 'cancelled'
-                            AND route_has_live_data AS scheduled,
+                        {live_trip} AND state != 'cancelled' AS scheduled,
                         state_reason IS NOT DISTINCT FROM 'capture_gap' AS capture_gap
-                    FROM read_parquet(?, hive_partitioning = false)
-                    WHERE provider = ? AND cleaning_version = ? AND service_date = ?
+                    {trip_scan.from_where}
                 )
                 SELECT
                     count(*) FILTER (t.scheduled) AS scheduled,
@@ -382,21 +382,11 @@ def compute_day_coverage(
                         AND coalesce(s.scheduled_arrival_utc, s.scheduled_departure_utc) IS NOT NULL
                     ) AS utc_slots,
                     NULL::BIGINT[] AS local_hours
-                FROM read_parquet(?, hive_partitioning = false) s
+                FROM {stop_scan.relation}
                 JOIN trips t ON t.trip_id = s.trip_id
-                WHERE s.provider = ? AND s.cleaning_version = ? AND s.service_date = ?
+                WHERE {stop_scan.where}
                 """,
-                [
-                    trip_days_path,
-                    city,
-                    version,
-                    day,
-                    anchor_ts,
-                    stop_events_path,
-                    city,
-                    version,
-                    day,
-                ],
+                [*trip_scan.params, anchor_ts, *stop_scan.params],
             ).fetchone()
         else:
             stop_row = None
@@ -434,39 +424,23 @@ def compute_day_coverage(
         unconfirmed_trips = 0
         feed_down_trips = 0
         if trip_days_path is not None:
+            trip_scan = store.scan(trip_days_path, city=city, version=version, day=day)
+            live_trip = scheduled_live_trip_sql()
             trip_row = conn.execute(
-                """
+                f"""
                 SELECT
+                    count(*) FILTER ({live_trip} AND state != 'cancelled') AS scheduled,
+                    count(*) FILTER ({live_trip} AND state = 'ran') AS ran,
+                    count(*) FILTER ({live_trip} AND state = 'missing') AS missing,
+                    count(*) FILTER ({live_trip} AND state = 'unconfirmed') AS unconfirmed,
                     count(*) FILTER (
-                        scheduled_start_utc IS NOT NULL
-                        AND state != 'cancelled'
-                        AND route_has_live_data
-                    ) AS scheduled,
-                    count(*) FILTER (
-                        scheduled_start_utc IS NOT NULL
-                        AND state = 'ran'
-                        AND route_has_live_data
-                    ) AS ran,
-                    count(*) FILTER (
-                        scheduled_start_utc IS NOT NULL
-                        AND state = 'missing'
-                        AND route_has_live_data
-                    ) AS missing,
-                    count(*) FILTER (
-                        scheduled_start_utc IS NOT NULL
-                        AND state = 'unconfirmed'
-                        AND route_has_live_data
-                    ) AS unconfirmed,
-                    count(*) FILTER (
-                        scheduled_start_utc IS NOT NULL
+                        {live_trip}
                         AND state = 'not_measured'
                         AND state_reason = 'capture_gap'
-                        AND route_has_live_data
                     ) AS feed_down
-                FROM read_parquet(?, hive_partitioning = false)
-                WHERE provider = ? AND cleaning_version = ? AND service_date = ?
+                {trip_scan.from_where}
                 """,
-                [trip_days_path, city, version, day],
+                [*trip_scan.params],
             ).fetchone()
             if trip_row is not None:
                 scheduled_trips = int(trip_row[0] or 0)
@@ -577,7 +551,7 @@ def missing_data(
             if status == "present" and receipt_sha is not None:
                 hydrated = _try_load_day_coverage_rollup(
                     store,
-                    probe_session.connection if store.s3_endpoint is not None else None,
+                    probe_session.connection,
                     city,
                     version,
                     day,

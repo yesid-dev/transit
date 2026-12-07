@@ -5,11 +5,11 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from hashlib import sha256
 from pathlib import Path
-from typing import Any
 from zoneinfo import ZoneInfo
 
 import duckdb
 import pytest
+from conftest import FakeStoreIO
 from test_engine import FRIDAY, SATURDAY, THURSDAY, Poll, Trip, _build_store
 from test_historical_measures import _write_table
 
@@ -193,9 +193,7 @@ def test_clean_days_cold_and_stretch_r2_secrets_coexist_and_load_httpfs_falls_ba
     assert loaded_paths == [str(tmp_path / "httpfs.duckdb_extension")]
 
 
-def test_cold_and_hot_fail_closed_invariants_and_s3_path_resolution(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_cold_and_hot_fail_closed_invariants_and_s3_path_resolution(tmp_path: Path) -> None:
     hot_root = tmp_path / "hot"
     cold_root = tmp_path / "cold"
     trips = (Trip("T1", "A", 0, "ran", None, True, (0, 10) * 12, 60, 30),)
@@ -237,38 +235,18 @@ def test_cold_and_hot_fail_closed_invariants_and_s3_path_resolution(
     s3_sizes = {
         f"{s3_prefix}/{name}": info["byte_size"] for name, info in manifest["files"].items()
     }
-    s3_store = Store(hot_root.as_posix(), cleaning_version=13, cold_r2_root="s3://transit-clean")
-    checked_s3: list[str] = []
-
-    monkeypatch.setattr(
-        Store,
-        "list_glob",
-        lambda self, conn, directory, pattern: (
-            list(s3_sizes) if directory == s3_prefix else [
-                p.as_posix() for p in Path(directory).glob(pattern)
-            ]
-        ),
+    io = FakeStoreIO(remote_prefix=s3_prefix, remote_sizes=s3_sizes)
+    s3_store = Store(
+        hot_root.as_posix(), cleaning_version=13, cold_r2_root="s3://transit-clean", io=io
     )
-
-    def fake_file_size(
-        self: Store, conn: Any, path: str, *, present: set[str] | None = None
-    ) -> int | None:
-        checked_s3.append(path)
-        if present is not None and path not in present:
-            return None
-        return s3_sizes.get(path)
-
-    monkeypatch.setattr(Store, "file_size", fake_file_size)
     with duckdb.connect() as conn:
         resolved = s3_store.query_day(conn, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS))
     assert resolved.files == (f"{s3_prefix}/{STOP_EVENTS}", f"{s3_prefix}/{TRIP_DAYS}")
     assert resolved.settled is True
-    assert checked_s3 == [f"{s3_prefix}/{STOP_EVENTS}", f"{s3_prefix}/{TRIP_DAYS}"]
+    assert io.heads == [f"{s3_prefix}/{STOP_EVENTS}", f"{s3_prefix}/{TRIP_DAYS}"]
 
 
-def test_mixed_hot_and_cold_store_executes_queries_seamlessly(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_mixed_hot_and_cold_store_executes_queries_seamlessly(tmp_path: Path) -> None:
     baseline_root = tmp_path / "baseline"
     hot_root = tmp_path / "hot"
     cold_root = tmp_path / "cold"
@@ -310,19 +288,20 @@ def test_mixed_hot_and_cold_store_executes_queries_seamlessly(
     mixed = Store(hot_root.as_posix(), cleaning_version=13, cold_r2_root=cold_root.as_posix())
 
     # record_receipts reads all hot and cold local manifests without opening DuckDB.
-    def forbid_connect(self: Store) -> Any:
-        raise AssertionError("record_receipts and hot record_through must not open DuckDB")
-
-    monkeypatch.setattr(Store, "connect", forbid_connect)
-    assert mixed.record_receipts("stm") == baseline.record_receipts("stm")
-    assert set(mixed.record_receipts("stm")) == {
+    no_connect = replace(
+        mixed,
+        io=FakeStoreIO(
+            forbid_connect="record_receipts and hot record_through must not open DuckDB"
+        ),
+    )
+    assert no_connect.record_receipts("stm") == baseline.record_receipts("stm")
+    assert set(no_connect.record_receipts("stm")) == {
         THURSDAY.isoformat(),
         FRIDAY.isoformat(),
         SATURDAY.isoformat(),
     }
     # Latest day (SATURDAY) is hot, so record_through resolves without opening DuckDB.
-    assert mixed.record_through("stm") == SATURDAY.isoformat()
-    monkeypatch.undo()
+    assert no_connect.record_through("stm") == SATURDAY.isoformat()
 
     # verify() lazily opens a connection when conn=None on a cold day and checks digests.
     assert mixed.verify(None, "stm", THURSDAY)
@@ -473,7 +452,7 @@ def test_partial_results_cache_hits_across_hot_to_cold_transition_without_leakin
 
 
 def test_cold_verification_cache_skips_repeat_r2_probes_and_verify_bypasses_cache(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     hot_root = tmp_path / "hot"
     cold_root = tmp_path / "cold"
@@ -490,70 +469,44 @@ def test_cold_verification_cache_skips_repeat_r2_probes_and_verify_bypasses_cach
     s3_sizes = {
         f"{s3_prefix}/{name}": info["byte_size"] for name, info in manifest["files"].items()
     }
-    s3_store = Store(hot_root.as_posix(), cleaning_version=13, cold_r2_root=bucket)
-
-    globs: list[str] = []
-    heads: list[str] = []
-
-    def fake_list_glob(
-        self: Store, conn: Any, directory: str, pattern: str
-    ) -> list[str]:
-        if directory == s3_prefix:
-            globs.append(directory)
-            return list(s3_sizes)
-        return [p.as_posix() for p in Path(directory).glob(pattern)]
-
-    monkeypatch.setattr(Store, "list_glob", fake_list_glob)
-
-    def fake_file_size(
-        self: Store, conn: Any, path: str, *, present: set[str] | None = None
-    ) -> int | None:
-        heads.append(path)
-        if present is not None and path not in present:
-            return None
-        return s3_sizes.get(path)
-
-    monkeypatch.setattr(Store, "file_size", fake_file_size)
+    io = FakeStoreIO(remote_prefix=s3_prefix, remote_sizes=s3_sizes)
+    s3_store = Store(hot_root.as_posix(), cleaning_version=13, cold_r2_root=bucket, io=io)
 
     # Failed probes (missing file) must NOT be cached.
     missing_stop = s3_sizes.pop(f"{s3_prefix}/{STOP_EVENTS}")
     with duckdb.connect() as conn:
         assert s3_store.query_day(conn, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS)).files is None
-    assert len(globs) == 1
+    assert len(io.globs) == 1
     s3_sizes[f"{s3_prefix}/{STOP_EVENTS}"] = missing_stop
 
     # First successful probe verifies STOP_EVENTS and TRIP_DAYS via R2 LIST + HEAD.
-    globs.clear()
-    heads.clear()
+    io.globs.clear()
+    io.heads.clear()
     with duckdb.connect() as conn:
         first = s3_store.query_day(conn, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS))
     assert first.files == (f"{s3_prefix}/{STOP_EVENTS}", f"{s3_prefix}/{TRIP_DAYS}")
-    assert globs == [s3_prefix]
-    assert heads == [f"{s3_prefix}/{STOP_EVENTS}", f"{s3_prefix}/{TRIP_DAYS}"]
+    assert io.globs == [s3_prefix]
+    assert io.heads == [f"{s3_prefix}/{STOP_EVENTS}", f"{s3_prefix}/{TRIP_DAYS}"]
 
     # Second query_day AND inspect_day hit the bounded cache with zero R2 probes and zero connect().
-    globs.clear()
-    heads.clear()
-    monkeypatch.setattr(
-        Store,
-        "connect",
-        lambda self: (_ for _ in ()).throw(AssertionError("cache hit must not open DuckDB")),
-    )
+    io.globs.clear()
+    io.heads.clear()
+    io.forbid_connect = "cache hit must not open DuckDB"
     second = s3_store.query_day(None, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS))
     assert second.files == first.files
     inspected = s3_store.inspect_day(None, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS))
     assert inspected.status == "present"
-    assert globs == [] and heads == []
+    assert io.globs == [] and io.heads == []
 
     # Probing an additional uncached table (FEED_POLLS) probes ONLY FEED_POLLS.
+    io.forbid_connect = None
     with duckdb.connect() as conn:
         with_polls = s3_store.query_day(conn, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS, FEED_POLLS))
     assert with_polls.files is not None
-    assert globs == [s3_prefix]
-    assert heads == [f"{s3_prefix}/{FEED_POLLS}"]
+    assert io.globs == [s3_prefix]
+    assert io.heads == [f"{s3_prefix}/{FEED_POLLS}"]
 
     # verify() always bypasses the cache and re-reads full digests from cold storage.
-    monkeypatch.undo()
     mixed = Store(hot_root.as_posix(), cleaning_version=13, cold_r2_root=cold_root.as_posix())
     assert mixed.query_day(None, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS)).files is not None
     cold_stop = cold_root / "stm" / THURSDAY.isoformat() / "v13" / STOP_EVENTS

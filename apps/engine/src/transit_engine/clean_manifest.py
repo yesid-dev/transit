@@ -13,11 +13,16 @@ VEHICLE_POSITIONS = "vehicle_positions.parquet"
 FEED_POLLS = "feed_polls.parquet"
 PREDICTION_SAMPLES = "prediction_samples.parquet"
 SEGMENT_RUNS = "segment_runs.parquet"
+SCHEDULE_TABLES_VERSION = 4
+ALERT_VERSION = 5
+ROUTE_TYPE_VERSION = 6
+PREDICTION_SAMPLES_VERSION = 7
+ACCESSIBILITY_VERSION = 8
+STOP_ELIGIBILITY_VERSION = 9
+GPS_TERMINUS_VERSION = 10
 SEGMENT_RUNS_VERSION = 12
 BLOCK_ID_VERSION = 13
 STRETCH_VERSION = "13"
-ALERT_VERSION = 5
-STOP_ELIGIBILITY_VERSION = 9
 _UNMEASURED_STATUSES = ("no_raw_captures", "no_schedule_edition", "schedule_archive_unreadable")
 _V4_FILES = (SCHEDULED_STOP_TIMES, VEHICLE_POSITIONS, FEED_POLLS)
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -66,9 +71,9 @@ def parse_manifest(
         count_fields = {STOP_EVENTS: "row_counts_by_basis", TRIP_DAYS: "row_counts_by_state"}
         expected = set(count_fields)
         number = int(version)
-        if number >= 4:
+        if number >= SCHEDULE_TABLES_VERSION:
             expected.update(_V4_FILES)
-        if number >= 7:
+        if number >= PREDICTION_SAMPLES_VERSION:
             expected.add(PREDICTION_SAMPLES)
         if number >= SEGMENT_RUNS_VERSION:
             expected.add(SEGMENT_RUNS)

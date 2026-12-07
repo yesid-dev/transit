@@ -5,14 +5,11 @@ from __future__ import annotations
 import json
 import math
 from datetime import date, timedelta
-from hashlib import sha256
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import duckdb
 
-from transit_engine.clean_manifest import parse_manifest
-from transit_engine.store import CITY, COLD_MARKER, Store, parse_cold_marker
+from transit_engine.store import CITY, Store
 
 if TYPE_CHECKING:
     from transit_engine.coverage import DayCoverageSummary
@@ -46,24 +43,7 @@ def inspect_local_cold_manifest(
     required_tables: tuple[str, ...],
 ) -> tuple[dict[str, Any], str] | None:
     """Validate a local cold day's manifest and .cold-r2 marker without touching R2."""
-    if store.s3_endpoint is not None or not store.cold_r2_root or not CITY.fullmatch(city):
-        return None
-    day_dir = Path(store.root) / city / day.isoformat() / f"v{version}"
-    try:
-        manifest_bytes = (day_dir / "manifest.json").read_bytes()
-        cold_raw = (day_dir / COLD_MARKER).read_bytes()
-    except OSError:
-        return None
-    receipt_sha = sha256(manifest_bytes).hexdigest()
-    if not parse_cold_marker(cold_raw, receipt_sha):
-        return None
-    parsed = parse_manifest(manifest_bytes, city, day.isoformat(), version)
-    if parsed is None:
-        return None
-    manifest, identities = parsed
-    if not identities or not all(table in identities for table in required_tables):
-        return None
-    return manifest, receipt_sha
+    return store.read_local_cold_manifest(city, day, version, required_tables)
 
 
 def load_validated_rollup(
@@ -77,7 +57,9 @@ def load_validated_rollup(
     """Read rollups/v1/{city}/{day}/v{version}.json and strictly verify its identity."""
     if receipt_sha is None or not CITY.fullmatch(city):
         return None
-    raw = store.read_bytes(conn, rollup_path(store, city, day, version))
+    raw = store.read_side_file(
+        f"{ROLLUPS_PREFIX}/{city}/{day.isoformat()}/v{version}.json", conn=conn
+    )
     if raw is None:
         return None
     try:

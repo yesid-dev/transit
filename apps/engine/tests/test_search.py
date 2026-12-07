@@ -1,5 +1,6 @@
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Self
@@ -7,6 +8,7 @@ from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 import pytest
+from conftest import FakeStoreIO
 from test_engine import Trip, _build_store, http
 from test_historical_measures import _write_table
 
@@ -95,12 +97,14 @@ def test_search_reads_latest_edition_for_a_declared_public_city(
     assert status == 200
     assert json.loads(body) == {"schedule": {"date": str(latest), "paths": paths}}
 
-    def fail_connect(self: Store) -> None:
-        raise AssertionError("local schedule_index and untracked search should not open DuckDB")
-
-    monkeypatch.setattr(Store, "connect", fail_connect)
-    assert search.schedule_index(store, "demo", latest) is not None
-    assert search.search_index(store, "demo")["vehicle_state"] == "not_tracked"
+    no_connect = replace(
+        store,
+        io=FakeStoreIO(
+            forbid_connect="local schedule_index and untracked search should not open DuckDB"
+        ),
+    )
+    assert search.schedule_index(no_connect, "demo", latest) is not None
+    assert search.search_index(no_connect, "demo")["vehicle_state"] == "not_tracked"
 
 
 def test_search_keeps_only_stable_ids_with_in_service_evidence_in_the_window(

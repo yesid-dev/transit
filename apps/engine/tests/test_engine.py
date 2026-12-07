@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import duckdb
 import pytest
+from conftest import FakeStoreIO
 from uvicorn._types import ASGIReceiveEvent, ASGISendEvent, HTTPScope
 
 from transit_engine import timing
@@ -1123,40 +1124,28 @@ def test_s3_query_day_checks_only_required_tables(
     # Simulate an unrelated table (prediction_samples) missing or mismatched on S3.
     del sizes[f"{prefix}/{PREDICTION_SAMPLES}"]
 
+    io = FakeStoreIO(remote_prefix=prefix, remote_sizes=sizes)
     s3_store = Store(
         "s3://transit-clean",
         s3_endpoint="fixture.r2.cloudflarestorage.com",
         cleaning_version=8,
+        io=io,
     )
-    checked_paths: list[str] = []
-
-    def fake_file_size(
-        self: Store, conn: Any, path: str, *, present: set[str] | None = None
-    ) -> int | None:
-        if self is not s3_store:
-            return original_file_size(self, conn, path, present=present)
-        checked_paths.append(path)
-        if present is not None and path not in present:
-            return None
-        return sizes.get(path)
-
-    original_file_size = Store.file_size
-    monkeypatch.setattr(Store, "file_size", fake_file_size)
     probed = (manifest_bytes, set(sizes))
 
     # S3 mode checks only the query-required tables (no extra HEADs for unrelated tables).
     result = s3_store.query_day(None, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS), probed=probed)
     assert result.files == (f"{prefix}/{STOP_EVENTS}", f"{prefix}/{TRIP_DAYS}")
     assert result.settled is True
-    assert checked_paths == [f"{prefix}/{STOP_EVENTS}", f"{prefix}/{TRIP_DAYS}"]
+    assert io.heads == [f"{prefix}/{STOP_EVENTS}", f"{prefix}/{TRIP_DAYS}"]
 
     # Explicit check_all=True still audits every table listed in the manifest.
-    checked_paths.clear()
+    io.heads.clear()
     strict = s3_store.query_day(
         None, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS), check_all=True, probed=probed
     )
     assert strict.settled is False
-    assert f"{prefix}/{PREDICTION_SAMPLES}" in checked_paths
+    assert f"{prefix}/{PREDICTION_SAMPLES}" in io.heads
     assert local_store.query_day(None, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS)).settled is True
 
 
