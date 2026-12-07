@@ -123,18 +123,12 @@ for (const provider of providers) {
 				await expect(
 					page.getByRole('group', { name: fr ? 'Moment de la journée' : 'Time of day' }),
 				).toHaveCount(0);
-				// The older vehicleType link selects the rail's Mode; the panel no longer repeats it.
-				// On the desktop rail Mode is a row of the View card, in the phone sheet its own card.
+				// The older vehicleType link selects the rail's Mode card; the panel no longer repeats it.
 				const otherMode = fr ? 'Métro' : 'Metro';
-				if (width >= 1024) {
-					const mode = page.getByRole('combobox', { name: 'Mode', exact: true });
-					await expect(mode).toHaveValue('3');
-					await expect(mode.locator('option', { hasText: otherMode })).toHaveCount(1);
-				} else {
-					const mode = page.getByRole('group', { name: 'Mode', exact: true });
-					await expect(mode.getByRole('radio', { name: fr ? 'Autobus' : 'Bus' })).toBeChecked();
-					await expect(mode.getByRole('radio', { name: otherMode, exact: true })).toHaveCount(1);
-				}
+				await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toHaveCount(0);
+				const mode = page.getByRole('group', { name: 'Mode', exact: true });
+				await expect(mode.getByRole('radio', { name: fr ? 'Autobus' : 'Bus' })).toBeChecked();
+				await expect(mode.getByRole('radio', { name: otherMode, exact: true })).toHaveCount(1);
 				await page.locator('[data-map-filter-trigger]').click();
 				const panel = page.locator('.map-filters:visible');
 				await expect(
@@ -273,7 +267,11 @@ for (const provider of providers) {
 					await expect(tags).toHaveCount(2);
 					await expect(direction).toBeDisabled();
 					await expect(page).not.toHaveURL(/[?&]mapDirection=/);
-					await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toHaveValue('3');
+					await expect(
+						page
+							.getByRole('group', { name: 'Mode', exact: true })
+							.getByRole('radio', { name: fr ? 'Autobus' : 'Bus' }),
+					).toBeChecked();
 					await expect(direction).toBeDisabled();
 				}
 			}
