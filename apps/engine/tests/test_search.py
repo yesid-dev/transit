@@ -2,6 +2,7 @@ import asyncio
 import json
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from hashlib import sha256
 from pathlib import Path
 from typing import Self
 from urllib.parse import urlencode
@@ -196,3 +197,90 @@ def test_first_day_index_is_read_before_any_clean_day(
         "routes": [{"id": "L1"}],
         "stops": [],
     }
+
+
+def test_recent_vehicles_add_readings_split_across_rows_and_trips(tmp_path: Path) -> None:
+    # Positions arrive as many rows per vehicle and trip. A vehicle is stable once its
+    # readings for the day reach the minimum, whichever rows and trips they come from.
+    day = date(2026, 11, 22)
+    store = _build_store(tmp_path, 6, {day: (Trip("trip", "A", 0, "ran", None, True, (0,)),)})
+    with store.connect() as conn:
+        _write_table(
+            conn,
+            store,
+            day,
+            TRIP_DAYS,
+            "trip_id VARCHAR, state VARCHAR, vehicle_id VARCHAR",
+            [("trip", "ran", None)],
+        )
+        _write_table(
+            conn,
+            store,
+            day,
+            VEHICLE_POSITIONS,
+            "vehicle_id VARCHAR, trip_id VARCHAR, readings BIGINT",
+            [
+                ("rows", "trip", 1),
+                ("rows", "trip", 1),
+                ("trips", "trip", 1),
+                ("trips", "other", 1),
+                ("single", "trip", 1),
+                ("unread", "trip", None),
+            ],
+        )
+    vehicles, state = search._recent_vehicles(store, None, "stm", [day])
+    assert (vehicles, state) == ([{"id": "rows"}, {"id": "trips"}], "ready")
+
+
+def test_recent_vehicles_stay_within_a_small_memory_limit(tmp_path: Path) -> None:
+    # A busy week holds millions of position rows. Only one row per day, vehicle and trip
+    # may be kept while the stable vehicles are worked out.
+    end = date(2026, 11, 22)
+    days = [end - timedelta(days=offset) for offset in range(7)]
+    store = _build_store(
+        tmp_path, 6, {day: (Trip("trip", "A", 0, "ran", None, True, (0,)),) for day in days}
+    )
+    with store.connect() as conn:
+        for day in days:
+            _write_table(
+                conn,
+                store,
+                day,
+                TRIP_DAYS,
+                "trip_id VARCHAR, state VARCHAR, vehicle_id VARCHAR",
+                [("trip", "ran", None)],
+            )
+            _write_table(
+                conn,
+                store,
+                day,
+                VEHICLE_POSITIONS,
+                "vehicle_id VARCHAR, trip_id VARCHAR, readings BIGINT",
+                [],
+            )
+            # Write the large table with SQL, then record it in the day's manifest.
+            directory = Path(store.root) / "stm" / str(day) / "v6"
+            target = directory / VEHICLE_POSITIONS
+            conn.execute(
+                """
+                COPY (
+                    SELECT 'stm' AS provider, '6' AS cleaning_version, ?::DATE AS service_date,
+                        'vehicle-' || (i % 40) AS vehicle_id, 'trip' AS trip_id,
+                        1::BIGINT AS readings
+                    FROM range(400000) r(i)
+                ) TO ? (FORMAT PARQUET)
+                """,
+                [day, str(target)],
+            )
+            manifest_path = directory / "manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            payload = target.read_bytes()
+            manifest["files"][VEHICLE_POSITIONS] = {
+                "rows": 400000,
+                "sha256": sha256(payload).hexdigest(),
+                "byte_size": len(payload),
+            }
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    vehicles, state = search._recent_vehicles(replace(store, memory_mib=32), None, "stm", days)
+    assert state == "ready"
+    assert vehicles == [{"id": f"vehicle-{index}"} for index in sorted(range(40), key=str)]

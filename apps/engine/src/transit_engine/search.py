@@ -72,10 +72,15 @@ def _recent_vehicles(
                     )[], recursive := true)
                 )
             ), positions AS MATERIALIZED (
-                SELECT d.day_id, p.vehicle_id, p.readings, p.service_date, p.trip_id
+                -- One row per day, vehicle and trip. Every later step only sums readings
+                -- or looks for distinct trips, so summing here keeps the answer and keeps
+                -- a week of raw readings out of memory.
+                SELECT d.day_id, p.vehicle_id, sum(p.readings) AS readings,
+                    p.service_date, p.trip_id
                 FROM {pos_scan.relation}
                 JOIN day_files d ON p.filename = d.pos_file
                 WHERE {pos_scan.where}
+                GROUP BY d.day_id, p.vehicle_id, p.service_date, p.trip_id
             ), readings AS (
                 SELECT day_id, vehicle_id, sum(readings) AS n,
                     bool_or(service_date IS NOT NULL AND trip_id IS NOT NULL) AS in_service

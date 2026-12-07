@@ -514,9 +514,11 @@ def rank(
     if with_reference and family.id == WAITING_ID and ranking.kind == "line":
         # Trips and matched headways belong to one route. Sum the counts and weighted wait
         # terms before class/limit filtering to obtain the same network comparison in one scan.
+        # Add lines in a fixed order: float sums depend on order, and the query returns
+        # lines in any order, so the reference must not drift between runs or origins.
         network = Batch()
-        for result in totals.values():
-            network.update(result)
+        for key in sorted(totals, key=repr):
+            network.update(totals[key])
     classes = {route: schedule.service_class for route, schedule in lines.items()}
     class_sizes: Counter[str] = Counter()
     frequent_class_sizes: Counter[str] = Counter()
