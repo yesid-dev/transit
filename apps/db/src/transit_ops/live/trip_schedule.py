@@ -8,7 +8,7 @@ import sqlite3
 import sys
 import zlib
 from collections import defaultdict
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from concurrent.futures import Executor, Future
 from contextlib import closing
 from dataclasses import dataclass, field, replace
@@ -32,6 +32,7 @@ from transit_ops.ingestion.storage import BronzeStorage
 from transit_ops.live.models import ScheduleEvidence
 from transit_ops.live.silent_trips import TripSpan
 from transit_ops.providers.schedule import check_unstopped_trips
+from transit_ops.providers.schedule_ids import ScheduleIdNormalizer
 from transit_ops.providers.schedule_merge import merge_schedule_archives
 
 LOGGER = logging.getLogger(__name__)
@@ -148,7 +149,7 @@ def _seconds(value: str) -> int | None:
 
 def _archive_rows(
     archive: ZipFile, member: str, *, optional: bool = False
-) -> Iterator[dict[str, str]]:
+) -> Iterator[dict[str, str | None]]:
     members = [name for name in archive.namelist() if PurePosixPath(name).name.lower() == member]
     if not members and optional:
         return
@@ -158,20 +159,32 @@ def _archive_rows(
         yield from csv.DictReader(f, strict=True)
 
 
-def _calendar(archive: ZipFile) -> Calendar:
-    regular = [
-        (
-            row["service_id"],
-            parse_gtfs_date(row["start_date"], field_name="start_date"),
-            parse_gtfs_date(row["end_date"], field_name="end_date"),
-            tuple(row[weekday] == "1" for weekday in WEEKDAYS),
+def _require_field(row: Mapping[str, str | None], column: str) -> str:
+    value = row[column]
+    if value is None:
+        raise ValueError(f"Missing {column} value in schedule row")
+    return value
+
+
+def _calendar(
+    archive: ZipFile, *, id_normalizer: Callable[[str], str] | None = None
+) -> Calendar:
+    norm = id_normalizer if id_normalizer is not None else (lambda value: value)
+    regular: list[tuple[str, date, date, tuple[bool, ...]]] = []
+    for row in _archive_rows(archive, "calendar.txt", optional=True):
+        service_id = norm(_require_field(row, "service_id"))
+        regular.append(
+            (
+                service_id,
+                parse_gtfs_date(_require_field(row, "start_date"), field_name="start_date"),
+                parse_gtfs_date(_require_field(row, "end_date"), field_name="end_date"),
+                tuple(row[weekday] == "1" for weekday in WEEKDAYS),
+            )
         )
-        for row in _archive_rows(archive, "calendar.txt", optional=True)
-    ]
     exceptions: dict[date, dict[str, bool]] = defaultdict(dict)
     for row in _archive_rows(archive, "calendar_dates.txt", optional=True):
-        day = parse_gtfs_date(row["date"], field_name="date")
-        exceptions[day][row["service_id"]] = row["exception_type"] == "1"
+        day = parse_gtfs_date(_require_field(row, "date"), field_name="date")
+        exceptions[day][norm(_require_field(row, "service_id"))] = row["exception_type"] == "1"
     # A removal (exception_type 2) never extends the dates the calendar runs.
     added = [day for day, services in exceptions.items() if any(services.values())]
     starts = [row[1] for row in regular] + added
@@ -181,18 +194,27 @@ def _calendar(archive: ZipFile) -> Calendar:
 
 
 def _selected_trips(
-    archive: ZipFile, manifest: ProviderManifest, services: set[str]
+    archive: ZipFile,
+    manifest: ProviderManifest,
+    services: set[str],
+    *,
+    id_normalizer: Callable[[str], str] | None = None,
 ) -> tuple[dict[str, ScheduledTrip], Mapping[str, int], RouteIdentity, frozenset[str]]:
+    norm = id_normalizer if id_normalizer is not None else (lambda value: value)
     routes: dict[str, int] = {}
     aliases = []
     for row in _archive_rows(archive, "routes.txt"):
-        routes[row["route_id"]] = normalize_route_type(int(row["route_type"]))
-        aliases.append((row["route_id"], (row.get("route_short_name") or "").strip() or None))
+        route_id = norm(_require_field(row, "route_id"))
+        routes[route_id] = normalize_route_type(int(_require_field(row, "route_type")))
+        aliases.append((route_id, (row.get("route_short_name") or "").strip() or None))
     excluded_routes = manifest.realtime.excluded_route_ids(routes)
     selected = {}
     excluded_trips: set[str] = set()
     for row in _archive_rows(archive, "trips.txt"):
-        service, trip, route = row["service_id"], row["trip_id"], row["route_id"]
+        service = norm(_require_field(row, "service_id"))
+        raw_trip = _require_field(row, "trip_id")
+        trip = norm(raw_trip) if raw_trip else ""
+        route = norm(_require_field(row, "route_id"))
         if route in excluded_routes:
             # Exclusion follows the route, whatever day the trip runs.
             if trip:
@@ -211,7 +233,8 @@ def _selected_trips(
             sys.intern(headsign) if headsign else None,
         )
     if any(
-        r["trip_id"] in selected for r in _archive_rows(archive, "frequencies.txt", optional=True)
+        norm(_require_field(r, "trip_id")) in selected
+        for r in _archive_rows(archive, "frequencies.txt", optional=True)
     ):
         raise ValueError("Trip templates do not identify single scheduled journeys")
     return (
@@ -223,7 +246,10 @@ def _selected_trips(
 
 
 def _stop_rows(
-    archive: ZipFile, trips: dict[str, ScheduledTrip]
+    archive: ZipFile,
+    trips: dict[str, ScheduledTrip],
+    *,
+    id_normalizer: Callable[[str], str] | None = None,
 ) -> Iterator[tuple[str, int, str, int | None, int | None]]:
     members = [
         name for name in archive.namelist() if PurePosixPath(name).name.lower() == "stop_times.txt"
@@ -238,11 +264,15 @@ def _stop_rows(
             for col in ("trip_id", "stop_sequence", "stop_id", "arrival_time", "departure_time")
         )
         for row in rows:
-            if row and row[trip_id] in trips:
+            if not row:
+                continue
+            row_trip = id_normalizer(row[trip_id]) if id_normalizer is not None else row[trip_id]
+            if row_trip in trips:
+                row_stop = id_normalizer(row[stop]) if id_normalizer is not None else row[stop]
                 yield (
-                    row[trip_id],
+                    row_trip,
                     int(row[seq]),
-                    row[stop],
+                    row_stop,
                     _seconds(row[arrival]),
                     _seconds(row[departure]),
                 )
@@ -252,19 +282,22 @@ def build_days(
     source: Path, target: Path, manifest: ProviderManifest, days: list[date]
 ) -> dict[date, DaySchedule | None]:
     """Store the selected service days' stop calls in a compact indexed scratch file."""
+    normalizer = ScheduleIdNormalizer.from_pattern(manifest.schedule_id_prefix_pattern)
+    tracker = normalizer.tracker() if normalizer is not None else None
+    id_normalizer = tracker.strip if tracker is not None else None
     with ZipFile(source) as archive:
-        calendar = _calendar(archive)
+        calendar = _calendar(archive, id_normalizer=id_normalizer)
         active = {day: calendar.on(day) for day in days}
         services = set().union(*(value for value in active.values() if value is not None))
         trips, route_types, route_identity, excluded_trips = _selected_trips(
-            archive, manifest, services
+            archive, manifest, services, id_normalizer=id_normalizer
         )
         with closing(sqlite3.connect(target)) as conn, conn:
             conn.execute(
                 "CREATE TABLE stops (trip TEXT, seq INTEGER, stop TEXT, arrival INTEGER,"
                 " departure INTEGER, PRIMARY KEY (trip, seq)) WITHOUT ROWID"
             )
-            for batch in batched(_stop_rows(archive, trips), 4096):
+            for batch in batched(_stop_rows(archive, trips, id_normalizer=id_normalizer), 4096):
                 conn.executemany("INSERT INTO stops VALUES (?, ?, ?, ?, ?)", batch)
             ends = {
                 trip: (first, last)
@@ -277,6 +310,8 @@ def build_days(
                     JOIN stops b ON (b.trip, b.seq) = (seqs.trip, seqs.last)"""
                 )
             }
+    if tracker is not None:
+        tracker.finish(LOGGER, provider_id=manifest.provider.provider_id)
     by_service: dict[str, list[TripSpan]] = defaultdict(list)
     skipped_unstopped = 0
     for trip, (service, route, direction, headsign) in trips.items():

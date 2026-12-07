@@ -13,6 +13,7 @@ counts.
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import logging
@@ -48,6 +49,7 @@ from transit_ops.edition_in_force import choose_edition, discover_editions, edit
 from transit_ops.ingestion.storage import BronzeStorage, storage_for_location
 from transit_ops.providers.registry import ProviderRegistry
 from transit_ops.providers.schedule import InvalidScheduleEdition
+from transit_ops.providers.schedule_ids import ScheduleIdNormalizer, rewrite_schedule_zip_ids
 from transit_ops.raw_spool import capture_time
 from transit_ops.s3 import ObjectStorageError, format_storage_error
 
@@ -638,36 +640,66 @@ def distinct_polls(polls: Sequence[Poll], count: int) -> list[Poll]:
     return kept[-count:]
 
 
-def realtime_schedule(schedule: Path, workdir: Path) -> Path:
+def realtime_schedule(
+    schedule: Path,
+    workdir: Path,
+    *,
+    schedule_id_prefix_pattern: str | None = None,
+    provider_id: str = "",
+) -> Path:
     """The schedule archive in a form the realtime validator can read.
 
     Its schedule reader predates fare areas: it takes ``areas.txt`` for an older file of
     the same name and stops at the first row without a ``wkt`` column. No realtime rule
     reads that file, so an archive that carries the newer form is checked from a copy
-    without it. Every other archive is used exactly as published.
+    without it. When the provider declares ``schedule_id_prefix_pattern``, the copy also
+    strips that leading booking prefix from static IDs so realtime references join. Every
+    other archive is used exactly as published.
     """
+    normalizer = ScheduleIdNormalizer.from_pattern(schedule_id_prefix_pattern)
+    target: Path | None = None
     try:
+        drop_areas = False
         with ZipFile(schedule) as source:
-            if _AREAS_FILE not in source.namelist():
-                return schedule
-            with source.open(_AREAS_FILE) as stream:
-                header = stream.readline(4096).decode("utf-8-sig", "replace")
-            columns = {name.strip().strip('"').lower() for name in header.split(",")}
-            if "wkt" in columns:
+            if _AREAS_FILE in source.namelist():
+                with source.open(_AREAS_FILE) as stream:
+                    header = stream.readline(4096).decode("utf-8-sig", "replace")
+                columns = {name.strip().strip('"').lower() for name in header.split(",")}
+                drop_areas = "wkt" not in columns
+            if not drop_areas and normalizer is None:
                 return schedule
             target = workdir / "schedule-realtime.zip"
-            with ZipFile(target, "w", ZIP_DEFLATED, compresslevel=1) as copy:
-                for info in source.infolist():
-                    if info.filename == _AREAS_FILE:
-                        continue
-                    with (
-                        source.open(info) as reader,
-                        copy.open(info.filename, "w", force_zip64=True) as writer,
-                    ):
-                        shutil.copyfileobj(reader, writer, 1 << 20)
-    except (BadZipFile, OSError):
-        # An archive that cannot be copied is handed over as it is; the validator's
-        # own stop then names what is wrong with it.
+            if normalizer is None:
+                with ZipFile(target, "w", ZIP_DEFLATED, compresslevel=1) as copy:
+                    for info in source.infolist():
+                        if info.filename == _AREAS_FILE:
+                            continue
+                        with (
+                            source.open(info) as reader,
+                            copy.open(info.filename, "w", force_zip64=True) as writer,
+                        ):
+                            shutil.copyfileobj(reader, writer, 1 << 20)
+                return target
+        rewrite_schedule_zip_ids(
+            schedule,
+            target,
+            normalizer,
+            provider_id=provider_id,
+            drop_members=(_AREAS_FILE,) if drop_areas else (),
+            logger=LOGGER,
+        )
+    except (BadZipFile, OSError, csv.Error, UnicodeDecodeError, ValueError) as error:
+        # An archive that cannot be copied or normalized is handed over as it is;
+        # the validator's own stop then names what is wrong with it.
+        if target is not None:
+            target.unlink(missing_ok=True)
+        LOGGER.warning(
+            "Falling back to published schedule for %s because realtime schedule copy "
+            "failed (%s: %s)",
+            provider_id or schedule.name,
+            type(error).__name__,
+            error,
+        )
         return schedule
     return target
 
@@ -847,10 +879,18 @@ def validate_realtime(
     schedule: Path,
     workdir: Path,
     polls: Sequence[tuple[RealtimeEndpoint, Sequence[Poll]]],
+    *,
+    schedule_id_prefix_pattern: str | None = None,
+    provider_id: str = "",
 ) -> dict[str, Any]:
     """Validate every realtime endpoint, one at a time, and merge what they report."""
     section = _unavailable(REALTIME_VALIDATOR, tools.realtime_jar, "no_recent_polls")
-    schedule = realtime_schedule(schedule, workdir)
+    schedule = realtime_schedule(
+        schedule,
+        workdir,
+        schedule_id_prefix_pattern=schedule_id_prefix_pattern,
+        provider_id=provider_id,
+    )
     records = []
     reported = []
     heap_raised = False
@@ -1000,7 +1040,14 @@ def audit_city(
                     )
                     for endpoint in endpoints
                 ]
-                realtime = validate_realtime(tools, edition.path, workdir, recent)
+                realtime = validate_realtime(
+                    tools,
+                    edition.path,
+                    workdir,
+                    recent,
+                    schedule_id_prefix_pattern=declaration.schedule_id_prefix_pattern,
+                    provider_id=city,
+                )
     return {
         "schema_version": SCHEMA_VERSION,
         "city": city,

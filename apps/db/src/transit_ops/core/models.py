@@ -356,6 +356,8 @@ class ProviderManifest(BaseModel):
     capture_quiet_hours: CaptureQuietHours | None = Field(default=None, exclude=True)
     # First complete captured service day; clean days never cover earlier dates.
     clean_days_from: date | None = Field(default=None, exclude=True)
+    # Leading booking-code regex stripped from static GTFS IDs to match realtime IDs.
+    schedule_id_prefix_pattern: str | None = Field(default=None, exclude=True)
 
     @model_validator(mode="after")
     def validate_manifest_shape(self) -> ProviderManifest:

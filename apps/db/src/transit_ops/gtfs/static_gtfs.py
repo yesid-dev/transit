@@ -14,6 +14,7 @@ from transit_ops.gtfs.types import (
     parse_gtfs_date,
     parse_gtfs_service_time,
 )
+from transit_ops.providers.schedule_ids import ScheduleIdPrefixError
 
 FREQUENCIES_MEMBER = "frequencies.txt"
 REQUIRED_STATIC_MEMBERS = {
@@ -170,16 +171,29 @@ def _iter_gtfs_rows(
             yield _normalize_row(row)
 
 
+def _normalize_id(value: str, id_normalizer: Callable[[str], str] | None) -> str:
+    return id_normalizer(value) if id_normalizer is not None else value
+
+
+def _normalize_optional_id(
+    value: str | None, id_normalizer: Callable[[str], str] | None
+) -> str | None:
+    if value is None or id_normalizer is None:
+        return value
+    return id_normalizer(value)
+
+
 def _build_route_record(
     row: Mapping[str, str],
     *,
     provider_id: str,
     dataset_version_id: int | None,
+    id_normalizer: Callable[[str], str] | None = None,
 ) -> dict[str, object]:
     return {
         "dataset_version_id": dataset_version_id,
         "provider_id": provider_id,
-        "route_id": _require_value(row, "route_id", "routes.txt"),
+        "route_id": _normalize_id(_require_value(row, "route_id", "routes.txt"), id_normalizer),
         "agency_id": _blank_to_none(row.get("agency_id")),
         "route_short_name": _blank_to_none(row.get("route_short_name")),
         "route_long_name": _blank_to_none(row.get("route_long_name")),
@@ -201,18 +215,19 @@ def _build_trip_record(
     *,
     provider_id: str,
     dataset_version_id: int | None,
+    id_normalizer: Callable[[str], str] | None = None,
 ) -> dict[str, object]:
     return {
         "dataset_version_id": dataset_version_id,
         "provider_id": provider_id,
-        "trip_id": _require_value(row, "trip_id", "trips.txt"),
-        "route_id": _require_value(row, "route_id", "trips.txt"),
-        "service_id": _require_value(row, "service_id", "trips.txt"),
+        "trip_id": _normalize_id(_require_value(row, "trip_id", "trips.txt"), id_normalizer),
+        "route_id": _normalize_id(_require_value(row, "route_id", "trips.txt"), id_normalizer),
+        "service_id": _normalize_id(_require_value(row, "service_id", "trips.txt"), id_normalizer),
         "trip_headsign": _blank_to_none(row.get("trip_headsign")),
         "trip_short_name": _blank_to_none(row.get("trip_short_name")),
         "direction_id": _parse_optional_int(row.get("direction_id")),
         "block_id": _blank_to_none(row.get("block_id")),
-        "shape_id": _blank_to_none(row.get("shape_id")),
+        "shape_id": _normalize_optional_id(_blank_to_none(row.get("shape_id")), id_normalizer),
         "route_pattern_id": _blank_to_none(row.get("route_pattern_id")),
         "note_fr": _blank_to_none(row.get("note_fr")),
         "note_en": _blank_to_none(row.get("note_en")),
@@ -226,6 +241,7 @@ def _build_stop_record(
     *,
     provider_id: str,
     dataset_version_id: int | None,
+    id_normalizer: Callable[[str], str] | None = None,
 ) -> dict[str, object]:
     # GTFS requires stop_name for location types 0/1/2; types 3/4 may omit it.
     location_type = _parse_optional_int(row.get("location_type"))
@@ -238,7 +254,7 @@ def _build_stop_record(
     return {
         "dataset_version_id": dataset_version_id,
         "provider_id": provider_id,
-        "stop_id": _require_value(row, "stop_id", "stops.txt"),
+        "stop_id": _normalize_id(_require_value(row, "stop_id", "stops.txt"), id_normalizer),
         "stop_code": _blank_to_none(row.get("stop_code")),
         "stop_name": stop_name,
         "stop_desc": _blank_to_none(row.get("stop_desc")),
@@ -247,7 +263,9 @@ def _build_stop_record(
         "zone_id": _blank_to_none(row.get("zone_id")),
         "stop_url": _blank_to_none(row.get("stop_url")),
         "location_type": location_type,
-        "parent_station": _blank_to_none(row.get("parent_station")),
+        "parent_station": _normalize_optional_id(
+            _blank_to_none(row.get("parent_station")), id_normalizer
+        ),
         "stop_timezone": _blank_to_none(row.get("stop_timezone")),
         "wheelchair_boarding": _parse_optional_int(row.get("wheelchair_boarding")),
         "platform_code": _blank_to_none(row.get("platform_code")),
@@ -259,13 +277,14 @@ def _build_stop_time_record(
     *,
     provider_id: str,
     dataset_version_id: int | None,
+    id_normalizer: Callable[[str], str] | None = None,
 ) -> dict[str, object]:
     return {
         "dataset_version_id": dataset_version_id,
         "provider_id": provider_id,
-        "trip_id": _require_value(row, "trip_id", "stop_times.txt"),
+        "trip_id": _normalize_id(_require_value(row, "trip_id", "stop_times.txt"), id_normalizer),
         "stop_sequence": _parse_required_int(row, "stop_sequence", "stop_times.txt"),
-        "stop_id": _require_value(row, "stop_id", "stop_times.txt"),
+        "stop_id": _normalize_id(_require_value(row, "stop_id", "stop_times.txt"), id_normalizer),
         "arrival_time": _validate_gtfs_service_time(row.get("arrival_time"), "arrival_time"),
         "departure_time": _validate_gtfs_service_time(
             row.get("departure_time"),
@@ -286,11 +305,14 @@ def _build_calendar_record(
     *,
     provider_id: str,
     dataset_version_id: int | None,
+    id_normalizer: Callable[[str], str] | None = None,
 ) -> dict[str, object]:
     return {
         "dataset_version_id": dataset_version_id,
         "provider_id": provider_id,
-        "service_id": _require_value(row, "service_id", "calendar.txt"),
+        "service_id": _normalize_id(
+            _require_value(row, "service_id", "calendar.txt"), id_normalizer
+        ),
         "monday": _parse_gtfs_bool(row, "monday", "calendar.txt"),
         "tuesday": _parse_gtfs_bool(row, "tuesday", "calendar.txt"),
         "wednesday": _parse_gtfs_bool(row, "wednesday", "calendar.txt"),
@@ -316,11 +338,14 @@ def _build_calendar_date_record(
     *,
     provider_id: str,
     dataset_version_id: int | None,
+    id_normalizer: Callable[[str], str] | None = None,
 ) -> dict[str, object]:
     return {
         "dataset_version_id": dataset_version_id,
         "provider_id": provider_id,
-        "service_id": _require_value(row, "service_id", "calendar_dates.txt"),
+        "service_id": _normalize_id(
+            _require_value(row, "service_id", "calendar_dates.txt"), id_normalizer
+        ),
         "service_date": _parse_gtfs_date(
             _require_value(row, "date", "calendar_dates.txt"),
             "calendar_dates.txt",
@@ -335,11 +360,12 @@ def _build_shape_record(
     *,
     provider_id: str,
     dataset_version_id: int | None,
+    id_normalizer: Callable[[str], str] | None = None,
 ) -> dict[str, object]:
     return {
         "dataset_version_id": dataset_version_id,
         "provider_id": provider_id,
-        "shape_id": _require_value(row, "shape_id", "shapes.txt"),
+        "shape_id": _normalize_id(_require_value(row, "shape_id", "shapes.txt"), id_normalizer),
         "shape_pt_sequence": _parse_required_int(
             row,
             "shape_pt_sequence",
@@ -356,8 +382,9 @@ def _build_frequency_record(
     *,
     provider_id: str,
     dataset_version_id: int | None,
+    id_normalizer: Callable[[str], str] | None = None,
 ) -> dict[str, object]:
-    trip_id = _require_value(row, "trip_id", FREQUENCIES_MEMBER)
+    trip_id = _normalize_id(_require_value(row, "trip_id", FREQUENCIES_MEMBER), id_normalizer)
     start = _require_value(row, "start_time", FREQUENCIES_MEMBER)
     end = _require_value(row, "end_time", FREQUENCIES_MEMBER)
     start_s = parse_gtfs_service_time(start, field_name="frequencies.start_time").total_seconds
@@ -400,6 +427,7 @@ def iter_member_rows(
     *,
     provider_id: str,
     dataset_version_id: int | None = None,
+    id_normalizer: Callable[[str], str] | None = None,
 ) -> Iterator[dict[str, object] | RowRejection]:
     if member not in _BUILDERS:
         raise ValueError(
@@ -416,7 +444,14 @@ def iter_member_rows(
     builder = _BUILDERS[member]
     for row_number, row in enumerate(rows, start=1):
         try:
-            yield builder(row, provider_id=provider_id, dataset_version_id=dataset_version_id)
+            yield builder(
+                row,
+                provider_id=provider_id,
+                dataset_version_id=dataset_version_id,
+                id_normalizer=id_normalizer,
+            )
+        except ScheduleIdPrefixError:
+            raise
         except ValueError as exc:
             yield RowRejection(row_number, str(exc))
 

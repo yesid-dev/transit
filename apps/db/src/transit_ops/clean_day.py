@@ -646,6 +646,7 @@ class CleanDay:
     alerts: dict[tuple[str, str, SourceFormat], AlertVersion] | None = None
     route_types: Mapping[str, int] = field(default_factory=dict)
     scorecard_declaration: dict[str, object] | None = None
+    schedule_id_prefix: dict[str, int | str | None] | None = None
     # Per endpoint serving only some modes, the capture window outside their service.
     endpoint_idle: dict[str, list[tuple[datetime, datetime]]] = field(default_factory=dict)
     source_date: str | None = None

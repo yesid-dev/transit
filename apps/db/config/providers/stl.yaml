@@ -1,10 +1,9 @@
 # STL, Société de transport de Laval (Laval, QC).
 # Keyless HTTPS static GTFS and GTFS-Realtime feeds; RT access granted 2026-12-07.
 # Feeds refresh once per minute; keep realtime polling at 60 s.
-# Note: GTF_STL.zip currently prefixes static route_id, trip_id, stop_id, service_id
-# and shape_id with the booking code (e.g. OCTO26), while GTFS-RT emits unprefixed IDs.
-# Raw capture archives unmodified feeds immediately; live/clean matching requires
-# generic static-schedule ID prefix normalization before promotion to public.
+# GTF_STL.zip prefixes static route_id, trip_id, stop_id, service_id and shape_id
+# with the booking code (e.g. OCTO26) while GTFS-RT emits unprefixed IDs;
+# schedule_id_prefix_pattern strips that leading booking code across all readers.
 
 declaration: 2
 id: stl
@@ -83,6 +82,7 @@ feeds:
 # Live verification on 2026-12-07 confirmed vehicle positions omit occupancy and
 # set vehicle.label equal to vehicle.id (no distinct rider-facing fleet label).
 unpublished_vehicle_fields: [occupancy]
+schedule_id_prefix_pattern: "^[A-Z]{3,6}[0-9]{2}"
 lines_without_live_data: []
 
 map:
