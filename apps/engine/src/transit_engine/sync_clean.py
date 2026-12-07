@@ -180,7 +180,11 @@ class R2:
         for city in targets:
             items.update(self.listing_hashes(city, "--include", f"/*/v{version}/**"))
         for prefix in SCHEDULE_FILE_PREFIXES:
-            items.update(self.listing_hashes(prefix))
+            try:
+                items.update(self.listing_hashes(prefix))
+            except RcloneFailed as error:
+                if error.code != RCLONE_DIRECTORY_NOT_FOUND:
+                    raise
         return items
 
     def checksums(self, prefix: str) -> dict[str, tuple[int, str | None]]:
