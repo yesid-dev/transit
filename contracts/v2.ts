@@ -290,7 +290,7 @@ export interface LiveStopUpdate {
 /**
  * One trip update inside `CaptureTripReport.trip_updates` on `GET /v2/{city}/live-trips`.
  * `relationship` is the GTFS-RT `TripDescriptor.ScheduleRelationship` integer
- * (`0` SCHEDULED, `1` ADDED, `2` UNSCHEDULED, `3` CANCELED, `5` DUPLICATED, `6` DELETED).
+ * (`0` SCHEDULED, `1` ADDED, `2` UNSCHEDULED, `3` CANCELED, `5` REPLACEMENT, `6` DUPLICATED, `7` DELETED, `8` NEW).
  */
 export interface LiveTripUpdate {
   trip_id: string;
