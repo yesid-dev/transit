@@ -29,6 +29,7 @@ from transit_ops.core.models import (
     SignatureScheme,
     VehicleField,
 )
+from transit_ops.providers.schedule_ids import validate_prefix_pattern
 
 ReadingPopulation = Literal["vehicle_evidence", "scheduled_window"]
 
@@ -273,6 +274,7 @@ class Declaration(_Block):
     feeds: list[FeedDeclaration]
     unpublished_vehicle_fields: list[VehicleField] = Field(default_factory=list)
     vehicle_label_source: Literal["label"] | None = None
+    schedule_id_prefix_pattern: _Text | None = None
     lines_without_live_data: list[GapDeclaration] | None = None
     reading_population: ReadingPopulation | None = None
     live_source_lag_seconds: _Nonnegative | None = None
@@ -287,6 +289,13 @@ class Declaration(_Block):
             ZoneInfo(value)
         except (ZoneInfoNotFoundError, ValueError):
             raise ValueError("must be an IANA timezone such as America/Winnipeg") from None
+        return value
+
+    @field_validator("schedule_id_prefix_pattern")
+    @classmethod
+    def check_schedule_id_prefix_pattern(cls, value: str | None) -> str | None:
+        if value is not None:
+            validate_prefix_pattern(value)
         return value
 
     @model_validator(mode="after")
@@ -450,6 +459,7 @@ class Provider:
     currency: str | None
     disclaimer: Mapping[str, str] | None
     alert_links: Mapping[str, str] | None
+    schedule_id_prefix_pattern: str | None = None
 
     def feed(self, family: str) -> Feed | None:
         return next((feed for feed in self.feeds if feed.family == family), None)
@@ -528,6 +538,7 @@ def _resolve_provider(declaration: Declaration, env: Mapping[str, str]) -> Provi
             MappingProxyType({key: str(url) for key, url in declaration.alert_links.items()})
             if declaration.alert_links is not None else None
         ),
+        schedule_id_prefix_pattern=declaration.schedule_id_prefix_pattern,
     )
 
 

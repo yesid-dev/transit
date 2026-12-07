@@ -302,7 +302,14 @@ def _build_stretch_day(
         manifest = fetch_clean_day(clean, clean_prefix, provider, day, folder)
         checksum = str(json.loads(manifest)["schedule_sha256"])
         archive = archive_for_checksum(editions, checksum, raw.read_bytes, archives, day=day)
-        built = build_from_clean_dir(provider, day, folder, archive, folder)
+        built = build_from_clean_dir(
+            provider,
+            day,
+            folder,
+            archive,
+            folder,
+            schedule_id_prefix_pattern=declaration.schedule_id_prefix_pattern,
+        )
         zone = ZoneInfo(declaration.provider.timezone)
         publish_stretch_day(built, manifest, zone, clean, clean_prefix)
 

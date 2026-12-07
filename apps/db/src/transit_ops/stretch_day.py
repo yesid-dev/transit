@@ -13,10 +13,11 @@ published, so nothing stays on the builder's disk.
 
 import hashlib
 import json
+import logging
 import math
 import re
 from array import array
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict
 from datetime import UTC, date, datetime
 from io import BytesIO
@@ -31,6 +32,7 @@ from transit_ops.ingestion.storage import BronzeStorage
 from transit_ops.lake.objects import builder_git_commit, publish_version, put_create_only
 from transit_ops.lake.parquet_codec import connect, stage_table_parquet
 from transit_ops.providers.schedule_archive import shape_coordinates
+from transit_ops.providers.schedule_ids import ScheduleIdNormalizer
 from transit_ops.stretch_passes import (
     STRETCH_PASSES,
     STRETCH_SUMMARY,
@@ -43,6 +45,7 @@ from transit_ops.stretch_passes import (
     build_stretch_day,
 )
 
+LOGGER = logging.getLogger(__name__)
 SOURCE_FILES = ("vehicle_positions.parquet", "scheduled_stop_times.parquet", "trip_days.parquet")
 _SUPPORTED_SOURCE_VERSIONS = frozenset(("12", "13"))
 
@@ -100,8 +103,20 @@ def fetch_clean_day(
     return payload
 
 
-def _member(archive: ZipFile, member: str, provider: str) -> Iterator[dict[str, object]]:
-    for row in iter_member_rows(archive, member, provider_id=provider, dataset_version_id=0):
+def _member(
+    archive: ZipFile,
+    member: str,
+    provider: str,
+    *,
+    id_normalizer: Callable[[str], str] | None = None,
+) -> Iterator[dict[str, object]]:
+    for row in iter_member_rows(
+        archive,
+        member,
+        provider_id=provider,
+        dataset_version_id=0,
+        id_normalizer=id_normalizer,
+    ):
         if isinstance(row, RowRejection):
             raise ValueError(f"Schedule {member} row {row.row_number}: {row.reason}")
         yield row
@@ -191,7 +206,12 @@ class _DayPaths(Mapping[str, TripPath]):
 
 
 def day_paths(
-    clean_dir: Path, archive: bytes, provider: str, temp_dir: Path
+    clean_dir: Path,
+    archive: bytes,
+    provider: str,
+    temp_dir: Path,
+    *,
+    schedule_id_prefix_pattern: str | None = None,
 ) -> Mapping[str, TripPath]:
     """The day's scheduled trips with their shapes, ordered stops and vehicle type."""
     stop_ids: list[str] = []
@@ -254,10 +274,13 @@ def day_paths(
 
     stop_lats = array("d", [math.nan]) * len(stop_ids)
     stop_lons = array("d", [math.nan]) * len(stop_ids)
+    normalizer = ScheduleIdNormalizer.from_pattern(schedule_id_prefix_pattern)
+    tracker = normalizer.tracker() if normalizer is not None else None
+    id_normalizer = tracker.strip if tracker is not None else None
     with ZipFile(BytesIO(archive)) as zipped:
         shape_intern: dict[str, str] = {}
         shape_of: dict[str, str] = {}
-        for row in _member(zipped, "trips.txt", provider):
+        for row in _member(zipped, "trips.txt", provider, id_normalizer=id_normalizer):
             shape_val = row.get("shape_id")
             if not shape_val:
                 continue
@@ -265,13 +288,17 @@ def day_paths(
             if trip_s in trip_meta:
                 shape_s = str(shape_val)
                 shape_of[trip_s] = shape_intern.setdefault(shape_s, shape_s)
-        for row in _member(zipped, "stops.txt", provider):
+        for row in _member(zipped, "stops.txt", provider, id_normalizer=id_normalizer):
             sidx = stop_index.get(str(row["stop_id"]))
             if sidx is not None:
                 lat, lon = row["stop_lat"], row["stop_lon"]
                 stop_lats[sidx] = lat if isinstance(lat, float) else math.nan
                 stop_lons[sidx] = lon if isinstance(lon, float) else math.nan
-        shapes = shape_coordinates(zipped, provider, 0, set(shape_of.values()))
+        shapes = shape_coordinates(
+            zipped, provider, 0, set(shape_of.values()), id_normalizer=id_normalizer
+        )
+    if tracker is not None:
+        tracker.warn_if_unmatched(LOGGER, provider_id=provider)
 
     return _DayPaths(
         trip_meta=trip_meta,
@@ -305,13 +332,25 @@ def intervals_from_parquet(path: Path, day: date, temp_dir: Path) -> Iterator[Ve
 
 
 def build_from_clean_dir(
-    provider: str, day: date, clean_dir: Path, archive: bytes, temp_dir: Path
+    provider: str,
+    day: date,
+    clean_dir: Path,
+    archive: bytes,
+    temp_dir: Path,
+    *,
+    schedule_id_prefix_pattern: str | None = None,
 ) -> StretchDay:
     """Stretch passes for one day from a local copy of its v13 files."""
     receipt = source_receipt((clean_dir / "manifest.json").read_bytes(), provider, day)
     if hashlib.sha256(archive).hexdigest() != receipt["schedule_sha256"]:
         raise ValueError("Schedule ZIP differs from the clean day's pinned edition")
-    paths = day_paths(clean_dir, archive, provider, temp_dir)
+    paths = day_paths(
+        clean_dir,
+        archive,
+        provider,
+        temp_dir,
+        schedule_id_prefix_pattern=schedule_id_prefix_pattern,
+    )
     intervals = intervals_from_parquet(clean_dir / "vehicle_positions.parquet", day, temp_dir)
     return build_stretch_day(provider, day, paths, intervals)
 

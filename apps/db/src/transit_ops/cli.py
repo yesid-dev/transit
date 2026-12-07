@@ -97,11 +97,17 @@ def stretch_passes_command(
         service_date = date.fromisoformat(day)
         if service_date.isoformat() != day:
             raise ValueError("Expected a service date in YYYY-MM-DD form")
-        zone = ZoneInfo(declaration_for(provider).provider.timezone)
+        declaration = declaration_for(provider)
+        zone = ZoneInfo(declaration.provider.timezone)
         started = time.perf_counter()
         with TemporaryDirectory(prefix="stretch-") as temporary:
             built = build_from_clean_dir(
-                provider, service_date, clean_day, schedule.read_bytes(), Path(temporary)
+                provider,
+                service_date,
+                clean_day,
+                schedule.read_bytes(),
+                Path(temporary),
+                schedule_id_prefix_pattern=declaration.schedule_id_prefix_pattern,
             )
         placed = time.perf_counter()
         out.mkdir(parents=True, exist_ok=True)

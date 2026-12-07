@@ -260,6 +260,7 @@ def load_contexts(
                 archive_bytes=payload,
                 service_dates=days,
                 timezone=zone,
+                schedule_id_prefix_pattern=manifest.schedule_id_prefix_pattern,
             )
         except (InvalidScheduleEdition, ScheduleMembersUnknown) as error:
             if edition.original_key is None or (

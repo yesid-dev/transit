@@ -37,6 +37,7 @@ def test_stl_declaration_stage_licence_french_forms_and_bounds() -> None:
     assert declaration.max_gap_seconds == 180
     assert declaration.unpublished_vehicle_fields == ["occupancy"]
     assert declaration.vehicle_label_source is None
+    assert declaration.schedule_id_prefix_pattern == "^[A-Z]{3,6}[0-9]{2}"
     assert declaration.lines_without_live_data == []
 
     assert declaration.labels["en"].city == "Laval"

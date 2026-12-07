@@ -122,6 +122,7 @@ def manifest_from_declaration(declaration: Declaration) -> ProviderManifest:
             "public": _public(declaration),
             "capture_enabled": declaration.capture_enabled,
             "clean_days_from": declaration.clean_days_from,
+            "schedule_id_prefix_pattern": declaration.schedule_id_prefix_pattern,
             "capture_download_limit": declaration.capture_download_limit,
             "capture_rate_limit_groups": dict(declaration.rate_limit_groups or {}),
             "capture_quiet_hours": declaration.quiet_hours.model_dump()

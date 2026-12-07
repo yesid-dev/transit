@@ -6,7 +6,7 @@ import math
 import zlib
 from array import array
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from functools import cached_property
@@ -40,6 +40,7 @@ from transit_ops.providers.schedule import (
     check_unstopped_trips,
     service_day_start,
 )
+from transit_ops.providers.schedule_ids import ScheduleIdNormalizer
 
 LOGGER = logging.getLogger(__name__)
 _SCHEDULE_MEMBERS: Mapping[str, str] = {
@@ -198,6 +199,7 @@ class ArchiveScheduleContext:
     route_shapes: Mapping[str, list[dict[str, Any]]]
     _corridor_patterns: tuple[Pattern, ...]
     _shape_paths: Mapping[str, list[Coordinate]]
+    prefix_match_count: int | None
 
     def __init__(
         self,
@@ -208,10 +210,14 @@ class ArchiveScheduleContext:
         archive_bytes: bytes | None,
         service_dates: Collection[date],
         timezone: ZoneInfo,
+        schedule_id_prefix_pattern: str | None = None,
     ) -> None:
         dates = frozenset(service_dates)
         if archive_bytes is None:
             raise ScheduleMembersUnknown("schedule_members_unknown")
+        normalizer = ScheduleIdNormalizer.from_pattern(schedule_id_prefix_pattern)
+        tracker = normalizer.tracker() if normalizer is not None else None
+        id_normalizer = tracker.strip if tracker is not None else None
         try:
             archive = ZipFile(BytesIO(archive_bytes))
             names = [
@@ -223,8 +229,19 @@ class ArchiveScheduleContext:
             if sha256(archive_bytes).hexdigest() != edition_sha256:
                 raise InvalidScheduleEdition(dataset_version_id, "checksum_mismatch")
             rows, times, trips_columns, stops_columns = _read_members(
-                archive, names, provider_id, dataset_version_id
+                archive,
+                names,
+                provider_id,
+                dataset_version_id,
+                id_normalizer=id_normalizer,
             )
+            if tracker is not None:
+                route_ids_seen = [r["route_id"] for r in rows["routes"]]
+                if len(set(route_ids_seen)) != len(route_ids_seen):
+                    raise InvalidScheduleEdition(dataset_version_id, "duplicate_route_ids")
+                service_ids_seen = [r["service_id"] for r in rows["calendar"]]
+                if len(set(service_ids_seen)) != len(service_ids_seen):
+                    raise InvalidScheduleEdition(dataset_version_id, "duplicate_service_ids")
             trips = _trips(
                 rows,
                 times,
@@ -287,8 +304,14 @@ class ArchiveScheduleContext:
             )
             selected_shapes = {shape for _, _, _, _, shape in ranked_patterns}
             shapes = _read_shapes_and_verify_remaining(
-                archive, provider_id, dataset_version_id, selected_shapes
+                archive,
+                provider_id,
+                dataset_version_id,
+                selected_shapes,
+                id_normalizer=id_normalizer,
             )
+        if tracker is not None:
+            tracker.warn_if_unmatched(LOGGER, provider_id=provider_id)
         calendar = tuple(rows["calendar"])
         calendar_dates = tuple(rows["calendar_dates"])
         days = _days(calendar, calendar_dates, trips, dates, edition_sha256)
@@ -307,6 +330,9 @@ class ArchiveScheduleContext:
             self, "_corridor_patterns", tuple(entry[1:] for entry in ranked_patterns)
         )
         object.__setattr__(self, "_shape_paths", MappingProxyType(shapes))
+        object.__setattr__(
+            self, "prefix_match_count", tracker.matched if tracker is not None else None
+        )
         object.__setattr__(self, "timezone", timezone)
         object.__setattr__(self, "edition_sha256", edition_sha256)
         object.__setattr__(self, "days", MappingProxyType(days))
@@ -379,6 +405,7 @@ class ArchiveScheduleContext:
             "route_shapes",
             "_corridor_patterns",
             "_shape_paths",
+            "prefix_match_count",
         ):
             object.__setattr__(copy, name, getattr(self, name))
         for cached_name in ("corridor_paths", "service_span", "_service_spans"):
@@ -541,6 +568,8 @@ def shape_coordinates(
     provider: str,
     edition: int,
     selected: set[str],
+    *,
+    id_normalizer: Callable[[str], str] | None = None,
 ) -> dict[str, list[tuple[float, float]]]:
     if not selected:
         return {}
@@ -550,6 +579,7 @@ def shape_coordinates(
         "shapes.txt",
         provider_id=provider,
         dataset_version_id=edition,
+        id_normalizer=id_normalizer,
     ):
         if isinstance(row, RowRejection) or row["shape_id"] not in selected:
             continue
@@ -727,6 +757,8 @@ def _read_compact_stop_times(
     edition: int,
     known_trips: Mapping[str, str],
     known_stops: Mapping[str, str],
+    *,
+    id_normalizer: Callable[[str], str] | None = None,
 ) -> _CompactStopTimes:
     """Stream stop_times.txt directly into compact flat arrays without per-row objects."""
     sequences: array[int] = array("i")
@@ -780,6 +812,8 @@ def _read_compact_stop_times(
                 trip_id = raw_row[i_trip].strip() if i_trip < row_len else ""
                 if not trip_id:
                     raise ValueError("stop_times.txt requires non-empty column 'trip_id'.")
+                if id_normalizer is not None:
+                    trip_id = id_normalizer(trip_id)
                 seq_raw = raw_row[i_seq].strip() if i_seq < row_len else ""
                 if not seq_raw:
                     raise ValueError("stop_times.txt requires non-empty column 'stop_sequence'.")
@@ -787,6 +821,8 @@ def _read_compact_stop_times(
                 stop_id = raw_row[i_stop].strip() if i_stop < row_len else ""
                 if not stop_id:
                     raise ValueError("stop_times.txt requires non-empty column 'stop_id'.")
+                if id_normalizer is not None:
+                    stop_id = id_normalizer(stop_id)
                 arr_raw = raw_row[i_arr].strip() if i_arr is not None and i_arr < row_len else ""
                 arr_s = _parse_service_seconds(arr_raw) if arr_raw else _NONE_TIME
                 dep_raw = raw_row[i_dep].strip() if i_dep is not None and i_dep < row_len else ""
@@ -981,7 +1017,12 @@ def _read_compact_stop_times(
 
 
 def _read_members(
-    archive: ZipFile, names: list[str], provider: str, edition: int
+    archive: ZipFile,
+    names: list[str],
+    provider: str,
+    edition: int,
+    *,
+    id_normalizer: Callable[[str], str] | None = None,
 ) -> tuple[
     dict[str, list[dict[str, Any]]],
     _CompactStopTimes,
@@ -1015,11 +1056,16 @@ def _read_members(
                     edition,
                     known_trips,
                     known_stops,
+                    id_normalizer=id_normalizer,
                 )
                 continue
             records = rows.setdefault(table, [])
             for row in iter_member_rows(
-                archive, member, provider_id=provider, dataset_version_id=edition
+                archive,
+                member,
+                provider_id=provider,
+                dataset_version_id=edition,
+                id_normalizer=id_normalizer,
             ):
                 if isinstance(row, RowRejection):
                     raise InvalidScheduleEdition(edition, "invalid_member_row")
@@ -1043,11 +1089,18 @@ def _read_members(
 
 
 def _read_shapes_and_verify_remaining(
-    archive: ZipFile, provider: str, edition: int, selected: set[str]
+    archive: ZipFile,
+    provider: str,
+    edition: int,
+    selected: set[str],
+    *,
+    id_normalizer: Callable[[str], str] | None = None,
 ) -> dict[str, list[tuple[float, float]]]:
     checked = set(_SCHEDULE_MEMBERS.values())
     try:
-        shapes = shape_coordinates(archive, provider, edition, selected)
+        shapes = shape_coordinates(
+            archive, provider, edition, selected, id_normalizer=id_normalizer
+        )
         if selected:
             checked.add("shapes.txt")
         for info in archive.infolist():
