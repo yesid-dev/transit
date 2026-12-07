@@ -172,9 +172,9 @@ def test_codec_preserves_pre_change_bytes_across_buffer_and_row_group_boundaries
     schema = TableSchema.from_columns([("id", "integer", True), ("payload", "text", False)], ["id"])
     legacy = tmp_path / "legacy.parquet"
     _write_pre_budget_codec(source, schema, legacy)
-    # Independently measured using the actual pre-change writer on pinned DuckDB.
+    # Guards codec refactor against locked DuckDB 2.0.1 (moved from 2.0.0 in footer created_by).
     legacy_sha = hashlib.sha256(legacy.read_bytes()).hexdigest()
-    assert legacy_sha == "e7cc9cdaecd3e85e170e95a97f56ccaadcbea61364639bd17384df9927d59277"
+    assert legacy_sha == "ad166837a35373b60fd56e7973a35c93c1d5a7766a8f8bab38fd386ff346fb48"
     written = write_window(source, schema, tmp_path / "new.parquet", metadata={}, temp_dir=tmp_path)
     assert written.rows == 160_000
     assert (
