@@ -32,7 +32,8 @@ export function liveStatusWords(
  * serial) and not a number painted on a vehicle, which riders read in a handful of characters.
  */
 export function isFeedCode(id: string): boolean {
-	return id.length >= 10 || /^\d{8,}$/u.test(id);
+	const digits = id.match(/\d/gu)?.length ?? 0;
+	return (id.length >= 10 && digits >= 4) || /^\d{8,}$/u.test(id);
 }
 
 export function liveDelayLabels(locale: Locale) {

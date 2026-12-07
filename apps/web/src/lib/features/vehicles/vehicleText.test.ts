@@ -67,6 +67,9 @@ it.each([
 	['40061', false],
 	['0041', false],
 	['RTL11927', false],
+	// A long name with no number in it is a name, not a code.
+	['layout-bus', false],
+	['night-shuttle', false],
 ])('tells a feed code from a number painted on a vehicle: %s', (id, code) => {
 	expect(isFeedCode(id)).toBe(code);
 });
