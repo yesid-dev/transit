@@ -20,7 +20,7 @@ import { recordLayerLabels, recordLayerListLabels } from './map.copy';
 import { buildRecordHoverPeek, type RecordHoverPeek } from './mapHoverPeek';
 import type { MapReportCamera } from './mapReportCamera';
 import { recordMapSampleText, type RecordMapLayer, type RecordMark } from './recordMap';
-import type { MapRecordState } from './recordMapAnswer';
+import { MAP_RECORD_STATE, type MapRecordState } from './recordMapAnswer';
 import { isMarkInCapturedView } from './recordMarkInView';
 
 export type RecordPeriod = ReturnType<typeof parseFrameState>['period'];
@@ -166,7 +166,7 @@ export function listMarksInView(
 }
 
 export function findLeaderMark(listed: readonly RecordMark[]): RecordMark | undefined {
-	return listed.find((mark) => mark.state === 3 && mark.value !== null);
+	return listed.find((mark) => mark.state === MAP_RECORD_STATE.measured && mark.value !== null);
 }
 
 export function searchRecordMarks(
@@ -195,10 +195,10 @@ export function stateLabel(
 		return choose(locale, 'Unknown', 'Inconnu');
 	}
 	const labels: Record<MapRecordState, string> = {
-		0: notMeasuredLabel[locale],
-		1: choose(locale, 'Too few to judge', 'Trop peu pour juger'),
-		2: choose(locale, 'No live data', 'Aucune donnée en direct'),
-		3: choose(locale, 'Measured', 'Mesuré'),
+		[MAP_RECORD_STATE.notMeasured]: notMeasuredLabel[locale],
+		[MAP_RECORD_STATE.tooFew]: choose(locale, 'Too few to judge', 'Trop peu pour juger'),
+		[MAP_RECORD_STATE.noLiveData]: choose(locale, 'No live data', 'Aucune donnée en direct'),
+		[MAP_RECORD_STATE.measured]: choose(locale, 'Measured', 'Mesuré'),
 	};
 	return labels[mark.state];
 }

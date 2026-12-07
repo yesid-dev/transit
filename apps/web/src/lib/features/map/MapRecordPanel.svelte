@@ -5,6 +5,7 @@
 	import { distanceReading } from '#lib/site/presenter.ts';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import type { Map as MapLibreMap } from 'maplibre-gl';
+	import { MAP_RECORD_STATE } from './recordMapAnswer';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { Badge } from '@yesid/ui/badge';
 	import { Card } from '@yesid/ui/card';
@@ -519,7 +520,12 @@
 		const wanted = new Set(nearbyStops.map((stop) => stop.id));
 		if (stopLayer) {
 			for (const mark of marks) {
-				if (mark.stop && wanted.has(mark.stop) && mark.state === 3 && mark.value != null) {
+				if (
+					mark.stop &&
+					wanted.has(mark.stop) &&
+					mark.state === MAP_RECORD_STATE.measured &&
+					mark.value != null
+				) {
 					const formatted = presentation.valueText(mark.value);
 					if (formatted) values[mark.stop] = formatted;
 				}
@@ -528,7 +534,12 @@
 		}
 		if (waitLayer) {
 			for (const mark of waitsByStop) {
-				if (mark.stop && wanted.has(mark.stop) && mark.state === 3 && mark.value != null) {
+				if (
+					mark.stop &&
+					wanted.has(mark.stop) &&
+					mark.state === MAP_RECORD_STATE.measured &&
+					mark.value != null
+				) {
 					const formatted = presentation.valueText(mark.value);
 					if (formatted) values[mark.stop] = formatted;
 				}
@@ -544,7 +555,7 @@
 			}
 		};
 		for (const mark of marks) {
-			if (mark.state !== 3 || mark.value == null) continue;
+			if (mark.state !== MAP_RECORD_STATE.measured || mark.value == null) continue;
 			recordBetter(mark.fromStop, mark.value);
 			recordBetter(mark.toStop, mark.value);
 		}

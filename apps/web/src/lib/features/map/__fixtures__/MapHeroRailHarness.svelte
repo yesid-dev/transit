@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { setContext } from 'svelte';
+	import { setContext, type Component } from 'svelte';
 	import { desktop } from '@yesid/ui/state';
 	import {
 		FrameControlsExtensionContext,
@@ -10,9 +10,16 @@
 		type MapControlsSheetContext,
 	} from '#lib/components/shell/mapControlsSheet.ts';
 	import type { ProgressiveMapHeroProps } from '../MapProgressive.svelte';
+	import type { MapSessionLivePort, MapSessionMapPort } from '../mapSession';
 	import MapHero from '../MapHero.svelte';
 
-	let props: ProgressiveMapHeroProps = $props();
+	interface HarnessProps extends ProgressiveMapHeroProps {
+		stage?: Component<Record<string, unknown>>;
+		mapPort?: MapSessionMapPort;
+		livePort?: Partial<MapSessionLivePort>;
+	}
+
+	let props: HarnessProps = $props();
 	let extension = $state.raw<FrameControlsExtension>();
 	let controlsSheetOpen = $state(false);
 	let returnFocus: HTMLElement | null = null;

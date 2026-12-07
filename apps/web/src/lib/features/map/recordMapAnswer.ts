@@ -10,9 +10,24 @@ export const mapRecordEvidence = z.object({
 	cleaning_versions: z.array(count).optional(),
 });
 
+export const MAP_RECORD_STATE = {
+	notMeasured: 0,
+	tooFew: 1,
+	noLiveData: 2,
+	measured: 3,
+} as const;
+export type MapRecordState = (typeof MAP_RECORD_STATE)[keyof typeof MAP_RECORD_STATE];
+
 const columns = {
 	sample: z.array(count),
-	state: z.array(z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)])),
+	state: z.array(
+		z.union([
+			z.literal(MAP_RECORD_STATE.notMeasured),
+			z.literal(MAP_RECORD_STATE.tooFew),
+			z.literal(MAP_RECORD_STATE.noLiveData),
+			z.literal(MAP_RECORD_STATE.measured),
+		]),
+	),
 	evidence: mapRecordEvidence,
 };
 
@@ -47,9 +62,10 @@ export const mapRecordAnswer = z
 					];
 		return (
 			[answer.value, answer.sample, ...keys].every((column) => column.length === n) &&
-			answer.state.every((state, i) => (state === 3) === (answer.value[i] !== null))
+			answer.state.every(
+				(state, i) => (state === MAP_RECORD_STATE.measured) === (answer.value[i] !== null),
+			)
 		);
 	});
 
 export type MapRecordAnswer = z.infer<typeof mapRecordAnswer>;
-export type MapRecordState = MapRecordAnswer['state'][number];

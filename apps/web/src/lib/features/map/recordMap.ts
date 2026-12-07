@@ -1,4 +1,4 @@
-import type { MapRecordAnswer, MapRecordState } from './recordMapAnswer';
+import { MAP_RECORD_STATE, type MapRecordAnswer, type MapRecordState } from './recordMapAnswer';
 import type { RouteDirection, StopIndexEntry } from '#lib/schemas/index.ts';
 import type { Locale } from '#lib/i18n/index.ts';
 import { choose, lowCoverageLabel, tally } from '#lib/features/record/recordText.ts';
@@ -75,7 +75,7 @@ const speedWorstCuts = [12, 18, 25, 35];
 export type RecordRampMode = boolean | 'speed';
 
 export function recordRampStep(state: MapRecordState, value: number | null, mode: RecordRampMode) {
-	if (state !== 3 || value === null) return null;
+	if (state !== MAP_RECORD_STATE.measured || value === null) return null;
 	if (mode === 'speed') {
 		const slot = speedWorstCuts.findIndex((cut) => value < cut);
 		return SEVERITY_LEVELS[slot === -1 ? 0 : speedWorstCuts.length - slot]!;
@@ -93,7 +93,9 @@ export function overviewCorridors(
 	ascending = false,
 ): readonly RecordMark[] {
 	if (marks.length <= RECORD_OVERVIEW_LIMIT) return marks;
-	const measured = marks.filter((mark) => mark.state === 3 && mark.value !== null);
+	const measured = marks.filter(
+		(mark) => mark.state === MAP_RECORD_STATE.measured && mark.value !== null,
+	);
 	if (!measured.length) return marks;
 	return measured
 		.sort((a, b) => (ascending ? a.value! - b.value! : b.value! - a.value!))
@@ -106,7 +108,7 @@ export function recordMapSampleText(
 	locale: Locale,
 ) {
 	if (sample === null) return null;
-	if (state === 0 && sample === 0) {
+	if (state === MAP_RECORD_STATE.notMeasured && sample === 0) {
 		return stops
 			? choose(locale, 'No classified stop arrivals', 'Aucun passage classé')
 			: choose(locale, 'No comparable runs observed', 'Aucun parcours comparable observé');
@@ -116,7 +118,9 @@ export function recordMapSampleText(
 		? choose(locale, 'classified stop arrivals', 'passages classés')
 		: choose(locale, 'observed runs', 'parcours observés');
 	const reading = `${count} ${unit}`;
-	return state === 0 ? `${lowCoverageLabel[locale]} · ${reading}` : reading;
+	return state === MAP_RECORD_STATE.notMeasured
+		? `${lowCoverageLabel[locale]} · ${reading}`
+		: reading;
 }
 
 export function recordMapGapNotes(evidence: MapRecordAnswer['evidence'], locale: Locale): string[] {
@@ -174,12 +178,12 @@ const pairId = (dir: number | null, from: string, to: string) => JSON.stringify(
 const location = (stop: StopIndexEntry): Coordinate => [stop.lon, stop.lat];
 
 const layerState: Record<RecordLayerState, MapRecordState> = {
-	measured: 3,
-	too_few_to_judge: 1,
-	no_live_data: 2,
-	not_measured: 0,
-	no_frequent_periods: 0,
-	unknown: 0,
+	measured: MAP_RECORD_STATE.measured,
+	too_few_to_judge: MAP_RECORD_STATE.tooFew,
+	no_live_data: MAP_RECORD_STATE.noLiveData,
+	not_measured: MAP_RECORD_STATE.notMeasured,
+	no_frequent_periods: MAP_RECORD_STATE.notMeasured,
+	unknown: MAP_RECORD_STATE.notMeasured,
 };
 
 /** Slice a street polyline proportionally across [startFraction, endFraction] in [0, 1]. */
@@ -408,7 +412,7 @@ function shapeSection(path: unknown, from: Coordinate, to: Coordinate): Coordina
 }
 
 type Reading = Pick<RecordMark, 'state' | 'sample' | 'value' | 'lines'>;
-const absent: Reading = { state: 0, sample: null, value: null };
+const absent: Reading = { state: MAP_RECORD_STATE.notMeasured, sample: null, value: null };
 
 function readings(answer: MapRecordAnswer | null): Map<string, Reading> {
 	const rows = new Map<string, Reading>();
@@ -439,7 +443,10 @@ export function recordStops(
 		stop: stop.id,
 		name: stopDisplayName(stop.name),
 		geometry: { type: 'Point', coordinates: location(stop) },
-		...(rows.get(stop.id) ?? { ...absent, state: scheduleOnly(stop) ? 2 : 0 }),
+		...(rows.get(stop.id) ?? {
+			...absent,
+			state: scheduleOnly(stop) ? MAP_RECORD_STATE.noLiveData : MAP_RECORD_STATE.notMeasured,
+		}),
 	}));
 }
 
@@ -484,7 +491,10 @@ export function recordCorridors(
 				type: 'LineString',
 				coordinates: section ?? [location(from), location(to)],
 			},
-			...(reading ?? { ...absent, state: scheduleOnly ? 2 : 0 }),
+			...(reading ?? {
+				...absent,
+				state: scheduleOnly ? MAP_RECORD_STATE.noLiveData : MAP_RECORD_STATE.notMeasured,
+			}),
 		});
 	}
 	for (const variant of [...directions].sort(

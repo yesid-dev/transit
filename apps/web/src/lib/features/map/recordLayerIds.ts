@@ -1,4 +1,5 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
+import type { MAP_RECORD_STATE } from './recordMapAnswer';
 
 export const POINT_COLUMN_LAYER_ID = 'record-map-point-columns';
 export const RECORD_CORRIDOR_DETAIL_SOURCE = 'record-map-corridor-detail';
@@ -11,7 +12,7 @@ export interface RecordHeightSample {
 
 export interface RecordColumnRenderMark {
 	id: string;
-	state: 3;
+	state: typeof MAP_RECORD_STATE.measured;
 	step: 0 | 1 | 2 | 3 | 4;
 	size: number;
 }

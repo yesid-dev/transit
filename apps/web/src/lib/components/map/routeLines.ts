@@ -1,8 +1,9 @@
 import type {
 	Map as MapLibreMap,
 	GeoJSONSource,
-	LayerSpecification,
+	LineLayerSpecification,
 	ExpressionSpecification,
+	FilterSpecification,
 } from 'maplibre-gl';
 import type { RouteDirection, RouteFile } from '#lib/schemas/index.ts';
 import { routeDirectionVariants, type RouteDirectionVariant } from './routeDirection';
@@ -11,7 +12,7 @@ import { resolveColor } from './vehicleSprites';
 export const ROUTE_LINE_SOURCE = 'route-lines';
 export const ROUTE_LINE_CASING_LAYER = 'route-lines-casing';
 export const ROUTE_LINE_LAYER = 'route-lines';
-/** Schedule-only rail (métro, O-Train) when not selected: dashes need butt caps to stay dashes. */
+/** Schedule-only rail when not selected: dashes need butt caps to stay dashes. */
 export const ROUTE_LINE_RAIL_LAYER = 'route-lines-rail';
 /** Dash and gap in line widths: butt caps keep the gap open at the network view. */
 export const RAIL_DASH = Object.freeze([2, 3] as const);
@@ -22,21 +23,25 @@ interface LineStringGeometry {
 	coordinates: [number, number][];
 }
 
+type GeoJsonData = Parameters<GeoJSONSource['setData']>[0];
+
+interface RouteLineProperties {
+	id: string;
+	route_id: string;
+	route_long: string;
+	direction: number;
+	variant_key: string;
+	headsign: string;
+	terminal_label: string;
+	selected: number;
+	muted?: boolean;
+	schedule_only?: boolean;
+}
+
 interface RouteLineFeature {
 	type: 'Feature';
 	geometry: LineStringGeometry;
-	properties: {
-		id: string;
-		route_id: string;
-		route_long: string;
-		direction: number;
-		variant_key: string;
-		headsign: string;
-		terminal_label: string;
-		selected: number;
-		muted?: boolean;
-		schedule_only?: boolean;
-	};
+	properties: RouteLineProperties;
 }
 
 interface RouteLineFC {
@@ -127,7 +132,7 @@ export function addRouteLineSource(map: MapLibreMap): void {
 	map.addSource(ROUTE_LINE_SOURCE, { type: 'geojson', data: EMPTY_FC, promoteId: 'id' });
 }
 
-const LINE_WIDTH = [
+const LINE_WIDTH: ExpressionSpecification = [
 	'interpolate',
 	['linear'],
 	['zoom'],
@@ -138,7 +143,7 @@ const LINE_WIDTH = [
 	15,
 	['case', ['==', ['get', 'selected'], 1], 7, 5.2],
 ];
-const CASING_WIDTH = [
+const CASING_WIDTH: ExpressionSpecification = [
 	'interpolate',
 	['linear'],
 	['zoom'],
@@ -149,17 +154,29 @@ const CASING_WIDTH = [
 	15,
 	['case', ['==', ['get', 'selected'], 1], 12.5, 9],
 ];
-const HIT_WIDTH = ['interpolate', ['linear'], ['zoom'], 9, 16, 12, 20, 15, 26];
+const HIT_WIDTH: ExpressionSpecification = [
+	'interpolate',
+	['linear'],
+	['zoom'],
+	9,
+	16,
+	12,
+	20,
+	15,
+	26,
+];
 
-function lineLayout(cap: 'round' | 'butt' = 'round'): LayerSpecification['layout'] {
+function lineLayout(cap: 'round' | 'butt' = 'round'): LineLayerSpecification['layout'] {
 	return { 'line-cap': cap, 'line-join': 'round', 'line-sort-key': ['get', 'selected'] };
 }
 
-const RAIL_UNSELECTED = [
+const RAIL_UNSELECTED: ExpressionSpecification = [
 	'all',
 	['==', ['get', 'schedule_only'], true],
 	['==', ['get', 'selected'], 0],
-] as unknown as ExpressionSpecification;
+];
+
+const NOT_RAIL_UNSELECTED: FilterSpecification = ['!', RAIL_UNSELECTED];
 
 function routeInk(): ExpressionSpecification {
 	const selected = resolveColor('var(--accent-text)', 'rgb(255, 182, 39)');
@@ -174,65 +191,57 @@ export function addRouteLineLayers(map: MapLibreMap, beforeId?: string): void {
 	}
 	const casing = resolveColor('var(--background)', 'rgb(20, 20, 20)');
 
-	map.addLayer(
-		{
-			id: ROUTE_LINE_CASING_LAYER,
-			type: 'line',
-			source: ROUTE_LINE_SOURCE,
-			layout: lineLayout(),
-			paint: {
-				'line-color': casing,
-				'line-opacity': ['case', ['==', ['get', 'muted'], true], 0.2, 0.9],
-				'line-width': CASING_WIDTH,
-			},
-		} as unknown as LayerSpecification,
-		beforeId,
-	);
+	const casingLayer: LineLayerSpecification = {
+		id: ROUTE_LINE_CASING_LAYER,
+		type: 'line',
+		source: ROUTE_LINE_SOURCE,
+		layout: lineLayout(),
+		paint: {
+			'line-color': casing,
+			'line-opacity': ['case', ['==', ['get', 'muted'], true], 0.2, 0.9],
+			'line-width': CASING_WIDTH,
+		},
+	};
+	map.addLayer(casingLayer, beforeId);
 
 	const ink = routeInk();
-	const opacity = ['case', ['==', ['get', 'muted'], true], 0.28, 0.95];
-	map.addLayer(
-		{
-			id: ROUTE_LINE_LAYER,
-			type: 'line',
-			source: ROUTE_LINE_SOURCE,
-			filter: ['!', RAIL_UNSELECTED],
-			layout: lineLayout(),
-			paint: { 'line-color': ink, 'line-opacity': opacity, 'line-width': LINE_WIDTH },
-		} as unknown as LayerSpecification,
-		beforeId,
-	);
+	const opacity: ExpressionSpecification = ['case', ['==', ['get', 'muted'], true], 0.28, 0.95];
+	const lineLayer: LineLayerSpecification = {
+		id: ROUTE_LINE_LAYER,
+		type: 'line',
+		source: ROUTE_LINE_SOURCE,
+		filter: NOT_RAIL_UNSELECTED,
+		layout: lineLayout(),
+		paint: { 'line-color': ink, 'line-opacity': opacity, 'line-width': LINE_WIDTH },
+	};
+	map.addLayer(lineLayer, beforeId);
 
-	map.addLayer(
-		{
-			id: ROUTE_LINE_RAIL_LAYER,
-			type: 'line',
-			source: ROUTE_LINE_SOURCE,
-			filter: RAIL_UNSELECTED,
-			layout: lineLayout('butt'),
-			paint: {
-				'line-color': ink,
-				'line-opacity': opacity,
-				'line-dasharray': [...RAIL_DASH],
-				'line-width': LINE_WIDTH,
-			},
-		} as unknown as LayerSpecification,
-		beforeId,
-	);
+	const railLayer: LineLayerSpecification = {
+		id: ROUTE_LINE_RAIL_LAYER,
+		type: 'line',
+		source: ROUTE_LINE_SOURCE,
+		filter: RAIL_UNSELECTED,
+		layout: lineLayout('butt'),
+		paint: {
+			'line-color': ink,
+			'line-opacity': opacity,
+			'line-dasharray': [...RAIL_DASH],
+			'line-width': LINE_WIDTH,
+		},
+	};
+	map.addLayer(railLayer, beforeId);
 
-	map.addLayer(
-		{
-			id: ROUTE_LINE_HIT_LAYER,
-			type: 'line',
-			source: ROUTE_LINE_SOURCE,
-			layout: lineLayout(),
-			paint: {
-				'line-opacity': 0,
-				'line-width': HIT_WIDTH,
-			},
-		} as unknown as LayerSpecification,
-		beforeId,
-	);
+	const hitLayer: LineLayerSpecification = {
+		id: ROUTE_LINE_HIT_LAYER,
+		type: 'line',
+		source: ROUTE_LINE_SOURCE,
+		layout: lineLayout(),
+		paint: {
+			'line-opacity': 0,
+			'line-width': HIT_WIDTH,
+		},
+	};
+	map.addLayer(hitLayer, beforeId);
 }
 
 function retintRouteLineLayers(map: MapLibreMap): void {
@@ -250,7 +259,5 @@ export function setRouteLines(
 	selected?: SelectedRouteLine | null,
 ): void {
 	const src = map.getSource(ROUTE_LINE_SOURCE) as GeoJSONSource | undefined;
-	src?.setData(
-		toRouteLineFeatures(routes, selected) as unknown as Parameters<GeoJSONSource['setData']>[0],
-	);
+	src?.setData(toRouteLineFeatures(routes, selected) as GeoJsonData);
 }
