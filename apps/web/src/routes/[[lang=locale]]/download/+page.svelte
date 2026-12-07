@@ -133,11 +133,11 @@
 			(days === 1
 				? t(
 						`: ${tableLabel}, one file per table for that day.`,
-						` : ${tableLabel}, un fichier par table ce jour-là.`,
+						`\u00a0: ${tableLabel}, un fichier par table ce jour-là.`,
 					)
 				: t(
 						`: ${tableLabel}, one file for each of the ${tally(days, locale)} days.`,
-						` : ${tableLabel}, un fichier par jour sur ${tally(days, locale)} jours.`,
+						`\u00a0: ${tableLabel}, un fichier par jour sur ${tally(days, locale)} jours.`,
 					))
 		);
 	}

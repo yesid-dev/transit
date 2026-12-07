@@ -37,7 +37,7 @@ for (const locale of ['en', 'fr'] as const)
 					await expect(
 						message.getByText(
 							locale === 'fr'
-								? 'Non suivi\u00a0: Transit n’a aucun avis de la STM en archive pour ces dates.'
+								? 'Non suivi\u00a0: Transit n’a aucune archive des avis de la STM pour ces dates.'
 								: 'Not tracked: Transit has no record of STM’s notices for these dates.',
 						),
 					).toHaveCount(0);
@@ -55,7 +55,7 @@ for (const locale of ['en', 'fr'] as const)
 					await expect(
 						message.getByText(
 							locale === 'fr'
-								? 'Non suivi\u00a0: Transit n’a aucun avis de la STM en archive pour ces dates.'
+								? 'Non suivi\u00a0: Transit n’a aucune archive des avis de la STM pour ces dates.'
 								: 'Not tracked: Transit has no record of STM’s notices for these dates.',
 						),
 					).toBeVisible();

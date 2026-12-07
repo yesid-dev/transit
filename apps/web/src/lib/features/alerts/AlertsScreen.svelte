@@ -497,7 +497,7 @@
 					key: 'untracked',
 					label: t(
 						'Days Transit has no record of notices',
-						'Jours sans avis dans les archives de Transit',
+						'Jours où Transit n’a aucune archive des avis',
 					),
 					text: untracked.join(' · '),
 				},

@@ -26,7 +26,7 @@ export function alertsNotPublished(agency: AgencyName, locale: Locale, website =
 /** Transit has no archived notices for these dates despite a declared source. */
 export function alertsNotCollected(agency: AgencyName, locale: Locale) {
 	return locale === 'fr'
-		? `Transit n’a aucun avis ${frenchAgency(agency).of} en archive pour ces dates.`
+		? `Transit n’a aucune archive des avis ${frenchAgency(agency).of} pour ces dates.`
 		: `Transit has no record of ${agency.name}’s notices for these dates.`;
 }
 

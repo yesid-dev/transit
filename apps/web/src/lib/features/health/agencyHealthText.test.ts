@@ -569,7 +569,7 @@ describe('gaps in collection', () => {
 		['en', 'Days with a gap in data received: 24 Nov (Transit received no source data).'],
 		[
 			'fr',
-			'Jours avec une interruption de la réception\u00a0: 24 nov. (Transit n’a reçu aucune donnée source).',
+			'Jours avec une lacune dans les données reçues\u00a0: 24 nov. (Transit n’a reçu aucune donnée source).',
 		],
 	] as const)('names each day and its reason in %s', (locale, sentence) => {
 		const checks = scorecard('poll_success', {}, {}, {});
@@ -673,7 +673,7 @@ it.each([
 
 it.each([
 	['en', 'Not tracked: Transit has no record of STM’s notices for these dates.'],
-	['fr', 'Non suivi\u00a0: Transit n’a aucun avis de la STM en archive pour ces dates.'],
+	['fr', 'Non suivi\u00a0: Transit n’a aucune archive des avis de la STM pour ces dates.'],
 ] as const)('separates dates without alerts from a city never collected in %s', (locale, line) => {
 	expect(alertsNotTrackedOnDates({ name: 'STM', frenchOf: 'de la STM' }, locale)).toBe(line);
 	expect(alertsNotTrackedOnDates({ name: 'STM', frenchOf: 'de la STM' }, locale)).not.toBe(

@@ -531,7 +531,7 @@
 			<p class="mb-2 text-small text-muted-foreground">
 				{t(
 					'Days with a gap in data received:',
-					'Jours avec une interruption de la réception\u00a0:',
+					'Jours avec une lacune dans les données reçues\u00a0:',
 				)}
 			</p>
 			<FactList>

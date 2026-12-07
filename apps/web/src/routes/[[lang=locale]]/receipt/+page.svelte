@@ -218,7 +218,7 @@
 			[lines, t('Lines', 'Lignes')],
 			[stops, t('Stops', 'Arrêts')],
 		] as const;
-		const separator = t(': ', ' : ');
+		const separator = t(': ', '\u00a0: ');
 		const readings = inputs.flatMap(([result, label]) => {
 			const arrived = answered(recordOutcome(result));
 			if (!arrived) return [];
@@ -446,7 +446,7 @@
 				{@const hours = hoursCoveredText(punctuality?.evidence.hours_covered, lang)}
 				{@const partialNotice = punctuality ? partialDayNotice(punctuality.evidence, lang) : ''}
 				{#if bounds}<p>{bounds}</p>{/if}
-				{#if sample}<p>{t('Counted:', 'Ce qui est compté :')} {sample}</p>{/if}
+				{#if sample}<p>{t('Counted:', 'Ce qui est compté\u00a0:')} {sample}</p>{/if}
 				{#if hours}<p>{hours}</p>{/if}
 				{#if partialNotice}<p>
 						<StateNotice

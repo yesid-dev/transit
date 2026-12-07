@@ -642,7 +642,7 @@ export function collectionGaps(answer: ScorecardAnswer, locale: Locale) {
 	return choose(
 		locale,
 		`Days with a gap in data received: ${days.join(', ')}.`,
-		`Jours avec une interruption de la réception\u00a0: ${days.join(', ')}.`,
+		`Jours avec une lacune dans les données reçues\u00a0: ${days.join(', ')}.`,
 	);
 }
 

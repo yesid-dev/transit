@@ -142,4 +142,22 @@ describe('FleetSupplyScreen', () => {
 		await fireEvent.click(toggle);
 		expect(view.getAllByText('Not measured').length).toBeGreaterThan(0);
 	});
+
+	it('writes one slot in the singular in French', () => {
+		const view = render(FleetSupplyScreen, {
+			props: {
+				city: 'octranspo',
+				provider,
+				date: '2026-11-26',
+				step: 60,
+				supply: { kind: 'answer', answer: measuredSupply },
+				locale: 'fr',
+			},
+		});
+
+		const words = view.container.textContent!.replace(/\s+/g, ' ');
+		expect(words).toContain('1 plage sur 2 mesurée (données reçues');
+		expect(words).toContain('1 plage sur 2 mesurée.');
+		expect(words).toContain('Dans 1 plage sur 2,');
+	});
 });
