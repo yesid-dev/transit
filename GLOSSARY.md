@@ -366,6 +366,18 @@ _Avoid_: live destination, storage sink
 The one table in `apps/web` that declares each screen once: how its URL and SvelteKit route id are matched, its Live or Record mode, its controls rail, Record stamp, server-hook streaming and data-loading needs, and its SEO metadata, and builds mode-carrying links to it.
 _Avoid_: route list, path table
 
+**Staging** (FR _préproduction_):
+The copy of the website and data proxy that every merge reaches first, on transit1.yesid.dev and data1.yesid.dev. It asks the same Engine and live origin as production.
+_Avoid_: preview (a pull request's own version of the staging website)
+
+**Promotion** (FR _mise en production_):
+The deliberate act that moves production to a commit staging has served. A merge is never a promotion, and a back-end release is a separate act.
+_Avoid_: deploy (a merge also deploys, to staging)
+
+**Released commit**:
+The commit the back-end services were last released at. The clean-day builders run it: the VM and the backup clean-day builder on GitHub. The monthly basemap refresh still builds from main.
+_Avoid_: latest main
+
 **Vehicle display label** (FR _numéro affiché du véhicule_):
 The rider-facing fleet number from a feed's `vehicle.label` when a provider declares `vehicle_label_source: label` and the label is non-empty, differs from `vehicle_id`, and is unique within that city's service day. Shown in copy, tables, cards and search; `vehicle_id` remains the canonical vehicle identity in URLs, API parameters, filters and joins.
 _Avoid_: vehicle ID, bus ID (those name `vehicle_id`)

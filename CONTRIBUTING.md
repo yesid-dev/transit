@@ -37,6 +37,8 @@ keep incidental lockfile changes out of your commit.
 bun run test:commands
 bun run --cwd apps/data-proxy check
 bun run --cwd apps/data-proxy test
+bun run --cwd apps/engine check
+bun run --cwd apps/engine test
 bun run --cwd apps/web check
 bun run --cwd apps/web lint
 bun run --cwd apps/web lint:design
@@ -80,6 +82,15 @@ uv run --locked mypy
 uv run --locked pytest tests
 ```
 
+The Engine declares its questions and answer shapes once. After changing either,
+run these in `apps/engine` and commit the rewritten copies under
+`apps/data-proxy/src` and `apps/web/src/lib/engine`:
+
+```sh
+uv run --locked python -m transit_engine.question_catalogue
+uv run --locked python -m transit_engine.answer_contract
+```
+
 Neither `apps/db` nor `apps/engine` uses a PostgreSQL database; clean Parquet
 builds (`v13`, `corridors/v1`, `search/v1`, `stretch/v13`, `vehicle_labels/v1`),
 Frozen DuckLake open-data catalog builds (`open-data/v1`), and Record queries
@@ -110,13 +121,22 @@ Deploys and scheduled jobs run from [GitHub Actions](.github/workflows) and the
 Linux VM systemd units with the maintainer's Cloudflare and R2 storage access.
 Pull requests to `main` merge through GitHub's merge queue as a squash; the
 queue runs the required checks on the merged result, so a branch doesn't have to
-be up to date with `main` first. Production web deployment (`transit1-web`)
-waits for the build, unit tests and core e2e. The full layout grid runs after
-deployment on that same SHA; pull requests that change the UI also run it
-before merge, and the merge queue skips it. Never point tests at production.
+be up to date with `main` first. A merge deploys to staging only: the web app to
+`transit-web-staging` (transit1.yesid.dev), after the build, unit tests and core
+e2e, and the data proxy to `transit-data-proxy-staging` (data1.yesid.dev). The
+full layout grid runs after the staging web deployment on that same SHA; pull
+requests that change the UI also run it before merge, and the merge queue skips
+it. Production changes only when a maintainer runs the
+[promotion workflow](.github/workflows/deploy-now.yml), which gives the production
+web Worker the exact build staging served. Never point tests at production.
 Pull requests from branches of this repository get a noindex web preview at
-`pr-<number>-transit-web.<subdomain>.workers.dev`, linked from the PR's
+`pr-<number>-transit-web-staging.<subdomain>.workers.dev`, linked from the PR's
 `preview` deployment; fork pull requests skip it.
+
+Merging does not release the Engine or the VM's capture, live and daily build
+services. The scheduled GitHub clean-day builder runs the released commit named by
+the repository variable `BACKEND_RELEASE_SHA`, not `main`, and fails when it is
+not set.
 
 ## Questions and reports
 

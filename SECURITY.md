@@ -10,5 +10,7 @@ have been disclosed elsewhere.
 
 Do not access or alter another person's data, disrupt the service, run up its
 hosting costs, or publish vulnerability details before coordinated disclosure.
-Only `main` and the live service at transit.yesid.dev are supported. Problems
-with an agency's own feeds or data belong with that agency.
+Only `main` and the live service at transit.yesid.dev are supported; the staging
+sites (transit1.yesid.dev and data1.yesid.dev) serve `main` and may be reported
+the same way. Problems with an agency's own feeds or data belong with that
+agency.

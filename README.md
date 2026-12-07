@@ -11,7 +11,10 @@ PostgreSQL database, answers historical Record questions with DuckDB, and serves
 agency does not publish a value, Transit shows it as unknown or not measured
 instead of estimating it.
 
-Live at [transit.yesid.dev](https://transit.yesid.dev).
+Live at [transit.yesid.dev](https://transit.yesid.dev). Merged changes to the web
+app and data proxy appear first on staging
+([transit1.yesid.dev](https://transit1.yesid.dev) and `data1.yesid.dev`) and reach
+the live site only when a maintainer promotes them.
 
 ## Stack
 
@@ -21,6 +24,9 @@ Live at [transit.yesid.dev](https://transit.yesid.dev).
 | `apps/engine` | Answers historical Record questions with DuckDB over mirrored or R2 clean Parquet tables (VM primary plus Cloudflare Container fallback), including missing-data splits, partial-day hours covered, and GPS position integrity diagnostics | Python, DuckDB, Uvicorn, Cloudflare Containers |
 | `apps/data-proxy` | Serves `/v2/*` live, multi-stop live arrivals, Record, open-data Frozen DuckLake / Range-cached Parquet, basemap, and download endpoints on `data.yesid.dev` backed by `transit-engine` and the warmed `transit-question-answers` R2 cache, plus `/api/v1/kpis` and legacy `308`/`410` redirects | Cloudflare Workers, R2, KV |
 | `apps/web` | Bilingual (EN/FR) public web app (`transit1-web`) with an on-demand DuckDB-WASM SQL Explorer on `/download`; consumes `apps/data-proxy` and never touches R2 or clean storage directly | SvelteKit, Svelte 5, Tailwind CSS 4, MapLibre GL (2D/3D), DuckDB-WASM, Cloudflare Workers |
+
+[contracts/v2.ts](contracts/v2.ts) holds the `/v2/*` answer shapes that the data
+proxy and the web app both import.
 
 Bun workspaces and Turborepo run the JavaScript apps. Design tokens, motion,
 and shared UI come from the single [yesid.design](https://github.com/yesid-dev/yesid.design)
@@ -32,7 +38,12 @@ release pinned in `package.json` and `apps/web/package.json`.
   under [apps/db/config/providers](apps/db/config/providers) (for example
   `stm.yaml`, `octranspo.yaml`, and `sto.yaml`): feeds and capture cadence, map
   bounds and framing, basemap, lines without live data
-  (`lines_without_live_data`), and source lag (`live_source_lag_seconds`).
+  (`lines_without_live_data`), source lag (`live_source_lag_seconds`), the city's
+  French form (`labels.fr.city_of`), and whether the feed's vehicle label is a
+  rider-facing fleet number (`vehicle_label_source`). Where a schedule prefixes
+  its ids with a booking code that the live feeds omit,
+  `schedule_id_prefix_pattern` declares the prefix to strip. A provider at
+  `stage: capturing` is not shown to visitors.
 - **Live capture and publication.** Per-city capture units poll enabled feeds
   into `transit-raw` (R2) and write a local heartbeat pointer; live units read
   new captures directly, combine them with the dated schedule, skip unchanged
@@ -43,8 +54,10 @@ release pinned in `package.json` and `apps/web/package.json`.
   and external add-ons).
 - **Clean Parquet, Record answers, and Open Data.** Scheduled jobs build daily
   `v13` clean Parquet editions, `corridors/v1`, `search/v1`, `stretch/v13`
-  stretch-timing tables, and the read-only Frozen DuckLake catalog
-  (`open-data/v1`) in `transit-clean`. `apps/engine` answers historical Record
+  stretch-timing tables, `vehicle_labels/v1` side files, and the read-only Frozen
+  DuckLake catalog (`open-data/v1`) in `transit-clean`, one child process per
+  city so that one failing city does not stop the others. A daily job also audits
+  each city's feeds against the GTFS specifications. `apps/engine` answers historical Record
   questions with DuckDB over the VM mirror (with a Cloudflare Container fallback
   reading R2), including measures (with daily `hours_covered`, partial-day flags,
   `< 25%` day exclusion, and weekly grouping), rankings, missing-data splits
