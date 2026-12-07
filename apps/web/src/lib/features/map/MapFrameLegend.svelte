@@ -17,6 +17,7 @@
 	import { mapLegend, recordLayerTitle, type LegendColourBy, type LegendMark } from './mapLegend';
 	import { copy } from './map.copy';
 	import { recordColours, recordUnmeasuredLine, type RecordMapLayer } from './recordMap';
+	import { MAP_RECORD_STATE, type MapRecordUnmeasuredState } from './recordMapAnswer';
 
 	let {
 		locale,
@@ -247,18 +248,23 @@
 {/snippet}
 {#snippet numberMark()}<RoutePlate code="51" />{/snippet}
 {#snippet emptyMark()}{/snippet}
-{#snippet unmeasuredMark(state: 0 | 1 | 2)}
+{#snippet unmeasuredMark(state: MapRecordUnmeasuredState)}
 	<svg class="record-state-mark text-muted-foreground" viewBox="0 0 32 12" aria-hidden="true">
 		{#if layer === 'stops' || layer === 'waits'}
 			<circle
 				cx="16"
 				cy="6"
 				r="3"
-				fill={state === 1 ? 'currentColor' : 'none'}
-				stroke={state === 1 ? 'none' : 'currentColor'}
+				fill={state === MAP_RECORD_STATE.tooFew ? 'currentColor' : 'none'}
+				stroke={state === MAP_RECORD_STATE.tooFew ? 'none' : 'currentColor'}
 				stroke-width="1.5"
 			/>
-			{#if state === 2}<circle cx="16" cy="6" r="1.25" fill="currentColor" />{/if}
+			{#if state === MAP_RECORD_STATE.noLiveData}<circle
+					cx="16"
+					cy="6"
+					r="1.25"
+					fill="currentColor"
+				/>{/if}
 		{:else}
 			<line
 				x1="1"
@@ -275,9 +281,9 @@
 		{/if}
 	</svg>
 {/snippet}
-{#snippet lowSampleMark()}{@render unmeasuredMark(1)}{/snippet}
-{#snippet noSampleMark()}{@render unmeasuredMark(0)}{/snippet}
-{#snippet scheduleMark()}{@render unmeasuredMark(2)}{/snippet}
+{#snippet lowSampleMark()}{@render unmeasuredMark(MAP_RECORD_STATE.tooFew)}{/snippet}
+{#snippet noSampleMark()}{@render unmeasuredMark(MAP_RECORD_STATE.notMeasured)}{/snippet}
+{#snippet scheduleMark()}{@render unmeasuredMark(MAP_RECORD_STATE.noLiveData)}{/snippet}
 {#snippet approximateMark()}{@render networkLine('var(--foreground)', '1 3')}{/snippet}
 
 <ChartDetails

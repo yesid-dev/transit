@@ -17,6 +17,15 @@ export const MAP_RECORD_STATE = {
 	measured: 3,
 } as const;
 export type MapRecordState = (typeof MAP_RECORD_STATE)[keyof typeof MAP_RECORD_STATE];
+/** The unmeasured states a legend or a mark draws in grey. */
+export type MapRecordUnmeasuredState = Exclude<MapRecordState, typeof MAP_RECORD_STATE.measured>;
+
+const mapRecordStates: ReadonlySet<unknown> = new Set(Object.values(MAP_RECORD_STATE));
+
+/** Narrows a value read off a rendered map feature to a Record state. */
+export function isMapRecordState(value: unknown): value is MapRecordState {
+	return mapRecordStates.has(value);
+}
 
 const columns = {
 	sample: z.array(count),

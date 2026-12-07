@@ -3,6 +3,7 @@ import { vectorStyleFromBasemap } from '../src/lib/components/map/basemap';
 import { isoUtc } from '../src/lib/schemas/types';
 import { test } from './layout-test';
 import { recordStopRadii } from '../src/lib/features/map/recordMarkSizes';
+import { MAP_RECORD_STATE, type MapRecordState } from '../src/lib/features/map/recordMapAnswer';
 import { recordMapFixture, recordMapPeriod } from './map-record-fixture';
 import { textDefects } from './layout-helpers';
 import {
@@ -17,7 +18,7 @@ import {
 interface OpeningMarks {
 	zoom: number;
 	aboveRoads: boolean;
-	marks: { id: string; state: number; step: number | null; size: number }[];
+	marks: { id: string; state: MapRecordState; step: number | null; size: number }[];
 }
 
 async function readOpeningMarks(
@@ -48,8 +49,8 @@ for (const provider of ['stm', 'octranspo']) {
 				.poll(async () => {
 					const marks = (await readOpeningMarks(page, layer))?.marks ?? [];
 					return (
-						marks.some((mark) => mark.state === 3) &&
-						(layer !== 'stops' || marks.some((mark) => mark.state !== 3))
+						marks.some((mark) => mark.state === MAP_RECORD_STATE.measured) &&
+						(layer !== 'stops' || marks.some((mark) => mark.state !== MAP_RECORD_STATE.measured))
 					);
 				})
 				.toBe(true);
@@ -61,11 +62,11 @@ for (const provider of ['stm', 'octranspo']) {
 			// (S2); from zoom 12 they are full circles.
 			const stopFloor =
 				opening.zoom < 11 ? recordStopRadii.overview[0] : recordStopRadii.network[0];
-			for (const mark of opening.marks.filter(({ state }) => state === 3)) {
+			for (const mark of opening.marks.filter(({ state }) => state === MAP_RECORD_STATE.measured)) {
 				expect(mark.size).toBeGreaterThanOrEqual(layer === 'stops' ? stopFloor : 3.5);
 			}
 			const sizes = opening.marks
-				.filter(({ state }) => state === 3)
+				.filter(({ state }) => state === MAP_RECORD_STATE.measured)
 				.sort((a, b) => (a.step ?? 0) - (b.step ?? 0))
 				.map(({ size }) => size);
 			expect(sizes).toEqual([...sizes].sort((a, b) => a - b));

@@ -378,7 +378,7 @@ export function attachRecordMap(
 				],
 				options,
 			)[0];
-		const id = hit?.properties?.id;
+		const id: unknown = hit?.properties?.id;
 		return typeof id === 'string' ? id : undefined;
 	}
 	let touchPointer = false;

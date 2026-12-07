@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { mapRecordAnswer } from './recordMapAnswer';
+import { MAP_RECORD_STATE, mapRecordAnswer } from './recordMapAnswer';
 import { recordLayerAnswer } from './recordLayerAnswer';
 import { indexCorridorPaths } from './corridorMap';
 import {
@@ -143,14 +143,18 @@ it('uses a shape between adjacent stops, and a straight segment when a shape is 
 		},
 	];
 	const marks = recordCorridors(stops, directions, answer, '', false);
-	expect(marks.find((mark) => mark.state === 3)?.geometry.coordinates).toContainEqual([
-		-73.595, 45.501,
-	]);
-	expect(marks.find((mark) => mark.state === 1)?.geometry.coordinates).toEqual([
+	expect(
+		marks.find((mark) => mark.state === MAP_RECORD_STATE.measured)?.geometry.coordinates,
+	).toContainEqual([-73.595, 45.501]);
+	expect(
+		marks.find((mark) => mark.state === MAP_RECORD_STATE.tooFew)?.geometry.coordinates,
+	).toEqual([
 		[-73.59, 45.5],
 		[-73.6, 45.5],
 	]);
-	expect(marks.find((mark) => mark.state === 0)?.name).toBe('Bravo → Charlie');
+	expect(marks.find((mark) => mark.state === MAP_RECORD_STATE.notMeasured)?.name).toBe(
+		'Bravo → Charlie',
+	);
 	expect(recordCorridors(stops, directions, null, '1', true)).toEqual([]);
 });
 
