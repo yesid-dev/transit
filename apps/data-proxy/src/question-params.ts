@@ -254,8 +254,9 @@ export function parseQuestion(url: URL): ParsedQuestion | null {
     if (!isCaptureScopeKind(kind)) {
       throw new Error("provide one line, stop, or trip");
     }
-    if (id.length > 256) throw new Error("invalid scope ID");
-    scope = parseCaptureScope(kind, id);
+    const parsedScope = parseCaptureScope(kind, id);
+    if (!parsedScope) throw new Error("invalid scope ID");
+    scope = parsedScope;
   }
   if (route === "live-arrivals") {
     const parseCsvIds = <T extends string>(raw: string, max: number, label: string): T[] => {

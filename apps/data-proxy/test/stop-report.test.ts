@@ -20,7 +20,7 @@ import { readLiveTrips } from "../src/live-trips.ts";
 
 const stopScopeId = (id: string) => {
   const scope = parseCaptureScope("stop", id);
-  if (scope.kind !== "stop") throw new Error("expected stop scope");
+  if (scope?.kind !== "stop") throw new Error("expected stop scope");
   return scope.id;
 };
 
@@ -296,6 +296,12 @@ test("shared /v2 contract guards and live-trips reader accept scheduled_start, s
   const demoCity = parsePublicCityCatalog(
     JSON.stringify({ providers: [{ id: "demo", timezone: "UTC" }] }),
   )!.providers[0]!.id;
+  const lineScope = parseCaptureScope("line", "10");
+  assert.ok(lineScope);
+  assert.equal(parseCaptureScope("stop", ""), null);
+  assert.equal(parseCaptureScope("stop", " S1"), null);
+  assert.equal(parseCaptureScope("line", "10\t1"), null);
+  assert.equal(parseCaptureScope("trip", "a".repeat(257)), null);
   const result = await readLiveTrips(
     {
       async get(key) {
@@ -310,7 +316,7 @@ test("shared /v2 contract guards and live-trips reader accept scheduled_start, s
       },
     },
     demoCity,
-    parseCaptureScope("line", "10"),
+    lineScope,
   );
   assert.ok(result);
   assert.deepEqual(result.trip_updates, updates);

@@ -491,15 +491,50 @@ export function isCaptureScopeKind(value: unknown): value is CaptureScopeKind {
   return typeof value === "string" && (CAPTURE_SCOPE_KINDS as readonly string[]).includes(value);
 }
 
-/** Parse a validated `(kind, id)` URL parameter pair into a discriminated `CaptureScope`. */
-export function parseCaptureScope(kind: CaptureScopeKind, id: string): CaptureScope {
+/**
+ * Shared entity/schedule identifier rule matching `scheduleId` in `apps/data-proxy` plus the
+ * 256-character ceiling: non-empty, no surrounding whitespace, and no control or non-space
+ * whitespace characters.
+ */
+export function validEntityId(id: string | null | undefined): id is string {
+  return Boolean(id && id.length <= 256 && id === id.trim() && !/[^\S ]|\p{C}/u.test(id));
+}
+
+export function validLineId(id: string | null | undefined): id is LineId {
+  return validEntityId(id);
+}
+
+export function validStopId(id: string | null | undefined): id is StopId {
+  return validEntityId(id);
+}
+
+export function validTripId(id: string | null | undefined): id is TripId {
+  return validEntityId(id);
+}
+
+export function validVehicleId(id: string | null | undefined): id is VehicleId {
+  return validEntityId(id);
+}
+
+export function validBlockId(id: string | null | undefined): id is BlockId {
+  return validEntityId(id);
+}
+
+/**
+ * Parse and validate a `(kind, id)` URL parameter pair into a discriminated `CaptureScope` using
+ * the proxy's `scheduleId` and 256-character rules, returning `null` when `id` is invalid.
+ */
+export function parseCaptureScope(
+  kind: CaptureScopeKind,
+  id: string | null | undefined,
+): CaptureScope | null {
   switch (kind) {
     case "line":
-      return { kind, id: id as LineId };
+      return validLineId(id) ? { kind, id } : null;
     case "stop":
-      return { kind, id: id as StopId };
+      return validStopId(id) ? { kind, id } : null;
     case "trip":
-      return { kind, id: id as TripId };
+      return validTripId(id) ? { kind, id } : null;
   }
 }
 

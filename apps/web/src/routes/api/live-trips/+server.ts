@@ -1,17 +1,18 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
-import { CAPTURE_SCOPE_KINDS, type CaptureScope } from '#lib/live/captureSnapshot.ts';
+import {
+	CAPTURE_SCOPE_KINDS,
+	parseCaptureScope,
+	type CaptureScope,
+} from '#lib/live/captureSnapshot.ts';
 import { getCaptureResponse } from '#lib/server/engine.ts';
-import { validCityId, validLineId, validStopId, validTripId } from '#lib/server/entityIdentity.ts';
+import { validCityId } from '#lib/server/entityIdentity.ts';
 
 const noStore = { 'cache-control': 'no-store' };
 
 function parseScope(params: URLSearchParams): CaptureScope | null {
 	const kind = CAPTURE_SCOPE_KINDS.find((key) => params.has(key));
 	if (!kind) return null;
-	const id = params.get(kind);
-	if (kind === 'line') return validLineId(id) ? { kind, id } : null;
-	if (kind === 'stop') return validStopId(id) ? { kind, id } : null;
-	return validTripId(id) ? { kind, id } : null;
+	return parseCaptureScope(kind, params.get(kind));
 }
 
 export const GET: RequestHandler = async ({ url, request }) => {

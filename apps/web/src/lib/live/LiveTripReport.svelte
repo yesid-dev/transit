@@ -1,10 +1,10 @@
 <script lang="ts">
 	import type { Awaitable } from '#lib/site/ready.ts';
 	import type { Snippet } from 'svelte';
-	import { parseCaptureScope } from '../../../../../contracts/v2.ts';
 	import {
 		CaptureScopeRefreshing,
 		fetchCaptureTripScope,
+		parseCaptureScope,
 		type CaptureScope,
 		type CaptureTripReport,
 		type CityId,
@@ -53,7 +53,9 @@
 		// Track poll tick so every successful capture refresh re-reads the trip scope.
 		void now;
 		const currentCity = city;
-		const currentScope = parseCaptureScope(kind, id);
+		const parsedScope = parseCaptureScope(kind, id);
+		if (!parsedScope) return;
+		const currentScope = parsedScope;
 		const currentScopeKey = scopeKey;
 		const currentSeed = seed;
 		const controller = new AbortController();

@@ -17,7 +17,7 @@ import { scheduledClock } from '#lib/site/presenter.ts';
 import { frameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
 import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
 import { localizeHref } from '#lib/i18n/index.ts';
-import { validEntityId, validTripId } from '#lib/server/entityIdentity.ts';
+import { validTripId } from '#lib/server/entityIdentity.ts';
 import { READY_WAIT_MS, readyAnswers, streamed } from '#lib/server/readyAnswers.ts';
 import { fetchCaptureTripScope } from '#lib/live/captureSnapshot.ts';
 import { captureFeedHealth } from '#lib/live/feedHealth.ts';
@@ -68,9 +68,7 @@ export const load: PageServerLoad = async (event) => {
 			});
 	}
 	if (identity) {
-		const state = validEntityId(identity.line)
-			? await identifyDeparture(identity, clock, scope)
-			: 'missing';
+		const state = await identifyDeparture(identity, clock, scope);
 		const liveMatch =
 			state !== 'available' &&
 			mode === 'live' &&

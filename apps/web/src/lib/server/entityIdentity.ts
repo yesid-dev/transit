@@ -1,10 +1,16 @@
-import type {
-	BlockId,
-	CityId,
-	LineId,
-	StopId,
-	TripId,
-	VehicleId,
+import {
+	validBlockId,
+	validEntityId,
+	validLineId,
+	validStopId,
+	validTripId,
+	validVehicleId,
+	type BlockId,
+	type CityId,
+	type LineId,
+	type StopId,
+	type TripId,
+	type VehicleId,
 } from '../../../../../contracts/v2.ts';
 import { MAX_RECORD_DAYS, RECORD_START, type FrameClock } from '#lib/site/frameState.ts';
 import { addIsoDays } from '#lib/record/selection.ts';
@@ -20,29 +26,7 @@ export type IdentityScope = Pick<EnginePeriod, 'city' | 'visitorIp'>;
 
 export { parseCityId, validCityId } from '#lib/engine/cityId.ts';
 
-export function validEntityId(id: string | null | undefined): id is string {
-	return Boolean(id && id.length <= 256 && id === id.trim() && !/[^\S ]|\p{C}/u.test(id));
-}
-
-export function validLineId(id: string | null | undefined): id is LineId {
-	return validEntityId(id);
-}
-
-export function validStopId(id: string | null | undefined): id is StopId {
-	return validEntityId(id);
-}
-
-export function validTripId(id: string | null | undefined): id is TripId {
-	return validEntityId(id);
-}
-
-export function validVehicleId(id: string | null | undefined): id is VehicleId {
-	return validEntityId(id);
-}
-
-export function validBlockId(id: string | null | undefined): id is BlockId {
-	return validEntityId(id);
-}
+export { validBlockId, validEntityId, validLineId, validStopId, validTripId, validVehicleId };
 
 export function readScheduleLineIds(raw: string): LineId[] | null {
 	let ids: unknown;

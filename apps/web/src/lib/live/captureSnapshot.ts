@@ -4,6 +4,7 @@ import {
 	CAPTURE_ATTEMPT_FAILURES,
 	CAPTURE_FAMILIES,
 	CAPTURE_SCOPE_KINDS,
+	parseCaptureScope,
 	type CaptureAttemptFailure,
 	type CaptureFamily,
 	type CaptureFeed,
@@ -159,7 +160,7 @@ const _exactTripUpdate: z.infer<typeof tripUpdate> = {} as LiveTripUpdate;
 const _exactCaptureFeed: z.infer<typeof captureFeedSchema> = {} as CaptureFeed;
 const _exactCaptureTripReport: z.infer<typeof captureTripScopeSchema> = {} as CaptureTripReport;
 
-export { CAPTURE_SCOPE_KINDS };
+export { CAPTURE_SCOPE_KINDS, parseCaptureScope };
 export type {
 	CaptureAttemptFailure,
 	CaptureFamily,

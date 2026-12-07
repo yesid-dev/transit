@@ -1,4 +1,11 @@
-import type { BlockId, LineId, VehicleId } from '../../../../../contracts/v2.ts';
+import {
+	validBlockId,
+	validLineId,
+	validVehicleId,
+	type BlockId,
+	type LineId,
+	type VehicleId,
+} from '../../../../../contracts/v2.ts';
 import type { FleetSupplyStep } from '#lib/engine/questionCatalogue.ts';
 import type { Locale } from '#lib/i18n/config.ts';
 import { localizeHref } from '#lib/i18n/routing.ts';
@@ -135,35 +142,35 @@ export function readBlocksSelection(
 	const rawLine = searchParams.get('line')?.trim() || null;
 
 	if (rawBlock) {
-		const valid = isValidScheduleId(rawBlock);
+		const valid = validBlockId(rawBlock);
 		return {
 			date,
 			mode: 'block',
-			block: valid ? (rawBlock as BlockId) : null,
+			block: valid ? rawBlock : null,
 			vehicle: null,
 			line: null,
 			invalidSelector: !valid,
 		};
 	}
 	if (rawVehicle) {
-		const valid = isValidScheduleId(rawVehicle);
+		const valid = validVehicleId(rawVehicle);
 		return {
 			date,
 			mode: 'vehicle',
 			block: null,
-			vehicle: valid ? (rawVehicle as VehicleId) : null,
+			vehicle: valid ? rawVehicle : null,
 			line: null,
 			invalidSelector: !valid,
 		};
 	}
 	if (rawLine) {
-		const valid = isValidScheduleId(rawLine);
+		const valid = validLineId(rawLine);
 		return {
 			date,
 			mode: 'line',
 			block: null,
 			vehicle: null,
-			line: valid ? (rawLine as LineId) : null,
+			line: valid ? rawLine : null,
 			invalidSelector: !valid,
 		};
 	}
@@ -221,7 +228,7 @@ export function readScheduleDiffSelection(
 	const before = strictIsoDate(rawBefore) ? rawBefore : (defaults?.before ?? null);
 	const after = strictIsoDate(rawAfter) ? rawAfter : (defaults?.after ?? null);
 	const rawLine = searchParams.get('line')?.trim() || null;
-	const line = rawLine ? (rawLine as LineId) : null;
+	const line = validLineId(rawLine) ? rawLine : null;
 	const rawDirection = searchParams.get('direction');
 	const direction = line && (rawDirection === '0' || rawDirection === '1') ? rawDirection : null;
 	return { before, after, line, direction };
