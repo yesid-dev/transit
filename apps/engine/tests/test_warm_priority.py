@@ -27,6 +27,7 @@ def _block_in_duckdb_until_interrupted(
     entered_sql.set()
     # Short SQL chunks keep worst-case cancel latency low even if stop() races with execute().
     for _ in range(400):
+        check_query()
         if release is not None and release.is_set():
             return
         conn.execute(
@@ -82,9 +83,12 @@ def test_preempt_warm_is_off_by_default(
                     app, "/measure", f"{day_query}&measure=on_time"
                 )
                 assert visitor_status == 200
+                if not enable_preempt:
+                    assert not warm.done()
+                    release.set()
+                warm_status, warm_headers, _ = await warm
             finally:
                 release.set()
-            warm_status, warm_headers, _ = await warm
             return warm_status, warm_headers, app.warm_yield_counts.get("preempted", 0)
 
     off_status, _, off_preempts = asyncio.run(run_once(enable_preempt=False))
