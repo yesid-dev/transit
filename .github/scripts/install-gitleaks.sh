@@ -5,8 +5,13 @@ set -euo pipefail
 GITLEAKS_VERSION="8.30.1"
 GITLEAKS_ARCHIVE_SHA256="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
 
-if [ "$#" -ne 1 ] || [ -z "$1" ]; then
-  echo "usage: install-gitleaks.sh DESTINATION_DIRECTORY" >&2
+if [ "$#" -eq 1 ] && [ "$1" = "--cache-key" ]; then
+  printf 'gitleaks-archive-%s-%s\n' "$GITLEAKS_VERSION" "$GITLEAKS_ARCHIVE_SHA256"
+  exit 0
+fi
+
+if [ "$#" -ne 2 ] || [ -z "$1" ] || [ -z "$2" ]; then
+  echo "usage: install-gitleaks.sh DESTINATION_DIRECTORY ARCHIVE_CACHE_DIRECTORY | --cache-key" >&2
   exit 2
 fi
 
@@ -21,17 +26,34 @@ case "$(uname -m)" in
 esac
 
 destination_dir="$1"
+cache_dir="$2"
 work_dir="$(mktemp -d "${TMPDIR:-/tmp}/transit-gitleaks.XXXXXX")"
 cleanup() {
   find -P "$work_dir" -depth -delete
 }
 trap cleanup EXIT
 
-archive="$work_dir/gitleaks.tar.gz"
-curl -fsSL \
-  "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_${archive_platform}.tar.gz" \
-  -o "$archive"
-printf '%s  %s\n' "$GITLEAKS_ARCHIVE_SHA256" "$archive" | sha256sum -c - >/dev/null
+fail() {
+  echo "gitleaks install failed: $1" >&2
+  exit 1
+}
+
+asset="gitleaks_${GITLEAKS_VERSION}_${archive_platform}.tar.gz"
+cached_archive="$cache_dir/$asset"
+if [ -f "$cached_archive" ]; then
+  archive="$cached_archive"
+else
+  # Anonymous release downloads are rate limited; gh authenticates with GH_TOKEN.
+  archive="$work_dir/$asset"
+  gh release download "v${GITLEAKS_VERSION}" --repo gitleaks/gitleaks --pattern "$asset" --output "$archive" ||
+    fail "could not download ${asset} from the gitleaks/gitleaks release"
+fi
+printf '%s  %s\n' "$GITLEAKS_ARCHIVE_SHA256" "$archive" | sha256sum -c - >/dev/null ||
+  fail "sha256 mismatch for ${archive}"
+if [ "$archive" != "$cached_archive" ]; then
+  install -d -m 0755 "$cache_dir"
+  install -m 0644 "$archive" "$cached_archive"
+fi
 tar -xzf "$archive" -C "$work_dir" gitleaks
 
 actual_version="$("$work_dir/gitleaks" version)"

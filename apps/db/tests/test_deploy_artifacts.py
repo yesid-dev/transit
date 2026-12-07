@@ -150,20 +150,29 @@ def test_secret_scan_uses_the_shared_verified_gitleaks_installer() -> None:
     workflow = yaml.safe_load(
         (REPO_ROOT / ".github/workflows/secret-scan.yml").read_text(encoding="utf-8")
     )
-    install = next(
-        step for step in workflow["jobs"]["gitleaks"]["steps"] if step["name"] == "Install gitleaks"
-    )
+    steps = workflow["jobs"]["gitleaks"]["steps"]
+    by_name = {step["name"]: step for step in steps}
+    install = by_name["Install gitleaks"]
 
-    assert "env" not in install
+    assert install["env"] == {"GH_TOKEN": "${{ github.token }}"}
     expected_run = "\n".join(
         [
             'installed="$(bash .github/scripts/install-gitleaks.sh '
-            '"${RUNNER_TEMP}/transit-gitleaks")"',
+            '"${RUNNER_TEMP}/transit-gitleaks" "${RUNNER_TEMP}/transit-gitleaks-archive")"',
             'printf \'GITLEAKS_BIN=%s\\n\' "${installed}" >> "${GITHUB_ENV}"',
             '"${installed}" version',
         ]
     )
     assert install["run"].strip() == expected_run
+    assert by_name["Cache gitleaks archive"]["with"] == {
+        "path": "${{ runner.temp }}/transit-gitleaks-archive",
+        "key": "${{ steps.gitleaks-pin.outputs.cache-key }}",
+    }
+    assert "install-gitleaks.sh --cache-key" in by_name["Resolve gitleaks cache key"]["run"]
+    scans = [step for step in steps if "${GITLEAKS_BIN}" in step.get("run", "")]
+    assert scans
+    for scan in scans:
+        assert "steps.install-gitleaks.outcome == 'success'" in scan["if"], scan["name"]
 
 
 def test_refresh_basemap_verifies_go_pmtiles_archive_before_extraction() -> None:
