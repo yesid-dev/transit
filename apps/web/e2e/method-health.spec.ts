@@ -48,7 +48,10 @@ for (const locale of ['en', 'fr'] as const) {
 			});
 			const dateLabel = (date: string) => {
 				const parts = calendar.formatToParts(new Date(date));
-				return `${parts.find(({ type }) => type === 'day')!.value} ${parts.find(({ type }) => type === 'month')!.value}`;
+				const day = parts.find(({ type }) => type === 'day')!.value;
+				// French writes the first of the month as "1er".
+				const shown = locale === 'fr' && day === '1' ? '1er' : day;
+				return `${shown} ${parts.find(({ type }) => type === 'month')!.value}`;
 			};
 			const dataOrigin = `http://127.0.0.1:${process.env.TRANSIT_E2E_DATA_PORT ?? '4318'}`;
 			await page.setViewportSize({ width, height: 900 });

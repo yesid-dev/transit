@@ -44,6 +44,7 @@ import {
 	stopNextVehicleSentence,
 	tickingLiveStamp,
 	longDate,
+	shortServiceDay,
 	mapRecordReading,
 	dailyReportTitle,
 	methodEvidence,
@@ -220,6 +221,28 @@ it.each([
 });
 
 it.each([
+	['en', '1 December 2026', '1 to 6 Dec 2026', 'Report for 1 to 6 December 2026', 'Tue 1 Dec'],
+	[
+		'fr',
+		'1er décembre 2026',
+		'du 1er au 6 déc. 2026',
+		'Rapport du 1er au 6 décembre 2026',
+		'mar. 1er déc.',
+	],
+] as const)(
+	'writes the first of the month as the reader does in %s',
+	(locale, day, range, title, short) => {
+		const week = { from: '2026-12-01', to: '2026-12-06' };
+		expect(longDate('2026-12-01', locale)).toBe(day);
+		expect(dateRange(week, locale)).toBe(range);
+		expect(dailyReportTitle(week, locale)).toBe(title);
+		expect(shortServiceDay('2026-12-01', locale)).toBe(short);
+		// Only the first takes the ordinal.
+		expect(longDate('2026-12-11', locale)).toMatch(/^11 [dD]/u);
+	},
+);
+
+it.each([
 	[
 		'en',
 		'Record · 16 to 22 Nov 2026',
@@ -370,7 +393,7 @@ it.each([
 
 it.each([
 	['en', '16 to 22 Nov 2026', '31 Dec 2026 to 1 Jan 2027', '22 Nov 2026'],
-	['fr', 'du 16 au 22 nov. 2026', 'du 31 déc. 2026 au 1 janv. 2027', '22 nov. 2026'],
+	['fr', 'du 16 au 22 nov. 2026', 'du 31 déc. 2026 au 1er janv. 2027', '22 nov. 2026'],
 ] as const)('formats calendar ranges in %s', (locale, week, yearBoundary, oneDay) => {
 	expect(dateRange({ from: '2026-11-16', to: '2026-11-22' }, locale)).toBe(week);
 	expect(dateRange({ from: '2026-12-31', to: '2027-01-01' }, locale)).toBe(yearBoundary);

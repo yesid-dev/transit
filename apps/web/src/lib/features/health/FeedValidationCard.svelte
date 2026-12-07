@@ -269,130 +269,140 @@
 				</p>
 				<p class="mt-2 text-small text-muted-foreground">
 					{t('Files checked for', 'Fichiers vérifiés pour le')}
-					<time datetime={report.service_date}>{longDate(report.service_date, locale)}</time>.
+					<time class="whitespace-nowrap" datetime={report.service_date}
+						>{longDate(report.service_date, locale)}</time
+					>.
 				</p>
 				<!-- The grid sets its own margins, so the space above it belongs to this wrapper. -->
 				<div class="mt-4 min-w-0">
+					<!-- Each check spans two shared rows, so both rule lists open from one line. -->
 					<DashboardGrid gutter={false} minTile="20rem" class="items-start">
-						<div class="grid min-w-0 gap-3" data-audit="schedule">
-							<h3 class="font-semibold">
-								{t('Timetable (GTFS Schedule)', 'Horaire (GTFS statique)')}
-							</h3>
-							{@render validatorLine(schedule.validator)}
-							{#if schedule.edition}
-								<p class="text-small text-muted-foreground" data-slot="feed-audit-edition">
-									{t('Timetable in effect since', 'Horaire en vigueur depuis le')}
-									<time datetime={schedule.edition.effective_date}
-										>{longDate(schedule.edition.effective_date, locale)}</time
-									>.
-									{#if schedule.edition.merged_parts > 1}
-										{t(
-											`Combined from ${tally(schedule.edition.merged_parts, locale)} timetable files the agency publishes.`,
-											`Regroupe ${tally(schedule.edition.merged_parts, locale)} fichiers d’horaire publiés par la société de transport.`,
-										)}
-									{/if}
-								</p>
-							{/if}
-							{#if scheduleCounts}
-								{@render countRows(
-									scheduleCounts,
-									t(
-										'The timetable files pass the validator’s checks.',
-										'Les fichiers d’horaire passent les vérifications du validateur.',
-									),
-									!schedule.system_error_count,
-								)}
-								{#if schedule.system_error_count}
-									<p class="text-small" data-slot="feed-audit-system-errors">
-										{t(
-											`The validator also reported ${tally(schedule.system_error_count, locale)} internal ${schedule.system_error_count === 1 ? 'error' : 'errors'} of its own, so this check may be incomplete.`,
-											`Le validateur a aussi signalé ${tally(schedule.system_error_count, locale)} ${singularCount(schedule.system_error_count, locale) ? 'erreur interne' : 'erreurs internes'}. Cette vérification peut donc être incomplète.`,
-										)}
+						<div class="row-span-2 grid min-w-0 grid-rows-subgrid gap-y-3" data-audit="schedule">
+							<div class="grid min-w-0 content-start gap-3">
+								<h3 class="font-semibold">
+									{t('Timetable (GTFS Schedule)', 'Horaire (GTFS statique)')}
+								</h3>
+								{@render validatorLine(schedule.validator)}
+								{#if schedule.edition}
+									<p class="text-small text-muted-foreground" data-slot="feed-audit-edition">
+										{t('Timetable in effect since', 'Horaire en vigueur depuis le')}
+										<time class="whitespace-nowrap" datetime={schedule.edition.effective_date}
+											>{longDate(schedule.edition.effective_date, locale)}</time
+										>.
+										{#if schedule.edition.merged_parts > 1}
+											{t(
+												`Combined from ${tally(schedule.edition.merged_parts, locale)} timetable files the agency publishes.`,
+												`Regroupe ${tally(schedule.edition.merged_parts, locale)} fichiers d’horaire publiés par la société de transport.`,
+											)}
+										{/if}
 									</p>
 								{/if}
+								{#if scheduleCounts}
+									{@render countRows(
+										scheduleCounts,
+										t(
+											'The timetable files pass the validator’s checks.',
+											'Les fichiers d’horaire passent les vérifications du validateur.',
+										),
+										!schedule.system_error_count,
+									)}
+									{#if schedule.system_error_count}
+										<p class="text-small" data-slot="feed-audit-system-errors">
+											{t(
+												`The validator also reported ${tally(schedule.system_error_count, locale)} internal ${schedule.system_error_count === 1 ? 'error' : 'errors'} of its own, so this check may be incomplete.`,
+												`Le validateur a aussi signalé ${tally(schedule.system_error_count, locale)} ${singularCount(schedule.system_error_count, locale) ? 'erreur interne' : 'erreurs internes'}. Cette vérification peut donc être incomplète.`,
+											)}
+										</p>
+									{/if}
+								{:else}
+									{@render stateLine(
+										schedule.status === 'ok' ? 'unavailable' : schedule.status,
+										schedule.error,
+									)}
+								{/if}
+							</div>
+							{#if scheduleCounts}
 								{@render noticeList(
 									scheduleAuditNotices(schedule.notices, locale),
 									t('Timetable rules reported', 'Règles signalées pour l’horaire'),
 								)}
-							{:else}
-								{@render stateLine(
-									schedule.status === 'ok' ? 'unavailable' : schedule.status,
-									schedule.error,
-								)}
 							{/if}
 						</div>
-						<div class="grid min-w-0 gap-3" data-audit="realtime">
-							<h3 class="font-semibold">
-								{t('Live feeds (GTFS-Realtime)', 'Flux en direct (GTFS-Realtime)')}
-							</h3>
-							{@render validatorLine(realtime.validator)}
-							{#if realtimeCounts}
-								{@render countRows(
-									realtimeCounts,
-									t(
-										'The live feeds pass the validator’s checks.',
-										'Les flux en direct passent les vérifications du validateur.',
-									),
-									realtime.endpoints.length > 0 &&
-										realtime.endpoints.every(({ status }) => status === 'ok'),
-								)}
-							{:else}
-								{@render stateLine(
-									realtime.status === 'ok' ? 'unavailable' : realtime.status,
-									realtime.error,
-								)}
-							{/if}
-							{#if realtime.endpoints.length}
-								<div class="grid min-w-0 gap-2">
-									<p class="text-small text-muted-foreground">
-										{t('Feeds checked', 'Flux vérifiés')}{colon}
-									</p>
-									<ul class="grid min-w-0 gap-2" role="list" data-slot="feed-audit-endpoints">
-										{#each realtime.endpoints as endpoint (endpoint.endpoint)}
-											{@const name = endpointName(endpoint, realtime.endpoints)}
-											<!-- The mark keeps its own column, so a long name wraps beside it, never under it. -->
-											<li
-												class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-2 [overflow-wrap:anywhere]"
-												data-endpoint={endpoint.endpoint}
-												data-state={endpoint.status}
-											>
-												<span class="font-mono text-muted-foreground" aria-hidden="true"
-													>{FEED_AUDIT_STATES[endpoint.status].glyph}</span
+						<div class="row-span-2 grid min-w-0 grid-rows-subgrid gap-y-3" data-audit="realtime">
+							<div class="grid min-w-0 content-start gap-3">
+								<h3 class="font-semibold">
+									{t('Live feeds (GTFS-Realtime)', 'Flux en direct (GTFS-Realtime)')}
+								</h3>
+								{@render validatorLine(realtime.validator)}
+								{#if realtimeCounts}
+									{@render countRows(
+										realtimeCounts,
+										t(
+											'The live feeds pass the validator’s checks.',
+											'Les flux en direct passent les vérifications du validateur.',
+										),
+										realtime.endpoints.length > 0 &&
+											realtime.endpoints.every(({ status }) => status === 'ok'),
+									)}
+								{:else}
+									{@render stateLine(
+										realtime.status === 'ok' ? 'unavailable' : realtime.status,
+										realtime.error,
+									)}
+								{/if}
+								{#if realtime.endpoints.length}
+									<div class="grid min-w-0 gap-2">
+										<p class="text-small text-muted-foreground">
+											{t('Feeds checked', 'Flux vérifiés')}{colon}
+										</p>
+										<ul class="grid min-w-0 gap-2" role="list" data-slot="feed-audit-endpoints">
+											{#each realtime.endpoints as endpoint (endpoint.endpoint)}
+												{@const name = endpointName(endpoint, realtime.endpoints)}
+												<!-- The mark keeps its own column, so a long name wraps beside it, never under it. -->
+												<li
+													class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-2 [overflow-wrap:anywhere]"
+													data-endpoint={endpoint.endpoint}
+													data-state={endpoint.status}
 												>
-												<span class="grid min-w-0">
-													<span>
-														{name.family}{colon}
-														<span class="font-semibold"
-															>{FEED_AUDIT_STATES[endpoint.status][locale]}</span
-														>
-													</span>
-													{#if name.id}
-														<code class="font-mono text-small text-muted-foreground">{name.id}</code
-														>
-													{/if}
-													<span class="text-small text-muted-foreground">
-														{#if endpoint.status === 'ok'}
-															<span class="tabular-nums"
-																>{capturesChecked(endpoint.poll_count)}</span
+													<span class="font-mono text-muted-foreground" aria-hidden="true"
+														>{FEED_AUDIT_STATES[endpoint.status].glyph}</span
+													>
+													<span class="grid min-w-0">
+														<span>
+															{name.family}{colon}
+															<span class="font-semibold"
+																>{FEED_AUDIT_STATES[endpoint.status][locale]}</span
 															>
-															{#if endpoint.latest_captured_at_utc}
-																<span>
-																	· {t('last received', 'dernière réception')}{colon}
-																	<time
-																		class="tabular-nums"
-																		datetime={endpoint.latest_captured_at_utc}
-																		>{capturedAt(endpoint.latest_captured_at_utc)}</time
-																	>
-																</span>
-															{/if}
-														{:else}{feedAuditReason(endpoint.error, locale)}{/if}
+														</span>
+														{#if name.id}
+															<code class="font-mono text-small text-muted-foreground"
+																>{name.id}</code
+															>
+														{/if}
+														<span class="text-small text-muted-foreground">
+															{#if endpoint.status === 'ok'}
+																<span class="tabular-nums"
+																	>{capturesChecked(endpoint.poll_count)}</span
+																>
+																{#if endpoint.latest_captured_at_utc}
+																	<span>
+																		· {t('last received', 'dernière réception')}{colon}
+																		<time
+																			class="whitespace-nowrap tabular-nums"
+																			datetime={endpoint.latest_captured_at_utc}
+																			>{capturedAt(endpoint.latest_captured_at_utc)}</time
+																		>
+																	</span>
+																{/if}
+															{:else}{feedAuditReason(endpoint.error, locale)}{/if}
+														</span>
 													</span>
-												</span>
-											</li>
-										{/each}
-									</ul>
-								</div>
-							{/if}
+												</li>
+											{/each}
+										</ul>
+									</div>
+								{/if}
+							</div>
 							{#if realtimeCounts}
 								{@render noticeList(
 									realtimeAuditNotices(realtime.notices, locale),
