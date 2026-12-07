@@ -176,7 +176,8 @@ test('Overview reserves the second card column before its HTML is parsed @layout
 // Regression for #1675: when the root stylesheet arrives while streamed HTML is still being parsed,
 // Blink can miss :root:has([data-slot='site-header-network'] > *) on first paint, leaving
 // --nav-clearance 52px short so ArticleHeader's negative margin places the section at y=52 instead
-// of y=0. Declaring --nav-extra-clearance directly on :root keeps the first paint in place.
+// of y=0. @yesid/ui 0.73.2 also computes the clearance on the app frame and site header, so the
+// first paint no longer depends on that :root:has(...) invalidation.
 for (const [locale, width] of [
 	['fr', 390],
 	['en', 768],
