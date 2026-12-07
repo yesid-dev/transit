@@ -43,7 +43,7 @@ for (const locale of ['en', 'fr'])
 					const point = await page.evaluate(
 						(provider) =>
 							(
-								window as unknown as {
+								window as typeof window & {
 									__transitMap: { project(c: number[]): { x: number; y: number } };
 								}
 							).__transitMap.project(provider === 'stm' ? [-73.59, 45.51] : [-75.69, 45.41]),
@@ -59,7 +59,8 @@ for (const locale of ['en', 'fr'])
 						.poll(() =>
 							page.evaluate(
 								() =>
-									(window as unknown as { __transitMap: { moving: boolean } }).__transitMap.moving,
+									(window as typeof window & { __transitMap: { moving: boolean } }).__transitMap
+										.moving,
 							),
 						)
 						.toBe(false);
@@ -133,7 +134,7 @@ for (const locale of ['en', 'fr'])
 					const again = await page.evaluate(
 						(provider) =>
 							(
-								window as unknown as {
+								window as typeof window & {
 									__transitMap: { project(c: number[]): { x: number; y: number } };
 								}
 							).__transitMap.project(provider === 'stm' ? [-73.59, 45.51] : [-75.69, 45.41]),

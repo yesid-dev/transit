@@ -27,14 +27,17 @@ for (const locale of ['en', 'fr'])
 				.poll(() =>
 					page.evaluate(() =>
 						Boolean(
-							(window as unknown as { __transitMap?: { loaded: boolean } }).__transitMap?.loaded,
+							(window as typeof window & { __transitMap?: { loaded: boolean } }).__transitMap
+								?.loaded,
 						),
 					),
 				)
 				.toBe(true);
 			const point = await page.evaluate(() =>
 				(
-					window as unknown as { __transitMap: { project(c: number[]): { x: number; y: number } } }
+					window as typeof window & {
+						__transitMap: { project(c: number[]): { x: number; y: number } };
+					}
 				).__transitMap.project([-73.59, 45.51]),
 			);
 			await page.locator('.maplibregl-canvas').click({ position: point });

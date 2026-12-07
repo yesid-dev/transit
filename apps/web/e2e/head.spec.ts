@@ -145,7 +145,7 @@ test('every destination runs under the real policy without a violation', async (
 	await page.addInitScript(() =>
 		addEventListener('securitypolicyviolation', (event) =>
 			(
-				window as unknown as {
+				window as typeof window & {
 					reportViolation(directive: string, blocked: string, source: string): void;
 				}
 			).reportViolation(

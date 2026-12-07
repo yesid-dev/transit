@@ -9,7 +9,6 @@
 		recordAlertCards,
 	} from '#lib/features/alerts/alertCards.ts';
 	import NoticeRows from '#lib/features/alerts/NoticeRows.svelte';
-	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import { chartState } from '#lib/features/record/charts/recordCharts.ts';
 	import RecordSeriesChart from '#lib/features/record/RecordSeriesChart.svelte';
 	import { skeletonBlockSize } from '#lib/features/record/recordWaiting.ts';
@@ -94,7 +93,7 @@
 		target.searchParams.set('line', line);
 		return `${target.pathname}${target.search}`;
 	});
-	const provider = $derived(page.data.provider as PublicCity | undefined);
+	const provider = $derived(page.data.provider);
 	const stopName = (id: string) => (stopNames[id] ? display.readName(stopNames[id], locale) : id);
 	let noticeLimit = $state(3);
 	const count = (cell: RecordCell, key: string, trip = false) => {

@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { vectorStyleFromBasemap } from '../src/lib/components/map/basemap';
+import { isoUtc } from '../src/lib/schemas/types';
 import { test } from './layout-test';
 import { recordStopRadii } from '../src/lib/features/map/recordMarkSizes';
 import { recordMapFixture, recordMapPeriod } from './map-record-fixture';
@@ -86,7 +87,11 @@ for (const provider of ['stm', 'octranspo']) {
 
 async function expectOutlineContrast(legend: Locator, theme: 'light' | 'dark') {
 	const basemap = vectorStyleFromBasemap(
-		{ url: 'fixture.pmtiles', attribution: '', generated_utc: '2026-11-21T00:00:00Z' },
+		{
+			url: 'fixture.pmtiles',
+			attribution: '',
+			generated_utc: isoUtc().parse('2026-11-21T00:00:00Z'),
+		},
 		theme,
 	);
 	const backgrounds = basemap.layers.flatMap((layer) => {

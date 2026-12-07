@@ -32,10 +32,9 @@
 	} from '#lib/site/presenter.ts';
 	import { formatTransitName, stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import { nearestStops, type LatLon } from '#lib/components/map/nearbyStops.ts';
-	import { isSlimStopsIndex } from '#lib/providers/repositories/stopsSlim.ts';
+	import { isNearbyStopsIndex, isStopSearchResult } from './stopsAnswers.ts';
 	import type { StopsRecord } from '#lib/server/finderRecord.ts';
 	import { isSettled, type Awaitable } from '#lib/site/ready.ts';
-	import type { StopSearchResult } from '#lib/server/stopListing.ts';
 	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 	import { recordCounts } from '../home/overviewRecord.ts';
@@ -203,7 +202,8 @@
 		try {
 			const response = await fetch(`/api/stops/slim?${params}`, { signal: request.signal });
 			if (!response.ok) throw new Error('Stop search unavailable');
-			const data: StopSearchResult = await response.json();
+			const data: unknown = await response.json();
+			if (!isStopSearchResult(data)) throw new Error('Stop search unavailable');
 			if (!request.signal.aborted) {
 				const update = replace ? replaceState : pushState;
 				update(next, { ...page.state, stopsSearch: { href: next.pathname + next.search, data } });
@@ -284,8 +284,8 @@
 						if (value) params.set(key, value);
 					}
 					const response = await fetch(`/api/stops/slim?${params}`);
-					const index: { stops: NearbyStop[] } = await response.json();
-					if (!response.ok || !isSlimStopsIndex(index)) throw new Error('Stop index unavailable');
+					const index: unknown = await response.json();
+					if (!response.ok || !isNearbyStopsIndex(index)) throw new Error('Stop index unavailable');
 					if (request !== nearRequest) return;
 					if (view.route) await search(query, null, false);
 					if (request !== nearRequest) return;

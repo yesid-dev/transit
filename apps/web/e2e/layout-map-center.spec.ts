@@ -22,7 +22,7 @@ async function sample(page: Page, bounds: number[]) {
 			.getBoundingClientRect();
 		const detail = document.querySelector('[data-slot="map-details"]')?.getBoundingClientRect();
 		const probe = (
-			window as unknown as { __transitMap: { project(c: number[]): { x: number; y: number } } }
+			window as typeof window & { __transitMap: { project(c: number[]): { x: number; y: number } } }
 		).__transitMap;
 		const center = probe.project([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]);
 		const west = probe.project([b[0], b[3]]).x;
@@ -66,7 +66,7 @@ for (const provider of providers.providers)
 					.poll(() =>
 						page.evaluate(
 							() =>
-								(window as unknown as { __transitMap?: { loaded: boolean; moving: boolean } })
+								(window as typeof window & { __transitMap?: { loaded: boolean; moving: boolean } })
 									.__transitMap?.loaded ?? 'probe absent',
 						),
 					)
@@ -95,7 +95,7 @@ for (const provider of providers.providers)
 							.poll(() =>
 								page.evaluate(() =>
 									Boolean(
-										(window as unknown as { __transitMap?: { loaded: boolean } }).__transitMap
+										(window as typeof window & { __transitMap?: { loaded: boolean } }).__transitMap
 											?.loaded,
 									),
 								),
@@ -104,7 +104,7 @@ for (const provider of providers.providers)
 						const p = await page.evaluate(
 							(c) =>
 								(
-									window as unknown as {
+									window as typeof window & {
 										__transitMap: { project(c: number[]): { x: number; y: number } };
 									}
 								).__transitMap.project(c),
@@ -114,7 +114,7 @@ for (const provider of providers.providers)
 						await expect(page.locator('[data-slot="map-detail-overlay"]')).toBeVisible();
 						const focus = await page.evaluate((c) => {
 							const p = (
-								window as unknown as {
+								window as typeof window & {
 									__transitMap: { project(c: number[]): { x: number; y: number } };
 								}
 							).__transitMap.project(c);
@@ -129,7 +129,8 @@ for (const provider of providers.providers)
 						.poll(() =>
 							page.evaluate(
 								() =>
-									(window as unknown as { __transitMap: { moving: boolean } }).__transitMap.moving,
+									(window as typeof window & { __transitMap: { moving: boolean } }).__transitMap
+										.moving,
 							),
 						)
 						.toBe(false);

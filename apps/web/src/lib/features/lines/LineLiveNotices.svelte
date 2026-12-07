@@ -13,7 +13,6 @@
 		noticesForLines,
 		officialAlertsLabel,
 	} from '#lib/site/presenter.ts';
-	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import { groupAlertCards, liveAlertCards, type NoticeCard } from '../alerts/alertCards.ts';
 	import NoticeRows from '../alerts/NoticeRows.svelte';
@@ -46,7 +45,7 @@
 	} = $props();
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	// The city's declaration names its official alerts page; Transit links to it when there is no open feed.
-	const city = $derived(page.data.provider as PublicCity | null | undefined);
+	const city = $derived(page.data.provider);
 	const display = transitDisplay();
 	const agency = $derived(agencyName(operator ?? '', city));
 	const stopName = (id: string) => (stopNames[id] ? display.readName(stopNames[id], locale) : id);

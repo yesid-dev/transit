@@ -58,6 +58,12 @@ describe('fetchKillFlag', () => {
 	it('returns null when the fetch throws (offline)', async () => {
 		expect(await fetchKillFlag(failingFetch())).toBeNull();
 	});
+
+	it('reads a malformed flag file as no kill', async () => {
+		expect(await fetchKillFlag(fakeFetch([{ disabled: true }]))).toBeNull();
+		expect(await fetchKillFlag(fakeFetch('disabled'))).toBeNull();
+		expect(await fetchKillFlag(fakeFetch({ disabled: 'true' }))).toEqual({});
+	});
 });
 
 describe('teardownServiceWorkers', () => {

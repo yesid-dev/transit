@@ -1,4 +1,4 @@
-import { KILL_FLAG_PATH, shouldKill, type KillFlag } from './swPolicy';
+import { KILL_FLAG_PATH, parseKillFlag, shouldKill, type KillFlag } from './swPolicy';
 
 const SERVICE_WORKER_URL = '/service-worker.js';
 
@@ -15,7 +15,7 @@ export async function fetchKillFlag(fetchImpl: typeof fetch): Promise<KillFlag |
 	try {
 		const res = await fetchImpl(KILL_FLAG_PATH, { cache: 'no-store' });
 		if (!res.ok) return null;
-		return (await res.json()) as KillFlag;
+		return parseKillFlag(await res.json());
 	} catch {
 		return null;
 	}

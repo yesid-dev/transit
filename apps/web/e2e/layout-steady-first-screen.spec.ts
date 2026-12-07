@@ -31,7 +31,7 @@ type ShiftEntry = PerformanceEntry & {
 		currentRect: DOMRectReadOnly;
 	}[];
 };
-type ShiftWindow = Window & { steadyShifts: Shift[] };
+type ShiftWindow = typeof window & { steadyShifts: Shift[] };
 
 async function observeShifts(page: Page) {
 	await page.addInitScript(() => {

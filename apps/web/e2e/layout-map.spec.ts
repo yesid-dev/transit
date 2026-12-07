@@ -15,7 +15,7 @@ type Probe = {
 type Draw = { x: number; y: number; time: number; cameraMoving: boolean };
 async function framing(page: Page, bounds: number[]) {
 	return page.evaluate((bounds) => {
-		const probe = (window as unknown as { __transitMap: Probe }).__transitMap;
+		const probe = (window as typeof window & { __transitMap: Probe }).__transitMap;
 		// MapLibre projects into its runtime container, which extends behind the frame header.
 		const map = document.querySelector('[data-map-runtime]')!.getBoundingClientRect();
 		const blockers = [
@@ -65,14 +65,16 @@ for (const provider of read('providers').providers)
 		await expect
 			.poll(() =>
 				page.evaluate(() =>
-					Boolean((window as unknown as { __transitMap?: Probe }).__transitMap?.loaded),
+					Boolean((window as typeof window & { __transitMap?: Probe }).__transitMap?.loaded),
 				),
 			)
 			.toBe(true);
 		const loaded = await framing(page, provider.fit_bounds);
 		await expect
 			.poll(() =>
-				page.evaluate(() => (window as unknown as { __transitMap: Probe }).__transitMap.moving),
+				page.evaluate(
+					() => (window as typeof window & { __transitMap: Probe }).__transitMap.moving,
+				),
 			)
 			.toBe(false);
 		const settled = await framing(page, provider.fit_bounds);
@@ -107,7 +109,7 @@ test('estimated vehicle draws move before the next feed poll @layout', async ({ 
 					y: Number(args[2]),
 					time: performance.now(),
 					cameraMoving:
-						(window as unknown as { __transitMap?: Probe }).__transitMap?.moving ?? true,
+						(window as typeof window & { __transitMap?: Probe }).__transitMap?.moving ?? true,
 				});
 				if (draws.length > 2000) draws.shift();
 			}
@@ -161,17 +163,17 @@ test('estimated vehicle draws move before the next feed poll @layout', async ({ 
 	await expect
 		.poll(() =>
 			page.evaluate(() =>
-				Boolean((window as unknown as { __transitMap?: Probe }).__transitMap?.loaded),
+				Boolean((window as typeof window & { __transitMap?: Probe }).__transitMap?.loaded),
 			),
 		)
 		.toBe(true);
 	await expect
 		.poll(() =>
-			page.evaluate(() => (window as unknown as { __transitMap: Probe }).__transitMap.moving),
+			page.evaluate(() => (window as typeof window & { __transitMap: Probe }).__transitMap.moving),
 		)
 		.toBe(false);
 	await page.evaluate(() => {
-		(window as unknown as { layoutDraws: unknown[] }).layoutDraws.length = 0;
+		(window as typeof window & { layoutDraws: unknown[] }).layoutDraws.length = 0;
 	});
 	const pollsBeforeSample = vehiclePolls;
 	expect(pollsBeforeSample, 'one fresh vehicle response loaded').toBe(1);
@@ -180,7 +182,7 @@ test('estimated vehicle draws move before the next feed poll @layout', async ({ 
 		.poll(
 			async () => {
 				samples = await page.evaluate(
-					() => (window as unknown as { layoutDraws: Draw[] }).layoutDraws,
+					() => (window as typeof window & { layoutDraws: Draw[] }).layoutDraws,
 				);
 				return (
 					samples.length > 1 &&
@@ -198,7 +200,9 @@ test('estimated vehicle draws move before the next feed poll @layout', async ({ 
 		'sample remains within the fresh feed TTL',
 	).toBeLessThan(epoch + 60_000);
 	expect(
-		await page.evaluate(() => (window as unknown as { __transitMap: Probe }).__transitMap.moving),
+		await page.evaluate(
+			() => (window as typeof window & { __transitMap: Probe }).__transitMap.moving,
+		),
 	).toBe(false);
 	await info.attach('drawn-positions', {
 		body: JSON.stringify(samples),
@@ -244,7 +248,7 @@ test('mobile detail sheet keeps its header controls above the home indicator at 
 		)
 		.toBeGreaterThan(0);
 	const point = await page.evaluate(() =>
-		(window as unknown as { __transitMap: Probe }).__transitMap.project([-73.59, 45.51]),
+		(window as typeof window & { __transitMap: Probe }).__transitMap.project([-73.59, 45.51]),
 	);
 	await page.locator('.maplibregl-canvas').click({ position: point });
 	const sheet = page.locator('[data-slot="map-mobile-sheet"]');

@@ -5,6 +5,7 @@ import {
 	captureUrl,
 	captureVehicle,
 	refreshAlertsCapture,
+	type CaptureAlert,
 } from './capture-fixture';
 
 test('the Transit1 live vehicle reads the capture snapshot in English and French', async ({
@@ -184,10 +185,12 @@ test('Live alerts share effect and line filters and exclude future notices from 
 	const at = Date.now();
 	const start = new Date(at - 60_000).toISOString();
 	const future = new Date(at + 86_400_000).toISOString();
-	const alerts = alertFixtures(13).map((alert, index) => ({
-		...alert,
-		periods: [[index === 12 ? future : start, null]],
-	}));
+	const alerts = alertFixtures(13).map(
+		(alert, index): CaptureAlert => ({
+			...alert,
+			periods: [[index === 12 ? future : start, null]],
+		}),
+	);
 	await page.route(captureUrl, (route) =>
 		route.fulfill({
 			json: captureFixture(at, {

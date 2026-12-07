@@ -19,6 +19,15 @@ declare global {
 			rankingsSchedule?: import('#lib/search/searchIndex.ts').ScheduleEdition | null;
 			stopsSchedule?: import('#lib/search/searchIndex.ts').ScheduleEdition | null;
 		}
+		/** What every page receives: the root layout's city selection, plus a page's own title. */
+		interface PageData {
+			provider: import('#lib/schemas/providers.ts').PublicCity | null;
+			providerId: string;
+			routeTypes: number[];
+			schedule: import('#lib/search/searchIndex.ts').ScheduleEdition | null;
+			/** Pages that name themselves (a line, a stop, a vehicle) set it in their load. */
+			seoTitle?: string;
+		}
 		interface PageState {
 			/** This history entry has the phone search sheet open. */
 			searchSheet?: true;

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { openFrameControls } from './frame-controls';
 
-test.use({ reducedMotion: 'reduce', bypassCSP: true });
+test.use({ bypassCSP: true });
 
 for (const locale of ['en', 'fr'] as const) {
 	const fr = locale === 'fr';

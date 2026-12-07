@@ -30,7 +30,7 @@ test.beforeEach(async ({ page }) => {
 			configurable: true,
 			value: {
 				writeText: async (text: string) => {
-					(window as unknown as { __recordLink?: string }).__recordLink = text;
+					(window as typeof window & { __recordLink?: string }).__recordLink = text;
 				},
 			},
 		});
@@ -79,7 +79,9 @@ for (const { provider, locale, width } of cases) {
 			await expect(copy).toBeFocused();
 			await copy.press('Enter');
 			const link = () =>
-				page.evaluate(() => (window as unknown as { __recordLink?: string }).__recordLink ?? '');
+				page.evaluate(
+					() => (window as typeof window & { __recordLink?: string }).__recordLink ?? '',
+				);
 			await expect.poll(link).not.toBe('');
 			const copied = new URL(await link());
 			expect(copied.pathname).toBe(locale === 'fr' ? '/fr/lines/24' : '/lines/24');

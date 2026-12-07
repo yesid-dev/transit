@@ -124,7 +124,7 @@ test('mobile archive keeps its jump when the contents reopen during settlement',
 		Element.prototype.scrollIntoView = function (options) {
 			const anchor = this.getAttribute('data-toc') ?? this.id;
 			if (anchor === 'otp')
-				(window as unknown as { metricLandings: string[] }).metricLandings.push(anchor);
+				(window as typeof window & { metricLandings: string[] }).metricLandings.push(anchor);
 			return original.call(this, options);
 		};
 	});
@@ -142,7 +142,9 @@ test('mobile archive keeps its jump when the contents reopen during settlement',
 	await expect(contents).toHaveAttribute('open');
 	// The clock holds the settlement frames, proving the reopen happens before landing.
 	expect(
-		await page.evaluate(() => (window as unknown as { metricLandings: string[] }).metricLandings),
+		await page.evaluate(
+			() => (window as typeof window & { metricLandings: string[] }).metricLandings,
+		),
 	).toEqual([]);
 	await page.clock.runFor(800);
 	await expect(page.locator('#otp [data-section-trigger]')).toHaveAttribute(
@@ -162,6 +164,8 @@ test('mobile archive keeps its jump when the contents reopen during settlement',
 		)
 		.toBeLessThan(3);
 	expect(
-		await page.evaluate(() => (window as unknown as { metricLandings: string[] }).metricLandings),
+		await page.evaluate(
+			() => (window as typeof window & { metricLandings: string[] }).metricLandings,
+		),
 	).toEqual(['otp']);
 });

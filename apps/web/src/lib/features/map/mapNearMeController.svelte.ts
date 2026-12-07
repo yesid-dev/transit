@@ -1,5 +1,5 @@
 import type { GeocodedLocation, GeocodeSuggestion } from '#lib/geocode/types.ts';
-import { isInsideBounds } from '#lib/geocode/types.ts';
+import { geocodeSuggestionSchema, isInsideBounds } from '#lib/geocode/types.ts';
 import type { Locale } from '#lib/i18n/index.ts';
 import type { MapNearTarget } from '#lib/search/mapNear.ts';
 import { parseCoordinateQuery } from './mapNearMe';
@@ -200,9 +200,9 @@ export function createMapNearMeController(
 				error = response.status === 404 ? dependencies.translations.nearMeError : unavailable;
 				return null;
 			}
-			const result = (await response.json()) as GeocodedLocation;
+			const body: unknown = await response.json();
 			if (!isCurrent(version)) return null;
-			return result;
+			return geocodeSuggestionSchema.parse(body);
 		} catch {
 			if (isCurrent(version)) error = unavailable;
 			return null;

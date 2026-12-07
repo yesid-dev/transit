@@ -4,7 +4,7 @@
 	import { getV1Context } from '#lib/live/boot.ts';
 	import { onMount } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
-	import type { GeocodeSuggestion } from '#lib/geocode/types.ts';
+	import { geocodeSuggestionsSchema, type GeocodeSuggestion } from '#lib/geocode/types.ts';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { canSearchAddresses } from '#lib/search/transitSearch.ts';
 	import { trackEvent } from '#lib/site/analytics.ts';
@@ -105,7 +105,7 @@
 				});
 				const response = await fetch(`/api/geocode?${params}`, { signal: request.signal });
 				if (!response.ok) return;
-				const { results = [] } = (await response.json()) as { results?: GeocodeSuggestion[] };
+				const { results = [] } = geocodeSuggestionsSchema.parse(await response.json());
 				if (request.signal.aborted) return;
 				cached.set(key, results);
 				items = results;

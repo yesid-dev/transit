@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { GET } from './+server';
+import { isNearbyStopsIndex, isStopSearchResult } from '#lib/features/stops/stopsAnswers.ts';
 
 const { getCityCatalog, getScheduleEdition, getFinderSeries } = vi.hoisted(() => ({
 	getCityCatalog: vi.fn(),
@@ -81,4 +82,15 @@ it('fetches schedule edition and finder readings in parallel for details=record'
 	expect(response.status).toBe(200);
 	const body = await response.json();
 	expect(body.stops[0]).toMatchObject({ id: 'S1', routeIds: ['51'], lineCodes: ['51'] });
+});
+
+it('answers in the shapes the Stops page accepts, and an error body does not pass', async () => {
+	const period = `provider=${provider.id}&recordFrom=2026-11-18&recordTo=2026-11-24`;
+	const search = await (await request(`${period}&details=search`)).json();
+	const nearby = await (await request(`${period}&details=record`)).json();
+	expect(isStopSearchResult(search)).toBe(true);
+	expect(isNearbyStopsIndex(nearby)).toBe(true);
+	const failed = await (await request('provider=BAD!')).json();
+	expect(isStopSearchResult(failed)).toBe(false);
+	expect(isNearbyStopsIndex(failed)).toBe(false);
 });
