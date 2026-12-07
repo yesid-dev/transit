@@ -44,15 +44,15 @@ const familySummaries: Readonly<Partial<Record<string, Record<Locale, string>>>>
 		fr: 'Le temps que les véhicules perdent entre deux arrêts consécutifs, par rapport à l’horaire.',
 	},
 	open_data_scorecard: {
-		en: 'How the agency’s feeds arrive: captures that succeeded, how fresh and complete they are, and how close the predictions were.',
-		fr: 'L’état des flux de la société de transport\u00a0: collectes réussies, fraîcheur, données présentes et justesse des prévisions.',
+		en: 'How the agency’s feeds arrive: how often they were received, how fresh and complete they are, and how close the predictions were.',
+		fr: 'L’état des flux de la société de transport\u00a0: taux de réception, fraîcheur, données présentes et justesse des prévisions.',
 	},
 	accessibility: {
 		en: 'The share of trips and of stops the agency declares wheelchair accessible.',
 		fr: 'La part des trajets et des arrêts que la société de transport déclare accessibles en fauteuil roulant.',
 	},
 	operational_diagnostics: {
-		en: 'Diagnostic views built on the same archived timetables and live captures: schedule diffs, fleet supply against scheduled trips, and service blocks.',
+		en: 'Diagnostic views built on the same archived timetables and live data: schedule diffs, fleet supply against scheduled trips, and service blocks.',
 		fr: 'Des vues de diagnostic fondées sur les mêmes horaires archivés et relevés en direct\u00a0: comparaison d’horaires, flotte en service face aux trajets prévus et blocs de service.',
 	},
 };

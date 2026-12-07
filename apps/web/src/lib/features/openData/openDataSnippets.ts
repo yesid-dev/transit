@@ -101,8 +101,8 @@ ORDER BY service_date DESC, trips DESC;`,
 			fr: 'État des vérifications de flux',
 		},
 		description: {
-			en: 'Poll counts by feed family and capture status.',
-			fr: 'Nombre de relevés par famille de flux et état de capture.',
+			en: 'Poll counts by feed family and result.',
+			fr: 'Nombre de vérifications par famille de flux et par résultat.',
 		},
 		tables: ['feed_polls'],
 		sql: `SELECT

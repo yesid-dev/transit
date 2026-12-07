@@ -21,7 +21,7 @@ const record = {
 } as const;
 const dayOne = {
 	title: 'No full day recorded yet',
-	text: 'Capture started 4 December 2026. The first full-day record will appear after that service day closes.',
+	text: 'Transit started receiving data on 4 December 2026. The first full-day record will appear after that service day closes.',
 	live: null,
 };
 const noEntries = /No entries can be ranked on these dates\./;

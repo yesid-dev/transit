@@ -236,7 +236,7 @@ export function networkUnmeasuredDays(
 	return days_not_measured.map((day) => [
 		date.format(new Date(day)),
 		gaps.has(day)
-			? choose(locale, 'Capture interrupted', 'Collecte interrompue')
+			? choose(locale, 'Data interrupted', 'Réception interrompue')
 			: healthReading(
 					{ status: 'not_measured', reason: days_not_measured_reasons[day] ?? 'unknown' },
 					locale,

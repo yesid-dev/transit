@@ -139,8 +139,8 @@ it('shows dates and separate reasons when live coverage could not be measured', 
 		},
 	};
 	expect(networkUnmeasuredDays('live_trip_coverage', data, 'en')).toEqual([
-		['Nov 13, 2026', 'Not measured (Transit collected no source data)'],
-		['Nov 14, 2026', 'Capture interrupted'],
+		['Nov 13, 2026', 'Not measured (Transit received no source data)'],
+		['Nov 14, 2026', 'Data interrupted'],
 	]);
 	expect(networkRows('live_trip_coverage', data, 'en').rows.map((row) => row.slice(1))).toEqual([
 		['Not measured', ''],

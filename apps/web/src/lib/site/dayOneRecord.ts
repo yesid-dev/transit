@@ -63,17 +63,17 @@ const copy = {
 	en: {
 		title: 'No full day recorded yet',
 		started: (date: string) =>
-			`Capture started ${date}. The first full-day record will appear after that service day closes.`,
+			`Transit started receiving data on ${date}. The first full-day record will appear after that service day closes.`,
 		startedUndated:
-			'Capture has started. The first full-day record will appear after the first service day closes.',
+			'Transit has started receiving data. The first full-day record will appear after the first service day closes.',
 		viewLive: 'View Live now',
 	},
 	fr: {
 		title: 'Aucune journée complète pour l’instant',
 		started: (date: string) =>
-			`La collecte a commencé le ${date}. Le premier bilan quotidien paraîtra après la fin de cette journée de service.`,
+			`Transit reçoit des données depuis le ${date}. Le premier bilan quotidien paraîtra après la fin de cette journée de service.`,
 		startedUndated:
-			'La collecte a commencé. Le premier bilan quotidien paraîtra après la fin de la première journée de service.',
+			'Transit a commencé à recevoir des données. Le premier bilan quotidien paraîtra après la fin de la première journée de service.',
 		viewLive: 'Voir En direct',
 	},
 } as const satisfies Record<Locale, unknown>;

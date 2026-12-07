@@ -178,7 +178,7 @@ count(*) FILTER (WHERE stc.schedule_relationship = 1)::integer
 	},
 	serviceSpan: {
 		sql: `-- service_date = the just-completed GTFS service day = :local_date - 1; read a 2-day
--- INDEXED window {date_key(service_date), date_key(:local_date)} capture dates only; later reports are outside this window.
+-- INDEXED window {date_key(service_date), date_key(:local_date)} dates received only; later reports are outside this window.
 WITH trip_starts AS (
     SELECT f.provider_id, f.route_id, f.trip_id,
            MIN(f.captured_at_utc) AS trip_start_utc,
@@ -188,7 +188,7 @@ WITH trip_starts AS (
     WHERE f.provider_id = :provider_id AND f.route_id IS NOT NULL AND f.trip_id IS NOT NULL
       AND f.snapshot_date_key IN (
           to_char((CAST(:local_date AS date) - 1), 'YYYYMMDD')::integer, :date_key)
-      AND f.start_date = (CAST(:local_date AS date) - 1)   -- bucket by GTFS service day, not capture day
+      AND f.start_date = (CAST(:local_date AS date) - 1)   -- bucket by GTFS service day, not the day received
     GROUP BY f.provider_id, f.route_id, f.trip_id
 ),
 ranked AS (
@@ -201,7 +201,7 @@ SELECT provider_id, (CAST(:local_date AS date) - 1), route_id,
        MIN(trip_start_utc), MAX(trip_start_utc),
        ROUND(EXTRACT(EPOCH FROM (MAX(trip_start_utc) - MIN(trip_start_utc))) / 60.0)::integer,
        MAX(first_obs_delay) FILTER (WHERE rn_first = 1),   -- first trip: its first-obs delay
-       MAX(last_obs_delay)  FILTER (WHERE rn_last  = 1),   -- last trip: its latest captured-report delay
+       MAX(last_obs_delay)  FILTER (WHERE rn_last  = 1),   -- last trip: its latest received report’s delay
        COUNT(*)::integer, :built_at_utc
 FROM ranked
 GROUP BY provider_id, route_id`,

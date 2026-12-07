@@ -111,7 +111,7 @@ export const METRICS: readonly MetricEntry[] = [
 		caveats: {
 			fr: [
 				'La moyenne est sensible aux valeurs extrêmes qui restent dans la plage admissible.',
-				'Les résumés quotidiens suivent la date locale de collecte et peuvent inclure une journée en cours. Les périodes plus longues utilisent les dates de leurs résumés conservés; leurs horloges diffèrent encore près de minuit.',
+				'Les résumés quotidiens suivent la date locale de réception et peuvent inclure une journée en cours. Les périodes plus longues utilisent les dates de leurs résumés conservés; leurs horloges diffèrent encore près de minuit.',
 				'Une ancienne moyenne arrondie ne suffit pas à retrouver une somme exacte. Si une heure contributrice ne peut pas être reconstituée, la moyenne du jour reste indisponible.',
 				'Le classement de la pire ligne est indisponible si la comparaison quotidienne contient une ligne admissible dont la moyenne est inconnue.',
 				'Une valeur indisponible est distincte de zéro. L’absence de prévision ne prouve pas le respect de l’horaire.',
@@ -119,7 +119,7 @@ export const METRICS: readonly MetricEntry[] = [
 			],
 			en: [
 				'The mean is sensitive to extreme values that remain within the accepted range.',
-				'Daily summaries use the local collection date and can include the current partial day. Longer periods use retained summary dates; their reporting clocks still differ near midnight.',
+				'Daily summaries use the local date the data was received and can include the current partial day. Longer periods use retained summary dates; their reporting clocks still differ near midnight.',
 				'An old rounded mean cannot recover an exact sum. If a contributing hour cannot be reconstructed, the daily mean remains unavailable.',
 				'The worst-route ranking is unavailable when the daily comparison includes an eligible route with an unknown mean.',
 				'Unavailable differs from zero. A missing prediction does not prove on-time service.',
@@ -135,8 +135,8 @@ export const METRICS: readonly MetricEntry[] = [
 		confidence: 'proxy',
 		sciName: 'p50_min · p90_min',
 		definition: {
-			fr: 'Les valeurs quotidiennes sont des centiles continus des prévisions au retard connu et compris entre −3\u00a0600 et +3\u00a0600\u00a0s, pour une même date locale de collecte. Chaque observation compte; un même trajet peut contribuer plusieurs fois. Le calcul interpole entre les valeurs triées. Avec des égalités ou de petits échantillons, exactement 10\u00a0% des observations ne sont pas forcément supérieures au 90e centile. Les estimations sur des périodes plus longues utilisent les histogrammes regroupés lorsqu’ils sont disponibles; une moyenne de centiles quotidiens ne reconstitue pas le centile de la période.',
-			en: 'Daily values are continuous percentiles of known predicted delays between −3,600 and +3,600 s on one provider-local collection date. Each observation counts; one trip can contribute repeatedly. The calculation interpolates between sorted values. With ties or small samples, exactly 10% of observations need not exceed p90. Longer-period estimates use pooled histograms where available; averaging daily percentiles cannot reconstruct a period percentile.',
+			fr: 'Les valeurs quotidiennes sont des centiles continus des prévisions au retard connu et compris entre −3\u00a0600 et +3\u00a0600\u00a0s, pour une même date locale de réception. Chaque observation compte; un même trajet peut contribuer plusieurs fois. Le calcul interpole entre les valeurs triées. Avec des égalités ou de petits échantillons, exactement 10\u00a0% des observations ne sont pas forcément supérieures au 90e centile. Les estimations sur des périodes plus longues utilisent les histogrammes regroupés lorsqu’ils sont disponibles; une moyenne de centiles quotidiens ne reconstitue pas le centile de la période.',
+			en: 'Daily values are continuous percentiles of known predicted delays between −3,600 and +3,600 s received on one provider-local date. Each observation counts; one trip can contribute repeatedly. The calculation interpolates between sorted values. With ties or small samples, exactly 10% of observations need not exceed p90. Longer-period estimates use pooled histograms where available; averaging daily percentiles cannot reconstruct a period percentile.',
 		},
 		math: {
 			fr: 'Pour n observations triées d[0]…d[n−1] et p = 0,5 ou 0,9\u00a0: h = (n−1)p, i = floor(h), f = h−i; Qp = d[i] + f·(d[min(i+1, n−1)] − d[i]). Le résumé quotidien stocke Qp à 0,01\u00a0s; l’affichage convertit en minutes. Les centiles d’histogramme interpolent dans des classes et restent des estimations. Aucun échantillon admissible signifie une valeur absente.',
@@ -144,8 +144,8 @@ export const METRICS: readonly MetricEntry[] = [
 		},
 		...METRIC_SQL_SOURCES.p50p90,
 		notReally: {
-			fr: 'Ces centiles décrivent les prévisions collectées. Ils ne mesurent pas ce qu’un trajet ou un usager a vécu, ne prédisent pas un trajet particulier et ne constituent pas une garantie de retard maximal. Le 90e centile et la médiane doivent appartenir à la même population et à la même période pour être comparés.',
-			en: 'These quantiles describe collected predictions. They do not measure an individual trip or rider experience, predict a particular journey, or guarantee a maximum delay. A 90th percentile and median must belong to the same population and period to be compared.',
+			fr: 'Ces centiles décrivent les prévisions reçues. Ils ne mesurent pas ce qu’un trajet ou un usager a vécu, ne prédisent pas un trajet particulier et ne constituent pas une garantie de retard maximal. Le 90e centile et la médiane doivent appartenir à la même population et à la même période pour être comparés.',
+			en: 'These quantiles describe received predictions. They do not measure an individual trip or rider experience, predict a particular journey, or guarantee a maximum delay. A 90th percentile and median must belong to the same population and period to be compared.',
 		},
 		caveats: {
 			fr: [
@@ -244,8 +244,8 @@ export const METRICS: readonly MetricEntry[] = [
 		confidence: 'proxy',
 		sciName: 'headway_cov · bunched_pct',
 		definition: {
-			fr: 'Ces mesures décrivent les premières collectes admissibles de trajets, pas des arrivées mesurées à un arrêt. Le CV divise l’écart-type des intervalles par leur moyenne. La part d’apparitions rapprochées mesure les écarts inférieurs à la moitié de la médiane. Les vues par jour, semaine et mois regroupent les statistiques quotidiennes conservées; elles couvrent la direction comptant le plus de trajets de semaine dans chaque période.',
-			en: 'These measures describe the first eligible feed captures of trips, not measured stop arrivals. CoV divides the sample standard deviation of gaps by their mean. The closely spaced share measures gaps below half the median. Day, week and month views pool retained daily statistics; they cover the direction with the most observed weekday trips in each period.',
+			fr: 'Ces mesures décrivent les premiers relevés admissibles reçus pour les trajets, pas des arrivées mesurées à un arrêt. Le CV divise l’écart-type des intervalles par leur moyenne. La part d’apparitions rapprochées mesure les écarts inférieurs à la moitié de la médiane. Les vues par jour, semaine et mois regroupent les statistiques quotidiennes conservées; elles couvrent la direction comptant le plus de trajets de semaine dans chaque période.',
+			en: 'These measures describe the first eligible report received for each trip, not measured stop arrivals. CoV divides the sample standard deviation of gaps by their mean. The closely spaced share measures gaps below half the median. Day, week and month views pool retained daily statistics; they cover the direction with the most observed weekday trips in each period.',
 		},
 		math: {
 			fr: 'Pour les périodes de 1, 7 et 30 jours\u00a0: n = nombre d’écarts, S = somme des écarts en minutes, Q = somme de leurs carrés. CV = sqrt(max((Q − S²/n)/(n−1), 0)) / (S/n), arrondi à 4 décimales; valeur indisponible si n < 2 ou S ≤ 0. Cette formule utilise les moments conservés, pas l’histogramme. La part rapprochée est estimée dans l’histogramme regroupé sous T = 0,5 × médiane publiée, avec répartition uniforme dans la classe coupée par T, puis arrondie à une décimale.',
@@ -253,8 +253,8 @@ export const METRICS: readonly MetricEntry[] = [
 		},
 		...METRIC_SQL_SOURCES.regularityCov,
 		notReally: {
-			fr: 'Une part rapprochée de 18\u00a0% ne signifie pas que 18\u00a0% des véhicules arrivent collés à votre arrêt. Les collectes manquantes et les interruptions du flux peuvent modifier les écarts. Ni le CV ni cette part ne mesure la ponctualité, les usagers touchés ou les trajets annulés.',
-			en: 'A closely spaced share of 18% does not mean 18% of vehicles arrive together at your stop. Missed captures and feed interruptions can change the gaps. Neither CoV nor this share measures on-time performance, affected riders or cancelled trips.',
+			fr: 'Une part rapprochée de 18\u00a0% ne signifie pas que 18\u00a0% des véhicules arrivent collés à votre arrêt. Les données non reçues et les interruptions du flux peuvent modifier les écarts. Ni le CV ni cette part ne mesure la ponctualité, les usagers touchés ou les trajets annulés.',
+			en: 'A closely spaced share of 18% does not mean 18% of vehicles arrive together at your stop. Data not received and feed interruptions can change the gaps. Neither CoV nor this share measures on-time performance, affected riders or cancelled trips.',
 		},
 		caveats: {
 			fr: [
@@ -281,8 +281,8 @@ export const METRICS: readonly MetricEntry[] = [
 		confidence: 'proxy',
 		sciName: 'observed_min · scheduled_min',
 		definition: {
-			fr: 'On retient la première collecte admissible de chaque trajet et journée de service\u00a0: retard issu des prévisions connu et compris entre −3\u00a0600 et 3\u00a0600\u00a0s. Les écarts entre apparitions successives restent dans la même ligne, direction, journée de service et période horaire; seuls les écarts strictement positifs et inférieurs à 240 minutes sont retenus. Les vues par jour, semaine et mois estiment une médiane à partir des histogrammes quotidiens regroupés. Le repère prévu vient du GTFS actuel, sur une journée de semaine représentative.',
-			en: 'Each trip and service day contributes its first eligible capture: a known predicted delay within −3,600 to 3,600 s. Gaps between successive appearances stay within the same route, direction, service day and shift; only gaps strictly above zero and below 240 minutes remain. The day, week and month views estimate a median from pooled daily histograms. The scheduled reference comes from the current GTFS timetable on a representative weekday.',
+			fr: 'On retient le premier relevé admissible reçu pour chaque trajet et journée de service\u00a0: retard issu des prévisions connu et compris entre −3\u00a0600 et 3\u00a0600\u00a0s. Les écarts entre apparitions successives restent dans la même ligne, direction, journée de service et période horaire; seuls les écarts strictement positifs et inférieurs à 240 minutes sont retenus. Les vues par jour, semaine et mois estiment une médiane à partir des histogrammes quotidiens regroupés. Le repère prévu vient du GTFS actuel, sur une journée de semaine représentative.',
+			en: 'Each trip and service day contributes the first eligible report received: a known predicted delay within −3,600 to 3,600 s. Gaps between successive appearances stay within the same route, direction, service day and shift; only gaps strictly above zero and below 240 minutes remain. The day, week and month views estimate a median from pooled daily histograms. The scheduled reference comes from the current GTFS timetable on a representative weekday.',
 		},
 		math: {
 			fr: 'Vue par période\u00a0: la médiane observée est estimée par interpolation du cumul des histogrammes d’écarts, arrondie à une décimale. Les périodes de 1, 7 et 30 jours se terminent au dernier jour clos de cette série et ne contiennent que les écarts admissibles de semaine. La direction retenue maximise le nombre de trajets observés dans chaque période. Le résumé sans période utilise la médiane continue sur la durée de conservation configurée des relevés bruts, de 14 jours par défaut. Le repère prévu est la médiane des écarts entre minutes de départ distinctes au premier arrêt, par période, dans la direction avec le plus de départs du GTFS actuel.',
@@ -290,22 +290,22 @@ export const METRICS: readonly MetricEntry[] = [
 		},
 		...METRIC_SQL_SOURCES.headway,
 		notReally: {
-			fr: 'Un intervalle de 12 minutes ne promet pas un véhicule toutes les 12 minutes à votre arrêt. Les apparitions dans le flux ne sont pas des départs ou arrivées mesurés. Des trajets absents, des collectes manquantes ou une interruption du flux peuvent changer ces écarts. La différence entre les repères ne mesure pas l’attente excédentaire des usagers.',
-			en: 'A 12-minute gap does not promise a vehicle every 12 minutes at your stop. Feed appearances are not measured departures or arrivals. Missing trips, missed captures or an interrupted feed can change these gaps. The difference between the two markers does not measure riders’ excess wait.',
+			fr: 'Un intervalle de 12 minutes ne promet pas un véhicule toutes les 12 minutes à votre arrêt. Les apparitions dans le flux ne sont pas des départs ou arrivées mesurés. Des trajets absents, des données non reçues ou une interruption du flux peuvent changer ces écarts. La différence entre les repères ne mesure pas l’attente excédentaire des usagers.',
+			en: 'A 12-minute gap does not promise a vehicle every 12 minutes at your stop. Feed appearances are not measured departures or arrivals. Missing trips, data not received or an interrupted feed can change these gaps. The difference between the two markers does not measure riders’ excess wait.',
 		},
 		caveats: {
 			fr: [
 				'Les histogrammes quotidiens sont conservés et regroupés; les médianes par période sont des estimations, pas des moyennes de médianes quotidiennes.',
 				'Les périodes principale et précédente peuvent retenir des directions différentes. Les écarts affichés décrivent les échantillons et ne prouvent pas une évolution pour les mêmes trajets.',
 				'Le repère prévu utilise l’horaire actuel et sa propre direction la plus fournie; il ne reconstitue pas l’horaire de chaque journée historique.',
-				'Les vues par période regroupent les jours de collecte admissibles de semaine et excluent le service de fin de semaine. Les résumés par direction et fin de semaine, quand présents, sont des séries distinctes.',
+				'Les vues par période regroupent les jours de semaine admissibles, selon la date de réception, et excluent le service de fin de semaine. Les résumés par direction et fin de semaine, quand présents, sont des séries distinctes.',
 				'Sans écarts admissibles, la médiane est indisponible. L’absence de données reste distincte d’un intervalle observé de zéro.',
 			],
 			en: [
 				'Daily histograms are retained and pooled; period medians are estimates, not averages of daily medians.',
 				'Current and previous periods can select different directions. Displayed changes describe the samples and do not establish a change for the same trips.',
 				'The scheduled reference uses the current timetable and its own busiest direction; it does not reconstruct the timetable for each historical day.',
-				'Period data pool eligible weekday collection dates and exclude weekend service. Direction and weekend summaries, when present, are separate series.',
+				'Period data pool eligible weekdays, by the date received, and exclude weekend service. Direction and weekend summaries, when present, are separate series.',
 				'Without eligible gaps, the median is unavailable. Missing data remains distinct from an observed zero-minute gap.',
 			],
 		},
@@ -441,32 +441,32 @@ export const METRICS: readonly MetricEntry[] = [
 		confidence: 'proxy',
 		sciName: 'service_span_min · first/last_trip_delay_min',
 		definition: {
-			fr: 'Pour chaque identifiant de trajet du jour de service D, on conserve sa première collecte trouvée dans les jours de collecte D et D+1. Les extrémités sont la plus précoce et la plus tardive de ces premières collectes. Le compte indique les identifiants de trajet distincts présents dans cette période. Le retard du premier trajet vient de son premier relevé; celui du dernier trajet vient de son dernier relevé dans la période. Ce dernier relevé peut être postérieur à l’extrémité droite et n’est pas nécessairement une arrivée au terminus.',
-			en: 'For each trip ID with GTFS service date D, we retain its earliest capture found on collection dates D and D+1. The endpoints are the earliest and latest of those first captures. The count is the number of distinct trip IDs present in that period. The first trip’s delay comes from its earliest report; the last trip’s delay comes from its latest report in the period. That latest report can be later than the right endpoint and need not be a terminal arrival.',
+			fr: 'Pour chaque identifiant de trajet du jour de service D, on conserve son premier relevé reçu aux dates de réception D et D+1. Les extrémités sont les instants le plus précoce et le plus tardif de ces premiers relevés. Le compte indique les identifiants de trajet distincts présents dans cette période. Le retard du premier trajet vient de son premier relevé; celui du dernier trajet vient de son dernier relevé dans la période. Ce dernier relevé peut être postérieur à l’extrémité droite et n’est pas nécessairement une arrivée au terminus.',
+			en: 'For each trip ID with GTFS service date D, we retain its earliest report received on dates D and D+1. The endpoints are the earliest and latest of those first reports. The count is the number of distinct trip IDs present in that period. The first trip’s delay comes from its earliest report; the last trip’s delay comes from its latest report in the period. That latest report can be later than the right endpoint and need not be a terminal arrival.',
 		},
 		math: {
-			fr: 'Regroupement\u00a0: fournisseur, ligne et date de service GTFS. Pour chaque trajet, t est l’instant de sa première collecte dans D/D+1. Extrémités\u00a0: min(t) et max(t). L’écart en minutes entières est round((max(t) − min(t)) / 60\u00a0s). Le graphique utilise l’écart exact des instants UTC; ses graduations +h indiquent le temps écoulé. Les dates, heures et décalages UTC affichés sont locaux au fournisseur. Les retards signés sont convertis en minutes arrondies à une décimale.',
-			en: 'Group by provider, route and GTFS service date. For each trip, t is its earliest capture inside D/D+1. Endpoints are min(t) and max(t). Span in whole minutes is round((max(t) − min(t)) / 60 s). The chart uses the exact UTC elapsed interval; its +hour ticks show elapsed time. Displayed dates, clocks and UTC offsets use the provider timezone. Signed delays convert to minutes rounded to one decimal place.',
+			fr: 'Regroupement\u00a0: fournisseur, ligne et date de service GTFS. Pour chaque trajet, t est l’instant où son premier relevé a été reçu dans D/D+1. Extrémités\u00a0: min(t) et max(t). L’écart en minutes entières est round((max(t) − min(t)) / 60\u00a0s). Le graphique utilise l’écart exact des instants UTC; ses graduations +h indiquent le temps écoulé. Les dates, heures et décalages UTC affichés sont locaux au fournisseur. Les retards signés sont convertis en minutes arrondies à une décimale.',
+			en: 'Group by provider, route and GTFS service date. For each trip, t is the time its earliest report was received inside D/D+1. Endpoints are min(t) and max(t). Span in whole minutes is round((max(t) − min(t)) / 60 s). The chart uses the exact UTC elapsed interval; its +hour ticks show elapsed time. Displayed dates, clocks and UTC offsets use the provider timezone. Signed delays convert to minutes rounded to one decimal place.',
 		},
 		...METRIC_SQL_SOURCES.serviceSpan,
 		notReally: {
-			fr: 'Ce n’est ni une plage horaire officielle, ni une mesure du temps passé en circulation, ni un plancher garanti des heures d’exploitation. Une absence de collectes n’établit pas une absence de service; des relevés tardifs peuvent décaler les extrémités. Les retards décrivent des prévisions reçues, pas des départs ou arrivées mesurés.',
-			en: 'This is neither an official timetable, a measure of time spent operating, nor a guaranteed lower bound on operating hours. Missing captures do not establish missing service; delayed reports can shift the endpoints. Delay readings describe received predictions, not measured departures or arrivals.',
+			fr: 'Ce n’est ni une plage horaire officielle, ni une mesure du temps passé en circulation, ni un plancher garanti des heures d’exploitation. L’absence de données reçues n’établit pas une absence de service; des relevés tardifs peuvent décaler les extrémités. Les retards décrivent des prévisions reçues, pas des départs ou arrivées mesurés.',
+			en: 'This is neither an official timetable, a measure of time spent operating, nor a guaranteed lower bound on operating hours. Data not received does not establish missing service; delayed reports can shift the endpoints. Delay readings describe received predictions, not measured departures or arrivals.',
 		},
 		caveats: {
 			fr: [
-				'La période est limitée aux dates de collecte D et D+1 pour la date de service D. Des relevés plus tardifs ou sans date de service ne sont pas inclus; la couverture d’un trajet de nuit prolongé n’est pas garantie.',
-				'Les deux extrémités sont des premières collectes de trajets différents ou du même trajet. L’extrémité droite n’est pas le dernier relevé reçu de la journée.',
+				'La période est limitée aux dates de réception D et D+1 pour la date de service D. Des relevés plus tardifs ou sans date de service ne sont pas inclus; la couverture d’un trajet de nuit prolongé n’est pas garantie.',
+				'Les deux extrémités sont des premiers relevés reçus de trajets différents ou du même trajet. L’extrémité droite n’est pas le dernier relevé reçu de la journée.',
 				'Le dernier retard affiché vient du dernier relevé du dernier trajet identifié, à un instant potentiellement différent de l’extrémité droite; il ne certifie pas le retard à l’arrivée.',
-				'Le compte porte sur des identifiants de trajet groupés, pas sur des trajets achevés ni des usagers. Un seul identifiant, ou plusieurs premières collectes simultanées, donne un écart nul.',
+				'Le compte porte sur des identifiants de trajet groupés, pas sur des trajets achevés ni des usagers. Un seul identifiant, ou plusieurs premiers relevés simultanés, donne un écart nul.',
 				'Une durée nulle est un point sur le graphique. Une durée positive conserve sa largeur proportionnelle, même si l’annotation arrondie vaut zéro minute. Des retards peuvent être indisponibles alors que les extrémités et le compte sont connus.',
 				'Le calcul UTC préserve la durée lors des changements d’heure; les dates et décalages locaux distinguent les jours et les heures répétées. L’axe part de zéro et s’étend au-delà de 24 heures si nécessaire.',
 			],
 			en: [
-				'The period is limited to collection dates D and D+1 for service date D. Later reports and reports without a service date are excluded; complete coverage of extended overnight trips is not guaranteed.',
-				'Both endpoints are first captures of different trips or the same trip. The right endpoint is not the day’s latest received report.',
+				'The period is limited to data received on dates D and D+1 for service date D. Later reports and reports without a service date are excluded; complete coverage of extended overnight trips is not guaranteed.',
+				'Both endpoints are the first reports received for different trips or the same trip. The right endpoint is not the day’s latest received report.',
 				'The final delay reading is the latest report of the last appearing trip, potentially after the right endpoint; it does not establish arrival delay.',
-				'The count covers grouped trip IDs, not completed journeys or riders. One ID, or several simultaneous first captures, gives a zero span.',
+				'The count covers grouped trip IDs, not completed journeys or riders. One ID, or several simultaneous first reports, gives a zero span.',
 				'Zero duration draws a point. Positive durations retain proportional width even if the rounded annotation says zero minutes. Delays can be unavailable while endpoints and counts remain known.',
 				'UTC arithmetic preserves elapsed time through clock changes; local dates and offsets distinguish days and repeated hours. The axis starts at zero and extends beyond 24 hours when needed.',
 			],

@@ -237,16 +237,16 @@ export function partialDayNotice(
 			parts.push(
 				choose(
 					locale,
-					`Partial day: ${tally(hours.covered, locale)} of ${tally(hours.scheduled, locale)} scheduled service hours had live capture.`,
-					`Journée partielle\u00a0: ${tally(hours.covered, locale)} des ${tally(hours.scheduled, locale)} heures de service prévues avaient une capture en direct.`,
+					`Partial day: ${tally(hours.covered, locale)} of ${tally(hours.scheduled, locale)} scheduled service hours had live data.`,
+					`Journée partielle\u00a0: ${tally(hours.covered, locale)} des ${tally(hours.scheduled, locale)} heures de service prévues avaient des données en direct.`,
 				),
 			);
 		} else if (hours.partial_days > 0) {
 			parts.push(
 				choose(
 					locale,
-					`${tally(hours.partial_days, locale)} of ${tally(hours.days_evaluated, locale)} measured days had partial capture (under 90% of scheduled service hours).`,
-					`${tally(hours.partial_days, locale)} des ${tally(hours.days_evaluated, locale)} jours mesurés avaient une capture partielle (moins de 90\u00a0% des heures de service prévues).`,
+					`${tally(hours.partial_days, locale)} of ${tally(hours.days_evaluated, locale)} measured days had partial live data (under 90% of scheduled service hours).`,
+					`${tally(hours.partial_days, locale)} des ${tally(hours.days_evaluated, locale)} jours mesurés avaient des données en direct partielles (moins de 90\u00a0% des heures de service prévues).`,
 				),
 			);
 		}

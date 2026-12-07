@@ -704,13 +704,13 @@ for (const width of [390, 1024, 1440]) {
 				? [
 						'Présent',
 						'Manquant (Fichier manquant)',
-						'Non mesuré (Transit n’a collecté aucune donnée source)',
+						'Non mesuré (Transit n’a reçu aucune donnée source)',
 						'Non mesuré (Aucune édition de l’horaire)',
 					]
 				: [
 						'Present',
 						'Missing (File missing)',
-						'Not measured (Transit collected no source data)',
+						'Not measured (Transit received no source data)',
 						'Not measured (No schedule edition)',
 					]) {
 				await expect(table.getByRole('cell', { name: state, exact: true }).first()).toBeAttached();

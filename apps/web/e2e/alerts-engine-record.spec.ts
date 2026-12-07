@@ -63,7 +63,7 @@ test('Alerts Record streams a count, breakdowns and the first page of agency mes
 	await expect(
 		page.locator('#line').getByRole('link').filter({ hasText: 'Sherbrooke' }),
 	).toBeVisible();
-	await expect(page.getByText('Transit n’a collecté aucune donnée source')).toBeVisible();
+	await expect(page.getByText('Transit n’a reçu aucune donnée source')).toBeVisible();
 	const messages = page.locator('#messages');
 	await expect(messages.getByRole('heading', { name: 'Use stop 51234.' })).toHaveAttribute(
 		'lang',

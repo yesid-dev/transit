@@ -37,8 +37,8 @@ for (const locale of ['en', 'fr'] as const)
 					await expect(
 						message.getByText(
 							locale === 'fr'
-								? 'Non suivi\u00a0: Transit n’a pas collecté les avis de la STM à ces dates.'
-								: 'Not tracked: Transit did not collect STM’s notices on these dates.',
+								? 'Non suivi\u00a0: Transit n’a aucun avis de la STM en archive pour ces dates.'
+								: 'Not tracked: Transit has no record of STM’s notices for these dates.',
 						),
 					).toHaveCount(0);
 					const before = await frame();
@@ -55,8 +55,8 @@ for (const locale of ['en', 'fr'] as const)
 					await expect(
 						message.getByText(
 							locale === 'fr'
-								? 'Non suivi\u00a0: Transit n’a pas collecté les avis de la STM à ces dates.'
-								: 'Not tracked: Transit did not collect STM’s notices on these dates.',
+								? 'Non suivi\u00a0: Transit n’a aucun avis de la STM en archive pour ces dates.'
+								: 'Not tracked: Transit has no record of STM’s notices for these dates.',
 						),
 					).toBeVisible();
 					await waitForFrameClearance(page);

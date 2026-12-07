@@ -132,8 +132,8 @@ it.each(cases)(
 		expect(
 			screen.getByText(
 				locale === 'en'
-					? 'Transit did not collect notices on some or all of these dates.'
-					: 'Transit n’a pas collecté les avis à certaines de ces dates ou à toutes ces dates.',
+					? 'Transit has no record of notices for some or all of these dates.'
+					: 'Les archives de Transit ne contiennent pas les avis de certaines de ces dates ou de toutes ces dates.',
 			),
 		).toBeInTheDocument();
 		// Data health's words for the same things; the file names stay in the files.

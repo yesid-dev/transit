@@ -94,7 +94,7 @@ it('formats hours covered and partial-day notices in both languages', () => {
 	expect(hoursCoveredText(singlePartial, 'en')).toBe('14 of 20 service hrs covered (partial day)');
 	expect(hoursCoveredText(singlePartial, 'fr')).toBe('14 h sur 20 couvertes (journée partielle)');
 	expect(partialDayNotice({ hours_covered: singlePartial }, 'en')).toBe(
-		'Partial day: 14 of 20 scheduled service hours had live capture.',
+		'Partial day: 14 of 20 scheduled service hours had live data.',
 	);
 	expect(partialDayNotice({ hours_covered: singlePartial }, 'fr')).toContain(
 		'Journée partielle\u00a0: 14 des 20 heures de service prévues',
@@ -136,6 +136,6 @@ it('formats hours covered and partial-day notices in both languages', () => {
 		'en',
 	);
 	expect(lead.evidence?.hours).toBe('120 of 140 service hrs covered (2 partial days)');
-	expect(lead.evidence?.notice).toContain('2 of 7 measured days had partial capture');
+	expect(lead.evidence?.notice).toContain('2 of 7 measured days had partial live data');
 	expect(lead.evidence?.notice).toContain('1 day excluded');
 });

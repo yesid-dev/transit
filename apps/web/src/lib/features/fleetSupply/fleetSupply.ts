@@ -57,8 +57,8 @@ const REASON_COPY: Record<string, [string, string]> = {
 		'Ce flux n’a pas publié d’identifiants de véhicules stables pour cette date de service.',
 	],
 	capture_gap: [
-		'Vehicle-position capture coverage fell below the measurement threshold across the day.',
-		'La couverture de capture des positions de véhicules est demeurée sous le seuil de mesure toute la journée.',
+		'Vehicle positions were not received for enough of the day to measure it.',
+		'Les positions des véhicules n’ont pas été reçues pendant une assez grande partie de la journée pour la mesurer.',
 	],
 	no_manifest: [
 		'This service date has not been built yet.',
@@ -77,8 +77,8 @@ const REASON_COPY: Record<string, [string, string]> = {
 		'Une table propre pour cette date de service est incomplète.',
 	],
 	no_raw_captures: [
-		'No raw realtime captures were archived for this service date.',
-		'Aucune capture brute en temps réel n’a été archivée pour cette date de service.',
+		'No raw live data was archived for this service date.',
+		'Aucune donnée brute en direct n’a été archivée pour cette date de service.',
 	],
 	no_schedule_edition: [
 		'No GTFS timetable edition was archived for this service date.',
@@ -191,7 +191,11 @@ export function fleetSupplyChart(answer: FleetSupply, locale: Locale): FleetSupp
 				rows: [
 					{
 						label: choose(locale, 'Vehicles in service', 'Véhicules en service'),
-						value: choose(locale, 'Not measured (capture gap)', 'Non mesuré (lacune de capture)'),
+						value: choose(
+							locale,
+							'Not measured (data interrupted)',
+							'Non mesuré (réception interrompue)',
+						),
 					},
 					{
 						label: choose(locale, 'Scheduled trips', 'Trajets prévus'),

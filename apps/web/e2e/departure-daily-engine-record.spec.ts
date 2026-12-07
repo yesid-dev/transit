@@ -192,7 +192,7 @@ test('Daily report streams past a slow agency section and distinguishes untracke
 
 		expect((await hold.release()).status()).toBe(204);
 		await expect(messages).toContainText(
-			'Not tracked: Transit did not collect STM’s notices on these dates.',
+			'Not tracked: Transit has no record of STM’s notices for these dates.',
 		);
 	} finally {
 		await hold.release();

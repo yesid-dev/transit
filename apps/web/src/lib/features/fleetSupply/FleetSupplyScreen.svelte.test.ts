@@ -131,7 +131,9 @@ describe('FleetSupplyScreen', () => {
 		expect(view.getByText('OC Transpo, Ottawa')).toBeTruthy();
 		expect(view.getAllByText('78').length).toBeGreaterThan(0);
 		expect(view.getByText('-7')).toBeTruthy();
-		expect(view.getByText(/1 of 2 time slots fell below 80%/i)).toBeTruthy();
+		expect(
+			view.getByText(/In 1 of 2 time slots, vehicle positions were received for less than 80%/i),
+		).toBeTruthy();
 		await fireEvent.click(view.getByRole('button', { name: 'Download' }));
 		const csvLink = view.getByRole('link', { name: /CSV/i });
 		expect(csvLink.getAttribute('href')).toContain('/fleet-supply/record.csv');

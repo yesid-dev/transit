@@ -459,7 +459,7 @@ it('renders absent readings and both not-measured reasons while methods can fail
 	]) {
 		expect(within(table).getAllByRole('cell', { name: label })[0]).toBeVisible();
 	}
-	for (const reason of ['Transit collected no source data', 'No schedule edition']) {
+	for (const reason of ['Transit received no source data', 'No schedule edition']) {
 		expect(within(table).getAllByRole('cell', { name: `Not measured (${reason})` })).toHaveLength(
 			2,
 		);
