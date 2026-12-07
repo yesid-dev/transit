@@ -193,7 +193,9 @@ for (const [locale, width] of [
 			);
 		const gatePath = '/__metrics-parser-gate';
 		const releaseSection = await holdParser(page, gatePath);
+		let delayedRootStylesheets = 0;
 		await page.route(/\/_app\/immutable\/assets\/0\.[^/]+\.css$/, async (route) => {
+			delayedRootStylesheets += 1;
 			await new Promise((done) => setTimeout(done, 150));
 			await route.continue();
 		});
@@ -243,6 +245,8 @@ for (const [locale, width] of [
 				body: JSON.stringify({ before, after }),
 				contentType: 'application/json',
 			});
+			// A renamed root chunk would skip the delay and leave this test proving nothing.
+			expect(delayedRootStylesheets, 'the root stylesheet request was delayed').toBeGreaterThan(0);
 			expect(before.sectionY).toBe(0);
 			expect(after.sectionY).toBe(0);
 			expect(
