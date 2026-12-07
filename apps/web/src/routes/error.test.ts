@@ -42,7 +42,7 @@ describe('error route', () => {
 			'href',
 			'/network',
 		);
-		expect(screen.getByTestId('terminal-line')).toHaveTextContent('route --status 404');
+		expect(screen.queryByTestId('terminal-line')).not.toBeInTheDocument();
 		expect(container.querySelectorAll('[data-testid="hazard-tape"]')).toHaveLength(1);
 		expect(document.title).toBe('404 · This page does not exist · Transit');
 		// The layout owns robots; the built-page spec verifies the single noindex tag.
@@ -87,7 +87,7 @@ describe('error route', () => {
 		expect(screen.getByRole('link', { name: find })).toHaveAttribute('href', href);
 		expect(screen.getByTestId('construction-scene')).toBeInTheDocument();
 		expect(screen.queryByTestId('error-label')).not.toBeInTheDocument();
-		expect(screen.getByTestId('terminal-line')).toHaveTextContent('404');
+		expect(screen.queryByTestId('terminal-line')).not.toBeInTheDocument();
 		expect(document.title).toBe(`404 · ${heading} · Transit`);
 	});
 

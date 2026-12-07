@@ -72,11 +72,44 @@ export function departureQuery(section: string, identity: DepartureIdentity): Re
 	};
 }
 
-export function departureDay(params: URLSearchParams, { from, to }: { from: string; to: string }) {
+export function explicitDepartureDay(
+	params: URLSearchParams,
+	{ from, to }: { from: string; to: string },
+): string | null {
 	const day = params.get('day');
-	if (!day || day < from || day > to) return to;
+	if (!day || day < from || day > to) return null;
 	const date = new Date(`${day}T00:00:00Z`);
-	return Number.isFinite(+date) && date.toISOString().slice(0, 10) === day ? day : to;
+	return Number.isFinite(+date) && date.toISOString().slice(0, 10) === day ? day : null;
+}
+
+export function departureDay(params: URLSearchParams, period: { from: string; to: string }) {
+	return explicitDepartureDay(params, period) ?? period.to;
+}
+
+/**
+ * The latest service date inside `period` when this departure actually ran (or was scheduled),
+ * so "Stop by stop" opens on a day with service rather than an unscheduled weekend day.
+ */
+export function latestDepartureRunDay(
+	answer: RecordAnswer,
+	{ from, to }: { from: string; to: string },
+): string | null {
+	if (answer.form !== 'series') return null;
+	let bestObserved: string | null = null;
+	let bestScheduled: string | null = null;
+	for (const cell of answer.cells) {
+		const day = cell.key.day;
+		if (typeof day !== 'string' || day < from || day > to) continue;
+		const classified = cell.evidence.counts.classified ?? 0;
+		const scheduled = cell.evidence.counts.scheduled ?? 0;
+		if (classified > 0 && (bestObserved === null || day > bestObserved)) {
+			bestObserved = day;
+		}
+		if (scheduled > 0 && (bestScheduled === null || day > bestScheduled)) {
+			bestScheduled = day;
+		}
+	}
+	return bestObserved ?? bestScheduled;
 }
 
 export function loadDailyRecord(

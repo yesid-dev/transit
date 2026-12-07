@@ -67,7 +67,8 @@ describe('FeedValidationCard', () => {
 		expect(validator).toHaveAttribute('href', 'https://github.com/MobilityData/gtfs-validator');
 		expect(validator).toHaveAttribute('target', '_blank');
 		expect(validator).toHaveAttribute('rel', 'noopener noreferrer');
-		expect(schedule).toHaveTextContent('version 7.1.0');
+		expect(schedule).not.toHaveTextContent('version');
+		expect(schedule).not.toHaveTextContent('7.1.0');
 		expect(schedule.querySelector('time[datetime="2026-12-01"]')).not.toBeNull();
 		expect(schedule.querySelector('[data-count="ERROR"]')).toHaveTextContent('21');
 		expect(schedule.querySelector('[data-count="WARNING"]')).toHaveTextContent('1,449');
@@ -105,14 +106,22 @@ describe('FeedValidationCard', () => {
 		expect(realtime.querySelector('[data-slot="feed-audit-endpoints"] code')).toBeNull();
 	});
 
-	it('shows a version only when it is a version number, never a build’s commit hash', () => {
+	it('never shows validator version numbers or build commit hashes on Data health', () => {
 		const { container } = draw(
-			report((payload) => (payload.realtime.validator.version = '7041fa3f')),
+			report((payload) => {
+				payload.schedule.validator.version = '9.0.1';
+				payload.realtime.validator.version = '7041fa3f';
+			}),
 		);
+		expect(
+			part(container, 'schedule').querySelector('[data-slot="feed-audit-validator"]'),
+		).toHaveTextContent('Checked with MobilityData GTFS Schedule Validator (opens in a new tab).');
 		expect(
 			part(container, 'realtime').querySelector('[data-slot="feed-audit-validator"]'),
 		).toHaveTextContent('Checked with MobilityData GTFS Realtime Validator (opens in a new tab).');
+		expect(container).not.toHaveTextContent('9.0.1');
 		expect(container).not.toHaveTextContent('7041fa3f');
+		expect(container).not.toHaveTextContent('version');
 	});
 
 	it('keeps the rules closed until asked, then shows each rule with its samples and link', async () => {
@@ -350,7 +359,7 @@ describe('FeedValidationCard', () => {
 		for (const href of hrefs) expect(href).toMatch(/^https:\/\//);
 		const schedule = part(container, 'schedule');
 		expect(schedule.querySelector('[data-slot="feed-audit-validator"]')).toHaveTextContent(
-			'Checked with MobilityData GTFS Schedule Validator, version 7.1.0.',
+			'Checked with MobilityData GTFS Schedule Validator.',
 		);
 		expect(schedule.querySelector('[data-slot="feed-audit-validator"] a')).toBeNull();
 		const unlinked = schedule.querySelector(
@@ -528,5 +537,102 @@ describe('the feed audit on Data health in Record', () => {
 		expect(withAudit.container.querySelectorAll('*')).toHaveLength(
 			without.container.querySelectorAll('*').length,
 		);
+	});
+
+	it('prints each flagged GPS reading once per row without duplicating it under the date', async () => {
+		const unreachable = { kind: 'unreachable' as const };
+		const view = render(RecordDataHealth, {
+			props: {
+				locale: 'en',
+				url,
+				record: {
+					city: 'demo',
+					period: { from: '2026-11-30', to: '2026-12-06' },
+					coverage: unreachable,
+					accessibility: unreachable,
+					alertEffects: null,
+					deliveryDays: unreachable,
+					scorecard: {
+						live_trip_coverage: unreachable,
+						vehicle_field_completeness: unreachable,
+						prediction_error: unreachable,
+						poll_success: unreachable,
+						feed_age_at_capture: unreachable,
+					},
+					health: unreachable,
+					methods: unreachable,
+					gpsIntegrity: {
+						kind: 'answer',
+						answer: {
+							city: 'demo',
+							from: '2026-11-30',
+							to: '2026-12-06',
+							cleaning_version: '13',
+							method_version: 'gps-integrity-v1',
+							state: 'measured',
+							bounds: [-74.1, 45.3, -73.3, 45.8],
+							summary: {
+								days_in_range: 7,
+								days_measured: 7,
+								days_not_measured: 0,
+								days_missing: 0,
+								total_positions: 10000,
+								with_coords: 10000,
+								missing_coords: 0,
+								null_island: 0,
+								out_of_bounds: 0,
+								teleport_jumps: 1,
+								flagged_positions: 1,
+								flagged_share: 0.0001,
+								affected_vehicles: 1,
+								affected_routes: 1,
+							},
+							days: [],
+							weeks: [],
+							examples: [
+								{
+									service_date: '2026-12-01',
+									kind: 'teleport_jump',
+									vehicle_id: '37033',
+									route_id: '470',
+									observed_at_utc: '2026-12-01T10:00:00+00:00',
+									latitude: 45.5,
+									longitude: -73.6,
+									prev_latitude: 45.4,
+									prev_longitude: -73.6,
+									distance_m: 13300,
+									elapsed_seconds: 8,
+									implied_speed_kmh: 5975,
+								},
+							],
+							evidence: {
+								city: 'demo',
+								start_date: '2026-11-30',
+								end_date: '2026-12-06',
+								cleaning_version: '13',
+								method_version: 'gps-integrity-v1',
+								max_plausible_speed_kmh: 130,
+								min_jump_metres: 500,
+								days_pending: 0,
+								query_ms: 5,
+							},
+						},
+					},
+				},
+			},
+		});
+		const gpsSection = view.container.querySelector('#gps-integrity')!;
+		const tables = [...gpsSection.querySelectorAll('table')];
+		expect(tables).toHaveLength(2);
+		const desktopRow = tables[0]!.querySelector('tbody tr')!;
+		const desktopReadingMatches = (desktopRow.textContent ?? '').match(/5,975 km\/h/g) ?? [];
+		expect(desktopReadingMatches).toHaveLength(1);
+		const desktopDateHeader = desktopRow.querySelector('th[scope="row"]')!;
+		expect(desktopDateHeader.textContent).not.toContain('5,975 km/h');
+
+		const phoneRow = tables[1]!.querySelector('tbody tr')!;
+		const phoneText = (phoneRow.textContent ?? '').replace(/\s+/g, ' ').trim();
+		expect(phoneText.match(/5,975 km\/h/g) ?? []).toHaveLength(1);
+		expect(phoneText).toContain('Vehicle 37033 · Line 470 · 13.3 km in 8 s (5,975 km/h)');
 	});
 });

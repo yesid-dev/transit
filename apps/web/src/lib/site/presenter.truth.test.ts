@@ -160,14 +160,14 @@ it('omits a days-only counted line and falls back to unknown when a measured sha
 });
 
 it.each([
-	[0.096, 'en', { text: '9.6', share: '9.6%', level: 0 }],
-	[0.096, 'fr', { text: '9,6', share: '9,6\u00a0%', level: 0 }],
-	[0.0999, 'en', { text: '<10', share: '<10%', level: 0 }],
+	[0.096, 'en', { text: '9', share: '9.6%', level: 0 }],
+	[0.096, 'fr', { text: '9', share: '9,6\u00a0%', level: 0 }],
+	[0.0999, 'en', { text: '9', share: '<10%', level: 0 }],
 	[0.1, 'en', { text: '10', share: '10.0%', level: 1 }],
-	[0.149, 'en', { text: '14.9', share: '14.9%', level: 1 }],
+	[0.149, 'en', { text: '14', share: '14.9%', level: 1 }],
 	[0.25, 'fr', { text: '25', share: '25,0\u00a0%', level: 4 }],
 ] as const)(
-	'keeps hour-grid readings on their side of the threshold at %s in %s',
+	'keeps hour-grid readings as whole percentages on their side of the threshold at %s in %s',
 	(value, locale, expected) => {
 		expect(presentHourCell(value, locale)).toEqual(expected);
 	},

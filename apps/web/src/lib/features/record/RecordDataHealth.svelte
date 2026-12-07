@@ -326,7 +326,7 @@
 		kind: string;
 		vehicle: string;
 		line: string;
-		detail: string;
+		reading: string;
 	};
 </script>
 
@@ -337,7 +337,7 @@
 {#snippet gpsKindCell(row: GpsExampleRow)}{row.kind}{/snippet}
 {#snippet gpsVehicleCell(row: GpsExampleRow)}{row.vehicle}{/snippet}
 {#snippet gpsLineCell(row: GpsExampleRow)}{row.line}{/snippet}
-{#snippet gpsDetailCell(row: GpsExampleRow)}{row.detail}{/snippet}
+{#snippet gpsReadingCell(row: GpsExampleRow)}{row.reading}{/snippet}
 
 {#snippet stateCell(row: RecordTableRow & HealthRow)}
 	{#if row.state === 'published'}<span class="font-semibold"
@@ -851,7 +851,10 @@
 													{locale}
 													title={titles.gpsIntegrity}
 													rowHeader={t('Date', 'Date')}
-													rows={gps.examples}
+													rows={gps.examples.map(({ detail, ...row }) => ({
+														...row,
+														reading: detail,
+													}))}
 													columns={[
 														{
 															key: 'kind',
@@ -866,13 +869,17 @@
 														},
 														{ key: 'line', header: t('Line', 'Ligne'), cell: gpsLineCell },
 														{
-															key: 'detail',
+															key: 'reading',
 															header: t('Reading', 'Relevé'),
-															cell: gpsDetailCell,
+															cell: gpsReadingCell,
 															font: 'body',
 														},
 													]}
 													value="kind"
+													phone={{
+														line: (row) =>
+															`${t('Vehicle', 'Véhicule')} ${row.vehicle} · ${t('Line', 'Ligne')} ${row.line} · ${row.reading}`,
+													}}
 												/>
 											</div>
 										{/if}
@@ -904,9 +911,8 @@
 									<!-- Keep keyboard jumps clear of the sticky label and the table's edge spacing. -->
 									<div
 										class={[
-											'severity-hour-grid',
+											'severity-hour-grid days-in-record-grid',
 											'[&_[role=region]]:[scroll-padding-inline:calc(var(--scroll-fade-start-offset)_+_var(--spacing))_var(--spacing)]',
-											'[&_thead_th]:px-1',
 											'[&_thead_td]:sticky [&_thead_td]:start-0 [&_thead_td]:z-[1] [&_thead_td]:bg-[var(--surface-2)]',
 										]}
 									>
@@ -1087,3 +1093,10 @@
 		{/if}
 	</div>
 </RecordScreen>
+
+<style>
+	/* HourGrid zeroes thead th inline padding in unlayered CSS; keep multi-word date headers separated at narrow widths. */
+	.days-in-record-grid :global(thead th) {
+		padding-inline: 0.375rem;
+	}
+</style>

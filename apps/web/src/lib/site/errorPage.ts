@@ -71,7 +71,6 @@ export interface ErrorPageLocaleCopy {
 	notFound: {
 		heading: string;
 		description: string;
-		statusNote: string;
 		suggestions: readonly { label: string; href: string }[];
 	};
 	stopNotFound: {
@@ -105,7 +104,6 @@ export const errorPageCopy: Record<Locale, ErrorPageLocaleCopy> = {
 		notFound: {
 			heading: 'Cette page n’existe pas',
 			description: 'Vérifiez l’adresse ou ouvrez l’une de ces pages.',
-			statusNote: '// aucune page à cette adresse',
 			suggestions: [
 				{ label: 'Aperçu', href: '/' },
 				{ label: 'Recherche', href: '/search' },
@@ -151,7 +149,6 @@ export const errorPageCopy: Record<Locale, ErrorPageLocaleCopy> = {
 		notFound: {
 			heading: 'This page does not exist',
 			description: 'Check the address, or open one of these pages.',
-			statusNote: '// no page at this address',
 			suggestions: [
 				{ label: 'Overview', href: '/' },
 				{ label: 'Search', href: '/search' },

@@ -7,6 +7,8 @@
 		ChartLegend,
 		ChartLineSeries,
 		SeverityHourGrid,
+		type ChartPlot,
+		type ChartPoint,
 	} from '@yesid/ui/chart';
 	import type { StopLadderStop } from '#lib/components/dataviz/chart/StopLadder.svelte';
 	import ChartPlotTargets from '#lib/components/dataviz/chart/ChartPlotTargets.svelte';
@@ -102,6 +104,51 @@
 			(reading.props.points.some(({ y }) => y !== null) ||
 				reading.props.reference.some(({ y }) => y !== null)),
 	);
+	const hasReferenceData = $derived(
+		reading.kind === 'trend' && reading.props.reference.some(({ y }) => y !== null),
+	);
+
+	/**
+	 * ChartLineSeries omits circle markers for reference lines, so an isolated measured day would
+	 * produce a zero-length polyline. Expand any 1-point reference run into a short horizontal
+	 * dashed mark centered on that day so the drawn reference always matches the legend.
+	 */
+	function referenceLinePoints(
+		reference: readonly ChartPoint[],
+		xDomain: readonly [number, number],
+		plot: ChartPlot,
+	): ChartPoint[] {
+		if (reference.length === 1) {
+			const only = reference[0];
+			return only?.y != null ? xDomain.map((x) => ({ x, y: only.y })) : [];
+		}
+		const pxPerStep = Math.abs(plot.x(1) - plot.x(0));
+		const halfSpan = pxPerStep > 0 ? Math.min(0.35, 20 / pxPerStep) : 0.25;
+		const expanded: ChartPoint[] = [];
+		let index = 0;
+		while (index < reference.length) {
+			if (reference[index]?.y == null) {
+				expanded.push(reference[index]!);
+				index += 1;
+				continue;
+			}
+			const start = index;
+			while (index < reference.length && reference[index]?.y != null) index += 1;
+			if (index - start === 1) {
+				const point = reference[start]!;
+				const left = Math.max(xDomain[0], point.x - halfSpan);
+				const right = Math.min(xDomain[1], point.x + halfSpan);
+				if (expanded.length > 0 && expanded.at(-1)?.y !== null) {
+					expanded.push({ x: Number.NaN, y: null });
+				}
+				expanded.push({ x: left, y: point.y }, { x: right, y: point.y });
+				if (index < reference.length) expanded.push({ x: Number.NaN, y: null });
+			} else {
+				for (let i = start; i < index; i++) expanded.push(reference[i]!);
+			}
+		}
+		return expanded;
+	}
 	const details = $derived(
 		reading.table.rows.map((row, index) => ({
 			key: row.id,
@@ -283,15 +330,10 @@
 					{#if reading.props.last}
 						<ChartLineSeries {plot} points={reading.props.points} />
 					{/if}
-					{#if reading.props.reference.some(({ y }) => y !== null)}
+					{#if hasReferenceData}
 						<ChartLineSeries
 							{plot}
-							points={reading.props.reference.length === 1
-								? reading.props.xDomain.map((x) => ({
-										x,
-										y: reading.props.reference[0]?.y ?? null,
-									}))
-								: reading.props.reference}
+							points={referenceLinePoints(reading.props.reference, reading.props.xDomain, plot)}
 							reference
 						/>
 					{/if}
@@ -319,8 +361,7 @@
 							...(reading.props.last
 								? [{ kind: 'line' as const, label: reading.table.columns.value }]
 								: []),
-							...(reading.table.columns.detail &&
-							reading.props.reference.some(({ y }) => y !== null)
+							...(reading.table.columns.detail && hasReferenceData
 								? [{ kind: 'reference' as const, label: reading.table.columns.detail }]
 								: []),
 						]}

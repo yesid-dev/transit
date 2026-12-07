@@ -398,11 +398,27 @@
 						{/snippet}
 					</RecordCard>
 				{:then result}
+					{@const unscheduledStopDay =
+						section === 'stops' &&
+						result.kind === 'answer' &&
+						result.answer.form === 'series' &&
+						!result.lastGood &&
+						!result.cacheStale &&
+						result.answer.evidence.days_included.includes(data.day) &&
+						result.answer.cells.every(({ evidence }) => evidence.counts.scheduled === 0)}
+					{@const keepReserve =
+						result.kind === 'busy' ||
+						(section !== 'stops' && result.kind === 'answer') ||
+						(section === 'stops' &&
+							result.kind === 'answer' &&
+							!unscheduledStopDay &&
+							result.answer.form === 'series' &&
+							result.answer.cells.length > 0)}
 					<RecordCard
 						interactive={section === 'stops' && dates.length > 0}
 						title={heading}
 						stamp={section === 'stops' ? dayTime : recordTime}
-						reserve={shapes[section]}
+						reserve={keepReserve ? shapes[section] : undefined}
 					>
 						<div class="grid min-w-0 gap-3">
 							{@render dayChoices()}
@@ -411,7 +427,7 @@
 							{:else}
 								{@const reading = result.answer}
 								{#if result.lastGood}<p>{lastGoodNote[data.lang]}</p>{/if}
-								{#if section === 'stops' && reading.form === 'series' && !result.lastGood && !result.cacheStale && reading.evidence.days_included.includes(data.day) && reading.cells.every(({ evidence }) => evidence.counts.scheduled === 0)}
+								{#if unscheduledStopDay}
 									<p>{unscheduledDepartureDay(data.day, data.lang)}</p>
 								{:else if section === 'stops' && reading.form === 'series' && reading.cells.length}
 									{@const stopId = reading.cells.find(({ key }) => typeof key.stop === 'string')

@@ -7,8 +7,9 @@ import {
 	isDepartureTripId,
 } from '#lib/features/record/departureIdentity.ts';
 import {
-	departureDay,
+	explicitDepartureDay,
 	identifyDeparture,
+	latestDepartureRunDay,
 	loadDepartureLive,
 	loadDepartureRecord,
 	publishedDepartureTrip,
@@ -36,7 +37,8 @@ export const load: PageServerLoad = async (event) => {
 	const { today } = clock;
 	const { period, mode } = parseAnswerFrameState(event.url.searchParams, clock);
 	const visitorIp = event.request.headers.get('cf-connecting-ip');
-	const day = period ? departureDay(event.url.searchParams, period) : today;
+	const explicitDay = period ? explicitDepartureDay(event.url.searchParams, period) : null;
+	let day = explicitDay ?? period?.to ?? today;
 	const scope = { city: providerId, visitorIp };
 	const line = identity
 		? schedule?.routes.find(({ id }) => id === identity.line)?.short || identity.line
@@ -92,6 +94,44 @@ export const load: PageServerLoad = async (event) => {
 		const canonical = canonicalDepartureHref(event.url, identity);
 		if (canonical) redirect(308, canonical);
 	}
+	let sections: ReturnType<typeof loadDepartureRecord> = [];
+	if (identity && mode === 'record' && period) {
+		const recordPeriod = { ...scope, ...period };
+		if (explicitDay) {
+			sections = loadDepartureRecord(recordPeriod, identity, day);
+		} else {
+			// Start the period-wide queries first; when no day was chosen, open Stop by stop on the
+			// latest day in the period the departure actually ran instead of an unscheduled day.
+			const initial = loadDepartureRecord(
+				recordPeriod,
+				identity,
+				day,
+				new Set(['observed', 'delay', 'missed']),
+			);
+			const observedSection = initial.find(({ section }) => section === 'observed');
+			if (observedSection) {
+				let timer: ReturnType<typeof setTimeout> | undefined;
+				const observedResult = await Promise.race([
+					observedSection.answer,
+					new Promise<null>((resolve) => {
+						timer = setTimeout(() => resolve(null), 1_500);
+					}),
+				]);
+				clearTimeout(timer);
+				if (observedResult?.kind === 'answer') {
+					day = latestDepartureRunDay(observedResult.answer, period) ?? day;
+				}
+			}
+			const [stopsSection] = loadDepartureRecord(recordPeriod, identity, day, new Set(['stops']));
+			const bySection = new Map(initial.map((entry) => [entry.section, entry]));
+			if (stopsSection) bySection.set('stops', stopsSection);
+			sections = (['observed', 'delay', 'stops', 'missed'] as const).flatMap((section) => {
+				const entry = bySection.get(section);
+				return entry ? [entry] : [];
+			});
+		}
+	}
+
 	// Record answers ready by the first byte are drawn on the server, so the head and cards are in
 	// the first paint instead of growing under the reader.
 	return readyAnswers(
@@ -124,10 +164,7 @@ export const load: PageServerLoad = async (event) => {
 			stopCodes: Object.fromEntries(
 				(schedule?.stops ?? []).flatMap((stop) => (stop.code ? [[stop.id, stop.code]] : [])),
 			),
-			sections:
-				identity && mode === 'record' && period
-					? loadDepartureRecord({ ...scope, ...period }, identity, day)
-					: [],
+			sections,
 			liveTrips:
 				mode === 'live' && v1 && onlyTrip
 					? streamed(Promise.resolve({ trips: [], selected: onlyTrip }))
