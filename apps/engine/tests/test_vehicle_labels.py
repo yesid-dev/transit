@@ -73,7 +73,7 @@ def _setup_declarations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path
 def test_real_repo_provider_declarations_enable_labels_from_top_level_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import yaml
+    import yaml  # type: ignore[import-untyped]
 
     monkeypatch.delenv("ENGINE_PROVIDER_DECLARATIONS", raising=False)
     labelled_cities: list[str] = []
@@ -82,7 +82,8 @@ def test_real_repo_provider_declarations_enable_labels_from_top_level_key(
         raw = yaml.safe_load(path.read_text(encoding="utf-8"))
         if not isinstance(raw, dict) or raw.get("stage") != "public":
             continue
-        overrides = raw.get("overrides") if isinstance(raw.get("overrides"), dict) else {}
+        raw_overrides = raw.get("overrides")
+        overrides = raw_overrides if isinstance(raw_overrides, dict) else {}
         expected = (
             raw.get("vehicle_label_source") == "label"
             and overrides.get("stable_vehicle_ids") is not False
