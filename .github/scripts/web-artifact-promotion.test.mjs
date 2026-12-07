@@ -125,7 +125,7 @@ test("API failure explicitly selects a source build, never an unverified artifac
   }
 });
 
-test("promotion takes the one staging-verified build of the exact commit from a main push", async () => {
+test("promotion takes the one staging-verified build of the exact commit from a main push or dispatch", async () => {
   const sha = "c".repeat(40);
   const manifest = "d".repeat(64);
   const releaseEnv = { TRANSIT_SOURCE_SHA: sha, GITHUB_REPOSITORY: "yesid-dev/transit" };
@@ -147,7 +147,8 @@ test("promotion takes the one staging-verified build of the exact commit from a 
   });
   const api = (runs, artifactsByRun) => async (path) => {
     if (path.startsWith("/actions/workflows/web.yml/runs?")) {
-      assert.match(path, new RegExp(`event=push&branch=main&head_sha=${sha}`));
+      assert.match(path, new RegExp(`\\?branch=main&head_sha=${sha}&`));
+      assert.doesNotMatch(path, /event=/);
       return { workflow_runs: runs };
     }
     const runId = Number(path.match(/^\/actions\/runs\/(\d+)\/artifacts/)[1]);
@@ -157,8 +158,15 @@ test("promotion takes the one staging-verified build of the exact commit from a 
     await selectRelease(releaseEnv, api([push(40), push(41)], { 40: [release(9, 40)], 41: [release(10, 41)] })),
     { artifact_id: "10", run_id: "41", producer_run_id: "777", producer_attempt: "2", manifest_sha256: manifest },
   );
+  // The cutover and recovery redeploys build staging from a dispatch on main; those promote too.
+  assert.deepEqual(
+    await selectRelease(releaseEnv, api([push(42, { event: "workflow_dispatch" })], { 42: [release(12, 42)] })),
+    { artifact_id: "12", run_id: "42", producer_run_id: "777", producer_attempt: "2", manifest_sha256: manifest },
+  );
   for (const [runs, artifacts] of [
     [[push(41, { event: "pull_request" })], { 41: [release(10, 41)] }],
+    [[push(41, { event: "merge_group" })], { 41: [release(10, 41)] }],
+    [[push(41, { event: "workflow_dispatch", head_branch: "feature" })], { 41: [release(10, 41)] }],
     [[push(41, { head_branch: "feature" })], { 41: [release(10, 41)] }],
     [[push(41, { repository: { full_name: "fork/transit" } })], { 41: [release(10, 41)] }],
     [[push(41)], { 41: [release(10, 41, { expired: true })] }],

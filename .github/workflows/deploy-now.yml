@@ -44,10 +44,15 @@ jobs:
         shell: pwsh
         env:
           REQUESTED_REF: ${{ inputs.ref }}
+          DEPLOY_TARGET: ${{ inputs.target }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:REQUESTED_REF -cnotmatch '\A([a-f0-9]{40})?\z') {
             throw 'Promote a full 40-character commit SHA on main, or leave it blank for the commit staging serves'
+          }
+          # The data proxy job after this one needs a named commit; refuse before the web changes.
+          if ($env:DEPLOY_TARGET -ceq 'both' -and $env:REQUESTED_REF -eq '') {
+            throw 'Promoting both needs a named commit SHA'
           }
 
       - name: Check out main

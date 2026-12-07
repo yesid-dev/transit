@@ -140,24 +140,102 @@ test("staging publishes for promotion only the build it verified and served", ()
   assert.match(jobIn(promotion, "promote-web"), /restore-keys: transit-web-immutable-\n/);
 });
 
+// The parts of a workflow this guard needs: its triggers and the text of every run: scalar. The
+// repository's scripts have no YAML library, so this reads the GitHub Actions shapes in use: an
+// `on:` mapping, list or scalar, and run: values that are plain, literal (|) or folded (>), with
+// shell line continuations joined. A workflow without an `on:` key fails the guard.
+function workflowShape(name, source) {
+  const lines = source.replace(/\r/g, "").split("\n");
+  const at = lines.findIndex((line) => /^(?:on|"on"|'on'):(?:\s|$)/.test(line));
+  assert.ok(at >= 0, `${name}: no on: block`);
+  const inline = lines[at].replace(/^[^:]+:\s*/, "").replace(/\s+#.*$/, "").trim();
+  const triggers = [];
+  if (inline) {
+    for (const value of inline.replace(/^\[|\]$/g, "").split(","))
+      if (value.trim()) triggers.push(value.trim().replace(/^["']|["']$/g, ""));
+  } else {
+    for (const line of lines.slice(at + 1)) {
+      if (/^\S/.test(line)) break;
+      const key = line.match(/^ {2}["']?([A-Za-z_]+)["']?:/);
+      if (key) triggers.push(key[1]);
+    }
+  }
+  assert.ok(triggers.length > 0, `${name}: empty on: block`);
+  const commands = [];
+  for (const [index, line] of lines.entries()) {
+    const run = line.match(/^(\s*)(?:- )?run:\s*(.*)$/);
+    if (!run) continue;
+    let value = run[2].trim();
+    if (/^[|>][-+]?$/.test(value)) {
+      const folded = value.startsWith(">");
+      const body = [];
+      for (const next of lines.slice(index + 1)) {
+        if (next.trim() !== "" && next.match(/^\s*/)[0].length <= run[1].length) break;
+        body.push(next.trim());
+      }
+      value = body.join(folded ? " " : "\n");
+    }
+    commands.push(value.replace(/\\\n\s*/g, " "));
+  }
+  return { triggers, commands };
+}
+
+const AUTOMATIC = new Set([
+  "push", "pull_request", "pull_request_target", "merge_group", "schedule",
+  "workflow_run", "repository_dispatch", "workflow_call", "check_run", "check_suite",
+  "deployment", "release", "issues", "issue_comment", "create", "delete",
+]);
+const PRODUCTION = /transit1-web|transit-data-proxy(?![\w-])|environment:\s*production\b|worker-rollback\.mjs|deploy:(?:web|data-proxy)\b/;
+const MUTATION = /wrangler(?:\.js"?)?\s+(?:deploy|versions\s+(?:upload|deploy)|rollback|triggers\s+deploy|secret\s+(?:put|bulk)|delete)\b[^\n]*/g;
+
+// Every finding of the guard for one workflow, so the rule itself can be tested.
+function productionMutations(name, source) {
+  const { triggers, commands } = workflowShape(name, source);
+  if (!triggers.some((trigger) => AUTOMATIC.has(trigger))) return [];
+  const findings = [];
+  const production = source.match(PRODUCTION);
+  if (production) findings.push(`${name}: names ${production[0]}`);
+  for (const command of commands)
+    for (const [mutation] of command.matchAll(MUTATION))
+      if (!/--env[ =]staging(?![\w-])|--dry-run\b/.test(mutation)) findings.push(`${name}: ${mutation}`);
+  return findings;
+}
+
 // A merge must never change what a visitor of transit.yesid.dev gets.
-test("no automatic workflow can deploy, upload to or roll back the production web Worker", () => {
-  const automatic = /^ {2}(?:push|pull_request|pull_request_target|merge_group|schedule|workflow_run|repository_dispatch|workflow_call):/m;
-  const mutation = /wrangler(?:\.js"?)?\s+(?:deploy|versions\s+(?:upload|deploy)|rollback|triggers\s+deploy|secret\s+put)\b[^\n]*/g;
+test("no automatic workflow can deploy, upload to or roll back a production Worker", () => {
   for (const name of readdirSync(new URL("../workflows/", import.meta.url))) {
-    const source = read(name);
-    const triggers = source.split("\non:\n")[1]?.split("\npermissions:")[0] ?? "";
-    if (!automatic.test(triggers)) continue;
     // The data proxy split is separate: this workflow still deploys the production proxy.
     if (name === "deploy-data-proxy.yml") continue;
-    assert.doesNotMatch(source, /transit1-web|environment: production\b/, name);
-    assert.doesNotMatch(source, /worker-rollback\.mjs/, name);
-    for (const [command] of source.matchAll(mutation))
-      assert.match(command, /--env staging|--dry-run/, `${name}: ${command}`);
+    assert.deepEqual(productionMutations(name, read(name)), [], name);
   }
-  for (const source of [promotion, rollback]) {
-    const triggers = source.split("\non:\n")[1].split("\npermissions:")[0];
-    assert.doesNotMatch(triggers, automatic);
-    assert.match(triggers, /^ {2}workflow_dispatch:/m);
+  for (const [name, source] of [["deploy-now.yml", promotion], ["rollback.yml", rollback]]) {
+    assert.deepEqual(workflowShape(name, source).triggers, ["workflow_dispatch"], name);
   }
+});
+
+test("the production guard reads every trigger form and joined commands", () => {
+  const steps = (run) => `jobs:\n  deploy:\n    steps:\n      - name: Deploy\n        run: ${run}\n`;
+  const flagged = [
+    ["on: [push, workflow_dispatch]\n" + steps("wrangler deploy --name x"), /wrangler deploy --name x/],
+    ["on: push\n" + steps("wrangler deploy"), /wrangler deploy/],
+    ["on:\n  schedule:\n    - cron: '0 * * * *'\n" + steps(">-\n          ../../node_modules/.bin/wrangler deploy\n          --name worker"), /wrangler deploy --name worker/],
+    ["on:\n  push:\n" + steps("|\n          node wrangler.js deploy \\\n            --env production"), /deploy\s+--env production/],
+    ["on:\n  push:\n" + steps("wrangler versions upload --env staging-like"), /versions upload/],
+    ["'on':\n  pull_request:\n" + steps("bun run deploy:web"), /names deploy:web/],
+    ["on:\n  push:\n" + steps("echo transit-data-proxy is production"), /names transit-data-proxy/],
+    ["on:\n  push:\njobs:\n  x:\n    environment: production\n", /environment: production/],
+  ];
+  for (const [source, expected] of flagged) {
+    const findings = productionMutations("fixture.yml", source);
+    assert.equal(findings.length, 1, source);
+    assert.match(findings[0], expected, source);
+  }
+  for (const source of [
+    "on:\n  push:\n" + steps(">-\n          wrangler deploy\n          --env staging"),
+    "on:\n  push:\n" + steps("wrangler deploy --dry-run"),
+    "on:\n  push:\n" + steps("echo transit-data-proxy-staging"),
+    "on:\n  workflow_dispatch:\n" + steps("wrangler deploy --name transit1-web"),
+  ])
+    assert.deepEqual(productionMutations("fixture.yml", source), [], source);
+  assert.throws(() => productionMutations("fixture.yml", steps("wrangler deploy")), /no on: block/);
 });

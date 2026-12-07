@@ -5,44 +5,65 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { report, verifyDeployedSha, verifySitePolicy } from "./post-deploy-layout.mjs";
 
-test("post-deploy policy verifies both hosts and checks analytics without sending an event", async () => {
+// A fake of both sites. `broken` names the site that misbehaves; a deploy must read only its own.
+function sites({ broken = null, relay = {}, extraHtml = "", header = {}, sitemap = {} } = {}) {
   const canonical = "https://transit.yesid.dev";
-  const alias = "https://transit1.yesid.dev";
-  const check = ({ canonicalRelay = 400, aliasRelay = 404, extraHtml = "", aliasHeader = "noindex, nofollow", aliasSitemap = false } = {}) =>
-    verifySitePolicy(async (url, options) => {
-      const { origin, pathname, search } = new URL(url);
-      assert.equal(options.redirect, "error");
-      if (url === "https://data.yesid.dev/v2/cities") return Response.json({ default_provider: "fixture" });
-      assert.ok([canonical, alias].includes(origin));
-      const indexable = origin === canonical;
-      if (pathname === "/") {
-        assert.equal(options.method, undefined);
-        assert.equal(search, "?provider=fixture");
-        const robots = indexable ? "max-image-preview:large" : "noindex,nofollow";
-        const html = `<html><head><link rel="canonical" href="${canonical}/${search}"><link rel="alternate" hreflang="fr" href="${canonical}/fr${search}"><meta name="robots" content="${robots}">${extraHtml}</head></html>`;
-        const headers = { "content-type": "text/html" };
-        if (!indexable) headers["x-robots-tag"] = aliasHeader;
-        return new Response(html, { headers });
-      }
-      if (pathname === "/robots.txt") {
-        return new Response("Allow: /\n" + (indexable ? `Sitemap: ${canonical}/sitemap.xml\n` : ""));
-      }
-      if (pathname === "/sitemap.xml") {
-        return new Response(indexable || aliasSitemap ? `<urlset><loc>${canonical}/</loc></urlset>` : "<urlset/>");
-      }
-      assert.equal(pathname, "/relay/e");
-      assert.equal(options.method, "POST");
-      assert.deepEqual(JSON.parse(options.body), {});
-      return new Response(null, { status: indexable ? canonicalRelay : aliasRelay });
-    });
-  await check();
-  await assert.rejects(check({ canonicalRelay: 404 }), /transit\.yesid\.dev to return 400/);
-  await assert.rejects(check({ aliasRelay: 400 }), /transit1\.yesid\.dev to return 404/);
-  for (const src of ["https://static.cloudflareinsights.com/beacon.min.js", "/cdn-cgi/rum"]) {
-    await assert.rejects(check({ extraHtml: `<script src="${src}"></script>` }), /Cloudflare Web Analytics beacon/);
+  const reads = [];
+  const fetcher = async (url, options) => {
+    const { origin, pathname, search } = new URL(url);
+    reads.push(origin);
+    assert.equal(options.redirect, "error");
+    if (pathname === "/v2/cities") return Response.json({ default_provider: "fixture" });
+    const indexable = origin === canonical;
+    const site = indexable ? "production" : "staging";
+    if (broken === site) return new Response("down", { status: 503 });
+    if (pathname === "/") {
+      assert.equal(options.method, undefined);
+      assert.equal(search, "?provider=fixture");
+      const robots = indexable ? "max-image-preview:large" : "noindex,nofollow";
+      const html = `<html><head><link rel="canonical" href="${canonical}/${search}"><link rel="alternate" hreflang="fr" href="${canonical}/fr${search}"><meta name="robots" content="${robots}">${extraHtml}</head></html>`;
+      const headers = { "content-type": "text/html" };
+      const robotsTag = header[site] ?? (indexable ? null : "noindex, nofollow");
+      if (robotsTag) headers["x-robots-tag"] = robotsTag;
+      return new Response(html, { headers });
+    }
+    if (pathname === "/robots.txt") {
+      return new Response("Allow: /\n" + (indexable ? `Sitemap: ${canonical}/sitemap.xml\n` : ""));
+    }
+    if (pathname === "/sitemap.xml") {
+      return new Response(indexable || sitemap[site] ? `<urlset><loc>${canonical}/</loc></urlset>` : "<urlset/>");
+    }
+    assert.equal(pathname, "/relay/e");
+    assert.equal(options.method, "POST");
+    assert.deepEqual(JSON.parse(options.body), {});
+    return new Response(null, { status: relay[site] ?? (indexable ? 400 : 404) });
+  };
+  return { fetcher, reads };
+}
+
+test("each deploy checks only its own site's indexing and analytics policy", async () => {
+  for (const [target, origin] of [["production", "https://transit.yesid.dev"], ["staging", "https://transit1.yesid.dev"]]) {
+    const { fetcher, reads } = sites();
+    await verifySitePolicy(target, fetcher);
+    assert.deepEqual([...new Set(reads)].sort(), ["https://data.yesid.dev", origin].sort(), target);
   }
-  await assert.rejects(check({ aliasHeader: "index" }), /Unexpected Transit indexing header/);
-  await assert.rejects(check({ aliasSitemap: true }), /Unexpected Transit robots or sitemap policy/);
+  await assert.rejects(verifySitePolicy("production", sites({ relay: { production: 404 } }).fetcher), /transit\.yesid\.dev to return 400/);
+  await assert.rejects(verifySitePolicy("staging", sites({ relay: { staging: 400 } }).fetcher), /transit1\.yesid\.dev to return 404/);
+  for (const src of ["https://static.cloudflareinsights.com/beacon.min.js", "/cdn-cgi/rum"]) {
+    for (const target of ["production", "staging"])
+      await assert.rejects(verifySitePolicy(target, sites({ extraHtml: `<script src="${src}"></script>` }).fetcher), /Cloudflare Web Analytics beacon/);
+  }
+  await assert.rejects(verifySitePolicy("staging", sites({ header: { staging: "index" } }).fetcher), /Unexpected Transit indexing header/);
+  await assert.rejects(verifySitePolicy("production", sites({ header: { production: "noindex" } }).fetcher), /Unexpected Transit indexing header/);
+  await assert.rejects(verifySitePolicy("staging", sites({ sitemap: { staging: true } }).fetcher), /Unexpected Transit robots or sitemap policy/);
+  await assert.rejects(verifySitePolicy("preview", sites().fetcher), /Invalid deployment target/);
+});
+
+test("a broken production never blocks a staging fix, and a broken staging never fails a promotion", async () => {
+  await verifySitePolicy("staging", sites({ broken: "production" }).fetcher);
+  await verifySitePolicy("production", sites({ broken: "staging" }).fetcher);
+  await assert.rejects(verifySitePolicy("staging", sites({ broken: "staging" }).fetcher), /Cannot read Transit HTML/);
+  await assert.rejects(verifySitePolicy("production", sites({ broken: "production" }).fetcher), /Cannot read Transit HTML/);
 });
 
 test("layout replay verifies that production reports the intended source SHA", async () => {

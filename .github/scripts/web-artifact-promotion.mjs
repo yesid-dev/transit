@@ -89,13 +89,15 @@ export async function selectRelease(env, api) {
     !/^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY ?? "")
   )
     throw new Error("Invalid release identity");
+  // A push deploys staging; a dispatch on main does too (the cutover, a recovery redeploy).
+  // Only those two events on main run the staging deployment that publishes a release build.
   const runs = await api(
-    `/actions/workflows/web.yml/runs?event=push&branch=main&head_sha=${sha}&per_page=100`,
+    `/actions/workflows/web.yml/runs?branch=main&head_sha=${sha}&per_page=100`,
   );
   const pushes = (runs.workflow_runs ?? [])
     .filter(
       (run) =>
-        run.event === "push" &&
+        ["push", "workflow_dispatch"].includes(run.event) &&
         run.head_branch === "main" &&
         run.head_sha === sha &&
         run.path === ".github/workflows/web.yml" &&

@@ -10,11 +10,14 @@ export const DEPLOY_TARGETS = Object.freeze({
 		origin: 'https://transit.yesid.dev',
 		service: 'transit1-web',
 		worker: 'transit1-web',
+		dataOrigin: 'https://data.yesid.dev',
 	}),
 	staging: Object.freeze({
 		origin: 'https://transit1.yesid.dev',
 		service: 'transit-web-staging',
 		worker: 'transit-web-staging',
+		// Staging reads the production proxy until it has one of its own.
+		dataOrigin: 'https://data.yesid.dev',
 	}),
 });
 

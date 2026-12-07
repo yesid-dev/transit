@@ -170,9 +170,15 @@ test("a promotion request takes a full commit SHA or nothing", () => {
       assert.notEqual(result.status, 0, ref);
     }
     for (const ref of ["", "a".repeat(40)]) {
-      const result = runStep("Validate promotion request", directory, { REQUESTED_REF: ref });
+      const result = runStep("Validate promotion request", directory, { REQUESTED_REF: ref, DEPLOY_TARGET: "web" });
       assert.equal(result.status, 0, result.stderr);
     }
+    // Both with a blank ref would change the web and then fail on the proxy: refuse it first.
+    const both = runStep("Validate promotion request", directory, { REQUESTED_REF: "", DEPLOY_TARGET: "both" });
+    assert.notEqual(both.status, 0);
+    assert.match(both.stderr, /Promoting both needs a named commit SHA/);
+    const named = runStep("Validate promotion request", directory, { REQUESTED_REF: "a".repeat(40), DEPLOY_TARGET: "both" });
+    assert.equal(named.status, 0, named.stderr);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

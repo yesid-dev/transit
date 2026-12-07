@@ -3,16 +3,14 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { setupFailureDetails } from "./layout-setup-result.mjs";
-import { DEPLOY_TARGETS, deployTarget, liveSha } from "./deploy-scope.mjs";
+import { deployTarget, liveSha } from "./deploy-scope.mjs";
 import {
-  DATA_ORIGIN,
   WEB_ORIGIN as CANONICAL_ORIGIN,
   probeV2,
   probeWebHealth,
   probeWebPages,
 } from "../../apps/data-proxy/scripts/probe-v2.mjs";
 
-const STAGING_ORIGIN = DEPLOY_TARGETS.staging.origin;
 // A promotion deploys a named commit from a run started on the main tip.
 const sourceSha = (env) => env.TRANSIT_SOURCE_SHA || env.GITHUB_SHA;
 
@@ -89,57 +87,60 @@ export async function verifyDeployedSha(
   }
 }
 
-export async function verifySitePolicy(fetcher = fetch) {
-  const request = (origin, path, options = {}) => fetcher(`${origin}${path}`, {
+/**
+ * The deployed site's own indexing and analytics policy. Each deploy checks only its own Worker
+ * and data address, so a broken production never blocks a staging fix and a broken staging never
+ * fails a healthy promotion. Production is indexable and relays analytics; staging is neither.
+ */
+export async function verifySitePolicy(target, fetcher = fetch) {
+  const { origin, dataOrigin } = deployTarget(target);
+  const indexable = target === "production";
+  const request = (base, path, options = {}) => fetcher(`${base}${path}`, {
     redirect: "error",
     signal: AbortSignal.timeout(20_000),
     ...options,
   });
-  const catalog = await request(DATA_ORIGIN, "/v2/cities");
+  const catalog = await request(dataOrigin, "/v2/cities");
   const city = catalog.ok ? (await catalog.json())?.default_provider : null;
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(city ?? ""))
     throw new Error("Cannot identify the default public city for the indexing check");
   // Explicit city selection makes this independent of the runner's location.
   const query = `?provider=${city}`;
-  for (const origin of [CANONICAL_ORIGIN, STAGING_ORIGIN]) {
-    const indexable = origin === CANONICAL_ORIGIN;
-    const [page, robots, sitemap] = await Promise.all([
-      request(origin, `/${query}`),
-      request(origin, "/robots.txt"),
-      request(origin, "/sitemap.xml"),
-    ]);
-    if (!page.ok || !page.headers.get("content-type")?.includes("text/html"))
-      throw new Error("Cannot read Transit HTML");
-    const robotsTag = page.headers.get("x-robots-tag");
-    const hasNoindex = /\bnoindex\b/i.test(robotsTag ?? "");
-    if (hasNoindex === indexable) throw new Error("Unexpected Transit indexing header");
-    const html = await page.text();
-    const head = html.split("</head>")[0];
-    if (!head.includes(`rel="canonical" href="${CANONICAL_ORIGIN}/${query}"`) ||
-        !head.includes(`hreflang="fr" href="${CANONICAL_ORIGIN}/fr${query}"`) ||
-        /name="robots" content="[^"]*\bnoindex\b/.test(head) === indexable)
-      throw new Error("Unexpected Transit canonical, hreflang or robots metadata");
-    if (/static\.cloudflareinsights\.com\/beacon|\/cdn-cgi\/rum/i.test(html))
-      throw new Error("Cloudflare Web Analytics beacon found on Transit");
+  const [page, robots, sitemap] = await Promise.all([
+    request(origin, `/${query}`),
+    request(origin, "/robots.txt"),
+    request(origin, "/sitemap.xml"),
+  ]);
+  if (!page.ok || !page.headers.get("content-type")?.includes("text/html"))
+    throw new Error("Cannot read Transit HTML");
+  const robotsTag = page.headers.get("x-robots-tag");
+  const hasNoindex = /\bnoindex\b/i.test(robotsTag ?? "");
+  if (hasNoindex === indexable) throw new Error("Unexpected Transit indexing header");
+  const html = await page.text();
+  const head = html.split("</head>")[0];
+  if (!head.includes(`rel="canonical" href="${CANONICAL_ORIGIN}/${query}"`) ||
+      !head.includes(`hreflang="fr" href="${CANONICAL_ORIGIN}/fr${query}"`) ||
+      /name="robots" content="[^"]*\bnoindex\b/.test(head) === indexable)
+    throw new Error("Unexpected Transit canonical, hreflang or robots metadata");
+  if (/static\.cloudflareinsights\.com\/beacon|\/cdn-cgi\/rum/i.test(html))
+    throw new Error("Cloudflare Web Analytics beacon found on Transit");
 
-    const robotsTxt = await robots.text();
-    const sitemapXml = await sitemap.text();
-    if (!robots.ok || !sitemap.ok || !robotsTxt.includes("Allow: /") ||
-        robotsTxt.includes(`Sitemap: ${CANONICAL_ORIGIN}/sitemap.xml`) !== indexable ||
-        sitemapXml.includes(`<loc>${CANONICAL_ORIGIN}/</loc>`) !== indexable)
-      throw new Error("Unexpected Transit robots or sitemap policy");
-  }
+  const robotsTxt = await robots.text();
+  const sitemapXml = await sitemap.text();
+  if (!robots.ok || !sitemap.ok || !robotsTxt.includes("Allow: /") ||
+      robotsTxt.includes(`Sitemap: ${CANONICAL_ORIGIN}/sitemap.xml`) !== indexable ||
+      sitemapXml.includes(`<loc>${CANONICAL_ORIGIN}/</loc>`) !== indexable)
+    throw new Error("Unexpected Transit robots or sitemap policy");
 
   // An empty object cannot pass the relay's event schema or reach Plausible.
-  for (const [origin, expected] of [[CANONICAL_ORIGIN, 400], [STAGING_ORIGIN, 404]]) {
-    const relay = await request(origin, "/relay/e", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "{}",
-    });
-    if (relay.status !== expected)
-      throw new Error(`Expected analytics relay on ${origin} to return ${expected}, got ${relay.status}`);
-  }
+  const expected = indexable ? 400 : 404;
+  const relay = await request(origin, "/relay/e", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  if (relay.status !== expected)
+    throw new Error(`Expected analytics relay on ${origin} to return ${expected}, got ${relay.status}`);
 }
 
 export function report(
@@ -230,7 +231,7 @@ if (
       target: process.env.TRANSIT_DEPLOY_TARGET,
       waitForDomain: process.env.TRANSIT_WAIT_FOR_DOMAIN === "true",
     });
-  else if (process.argv[2] === "policy") await verifySitePolicy();
+  else if (process.argv[2] === "policy") await verifySitePolicy(process.env.TRANSIT_DEPLOY_TARGET);
   else if (process.argv[2] === "smoke")
     await smoke(process.env.TRANSIT_DEPLOY_TARGET, sourceSha(process.env));
   else if (process.argv[2] === "report") reportAttempt();
