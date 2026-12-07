@@ -150,3 +150,96 @@ describe('Rankings when every line has low coverage', () => {
 		},
 	);
 });
+
+describe('Rankings when no line has frequent periods', () => {
+	const noFrequentAnswer: RankingsRecord = {
+		form: 'ranking',
+		kind: 'line',
+		measure: 'excess_wait_time',
+		class: 'all',
+		available_classes: [],
+		ranked_count: 0,
+		state: 'no_frequent_periods',
+		state_text: {
+			en: 'No frequent periods in this selection',
+			fr: 'Aucune période de service fréquent dans ce choix',
+		},
+		rows: [],
+		excluded: [
+			{
+				id: '140',
+				classes: ['3:regular'],
+				sample: 0,
+				counts: { frequent_headways: 0, observed_headways: 0 },
+				reason: 'no_frequent_periods',
+				reason_text: {
+					en: 'No frequent periods in this selection',
+					fr: 'Aucune période de service fréquent dans ce choix',
+				},
+			},
+		],
+		range_notes: {},
+		coverage_note: null,
+		evidence: {
+			start_date: '2026-11-12',
+			end_date: '2026-11-18',
+			days_included: ['2026-11-12'],
+			days_measured: ['2026-11-12'],
+			days_not_measured: [],
+			method_version: '4',
+			cleaning_versions: [12],
+			query_ms: 12,
+		},
+		info: [
+			{
+				minimum_sample: 20,
+				text: {
+					en: { definition: 'Excess wait time.' },
+					fr: { definition: 'Temps d’attente excédentaire.' },
+				},
+			},
+		],
+	};
+
+	it.each([
+		['en', 'No frequent periods in this selection.', 'No frequent periods in this selection'],
+		[
+			'fr',
+			'Aucune période de service fréquent dans ce choix.',
+			'Aucune période de service fréquent dans ce choix',
+		],
+	] as const)(
+		'matches the %s sentence, mark and list card without falling back to unknown',
+		async (locale, sentence, label) => {
+			const view = render(Rankings, {
+				props: {
+					locale,
+					url,
+					record: {
+						selection: { kind: 'line', measure: 'excess_wait_time', serviceClass: null },
+						period: { preset: '7-days', from: '2026-11-12', to: '2026-11-18' },
+						city: 'newcity',
+						notTracked: false,
+						answer: Promise.resolve({
+							kind: 'answer' as const,
+							answer: noFrequentAnswer,
+							identities: { stops: {}, headsigns: {} },
+						}),
+						reference: null,
+					},
+				},
+			});
+			await waitFor(() => {
+				expect(view.container.querySelector('[data-slot="screen-answer"]')).toHaveTextContent(
+					sentence,
+				);
+			});
+			expect(
+				view.container.querySelectorAll('[data-record-state="no_frequent_periods"]').length,
+			).toBeGreaterThanOrEqual(2);
+			expect(view.container.querySelector('[data-record-state="unknown"]')).toBeNull();
+			expect(view.container.querySelector('[role="alert"]')).toBeNull();
+			expect(view.container.querySelector('#ranking')).toHaveTextContent(label);
+		},
+	);
+});

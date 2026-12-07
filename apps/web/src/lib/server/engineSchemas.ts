@@ -95,24 +95,20 @@ export const measureAnswer = formed(
 	}),
 );
 
-const rankingState = engineState.or(z.literal('low_coverage'));
-const rankingEnvelope = state
-	.extend({ state: rankingState })
-	.partial()
-	.extend({
-		class: z.string().nullable(),
-		coverage_note: bilingual.nullable(),
-		info: z
-			.array(
-				z.object({
-					minimum_sample: count,
-					ranking_minimum_sample: count.optional(),
-					ranking_floors: rankingFloors.optional(),
-				}),
-			)
-			.nonempty(),
-		evidence,
-	});
+const rankingEnvelope = state.partial().extend({
+	class: z.string().nullable(),
+	coverage_note: bilingual.nullable(),
+	info: z
+		.array(
+			z.object({
+				minimum_sample: count,
+				ranking_minimum_sample: count.optional(),
+				ranking_floors: rankingFloors.optional(),
+			}),
+		)
+		.nonempty(),
+	evidence,
+});
 
 const rankingAnswerBody = rankingEnvelope.extend({
 	measure: z.literal('on_time'),

@@ -332,12 +332,8 @@
 	}
 	function emptySentence(data: RankingsRecord) {
 		const state = resultState(data);
-		if (state === 'low_coverage') {
-			const text = data.state_text?.[locale] ?? recordState('low_coverage')[locale];
-			return text.endsWith('.') ? text : `${text}.`;
-		}
-		if (data.state === 'no_frequent_periods' && data.state_text?.[locale]) {
-			const text = data.state_text[locale];
+		if (state === 'low_coverage' || state === 'no_frequent_periods') {
+			const text = data.state_text?.[locale] ?? recordState(state)[locale];
 			return text.endsWith('.') ? text : `${text}.`;
 		}
 		return t(
