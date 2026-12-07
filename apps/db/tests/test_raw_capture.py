@@ -257,7 +257,7 @@ def test_capture_restart_partial_failure_and_private_consumers(
         assert not db.execute(
             "SELECT 1 FROM read_parquet(?) WHERE stop_id = 'UNKNOWN'", [str(events)]
         ).fetchall()
-    assert rows == [("S",)]
+    assert rows == [("S",), ("S2",)]
 
     # Eligibility is based on elapsed time even if the wall clock moves back.
     clock.adjustment = timedelta(seconds=-90)

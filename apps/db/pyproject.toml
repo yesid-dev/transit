@@ -76,6 +76,7 @@ files = [
     "src/transit_ops/providers/declaration.py",
     "src/transit_ops/raw_capture.py",
     "src/transit_ops/raw_spool.py",
+    "src/transit_ops/realtime_decode.py",
     "src/transit_ops/rollups.py",
     "src/transit_ops/s3.py",
     "src/transit_ops/stretch_day.py",

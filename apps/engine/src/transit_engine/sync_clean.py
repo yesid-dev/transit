@@ -1,6 +1,7 @@
 """Mirror completed, immutable clean days from R2 on a Linux engine host."""
 
 import argparse
+import ctypes
 import json
 import os
 import re
@@ -12,6 +13,7 @@ from datetime import UTC, date, datetime, timedelta
 from hashlib import file_digest, md5, sha256
 from pathlib import Path
 from typing import BinaryIO
+from uuid import uuid4
 
 from transit_engine.capture import provider_directory
 from transit_engine.clean_manifest import STRETCH_VERSION, file_identities
@@ -46,6 +48,9 @@ VALIDATION_FILE_PATTERN = re.compile(
     rf"{VALIDATION_PREFIX}/{CITY.pattern}/(?:{DATE}|latest)\.json"
 )
 RCLONE_DIRECTORY_NOT_FOUND = 3
+_STAGING_DIR = ".sync-tmp"
+_LINUX_AT_FDCWD = -100
+_LINUX_RENAME_EXCHANGE = 2
 
 
 class RcloneFailed(RuntimeError):
@@ -98,6 +103,27 @@ class R2:
         head = f"{cleaned}/" if cleaned else ""
         return {f"{head}{entry['Path']}": entry["Size"] for entry in json.loads(result)}
 
+    def listing_hashes(self, prefix: str, *extra: str) -> dict[str, tuple[int, str | None]]:
+        if type(self).listing is not R2.listing and type(self).listing_hashes is R2.listing_hashes:
+            return {key: (size, None) for key, size in self.listing(prefix, *extra).items()}
+        cleaned = prefix.strip("/")
+        target = f"{REMOTE}/{cleaned}" if cleaned else REMOTE
+        result = self.run(
+            "lsjson",
+            target,
+            "--recursive",
+            "--files-only",
+            "--no-modtime",
+            "--no-mimetype",
+            "--hash",
+            *extra,
+        )
+        head = f"{cleaned}/" if cleaned else ""
+        return {
+            f"{head}{entry['Path']}": (entry["Size"], (entry.get("Hashes") or {}).get("md5"))
+            for entry in json.loads(result)
+        }
+
     def inventory(self, version: int, cities: Sequence[str] | None = None) -> dict[str, int]:
         targets = (
             tuple(cities)
@@ -117,6 +143,34 @@ class R2:
             items.update(self.listing(city, "--include", f"/*/v{version}/**"))
         for prefix in SCHEDULE_FILE_PREFIXES:
             items.update(self.listing(prefix))
+        return items
+
+    def inventory_hashes(
+        self, version: int, cities: Sequence[str] | None = None
+    ) -> dict[str, tuple[int, str | None]]:
+        if (
+            type(self).inventory is not R2.inventory
+            and type(self).inventory_hashes is R2.inventory_hashes
+        ):
+            return {key: (size, None) for key, size in self.inventory(version, cities).items()}
+        targets = (
+            tuple(cities)
+            if cities is not None
+            else tuple(
+                sorted(
+                    path.stem
+                    for path in provider_directory().glob("*.yaml")
+                    if CITY.fullmatch(path.stem)
+                )
+            )
+        )
+        if not targets:
+            raise RuntimeError(f"No provider declarations found in {provider_directory()}")
+        items: dict[str, tuple[int, str | None]] = {}
+        for city in targets:
+            items.update(self.listing_hashes(city, "--include", f"/*/v{version}/**"))
+        for prefix in SCHEDULE_FILE_PREFIXES:
+            items.update(self.listing_hashes(prefix))
         return items
 
     def checksums(self, prefix: str) -> dict[str, tuple[int, str | None]]:
@@ -148,6 +202,105 @@ def file_matches(path: Path, size: int) -> bool:
     return path.is_file() and path.stat().st_size == size
 
 
+def _local_matches_remote(path: Path, size: int, remote_md5: str | None) -> bool:
+    if not file_matches(path, size):
+        return False
+    if remote_md5 is not None:
+        with path.open("rb") as stream:
+            return file_digest(stream, lambda: md5(usedforsecurity=False)).hexdigest() == remote_md5
+    return True
+
+
+def _fsync_dir(directory: Path) -> None:
+    if sys.platform != "linux":
+        return
+    directory_fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
+def _write_file_fsync(path: Path, payload: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("wb") as stream:
+        stream.write(payload)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def _linux_exchange_directories(staged: Path, target: Path) -> None:
+    libc = ctypes.CDLL(None, use_errno=True)
+    renameat2 = getattr(libc, "renameat2", None)
+    if renameat2 is None:
+        raise OSError("renameat2 is required for atomic directory replacement on Linux")
+    renameat2.argtypes = [
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_uint,
+    ]
+    renameat2.restype = ctypes.c_int
+    rc = renameat2(
+        _LINUX_AT_FDCWD,
+        os.fsencode(staged),
+        _LINUX_AT_FDCWD,
+        os.fsencode(target),
+        _LINUX_RENAME_EXCHANGE,
+    )
+    if rc != 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err), str(staged), None, str(target))
+
+
+def _replace_directory(staged: Path, target: Path) -> None:
+    """Publish a staged day directory into ``target``, swapping atomically if it exists."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _fsync_dir(staged)
+    if not target.exists():
+        _fsync_dir(target.parent)
+        staged.rename(target)
+        _fsync_dir(target.parent)
+        return
+    if sys.platform == "linux":
+        _linux_exchange_directories(staged, target)
+        _fsync_dir(target.parent)
+        shutil.rmtree(staged)
+        return
+    # Portable fallback for non-Linux test hosts; Linux uses renameat2(RENAME_EXCHANGE) above.
+    backup = staged.parent / f"old-{uuid4().hex}"
+    target.rename(backup)
+    try:
+        staged.rename(target)
+    except BaseException:
+        backup.rename(target)
+        raise
+    shutil.rmtree(backup)
+
+
+def _cleanup_empty_staging(root: Path) -> None:
+    staging_root = root / _STAGING_DIR
+    if staging_root.is_dir():
+        try:
+            staging_root.rmdir()
+        except OSError:
+            pass
+
+
+def _sweep_staging(root: Path) -> None:
+    """Remove leftover staged directories from an interrupted sync run."""
+    staging_root = root / _STAGING_DIR
+    if not staging_root.is_dir():
+        return
+    for entry in list(staging_root.iterdir()):
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink(missing_ok=True)
+    _cleanup_empty_staging(root)
+
+
 def require_space(root: Path, reserve: int, needed: int) -> None:
     free = shutil.disk_usage(root).free
     if free < reserve + needed:
@@ -170,10 +323,15 @@ def publish_manifest(partial: Path, marker: Path) -> None:
         os.close(directory_fd)
 
 
-def copy_object(
-    remote: R2, key: str, root: Path, size: int, reserve: int, digest: str | None = None
+def _copy_to_path(
+    remote: R2,
+    key: str,
+    target: Path,
+    root: Path,
+    size: int,
+    reserve: int,
+    digest: str | None = None,
 ) -> None:
-    target = root / key
     require_space(root, reserve, size)
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_suffix(target.suffix + ".part")
@@ -191,6 +349,12 @@ def copy_object(
         partial.replace(target)
     finally:
         partial.unlink(missing_ok=True)
+
+
+def copy_object(
+    remote: R2, key: str, root: Path, size: int, reserve: int, digest: str | None = None
+) -> None:
+    _copy_to_path(remote, key, root / key, root, size, reserve, digest)
 
 
 def _write_cold_marker(day_dir: Path, manifest_sha256: str) -> None:
@@ -251,7 +415,9 @@ def sync(
     hot_city_max_bytes: int = DEFAULT_HOT_CITY_MAX_MIB * MIB,
     check: bool = False,
 ) -> None:
-    inventory = remote.inventory(version)
+    entries = remote.inventory_hashes(version)
+    inventory = {key: size for key, (size, _) in entries.items()}
+    hashes = {key: digest for key, (_, digest) in entries.items()}
     manifest_pattern = re.compile(rf"({CITY.pattern})/({DATE})/v{version}/manifest\.json")
     days: dict[str, tuple[str, str]] = {}
     for key in sorted(inventory):
@@ -279,7 +445,7 @@ def sync(
     for key, (city, day) in days.items():
         directory = key.rsplit("/", 1)[0]
         local_manifest = root / key
-        if local_manifest.is_file():
+        if _local_matches_remote(local_manifest, inventory[key], hashes[key]):
             local_files = file_identities(local_manifest.read_bytes(), city, day, str(version))
             if local_files is not None:
                 day_parquet_bytes[key] = sum(size for _, size in local_files.values())
@@ -294,14 +460,22 @@ def sync(
     )
 
     schedule_files = [key for key in sorted(inventory) if SCHEDULE_FILE_PATTERN.fullmatch(key)]
-    # The cleaner publishes days and schedule files create-only. A local manifest
-    # means this mirror verified the complete day before committing it.
-    pending = {key: identity for key, identity in days.items() if not (root / key).is_file()}
+    pending = {
+        key: identity
+        for key, identity in days.items()
+        if not _local_matches_remote(root / key, inventory[key], hashes[key])
+    }
     missing_schedules = [
-        key for key in schedule_files if not file_matches(root / key, inventory[key])
+        key
+        for key in schedule_files
+        if not _local_matches_remote(root / key, inventory[key], hashes[key])
     ]
+    other_schedules = [key for key in missing_schedules if not key.startswith("rollups/v1/")]
+    rollup_schedules = [key for key in missing_schedules if key.startswith("rollups/v1/")]
     hydrating: dict[str, tuple[str, str, dict[str, tuple[str, int]]]] = {}
     for key in sorted(hot_keys):
+        if key in pending:
+            continue
         marker = root / key
         if not marker.is_file() or not (marker.parent / COLD_MARKER).exists():
             continue
@@ -339,6 +513,7 @@ def sync(
         require_space(root, reserve, needed)
         return
 
+    _sweep_staging(root)
     stamp = Store(str(root), version).mirror_stamp()
     # Prune aged hot days first so a nearly full mirror frees space before downloading
     # new days or hydrating re-admitted days.
@@ -353,7 +528,7 @@ def sync(
         except ValueError:
             continue
         key = marker.relative_to(root).as_posix()
-        if key in hot_keys:
+        if key in hot_keys or key in pending:
             continue
         day_dir = marker.parent
         local = marker.read_bytes()
@@ -406,29 +581,43 @@ def sync(
         stamp.touch()
 
     require_space(root, reserve, needed)
-    for key in missing_schedules:
+    for key in other_schedules:
         copy_object(remote, key, root, inventory[key], reserve)
-    for key, (city, day) in pending.items():
-        directory = key.rsplit("/", 1)[0]
-        payload = remote.run("cat", f"{REMOTE}/{key}")
-        files = file_identities(payload, city, day, str(version))
-        if files is None or len(payload) != inventory[key]:
-            raise RuntimeError(f"Invalid manifest: {key}")
-        for name, (digest, size) in files.items():
-            path = f"{directory}/{name}"
-            if path not in inventory:
-                # Publication may have completed between listing pages. Re-list next run.
-                raise RuntimeError(f"Published file missing from inventory: {path}")
-            if key in hot_keys:
-                copy_object(remote, path, root, size, reserve, digest)
-            elif inventory[path] != size:
-                raise RuntimeError(f"Size mismatch for {path}")
-        day_dir = root / directory
-        if key not in hot_keys and files:
-            _write_cold_marker(day_dir, sha256(payload).hexdigest())
-        _write_receipt(root, key, payload, reserve)
-        if key in hot_keys:
-            (day_dir / COLD_MARKER).unlink(missing_ok=True)
+    try:
+        for key, (city, day) in pending.items():
+            directory = key.rsplit("/", 1)[0]
+            payload = remote.run("cat", f"{REMOTE}/{key}")
+            files = file_identities(payload, city, day, str(version))
+            if files is None or len(payload) != inventory[key]:
+                raise RuntimeError(f"Invalid manifest: {key}")
+            staged = root / _STAGING_DIR / f"clean-{uuid4().hex}"
+            try:
+                staged.mkdir(parents=True, exist_ok=True)
+                for name, (digest, size) in files.items():
+                    path = f"{directory}/{name}"
+                    if path not in inventory:
+                        # Publication may have completed between listing pages. Re-list next run.
+                        raise RuntimeError(f"Published file missing from inventory: {path}")
+                    if key in hot_keys:
+                        _copy_to_path(remote, path, staged / name, root, size, reserve, digest)
+                    elif inventory[path] != size:
+                        raise RuntimeError(f"Size mismatch for {path}")
+                if key not in hot_keys and files:
+                    _write_file_fsync(
+                        staged / COLD_MARKER, cold_marker_payload(sha256(payload).hexdigest())
+                    )
+                require_space(root, reserve, len(payload))
+                _write_file_fsync(staged / "manifest.json", payload)
+                _replace_directory(staged, root / directory)
+            finally:
+                shutil.rmtree(staged, ignore_errors=True)
+            stamp.touch()
+    finally:
+        _cleanup_empty_staging(root)
+
+    # Publish rollups after their day directory has swapped so manifest_sha256 stays consistent.
+    for key in rollup_schedules:
+        copy_object(remote, key, root, inventory[key], reserve)
         stamp.touch()
 
     for key, (_city, _day, files) in hydrating.items():
@@ -454,21 +643,6 @@ def sync(
     )
 
 
-def _write_receipt(root: Path, key: str, payload: bytes, reserve: int) -> None:
-    marker = root / key
-    require_space(root, reserve, len(payload))
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    partial = marker.with_suffix(".json.part")
-    try:
-        with partial.open("wb") as stream:
-            stream.write(payload)
-            stream.flush()
-            os.fsync(stream.fileno())
-        publish_manifest(partial, marker)
-    finally:
-        partial.unlink(missing_ok=True)
-
-
 def _digests(payload: bytes) -> dict[str, str]:
     files = json.loads(payload)["files"]
     return {name: entry["sha256"] for name, entry in files.items()}
@@ -484,7 +658,9 @@ def sync_stretches(
     check: bool = False,
 ) -> None:
     """Copy the latest stretch timing days, and drop older local copies R2 still holds."""
-    inventory = remote.listing(STRETCH_PREFIX)
+    entries = remote.listing_hashes(STRETCH_PREFIX)
+    inventory = {key: size for key, (size, _) in entries.items()}
+    hashes = {key: digest for key, (_, digest) in entries.items()}
     pattern = re.compile(rf"{STRETCH_PREFIX}/({CITY.pattern})/({DATE})/manifest\.json")
     oldest = today - timedelta(days=keep_days - 1)
     published = {
@@ -493,7 +669,11 @@ def sync_stretches(
         if (match := pattern.fullmatch(key))
     }
     wanted = {key: day for key, day in published.items() if day[1] >= oldest}
-    pending = {key: day for key, day in wanted.items() if not (root / key).is_file()}
+    pending = {
+        key: day
+        for key, day in wanted.items()
+        if not _local_matches_remote(root / key, inventory[key], hashes[key])
+    }
     folders = {key.rsplit("/", 1)[0] for key in pending}
     needed = sum(size for key, size in inventory.items() if key.rsplit("/", 1)[0] in folders)
     print(
@@ -504,19 +684,30 @@ def sync_stretches(
     require_space(root, reserve, needed)
     if check:
         return
-    for key, (city, day) in pending.items():
-        payload = remote.run("cat", f"{REMOTE}/{key}")
-        tables = receipt_tables(payload, city, day)
-        if tables is None or len(payload) != inventory[key]:
-            raise RuntimeError(f"Invalid stretch receipt: {key}")
-        digests = _digests(payload)
-        folder = key.rsplit("/", 1)[0]
-        for name, size in tables.values():
-            path = f"{folder}/{name}"
-            if inventory.get(path) != size:
-                raise RuntimeError(f"Stretch file missing from inventory: {path}")
-            copy_object(remote, path, root, size, reserve, digests[name])
-        _write_receipt(root, key, payload, reserve)
+    _sweep_staging(root)
+    try:
+        for key, (city, day) in pending.items():
+            payload = remote.run("cat", f"{REMOTE}/{key}")
+            tables = receipt_tables(payload, city, day)
+            if tables is None or len(payload) != inventory[key]:
+                raise RuntimeError(f"Invalid stretch receipt: {key}")
+            digests = _digests(payload)
+            folder = key.rsplit("/", 1)[0]
+            staged = root / _STAGING_DIR / f"stretch-{uuid4().hex}"
+            try:
+                staged.mkdir(parents=True, exist_ok=True)
+                for name, size in tables.values():
+                    path = f"{folder}/{name}"
+                    if inventory.get(path) != size:
+                        raise RuntimeError(f"Stretch file missing from inventory: {path}")
+                    _copy_to_path(remote, path, staged / name, root, size, reserve, digests[name])
+                require_space(root, reserve, len(payload))
+                _write_file_fsync(staged / "manifest.json", payload)
+                _replace_directory(staged, root / folder)
+            finally:
+                shutil.rmtree(staged, ignore_errors=True)
+    finally:
+        _cleanup_empty_staging(root)
     removed = kept = 0
     for marker in sorted(root.glob(f"{STRETCH_PREFIX}/*/*/manifest.json")):
         city, day_text = marker.parts[-3], marker.parts[-2]

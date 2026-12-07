@@ -8,11 +8,16 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from transit_ops.gtfs.vehicle_instance_rule import SANITY_DELAY_SECONDS
 from transit_ops.live.models import LiveStopUpdate, LiveTripUpdate, LiveVehiclePosition
 from transit_ops.live.silent_trips import TripSpan
 from transit_ops.live.trip_instances import REMOVED_TRIPS, LiveTripInstances
 from transit_ops.live.trip_schedule import DaySchedule, Stop
+from transit_ops.realtime_decode import (
+    StopCallIndex,
+    bounded_delay,
+    bounded_predicted_second,
+    valid_direction_id,
+)
 
 type Identity = tuple[date, str]
 
@@ -26,38 +31,48 @@ class _MatchedReport:
 
 def _with_scheduled_calls(
     stops: Sequence[LiveStopUpdate],
-    calls: list[Stop],
+    call_index: StopCallIndex[Stop],
     anchor: int,
     feed_delay: int | None,
     expiry: float | None,
 ) -> tuple[tuple[LiveStopUpdate, ...], tuple[LiveStopUpdate, ...]]:
     """Keep timetable calls for skipped and no-data stops while suppressing their delay."""
-    by_sequence = {call[0]: call for call in calls}
-    by_stop: dict[str, Stop | None] = {}
-    for entry in calls:
-        call_stop_id = entry[1]
-        by_stop[call_stop_id] = None if call_stop_id in by_stop else entry
     projected: list[LiveStopUpdate] = []
     matched: list[LiveStopUpdate] = []
     for stop in stops:
-        seq, stop_id = stop.sequence, stop.stop_id
-        call = (
-            by_sequence.get(seq)
-            if seq is not None
-            else (by_stop.get(stop_id) if stop_id is not None else None)
-        )
-        if call is None or (stop_id is not None and stop_id != call[1]):
+        call, _ = call_index.resolve(stop.sequence, stop.stop_id)
+        if call is None:
             projected.append(_without_scheduled_call(stop))
             continue
 
         arrival, departure = call[2:]
         scheduled_arrival = None if arrival is None else anchor + arrival
         scheduled_departure = None if departure is None else anchor + departure
+        stop_arrival = stop.arrival
+        stop_arrival_delay = stop.arrival_delay
+        if (
+            stop_arrival is not None
+            and scheduled_arrival is not None
+            and bounded_predicted_second(stop_arrival, None, scheduled_arrival) is None
+        ):
+            stop_arrival = None
+            stop_arrival_delay = None
+        stop_departure = stop.departure
+        stop_departure_delay = stop.departure_delay
+        if (
+            stop_departure is not None
+            and scheduled_departure is not None
+            and bounded_predicted_second(stop_departure, None, scheduled_departure) is None
+        ):
+            stop_departure = None
+            stop_departure_delay = None
         if expiry is None or stop.relationship in (1, 2):
             updated = replace(
                 stop,
                 stop_id=call[1],
                 sequence=call[0],
+                arrival=stop_arrival,
+                departure=stop_departure,
                 arrival_delay=None,
                 departure_delay=None,
                 scheduled_arrival=scheduled_arrival,
@@ -70,6 +85,10 @@ def _with_scheduled_calls(
                     stop,
                     stop_id=call[1],
                     sequence=call[0],
+                    arrival=stop_arrival,
+                    departure=stop_departure,
+                    arrival_delay=stop_arrival_delay,
+                    departure_delay=stop_departure_delay,
                     scheduled_arrival=scheduled_arrival,
                     scheduled_departure=scheduled_departure,
                 ),
@@ -120,8 +139,8 @@ def _with_stop_delays(
         )
     return replace(
         stop,
-        arrival_delay=_bounded_delay(arrival_delay),
-        departure_delay=_bounded_delay(departure_delay),
+        arrival_delay=bounded_delay(arrival_delay),
+        departure_delay=bounded_delay(departure_delay),
         expired_at=None,
     )
 
@@ -152,10 +171,6 @@ def _expired(stop: LiveStopUpdate, expiry: float) -> bool:
     return stamp is not None and stamp < expiry
 
 
-def _bounded_delay(delay: int | None) -> int | None:
-    return delay if delay is not None and abs(delay) <= SANITY_DELAY_SECONDS else None
-
-
 def _stop_delay(stop: LiveStopUpdate, feed_delay: int | None) -> int | None:
     for delay in (stop.arrival_delay, stop.departure_delay, feed_delay):
         if delay is not None:
@@ -163,35 +178,8 @@ def _stop_delay(stop: LiveStopUpdate, feed_delay: int | None) -> int | None:
     return None
 
 
-def _resolve_call(
-    calls: Sequence[Stop], sequence: int | None, stop_id: str | None
-) -> tuple[Stop | None, str]:
-    """The one scheduled call a vehicle's stop reference names, or why there is none.
-
-    Some feeds take a vehicle's stop_sequence and stop_id from different numberings: an
-    internal stop ID beside the timetable's sequence, or an ordinal position beside the
-    timetable's stop ID. When no call matches both, a reference that names exactly one
-    call by one field and no call by the other still names that call. When the two
-    fields name different calls of the trip, nothing is guessed.
-    """
-    found = [
-        call
-        for call in calls
-        if (sequence is None or call[0] == sequence) and (stop_id is None or call[1] == stop_id)
-    ]
-    if not found and sequence is not None and stop_id is not None:
-        by_sequence = [call for call in calls if call[0] == sequence]
-        by_stop = [call for call in calls if call[1] == stop_id]
-        if by_sequence and by_stop:
-            return None, "ambiguous"
-        found = by_sequence or by_stop
-    if len(found) == 1:
-        return found[0], "call"
-    return None, "ambiguous" if found else "no_schedule"
-
-
 def _with_trip_schedule(
-    vehicle: LiveVehiclePosition, span: TripSpan, calls: Sequence[Stop] | None
+    vehicle: LiveVehiclePosition, span: TripSpan, call_index: StopCallIndex[Stop] | None
 ) -> LiveVehiclePosition:
     """Complete a vehicle of one dated trip from its timetable.
 
@@ -200,12 +188,12 @@ def _with_trip_schedule(
     so both fields share the timetable's numbering. A vehicle without a stop reference,
     including one whose feed keeps stops unpublished, gains none.
     """
-    direction = vehicle.direction_id
-    if direction not in (0, 1) and span.direction_id in (0, 1):
-        direction = span.direction_id
+    direction = valid_direction_id(vehicle.direction_id)
+    if direction is None:
+        direction = valid_direction_id(span.direction_id)
     sequence, stop_id = vehicle.stop_sequence, vehicle.stop_id
-    if calls and (sequence is not None or stop_id is not None):
-        call, _ = _resolve_call(calls, sequence, stop_id)
+    if call_index is not None and (sequence is not None or stop_id is not None):
+        call, _ = call_index.resolve(sequence, stop_id)
         if call is not None:
             sequence, stop_id = call[0], call[1]
     return replace(vehicle, direction_id=direction, stop_sequence=sequence, stop_id=stop_id)
@@ -214,7 +202,7 @@ def _with_trip_schedule(
 def _vehicle_delay(
     vehicle: LiveVehiclePosition,
     report: _MatchedReport,
-    calls: list[Stop],
+    call_index: StopCallIndex[Stop],
     now: float,
     expiry: float,
 ) -> tuple[int | None, str]:
@@ -224,7 +212,7 @@ def _vehicle_delay(
         selected = _first_prediction(stops, now)
         delay = None if selected is None else _stop_delay(selected, feed_delay)
     else:
-        reported, reason = _resolve_call(calls, sequence, stop_id)
+        reported, reason = call_index.resolve(sequence, stop_id)
         if reported is None:
             return None, reason
         sequence = reported[0]
@@ -308,6 +296,13 @@ def reconcile_delays(
         if key is not None and (vehicle.stop_sequence is not None or vehicle.stop_id is not None):
             requested[key[0]].add(key[1])
     calls = {day: days[day].stops(trips) for day, trips in requested.items()}
+    call_indices = {
+        day: {
+            trip: StopCallIndex.from_calls(trip_calls, lambda c: c[0], lambda c: c[1])
+            for trip, trip_calls in day_calls.items()
+        }
+        for day, day_calls in calls.items()
+    }
     matched: dict[Identity, _MatchedReport] = {}
     projected: list[LiveTripUpdate] = []
     for row, key in zip(updates or (), identities, strict=True):
@@ -316,11 +311,12 @@ def reconcile_delays(
         headsign = None
         start: int | None = None
         origin: str | None = None
-        if key is not None and row.direction_id not in (0, 1):
+        direction = valid_direction_id(row.direction_id)
+        if direction is None and key is not None:
             # A direction the feed omits or misstates comes from the dated trip.
-            direction = days[key[0]].trips[key[1]].direction_id
-            if direction in (0, 1):
-                row = replace(row, direction_id=direction)
+            direction = valid_direction_id(days[key[0]].trips[key[1]].direction_id)
+        if direction != row.direction_id:
+            row = replace(row, direction_id=direction)
         # Reject duplicate updates for the same dated trip, not the whole feed.
         if key is not None and occurrences[key] == 1:
             day, trip = key
@@ -333,7 +329,7 @@ def reconcile_delays(
             delay_is_eligible = bool(update_window) and row.relationship == 0
             stops, usable = _with_scheduled_calls(
                 raw_stops,
-                calls[day][trip],
+                call_indices[day][trip],
                 anchors[day],
                 row.delay,
                 expiry if delay_is_eligible else None,
@@ -341,15 +337,15 @@ def reconcile_delays(
             if delay_is_eligible:
                 matched[key] = _MatchedReport(
                     matched=usable,
-                    delay=_bounded_delay(row.delay),
-                    skipped=tuple(stop.sequence for stop in raw_stops if stop.relationship == 1),
+                    delay=bounded_delay(row.delay),
+                    skipped=tuple(stop.sequence for stop in stops if stop.relationship == 1),
                 )
         else:
             stops = tuple(_without_scheduled_call(stop) for stop in raw_stops)
         selected = _first_prediction(usable, instant)
         delay = None
         if selected is not None:
-            delay = _bounded_delay(row.delay)
+            delay = bounded_delay(row.delay)
             if delay is None:
                 delay = selected.arrival_delay
                 if delay is None:
@@ -370,8 +366,10 @@ def reconcile_delays(
     for vehicle, (key, ambiguous) in zip(vehicles or (), vehicle_keys, strict=True):
         if key is not None:
             vehicle = _with_trip_schedule(
-                vehicle, days[key[0]].trips[key[1]], calls.get(key[0], {}).get(key[1])
+                vehicle, days[key[0]].trips[key[1]], call_indices.get(key[0], {}).get(key[1])
             )
+        elif valid_direction_id(vehicle.direction_id) != vehicle.direction_id:
+            vehicle = replace(vehicle, direction_id=valid_direction_id(vehicle.direction_id))
         delay = None
         if ambiguous or (update_window and key is not None and occurrences[key] > 1):
             reason = "ambiguous"
@@ -381,7 +379,9 @@ def reconcile_delays(
             reason = "no_update"
         else:
             day, trip = key
-            delay, reason = _vehicle_delay(vehicle, report, calls[day][trip], instant, expiry)
+            delay, reason = _vehicle_delay(
+                vehicle, report, call_indices[day][trip], instant, expiry
+            )
         if coverage is not None and vehicle.trip_id:
             coverage[reason] += 1
         positions.append(replace(vehicle, delay=delay))

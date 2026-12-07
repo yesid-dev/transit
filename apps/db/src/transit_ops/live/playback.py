@@ -15,14 +15,13 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
-from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from botocore.exceptions import BotoCoreError, ClientError
-from google.transit.gtfs_realtime_pb2 import FeedHeader, FeedMessage, VehiclePosition
+from google.transit.gtfs_realtime_pb2 import FeedHeader, FeedMessage
 
 from transit_ops.clean_day_alerts import alert_sources, read_alert_capture
 from transit_ops.clean_day_inputs import (
@@ -32,10 +31,7 @@ from transit_ops.clean_day_inputs import (
 )
 from transit_ops.clean_day_realtime import (
     DayCapture,
-    plausible_source_second,
     read_capture,
-    source_second,
-    vehicle_reading,
 )
 from transit_ops.core.models import ProviderManifest
 from transit_ops.gtfs.rt_identity import RouteIdentity, resolve_trip_ids
@@ -84,6 +80,11 @@ from transit_ops.raw_capture import (
     SOURCE_UNREACHABLE,
     SOURCE_UNREADABLE,
 )
+from transit_ops.realtime_decode import (
+    DecodePolicy,
+    decode_trip_updates,
+    decode_vehicle_positions,
+)
 from transit_ops.s3 import format_storage_error
 
 LOGGER = logging.getLogger(__name__)
@@ -126,11 +127,6 @@ def _iso(stamp: datetime | None) -> str | None:
     return stamp.isoformat() if stamp is not None else None
 
 
-def _direction(value: int | None) -> int | None:
-    """A GTFS direction_id, 0 or 1; any other value a feed sends says nothing."""
-    return value if value in (0, 1) else None
-
-
 def _vehicles(
     message: FeedMessage,
     captured: datetime,
@@ -141,87 +137,48 @@ def _vehicles(
     excluded_trips: Collection[str] = (),
 ) -> tuple[LiveVehiclePosition, ...]:
     rows: list[LiveVehiclePosition] = []
-    hidden = set(manifest.realtime.unpublished_vehicle_fields)
     gap_routes = manifest.realtime.excluded_route_ids(route_types or {})
-    capture_second = int(captured.timestamp())
-    if header is not None and not plausible_source_second(int(header.timestamp()), capture_second):
-        header = None
-    for entity in message.entity:
-        if entity.is_deleted or not entity.HasField("vehicle"):
-            continue
-        live = entity.vehicle
-        reading = vehicle_reading(live, captured, header, captured, None, None)
-        state = reading.state
-        trip_id = state.trip_id if "trip" not in hidden else None
-        raw_route_id = state.route_id if "route" not in hidden else None
-        # Some feeds (for example Calgary) omit route_id in raw vehicle positions while
-        # publishing trip_id; resolve route_id from the loaded schedule so live lines,
-        # gap exclusions, and mode slicing work while raw VP "route" stays unpublished.
-        route_id = raw_route_id or (
-            trip_routes.get(trip_id) if trip_routes and trip_id is not None else None
+    for decoded in decode_vehicle_positions(
+        message, captured, header, DecodePolicy.for_live(manifest)
+    ):
+        assert decoded.coords is not None
+        # Some feeds omit route_id in raw vehicle positions while publishing trip_id;
+        # resolve route_id from the loaded schedule so live lines, gap exclusions, and
+        # mode slicing work while raw VP "route" stays unpublished.
+        route_id = decoded.route_id or (
+            trip_routes.get(decoded.trip_id)
+            if trip_routes and decoded.trip_id is not None
+            else None
         )
         # Gap exclusion reads the raw descriptor, so hiding a field never lets a
         # vehicle on a line without live data through.
         in_gap = (
-            state.route_id in gap_routes
+            decoded.raw_route_id in gap_routes
             or route_id in gap_routes
-            or (state.trip_id is not None and state.trip_id in excluded_trips)
+            or (decoded.raw_trip_id is not None and decoded.raw_trip_id in excluded_trips)
         )
-        if reading.coords is None or in_gap or "position" in hidden:
+        if in_gap:
             continue
-        lat, lon = reading.coords
-        bounds = manifest.provider.bounds
-        if bounds and not (
-            bounds.min_latitude <= lat <= bounds.max_latitude
-            and bounds.min_longitude <= lon <= bounds.max_longitude
-        ):
-            continue
-        # A vehicle clock far from the capture is broken; the feed clock stands in for it.
-        observed = (
-            datetime.fromtimestamp(live.timestamp, UTC)
-            if plausible_source_second(live.timestamp, capture_second)
-            else header
-        )
-        stop_id = state.stop_id if "stop" not in hidden else None
-        stop_sequence = state.stop_sequence if "stop" not in hidden else None
-        status = state.current_status if "current_status" not in hidden else None
-        if (
-            status is None
-            and "current_status" not in hidden
-            and (stop_id is not None or stop_sequence is not None)
-        ):
-            # The field's declared default: on the wire, IN_TRANSIT_TO is an omitted field.
-            status = VehiclePosition.IN_TRANSIT_TO
-        position = live.position
-        bearing = position.bearing
-        speed = position.speed
+        lat, lon = decoded.coords
         rows.append(
             LiveVehiclePosition(
-                id=entity.id,
-                vehicle_id=live.vehicle.id or None
-                if manifest.public.stable_vehicle_ids is not False
-                else None,
-                trip_id=trip_id,
-                start_date=(live.trip.start_date or None) if "trip" not in hidden else None,
-                start_time=(live.trip.start_time or None) if "trip" not in hidden else None,
+                id=decoded.entity_id,
+                vehicle_id=decoded.vehicle_id,
+                trip_id=decoded.trip_id,
+                start_date=decoded.start_date,
+                start_time=decoded.start_time,
                 route_id=route_id,
-                direction_id=_direction(live.trip.direction_id)
-                if "trip" not in hidden and live.trip.HasField("direction_id")
-                else None,
+                direction_id=decoded.direction_id,
                 latitude=lat,
                 longitude=lon,
-                bearing=bearing if position.HasField("bearing") and 0 <= bearing < 360 else None,
-                speed_mps=speed
-                if position.HasField("speed") and isfinite(speed) and speed >= 0
-                else None,
-                stop_id=stop_id,
-                stop_sequence=stop_sequence,
-                status=status,
-                occupancy=state.occupancy_status if "occupancy" not in hidden else None,
-                occupancy_percentage=state.occupancy_percentage
-                if "occupancy" not in hidden
-                else None,
-                observed_at=_iso(observed),
+                bearing=decoded.bearing,
+                speed_mps=decoded.speed_mps,
+                stop_id=decoded.stop_id,
+                stop_sequence=decoded.stop_sequence,
+                status=decoded.current_status,
+                occupancy=decoded.occupancy_status,
+                occupancy_percentage=decoded.occupancy_percentage,
+                observed_at=_iso(decoded.observed_at_utc),
                 delay=None,
                 route_type=route_types.get(route_id)
                 if route_types and route_id is not None
@@ -235,44 +192,31 @@ def _trip_updates(
     message: FeedMessage, captured: datetime, header: datetime | None
 ) -> tuple[LiveTripUpdate, ...]:
     rows: list[LiveTripUpdate] = []
-    capture_second = int(captured.timestamp())
-    feed_second = (
-        source_second(int(header.timestamp()), capture_second, capture_second)
-        if header
-        else capture_second
-    )
-    for entity in message.entity:
-        if entity.is_deleted or not entity.HasField("trip_update"):
-            continue
-        update = entity.trip_update
-        trip = update.trip
-        if not trip.trip_id:
-            continue
+    for decoded in decode_trip_updates(message, captured, header, require_trip_id=True):
+        assert decoded.trip_id is not None
         stops = tuple(
             # Delay-only and skipped updates need their schedule edition to resolve the stop.
             LiveStopUpdate(
-                stop_id=stop.stop_id or None,
-                sequence=stop.stop_sequence if stop.HasField("stop_sequence") else None,
-                arrival=stop.arrival.time or None,
-                departure=stop.departure.time or None,
-                arrival_delay=stop.arrival.delay if stop.arrival.HasField("delay") else None,
-                departure_delay=stop.departure.delay if stop.departure.HasField("delay") else None,
+                stop_id=stop.stop_id,
+                sequence=stop.stop_sequence,
+                arrival=stop.arrival_time,
+                departure=stop.departure_time,
+                arrival_delay=stop.arrival_delay,
+                departure_delay=stop.departure_delay,
                 relationship=stop.schedule_relationship,
             )
-            for stop in update.stop_time_update
+            for stop in decoded.stops
         )
         rows.append(
             LiveTripUpdate(
-                trip_id=trip.trip_id,
-                route_id=trip.route_id or None,
-                direction_id=_direction(trip.direction_id)
-                if trip.HasField("direction_id")
-                else None,
-                start_date=trip.start_date or None,
-                start_time=trip.start_time or None,
-                relationship=trip.schedule_relationship,
-                published_at=source_second(update.timestamp, feed_second, capture_second),
-                delay=update.delay if update.HasField("delay") else None,
+                trip_id=decoded.trip_id,
+                route_id=decoded.route_id,
+                direction_id=decoded.direction_id,
+                start_date=decoded.start_date,
+                start_time=decoded.start_time,
+                relationship=decoded.schedule_relationship,
+                published_at=decoded.published_second,
+                delay=decoded.delay,
                 stops=stops,
             )
         )
