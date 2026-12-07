@@ -55,12 +55,30 @@ function isoFromEpoch(seconds: number | null): string | null {
   return seconds === null ? null : new Date(seconds * 1000).toISOString();
 }
 
+// GTFS-RT TripDescriptor.ScheduleRelationship (gtfs-realtime.proto):
+// 0 SCHEDULED, 1 ADDED, 2 UNSCHEDULED, 3 CANCELED, 5 REPLACEMENT, 6 DUPLICATED, 7 DELETED, 8 NEW.
+const TRIP_RELATIONSHIP_CANCELED = 3;
+const TRIP_RELATIONSHIP_DELETED = 7;
+
+// GTFS-RT TripUpdate.StopTimeUpdate.ScheduleRelationship (gtfs-realtime.proto):
+// 0 SCHEDULED, 1 SKIPPED, 2 NO_DATA, 3 UNSCHEDULED.
+const STOP_RELATIONSHIP_SKIPPED = 1;
+const STOP_RELATIONSHIP_NO_DATA = 2;
+
 function normalizeStatus(tripRel: unknown, stopRel: unknown): ArrivalStatus {
   const trip = typeof tripRel === "string" ? tripRel.toLowerCase() : "";
   const stop = typeof stopRel === "string" ? stopRel.toLowerCase() : "";
-  if (trip === "canceled" || trip === "cancelled" || trip === "deleted") return "cancelled";
-  if (stop === "skipped") return "skipped";
-  if (stop === "no_data") return "no_data";
+  if (
+    tripRel === TRIP_RELATIONSHIP_CANCELED ||
+    tripRel === TRIP_RELATIONSHIP_DELETED ||
+    trip === "canceled" ||
+    trip === "cancelled" ||
+    trip === "deleted"
+  ) {
+    return "cancelled";
+  }
+  if (stopRel === STOP_RELATIONSHIP_SKIPPED || stop === "skipped") return "skipped";
+  if (stopRel === STOP_RELATIONSHIP_NO_DATA || stop === "no_data") return "no_data";
   return "scheduled";
 }
 
@@ -134,7 +152,7 @@ export async function readLiveArrivals(
   });
 
   const capturedEpoch = toEpochSeconds(feed?.captured_at_utc ?? feed?.captured_at);
-  const feedEpoch = toEpochSeconds(feed?.feed_timestamp_utc ?? feed?.timestamp);
+  const feedEpoch = toEpochSeconds(feed?.source_at ?? feed?.feed_timestamp_utc ?? feed?.timestamp);
   const refEpoch = capturedEpoch ?? feedEpoch;
   const ageSeconds = refEpoch !== null ? Math.max(0, nowSec - refEpoch) : null;
 

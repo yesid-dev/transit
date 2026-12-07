@@ -247,3 +247,131 @@ test("readLiveArrivals and /v2/{city}/live-arrivals merge, filter, and sort mult
   assert.equal((await f.request("/v2/private_city/live-arrivals?stops=51234")).status, 404);
   assert.equal(typeof readLiveArrivals, "function");
 });
+
+test("readLiveArrivals maps GTFS-RT integer relationships, enforces 1-hour cancelled window, and reads feed.source_at", async () => {
+  const nowMs = Date.parse("2026-12-07T18:37:00.000Z");
+  const nowSec = Math.floor(nowMs / 1000);
+  const capturedIso = new Date((nowSec - 15) * 1000).toISOString();
+  const sourceIso = new Date((nowSec - 20) * 1000).toISOString();
+
+  // Positional stop-report rows matching apps/db/src/transit_ops/live/trip_partitions.py:
+  // [trip_id, route_id, dir, date, time, trip_rel, delay, seq, arr, dep, arr_delay, dep_delay, stop_rel, sched_arr, sched_dep, headsign]
+  const stopPayload = JSON.stringify([
+    // 0: ordinary scheduled trip (0, 0) -> "scheduled"
+    ["T_SCHED", "80", 0, "20261207", "13:40:00", 0, 30, 2, nowSec + 120, null, 30, null, 0, nowSec + 90, null, "Nord"],
+    // 1: GTFS-RT DUPLICATED trip (6, 0) is an extra running trip, not deleted -> "scheduled"
+    ["T_DUP", "80", 0, "20261207", "13:42:00", 6, 0, 2, nowSec + 180, null, 0, null, 0, nowSec + 180, null, "Nord"],
+    // 2: GTFS-RT stop SKIPPED (0, 1) -> "skipped"
+    ["T_SKIP", "80", 0, "20261207", "13:45:00", 0, null, 2, null, null, null, null, 1, nowSec + 240, null, "Nord"],
+    // 3: GTFS-RT stop NO_DATA (0, 2) -> "no_data"
+    ["T_NODATA", "80", 0, "20261207", "13:48:00", 0, null, 2, null, null, null, null, 2, nowSec + 300, null, "Nord"],
+    // 4: GTFS-RT trip CANCELED (3, 0) within 1 hour (+10m) -> included as "cancelled"
+    ["T_CANC_NEAR", "80", 0, "20261207", "13:50:00", 3, null, 2, null, null, null, null, 0, nowSec + 600, null, "Nord"],
+    // 5: GTFS-RT trip DELETED (7, 0) within 1 hour (+20m) -> included as "cancelled"
+    ["T_DEL_NEAR", "80", 0, "20261207", "14:00:00", 7, null, 2, nowSec + 1200, null, null, null, 0, null, null, "Nord"],
+    // 6: GTFS-RT trip CANCELED (3, 1) > 1 hour (+61m) -> excluded by CANCELLED_HORIZON_SECONDS
+    ["T_CANC_FAR", "80", 0, "20261207", "14:40:00", 3, null, 2, null, null, null, null, 1, nowSec + 3660, null, "Nord"],
+    // 7: GTFS-RT trip DELETED (7, 0) > 1 hour (+90m) -> excluded by CANCELLED_HORIZON_SECONDS
+    ["T_DEL_FAR", "80", 0, "20261207", "15:10:00", 7, null, 2, nowSec + 5400, null, null, null, 0, null, null, "Nord"],
+    // 8: scheduled trip > 1 hour (+95m) -> still included as "scheduled"
+    ["T_SCHED_FAR", "80", 0, "20261207", "15:15:00", 0, 0, 2, nowSec + 5700, null, 0, null, 0, nowSec + 5700, null, "Nord"],
+    // 9: legacy text values ("DELETED", "SKIPPED", "NO_DATA") continue to map cleanly
+    ["T_TEXT_DEL", "80", 0, "20261207", "14:05:00", "DELETED", null, 2, null, null, null, null, "SCHEDULED", nowSec + 1500, null, "Nord"],
+    ["T_TEXT_SKIP", "80", 0, "20261207", "14:06:00", "SCHEDULED", null, 2, null, null, null, null, "SKIPPED", nowSec + 1560, null, "Nord"],
+    ["T_TEXT_NODATA", "80", 0, "20261207", "14:07:00", "SCHEDULED", null, 2, null, null, null, null, "NO_DATA", nowSec + 1620, null, "Nord"],
+  ]);
+  const binBytes = new TextEncoder().encode(stopPayload);
+  const index = {
+    version: 2,
+    city: "stm",
+    etag: '"live-etag-int"',
+    feed: {
+      family: "trip_updates",
+      captured_at: capturedIso,
+      source_at: sourceIso,
+      fresh_for_seconds: 90,
+      source_lag_seconds: 30,
+      read_failed: false,
+    },
+    ranges: {
+      "stop:51234": [0, binBytes.byteLength],
+    },
+  };
+  const store = {
+    async get(key: string) {
+      if (key === "live/v2/stm/trips.json") {
+        return {
+          body: null,
+          size: JSON.stringify(index).length,
+          etag: '"idx-int"',
+          async json() {
+            return index;
+          },
+        };
+      }
+      if (key === "live/v2/stm/trips.bin") {
+        return {
+          body: new ReadableStream({
+            start(controller) {
+              controller.enqueue(binBytes);
+              controller.close();
+            },
+          }),
+          size: binBytes.byteLength,
+          etag: '"live-etag-int"',
+          async json() {
+            return JSON.parse(stopPayload);
+          },
+        };
+      }
+      return null;
+    },
+  };
+
+  const board = await readLiveArrivals(
+    store as unknown as Parameters<typeof readLiveArrivals>[0],
+    "stm",
+    { stops: ["51234"], limit: 20 },
+    { nowMs },
+  );
+  assert.ok(board);
+  assert.deepEqual(board.feed, {
+    captured_at_utc: capturedIso,
+    feed_timestamp_utc: sourceIso,
+    age_seconds: 15,
+    stale: false,
+  });
+  assert.deepEqual(
+    board.arrivals.map((entry) => [entry.trip_id, entry.status]),
+    [
+      ["T_SCHED", "scheduled"],
+      ["T_DUP", "scheduled"],
+      ["T_SKIP", "skipped"],
+      ["T_NODATA", "no_data"],
+      ["T_CANC_NEAR", "cancelled"],
+      ["T_DEL_NEAR", "cancelled"],
+      ["T_TEXT_DEL", "cancelled"],
+      ["T_TEXT_SKIP", "skipped"],
+      ["T_TEXT_NODATA", "no_data"],
+      ["T_SCHED_FAR", "scheduled"],
+    ],
+  );
+
+  // When captured_at is null, age_seconds falls back to source_at.
+  const noCapturedIndex = {
+    ...index,
+    etag: '"live-etag-nocap"',
+    feed: { ...index.feed, captured_at: null },
+  };
+  const noCapturedObjects = new Map<string, MockObject>([
+    ["live/v2/stm/trips.json", { body: JSON.stringify(noCapturedIndex), etag: '"idx-nocap"' }],
+    ["live/v2/stm/trips.bin", { body: binBytes, etag: '"live-etag-nocap"' }],
+  ]);
+  const f = makeFixture(noCapturedObjects);
+  const httpBoard = await (
+    await f.request("/v2/stm/live-arrivals?stops=51234&limit=20")
+  ).json() as LiveArrivalsBoard;
+  assert.equal(httpBoard.feed.captured_at_utc, null);
+  assert.equal(httpBoard.feed.feed_timestamp_utc, sourceIso);
+  assert.ok(typeof httpBoard.feed.age_seconds === "number" && httpBoard.feed.age_seconds >= 0);
+});
