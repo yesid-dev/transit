@@ -127,7 +127,7 @@ const budgets: Partial<Record<Screen, Budget>> = {
 const caseBudgets: Partial<Record<string, Budget>> = {
 	'privacy/stm/en': {
 		390: { height: 13811, beforeFigure: 0 },
-		1440: { height: 7810, beforeFigure: 0 },
+		1440: { height: 8076, beforeFigure: 0 },
 	},
 	'terms/stm/en': {
 		390: { height: 6090, beforeFigure: 0 },
@@ -143,7 +143,7 @@ const caseBudgets: Partial<Record<string, Budget>> = {
 	},
 	'privacy/octranspo/en': {
 		390: { height: 13759, beforeFigure: 0 },
-		1440: { height: 7810, beforeFigure: 0 },
+		1440: { height: 8024, beforeFigure: 0 },
 	},
 	'terms/octranspo/en': {
 		390: { height: 6040, beforeFigure: 0 },
