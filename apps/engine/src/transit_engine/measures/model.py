@@ -538,7 +538,8 @@ PUNCTUALITY_COUNTS = {
     "capture_gap": (
         "count(*) FILTER (scheduled AND capture_gap)",
         Text(
-            "Stops affected by capture gaps", "Arrêts touchés par une interruption de la collecte"
+            "Stops affected by data interruptions",
+            "Arrêts touchés par une interruption de la réception",
         ),
     ),
     "unclassified": (
@@ -563,7 +564,8 @@ DELIVERY_COLUMNS = {
     "added": Text("Added trips", "Trajets ajoutés"),
     "route_without_live_data": Text("Trips without live data", "Trajets sans données en direct"),
     "capture_gap": Text(
-        "Trips affected by capture gaps", "Trajets touchés par une interruption de la collecte"
+        "Trips affected by data interruptions",
+        "Trajets touchés par une interruption de la réception",
     ),
     "cancellation_notices": Text("Cancellation notices", "Avis d’annulation"),
     "cancellations_announced_after_departure": Text(

@@ -160,7 +160,7 @@ def diagnostic_methods() -> list[dict[str, Any]]:
                     "Mean cancelled trips", "Moyenne de trajets annulés"
                 ),
                 "trips_missing_active": Text("Mean missing trips", "Moyenne de trajets manquants"),
-                "capture_coverage": Text("Capture coverage", "Couverture de capture"),
+                "capture_coverage": Text("Data received", "Données reçues"),
             },
             definition=Text(
                 "Compares the time-weighted mean number of vehicles in service on "
@@ -182,14 +182,13 @@ def diagnostic_methods() -> list[dict[str, Any]]:
             ),
             exclusions=Text(
                 "Added unscheduled trips, lines without live data (counted in their own "
-                "column), and time slots with less than 80% vehicle-position capture "
-                "coverage. Days with no archived positions or unstable vehicle IDs are "
-                "marked Not measured or Not tracked.",
+                "column), and time slots where vehicle positions were received for less than 80% "
+                "of the time. Days with no archived positions or unstable vehicle IDs are marked "
+                "Not measured or Not tracked.",
                 "Les trajets ajoutés hors horaire, les lignes sans données en direct "
-                "(comptées dans leur propre colonne) et les plages horaires dont la "
-                "couverture de capture des positions est inférieure à 80\u00a0%. Les jours "
-                "sans positions archivées ou sans identifiants de véhicule stables sont "
-                "marqués Non mesuré ou Non suivi.",
+                "(comptées dans leur propre colonne) et les plages horaires où les positions ont "
+                "été reçues moins de 80\u00a0% du temps. Les jours sans positions archivées ou "
+                "sans identifiants de véhicule stables sont marqués Non mesuré ou Non suivi.",
             ),
             limits=Text(
                 "Counts vehicles reporting live positions rather than total garage fleet "
@@ -298,12 +297,12 @@ def diagnostic_methods() -> list[dict[str, Any]]:
                 "bus_silent_stops": Text(
                     "Bus silent stop arrivals", "Passages sans signal de véhicule"
                 ),
-                "feed_down_stops": Text("Feed down stop arrivals", "Passages hors capture"),
+                "feed_down_stops": Text("Feed down stop arrivals", "Passages sans flux utilisable"),
                 "missing_stop_share": Text("Missing stop share", "Part de passages manquants"),
                 "bus_silent_stop_share": Text(
                     "Bus silent stop share", "Part sans signal de véhicule"
                 ),
-                "feed_down_stop_share": Text("Feed down stop share", "Part hors capture"),
+                "feed_down_stop_share": Text("Feed down stop share", "Part sans flux utilisable"),
             },
             definition=Text(
                 "Separates scheduled stop arrivals and trips where a vehicle reported no "
@@ -317,7 +316,7 @@ def diagnostic_methods() -> list[dict[str, Any]]:
             counts=Text(
                 "Every scheduled stop arrival and trip on live-tracked lines, partitioned "
                 "into observed, silent vehicle and feed-down buckets, plus each scheduled "
-                "service hour with at least 80% continuous live feed capture.",
+                "service hour in which live data kept arriving for at least 80% of the time.",
                 "Chaque passage aux arrêts et trajet prévu sur les lignes suivies en direct, "
                 "réparti entre observé, véhicule silencieux et flux interrompu, ainsi que "
                 "chaque heure de service prévue couverte à au moins 80\u00a0% en continu.",
@@ -336,12 +335,13 @@ def diagnostic_methods() -> list[dict[str, Any]]:
             limits=Text(
                 "A silent vehicle may still be running without a working transmitter. "
                 "Feed-down periods combine upstream agency outages, empty or frozen feeds "
-                "and collector interruptions, because historical archives do not separate "
-                "HTTP error codes from collector downtime.",
+                "and interruptions in Transit’s own reception, because historical archives do not "
+                "separate HTTP error codes from Transit’s own downtime.",
                 "Un véhicule silencieux peut tout de même circuler sans émetteur fonctionnel. "
                 "Les périodes de flux interrompu regroupent les pannes de la société de "
-                "transport, les flux vides ou figés et les interruptions de collecte, car "
-                "les archives historiques ne séparent pas les erreurs HTTP des arrêts de collecte.",
+                "transport, les flux vides ou figés et les interruptions de la réception du côté "
+                "de Transit, car les archives historiques ne séparent pas les erreurs HTTP des "
+                "arrêts de réception de Transit.",
             ),
         ),
         _entry(

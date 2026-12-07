@@ -696,11 +696,11 @@ PUNCTUALITY = Family(
         "timing assign the service day, including trips that cross midnight. "
         "At a trip’s first stop, departure is taken from the last nearby "
         "stopped report before the vehicle is seen further along. When a feed never reports "
-        "vehicles as stopped during the day’s capture window, arrival is estimated when "
+        "vehicles as stopped in the data received for that day, arrival is estimated when "
         "consecutive GPS fixes at most 160 s apart cross into 50 m of the stop, and first-stop "
-        "departure uses the last fix within 50 m before the vehicle reaches a later stop. "
-        "Without a qualifying vehicle observation, Transit uses an exact agency time or the "
-        "last prediction before confirmed passage.",
+        "departure uses the last fix within 50 m before the vehicle reaches a later stop. Without "
+        "a qualifying vehicle observation, Transit uses an exact agency time or the last "
+        "prediction before confirmed passage.",
         "Chaque arrêt prévu de chaque trajet compte une fois, et chaque part se calcule "
         "sur les arrêts dont le retard a été mesuré. Un nombre négatif indique une "
         "avance et un nombre positif, un retard. Les trajets longs et les lignes fréquentes "
@@ -710,22 +710,22 @@ PUNCTUALITY = Family(
         "archivé et les heures du trajet déterminent le jour de service, même après minuit. "
         "Au premier arrêt, le départ correspond au dernier "
         "relevé du véhicule immobilisé à proximité avant qu’il soit vu plus loin. Si un flux "
-        "ne signale aucun véhicule à l’arrêt pendant la collecte du jour de service, l’arrivée "
-        "est estimée lorsque deux positions GPS espacées d’au plus 160\u00a0s entrent dans un "
-        "rayon de 50\u00a0m de l’arrêt, et le départ au premier arrêt utilise la dernière "
-        "position dans ce rayon avant qu’il soit vu à un arrêt suivant. Sans observation valide "
-        "du véhicule, Transit utilise une heure exacte de la société de transport ou la "
-        "dernière prévision avant le passage confirmé.",
+        "ne signale aucun véhicule à l’arrêt dans les données reçues pour le jour de service, "
+        "l’arrivée est estimée lorsque deux positions GPS espacées d’au plus 160\u00a0s entrent "
+        "dans un rayon de 50\u00a0m de l’arrêt, et le départ au premier arrêt utilise la dernière "
+        "position dans ce rayon avant qu’il soit vu à un arrêt suivant. Sans observation valide du "
+        "véhicule, Transit utilise une heure exacte de la société de transport ou la dernière "
+        "prévision avant le passage confirmé.",
     ),
     exclusions=Text(
         "Added trips, cancelled trips and lines without live data are left out of every rate. "
         "Scheduled stops without a measured delay stay in the scheduled count. An unobserved "
-        "stop is marked as a capture gap when any required live feed lacked continuous "
-        "capture at its scheduled time.",
+        "stop is marked as a data interruption when any required live feed was not arriving "
+        "continuously at its scheduled time.",
         "Les trajets ajoutés, les trajets annulés et les lignes sans données en direct sont "
         "exclus de tous les taux. Les arrêts prévus sans retard mesuré restent dans le total "
         "prévu. Un arrêt non observé est marqué comme touché par "
-        "une interruption si la collecte d’un flux requis n’était pas continue à l’heure prévue.",
+        "une interruption si la réception d’un flux requis n’était pas continue à l’heure prévue.",
     ),
     limits=Text(
         "It cannot tell how long riders waited, how many people were on board or why a vehicle "

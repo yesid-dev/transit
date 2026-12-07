@@ -1314,14 +1314,14 @@ def test_long_range_matches_baseline(tmp_path: Path, monkeypatch: pytest.MonkeyP
     # The fixture spans two query batches, a DST transition, and one missing day.
     # Stop "first" (46.7% observed) is excluded for low coverage, not ranked.
     expected = {
-        "network": "0b4d05d8ea0c6b0811891c85106cda4bf10d4d85572e7ebbc7b5967225a32077",
-        "line": "ab9723e729e853f6c772d00bd37580a7acca832828524431d943f66097830126",
+        "network": "a6d921e4a0d7bdcf516fb1ec284b8091c382c4d41dff76a2056455d948d04053",
+        "line": "c88180a29bcfba67eecd2bdf76c0c9fce9952302192ef90e9781f81a877fae88",
         # The grid includes the service weekday CSV header, hours_covered, and revised method text.
-        "grid": "c42b7503e19113c04701506d1f4dd351eda78a99af5c95d2bc0c53281ca8866c",
-        "delivery": "9f1d3a3bb5a6f2cdad4043b15e26dccf8784ac624c200a079b3cac04ca328f1d",
-        "line_rank": "7a79897502fd731a782b3fff72a9e0c44129b79ce492e228d981ec19cb34f866",
-        "stop_rank": "18b06c0e84a6549f31c4b6af0d8ba3462a1defc579d1d45aa7558b0fc042622b",
-        "departure_rank": "abb2042675178c6763ea5327c08ab725b7389c05b93aa5602fd9c0b0a56a298c",
+        "grid": "b71b776cf77e2a35ad9293d36285aade45ceb7086692b562712b8e7e07e1909c",
+        "delivery": "b5e2122b7216f8b58b6a2bacd812a3d1de841c13d8f13ac93075819a82c42ad5",
+        "line_rank": "f0a557bbbd89a83531bb513789e6c04314c5918f837dd8273922f7c5e244c407",
+        "stop_rank": "b56f0bee175e63a9433edc1fe66a6c8dab538e5b9d0268adf20e7de2af876620",
+        "departure_rank": "7be5e7bc0247676f85b5eec5a47a87f8cc761fdef4706d594bcc6f363f6b5b18",
     }
     answers = _long_range_answers(tmp_path, monkeypatch)
     assert {

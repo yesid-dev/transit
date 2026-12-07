@@ -77,7 +77,9 @@ CORRIDOR_EXCLUSIONS = {
     "invalid_scheduled_run": Text("Invalid scheduled run time", "Durée prévue invalide"),
     "negative_observed_run": Text("Negative observed run time", "Durée observée négative"),
     "excessive_observed_run": Text("Excessive observed run time", "Durée observée excessive"),
-    "capture_gap": Text("Runs across capture gaps", "Parcours touchés par une lacune de collecte"),
+    "capture_gap": Text(
+        "Runs across data interruptions", "Parcours touchés par une interruption de la réception"
+    ),
 }
 CORRIDOR_BASES = {
     "vehicle_stopped": Text("Runs from stopped vehicles", "Parcours de véhicules vus à l’arrêt"),
@@ -331,7 +333,7 @@ CLEAR_RUN = Family(
         "feed coverage. Runs with missing readings, equal timestamps or implausible times "
         "are left out.",
         "Utilise les signalements à deux arrêts consécutifs, de source comparable, avec une "
-        "collecte continue. Les parcours aux relevés manquants, aux heures identiques ou aux "
+        "réception continue. Les parcours aux relevés manquants, aux heures identiques ou aux "
         "durées invraisemblables sont exclus.",
     ),
     limits=Text(
@@ -515,22 +517,22 @@ CORRIDORS = Family(
     ),
     exclusions=Text(
         "Cancelled trips, lines without live data, segments missing an endpoint observation, "
-        "mismatched observation types and capture gaps are left out. Both stops must share "
+        "mismatched observation types and data interruptions are left out. Both stops must share "
         "the same observation basis (stopped vehicle, nearby GPS fix, exact agency report or "
         "passed-stop estimate). Runs with nonpositive scheduled time, negative observed time or "
         f"observed time above {MAX_SEGMENT_RUN_MULTIPLE} times the schedule are also excluded. "
-        "Every recorded trip or vehicle feed must cover the run with polls at most "
-        f"{MAX_POLL_SPACING_SECONDS} s apart and publication age at most "
-        f"{MAX_POLL_AGE_SECONDS} s plus the declared source lag.",
+        "Every recorded trip or vehicle feed must cover the run with readings at most "
+        f"{MAX_POLL_SPACING_SECONDS} s apart and publication age at most {MAX_POLL_AGE_SECONDS} s "
+        "plus the declared source lag.",
         "Les trajets annulés, les lignes sans données en direct, les segments sans observation "
         "aux deux extrémités, les observations de types non comparables et les interruptions de "
-        "collecte sont exclus. Les deux arrêts doivent reposer sur la même base d’observation "
+        "la réception sont exclus. Les deux arrêts doivent reposer sur la même base d’observation "
         "(véhicule à l’arrêt, GPS à proximité, rapport exact ou estimation après passage). Les "
         "parcours ayant une durée prévue nulle ou négative, une durée observée négative ou une "
         f"durée dépassant {MAX_SEGMENT_RUN_MULTIPLE} fois la durée prévue sont aussi exclus. "
         "Chaque flux de trajets ou de véhicules enregistré doit couvrir le parcours avec des "
-        f"relevés espacés d’au plus {MAX_POLL_SPACING_SECONDS}\u00a0s et une publication "
-        f"datant d’au plus {MAX_POLL_AGE_SECONDS}\u00a0s plus le décalage déclaré de la source.",
+        f"relevés espacés d’au plus {MAX_POLL_SPACING_SECONDS}\u00a0s et une publication datant "
+        f"d’au plus {MAX_POLL_AGE_SECONDS}\u00a0s plus le décalage déclaré de la source.",
     ),
     limits=Text(
         "It shows where vehicles lose time relative to the schedule, not the cause of delay or "

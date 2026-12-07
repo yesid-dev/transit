@@ -125,16 +125,15 @@ _FEED_HISTOGRAM_LIMITS = Text(
     "le 90e centile utilisent des classes de 1\u00a0s jusqu’à 10 minutes.",
 )
 _VEHICLE_SCORECARD_LIMITS = Text(
-    "Vehicle reporting time is inferred from captured positions rather than continuous "
-    "tracking. Each state extends to the next capture, capped at three reporting intervals "
-    "after its last sighting (or one interval for the final sighting), using that day’s "
-    "median spacing between feed publications; an hour filter keeps only time within that "
-    "local hour.",
-    "La durée de signalement est estimée à partir des positions captées plutôt que d’un suivi "
-    "continu. Chaque état se prolonge jusqu’à la collecte suivante, au plus trois intervalles "
-    "de signalement après sa dernière collecte (ou un intervalle pour la dernière), selon "
-    "l’écart médian entre les publications du flux ce jour-là; le filtre horaire ne retient "
-    "que la durée comprise dans cette heure locale.",
+    "Vehicle reporting time is inferred from received positions rather than continuous tracking. "
+    "Each state extends toward the vehicle’s next report, capped at three reporting intervals "
+    "after its last sighting (or one interval for the final sighting), using that day’s median "
+    "spacing between feed publications; an hour filter keeps only time within that local hour.",
+    "La durée de signalement est estimée à partir des positions reçues plutôt que d’un suivi "
+    "continu. Chaque état se prolonge jusqu’au relevé suivant du véhicule, au plus trois "
+    "intervalles de signalement après son dernier relevé (ou un intervalle pour le dernier), selon "
+    "l’écart médian entre les publications du flux ce jour-là; le filtre horaire ne retient que la "
+    "durée comprise dans cette heure locale.",
 )
 
 
@@ -776,23 +775,23 @@ SCORECARD_FAMILY = Family(
         "Les jours sans les données quotidiennes requises sont exclus.",
     ),
     limits=Text(
-        "This scorecard reflects only the public feeds Transit collected, not internal agency "
+        "This scorecard reflects only the public feeds Transit received, not internal agency "
         "systems.",
-        "Ce bilan porte uniquement sur les flux publics recueillis par Transit, et non sur les "
-        "systèmes internes de la société de transport.",
+        "Ce bilan porte uniquement sur les flux publics reçus par Transit, et non sur les systèmes "
+        "internes de la société de transport.",
     ),
     measures=(
         Measure(
             "poll_success",
             "share",
             Text(
-                "Share of capture attempts that returned a valid feed, including empty or "
+                "Share of attempts to receive a feed that returned a valid one, including empty or "
                 "unchanged replies.",
-                "Part des tentatives de collecte ayant renvoyé un flux valide, y compris les "
-                "flux vides ou inchangés.",
+                "Part des tentatives de réception ayant renvoyé un flux valide, y compris les flux "
+                "vides ou inchangés.",
             ),
             counts=Text(
-                "Counts capture attempts by outcome and tracks how often a feed came back empty.",
+                "Counts attempts by outcome and tracks how often a feed came back empty.",
                 "Compte les tentatives par résultat et suit la part des réponses vides.",
             ),
             exclusions=Text(
@@ -800,7 +799,7 @@ SCORECARD_FAMILY = Family(
                 "Les tentatives communes à deux journées ne comptent qu’une fois.",
             ),
             limits=Text(
-                "Feeds without recorded capture attempts have no measured share.",
+                "Feeds without recorded attempts have no measured share.",
                 "La part reste non mesurée pour les flux sans tentative enregistrée.",
             ),
             extra_tables=(FEED_POLLS,),
@@ -813,14 +812,14 @@ SCORECARD_FAMILY = Family(
                 "Temps entre deux changements successifs de l’horodatage publié par un flux.",
             ),
             counts=Text(
-                "Counts valid timestamped captures, intervals between updates and values over "
-                "10 minutes.",
-                "Compte les collectes valides horodatées, les intervalles entre mises à jour "
-                "et les valeurs dépassant 10 minutes.",
+                "Counts valid timestamped files received, intervals between updates and values "
+                "over 10 minutes.",
+                "Compte les fichiers reçus valides et horodatés, les intervalles entre mises à "
+                "jour et les valeurs dépassant 10 minutes.",
             ),
             exclusions=Text(
-                "Intervals crossing a capture gap of more than 2 minutes or moving backward in "
-                "time are left out. Updates use valid timestamped attempts, while all attempts "
+                "Intervals crossing a data interruption of more than 2 minutes or moving backward "
+                "in time are left out. Updates use valid timestamped attempts, while all attempts "
                 "(including errors) are checked for gaps.",
                 "Les intervalles qui traversent une interruption de plus de 2 minutes ou dont "
                 "l’horodatage recule sont exclus. Les mises à jour utilisent les tentatives "
@@ -828,11 +827,11 @@ SCORECARD_FAMILY = Family(
                 "repérer les interruptions.",
             ),
             limits=Text(
-                "Transit cannot see updates faster than its own polling interval: faster feeds "
-                "appear to update on every poll. " + _FEED_HISTOGRAM_LIMITS.en,
+                "How often data is received limits the updates Transit can see: faster feeds "
+                "appear to update each time data is received. " + _FEED_HISTOGRAM_LIMITS.en,
                 "Transit ne peut pas observer de mises à jour plus rapides que sa propre "
-                "fréquence de collecte\u00a0: un flux plus rapide semble se mettre à jour à "
-                "chaque collecte. " + _FEED_HISTOGRAM_LIMITS.fr,
+                "fréquence de réception\u00a0: un flux plus rapide semble se mettre à jour à "
+                "chaque réception. " + _FEED_HISTOGRAM_LIMITS.fr,
             ),
             extra_tables=(FEED_POLLS,),
         ),
@@ -840,20 +839,20 @@ SCORECARD_FAMILY = Family(
             "feed_age_at_capture",
             "seconds",
             Text(
-                "Elapsed time from when a feed says it was published to when Transit collected "
-                "it.",
-                "Temps écoulé entre l’horodatage publié par un flux et sa collecte par Transit.",
+                "Elapsed time from when a feed says it was published to when Transit received it.",
+                "Temps écoulé entre l’horodatage publié par un flux et sa réception par Transit.",
             ),
             counts=Text(
-                "Counts valid timestamped captures, measured ages and values over 10 minutes.",
-                "Compte les collectes valides horodatées, les âges mesurés et les valeurs "
+                "Counts valid timestamped files received, measured ages and values over 10 "
+                "minutes.",
+                "Compte les fichiers reçus valides et horodatés, les âges mesurés et les valeurs "
                 "dépassant 10 minutes.",
             ),
             exclusions=Text(
-                "Captures with a missing timestamp or a negative age are left out and counted "
-                "separately.",
-                "Les collectes sans horodatage ou dont l’âge est négatif sont exclues et "
-                "comptées à part.",
+                "Files received with a missing timestamp or a negative age are left out and "
+                "counted separately.",
+                "Les fichiers reçus sans horodatage ou dont l’âge est négatif sont exclus et "
+                "comptés à part.",
             ),
             limits=_FEED_HISTOGRAM_LIMITS,
             extra_tables=(FEED_POLLS,),
@@ -899,17 +898,17 @@ SCORECARD_FAMILY = Family(
                 "la part des trajets sur des lignes jamais vues dans la sélection.",
             ),
             exclusions=Text(
-                "Added trips, days with capture gaps and lines never seen in live data are left "
-                "out of the coverage rate.",
-                "Les trajets ajoutés, les jours touchés par une interruption de collecte et "
+                "Added trips, days with data interruptions and lines never seen in live data are "
+                "left out of the coverage rate.",
+                "Les trajets ajoutés, les jours touchés par une interruption de la réception et "
                 "les lignes jamais vues dans les données en direct sont exclus du taux.",
             ),
             limits=Text(
                 "A line only has to appear once in the selected dates to enter the live-tracked "
                 "group; unseen trips may reflect missing feeds rather than cancelled service. "
-                "Verified trip days can still confirm a line’s presence even when a capture "
-                "gap excludes that day from the rate. Hour uses scheduled trip start, and stop "
-                "filters keep trips serving that stop.",
+                "Verified trip days can still confirm a line’s presence even when a data "
+                "interruption excludes that day from the rate. Hour uses scheduled trip start, and "
+                "stop filters keep trips serving that stop.",
                 "Il suffit qu’une ligne apparaisse une fois aux dates choisies pour entrer "
                 "dans le groupe suivi en direct; un trajet absent peut refléter un manque du "
                 "flux plutôt qu’une annulation. Les jours vérifiés peuvent confirmer la "
@@ -976,8 +975,8 @@ SCORECARD_FAMILY = Family(
                 "The whole record was recomputed with this method on 22 November 2026. "
                 "Each horizon takes the latest forecast from its lower "
                 "lead bound up to the next horizon (exclusive), with the 30-minute bucket "
-                "ending before 40 minutes ahead. Trip-update capture must cover the lead window "
-                "continuously, and hour uses the observed local hour.",
+                "ending before 40 minutes ahead. Trip updates must keep arriving throughout the "
+                "lead window, and hour uses the observed local hour.",
                 "Elle ne vérifie que les arrêts où un véhicule a été observé à l’arrêt, et non "
                 "toutes les prévisions affichées aux usagers. Chaque horizon exige au moins "
                 f"{MIN_PREDICTION_SAMPLES} passages enregistrés. Les centiles "
@@ -986,7 +985,7 @@ SCORECARD_FAMILY = Family(
                 "le 22 novembre 2026. Chaque horizon retient la prévision la plus récente "
                 "entre son délai minimal et l’horizon "
                 "suivant, exclu; l’horizon de 30 minutes exclut les prévisions faites "
-                "40 minutes ou plus à l’avance. La collecte des mises à jour des trajets doit "
+                "40 minutes ou plus à l’avance. La réception des mises à jour des trajets doit "
                 "être continue pendant cette période, et l’heure suit l’heure locale observée.",
             ),
             extra_tables=(PREDICTION_SAMPLES,),
@@ -997,7 +996,7 @@ SCORECARD_FAMILY = Family(
         "counts": Text("Counts", "Effectifs"),
         "excluded": Text("Exclusions", "Exclusions"),
         "dimension_states": Text("States by dimension", "États par dimension"),
-        "capture_gap_days": Text("Capture-gap days", "Jours de collecte interrompue"),
+        "capture_gap_days": Text("Days with interrupted data", "Jours avec réception interrompue"),
     },
 )
 

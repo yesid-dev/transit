@@ -310,25 +310,25 @@ ALERT_COUNTS = Family(
     exclusions=Text(
         "Line and stop views include only alerts tagged with that line or stop by the agency; "
         "untagged alerts stay in the network total. Effect and cause use the agency’s published "
-        "labels. Zero means no matching alert appeared in the tracked record; networks without "
-        "alert capture are marked not tracked.",
+        "labels. Zero means no matching alert appeared in the tracked record; networks for which "
+        "Transit has no record of alerts are marked not tracked.",
         "Les vues par ligne et par arrêt retiennent uniquement les avis rattachés à cette ligne "
         "ou à cet arrêt par la société de transport; les autres restent dans le total du "
         "réseau. L’effet et la cause reprennent les libellés publiés par la société de "
-        "transport. Zéro indique qu’aucun avis correspondant n’a été enregistré; un réseau "
-        "sans collecte des avis est indiqué comme non suivi.",
+        "transport. Zéro indique qu’aucun avis correspondant n’a été enregistré; un réseau pour "
+        "lequel Transit n’a aucune archive des avis est indiqué comme non suivi.",
     ),
     limits=Text(
         "It cannot tell whether a disruption actually occurred on the street or how many riders "
         "it affected, only what notices were published. Published start and end times can "
-        "extend beyond the days an alert was collected. A missing bound falls back to the first "
-        "or last sighting of that version on its collection day, and archive gaps can miss "
-        "other notices.",
+        "extend beyond the days an alert was received. A missing bound falls back to the first or "
+        "last sighting of that version on the day it was received, and archive gaps can miss other "
+        "notices.",
         "Elle ne dit pas si une perturbation a réellement eu lieu sur le terrain ni combien "
         "d’usagers ont été touchés, seulement quels avis ont été publiés. Les bornes publiées "
-        "peuvent dépasser les jours de collecte de l’avis. Une borne manquante est remplacée "
-        "par la première ou la dernière observation de cette version ce jour-là, et les "
-        "lacunes des archives peuvent laisser d’autres avis de côté.",
+        "peuvent dépasser les jours de réception de l’avis. Une borne manquante est remplacée par "
+        "la première ou la dernière observation de cette version ce jour-là, et les lacunes des "
+        "archives peuvent laisser d’autres avis de côté.",
     ),
     measures=(
         Measure(
