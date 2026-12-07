@@ -292,7 +292,7 @@ export const vehicleDayBundle = formed(
 	recordSeriesBody.extend({ overall: recordMeasure.optional() }),
 );
 
-const delayDistributionBody = recordSeriesBody.extend({
+const delayDistributionBody = recordSeriesBody.omit({ label: true }).extend({
 	...state.shape,
 	measure: z.literal('delay_distribution'),
 	group: z.literal('delay_minute'),
@@ -383,7 +383,7 @@ export type RecordMeasure<M extends string = string> = string extends M
 export type RecordSeries<M extends string = string> = string extends M
 	? SeriesShape
 	: Omit<SeriesShape, 'cells'> & {
-			cells: (RecordCell<M> & Pick<SeriesShape['cells'][number], 'key'>)[];
+			cells: (RecordCell<M> & Pick<SeriesShape['cells'][number], 'key' | 'label'>)[];
 		};
 
 /** Every form a /measure or /ranking question can answer in; `form` tells them apart. */
@@ -475,7 +475,7 @@ export type ScorecardAnswer = z.infer<typeof scorecardAnswer>;
 const finderSeriesBody = recordEnvelope.extend({
 	info: recordSeriesBody.shape.info,
 	cells: z.array(
-		recordSeriesBody.shape.cells.element.extend({
+		recordSeriesBody.shape.cells.element.omit({ label: true }).extend({
 			evidence: rateCoverage.omit({ share_occupancy_readings: true }).extend({
 				counts: recordCounts,
 				excluded: z.object({ route_without_live_data: count.nullable().optional() }).optional(),

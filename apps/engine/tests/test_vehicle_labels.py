@@ -15,6 +15,14 @@ from conftest import FakeStoreIO
 from test_engine import Trip, _build_store, http
 from test_historical_measures import _write_table
 
+from transit_engine.answer_contract import (
+    BlockShiftsAnswer,
+    GpsIntegrityAnswer,
+    MeasureAnswer,
+    RankingAnswer,
+    SeriesAnswer,
+    violations,
+)
 from transit_engine.blocks import block_shifts
 from transit_engine.capture import provider_directory
 from transit_engine.clean_manifest import STOP_EVENTS, TRIP_DAYS, VEHICLE_POSITIONS
@@ -232,7 +240,14 @@ def test_sync_clean_mirrors_vehicle_labels_and_tolerates_missing_prefix(
     assert label_key in remote.downloaded
 
 
-def _prepare_vehicle_store(root: Path, city: str, day: date) -> Store:
+def _prepare_vehicle_store(
+    root: Path,
+    city: str,
+    day: date,
+    *,
+    include_blocks: bool = True,
+    long_first_vehicle: bool = False,
+) -> Store:
     trips = (
         Trip("t1", "L1", 0, "ran", None, True, (30, 60), 0, duration_minutes=30),
         Trip("t2", "L1", 0, "ran", None, True, (30, 60), 40, duration_minutes=30),
@@ -256,7 +271,7 @@ def _prepare_vehicle_store(root: Path, city: str, day: date) -> Store:
                 r[5],
                 datetime.fromtimestamp(float(r[6]), UTC),
                 "uuid-1" if str(r[0]) == "t1" else "uuid-2",
-                "B1",
+                "B1" if include_blocks else None,
             )
             for r in existing
         ]
@@ -271,8 +286,9 @@ def _prepare_vehicle_store(root: Path, city: str, day: date) -> Store:
             trip_rows,
             city=city,
         )
+        v1_end = t0 + (timedelta(hours=11) if long_first_vehicle else timedelta(minutes=30))
         vp_rows = [
-            ("uuid-1", "t1", "L1", t0, t0 + timedelta(minutes=30), 10, t0, t0, 0.0, 0.0),
+            ("uuid-1", "t1", "L1", t0, v1_end, 100 if long_first_vehicle else 10, t0, t0, 0.0, 0.0),
             (
                 "uuid-2",
                 "t2",
@@ -346,6 +362,8 @@ def test_engine_vehicle_answers_attach_labels_only_for_labelled_cities(
         # 2. /blocks (block mode and line mode)
         b_ans = block_shifts(store, city, day, block="B1")
         line_ans = block_shifts(store, city, day, line="L1")
+        assert violations(BlockShiftsAnswer, b_ans) == []
+        assert violations(BlockShiftsAnswer, line_ans) == []
         if city == "demo":
             assert [v.get("label") for v in b_ans["vehicles"]] == ["2204", "2602"]
             assert [t.get("vehicle_label") for t in b_ans["trips"]] == ["2204", "2602"]
@@ -381,6 +399,9 @@ def test_engine_vehicle_answers_attach_labels_only_for_labelled_cities(
             group="vehicle",
         )
         m_fleet = ask(store, q_fleet)
+        assert violations(MeasureAnswer, m_single, "vehicles") == []
+        assert violations(SeriesAnswer, m_series, "vehicles") == []
+        assert violations(SeriesAnswer, m_fleet, "vehicle_days_in_service") == []
         if city == "demo":
             assert m_single["label"] == "2204"
             assert m_series["label"] == "2204"
@@ -404,6 +425,7 @@ def test_engine_vehicle_answers_attach_labels_only_for_labelled_cities(
             ),
         )
         all_entries = [*r_ans["rows"], *r_ans["excluded"]]
+        assert violations(RankingAnswer, r_ans) == []
         assert {e["id"] for e in all_entries} == {"uuid-1", "uuid-2"}
         if city == "demo":
             assert {e["id"]: e.get("label") for e in all_entries} == {
@@ -415,6 +437,7 @@ def test_engine_vehicle_answers_attach_labels_only_for_labelled_cities(
 
         # 5. /gps-integrity examples
         gps = gps_integrity(store, city, day, day)
+        assert violations(GpsIntegrityAnswer, gps) == []
         assert gps["examples"]
         if city == "demo":
             assert gps["examples"][0]["vehicle_id"] == "uuid-1"

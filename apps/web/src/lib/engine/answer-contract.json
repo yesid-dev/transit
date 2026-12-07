@@ -177,6 +177,7 @@
       "type": "object",
       "properties": {
         "id": {"type": "string"},
+        "label": {"type": "string"},
         "kind": {
           "enum": ["block", "vehicle"]
         },
@@ -203,6 +204,10 @@
         "partners": {
           "type": "array",
           "items": {"type": "string"}
+        },
+        "partner_labels": {
+          "type": "object",
+          "additionalProperties": {"type": "string"}
         }
       },
       "required": ["id", "kind", "trip_count", "ran_count", "cancelled_count", "missing_count", "first_departure", "last_departure", "routes", "partners"],
@@ -307,6 +312,7 @@
             {"type": "null"}
           ]
         },
+        "vehicle_label": {"type": "string"},
         "state": {"type": "string"},
         "state_reason": {
           "anyOf": [
@@ -362,7 +368,8 @@
             {"type": "string"},
             {"type": "null"}
           ]
-        }
+        },
+        "swapped_from_vehicle_label": {"type": "string"}
       },
       "required": ["trip_id", "route_id", "direction_id", "block_id", "vehicle_id", "state", "state_reason", "route_has_live_data", "scheduled_start_seconds", "scheduled_end_seconds", "scheduled_start", "scheduled_end", "first_delay_seconds", "last_delay_seconds", "scheduled_layover_seconds", "swapped_from_vehicle"],
       "additionalProperties": false
@@ -880,6 +887,7 @@
       "type": "object",
       "properties": {
         "id": {"type": "string"},
+        "label": {"type": "string"},
         "classes": {
           "type": "array",
           "items": {"type": "string"}
@@ -1255,6 +1263,7 @@
           "enum": ["null_island", "out_of_bounds", "teleport_jump"]
         },
         "vehicle_id": {"type": "string"},
+        "vehicle_label": {"type": "string"},
         "route_id": {
           "anyOf": [
             {"type": "string"},
@@ -1469,6 +1478,7 @@
       "description": "An ungrouped /measure answer: one value for each measure asked.",
       "properties": {
         "measure": {"type": "string"},
+        "label": {"type": "string"},
         "value": {
           "type": "object",
           "additionalProperties": {
@@ -1792,6 +1802,7 @@
       "type": "object",
       "properties": {
         "id": {"type": "string"},
+        "label": {"type": "string"},
         "classes": {
           "type": "array",
           "items": {"type": "string"}
@@ -2281,6 +2292,7 @@
       "properties": {
         "measure": {"type": "string"},
         "group": {"type": "string"},
+        "label": {"type": "string"},
         "cells": {
           "type": "array",
           "items": {"$ref": "#/$defs/SeriesCell"}
@@ -2318,6 +2330,7 @@
             ]
           }
         },
+        "label": {"type": "string"},
         "value": {
           "type": "object",
           "additionalProperties": {
@@ -2688,6 +2701,7 @@
       "type": "object",
       "properties": {
         "vehicle_id": {"type": "string"},
+        "label": {"type": "string"},
         "trip_count": {"type": "integer"},
         "routes": {
           "type": "array",

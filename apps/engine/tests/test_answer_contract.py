@@ -15,20 +15,31 @@ from urllib.parse import parse_qsl
 import pytest
 from test_engine import THURSDAY, _build_store, http
 from test_question_behaviour import CITY, cases
+from test_vehicle_labels import (
+    _prepare_vehicle_store,
+    _setup_declarations,
+    _write_label_side_file,
+)
 
 from transit_engine import answer_contract
 from transit_engine.answer_contract import (
     TARGET,
+    BlockShiftsAnswer,
     DiagnosticEvidence,
     FleetSupplyAnswer,
+    GpsIntegrityAnswer,
     MeasureAnswer,
+    RankingAnswer,
+    SeriesAnswer,
     SeriesEvidence,
     WindowEvidence,
     answer_for,
     public_text,
     violations,
 )
-from transit_engine.measures.model import SELECTIONS, STATES
+from transit_engine.blocks import block_shifts
+from transit_engine.gps_integrity import gps_integrity
+from transit_engine.measures.model import SELECTIONS, STATES, VEHICLE_RANKING_DEFAULT
 from transit_engine.question_catalogue import QUESTIONS
 from transit_engine.server import Engine
 from transit_engine.store import Store
@@ -143,7 +154,8 @@ def test_the_export_is_closed_json_schema() -> None:
         assert node["additionalProperties"] is False, name
         assert set(node["required"]) <= set(node["properties"]), name
     assert contract["$defs"]["WindowEvidence"]["properties"]["days_pending"] == {
-        "type": "array", "items": {"type": "string"},
+        "type": "array",
+        "items": {"type": "string"},
     }
     assert contract["$defs"]["DiagnosticEvidence"]["properties"]["days_pending"] == {
         "type": "integer",
@@ -168,3 +180,72 @@ def test_every_ranking_exclusion_reason_has_a_state_in_the_contract() -> None:
     assert exclusion_reasons <= set(STATES)
     assert exclusion_reasons <= ranking_states
     assert set(contract["states"]) == set(STATES)
+
+
+def test_labelled_city_answers_conform_to_the_contract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every optional vehicle display label field is emitted on a labelled city and conforms."""
+    _setup_declarations(tmp_path, monkeypatch)
+    day = THURSDAY
+    labels = {"uuid-1": "2204", "uuid-2": "2602"}
+
+    blocked_root = tmp_path / "blocked"
+    store = _prepare_vehicle_store(blocked_root, "demo", day, long_first_vehicle=True)
+    _write_label_side_file(blocked_root, "demo", day, labels, version=store.cleaning_version)
+
+    base = f"city=demo&from={day}&to={day}"
+    answers = dict(
+        _answers(
+            store,
+            iter(
+                [
+                    ("/measure", f"{base}&measure=vehicles&vehicle=uuid-1"),
+                    (
+                        "/measure",
+                        f"{base}&measure=vehicles&vehicle=uuid-1&group=day&include_overall=1",
+                    ),
+                    ("/measure", f"{base}&measure=vehicle_days_in_service&group=vehicle"),
+                    ("/ranking", f"{base}&measure={VEHICLE_RANKING_DEFAULT}&kind=vehicle"),
+                ]
+            ),
+        )
+    )
+    single = answers[f"/measure?{base}&measure=vehicles&vehicle=uuid-1"]
+    series = answers[f"/measure?{base}&measure=vehicles&vehicle=uuid-1&group=day&include_overall=1"]
+    fleet = answers[f"/measure?{base}&measure=vehicle_days_in_service&group=vehicle"]
+    ranking = answers[f"/ranking?{base}&measure={VEHICLE_RANKING_DEFAULT}&kind=vehicle"]
+
+    assert single["label"] == "2204"
+    assert series["label"] == "2204"
+    assert series["overall"]["label"] == "2204"
+    assert {c["key"]["vehicle"]: c["label"] for c in fleet["cells"]} == labels
+    assert ranking["rows"] and all("label" in row for row in ranking["rows"])
+    assert ranking["excluded"] and all("label" in row for row in ranking["excluded"])
+
+    assert violations(MeasureAnswer, single, "vehicles") == []
+    assert violations(SeriesAnswer, series, "vehicles") == []
+    assert violations(SeriesAnswer, fleet, "vehicle_days_in_service") == []
+    assert violations(RankingAnswer, ranking) == []
+
+    by_block = block_shifts(store, "demo", day, block="B1")
+    by_line_blocks = block_shifts(store, "demo", day, line="L1")
+    assert by_block["trips"][0]["vehicle_label"] == "2204"
+    assert by_block["trips"][1]["swapped_from_vehicle_label"] == "2204"
+    assert [v["label"] for v in by_block["vehicles"]] == ["2204", "2602"]
+    assert by_line_blocks["candidates"][0]["partner_labels"] == labels
+    assert violations(BlockShiftsAnswer, by_block) == []
+    assert violations(BlockShiftsAnswer, by_line_blocks) == []
+
+    unblocked_root = tmp_path / "unblocked"
+    unblocked_store = _prepare_vehicle_store(unblocked_root, "demo", day, include_blocks=False)
+    _write_label_side_file(
+        unblocked_root, "demo", day, labels, version=unblocked_store.cleaning_version
+    )
+    by_line_vehicles = block_shifts(unblocked_store, "demo", day, line="L1")
+    assert {c["id"]: c["label"] for c in by_line_vehicles["candidates"]} == labels
+    assert violations(BlockShiftsAnswer, by_line_vehicles) == []
+
+    gps = gps_integrity(store, "demo", day, day)
+    assert gps["examples"][0]["vehicle_label"] == "2204"
+    assert violations(GpsIntegrityAnswer, gps) == []
