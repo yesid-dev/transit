@@ -15,8 +15,10 @@ from transit_ops.clean_day_inputs import (
     declaration_for,
     find_hour_packs,
     find_loose_captures,
+    hour_packs_present,
     merged_captures,
     read_loose_captures,
+    realtime_capture_present,
     without_packed,
 )
 from transit_ops.clean_day_output import version_key
@@ -45,6 +47,7 @@ class BackfillSummary:
     already_present: dict[str, list[str]] = field(default_factory=dict)
     not_built: dict[str, list[str]] = field(default_factory=dict)
     unmeasured: dict[str, list[str]] = field(default_factory=dict)
+    no_raw: dict[str, list[str]] = field(default_factory=dict)
     no_labels: dict[str, list[str]] = field(default_factory=dict)
     skipped_unlabelled: list[str] = field(default_factory=list)
     failed: dict[str, dict[str, str]] = field(default_factory=dict)
@@ -57,6 +60,7 @@ class BackfillSummary:
             "already_present": self.already_present,
             "not_built": self.not_built,
             "unmeasured": self.unmeasured,
+            "no_raw": self.no_raw,
             "no_labels": self.no_labels,
             "skipped_unlabelled": self.skipped_unlabelled,
             "failed": self.failed,
@@ -96,7 +100,7 @@ def _vehicle_position_captures(
     declaration: ProviderManifest,
     start: datetime,
     end: datetime,
-) -> Iterator[DayCapture | FeedPoll]:
+) -> Iterator[DayCapture | FeedPoll] | None:
     selections = [
         (manifest, family)
         for manifest, family in _capture_manifests(raw, raw_prefix, declaration, start, end)
@@ -116,6 +120,12 @@ def _vehicle_position_captures(
         )
         if capture.family == "vehicle_positions"
     ]
+    if not (
+        loose
+        or realtime_capture_present(selections, start, end)
+        or hour_packs_present(hours, start, end)
+    ):
+        return None
     return merged_captures(
         raw, raw_prefix, selections, start, end, read_loose_captures(raw, loose), hours
     )
@@ -126,20 +136,27 @@ def extract_day_vehicle_labels(
     raw_prefix: str,
     declaration: ProviderManifest,
     day: date,
-) -> dict[str, str]:
-    """Extract unique vehicle display labels for one service day from raw position captures."""
+) -> dict[str, str] | None:
+    """Extract unique vehicle display labels for one service day from raw position captures.
+
+    Returns ``None`` when no raw ``vehicle_positions`` captures exist in the service-day window.
+    """
     zone = ZoneInfo(declaration.provider.timezone)
     anchor = service_day_start(day, zone)
     margin = timedelta(seconds=SANITY_DELAY_SECONDS)
     start = anchor - margin
     end = capture_window_end(anchor, _OVERNIGHT_SERVICE_SECONDS)
     captures = _vehicle_position_captures(raw, raw_prefix, declaration, start, end)
+    if captures is None:
+        return None
 
     seen_payloads: dict[tuple[str, bytes], FeedPoll] = {}
-    observations: list[tuple[str | None, str | None]] = []
+    observations: set[tuple[str, str | None]] = set()
+    saw_capture = False
     for capture in captures:
         if not isinstance(capture, DayCapture) or capture.family != "vehicle_positions":
             continue
+        saw_capture = True
         poll, message = read_capture(capture, seen_payloads)
         if message is None or poll.result != "ok":
             continue
@@ -159,7 +176,9 @@ def extract_day_vehicle_labels(
                 continue
             dated = _parse_start_date(live.start_date)
             if dated == day or (dated is None and captured_local_date == day):
-                observations.append((live.vehicle_id, live.vehicle_label))
+                observations.add((live.vehicle_id, live.vehicle_label))
+    if not saw_capture:
+        return None
     return unique_vehicle_labels(observations)
 
 
@@ -211,6 +230,9 @@ def backfill_vehicle_labels(
                     summary.unmeasured.setdefault(provider_id, []).append(day_iso)
                     continue
                 labels = extract_day_vehicle_labels(raw, raw_prefix, declaration, day)
+                if labels is None:
+                    summary.no_raw.setdefault(provider_id, []).append(day_iso)
+                    continue
                 if not labels:
                     summary.no_labels.setdefault(provider_id, []).append(day_iso)
                     continue

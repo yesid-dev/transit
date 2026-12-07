@@ -1014,7 +1014,7 @@ def _build_clean_day(
     stopped_feeds: set[str] = set()
     nearby: dict[str, NearbyFeed] = {}
     polls: list[PollFacts] = []
-    label_observations: list[tuple[str, str]] = []
+    label_observations: set[tuple[str, str]] = set()
     prior_capture: datetime | None = None
     for capture in captures:
         if isinstance(capture, FeedPoll):
@@ -1142,7 +1142,7 @@ def _build_clean_day(
             ):
                 matched = trips.get(live.trip_id) if dated == day and live.trip_id else None
                 if live.vehicle_label is not None:
-                    label_observations.append((live.vehicle_id, live.vehicle_label))
+                    label_observations.add((live.vehicle_id, live.vehicle_label))
                 reading = vehicle_reading(
                     live,
                     captured,

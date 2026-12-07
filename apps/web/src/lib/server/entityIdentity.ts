@@ -109,6 +109,7 @@ async function liveVehicleIdentity(
 	tracked: boolean | undefined,
 	readLive: () => Promise<CaptureSnapshot | null>,
 	onLabel?: (label: string) => void,
+	onUnlabelledInLabelledSnapshot?: () => void,
 ): Promise<EntityIdentity> {
 	if (tracked === false) return 'missing';
 	const live = tracked ? await readLive().catch(() => null) : null;
@@ -123,6 +124,8 @@ async function liveVehicleIdentity(
 	const match = live.vehicle_positions.find((row) => (row.vehicle_id ?? row.id) === id);
 	if (match) {
 		if (match.label) onLabel?.(match.label);
+		else if (live.vehicle_positions.some((row) => Boolean(row.label)))
+			onUnlabelledInLabelledSnapshot?.();
 		return 'available';
 	}
 	return 'missing';
@@ -138,6 +141,14 @@ export async function vehicleIdentity(
 	onLabel?: (label: string) => void,
 ): Promise<EntityIdentity> {
 	const started = performance.now();
+	let liveMissingLabel = false;
+	let labelSeen = false;
+	const reportLabel = onLabel
+		? (label: string) => {
+				labelSeen = true;
+				onLabel(label);
+			}
+		: undefined;
 	const recent = getCachedVehicleIndex(scope.city, scope.visitorIp, signal).then(
 		(result): EntityIdentity => {
 			if (
@@ -148,14 +159,19 @@ export async function vehicleIdentity(
 				return 'unconfirmed';
 			const match = result.answer.vehicles.find((vehicle) => vehicle.id === id);
 			if (match) {
-				if (match.label) onLabel?.(match.label);
+				if (match.label) reportLabel?.(match.label);
 				return 'available';
 			}
 			return result.lastGood || result.cacheStale ? 'unconfirmed' : 'missing';
 		},
 	);
 	const checks = [
-		withinBootBudget(liveVehicleIdentity(id, tracked, readLive, onLabel), started),
+		withinBootBudget(
+			liveVehicleIdentity(id, tracked, readLive, reportLabel, () => {
+				liveMissingLabel = true;
+			}),
+			started,
+		),
 		withinBootBudget(recent, started),
 	] as const;
 	const settled = Promise.all(checks);
@@ -163,8 +179,11 @@ export async function vehicleIdentity(
 	const evidence = await Promise.race(
 		checks.map(async (check) => ((await check) === 'available' ? ('available' as const) : settled)),
 	);
-	if (evidence === 'available' || evidence.includes('available')) return 'available';
+	if (evidence === 'available' || evidence.includes('available')) {
+		if (reportLabel && liveMissingLabel && !labelSeen) await checks[1];
+		return 'available';
+	}
 	if (!evidence.includes('missing')) return 'unconfirmed';
-	const archive = await archivedIdentity('vehicle', id, clock, scope, onLabel);
+	const archive = await archivedIdentity('vehicle', id, clock, scope, reportLabel);
 	return archive === 'missing' && evidence[0] !== 'missing' ? 'unconfirmed' : archive;
 }

@@ -199,3 +199,60 @@ def test_backfill_vehicle_labels_is_idempotent_and_preserves_parquet_and_manifes
     assert result.exit_code == 0, result.output
     payload = json.loads(result.output)
     assert payload["already_present"] == {"demo": [DAY.isoformat()]}
+
+
+def test_backfill_vehicle_labels_reports_missing_raw_as_no_raw_and_exits_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw_root = tmp_path / "raw"
+    raw_root.mkdir()
+    clean_root = tmp_path / "clean"
+    day_no_raw = DAY
+    day_no_labels = DAY + timedelta(days=1)
+    _write_built_manifest(clean_root, day_no_raw)
+    _write_built_manifest(clean_root, day_no_labels)
+    _write_loose_vp(
+        raw_root,
+        datetime.combine(day_no_labels, time(12, 0), ZONE).astimezone(UTC),
+        [("uuid-1", None)],
+    )
+
+    monkeypatch.setattr(
+        "transit_ops.vehicle_labels_backfill.declaration_for",
+        lambda _provider_id: _manifest(labelled=True),
+    )
+    monkeypatch.setattr(clean_day_inputs, "declaration_for", lambda _: _manifest())
+
+    summary = backfill_vehicle_labels(
+        str(raw_root),
+        str(clean_root),
+        first=day_no_raw.isoformat(),
+        last=day_no_labels.isoformat(),
+        providers=["demo"],
+    )
+    assert summary.no_raw == {"demo": [day_no_raw.isoformat()]}
+    assert summary.no_labels == {"demo": [day_no_labels.isoformat()]}
+    assert summary.failed == {}
+
+    runner = CliRunner()
+    result = runner.invoke(
+        app,
+        [
+            "backfill-vehicle-labels",
+            "--source",
+            str(raw_root),
+            "--dest",
+            str(clean_root),
+            "--provider",
+            "demo",
+            "--from",
+            day_no_raw.isoformat(),
+            "--to",
+            day_no_labels.isoformat(),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["no_raw"] == {"demo": [day_no_raw.isoformat()]}
+    assert payload["no_labels"] == {"demo": [day_no_labels.isoformat()]}
+    assert payload["failed"] == {}
