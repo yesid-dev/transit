@@ -636,7 +636,7 @@ function manyCitiesCatalog(count = 39) {
   };
 }
 
-test("39-city probe and web smoke stay under the 100/60s visitor limit while checking all live feeds", async () => {
+test("39-city probe and web smoke check every eligible city and stay at or below 85 admissions per 60s", async () => {
   let clock = Date.parse(captured) + 20_000;
   const startClock = clock;
   const wait = async (ms: number) => {
@@ -651,6 +651,7 @@ test("39-city probe and web smoke stay under the 100/60s visitor limit while che
   const recordSeen = new Set<string>();
   let inFlightAdmitted = 0;
   let maxInFlightAdmitted = 0;
+  let maxWindowAdmissions = 0;
 
   const admit = (count: number): Response | null => {
     const windowStart = clock - 60_000;
@@ -665,6 +666,7 @@ test("39-city probe and web smoke stay under the 100/60s visitor limit while che
         );
       }
       admissions.push(clock);
+      maxWindowAdmissions = Math.max(maxWindowAdmissions, admissions.length);
     }
     return null;
   };
@@ -758,27 +760,29 @@ test("39-city probe and web smoke stay under the 100/60s visitor limit while che
   assert.equal(liveSeen.size, 39);
   assert.equal(tripsSeen.size, 39);
   assert.equal(basemapSeen.size, 39);
-  assert.equal(downloadsSeen.size, RECORD_ROTATION_COUNT);
-  assert.equal(recordSeen.size, RECORD_ROTATION_COUNT);
-  assert.ok(downloadsSeen.has("city-01"));
-  assert.ok(recordSeen.has("city-01"));
+  assert.equal(downloadsSeen.size, 39);
+  assert.equal(recordSeen.size, 39);
+  assert.ok(maxWindowAdmissions <= 85, `Expected <= 85 admissions per 60 s, got ${maxWindowAdmissions}`);
   assert.ok(maxInFlightAdmitted <= 20, `Expected bounded concurrency <= 20, got ${maxInFlightAdmitted}`);
-  assert.ok(clock - startClock < 90_000, `Expected smoke run < 90 s, got ${clock - startClock} ms`);
+  assert.ok(clock - startClock < 140_000, `Expected full smoke < 140 s, got ${clock - startClock} ms`);
 });
 
-test("historical rotation covers all 39 cities across windows while keeping shape and warm-up checks intact", async () => {
+test("scheduled probe rotation covers all 39 cities across 10 runs while keeping shape and warm-up checks intact", async () => {
   const catalog = manyCitiesCatalog(39);
   const allDownloads = new Set<string>();
   const allRecords = new Set<string>();
 
+  // Irregular multi-hour spacing simulates dropped cron firings while run slots advance sequentially.
   for (let slot = 0; slot < 10; slot += 1) {
-    let clock = Date.parse(captured) + slot * ROTATION_WINDOW_MS;
+    let clock = Date.parse(captured) + slot * (5 * 3_600_000 + 7 * ROTATION_WINDOW_MS);
     const freshAt = () => new Date(clock - 10_000).toISOString();
     const runDownloads = new Set<string>();
     const runRecords = new Set<string>();
     const failures = await probeV2({
       dataOrigin: "https://data.example",
       requireFresh: true,
+      historicalLimit: RECORD_ROTATION_COUNT,
+      rotationSlot: 100 + slot,
       now: () => clock,
       wait: async (ms) => {
         clock += ms;
@@ -842,6 +846,8 @@ test("historical rotation covers all 39 cities across windows while keeping shap
 
   const failuresWithBrokenAndWarm = await probeV2({
     dataOrigin: "https://data.example",
+    historicalLimit: RECORD_ROTATION_COUNT,
+    rotationSlot: 0,
     now: () => warmClock,
     wait: async (ms) => {
       warmClock += ms;

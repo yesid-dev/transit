@@ -140,10 +140,13 @@ test("failure to deliver the alert is a failing probe, never a green result", as
   );
 });
 
-test("39-city scheduled probe and retry stay inside the 100/60s visitor limit and 3-minute job budget", async () => {
+test("39-city scheduled probe rotates 5 historical cities and retry stays inside 85/60s and the 5-minute job budget", async () => {
   let clock = Date.parse("2026-12-07T13:04:00Z");
   const startClock = clock;
   const admissions = [];
+  let maxWindowAdmissions = 0;
+  const downloadsSeen = new Set();
+  const recordSeen = new Set();
   const alerts = [];
   const providers = Array.from({ length: 39 }, (_, i) => ({
     id: `city-${String(i + 1).padStart(2, "0")}`,
@@ -165,12 +168,14 @@ test("39-city scheduled probe and retry stay inside the 100/60s visitor limit an
         );
       }
       admissions.push(clock);
+      maxWindowAdmissions = Math.max(maxWindowAdmissions, admissions.length);
     }
     return null;
   };
 
   const result = await probeSites({
     now: () => clock,
+    rotationSlot: 42,
     pause: async (ms) => {
       clock += ms;
     },
@@ -232,8 +237,10 @@ test("39-city scheduled probe and retry stay inside the 100/60s visitor limit an
         });
       }
       if (endpoint === "download") {
+        downloadsSeen.add(id);
         return Response.json({ city: id, service_date: "2026-12-06", status: "complete", files: [{}] });
       }
+      recordSeen.add(id);
       return Response.json({
         city: id,
         from: "2026-12-06",
@@ -247,5 +254,8 @@ test("39-city scheduled probe and retry stay inside the 100/60s visitor limit an
   assert.equal(alerts[0][0], "fire");
   assert.doesNotMatch(alerts[0][3], /\(busy\)/);
   assert.match(alerts[0][3], /v2 city-20 fresh live failed \(stale\)/);
+  assert.equal(downloadsSeen.size, 5);
+  assert.equal(recordSeen.size, 5);
+  assert.ok(maxWindowAdmissions <= 85, `Expected <= 85 admissions per 60 s, got ${maxWindowAdmissions}`);
   assert.ok(clock - startClock < 150_000, `Expected retry run < 150 s, got ${clock - startClock} ms`);
 });

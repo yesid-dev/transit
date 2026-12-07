@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   DATA_ORIGIN,
   RECORDED_PAGE_ADMISSION_COST,
+  RECORD_ROTATION_COUNT,
   WEB_ORIGIN,
   createPacer,
   probeV2,
@@ -31,12 +32,19 @@ export const SITE_CHECKS = [
   { name: "transit-data", url: DATA_ORIGIN, kind: "data-v2" },
 ];
 
+/** @param {string | undefined} raw */
+function parseRunSlot(raw) {
+  if (!/^[1-9]\d*$/.test(raw ?? "")) return undefined;
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) ? parsed : undefined;
+}
+
 /**
  * @param {SiteCheck} check
  * @param {typeof fetch} fetchFn
- * @param {{ now: () => number, pause: (ms: number) => Promise<unknown>, pacer: ReturnType<typeof createPacer> }} runtime
+ * @param {{ now: () => number, pause: (ms: number) => Promise<unknown>, pacer: ReturnType<typeof createPacer>, rotationSlot: number | undefined }} runtime
  */
-async function checkSite(check, fetchFn, { now, pause, pacer }) {
+async function checkSite(check, fetchFn, { now, pause, pacer, rotationSlot }) {
   try {
     if (check.kind === "health") return probeWebHealth({ fetchFn, webOrigin: new URL(check.url).origin });
     if (check.kind === "data-v2") {
@@ -48,6 +56,8 @@ async function checkSite(check, fetchFn, { now, pause, pacer }) {
           now,
           wait: pause,
           pacer,
+          historicalLimit: RECORD_ROTATION_COUNT,
+          rotationSlot,
         })
       ).join(", ") || null;
     }
@@ -77,7 +87,7 @@ async function checkSite(check, fetchFn, { now, pause, pacer }) {
 }
 
 /**
- * @param {{ checks?: SiteCheck[], fetchFn?: typeof fetch, alert: (...args: string[]) => unknown, pause?: (ms: number) => Promise<unknown>, now?: () => number }} options
+ * @param {{ checks?: SiteCheck[], fetchFn?: typeof fetch, alert: (...args: string[]) => unknown, pause?: (ms: number) => Promise<unknown>, now?: () => number, rotationSlot?: number }} options
  */
 export async function probeSites({
   checks = SITE_CHECKS,
@@ -85,9 +95,10 @@ export async function probeSites({
   alert,
   pause = sleep,
   now = Date.now,
+  rotationSlot = parseRunSlot(process.env.GITHUB_RUN_NUMBER),
 }) {
   const pacer = createPacer({ now, wait: pause });
-  const runtime = { now, pause, pacer };
+  const runtime = { now, pause, pacer, rotationSlot };
   const failures = (
     await Promise.all(
       checks.map(async (check) => {

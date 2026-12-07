@@ -33,6 +33,7 @@ test("the workflow has only the exercised read-only entrypoints and no contact/b
     );
   }
   assert.doesNotMatch(workflow, /\b(?:curl|wget|sendmail|mailx)\b/i);
+  assert.match(workflow, /^\s+sites:\n(?:.+\n)*?\s+timeout-minutes:\s+5$/m);
   assert.equal("probeContact" in weekly, false);
 });
 

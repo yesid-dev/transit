@@ -94,15 +94,22 @@ function createPool(limit) {
 
 /**
  * Pick a deterministic slice of eligible cities for per-city Record and dated-download checks.
- * Always includes the default city when eligible and rotates through the remaining cities across
- * 15-minute windows so every run stays well inside the visitor budget and the 3-minute job limit.
+ * Always includes the default city when eligible and steps through the remaining cities by run
+ * slot (or 15-minute clock window when no run slot is supplied).
  * @param {string[]} eligibleIds
  * @param {string | undefined} defaultId
  * @param {number} timeMs
  * @param {number} [limit]
+ * @param {number} [rotationSlot]
  */
-export function selectHistoricalCities(eligibleIds, defaultId, timeMs, limit = RECORD_ROTATION_COUNT) {
-  if (eligibleIds.length <= limit) return new Set(eligibleIds);
+export function selectHistoricalCities(
+  eligibleIds,
+  defaultId,
+  timeMs,
+  limit = RECORD_ROTATION_COUNT,
+  rotationSlot = undefined,
+) {
+  if (!(limit < eligibleIds.length)) return new Set(eligibleIds);
   const selected = new Set();
   const hasDefault = typeof defaultId === "string" && eligibleIds.includes(defaultId);
   if (hasDefault) selected.add(defaultId);
@@ -110,7 +117,9 @@ export function selectHistoricalCities(eligibleIds, defaultId, timeMs, limit = R
   const slots = limit - selected.size;
   if (slots <= 0 || pool.length === 0) return selected;
   const batches = Math.ceil(pool.length / slots);
-  const slot = Math.floor(Math.max(0, timeMs) / ROTATION_WINDOW_MS);
+  const slot = Number.isInteger(rotationSlot) && rotationSlot >= 0
+    ? rotationSlot
+    : Math.floor(Math.max(0, timeMs) / ROTATION_WINDOW_MS);
   const offset = (slot % batches) * slots;
   for (let i = 0; i < slots && i < pool.length; i += 1) {
     selected.add(pool[(offset + i) % pool.length]);
@@ -329,7 +338,7 @@ export async function probeWebPages({
   return results.filter(Boolean);
 }
 
-/** @param {{ fetchFn?: typeof fetch; dataOrigin?: string; requireFresh?: boolean; now?: () => number; wait?: (ms: number) => Promise<unknown>; pacer?: RequestPacer; historicalLimit?: number }} [options] */
+/** @param {{ fetchFn?: typeof fetch; dataOrigin?: string; requireFresh?: boolean; now?: () => number; wait?: (ms: number) => Promise<unknown>; pacer?: RequestPacer; historicalLimit?: number; rotationSlot?: number }} [options] */
 export async function probeV2({
   fetchFn = fetch,
   dataOrigin = DATA_ORIGIN,
@@ -337,7 +346,8 @@ export async function probeV2({
   now = Date.now,
   wait = delay,
   pacer = createPacer({ now, wait }),
-  historicalLimit = RECORD_ROTATION_COUNT,
+  historicalLimit = Number.POSITIVE_INFINITY,
+  rotationSlot = undefined,
 } = {}) {
   const root = `${dataOrigin}/v2`;
   let catalog;
@@ -384,6 +394,7 @@ export async function probeV2({
     catalog.default_provider,
     selectionTime,
     historicalLimit,
+    rotationSlot,
   );
 
   const admittedPool = createPool(MAX_ADMITTED_CONCURRENCY);
@@ -545,7 +556,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const service = process.env.V2_WEB_SERVICE || undefined;
   const pacer = createPacer();
   const result = await Promise.all([
-    probeV2({ dataOrigin, pacer }),
+    probeV2({ dataOrigin, pacer, historicalLimit: Number.POSITIVE_INFINITY }),
     probeWebHealth({ webOrigin, commit: process.argv[2], service }),
     probeWebPages({ dataOrigin, webOrigin, pacer }),
   ]);

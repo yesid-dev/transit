@@ -279,10 +279,20 @@ test("a failed staging deployment alerts without a production rollback and names
   }
 });
 
-test("staging policy check followed by 39-city smoke stays under the 100/60s visitor limit", async () => {
+test("staging policy check followed by 39-city smoke covers all eligible cities and stays <= 85 smoke admissions per 60s", async () => {
   const sha = "a".repeat(40);
   let clock = Date.parse("2026-12-07T14:00:00Z");
+  const startClock = clock;
   const admissions = [];
+  const smokeAdmissions = [];
+  let inSmoke = false;
+  let maxSmokeWindow = 0;
+  let maxTotalWindow = 0;
+  const liveSeen = new Set();
+  const tripsSeen = new Set();
+  const basemapSeen = new Set();
+  const downloadsSeen = new Set();
+  const recordSeen = new Set();
   const providers = Array.from({ length: 39 }, (_, i) => {
     const id = `city-${String(i + 1).padStart(2, "0")}`;
     return {
@@ -295,6 +305,7 @@ test("staging policy check followed by 39-city smoke stays under the 100/60s vis
   });
   const admit = (count) => {
     while (admissions.length > 0 && admissions[0] <= clock - 60_000) admissions.shift();
+    while (smokeAdmissions.length > 0 && smokeAdmissions[0] <= clock - 60_000) smokeAdmissions.shift();
     for (let i = 0; i < count; i += 1) {
       if (admissions.length >= 100) {
         return Response.json(
@@ -303,6 +314,11 @@ test("staging policy check followed by 39-city smoke stays under the 100/60s vis
         );
       }
       admissions.push(clock);
+      maxTotalWindow = Math.max(maxTotalWindow, admissions.length);
+      if (inSmoke) {
+        smokeAdmissions.push(clock);
+        maxSmokeWindow = Math.max(maxSmokeWindow, smokeAdmissions.length);
+      }
     }
     return null;
   };
@@ -339,6 +355,7 @@ test("staging policy check followed by 39-city smoke stays under the 100/60s vis
     }
     const [, , id, endpoint] = pathname.split("/");
     if (endpoint === "basemap") {
+      basemapSeen.add(id);
       return new Response("PMTiles", {
         status: 206,
         headers: { "content-range": "bytes 0-6/1234", "x-transit-source": "clean" },
@@ -353,6 +370,7 @@ test("staging policy check followed by 39-city smoke stays under the 100/60s vis
       read_failed: false,
     };
     if (endpoint === "live") {
+      liveSeen.add(id);
       return Response.json({
         version: 2,
         city: id,
@@ -363,6 +381,7 @@ test("staging policy check followed by 39-city smoke stays under the 100/60s vis
       });
     }
     if (endpoint === "live-trips") {
+      tripsSeen.add(id);
       return Response.json({
         version: 2,
         city: id,
@@ -371,8 +390,10 @@ test("staging policy check followed by 39-city smoke stays under the 100/60s vis
       });
     }
     if (endpoint === "download") {
+      downloadsSeen.add(id);
       return Response.json({ city: id, service_date: "2026-12-06", status: "complete", files: [{}] });
     }
+    recordSeen.add(id);
     return Response.json({
       city: id,
       from: "2026-12-06",
@@ -382,10 +403,20 @@ test("staging policy check followed by 39-city smoke stays under the 100/60s vis
   };
 
   await verifySitePolicy("staging", fetcher);
+  inSmoke = true;
   await smoke("staging", sha, fetcher, {
     now: () => clock,
     wait: async (ms) => {
       clock += ms;
     },
   });
+
+  assert.equal(liveSeen.size, 39);
+  assert.equal(tripsSeen.size, 39);
+  assert.equal(basemapSeen.size, 39);
+  assert.equal(downloadsSeen.size, 39);
+  assert.equal(recordSeen.size, 39);
+  assert.ok(maxSmokeWindow <= 85, `Expected smoke <= 85 admissions per 60 s, got ${maxSmokeWindow}`);
+  assert.ok(maxTotalWindow < 100, `Expected policy + smoke < 100 admissions per 60 s, got ${maxTotalWindow}`);
+  assert.ok(clock - startClock < 140_000, `Expected full smoke < 140 s, got ${clock - startClock} ms`);
 });

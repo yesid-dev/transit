@@ -24,7 +24,7 @@ export async function smoke(target, sha, fetchFn = fetch, { now, wait } = {}) {
   const pacer = createPacer({ now, wait });
   const failures = (
     await Promise.all([
-      probeV2({ fetchFn, dataOrigin, now, wait, pacer }),
+      probeV2({ fetchFn, dataOrigin, now, wait, pacer, historicalLimit: Number.POSITIVE_INFINITY }),
       probeWebHealth({ fetchFn, webOrigin: origin, commit: sha, service }),
       probeWebPages({ fetchFn, dataOrigin, webOrigin: origin, now, wait, pacer }),
     ])
