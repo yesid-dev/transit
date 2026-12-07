@@ -8,6 +8,7 @@ import {
 	formatDateKey,
 	formatRelativeSeconds,
 	formatUtc,
+	frenchFirstDayParts,
 	providerLocalDateKey,
 	readerDateParts,
 } from '#lib/utils/time.ts';
@@ -217,10 +218,12 @@ export function relativeReportAge(seconds: number, locale: Locale) {
 	);
 }
 
+/** "Tue 1", "mar. 1er": French writes the first of the month "1er" even without the month. */
 export function serviceWeekday(day: string, locale: Locale) {
-	return intl
+	const parts = intl
 		.dateTime(locale, { weekday: 'short', day: 'numeric', timeZone: 'UTC' })
-		.format(new Date(day));
+		.formatToParts(new Date(day));
+	return (locale === 'fr' ? frenchFirstDayParts(parts) : parts).map((part) => part.value).join('');
 }
 
 export function predictedIn(predictedAt: number, now: number, locale: Locale) {
