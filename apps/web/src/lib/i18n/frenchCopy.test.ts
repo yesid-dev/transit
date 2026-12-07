@@ -9,6 +9,9 @@ const properNouns = ['English', 'Cloudflare Web Analytics', 'Plausible Analytics
 const forbidden =
 	/\b(?:Contains|pipeline|gate|trips?|voyages?|Slowest|BUILD|English|proxy|rollup|bus-moments|hors-norme)\b|chaîne de traitement|registre des méthodes|génération de publication|filigran[ée]|dépassement physique|transport routier|\bvers (?:est|ouest|nord|sud)\b/gi;
 
+// A breaking space before ":" lets the colon open the next line at narrow widths.
+const breakingColon = / :(?!\/)|^:/;
+
 /**
  * Québec glossary and typography (fix wave W6). Each class is one error a reviewer found on
  * screen: the word riders would misread, or the slip a French reader notices.
@@ -45,9 +48,8 @@ const glossary: [RegExp, string, exceptIn?: RegExp][] = [
 	],
 	// Typography: a no-break space before "%" and ":", and the typographic apostrophe.
 	[/\d%|\d %/, 'no no-break space before %'],
-	// A breaking space before ":" lets the colon open the next line at narrow widths.
 	// The legal pages keep their reviewed wording, checked by fingerprint (legalDate.test.ts).
-	[/ :(?!\/)|^:/, 'breaking space before :', /^features\/legal\//],
+	[breakingColon, 'breaking space before :', /^features\/legal\//],
 	// "?" and "!" take a no-break space before them, like ":".
 	[/\p{L}[?!](?=\s|$)/u, 'no no-break space before ? or !'],
 	[/\p{L}'\p{L}/u, 'straight apostrophe'],
@@ -91,8 +93,8 @@ function svelteMarkupExpressions(raw: string): string {
 	return found.join('\n');
 }
 
-function sourceFiles() {
-	const root = fileURLToPath(new URL('../', import.meta.url));
+function sourceFiles(directory = '../') {
+	const root = fileURLToPath(new URL(directory, import.meta.url));
 	const files = readdirSync(root, { recursive: true, withFileTypes: true })
 		.filter(
 			(entry) =>
@@ -191,6 +193,16 @@ describe('French copy', () => {
 		);
 		expect(findings).toEqual([]);
 	});
+});
+
+it('keeps a no-break space before colons in route copy', () => {
+	const { root, files } = sourceFiles('../../routes/');
+	const strings = files.flatMap(frenchStrings);
+	expect(strings.length).toBeGreaterThan(0);
+	const findings = strings
+		.filter(({ text }) => breakingColon.test(text))
+		.map(({ path, text }) => `${path.slice(root.length).replaceAll('\\', '/')}: ${text}`);
+	expect(findings).toEqual([]);
 });
 
 describe('the glossary patterns', () => {

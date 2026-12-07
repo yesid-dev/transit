@@ -46,7 +46,7 @@
 		...additionalFields,
 		{
 			key: 'capture',
-			label: locale === 'fr' ? 'Dernière collecte' : 'Last capture',
+			label: locale === 'fr' ? 'Dernière réception' : 'Last received',
 			text: captureText ?? vehiclePositionsCapture(captureAge, locale),
 			links: [
 				...(healthLink ? [{ href: healthLink, label: t.dataHealth }] : []),

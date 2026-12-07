@@ -119,8 +119,8 @@ export const METRIC_SUMMARIES: Readonly<
 			en: 'Span of trip first appearances',
 		},
 		oneLiner: {
-			fr: 'L’écart entre la plus précoce et la plus tardive des premières collectes de trajets d’une ligne pour un jour de service GTFS. Il ne prouve ni des départs réels ni une période de fonctionnement continu.',
-			en: 'The gap between the earliest and latest first captured reports of a route’s trips for one GTFS service day. It establishes neither real departures nor continuous operation.',
+			fr: 'L’écart entre le plus précoce et le plus tardif des premiers relevés reçus pour les trajets d’une ligne pour un jour de service GTFS. Il ne prouve ni des départs réels ni une période de fonctionnement continu.',
+			en: 'The gap between the earliest and latest first received reports of a route’s trips for one GTFS service day. It establishes neither real departures nor continuous operation.',
 		},
 	},
 	occupancy: {

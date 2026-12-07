@@ -173,7 +173,7 @@ Who a late or missing value is owed to. The agency's only when the live answer s
 _Avoid_: fault, blame, outage owner
 
 **Capture coverage**:
-The share of a period during which Transit held a fresh, usable copy of a feed. It describes Transit's own capture, not the agency's service.
+The share of a period during which Transit held a fresh, usable copy of a feed. It describes Transit's own capture, not the agency's service. Screens do not say capture: they say data received (FR _données reçues_).
 _Avoid_: uptime, feed health (that is the live state)
 
 **Publication age**:

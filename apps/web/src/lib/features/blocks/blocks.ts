@@ -78,8 +78,8 @@ const REASON_COPY: Record<string, [string, string]> = {
 		'Une table propre pour cette date de service est incomplète.',
 	],
 	no_raw_captures: [
-		'No raw realtime captures were archived for this service date.',
-		'Aucune capture brute en temps réel n’a été archivée pour cette date de service.',
+		'No raw live data was archived for this service date.',
+		'Aucune donnée brute en direct n’a été archivée pour cette date de service.',
 	],
 	no_schedule_edition: [
 		'No GTFS timetable edition was archived for this service date.',

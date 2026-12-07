@@ -131,7 +131,9 @@ describe('FleetSupplyScreen', () => {
 		expect(view.getByText('OC Transpo, Ottawa')).toBeTruthy();
 		expect(view.getAllByText('78').length).toBeGreaterThan(0);
 		expect(view.getByText('-7')).toBeTruthy();
-		expect(view.getByText(/1 of 2 time slots fell below 80%/i)).toBeTruthy();
+		expect(
+			view.getByText(/In 1 of 2 time slots, vehicle positions were received for less than 80%/i),
+		).toBeTruthy();
 		await fireEvent.click(view.getByRole('button', { name: 'Download' }));
 		const csvLink = view.getByRole('link', { name: /CSV/i });
 		expect(csvLink.getAttribute('href')).toContain('/fleet-supply/record.csv');
@@ -139,5 +141,23 @@ describe('FleetSupplyScreen', () => {
 		const toggle = view.getByRole('button', { name: /Table/i });
 		await fireEvent.click(toggle);
 		expect(view.getAllByText('Not measured').length).toBeGreaterThan(0);
+	});
+
+	it('writes one slot in the singular in French', () => {
+		const view = render(FleetSupplyScreen, {
+			props: {
+				city: 'octranspo',
+				provider,
+				date: '2026-11-26',
+				step: 60,
+				supply: { kind: 'answer', answer: measuredSupply },
+				locale: 'fr',
+			},
+		});
+
+		const words = view.container.textContent!.replace(/\s+/g, ' ');
+		expect(words).toContain('1 plage sur 2 mesurée (données reçues');
+		expect(words).toContain('1 plage sur 2 mesurée.');
+		expect(words).toContain('Dans 1 plage sur 2,');
 	});
 });

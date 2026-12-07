@@ -138,8 +138,8 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 			fr: 'Transparent sur ses propres chiffres',
 		},
 		description: {
-			en: 'One definition for every number, how many of each day’s service hours Transit captured, whether missing data comes from vehicles that did not report or from a feed that was unavailable, checks on reported vehicle positions, cleaned files to download, one catalog for querying every published day with your own tools, queries you can run in your browser, and a public API for live arrivals at several stops at once.',
-			fr: 'Une seule définition pour chaque chiffre, la part des heures de service que Transit a captées chaque jour, l’origine des données manquantes (véhicules qui n’ont rien transmis ou flux indisponible), la vérification des positions signalées par les véhicules, des fichiers nettoyés à télécharger, un catalogue pour interroger tous les jours publiés avec vos propres outils, des requêtes à lancer dans votre navigateur et une API publique des passages en direct à plusieurs arrêts à la fois.',
+			en: 'One definition for every number, how many of each day’s service hours Transit received data for, whether missing data comes from vehicles that did not report or from a feed that was unavailable, checks on reported vehicle positions, cleaned files to download, one catalog for querying every published day with your own tools, queries you can run in your browser, and a public API for live arrivals at several stops at once.',
+			fr: 'Une seule définition pour chaque chiffre, la part des heures de service de chaque jour pour lesquelles Transit a reçu des données, l’origine des données manquantes (véhicules qui n’ont rien transmis ou flux indisponible), la vérification des positions signalées par les véhicules, des fichiers nettoyés à télécharger, un catalogue pour interroger tous les jours publiés avec vos propres outils, des requêtes à lancer dans votre navigateur et une API publique des passages en direct à plusieurs arrêts à la fois.',
 		},
 		screens: ['metrics', 'status', 'download'],
 	},

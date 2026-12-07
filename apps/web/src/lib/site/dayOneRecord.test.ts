@@ -108,12 +108,12 @@ describe('dayOneRecordNotice', () => {
 		const url = at('/?provider=city-b&frameMode=record');
 		expect(dayOneRecordNotice(url, dayOne, 'en')).toEqual({
 			title: 'No full day recorded yet',
-			text: 'Capture started 5 December 2026. The first full-day record will appear after that service day closes.',
+			text: 'Transit started receiving data on 5 December 2026. The first full-day record will appear after that service day closes.',
 			live: { href: '/?provider=city-b&frameMode=live', label: 'View Live now' },
 		});
 		expect(dayOneRecordNotice(at('/fr?provider=city-b&frameMode=record'), dayOne, 'fr')).toEqual({
 			title: 'Aucune journée complète pour l’instant',
-			text: 'La collecte a commencé le 5 décembre 2026. Le premier bilan quotidien paraîtra après la fin de cette journée de service.',
+			text: 'Transit reçoit des données depuis le 5 décembre 2026. Le premier bilan quotidien paraîtra après la fin de cette journée de service.',
 			live: { href: '/fr?provider=city-b&frameMode=live', label: 'Voir En direct' },
 		});
 	});
@@ -122,10 +122,10 @@ describe('dayOneRecordNotice', () => {
 		const undated = { ...dayOne, record_from: null };
 		const url = at('/?provider=city-b&frameMode=record');
 		expect(dayOneRecordNotice(url, undated, 'en')?.text).toBe(
-			'Capture has started. The first full-day record will appear after the first service day closes.',
+			'Transit has started receiving data. The first full-day record will appear after the first service day closes.',
 		);
 		expect(dayOneRecordNotice(url, undated, 'fr')?.text).toBe(
-			'La collecte a commencé. Le premier bilan quotidien paraîtra après la fin de la première journée de service.',
+			'Transit a commencé à recevoir des données. Le premier bilan quotidien paraîtra après la fin de la première journée de service.',
 		);
 	});
 
@@ -164,7 +164,7 @@ describe('dayOneRecordNotice', () => {
 
 	it('offers no Live link for a city without live feeds', () => {
 		const notice = dayOneRecordNotice(at('/?provider=city-b'), noLive, 'en');
-		expect(notice?.text).toContain('Capture started 5 December 2026.');
+		expect(notice?.text).toContain('Transit started receiving data on 5 December 2026.');
 		expect(notice?.live).toBeNull();
 	});
 });

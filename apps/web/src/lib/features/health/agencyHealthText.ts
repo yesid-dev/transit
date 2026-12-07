@@ -617,7 +617,7 @@ export function collectionGapRows(answer: ScorecardAnswer, locale: Locale) {
 	const affected = [...new Set([...days_not_measured, ...interrupted])].sort();
 	return affected.map((day) => {
 		const reason = interrupted.has(day)
-			? choose(locale, 'Collection interrupted', 'Collecte interrompue')
+			? choose(locale, 'Data interrupted', 'Réception interrompue')
 			: healthReason(days_not_measured_reasons[day], locale);
 		return {
 			id: day,
@@ -635,14 +635,14 @@ export function collectionGaps(answer: ScorecardAnswer, locale: Locale) {
 	if (!affected.length) return null;
 	const days = affected.map((day) => {
 		const reason = interrupted.has(day)
-			? choose(locale, 'collection interrupted', 'collecte interrompue')
+			? choose(locale, 'data interrupted', 'réception interrompue')
 			: healthReason(days_not_measured_reasons[day], locale);
 		return `${compactServiceDay(day, locale)} (${reason})`;
 	});
 	return choose(
 		locale,
-		`Days with a gap in collection: ${days.join(', ')}.`,
-		`Jours avec une lacune de collecte\u00a0: ${days.join(', ')}.`,
+		`Days with a gap in data received: ${days.join(', ')}.`,
+		`Lacunes dans les données reçues\u00a0: ${days.join(', ')}.`,
 	);
 }
 

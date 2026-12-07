@@ -54,7 +54,7 @@ const screens: readonly ScreenCase[] = [
 		path: '/status',
 		locale: 'en',
 		redirectsFirstDayToLive: true,
-		firstDayLandmark: (page) => visibleArticle(page, 'Each feed, at its last capture'),
+		firstDayLandmark: (page) => visibleArticle(page, 'When each feed was last received'),
 		recordedLandmark: (page) => visibleArticle(page, 'About these figures'),
 	},
 	{

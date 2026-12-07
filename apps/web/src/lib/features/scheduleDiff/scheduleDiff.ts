@@ -103,7 +103,7 @@ const DAY_REASON_COPY: Record<string, [string, string]> = {
 	invalid_manifest: ['receipt unreadable', 'reçu illisible'],
 	file_missing: ['schedule file missing', 'fichier d’horaire manquant'],
 	size_mismatch: ['schedule file incomplete', 'fichier d’horaire incomplet'],
-	no_raw_captures: ['no raw capture archive', 'aucune archive de capture'],
+	no_raw_captures: ['no raw live data archive', 'aucune archive de données en direct'],
 	no_schedule_edition: ['no GTFS timetable archived', 'aucun horaire GTFS archivé'],
 	schedule_archive_unreadable: ['GTFS timetable unreadable', 'horaire GTFS illisible'],
 };

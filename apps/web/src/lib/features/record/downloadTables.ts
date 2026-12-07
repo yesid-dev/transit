@@ -20,7 +20,7 @@ export const downloadTables = {
 		fr: 'Une ligne par version et source d’avis, avec le texte, les lignes et les arrêts touchés.',
 	},
 	feed_polls: {
-		en: 'One row per feed check, with the capture time, result and size.',
+		en: 'One row per feed check, with the time, result and size.',
 		fr: 'Une ligne par vérification de flux, avec l’heure, le résultat et la taille.',
 	},
 	prediction_samples: {

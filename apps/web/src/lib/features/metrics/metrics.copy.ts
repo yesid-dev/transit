@@ -29,8 +29,8 @@ export const metricsCopy = defineCopy({
 			howWeMeasure: {
 				label: 'Comment on mesure (vaut pour chaque indicateur)',
 				serviceDay: {
-					heading: 'Jour de collecte ou jour de service',
-					body: 'Les résumés historiques de retard utilisent le jour local de collecte du fournisseur. Les comptes et plages de service gardent le jour de service GTFS. Les heures d’horaire peuvent dépasser 24:00\u00a0: ce sont des durées écoulées depuis midi local moins 12 heures. Les mesures en direct décrivent les données actuelles; chaque famille conserve sa propre période et ses limites.',
+					heading: 'Jour de réception ou jour de service',
+					body: 'Les résumés historiques de retard utilisent le jour local du fournisseur où les données ont été reçues. Les comptes et plages de service gardent le jour de service GTFS. Les heures d’horaire peuvent dépasser 24:00\u00a0: ce sont des durées écoulées depuis midi local moins 12 heures. Les mesures en direct décrivent les données actuelles; chaque famille conserve sa propre période et ses limites.',
 				},
 				confidenceInterval: {
 					heading: 'Lire un intervalle de confiance',
@@ -170,8 +170,8 @@ export const metricsCopy = defineCopy({
 			howWeMeasure: {
 				label: 'How we measure (applies to every measure)',
 				serviceDay: {
-					heading: 'Collection day vs service day',
-					body: 'Historical delay summaries use the provider-local collection day. Service counts and spans retain the GTFS service day. Schedule times can exceed 24:00: they are elapsed durations from local noon minus 12 hours. Live measures describe the current live data; each family retains its own period and coverage limits.',
+					heading: 'Day received vs service day',
+					body: 'Historical delay summaries use the provider-local day the data was received. Service counts and spans retain the GTFS service day. Schedule times can exceed 24:00: they are elapsed durations from local noon minus 12 hours. Live measures describe the current live data; each family retains its own period and coverage limits.',
 				},
 				confidenceInterval: {
 					heading: 'Reading a confidence interval',

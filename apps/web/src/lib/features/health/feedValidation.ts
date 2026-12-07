@@ -41,8 +41,8 @@ const REASONS: Record<string, Copy> = {
 		fr: 'Cette ville n’a aucun flux GTFS-Realtime à vérifier.',
 	},
 	no_recent_polls: {
-		en: 'No capture from the last 24 hours was available to check.',
-		fr: 'Aucune collecte des 24 dernières heures n’était disponible pour la vérification.',
+		en: 'No file received in the last 24 hours was available to check.',
+		fr: 'Aucun fichier reçu au cours des 24 dernières heures n’était disponible pour la vérification.',
 	},
 	validator_timeout: {
 		en: 'The validator ran out of time before it finished.',

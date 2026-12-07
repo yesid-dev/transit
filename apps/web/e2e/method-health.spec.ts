@@ -462,11 +462,11 @@ test('Data health reads late feed details, expected cadence and the schedule', a
 	await expect(main.locator('[data-slot="screen-answer"]')).toContainText(
 		'live feeds are fresh. Late: Service alerts.',
 	);
-	await expect(main.getByRole('cell', { name: /^Late: last received 2\smin ago$/u })).toBeVisible();
-	const capture = main.getByRole('table', { name: 'Each feed, at its last capture' });
+	await expect(main.getByRole('cell', { name: /^Late: last updated 2\smin ago$/u })).toBeVisible();
+	const capture = main.getByRole('table', { name: 'When each feed was last received' });
 	await expect(capture.getByRole('columnheader')).toHaveText([
 		'Feed',
-		'Last capture',
+		'Last received',
 		'Expected',
 		'State',
 	]);
@@ -497,7 +497,7 @@ test('Data health opens the agency figures from a previously copied Network link
 	);
 	expect(csvText(await csv.body())).toBe(
 		'Measure ID,Measure,Value,Data source and licence,Licence URL\r\n' +
-			'poll_success,Successful captures,2026-11-11,"STM open data, computed by Transit",\r\n',
+			'poll_success,Successful receptions,2026-11-11,"STM open data, computed by Transit",\r\n',
 	);
 });
 
@@ -704,13 +704,13 @@ for (const width of [390, 1024, 1440]) {
 				? [
 						'Présent',
 						'Manquant (Fichier manquant)',
-						'Non mesuré (Transit n’a collecté aucune donnée source)',
+						'Non mesuré (Transit n’a reçu aucune donnée source)',
 						'Non mesuré (Aucune édition de l’horaire)',
 					]
 				: [
 						'Present',
 						'Missing (File missing)',
-						'Not measured (Transit collected no source data)',
+						'Not measured (Transit received no source data)',
 						'Not measured (No schedule edition)',
 					]) {
 				await expect(table.getByRole('cell', { name: state, exact: true }).first()).toBeAttached();
@@ -730,14 +730,14 @@ for (const width of [390, 1024, 1440]) {
 							'Données des véhicules',
 							'Précision des prévisions d’arrivée',
 							'Vérifications réussies des flux',
-							'Âge des flux à la collecte',
+							'Âge du flux à la réception',
 						]
 					: [
 							'Live trip coverage',
 							'Details in vehicle reports',
 							'Arrival prediction accuracy',
 							'Feed check success',
-							'Feed age at capture',
+							'Age of the feed when received',
 						],
 			);
 			for (const href of await files.evaluateAll((links) =>

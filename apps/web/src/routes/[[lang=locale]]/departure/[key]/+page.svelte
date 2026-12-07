@@ -588,8 +588,8 @@
 							key: 'missed',
 							label: t('Cancelled and missing departures', 'Départs annulés et manquants'),
 							text: t(
-								'Cancelled: the agency announced it. Missing: it was scheduled and no vehicle was seen during continuous capture.',
-								'Annulé\u00a0: annoncé par la société de transport. Manquant : départ prévu, sans véhicule vu en collecte continue.',
+								'Cancelled: the agency announced it. Missing: it was scheduled and no vehicle was seen while live data kept arriving.',
+								'Annulé\u00a0: annoncé par la société de transport. Manquant\u00a0: départ prévu, sans véhicule vu alors que les données en direct arrivaient sans interruption.',
 							),
 						},
 						{ key: 'means', label: term.means, text: term.definition },

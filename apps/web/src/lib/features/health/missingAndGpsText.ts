@@ -53,8 +53,8 @@ export function missingDataFacts(
 						)
 					: choose(
 							locale,
-							'Hours with continuous live feed capture',
-							'Heures avec capture continue des flux en direct',
+							'Hours when live data kept arriving',
+							'Heures où les données en direct arrivaient sans interruption',
 						),
 		});
 	}
@@ -113,8 +113,8 @@ export function missingDataFacts(
 			detail:
 				choose(
 					locale,
-					`${tally(stops.feed_down, locale)} stop arrivals with no usable feed captured`,
-					`${tally(stops.feed_down, locale)} passages sans flux utilisable capté`,
+					`${tally(stops.feed_down, locale)} stop arrivals with no usable feed received`,
+					`${tally(stops.feed_down, locale)} passages sans flux utilisable reçu`,
 				) + tripDownNote,
 		});
 	}

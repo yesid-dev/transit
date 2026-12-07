@@ -496,8 +496,8 @@
 				{
 					key: 'untracked',
 					label: t(
-						'Days Transit did not collect notices',
-						'Jours où Transit n’a pas collecté les avis',
+						'Days Transit has no record of notices',
+						'Jours où Transit n’a aucune archive des avis',
 					),
 					text: untracked.join(' · '),
 				},
@@ -556,8 +556,8 @@
 		healthLink={localizeHref('/status', locale, data.city)}
 		errorLink={localizeHref('/metrics', locale, data.city) + '#about-transit'}
 		scope={t(
-			'Notices in effect at this moment, in the latest feed capture.',
-			'Les avis en vigueur en ce moment, dans le dernier relevé du flux.',
+			'Notices in effect at this moment, in the data Transit last received.',
+			'Les avis en vigueur en ce moment, dans les dernières données reçues.',
 		)}
 		statusLabel={t('How a notice counts', 'Quand un avis compte')}
 		definition={t(

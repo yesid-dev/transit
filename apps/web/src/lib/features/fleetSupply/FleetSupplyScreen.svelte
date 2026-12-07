@@ -23,7 +23,7 @@
 	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import type { EngineResult, FleetSupply } from '#lib/server/engine.ts';
 	import { recordStart } from '#lib/site/frameState.ts';
-	import { frenchAgency, recordCitation } from '#lib/site/presenter.ts';
+	import { frenchAgency, recordCitation, singularCount } from '#lib/site/presenter.ts';
 	import CiteBlock from '#lib/features/record/CiteBlock.svelte';
 	import RecordActionGroup from '#lib/features/record/RecordActionGroup.svelte';
 	import RecordAnswer from '#lib/features/record/RecordAnswer.svelte';
@@ -137,6 +137,9 @@
 		coverage: string;
 	};
 
+	const frenchSlots = (count: number) => (singularCount(count, locale) ? 'plage' : 'plages');
+	const frenchMeasured = (count: number) => (singularCount(count, locale) ? 'mesurée' : 'mesurées');
+
 	const slotColumns = $derived<DataTableColumn<SlotRow>[]>([
 		{ key: 'scheduled', header: t('Scheduled', 'Prévus'), numeric: true, cell: slotScheduled },
 		{ key: 'active', header: t('In service', 'En service'), numeric: true, cell: slotActive },
@@ -150,7 +153,12 @@
 		},
 		{ key: 'cancelled', header: t('Cancelled', 'Annulés'), numeric: true, cell: slotCancelled },
 		{ key: 'missing', header: t('Missing', 'Manquants'), numeric: true, cell: slotMissing },
-		{ key: 'coverage', header: t('Capture', 'Capture'), numeric: true, cell: slotCoverage },
+		{
+			key: 'coverage',
+			header: t('Data received', 'Données reçues'),
+			numeric: true,
+			cell: slotCoverage,
+		},
 	]);
 </script>
 
@@ -367,8 +375,8 @@
 								`${tally(summary.distinct_vehicles_in_service, locale)} véhicules distincts`,
 							),
 							coverage: t(
-								`${summary.measured_slots} of ${summary.total_slots} slots measured (${formatCoveragePercent(summary.capture_coverage_share, locale)} capture).`,
-								`${summary.measured_slots} plages sur ${summary.total_slots} mesurées (capture de ${formatCoveragePercent(summary.capture_coverage_share, locale)}).`,
+								`${summary.measured_slots} of ${summary.total_slots} slots measured (data received for ${formatCoveragePercent(summary.capture_coverage_share, locale)} of the time).`,
+								`${summary.measured_slots} ${frenchSlots(summary.measured_slots)} sur ${summary.total_slots} ${frenchMeasured(summary.measured_slots)} (données reçues pendant ${formatCoveragePercent(summary.capture_coverage_share, locale)} du temps).`,
 							),
 						}}
 						actions={csvHref ? recordActions : undefined}
@@ -441,8 +449,8 @@
 								versions=""
 								{locale}
 								sample={`${answer.service_date} (${formatDayType(answer.day_type, locale)}) · ${t(
-									`Mean capture coverage ${formatCoveragePercent(summary.capture_coverage_share, locale)}. ${summary.measured_slots} of ${summary.total_slots} slots measured.`,
-									`Couverture de capture moyenne de ${formatCoveragePercent(summary.capture_coverage_share, locale)}. ${summary.measured_slots} plages sur ${summary.total_slots} mesurées.`,
+									`Data received for ${formatCoveragePercent(summary.capture_coverage_share, locale)} of the time on average. ${summary.measured_slots} of ${summary.total_slots} slots measured.`,
+									`Données reçues pendant ${formatCoveragePercent(summary.capture_coverage_share, locale)} du temps en moyenne. ${summary.measured_slots} ${frenchSlots(summary.measured_slots)} sur ${summary.total_slots} ${frenchMeasured(summary.measured_slots)}.`,
 								)}`}
 							/>
 						{/snippet}
@@ -499,8 +507,8 @@
 							<p class="text-small text-muted-foreground">
 								<StateMark state="not_measured" {locale} />
 								{t(
-									`${summary.unmeasured_slots} of ${summary.total_slots} time slots fell below ${formatCoveragePercent(answer.evidence.min_slot_coverage_share, locale)} vehicle-position capture coverage and are left unmeasured instead of counted as zero.`,
-									`${summary.unmeasured_slots} plages sur ${summary.total_slots} avaient une couverture de capture inférieure à ${formatCoveragePercent(answer.evidence.min_slot_coverage_share, locale)} et restent non mesurées au lieu d’être comptées comme zéro.`,
+									`In ${summary.unmeasured_slots} of ${summary.total_slots} time slots, vehicle positions were received for less than ${formatCoveragePercent(answer.evidence.min_slot_coverage_share, locale)} of the time. Vehicles in service are left unmeasured there instead of counted as zero.`,
+									`Dans ${summary.unmeasured_slots} ${frenchSlots(summary.unmeasured_slots)} sur ${summary.total_slots}, les positions des véhicules ont été reçues pendant moins de ${formatCoveragePercent(answer.evidence.min_slot_coverage_share, locale)} du temps. Les véhicules en service y restent non mesurés au lieu d’être comptés comme zéro.`,
 								)}
 							</p>
 						{/if}

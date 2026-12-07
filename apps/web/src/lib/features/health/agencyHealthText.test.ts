@@ -566,10 +566,10 @@ describe('the agency scorecard in plain words', () => {
 
 describe('gaps in collection', () => {
 	it.each([
-		['en', 'Days with a gap in collection: 24 Nov (Transit collected no source data).'],
+		['en', 'Days with a gap in data received: 24 Nov (Transit received no source data).'],
 		[
 			'fr',
-			'Jours avec une lacune de collecte\u00a0: 24 nov. (Transit n’a collecté aucune donnée source).',
+			'Lacunes dans les données reçues\u00a0: 24 nov. (Transit n’a reçu aucune donnée source).',
 		],
 	] as const)('names each day and its reason in %s', (locale, sentence) => {
 		const checks = scorecard('poll_success', {}, {}, {});
@@ -582,8 +582,8 @@ describe('gaps in collection', () => {
 				label: locale === 'fr' ? '24 nov.' : '24 Nov',
 				reason:
 					locale === 'fr'
-						? 'Transit n’a collecté aucune donnée source'
-						: 'Transit collected no source data',
+						? 'Transit n’a reçu aucune donnée source'
+						: 'Transit received no source data',
 			},
 		]);
 	});
@@ -592,7 +592,7 @@ describe('gaps in collection', () => {
 		expect(collectionGaps(checks, 'en')).toBeNull();
 		checks.evidence.capture_gap_days.poll_success = ['2026-11-24'];
 		expect(collectionGaps(checks, 'en')).toBe(
-			'Days with a gap in collection: 24 Nov (collection interrupted).',
+			'Days with a gap in data received: 24 Nov (data interrupted).',
 		);
 	});
 });
@@ -672,8 +672,8 @@ it.each([
 );
 
 it.each([
-	['en', 'Not tracked: Transit did not collect STM’s notices on these dates.'],
-	['fr', 'Non suivi\u00a0: Transit n’a pas collecté les avis de la STM à ces dates.'],
+	['en', 'Not tracked: Transit has no record of STM’s notices for these dates.'],
+	['fr', 'Non suivi\u00a0: Transit n’a aucune archive des avis de la STM pour ces dates.'],
 ] as const)('separates dates without alerts from a city never collected in %s', (locale, line) => {
 	expect(alertsNotTrackedOnDates({ name: 'STM', frenchOf: 'de la STM' }, locale)).toBe(line);
 	expect(alertsNotTrackedOnDates({ name: 'STM', frenchOf: 'de la STM' }, locale)).not.toBe(

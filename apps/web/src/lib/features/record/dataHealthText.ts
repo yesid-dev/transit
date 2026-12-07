@@ -29,10 +29,7 @@ const reasons: Record<string, [string, string]> = {
 		'File size differs from the file list',
 		'La taille du fichier diffère de la liste de fichiers',
 	],
-	no_raw_captures: [
-		'Transit collected no source data',
-		'Transit n’a collecté aucune donnée source',
-	],
+	no_raw_captures: ['Transit received no source data', 'Transit n’a reçu aucune donnée source'],
 	no_schedule_edition: ['No schedule edition', 'Aucune édition de l’horaire'],
 	schedule_archive_unreadable: [
 		'Transit could not read the archived timetable',

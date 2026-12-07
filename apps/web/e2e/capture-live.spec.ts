@@ -152,8 +152,8 @@ test('Live alerts display capture evidence and distinguish unsupported coverage'
 		});
 		await expect(about).toContainText(
 			fr
-				? 'Les avis en vigueur en ce moment, dans le dernier relevé du flux.'
-				: 'Notices in effect at this moment, in the latest feed capture.',
+				? 'Les avis en vigueur en ce moment, dans les dernières données reçues.'
+				: 'Notices in effect at this moment, in the data Transit last received.',
 		);
 		await expect(about).toContainText(fr ? 'Quand un avis compte' : 'How a notice counts');
 		await expect(about).toContainText(
@@ -248,7 +248,7 @@ test('data health distinguishes an aged capture from an unavailable response', a
 	await page.clock.runFor(21_000);
 	await expect(
 		// A cell on wide screens, the row's value on a phone.
-		page.getByText(/^Late: last received \d+\smin ago$/u).first(),
+		page.getByText(/^Late: last updated \d+\smin ago$/u).first(),
 	).toBeVisible();
 	missing = true;
 	await page.clock.runFor(21_000);

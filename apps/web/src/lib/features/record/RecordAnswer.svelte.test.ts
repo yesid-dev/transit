@@ -107,13 +107,13 @@ describe('RecordAnswer', () => {
 				evidence: {
 					sample: '1,000 stop arrivals, 1 day',
 					hours: '14 of 20 service hrs covered (partial day)',
-					notice: 'Partial day: 14 of 20 scheduled service hours had live capture.',
+					notice: 'Partial day: 14 of 20 scheduled service hours had live data.',
 				},
 			},
 		});
 		expect(view.getByText('14 of 20 service hrs covered (partial day)')).toBeTruthy();
 		expect(
-			view.getByText('Partial day: 14 of 20 scheduled service hours had live capture.'),
+			view.getByText('Partial day: 14 of 20 scheduled service hours had live data.'),
 		).toBeTruthy();
 	});
 });

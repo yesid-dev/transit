@@ -133,11 +133,11 @@
 			(days === 1
 				? t(
 						`: ${tableLabel}, one file per table for that day.`,
-						` : ${tableLabel}, un fichier par table ce jour-là.`,
+						`\u00a0: ${tableLabel}, un fichier par table ce jour-là.`,
 					)
 				: t(
 						`: ${tableLabel}, one file for each of the ${tally(days, locale)} days.`,
-						` : ${tableLabel}, un fichier par jour sur ${tally(days, locale)} jours.`,
+						`\u00a0: ${tableLabel}, un fichier par jour sur ${tally(days, locale)} jours.`,
 					))
 		);
 	}
@@ -461,8 +461,8 @@
 						{:else}
 							<p>
 								{t(
-									'Transit did not collect notices on some or all of these dates.',
-									'Transit n’a pas collecté les avis à certaines de ces dates ou à toutes ces dates.',
+									'Transit has no record of notices for some or all of these dates.',
+									'Les archives de Transit ne contiennent pas les avis de certaines de ces dates ou de toutes ces dates.',
 								)}
 							</p>
 						{/if}

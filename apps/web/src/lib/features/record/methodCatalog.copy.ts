@@ -19,7 +19,7 @@ export const methodCopy = {
 			paragraphs: [
 				'When trips are unconfirmed or stop counts fall below the minimum sample, Transit does not guess. It shows a range for unconfirmed trips, or Too few to judge when counts are too small.',
 				'On the Record page, the threshold explorer also lets you test stricter or wider early and late limits and optionally count announced cancelled stops as late, while keeping the canonical 1 minute early to 5 minutes late headline separate.',
-				'Transit also separates whose gap you see. Feeds an agency does not release are marked Not published, while captures Transit missed are marked Missing.',
+				'Transit also separates whose gap you see. Feeds an agency does not release are marked Not published, while data Transit did not receive is marked Missing.',
 			],
 		},
 		glance: {
@@ -131,7 +131,7 @@ export const methodCopy = {
 			paragraphs: [
 				'Quand des trajets ne sont pas confirmés ou que les passages sont sous l’échantillon minimal, Transit ne devine pas. Il affiche une plage pour les trajets non confirmés, ou Trop peu de données pour conclure.',
 				'Sur la page du bilan, l’explorateur de seuils permet aussi de tester des limites d’avance et de retard plus strictes ou plus larges et d’inclure les arrêts annulés annoncés comme en retard, tout en gardant la mesure principale de 1 minute d’avance à 5 minutes de retard bien distincte.',
-				'Transit distingue aussi l’origine de chaque manque. Ce que la société de transport ne publie pas est marqué Non publié\u00a0; ce que Transit n’a pas capté est marqué Manquant.',
+				'Transit distingue aussi l’origine de chaque manque. Ce que la société de transport ne publie pas est marqué Non publié\u00a0; ce que Transit n’a pas reçu est marqué Manquant.',
 			],
 		},
 		glance: {

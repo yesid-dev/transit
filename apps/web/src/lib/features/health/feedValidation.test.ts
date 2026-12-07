@@ -102,7 +102,7 @@ describe('the feed audit wording', () => {
 	it.each([
 		['no_schedule_edition', 'Transit has no timetable file to check for this date.'],
 		['no_realtime_feeds', 'This city has no GTFS-Realtime feed to check.'],
-		['no_recent_polls', 'No capture from the last 24 hours was available to check.'],
+		['no_recent_polls', 'No file received in the last 24 hours was available to check.'],
 		['skipped', 'This part of the audit was not run.'],
 		['validator_timeout', 'The validator ran out of time before it finished.'],
 		['validator_failed', 'The validator stopped before it finished.'],
