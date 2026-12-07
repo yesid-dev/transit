@@ -541,7 +541,6 @@ describe('warm-default-views 12-city scalability', () => {
 		const oneProvider = [providers[0]!];
 		const lines: Record<string, unknown>[] = [];
 		const baseFetcher = makeFakeFetcher(oneProvider);
-		const urlAttempts = new Map<string, number>();
 		const result = await runWarm(['--max-minutes', '10'], {
 			env: {
 				ENGINE_CLEAN_ROOT: cleanRoot,
@@ -556,22 +555,16 @@ describe('warm-default-views 12-city scalability', () => {
 			fetcher: async (address, options) => {
 				const url = new URL(address);
 				if (url.pathname !== '/v2/cities') {
-					const count = (urlAttempts.get(url.href) ?? 0) + 1;
-					urlAttempts.set(url.href, count);
-					// Busy 4 times per URL so the batch yields under sustained pressure (10 total)
-					// without exhausting a single URL's retry cap.
-					if (count <= 4) {
-						return Response.json(
-							{ message: 'busy, try again' },
-							{
-								status: 503,
-								headers: {
-									'retry-after': '2',
-									'x-transit-warm-reason': 'visitor_active',
-								},
+					return Response.json(
+						{ message: 'busy, try again' },
+						{
+							status: 503,
+							headers: {
+								'retry-after': '2',
+								'x-transit-warm-reason': 'visitor_active',
 							},
-						);
-					}
+						},
+					);
 				}
 				return baseFetcher(address, options);
 			},
@@ -584,6 +577,45 @@ describe('warm-default-views 12-city scalability', () => {
 		expect(lines.some((entry) => entry.warmRefusalReason === 'visitor_active')).toBe(true);
 		const summary = lines.at(-1);
 		expect(summary?.coldCities).toEqual(['alpha']);
+	});
+
+	it('keeps warming a city when views succeed after occasional busy retries', async () => {
+		let clock = 0;
+		const attempts = new Map<string, number>();
+		const urls = Array.from({ length: 12 }, (_, idx) => `https://example.test/v2/demo/${idx + 1}`);
+		const result = await warmQuestions(urls, {
+			now: () => clock,
+			pacingMs: 0,
+			maxBusyRetries: 4,
+			maxBatchBusyRetries: 3,
+			wait: async (ms) => {
+				clock += ms;
+			},
+			fetcher: async (address) => {
+				const key = String(address);
+				const count = (attempts.get(key) ?? 0) + 1;
+				attempts.set(key, count);
+				if (count === 1) {
+					return Response.json(
+						{ message: 'busy, try again' },
+						{
+							status: 503,
+							headers: {
+								'retry-after': '2',
+								'x-transit-warm-reason': 'visitor_active',
+							},
+						},
+					);
+				}
+				return Response.json({ ok: true });
+			},
+		});
+
+		expect(result.pressureYielded).toBe(false);
+		expect(result.coldUrls).toEqual([]);
+		expect(result.busyRetries).toBe(12);
+		expect(result.busyReasons).toEqual({ visitor_active: 12 });
+		expect(result.requests.every((r) => r.outcome === 'answered')).toBe(true);
 	});
 
 	it('stops cleanly and lists cold views when Retry-After would exceed the time budget', async () => {

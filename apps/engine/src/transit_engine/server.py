@@ -53,8 +53,9 @@ from transit_engine.stretches import STRETCH_ANSWER_TTL_S, stretch_stamp
 BUSY_MESSAGE = "busy, try again"
 OOM_RETRY_AFTER_S = 5
 WARM_RETRY_AFTER_S = 2
-# Cheap visitor routes that do not scan Parquet or contend with heavy warm-up queries.
-_CHEAP_VISITOR_ROUTES = frozenset(("data-health", "search-index"))
+_WARM_STARVATION_RESET_S = 65.0
+# Cheap visitor routes that read manifests only and do not contend with heavy warm-up queries.
+_CHEAP_VISITOR_ROUTES = frozenset(("data-health",))
 # The origin deadline is 25 s. A stretch question still running after this says busy and
 # keeps going; the reader retries after STRETCH_RETRY_AFTER_S and gets the finished answer.
 STRETCH_SOFT_DEADLINE_S = env_int("ENGINE_STRETCH_SOFT_DEADLINE_S", 20)
@@ -86,6 +87,7 @@ class _CoalescedOutcome:
     cleaning_version: int | None = None
     days_pending: int | None = None
     retry_after: int = 1
+    warm_reason: str | None = None
 
 
 @dataclass(eq=False)
@@ -116,6 +118,7 @@ async def respond(
     cleaning_version: int | None = None,
     days_pending: int | None = None,
     retry_after: int = 1,
+    warm_reason: str | None = None,
 ) -> None:
     csv_response = isinstance(payload, str)
     headers = [
@@ -126,6 +129,8 @@ async def respond(
     ]
     if status == 503:
         headers.append((b"retry-after", str(retry_after).encode("ascii")))
+        if warm_reason is not None:
+            headers.append((b"x-transit-warm-reason", warm_reason.encode("ascii")))
     if status == 401:
         headers.append((b"www-authenticate", b"Bearer"))
     if cleaning_version is not None:
@@ -168,12 +173,22 @@ class QueryLane:
         return True, QueryTiming(True, (started - arrived) * 1000, started)
 
     async def admit(
-        self, send: ASGISendCallable, *, wait: bool = True, retry_after: int = 1
+        self,
+        send: ASGISendCallable,
+        *,
+        wait: bool = True,
+        retry_after: int = 1,
+        warm_reason: str | None = None,
     ) -> QueryTiming | None:
         admitted, timing = await self.acquire(wait=wait)
         if not admitted:
             await respond(
-                send, 503, {"message": BUSY_MESSAGE}, timing=timing, retry_after=retry_after
+                send,
+                503,
+                {"message": BUSY_MESSAGE},
+                timing=timing,
+                retry_after=retry_after,
+                warm_reason=warm_reason,
             )
             return None
         return timing
@@ -199,9 +214,11 @@ class Engine:
         *,
         access_token: bytes | None = None,
         warm_cooldown_ms: int = 0,
+        warm_starvation_ms: int = 2000,
         preempt_warm: bool = False,
     ):
         self.store = store
+        self._concurrency = concurrency
         self.record = QueryLane(concurrency, queue_size, queue_wait_ms / 1000)
         # Period scans take their own lane, so a cheap question never waits behind one.
         self.heavy = QueryLane(concurrency, queue_size, queue_wait_ms / 1000)
@@ -224,7 +241,10 @@ class Engine:
         self._warm_in_flight: set[_InFlightQuery] = set()
         self._visitors_active = 0
         self._warm_cooldown_s = max(0, warm_cooldown_ms) / 1000
+        self._warm_starvation_s = max(0, warm_starvation_ms) / 1000
         self._warm_blocked_until = 0.0
+        self._warm_starved_since: float | None = None
+        self._warm_last_refused_at = 0.0
         self._preempt_warm_enabled = preempt_warm
         self.warm_yield_counts: dict[str, int] = {}
 
@@ -253,16 +273,64 @@ class Engine:
         self.warm_yield_counts[reason] = count
         LOGGER.info("warm yield reason=%s count=%d", reason, count)
 
-    def _warm_refusal_reason(self, lane: QueryLane) -> str | None:
-        if self._visitors_active > 0:
-            return "visitor_active"
-        if monotonic() < self._warm_blocked_until:
-            return "cooldown"
+    @staticmethod
+    def _warm_busy_outcome(
+        reason: str, *, timing: QueryTiming | None = None
+    ) -> _CoalescedOutcome:
+        return _CoalescedOutcome(
+            status=503,
+            payload={"message": BUSY_MESSAGE},
+            timing=timing or QueryTiming(False, 0),
+            retry_after=WARM_RETRY_AFTER_S,
+            warm_reason=reason,
+        )
+
+    async def _respond_warm_busy(
+        self, send: ASGISendCallable, reason: str, *, note: bool = False
+    ) -> None:
+        if note:
+            self._note_warm_yield(reason)
+        await respond(
+            send,
+            503,
+            {"message": BUSY_MESSAGE},
+            timing=QueryTiming(False, 0),
+            retry_after=WARM_RETRY_AFTER_S,
+            warm_reason=reason,
+        )
+
+    def _warm_refusal_reason(self, lane: QueryLane, *, commit: bool = True) -> str | None:
+        # Never admit a warm query ahead of a visitor running or waiting on the same lane.
         if lane.is_busy():
+            if self._warm_starved_since is not None:
+                self._warm_last_refused_at = monotonic()
             return "lane_busy"
-        if lane is self.heavy and self.record.is_busy():
-            return "lane_busy"
-        return None
+        soft_reason: str | None = None
+        if self._visitors_active >= self._concurrency:
+            soft_reason = "visitor_active"
+        elif monotonic() < self._warm_blocked_until:
+            soft_reason = "cooldown"
+        elif lane is self.heavy and self.record.is_busy():
+            soft_reason = "lane_busy"
+        if soft_reason is None:
+            if commit:
+                self._warm_starved_since = None
+            return None
+        now = monotonic()
+        if (
+            self._warm_starved_since is None
+            or now - self._warm_last_refused_at > _WARM_STARVATION_RESET_S
+        ):
+            self._warm_starved_since = now
+        if (
+            self._warm_starvation_s > 0
+            and now - self._warm_starved_since >= self._warm_starvation_s
+        ):
+            if commit:
+                self._warm_starved_since = None
+            return None
+        self._warm_last_refused_at = now
+        return soft_reason
 
     def _preempt_warm(
         self,
@@ -327,16 +395,9 @@ class Engine:
                 elif preempt_same_lane:
                     self._preempt_warm(exclude_key=key, only_lane=lane)
             if entry is None and warm:
-                reason = self._warm_refusal_reason(lane)
+                reason = self._warm_refusal_reason(lane, commit=False)
                 if reason is not None:
-                    self._note_warm_yield(reason)
-                    await respond(
-                        send,
-                        503,
-                        {"message": BUSY_MESSAGE},
-                        timing=QueryTiming(False, 0),
-                        retry_after=WARM_RETRY_AFTER_S,
-                    )
+                    await self._respond_warm_busy(send, reason, note=True)
                     return
             if entry is None:
                 cancellation = QueryCancellation()
@@ -349,42 +410,28 @@ class Engine:
                         warm_only = warm and created.visitor_waiters == 0
                         if warm_only:
                             if created.preempted:
-                                return _CoalescedOutcome(
-                                    status=503,
-                                    payload={"message": BUSY_MESSAGE},
-                                    timing=QueryTiming(False, 0),
-                                    retry_after=WARM_RETRY_AFTER_S,
-                                )
-                            reason = self._warm_refusal_reason(lane)
+                                return self._warm_busy_outcome("preempted")
+                            reason = self._warm_refusal_reason(lane, commit=True)
                             if reason is not None:
                                 self._note_warm_yield(reason)
-                                return _CoalescedOutcome(
-                                    status=503,
-                                    payload={"message": BUSY_MESSAGE},
-                                    timing=QueryTiming(False, 0),
-                                    retry_after=WARM_RETRY_AFTER_S,
-                                )
+                                return self._warm_busy_outcome(reason)
                         admitted, timing = await lane.acquire(wait=not warm_only)
                         if not admitted:
                             if warm_only:
                                 self._note_warm_yield("lane_busy")
+                                return self._warm_busy_outcome("lane_busy", timing=timing)
                             return _CoalescedOutcome(
                                 status=503,
                                 payload={"message": BUSY_MESSAGE},
                                 timing=timing,
-                                retry_after=WARM_RETRY_AFTER_S if warm_only else 1,
+                                retry_after=1,
                             )
                         try:
                             cancellation.check()
                         except QueryAbandoned:
                             lane.slots.release()
                             if created.preempted:
-                                return _CoalescedOutcome(
-                                    status=503,
-                                    payload={"message": BUSY_MESSAGE},
-                                    timing=QueryTiming(False, 0),
-                                    retry_after=WARM_RETRY_AFTER_S,
-                                )
+                                return self._warm_busy_outcome("preempted")
                             raise
                         ctx = contextvars.Context()
                         ctx.run(current_query.set, cancellation)
@@ -395,21 +442,11 @@ class Engine:
                             payload, days_pending = await asyncio.shield(thread_task)
                         except (QueryAbandoned, duckdb.InterruptException):
                             if created.preempted:
-                                return _CoalescedOutcome(
-                                    status=503,
-                                    payload={"message": BUSY_MESSAGE},
-                                    timing=QueryTiming(False, 0),
-                                    retry_after=WARM_RETRY_AFTER_S,
-                                )
+                                return self._warm_busy_outcome("preempted")
                             raise
                         except UnknownCity as error:
                             if created.preempted:
-                                return _CoalescedOutcome(
-                                    status=503,
-                                    payload={"message": BUSY_MESSAGE},
-                                    timing=QueryTiming(False, 0),
-                                    retry_after=WARM_RETRY_AFTER_S,
-                                )
+                                return self._warm_busy_outcome("preempted")
                             return _CoalescedOutcome(
                                 status=400,
                                 payload={"message": str(error)},
@@ -417,12 +454,7 @@ class Engine:
                             )
                         except NetworkCorridorsUnavailable as error:
                             if created.preempted:
-                                return _CoalescedOutcome(
-                                    status=503,
-                                    payload={"message": BUSY_MESSAGE},
-                                    timing=QueryTiming(False, 0),
-                                    retry_after=WARM_RETRY_AFTER_S,
-                                )
+                                return self._warm_busy_outcome("preempted")
                             return _CoalescedOutcome(
                                 status=409,
                                 payload={"reason": error.reason, "message": str(error)},
@@ -430,12 +462,7 @@ class Engine:
                             )
                         except ValueError as error:
                             if created.preempted:
-                                return _CoalescedOutcome(
-                                    status=503,
-                                    payload={"message": BUSY_MESSAGE},
-                                    timing=QueryTiming(False, 0),
-                                    retry_after=WARM_RETRY_AFTER_S,
-                                )
+                                return self._warm_busy_outcome("preempted")
                             if value_error_400:
                                 return _CoalescedOutcome(
                                     status=400,
@@ -450,12 +477,7 @@ class Engine:
                             )
                         except (duckdb.OutOfMemoryException, MemoryError) as error:
                             if created.preempted:
-                                return _CoalescedOutcome(
-                                    status=503,
-                                    payload={"message": BUSY_MESSAGE},
-                                    timing=QueryTiming(False, 0),
-                                    retry_after=WARM_RETRY_AFTER_S,
-                                )
+                                return self._warm_busy_outcome("preempted")
                             LOGGER.error("%s out of memory (%s)", error_label, type(error).__name__)
                             return _CoalescedOutcome(
                                 status=503,
@@ -465,12 +487,7 @@ class Engine:
                             )
                         except Exception as error:
                             if created.preempted:
-                                return _CoalescedOutcome(
-                                    status=503,
-                                    payload={"message": BUSY_MESSAGE},
-                                    timing=QueryTiming(False, 0),
-                                    retry_after=WARM_RETRY_AFTER_S,
-                                )
+                                return self._warm_busy_outcome("preempted")
                             # DuckDB errors can include storage configuration. Log the class only.
                             LOGGER.error("%s failed (%s)", error_label, type(error).__name__)
                             return _CoalescedOutcome(
@@ -543,11 +560,13 @@ class Engine:
                 cleaning_version=outcome.cleaning_version,
                 days_pending=outcome.days_pending,
                 retry_after=outcome.retry_after,
+                warm_reason=outcome.warm_reason,
             )
         finally:
             if not warm and contends_globally:
+                reached_capacity = self._visitors_active >= self._concurrency
                 self._visitors_active -= 1
-                if self._warm_cooldown_s > 0:
+                if reached_capacity and self._warm_cooldown_s > 0:
                     self._warm_blocked_until = monotonic() + self._warm_cooldown_s
 
     def _load_cities(self) -> dict[str, Any]:
@@ -754,19 +773,15 @@ class Engine:
                 stretch_cancel = self._warm_stretches.get(key) if warm else None
                 if task is None:
                     if warm:
-                        reason = self._warm_refusal_reason(self.heavy)
+                        reason = self._warm_refusal_reason(self.heavy, commit=True)
                         if reason is not None:
-                            self._note_warm_yield(reason)
-                            await respond(
-                                send,
-                                503,
-                                {"message": BUSY_MESSAGE},
-                                timing=QueryTiming(False, 0),
-                                retry_after=WARM_RETRY_AFTER_S,
-                            )
+                            await self._respond_warm_busy(send, reason, note=True)
                             return
                     admitted = await self.heavy.admit(
-                        send, wait=not warm, retry_after=WARM_RETRY_AFTER_S if warm else 1
+                        send,
+                        wait=not warm,
+                        retry_after=WARM_RETRY_AFTER_S if warm else 1,
+                        warm_reason="lane_busy" if warm else None,
                     )
                     if admitted is None:
                         if warm:
@@ -809,10 +824,7 @@ class Engine:
                     answer = await asyncio.wait_for(asyncio.shield(task), STRETCH_SOFT_DEADLINE_S)
                 except TimeoutError:
                     if stretch_cancel is not None and stretch_cancel.stopped:
-                        await respond(
-                            send, 503, {"message": BUSY_MESSAGE}, timing=QueryTiming(False, 0),
-                            retry_after=WARM_RETRY_AFTER_S,
-                        )  # fmt: skip
+                        await self._respond_warm_busy(send, "preempted")
                         return
                     await respond(
                         send, 503, {"message": BUSY_MESSAGE}, timing=timing,
@@ -820,26 +832,17 @@ class Engine:
                     )  # fmt: skip
                     return
                 except (QueryAbandoned, duckdb.InterruptException):
-                    await respond(
-                        send, 503, {"message": BUSY_MESSAGE}, timing=QueryTiming(False, 0),
-                        retry_after=WARM_RETRY_AFTER_S,
-                    )  # fmt: skip
+                    await self._respond_warm_busy(send, "preempted")
                     return
                 except UnknownCity as error:
                     if stretch_cancel is not None and stretch_cancel.stopped:
-                        await respond(
-                            send, 503, {"message": BUSY_MESSAGE}, timing=QueryTiming(False, 0),
-                            retry_after=WARM_RETRY_AFTER_S,
-                        )  # fmt: skip
+                        await self._respond_warm_busy(send, "preempted")
                         return
                     await respond(send, 400, {"message": str(error)}, timing=timing)
                     return
                 except (duckdb.OutOfMemoryException, MemoryError) as error:
                     if stretch_cancel is not None and stretch_cancel.stopped:
-                        await respond(
-                            send, 503, {"message": BUSY_MESSAGE}, timing=QueryTiming(False, 0),
-                            retry_after=WARM_RETRY_AFTER_S,
-                        )  # fmt: skip
+                        await self._respond_warm_busy(send, "preempted")
                         return
                     LOGGER.error("engine query out of memory (%s)", type(error).__name__)
                     await respond(
@@ -849,18 +852,16 @@ class Engine:
                     return
                 except Exception as error:
                     if stretch_cancel is not None and stretch_cancel.stopped:
-                        await respond(
-                            send, 503, {"message": BUSY_MESSAGE}, timing=QueryTiming(False, 0),
-                            retry_after=WARM_RETRY_AFTER_S,
-                        )  # fmt: skip
+                        await self._respond_warm_busy(send, "preempted")
                         return
                     LOGGER.error("engine query failed (%s)", type(error).__name__)
                     await respond(send, 500, {"message": "query failed"}, timing=timing)
                     return
             finally:
                 if not warm:
+                    reached_capacity = self._visitors_active >= self._concurrency
                     self._visitors_active -= 1
-                    if self._warm_cooldown_s > 0:
+                    if reached_capacity and self._warm_cooldown_s > 0:
                         self._warm_blocked_until = monotonic() + self._warm_cooldown_s
         if not include_method:
             answer = without_method_text(answer)
@@ -886,6 +887,7 @@ def main() -> None:
         queue_wait_ms=env_int("ENGINE_QUEUE_WAIT_MS", 5000),
         access_token=access_token,
         warm_cooldown_ms=env_int("ENGINE_WARM_COOLDOWN_MS", 2000, minimum=0),
+        warm_starvation_ms=env_int("ENGINE_WARM_STARVATION_MS", 2000, minimum=0),
         preempt_warm=os.environ.get("ENGINE_WARM_PREEMPT") == "1",
     )
     uvicorn.run(

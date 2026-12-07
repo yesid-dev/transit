@@ -22,7 +22,7 @@ const REQUEST_TIMEOUT_MS = 30_000;
 // Allow the proxy's 45-second Record budget and time to store and return the answer.
 const RECORD_REQUEST_TIMEOUT_MS = 50_000;
 const DEFAULT_MAX_BUSY_RETRIES = 6;
-const DEFAULT_MAX_BATCH_BUSY_RETRIES = 10;
+const DEFAULT_MAX_BATCH_BUSY_RETRIES = 6;
 const MAX_RETRY_AFTER_S = 60;
 
 export type FetchQuestion = (url: string | URL, options?: RequestInit) => Promise<Response>;
@@ -232,6 +232,7 @@ export async function warmQuestions(
 	let budgetReached = false;
 	let pressureYielded = false;
 	let totalBusyRetries = 0;
+	let consecutiveBusyRetries = 0;
 	const busyReasons: Record<string, number> = {};
 	// The VM allows one request per engine lane. Keep one request in flight across all cities.
 	for (let index = 0; index < urls.length; index++) {
@@ -280,13 +281,14 @@ export async function warmQuestions(
 						stoppedForBudget = true;
 						break;
 					}
+					if (maxBatchBusyRetries > 0 && consecutiveBusyRetries >= maxBatchBusyRetries) {
+						stoppedForPressure = true;
+						break;
+					}
 					if (urlBusyRetries < maxBusyRetries) {
-						if (maxBatchBusyRetries > 0 && totalBusyRetries >= maxBatchBusyRetries) {
-							stoppedForPressure = true;
-							break;
-						}
 						urlBusyRetries++;
 						totalBusyRetries++;
+						consecutiveBusyRetries++;
 						await wait(retryWaitMs);
 						if (deadlineMs !== null && now() >= deadlineMs) {
 							stoppedForBudget = true;
@@ -298,6 +300,7 @@ export async function warmQuestions(
 					backoffMs = retryWaitMs;
 					break;
 				}
+				consecutiveBusyRetries = 0;
 				if (response.status === 409) {
 					const { reason } = await response.json();
 					if (

@@ -20,13 +20,15 @@ from transit_engine.store import Store
 
 
 def _block_in_duckdb_until_interrupted(
-    conn: duckdb.DuckDBPyConnection, entered_sql: Event
+    conn: duckdb.DuckDBPyConnection, entered_sql: Event, release: Event | None = None
 ) -> None:
-    """Stay inside interruptible DuckDB SQL until QueryCancellation.stop() fires."""
+    """Stay inside interruptible DuckDB SQL until interrupted or optionally released."""
     conn.execute("SELECT 1").fetchone()
     entered_sql.set()
     # Short SQL chunks keep worst-case cancel latency low even if stop() races with execute().
     for _ in range(400):
+        if release is not None and release.is_set():
+            return
         conn.execute(
             "SELECT count(*), sum(hash(i)) FROM range(0, 1000000) t(i)"
         ).fetchone()
@@ -50,40 +52,50 @@ def test_preempt_warm_is_off_by_default(
     synthetic_store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sample = ask(synthetic_store, Question("punctuality", "alpha", THURSDAY, THURSDAY))
-    started = Event()
-    release = Event()
 
-    def slow_warm_ask(source: Store, question: Question) -> dict[str, Any]:
-        if question.measure == "punctuality":
-            started.set()
-            assert release.wait(5)
-        return sample
+    async def run_once(*, enable_preempt: bool) -> tuple[int, dict[bytes, bytes], int]:
+        entered_sql = Event()
+        release = Event()
 
-    monkeypatch.setattr("transit_engine.question_catalogue.ask", slow_warm_ask)
+        def blocking_warm_ask(source: Store, question: Question) -> dict[str, Any]:
+            if question.measure == "punctuality":
+                with track_connection(source.connect()) as conn:
+                    _block_in_duckdb_until_interrupted(conn, entered_sql, release)
+            return sample
 
-    async def exercise() -> None:
-        # Default preempt_warm=False keeps running warm queries undisturbed for proxy deploy skew.
-        app = Engine(synthetic_store, concurrency=1, queue_size=2, queue_wait_ms=500)
+        monkeypatch.setattr("transit_engine.question_catalogue.ask", blocking_warm_ask)
+        kwargs: dict[str, Any] = {"preempt_warm": True} if enable_preempt else {}
+        app = Engine(synthetic_store, concurrency=1, queue_size=2, queue_wait_ms=1500, **kwargs)
         day_query = f"city=alpha&from={THURSDAY}&to={THURSDAY}"
-        warm = asyncio.create_task(
-            http(
-                app,
-                "/measure",
-                f"{day_query}&measure=punctuality",
-                headers=((b"x-transit-warm", b"1"),),
+        async with asyncio.timeout(5):
+            warm = asyncio.create_task(
+                http(
+                    app,
+                    "/measure",
+                    f"{day_query}&measure=punctuality",
+                    headers=((b"x-transit-warm", b"1"),),
+                )
             )
-        )
-        try:
-            assert await asyncio.to_thread(started.wait, 5)
-            visitor_status, _, _ = await http(app, "/measure", f"{day_query}&measure=on_time")
-            assert visitor_status == 200
-            assert not warm.done()
-        finally:
-            release.set()
-        warm_status, _, _ = await warm
-        assert warm_status == 200
+            try:
+                assert await asyncio.to_thread(entered_sql.wait, 5)
+                visitor_status, _, _ = await http(
+                    app, "/measure", f"{day_query}&measure=on_time"
+                )
+                assert visitor_status == 200
+            finally:
+                release.set()
+            warm_status, warm_headers, _ = await warm
+            return warm_status, warm_headers, app.warm_yield_counts.get("preempted", 0)
 
-    asyncio.run(exercise())
+    off_status, _, off_preempts = asyncio.run(run_once(enable_preempt=False))
+    assert off_status == 200
+    assert off_preempts == 0
+
+    on_status, on_headers, on_preempts = asyncio.run(run_once(enable_preempt=True))
+    assert on_status == 503
+    assert on_headers[b"retry-after"] == b"2"
+    assert on_headers[b"x-transit-warm-reason"] == b"preempted"
+    assert on_preempts == 1
 
 
 def test_visitor_heavy_question_preempts_in_flight_warm_query(
@@ -617,6 +629,7 @@ def test_warm_cooldown_holds_off_warm_queries_after_contending_visitor_completes
         )
         assert held_status == 503
         assert held_headers[b"retry-after"] == b"2"
+        assert held_headers[b"x-transit-warm-reason"] == b"cooldown"
         assert app.warm_yield_counts.get("cooldown", 0) == 1
 
         await asyncio.sleep(0.14)
@@ -707,5 +720,138 @@ def test_concurrent_warm_up_never_causes_visitor_503s_at_concurrency_one(
         warm_status, warm_hdrs, _ = await warm_task
         assert warm_status == 503
         assert warm_hdrs[b"retry-after"] == b"2"
+        assert warm_hdrs[b"x-transit-warm-reason"] == b"preempted"
+
+    asyncio.run(exercise())
+
+
+def test_warm_starvation_admits_aged_request_only_when_same_lane_is_idle(
+    synthetic_store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_started = Event()
+    record_release = Event()
+    heavy_started = Event()
+    heavy_release = Event()
+
+    def slow_ask(source: Store, question: Question) -> dict[str, Any]:
+        if question.measure == "on_time":
+            record_started.set()
+            assert record_release.wait(5)
+        elif question.measure == "waiting_and_gaps":
+            heavy_started.set()
+            assert heavy_release.wait(5)
+        return {"measure": question.measure, "info": [], "evidence": {"days_pending": []}}
+
+    monkeypatch.setattr("transit_engine.question_catalogue.ask", slow_ask)
+
+    async def exercise() -> None:
+        app = Engine(
+            synthetic_store,
+            concurrency=1,
+            queue_size=2,
+            queue_wait_ms=200,
+            warm_cooldown_ms=2000,
+            warm_starvation_ms=100,
+        )
+        day_qs = f"city=alpha&from={THURSDAY}&to={THURSDAY}"
+        warm_hdr = ((b"x-transit-warm", b"1"),)
+
+        # While a visitor holds record, warm on heavy is initially refused, then admitted once aged.
+        record_visitor = asyncio.create_task(http(app, "/measure", f"{day_qs}&measure=on_time"))
+        try:
+            assert await asyncio.to_thread(record_started.wait, 5)
+            status1, hdrs1, _ = await http(
+                app, "/measure", f"{day_qs}&measure=punctuality", headers=warm_hdr
+            )
+            assert status1 == 503
+            assert hdrs1[b"retry-after"] == b"2"
+            assert hdrs1[b"x-transit-warm-reason"] == b"visitor_active"
+
+            await asyncio.sleep(0.12)
+            status2, _, _ = await http(
+                app, "/measure", f"{day_qs}&measure=punctuality", headers=warm_hdr
+            )
+            assert status2 == 200
+        finally:
+            record_release.set()
+        assert (await record_visitor)[0] == 200
+
+        # While a visitor holds heavy itself, even an aged warm query on heavy is still refused.
+        heavy_visitor = asyncio.create_task(
+            http(app, "/measure", f"{day_qs}&measure=waiting_and_gaps")
+        )
+        try:
+            assert await asyncio.to_thread(heavy_started.wait, 5)
+            s_busy1, h_busy1, _ = await http(
+                app, "/measure", f"{day_qs}&measure=punctuality", headers=warm_hdr
+            )
+            assert s_busy1 == 503
+            assert h_busy1[b"x-transit-warm-reason"] == b"lane_busy"
+
+            await asyncio.sleep(0.12)
+            s_busy2, h_busy2, _ = await http(
+                app, "/measure", f"{day_qs}&measure=punctuality", headers=warm_hdr
+            )
+            assert s_busy2 == 503
+            assert h_busy2[b"x-transit-warm-reason"] == b"lane_busy"
+        finally:
+            heavy_release.set()
+        assert (await heavy_visitor)[0] == 200
+
+    asyncio.run(exercise())
+
+
+def test_concurrency_two_admits_warm_alongside_one_visitor_and_yields_at_two(
+    synthetic_store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started_one = Event()
+    started_two = Event()
+    release = Event()
+
+    def slow_ask(source: Store, question: Question) -> dict[str, Any]:
+        if question.measure == "on_time":
+            started_one.set()
+            assert release.wait(5)
+        elif question.measure == "late":
+            started_two.set()
+            assert release.wait(5)
+        return {"measure": question.measure, "info": [], "evidence": {"days_pending": []}}
+
+    monkeypatch.setattr("transit_engine.question_catalogue.ask", slow_ask)
+
+    async def exercise() -> None:
+        app = Engine(
+            synthetic_store,
+            concurrency=2,
+            queue_size=2,
+            queue_wait_ms=200,
+            warm_cooldown_ms=2000,
+            warm_starvation_ms=2000,
+        )
+        day_qs = f"city=alpha&from={THURSDAY}&to={THURSDAY}"
+        warm_hdr = ((b"x-transit-warm", b"1"),)
+        v1 = asyncio.create_task(http(app, "/measure", f"{day_qs}&measure=on_time"))
+        v2: asyncio.Task[Any] | None = None
+        try:
+            assert await asyncio.to_thread(started_one.wait, 5)
+            # One visitor on concurrency=2 leaves spare capacity: warm runs immediately.
+            warm_ok, _, _ = await http(
+                app, "/measure", f"{day_qs}&measure=punctuality", headers=warm_hdr
+            )
+            assert warm_ok == 200
+
+            v2 = asyncio.create_task(http(app, "/measure", f"{day_qs}&measure=late"))
+            assert await asyncio.to_thread(started_two.wait, 5)
+            # Two active visitors reach capacity: warm yields with visitor_active.
+            warm_busy, warm_hdrs, _ = await http(
+                app, "/measure", f"{day_qs}&measure=punctuality", headers=warm_hdr
+            )
+            assert warm_busy == 503
+            assert warm_hdrs[b"x-transit-warm-reason"] == b"visitor_active"
+        finally:
+            release.set()
+        assert (await v1)[0] == 200
+        if v2 is not None:
+            assert (await v2)[0] == 200
 
     asyncio.run(exercise())
