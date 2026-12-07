@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "provider_id": "thunderbay",
-  "rendered_utc": "2026-12-07T10:28:11.420Z",
+  "rendered_utc": "2026-12-07T19:49:55.597Z",
   "source": {
     "pmtiles_url": "/data/v1/thunderbay/static/basemap/thunderbay.pmtiles",
     "sha256": "3ab0555d66f1ebb1bf51e39bedd05179172d4c794a20b334cfe532b1058797cd",
@@ -32,7 +32,7 @@
     },
     {
       "path": "src/lib/components/map/basemap.ts",
-      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+      "sha256": "097cf480c31eaa7b355dc5bd47d786a09756c78d1b8048fe04af3673af4aca53"
     },
     {
       "path": "src/lib/components/map/mapGlyphs.ts",

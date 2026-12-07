@@ -1,18 +1,18 @@
 {
   "schema_version": 2,
   "provider_id": "stm",
-  "rendered_utc": "2026-12-07T10:26:24.225Z",
+  "rendered_utc": "2026-12-07T19:48:01.932Z",
   "source": {
     "pmtiles_url": "/data/v1/stm/static/basemap/montreal.pmtiles",
-    "sha256": "acd31096ae3d0666ffe8d806483bc1a336b2323fda57978f8563a25615c0c482",
-    "bytes": 176104928,
+    "sha256": "93b6a6dd83c0a9f5d7a357c5e9aeb65ca5d5093185dc185895c5348f6f9e3fba",
+    "bytes": 177416571,
     "bounds": [
       -75,
       44.8,
       -72.5,
       46.3
     ],
-    "osm_updated_utc": "2026-11-08T04:00:00Z",
+    "osm_updated_utc": "2026-11-30T04:00:00Z",
     "attribution": "c OpenStreetMap contributors, c Protomaps",
     "min_zoom": 0,
     "max_zoom": 15
@@ -32,7 +32,7 @@
     },
     {
       "path": "src/lib/components/map/basemap.ts",
-      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+      "sha256": "097cf480c31eaa7b355dc5bd47d786a09756c78d1b8048fe04af3673af4aca53"
     },
     {
       "path": "src/lib/components/map/mapGlyphs.ts",
@@ -53,40 +53,40 @@
   ],
   "posters": [
     {
-      "filename": "basemap-montreal-dark-mobile-acd31096ae3d.avif",
+      "filename": "basemap-montreal-dark-mobile-93b6a6dd83c0.avif",
       "theme": "dark",
       "width": 390,
       "height": 844,
       "format": "avif",
-      "bytes": 20939,
-      "sha256": "1d5be00135f170dd4624ed725229ab1961686cae28cb9cec37a12ce7cc52b4d8"
+      "bytes": 20942,
+      "sha256": "4a8eaab4122beb6fae960ff4011a28d42d5d4c518f8a71c6a628cf6b78b6f113"
     },
     {
-      "filename": "basemap-montreal-dark-desktop-acd31096ae3d.avif",
+      "filename": "basemap-montreal-dark-desktop-93b6a6dd83c0.avif",
       "theme": "dark",
       "width": 1280,
       "height": 720,
       "format": "avif",
-      "bytes": 84821,
-      "sha256": "5146b66746a9d92b2363dfacbe13e8eb1e4df7e39a1e95455e67de33536b83c5"
+      "bytes": 84825,
+      "sha256": "39c44cfefb2af1ce1147a3b959bde4204f55541cb9f5e9be78bf2e6fb3a93aca"
     },
     {
-      "filename": "basemap-montreal-light-mobile-acd31096ae3d.avif",
+      "filename": "basemap-montreal-light-mobile-93b6a6dd83c0.avif",
       "theme": "light",
       "width": 390,
       "height": 844,
       "format": "avif",
-      "bytes": 23162,
-      "sha256": "85e6256cf4b0bf5876f4e61892e56a952ea3f6bfafe78076f248e260aa9a14e0"
+      "bytes": 23151,
+      "sha256": "ea80fb1372759a5596b44751818750eda3bc289964c0be9bd275b484e955c354"
     },
     {
-      "filename": "basemap-montreal-light-desktop-acd31096ae3d.avif",
+      "filename": "basemap-montreal-light-desktop-93b6a6dd83c0.avif",
       "theme": "light",
       "width": 1280,
       "height": 720,
       "format": "avif",
-      "bytes": 96334,
-      "sha256": "31bf2e4cf5f237947ff65d55be70151bebea106327135d80ba5eba11867135d5"
+      "bytes": 96153,
+      "sha256": "cba69d3a1d78e1a6d00f2e1eb8bf3cc7d26759babeaeeaeab422e5e44fdb6bc1"
     }
   ]
 }

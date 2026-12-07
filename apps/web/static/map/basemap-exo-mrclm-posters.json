@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "provider_id": "exo_mrclm",
-  "rendered_utc": "2026-12-07T10:17:43.570Z",
+  "rendered_utc": "2026-12-07T19:43:45.660Z",
   "source": {
     "pmtiles_url": "/data/v1/exo_mrclm/static/basemap/exo_mrclm.pmtiles",
     "sha256": "e92f02226cd41f6095818707798389b20a39da149959b07183aba96acd40a8ae",
@@ -32,7 +32,7 @@
     },
     {
       "path": "src/lib/components/map/basemap.ts",
-      "sha256": "392d31457a13c67e5c8c04e845dc565d2bb6575e109ebe1143844b499461c5fb"
+      "sha256": "097cf480c31eaa7b355dc5bd47d786a09756c78d1b8048fe04af3673af4aca53"
     },
     {
       "path": "src/lib/components/map/mapGlyphs.ts",
