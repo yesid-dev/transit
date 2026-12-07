@@ -149,7 +149,7 @@ def _seconds(value: str) -> int | None:
 
 def _archive_rows(
     archive: ZipFile, member: str, *, optional: bool = False
-) -> Iterator[dict[str, str]]:
+) -> Iterator[dict[str, str | None]]:
     members = [name for name in archive.namelist() if PurePosixPath(name).name.lower() == member]
     if not members and optional:
         return
@@ -159,30 +159,32 @@ def _archive_rows(
         yield from csv.DictReader(f, strict=True)
 
 
+def _require_field(row: Mapping[str, str | None], column: str) -> str:
+    value = row[column]
+    if value is None:
+        raise ValueError(f"Missing {column} value in schedule row")
+    return value
+
+
 def _calendar(
     archive: ZipFile, *, id_normalizer: Callable[[str], str] | None = None
 ) -> Calendar:
     norm = id_normalizer if id_normalizer is not None else (lambda value: value)
     regular: list[tuple[str, date, date, tuple[bool, ...]]] = []
-    seen_services: set[str] = set()
     for row in _archive_rows(archive, "calendar.txt", optional=True):
-        service_id = norm(row["service_id"])
-        if id_normalizer is not None:
-            if service_id in seen_services:
-                raise ValueError("Duplicate service_id after prefix normalization")
-            seen_services.add(service_id)
+        service_id = norm(_require_field(row, "service_id"))
         regular.append(
             (
                 service_id,
-                parse_gtfs_date(row["start_date"], field_name="start_date"),
-                parse_gtfs_date(row["end_date"], field_name="end_date"),
+                parse_gtfs_date(_require_field(row, "start_date"), field_name="start_date"),
+                parse_gtfs_date(_require_field(row, "end_date"), field_name="end_date"),
                 tuple(row[weekday] == "1" for weekday in WEEKDAYS),
             )
         )
     exceptions: dict[date, dict[str, bool]] = defaultdict(dict)
     for row in _archive_rows(archive, "calendar_dates.txt", optional=True):
-        day = parse_gtfs_date(row["date"], field_name="date")
-        exceptions[day][norm(row["service_id"])] = row["exception_type"] == "1"
+        day = parse_gtfs_date(_require_field(row, "date"), field_name="date")
+        exceptions[day][norm(_require_field(row, "service_id"))] = row["exception_type"] == "1"
     # A removal (exception_type 2) never extends the dates the calendar runs.
     added = [day for day, services in exceptions.items() if any(services.values())]
     starts = [row[1] for row in regular] + added
@@ -202,18 +204,17 @@ def _selected_trips(
     routes: dict[str, int] = {}
     aliases = []
     for row in _archive_rows(archive, "routes.txt"):
-        route_id = norm(row["route_id"])
-        if id_normalizer is not None and route_id in routes:
-            raise ValueError("Duplicate route_id after prefix normalization")
-        routes[route_id] = normalize_route_type(int(row["route_type"]))
+        route_id = norm(_require_field(row, "route_id"))
+        routes[route_id] = normalize_route_type(int(_require_field(row, "route_type")))
         aliases.append((route_id, (row.get("route_short_name") or "").strip() or None))
     excluded_routes = manifest.realtime.excluded_route_ids(routes)
     selected = {}
     excluded_trips: set[str] = set()
     for row in _archive_rows(archive, "trips.txt"):
-        service = norm(row["service_id"])
-        trip = norm(row["trip_id"]) if row["trip_id"] else ""
-        route = norm(row["route_id"])
+        service = norm(_require_field(row, "service_id"))
+        raw_trip = _require_field(row, "trip_id")
+        trip = norm(raw_trip) if raw_trip else ""
+        route = norm(_require_field(row, "route_id"))
         if route in excluded_routes:
             # Exclusion follows the route, whatever day the trip runs.
             if trip:
@@ -232,7 +233,7 @@ def _selected_trips(
             sys.intern(headsign) if headsign else None,
         )
     if any(
-        norm(r["trip_id"]) in selected
+        norm(_require_field(r, "trip_id")) in selected
         for r in _archive_rows(archive, "frequencies.txt", optional=True)
     ):
         raise ValueError("Trip templates do not identify single scheduled journeys")
@@ -310,7 +311,7 @@ def build_days(
                 )
             }
     if tracker is not None:
-        tracker.warn_if_unmatched(LOGGER, provider_id=manifest.provider.provider_id)
+        tracker.finish(LOGGER, provider_id=manifest.provider.provider_id)
     by_service: dict[str, list[TripSpan]] = defaultdict(list)
     skipped_unstopped = 0
     for trip, (service, route, direction, headsign) in trips.items():

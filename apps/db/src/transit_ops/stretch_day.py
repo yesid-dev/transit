@@ -298,7 +298,7 @@ def day_paths(
             zipped, provider, 0, set(shape_of.values()), id_normalizer=id_normalizer
         )
     if tracker is not None:
-        tracker.warn_if_unmatched(LOGGER, provider_id=provider)
+        tracker.finish(LOGGER, provider_id=provider)
 
     return _DayPaths(
         trip_meta=trip_meta,

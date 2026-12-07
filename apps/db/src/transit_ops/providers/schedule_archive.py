@@ -40,7 +40,7 @@ from transit_ops.providers.schedule import (
     check_unstopped_trips,
     service_day_start,
 )
-from transit_ops.providers.schedule_ids import ScheduleIdNormalizer
+from transit_ops.providers.schedule_ids import ScheduleIdNormalizer, ScheduleIdPrefixError
 
 LOGGER = logging.getLogger(__name__)
 _SCHEDULE_MEMBERS: Mapping[str, str] = {
@@ -199,7 +199,7 @@ class ArchiveScheduleContext:
     route_shapes: Mapping[str, list[dict[str, Any]]]
     _corridor_patterns: tuple[Pattern, ...]
     _shape_paths: Mapping[str, list[Coordinate]]
-    prefix_match_count: int | None
+    schedule_id_prefix: dict[str, int | str | None] | None
 
     def __init__(
         self,
@@ -235,13 +235,6 @@ class ArchiveScheduleContext:
                 dataset_version_id,
                 id_normalizer=id_normalizer,
             )
-            if tracker is not None:
-                route_ids_seen = [r["route_id"] for r in rows["routes"]]
-                if len(set(route_ids_seen)) != len(route_ids_seen):
-                    raise InvalidScheduleEdition(dataset_version_id, "duplicate_route_ids")
-                service_ids_seen = [r["service_id"] for r in rows["calendar"]]
-                if len(set(service_ids_seen)) != len(service_ids_seen):
-                    raise InvalidScheduleEdition(dataset_version_id, "duplicate_service_ids")
             trips = _trips(
                 rows,
                 times,
@@ -310,8 +303,12 @@ class ArchiveScheduleContext:
                 selected_shapes,
                 id_normalizer=id_normalizer,
             )
+        prefix_summary: dict[str, int | str | None] | None = None
         if tracker is not None:
-            tracker.warn_if_unmatched(LOGGER, provider_id=provider_id)
+            try:
+                prefix_summary = tracker.finish(LOGGER, provider_id=provider_id)
+            except ScheduleIdPrefixError as error:
+                raise InvalidScheduleEdition(dataset_version_id, error.reason) from error
         calendar = tuple(rows["calendar"])
         calendar_dates = tuple(rows["calendar_dates"])
         days = _days(calendar, calendar_dates, trips, dates, edition_sha256)
@@ -330,9 +327,7 @@ class ArchiveScheduleContext:
             self, "_corridor_patterns", tuple(entry[1:] for entry in ranked_patterns)
         )
         object.__setattr__(self, "_shape_paths", MappingProxyType(shapes))
-        object.__setattr__(
-            self, "prefix_match_count", tracker.matched if tracker is not None else None
-        )
+        object.__setattr__(self, "schedule_id_prefix", prefix_summary)
         object.__setattr__(self, "timezone", timezone)
         object.__setattr__(self, "edition_sha256", edition_sha256)
         object.__setattr__(self, "days", MappingProxyType(days))
@@ -405,7 +400,7 @@ class ArchiveScheduleContext:
             "route_shapes",
             "_corridor_patterns",
             "_shape_paths",
-            "prefix_match_count",
+            "schedule_id_prefix",
         ):
             object.__setattr__(copy, name, getattr(self, name))
         for cached_name in ("corridor_paths", "service_span", "_service_spans"):
@@ -838,6 +833,8 @@ def _read_compact_stop_times(
                         extra_raw = raw_row[col_i].strip()
                         if extra_raw:
                             int(extra_raw)
+            except ScheduleIdPrefixError as error:
+                raise InvalidScheduleEdition(edition, error.reason) from error
             except ValueError as exc:
                 raise InvalidScheduleEdition(edition, "invalid_member_row") from exc
 
@@ -1072,6 +1069,8 @@ def _read_members(
                 records.append(row)
     except InvalidScheduleEdition:
         raise
+    except ScheduleIdPrefixError as error:
+        raise InvalidScheduleEdition(edition, error.reason) from error
     except (
         ValueError,
         OSError,
@@ -1110,6 +1109,8 @@ def _read_shapes_and_verify_remaining(
                         pass
     except InvalidScheduleEdition:
         raise
+    except ScheduleIdPrefixError as error:
+        raise InvalidScheduleEdition(edition, error.reason) from error
     except (
         ValueError,
         OSError,

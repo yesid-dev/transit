@@ -23,7 +23,7 @@ from transit_ops.clean_day_output import write_clean_day
 from transit_ops.clean_day_realtime import DayCapture
 from transit_ops.edition_in_force import Edition
 from transit_ops.feed_validation import realtime_schedule
-from transit_ops.live.trip_schedule import build_days
+from transit_ops.live.trip_schedule import SCHEDULE_ERRORS, build_days
 from transit_ops.providers.compat import manifest_from_declaration
 from transit_ops.providers.declaration import DeclarationError, load_declaration
 from transit_ops.providers.schedule import InvalidScheduleEdition
@@ -245,7 +245,10 @@ def test_archive_context_normalizes_booking_prefix_and_handles_rollover(booking:
     assert [s["id"] for s in index["stops"]] == ["41001", "CP41002"]
     assert "12E" in ctx.route_directions
     assert "12E" in ctx.route_shapes
-    assert ctx.prefix_match_count is not None and ctx.prefix_match_count > 0
+    assert ctx.schedule_id_prefix is not None
+    assert ctx.schedule_id_prefix["prefix"] == booking
+    matched_ids = ctx.schedule_id_prefix["matched_ids"]
+    assert isinstance(matched_ids, int) and matched_ids > 0
 
 
 def test_clean_day_and_stretch_day_join_unprefixed_realtime_against_prefixed_static(
@@ -316,6 +319,8 @@ def test_clean_day_and_stretch_day_join_unprefixed_realtime_against_prefixed_sta
     staged = write_clean_day(cleaned, tmp_path / "clean_root")
     receipt = json.loads((staged / "manifest.json").read_text(encoding="utf-8"))
     assert receipt["schedule_sha256"] == raw_sha
+    assert receipt["schedule_id_prefix"]["prefix"] == "OCTO26"
+    assert receipt["schedule_id_prefix"]["matched_ids"] > 0
 
     stretch_tmp = tmp_path / "stretch_tmp"
     stretch_tmp.mkdir()
@@ -414,7 +419,7 @@ def test_unmatched_declared_prefix_logs_warning_and_reports_zero_matches(
             timezone=ZoneInfo("America/Toronto"),
             schedule_id_prefix_pattern="^[A-Z]{3,6}[0-9]{2}",
         )
-    assert ctx.prefix_match_count == 0
+    assert ctx.schedule_id_prefix == {"prefix": None, "matched_ids": 0}
     assert any(
         "schedule_id_prefix_pattern" in rec.message and "0 of" in rec.message
         for rec in caplog.records
@@ -444,7 +449,7 @@ def test_prefix_stripping_collision_fails_closed() -> None:
                 content += "JANV2712E,EX,12,Est,3\n"
             dst.writestr(info.filename, content)
     colliding = buf.getvalue()
-    with pytest.raises(InvalidScheduleEdition, match="duplicate_route_ids"):
+    with pytest.raises(InvalidScheduleEdition, match="id_prefix_collision"):
         ArchiveScheduleContext(
             provider_id="fixture_prefix",
             dataset_version_id=1,
@@ -456,6 +461,281 @@ def test_prefix_stripping_collision_fails_closed() -> None:
         )
 
 
+def test_collision_in_shapes_and_calendar_dates_only_services_fails_closed() -> None:
+    # Collision in shapes.txt (two distinct raw shape_ids stripping to the same ID).
+    buf_shape = io.BytesIO()
+    with (
+        ZipFile(io.BytesIO(_gtfs_zip("OCTO26"))) as src,
+        ZipFile(buf_shape, "w", ZIP_DEFLATED) as dst,
+    ):
+        for info in src.infolist():
+            content = src.read(info).decode("utf-8")
+            if info.filename == "shapes.txt":
+                content += "JANV2712E1,45.551,-73.701,1\n"
+            dst.writestr(info.filename, content)
+    shape_zip = buf_shape.getvalue()
+    with pytest.raises(InvalidScheduleEdition, match="id_prefix_collision"):
+        ArchiveScheduleContext(
+            provider_id="fixture_prefix",
+            dataset_version_id=1,
+            edition_sha256=hashlib.sha256(shape_zip).hexdigest(),
+            archive_bytes=shape_zip,
+            service_dates=[SERVICE_DAY],
+            timezone=ZoneInfo("America/Toronto"),
+            schedule_id_prefix_pattern="^[A-Z]{3,6}[0-9]{2}",
+        )
+
+    # Collision in calendar_dates.txt-only service_id (absent from calendar.txt).
+    buf_cal = io.BytesIO()
+    with (
+        ZipFile(io.BytesIO(_gtfs_zip("OCTO26"))) as src,
+        ZipFile(buf_cal, "w", ZIP_DEFLATED) as dst,
+    ):
+        for info in src.infolist():
+            content = src.read(info).decode("utf-8")
+            if info.filename == "calendar_dates.txt":
+                content += "OCTO26HOL,20261226,1\nJANV27HOL,20261227,1\n"
+            dst.writestr(info.filename, content)
+    cal_zip = buf_cal.getvalue()
+    with pytest.raises(InvalidScheduleEdition, match="id_prefix_collision"):
+        ArchiveScheduleContext(
+            provider_id="fixture_prefix",
+            dataset_version_id=1,
+            edition_sha256=hashlib.sha256(cal_zip).hexdigest(),
+            archive_bytes=cal_zip,
+            service_dates=[SERVICE_DAY],
+            timezone=ZoneInfo("America/Toronto"),
+            schedule_id_prefix_pattern="^[A-Z]{3,6}[0-9]{2}",
+        )
+
+
+def test_partial_match_and_multiple_prefixes_fail_closed(tmp_path: Path) -> None:
+    # Partial match: one extra stop omits the booking prefix while the rest carry OCTO26.
+    buf_partial = io.BytesIO()
+    with (
+        ZipFile(io.BytesIO(_gtfs_zip("OCTO26"))) as src,
+        ZipFile(buf_partial, "w", ZIP_DEFLATED) as dst,
+    ):
+        for info in src.infolist():
+            content = src.read(info).decode("utf-8")
+            if info.filename == "stops.txt":
+                content += "99999,99999,Unprefixed,45.57,-73.72,0,\n"
+            dst.writestr(info.filename, content)
+    partial_zip = buf_partial.getvalue()
+    with pytest.raises(InvalidScheduleEdition, match="id_prefix_partial_match"):
+        ArchiveScheduleContext(
+            provider_id="fixture_prefix",
+            dataset_version_id=1,
+            edition_sha256=hashlib.sha256(partial_zip).hexdigest(),
+            archive_bytes=partial_zip,
+            service_dates=[SERVICE_DAY],
+            timezone=ZoneInfo("America/Toronto"),
+            schedule_id_prefix_pattern="^[A-Z]{3,6}[0-9]{2}",
+        )
+
+    # Multiple distinct prefixes (even with no colliding stripped IDs) must fail closed.
+    buf_multi = io.BytesIO()
+    with (
+        ZipFile(io.BytesIO(_gtfs_zip("OCTO26"))) as src,
+        ZipFile(buf_multi, "w", ZIP_DEFLATED) as dst,
+    ):
+        for info in src.infolist():
+            content = src.read(info).decode("utf-8")
+            if info.filename == "routes.txt":
+                content += "JANV2799N,EX,99,Nord,3\n"
+            dst.writestr(info.filename, content)
+    multi_zip = buf_multi.getvalue()
+    with pytest.raises(InvalidScheduleEdition, match="id_prefix_multiple_prefixes"):
+        ArchiveScheduleContext(
+            provider_id="fixture_prefix",
+            dataset_version_id=1,
+            edition_sha256=hashlib.sha256(multi_zip).hexdigest(),
+            archive_bytes=multi_zip,
+            service_dates=[SERVICE_DAY],
+            timezone=ZoneInfo("America/Toronto"),
+            schedule_id_prefix_pattern="^[A-Z]{3,6}[0-9]{2}",
+        )
+
+    # Live schedule reader also fails closed with a handled ValueError (in SCHEDULE_ERRORS).
+    manifest = _load_manifest(tmp_path, "^[A-Z]{3,6}[0-9]{2}")
+    multi_path = tmp_path / "multi.zip"
+    multi_path.write_bytes(multi_zip)
+    with pytest.raises(ValueError, match="multiple"):
+        build_days(multi_path, tmp_path / "multi.sqlite", manifest, [SERVICE_DAY])
+
+
+def test_realtime_schedule_normalizes_reference_tables_and_falls_back_on_csv_or_prefix_errors(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    extra = {
+        "transfers.txt": (
+            "from_stop_id,to_stop_id,from_route_id,to_route_id,"
+            "from_trip_id,to_trip_id,transfer_type\n"
+            "OCTO2641001,OCTO26CP41002,OCTO2612E,OCTO2612E,OCTO2612E_T1,OCTO2612E_T1,2\n"
+        ),
+        "pathways.txt": (
+            "pathway_id,from_stop_id,to_stop_id,pathway_mode,is_bidirectional\n"
+            "PW1,OCTO26ST1,OCTO2641001,1,1\n"
+        ),
+        "fare_rules.txt": "fare_id,route_id\nF1,OCTO2612E\n",
+        "stop_areas.txt": "area_id,stop_id\nA1,OCTO2641001\n",
+        "attributions.txt": (
+            "attribution_id,agency_id,route_id,trip_id,organization_name,is_producer\n"
+            "AT1,EX,OCTO2612E,OCTO2612E_T1,Example,1\n"
+        ),
+    }
+    raw_path = tmp_path / "refs.zip"
+    raw_path.write_bytes(_gtfs_zip("OCTO26", extra_files=extra))
+    rewritten = realtime_schedule(
+        raw_path,
+        tmp_path,
+        schedule_id_prefix_pattern="^[A-Z]{3,6}[0-9]{2}",
+        provider_id="fixture_prefix",
+    )
+    with ZipFile(rewritten) as zf:
+        transfers = list(
+            csv.DictReader(io.TextIOWrapper(zf.open("transfers.txt"), encoding="utf-8"))
+        )
+        pathways = list(
+            csv.DictReader(io.TextIOWrapper(zf.open("pathways.txt"), encoding="utf-8"))
+        )
+        fare_rules = list(
+            csv.DictReader(io.TextIOWrapper(zf.open("fare_rules.txt"), encoding="utf-8"))
+        )
+        stop_areas = list(
+            csv.DictReader(io.TextIOWrapper(zf.open("stop_areas.txt"), encoding="utf-8"))
+        )
+        attributions = list(
+            csv.DictReader(io.TextIOWrapper(zf.open("attributions.txt"), encoding="utf-8"))
+        )
+    assert transfers[0]["from_stop_id"] == "41001"
+    assert transfers[0]["to_stop_id"] == "CP41002"
+    assert transfers[0]["from_route_id"] == "12E"
+    assert transfers[0]["to_route_id"] == "12E"
+    assert transfers[0]["from_trip_id"] == "12E_T1"
+    assert transfers[0]["to_trip_id"] == "12E_T1"
+    assert (pathways[0]["from_stop_id"], pathways[0]["to_stop_id"]) == ("ST1", "41001")
+    assert fare_rules[0]["route_id"] == "12E"
+    assert stop_areas[0]["stop_id"] == "41001"
+    assert (
+        attributions[0]["agency_id"],
+        attributions[0]["route_id"],
+        attributions[0]["trip_id"],
+    ) == (
+        "EX",
+        "12E",
+        "12E_T1",
+    )
+
+    # Malformed CSV (oversized field triggers csv.Error) must fall back to published schedule.
+    bad_csv_path = tmp_path / "bad_csv.zip"
+    oversized = "A" * (csv.field_size_limit() + 10)
+    bad_csv_path.write_bytes(
+        _gtfs_zip(
+            "OCTO26",
+            extra_files={"routes.txt": f"route_id,route_type\nOCTO26{oversized},3\n"},
+        )
+    )
+    bad_csv_out = tmp_path / "bad_csv_out"
+    bad_csv_out.mkdir()
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        fallback = realtime_schedule(
+            bad_csv_path,
+            bad_csv_out,
+            schedule_id_prefix_pattern="^[A-Z]{3,6}[0-9]{2}",
+            provider_id="fixture_prefix",
+        )
+    assert fallback == bad_csv_path
+    assert not (bad_csv_out / "schedule-realtime.zip").exists()
+    assert any(
+        "published schedule" in rec.message and "Error" in rec.message for rec in caplog.records
+    )
+
+    # Prefix consistency error (ValueError) must also fall back rather than aborting the loop.
+    mixed_path = tmp_path / "mixed.zip"
+    mixed_path.write_bytes(
+        _gtfs_zip(
+            "OCTO26",
+            extra_files={"routes.txt": "route_id,route_type\nOCTO2612E,3\nJANV2799N,3\n"},
+        )
+    )
+    mixed_out = tmp_path / "mixed_out"
+    mixed_out.mkdir()
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        fallback2 = realtime_schedule(
+            mixed_path,
+            mixed_out,
+            schedule_id_prefix_pattern="^[A-Z]{3,6}[0-9]{2}",
+            provider_id="fixture_prefix",
+        )
+    assert fallback2 == mixed_path
+    assert not (mixed_out / "schedule-realtime.zip").exists()
+    assert any(
+        "published schedule" in rec.message and "ScheduleIdPrefixError" in rec.message
+        for rec in caplog.records
+    )
+
+
+def test_live_schedule_reader_handles_short_rows_as_schedule_error(tmp_path: Path) -> None:
+    manifest = _load_manifest(tmp_path, "^[A-Z]{3,6}[0-9]{2}")
+    # Short row in trips.txt: DictReader yields None for missing columns.
+    short_zip = tmp_path / "short_row.zip"
+    short_zip.write_bytes(
+        _gtfs_zip(
+            "OCTO26",
+            extra_files={"trips.txt": "route_id,service_id,trip_id\nOCTO2612E\n"},
+        )
+    )
+    with pytest.raises(SCHEDULE_ERRORS) as exc_info:
+        build_days(short_zip, tmp_path / "short.sqlite", manifest, [SERVICE_DAY])
+    assert not isinstance(exc_info.value, TypeError)
+
+
+def test_archive_context_logs_prefix_summary_and_undeclared_omits_manifest_field(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    raw_zip = _gtfs_zip("OCTO26")
+    raw_sha = hashlib.sha256(raw_zip).hexdigest()
+    with caplog.at_level(logging.INFO):
+        ctx = ArchiveScheduleContext(
+            provider_id="fixture_prefix",
+            dataset_version_id=1,
+            edition_sha256=raw_sha,
+            archive_bytes=raw_zip,
+            service_dates=[SERVICE_DAY],
+            timezone=ZoneInfo("America/Toronto"),
+            schedule_id_prefix_pattern="^[A-Z]{3,6}[0-9]{2}",
+        )
+    assert ctx.schedule_id_prefix is not None
+    assert ctx.schedule_id_prefix["prefix"] == "OCTO26"
+    matched_ids = ctx.schedule_id_prefix["matched_ids"]
+    assert isinstance(matched_ids, int) and matched_ids > 0
+    assert any(
+        "OCTO26" in rec.message and str(matched_ids) in rec.message for rec in caplog.records
+    )
+
+    plain_manifest = _load_manifest(tmp_path, None)
+    schedules, _ = load_contexts(
+        plain_manifest,
+        SERVICE_DAY,
+        {SERVICE_DAY: (Edition("s.zip", raw_sha),)},
+        lambda _: raw_zip,
+    )
+    t1 = datetime(2026, 12, 7, 13, 5, 0, tzinfo=UTC)
+    vp = _vp_pb(int(t1.timestamp()), "OCTO2612E_T1", "OCTO2612E", "OCTO2641001")
+    cleaned = clean_from_inputs(
+        plain_manifest,
+        SERVICE_DAY,
+        schedules,
+        [DayCapture("vehicle_positions", "vehicle_positions", t1, "vp.pb", vp)],
+    )
+    staged = write_clean_day(cleaned, tmp_path / "plain_clean")
+    receipt = json.loads((staged / "manifest.json").read_text(encoding="utf-8"))
+    assert "schedule_id_prefix" not in receipt
+
+
 def test_undeclared_provider_never_strips_matching_prefix() -> None:
     raw_zip = _gtfs_zip("OCTO26")
     raw_sha = hashlib.sha256(raw_zip).hexdigest()
@@ -465,8 +745,8 @@ def test_undeclared_provider_never_strips_matching_prefix() -> None:
         edition_sha256=raw_sha,
         archive_bytes=raw_zip,
         service_dates=[SERVICE_DAY],
-        timezone=__import__("zoneinfo").ZoneInfo("America/Toronto"),
+        timezone=ZoneInfo("America/Toronto"),
     )
     assert ctx.days[SERVICE_DAY].trip_ids == frozenset({"OCTO2612E_T1"})
     assert ctx.days[SERVICE_DAY].route_ids == frozenset({"OCTO2612E"})
-    assert ctx.prefix_match_count is None
+    assert ctx.schedule_id_prefix is None

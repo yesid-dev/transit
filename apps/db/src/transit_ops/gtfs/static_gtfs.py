@@ -14,6 +14,7 @@ from transit_ops.gtfs.types import (
     parse_gtfs_date,
     parse_gtfs_service_time,
 )
+from transit_ops.providers.schedule_ids import ScheduleIdPrefixError
 
 FREQUENCIES_MEMBER = "frequencies.txt"
 REQUIRED_STATIC_MEMBERS = {
@@ -449,6 +450,8 @@ def iter_member_rows(
                 dataset_version_id=dataset_version_id,
                 id_normalizer=id_normalizer,
             )
+        except ScheduleIdPrefixError:
+            raise
         except ValueError as exc:
             yield RowRejection(row_number, str(exc))
 

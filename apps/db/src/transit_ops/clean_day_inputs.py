@@ -125,6 +125,7 @@ def clean_from_inputs(
         ),
     )
     result.alerts = versions if sources else None
+    result.schedule_id_prefix = schedules[day].schedule_id_prefix
     licence = declaration.public.download_licence
     if licence is not None and licence.source_date_required:
         # Successful decoded inputs have publisher header timestamps. Archive-only

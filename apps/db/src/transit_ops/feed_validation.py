@@ -13,6 +13,7 @@ counts.
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import logging
@@ -656,6 +657,7 @@ def realtime_schedule(
     other archive is used exactly as published.
     """
     normalizer = ScheduleIdNormalizer.from_pattern(schedule_id_prefix_pattern)
+    target: Path | None = None
     try:
         drop_areas = False
         with ZipFile(schedule) as source:
@@ -686,9 +688,18 @@ def realtime_schedule(
             drop_members=(_AREAS_FILE,) if drop_areas else (),
             logger=LOGGER,
         )
-    except (BadZipFile, OSError):
-        # An archive that cannot be copied is handed over as it is; the validator's
-        # own stop then names what is wrong with it.
+    except (BadZipFile, OSError, csv.Error, UnicodeDecodeError, ValueError) as error:
+        # An archive that cannot be copied or normalized is handed over as it is;
+        # the validator's own stop then names what is wrong with it.
+        if target is not None:
+            target.unlink(missing_ok=True)
+        LOGGER.warning(
+            "Falling back to published schedule for %s because realtime schedule copy "
+            "failed (%s: %s)",
+            provider_id or schedule.name,
+            type(error).__name__,
+            error,
+        )
         return schedule
     return target
 

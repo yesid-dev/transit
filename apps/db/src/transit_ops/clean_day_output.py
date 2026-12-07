@@ -380,6 +380,8 @@ def _stage(
     }
     if day.scorecard_declaration is not None:
         manifest["scorecard_declaration"] = day.scorecard_declaration
+    if day.schedule_id_prefix is not None:
+        manifest["schedule_id_prefix"] = day.schedule_id_prefix
     if day.source_date is not None:
         manifest["source_date"] = day.source_date
     if ignored_invalid_original:

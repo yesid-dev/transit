@@ -22,7 +22,27 @@ SCHEDULE_ID_COLUMNS: Mapping[str, tuple[str, ...]] = {
     "calendar_dates.txt": ("service_id",),
     "shapes.txt": ("shape_id",),
     "frequencies.txt": ("trip_id",),
+    "transfers.txt": (
+        "from_stop_id",
+        "to_stop_id",
+        "from_route_id",
+        "to_route_id",
+        "from_trip_id",
+        "to_trip_id",
+    ),
+    "pathways.txt": ("from_stop_id", "to_stop_id"),
+    "fare_rules.txt": ("route_id",),
+    "stop_areas.txt": ("stop_id",),
+    "attributions.txt": ("route_id", "trip_id"),
 }
+
+
+class ScheduleIdPrefixError(ValueError):
+    """A declared static schedule ID prefix failed consistency or collision checks."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        self.reason = reason
+        super().__init__(message)
 
 
 def validate_prefix_pattern(pattern: str) -> re.Pattern[str]:
@@ -40,41 +60,86 @@ def validate_prefix_pattern(pattern: str) -> re.Pattern[str]:
 
 @dataclass
 class PrefixMatchTracker:
-    """Apply a declared prefix pattern across one schedule edition and track matches."""
+    """Apply a declared prefix pattern across one schedule edition and enforce consistency.
+
+    Enforces three invariants in one place across every normalized column:
+    1. Two distinct raw values never strip to the same normalized identifier.
+    2. Once any ID matches, every normalized ID cell must match (no silent partial match).
+    3. At most one distinct prefix may match across the edition.
+    """
 
     normalizer: ScheduleIdNormalizer
     seen: int = 0
     matched: int = 0
     prefixes: set[str] = field(default_factory=set)
+    _raw_by_normalized: dict[str, str] = field(default_factory=dict)
 
     def strip(self, value: str) -> str:
         self.seen += 1
         match = self.normalizer.pattern.match(value)
-        if match is None:
-            return value
-        end = match.end()
-        if end == 0 or end >= len(value):
-            return value
-        self.matched += 1
-        if len(self.prefixes) < 10:
-            self.prefixes.add(value[:end])
-        return value[end:]
+        if match is not None:
+            end = match.end()
+            if 0 < end < len(value):
+                self.matched += 1
+                if len(self.prefixes) < 10:
+                    self.prefixes.add(value[:end])
+                normalized = value[end:]
+            else:
+                normalized = value
+        else:
+            normalized = value
+        previous = self._raw_by_normalized.get(normalized)
+        if previous is None:
+            self._raw_by_normalized[normalized] = value
+        elif previous != value:
+            raise ScheduleIdPrefixError(
+                "id_prefix_collision",
+                f"Distinct static schedule IDs {previous!r} and {value!r} "
+                f"both normalize to {normalized!r}",
+            )
+        return normalized
 
     def strip_optional(self, value: str | None) -> str | None:
         return None if value is None else self.strip(value)
 
-    def warn_if_unmatched(self, logger: logging.Logger, *, provider_id: str) -> bool:
-        """Log a warning when a declared pattern matched zero IDs; return whether it matched."""
-        if self.seen > 0 and self.matched == 0:
-            logger.warning(
-                "Declared schedule_id_prefix_pattern %r matched 0 of %d static schedule IDs "
-                "for %s; booking prefix format may have changed or been removed",
-                self.normalizer.source,
-                self.seen,
-                provider_id,
+    def finish(
+        self, logger: logging.Logger | None, *, provider_id: str
+    ) -> dict[str, int | str | None]:
+        """Validate edition-wide prefix consistency, log a summary, and return manifest metadata."""
+        if self.seen == 0:
+            return {"prefix": None, "matched_ids": 0}
+        if self.matched == 0:
+            if logger is not None:
+                logger.warning(
+                    "Declared schedule_id_prefix_pattern %r matched 0 of %d static schedule IDs "
+                    "for %s; booking prefix format may have changed or been removed",
+                    self.normalizer.source,
+                    self.seen,
+                    provider_id,
+                )
+            return {"prefix": None, "matched_ids": 0}
+        if self.matched < self.seen:
+            raise ScheduleIdPrefixError(
+                "id_prefix_partial_match",
+                f"Declared schedule_id_prefix_pattern {self.normalizer.source!r} matched only "
+                f"{self.matched} of {self.seen} static schedule IDs for {provider_id}",
             )
-            return False
-        return True
+        if len(self.prefixes) > 1:
+            found = ", ".join(sorted(self.prefixes))
+            raise ScheduleIdPrefixError(
+                "id_prefix_multiple_prefixes",
+                f"Declared schedule_id_prefix_pattern {self.normalizer.source!r} matched "
+                f"multiple distinct prefixes ({found}) for {provider_id}",
+            )
+        prefix = next(iter(self.prefixes))
+        if logger is not None:
+            logger.info(
+                "Normalized %d static schedule IDs for %s with booking prefix %r",
+                self.matched,
+                provider_id,
+                prefix,
+            )
+        return {"prefix": prefix, "matched_ids": self.matched}
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,6 +222,5 @@ def rewrite_schedule_zip_ids(
                             if cell:
                                 row[idx] = tracker.strip(cell)
                     csv_writer.writerow(row)
-    if logger is not None:
-        tracker.warn_if_unmatched(logger, provider_id=provider_id)
+    tracker.finish(logger, provider_id=provider_id)
     return tracker
