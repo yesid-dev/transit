@@ -1,7 +1,6 @@
 """Derive one service day's event rows from pinned schedule and capture evidence."""
 
 from bisect import bisect_left, bisect_right
-from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -37,7 +36,6 @@ from transit_ops.clean_day_realtime import (
     VehicleStateInterval,
     distance_metres,
     read_capture,
-    source_second,
     vehicle_reading,
 )
 from transit_ops.core.models import SourceFormat
@@ -52,6 +50,20 @@ from transit_ops.gtfs.vehicle_instance_rule import (
 from transit_ops.providers.formats import decode_gtfs_rt
 from transit_ops.providers.schedule import ScheduledStop
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext
+from transit_ops.realtime_decode import (
+    RECORD_POLICY,
+    DecodedStopTimeUpdate,
+    DecodedTripUpdate,
+    DecodedVehicle,
+    StopCallIndex,
+    bounded_predicted_second,
+    decode_trip_updates,
+    decode_vehicle_positions,
+    valid_direction_id,
+)
+from transit_ops.realtime_decode import (
+    position_coords as position_coords,
+)
 
 # Allow normal GPS and platform-coordinate error on these urban networks while
 # requiring proximity on the scale of a stop, rather than a route segment.
@@ -131,7 +143,7 @@ class Trip:
     stops: dict[int, Stop]
     end: int | None = None
     added: bool = False
-    unique_sequences: dict[str, int] = field(default_factory=dict)
+    stop_index: StopCallIndex[tuple[int, Stop]] | None = None
     first_capture: datetime | None = None
     last_capture: datetime | None = None
     # Source publication time and relationship from the latest trip update.
@@ -145,15 +157,21 @@ class Trip:
     origin_layovers: dict[str, Reading] = field(default_factory=dict)
     terminus: tuple[int, str] | None = None
 
-    def locate(self, sequence: int | None, stop_id: str) -> tuple[int, Stop] | None:
-        if sequence is None:
-            sequence = self.unique_sequences.get(stop_id)
-        if sequence is None:
-            return None
-        stop = self.stops.get(sequence)
-        if stop is None and self.added and stop_id:
-            stop = self.stops.setdefault(sequence, Stop(stop_id))
-        return (sequence, stop) if stop and (not stop_id or stop.stop_id == stop_id) else None
+    def locate(self, sequence: int | None, stop_id: str | None) -> tuple[int, Stop] | None:
+        sid = stop_id or None
+        if self.added:
+            if sequence is None:
+                return None
+            stop = self.stops.get(sequence)
+            if stop is None and sid is not None:
+                stop = self.stops.setdefault(sequence, Stop(sid))
+            return (sequence, stop) if stop and (sid is None or stop.stop_id == sid) else None
+        if self.stop_index is None:
+            self.stop_index = StopCallIndex.from_calls(
+                self.stops.items(), lambda item: item[0], lambda item: item[1].stop_id
+            )
+        located, _ = self.stop_index.resolve(sequence, sid)
+        return located
 
     def discard_reversed_readings(self) -> None:
         candidates = [
@@ -234,26 +252,16 @@ class NearbyFeed:
     fixes: dict[str, GPSFix] = field(default_factory=dict)
 
 
-def position_coords(position: VehiclePosition) -> tuple[float, float] | None:
-    if not position.HasField("position") or not position.position.IsInitialized():
-        return None
-    lat, lon = position.position.latitude, position.position.longitude
-    return (lat, lon) if validate_wgs84_position(lat, lon) == "valid_wgs84" else None
-
-
 def _nearby_visit(
     trip: Trip,
-    position: VehiclePosition,
+    vehicle: DecodedVehicle,
     schedule: ArchiveScheduleContext,
     day: date,
 ) -> NearbyStop | None:
-    if (coords := position_coords(position)) is None:
+    if (coords := vehicle.coords) is None:
         return None
     lat, lon = coords
-    sequence = (
-        position.current_stop_sequence if position.HasField("current_stop_sequence") else None
-    )
-    located = trip.locate(sequence, position.stop_id)
+    located = trip.locate(vehicle.stop_sequence, vehicle.stop_id)
     match = None
     ambiguous = False
     for seq, stop in trip.stops.items():
@@ -303,33 +311,26 @@ def _scheduled(schedule: ArchiveScheduleContext, day: date, trip_id: str, anchor
                 scheduled_stop.wheelchair_boarding if scheduled_stop is not None else None
             ),
         )
-    counts = Counter(stop.stop_id for stop in stops.values())
-    unique = {stop.stop_id: seq for seq, stop in stops.items() if counts[stop.stop_id] == 1}
+    stop_index = StopCallIndex.from_calls(
+        stops.items(), lambda item: item[0], lambda item: item[1].stop_id
+    )
     return Trip(
         trip.route_id,
-        trip.direction_id,
+        valid_direction_id(trip.direction_id),
         anchor + trip.first_departure_s,
         stops,
         end=anchor + trip.last_arrival_s,
-        unique_sequences=unique,
+        stop_index=stop_index,
         wheelchair_accessible=trip.wheelchair_accessible,
         block_id=trip.block_id,
         endpoints=(min(stops), max(stops)) if stops else None,
     )
 
 
-def _near_stop(position: VehiclePosition, stop: ScheduledStop | None) -> bool:
-    if (
-        stop is None
-        or stop.lat is None
-        or stop.lon is None
-        or not position.HasField("position")
-        or not position.position.IsInitialized()
-    ):
+def _near_stop(coords: tuple[float, float] | None, stop: ScheduledStop | None) -> bool:
+    if coords is None or stop is None or stop.lat is None or stop.lon is None:
         return False
-    lat, lon = position.position.latitude, position.position.longitude
-    if validate_wgs84_position(lat, lon) != "valid_wgs84":
-        return False
+    lat, lon = coords
     if validate_wgs84_position(stop.lat, stop.lon) != "valid_wgs84":
         return False
     return distance_metres(lat, lon, stop.lat, stop.lon) <= STOPPED_AT_RADIUS_METRES
@@ -337,21 +338,19 @@ def _near_stop(position: VehiclePosition, stop: ScheduledStop | None) -> bool:
 
 def _vehicle(
     trip: Trip,
-    position: VehiclePosition,
+    position: DecodedVehicle,
     stamp: int,
     schedule: ArchiveScheduleContext,
     day: date,
     nearby: NearbyFeed | None,
     previous_fix: GPSFix | None,
 ) -> None:
-    sequence = (
-        position.current_stop_sequence if position.HasField("current_stop_sequence") else None
-    )
-    vehicle = position.vehicle.id or None
-    gps_only = sequence is None and not position.stop_id
+    sequence = position.stop_sequence
+    vehicle = position.vehicle_id
+    gps_only = sequence is None and position.stop_id is None
     match = None
     if gps_only:
-        if not vehicle or trip.added or not position.HasField("position"):
+        if not vehicle or trip.added or position.coords is None:
             return
         match = _nearby_visit(trip, position, schedule, day)
         located = (match.sequence, trip.stops[match.sequence]) if match is not None else None
@@ -361,18 +360,18 @@ def _vehicle(
         if not gps_only:
             match = _nearby_visit(trip, position, schedule, day)
         if match is not None:
-            key = position.trip.trip_id, vehicle
+            key = position.trip_id or "", vehicle
             if (visits := nearby.visits.get(key)) is None:
                 nearby.visits[key] = visits = NearbyVisits()
             visits.record(match, stamp, previous_fix, trip.endpoints[0])
     if located is None:
         return
     seq, stop = located
-    stopped = not gps_only and position.current_status == VehiclePosition.STOPPED_AT
+    stopped = not gps_only and position.raw_current_status == VehiclePosition.STOPPED_AT
     origin, terminus = trip.endpoints or (-1, -1)
     old_seq, old_stamp = trip.progress.get(vehicle or "", (-1, -1))
     near = (stopped or seq == terminus) and (
-        gps_only or _near_stop(position, schedule.stop(day, stop.stop_id))
+        gps_only or _near_stop(position.coords, schedule.stop(day, stop.stop_id))
     )
     if seq == terminus and near and vehicle and stamp >= old_stamp:
         if trip.terminus is None or stamp < trip.terminus[0]:
@@ -413,8 +412,8 @@ def _vehicle(
             )
 
 
-def _update(trip: Trip, update: TripUpdate, stamp: int, captured: datetime) -> None:
-    relationship = update.trip.schedule_relationship
+def _update(trip: Trip, update: DecodedTripUpdate, stamp: int, captured: datetime) -> None:
+    relationship = update.schedule_relationship
     previous = trip.relationship
     # On equal timestamps, a removal wins over predictions from a conflicting entity.
     if previous is None or (stamp, relationship in _REMOVED) > (
@@ -425,22 +424,17 @@ def _update(trip: Trip, update: TripUpdate, stamp: int, captured: datetime) -> N
     if relationship in _REMOVED:
         trip.cancellation_notice = trip.cancellation_notice or captured
         return
-    vehicle = update.vehicle.id or None
+    vehicle = update.vehicle_id
     # Vehicle progression is shared by all stop updates in this entity.
     if vehicle:
         passed = max(trip.progress.get(vehicle, (-1, -1))[0], trip.progress.get("", (-1, -1))[0])
     else:
         passed = max((seq for seq, _ in trip.progress.values()), default=-1)
-    for item in update.stop_time_update:
-        seq, stop_id = item.stop_sequence, item.stop_id
-        stop = trip.stops.get(seq) if seq else None
-        if stop is None:
-            located = trip.locate(seq if seq or item.HasField("stop_sequence") else None, stop_id)
-            if located is None:
-                continue
-            seq, stop = located
-        elif stop_id and stop_id != stop.stop_id:
+    for item in update.stops:
+        located = trip.locate(item.stop_sequence, item.stop_id)
+        if located is None:
             continue
+        seq, stop = located
         prior = stop.prediction
         if item.schedule_relationship in _SKIPPED_OR_NO_DATA:
             if prior is None or prior[0] <= stamp:
@@ -461,30 +455,26 @@ def _update(trip: Trip, update: TripUpdate, stamp: int, captured: datetime) -> N
 
 
 def _predicted_time(
-    item: TripUpdate.StopTimeUpdate, stop: Stop, stamp: int, may_forecast: bool
+    item: DecodedStopTimeUpdate, stop: Stop, stamp: int, may_forecast: bool
 ) -> tuple[int, Event, bool] | None:
-    arrival, departure = item.arrival, item.departure
-    arrival_time, departure_time = arrival.time, departure.time
     # A past absolute timestamp explicitly marked exact is the feed's
     # report of a stop time. Absent uncertainty does not mean zero.
-    if 0 < arrival_time <= stamp and arrival.HasField("uncertainty") and arrival.uncertainty == 0:
-        return arrival_time, "arrival", True
-    if (
-        0 < departure_time <= stamp
-        and departure.HasField("uncertainty")
-        and departure.uncertainty == 0
-    ):
-        return departure_time, "departure", True
+    if item.arrival_exact and item.arrival_time is not None and item.arrival_time <= stamp:
+        return item.arrival_time, "arrival", True
+    if item.departure_exact and item.departure_time is not None and item.departure_time <= stamp:
+        return item.departure_time, "departure", True
     if not may_forecast:
         return None
-    if arrival_time > 0:
-        return arrival_time, "arrival", False
-    if stop.arrival is not None and arrival.HasField("delay"):
-        return stop.arrival + arrival.delay, "arrival", False
-    if departure_time > 0:
-        return departure_time, "departure", False
-    if stop.departure is not None and departure.HasField("delay"):
-        return stop.departure + departure.delay, "departure", False
+    if (
+        predicted := bounded_predicted_second(item.arrival_time, item.arrival_delay, stop.arrival)
+    ) is not None:
+        return predicted, "arrival", False
+    if (
+        predicted := bounded_predicted_second(
+            item.departure_time, item.departure_delay, stop.departure
+        )
+    ) is not None:
+        return predicted, "departure", False
     return None
 
 
@@ -889,23 +879,30 @@ def _build_clean_day(
         for d, context in schedules.items()
     }
 
-    def trip_date(desc: TripDescriptor, stamp: int, is_update: bool) -> date | None:
-        reported = reported_service_date(desc.start_date) if desc.start_date else None
-        candidates = candidates_for(desc.trip_id)
+    def trip_date(
+        trip_id: str | None,
+        start_date: str | None,
+        start_time: str | None,
+        relationship: int,
+        stamp: int,
+        is_update: bool,
+    ) -> date | None:
+        reported = reported_service_date(start_date) if start_date else None
+        candidates = candidates_for(trip_id) if trip_id else ()
         published = datetime.fromtimestamp(stamp, UTC)
         if candidates:
             accepted, _ = resolve_trip_instance(
                 published,
                 candidates,
-                VehicleDescriptor(reported, desc.start_time),
+                VehicleDescriptor(reported, start_time or ""),
                 advance_notice=is_update,
-                removed=desc.schedule_relationship in _REMOVED,
+                removed=relationship in _REMOVED,
                 timezone=schedule.timezone,
             )
             return None if accepted is None else accepted.service_date
         # Unknown IDs cannot override a dated schedule instance. Some feeds mark
         # true additions as SCHEDULED, so also require a matching local date.
-        if desc.schedule_relationship != TripDescriptor.SCHEDULED:
+        if relationship != TripDescriptor.SCHEDULED:
             return reported
         return reported if reported == published.astimezone(schedule.timezone).date() else None
 
@@ -933,7 +930,6 @@ def _build_clean_day(
             continue
         header = poll.feed_timestamp_utc
         capture_second = int(captured.timestamp())
-        feed_second = source_second(message.header.timestamp, capture_second, capture_second)
         if is_update:
             resolve_trip_ids(message.entity, known_trip)
         if is_update and message.entity:
@@ -956,44 +952,62 @@ def _build_clean_day(
                     capture.feed,
                 )
             )
-        for entity in message.entity:
-            if entity.is_deleted:
-                continue
-            if is_update and entity.HasField("trip_update"):
-                live: TripUpdate | VehiclePosition = entity.trip_update
-            elif capture.family == "vehicle_positions" and entity.HasField("vehicle"):
-                live = entity.vehicle
-                if (
-                    live.HasField("current_status")
-                    and live.current_status == VehiclePosition.STOPPED_AT
-                ):
-                    stopped_feeds.add(capture.feed)
-                    nearby.pop(capture.feed, None)
-            else:
-                continue
-            has_trip = live.HasField("trip")
-            stamp = source_second(live.timestamp, feed_second, capture_second)
-            desc = live.trip
-            dated = trip_date(desc, stamp, is_update) if has_trip else None
-            if has_trip:
-                # Resolve a route short name against the routes of the trip's own day.
-                identities.get(dated or day, identities[day]).resolve_descriptor(desc)
+        decoded_entities: tuple[DecodedTripUpdate, ...] | tuple[DecodedVehicle, ...] = (
+            decode_trip_updates(message, captured, header)
+            if is_update
+            else decode_vehicle_positions(message, captured, header, RECORD_POLICY)
+        )
+        for live in decoded_entities:
+            if (
+                isinstance(live, DecodedVehicle)
+                and live.raw_current_status == VehiclePosition.STOPPED_AT
+            ):
+                stopped_feeds.add(capture.feed)
+                nearby.pop(capture.feed, None)
+            has_trip = live.has_trip
+            stamp = (
+                live.published_second
+                if isinstance(live, DecodedTripUpdate)
+                else live.source_second
+            )
+            dated = (
+                trip_date(
+                    live.trip_id,
+                    live.start_date,
+                    live.start_time,
+                    live.schedule_relationship,
+                    stamp,
+                    is_update,
+                )
+                if has_trip
+                else None
+            )
+            # Resolve a route short name against the routes of the trip's own day.
+            route_id = (
+                identities.get(dated or day, identities[day]).resolve(live.route_id)
+                if has_trip and live.route_id
+                else None
+            )
             nearby_feed = None
             previous_fix = None
             if (
-                isinstance(live, VehiclePosition)
-                and live.vehicle.id
+                isinstance(live, DecodedVehicle)
+                and live.vehicle_id
                 and capture.feed not in stopped_feeds
-                and (coords := position_coords(live)) is not None
+                and live.coords is not None
             ):
                 candidates = nearby.get(capture.feed)
                 if candidates is None:
                     nearby[capture.feed] = candidates = NearbyFeed()
-                previous = candidates.fixes.get(live.vehicle.id)
+                previous = candidates.fixes.get(live.vehicle_id)
                 if previous is None or stamp > previous.second:
                     nearby_feed = candidates
-                    trip_id = desc.trip_id if desc.schedule_relationship not in _REMOVED else ""
-                    candidates.fixes[live.vehicle.id] = GPSFix(trip_id, dated, stamp, *coords)
+                    trip_id = (
+                        (live.trip_id or "")
+                        if live.schedule_relationship not in _REMOVED
+                        else ""
+                    )
+                    candidates.fixes[live.vehicle_id] = GPSFix(trip_id, dated, stamp, *live.coords)
                     if previous is not None and (previous.trip_id, previous.service_date) == (
                         trip_id,
                         dated,
@@ -1002,30 +1016,30 @@ def _build_clean_day(
             if (
                 dated is None
                 and has_trip
-                and not desc.start_date
-                and desc.route_id
-                and desc.route_id not in routes_without_live_data
-                and not candidates_for(desc.trip_id)
+                and not live.start_date
+                and route_id
+                and route_id not in routes_without_live_data
+                and not (live.trip_id and candidates_for(live.trip_id))
                 and datetime.fromtimestamp(stamp, UTC).astimezone(schedule.timezone).date() == day
             ):
-                result.live_routes.add(desc.route_id)
+                result.live_routes.add(route_id)
             if (
-                isinstance(live, VehiclePosition)
-                and live.vehicle.id
+                isinstance(live, DecodedVehicle)
+                and live.vehicle_id
                 and (
                     dated == day
                     or dated is None
                     and captured.astimezone(schedule.timezone).date() == day
                 )
             ):
-                matched = trips.get(desc.trip_id) if dated == day else None
+                matched = trips.get(live.trip_id) if dated == day and live.trip_id else None
                 reading = vehicle_reading(
                     live,
                     captured,
                     header,
                     datetime.fromtimestamp(stamp, UTC),
                     dated,
-                    matched.route_id if matched else None,
+                    route_id or (matched.route_id if matched else None),
                 )
                 last = last_vehicle.get(reading.vehicle_id)
                 if last is None or last.last_seen_at_utc != captured:
@@ -1038,37 +1052,37 @@ def _build_clean_day(
                         last_vehicle[reading.vehicle_id] = interval
             if not has_trip or dated != day:
                 continue
-            trip = trips.get(desc.trip_id)
-            if (trip.route_id if trip is not None else desc.route_id) in routes_without_live_data:
+            trip = trips.get(live.trip_id) if live.trip_id else None
+            if (trip.route_id if trip is not None else route_id) in routes_without_live_data:
                 continue
             if trip is None:
-                if desc.route_id:
-                    result.live_routes.add(desc.route_id)
-                if not desc.trip_id or desc.schedule_relationship not in _EXTRA:
+                if route_id:
+                    result.live_routes.add(route_id)
+                if not live.trip_id or live.schedule_relationship not in _EXTRA:
                     continue
                 trip = trips.setdefault(
-                    desc.trip_id,
+                    live.trip_id,
                     Trip(
-                        desc.route_id or None,
-                        desc.direction_id if desc.HasField("direction_id") else None,
+                        route_id,
+                        live.direction_id,
                         None,
                         {},
                         added=True,
                     ),
                 )
-            if desc.route_id and trip.route_id and desc.route_id != trip.route_id:
+            if route_id and trip.route_id and route_id != trip.route_id:
                 continue
             if trip.added and trip.route_id is None:
-                trip.route_id = desc.route_id or None
+                trip.route_id = route_id
             if trip.route_id:
                 result.live_routes.add(trip.route_id)
             trip.first_capture = trip.first_capture or captured
             if stamp > trip.last_source.get(capture.family, -1):
                 trip.last_capture = captured
                 trip.last_source[capture.family] = stamp
-            if isinstance(live, TripUpdate):
+            if isinstance(live, DecodedTripUpdate):
                 _update(trip, live, stamp, captured)
-            elif desc.schedule_relationship not in _REMOVED:
+            elif live.schedule_relationship not in _REMOVED:
                 _vehicle(trip, live, stamp, schedule, day, nearby_feed, previous_fix)
     for nearby_feed in nearby.values():
         for (trip_id, vehicle), visits in nearby_feed.visits.items():
@@ -1121,11 +1135,10 @@ def _build_clean_day(
     def resolve(message: FeedMessage) -> None:
         # Sampled trips are this day's observed trips.
         resolve_trip_ids(message.entity, known_trip)
-        for entity in message.entity:
-            if entity.HasField("trip_update"):
-                identities[day].resolve_descriptor(entity.trip_update.trip)
 
-    _sample_predictions(result, history, trip_date, routes_without_live_data, resolve)
+    _sample_predictions(
+        result, history, trip_date, routes_without_live_data, resolve, identities[day]
+    )
     return result
 
 
@@ -1175,10 +1188,12 @@ def _outside(
 def _sample_predictions(
     day: CleanDay,
     history: BinaryIO,
-    trip_date: Callable[[TripDescriptor, int, bool], date | None],
+    trip_date: Callable[[str | None, str | None, str | None, int, int, bool], date | None],
     routes_without_live_data: Collection[str],
     resolve: Callable[[FeedMessage], None] = lambda message: None,
+    route_identity: RouteIdentity | None = None,
 ) -> None:
+    identity = route_identity or RouteIdentity()
     observed_trips = {
         trip_id: trip
         for trip_id, trip in day.trips.items()
@@ -1194,37 +1209,39 @@ def _sample_predictions(
         if len(payload) != size:
             raise ValueError("Incomplete trip-update replay")
         message = decode_gtfs_rt(payload)
-        feed_stamp = source_second(message.header.timestamp, captured, captured)
         resolve(message)
-        for entity in message.entity:
-            if entity.is_deleted or not entity.HasField("trip_update"):
-                continue
-            update = entity.trip_update
-            desc = update.trip
-            trip = observed_trips.get(desc.trip_id)
+        captured_dt = datetime.fromtimestamp(captured, UTC)
+        for update in decode_trip_updates(
+            message, captured_dt, None, trip_filter=observed_trips.__contains__
+        ):
+            assert update.trip_id is not None
+            trip = observed_trips[update.trip_id]
+            route_id = identity.resolve(update.route_id) if update.route_id else None
             if (
-                trip is None
-                or desc.schedule_relationship in _REMOVED
-                or (desc.route_id and trip.route_id and desc.route_id != trip.route_id)
+                update.schedule_relationship in _REMOVED
+                or (route_id and trip.route_id and route_id != trip.route_id)
                 or trip.route_id in routes_without_live_data
             ):
                 continue
-            stamp = source_second(update.timestamp, feed_stamp, captured)
-            if trip_date(desc, stamp, True) != day.date:
-                continue
-            for item in update.stop_time_update:
-                sequence = (
-                    item.stop_sequence
-                    if item.HasField("stop_sequence")
-                    else trip.unique_sequences.get(item.stop_id)
+            stamp = update.published_second
+            if (
+                trip_date(
+                    update.trip_id,
+                    update.start_date,
+                    update.start_time,
+                    update.schedule_relationship,
+                    stamp,
+                    True,
                 )
-                stop = trip.stops.get(sequence) if sequence is not None else None
-                if (
-                    stop is None
-                    or stop.observed is None
-                    or (item.stop_id and item.stop_id != stop.stop_id)
-                    or item.schedule_relationship in _SKIPPED_OR_NO_DATA
-                ):
+                != day.date
+            ):
+                continue
+            for item in update.stops:
+                located = trip.locate(item.stop_sequence, item.stop_id)
+                if located is None:
+                    continue
+                _, stop = located
+                if stop.observed is None or item.schedule_relationship in _SKIPPED_OR_NO_DATA:
                     continue
                 if captured <= stop.observed.second:
                     _sample_stop(stop, stop.observed, item, stamp, coverage)
@@ -1233,7 +1250,7 @@ def _sample_predictions(
 def _sample_stop(
     stop: Stop,
     observed: Reading,
-    item: TripUpdate.StopTimeUpdate,
+    item: DecodedStopTimeUpdate,
     stamp: int,
     coverage: list[CoveredInterval],
 ) -> None:
@@ -1246,17 +1263,24 @@ def _sample_stop(
     ):
         return
     # Compare forecasts and observations of the same stop event.
-    event = item.arrival if observed.event == "arrival" else item.departure
-    scheduled = stop.arrival if observed.event == "arrival" else stop.departure
-    if 0 < event.time <= stamp and event.HasField("uncertainty") and event.uncertainty == 0:
-        return
-    if event.time > 0:
-        predicted = event.time
-    elif scheduled is not None and event.HasField("delay"):
-        predicted = scheduled + event.delay
+    if observed.event == "arrival":
+        time_val, delay_val, exact, scheduled = (
+            item.arrival_time,
+            item.arrival_delay,
+            item.arrival_exact,
+            stop.arrival,
+        )
     else:
+        time_val, delay_val, exact, scheduled = (
+            item.departure_time,
+            item.departure_delay,
+            item.departure_exact,
+            stop.departure,
+        )
+    if exact and time_val is not None and time_val <= stamp:
         return
-    if not 0 < predicted <= _LAST_TIMESTAMP_SECOND:
+    predicted = bounded_predicted_second(time_val, delay_val, scheduled)
+    if predicted is None or not 0 < predicted <= _LAST_TIMESTAMP_SECOND:
         return
     samples = stop.prediction_samples
     if samples is None:

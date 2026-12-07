@@ -7,10 +7,19 @@ from math import asin, cos, radians, sin, sqrt
 from typing import Literal, NamedTuple
 
 from google.protobuf.message import DecodeError  # type: ignore[import-untyped]
-from google.transit.gtfs_realtime_pb2 import FeedMessage, VehiclePosition
+from google.transit.gtfs_realtime_pb2 import FeedMessage
 
-from transit_ops.gtfs.types import validate_wgs84_position
 from transit_ops.providers.formats import decode_gtfs_rt
+from transit_ops.realtime_decode import (
+    SOURCE_CLOCK_LIMIT_SECONDS as SOURCE_CLOCK_LIMIT_SECONDS,
+)
+from transit_ops.realtime_decode import DecodedVehicle
+from transit_ops.realtime_decode import (
+    plausible_source_second as plausible_source_second,
+)
+from transit_ops.realtime_decode import (
+    source_second as source_second,
+)
 
 # Suppress small GPS fluctuations, measured from the last retained position.
 VEHICLE_MOVEMENT_METRES = 15
@@ -18,9 +27,6 @@ VEHICLE_MOVEMENT_METRES = 15
 REPORTING_GAP_SECONDS = 60
 _REPORTING_GAP = timedelta(seconds=REPORTING_GAP_SECONDS)
 _EARTH_RADIUS_METRES = 6_371_008.8
-# A source timestamp further than this from its capture is a broken clock, not a late
-# or early report, for example a vehicle clock counting from 1970.
-SOURCE_CLOCK_LIMIT_SECONDS = 86_400
 
 type PollResult = Literal["ok", "empty", "duplicate", "error"]
 
@@ -83,18 +89,6 @@ def read_capture(
     return poll, message
 
 
-def plausible_source_second(stamp: int, captured_second: int) -> bool:
-    """Whether a feed or entity timestamp is set and within a day of its capture."""
-    return stamp > 0 and abs(stamp - captured_second) <= SOURCE_CLOCK_LIMIT_SECONDS
-
-
-def source_second(stamp: int, fallback: int, captured_second: int) -> int:
-    """A plausible source timestamp, never after its capture; else the fallback."""
-    return (
-        min(stamp, captured_second) if plausible_source_second(stamp, captured_second) else fallback
-    )
-
-
 def distance_metres(lat: float, lon: float, other_lat: float, other_lon: float) -> float:
     arc = sin(radians(lat - other_lat) / 2) ** 2 + (
         cos(radians(lat)) * cos(radians(other_lat)) * sin(radians(lon - other_lon) / 2) ** 2
@@ -144,35 +138,27 @@ class VehicleStateInterval:
 
 
 def vehicle_reading(
-    live: VehiclePosition,
+    live: DecodedVehicle,
     captured: datetime,
     header: datetime | None,
     observed: datetime,
     dated: date | None,
     route_id: str | None,
 ) -> VehicleReading:
-    position = live.position
-    latitude, longitude = position.latitude, position.longitude
-    coords = (
-        (latitude, longitude)
-        if position.IsInitialized()
-        and validate_wgs84_position(latitude, longitude) == "valid_wgs84"
-        else None
-    )
     return VehicleReading(
-        live.vehicle.id,
+        live.vehicle_id or "",
         captured,
         header,
         observed,
         VehicleState(
             dated,
-            live.trip.trip_id or None,
-            live.trip.route_id or route_id,
-            live.stop_id or None,
-            live.current_stop_sequence if live.HasField("current_stop_sequence") else None,
-            live.current_status if live.HasField("current_status") else None,
-            live.occupancy_status if live.HasField("occupancy_status") else None,
-            live.occupancy_percentage if live.HasField("occupancy_percentage") else None,
+            live.trip_id,
+            route_id,
+            live.stop_id,
+            live.stop_sequence,
+            live.raw_current_status,
+            live.occupancy_status,
+            live.occupancy_percentage,
         ),
-        coords,
+        live.coords,
     )

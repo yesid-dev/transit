@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
-from transit_ops.gtfs.vehicle_instance_rule import SANITY_DELAY_SECONDS
+from transit_ops.realtime_decode import bounded_predicted_second
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,14 +145,6 @@ def combined_feed(
     )
 
 
-def _predicted(time: int | None, scheduled: int | None, delay: int | None) -> int | None:
-    # A feed may give only a delay. With the matched timetable call it still names the
-    # predicted instant; a delay beyond the sanity bound names nothing.
-    if time is not None or scheduled is None or delay is None:
-        return time
-    return scheduled + delay if abs(delay) <= SANITY_DELAY_SECONDS else None
-
-
 @dataclass(frozen=True, slots=True)
 class LiveStopUpdate:
     stop_id: str | None = None
@@ -168,11 +160,13 @@ class LiveStopUpdate:
 
     def predicted_arrival(self) -> int | None:
         """The feed's arrival time, or its timetable time plus a delay-only prediction."""
-        return _predicted(self.arrival, self.scheduled_arrival, self.arrival_delay)
+        return bounded_predicted_second(self.arrival, self.arrival_delay, self.scheduled_arrival)
 
     def predicted_departure(self) -> int | None:
         """The feed's departure time, or its timetable time plus a delay-only prediction."""
-        return _predicted(self.departure, self.scheduled_departure, self.departure_delay)
+        return bounded_predicted_second(
+            self.departure, self.departure_delay, self.scheduled_departure
+        )
 
     def last_prediction_time(self) -> int | None:
         arrival, departure = self.predicted_arrival(), self.predicted_departure()

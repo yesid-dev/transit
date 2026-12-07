@@ -19,7 +19,7 @@ from plain_day import Capture, recompute
 from typer.testing import CliRunner
 
 from transit_ops import clean_day_inputs, clean_days
-from transit_ops.clean_day import CLEANING_VERSION, CleanDay, Reading, Stop, Trip
+from transit_ops.clean_day import CLEANING_VERSION, CleanDay, Reading, Stop, Trip, build_clean_day
 from transit_ops.clean_day_inputs import archived_captures
 from transit_ops.clean_day_lock import claim_clean_day
 from transit_ops.clean_day_output import version_key, write_clean_day
@@ -2293,3 +2293,225 @@ def test_publish_schedule_index_command_reports_each_city(
     outcomes = json.loads(result.stdout)
     assert outcomes["stm"] == "published"
     assert outcomes["octranspo"].startswith("failed: ")
+
+
+def _demo_schedule(
+    tmp_path: Path,
+    *,
+    day: date = DAY,
+    trip_directions: dict[str, str] | None = None,
+    sequences: tuple[int, ...] = (10, 20, 30),
+    times: tuple[str, ...] = ("12:00:00", "12:10:00", "12:20:00"),
+) -> dict[date, Any]:
+    from transit_ops.providers.schedule_archive import ArchiveScheduleContext
+
+    directions = trip_directions or {"t1": "0"}
+    zip_path = tmp_path / "demo.zip"
+    coords = ("45.5000,-73.6000", "45.5100,-73.6000", "45.5200,-73.6000")
+    with ZipFile(zip_path, "w") as archive:
+        archive.writestr("routes.txt", "route_id,route_type\nr1,3\n")
+        archive.writestr(
+            "trips.txt",
+            "route_id,service_id,trip_id,direction_id\n"
+            + "".join(f"r1,s,{tid},{d}\n" for tid, d in directions.items()),
+        )
+        archive.writestr(
+            "stops.txt",
+            "stop_id,stop_name,stop_lat,stop_lon\n"
+            + "".join(
+                f"stop{idx},Stop {idx},{pair}\n"
+                for idx, pair in enumerate(coords[: len(sequences)], 1)
+            ),
+        )
+        archive.writestr(
+            "stop_times.txt",
+            "trip_id,stop_sequence,stop_id,arrival_time,departure_time\n"
+            + "".join(
+                f"{tid},{seq},stop{idx},{t},{t}\n"
+                for tid in directions
+                for idx, (seq, t) in enumerate(zip(sequences, times, strict=False), 1)
+            ),
+        )
+        archive.writestr(
+            "calendar_dates.txt",
+            "service_id,date,exception_type\n"
+            + "".join(f"s,{day + timedelta(days=offset):%Y%m%d},1\n" for offset in (-1, 0, 1)),
+        )
+    raw = zip_path.read_bytes()
+    context = ArchiveScheduleContext(
+        provider_id="demo",
+        dataset_version_id=1,
+        edition_sha256=sha256(raw).hexdigest(),
+        archive_bytes=raw,
+        service_dates=(day - timedelta(days=1), day, day + timedelta(days=1)),
+        timezone=ZoneInfo("America/Toronto"),
+    )
+    return {d: context for d in (day - timedelta(days=1), day, day + timedelta(days=1))}
+
+
+def test_clean_day_bounds_forecasts_on_time_and_delay_but_keeps_gps_stopped_actuals(
+    tmp_path: Path,
+) -> None:
+    # Long trip (12:00..13:30) so a GPS-verified STOPPED_AT reading at stop2 (12:05)
+    # that is >3 h late (+11_100 s, at 15:10) remains within the trip instance window.
+    schedules = _demo_schedule(tmp_path, times=("12:00:00", "12:05:00", "13:30:00"))
+    zone = ZoneInfo("America/Toronto")
+    t12 = datetime.combine(DAY, time(12, 0), zone).astimezone(UTC)
+
+    # Bogus forecasts beyond the 3 h sanity bound on both absolute time and delay.
+    tu_bad = _feed(t12 + timedelta(minutes=2))
+    u_bad = tu_bad.entity.add(id="u1").trip_update
+    u_bad.trip.trip_id, u_bad.trip.start_date = "t1", DAY.strftime("%Y%m%d")
+    u_bad.vehicle.id = "v1"
+    u_bad.stop_time_update.add(stop_sequence=10, stop_id="stop1").arrival.time = (
+        int(t12.timestamp()) + 20_000
+    )
+    u_bad.stop_time_update.add(stop_sequence=20, stop_id="stop2").arrival.delay = 20_000
+
+    # Vehicle reports GPS-verified STOPPED_AT at stop2 >3 h late (12:05 + 11_100 s = 15:10),
+    # which also passes stop1 (so any valid forecast for stop1 would promote).
+    late_actual = t12 + timedelta(minutes=5) + timedelta(seconds=11_100)
+    vp_late = _feed(late_actual)
+    v_late = vp_late.entity.add(id="v1").vehicle
+    v_late.trip.trip_id, v_late.trip.start_date = "t1", DAY.strftime("%Y%m%d")
+    v_late.vehicle.id = "v1"
+    v_late.current_stop_sequence = 20
+    v_late.stop_id = "stop2"
+    v_late.current_status = VehiclePosition.STOPPED_AT
+    v_late.position.latitude, v_late.position.longitude = 45.5100, -73.6000
+
+    captures = [
+        DayCapture(
+            "trip_updates",
+            "trip_updates",
+            t12 + timedelta(minutes=2),
+            "1",
+            tu_bad.SerializeToString(),
+        ),
+        DayCapture(
+            "vehicle_positions",
+            "vehicle_positions",
+            late_actual,
+            "2",
+            vp_late.SerializeToString(),
+        ),
+    ]
+    cleaned = build_clean_day("demo", DAY, schedules, captures)
+    stops = {row[7]: row for row in cleaned.stop_rows()}
+    # Out-of-bounds absolute time forecast for stop1 must not promote on passage.
+    assert stops[10][12] == "not_observed"
+    # GPS-verified vehicle_stopped actual at +11_100 s stays intact on stop2.
+    assert stops[20][12] == "vehicle_stopped"
+    assert stops[20][11] == 11_100
+    # Out-of-bounds forecasts must not enter prediction_samples either.
+    assert list(cleaned.prediction_rows()) == []
+
+
+def test_clean_day_normalizes_invalid_direction_id_on_scheduled_and_added_trips(
+    tmp_path: Path,
+) -> None:
+    schedules = _demo_schedule(tmp_path, trip_directions={"t_bad": "11", "t_ok": "1"})
+    zone = ZoneInfo("America/Toronto")
+    t12 = datetime.combine(DAY, time(12, 0), zone).astimezone(UTC)
+
+    tu = _feed(t12)
+    added = tu.entity.add(id="added").trip_update
+    added.trip.trip_id = "extra_1"
+    added.trip.route_id = "r1"
+    added.trip.start_date = DAY.strftime("%Y%m%d")
+    added.trip.schedule_relationship = TripDescriptor.ADDED
+    added.trip.direction_id = 11
+    added.stop_time_update.add(stop_sequence=1, stop_id="stop1").arrival.time = int(t12.timestamp())
+
+    captures = [
+        DayCapture("trip_updates", "trip_updates", t12, "1", tu.SerializeToString()),
+    ]
+    cleaned = build_clean_day("demo", DAY, schedules, captures)
+    dirs = {row[2]: row[4] for row in cleaned.trip_rows()}
+    assert dirs == {"t_bad": None, "t_ok": 1, "extra_1": None}
+
+
+def test_clean_day_shared_one_field_stop_fallback_and_conflict_drop(tmp_path: Path) -> None:
+    schedules = _demo_schedule(tmp_path, sequences=(10, 20, 30))
+    zone = ZoneInfo("America/Toronto")
+    t12 = datetime.combine(DAY, time(12, 0), zone).astimezone(UTC)
+    s2_sched = int((t12 + timedelta(minutes=10)).timestamp())
+
+    # Trip update uses ordinal sequence beside timetable stop_id for stop2,
+    # and a conflicting pair (sequence=10, stop_id="stop3") that must be dropped.
+    tu = _feed(t12 + timedelta(minutes=5))
+    u = tu.entity.add(id="u1").trip_update
+    u.trip.trip_id, u.trip.start_date = "t1", DAY.strftime("%Y%m%d")
+    u.vehicle.id = "v1"
+    u.stop_time_update.add(stop_sequence=2, stop_id="stop2").arrival.time = s2_sched + 30
+    u.stop_time_update.add(stop_sequence=10, stop_id="stop3").arrival.time = s2_sched + 600
+
+    # Vehicle stops at stop1 using timetable sequence 10 beside a foreign stop_id,
+    # then stops at stop3 using ordinal sequence 3 beside timetable stop_id "stop3"
+    # (corroborating stop2's forecast on passage).
+    vp1 = _feed(t12 + timedelta(seconds=20))
+    v1 = vp1.entity.add(id="v1").vehicle
+    v1.trip.trip_id, v1.trip.start_date = "t1", DAY.strftime("%Y%m%d")
+    v1.vehicle.id = "v1"
+    v1.current_stop_sequence = 10
+    v1.stop_id = "internal-10"
+    v1.current_status = VehiclePosition.STOPPED_AT
+    v1.position.latitude, v1.position.longitude = 45.5000, -73.6000
+
+    vp3 = _feed(t12 + timedelta(minutes=21))
+    v3 = vp3.entity.add(id="v1").vehicle
+    v3.trip.trip_id, v3.trip.start_date = "t1", DAY.strftime("%Y%m%d")
+    v3.vehicle.id = "v1"
+    v3.current_stop_sequence = 3
+    v3.stop_id = "stop3"
+    v3.current_status = VehiclePosition.STOPPED_AT
+    v3.position.latitude, v3.position.longitude = 45.5200, -73.6000
+
+    # Conflicting VP reference (sequence=20, stop_id="stop3") must fail closed.
+    vp_conflict = _feed(t12 + timedelta(minutes=11))
+    vc = vp_conflict.entity.add(id="v1").vehicle
+    vc.trip.trip_id, vc.trip.start_date = "t1", DAY.strftime("%Y%m%d")
+    vc.vehicle.id = "v1"
+    vc.current_stop_sequence = 20
+    vc.stop_id = "stop3"
+    vc.current_status = VehiclePosition.STOPPED_AT
+    vc.position.latitude, vc.position.longitude = 45.5100, -73.6000
+
+    captures = [
+        DayCapture(
+            "vehicle_positions",
+            "vehicle_positions",
+            t12 + timedelta(seconds=20),
+            "1",
+            vp1.SerializeToString(),
+        ),
+        DayCapture(
+            "trip_updates",
+            "trip_updates",
+            t12 + timedelta(minutes=5),
+            "2",
+            tu.SerializeToString(),
+        ),
+        DayCapture(
+            "vehicle_positions",
+            "vehicle_positions",
+            t12 + timedelta(minutes=11),
+            "3",
+            vp_conflict.SerializeToString(),
+        ),
+        DayCapture(
+            "vehicle_positions",
+            "vehicle_positions",
+            t12 + timedelta(minutes=21),
+            "4",
+            vp3.SerializeToString(),
+        ),
+    ]
+    cleaned = build_clean_day("demo", DAY, schedules, captures)
+    stops = {row[7]: row for row in cleaned.stop_rows()}
+    assert stops[10][12] == "vehicle_stopped"
+    assert stops[10][11] == 20
+    assert stops[20][12] == "trip_update_passed"
+    assert stops[20][11] == 30
+    assert stops[30][12] == "vehicle_stopped"
+    assert stops[30][11] == 60

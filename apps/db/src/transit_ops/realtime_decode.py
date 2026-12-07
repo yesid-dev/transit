@@ -1,0 +1,425 @@
+"""Shared GTFS-Realtime decoding and validation rules for live and Record paths."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from math import isfinite
+from typing import Literal
+
+from google.transit.gtfs_realtime_pb2 import FeedMessage, VehiclePosition
+
+from transit_ops.core.models import ProviderBoundsConfig, ProviderManifest
+from transit_ops.gtfs.types import validate_wgs84_position
+from transit_ops.gtfs.vehicle_instance_rule import SANITY_DELAY_SECONDS
+
+# A source timestamp further than this from its capture is a broken clock, not a late
+# or early report, for example a vehicle clock counting from 1970.
+SOURCE_CLOCK_LIMIT_SECONDS = 86_400
+
+type StopMatchReason = Literal["call", "ambiguous", "no_schedule"]
+
+
+def plausible_source_second(stamp: int, captured_second: int) -> bool:
+    """Whether a feed or entity timestamp is set and within a day of its capture."""
+    return stamp > 0 and abs(stamp - captured_second) <= SOURCE_CLOCK_LIMIT_SECONDS
+
+
+def source_second(stamp: int, fallback: int, captured_second: int) -> int:
+    """A plausible source timestamp, never after its capture; else the fallback."""
+    return (
+        min(stamp, captured_second) if plausible_source_second(stamp, captured_second) else fallback
+    )
+
+
+def valid_direction_id(value: int | None) -> int | None:
+    """A GTFS direction_id, 0 or 1; any other value a feed sends says nothing."""
+    return value if value in (0, 1) else None
+
+
+def bounded_delay(delay: int | None) -> int | None:
+    """A schedule delay within the sanity bound; anything wider says nothing."""
+    return delay if delay is not None and abs(delay) <= SANITY_DELAY_SECONDS else None
+
+
+def bounded_predicted_second(
+    time: int | None, delay: int | None, scheduled: int | None
+) -> int | None:
+    """Resolve a forecast instant from time or delay, rejecting readings outside the sanity bound.
+
+    An explicit absolute timestamp takes precedence over a delay field. When a scheduled
+    instant is known, both absolute timestamps and delay-only forecasts must fall within
+    ``SANITY_DELAY_SECONDS`` of the scheduled time. Without a scheduled instant (for example
+    an added trip), an explicit positive timestamp passes through while a delay-only
+    prediction yields ``None``.
+    """
+    if time is not None and time > 0:
+        if scheduled is None:
+            return time
+        return time if abs(time - scheduled) <= SANITY_DELAY_SECONDS else None
+    if scheduled is not None and delay is not None:
+        return scheduled + delay if abs(delay) <= SANITY_DELAY_SECONDS else None
+    return None
+
+
+def position_coords(position: VehiclePosition) -> tuple[float, float] | None:
+    """Validated WGS-84 coordinates from a VehiclePosition, or None."""
+    if not position.HasField("position") or not position.position.IsInitialized():
+        return None
+    lat, lon = position.position.latitude, position.position.longitude
+    return (lat, lon) if validate_wgs84_position(lat, lon) == "valid_wgs84" else None
+
+
+@dataclass(frozen=True, slots=True)
+class StopCallIndex[T]:
+    """O(1) stop call matcher implementing the shared one-field fallback rule.
+
+    Exact ``(stop_sequence, stop_id)`` matches win. When a feed pairs a timetable sequence
+    with an internal stop ID, or an ordinal sequence with a timetable stop ID, a reference
+    that names one scheduled call by one field and zero calls by the other resolves to that
+    call. When both fields name different calls of the same trip, resolution fails closed
+    as ``ambiguous``.
+    """
+
+    _by_sequence: Mapping[int, tuple[str, T]]
+    _by_stop_id: Mapping[str, T | None]
+
+    @classmethod
+    def from_calls(
+        cls,
+        calls: Iterable[T],
+        sequence_of: Callable[[T], int],
+        stop_id_of: Callable[[T], str],
+    ) -> StopCallIndex[T]:
+        by_sequence: dict[int, tuple[str, T]] = {}
+        by_stop_id: dict[str, T | None] = {}
+        for call in calls:
+            seq = sequence_of(call)
+            sid = stop_id_of(call)
+            by_sequence[seq] = (sid, call)
+            by_stop_id[sid] = None if sid in by_stop_id else call
+        return cls(by_sequence, by_stop_id)
+
+    def resolve(
+        self, sequence: int | None, stop_id: str | None
+    ) -> tuple[T | None, StopMatchReason]:
+        """Resolve one realtime stop reference against the indexed scheduled calls."""
+        sid = stop_id or None
+        if sequence is None and sid is None:
+            return None, "no_schedule"
+        if sid is None:
+            assert sequence is not None
+            entry = self._by_sequence.get(sequence)
+            return (entry[1], "call") if entry is not None else (None, "no_schedule")
+        if sequence is None:
+            if sid not in self._by_stop_id:
+                return None, "no_schedule"
+            matched = self._by_stop_id[sid]
+            return (matched, "call") if matched is not None else (None, "ambiguous")
+
+        seq_entry = self._by_sequence.get(sequence)
+        if seq_entry is not None and seq_entry[0] == sid:
+            return seq_entry[1], "call"
+        has_stop = sid in self._by_stop_id
+        if seq_entry is not None and has_stop:
+            return None, "ambiguous"
+        if seq_entry is not None:
+            return seq_entry[1], "call"
+        if has_stop:
+            matched = self._by_stop_id[sid]
+            return (matched, "call") if matched is not None else (None, "ambiguous")
+        return None, "no_schedule"
+
+
+def resolve_stop_call[T](
+    calls: Iterable[T],
+    sequence: int | None,
+    stop_id: str | None,
+    *,
+    sequence_of: Callable[[T], int],
+    stop_id_of: Callable[[T], str],
+) -> tuple[T | None, StopMatchReason]:
+    """One-shot wrapper around :class:`StopCallIndex`."""
+    return StopCallIndex.from_calls(calls, sequence_of, stop_id_of).resolve(sequence, stop_id)
+
+
+@dataclass(frozen=True, slots=True)
+class DecodePolicy:
+    """Caller-selected policy knobs for decoding realtime vehicle positions."""
+
+    unpublished_vehicle_fields: frozenset[str] = frozenset()
+    bounds: ProviderBoundsConfig | None = None
+    stable_vehicle_ids: bool | None = None
+    mask_unpublished: bool = False
+    filter_bounds: bool = False
+    require_coords: bool = False
+    default_in_transit_status: bool = False
+    respect_stable_vehicle_ids: bool = False
+
+    @classmethod
+    def for_live(cls, manifest: ProviderManifest) -> DecodePolicy:
+        return cls(
+            unpublished_vehicle_fields=frozenset(manifest.realtime.unpublished_vehicle_fields),
+            bounds=manifest.provider.bounds,
+            stable_vehicle_ids=manifest.public.stable_vehicle_ids,
+            mask_unpublished=True,
+            filter_bounds=True,
+            require_coords=True,
+            default_in_transit_status=True,
+            respect_stable_vehicle_ids=True,
+        )
+
+    @classmethod
+    def for_record(cls) -> DecodePolicy:
+        return cls()
+
+
+RECORD_POLICY = DecodePolicy.for_record()
+
+
+@dataclass(frozen=True, slots=True)
+class DecodedVehicle:
+    """One decoded VehiclePosition entity with shared validation applied."""
+
+    entity_id: str
+    vehicle_id: str | None
+    has_trip: bool
+    trip_id: str | None
+    raw_trip_id: str | None
+    route_id: str | None
+    raw_route_id: str | None
+    direction_id: int | None
+    start_date: str | None
+    start_time: str | None
+    schedule_relationship: int
+    stop_id: str | None
+    stop_sequence: int | None
+    current_status: int | None
+    raw_current_status: int | None
+    occupancy_status: int | None
+    occupancy_percentage: int | None
+    coords: tuple[float, float] | None
+    bearing: float | None
+    speed_mps: float | None
+    source_second: int
+    observed_at_utc: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class DecodedStopTimeUpdate:
+    """One decoded StopTimeUpdate entry."""
+
+    stop_id: str | None
+    stop_sequence: int | None
+    arrival_time: int | None
+    arrival_delay: int | None
+    arrival_exact: bool
+    departure_time: int | None
+    departure_delay: int | None
+    departure_exact: bool
+    schedule_relationship: int
+
+
+@dataclass(frozen=True, slots=True)
+class DecodedTripUpdate:
+    """One decoded TripUpdate entity with shared validation applied."""
+
+    entity_id: str
+    vehicle_id: str | None
+    has_trip: bool
+    trip_id: str | None
+    route_id: str | None
+    direction_id: int | None
+    start_date: str | None
+    start_time: str | None
+    schedule_relationship: int
+    published_second: int
+    delay: int | None
+    stops: tuple[DecodedStopTimeUpdate, ...]
+
+
+def decode_vehicle_positions(
+    message: FeedMessage,
+    captured: datetime,
+    header: datetime | None,
+    policy: DecodePolicy = RECORD_POLICY,
+) -> tuple[DecodedVehicle, ...]:
+    """Decode vehicle position entities under the shared rules and caller policy."""
+    capture_second = int(captured.timestamp())
+    header_stamp = int(header.timestamp()) if header is not None else message.header.timestamp
+    feed_second = source_second(header_stamp, capture_second, capture_second)
+    plausible_header = (
+        header
+        if header is not None and plausible_source_second(int(header.timestamp()), capture_second)
+        else None
+    )
+    hidden = policy.unpublished_vehicle_fields if policy.mask_unpublished else frozenset()
+    bounds = policy.bounds if policy.filter_bounds else None
+    rows: list[DecodedVehicle] = []
+    for entity in message.entity:
+        if entity.is_deleted or not entity.HasField("vehicle"):
+            continue
+        live = entity.vehicle
+        coords = position_coords(live)
+        if policy.require_coords and (coords is None or "position" in hidden):
+            continue
+        if bounds is not None and coords is not None:
+            lat, lon = coords
+            if not (
+                bounds.min_latitude <= lat <= bounds.max_latitude
+                and bounds.min_longitude <= lon <= bounds.max_longitude
+            ):
+                continue
+        has_trip = live.HasField("trip")
+        raw_trip_id = (live.trip.trip_id or None) if has_trip else None
+        raw_route_id = (live.trip.route_id or None) if has_trip else None
+        trip_hidden = "trip" in hidden
+        trip_id = None if trip_hidden else raw_trip_id
+        route_id = None if "route" in hidden else raw_route_id
+        direction_id = (
+            valid_direction_id(live.trip.direction_id)
+            if has_trip and not trip_hidden and live.trip.HasField("direction_id")
+            else None
+        )
+        start_date = (live.trip.start_date or None) if has_trip and not trip_hidden else None
+        start_time = (live.trip.start_time or None) if has_trip and not trip_hidden else None
+        schedule_relationship = live.trip.schedule_relationship if has_trip else 0
+        stop_hidden = "stop" in hidden
+        stop_id = None if stop_hidden else (live.stop_id or None)
+        stop_sequence = (
+            None
+            if stop_hidden
+            else (live.current_stop_sequence if live.HasField("current_stop_sequence") else None)
+        )
+        raw_status = live.current_status if live.HasField("current_status") else None
+        status_hidden = "current_status" in hidden
+        status = None if status_hidden else raw_status
+        if (
+            policy.default_in_transit_status
+            and status is None
+            and not status_hidden
+            and (stop_id is not None or stop_sequence is not None)
+        ):
+            # The field's declared default: on the wire, IN_TRANSIT_TO is an omitted field.
+            status = VehiclePosition.IN_TRANSIT_TO
+        occ_hidden = "occupancy" in hidden
+        occupancy_status = (
+            None
+            if occ_hidden
+            else (live.occupancy_status if live.HasField("occupancy_status") else None)
+        )
+        occupancy_percentage = (
+            None
+            if occ_hidden
+            else (live.occupancy_percentage if live.HasField("occupancy_percentage") else None)
+        )
+        raw_vehicle_id = live.vehicle.id or None
+        vehicle_id = (
+            None
+            if policy.respect_stable_vehicle_ids and policy.stable_vehicle_ids is False
+            else raw_vehicle_id
+        )
+        position = live.position
+        bearing = position.bearing
+        speed = position.speed
+        eff_second = source_second(live.timestamp, feed_second, capture_second)
+        observed_at = (
+            datetime.fromtimestamp(live.timestamp, UTC)
+            if plausible_source_second(live.timestamp, capture_second)
+            else plausible_header
+        )
+        rows.append(
+            DecodedVehicle(
+                entity_id=entity.id,
+                vehicle_id=vehicle_id,
+                has_trip=has_trip,
+                trip_id=trip_id,
+                raw_trip_id=raw_trip_id,
+                route_id=route_id,
+                raw_route_id=raw_route_id,
+                direction_id=direction_id,
+                start_date=start_date,
+                start_time=start_time,
+                schedule_relationship=schedule_relationship,
+                stop_id=stop_id,
+                stop_sequence=stop_sequence,
+                current_status=status,
+                raw_current_status=raw_status,
+                occupancy_status=occupancy_status,
+                occupancy_percentage=occupancy_percentage,
+                coords=coords,
+                bearing=bearing if position.HasField("bearing") and 0 <= bearing < 360 else None,
+                speed_mps=(
+                    speed if position.HasField("speed") and isfinite(speed) and speed >= 0 else None
+                ),
+                source_second=eff_second,
+                observed_at_utc=observed_at,
+            )
+        )
+    return tuple(rows)
+
+
+def decode_trip_updates(
+    message: FeedMessage,
+    captured: datetime,
+    header: datetime | None,
+    *,
+    require_trip_id: bool = False,
+    trip_filter: Callable[[str], bool] | None = None,
+) -> tuple[DecodedTripUpdate, ...]:
+    """Decode trip update entities under the shared rules."""
+    capture_second = int(captured.timestamp())
+    header_stamp = int(header.timestamp()) if header is not None else message.header.timestamp
+    feed_second = source_second(header_stamp, capture_second, capture_second)
+    rows: list[DecodedTripUpdate] = []
+    for entity in message.entity:
+        if entity.is_deleted or not entity.HasField("trip_update"):
+            continue
+        update = entity.trip_update
+        has_trip = update.HasField("trip")
+        trip = update.trip
+        trip_id = (trip.trip_id or None) if has_trip else None
+        if require_trip_id and not trip_id:
+            continue
+        if trip_filter is not None and (trip_id is None or not trip_filter(trip_id)):
+            continue
+        stops = tuple(
+            DecodedStopTimeUpdate(
+                stop_id=stu.stop_id or None,
+                stop_sequence=stu.stop_sequence if stu.HasField("stop_sequence") else None,
+                arrival_time=stu.arrival.time if stu.arrival.time > 0 else None,
+                arrival_delay=stu.arrival.delay if stu.arrival.HasField("delay") else None,
+                arrival_exact=(
+                    stu.arrival.HasField("uncertainty") and stu.arrival.uncertainty == 0
+                ),
+                departure_time=stu.departure.time if stu.departure.time > 0 else None,
+                departure_delay=stu.departure.delay if stu.departure.HasField("delay") else None,
+                departure_exact=(
+                    stu.departure.HasField("uncertainty") and stu.departure.uncertainty == 0
+                ),
+                schedule_relationship=stu.schedule_relationship,
+            )
+            for stu in update.stop_time_update
+        )
+        rows.append(
+            DecodedTripUpdate(
+                entity_id=entity.id,
+                vehicle_id=update.vehicle.id or None,
+                has_trip=has_trip,
+                trip_id=trip_id,
+                route_id=(trip.route_id or None) if has_trip else None,
+                direction_id=(
+                    valid_direction_id(trip.direction_id)
+                    if has_trip and trip.HasField("direction_id")
+                    else None
+                ),
+                start_date=(trip.start_date or None) if has_trip else None,
+                start_time=(trip.start_time or None) if has_trip else None,
+                schedule_relationship=trip.schedule_relationship if has_trip else 0,
+                published_second=source_second(update.timestamp, feed_second, capture_second),
+                delay=update.delay if update.HasField("delay") else None,
+                stops=stops,
+            )
+        )
+    return tuple(rows)

@@ -306,7 +306,8 @@ def test_feed_delays_take_precedence(tmp_path):
         [report(call(arrival=EXPECTED, delay=10), trip="unscheduled")],
         [report(call(arrival=EXPECTED, delay=10)), report(call(arrival=EXPECTED, delay=10))],
         [report(call(arrival=EXPECTED, delay=10, status=1))],
-        [report(call(arrival=EXPECTED, delay=10, stop="other"))],
+        [report(call(arrival=EXPECTED, delay=10, sequence=3, stop="next"))],
+        [report(call(arrival=EXPECTED, delay=10, sequence=99, stop="other"))],
         [report(call(arrival=EXPECTED, delay=10, stop="loop", sequence=None))],
     ],
 )
@@ -677,3 +678,67 @@ def test_delay_only_prediction_expires_with_its_timetable_instant(tmp_path):
         read_failed=False,
     )
     assert _public_trip_updates([trip], feed)[0].stops == ()
+
+
+@pytest.mark.parametrize(
+    ("sequence", "stop_id"),
+    [(3, "internal-stop"), (1, "stop")],
+    ids=["foreign stop id beside timetable sequence", "ordinal sequence beside timetable stop id"],
+)
+def test_trip_update_resolves_one_field_stop_fallback(tmp_path, sequence, stop_id):
+    [vehicle], [trip] = reconcile_delays(
+        [position(sequence=sequence, stop=stop_id)],
+        [report(call(arrival=EXPECTED + 25, sequence=sequence, stop=stop_id))],
+        schedule(tmp_path),
+        ZONE,
+        NOW,
+        update_window=90,
+    )
+    [stop] = trip.stops
+    assert (stop.sequence, stop.stop_id) == (3, "stop")
+    assert stop.scheduled_arrival == EXPECTED
+    assert stop.arrival_delay == trip.delay == vehicle.delay == 25
+
+
+def test_trip_update_fails_closed_on_ambiguous_or_conflicting_stop_reference(tmp_path):
+    update = report(
+        call(arrival=EXPECTED + 25, sequence=3, stop="next"),
+        call(arrival=EXPECTED + 440, sequence=99, stop="loop"),
+    )
+    [vehicle], [trip] = reconcile_delays(
+        [position()], [update], schedule(tmp_path), ZONE, NOW, update_window=90
+    )
+    assert vehicle.delay is trip.delay is None
+    assert all(
+        stop.scheduled_arrival is None and stop.arrival_delay is None for stop in trip.stops
+    )
+
+
+def test_out_of_bounds_arrival_timestamp_is_cleared_even_with_feed_delay(tmp_path):
+    [vehicle], [trip] = reconcile_delays(
+        [position()],
+        [report(call(arrival=EXPECTED + 86_400), delay=15)],
+        schedule(tmp_path),
+        ZONE,
+        NOW,
+        update_window=90,
+    )
+    [stop] = trip.stops
+    assert stop.scheduled_arrival == EXPECTED
+    assert stop.arrival is None
+    assert stop.arrival_delay is None
+    assert stop.predicted_arrival() is None
+    assert trip.delay is vehicle.delay is None
+
+
+def test_unmatched_vehicle_and_trip_update_drop_invalid_direction_id(tmp_path):
+    [vehicle], [trip] = reconcile_delays(
+        [replace(position(trip="absent"), direction_id=7)],
+        [replace(report(call(arrival=EXPECTED), trip="absent"), direction_id=7)],
+        schedule(tmp_path),
+        ZONE,
+        NOW,
+        update_window=90,
+    )
+    assert vehicle.direction_id is None
+    assert trip.direction_id is None
