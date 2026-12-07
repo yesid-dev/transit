@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "provider_id": "sts",
-  "rendered_utc": "2026-12-05T07:03:32.848Z",
+  "rendered_utc": "2026-12-07T10:27:42.038Z",
   "source": {
     "pmtiles_url": "/data/v1/sts/static/basemap/sherbrooke.pmtiles",
     "sha256": "13425b4d466c9cca2473f488bf981d7bd2848a343c2a5af9512dace799ef0ab1",
@@ -40,7 +40,7 @@
     },
     {
       "path": "src/lib/components/map/viewport.ts",
-      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+      "sha256": "5ccee1e270403c8221629836e2c08002e1c69eb32d63ecf28358d3c66c1ffa7d"
     },
     {
       "path": "src/lib/features/map/mapCameraFraming.ts",

@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "provider_id": "exo_omitsju",
-  "rendered_utc": "2026-12-05T16:53:21.667Z",
+  "rendered_utc": "2026-12-07T10:18:06.783Z",
   "source": {
     "pmtiles_url": "/data/v1/exo_omitsju/static/basemap/exo_omitsju.pmtiles",
     "sha256": "9fdccff3b5a04a7d4589db4360f75d0b244ea835158ba316d5eb13aca345bdb6",
@@ -40,7 +40,7 @@
     },
     {
       "path": "src/lib/components/map/viewport.ts",
-      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+      "sha256": "5ccee1e270403c8221629836e2c08002e1c69eb32d63ecf28358d3c66c1ffa7d"
     },
     {
       "path": "src/lib/features/map/mapCameraFraming.ts",

@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "provider_id": "drt",
-  "rendered_utc": "2026-12-05T15:30:54.388Z",
+  "rendered_utc": "2026-12-07T10:14:17.198Z",
   "source": {
     "pmtiles_url": "/data/v1/drt/static/basemap/durham.pmtiles",
     "sha256": "c034cc66281777d99db100d850d63c5886c1b3eb48df54ad67bdb0647bba1a4b",
@@ -40,7 +40,7 @@
     },
     {
       "path": "src/lib/components/map/viewport.ts",
-      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+      "sha256": "5ccee1e270403c8221629836e2c08002e1c69eb32d63ecf28358d3c66c1ffa7d"
     },
     {
       "path": "src/lib/features/map/mapCameraFraming.ts",

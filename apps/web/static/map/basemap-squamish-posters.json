@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "provider_id": "squamish",
-  "rendered_utc": "2026-12-05T16:48:52.294Z",
+  "rendered_utc": "2026-12-07T10:27:57.109Z",
   "source": {
     "pmtiles_url": "/data/v1/squamish/static/basemap/squamish.pmtiles",
     "sha256": "879fde359c631a7dd58a381fa357aa633ef19c4361c27a993193c3107b18f6c5",
@@ -40,7 +40,7 @@
     },
     {
       "path": "src/lib/components/map/viewport.ts",
-      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+      "sha256": "5ccee1e270403c8221629836e2c08002e1c69eb32d63ecf28358d3c66c1ffa7d"
     },
     {
       "path": "src/lib/features/map/mapCameraFraming.ts",

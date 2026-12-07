@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "provider_id": "fraservalley",
-  "rendered_utc": "2026-12-05T16:48:26.897Z",
+  "rendered_utc": "2026-12-07T10:18:52.078Z",
   "source": {
     "pmtiles_url": "/data/v1/fraservalley/static/basemap/fraservalley.pmtiles",
     "sha256": "c7449b768231ec8f36410e19f4e7abda590ac4b6767dda624acafe7fd2485a9c",
@@ -40,7 +40,7 @@
     },
     {
       "path": "src/lib/components/map/viewport.ts",
-      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+      "sha256": "5ccee1e270403c8221629836e2c08002e1c69eb32d63ecf28358d3c66c1ffa7d"
     },
     {
       "path": "src/lib/features/map/mapCameraFraming.ts",

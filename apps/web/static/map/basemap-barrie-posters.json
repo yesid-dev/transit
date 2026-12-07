@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "provider_id": "barrie",
-  "rendered_utc": "2026-12-05T16:49:00.395Z",
+  "rendered_utc": "2026-12-07T10:12:23.457Z",
   "source": {
     "pmtiles_url": "/data/v1/barrie/static/basemap/barrie.pmtiles",
     "sha256": "dc35a22b3794a47717db8ae811ce5929e31e1e1f74c715c121ba122265909a2e",
@@ -40,7 +40,7 @@
     },
     {
       "path": "src/lib/components/map/viewport.ts",
-      "sha256": "cf948070e86200afe15e4c0e19400e5d9d623d239fcdcff0d25812a0487e7f22"
+      "sha256": "5ccee1e270403c8221629836e2c08002e1c69eb32d63ecf28358d3c66c1ffa7d"
     },
     {
       "path": "src/lib/features/map/mapCameraFraming.ts",
