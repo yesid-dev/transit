@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import yaml
 
 REPO_ROOT = Path(__file__).parents[3]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "clean-days.yml"
+UPDATE_LIVE = REPO_ROOT / "apps" / "db" / "ops" / "linux" / "update-live.sh"
 TIMER = REPO_ROOT / "apps" / "engine" / "ops" / "linux" / "transit-engine-sync.timer"
 CLEAN_TIMER = REPO_ROOT / "apps" / "db" / "ops" / "linux" / "transit-clean-days.timer"
 
@@ -68,11 +73,168 @@ def test_every_cleaning_has_a_later_copy_before_the_next_days_first_cleaning() -
         )
 
 
+def _find_bash() -> str:
+    if sys.platform == "win32":
+        git = shutil.which("git")
+        if git:
+            root = Path(git).resolve().parents[1]
+            for candidate in (root / "bin" / "bash.exe", root / "usr" / "bin" / "bash.exe"):
+                if candidate.is_file():
+                    return str(candidate)
+    bash = shutil.which("bash")
+    assert bash, "bash executable not found"
+    return bash
+
+
+def test_clean_days_checks_out_only_the_released_backend_sha() -> None:
+    source = WORKFLOW.read_text(encoding="utf-8")
+    for forbidden in (
+        "refs/heads/main",
+        "github.sha",
+        "github.ref",
+        "GITHUB_SHA",
+        "GITHUB_REF",
+        "github.event.before",
+        "github.event.after",
+    ):
+        assert forbidden not in source, f"clean-days.yml must not reference {forbidden}"
+
+    document = yaml.safe_load(source)
+    jobs = document["jobs"]
+    assert set(jobs) == {"plan", "clean"}
+    assert jobs["plan"]["outputs"]["release_sha"] == "${{ steps.release.outputs.sha }}"
+
+    for job_name, job in jobs.items():
+        steps = job["steps"]
+        validate = steps[0]
+        checkout = steps[1]
+        assert validate["name"] == "Validate released back-end commit", job_name
+        assert validate["working-directory"] == "${{ github.workspace }}", job_name
+        assert "if" not in validate and "continue-on-error" not in validate, job_name
+        assert validate["env"]["BACKEND_RELEASE_SHA"] == "${{ vars.BACKEND_RELEASE_SHA }}"
+        if job_name == "clean":
+            assert (
+                validate["env"]["PLANNED_RELEASE_SHA"]
+                == "${{ needs.plan.outputs.release_sha }}"
+            )
+        checkouts = [
+            step for step in steps if str(step.get("uses", "")).startswith("actions/checkout@")
+        ]
+        assert checkouts == [checkout], f"{job_name} must have exactly one checkout step"
+        assert checkout.get("with") == {"ref": "${{ vars.BACKEND_RELEASE_SHA }}"}
+
+    release_script = UPDATE_LIVE.read_text(encoding="utf-8")
+    assert "gh variable set BACKEND_RELEASE_SHA -R yesid-dev/transit --body" in release_script
+
+
+def test_clean_days_release_sha_guard_fails_closed(tmp_path: Path) -> None:
+    document = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    plan_guard = document["jobs"]["plan"]["steps"][0]["run"]
+    clean_guard = document["jobs"]["clean"]["steps"][0]["run"]
+    bash = _find_bash()
+    valid_sha = "0123456789abcdef0123456789abcdef01234567"
+    other_sha = "fedcba9876543210fedcba9876543210fedcba98"
+    invalid_values = (
+        "",
+        "main",
+        "HEAD",
+        "refs/heads/main",
+        "a" * 7,
+        "a" * 39,
+        "a" * 41,
+        "A" * 40,
+        "g" * 40,
+        f" {valid_sha}",
+        f"{valid_sha} ",
+        f"{valid_sha}\n",
+        f"{valid_sha}\nx",
+        "--help",
+    )
+
+    for index, bad in enumerate(invalid_values):
+        out_file = tmp_path / f"plan-bad-{index}.out"
+        out_file.write_text("", encoding="utf-8")
+        result = subprocess.run(
+            [bash, "-eo", "pipefail", "-c", plan_guard],
+            env={
+                **os.environ,
+                "BACKEND_RELEASE_SHA": bad,
+                "GITHUB_OUTPUT": str(out_file),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode != 0, f"plan guard accepted {bad!r}"
+        assert "BACKEND_RELEASE_SHA" in result.stderr
+        assert out_file.read_text(encoding="utf-8") == ""
+
+        clean_result = subprocess.run(
+            [bash, "-eo", "pipefail", "-c", clean_guard],
+            env={
+                **os.environ,
+                "BACKEND_RELEASE_SHA": bad,
+                "PLANNED_RELEASE_SHA": valid_sha,
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert clean_result.returncode != 0, f"clean guard accepted {bad!r}"
+        assert "BACKEND_RELEASE_SHA" in clean_result.stderr
+
+    good_out = tmp_path / "plan-good.out"
+    good_out.write_text("", encoding="utf-8")
+    good_plan = subprocess.run(
+        [bash, "-eo", "pipefail", "-c", plan_guard],
+        env={
+            **os.environ,
+            "BACKEND_RELEASE_SHA": valid_sha,
+            "GITHUB_OUTPUT": str(good_out),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert good_plan.returncode == 0, good_plan.stderr
+    assert good_out.read_text(encoding="utf-8") == f"sha={valid_sha}\n"
+
+    drift_clean = subprocess.run(
+        [bash, "-eo", "pipefail", "-c", clean_guard],
+        env={
+            **os.environ,
+            "BACKEND_RELEASE_SHA": other_sha,
+            "PLANNED_RELEASE_SHA": valid_sha,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert drift_clean.returncode != 0
+    assert "changed during the workflow run" in drift_clean.stderr
+
+    good_clean = subprocess.run(
+        [bash, "-eo", "pipefail", "-c", clean_guard],
+        env={
+            **os.environ,
+            "BACKEND_RELEASE_SHA": valid_sha,
+            "PLANNED_RELEASE_SHA": valid_sha,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert good_clean.returncode == 0, good_clean.stderr
+
+
 def test_private_cities_publish_nothing_but_an_exit_status() -> None:
     document = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     clean = document["jobs"]["clean"]
     assert "'private city'" in clean["name"] and "matrix.private" in clean["name"]
-    (step,) = [step for step in clean["steps"] if "run" in step]
+    validate, step = [step for step in clean["steps"] if "run" in step]
+    assert validate["name"] == "Validate released back-end commit"
+    rendered_validate = yaml.safe_dump(validate)
+    assert "matrix" not in rendered_validate and "CLEAN_" not in rendered_validate
     assert step["env"]["CLEAN_PRIVATE"] == "${{ matrix.private }}"
     script = step["run"]
     private, public = script.split('if [[ "$CLEAN_PRIVATE" == "true" ]]; then', 1)[1].split(
