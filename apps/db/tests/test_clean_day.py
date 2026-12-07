@@ -3006,7 +3006,7 @@ def test_clean_day_vehicle_labels_side_file_uniqueness_and_unlabelled_omission(
     v5 = vp2.entity.add(id="e5").vehicle
     v5.vehicle.id = "uuid-5"
     v5.vehicle.label = "second"
-    v5.position.latitude, v.position.longitude = 45.5000, -73.6000
+    v5.position.latitude, v5.position.longitude = 45.5000, -73.6000
 
     captures = [
         DayCapture(
