@@ -276,11 +276,36 @@ test("a legacy tile source, missing downloads and last-good Record answers fail 
 
 test("web health requires the new worker and the deployed SHA when supplied", async () => {
   const commit = "a".repeat(40);
+  const wrongCommit = "b".repeat(40);
   const health = { status: "ok", engine: "ok", proxy: "ok", branch: "main", service: "transit1-web", commit };
-  assert.equal(await probeWebHealth({ fetchFn: async () => Response.json(health), commit }), null);
-  for (const change of [{ service: "transit-web" }, { commit: "b".repeat(40) }]) {
-    assert.equal(await probeWebHealth({ fetchFn: async () => Response.json({ ...health, ...change }), commit }), "transit1-web health failed (shape)");
-  }
+  assert.equal(
+    await probeWebHealth({
+      fetchFn: async (_url, init) => {
+        const headers = new Headers(init?.headers);
+        assert.equal(headers.get("cache-control"), "no-cache");
+        assert.equal(headers.get("connection"), "close");
+        return Response.json(health);
+      },
+      commit,
+    }),
+    null,
+  );
+  assert.equal(
+    await probeWebHealth({ fetchFn: async () => Response.json({ ...health, service: "transit-web" }), commit }),
+    "transit1-web health failed (shape)",
+  );
+  assert.equal(
+    await probeWebHealth({ fetchFn: async () => Response.json({ ...health, commit: wrongCommit }), commit }),
+    `transit1-web health failed (commit ${wrongCommit}, expected ${commit})`,
+  );
+  assert.equal(
+    await probeWebHealth({ fetchFn: async () => Response.json({ ...health, commit: "not-a-sha" }), commit }),
+    "transit1-web health failed (shape)",
+  );
+  assert.equal(
+    await probeWebHealth({ fetchFn: async () => Response.json(health), commit: "not-a-sha" }),
+    "transit1-web health failed (shape)",
+  );
   // The staging Worker passes only when staging is what the check expects, and never as production.
   const staging = { ...health, service: "transit-web-staging" };
   assert.equal(await probeWebHealth({ fetchFn: async () => Response.json(staging), commit, service: "transit-web-staging" }), null);
