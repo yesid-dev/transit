@@ -22,7 +22,7 @@
 		type CameraLifecycle,
 	} from '#lib/features/map/mapCamera.ts';
 	import type { Map as MapLibreMap } from 'maplibre-gl';
-	import { createMapBoot, type MapStageFailure, type MapStageImporters } from './mapBoot';
+	import { createMapBoot } from './mapBoot';
 	import { mapStageImports } from './mapStageImports';
 
 	interface MapStageProps {
