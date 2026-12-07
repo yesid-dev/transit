@@ -179,6 +179,34 @@ describe('ScheduleChangesScreen', () => {
 		expect(view.getAllByText(/Hurdman/).length).toBeGreaterThan(0);
 	});
 
+	it('names each direction after a normal headsign, never a short turn published first', () => {
+		const view = render(ScheduleChangesScreen, {
+			props: {
+				city: 'octranspo',
+				provider,
+				before: '2026-10-29',
+				after: '2026-11-26',
+				line: '5',
+				direction: null,
+				diff: { kind: 'answer', answer: { ...measuredNetworkDiff, cuts: { line: '5' } } },
+				routes: [{ id: '5', short: '5', long: 'Example' }],
+				routeDirections: {
+					'5': [
+						{ dir: 0, headsign: 'East - 5 Example Short Turn towards Midway' },
+						{ dir: 0, headsign: 'East - 5 Example towards Harbour Station' },
+						{ dir: 1, headsign: 'Not In Service' },
+						{ dir: 1, headsign: 'West - 5 Example towards Hill Loop' },
+					],
+				},
+				locale: 'en',
+			},
+		});
+
+		expect(view.getAllByText(/Harbour Station/).length).toBeGreaterThan(0);
+		expect(view.getAllByText(/Hill Loop/).length).toBeGreaterThan(0);
+		expect(view.queryByText(/Short Turn|Midway|Not In Service/)).toBeNull();
+	});
+
 	it('renders unmeasured state honestly in French with translated receipt status', () => {
 		const missingDiff: ScheduleDiff = {
 			...measuredNetworkDiff,

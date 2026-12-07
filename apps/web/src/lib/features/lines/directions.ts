@@ -2,7 +2,8 @@ import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 import type { RouteFile, RouteStop } from '#lib/schemas/index.ts';
 
 /** A headsign for an exception to a line's service: it does not say where a direction goes. */
-const EXCEPTION_HEADSIGN = /not in service|out of service|hors service|short[ -]turn/iu;
+const EXCEPTION_HEADSIGN =
+	/not[\s-]+in[\s-]+service|out[\s-]+of[\s-]+service|hors[\s-]+service|short[\s-]+turn/iu;
 
 /**
  * Each direction's name: its first headsign in the published order, passing over exceptions when it
@@ -10,7 +11,7 @@ const EXCEPTION_HEADSIGN = /not in service|out of service|hors service|short[ -]
  * anything else here can tell the main branch from a rare one.
  */
 export function directionHeadsigns(
-	directions: RouteFile['directions'] | undefined | null,
+	directions: Readonly<RouteFile['directions']> | undefined | null,
 	stopNames?: ReadonlyMap<string, string>,
 ): Record<number, string> {
 	const byDir: Record<number, string> = {};

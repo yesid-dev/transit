@@ -34,16 +34,20 @@ describe('directionHeadsigns', () => {
 		expect(directionLabel(1, signs, 'fr')).toContain('towards West Station');
 	});
 
-	it.each(['Not In Service', 'Sorry, Out Of Service', 'Hors service', '5S Example Short-Turn'])(
-		'never names a direction “%s” when it has another headsign',
-		(exception) => {
-			expect(directionHeadsigns([pattern(0, exception, 63), pattern(0, 'Bus Terminal')])).toEqual({
-				0: 'Bus Terminal',
-			});
-			// Alone, it is still what the agency publishes.
-			expect(directionHeadsigns([pattern(0, exception)])).toEqual({ 0: exception });
-		},
-	);
+	it.each([
+		'Not In Service',
+		'Sorry, Out Of Service',
+		'Hors service',
+		'Hors-service',
+		'5S Example Short-Turn',
+		'5S Example Short  Turn',
+	])('never names a direction “%s” when it has another headsign', (exception) => {
+		expect(directionHeadsigns([pattern(0, exception, 63), pattern(0, 'Bus Terminal')])).toEqual({
+			0: 'Bus Terminal',
+		});
+		// Alone, it is still what the agency publishes.
+		expect(directionHeadsigns([pattern(0, exception)])).toEqual({ 0: exception });
+	});
 
 	it('keeps the first headsign when a later branch is longer', () => {
 		expect(
