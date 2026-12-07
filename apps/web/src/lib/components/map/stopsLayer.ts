@@ -1,4 +1,10 @@
-import type { Map as MapLibreMap, GeoJSONSource, LayerSpecification } from 'maplibre-gl';
+import type {
+	CircleLayerSpecification,
+	ExpressionSpecification,
+	GeoJSONSource,
+	Map as MapLibreMap,
+	SymbolLayerSpecification,
+} from 'maplibre-gl';
 import type { StopIndexEntry } from '#lib/schemas/index.ts';
 import { visibleEntityKinds, type FilterState } from '#lib/filters/index.ts';
 import { resolveColor, STOP_ICON } from './vehicleSprites';
@@ -6,6 +12,8 @@ import { resolveColor, STOP_ICON } from './vehicleSprites';
 export const STOPS_SOURCE = 'stops';
 export const STOP_HIGHLIGHT_LAYER = 'stop-highlight';
 export const STOPS_LAYER = 'stops';
+
+type GeoJsonData = Parameters<GeoJSONSource['setData']>[0];
 
 interface StopFeature {
 	type: 'Feature';
@@ -62,8 +70,8 @@ export function addStopsSource(map: MapLibreMap): void {
 	map.addSource(STOPS_SOURCE, { type: 'geojson', data: EMPTY_FC, promoteId: 'id' });
 }
 
-const FEATURE_HOVERED = ['boolean', ['feature-state', 'hovered'], false];
-const FEATURE_SELECTED = [
+const FEATURE_HOVERED: ExpressionSpecification = ['boolean', ['feature-state', 'hovered'], false];
+const FEATURE_SELECTED: ExpressionSpecification = [
 	'any',
 	['boolean', ['feature-state', 'selected'], false],
 	['==', ['get', 'upcoming'], true],
@@ -78,7 +86,7 @@ export const STOP_HIGHLIGHT_STYLE = Object.freeze({
 	selectedOpacity: 0.92,
 });
 
-const STOP_HIGHLIGHT_RADIUS = [
+const STOP_HIGHLIGHT_RADIUS: ExpressionSpecification = [
 	'interpolate',
 	['linear'],
 	['zoom'],
@@ -92,7 +100,7 @@ const STOP_HIGHLIGHT_RADIUS = [
 	['case', FEATURE_HOVERED, 18, FEATURE_SELECTED, 14, 0],
 ];
 
-const stopOpacity = (base: number) => [
+const stopOpacity = (base: number): ExpressionSpecification => [
 	'case',
 	FEATURE_HOVERED,
 	1,
@@ -123,41 +131,39 @@ function addStopHighlightLayer(map: MapLibreMap): void {
 	}
 	const casing = resolveColor(STOP_HIGHLIGHT_STYLE.casingToken, 'rgb(20, 20, 20)');
 	const ring = resolveColor(STOP_HIGHLIGHT_STYLE.ringToken, 'rgb(255, 95, 87)');
-	map.addLayer(
-		{
-			id: STOP_HIGHLIGHT_LAYER,
-			type: 'circle',
-			source: STOPS_SOURCE,
-			paint: {
-				'circle-radius': STOP_HIGHLIGHT_RADIUS,
-				'circle-color': casing,
-				'circle-stroke-color': ring,
-				'circle-stroke-width': [
-					'case',
-					FEATURE_HOVERED,
-					STOP_HIGHLIGHT_STYLE.hoverStrokeWidth,
-					FEATURE_SELECTED,
-					STOP_HIGHLIGHT_STYLE.selectedStrokeWidth,
-					0,
-				],
-				'circle-opacity': [
-					'case',
-					FEATURE_HOVERED,
-					STOP_HIGHLIGHT_STYLE.hoverOpacity,
-					FEATURE_SELECTED,
-					STOP_HIGHLIGHT_STYLE.selectedOpacity,
-					0,
-				],
-			},
-		} as unknown as LayerSpecification,
-		map.getLayer(STOPS_LAYER) ? STOPS_LAYER : undefined,
-	);
+	const highlightLayer: CircleLayerSpecification = {
+		id: STOP_HIGHLIGHT_LAYER,
+		type: 'circle',
+		source: STOPS_SOURCE,
+		paint: {
+			'circle-radius': STOP_HIGHLIGHT_RADIUS,
+			'circle-color': casing,
+			'circle-stroke-color': ring,
+			'circle-stroke-width': [
+				'case',
+				FEATURE_HOVERED,
+				STOP_HIGHLIGHT_STYLE.hoverStrokeWidth,
+				FEATURE_SELECTED,
+				STOP_HIGHLIGHT_STYLE.selectedStrokeWidth,
+				0,
+			],
+			'circle-opacity': [
+				'case',
+				FEATURE_HOVERED,
+				STOP_HIGHLIGHT_STYLE.hoverOpacity,
+				FEATURE_SELECTED,
+				STOP_HIGHLIGHT_STYLE.selectedOpacity,
+				0,
+			],
+		},
+	};
+	map.addLayer(highlightLayer, map.getLayer(STOPS_LAYER) ? STOPS_LAYER : undefined);
 }
 
 export function addStopsLayer(map: MapLibreMap): void {
 	addStopHighlightLayer(map);
 	if (map.getLayer(STOPS_LAYER)) return;
-	map.addLayer({
+	const stopsLayer: SymbolLayerSpecification = {
 		id: STOPS_LAYER,
 		type: 'symbol',
 		source: STOPS_SOURCE,
@@ -206,7 +212,8 @@ export function addStopsLayer(map: MapLibreMap): void {
 				stopOpacity(0.85),
 			],
 		},
-	} as unknown as LayerSpecification);
+	};
+	map.addLayer(stopsLayer);
 }
 
 export function setStops(
@@ -219,12 +226,6 @@ export function setStops(
 ): void {
 	const src = map.getSource(STOPS_SOURCE) as GeoJSONSource | undefined;
 	src?.setData(
-		toStopFeatures(
-			stops,
-			filter,
-			alertStopIds,
-			selectedStopId,
-			upcomingStops,
-		) as unknown as Parameters<GeoJSONSource['setData']>[0],
+		toStopFeatures(stops, filter, alertStopIds, selectedStopId, upcomingStops) as GeoJsonData,
 	);
 }

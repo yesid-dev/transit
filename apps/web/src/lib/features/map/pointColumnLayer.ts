@@ -1,6 +1,7 @@
 import type { CustomLayerInterface, Map as MapLibreMap } from 'maplibre-gl';
 import type { PointColumn } from './recordExtrusions';
 import { POINT_COLUMN_LAYER_ID, registerPointColumnReaders } from './recordLayerIds';
+import { MAP_RECORD_STATE } from './recordMapAnswer';
 import {
 	RECORD_CORRIDOR_BLEND_ZOOM,
 	RECORD_DETAIL_MIN_ZOOM,
@@ -160,7 +161,7 @@ interface DrawData {
 
 export interface PointColumnRenderMark {
 	id: string;
-	state: 3;
+	state: typeof MAP_RECORD_STATE.measured;
 	step: 0 | 1 | 2 | 3 | 4;
 	size: number;
 }
@@ -614,7 +615,12 @@ export function attachPointColumnMesh(
 				const sy = (1 - ndcY) * 0.5 * height;
 				if (sx < -outerPx || sx > width + outerPx || sy < -outerPx || sy > height + outerPx)
 					continue;
-				result.push({ id: item.id, state: 3, step: item.step, size: fillPx });
+				result.push({
+					id: item.id,
+					state: MAP_RECORD_STATE.measured,
+					step: item.step,
+					size: fillPx,
+				});
 			}
 			return result;
 		},

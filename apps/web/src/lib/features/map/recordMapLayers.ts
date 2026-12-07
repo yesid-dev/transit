@@ -6,6 +6,7 @@ import type {
 } from 'maplibre-gl';
 import { recordCorridorWidths, recordStopRadii, recordUnmeasuredLine } from './recordMarkSizes';
 import type { RecordFeatures, RecordUnderlay } from './recordMap';
+import { MAP_RECORD_STATE } from './recordMapAnswer';
 import { pickCorridorMesh } from './corridorMeshLayer';
 import {
 	POINT_COLUMN_LAYER_ID,
@@ -37,17 +38,21 @@ const recordOrder: ExpressionSpecification = [
 	['coalesce', ['get', 'step'], 0],
 ];
 
-const measured: ExpressionSpecification = ['==', ['get', 'state'], 3];
+const measured: ExpressionSpecification = ['==', ['get', 'state'], MAP_RECORD_STATE.measured];
 
 function measuredLineFilter(hideShapedMeasuredLines: boolean): ExpressionSpecification {
 	return hideShapedMeasuredLines
 		? [
 				'all',
 				['==', ['geometry-type'], 'LineString'],
-				['==', ['get', 'state'], 3],
+				['==', ['get', 'state'], MAP_RECORD_STATE.measured],
 				['==', ['get', 'approximate'], true],
 			]
-		: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'state'], 3]];
+		: [
+				'all',
+				['==', ['geometry-type'], 'LineString'],
+				['==', ['get', 'state'], MAP_RECORD_STATE.measured],
+			];
 }
 
 const hiddenMeasuredLines = new WeakMap<MapLibreMap, boolean>();
@@ -130,9 +135,9 @@ export function attachRecordMap(
 		/** The rest of a capped overview, drawn thin and neutral under the coloured worst. */
 		underlay?: RecordUnderlay;
 		underlayColour?: string;
-		/** Exclude measured points (state === 3) when owned by the unified 3D column layer. */
+		/** Exclude measured points when owned by the unified 3D column layer. */
 		hideMeasuredPoints?: boolean;
-		/** Exclude shaped measured lines (state === 3 && !approximate) when owned by the 3D mesh. */
+		/** Exclude shaped measured lines when owned by the 3D mesh. */
 		hideShapedMeasuredLines?: boolean;
 		/** When true (e.g. narrow mobile viewport), clicking a feature pins its hover peek too. */
 		pinOnClick?: () => boolean;
@@ -152,7 +157,7 @@ export function attachRecordMap(
 		for (const [state, id] of segmentIds.entries()) {
 			const dash = recordUnmeasuredLine.dashes[state];
 			const lineFilter: ExpressionSpecification =
-				state === 3
+				state === MAP_RECORD_STATE.measured
 					? measuredLineFilter(hideMeasured)
 					: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'state'], state]];
 			const layer: LineLayerSpecification = {
@@ -261,7 +266,11 @@ export function attachRecordMap(
 				type: 'circle',
 				source: sourceId,
 				filter: hideMeasuredPoints
-					? ['all', ['==', ['geometry-type'], 'Point'], ['!=', ['get', 'state'], 3]]
+					? [
+							'all',
+							['==', ['geometry-type'], 'Point'],
+							['!=', ['get', 'state'], MAP_RECORD_STATE.measured],
+						]
 					: ['==', ['geometry-type'], 'Point'],
 				layout: { 'circle-sort-key': recordOrder },
 				paint: {
@@ -288,16 +297,46 @@ export function attachRecordMap(
 								['case', measured, rampSize(recordStopRadii.detail), 5],
 							],
 					'circle-color': ['get', 'colour'],
-					'circle-opacity': ['match', ['get', 'state'], 0, 0, 2, 0, 1],
-					'circle-stroke-color': ['match', ['get', 'state'], 3, outline, ['get', 'colour']],
+					'circle-opacity': [
+						'match',
+						['get', 'state'],
+						MAP_RECORD_STATE.notMeasured,
+						0,
+						MAP_RECORD_STATE.noLiveData,
+						0,
+						1,
+					],
+					'circle-stroke-color': [
+						'match',
+						['get', 'state'],
+						MAP_RECORD_STATE.measured,
+						outline,
+						['get', 'colour'],
+					],
 					'circle-stroke-width': [
 						'interpolate',
 						['linear'],
 						['zoom'],
 						10,
-						['match', ['get', 'state'], 1, 0, 3, 0, 0.75],
+						[
+							'match',
+							['get', 'state'],
+							MAP_RECORD_STATE.tooFew,
+							0,
+							MAP_RECORD_STATE.measured,
+							0,
+							0.75,
+						],
 						12,
-						['match', ['get', 'state'], 1, 0, 3, waits ? 0.65 : 1, 1.5],
+						[
+							'match',
+							['get', 'state'],
+							MAP_RECORD_STATE.tooFew,
+							0,
+							MAP_RECORD_STATE.measured,
+							waits ? 0.65 : 1,
+							1.5,
+						],
 					],
 				},
 			},
@@ -308,7 +347,11 @@ export function attachRecordMap(
 				id: pointDetailId,
 				type: 'circle',
 				source: sourceId,
-				filter: ['all', ['==', ['geometry-type'], 'Point'], ['==', ['get', 'state'], 2]],
+				filter: [
+					'all',
+					['==', ['geometry-type'], 'Point'],
+					['==', ['get', 'state'], MAP_RECORD_STATE.noLiveData],
+				],
 				paint: {
 					'circle-color': ['get', 'colour'],
 					'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 1.5, 15, 2.25],

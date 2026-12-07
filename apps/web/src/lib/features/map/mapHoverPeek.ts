@@ -8,6 +8,7 @@ import { choose, lowCoverageLabel } from '#lib/features/record/recordText.ts';
 import { mapRecordDuration, mapRecordReading, searchCount } from '#lib/site/presenter.ts';
 import { recordLayerLabels, type RecordLayerKey } from './map.copy';
 import { recordMapSampleText, type RecordMark } from './recordMap';
+import { MAP_RECORD_STATE } from './recordMapAnswer';
 import type {
 	Alert,
 	OccupancyCode,
@@ -236,7 +237,7 @@ export function buildRecordHoverPeek(
 	const stopTag = stopCode ? tr(`Stop ${stopCode}`, `Arrêt ${stopCode}`) : null;
 	const subtitle = [stopTag, piecePart, directionLabel || null].filter(Boolean).join(' · ') || null;
 	const facts: RecordHoverFact[] = [];
-	const measured = mark.state === 3 && mark.value !== null;
+	const measured = mark.state === MAP_RECORD_STATE.measured && mark.value !== null;
 
 	if (layer === 'clear-run' || layer === 'speed') {
 		const delay = mark.timeLostSeconds ?? (layer === 'clear-run' ? mark.value : null);

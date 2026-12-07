@@ -19,6 +19,14 @@ import {
 	readRenderedPointColumnMarks,
 	readRenderedRecordHeights,
 } from './recordLayerIds';
+import { MAP_RECORD_STATE } from './recordMapAnswer';
+
+type FeatureProperties = Readonly<Record<string, unknown>>;
+
+function featureProperties(feature: { readonly properties?: unknown }): FeatureProperties {
+	const props = feature.properties;
+	return props && typeof props === 'object' ? (props as FeatureProperties) : {};
+}
 
 const FOCUS_EVENT_DATA = { cameraIntent: 'focus' } as const;
 
@@ -78,7 +86,7 @@ export function attachMapRenderReceipt(root: HTMLElement, instance: MapLibreMap)
 			: {}),
 		raisedCorridors: readRenderedRecordHeights(instance),
 		routeLines: instance.getSource('route-lines')
-			? instance.querySourceFeatures('route-lines').map((feature) => feature.properties)
+			? instance.querySourceFeatures('route-lines').map(featureProperties)
 			: [],
 		railDash: instance.getLayer('route-lines-rail')
 			? {
@@ -89,13 +97,15 @@ export function attachMapRenderReceipt(root: HTMLElement, instance: MapLibreMap)
 		upcomingStops: instance.getSource('stops')
 			? instance
 					.querySourceFeatures('stops')
-					.filter((feature) => feature.properties.upcoming)
-					.map((feature) => feature.properties.id)
+					.map(featureProperties)
+					.filter((properties) => Boolean(properties.upcoming))
+					.map((properties) => properties.id)
 			: [],
 		flatMeasuredStops: instance.getLayer('record-map-stops')
 			? instance
 					.queryRenderedFeatures({ layers: ['record-map-stops'] })
-					.filter(({ properties }) => properties.state === 3).length
+					.map(featureProperties)
+					.filter((properties) => properties.state === MAP_RECORD_STATE.measured).length
 			: 0,
 		flatMeasuredLines: instance.getLayer('record-map-measured')
 			? instance
@@ -107,7 +117,11 @@ export function attachMapRenderReceipt(root: HTMLElement, instance: MapLibreMap)
 								: []),
 						],
 					})
-					.filter(({ properties }) => properties.state === 3 && !properties.approximate).length
+					.map(featureProperties)
+					.filter(
+						(properties) =>
+							properties.state === MAP_RECORD_STATE.measured && !properties.approximate,
+					).length
 			: 0,
 		recordMarks: [
 			...(instance.getSource('record-map')
@@ -121,7 +135,7 @@ export function attachMapRenderReceipt(root: HTMLElement, instance: MapLibreMap)
 									: []),
 							],
 						})
-						.map(({ properties }) => properties)
+						.map(featureProperties)
 				: []),
 			...readRenderedPointColumnMarks(instance),
 		],
@@ -158,12 +172,15 @@ export function exposeCameraProbe(instance: MapLibreMap): () => void {
 			roadLayers: layers.filter((entry) => entry.id.startsWith('roads-')).length,
 			aboveRoads: layers.slice(layerIndex + 1).every((entry) => !entry.id.startsWith('roads-')),
 			marks: [
-				...instance.queryRenderedFeatures({ layers: rendered }).map((feature) => ({
-					id: feature.properties.id as string,
-					state: feature.properties.state as number,
-					step: feature.properties.step as number | null,
-					size: size.evaluate(feature, {}),
-				})),
+				...instance.queryRenderedFeatures({ layers: rendered }).map((feature) => {
+					const properties = featureProperties(feature);
+					return {
+						id: typeof properties.id === 'string' ? properties.id : '',
+						state: typeof properties.state === 'number' ? properties.state : 0,
+						step: typeof properties.step === 'number' ? properties.step : undefined,
+						size: size.evaluate(feature, {}),
+					};
+				}),
 				...(kind === 'stops' ? readRenderedPointColumnMarks(instance) : []),
 			],
 		};

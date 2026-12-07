@@ -1,4 +1,5 @@
 import { recordRampStep, type RecordMark, type RecordRampMode } from './recordMap';
+import { MAP_RECORD_STATE } from './recordMapAnswer';
 import { recordCorridorHeightFraction } from './recordMarkSizes';
 
 type Point = readonly [number, number];
@@ -135,7 +136,7 @@ export function corridorProfiles(
 		if (
 			geometry.type !== 'LineString' ||
 			mark.approximate ||
-			mark.state !== 3 ||
+			mark.state !== MAP_RECORD_STATE.measured ||
 			mark.value == null ||
 			!Number.isFinite(mark.value) ||
 			!from ||
@@ -148,7 +149,12 @@ export function corridorProfiles(
 		if (points.length < 2) continue;
 		const rawHeight = heightOf(mark);
 		if (!Number.isFinite(rawHeight)) continue;
-		const step = (recordRampStep(3, mark.value, rampMode) ?? 0) as 0 | 1 | 2 | 3 | 4;
+		const step = (recordRampStep(MAP_RECORD_STATE.measured, mark.value, rampMode) ?? 0) as
+			| 0
+			| 1
+			| 2
+			| 3
+			| 4;
 		const corridor = {
 			id,
 			from,
@@ -308,12 +314,17 @@ export function pointColumns(
 	for (const mark of marks) {
 		if (
 			mark.geometry.type !== 'Point' ||
-			mark.state !== 3 ||
+			mark.state !== MAP_RECORD_STATE.measured ||
 			mark.value == null ||
 			!Number.isFinite(mark.value)
 		)
 			continue;
-		const step = (recordRampStep(3, mark.value, rampMode) ?? 0) as 0 | 1 | 2 | 3 | 4;
+		const step = (recordRampStep(MAP_RECORD_STATE.measured, mark.value, rampMode) ?? 0) as
+			| 0
+			| 1
+			| 2
+			| 3
+			| 4;
 		const height = kind === 'stops' ? Math.max(0, mark.value) * 0.48 : Math.max(0, mark.value);
 		columns.push({
 			id: mark.id,
