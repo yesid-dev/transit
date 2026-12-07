@@ -77,7 +77,24 @@ test("each web Worker keeps its own name, address, rate limiter and proxy", () =
 test("the staging proxy shares the Engine and live origin but no cache, store or limiter", () => {
   assert.equal(table(proxy, "").name, "transit-data-proxy");
   assert.equal(table(proxy, "env.staging").name, "transit-data-proxy-staging");
-  assert.deepEqual(table(proxy, "env.staging.vars"), table(proxy, "vars"));
+  const productionVars = table(proxy, "vars");
+  const stagingVars = table(proxy, "env.staging.vars");
+  assert.equal(productionVars.CLOUDFLARE_ACCOUNT_ID, table(proxy, "").account_id);
+  assert.deepEqual(stagingVars, {
+    ...productionVars,
+    PROXY_USAGE_DATASET: "transit_data_proxy_usage_staging",
+  });
+  assert.notEqual(stagingVars.PROXY_USAGE_DATASET, productionVars.PROXY_USAGE_DATASET);
+  assert.equal(
+    entry(proxy, "[[analytics_engine_datasets]]"),
+    `binding = "PROXY_USAGE"\ndataset = "${productionVars.PROXY_USAGE_DATASET}"`,
+  );
+  assert.equal(
+    entry(proxy, "[[env.staging.analytics_engine_datasets]]"),
+    `binding = "PROXY_USAGE"\ndataset = "${stagingVars.PROXY_USAGE_DATASET}"`,
+  );
+  assert.match(proxy, /\n\[triggers\]\ncrons = \["17 5 \* \* \*"\]\n/);
+  assert.match(proxy, /\n\[env\.staging\.triggers\]\ncrons = \[\]\n/);
   const required = (header) => proxy.split(`\n${header}\nrequired = [\n`)[1].split("\n]")[0];
   assert.equal(required("[env.staging.secrets]"), required("[secrets]"));
   assert.match(

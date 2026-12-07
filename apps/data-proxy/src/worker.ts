@@ -6,12 +6,14 @@ import { serveLiveKpis } from "./live-kpis.ts";
 import { isOpenDataPath, serveOpenData } from "./open-data.ts";
 import { serveQuestion, serveWarmQuestion, WARM_ROUTE_PREFIX } from "./questions.ts";
 import { purgeRecord } from "./record-cache.ts";
+import { serveAdminUsage } from "./usage.ts";
 
 const DOWNLOADS = "https://transit.yesid.dev/download";
 
 export default {
   async fetch(request: Request, ctx: ProxyContext): Promise<Response> {
     const { pathname } = new URL(request.url);
+    if (pathname === "/v2/admin/usage") return serveAdminUsage(request, ctx);
     if (pathname === "/v2/admin/purge-record") return purgeRecord(request, ctx);
     if (pathname.startsWith(WARM_ROUTE_PREFIX)) return serveWarmQuestion(request, ctx);
     if (pathname === "/api/v1/kpis") return serveLiveKpis(request, ctx);

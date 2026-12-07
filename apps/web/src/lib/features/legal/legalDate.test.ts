@@ -5,8 +5,8 @@ import { LEGAL_EFFECTIVE_DATES, legalDocument } from './legal.copy';
 // Register a new fingerprint with the date when either translation changes.
 const reviewed = {
 	privacy: {
-		date: '2026-12-01',
-		fingerprint: '973d85878fbcf8f1c32f88fc8be5824ef0e688b767f94abfe74673b46e49cb0d',
+		date: '2026-12-07',
+		fingerprint: 'a4047ac919d0497d497a230ee84cecfa43e58777298632da9d3b828fdec0fccb',
 	},
 	terms: {
 		date: '2026-12-05',

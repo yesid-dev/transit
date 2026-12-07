@@ -321,6 +321,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/deploy-data-proxy.ndjson
+          TRANSIT1_ANALYTICS_READ_TOKEN: ${{ secrets.TRANSIT1_ANALYTICS_READ_TOKEN }}
           TRANSIT1_ENGINE_ACCESS_TOKEN: ${{ secrets.TRANSIT1_ENGINE_ACCESS_TOKEN }}
           TRANSIT1_LIVE_ORIGIN_TOKEN: ${{ secrets.TRANSIT1_LIVE_ORIGIN_TOKEN }}
           TRANSIT1_R2_ENDPOINT: ${{ secrets.TRANSIT1_R2_ENDPOINT }}
@@ -334,9 +335,9 @@ jobs:
           node --input-type=module - "$proxy_secrets" <<'JS'
           import { writeFileSync } from 'node:fs';
 
-          const names = ['TRANSIT1_ENGINE_ACCESS_TOKEN', 'TRANSIT1_LIVE_ORIGIN_TOKEN',
-            'TRANSIT1_R2_ENDPOINT', 'TRANSIT1_R2_READ_ACCESS_KEY_ID',
-            'TRANSIT1_R2_READ_SECRET_ACCESS_KEY'];
+          const names = ['TRANSIT1_ANALYTICS_READ_TOKEN', 'TRANSIT1_ENGINE_ACCESS_TOKEN',
+            'TRANSIT1_LIVE_ORIGIN_TOKEN', 'TRANSIT1_R2_ENDPOINT',
+            'TRANSIT1_R2_READ_ACCESS_KEY_ID', 'TRANSIT1_R2_READ_SECRET_ACCESS_KEY'];
           const secrets = Object.fromEntries(names.map((name) => {
             if (!process.env[name]) throw new Error(`Missing deployment secret ${name}`);
             return [name, process.env[name]];
