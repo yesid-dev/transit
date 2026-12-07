@@ -81,9 +81,9 @@ regional bus sector manifests
 [`exo_mrclasso.yaml`](apps/db/config/providers/exo_mrclasso.yaml),
 [`exo_mrclm.yaml`](apps/db/config/providers/exo_mrclm.yaml), and
 [`exo_omitsju.yaml`](apps/db/config/providers/exo_omitsju.yaml)), all of which are
-public, plus [`rouynnoranda.yaml`](apps/db/config/providers/rouynnoranda.yaml),
-which remains in private capture (`stage: capturing`) pending confirmation of
-reuse terms.
+public, plus [`rouynnoranda.yaml`](apps/db/config/providers/rouynnoranda.yaml)
+and [`stl.yaml`](apps/db/config/providers/stl.yaml),
+which remain in private capture (`stage: capturing`).
 
 OpenStreetMap data is © OpenStreetMap contributors and available under the
 [Open Data Commons Open Database License](https://www.openstreetmap.org/copyright).
@@ -122,6 +122,7 @@ not publicly served) remain their owners' material under their applicable licenc
 and configured attribution:
 
 - [`rouynnoranda.yaml`](apps/db/config/providers/rouynnoranda.yaml) (Autobus de la Ville de Rouyn-Noranda): Zenbus feeds kept in private capture pending confirmation of reuse terms (`review: pending`; distinct from the city's separate [Données Québec CC BY 4.0](https://www.donneesquebec.ca/recherche/dataset/transport-en-commun-gtfs) static GTFS).
+- [`stl.yaml`](apps/db/config/providers/stl.yaml) (Société de transport de Laval, STL): [Conditions d'utilisation des données ouvertes de la STL](https://stlaval.ca/affaires/donnees-ouvertes). Contains open data from the Société de transport de Laval (STL); STL official marks and logos are not used.
 
 Address search uses the Government of Canada
 [Geo.ca Geolocation Service](https://natural-resources.canada.ca/maps-tools-publications/satellite-elevation-air-photos/geolocation-service).

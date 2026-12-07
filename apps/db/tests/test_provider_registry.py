@@ -52,7 +52,7 @@ PUBLIC = [
     "victoria",
     "whistler",
 ]
-CAPTURING = ["rouynnoranda"]
+CAPTURING = ["rouynnoranda", "stl"]
 DECLARED = sorted(PUBLIC + CAPTURING)
 STM_STATIC_URL = (
     "https://beta.stm.info/getContentAsset/38dcb679-4237-4c02-b6f4-5f8434665e5c/"
