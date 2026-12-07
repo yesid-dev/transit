@@ -3,6 +3,19 @@ import { readFileSync } from 'node:fs';
 
 /** @typedef {import('./capture-fixture.ts').CaptureAlert} CaptureAlert */
 
+/**
+ * The fixture item a list must hold; a missing one fails loudly. Plain Node loads this module
+ * too, so it cannot import the TypeScript test helper.
+ * @template T
+ * @param {T | undefined} value
+ * @param {string} what
+ * @returns {T}
+ */
+function defined(value, what) {
+	if (value === undefined) throw new Error(`Missing ${what}`);
+	return value;
+}
+
 /** @type {{ id: string; long: string }[]} */
 export const alertLines = JSON.parse(
 	readFileSync(new URL('./alert-lines.json', import.meta.url), 'utf8'),
@@ -29,7 +42,7 @@ export function stmAlertFixtures(total) {
 		{ length: total },
 		/** @returns {Omit<CaptureAlert, 'periods'>} */
 		(_, index) => {
-			const { id, long } = displayLines[index % displayLines.length];
+			const { id, long } = defined(displayLines[index % displayLines.length], 'an alert line');
 			const noText = index === 4;
 			const longStops = index === 1;
 			const manyLines = index === 2;
@@ -139,9 +152,9 @@ export function alertFixtures(total) {
 							}
 						: {},
 				cause: 'CONSTRUCTION',
-				effect: index === 1 ? null : effects[index % effects.length],
+				effect: index === 1 ? null : defined(effects[index % effects.length], 'an alert effect'),
 				severity: null,
-				routes: index === 2 ? lines : [lines[line]],
+				routes: index === 2 ? lines : [defined(lines[line], 'an alert line')],
 				stops: index % 4 === 0 ? ['51234'] : [],
 			};
 		},

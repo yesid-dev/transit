@@ -13,6 +13,7 @@ import { PUBLISHED_LOCALES } from '../src/lib/i18n/config';
 import { localizeHref } from '../src/lib/i18n/routing';
 import { SURFACE_NAV } from '../src/lib/content/nav';
 import { captureFixture, captureUrl, captureVehicle } from './capture-fixture';
+import { defined } from '../src/tests/defined';
 
 const map = SURFACE_NAV.find((item) => item.key === 'map')!.href;
 const GENERATED = '2026-06-15T12:00:00Z';
@@ -286,7 +287,7 @@ for (const locale of PUBLISHED_LOCALES) {
 		const panel = await openReports(page);
 		await expect.poll(() => rendererCamera(page)).toEqual(hint);
 		const downloaded = parseCsv((await downloadCsv(page)).bytes);
-		const header = downloaded[0];
+		const header = defined(downloaded[0], 'the CSV header');
 		// Fixed fixture oracles for the three owning project viewports. The old report
 		// is outside the smaller rotated views, rather than removed because of its age.
 		// These memberships were also checked against the actual renderer projection
@@ -377,7 +378,11 @@ for (const provider of ['stm', 'octranspo'])
 				(row: { id: string }) => row.id === provider,
 			);
 			if (!published) throw new Error('published provider fixture required');
-			const [west, south, east, north] = published.fit_bounds as number[];
+			const bounds = published.fit_bounds as number[];
+			const west = defined(bounds[0], 'the west edge');
+			const south = defined(bounds[1], 'the south edge');
+			const east = defined(bounds[2], 'the east edge');
+			const north = defined(bounds[3], 'the north edge');
 			const lon = (west + east) / 2,
 				lat = (south + north) / 2;
 			const file = {
@@ -422,13 +427,13 @@ for (const provider of ['stm', 'octranspo'])
 					await expect(panel.locator('[data-report-row]')).toHaveCount(2);
 					await expect(panel.locator('[data-slot="map-in-view-count"]')).toHaveText('2');
 					const rows = parseCsv((await downloadCsv(page)).bytes),
-						header = rows[0];
+						header = defined(rows[0], 'the CSV header');
 					expect(rows.slice(1).map((row) => row[header.indexOf('vehicle_id')])).toEqual(
 						file.vehicles.map((row) => row.id),
 					);
 					for (let i = 0; i < file.vehicles.length; i++) {
-						const row = rows[i + 1],
-							source = file.vehicles[i];
+						const row = defined(rows[i + 1], `CSV row ${i + 1}`),
+							source = defined(file.vehicles[i], `vehicle ${i}`);
 						expect(row[header.indexOf('provider')]).toBe(provider);
 						expect(row[header.indexOf('locale')]).toBe(locale);
 						expect(row[header.indexOf('publication_generation_id')]).toBe(
@@ -548,8 +553,8 @@ for (const locale of PUBLISHED_LOCALES) {
 		selectedUrl.searchParams.set('selectedVehicle', 'center-late');
 		await expect(page).toHaveURL(selectedUrl.href);
 		const selectedCamera = await rendererCamera(page);
-		for (let i = 0; i < cameraBeforeSelection.length; i++) {
-			expect(selectedCamera[i]).toBeCloseTo(cameraBeforeSelection[i], 10);
+		for (const [i, before] of cameraBeforeSelection.entries()) {
+			expect(selectedCamera[i]).toBeCloseTo(before, 10);
 		}
 		expectSameRendererGeometry(await rendererTransform(page), transformBeforeSelection);
 
@@ -563,7 +568,7 @@ for (const locale of PUBLISHED_LOCALES) {
 		// projected geometry fixed, rather than hiding a real move behind rounded URL text.
 		const beforeHint = url.searchParams.get('mapview')!.split(',').map(Number);
 		const afterHint = new URL(afterSelection).searchParams.get('mapview')!.split(',').map(Number);
-		for (let i = 0; i < beforeHint.length; i++) expect(afterHint[i]).toBeCloseTo(beforeHint[i], 10);
+		for (const [i, before] of beforeHint.entries()) expect(afterHint[i]).toBeCloseTo(before, 10);
 		expectSameRendererGeometry(await rendererTransform(page), transformBeforeSelection);
 
 		// Reloading the copied link restores the live filter scope against fresh data.
@@ -769,7 +774,7 @@ test('retained alert matches keep their own source identity and recover to a kno
 	await expect(panel.locator('[data-report-row]')).toHaveCount(2);
 
 	const current = parseCsv((await downloadCsv(page)).bytes);
-	let header = current[0];
+	let header = defined(current[0], 'the CSV header');
 	for (const row of current.slice(1)) {
 		expect(row[header.indexOf('source_generated_utc')]).toBe(GENERATED);
 		expect(row[header.indexOf('alert_filter_generated_utc')]).toBe(alertTime);
@@ -782,7 +787,7 @@ test('retained alert matches keep their own source identity and recover to a kno
 
 	await expect(panel.locator('[data-report-row]')).toHaveCount(2);
 	const retained = parseCsv((await downloadCsv(page)).bytes);
-	header = retained[0];
+	header = defined(retained[0], 'the CSV header');
 	for (const row of retained.slice(1)) {
 		expect(row[header.indexOf('alert_filter_generated_utc')]).toBe(alertTime);
 		expect(row[header.indexOf('alert_filter_data_state')]).toBe('last_available');

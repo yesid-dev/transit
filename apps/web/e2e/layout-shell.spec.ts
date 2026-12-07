@@ -36,7 +36,7 @@ for (const [surface, path] of [
 	// November 17 is held by the Daily report streaming fixture. Pin this
 	// navbar check to the normal Record period so it never picks up that hold.
 	['Record', '/receipt?recordFrom=2026-11-18&recordTo=2026-11-20'],
-]) {
+] as const) {
 	test(`French navbar stays on one row on phones on the ${surface} page`, async ({
 		page,
 	}, info) => {

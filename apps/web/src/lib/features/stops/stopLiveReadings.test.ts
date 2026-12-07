@@ -76,7 +76,7 @@ describe('Stop trip predictions', () => {
 		);
 		expect(readings.count).toBe(2);
 		expect(readings.rows.map(({ trip }) => trip)).toEqual(['near', 'near', 'boundary', 'later']);
-		expect(readings.rows[1]?.scheduledAt).toBeNull();
+		expect(defined(readings.rows[1], 'the second reading').scheduledAt).toBeNull();
 	});
 
 	it('uses published departure and arrival calls, and falls back only to a single headsign', () => {

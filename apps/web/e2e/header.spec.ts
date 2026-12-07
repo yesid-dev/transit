@@ -11,6 +11,7 @@ import {
 } from '../src/lib/content/nav';
 import { DEFAULT_LOCALE, PUBLISHED_LOCALES, type Locale } from '../src/lib/i18n/config';
 import { localizeHref } from '../src/lib/i18n/routing';
+import { defined } from '../src/tests/defined';
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const destinations = FRAME_MENU;
@@ -21,7 +22,10 @@ const home = (locale: Locale) => (locale === DEFAULT_LOCALE ? '/' : `/${locale}`
 // Pin the fixture network rather than accepting the local Worker's approximate location.
 const start = (locale: Locale) => localizeHref('/lines', locale, 'stm');
 const next = (locale: Locale) =>
-	PUBLISHED_LOCALES[(PUBLISHED_LOCALES.indexOf(locale) + 1) % PUBLISHED_LOCALES.length];
+	defined(
+		PUBLISHED_LOCALES[(PUBLISHED_LOCALES.indexOf(locale) + 1) % PUBLISHED_LOCALES.length],
+		'the next locale',
+	);
 const samePath = (href: string) => (url: URL) => url.pathname === new URL(href, url).pathname;
 
 // Before hydration the toggle opens the header's native popover copy of the menu. These specs
@@ -110,7 +114,9 @@ for (const locale of PUBLISHED_LOCALES) {
 	test(`${locale}: the app menu keeps Service alerts for a network with no feed`, async ({
 		page,
 	}) => {
-		await page.goto(localizeHref(AUDIT_NAV[0].href, locale, 'octranspo'));
+		await page.goto(
+			localizeHref(defined(AUDIT_NAV[0], 'the first audit page').href, locale, 'octranspo'),
+		);
 		const menu = await openMenu(page, locale);
 		const name = destinations.find((item) => item.key === 'alerts')!.label[locale];
 		await expect(menu.getByRole('link', { name, exact: true })).toHaveCount(1);

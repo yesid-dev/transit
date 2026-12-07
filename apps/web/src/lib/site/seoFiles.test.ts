@@ -9,6 +9,7 @@ import {
 	buildSitemapXml,
 	toW3CDate,
 } from './seoFiles';
+import { defined } from '../../tests/defined.ts';
 
 const SURFACES = [
 	'/',
@@ -219,7 +220,7 @@ describe('sitemap entity enumeration', () => {
 		const encoded = encodeURIComponent(nasty);
 		const escaped = encoded.replace(/'/g, '&apos;');
 		const entries = _entitySitemapEntries(origin, '/lines/', [nasty]);
-		const en = entries[0];
+		const en = defined(entries[0], 'the English entry');
 
 		expect(en).toContain(`<loc>https://transit.yesid.dev/lines/${escaped}</loc>`);
 		expect(en).toContain(`hreflang="en" href="https://transit.yesid.dev/lines/${escaped}"`);
@@ -227,7 +228,7 @@ describe('sitemap entity enumeration', () => {
 		const fr = entries[1];
 		expect(fr).toContain(`<loc>https://transit.yesid.dev/fr/lines/${escaped}</loc>`);
 
-		expect(en?.replace(/&(amp|lt|gt|apos|quot);/g, '')).not.toContain('&');
+		expect(en.replace(/&(amp|lt|gt|apos|quot);/g, '')).not.toContain('&');
 	});
 
 	it('fails soft to static-only when no entity ids are supplied', () => {

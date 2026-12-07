@@ -35,7 +35,7 @@ for (const provider of providers)
 			const neighbours = [
 				page.getByRole('button', { name: locale === 'fr' ? 'Zoom avant' : 'Zoom in', exact: true }),
 				page.getByLabel(t.attributionToggle, { exact: true }),
-			];
+			] as const;
 			await expect(north).toHaveCount(0);
 			await expect(neighbours[0]).toBeVisible();
 			async function tabToNorth() {

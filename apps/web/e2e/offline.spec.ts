@@ -3,8 +3,9 @@ import { expect, test } from '@playwright/test';
 import { navPillCopy } from '../src/lib/i18n/messages';
 import { AUDIT_NAV } from '../src/lib/content/nav';
 import { DEFAULT_LOCALE as locale } from '../src/lib/i18n/config';
+import { defined } from '../src/tests/defined';
 
-const path = AUDIT_NAV[0].href;
+const path = defined(AUDIT_NAV[0], 'the first audit page').href;
 
 test.use({ serviceWorkers: 'allow' });
 

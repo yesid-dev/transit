@@ -28,6 +28,7 @@ import {
 	vehicleReportRows,
 } from './agencyHealthText.ts';
 import { noticeTotal } from '../alerts/alertCards.ts';
+import { defined } from '../../../tests/defined.ts';
 
 const days = ['2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21', '2026-11-22', '2026-11-23'];
 const evidence = {
@@ -672,7 +673,7 @@ it.each([
 		);
 		const rows = feedCheckRows(polls, locale, age);
 		expect(spaces(rows.slice(0, 2).map(({ detail }) => detail))).toEqual(stale);
-		expect(rows[2]?.detail).toBeUndefined();
+		expect(defined(rows[2], 'the alerts feed row').detail).toBeUndefined();
 	},
 );
 

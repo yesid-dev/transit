@@ -207,7 +207,7 @@ test('redirects legacy rankings permanently with their choices and dates', async
 			`/fr/rankings?provider=stm&${dates}&kind=stop&measure=late`,
 		],
 		['/repeat-offenders?kind=buses&measure=unknown', '/rankings?kind=vehicle'],
-	]) {
+	] as const) {
 		const response = await request.get(from, { maxRedirects: 0 });
 		expect(response.status(), from).toBe(301);
 		expect(response.headers().location).toBe(expected);

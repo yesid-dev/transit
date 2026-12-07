@@ -7,6 +7,7 @@ import {
 	refreshAlertsCapture,
 	type CaptureAlert,
 } from './capture-fixture';
+import { defined } from '../src/tests/defined';
 
 test('the Transit1 live vehicle reads the capture snapshot in English and French', async ({
 	page,
@@ -124,9 +125,10 @@ test('Live alerts display capture evidence and distinguish unsupported coverage'
 				},
 			],
 		});
-		snapshot.feeds.i3_alerts.captured_at = hasCapture ? new Date(at - 21_000).toISOString() : null;
-		snapshot.feeds.i3_alerts.source_at = snapshot.feeds.i3_alerts.captured_at;
-		snapshot.feeds.vehicle_positions.captured_at = null;
+		const alertsFeed = defined(snapshot.feeds.i3_alerts, 'the alerts feed');
+		alertsFeed.captured_at = hasCapture ? new Date(at - 21_000).toISOString() : null;
+		alertsFeed.source_at = alertsFeed.captured_at;
+		defined(snapshot.feeds.vehicle_positions, 'the positions feed').captured_at = null;
 		return route.fulfill({ json: snapshot });
 	});
 	for (const locale of ['en', 'fr'] as const) {
@@ -194,7 +196,7 @@ test('Live alerts share effect and line filters and exclude future notices from 
 	await page.route(captureUrl, (route) =>
 		route.fulfill({
 			json: captureFixture(at, {
-				alerts: [...alerts, { ...alerts[0], id: 'same-notice-as-published-again' }],
+				alerts: [...alerts, { ...defined(alerts[0]), id: 'same-notice-as-published-again' }],
 			}),
 		}),
 	);

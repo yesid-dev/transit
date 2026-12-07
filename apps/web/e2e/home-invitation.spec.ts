@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { overviewCopy } from '../src/lib/features/home/overviewRecord.copy';
 import { roadmapLinks } from '../src/lib/features/roadmap/roadmap.copy';
+import { defined } from '../src/tests/defined';
 
 test.beforeEach(({ browserName }, info) => {
 	test.skip(browserName !== 'chromium' || info.project.name !== 'desktop');
@@ -85,13 +86,17 @@ for (const locale of ['en', 'fr'] as const) {
 			copy.contribute.codeLink,
 			copy.contribute.cityLink,
 		]);
-		const [error, download, code, city] = await links.evaluateAll((anchors) =>
+		const hrefs = await links.evaluateAll((anchors) =>
 			anchors.map((anchor) => (anchor as HTMLAnchorElement).href),
 		);
+		const [error, download, code, city] = hrefs;
+		expect(hrefs).toHaveLength(4);
 		const prefix = locale === 'fr' ? '/fr' : '';
-		expect(new URL(error).pathname + new URL(error).hash).toBe(`${prefix}/metrics#about-transit`);
-		expect(new URL(error).searchParams.get('provider')).toBe('stm');
-		expect(new URL(download).pathname).toBe(`${prefix}/download`);
+		expect(new URL(defined(error)).pathname + new URL(defined(error)).hash).toBe(
+			`${prefix}/metrics#about-transit`,
+		);
+		expect(new URL(defined(error)).searchParams.get('provider')).toBe('stm');
+		expect(new URL(defined(download)).pathname).toBe(`${prefix}/download`);
 		expect(code).toBe(roadmapLinks.code);
 		expect(city).toBe(roadmapLinks.contact[locale]);
 

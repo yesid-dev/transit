@@ -19,6 +19,7 @@ import {
 	captureUrl,
 	captureVehicle,
 } from './capture-fixture';
+import { defined } from '../src/tests/defined';
 
 const fixture = (name: string) =>
 	JSON.parse(readFileSync(new URL(`./${name}`, import.meta.url), 'utf8'));
@@ -186,7 +187,9 @@ test.describe('accessibility', { tag: '@theme' }, () => {
 		test(`${locale}: the open menu has no serious or critical axe violations`, async ({ page }) => {
 			const copy = navPillCopy[locale];
 			const menu = page.getByRole('navigation', { name: copy.menu });
-			await page.goto(localized(AUDIT_NAV[0].href, locale), { waitUntil: 'networkidle' });
+			await page.goto(localized(defined(AUDIT_NAV[0], 'the first audit page').href, locale), {
+				waitUntil: 'networkidle',
+			});
 			await expect(async () => {
 				if (!(await menu.isVisible()))
 					await page.getByRole('button', { name: copy.openMenu }).click();

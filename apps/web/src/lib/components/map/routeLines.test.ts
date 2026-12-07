@@ -10,6 +10,7 @@ import {
 	ROUTE_LINE_SOURCE,
 	toRouteLineFeatures,
 } from './routeLines';
+import { defined } from '../../../tests/defined.ts';
 
 const utc = (value: string) => value as IsoUtc;
 
@@ -252,7 +253,7 @@ describe('addRouteLineLayers', () => {
 			['==', ['get', 'selected'], 0],
 		];
 		expect(layers[1]).toMatchObject({ filter: ['!', railOnly], layout: { 'line-cap': 'round' } });
-		expect(layers[1]?.paint).not.toHaveProperty('line-dasharray');
+		expect(defined(layers[1], 'the route layer').paint).not.toHaveProperty('line-dasharray');
 		// Round caps add half a width to both ends of a dash and close the gap at the network view.
 		expect(layers[2]).toMatchObject({
 			type: 'line',

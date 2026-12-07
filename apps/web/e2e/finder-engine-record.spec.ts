@@ -2,6 +2,7 @@ import { csvDataText } from '../src/tests/csv';
 import { expect } from '@playwright/test';
 import { textDefects } from './layout-helpers';
 import { startStopSearchFixture, test } from './stop-search-fixture';
+import { defined } from '../src/tests/defined';
 
 test.use({ bypassCSP: true });
 test.beforeEach(({ browserName }, info) => {
@@ -584,13 +585,15 @@ for (const locale of ['en', 'fr'] as const) {
 					),
 				];
 				return boxes
-					.slice(1)
-					.filter((plate, index) => {
-						const before = boxes[index];
+					.flatMap((before, index) => {
+						const plate = boxes[index + 1];
+						return plate ? [{ before, plate }] : [];
+					})
+					.filter(({ before, plate }) => {
 						const wrapped = plate.top >= before.bottom - 2;
 						return wrapped && before.right + 4 + plate.width <= column.right - 1;
 					})
-					.map((plate) => Math.round(plate.left));
+					.map(({ plate }) => Math.round(plate.left));
 			});
 			expect(early, `${width}px plates that wrapped though they fit`).toEqual([]);
 		}
@@ -787,7 +790,7 @@ for (const locale of ['en', 'fr'] as const) {
 					check.plateOverlapsLabel,
 					`${locale} ${item.label} ${width}px plate/label overlap`,
 				).toBe(false);
-				const tablePrefix = item.table.split(' ')[0];
+				const tablePrefix = defined(item.table.split(' ')[0], 'the table name');
 				const defects = (await textDefects(page)).filter(
 					({ kind, selector }) => kind === 'broken-word' && selector.startsWith(tablePrefix),
 				);

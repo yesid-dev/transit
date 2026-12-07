@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 import { test } from './layout-test';
 import { forwardRoute } from './layout-helpers';
+import { defined } from '../src/tests/defined';
 
 const body = readFileSync(new URL('./trips.json', import.meta.url), 'utf8');
 const heldResponses: ServerResponse[] = [];
@@ -65,7 +66,7 @@ async function holdRequests(page: Page) {
 		});
 	});
 	await bothReceived;
-	expect(responses[1].req.url).toBe('/__layout/fresh/v1/second.json?probe=1');
+	expect(responses[1]?.req.url).toBe('/__layout/fresh/v1/second.json?probe=1');
 	return { responses, unrewritten, firstForwarded };
 }
 
@@ -80,11 +81,11 @@ for (const action of ['abort', 'unroute', 'complete'] as const)
 				page.unrouteAll = unrouteAll;
 				expect(options).toEqual({ behavior: 'wait' });
 				const draining = unrouteAll(options);
-				responses[0].end(body);
+				defined(responses[0], 'the first held response').end(body);
 				await firstForwarded;
 				await new Promise<void>((resolve) => setImmediate(resolve));
 				expect(await page.evaluate(() => Reflect.get(window, 'firstBody'))).toBe(body);
-				responses[1].end(body);
+				defined(responses[1], 'the second held response').end(body);
 				await draining;
 				expect(await page.evaluate(() => Reflect.get(window, 'secondBody'))).toBe(body);
 				expect(unrewritten).toEqual([]);

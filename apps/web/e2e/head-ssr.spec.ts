@@ -39,7 +39,7 @@ test('the canonical rankings route serves the selected bilingual title', async (
 	for (const [path, title] of [
 		['/rankings?provider=stm', 'Worst lines'],
 		['/fr/rankings?provider=stm&kind=departure', 'Départs les moins fiables'],
-	]) {
+	] as const) {
 		const response = await request.get(path);
 		expect(response.ok()).toBe(true);
 		const head = (await response.text()).split('</head>')[0];

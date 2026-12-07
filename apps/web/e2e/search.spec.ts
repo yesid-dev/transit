@@ -284,7 +284,7 @@ for (const locale of PUBLISHED_LOCALES) {
 		for (const [city, label] of [
 			['octranspo', locale === 'en' ? 'Waller / Hospital' : 'Waller / Hôpital'],
 			['stm', 'Waller <> Hospital ~ Hôpital'],
-		]) {
+		] as const) {
 			await page.goto(localizeHref(`/search?q=${query}&provider=${city}`, locale));
 			await expect(
 				page.getByRole('main').getByRole('link', { name: new RegExp(literal(label)) }),

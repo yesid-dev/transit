@@ -376,7 +376,7 @@ describe('FeedValidationCard', () => {
 		);
 		const feeds = container.querySelectorAll('[data-slot="feed-audit-endpoints"] > li');
 		expect(feeds[0]?.querySelector('code')).toHaveTextContent('trip_updates');
-		expect(feeds[1]?.querySelector('code')).toBeNull();
+		expect(defined(feeds[1], 'the second feed').querySelector('code')).toBeNull();
 		expect(feeds[2]?.querySelector('code')).toHaveTextContent('trip_updates_rail');
 	});
 

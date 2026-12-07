@@ -5,25 +5,28 @@ import { openNetworkCapture } from './capture-fixture';
 export type Finding = {
 	mark: string;
 	token: string;
-	paint: number[];
-	back: number[];
+	paint: RGB;
+	back: RGB;
 	ratio: number;
 };
+
+type RGB = [number, number, number];
 
 export function statusMarkContrast(page: Page) {
 	return page.evaluate(() => {
 		const canvas = document.createElement('canvas');
 		canvas.width = canvas.height = 1;
 		const context = canvas.getContext('2d', { willReadFrequently: true })!;
-		const rgba = (colour: string) => {
+		const rgba = (colour: string): [number, number, number, number] => {
 			context.clearRect(0, 0, 1, 1);
 			context.fillStyle = '#000';
 			context.fillStyle = colour;
 			context.fillRect(0, 0, 1, 1);
-			const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+			// A 1 by 1 image holds exactly one RGBA pixel.
+			const [r = 0, g = 0, b = 0, a = 0] = context.getImageData(0, 0, 1, 1).data;
 			return [r, g, b, a / 255];
 		};
-		const luminance = ([r, g, b]: number[]) => {
+		const luminance = ([r, g, b]: readonly [number, number, number]) => {
 			const channel = (v: number) =>
 				(v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
 			return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
@@ -33,7 +36,8 @@ export function statusMarkContrast(page: Page) {
 				const token = glyph.parentElement!.getAttribute('data-status')!.replace('_', '-');
 				const style = getComputedStyle(glyph);
 				const colour = rgba(style.color);
-				let back = rgba(getComputedStyle(document.body).backgroundColor).slice(0, 3);
+				const [bodyR, bodyG, bodyB] = rgba(getComputedStyle(document.body).backgroundColor);
+				let back: [number, number, number] = [bodyR, bodyG, bodyB];
 				let opacity = 1;
 				let backgroundFound = false;
 				for (let node: Element | null = glyph; node; node = node.parentElement) {
@@ -46,10 +50,17 @@ export function statusMarkContrast(page: Page) {
 					}
 				}
 				const alpha = colour[3] * opacity;
-				const paint = colour
-					.slice(0, 3)
-					.map((channel, i) => Math.round(channel * alpha + back[i] * (1 - alpha)));
-				const [hi, lo] = [luminance(paint), luminance(back)].sort((a, b) => b - a);
+				const mix = (channel: number, under: number) =>
+					Math.round(channel * alpha + under * (1 - alpha));
+				const paint: [number, number, number] = [
+					mix(colour[0], back[0]),
+					mix(colour[1], back[1]),
+					mix(colour[2], back[2]),
+				];
+				const [hi, lo] = [luminance(paint), luminance(back)].sort((a, b) => b - a) as [
+					number,
+					number,
+				];
 				return {
 					mark: glyph.textContent!.trim(),
 					token,

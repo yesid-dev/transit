@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { captureFixture, captureUrl, captureVehicle } from './capture-fixture';
+import { defined } from '../src/tests/defined';
 
 test.use({ bypassCSP: true });
 
@@ -42,7 +43,12 @@ for (const [scheme, forcedColors] of [
 			) {
 				const [source, x, y, size] = args;
 				if (this.canvas.dataset.slot === 'vehicle-overlay' && source instanceof HTMLCanvasElement)
-					state.vehicleDraws?.push({ x: x + size / 2, y: y + size / 2, size });
+					// A draw without a size records NaN, which no expected position or size matches.
+					state.vehicleDraws?.push(
+						size === undefined
+							? { x: Number.NaN, y: Number.NaN, size: Number.NaN }
+							: { x: x + size / 2, y: y + size / 2, size },
+					);
 				return Reflect.apply(draw, this, args);
 			};
 		}, scheme);
@@ -71,7 +77,9 @@ for (const [scheme, forcedColors] of [
 		await page.goto(`/map?provider=stm&mapview=${lon},${lat},12,0,0`);
 		const draws = () => page.evaluate(() => (window as DrawProbe).vehicleDraws ?? []);
 		await expect.poll(async () => (await draws()).length).toBe(2);
-		const [first, second] = await draws();
+		const drawn = await draws();
+		const first = defined(drawn[0], 'the first vehicle draw');
+		const second = defined(drawn[1], 'the second vehicle draw');
 		expect(first.size).toBeCloseTo(second.size, 3);
 		expect(Math.abs(first.x - second.x)).toBeGreaterThan(first.size);
 	});

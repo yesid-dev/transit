@@ -4,6 +4,7 @@ import { SECURITY_HEADERS } from '@yesid/seo-kit/headers';
 import { navPillCopy } from '../src/lib/i18n/messages';
 import { AUDIT_NAV, SURFACE_NAV } from '../src/lib/content/nav';
 import { DEFAULT_LOCALE, PUBLISHED_LOCALES, type Locale } from '../src/lib/i18n/config';
+import { defined } from '../src/tests/defined';
 
 const localized = (href: string, locale: Locale) =>
 	locale === DEFAULT_LOCALE ? href : `/${locale}${href === '/' ? '' : href}`;
@@ -37,7 +38,7 @@ for (const locale of PUBLISHED_LOCALES) {
 			const alternates = await page
 				.locator('link[rel="alternate"][hreflang]')
 				.evaluateAll((links) =>
-					links.map((link) => [link.getAttribute('hreflang'), link.getAttribute('href')]),
+					links.map((link) => [link.getAttribute('hreflang'), link.getAttribute('href')] as const),
 				);
 			expect(alternates.map(([hreflang, url]) => [hreflang, pathOf(url)])).toEqual([
 				...PUBLISHED_LOCALES.map((lang) => [lang, localized(href, lang)]),
@@ -101,7 +102,9 @@ test('documents carry the security headers and robots matches the indexing polic
 		expect(headers['x-robots-tag']).toContain('noindex');
 		expect(sitemap).not.toContain('<loc>');
 	} else {
-		const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, loc]) => pathOf(loc));
+		const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, loc]) =>
+			pathOf(defined(loc, 'a sitemap address')),
+		);
 		for (const { href } of destinations) {
 			for (const lang of PUBLISHED_LOCALES) expect(locs).toContain(localized(href, lang));
 		}

@@ -10,6 +10,7 @@ import {
 	captureVehicle,
 	liveTripsUrl,
 } from './capture-fixture';
+import { defined } from '../src/tests/defined';
 
 test.use({ bypassCSP: true });
 test.beforeEach(({ browserName }, info) => {
@@ -842,7 +843,7 @@ for (const locale of ['en', 'fr'] as const) {
 					check.labelOverlapsValue,
 					`${locale} ${item.label} ${width}px label/value overlap`,
 				).toBe(false);
-				const tablePrefix = item.table.split(' ')[0];
+				const tablePrefix = defined(item.table.split(' ')[0], 'the table name');
 				const defects = (await textDefects(page)).filter(
 					({ kind, selector }) => kind === 'broken-word' && selector.startsWith(tablePrefix),
 				);

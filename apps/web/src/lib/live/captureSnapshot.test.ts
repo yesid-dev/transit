@@ -138,7 +138,9 @@ describe('capture-backed Live projection', () => {
 			stop: 'stop-0',
 			departure: start,
 		});
-		expect(captureTrips(scoped, now).trips[trip.trip_id]?.first_departure).toBeUndefined();
+		expect(
+			defined(captureTrips(scoped, now).trips[trip.trip_id], 'the older trip').first_departure,
+		).toBeUndefined();
 	});
 
 	it('projects optional silent rows and evidence while the prior reader drops added facts', () => {

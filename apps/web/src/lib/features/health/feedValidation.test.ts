@@ -87,8 +87,8 @@ describe('the feed audit contract', () => {
 		defined(payload.realtime.notices[0]).rules_url = 'data:text/html,x';
 		const report = FeedValidationReportSchema.parse(payload);
 		expect(report.schedule.validator.source_url).toBeNull();
-		expect(report.schedule.notices[0]?.rules_url).toBeNull();
-		expect(report.realtime.notices[0]?.rules_url).toBeNull();
+		expect(defined(report.schedule.notices[0]).rules_url).toBeNull();
+		expect(defined(report.realtime.notices[0]).rules_url).toBeNull();
 		expect(report.schedule.notices[1]?.rules_url).toMatch(/^https:\/\//);
 		expect(report.schedule.notices).toHaveLength(5);
 	});
@@ -185,9 +185,11 @@ describe('the feed audit wording', () => {
 			'en',
 		);
 		expect(missingField).toMatchObject({ code: 'missing_recommended_field', total: 1412 });
-		expect(missingField?.samples).toHaveLength(3);
-		expect(foreignKey?.samples[0]).toMatch(/csv row number: 90211 · …$/);
-		expect(foreignKey?.samples[0]).not.toContain('left out');
+		expect(defined(missingField, 'the missing field rule').samples).toHaveLength(3);
+		expect(defined(foreignKey, 'the foreign key rule').samples[0]).toMatch(
+			/csv row number: 90211 · …$/,
+		);
+		expect(defined(foreignKey, 'the foreign key rule').samples[0]).not.toContain('left out');
 		expect(expired).toMatchObject({ title: 'Expired calendar', samples: [], intervalNote: false });
 	});
 

@@ -65,7 +65,7 @@ export async function layoutMetrics(page: Page, zoomed = false) {
 			const short = targets.flatMap((el) => {
 				const { width, height } = el.getBoundingClientRect();
 				return width < minimumTargetSize || height < minimumTargetSize
-					? [[Math.round(width), Math.round(height)]]
+					? [[Math.round(width), Math.round(height)] as const]
 					: [];
 			});
 			let edges = 0;

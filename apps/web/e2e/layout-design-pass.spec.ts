@@ -17,6 +17,7 @@ import { layoutMetrics, measureDesignPass, setWidth } from './design-pass-measur
 import { expectDesignPass } from './design-pass-debt';
 import { openFrameControls } from './frame-controls';
 import { textDefects } from './layout-helpers';
+import { defined } from '../src/tests/defined';
 
 const time = Date.parse('2026-11-23T16:00:00Z');
 
@@ -301,7 +302,8 @@ for (const { width, locale, theme } of [
 						});
 			layouts.push({ listing, gap: layout.gap, textStyle });
 		}
-		const [lines, , vehicles] = layouts;
+		const lines = defined(layouts[0], 'the Lines layout');
+		const vehicles = defined(layouts[2], 'the Vehicles layout');
 		expect(vehicles.textStyle).toEqual(lines.textStyle);
 		expect(Math.abs(vehicles.gap - lines.gap)).toBeLessThanOrEqual(1);
 	});
@@ -382,7 +384,9 @@ test('alerts French filter placeholders fit the notice filters @layout', async (
 	const effects = page.locator('#alerts-breakdown dl');
 	await expect(effects.locator('dt')).toHaveCount(5);
 	const rows = await effects.locator('dt').evaluateAll((labels) => {
-		const top = labels[0].getBoundingClientRect().top;
+		const first = labels[0];
+		if (!first) return 0;
+		const top = first.getBoundingClientRect().top;
 		return labels.filter((label) => label.getBoundingClientRect().top === top).length;
 	});
 	expect(rows).toBe(4);
@@ -396,7 +400,7 @@ test('alerts French filter placeholders fit the notice filters @layout', async (
 			['Ligne', 'Toutes'],
 			['Arrêt', 'Tous'],
 			['Effet', 'Tous'],
-		]) {
+		] as const) {
 			await expectFilterPlaceholder(filter, label, placeholder, width);
 		}
 	}
@@ -414,7 +418,7 @@ async function expectReadingStructure(page: Page, provider: string, locale: stri
 		`${key} has one title`,
 	).toHaveLength(1);
 	expect(
-		levels.filter((level, index) => index > 0 && level > levels[index - 1] + 1),
+		levels.slice(1).filter((level, index) => level > defined(levels[index]) + 1),
 		`${key} skips no heading level`,
 	).toEqual([]);
 	const links = await main.locator('a[href]').evaluateAll((anchors) =>
@@ -829,7 +833,7 @@ test('Lines gives spare table width to names while readings keep their width @la
 	expect(desktop.readings).toHaveLength(4);
 	expect(desktop.row).toBeGreaterThan(narrower.row);
 	for (const [index, reading] of desktop.readings.entries()) {
-		expect(Math.abs(reading - narrower.readings[index])).toBeLessThanOrEqual(1);
+		expect(Math.abs(reading - defined(narrower.readings[index]))).toBeLessThanOrEqual(1);
 	}
 	expect(Math.abs(desktop.name - narrower.name - (desktop.row - narrower.row))).toBeLessThanOrEqual(
 		4,
