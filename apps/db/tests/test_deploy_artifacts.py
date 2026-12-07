@@ -28,7 +28,7 @@ EXPECTED_PINNED_ACTION_LINES = {
         "uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7"
     ),
     "astral-sh/setup-uv": (
-        "uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3"
+        "uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1"
     ),
     "cloudflare/wrangler-action": (
         "uses: cloudflare/wrangler-action@ebbaa1584979971c8614a24965b4405ff95890e0 # v4"
