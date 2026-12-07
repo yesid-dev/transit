@@ -4,7 +4,7 @@ import type {
 	RealtimeNotice,
 	ScheduleNotice,
 } from '#lib/schemas/feed_validation.ts';
-import { healthFeedName } from '#lib/site/presenter.ts';
+import { healthFeedName, noLiveFeedToCheck, type AgencyName } from '#lib/site/presenter.ts';
 
 type Copy = Record<Locale, string>;
 
@@ -35,10 +35,6 @@ const REASONS: Record<string, Copy> = {
 	no_schedule_edition: {
 		en: 'Transit has no timetable file to check for this date.',
 		fr: 'Transit n’a aucun fichier d’horaire à vérifier pour cette date.',
-	},
-	no_realtime_feeds: {
-		en: 'This city has no GTFS-Realtime feed to check.',
-		fr: 'Cette ville n’a aucun flux GTFS-Realtime à vérifier.',
 	},
 	no_recent_polls: {
 		en: 'No file received in the last 24 hours was available to check.',
@@ -85,7 +81,12 @@ export const validatorVersion = (version: string | null) =>
 	version && /^v?\d+(?:\.\d+)+(?:[-+][\w.-]+)?$/u.test(version) ? version : null;
 
 /** Why a check has no counts, in plain words. An unknown reason reads as no result, never as its code. */
-export function feedAuditReason(error: string | null, locale: Locale): string {
+export function feedAuditReason(
+	error: string | null,
+	locale: Locale,
+	agency: AgencyName | null = null,
+): string {
+	if (error === 'no_realtime_feeds') return noLiveFeedToCheck(agency, locale);
 	const copy =
 		(error && Object.hasOwn(REASONS, error) ? REASONS[error] : undefined) ??
 		REASON_FAMILIES.find(([prefix]) => error?.startsWith(prefix))?.[1] ??

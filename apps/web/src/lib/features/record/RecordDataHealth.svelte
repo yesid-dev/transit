@@ -971,7 +971,7 @@
 				</section>
 			{/if}
 			<!-- The audit has its own date, so it is drawn with or without a record for the period. -->
-			<FeedValidationCard validation={feedValidation} {locale} {timeZone} />
+			<FeedValidationCard validation={feedValidation} {locale} {timeZone} {agency} />
 			{#if record}
 				<RecordCard title={titles.changes}>
 					{#await record.methods}

@@ -243,6 +243,28 @@ export function vehiclesNotTracked(
 	);
 }
 
+/** The agency publishes nothing live for one vehicle type (`type` is its name, in lower case). */
+export function realTimeNotPublishedForType(
+	agency: AgencyName | null,
+	type: string,
+	locale: Locale,
+) {
+	return either(
+		locale,
+		`${agency?.name ?? 'The agency'} does not publish real-time data for this vehicle type (${type}). Its lines and stops are still shown from the schedule.`,
+		`${agency ? frenchAgency(agency).start : 'La société de transport'} ne publie pas de données temps réel pour ce type de véhicule (${type}). Les lignes et les arrêts restent consultables selon l’horaire.`,
+	);
+}
+
+/** The feed check has no live feed of the agency's to read. */
+export function noLiveFeedToCheck(agency: AgencyName | null, locale: Locale) {
+	return either(
+		locale,
+		`${agency?.name ?? 'The agency'} publishes no live feed to check.`,
+		`${agency ? frenchAgency(agency).start : 'La société de transport'} ne publie aucun flux en direct à vérifier.`,
+	);
+}
+
 /** The agency publishes no arrival predictions, so a stop has none to show. */
 export function livePredictionsNotPublished(agency: AgencyName, locale: Locale) {
 	return either(

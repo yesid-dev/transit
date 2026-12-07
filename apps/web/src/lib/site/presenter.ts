@@ -19,6 +19,7 @@ export {
 	liveFeedNotPublishedForLine,
 	liveFeedNotPublishedForLines,
 	livePredictionsNotPublished,
+	noLiveFeedToCheck,
 	noHeadingNote,
 	noNextStopNote,
 	noticeEffectNotPublished,

@@ -18,7 +18,14 @@ function report(change?: (payload: Payload) => void): FeedValidationReport {
 	return FeedValidationReportSchema.parse(payload);
 }
 const draw = (validation: FeedValidationReport | null, locale: 'en' | 'fr' = 'en') =>
-	render(FeedValidationCard, { props: { validation, locale, timeZone: 'America/Toronto' } });
+	render(FeedValidationCard, {
+		props: {
+			validation,
+			locale,
+			timeZone: 'America/Toronto',
+			agency: { name: 'Example Transit' },
+		},
+	});
 const part = (container: HTMLElement, name: 'schedule' | 'realtime') =>
 	container.querySelector<HTMLElement>(`[data-audit="${name}"]`)!;
 
@@ -51,8 +58,8 @@ describe('FeedValidationCard', () => {
 		expect(card).toHaveAttribute('data-interactive', 'true');
 
 		const schedule = part(container, 'schedule');
-		expect(within(schedule).getByRole('heading', { level: 3 })).toHaveTextContent(
-			'Timetable (GTFS Schedule)',
+		expect(within(schedule).getByRole('heading', { level: 3 }).textContent?.trim()).toBe(
+			'Timetable',
 		);
 		const validator = within(schedule).getByRole('link', {
 			name: 'MobilityData GTFS Schedule Validator (opens in a new tab)',
@@ -73,8 +80,8 @@ describe('FeedValidationCard', () => {
 		expect(schedule).not.toHaveTextContent('Combined from');
 
 		const realtime = part(container, 'realtime');
-		expect(within(realtime).getByRole('heading', { level: 3 })).toHaveTextContent(
-			'Live feeds (GTFS-Realtime)',
+		expect(within(realtime).getByRole('heading', { level: 3 }).textContent?.trim()).toBe(
+			'Live feeds',
 		);
 		expect(realtime.querySelector('[data-count="ERROR"]')).toHaveTextContent('12');
 		expect(realtime.querySelector('[data-count="WARNING"]')).toHaveTextContent('2');
@@ -216,7 +223,7 @@ describe('FeedValidationCard', () => {
 		expect(schedule).toHaveTextContent('The validator ran out of time before it finished.');
 		const realtime = part(container, 'realtime');
 		expect(realtime).toHaveTextContent('Unavailable');
-		expect(realtime).toHaveTextContent('This city has no GTFS-Realtime feed to check.');
+		expect(realtime).toHaveTextContent('Example Transit publishes no live feed to check.');
 		expect(container.querySelector('[data-count]')).toBeNull();
 		expect(container.querySelector('[data-slot="feed-audit-clean"]')).toBeNull();
 		expect(container.querySelector('details')).toBeNull();
@@ -399,9 +406,7 @@ describe('FeedValidationCard', () => {
 		expect(text).not.toMatch(/\p{L}'\p{L}/u);
 
 		const schedule = part(container, 'schedule');
-		expect(within(schedule).getByRole('heading', { level: 3 })).toHaveTextContent(
-			'Horaire (GTFS statique)',
-		);
+		expect(within(schedule).getByRole('heading', { level: 3 }).textContent?.trim()).toBe('Horaire');
 		expect(schedule).toHaveTextContent('Vérifié avec MobilityData GTFS Schedule Validator');
 		expect(
 			within(schedule).getByRole('link', {
@@ -427,8 +432,8 @@ describe('FeedValidationCard', () => {
 		expect(sample.closest('ul')).toHaveAttribute('lang', 'en');
 
 		const realtime = part(container, 'realtime');
-		expect(within(realtime).getByRole('heading', { level: 3 })).toHaveTextContent(
-			'Flux en direct (GTFS-Realtime)',
+		expect(within(realtime).getByRole('heading', { level: 3 }).textContent?.trim()).toBe(
+			'Flux en direct',
 		);
 		const feeds = realtime.querySelectorAll('[data-slot="feed-audit-endpoints"] > li');
 		expect(feeds[0]?.textContent).toContain('Mises à jour des trajets\u00a0:');

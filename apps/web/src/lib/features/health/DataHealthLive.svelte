@@ -242,7 +242,12 @@
 								/>{/if}
 						</RecordCard>
 					</div>
-					<FeedValidationCard validation={feedValidation} {locale} {timeZone} />
+					<FeedValidationCard
+						validation={feedValidation}
+						{locale}
+						{timeZone}
+						agency={{ name: operator, frenchOf: operatorOf }}
+					/>
 				</RecordGroup>
 				<RecordGroup>
 					{@render about(captureAge(lastCapture ?? null, now, locale, { short: false }))}

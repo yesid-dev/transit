@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import { resetFocusAfterNavigation } from '@yesid/ui/brand';
 	import { Input } from '@yesid/ui/input';
@@ -21,6 +22,7 @@
 	import { headerSearchCopy, searchListNotice } from './headerSearch.copy.ts';
 	import SearchResultsList from './SearchResultsList.svelte';
 	import { frameLink } from '#lib/site/frameRoutes.ts';
+	import { untrackedVehiclesText } from '#lib/site/providerCapabilities.ts';
 
 	interface Props {
 		locale: Locale;
@@ -102,7 +104,9 @@
 		const notice = searchListNotice(say, list, text, queryState);
 		const notes = [
 			notice,
-			queryState === 'ready' && list.vehiclesNotTracked ? say.notTracked : '',
+			queryState === 'ready' && list.vehiclesNotTracked
+				? untrackedVehiclesText(page.data.provider, locale)
+				: '',
 			outcome,
 		]
 			.filter(Boolean)

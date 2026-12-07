@@ -15,7 +15,10 @@
 	import { getLocale } from '#lib/i18n/index.ts';
 	import { compareLineLabels } from '#lib/site/lineOrder.ts';
 	import { parseFrameRouteType, recordStart, resolveCityRouteType } from '#lib/site/frameState.ts';
-	import { liveModeUnavailableNotice } from '#lib/site/providerCapabilities.ts';
+	import {
+		liveModeUnavailableNotice,
+		untrackedVehiclesText,
+	} from '#lib/site/providerCapabilities.ts';
 	import { routeTypeMap, vehicleRouteType } from '#lib/live/captureProjection.ts';
 	import LiveModeNotice from '#lib/components/shared/LiveModeNotice.svelte';
 	import {
@@ -24,7 +27,6 @@
 		singularCount,
 		agencyName,
 		cityAgency,
-		vehiclesNotTracked,
 		dateRange,
 		daysInService,
 		didNotReport,
@@ -629,11 +631,7 @@
 			{locale}
 			value={null}
 			state="not_tracked"
-			sentence={vehiclesNotTracked(
-				agency,
-				locale,
-				data.provider?.inputs.vehicle_positions !== false,
-			)}
+			sentence={untrackedVehiclesText(data.provider, locale)}
 		/>
 	{:else if outcome.kind === 'pending' || outcome.kind === 'busy'}
 		<RecordPending {locale} shape="answer" busy={outcome.kind === 'busy'} />

@@ -2,6 +2,7 @@
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import { Separator } from '@yesid/ui/separator';
 	import { tick } from 'svelte';
+	import { page as appPage } from '$app/state';
 	import { RoutePlate } from '@yesid/ui/brand';
 	import { ShowMore } from '@yesid/ui/table';
 	import { Button } from '@yesid/ui/button';
@@ -19,6 +20,7 @@
 	import { searchCount } from '#lib/site/presenter.ts';
 	import { trackEvent } from '#lib/site/analytics.ts';
 	import type { LivePresentation } from '#lib/live/livePresentation.ts';
+	import { untrackedVehiclesText } from '#lib/site/providerCapabilities.ts';
 	import { headerSearchCopy, searchListNotice } from './headerSearch.copy.ts';
 
 	interface Props {
@@ -65,7 +67,10 @@
 
 	const copy = $derived(headerSearchCopy[locale]);
 	const queryState = $derived(searchQueryState(query));
-	const notice = $derived(searchListNotice(copy, list, query, queryState, page?.scope));
+	const notTracked = $derived(
+		list.vehiclesNotTracked ? untrackedVehiclesText(appPage.data.provider, locale) : '',
+	);
+	const notice = $derived(searchListNotice(copy, list, query, queryState, page?.scope, notTracked));
 	const unmatched = $derived(queryState === 'ready' && list.total === 0 && !list.pending);
 	const showNotTracked = $derived(
 		list.vehiclesNotTracked && queryState === 'ready' && page?.scope !== 'vehicle',
@@ -252,7 +257,7 @@
 			{#if notice === copy.loading}<LoadingSpinner />{/if}{notice}
 		</p>
 	{/if}
-	{#if showNotTracked}<p class="search-list-none">{copy.notTracked}</p>{/if}
+	{#if showNotTracked}<p class="search-list-none">{notTracked}</p>{/if}
 	{#if page && groups.length}
 		<div bind:this={box} class="page-groups">
 			{#each groups as group (group.kind)}

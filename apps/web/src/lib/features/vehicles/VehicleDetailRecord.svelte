@@ -7,8 +7,8 @@
 		cityAgency,
 		recordPercent,
 		reportingGapsReading,
-		vehiclesNotTracked,
 	} from '#lib/site/presenter.ts';
+	import { untrackedVehiclesText } from '#lib/site/providerCapabilities.ts';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import { Button } from '@yesid/ui/button';
 	import { ChartDetails, DayStrip } from '@yesid/ui/chart';
@@ -122,9 +122,7 @@
 	}
 	const term = $derived(overviewCopy[locale]);
 	const voice = $derived(cityAgency(page.data.provider));
-	const untrackedSentence = $derived(
-		vehiclesNotTracked(voice, locale, page.data.provider?.inputs.vehicle_positions !== false),
-	);
+	const untrackedSentence = $derived(untrackedVehiclesText(page.data.provider, locale));
 	const noReport = $derived(
 		t(
 			'Did not report on these dates. That is not the same as out of service.',

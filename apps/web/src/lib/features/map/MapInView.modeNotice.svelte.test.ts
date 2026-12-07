@@ -38,8 +38,16 @@ function show(locale: 'en' | 'fr', routeType: number) {
 }
 
 it.each([
-	['en', 'Metro: real-time not available', 'STM does not publish real-time data (GTFS-RT)'],
-	['fr', 'Métro : temps réel non disponible', 'STM ne publie pas de données temps réel (GTFS-RT)'],
+	[
+		'en',
+		'Metro: real-time not available',
+		'STM does not publish real-time data for this vehicle type',
+	],
+	[
+		'fr',
+		'Métro : temps réel non disponible',
+		'STM ne publie pas de données temps réel pour ce type de véhicule',
+	],
 ] as const)(
 	'says the agency publishes no real-time data for the type instead of zero vehicles (%s)',
 	(locale, short, long) => {
