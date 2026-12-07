@@ -6,6 +6,20 @@
  * import the exact same answer types, constants, and boundary guards.
  */
 
+declare const CityIdBrand: unique symbol;
+declare const LineIdBrand: unique symbol;
+declare const StopIdBrand: unique symbol;
+declare const TripIdBrand: unique symbol;
+declare const VehicleIdBrand: unique symbol;
+declare const BlockIdBrand: unique symbol;
+
+export type CityId = string & { readonly [CityIdBrand]: true };
+export type LineId = string & { readonly [LineIdBrand]: true };
+export type StopId = string & { readonly [StopIdBrand]: true };
+export type TripId = string & { readonly [TripIdBrand]: true };
+export type VehicleId = string & { readonly [VehicleIdBrand]: true };
+export type BlockId = string & { readonly [BlockIdBrand]: true };
+
 export interface LocalizedText {
   en: string;
   fr: string;
@@ -61,7 +75,7 @@ export interface CityProviderLabel {
 
 export interface LiveDataLineGap {
   route_types: number[];
-  route_ids: string[];
+  route_ids: LineId[];
   labels?: {
     en?: { short: string; long: string };
     fr?: { short: string; long: string };
@@ -99,7 +113,7 @@ export interface PublicCityDownloadLicence {
 }
 
 export interface PublicProvider {
-  id: string;
+  id: CityId;
   labels: { en: CityProviderLabel; fr: CityProviderLabel };
   fit_bounds?: CityBounds | null;
   max_bounds?: CityBounds | null;
@@ -127,7 +141,7 @@ export interface PublicCity extends PublicProvider {
 
 /** Public city catalog served by `GET /v2/cities`. */
 export interface CityCatalog {
-  default_provider: string;
+  default_provider: CityId;
   providers: PublicCity[];
   cleaning_version?: number;
 }
@@ -147,7 +161,7 @@ export interface StretchReceipts {
  * fields (`basemap_url`, `record_receipts`, `stretch_receipts`) and forwarding `PublicCity` fields.
  */
 export interface PublicCityProvider {
-  id: string;
+  id: CityId;
   timezone: string;
   basemap_url?: string | null;
   basemap_v2_url?: string | null;
@@ -171,7 +185,7 @@ export interface PublicCityProvider {
 export interface PublicCityCatalog {
   cleaning_version?: string | number;
   answer_revision?: string;
-  default_provider?: string;
+  default_provider?: CityId;
   record_receipts_revision?: string;
   providers: PublicCityProvider[];
   [key: string]: unknown;
@@ -217,7 +231,7 @@ export interface DownloadListedFile extends DownloadFileEntry {
 
 /** `GET /v2/{city}/download[?date=YYYY-MM-DD]` and `days[*]` in `DownloadRangeListing`. */
 export interface DownloadDayListing {
-  city: string;
+  city: CityId;
   service_date: string;
   cleaning_version: string;
   licence: DownloadLicence;
@@ -230,7 +244,7 @@ export interface DownloadDayListing {
 
 /** `GET /v2/{city}/download?from=YYYY-MM-DD&to=YYYY-MM-DD`. */
 export interface DownloadRangeListing {
-  city: string;
+  city: CityId;
   from: string;
   to: string;
   cleaning_version: string;
@@ -265,10 +279,10 @@ export interface CaptureFeed {
 export const CAPTURE_SCOPE_KINDS = ["line", "stop", "trip"] as const;
 export type CaptureScopeKind = (typeof CAPTURE_SCOPE_KINDS)[number];
 
-export interface CaptureScope {
-  kind: CaptureScopeKind;
-  id: string;
-}
+export type CaptureScope =
+  | { kind: "line"; id: LineId }
+  | { kind: "stop"; id: StopId }
+  | { kind: "trip"; id: TripId };
 
 /**
  * One stop prediction inside `LiveTripUpdate.stops` on `GET /v2/{city}/live-trips`.
@@ -276,7 +290,7 @@ export interface CaptureScope {
  * (`0` SCHEDULED, `1` SKIPPED, `2` NO_DATA, `3` UNSCHEDULED).
  */
 export interface LiveStopUpdate {
-  stop_id: string | null;
+  stop_id: StopId | null;
   sequence: number | null;
   arrival: number | null;
   departure: number | null;
@@ -293,11 +307,11 @@ export interface LiveStopUpdate {
  * (`0` SCHEDULED, `1` ADDED, `2` UNSCHEDULED, `3` CANCELED, `5` REPLACEMENT, `6` DUPLICATED, `7` DELETED, `8` NEW).
  */
 export interface LiveTripUpdate {
-  trip_id: string;
+  trip_id: TripId;
   trip_headsign?: string | null;
   scheduled_start?: number | null;
-  scheduled_origin?: string | null;
-  route_id: string | null;
+  scheduled_origin?: StopId | null;
+  route_id: LineId | null;
   direction_id: number | null;
   start_date: string | null;
   start_time: string | null;
@@ -309,7 +323,7 @@ export interface LiveTripUpdate {
 /** `GET /v2/{city}/live-trips?line=...|stop=...|trip=...`. */
 export interface CaptureTripReport {
   version: 2;
-  city: string;
+  city: CityId;
   feed: CaptureFeed;
   trip_updates: LiveTripUpdate[];
 }
@@ -366,7 +380,7 @@ export interface OpenDataDay {
 }
 
 export interface OpenDataProvider {
-  id: string;
+  id: CityId;
   name: string;
   timezone: string;
   labels: Record<string, { city: string; operator: string }>;
@@ -473,6 +487,57 @@ export function isCorridorReason(value: unknown): value is CorridorReason {
   return typeof value === "string" && (CORRIDOR_REASONS as readonly string[]).includes(value);
 }
 
+export function isCaptureScopeKind(value: unknown): value is CaptureScopeKind {
+  return typeof value === "string" && (CAPTURE_SCOPE_KINDS as readonly string[]).includes(value);
+}
+
+/**
+ * Shared entity/schedule identifier rule matching `scheduleId` in `apps/data-proxy` plus the
+ * 256-character ceiling: non-empty, no surrounding whitespace, and no control or non-space
+ * whitespace characters.
+ */
+export function validEntityId(id: string | null | undefined): id is string {
+  return Boolean(id && id.length <= 256 && id === id.trim() && !/[^\S ]|\p{C}/u.test(id));
+}
+
+export function validLineId(id: string | null | undefined): id is LineId {
+  return validEntityId(id);
+}
+
+export function validStopId(id: string | null | undefined): id is StopId {
+  return validEntityId(id);
+}
+
+export function validTripId(id: string | null | undefined): id is TripId {
+  return validEntityId(id);
+}
+
+export function validVehicleId(id: string | null | undefined): id is VehicleId {
+  return validEntityId(id);
+}
+
+export function validBlockId(id: string | null | undefined): id is BlockId {
+  return validEntityId(id);
+}
+
+/**
+ * Parse and validate a `(kind, id)` URL parameter pair into a discriminated `CaptureScope` using
+ * the proxy's `scheduleId` and 256-character rules, returning `null` when `id` is invalid.
+ */
+export function parseCaptureScope(
+  kind: CaptureScopeKind,
+  id: string | null | undefined,
+): CaptureScope | null {
+  switch (kind) {
+    case "line":
+      return validLineId(id) ? { kind, id } : null;
+    case "stop":
+      return validStopId(id) ? { kind, id } : null;
+    case "trip":
+      return validTripId(id) ? { kind, id } : null;
+  }
+}
+
 function parseStretchReceipts(value: unknown): StretchReceipts | undefined {
   if (!isRecord(value)) return undefined;
   if (!isStringRecord(value.days) || !isStringRecord(value.months)) return undefined;
@@ -485,7 +550,7 @@ function parseProvider(value: unknown): PublicCityProvider | null {
   }
   const provider: PublicCityProvider = {
     ...value,
-    id: value.id,
+    id: value.id as CityId,
     timezone: value.timezone,
   };
   if (value.basemap_url !== undefined) {
@@ -573,7 +638,7 @@ export function parsePublicCityCatalog(raw: string): PublicCityCatalog | null {
     ...parsed,
     ...(parsed.cleaning_version !== undefined ? { cleaning_version: parsed.cleaning_version } : {}),
     ...(parsed.answer_revision !== undefined ? { answer_revision: parsed.answer_revision } : {}),
-    ...(parsed.default_provider !== undefined ? { default_provider: parsed.default_provider } : {}),
+    ...(parsed.default_provider !== undefined ? { default_provider: parsed.default_provider as CityId } : {}),
     ...(parsed.record_receipts_revision !== undefined
       ? { record_receipts_revision: parsed.record_receipts_revision }
       : {}),

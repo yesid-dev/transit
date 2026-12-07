@@ -194,6 +194,25 @@ describe('Schedule changes selection', () => {
 			direction: '1',
 		});
 
+		for (const invalidLine of ['bad\tid', 'a'.repeat(257)]) {
+			expect(
+				readScheduleDiffSelection(
+					new URLSearchParams({
+						before: '2026-10-01',
+						after: '2026-11-01',
+						line: invalidLine,
+						direction: '1',
+					}),
+					{ record_from: '2026-09-01', record_through: '2026-11-26' },
+				),
+			).toEqual({
+				before: '2026-10-01',
+				after: '2026-11-01',
+				line: null,
+				direction: null,
+			});
+		}
+
 		const ctx = { locale: 'en' as const, city: 'fixture-city' };
 		expect(
 			scheduleDiffHref({ before: '2026-10-29', after: '2026-11-26', direction: '1' }, ctx),

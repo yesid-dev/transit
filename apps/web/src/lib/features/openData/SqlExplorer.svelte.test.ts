@@ -1,5 +1,6 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parseCityId } from '#lib/engine/cityId.ts';
 import type { DownloadListing } from '#lib/server/downloads.ts';
 import { BROWSER_STARTER_QUERIES } from './openDataSnippets.ts';
 import type { SqlQueryResult } from './duckdbBrowser.ts';
@@ -14,7 +15,7 @@ vi.mock('./duckdbBrowser.ts', () => ({
 }));
 
 const sampleListing: DownloadListing = {
-	city: 'demo',
+	city: parseCityId('demo'),
 	service_date: '2026-12-02',
 	cleaning_version: '13',
 	status: 'complete',

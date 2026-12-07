@@ -13,6 +13,7 @@ import type {
 	OpenDataSummary,
 	OpenDataTable,
 } from '../../../../../contracts/v2.ts';
+import { cityIdSchema } from '#lib/schemas/types.ts';
 import { query } from './engine.ts';
 
 export type { OpenDataCatalog, OpenDataProvider, OpenDataTable };
@@ -60,7 +61,7 @@ const openDataProviderLicence = z.object({
 }) satisfies z.ZodType<OpenDataProviderLicence>;
 
 const openDataProvider = z.object({
-	id: z.string(),
+	id: cityIdSchema(),
 	name: z.string(),
 	timezone: z.string(),
 	labels: z.record(z.string(), z.object({ city: z.string(), operator: z.string() })),

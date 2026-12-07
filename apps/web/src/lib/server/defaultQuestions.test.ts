@@ -17,6 +17,8 @@ import {
 	sharedDefaultQuestion,
 } from './defaultQuestions.ts';
 import { frameClock, frameHref, presetPeriod } from '#lib/site/frameState.ts';
+import { parseCityId } from '#lib/engine/cityId.ts';
+import { lineIdSchema } from '#lib/schemas/types.ts';
 import { getScheduleEdition } from './engine.ts';
 import { GET as mapRecord } from '../../routes/api/map-record/+server.ts';
 import { defined } from '../../tests/defined.ts';
@@ -33,13 +35,13 @@ afterEach(() => {
 
 const providers = [
 	{
-		id: 'fixture-north',
+		id: parseCityId('fixture-north'),
 		timezone: 'America/Toronto',
 		record_through: '2026-11-20',
 		inputs: { i3_alerts: true, service_alerts: false },
 	},
 	{
-		id: 'fixture-south',
+		id: parseCityId('fixture-south'),
 		timezone: 'America/Los_Angeles',
 		record_through: '2026-11-19',
 		inputs: { i3_alerts: false, service_alerts: false },
@@ -136,7 +138,7 @@ it('queries only the last built day when Yesterday is unpublished', async () => 
 	);
 	const request = new Request(url);
 	const parent = async () => ({
-		providerId: 'fixture',
+		providerId: parseCityId('fixture'),
 		provider: { timezone: 'America/Toronto', record_through: '2026-11-23' },
 	});
 	const result = await lines({ url, request, parent } as Parameters<typeof lines>[0]);
@@ -154,7 +156,7 @@ it('queries only the last built day when Yesterday is unpublished', async () => 
 
 it('warms the same ranges and questions overnight and in the afternoon on the same edition', () => {
 	const city = {
-		id: 'fixture',
+		id: parseCityId('fixture'),
 		timezone: 'America/Toronto',
 		inputs: { i3_alerts: true },
 		record_through: '2026-11-23',
@@ -176,13 +178,15 @@ it('warms the same ranges and questions overnight and in the afternoon on the sa
 });
 
 it('plans every published preset, ranking measure and map reading using the rider question keys', () => {
+	const lineA = lineIdSchema().parse('A');
+	const lineB = lineIdSchema().parse('B');
 	const city = {
 		...defined(providers[0]),
 		record_through: '2026-11-27',
-		lines_without_live_data: [{ route_ids: ['B'], route_types: [] }],
+		lines_without_live_data: [{ route_ids: [lineB], route_types: [] }],
 	};
 	const clock = frameClock(city, new Date('2026-11-29T10:00:00Z'));
-	const plan = extendedCityQuestions(city, clock, [{ id: 'A' }, { id: 'B' }, { id: 'A' }]);
+	const plan = extendedCityQuestions(city, clock, [{ id: lineA }, { id: lineB }, { id: lineA }]);
 	const screens = plan.screens.map((url) => new URL(url));
 	const lines = plan.lines.map((url) => new URL(url));
 	const ranges = [

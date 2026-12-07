@@ -1,3 +1,4 @@
+import type { CityId, LineId } from '../../../../../contracts/v2.ts';
 import type { FrameCuts } from '#lib/site/frameState.ts';
 import { getRecordAnswer, type EnginePeriod } from './engine.ts';
 import type { DateWindow } from '#lib/record/window.ts';
@@ -21,8 +22,8 @@ export function lineDirection(params: URLSearchParams): LineDirection {
 
 export function loadLineRecord(
 	period: DateWindow,
-	city: string,
-	line: string,
+	city: CityId,
+	line: LineId,
 	direction: LineDirection,
 	visitorIp?: EnginePeriod['visitorIp'],
 	scheduleOnly = false,

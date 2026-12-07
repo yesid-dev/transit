@@ -25,7 +25,7 @@ export function routeHasNoLiveData(
 		return providerOrId.lines_without_live_data.some(
 			(rule) =>
 				(routeType != null && rule.route_types.includes(routeType)) ||
-				(routeId != null && rule.route_ids.includes(routeId)),
+				(routeId != null && rule.route_ids.some((id) => id === routeId)),
 		);
 	}
 	const declaration =

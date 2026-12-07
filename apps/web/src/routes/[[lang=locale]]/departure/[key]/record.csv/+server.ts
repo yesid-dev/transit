@@ -8,14 +8,12 @@ import {
 	identifyDeparture,
 } from '#lib/server/departureDailyRecord.ts';
 import { missingRecordCsv, recordCsvHandler } from '#lib/server/recordCsv.ts';
-import { validEntityId } from '#lib/server/entityIdentity.ts';
 import { frameClock } from '#lib/site/frameState.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = recordCsvHandler(({ params, url, lang, section }) => {
 	const identity = departureFromKey(params.key);
-	if (!identity || !validEntityId(identity.line))
-		return missingRecordCsv(lang, 'DEPARTURE_NOT_FOUND');
+	if (!identity) return missingRecordCsv(lang, 'DEPARTURE_NOT_FOUND');
 	const query = departureQuery(section, identity);
 	if (!query) return null;
 	return {

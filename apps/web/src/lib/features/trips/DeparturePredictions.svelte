@@ -7,9 +7,10 @@
 	import LiveTripPredictions from './LiveTripPredictions.svelte';
 	import RecordCard from '#lib/features/record/RecordCard.svelte';
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
+	import type { TripId } from '#lib/live/captureSnapshot.ts';
 	import { tripCopy } from './trips.copy';
 
-	let { id, locale, stopNames }: { id: string; locale: Locale; stopNames: Record<string, string> } =
+	let { id, locale, stopNames }: { id: TripId; locale: Locale; stopNames: Record<string, string> } =
 		$props();
 	const { manifest, provider } = getV1Context();
 	const { live, resource } = createLiveResource(

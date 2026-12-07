@@ -10,7 +10,9 @@ import { frameLink, frameRouteForPath } from '#lib/site/frameRoutes.ts';
  * catalogs without that field are never misclassified as empty. Until that first day closes, a
  * city that publishes live feeds opens on Live now and Record explains when its first day appears.
  */
-type DayOneProvider = Pick<PublicCity, 'id' | 'record_through' | 'record_from' | 'inputs'>;
+type DayOneProvider = Pick<PublicCity, 'record_through' | 'record_from' | 'inputs'> & {
+	id: string;
+};
 
 export function publishesLiveFeeds(provider: Pick<PublicCity, 'inputs'> | null | undefined) {
 	return provider?.inputs.vehicle_positions === true || provider?.inputs.trip_updates === true;

@@ -4,16 +4,29 @@ import {
 	CAPTURE_ATTEMPT_FAILURES,
 	CAPTURE_FAMILIES,
 	CAPTURE_SCOPE_KINDS,
+	parseCaptureScope,
 	type CaptureAttemptFailure,
 	type CaptureFamily,
 	type CaptureFeed,
 	type CaptureScope,
 	type CaptureScopeKind,
 	type CaptureTripReport,
+	type CityId,
+	type LineId,
 	type LiveStopUpdate,
 	type LiveTripUpdate,
+	type StopId,
+	type TripId,
+	type VehicleId,
 } from '../../../../../contracts/v2.ts';
 import { CITY_ID } from '#lib/engine/cityId.ts';
+import {
+	cityIdSchema,
+	lineIdSchema,
+	stopIdSchema,
+	tripIdSchema,
+	vehicleIdSchema,
+} from '#lib/schemas/types.ts';
 import {
 	ByRouteTypeSchema,
 	LiveScheduleEvidenceSchema,
@@ -29,19 +42,25 @@ const ordinal = z.int().nonnegative().nullable();
 const reading = z.number().nullable();
 const optionalCount = z.int().nonnegative().nullable().optional();
 
+const vehicleId = vehicleIdSchema();
+const nullableVehicleId = vehicleId.nullable();
+const nullableTripId = tripIdSchema().nullable();
+const nullableLineId = lineIdSchema().nullable();
+const nullableStopId = stopIdSchema().nullable();
+
 const vehicle = z.object({
-	id: z.string(),
-	vehicle_id: text,
-	trip_id: text,
+	id: vehicleId,
+	vehicle_id: nullableVehicleId,
+	trip_id: nullableTripId,
 	start_date: text,
 	start_time: text,
-	route_id: text,
+	route_id: nullableLineId,
 	direction_id: ordinal,
 	latitude: z.number().min(-90).max(90),
 	longitude: z.number().min(-180).max(180),
 	bearing: reading,
 	speed_mps: reading,
-	stop_id: text,
+	stop_id: nullableStopId,
 	stop_sequence: ordinal,
 	status: ordinal,
 	occupancy: ordinal,
@@ -53,7 +72,7 @@ const vehicle = z.object({
 });
 
 const stopUpdate = z.object({
-	stop_id: text,
+	stop_id: nullableStopId,
 	sequence: ordinal,
 	arrival: ordinal,
 	departure: ordinal,
@@ -65,12 +84,12 @@ const stopUpdate = z.object({
 }) satisfies z.ZodType<LiveStopUpdate>;
 
 const tripUpdate = z.object({
-	trip_id: z.string(),
+	trip_id: tripIdSchema(),
 	trip_headsign: text.optional(),
 	// The timetable's first departure (epoch seconds) and stop; older publications omit them.
 	scheduled_start: ordinal.optional(),
-	scheduled_origin: text.optional(),
-	route_id: text,
+	scheduled_origin: nullableStopId.optional(),
+	route_id: nullableLineId,
 	direction_id: ordinal,
 	start_date: text,
 	start_time: text,
@@ -88,8 +107,8 @@ const alert = z.object({
 	cause: text,
 	effect: text,
 	severity: text,
-	routes: z.array(z.string()),
-	stops: z.array(z.string()),
+	routes: z.array(lineIdSchema()),
+	stops: z.array(stopIdSchema()),
 	periods: z.array(z.tuple([sourceStamp, sourceStamp])),
 });
 
@@ -111,7 +130,7 @@ export const captureFeedSchema = z.object({
 
 export const captureSnapshotSchema = z.object({
 	version: z.literal(2),
-	city: z.string().regex(CITY_ID),
+	city: cityIdSchema(z.string().regex(CITY_ID)),
 	published_at: stamp,
 	stable_vehicle_ids: z.boolean().nullable(),
 	feeds: z.record(z.string(), captureFeedSchema),
@@ -121,7 +140,7 @@ export const captureSnapshotSchema = z.object({
 	non_responding: optionalCount,
 	cancelled_now: optionalCount,
 	non_responding_by_route: z
-		.array(z.object({ route_id: z.string(), count: z.int().nonnegative() }))
+		.array(z.object({ route_id: lineIdSchema(), count: z.int().nonnegative() }))
 		.nullable()
 		.optional(),
 	silent_trips: SilentTripsSchema,
@@ -131,7 +150,7 @@ export const captureSnapshotSchema = z.object({
 
 export const captureTripScopeSchema = z.object({
 	version: z.literal(2),
-	city: z.string(),
+	city: cityIdSchema(),
 	feed: captureFeedSchema,
 	trip_updates: z.array(tripUpdate),
 }) satisfies z.ZodType<CaptureTripReport>;
@@ -141,7 +160,7 @@ const _exactTripUpdate: z.infer<typeof tripUpdate> = {} as LiveTripUpdate;
 const _exactCaptureFeed: z.infer<typeof captureFeedSchema> = {} as CaptureFeed;
 const _exactCaptureTripReport: z.infer<typeof captureTripScopeSchema> = {} as CaptureTripReport;
 
-export { CAPTURE_SCOPE_KINDS };
+export { CAPTURE_SCOPE_KINDS, parseCaptureScope };
 export type {
 	CaptureAttemptFailure,
 	CaptureFamily,
@@ -149,10 +168,15 @@ export type {
 	CaptureScope,
 	CaptureScopeKind,
 	CaptureTripReport,
+	CityId,
+	LineId,
 	LiveStopUpdate,
 	LiveTripUpdate,
+	StopId,
+	TripId,
+	VehicleId,
 };
-export type LiveTripScope = CaptureScope | { kind: 'vehicle'; id: string };
+export type LiveTripScope = CaptureScope | { kind: 'vehicle'; id: VehicleId };
 
 export type CaptureSnapshot = z.infer<typeof captureSnapshotSchema>;
 
@@ -250,7 +274,7 @@ export function captureDisplayState(
 }
 
 export async function fetchCaptureSnapshot(
-	city: string,
+	city: CityId,
 	signal: AbortSignal | undefined,
 	fetcher: typeof fetch = fetch,
 	cache?: RequestCache,
@@ -268,7 +292,7 @@ export async function fetchCaptureSnapshot(
 }
 
 export async function fetchCaptureTripScope(
-	city: string,
+	city: CityId,
 	scope: CaptureScope,
 	signal?: AbortSignal,
 	fetcher: typeof fetch = fetch,

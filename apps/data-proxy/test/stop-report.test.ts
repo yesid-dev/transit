@@ -13,9 +13,16 @@ import {
   isDownloadDayStatus,
   isLocalizedText,
   isProviderDownloadLicence,
+  parseCaptureScope,
   parsePublicCityCatalog,
 } from "../../../contracts/v2.ts";
 import { readLiveTrips } from "../src/live-trips.ts";
+
+const stopScopeId = (id: string) => {
+  const scope = parseCaptureScope("stop", id);
+  if (scope?.kind !== "stop") throw new Error("expected stop scope");
+  return scope.id;
+};
 
 test("STOP_REPORT_FIELDS pins the exact 16-column wire order against a literal row", () => {
   assert.deepEqual(STOP_REPORT_FIELDS, [
@@ -78,7 +85,7 @@ test("STOP_REPORT_FIELDS pins the exact 16-column wire order against a literal r
     trip_headsign: "Headsign 15",
   });
 
-  assert.deepEqual(decodeStopReports("stop-99", [literalRow]), [
+  assert.deepEqual(decodeStopReports(stopScopeId("stop-99"), [literalRow]), [
     {
       trip_id: "trip-0",
       route_id: "route-1",
@@ -109,7 +116,7 @@ test("decodeStopReports tolerates older 13-field and 15-field rows and omits abs
   const row13 = ["t13", null, null, null, null, 0, null, 1, null, 124, null, null, 0];
   const row15 = ["t15", "80", 0, "20261205", "14:00:00", "SCHEDULED", 30, 2, 100, 120, 30, 30, "SCHEDULED", 70, 90];
 
-  const [decoded13, decoded15] = decodeStopReports("s1", [row13, row15]);
+  const [decoded13, decoded15] = decodeStopReports(stopScopeId("s1"), [row13, row15]);
   assert.deepEqual(decoded13, {
     trip_id: "t13",
     route_id: null,
@@ -164,14 +171,15 @@ test("decodeStopReports tolerates older 13-field and 15-field rows and omits abs
 });
 
 test("decodeStopReports fails closed with clear errors on malformed payloads, lengths and field types", () => {
-  assert.throws(() => decodeStopReports("s1", { not: "an array" }), /expected an array/);
-  assert.throws(() => decodeStopReports("s1", ["not-a-row"]), /row 0: expected an array/);
+  const s1 = stopScopeId("s1");
+  assert.throws(() => decodeStopReports(s1, { not: "an array" }), /expected an array/);
+  assert.throws(() => decodeStopReports(s1, ["not-a-row"]), /row 0: expected an array/);
   assert.throws(
-    () => decodeStopReports("s1", [["too-short", null, null, null, null, 0, null, 1, null, 124, null, null]]),
+    () => decodeStopReports(s1, [["too-short", null, null, null, null, 0, null, 1, null, 124, null, null]]),
     /row 0: expected 13 to 16 fields, got 12/,
   );
   assert.throws(
-    () => decodeStopReports("s1", [new Array(17).fill(null)]),
+    () => decodeStopReports(s1, [new Array(17).fill(null)]),
     /row 0: expected 13 to 16 fields, got 17/,
   );
 
@@ -285,6 +293,15 @@ test("shared /v2 contract guards and live-trips reader accept scheduled_start, s
     },
     ranges: { "line:10": [0, Buffer.byteLength(rawUpdates)] },
   });
+  const demoCity = parsePublicCityCatalog(
+    JSON.stringify({ providers: [{ id: "demo", timezone: "UTC" }] }),
+  )!.providers[0]!.id;
+  const lineScope = parseCaptureScope("line", "10");
+  assert.ok(lineScope);
+  assert.equal(parseCaptureScope("stop", ""), null);
+  assert.equal(parseCaptureScope("stop", " S1"), null);
+  assert.equal(parseCaptureScope("line", "10\t1"), null);
+  assert.equal(parseCaptureScope("trip", "a".repeat(257)), null);
   const result = await readLiveTrips(
     {
       async get(key) {
@@ -298,8 +315,8 @@ test("shared /v2 contract guards and live-trips reader accept scheduled_start, s
         };
       },
     },
-    "demo",
-    { kind: "line", id: "10" },
+    demoCity,
+    lineScope,
   );
   assert.ok(result);
   assert.deepEqual(result.trip_updates, updates);

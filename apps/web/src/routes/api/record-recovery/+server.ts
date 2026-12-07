@@ -6,13 +6,33 @@ import {
 	recoveryScreens,
 	type RecoveryScreen,
 } from '#lib/features/record/recordReadings.ts';
-import { readScreenAgain } from '#lib/server/screenReadings.ts';
+import { readScreenAgain, type ScreenTarget } from '#lib/server/screenReadings.ts';
 import { periodError } from '#lib/site/frameState.ts';
 import { departureFromKey } from '#lib/features/record/departureIdentity.ts';
-import { validCityId, validEntityId } from '#lib/server/entityIdentity.ts';
+import {
+	validCityId,
+	validLineId,
+	validStopId,
+	validVehicleId,
+} from '#lib/server/entityIdentity.ts';
 
 const MAX_READINGS = 20;
-const screensWithId = new Set<RecoveryScreen>(['line', 'stop', 'vehicle', 'departure']);
+
+function parseScreenTarget(screen: RecoveryScreen | undefined, id: string): ScreenTarget | null {
+	if (!screen) return null;
+	switch (screen) {
+		case 'line':
+			return validLineId(id) ? { screen, id } : null;
+		case 'stop':
+			return validStopId(id) ? { screen, id } : null;
+		case 'vehicle':
+			return validVehicleId(id) ? { screen, id } : null;
+		case 'departure':
+			return id.length <= 300 && departureFromKey(id) ? { screen, id } : null;
+		default:
+			return id === '' ? { screen, id } : null;
+	}
+}
 
 /** Asks one screen's missing readings again, with the cut of the page that asked first. */
 export const GET: RequestHandler = async ({ request, url }) => {
@@ -24,14 +44,10 @@ export const GET: RequestHandler = async ({ request, url }) => {
 	const to = searchParams.get('to') ?? '';
 	const page = searchParams.get('page') ?? '';
 	const paths = (searchParams.get('readings') ?? '').split(',');
+	const target = parseScreenTarget(screen, id);
 	if (
-		!screen ||
+		!target ||
 		!validCityId(city) ||
-		(screen === 'departure'
-			? id.length > 300 || !departureFromKey(id)
-			: screensWithId.has(screen)
-				? !validEntityId(id)
-				: id !== '') ||
 		page.length > 2048 ||
 		paths.length > MAX_READINGS ||
 		paths.some((path) => !READING_PATH.test(path)) ||
@@ -41,9 +57,8 @@ export const GET: RequestHandler = async ({ request, url }) => {
 	}
 	const root = await readScreenAgain(
 		{
-			screen,
+			...target,
 			scope: { from, to, city, visitorIp: request.headers.get('cf-connecting-ip') },
-			id,
 			page: new URLSearchParams(page),
 			lang: searchParams.get('lang') === 'fr' ? 'fr' : 'en',
 			request,

@@ -9,9 +9,9 @@ import {
 import {
 	captureDisplayState,
 	captureSnapshotSchema,
+	captureTripScopeSchema,
 	feedState,
 	type CaptureFeed,
-	type CaptureTripReport,
 } from './captureSnapshot';
 
 const captured = '2026-11-23T16:30:00Z';
@@ -206,7 +206,7 @@ describe('captureProjection gating matches the earlier capture states', () => {
 			expect(network.scheduled_now).toBe(isLive ? 9 : null);
 			expect(network.non_responding).toBe(isLive ? 3 : null);
 
-			const tripReport: CaptureTripReport = {
+			const tripReport = captureTripScopeSchema.parse({
 				version: 2,
 				city: 'demo',
 				feed: { ...typed.feeds.predictions!, ...overrides },
@@ -232,7 +232,7 @@ describe('captureProjection gating matches the earlier capture states', () => {
 						],
 					},
 				],
-			};
+			});
 			expect(captureTrips(tripReport, now).trips.t1?.delay_min).toBe(isLive ? 3 : null);
 		},
 	);

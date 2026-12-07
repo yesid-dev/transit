@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { parseCityId } from '#lib/engine/cityId.ts';
 import { ManifestSchema } from '#lib/schemas/manifest.ts';
+import { stopIdSchema, tripIdSchema } from '#lib/schemas/types.ts';
 import { r2Adapter } from './liveTransport';
 import { liveReader } from './index';
 
@@ -61,7 +63,7 @@ it.each(['stm', 'octranspo'])(
 			manifest: manifest(city),
 			signal,
 			requestCache: 'reload' as const,
-			tripScope: { kind: 'stop', id: 's' } as const,
+			tripScope: { kind: 'stop', id: stopIdSchema().parse('s') } as const,
 		};
 		const replies = await Promise.all([
 			liveReader.vehicles(ctx),
@@ -88,11 +90,12 @@ it.each(['stm', 'octranspo'])(
 );
 
 it('rejects a live capture belonging to another city', async () => {
+	const stm = parseCityId('stm');
 	const captureFetch = vi.fn(async () => Response.json(liveBody('other-city')));
-	await expect(r2Adapter.live.vehicles({ providerId: 'stm', captureFetch })).rejects.toThrow(
+	await expect(r2Adapter.live.vehicles({ providerId: stm, captureFetch })).rejects.toThrow(
 		'another city',
 	);
-	expect(captureFetch).toHaveBeenCalledWith('stm');
+	expect(captureFetch).toHaveBeenCalledWith(stm);
 });
 
 it('evicts a rejected trip scope read so a retry on the same AbortSignal fetches again', async () => {
@@ -110,7 +113,7 @@ it('evicts a rejected trip scope read so a retry on the same AbortSignal fetches
 	const ctx = {
 		manifest: manifest('stm'),
 		signal,
-		tripScope: { kind: 'trip', id: 'T1' } as const,
+		tripScope: { kind: 'trip', id: tripIdSchema().parse('T1') } as const,
 	};
 
 	await expect(liveReader.trips(ctx)).rejects.toThrow('Live trip publication is refreshing');

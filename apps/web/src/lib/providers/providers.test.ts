@@ -1,5 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import readyProviders from '../../../e2e/providers.json';
+import { parseCityId } from '#lib/engine/cityId.ts';
+import { lineIdSchema } from '#lib/schemas/types.ts';
 import {
 	PublicProviderCatalogSchema,
 	resolveProvider,
@@ -71,14 +73,14 @@ it('selects only ready providers and falls back when bounds are absent or ambigu
 	for (const providers of [
 		[stm],
 		[stm, { ...ottawa, fit_bounds: null }],
-		[stm, ottawa, { ...ottawa, id: 'overlap' }],
+		[stm, ottawa, { ...ottawa, id: parseCityId('overlap') }],
 	]) {
 		expect(resolveProvider(url, { ...ready, providers }, location).provider.id).toBe('stm');
 	}
 	expect(
 		resolveProvider(
 			url,
-			{ ...ready, providers: [stm, { ...ottawa, id: 'new-provider' }] },
+			{ ...ready, providers: [stm, { ...ottawa, id: parseCityId('new-provider') }] },
 			location,
 		).provider.id,
 	).toBe('new-provider');
@@ -180,11 +182,13 @@ it.each([
 
 it('prefers lines_without_live_data from the catalog city entry when passed', () => {
 	const city = {
-		id: 'custom-city',
-		lines_without_live_data: [{ route_types: [2], route_ids: ['L9'] }],
+		id: parseCityId('custom-city'),
+		lines_without_live_data: [{ route_types: [2], route_ids: [lineIdSchema().parse('L9')] }],
 	};
 	expect(routeHasNoLiveData(city, 2)).toBe(true);
 	expect(routeHasNoLiveData(city, 3)).toBe(false);
 	expect(routeHasNoLiveData(city, 3, null, 'L9')).toBe(true);
-	expect(routeHasNoLiveData({ id: 'stm', lines_without_live_data: [] }, 1)).toBe(false);
+	expect(routeHasNoLiveData({ id: parseCityId('stm'), lines_without_live_data: [] }, 1)).toBe(
+		false,
+	);
 });

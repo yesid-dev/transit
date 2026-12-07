@@ -6,7 +6,12 @@
 	import type { Locale } from '#lib/i18n/index.ts';
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
 	import LiveTripReport from '#lib/live/LiveTripReport.svelte';
-	import type { CaptureSnapshot, CaptureTripReport } from '#lib/live/captureSnapshot.ts';
+	import type {
+		CaptureSnapshot,
+		CaptureTripReport,
+		CityId,
+		StopId,
+	} from '#lib/live/captureSnapshot.ts';
 	import { feedAge } from '#lib/live/feedHealth.ts';
 	import { capturePageHealth, lateNotice } from '#lib/live/liveNotice.ts';
 	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
@@ -58,12 +63,12 @@
 		hasAlerts,
 		heading,
 	}: {
-		id: string;
+		id: StopId;
 		lines: readonly string[];
 		name: string;
 		operator: string;
 		locale: Locale;
-		city: string;
+		city: CityId;
 		url: URL;
 		timeZone: string;
 		directions?: ScheduleEdition['route_directions'];

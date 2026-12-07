@@ -1,3 +1,4 @@
+import type { CityId } from '../../../../../contracts/v2.ts';
 import { type FrameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
 import { finderQuestions, type EnginePeriod } from './engineQuestion.ts';
 import { getFinderSeries } from './engine.ts';
@@ -16,7 +17,7 @@ export function readLinesRecord(scope: EnginePeriod, only?: ReadonlySet<string>)
 
 export function loadLinesRecord(
 	url: URL,
-	city: string,
+	city: CityId,
 	request: Request,
 	clock: FrameClock,
 	routeTypes?: readonly number[],
@@ -42,7 +43,7 @@ export function loadLinesRecord(
 
 export function loadStopsRecord(
 	url: URL,
-	city: string,
+	city: CityId,
 	request: Request,
 	clock: FrameClock,
 	routeTypes?: readonly number[],

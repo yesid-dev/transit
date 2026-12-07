@@ -12,7 +12,7 @@ import { MAP_REPORT_CSV_COLUMNS } from '../src/lib/features/map/mapReportsCsv';
 import { PUBLISHED_LOCALES } from '../src/lib/i18n/config';
 import { localizeHref } from '../src/lib/i18n/routing';
 import { SURFACE_NAV } from '../src/lib/content/nav';
-import { captureFixture, captureUrl, captureVehicle } from './capture-fixture';
+import { captureAlert, captureFixture, captureUrl, captureVehicle } from './capture-fixture';
 import { defined } from '../src/tests/defined';
 
 const map = SURFACE_NAV.find((item) => item.key === 'map')!.href;
@@ -754,7 +754,7 @@ test('retained alert matches keep their own source identity and recover to a kno
 		snapshot.alerts = recovered
 			? []
 			: [
-					{
+					captureAlert({
 						id: 'route24',
 						header: { en: 'Fixture alert', fr: 'Alerte témoin' },
 						description: {},
@@ -765,7 +765,7 @@ test('retained alert matches keep their own source identity and recover to a kno
 						routes: ['24'],
 						stops: [],
 						periods: [],
-					},
+					}),
 				];
 		return route.fulfill({ json: snapshot });
 	});

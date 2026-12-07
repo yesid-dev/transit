@@ -1,6 +1,7 @@
 import type { NameSeparators } from '#lib/schemas/providers.ts';
 import { untrack } from 'svelte';
 import type { Locale } from '#lib/i18n/index.ts';
+import { validStopId, validVehicleId } from '../../../../../../contracts/v2.ts';
 import type { LiveTripScope } from '#lib/live/captureSnapshot.ts';
 import type { RouteFile, RouteIndexEntry } from '#lib/schemas/index.ts';
 import type { LiveStore } from '#lib/live/store.svelte.ts';
@@ -113,9 +114,11 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 
 	$effect(() => {
 		options.setTripScope?.(
-			selected?.kind === 'stop' || selected?.kind === 'vehicle'
-				? { kind: selected.kind, id: selected.id }
-				: null,
+			selected?.kind === 'stop' && validStopId(selected.id)
+				? { kind: 'stop', id: selected.id }
+				: selected?.kind === 'vehicle' && validVehicleId(selected.id)
+					? { kind: 'vehicle', id: selected.id }
+					: null,
 		);
 		const release =
 			selected?.kind === 'vehicle'

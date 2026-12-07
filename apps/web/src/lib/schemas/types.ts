@@ -1,4 +1,25 @@
 import { z } from 'zod';
+import type {
+	BlockId,
+	CityId,
+	LineId,
+	StopId,
+	TripId,
+	VehicleId,
+} from '../../../../../contracts/v2.ts';
+
+export type { BlockId, CityId, LineId, StopId, TripId, VehicleId };
+
+export const brandedId = <B extends string>(
+	schema: z.ZodString = z.string(),
+): z.ZodType<B, string> => schema as unknown as z.ZodType<B, string>;
+
+export const cityIdSchema = (schema?: z.ZodString) => brandedId<CityId>(schema);
+export const lineIdSchema = (schema?: z.ZodString) => brandedId<LineId>(schema);
+export const stopIdSchema = (schema?: z.ZodString) => brandedId<StopId>(schema);
+export const tripIdSchema = (schema?: z.ZodString) => brandedId<TripId>(schema);
+export const vehicleIdSchema = (schema?: z.ZodString) => brandedId<VehicleId>(schema);
+export const blockIdSchema = (schema?: z.ZodString) => brandedId<BlockId>(schema);
 
 export const StatusCodeSchema = z.enum(['early', 'on_time', 'late', 'severe', 'unknown']);
 // The published snapshot vocabulary is frozen. Live uses the capture projection's four statuses.

@@ -1,6 +1,6 @@
 import { frameClock } from '#lib/site/frameState.ts';
 import { loadVehiclePage } from '#lib/server/vehicleRecord.ts';
-import { validEntityId, vehicleIdentity } from '#lib/server/entityIdentity.ts';
+import { validVehicleId, vehicleIdentity } from '#lib/server/entityIdentity.ts';
 import { fetchCaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
 import { error } from '@sveltejs/kit';
@@ -13,7 +13,7 @@ export const load: PageServerLoad = async ({ parent, url, request, params, fetch
 	function missingVehicle(): never {
 		error(404, detailNotFoundCopy.VEHICLE_NOT_FOUND[locale].heading, { code: 'VEHICLE_NOT_FOUND' });
 	}
-	if (!validEntityId(id)) missingVehicle();
+	if (!validVehicleId(id)) missingVehicle();
 	const { providerId, provider, lang } = await parent();
 	const clock = frameClock(provider);
 	const visitorIp = request.headers.get('cf-connecting-ip');

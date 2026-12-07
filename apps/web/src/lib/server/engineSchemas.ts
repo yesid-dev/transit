@@ -12,6 +12,7 @@ import type {
 } from '#lib/engine/measureFamilies.ts';
 import { FLEET_SUPPLY_STEPS } from '#lib/engine/questionCatalogue.ts';
 import { searchIndexSchema } from '#lib/search/searchIndex.ts';
+import { tripIdSchema } from '#lib/schemas/types.ts';
 
 const bilingual = z.object({ en: z.string(), fr: z.string() });
 const engineState = z.enum([
@@ -164,7 +165,7 @@ export const recordCell = recordState.extend({
 		hours_covered: hoursCovered.optional(),
 		timepoint: z.boolean().nullable().optional(),
 		observed_delay_seconds: z.number().nullable().optional(),
-		trip_ids: z.array(z.string()).optional(),
+		trip_ids: z.array(tripIdSchema()).optional(),
 		/** Set by the Daily report before it keeps its first few notices. */
 		notice_total: z.number().int().nonnegative().optional(),
 		alert_messages: z

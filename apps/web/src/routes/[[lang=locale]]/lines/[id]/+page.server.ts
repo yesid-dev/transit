@@ -1,6 +1,6 @@
 import { directionHeadsigns } from '#lib/features/lines/directions.ts';
 import { loadLineRecord, lineDirection } from '#lib/server/lineRecord.ts';
-import { lineIdentity, validEntityId } from '#lib/server/entityIdentity.ts';
+import { lineIdentity, validLineId } from '#lib/server/entityIdentity.ts';
 import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
 import { frameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
 import { lineFrameView } from '#lib/site/lineFrame.ts';
@@ -26,7 +26,7 @@ export const load: PageServerLoad = async (event) => {
 	function missingLine(): never {
 		error(404, detailNotFoundCopy.LINE_NOT_FOUND[locale].heading, { code: 'LINE_NOT_FOUND' });
 	}
-	if (!validEntityId(id)) missingLine();
+	if (!validLineId(id)) missingLine();
 	const tab = detailTabFromSearchParams(url.searchParams);
 	if (tab === 'schedule') {
 		const target = new URL(url);

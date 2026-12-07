@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { CityId, StopId } from '#lib/schemas/types.ts';
 	import type { CaptureTripReport } from './captureSnapshot.ts';
 	import LiveTripReport from './LiveTripReport.svelte';
 
@@ -9,8 +10,8 @@
 		now,
 		refreshed,
 	}: {
-		city: string;
-		id: string;
+		city: CityId;
+		id: StopId;
 		seed: Promise<CaptureTripReport | null>;
 		now: number;
 		refreshed: boolean;

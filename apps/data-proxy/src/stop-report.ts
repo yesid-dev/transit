@@ -8,8 +8,11 @@
  */
 
 import type {
+  LineId,
   LiveStopUpdate as ContractStopUpdate,
   LiveTripUpdate as ContractTripUpdate,
+  StopId,
+  TripId,
 } from "../../../contracts/v2.ts";
 
 export const STOP_REPORT_FIELDS = [
@@ -35,8 +38,8 @@ export const MIN_STOP_REPORT_LENGTH = 13;
 export const MAX_STOP_REPORT_LENGTH = STOP_REPORT_FIELDS.length;
 
 export interface StopReport {
-  trip_id: string | null;
-  route_id: string | null;
+  trip_id: TripId | null;
+  route_id: LineId | null;
   direction_id: number | string | null;
   start_date: string | null;
   start_time: string | null;
@@ -78,9 +81,13 @@ function fail(rowIndex: number, detail: string): never {
   throw new Error(`Invalid stop report row ${rowIndex}: ${detail}`);
 }
 
-function readNullableString(row: readonly unknown[], index: number, rowIndex: number): string | null {
+function readNullableString<T extends string = string>(
+  row: readonly unknown[],
+  index: number,
+  rowIndex: number,
+): T | null {
   const value = row[index];
-  if (value === null || typeof value === "string") return value;
+  if (value === null || typeof value === "string") return value as T | null;
   fail(rowIndex, `${STOP_REPORT_FIELDS[index]} must be string or null`);
 }
 
@@ -113,8 +120,8 @@ export function decodeStopReport(row: unknown, rowIndex = 0): StopReport {
     );
   }
   const report: StopReport = {
-    trip_id: readNullableString(row, 0, rowIndex),
-    route_id: readNullableString(row, 1, rowIndex),
+    trip_id: readNullableString<TripId>(row, 0, rowIndex),
+    route_id: readNullableString<LineId>(row, 1, rowIndex),
     direction_id: readNullableNumberOrString(row, 2, rowIndex),
     start_date: readNullableString(row, 3, rowIndex),
     start_time: readNullableString(row, 4, rowIndex),
@@ -139,7 +146,7 @@ export function decodeStopReport(row: unknown, rowIndex = 0): StopReport {
   return report;
 }
 
-export function decodeStopReports(stopId: string, payload: unknown): DecodedTripUpdate[] {
+export function decodeStopReports(stopId: StopId, payload: unknown): DecodedTripUpdate[] {
   if (!Array.isArray(payload)) {
     throw new Error("Invalid stop report payload: expected an array");
   }

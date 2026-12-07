@@ -155,7 +155,7 @@
 	);
 
 	// Use the published provider names when the live catalog cannot be loaded.
-	const providerNames = (provider: Pick<PublicProvider, 'id' | 'labels'>) =>
+	const providerNames = (provider: { id: string; labels: PublicProvider['labels'] }) =>
 		providerDisplayNames(provider, locale, navCopy.unknownNetwork);
 	const networkOptions = $derived(
 		providers.flatMap((provider) => {

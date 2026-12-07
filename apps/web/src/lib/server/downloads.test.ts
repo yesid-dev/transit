@@ -16,7 +16,10 @@ vi.mock('./engine.ts', () => ({
 }));
 
 import { downloadWindow, getDownloadWindow } from './downloads.ts';
+import { parseCityId } from '#lib/engine/cityId.ts';
 import { openDataCatalogSchema } from './openDataCatalog.ts';
+
+const DEMO = parseCityId('demo');
 
 const licence = {
 	name: { en: 'CC BY 4.0', fr: 'CC BY 4.0' },
@@ -77,7 +80,7 @@ describe('downloads server loader', () => {
 		});
 
 		const result = await getDownloadWindow(
-			'demo',
+			DEMO,
 			{ from: '2026-11-01', to: '2026-11-10' },
 			'192.0.2.1',
 		);
@@ -98,7 +101,7 @@ describe('downloads server loader', () => {
 			.mockResolvedValueOnce({ kind: 'answer', answer: dayListing('2026-11-01') })
 			.mockResolvedValueOnce({ kind: 'answer', answer: dayListing('2026-11-02') });
 
-		const result = await getDownloadWindow('demo', { from: '2026-11-01', to: '2026-11-02' });
+		const result = await getDownloadWindow(DEMO, { from: '2026-11-01', to: '2026-11-02' });
 
 		expect(queryMock).toHaveBeenCalledTimes(3);
 		expect(result.kind).toBe('answer');

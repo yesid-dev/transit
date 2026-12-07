@@ -4,7 +4,7 @@
 	import { StatusMark, type StampProps } from '@yesid/ui/brand';
 	import { Badge } from '@yesid/ui/badge';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import type { CaptureTripReport } from '#lib/live/captureSnapshot.ts';
+	import type { CaptureTripReport, CityId, LineId } from '#lib/live/captureSnapshot.ts';
 	import { captureFeedHealth } from '#lib/live/feedHealth.ts';
 	import LiveTripReport from '#lib/live/LiveTripReport.svelte';
 	import {
@@ -35,8 +35,8 @@
 		timeZone,
 		stopHref,
 	}: {
-		city: string;
-		line: string;
+		city: CityId;
+		line: LineId;
 		stops: LineMainStop[];
 		headsigns: Readonly<Record<number, string>>;
 		seed: Awaitable<CaptureTripReport | null>;

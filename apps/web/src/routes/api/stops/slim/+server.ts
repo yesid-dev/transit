@@ -20,10 +20,11 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	const visitorIp = request.headers.get('cf-connecting-ip');
 	try {
 		const requested = url.searchParams.getAll('provider');
-		if (requested.length > 1 || (requested[0] && !validCityId(requested[0]))) {
+		const rawCity = requested[0] || null;
+		if (requested.length > 1 || (rawCity !== null && !validCityId(rawCity))) {
 			return json({ error: 'invalid_city' }, { status: 400 });
 		}
-		const requestedCity = requested[0] || null;
+		const requestedCity = rawCity;
 		const details = url.searchParams.get('details');
 		if (details === 'search') {
 			const [catalog, prefetchedEdition] = await Promise.all([

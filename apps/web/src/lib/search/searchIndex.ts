@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import type { CityId } from '#lib/engine/cityId.ts';
 import { RouteIndexEntrySchema } from '#lib/schemas/routes_index.ts';
 import { RouteDirectionSchema } from '#lib/schemas/route.ts';
 import { StopIndexEntrySchema } from '#lib/schemas/stops_index.ts';
+import { vehicleIdSchema } from '#lib/schemas/types.ts';
 import type { Resource } from '#lib/live/resource.svelte.ts';
 import {
 	searchQueryState,
@@ -57,7 +59,7 @@ export const searchIndexSchema = z.object({
 			}),
 		)
 		.optional(),
-	vehicles: z.array(z.object({ id: z.string(), label: z.string().optional() })).nullable(),
+	vehicles: z.array(z.object({ id: vehicleIdSchema(), label: z.string().optional() })).nullable(),
 	vehicle_state: z.enum(['ready', 'not_tracked', 'unavailable']),
 });
 
@@ -86,7 +88,7 @@ export function searchIndexList(
 	};
 }
 
-export async function loadSearchIndex(city: string, signal: AbortSignal): Promise<SearchIndex> {
+export async function loadSearchIndex(city: CityId, signal: AbortSignal): Promise<SearchIndex> {
 	const response = await fetch(`/api/search-index?${new URLSearchParams({ city })}`, { signal });
 	if (!response.ok) throw new Error('Search index unavailable');
 	return searchIndexSchema.parse(await response.json());

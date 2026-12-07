@@ -10,6 +10,8 @@
 		captureFamily,
 		type CaptureSnapshot,
 		type CaptureTripReport,
+		type CityId,
+		type LineId,
 	} from '#lib/live/captureSnapshot.ts';
 	import { feedAge } from '#lib/live/feedHealth.ts';
 	import { capturePageHealth, lateNotice } from '#lib/live/liveNotice.ts';
@@ -79,9 +81,9 @@
 		predictionHeadsigns,
 	}: {
 		heading: Snippet;
-		line: string;
+		line: LineId;
 		name: string;
-		city: string;
+		city: CityId;
 		locale: Locale;
 		url: URL;
 		operator: string;

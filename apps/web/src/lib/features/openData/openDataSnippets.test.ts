@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseCityId } from '#lib/engine/cityId.ts';
 import type { DownloadListing } from '#lib/server/downloads.ts';
 import {
 	BROWSER_STARTER_QUERIES,
@@ -15,7 +16,7 @@ import {
 } from './openDataSnippets.ts';
 
 const sampleListing: DownloadListing = {
-	city: 'octranspo',
+	city: parseCityId('octranspo'),
 	service_date: '2026-11-20',
 	cleaning_version: '13',
 	status: 'complete',

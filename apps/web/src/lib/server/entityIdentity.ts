@@ -1,3 +1,17 @@
+import {
+	validBlockId,
+	validEntityId,
+	validLineId,
+	validStopId,
+	validTripId,
+	validVehicleId,
+	type BlockId,
+	type CityId,
+	type LineId,
+	type StopId,
+	type TripId,
+	type VehicleId,
+} from '../../../../../contracts/v2.ts';
 import { MAX_RECORD_DAYS, RECORD_START, type FrameClock } from '#lib/site/frameState.ts';
 import { addIsoDays } from '#lib/record/selection.ts';
 import { getCachedVehicleIndex, getRecordAnswer, type EnginePeriod } from './engine.ts';
@@ -6,16 +20,15 @@ import { captureFamily, type CaptureSnapshot } from '#lib/live/captureSnapshot.t
 import { captureFeedHealth } from '#lib/live/feedHealth.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 
+export type { BlockId, CityId, LineId, StopId, TripId, VehicleId };
 export type EntityIdentity = 'available' | 'missing' | 'unconfirmed';
 export type IdentityScope = Pick<EnginePeriod, 'city' | 'visitorIp'>;
 
-export { validCityId } from '#lib/engine/cityId.ts';
+export { parseCityId, validCityId } from '#lib/engine/cityId.ts';
 
-export function validEntityId(id: string | null | undefined): id is string {
-	return Boolean(id && id.length <= 256 && id === id.trim() && !/[^\S ]|\p{C}/u.test(id));
-}
+export { validBlockId, validEntityId, validLineId, validStopId, validTripId, validVehicleId };
 
-export function readScheduleLineIds(raw: string): string[] | null {
+export function readScheduleLineIds(raw: string): LineId[] | null {
 	let ids: unknown;
 	try {
 		ids = JSON.parse(raw);
@@ -27,7 +40,7 @@ export function readScheduleLineIds(raw: string): string[] | null {
 		ids.length < 1 ||
 		ids.length > 256 ||
 		!ids.every(
-			(id): id is string =>
+			(id): id is LineId =>
 				typeof id === 'string' &&
 				id.length > 0 &&
 				[...id].length <= 256 &&
@@ -57,9 +70,15 @@ export function archivePeriod(clock: FrameClock, scope: IdentityScope): EnginePe
 	return start > to ? null : { ...scope, from: earliest > start ? earliest : start, to };
 }
 
-export async function archivedIdentity(
-	kind: keyof typeof lookups,
-	id: string,
+type ArchivedEntityIdMap = {
+	line: LineId;
+	stop: StopId;
+	vehicle: VehicleId;
+};
+
+export async function archivedIdentity<K extends keyof ArchivedEntityIdMap>(
+	kind: K,
+	id: ArchivedEntityIdMap[K],
 	clock: FrameClock,
 	scope: IdentityScope,
 	onLabel?: (label: string) => void,
@@ -84,7 +103,7 @@ export async function archivedIdentity(
 }
 
 export async function lineIdentity(
-	id: string,
+	id: LineId,
 	clock: FrameClock,
 	scope: IdentityScope,
 	schedule: Pick<ScheduleEdition, 'routes'> | null | undefined,
@@ -95,7 +114,7 @@ export async function lineIdentity(
 
 /** A stop in the current timetable, or one the Record still holds, as the stop page decides. */
 export async function stopIdentity(
-	id: string,
+	id: StopId,
 	clock: FrameClock,
 	scope: IdentityScope,
 	schedule: Pick<ScheduleEdition, 'stops'> | null | undefined,
@@ -105,7 +124,7 @@ export async function stopIdentity(
 }
 
 async function liveVehicleIdentity(
-	id: string,
+	id: VehicleId,
 	tracked: boolean | undefined,
 	readLive: () => Promise<CaptureSnapshot | null>,
 	onLabel?: (label: string) => void,
@@ -132,7 +151,7 @@ async function liveVehicleIdentity(
 }
 
 export async function vehicleIdentity(
-	id: string,
+	id: VehicleId,
 	clock: FrameClock,
 	scope: IdentityScope,
 	tracked: boolean | undefined,

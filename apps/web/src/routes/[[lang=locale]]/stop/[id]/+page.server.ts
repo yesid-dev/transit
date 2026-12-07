@@ -4,11 +4,7 @@ import { error, redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { canonicalDetailTabLocation } from '#lib/site/detailTabs.ts';
 import { loadStopRecord } from '#lib/server/stopRecord.ts';
-import {
-	archivedIdentity,
-	validEntityId,
-	type EntityIdentity,
-} from '#lib/server/entityIdentity.ts';
+import { archivedIdentity, validStopId, type EntityIdentity } from '#lib/server/entityIdentity.ts';
 import { withinBootBudget } from '#lib/server/timetable.ts';
 import { frameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
 import { stopFrameView, stopViewHref } from '#lib/site/stopFrame.ts';
@@ -29,7 +25,7 @@ export const load: PageServerLoad = async (event) => {
 	}
 
 	const id = event.params.id;
-	if (!validEntityId(id)) error(404);
+	if (!validStopId(id)) error(404);
 	const { lang, providerId, schedule, provider, patterns } = await event.parent();
 	const scheduledStop = schedule?.stops.find((stop) => stop.id === id);
 	const outsideCurrentTimetable = schedule != null && !scheduledStop;
