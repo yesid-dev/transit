@@ -154,7 +154,8 @@ export function histogramChart(
 	const y = scaleLinear()
 		.domain([0, Math.max(0.01, ...points.map(({ y }) => y))])
 		.nice(4);
-	const yDomain = [0, y.domain()[1]] as const;
+	const [, top = 0.01] = y.domain();
+	const yDomain = [0, top] as const;
 	const axis = choose(locale, 'Minutes against the timetable', 'Minutes par rapport à l’horaire');
 	const { band } = transitTerms[locale];
 	const table: ChartTable = {
@@ -197,7 +198,7 @@ export function histogramChart(
 export function minimumSample(series: RecordSeries, measure: string) {
 	return (
 		series.info?.find((info) => info.id === measure)?.minimum_sample ??
-		(series.info?.length === 1 ? series.info[0].minimum_sample : undefined)
+		(series.info?.length === 1 ? series.info[0]?.minimum_sample : undefined)
 	);
 }
 
@@ -581,8 +582,8 @@ export function trendChart(
 	const rows = dates.map((day, index) => ({
 		id: day,
 		label: trendDate(day, bucket, locale),
-		value: reading(points[index].y, readings.get(day)),
-		detail: network ? reading(reference[index].y, referenceReadings?.get(day)) : undefined,
+		value: reading(points[index]?.y ?? null, readings.get(day)),
+		detail: network ? reading(reference[index]?.y ?? null, referenceReadings?.get(day)) : undefined,
 	}));
 	const values = [...points, ...reference].flatMap(({ y }) => (y === null ? [] : [y]));
 	const low = Math.min(...values, 1);

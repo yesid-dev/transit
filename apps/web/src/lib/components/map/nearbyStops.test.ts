@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { haversineMeters, nearestStops } from './nearbyStops';
+import { defined } from '../../../tests/defined.ts';
 
 const PLACE_DES_ARTS = { lat: 45.5089, lon: -73.5667 };
 const BERRI_UQAM = { lat: 45.5152, lon: -73.5616 };
@@ -31,8 +32,8 @@ describe('nearestStops', () => {
 	it('returns the k closest, ascending by distance, with distanceM attached', () => {
 		const out = nearestStops(PLACE_DES_ARTS, stops, 2);
 		expect(out.map((s) => s.id)).toEqual(['near', 'mid']);
-		expect(out[0].distanceM).toBeLessThan(out[1].distanceM);
-		expect(out[0].distanceM).toBeGreaterThanOrEqual(0);
+		expect(out[0]?.distanceM).toBeLessThan(defined(out[1]).distanceM);
+		expect(out[0]?.distanceM).toBeGreaterThanOrEqual(0);
 	});
 
 	it('excludes stops beyond maxMeters', () => {

@@ -4,6 +4,7 @@ import { captureDisplayState, type CaptureFeed } from '#lib/live/captureSnapshot
 const getRecordAnswer = vi.hoisted(() => vi.fn());
 vi.mock('#lib/server/engine.ts', () => ({ getRecordAnswer }));
 import { load } from './+page.server';
+import { defined } from '../../../../tests/defined.ts';
 
 const key = 'A-1-0742';
 function event(search: string, id = key) {
@@ -86,7 +87,7 @@ it('keeps Live available without fetching the historical sections', async () => 
 		liveTrips: null,
 	});
 	expect(getRecordAnswer).toHaveBeenCalledOnce();
-	expect(getRecordAnswer.mock.calls[0][0].parameters.group).toBe('departure');
+	expect(defined(getRecordAnswer.mock.calls[0])[0].parameters.group).toBe('departure');
 });
 
 it('redirects a confirmed legacy key before asking for the record sections', async () => {

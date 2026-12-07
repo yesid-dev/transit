@@ -98,12 +98,13 @@ export function capturePageHealth(
 		readonly tripFeed?: CaptureSnapshot['feeds'][string] | null;
 	},
 	now: number,
-): FeedHealth[] {
-	return CAPTURE_PAGE_FAMILIES[page].map((family) =>
+): [FeedHealth, ...FeedHealth[]] {
+	const health = (family: CaptureFamily) =>
 		family === 'trip_updates' && sources.tripFeed !== undefined
 			? captureFeedHealth(sources.tripFeed ?? undefined, now)
 			: captureFeedHealth(captureFamily(sources.snapshot ?? null, family), now, {
 					publishedAt: sources.snapshot?.published_at,
-				}),
-	);
+				});
+	const [first, ...rest] = CAPTURE_PAGE_FAMILIES[page];
+	return [health(first), ...rest.map(health)];
 }

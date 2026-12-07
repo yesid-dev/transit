@@ -30,8 +30,7 @@ export function isMarkInCapturedView(camera: MapReportCamera, geometry: Geometry
 	let maxLon = -Infinity;
 	let minLat = Infinity;
 	let maxLat = -Infinity;
-	for (let i = 0; i < coords.length; i++) {
-		const [lon, lat] = coords[i]!;
+	for (const [lon, lat] of coords) {
 		if (lon < minLon) minLon = lon;
 		if (lon > maxLon) maxLon = lon;
 		if (lat < minLat) minLat = lat;

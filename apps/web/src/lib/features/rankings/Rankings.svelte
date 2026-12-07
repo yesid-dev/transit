@@ -752,7 +752,7 @@
 								'The line is the range in which the value would fall about 95 times in 100 for another equal period.',
 								'Le trait indique l’intervalle où la valeur se situerait environ 95 fois sur 100 sur une autre période de même durée.',
 							)
-						: data.range_notes[bounded[0].entry.range.method]?.[locale]}
+						: bounded[0] && data.range_notes[bounded[0].entry.range.method]?.[locale]}
 					{#if bounded.length < rows.length}{t(
 							'A blank range means none is available for that rank.',
 							'Une plage vide signifie qu’aucune n’est disponible pour ce rang.',
@@ -825,7 +825,9 @@
 
 {#snippet about(data: RankingsRecord)}
 	{@const info = data.info[0]}
-	{@const minimum = sampleText(info.ranking_minimum_sample ?? info.minimum_sample, measure, locale)}
+	{@const minimum = info
+		? sampleText(info.ranking_minimum_sample ?? info.minimum_sample, measure, locale)
+		: null}
 	{@const result = settledReference() ?? null}
 	{@const reference = rankingReference(result, data, measure, locale)}
 	<AboutFigures
@@ -853,7 +855,7 @@
 			{
 				key: 'means',
 				label: measureLabel,
-				text: measureMeaning(measure, info.text[locale].definition, locale),
+				text: info ? measureMeaning(measure, info.text[locale].definition, locale) : null,
 			},
 			{
 				key: 'ordering',
@@ -869,7 +871,7 @@
 			{
 				key: 'minimum',
 				label: t('Minimum', 'Minimum'),
-				text: lineRankingFloor(measure, info.ranking_floors?.line, locale) ?? minimum,
+				text: lineRankingFloor(measure, info?.ranking_floors?.line, locale) ?? minimum,
 			},
 			{
 				key: 'comparison',

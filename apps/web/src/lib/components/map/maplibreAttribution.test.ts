@@ -1,5 +1,6 @@
 import { AttributionControl, type Map as MapLibreMap } from 'maplibre-gl';
 import { expect, it, vi } from 'vitest';
+import { defined } from '../../../tests/defined.ts';
 
 const licence = 'https://creativecommons.org/licenses/by/4.0/';
 const attribution =
@@ -33,7 +34,9 @@ it.each(['custom', 'source'] as const)(
 			expect(details.hasAttribute('open')).toBe(true);
 			expect(details.hasAttribute('onload')).toBe(false);
 			expect(details.hasAttribute('ontoggle')).toBe(false);
-			const [unsafe, safe] = content.querySelectorAll('a');
+			const links = content.querySelectorAll('a');
+			const unsafe = defined(links[0], 'the unsafe link');
+			const safe = defined(links[1], 'the safe link');
 			expect(unsafe.hasAttribute('href')).toBe(false);
 			expect(unsafe.hasAttribute('onclick')).toBe(false);
 			expect(safe.getAttribute('href')).toBe(licence);

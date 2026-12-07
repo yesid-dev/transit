@@ -91,8 +91,8 @@ export function dailyScheduledTrips(trips: number, locale: Locale) {
  * Laurier (Saint-Joseph / Berri)" reads "Station Laurier"). A compass word in brackets stays.
  */
 export function terminusName(name: string): string {
-	const bracketed = /^(.*\S)\s*\(([^()]*)\)$/u.exec(name.trim());
-	return bracketed && !compassSign.test(bracketed[2].trim()) ? bracketed[1] : name.trim();
+	const [, place, bracket] = /^(.*\S)\s*\(([^()]*)\)$/u.exec(name.trim()) ?? [];
+	return place !== undefined && !compassSign.test(bracket?.trim() ?? '') ? place : name.trim();
 }
 
 /**
@@ -151,19 +151,21 @@ export function directionName(
 ): string {
 	const name = headsign?.trim().replace(/\s+/gu, ' ');
 	if (!name) return presenterCopy[locale].unknownDirection;
-	const destination = compassDestination.exec(name);
+	const [destination, compassWord = '', destinationPlace = ''] =
+		compassDestination.exec(name) ?? [];
 	if (destination)
-		return `${terminusPlace(destination[2], locale, rule)} (${compassBracket(destination[1], locale)})`;
-	const terminus = /^(.*) \(([^()]*)\)$/u.exec(name);
-	if (terminus && compassSign.test(terminus[2]))
-		return `${terminusPlace(terminus[1], locale, rule)} (${compassBracket(terminus[2], locale)})`;
-	const compass = compassSign.exec(name);
+		return `${terminusPlace(destinationPlace, locale, rule)} (${compassBracket(compassWord, locale)})`;
+	const [terminus, terminusText = '', terminusCompass = ''] =
+		/^(.*) \(([^()]*)\)$/u.exec(name) ?? [];
+	if (terminus && compassSign.test(terminusCompass))
+		return `${terminusPlace(terminusText, locale, rule)} (${compassBracket(terminusCompass, locale)})`;
+	const [compass, sign = '', after] = compassSign.exec(name) ?? [];
 	if (compass) {
 		const key =
-			{ east: 'est', west: 'ouest', north: 'nord', south: 'sud' }[compass[1].toLowerCase()] ??
-			compass[1].toLowerCase();
-		const word = compassWords[key][place][locale === 'fr' ? 1 : 0];
-		return compass[2] ? `${word} ${compass[2].trim()}` : word;
+			{ east: 'est', west: 'ouest', north: 'nord', south: 'sud' }[sign.toLowerCase()] ??
+			sign.toLowerCase();
+		const word = compassWords[key]?.[place][locale === 'fr' ? 1 : 0] ?? sign;
+		return after ? `${word} ${after.trim()}` : word;
 	}
 	return terminusPlace(name, locale, rule);
 }
@@ -171,7 +173,7 @@ export function directionName(
 /** "Toward Station Laurier (Est)", "Vers l’est"; `capital = false` for the middle of a sentence. */
 export function towardReading(name: string, locale: Locale, rule?: NameSeparators, capital = true) {
 	const label = presenterCopy[locale].toward(directionName(name, locale, rule));
-	return capital ? label : label[0].toLowerCase() + label.slice(1);
+	return capital ? label : label.charAt(0).toLowerCase() + label.slice(1);
 }
 
 export function lineSubtitle(
@@ -202,7 +204,7 @@ function routeBetween(stops: string[], locale: Locale, afterMode: boolean) {
 		return afterMode ? route : route.charAt(0).toLocaleUpperCase('en') + route.slice(1);
 	}
 	if (stops.length !== 2) return stops.join(' à ');
-	const [from, to] = stops;
+	const [from = '', to = ''] = stops;
 	const start = frenchOf(from, !afterMode);
 	return start ? `${start} à ${to}` : `${from} → ${to}`;
 }

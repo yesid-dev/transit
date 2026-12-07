@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { r2Adapter } from './liveTransport';
+import { defined } from '../../../tests/defined.ts';
 
 vi.mock('$app/env', () => ({ browser: true }));
 
@@ -78,7 +79,7 @@ describe('r2 lazy adapter boundaries', () => {
 		expectOrdinaryValueObject(r2Adapter, Object.keys(PORT_METHODS));
 		const facadeSnapshot = snapshotObject(r2Adapter);
 		for (const [portName, methodNames] of Object.entries(PORT_METHODS)) {
-			const port = facade[portName];
+			const port = defined(facade[portName], portName);
 			expectOrdinaryValueObject(port, methodNames);
 			expectUnchanged(port, snapshotObject(port));
 		}

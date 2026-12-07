@@ -44,7 +44,7 @@ const ROUTE_TYPE_LABELS: Record<number, Record<Locale, string>> = {
 
 /** The plain name of a GTFS route type, or undefined when Transit has no name for it. */
 export function knownRouteTypeLabel(type: number, locale: Locale): string | undefined {
-	return Object.hasOwn(ROUTE_TYPE_LABELS, type) ? ROUTE_TYPE_LABELS[type][locale] : undefined;
+	return Object.hasOwn(ROUTE_TYPE_LABELS, type) ? ROUTE_TYPE_LABELS[type]?.[locale] : undefined;
 }
 
 export function routeTypeLabel(type: number, locale: Locale): string {

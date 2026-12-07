@@ -92,14 +92,15 @@ function embeddedAlertUrl(description: string | null | undefined) {
 		/<a(?:\s+[\w:-]+(?:\s*=\s*(?:"[^"]*"|'[^']*'))?)*\s*>/gi,
 	)) {
 		const attr = [...tag.matchAll(/\s+([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g)].find(
-			(match) => match[1].toLowerCase() === 'href',
+			(match) => match[1]?.toLowerCase() === 'href',
 		);
 		const href = (attr?.[2] ?? attr?.[3] ?? '').replace(
 			/&(#x[\da-f]+|#\d+|[a-z][a-z\d]*);/gi,
 			(entity, key: string) => {
-				if (!key.startsWith('#')) return Object.hasOwn(entities, key) ? entities[key] : entity;
+				if (!key.startsWith('#'))
+					return Object.hasOwn(entities, key) ? (entities[key] ?? entity) : entity;
 				const code =
-					key[1].toLowerCase() === 'x' ? parseInt(key.slice(2), 16) : Number(key.slice(1));
+					key.charAt(1).toLowerCase() === 'x' ? parseInt(key.slice(2), 16) : Number(key.slice(1));
 				return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
 			},
 		);

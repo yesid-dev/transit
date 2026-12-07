@@ -923,7 +923,7 @@
 												display.columns.map(({ id }, index) => ({
 													key: row.id + '/' + id,
 													heading: recordDate(id, locale),
-													rows: [{ label: row.label, value: row.cells[index].name }],
+													rows: [{ label: row.label, value: row.cells[index]?.name ?? '' }],
 												})),
 											)}
 										/>
@@ -986,11 +986,12 @@
 									families.filter(({ since }) => since === date).length * 2 > families.length,
 							)}
 							{#if result.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
-							{#if dates.size === 1}
+							{@const [only] = dates}
+							{#if dates.size === 1 && only !== undefined}
 								<p>
 									{t(
-										`Every measure last changed on ${longDate(families[0].since, locale)}.`,
-										`Toutes les mesures ont changé pour la dernière fois le ${longDate(families[0].since, locale)}.`,
+										`Every measure last changed on ${longDate(only, locale)}.`,
+										`Toutes les mesures ont changé pour la dernière fois le ${longDate(only, locale)}.`,
 									)}
 									{t(
 										`The record starts ${longDate(start, locale)} and is rebuilt each night, after the service day closes.`,

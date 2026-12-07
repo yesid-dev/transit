@@ -55,9 +55,9 @@ it('starts all detail sections without awaiting the slow line breakdown', async 
 		'reporting',
 		'punctuality',
 	]);
-	await expect(detail.sections[0].answer).resolves.toEqual({ kind: 'answer' });
+	await expect(detail.sections[0]?.answer).resolves.toEqual({ kind: 'answer' });
 	expect(detail.days).toBe(days);
-	expect(detail.sections[1].answer).toBe(pending);
+	expect(detail.sections[1]?.answer).toBe(pending);
 	expect(getVehicleDayAnswers).toHaveBeenCalledExactlyOnceWith(
 		'40061',
 		expect.objectContaining(scope),

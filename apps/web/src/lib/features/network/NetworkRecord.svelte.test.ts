@@ -41,7 +41,7 @@ describe('NetworkRecord on Day 1', () => {
 		// The only card is the Day-1 explanation itself.
 		const cards = view.container.querySelectorAll('[data-slot="record-card"]');
 		expect(cards).toHaveLength(1);
-		expect(cards[0].closest('[data-slot="day-one-record"]')).not.toBeNull();
+		expect(cards[0]?.closest('[data-slot="day-one-record"]')).not.toBeNull();
 		expect(view.container.textContent).not.toMatch(/unavailable|Unavailable/);
 	});
 

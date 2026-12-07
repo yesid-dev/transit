@@ -11,6 +11,7 @@ import {
 	VEHICLE_MARKER_GEOMETRY,
 } from './vehicleSprites';
 import { STALE_CUTOFF_S } from './vehicleProjection';
+import { defined } from '../../../tests/defined.ts';
 
 const EMPTY_FILTER: FilterState = {
 	routes: new Set(),
@@ -40,7 +41,7 @@ const vehicles = [
 
 describe('toVehicleFeatures entity filtering', () => {
 	it('serializes the status body and optional crowding badge for every filter mode with status precedence', () => {
-		const [vehicle] = [
+		const [stateful] = [
 			{
 				id: 'stateful',
 				lat: 45.5,
@@ -50,6 +51,7 @@ describe('toVehicleFeatures entity filtering', () => {
 				updated_utc: '2026-06-15T00:00:00Z',
 			},
 		].map((candidate) => LiveVehicleSchema.parse({ trip: 'assigned-trip', ...candidate }));
+		const vehicle = defined(stateful, 'the stateful vehicle');
 		const cases = [
 			['default', EMPTY_FILTER, '', 1, 'veh-s-on_time'],
 			[
@@ -78,7 +80,7 @@ describe('toVehicleFeatures entity filtering', () => {
 		] as const;
 
 		for (const [name, filter, mark, matched, body] of cases) {
-			const properties = toVehicleFeatures([vehicle], filter).features[0].properties;
+			const properties = toVehicleFeatures([vehicle], filter).features[0]?.properties;
 			expect(properties, name).toMatchObject({ mark, matched, body });
 			expect(properties, `${name} mark property`).toHaveProperty('mark');
 		}
@@ -87,7 +89,7 @@ describe('toVehicleFeatures entity filtering', () => {
 		const nullProperties = toVehicleFeatures([withoutTelemetry], {
 			...EMPTY_FILTER,
 			occupancy: ['full'],
-		}).features[0].properties;
+		}).features[0]?.properties;
 		expect(nullProperties).toMatchObject({ mark: '', matched: 0, body: VEHICLE_ICON });
 		expect(nullProperties).toHaveProperty('mark');
 	});
@@ -123,13 +125,13 @@ describe('toVehicleFeatures entity filtering', () => {
 			showOutOfService: true,
 		});
 		STATUS_CODES.forEach((status, index) => {
-			expect(plain.features[index].properties, status).toMatchObject(statusLook(status));
+			expect(plain.features[index]?.properties, status).toMatchObject(statusLook(status));
 		});
 		expect(plain.features.at(-1)!.properties).toMatchObject({ body: VEHICLE_ICON, mark: '' });
 
 		const ticked = toVehicleFeatures(fleet, { ...EMPTY_FILTER, status: ['late'] });
 		for (const [index, status] of STATUS_CODES.entries()) {
-			const properties = ticked.features[index].properties;
+			const { properties } = defined(ticked.features[index], `the ${status} vehicle`);
 			if (status === 'late') expect(properties, status).toMatchObject(statusLook(status));
 			else expect(properties.matched, status).toBe(0);
 		}
@@ -306,8 +308,8 @@ describe('toVehicleFeatures retired per-vehicle silence fade', () => {
 			silence,
 		).features;
 		const byId = Object.fromEntries(features.map((f) => [f.properties.id, f.properties]));
-		expect(byId.fresh.stale).toBe(0);
-		expect(byId.silent.stale).toBe(1);
+		expect(byId.fresh?.stale).toBe(0);
+		expect(byId.silent?.stale).toBe(1);
 		expect(byId.fresh).not.toHaveProperty('opacity');
 		expect(byId.silent).not.toHaveProperty('silenceAgeS');
 	});
@@ -347,8 +349,8 @@ describe('toVehicleFeatures per-bus staleness flag (S5.1: off reported_utc)', ()
 			serverNow: now,
 		}).features;
 		const byId = Object.fromEntries(features.map((f) => [f.properties.id, f.properties]));
-		expect(byId.fresh.stale).toBe(0);
-		expect(byId.stale.stale).toBe(1);
+		expect(byId.fresh?.stale).toBe(0);
+		expect(byId.stale?.stale).toBe(1);
 	});
 
 	it('falls back to updated_utc for staleness when reported_utc is absent', () => {
@@ -356,10 +358,10 @@ describe('toVehicleFeatures per-bus staleness flag (S5.1: off reported_utc)', ()
 		const [v] = [
 			{ id: 'fallback', lat: 45.5, lon: -73.6, status: 'on_time', updated_utc: oldSnapshot },
 		].map((x) => LiveVehicleSchema.parse({ trip: 'assigned-trip', ...x }));
-		const features = toVehicleFeatures([v], EMPTY_FILTER, new Set(), null, {
+		const features = toVehicleFeatures([defined(v)], EMPTY_FILTER, new Set(), null, {
 			serverNow: now,
 		}).features;
-		expect(features[0].properties.stale).toBe(1);
+		expect(features[0]?.properties.stale).toBe(1);
 	});
 
 	it('reports stale:0 for every bus when no silence context (no clock to measure against)', () => {

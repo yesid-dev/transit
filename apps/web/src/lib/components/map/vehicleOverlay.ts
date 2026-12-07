@@ -286,6 +286,7 @@ export function createVehicleOverlay(
 		const minY = -BOX * 4;
 		const maxX = width + BOX * 4;
 		const maxY = height + BOX * 4;
+		// The loop index stays inside `list`.
 		for (let index = 0; index < list.length; index++) {
 			const feature = list[index]!;
 			if (feature.properties.matched !== 1) continue;
@@ -483,7 +484,8 @@ export function createVehicleOverlay(
 			const [x, y] = Array.isArray(point) ? point : [point.x, point.y];
 			for (let index = hits.length - 1; index >= 0; index--) {
 				const hit = hits[index];
-				if (x >= hit.left && x <= hit.right && y >= hit.top && y <= hit.bottom) return hit.id;
+				if (hit && x >= hit.left && x <= hit.right && y >= hit.top && y <= hit.bottom)
+					return hit.id;
 			}
 			return null;
 		},

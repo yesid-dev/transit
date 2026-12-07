@@ -49,6 +49,7 @@ export const SILENT_FILL_FALLBACK = '#f5f5f5';
 export const SILENT_HALO_TOKEN = 'var(--background)';
 
 export function mapOccupancyColour(code: OccupancyCode) {
+	// Five ramp steps for the five occupancy codes, in the same order.
 	return measureRamps.crowding[OCCUPANCY_CODES.indexOf(code)]!;
 }
 
@@ -258,7 +259,7 @@ export function countStateBadgePaintedPixels(image: ImageData): number {
 	const ratio = image.width / SIZE;
 	let opaquePixels = 0;
 	for (let index = 3; index < image.data.length; index += 4) {
-		if (image.data[index] > 0) opaquePixels += 1;
+		if ((image.data[index] ?? 0) > 0) opaquePixels += 1;
 	}
 	return Number(
 		((opaquePixels / ratio ** 2) * VEHICLE_MARKER_GEOMETRY.stateBadge.scale ** 2).toFixed(6),
@@ -362,6 +363,7 @@ export function bakeVehicleSprites(
 	for (const [level, occupancy] of OCCUPANCY_CODES.entries()) {
 		const fill = vehicleFill(mapOccupancyColour(occupancy), '#7a5fb0');
 		const outline = forced ? vehicleHalo : foreground;
+		// Five ink steps for the five occupancy codes, in the same order.
 		const detail = forced ? vehicleHalo : resolveColor(measureRampInk[level]!, vehicleHalo);
 		const index = queue(vehicleCanvas(fill, outline, detail));
 		for (const status of STATUS_CODES) {
@@ -391,6 +393,8 @@ export function bakeVehicleSprites(
 		stopPinCanvas(resolveColor(STOP_FILL_TOKEN, STOP_FILL_FALLBACK), background),
 	);
 
+	// Every index below came from `queue`, which pushes onto `canvases`, and readSpriteCanvases
+	// returns one image per canvas.
 	const directCanvases = new Map<string, HTMLCanvasElement>();
 	for (const { id, index } of sprites) directCanvases.set(id, canvases[index]!);
 

@@ -15,6 +15,7 @@ import MethodCatalog from './MethodCatalog.svelte';
 import RecordDataHealth from './RecordDataHealth.svelte';
 import { recordDate } from '#lib/site/presenter.ts';
 import { recordState } from './recordStates';
+import { defined } from '../../../tests/defined.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -113,7 +114,9 @@ it.each(['en', 'fr'] as const)('uses the shared state marks in %s', async (local
 	states.forEach((state, index) => {
 		expect(marks[index]).toHaveAttribute('data-record-state', state);
 		expect(marks[index]).toHaveTextContent(recordState(state)[locale]);
-		expect(marks[index].querySelector('[aria-hidden]')).toHaveTextContent(recordState(state).glyph);
+		expect(marks[index]?.querySelector('[aria-hidden]')).toHaveTextContent(
+			recordState(state).glyph,
+		);
 	});
 });
 
@@ -364,13 +367,13 @@ it.each([
 			period,
 			catalog: Promise.resolve<EngineResult<MethodEntry[]>>({ kind: 'answer', answer: catalog }),
 		});
-		const rightGlance = (await screen.findAllByText(label))[0].closest('dl')!;
+		const rightGlance = defined((await screen.findAllByText(label))[0], label).closest('dl')!;
 		expect(rightGlance).toHaveTextContent(expected);
 		expect(rightGlance).not.toHaveTextContent(/\b45\b/);
 		unmount();
 
 		const withoutLineFloor: MethodEntry[] = [
-			{ ...catalog[0], ranking_floors: undefined },
+			{ ...defined(catalog[0]), ranking_floors: undefined },
 			{ ...fixtureDelay, id: 'vehicle_reporting_gaps_per_100_hours', ranking_minimum_sample: 10 },
 		];
 		render(MethodCatalog, {
@@ -387,9 +390,10 @@ it.each([
 				answer: withoutLineFloor,
 			}),
 		});
-		const withoutFloorGlance = (
-			await screen.findAllByText(locale === 'fr' ? '30 passages' : '30 stop arrivals')
-		)[0].closest('dl')!;
+		const withoutFloorGlance = defined(
+			(await screen.findAllByText(locale === 'fr' ? '30 passages' : '30 stop arrivals'))[0],
+			'the stop arrival floor',
+		).closest('dl')!;
 		expect(screen.queryByText(label)).toBeNull();
 		expect(withoutFloorGlance).not.toHaveTextContent(/\b10\b/);
 	},
@@ -521,16 +525,16 @@ it('keeps all 400 dates and distinguishes the same date in different years', asy
 		'segment_runs',
 	];
 	const days = Array.from({ length: 400 }, (_, index) => {
-		const sample = fixture.days[index % fixture.days.length];
+		const sample = defined(fixture.days[index % fixture.days.length]);
 		return {
 			...sample,
 			service_date: new Date(Date.UTC(2026, 9, 13 + index)).toISOString().slice(0, 10),
 			tables: Object.fromEntries(
-				kinds.map((kind) => [kind, sample.tables[kind] ?? sample.tables.stop_events]),
+				kinds.map((kind) => [kind, defined(sample.tables[kind] ?? sample.tables.stop_events)]),
 			),
 		};
 	});
-	const dates = { from: days[0].service_date, to: days.at(-1)!.service_date };
+	const dates = { from: defined(days[0]).service_date, to: defined(days.at(-1)).service_date };
 	render(RecordDataHealth, {
 		locale: 'en',
 		url: new URL('https://transit1.yesid.dev/status'),
@@ -684,7 +688,7 @@ it('renders operational diagnostics without broken /measure CSV links', async ()
 		await screen.findByRole('heading', { name: 'Blocks and vehicle shifts', level: 3 }),
 	).toBeVisible();
 	const downloadButtons = screen.getAllByRole('button', { name: 'Download' });
-	await fireEvent.click(downloadButtons[0]);
+	await fireEvent.click(defined(downloadButtons[0], 'the download button'));
 	await screen.findByText('Download the CSV files');
 	const fileList = document.querySelector<HTMLElement>('[data-slot="download-files"]')!;
 	expect(fileList).not.toBeNull();

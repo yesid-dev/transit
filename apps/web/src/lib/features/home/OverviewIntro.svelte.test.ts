@@ -6,6 +6,7 @@ import OverviewIntro from './OverviewIntro.svelte';
 import { delivered, measure, period, ranking } from './overviewRecord.fixture.ts';
 import { previousPeriod } from './overviewRecord.ts';
 import { overviewCopy } from './overviewRecord.copy.ts';
+import { defined } from '../../../tests/defined.ts';
 
 // The shape of a public catalog: a city's name, or [English, French] when the two differ.
 const catalog: Record<string, readonly (string | readonly [string, string])[]> = {
@@ -201,7 +202,7 @@ for (const locale of ['en', 'fr'] as const) {
 			expect(text(list.querySelector('[data-region="bc"]')!)).toBe(copy.rows.bc);
 			// Complete coverage: each province lists exactly its own cities, 39 in all.
 			const listed = Object.values(catalog).map((cities, index) => {
-				const row = list.querySelectorAll('dd')[index];
+				const row = defined(list.querySelectorAll('dd')[index], `the row for province ${index}`);
 				for (const entry of cities) {
 					const city = typeof entry === 'string' ? entry : entry[locale === 'fr' ? 1 : 0];
 					expect(row.textContent).toContain(city);

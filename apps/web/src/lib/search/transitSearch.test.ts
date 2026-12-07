@@ -51,7 +51,7 @@ it('accepts absent sources without inventing results', () => {
 			['', ''],
 			['   ', ''],
 			['---', ''],
-		]) {
+		] as const) {
 			expect(searchTransit({ query }, sources)).toMatchObject({
 				query: folded,
 				groups: [],

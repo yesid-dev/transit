@@ -282,13 +282,14 @@ function createControlledEngine(quantizeMs: number): ControlledEngine {
 					completed.durationSeconds - 1,
 					Math.max(0, Math.ceil(relativeMs / 1000) - 1),
 				);
-				positions[bucket].add(`${sample.coord[0]},${sample.coord[1]}`);
+				positions[bucket]?.add(`${sample.coord[0]},${sample.coord[1]}`);
 			}
 			const stepDistancesM: number[] = [];
 			for (let index = 1; index < completed.samples.length; index += 1) {
-				stepDistancesM.push(
-					planarDistanceM(completed.samples[index - 1].coord, completed.samples[index].coord),
-				);
+				const previous = completed.samples[index - 1];
+				const current = completed.samples[index];
+				if (previous && current)
+					stepDistancesM.push(planarDistanceM(previous.coord, current.coord));
 			}
 			const uploadCount = uploads.length - completed.startUploadIndex;
 			return {

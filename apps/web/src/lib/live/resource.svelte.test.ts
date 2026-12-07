@@ -31,6 +31,7 @@ vi.mock('#lib/stores/refresh.svelte.ts', async () => {
 import { dataRefresh } from '#lib/stores/refresh.svelte.ts';
 import { configureV1Runtime } from './runtime';
 import { createResource } from './resource.svelte';
+import { defined } from '../../tests/defined.ts';
 
 configureV1Runtime({ refresh: dataRefresh });
 
@@ -452,15 +453,15 @@ describe('createResource — cancellation ownership', () => {
 			key = 'B';
 			flushSync();
 			expect(requests.map((request) => request.key)).toEqual(['A', 'B']);
-			expect(requests[0].signal.aborted).toBe(true);
-			expect(requests[1].signal.aborted).toBe(false);
+			expect(requests[0]?.signal.aborted).toBe(true);
+			expect(requests[1]?.signal.aborted).toBe(false);
 
-			requests[0].pending.resolve('stale-A');
+			defined(requests[0]).pending.resolve('stale-A');
 			await Promise.resolve();
 			flushSync();
 			expect(resource.data).toBeNull();
 
-			requests[1].pending.resolve('fresh-B');
+			defined(requests[1]).pending.resolve('fresh-B');
 			await vi.waitFor(() => {
 				flushSync();
 				expect(resource.data).toBe('fresh-B');
@@ -487,8 +488,8 @@ describe('createResource — cancellation ownership', () => {
 			resource.reload();
 			flushSync();
 			expect(signals).toHaveLength(2);
-			expect(signals[0].aborted).toBe(true);
-			expect(signals[1].aborted).toBe(false);
+			expect(signals[0]?.aborted).toBe(true);
+			expect(signals[1]?.aborted).toBe(false);
 		} finally {
 			cleanup();
 		}

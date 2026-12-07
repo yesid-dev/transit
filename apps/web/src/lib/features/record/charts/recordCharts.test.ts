@@ -57,7 +57,7 @@ describe('trend grouping', () => {
 		const week = trendChart(data, 'Trend', 'en', network, false, 'week');
 		expect(week.props.points.map(({ y }) => y)).toEqual([96 / 110, 0, null]);
 		expect(week.props.reference.map(({ y }) => y)).toEqual([55 / 70, null, null]);
-		expect(week.props.samples[0].map(({ value }) => value)).toEqual([
+		expect(week.props.samples[0]?.map(({ value }) => value)).toEqual([
 			'110 stop arrivals',
 			'70 stop arrivals',
 		]);
@@ -383,7 +383,7 @@ describe('record charts', () => {
 	] as const)(
 		'draws low stop values on the network axis and explains a sparse day in %s',
 		(locale, notice) => {
-			const dates = ['2026-11-08', '2026-11-09', '2026-11-10'];
+			const dates = ['2026-11-08', '2026-11-09', '2026-11-10'] as const;
 			const stop = series(
 				cell({ day: dates[0] }, { value: { on_time: 0.204 } }),
 				cell({ day: dates[1] }, { state: 'too_few_to_judge', value: { on_time: 0.26 } }),
@@ -517,8 +517,8 @@ describe('departure stop ladder', () => {
 			true,
 		);
 		expect(chart.props.threshold).toEqual({ value: 300, label: rule });
-		expect(chart.props.stops[0].value).toBe(0);
-		expect(chart.props.stops[1].value).toBe(400);
+		expect(chart.props.stops[0]?.value).toBe(0);
+		expect(chart.props.stops[1]?.value).toBe(400);
 	});
 });
 

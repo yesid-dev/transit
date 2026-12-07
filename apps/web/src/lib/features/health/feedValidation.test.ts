@@ -14,6 +14,7 @@ import {
 	scheduleSampleText,
 } from './feedValidation.ts';
 import { feedValidationPayload } from './feedValidation.fixture.ts';
+import { defined } from '../../../tests/defined.ts';
 
 describe('the feed audit contract', () => {
 	it('reads a published audit and an unaudited city', () => {
@@ -82,13 +83,13 @@ describe('the feed audit contract', () => {
 	it('drops an unsafe link and keeps the rest of the audit', () => {
 		const payload = feedValidationPayload();
 		payload.schedule.validator.source_url = 'javascript:alert(1)';
-		payload.schedule.notices[0].rules_url = 'javascript:alert(2)';
-		payload.realtime.notices[0].rules_url = 'data:text/html,x';
+		defined(payload.schedule.notices[0]).rules_url = 'javascript:alert(2)';
+		defined(payload.realtime.notices[0]).rules_url = 'data:text/html,x';
 		const report = FeedValidationReportSchema.parse(payload);
 		expect(report.schedule.validator.source_url).toBeNull();
-		expect(report.schedule.notices[0].rules_url).toBeNull();
-		expect(report.realtime.notices[0].rules_url).toBeNull();
-		expect(report.schedule.notices[1].rules_url).toMatch(/^https:\/\//);
+		expect(report.schedule.notices[0]?.rules_url).toBeNull();
+		expect(report.realtime.notices[0]?.rules_url).toBeNull();
+		expect(report.schedule.notices[1]?.rules_url).toMatch(/^https:\/\//);
 		expect(report.schedule.notices).toHaveLength(5);
 	});
 });
@@ -184,9 +185,9 @@ describe('the feed audit wording', () => {
 			'en',
 		);
 		expect(missingField).toMatchObject({ code: 'missing_recommended_field', total: 1412 });
-		expect(missingField.samples).toHaveLength(3);
-		expect(foreignKey.samples[0]).toMatch(/csv row number: 90211 · …$/);
-		expect(foreignKey.samples[0]).not.toContain('left out');
+		expect(missingField?.samples).toHaveLength(3);
+		expect(foreignKey?.samples[0]).toMatch(/csv row number: 90211 · …$/);
+		expect(foreignKey?.samples[0]).not.toContain('left out');
 		expect(expired).toMatchObject({ title: 'Expired calendar', samples: [], intervalNote: false });
 	});
 

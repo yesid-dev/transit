@@ -12,16 +12,16 @@ describe('mapLegend', () => {
 			'Position',
 			'Map symbols',
 		]);
-		expect(legend.groups[0].rows.map((row) => [row.label, row.definition])).toEqual([
+		expect(legend.groups[0]?.rows.map((row) => [row.label, row.definition])).toEqual([
 			['Early', `More than 1${NB}min early`],
 			['On time', `1${NB}min early to 5${NB}min late, inclusive`],
 			['Late', `More than 5${NB}min late`],
 			['Delay unknown', 'The live feed gives no delay'],
 		]);
-		expect(legend.groups[0].rows.map((row) => row.mark)).toEqual(
+		expect(legend.groups[0]?.rows.map((row) => row.mark)).toEqual(
 			STATUS_CODES.map((code) => ({ kind: 'status', code })),
 		);
-		expect(legend.groups[1].rows).toEqual([
+		expect(legend.groups[1]?.rows).toEqual([
 			{
 				id: 'not-reporting',
 				mark: { kind: 'stale' },
@@ -29,7 +29,7 @@ describe('mapLegend', () => {
 				definition: `None for 2${NB}min${NB}30${NB}s or more. It can appear with any status.`,
 			},
 		]);
-		expect(legend.groups[2].rows.map((row) => [row.id, row.label, row.definition])).toEqual([
+		expect(legend.groups[2]?.rows.map((row) => [row.id, row.label, row.definition])).toEqual([
 			['heading', 'Direction of travel', null],
 			['stop', 'Stop', null],
 		]);
@@ -43,13 +43,13 @@ describe('mapLegend', () => {
 			'Position',
 			'Symboles de la carte',
 		]);
-		expect(legend.groups[0].rows.map((row) => [row.label, row.definition])).toEqual([
+		expect(legend.groups[0]?.rows.map((row) => [row.label, row.definition])).toEqual([
 			['En avance', 'Plus d’une minute d’avance'],
 			['À l’heure', `D’une minute d’avance à 5${NB}minutes de retard, limites incluses`],
 			['En retard', `Plus de 5${NB}minutes de retard`],
 			['Retard inconnu', 'Le flux en direct n’indique aucun retard'],
 		]);
-		expect(legend.groups[1].rows[0]).toMatchObject({
+		expect(legend.groups[1]?.rows[0]).toMatchObject({
 			label: 'Aucune position récente reçue',
 			definition: `Aucune depuis 2${NB}min${NB}30${NB}s ou plus. Peut accompagner n’importe quel état.`,
 		});
@@ -58,8 +58,8 @@ describe('mapLegend', () => {
 	it('explains crowding colours instead of status when the map is coloured by crowding', () => {
 		const en = mapLegend('en', { colourBy: 'occupancy', staleCutoffS: 150 });
 		expect(en.groups.map((group) => group.id)).toEqual(['occupancy', 'position', 'symbols']);
-		expect(en.groups[0].heading).toBe('Colour shows crowding');
-		expect(en.groups[0].rows.map((row) => [row.mark, row.label, row.definition])).toEqual([
+		expect(en.groups[0]?.heading).toBe('Colour shows crowding');
+		expect(en.groups[0]?.rows.map((row) => [row.mark, row.label, row.definition])).toEqual([
 			[{ kind: 'occupancy', code: 'empty' }, 'Empty', null],
 			[{ kind: 'occupancy', code: 'many_seats' }, 'Many seats available', null],
 			[{ kind: 'occupancy', code: 'few_seats' }, 'Few seats available', null],
@@ -68,8 +68,8 @@ describe('mapLegend', () => {
 		]);
 		expect(en.note).toBe('Zoom in to see each vehicle’s crowding badge.');
 		const fr = mapLegend('fr', { colourBy: 'occupancy', staleCutoffS: 150 });
-		expect(fr.groups[0].heading).toBe('La couleur montre l’occupation');
-		expect(fr.groups[0].rows.map((row) => row.label)).toEqual([
+		expect(fr.groups[0]?.heading).toBe('La couleur montre l’occupation');
+		expect(fr.groups[0]?.rows.map((row) => row.label)).toEqual([
 			'Vide',
 			'Plusieurs places assises libres',
 			'Peu de places assises libres',
@@ -81,7 +81,7 @@ describe('mapLegend', () => {
 
 	it('states the cutoff the map uses for a lagging feed, and none it cannot state', () => {
 		const at = (staleCutoffS: number) =>
-			mapLegend('en', { colourBy: 'status', staleCutoffS }).groups[1].rows[0].definition;
+			mapLegend('en', { colourBy: 'status', staleCutoffS }).groups[1]?.rows[0]?.definition;
 		expect(at(180)).toBe(`None for 3${NB}min or more. It can appear with any status.`);
 		expect(at(45)).toBe(`None for 45${NB}s or more. It can appear with any status.`);
 		for (const broken of [Number.NaN, Number.POSITIVE_INFINITY, 0, -30])

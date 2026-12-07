@@ -73,7 +73,7 @@ describe('vectorStyleFromBasemap (Protomaps schema)', () => {
 
 	it('registers one pmtiles:// vector source under the basemap id with the zoom range', () => {
 		const src = style.sources[BASEMAP_SOURCE_ID];
-		expect(src.type).toBe('vector');
+		expect(src?.type).toBe('vector');
 		expect((src as { url: string }).url).toBe(`pmtiles://${FILE.url}`);
 		expect((src as { minzoom?: number }).minzoom).toBe(0);
 		expect((src as { maxzoom?: number }).maxzoom).toBe(15);

@@ -39,7 +39,7 @@
 	const summary = $derived(view.measures.length > 1 ? view.group.summary : undefined);
 	const open = $derived(openDisclosures[id] ?? true);
 	const notesId = $derived(
-		`${view.measures.length === 1 ? view.measures[0].entry.id : view.group.id}-notes`,
+		`${view.measures.length === 1 ? (view.measures[0]?.entry.id ?? view.group.id) : view.group.id}-notes`,
 	);
 	const notesOpen = $derived(openDisclosures[notesId] ?? false);
 

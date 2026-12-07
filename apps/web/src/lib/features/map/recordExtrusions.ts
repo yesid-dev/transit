@@ -144,9 +144,14 @@ export function corridorProfiles(
 		)
 			continue;
 		const points = geometry.coordinates
-			.filter(([x, y], i, path) => i === 0 || x !== path[i - 1]![0] || y !== path[i - 1]![1])
+			.filter(([x, y], i, path) => {
+				const previous = path[i - 1];
+				return !previous || x !== previous[0] || y !== previous[1];
+			})
 			.map(mercator);
-		if (points.length < 2) continue;
+		const first = points[0];
+		const last = points.at(-1);
+		if (points.length < 2 || !first || !last) continue;
 		const rawHeight = heightOf(mark);
 		if (!Number.isFinite(rawHeight)) continue;
 		const step = (recordRampStep(MAP_RECORD_STATE.measured, mark.value, rampMode) ?? 0) as
@@ -167,8 +172,8 @@ export function corridorProfiles(
 		};
 		corridors.push(corridor);
 		for (const [index, key] of [
-			[starts, endpointKey(points[0]!)],
-			[ends, endpointKey(points.at(-1)!)],
+			[starts, endpointKey(first)],
+			[ends, endpointKey(last)],
 		] as const) {
 			const existing = index.get(key);
 			if (existing) existing.push(corridor);
@@ -245,13 +250,14 @@ export function corridorProfiles(
 		const end = endHeight.get(corridor) ?? value * DEAD_END_TIP_SCALE;
 		const distances = [0];
 		const normals: Point[] = [];
+		// `distances` gains one entry per point, so both neighbours of a loop index exist.
 		for (let i = 1; i < points.length; i++) {
 			const a = points[i - 1]!,
 				b = points[i]!;
 			distances.push(distances[i - 1]! + Math.hypot(b[0] - a[0], b[1] - a[1]));
 			normals.push(normal(a, b));
 		}
-		const total = distances.at(-1)!;
+		const total = distances.at(-1) ?? 0;
 		if (total <= 0) continue;
 		const heightAt = (t: number) => {
 			if (t <= 0.5) {
@@ -267,6 +273,8 @@ export function corridorProfiles(
 		};
 		const stations: CorridorStation[] = [];
 		const sectionSteps = 10;
+		// `distances` has one entry per point, every corridor keeps at least two points (checked when
+		// it was built), and `i - 1` is read only once the first section has passed (i > 0).
 		for (let i = 0, step = 1; i < points.length; i++) {
 			const point = points[i]!;
 			const before = normals[i - 1] ?? (from ? normal(from.points.at(-2)!, point) : normals[0]!);

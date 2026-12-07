@@ -358,7 +358,7 @@ export function rankedNoun(
 
 export function classText(key: string, locale: Locale, classes: string[] = []) {
 	if (key === 'all') return choose(locale, 'All lines', 'Toutes les lignes');
-	const [type, pattern] = key.split(':');
+	const [type = '', pattern] = key.split(':');
 	const service =
 		pattern === 'night'
 			? choose(locale, 'Night lines', 'Lignes de nuit')

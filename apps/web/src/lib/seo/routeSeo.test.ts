@@ -267,7 +267,7 @@ describe('breadcrumbItemsForHead', () => {
 	});
 
 	it('emits unprefixed EN URLs and an empty array off-detail', () => {
-		expect(breadcrumbItemsForHead('/lines/1', 'en', ORIGIN)[1].url).toBe(`${ORIGIN}/lines`);
+		expect(breadcrumbItemsForHead('/lines/1', 'en', ORIGIN)[1]?.url).toBe(`${ORIGIN}/lines`);
 		expect(breadcrumbItemsForHead('/network', 'en', ORIGIN)).toEqual([]);
 	});
 });

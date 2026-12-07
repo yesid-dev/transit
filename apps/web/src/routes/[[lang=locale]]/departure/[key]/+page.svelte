@@ -352,13 +352,15 @@
 			<div id={section} class="min-w-0" class:typical-delay={section === 'delay'}>
 				{#snippet dayChoices()}
 					{#if section === 'stops'}
+						{@const earlier = dates[start - 1]}
+						{@const later = dates[start + 7]}
 						<!-- On paper the card stamp names the chosen date; the date links stay on screen. -->
 						<nav
 							class="flex flex-wrap gap-2 print:hidden"
 							aria-label={t('Service date', 'Date de service')}
 						>
-							{#if start > 0}
-								<Button href={dateHref(dates[start - 1])} variant="outline" class="min-h-11"
+							{#if start > 0 && earlier}
+								<Button href={dateHref(earlier)} variant="outline" class="min-h-11"
 									>{t('Earlier dates', 'Dates précédentes')}</Button
 								>
 							{/if}
@@ -371,8 +373,8 @@
 									aria-label={longDate(day, data.lang)}>{compactServiceDay(day, data.lang)}</Button
 								>
 							{/each}
-							{#if dates[start + 7]}
-								<Button href={dateHref(dates[start + 7])} variant="outline" class="min-h-11"
+							{#if later}
+								<Button href={dateHref(later)} variant="outline" class="min-h-11"
 									>{t('Later dates', 'Dates suivantes')}</Button
 								>
 							{/if}

@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { defined } from '../../tests/defined.ts';
 
 const workers = vi.hoisted(() => ({ env: {} as Record<string, unknown> }));
 vi.mock('cloudflare:workers', () => workers);
@@ -47,7 +48,7 @@ it('shares the health probe and observes engine recovery after the failure memo'
 	expect(second.status).toBe(503);
 	expect(await first.json()).toMatchObject({ proxy: 'ok', engine: 'unavailable' });
 	expect(fetch).toHaveBeenCalledTimes(1);
-	expect(fetch.mock.calls[0][0].url).toBe('https://data.yesid.dev/v2/health');
+	expect(defined(fetch.mock.calls[0])[0].url).toBe('https://data.yesid.dev/v2/health');
 	await vi.advanceTimersByTimeAsync(4_001);
 	const recovered = await request();
 	expect(recovered.status).toBe(200);

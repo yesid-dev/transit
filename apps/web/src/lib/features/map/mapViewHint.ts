@@ -62,7 +62,7 @@ export function parseMapViewHint(
 	if (parts.length !== 5 || !parts.every((part) => PART.test(part))) return null;
 	const values = parts.map(Number);
 	if (!values.every(Number.isFinite)) return null;
-	const [lon, lat, zoom, bearing, pitch] = values;
+	const [lon = NaN, lat = NaN, zoom = NaN, bearing = NaN, pitch = NaN] = values;
 	if (!isInsideBounds(lat, lon, publishedBounds ?? [-180, -90, 180, 90])) return null;
 	if (zoom < MAP_VIEW_MIN_ZOOM || zoom > MAP_VIEW_MAX_ZOOM) return null;
 	if (bearing < -180 || bearing > 180) return null;

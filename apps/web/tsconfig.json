@@ -4,6 +4,7 @@
 	"exclude": ["src/service-worker"],
 	"compilerOptions": {
 		"rewriteRelativeImportExtensions": false,
-		"allowImportingTsExtensions": true
+		"allowImportingTsExtensions": true,
+		"noUncheckedIndexedAccess": true
 	}
 }

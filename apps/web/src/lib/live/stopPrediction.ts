@@ -14,7 +14,10 @@ export function uniqueDirectionHeadsigns(
 		byDirection.set(dir, names);
 	}
 	return Object.fromEntries(
-		[...byDirection].flatMap(([dir, names]) => (names.size === 1 ? [[dir, [...names][0]]] : [])),
+		[...byDirection].flatMap(([dir, names]) => {
+			const [name] = names;
+			return names.size === 1 && name !== undefined ? [[dir, name] as const] : [];
+		}),
 	);
 }
 

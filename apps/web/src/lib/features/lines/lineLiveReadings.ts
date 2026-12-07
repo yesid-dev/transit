@@ -146,8 +146,8 @@ export function firstTripAhead(
 			.filter(({ measure }) => measure === 'first_trip')
 			.map(({ scheduled_departure }) => scheduled_departure),
 	);
-	if (times.size !== 1) return null;
 	const [first] = times;
+	if (times.size !== 1 || first === undefined) return null;
 	const clock = serviceClockParts(first);
 	if (!clock) return null;
 	const minutes = Number(part('hour')) * 60 + Number(part('minute'));

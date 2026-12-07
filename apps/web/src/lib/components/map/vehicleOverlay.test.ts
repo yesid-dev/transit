@@ -16,10 +16,17 @@ import {
 	type VehicleSpriteReceipt,
 } from './vehicleSprites';
 import { OCCUPANCY_CODES } from '#lib/schemas/types.ts';
+import { defined } from '../../../tests/defined.ts';
 
 const FULL = occupancyBadgeIconId('full');
 
 type PaintCall = { kind: string; id?: string; values?: number[]; opacity?: number };
+
+/** The horizontal centre of a drawn sprite, from its [left, top, size] values. */
+function centreOf(values: readonly number[] | undefined) {
+	const [left, , size] = defined(values, 'the sprite position');
+	return defined(left, 'the sprite left edge') + defined(size, 'the sprite size') / 2;
+}
 
 function image(id: string, width = 52, height = 52): ImageData {
 	return { width, height, id } as unknown as ImageData;
@@ -221,8 +228,7 @@ describe('vehicle moving foreground', () => {
 		// Vehicle 'a' sits at x 400, with an offset when the crowding badge is drawn.
 		const silentCentreX = (zoom: number) => {
 			painted(zoom);
-			const [left, , size] = calls.find((call) => call.id === SILENT_ICON)!.values!;
-			return left + size / 2;
+			return centreOf(calls.find((call) => call.id === SILENT_ICON)?.values);
 		};
 		const { offset, pairedOffset } = VEHICLE_MARKER_GEOMETRY.silentBadge;
 		expect(silentCentreX(12.9)).toBeCloseTo(400 + offset[0], 3);
@@ -255,8 +261,7 @@ describe('vehicle moving foreground', () => {
 		]);
 		// The stale marker uses its standalone offset while crowding badges are hidden.
 		const scale = 0.78 + (1.3 - 0.78) / 4;
-		const [left, , size] = sprites.at(-1)!.values!;
-		expect(left + size / 2).toBeCloseTo(
+		expect(centreOf(sprites.at(-1)?.values)).toBeCloseTo(
 			420 + VEHICLE_MARKER_GEOMETRY.silentBadge.offset[0] * scale,
 			3,
 		);
@@ -356,8 +361,7 @@ describe('vehicle moving foreground', () => {
 		expect(sprites[0]?.values?.[2]).toBeCloseTo(26 * 1.04, 3);
 		expect(sprites[1]?.values?.[2]).toBeCloseTo(26 * 1.04, 3);
 		expect(sprites[2]?.values?.[2]).toBeCloseTo(26 * 1.04 * 0.6, 3);
-		const [markLeft, , markSize] = sprites[2]!.values!;
-		expect(markLeft + markSize / 2).toBeCloseTo(
+		expect(centreOf(sprites[2]?.values)).toBeCloseTo(
 			400 + VEHICLE_MARKER_GEOMETRY.stateBadge.offset[0] * 1.04,
 			3,
 		);
@@ -377,8 +381,7 @@ describe('vehicle moving foreground', () => {
 			['mark-a', 1],
 			[SILENT_ICON, 1],
 		]);
-		const [pairedLeft, , pairedSize] = recovered[2]!.values!;
-		expect(pairedLeft + pairedSize / 2).toBeCloseTo(
+		expect(centreOf(recovered[2]?.values)).toBeCloseTo(
 			400 + VEHICLE_MARKER_GEOMETRY.stateBadge.pairedOffset[0] * 1.04,
 			3,
 		);

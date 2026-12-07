@@ -25,8 +25,9 @@ export function inViewSentence(
 		(status) => statuses[status] > 0,
 	);
 	if (!parts.length) return `${noun}.`;
-	if (parts.length === 1 && statuses[parts[0]!] === total) {
-		const word = words[parts[0]!];
+	const [only] = parts;
+	if (parts.length === 1 && only && statuses[only] === total) {
+		const word = words[only];
 		if (total === 1) return `${noun}, ${word}.`;
 		return french
 			? `${noun}\u00a0: ${parts[0] === 'unknown' ? 'retard inconnu pour tous' : `tous ${word}`}.`

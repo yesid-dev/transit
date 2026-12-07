@@ -5,6 +5,7 @@ import type { Vehicle, VehiclesFile } from '#lib/schemas/index.ts';
 import { buildMapReportView, mapReportFilterTokens } from './mapReports';
 import { MAP_REPORT_CSV_COLUMNS, mapReportsCsv } from './mapReportsCsv';
 import type { MapReportCamera } from './mapReportCamera';
+import { defined } from '../../../tests/defined.ts';
 
 const NOW = Date.parse('2026-11-16T21:00:00Z');
 const camera: MapReportCamera = {
@@ -134,7 +135,10 @@ describe('map report CSV', () => {
 				filters: mapReportFilterTokens(filter),
 			}).csv,
 		);
-		expect(JSON.parse(row.active_filters)).toEqual(['route:a;stop:b', 'vehicle:bus,branch']);
+		expect(JSON.parse(defined(row.active_filters))).toEqual([
+			'route:a;stop:b',
+			'vehicle:bus,branch',
+		]);
 	});
 
 	it('writes the fixed header in the documented order', () => {

@@ -10,7 +10,9 @@ describe('Transit-owned SEO coverage policy', () => {
 			{ siteOrigin: 'https://transit.yesid.dev', indexing: true },
 			{ routeIds, stopIds },
 		);
-		const actual = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
+		const actual = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].flatMap(([, loc]) =>
+			loc ? [loc] : [],
+		);
 		const paths = [
 			...PATHS,
 			...routeIds.map((id) => `/lines/${encodeURIComponent(id)}`),

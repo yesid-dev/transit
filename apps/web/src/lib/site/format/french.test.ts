@@ -7,6 +7,7 @@ import { agencyName, frenchAgency, frenchCityOf } from './agency.ts';
 import { frenchOf, frenchStart } from './french.ts';
 import { blocksNotPublished, liveFeedNotPublishedForLines } from './gaps.ts';
 import { lineSubtitle } from './routes.ts';
+import { defined } from '../../../tests/defined.ts';
 
 describe('French forms of names Transit did not write', () => {
 	it.each([
@@ -120,7 +121,7 @@ describe('the city form before the Engine sends it', () => {
 		});
 
 	it('reads the form bundled with the build, and the Engine wins once it sends one', () => {
-		const known = publishedNetworks[0];
+		const known = defined(publishedNetworks[0], 'a published network');
 		expect(known.labels.fr.city_of).toMatch(/^(?:de |du |des |d’)/u);
 		const undeclared = catalogCity(known.id, { city: known.labels.fr.city, operator: 'X' });
 		expect(frenchCityOf(undeclared)).toBeNull();

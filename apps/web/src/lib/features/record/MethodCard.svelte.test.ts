@@ -4,6 +4,7 @@ import type { MethodEntry } from '#lib/server/engine.ts';
 import catalog from '../../../../e2e/method-catalog.json';
 import MethodCard from './MethodCard.svelte';
 import { buildMethodViews, methodGroups } from './methodCatalogText.ts';
+import { defined } from '../../../tests/defined.ts';
 
 const fixtureDelay = catalog.find(({ id }) => id === 'fixture_delay') as MethodEntry;
 
@@ -38,7 +39,10 @@ it('renders a multi-measure family card, invokes disclosure callbacks, and jumps
 	expect(within(family).getByRole('heading', { level: 3, name: 'Early share' })).toBeVisible();
 	expect(within(family).getByRole('heading', { level: 3, name: 'Late share' })).toBeVisible();
 
-	const sharedLink = within(family).getAllByRole('link', { name: 'the on-time share' })[0];
+	const sharedLink = defined(
+		within(family).getAllByRole('link', { name: 'the on-time share' })[0],
+		'the shared measure link',
+	);
 	await fireEvent.click(sharedLink, { ctrlKey: true });
 	expect(onJump).not.toHaveBeenCalled();
 	await fireEvent.click(sharedLink);
@@ -56,7 +60,7 @@ it('maps the on_time family id to family-on_time with localized heading', () => 
 	const byId = new Map(entries.map((entry) => [entry.id, entry]));
 
 	render(MethodCard, {
-		view: views[0],
+		view: defined(views[0], 'the first method view'),
 		byId,
 		locale: 'fr',
 		permalinkLabel: 'Lien vers cette section',

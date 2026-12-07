@@ -83,7 +83,7 @@ describe('toRouteLineFeatures', () => {
 			false,
 			true,
 		]);
-		expect(features[0].geometry).toEqual(route161.directions?.[0].shape);
+		expect(features[0]?.geometry).toEqual(route161.directions?.[0]?.shape);
 	});
 
 	it('assigns unique variant keys when one route has duplicate GTFS direction ids', () => {
@@ -252,7 +252,7 @@ describe('addRouteLineLayers', () => {
 			['==', ['get', 'selected'], 0],
 		];
 		expect(layers[1]).toMatchObject({ filter: ['!', railOnly], layout: { 'line-cap': 'round' } });
-		expect(layers[1].paint).not.toHaveProperty('line-dasharray');
+		expect(layers[1]?.paint).not.toHaveProperty('line-dasharray');
 		// Round caps add half a width to both ends of a dash and close the gap at the network view.
 		expect(layers[2]).toMatchObject({
 			type: 'line',
@@ -261,10 +261,10 @@ describe('addRouteLineLayers', () => {
 			layout: { 'line-cap': 'butt' },
 			paint: { 'line-dasharray': [2, 3] },
 		});
-		const routePaint = (layers[1].paint ?? {}) as Record<string, unknown>;
+		const routePaint = (layers[1]?.paint ?? {}) as Record<string, unknown>;
 		expect(JSON.stringify(routePaint['line-width'])).toContain('selected');
 		expect(usesTopLevelZoomExpression(routePaint['line-width'])).toBe(true);
-		const casingPaint = (layers[0].paint ?? {}) as Record<string, unknown>;
+		const casingPaint = (layers[0]?.paint ?? {}) as Record<string, unknown>;
 		expect(usesTopLevelZoomExpression(casingPaint['line-width'])).toBe(true);
 		expect(layers[3]).toMatchObject({
 			type: 'line',

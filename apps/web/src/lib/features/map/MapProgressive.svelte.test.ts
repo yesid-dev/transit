@@ -105,7 +105,7 @@ describe('MapProgressive automatic live boot', () => {
 			for (const [id, city, stem] of [
 				['stm', 'Montréal', 'montreal'],
 				['octranspo', 'Ottawa', 'ottawa'],
-			]) {
+			] as const) {
 				harness.provider = id;
 				harness.city = city;
 				harness.posters = `/map/basemap-${stem}-posters.json`;

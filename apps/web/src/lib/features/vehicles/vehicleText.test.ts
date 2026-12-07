@@ -125,7 +125,7 @@ it.each([
 			'not_measured',
 			'not_measured',
 		]);
-		expect(days[0].report).toEqual({ value: hours + ' h', fraction: 1 });
+		expect(days[0]?.report).toEqual({ value: hours + ' h', fraction: 1 });
 		expect(days[1]).toMatchObject({
 			dateLabel: expect.stringContaining(noReport),
 			report: { value: '◇', fraction: 0 },
@@ -155,7 +155,7 @@ it.each([
 		'not_measured',
 		'not_reporting',
 	]);
-	expect(days[3].dateLabel).toContain(said);
+	expect(days[3]?.dateLabel).toContain(said);
 });
 
 it.each([
@@ -186,7 +186,7 @@ it.each([
 			'not_measured',
 			'not_measured',
 		]);
-		expect(days[1].dateLabel).toContain(said);
+		expect(days[1]?.dateLabel).toContain(said);
 	},
 );
 

@@ -92,7 +92,7 @@ export function routeDirectionVariants(
 
 	return directions.map((direction, index) => {
 		const stops = orderedStops(direction);
-		const base = bases[index];
+		const base = baseVariantKey(route.id, direction, stops);
 		const key = (baseCounts.get(base) ?? 0) > 1 ? `${base}:${index}` : base;
 		const firstStop = stops[0] ?? null;
 		const lastStop = stops.at(-1) ?? null;

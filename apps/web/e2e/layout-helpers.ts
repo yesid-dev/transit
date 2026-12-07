@@ -187,7 +187,9 @@ export async function textDefects(page: Page, within = 'body') {
 				const tops = [...range.getClientRects()]
 					.filter((r) => r.width > 0)
 					.map((r) => Math.round(r.top));
-				if (tops.some((top) => Math.abs(top - tops[0]) > 2)) report('broken-word', el, match[0]);
+				const [first] = tops;
+				if (tops.some((top) => Math.abs(top - (first ?? top)) > 2))
+					report('broken-word', el, match[0]);
 			}
 		}
 		return findings;

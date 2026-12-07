@@ -18,6 +18,7 @@ import {
 	CaptureScopeRefreshing,
 } from './captureSnapshot';
 import { configureV1Runtime } from './runtime';
+import { defined } from '../../tests/defined.ts';
 
 const env = vi.hoisted(() => ({ browser: true }));
 vi.mock('$app/env', () => env);
@@ -94,7 +95,7 @@ const scoped = captureTripScopeSchema.parse({
 
 describe('capture-backed Live projection', () => {
 	it('retains optional timetable values in live trip scopes', () => {
-		const [trip] = scoped.trip_updates;
+		const trip = defined(scoped.trip_updates[0], 'the trip report');
 		const update = {
 			...trip,
 			trip_headsign: 'Terminus Est',
@@ -129,15 +130,15 @@ describe('capture-backed Live projection', () => {
 	});
 
 	it('carries the timetable first departure to the trip, and none from an older publication', () => {
-		const [trip] = scoped.trip_updates;
+		const trip = defined(scoped.trip_updates[0], 'the trip report');
 		const start = now / 1000 - 600;
 		const update = { ...trip, scheduled_start: start, scheduled_origin: 'stop-0' };
 		const parsed = captureTripScopeSchema.parse({ ...scoped, trip_updates: [update] });
-		expect(captureTrips(parsed, now).trips[trip.trip_id].first_departure).toEqual({
+		expect(captureTrips(parsed, now).trips[trip.trip_id]?.first_departure).toEqual({
 			stop: 'stop-0',
 			departure: start,
 		});
-		expect(captureTrips(scoped, now).trips[trip.trip_id].first_departure).toBeUndefined();
+		expect(captureTrips(scoped, now).trips[trip.trip_id]?.first_departure).toBeUndefined();
 	});
 
 	it('projects optional silent rows and evidence while the prior reader drops added facts', () => {
@@ -147,7 +148,11 @@ describe('capture-backed Live projection', () => {
 			non_responding: 1,
 			feeds: {
 				...snapshot.feeds,
-				positions: { ...snapshot.feeds.positions, expected_every_seconds: 20, bytes: 1280 },
+				positions: {
+					...defined(snapshot.feeds.positions),
+					expected_every_seconds: 20,
+					bytes: 1280,
+				},
 			},
 			schedule: { captured_at: null, effective_date: '2026-11-23', bytes: 123456 },
 			silent_trips: [
@@ -225,7 +230,7 @@ describe('capture-backed Live projection', () => {
 	});
 
 	it('keeps no capture, unsupported capabilities and stale capture separate', () => {
-		const feed = snapshot.feeds.positions;
+		const feed = defined(snapshot.feeds.positions, 'the positions feed');
 		expect(feedState(undefined, now)).toBe('not_tracked');
 		expect(feedState({ ...feed, captured_at: null }, now)).toBe('no_live_data');
 		expect(feedState(feed, now + 59_999)).toBe('live');
@@ -305,7 +310,7 @@ describe('capture-backed Live projection', () => {
 	});
 
 	it('classifies vehicles and stop predictions before rounding and excludes unknown delays', () => {
-		const vehicle = snapshot.vehicle_positions![0];
+		const vehicle = defined(snapshot.vehicle_positions?.[0], 'a vehicle');
 		const positions = [300, 301, -61, null].map((delay, index) => ({
 			...vehicle,
 			id: String(index),
@@ -316,8 +321,8 @@ describe('capture-backed Live projection', () => {
 			on_time_pct: 33,
 			status_dist: { early: 1, on_time: 1, late: 1, unknown: 1 },
 		});
-		const report = scoped.trip_updates[0];
-		const stop = report.stops[0];
+		const report = defined(scoped.trip_updates[0], 'the trip report');
+		const stop = defined(report.stops[0], 'the first stop');
 		for (const [delay, status] of [
 			[300, 'on_time'],
 			[301, 'late'],
@@ -340,14 +345,14 @@ describe('capture-backed Live projection', () => {
 			[300, 'on_time'],
 			[301, 'late'],
 		] as const) {
-			const report = scoped.trip_updates[0];
+			const report = defined(scoped.trip_updates[0], 'the trip report');
 			const next = {
 				...scoped,
 				trip_updates: [
 					{
 						...report,
 						delay,
-						stops: [{ ...report.stops[0], departure_delay: delay }],
+						stops: [{ ...defined(report.stops[0]), departure_delay: delay }],
 					},
 				],
 			};

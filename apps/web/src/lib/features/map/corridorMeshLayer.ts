@@ -116,7 +116,7 @@ export function buildCorridorMesh(
 	colours: ReadonlyMap<string, RGB>,
 ): CorridorMeshData {
 	const ordered = [...profiles].sort((a, b) => a.step - b.step || a.maxHeight - b.maxHeight);
-	const origin = ordered[0]!.stations[0]!.center;
+	const origin = ordered[0]?.stations[0]?.center ?? [0, 0];
 	const rows = ordered.reduce((total, profile) => total + profile.stations.length, 0);
 	const vertices = new Float32Array(rows * 4 * stride);
 	const indices = new Uint32Array(rows * 18);
@@ -244,7 +244,7 @@ export function pickCorridorAt(
 		worldScale,
 		minHalfWidths,
 	} = state;
-	if (!ranges.length || width <= 0 || height <= 0) return undefined;
+	if (!ranges.length || matrix.length < 16 || width <= 0 || height <= 0) return undefined;
 	const px = (2 * point.x) / width - 1;
 	const py = 1 - (2 * point.y) / height;
 	// Intersect the screen ray with the ground and its highest possible roof.
@@ -260,6 +260,7 @@ export function pickCorridorAt(
 		bottom = Math.max(groundY, roofY);
 	const comfortFloor = minHitRadiusPx > 0 && worldScale > 0 ? minHitRadiusPx / worldScale : 0;
 
+	// The matrix has 16 entries: checked on entry.
 	const m0 = matrix[0]!,
 		m1 = matrix[1]!,
 		m2 = matrix[2]!,
@@ -281,6 +282,7 @@ export function pickCorridorAt(
 		let best = Infinity;
 		const rankLift = range.rank * heightScale * CORRIDOR_RANK_WORLD_LIFT;
 		const rankBias = range.rank * CORRIDOR_RANK_DEPTH_BIAS;
+		// buildCorridorMesh writes every vertex a range's indices name, three indices per triangle.
 		for (let i = range.from; i < range.to; i += 3) {
 			const oa = indices[i]! * stride;
 			const ha = Math.max(vertices[oa + 5]!, minHalf);

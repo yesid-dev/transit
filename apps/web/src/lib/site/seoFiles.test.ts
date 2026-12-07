@@ -227,7 +227,7 @@ describe('sitemap entity enumeration', () => {
 		const fr = entries[1];
 		expect(fr).toContain(`<loc>https://transit.yesid.dev/fr/lines/${escaped}</loc>`);
 
-		expect(en.replace(/&(amp|lt|gt|apos|quot);/g, '')).not.toContain('&');
+		expect(en?.replace(/&(amp|lt|gt|apos|quot);/g, '')).not.toContain('&');
 	});
 
 	it('fails soft to static-only when no entity ids are supplied', () => {

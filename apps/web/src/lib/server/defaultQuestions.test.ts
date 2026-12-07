@@ -19,6 +19,7 @@ import {
 import { frameClock, frameHref, presetPeriod } from '#lib/site/frameState.ts';
 import { getScheduleEdition } from './engine.ts';
 import { GET as mapRecord } from '../../routes/api/map-record/+server.ts';
+import { defined } from '../../tests/defined.ts';
 
 const { fetcher } = vi.hoisted(() => ({
 	fetcher: vi.fn(async (_request: Request) => new Response(null, { status: 503 })),
@@ -176,7 +177,7 @@ it('warms the same ranges and questions overnight and in the afternoon on the sa
 
 it('plans every published preset, ranking measure and map reading using the rider question keys', () => {
 	const city = {
-		...providers[0],
+		...defined(providers[0]),
 		record_through: '2026-11-27',
 		lines_without_live_data: [{ route_ids: ['B'], route_types: [] }],
 	};

@@ -27,7 +27,7 @@ export interface BrowserStarterQuery {
 	sql: string;
 }
 
-export const BROWSER_STARTER_QUERIES: readonly BrowserStarterQuery[] = [
+export const BROWSER_STARTER_QUERIES: readonly [BrowserStarterQuery, ...BrowserStarterQuery[]] = [
 	{
 		id: 'on-time-by-line',
 		title: {

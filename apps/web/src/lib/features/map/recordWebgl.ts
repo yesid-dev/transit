@@ -35,6 +35,8 @@ export function applyLocalOriginMatrix(
 	origin: readonly [number, number],
 ): void {
 	out.set(projection);
+	if (projection.length < 16) return;
+	// A 4x4 matrix: 16 entries, checked above.
 	for (let i = 0; i < 4; i++) {
 		out[12 + i] = projection[i]! * origin[0] + projection[4 + i]! * origin[1] + projection[12 + i]!;
 	}
@@ -56,6 +58,8 @@ export function solveHorizontalRay(
 	px: number,
 	py: number,
 ): HorizontalRay | null {
+	if (matrix.length < 16) return null;
+	// A 4x4 matrix: 16 entries, checked above.
 	const a = matrix[0]! - px * matrix[3]!;
 	const b = matrix[4]! - px * matrix[7]!;
 	const c = matrix[1]! - py * matrix[3]!;

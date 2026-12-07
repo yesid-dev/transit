@@ -175,7 +175,7 @@
 		const matching = variants.filter((variant) =>
 			variant.stops?.some((stop) => stop.id === vehicle.next_stop),
 		);
-		return matching.length === 1 ? (matching[0].headsign ?? null) : null;
+		return matching.length === 1 ? (matching[0]?.headsign ?? null) : null;
 	}
 
 	const href = (path: string) => vehicleHref(path, url, locale, city);
@@ -299,8 +299,9 @@
 				({ dir, stops }) =>
 					dir === liveReading.direction_id && stops?.some(({ id }) => id === liveReading.next_stop),
 			) ?? [];
-		if (matching.length !== 1) return undefined;
-		const ordered = [...(matching[0].stops ?? [])].sort((a, b) => a.seq - b.seq);
+		const [only] = matching;
+		if (matching.length !== 1 || !only) return undefined;
+		const ordered = [...(only.stops ?? [])].sort((a, b) => a.seq - b.seq);
 		const nextIndex = ordered.findIndex(({ id }) => id === liveReading.next_stop);
 		const previousId = ordered[nextIndex - 1]?.id;
 		return previousId ? stops?.stops.find(({ id }) => id === previousId) : undefined;

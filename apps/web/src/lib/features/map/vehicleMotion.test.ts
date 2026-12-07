@@ -6,6 +6,7 @@ import type { VehicleFC } from '#lib/components/map/vehicleLayer.ts';
 import type { Vehicle } from '#lib/schemas/index.ts';
 import { LiveVehicleSchema, LiveVehiclesFileSchema, RouteFileSchema } from '#lib/schemas/index.ts';
 import { emptyFilterState } from '#lib/filters/index.ts';
+import { defined } from '../../../tests/defined.ts';
 
 const EPOCH = Date.parse('2026-06-21T12:00:00Z');
 const vehicle = (age = 10, lon = -73.59) =>
@@ -92,7 +93,8 @@ function harness() {
 		getRoute,
 		feed,
 		controller,
-		last: () => frames.at(-1)!.features[0],
+		last: () => defined(frames.at(-1)?.features[0], 'a drawn vehicle'),
+		lon: () => defined(frames.at(-1)?.features[0]?.geometry.coordinates[0], 'a drawn longitude'),
 		pending: () => pending != null,
 		frame(ms: number) {
 			now += ms;
@@ -115,12 +117,9 @@ describe('vehicle motion snapshot interface', () => {
 		const h = harness();
 		h.motion.remember(route);
 		h.feed(30, { ...intent, ttlS: 20 });
-		const start = h.last().geometry.coordinates[0];
+		const start = h.lon();
 		h.frame(10000);
-		expect(h.last().geometry.coordinates[0] - start).toBeCloseTo(
-			100 / (111320 * Math.cos((45.5 * Math.PI) / 180)),
-			5,
-		);
+		expect(h.lon() - start).toBeCloseTo(100 / (111320 * Math.cos((45.5 * Math.PI) / 180)), 5);
 		h.frame(30000);
 		const held = h.last().geometry.coordinates;
 		expect(h.pending()).toBe(false);
@@ -147,11 +146,11 @@ describe('vehicle motion snapshot interface', () => {
 		h.feed(60, { ...intent, stops: [{ id: 'next', lon: -73.589, lat: 45.5 }] }, -73.59, 'a', {
 			next_stop: 'next',
 		});
-		expect(h.last().geometry.coordinates[0]).toBeCloseTo(-73.589, 6);
+		expect(h.lon()).toBeCloseTo(-73.589, 6);
 		expect(h.pending()).toBe(false);
 		h.feed(10, intent, -73.59, 'b', { speed_kmh: null });
 		h.frame(2000);
-		expect(h.last().geometry.coordinates[0]).toBe(-73.589);
+		expect(h.lon()).toBe(-73.589);
 		expect(h.pending()).toBe(false);
 		h.controller.destroy();
 	});
@@ -176,20 +175,20 @@ describe('vehicle motion snapshot interface', () => {
 			}),
 		);
 		h.feed(10, intent, -73.59, 'a', { bearing: 270 });
-		expect(h.last().geometry.coordinates[0]).toBeLessThan(-73.59);
+		expect(h.lon()).toBeLessThan(-73.59);
 		h.controller.destroy();
 	});
 	it('holds a nearby backwards correction until its estimate catches up', () => {
 		const h = harness();
 		h.motion.remember(route);
 		h.feed(10);
-		const held = h.last().geometry.coordinates[0];
+		const held = h.lon();
 		h.feed(0, intent, -73.59, 'b');
 		h.frame(1500);
-		expect(h.last().geometry.coordinates[0]).toBe(held);
+		expect(h.lon()).toBe(held);
 		h.feed(0, intent, -73.59, 'b');
 		h.frame(9000);
-		expect(h.last().geometry.coordinates[0]).toBeGreaterThan(held);
+		expect(h.lon()).toBeGreaterThan(held);
 		h.controller.destroy();
 	});
 	it('jumps for a correction beyond 300 m', () => {
@@ -197,7 +196,7 @@ describe('vehicle motion snapshot interface', () => {
 		h.motion.remember(route);
 		h.feed(10);
 		h.feed(0, intent, -73.581, 'b');
-		expect(h.last().geometry.coordinates[0]).toBeCloseTo(-73.581, 6);
+		expect(h.lon()).toBeCloseTo(-73.581, 6);
 		h.controller.destroy();
 	});
 	it('jumps when a new report uses a different shape even within 300 m', () => {
@@ -223,7 +222,7 @@ describe('vehicle motion snapshot interface', () => {
 			}),
 		);
 		h.feed(0, intent, -73.59, 'b', { bearing: 270 });
-		expect(h.last().geometry.coordinates[0]).toBe(-73.59);
+		expect(h.lon()).toBe(-73.59);
 		h.controller.destroy();
 	});
 	it('eases when Estimated is enabled on the same snapshot', () => {
@@ -231,24 +230,24 @@ describe('vehicle motion snapshot interface', () => {
 		h.motion.remember(route);
 		h.feed(60, { ...intent, preference: 'raw' });
 		h.feed(60);
-		expect(h.last().geometry.coordinates[0]).toBe(-73.59);
+		expect(h.lon()).toBe(-73.59);
 		h.frame(750);
-		const mid = h.last().geometry.coordinates[0];
+		const mid = h.lon();
 		expect(mid).toBeGreaterThan(-73.59);
 		h.frame(750);
-		expect(h.last().geometry.coordinates[0]).toBeGreaterThan(mid);
+		expect(h.lon()).toBeGreaterThan(mid);
 		h.controller.destroy();
 	});
 	it('holds without a shape and eases when the pending shape arrives', async () => {
 		const h = harness();
 		h.feed(10);
-		expect(h.last().geometry.coordinates[0]).toBe(-73.59);
+		expect(h.lon()).toBe(-73.59);
 		expect(h.pending()).toBe(false);
 		await Promise.resolve();
-		expect(h.last().geometry.coordinates[0]).toBe(-73.59);
+		expect(h.lon()).toBe(-73.59);
 		expect(h.pending()).toBe(true);
 		h.frame(750);
-		expect(h.last().geometry.coordinates[0]).toBeGreaterThan(-73.59);
+		expect(h.lon()).toBeGreaterThan(-73.59);
 		h.controller.destroy();
 	});
 	for (const preference of ['raw', 'smooth'] as const) {
@@ -288,7 +287,7 @@ describe('vehicle motion snapshot interface', () => {
 		h.feed();
 		await Promise.resolve();
 		h.frame(1500);
-		const projected = h.last().geometry.coordinates[0];
+		const projected = h.lon();
 		expect(projected).toBeGreaterThan(-73.59);
 		// 10 m/s, age 11 s, constant speed within the publication horizon.
 		const meters = 115;
@@ -302,16 +301,14 @@ describe('vehicle motion snapshot interface', () => {
 		h.motion.remember(route);
 		h.feed();
 		h.frame(1000);
-		const origin = h.last().geometry.coordinates[0];
+		const origin = h.lon();
 		h.feed(0, intent, -73.588, '2026-06-21T12:00:01Z');
-		expect(h.last().geometry.coordinates[0]).toBe(origin);
+		expect(h.lon()).toBe(origin);
 		h.frame(750);
-		expect(h.last().geometry.coordinates[0]).toBeGreaterThan(origin);
-		expect(h.last().geometry.coordinates[0]).toBeLessThan(
-			-73.588 + 17.5 / (111320 * Math.cos((45.5 * Math.PI) / 180)),
-		);
+		expect(h.lon()).toBeGreaterThan(origin);
+		expect(h.lon()).toBeLessThan(-73.588 + 17.5 / (111320 * Math.cos((45.5 * Math.PI) / 180)));
 		h.frame(750);
-		expect(h.last().geometry.coordinates[0]).toBeGreaterThan(-73.588);
+		expect(h.lon()).toBeGreaterThan(-73.588);
 		h.controller.destroy();
 	});
 });
@@ -343,9 +340,9 @@ describe.each(['stm', 'octranspo'])('%s next stop coordinates', () => {
 		h.motion.remember(route);
 		h.feed(60, { ...intent, stops }, -73.59, 'tick', { next_stop: 'stop', ...coordinates });
 		h.frame(1500);
-		expect(h.last().geometry.coordinates[0]).toBeCloseTo(-73.5895, 6);
+		expect(h.lon()).toBeCloseTo(-73.5895, 6);
 		h.frame(10000);
-		expect(h.last().geometry.coordinates[0]).toBeCloseTo(-73.5895, 6);
+		expect(h.lon()).toBeCloseTo(-73.5895, 6);
 		h.controller.destroy();
 	});
 });
@@ -355,9 +352,9 @@ describe('provider lag through the motion controller', () => {
 		const h = harness();
 		h.motion.remember(route);
 		h.feed(110, { ...intent, ttlS: 20, sourceLagS: 60 }, -73.6);
-		const start = h.last().geometry.coordinates[0];
+		const start = h.lon();
 		h.frame(1000);
-		expect(h.last().geometry.coordinates[0]).toBeGreaterThan(start);
+		expect(h.lon()).toBeGreaterThan(start);
 		expect(h.last().properties.stale).toBe(0);
 		h.feed(170, { ...intent, preference: 'raw', ttlS: 20, sourceLagS: 60 });
 		expect(h.last().properties.stale).toBe(0);

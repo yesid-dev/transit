@@ -5,6 +5,7 @@ import type { GeocodeSuggestion } from '#lib/geocode/types.ts';
 import MapNearMeControl from './MapNearMeControl.svelte';
 import MapNearbyStops from './MapNearbyStops.svelte';
 import { copy } from './map.copy';
+import { defined } from '../../../tests/defined.ts';
 
 vi.mock('#lib/live/boot.ts', () => ({ getV1Context: () => ({ manifest: { provider: 'stm' } }) }));
 
@@ -32,12 +33,12 @@ it('debounces, caches and selects suggestions with arrow keys and Enter', async 
 	const { getByRole, getAllByRole, queryByRole } = render(MapNearMeControl, { props });
 	const input = getByRole('combobox', { name: copy.en.nearMeAddressLabel });
 
-	await fireEvent.input(input, { target: { value: results[0].label } });
+	await fireEvent.input(input, { target: { value: defined(results[0]).label } });
 	expect(fetch).not.toHaveBeenCalled();
 	await vi.advanceTimersByTimeAsync(251);
 	await tick();
 	expect(fetch).toHaveBeenCalledTimes(1);
-	const url = new URL(fetch.mock.calls[0][0], 'https://example.test');
+	const url = new URL(defined(fetch.mock.calls[0])[0], 'https://example.test');
 	expect(url.searchParams.get('suggest')).toBe('1');
 	expect(url.searchParams.get('limit')).toBe('4');
 	expect(getAllByRole('option')).toHaveLength(results.length);
@@ -45,7 +46,7 @@ it('debounces, caches and selects suggestions with arrow keys and Enter', async 
 	expect(queryByRole('listbox')).not.toBeInTheDocument();
 
 	await fireEvent.input(input, { target: { value: '' } });
-	await fireEvent.input(input, { target: { value: results[0].label } });
+	await fireEvent.input(input, { target: { value: defined(results[0]).label } });
 	await vi.advanceTimersByTimeAsync(251);
 	expect(fetch).toHaveBeenCalledTimes(1);
 	await fireEvent.keyDown(input, { key: 'ArrowDown' });

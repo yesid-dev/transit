@@ -150,15 +150,13 @@
 							)}
 					time={stamp}
 				/>
-			{:else if readings?.rows.length}
+			{:else if readings?.rows[0]}
+				{@const next = readings.rows[0]}
 				<!-- At zero the answer is the next vehicle, never a big 0. -->
 				<RecordAnswer
 					{locale}
-					value={minuteReading(
-						Math.max(0, Math.ceil((readings.rows[0].predictedAt - now) / 60_000)),
-						locale,
-					)}
-					sentence={nextSentence(readings.rows[0])}
+					value={minuteReading(Math.max(0, Math.ceil((next.predictedAt - now) / 60_000)), locale)}
+					sentence={nextSentence(next)}
 					time={stamp}
 				/>
 			{:else}

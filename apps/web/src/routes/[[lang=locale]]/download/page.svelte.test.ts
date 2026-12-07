@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { downloadLayouts, downloadTables } from '#lib/features/record/downloadTables.ts';
 import { tableName } from '#lib/features/record/dataHealthText.ts';
 import Page from './+page.svelte';
+import { defined } from '../../../tests/defined.ts';
 
 const { language } = vi.hoisted(() => ({ language: { value: 'en' as 'en' | 'fr' } }));
 vi.mock('#lib/i18n/index.ts', async (importOriginal) => ({
@@ -94,7 +95,7 @@ it.each(cases)(
 		});
 		expect(trigger).toHaveAttribute('aria-expanded', 'false');
 		const content = document.getElementById(trigger.getAttribute('aria-controls')!);
-		expect(content).toHaveTextContent(chosen.columns[0]);
+		expect(content).toHaveTextContent(defined(chosen.columns[0]));
 		expect(content).toHaveAttribute('hidden', 'until-found');
 		trigger.click();
 		expect(await screen.findByRole('link', { name: new RegExp(filename) })).toHaveAttribute(
@@ -166,7 +167,7 @@ it.each([
 		'2026-11-19',
 		day,
 	];
-	const period = { from: dates[0], to: day, preset: null };
+	const period = { from: defined(dates[0]), to: day, preset: null };
 	const { container } = render(Page, {
 		props: {
 			data: {
@@ -293,8 +294,8 @@ it.each([
 				data: {
 					providerId: 'stm',
 					city: { city: 'Montréal', operator: 'STM' },
-					period: { from: dates[0], to: dates[dates.length - 1], preset: null },
-					window: { from: dates[0], to: dates[dates.length - 1] },
+					period: { from: defined(dates[0]), to: defined(dates.at(-1)), preset: null },
+					window: { from: defined(dates[0]), to: defined(dates.at(-1)) },
 					methods: null,
 					listing: Promise.resolve({
 						kind: 'answer' as const,

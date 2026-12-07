@@ -227,7 +227,7 @@ export function pickPointColumnAt(
 	minHitRadiusPx = MIN_HIT_RADIUS_PX,
 ): string | undefined {
 	const { items, matrix, width, height, zoom, waits, heightScale, detail } = state;
-	if (!items.length || width <= 0 || height <= 0) return undefined;
+	if (!items.length || matrix.length < 16 || width <= 0 || height <= 0) return undefined;
 	const strokePx = recordStopStrokePixels(zoom, waits);
 	const o0 = recordStopRadiusPixels(zoom, 0, waits) + strokePx;
 	const o1 = recordStopRadiusPixels(zoom, 1, waits) + strokePx;
@@ -235,6 +235,7 @@ export function pickPointColumnAt(
 	const o3 = recordStopRadiusPixels(zoom, 3, waits) + strokePx;
 	const o4 = recordStopRadiusPixels(zoom, 4, waits) + strokePx;
 
+	// The matrix has 16 entries: checked on entry.
 	const m0 = matrix[0]!,
 		m1 = matrix[1]!,
 		m2 = matrix[2]!,
@@ -264,8 +265,7 @@ export function pickPointColumnAt(
 		let comfortRank = -Infinity;
 		let comfortDist = Infinity;
 
-		for (let i = 0; i < items.length; i++) {
-			const item = items[i]!;
+		for (const item of items) {
 			const visible = item.overview ? 1 : detail;
 			if (visible <= 0) continue;
 			const ix = item.x;
@@ -363,8 +363,7 @@ export function pickPointColumnAt(
 	const biasScale =
 		COLUMN_DEPTH_BIAS_FLAT + (COLUMN_DEPTH_BIAS_PITCHED - COLUMN_DEPTH_BIAS_FLAT) * pitchFactor;
 
-	for (let i = 0; i < items.length; i++) {
-		const item = items[i]!;
+	for (const item of items) {
 		const visible = item.overview ? 1 : detail;
 		if (visible <= 0) continue;
 		const ix = item.x;
@@ -516,7 +515,7 @@ export function buildPointColumnInstances(
 	colours: ReadonlyMap<string, RGB>,
 	overview?: ReadonlySet<string>,
 ) {
-	const origin = columns[0]!.center;
+	const origin = columns[0]?.center ?? [0, 0];
 	const total = Math.max(1, columns.length);
 	const rankById = new Map(columns.map((col, index) => [col.id, index / total]));
 	const overviewColumns = overview ? columns.filter(({ id }) => overview.has(id)) : columns;
@@ -600,10 +599,10 @@ export function attachPointColumnMesh(
 			const visibleCount = detail > 0 ? ordered.length : overviewCount;
 			const strokePx = recordStopStrokePixels(lastZoom, waits);
 			const result: PointColumnRenderMark[] = [];
-			for (let i = 0; i < visibleCount; i++) {
-				const item = pickItems[i]!;
+			for (const item of pickItems.slice(0, visibleCount)) {
 				const visible = item.overview ? 1 : detail;
 				if (visible <= 0) continue;
+				// `matrix` is the Float32Array(16) above.
 				const w = matrix[3]! * item.x + matrix[7]! * item.y + matrix[15]!;
 				if (w <= 0) continue;
 				const ndcX = (matrix[0]! * item.x + matrix[4]! * item.y + matrix[12]!) / w;
@@ -644,8 +643,8 @@ export function attachPointColumnMesh(
 			);
 		},
 		updatePaint: (nextColours, nextOutline) => {
-			for (let i = 0; i < ordered.length; i++) {
-				const [r, g, b] = nextColours.get(ordered[i]!.id) ?? [0, 0, 0];
+			for (const [i, column] of ordered.entries()) {
+				const [r, g, b] = nextColours.get(column.id) ?? [0, 0, 0];
 				const base = i * INSTANCE_STRIDE;
 				instanceData[base + 2] = r;
 				instanceData[base + 3] = g;

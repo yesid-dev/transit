@@ -6,6 +6,7 @@ const flags = vi.hoisted(() => ({ PUBLIC_VITALS_ENABLED: 'true' }));
 vi.mock('$app/env/public', () => flags);
 import { describe, expect, it, vi } from 'vitest';
 import { POST } from './+server';
+import { defined } from '../../../tests/defined.ts';
 
 type Handler = typeof POST;
 
@@ -67,7 +68,7 @@ describe('/api/vitals POST handler', () => {
 		expect(res.status).toBe(204);
 		expect(writeDataPoint).toHaveBeenCalledTimes(2);
 
-		const firstArg = writeDataPoint.mock.calls[0][0];
+		const firstArg = defined(writeDataPoint.mock.calls[0])[0];
 		expect(firstArg.indexes).toEqual(['LCP']);
 		expect(firstArg.blobs).toEqual(['LCP', 'good', '/lines/[id]', 'navigate', '4g']);
 		expect(firstArg.doubles).toEqual([1200]);
@@ -78,7 +79,7 @@ describe('/api/vitals POST handler', () => {
 		const { conn, ...noConn } = sample;
 		void conn;
 		await POST(event({ body: JSON.stringify({ samples: [noConn] }), binding: { writeDataPoint } }));
-		expect(writeDataPoint.mock.calls[0][0].blobs[4]).toBeNull();
+		expect(defined(writeDataPoint.mock.calls[0])[0].blobs[4]).toBeNull();
 	});
 
 	it('400 on invalid JSON, never a 500', async () => {
@@ -163,7 +164,7 @@ describe('/api/vitals POST handler', () => {
 			}),
 		);
 		expect(writeDataPoint).toHaveBeenCalledOnce();
-		expect(writeDataPoint.mock.calls[0][0].blobs).toEqual([
+		expect(defined(writeDataPoint.mock.calls[0])[0].blobs).toEqual([
 			'LCP',
 			'good',
 			'/stop/[id]',

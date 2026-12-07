@@ -182,7 +182,7 @@ describe('MapHoverPeek', () => {
 		const lines = container.querySelectorAll('.map-peek-alert');
 		expect(lines).toHaveLength(1);
 		expect(lines[0]).toHaveAttribute('data-severity', 'critical');
-		expect(lines[0].querySelector('.map-peek-alerts-more')).toHaveTextContent('+2 de plus');
+		expect(lines[0]?.querySelector('.map-peek-alerts-more')).toHaveTextContent('+2 de plus');
 		expect(container.querySelector('.map-alerts h3')).toBeNull();
 		expectInert(container);
 	});

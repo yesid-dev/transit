@@ -20,8 +20,8 @@ it('draws the answers that are ready and streams the rest', async () => {
 	await vi.advanceTimersByTimeAsync(READY_WAIT_MS);
 	const result = await ready;
 	expect(result.view).toBe('record');
-	expect(result.record.sections[0].answer).toEqual({ kind: 'answer', value: 1 });
-	expect(result.record.sections[1].answer).toBe(slow);
+	expect(result.record.sections[0]?.answer).toEqual({ kind: 'answer', value: 1 });
+	expect(result.record.sections[1]?.answer).toBe(slow);
 	expect(result.record.network).toBeNull();
 });
 
@@ -92,6 +92,6 @@ it('keeps a settled result the page asks again itself as a promise', async () =>
 		(value) => (value as { kind?: unknown }).kind === 'unreachable',
 	);
 	// Recovery finds a reading by its promise: the unreachable one keeps it; a settled state draws.
-	expect(ready.sections[0].answer).toBe(unreachable);
-	expect(ready.sections[1].answer).toEqual({ kind: 'answer', answer: { state: 'not_measured' } });
+	expect(ready.sections[0]?.answer).toBe(unreachable);
+	expect(ready.sections[1]?.answer).toEqual({ kind: 'answer', answer: { state: 'not_measured' } });
 });

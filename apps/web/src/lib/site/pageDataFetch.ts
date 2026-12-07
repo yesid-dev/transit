@@ -11,7 +11,7 @@ export function pageDataFetch(fetcher: typeof fetch, origin: string): typeof fet
 			url.origin === origin &&
 			(url.pathname.endsWith('/__data.json') || url.pathname.endsWith('.html__data.json')) &&
 			response.ok &&
-			response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() ===
+			response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ===
 				'application/json'
 		) {
 			await response.clone().json();

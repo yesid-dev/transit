@@ -19,8 +19,8 @@ function parseHeadersFileGlobBlock(): Record<string, string> {
 			continue;
 		}
 		if (!inGlob) continue;
-		const m = line.match(/^\s+([A-Za-z-]+):\s*(.+)$/);
-		if (m) out[m[1].toLowerCase()] = m[2].trim();
+		const [, name, value] = line.match(/^\s+([A-Za-z-]+):\s*(.+)$/) ?? [];
+		if (name && value) out[name.toLowerCase()] = value.trim();
 	}
 	return out;
 }

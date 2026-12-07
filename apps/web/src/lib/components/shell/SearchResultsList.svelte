@@ -109,7 +109,8 @@
 	}
 
 	// An exact first row is highlighted as the list shows; otherwise none. Live polls keep the choice.
-	const exactId = $derived(list.exact ? optionId(list.groups[0]!.hits[0]!) : null);
+	const exactHit = $derived(list.exact ? list.groups[0]?.hits[0] : undefined);
+	const exactId = $derived(exactHit ? optionId(exactHit) : null);
 	// A folded query has no "|", so this key changes exactly when the query or exact row does.
 	const rule = $derived(`${list.query}|${exactId}`);
 	$effect.pre(() => {
@@ -141,8 +142,10 @@
 		const at = options.findIndex((option) => option.id === active);
 		const next =
 			at < 0 ? (step > 0 ? 0 : options.length - 1) : (at + step + options.length) % options.length;
-		active = options[next]!.id;
-		options[next]!.scrollIntoView?.({ block: 'nearest' });
+		const option = options[next];
+		if (!option) return;
+		active = option.id;
+		option.scrollIntoView?.({ block: 'nearest' });
 	}
 
 	/** Opens the highlighted row; false when nothing is highlighted. */

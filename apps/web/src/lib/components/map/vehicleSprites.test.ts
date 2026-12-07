@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defined } from '../../../tests/defined.ts';
 import { OCCUPANCY_CODES, STATUS_CODES } from '#lib/schemas/index.ts';
 import { statusVar } from '#lib/components/dataviz/index.ts';
 
@@ -336,7 +337,10 @@ beforeEach(() => {
 				readonly width: number,
 				readonly height: number,
 			) {
-				this.commands = [...canvasRecords.values()][data[0] - 1]!.commands;
+				this.commands = defined(
+					[...canvasRecords.values()][defined(data[0]) - 1],
+					'the canvas that drew this image',
+				).commands;
 				renderedImages.push(this as LoggedImageData);
 			}
 		},

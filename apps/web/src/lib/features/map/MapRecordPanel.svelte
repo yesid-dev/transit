@@ -280,8 +280,7 @@
 		let maxLon = -Infinity;
 		let minLat = Infinity;
 		let maxLat = -Infinity;
-		for (let i = 0; i < coords.length; i++) {
-			const [lon, lat] = coords[i]!;
+		for (const [lon, lat] of coords) {
 			if (lon < minLon) minLon = lon;
 			if (lon > maxLon) maxLon = lon;
 			if (lat < minLat) minLat = lat;
@@ -605,7 +604,7 @@
 			if (!context) return [0, 0, 0] as const;
 			context.fillStyle = resolveColor(colour, mutedInk);
 			context.fillRect(0, 0, 1, 1);
-			const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+			const [red = 0, green = 0, blue = 0] = context.getImageData(0, 0, 1, 1).data;
 			return [red, green, blue] as const;
 		});
 		const outline = resolveColor('var(--foreground)', mutedInk);
@@ -613,7 +612,7 @@
 		if (context) {
 			context.fillStyle = outline;
 			context.fillRect(0, 0, 1, 1);
-			const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+			const [red = 0, green = 0, blue = 0] = context.getImageData(0, 0, 1, 1).data;
 			outlineRgb = [red / 255, green / 255, blue / 255];
 		}
 		return {
@@ -675,6 +674,7 @@
 		setRecordMeasuredLinesHidden?.(map, hide);
 	});
 	function buildPointColumnColours(ramp: typeof paint.ramp) {
+		// `ramp` has one colour per ramp step, and every step names one.
 		return new Map(
 			measuredPointColumns.map(({ id, step }) => {
 				const [r, g, b] = ramp[step]!;
@@ -683,6 +683,7 @@
 		);
 	}
 	function buildCorridorColours(ramp: typeof paint.ramp) {
+		// `ramp` has one colour per ramp step, and every step names one.
 		return new Map(
 			marks.map(({ id, value, state }) => {
 				const step = recordRampStep(state, value, rampMode) ?? 0;

@@ -111,12 +111,12 @@ describe('agency capability checklist', () => {
 		);
 		const en = agencyCapabilities(full, 'en');
 		expect(new Set(Object.values(states(en)))).toEqual(new Set(['published']));
-		expect(en[0].detail).toBe(
+		expect(en[0]?.detail).toBe(
 			'The source runs about 60 s behind real time. A gap counts after 3 min without a reading.',
 		);
 		const fr = agencyCapabilities(full, 'fr');
 		expect(fr[0]).toMatchObject({ label: 'Positions des véhicules', state: 'published' });
-		expect(fr[0].detail).toContain('Une interruption compte après 3');
+		expect(fr[0]?.detail).toContain('Une interruption compte après 3');
 	});
 
 	it('reports partial vehicles, undeclared occupancy and schedule-only modes', () => {
@@ -143,8 +143,8 @@ describe('agency capability checklist', () => {
 			occupancy: 'not_stated',
 			live_lines: 'partial',
 		});
-		expect(items[0].detail).toBe('Sans numéro de véhicule stable.');
-		expect(items[4].detail).toBe(
+		expect(items[0]?.detail).toBe('Sans numéro de véhicule stable.');
+		expect(items[4]?.detail).toBe(
 			'Horaire seulement\u00a0: Métro, Traversier, Taxi collectif et 2 lignes nommées.',
 		);
 	});
@@ -161,7 +161,7 @@ describe('agency capability checklist', () => {
 			vehicle_positions: 'partial',
 			occupancy: 'not_published',
 		});
-		expect(items[0].detail).toBe('Omits stop status, line, and stop.');
+		expect(items[0]?.detail).toBe('Omits stop status, line, and stop.');
 		const fr = agencyCapabilities(
 			city(
 				{ vehicle_positions: true, occupancy: false },
@@ -169,7 +169,7 @@ describe('agency capability checklist', () => {
 			),
 			'fr',
 		);
-		expect(fr[0].detail).toBe('N’inclut pas\u00a0: arrêt.');
+		expect(fr[0]?.detail).toBe('N’inclut pas\u00a0: arrêt.');
 		// Occupancy alone is covered by its own row and does not downgrade vehicle_positions.
 		const occOnly = agencyCapabilities(
 			city(
@@ -178,7 +178,7 @@ describe('agency capability checklist', () => {
 			),
 			'en',
 		);
-		expect(occOnly[0].state).toBe('published');
+		expect(occOnly[0]?.state).toBe('published');
 	});
 
 	it('summarises published, partial, and missing data separately', () => {
