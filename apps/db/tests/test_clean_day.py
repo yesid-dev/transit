@@ -2659,9 +2659,7 @@ def test_clean_day_one_field_fallback_requires_proximity_before_advancing_progre
     zone = ZoneInfo("America/Toronto")
     t12 = datetime.combine(DAY, time(12, 0), zone).astimezone(UTC)
 
-    def _vp(
-        offset_s: int, seq: int, stop_id: str, lat: float, status: int
-    ) -> DayCapture:
+    def _vp(offset_s: int, seq: int, stop_id: str, lat: float, status: int) -> DayCapture:
         ts = t12 + timedelta(seconds=offset_s)
         feed = _feed(ts)
         v = feed.entity.add(id="v1").vehicle
@@ -2870,3 +2868,109 @@ def test_fallback_progress_previous_stop_requires_vehicle_past_previous_toward_m
     assert _fallback_progress_ok(trip, 2, (45.5010, -73.6000), context, day) is True
     # Closer to matched stop s2 (45.5030): accepted directly.
     assert _fallback_progress_ok(trip, 2, (45.5030, -73.6000), context, day) is True
+
+
+def test_clean_day_drops_predictions_published_over_30s_after_predicted_time(
+    tmp_path: Path,
+) -> None:
+    day = DAY
+    zip_path = tmp_path / "demo_past_forecast.zip"
+    rows = (
+        (1, "s1", "45.5000,-73.6000", "12:00:00"),
+        (2, "s2", "45.5020,-73.6000", "12:02:00"),
+        (3, "s3", "45.5040,-73.6000", "12:04:00"),
+        (4, "s4", "45.5060,-73.6000", "12:06:00"),
+        (5, "s5", "45.5080,-73.6000", "12:08:00"),
+    )
+    with ZipFile(zip_path, "w") as archive:
+        archive.writestr("routes.txt", "route_id,route_type\nr1,3\n")
+        archive.writestr("trips.txt", "route_id,service_id,trip_id,direction_id\nr1,s,t1,0\n")
+        archive.writestr(
+            "stops.txt",
+            "stop_id,stop_name,stop_lat,stop_lon\n"
+            + "".join(f"{sid},Stop {seq},{pos}\n" for seq, sid, pos, _ in rows),
+        )
+        archive.writestr(
+            "stop_times.txt",
+            "trip_id,stop_sequence,stop_id,arrival_time,departure_time\n"
+            + "".join(f"t1,{seq},{sid},{t},{t}\n" for seq, sid, _, t in rows),
+        )
+        archive.writestr(
+            "calendar_dates.txt",
+            "service_id,date,exception_type\n"
+            + "".join(f"s,{day + timedelta(days=offset):%Y%m%d},1\n" for offset in range(-1, 2)),
+        )
+    raw = zip_path.read_bytes()
+    context = ArchiveScheduleContext(
+        provider_id="demo",
+        dataset_version_id=1,
+        edition_sha256=sha256(raw).hexdigest(),
+        archive_bytes=raw,
+        service_dates=(day - timedelta(days=1), day, day + timedelta(days=1)),
+        timezone=ZoneInfo("America/Toronto"),
+    )
+    schedules = {d: context for d in (day - timedelta(days=1), day, day + timedelta(days=1))}
+    zone = ZoneInfo("America/Toronto")
+    t12 = datetime.combine(DAY, time(12, 0), zone).astimezone(UTC)
+    base_s = int(t12.timestamp())
+
+    # Capture 1 (12:01:30): valid pre-arrival forecast for stop 2 (12:02:05, pub - est = -35s).
+    tu1 = _feed(t12 + timedelta(seconds=90))
+    u1 = tu1.entity.add(id="u1").trip_update
+    u1.trip.trip_id, u1.trip.start_date = "t1", DAY.strftime("%Y%m%d")
+    u1.vehicle.id = "v1"
+    u1.stop_time_update.add(stop_sequence=2, stop_id="s2").arrival.time = base_s + 125
+
+    # Capture 2 (12:03:00):
+    # - stop 2 gets a retroactive estimate (12:02:15, pub - est = +45s > 30s) -> dropped,
+    #   preserving the earlier 12:02:05 pre-arrival forecast.
+    # - stop 3 gets ONLY a retroactive estimate (12:02:20, pub - est = +40s > 30s) -> dropped.
+    # - stop 4 gets an estimate within the 30s tolerance (12:02:30, pub - est = +30s) -> kept.
+    tu2 = _feed(t12 + timedelta(seconds=180))
+    u2 = tu2.entity.add(id="u2").trip_update
+    u2.trip.trip_id, u2.trip.start_date = "t1", DAY.strftime("%Y%m%d")
+    u2.vehicle.id = "v1"
+    u2.stop_time_update.add(stop_sequence=2, stop_id="s2").arrival.time = base_s + 135
+    u2.stop_time_update.add(stop_sequence=3, stop_id="s3").arrival.time = base_s + 140
+    u2.stop_time_update.add(stop_sequence=4, stop_id="s4").arrival.time = base_s + 150
+
+    # Capture 3 (12:06:00): vehicle passes stops 2, 3, and 4 (arrives at stop 5).
+    vp = _feed(t12 + timedelta(seconds=360))
+    v = vp.entity.add(id="v1").vehicle
+    v.trip.trip_id, v.trip.start_date = "t1", DAY.strftime("%Y%m%d")
+    v.vehicle.id = "v1"
+    v.current_stop_sequence = 5
+    v.stop_id = "s5"
+    v.current_status = VehiclePosition.STOPPED_AT
+    v.position.latitude, v.position.longitude = 45.5080, -73.6000
+
+    captures = [
+        DayCapture(
+            "trip_updates",
+            "trip_updates",
+            t12 + timedelta(seconds=90),
+            "tu1",
+            tu1.SerializeToString(),
+        ),
+        DayCapture(
+            "trip_updates",
+            "trip_updates",
+            t12 + timedelta(seconds=180),
+            "tu2",
+            tu2.SerializeToString(),
+        ),
+        DayCapture(
+            "vehicle_positions",
+            "vehicle_positions",
+            t12 + timedelta(seconds=360),
+            "vp",
+            vp.SerializeToString(),
+        ),
+    ]
+    cleaned = build_clean_day("demo", DAY, schedules, captures)
+    stops = {row[7]: row for row in cleaned.stop_rows()}
+    assert stops[2][12] == "trip_update_passed"
+    assert stops[2][10] == datetime.fromtimestamp(base_s + 125, UTC)
+    assert stops[3][12] == "not_observed"
+    assert stops[4][12] == "trip_update_passed"
+    assert stops[4][10] == datetime.fromtimestamp(base_s + 150, UTC)

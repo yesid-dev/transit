@@ -206,7 +206,8 @@ def _local_matches_remote(path: Path, size: int, remote_md5: str | None) -> bool
     if not file_matches(path, size):
         return False
     if remote_md5 is not None:
-        return md5(path.read_bytes(), usedforsecurity=False).hexdigest() == remote_md5
+        with path.open("rb") as stream:
+            return file_digest(stream, lambda: md5(usedforsecurity=False)).hexdigest() == remote_md5
     return True
 
 
@@ -285,6 +286,19 @@ def _cleanup_empty_staging(root: Path) -> None:
             staging_root.rmdir()
         except OSError:
             pass
+
+
+def _sweep_staging(root: Path) -> None:
+    """Remove leftover staged directories from an interrupted sync run."""
+    staging_root = root / _STAGING_DIR
+    if not staging_root.is_dir():
+        return
+    for entry in list(staging_root.iterdir()):
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink(missing_ok=True)
+    _cleanup_empty_staging(root)
 
 
 def require_space(root: Path, reserve: int, needed: int) -> None:
@@ -445,20 +459,12 @@ def sync(
         hot_city_max_bytes=hot_city_max_bytes,
     )
 
-    def _day_needs_sync(key: str) -> bool:
-        marker = root / key
-        if not marker.is_file():
-            return True
-        if _local_matches_remote(marker, inventory[key], hashes[key]):
-            return False
-        if key in hot_keys:
-            return True
-        # An aged day that is already cold (no local Parquet) updates its manifest in place;
-        # an aged day still holding local Parquet keeps its copy until R2 parity is verified.
-        return not any(marker.parent.glob("*.parquet"))
-
     schedule_files = [key for key in sorted(inventory) if SCHEDULE_FILE_PATTERN.fullmatch(key)]
-    pending = {key: identity for key, identity in days.items() if _day_needs_sync(key)}
+    pending = {
+        key: identity
+        for key, identity in days.items()
+        if not _local_matches_remote(root / key, inventory[key], hashes[key])
+    }
     missing_schedules = [
         key
         for key in schedule_files
@@ -507,6 +513,7 @@ def sync(
         require_space(root, reserve, needed)
         return
 
+    _sweep_staging(root)
     stamp = Store(str(root), version).mirror_stamp()
     # Prune aged hot days first so a nearly full mirror frees space before downloading
     # new days or hydrating re-admitted days.
@@ -677,6 +684,7 @@ def sync_stretches(
     require_space(root, reserve, needed)
     if check:
         return
+    _sweep_staging(root)
     try:
         for key, (city, day) in pending.items():
             payload = remote.run("cat", f"{REMOTE}/{key}")

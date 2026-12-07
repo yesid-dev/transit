@@ -71,6 +71,9 @@ from transit_ops.realtime_decode import (
 # Allow normal GPS and platform-coordinate error on these urban networks while
 # requiring proximity on the scale of a stop, rather than a route segment.
 STOPPED_AT_RADIUS_METRES = 50
+# A forecast whose estimated time already passed by more than this when published is
+# a retroactive estimate rather than a pre-arrival forecast.
+FORECAST_PAST_TOLERANCE_SECONDS = 30
 # Allow two p90 fix intervals at the measured slower feed cadence.
 GPS_ENTRY_MAX_GAP_SECONDS = 160
 # Require several opportunities to see early reporting around departure, even
@@ -569,7 +572,7 @@ def _update(trip: Trip, update: RecordTripUpdate, stamp: int, captured: datetime
         second, event, reported = prediction
         if reported:
             stop.observe(Reading(second, vehicle, "trip_update_reported", event))
-        else:
+        elif stamp - second <= FORECAST_PAST_TOLERANCE_SECONDS:
             stop.prediction = (stamp, second, vehicle, event)
 
 

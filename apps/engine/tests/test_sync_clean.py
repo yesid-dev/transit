@@ -482,12 +482,9 @@ def test_pruning_aged_hot_days_verifies_r2_writes_cold_marker_before_unlink_and_
         assert (day_dir / "stop_events.parquet").is_file()
         assert not (day_dir / COLD_MARKER).exists()
 
-    # Break R2 parity for 11-01 (manifest mismatch) and 11-02 (missing remote Parquet),
+    # Break R2 parity for 11-01 (missing remote manifest) and 11-02 (missing remote Parquet),
     # and corrupt local Parquet on 11-03; only a clean day (11-01 once restored) may prune.
-    orig_m1 = remote.objects["stm/2026-11-01/v3/manifest.json"]
-    remote.objects["stm/2026-11-01/v3/manifest.json"] = _clean_day_objects(
-        "stm", "2026-11-01", payload_size=64, marker=b"tampered"
-    )["stm/2026-11-01/v3/manifest.json"]
+    orig_m1 = remote.objects.pop("stm/2026-11-01/v3/manifest.json")
     saved_stop_2 = remote.objects.pop("stm/2026-11-02/v3/stop_events.parquet")
     local_trip_3 = tmp_path / "stm" / "2026-11-03" / "v3" / "trip_days.parquet"
     orig_local_trip_3 = local_trip_3.read_bytes()
@@ -846,3 +843,94 @@ def test_sync_stretches_replaces_rebuilt_stretch_day_atomically(tmp_path: Path) 
     remote.reads.clear()
     sync_stretches(remote, tmp_path, 0, TODAY)
     assert remote.reads == []
+
+
+def test_sync_replaces_rebuilt_day_outside_hot_window_holding_local_parquet(
+    tmp_path: Path,
+) -> None:
+    from transit_engine.rollups import load_validated_rollup
+    from transit_engine.store import Store
+
+    old_day = _clean_day_objects("stm", "2026-11-01", payload_size=64, marker=b"old1")
+    old_rollup = json.dumps(
+        {
+            "schema_version": 1,
+            "provider": "stm",
+            "service_date": "2026-11-01",
+            "cleaning_version": "3",
+            "manifest_sha256": hashlib.sha256(
+                old_day["stm/2026-11-01/v3/manifest.json"]
+            ).hexdigest(),
+            "tag": "old1",
+        }
+    ).encode()
+    day2 = _clean_day_objects("stm", "2026-11-02", payload_size=64)
+    rollup_key = "rollups/v1/stm/2026-11-01/v3.json"
+    remote = MultiDayCleanBucket({**old_day, **day2, rollup_key: old_rollup})
+
+    # Start with both days hot on disk (2026-11-01 holds local Parquet).
+    sync(remote, tmp_path, 3, reserve=0, hot_days_max=2)
+    day1_dir = tmp_path / "stm/2026-11-01/v3"
+    assert (day1_dir / "stop_events.parquet").is_file()
+    assert not (day1_dir / COLD_MARKER).exists()
+
+    # Rebuild 2026-11-01 in R2 while shrinking the hot window so 2026-11-01 falls outside it.
+    new_day = _clean_day_objects("stm", "2026-11-01", payload_size=64, marker=b"new2")
+    new_manifest = new_day["stm/2026-11-01/v3/manifest.json"]
+    new_sha = hashlib.sha256(new_manifest).hexdigest()
+    new_rollup = json.dumps(
+        {
+            "schema_version": 1,
+            "provider": "stm",
+            "service_date": "2026-11-01",
+            "cleaning_version": "3",
+            "manifest_sha256": new_sha,
+            "tag": "new2",
+        }
+    ).encode()
+    remote.objects.update({**new_day, rollup_key: new_rollup})
+    remote.downloads.clear()
+
+    sync(remote, tmp_path, 3, reserve=0, hot_days_max=1)
+    # 2026-11-01 is atomically replaced with the new manifest + cold marker and no stale Parquet.
+    assert (day1_dir / "manifest.json").read_bytes() == new_manifest
+    assert parse_cold_marker((day1_dir / COLD_MARKER).read_bytes(), new_sha)
+    assert list(day1_dir.glob("*.parquet")) == []
+    assert remote.downloads == [rollup_key]
+    store = Store(str(tmp_path), 3)
+    loaded = load_validated_rollup(store, None, "stm", "3", date(2026, 11, 1), new_sha)
+    assert loaded is not None and loaded["tag"] == "new2"
+
+    # Next run is a pure no-op (not "kept unverified").
+    remote.cat_reads.clear()
+    remote.downloads.clear()
+    sync(remote, tmp_path, 3, reserve=0, hot_days_max=1)
+    assert remote.cat_reads == [] and remote.downloads == []
+
+
+def test_sync_and_sync_stretches_sweep_stale_sync_tmp_from_killed_run(tmp_path: Path) -> None:
+    remote = CleanBucket(tmp_path)
+    sync(remote, tmp_path, 3, 0)
+
+    # Simulate a kill between renameat2 swap and rmtree leaving an old day in .sync-tmp.
+    stale_dir = tmp_path / ".sync-tmp" / "clean-deadbeef"
+    stale_dir.mkdir(parents=True)
+    (stale_dir / "stop_events.parquet").write_bytes(b"stale-day-bytes")
+    (stale_dir / "manifest.json").write_bytes(b"{}")
+
+    # --check stays read-only and does not touch .sync-tmp.
+    sync(remote, tmp_path, 3, 0, check=True)
+    assert stale_dir.is_dir()
+
+    # A real sync sweeps stale .sync-tmp entries even when no new days are pending.
+    sync(remote, tmp_path, 3, 0)
+    assert not (tmp_path / ".sync-tmp").exists()
+
+    # Same sweep runs at the start of sync_stretches.
+    s_remote = StretchBucket(tmp_path, "2026-11-27")
+    sync_stretches(s_remote, tmp_path, 0, TODAY)
+    stale_stretch = tmp_path / ".sync-tmp" / "stretch-deadbeef"
+    stale_stretch.mkdir(parents=True)
+    (stale_stretch / "passes.parquet").write_bytes(b"stale-stretch")
+    sync_stretches(s_remote, tmp_path, 0, TODAY)
+    assert not (tmp_path / ".sync-tmp").exists()
