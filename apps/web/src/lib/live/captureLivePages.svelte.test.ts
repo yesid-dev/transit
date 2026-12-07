@@ -222,7 +222,7 @@ describe('StopLive capture-state parity with c30d15cf, not-published precedence 
 			tripUpdatesPublished: false,
 			oldState: 'stale',
 			mark: 'not_tracked',
-			sentence: 'This network does not publish live trip updates.',
+			sentence: 'Example Transit does not publish live arrival predictions.',
 			stamp: null,
 		},
 		{

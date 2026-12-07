@@ -13,6 +13,8 @@
 	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import {
 		agencyName,
+		livePredictionsNotPublished,
+		onlyTimetableForStopLines,
 		frenchAgency,
 		possessive,
 		noHeadingNote,
@@ -166,15 +168,9 @@
 					time={stamp}
 					state={!tripUpdatesPublished ? 'not_tracked' : late ? 'not_reporting' : 'no_live_data'}
 					sentence={scheduleOnly
-						? t(
-								'Only timetable data is published for the lines serving this stop.',
-								'Seuls les horaires sont publiés pour les lignes qui desservent cet arrêt.',
-							)
+						? onlyTimetableForStopLines(agency, locale)
 						: !tripUpdatesPublished
-							? t(
-									'This network does not publish live trip updates.',
-									'Ce réseau ne publie pas de mises à jour des trajets en direct.',
-								)
+							? livePredictionsNotPublished(agency, locale)
 							: late
 								? late.message
 								: readings

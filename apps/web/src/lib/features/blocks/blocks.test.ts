@@ -18,7 +18,7 @@ describe('blocks helpers', () => {
 		expect(formatLayoverSeconds(600, 'en')).toBe('10 min');
 		expect(formatLayoverSeconds(-120, 'fr')).toContain('Chevauchement');
 		expect(formatTripState('cancelled', 'fr')).toBe('Annulé');
-		expect(formatBlocksReason('requires_v13', 'en')).toContain('not stored');
+		expect(formatBlocksReason('requires_v13', 'en')).toContain('Transit has no blocks');
 		expect(formatBlockTrackingBanner('not_published', 'fr')).toContain('blocs de service');
 		// A gap of the agency names it, and says no field name.
 		const agency = { name: 'Example Transit', frenchOf: 'd’Example Transit' };

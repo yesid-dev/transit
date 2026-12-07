@@ -24,6 +24,7 @@
 		singularCount,
 		agencyName,
 		cityAgency,
+		vehiclesNotTracked,
 		dateRange,
 		daysInService,
 		didNotReport,
@@ -80,7 +81,7 @@
 	import { answered, recordOutcome } from '../record/recordOutcome.ts';
 	import FleetLiveAnswer from './FleetLiveAnswer.svelte';
 	import { vehicleHref } from './vehicleLinks.ts';
-	import { fleetLateSentence, notTracked, sectionTitles } from './vehicleText.ts';
+	import { fleetLateSentence, sectionTitles } from './vehicleText.ts';
 
 	let { data: incomingData }: { data: PageData } = $props();
 	const incoming = $derived({ data: incomingData, location: page.shallow?.url ?? page.url });
@@ -623,7 +624,17 @@
 			/>
 		</FleetLiveAnswer>
 	{:else if untracked}
-		<RecordAnswer listing {locale} value={null} state="not_tracked" sentence={notTracked[locale]} />
+		<RecordAnswer
+			listing
+			{locale}
+			value={null}
+			state="not_tracked"
+			sentence={vehiclesNotTracked(
+				agency,
+				locale,
+				data.provider?.inputs.vehicle_positions !== false,
+			)}
+		/>
 	{:else if outcome.kind === 'pending' || outcome.kind === 'busy'}
 		<RecordPending {locale} shape="answer" busy={outcome.kind === 'busy'} />
 	{:else}

@@ -183,7 +183,7 @@ describe('BlockExplorerScreen', () => {
 		});
 
 		expect(view.getByText('OC Transpo, Ottawa')).toBeTruthy();
-		expect(view.getByText(/ne sont pas encore enregistrés/i)).toBeTruthy();
+		expect(view.getByText(/Transit n’a aucun bloc de service pour cette date/i)).toBeTruthy();
 		expect(view.queryByText(/véhicules ne sont pas suivis/i)).toBeNull();
 	});
 

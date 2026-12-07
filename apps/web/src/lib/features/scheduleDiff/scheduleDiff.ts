@@ -1,6 +1,7 @@
 import { intl, type Locale } from '#lib/i18n/index.ts';
 import type { ScheduleDiff } from '#lib/server/engine.ts';
 import { choose, tally } from '#lib/features/record/recordText.ts';
+import { serviceDateGap } from '#lib/site/presenter.ts';
 
 export function scheduleDiffStatusLabel(
 	status: ScheduleDiff['lines'][number]['status'],
@@ -98,16 +99,6 @@ export function formatEditionNotice(answer: ScheduleDiff, locale: Locale): strin
 			);
 }
 
-const DAY_REASON_COPY: Record<string, [string, string]> = {
-	no_manifest: ['not built yet', 'pas encore construit'],
-	invalid_manifest: ['receipt unreadable', 'reçu illisible'],
-	file_missing: ['schedule file missing', 'fichier d’horaire manquant'],
-	size_mismatch: ['schedule file incomplete', 'fichier d’horaire incomplet'],
-	no_raw_captures: ['no raw live data archive', 'aucune archive de données en direct'],
-	no_schedule_edition: ['no GTFS timetable archived', 'aucun horaire GTFS archivé'],
-	schedule_archive_unreadable: ['GTFS timetable unreadable', 'horaire GTFS illisible'],
-};
-
 export function formatDayReceiptStatus(day: ScheduleDiff['before_day'], locale: Locale): string {
 	const dayType = scheduleDiffDayType(day.day_type, locale);
 	if (day.status === 'present') {
@@ -117,14 +108,13 @@ export function formatDayReceiptStatus(day: ScheduleDiff['before_day'], locale: 
 			`${day.service_date} (${dayType})\u00a0: horaire présent`,
 		);
 	}
-	const reasonPair = day.reason ? DAY_REASON_COPY[day.reason] : undefined;
-	const detail = reasonPair
-		? choose(locale, ...reasonPair)
-		: day.status === 'missing'
-			? choose(locale, 'not built yet', 'pas encore construit')
+	const detail =
+		serviceDateGap(day.reason, locale, 'short') ??
+		(day.status === 'missing'
+			? serviceDateGap('no_manifest', locale, 'short')
 			: day.status === 'incomplete'
-				? choose(locale, 'incomplete build', 'construction incomplète')
-				: choose(locale, 'not measured', 'non mesuré');
+				? serviceDateGap('size_mismatch', locale, 'short')
+				: choose(locale, 'not measured', 'non mesuré'));
 	return choose(
 		locale,
 		`${day.service_date} (${dayType}): ${detail}`,

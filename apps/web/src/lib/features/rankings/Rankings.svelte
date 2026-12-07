@@ -21,12 +21,14 @@
 	import { stopNameFallback } from '#lib/site/absence.ts';
 	import { carryFrameState, frameHref } from '#lib/site/frameState.ts';
 	import {
+		cityAgency,
 		citationSource,
 		countedUnit,
 		dateRange,
 		recordStamp,
 		rowSentence,
 		scheduledClock,
+		vehiclesNotTracked,
 	} from '#lib/site/presenter.ts';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
@@ -462,9 +464,10 @@
 		value={null}
 		state="not_tracked"
 		time={stamp}
-		sentence={t(
-			'Vehicle reporting is not tracked for this network.',
-			'Les signalements des véhicules ne sont pas suivis sur ce réseau.',
+		sentence={vehiclesNotTracked(
+			cityAgency(page.data.provider),
+			locale,
+			page.data.provider?.inputs.vehicle_positions !== false,
 		)}
 	/>
 {/snippet}

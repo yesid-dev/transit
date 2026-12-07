@@ -629,7 +629,9 @@ test('the fleet names untracked data and vehicle sections stream independently',
 }) => {
 	await page.goto('/vehicles?provider=stm&recordFrom=2026-11-10&recordTo=2026-11-16');
 	await expect(page.locator('html[data-hydrated]')).toBeAttached();
-	await expect(page.getByText(/Vehicles are not tracked here/)).toBeVisible();
+	await expect(
+		page.getByText(/’s feed does not give stable vehicle numbers, so vehicles are not tracked\./u),
+	).toBeVisible();
 	const response = await page.goto(
 		'/vehicle/40061?provider=stm&recordFrom=2026-11-09&recordTo=2026-11-15',
 		{ waitUntil: 'commit' },

@@ -34,7 +34,7 @@ describe('scheduleDiff helpers', () => {
 				},
 				'fr',
 			),
-		).toBe('2026-10-29 (Semaine)\u00a0: pas encore construit');
+		).toBe('2026-10-29 (Semaine)\u00a0: aucun bilan de Transit');
 		expect(
 			formatEditionNotice(
 				{

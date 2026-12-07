@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { healthFrom } from '#lib/live/__fixtures__/feedHealth.ts';
 import { lateNotice } from '#lib/live/liveNotice.ts';
 import type { RecordMeasure, RecordSeries } from '#lib/server/engine.ts';
+import { vehiclesNotTracked } from '#lib/site/format/gaps.ts';
 import {
 	assignmentCaution,
 	fleetLateSentence,
-	notTracked,
 	vehicleHeadline,
 	vehicleLastPositionNotice,
 	vehicleNoReportNotice,
@@ -57,8 +57,16 @@ it.each([
 });
 
 it('explains the tracking limit and the influence of assignments in both languages', () => {
-	expect(vehicleRecordState('not_tracked', '', 'en')).toContain('stable vehicle numbers');
-	expect(notTracked.fr).toContain('numéros de véhicule stables');
+	const agency = { name: 'Example Transit', frenchOf: 'de la Société Exemple' };
+	expect(vehicleRecordState('not_tracked', '', 'en', agency)).toBe(
+		'Example Transit’s feed does not give stable vehicle numbers, so vehicles are not tracked.',
+	);
+	expect(vehiclesNotTracked(agency, 'fr')).toBe(
+		'Le flux de la Société Exemple ne fournit pas de numéros de véhicule stables\u00a0: les véhicules ne sont pas suivis.',
+	);
+	expect(vehiclesNotTracked(agency, 'en', false)).toBe(
+		'Example Transit does not publish vehicle positions, so vehicles are not tracked.',
+	);
 	expect(assignmentCaution.en).toContain('lines and hours it is assigned to');
 	expect(assignmentCaution.fr).toContain('lignes et les heures qu’on lui confie');
 });

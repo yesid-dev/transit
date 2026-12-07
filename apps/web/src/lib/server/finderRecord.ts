@@ -27,7 +27,8 @@ export function loadLinesRecord(
 		routeTypes,
 	);
 	const visitorIp = request.headers.get('cf-connecting-ip');
-	if (!period) return null;
+	// A city with no full day yet has no Record to read: the page lists its timetable's lines alone.
+	if (!period || clock.noPublishedRecord) return null;
 	const { punctuality, trips } = readLinesRecord({
 		...period,
 		city,

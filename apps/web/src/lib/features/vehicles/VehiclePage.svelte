@@ -8,7 +8,7 @@
 	import { vehicleTrackingDisabled } from '#lib/site/providerCapabilities.ts';
 	import { choose } from '#lib/features/record/recordText.ts';
 	import AboutLiveFigures from '#lib/features/record/AboutLiveFigures.svelte';
-	import { cityAgency } from '#lib/site/presenter.ts';
+	import { cityAgency, vehiclesNotTracked } from '#lib/site/presenter.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import RecordAnswer from '#lib/features/record/RecordAnswer.svelte';
 	import ScreenTitle from '#lib/features/record/ScreenTitle.svelte';
@@ -20,7 +20,7 @@
 	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import VehicleLive from './VehicleLive.svelte';
 	import { vehicleHref } from './vehicleLinks.ts';
-	import { notTracked, vehicleLines } from './vehicleText.ts';
+	import { vehicleLines } from './vehicleText.ts';
 
 	let {
 		data,
@@ -159,7 +159,11 @@
 										state={notTrackedLive ? 'not_tracked' : 'no_live_data'}
 										{locale}
 										sentence={notTrackedLive
-											? notTracked[locale]
+											? vehiclesNotTracked(
+													cityAgency(data.provider),
+													locale,
+													data.provider?.inputs.vehicle_positions !== false,
+												)
 											: t(
 													'Live reports are temporarily unavailable.',
 													'Les signalements en direct sont temporairement indisponibles.',

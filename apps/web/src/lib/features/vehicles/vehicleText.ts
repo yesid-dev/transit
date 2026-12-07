@@ -8,6 +8,8 @@ import {
 	recordRatio,
 	serviceWeekday,
 	singularCount,
+	vehiclesNotTracked,
+	type AgencyName,
 } from '#lib/site/presenter.ts';
 import type { Locale } from '#lib/i18n/index.ts';
 import { intl } from '#lib/i18n/index.ts';
@@ -18,11 +20,6 @@ import { addIsoDays } from '#lib/record/selection.ts';
 import { recordState } from '#lib/features/record/recordStates.ts';
 import type { Vehicle } from '#lib/schemas/index.ts';
 import { STATUS_LABELS } from '#lib/providers/enumLabels.ts';
-
-export const notTracked = {
-	en: 'Vehicles are not tracked here. The feed does not provide stable vehicle numbers.',
-	fr: 'Les véhicules ne sont pas suivis ici. Le flux ne fournit pas de numéros de véhicule stables.',
-};
 
 export const assignmentCaution = {
 	en: 'A vehicle’s lateness mostly reflects the lines and hours it is assigned to.',
@@ -96,9 +93,14 @@ export function vehicleHeadline(vehicle: Pick<Vehicle, 'status' | 'delay_min'>, 
 	};
 }
 
-export function vehicleReading(answer: RecordMeasure, measure: string, locale: Locale): string {
+export function vehicleReading(
+	answer: RecordMeasure,
+	measure: string,
+	locale: Locale,
+	agency: AgencyName | null = null,
+): string {
 	if (answer.state !== 'measured')
-		return vehicleRecordState(answer.state, answer.state_text[locale], locale);
+		return vehicleRecordState(answer.state, answer.state_text[locale], locale, agency);
 	const value = answer.value[measure];
 	if (value == null) return choose(locale, 'Unknown', 'Inconnu');
 	if (measure === 'vehicle_on_time') return recordPercent(value, locale);
@@ -109,8 +111,13 @@ export function vehicleReading(answer: RecordMeasure, measure: string, locale: L
 		.format(value);
 }
 
-export function vehicleRecordState(state: string | undefined, text: string, locale: Locale) {
-	return state === 'not_tracked' ? notTracked[locale] : text;
+export function vehicleRecordState(
+	state: string | undefined,
+	text: string,
+	locale: Locale,
+	agency: AgencyName | null = null,
+) {
+	return state === 'not_tracked' ? vehiclesNotTracked(agency, locale) : text;
 }
 
 export function vehicleLines(answer: RecordSeries) {

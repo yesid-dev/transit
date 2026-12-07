@@ -98,26 +98,166 @@ export function wheelchairBoardingNotDeclared(agency: AgencyName, locale: Locale
 	);
 }
 
-/**
- * The timetable names no blocks (the chain of trips one vehicle is scheduled to run) on a service
- * date. `then` says what the page does instead: offer the other lookups, or show vehicle shifts.
- */
+/** What the Blocks page does without blocks: offer the other lookups, or show vehicle shifts. */
+function insteadOfBlocks(then: 'lookup' | 'shifts') {
+	return then === 'lookup'
+		? [
+				'Look up a vehicle shift by vehicle number or line instead.',
+				'Consultez plutôt le quart d’un véhicule par son numéro ou par ligne.',
+			]
+		: ['Vehicle shifts are shown instead.', 'Les quarts des véhicules sont affichés à la place.'];
+}
+
+/** The timetable names no blocks (the chain of trips one vehicle runs) on a service date. */
 export function blocksNotPublished(
 	agency: AgencyName | null,
 	locale: Locale,
 	then: 'lookup' | 'shifts',
 ) {
-	const [en, fr] =
-		then === 'lookup'
-			? [
-					'Look up a vehicle shift by vehicle number or line instead.',
-					'Consultez plutôt le quart d’un véhicule par son numéro ou par ligne.',
-				]
-			: ['Vehicle shifts are shown instead.', 'Les quarts des véhicules sont affichés à la place.'];
+	const [en, fr] = insteadOfBlocks(then);
 	return either(
 		locale,
 		`${agency?.name ?? 'The agency'} did not group its trips into blocks in its timetable for this service date. ${en}`,
 		`${agency ? frenchAgency(agency).start : 'La société de transport'} n’a pas regroupé ses trajets en blocs de service dans son horaire à cette date de service. ${fr}`,
+	);
+}
+
+/** Transit has no blocks for a service date, whatever the timetable names. */
+export function blocksNotKept(locale: Locale, then: 'lookup' | 'shifts') {
+	const [en, fr] = insteadOfBlocks(then);
+	return either(
+		locale,
+		`Transit has no blocks for this service date. ${en}`,
+		`Transit n’a aucun bloc de service pour cette date de service. ${fr}`,
+	);
+}
+
+/** Why Transit cannot show one service date: a sentence, and a few words for a date list. */
+const serviceDateGaps = {
+	no_manifest: {
+		sentence: [
+			'Transit has no record for this service date.',
+			'Transit n’a aucun bilan pour cette date de service.',
+		],
+		short: ['no record from Transit', 'aucun bilan de Transit'],
+	},
+	invalid_manifest: {
+		sentence: [
+			'Transit could not check its record for this service date.',
+			'Transit n’a pas pu vérifier son bilan pour cette date de service.',
+		],
+		short: ['Transit could not check its record', 'Transit n’a pas pu vérifier son bilan'],
+	},
+	file_missing: {
+		sentence: [
+			'Transit’s record for this service date is missing a file.',
+			'Il manque un fichier au bilan de Transit pour cette date de service.',
+		],
+		short: ['a file is missing from Transit’s record', 'fichier manquant au bilan de Transit'],
+	},
+	size_mismatch: {
+		sentence: [
+			'Transit’s record for this service date is incomplete.',
+			'Le bilan de Transit pour cette date de service est incomplet.',
+		],
+		short: ['Transit’s record is incomplete', 'bilan de Transit incomplet'],
+	},
+	no_raw_captures: {
+		sentence: [
+			'Transit received no live data for this service date.',
+			'Transit n’a reçu aucune donnée en direct pour cette date de service.',
+		],
+		short: ['Transit received no live data', 'Transit n’a reçu aucune donnée en direct'],
+	},
+	no_schedule_edition: {
+		sentence: [
+			'Transit has no timetable for this service date.',
+			'Transit n’a aucun horaire pour cette date de service.',
+		],
+		short: ['Transit has no timetable', 'Transit n’a aucun horaire'],
+	},
+	schedule_archive_unreadable: {
+		sentence: [
+			'Transit could not read the timetable for this service date.',
+			'Transit n’a pas pu lire l’horaire de cette date de service.',
+		],
+		short: ['Transit could not read the timetable', 'Transit n’a pas pu lire l’horaire'],
+	},
+} as const;
+
+/** The sentence for a service date Transit cannot show, or null for any other reason. */
+export function serviceDateGap(
+	reason: string | null,
+	locale: Locale,
+	form: 'sentence' | 'short' = 'sentence',
+) {
+	if (!reason || !Object.hasOwn(serviceDateGaps, reason)) return null;
+	const [en, fr] = serviceDateGaps[reason as keyof typeof serviceDateGaps][form];
+	return either(locale, en, fr);
+}
+
+/** The agency publishes no vehicle positions at all. */
+export function vehiclePositionsNotPublished(agency: AgencyName | null, locale: Locale) {
+	return either(
+		locale,
+		`${agency?.name ?? 'The agency'} does not publish vehicle positions.`,
+		`${agency ? frenchAgency(agency).start : 'La société de transport'} ne publie pas les positions de ses véhicules.`,
+	);
+}
+
+/** The agency's feed could not tell its vehicles apart on one service date. */
+export function vehicleNumbersNotStable(agency: AgencyName | null, locale: Locale) {
+	return either(
+		locale,
+		`${agency ? possessive(agency.name) : 'The agency’s'} feed did not give stable vehicle numbers on this service date.`,
+		`Le flux ${agency ? frenchAgency(agency).of : 'de la société de transport'} n’a pas fourni de numéros de véhicule stables à cette date de service.`,
+	);
+}
+
+/** Transit received too little of a service date's vehicle positions to measure it. */
+export function vehiclePositionsNotReceived(locale: Locale) {
+	return either(
+		locale,
+		'Transit did not receive vehicle positions for enough of this service date to measure it.',
+		'Transit n’a pas reçu les positions des véhicules pendant une assez grande partie de cette date de service pour la mesurer.',
+	);
+}
+
+/** No vehicle can be followed one by one, for lack of positions or of stable numbers. */
+export function vehiclesNotTracked(
+	agency: AgencyName | null,
+	locale: Locale,
+	positionsPublished = true,
+) {
+	const fr = agency ? frenchAgency(agency) : null;
+	if (!positionsPublished)
+		return either(
+			locale,
+			`${agency?.name ?? 'The agency'} does not publish vehicle positions, so vehicles are not tracked.`,
+			`${fr?.start ?? 'La société de transport'} ne publie pas les positions de ses véhicules\u00a0: les véhicules ne sont pas suivis.`,
+		);
+	return either(
+		locale,
+		`${agency ? possessive(agency.name) : 'The agency’s'} feed does not give stable vehicle numbers, so vehicles are not tracked.`,
+		`Le flux ${fr?.of ?? 'de la société de transport'} ne fournit pas de numéros de véhicule stables\u00a0: les véhicules ne sont pas suivis.`,
+	);
+}
+
+/** The agency publishes no arrival predictions, so a stop has none to show. */
+export function livePredictionsNotPublished(agency: AgencyName, locale: Locale) {
+	return either(
+		locale,
+		`${agency.name} does not publish live arrival predictions.`,
+		`${frenchAgency(agency).start} ne publie pas de prévisions de passage en direct.`,
+	);
+}
+
+/** Every line at a stop is one the agency publishes a timetable for and nothing live. */
+export function onlyTimetableForStopLines(agency: AgencyName, locale: Locale) {
+	return either(
+		locale,
+		`${agency.name} publishes only a timetable for the lines serving this stop.`,
+		`${frenchAgency(agency).start} ne publie qu’un horaire pour les lignes qui desservent cet arrêt.`,
 	);
 }
 

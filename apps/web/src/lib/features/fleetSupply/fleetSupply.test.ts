@@ -105,7 +105,7 @@ describe('fleetSupply helpers', () => {
 		expect(formatSupplyRatio(0.94, 'en')).toBe('94%');
 		expect(formatFleetHours(310.5, 'en')).toBe('310.5 h');
 		expect(formatFleetSupplyReason('unstable_vehicle_ids', 'fr')).toContain(
-			'identifiants de véhicules stables',
+			'numéros de véhicule stables',
 		);
 	});
 });
