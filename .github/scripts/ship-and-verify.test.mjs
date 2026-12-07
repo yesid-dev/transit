@@ -209,17 +209,23 @@ const PRODUCTION = new RegExp(
     String.raw`environment:\s*\n(?:\s+[\w-]+:.*\n)*?\s+name:\s*["']?production\b`,
     String.raw`worker-rollback\.mjs`,
     String.raw`deploy:(?:web|data-proxy)\b`,
+    // The wrangler action deploys from a with: input, outside any run: command.
+    String.raw`cloudflare\/wrangler-action\b`,
   ].join("|"),
 );
 // A wrangler call is safe only when it names staging, is a dry run, or only reads.
-const WRANGLER = /(?:^|[\s/"'=])wrangler(?:\.js)?["']?(?=\s|$)/;
+// wrangler, wrangler.js, or a pinned wrangler@<version> run through npx, bunx or pnpm dlx.
+const WRANGLER = /(?:^|[\s/"'=])wrangler(?:\.js|@[\w.^~<>=*+-]+)?["']?(?=\s|$)/;
 const READ_ONLY = new Set(["whoami", "types", "list", "view", "status", "tail", "--version", "-v", "--help", "-h"]);
 
 function unsafeWrangler(segment) {
   const at = segment.search(WRANGLER);
   if (at < 0) return false;
   const rest = segment.slice(at).replace(WRANGLER, "").trim();
-  if (/(?:^|\s)--env(?:\s+|=)["']?staging["']?(?=\s|$)|(?:^|\s)--dry-run(?=\s|$)/.test(rest)) return false;
+  if (/(?:^|\s)--dry-run(?=\s|$)/.test(rest)) return false;
+  // The last --env wins, so every --env (or -e) in the segment must name staging.
+  const envs = [...rest.matchAll(/(?:^|\s)(?:--env|-e)(?:\s+|=)["']?([^\s"']*)["']?/g)].map(([, env]) => env);
+  if (envs.length > 0 && envs.every((env) => env === "staging")) return false;
   const words = rest.split(/\s+/).filter(Boolean);
   return !words.some((word) => READ_ONLY.has(word));
 }
@@ -276,6 +282,16 @@ test("the production guard reads every trigger form and judges each command on i
     ["on:\n  push:\njobs:\n  x:\n    environment:\n      name: production\n      url: https://transit.yesid.dev\n", /name: production/],
     ["on:\n  push:\njobs:\n  x:\n    environment:\n      url: https://transit.yesid.dev\n      name: 'production'\n", /name: 'production/],
     ["on:\n  push:\njobs:\n  x:\n    environment: \"production\"\n", /environment: "production/],
+    // A pinned wrangler run through a package runner.
+    ["on:\n  push:\n    branches: [main]\n" + steps("bunx wrangler@4.154.0 deploy"), /wrangler@4\.154\.0 deploy/],
+    ["on:\n  push:\n" + steps("npx --yes wrangler@latest versions upload"), /wrangler@latest versions upload/],
+    ["on:\n  push:\n" + steps("pnpm dlx wrangler@4 rollback"), /wrangler@4 rollback/],
+    // The official action deploys from with: command:, with no run: line at all.
+    ["on:\n  push:\n    branches: [main]\njobs:\n  deploy:\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: cloudflare/wrangler-action@v3\n        with:\n          command: deploy\n", /names cloudflare\/wrangler-action/],
+    // The last --env wins: one staging among others is not staging.
+    ["on:\n  push:\n" + steps("wrangler deploy --env staging --env production"), /--env production/],
+    ["on:\n  push:\n" + steps("wrangler deploy --env=staging --env=production"), /--env=production/],
+    ["on:\n  push:\n" + steps("wrangler deploy -e staging -e production"), /-e production/],
   ];
   for (const [source, expected] of flagged) {
     const findings = productionMutations("fixture.yml", source);
@@ -287,6 +303,8 @@ test("the production guard reads every trigger form and judges each command on i
     "on:\n  push:\n" + steps("wrangler deploy --dry-run"),
     "on:\n  push:\n" + steps("wrangler --cwd apps/web deploy --env=staging"),
     "on:\n  push:\n" + steps("wrangler whoami && wrangler deployments list --json"),
+    "on:\n  push:\n" + steps("bunx wrangler@4.154.0 deploy --env staging --env=staging"),
+    "on:\n  push:\n" + steps("npx wrangler@4.154.0 deploy --dry-run --env production"),
     "on:\n  push:\n" + steps("echo transit-data-proxy-staging"),
     "on:\n  push:\njobs:\n  x:\n    environment: staging\n",
     "on:\n  workflow_dispatch:\n" + steps("wrangler deploy --name transit1-web"),
