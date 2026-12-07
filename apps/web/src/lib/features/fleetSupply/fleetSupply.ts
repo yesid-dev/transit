@@ -1,6 +1,13 @@
 import { intl, type Locale } from '#lib/i18n/index.ts';
 import type { FleetSupply } from '#lib/server/engine.ts';
 import { choose, tally } from '#lib/features/record/recordText.ts';
+import {
+	serviceDateGap,
+	vehicleNumbersNotStable,
+	vehiclePositionsNotPublished,
+	vehiclePositionsNotReceived,
+	type AgencyName,
+} from '#lib/site/presenter.ts';
 
 export function formatConcurrency(value: number | null, locale: Locale): string {
 	if (value === null) return choose(locale, 'Not measured', 'Non mesuré');
@@ -47,55 +54,21 @@ export function formatDayType(dayType: FleetSupply['day_type'], locale: Locale):
 	return choose(locale, ...labels[dayType]);
 }
 
-const REASON_COPY: Record<string, [string, string]> = {
-	no_vehicle_positions_feed: [
-		'This network does not publish a live vehicle positions feed.',
-		'Ce réseau ne publie pas de flux de positions de véhicules en direct.',
-	],
-	unstable_vehicle_ids: [
-		'This feed did not publish stable vehicle identifiers on this service date.',
-		'Ce flux n’a pas publié d’identifiants de véhicules stables pour cette date de service.',
-	],
-	capture_gap: [
-		'Vehicle positions were not received for enough of the day to measure it.',
-		'Les positions des véhicules n’ont pas été reçues pendant une assez grande partie de la journée pour la mesurer.',
-	],
-	no_manifest: [
-		'This service date has not been built yet.',
-		'Cette date de service n’est pas encore construite.',
-	],
-	invalid_manifest: [
-		'The clean-day receipt could not be verified.',
-		'Le reçu de la journée propre n’a pas pu être vérifié.',
-	],
-	file_missing: [
-		'One or more clean tables are missing for this service date.',
-		'Une ou plusieurs tables propres manquent pour cette date de service.',
-	],
-	size_mismatch: [
-		'A clean table for this service date is incomplete.',
-		'Une table propre pour cette date de service est incomplète.',
-	],
-	no_raw_captures: [
-		'No raw live data was archived for this service date.',
-		'Aucune donnée brute en direct n’a été archivée pour cette date de service.',
-	],
-	no_schedule_edition: [
-		'No GTFS timetable edition was archived for this service date.',
-		'Aucune édition d’horaire GTFS n’a été archivée pour cette date de service.',
-	],
-	schedule_archive_unreadable: [
-		'The archived GTFS timetable could not be read.',
-		'L’horaire GTFS archivé n’a pas pu être lu.',
-	],
-};
-
-export function formatFleetSupplyReason(reason: string | null, locale: Locale): string {
-	if (reason && REASON_COPY[reason]) return choose(locale, ...REASON_COPY[reason]);
-	return choose(
-		locale,
-		'Fleet supply could not be measured for this service date.',
-		'L’offre de véhicules n’a pas pu être mesurée pour cette date de service.',
+export function formatFleetSupplyReason(
+	reason: string | null,
+	locale: Locale,
+	agency: AgencyName | null = null,
+): string {
+	if (reason === 'no_vehicle_positions_feed') return vehiclePositionsNotPublished(agency, locale);
+	if (reason === 'unstable_vehicle_ids') return vehicleNumbersNotStable(agency, locale);
+	if (reason === 'capture_gap') return vehiclePositionsNotReceived(locale);
+	return (
+		serviceDateGap(reason, locale) ??
+		choose(
+			locale,
+			'Fleet supply could not be measured for this service date.',
+			'L’offre de véhicules n’a pas pu être mesurée pour cette date de service.',
+		)
 	);
 }
 

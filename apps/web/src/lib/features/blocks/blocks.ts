@@ -1,7 +1,12 @@
 import { intl, type Locale } from '#lib/i18n/index.ts';
 import type { BlockShifts } from '#lib/server/engine.ts';
 import { choose } from '#lib/features/record/recordText.ts';
-import { blocksNotPublished, type AgencyName } from '#lib/site/presenter.ts';
+import {
+	blocksNotKept,
+	blocksNotPublished,
+	serviceDateGap,
+	type AgencyName,
+} from '#lib/site/presenter.ts';
 
 export function formatDelaySeconds(seconds: number | null, locale: Locale): string {
 	if (seconds === null) return choose(locale, 'Not observed', 'Non observé');
@@ -52,45 +57,6 @@ export function formatDayType(dayType: BlockShifts['day_type'], locale: Locale):
 	return choose(locale, ...labels[dayType]);
 }
 
-const REASON_COPY: Record<string, [string, string]> = {
-	requires_v13: [
-		'Block IDs are not stored for this service date yet. Vehicle shift lookup by vehicle number or line is still available.',
-		'Les identifiants de bloc ne sont pas encore enregistrés pour cette date de service. La recherche par numéro de véhicule ou par ligne reste disponible.',
-	],
-	entity_not_found: [
-		'No scheduled trips matched this block or vehicle on this service date.',
-		'Aucun trajet prévu ne correspond à ce bloc ou véhicule à cette date de service.',
-	],
-	no_manifest: [
-		'This service date has not been built yet.',
-		'Cette date de service n’est pas encore construite.',
-	],
-	invalid_manifest: [
-		'The clean-day receipt could not be verified.',
-		'Le reçu de la journée propre n’a pas pu être vérifié.',
-	],
-	file_missing: [
-		'One or more clean tables are missing for this service date.',
-		'Une ou plusieurs tables propres manquent pour cette date de service.',
-	],
-	size_mismatch: [
-		'A clean table for this service date is incomplete.',
-		'Une table propre pour cette date de service est incomplète.',
-	],
-	no_raw_captures: [
-		'No raw live data was archived for this service date.',
-		'Aucune donnée brute en direct n’a été archivée pour cette date de service.',
-	],
-	no_schedule_edition: [
-		'No GTFS timetable edition was archived for this service date.',
-		'Aucune édition d’horaire GTFS n’a été archivée pour cette date de service.',
-	],
-	schedule_archive_unreadable: [
-		'The archived GTFS timetable could not be read.',
-		'L’horaire GTFS archivé n’a pas pu être lu.',
-	],
-};
-
 /** Why a day has no blocks to show; a gap of the agency names it. */
 export function formatBlocksReason(
 	reason: string | null,
@@ -98,11 +64,20 @@ export function formatBlocksReason(
 	agency: AgencyName | null = null,
 ): string {
 	if (reason === 'blocks_not_published') return blocksNotPublished(agency, locale, 'lookup');
-	if (reason && REASON_COPY[reason]) return choose(locale, ...REASON_COPY[reason]);
-	return choose(
-		locale,
-		'Block and shift data could not be loaded for this service date.',
-		'Les données de blocs et de quarts n’ont pas pu être chargées pour cette date de service.',
+	if (reason === 'requires_v13') return blocksNotKept(locale, 'lookup');
+	if (reason === 'entity_not_found')
+		return choose(
+			locale,
+			'No scheduled trips matched this block or vehicle on this service date.',
+			'Aucun trajet prévu ne correspond à ce bloc ou véhicule à cette date de service.',
+		);
+	return (
+		serviceDateGap(reason, locale) ??
+		choose(
+			locale,
+			'Block and shift data could not be loaded for this service date.',
+			'Les données de blocs et de quarts n’ont pas pu être chargées pour cette date de service.',
+		)
 	);
 }
 
@@ -111,13 +86,7 @@ export function formatBlockTrackingBanner(
 	locale: Locale,
 	agency: AgencyName | null = null,
 ): string | null {
-	if (tracking === 'not_tracked') {
-		return choose(
-			locale,
-			'Block IDs were not stored for this service date. Showing vehicle shifts directly.',
-			'Les identifiants de bloc n’étaient pas enregistrés pour cette date de service. Affichage direct des quarts par véhicule.',
-		);
-	}
+	if (tracking === 'not_tracked') return blocksNotKept(locale, 'shifts');
 	if (tracking === 'not_published') return blocksNotPublished(agency, locale, 'shifts');
 	return null;
 }

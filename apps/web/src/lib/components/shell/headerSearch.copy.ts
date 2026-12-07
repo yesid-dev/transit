@@ -17,7 +17,6 @@ export const headerSearchCopy = {
 		short: 'Enter a line number or at least two letters.',
 		loading: 'Loading the search index…',
 		unavailable: 'The search index is temporarily unavailable.',
-		notTracked: 'This feed does not track vehicles by number.',
 		showing: (shown: string, total: string) => `Showing ${shown} of ${total}`,
 		more: 'Show more',
 		results: 'Results by kind',
@@ -52,7 +51,6 @@ export const headerSearchCopy = {
 		short: 'Saisissez un numéro de ligne ou au moins deux lettres.',
 		loading: 'Chargement de l’index de recherche…',
 		unavailable: 'L’index de recherche est temporairement indisponible.',
-		notTracked: 'Ce flux ne permet pas de suivre les véhicules par numéro.',
 		showing: (shown: string, total: string) => `${shown} sur ${total}`,
 		more: 'Afficher plus',
 		results: 'Résultats par type',
@@ -92,13 +90,15 @@ export function searchListNotice(
 	query: string,
 	state: 'empty' | 'short' | 'ready',
 	scope: SearchScope = 'all',
+	/** Why vehicles cannot be searched here, naming the agency. */
+	notTracked = '',
 ): string {
 	if (state === 'empty') return '';
 	if (state === 'short') return copy.short;
 	const kinds = scope === 'all' ? (Object.keys(copy.kinds) as SearchKind[]) : [scope];
 	if (kinds.some((kind) => list.unsearched.some((missing) => missing === kind)))
 		return list.indexSettled === false ? copy.loading : copy.unavailable;
-	if (scope === 'vehicle' && list.vehiclesNotTracked) return copy.notTracked;
+	if (scope === 'vehicle' && list.vehiclesNotTracked) return notTracked;
 	if (list.groups.some((group) => group.total > 0 && kinds.some((kind) => kind === group.kind)))
 		return '';
 	const searched = kinds.filter((kind) => kind !== 'vehicle' || !list.vehiclesNotTracked);

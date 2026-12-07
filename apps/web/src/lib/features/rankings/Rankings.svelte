@@ -28,6 +28,7 @@
 		rowSentence,
 		scheduledClock,
 	} from '#lib/site/presenter.ts';
+	import { untrackedVehiclesText } from '#lib/site/providerCapabilities.ts';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
@@ -462,10 +463,7 @@
 		value={null}
 		state="not_tracked"
 		time={stamp}
-		sentence={t(
-			'Vehicle reporting is not tracked for this network.',
-			'Les signalements des véhicules ne sont pas suivis sur ce réseau.',
-		)}
+		sentence={untrackedVehiclesText(page.data.provider, locale)}
 	/>
 {/snippet}
 

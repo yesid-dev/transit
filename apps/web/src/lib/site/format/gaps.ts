@@ -13,11 +13,27 @@ function either(locale: Locale, en: string, fr: string) {
 	return locale === 'fr' ? fr : en;
 }
 
+/**
+ * The agency as the subject of a French sentence, and the words that agree with it: plural for a
+ * declared "des …" form. Before the city is known it is "la société de transport".
+ */
+function frenchSubject(agency: AgencyName | null) {
+	const french = agency ? frenchAgency(agency) : null;
+	return {
+		start: french?.start ?? 'La société de transport',
+		subject: french?.subject ?? 'la société de transport',
+		agree: (singular: string, plural: string) => (french?.plural ? plural : singular),
+	};
+}
+
 /** The agency has no open service-alert feed in the provider declaration. */
 export function alertsNotPublished(agency: AgencyName, locale: Locale, website = false) {
 	if (locale === 'fr') {
-		const sentence = `${frenchAgency(agency).start} ne publie pas ses avis de service en données ouvertes.`;
-		return website ? `${sentence} Ils sont affichés sur son site Web.` : sentence;
+		const who = frenchSubject(agency);
+		const sentence = `${who.start} ${who.agree('ne publie pas ses', 'ne publient pas leurs')} avis de service en données ouvertes.`;
+		return website
+			? `${sentence} Ils sont affichés sur ${who.agree('son', 'leur')} site Web.`
+			: sentence;
 	}
 	const sentence = `${agency.name} does not publish its service alerts as open data.`;
 	return website ? `${sentence} It posts them on its website.` : sentence;
@@ -43,29 +59,32 @@ export function alertsNotTrackedOnDates(agency: AgencyName, locale: Locale) {
 
 /** The agency's notices carry no effect (detour, reduced service, …). */
 export function noticeEffectNotPublished(agency: AgencyName, locale: Locale) {
+	const who = frenchSubject(agency);
 	return either(
 		locale,
 		`${agency.name} does not publish the effect of its notices.`,
-		`${frenchAgency(agency).start} ne publie pas l’effet de ses avis.`,
+		`${who.start} ${who.agree('ne publie pas l’effet de ses', 'ne publient pas l’effet de leurs')} avis.`,
 	);
 }
 
 /** A line with no real-time feed, shown from its timetable. */
 export function liveFeedNotPublishedForLine(agency: AgencyName, locale: Locale) {
+	const who = frenchSubject(agency);
 	return either(
 		locale,
 		`${agency.name} publishes no real-time feed for this line. Its timetable is shown below.`,
-		`${frenchAgency(agency).start} ne publie pas de flux en temps réel pour cette ligne. Son horaire est présenté ci-dessous.`,
+		`${who.start} ${who.agree('ne publie', 'ne publient')} pas de flux en temps réel pour cette ligne. ${who.agree('Son', 'Leur')} horaire est présenté ci-dessous.`,
 	);
 }
 
 /** Lines with no real-time feed, listed apart from the ranked ones. */
 export function liveFeedNotPublishedForLines(agency: AgencyName | null, locale: Locale) {
+	const who = frenchSubject(agency);
 	return agency
 		? either(
 				locale,
 				`${agency.name} publishes no real-time feed for these lines, so they are listed apart and never ranked.`,
-				`${frenchAgency(agency).start} ne publie aucun flux en temps réel pour ces lignes\u00a0: elles sont présentées à part et jamais classées.`,
+				`${who.start} ${who.agree('ne publie', 'ne publient')} aucun flux en temps réel pour ces lignes\u00a0: elles sont présentées à part et jamais classées.`,
 			)
 		: either(
 				locale,
@@ -76,11 +95,12 @@ export function liveFeedNotPublishedForLines(agency: AgencyName | null, locale: 
 
 /** A schedule-only line: nothing observed to measure against its timetable. */
 export function vehiclePositionsNotPublishedForLine(agency: AgencyName | null, locale: Locale) {
+	const who = frenchSubject(agency);
 	return agency
 		? either(
 				locale,
 				`${agency.name} publishes no vehicle positions for this line.`,
-				`${frenchAgency(agency).start} ne publie aucune position de véhicule pour cette ligne.`,
+				`${who.start} ${who.agree('ne publie', 'ne publient')} aucune position de véhicule pour cette ligne.`,
 			)
 		: either(
 				locale,
@@ -91,33 +111,203 @@ export function vehiclePositionsNotPublishedForLine(agency: AgencyName | null, l
 
 /** The timetable leaves a stop's wheelchair boarding undeclared. */
 export function wheelchairBoardingNotDeclared(agency: AgencyName, locale: Locale) {
+	const who = frenchSubject(agency);
 	return either(
 		locale,
 		`${agency.name} does not declare wheelchair boarding for this stop.`,
-		`${frenchAgency(agency).start} ne déclare pas l’accessibilité en fauteuil roulant pour cet arrêt.`,
+		`${who.start} ${who.agree('ne déclare', 'ne déclarent')} pas l’accessibilité en fauteuil roulant pour cet arrêt.`,
 	);
 }
 
-/**
- * The timetable names no blocks (the chain of trips one vehicle is scheduled to run) on a service
- * date. `then` says what the page does instead: offer the other lookups, or show vehicle shifts.
- */
+/** What the Blocks page does without blocks: offer the other lookups, or show vehicle shifts. */
+function insteadOfBlocks(then: 'lookup' | 'shifts') {
+	return then === 'lookup'
+		? [
+				'Look up a vehicle shift by vehicle number or line instead.',
+				'Consultez plutôt le quart d’un véhicule par son numéro ou par ligne.',
+			]
+		: ['Vehicle shifts are shown instead.', 'Les quarts des véhicules sont affichés à la place.'];
+}
+
+/** The timetable names no blocks (the chain of trips one vehicle runs) on a service date. */
 export function blocksNotPublished(
 	agency: AgencyName | null,
 	locale: Locale,
 	then: 'lookup' | 'shifts',
 ) {
-	const [en, fr] =
-		then === 'lookup'
-			? [
-					'Look up a vehicle shift by vehicle number or line instead.',
-					'Consultez plutôt le quart d’un véhicule par son numéro ou par ligne.',
-				]
-			: ['Vehicle shifts are shown instead.', 'Les quarts des véhicules sont affichés à la place.'];
+	const [en, fr] = insteadOfBlocks(then);
+	const who = frenchSubject(agency);
 	return either(
 		locale,
 		`${agency?.name ?? 'The agency'} did not group its trips into blocks in its timetable for this service date. ${en}`,
-		`${agency ? frenchAgency(agency).start : 'La société de transport'} n’a pas regroupé ses trajets en blocs de service dans son horaire à cette date de service. ${fr}`,
+		`${who.start} ${who.agree('n’a pas regroupé ses', 'n’ont pas regroupé leurs')} trajets en blocs de service dans ${who.agree('son', 'leur')} horaire à cette date de service. ${fr}`,
+	);
+}
+
+/** Transit has no blocks for a service date, whatever the timetable names. */
+export function blocksNotKept(locale: Locale, then: 'lookup' | 'shifts') {
+	const [en, fr] = insteadOfBlocks(then);
+	return either(
+		locale,
+		`Transit has no blocks for this service date. ${en}`,
+		`Transit n’a aucun bloc de service pour cette date de service. ${fr}`,
+	);
+}
+
+/** Why Transit cannot show one service date: a sentence, and a few words for a date list. */
+const serviceDateGaps = {
+	no_manifest: {
+		sentence: [
+			'Transit has no record for this service date.',
+			'Transit n’a aucun bilan pour cette date de service.',
+		],
+		short: ['no record from Transit', 'aucun bilan de Transit'],
+	},
+	invalid_manifest: {
+		sentence: [
+			'Transit could not check its record for this service date.',
+			'Transit n’a pas pu vérifier son bilan pour cette date de service.',
+		],
+		short: ['Transit could not check its record', 'Transit n’a pas pu vérifier son bilan'],
+	},
+	file_missing: {
+		sentence: [
+			'Transit’s record for this service date is missing a file.',
+			'Il manque un fichier au bilan de Transit pour cette date de service.',
+		],
+		short: ['a file is missing from Transit’s record', 'fichier manquant au bilan de Transit'],
+	},
+	size_mismatch: {
+		sentence: [
+			'Transit’s record for this service date is incomplete.',
+			'Le bilan de Transit pour cette date de service est incomplet.',
+		],
+		short: ['Transit’s record is incomplete', 'bilan de Transit incomplet'],
+	},
+	no_raw_captures: {
+		sentence: [
+			'Transit received no live data for this service date.',
+			'Transit n’a reçu aucune donnée en direct pour cette date de service.',
+		],
+		short: ['Transit received no live data', 'Transit n’a reçu aucune donnée en direct'],
+	},
+	no_schedule_edition: {
+		sentence: [
+			'Transit has no timetable for this service date.',
+			'Transit n’a aucun horaire pour cette date de service.',
+		],
+		short: ['Transit has no timetable', 'Transit n’a aucun horaire'],
+	},
+	schedule_archive_unreadable: {
+		sentence: [
+			'Transit could not read the timetable for this service date.',
+			'Transit n’a pas pu lire l’horaire de cette date de service.',
+		],
+		short: ['Transit could not read the timetable', 'Transit n’a pas pu lire l’horaire'],
+	},
+} as const;
+
+/** The sentence for a service date Transit cannot show, or null for any other reason. */
+export function serviceDateGap(
+	reason: string | null,
+	locale: Locale,
+	form: 'sentence' | 'short' = 'sentence',
+) {
+	if (!reason || !Object.hasOwn(serviceDateGaps, reason)) return null;
+	const [en, fr] = serviceDateGaps[reason as keyof typeof serviceDateGaps][form];
+	return either(locale, en, fr);
+}
+
+/** The agency publishes no vehicle positions at all. */
+export function vehiclePositionsNotPublished(agency: AgencyName | null, locale: Locale) {
+	const who = frenchSubject(agency);
+	return either(
+		locale,
+		`${agency?.name ?? 'The agency'} does not publish vehicle positions.`,
+		`${who.start} ${who.agree('ne publie pas les positions de ses', 'ne publient pas les positions de leurs')} véhicules.`,
+	);
+}
+
+/** The agency's feed could not tell its vehicles apart on one service date. */
+export function vehicleNumbersNotStable(agency: AgencyName | null, locale: Locale) {
+	return either(
+		locale,
+		`${agency ? possessive(agency.name) : 'The agency’s'} feed did not give stable vehicle numbers on this service date.`,
+		`Le flux ${agency ? frenchAgency(agency).of : 'de la société de transport'} n’a pas fourni de numéros de véhicule stables à cette date de service.`,
+	);
+}
+
+/** Transit received too little of a service date's vehicle positions to measure it. */
+export function vehiclePositionsNotReceived(locale: Locale) {
+	return either(
+		locale,
+		'Transit did not receive vehicle positions for enough of this service date to measure it.',
+		'Transit n’a pas reçu les positions des véhicules pendant une assez grande partie de cette date de service pour la mesurer.',
+	);
+}
+
+/** No vehicle can be followed one by one, for lack of positions or of stable numbers. */
+export function vehiclesNotTracked(
+	agency: AgencyName | null,
+	locale: Locale,
+	positionsPublished = true,
+) {
+	const fr = agency ? frenchAgency(agency) : null;
+	const who = frenchSubject(agency);
+	if (!positionsPublished)
+		return either(
+			locale,
+			`${agency?.name ?? 'The agency'} does not publish vehicle positions, so vehicles are not tracked.`,
+			`${who.start} ${who.agree('ne publie pas les positions de ses', 'ne publient pas les positions de leurs')} véhicules\u00a0: les véhicules ne sont pas suivis.`,
+		);
+	return either(
+		locale,
+		`${agency ? possessive(agency.name) : 'The agency’s'} feed does not give stable vehicle numbers, so vehicles are not tracked.`,
+		`Le flux ${fr?.of ?? 'de la société de transport'} ne fournit pas de numéros de véhicule stables\u00a0: les véhicules ne sont pas suivis.`,
+	);
+}
+
+/** The agency publishes nothing live for one vehicle type (`type` is its name, in lower case). */
+export function realTimeNotPublishedForType(
+	agency: AgencyName | null,
+	type: string,
+	locale: Locale,
+) {
+	const who = frenchSubject(agency);
+	return either(
+		locale,
+		`${agency?.name ?? 'The agency'} does not publish real-time data for this vehicle type (${type}). Its lines and stops are still shown from the schedule.`,
+		`${who.start} ${who.agree('ne publie', 'ne publient')} pas de données temps réel pour ce type de véhicule (${type}). Les lignes et les arrêts restent consultables selon l’horaire.`,
+	);
+}
+
+/** The feed check has no live feed of the agency's to read. */
+export function noLiveFeedToCheck(agency: AgencyName | null, locale: Locale) {
+	const who = frenchSubject(agency);
+	return either(
+		locale,
+		`${agency?.name ?? 'The agency'} publishes no live feed to check.`,
+		`${who.start} ${who.agree('ne publie', 'ne publient')} aucun flux en direct à vérifier.`,
+	);
+}
+
+/** The agency publishes no arrival predictions, so a stop has none to show. */
+export function livePredictionsNotPublished(agency: AgencyName, locale: Locale) {
+	const who = frenchSubject(agency);
+	return either(
+		locale,
+		`${agency.name} does not publish live arrival predictions.`,
+		`${who.start} ${who.agree('ne publie', 'ne publient')} pas de prévisions de passage en direct.`,
+	);
+}
+
+/** Every line at a stop is one the agency publishes a timetable for and nothing live. */
+export function onlyTimetableForStopLines(agency: AgencyName, locale: Locale) {
+	const who = frenchSubject(agency);
+	return either(
+		locale,
+		`${agency.name} publishes only a timetable for the lines serving this stop.`,
+		`${who.start} ${who.agree('ne publie', 'ne publient')} qu’un horaire pour les lignes qui desservent cet arrêt.`,
 	);
 }
 
@@ -128,9 +318,10 @@ export function blocksNotPublished(
 export function noHeadingNote(agency: AgencyName, locale: Locale, nextStop = false) {
 	if (locale === 'fr') {
 		const of = frenchAgency(agency).of;
+		const their = frenchSubject(agency).agree('ses', 'leurs');
 		return nextStop
-			? `Le flux ${of} n’indique ni la direction ni le prochain arrêt de ses véhicules.`
-			: `Le flux ${of} n’indique pas la direction de ses véhicules.`;
+			? `Le flux ${of} n’indique ni la direction ni le prochain arrêt de ${their} véhicules.`
+			: `Le flux ${of} n’indique pas la direction de ${their} véhicules.`;
 	}
 	return nextStop
 		? `${agency.name}’s feed does not say where a vehicle is heading or its next stop.`
@@ -147,9 +338,10 @@ export function noNextStopNote(agency: AgencyName, locale: Locale) {
 }
 
 export function roomOnBoardUnavailable(agency: AgencyName, locale: Locale, published?: boolean) {
+	const who = frenchSubject(agency);
 	if (published === false)
 		return locale === 'fr'
-			? `${frenchAgency(agency).start} ne publie pas la place à bord.`
+			? `${who.start} ${who.agree('ne publie', 'ne publient')} pas la place à bord.`
 			: `${agency.name} does not publish room on board.`;
 	if (published === true)
 		return locale === 'fr'
@@ -177,11 +369,12 @@ export function liveDataLate(
 	{ age, some = false, shown = true }: { age: string | null; some?: boolean; shown?: boolean },
 ) {
 	const fr = agency ? frenchAgency(agency) : null;
+	const who = frenchSubject(agency);
 	const cause = {
 		'source-unreadable': either(
 			locale,
 			`${agency?.name ?? 'The agency'} published a live file that could not be read.`,
-			`${fr?.start ?? 'La société de transport'} a publié des données en direct illisibles.`,
+			`${who.start} ${who.agree('a', 'ont')} publié des données en direct illisibles.`,
 		),
 		'source-unreachable': either(
 			locale,
@@ -264,6 +457,7 @@ export function liveDataLate(
 /** A few words for a live stamp that replaces its age while the data is late. */
 export function liveDataLateShort(gap: LiveDataGap, agency: AgencyName | null, locale: Locale) {
 	const fr = agency ? frenchAgency(agency) : null;
+	const who = frenchSubject(agency);
 	switch (gap) {
 		case 'source-unreadable':
 			return either(
@@ -275,7 +469,7 @@ export function liveDataLateShort(gap: LiveDataGap, agency: AgencyName | null, l
 			return either(
 				locale,
 				`${agency?.name ?? 'agency'} not answering`,
-				`${fr?.subject ?? 'la société de transport'} ne répond pas`,
+				`${who.subject} ${who.agree('ne répond', 'ne répondent')} pas`,
 			);
 		case 'transit':
 			return either(locale, 'refresh unavailable', 'actualisation indisponible');

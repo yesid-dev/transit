@@ -8,7 +8,7 @@
 		FeedValidationStatus,
 		RealtimeEndpoint,
 	} from '#lib/schemas/feed_validation.ts';
-	import { clockTime, longDate, singularCount } from '#lib/site/presenter.ts';
+	import { clockTime, longDate, singularCount, type AgencyName } from '#lib/site/presenter.ts';
 	import type { Awaitable } from '#lib/site/ready.ts';
 	import { providerLocalDateKey } from '#lib/utils/time.ts';
 	import RecordCard from '../record/RecordCard.svelte';
@@ -32,12 +32,15 @@
 		validation,
 		locale,
 		timeZone = 'UTC',
+		agency = null,
 	}: {
 		/** The city's published audit. Null, or still on its way, draws nothing. */
 		validation: Awaitable<FeedValidationReport | null | undefined>;
 		locale: Locale;
 		/** The city's time zone, for the time of each feed's last capture. */
 		timeZone?: string;
+		/** Whose files these are, for a check the agency leaves nothing to read. */
+		agency?: AgencyName | null;
 	} = $props();
 
 	const t = (en: string, fr: string) => choose(locale, en, fr);
@@ -144,7 +147,7 @@
 			<span>{FEED_AUDIT_STATES[status][locale]}</span>
 		</span>
 	</p>
-	<p class="text-small text-muted-foreground">{feedAuditReason(error, locale)}</p>
+	<p class="text-small text-muted-foreground">{feedAuditReason(error, locale, agency)}</p>
 {/snippet}
 
 {#snippet countRows(rows: Count[], praise: string, complete: boolean)}
@@ -280,7 +283,7 @@
 						<div class="row-span-2 grid min-w-0 grid-rows-subgrid gap-y-3" data-audit="schedule">
 							<div class="grid min-w-0 content-start gap-3">
 								<h3 class="font-semibold">
-									{t('Timetable (GTFS Schedule)', 'Horaire (GTFS statique)')}
+									{t('Timetable', 'Horaire')}
 								</h3>
 								{@render validatorLine(schedule.validator)}
 								{#if schedule.edition}
@@ -331,7 +334,7 @@
 						<div class="row-span-2 grid min-w-0 grid-rows-subgrid gap-y-3" data-audit="realtime">
 							<div class="grid min-w-0 content-start gap-3">
 								<h3 class="font-semibold">
-									{t('Live feeds (GTFS-Realtime)', 'Flux en direct (GTFS-Realtime)')}
+									{t('Live feeds', 'Flux en direct')}
 								</h3>
 								{@render validatorLine(realtime.validator)}
 								{#if realtimeCounts}
@@ -394,7 +397,7 @@
 																		>
 																	</span>
 																{/if}
-															{:else}{feedAuditReason(endpoint.error, locale)}{/if}
+															{:else}{feedAuditReason(endpoint.error, locale, agency)}{/if}
 														</span>
 													</span>
 												</li>

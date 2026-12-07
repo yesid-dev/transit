@@ -2,7 +2,13 @@
 	import { isSettled, type Ready } from '#lib/site/ready.ts';
 	import { page } from '$app/state';
 	import type { Snippet } from 'svelte';
-	import { agencyName, recordPercent, reportingGapsReading } from '#lib/site/presenter.ts';
+	import {
+		agencyName,
+		cityAgency,
+		recordPercent,
+		reportingGapsReading,
+	} from '#lib/site/presenter.ts';
+	import { untrackedVehiclesText } from '#lib/site/providerCapabilities.ts';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import { Button } from '@yesid/ui/button';
 	import { ChartDetails, DayStrip } from '@yesid/ui/chart';
@@ -61,7 +67,6 @@
 		longestSilence,
 		vehicleBenchmarkText,
 		didNotReport,
-		notTracked,
 		sectionTitles,
 		vehicleLines,
 		vehicleReportDays,
@@ -116,6 +121,8 @@
 		});
 	}
 	const term = $derived(overviewCopy[locale]);
+	const voice = $derived(cityAgency(page.data.provider));
+	const untrackedSentence = $derived(untrackedVehiclesText(page.data.provider, locale));
 	const noReport = $derived(
 		t(
 			'Did not report on these dates. That is not the same as out of service.',
@@ -249,13 +256,7 @@
 	{@render titleBlock()}
 	{#if trackingDisabled}
 		<div data-slot="screen-answer">
-			<RecordAnswer
-				value={null}
-				sentence={notTracked[locale]}
-				state="not_tracked"
-				{locale}
-				{time}
-			/>
+			<RecordAnswer value={null} sentence={untrackedSentence} state="not_tracked" {locale} {time} />
 		</div>
 	{:else if service}
 		{#await service.answer}
@@ -329,7 +330,7 @@
 							: outcome.kind === 'unavailable'
 								? recordConnection[outcome.connection][locale]
 								: state === 'not_tracked'
-									? notTracked[locale]
+									? untrackedSentence
 									: recordState(state)[locale]}
 						actions={arrived ? actions : undefined}
 					/>
@@ -582,13 +583,20 @@
 											counts.reporting_gaps,
 											locale,
 											counts.silent_hours,
-										) ?? vehicleReading(reading, 'vehicle_reporting_gaps_per_100_hours', locale)}
+										) ??
+											vehicleReading(
+												reading,
+												'vehicle_reporting_gaps_per_100_hours',
+												locale,
+												voice,
+											)}
 									</p>
 									{#if rate != null}
 										{@const shownRate = vehicleReading(
 											reading,
 											'vehicle_reporting_gaps_per_100_hours',
 											locale,
+											voice,
 										)}
 										<p>
 											{t(

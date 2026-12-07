@@ -144,8 +144,10 @@
 	const agencyLabel = $derived(operator || subject);
 	const agency = $derived({ name: agencyLabel, frenchOf: operatorOf });
 	const french = $derived(frenchAgency(agency));
+	// A plural agency takes a plural verb in French.
+	const publie = $derived(french.plural ? 'publient' : 'publie');
 	const titles = $derived({
-		publishes: t(`What ${agencyLabel} publishes`, `Ce que publie ${french.subject}`),
+		publishes: t(`What ${agencyLabel} publishes`, `Ce que ${publie} ${french.subject}`),
 		coverage: t('Live trip coverage', 'Couverture des trajets en direct'),
 		reports: t('Details in vehicle reports', 'Détails transmis par les véhicules'),
 		predictions: t('Arrival predictions', 'Prévisions d’arrivée'),
@@ -203,7 +205,7 @@
 		...labels,
 		not_published: t(
 			`Not published: ${agencyLabel} does not publish it`,
-			`Non publié\u00a0: ${french.subject} ne le publie pas`,
+			`Non publié\u00a0: ${french.subject} ne le ${publie} pas`,
 		),
 	});
 	const marks = {
@@ -237,7 +239,7 @@
 			return unpublished
 				? t(
 						`The files Transit keeps are present for every day in this period. ${agencyLabel} does not publish service alerts.`,
-						`Les fichiers que Transit conserve sont présents pour chaque jour de cette période. ${french.subject} ne publie pas d’avis de service.`,
+						`Les fichiers que Transit conserve sont présents pour chaque jour de cette période. ${french.start} ne ${publie} pas d’avis de service.`,
 					)
 				: t(
 						'The files tracked here are present for every day in this period.',
@@ -826,7 +828,7 @@
 										<p class="mt-2 text-small text-muted-foreground">
 											{t(
 												`${agencyLabel} does not publish a vehicle positions feed for these dates.`,
-												`${french.subject} ne publie pas de flux de positions de véhicules pour ces dates.`,
+												`${french.start} ne ${publie} pas de flux de positions de véhicules pour ces dates.`,
 											)}
 										</p>
 									{:else if result.answer.state !== 'measured'}
@@ -971,7 +973,7 @@
 				</section>
 			{/if}
 			<!-- The audit has its own date, so it is drawn with or without a record for the period. -->
-			<FeedValidationCard validation={feedValidation} {locale} {timeZone} />
+			<FeedValidationCard validation={feedValidation} {locale} {timeZone} {agency} />
 			{#if record}
 				<RecordCard title={titles.changes}>
 					{#await record.methods}
@@ -1050,7 +1052,7 @@
 							label: term.counted,
 							text: t(
 								`Every stop arrival in ${agencyLabel}’s timetable for these dates, and its live feeds.`,
-								`Chaque passage prévu à l’horaire ${french.of} à ces dates, et ses flux en direct.`,
+								`Chaque passage prévu à l’horaire ${french.of} à ces dates, et ${french.plural ? 'leurs' : 'ses'} flux en direct.`,
 							),
 						},
 						{

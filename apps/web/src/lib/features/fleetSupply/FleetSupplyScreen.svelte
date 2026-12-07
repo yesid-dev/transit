@@ -319,7 +319,7 @@
 			time={stamp}
 			measured={(answer) =>
 				answer.state === 'measured' && answer.summary ? { answer, summary: answer.summary } : null}
-			sentence={(gap) => formatFleetSupplyReason(gap.answer.reason, locale)}
+			sentence={(gap) => formatFleetSupplyReason(gap.answer.reason, locale, agency)}
 		>
 			{#snippet none()}
 				<div data-slot="screen-answer">

@@ -95,6 +95,16 @@ describe('the feed audit contract', () => {
 });
 
 describe('the feed audit wording', () => {
+	it('says the agency publishes no live feed to check, by name', () => {
+		const agency = { name: 'Example Transit', frenchOf: 'de la Société Exemple' };
+		expect(feedAuditReason('no_realtime_feeds', 'en', agency)).toBe(
+			'Example Transit publishes no live feed to check.',
+		);
+		expect(feedAuditReason('no_realtime_feeds', 'fr', agency)).toBe(
+			'La Société Exemple ne publie aucun flux en direct à vérifier.',
+		);
+	});
+
 	it('names each state with a word in both languages', () => {
 		expect(FEED_AUDIT_STATES.unavailable).toMatchObject({ en: 'Unavailable', fr: 'Indisponible' });
 		expect(FEED_AUDIT_STATES.failed).toMatchObject({ en: 'Failed', fr: 'Échec' });
@@ -102,7 +112,6 @@ describe('the feed audit wording', () => {
 
 	it.each([
 		['no_schedule_edition', 'Transit has no timetable file to check for this date.'],
-		['no_realtime_feeds', 'This city has no GTFS-Realtime feed to check.'],
 		['no_recent_polls', 'No file received in the last 24 hours was available to check.'],
 		['skipped', 'This part of the audit was not run.'],
 		['validator_timeout', 'The validator ran out of time before it finished.'],

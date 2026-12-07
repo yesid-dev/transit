@@ -749,11 +749,23 @@ it.each([
 	expect(lineSubtitle(3, ['DUFFERIN', 'DESJARDINS'], locale)).not.toMatch(/stop|arrêt/);
 });
 
+it.each([
+	['de la Société Exemple', false],
+	['du Réseau Exemple', false],
+	['de l’Agence Exemple', false],
+	['d’Exemple', false],
+	['de Transports Exemple', false],
+	['des Transports Exemple', true],
+])('knows whether the declared form “%s” is a plural subject', (declared, plural) => {
+	expect(frenchAgency({ name: 'Exemple', frenchOf: declared }).plural).toBe(plural);
+});
+
 it('gives each agency its French article from the city’s declared form', () => {
 	const stm = frenchAgency(
 		agencyName('STM', { download_licence: { source: { fr: 'de la STM' } } }),
 	);
 	expect(stm).toEqual({
+		plural: false,
 		subject: 'la STM',
 		of: 'de la STM',
 		by: 'par la STM',

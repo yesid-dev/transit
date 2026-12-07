@@ -53,7 +53,7 @@ const frenchContractions: [RegExp, string][] = [
 /**
  * The agency in a French sentence, from its declared form after "de": as its subject ("la …"
  * for a declared "de la …"), after "de", after "par" and "avec", and capitalized to start a
- * sentence.
+ * sentence. `plural` is true for a declared "des …": verbs and possessives then agree with it.
  */
 export function frenchAgency({ name, frenchOf }: AgencyName) {
 	const declared = frenchOf?.trim();
@@ -63,6 +63,7 @@ export function frenchAgency({ name, frenchOf }: AgencyName) {
 	// kept, since an agency name inside a sentence has no preposition-free construction.
 	const of = rule ? declared : (elidedOf(name) ?? `de ${name}`);
 	return {
+		plural: /^des /u.test(declared ?? ''),
 		subject,
 		of,
 		by: `par ${subject}`,

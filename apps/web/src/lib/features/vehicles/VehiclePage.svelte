@@ -5,7 +5,10 @@
 	import { page } from '$app/state';
 	import { Surface } from '@yesid/ui/layout';
 	import { getLocale } from '#lib/i18n/index.ts';
-	import { vehicleTrackingDisabled } from '#lib/site/providerCapabilities.ts';
+	import {
+		untrackedVehiclesText,
+		vehicleTrackingDisabled,
+	} from '#lib/site/providerCapabilities.ts';
 	import { choose } from '#lib/features/record/recordText.ts';
 	import AboutLiveFigures from '#lib/features/record/AboutLiveFigures.svelte';
 	import { cityAgency } from '#lib/site/presenter.ts';
@@ -20,7 +23,7 @@
 	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import VehicleLive from './VehicleLive.svelte';
 	import { vehicleHref } from './vehicleLinks.ts';
-	import { notTracked, vehicleLines } from './vehicleText.ts';
+	import { vehicleLines } from './vehicleText.ts';
 
 	let {
 		data,
@@ -159,7 +162,7 @@
 										state={notTrackedLive ? 'not_tracked' : 'no_live_data'}
 										{locale}
 										sentence={notTrackedLive
-											? notTracked[locale]
+											? untrackedVehiclesText(data.provider, locale)
 											: t(
 													'Live reports are temporarily unavailable.',
 													'Les signalements en direct sont temporairement indisponibles.',

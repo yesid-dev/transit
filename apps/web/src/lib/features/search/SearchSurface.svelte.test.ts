@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { expect, it, vi, beforeEach } from 'vitest';
+import { expect, it, vi, beforeEach, onTestFinished } from 'vitest';
 import { flushSync } from 'svelte';
 import { SvelteURL } from 'svelte/reactivity';
 
@@ -214,13 +214,27 @@ it('shows loading while the index is pending', () => {
 });
 
 it('explains missing vehicle tracking once and leaves the count absent', async () => {
+	const { page } = await import('$app/state');
+	const labels = { city: 'Exampleville', operator: 'Example Transit' };
+	Object.assign(page.data, { provider: { labels: { en: labels, fr: labels }, inputs: {} } });
+	onTestFinished(() => {
+		Object.assign(page.data, { provider: undefined });
+	});
 	vehicleState = 'not_tracked';
 	setUrlQuery('q=40061');
 	const view = render(SearchSurface);
 	const tab = view.getByRole('tab', { name: 'Vehicles' });
-	expect(view.getAllByText('This feed does not track vehicles by number.')).toHaveLength(1);
+	expect(
+		view.getAllByText(
+			'Example Transit’s feed does not give stable vehicle numbers, so vehicles are not tracked.',
+		),
+	).toHaveLength(1);
 	await fireEvent.click(tab);
-	expect(view.getAllByText('This feed does not track vehicles by number.')).toHaveLength(1);
+	expect(
+		view.getAllByText(
+			'Example Transit’s feed does not give stable vehicle numbers, so vehicles are not tracked.',
+		),
+	).toHaveLength(1);
 	expect(view.queryByText(/Nothing found/)).toBeNull();
 });
 

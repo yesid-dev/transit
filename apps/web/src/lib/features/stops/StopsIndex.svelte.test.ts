@@ -1,4 +1,4 @@
-import { render } from '@testing-library/svelte';
+import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import { dayOneRecordContext } from '#lib/site/dayOneRecordContext.ts';
@@ -57,6 +57,39 @@ describe('StopsIndex on Day 1', () => {
 		expect(table?.textContent).not.toMatch(/Stop arrivals|On time/);
 		expect(view.container.textContent).not.toMatch(/Unknown/);
 		expect(view.container.querySelector('[data-record-state="unknown"]')).toBeNull();
+	});
+
+	it('draws no counts for stops near the reader either', async () => {
+		Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
+		Object.defineProperty(navigator, 'geolocation', {
+			value: {
+				getCurrentPosition: (found: PositionCallback) =>
+					found({ coords: { latitude: 45.5, longitude: -73.6 } } as GeolocationPosition),
+			},
+			configurable: true,
+		});
+		const near = {
+			id: 'S1',
+			name: 'Main Street',
+			code: '1001',
+			lat: 45.5,
+			lon: -73.6,
+			routeIds: ['10'],
+			lineCodes: ['10'],
+			reading: { state: 'measured', share: 0.8, events: 100, onTime: 80, minimum: null },
+		};
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => Response.json({ generated_utc: '2026-12-05T00:00:00Z', stops: [near] })),
+		);
+		try {
+			const view = render(StopsIndex, { props, context: dayOneRecordContext(() => dayOne) });
+			await fireEvent.click(view.getByRole('button', { name: 'Stops near me' }));
+			await waitFor(() => expect(view.container.textContent).toMatch(/\d+ m\b/));
+			expect(view.container.textContent).not.toMatch(/stop arrivals|80(\.0)?%/i);
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 
 	it('keeps the Record columns for a city with a Closed day', () => {

@@ -138,8 +138,9 @@
 	const result = $derived<StopListingResult | null>(
 		loadedSearch ? (loadedSearch.finderRecord?.punctuality ?? null) : initialResult(),
 	);
-	// The listing's Day 1 is its missing Record columns; the reading itself is decided as usual.
-	const outcome = $derived(recordOutcome(result));
+	// Day 1: the city has no Record yet, so no reading is drawn and the list has no Record columns.
+	const readAvailability = recordAvailabilityReader();
+	const outcome = $derived(recordOutcome(result, { availability: readAvailability() }));
 	const reading = $derived(answered(outcome));
 	const cells = $derived(finderCells(result, 'stop'));
 	const answer = $derived(reading?.answer);
@@ -352,7 +353,10 @@
 	);
 	const rows = $derived(
 		stops.map((stop) => {
-			const reading = stop.reading ?? stopReading(cells.get(stop.id), answer);
+			// A nearby stop brings its own reading, which Day 1 does not draw either.
+			const reading = recordColumns
+				? (stop.reading ?? stopReading(cells.get(stop.id), answer))
+				: stopReading(undefined);
 			const state =
 				!reading.state && stop.routeIds.length && stop.routeIds.every((id) => declared.has(id))
 					? 'no_live_data'
@@ -378,8 +382,6 @@
 		cell: codeCell,
 		width: '8ch',
 	};
-	// Day 1: the city has no Record yet, so the list has no Record columns to leave empty.
-	const readAvailability = recordAvailabilityReader();
 	const recordColumns = $derived(readAvailability() === 'recorded');
 	const columns = $derived<DataTableColumn<Row>[]>([
 		{ key: 'lines', header: t('Lines', 'Lignes'), cell: linesCell },

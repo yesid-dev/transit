@@ -1,6 +1,8 @@
 import { intl, type Locale } from '#lib/i18n/index.ts';
 import { routeTypeLabel } from '#lib/search/stopMode.ts';
 import { minuteReading } from './format/units.ts';
+import { agencyName, cityAgency } from './format/agency.ts';
+import { realTimeNotPublishedForType, vehiclesNotTracked } from './format/gaps.ts';
 
 export function providerHasAlerts<T extends { inputs: Record<string, boolean> }>(
 	provider: T | null | undefined,
@@ -13,6 +15,21 @@ export function vehicleTrackingDisabled(
 ): boolean {
 	return (
 		provider?.inputs.vehicle_positions === false || provider?.inputs.stable_vehicle_ids === false
+	);
+}
+
+/** What a screen says where vehicles are not tracked, naming the city's agency and why. */
+export function untrackedVehiclesText(
+	provider:
+		| (NonNullable<Parameters<typeof cityAgency>[0]> & { inputs: Record<string, boolean> })
+		| null
+		| undefined,
+	locale: Locale,
+): string {
+	return vehiclesNotTracked(
+		cityAgency(provider),
+		locale,
+		provider?.inputs.vehicle_positions !== false,
 	);
 }
 
@@ -47,6 +64,8 @@ export function hasScheduleOnlyLines(provider: Parameters<typeof lineIsScheduleO
 
 interface LiveGapProvider {
 	readonly labels?: Partial<Record<Locale, { operator: string }>>;
+	/** Carries the agency's declared French form, for its article. */
+	readonly download_licence?: { source?: { fr: string } } | null;
 	readonly inputs: Record<string, boolean>;
 	readonly lines_without_live_data: readonly {
 		route_ids: readonly string[];
@@ -80,16 +99,14 @@ export function liveModeUnavailableNotice(
 	const declared = gap?.labels?.[locale];
 	if (declared) return declared;
 	const mode = routeTypeLabel(routeType, locale);
-	const agency = provider?.labels?.[locale]?.operator;
-	if (locale === 'fr') {
-		return {
-			short: `${mode} : temps réel non disponible`,
-			long: `${agency ?? 'Cette société de transport'} ne publie pas de données temps réel (GTFS-RT) pour ce type de véhicule (${mode.toLocaleLowerCase('fr')}). Les lignes et les arrêts restent consultables selon l’horaire.`,
-		};
-	}
+	const operator = provider?.labels?.[locale]?.operator;
+	const agency = operator ? agencyName(operator, provider) : null;
 	return {
-		short: `${mode}: real-time not available`,
-		long: `${agency ?? 'This agency'} does not publish real-time data (GTFS-RT) for this vehicle type (${mode.toLocaleLowerCase('en')}). Its lines and stops are still shown from the schedule.`,
+		short:
+			locale === 'fr'
+				? `${mode}\u00a0: temps réel non disponible`
+				: `${mode}: real-time not available`,
+		long: realTimeNotPublishedForType(agency, mode.toLocaleLowerCase(locale), locale),
 	};
 }
 

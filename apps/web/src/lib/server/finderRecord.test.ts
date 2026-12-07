@@ -112,3 +112,37 @@ it('uses the default Record period for bare finders on a local host', async () =
 		vi.useRealTimers();
 	}
 });
+
+// A city whose first full day has not closed yet, on and after its first capture day.
+it.each(['2026-11-27', '2026-11-26', '2026-11-20'])(
+	'asks no finder reading for a city with no full day, receiving since %s',
+	async (recordFrom) => {
+		vi.useFakeTimers();
+		try {
+			vi.setSystemTime(new Date('2026-11-27T18:00:00Z'));
+			fetcher.mockReset().mockImplementation(async () => new Response(null, { status: 503 }));
+			const event = (path: string) => ({
+				url: new URL(`http://127.0.0.1:4317/${path}`),
+				request: new Request('http://127.0.0.1:4317'),
+				parent: async () => ({
+					providerId: 'test-network',
+					lang: 'en' as const,
+					provider: {
+						timezone: 'America/Toronto',
+						record_from: recordFrom,
+						record_through: null,
+					},
+				}),
+				locals: { stopsSchedule: null },
+			});
+			const lines = await loadLines(event('lines') as unknown as Parameters<typeof loadLines>[0]);
+			const stops = await loadStops(event('stops') as unknown as Parameters<typeof loadStops>[0]);
+			// No reading means both pages list the timetable alone, with no Record figures or actions.
+			expect(lines.finderRecord).toBeNull();
+			expect(stops.finderRecord).toBeNull();
+			expect(fetcher).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
+	},
+);

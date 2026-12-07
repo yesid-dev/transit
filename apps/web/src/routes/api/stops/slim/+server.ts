@@ -50,9 +50,15 @@ export const GET: RequestHandler = async ({ url, request }) => {
 		const city = requestedCity || (await getCityCatalog(visitorIp)).default_provider;
 		if (details === 'record') {
 			// Nearby ordering runs in the browser. This edition is shared by every visitor.
-			const record = loadStopsRecord(url, city, request, frameClock(null));
+			const pendingEdition = getScheduleEdition(city, visitorIp, request.signal).catch(() => null);
+			// The city's own clock says which days its Record holds, if any: a city with no full
+			// day is asked nothing.
+			const catalog = await getCityCatalog(visitorIp);
+			const provider = catalog.providers.find(({ id }) => id === city);
+			if (!provider) return json({ error: 'invalid_city' }, { status: 400 });
+			const record = loadStopsRecord(url, city, request, frameClock(provider));
 			const [edition, result] = await Promise.all([
-				getScheduleEdition(city, visitorIp, request.signal),
+				pendingEdition,
 				record?.punctuality.catch(() => null) ?? Promise.resolve(null),
 			]);
 			if (!edition) return json({ error: 'stops_index_unavailable' }, { status: 503 });
