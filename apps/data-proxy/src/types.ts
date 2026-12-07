@@ -52,11 +52,22 @@ export interface EngineFetcher {
   fetch(request: Request): Promise<Response>;
 }
 
+export interface UsageDataPoint {
+  indexes?: string[];
+  blobs?: string[];
+  doubles?: number[];
+}
+
+export interface UsageDataset {
+  writeDataPoint(event?: UsageDataPoint): void;
+}
+
 interface BindingPorts {
   ENGINE?: EngineFetcher;
   QUESTION_LIMIT?: RateLimiter;
   QUESTION_ANSWERS?: R2Store;
   QUESTION_LAST_GOOD?: KvStore;
+  PROXY_USAGE?: UsageDataset;
 }
 
 /**

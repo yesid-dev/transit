@@ -105,12 +105,20 @@ describe('LegalDocument', () => {
 		expect(enPrivacy).toContain('Search, Map and Live pages');
 		expect(enPrivacy).toContain('insert the script');
 		expect(enPrivacy).toContain('Pause live updates choice in sessionStorage');
+		expect(enPrivacy).toContain('public data address (data.yesid.dev)');
+		expect(enPrivacy).toContain('the time Cloudflare received it');
+		expect(enPrivacy).toContain('kept indefinitely');
+		expect(enPrivacy).toContain('after about three months');
 		expect(frPrivacy).toContain('empreinte de l’adresse calculée avec une clé secrète');
 		expect(frPrivacy).toContain('minuit UTC');
 		expect(frPrivacy).toContain('fenêtre de comptage est d’une minute');
 		expect(frPrivacy).toContain('pages Recherche, Carte et En direct');
 		expect(frPrivacy).toContain('insérer le script');
 		expect(frPrivacy).toContain('choix Suspendre les mises à jour dans sessionStorage');
+		expect(frPrivacy).toContain('adresse publique de données (data.yesid.dev)');
+		expect(frPrivacy).toContain('l’heure à laquelle Cloudflare la reçoit');
+		expect(frPrivacy).toContain('conservés indéfiniment');
+		expect(frPrivacy).toContain('après environ trois mois');
 		expect(enPrivacy).toContain('public website');
 		expect(enPrivacy).not.toContain('public service');
 		expect(frPrivacy).toContain('accessible au public');
@@ -134,13 +142,13 @@ describe('LegalDocument', () => {
 
 	it('binds both localized documents to the actual publication date, written as the app writes dates', () => {
 		expect(LEGAL_EFFECTIVE_DATES).toEqual({
-			privacy: '2026-12-01',
+			privacy: '2026-12-07',
 			terms: '2026-12-05',
 			accessibility: '2026-11-28',
 		});
-		expect(legalDocument('en', 'privacy').effectiveDate).toBe('1 December 2026');
+		expect(legalDocument('en', 'privacy').effectiveDate).toBe('7 December 2026');
 		expect(legalDocument('en', 'terms').effectiveDate).toBe('5 December 2026');
-		expect(legalDocument('fr', 'privacy').effectiveDate).toBe('1 décembre 2026');
+		expect(legalDocument('fr', 'privacy').effectiveDate).toBe('7 décembre 2026');
 		expect(legalDocument('fr', 'terms').effectiveDate).toBe('5 décembre 2026');
 	});
 

@@ -19,6 +19,8 @@ command = "bun scripts/build-public-cities.mjs"
 watch_dir = ["../db/config/providers", "scripts"]
 
 [vars]
+CLOUDFLARE_ACCOUNT_ID = "eccfb9bedd87d413eaf4cac6ae2285d3"
+PROXY_USAGE_DATASET = "transit_data_proxy_usage"
 SHARED_CACHE_MIN_ENGINE_MS = "250"
 SHARED_CACHE_MAX_WRITES_PER_MINUTE = "60"
 LIVE_ORIGIN = "https://transit-live-origin.yesid.dev"
@@ -26,12 +28,20 @@ TRANSIT1_LIVE_ENABLED = "1"
 
 [secrets]
 required = [
+  "TRANSIT1_ANALYTICS_READ_TOKEN",
   "TRANSIT1_ENGINE_ACCESS_TOKEN",
   "TRANSIT1_LIVE_ORIGIN_TOKEN",
   "TRANSIT1_R2_ENDPOINT",
   "TRANSIT1_R2_READ_ACCESS_KEY_ID",
   "TRANSIT1_R2_READ_SECRET_ACCESS_KEY",
 ]
+
+[triggers]
+crons = ["17 5 * * *"]
+
+[[analytics_engine_datasets]]
+binding = "PROXY_USAGE"
+dataset = "transit_data_proxy_usage"
 
 # Dedicated cache. Provision the settled/v1/ 30-day expiration rule before deployment.
 [[r2_buckets]]
@@ -76,7 +86,13 @@ enabled = false
 name = "transit-data-proxy-staging"
 routes = [{ pattern = "data1.yesid.dev", custom_domain = true }]
 
+# Staging runs the same daily schedule against its own dataset and answer bucket.
+[env.staging.triggers]
+crons = ["17 5 * * *"]
+
 [env.staging.vars]
+CLOUDFLARE_ACCOUNT_ID = "eccfb9bedd87d413eaf4cac6ae2285d3"
+PROXY_USAGE_DATASET = "transit_data_proxy_usage_staging"
 SHARED_CACHE_MIN_ENGINE_MS = "250"
 SHARED_CACHE_MAX_WRITES_PER_MINUTE = "60"
 LIVE_ORIGIN = "https://transit-live-origin.yesid.dev"
@@ -84,12 +100,17 @@ TRANSIT1_LIVE_ENABLED = "1"
 
 [env.staging.secrets]
 required = [
+  "TRANSIT1_ANALYTICS_READ_TOKEN",
   "TRANSIT1_ENGINE_ACCESS_TOKEN",
   "TRANSIT1_LIVE_ORIGIN_TOKEN",
   "TRANSIT1_R2_ENDPOINT",
   "TRANSIT1_R2_READ_ACCESS_KEY_ID",
   "TRANSIT1_R2_READ_SECRET_ACCESS_KEY",
 ]
+
+[[env.staging.analytics_engine_datasets]]
+binding = "PROXY_USAGE"
+dataset = "transit_data_proxy_usage_staging"
 
 # A person creates this bucket and its settled/v1/ 30-day expiration rule before the first deploy.
 [[env.staging.r2_buckets]]

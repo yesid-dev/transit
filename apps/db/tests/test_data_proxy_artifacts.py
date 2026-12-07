@@ -90,6 +90,7 @@ def test_deploy_workflow_runs_worker_tests_then_wrangler_action() -> None:
     wrangler_step = wrangler_steps[0]
     assert wrangler_step["env"]["CLOUDFLARE_API_TOKEN"] == "${{ secrets.CLOUDFLARE_API_TOKEN }}"
     secret_names = (
+        "TRANSIT1_ANALYTICS_READ_TOKEN",
         "TRANSIT1_ENGINE_ACCESS_TOKEN",
         "TRANSIT1_R2_ENDPOINT",
         "TRANSIT1_R2_READ_ACCESS_KEY_ID",

@@ -3,6 +3,7 @@ import { createWorkerContext } from "./context.ts";
 import { isDownloadPath, serveDownload } from "./downloads.ts";
 import { isOpenDataPath, serveOpenData } from "./open-data.ts";
 import { probeEngine, serveBoundQuestion } from "./questions.ts";
+import { recordProxyUsage, rollupProxyUsage } from "./usage.ts";
 import publicAssets from "./.generated-public-cities.json";
 import worker from "./worker.ts";
 
@@ -15,8 +16,15 @@ const assets = {
 };
 
 export default {
-  fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    return worker.fetch(request, createWorkerContext(env, ctx, assets));
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const runtime = createWorkerContext(env, ctx, assets);
+    const response = await worker.fetch(request, runtime);
+    recordProxyUsage(runtime.env.PROXY_USAGE, request, response, publicCities);
+    return response;
+  },
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    const runtime = createWorkerContext(env, ctx, assets);
+    await rollupProxyUsage(runtime, { now: new Date(controller.scheduledTime) });
   },
 };
 
