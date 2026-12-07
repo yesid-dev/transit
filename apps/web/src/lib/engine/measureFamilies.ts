@@ -324,14 +324,21 @@ export type ExclusionName<M extends string> = Declared<FamilyOf<M>, 'excluded'>;
  * Figures keyed by the names a known measure declares. A measure known only as a string, or one
  * whose family declares no names, keeps any key: its reader decides the key at run time.
  */
-export type Keyed<M extends string, Name extends string> = string extends M
+type Keyed<M extends string, Name extends string, Figures> = string extends M
 	? Record<string, number | null>
 	: [Name] extends [never]
 		? Record<string, number | null>
-		: { [K in Name]: number | null };
+		: Figures;
 
-export type MeasureValues<M extends string> = M extends string ? Keyed<M, ValueName<M>> : never;
-export type MeasureCounts<M extends string> = M extends string ? Keyed<M, CountName<M>> : never;
+/** A value for each measure asked: the Engine sends every one, null when it has none. */
+export type MeasureValues<M extends string> = M extends string
+	? Keyed<M, ValueName<M>, { [K in ValueName<M>]: number | null }>
+	: never;
+/** Counts by name. A family sends only the counts that apply to the question, so any can be absent. */
+export type MeasureCounts<M extends string> = M extends string
+	? Keyed<M, CountName<M>, { [K in CountName<M>]?: number | null }>
+	: never;
+/** Exclusions by name, which like counts depend on the question. */
 export type MeasureExclusions<M extends string> = M extends string
-	? Keyed<M, ExclusionName<M>>
+	? Keyed<M, ExclusionName<M>, { [K in ExclusionName<M>]?: number | null }>
 	: never;

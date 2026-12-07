@@ -346,10 +346,14 @@ type MeasureShape = z.infer<typeof recordMeasure>;
 type SeriesShape = z.infer<typeof recordSeries>;
 
 /** Evidence whose counts and exclusions are keyed by what the measure's family declares. */
-type KeyedEvidence<E extends { counts: object; excluded?: object }, M extends string> = Omit<
-	E,
-	'counts' | 'excluded'
-> & { counts: MeasureCounts<M>; excluded?: MeasureExclusions<M> };
+type KeyedEvidence<
+	E extends { counts: object; excluded?: object },
+	M extends string,
+	Moved extends string = never,
+> = Omit<E, 'counts' | 'excluded'> & {
+	counts: Omit<MeasureCounts<M>, Moved>;
+	excluded?: MeasureExclusions<M>;
+};
 
 /**
  * One cell of a series. Its values and counts are keyed by its measure, so reading a name the
@@ -368,7 +372,8 @@ export type RecordMeasure<M extends string = string> = string extends M
 	? MeasureShape
 	: Omit<MeasureShape, 'value' | 'evidence'> & {
 			value: MeasureValues<M>;
-			evidence: KeyedEvidence<MeasureShape['evidence'], M>;
+			// Reading a figure moves the longest silent date out of its counts, beside them.
+			evidence: KeyedEvidence<MeasureShape['evidence'], M, 'longest_silent_date'>;
 		};
 
 /** A cell for each key of the group the question asked for. */
@@ -399,6 +404,8 @@ const rankingIdentity = z.object({
 });
 
 const rankingsRecordBody = rankingEnvelope.extend({
+	// An excess-wait ranking where no line has frequent periods says so for the whole ranking.
+	state: engineState.or(z.literal('no_frequent_periods')).optional(),
 	kind: z.enum(['line', 'stop', 'departure', 'vehicle']),
 	measure: z.string(),
 	reference: recordMeasure.optional(),

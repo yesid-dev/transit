@@ -1,5 +1,6 @@
 import { csvText } from '../../tests/csv.ts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { recordMessage } from '#lib/features/record/recordText.ts';
 import { loadRankingsRecord, rankingHeadsigns, rankingsCsv } from './rankingsRecord.ts';
 import type { RankingPath } from '#lib/features/rankings/rankingSelection.ts';
 
@@ -248,6 +249,9 @@ it('reads an excess-wait ranking that leaves out lines with no frequent periods'
 			class: 'all',
 			available_classes: [],
 			ranked_count: 0,
+			// As the Engine answers when no line has frequent periods.
+			state: 'no_frequent_periods',
+			state_text: reason_text,
 			rows: [],
 			excluded: [
 				{
@@ -272,13 +276,18 @@ it('reads an excess-wait ranking that leaves out lines with no frequent periods'
 		request: new Request(url),
 		parent: async () => ({ providerId: 'agency' }),
 	});
-	expect(await record.answer).toMatchObject({
+	const result = await record.answer;
+	expect(result).toMatchObject({
 		kind: 'answer',
 		answer: {
 			measure: 'excess_wait_time',
+			state: 'no_frequent_periods',
 			excluded: [{ reason: 'no_frequent_periods', reason_text }],
 		},
 	});
+	// The screen says why nothing is ranked instead of calling the Engine unavailable.
+	expect(recordMessage(result!, 'en')).toBe(reason_text.en);
+	expect(recordMessage(result!, 'fr')).toBe(reason_text.fr);
 });
 
 it('names a direction by the compass word its destinations share, and nothing when none is shared', () => {

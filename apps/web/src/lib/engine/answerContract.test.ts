@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { z } from 'zod';
 import {
 	blockShifts,
@@ -19,6 +19,8 @@ import {
 	scheduleDiff,
 	scorecardAnswer,
 	vehicleDayBundle,
+	type RecordMeasure,
+	type RecordSeries,
 } from '#lib/server/engineSchemas.ts';
 import contract from './answer-contract.json' with { type: 'json' };
 import { MEASURE_FAMILIES, MEASURE_FAMILY } from './measureFamilies.ts';
@@ -70,7 +72,7 @@ function refusals(web: Node, engine: Node, path: string, out: string[]): void {
 				const type = kind(accepted);
 				return listed
 					? listed.includes(value)
-					: type === typeof value || (typeof value === 'number' && type === 'integer');
+					: type === typeof value || (type === 'integer' && Number.isInteger(value));
 			});
 		const outside = sentBodies.flatMap((option) => values(option)!).filter((v) => !takes(v));
 		if (outside.length) out.push(`${path}: may be ${outside.join(', ')}`);
@@ -243,9 +245,10 @@ const mirrors: { schema: string; read: z.ZodType; answer: string; differs: strin
 		schema: 'rankingsRecord',
 		read: rankingsRecord,
 		answer: 'RankingAnswer',
-		// Rankings never ranks segments.
+		// Rankings never ranks segments, and ranks no measure that is not published or that needs
+		// evening or weekend periods.
 		differs: [
-			`.state: may be ${unasked}`,
+			`.state: may be not_published, ${evening}`,
 			'.kind: may be segment',
 			...figure('.reference'),
 			'.excluded[].reason: may be not_published, no_evening_or_weekend_periods',
@@ -294,6 +297,23 @@ describe("the web reads the Engine's Answer contract", () => {
 			Object.assign(defs, saved);
 		}
 		expect(out).toContain(".evidence.cleaning_versions: not in the Engine's answer");
+	});
+
+	it('keys figures by the names their measure declares', () => {
+		type Figure = RecordMeasure<'on_time'>;
+		type Cell = RecordSeries<'punctuality'>['cells'][number];
+		// Every value asked arrives, null when there is none; counts depend on the question.
+		expectTypeOf<Figure['value']>().toEqualTypeOf<{ on_time: number | null }>();
+		expectTypeOf<Figure['evidence']['counts']['observed_trips']>().toEqualTypeOf<
+			number | null | undefined
+		>();
+		expectTypeOf<Cell['evidence']['counts']>().not.toHaveProperty('clasified');
+		expectTypeOf<Cell['evidence']['counts']>().toHaveProperty('classified');
+		// A figure's longest silent date is read out of its counts.
+		expectTypeOf<RecordMeasure<'vehicles'>['evidence']['counts']>().not.toHaveProperty(
+			'longest_silent_date',
+		);
+		expectTypeOf<RecordMeasure<'vehicles'>['evidence']>().toHaveProperty('longest_silent_date');
 	});
 
 	it('keeps the measure families the Engine declares', () => {
