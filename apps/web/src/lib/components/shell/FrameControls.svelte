@@ -118,19 +118,7 @@
 			? String(frame.route_type)
 			: '',
 	);
-	// On the Live map's desktop rail, Mode is a select in the View card's label row: a separate
-	// card with its options stacked would push the open legend below a 900 px tall window.
-	const inlineMode = $derived(
-		frame.showModeCut &&
-			Boolean(extension) &&
-			frame.mode === 'live' &&
-			context.presentation === 'desktop',
-	);
-	// Record's map rail is compact on desktop; Live's is too once it carries the Mode row.
-	const compactView = $derived(
-		context.presentation === 'desktop' && (frame.mode === 'record' || inlineMode),
-	);
-	const modeSelectOptions = $derived(modeOptions.map(({ key, label }) => ({ value: key, label })));
+	const compactView = $derived(context.presentation === 'desktop' && frame.mode === 'record');
 	const modeSummary = $derived(
 		modeOptions.find((option) => option.key === routeTypeValue)?.label ?? copy.modes.all,
 	);
@@ -471,22 +459,6 @@
 	{#if !extension}<p class="w-full text-sm text-muted-foreground">{copy.note(startLabel)}</p>{/if}
 {/snippet}
 
-<!-- On the Live map's desktop rail, Mode sits in the View card's label row. -->
-{#snippet modeAction()}
-	<div class="flex shrink-0 items-center gap-2" data-slot="frame-mode-row">
-		<span aria-hidden="true" class="text-small whitespace-nowrap text-muted-foreground"
-			>{copy.mode}</span
-		>
-		<Select
-			aria-label={copy.mode}
-			class={hourSelectClass}
-			value={routeTypeValue}
-			options={modeSelectOptions}
-			onchange={(event) => selectRouteType(event.currentTarget.value)}
-		/>
-	</div>
-{/snippet}
-
 <div
 	class="grid min-w-0 {extension ? 'gap-2' : 'gap-3'}"
 	data-frame-controls={context.presentation}
@@ -496,7 +468,6 @@
 			label={copy.view}
 			summary={viewSummary}
 			persistKey="transit:rail-map-view"
-			action={inlineMode ? modeAction : undefined}
 			style={`padding: calc(var(--spacing) * ${compactView ? 1.5 : 2}) calc(var(--spacing) * 2); gap: calc(var(--spacing) * ${compactView ? 1 : 2});`}
 		>
 			{@render viewContent()}
@@ -534,7 +505,7 @@
 	<!-- In Live view, Mode sits above screen filters (which can mount once live data arrives) so
 	     they append below it without shifting it. In Record view, screen choices keep their primary
 	     slot above Mode, Days, and Time so Rankings choices stay visible at 1366x768. -->
-	{#if frame.showModeCut && !inlineMode}
+	{#if frame.showModeCut}
 		<RailCard
 			label={copy.mode}
 			summary={modeSummary}
@@ -646,14 +617,3 @@
 		</RailCard>
 	{/if}
 </div>
-
-<style>
-	/* The Live map's View card with Mode in its label row keeps its rows as close as Record's. */
-	:global(
-		[data-frame-controls='desktop']
-			[data-slot='controls-rail']:has([data-slot='frame-mode-row'])
-			> .controls-rail__body
-	) {
-		gap: 0.375rem;
-	}
-</style>

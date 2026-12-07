@@ -770,8 +770,7 @@
 			);
 		}
 	}
-	.map-rail.desktop:has(:global([data-record-legend])),
-	.map-rail.desktop:has(:global([data-slot='frame-mode-row'])) {
+	.map-rail.desktop:has(:global([data-record-legend])) {
 		--map-rail-gap: 0.5rem;
 	}
 	@media (max-height: 52rem) {

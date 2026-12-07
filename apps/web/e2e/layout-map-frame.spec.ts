@@ -127,11 +127,12 @@ for (const locale of ['en', 'fr']) {
 		await expect.poll(measure).toMatchObject({ overlap: false, clipped: [] });
 	});
 
-	test(`${locale} desktop legend fits and explains four delay statuses @layout`, async ({
+	test(`${locale} desktop legend fits in the scrollable rail and explains four delay statuses @layout`, async ({
 		page,
 	}) => {
 		await page.setViewportSize({ width: 1440, height: mapOpenLegendViewportHeight });
 		await page.goto(`${locale === 'fr' ? '/fr' : ''}/map?provider=stm`);
+		const rail = page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
 		const legend = page.locator('[data-map-legend="desktop"]');
 		await expect(legend).toBeVisible();
 		const group = legend.getByRole('list', {
@@ -141,14 +142,29 @@ for (const locale of ['en', 'fr']) {
 					: 'Vehicles, by their delay at the last report',
 		});
 		await expect(group.getByRole('listitem')).toHaveCount(4);
+		const [railBox, initialLegendBox] = await Promise.all([
+			rail.boundingBox(),
+			legend.boundingBox(),
+		]);
+		expect(railBox!.y + railBox!.height).toBeLessThanOrEqual(mapOpenLegendViewportHeight);
+		if (initialLegendBox!.y + initialLegendBox!.height > railBox!.y + railBox!.height + 1) {
+			await expect(rail.locator('[data-slot="map-rail-scroll-cue"]')).toBeVisible();
+			await rail.evaluate((node) => {
+				node.scrollTop = node.scrollHeight;
+			});
+		}
 		const geometry = await legend.evaluate((root) => {
 			const rows = [...root.querySelectorAll('ul > li')];
+			const box = root.getBoundingClientRect();
 			return {
-				bottom: root.getBoundingClientRect().bottom,
+				top: box.top,
+				bottom: box.bottom,
 				track: rows.map((row) => row.lastElementChild!.getBoundingClientRect().left),
 				clipped: root.scrollHeight > root.clientHeight + 1,
 			};
 		});
+		expect(geometry.top).toBeGreaterThanOrEqual(railBox!.y - 1);
+		expect(geometry.bottom).toBeLessThanOrEqual(railBox!.y + railBox!.height + 1);
 		expect(geometry.bottom).toBeLessThanOrEqual(mapOpenLegendViewportHeight);
 		expect(geometry.clipped).toBe(false);
 		expect(new Set(geometry.track).size).toBe(1);

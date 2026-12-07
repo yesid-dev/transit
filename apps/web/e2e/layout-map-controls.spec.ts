@@ -183,10 +183,28 @@ for (const locale of ['en', 'fr'])
 		expect(geometry.x).toBeGreaterThanOrEqual(0);
 		expect(geometry.right).toBeLessThanOrEqual(page.viewportSize()!.width);
 		expect(geometry.top).toBeGreaterThanOrEqual(0);
-		const surface = phone ? page.locator('[data-slot="map-mobile-sheet"]') : card;
-		expect(
-			(await surface.boundingBox())!.y + (await surface.boundingBox())!.height,
-		).toBeLessThanOrEqual(page.viewportSize()!.height);
+		if (phone) {
+			const surface = page.locator('[data-slot="map-mobile-sheet"]');
+			expect(
+				(await surface.boundingBox())!.y + (await surface.boundingBox())!.height,
+			).toBeLessThanOrEqual(page.viewportSize()!.height);
+		} else {
+			const rail = page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
+			const [cardBox, railBox] = await Promise.all([card.boundingBox(), rail.boundingBox()]);
+			expect(railBox!.y + railBox!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+			if (cardBox!.y + cardBox!.height > railBox!.y + railBox!.height + 1) {
+				await expect(rail.locator('[data-slot="map-rail-scroll-cue"]')).toBeVisible();
+				await rail.evaluate((node) => {
+					node.scrollTop = node.scrollHeight;
+				});
+			}
+			const scrolledCard = (await card.boundingBox())!;
+			expect(scrolledCard.y).toBeGreaterThanOrEqual(railBox!.y - 1);
+			expect(scrolledCard.y + scrolledCard.height).toBeLessThanOrEqual(
+				railBox!.y + railBox!.height + 1,
+			);
+			expect(scrolledCard.y + scrolledCard.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+		}
 		expect(
 			(
 				await new AxeBuilder({ page })
