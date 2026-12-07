@@ -5,6 +5,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
+from math import cos, inf, radians
 from pathlib import Path
 from struct import Struct
 from tempfile import TemporaryDirectory
@@ -158,9 +159,16 @@ class Trip:
     endpoints: tuple[int, int] | None = None
     origin_layovers: dict[str, Reading] = field(default_factory=dict)
     terminus: tuple[int, str] | None = None
+    stop_geo: (
+        tuple[tuple[tuple[int, float, float], ...], dict[int, int | None], float] | None
+    ) = None
 
     def locate_detailed(
-        self, sequence: int | None, stop_id: str | None
+        self,
+        sequence: int | None,
+        stop_id: str | None,
+        *,
+        allow_gapped_seq_fallback: bool = False,
     ) -> tuple[tuple[int, Stop] | None, StopMatchKind]:
         sid = stop_id or None
         if self.added:
@@ -181,7 +189,9 @@ class Trip:
             self.stop_index = StopCallIndex.from_calls(
                 self.stops.items(), lambda item: item[0], lambda item: item[1].stop_id
             )
-        return self.stop_index.resolve_detailed(sequence, sid)
+        return self.stop_index.resolve_detailed(
+            sequence, sid, allow_gapped_seq_fallback=allow_gapped_seq_fallback
+        )
 
     def locate(self, sequence: int | None, stop_id: str | None) -> tuple[int, Stop] | None:
         return self.locate_detailed(sequence, stop_id)[0]
@@ -345,6 +355,65 @@ def _near_stop(coords: tuple[float, float] | None, stop: ScheduledStop | None) -
     return distance_metres(lat, lon, stop.lat, stop.lon) <= STOPPED_AT_RADIUS_METRES
 
 
+def _fallback_progress_ok(
+    trip: Trip,
+    seq: int,
+    coords: tuple[float, float] | None,
+    schedule: ArchiveScheduleContext,
+    day: date,
+) -> bool:
+    """Accept one-field fallback progress when nearest trip stop is matched or immediately prior.
+
+    Falls back to the 50 m gate around the matched stop otherwise (for example, on a loop tie
+    within 50 m). Always returns False when GPS coordinates or valid trip stop coordinates are
+    unavailable.
+    """
+    if coords is None:
+        return False
+    geo = trip.stop_geo
+    if geo is None:
+        points: list[tuple[int, float, float]] = []
+        prev_map: dict[int, int | None] = {}
+        prev_seq: int | None = None
+        for s_seq, s_obj in sorted(trip.stops.items()):
+            prev_map[s_seq] = prev_seq
+            prev_seq = s_seq
+            scheduled = schedule.stop(day, s_obj.stop_id)
+            if (
+                scheduled is not None
+                and scheduled.lat is not None
+                and scheduled.lon is not None
+                and validate_wgs84_position(scheduled.lat, scheduled.lon) == "valid_wgs84"
+            ):
+                points.append((s_seq, scheduled.lat, scheduled.lon))
+        cos_lat = cos(radians(points[0][1])) if points else 1.0
+        geo = (tuple(points), prev_map, cos_lat * cos_lat)
+        trip.stop_geo = geo
+    points_tuple, prev_map, cos_lat_sq = geo
+    if not points_tuple:
+        return False
+    lat, lon = coords
+    allowed_prev = prev_map.get(seq)
+    best_d2 = inf
+    nearest_seq = -1
+    tied_outside = False
+    for s_seq, s_lat, s_lon in points_tuple:
+        dlat = lat - s_lat
+        dlon = lon - s_lon
+        d2 = dlat * dlat + dlon * dlon * cos_lat_sq
+        if d2 < best_d2:
+            best_d2 = d2
+            nearest_seq = s_seq
+            tied_outside = False
+        elif d2 == best_d2 and s_seq != seq and s_seq != allowed_prev:
+            tied_outside = True
+    if not tied_outside and (
+        nearest_seq == seq or (allowed_prev is not None and nearest_seq == allowed_prev)
+    ):
+        return True
+    return _near_stop(coords, schedule.stop(day, trip.stops[seq].stop_id))
+
+
 def _vehicle(
     trip: Trip,
     position: RecordVehicle,
@@ -365,7 +434,9 @@ def _vehicle(
         match = _nearby_visit(trip, position, schedule, day)
         located = (match.sequence, trip.stops[match.sequence]) if match is not None else None
     else:
-        located, match_kind = trip.locate_detailed(sequence, position.stop_id)
+        located, match_kind = trip.locate_detailed(
+            sequence, position.stop_id, allow_gapped_seq_fallback=True
+        )
     if nearby is not None and vehicle and trip.endpoints is not None:
         if not gps_only:
             match = _nearby_visit(trip, position, schedule, day)
@@ -381,7 +452,7 @@ def _vehicle(
     one_field_fallback = match_kind in ("fallback_seq", "fallback_stop_id")
     origin, terminus = trip.endpoints or (-1, -1)
     old_seq, old_stamp = trip.progress.get(vehicle or "", (-1, -1))
-    near = (stopped or seq == terminus or one_field_fallback) and (
+    near = (stopped or seq == terminus) and (
         gps_only or _near_stop(position.coords, schedule.stop(day, stop.stop_id))
     )
     if seq == terminus and near and vehicle and stamp >= old_stamp:
@@ -398,9 +469,14 @@ def _vehicle(
                 )
         else:
             stop.observe(Reading(stamp, vehicle, "vehicle_stopped", "arrival"))
-    # A one-field fallback overrides a conflicting stop field from the feed, so
-    # require GPS proximity to the matched stop before advancing trip progress.
-    if one_field_fallback and not near:
+    # A one-field fallback overrides a conflicting stop field from the feed: accept
+    # progress when the nearest stop on the trip is the matched stop or the one before
+    # it, or when the vehicle is within 50 m of the matched stop.
+    if (
+        one_field_fallback
+        and not near
+        and not _fallback_progress_ok(trip, seq, position.coords, schedule, day)
+    ):
         return
     # Retain only the first passage of a sequence per vehicle and ignore regressions.
     if seq <= old_seq or stamp < old_stamp or (gps_only and stamp == old_stamp):

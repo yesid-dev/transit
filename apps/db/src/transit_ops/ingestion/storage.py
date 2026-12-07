@@ -35,10 +35,24 @@ _S3_URL = re.compile(r"s3://([a-z0-9][a-z0-9.-]*)(?:/([a-zA-Z0-9._/-]*))?")
 _DELETABLE_LIVE_BUNDLE = re.compile(
     r"^(?:[A-Za-z0-9._-]+/)*live/v2/bundles/[a-z0-9][a-z0-9_-]{0,63}/trips\.[a-f0-9]{12}\.bin$"
 )
+_DELETABLE_CLEAN_DAY_OBJECT = re.compile(
+    r"^(?:[A-Za-z0-9._-]+/)*(?:"
+    r"[a-z0-9][a-z0-9_-]{0,63}/\d{4}-\d{2}-\d{2}/v[1-9][0-9]*/[A-Za-z0-9._-]+"
+    r"|rollups/v1/[a-z0-9][a-z0-9_-]{0,63}/\d{4}-\d{2}-\d{2}/v[1-9][0-9]*\.json"
+    r"|stretch/v[1-9][0-9]*/[a-z0-9][a-z0-9_-]{0,63}/\d{4}-\d{2}-\d{2}/[A-Za-z0-9._-]+"
+    r")$"
+)
 
 
 def _validate_deletable_path(storage_path: str) -> None:
     if "\\" in storage_path or not _DELETABLE_LIVE_BUNDLE.fullmatch(storage_path):
+        raise ValueError(f"Refusing to delete protected storage path: {storage_path!r}")
+    if any(part in {".", ".."} for part in storage_path.split("/")):
+        raise ValueError(f"Refusing to delete invalid storage path: {storage_path!r}")
+
+
+def _validate_deletable_clean_day_path(storage_path: str) -> None:
+    if "\\" in storage_path or not _DELETABLE_CLEAN_DAY_OBJECT.fullmatch(storage_path):
         raise ValueError(f"Refusing to delete protected storage path: {storage_path!r}")
     if any(part in {".", ".."} for part in storage_path.split("/")):
         raise ValueError(f"Refusing to delete invalid storage path: {storage_path!r}")
@@ -131,6 +145,10 @@ class BronzeStorage:
 
     def delete_overwritable(self, storage_path: str) -> None:
         """Remove an object written with ``put_overwrite``; a missing object is not an error."""
+        raise NotImplementedError
+
+    def delete_clean_day_object(self, storage_path: str) -> None:
+        """Remove one clean-day object under a strict city/date/version allowlist."""
         raise NotImplementedError
 
     def describe_location(self, storage_path: str) -> str:
@@ -272,6 +290,11 @@ class LocalBronzeStorage(BronzeStorage):
 
     def delete_overwritable(self, storage_path: str) -> None:
         _validate_deletable_path(storage_path)
+        target, _ = self._validated_destination(storage_path)
+        target.unlink(missing_ok=True)
+
+    def delete_clean_day_object(self, storage_path: str) -> None:
+        _validate_deletable_clean_day_path(storage_path)
         target, _ = self._validated_destination(storage_path)
         target.unlink(missing_ok=True)
 
@@ -480,6 +503,10 @@ class S3BronzeStorage(BronzeStorage):
 
     def delete_overwritable(self, storage_path: str) -> None:
         _validate_deletable_path(storage_path)
+        self.client.delete_object(Bucket=self.bucket, Key=storage_path)
+
+    def delete_clean_day_object(self, storage_path: str) -> None:
+        _validate_deletable_clean_day_path(storage_path)
         self.client.delete_object(Bucket=self.bucket, Key=storage_path)
 
     def describe_location(self, storage_path: str) -> str:

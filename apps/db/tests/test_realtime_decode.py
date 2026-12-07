@@ -91,22 +91,22 @@ def test_source_clock_plausibility_and_clamping():
     ("sequence", "stop_id", "expected_call", "expected_reason"),
     [
         # Exact matches, including a repeated loop stop disambiguated by sequence.
-        (10, "loop", (10, "loop"), "call"),
-        (40, "loop", (40, "loop"), "call"),
-        (20, "mid", (20, "mid"), "call"),
+        (1, "loop", (1, "loop"), "call"),
+        (4, "loop", (4, "loop"), "call"),
+        (2, "mid", (2, "mid"), "call"),
         # Single field supplied.
-        (20, None, (20, "mid"), "call"),
+        (2, None, (2, "mid"), "call"),
         (99, None, None, "no_schedule"),
-        (None, "mid", (20, "mid"), "call"),
+        (None, "mid", (2, "mid"), "call"),
         (None, "loop", None, "ambiguous"),
         (None, "unknown", None, "no_schedule"),
-        # One-field fallback when the other field matches zero calls on the trip.
-        (2, "mid", (20, "mid"), "call"),
-        (20, "internal-999", (20, "mid"), "call"),
-        (2, "loop", None, "ambiguous"),
+        # One-field fallback when the other field matches zero calls on a contiguous trip.
+        (9, "mid", (2, "mid"), "call"),
+        (2, "internal-999", (2, "mid"), "call"),
+        (9, "loop", None, "ambiguous"),
         # Conflict: both fields name different scheduled calls -> fail closed.
-        (10, "mid", None, "ambiguous"),
-        (20, "loop", None, "ambiguous"),
+        (1, "mid", None, "ambiguous"),
+        (2, "loop", None, "ambiguous"),
         # Neither matches or neither supplied.
         (99, "internal-999", None, "no_schedule"),
         (None, None, None, "no_schedule"),
@@ -116,12 +116,31 @@ def test_source_clock_plausibility_and_clamping():
 def test_stop_call_index_one_field_fallback_and_conflict_guard(
     sequence, stop_id, expected_call, expected_reason
 ):
-    calls = [(10, "loop"), (20, "mid"), (30, "next"), (40, "loop")]
+    calls = [(1, "loop"), (2, "mid"), (3, "next"), (4, "loop")]
     index = StopCallIndex.from_calls(calls, lambda c: c[0], lambda c: c[1])
+    assert index.has_sequence_gaps is False
     assert index.resolve(sequence, stop_id) == (expected_call, expected_reason)
     assert resolve_stop_call(
         calls, sequence, stop_id, sequence_of=lambda c: c[0], stop_id_of=lambda c: c[1]
     ) == (expected_call, expected_reason)
+
+
+def test_stop_call_index_fails_closed_on_seq_fallback_when_timetable_has_gaps():
+    # Timetable skips sequence 3: an ordinal sequence 4 with a foreign stop id
+    # belongs to the 4th stop (sequence 5), NOT sequence 4 ("s3").
+    calls = [(1, "s1"), (2, "s2"), (4, "s3"), (5, "s4")]
+    index = StopCallIndex.from_calls(calls, lambda c: c[0], lambda c: c[1])
+    assert index.has_sequence_gaps is True
+    assert index.resolve_detailed(4, "foreign-4") == (None, "no_schedule")
+    assert index.resolve(4, "foreign-4") == (None, "no_schedule")
+    # Matching by unique timetable stop_id still works, and exact match still works.
+    assert index.resolve_detailed(3, "s3") == ((4, "s3"), "fallback_stop_id")
+    assert index.resolve_detailed(4, "s3") == ((4, "s3"), "exact")
+    # GPS-verified callers may opt into gapped fallback_seq explicitly.
+    assert index.resolve_detailed(4, "foreign-4", allow_gapped_seq_fallback=True) == (
+        (4, "s3"),
+        "fallback_seq",
+    )
 
 
 def test_decode_vehicle_positions_applies_live_and_record_policies():
@@ -224,11 +243,18 @@ def test_stop_call_index_resolve_detailed_distinguishes_exact_single_and_fallbac
     assert index.resolve_detailed(20, "mid") == ((20, "mid"), "exact")
     assert index.resolve_detailed(20, None) == ((20, "mid"), "single_field")
     assert index.resolve_detailed(None, "mid") == ((20, "mid"), "single_field")
-    assert index.resolve_detailed(20, "internal-999") == ((20, "mid"), "fallback_seq")
+    assert index.resolve_detailed(20, "internal-999") == (None, "no_schedule")
+    assert index.resolve_detailed(
+        20, "internal-999", allow_gapped_seq_fallback=True
+    ) == ((20, "mid"), "fallback_seq")
     assert index.resolve_detailed(2, "mid") == ((20, "mid"), "fallback_stop_id")
     assert index.resolve_detailed(10, "mid") == (None, "ambiguous")
     assert index.resolve_detailed(2, "loop") == (None, "ambiguous")
     assert index.resolve_detailed(99, "internal-999") == (None, "no_schedule")
+    contiguous = StopCallIndex.from_calls(
+        [(1, "loop"), (2, "mid"), (3, "end"), (4, "loop")], lambda c: c[0], lambda c: c[1]
+    )
+    assert contiguous.resolve_detailed(2, "internal-999") == ((2, "mid"), "fallback_seq")
 
 
 def test_lazy_record_decoders_enforce_bounds_and_filter_trips():

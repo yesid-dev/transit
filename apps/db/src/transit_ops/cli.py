@@ -168,6 +168,65 @@ def clean_days_command(
         )
 
 
+@app.command("rebuild-clean-days")
+def rebuild_clean_days_command(
+    provider: Annotated[str, typer.Option("--provider", help="Single provider id to replace.")],
+    source: Annotated[str, typer.Option("--source", help="Raw archive directory or s3:// URL.")],
+    dest: Annotated[str, typer.Option("--dest", help="Clean output directory or s3:// URL.")],
+    first: Annotated[
+        str, typer.Option("--from", help="First service date, inclusive (YYYY-MM-DD).")
+    ],
+    last: Annotated[str, typer.Option("--to", help="Last service date, inclusive (YYYY-MM-DD).")],
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run",
+            help="Print exact clean-day keys and counts without deleting or rebuilding.",
+        ),
+    ] = False,
+    keep_stretch: Annotated[
+        bool,
+        typer.Option("--keep-stretch", help="Leave stretch/v13 objects untouched."),
+    ] = False,
+    summary: Annotated[
+        Path | None, typer.Option("--summary", help="Append a Markdown rebuild summary.")
+    ] = None,
+) -> None:
+    """Deliberately delete one city's clean-day objects for a date range and rebuild them."""
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    from transit_ops.clean_days_rebuild import rebuild_clean_days
+    from transit_ops.s3 import format_storage_error
+
+    try:
+        if summary is None:
+            plan = rebuild_clean_days(
+                provider,
+                source,
+                dest,
+                first=first,
+                last=last,
+                dry_run=dry_run,
+                include_stretch=not keep_stretch,
+            )
+        else:
+            with summary.open("a", encoding="utf-8") as output:
+                plan = rebuild_clean_days(
+                    provider,
+                    source,
+                    dest,
+                    first=first,
+                    last=last,
+                    dry_run=dry_run,
+                    include_stretch=not keep_stretch,
+                    summary=output,
+                )
+    except (ValueError, OSError, RuntimeError, BotoCoreError, ClientError) as error:
+        typer.echo(format_storage_error(error), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(json.dumps(plan.as_dict(), indent=2, sort_keys=True))
+
+
 @app.command("publish-schedule-index")
 def publish_schedule_index_command(
     source: Annotated[str, typer.Option("--source", help="Raw archive directory or s3:// URL.")],

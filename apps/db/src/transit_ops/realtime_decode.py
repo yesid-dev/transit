@@ -93,6 +93,7 @@ class StopCallIndex[T]:
 
     _by_sequence: Mapping[int, tuple[str, T]]
     _by_stop_id: Mapping[str, T | None]
+    has_sequence_gaps: bool = False
 
     @classmethod
     def from_calls(
@@ -108,10 +109,17 @@ class StopCallIndex[T]:
             sid = stop_id_of(call)
             by_sequence[seq] = (sid, call)
             by_stop_id[sid] = None if sid in by_stop_id else call
-        return cls(by_sequence, by_stop_id)
+        has_gaps = bool(by_sequence) and (max(by_sequence) - min(by_sequence) + 1) != len(
+            by_sequence
+        )
+        return cls(by_sequence, by_stop_id, has_gaps)
 
     def resolve_detailed(
-        self, sequence: int | None, stop_id: str | None
+        self,
+        sequence: int | None,
+        stop_id: str | None,
+        *,
+        allow_gapped_seq_fallback: bool = False,
     ) -> tuple[T | None, StopMatchKind]:
         """Resolve one realtime stop reference and classify how it matched."""
         sid = stop_id or None
@@ -123,6 +131,8 @@ class StopCallIndex[T]:
             if seq_entry is not None and has_stop:
                 return None, "ambiguous"
             if seq_entry is not None:
+                if self.has_sequence_gaps and not allow_gapped_seq_fallback:
+                    return None, "no_schedule"
                 return seq_entry[1], "fallback_seq"
             if has_stop:
                 matched = self._by_stop_id[sid]
@@ -141,10 +151,16 @@ class StopCallIndex[T]:
         return None, "no_schedule"
 
     def resolve(
-        self, sequence: int | None, stop_id: str | None
+        self,
+        sequence: int | None,
+        stop_id: str | None,
+        *,
+        allow_gapped_seq_fallback: bool = False,
     ) -> tuple[T | None, StopMatchReason]:
         """Resolve one realtime stop reference against the indexed scheduled calls."""
-        matched, kind = self.resolve_detailed(sequence, stop_id)
+        matched, kind = self.resolve_detailed(
+            sequence, stop_id, allow_gapped_seq_fallback=allow_gapped_seq_fallback
+        )
         if matched is not None:
             return matched, "call"
         return None, "ambiguous" if kind == "ambiguous" else "no_schedule"
@@ -157,9 +173,12 @@ def resolve_stop_call[T](
     *,
     sequence_of: Callable[[T], int],
     stop_id_of: Callable[[T], str],
+    allow_gapped_seq_fallback: bool = False,
 ) -> tuple[T | None, StopMatchReason]:
     """One-shot wrapper around :class:`StopCallIndex`."""
-    return StopCallIndex.from_calls(calls, sequence_of, stop_id_of).resolve(sequence, stop_id)
+    return StopCallIndex.from_calls(calls, sequence_of, stop_id_of).resolve(
+        sequence, stop_id, allow_gapped_seq_fallback=allow_gapped_seq_fallback
+    )
 
 
 @dataclass(frozen=True, slots=True)

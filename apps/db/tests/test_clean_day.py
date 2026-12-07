@@ -2622,11 +2622,11 @@ def test_clean_day_one_field_fallback_requires_proximity_before_advancing_progre
     zip_path = tmp_path / "demo_fallback_order.zip"
     coords = (
         ("stop1", "45.5000,-73.6000", "12:00:00"),
-        ("stop2", "45.5050,-73.6000", "12:02:00"),
-        ("stop3", "45.5100,-73.6000", "12:04:00"),
-        ("stop4", "45.5150,-73.6000", "12:06:00"),
-        ("stop5", "45.5200,-73.6000", "12:08:00"),
-        ("stop6", "45.5250,-73.6000", "12:10:00"),
+        ("stop2", "45.5020,-73.6000", "12:02:00"),
+        ("stop3", "45.5040,-73.6000", "12:04:00"),
+        ("stop4", "45.5060,-73.6000", "12:06:00"),
+        ("stop5", "45.5080,-73.6000", "12:08:00"),
+        ("stop6", "45.5100,-73.6000", "12:10:00"),
     )
     with ZipFile(zip_path, "w") as archive:
         archive.writestr("routes.txt", "route_id,route_type\nr1,3\n")
@@ -2703,16 +2703,16 @@ def test_clean_day_one_field_fallback_requires_proximity_before_advancing_progre
             "tu-30",
             tu.SerializeToString(),
         ),
-        # Bogus sequence 24 beside stop5 while >600 m away in transit: must NOT jump progress to 5.
-        _vp(90, 24, "stop5", 45.5138, VehiclePosition.IN_TRANSIT_TO),
-        # Bogus sequence 25 beside stop3 while within 50 m of stop3: advances progress to 3,
-        # releases the origin layover, and promotes stop2.
-        _vp(250, 25, "stop3", 45.5101, VehiclePosition.IN_TRANSIT_TO),
-        # Bogus sequence 26 beside stop4 while within 50 m of stop4: advances progress to 4,
-        # promoting stop3 (not dropped as backwards).
-        _vp(370, 26, "stop4", 45.5151, VehiclePosition.IN_TRANSIT_TO),
+        # Bogus sequence 24 beside stop5 while near stop2 (689 m from stop5): must NOT jump to 5.
+        _vp(90, 24, "stop5", 45.5018, VehiclePosition.IN_TRANSIT_TO),
+        # Bogus sequence 25 beside stop3 while midway between stop2 and stop3 (> 50 m from stop3,
+        # nearest stop is stop2/stop3): advances progress to 3, releases origin layover, promotes 2.
+        _vp(250, 25, "stop3", 45.5030, VehiclePosition.IN_TRANSIT_TO),
+        # Bogus sequence 26 beside stop4 while between stop3 and stop4 (> 50 m from stop4,
+        # nearest stop is stop4): advances progress to 4, promoting stop3.
+        _vp(370, 26, "stop4", 45.5052, VehiclePosition.IN_TRANSIT_TO),
         # Exact stop6 reading: promotes stop4 and stop5.
-        _vp(610, 6, "stop6", 45.5250, VehiclePosition.STOPPED_AT),
+        _vp(610, 6, "stop6", 45.5100, VehiclePosition.STOPPED_AT),
     ]
     cleaned = build_clean_day("demo", DAY, schedules, captures)
     stops = {row[7]: row for row in cleaned.stop_rows()}
@@ -2728,3 +2728,93 @@ def test_clean_day_one_field_fallback_requires_proximity_before_advancing_progre
     assert stops[5][11] == 5
     assert stops[6][12] == "vehicle_stopped"
     assert stops[6][11] == 10
+
+
+def test_clean_day_trip_update_seq_fallback_fails_closed_on_gapped_timetable(
+    tmp_path: Path,
+) -> None:
+    # Timetable has a gap in stop_sequence (1, 2, 4, 5 - missing 3).
+    # An ordinal TripUpdate stop_sequence=4 with a foreign stop_id belongs to the 4th stop
+    # (seq=5), NOT seq=4 ("stop3"). Without a proximity check, seq fallback must fail closed.
+    day = DAY
+    zip_path = tmp_path / "demo_gapped_tu.zip"
+    rows = (
+        (1, "stop1", "45.5000,-73.6000", "12:00:00"),
+        (2, "stop2", "45.5020,-73.6000", "12:02:00"),
+        (4, "stop3", "45.5040,-73.6000", "12:04:00"),
+        (5, "stop4", "45.5060,-73.6000", "12:06:00"),
+    )
+    with ZipFile(zip_path, "w") as archive:
+        archive.writestr("routes.txt", "route_id,route_type\nr1,3\n")
+        archive.writestr("trips.txt", "route_id,service_id,trip_id,direction_id\nr1,s,t1,0\n")
+        archive.writestr(
+            "stops.txt",
+            "stop_id,stop_name,stop_lat,stop_lon\n"
+            + "".join(f"{sid},Stop {seq},{pos}\n" for seq, sid, pos, _ in rows),
+        )
+        archive.writestr(
+            "stop_times.txt",
+            "trip_id,stop_sequence,stop_id,arrival_time,departure_time\n"
+            + "".join(f"t1,{seq},{sid},{t},{t}\n" for seq, sid, _, t in rows),
+        )
+        archive.writestr(
+            "calendar_dates.txt",
+            "service_id,date,exception_type\n"
+            + "".join(f"s,{day + timedelta(days=offset):%Y%m%d},1\n" for offset in range(-1, 2)),
+        )
+    raw = zip_path.read_bytes()
+    context = ArchiveScheduleContext(
+        provider_id="demo",
+        dataset_version_id=1,
+        edition_sha256=sha256(raw).hexdigest(),
+        archive_bytes=raw,
+        service_dates=(day - timedelta(days=1), day, day + timedelta(days=1)),
+        timezone=ZoneInfo("America/Toronto"),
+    )
+    schedules = {d: context for d in (day - timedelta(days=1), day, day + timedelta(days=1))}
+    zone = ZoneInfo("America/Toronto")
+    t12 = datetime.combine(DAY, time(12, 0), zone).astimezone(UTC)
+
+    tu = _feed(t12 + timedelta(seconds=30))
+    u = tu.entity.add(id="u1").trip_update
+    u.trip.trip_id, u.trip.start_date = "t1", DAY.strftime("%Y%m%d")
+    u.vehicle.id = "v1"
+    # Ordinal sequence 4 + foreign stop id must NOT attach to timetable seq=4 ("stop3").
+    u.stop_time_update.add(stop_sequence=4, stop_id="foreign-4").arrival.time = (
+        int(t12.timestamp()) + 365
+    )
+    # Exact match on stop2 still works.
+    u.stop_time_update.add(stop_sequence=2, stop_id="stop2").arrival.time = (
+        int(t12.timestamp()) + 125
+    )
+
+    vp = _feed(t12 + timedelta(seconds=420))
+    v = vp.entity.add(id="v1").vehicle
+    v.trip.trip_id, v.trip.start_date = "t1", DAY.strftime("%Y%m%d")
+    v.vehicle.id = "v1"
+    v.current_stop_sequence = 5
+    v.stop_id = "stop4"
+    v.current_status = VehiclePosition.STOPPED_AT
+    v.position.latitude, v.position.longitude = 45.5060, -73.6000
+
+    captures = [
+        DayCapture(
+            "trip_updates",
+            "trip_updates",
+            t12 + timedelta(seconds=30),
+            "tu",
+            tu.SerializeToString(),
+        ),
+        DayCapture(
+            "vehicle_positions",
+            "vehicle_positions",
+            t12 + timedelta(seconds=420),
+            "vp",
+            vp.SerializeToString(),
+        ),
+    ]
+    cleaned = build_clean_day("demo", DAY, schedules, captures)
+    stops = {row[7]: row for row in cleaned.stop_rows()}
+    assert stops[2][12] == "trip_update_passed"
+    assert stops[4][12] == "not_observed"
+    assert stops[5][12] == "vehicle_stopped"
