@@ -131,7 +131,11 @@ class StopCallIndex[T]:
             if seq_entry is not None and has_stop:
                 return None, "ambiguous"
             if seq_entry is not None:
-                if self.has_sequence_gaps and not allow_gapped_seq_fallback:
+                if (
+                    self.has_sequence_gaps
+                    and not allow_gapped_seq_fallback
+                    and sequence <= len(self._by_sequence)
+                ):
                     return None, "no_schedule"
                 return seq_entry[1], "fallback_seq"
             if has_stop:

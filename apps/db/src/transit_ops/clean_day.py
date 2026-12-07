@@ -397,20 +397,39 @@ def _fallback_progress_ok(
     best_d2 = inf
     nearest_seq = -1
     tied_outside = False
+    seq_coords: tuple[float, float] | None = None
+    seq_d2 = inf
+    prev_coords: tuple[float, float] | None = None
     for s_seq, s_lat, s_lon in points_tuple:
         dlat = lat - s_lat
         dlon = lon - s_lon
         d2 = dlat * dlat + dlon * dlon * cos_lat_sq
+        if s_seq == seq:
+            seq_coords = (s_lat, s_lon)
+            seq_d2 = d2
+        elif allowed_prev is not None and s_seq == allowed_prev:
+            prev_coords = (s_lat, s_lon)
         if d2 < best_d2:
             best_d2 = d2
             nearest_seq = s_seq
             tied_outside = False
         elif d2 == best_d2 and s_seq != seq and s_seq != allowed_prev:
             tied_outside = True
-    if not tied_outside and (
-        nearest_seq == seq or (allowed_prev is not None and nearest_seq == allowed_prev)
-    ):
-        return True
+    if not tied_outside:
+        if nearest_seq == seq:
+            return True
+        if (
+            allowed_prev is not None
+            and nearest_seq == allowed_prev
+            and seq_coords is not None
+            and prev_coords is not None
+        ):
+            # Accept the immediately preceding stop only once the vehicle is already past it
+            # toward the matched stop: distance(vehicle, matched) < distance(previous, matched).
+            gap_dlat = prev_coords[0] - seq_coords[0]
+            gap_dlon = prev_coords[1] - seq_coords[1]
+            if seq_d2 < gap_dlat * gap_dlat + gap_dlon * gap_dlon * cos_lat_sq:
+                return True
     return _near_stop(coords, schedule.stop(day, trip.stops[seq].stop_id))
 
 

@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
-from datetime import date
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
+from zipfile import ZipFile
+from zoneinfo import ZoneInfo
 
 import pytest
+import typer
+from google.transit.gtfs_realtime_pb2 import FeedMessage
 from typer.testing import CliRunner
 
 from transit_ops import clean_days_rebuild
@@ -20,17 +25,44 @@ from transit_ops.core.models import (
     ProviderPublicConfig,
     ProviderRealtimeConfig,
     StaticFeedConfig,
+    VehiclePositionsFeedConfig,
 )
 from transit_ops.ingestion.storage import LocalBronzeStorage
 from transit_ops.rollups import rollup_key
-from transit_ops.stretch_day import stretch_key_prefix
+from transit_ops.stretch_day import SOURCE_FILES, stretch_key_prefix
 
 DAY1 = date(2026, 11, 20)
 DAY2 = date(2026, 11, 21)
 DAY3 = date(2026, 11, 22)
 
 
-def _manifest(provider_id: str = "demo") -> ProviderManifest:
+def _manifest(
+    provider_id: str = "demo",
+    *,
+    clean_days_from: date | None = None,
+    with_realtime: bool = False,
+) -> ProviderManifest:
+    feeds: dict[str, StaticFeedConfig | VehiclePositionsFeedConfig] = {
+        "static_schedule": StaticFeedConfig(
+            endpoint_key="static_schedule",
+            feed_kind="static_schedule",
+            source_format="gtfs_schedule_zip",
+            enabled=True,
+            source_url="https://example.invalid/gtfs.zip",
+            auth=AuthConfig(auth_type="none"),
+            refresh_interval_seconds=86400,
+        )
+    }
+    if with_realtime:
+        feeds["vehicle_positions"] = VehiclePositionsFeedConfig(
+            endpoint_key="vehicle_positions",
+            feed_kind="vehicle_positions",
+            source_format="gtfs_rt_vehicle_positions",
+            enabled=True,
+            source_url="https://example.invalid/vp.pb",
+            auth=AuthConfig(auth_type="none"),
+            refresh_interval_seconds=20,
+        )
     return ProviderManifest(
         provider=ProviderConfig(
             provider_id=provider_id,
@@ -39,18 +71,80 @@ def _manifest(provider_id: str = "demo") -> ProviderManifest:
         ),
         realtime=ProviderRealtimeConfig(),
         public=ProviderPublicConfig(),
-        feeds={
-            "static_schedule": StaticFeedConfig(
-                endpoint_key="static_schedule",
-                feed_kind="static_schedule",
-                source_format="gtfs_schedule_zip",
-                enabled=True,
-                source_url="https://example.invalid/gtfs.zip",
-                auth=AuthConfig(auth_type="none"),
-                refresh_interval_seconds=86400,
-            )
-        },
+        clean_days_from=clean_days_from,
+        feeds=feeds,
     )
+
+
+def _measured_manifest_bytes(provider: str, day: date) -> bytes:
+    return json.dumps(
+        {
+            "provider": provider,
+            "service_date": day.isoformat(),
+            "cleaning_version": CLEANING_VERSION,
+            "schedule_sha256": "a" * 64,
+            "files": {name: {"sha256": "b" * 64, "byte_size": 10} for name in SOURCE_FILES},
+        }
+    ).encode("utf-8")
+
+
+def _write_schedule_archive(raw_root: Path, provider: str, day: date) -> None:
+    schedule_dir = raw_root / "archive" / "v1" / "schedules" / provider
+    schedule_dir.mkdir(parents=True, exist_ok=True)
+    tmp_zip = schedule_dir / "tmp.zip"
+    with ZipFile(tmp_zip, "w") as zf:
+        zf.writestr("routes.txt", "route_id,route_type\nr1,3\n")
+        zf.writestr("trips.txt", "route_id,service_id,trip_id,direction_id\nr1,s,t1,0\n")
+        zf.writestr("stops.txt", "stop_id,stop_name,stop_lat,stop_lon\ns1,S1,45.5,-73.6\n")
+        zf.writestr(
+            "stop_times.txt",
+            "trip_id,stop_sequence,stop_id,arrival_time,departure_time\n"
+            "t1,1,s1,12:00:00,12:00:00\n",
+        )
+        zf.writestr(
+            "calendar_dates.txt",
+            "service_id,date,exception_type\n"
+            + "".join(f"s,{day + timedelta(days=offset):%Y%m%d},1\n" for offset in range(-2, 5)),
+        )
+    digest = hashlib.sha256(tmp_zip.read_bytes()).hexdigest()
+    tmp_zip.rename(schedule_dir / f"{digest}.zip")
+    (schedule_dir / "editions.json").write_text(
+        json.dumps(
+            {
+                "provider": provider,
+                "editions": [
+                    {
+                        "effective_date": (day - timedelta(days=1)).isoformat(),
+                        "path": f"{digest}.zip",
+                        "sha256": digest,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def _write_loose_vp(raw_root: Path, provider: str, day: date) -> None:
+    zone = ZoneInfo("America/Toronto")
+    captured = datetime.combine(day, time(12, 0), zone).astimezone(UTC)
+    feed = FeedMessage()
+    feed.header.gtfs_realtime_version = "2.0"
+    feed.header.timestamp = int(captured.timestamp())
+    vp = feed.entity.add(id="e1").vehicle
+    vp.vehicle.id = "v1"
+    vp.position.latitude, vp.position.longitude = 45.5, -73.6
+    payload = feed.SerializeToString()
+    checksum = hashlib.sha256(payload).hexdigest()[:12]
+    target = (
+        raw_root
+        / provider
+        / "vehicle_positions"
+        / f"captured_at_utc={captured:%Y-%m-%d}"
+        / f"{captured:%Y%m%dT%H%M%S}000000Z__{checksum}__0001.pb"
+    )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(payload)
 
 
 def _seed_clean_day(
@@ -107,6 +201,7 @@ def test_rebuild_clean_days_dry_run_and_scoped_delete_then_rebuild(
     search_file.write_text("{}", encoding="utf-8")
 
     monkeypatch.setattr(clean_days_rebuild, "declaration_for", _manifest)
+    monkeypatch.setattr(clean_days_rebuild, "_preflight_rebuild_days", lambda *_a, **_kw: [])
 
     # Reject same source and dest.
     with pytest.raises(ValueError, match="different storage locations"):
@@ -115,14 +210,35 @@ def test_rebuild_clean_days_dry_run_and_scoped_delete_then_rebuild(
         )
 
     # Dry run lists exact keys and counts without deleting or calling run_clean_days.
-    rebuild_calls: list[tuple[str, tuple[str, str]]] = []
-    monkeypatch.setattr(
-        clean_days_rebuild,
-        "run_clean_days",
-        lambda provider, source, dest, *, selection, **kwargs: rebuild_calls.append(
-            (provider, selection)
-        ),
-    )
+    rebuild_calls: list[tuple[str, tuple[str, str], bool]] = []
+
+    def fake_run_clean_days(
+        provider: str,
+        source: str,
+        dest: str,
+        *,
+        selection: tuple[str, str],
+        stretch_tables: bool = True,
+        **kwargs: object,
+    ) -> None:
+        rebuild_calls.append((provider, selection, stretch_tables))
+        # Verify old targets were removed before rebuild starts, then write rebuilt manifests.
+        assert not (clean_root / version_key("demo", DAY1) / "manifest.json").exists()
+        assert not (clean_root / version_key("demo", DAY2) / "stop_events.parquet").exists()
+        assert not (
+            clean_root / rollup_key("demo", DAY1, cleaning_version=CLEANING_VERSION)
+        ).exists()
+        assert not (clean_root / stretch_key_prefix("demo", DAY1) / "passes.parquet").exists()
+        for rebuilt_day in (DAY1, DAY2):
+            day_dir = clean_root / version_key(provider, rebuilt_day)
+            day_dir.mkdir(parents=True, exist_ok=True)
+            (day_dir / "manifest.json").write_bytes(_measured_manifest_bytes(provider, rebuilt_day))
+            if stretch_tables:
+                s_dir = clean_root / stretch_key_prefix(provider, rebuilt_day)
+                s_dir.mkdir(parents=True, exist_ok=True)
+                (s_dir / "manifest.json").write_text('{"stretch":"new"}', encoding="utf-8")
+
+    monkeypatch.setattr(clean_days_rebuild, "run_clean_days", fake_run_clean_days)
     runner = CliRunner()
     dry_res = runner.invoke(
         app,
@@ -153,7 +269,7 @@ def test_rebuild_clean_days_dry_run_and_scoped_delete_then_rebuild(
     assert rebuild_calls == []
     assert (clean_root / version_key("demo", DAY1) / "manifest.json").exists()
 
-    # Real run deletes ONLY demo DAY1..DAY2 clean objects and triggers run_clean_days.
+    # Real run deletes ONLY demo DAY1..DAY2 clean objects and triggers run_clean_days with stretch.
     real_res = runner.invoke(
         app,
         [
@@ -175,14 +291,237 @@ def test_rebuild_clean_days_dry_run_and_scoped_delete_then_rebuild(
     assert real["dry_run"] is False
     assert real["deleted_count"] == 10
     assert real["rebuilt"] is True
-    assert rebuild_calls == [("demo", (DAY1.isoformat(), DAY2.isoformat()))]
+    assert real["missing_after_rebuild"] == []
+    assert real["missing_stretch_after_rebuild"] == []
+    assert rebuild_calls == [("demo", (DAY1.isoformat(), DAY2.isoformat()), True)]
 
-    # Target days deleted; other day, other city, search index, and raw capture untouched.
-    assert not (clean_root / version_key("demo", DAY1) / "manifest.json").exists()
-    assert not (clean_root / version_key("demo", DAY2) / "stop_events.parquet").exists()
-    assert not (clean_root / rollup_key("demo", DAY1, cleaning_version=CLEANING_VERSION)).exists()
-    assert not (clean_root / stretch_key_prefix("demo", DAY1) / "passes.parquet").exists()
+    # Rebuilt manifests are back; other day, other city, search index, and raw capture untouched.
+    assert (clean_root / version_key("demo", DAY1) / "manifest.json").exists()
+    assert (clean_root / stretch_key_prefix("demo", DAY1) / "manifest.json").exists()
     assert (clean_root / version_key("demo", DAY3) / "manifest.json").exists()
     assert (clean_root / version_key("other", DAY1) / "manifest.json").exists()
     assert search_file.exists()
     assert raw_file.read_bytes() == b"raw-capture-untouched"
+
+
+def test_rebuild_clean_days_preflight_refuses_before_any_delete_and_prints_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw_root = tmp_path / "raw"
+    raw_root.mkdir()
+    clean_root = tmp_path / "clean"
+    _seed_clean_day(clean_root, "demo", DAY1)
+    runner = CliRunner()
+
+    # 1. Day before clean_days_from: refused before any delete, plan printed to stdout.
+    monkeypatch.setattr(
+        clean_days_rebuild,
+        "declaration_for",
+        lambda pid="demo": _manifest(pid, clean_days_from=DAY2, with_realtime=True),
+    )
+    res_before = runner.invoke(
+        app,
+        [
+            "rebuild-clean-days",
+            "--provider",
+            "demo",
+            "--source",
+            str(raw_root),
+            "--dest",
+            str(clean_root),
+            "--from",
+            DAY1.isoformat(),
+            "--to",
+            DAY1.isoformat(),
+        ],
+    )
+    assert res_before.exit_code == 1
+    payload_before = json.loads(res_before.stdout)
+    assert payload_before["deleted_count"] == 0
+    assert payload_before["delete_count"] == 6
+    assert payload_before["rebuilt"] is False
+    assert any("before clean_days_from" in msg for msg in payload_before["preflight_errors"])
+    assert (clean_root / version_key("demo", DAY1) / "manifest.json").exists()
+
+    # 2. Empty raw source (no schedule archive): refused before any delete, plan printed.
+    monkeypatch.setattr(
+        clean_days_rebuild,
+        "declaration_for",
+        lambda pid="demo": _manifest(pid, clean_days_from=DAY1, with_realtime=True),
+    )
+    res_empty = runner.invoke(
+        app,
+        [
+            "rebuild-clean-days",
+            "--provider",
+            "demo",
+            "--source",
+            str(raw_root),
+            "--dest",
+            str(clean_root),
+            "--from",
+            DAY1.isoformat(),
+            "--to",
+            DAY1.isoformat(),
+        ],
+    )
+    assert res_empty.exit_code == 1
+    payload_empty = json.loads(res_empty.stdout)
+    assert payload_empty["deleted_count"] == 0
+    assert payload_empty["preflight_errors"]
+    assert (clean_root / version_key("demo", DAY1) / "manifest.json").exists()
+
+    # 3. Schedule loads, but no raw realtime captures in the service-day window: refused.
+    _write_schedule_archive(raw_root, "demo", DAY1)
+    res_no_rt = runner.invoke(
+        app,
+        [
+            "rebuild-clean-days",
+            "--provider",
+            "demo",
+            "--source",
+            str(raw_root),
+            "--dest",
+            str(clean_root),
+            "--from",
+            DAY1.isoformat(),
+            "--to",
+            DAY1.isoformat(),
+        ],
+    )
+    assert res_no_rt.exit_code == 1
+    payload_no_rt = json.loads(res_no_rt.stdout)
+    assert payload_no_rt["deleted_count"] == 0
+    assert any("no raw realtime captures" in msg for msg in payload_no_rt["preflight_errors"])
+    assert (clean_root / version_key("demo", DAY1) / "manifest.json").exists()
+
+    # 4. Adding a raw realtime capture lets dry-run preflight succeed with exit 0.
+    _write_loose_vp(raw_root, "demo", DAY1)
+    res_ok = runner.invoke(
+        app,
+        [
+            "rebuild-clean-days",
+            "--provider",
+            "demo",
+            "--source",
+            str(raw_root),
+            "--dest",
+            str(clean_root),
+            "--from",
+            DAY1.isoformat(),
+            "--to",
+            DAY1.isoformat(),
+            "--dry-run",
+        ],
+    )
+    assert res_ok.exit_code == 0, res_ok.output
+    assert json.loads(res_ok.stdout)["preflight_errors"] == []
+
+
+def test_rebuild_clean_days_fails_and_prints_plan_when_manifest_or_stretch_is_missing_after_rebuild(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw_root = tmp_path / "raw"
+    raw_root.mkdir()
+    clean_root = tmp_path / "clean"
+    _seed_clean_day(clean_root, "demo", DAY1)
+    _seed_clean_day(clean_root, "demo", DAY2)
+    monkeypatch.setattr(clean_days_rebuild, "declaration_for", _manifest)
+    monkeypatch.setattr(clean_days_rebuild, "_preflight_rebuild_days", lambda *_a, **_kw: [])
+    runner = CliRunner()
+
+    # Case A: run_clean_days exits 0 but fails to recreate DAY2's manifest (e.g. locked/deferred).
+    def partial_rebuild(
+        provider: str, _source: str, _dest: str, *, selection: tuple[str, str], **kwargs: object
+    ) -> None:
+        day_dir = clean_root / version_key(provider, DAY1)
+        day_dir.mkdir(parents=True, exist_ok=True)
+        (day_dir / "manifest.json").write_bytes(_measured_manifest_bytes(provider, DAY1))
+        s_dir = clean_root / stretch_key_prefix(provider, DAY1)
+        s_dir.mkdir(parents=True, exist_ok=True)
+        (s_dir / "manifest.json").write_text('{"stretch":"new"}', encoding="utf-8")
+
+    monkeypatch.setattr(clean_days_rebuild, "run_clean_days", partial_rebuild)
+    res_missing = runner.invoke(
+        app,
+        [
+            "rebuild-clean-days",
+            "--provider",
+            "demo",
+            "--source",
+            str(raw_root),
+            "--dest",
+            str(clean_root),
+            "--from",
+            DAY1.isoformat(),
+            "--to",
+            DAY2.isoformat(),
+        ],
+    )
+    assert res_missing.exit_code == 1
+    payload_missing = json.loads(res_missing.stdout)
+    assert payload_missing["rebuilt"] is False
+    assert payload_missing["missing_after_rebuild"] == [DAY2.isoformat()]
+    assert DAY2.isoformat() in res_missing.output
+
+    # Case B: run_clean_days raises typer.Exit(1) -> CLI still prints JSON plan, not just "Exit: 1".
+    _seed_clean_day(clean_root, "demo", DAY1)
+
+    def exiting_rebuild(*_args: object, **_kwargs: object) -> None:
+        raise typer.Exit(1)
+
+    monkeypatch.setattr(clean_days_rebuild, "run_clean_days", exiting_rebuild)
+    res_exit = runner.invoke(
+        app,
+        [
+            "rebuild-clean-days",
+            "--provider",
+            "demo",
+            "--source",
+            str(raw_root),
+            "--dest",
+            str(clean_root),
+            "--from",
+            DAY1.isoformat(),
+            "--to",
+            DAY1.isoformat(),
+        ],
+    )
+    assert res_exit.exit_code == 1
+    payload_exit = json.loads(res_exit.stdout)
+    assert payload_exit["rebuilt"] is False
+    assert payload_exit["deleted_by_day"][DAY1.isoformat()]
+    assert payload_exit["missing_after_rebuild"] == [DAY1.isoformat()]
+
+    # Case C: v13 measured manifest returns, but deleted stretch manifest does not -> fails.
+    _seed_clean_day(clean_root, "demo", DAY1)
+
+    def v13_only_rebuild(
+        provider: str, _source: str, _dest: str, *, selection: tuple[str, str], **kwargs: object
+    ) -> None:
+        day_dir = clean_root / version_key(provider, DAY1)
+        day_dir.mkdir(parents=True, exist_ok=True)
+        (day_dir / "manifest.json").write_bytes(_measured_manifest_bytes(provider, DAY1))
+
+    monkeypatch.setattr(clean_days_rebuild, "run_clean_days", v13_only_rebuild)
+    res_stretch = runner.invoke(
+        app,
+        [
+            "rebuild-clean-days",
+            "--provider",
+            "demo",
+            "--source",
+            str(raw_root),
+            "--dest",
+            str(clean_root),
+            "--from",
+            DAY1.isoformat(),
+            "--to",
+            DAY1.isoformat(),
+        ],
+    )
+    assert res_stretch.exit_code == 1
+    payload_stretch = json.loads(res_stretch.stdout)
+    assert payload_stretch["rebuilt"] is False
+    assert payload_stretch["missing_after_rebuild"] == []
+    assert payload_stretch["missing_stretch_after_rebuild"] == [DAY1.isoformat()]

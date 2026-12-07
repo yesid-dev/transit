@@ -72,7 +72,10 @@ class CleanBucket(R2):
                 relative = key.removeprefix(f"{prefix}/")
                 if includes and not any(fnmatchcase(f"/{relative}", pat) for pat in includes):
                     continue
-                rows.append({"Path": relative, "Size": len(data)})
+                row: dict[str, object] = {"Path": relative, "Size": len(data)}
+                if "--hash" in args:
+                    row["Hashes"] = {"md5": hashlib.md5(data, usedforsecurity=False).hexdigest()}
+                rows.append(row)
             return json.dumps(rows).encode()
         assert args == ("cat", f"{REMOTE}/{MANIFEST}")
         self.reads.append(MANIFEST)
@@ -170,6 +173,14 @@ class StretchBucket(R2):
         assert prefix == "stretch/v13"
         assert extra == ()
         return {key: len(value) for key, value in self.objects.items()}
+
+    def listing_hashes(self, prefix: str, *extra: str) -> dict[str, tuple[int, str | None]]:
+        assert prefix == "stretch/v13"
+        assert extra == ()
+        return {
+            key: (len(value), hashlib.md5(value, usedforsecurity=False).hexdigest())
+            for key, value in self.objects.items()
+        }
 
     def run(self, *args: str, output: BinaryIO | int = -1) -> bytes:
         assert args[0] == "cat" and args[1].startswith(f"{REMOTE}/")
@@ -346,6 +357,14 @@ class MultiDayCleanBucket(R2):
 
     def inventory(self, version: int, cities: Sequence[str] | None = None) -> dict[str, int]:
         return {key: len(data) for key, data in self.objects.items()}
+
+    def inventory_hashes(
+        self, version: int, cities: Sequence[str] | None = None
+    ) -> dict[str, tuple[int, str | None]]:
+        return {
+            key: (len(data), hashlib.md5(data, usedforsecurity=False).hexdigest())
+            for key, data in self.objects.items()
+        }
 
     def run(self, *args: str, output: BinaryIO | int = -1) -> bytes:
         assert args[0] == "cat" and args[1].startswith(f"{REMOTE}/")
@@ -654,3 +673,176 @@ def test_sync_mirrors_rollups_v1_and_keeps_them_local_for_cold_days(tmp_path: Pa
         (tmp_path / "rollups/v1/stm/2026-11-02/v3.json").read_bytes()
         == objects["rollups/v1/stm/2026-11-02/v3.json"]
     )
+
+
+def test_sync_replaces_rebuilt_hot_day_and_rollup_atomically_even_at_same_size(
+    tmp_path: Path,
+) -> None:
+    from transit_engine.rollups import load_validated_rollup
+    from transit_engine.store import Store
+
+    old_day = _clean_day_objects("stm", "2026-11-21", payload_size=64, marker=b"old1")
+    old_manifest = old_day[MANIFEST]
+    old_sha = hashlib.sha256(old_manifest).hexdigest()
+    old_rollup = json.dumps(
+        {
+            "schema_version": 1,
+            "provider": "stm",
+            "service_date": "2026-11-21",
+            "cleaning_version": "3",
+            "manifest_sha256": old_sha,
+            "tag": "old1",
+        }
+    ).encode()
+
+    objects = {**old_day, ROLLUP: old_rollup}
+    remote = MultiDayCleanBucket(objects)
+    sync(remote, tmp_path, 3, reserve=0, hot_days_max=10)
+    store = Store(str(tmp_path), 3)
+    local_sha = hashlib.sha256((tmp_path / MANIFEST).read_bytes()).hexdigest()
+    loaded = load_validated_rollup(store, None, "stm", "3", date(2026, 11, 21), local_sha)
+    assert loaded is not None and loaded["tag"] == "old1"
+
+    # Rebuild with identical byte sizes for Parquet, manifest, and rollup (only hashes differ).
+    new_day = _clean_day_objects("stm", "2026-11-21", payload_size=64, marker=b"new2")
+    new_manifest = new_day[MANIFEST]
+    assert len(new_manifest) == len(old_manifest)
+    new_sha = hashlib.sha256(new_manifest).hexdigest()
+    new_rollup = json.dumps(
+        {
+            "schema_version": 1,
+            "provider": "stm",
+            "service_date": "2026-11-21",
+            "cleaning_version": "3",
+            "manifest_sha256": new_sha,
+            "tag": "new2",
+        }
+    ).encode()
+    assert len(new_rollup) == len(old_rollup)
+
+    # Corrupt one new Parquet file: sync must fail and leave the old day + old rollup untouched.
+    corrupt_key = f"{DAY}/trip_days.parquet"
+    remote.objects.update({**new_day, ROLLUP: new_rollup, corrupt_key: b"?" * 64})
+    with pytest.raises(RuntimeError, match="Digest mismatch"):
+        sync(remote, tmp_path, 3, reserve=0, hot_days_max=10)
+    assert (tmp_path / MANIFEST).read_bytes() == old_manifest
+    assert (tmp_path / f"{DAY}/stop_events.parquet").read_bytes() == old_day[
+        f"{DAY}/stop_events.parquet"
+    ]
+    assert (tmp_path / ROLLUP).read_bytes() == old_rollup
+    local_sha_after_err = hashlib.sha256((tmp_path / MANIFEST).read_bytes()).hexdigest()
+    assert (
+        load_validated_rollup(store, None, "stm", "3", date(2026, 11, 21), local_sha_after_err)
+        is not None
+    )
+
+    # Restore valid new Parquet and assert the live directory still holds the complete old day
+    # throughout every download (never half-replaced).
+    remote.objects[corrupt_key] = new_day[corrupt_key]
+    observed_during_download: list[tuple[bytes, bytes, bytes]] = []
+    orig_download = remote.download
+
+    def checking_download(key: str, stream: BinaryIO) -> None:
+        if key.startswith(f"{DAY}/"):
+            observed_during_download.append(
+                (
+                    (tmp_path / MANIFEST).read_bytes(),
+                    (tmp_path / f"{DAY}/stop_events.parquet").read_bytes(),
+                    (tmp_path / ROLLUP).read_bytes(),
+                )
+            )
+        orig_download(key, stream)
+
+    remote.download = checking_download  # type: ignore[method-assign]
+    remote.cat_reads.clear()
+    remote.downloads.clear()
+    sync(remote, tmp_path, 3, reserve=0, hot_days_max=10)
+
+    assert len(observed_during_download) == 2
+    assert all(
+        m == old_manifest and s == old_day[f"{DAY}/stop_events.parquet"] and r == old_rollup
+        for m, s, r in observed_during_download
+    )
+    assert (tmp_path / MANIFEST).read_bytes() == new_manifest
+    assert (tmp_path / f"{DAY}/stop_events.parquet").read_bytes() == new_day[
+        f"{DAY}/stop_events.parquet"
+    ]
+    assert (tmp_path / f"{DAY}/trip_days.parquet").read_bytes() == new_day[
+        f"{DAY}/trip_days.parquet"
+    ]
+    assert (tmp_path / ROLLUP).read_bytes() == new_rollup
+    local_sha_new = hashlib.sha256((tmp_path / MANIFEST).read_bytes()).hexdigest()
+    loaded_new = load_validated_rollup(store, None, "stm", "3", date(2026, 11, 21), local_sha_new)
+    assert loaded_new is not None and loaded_new["tag"] == "new2"
+    assert not (tmp_path / ".sync-tmp").exists()
+
+    # Repeat sync is a pure no-op.
+    remote.cat_reads.clear()
+    remote.downloads.clear()
+    sync(remote, tmp_path, 3, reserve=0, hot_days_max=10)
+    assert remote.cat_reads == [] and remote.downloads == []
+
+
+def test_sync_replaces_rebuilt_cold_day_manifest_and_cold_marker(tmp_path: Path) -> None:
+    objects: dict[str, bytes] = {}
+    objects.update(_clean_day_objects("stm", "2026-11-01", payload_size=64, marker=b"old1"))
+    objects.update(_clean_day_objects("stm", "2026-11-02", payload_size=64))
+    remote = MultiDayCleanBucket(objects)
+    sync(remote, tmp_path, 3, reserve=0, hot_days_max=1)
+
+    cold_dir = tmp_path / "stm/2026-11-01/v3"
+    assert (cold_dir / COLD_MARKER).is_file()
+    assert list(cold_dir.glob("*.parquet")) == []
+
+    rebuilt = _clean_day_objects("stm", "2026-11-01", payload_size=64, marker=b"new2")
+    remote.objects.update(rebuilt)
+    remote.downloads.clear()
+    sync(remote, tmp_path, 3, reserve=0, hot_days_max=1)
+
+    new_manifest = rebuilt["stm/2026-11-01/v3/manifest.json"]
+    assert (cold_dir / "manifest.json").read_bytes() == new_manifest
+    assert parse_cold_marker(
+        (cold_dir / COLD_MARKER).read_bytes(), hashlib.sha256(new_manifest).hexdigest()
+    )
+    assert list(cold_dir.glob("*.parquet")) == []
+    assert remote.downloads == []
+
+
+def test_sync_stretches_replaces_rebuilt_stretch_day_atomically(tmp_path: Path) -> None:
+    remote = StretchBucket(tmp_path, "2026-11-27")
+    sync_stretches(remote, tmp_path, 0, TODAY)
+    folder = tmp_path / "stretch/v13/stm/2026-11-27"
+    old_manifest = (folder / "manifest.json").read_bytes()
+    old_files = sorted(p.name for p in folder.glob("*.parquet"))
+
+    # Replace the stretch day in R2 with rebuilt hashed Parquet files.
+    rebuilt = _stretch_day("2026-11-27", marker=b"rebuilt")
+    remote.objects = dict(rebuilt)
+    observed_during_download: list[tuple[bytes, list[str]]] = []
+
+    def checking_download(key: str, stream: BinaryIO) -> None:
+        observed_during_download.append(
+            (
+                (folder / "manifest.json").read_bytes(),
+                sorted(p.name for p in folder.glob("*.parquet")),
+            )
+        )
+        remote.reads.append(key)
+        stream.write(remote.objects[key])
+
+    remote.download = checking_download  # type: ignore[method-assign]
+    remote.reads.clear()
+    sync_stretches(remote, tmp_path, 0, TODAY)
+
+    assert len(observed_during_download) == 3
+    assert all(m == old_manifest and f == old_files for m, f in observed_during_download)
+    new_manifest = rebuilt["stretch/v13/stm/2026-11-27/manifest.json"]
+    assert (folder / "manifest.json").read_bytes() == new_manifest
+    new_files = sorted(p.name for p in folder.glob("*.parquet"))
+    assert len(new_files) == 3 and new_files != old_files
+    assert not (tmp_path / ".sync-tmp").exists()
+
+    # Repeat sync is a no-op.
+    remote.reads.clear()
+    sync_stretches(remote, tmp_path, 0, TODAY)
+    assert remote.reads == []

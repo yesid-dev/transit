@@ -195,7 +195,7 @@ def rebuild_clean_days_command(
     """Deliberately delete one city's clean-day objects for a date range and rebuild them."""
     from botocore.exceptions import BotoCoreError, ClientError
 
-    from transit_ops.clean_days_rebuild import rebuild_clean_days
+    from transit_ops.clean_days_rebuild import RebuildFailed, rebuild_clean_days
     from transit_ops.s3 import format_storage_error
 
     try:
@@ -221,6 +221,12 @@ def rebuild_clean_days_command(
                     include_stretch=not keep_stretch,
                     summary=output,
                 )
+    except RebuildFailed as error:
+        typer.echo(json.dumps(error.plan.as_dict(), indent=2, sort_keys=True))
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from None
+    except typer.Exit:
+        raise
     except (ValueError, OSError, RuntimeError, BotoCoreError, ClientError) as error:
         typer.echo(format_storage_error(error), err=True)
         raise typer.Exit(1) from None

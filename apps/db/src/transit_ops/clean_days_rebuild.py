@@ -7,14 +7,21 @@ from datetime import date
 from pathlib import Path
 from typing import Any, TextIO
 
-from transit_ops.clean_day import CLEANING_VERSION
-from transit_ops.clean_day_inputs import declaration_for
+import typer
+from botocore.exceptions import BotoCoreError, ClientError
+
+from transit_ops.clean_day import CLEANING_VERSION, capture_window
+from transit_ops.clean_day_inputs import declaration_for, load_contexts, realtime_feeds
 from transit_ops.clean_day_lock import claim_clean_day
 from transit_ops.clean_day_output import version_key
-from transit_ops.clean_days import parse_date, run_clean_days
+from transit_ops.clean_days import day_captures, parse_date, run_clean_days
+from transit_ops.core.models import ProviderManifest
+from transit_ops.edition_in_force import Edition, discover_editions
 from transit_ops.ingestion.storage import BronzeStorage, storage_for_location
+from transit_ops.providers.schedule_archive import ArchiveScheduleContext
 from transit_ops.rollups import rollup_key
-from transit_ops.stretch_day import stretch_key_prefix
+from transit_ops.s3 import format_storage_error
+from transit_ops.stretch_day import CleanDayNotMeasured, source_receipt, stretch_key_prefix
 
 
 @dataclass
@@ -29,6 +36,9 @@ class RebuildPlan:
     keys_by_day: dict[str, list[str]] = field(default_factory=dict)
     deleted_by_day: dict[str, list[str]] = field(default_factory=dict)
     busy_days: list[str] = field(default_factory=list)
+    preflight_errors: list[str] = field(default_factory=list)
+    missing_after_rebuild: list[str] = field(default_factory=list)
+    missing_stretch_after_rebuild: list[str] = field(default_factory=list)
     rebuilt: bool = False
 
     @property
@@ -52,8 +62,19 @@ class RebuildPlan:
             "deleted_count": len(self.deleted_keys),
             "deleted_by_day": self.deleted_by_day,
             "busy_days": self.busy_days,
+            "preflight_errors": self.preflight_errors,
+            "missing_after_rebuild": self.missing_after_rebuild,
+            "missing_stretch_after_rebuild": self.missing_stretch_after_rebuild,
             "rebuilt": self.rebuilt,
         }
+
+
+class RebuildFailed(RuntimeError):
+    """Raised when preflight, rebuild, or post-rebuild verification fails; carries the plan."""
+
+    def __init__(self, plan: RebuildPlan, message: str) -> None:
+        super().__init__(message)
+        self.plan = plan
 
 
 def _day_clean_keys(
@@ -130,6 +151,77 @@ def plan_clean_day_deletes(
     return plan
 
 
+def _preflight_rebuild_days(
+    declaration: ProviderManifest,
+    raw: BronzeStorage,
+    raw_prefix: str,
+    start_day: date,
+    end_day: date,
+) -> list[str]:
+    """Verify every day in the range can be rebuilt before deleting anything."""
+    errors: list[str] = []
+    eligible: list[date] = []
+    for ordinal in range(start_day.toordinal(), end_day.toordinal() + 1):
+        day = date.fromordinal(ordinal)
+        if declaration.clean_days_from is not None and day < declaration.clean_days_from:
+            errors.append(
+                f"{day.isoformat()}: before clean_days_from "
+                f"({declaration.clean_days_from.isoformat()})"
+            )
+        else:
+            eligible.append(day)
+    if not eligible:
+        return errors
+
+    try:
+        editions = discover_editions(raw, raw_prefix, declaration)
+    except (ValueError, OSError, BotoCoreError, ClientError) as error:
+        errors.append(f"schedule archive unavailable: {format_storage_error(error)}")
+        return errors
+
+    schedule_cache: dict[Edition, ArchiveScheduleContext | None] = {}
+    ignored_cache: dict[Edition, dict[str, str]] = {}
+    archive_cache: dict[str, bytes] = {}
+    span_cache: dict[Edition, tuple[date, date] | None] = {}
+    needs_realtime = bool(realtime_feeds(declaration))
+
+    for day in eligible:
+        if day < min(editions):
+            errors.append(f"{day.isoformat()}: no schedule edition on or before this day")
+            continue
+        try:
+            schedules, _ = load_contexts(
+                declaration,
+                day,
+                editions,
+                raw.read_bytes,
+                cache=schedule_cache,
+                ignored_cache=ignored_cache,
+                archive_cache=archive_cache,
+                span_cache=span_cache,
+            )
+        except (ValueError, OSError, BotoCoreError, ClientError) as error:
+            errors.append(
+                f"{day.isoformat()}: schedule context failed ({format_storage_error(error)})"
+            )
+            continue
+        if day not in schedules:
+            errors.append(f"{day.isoformat()}: schedule archive unreadable")
+            continue
+        if needs_realtime:
+            start, end = capture_window(schedules[day], day)
+            try:
+                realtime_present, _ = day_captures(raw, raw_prefix, declaration, start, end)
+            except (ValueError, OSError, BotoCoreError, ClientError) as error:
+                errors.append(
+                    f"{day.isoformat()}: raw capture check failed ({format_storage_error(error)})"
+                )
+                continue
+            if not realtime_present:
+                errors.append(f"{day.isoformat()}: no raw realtime captures in service-day window")
+    return errors
+
+
 def rebuild_clean_days(
     provider: str,
     source: str,
@@ -144,7 +236,8 @@ def rebuild_clean_days(
     """Delete one city's clean-day objects for an inclusive date range and rebuild them.
 
     Never touches raw captures (`--source`), other cities, or dates outside `[--from, --to]`.
-    With `dry_run=True`, lists the exact keys and counts without deleting or rebuilding.
+    Preflights every day before deleting anything. With `dry_run=True`, checks preflight and
+    lists the exact keys and counts without deleting or rebuilding.
     """
     _assert_distinct_locations(source, dest)
     plan = plan_clean_day_deletes(
@@ -155,6 +248,16 @@ def rebuild_clean_days(
         include_stretch=include_stretch,
     )
     plan.dry_run = dry_run
+    declaration = declaration_for(provider)
+    raw, raw_prefix = storage_for_location(source, "SOURCE")
+    start_day = parse_date(plan.first)
+    end_day = parse_date(plan.last)
+    preflight_errors = _preflight_rebuild_days(declaration, raw, raw_prefix, start_day, end_day)
+    if preflight_errors:
+        plan.preflight_errors = preflight_errors
+        raise RebuildFailed(
+            plan, f"Refusing rebuild before any delete: {'; '.join(preflight_errors)}"
+        )
     if dry_run:
         return plan
 
@@ -172,17 +275,58 @@ def rebuild_clean_days(
                 deleted.append(key)
             plan.deleted_by_day[day_iso] = deleted
 
-    run_clean_days(
-        plan.provider,
-        source,
-        dest,
-        selection=(plan.first, plan.last),
-        summary=summary,
-        stretch_tables=False,
-    )
-    if plan.busy_days:
-        raise RuntimeError(
-            f"Some days were busy and skipped during delete: {', '.join(plan.busy_days)}"
+    build_exit_code = 0
+    build_error: str | None = None
+    try:
+        run_clean_days(
+            plan.provider,
+            source,
+            dest,
+            selection=(plan.first, plan.last),
+            summary=summary,
+            stretch_tables=include_stretch,
         )
+    except typer.Exit as exc:
+        build_exit_code = exc.exit_code
+    except Exception as error:
+        build_error = format_storage_error(error)
+
+    for day_iso, deleted_keys in sorted(plan.deleted_by_day.items()):
+        day = parse_date(day_iso)
+        manifest_key = f"{clean_prefix}{version_key(plan.provider, day)}/manifest.json"
+        if not clean.exists(manifest_key):
+            plan.missing_after_rebuild.append(day_iso)
+            continue
+        if include_stretch:
+            stretch_manifest_key = (
+                f"{clean_prefix}{stretch_key_prefix(plan.provider, day)}/manifest.json"
+            )
+            if stretch_manifest_key in deleted_keys and not clean.exists(stretch_manifest_key):
+                try:
+                    source_receipt(clean.read_bytes(manifest_key), plan.provider, day)
+                except CleanDayNotMeasured:
+                    pass
+                else:
+                    plan.missing_stretch_after_rebuild.append(day_iso)
+
+    reasons: list[str] = []
+    if plan.busy_days:
+        reasons.append(f"busy days skipped during delete: {', '.join(plan.busy_days)}")
+    if plan.missing_after_rebuild:
+        reasons.append(
+            f"deleted days missing manifest after rebuild: {', '.join(plan.missing_after_rebuild)}"
+        )
+    if plan.missing_stretch_after_rebuild:
+        reasons.append(
+            "deleted days missing stretch manifest after rebuild: "
+            f"{', '.join(plan.missing_stretch_after_rebuild)}"
+        )
+    if build_error is not None:
+        reasons.append(f"rebuild failed: {build_error}")
+    elif build_exit_code != 0:
+        reasons.append(f"run_clean_days exited with code {build_exit_code}")
+    if reasons:
+        raise RebuildFailed(plan, "; ".join(reasons))
+
     plan.rebuilt = True
     return plan

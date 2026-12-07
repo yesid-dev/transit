@@ -2818,3 +2818,55 @@ def test_clean_day_trip_update_seq_fallback_fails_closed_on_gapped_timetable(
     assert stops[2][12] == "trip_update_passed"
     assert stops[4][12] == "not_observed"
     assert stops[5][12] == "vehicle_stopped"
+
+
+def test_fallback_progress_previous_stop_requires_vehicle_past_previous_toward_matched(
+    tmp_path: Path,
+) -> None:
+    from transit_ops.clean_day import _fallback_progress_ok, _scheduled
+
+    day = DAY
+    zip_path = tmp_path / "demo_prior_geom.zip"
+    rows = (
+        (1, "s1", "45.5000,-73.6000", "12:00:00"),
+        (2, "s2", "45.5040,-73.6000", "12:02:00"),
+        (3, "s3", "45.5080,-73.6000", "12:04:00"),
+    )
+    with ZipFile(zip_path, "w") as archive:
+        archive.writestr("routes.txt", "route_id,route_type\nr1,3\n")
+        archive.writestr("trips.txt", "route_id,service_id,trip_id,direction_id\nr1,s,t1,0\n")
+        archive.writestr(
+            "stops.txt",
+            "stop_id,stop_name,stop_lat,stop_lon\n"
+            + "".join(f"{sid},Stop {seq},{pos}\n" for seq, sid, pos, _ in rows),
+        )
+        archive.writestr(
+            "stop_times.txt",
+            "trip_id,stop_sequence,stop_id,arrival_time,departure_time\n"
+            + "".join(f"t1,{seq},{sid},{t},{t}\n" for seq, sid, _, t in rows),
+        )
+        archive.writestr(
+            "calendar_dates.txt",
+            "service_id,date,exception_type\n"
+            + "".join(f"s,{day + timedelta(days=offset):%Y%m%d},1\n" for offset in range(-1, 2)),
+        )
+    raw = zip_path.read_bytes()
+    context = ArchiveScheduleContext(
+        provider_id="demo",
+        dataset_version_id=1,
+        edition_sha256=sha256(raw).hexdigest(),
+        archive_bytes=raw,
+        service_dates=(day,),
+        timezone=ZoneInfo("America/Toronto"),
+    )
+    anchor = int(context.service_day_start(day).timestamp())
+    trip = _scheduled(context, day, "t1", anchor)
+
+    # Approaching s1 (south of s1 at 45.4990, farther from s2 than s1 is): must NOT pass s1.
+    assert _fallback_progress_ok(trip, 2, (45.4990, -73.6000), context, day) is False
+    # Right at s1 (distance to s2 equals distance(s1, s2)): must NOT pass s1 yet.
+    assert _fallback_progress_ok(trip, 2, (45.5000, -73.6000), context, day) is False
+    # Departed s1 toward s2 (45.5010, still closer to s1 than s2, but closer to s2 than s1 is).
+    assert _fallback_progress_ok(trip, 2, (45.5010, -73.6000), context, day) is True
+    # Closer to matched stop s2 (45.5030): accepted directly.
+    assert _fallback_progress_ok(trip, 2, (45.5030, -73.6000), context, day) is True

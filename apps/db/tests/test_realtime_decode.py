@@ -126,13 +126,15 @@ def test_stop_call_index_one_field_fallback_and_conflict_guard(
 
 
 def test_stop_call_index_fails_closed_on_seq_fallback_when_timetable_has_gaps():
-    # Timetable skips sequence 3: an ordinal sequence 4 with a foreign stop id
-    # belongs to the 4th stop (sequence 5), NOT sequence 4 ("s3").
+    # Timetable skips sequence 3: an ordinal sequence 4 (<= len(calls) == 4) with a foreign
+    # stop id could belong to the 4th stop (sequence 5), NOT sequence 4 ("s3").
     calls = [(1, "s1"), (2, "s2"), (4, "s3"), (5, "s4")]
     index = StopCallIndex.from_calls(calls, lambda c: c[0], lambda c: c[1])
     assert index.has_sequence_gaps is True
     assert index.resolve_detailed(4, "foreign-4") == (None, "no_schedule")
     assert index.resolve(4, "foreign-4") == (None, "no_schedule")
+    # Sequence 5 exceeds len(calls) == 4, so it can only be a timetable sequence, not a position.
+    assert index.resolve_detailed(5, "foreign-5") == ((5, "s4"), "fallback_seq")
     # Matching by unique timetable stop_id still works, and exact match still works.
     assert index.resolve_detailed(3, "s3") == ((4, "s3"), "fallback_stop_id")
     assert index.resolve_detailed(4, "s3") == ((4, "s3"), "exact")
@@ -243,14 +245,21 @@ def test_stop_call_index_resolve_detailed_distinguishes_exact_single_and_fallbac
     assert index.resolve_detailed(20, "mid") == ((20, "mid"), "exact")
     assert index.resolve_detailed(20, None) == ((20, "mid"), "single_field")
     assert index.resolve_detailed(None, "mid") == ((20, "mid"), "single_field")
-    assert index.resolve_detailed(20, "internal-999") == (None, "no_schedule")
-    assert index.resolve_detailed(
-        20, "internal-999", allow_gapped_seq_fallback=True
-    ) == ((20, "mid"), "fallback_seq")
+    # Sequence 20 exceeds len(calls) == 4, so it is unambiguously a timetable sequence.
+    assert index.resolve_detailed(20, "internal-999") == ((20, "mid"), "fallback_seq")
     assert index.resolve_detailed(2, "mid") == ((20, "mid"), "fallback_stop_id")
     assert index.resolve_detailed(10, "mid") == (None, "ambiguous")
     assert index.resolve_detailed(2, "loop") == (None, "ambiguous")
     assert index.resolve_detailed(99, "internal-999") == (None, "no_schedule")
+    # When a gapped sequence <= len(calls), seq fallback fails closed unless opted in.
+    small_gap = StopCallIndex.from_calls(
+        [(1, "loop"), (2, "mid"), (4, "end"), (5, "loop")], lambda c: c[0], lambda c: c[1]
+    )
+    assert small_gap.resolve_detailed(4, "internal-999") == (None, "no_schedule")
+    assert small_gap.resolve_detailed(4, "internal-999", allow_gapped_seq_fallback=True) == (
+        (4, "end"),
+        "fallback_seq",
+    )
     contiguous = StopCallIndex.from_calls(
         [(1, "loop"), (2, "mid"), (3, "end"), (4, "loop")], lambda c: c[0], lambda c: c[1]
     )
