@@ -1,5 +1,4 @@
-import { defineCopy } from '#lib/i18n/copy.ts';
-import type { Locale } from '#lib/i18n/config.ts';
+import { defineCopy, type Locale } from '#lib/i18n/copy.ts';
 
 export type RoadmapState = 'done' | 'in-progress' | 'next';
 
@@ -164,8 +163,8 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 			fr: '39 réseaux de transport, d’un océan à l’autre',
 		},
 		description: {
-			en: 'Three networks came first. 36 more now have their live map, their notices, their diagnostics and a daily record that began on their first full day and grows every day.',
-			fr: 'Trois réseaux ont été les premiers. 36 autres ont maintenant leur carte en direct, leurs avis, leurs diagnostics et un bilan quotidien qui a commencé à leur première journée complète et s’allonge chaque jour.',
+			en: 'Three networks came first. 36 more now have their live map, their diagnostics, their notices where published and a daily record that began on their first full day and grows every day.',
+			fr: 'Trois réseaux ont été les premiers. 36 autres ont maintenant leur carte en direct, leurs diagnostics, leurs avis lorsqu’ils sont publiés et un bilan quotidien qui a commencé à leur première journée complète et s’allonge chaque jour.',
 		},
 		screens: ['overview', 'map', 'download'],
 	},
@@ -178,7 +177,7 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 		},
 		description: {
 			en: 'Riders now read Transit every day, so new work is tried on a preview site first and reaches this one only once it has been checked. We are also tidying the code so that each number is computed in one place.',
-			fr: 'Des usagers consultent maintenant Transit chaque jour\u00a0: le nouveau travail est donc d’abord essayé sur un site d’essai et n’arrive ici qu’une fois vérifié. Nous rangeons aussi le code pour que chaque chiffre soit calculé à un seul endroit.',
+			fr: 'Des usagers consultent maintenant Transit chaque jour\u00a0: les changements sont donc d’abord testés sur un site d’aperçu et n’arrivent ici qu’une fois vérifiés. Nous mettons aussi de l’ordre dans le code pour que chaque chiffre soit calculé à un seul endroit.',
 		},
 	},
 	{
