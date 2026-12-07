@@ -184,6 +184,33 @@ describe('MapFilters', () => {
 		expect(store.isEmpty).toBe(true);
 	});
 
+	it('renders vehicle display labels on active filter chips while removing by internal id', async () => {
+		const store = createFilterStore(emptyFilterState());
+		store.addVehicle('veh-uuid-1');
+
+		const { getByRole } = render(MapFilters, {
+			props: {
+				store,
+				locale: 'en',
+				vehicles: [
+					{
+						id: 'veh-uuid-1',
+						label: '2204',
+						lat: 45.5,
+						lon: -73.6,
+						status: 'on_time',
+						updated_utc: '2026-11-25T00:00:00Z' as never,
+					},
+				],
+			},
+		});
+
+		const chip = getByRole('button', { name: 'Remove filter: Vehicle 2204' });
+		expect(chip).toHaveTextContent('Vehicle 2204');
+		await fireEvent.click(chip);
+		expect([...store.vehicles]).toEqual([]);
+	});
+
 	it('counts line tags and other filters in the header while Active counts other selected IDs', () => {
 		const store = createFilterStore(emptyFilterState());
 		store.addRoute('161');

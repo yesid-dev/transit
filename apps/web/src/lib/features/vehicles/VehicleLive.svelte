@@ -83,7 +83,7 @@
 		recordHref?: string;
 		/** When the record last saw this vehicle in service, for the not-reporting state. */
 		lastSeen?: Awaitable<VehicleLastSeen> | null;
-		titleBlock?: Snippet<[string | null | undefined]>;
+		titleBlock?: Snippet<[string | null | undefined, string | null | undefined]>;
 	} = $props();
 	const display = transitDisplay();
 	const t = (en: string, fr: string) => choose(locale, en, fr);
@@ -360,7 +360,10 @@
 	{@const mapHref = href('/map?' + new URLSearchParams({ selectedVehicle: id }))}
 	<div class="min-w-0" data-slot="screen-content">
 		<RecordGroup class="gap-(--space-card-gap)">
-			{@render titleBlock?.(view !== 'reporting' || healthStale ? null : liveReading?.route)}
+			{@render titleBlock?.(
+				view !== 'reporting' || healthStale ? null : liveReading?.route,
+				liveReading?.label ?? selected?.label,
+			)}
 			{#if view === 'reporting' && liveReading}
 				{@const running = liveReading}
 				<div data-slot="screen-answer">

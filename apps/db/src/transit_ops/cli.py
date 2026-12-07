@@ -409,6 +409,49 @@ def backfill_rollups_command(
         raise typer.Exit(1)
 
 
+@app.command("backfill-vehicle-labels")
+def backfill_vehicle_labels_command(
+    source: Annotated[str, typer.Option("--source", help="Raw archive directory or s3:// URL.")],
+    dest: Annotated[str, typer.Option("--dest", help="Clean output directory or s3:// URL.")],
+    first: Annotated[
+        str, typer.Option("--from", help="First service date, inclusive (YYYY-MM-DD).")
+    ],
+    last: Annotated[str, typer.Option("--to", help="Last service date, inclusive (YYYY-MM-DD).")],
+    provider: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--provider",
+            help="Provider id. Repeat as needed; omit to run for all labelled providers.",
+        ),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Report missing side files without writing to storage."),
+    ] = False,
+) -> None:
+    """Backfill missing vehicle_labels/v1 side files without touching Parquet or manifests."""
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    from transit_ops.s3 import format_storage_error
+    from transit_ops.vehicle_labels_backfill import backfill_vehicle_labels
+
+    try:
+        summary = backfill_vehicle_labels(
+            source,
+            dest,
+            first=first,
+            last=last,
+            providers=provider,
+            dry_run=dry_run,
+        )
+    except (ValueError, OSError, RuntimeError, BotoCoreError, ClientError) as error:
+        typer.echo(format_storage_error(error), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(json.dumps(summary.as_dict(), indent=2, sort_keys=True))
+    if summary.failed:
+        raise typer.Exit(1)
+
+
 @app.command("validate-feeds")
 def validate_feeds_command(
     source: Annotated[str, typer.Option("--source", help="Raw archive directory or s3:// URL.")],

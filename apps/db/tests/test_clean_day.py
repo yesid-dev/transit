@@ -2974,3 +2974,173 @@ def test_clean_day_drops_predictions_published_over_30s_after_predicted_time(
     assert stops[3][12] == "not_observed"
     assert stops[4][12] == "trip_update_passed"
     assert stops[4][10] == datetime.fromtimestamp(base_s + 150, UTC)
+
+
+def test_clean_day_vehicle_labels_side_file_uniqueness_and_unlabelled_omission(
+    tmp_path: Path,
+) -> None:
+    from transit_ops.clean_days import _publish_vehicle_labels
+    from transit_ops.ingestion.storage import LocalBronzeStorage
+
+    schedules = _demo_schedule(tmp_path)
+    zone = ZoneInfo("America/Toronto")
+    t12 = datetime.combine(DAY, time(12, 0), zone).astimezone(UTC)
+
+    vp1 = _feed(t12 + timedelta(seconds=10))
+    for eid, vid, lbl in (
+        ("e1", "uuid-1", "1001"),
+        ("e2", "uuid-2", "uuid-2"),
+        ("e3", "uuid-3", "dup"),
+        ("e4", "uuid-4", "dup"),
+        ("e5", "uuid-5", "first"),
+        ("e6", "40141", "40175"),
+        ("e7", "40175", ""),
+    ):
+        v = vp1.entity.add(id=eid).vehicle
+        v.vehicle.id = vid
+        if lbl:
+            v.vehicle.label = lbl
+        v.position.latitude, v.position.longitude = 45.5000, -73.6000
+
+    vp2 = _feed(t12 + timedelta(seconds=40))
+    v5 = vp2.entity.add(id="e5").vehicle
+    v5.vehicle.id = "uuid-5"
+    v5.vehicle.label = "second"
+    v5.position.latitude, v5.position.longitude = 45.5000, -73.6000
+
+    captures = [
+        DayCapture(
+            "vehicle_positions",
+            "vehicle_positions",
+            t12 + timedelta(seconds=10),
+            "1",
+            vp1.SerializeToString(),
+        ),
+        DayCapture(
+            "vehicle_positions",
+            "vehicle_positions",
+            t12 + timedelta(seconds=40),
+            "2",
+            vp2.SerializeToString(),
+        ),
+    ]
+
+    unlabelled = build_clean_day("demo", DAY, schedules, captures)
+    assert unlabelled.vehicle_labels == {}
+
+    labelled = build_clean_day("demo", DAY, schedules, captures, vehicle_label_source="label")
+    assert labelled.vehicle_labels == {"uuid-1": "1001"}
+
+    storage = LocalBronzeStorage("local", tmp_path / "clean")
+    _publish_vehicle_labels(storage, "", DAY, "demo", unlabelled.vehicle_labels)
+    assert not (tmp_path / "clean" / "vehicle_labels").exists()
+
+    _publish_vehicle_labels(storage, "", DAY, "demo", labelled.vehicle_labels)
+    target = (
+        tmp_path
+        / "clean"
+        / "vehicle_labels"
+        / "v1"
+        / "demo"
+        / DAY.isoformat()
+        / f"v{CLEANING_VERSION}.json"
+    )
+    assert json.loads(target.read_text(encoding="utf-8")) == {"uuid-1": "1001"}
+
+
+def test_build_day_writes_vehicle_labels_before_manifest_publish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from transit_ops import clean_days
+    from transit_ops.core.models import (
+        AuthConfig,
+        ProviderConfig,
+        ProviderManifest,
+        ProviderPublicConfig,
+        ProviderRealtimeConfig,
+        StaticFeedConfig,
+    )
+    from transit_ops.ingestion.storage import LocalBronzeStorage
+
+    schedules = _demo_schedule(tmp_path)
+    declaration = ProviderManifest(
+        provider=ProviderConfig(
+            provider_id="demo",
+            display_name="Demo Transit",
+            timezone="America/Toronto",
+        ),
+        realtime=ProviderRealtimeConfig(vehicle_label_source="label"),
+        public=ProviderPublicConfig(),
+        feeds={
+            "static_schedule": StaticFeedConfig(
+                endpoint_key="static_schedule",
+                feed_kind="static_schedule",
+                source_format="gtfs_schedule_zip",
+                enabled=True,
+                source_url="https://example.invalid/gtfs.zip",
+                auth=AuthConfig(auth_type="none"),
+                refresh_interval_seconds=86400,
+            )
+        },
+    )
+    events: list[str] = []
+
+    fake_cleaned = build_clean_day("demo", DAY, schedules, [])
+    fake_cleaned.vehicle_labels = {"uuid-1": "1001"}
+
+    monkeypatch.setattr(clean_days, "day_captures", lambda *args, **kwargs: (True, iter(())))
+    monkeypatch.setattr(clean_days, "_publish_search_schedule", lambda *args, **kwargs: None)
+    monkeypatch.setattr(clean_days, "clean_from_inputs", lambda *args, **kwargs: fake_cleaned)
+    monkeypatch.setattr(
+        clean_days,
+        "_publish_vehicle_labels",
+        lambda *args, **kwargs: events.append("labels"),
+    )
+    monkeypatch.setattr(
+        clean_days,
+        "publish_clean_day",
+        lambda *args, **kwargs: events.append("manifest"),
+    )
+
+    raw = LocalBronzeStorage("local", tmp_path / "raw")
+    clean = LocalBronzeStorage("local", tmp_path / "clean")
+    clean_days._build_day(
+        declaration,
+        DAY,
+        {DAY: ()},
+        raw,
+        "",
+        clean,
+        "",
+        scheduled_at=None,
+        schedule_cache={},
+        ignored_cache={},
+        archive_cache={},
+        preloaded=(schedules, []),
+    )
+    assert events == ["labels", "manifest"]
+
+    # If publishing labels fails transiently, manifest publish is skipped so the day retries.
+    events.clear()
+
+    def boom(*args: object, **kwargs: object) -> None:
+        events.append("labels-failed")
+        raise OSError("transient R2 error")
+
+    monkeypatch.setattr(clean_days, "_publish_vehicle_labels", boom)
+    with pytest.raises(OSError, match="transient R2 error"):
+        clean_days._build_day(
+            declaration,
+            DAY,
+            {DAY: ()},
+            raw,
+            "",
+            clean,
+            "",
+            scheduled_at=None,
+            schedule_cache={},
+            ignored_cache={},
+            archive_cache={},
+            preloaded=(schedules, []),
+        )
+    assert events == ["labels-failed"]

@@ -62,6 +62,7 @@ export async function archivedIdentity(
 	id: string,
 	clock: FrameClock,
 	scope: IdentityScope,
+	onLabel?: (label: string) => void,
 ): Promise<EntityIdentity> {
 	const period = archivePeriod(clock, scope);
 	// A city whose catalog reports no complete day has no published Record that could hold the ID.
@@ -71,7 +72,12 @@ export async function archivedIdentity(
 		period,
 	).catch(() => null);
 	if (result?.kind !== 'answer' || result.answer.form !== 'series') return 'unconfirmed';
-	if (result.answer.cells.some(({ key }) => key[kind] === id)) return 'available';
+	const match = result.answer.cells.find(({ key }) => key[kind] === id);
+	if (match) {
+		const label = match.label ?? ('label' in result.answer ? result.answer.label : undefined);
+		if (label) onLabel?.(label);
+		return 'available';
+	}
 	if (result.lastGood || result.cacheStale || !result.answer.evidence.days_included.length)
 		return 'unconfirmed';
 	return 'missing';
@@ -102,6 +108,8 @@ async function liveVehicleIdentity(
 	id: string,
 	tracked: boolean | undefined,
 	readLive: () => Promise<CaptureSnapshot | null>,
+	onLabel?: (label: string) => void,
+	onUnlabelledInLabelledSnapshot?: () => void,
 ): Promise<EntityIdentity> {
 	if (tracked === false) return 'missing';
 	const live = tracked ? await readLive().catch(() => null) : null;
@@ -113,9 +121,14 @@ async function liveVehicleIdentity(
 		!live.vehicle_positions
 	)
 		return 'unconfirmed';
-	return live.vehicle_positions.some((row) => (row.vehicle_id ?? row.id) === id)
-		? 'available'
-		: 'missing';
+	const match = live.vehicle_positions.find((row) => (row.vehicle_id ?? row.id) === id);
+	if (match) {
+		if (match.label) onLabel?.(match.label);
+		else if (live.vehicle_positions.some((row) => Boolean(row.label)))
+			onUnlabelledInLabelledSnapshot?.();
+		return 'available';
+	}
+	return 'missing';
 }
 
 export async function vehicleIdentity(
@@ -125,8 +138,17 @@ export async function vehicleIdentity(
 	tracked: boolean | undefined,
 	readLive: () => Promise<CaptureSnapshot | null>,
 	signal?: AbortSignal,
+	onLabel?: (label: string) => void,
 ): Promise<EntityIdentity> {
 	const started = performance.now();
+	let liveMissingLabel = false;
+	let labelSeen = false;
+	const reportLabel = onLabel
+		? (label: string) => {
+				labelSeen = true;
+				onLabel(label);
+			}
+		: undefined;
 	const recent = getCachedVehicleIndex(scope.city, scope.visitorIp, signal).then(
 		(result): EntityIdentity => {
 			if (
@@ -135,12 +157,21 @@ export async function vehicleIdentity(
 				!result.answer.vehicles
 			)
 				return 'unconfirmed';
-			if (result.answer.vehicles.some((vehicle) => vehicle.id === id)) return 'available';
+			const match = result.answer.vehicles.find((vehicle) => vehicle.id === id);
+			if (match) {
+				if (match.label) reportLabel?.(match.label);
+				return 'available';
+			}
 			return result.lastGood || result.cacheStale ? 'unconfirmed' : 'missing';
 		},
 	);
 	const checks = [
-		withinBootBudget(liveVehicleIdentity(id, tracked, readLive), started),
+		withinBootBudget(
+			liveVehicleIdentity(id, tracked, readLive, reportLabel, () => {
+				liveMissingLabel = true;
+			}),
+			started,
+		),
 		withinBootBudget(recent, started),
 	] as const;
 	const settled = Promise.all(checks);
@@ -148,8 +179,11 @@ export async function vehicleIdentity(
 	const evidence = await Promise.race(
 		checks.map(async (check) => ((await check) === 'available' ? ('available' as const) : settled)),
 	);
-	if (evidence === 'available' || evidence.includes('available')) return 'available';
+	if (evidence === 'available' || evidence.includes('available')) {
+		if (reportLabel && liveMissingLabel && !labelSeen) await checks[1];
+		return 'available';
+	}
 	if (!evidence.includes('missing')) return 'unconfirmed';
-	const archive = await archivedIdentity('vehicle', id, clock, scope);
+	const archive = await archivedIdentity('vehicle', id, clock, scope, reportLabel);
 	return archive === 'missing' && evidence[0] !== 'missing' ? 'unconfirmed' : archive;
 }

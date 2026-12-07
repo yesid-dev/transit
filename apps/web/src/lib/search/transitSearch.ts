@@ -46,7 +46,7 @@ export interface SitePage {
 	readonly words: readonly string[];
 }
 
-type SearchVehicle = Pick<Vehicle, 'id' | 'route'>;
+type SearchVehicle = Pick<Vehicle, 'id' | 'route' | 'label'>;
 
 export interface SearchSources {
 	readonly locale?: Locale;
@@ -150,10 +150,21 @@ function candidates(sources: SearchSources, query: string): Candidates {
 	).sort(byScore);
 	const stops = dedupeBy(stopMatches, ({ value }) => stopGroupKey(value));
 	const numberQuery = /^\d+(?: \d+)*$/.test(query) ? query.replaceAll(' ', '') : null;
-	const vehicles = (sources.vehicles ?? []).filter((vehicle) => {
-		const id = foldSearchText(vehicle.id);
-		return id === query || (numberQuery !== null && id.replaceAll(' ', '') === numberQuery);
-	});
+	const matchesVehicleToken = (value: string | null | undefined) => {
+		if (!value) return false;
+		const folded = foldSearchText(value);
+		return folded === query || (numberQuery !== null && folded.replaceAll(' ', '') === numberQuery);
+	};
+	const idMatches: SearchVehicle[] = [];
+	const labelMatches: SearchVehicle[] = [];
+	for (const vehicle of sources.vehicles ?? []) {
+		if (matchesVehicleToken(vehicle.id)) {
+			idMatches.push(vehicle);
+		} else if (matchesVehicleToken(vehicle.label)) {
+			labelMatches.push(vehicle);
+		}
+	}
+	const vehicles = [...idMatches, ...labelMatches];
 	return { routes, stops, vehicles };
 }
 
@@ -209,7 +220,7 @@ export function searchTransit(request: ListSearchRequest, sources: SearchSources
 		hits: matches.vehicles.slice(0, request.rows ?? 1).map((vehicle) => ({
 			kind: 'vehicle',
 			id: vehicle.id,
-			label: vehicle.id,
+			label: vehicle.label ?? vehicle.id,
 			line: vehicle.route ? lineLabel(vehicle.route, sources.routes ?? []) : null,
 		})),
 	};

@@ -16,13 +16,18 @@ export const load: PageServerLoad = async ({ parent, url, request, params, fetch
 	if (!validEntityId(id)) missingVehicle();
 	const { providerId, provider, lang } = await parent();
 	const clock = frameClock(provider);
+	const visitorIp = request.headers.get('cf-connecting-ip');
+	const resolved: { label?: string } = {};
 	const identity = await vehicleIdentity(
 		id,
 		clock,
-		{ city: providerId, visitorIp: request.headers.get('cf-connecting-ip') },
+		{ city: providerId, visitorIp },
 		provider?.inputs.vehicle_positions,
 		() => fetchCaptureSnapshot(providerId, request.signal, fetch),
 		request.signal,
+		(label) => {
+			resolved.label ??= label;
+		},
 	);
 	if (identity === 'missing') missingVehicle();
 	if (identity === 'unconfirmed')
@@ -32,8 +37,11 @@ export const load: PageServerLoad = async ({ parent, url, request, params, fetch
 				? 'Ce véhicule est temporairement indisponible.'
 				: 'This vehicle is temporarily unavailable.',
 		);
+	const vehicleLabel = resolved.label;
+	const displayId = vehicleLabel ?? id;
 	return readyAnswers({
 		...loadVehiclePage(url, request, providerId, clock, id),
-		seoTitle: lang === 'fr' ? `Véhicule ${id}` : `Vehicle ${id}`,
+		...(vehicleLabel ? { vehicleLabel } : {}),
+		seoTitle: lang === 'fr' ? `Véhicule ${displayId}` : `Vehicle ${displayId}`,
 	});
 };

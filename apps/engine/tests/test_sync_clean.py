@@ -292,6 +292,7 @@ def test_r2_listing_and_inventory_scope_rclone_to_prefixes(tmp_path: Path) -> No
         ("lsjson", f"{REMOTE}/maps/v1", *base_flags),
         ("lsjson", f"{REMOTE}/corridors/v1", *base_flags),
         ("lsjson", f"{REMOTE}/rollups/v1", *base_flags),
+        ("lsjson", f"{REMOTE}/vehicle_labels/v1", *base_flags),
     ]
     assert all(call[1] != REMOTE for call in calls)
 
@@ -934,3 +935,20 @@ def test_sync_and_sync_stretches_sweep_stale_sync_tmp_from_killed_run(tmp_path: 
     (stale_stretch / "passes.parquet").write_bytes(b"stale-stretch")
     sync_stretches(s_remote, tmp_path, 0, TODAY)
     assert not (tmp_path / ".sync-tmp").exists()
+
+
+def test_sweep_leaves_a_symlinked_staging_root_and_its_target_alone(tmp_path: Path) -> None:
+    clean = tmp_path / "clean"
+    clean.mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "keep").mkdir(parents=True)
+    (elsewhere / "keep" / "file.txt").write_bytes(b"keep")
+    try:
+        (clean / ".sync-tmp").symlink_to(elsewhere, target_is_directory=True)
+    except OSError:
+        pytest.skip("this host cannot create directory symlinks")
+    from transit_engine.sync_clean import _sweep_staging
+
+    _sweep_staging(clean)
+
+    assert (elsewhere / "keep" / "file.txt").read_bytes() == b"keep"

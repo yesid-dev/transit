@@ -35,7 +35,13 @@ MIB = 1024**2
 # the engine unit enables ENGINE_COLD_R2_ROOT. The systemd sync unit sets 180d / 12 GiB.
 DEFAULT_HOT_DAYS_MAX = 0
 DEFAULT_HOT_CITY_MAX_MIB = 0
-SCHEDULE_FILE_PREFIXES = ("search/v1", "maps/v1", "corridors/v1", "rollups/v1")
+SCHEDULE_FILE_PREFIXES = (
+    "search/v1",
+    "maps/v1",
+    "corridors/v1",
+    "rollups/v1",
+    "vehicle_labels/v1",
+)
 SCHEDULE_FILE_PATTERN = re.compile(
     rf"(?:{'|'.join(map(re.escape, SCHEDULE_FILE_PREFIXES))})/{CITY.pattern}/{DATE}/v[0-9]+\.json"
 )
@@ -142,7 +148,11 @@ class R2:
         for city in targets:
             items.update(self.listing(city, "--include", f"/*/v{version}/**"))
         for prefix in SCHEDULE_FILE_PREFIXES:
-            items.update(self.listing(prefix))
+            try:
+                items.update(self.listing(prefix))
+            except RcloneFailed as error:
+                if error.code != RCLONE_DIRECTORY_NOT_FOUND:
+                    raise
         return items
 
     def inventory_hashes(
@@ -170,7 +180,11 @@ class R2:
         for city in targets:
             items.update(self.listing_hashes(city, "--include", f"/*/v{version}/**"))
         for prefix in SCHEDULE_FILE_PREFIXES:
-            items.update(self.listing_hashes(prefix))
+            try:
+                items.update(self.listing_hashes(prefix))
+            except RcloneFailed as error:
+                if error.code != RCLONE_DIRECTORY_NOT_FOUND:
+                    raise
         return items
 
     def checksums(self, prefix: str) -> dict[str, tuple[int, str | None]]:
@@ -291,7 +305,8 @@ def _cleanup_empty_staging(root: Path) -> None:
 def _sweep_staging(root: Path) -> None:
     """Remove leftover staged directories from an interrupted sync run."""
     staging_root = root / _STAGING_DIR
-    if not staging_root.is_dir():
+    # A symlinked staging root would point the sweep at someone else's files.
+    if staging_root.is_symlink() or not staging_root.is_dir():
         return
     for entry in list(staging_root.iterdir()):
         if entry.is_dir() and not entry.is_symlink():

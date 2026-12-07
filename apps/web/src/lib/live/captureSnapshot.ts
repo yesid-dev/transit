@@ -36,6 +36,7 @@ const vehicle = z.object({
 	observed_at: sourceStamp,
 	delay: reading,
 	route_type: ordinal.optional(),
+	label: text.optional(),
 });
 
 const tripUpdate = z.object({

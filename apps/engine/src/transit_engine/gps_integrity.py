@@ -20,6 +20,7 @@ from transit_engine.rollups import (
     load_validated_rollup,
 )
 from transit_engine.store import CITY, ProbeSession, Store
+from transit_engine.vehicle_labels import load_vehicle_labels
 
 GPS_INTEGRITY_METHOD_VERSION = "gps-integrity-v1"
 MAX_DAYS = 400
@@ -731,6 +732,23 @@ def gps_integrity(store: Store, city: str, start: date, end: date) -> dict[str, 
         else None
     )
 
+    example_labels = (
+        load_vehicle_labels(
+            store,
+            city,
+            sorted({ex.service_date for ex in all_examples}),
+            only_ids={ex.vehicle_id for ex in all_examples},
+        )
+        if all_examples
+        else {}
+    )
+    examples_out = []
+    for example in all_examples:
+        entry = example.as_dict()
+        if (label := example_labels.get(example.vehicle_id)) is not None:
+            entry["vehicle_label"] = label
+        examples_out.append(entry)
+
     return {
         "city": city,
         "from": start.isoformat(),
@@ -742,7 +760,7 @@ def gps_integrity(store: Store, city: str, start: date, end: date) -> dict[str, 
         "summary": summary_out,
         "days": days_out,
         "weeks": weeks_out,
-        "examples": [example.as_dict() for example in all_examples],
+        "examples": examples_out,
         "evidence": {
             "city": city,
             "start_date": start.isoformat(),

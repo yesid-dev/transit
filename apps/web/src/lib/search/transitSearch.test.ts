@@ -299,3 +299,29 @@ it('includes bilingual app pages in the same ranked list on both surfaces', () =
 		});
 	}
 });
+
+it('ranks exact vehicle id match before display label match and supports label lookup', () => {
+	const vehicles = [
+		{ ...vehicle('veh-uuid-1'), label: '2204', route: '8A' },
+		{ ...vehicle('2204'), route: '24' },
+		{ ...vehicle('veh-uuid-2'), label: '2205', route: '8A' },
+		{ ...vehicle('40001'), route: '24' },
+	];
+	const collision = hits(searchTransit({ query: '2204', rows: 2 }, { vehicles }), 'vehicle');
+	expect(collision).toMatchObject([
+		{ kind: 'vehicle', id: '2204', label: '2204', line: '24' },
+		{ kind: 'vehicle', id: 'veh-uuid-1', label: '2204', line: '8A' },
+	]);
+	const defaultTop = hits(searchTransit({ query: '2204' }, { vehicles }), 'vehicle');
+	expect(defaultTop).toMatchObject([{ kind: 'vehicle', id: '2204', label: '2204', line: '24' }]);
+	const byUniqueLabel = hits(searchTransit({ query: '2205' }, { vehicles }), 'vehicle');
+	expect(byUniqueLabel).toMatchObject([
+		{ kind: 'vehicle', id: 'veh-uuid-2', label: '2205', line: '8A' },
+	]);
+	const byIdPrefix = hits(searchTransit({ query: 'veh-uuid' }, { vehicles }), 'vehicle');
+	expect(byIdPrefix).toEqual([]);
+	const byExactId = hits(searchTransit({ query: 'veh-uuid-1' }, { vehicles }), 'vehicle');
+	expect(byExactId).toMatchObject([{ kind: 'vehicle', id: 'veh-uuid-1', label: '2204' }]);
+	const unlabelled = hits(searchTransit({ query: '40001' }, { vehicles }), 'vehicle');
+	expect(unlabelled).toMatchObject([{ kind: 'vehicle', id: '40001', label: '40001' }]);
+});

@@ -75,6 +75,7 @@
 		url,
 		locale,
 		title,
+		displayLabel,
 		trackingDisabled,
 		operator,
 		titleBlock,
@@ -83,6 +84,7 @@
 		url: URL;
 		locale: Locale;
 		title: string;
+		displayLabel?: string;
 		trackingDisabled: boolean;
 		operator?: string;
 		titleBlock: Snippet;
@@ -281,8 +283,8 @@
 					<RecordAnswer
 						value={serviceDays.ratio}
 						sentence={t(
-							`${serviceDays.partial ? 'measured ' : ''}${serviceDays.total === 1 ? 'day' : 'days'} had vehicle ${data.id} in service.`,
-							`${serviceDays.total < 2 ? 'jour' : 'jours'} ${serviceDays.partial ? (serviceDays.total < 2 ? 'mesuré ' : 'mesurés ') : ''}où le véhicule ${data.id} était en service.`,
+							`${serviceDays.partial ? 'measured ' : ''}${serviceDays.total === 1 ? 'day' : 'days'} had vehicle ${answer.label ?? displayLabel ?? data.id} in service.`,
+							`${serviceDays.total < 2 ? 'jour' : 'jours'} ${serviceDays.partial ? (serviceDays.total < 2 ? 'mesuré ' : 'mesurés ') : ''}où le véhicule ${answer.label ?? displayLabel ?? data.id} était en service.`,
 						)}
 						{locale}
 						{time}

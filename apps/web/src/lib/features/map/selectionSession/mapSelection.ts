@@ -327,7 +327,7 @@ export function resolveMapSelection(
 		return {
 			kind: 'vehicle',
 			id: vehicle.id,
-			title: vehicle.route ? `Route ${vehicle.route}` : `Vehicle ${vehicle.id}`,
+			title: vehicle.route ? `Route ${vehicle.route}` : `Vehicle ${vehicle.label ?? vehicle.id}`,
 			vehicle,
 			trip,
 			route,

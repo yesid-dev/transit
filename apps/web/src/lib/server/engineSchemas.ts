@@ -245,6 +245,7 @@ const recordMethod = z.object({
 
 const recordMeasureBody = recordEnvelope.extend({
 	...recordCell.shape,
+	label: z.string().optional(),
 	evidence: evidence
 		.extend({
 			...recordCell.shape.evidence.shape,
@@ -267,6 +268,7 @@ export const recordMeasure = formed('measure', recordMeasureBody);
 
 const recordSeriesBody = recordEnvelope.extend({
 	...state.partial().shape,
+	label: z.string().optional(),
 	info: z
 		.array(
 			recordMethod.extend({
@@ -278,6 +280,7 @@ const recordSeriesBody = recordEnvelope.extend({
 	cells: z.array(
 		recordCell.extend({
 			key: z.record(z.string(), z.union([z.string(), z.number(), z.null()])),
+			label: z.string().optional(),
 		}),
 	),
 });
@@ -289,7 +292,7 @@ export const vehicleDayBundle = formed(
 	recordSeriesBody.extend({ overall: recordMeasure.optional() }),
 );
 
-const delayDistributionBody = recordSeriesBody.extend({
+const delayDistributionBody = recordSeriesBody.omit({ label: true }).extend({
 	...state.shape,
 	measure: z.literal('delay_distribution'),
 	group: z.literal('delay_minute'),
@@ -380,7 +383,7 @@ export type RecordMeasure<M extends string = string> = string extends M
 export type RecordSeries<M extends string = string> = string extends M
 	? SeriesShape
 	: Omit<SeriesShape, 'cells'> & {
-			cells: (RecordCell<M> & Pick<SeriesShape['cells'][number], 'key'>)[];
+			cells: (RecordCell<M> & Pick<SeriesShape['cells'][number], 'key' | 'label'>)[];
 		};
 
 /** Every form a /measure or /ranking question can answer in; `form` tells them apart. */
@@ -395,6 +398,7 @@ const rankingIdentity = z.object({
 	...rateCoverage.shape,
 	excluded: recordCounts.optional(),
 	id: z.string(),
+	label: z.string().optional(),
 	classes: z.array(z.string()),
 	line: z.string().optional(),
 	direction: z.number().nullable().optional(),
@@ -471,7 +475,7 @@ export type ScorecardAnswer = z.infer<typeof scorecardAnswer>;
 const finderSeriesBody = recordEnvelope.extend({
 	info: recordSeriesBody.shape.info,
 	cells: z.array(
-		recordSeriesBody.shape.cells.element.extend({
+		recordSeriesBody.shape.cells.element.omit({ label: true }).extend({
 			evidence: rateCoverage.omit({ share_occupancy_readings: true }).extend({
 				counts: recordCounts,
 				excluded: z.object({ route_without_live_data: count.nullable().optional() }).optional(),
@@ -535,6 +539,7 @@ const blockShiftTrip = z.object({
 	direction_id: z.number().int().nullable(),
 	block_id: z.string().nullable(),
 	vehicle_id: z.string().nullable(),
+	vehicle_label: z.string().optional(),
 	state: z.string(),
 	state_reason: z.string().nullable(),
 	route_has_live_data: z.boolean(),
@@ -546,6 +551,7 @@ const blockShiftTrip = z.object({
 	last_delay_seconds: z.number().int().nullable(),
 	scheduled_layover_seconds: z.number().int().nullable(),
 	swapped_from_vehicle: z.string().nullable(),
+	swapped_from_vehicle_label: z.string().optional(),
 });
 
 export const blockShifts = z.object({
@@ -592,6 +598,7 @@ export const blockShifts = z.object({
 	vehicles: z.array(
 		z.object({
 			vehicle_id: z.string(),
+			label: z.string().optional(),
 			trip_count: count,
 			routes: z.array(z.string()),
 			blocks: z.array(z.string()),
@@ -601,6 +608,7 @@ export const blockShifts = z.object({
 	candidates: z.array(
 		z.object({
 			id: z.string(),
+			label: z.string().optional(),
 			kind: z.enum(['block', 'vehicle']),
 			trip_count: count,
 			ran_count: count,
@@ -610,6 +618,7 @@ export const blockShifts = z.object({
 			last_departure: z.string().nullable(),
 			routes: z.array(z.string()),
 			partners: z.array(z.string()),
+			partner_labels: z.record(z.string(), z.string()).optional(),
 		}),
 	),
 	evidence: z.object({
@@ -885,6 +894,7 @@ export const gpsIntegrityExample = z.object({
 	service_date: z.iso.date(),
 	kind: z.enum(['null_island', 'out_of_bounds', 'teleport_jump']),
 	vehicle_id: z.string(),
+	vehicle_label: z.string().optional(),
 	route_id: z.string().nullable(),
 	observed_at_utc: z.string(),
 	latitude: z.number(),

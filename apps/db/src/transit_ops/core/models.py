@@ -299,6 +299,9 @@ class LinesWithoutLiveData(BaseModel):
 
 class ProviderRealtimeConfig(BaseModel):
     unpublished_vehicle_fields: list[VehicleField] = Field(default_factory=list)
+    vehicle_label_source: Literal["label"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     model_config = {"extra": "forbid"}
     lines_without_live_data: list[LinesWithoutLiveData] = Field(default_factory=list)
     # Widest spacing between usable polls that still counts as continuous coverage;

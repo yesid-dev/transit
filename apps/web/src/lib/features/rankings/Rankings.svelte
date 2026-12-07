@@ -254,12 +254,14 @@
 				href: entityHref(`/stop/${encodeURIComponent(id)}`),
 			};
 		}
-		if (kind === 'vehicle')
+		if (kind === 'vehicle') {
+			const displayId = row.label ?? id;
 			return {
 				id,
-				label: t(`Vehicle ${id}`, `Véhicule ${id}`),
+				label: t(`Vehicle ${displayId}`, `Véhicule ${displayId}`),
 				href: entityHref(`/vehicle/${encodeURIComponent(id)}`),
 			};
+		}
 		const line = row.line ? display.lineName(row.line) : null;
 		const clock = scheduledClock(row.departure, locale);
 		const sign = display.directory.headsign(

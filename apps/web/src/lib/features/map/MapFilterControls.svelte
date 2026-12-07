@@ -4,7 +4,7 @@
 	import * as Collapsible from '@yesid/ui/collapsible';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { agencyName, alertsNotPublished } from '#lib/site/presenter.ts';
-	import type { RouteIndexEntry } from '#lib/schemas/index.ts';
+	import type { RouteIndexEntry, Vehicle } from '#lib/schemas/index.ts';
 	import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
 	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import type { mapCopy } from './map.copy';
@@ -24,6 +24,7 @@
 		providerName: string;
 		routesIndex: readonly RouteIndexEntry[];
 		stops: readonly SlimStopEntry[];
+		vehicles?: readonly Vehicle[];
 		onLocateMe: () => void;
 		onOpenAddress: () => void;
 	}
@@ -38,6 +39,7 @@
 		providerName,
 		routesIndex,
 		stops,
+		vehicles = [],
 		onLocateMe,
 		onOpenAddress,
 	}: Props = $props();
@@ -123,6 +125,7 @@
 				{locale}
 				routes={routesIndex}
 				{stops}
+				{vehicles}
 				record={filters.isRecordLayer}
 				focusedLine={filters.focusedReadingLine}
 				onremoveline={filters.removeReadingLine}

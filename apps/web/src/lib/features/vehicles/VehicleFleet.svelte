@@ -181,19 +181,21 @@
 	});
 
 	const compare = $derived(compareLineLabels(locale));
-	const liveMatches = $derived(
-		reporting
+	const liveMatches = $derived.by(() => {
+		const q = view.query.toLowerCase();
+		return reporting
 			.filter(
 				(vehicle) =>
 					(!lineFilter || vehicle.route === lineFilter) &&
-					vehicle.id.toLowerCase().includes(view.query.toLowerCase()),
+					((vehicle.label ?? vehicle.id).toLowerCase().includes(q) ||
+						vehicle.id.toLowerCase().includes(q)),
 			)
-			.toSorted((a, b) => compare(a.id, b.id)),
-	);
+			.toSorted((a, b) => compare(a.label ?? a.id, b.label ?? b.id) || compare(a.id, b.id));
+	});
 	const liveRows = $derived(
 		liveMatches.map((vehicle) => ({
 			id: vehicle.id,
-			label: vehicle.id,
+			label: vehicle.label ?? vehicle.id,
 			href: href(`/vehicle/${encodeURIComponent(vehicle.id)}`),
 			vehicle,
 		})),
@@ -201,7 +203,7 @@
 	const recordRows = $derived(
 		(record?.rows ?? []).map((row) => ({
 			...row,
-			label: row.id,
+			label: row.label ?? row.id,
 			href: href(`/vehicle/${encodeURIComponent(row.id)}`),
 		})),
 	);

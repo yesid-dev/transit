@@ -129,6 +129,7 @@ def manifest_from_declaration(declaration: Declaration) -> ProviderManifest:
             else None,
             "realtime": {
                 "unpublished_vehicle_fields": declaration.unpublished_vehicle_fields,
+                "vehicle_label_source": declaration.vehicle_label_source,
                 "lines_without_live_data": [
                     g.model_dump(include={"gap_id", "route_ids", "route_types"})
                     for g in declaration.lines_without_live_data or []

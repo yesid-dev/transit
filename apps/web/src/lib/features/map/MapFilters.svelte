@@ -21,7 +21,7 @@
 		type EntityKind,
 		type FilterStore,
 	} from '#lib/filters/index.ts';
-	import type { RouteIndexEntry, StopIndexEntry } from '#lib/schemas/index.ts';
+	import type { RouteIndexEntry, StopIndexEntry, Vehicle } from '#lib/schemas/index.ts';
 	import { OCCUPANCY_CODES, STATUS_CODES } from '#lib/schemas/types.ts';
 	import { OCCUPANCY_LABELS } from '#lib/providers/enumLabels.ts';
 	import { mapOccupancyColour } from '#lib/components/map/vehicleSprites.ts';
@@ -45,6 +45,7 @@
 		onremoveline?: (id: string) => void;
 		onclear?: () => void;
 		stops?: readonly StopIndexEntry[];
+		vehicles?: readonly Vehicle[];
 		header?: Snippet;
 		record?: boolean;
 		class?: string;
@@ -62,6 +63,7 @@
 		onremoveline,
 		onclear,
 		stops = [],
+		vehicles = [],
 		header,
 		record = false,
 		class: className = '',
@@ -83,6 +85,12 @@
 	const stopById = $derived(
 		record || store.stops.size === 0 ? null : new Map(stops.map((stop) => [stop.id, stop])),
 	);
+	const vehicleById = $derived(
+		record || store.vehicles.size === 0
+			? null
+			: new Map(vehicles.map((vehicle) => [vehicle.id, vehicle])),
+	);
+	const vehicleDisplay = (id: string) => vehicleById?.get(id)?.label ?? id;
 	const selectedRouteIds = $derived(
 		[...new Set([...store.routes, ...(focusedLine ? [focusedLine] : [])])].sort((a, b) =>
 			collator.compare(a, b),
@@ -98,7 +106,11 @@
 		selectedStopIds.map((id) => stopById?.get(id) ?? fallbackStop(id)),
 	);
 	const selectedVehicleIds = $derived(
-		record ? [] : Array.from(store.vehicles).sort((a, b) => collator.compare(a, b)),
+		record
+			? []
+			: Array.from(store.vehicles).sort((a, b) =>
+					collator.compare(vehicleDisplay(a), vehicleDisplay(b)),
+				),
 	);
 	const selectedTripIds = $derived(
 		record ? [] : Array.from(store.trips).sort((a, b) => collator.compare(a, b)),
@@ -379,15 +391,16 @@
 									<span class="mf-active-label"><BusFrontIcon size={13} />{t.modeVehicles}</span>
 									<div class="mf-chips">
 										{#each selectedVehicleIds as vehicleId (vehicleId)}
+											{@const displayId = vehicleDisplay(vehicleId)}
 											<FilterChip
 												type="button"
 												class="mf-chip"
 												data-on="true"
-												aria-label="{t.filterRemove} {t.vehicleLabel} {vehicleId}"
+												aria-label="{t.filterRemove} {t.vehicleLabel} {displayId}"
 												style="--chip:var(--primary)"
 												onclick={() => void removeVehicle(vehicleId)}
 											>
-												<span class="mf-chip-text">{t.vehicleLabel} {vehicleId}</span><span
+												<span class="mf-chip-text">{t.vehicleLabel} {displayId}</span><span
 													aria-hidden="true">×</span
 												>
 											</FilterChip>

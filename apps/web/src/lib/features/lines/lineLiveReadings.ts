@@ -55,6 +55,7 @@ export function lineVehicleRows(snapshot: CaptureSnapshot | null, line: string, 
 		const delay = delayReady ? vehicle.delay : null;
 		rows.set(id, {
 			id,
+			...(vehicle.label ? { label: vehicle.label } : {}),
 			vehicleId: vehicle.vehicle_id,
 			delay,
 			status: classifyDelay(delay),
@@ -68,6 +69,7 @@ export function lineVehicleRows(snapshot: CaptureSnapshot | null, line: string, 
 
 export type LiveVehicleRow = {
 	id: string;
+	label?: string | null;
 	vehicleId: string | null;
 	delay: number | null;
 	status: ReturnType<typeof classifyDelay>;

@@ -403,7 +403,7 @@ export function gpsIntegritySummary(
 			id: `${ex.service_date}-${ex.vehicle_id}-${index}`,
 			label: recordDate(ex.service_date, locale),
 			kind: gpsAnomalyKindLabel(ex.kind, locale),
-			vehicle: ex.vehicle_id,
+			vehicle: ex.vehicle_label ?? ex.vehicle_id,
 			line: ex.route_id ?? choose(locale, 'Unknown', 'Inconnue'),
 			detail,
 		};

@@ -20,6 +20,7 @@ from transit_ops.realtime_decode import (
     plausible_source_second,
     resolve_stop_call,
     source_second,
+    unique_vehicle_labels,
     valid_direction_id,
 )
 
@@ -316,3 +317,86 @@ def test_lazy_record_decoders_enforce_bounds_and_filter_trips():
         3,
         "s3",
     )
+
+
+def test_unique_vehicle_labels_drops_empty_equal_and_non_unique_pairs():
+    pairs = [
+        ("id-1", " 101 "),
+        ("id-1", "101"),
+        ("id-2", "id-2"),
+        ("id-3", "   "),
+        ("id-4", None),
+        (None, "999"),
+        ("id-5", "shared"),
+        ("id-6", "shared"),
+        ("id-7", "first"),
+        ("id-7", "second"),
+        ("id-8", "208"),
+    ]
+    assert unique_vehicle_labels(pairs) == {"id-1": "101", "id-8": "208"}
+
+
+def test_vehicle_label_decoding_respects_source_and_stable_vehicle_ids():
+    feed = FeedMessage()
+    feed.header.gtfs_realtime_version = "2.0"
+    v1 = feed.entity.add(id="e1").vehicle
+    v1.vehicle.id = "uuid-1"
+    v1.vehicle.label = " 4201 "
+    v1.position.latitude, v1.position.longitude = 45.5, -73.6
+    v2 = feed.entity.add(id="e2").vehicle
+    v2.vehicle.id = "same-id"
+    v2.vehicle.label = "same-id"
+    v2.position.latitude, v2.position.longitude = 45.5, -73.6
+
+    # Off by default: no labels decoded.
+    assert [r.vehicle_label for r in decode_vehicle_positions(feed, CAPTURED, HEADER)] == [
+        None,
+        None,
+    ]
+    cap_s, hdr_s = int(CAPTURED.timestamp()), int(HEADER.timestamp())
+    assert [r.vehicle_label for r in iter_record_vehicles(feed, cap_s, hdr_s)] == [None, None]
+
+    # Enabled with stable ids: trimmed differing label kept, equal-to-id dropped.
+    rec = list(iter_record_vehicles(feed, cap_s, hdr_s, vehicle_label_source="label"))
+    assert [r.vehicle_label for r in rec] == ["4201", None]
+    live_stable = decode_vehicle_positions(
+        feed,
+        CAPTURED,
+        HEADER,
+        DecodePolicy(
+            vehicle_label_source="label",
+            stable_vehicle_ids=True,
+            respect_stable_vehicle_ids=True,
+        ),
+    )
+    assert [r.vehicle_label for r in live_stable] == ["4201", None]
+
+    # Unstable vehicle ids suppress both vehicle_id and vehicle_label in live mode.
+    live_unstable = decode_vehicle_positions(
+        feed,
+        CAPTURED,
+        HEADER,
+        DecodePolicy(
+            vehicle_label_source="label",
+            stable_vehicle_ids=False,
+            respect_stable_vehicle_ids=True,
+        ),
+    )
+    assert [(r.vehicle_id, r.vehicle_label) for r in live_unstable] == [(None, None), (None, None)]
+
+
+def test_unique_vehicle_labels_drops_label_equal_to_another_vehicles_id() -> None:
+    # Vehicle 40141 claims label "40175" while unlabelled vehicle 40175 was seen that day;
+    # vehicle 40142 claims label "40143" while labelled vehicle 40143 was seen that day.
+    pairs = [
+        ("40141", "40175"),
+        ("40175", None),
+        ("40142", "40143"),
+        ("40143", "3001"),
+        ("40144", "3002"),
+    ]
+    assert unique_vehicle_labels(pairs) == {"40143": "3001", "40144": "3002"}
+    # Also drops when the colliding id is passed via seen_vehicle_ids only.
+    assert unique_vehicle_labels(
+        [("40141", "40175"), ("40144", "3002")], seen_vehicle_ids={"40141", "40175", "40144"}
+    ) == {"40144": "3002"}

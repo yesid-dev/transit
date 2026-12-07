@@ -3,7 +3,7 @@
 import json
 import re
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -139,6 +139,25 @@ def _publish_search_schedule(
         put_create_only(clean, index, f"{prefix}search/v1/{edition_key}.json")
 
 
+def _publish_vehicle_labels(
+    clean: BronzeStorage,
+    prefix: str,
+    day: date,
+    city: str,
+    labels: Mapping[str, str],
+) -> None:
+    if not labels:
+        return
+    clean.ensure_ready()
+    with TemporaryDirectory(prefix="vehicle-labels-") as temporary:
+        path = Path(temporary) / "labels.json"
+        path.write_text(
+            json.dumps(dict(sorted(labels.items())), ensure_ascii=False, separators=(",", ":")),
+            encoding="utf-8",
+        )
+        put_create_only(clean, path, f"{prefix}vehicle_labels/v1/{version_key(city, day)}.json")
+
+
 def publish_schedule_index(
     declaration: ProviderManifest,
     raw: BronzeStorage,
@@ -225,6 +244,17 @@ def _build_day(
         # own edition in its manifest.
         typer.echo(f"Warning: kept an earlier schedule index: {exc}", err=True)
     cleaned = clean_from_inputs(declaration, day, schedules, captures)
+    if cleaned.vehicle_labels:
+        try:
+            _publish_vehicle_labels(
+                clean,
+                clean_prefix,
+                day,
+                declaration.provider.provider_id,
+                cleaned.vehicle_labels,
+            )
+        except ObjectKeyTaken as exc:
+            typer.echo(f"Warning: kept an earlier vehicle labels file: {exc}", err=True)
     rollup_payload: dict[str, object] | None = None
 
     def _capture_rollup(staged_dir: Path) -> None:

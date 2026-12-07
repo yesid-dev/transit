@@ -81,9 +81,11 @@ from transit_ops.raw_capture import (
     SOURCE_UNREADABLE,
 )
 from transit_ops.realtime_decode import (
+    DecodedVehicle,
     DecodePolicy,
     decode_trip_updates,
     decode_vehicle_positions,
+    unique_vehicle_labels,
 )
 from transit_ops.s3 import format_storage_error
 
@@ -136,7 +138,7 @@ def _vehicles(
     trip_routes: Mapping[str, str] | None = None,
     excluded_trips: Collection[str] = (),
 ) -> tuple[LiveVehiclePosition, ...]:
-    rows: list[LiveVehiclePosition] = []
+    kept: list[tuple[DecodedVehicle, str | None]] = []
     gap_routes = manifest.realtime.excluded_route_ids(route_types or {})
     for decoded in decode_vehicle_positions(
         message, captured, header, DecodePolicy.for_live(manifest)
@@ -159,6 +161,15 @@ def _vehicles(
         )
         if in_gap:
             continue
+        kept.append((decoded, route_id))
+    labels = (
+        unique_vehicle_labels((d.vehicle_id, d.vehicle_label) for d, _ in kept)
+        if manifest.realtime.vehicle_label_source == "label"
+        else {}
+    )
+    rows: list[LiveVehiclePosition] = []
+    for decoded, route_id in kept:
+        assert decoded.coords is not None
         lat, lon = decoded.coords
         rows.append(
             LiveVehiclePosition(
@@ -183,6 +194,7 @@ def _vehicles(
                 route_type=route_types.get(route_id)
                 if route_types and route_id is not None
                 else None,
+                label=labels.get(decoded.vehicle_id) if decoded.vehicle_id is not None else None,
             )
         )
     return tuple(rows)
@@ -725,6 +737,19 @@ class LivePublisher:
                         item for item in observed.rows if isinstance(item, LiveTripUpdate)
                     )
                     updates = [*(updates or ()), *update_rows]
+        if vehicles is not None and self.manifest.realtime.vehicle_label_source == "label":
+            vp_endpoints = sum(1 for kind in self.feeds.values() if kind == "vehicle_positions")
+            if vp_endpoints > 1:
+                unique = unique_vehicle_labels((v.vehicle_id, v.label) for v in vehicles)
+                vehicles = [
+                    replace(
+                        v,
+                        label=unique.get(v.vehicle_id) if v.vehicle_id is not None else None,
+                    )
+                    if v.label != (unique.get(v.vehicle_id) if v.vehicle_id is not None else None)
+                    else v
+                    for v in vehicles
+                ]
         return LiveSnapshot(
             city=city,
             stable_vehicle_ids=self.manifest.public.stable_vehicle_ids,

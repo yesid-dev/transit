@@ -17,6 +17,7 @@ from transit_engine.measures.families.vehicles import (
     MIN_STABLE_READING_SHARE,
 )
 from transit_engine.store import Store
+from transit_engine.vehicle_labels import load_vehicle_labels
 
 
 def schedule_index(
@@ -146,4 +147,19 @@ def search_index(store: Store, city: str) -> dict[str, Any]:
         days = [end - timedelta(days=offset) for offset in range(7)]
         with store.probe_session() as session:
             vehicles, vehicle_state = _recent_vehicles(store, session.connection, city, days)
+            if vehicles:
+                labels = load_vehicle_labels(
+                    store,
+                    city,
+                    days,
+                    only_ids=[entry["id"] for entry in vehicles],
+                    session=session,
+                )
+                if labels:
+                    vehicles = [
+                        {"id": entry["id"], "label": labels[entry["id"]]}
+                        if entry["id"] in labels
+                        else entry
+                        for entry in vehicles
+                    ]
     return {"schedule": schedule, "vehicles": vehicles, "vehicle_state": vehicle_state}

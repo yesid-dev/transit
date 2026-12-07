@@ -201,6 +201,7 @@ def test_site_locales_are_en_and_fr():
         ("overrides", {"bounds": [-100, 51, -96, 49]}),
         ("overrides", {"max_vehicle_speed_kmh": float("inf")}),
         ("overrides", {"strict_gtfs": "yes"}),
+        ("overrides", {"vehicle_label_source": "license_plate"}),
     ],
 )
 def test_invalid_declaration_fields_are_rejected(tmp_path, payload, key, value):

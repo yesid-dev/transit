@@ -301,6 +301,7 @@ class MeasureAnswer(TypedDict):
     """An ungrouped /measure answer: one value for each measure asked."""
 
     measure: str
+    label: NotRequired[str]
     value: dict[str, Number | None]
     state: EngineState
     state_text: Bilingual
@@ -321,6 +322,7 @@ class CellEvidence(StopCellEvidence):
 
 class SeriesCell(TypedDict):
     key: dict[str, str | int | None]
+    label: NotRequired[str]
     value: dict[str, Number | None]
     state: EngineState
     state_text: Bilingual
@@ -340,6 +342,7 @@ class SeriesAnswer(TypedDict):
 
     measure: str
     group: str
+    label: NotRequired[str]
     cells: list[SeriesCell]
     state: NotRequired[EngineState]
     state_text: NotRequired[Bilingual]
@@ -428,6 +431,7 @@ class RankingEntry(TypedDict):
     """What ranked and excluded entries share: who they are and their family evidence."""
 
     id: str
+    label: NotRequired[str]
     classes: list[str]
     line: NotRequired[str]
     direction: NotRequired[int | None]
@@ -669,6 +673,7 @@ class GpsExample(TypedDict):
     service_date: IsoDate
     kind: Literal["null_island", "out_of_bounds", "teleport_jump"]
     vehicle_id: str
+    vehicle_label: NotRequired[str]
     route_id: str | None
     observed_at_utc: str
     latitude: Number
@@ -730,6 +735,7 @@ class BlockTrip(TypedDict):
     direction_id: int | None
     block_id: str | None
     vehicle_id: str | None
+    vehicle_label: NotRequired[str]
     state: str
     state_reason: str | None
     route_has_live_data: bool
@@ -741,6 +747,7 @@ class BlockTrip(TypedDict):
     last_delay_seconds: int | None
     scheduled_layover_seconds: int | None
     swapped_from_vehicle: str | None
+    swapped_from_vehicle_label: NotRequired[str]
 
 
 class BlocksSummary(TypedDict):
@@ -767,6 +774,7 @@ class BlockSummary(TypedDict):
 
 class VehicleSummary(TypedDict):
     vehicle_id: str
+    label: NotRequired[str]
     trip_count: int
     routes: list[str]
     blocks: list[str]
@@ -774,6 +782,7 @@ class VehicleSummary(TypedDict):
 
 class BlockCandidate(TypedDict):
     id: str
+    label: NotRequired[str]
     kind: Literal["block", "vehicle"]
     trip_count: int
     ran_count: int
@@ -783,6 +792,7 @@ class BlockCandidate(TypedDict):
     last_departure: str | None
     routes: list[str]
     partners: list[str]
+    partner_labels: NotRequired[dict[str, str]]
 
 
 class BlockShiftsAnswer(TypedDict):

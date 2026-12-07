@@ -22,7 +22,7 @@ const clock = { today: '2026-11-27', recordThrough: '2026-11-24' };
 const scope = { city: 'stm' };
 const held = <T>() => new Promise<T>(() => {});
 
-function capture(ids: string[], ageSeconds = 0) {
+function capture(ids: string[], ageSeconds = 0, labels: Record<string, string | null> = {}) {
 	const at = new Date(Date.now() - ageSeconds * 1000).toISOString();
 	return captureSnapshotSchema.parse({
 		version: 2,
@@ -59,6 +59,7 @@ function capture(ids: string[], ageSeconds = 0) {
 			occupancy_percentage: null,
 			observed_at: at,
 			delay: null,
+			...(id in labels ? { label: labels[id] } : {}),
 		})),
 	});
 }
@@ -81,9 +82,45 @@ beforeEach(() => {
 
 it('uses a current vehicle without waiting for the index or asking the archive', async () => {
 	engine.getCachedVehicleIndex.mockReturnValueOnce(held());
+	const onLabel = vi.fn();
 	await expect(
-		vehicleIdentity('V1', clock, scope, true, async () => capture(['V1'])),
+		vehicleIdentity('V1', clock, scope, true, async () => capture(['V1']), undefined, onLabel),
 	).resolves.toBe('available');
+	expect(onLabel).not.toHaveBeenCalled();
+	expect(engine.getRecordAnswer).not.toHaveBeenCalled();
+});
+
+it('waits for the running index label when a labelled snapshot omits this vehicle label', async () => {
+	engine.getCachedVehicleIndex.mockImplementationOnce(
+		() =>
+			new Promise((resolve) =>
+				setTimeout(
+					() =>
+						resolve({
+							kind: 'answer',
+							cacheStale: false,
+							answer: {
+								vehicle_state: 'ready',
+								vehicles: [{ id: 'V1', label: '2204' }],
+							},
+						}),
+					30,
+				),
+			),
+	);
+	const onLabel = vi.fn();
+	await expect(
+		vehicleIdentity(
+			'V1',
+			clock,
+			scope,
+			true,
+			async () => capture(['V1', 'V2'], 0, { V1: null, V2: '2602' }),
+			undefined,
+			onLabel,
+		),
+	).resolves.toBe('available');
+	expect(onLabel).toHaveBeenCalledExactlyOnceWith('2204');
 	expect(engine.getRecordAnswer).not.toHaveBeenCalled();
 });
 

@@ -389,6 +389,22 @@ describe('resolveMapSelection', () => {
 			english.directions.map((d) => [d.variantKey, d.stops, d.labelInferred]),
 		);
 	});
+
+	it('preserves optional display label on a resolved vehicle selection while keeping id unchanged', () => {
+		const labelledIndex = {
+			...index,
+			byVehicleId: new Map(index.byVehicleId).set('veh-1', { ...vehicles[0]!, label: '2204' }),
+		};
+		const detail = resolveMapSelection(
+			{ kind: 'vehicle', id: 'veh-1' },
+			{ index: labelledIndex, stops, alerts, routes },
+		);
+		expect(detail).toMatchObject({
+			kind: 'vehicle',
+			id: 'veh-1',
+			vehicle: { id: 'veh-1', label: '2204' },
+		});
+	});
 });
 
 describe('sameSelection / sameNullableSelection', () => {

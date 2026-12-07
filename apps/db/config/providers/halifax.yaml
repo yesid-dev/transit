@@ -71,6 +71,7 @@ feeds:
     phase_seconds: 10
 
 # Verified live across 60 polls during active Saturday crossings: harbour ferries (route_type 4) publish schedule only.
+vehicle_label_source: label
 lines_without_live_data:
   - gap_id: ferry_realtime
     route_types: [4]

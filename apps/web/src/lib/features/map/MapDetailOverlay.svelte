@@ -76,7 +76,7 @@
 					>
 					<span class="detail-identity-title"
 						>{detail.kind === 'vehicle'
-							? detail.vehicle.id
+							? (detail.vehicle.label ?? detail.vehicle.id)
 							: detail.kind === 'route'
 								? lineLabel(detail.id, routesIndex)
 								: detailStopName(detail.stop, locale)}</span
