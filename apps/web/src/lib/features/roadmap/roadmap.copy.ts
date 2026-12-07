@@ -160,12 +160,12 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 		id: 'canada',
 		state: 'done',
 		title: {
-			en: '39 transit networks, from Halifax to Victoria',
-			fr: '39 réseaux de transport, de Halifax à Victoria',
+			en: '39 transit networks, from coast to coast',
+			fr: '39 réseaux de transport, d’un océan à l’autre',
 		},
 		description: {
-			en: 'Montréal, Ottawa and Gatineau came first. Toronto, Calgary, Edmonton and 33 more networks now have their live map, their notices, their diagnostics and a daily record that began on their first full day and grows every day.',
-			fr: 'Montréal, Ottawa et Gatineau ont été les premiers. Toronto, Calgary, Edmonton et 33 autres réseaux ont maintenant leur carte en direct, leurs avis, leurs diagnostics et un bilan quotidien qui a commencé à leur première journée complète et s’allonge chaque jour.',
+			en: 'Three networks came first. 36 more now have their live map, their notices, their diagnostics and a daily record that began on their first full day and grows every day.',
+			fr: 'Trois réseaux ont été les premiers. 36 autres ont maintenant leur carte en direct, leurs avis, leurs diagnostics et un bilan quotidien qui a commencé à leur première journée complète et s’allonge chaque jour.',
 		},
 		screens: ['overview', 'map', 'download'],
 	},
