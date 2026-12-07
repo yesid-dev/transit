@@ -61,6 +61,8 @@ VERSION_OWNERS = {
     ".github/scripts/install-gitleaks.sh",
 }
 COMPATIBILITY_PROOFS = {
+    # Its fixtures spell out the ad-hoc and pinned Wrangler runs the workflow guard must reject.
+    ".github/scripts/ship-and-verify.test.mjs",
     ".github/scripts/web-build-artifact.test.mjs",
     "apps/db/tests/test_toolchain_contract.py",
     "apps/db/tests/test_deploy_artifacts.py",
