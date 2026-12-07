@@ -668,6 +668,44 @@ test("warming is still subject to engine backpressure", async (t) => {
   assert.equal(f.visitors.length, 0);
 });
 
+test("a concurrent visitor does not inherit a warm request's 503 Retry-After", async (t) => {
+  let releaseWarm!: () => void;
+  const warmGate = new Promise<void>((resolve) => {
+    releaseWarm = resolve;
+  });
+  let warmStarted!: () => void;
+  const warmInFlight = new Promise<void>((resolve) => {
+    warmStarted = resolve;
+  });
+  const f = fixture(t, async (request) => {
+    if (request.headers.get("x-transit-warm") === "1") {
+      warmStarted();
+      await warmGate;
+      return Response.json({ message: "busy, try again" }, {
+        status: 503, headers: { "retry-after": "2" },
+      });
+    }
+    return Response.json(ANSWER);
+  });
+
+  const warmPromise = f.fetch(MEASURE.replace("/v2/", "/v2/internal/warm/"), {
+    authorization: "Bearer fixture-token",
+  });
+  await warmInFlight;
+
+  const visitorResponse = await f.fetch(MEASURE);
+  assert.equal(visitorResponse.status, 200);
+  assert.deepEqual(await visitorResponse.json(), ANSWER);
+
+  releaseWarm();
+  const warmResponse = await warmPromise;
+  assert.equal(warmResponse.status, 503);
+  assert.equal(warmResponse.headers.get("retry-after"), "2");
+  assert.equal(f.requests.length, 2);
+  assert.equal(at(f.requests, 0).headers.get("x-transit-warm"), "1");
+  assert.equal(at(f.requests, 1).headers.get("x-transit-warm"), null);
+});
+
 test("dated warm reads can finish beyond the public origin timeout", async (t) => {
   const now = Date.now();
   t.mock.method(Date, "now", () => now);

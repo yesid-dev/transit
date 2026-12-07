@@ -566,6 +566,8 @@ async function answerQuestion(
     kvTtl: LAST_GOOD_TTL,
     awaitSharedWrite: warm,
     alwaysPersist: warm || registry || (question.stretch && reusable),
+    // Never publish a warm-marked Engine call into visitor in-flight coalescing so a warm-only 503 cannot leak to a visitor.
+    shareInFlight: !warm,
     signal: request.signal,
     fallbackResponse: () => message(503, "engine unavailable", { "retry-after": "30" }),
     fetch: async () => {
