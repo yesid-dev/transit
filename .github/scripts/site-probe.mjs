@@ -1,7 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
-import { DATA_ORIGIN, WEB_ORIGIN, probeV2, probeWebHealth } from "../../apps/data-proxy/scripts/probe-v2.mjs";
+import {
+  DATA_ORIGIN,
+  RECORDED_PAGE_ADMISSION_COST,
+  WEB_ORIGIN,
+  createPacer,
+  probeV2,
+  probeWebHealth,
+} from "../../apps/data-proxy/scripts/probe-v2.mjs";
 
 /** @typedef {{ name: string, url: string, kind: 'health' | 'data-v2' } | { name: string, url: string, kind: 'html', marker: string }} SiteCheck */
 
@@ -24,11 +31,30 @@ export const SITE_CHECKS = [
   { name: "transit-data", url: DATA_ORIGIN, kind: "data-v2" },
 ];
 
-/** @param {SiteCheck} check @param {typeof fetch} fetchFn */
-async function checkSite(check, fetchFn) {
+/**
+ * @param {SiteCheck} check
+ * @param {typeof fetch} fetchFn
+ * @param {{ now: () => number, pause: (ms: number) => Promise<unknown>, pacer: ReturnType<typeof createPacer> }} runtime
+ */
+async function checkSite(check, fetchFn, { now, pause, pacer }) {
   try {
     if (check.kind === "health") return probeWebHealth({ fetchFn, webOrigin: new URL(check.url).origin });
-    if (check.kind === "data-v2") return (await probeV2({ fetchFn, dataOrigin: check.url, requireFresh: true })).join(", ") || null;
+    if (check.kind === "data-v2") {
+      return (
+        await probeV2({
+          fetchFn,
+          dataOrigin: check.url,
+          requireFresh: true,
+          now,
+          wait: pause,
+          pacer,
+        })
+      ).join(", ") || null;
+    }
+    if (new URL(check.url).origin === WEB_ORIGIN) {
+      const gate = pacer.acquire(RECORDED_PAGE_ADMISSION_COST);
+      if (gate) await gate;
+    }
     const response = await fetchFn(check.url, {
       redirect: "manual",
       headers: {
@@ -51,21 +77,24 @@ async function checkSite(check, fetchFn) {
 }
 
 /**
- * @param {{ checks?: SiteCheck[], fetchFn?: typeof fetch, alert: (...args: string[]) => unknown, pause?: (ms: number) => Promise<unknown> }} options
+ * @param {{ checks?: SiteCheck[], fetchFn?: typeof fetch, alert: (...args: string[]) => unknown, pause?: (ms: number) => Promise<unknown>, now?: () => number }} options
  */
 export async function probeSites({
   checks = SITE_CHECKS,
   fetchFn = fetch,
   alert,
   pause = sleep,
+  now = Date.now,
 }) {
+  const pacer = createPacer({ now, wait: pause });
+  const runtime = { now, pause, pacer };
   const failures = (
     await Promise.all(
       checks.map(async (check) => {
-        let failure = await checkSite(check, fetchFn);
+        let failure = await checkSite(check, fetchFn, runtime);
         if (failure) {
           await pause(5_000);
-          failure = await checkSite(check, fetchFn);
+          failure = await checkSite(check, fetchFn, runtime);
         }
         return failure ? `${check.name} (${check.url}): ${failure}` : null;
       }),
