@@ -29,7 +29,6 @@
 		cityAgency,
 		feedCodesNote,
 		delayUnknownNote,
-		isFeedCode,
 		dateRange,
 		daysInService,
 		didNotReport,
@@ -46,6 +45,7 @@
 		recordStamp,
 		relativeReportAge,
 		rowSentence,
+		shownVehicleName,
 	} from '#lib/site/presenter.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import { foldSearchText } from '#lib/search/normalize.ts';
@@ -222,7 +222,7 @@
 	const codesOnly = $derived(
 		liveMode
 			? reporting.length > 0 &&
-					reporting.every((vehicle) => !vehicle.label && isFeedCode(vehicle.id))
+					reporting.every((vehicle) => shownVehicleName(vehicle.label, vehicle.id) === null)
 			: (record?.codesOnly ?? false),
 	);
 	const codesNote = $derived(codesOnly ? feedCodesNote(agency, locale) : null);

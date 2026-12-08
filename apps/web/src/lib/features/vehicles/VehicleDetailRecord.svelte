@@ -5,9 +5,9 @@
 	import {
 		agencyName,
 		cityAgency,
-		isFeedCode,
 		recordPercent,
 		reportingGapsReading,
+		shownVehicleName,
 	} from '#lib/site/presenter.ts';
 	import { untrackedVehiclesText } from '#lib/site/providerCapabilities.ts';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
@@ -82,16 +82,14 @@
 		url,
 		locale,
 		title,
-		displayLabel,
 		trackingDisabled,
 		operator,
 		titleBlock,
 	}: {
-		data: Ready<ReturnType<typeof loadVehiclePage>>;
+		data: Ready<ReturnType<typeof loadVehiclePage>> & { vehicleLabel?: string };
 		url: URL;
 		locale: Locale;
 		title: string;
-		displayLabel?: string;
 		trackingDisabled: boolean;
 		operator?: string;
 		titleBlock: Snippet;
@@ -125,7 +123,7 @@
 	const term = $derived(overviewCopy[locale]);
 	// A feed code is not a vehicle's name: a sentence then says "this vehicle".
 	function vehicleNamed(label: string | undefined, before: string, otherwise: string) {
-		const shown = label ?? displayLabel ?? (data.id && !isFeedCode(data.id) ? data.id : null);
+		const shown = shownVehicleName(label?.trim() || data.vehicleLabel, data.id);
 		return shown ? `${before} ${shown}` : otherwise;
 	}
 	const voice = $derived(cityAgency(page.data.provider));

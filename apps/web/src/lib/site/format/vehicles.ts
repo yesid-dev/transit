@@ -36,6 +36,22 @@ export function isFeedCode(id: string): boolean {
 	return (id.length >= 10 && digits >= 4) || /^\d{8,}$/u.test(id);
 }
 
+/**
+ * The name shown for a vehicle: its published label when non-empty, otherwise its id unless that
+ * id is a feed code. An empty or whitespace-only label counts as missing, so callers fall back to
+ * the id (or null for a feed code) instead of showing a blank name.
+ */
+export function shownVehicleName(
+	label: string | null | undefined,
+	id: string | null | undefined,
+): string | null {
+	const trimmedLabel = label?.trim();
+	if (trimmedLabel) return trimmedLabel;
+	const trimmedId = id?.trim();
+	if (!trimmedId || isFeedCode(trimmedId)) return null;
+	return trimmedId;
+}
+
 export function liveDelayLabels(locale: Locale) {
 	const { band, delayUnknown } = transitTerms[locale];
 	return { early: band.early, on_time: band.onTime, late: band.late, unknown: delayUnknown };

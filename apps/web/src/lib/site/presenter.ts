@@ -30,6 +30,7 @@ export {
 	noLineInFeed,
 	noOccupancyInformation,
 	notInFeed,
+	notPublishedByAgency,
 	type LiveVehicleDetail,
 	noticeEffectNotListed,
 	onlyTimetableForStopLines,
@@ -37,6 +38,7 @@ export {
 	roomOnBoardUnavailable,
 	serviceDateGap,
 	vehicleNumbersNotStable,
+	vehiclePositionsFeedNotPublished,
 	vehiclePositionsNotPublished,
 	vehiclePositionsNotReceived,
 	vehiclesNotTracked,
@@ -190,5 +192,6 @@ export {
 	liveStatusWords,
 	reportingGapLength,
 	reportingGapsReading,
+	shownVehicleName,
 	stopNextVehicleSentence,
 } from './format/vehicles.ts';

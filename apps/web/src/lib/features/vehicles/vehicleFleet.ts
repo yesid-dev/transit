@@ -1,6 +1,6 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import { compareLineLabels } from '#lib/site/lineOrder.ts';
-import { isFeedCode } from '#lib/site/format/vehicles.ts';
+import { shownVehicleName } from '#lib/site/format/vehicles.ts';
 import type { EngineResult, RecordAnswer, RecordSeries } from '#lib/server/engine.ts';
 import { recordOutcome } from '#lib/features/record/recordOutcome.ts';
 import { recordStateFor, type RecordState } from '#lib/features/record/recordStates.ts';
@@ -74,7 +74,7 @@ export function projectVehicleFleet(answer: RecordSeries, view: FleetView, local
 		fleet: all.length,
 		// No row has a label or a painted number, so the list shows feed codes. This says nothing
 		// about what the agency publishes.
-		codesOnly: all.length > 0 && all.every((row) => !row.label && isFeedCode(row.id)),
+		codesOnly: all.length > 0 && all.every((row) => shownVehicleName(row.label, row.id) === null),
 		active: all.filter(({ days }) => (days ?? 0) > 0).length,
 		canFilter:
 			all.some(({ state }) => state === 'not_reporting') && all.some(({ days }) => (days ?? 0) > 0),

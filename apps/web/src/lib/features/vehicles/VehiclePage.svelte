@@ -49,7 +49,12 @@
 	/** The title and note for the label a reading brought, if any. */
 	function named(label?: string | null) {
 		return data.id
-			? vehicleHeading(label ?? data.vehicleLabel, data.id, cityAgency(data.provider), locale)
+			? vehicleHeading(
+					label?.trim() || data.vehicleLabel,
+					data.id,
+					cityAgency(data.provider),
+					locale,
+				)
 			: { title: data.seoTitle, note: null };
 	}
 	const title = $derived(named().title);
@@ -147,7 +152,6 @@
 								{data}
 								{locale}
 								{title}
-								displayLabel={data.vehicleLabel}
 								url={pinned}
 								trackingDisabled={notTrackedLive}
 								titleBlock={recordTitle}

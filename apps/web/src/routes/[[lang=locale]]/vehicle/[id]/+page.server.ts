@@ -3,7 +3,7 @@ import { loadVehiclePage } from '#lib/server/vehicleRecord.ts';
 import { validVehicleId, vehicleIdentity } from '#lib/server/entityIdentity.ts';
 import { fetchCaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
-import { isFeedCode } from '#lib/site/format/vehicles.ts';
+import { shownVehicleName } from '#lib/site/format/vehicles.ts';
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { readyAnswers } from '#lib/server/readyAnswers.ts';
@@ -38,16 +38,18 @@ export const load: PageServerLoad = async ({ parent, url, request, params, fetch
 				? 'Ce véhicule est temporairement indisponible.'
 				: 'This vehicle is temporarily unavailable.',
 		);
-	const vehicleLabel = resolved.label;
+	const vehicleLabel = resolved.label?.trim() || undefined;
 	// A feed code is titled as an ID, never as the vehicle's number.
-	const code = !vehicleLabel && isFeedCode(id);
-	const displayId = vehicleLabel ?? id;
+	const shown = shownVehicleName(vehicleLabel, id);
 	return readyAnswers({
 		...loadVehiclePage(url, request, providerId, clock, id),
 		...(vehicleLabel ? { vehicleLabel } : {}),
-		seoTitle:
-			lang === 'fr'
-				? `Véhicule${code ? ', identifiant' : ''} ${displayId}`
-				: `Vehicle${code ? ' ID' : ''} ${displayId}`,
+		seoTitle: shown
+			? lang === 'fr'
+				? `Véhicule ${shown}`
+				: `Vehicle ${shown}`
+			: lang === 'fr'
+				? `Véhicule, identifiant ${id}`
+				: `Vehicle ID ${id}`,
 	});
 };

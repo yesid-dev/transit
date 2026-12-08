@@ -244,6 +244,26 @@ export function vehiclePositionsNotPublished(agency: AgencyName | null, locale: 
 	);
 }
 
+/** The agency does not publish a vehicle positions feed for the selected dates. */
+export function vehiclePositionsFeedNotPublished(agency: AgencyName | null, locale: Locale) {
+	const who = frenchSubject(agency);
+	return either(
+		locale,
+		`${agency?.name || 'The agency'} does not publish a vehicle positions feed for these dates.`,
+		`${who.start} ${who.agree('ne publie', 'ne publient')} pas de flux de positions de véhicules pour ces dates.`,
+	);
+}
+
+/** Legend label for a data-health table state that the agency does not publish. */
+export function notPublishedByAgency(agency: AgencyName | null, locale: Locale) {
+	const who = frenchSubject(agency);
+	return either(
+		locale,
+		`Not published: ${agency?.name || 'the agency'} does not publish it`,
+		`Non publié\u00a0: ${who.subject} ${who.agree('ne le publie', 'ne le publient')} pas`,
+	);
+}
+
 /** The agency's feed could not tell its vehicles apart on one service date. */
 export function vehicleNumbersNotStable(agency: AgencyName | null, locale: Locale) {
 	return either(
