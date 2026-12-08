@@ -965,5 +965,3 @@ export function createMapSession(options: MapSessionOptions) {
 		consumeUrlFocusIfReady,
 	};
 }
-
-export type MapSession = ReturnType<typeof createMapSession>;

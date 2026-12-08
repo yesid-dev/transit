@@ -113,7 +113,6 @@ export const FeedValidationResponseSchema = z.object({
 
 export type FeedValidationReport = z.infer<typeof FeedValidationReportSchema>;
 export type FeedValidationStatus = z.infer<typeof status>;
-export type FeedValidationFamily = z.infer<typeof realtimeEndpoint>['family'];
 export type ScheduleNotice = z.infer<typeof scheduleNotice>;
 export type RealtimeNotice = z.infer<typeof realtimeNotice>;
 export type RealtimeEndpoint = z.infer<typeof realtimeEndpoint>;

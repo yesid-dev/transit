@@ -19,7 +19,6 @@ export const metricsCopy = defineCopy({
 			sql: 'Le SQL',
 			notReally: 'Ce que ce n’est pas',
 			caveats: 'Limites',
-			pipelineNote: 'Note sur les données actuelles',
 		},
 		provenance: {
 			label: 'Sources et populations',
@@ -114,28 +113,9 @@ export const metricsCopy = defineCopy({
 			watermark: 'Méthode',
 			tags: ['mesure', 'ponctualité', 'retards', 'calcul honnête', 'données ouvertes'],
 		}),
-		statRail: {
-			label: 'En bref',
-			provenance: {
-				title: 'Provenance',
-				unavailable: 'Vérification de conformité momentanément indisponible.',
-			},
-			coverage: {
-				title: 'Couverture',
-				metrics: 'indicateurs',
-				families: 'familles',
-			},
-			freshness: { title: 'Fraîcheur' },
-		},
 		tocLabel: 'Aller à un indicateur',
-		tocCounterPrefix: 'SEC',
 		backToTop: 'Retour en haut',
 		sqlAria: 'SQL définissant l’indicateur',
-		tocPill: {
-			open: 'Sommaire',
-			title: 'Aller à un indicateur',
-			close: 'Fermer le sommaire',
-		},
 		clusters: {
 			punctuality: '01 Ponctualité',
 			waitRegularity: '02 Régularité des attentes',
@@ -160,7 +140,6 @@ export const metricsCopy = defineCopy({
 			sql: 'The SQL',
 			notReally: 'What it is not',
 			caveats: 'Limits',
-			pipelineNote: 'Current data note',
 		},
 		provenance: {
 			label: 'Sources and populations',
@@ -254,28 +233,9 @@ export const metricsCopy = defineCopy({
 			watermark: 'Method',
 			tags: ['measure', 'on-time', 'delays', 'honest math', 'open data'],
 		}),
-		statRail: {
-			label: 'At a glance',
-			provenance: {
-				title: 'Provenance',
-				unavailable: 'Conformance check momentarily unavailable.',
-			},
-			coverage: {
-				title: 'Coverage',
-				metrics: 'measures',
-				families: 'families',
-			},
-			freshness: { title: 'Freshness' },
-		},
 		tocLabel: 'Jump to a measure',
-		tocCounterPrefix: 'SEC',
 		backToTop: 'Back to top',
 		sqlAria: 'Defining SQL for the measure',
-		tocPill: {
-			open: 'Contents',
-			title: 'Jump to a measure',
-			close: 'Close contents',
-		},
 		clusters: {
 			punctuality: '01 Punctuality',
 			waitRegularity: '02 Wait regularity',

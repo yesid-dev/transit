@@ -17,11 +17,6 @@ for (const locale of ['en', 'fr'])
 					await page.setViewportSize({ width: viewportWidth, height: 900 });
 					await page.clock.setFixedTime(epoch + 900000);
 					await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
-					await page.route('**/v1/**', async (route) => {
-						const url = new URL(route.request().url());
-						url.pathname = '/__layout/stale' + url.pathname;
-						await route.fulfill({ response: await route.fetch({ url: url.href }) });
-					});
 					await page.goto(
 						(locale === 'fr' ? '/fr' : '') +
 							'/map?provider=' +

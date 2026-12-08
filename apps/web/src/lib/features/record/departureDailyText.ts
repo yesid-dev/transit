@@ -2,13 +2,7 @@ import type { Locale } from '#lib/i18n/index.ts';
 import type { RecordCell, RecordSeries } from '#lib/server/engine.ts';
 import { readerDate } from '#lib/utils/time.ts';
 import { choose, rateStateText, tally, withCoverage } from './recordText.ts';
-import {
-	countedUnit,
-	dateRange,
-	reportHours,
-	recordPercent,
-	sampleWithMinimum,
-} from '#lib/site/presenter.ts';
+import { countedUnit, reportHours, recordPercent, sampleWithMinimum } from '#lib/site/presenter.ts';
 import { recordStateFor, type RecordState } from './recordStates.ts';
 
 export const dailyTitles = {
@@ -121,10 +115,6 @@ export function dailyPeriods(answer: RecordSeries | null, locale: Locale) {
 			detail,
 		};
 	});
-}
-
-export function shortDay(day: string, locale: Locale) {
-	return dateRange({ from: day, to: day }, locale);
 }
 
 export function unscheduledDepartureDay(day: string, locale: Locale) {

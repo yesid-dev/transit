@@ -5,14 +5,7 @@ import { methodSearchAliases, transitTerms } from './transitTerms.copy.ts';
 const MODULE_URL = new URL('./transitTerms.copy.ts', import.meta.url).href;
 const LOCALES = ['en', 'fr'] as const;
 
-// A caller-owned link: the visible label, then the line identity for screen readers.
-function openRecordLink(locale: (typeof LOCALES)[number], number: string, name: string) {
-	const words = transitTerms[locale];
-	const text = words.action.openRecord;
-	return { text, accessibleName: `${text}, ${words.line} ${number} ${name}` };
-}
-
-// Every plain string a page could show; the one count function has its own test.
+// Every plain string a page could show.
 function displayStrings(value: unknown): string[] {
 	if (typeof value === 'string') return [value];
 	if (value !== null && typeof value === 'object') {
@@ -52,16 +45,7 @@ describe('transit vocabulary', () => {
 		}
 	});
 
-	it('composes an action whose spoken name keeps its visible label', () => {
-		expect(openRecordLink('en', '24', 'Sherbrooke')).toEqual({
-			text: 'Open record',
-			accessibleName: 'Open record, Line 24 Sherbrooke',
-		});
-		expect(openRecordLink('fr', '24', 'Sherbrooke')).toEqual({
-			text: 'Ouvrir le bilan',
-			accessibleName: 'Ouvrir le bilan, Ligne 24 Sherbrooke',
-		});
-		// Every action is a plain verb phrase a caller can put first in a spoken name.
+	it('keeps every action a plain verb phrase', () => {
 		for (const locale of LOCALES) {
 			for (const label of Object.values(transitTerms[locale].action)) {
 				expect(label).toMatch(/^\p{Lu}[^<>{}.,:;…]*$/u);
@@ -90,16 +74,6 @@ describe('transit vocabulary', () => {
 		expect(Object.values(transitTerms.fr.band)).toEqual(['À l’heure', 'En avance', 'En retard']);
 		expect(transitTerms.en.delayUnknown).toBe('Delay unknown');
 		expect(transitTerms.fr.delayUnknown).toBe('Retard inconnu');
-	});
-
-	it('counts complete days around a number the caller already formatted', () => {
-		expect(transitTerms.en.completeDays(7, '7')).toBe('7 complete days');
-		expect(transitTerms.en.completeDays(1, '1')).toBe('1 complete day');
-		expect(transitTerms.en.completeDays(0, '0')).toBe('0 complete days');
-		expect(transitTerms.fr.completeDays(7, '7')).toBe('7 jours complets');
-		expect(transitTerms.fr.completeDays(1, '1')).toBe('1 jour complet');
-		expect(transitTerms.fr.completeDays(0, '0')).toBe('0 jour complet');
-		expect(transitTerms.fr.completeDays(1200, '1\u00a0200')).toBe('1\u00a0200 jours complets');
 	});
 
 	it('keeps Ghost bus a method-search alias, never a displayed name', () => {

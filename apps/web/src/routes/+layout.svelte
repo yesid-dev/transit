@@ -24,7 +24,7 @@
 	import { liveSourceDate } from '#lib/live/sourceDate.ts';
 	import { createLineDirectory } from '#lib/site/lineDirectory.ts';
 	import { setLineDirectory } from '#lib/site/transitDisplayContext.ts';
-	import { routeNameFallback } from '#lib/site/absence.ts';
+	import { routeNameFallback } from '#lib/site/nameFallback.ts';
 	import { navPillCopy } from '#lib/i18n/messages.ts';
 	import { providerHasAlerts } from '#lib/providers/providers.ts';
 	import '@yesid/tokens/fonts.css';

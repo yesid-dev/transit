@@ -90,7 +90,6 @@ test("production changes only by a person promoting a staging-verified build of 
   for (const setting of [
     "TRANSIT_BUILD_TARGET: production",
     "PUBLIC_SITE_ORIGIN: https://transit.yesid.dev",
-    "PUBLIC_V1_BASE: https://data.yesid.dev/v1",
     'PUBLIC_INDEXING: "true"',
   ]) {
     assert.ok(promote.includes(setting), setting);

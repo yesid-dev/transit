@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ABSENCE_COPY, describeAbsence, known, absent, type AbsenceReasonKey } from './absence';
-import * as absenceApi from './absence';
+import { ABSENCE_COPY, describeAbsence, type AbsenceReasonKey } from './absence';
 import type { Locale } from '#lib/i18n/index.ts';
 
 const LOCALES: Locale[] = ['en', 'fr'];
@@ -18,32 +17,12 @@ const ALL_KEYS: AbsenceReasonKey[] = [
 	'not-reported',
 	'not-reporting',
 	'not-in-schedule',
-	'window-not-supplied',
 	'no-prediction',
-	'end-of-route',
 	'inferred',
-	'no-observations',
-	'crowding-not-available',
-	'thin-coverage',
-	'histogram-not-published',
 	'not-published',
-	'no-retained-dates',
-	'no-gap-inventory',
-	'no-declared-gaps',
-	'no-metric-inventory',
-	'no-retained-data',
 ];
 
 const PROVIDER_LITERALS = ['STM', 'STO', 'OC', 'STS', 'métro', 'metro'];
-
-const STATUS_KEYS = [
-	'not-published',
-	'no-retained-dates',
-	'no-gap-inventory',
-	'no-declared-gaps',
-	'no-metric-inventory',
-	'no-retained-data',
-] as const;
 
 describe('ABSENCE_COPY — bilingual parity for every reason key', () => {
 	for (const lang of LOCALES) {
@@ -60,12 +39,6 @@ describe('ABSENCE_COPY — bilingual parity for every reason key', () => {
 	it('EN and FR cover the EXACT same key set (no orphan key in either locale)', () => {
 		expect(Object.keys(ABSENCE_COPY.en).sort()).toEqual(Object.keys(ABSENCE_COPY.fr).sort());
 		expect(Object.keys(ABSENCE_COPY.en).sort()).toEqual([...ALL_KEYS].sort());
-	});
-
-	it('centralizes the retained-history and status reasons instead of leaving title-only forks', () => {
-		for (const locale of LOCALES) {
-			expect(Object.keys(ABSENCE_COPY[locale])).toEqual(expect.arrayContaining([...STATUS_KEYS]));
-		}
 	});
 
 	it('keeps every short label within the row-density budget', () => {
@@ -101,44 +74,7 @@ describe('ABSENCE_COPY — bilingual parity for every reason key', () => {
 	});
 });
 
-describe('Maybe helpers — known() / absent()', () => {
-	it('known() wraps a present value with the true discriminant', () => {
-		const m = known(42);
-		expect(m).toEqual({ known: true, value: 42 });
-		if (m.known) expect(m.value).toBe(42);
-	});
-
-	it('absent() carries the reason key (no params)', () => {
-		expect(absent('not-reported')).toEqual({ known: false, reason: 'not-reported' });
-	});
-
-	it('absent() carries the reason key + copy params', () => {
-		expect(absent('closed-opens-at', { first: '06:00' })).toEqual({
-			known: false,
-			reason: 'closed-opens-at',
-			params: { first: '06:00' },
-		});
-	});
-});
-
 describe('describeAbsence — pure resolver', () => {
-	it('exports short and sentence helpers backed by the same vocabulary', () => {
-		const api = absenceApi as unknown as Record<string, unknown>;
-		expect(api.absenceShort).toBeTypeOf('function');
-		expect(api.absenceSentence).toBeTypeOf('function');
-	});
-
-	it('builds canonical short and sentence forms without duplicating copy', () => {
-		const api = absenceApi as unknown as {
-			absenceShort: (reason: AbsenceReasonKey, locale: Locale) => string;
-			absenceSentence: (reason: AbsenceReasonKey, locale: Locale) => string;
-		};
-		expect(api.absenceShort).toBeTypeOf('function');
-		expect(api.absenceSentence).toBeTypeOf('function');
-		expect(api.absenceShort('no-observations', 'fr')).toBe('Aucune donnée');
-		expect(api.absenceSentence('no-observations', 'en')).toBe('No data · not enough readings yet');
-	});
-
 	it('returns label + why + the calm "unknown" tone', () => {
 		const d = describeAbsence('not-reported', 'en');
 		expect(d).toEqual({

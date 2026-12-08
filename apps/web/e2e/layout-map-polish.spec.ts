@@ -41,11 +41,6 @@ for (const provider of ['stm', 'octranspo'])
 			}, info) => {
 				await page.clock.setFixedTime(epoch + 900000);
 				await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
-				await page.route('**/v1/**', async (route) => {
-					const url = new URL(route.request().url());
-					url.pathname = '/__layout/stale' + url.pathname;
-					await route.fulfill({ response: await route.fetch({ url: url.href }) });
-				});
 				const widths = page.viewportSize()!.width < 1024 ? [390] : [1440, 1280];
 				for (const width of widths) {
 					await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
@@ -148,11 +143,6 @@ for (const provider of ['stm', 'octranspo'])
 test('opening vehicle details keeps the global map report timestamp @layout', async ({ page }) => {
 	await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
 	await page.clock.setFixedTime(epoch + 30_000);
-	await page.route('**/v1/**', async (route) => {
-		const url = new URL(route.request().url());
-		url.pathname = '/__layout/fresh' + url.pathname;
-		await route.fulfill({ response: await route.fetch({ url: url.href }) });
-	});
 	const tripScope = '**/api/live-trips?city=stm&trip=T1';
 	await page.route(tripScope, (route) =>
 		route.fulfill({

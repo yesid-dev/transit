@@ -106,7 +106,6 @@ export const copy = defineCopy({
 		modeTrips: 'Trips',
 		nearMe: 'Stops near me',
 		nearMeUseLocation: 'Use my location',
-		nearMeSearchPlaceholder: 'Address, postal code, or coordinates',
 		nearMeAddressLabel: 'Address or postal code',
 		nearMeAddressHint: 'Street address or postal code',
 		nearMeNotFound: (query: string) =>
@@ -149,10 +148,8 @@ export const copy = defineCopy({
 			setting: 'Estimated positions',
 			smooth: 'Estimated',
 			raw: 'Reported',
-			toRaw: 'Show reported positions only',
 			toSmooth: 'Animate estimated positions between reports',
 			hintSmooth: 'Show where vehicles should be now, not where they last reported',
-			unavailableLabel: 'Estimated unavailable',
 			unavailable: 'Estimated positions are unavailable with reduced motion enabled.',
 			hintRaw: 'Show where vehicles should be now, not where they last reported',
 			explain: 'Method',
@@ -198,7 +195,6 @@ export const copy = defineCopy({
 		modeTrips: 'Trajets',
 		nearMe: 'Arrêts près de moi',
 		nearMeUseLocation: 'Utiliser ma position',
-		nearMeSearchPlaceholder: 'Adresse, code postal ou coordonnées',
 		nearMeAddressLabel: 'Adresse ou code postal',
 		nearMeAddressHint: 'Adresse ou code postal',
 		nearMeNotFound: (query: string) =>
@@ -241,11 +237,9 @@ export const copy = defineCopy({
 			setting: 'Positions estimées',
 			smooth: 'Estimées',
 			raw: 'Signalées',
-			toRaw: 'Afficher les positions signalées seulement',
 			toSmooth: 'Animer les positions estimées entre les relevés',
 			hintSmooth:
 				'Montrer où les véhicules devraient être maintenant, plutôt que leur dernière position transmise',
-			unavailableLabel: 'Estimation indisponible',
 			unavailable: 'Les positions estimées sont indisponibles avec les animations réduites.',
 			hintRaw:
 				'Montrer où les véhicules devraient être maintenant, plutôt que leur dernière position transmise',

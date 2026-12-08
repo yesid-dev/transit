@@ -15,11 +15,6 @@ for (const locale of ['en', 'fr'])
 			await page.setViewportSize(viewport);
 			await page.clock.setFixedTime(epoch + 30_000);
 			await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
-			await page.route('**/v1/**', async (route) => {
-				const url = new URL(route.request().url());
-				url.pathname = '/__layout/fresh' + url.pathname;
-				await route.fulfill({ response: await route.fetch({ url: url.href }) });
-			});
 			await page.goto(`${locale === 'fr' ? '/fr' : ''}/map?provider=stm&focus=vehicle:layout-bus`, {
 				waitUntil: 'networkidle',
 			});

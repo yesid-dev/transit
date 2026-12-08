@@ -8,13 +8,7 @@ import type {
 	RecordMeasure,
 	RecordSeries,
 } from '#lib/server/engine.ts';
-import {
-	choose,
-	rateStateText,
-	timingBasis,
-	withCoverage,
-	tally,
-} from '#lib/features/record/recordText.ts';
+import { choose, rateStateText, withCoverage, tally } from '#lib/features/record/recordText.ts';
 import { waitingReadingParts } from '#lib/features/record/waitingText.ts';
 import {
 	countedUnit,
@@ -281,19 +275,6 @@ export function lineCitation(
 	]
 		.filter(Boolean)
 		.join(' ');
-}
-
-export function lateDepartureReading(row: DepartureRanking['rows'][number], locale: Locale) {
-	const rate = recordPercent(row.value, locale);
-	const total = tally(row.sample, locale);
-	const late = row.counts.late;
-	const reading =
-		late == null
-			? choose(locale, `${rate} (${total} observations)`, `${rate} (${total} observations)`)
-			: `${rate} (${tally(late, locale)}/${total})`;
-	return [withCoverage(reading, row, locale), timingBasis(row.counts, locale)]
-		.filter(Boolean)
-		.join('. ');
 }
 
 export function lineViewHref(

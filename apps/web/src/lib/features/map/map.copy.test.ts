@@ -34,11 +34,6 @@ describe('map copy', () => {
 		expect(copy.fr.modeOccupancy).toBe('Places à bord');
 	});
 
-	it('invites precise near-me address searches', () => {
-		expect(copy.en.nearMeSearchPlaceholder).toBe('Address, postal code, or coordinates');
-		expect(copy.fr.nearMeSearchPlaceholder).toBe('Adresse, code postal ou coordonnées');
-	});
-
 	it('discloses the near-me search recipients in both languages', () => {
 		expect(copy.en.nearMeCollectionNotice).toBe(
 			'Your searches are sent to our server and the Government of Canada Geo.ca service.',
@@ -74,7 +69,6 @@ describe('map copy', () => {
 				'label',
 				'smooth',
 				'raw',
-				'toRaw',
 				'toSmooth',
 				'hintSmooth',
 				'hintRaw',

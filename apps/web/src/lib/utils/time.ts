@@ -10,16 +10,6 @@ function parseIso(iso: string): Date | null {
 	return Number.isNaN(d.getTime()) ? null : d;
 }
 
-export function elapsedUtcMinutes(
-	first: string | null | undefined,
-	last: string | null | undefined,
-): number | null {
-	const offset = /(?:z|[+-]\d{2}:\d{2})$/i;
-	if (first == null || last == null || !offset.test(first) || !offset.test(last)) return null;
-	const minutes = (Date.parse(last) - Date.parse(first)) / 60_000;
-	return Number.isFinite(minutes) && minutes >= 0 ? minutes : null;
-}
-
 /** A day of the month as the reader writes it: French writes the first as "1er". */
 export function dayOfMonth(day: number | string, lang: TimeLang): string {
 	const value = Number(day);
@@ -122,24 +112,6 @@ export function formatLocalClock(date: Date, locale: TimeLang, timeZone?: string
 	return intl.dateTime(locale, { hour: 'numeric', minute: '2-digit', timeZone }).format(date);
 }
 
-export function minutesSinceMidnight(date: Date, timeZone: string): number {
-	if (!(date instanceof Date) || Number.isNaN(date.getTime())) return Number.NaN;
-	const parts = intl
-		.dateTime('en', {
-			hour: '2-digit',
-			minute: '2-digit',
-			hour12: false,
-			timeZone,
-		})
-		.formatToParts(date);
-	const hourRaw = parts.find((p) => p.type === 'hour')?.value ?? '00';
-	const minuteRaw = parts.find((p) => p.type === 'minute')?.value ?? '00';
-	const hour = hourRaw === '24' ? 0 : Number.parseInt(hourRaw, 10);
-	const minute = Number.parseInt(minuteRaw, 10);
-	if (Number.isNaN(hour) || Number.isNaN(minute)) return Number.NaN;
-	return hour * 60 + minute;
-}
-
 export function ageSeconds(iso: string, now: Date | number = Date.now()): number {
 	const date = parseIso(iso);
 	if (!date) return Number.NaN;
@@ -155,8 +127,4 @@ export function formatRelativeSeconds(seconds: number, lang: TimeLang): string {
 				.relativeTime(lang, -seconds)
 				.replace(/\b(?:seconds?|secondes?)\b/u, 's')
 				.replace(/(\d)[ \u202f](?=\p{L})/gu, '$1\u00a0');
-}
-
-export function formatRelative(iso: string, lang: TimeLang, now: Date = new Date()): string {
-	return formatRelativeSeconds(ageSeconds(iso, now), lang);
 }

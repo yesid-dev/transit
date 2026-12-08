@@ -5,7 +5,6 @@ import type { DownloadListing } from '#lib/server/downloads.ts';
 export const OPEN_DATA_ORIGIN = 'https://data.yesid.dev';
 export const DUCKLAKE_LATEST_URL = `${OPEN_DATA_ORIGIN}/v2/open-data/catalog.ducklake`;
 export const OPEN_DATA_CATALOG_URL = `${OPEN_DATA_ORIGIN}/v2/open-data/catalog.json`;
-export const OPEN_DATA_FILES_BASE = `${OPEN_DATA_ORIGIN}/v2/open-data/files`;
 
 export const SQL_EXPLORER_TABLES = [
 	'stop_events',

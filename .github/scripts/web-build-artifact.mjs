@@ -51,7 +51,6 @@ function publicEnvironment(target) {
   if (target !== "production") throw new Error("Invalid TRANSIT_BUILD_TARGET");
   return {
     PUBLIC_SITE_ORIGIN: "https://transit.yesid.dev",
-    PUBLIC_V1_BASE: "https://data.yesid.dev/v1",
     PUBLIC_INDEXING: "true",
   };
 }

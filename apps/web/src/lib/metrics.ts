@@ -149,10 +149,6 @@ export const METRIC_SUMMARIES: Readonly<
 	},
 };
 
-export function metricName(key: MetricKey, locale: Locale): string {
-	return METRIC_SUMMARIES[key].name[locale];
-}
-
 export type SupplementalMetricKey =
 	| 'liveOtp'
 	| 'liveDelayPercentiles'

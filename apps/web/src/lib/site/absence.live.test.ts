@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { liveAbsenceReason, describeAbsence, absenceSentence } from './absence';
+import { liveAbsenceReason, describeAbsence } from './absence';
 import type { FeedHealthState } from '#lib/live/store.svelte.ts';
 const fields = [
 	'position',
@@ -64,9 +64,5 @@ describe('live absence reasons', () => {
 			'metro-no-realtime',
 		);
 		expect(liveAbsenceReason('next-stop', { scheduleMissing: true })).toBe('not-in-schedule');
-	});
-	it('preserves historical sentences', () => {
-		expect(absenceSentence('no-observations', 'en')).toBe('No data · not enough readings yet');
-		expect(absenceSentence('no-observations', 'fr')).toBe('Aucune donnée · pas assez de mesures');
 	});
 });

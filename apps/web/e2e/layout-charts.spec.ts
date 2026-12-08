@@ -8,11 +8,6 @@ for (const provider of ['stm', 'octranspo'])
 		for (const path of ['/network'])
 			test(`${provider} ${locale} chart geometry ${path}`, async ({ page }) => {
 				await page.clock.setFixedTime(Date.parse('2026-08-29T12:00:30Z'));
-				await page.route('**/v1/**', async (route) => {
-					const url = new URL(route.request().url());
-					url.pathname = `/__layout/fresh${url.pathname.replace('/octranspo/', '/stm/')}`;
-					await route.fulfill({ response: await route.fetch({ url: url.href }) });
-				});
 				await page.goto(
 					localizeHref(path, locale, provider) + '&recordFrom=2026-11-20&recordTo=2026-11-22',
 					{ waitUntil: 'networkidle' },

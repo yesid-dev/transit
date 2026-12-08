@@ -12,8 +12,6 @@ export const headerSearchCopy = {
 	en: {
 		kind: { route: 'Line', stop: 'Stop', vehicle: 'Vehicle', page: 'Page', address: 'Address' },
 		kinds: { route: 'Lines', stop: 'Stops', vehicle: 'Vehicles', page: 'Pages' },
-		idleTitle: 'Nothing typed yet',
-		idleBody: 'Results appear as you type: lines, stops, vehicles and pages.',
 		short: 'Enter a line number or at least two letters.',
 		loading: 'Loading the search index…',
 		unavailable: 'The search index is temporarily unavailable.',
@@ -46,9 +44,6 @@ export const headerSearchCopy = {
 	fr: {
 		kind: { route: 'Ligne', stop: 'Arrêt', vehicle: 'Véhicule', page: 'Page', address: 'Adresse' },
 		kinds: { route: 'Lignes', stop: 'Arrêts', vehicle: 'Véhicules', page: 'Pages' },
-		idleTitle: 'Rien de saisi',
-		idleBody:
-			'Les résultats s’affichent pendant la saisie\u202f: lignes, arrêts, véhicules et pages.',
 		short: 'Saisissez un numéro de ligne ou au moins deux lettres.',
 		loading: 'Chargement de l’index de recherche…',
 		unavailable: 'L’index de recherche est temporairement indisponible.',

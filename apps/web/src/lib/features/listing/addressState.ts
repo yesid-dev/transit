@@ -87,8 +87,6 @@ export function stopListingView(params: URLSearchParams) {
 	};
 }
 
-export type StopListingView = ReturnType<typeof stopListingView>;
-
 export function writeStopsUrl(
 	base: UrlLike,
 	state: { query: string; route: string | null; shown?: number },

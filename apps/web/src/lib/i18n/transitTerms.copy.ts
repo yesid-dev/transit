@@ -9,7 +9,6 @@ import type { defineCopy } from '#lib/i18n/copy.ts';
 const terms = {
 	en: {
 		record: 'Record',
-		liveNow: 'Live now',
 		reading: 'Reading',
 		measure: 'Measure',
 		line: 'Line',
@@ -26,31 +25,17 @@ const terms = {
 		vehicle: { noun: 'Vehicle' },
 		/** Lines left out of rates, counts and rankings. */
 		noLiveData: 'No live data',
-		refreshingTripData: 'Refreshing live trip data…',
 		completeDay: 'Complete day',
-		/** `shown` is `count` as the caller formatted it for this locale. */
-		completeDays: (count: number, shown: string) =>
-			`${shown} ${count === 1 ? 'complete day' : 'complete days'}`,
 		percentagePoints: 'Percentage points',
 		uncertaintyRange: 'Uncertainty range',
 		/** Reported occupancy levels, not ridership. */
 		crowding: 'Crowding',
-		/** A position in a ranking, never "worst". */
-		firstRanked: 'First-ranked',
 		action: {
-			openRecord: 'Open record',
-			showOnMap: 'Show on map',
-			seeLiveNow: 'See live now',
-			seeRecord: 'See the record',
 			copyLink: 'Copy link',
-			downloadCsv: 'Download CSV',
-			citeRecord: 'Cite this record',
-			viewTable: 'View table',
 		},
 	},
 	fr: {
 		record: 'Bilan',
-		liveNow: 'En direct',
 		reading: 'Relevé',
 		measure: 'Indicateur',
 		line: 'Ligne',
@@ -64,24 +49,12 @@ const terms = {
 		},
 		vehicle: { noun: 'Véhicule' },
 		noLiveData: 'Aucune donnée en direct',
-		refreshingTripData: 'Actualisation des données en direct des trajets…',
 		completeDay: 'Journée complète',
-		// French counts 0 and 1 in the singular.
-		completeDays: (count: number, shown: string) =>
-			`${shown} ${count < 2 ? 'jour complet' : 'jours complets'}`,
 		percentagePoints: 'Points de pourcentage',
 		uncertaintyRange: 'Intervalle d’incertitude',
 		crowding: 'Occupation',
-		firstRanked: 'En tête du classement',
 		action: {
-			openRecord: 'Ouvrir le bilan',
-			showOnMap: 'Voir sur la carte',
-			seeLiveNow: 'Voir en direct',
-			seeRecord: 'Voir le bilan',
 			copyLink: 'Copier le lien',
-			downloadCsv: 'Télécharger le CSV',
-			citeRecord: 'Citer ce bilan',
-			viewTable: 'Voir le tableau',
 		},
 	},
 };
