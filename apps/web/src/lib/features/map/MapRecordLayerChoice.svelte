@@ -52,9 +52,10 @@
 		display: none;
 	}
 	/*
-	 * Two equal columns while the longest layer word fits in one ("Ralentissements" is about
-	 * 15.5em across two columns at the rail's text size); below that, one choice per row. The
-	 * frame is the query container, so 200% text or a 320 px phone falls back to one column.
+	 * Two equal columns while the longest layer word fits in one: "Ralentissements" is 116 px at
+	 * the rail's text, so two columns need 2 x (116 + 4) = 240 px, which is 15em. A Windows desktop
+	 * rail with a classic scrollbar leaves 244 px, so it keeps two columns whether or not the rail
+	 * scrolls. Below that (200% text, a 320 px phone) each choice takes its own row.
 	 */
 	.record-layer-choice-frame {
 		container-type: inline-size;
@@ -66,27 +67,31 @@
 		:global(
 			.segmented-choice--joined-grid.record-layer-choice .segmented-choice-segment:nth-child(n)
 		) {
-		padding-inline: 0.25rem;
+		padding-inline: 0.125rem;
 	}
-	/* One column: the two-column edges give way to a 1 px gap that shows the grid's line colour. */
-	@container (inline-size < 15.5em) {
+	/*
+	 * One column: the second-column edge goes, and every row after the first gets the line above it,
+	 * drawn as a real border so forced colours keep it. The longhands set the line the shared grid
+	 * draws between its own rows.
+	 */
+	@container (inline-size < 15em) {
 		.record-layer-choice-frame :global(.segmented-choice--joined-grid.record-layer-choice) {
 			grid-template-columns: minmax(0, 1fr);
-			gap: 1px;
-			background: var(--border);
 		}
 		.record-layer-choice-frame
 			:global(
 				.segmented-choice--joined-grid.record-layer-choice .segmented-choice-segment:nth-child(n)
 			) {
-			border: 0;
+			border-inline-start: 0;
 		}
 		.record-layer-choice-frame
 			:global(
 				.segmented-choice--joined-grid.record-layer-choice
-					.segmented-choice-segment:not(.segmented-choice-segment--active)
+					.segmented-choice-segment:nth-child(n + 2)
 			) {
-			background-color: color-mix(in srgb, var(--primary) 6%, var(--card));
+			border-style: solid;
+			border-color: var(--border);
+			border-width: 1px 0 0;
 		}
 	}
 	:global(.record-layer-choice[data-segment-count='5'] .segmented-choice-segment:last-child) {

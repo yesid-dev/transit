@@ -13,7 +13,10 @@
 		summary?: string;
 		/** Bind it to own the state from outside; the card still toggles itself when unbound. */
 		open?: boolean;
-		/** localStorage key that remembers whether the reader closed the card. */
+		/**
+		 * localStorage key that remembers whether the reader closed the card. A saved choice wins over
+		 * an initial `open={false}`, and a key with nothing saved opens the card.
+		 */
 		persistKey?: string;
 		/** Plain detail, such as a count, shown before the chevron, open or closed. No controls. */
 		meta?: Snippet;
@@ -122,8 +125,9 @@
 	.rail-card__toggle {
 		flex: 1 1 auto;
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.5rem;
+		gap: 0.25rem 0.5rem;
 		inline-size: 100%;
 		min-inline-size: var(--size-tap-min);
 		min-block-size: var(--size-tap-min);
@@ -144,8 +148,9 @@
 	}
 
 	/*
-	 * The label keeps its width and leaves the summary to shorten first. Only when the label alone
-	 * is wider than the card (large text, a narrow phone) does it wrap, leaving the chevron its room.
+	 * The label keeps its width. A closed card's summary needs about 5rem beside it; with less room
+	 * (a long label, large text) the summary and chevron move to a second line, so the choice stays
+	 * readable. Only a label wider than the card itself wraps, leaving the chevron its room.
 	 */
 	.controls-rail__label {
 		flex: none;
@@ -166,7 +171,7 @@
 	}
 
 	.rail-card__summary {
-		flex: 1 1 auto;
+		flex: 1 1 5rem;
 		min-inline-size: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;

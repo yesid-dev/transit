@@ -813,3 +813,39 @@ test('the desktop map rail keeps one gap and one card edge from View to Legend',
 		}
 	}
 });
+
+test('the Record layer choice keeps two columns beside a classic desktop scrollbar', async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	for (const prefix of ['', '/fr']) {
+		await open(page, `${prefix}/map?provider=stm&frameMode=record&mapLayer=stops`);
+		await expect(page.locator('.map-rail[data-map-rail-visible="true"]')).toHaveCount(1);
+		const rail = page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
+		// Headless Chromium hides scrollbars; a classic Windows scrollbar takes 10 px from the rail.
+		await rail.evaluate((node: HTMLElement) => {
+			const end = parseFloat(getComputedStyle(node).paddingInlineEnd);
+			node.style.paddingInlineEnd = `${end + 10}px`;
+		});
+		const layers = page.locator('[data-frame-controls="desktop"] .record-layer-choice');
+		const shape = await layers.evaluate((choice) => {
+			const segments = [...choice.querySelectorAll('.segmented-choice-segment')];
+			return {
+				width: choice.getBoundingClientRect().width,
+				columns: new Set(segments.map((node) => Math.round(node.getBoundingClientRect().left)))
+					.size,
+				clipped: choice.scrollWidth > choice.clientWidth + 1,
+				lines: segments.map((node) => {
+					const range = document.createRange();
+					range.selectNodeContents(node);
+					return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+				}),
+			};
+		});
+		expect(shape.width, prefix).toBeLessThanOrEqual(245);
+		expect(shape.columns, prefix).toBe(2);
+		expect(shape.clipped, prefix).toBe(false);
+		// Each one-word label stays whole ("Ralentissements" is the longest).
+		expect(Math.max(...shape.lines), prefix).toBeLessThanOrEqual(2);
+	}
+});

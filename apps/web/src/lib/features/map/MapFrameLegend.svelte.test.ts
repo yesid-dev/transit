@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, within } from '@testing-library/svelte';
 import { expect, it, vi } from 'vitest';
 import MapFrameLegend from './MapFrameLegend.svelte';
 
@@ -67,7 +67,10 @@ it.each([
 		const { container } = render(MapFrameLegend, {
 			props: { locale, layer: 'stops', colourBy: 'status', staleCutoffS: 600, collapsible: true },
 		});
-		const card = screen.getByRole('group', { name });
+		const groups = within(container).getAllByRole('group', { name });
+		// One named group: the card itself.
+		expect(groups).toHaveLength(1);
+		const card = groups[0]!;
 		expect(card).toHaveAttribute('data-slot', 'controls-rail');
 		expect(card).toHaveAttribute('data-map-legend', 'desktop');
 		// The card's own label names it once; the key does not repeat the title.
@@ -107,6 +110,8 @@ it('remembers a closed desktop legend across a remount', async () => {
 		}),
 	);
 	expect(localStorage.getItem('transit:map-legend-open')).toBe('false');
+	// A legend without colour steps is still one group named Legend.
+	expect(within(first.container).getAllByRole('group', { name: 'Legend' })).toHaveLength(1);
 	first.unmount();
 
 	const second = render(MapFrameLegend, { props });
