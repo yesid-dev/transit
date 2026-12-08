@@ -71,8 +71,10 @@
 	}
 	/*
 	 * One column: the second-column edge goes, and every row after the first gets the line above it,
-	 * drawn as a real border so forced colours keep it. The longhands set the line the shared grid
-	 * draws between its own rows.
+	 * drawn as a real border so forced colours keep it. Temporary, until yesid.design v0.73.4
+	 * (yesid-dev/yesid.design#467) gives the shared grid its one-column fallback: the bump that
+	 * adopts it removes this container block, its divider allowance in
+	 * tools/record-divider-allowlist.json, and the five-choice span rule below.
 	 */
 	@container (inline-size < 15em) {
 		.record-layer-choice-frame :global(.segmented-choice--joined-grid.record-layer-choice) {
@@ -89,9 +91,7 @@
 				.segmented-choice--joined-grid.record-layer-choice
 					.segmented-choice-segment:nth-child(n + 2)
 			) {
-			border-style: solid;
-			border-color: var(--border);
-			border-width: 1px 0 0;
+			border-block-start: 1px solid var(--border);
 		}
 	}
 	:global(.record-layer-choice[data-segment-count='5'] .segmented-choice-segment:last-child) {

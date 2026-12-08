@@ -4,6 +4,7 @@ import { navPillCopy } from '../src/lib/i18n/messages';
 import { test } from './layout-test';
 import { textDefects, waitForFrameClearance } from './layout-helpers';
 import { openFrameControls } from './frame-controls';
+import { closedCardHeaders } from './closed-rail-cards';
 import { frameCopy } from '../src/lib/components/shell/frameCopy';
 
 const cities = {
@@ -838,14 +839,40 @@ test('the Record layer choice keeps two columns beside a classic desktop scrollb
 				lines: segments.map((node) => {
 					const range = document.createRange();
 					range.selectNodeContents(node);
-					return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+					return {
+						text: node.textContent?.trim() ?? '',
+						count: new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size,
+					};
 				}),
 			};
 		});
 		expect(shape.width, prefix).toBeLessThanOrEqual(245);
 		expect(shape.columns, prefix).toBe(2);
 		expect(shape.clipped, prefix).toBe(false);
-		// Each one-word label stays whole ("Ralentissements" is the longest).
-		expect(Math.max(...shape.lines), prefix).toBeLessThanOrEqual(2);
+		// Each one-word label stays on one line ("Ralentissements" is the longest).
+		const oneWord = shape.lines.filter(({ text }) => !/\s/u.test(text));
+		expect(oneWord.length, prefix).toBeGreaterThan(0);
+		for (const label of oneWord) expect(label.count, `${prefix} ${label.text}`).toBe(1);
+	}
+});
+
+test('closed rail cards keep their text clear of the card edge and the focus ring', async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	for (const href of [
+		'/fr/map?provider=stm&frameMode=record&mapLayer=stops',
+		'/fr?provider=stm&frameMode=record',
+	]) {
+		await open(page, href);
+		const rail = page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
+		await expect(rail.locator('[data-slot="controls-rail"]').first()).toBeVisible();
+		const headers = await closedCardHeaders(rail);
+		expect(headers.length, href).toBeGreaterThanOrEqual(4);
+		// "Moment de la journée" closed takes two lines on the rail.
+		for (const header of headers) {
+			expect(header.textToToggle, `${href} ${header.label}`).toBeGreaterThanOrEqual(4);
+			expect(header.textToCard, `${href} ${header.label}`).toBeGreaterThanOrEqual(8);
+		}
 	}
 });

@@ -1,5 +1,7 @@
 import { expect, type Locator } from '@playwright/test';
 import { test } from './layout-test';
+import { closedCardHeaders } from './closed-rail-cards';
+import { closeCompactFrameControls, openFrameControls } from './frame-controls';
 import { openMapControls } from './map-frame-controls';
 
 /** Every card part that crosses the sheet or its card, or clips its own content. */
@@ -118,3 +120,41 @@ test('forced colours keep the lines between one-column layer choices @layout', a
 		expect(line.line, `row ${index + 2}`).not.toBe(line.fill);
 	}
 });
+
+for (const locale of ['en', 'fr'] as const)
+	test(`${locale} a closed card keeps its chevron beside its choice at 360 and 390 px and 200% text @layout`, async ({
+		page,
+		viewport,
+	}) => {
+		const prefix = locale === 'fr' ? '/fr' : '';
+		for (const width of [390, 360]) {
+			await page.setViewportSize({ width, height: viewport!.height });
+			for (const path of [
+				'/map?provider=stm&frameMode=record&mapLayer=stops',
+				'/rankings?provider=stm',
+			]) {
+				await page.goto(`${prefix}${path}`);
+				let root: Locator;
+				if (path.startsWith('/map')) {
+					await openMapControls(page);
+					root = page.locator('[data-slot="surface-rail-mobile"] [data-frame-controls="mobile"]');
+				} else {
+					root = await openFrameControls(page, locale);
+				}
+				await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+				const headers = await closedCardHeaders(root);
+				const where = `${width} ${path}`;
+				expect(headers.length, where).toBeGreaterThanOrEqual(4);
+				for (const header of headers) {
+					expect(header.expanded, `${where} ${header.label}`).toBe('false');
+					if (header.summaryMiddle !== null)
+						expect(
+							Math.abs(header.summaryMiddle - header.chevronMiddle!),
+							`${where} ${header.label}: chevron on the summary's row`,
+						).toBeLessThanOrEqual(4);
+					expect(header.textToToggle, `${where} ${header.label}`).toBeGreaterThanOrEqual(4);
+				}
+				await closeCompactFrameControls(page, locale);
+			}
+		}
+	});
