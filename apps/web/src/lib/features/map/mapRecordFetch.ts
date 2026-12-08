@@ -32,7 +32,7 @@ export async function readMapRecord<T>(
 	const response = await fetch(`/api/map-record?${query}`, { signal });
 	if (response.status === 409) return { kind: 'choose_line' };
 	if (response.status === 503 && (await bodyState(response)) === MAP_RECORD_BUSY) {
-		return { kind: 'busy', retryAfterMs: retryAfterMs(response.headers) };
+		return { kind: 'busy', retryAfterMs: retryAfterMs(response.headers.get('retry-after')) };
 	}
 	if (!response.ok) return { kind: 'unavailable' };
 	const parsed = schema.safeParse(await response.json());

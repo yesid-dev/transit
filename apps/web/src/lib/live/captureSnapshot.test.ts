@@ -400,6 +400,10 @@ describe('capture-backed Live projection', () => {
 			constructor: CaptureScopeRefreshing,
 			retryAfterMs: 1000,
 		});
+		// A zero wait is an ordinary failure, never a loop that asks again at once.
+		const at0 = async () =>
+			Response.json({ state: 'refreshing' }, { status: 503, headers: { 'retry-after': '0' } });
+		await expect(fetchCaptureTripScope(DEMO, scope, undefined, at0)).rejects.toThrow('unavailable');
 		const missing = async () => new Response(null, { status: 404 });
 		await expect(fetchCaptureTripScope(DEMO, scope, undefined, missing)).rejects.toThrow(
 			'unavailable',

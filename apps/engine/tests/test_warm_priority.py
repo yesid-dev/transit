@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from threading import Event
+from time import monotonic
 from typing import Any, cast
 
 import duckdb
@@ -33,6 +35,13 @@ def _block_in_duckdb_until_interrupted(
         conn.execute(
             "SELECT count(*), sum(hash(i)) FROM range(0, 1000000) t(i)"
         ).fetchone()
+
+
+async def _until(condition: Callable[[], bool]) -> None:
+    """Poll, within a limit, for an effect the Engine shows."""
+    async with asyncio.timeout(5):
+        while not condition():
+            await asyncio.sleep(0.005)
 
 
 @pytest.fixture
@@ -195,38 +204,54 @@ def test_visitor_coalescing_onto_in_flight_warm_query_promotes_it(
     sample = ask(synthetic_store, Question("punctuality", "alpha", THURSDAY, THURSDAY))
     calls = 0
     started = Event()
+    bystander_started = Event()
     release = Event()
 
     def slow_ask(source: Store, question: Question) -> dict[str, Any]:
         nonlocal calls
-        calls += 1
-        started.set()
-        assert release.wait(5)
+        if question.measure == "punctuality":
+            calls += 1
+            started.set()
+            assert release.wait(5)
         return sample
 
+    def slow_schedule(source: Store, city: str, today: date, *, index: str) -> dict[str, Any]:
+        bystander_started.set()
+        assert release.wait(5)
+        check_query()
+        return {"route_shapes": {}, "routes": [{"id": "1"}], "index": index}
+
     monkeypatch.setattr("transit_engine.question_catalogue.ask", slow_ask)
+    monkeypatch.setattr("transit_engine.question_catalogue.schedule_index", slow_schedule)
 
     async def exercise() -> None:
         app = Engine(
             synthetic_store, concurrency=1, queue_size=1, queue_wait_ms=500, preempt_warm=True
         )
-        qs = f"city=alpha&from={THURSDAY}&to={THURSDAY}&measure=punctuality"
-        warm = asyncio.create_task(
-            http(app, "/measure", qs, headers=((b"x-transit-warm", b"1"),))
+        day_qs = f"city=alpha&from={THURSDAY}&to={THURSDAY}"
+        qs = f"{day_qs}&measure=punctuality"
+        warm_headers = ((b"x-transit-warm", b"1"),)
+        warm = asyncio.create_task(http(app, "/measure", qs, headers=warm_headers))
+        bystander = asyncio.create_task(
+            http(app, "/schedule-index", "city=alpha", headers=warm_headers)
         )
         try:
             assert await asyncio.to_thread(started.wait, 5)
+            assert await asyncio.to_thread(bystander_started.wait, 5)
             visitor = asyncio.create_task(http(app, "/measure", qs))
-            await asyncio.sleep(0.02)
-            assert not app._warm_in_flight
+            # The visitor joins the warm query and, in the same step, preempts the bystander.
+            await _until(lambda: app.warm_yield_counts.get("preempted", 0) == 1)
+            # The joined query now has visitor priority: another visitor does not preempt it.
+            assert (await http(app, "/measure", f"{day_qs}&measure=on_time"))[0] == 200
+            assert app.warm_yield_counts.get("preempted", 0) == 1
             release.set()
             (warm_status, _, warm_body), (visitor_status, _, visitor_body) = (
                 await asyncio.gather(warm, visitor)
             )
+            assert (await bystander)[0] == 503
             assert calls == 1
             assert warm_status == visitor_status == 200
             assert warm_body == visitor_body
-            assert not app._in_flight
         finally:
             release.set()
 
@@ -343,7 +368,7 @@ def test_preempted_warm_query_returning_non_interrupt_error_still_answers_503(
         try:
             assert await asyncio.to_thread(started.wait, 5)
             visitor = asyncio.create_task(http(app, "/measure", f"{day_qs}&measure=on_time"))
-            await asyncio.sleep(0.02)
+            await _until(lambda: app.warm_yield_counts.get("preempted", 0) == 1)
             release.set()
             (warm_status, warm_hdrs, _), (visitor_status, _, _) = await asyncio.gather(
                 warm, visitor
@@ -366,7 +391,7 @@ def test_preempted_warm_query_returning_non_interrupt_error_still_answers_503(
             visitor2 = asyncio.create_task(
                 http(app, "/measure", f"city=beta&from={THURSDAY}&to={THURSDAY}&measure=on_time")
             )
-            await asyncio.sleep(0.02)
+            await _until(lambda: app.warm_yield_counts.get("preempted", 0) == 2)
             release.set()
             (stretch_status, stretch_hdrs, _), (visitor2_status, _, _) = await asyncio.gather(
                 warm_stretch, visitor2
@@ -626,6 +651,8 @@ def test_warm_admission_preserves_main_record_lane_rule(
     ) -> dict[str, Any]:
         return {"route_shapes": {}, "routes": [{"id": "1"}], "index": index}
 
+    skipped_s = 0.0
+    monkeypatch.setattr("transit_engine.server.monotonic", lambda: monotonic() + skipped_s)
     monkeypatch.setattr("transit_engine.question_catalogue.ask", slow_ask)
     monkeypatch.setattr("transit_engine.question_catalogue.schedule_index", fast_schedule)
     monkeypatch.setattr(
@@ -634,6 +661,7 @@ def test_warm_admission_preserves_main_record_lane_rule(
     )
 
     async def exercise() -> None:
+        nonlocal skipped_s
         day_qs = f"city=alpha&from={THURSDAY}&to={THURSDAY}"
         warm_hdr = ((b"x-transit-warm", b"1"),)
         stretch_qs = f"{day_qs}&measure=stretch_timing&group=stretch&view=map"
@@ -659,9 +687,9 @@ def test_warm_admission_preserves_main_record_lane_rule(
                 assert h_stretch[b"retry-after"] == b"2"
                 assert h_stretch[b"x-transit-warm-reason"] == b"record_busy"
 
-                await asyncio.sleep(0.1)
+                skipped_s += 3600
 
-            # Catalogue lane is independent of Record, matching main's _warm_can_admit.
+            # The catalogue lane is independent of Record.
             s_cat, _, _ = await http(app_c1, "/schedule-index", "city=alpha", headers=warm_hdr)
             assert s_cat == 200
         finally:
@@ -711,7 +739,7 @@ def test_warm_admission_preserves_main_record_lane_rule(
 def test_concurrent_warm_up_never_causes_visitor_503s_at_concurrency_one(
     synthetic_store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Fails on main by behaviour: warm scan exceeds queue_wait_ms unless preempted."""
+    """A warm scan outlasts queue_wait_ms, so visitors get a turn only if it is preempted."""
     entered_sql = Event()
 
     def timed_ask(source: Store, question: Question) -> dict[str, Any]:

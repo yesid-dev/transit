@@ -281,8 +281,8 @@ export async function fetchCaptureSnapshot(
 ): Promise<CaptureSnapshot> {
 	const response = await fetcher(`/api/live?${new URLSearchParams({ city })}`, { signal, cache });
 	if (response.status === 503) {
-		const retryMs = retryAfterMs(response.headers);
-		if (retryMs != null) throw new CaptureScopeRefreshing(retryMs);
+		const retryMs = retryAfterMs(response.headers.get('retry-after'));
+		if (retryMs) throw new CaptureScopeRefreshing(retryMs);
 	}
 	if (!response.ok) throw new Error('Live capture unavailable');
 	noteServerTime(response);
@@ -300,9 +300,9 @@ export async function fetchCaptureTripScope(
 	const params = new URLSearchParams({ city, [scope.kind]: scope.id });
 	const response = await fetcher(`/api/live-trips?${params}`, { signal });
 	if (response.status === 503) {
-		const retryMs = retryAfterMs(response.headers);
+		const retryMs = retryAfterMs(response.headers.get('retry-after'));
 		const body = await response.json().catch(() => null);
-		if (body?.state === 'refreshing' && retryMs != null) {
+		if (body?.state === 'refreshing' && retryMs) {
 			throw new CaptureScopeRefreshing(retryMs);
 		}
 	}

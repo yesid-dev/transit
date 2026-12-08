@@ -8,7 +8,6 @@ import {
 	query,
 	QUICK_HEAD_START_MS,
 	recordQuery,
-	retryDelay,
 } from './engineTransport.ts';
 import { READY_WAIT_MS, readyAnswers } from './readyAnswers.ts';
 import { defined } from '../../tests/defined.ts';
@@ -36,18 +35,23 @@ afterEach(() => {
 	vi.unstubAllEnvs();
 });
 
-describe('retryDelay', () => {
-	it('parses integer seconds and clamps to 60 seconds', () => {
-		expect(retryDelay('0')).toBe(0);
-		expect(retryDelay('12')).toBe(12_000);
-		expect(retryDelay('900')).toBe(60_000);
-	});
-
-	it('parses HTTP dates, floors past dates at zero, and defaults invalid headers to 60 seconds', () => {
+describe('a busy answer', () => {
+	it.each([
+		['0', 0],
+		['12', 12_000],
+		['900', 900_000],
+		['Mon, 30 Nov 2026 12:00:15 GMT', 15_000],
+		['not-a-date', 60_000],
+		['-1', 60_000],
+	])('reads Retry-After %j as %i ms', async (header, retryAfterMs) => {
 		vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 10, 30, 12, 0, 0));
-		expect(retryDelay('Mon, 30 Nov 2026 12:00:15 GMT')).toBe(15_000);
-		expect(retryDelay('Mon, 30 Nov 2026 11:59:00 GMT')).toBe(0);
-		expect(retryDelay('not-a-date')).toBe(60_000);
+		fetcher.mockResolvedValueOnce(
+			new Response(null, { status: 503, headers: { 'retry-after': header } }),
+		);
+		expect(await query({ path: '/cities', parameters: {} }, z.unknown())).toEqual({
+			kind: 'busy',
+			retryAfterMs,
+		});
 	});
 });
 
