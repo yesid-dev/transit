@@ -153,10 +153,21 @@ def test_starter_queries_use_plain_words_and_say_vehicle() -> None:
     columns = [
         column
         for starter in STARTER_QUERIES
-        for column in re.findall(r"\bAS (\w+)", starter["sql"])
+        for column in re.findall(r"\bAS (\w+)", starter["sql"], re.IGNORECASE)
     ]
     assert "vehicle_silent_pct" in columns
-    assert not [column for column in columns if "bus" in column]
+    assert not [column for column in columns if "bus" in column.lower()]
+
+
+def test_table_descriptions_name_data_interruptions_in_plain_words() -> None:
+    prose = [
+        sentence
+        for spec in OPEN_DATA_TABLES
+        for sentence in (spec.description_en, spec.description_fr)
+    ]
+    # A capture time is a fact about the data; a "capture gap" is internal wording.
+    jargon = re.compile(r"capture[- ]gap|lacune de capture|hors capture", re.IGNORECASE)
+    assert not [sentence for sentence in prose if jargon.search(sentence)]
 
 
 def test_frozen_ducklake_publishes_public_providers_and_attaches_over_http(

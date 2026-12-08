@@ -47,7 +47,8 @@ export const headerSearchCopy = {
 		kind: { route: 'Ligne', stop: 'Arrêt', vehicle: 'Véhicule', page: 'Page', address: 'Adresse' },
 		kinds: { route: 'Lignes', stop: 'Arrêts', vehicle: 'Véhicules', page: 'Pages' },
 		idleTitle: 'Rien de saisi',
-		idleBody: 'Les résultats s’affichent pendant la saisie : lignes, arrêts, véhicules et pages.',
+		idleBody:
+			'Les résultats s’affichent pendant la saisie\u202f: lignes, arrêts, véhicules et pages.',
 		short: 'Saisissez un numéro de ligne ou au moins deux lettres.',
 		loading: 'Chargement de l’index de recherche…',
 		unavailable: 'L’index de recherche est temporairement indisponible.',

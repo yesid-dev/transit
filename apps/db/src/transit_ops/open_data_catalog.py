@@ -113,9 +113,9 @@ OPEN_DATA_TABLES: tuple[TableCatalogSpec, ...] = (
         "stop_events",
         STOP_EVENTS,
         "One row per scheduled stop arrival or departure with observed time, delay, "
-        "timing basis, and capture-gap exclusions.",
+        "timing basis, and exclusions for data interruptions.",
         "Une ligne par passage prévu à un arrêt avec l'heure observée, le retard, "
-        "la source de mesure et les exclusions de lacune de capture.",
+        "la source de mesure et les exclusions pour interruption de la réception.",
     ),
     _spec_from_schema(
         "trip_days",
