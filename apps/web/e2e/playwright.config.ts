@@ -202,8 +202,6 @@ export default defineConfig({
 			url: `${dataURL}/v2/cities`,
 			env: {
 				TRANSIT_E2E_DATA_PORT: dataPort,
-				TRANSIT_E2E_ORIGIN: baseURL,
-				TRANSIT_E2E_PANEL_SIZES: process.env.TRANSIT_E2E_PANEL_SIZES ?? '',
 			},
 			reuseExistingServer: !process.env.CI,
 		},

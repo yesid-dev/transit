@@ -7,7 +7,6 @@
 5740	tests/test_data_proxy_artifacts.py
 3969	tests/test_feed_validation.py
 1381	tests/test_lake_export_budget.py
-1504	tests/test_lake_parquet_verify.py
 2103	tests/test_lake_parquet_writer.py
 2112	tests/test_live_origin.py
 1790	tests/test_no_provider_names.py

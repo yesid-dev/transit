@@ -43,6 +43,8 @@ jobs:
       TRANSIT_DEPLOY_TARGET: production
       TRANSIT_BUILD_TARGET: production
       PUBLIC_SITE_ORIGIN: https://transit.yesid.dev
+      # Keep while earlier verified builds that check PUBLIC_V1_BASE can still be promoted or rolled back to.
+      PUBLIC_V1_BASE: https://data.yesid.dev/v1
       PUBLIC_INDEXING: "true"
     steps:
       - name: Validate promotion request

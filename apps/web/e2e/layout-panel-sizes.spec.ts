@@ -3,7 +3,7 @@ import { expect } from '@playwright/test';
 import { textDefects } from './layout-helpers';
 import { knownTextDefect } from './layout-debt';
 import { readFileSync } from 'node:fs';
-// Run with TRANSIT_E2E_PANEL_SIZES=1 so server boot uses the rich provider fixtures.
+// Opt-in suite: set TRANSIT_E2E_PANEL_SIZES=1 to include this spec in Playwright runs.
 const epoch = Date.parse(
 	JSON.parse(readFileSync(new URL('./departures.json', import.meta.url), 'utf8')).generated_utc,
 );

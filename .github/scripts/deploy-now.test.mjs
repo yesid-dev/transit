@@ -95,6 +95,10 @@ test("production changes only by a person promoting a staging-verified build of 
     assert.ok(promote.includes(setting), setting);
     assert.ok(web.includes(setting), setting);
   }
+  assert.ok(
+    promote.includes("PUBLIC_V1_BASE: https://data.yesid.dev/v1"),
+    "keep PUBLIC_V1_BASE in promote-web while earlier verified builds remain promotable",
+  );
   for (const source of [promote, proxy]) {
     assert.match(source, /environment: production/);
     assert.match(

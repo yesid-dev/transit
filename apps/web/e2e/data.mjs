@@ -30,7 +30,7 @@ const downloadLicences = JSON.parse(
 	read('../../data-proxy/test/fixtures/download-licences.golden.json'),
 );
 // The default city serves the listed feeds; the second city a manifest and provenance.
-// Every unlisted v1 path is a 404.
+// Every /v1 path is a 404.
 const files = Object.fromEntries(
 	[
 		['/v1/providers.json', 'providers.json'],
