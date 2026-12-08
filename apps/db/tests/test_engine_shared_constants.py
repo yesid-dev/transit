@@ -37,7 +37,10 @@ SHARED = {
 
 
 def _constant(package: str, module: str, name: str) -> object:
-    path = next((APPS / package).rglob(f"{module}.py"))
+    paths = sorted((APPS / package).rglob(f"{module}.py"))
+    found = ", ".join(path.relative_to(APPS).as_posix() for path in paths) or "none"
+    assert len(paths) == 1, f"Expected one {module}.py under apps/{package}, found: {found}"
+    path = paths[0]
     values = [
         ast.literal_eval(node.value)
         for node in ast.parse(path.read_text(encoding="utf-8")).body
