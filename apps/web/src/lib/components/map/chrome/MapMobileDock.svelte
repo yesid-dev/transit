@@ -293,7 +293,7 @@
 		box-shadow: var(--shadow-card);
 	}
 
-	.map-mobile-peek :global(.peek-button > svg) {
+	.map-mobile-peek :global(.peek-button svg) {
 		inline-size: 17px;
 		block-size: 17px;
 	}

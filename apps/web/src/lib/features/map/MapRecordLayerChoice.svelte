@@ -52,15 +52,12 @@
 		display: none;
 	}
 	/*
-	 * The shared joined grid (yesid.design v0.73.4) gives its two columns equal widths and breaks a
-	 * word only when it cannot fit. On the desktop rail (244 px with a classic Windows scrollbar),
-	 * half is 120.5 px, but Linux Chromium sets "Ralentissements" at 118 px, so with the shared
-	 * padding the word would break. From 15em (240 px) up, each column is instead at least as wide
-	 * as its longest word and shares the rest equally: a font that sets the word wider widens its
-	 * column. That needs each label's min-content to be its longest word, so the label's
-	 * `minmax(0, 1fr)` track becomes `auto` and the inherited `word-break: break-word` is reset.
-	 * Two columns then need about 191 px. Below 15em (200% text, a 320 px phone) the shared grid
-	 * applies as is: one column with its own row lines, a word broken only as a last resort.
+	 * Intentional compact layout for the map's desktop sidebar (244 px with a classic scrollbar):
+	 * the shared joined grid keeps two equal columns when both fit or drops to one column when the
+	 * longest word does not, whereas "Ralentissements" needs more than half the 244 px rail. From
+	 * 15em (240 px) up, let each column take at least its longest word and share the rest so the
+	 * five layers stay compact in two unequal columns; below 15em (200% text or a narrow phone),
+	 * the shared grid takes over and drops cleanly to one column on its own.
 	 */
 	.record-layer-choice-frame {
 		container-type: inline-size;
@@ -81,10 +78,6 @@
 			overflow-wrap: normal;
 			word-break: normal;
 		}
-	}
-	/* Below 15em, one column even where two narrow shared columns would fit. */
-	.record-layer-choice-frame :global(.segmented-choice--joined-grid.record-layer-choice) {
-		--segmented-choice-min-column: 100%;
 	}
 	:global([data-frame-controls='desktop'] .record-layer-choice) {
 		grid-auto-rows: minmax(var(--size-tap-min), auto);

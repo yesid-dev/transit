@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { localizeHref } from '../src/lib/i18n/routing';
 import { navPillCopy } from '../src/lib/i18n/messages';
 import { test } from './layout-test';
-import { textDefects, waitForFrameClearance } from './layout-helpers';
+import { focusRing, textDefects, waitForFrameClearance } from './layout-helpers';
 import { openFrameControls } from './frame-controls';
 import { closedCardHeaders } from './closed-rail-cards';
 import { frameCopy } from '../src/lib/components/shell/frameCopy';
@@ -657,6 +657,9 @@ test('the compact map keeps its tools in one sheet and credits available', async
 		const restingBorder = await button.evaluate((el) => getComputedStyle(el).borderTopColor);
 		await button.hover();
 		await expect(button).toHaveCSS('border-top-color', restingBorder);
+		const iconBox = (await button.locator('svg').boundingBox())!;
+		expect(iconBox.width).toBeCloseTo(17, 0);
+		expect(iconBox.height).toBeCloseTo(17, 0);
 	}
 	await page.mouse.move(0, 0);
 	for (const width of [320, 344, 390, 768, 1023]) {
@@ -741,8 +744,13 @@ test('the compact map keeps its tools in one sheet and credits available', async
 	await expect(list).toHaveAttribute('aria-expanded', 'true');
 	await expect(sheet).toBeVisible();
 	await expect(sheet.getByRole('tab')).toHaveCount(2);
-	await sheet.getByRole('tab', { name: 'Legend' }).click();
+	const legendTab = sheet.getByRole('tab', { name: 'Legend' });
+	await legendTab.click();
 	await expect(sheet.locator('[data-map-legend="phone"]')).toBeVisible();
+	await page.keyboard.press('ArrowLeft');
+	await expect(sheet.getByRole('tab').first()).toBeFocused();
+	const tabRing = await sheet.getByRole('tab').first().evaluate(focusRing);
+	expect(tabRing).toEqual({ visible: true, outline: 'solid', width: 2 });
 	await page.keyboard.press('Escape');
 	await expect(sheet).toBeHidden();
 	await expect(list).toHaveAttribute('aria-expanded', 'false');
