@@ -5,7 +5,8 @@ export const WEEKLY_CRON = "37 10 * * 1";
 const TRANSIT_PAGES = ["/", "/fr", "/status", "/fr/status", "/map", "/fr/map"];
 
 /** @typedef {(...args: string[]) => unknown} Alert */
-/** @typedef {{error_map?: Record<string, {url: string}[]>, timeout_map?: Record<string, {url: string}[]>}} LinkReport */
+/** @typedef {{url: string, status?: {code?: number, text?: string}}} LinkEntry */
+/** @typedef {{successful?: number, error_map?: Record<string, LinkEntry[]>, timeout_map?: Record<string, LinkEntry[]>}} LinkReport */
 
 /** @param {Record<string, string | undefined>} env @param {string | undefined} schedule */
 export function weeklyAllowed(env, schedule) {
@@ -75,11 +76,9 @@ function publicLocation(raw) {
   return `${url.origin}${url.pathname}`;
 }
 
-/** @param {string | Buffer | undefined} stdout */
-export function linkFailures(stdout) {
+/** @param {LinkReport} report */
+function reportFailures(report) {
   try {
-    /** @type {LinkReport} */
-    const report = JSON.parse(stdout?.toString() ?? "");
     return [
       ...new Set(
         [report.error_map, report.timeout_map].flatMap((map) =>
@@ -95,6 +94,159 @@ export function linkFailures(stdout) {
   } catch {
     return [];
   }
+}
+
+/** @param {string | Buffer | undefined} stdout */
+export function linkFailures(stdout) {
+  try {
+    /** @type {LinkReport} */
+    const report = JSON.parse(stdout?.toString() ?? "");
+    return reportFailures(report);
+  } catch {
+    return [];
+  }
+}
+
+/** @param {LinkEntry} error */
+function isRedirectFailure(error) {
+  const code = error?.status?.code;
+  if (typeof code === "number")
+    return code >= 300 && code < 400 && code !== 304 && code !== 305;
+  return (
+    code === undefined &&
+    typeof error?.status?.text === "string" &&
+    /redirect/i.test(error.status.text)
+  );
+}
+
+/** @param {unknown} error @returns {LinkReport | null} */
+function parseExit2Report(error) {
+  if (
+    !error ||
+    typeof error !== "object" ||
+    !("code" in error) ||
+    error.code !== 2 ||
+    ("signal" in error && error.signal) ||
+    !("stdout" in error) ||
+    (typeof error.stdout !== "string" && !Buffer.isBuffer(error.stdout))
+  )
+    return null;
+  try {
+    const parsed = JSON.parse(error.stdout.toString());
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * @param {string} rawUrl
+ * @param {string} targetHost
+ * @param {typeof fetch} fetchFn
+ */
+async function isAllowedSingleHopRedirect(rawUrl, targetHost, fetchFn) {
+  try {
+    const sourceUrl = new URL(rawUrl);
+    const expectedOrigin = `https://${targetHost}`;
+    if (
+      sourceUrl.origin !== expectedOrigin ||
+      sourceUrl.username ||
+      sourceUrl.password
+    )
+      return false;
+
+    const first = await fetchFn(sourceUrl.href, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(15_000),
+    });
+    const location = first.headers.get("location")?.trim();
+    await Promise.resolve(first.body?.cancel?.()).catch(() => {});
+    if (
+      first.status < 300 ||
+      first.status >= 400 ||
+      first.status === 304 ||
+      first.status === 305 ||
+      !location
+    )
+      return false;
+
+    const destination = new URL(location, sourceUrl);
+    if (
+      destination.origin !== expectedOrigin ||
+      destination.username ||
+      destination.password ||
+      `${destination.origin}${destination.pathname}${destination.search}` ===
+        `${sourceUrl.origin}${sourceUrl.pathname}${sourceUrl.search}`
+    )
+      return false;
+
+    const second = await fetchFn(destination.href, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(15_000),
+    });
+    await Promise.resolve(second.body?.cancel?.()).catch(() => {});
+    return second.status === 200;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * @param {LinkReport} report
+ * @param {string} targetHost
+ * @param {typeof fetch} fetchFn
+ */
+async function filterAllowedRedirects(report, targetHost, fetchFn) {
+  /** @type {Map<string, boolean>} */
+  const checked = new Map();
+  /** @type {Record<string, LinkEntry[]>} */
+  const remainingErrors = {};
+  let verified = 0;
+  let unverified = 0;
+
+  for (const [source, errors] of Object.entries(report.error_map ?? {})) {
+    if (!Array.isArray(errors)) {
+      unverified++;
+      continue;
+    }
+    const kept = [];
+    for (const error of errors) {
+      if (typeof error?.url === "string" && isRedirectFailure(error)) {
+        let allowed = checked.get(error.url);
+        if (allowed === undefined) {
+          allowed = await isAllowedSingleHopRedirect(
+            error.url,
+            targetHost,
+            fetchFn,
+          );
+          checked.set(error.url, allowed);
+        }
+        if (allowed) {
+          verified++;
+          continue;
+        }
+      }
+      unverified++;
+      kept.push(error);
+    }
+    if (kept.length) remainingErrors[source] = kept;
+  }
+
+  const timeouts = Object.values(report.timeout_map ?? {}).reduce(
+    (sum, entries) => sum + (Array.isArray(entries) ? entries.length : 1),
+    0,
+  );
+
+  return {
+    verified,
+    hasRemainingFailures: unverified > 0 || timeouts > 0,
+    filteredReport: {
+      ...report,
+      error_map: remainingErrors,
+    },
+  };
 }
 
 /** @param {unknown} error */
@@ -173,13 +325,50 @@ export async function probeLinks({
     ];
     for (const [sources, target] of directions) {
       try {
-        const { stdout } = await run("lychee", linkArguments(sources, target), {
-          timeout: 240_000,
-          maxBuffer: 16 * 1024 * 1024,
-          windowsHide: true,
-        });
-        const report = JSON.parse(stdout.toString());
-        if (!(report.successful > 0)) {
+        /** @type {LinkReport} */
+        let report;
+        /** @type {unknown} */
+        let runError;
+        try {
+          const { stdout } = await run(
+            "lychee",
+            linkArguments(sources, target),
+            {
+              timeout: 240_000,
+              maxBuffer: 16 * 1024 * 1024,
+              windowsHide: true,
+            },
+          );
+          report = JSON.parse(stdout.toString());
+        } catch (error) {
+          const parsed = parseExit2Report(error);
+          if (!parsed) throw error;
+          report = parsed;
+          runError = error;
+        }
+        const redirectCheck = runError
+          ? await filterAllowedRedirects(report, target, fetchFn)
+          : {
+              verified: 0,
+              hasRemainingFailures: false,
+              filteredReport: report,
+            };
+        if (
+          runError &&
+          (redirectCheck.hasRemainingFailures || !redirectCheck.verified)
+        ) {
+          const details = reportFailures(redirectCheck.filteredReport);
+          const reason = lycheeFailureReason(runError);
+          log({ linkCheckFailure: { linksTo: target, reason } });
+          failures.push(
+            `links to ${target} failed (${reason})${details.length ? `:\n${details.join("\n")}` : ""}`,
+          );
+          continue;
+        }
+        const successful =
+          (typeof report.successful === "number" ? report.successful : 0) +
+          redirectCheck.verified;
+        if (!(successful > 0)) {
           const error = new Error("no cross-site links checked");
           error.name = "NoCrossSiteLinksError";
           throw error;
@@ -187,7 +376,7 @@ export async function probeLinks({
         log({
           linksTo: target,
           sources: sources.length,
-          successful: report.successful,
+          successful,
         });
       } catch (error) {
         const stdout =
