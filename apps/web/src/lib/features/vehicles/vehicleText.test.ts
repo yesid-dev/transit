@@ -7,6 +7,7 @@ import { isFeedCode } from '#lib/site/format/vehicles.ts';
 import {
 	assignmentCaution,
 	fleetLateSentence,
+	roomOnBoardReading,
 	vehicleHeading,
 	vehicleHeadline,
 	vehicleLastPositionNotice,
@@ -429,5 +430,40 @@ describe('late notice wording on the vehicle and fleet screens', () => {
 		const text = said.join(' ');
 		expect(text).not.toMatch(/[\u{2014}\u{2013}!]/u);
 		expect(text).not.toMatch(/\b(?:bus|feed family|capture|poll|endpoint)\b/iu);
+	});
+});
+
+describe('room on board', () => {
+	const agency = { name: 'Example Transit', frenchOf: 'de la Société Exemple' };
+	const none = { occupancy: null, occupancy_state: null, occupancy_percentage: null };
+	it.each([
+		['en', { ...none, occupancy: 'few_seats' as const }, 'Few seats'],
+		['en', { ...none, occupancy_state: 'not_accepting' as const }, 'Not accepting passengers'],
+		['fr', { ...none, occupancy_state: 'not_accepting' as const }, 'N’accepte pas de passagers'],
+		['en', { ...none, occupancy_state: 'not_boardable' as const }, 'Cannot be boarded'],
+		['fr', { ...none, occupancy_state: 'not_boardable' as const }, 'Embarquement impossible'],
+		['en', { ...none, occupancy_state: 'no_data' as const }, 'No information from Example Transit'],
+		[
+			'fr',
+			{ ...none, occupancy_state: 'no_data' as const },
+			'Aucune information de la Société Exemple',
+		],
+		['en', { ...none, occupancy_percentage: 64 }, '64% full'],
+		// A real share wins over the "no data" level sent with it.
+		['en', { ...none, occupancy_state: 'no_data' as const, occupancy_percentage: 30 }, '30% full'],
+		['fr', { ...none, occupancy_percentage: 64 }, 'Occupé à 64\u00a0%'],
+		['en', none, 'No room-on-board reading'],
+		['fr', none, 'Aucun relevé des places à bord'],
+	] as const)('reads %s %j as %s', (locale, vehicle, expected) => {
+		expect(roomOnBoardReading(vehicle, locale, { agency })).toBe(expected);
+	});
+
+	it('names the agency’s feed only when the declaration leaves room on board out', () => {
+		expect(roomOnBoardReading(none, 'en', { agency, unpublished: ['occupancy'] })).toBe(
+			'Not in Example Transit’s feed',
+		);
+		expect(roomOnBoardReading(none, 'en', { agency, unpublished: ['stop'] })).toBe(
+			'No room-on-board reading',
+		);
 	});
 });

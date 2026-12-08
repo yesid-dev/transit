@@ -218,14 +218,14 @@ describe('the French agreement with the agency', () => {
 		[
 			'a notice published again',
 			(agency) => noticeCountEvidence(1, 3, agency, 'fr'),
-			'La Société Exemple l’a publié 3 fois.',
-			'Les Transports Exemple l’ont publié 3 fois.',
+			'La Société Exemple l’a publié 3 fois, en comptant chaque copie et chaque version.',
+			'Les Transports Exemple l’ont publié 3 fois, en comptant chaque copie et chaque version.',
 		],
 		[
 			'notices published again',
 			(agency) => noticeCountEvidence(2, 3, agency, 'fr'),
-			'La Société Exemple les a publiés 3 fois.',
-			'Les Transports Exemple les ont publiés 3 fois.',
+			'La Société Exemple les a publiés 3 fois, en comptant chaque copie et chaque version.',
+			'Les Transports Exemple les ont publiés 3 fois, en comptant chaque copie et chaque version.',
 		],
 		[
 			'no live stop notice',

@@ -15,6 +15,8 @@
 	import { vehicleLocationRoute } from './vehicleLocationRoute.ts';
 	import {
 		agencyName,
+		missingVehicleDetail,
+		notInFeed,
 		tickingLiveStamp,
 		liveStatusWords,
 		recordDate,
@@ -40,7 +42,6 @@
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import { liveReader } from '#lib/live/adapter/index.ts';
 	import { closeSentence } from '#lib/site/format/sentence.ts';
-	import { OCCUPANCY_LABELS } from '#lib/providers/enumLabels.ts';
 	import { createLiveStore } from '#lib/live/store.svelte.ts';
 	import { feedAge, feedIsStale } from '#lib/live/feedHealth.ts';
 	import { lateNotice } from '#lib/live/liveNotice.ts';
@@ -56,6 +57,7 @@
 	import {
 		vehicleHeadline,
 		vehicleLastPositionNotice,
+		roomOnBoardReading,
 		vehicleNoReportNotice,
 		vehicleStatus,
 	} from './vehicleText.ts';
@@ -71,6 +73,7 @@
 		agency,
 		recordHref,
 		lastSeen = null,
+		unpublished = [],
 		titleBlock,
 	}: {
 		manifest: Manifest;
@@ -85,13 +88,20 @@
 		/** When the record last saw this vehicle in service, for the not-reporting state. */
 		lastSeen?: Awaitable<VehicleLastSeen> | null;
 		titleBlock?: Snippet<[string | null | undefined, string | null | undefined]>;
+		/** Vehicle fields the city's declaration says its live feed never gives. */
+		unpublished?: readonly string[];
 	} = $props();
 	const display = transitDisplay();
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	const resolvedAgency = $derived(
 		agency !== undefined ? agency : operator ? agencyName(operator) : null,
 	);
-	const unknown = $derived(t('Unknown', 'Inconnu'));
+	// A missing line is absent from the vehicle's own report: the agency's feed gap. Other details
+	// name the feed only when the declaration says it leaves them out.
+	const noLine = $derived(notInFeed(resolvedAgency, locale));
+	const gap = $derived({ agency: resolvedAgency, unpublished });
+	const noNextStop = $derived(missingVehicleDetail('next-stop', locale, gap));
+	const noReportTime = $derived(missingVehicleDetail('report-time', locale));
 	const live = createLiveStore(
 		untrack(() => manifest),
 		liveReader,
@@ -425,7 +435,7 @@
 												>{line.name ?? line.label}</a
 											>
 										</span>
-									{:else}{unknown}{/if}
+									{:else}{noLine}{/if}
 								</FactRow>
 								<!-- A time and words: the time keeps the figure font, the words the body font. -->
 								<FactRow label={t('Scheduled departure', 'Départ prévu')}>
@@ -467,12 +477,10 @@
 											class="inline-flex min-h-11 items-center text-primary underline"
 											href={href(routeFor({ kind: 'stop', id: running.next_stop }))}>{nextStop}</a
 										>
-									{:else}{unknown}{/if}
+									{:else}{noNextStop}{/if}
 								</FactRow>
 								<FactRow label={t('Room on board', 'Places à bord')} font="body"
-									>{running.occupancy
-										? OCCUPANCY_LABELS[locale][running.occupancy]
-										: unknown}</FactRow
+									>{roomOnBoardReading(running, locale, gap)}</FactRow
 								>
 								<FactRow label={t('Last report', 'Dernier signalement')}
 									>{@render reportedAt()}</FactRow
@@ -636,7 +644,7 @@
 			>{relativeReportAge((clock.serverNow - Date.parse(report)) / 1000, locale)}</time
 		>
 	{:else}
-		{unknown}
+		{noReportTime}
 	{/if}
 {/snippet}
 

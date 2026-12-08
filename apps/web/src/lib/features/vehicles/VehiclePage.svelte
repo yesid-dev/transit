@@ -134,6 +134,7 @@
 							city={data.city}
 							{operator}
 							agency={cityAgency(data.provider)}
+							unpublished={data.provider?.unpublished_vehicle_fields}
 							{recordHref}
 							lastSeen={data.lastSeen}
 							titleBlock={liveTitle}

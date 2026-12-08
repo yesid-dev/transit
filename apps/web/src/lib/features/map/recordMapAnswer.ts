@@ -10,6 +10,9 @@ export const mapRecordEvidence = z.object({
 	cleaning_versions: z.array(count).optional(),
 });
 
+/** `/api/map-record`'s body when the Record is busy: the wait is in its `Retry-After`. */
+export const MAP_RECORD_BUSY = 'busy';
+
 export const MAP_RECORD_STATE = {
 	notMeasured: 0,
 	tooFew: 1,

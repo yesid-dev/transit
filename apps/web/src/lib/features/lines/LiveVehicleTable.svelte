@@ -8,11 +8,12 @@
 		lastReport,
 		liveDelayLabels,
 		liveStatusWords,
+		missingVehicleDetail,
 		relativeReportAge,
 		rowSentence,
+		type AgencyName,
 	} from '#lib/site/presenter.ts';
 	import RecordDataTable from '../record/RecordDataTable.svelte';
-	import StateMark from '../record/StateMark.svelte';
 	import { choose } from '../record/recordText.ts';
 	import type { LiveVehicleRow } from './lineLiveReadings.ts';
 
@@ -27,6 +28,8 @@
 		now,
 		title,
 		noHeading,
+		agency = null,
+		unpublished = [],
 	}: {
 		rows: Row[];
 		locale: Locale;
@@ -34,8 +37,15 @@
 		title: string;
 		/** Said once under the table when no row has a direction. */
 		noHeading?: string;
+		/** Named for a missing next stop only when the declaration says its feed gives none. */
+		agency?: AgencyName | null;
+		/** Vehicle fields the city's declaration says its live feed never gives. */
+		unpublished?: readonly string[];
 	} = $props();
 	const t = (en: string, fr: string) => choose(locale, en, fr);
+	const noNextStop = $derived(missingVehicleDetail('next-stop', locale, { agency, unpublished }));
+	const stopNotInTimetable = $derived(missingVehicleDetail('stop-not-in-timetable', locale));
+	const noReportTime = $derived(missingVehicleDetail('report-time', locale));
 
 	// A table where no vehicle has a next stop loses the column, not each row.
 	const stops = $derived(rows.some(({ stop }) => stop !== null));
@@ -83,8 +93,11 @@
 		>
 			{stopDisplayName(row.nextStop.name)}
 		</a>
+	{:else if row.stop !== null}
+		<!-- The vehicle names a stop the timetable Transit has does not list. -->
+		{stopNotInTimetable}
 	{:else}
-		<StateMark state="unknown" {locale} />
+		{noNextStop}
 	{/if}
 {/snippet}
 
@@ -99,7 +112,7 @@
 
 {#snippet last(row: Row)}
 	{@const age = report(row)}
-	{#if age !== null}{age}{:else}<StateMark state="unknown" {locale} />{/if}
+	{#if age !== null}{age}{:else}{noReportTime}{/if}
 {/snippet}
 
 {#if rows.some(({ delay }) => delay === null)}

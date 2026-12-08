@@ -23,6 +23,18 @@ const occupancyByCode: readonly OccupancyCode[] = [
 	'standing',
 	'full',
 ];
+/** GTFS-RT occupancy codes past the five levels: not accepting, no data, not boardable. */
+const occupancyStateByCode = {
+	6: 'not_accepting',
+	7: 'no_data',
+	8: 'not_boardable',
+} as const satisfies Record<number, string>;
+
+export function occupancyState(code: number | null | undefined) {
+	return code != null && code in occupancyStateByCode
+		? occupancyStateByCode[code as keyof typeof occupancyStateByCode]
+		: null;
+}
 
 function asIsoUtc(value: string): IsoUtc {
 	return value as IsoUtc;
@@ -78,6 +90,8 @@ export function captureVehicles(
 				status: classifyDelay(delay),
 				delay_min: minute(delay),
 				occupancy: occupancyByCode[vehicle.occupancy ?? -1] ?? null,
+				occupancy_state: occupancyState(vehicle.occupancy),
+				occupancy_percentage: vehicle.occupancy_percentage ?? null,
 				next_stop: vehicle.stop_id,
 				updated_utc: captured,
 				reported_utc: vehicle.observed_at == null ? null : asIsoUtc(vehicle.observed_at),

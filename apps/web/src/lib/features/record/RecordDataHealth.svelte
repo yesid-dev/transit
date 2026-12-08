@@ -331,6 +331,7 @@
 		kind: string;
 		vehicle: string;
 		line: string;
+		linePhrase: string;
 		reading: string;
 	};
 </script>
@@ -827,7 +828,7 @@
 									/>{/key}
 							{:then result}
 								{#if result.kind === 'answer'}
-									{@const gps = gpsIntegritySummary(result.answer, locale)}
+									{@const gps = gpsIntegritySummary(result.answer, locale, agency)}
 									{#if result.answer.state === 'not_tracked'}
 										<p><StateMark state="not_tracked" {locale} /></p>
 										<p class="mt-2 text-small text-muted-foreground">
@@ -872,7 +873,12 @@
 															header: t('Vehicle', 'Véhicule'),
 															cell: gpsVehicleCell,
 														},
-														{ key: 'line', header: t('Line', 'Ligne'), cell: gpsLineCell },
+														{
+															key: 'line',
+															header: t('Line', 'Ligne'),
+															cell: gpsLineCell,
+															font: 'body',
+														},
 														{
 															key: 'reading',
 															header: t('Reading', 'Relevé'),
@@ -883,7 +889,7 @@
 													value="kind"
 													phone={{
 														line: (row) =>
-															`${t('Vehicle', 'Véhicule')} ${row.vehicle} · ${t('Line', 'Ligne')} ${row.line} · ${row.reading}`,
+															`${t('Vehicle', 'Véhicule')} ${row.vehicle} · ${row.linePhrase} · ${row.reading}`,
 													}}
 												/>
 											</div>

@@ -38,6 +38,7 @@
 	import type { NearMeOrigin } from './mapNearMeController.svelte';
 	import { corridorMapAnswer, indexCorridorPaths, type CorridorIndex } from './corridorMap';
 	import { recordLayerAnswer } from './recordLayerAnswer';
+	import { readMapRecordPatiently } from './mapRecordFetch';
 	import type { MapReportCamera } from './mapReportCamera';
 	import { measureMapFocusInset } from './mapFocusInset';
 	import {
@@ -104,6 +105,11 @@
 			hover: { peek: RecordHoverPeek; point: MapHoverPoint; pinned?: boolean } | null,
 		) => void;
 		onselectionchange?: (id: string | null) => void;
+		/**
+		 * What the map itself says while the Record has no answer to draw (waiting or unavailable),
+		 * and, once asking again is welcome, the way to ask again.
+		 */
+		onstatus?: (status: { text: string; retry: (() => void) | null } | null) => void;
 		clearSelectionNonce?: number;
 		focusedStopRequest?: { readonly id: string; readonly nonce: number } | null;
 		nearOrigin?: NearMeOrigin | null;
@@ -146,6 +152,7 @@
 		pinnedId = null,
 		onhover,
 		onselectionchange,
+		onstatus,
 		clearSelectionNonce = 0,
 		focusedStopRequest = null,
 		nearOrigin = null,
@@ -231,22 +238,29 @@
 		key: string;
 		answer: z.infer<typeof mapRecordResponse> | null;
 		chooseLine?: boolean;
+		/** The Record said busy: the map waits for a turn and asks again. */
+		waiting?: boolean;
+		/** When the Record's last busy window closes: "Try again" waits for it. */
+		retryAt?: number;
 	} | null>(null);
+	let attempt = $state(0);
 	const answer = $derived(request?.key === scope ? request.answer : null);
+	const waiting = $derived(Boolean(scope && request?.key === scope && request.waiting));
 	const gapNotes = $derived(answer ? recordMapGapNotes(answer.evidence, locale) : []);
 	const noMeasuredDays = $derived(
 		gapNotes.length > 0 && answer?.evidence.days_measured?.length === 0,
 	);
 	$effect(() => onsourcedate(answer?.evidence.source_date ?? null));
-	const pending = $derived(Boolean(scope && scope !== request?.key));
+	const pending = $derived(Boolean(scope && (scope !== request?.key || waiting)));
 	const chooseLine = $derived(
 		network && (!scope || (request?.key === scope && request.chooseLine)),
 	);
 	let routeResult = $state.raw<{ id: string; route: RouteFile | null } | null>(null);
 	const route = $derived(routeResult?.id === line ? routeResult.route : null);
 	$effect(() => {
+		// Waiting for a turn is a state to show, not a load to hide behind the map's loading screen.
 		ondata?.(
-			!pending &&
+			(!pending || waiting) &&
 				(!answer || !corridorPending) &&
 				(!corridorLayer || !line || routeResult?.id === line),
 		);
@@ -341,26 +355,70 @@
 
 	$effect(() => {
 		const key = scope;
+		void attempt;
 		request = null;
 		selectedId = null;
 		search = '';
 		if (!key) return;
 		const controller = new AbortController();
-		void fetch(`/api/map-record?${key}`, { signal: controller.signal })
-			.then(async (response) => {
-				if (response.status === 409) {
-					if (!controller.signal.aborted) request = { key, answer: null, chooseLine: true };
-					return;
-				}
-				if (!response.ok) throw new Error('Record unavailable');
-				const answer = mapRecordResponse.parse(await response.json());
-				if (!controller.signal.aborted) request = { key, answer };
+		const { signal } = controller;
+		void readMapRecordPatiently(key, mapRecordResponse, signal, () => {
+			if (!signal.aborted) request = { key, answer: null, waiting: true };
+		})
+			.then((reading) => {
+				if (signal.aborted) return;
+				request =
+					reading.kind === 'answer'
+						? { key, answer: reading.answer }
+						: reading.kind === 'choose_line'
+							? { key, answer: null, chooseLine: true }
+							: { key, answer: null, retryAt: reading.retryAt };
 			})
 			.catch(() => {
-				if (!controller.signal.aborted) request = { key, answer: null };
+				if (!signal.aborted) request = { key, answer: null };
 			});
 		return () => controller.abort();
 	});
+	const waitingText = $derived(
+		tr(
+			'Waiting for a turn. The map asks again in a few seconds.',
+			'En attente de votre tour. La carte redemande dans quelques secondes.',
+		),
+	);
+	const unavailableText = $derived(
+		tr('The record is temporarily unavailable.', 'Le bilan est temporairement indisponible.'),
+	);
+	const unavailable = $derived(Boolean(scope && !chooseLine && !pending && !answer));
+	// "Try again" opens once the Record's last busy window has closed, measured on the page's
+	// monotonic clock, so a wall clock that steps back or forward never opens or holds it.
+	let retryClock = $state(performance.now());
+	const retryAt = $derived(request?.key === scope ? request.retryAt : undefined);
+	const retryOpen = $derived(retryAt === undefined || retryAt <= retryClock);
+	$effect(() => {
+		const at = retryAt;
+		if (at === undefined) return;
+		const wait = at - performance.now();
+		if (wait <= 0) {
+			retryClock = Math.max(performance.now(), at);
+			return;
+		}
+		// The window has closed when the timer fires, even if it fires a little early.
+		const timer = setTimeout(() => (retryClock = Math.max(performance.now(), at)), wait);
+		return () => clearTimeout(timer);
+	});
+	function tryAgain() {
+		if (retryOpen) attempt += 1;
+	}
+	$effect(() => {
+		onstatus?.(
+			waiting
+				? { text: waitingText, retry: null }
+				: unavailable
+					? { text: unavailableText, retry: retryOpen ? tryAgain : null }
+					: null,
+		);
+	});
+	$effect(() => () => onstatus?.(null));
 
 	$effect(() => {
 		const id = line;
@@ -1009,15 +1067,20 @@
 			<Button variant="outline" size="sm" class="min-h-11" onclick={onlinefilters}>
 				{tr('Choose a line', 'Choisir une ligne')}
 			</Button>
+		{:else if waiting}
+			<p role="status" class="text-muted-foreground" data-slot="map-record-waiting">
+				{waitingText}
+			</p>
 		{:else if pending}
 			<p role="status" class="text-muted-foreground" data-slot="map-record-loading">
 				{loadingLabel}
 			</p>
 			{#key scope}<RecordPending {locale} />{/key}
 		{:else if !answer}
-			<p role="status">
-				{tr('The record is temporarily unavailable.', 'Le bilan est temporairement indisponible.')}
-			</p>
+			<p role="status" data-slot="map-record-unavailable">{unavailableText}</p>
+			<Button variant="outline" size="sm" class="min-h-11" disabled={!retryOpen} onclick={tryAgain}>
+				{tr('Try again', 'Réessayer')}
+			</Button>
 		{:else}
 			{#if answer.stale}
 				<p>{tr('Showing the last available answer.', 'Dernier résultat disponible.')}</p>

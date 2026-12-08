@@ -34,6 +34,7 @@
 		noticeCount,
 		noticeCountEvidence,
 		noticeLineName,
+		noticeWordingNote,
 		publishedAlertCount,
 		publishesInEnglishOnly,
 		recordStamp,
@@ -422,6 +423,7 @@
 		city={data.city}
 		timeZone={data.timeZone}
 		{live}
+		counted={live ? 'notices' : 'wordings'}
 		pageSize={noticesShape.count}
 	/>
 {/snippet}
@@ -444,6 +446,9 @@
 				)}
 			</p>
 		{:else if reading.evidence.alert_messages?.length}
+			<p class="mb-3 text-small text-muted-foreground" data-slot="notice-wording-note">
+				{noticeWordingNote[locale]}
+			</p>
 			{#key messages}
 				{@render messageList(recordAlertCards(reading.evidence.alert_messages), false)}
 			{/key}
@@ -664,6 +669,7 @@
 													liveCards.length,
 													operator,
 													locale,
+													true,
 												)}
 											</p>
 											<p>{scope}</p>

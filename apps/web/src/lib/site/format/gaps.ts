@@ -382,6 +382,88 @@ export function noHeadingNote(locale: Locale, nextStop = false) {
 }
 
 /**
+ * Said where a live vehicle detail would be when the agency's feed left it out: a line missing
+ * from the vehicle's own message, or a field the provider declaration says the feed never gives.
+ */
+export function notInFeed(agency: AgencyName | null, locale: Locale) {
+	if (!agency) return either(locale, 'Not in the feed', 'Absent du flux');
+	return either(
+		locale,
+		`Not in ${possessive(agency.name)} feed`,
+		`Absent du flux ${frenchAgency(agency).of}`,
+	);
+}
+
+/** A flagged reading's vehicle came with no line: said in place of "Line …" in a sentence. */
+export function noLineInFeed(agency: AgencyName | null, locale: Locale) {
+	if (!agency) return either(locale, 'No line in the feed', 'Aucune ligne dans le flux');
+	return either(
+		locale,
+		`No line in ${possessive(agency.name)} feed`,
+		`Aucune ligne dans le flux ${frenchAgency(agency).of}`,
+	);
+}
+
+/** A live vehicle detail that can be missing for reasons the live data does not show. */
+export type LiveVehicleDetail =
+	| 'next-stop'
+	| 'stop-not-in-timetable'
+	| 'room-on-board'
+	| 'report-time';
+
+/** The declared vehicle field behind each detail, when the provider can declare it unpublished. */
+const declaredField: Partial<Record<LiveVehicleDetail, string>> = {
+	'next-stop': 'stop',
+	'room-on-board': 'occupancy',
+};
+
+/**
+ * Said where a live vehicle detail would be. It names the agency's feed only when the provider
+ * declaration says the feed leaves that field out; otherwise it says what is missing and blames no
+ * one, since Transit's own matching or checks can leave the same gap.
+ */
+export function missingVehicleDetail(
+	detail: LiveVehicleDetail,
+	locale: Locale,
+	{
+		agency = null,
+		unpublished = [],
+	}: { agency?: AgencyName | null; unpublished?: readonly string[] } = {},
+) {
+	const field = declaredField[detail];
+	if (field && unpublished.includes(field)) return notInFeed(agency, locale);
+	switch (detail) {
+		case 'next-stop':
+			return either(
+				locale,
+				'No next stop in the live data',
+				'Aucun prochain arrêt dans les données en direct',
+			);
+		case 'stop-not-in-timetable':
+			return either(locale, 'Stop not in the timetable', 'Arrêt absent de l’horaire');
+		case 'room-on-board':
+			return either(locale, 'No room-on-board reading', 'Aucun relevé des places à bord');
+		case 'report-time':
+			return either(locale, 'No report time available', 'Heure de signalement non disponible');
+	}
+}
+
+/** The vehicle's own report says its agency has no room-on-board information for it. */
+export function noOccupancyInformation(agency: AgencyName | null, locale: Locale) {
+	if (!agency)
+		return either(
+			locale,
+			'No information from the agency',
+			'Aucune information de la société de transport',
+		);
+	return either(
+		locale,
+		`No information from ${agency.name}`,
+		`Aucune information ${frenchAgency(agency).of}`,
+	);
+}
+
+/**
  * Said where a vehicle's next stop would be when the provider declaration says the city's live
  * feed gives none: the gap is the agency's, not Transit's.
  */

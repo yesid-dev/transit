@@ -6,9 +6,10 @@ import { SvelteMap, SvelteSet, SvelteURLSearchParams } from 'svelte/reactivity';
 import type { DateWindow } from '#lib/record/window.ts';
 import { getRecordRecovered, getRecordRetry, getRecordRetryWindow } from './recordPatience.ts';
 import { readingPaths, withReadings, type RecoveryScreen } from './recordReadings.ts';
+import { RECOVERY_DELAYS_MS, RETRY_WINDOW_MAX_MS } from './recordRetrySteps.ts';
 
 /** After the page's readings settle: ask again after about 5 s, then 15 s, then stop. */
-export const RECOVERY_DELAYS_MS = [5_000, 15_000];
+export { RECOVERY_DELAYS_MS };
 /** "Try again" asks at once, then follows the same steps. */
 const TRY_AGAIN_DELAYS_MS = [0, ...RECOVERY_DELAYS_MS];
 const RECOVERY_REQUEST_MS = 50_000;
@@ -99,7 +100,7 @@ export function recoverReadings<T extends object>(
 		function rememberWindow(path: string, result: Settled) {
 			const delay = result.retryAfterMs;
 			if (result.kind === 'busy' && delay !== undefined && Number.isFinite(delay))
-				windows.set(path, Date.now() + Math.min(60_000, Math.max(0, delay)));
+				windows.set(path, Date.now() + Math.min(RETRY_WINDOW_MAX_MS, Math.max(0, delay)));
 		}
 
 		function queue(path: string, attempt: number) {

@@ -8,9 +8,12 @@ import type {
 import {
 	compactServiceDay,
 	countedUnit,
+	noLineInFeed,
+	notInFeed,
 	recordDate,
 	recordPercent,
 	singularCount,
+	type AgencyName,
 } from '#lib/site/presenter.ts';
 import { choose, tally } from '../record/recordText.ts';
 
@@ -299,9 +302,11 @@ export function gpsAnomalyKindLabel(kind: GpsIntegrityExample['kind'], locale: L
 	}
 }
 
+/** `agency` names whose feed a flagged reading's missing line is missing from. */
 export function gpsIntegritySummary(
 	answer: GpsIntegrityAnswer,
 	locale: Locale,
+	agency: AgencyName | null = null,
 ): {
 	sentence: string | null;
 	facts: HealthFact[];
@@ -310,7 +315,10 @@ export function gpsIntegritySummary(
 		label: string;
 		kind: string;
 		vehicle: string;
+		/** The line, or whose feed left it out. */
 		line: string;
+		/** The line as a phrase in a sentence: "Line 51", or "No line in … feed". */
+		linePhrase: string;
 		detail: string;
 	}[];
 	sample: string | null;
@@ -410,7 +418,11 @@ export function gpsIntegritySummary(
 			label: recordDate(ex.service_date, locale),
 			kind: gpsAnomalyKindLabel(ex.kind, locale),
 			vehicle: ex.vehicle_label ?? ex.vehicle_id,
-			line: ex.route_id ?? choose(locale, 'Unknown', 'Inconnue'),
+			line: ex.route_id ?? notInFeed(agency, locale),
+			linePhrase:
+				ex.route_id === null
+					? noLineInFeed(agency, locale)
+					: choose(locale, `Line ${ex.route_id}`, `Ligne ${ex.route_id}`),
 			detail,
 		};
 	});

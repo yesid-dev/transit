@@ -5,6 +5,8 @@ import {
 	liveStatusWords,
 	longDate,
 	minuteReading,
+	missingVehicleDetail,
+	noOccupancyInformation,
 	recordDate,
 	recordPercent,
 	recordRatio,
@@ -21,7 +23,7 @@ import type { RecordMeasure, RecordSeries } from '#lib/server/engine.ts';
 import { addIsoDays } from '#lib/record/selection.ts';
 import { recordState } from '#lib/features/record/recordStates.ts';
 import type { Vehicle } from '#lib/schemas/index.ts';
-import { STATUS_LABELS } from '#lib/providers/enumLabels.ts';
+import { OCCUPANCY_LABELS, STATUS_LABELS } from '#lib/providers/enumLabels.ts';
 
 export const assignmentCaution = {
 	en: 'A vehicle’s lateness mostly reflects the lines and hours it is assigned to.',
@@ -82,6 +84,31 @@ export const sectionTitles = {
 	completion: ['Unfinished trips', 'Trajets non terminés'],
 	punctuality: ['On-time record', 'Bilan de ponctualité'],
 } as const;
+
+/**
+ * The vehicle's room on board as its report gives it: a level, a state past the five levels
+ * (not accepting passengers, not boardable, or the agency's own "no information"), or a share.
+ * Missing, it names the agency only when the declaration says its feed leaves room on board out.
+ */
+export function roomOnBoardReading(
+	vehicle: Pick<Vehicle, 'occupancy' | 'occupancy_state' | 'occupancy_percentage'>,
+	locale: Locale,
+	gap: { agency?: AgencyName | null; unpublished?: readonly string[] } = {},
+): string {
+	if (vehicle.occupancy) return OCCUPANCY_LABELS[locale][vehicle.occupancy];
+	if (vehicle.occupancy_state === 'not_accepting')
+		return choose(locale, 'Not accepting passengers', 'N’accepte pas de passagers');
+	if (vehicle.occupancy_state === 'not_boardable')
+		return choose(locale, 'Cannot be boarded', 'Embarquement impossible');
+	// A real share wins over the "no data" level sent with it.
+	if (vehicle.occupancy_percentage != null) {
+		const share = intl.number(locale).format(vehicle.occupancy_percentage);
+		return choose(locale, `${share}% full`, `Occupé à ${share}\u00a0%`);
+	}
+	if (vehicle.occupancy_state === 'no_data')
+		return noOccupancyInformation(gap.agency ?? null, locale);
+	return missingVehicleDetail('room-on-board', locale, gap);
+}
 
 export function vehicleStatus(vehicle: Pick<Vehicle, 'status'>, locale: Locale) {
 	return vehicle.status === 'on_time'

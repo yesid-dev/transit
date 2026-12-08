@@ -31,7 +31,9 @@ test('Alerts Record and Live now use no legacy requests across load and refresh'
 
 	await page.goto('/alerts?provider=stm&frameMode=live');
 	await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
-	await expect(page.locator('#alerts-window')).toContainText('0 notices are in effect now.');
+	await expect(page.locator('#alerts-window')).toContainText(
+		'0 distinct notices are in effect now.',
+	);
 	expect(captures).toEqual([]);
 	expect((await refreshAlertsCapture(page)).ok()).toBe(true);
 	expect(captures).toEqual(['/api/live?city=stm']);
@@ -47,8 +49,12 @@ test('Alerts Record streams a count, breakdowns and the first page of agency mes
 	await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 	await expect(page.getByRole('heading', { name: 'Avis de service', level: 1 })).toBeVisible();
 	const answer = page.locator('#answer');
-	await expect(answer).toContainText('213 avis étaient en vigueur à un moment donné à ces dates.');
-	await expect(answer).toContainText(/213 avis\. La STM les a publiés 1\s707 fois\./);
+	await expect(answer).toContainText(
+		'213 avis distincts étaient en vigueur à un moment donné à ces dates.',
+	);
+	await expect(answer).toContainText(
+		/213 avis distincts\. La STM les a publiés 1\s707 fois, en comptant chaque copie et chaque version\./,
+	);
 	await expect(answer).not.toContainText('12,5');
 	await expect(page.getByRole('heading', { name: 'Par effet', exact: true })).toBeVisible();
 	await expect(page.getByText('Aucun effet n’est indiqué pour ces avis.')).toBeVisible();
@@ -72,10 +78,10 @@ test('Alerts Record streams a count, breakdowns and the first page of agency mes
 	await expect(messages.getByRole('heading', { name: 'Avis sans texte' })).toBeVisible();
 	await expect(messages.getByText(/Votre arrêt|anonymous:|Inconnu/)).toHaveCount(0);
 	await expect(messages.getByText('du 14 au 20 nov. 2026', { exact: true }).first()).toBeVisible();
-	await expect(messages.getByRole('status')).toHaveText('5 sur 213 avis');
+	await expect(messages.getByRole('status')).toHaveText('5 sur 213 formulations d’avis');
 	await expect(messages).not.toContainText(/1\s707/);
 	await messages.getByRole('button', { name: 'Afficher 5 de plus' }).click();
-	await expect(messages.getByRole('status')).toHaveText('10 sur 213 avis');
+	await expect(messages.getByRole('status')).toHaveText('10 sur 213 formulations d’avis');
 	await expect(messages.locator('ul > li').nth(5)).toBeFocused();
 
 	await answer.getByRole('button', { name: 'Citer', exact: true }).click();
@@ -107,8 +113,12 @@ test('Alerts Record streams a count, breakdowns and the first page of agency mes
 
 	const duplicate = stmAlertId(14);
 	await page.goto(`/alerts?${period}#alert-${encodeURIComponent(duplicate)}`);
-	await expect(answer).toContainText('213 notices were in effect at some point in these dates.');
-	await expect(answer).toContainText('213 notices. STM published them 1,707 times.');
+	await expect(answer).toContainText(
+		'213 distinct notices were in effect at some point in these dates.',
+	);
+	await expect(answer).toContainText(
+		'213 distinct notices. STM published them 1,707 times, counting every copy and version.',
+	);
 	const grouped = page.locator(`[id="alert-${duplicate}"]`).locator('xpath=ancestor-or-self::li');
 	await expect(grouped.getByRole('heading')).toHaveText('Stop 52997 is closed during roadworks.');
 	for (const number of ['34', '125', '353']) {
@@ -138,8 +148,10 @@ test('Alerts Record streams a count, breakdowns and the first page of agency mes
 	);
 	await stop.press('Enter');
 	await expect(page).toHaveURL(/route=24.*stop=51234/);
-	await expect(filter.getByText(/^\d+ notices?$/)).not.toHaveText('213 notices');
-	await expect(messages.getByRole('status')).toHaveText(/Showing [1-9]\d* of [1-9]\d* notices?/);
+	await expect(filter.getByText(/^\d+ notice wordings?$/)).not.toHaveText('213 notice wordings');
+	await expect(messages.getByRole('status')).toHaveText(
+		/Showing [1-9]\d* of [1-9]\d* notice wordings?/,
+	);
 
 	await page.reload();
 	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
@@ -147,7 +159,7 @@ test('Alerts Record streams a count, breakdowns and the first page of agency mes
 	await expect(line).toHaveValue(/24.*Sherbrooke/);
 	await filter.getByRole('button', { name: 'Clear', exact: true }).click();
 	await expect(page).not.toHaveURL(/(?:route|stop)=/);
-	await expect(filter.getByText('213 notices', { exact: true })).toBeVisible();
+	await expect(filter.getByText('213 notice wordings', { exact: true })).toBeVisible();
 });
 
 for (const [width, height] of [
@@ -181,7 +193,7 @@ test('Alerts Record shows the engine message limit and OC Transpo has no alert t
 	const long = period.replace('2026-11-14', '2026-11-13');
 	await page.goto(`/alerts?${long}`);
 	await expect(page.locator('#answer')).toContainText(
-		'1,707 notices were in effect at some point in these dates.',
+		'1,707 distinct notices were in effect at some point in these dates.',
 	);
 	await expect(page.locator('#messages')).toContainText(
 		'To see the notices, choose a period of 7 days or fewer.',
@@ -210,7 +222,7 @@ test('Alerts Record shows an answer while agency messages are still calculating'
 		waitUntil: 'commit',
 	});
 	await expect(page.locator('#answer')).toContainText(
-		'notices were in effect at some point in these dates.',
+		'distinct notices were in effect at some point in these dates.',
 	);
 	await expect(page.locator('#messages [data-record-pending][aria-busy="true"]')).toHaveCount(1);
 	await expect(page.locator('#messages')).toContainText('Still calculating…');

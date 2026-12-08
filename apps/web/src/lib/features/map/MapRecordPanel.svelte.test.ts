@@ -553,7 +553,8 @@ it('shows decoupled Near Me location bar, nearby stops with Record readings, and
 		'Near 5333 Avenue Casgrain',
 	);
 	const nearby = view.container.querySelector('[data-slot="map-nearby-stops"]')!;
-	expect(nearby).toHaveTextContent('31.2%');
+	// The near bar draws at once; the stop's reading follows the Record answer.
+	await waitFor(() => expect(nearby).toHaveTextContent('31.2%'));
 	expect(nearby).toHaveTextContent('120 m');
 	const firstLink = nearby.querySelector('a[data-map-row-name]')!.getAttribute('href');
 	expect(firstLink).toContain('/stop/s1?');
@@ -935,4 +936,192 @@ it('forwards canonical day_type/time_band and legacy/custom hour cuts from the U
 	expect(customParams.get('day_type')).toBe('weekend');
 	expect(customParams.get('hour_from')).toBe('22');
 	expect(customParams.get('hour_to')).toBe('6');
+});
+
+it.each([
+	[
+		'en',
+		'Waiting for a turn. The map asks again in a few seconds.',
+		'The record is temporarily unavailable.',
+		'Try again',
+	],
+	[
+		'fr',
+		'En attente de votre tour. La carte redemande dans quelques secondes.',
+		'Le bilan est temporairement indisponible.',
+		'Réessayer',
+	],
+] as const)(
+	'waits for a turn when the Record is busy, tells the map, then loads (%s)',
+	async (locale, waitingText, unavailableText, tryAgain) => {
+		vi.useFakeTimers();
+		// No jitter: the steps land exactly on their seconds.
+		const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+		try {
+			const answer = {
+				measure: 'late',
+				stop: ['a'],
+				state: [3],
+				sample: [40],
+				value: [300],
+				evidence: { days_not_measured: [] },
+			};
+			const busy = () =>
+				Response.json({ state: 'busy' }, { status: 503, headers: { 'retry-after': '8' } });
+			let busyReplies = 1;
+			const fetch = vi.fn(async (url: string) => {
+				if (url.startsWith('/api/corridor-map')) return new Response(null, { status: 404 });
+				if (busyReplies > 0) {
+					busyReplies -= 1;
+					return busy();
+				}
+				return Response.json(answer);
+			});
+			vi.stubGlobal('fetch', fetch);
+			const onstatus = vi.fn();
+			const ondata = vi.fn();
+			const view = render(MapRecordPanelHarness, {
+				props: {
+					...panelProps,
+					layer: 'stops',
+					locale,
+					stops: [{ id: 'a', name: 'Alpha', lon: -73.6, lat: 45.5 }],
+					onstatus,
+					ondata,
+				} as never,
+			});
+			const record = () =>
+				fetch.mock.calls.filter(([url]) => String(url).startsWith('/api/map-record'));
+
+			await vi.advanceTimersByTimeAsync(0);
+			expect(view.container.querySelector('[data-slot="map-record-waiting"]')).toHaveTextContent(
+				waitingText,
+			);
+			expect(view.container.querySelector('[data-slot="map-record-unavailable"]')).toBeNull();
+			expect(onstatus).toHaveBeenLastCalledWith({ text: waitingText, retry: null });
+			// The map shows this state at once rather than holding its loading screen.
+			expect(ondata).toHaveBeenLastCalledWith(true);
+			// The Record asked for 8 s: nothing is asked again before its turn.
+			await vi.advanceTimersByTimeAsync(7_000);
+			expect(record()).toHaveLength(1);
+			await vi.advanceTimersByTimeAsync(1_000);
+			expect(record()).toHaveLength(2);
+			expect(view.container.querySelector('[data-slot="map-record-waiting"]')).toBeNull();
+			expect(onstatus).toHaveBeenLastCalledWith(null);
+
+			// Busy on every step (asks at 0, 8 and 23 s): the honest end state, and one way to ask
+			// again once the last 8 s window has closed, at 31 s.
+			busyReplies = 3;
+			await view.rerender({
+				...panelProps,
+				period: { from: '2026-11-22', to: '2026-11-22', preset: null },
+				layer: 'stops',
+				locale,
+				stops: [{ id: 'a', name: 'Alpha', lon: -73.6, lat: 45.5 }],
+				onstatus,
+			} as never);
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(
+				view.container.querySelector('[data-slot="map-record-unavailable"]'),
+			).toHaveTextContent(unavailableText);
+			expect(onstatus).toHaveBeenLastCalledWith({ text: unavailableText, retry: null });
+			const button = Array.from(view.container.querySelectorAll('button')).find(
+				(element) => element.textContent?.trim() === tryAgain,
+			);
+			expect(button).toBeDisabled();
+			await vi.advanceTimersByTimeAsync(1_000);
+			expect(button).toBeEnabled();
+			expect(onstatus).toHaveBeenLastCalledWith({
+				text: unavailableText,
+				retry: expect.any(Function),
+			});
+			expect(record()).toHaveLength(5);
+			await fireEvent.click(button!);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(view.container.querySelector('[data-slot="map-record-unavailable"]')).toBeNull();
+			expect(record()).toHaveLength(6);
+		} finally {
+			random.mockRestore();
+			vi.useRealTimers();
+		}
+	},
+);
+
+it('opens "Try again" once the last window has passed, even if the clock steps back meanwhile', async () => {
+	vi.useFakeTimers();
+	const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+	try {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string) =>
+				url.startsWith('/api/corridor-map')
+					? new Response(null, { status: 404 })
+					: Response.json({ state: 'busy' }, { status: 503, headers: { 'retry-after': '8' } }),
+			),
+		);
+		const view = render(MapRecordPanelHarness, {
+			props: {
+				...panelProps,
+				layer: 'stops',
+				locale: 'en',
+				stops: [{ id: 'a', name: 'Alpha', lon: -73.6, lat: 45.5 }],
+			} as never,
+		});
+		// Asks at 0, 8 and 23 s; the last 8 s window closes at 31 s.
+		await vi.advanceTimersByTimeAsync(23_000);
+		const button = () =>
+			Array.from(view.container.querySelectorAll('button')).find(
+				(element) => element.textContent?.trim() === 'Try again',
+			);
+		expect(button()).toBeDisabled();
+		// The wall clock steps back 5 s before the window closes.
+		vi.setSystemTime(Date.now() - 5_000);
+		await vi.advanceTimersByTimeAsync(8_000);
+		expect(button()).toBeEnabled();
+	} finally {
+		random.mockRestore();
+		vi.useRealTimers();
+	}
+});
+
+it('holds "Try again" for the whole window on a second busy failure after the clock steps back', async () => {
+	vi.useFakeTimers();
+	const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+	try {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string) =>
+				url.startsWith('/api/corridor-map')
+					? new Response(null, { status: 404 })
+					: Response.json({ state: 'busy' }, { status: 503, headers: { 'retry-after': '8' } }),
+			),
+		);
+		const view = render(MapRecordPanelHarness, {
+			props: {
+				...panelProps,
+				layer: 'stops',
+				locale: 'en',
+				stops: [{ id: 'a', name: 'Alpha', lon: -73.6, lat: 45.5 }],
+			} as never,
+		});
+		const button = () =>
+			Array.from(view.container.querySelectorAll('button')).find(
+				(element) => element.textContent?.trim() === 'Try again',
+			)!;
+		// First failure: asks at 0, 8 and 23 s; "Try again" opens at 31 s.
+		await vi.advanceTimersByTimeAsync(31_000);
+		expect(button()).toBeEnabled();
+		// The wall clock steps back by more than a whole cycle, then the visitor asks again.
+		vi.setSystemTime(Date.now() - 60_000);
+		await fireEvent.click(button());
+		await vi.advanceTimersByTimeAsync(23_000);
+		expect(button()).toBeDisabled();
+		await vi.advanceTimersByTimeAsync(7_000);
+		expect(button()).toBeDisabled();
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(button()).toBeEnabled();
+	} finally {
+		random.mockRestore();
+		vi.useRealTimers();
+	}
 });

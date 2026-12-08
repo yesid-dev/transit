@@ -303,6 +303,43 @@ for (const [label, params] of [
 	});
 }
 
+test('a busy Record answer waits for a turn on the map itself, then loads', async ({ page }) => {
+	await recordMapFixture(page);
+	// Busy until the map says it is waiting; the next ask after that is answered.
+	let busy = true;
+	const busyAt: number[] = [];
+	let answeredAt = 0;
+	await page.route('**/api/map-record?**', async (route) => {
+		if (busy) {
+			busyAt.push(Date.now());
+			return route.fulfill({
+				status: 503,
+				headers: { 'retry-after': '1', 'cache-control': 'no-store' },
+				json: { state: 'busy' },
+			});
+		}
+		answeredAt ||= Date.now();
+		return route.fallback();
+	});
+	await page.goto(`/map?${recordMapPeriod}&mapLayer=stops`);
+	const waiting = 'Waiting for a turn. The map asks again in a few seconds.';
+	const phone = page.viewportSize()!.width < 1024;
+	// On a phone the results sit in a closed sheet, so the map itself says it is waiting.
+	const notice = phone
+		? page.locator('[data-slot="map-record-status"]')
+		: page.locator('[data-slot="map-record-waiting"]:visible');
+	// The panel asks once the map has loaded, which takes longer on a cold desktop page.
+	await expect(notice).toHaveText(waiting, { timeout: 15_000 });
+	await expect(page.getByText('The record is temporarily unavailable.')).toHaveCount(0);
+	busy = false;
+	await expect(notice).toHaveCount(0, { timeout: 25_000 });
+	// Asked again on the Record pages' first step, never at once.
+	expect(answeredAt - busyAt.at(-1)!).toBeGreaterThanOrEqual(4_500);
+	await openMapInView(page);
+	await expect(page.locator('[data-slot="map-record-unavailable"]')).toHaveCount(0);
+	await expect(page.locator('[data-slot="map-record-status"]')).toHaveCount(0);
+});
+
 test('the corridor layer still asks for a line when the engine refuses the network', async ({
 	page,
 }) => {

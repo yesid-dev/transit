@@ -13,7 +13,12 @@
 	import { localizeHref } from '#lib/i18n/routing.ts';
 	import { foldSearchText } from '#lib/search/normalize.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
-	import { alertPaging, noticeCount, noticeLineName } from '#lib/site/presenter.ts';
+	import {
+		alertPaging,
+		noticeCount,
+		noticeLineName,
+		noticeWordingCount,
+	} from '#lib/site/presenter.ts';
 	import { agencyMessageLink, sortAgencyMessages } from '#lib/site/agencyMessages.ts';
 	import { compareLineLabels } from '#lib/site/lineOrder.ts';
 	import {
@@ -34,6 +39,7 @@
 		timeZone,
 		live,
 		pageSize = 12,
+		counted = 'notices',
 	}: {
 		cards: AlertCard[];
 		locale: Locale;
@@ -41,7 +47,10 @@
 		timeZone?: string;
 		live: boolean;
 		pageSize?: number;
+		/** What one entry is: a notice, or (in the archive) one wording of a notice. */
+		counted?: 'notices' | 'wordings';
 	} = $props();
+	const unit = $derived(counted === 'wordings' ? noticeWordingCount : noticeCount);
 
 	const display = transitDisplay();
 	const t = (en: string, fr: string) => choose(locale, en, fr);
@@ -125,12 +134,12 @@
 				: pageSize,
 		),
 	);
-	const labels = $derived(alertPaging(locale, true));
+	const labels = $derived(alertPaging(locale, unit));
 
 	let list = $state<HTMLUListElement>();
 	let lastJump: string | null = null;
 	const anchor = (id: string) => `alert-${id}`;
-	const resultCount = $derived(noticeCount(ordered.length, locale));
+	const resultCount = $derived(unit(ordered.length, locale));
 
 	$effect(() => {
 		if (!target) lastJump = null;
