@@ -27,10 +27,6 @@ def clean_default_settings_env(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_settings_defaults(clean_default_settings_env: None) -> None:
     settings = Settings(_env_file=None)
 
-    assert settings.APP_ENV == "local"
-    assert settings.LOG_LEVEL == "INFO"
-    assert settings.PROVIDER_TIMEZONE == "America/Toronto"
-    assert settings.STM_PROVIDER_ID == "stm"
     assert settings.BRONZE_STORAGE_BACKEND == "local"
     assert settings.BRONZE_LOCAL_ROOT == "./data/bronze"
     assert settings.BRONZE_S3_ENDPOINT is None

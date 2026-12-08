@@ -468,10 +468,6 @@ export function renderedPointColumnHeights(map: MapLibreMap) {
 	return activeColumns.get(map)?.heights() ?? [];
 }
 
-export function renderedPointColumnMarks(map: MapLibreMap): PointColumnRenderMark[] {
-	return activeColumns.get(map)?.marks() ?? [];
-}
-
 export function pickPointColumnMesh(
 	map: MapLibreMap,
 	point: ScreenPoint,

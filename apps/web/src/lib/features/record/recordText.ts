@@ -152,16 +152,6 @@ export function countedRecordDays(evidence: EvidenceDays, locale: Locale) {
 	return countedUnit(included, 'day', locale);
 }
 
-export function periodCoverage(evidence: EvidenceDays, locale: Locale) {
-	const days = tally(selectedDays(evidence), locale);
-	const included = tally(evidence.days_included.length, locale);
-	return choose(
-		locale,
-		`${included} of ${days} selected days included`,
-		`Jours inclus (${included} sur ${days})`,
-	);
-}
-
 export function withCoverage(reading: string, evidence: RateEvidence, locale: Locale) {
 	const coverage = coverageText(evidence, locale);
 	return [reading, coverage].filter(Boolean).join(' · ');

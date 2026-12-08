@@ -2,7 +2,7 @@ import { intl, type Locale } from '#lib/i18n/index.ts';
 import type { FinderCell } from '#lib/server/engine.ts';
 import { createLineDirectory } from '#lib/site/lineDirectory.ts';
 import { compareLineLabels } from '#lib/site/lineOrder.ts';
-import { routeNameFallback } from '#lib/site/absence.ts';
+import { routeNameFallback } from '#lib/site/nameFallback.ts';
 import { lineIsScheduleOnly } from '#lib/site/providerCapabilities.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import type { RouteIndexEntry } from '#lib/schemas/routes_index.ts';

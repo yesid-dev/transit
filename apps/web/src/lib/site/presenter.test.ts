@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { routeNameFallback } from './absence.ts';
+import { routeNameFallback } from './nameFallback.ts';
 import { createLineDirectory } from './lineDirectory.ts';
 import {
 	dataFilesSummary,

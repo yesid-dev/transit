@@ -411,7 +411,6 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 	};
 }
 
-export type MapSelectionSession = ReturnType<typeof createMapSelectionSession>;
 export type {
 	MapSelection,
 	MapSelectionDetail,

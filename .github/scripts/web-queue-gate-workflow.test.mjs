@@ -226,7 +226,6 @@ function sealed(f) {
       target: "production",
       public_env: {
         PUBLIC_SITE_ORIGIN: "https://transit.yesid.dev",
-        PUBLIC_V1_BASE: "https://data.yesid.dev/v1",
         PUBLIC_INDEXING: "true",
       },
       tools: {
@@ -266,7 +265,6 @@ test("real sealed-artifact preflight works without dependencies and never weaken
           ...f.env,
           TRANSIT_BUILD_TARGET: "production",
           PUBLIC_SITE_ORIGIN: "https://transit.yesid.dev",
-          PUBLIC_V1_BASE: "https://data.yesid.dev/v1",
           PUBLIC_INDEXING: "true",
           TRANSIT_EXPECTED_MANIFEST_SHA256: proof.manifest_sha256,
           TRANSIT_PRODUCER_ATTEMPT: "1",

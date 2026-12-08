@@ -5,8 +5,6 @@ export const DEFAULT_SITE_ORIGIN = 'https://transit.yesid.dev';
 export interface PublicSiteConfig {
 	readonly siteOrigin: string;
 	readonly indexing: boolean;
-	readonly providerShortName?: string;
-	readonly providerCity?: string;
 	readonly twitterSite?: string;
 	readonly twitterCreator?: string;
 	readonly author?: string;
@@ -48,8 +46,6 @@ export function readPublicSiteConfig(): PublicSiteConfig {
 	return {
 		siteOrigin: normalizeSiteOrigin(env.PUBLIC_SITE_ORIGIN),
 		indexing: parsePublicBoolean(env.PUBLIC_INDEXING, true),
-		providerShortName: normalizeOptionalText(env.PUBLIC_PROVIDER_SHORT_NAME),
-		providerCity: normalizeOptionalText(env.PUBLIC_PROVIDER_CITY),
 		twitterSite: normalizeTwitterHandle(env.PUBLIC_TWITTER_SITE),
 		twitterCreator: normalizeTwitterHandle(env.PUBLIC_TWITTER_CREATOR),
 		author: normalizeOptionalText(env.PUBLIC_SITE_AUTHOR),

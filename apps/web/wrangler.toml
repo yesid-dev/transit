@@ -33,9 +33,6 @@ PUBLIC_INDEXING = "true"
 PUBLIC_PLAUSIBLE_DOMAIN = "transit.yesid.dev"
 PUBLIC_CF_BEACON_TOKEN = ""
 PUBLIC_VITALS_ENABLED = ""
-# Default-provider SEO identity when the selected city is unavailable.
-PUBLIC_PROVIDER_SHORT_NAME = "STM"
-PUBLIC_PROVIDER_CITY = "Montréal"
 # Social / authorship identity for the document head (Twitter card + author meta).
 # AUTHOR is the human byline; the @handles drive twitter:site / twitter:creator.
 # Leave a handle empty to omit that tag gracefully (no empty meta is emitted).
@@ -84,8 +81,6 @@ PUBLIC_SITE_STAGE = "staging"
 QUESTION_PROXY_ORIGIN = "https://data1.yesid.dev"
 PUBLIC_CF_BEACON_TOKEN = ""
 PUBLIC_VITALS_ENABLED = ""
-PUBLIC_PROVIDER_SHORT_NAME = "STM"
-PUBLIC_PROVIDER_CITY = "Montréal"
 PUBLIC_SITE_AUTHOR = "Yesid"
 PUBLIC_TWITTER_SITE = ""
 PUBLIC_TWITTER_CREATOR = ""

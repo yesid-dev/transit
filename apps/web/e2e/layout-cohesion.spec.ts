@@ -47,11 +47,6 @@ for (const provider of ['stm', 'octranspo'])
 					await page.setViewportSize({ width, height: 900 });
 					await page.clock.setFixedTime(epoch + 30000);
 					await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
-					await page.route('**/v1/**', async (route) => {
-						const url = new URL(route.request().url());
-						url.pathname = '/__layout/fresh' + url.pathname;
-						await route.fulfill({ response: await route.fetch({ url: url.href }) });
-					});
 					for (const [kind, path] of [
 						['line', '/lines/' + line],
 						['stop', '/stop/' + stop],

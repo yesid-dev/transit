@@ -1,7 +1,6 @@
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import type { RouteStop } from '#lib/schemas/route.ts';
 
-export const compassPoint = /^(est|ouest|nord|sud|east|west|north|south)$/iu;
 /** A compass headsign, alone or with the street it runs on ("Est", "Est via Jarry"). */
 export const compassSign = /^(est|ouest|nord|sud|east|west|north|south)(\s+via\s+\S.*)?$/iu;
 /**

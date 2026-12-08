@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from './layout-test';
 import { expectLayout } from './layout-debt';
-import { forwardRoute } from './layout-helpers';
 import { navPillCopy } from '../src/lib/i18n/messages';
 import { headerSearchCopy } from '../src/lib/components/shell/headerSearch.copy';
 import { localizeHref } from '../src/lib/i18n/routing';
@@ -63,14 +62,6 @@ for (const locale of ['en', 'fr'] as const)
 			const addressesArrive = new Promise<void>((resolve) => (release = resolve));
 			await page.clock.setFixedTime(epoch + 30_000);
 			await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
-			// Like every layout spec with data: WebKit refuses the data origin unless Playwright serves it.
-			await page.route('**/v1/**', (route) =>
-				forwardRoute(page, async () => {
-					const url = new URL(route.request().url());
-					url.pathname = `/__layout/fresh${url.pathname.replace('/octranspo/', '/stm/')}`;
-					await route.fulfill({ response: await route.fetch({ url: url.href }) });
-				}),
-			);
 			await page.route('**/api/geocode**', async (route) => {
 				await addressesArrive;
 				await route.fulfill({ json: { results: [{ ...address, precision: 'address' }] } });

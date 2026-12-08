@@ -15,7 +15,7 @@ import {
 	type RGB,
 	type ScreenPoint,
 } from './recordWebgl';
-import { pickPointColumnMesh, renderedPointColumnHeights } from './pointColumnLayer';
+import { pickPointColumnMesh } from './pointColumnLayer';
 
 const layerId = 'record-map-corridor-mesh';
 const stride = 11;
@@ -370,12 +370,6 @@ const pickers = new WeakMap<
 	(point: ScreenPoint, minHitRadiusPx?: number) => string | undefined
 >();
 const colourUpdaters = new WeakMap<MapLibreMap, (colours: ReadonlyMap<string, RGB>) => void>();
-
-export function renderedCorridorHeights(map: MapLibreMap) {
-	const corridors = rendered.get(map);
-	if (corridors) return corridors();
-	return renderedPointColumnHeights(map);
-}
 
 export function pickCorridorMesh(map: MapLibreMap, point: ScreenPoint, minHitRadiusPx?: number) {
 	return (

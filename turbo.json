@@ -10,7 +10,7 @@
 				"!**/.env.local",
 				"!**/.env.*.local"
 			],
-			"env": ["PUBLIC_V1_BASE", "PUBLIC_V1_PROVIDER", "PUBLIC_SITE_ORIGIN", "PUBLIC_INDEXING"]
+			"env": ["PUBLIC_V1_PROVIDER", "PUBLIC_SITE_ORIGIN", "PUBLIC_INDEXING"]
 		},
 		"test": {
 			"dependsOn": ["^build"],

@@ -12,6 +12,7 @@
 	import { actionSheetLayout } from '#lib/components/shared/actionSheetLayout.svelte.ts';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { localizeHref } from '#lib/i18n/routing.ts';
+	import { transitTerms } from '#lib/i18n/transitTerms.copy.ts';
 	import { carryFrameState } from '#lib/site/frameState.ts';
 	import { readRecordPageStamp, recordPrints } from '#lib/site/recordPageStampContext.ts';
 	import ChartDatumPopover from '#lib/components/dataviz/chart/ChartDatumPopover.svelte';
@@ -152,7 +153,7 @@
 		<CopyButton
 			size="compact"
 			text={href}
-			label={fr ? 'Copier le lien' : 'Copy link'}
+			label={transitTerms[locale].action.copyLink}
 			copiedLabel={fr ? 'Copié' : 'Copied'}
 			announcement={fr ? 'Lien copié.' : 'Link copied.'}
 			failedLabel={fr ? 'Copiez le lien ci-dessous.' : 'Copy the link below.'}

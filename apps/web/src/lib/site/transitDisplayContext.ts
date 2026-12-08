@@ -1,6 +1,6 @@
 import { getContext, setContext } from 'svelte';
 import { getLocale } from '#lib/i18n/index.ts';
-import { routeNameFallback } from './absence';
+import { routeNameFallback } from './nameFallback';
 import { createLineDirectory, type LineDirectory } from './lineDirectory';
 import { directionLabel, directionName, towardReading } from './presenter';
 import { formatTransitName } from './transitDisplay';

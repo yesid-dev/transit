@@ -63,11 +63,6 @@ for (const locale of ['en', 'fr'] as const)
 	for (const width of [320, 360, 390, 768, 1024, 1206, 1280] as const)
 		test(`${locale} ${width}px header holds still through hydration`, async ({ page }) => {
 			await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
-			await page.route('**/v1/**', async (route) => {
-				const url = new URL(route.request().url());
-				url.pathname = '/__layout/fresh' + url.pathname;
-				await route.fulfill({ response: await route.fetch({ url: url.href }) });
-			});
 			// Only the app's scripts wait (CSS shares their folder): the server markup is measured
 			// with its styles and fonts.
 			const scripts = heldScripts();

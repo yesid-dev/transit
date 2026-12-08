@@ -9,11 +9,6 @@ export const historyDepthCopy = defineCopy({
 		limits:
 			'Additive groups combine their underlying counts across days; this does not mean averaging daily percentages. Daily-only values stay separate. In particular, daily percentiles cannot be averaged or pooled into a percentile for another period.',
 		unknown: 'Not published',
-		noList: 'The history date list is not published. The available depth is unknown, not zero.',
-		noInventory:
-			'No metric-group history inventory is published for this dimension. That does not mean zero history.',
-		noGaps: 'No missing days declared',
-		unknownGaps: 'Missing days not published',
 		retained:
 			'The date list could not be refreshed. Showing the last list loaded here; its publication details are below.',
 		first: 'First date',
@@ -35,12 +30,6 @@ export const historyDepthCopy = defineCopy({
 		limits:
 			'Les groupes additifs combinent leurs décomptes sous-jacents sur plusieurs jours\u00a0; il ne s’agit pas de faire la moyenne des pourcentages quotidiens. Les valeurs quotidiennes restent distinctes. En particulier, les centiles quotidiens ne peuvent être moyennés ni regroupés pour obtenir le centile d’une autre période.',
 		unknown: 'Non publié',
-		noList:
-			'La liste des dates historiques n’est pas publiée. La profondeur disponible est inconnue, et non nulle.',
-		noInventory:
-			'Aucun inventaire historique par groupe de mesures n’est publié pour cette dimension. Cela ne signifie pas zéro historique.',
-		noGaps: 'Aucun jour manquant déclaré',
-		unknownGaps: 'Jours manquants non publiés',
 		retained:
 			'La liste des dates n’a pas pu être actualisée. Voici la dernière liste chargée ici\u00a0; ses détails de publication figurent ci-dessous.',
 		first: 'Première date',

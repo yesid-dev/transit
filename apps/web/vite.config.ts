@@ -156,7 +156,12 @@ export default defineConfig(
 					extends: true,
 					test: {
 						name: 'data',
-						include: ['src/lib/**/*.test.ts', 'src/params.test.ts', 'src/tests/**/*.test.ts'],
+						include: [
+							'src/lib/**/*.test.ts',
+							'src/params.test.ts',
+							'src/tests/**/*.test.ts',
+							'tools/**/*.test.ts',
+						],
 						exclude: [
 							'src/lib/components/**',
 							'src/lib/stores/**',

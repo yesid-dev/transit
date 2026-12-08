@@ -301,7 +301,7 @@ describe('rider page titles', () => {
 		async (locale) => {
 			const { linePageTitle, stopPageTitle } = await import('./riderPageTitle');
 			const { createLineDirectory } = await import('../site/lineDirectory');
-			const { routeNameFallback } = await import('../site/absence');
+			const { routeNameFallback } = await import('../site/nameFallback');
 			const directory = createLineDirectory(
 				[
 					{ id: '49', short: '49', long: 'Maurice-Duplessis' },

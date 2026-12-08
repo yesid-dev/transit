@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, test } from 'vitest';
 import { pageDrawnDividers } from './record-divider-gate';
 
 test('rejects handwritten horizontal rules in markup, utilities and CSS', () => {

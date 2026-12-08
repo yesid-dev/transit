@@ -1,7 +1,6 @@
 import { test } from './layout-test';
 import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
-import { forwardRoute } from './layout-helpers';
 import { captureUrl, layoutCapture } from './capture-fixture';
 import { openMapLegend } from './map-frame-controls';
 import { defined } from '../src/tests/defined';
@@ -119,13 +118,6 @@ test('estimated vehicle draws move before the next feed poll @layout', async ({ 
 	});
 	await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
 	let vehiclePolls = 0;
-	await page.route('**/v1/**', (route) =>
-		forwardRoute(page, async () => {
-			const url = new URL(route.request().url());
-			url.pathname = `/__layout/fresh${url.pathname}`;
-			await route.fulfill({ response: await route.fetch({ url: url.href }) });
-		}),
-	);
 	await page.route(captureUrl, (route) => {
 		vehiclePolls++;
 		// S1 lies behind the eastbound vehicle. This case measures motion without a known next stop.
@@ -231,13 +223,6 @@ test('mobile detail sheet keeps its header controls above the home indicator at 
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await page.clock.setFixedTime(epoch + 30_000);
 	await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
-	await page.route('**/v1/**', (route) =>
-		forwardRoute(page, async () => {
-			const url = new URL(route.request().url());
-			url.pathname = `/__layout/fresh${url.pathname}`;
-			await route.fulfill({ response: await route.fetch({ url: url.href }) });
-		}),
-	);
 	await page.goto('/map?vehicle=layout-bus', { waitUntil: 'networkidle' });
 	const canvas = page.locator('[data-slot="vehicle-overlay"]');
 	await expect

@@ -400,18 +400,6 @@ def _latest_from_capture_state(
     return LooseCapture(captured, endpoint, family, full_key, match[2])
 
 
-def _latest(
-    raw: BronzeStorage,
-    prefix: str,
-    city: str,
-    endpoint: str,
-    family: str,
-    now: datetime,
-) -> LooseCapture | None:
-    recent = _recent(raw, prefix, city, endpoint, family, now)
-    return recent[0] if recent else None
-
-
 def _recent(
     raw: BronzeStorage,
     prefix: str,

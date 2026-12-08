@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, test } from 'vitest';
 import { recordLayoutViolations } from './lint-design';
 
 test('rejects fixed card gaps and caller-owned name widths', () => {

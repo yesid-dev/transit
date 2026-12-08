@@ -5,7 +5,6 @@ import type { AbsenceReasonKey as ServiceWindowReasonKey } from './serviceWindow
 
 export type { AbsenceReasonKey as ServiceWindowReasonKey } from './serviceWindow';
 export type { AbsenceReason, AbsenceSignals } from './serviceWindow';
-export { inferAbsenceReason } from './serviceWindow';
 
 export type ValueAbsenceKey =
 	| 'report-behind'
@@ -14,41 +13,11 @@ export type ValueAbsenceKey =
 	| 'not-reported'
 	| 'not-reporting'
 	| 'not-in-schedule'
-	| 'window-not-supplied'
 	| 'no-prediction'
-	| 'end-of-route'
 	| 'inferred'
-	| 'no-observations'
-	| 'crowding-not-available'
-	| 'thin-coverage'
-	| 'histogram-not-published'
-	| 'not-published'
-	| 'no-retained-dates'
-	| 'no-gap-inventory'
-	| 'no-declared-gaps'
-	| 'no-metric-inventory'
-	| 'no-retained-data';
+	| 'not-published';
 
 export type AbsenceReasonKey = ServiceWindowReasonKey | ValueAbsenceKey;
-
-export type Maybe<T> =
-	| { readonly known: true; readonly value: T }
-	| {
-			readonly known: false;
-			readonly reason: AbsenceReasonKey;
-			readonly params?: Readonly<Record<string, string | number>>;
-	  };
-
-export function known<T>(value: T): Maybe<T> {
-	return { known: true, value };
-}
-
-export function absent<T>(
-	reason: AbsenceReasonKey,
-	params?: Readonly<Record<string, string | number>>,
-): Maybe<T> {
-	return params ? { known: false, reason, params } : { known: false, reason };
-}
 
 type ReasonCopy = { readonly short: string; readonly why: string };
 
@@ -75,46 +44,11 @@ export const ABSENCE_COPY: Record<Locale, Record<AbsenceReasonKey, ReasonCopy>> 
 		},
 		'not-reporting': { short: 'Stale', why: 'this vehicle is not reporting' },
 		'not-in-schedule': { short: 'Unknown', why: 'not in the schedule' },
-		'window-not-supplied': { short: 'Unknown', why: 'time window not supplied' },
 		'no-prediction': { short: 'No estimate', why: 'no prediction available' },
-		'end-of-route': { short: 'End of line', why: 'no next stop, the trip has ended' },
 		inferred: { short: 'Estimated', why: 'estimated, not published directly' },
-		'no-observations': { short: 'No data', why: 'not enough readings yet' },
-		'crowding-not-available': {
-			short: 'No data',
-			why: 'Transit has no occupancy reading for this view',
-		},
-		'thin-coverage': {
-			short: 'Not enough readings',
-			why: 'delay readings for only {n} of {total} vehicles',
-		},
-		'histogram-not-published': {
-			short: 'No histogram',
-			why: 'the selected view does not publish a delay histogram',
-		},
 		'not-published': {
 			short: 'Not published',
 			why: 'this family is not listed in the retained history index',
-		},
-		'no-retained-dates': {
-			short: 'No retained dates',
-			why: 'the history index reports no published date range',
-		},
-		'no-gap-inventory': {
-			short: 'No gap inventory',
-			why: 'the history index does not publish gap details',
-		},
-		'no-declared-gaps': {
-			short: 'No declared gaps',
-			why: 'the history index reports no known gaps',
-		},
-		'no-metric-inventory': {
-			short: 'No metric inventory',
-			why: 'the history index does not publish per-metric coverage',
-		},
-		'no-retained-data': {
-			short: 'No retained data',
-			why: 'no data is retained for this range',
 		},
 	},
 	fr: {
@@ -148,46 +82,11 @@ export const ABSENCE_COPY: Record<Locale, Record<AbsenceReasonKey, ReasonCopy>> 
 		},
 		'not-reporting': { short: 'Obsolète', why: 'ce véhicule ne se signale pas' },
 		'not-in-schedule': { short: 'Inconnu', why: 'absent de l’horaire' },
-		'window-not-supplied': { short: 'Inconnu', why: 'plage horaire non fournie' },
 		'no-prediction': { short: 'Aucune estimation', why: 'aucune prévision disponible' },
-		'end-of-route': { short: 'Terminus', why: 'aucun arrêt suivant, le trajet est terminé' },
 		inferred: { short: 'Estimé', why: 'estimé, non publié directement' },
-		'no-observations': { short: 'Aucune donnée', why: 'pas assez de mesures' },
-		'crowding-not-available': {
-			short: 'Aucune donnée',
-			why: 'Transit n’a aucun relevé d’occupation pour cette vue',
-		},
-		'thin-coverage': {
-			short: 'Pas assez de relevés',
-			why: 'relevés de retard pour seulement {n} véhicules sur {total}',
-		},
-		'histogram-not-published': {
-			short: 'Aucun histogramme',
-			why: 'la vue sélectionnée ne publie pas d’histogramme des retards',
-		},
 		'not-published': {
 			short: 'Non publiée',
 			why: 'cette famille n’apparaît pas dans l’index de l’historique conservé',
-		},
-		'no-retained-dates': {
-			short: 'Aucune date conservée',
-			why: 'l’index historique ne signale aucune plage de dates publiée',
-		},
-		'no-gap-inventory': {
-			short: 'Aucun inventaire',
-			why: 'l’index historique ne publie pas le détail des lacunes',
-		},
-		'no-declared-gaps': {
-			short: 'Aucune lacune déclarée',
-			why: 'l’index historique ne signale aucune lacune connue',
-		},
-		'no-metric-inventory': {
-			short: 'Aucun détail métrique',
-			why: 'l’index historique ne publie pas la couverture par métrique',
-		},
-		'no-retained-data': {
-			short: 'Aucune donnée conservée',
-			why: 'aucune donnée n’est conservée pour cette plage',
 		},
 	},
 };
@@ -217,19 +116,6 @@ export function describeAbsence(
 		why: interpolate(copy.why, params),
 		tone: 'unknown',
 	};
-}
-
-export function absenceShort(reason: AbsenceReasonKey, locale: Locale): string {
-	return describeAbsence(reason, locale).label;
-}
-
-export function absenceSentence(
-	reason: AbsenceReasonKey,
-	locale: Locale,
-	params?: Readonly<Record<string, string | number>>,
-): string {
-	const description = describeAbsence(reason, locale, params);
-	return `${description.label} · ${description.why}`;
 }
 
 export type LiveAbsenceField = keyof typeof LIVE_FIELD_FAMILY;
@@ -279,4 +165,4 @@ export function readLiveAbsenceContext(): () => LiveAbsenceContext {
 	return getContext<(() => LiveAbsenceContext) | undefined>(LIVE_ABSENCE_CONTEXT) ?? (() => ({}));
 }
 
-export { routeNameFallback, stopNameFallback } from './nameFallback.ts';
+export { stopNameFallback } from './nameFallback.ts';

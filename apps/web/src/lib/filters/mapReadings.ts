@@ -9,11 +9,6 @@ export const MAP_TIME_BANDS = [
 	{ id: 'evening', from: 19, to: 24, en: 'Evening', fr: 'Soirée' },
 ] as const;
 
-export const MAP_DAY_TYPES = [
-	{ id: 'weekday', en: 'Weekdays', fr: 'Semaine' },
-	{ id: 'weekend', en: 'Weekends', fr: 'Fins de semaine' },
-] as const;
-
 export const ALL_MAP_DAY_TYPES = ['weekday', 'weekend', 'saturday', 'sunday'] as const;
 
 export type MapTimeBand = (typeof MAP_TIME_BANDS)[number]['id'];

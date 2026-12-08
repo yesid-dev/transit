@@ -25,11 +25,6 @@ class Settings(BaseSettings):
             return str(value) if value else None
         return os.environ.get(name) or None
 
-    APP_ENV: str = "local"
-    LOG_LEVEL: str = "INFO"
-
-    PROVIDER_TIMEZONE: str = "America/Toronto"
-    STM_PROVIDER_ID: str = "stm"
     STM_API_KEY: str | None = None
     STM_STATIC_GTFS_URL: str | None = None
     STM_GIS_URL: str | None = None
@@ -47,10 +42,6 @@ class Settings(BaseSettings):
 
     def display_dict(self) -> dict[str, object]:
         return {
-            "APP_ENV": self.APP_ENV,
-            "LOG_LEVEL": self.LOG_LEVEL,
-            "PROVIDER_TIMEZONE": self.PROVIDER_TIMEZONE,
-            "STM_PROVIDER_ID": self.STM_PROVIDER_ID,
             "STM_API_KEY": "***configured***" if self.STM_API_KEY else None,
             "STM_STATIC_GTFS_URL": self.STM_STATIC_GTFS_URL,
             "STM_GIS_URL": self.STM_GIS_URL,

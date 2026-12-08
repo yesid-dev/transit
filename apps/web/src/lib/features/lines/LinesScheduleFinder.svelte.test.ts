@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import { expect, it, vi } from 'vitest';
 import type { PublicCity } from '#lib/schemas/providers.ts';
-import { routeNameFallback } from '#lib/site/absence.ts';
+import { routeNameFallback } from '#lib/site/nameFallback.ts';
 import { createLineDirectory } from '#lib/site/lineDirectory.ts';
 import LinesScheduleFinder from './LinesScheduleFinder.svelte';
 
