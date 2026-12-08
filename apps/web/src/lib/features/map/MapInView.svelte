@@ -115,7 +115,7 @@
 				>{/if}
 		</div>
 		{#if model}
-			<ul class="list-none p-0">
+			<ul class="map-in-view-list list-none p-0">
 				{#each rows.slice(0, limit) as row (`${row.vehicleId}:${row.index}`)}
 					{@const heading = headsign(row)}
 					<MapPanelRow
@@ -203,3 +203,9 @@
 		{/if}
 	</section>
 {/snippet}
+
+<style>
+	.map-in-view-list {
+		container-type: inline-size;
+	}
+</style>

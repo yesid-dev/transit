@@ -182,6 +182,32 @@
 	.panel-row[data-report-row] .value :global(.status-word) {
 		white-space: nowrap;
 	}
+	/* Below 15rem (200% text on narrow phones or narrow desktop rails), stack the live status below
+	   the vehicle row so fleet numbers stay whole without overlapping the status text. */
+	@container (inline-size < 15rem) {
+		.panel-row[data-report-row] {
+			grid-template:
+				'code name' auto
+				'value value' auto
+				'detail detail' auto / 3.25rem minmax(0, 1fr);
+			row-gap: 0.125rem;
+		}
+		.panel-row[data-report-row][data-unbadged] {
+			grid-template:
+				'name' auto
+				'value' auto
+				'detail' auto / minmax(0, 1fr);
+		}
+		.panel-row[data-report-row] .value {
+			text-align: start;
+		}
+		.panel-row[data-report-row] .value :global([data-slot='status-mark']) {
+			justify-content: flex-start;
+		}
+		.panel-row[data-report-row] .value :global(.status-word) {
+			white-space: normal;
+		}
+	}
 	.code {
 		grid-area: code;
 		min-inline-size: 0;

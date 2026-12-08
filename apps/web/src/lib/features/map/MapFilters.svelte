@@ -621,7 +621,6 @@
 		gap: 0.5rem;
 		padding: 0.375rem 0.75rem 0.375rem 0.5rem;
 		overflow: hidden;
-		font-family: var(--font-sans);
 		font-size: var(--text-caption);
 		color: var(--muted-foreground);
 		text-align: left;
@@ -761,12 +760,25 @@
 	}
 
 	:global(.mf-chip[role='checkbox']) {
+		/* Match CheckboxRow's first-line alignment instead of .mf-chip's centered pill rule, and keep
+		   1-line rows centered inside the 44px tap floor with border: 0. */
+		align-items: flex-start;
+		padding-block: max(0.375rem, calc((var(--size-tap-min) - 1lh) / 2));
 		padding-inline: 0;
 		border: 0;
 		border-radius: 0;
 		background: transparent;
 		box-shadow: none;
 		color: var(--foreground);
+	}
+	:global(.mf-chip[role='checkbox'] .mf-state-glyph) {
+		align-self: flex-start;
+	}
+	:global(.mf-shape-chip[role='checkbox']) {
+		padding-block: max(0.375rem, calc((var(--size-tap-min) - max(1lh, 1.4rem)) / 2));
+	}
+	:global(.mf-shape-chip[role='checkbox'] .dashboard-checkbox-box) {
+		block-size: max(1lh, 1.4rem);
 	}
 	:global(.mf-chip[role='checkbox'] .mf-swatch) {
 		display: none;

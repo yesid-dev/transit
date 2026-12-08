@@ -391,24 +391,60 @@ for (const locale of ['en', 'fr'] as const)
 		if ((await mobileTrigger.getAttribute('aria-expanded')) !== 'true') {
 			await mobileTrigger.click();
 		}
-		await page.addStyleTag({ content: 'html { font-size: 200%; }' });
-		await page.evaluate(() => document.fonts.ready);
-
 		const oosRow = mobileControls.getByRole('checkbox', {
 			name: locale === 'fr' ? 'Véhicules hors service' : 'Out-of-service vehicles',
 			exact: true,
 		});
 		await expect(oosRow).toBeVisible();
+		const oos100H = await oosRow.evaluate(
+			(button) => Math.round(button.getBoundingClientRect().height * 10) / 10,
+		);
+		expect
+			.soft(oos100H, `${locale} 390px 100% out-of-service row height should stay 44px`)
+			.toBeGreaterThanOrEqual(43.5);
+		expect
+			.soft(oos100H, `${locale} 390px 100% out-of-service row height should stay 44px`)
+			.toBeLessThanOrEqual(45);
+
+		await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+		await page.evaluate(() => document.fonts.ready);
+
+		await expect(oosRow).toBeVisible();
 		const oosGeometry = await oosRow.evaluate((button) => {
 			const box = button.getBoundingClientRect();
 			const content = button.querySelector('.dashboard-checkbox-content')!;
 			const contentBox = content.getBoundingClientRect();
+			const checkBox = button.querySelector('.dashboard-checkbox-box')!.getBoundingClientRect();
+			const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+			const lines: { top: number; bottom: number }[] = [];
+			for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+				if (!node.textContent?.trim()) continue;
+				const range = document.createRange();
+				range.selectNodeContents(node);
+				for (const rect of range.getClientRects()) {
+					if (rect.width < 0.5 || rect.height < 0.5) continue;
+					const existing = lines.find((line) => Math.abs(line.top - rect.top) < 4);
+					if (existing) {
+						existing.top = Math.min(existing.top, rect.top);
+						existing.bottom = Math.max(existing.bottom, rect.bottom);
+					} else {
+						lines.push({ top: rect.top, bottom: rect.bottom });
+					}
+				}
+			}
+			lines.sort((a, b) => a.top - b.top);
+			const firstLine = lines[0];
+			const firstLineCenterY = firstLine ? (firstLine.top + firstLine.bottom) / 2 : 0;
+			const checkBoxCenterY = (checkBox.top + checkBox.bottom) / 2;
 			return {
 				btnH: Math.round(box.height * 10) / 10,
 				contentH: Math.round(contentBox.height * 10) / 10,
 				topOverflow: Math.round(Math.max(0, box.top - contentBox.top) * 10) / 10,
 				bottomOverflow: Math.round(Math.max(0, contentBox.bottom - box.bottom) * 10) / 10,
 				scrollOverflow: button.scrollHeight - button.clientHeight,
+				alignItems: getComputedStyle(button).alignItems,
+				lineCount: lines.length,
+				boxLine1Delta: Math.round(Math.abs(checkBoxCenterY - firstLineCenterY) * 10) / 10,
 			};
 		});
 		expect
@@ -427,6 +463,18 @@ for (const locale of ['en', 'fr'] as const)
 			.soft(oosGeometry.scrollOverflow, `${locale} 390px 200% out-of-service row clips`)
 			.toBeLessThanOrEqual(1);
 		expect.soft(oosGeometry.btnH).toBeGreaterThanOrEqual(oosGeometry.contentH);
+		expect
+			.soft(oosGeometry.alignItems, `${locale} 390px 200% out-of-service row should start-align`)
+			.toBe('flex-start');
+		expect
+			.soft(oosGeometry.lineCount, `${locale} 390px 200% out-of-service label should wrap`)
+			.toBeGreaterThanOrEqual(2);
+		expect
+			.soft(
+				oosGeometry.boxLine1Delta,
+				`${locale} 390px 200% checkbox square drifted ${oosGeometry.boxLine1Delta}px from line 1`,
+			)
+			.toBeLessThanOrEqual(2);
 
 		// 2. Bottom-sheet tabs keep equal widths at 100% text (390 px, Live and Record), sit side by side
 		// whenever labels fit, never clip, and leave real content visible at the default half detent
