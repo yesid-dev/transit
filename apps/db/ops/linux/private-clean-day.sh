@@ -27,7 +27,7 @@ printf 'Verified revision %s\nPrivate local result /var/lib/private/%s\n' "$sha"
 systemd-run --pipe --wait --collect --expand-environment=no --unit="$unit" \
   -p EnvironmentFile=/etc/transit-live/r2-read.env -p DynamicUser=yes -p PrivateTmp=yes \
   -p ProtectHome=yes -p ProtectSystem=strict -p UMask=0077 -p "MemoryMax=$cap" -p MemoryAccounting=yes \
-  -p "StateDirectory=$unit" -p StateDirectoryMode=0700 \
+  -p OOMScoreAdjust=500 -p "StateDirectory=$unit" -p StateDirectoryMode=0700 \
   --setenv="PYTHONPATH=$release/apps/db/src" --setenv="TRANSIT_CLEAN_BUILDER_COMMIT=$sha" \
   --setenv="HOME=$release/duckdb-home" \
   bash -ec '

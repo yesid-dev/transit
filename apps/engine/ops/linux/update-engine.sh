@@ -10,6 +10,14 @@ fi
 root=/opt/transit-engine
 current=$root/current
 service=transit-engine.service
+unit_dir=/etc/systemd/system
+engine_units=(
+  transit-engine.service
+  transit-engine-sync.service
+  transit-engine-sync.timer
+  transit-engine-warm.service
+  transit-engine-tunnel.service
+)
 
 exec 9>"$root/.update.lock"
 flock -n 9 || { echo "An engine update is already running" >&2; exit 1; }
@@ -59,11 +67,77 @@ PY
 install -d -m 0755 "$root/releases"
 release=$(mktemp -d "$root/releases/$commit.XXXXXX")
 next=$root/.current.${release##*/}
+unit_backup=$(mktemp -d)
+installed_engine_units=()
+skipped_engine_units=()
+units_installed=false
 switch_attempted=false
 
 activate() {
   ln -sfn -- "$1" "$next"
   mv -Tf -- "$next" "$current"
+}
+
+select_installed_engine_units() {
+  local unit ops=$release/apps/engine/ops/linux
+  installed_engine_units=()
+  skipped_engine_units=()
+  for unit in "${engine_units[@]}"; do
+    # Update only regular files already installed in /etc/systemd/system; skip missing or
+    # masked/symlinked units and never touch *.d/ drop-in directories.
+    if [[ -L $unit_dir/$unit ]]; then
+      if [[ $(readlink -- "$unit_dir/$unit" 2>/dev/null || true) == /dev/null ]]; then
+        skipped_engine_units+=("$unit (masked)")
+      else
+        skipped_engine_units+=("$unit (symlink)")
+      fi
+    elif [[ ! -e $unit_dir/$unit ]]; then
+      skipped_engine_units+=("$unit (absent)")
+    elif [[ ! -f $unit_dir/$unit ]]; then
+      skipped_engine_units+=("$unit (not a regular file)")
+    elif [[ ! -f $ops/$unit ]]; then
+      skipped_engine_units+=("$unit (not in release)")
+    else
+      installed_engine_units+=("$unit")
+    fi
+  done
+}
+
+verify_engine_units() {
+  local ops=$release/apps/engine/ops/linux
+  (( ${#installed_engine_units[@]} )) || return 0
+  systemd-analyze verify "${installed_engine_units[@]/#/$ops/}"
+}
+
+install_engine_units() {
+  local unit ops=$release/apps/engine/ops/linux
+  local updated_summary="none" skipped_summary="none"
+  if (( ${#skipped_engine_units[@]} )); then
+    skipped_summary=$(printf '%s, ' "${skipped_engine_units[@]}")
+    skipped_summary=${skipped_summary%, }
+  fi
+  if (( ${#installed_engine_units[@]} )); then
+    for unit in "${installed_engine_units[@]}"; do
+      cp -p -- "$unit_dir/$unit" "$unit_backup/$unit"
+    done
+    units_installed=true
+    install -m 0644 "${installed_engine_units[@]/#/$ops/}" "$unit_dir/"
+    systemctl daemon-reload
+    updated_summary=$(printf '%s, ' "${installed_engine_units[@]}")
+    updated_summary=${updated_summary%, }
+  fi
+  printf 'Engine units updated: %s; skipped: %s\n' "$updated_summary" "$skipped_summary"
+}
+
+restore_engine_units() {
+  local unit
+  $units_installed || return 0
+  for unit in "${installed_engine_units[@]}"; do
+    if [[ -e $unit_backup/$unit ]]; then
+      cp -p -- "$unit_backup/$unit" "$unit_dir/$unit"
+    fi
+  done
+  systemctl daemon-reload
 }
 
 prune_releases() {
@@ -127,23 +201,26 @@ cleanup() {
   local result=$?
   trap - EXIT
   if (( result == 0 )); then
+    rm -rf -- "$unit_backup"
     return
   fi
   if $switch_attempted; then
     echo "Activation failed. Restoring the previous engine." >&2
+    restore_engine_units || echo "Could not restore the previous engine units" >&2
     if [[ -n $previous ]]; then
       if ! (activate "$previous" && systemctl restart "$service" && healthy >/dev/null); then
         echo "The previous engine could not be restored and verified" >&2
       fi
     else
       rm -f -- "$current"
-      systemctl stop "$service"
+      systemctl stop "$service" || true
     fi
   fi
   if [[ $(readlink -- "$current" || true) != "$release" ]]; then
     rm -rf -- "$release"
   fi
   rm -f -- "$next"
+  rm -rf -- "$unit_backup"
   exit "$result"
 }
 trap cleanup EXIT
@@ -170,15 +247,25 @@ UV_PYTHON_INSTALL_DIR="$root/python" UV_LINK_MODE=copy "$root/bin/uv" sync \
 printf '%s\n' "$commit" >"$release/.revision"
 chmod 0755 "$release"
 
+select_installed_engine_units
+if [[ -n $previous ]]; then
+  verify_engine_units
+fi
+
 previous_revision=
 if [[ -n $previous ]]; then
   previous_revision=$(healthy 0 2>/dev/null || true)
 fi
 switch_attempted=true
 activate "$release"
+if [[ -z $previous ]]; then
+  verify_engine_units
+fi
+install_engine_units
 systemctl restart "$service"
 revision=$(healthy)
 switch_attempted=false
+rm -rf -- "$unit_backup"
 printf 'Installed Transit engine commit %s\n' "$commit"
 prune_releases || echo "Warning: could not prune old releases" >&2
 if [[ -f $release/$warm_runner && ( -f $release/apps/engine/ops/linux/build-warm-runner.sh || \
