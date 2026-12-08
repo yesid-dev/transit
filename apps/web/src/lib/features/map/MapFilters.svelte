@@ -271,11 +271,9 @@
 										aria-label={name ? `${remove}, ${name}` : remove}
 										onclick={() => void removeRoute(route)}
 									>
-										<span class="mf-chip-plate"><RoutePlate code={route.short} /></span>
+										<RoutePlate code={route.short} />
 										{#if name}
-											<span class="min-w-0 [overflow-wrap:break-word]" data-map-line-chip-name
-												>{name}</span
-											>
+											<span class="min-w-0 [overflow-wrap:break-word]">{name}</span>
 										{/if}
 										<span class="shrink-0" aria-hidden="true">×</span>
 									</Button>
@@ -761,20 +759,12 @@
 	}
 
 	:global(.mf-chip[role='checkbox']) {
-		overflow: visible;
 		padding-inline: 0;
 		border: 0;
 		border-radius: 0;
 		background: transparent;
 		box-shadow: none;
 		color: var(--foreground);
-	}
-	/* Preserve RoutePlate's 2.9em floor during flex max-content sizing so chip labels stay whole. */
-	.mf-chip-plate {
-		display: inline-flex;
-		flex-shrink: 0;
-		font-size: var(--text-small);
-		min-inline-size: 2.9em;
 	}
 	:global(.mf-chip[role='checkbox'] .mf-swatch) {
 		display: none;

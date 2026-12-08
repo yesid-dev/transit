@@ -211,7 +211,7 @@
 			{detents}
 			bind:detent
 			{handleLabel}
-			class="max-h-dvh overflow-hidden p-4 data-[detent=peek]:py-2 data-[detent=full]:z-[calc(var(--z-nav)+1)]"
+			class="max-h-dvh overflow-hidden p-[min(1rem,16px)] data-[detent=peek]:py-2 data-[detent=full]:z-[calc(var(--z-nav)+1)]"
 			data-slot="map-mobile-sheet"
 			data-map-sheet-mode={sheetMode}
 			data-ripple-exempt
@@ -222,13 +222,22 @@
 			<Tabs
 				value={effectivePanel}
 				onValueChange={handlePanelChange}
-				class="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-2"
+				class="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-[min(0.5rem,8px)]"
 			>
-				<TabsList class="map-mobile-tabs-list h-auto w-full" aria-label={panelAriaLabel}>
-					<TabsTrigger value="primary" class="min-h-11 min-w-0 whitespace-normal">
+				<TabsList
+					class="flex h-auto w-full flex-wrap gap-[min(0.25rem,4px)] p-[min(0.25rem,4px)]"
+					aria-label={panelAriaLabel}
+				>
+					<TabsTrigger
+						value="primary"
+						class="min-w-0 flex-[1_1_max-content] whitespace-normal px-[min(0.75rem,12px)] py-[min(0.5rem,6px)] leading-tight"
+					>
 						{listTabLabel}
 					</TabsTrigger>
-					<TabsTrigger value="secondary" class="min-h-11 min-w-0 whitespace-normal">
+					<TabsTrigger
+						value="secondary"
+						class="min-w-0 flex-[1_1_max-content] whitespace-normal px-[min(0.75rem,12px)] py-[min(0.5rem,6px)] leading-tight"
+					>
 						{secondaryTabLabel}
 					</TabsTrigger>
 				</TabsList>
@@ -330,21 +339,6 @@
 		}
 		.peek-label-compact {
 			display: none;
-		}
-	}
-
-	:global([data-slot='map-mobile-sheet'] [data-slot='tabs']) {
-		container-type: inline-size;
-	}
-
-	:global([data-slot='map-mobile-sheet'] .map-mobile-tabs-list) {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
-
-	@container (inline-size < 14rem) {
-		:global([data-slot='map-mobile-sheet'] .map-mobile-tabs-list) {
-			grid-template-columns: minmax(0, 1fr);
 		}
 	}
 </style>
