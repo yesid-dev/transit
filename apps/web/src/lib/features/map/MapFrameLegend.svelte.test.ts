@@ -1,4 +1,4 @@
-import { render } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { expect, it } from 'vitest';
 import MapFrameLegend from './MapFrameLegend.svelte';
 
@@ -55,3 +55,38 @@ it.each(['en', 'fr'] as const)(
 		);
 	},
 );
+
+it.each([
+	['en', 'Legend'],
+	['fr', 'Légende'],
+] as const)(
+	'%s desktop legend is a rail card like every other control and collapses',
+	async (locale, name) => {
+		// The card remembers a closed state; each case starts from a fresh reader.
+		localStorage.removeItem('transit:map-legend-open');
+		const { container } = render(MapFrameLegend, {
+			props: { locale, layer: 'stops', colourBy: 'status', staleCutoffS: 600, collapsible: true },
+		});
+		const card = screen.getByRole('group', { name });
+		expect(card).toHaveAttribute('data-slot', 'controls-rail');
+		expect(card).toHaveAttribute('data-map-legend', 'desktop');
+		// The card's own label names it once; the key does not repeat the title.
+		expect(container.querySelectorAll('.map-legend-title')).toHaveLength(0);
+		const toggle = within(card).getByRole('button', { name });
+		expect(toggle).toHaveAttribute('aria-expanded', 'true');
+		expect(within(card).getAllByRole('list').length).toBeGreaterThan(0);
+		await fireEvent.click(toggle);
+		expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		expect(within(card).queryAllByRole('list')).toHaveLength(0);
+		expect(card.querySelector('.severity-ramp')).toBeNull();
+	},
+);
+
+it('phone legend keeps its own card with its title', () => {
+	const { container } = render(MapFrameLegend, {
+		props: { locale: 'en', layer: 'live', colourBy: 'status', staleCutoffS: 600 },
+	});
+	expect(container.querySelector('[data-map-legend="phone"]')).not.toBeNull();
+	expect(container.querySelector('[data-slot="controls-rail"]')).toBeNull();
+	expect(container.querySelector('.map-legend-title')).toHaveTextContent('Legend');
+});

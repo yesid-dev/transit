@@ -520,6 +520,23 @@ test('Live map keeps pinned dates in the address and shows them again in Record'
 	await expect(rail.locator('[data-slot="frame-period-summary"]')).toContainText(
 		'8 to 14 Nov 2026',
 	);
+	// The map menu is every page's menu: View, then Period in its own card, then the cuts.
+	const cards = rail.locator('[data-frame-controls="desktop"] > [data-slot="controls-rail"]');
+	await expect
+		.poll(() => cards.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label'))))
+		.toEqual(expect.arrayContaining(['View', 'Period']));
+	const labels = await cards.evaluateAll((nodes) =>
+		nodes.map((node) => node.getAttribute('aria-label')),
+	);
+	expect(labels.slice(0, 2)).toEqual(['View', 'Period']);
+	const period = rail.getByRole('group', { name: 'Period', exact: true });
+	await expect(period.getByRole('radiogroup', { name: 'Period' })).toBeVisible();
+	await period.getByRole('button', { name: /^Period/ }).click();
+	await expect(period.getByRole('radiogroup', { name: 'Period' })).toBeHidden();
+	await expect(rail.getByRole('group', { name: 'View', exact: true })).toBeVisible();
+	await period.getByRole('button', { name: /^Period/ }).click();
+	await expect(period.getByRole('radiogroup', { name: 'Period' })).toBeVisible();
+	await expect(rail.getByRole('group', { name: 'Legend', exact: true })).toBeVisible();
 });
 
 test('the footer, presets and Ottawa city label keep whole words at 200% text', async ({

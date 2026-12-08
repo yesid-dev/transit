@@ -21,6 +21,8 @@
 			states?: readonly MapLegendItem[];
 		};
 		collapsible?: boolean;
+		/** True when a surrounding card already shows the title, as the map rail's Legend card does. */
+		titleHidden?: boolean;
 		open?: boolean;
 		persistKey?: string;
 		/** `inline` sets each label in semibold with its detail on the same line. */
@@ -40,6 +42,7 @@
 		groups = [],
 		scale,
 		collapsible = false,
+		titleHidden = false,
 		open = $bindable(true),
 		persistKey,
 		detailLayout = 'below',
@@ -121,7 +124,7 @@
 		>
 			{title}<ChevronToggle {open} size="sm" direction="down" />
 		</button>
-	{:else}
+	{:else if !titleHidden}
 		<p class="map-legend-title">{title}</p>
 	{/if}
 	<div id={contentId} hidden={collapsible && !open}>

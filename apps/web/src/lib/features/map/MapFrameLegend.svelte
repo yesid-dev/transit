@@ -3,6 +3,8 @@
 	import { createRawSnippet } from 'svelte';
 	import { RoutePlate } from '@yesid/ui/brand';
 	import { Card } from '@yesid/ui/card';
+	import RailCard from '#lib/components/shell/RailCard.svelte';
+	import { mapRailCardStyle } from '#lib/components/shell/railCard.ts';
 	import {
 		MapLegend,
 		type MapLegendItem,
@@ -44,9 +46,9 @@
 
 	let open = $state(true);
 	const tr = (en: string, fr: string) => (locale === 'fr' ? fr : en);
-	const legendPlacement = $derived(collapsible ? 'desktop' : 'phone');
-	const legendClass =
-		'gap-0 p-2 text-sm leading-tight [--text-small:var(--text-caption)] [&_ol>li>span]:min-h-[16px]';
+	const legendText =
+		'text-sm leading-tight [--text-small:var(--text-caption)] [&_ol>li>span]:min-h-[16px]';
+	const legendClass = `gap-0 p-2 ${legendText}`;
 	const live = $derived(mapLegend(locale, { colourBy, staleCutoffS }));
 	const staleLabel = $derived.by(() => {
 		const total = Math.max(0, Math.round(staleCutoffS));
@@ -286,6 +288,43 @@
 {#snippet scheduleMark()}{@render unmeasuredMark(MAP_RECORD_STATE.noLiveData)}{/snippet}
 {#snippet approximateMark()}{@render networkLine('var(--foreground)', '1 3')}{/snippet}
 
+{#snippet notes()}
+	{#if open && recordScale}
+		<div class="severity-ramp mt-1.5" aria-hidden="true"></div>
+	{/if}
+	{#if open && layer !== 'live' && threeD}
+		<p class="legend-note mt-1.5 text-muted-foreground" data-corridor-height-note>
+			{layer === 'stops'
+				? tr(
+						'Taller columns show a higher late share. Large values are compressed.',
+						'Plus la colonne est haute, plus la part en retard est grande. Les grandes valeurs sont comprimées.',
+					)
+				: layer === 'waits'
+					? tr(
+							'Taller columns show longer extra wait. Large values are compressed.',
+							'Plus la colonne est haute, plus l’attente en plus est longue. Les grandes valeurs sont comprimées.',
+						)
+					: layer === 'speed'
+						? tr(
+								'Taller stretches show slower vehicle speed. Large values are compressed.',
+								'Plus le tronçon est haut, plus la vitesse des véhicules est lente. Les grandes valeurs sont comprimées.',
+							)
+						: tr(
+								'Taller stretches show more time lost. Large values are compressed.',
+								'Plus le tronçon est haut, plus le temps perdu est grand. Les grandes valeurs sont comprimées.',
+							)}
+		</p>
+	{/if}
+	{#if open && layer === 'waits'}
+		<p class="legend-note mt-1.5 text-muted-foreground" data-waits-legend-note>
+			{tr(
+				'The map shows the longest wait at each stop. The list breaks it down by line and direction.',
+				'La carte montre la plus longue attente à chaque arrêt. La liste la détaille par ligne et direction.',
+			)}
+		</p>
+	{/if}
+{/snippet}
+
 <ChartDetails
 	label={stepsTitle}
 	targets={recordScale ? 'li:has([data-record-step])' : 'ol[aria-label] > li'}
@@ -297,62 +336,54 @@
 			}))
 		: []}
 >
-	<Card
-		edge="neutral"
-		class={legendClass}
-		data-map-legend={legendPlacement}
-		data-record-legend={layer !== 'live' ? '' : undefined}
-	>
-		<MapLegend
+	{#if collapsible}
+		<!-- The map rail's Legend card: the same collapsible card as every control above it. -->
+		<RailCard
+			label={copy[locale].legend.title}
 			bind:open
-			class="contents"
-			title={copy[locale].legend.title}
-			{groups}
-			{scale}
-			scalePlacement="before-groups"
-			{collapsible}
-			persistKey={collapsible ? 'transit:map-legend-open' : undefined}
-		/>
-		{#if open && recordScale}
-			<div class="severity-ramp mt-1.5" aria-hidden="true"></div>
-		{/if}
-		{#if open && layer !== 'live' && threeD}
-			<p class="legend-note mt-1.5 text-muted-foreground" data-corridor-height-note>
-				{layer === 'stops'
-					? tr(
-							'Taller columns show a higher late share. Large values are compressed.',
-							'Plus la colonne est haute, plus la part en retard est grande. Les grandes valeurs sont comprimées.',
-						)
-					: layer === 'waits'
-						? tr(
-								'Taller columns show longer extra wait. Large values are compressed.',
-								'Plus la colonne est haute, plus l’attente en plus est longue. Les grandes valeurs sont comprimées.',
-							)
-						: layer === 'speed'
-							? tr(
-									'Taller stretches show slower vehicle speed. Large values are compressed.',
-									'Plus le tronçon est haut, plus la vitesse des véhicules est lente. Les grandes valeurs sont comprimées.',
-								)
-							: tr(
-									'Taller stretches show more time lost. Large values are compressed.',
-									'Plus le tronçon est haut, plus le temps perdu est grand. Les grandes valeurs sont comprimées.',
-								)}
-			</p>
-		{/if}
-		{#if open && layer === 'waits'}
-			<p class="legend-note mt-1.5 text-muted-foreground" data-waits-legend-note>
-				{tr(
-					'The map shows the longest wait at each stop. The list breaks it down by line and direction.',
-					'La carte montre la plus longue attente à chaque arrêt. La liste la détaille par ligne et direction.',
-				)}
-			</p>
-		{/if}
-	</Card>
+			persistKey="transit:map-legend-open"
+			class={legendText}
+			style={mapRailCardStyle}
+			data-map-legend="desktop"
+			data-record-legend={layer !== 'live' ? '' : undefined}
+		>
+			<MapLegend
+				class="contents"
+				title={copy[locale].legend.title}
+				titleHidden
+				{groups}
+				{scale}
+				scalePlacement="before-groups"
+			/>
+			{@render notes()}
+		</RailCard>
+	{:else}
+		<Card
+			edge="neutral"
+			class={legendClass}
+			data-map-legend="phone"
+			data-record-legend={layer !== 'live' ? '' : undefined}
+		>
+			<MapLegend
+				class="contents"
+				title={copy[locale].legend.title}
+				{groups}
+				{scale}
+				scalePlacement="before-groups"
+			/>
+			{@render notes()}
+		</Card>
+	{/if}
 </ChartDetails>
 
 <style>
 	:global([data-map-legend]) {
 		container: map-legend / inline-size;
+	}
+
+	/* The rail card's body is a wrapping row of controls; the key reads top to bottom instead. */
+	:global(.rail-card[data-map-legend] > .controls-rail__body:not([hidden])) {
+		display: block;
 	}
 
 	:global([data-map-legend] :is(button, p, li, ol[role='list'])) {
@@ -380,9 +411,6 @@
 	}
 
 	@media (max-height: 58rem) {
-		:global([data-map-legend='desktop'][data-record-legend]) {
-			padding-block: 0.0625rem 0.25rem;
-		}
 		:global([data-map-legend='desktop'][data-record-legend] .group-title) {
 			margin-block: 0 0.0625rem;
 			font-size: var(--text-caption);

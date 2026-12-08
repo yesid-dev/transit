@@ -14,7 +14,7 @@
 </script>
 
 <script lang="ts">
-	import { railCardStyle } from './railCard.ts';
+	import { mapRailCardStyle, railCardStyle } from './railCard.ts';
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -173,11 +173,9 @@
 		})),
 	);
 	const hourSelectClass = 'font-sans py-2 pl-2.5 pr-8';
-	// The map's desktop rail keeps its cut cards compact in both views (Live has Mode only).
+	// The map's desktop rail keeps Period and its cut cards compact in both views (Live has Mode only).
 	const cutCardStyle = $derived(
-		extension && context.presentation === 'desktop'
-			? 'padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2); gap: calc(var(--spacing) * 1);'
-			: railCardStyle,
+		extension && context.presentation === 'desktop' ? mapRailCardStyle : railCardStyle,
 	);
 	let open = $state(false);
 	let tooLong = $state(false);
@@ -355,13 +353,13 @@
 
 <!-- Live shows View only: dates apply to Record, so Live has no Period card. -->
 {#snippet periodContent()}
-	{#if !extension}<SegmentedChoice
-			options={presets}
-			value={frame.period?.preset ?? ''}
-			label={copy.period}
-			onSelect={selectPreset}
-			variant="joined-grid"
-		/>{/if}
+	<SegmentedChoice
+		options={presets}
+		value={frame.period?.preset ?? ''}
+		label={copy.period}
+		onSelect={selectPreset}
+		variant="joined-grid"
+	/>
 	{#if recordThrough && recordThrough.slice(0, 7) < today.slice(0, 7)}
 		<p class="w-full text-sm text-muted-foreground">{copy.waitingForMonth}</p>
 	{/if}
@@ -387,18 +385,6 @@
 		</Button>
 		{#if open}
 			<div id={datesPanelId} class="grid w-full min-w-0 gap-3 pt-1" data-slot="inline-date-range">
-				{#if extension}
-					<SegmentedChoice
-						options={presets}
-						value={frame.period?.preset ?? ''}
-						label={copy.period}
-						onSelect={(key) => {
-							open = false;
-							selectPreset(key);
-						}}
-						variant="joined-grid"
-					/>
-				{/if}
 				{@render datePicker()}
 			</div>
 		{/if}
@@ -439,68 +425,48 @@
 						: 'mx-auto grid w-full max-w-xl gap-4 px-0 pr-8'}
 				>
 					<Sheet.Description>{copy.note(startLabel)}</Sheet.Description>
-					{#if extension}
-						<SegmentedChoice
-							options={presets}
-							value={frame.period?.preset ?? ''}
-							label={copy.period}
-							onSelect={(key) => {
-								open = false;
-								selectPreset(key);
-							}}
-							variant="joined-grid"
-						/>
-					{/if}
 					{@render datePicker()}
 				</Sheet.Body>
 			</Sheet.Content>
 		</Sheet.Root>
 	{/if}
-	{#if !extension}<p class="w-full text-sm text-muted-foreground">{copy.note(startLabel)}</p>{/if}
+	<p class="w-full text-sm text-muted-foreground">{copy.note(startLabel)}</p>
 {/snippet}
 
+<!-- One menu on every page: View, Period, the screen's own choices, Mode, Days, Time of day, each
+     its own card. The map differs only inside View (layer, 3D, map tools) and adds its legend last. -->
 <div
 	class="grid min-w-0 {extension ? 'gap-2' : 'gap-3'}"
 	data-frame-controls={context.presentation}
 >
-	{#if extension}
+	{#if extension || !frame.recordOnly}
 		<RailCard
 			label={copy.view}
 			summary={viewSummary}
-			persistKey="transit:rail-map-view"
-			style={`padding: calc(var(--spacing) * ${compactView ? 1.5 : 2}) calc(var(--spacing) * 2); gap: calc(var(--spacing) * ${compactView ? 1 : 2});`}
+			persistKey={extension ? 'transit:rail-map-view' : 'transit:rail-view'}
+			style={extension
+				? `padding: calc(var(--spacing) * ${compactView ? 1.5 : 2}) calc(var(--spacing) * 2); gap: calc(var(--spacing) * ${compactView ? 1 : 2});`
+				: railCardStyle}
 		>
 			{@render viewContent()}
-			{@render extension.between?.()}
-			{#if frame.mode !== 'live'}
-				{@render periodContent()}
+			{#if extension}
+				{@render extension.between?.()}
+				{@render extension.extra?.(context)}
 			{/if}
-			{@render extension.extra?.(context)}
 		</RailCard>
-	{:else}
-		{#if !frame.recordOnly}
-			<RailCard
-				label={copy.view}
-				summary={viewSummary}
-				persistKey="transit:rail-view"
-				style={railCardStyle}
-			>
-				{@render viewContent()}
-			</RailCard>
-		{/if}
-		{#if frame.mode !== 'live' && (frame.usesFrameRecord || frame.map)}
-			<RailCard
-				label={copy.period}
-				summary={periodCardSummary}
-				persistKey="transit:rail-period"
-				style={railCardStyle}
-			>
-				{@render periodContent()}
-			</RailCard>
-		{/if}
-		{#if frame.mode !== 'live'}
-			{@render beforeCuts?.()}
-		{/if}
+	{/if}
+	{#if frame.mode !== 'live' && (frame.usesFrameRecord || frame.map)}
+		<RailCard
+			label={copy.period}
+			summary={periodCardSummary}
+			persistKey="transit:rail-period"
+			style={cutCardStyle}
+		>
+			{@render periodContent()}
+		</RailCard>
+	{/if}
+	{#if !extension && frame.mode !== 'live'}
+		{@render beforeCuts?.()}
 	{/if}
 	<!-- In Live view, Mode sits above screen filters (which can mount once live data arrives) so
 	     they append below it without shifting it. In Record view, screen choices keep their primary
