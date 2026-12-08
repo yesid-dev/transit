@@ -211,7 +211,7 @@
 			{detents}
 			bind:detent
 			{handleLabel}
-			class="max-h-dvh overflow-hidden p-[min(1rem,16px)] data-[detent=peek]:py-2 data-[detent=full]:z-[calc(var(--z-nav)+1)]"
+			class="max-h-dvh overflow-hidden p-[min(1rem,16px)] data-[detent=peek]:py-[min(0.5rem,8px)] data-[detent=full]:z-[calc(var(--z-nav)+1)]"
 			data-slot="map-mobile-sheet"
 			data-map-sheet-mode={sheetMode}
 			data-ripple-exempt
@@ -230,13 +230,13 @@
 				>
 					<TabsTrigger
 						value="primary"
-						class="min-w-0 flex-[1_1_max-content] whitespace-normal px-[min(0.75rem,12px)] py-[min(0.5rem,6px)] leading-tight"
+						class="min-w-fit flex-[1_1_0%] whitespace-normal px-[min(0.75rem,12px)] py-[min(0.5rem,6px)] leading-tight"
 					>
 						{listTabLabel}
 					</TabsTrigger>
 					<TabsTrigger
 						value="secondary"
-						class="min-w-0 flex-[1_1_max-content] whitespace-normal px-[min(0.75rem,12px)] py-[min(0.5rem,6px)] leading-tight"
+						class="min-w-fit flex-[1_1_0%] whitespace-normal px-[min(0.75rem,12px)] py-[min(0.5rem,6px)] leading-tight"
 					>
 						{secondaryTabLabel}
 					</TabsTrigger>

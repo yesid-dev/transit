@@ -420,19 +420,23 @@ for (const locale of ['en', 'fr'] as const)
 			.toBeLessThanOrEqual(1);
 		expect.soft(oosGeometry.btnH).toBeGreaterThanOrEqual(oosGeometry.contentH);
 
-		// 2. Bottom-sheet tabs sit side by side whenever labels fit, never clip, and leave real content
-		// visible at the default half detent across 390 and 320 px at 200% text (Live and Record).
+		// 2. Bottom-sheet tabs keep equal widths at 100% text (390 px, Live and Record), sit side by side
+		// whenever labels fit, never clip, and leave real content visible at the default half detent
+		// across 390 and 320 px at 200% text (Live and Record).
 		const measureBottomSheet = async (
 			width: number,
 			height: number,
 			mode: 'live' | 'record',
+			scale: 100 | 200,
 			minContentH: number,
 		) => {
-			const tag = `${locale} ${mode} ${width}x${height} 200%`;
+			const tag = `${locale} ${mode} ${width}x${height} ${scale}%`;
 			await page.setViewportSize({ width, height });
 			const query = mode === 'record' ? '&frameMode=record&mapLayer=stops' : '';
 			await page.goto(`${prefix}/map?provider=stm${query}`, { waitUntil: 'networkidle' });
-			await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+			if (scale === 200) {
+				await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+			}
 			await page.evaluate(() => document.fonts.ready);
 			await openMapLegend(page);
 			const sheet = page.locator('[data-slot="map-mobile-sheet"]');
@@ -464,6 +468,7 @@ for (const locale of ['en', 'fr'] as const)
 					return {
 						text: (tab.textContent ?? '').trim(),
 						top: Math.round(box.top),
+						width: Math.round(box.width * 10) / 10,
 						intrinsicW: Math.round((labelW + padX + 2) * 10) / 10,
 						clippedLeft: Math.round(Math.max(0, listBox.left - box.left) * 10) / 10,
 						clippedRight: Math.round(Math.max(0, box.right - listBox.right) * 10) / 10,
@@ -504,13 +509,21 @@ for (const locale of ['en', 'fr'] as const)
 			if (metrics.labelsFitOneRow) {
 				expect.soft(metrics.rows, `${tag} tabs stack even though labels fit on one row`).toBe(1);
 			}
+			expect(metrics.tabs).toHaveLength(2);
+			if (scale === 100) {
+				expect
+					.soft(
+						Math.abs(metrics.tabs[0]!.width - metrics.tabs[1]!.width),
+						`${tag} tabs have unequal widths (${metrics.tabs[0]!.width}px vs ${metrics.tabs[1]!.width}px)`,
+					)
+					.toBeLessThanOrEqual(1);
+			}
 			expect
 				.soft(
 					metrics.visibleContentH,
 					`${tag} sheet content height (${metrics.visibleContentH}px) below floor (${minContentH}px)`,
 				)
 				.toBeGreaterThanOrEqual(minContentH);
-			expect(metrics.tabs).toHaveLength(2);
 			for (const tab of metrics.tabs) {
 				expect
 					.soft(tab.clippedLeft, `${tag} tab "${tab.text}" clipped left`)
@@ -525,8 +538,10 @@ for (const locale of ['en', 'fr'] as const)
 			}
 		};
 
-		await measureBottomSheet(390, 844, 'live', 150);
-		await measureBottomSheet(390, 844, 'record', 150);
-		await measureBottomSheet(320, 667, 'live', 80);
-		await measureBottomSheet(320, 667, 'record', 80);
+		await measureBottomSheet(390, 844, 'live', 100, 200);
+		await measureBottomSheet(390, 844, 'record', 100, 200);
+		await measureBottomSheet(390, 844, 'live', 200, 150);
+		await measureBottomSheet(390, 844, 'record', 200, 150);
+		await measureBottomSheet(320, 667, 'live', 200, 80);
+		await measureBottomSheet(320, 667, 'record', 200, 80);
 	});
