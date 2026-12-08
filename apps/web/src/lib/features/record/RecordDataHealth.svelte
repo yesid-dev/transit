@@ -26,18 +26,21 @@
 	import { awaitingFirstRecordDay } from '#lib/site/dayOneRecord.ts';
 	import {
 		agencyName,
+		alertsNotPublished,
 		countedUnit,
 		compactServiceDay,
 		dateRange,
 		frenchAgency,
 		longDate,
 		methodEvidence,
+		notPublishedByAgency,
 		officialAlertsLabel,
 		recordCitation,
 		recordDate,
 		recordStamp,
 		sampleWithMinimum,
 		singularCount,
+		vehiclePositionsFeedNotPublished,
 	} from '#lib/site/presenter.ts';
 	import type { DateWindow } from '#lib/record/window.ts';
 	import {
@@ -149,10 +152,11 @@
 		...(operatorOf ? { frenchOf: operatorOf } : {}),
 	});
 	const french = $derived(frenchAgency(agency));
-	// A plural agency takes a plural verb in French.
-	const publie = $derived(french.plural ? 'publient' : 'publie');
 	const titles = $derived({
-		publishes: t(`What ${agencyLabel} publishes`, `Ce que ${publie} ${french.subject}`),
+		publishes: t(
+			`What ${agencyLabel} publishes`,
+			`Ce que ${french.plural ? 'publient' : 'publie'} ${french.subject}`,
+		),
 		coverage: t('Live trip coverage', 'Couverture des trajets en direct'),
 		reports: t('Details in vehicle reports', 'Détails transmis par les véhicules'),
 		predictions: t('Arrival predictions', 'Prévisions d’arrivée'),
@@ -208,10 +212,7 @@
 	});
 	const legendLabels = $derived({
 		...labels,
-		not_published: t(
-			`Not published: ${agencyLabel} does not publish it`,
-			`Non publié\u00a0: ${french.subject} ne le ${publie} pas`,
-		),
+		not_published: notPublishedByAgency(agency, locale),
 	});
 	const marks = {
 		present: { text: '●', level: 0 },
@@ -242,10 +243,10 @@
 		const unpublished = !alerts.tracked && tablesFor(answer).includes('alerts');
 		if (!gaps)
 			return unpublished
-				? t(
-						`The files Transit keeps are present for every day in this period. ${agencyLabel} does not publish service alerts.`,
-						`Les fichiers que Transit conserve sont présents pour chaque jour de cette période. ${french.start} ne ${publie} pas d’avis de service.`,
-					)
+				? `${t(
+						'The files Transit keeps are present for every day in this period.',
+						'Les fichiers que Transit conserve sont présents pour chaque jour de cette période.',
+					)} ${alertsNotPublished(agency, locale)}`
 				: t(
 						'The files tracked here are present for every day in this period.',
 						'Les fichiers suivis ici sont présents pour chaque jour de cette période.',
@@ -832,10 +833,7 @@
 									{#if result.answer.state === 'not_tracked'}
 										<p><StateMark state="not_tracked" {locale} /></p>
 										<p class="mt-2 text-small text-muted-foreground">
-											{t(
-												`${agencyLabel} does not publish a vehicle positions feed for these dates.`,
-												`${french.start} ne ${publie} pas de flux de positions de véhicules pour ces dates.`,
-											)}
+											{vehiclePositionsFeedNotPublished(agency, locale)}
 										</p>
 									{:else if result.answer.state !== 'measured'}
 										<StateMark state="not_measured" {locale} />

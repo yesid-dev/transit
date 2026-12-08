@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type {
 	DataHealthAnswer,
 	EngineResult,
+	GpsIntegrityAnswer,
 	MeasureAnswer,
 	MethodEntry,
 	RecordMeasure,
@@ -730,33 +731,50 @@ it('renders operational diagnostics without broken /measure CSV links', async ()
 	expect(within(fileList).getByText('Blocks and vehicle shifts', { selector: 'p' })).toBeVisible();
 });
 
-it('opens a sentence about a plural agency with its capital and plural verb', async () => {
-	// Every kept file present, so the days summary speaks of the feed the agency leaves out.
-	const complete = structuredClone(health) as unknown as DataHealthAnswer;
-	for (const day of complete.days)
-		for (const table of Object.values(day.tables)) table.status = 'present';
-	const waiting = agencyWaiting();
-	render(RecordDataHealth, {
-		locale: 'fr',
-		url: new URL('https://transit1.yesid.dev/fr/status'),
-		operator: 'Exemple',
-		operatorOf: 'des Transports Exemple',
-		subject: 'Exemple',
-		alerts: { tracked: false, officialUrl: undefined },
-		record: {
-			...waiting,
-			city: 'octranspo',
-			period,
-			health: Promise.resolve<EngineResult<DataHealthAnswer>>({ kind: 'answer', answer: complete }),
-			methods: Promise.resolve<EngineResult<MethodEntry[]>>({ kind: 'answer', answer: [] }),
-		},
-	});
-	await vi.waitFor(() =>
-		expect(document.body).toHaveTextContent(
-			'de cette période. Les Transports Exemple ne publient pas d’avis de service.',
-		),
-	);
-});
+it.each([
+	[
+		'en',
+		'/status',
+		'Example Transit',
+		undefined,
+		'The files Transit keeps are present for every day in this period. Example Transit does not publish its service alerts as open data.',
+	],
+	[
+		'fr',
+		'/fr/status',
+		'Exemple',
+		'des Transports Exemple',
+		'Les fichiers que Transit conserve sont présents pour chaque jour de cette période. Les Transports Exemple ne publient pas leurs avis de service en données ouvertes.',
+	],
+] as const)(
+	'explains unpublished alerts in the %s days summary when kept files are complete',
+	async (locale, path, operator, operatorOf, expected) => {
+		// Every kept file present, so the days summary speaks of the feed the agency leaves out.
+		const complete = structuredClone(health) as unknown as DataHealthAnswer;
+		for (const day of complete.days)
+			for (const table of Object.values(day.tables)) table.status = 'present';
+		const waiting = agencyWaiting();
+		render(RecordDataHealth, {
+			locale,
+			url: new URL(path, 'https://transit1.yesid.dev'),
+			operator,
+			operatorOf,
+			subject: operator,
+			alerts: { tracked: false, officialUrl: undefined },
+			record: {
+				...waiting,
+				city: 'demo',
+				period,
+				health: Promise.resolve<EngineResult<DataHealthAnswer>>({
+					kind: 'answer',
+					answer: complete,
+				}),
+				methods: Promise.resolve<EngineResult<MethodEntry[]>>({ kind: 'answer', answer: [] }),
+			},
+		});
+		await vi.waitFor(() => expect(document.body).toHaveTextContent(expected));
+	},
+);
 
 it('names the missing data card in the app’s words: vehicle, never bus', () => {
 	render(RecordDataHealth, {
@@ -828,5 +846,100 @@ it.each([
 			expect(time).toHaveTextContent(shortDate);
 			expect(time).not.toHaveTextContent(longDate);
 		}
+	},
+);
+
+it.each([
+	[
+		'en',
+		'Example Transit',
+		undefined,
+		'Not published: Example Transit does not publish it',
+		'Example Transit does not publish a vehicle positions feed for these dates.',
+	],
+	[
+		'fr',
+		'Société Exemple',
+		'de la Société Exemple',
+		'Non publié\u00a0: la Société Exemple ne le publie pas',
+		'La Société Exemple ne publie pas de flux de positions de véhicules pour ces dates.',
+	],
+	[
+		'fr',
+		'Exemple',
+		'des Transports Exemple',
+		'Non publié\u00a0: les Transports Exemple ne le publient pas',
+		'Les Transports Exemple ne publient pas de flux de positions de véhicules pour ces dates.',
+	],
+] as const)(
+	'asks gaps.ts for Data health not-published legend and vehicle positions feed gap (%s, %s)',
+	async (locale, operator, operatorOf, legend, gpsSentence) => {
+		const untrackedGps: GpsIntegrityAnswer = {
+			city: 'demo',
+			from: period.from,
+			to: period.to,
+			cleaning_version: '13',
+			method_version: 'gps-integrity-v1',
+			state: 'not_tracked',
+			bounds: null,
+			summary: {
+				days_in_range: 4,
+				days_measured: 0,
+				days_not_measured: 4,
+				days_missing: 0,
+				total_positions: 0,
+				with_coords: 0,
+				missing_coords: 0,
+				null_island: 0,
+				out_of_bounds: 0,
+				teleport_jumps: 0,
+				flagged_positions: 0,
+				flagged_share: null,
+				affected_vehicles: 0,
+				affected_routes: 0,
+			},
+			days: [],
+			weeks: [],
+			examples: [],
+			evidence: {
+				city: 'demo',
+				start_date: period.from,
+				end_date: period.to,
+				cleaning_version: '13',
+				method_version: 'gps-integrity-v1',
+				max_plausible_speed_kmh: 130,
+				min_jump_metres: 500,
+				days_pending: 0,
+				query_ms: 1,
+			},
+		};
+		render(RecordDataHealth, {
+			locale,
+			url: new URL(
+				locale === 'fr'
+					? 'https://transit1.yesid.dev/fr/status'
+					: 'https://transit1.yesid.dev/status',
+			),
+			operator,
+			operatorOf,
+			subject: operator,
+			alerts: { tracked: false, officialUrl: undefined },
+			record: {
+				...agencyWaiting(),
+				city: 'demo',
+				period,
+				gpsIntegrity: Promise.resolve<EngineResult<GpsIntegrityAnswer>>({
+					kind: 'answer',
+					answer: untrackedGps,
+				}),
+				health: Promise.resolve<EngineResult<DataHealthAnswer>>({
+					kind: 'answer',
+					answer: health as DataHealthAnswer,
+				}),
+				methods: Promise.resolve<EngineResult<MethodEntry[]>>({ kind: 'answer', answer: [] }),
+			},
+		});
+		expect(await screen.findByText(legend, { collapseWhitespace: false })).toBeVisible();
+		expect(await screen.findByText(gpsSentence, { collapseWhitespace: false })).toBeVisible();
 	},
 );

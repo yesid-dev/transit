@@ -303,3 +303,58 @@ it.each([
 		expect(document.body).not.toHaveTextContent(/does not publish|ne publie/iu);
 	},
 );
+
+it('falls back to the vehicle id in live lists when a vehicle carries a whitespace-only label', async () => {
+	observePhoneSwitch(1024);
+	const generated = new Date().toISOString();
+	createLiveStore.mockReturnValue({
+		start: vi.fn(),
+		stop: vi.fn(),
+		familyStates: {
+			vehicles: { phase: 'ready', health: healthFrom({ state: 'live', ageSeconds: 10 }) },
+		},
+		vehicles: {
+			generated_utc: generated,
+			vehicles: [
+				{
+					id: '40061',
+					label: '   ',
+					route: '24',
+					trip: null,
+					direction_id: null,
+					lat: 45.5,
+					lon: -73.6,
+					bearing: null,
+					speed_kmh: null,
+					status: 'on_time',
+					delay_min: 0,
+					occupancy: null,
+					next_stop: null,
+					updated_utc: generated,
+					reported_utc: generated,
+				},
+			],
+		},
+	});
+	Object.assign(page, { url: new URL('https://transit.test/vehicles?frameMode=live&q=40061') });
+	render(VehicleFleet, {
+		data: {
+			city: 'demo',
+			mode: 'live',
+			seoTitle: 'Vehicles',
+			view: fleetView(new URLSearchParams('q=40061')),
+			v1: { manifest: liveManifest },
+			provider: {
+				labels: {
+					en: { city: 'Example', operator: 'Example Transit' },
+					fr: { city: 'Exemple', operator: 'Société Exemple' },
+				},
+				inputs: { vehicle_positions: true, stable_vehicle_ids: true },
+			},
+		} as unknown as FleetData,
+	});
+	await tick();
+	const link = within(screen.getByRole('table')).getByRole('link', { name: '40061' });
+	expect(link).toBeVisible();
+	expect(link).toHaveAttribute('href', expect.stringContaining('/vehicle/40061'));
+});

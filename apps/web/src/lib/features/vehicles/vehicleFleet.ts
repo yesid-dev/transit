@@ -1,6 +1,6 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import { compareLineLabels } from '#lib/site/lineOrder.ts';
-import { isFeedCode } from '#lib/site/format/vehicles.ts';
+import { shownVehicleName, vehicleLabelText } from '#lib/site/format/vehicles.ts';
 import type { EngineResult, RecordAnswer, RecordSeries } from '#lib/server/engine.ts';
 import { recordOutcome } from '#lib/features/record/recordOutcome.ts';
 import { recordStateFor, type RecordState } from '#lib/features/record/recordStates.ts';
@@ -27,9 +27,10 @@ function recordRow(id: string, cell: RecordSeries['cells'][number]): VehicleReco
 				? 'not_reporting'
 				: undefined
 			: recordStateFor(cell.state);
+	const label = vehicleLabelText(cell.label);
 	return {
 		id,
-		...(cell.label ? { label: cell.label } : {}),
+		...(label ? { label } : {}),
 		state,
 		days: state ? null : days,
 		hours: state ? null : (counts.hours_in_service ?? null),
@@ -45,10 +46,10 @@ export function projectVehicleFleet(answer: RecordSeries, view: FleetView, local
 	);
 	const compare = compareLineLabels(locale);
 	const query = view.query.toLowerCase();
+	const displayName = (row: VehicleRecordRow) => shownVehicleName(row.label, row.id) ?? row.id;
 	const matches = all.filter(
 		(row) =>
-			((row.label ?? row.id).toLowerCase().includes(query) ||
-				row.id.toLowerCase().includes(query)) &&
+			(displayName(row).toLowerCase().includes(query) || row.id.toLowerCase().includes(query)) &&
 			(view.reporting === 'reported'
 				? (row.days ?? 0) > 0
 				: view.reporting === 'silent'
@@ -59,7 +60,7 @@ export function projectVehicleFleet(answer: RecordSeries, view: FleetView, local
 	const silent = (row: VehicleRecordRow) => (row.state === 'not_reporting' ? 1 : 0);
 	matches.sort(
 		(a, b) =>
-			silent(a) - silent(b) || compare(a.label ?? a.id, b.label ?? b.id) || compare(a.id, b.id),
+			silent(a) - silent(b) || compare(displayName(a), displayName(b)) || compare(a.id, b.id),
 	);
 	const reported = matches.filter(({ days }) => (days ?? 0) > 0).length;
 	const didNotReport = matches.filter(({ state }) => state === 'not_reporting').length;
@@ -74,7 +75,7 @@ export function projectVehicleFleet(answer: RecordSeries, view: FleetView, local
 		fleet: all.length,
 		// No row has a label or a painted number, so the list shows feed codes. This says nothing
 		// about what the agency publishes.
-		codesOnly: all.length > 0 && all.every((row) => !row.label && isFeedCode(row.id)),
+		codesOnly: all.length > 0 && all.every((row) => shownVehicleName(row.label, row.id) === null),
 		active: all.filter(({ days }) => (days ?? 0) > 0).length,
 		canFilter:
 			all.some(({ state }) => state === 'not_reporting') && all.some(({ days }) => (days ?? 0) > 0),

@@ -11,7 +11,7 @@
 	} from '#lib/site/providerCapabilities.ts';
 	import { choose } from '#lib/features/record/recordText.ts';
 	import AboutLiveFigures from '#lib/features/record/AboutLiveFigures.svelte';
-	import { cityAgency } from '#lib/site/presenter.ts';
+	import { cityAgency, vehicleLabelText } from '#lib/site/presenter.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import RecordAnswer from '#lib/features/record/RecordAnswer.svelte';
 	import ScreenTitle from '#lib/features/record/ScreenTitle.svelte';
@@ -49,7 +49,12 @@
 	/** The title and note for the label a reading brought, if any. */
 	function named(label?: string | null) {
 		return data.id
-			? vehicleHeading(label ?? data.vehicleLabel, data.id, cityAgency(data.provider), locale)
+			? vehicleHeading(
+					vehicleLabelText(label) ?? data.vehicleLabel,
+					data.id,
+					cityAgency(data.provider),
+					locale,
+				)
 			: { title: data.seoTitle, note: null };
 	}
 	const title = $derived(named().title);
@@ -147,7 +152,6 @@
 								{data}
 								{locale}
 								{title}
-								displayLabel={data.vehicleLabel}
 								url={pinned}
 								trackingDisabled={notTrackedLive}
 								titleBlock={recordTitle}

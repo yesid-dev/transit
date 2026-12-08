@@ -112,3 +112,34 @@ it('carries optional vehicle labels, filters by label or id, and sorts by displa
 	const byId = projectVehicleFleet(answer, fleetView(new URLSearchParams('q=veh-uuid-a')), 'en');
 	expect(byId.rows.map(({ id }) => id)).toEqual(['veh-uuid-a']);
 });
+
+it('treats a whitespace-only label as missing across row display, search, sort and codesOnly', () => {
+	const feedCode = '5af54e49-d005-4cbf-90e4-bc42b52593ad';
+	const answer: RecordSeries = {
+		...source,
+		cells: [
+			{ ...source.cells[1]!, key: { vehicle: '40061' }, label: '   ' },
+			{ ...source.cells[1]!, key: { vehicle: feedCode }, label: '   ' },
+			{ ...source.cells[1]!, key: { vehicle: 'veh-z' }, label: '100' },
+		],
+	};
+	const fleet = projectVehicleFleet(answer, fleetView(new URLSearchParams()), 'en');
+	expect(fleet.rows.map(({ id, label }) => ({ id, label }))).toEqual([
+		{ id: feedCode, label: undefined },
+		{ id: 'veh-z', label: '100' },
+		{ id: '40061', label: undefined },
+	]);
+	expect(fleet.codesOnly).toBe(false);
+
+	const codesOnlyAnswer: RecordSeries = {
+		...source,
+		cells: [{ ...source.cells[1]!, key: { vehicle: feedCode }, label: '   ' }],
+	};
+	const codesOnlyFleet = projectVehicleFleet(
+		codesOnlyAnswer,
+		fleetView(new URLSearchParams(`q=${feedCode.slice(0, 8)}`)),
+		'en',
+	);
+	expect(codesOnlyFleet.codesOnly).toBe(true);
+	expect(codesOnlyFleet.rows.map(({ id }) => id)).toEqual([feedCode]);
+});

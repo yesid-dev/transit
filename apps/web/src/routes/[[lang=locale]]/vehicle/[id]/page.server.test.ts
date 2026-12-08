@@ -68,3 +68,14 @@ it.each([
 	});
 	await expect(loadVehicle(id, lang)).resolves.toMatchObject({ seoTitle: title });
 });
+
+it('treats a blank vehicle label as missing when building the SEO title', async () => {
+	const id = '5af54e49-d005-4cbf-90e4-bc42b52593ad';
+	getCachedVehicleIndex.mockResolvedValueOnce({
+		kind: 'answer',
+		answer: { vehicle_state: 'ready', vehicles: [{ id, label: '   ' }] },
+	});
+	await expect(loadVehicle(id, 'en')).resolves.toMatchObject({
+		seoTitle: `Vehicle ID ${id}`,
+	});
+});

@@ -49,6 +49,10 @@ it('leads with the published status even when the numerical offset is behind sch
 		value: 'Delay unknown',
 		timing: null,
 	});
+	expect(vehicleHeadline({ status: 'unknown', delay_min: 3 }, 'fr')).toEqual({
+		value: 'Retard inconnu',
+		timing: null,
+	});
 });
 
 it.each([

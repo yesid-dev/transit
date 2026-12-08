@@ -28,6 +28,7 @@
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import { transitTerms } from '#lib/i18n/transitTerms.copy.ts';
 	import { choose, tally } from '../record/recordText.ts';
+	import { recordState } from '../record/recordStates.ts';
 	import RecordAnswer from '../record/RecordAnswer.svelte';
 	import RecordCard from '../record/RecordCard.svelte';
 	import { getRecordPatience } from '../record/recordPatience.ts';
@@ -138,7 +139,7 @@
 			['early', delayLabels.early],
 			['on_time', delayLabels.onTime],
 			['late', delayLabels.late],
-			['unknown', t('Delay unknown', 'Retard inconnu')],
+			['unknown', recordState('delay_unknown')[locale]],
 		] as const;
 		const bands = live?.status_dist
 			? statuses.map(([status, label]) => {

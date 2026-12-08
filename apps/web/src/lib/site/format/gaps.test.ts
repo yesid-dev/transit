@@ -17,10 +17,12 @@ import {
 	livePredictionsNotPublished,
 	noHeadingNote,
 	noLiveFeedToCheck,
+	notPublishedByAgency,
 	noticeEffectNotListed,
 	onlyTimetableForStopLines,
 	realTimeNotPublishedForType,
 	roomOnBoardUnavailable,
+	vehiclePositionsFeedNotPublished,
 	vehiclePositionsNotPublished,
 	vehiclePositionsNotPublishedForLine,
 	vehiclesNotTracked,
@@ -162,6 +164,18 @@ describe('the French agreement with the agency', () => {
 			'Les Transports Exemple ne publient pas les positions de leurs véhicules.',
 		],
 		[
+			'vehicle positions feed on selected dates',
+			(agency) => vehiclePositionsFeedNotPublished(agency, 'fr'),
+			'La Société Exemple ne publie pas de flux de positions de véhicules pour ces dates.',
+			'Les Transports Exemple ne publient pas de flux de positions de véhicules pour ces dates.',
+		],
+		[
+			'data-health legend not published',
+			(agency) => notPublishedByAgency(agency, 'fr'),
+			'Non publié\u00a0: la Société Exemple ne le publie pas',
+			'Non publié\u00a0: les Transports Exemple ne le publient pas',
+		],
+		[
 			'untracked vehicles without positions',
 			(agency) => vehiclesNotTracked(agency, 'fr', false),
 			'La Société Exemple ne publie pas les positions de ses véhicules',
@@ -267,5 +281,38 @@ describe('a value the agency does not publish', () => {
 		],
 	] as const)('names the agency for %s (%s)', (reason, locale, sentence) => {
 		expect(formatFleetSupplyReason(reason, locale, agency)).toBe(sentence);
+	});
+
+	it('words the data-health vehicle positions feed gap and legend in EN and FR', () => {
+		expect(vehiclePositionsFeedNotPublished(agency, 'en')).toBe(
+			'Example Transit does not publish a vehicle positions feed for these dates.',
+		);
+		expect(vehiclePositionsFeedNotPublished(null, 'en')).toBe(
+			'The agency does not publish a vehicle positions feed for these dates.',
+		);
+		expect(vehiclePositionsFeedNotPublished(null, 'fr')).toBe(
+			'La société de transport ne publie pas de flux de positions de véhicules pour ces dates.',
+		);
+		expect(notPublishedByAgency(agency, 'en')).toBe(
+			'Not published: Example Transit does not publish it',
+		);
+		expect(notPublishedByAgency(null, 'en')).toBe('Not published: the agency does not publish it');
+		expect(notPublishedByAgency(null, 'fr')).toBe(
+			'Non publié\u00a0: la société de transport ne le publie pas',
+		);
+		for (const empty of [{ name: '' }, { name: '   ' }]) {
+			expect(vehiclePositionsFeedNotPublished(empty, 'en')).toBe(
+				'The agency does not publish a vehicle positions feed for these dates.',
+			);
+			expect(vehiclePositionsFeedNotPublished(empty, 'fr')).toBe(
+				'La société de transport ne publie pas de flux de positions de véhicules pour ces dates.',
+			);
+			expect(notPublishedByAgency(empty, 'en')).toBe(
+				'Not published: the agency does not publish it',
+			);
+			expect(notPublishedByAgency(empty, 'fr')).toBe(
+				'Non publié\u00a0: la société de transport ne le publie pas',
+			);
+		}
 	});
 });

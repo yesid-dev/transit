@@ -1,7 +1,6 @@
 import {
 	feedCodeNote,
 	hoursReading,
-	isFeedCode,
 	liveStatusWords,
 	longDate,
 	minuteReading,
@@ -11,6 +10,7 @@ import {
 	recordPercent,
 	recordRatio,
 	serviceWeekday,
+	shownVehicleName,
 	singularCount,
 	vehiclesNotTracked,
 	type AgencyName,
@@ -40,7 +40,7 @@ export function vehicleHeading(
 	agency: AgencyName | null,
 	locale: Locale,
 ): { title: string; note: { prefix: string; code: string } | null } {
-	const shown = label || (isFeedCode(id) ? null : id);
+	const shown = shownVehicleName(label, id);
 	const vehicle = choose(locale, 'Vehicle', 'Véhicule');
 	return shown
 		? { title: `${vehicle} ${shown}`, note: null }
@@ -119,7 +119,7 @@ export function vehicleStatus(vehicle: Pick<Vehicle, 'status'>, locale: Locale) 
 export function vehicleHeadline(vehicle: Pick<Vehicle, 'status' | 'delay_min'>, locale: Locale) {
 	const delay = vehicle.delay_min;
 	if (vehicle.status === 'unknown' || delay == null)
-		return { value: choose(locale, 'Delay unknown', 'Retard inconnu'), timing: null };
+		return { value: recordState('delay_unknown')[locale], timing: null };
 	const { label: value } = liveStatusWords(
 		vehicle.status,
 		vehicleStatus(vehicle, locale),
