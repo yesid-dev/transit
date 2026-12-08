@@ -11,7 +11,7 @@ import yaml
 DECLARATIONS = Path(__file__).resolve().parents[1] / "config" / "providers"
 URL = re.compile(r"https?://\S+")
 # A semicolon, colon, question or exclamation mark without a no-break space before it.
-BREAKABLE = re.compile("(?<! )[;:?!]")
+BREAKABLE = re.compile("(?<!\u00a0)[;:?!]")
 
 
 def _french(node: object, path: str = "", under_fr: bool = False) -> Iterator[tuple[str, str]]:
