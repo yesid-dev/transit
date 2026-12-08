@@ -270,8 +270,7 @@ for (const locale of ['en', 'fr'] as const)
 						};
 					}
 					const text = (el.textContent ?? '').trim();
-					const labelEl =
-						el.querySelector('.direction-disabled-label, .combobox-select-label') ?? el;
+					const labelEl = el.querySelector('.combobox-select-label') ?? el;
 					const range = document.createRange();
 					range.selectNodeContents(labelEl);
 					const rects = [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5);

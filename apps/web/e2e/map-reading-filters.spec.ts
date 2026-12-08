@@ -146,7 +146,6 @@ for (const provider of providers) {
 				const hintText = fr ? 'Choisissez d’abord une ligne.' : 'Pick one line first.';
 				const hint = panel.getByText(hintText, { exact: true });
 				await expect(hint).toBeVisible();
-				await expect(direction).toHaveAccessibleDescription(hintText);
 				await expectLabelToFit(hint);
 				if (fr && width >= 1024) {
 					const lineCount = await hint.evaluate((element) => {

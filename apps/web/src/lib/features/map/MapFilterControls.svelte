@@ -152,7 +152,7 @@
 	@container (inline-size < 14rem) {
 		[data-map-reading-line-picker] :global(.combobox-input) {
 			padding-inline-start: 8px;
-			padding-inline-end: 36px;
+			padding-inline-end: var(--size-tap-min);
 		}
 	}
 </style>
