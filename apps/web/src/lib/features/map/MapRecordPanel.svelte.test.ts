@@ -232,7 +232,7 @@ for (const locale of ['en', 'fr'] as const) {
 		);
 		expect(container.querySelector('[data-slot="screen-answer"]')?.textContent).toContain(
 			fr
-				? 'est la plus longue attente en plus en vue : ligne 24 à Stop 300.'
+				? 'est la plus longue attente en plus en vue\u00a0: ligne 24 à Stop 300.'
 				: 'is the longest extra wait in view: line 24 at Stop 300.',
 		);
 		expect(oncount).toHaveBeenLastCalledWith(301);
@@ -329,7 +329,7 @@ for (const locale of ['en', 'fr'] as const) {
 		await waitFor(() =>
 			expect(clear.container.querySelector('[data-slot="screen-answer"]')?.textContent).toContain(
 				fr
-					? 'est le plus grand ralentissement en vue : de Alpha à Bravo.'
+					? 'est le plus grand ralentissement en vue\u00a0: de Alpha à Bravo.'
 					: 'is the most traffic delay in view: Alpha to Bravo.',
 			),
 		);
@@ -376,7 +376,7 @@ for (const locale of ['en', 'fr'] as const) {
 		);
 		expect(speed.container.querySelector('[data-slot="screen-answer"]')?.textContent).toContain(
 			fr
-				? 'est la vitesse la plus lente en vue : de Alpha à Bravo.'
+				? 'est la vitesse la plus lente en vue\u00a0: de Alpha à Bravo.'
 				: 'is the slowest speed in view: Alpha to Bravo.',
 		);
 		speed.unmount();

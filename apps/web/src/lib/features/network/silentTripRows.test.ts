@@ -19,7 +19,7 @@ const names = { ends: '<>', languages: '~', language_order: ['en', 'fr'] as ['en
 
 it.each([
 	['en', 'Downtown', 'toward Downtown', '01:00', '7 min'],
-	['fr', 'Centre-ville', 'vers Centre-ville', '1 h', /^7\smin$/u],
+	['fr', 'Centre-ville', 'vers Centre-ville', '1\u00a0h', /^7\smin$/u],
 ] as const)(
 	'formats a scheduled direction, departure and duration for %s',
 	(locale, toward, heading, departure, silentFor) => {

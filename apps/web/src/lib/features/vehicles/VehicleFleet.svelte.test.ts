@@ -116,22 +116,22 @@ it.each([
 	[
 		'en',
 		'source-unreadable',
-		'vehicle in the last report. Example Transit published a live file that could not be read. Showing the last readable data, updated 5 minutes ago.',
+		'vehicle in the last report. Example Transit published a live file that could not be read. Showing the last readable data, updated 5\u00a0minutes ago.',
 	],
 	[
 		'fr',
 		'source-unreadable',
-		'véhicule dans le dernier relevé. La Société Exemple a publié des données en direct illisibles. Les dernières données lisibles, mises à jour il y a 5 minutes, restent affichées.',
+		'véhicule dans le dernier relevé. La Société Exemple a publié des données en direct illisibles. Les dernières données lisibles, mises à jour il y a 5\u00a0minutes, restent affichées.',
 	],
 	[
 		'en',
 		'unknown',
-		'vehicle in the last report. Live data is late. Showing data last updated 5 minutes ago.',
+		'vehicle in the last report. Live data is late. Showing data last updated 5\u00a0minutes ago.',
 	],
 	[
 		'fr',
 		'unknown',
-		'véhicule dans le dernier relevé. Les données en direct sont en retard. Les données affichées ont été mises à jour il y a 5 minutes.',
+		'véhicule dans le dernier relevé. Les données en direct sont en retard. Les données affichées ont été mises à jour il y a 5\u00a0minutes.',
 	],
 ] as const)(
 	'speaks the shared late notice for the retained live fleet (%s, %s)',

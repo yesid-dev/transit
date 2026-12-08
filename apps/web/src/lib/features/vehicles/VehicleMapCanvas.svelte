@@ -113,7 +113,7 @@
 			element.className = 'vehicle-map-stop-name';
 			anchor.append(element);
 			const left = stop.id === previous?.id;
-			const label = left ? (fr ? 'Quitté :' : 'Left:') : fr ? 'Prochain :' : 'Next:';
+			const label = left ? (fr ? 'Quitté\u00a0:' : 'Left:') : fr ? 'Prochain\u00a0:' : 'Next:';
 			element.textContent = `${label} ${stopDisplayName(stop.name)}`;
 			element.title = element.textContent;
 			const north = stop.lat === vehicle.lat ? left : stop.lat > vehicle.lat;

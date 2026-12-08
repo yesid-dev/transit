@@ -621,7 +621,7 @@
 							label: t('Counted', 'Ce qui est compté'),
 							text: t(
 								'The answer is the late share of the recorded stop arrivals of this departure on these dates. An observed day has at least one classified stop arrival.',
-								'La réponse est la part des passages enregistrés de ce départ qui étaient en retard à ces dates. Jour observé : au moins un passage classé.',
+								'La réponse est la part des passages enregistrés de ce départ qui étaient en retard à ces dates. Jour observé\u00a0: au moins un passage classé.',
 							),
 						},
 						{

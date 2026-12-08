@@ -338,7 +338,7 @@ _Avoid_: block, driver shift
 A service day where fewer than 90% of scheduled service hours had at least 80% continuous live feed capture (`hours_covered`). Flagged beside on-time readings across Record screens; days with fewer than 25% of scheduled stops observed are excluded from multi-day punctuality totals.
 _Avoid_: missing day, bad data
 
-**Bus silent vs. feed down** (FR _véhicule muet vs flux indisponible_):
+**Vehicle silent vs. feed down** (FR _véhicule muet vs flux indisponible_):
 The missing-data split separating scheduled stop arrivals and trips where live feeds were arriving normally but no vehicle reported (`bus_silent`) from periods where no usable live feed was captured (`feed_down`, combining upstream outages, empty or frozen feeds, and collection gaps).
 _Avoid_: ghost bus, agency failure
 

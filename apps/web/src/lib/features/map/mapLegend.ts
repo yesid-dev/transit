@@ -37,7 +37,7 @@ export interface MapLegendModel {
 	note: string | null;
 }
 
-const NB = ' ';
+const NB = '\u00a0';
 
 type LegendCopy = MapCopy['legend'];
 

@@ -81,8 +81,8 @@ describe('Data health capture feed reading', () => {
 			name: 'late',
 			input: { captured_at: ago(900), source_at: ago(900) },
 			old: 'stale',
-			enState: 'Late: last updated 15 min ago',
-			frState: 'En retard : dernière mise à jour il y a 15 min',
+			enState: 'Late: last updated 15\u00a0min ago',
+			frState: 'En retard\u00a0: dernière mise à jour il y a 15\u00a0min',
 			fresh: 0,
 			late: true,
 		},
@@ -146,19 +146,19 @@ describe('Data health capture feed reading', () => {
 		]);
 		const en = readDataHealthFeeds(futureSource, NOW, 'en');
 		expect(en.rows[0]).toMatchObject({
-			age: '10 s ago',
+			age: '10\u00a0s ago',
 			cadence: 'every 30 s',
 			state: 'Update time unknown',
-			facts: 'Received 10 s ago, expected every 30 s',
+			facts: 'Received 10\u00a0s ago, expected every 30 s',
 		});
 		expect(en.lateNames).toEqual([]);
 
 		const fr = readDataHealthFeeds(futureSource, NOW, 'fr');
 		expect(fr.rows[0]).toMatchObject({
-			age: 'il y a 10 s',
+			age: 'il y a 10\u00a0s',
 			cadence: 'toutes les 30 s',
 			state: 'Heure de mise à jour inconnue',
-			facts: 'Reçu il y a 10 s, prévu toutes les 30 s',
+			facts: 'Reçu il y a 10\u00a0s, prévu toutes les 30 s',
 		});
 		expect(fr.lateNames).toEqual([]);
 
@@ -178,9 +178,9 @@ describe('Data health capture feed reading', () => {
 		]);
 		const en = readDataHealthFeeds(frozenSource, NOW, 'en');
 		expect(en.rows[0]).toMatchObject({
-			age: '10 s ago',
+			age: '10\u00a0s ago',
 			cadence: 'every 30 s',
-			state: 'Late: last updated 15 min ago',
+			state: 'Late: last updated 15\u00a0min ago',
 		});
 		expect(en.lateNames).toEqual(['Vehicle positions']);
 	});

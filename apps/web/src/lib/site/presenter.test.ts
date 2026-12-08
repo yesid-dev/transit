@@ -532,7 +532,7 @@ it.each([
 	],
 	[
 		'fr',
-		'avant le prochain véhicule : ligne 361 vers Nord, prévu à 04:34.',
+		'avant le prochain véhicule\u00a0: ligne 361 vers Nord, prévu à 04:34.',
 		'avant le prochain véhicule.',
 		'Aucun trajet en cours. Premier trajet à 04:48.',
 		'Aucun véhicule ne transmet sa position sur cette ligne en ce moment.',
@@ -616,7 +616,7 @@ it.each([
 				rowSentence(
 					[
 						'Sud to Nord',
-						locale === 'fr' ? 'en retard 7,2 %' : 'late 7.2%',
+						locale === 'fr' ? 'en retard 7,2\u00a0%' : 'late 7.2%',
 						tripsRan(526, 578, locale),
 						countedUnit(10284, 'event', locale),
 						null,
@@ -700,7 +700,7 @@ it('says the trips of a part of the day with at most one trip an hour', () => {
 
 it.each([
 	['en', ['04:48', '07:00', '07:00 to 08:00']],
-	['fr', ['4 h 48', '7 h', '7 h à 8 h']],
+	['fr', ['4\u00a0h\u00a048', '7\u00a0h', '7\u00a0h à 8\u00a0h']],
 ] as const)('writes clock times as %s readers do', (locale, [clock, hour, range]) => {
 	expect(readerClock(4, 48, locale)).toBe(clock);
 	expect(readerClock(7, 0, locale)).toBe(hour);
@@ -896,7 +896,7 @@ it.each([
 
 it.each([
 	['en', 'in 9 min', 'in 60 min', '19:45'],
-	['fr', 'dans 9 min', 'dans 60 min', '19 h 45'],
+	['fr', 'dans 9 min', 'dans 60 min', '19\u00a0h\u00a045'],
 ] as const)('gives the clock time past the hour in %s', (locale, soon, hour, later) => {
 	const now = Date.parse('2026-11-26T22:00:00Z');
 	const zone = 'America/Toronto';

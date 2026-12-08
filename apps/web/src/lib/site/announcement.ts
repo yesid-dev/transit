@@ -22,7 +22,7 @@ export const stagingNotice = {
 		closeLabel: 'Close this notice',
 	},
 	fr: {
-		message: 'Site d’aperçu : les changements arrivent ici avant transit.yesid.dev',
+		message: 'Site d’aperçu\u00a0: les changements arrivent ici avant transit.yesid.dev',
 		href: 'https://transit.yesid.dev/fr',
 		closeLabel: 'Fermer cet avis',
 	},

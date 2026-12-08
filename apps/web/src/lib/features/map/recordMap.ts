@@ -562,7 +562,7 @@ export function recordPeekReading(
 	compact = false,
 ): string {
 	const fr = locale === 'fr';
-	const colon = fr ? ' : ' : ': ';
+	const colon = fr ? '\u00a0: ' : ': ';
 	const inView = compact ? '' : fr ? ' en vue' : ' in view';
 	switch (layer) {
 		case 'stops':

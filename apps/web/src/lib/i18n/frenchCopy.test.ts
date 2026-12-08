@@ -181,7 +181,7 @@ describe('French copy', () => {
 		expect(strings.some(({ text }) => text === 'avant le prochain véhicule')).toBe(true);
 		expect(where).toContain('features/stops/StopPredictionTable.svelte');
 		// A local tr(en, fr) alias counts too: the Record legend's scale steps.
-		expect(strings.some(({ text }) => text === 'Moins de 10 %')).toBe(true);
+		expect(strings.some(({ text }) => text === 'Moins de 10\u00a0%')).toBe(true);
 	});
 
 	it('keeps known English labels and voyage out of French copy', () => {
@@ -256,7 +256,7 @@ describe('the glossary patterns', () => {
 			'L’arrêt d’à côté',
 			'Heures observées\u00a0: 20,0\u00a0% véhicule signalé',
 			'https://transit1.yesid.dev',
-			'Vous avez vu une erreur ?',
+			'Vous avez vu une erreur\u00a0?',
 			'/fr/alerts?provider=stm',
 		])
 			expect(flags(right), right).toEqual([]);
