@@ -85,6 +85,7 @@ export interface UsageSummaryReport {
 
 export type RollupOutcome =
   | { status: "skipped-no-token" }
+  | { status: "missing-dataset"; writtenDays: string[] }
   | { status: "up-to-date"; writtenDays: string[] }
   | { status: "updated"; writtenDays: string[] };
 
@@ -498,6 +499,53 @@ interface SqlDayRow extends UsageBreakdownRow {
   day: string;
 }
 
+interface SqlAccess {
+  accountId: string;
+  token: string;
+}
+
+function postUsageSql(
+  ctx: Pick<ProxyContext, "fetch">,
+  { accountId, token }: SqlAccess,
+  sql: string,
+): Promise<Response> {
+  return ctx.fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${accountId}/analytics_engine/sql`,
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "text/plain; charset=utf-8",
+      },
+      body: sql,
+      // Workers reject "error". "manual" returns a 3xx as a failed response, so the token is
+      // never forwarded.
+      redirect: "manual",
+    },
+  );
+}
+
+// A "missing table" answer is believed only when the same token and account can list the tables
+// and the dataset is not among them. Anything else is a configuration fault and must throw.
+async function assertDatasetNotCreated(
+  ctx: Pick<ProxyContext, "fetch">,
+  access: SqlAccess,
+  dataset: string,
+  queryStatus: number,
+): Promise<void> {
+  const failure = `Analytics Engine SQL query failed with HTTP ${queryStatus} (${dataset} missing`;
+  const response = await postUsageSql(ctx, access, "SHOW TABLES FORMAT JSON");
+  if (!response.ok) throw new Error(`${failure}; SHOW TABLES failed with HTTP ${response.status})`);
+  const payload: unknown = await response.json();
+  if (!isRecord(payload) || !Array.isArray(payload.data)) {
+    throw new Error(`${failure}; SHOW TABLES response is invalid)`);
+  }
+  if (payload.data.some((row) => isRecord(row) && Object.values(row).includes(dataset))) {
+    throw new Error(`${failure}; SHOW TABLES lists it)`);
+  }
+}
+
+// Returns null when Analytics Engine has not created the dataset yet.
 async function queryUsageRange(
   ctx: Pick<ProxyContext, "fetch">,
   {
@@ -515,7 +563,7 @@ async function queryUsageRange(
     toDay: string;
     allowMissingDataset: boolean;
   },
-): Promise<SqlDayRow[]> {
+): Promise<SqlDayRow[] | null> {
   if (!ACCOUNT_ID_RE.test(accountId)) throw new Error("Invalid Cloudflare account id");
   if (!DATASET_NAME_RE.test(dataset)) throw new Error("Invalid Analytics Engine dataset name");
   if (!Number.isFinite(serviceDate(fromDay)) || !Number.isFinite(serviceDate(toDay))) {
@@ -541,18 +589,7 @@ async function queryUsageRange(
     "FORMAT JSON",
   ].join("\n");
 
-  const response = await ctx.fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${accountId}/analytics_engine/sql`,
-    {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "text/plain; charset=utf-8",
-      },
-      body: sql,
-      redirect: "error",
-    },
-  );
+  const response = await postUsageSql(ctx, { accountId, token }, sql);
 
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
@@ -560,7 +597,12 @@ async function queryUsageRange(
       allowMissingDataset &&
       (response.status === 404 || /unknown table|does not exist/i.test(detail))
     ) {
-      return [];
+      await assertDatasetNotCreated(ctx, { accountId, token }, dataset, response.status);
+      console.warn(
+        `Proxy usage rollup: dataset ${dataset} does not exist yet ` +
+          `(query HTTP ${response.status}, not listed by SHOW TABLES)`,
+      );
+      return null;
     }
     throw new Error(`Analytics Engine SQL query failed with HTTP ${response.status}`);
   }
@@ -654,6 +696,7 @@ export async function rollupProxyUsage(
       toDay: chunkEnd,
       allowMissingDataset: existingSummary === null,
     });
+    if (rows === null) return { status: "missing-dataset", writtenDays: [] };
     for (const { day, ...rest } of rows) {
       let bucketRows = rowsByDay.get(day);
       if (!bucketRows) {
