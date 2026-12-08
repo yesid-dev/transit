@@ -337,8 +337,7 @@
 	function resultState(data: RankingsRecord) {
 		const reasons = [...new Set(data.excluded.map(({ reason }) => reason))];
 		const [only] = reasons;
-		const missing = data.evidence.days_measured.length ? 'unknown' : 'not_measured';
-		return recordStateFor(data.state ?? (reasons.length === 1 && only ? only : missing));
+		return recordStateFor(data.state ?? (reasons.length === 1 && only ? only : 'not_measured'));
 	}
 	function emptySentence(data: RankingsRecord) {
 		const state = resultState(data);
@@ -686,17 +685,7 @@
 			class="ranking-heading grid min-w-0 grid-cols-[3ch_minmax(0,1fr)] items-baseline gap-x-2 @max-[13rem]:grid-cols-1"
 		>
 			<span class="font-mono text-small tabular-nums">{@render rank(row)}</span>
-			<RecordTableName
-				row={{ ...row, detail: undefined }}
-				{plates}
-				columnCount={columns.length + 1}
-				plateOnName
-			/>
-			{#if row.detail}
-				<span class="ranking-detail text-small leading-snug font-normal text-muted-foreground">
-					{row.detail}
-				</span>
-			{/if}
+			<RecordTableName {row} {plates} columnCount={columns.length + 1} plateOnName />
 		</div>
 	{/snippet}
 	<div
@@ -782,7 +771,13 @@
 							'Une plage vide signifie qu’aucune n’est disponible pour ce rang.',
 						)}{/if}
 				</p>{/if}
-		{:else if !none}<StateMark state={resultState(data)} {locale} />{/if}
+		{:else if !none}
+			{@const emptyState = resultState(data)}
+			<StateMark state={emptyState} {locale} />
+			{#if emptyState === 'not_measured' && data.evidence.days_measured.length}
+				<p class="text-small text-muted-foreground">{emptySentence(data)}</p>
+			{/if}
+		{/if}
 		{#if none}<p class="text-small text-muted-foreground">
 				{measure === 'cancelled_trips'
 					? t(
@@ -1120,31 +1115,30 @@
 		gap: 0.25rem 0.75rem;
 		margin: 0;
 	}
-	/* Keep the description on its own full-width line under the rank, plate and name when rails
-	   narrow the table, and let the Counted and Range columns wrap so the Line column stays wide. */
-	.ranking-detail {
-		grid-column: 1 / -1;
-		min-inline-size: 0;
-		overflow-wrap: normal;
-	}
+	/* Below 60rem (where rails narrow the table or at 200% text), align the line description under
+	   the plate across the RecordTableName grid and cap Counted/Range widths so the Line column
+	   keeps room without changing the >=60rem layout. */
 	@container phone-switch (inline-size >= 60rem) {
-		.ranking-detail {
-			grid-column: 2;
-		}
 		.ranking-list :global(thead th[data-column='counted']) {
 			width: 1%;
 		}
 	}
 	@container phone-switch (inline-size < 60rem) {
+		.ranking-list
+			:global(
+				th[data-column='name'] .name-cell.with-plate.plate-on-name:not(.schedule-only) .detail
+			) {
+			grid-column: 1 / -1;
+		}
 		.ranking-list :global(thead th[data-column='range']),
 		.ranking-list :global(thead th[data-column='counted']) {
 			white-space: normal;
 		}
 		.ranking-list :global(thead th[data-column='counted']) {
-			width: 10.5rem;
+			width: min(10.5rem, 20cqi);
 		}
 		.ranking-list :global(thead th[data-column='range']) {
-			width: 11rem;
+			width: min(11rem, 21cqi);
 		}
 	}
 	.ranking-answer {

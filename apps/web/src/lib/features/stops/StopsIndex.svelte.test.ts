@@ -1,10 +1,14 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
-import { describe, expect, it, vi } from 'vitest';
+import { tick } from 'svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseCityId } from '#lib/engine/cityId.ts';
+import { observePhoneSwitch } from '#lib/features/record/__fixtures__/observePhoneSwitch.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import { dayOneRecordContext } from '#lib/site/dayOneRecordContext.ts';
 import StopsIndex from './StopsIndex.svelte';
 import { stopListingView, type StopListing } from './stopListing.ts';
+
+afterEach(() => vi.unstubAllGlobals());
 
 vi.mock('$app/navigation', () => ({
 	beforeNavigate: vi.fn(),
@@ -59,6 +63,24 @@ describe('StopsIndex on Day 1', () => {
 		expect(view.container.textContent).not.toMatch(/Unknown/);
 		expect(view.container.querySelector('[data-record-state="unknown"]')).toBeNull();
 	});
+
+	it.each(['en', 'fr'] as const)(
+		'draws no Record state or missing-arrival reason in %s phone rows on Day 1',
+		async (locale) => {
+			observePhoneSwitch(320);
+			const view = render(StopsIndex, {
+				props: { ...props, locale },
+				context: dayOneRecordContext(() => dayOne),
+			});
+			await tick();
+			expect(view.getByText('Main Street')).toBeVisible();
+			expect(view.container.querySelector('.phone-value')).toBeNull();
+			expect(view.container.querySelector('[data-record-state]')).toBeNull();
+			expect(view.container.textContent).not.toMatch(
+				/Not measured|Non mesuré|No recorded stop arrival|Aucun passage enregistré|Unknown|Inconnu/iu,
+			);
+		},
+	);
 
 	it('draws no counts for stops near the reader either', async () => {
 		Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });

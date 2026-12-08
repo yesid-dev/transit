@@ -120,6 +120,7 @@ export function stopRowState(
 	},
 ): { state: RecordState; reason: string | null } {
 	if (!reading.state) {
+		if (outcomeKind === 'no_record_yet') return { state: 'not_measured', reason: null };
 		if (scheduleOnly) return { state: 'no_live_data', reason: null };
 		if (
 			outcomeKind === 'not_measured' ||
@@ -136,7 +137,7 @@ export function stopRowState(
 		};
 	}
 	const state = recordStateFor(reading.state);
-	if (cell?.evidence.coverage_reason === 'insufficient_coverage') {
+	if (state === 'not_measured' && cell?.evidence.coverage_reason === 'insufficient_coverage') {
 		return {
 			state,
 			reason: locale === 'fr' ? 'Trop peu observé.' : 'Too little observed.',

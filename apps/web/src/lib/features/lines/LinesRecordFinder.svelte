@@ -565,7 +565,7 @@
 		<span class="min-[1024px]:@min-[48rem]:whitespace-nowrap">
 			{recordRatio(counts!.ran!, tally(counts!.scheduled!, locale), locale)}
 		</span>
-	{:else if tripsPending || timingPending}{@render pendingCell()}
+	{:else if tripsPending || timingPending || deliveryOutcome.kind === 'busy'}{@render pendingCell()}
 	{:else}
 		<RecordTableValue
 			{locale}

@@ -133,7 +133,7 @@
 		() => initialRecord !== null && !isSettled(initialRecord.punctuality),
 	);
 	const reservedColumns = awaitingFirstReading
-		? { lines: '8rem', onTime: '7rem', events: '10rem' }
+		? { lines: '8rem', onTime: '9rem', events: '10rem' }
 		: undefined;
 	// A reading that came drawn on the server is shown at once; a streamed one when it arrives.
 	const initialResult = createSettledAwait(() => initialRecord?.punctuality);
@@ -488,19 +488,17 @@
 		/>{/if}
 {/snippet}
 {#snippet shareCell(row: Row)}
-	<span class="@min-[38rem]:whitespace-nowrap">{@render shareValue(row)}</span>
-	{#if row.share === null && row.reason && outcome.kind !== 'pending' && outcome.kind !== 'busy' && outcome.kind !== 'unavailable'}
-		<small
-			class="block font-sans font-normal whitespace-normal text-muted-foreground @min-[38rem]:min-w-[14rem]"
-			>{row.reason}</small
-		>
-	{/if}
+	{@render shareValue(row)}
 {/snippet}
 {#snippet eventsCell(row: Row)}
 	{#if row.events !== null}
 		{row.minimum === null
 			? tally(row.events, locale)
 			: sampleWithMinimum(tally(row.events, locale), row.minimum, locale)}
+	{:else if recordColumns && row.share === null && row.reason && outcome.kind === 'measured'}
+		<small class="block font-sans font-normal whitespace-normal text-muted-foreground"
+			>{row.reason}</small
+		>
 	{/if}
 {/snippet}
 {#snippet evidenceFoot()}
@@ -727,7 +725,7 @@
 					reserveLine: awaitingFirstReading,
 					code: (row) => row.code,
 					after: phonePlates,
-					value: shareValue,
+					value: recordColumns ? shareValue : undefined,
 					line: (row) =>
 						rowSentence(
 							[
@@ -740,10 +738,9 @@
 												row.minimum,
 												locale,
 											)
-									: row.share === null &&
-										outcome.kind !== 'pending' &&
-										outcome.kind !== 'busy' &&
-										outcome.kind !== 'unavailable' &&
+									: recordColumns &&
+										row.share === null &&
+										outcome.kind === 'measured' &&
 										row.reason,
 							],
 							locale,

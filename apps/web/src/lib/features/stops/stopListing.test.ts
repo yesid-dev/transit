@@ -153,6 +153,13 @@ it('keeps explicit answer gaps and cell states instead of falling back to Unknow
 	expect(
 		stopRowState(stopReading(undefined), {
 			scheduleOnly: false,
+			outcomeKind: 'no_record_yet',
+			locale: 'en',
+		}),
+	).toEqual({ state: 'not_measured', reason: null });
+	expect(
+		stopRowState(stopReading(undefined), {
+			scheduleOnly: false,
 			outcomeKind: 'not_published',
 			locale: 'en',
 		}),
@@ -163,10 +170,21 @@ it('keeps explicit answer gaps and cell states instead of falling back to Unknow
 				state: 'too_few_to_judge',
 				key: { stop: '1' },
 				value: { on_time: null },
-				evidence: { counts: { classified: 3 } },
+				evidence: { counts: { classified: 3 }, coverage_reason: 'insufficient_coverage' },
 				state_text: { en: 'Too few to judge', fr: 'Trop peu de données pour conclure' },
 			}),
-			{ scheduleOnly: false, outcomeKind: 'measured', locale: 'en' },
+			{
+				scheduleOnly: false,
+				outcomeKind: 'measured',
+				locale: 'en',
+				cell: {
+					state: 'too_few_to_judge',
+					key: { stop: '1' },
+					value: { on_time: null },
+					evidence: { counts: { classified: 3 }, coverage_reason: 'insufficient_coverage' },
+					state_text: { en: 'Too few to judge', fr: 'Trop peu de données pour conclure' },
+				},
+			},
 		),
 	).toEqual({ state: 'too_few_to_judge', reason: null });
 	expect(
