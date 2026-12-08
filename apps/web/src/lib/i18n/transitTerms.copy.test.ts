@@ -81,7 +81,6 @@ describe('transit vocabulary', () => {
 			for (const state of [trip.cancelled, trip.silent, trip.missing]) {
 				expect(state.toLowerCase()).toContain(tripNoun);
 			}
-			expect(vehicle.noRecentPosition.toLowerCase()).not.toContain(tripNoun);
 			expect(vehicle.noun).not.toBe(trip.noun);
 		}
 	});

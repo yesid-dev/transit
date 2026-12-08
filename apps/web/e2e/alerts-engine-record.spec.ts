@@ -51,7 +51,7 @@ test('Alerts Record streams a count, breakdowns and the first page of agency mes
 	await expect(answer).toContainText(/213 avis\. La STM les a publiés 1\s707 fois\./);
 	await expect(answer).not.toContainText('12,5');
 	await expect(page.getByRole('heading', { name: 'Par effet', exact: true })).toBeVisible();
-	await expect(page.getByText('La STM ne publie pas l’effet de ses avis.')).toBeVisible();
+	await expect(page.getByText('Aucun effet n’est indiqué pour ces avis.')).toBeVisible();
 	await expect(
 		page.getByText(
 			'Compte les avis distincts en vigueur à ces dates. Le nombre de publications comprend chaque version.',

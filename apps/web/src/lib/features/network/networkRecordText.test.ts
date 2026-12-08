@@ -1,12 +1,7 @@
 import { expect, it } from 'vitest';
 import { measure } from '#lib/features/home/overviewRecord.fixture.ts';
 import type { ScorecardAnswer } from '#lib/server/engine.ts';
-import {
-	networkCrowdingRows,
-	networkMeasures,
-	networkRows,
-	networkUnmeasuredDays,
-} from './networkRecordText.ts';
+import { networkCrowdingRows, networkMeasures, networkRows } from './networkRecordText.ts';
 
 const base: ScorecardAnswer = {
 	...measure(),
@@ -66,87 +61,12 @@ it('shows per-feed results, counts and too-few and untracked states', () => {
 			},
 		},
 	};
-	expect(networkRows('poll_success', data, 'en').rows).toEqual([
+	expect(networkRows(data, 'en')).toEqual([
 		['Trip updates', '80.0%', '20 / 25'],
 		['Vehicle positions', 'Too few to judge', '3 / 5'],
 		['Service alerts', 'Transit did not track this', ''],
 	]);
-	expect(networkRows('poll_success', data, 'en', false).rows[2]).toEqual([
-		'Service alerts',
-		'Not published',
-		'',
-	]);
-});
-
-it('keeps histogram overflow and a missing timestamp distinct', () => {
-	const data: ScorecardAnswer = {
-		...base,
-		value: {
-			feed_age_at_capture: {
-				trip_updates: { median_seconds: 8.5, p90_seconds: 'over_10_minutes' },
-				alerts: { median_seconds: null, p90_seconds: null },
-			},
-		},
-		evidence: {
-			...base.evidence,
-			counts: {
-				feed_age_at_capture: {
-					trip_updates: { samples: 30 },
-					alerts: { successful: 25, timestamped_successes: 0, samples: 0 },
-				},
-			},
-			dimension_states: { feed_age_at_capture: { trip_updates: 'measured', alerts: 'unknown' } },
-		},
-	};
-	const { rows } = networkRows('feed_age_at_capture', data, 'fr');
-	expect(rows[0]).toEqual(['Mises à jour des trajets', '0,1 min', 'Plus de 10 min', '30']);
-	expect(rows[2]).toEqual([
-		'Avis de service',
-		'La société de transport ne publie aucun horodatage',
-		'La société de transport ne publie aucun horodatage',
-		'',
-	]);
-});
-
-it('keeps a declared unpublished vehicle field separate from measured zero', () => {
-	const data: ScorecardAnswer = {
-		...base,
-		value: { vehicle_field_completeness: { occupancy: null, stop: 0 } },
-		evidence: {
-			...base.evidence,
-			counts: { vehicle_field_completeness: { stop: { present_us: 0, reporting_us: 7200000000 } } },
-			dimension_states: {
-				vehicle_field_completeness: { occupancy: 'not_published', stop: 'measured' },
-			},
-		},
-	};
-	const { rows } = networkRows('vehicle_field_completeness', data, 'en');
-	expect(rows).toContainEqual(['Occupancy', 'Field not published by the agency', '']);
-	expect(rows).toContainEqual(['Stop', '0%', '0 / 2']);
-});
-
-it('shows dates and separate reasons when live coverage could not be measured', () => {
-	const data: ScorecardAnswer = {
-		...base,
-		state: 'not_measured',
-		value: { live_trip_coverage: null },
-		evidence: {
-			...base.evidence,
-			days_measured: [],
-			days_not_measured: ['2026-11-13', '2026-11-14'],
-			days_not_measured_reasons: { '2026-11-13': 'no_raw_captures' },
-			capture_gap_days: { live_trip_coverage: ['2026-11-14'] },
-			counts: { live_trip_coverage: { scheduled: 100, never_seen: 5, never_seen_share: 0.05 } },
-		},
-	};
-	expect(networkUnmeasuredDays('live_trip_coverage', data, 'en')).toEqual([
-		['Nov 13, 2026', 'Not measured (Transit received no source data)'],
-		['Nov 14, 2026', 'Data interrupted'],
-	]);
-	expect(networkRows('live_trip_coverage', data, 'en').rows.map((row) => row.slice(1))).toEqual([
-		['Not measured', ''],
-		['Not measured', ''],
-	]);
+	expect(networkRows(data, 'en', false)[2]).toEqual(['Service alerts', 'Not published', '']);
 });
 
 it('provides a bilingual rider explanation for each reading', () => {

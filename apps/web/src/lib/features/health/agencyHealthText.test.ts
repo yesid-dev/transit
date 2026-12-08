@@ -115,7 +115,7 @@ const readable = (rows: ReturnType<typeof publishingRows>, locale: 'en' | 'fr') 
 	rows.map((row) => [row.label, publishStateText(row.state, locale), row.note]);
 
 describe('what the agency publishes', () => {
-	it('says alert effects are not published when no alert states one', () => {
+	it('leaves alert effects unknown when no notice states one', () => {
 		const rows = publishingRows(
 			{
 				accessibility: accessibility({
@@ -136,7 +136,7 @@ describe('what the agency publishes', () => {
 		);
 		expect(readable(rows, 'en')).toEqual([
 			['Service alerts', 'Published', '1,602 notices'],
-			['Effect of each notice', 'Not published', 'None of 1,602 notices states its effect'],
+			['Effect of each notice', 'Unknown', 'None of 1,602 notices states its effect'],
 			['Wheelchair boarding at stops', 'Published', '8,623 of 8,623 stops served'],
 			['Wheelchair access on trips', 'Published', '122,410 of 122,410 scheduled trips'],
 			['How full each vehicle is', 'Published', 'In 99.9% of vehicle reporting time'],
@@ -259,7 +259,7 @@ describe('what the agency publishes', () => {
 				],
 				[
 					'Accès en fauteuil roulant aux arrêts',
-					'Non publié',
+					'Non précisé',
 					'Aucune information pour les 5\u202f778 arrêts desservis',
 				],
 				[
@@ -267,9 +267,79 @@ describe('what the agency publishes', () => {
 					'Publié',
 					'50\u202f646 sur 50\u202f647 trajets prévus',
 				],
-				['Occupation des véhicules', 'Non publié', 'Dans aucun signalement de véhicule'],
+				['Occupation des véhicules', 'Inconnu', 'Dans aucun signalement de véhicule'],
 			]),
 		);
+	});
+
+	it.each([
+		[
+			'en',
+			['Not published', 'No wheelchair value in the timetable for any of 12 stops served'],
+			['No information', 'No accessibility information for any of 12 stops served'],
+			['Published', '9 of 12 stops served'],
+		],
+		[
+			'fr',
+			[
+				'Non publié',
+				'Aucune valeur d’accès en fauteuil roulant dans l’horaire pour les 12 arrêts desservis',
+			],
+			['Non précisé', 'Aucune information pour les 12 arrêts desservis'],
+			['Publié', '9 sur 12 arrêts desservis'],
+		],
+	] as const)(
+		'tells a missing wheelchair column, "no information" and real values apart (%s)',
+		(locale, absent, noInformation, declared) => {
+			const stops = (yes: number, none: number, noColumn: number) => {
+				const row = publishingRows(
+					{
+						accessibility: accessibility({
+							trips_accessible: 0,
+							trips_not_accessible: 0,
+							trips_no_information: 0,
+							trips_not_published: 0,
+							stops_accessible: yes,
+							stops_not_accessible: 0,
+							stops_no_information: none,
+							stops_not_published: noColumn,
+						}),
+						alertEffects: null,
+						completeness: completeness(1),
+					},
+					{ name: 'STM', frenchOf: 'de la STM' },
+					locale,
+				).find(({ id }) => id === 'stops')!;
+				return spaces([publishStateText(row.state, locale), row.note]);
+			};
+			expect(stops(0, 0, 12)).toEqual(spaces(absent));
+			expect(stops(0, 12, 0)).toEqual(spaces(noInformation));
+			// Part "no information", part no value: the timetable still gives no information.
+			expect(stops(0, 4, 8)).toEqual(spaces(noInformation));
+			expect(stops(9, 3, 0)).toEqual(spaces(declared));
+		},
+	);
+
+	it('takes "Not published" for occupancy from the Engine, never from a measured zero', () => {
+		const occupancy = (completenessAnswer: ReturnType<typeof completeness>) =>
+			publishingRows(
+				{
+					accessibility: accessibility({}),
+					alertEffects: null,
+					completeness: completenessAnswer,
+				},
+				{ name: 'STM', frenchOf: 'de la STM' },
+				'en',
+			).find(({ id }) => id === 'occupancy');
+		expect(occupancy(completeness(0))).toMatchObject({
+			state: 'unknown',
+			note: 'In no vehicle report',
+		});
+		const declared = completeness(0);
+		if (declared.kind !== 'answer') throw new Error('fixture');
+		declared.answer.evidence.dimension_states.vehicle_field_completeness!.occupancy =
+			'not_published';
+		expect(occupancy(declared)).toMatchObject({ state: 'not_published', note: null });
 	});
 
 	it('marks a failed answer unavailable instead of not published', () => {

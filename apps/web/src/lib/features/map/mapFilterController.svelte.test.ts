@@ -122,7 +122,6 @@ function setup(
 		alertsAvailable: options.alertsAvailable ?? true,
 		locale: options.locale ?? 'en',
 		timeZone: 'America/Toronto',
-		staleCutoffS: 150,
 		provider: null,
 		selection: () => selectionSource,
 		routeDirections: () => routeDirections,

@@ -2,6 +2,9 @@ const states = {
 	no_live_data: { glyph: '⊘', en: 'No live data', fr: 'Aucune donnée en direct' },
 	not_measured: { glyph: '□', en: 'Not measured', fr: 'Non mesuré' },
 	not_published: { glyph: '□', en: 'Not published', fr: 'Non publié' },
+	// The agency's file carries the field and its value says it has no information.
+	// French stays short: a longer word narrows the table text beside it.
+	no_information: { glyph: '⊘', en: 'No information', fr: 'Non précisé' },
 	too_few_to_judge: { glyph: '△', en: 'Too few to judge', fr: 'Trop peu de données pour conclure' },
 	low_coverage: {
 		glyph: '◐',
@@ -37,6 +40,7 @@ export function recordStateFor(state: string): RecordState {
 		case 'not_tracked':
 		case 'not_measured':
 		case 'not_published':
+		case 'no_information':
 		case 'too_few_to_judge':
 		case 'low_coverage':
 		case 'no_frequent_periods':

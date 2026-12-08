@@ -27,7 +27,7 @@
 		countedNotice,
 		dateRange,
 		frenchAgency,
-		noticeEffectNotPublished,
+		noticeEffectNotListed,
 		tickingLiveStamp,
 		methodEvidence,
 		noPublishedNotices,
@@ -111,8 +111,8 @@
 	const title = $derived(t('Service alerts', 'Avis de service'));
 	const subtitle = $derived([data.operator, data.cityName].filter(Boolean).join(', '));
 	const operator = $derived({ name: data.operator ?? data.cityName, frenchOf: data.operatorOf });
-	// An agency gap names the agency.
-	const effectNotPublished = $derived(noticeEffectNotPublished(operator, locale));
+	// Said where no notice shown has an effect. Notices alone do not say whose gap that is.
+	const effectNotListed = $derived(noticeEffectNotListed(locale));
 	const liveMode = $derived(data.mode === 'live');
 	const display = transitDisplay();
 	const section = (id: string) => data.sections.find(({ section }) => section === id)?.answer;
@@ -336,10 +336,10 @@
 		stampRule
 		reserve={stated ? effectShape : undefined}
 	>
-		<!-- An agency that publishes no effects: the card waits as one line, the height of the sentence that says so. -->
+		<!-- Notices with no effect: the card waits as one line, the height of the sentence that says so. -->
 		{#if result === undefined}<RecordPending {locale} answer={promise} />
 		{:else if rows}
-			{#if stated}{@render cutRows(rows, 'effect')}{:else}<p>{effectNotPublished}</p>{/if}
+			{#if stated}{@render cutRows(rows, 'effect')}{:else}<p>{effectNotListed}</p>{/if}
 		{:else}{@render resultState(result)}{/if}
 	</RecordCard>
 {/snippet}
@@ -676,7 +676,7 @@
 										stampRule
 										reserve={missingEffect ? undefined : effectShape}
 									>
-										{#if missingEffect}<p>{effectNotPublished}</p>{:else}{@render cutRows(
+										{#if missingEffect}<p>{effectNotListed}</p>{:else}{@render cutRows(
 												liveAlertCut(liveNotices, 'effect'),
 												'effect',
 											)}{/if}

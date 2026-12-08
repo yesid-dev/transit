@@ -297,13 +297,11 @@ export function createMapReportState(dependencies: MapReportStateDependencies): 
 			: null,
 	);
 
-	// Whose gap a missing next stop is: when no vehicle in the city's feed carries one, the feed does
-	// not give it, and the card says so instead of "Unknown".
-	const nextStopFeedGap = $derived.by(() => {
-		const vehicles = live.vehicles?.vehicles ?? [];
-		if (!vehicles.length || vehicles.some((vehicle) => vehicle.next_stop)) return null;
-		return noNextStopNote(agencyName(providerName, provider), locale);
-	});
+	// A missing next stop is the agency's gap only when the declaration says its feed gives none;
+	// the card then says so instead of "Unknown". Vehicles without one do not show that.
+	const nextStopFeedGap = provider?.unpublished_vehicle_fields?.includes('stop')
+		? noNextStopNote(agencyName(providerName, provider), locale)
+		: null;
 
 	const nearbyStops = $derived<WithDistance<SlimStopEntry>[]>(
 		nearMe.origin ? nearestStops(nearMe.origin, selection.stops, 5, 1_200) : [],

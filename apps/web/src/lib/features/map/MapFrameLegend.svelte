@@ -15,8 +15,9 @@
 	import { OCCUPANCY_CODES } from '#lib/schemas/types.ts';
 	import { OCCUPANCY_LABELS } from '#lib/providers/enumLabels.ts';
 	import type { Locale } from '#lib/i18n/index.ts';
+	import type { StatusCode } from '#lib/schemas/index.ts';
 	import { ON_TIME_LIMITS_S } from '#lib/live/statusBands.ts';
-	import { mapLegend, recordLayerTitle, type LegendColourBy, type LegendMark } from './mapLegend';
+	import { mapLegend, recordLayerTitle, type LegendColourBy } from './mapLegend';
 	import { copy } from './map.copy';
 	import { recordColours, recordUnmeasuredLine, type RecordMapLayer } from './recordMap';
 	import { MAP_RECORD_STATE, type MapRecordUnmeasuredState } from './recordMapAnswer';
@@ -49,7 +50,7 @@
 	const legendText =
 		'text-sm leading-tight [--text-small:var(--text-caption)] [&_ol>li>span]:min-h-[16px]';
 	const legendClass = `gap-0 p-2 ${legendText}`;
-	const live = $derived(mapLegend(locale, { colourBy, staleCutoffS }));
+	const live = $derived(mapLegend(locale, { colourBy }));
 	const staleLabel = $derived.by(() => {
 		const total = Math.max(0, Math.round(staleCutoffS));
 		const m = Math.floor(total / 60);
@@ -79,14 +80,11 @@
 		),
 	});
 
-	function symbol(mark: LegendMark) {
-		if (mark.kind === 'status') {
-			return createRawSnippet(() => ({
-				render: () =>
-					`<svg width="16" height="16" viewBox="0 0 26 26" aria-hidden="true" style="color:${statusVar(mark.code)}"><path fill="currentColor" fill-rule="evenodd" d="M10.5 3.5h5a4 4 0 0 1 4 4v11a4 4 0 0 1-4 4h-5a4 4 0 0 1-4-4v-11a4 4 0 0 1 4-4Zm0.4 2.4a2 2 0 0 0-2 2v1.6a2 2 0 0 0 2 2h4.2a2 2 0 0 0 2-2V7.9a2 2 0 0 0-2-2h-4.2ZM11.25 19.1a1.15 1.15 0 1 0-2.3 0 1.15 1.15 0 0 0 2.3 0Zm5.8 0a1.15 1.15 0 1 0-2.3 0 1.15 1.15 0 0 0 2.3 0Z"/></svg>`,
-			}));
-		}
-		return emptyMark;
+	function statusSymbol(code: StatusCode) {
+		return createRawSnippet(() => ({
+			render: () =>
+				`<svg width="16" height="16" viewBox="0 0 26 26" aria-hidden="true" style="color:${statusVar(code)}"><path fill="currentColor" fill-rule="evenodd" d="M10.5 3.5h5a4 4 0 0 1 4 4v11a4 4 0 0 1-4 4h-5a4 4 0 0 1-4-4v-11a4 4 0 0 1 4-4Zm0.4 2.4a2 2 0 0 0-2 2v1.6a2 2 0 0 0 2 2h4.2a2 2 0 0 0 2-2V7.9a2 2 0 0 0-2-2h-4.2ZM11.25 19.1a1.15 1.15 0 1 0-2.3 0 1.15 1.15 0 0 0 2.3 0Zm5.8 0a1.15 1.15 0 1 0-2.3 0 1.15 1.15 0 0 0 2.3 0Z"/></svg>`,
+		}));
 	}
 
 	const groups = $derived.by(() => {
@@ -131,24 +129,16 @@
 			] satisfies MapLegendItem[],
 		};
 		if (colourBy === 'occupancy') return [network];
-		// mapLegend always opens with the colour group.
-		const colour = live.groups[0]!;
 		return [
 			{
-				title:
-					colourBy === 'status'
-						? tr(
-								'Vehicles, by their delay at the last report',
-								'Véhicules, selon le retard au dernier signalement',
-							)
-						: colour.heading,
-				items: colour.rows.map(
-					(row): MapLegendItem => ({
-						label:
-							row.mark.kind === 'status'
-								? `${row.label}${row.mark.code === 'early' ? ' (violet)' : ''}${locale === 'fr' ? '\u00a0: ' : ': '}${detail[row.mark.code]}`
-								: row.label,
-						symbol: symbol(row.mark),
+				title: tr(
+					'Vehicles, by their delay at the last report',
+					'Véhicules, selon le retard au dernier signalement',
+				),
+				items: live.rows.map(
+					({ code, label }): MapLegendItem => ({
+						label: `${label}${code === 'early' ? ' (violet)' : ''}${locale === 'fr' ? '\u00a0: ' : ': '}${detail[code]}`,
+						symbol: statusSymbol(code),
 					}),
 				),
 			},
@@ -249,7 +239,6 @@
 	</svg>
 {/snippet}
 {#snippet numberMark()}<RoutePlate code="51" />{/snippet}
-{#snippet emptyMark()}{/snippet}
 {#snippet unmeasuredMark(state: MapRecordUnmeasuredState)}
 	<svg class="record-state-mark text-muted-foreground" viewBox="0 0 32 12" aria-hidden="true">
 		{#if layer === 'stops' || layer === 'waits'}

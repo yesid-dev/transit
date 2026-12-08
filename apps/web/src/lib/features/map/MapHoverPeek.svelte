@@ -30,7 +30,7 @@
 	interface Props {
 		peek: MapHoverPeek;
 		locale: Locale;
-		/** The agency's own gap, said when the city's feed gives no next stop at all. */
+		/** The agency's own gap, said when the city declares that its feed gives no next stop. */
 		feedGap?: string | null;
 		/** When pinned via touch tap, expose dismiss and navigation controls; desktop hover stays inert. */
 		pinned?: boolean;

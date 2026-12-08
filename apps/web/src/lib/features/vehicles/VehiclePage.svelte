@@ -81,7 +81,10 @@
 		}}
 		dot={false}
 	/>
-	{#if shown.note}<p class="mt-1 text-small break-words text-muted-foreground">{shown.note}</p>{/if}
+	<!-- A page translator must leave the feed code as it is. -->
+	{#if shown.note}<p class="mt-1 text-small break-words text-muted-foreground">
+			{shown.note.prefix} <span translate="no">{shown.note.code}</span>
+		</p>{/if}
 {/snippet}
 
 {#snippet recordTitle()}

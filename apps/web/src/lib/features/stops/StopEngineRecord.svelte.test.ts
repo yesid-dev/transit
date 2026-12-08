@@ -1,5 +1,5 @@
 import { render } from '@testing-library/svelte';
-import { createRawSnippet } from 'svelte';
+import { createRawSnippet, tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { dayOneRecordContext } from '#lib/site/dayOneRecordContext.ts';
 import StopEngineRecord from './StopEngineRecord.svelte';
@@ -83,5 +83,76 @@ describe('StopEngineRecord for a stop with no live data from the agency', () => 
 			view.container.querySelector('#byLine, #hourly, #waiting, #daily, #delivery'),
 		).toBeNull();
 		expect(text).not.toMatch(/Typical delay|Retard typique|No live data|Aucune donnée en direct/);
+	});
+});
+
+describe('StopEngineRecord wheelchair boarding', () => {
+	// The stop's schedule value: no column at all, GTFS 0 ("no information"), or a real value.
+	const boarding = (state: 'measured' | 'not_published', counts: Record<string, number>) => ({
+		kind: 'answer' as const,
+		answer: {
+			form: 'measure',
+			state,
+			state_text: { en: 'Not published', fr: 'Non publié' },
+			value: { accessible_stops: counts.stops_accessible ?? 0 },
+			coverage_note: null,
+			info: [],
+			evidence: {
+				start_date: '2026-12-04',
+				end_date: '2026-12-04',
+				days_included: ['2026-12-04'],
+				days_measured: ['2026-12-04'],
+				days_not_measured: [],
+				cleaning_versions: [13],
+				method_version: 'test',
+				query_ms: 1,
+				counts,
+			},
+		},
+	});
+	const cases = {
+		absent: boarding('not_published', { stops_not_published: 1 }),
+		noInformation: boarding('measured', { stops_no_information: 1 }),
+		accessible: boarding('measured', { stops_accessible: 1 }),
+	};
+
+	it.each([
+		['en', 'absent', 'Not published', 'New City Transit does not declare wheelchair boarding'],
+		['fr', 'absent', 'Non publié', 'New City Transit ne déclare pas'],
+		[
+			'en',
+			'noInformation',
+			'No information',
+			'No accessibility information for this stop in New City Transit’s timetable.',
+		],
+		[
+			'fr',
+			'noInformation',
+			'Non précisé',
+			'Aucune information d’accessibilité pour cet arrêt dans l’horaire de New City Transit.',
+		],
+		['en', 'accessible', 'Accessible', null],
+		['fr', 'accessible', 'Accessible', null],
+	] as const)('says what the timetable carries (%s, %s)', async (locale, which, reading, why) => {
+		const view = render(StopEngineRecord, {
+			props: {
+				...props,
+				locale,
+				record: {
+					...record,
+					sections: record.sections.map((entry) =>
+						entry.section === 'accessibility' ? { ...entry, answer: cases[which] } : entry,
+					),
+				},
+			} as unknown as Parameters<typeof StopEngineRecord>[1],
+		});
+		await tick();
+		const row = view.container.querySelector('#accessibility')!;
+		expect(row).toHaveTextContent(reading);
+		if (why) expect(row).toHaveTextContent(why);
+		else
+			expect(row).not.toHaveTextContent(
+				/does not declare|ne déclare|accessibility information|information d’accessibilité/,
+			);
 	});
 });

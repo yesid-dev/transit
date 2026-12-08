@@ -141,9 +141,7 @@ test('Live alerts display capture evidence and distinguish unsupported coverage'
 		await expect(
 			page.getByRole('article', { name: fr ? 'Par effet' : 'By effect', exact: true }),
 		).toContainText(
-			fr
-				? 'La STM ne publie pas l’effet de ses avis.'
-				: 'STM does not publish the effect of its notices.',
+			fr ? 'Aucun effet n’est indiqué pour ces avis.' : 'No effect is listed for these notices.',
 		);
 		const filter = page
 			.locator('#alerts-log')

@@ -4,6 +4,7 @@ export const methodReferenceStates = [
 	'no_live_data',
 	'not_measured',
 	'not_published',
+	'no_information',
 	'too_few_to_judge',
 	'delay_unknown',
 	'not_reporting',
@@ -82,6 +83,8 @@ export const methodCopy = {
 				'The line or the measure exists, but the data on these dates cannot support it. It is never shown as zero.',
 			not_published:
 				'The agency’s published feed omits this field or signal altogether, such as GTFS block IDs on a city that does not release them.',
+			no_information:
+				'The timetable has the field, but its value says nothing, such as wheelchair boarding left blank for a stop. Not published means there is no field.',
 			too_few_to_judge:
 				'There are readings, but too few of them to say anything fair. The count and the minimum are shown.',
 			delay_unknown:
@@ -193,7 +196,9 @@ export const methodCopy = {
 			not_measured:
 				'La ligne ou la mesure existe, mais les données de ces dates ne permettent pas de la calculer. Elle n’est jamais affichée comme zéro.',
 			not_published:
-				'Le flux publié par la société de transport omet entièrement ce champ ou ce signal, par exemple les identifiants de bloc GTFS dans une ville qui ne les diffuse pas.',
+				'Le flux de la société de transport omet ce champ ou ce signal, par exemple les identifiants de bloc GTFS qu’une ville ne diffuse pas.',
+			no_information:
+				'Le champ existe, mais ne dit rien. «\u00a0Non publié\u00a0»\u00a0: champ absent.',
 			too_few_to_judge:
 				'Il y a des relevés, mais en nombre insuffisant pour tirer une conclusion. Le nombre et le minimum sont affichés.',
 			delay_unknown:

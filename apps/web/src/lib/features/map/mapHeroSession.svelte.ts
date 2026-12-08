@@ -146,7 +146,6 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		alertsAvailable,
 		locale,
 		timeZone,
-		staleCutoffS,
 		provider,
 		selection: () => selectionSession,
 		routeDirections: () => mapDirections,

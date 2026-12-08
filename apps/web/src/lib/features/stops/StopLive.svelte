@@ -23,6 +23,7 @@
 		frenchAgency,
 		possessive,
 		noHeadingNote,
+		delayUnknownNote,
 		singularCount,
 		clockTime,
 		minuteReading,
@@ -235,18 +236,15 @@
 								`A prediction is ${possessive(agency.name)} estimate.`,
 								`Une prévision est une estimation ${frenchAgency(agency).of}.`,
 							)}
-							{#if readings.rows.some(({ delay }) => delay === null)}{t(
-									'“Delay unknown” means the feed does not give a usable delay for this stop.',
-									'«\u00a0Retard inconnu\u00a0» signifie que le flux ne donne pas de retard exploitable pour cet arrêt.',
+							{#if readings.rows.some(({ delay }) => delay === null)}{delayUnknownNote(
+									'stop',
+									locale,
 								)}{/if}
 							{t(
 								'Trips with no prediction are not listed.',
 								'Les trajets sans prévision ne sont pas affichés.',
 							)}
-							{#if !readings.rows.some(({ toward }) => toward)}{noHeadingNote(
-									agencyName(operator, page.data.provider),
-									locale,
-								)}{/if}
+							{#if !readings.rows.some(({ toward }) => toward)}{noHeadingNote(locale)}{/if}
 						</p>{/if}
 				{/snippet}
 			</RecordCard>

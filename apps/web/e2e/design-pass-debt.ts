@@ -117,8 +117,9 @@ const budgets: Partial<Record<Screen, Budget>> = {
 		1440: { height: 3500, beforeFigure: 3 },
 	},
 	'how-we-measure': {
+		// Includes the No information state definition (Slice 8.9); 1440 re-measured on hosted CI at 5320 (STM French) plus 1%.
 		390: { height: 7920, beforeFigure: 3 },
-		1440: { height: 5300, beforeFigure: 3 },
+		1440: { height: 5373, beforeFigure: 3 },
 	},
 };
 // Reading pages vary by city and language, so each case keeps its own ceiling: the height

@@ -241,12 +241,20 @@ export const stopAccessibilityDescription = {
 	fr: 'Il s’agit de la déclaration de la société de transport dans l’horaire pour cet arrêt à sa dernière date de service dans la période choisie.',
 };
 
-export function stopBoardingNotPublished(answer: RecordMeasure) {
-	return answer.state === 'not_published' || answer.evidence.counts.stops_no_information === 1;
+/**
+ * Why a stop has no accessibility reading, when the timetable is the reason: it carries no value
+ * at all ("not_published"), or its value says it has no information.
+ */
+export function stopBoardingGap(answer: RecordMeasure) {
+	if (answer.state === 'not_published') return 'not_published' as const;
+	return answer.state === 'measured' && answer.evidence.counts.stops_no_information === 1
+		? ('no_information' as const)
+		: null;
 }
 
 export function stopAccessibility(answer: RecordMeasure, locale: Locale): string {
-	if (stopBoardingNotPublished(answer)) return recordState('not_published')[locale];
+	const gap = stopBoardingGap(answer);
+	if (gap) return recordState(gap)[locale];
 	if (answer.state !== 'measured') return answer.state_text[locale];
 	const { stops_accessible, stops_not_accessible } = answer.evidence.counts;
 	if (stops_accessible === 1) return choose(locale, 'Accessible', 'Accessible');

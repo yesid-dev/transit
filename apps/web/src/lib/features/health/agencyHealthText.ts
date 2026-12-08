@@ -101,15 +101,28 @@ function accessibilityRow(
 		countedUnit(value, id === 'stops' ? 'stop-served' : 'trip-scheduled', locale);
 	if (!total) return { id, label, state: 'unknown', note: null };
 	if (!declared)
-		return {
-			id,
-			label,
-			state: 'not_published',
-			note: t(
-				`No information for any of ${unit(total)}`,
-				`Aucune information pour les ${unit(total)}`,
-			),
-		};
+		// "No information" is a value the timetable carries. Only a timetable with no value at all
+		// is "Not published". Each note covers just the stops or trips its row reads.
+		return noColumn === total
+			? {
+					id,
+					label,
+					state: 'not_published',
+					note: t(
+						`No wheelchair value in the timetable for any of ${unit(total)}`,
+						`Aucune valeur d’accès en fauteuil roulant dans l’horaire pour les ${unit(total)}`,
+					),
+				}
+			: {
+					id,
+					label,
+					state: 'no_information',
+					note: t(
+						`No accessibility information for any of ${unit(total)}`,
+						// The row label already says wheelchair access; the page has a fixed phone height.
+						`Aucune information pour les ${unit(total)}`,
+					),
+				};
 	return {
 		id,
 		label,
@@ -213,7 +226,8 @@ function alertRows(
 				}
 			: {
 					...effect,
-					state: 'not_published',
+					// Notices alone do not say that the agency publishes no effects.
+					state: 'unknown',
 					note: t(
 						`None of ${alertCount(total)} states its effect`,
 						`Aucun des ${alertCount(total)} n’indique son effet`,
@@ -234,11 +248,13 @@ function occupancyRow(result: EngineResult<ScorecardAnswer>, locale: Locale): He
 		values && typeof values === 'object' ? number((values as Record<string, unknown>)[id]) : null;
 	if (state !== 'measured' || value == null)
 		return { id, label, state: recordStateFor(state), note: null };
+	// A measured zero is not a declaration: the Engine says "not_published" itself when the
+	// provider declaration lists the field.
 	if (value === 0)
 		return {
 			id,
 			label,
-			state: 'not_published',
+			state: 'unknown',
 			note: choose(locale, 'In no vehicle report', 'Dans aucun signalement de véhicule'),
 		};
 	return {
@@ -586,7 +602,7 @@ export function feedCheckRows(
 	const countsByLabel = new Map(
 		Object.entries(feedLabels).map(([feed, labels]) => [choose(locale, ...labels), ages[feed]]),
 	);
-	return networkRows('poll_success', answer, locale, alertsPublished).rows.map(
+	return networkRows(answer, locale, alertsPublished).map(
 		([label = '', answered = '', ratio = '']) => {
 			const { overflow, attempts } = object(countsByLabel.get(label));
 			const checked = ratio ? choose(locale, `${ratio} checks`, `${ratio} contrôles`) : null;

@@ -72,7 +72,8 @@ export function projectVehicleFleet(answer: RecordSeries, view: FleetView, local
 			unmeasured: matches.length - reported - didNotReport,
 		},
 		fleet: all.length,
-		// No vehicle has a published label or a painted number: the list is feed codes.
+		// No row has a label or a painted number, so the list shows feed codes. This says nothing
+		// about what the agency publishes.
 		codesOnly: all.length > 0 && all.every((row) => !row.label && isFeedCode(row.id)),
 		active: all.filter(({ days }) => (days ?? 0) > 0).length,
 		canFilter:

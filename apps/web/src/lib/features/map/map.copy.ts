@@ -64,10 +64,6 @@ export const recordLayerListLabels: Record<Locale, Record<RecordLayerKey, string
 };
 
 const NB = '\u00a0';
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-/** "une minute" or "5 minutes"; with "de", the elided "d’une minute" or "de 5 minutes". */
-const frMinutes = (m: number, de?: 'de') =>
-	m === 1 ? (de ? 'd’une minute' : 'une minute') : `${de ? 'de ' : ''}${m}${NB}minutes`;
 
 export const copy = defineCopy({
 	en: {
@@ -133,25 +129,6 @@ export const copy = defineCopy({
 		legendTitle: 'Show',
 		legend: {
 			title: 'Legend',
-			statusGroup: 'Colour shows vehicle status',
-			crowdingGroup: 'Colour shows crowding',
-			positionGroup: 'Position',
-			symbolsGroup: 'Map symbols',
-			// Minutes are whole and positive; `NB` keeps a number with its unit.
-			moreEarly: (m: number) => `More than ${m}${NB}min early`,
-			earlyToLate: (early: number, late: number) =>
-				`${early}${NB}min early to ${late}${NB}min late, inclusive`,
-			moreLate: (m: number) => `More than ${m}${NB}min late`,
-			unknown: 'The live feed gives no delay',
-			occupancy: {
-				empty: 'Empty',
-				many_seats: 'Many seats available',
-				few_seats: 'Few seats available',
-				standing: 'Standing room only',
-				full: 'Full',
-			},
-			staleFor: (duration: string) =>
-				`None for ${duration} or more. It can appear with any status.`,
 			heading: 'Direction of travel',
 			stop: 'Stop',
 			zoomCrowdingBadges: 'Zoom in to see each vehicle’s crowding badge.',
@@ -244,24 +221,6 @@ export const copy = defineCopy({
 		legendTitle: 'Afficher',
 		legend: {
 			title: 'Légende',
-			statusGroup: 'La couleur montre la ponctualité',
-			crowdingGroup: 'La couleur montre l’occupation',
-			positionGroup: 'Position',
-			symbolsGroup: 'Symboles de la carte',
-			moreEarly: (m: number) => `Plus ${frMinutes(m, 'de')} d’avance`,
-			earlyToLate: (early: number, late: number) =>
-				`${capitalize(frMinutes(early, 'de'))} d’avance à ${frMinutes(late)} de retard, limites incluses`,
-			moreLate: (m: number) => `Plus ${frMinutes(m, 'de')} de retard`,
-			unknown: 'Le flux en direct n’indique aucun retard',
-			occupancy: {
-				empty: 'Vide',
-				many_seats: 'Plusieurs places assises libres',
-				few_seats: 'Peu de places assises libres',
-				standing: 'Places debout seulement',
-				full: 'Complet',
-			},
-			staleFor: (duration: string) =>
-				`Aucune depuis ${duration} ou plus. Peut accompagner n’importe quel état.`,
 			heading: 'Sens de déplacement',
 			stop: 'Arrêt',
 			zoomCrowdingBadges: 'Zoomez pour voir le symbole d’occupation.',

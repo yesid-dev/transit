@@ -1,5 +1,5 @@
 import {
-	fleetNumberNotPublished,
+	feedCodeNote,
 	hoursReading,
 	isFeedCode,
 	liveStatusWords,
@@ -30,19 +30,19 @@ export const assignmentCaution = {
 
 /**
  * One vehicle's page title. A published label or a painted number names the vehicle; a feed code
- * does not, so the title stays "Vehicle" and a note says whose gap that is and what the code is.
+ * does not, so the title stays "Vehicle" and a note says what the code is.
  */
 export function vehicleHeading(
 	label: string | null | undefined,
 	id: string,
 	agency: AgencyName | null,
 	locale: Locale,
-): { title: string; note: string | null } {
+): { title: string; note: { prefix: string; code: string } | null } {
 	const shown = label || (isFeedCode(id) ? null : id);
 	const vehicle = choose(locale, 'Vehicle', 'Véhicule');
 	return shown
 		? { title: `${vehicle} ${shown}`, note: null }
-		: { title: vehicle, note: fleetNumberNotPublished(agency, id, locale) };
+		: { title: vehicle, note: { prefix: feedCodeNote(agency, locale), code: id } };
 }
 
 export function vehicleBenchmarkText(share: number, locale: Locale) {

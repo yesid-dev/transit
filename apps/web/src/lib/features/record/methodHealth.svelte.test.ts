@@ -14,7 +14,7 @@ import catalog from '../../../../e2e/method-catalog.json';
 import MethodCatalog from './MethodCatalog.svelte';
 import RecordDataHealth from './RecordDataHealth.svelte';
 import { recordDate } from '#lib/site/presenter.ts';
-import { recordState } from './recordStates';
+import { recordState, recordStateFor } from './recordStates';
 import { defined } from '../../../tests/defined.ts';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -84,6 +84,13 @@ it('renders localized registry content and marks a last-good catalog', async () 
 	expect(screen.getByText(/calcul précédent/)).toBeVisible();
 });
 
+it('reads an Engine "no information" state apart from "not published" and "unknown"', () => {
+	expect(recordStateFor('no_information')).toBe('no_information');
+	expect(recordState('no_information').glyph).not.toBe(recordState('not_published').glyph);
+	expect(recordState('no_information').en).toBe('No information');
+	expect(recordState('no_information').fr).toBe('Non précisé');
+});
+
 it.each(['en', 'fr'] as const)('uses the shared state marks in %s', async (locale) => {
 	render(MethodCatalog, {
 		locale,
@@ -99,6 +106,7 @@ it.each(['en', 'fr'] as const)('uses the shared state marks in %s', async (local
 		'no_live_data',
 		'not_measured',
 		'not_published',
+		'no_information',
 		'too_few_to_judge',
 		'delay_unknown',
 		'not_reporting',
@@ -108,6 +116,12 @@ it.each(['en', 'fr'] as const)('uses the shared state marks in %s', async (local
 		locale === 'fr'
 			? 'Inconnu. Transit n’a pas de relevé pour ce chiffre.'
 			: 'Unknown. Transit has no reading for this figure.',
+	);
+	// "No information" says how it differs from "Not published".
+	expect(card).toHaveTextContent(
+		locale === 'fr'
+			? /«\s*Non publié\s*»\s*: champ absent\./u
+			: 'Not published means there is no field.',
 	);
 	const marks = card.querySelectorAll('[data-record-state]');
 	expect(marks).toHaveLength(states.length);

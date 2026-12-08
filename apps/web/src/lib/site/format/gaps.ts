@@ -3,8 +3,10 @@ import { frenchAgency, possessive, type AgencyName } from './agency.ts';
 
 /**
  * Whose gap it is. A value the agency does not publish names that agency ("… does not publish
- * …"); a value Transit did not collect says "Transit". Screens ask here for the sentence instead
- * of writing their own, so every gap reads the same and French agency grammar is applied once.
+ * …"); a value Transit did not collect says "Transit". "Does not publish" needs the provider
+ * declaration or an Engine reason: rows or notices that lack a value do not say whose gap it is,
+ * so their sentence states only what is known. Screens ask here for the sentence instead of
+ * writing their own, so every gap reads the same and French agency grammar is applied once.
  * A sentence that takes `agency: null` is for a page whose city is not known yet; it then names
  * "the agency" without guessing which one.
  */
@@ -57,13 +59,12 @@ export function alertsNotTrackedOnDates(agency: AgencyName, locale: Locale) {
 	return locale === 'fr' ? `Non suivi\u00a0: ${sentence}` : `Not tracked: ${sentence}`;
 }
 
-/** The agency's notices carry no effect (detour, reduced service, …). */
-export function noticeEffectNotPublished(agency: AgencyName, locale: Locale) {
-	const who = frenchSubject(agency);
+/** None of the notices shown carries an effect (detour, reduced service, …). */
+export function noticeEffectNotListed(locale: Locale) {
 	return either(
 		locale,
-		`${agency.name} does not publish the effect of its notices.`,
-		`${who.start} ${who.agree('ne publie pas l’effet de ses', 'ne publient pas l’effet de leurs')} avis.`,
+		'No effect is listed for these notices.',
+		'Aucun effet n’est indiqué pour ces avis.',
 	);
 }
 
@@ -109,7 +110,16 @@ export function vehiclePositionsNotPublishedForLine(agency: AgencyName | null, l
 			);
 }
 
-/** The timetable leaves a stop's wheelchair boarding undeclared. */
+/** A stop whose wheelchair field says "no information" (GTFS 0): the agency's gap. */
+export function noAccessibilityInformation(agency: AgencyName, locale: Locale) {
+	return either(
+		locale,
+		`No accessibility information for this stop in ${possessive(agency.name)} timetable.`,
+		`Aucune information d’accessibilité pour cet arrêt dans l’horaire ${frenchAgency(agency).of}.`,
+	);
+}
+
+/** The timetable carries no wheelchair boarding value at all for a stop. */
 export function wheelchairBoardingNotDeclared(agency: AgencyName, locale: Locale) {
 	const who = frenchSubject(agency);
 	return either(
@@ -273,23 +283,38 @@ export function vehiclesNotTracked(
 	);
 }
 
-/** The agency identifies its vehicles by feed codes only: said once for a list of them. */
-export function fleetNumbersNotPublished(agency: AgencyName | null, locale: Locale) {
-	const who = frenchSubject(agency);
+/**
+ * What the codes are in a list where no vehicle has a number to show. It says nothing about why:
+ * no declaration the web reads says whether the agency publishes the painted numbers.
+ */
+export function feedCodesNote(agency: AgencyName | null, locale: Locale) {
 	return either(
 		locale,
-		`${agency?.name ?? 'The agency'} does not publish the numbers painted on its vehicles. Each code is the vehicle’s ID in its live feed.`,
-		`${who.start} ${who.agree('ne publie pas les numéros inscrits sur ses', 'ne publient pas les numéros inscrits sur leurs')} véhicules. Chaque code est l’identifiant du véhicule dans ${who.agree('son', 'leur')} flux en direct.`,
+		`Each code is the vehicle’s ID in ${agency ? possessive(agency.name) : 'the agency’s'} live feed.`,
+		`Chaque code est l’identifiant du véhicule dans le flux en direct ${agency ? frenchAgency(agency).of : 'de la société de transport'}.`,
 	);
 }
 
-/** The same gap on one vehicle's page, with its feed code. */
-export function fleetNumberNotPublished(agency: AgencyName | null, id: string, locale: Locale) {
-	const who = frenchSubject(agency);
+/** The same on one vehicle's page: the words that lead into its code. */
+export function feedCodeNote(agency: AgencyName | null, locale: Locale) {
 	return either(
 		locale,
-		`${agency?.name ?? 'The agency'} does not publish the number painted on this vehicle. ID in its live feed: ${id}`,
-		`${who.start} ${who.agree('ne publie', 'ne publient')} pas le numéro inscrit sur ce véhicule. Identifiant dans ${who.agree('son', 'leur')} flux en direct\u00a0: ${id}`,
+		`ID in ${agency ? possessive(agency.name) : 'the agency’s'} live feed:`,
+		`Identifiant dans le flux en direct ${agency ? frenchAgency(agency).of : 'de la société de transport'}\u00a0:`,
+	);
+}
+
+/** Said beside a live list where a delay can read "Delay unknown". It names no cause. */
+export function delayUnknownNote(subject: 'stop' | 'vehicle' | 'report', locale: Locale) {
+	const [en, fr] = {
+		stop: ['this stop', 'cet arrêt'],
+		vehicle: ['the vehicle', 'le véhicule'],
+		report: ['the last report', 'le dernier signalement'],
+	}[subject] as [string, string];
+	return either(
+		locale,
+		`“Delay unknown” means no usable delay is available for ${en}.`,
+		`«\u00a0Retard inconnu\u00a0» signifie qu’aucun retard exploitable n’est disponible pour ${fr}.`,
 	);
 }
 
@@ -338,25 +363,27 @@ export function onlyTimetableForStopLines(agency: AgencyName, locale: Locale) {
 }
 
 /**
- * Said once under a live table when the city's feed gives no direction for its vehicles (and,
- * with `nextStop`, no next stop either), instead of "Unknown" on every row.
+ * Said once under a live table when no row has a direction (and, with `nextStop`, no next stop
+ * either), instead of "Unknown" on every row. The feed and the timetable both fill these, so the
+ * sentence names no one.
  */
-export function noHeadingNote(agency: AgencyName, locale: Locale, nextStop = false) {
-	if (locale === 'fr') {
-		const of = frenchAgency(agency).of;
-		const their = frenchSubject(agency).agree('ses', 'leurs');
-		return nextStop
-			? `Le flux ${of} n’indique ni la direction ni le prochain arrêt de ${their} véhicules.`
-			: `Le flux ${of} n’indique pas la direction de ${their} véhicules.`;
-	}
+export function noHeadingNote(locale: Locale, nextStop = false) {
 	return nextStop
-		? `${agency.name}’s feed does not say where a vehicle is heading or its next stop.`
-		: `${agency.name}’s feed does not say where a vehicle is heading.`;
+		? either(
+				locale,
+				'No direction or next stop is available for these vehicles right now.',
+				'La direction et le prochain arrêt de ces véhicules ne sont pas disponibles en ce moment.',
+			)
+		: either(
+				locale,
+				'No direction is available for these vehicles right now.',
+				'La direction de ces véhicules n’est pas disponible en ce moment.',
+			);
 }
 
 /**
- * Said where a vehicle's next stop would be when the city's live feed gives no next stop for any
- * vehicle: the gap is the agency's, not Transit's.
+ * Said where a vehicle's next stop would be when the provider declaration says the city's live
+ * feed gives none: the gap is the agency's, not Transit's.
  */
 export function noNextStopNote(agency: AgencyName, locale: Locale) {
 	if (locale === 'fr') return `Le flux ${frenchAgency(agency).of} n’indique pas le prochain arrêt.`;

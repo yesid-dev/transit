@@ -239,27 +239,28 @@ it.each([
 	[
 		'en',
 		'Vehicle ID',
-		'Example Transit does not publish the numbers painted on its vehicles. Each code is the vehicle’s ID in its live feed.',
+		'Each code is the vehicle’s ID in Barrie Transit’s live feed.',
 		'The number painted on the vehicle.',
 	],
 	[
 		'fr',
 		'Identifiant du véhicule',
-		'Example Transit ne publie pas les numéros inscrits sur ses véhicules. Chaque code est l’identifiant du véhicule dans son flux en direct.',
+		'Chaque code est l’identifiant du véhicule dans le flux en direct de Barrie Transit.',
 		'Le numéro inscrit sur le véhicule.',
 	],
 ] as const)(
-	'searches by ID and says why when an agency publishes no fleet numbers (%s)',
+	'searches by ID without blaming the agency when record rows have no labels (%s)',
 	async (locale, label, note, painted) => {
 		observePhoneSwitch(1024);
 		localeState.value = locale;
 		const date = '2026-11-08';
 		const view = fleetView(new URLSearchParams());
 		Object.assign(page, { url: new URL('https://transit.test/vehicles') });
-		const labels = { city: 'Exampleville', operator: 'Example Transit' };
+		// This city declares that it publishes vehicle labels; these record rows carry none yet.
+		const labels = { city: 'Barrie', operator: 'Barrie Transit' };
 		render(VehicleFleet, {
 			data: {
-				city: 'example-city',
+				city: 'barrie',
 				mode: 'record',
 				period: { from: date, to: date },
 				seoTitle: 'Vehicles',
@@ -299,5 +300,6 @@ it.each([
 		expect(screen.getByRole('searchbox', { name: label })).toBeInTheDocument();
 		expect(document.body).toHaveTextContent(note);
 		expect(document.body).not.toHaveTextContent(painted);
+		expect(document.body).not.toHaveTextContent(/does not publish|ne publie/iu);
 	},
 );
