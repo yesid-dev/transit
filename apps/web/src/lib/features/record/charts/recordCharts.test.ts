@@ -163,7 +163,7 @@ describe('record charts', () => {
 			'Plus de 5 min d’avance',
 			'+5:01 à +5:59',
 			'15 min de retard ou plus',
-			'24,0 %',
+			'24,0\u00a0%',
 			'Passages aux arrêts',
 		],
 	] as const)(
@@ -590,7 +590,7 @@ describe('record grid and trend for a thin period', () => {
 		['en', 'No stop arrival was observed here on these dates, so only the network line is shown.'],
 		[
 			'fr',
-			'Aucun passage n’a été observé ici à ces dates ; seule la courbe du réseau est affichée.',
+			'Aucun passage n’a été observé ici à ces dates\u00a0; seule la courbe du réseau est affichée.',
 		],
 	] as const)(
 		'says why a stop with no reading shows only the network line in %s',

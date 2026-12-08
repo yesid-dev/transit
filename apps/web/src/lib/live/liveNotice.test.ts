@@ -185,22 +185,22 @@ describe('the Live notice says whose gap late data is', () => {
 		},
 		{
 			gap: 'source-unreachable',
-			en: 'Example Transit’s live feed is not answering. Showing data last updated 5 minutes ago.',
-			fr: 'Le flux en direct de la Société Exemple ne répond pas. Les données affichées ont été mises à jour il y a 5 minutes.',
+			en: 'Example Transit’s live feed is not answering. Showing data last updated 5\u00a0minutes ago.',
+			fr: 'Le flux en direct de la Société Exemple ne répond pas. Les données affichées ont été mises à jour il y a 5\u00a0minutes.',
 			enShort: 'Example Transit not answering',
 			frShort: 'la Société Exemple ne répond pas',
 		},
 		{
 			gap: 'transit',
-			en: 'Transit could not refresh live data. Showing data last updated 5 minutes ago.',
-			fr: 'Transit n’a pas pu actualiser les données en direct. Les données affichées ont été mises à jour il y a 5 minutes.',
+			en: 'Transit could not refresh live data. Showing data last updated 5\u00a0minutes ago.',
+			fr: 'Transit n’a pas pu actualiser les données en direct. Les données affichées ont été mises à jour il y a 5\u00a0minutes.',
 			enShort: 'refresh unavailable',
 			frShort: 'actualisation indisponible',
 		},
 		{
 			gap: 'unknown',
-			en: 'Live data is late. Showing data last updated 5 minutes ago.',
-			fr: 'Les données en direct sont en retard. Les données affichées ont été mises à jour il y a 5 minutes.',
+			en: 'Live data is late. Showing data last updated 5\u00a0minutes ago.',
+			fr: 'Les données en direct sont en retard. Les données affichées ont été mises à jour il y a 5\u00a0minutes.',
 			enShort: 'late',
 			frShort: 'en retard',
 		},
@@ -249,7 +249,7 @@ describe('the Live notice says whose gap late data is', () => {
 	it('uses the French form after "de" for an agency with no declared form', () => {
 		const health = [healthFrom({ state: 'stale', ageSeconds: age, gap: 'source-unreachable' })];
 		expect(lateNotice(health, { agency: undeclared, locale: 'fr' })?.message).toBe(
-			'Le flux en direct d’Example Transit ne répond pas. Les données affichées ont été mises à jour il y a 5 minutes.',
+			'Le flux en direct d’Example Transit ne répond pas. Les données affichées ont été mises à jour il y a 5\u00a0minutes.',
 		);
 	});
 
@@ -334,7 +334,7 @@ describe('the Live notice says whose gap late data is', () => {
 			NOW,
 		);
 		expect(lateNotice(late, { agency: undeclared, locale: 'en' })?.message).toBe(
-			'Live data is late. Showing data last updated 15 minutes ago.',
+			'Live data is late. Showing data last updated 15\u00a0minutes ago.',
 		);
 	});
 

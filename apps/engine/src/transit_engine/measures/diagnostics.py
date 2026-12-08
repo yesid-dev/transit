@@ -295,12 +295,12 @@ def diagnostic_methods() -> list[dict[str, Any]]:
                 "scheduled_stops": Text("Scheduled stop arrivals", "Passages prévus"),
                 "observed_stops": Text("Observed stop arrivals", "Passages observés"),
                 "bus_silent_stops": Text(
-                    "Bus silent stop arrivals", "Passages sans signal de véhicule"
+                    "Vehicle silent stop arrivals", "Passages sans signal de véhicule"
                 ),
                 "feed_down_stops": Text("Feed down stop arrivals", "Passages sans flux utilisable"),
                 "missing_stop_share": Text("Missing stop share", "Part de passages manquants"),
                 "bus_silent_stop_share": Text(
-                    "Bus silent stop share", "Part sans signal de véhicule"
+                    "Vehicle silent stop share", "Part sans signal de véhicule"
                 ),
                 "feed_down_stop_share": Text("Feed down stop share", "Part sans flux utilisable"),
             },

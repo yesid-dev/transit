@@ -10,7 +10,7 @@ import { frameCopy } from '../src/lib/components/shell/frameCopy';
 const cities = {
 	stm: {
 		en: 'Source: Société de transport de Montréal (STM), CC BY 4.0.',
-		fr: 'Source : Société de transport de Montréal (STM), CC BY 4.0.',
+		fr: 'Source\u00a0: Société de transport de Montréal (STM), CC BY 4.0.',
 	},
 	octranspo: {
 		en: 'Contains information licensed under the Open Government Licence – City of Ottawa.',
@@ -849,9 +849,13 @@ test('the Record layer choice keeps two columns beside a classic desktop scrollb
 					lines: segments.map((node) => {
 						const range = document.createRange();
 						range.selectNodeContents(node);
+						const rects = [...range.getClientRects()];
 						return {
 							text: node.textContent?.trim() ?? '',
-							count: new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size,
+							count: new Set(rects.map(({ top }) => Math.round(top))).size,
+							// How far the text runs past its own choice; the grid clips only at its edge.
+							spill:
+								Math.max(...rects.map(({ right }) => right)) - node.getBoundingClientRect().right,
 						};
 					}),
 				};
@@ -863,6 +867,8 @@ test('the Record layer choice keeps two columns beside a classic desktop scrollb
 			const oneWord = shape.lines.filter(({ text }) => !/\s/u.test(text));
 			expect(oneWord.length, where).toBeGreaterThan(0);
 			for (const label of oneWord) expect(label.count, `${where} ${label.text}`).toBe(1);
+			for (const label of shape.lines)
+				expect(label.spill, `${where} ${label.text} spills`).toBeLessThanOrEqual(0.5);
 		}
 	}
 });

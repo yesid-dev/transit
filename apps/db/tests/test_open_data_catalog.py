@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import http.server
 import json
+import re
 import threading
 from datetime import UTC, date, datetime
 from hashlib import file_digest
@@ -13,6 +14,7 @@ from transit_ops.clean_day import CLEANING_VERSION
 from transit_ops.open_data_catalog import (
     OPEN_DATA_PREFIX,
     OPEN_DATA_TABLES,
+    STARTER_QUERIES,
     publish_open_data_catalog,
 )
 
@@ -136,6 +138,36 @@ class _RangeHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Accept-Ranges", "bytes")
         self.end_headers()
         self.wfile.write(data)
+
+
+def test_starter_queries_use_plain_words_and_say_vehicle() -> None:
+    prose = [
+        starter[field][language]
+        for starter in STARTER_QUERIES
+        for field in ("title", "description")
+        for language in ("en", "fr")
+    ]
+    banned = re.compile(r"\bbus(es)?\b|captur", re.IGNORECASE)
+    assert not [sentence for sentence in prose if banned.search(sentence)]
+    # A result's column names are read too.
+    columns = [
+        column
+        for starter in STARTER_QUERIES
+        for column in re.findall(r"\bAS (\w+)", starter["sql"], re.IGNORECASE)
+    ]
+    assert "vehicle_silent_pct" in columns
+    assert not [column for column in columns if "bus" in column.lower()]
+
+
+def test_table_descriptions_name_data_interruptions_in_plain_words() -> None:
+    prose = [
+        sentence
+        for spec in OPEN_DATA_TABLES
+        for sentence in (spec.description_en, spec.description_fr)
+    ]
+    # A capture time is a fact about the data; a "capture gap" is internal wording.
+    jargon = re.compile(r"capture[- ]gap|lacune de capture|hors capture", re.IGNORECASE)
+    assert not [sentence for sentence in prose if jargon.search(sentence)]
 
 
 def test_frozen_ducklake_publishes_public_providers_and_attaches_over_http(

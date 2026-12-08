@@ -326,8 +326,7 @@ test("default.fetch records one data point per public HTTP request while Questio
   assert.equal(written.length, 1, "Questions service binding must not write usage points");
 });
 
-test("rollupProxyUsage logs once and skips cleanly when TRANSIT1_ANALYTICS_READ_TOKEN is absent", async (t) => {
-  const info = t.mock.method(console, "info", () => {});
+test("rollupProxyUsage skips cleanly when TRANSIT1_ANALYTICS_READ_TOKEN is absent", async () => {
   const r2 = createMemoryR2Store();
   let sqlCalls = 0;
   const { ctx } = createTestContext({
@@ -346,7 +345,6 @@ test("rollupProxyUsage logs once and skips cleanly when TRANSIT1_ANALYTICS_READ_
   assert.deepEqual(outcome, { status: "skipped-no-token" });
   assert.equal(sqlCalls, 0);
   assert.equal(r2.objects.size, 0);
-  assert.equal(info.mock.callCount(), 1);
 });
 
 test("rollupProxyUsage backfills missing days in the 90-day window, preserves older history and serves /v2/admin/usage", async () => {
@@ -403,6 +401,8 @@ test("rollupProxyUsage backfills missing days in the 90-day window, preserves ol
       url,
       `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/analytics_engine/sql`,
     );
+    // workerd throws a TypeError for "error", and "follow" could forward the token.
+    assert.equal(init?.redirect, "manual");
     const headers = new Headers(init?.headers);
     authHeaders.push(headers.get("authorization"));
     const body = String(init?.body ?? "");
@@ -568,9 +568,113 @@ test("rollupProxyUsage backfills missing days in the 90-day window, preserves ol
   assert.equal(missingDayResp.status, 404);
 });
 
-test("rollupProxyUsage treats missing dataset responses as empty only before a stored summary exists", async () => {
+test("scheduled logs the rollup outcome once", async (t) => {
+  const info = t.mock.method(console, "info", () => {});
+
+  await entrypoint.scheduled(
+    { scheduledTime: Date.parse("2026-12-07T05:17:00Z") } as ScheduledController,
+    {} as Env,
+    makeExecutionContext(),
+  );
+
+  assert.deepEqual(
+    info.mock.calls.map((call) => call.arguments),
+    [[{ message: "Proxy usage rollup finished", status: "skipped-no-token" }]],
+  );
+});
+
+function createFirstRunRollup(
+  listTables: () => Response,
+  query = () => new Response("unknown table transit_data_proxy_usage", { status: 404 }),
+) {
+  const sent: string[] = [];
   const r2 = createMemoryR2Store();
-  let nextResponse = () => new Response("unknown table transit_data_proxy_usage", { status: 404 });
+  const { ctx } = createTestContext({
+    env: {
+      CLOUDFLARE_ACCOUNT_ID: ACCOUNT_ID,
+      PROXY_USAGE_DATASET: "transit_data_proxy_usage",
+      TRANSIT1_ANALYTICS_READ_TOKEN: "analytics-read-secret",
+      QUESTION_ANSWERS: r2.store,
+    },
+    fetch: async (input, init) => {
+      // Workers rejects this redirect mode before sending a subrequest. Node accepts it.
+      if (init?.redirect === "error") throw new TypeError("Unsupported redirect mode");
+      assert.equal(init?.redirect, "manual");
+      const request = new Request(input, init);
+      assert.equal(
+        request.url,
+        `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/analytics_engine/sql`,
+      );
+      const sql = await request.text();
+      sent.push(sql);
+      return sql.startsWith("SHOW TABLES") ? listTables() : query();
+    },
+  });
+  const run = () => rollupProxyUsage(ctx, { now: new Date("2026-12-07T05:17:00Z") });
+  return { r2, sent, run };
+}
+
+test("rollupProxyUsage reports missing-dataset only when the token can list tables and it is absent", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const { r2, run } = createFirstRunRollup(() =>
+    Response.json({ data: [{ table: "another_dataset" }] }),
+  );
+
+  assert.deepEqual(await run(), { status: "missing-dataset", writtenDays: [] });
+  assert.equal(r2.objects.size, 0);
+  assert.equal(warn.mock.callCount(), 1);
+  const logged = String(warn.mock.calls[0]?.arguments[0]);
+  assert.match(logged, /transit_data_proxy_usage does not exist yet \(query HTTP 404/);
+  assert.equal(logged.includes("analytics-read-secret"), false);
+});
+
+test("rollupProxyUsage throws on a first run when the missing-dataset answer cannot be confirmed", async () => {
+  const cases: Array<[() => Response, RegExp]> = [
+    // The token cannot see this account's analytics at all.
+    [() => new Response("forbidden", { status: 403 }), /SHOW TABLES failed with HTTP 403/],
+    // The dataset exists, so the query's "unknown table" is not a new dataset.
+    [
+      () => Response.json({ data: [{ table: "transit_data_proxy_usage" }] }),
+      /SHOW TABLES lists it/,
+    ],
+    [() => Response.json({ success: false }), /SHOW TABLES response is invalid/],
+    [() => Response.json({ data: ["another_dataset"] }), /SHOW TABLES response is invalid/],
+  ];
+  for (const [listTables, expected] of cases) {
+    const { r2, run } = createFirstRunRollup(listTables);
+    await assert.rejects(run, expected);
+    assert.equal(r2.objects.size, 0);
+  }
+});
+
+test("rollupProxyUsage recognises the contracted wording of a missing table", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const { run } = createFirstRunRollup(
+    () => Response.json({ data: [] }),
+    () => new Response("Code: 60, Table x doesn't exist", { status: 400 }),
+  );
+
+  assert.deepEqual(await run(), { status: "missing-dataset", writtenDays: [] });
+});
+
+test("rollupProxyUsage rejects a redirect without following it or asking for tables", async () => {
+  const { r2, sent, run } = createFirstRunRollup(
+    () => Response.json({ data: [] }),
+    () =>
+      new Response("the resource does not exist here", {
+        status: 302,
+        headers: { location: "https://redirect.test/" },
+      }),
+  );
+
+  await assert.rejects(run, /Analytics Engine SQL query failed with HTTP 302$/);
+  assert.equal(sent.length, 1);
+  assert.equal(r2.objects.size, 0);
+});
+
+test("rollupProxyUsage never treats a missing dataset as empty once a stored summary exists", async () => {
+  const r2 = createMemoryR2Store();
+  let nextResponse = () => new Response("not found", { status: 404 });
 
   const env: ProxyBindings = {
     CLOUDFLARE_ACCOUNT_ID: ACCOUNT_ID,
@@ -584,16 +688,6 @@ test("rollupProxyUsage treats missing dataset responses as empty only before a s
     fetch: async () => nextResponse(),
     publicCities: PUBLIC_CITIES,
   });
-
-  // Before any request creates the Analytics Engine dataset, no stored summary exists yet.
-  const cold404 = await rollupProxyUsage(ctx, { now: new Date("2026-12-07T05:17:00Z") });
-  assert.deepEqual(cold404, { status: "up-to-date", writtenDays: [] });
-  assert.equal(r2.objects.size, 0);
-
-  nextResponse = () => new Response("unknown table transit_data_proxy_usage", { status: 400 });
-  const coldUnknownTable = await rollupProxyUsage(ctx, { now: new Date("2026-12-07T05:17:00Z") });
-  assert.deepEqual(coldUnknownTable, { status: "up-to-date", writtenDays: [] });
-  assert.equal(r2.objects.size, 0);
 
   // Seed a stored summary through 2026-12-05 so 2026-12-06 is missing.
   const seededSummary: UsageSummaryReport = {
@@ -620,7 +714,6 @@ test("rollupProxyUsage treats missing dataset responses as empty only before a s
   });
 
   // Once a stored summary exists, HTTP 404 must throw rather than freezing 2026-12-06 as 0.
-  nextResponse = () => new Response("not found", { status: 404 });
   await assert.rejects(
     () => rollupProxyUsage(ctx, { now: new Date("2026-12-07T05:17:00Z") }),
     /Analytics Engine SQL query failed with HTTP 404/,

@@ -273,7 +273,7 @@ def test_sto_declares_a_bilingual_dated_notice_and_is_public() -> None:
     assert licence.attribution.fr == (
         "Le présent service intègre les données ouvertes fournies par la Société de transport "
         "de l'Outaouais (STO). La STO n'est pas responsable de l'exactitude de l'information "
-        "générée par cette application. Dernière mise à jour : {source_date}."
+        "générée par cette application. Dernière mise à jour\u00a0: {source_date}."
     )
 
 

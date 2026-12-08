@@ -3,7 +3,7 @@
 		["Based on 100 readings. These are not trips or passengers.", 100],
 		["Selon 100 relevés. Ce ne sont ni des trajets ni des passagers.", 100],
 		["Based on 12,345 readings. These are not trips or passengers.", 12345],
-		["Selon 12 345 relevés. Ce ne sont ni des trajets ni des passagers.", 12345],
+		["Selon 12\u202f345 relevés. Ce ne sont ni des trajets ni des passagers.", 12345],
 		["Based on 1 reading. These are not trips or passengers.", 1],
 		["Selon 1 relevé. Ce ne sont ni des trajets ni des passagers.", 1],
 		["Reading count not published for this result.", null],

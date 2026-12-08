@@ -292,7 +292,7 @@ const declaredSources = {
 const sourceCredits = {
 	stm: {
 		en: 'Source: Société de transport de Montréal (STM), CC BY 4.0.',
-		fr: 'Source : Société de transport de Montréal (STM), CC BY 4.0.',
+		fr: 'Source\u00a0: Société de transport de Montréal (STM), CC BY 4.0.',
 	},
 	octranspo: {
 		en: 'Contains information licensed under the Open Government Licence – City of Ottawa.',

@@ -313,9 +313,10 @@ ALERT_COUNTS = Family(
         "labels. Zero means no matching alert appeared in the tracked record; networks for which "
         "Transit has no record of alerts are marked not tracked.",
         "Les vues par ligne et par arrêt retiennent uniquement les avis rattachés à cette ligne "
-        "ou à cet arrêt par la société de transport; les autres restent dans le total du "
+        "ou à cet arrêt par la société de transport\u00a0; les autres restent dans le total du "
         "réseau. L’effet et la cause reprennent les libellés publiés par la société de "
-        "transport. Zéro indique qu’aucun avis correspondant n’a été enregistré; un réseau pour "
+        "transport. Zéro indique qu’aucun avis correspondant n’a été enregistré\u00a0; un réseau "
+        "pour "
         "lequel Transit n’a aucune archive des avis est indiqué comme non suivi.",
     ),
     limits=Text(

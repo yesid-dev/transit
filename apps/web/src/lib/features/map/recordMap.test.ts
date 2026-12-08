@@ -265,13 +265,19 @@ it('uses Stops display names in both stop and corridor readings', () => {
 
 it('says the worst reading in view in the foot bar for every Record layer', () => {
 	expect(recordPeekReading('stops', '57.1%', 'en')).toBe('Worst stop in view: 57.1% late');
-	expect(recordPeekReading('stops', '57,1 %', 'fr')).toBe('Pire arrêt en vue : 57,1 % en retard');
+	expect(recordPeekReading('stops', '57,1\u00a0%', 'fr')).toBe(
+		'Pire arrêt en vue\u00a0: 57,1\u00a0% en retard',
+	);
 	expect(recordPeekReading('clear-run', '4.6 min', 'en')).toBe('Worst in view: 4.6 min lost');
-	expect(recordPeekReading('corridors', '4,6 min', 'fr')).toBe('Pire en vue : 4,6 min perdues');
+	expect(recordPeekReading('corridors', '4,6 min', 'fr')).toBe(
+		'Pire en vue\u00a0: 4,6 min perdues',
+	);
 	expect(recordPeekReading('waits', '5.6 min', 'en')).toBe('Longest extra wait in view: 5.6 min');
-	expect(recordPeekReading('waits', '5,6 min', 'fr')).toBe('Plus longue attente en plus : 5,6 min');
+	expect(recordPeekReading('waits', '5,6 min', 'fr')).toBe(
+		'Plus longue attente en plus\u00a0: 5,6 min',
+	);
 	expect(recordPeekReading('clear-run', '4.6 min', 'en', true)).toBe('Worst: 4.6 min lost');
-	expect(recordPeekReading('waits', '5,6 min', 'fr', true)).toBe('Attente en plus : 5,6 min');
+	expect(recordPeekReading('waits', '5,6 min', 'fr', true)).toBe('Attente en plus\u00a0: 5,6 min');
 });
 
 it('keeps overview stop and wait radii legible from far zooms and full circles from zoom 12', () => {

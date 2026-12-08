@@ -162,7 +162,7 @@ function fixture({
               source_date_required: true,
               attribution: {
                 en: "Last update: {source_date}.",
-                fr: "Dernière mise à jour : {source_date}.",
+                fr: "Dernière mise à jour\u00a0: {source_date}.",
               },
             });
           }
@@ -241,9 +241,9 @@ function fixture({
 
 const attributionCases: Array<[string, boolean, string | undefined, string, string]> = [
   ["uses the source update used by the cleaned day", true, "2026-11-21",
-    "Last update: 2026-11-21.", "Dernière mise à jour : 2026-11-21."],
+    "Last update: 2026-11-21.", "Dernière mise à jour\u00a0: 2026-11-21."],
   ["reports an unknown date for a receipt without it", true, undefined,
-    "Last update: unknown.", "Dernière mise à jour : inconnue."],
+    "Last update: unknown.", "Dernière mise à jour\u00a0: inconnue."],
   ["preserves the old engine catalogue behaviour", false, "2026-11-21",
     "Contains information licensed under Example Transit's terms.",
     "Contains information licensed under Example Transit's terms."],

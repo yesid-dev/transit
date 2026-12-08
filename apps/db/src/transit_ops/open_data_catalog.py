@@ -113,9 +113,9 @@ OPEN_DATA_TABLES: tuple[TableCatalogSpec, ...] = (
         "stop_events",
         STOP_EVENTS,
         "One row per scheduled stop arrival or departure with observed time, delay, "
-        "timing basis, and capture-gap exclusions.",
+        "timing basis, and exclusions for data interruptions.",
         "Une ligne par passage prévu à un arrêt avec l'heure observée, le retard, "
-        "la source de mesure et les exclusions de lacune de capture.",
+        "la source de mesure et les exclusions pour interruption de la réception.",
     ),
     _spec_from_schema(
         "trip_days",
@@ -185,17 +185,17 @@ STARTER_QUERIES: tuple[dict[str, Any], ...] = (
     {
         "id": "daily_on_time_and_missing",
         "title": {
-            "en": "Daily on-time share vs. silent buses and feed gaps",
+            "en": "Daily on-time share vs. silent vehicles and feed gaps",
             "fr": "Part à l'heure quotidienne, véhicules silencieux et pannes de flux",
         },
         "description": {
             "en": (
                 "Compare observed on-time arrivals (-1 to +5 min) against stops where "
-                "the bus reported nothing or the feed was down."
+                "the vehicle reported nothing or no usable feed was received."
             ),
             "fr": (
                 "Comparer les passages à l'heure (-1 à +5 min) aux arrêts sans signal "
-                "du véhicule ou hors capture du flux."
+                "du véhicule ou sans flux utilisable."
             ),
         },
         "sql": (
@@ -214,7 +214,7 @@ STARTER_QUERIES: tuple[dict[str, Any], ...] = (
             "    delay_seconds IS NULL AND trip_exclusion_reason IS NULL\n"
             "  ) / nullif(count(*) FILTER (\n"
             "    trip_exclusion_reason IS NULL OR trip_exclusion_reason = 'capture_gap'\n"
-            "  ), 0), 1) AS bus_silent_pct,\n"
+            "  ), 0), 1) AS vehicle_silent_pct,\n"
             "  round(100.0 * count(*) FILTER (\n"
             "    trip_exclusion_reason = 'capture_gap'\n"
             "  ) / nullif(count(*) FILTER (\n"
@@ -262,10 +262,13 @@ STARTER_QUERIES: tuple[dict[str, Any], ...] = (
             "fr": "État des trajets prévus par société de transport",
         },
         "description": {
-            "en": "Break down ran, cancelled, missing, unconfirmed, and capture-gap trips.",
+            "en": (
+                "Break down ran, cancelled, missing and unconfirmed trips, and trips "
+                "affected by data interruptions."
+            ),
             "fr": (
                 "Ventiler les trajets effectués, annulés, manquants, non confirmés "
-                "et hors capture."
+                "et ceux touchés par une interruption de la réception."
             ),
         },
         "sql": (

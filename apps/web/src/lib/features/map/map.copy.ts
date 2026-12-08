@@ -63,7 +63,7 @@ export const recordLayerListLabels: Record<Locale, Record<RecordLayerKey, string
 	},
 };
 
-const NB = ' ';
+const NB = '\u00a0';
 
 export const copy = defineCopy({
 	en: {

@@ -34,7 +34,7 @@ download_licence:
     en: "The data is provided as is, without warranty, and may contain errors."
     fr: "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs."
   non_endorsement:
-    en: "Transit is independent of the City of Edmonton and ETS. Neither sponsors or endorses Transit."
+    en: "Transit is independent of the City of Edmonton and ETS. Neither sponsors nor endorses Transit."
     fr: "Transit est indépendant de la Ville d'Edmonton et d'ETS. Aucun de ces organismes ne commandite ni n'approuve Transit."
   source: {en: "ETS", fr: "d'ETS"}
 attribution:
@@ -78,7 +78,7 @@ lines_without_live_data:
           ETS does not publish vehicle positions for the LRT.
           Live indicators cover bus routes only.
       fr:
-        short: "SLR : temps réel non disponible"
+        short: "SLR\u00a0: temps réel non disponible"
         long: >-
           ETS ne publie pas la position des véhicules pour le SLR.
           Les indicateurs en direct couvrent uniquement les lignes d'autobus.

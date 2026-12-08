@@ -593,7 +593,8 @@ WAITING = Family(
         "compare le nombre d’intervalles observés au nombre prévu en période fréquente, "
         "jusqu’à 100\u00a0%. Pour l’attente excédentaire, l’attente moyenne d’un usager "
         "arrivant sans consulter l’horaire vaut, dans chaque période, la somme des carrés des "
-        "intervalles divisée par deux fois leur somme; l’attente prévue utilise les intervalles "
+        "intervalles divisée par deux fois leur somme\u00a0; l’attente prévue utilise les "
+        "intervalles "
         "prévus entièrement compris dans les plages d’intervalles observés connus, et chaque "
         "période est pondérée selon sa durée prévue couverte. Les périodes locales sont "
         f"{periods_text('fr')}.",
