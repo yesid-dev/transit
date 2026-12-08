@@ -63,7 +63,7 @@ export const recordLayerListLabels: Record<Locale, Record<RecordLayerKey, string
 	},
 };
 
-const NB = ' ';
+const NB = '\u00a0';
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** "une minute" or "5 minutes"; with "de", the elided "d’une minute" or "de 5 minutes". */
 const frMinutes = (m: number, de?: 'de') =>

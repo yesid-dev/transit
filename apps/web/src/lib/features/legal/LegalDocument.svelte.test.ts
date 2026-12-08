@@ -243,8 +243,11 @@ describe('generated source credits', () => {
 			{ href: 'https://example.org/Beta/en', label: 'Data from Beta Transit: Beta Licence' },
 		]);
 		expect(fr?.links?.slice(0, 2)).toEqual([
-			{ href: 'https://example.org/Alpha/fr', label: 'Données de l’Agence Alpha : Licence Alpha' },
-			{ href: 'https://example.org/Beta/fr', label: 'Données de Beta Transit : Licence Beta' },
+			{
+				href: 'https://example.org/Alpha/fr',
+				label: 'Données de l’Agence Alpha\u00a0: Licence Alpha',
+			},
+			{ href: 'https://example.org/Beta/fr', label: 'Données de Beta Transit\u00a0: Licence Beta' },
 		]);
 		expect(en?.links?.length).toBe(
 			(legalDocument('en', 'terms').sections.find(({ id }) => id === 'licenses')?.links?.length ??

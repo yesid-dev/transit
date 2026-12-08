@@ -44,7 +44,7 @@ describe('AgencyCapabilitiesList', () => {
 		const summary = view.container.querySelector('summary')!;
 		expect(summary).toHaveTextContent('Ce que publie cette société · 2 sur 5 publiés');
 		const [, , alerts, , lines] = within(view.container).getAllByRole('listitem');
-		expect(alerts?.textContent).toContain('Avis de service :');
+		expect(alerts?.textContent).toContain('Avis de service\u00a0:');
 		expect(alerts).toHaveTextContent('Non publié');
 		expect(lines?.textContent).toContain('Horaire seulement\u00a0: Traversier.');
 		// Native list-item disclosure marker is preserved (no inline-flex override).

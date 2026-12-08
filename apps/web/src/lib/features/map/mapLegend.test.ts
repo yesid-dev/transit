@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { STATUS_CODES } from '#lib/schemas/types.ts';
 import { mapLegend, railLegendName, recordLayerTitle } from './mapLegend';
 
-const NB = ' ';
+const NB = '\u00a0';
 
 describe('mapLegend', () => {
 	it('states each status with the minutes the map draws, then position and map symbols (en)', () => {

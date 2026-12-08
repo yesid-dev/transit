@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { inViewSentence } from './mapInViewSentence';
 
-const NB = ' ';
+const NB = '\u00a0';
 const counts = (early: number, on_time: number, late: number, unknown: number) => ({
 	early,
 	on_time,

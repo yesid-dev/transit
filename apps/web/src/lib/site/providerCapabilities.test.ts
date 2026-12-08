@@ -80,7 +80,7 @@ it('falls back to a bilingual notice when the gap has no labels or no positions 
 		'OC Transpo does not publish real-time data for this vehicle type (light rail). Its lines and stops are still shown from the schedule.',
 	);
 	const fr = liveModeUnavailableNotice(unlabelled, 0, 'fr');
-	expect(fr?.short).toBe('Train léger : temps réel non disponible');
+	expect(fr?.short).toBe('Train léger\u00a0: temps réel non disponible');
 	expect(fr?.long).toBe(
 		'OC Transpo ne publie pas de données temps réel pour ce type de véhicule (train léger). Les lignes et les arrêts restent consultables selon l’horaire.',
 	);
@@ -93,7 +93,7 @@ it('falls back to a bilingual notice when the gap has no labels or no positions 
 		'The agency does not publish real-time data',
 	);
 	expect(liveModeUnavailableNotice(noPositions, 3, 'fr')?.short).toBe(
-		'Autobus : temps réel non disponible',
+		'Autobus\u00a0: temps réel non disponible',
 	);
 });
 

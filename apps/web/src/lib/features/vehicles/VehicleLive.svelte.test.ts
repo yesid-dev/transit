@@ -44,22 +44,22 @@ it.each([
 	[
 		'en',
 		'source-unreadable',
-		'Example Transit published a live file that could not be read. Showing the last readable data, updated 5 minutes ago. This is the last position received.',
+		'Example Transit published a live file that could not be read. Showing the last readable data, updated 5\u00a0minutes ago. This is the last position received.',
 	],
 	[
 		'fr',
 		'source-unreadable',
-		'La Société Exemple a publié des données en direct illisibles. Les dernières données lisibles, mises à jour il y a 5 minutes, restent affichées. Voici la dernière position reçue.',
+		'La Société Exemple a publié des données en direct illisibles. Les dernières données lisibles, mises à jour il y a 5\u00a0minutes, restent affichées. Voici la dernière position reçue.',
 	],
 	[
 		'en',
 		'unknown',
-		'Live data is late. Showing data last updated 5 minutes ago. This is the last position received.',
+		'Live data is late. Showing data last updated 5\u00a0minutes ago. This is the last position received.',
 	],
 	[
 		'fr',
 		'unknown',
-		'Les données en direct sont en retard. Les données affichées ont été mises à jour il y a 5 minutes. Voici la dernière position reçue.',
+		'Les données en direct sont en retard. Les données affichées ont été mises à jour il y a 5\u00a0minutes. Voici la dernière position reçue.',
 	],
 ] as const)(
 	'speaks the shared late notice and last-position note for a reporting vehicle (%s, %s)',
@@ -125,22 +125,22 @@ it.each([
 	[
 		'en',
 		'source-unreadable',
-		'Example Transit published a live file that could not be read. Last readable update: 5 minutes ago. No report from this vehicle yet.',
+		'Example Transit published a live file that could not be read. Last readable update: 5\u00a0minutes ago. No report from this vehicle yet.',
 	],
 	[
 		'fr',
 		'source-unreadable',
-		'La Société Exemple a publié des données en direct illisibles. Dernière mise à jour lisible : il y a 5 minutes. Aucun signalement de ce véhicule pour l’instant.',
+		'La Société Exemple a publié des données en direct illisibles. Dernière mise à jour lisible\u00a0: il y a 5\u00a0minutes. Aucun signalement de ce véhicule pour l’instant.',
 	],
 	[
 		'en',
 		'unknown',
-		'Live data is late. Last update: 5 minutes ago. No report from this vehicle yet.',
+		'Live data is late. Last update: 5\u00a0minutes ago. No report from this vehicle yet.',
 	],
 	[
 		'fr',
 		'unknown',
-		'Les données en direct sont en retard. Dernière mise à jour : il y a 5 minutes. Aucun signalement de ce véhicule pour l’instant.',
+		'Les données en direct sont en retard. Dernière mise à jour\u00a0: il y a 5\u00a0minutes. Aucun signalement de ce véhicule pour l’instant.',
 	],
 ] as const)(
 	'speaks the hidden-data late notice when a vehicle is absent from a late capture (%s, %s)',
