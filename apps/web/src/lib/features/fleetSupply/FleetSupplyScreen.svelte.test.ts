@@ -161,5 +161,8 @@ describe('FleetSupplyScreen', () => {
 		expect(words).toContain('Dans 1 plage sur 2,');
 		const prevButton = view.getByRole('button', { name: 'Précédent' });
 		expect(prevButton.className).not.toContain('px-5');
+		expect(words).toContain('Véhicules actifs en service par rapport aux trajets prévus');
+		expect(words).toContain('Heures-véhicules par rapport aux heures prévues');
+		expect(words).not.toMatch(/\bvs\.?\b/i);
 	});
 });

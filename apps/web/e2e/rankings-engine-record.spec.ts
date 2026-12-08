@@ -66,16 +66,17 @@ for (const provider of ['stm', 'octranspo'] as const) {
 									})
 								: main;
 						await expect(
-							aboutScope.getByText(fr ? 'Vous avez vu une erreur\u00a0?' : 'Seen an error?', {
+							aboutScope.getByRole('link', {
+								name: fr ? 'Vous avez vu une erreur\u00a0?' : 'Seen an error?',
 								exact: true,
 							}),
-						).toBeVisible();
+						).toHaveAttribute('href', /\/metrics.*#about-transit$/u);
 						await expect(
 							aboutScope.getByRole('link', {
 								name: fr ? 'À propos de Transit' : 'About Transit',
 								exact: true,
 							}),
-						).toHaveAttribute('href', /\/metrics.*#about-transit$/u);
+						).toHaveCount(0);
 						await expect(table.locator('tbody tr')).toHaveCount(1);
 						await expect(table.getByRole('link')).toHaveCount(1);
 						const lead = main

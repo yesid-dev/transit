@@ -105,3 +105,10 @@ def test_no_unit_sets_a_soft_memory_limit() -> None:
     for unit in (UNIT, SYNC_UNIT, WARM_UNIT):
         assert "MemoryHigh=" not in unit.read_text(encoding="utf-8")
         assert "MemoryMax=" in unit.read_text(encoding="utf-8")
+
+
+def test_engine_stays_at_default_oom_score() -> None:
+    # Batch builds run at OOMScoreAdjust=500, above the engine's maximum RSS share (~435 at
+    # 10G/23G). Keeping the engine at 0 avoids protecting a 10G heap ahead of core host daemons.
+    _, service = _settings()
+    assert int(service.get("OOMScoreAdjust", "0")) == 0

@@ -34,7 +34,7 @@ export function recordState(state: RecordState) {
 	return states[state];
 }
 
-export function recordStateFor(state: string | undefined): RecordState {
+export function recordStateFor(state: string): RecordState {
 	switch (state) {
 		case 'no_live_data':
 		case 'not_tracked':

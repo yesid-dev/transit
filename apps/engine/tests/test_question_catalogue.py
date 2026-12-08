@@ -23,7 +23,7 @@ from transit_engine.question_catalogue import (
     public_text,
 )
 from transit_engine.server import Engine
-from transit_engine.store import Store
+from transit_engine.store import CITY, Store
 
 RECORD_PATHS = {
     "/measure",
@@ -36,6 +36,10 @@ RECORD_PATHS = {
     "/schedule-diff",
 }
 SCHEDULE_PATHS = {"/search-index", "/schedule-index", "/schedule-map", "/corridor-map"}
+
+
+def test_the_store_and_the_catalogue_take_the_same_city_ids() -> None:
+    assert CITY.pattern == question_catalogue.CITY_ID
 
 
 @pytest.mark.parametrize("copy", [PUBLIC_FILE, WEB_FILE], ids=["proxy", "web"])

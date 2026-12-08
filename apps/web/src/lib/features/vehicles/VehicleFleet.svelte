@@ -64,6 +64,7 @@
 	import { pinnedRecordUrl } from '../record/recordScreen.ts';
 	import { createSettledAwait } from '../record/settledRecord.svelte.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
+	import { aboutMethodField } from '../record/aboutMethodRow.ts';
 	import AboutLiveFigures from '../record/AboutLiveFigures.svelte';
 	import RecordActionGroup from '../record/RecordActionGroup.svelte';
 	import CiteBlock from '../record/CiteBlock.svelte';
@@ -486,23 +487,23 @@
 				: periodDays
 					? recordRatio(row.days, tally(periodDays, locale), locale)
 					: tally(row.days, locale)}
-			state={row.state}
+			state={row.state ?? 'not_measured'}
 		/>{/if}
 {/snippet}
 {#snippet hoursCell(row: RecordRow)}{#if row.state !== 'not_reporting'}<RecordTableValue
 			{locale}
 			text={row.hours == null ? null : hoursReading(row.hours, locale)}
-			state={row.state}
+			state={row.state ?? 'not_measured'}
 		/>{/if}{/snippet}
 {#snippet linesCell(row: RecordRow)}{#if row.state !== 'not_reporting'}<RecordTableValue
 			{locale}
 			text={row.lines == null ? null : tally(row.lines, locale)}
-			state={row.state}
+			state={row.state ?? 'not_measured'}
 		/>{/if}{/snippet}
 {#snippet tripsCell(row: RecordRow)}{#if row.state !== 'not_reporting'}<RecordTableValue
 			{locale}
 			text={row.trips == null ? null : tally(row.trips, locale)}
-			state={row.state}
+			state={row.state ?? 'not_measured'}
 		/>{/if}{/snippet}
 {#snippet lineCell({ vehicle }: LiveRow)}
 	{#if vehicle.route}
@@ -558,7 +559,7 @@
 {#snippet phoneDays(row: RecordRow)}<RecordTableValue
 		{locale}
 		text={row.days == null ? null : daysInService(row.days, periodDays, locale)}
-		state={row.state}
+		state={row.state ?? 'not_measured'}
 	/>{/snippet}
 {#snippet phonePlate({ vehicle }: LiveRow)}{#if vehicle.route}<span
 			class="inline-block whitespace-nowrap"
@@ -897,35 +898,20 @@
 					label: about.observed,
 					text: record?.coverageNote?.[locale] ?? null,
 				},
-				{
-					key: 'method',
-					label: about.methodRow,
-					text: null,
-					links: [
-						{ href: href('/metrics'), label: about.method },
-						...(!untracked
-							? [
-									{
-										href: href('/fleet-supply'),
-										label: t('Fleet supply vs. schedule', 'Offre de véhicules et horaire prévu'),
-									},
-								]
-							: []),
-						{
-							href: href('/blocks'),
-							label: t('Blocks and vehicle shifts', 'Blocs et quarts de véhicules'),
-						},
-					],
-				},
-				{
-					key: 'error',
-					label: t('Seen an error?', 'Vous avez vu une erreur\u00a0?'),
-					text: null,
-					link: {
-						href: href('/metrics') + '#about-transit',
-						label: t('About Transit', 'À propos de Transit'),
+				aboutMethodField(href('/metrics'), locale, [
+					...(!untracked
+						? [
+								{
+									href: href('/fleet-supply'),
+									label: t('Fleet supply vs. schedule', 'Offre de véhicules et horaire prévu'),
+								},
+							]
+						: []),
+					{
+						href: href('/blocks'),
+						label: t('Blocks and vehicle shifts', 'Blocs et quarts de véhicules'),
 					},
-				},
+				]),
 				{
 					key: 'source',
 					label: about.source,

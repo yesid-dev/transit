@@ -4,11 +4,15 @@ import { exposedCorsHeaders, noStoreResponse, preflightResponse } from "./cors.t
 import { isDownloadPath, serveDownload } from "./downloads.ts";
 import { serveLiveKpis } from "./live-kpis.ts";
 import { isOpenDataPath, serveOpenData } from "./open-data.ts";
+import { CITY_ID_SEGMENT } from "./question-catalogue.ts";
 import { serveQuestion, serveWarmQuestion, WARM_ROUTE_PREFIX } from "./questions.ts";
 import { purgeRecord } from "./record-cache.ts";
 import { serveAdminUsage } from "./usage.ts";
 
 const DOWNLOADS = "https://transit.yesid.dev/download";
+const BASEMAP_PATH = new RegExp(
+  String.raw`^/v2/(${CITY_ID_SEGMENT})/basemap/([a-zA-Z0-9_-]+\.pmtiles)$`,
+);
 
 export default {
   async fetch(request: Request, ctx: ProxyContext): Promise<Response> {
@@ -19,7 +23,7 @@ export default {
     if (pathname === "/api/v1/kpis") return serveLiveKpis(request, ctx);
     if (isDownloadPath(pathname)) return serveDownload(request, ctx);
     if (isOpenDataPath(pathname)) return serveOpenData(request, ctx);
-    const basemap = /^\/v2\/([a-z0-9][a-z0-9_-]{0,63})\/basemap\/([a-zA-Z0-9_-]+\.pmtiles)$/.exec(pathname);
+    const basemap = BASEMAP_PATH.exec(pathname);
     if (pathname.startsWith("/v2/") && !basemap) return serveQuestion(request, ctx);
 
     const legacy = /^\/(?:data\/|api\/)?v1(?:\/|$)/;

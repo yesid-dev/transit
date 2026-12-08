@@ -1,3 +1,4 @@
+import { validCityId } from '#lib/engine/cityId.ts';
 import type { Locale } from '#lib/i18n/index.ts';
 import type { DownloadListing } from '#lib/server/downloads.ts';
 
@@ -116,7 +117,7 @@ ORDER BY feed, polls DESC;`,
 ];
 
 function sanitizeCity(city: string): string {
-	return /^[a-z0-9_-]+$/.test(city) ? city : 'city';
+	return validCityId(city) ? city : 'city';
 }
 
 export function duckLakeCliSnippet(city: string, ducklakeUrl = DUCKLAKE_LATEST_URL): string {

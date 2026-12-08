@@ -35,6 +35,7 @@
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import LineLiveNotices from '../lines/LineLiveNotices.svelte';
 	import AboutLiveFigures from '../record/AboutLiveFigures.svelte';
+	import { aboutTransitHref } from '../record/aboutMethodRow.ts';
 	import RecordAnswer from '../record/RecordAnswer.svelte';
 	import RecordGroup from '../record/RecordGroup.svelte';
 	import RecordCard from '../record/RecordCard.svelte';
@@ -280,7 +281,7 @@
 				{locale}
 				{operator}
 				healthLink={link('/status', 'live')}
-				errorLink={link('/metrics#about-transit')}
+				errorLink={aboutTransitHref(link('/metrics'))}
 				scope={t(
 					'Agency predictions for this stop. The count includes trips expected here in the next 15 minutes.',
 					'Prévisions de la société de transport pour cet arrêt. Le décompte couvre les trajets attendus ici dans les 15 prochaines minutes.',

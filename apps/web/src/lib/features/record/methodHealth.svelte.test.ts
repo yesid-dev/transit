@@ -775,3 +775,55 @@ it('names the missing data card in the app’s words: vehicle, never bus', () =>
 		screen.getByRole('heading', { name: 'Missing data: vehicle silent vs. feed down' }),
 	).toBeInTheDocument();
 });
+
+it.each([
+	['en', 'Method changes', '27 Nov 2026', '27 November 2026'],
+	['fr', 'Mises à jour des méthodes', '27 nov. 2026', '27 novembre 2026'],
+] as const)(
+	'uses short dates in the %s Method changes table',
+	async (locale, heading, shortDate, longDate) => {
+		const methods: MethodEntry[] = [
+			{ ...fixtureDelay, id: 'on_time', family: 'punctuality', since: '2026-11-22' },
+			{
+				...fixtureDelay,
+				id: 'delivery',
+				family: 'service_delivery',
+				family_text: { en: 'Service delivery', fr: 'Service effectué' },
+				since: '2026-11-22',
+			},
+			{
+				...fixtureDelay,
+				id: 'blocks',
+				family: 'operational_diagnostics',
+				family_text: { en: 'Operational diagnostics', fr: 'Diagnostics d’exploitation' },
+				since: '2026-11-27',
+			},
+		];
+		render(RecordDataHealth, {
+			locale,
+			url: new URL(
+				locale === 'fr'
+					? 'https://transit1.yesid.dev/fr/status'
+					: 'https://transit1.yesid.dev/status',
+			),
+			record: {
+				...agencyWaiting(),
+				city: 'stm',
+				period,
+				health: Promise.resolve<EngineResult<DataHealthAnswer>>({
+					kind: 'answer',
+					answer: health as DataHealthAnswer,
+				}),
+				methods: Promise.resolve<EngineResult<MethodEntry[]>>({ kind: 'answer', answer: methods }),
+			},
+		});
+		const tables = await screen.findAllByRole('table', { name: heading });
+		expect(tables.length).toBeGreaterThan(0);
+		for (const table of tables) {
+			const time = table.querySelector('time[datetime="2026-11-27"]');
+			expect(time).not.toBeNull();
+			expect(time).toHaveTextContent(shortDate);
+			expect(time).not.toHaveTextContent(longDate);
+		}
+	},
+);

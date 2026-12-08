@@ -155,6 +155,10 @@ export default defineConfig({
 							...(browserName === 'chromium' && width === 1440
 								? []
 								: [/layout-search-column\.spec\.ts/]),
+							// The Rankings rows spec owns its desktop width and 200% text matrix.
+							...(browserName === 'chromium' && width === 1440 && colorScheme === 'light'
+								? []
+								: [/layout-rankings-rows\.spec\.ts/]),
 						],
 						use: {
 							browserName,

@@ -69,6 +69,7 @@
 	import ScreenTitle from '../record/ScreenTitle.svelte';
 	import StateMark from '../record/StateMark.svelte';
 	import AboutFigures from '../record/AboutFigures.svelte';
+	import { aboutMethodField } from '../record/aboutMethodRow.ts';
 	import AboutFiguresWaiting from '../home/AboutFiguresWaiting.svelte';
 	import WaitingFoot from '../home/WaitingFoot.svelte';
 	import RecordDataTable from '../record/RecordDataTable.svelte';
@@ -279,16 +280,7 @@
 				: null,
 		},
 		{ key: 'means', label: term.means, text: term.definition },
-		{
-			key: 'method',
-			label: term.methodRow,
-			text: null,
-			// "Seen an error?" opens How we measure on its About Transit card, as on every screen.
-			links: [
-				{ href: method, label: term.method },
-				{ href: `${method}#about-transit`, label: term.errorRow },
-			],
-		},
+		aboutMethodField(method, locale),
 		{
 			key: 'source',
 			label: term.source,

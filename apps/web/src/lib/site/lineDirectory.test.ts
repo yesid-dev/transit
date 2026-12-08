@@ -35,5 +35,13 @@ it('labels a line by its number, then its name', () => {
 		expect(directory.spoken('Confederation')).toBe(`${word} Confederation`);
 		expect(createLineDirectory(null, copy).name('49').number).toBeNull();
 		expect(createLineDirectory(null, copy).name('49', 'Published').label).toBe('Published');
+		expect(
+			createLineDirectory([{ id: '8A', short: '8A', long: 'RVH/YONGE', type: 3 }], copy).name('8A'),
+		).toEqual({
+			number: '8A',
+			name: 'RVH/Yonge',
+			label: '8A · RVH/Yonge',
+			spoken: `${word} 8A · RVH/Yonge`,
+		});
 	}
 });

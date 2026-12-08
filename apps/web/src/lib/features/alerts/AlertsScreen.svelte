@@ -44,6 +44,7 @@
 	import { captureFeedHealth } from '#lib/live/feedHealth.ts';
 	import type { DateWindow } from '#lib/record/window.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
+	import { aboutMethodField, aboutTransitHref } from '../record/aboutMethodRow.ts';
 	import AboutLiveFigures from '../record/AboutLiveFigures.svelte';
 	import RecordActionGroup from '../record/RecordActionGroup.svelte';
 	import CiteBlock from '../record/CiteBlock.svelte';
@@ -353,7 +354,7 @@
 {/snippet}
 
 {#snippet cutValue(row: AlertCut)}
-	{#if row.value == null}<StateMark state={recordStateFor(row.state)} {locale} />
+	{#if row.value == null}<StateMark state={recordStateFor(row.state ?? 'not_measured')} {locale} />
 	{:else}{tally(row.value, locale)}{/if}
 {/snippet}
 
@@ -368,7 +369,7 @@
 	{:else if result.kind === 'answer' && result.answer.state === 'not_tracked'}
 		<p>{alertsNotTrackedOnDates(operator, locale)}</p>
 	{:else if result.kind === 'answer'}
-		<StateMark state={recordStateFor(result.answer.state)} {locale} />
+		<StateMark state={recordStateFor(result.answer.state ?? 'not_measured')} {locale} />
 	{:else}
 		<StateNotice presentation="frameless" title={recordMessage(result, locale) ?? unavailable} />
 	{/if}
@@ -505,21 +506,7 @@
 					),
 					text: untracked.join(' · '),
 				},
-				{
-					key: 'method',
-					label: t('Method', 'Méthode'),
-					text: null,
-					links: [
-						{
-							href: localizeHref('/metrics', locale, data.city),
-							label: t('How we measure', 'Comment on mesure'),
-						},
-						{
-							href: localizeHref('/metrics', locale, data.city) + '#about-transit',
-							label: t('Seen an error?', 'Vous avez vu une erreur\u00a0?'),
-						},
-					],
-				},
+				aboutMethodField(localizeHref('/metrics', locale, data.city), locale),
 				{
 					key: 'source',
 					label: t('Source', 'Source'),
@@ -565,7 +552,7 @@
 		{locale}
 		operator={locale === 'fr' && data.operator ? frenchAgency(operator).subject : data.operator}
 		healthLink={localizeHref('/status', locale, data.city)}
-		errorLink={localizeHref('/metrics', locale, data.city) + '#about-transit'}
+		errorLink={aboutTransitHref(localizeHref('/metrics', locale, data.city))}
 		scope={t(
 			'Notices in effect at this moment, in the data Transit last received.',
 			'Les avis en vigueur en ce moment, dans les dernières données reçues.',

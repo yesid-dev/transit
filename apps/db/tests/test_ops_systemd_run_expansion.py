@@ -126,3 +126,13 @@ def test_private_clean_day_unit_home_points_at_the_release_duckdb_home() -> None
         "every systemd-run unit of private-clean-day.sh must get "
         f"{UNIT_HOME} so DuckDB autoloads ICU from the release"
     )
+
+
+def test_private_clean_day_sets_batch_oom_score_adjust() -> None:
+    script = REPO_ROOT / PRIVATE_CLEAN_DAY
+    invocations = _systemd_run_invocations(script)
+    assert invocations, "private-clean-day.sh no longer runs a systemd-run unit"
+    assert all("-p OOMScoreAdjust=500" in invocation for invocation in invocations), (
+        "every systemd-run unit of private-clean-day.sh must set -p OOMScoreAdjust=500 "
+        "so manual private builds stay behind the serving engine in OOM order"
+    )

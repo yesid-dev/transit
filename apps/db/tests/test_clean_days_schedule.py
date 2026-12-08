@@ -285,6 +285,7 @@ def test_clean_and_stretch_services_protect_live_and_engine_workloads() -> None:
         "OnFailure=transit-engine-sync.service transit-stretch-days.service",
         "TimeoutStartSec=8h",
         "OOMPolicy=continue",
+        "OOMScoreAdjust=500",
         "MemoryAccounting=yes",
         "MemoryMax=10G",
         "Nice=15",
@@ -296,6 +297,7 @@ def test_clean_and_stretch_services_protect_live_and_engine_workloads() -> None:
     for line in (
         "TimeoutStartSec=8h",
         "OOMPolicy=continue",
+        "OOMScoreAdjust=500",
         "MemoryAccounting=yes",
         "MemoryMax=4G",
         "Nice=19",
@@ -308,3 +310,7 @@ def test_clean_and_stretch_services_protect_live_and_engine_workloads() -> None:
     for unit in (clean_unit, stretch_unit):
         assert "RuntimeMaxSec=" not in unit
         assert "MemoryHigh=" not in unit
+    # Live and capture workers stay at default OOM score (0): small caps keep them far below +500.
+    for worker_name in ("transit-live@.service", "transit-capture@.service"):
+        worker_unit = (ops / worker_name).read_text(encoding="utf-8")
+        assert "OOMScoreAdjust=" not in worker_unit

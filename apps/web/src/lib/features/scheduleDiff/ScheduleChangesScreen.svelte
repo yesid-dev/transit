@@ -31,6 +31,7 @@
 		recordCitation,
 		recordDate,
 		scheduledClock,
+		singularCount,
 	} from '#lib/site/presenter.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import { directionHeadsigns } from '#lib/features/lines/directions.ts';
@@ -97,7 +98,9 @@
 	const display = transitDisplay();
 	const minDate = $derived(recordStart(provider) ?? undefined);
 	const maxDate = $derived(provider?.record_through ?? undefined);
-	const railSummary = $derived(before && after ? `${before} → ${after}` : undefined);
+	const railSummary = $derived(
+		before && after ? `${recordDate(before, locale)} → ${recordDate(after, locale)}` : undefined,
+	);
 
 	let beforeInput = $state(untrack(() => before) ?? '');
 	let afterInput = $state(untrack(() => after) ?? '');
@@ -584,18 +587,20 @@
 					};
 				})}
 
+				{@const singularTrips = singularCount(Math.abs(summary.trips_delta), locale)}
+
 				<div data-slot="screen-answer">
 					<RecordAnswer
 						{locale}
 						value={formatSignedInt(summary.trips_delta, locale)}
 						sentence={answer.cuts.line
 							? t(
-									`scheduled trips changed on line ${routeLabels.get(answer.cuts.line) ?? answer.cuts.line} between published ${agency.name} timetables.`,
-									`trajets prévus modifiés sur la ligne ${routeLabels.get(answer.cuts.line) ?? answer.cuts.line} entre les horaires publiés ${frenchAgency(agency).of}.`,
+									`${singularTrips ? 'scheduled trip' : 'scheduled trips'} changed on line ${routeLabels.get(answer.cuts.line) ?? answer.cuts.line} between published ${agency.name} timetables.`,
+									`${singularTrips ? 'trajet prévu modifié' : 'trajets prévus modifiés'} sur la ligne ${routeLabels.get(answer.cuts.line) ?? answer.cuts.line} entre les horaires publiés ${frenchAgency(agency).of}.`,
 								)
 							: t(
-									`scheduled trips changed between published ${agency.name} timetables.`,
-									`trajets prévus modifiés entre les horaires publiés ${frenchAgency(agency).of}.`,
+									`${singularTrips ? 'scheduled trip' : 'scheduled trips'} changed between published ${agency.name} timetables.`,
+									`${singularTrips ? 'trajet prévu modifié' : 'trajets prévus modifiés'} entre les horaires publiés ${frenchAgency(agency).of}.`,
 								)}
 						time={stamp}
 						evidence={{
@@ -628,7 +633,7 @@
 									label={t('Lines in timetable', 'Lignes à l’horaire')}
 									detail={t(
 										`${countedUnit(summary.lines_added, 'line', locale)} added · ${countedUnit(summary.lines_removed, 'line', locale)} removed`,
-										`${countedUnit(summary.lines_added, 'line', locale)} ${summary.lines_added === 1 ? 'ajoutée' : 'ajoutées'} · ${countedUnit(summary.lines_removed, 'line', locale)} ${summary.lines_removed === 1 ? 'supprimée' : 'supprimées'}`,
+										`${countedUnit(summary.lines_added, 'line', locale)} ${singularCount(summary.lines_added, locale) ? 'ajoutée' : 'ajoutées'} · ${countedUnit(summary.lines_removed, 'line', locale)} ${singularCount(summary.lines_removed, locale) ? 'supprimée' : 'supprimées'}`,
 									)}
 								>
 									{formatCountSummary(summary.before_lines, summary.after_lines, locale)}

@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { createProxyContext } from "../src/context.ts";
+import { CITY_ID } from "../src/question-catalogue.ts";
 import worker from "../src/worker.ts";
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
@@ -36,6 +37,12 @@ export function assertLoopback(url) {
 /** The same rule as scripts/build-public-cities.mjs, applied to parsed declarations. */
 export function isPublicDeclaration(declaration) {
   return declaration.stage === "public";
+}
+
+/** The --city value, refused unless it has the form the catalogue declares. */
+export function previewCity(value) {
+  if (!value || !CITY_ID.test(value)) throw new Error("Give --city <id>");
+  return value;
 }
 
 export function previewCityList(declarations, city) {
@@ -148,8 +155,7 @@ async function main() {
       declarations: { type: "string", default: join(tmpdir(), "transit-preview-declarations") },
     },
   });
-  const city = values.city;
-  if (!city || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(city)) throw new Error("Give --city <id>");
+  const city = previewCity(values.city);
   const web = new URL(assertLoopback(values.web));
   const source = new URL("../../db/config/providers/", import.meta.url);
   const declarations = Object.fromEntries(

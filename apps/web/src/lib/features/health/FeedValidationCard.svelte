@@ -268,9 +268,7 @@
 				</p>
 				<p class="mt-2 text-small text-muted-foreground">
 					{t('Files checked for', 'Fichiers vérifiés pour le')}
-					<time class="whitespace-nowrap" datetime={report.service_date}
-						>{longDate(report.service_date, locale)}</time
-					>.
+					<time datetime={report.service_date}>{longDate(report.service_date, locale)}</time>.
 				</p>
 				<!-- The grid sets its own margins, so the space above it belongs to this wrapper. -->
 				<div class="mt-4 min-w-0">
@@ -285,7 +283,7 @@
 								{#if schedule.edition}
 									<p class="text-small text-muted-foreground" data-slot="feed-audit-edition">
 										{t('Timetable in effect since', 'Horaire en vigueur depuis le')}
-										<time class="whitespace-nowrap" datetime={schedule.edition.effective_date}
+										<time datetime={schedule.edition.effective_date}
 											>{longDate(schedule.edition.effective_date, locale)}</time
 										>.
 										{#if schedule.edition.merged_parts > 1}
@@ -387,7 +385,7 @@
 																	<span>
 																		· {t('last received', 'dernière réception')}{colon}
 																		<time
-																			class="whitespace-nowrap tabular-nums"
+																			class="tabular-nums"
 																			datetime={endpoint.latest_captured_at_utc}
 																			>{capturedAt(endpoint.latest_captured_at_utc)}</time
 																		>

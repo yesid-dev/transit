@@ -38,6 +38,7 @@
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import { overviewCopy } from '#lib/features/home/overviewRecord.copy.ts';
 	import AboutFigures from '#lib/features/record/AboutFigures.svelte';
+	import { aboutMethodField } from '#lib/features/record/aboutMethodRow.ts';
 	import RecordActionGroup from '#lib/features/record/RecordActionGroup.svelte';
 	import CiteBlock from '#lib/features/record/CiteBlock.svelte';
 	import RecordAnswer from '#lib/features/record/RecordAnswer.svelte';
@@ -116,7 +117,7 @@
 					href: vehicleHref(`/lines/${encodeURIComponent(line)}`, url, locale, data.city),
 					detail: share ? t(`${share} of its trips`, `${share} de ses trajets`) : undefined,
 					count: count != null ? tally(count, locale) : null,
-					state: recordStateFor(cell.state),
+					state: cell.state === 'measured' ? 'not_measured' : recordStateFor(cell.state),
 				},
 			];
 		});
@@ -318,7 +319,11 @@
 					reading?.state === 'measured' &&
 					reading.evidence.days_included.length > 0 &&
 					reading.value.vehicle_days_in_service === 0}
-				{@const state = noReports ? 'not_reporting' : recordStateFor(reading?.state)}
+				{@const state = noReports
+					? 'not_reporting'
+					: outcome.kind === 'unavailable'
+						? undefined
+						: recordStateFor(reading?.state ?? 'not_measured')}
 				<!-- A short state keeps the waiting room, so the first screen does not move. -->
 				<div class="vehicle-answer" class:held={streamedService} data-slot="screen-answer">
 					<RecordAnswer
@@ -337,7 +342,9 @@
 								? recordConnection[outcome.connection][locale]
 								: state === 'not_tracked'
 									? untrackedSentence
-									: recordState(state)[locale]}
+									: state
+										? recordState(state)[locale]
+										: ''}
 						actions={arrived ? actions : undefined}
 					/>
 					{#if arrived?.lastGood}<p>{lastGoodNote[locale]}</p>{/if}
@@ -785,39 +792,26 @@
 					: null,
 			},
 			{ key: 'means', label: term.means, text: term.definition },
-			{
-				key: 'method',
-				label: t('Method', 'Méthode'),
-				text: null,
-				links: [
-					{ href: vehicleHref('/metrics', url, locale, data.city), label: term.method },
-					...(data.id
-						? [
-								{
-									href: (() => {
-										const target = new URL(
-											vehicleHref('/blocks', url, locale, data.city),
-											url.origin,
-										);
-										target.searchParams.set('vehicle', data.id);
-										if (data.period?.to) target.searchParams.set('date', data.period.to);
-										return `${target.pathname}${target.search}`;
-									})(),
-									label: t('Daily shift & blocks', 'Quart quotidien et blocs'),
-								},
-							]
-						: []),
-				],
-			},
-			{
-				key: 'error',
-				label: t('Seen an error?', 'Vous avez vu une erreur\u00a0?'),
-				text: null,
-				link: {
-					href: vehicleHref('/metrics', url, locale, data.city) + '#about-transit',
-					label: t('About Transit', 'À propos de Transit'),
-				},
-			},
+			aboutMethodField(
+				vehicleHref('/metrics', url, locale, data.city),
+				locale,
+				data.id
+					? [
+							{
+								href: (() => {
+									const target = new URL(
+										vehicleHref('/blocks', url, locale, data.city),
+										url.origin,
+									);
+									target.searchParams.set('vehicle', data.id);
+									if (data.period?.to) target.searchParams.set('date', data.period.to);
+									return `${target.pathname}${target.search}`;
+								})(),
+								label: t('Daily shift & blocks', 'Quart quotidien et blocs'),
+							},
+						]
+					: [],
+			),
 			{
 				key: 'source',
 				label: term.source,

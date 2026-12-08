@@ -19,6 +19,7 @@ StateDirectoryMode=0700
 UMask=0077
 TimeoutStartSec=8h
 OOMPolicy=continue
+OOMScoreAdjust=500
 MemoryAccounting=yes
 MemoryMax=4G
 Nice=19

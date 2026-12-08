@@ -25,6 +25,8 @@ UMask=0077
 TimeoutStartSec=8h
 # Let one OOM-killed provider child fail without stopping the driver and remaining cities.
 OOMPolicy=continue
+# Make batch builds the first OOM victim ahead of the serving engine and live/capture workers.
+OOMScoreAdjust=500
 MemoryAccounting=yes
 MemoryMax=10G
 Nice=15

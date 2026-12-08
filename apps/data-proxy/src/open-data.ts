@@ -3,6 +3,7 @@ import { cleanStorage, type CleanStorage } from "./clean-download-store.ts";
 import type { ProxyContext } from "./context.ts";
 import { exposedCorsHeaders, jsonMessage, noStoreHeaders, preflightResponse, type HeaderRecord } from "./cors.ts";
 import { formatContentRange, formatUnsatisfiableRange, parseByteRange, type ByteRange } from "./http-range.ts";
+import { CITY_ID_SEGMENT } from "./question-catalogue.ts";
 import { serviceDate } from "./question-params.ts";
 import { admit } from "./questions.ts";
 import type { EdgeCache, WaitUntil } from "./types.ts";
@@ -30,7 +31,9 @@ const PREFLIGHT_HEADERS: HeaderRecord = {
 };
 
 const SNAPSHOT_RE = /^\/v2\/open-data\/snapshots\/(transit-[a-f0-9]{16}\.ducklake)$/;
-const FILE_RE = /^\/v2\/open-data\/files\/([a-z0-9][a-z0-9_-]{0,63})\/([0-9]{4}-[0-9]{2}-[0-9]{2})\/v([1-9][0-9]?)\/([a-z0-9_]+\.parquet)$/;
+const FILE_RE = new RegExp(
+  String.raw`^/v2/open-data/files/(${CITY_ID_SEGMENT})/([0-9]{4}-[0-9]{2}-[0-9]{2})/v([1-9][0-9]?)/([a-z0-9_]+\.parquet)$`,
+);
 
 interface OpenDataRoute {
   kind: "catalog" | "ducklake" | "snapshot" | "parquet";

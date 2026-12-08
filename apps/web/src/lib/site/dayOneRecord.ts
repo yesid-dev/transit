@@ -3,6 +3,7 @@ import type { PublicCity } from '#lib/schemas/providers.ts';
 import { providerHasAlerts, vehicleTrackingDisabled } from '#lib/site/providerCapabilities.ts';
 import { longDate } from '#lib/site/format/time.ts';
 import { frameLink, frameRouteForPath } from '#lib/site/frameRoutes.ts';
+import { namesFrameMode, setFrameMode } from '#lib/site/frameState.ts';
 
 /**
  * A city's first capture day: the catalog explicitly reports no complete day yet
@@ -52,12 +53,12 @@ export function dayOneLiveRedirect(
 	provider: DayOneProvider | null | undefined,
 ): string | null {
 	if (!awaitingFirstRecordDay(provider) || !publishesLiveFeeds(provider)) return null;
-	if (url.searchParams.has('frameMode') || url.searchParams.has('tab')) return null;
+	if (namesFrameMode(url.searchParams) || url.searchParams.has('tab')) return null;
 	if (!screenHasLiveView(url, provider)) return null;
 	// This runs in a server load, where the address has no hash and reading `url.hash`
 	// throws. A copy made from the whole address never touches it.
 	const target = new URL(url);
-	target.searchParams.set('frameMode', 'live');
+	setFrameMode(target.searchParams, 'live');
 	return target.pathname + target.search;
 }
 

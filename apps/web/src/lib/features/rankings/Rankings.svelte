@@ -33,6 +33,7 @@
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
+	import { aboutMethodField } from '../record/aboutMethodRow.ts';
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 	import AboutFiguresWaiting from '../home/AboutFiguresWaiting.svelte';
 	import RecordActionGroup from '../record/RecordActionGroup.svelte';
@@ -336,8 +337,8 @@
 	}
 	function resultState(data: RankingsRecord) {
 		const reasons = [...new Set(data.excluded.map(({ reason }) => reason))];
-		const missing = data.evidence.days_measured.length ? 'unknown' : 'not_measured';
-		return recordStateFor(data.state ?? (reasons.length === 1 ? reasons[0] : missing));
+		const [only] = reasons;
+		return recordStateFor(data.state ?? (reasons.length === 1 && only ? only : 'not_measured'));
 	}
 	function emptySentence(data: RankingsRecord) {
 		const state = resultState(data);
@@ -589,7 +590,7 @@
 		)}{/snippet}
 	{#snippet counted(row: Ranked)}
 		{#each rankingCountLines(row.entry, measure, locale) as reading (reading)}<span
-				class="block text-small text-right @min-[48rem]:whitespace-nowrap">{reading}</span
+				class="block text-right text-small @min-[60rem]:whitespace-nowrap">{reading}</span
 			>{/each}
 	{/snippet}
 	{#snippet range(row: Ranked, showVerdict = true)}
@@ -657,7 +658,6 @@
 			key: 'counted',
 			header: t('Counted', 'Ce qui est compté'),
 			align: 'end',
-			width: '1%',
 			cell: counted,
 			font: 'body',
 		},
@@ -683,7 +683,7 @@
 	] satisfies DataTableColumn<Ranked>[]}
 	{#snippet heading(row: Ranked)}
 		<div
-			class="grid min-w-0 grid-cols-[3ch_minmax(0,1fr)] items-baseline gap-x-2 @max-[13rem]:grid-cols-1"
+			class="ranking-heading grid min-w-0 grid-cols-[3ch_minmax(0,1fr)] items-baseline gap-x-2 @max-[13rem]:grid-cols-1"
 		>
 			<span class="font-mono text-small tabular-nums">{@render rank(row)}</span>
 			<RecordTableName {row} {plates} columnCount={columns.length + 1} plateOnName />
@@ -772,7 +772,13 @@
 							'Une plage vide signifie qu’aucune n’est disponible pour ce rang.',
 						)}{/if}
 				</p>{/if}
-		{:else if !none}<StateMark state={resultState(data)} {locale} />{/if}
+		{:else if !none}
+			{@const emptyState = resultState(data)}
+			<StateMark state={emptyState} {locale} />
+			{#if emptyState === 'not_measured' && data.evidence.days_measured.length}
+				<p class="text-small text-muted-foreground">{emptySentence(data)}</p>
+			{/if}
+		{/if}
 		{#if none}<p class="text-small text-muted-foreground">
 				{measure === 'cancelled_trips'
 					? t(
@@ -897,21 +903,7 @@
 						'Aucune référence comparable n’est disponible à ces dates.',
 					),
 			},
-			{
-				key: 'method',
-				label: t('Method', 'Méthode'),
-				text: null,
-				link: { href: entityHref('/metrics'), label: t('How we measure', 'Comment on mesure') },
-			},
-			{
-				key: 'error',
-				label: t('Seen an error?', 'Vous avez vu une erreur\u00a0?'),
-				text: null,
-				link: {
-					href: entityHref('/metrics') + '#about-transit',
-					label: t('About Transit', 'À propos de Transit'),
-				},
-			},
+			aboutMethodField(entityHref('/metrics'), locale),
 			{ key: 'source', label: t('Source', 'Source'), text: sourceLine },
 		]}
 	/>
@@ -1053,24 +1045,7 @@
 										waiting: 2,
 									},
 									{ key: 'means', label: measureLabel, text: null, waiting: 3 },
-									{
-										key: 'method',
-										label: t('Method', 'Méthode'),
-										text: null,
-										link: {
-											href: entityHref('/metrics'),
-											label: t('How we measure', 'Comment on mesure'),
-										},
-									},
-									{
-										key: 'error',
-										label: t('Seen an error?', 'Vous avez vu une erreur\u00a0?'),
-										text: null,
-										link: {
-											href: entityHref('/metrics') + '#about-transit',
-											label: t('About Transit', 'À propos de Transit'),
-										},
-									},
+									aboutMethodField(entityHref('/metrics'), locale),
 									{ key: 'source', label: t('Source', 'Source'), text: sourceLine },
 								]}
 							/>
@@ -1081,17 +1056,7 @@
 							{:else}
 								<AboutFigures
 									title={aboutTitle}
-									fields={[
-										{
-											key: 'method',
-											label: t('Method', 'Méthode'),
-											text: null,
-											link: {
-												href: entityHref('/metrics'),
-												label: t('How we measure', 'Comment on mesure'),
-											},
-										},
-									]}
+									fields={[aboutMethodField(entityHref('/metrics'), locale)]}
 								/>
 							{/if}
 						{/await}
@@ -1109,6 +1074,33 @@
 		align-items: baseline;
 		gap: 0.25rem 0.75rem;
 		margin: 0;
+	}
+	/* Keep Counted hugging its text by default. Below 60rem (when side rails narrow the table
+	   or at 200% text), align the line description under the plate and let Counted/Range headers
+	   wrap. Cap Counted/Range widths only in the 48rem..60rem band below 960px (100% text with
+	   docked rails), so 200% text keeps its natural compact column widths. */
+	.ranking-list :global(thead th[data-column='counted']) {
+		width: 1%;
+	}
+	@container phone-switch (inline-size < 60rem) {
+		.ranking-list
+			:global(
+				th[data-column='name'] .name-cell.with-plate.plate-on-name:not(.schedule-only) .detail
+			) {
+			grid-column: 1 / -1;
+		}
+		.ranking-list :global(thead th[data-column='range']),
+		.ranking-list :global(thead th[data-column='counted']) {
+			white-space: normal;
+		}
+	}
+	@container phone-switch (inline-size >= 48rem) and (inline-size < 60rem) and (inline-size < 960px) {
+		.ranking-list :global(thead th[data-column='counted']) {
+			width: min(10.5rem, 20cqi);
+		}
+		.ranking-list :global(thead th[data-column='range']) {
+			width: min(11rem, 21cqi);
+		}
 	}
 	.ranking-answer {
 		min-block-size: 6.75rem;

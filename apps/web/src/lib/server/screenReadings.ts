@@ -3,7 +3,13 @@ import type { RecoveryScreen } from '#lib/features/record/recordReadings.ts';
 import { rankingPath } from '#lib/features/rankings/rankingSelection.ts';
 import { fleetView, projectFleetAnswer } from '#lib/features/vehicles/vehicleFleet.ts';
 import type { Locale } from '#lib/i18n/index.ts';
-import { distinctRouteTypes, parseFrameCuts, resolveCityRouteType } from '#lib/site/frameState.ts';
+import {
+	asksForLive,
+	distinctRouteTypes,
+	parseFrameCuts,
+	resolveCityRouteType,
+	setFrameMode,
+} from '#lib/site/frameState.ts';
 import { departureFromKey } from '#lib/features/record/departureIdentity.ts';
 import {
 	getCityCatalog,
@@ -48,7 +54,7 @@ export type ScreenAgain = ScreenTarget & {
 function pinnedPage({ page, scope }: ScreenAgain, path: string) {
 	const url = new URL(path, 'https://transit.invalid');
 	url.search = page.toString();
-	url.searchParams.set('frameMode', 'record');
+	setFrameMode(url.searchParams, 'record');
 	url.searchParams.delete('period');
 	url.searchParams.set('recordFrom', scope.from);
 	url.searchParams.set('recordTo', scope.to);
@@ -109,11 +115,7 @@ export async function readScreenAgain(again: ScreenAgain, only: ReadonlySet<stri
 	};
 	switch (again.screen) {
 		case 'overview':
-			return readOverviewRecord(
-				page.get('frameMode') === 'live' ? scope : await cutScope(),
-				timetable,
-				only,
-			);
+			return readOverviewRecord(asksForLive(page) ? scope : await cutScope(), timetable, only);
 		case 'lines':
 			return readLinesRecord(await cutScope(), only);
 		case 'line':

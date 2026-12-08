@@ -451,6 +451,10 @@ describe('FeedValidationCard', () => {
 		expect(feeds[0]?.textContent).toContain('dernière réception\u00a0:');
 		expect(feeds[1]).toHaveTextContent('1 fichier reçu vérifié');
 		expect(feeds[0]?.querySelector('time')).toHaveTextContent('5 décembre 2026, 4 h 10');
+		// Date and clock time must wrap at large text instead of overflowing narrow cards.
+		for (const time of container.querySelectorAll('time')) {
+			expect(time.className).not.toContain('whitespace-nowrap');
+		}
 		expect(feeds[2]?.textContent).toContain('Avis de service\u00a0:');
 		expect(feeds[2]).toHaveTextContent('Indisponible');
 		expect(realtime).toHaveTextContent('12 occurrences · Mises à jour des trajets');

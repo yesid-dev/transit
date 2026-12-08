@@ -39,6 +39,7 @@
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 	import { recordCounts } from '../home/overviewRecord.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
+	import { aboutMethodField } from '../record/aboutMethodRow.ts';
 	import RecordActionGroup from '../record/RecordActionGroup.svelte';
 	import CiteBlock from '../record/CiteBlock.svelte';
 	import RecordAnswer from '../record/RecordAnswer.svelte';
@@ -58,11 +59,13 @@
 	import { createSettledAwait } from '../record/settledRecord.svelte.ts';
 	import { answered, recordOutcome } from '../record/recordOutcome.ts';
 	import { recordAvailabilityReader } from '#lib/site/dayOneRecordContext.ts';
-	import { recordStateFor } from '../record/recordStates.ts';
+	import { lineIsScheduleOnly } from '#lib/site/providerCapabilities.ts';
+	import { recordState } from '../record/recordStates.ts';
 	import { countedRecordDays, recordConnection, tally, timingBasis } from '../record/recordText.ts';
-	import { indexCopy, stopErrorLink } from './stops.copy.ts';
+	import { indexCopy } from './stops.copy.ts';
 	import {
 		stopReading,
+		stopRowState,
 		type NearbyStop,
 		type StopListing,
 		type StopListingResult,
@@ -131,7 +134,7 @@
 		() => initialRecord !== null && !isSettled(initialRecord.punctuality),
 	);
 	const reservedColumns = awaitingFirstReading
-		? { lines: '8rem', onTime: '7rem', events: '10rem' }
+		? { lines: '8rem', onTime: '9rem', events: '10rem' }
 		: undefined;
 	// A reading that came drawn on the server is shown at once; a streamed one when it arrives.
 	const initialResult = createSettledAwait(() => initialRecord?.punctuality);
@@ -331,18 +334,8 @@
 		return nearestStops(nearOrigin, candidates, candidates.length, 1000);
 	});
 	const total = $derived(nearOrigin ? nearby.length : (listing?.total ?? 0));
-	const declared = $derived(
-		new Set(
-			(listing?.lines ?? [])
-				.filter((line) =>
-					provider?.lines_without_live_data.some(
-						(gap) =>
-							gap.route_ids.some((id) => id === line.id) ||
-							gap.route_types.some((type) => type === line.type),
-					),
-				)
-				.map(({ id }) => id),
-		),
+	const lineTypes = $derived(
+		new Map((listing?.lines ?? []).map((line) => [line.id, line.type] as const)),
 	);
 	const stops = $derived(
 		nearOrigin
@@ -355,19 +348,26 @@
 	const rows = $derived(
 		stops.map((stop) => {
 			// A nearby stop brings its own reading, which Day 1 does not draw either.
+			const cell = cells.get(stop.id);
 			const reading = recordColumns
-				? (stop.reading ?? stopReading(cells.get(stop.id), answer))
+				? (stop.reading ?? stopReading(cell, answer))
 				: stopReading(undefined);
-			const state =
-				!reading.state && stop.routeIds.length && stop.routeIds.every((id) => declared.has(id))
-					? 'no_live_data'
-					: recordStateFor(reading.state);
+			const scheduleOnly =
+				stop.routeIds.length > 0 &&
+				stop.routeIds.every((id) => lineIsScheduleOnly(provider, id, lineTypes.get(id) ?? null));
+			const { state, reason } = stopRowState(reading, {
+				scheduleOnly,
+				outcomeKind: outcome.kind,
+				locale,
+				cell,
+			});
 			return {
 				...stop,
 				label: stopDisplayName(stop.name),
 				lineCodes: uniqueLineLabels(stop.lineCodes, locale),
 				href: stopHref(stop.id),
 				state,
+				reason,
 				share: reading.share,
 				events: reading.events,
 				onTime: reading.onTime,
@@ -384,6 +384,14 @@
 		width: '8ch',
 	};
 	const recordColumns = $derived(readAvailability() === 'recorded');
+	function rowReason(row: Row) {
+		return recordColumns && row.events === null && row.share === null && outcome.kind === 'measured'
+			? row.reason
+			: null;
+	}
+	function reasonId(row: Row) {
+		return `stop-reason-${encodeURIComponent(row.id)}`;
+	}
 	const columns = $derived<DataTableColumn<Row>[]>([
 		{ key: 'lines', header: t('Lines', 'Lignes'), cell: linesCell },
 		...(recordColumns
@@ -477,7 +485,7 @@
 {#snippet phonePlates(row: Row)}{#each row.lineCodes as code, index (code)}{index ? ' ' : ''}<span
 			class="inline-block whitespace-nowrap"><RoutePlate {code} /></span
 		>{/each}{/snippet}
-{#snippet shareCell(row: Row)}
+{#snippet shareValue(row: Row, describedBy?: string)}
 	{#if row.share !== null}<strong>{recordPercent(row.share, locale)}</strong>
 	{:else if record && (outcome.kind === 'pending' || outcome.kind === 'busy')}
 		<!-- Busy waits for its turn like a reading still on its way: never "Unavailable". -->
@@ -486,13 +494,27 @@
 			{locale}
 			text={outcome.kind === 'unavailable' ? t('Unavailable', 'Indisponible') : null}
 			state={row.state}
+			{describedBy}
 		/>{/if}
 {/snippet}
+{#snippet shareCell(row: Row)}
+	{@render shareValue(row, rowReason(row) ? reasonId(row) : undefined)}
+{/snippet}
+{#snippet phoneShare(row: Row)}
+	{@render shareValue(row)}
+{/snippet}
 {#snippet eventsCell(row: Row)}
+	{@const reason = rowReason(row)}
 	{#if row.events !== null}
 		{row.minimum === null
 			? tally(row.events, locale)
 			: sampleWithMinimum(tally(row.events, locale), row.minimum, locale)}
+	{:else if reason}
+		<small
+			id={reasonId(row)}
+			class="block text-start font-sans font-normal whitespace-normal text-muted-foreground"
+			>{reason}</small
+		>
 	{/if}
 {/snippet}
 {#snippet evidenceFoot()}
@@ -550,7 +572,11 @@
 			row.share,
 			row.measured ? row.events : null,
 			row.onTime,
-			row.share === null ? finderShare(cells.get(row.id), result, 'on_time', locale).text : '',
+			row.share === null
+				? cells.has(row.id) || outcome.kind !== 'measured'
+					? finderShare(cells.get(row.id), result, 'on_time', locale).text
+					: `${recordState(row.state)[locale]}${row.reason ? `${t(': ', '\u00a0: ')}${row.reason}` : ''}`
+				: '',
 		])}
 		{#snippet citation()}
 			<CiteBlock
@@ -715,18 +741,20 @@
 					reserveLine: awaitingFirstReading,
 					code: (row) => row.code,
 					after: phonePlates,
+					value: recordColumns ? phoneShare : undefined,
 					line: (row) =>
 						rowSentence(
 							[
 								row.detail,
-								row.events !== null &&
-									(row.minimum === null
+								row.events !== null
+									? row.minimum === null
 										? countedUnit(row.events, 'event', locale)
 										: sampleWithMinimum(
 												countedUnit(row.events, 'event', locale),
 												row.minimum,
 												locale,
-											)),
+											)
+									: rowReason(row),
 							],
 							locale,
 						),
@@ -783,18 +811,7 @@
 					: null,
 			},
 			{ key: 'means', label: about.means, text: about.definition },
-			{
-				key: 'method',
-				label: about.methodRow,
-				text: null,
-				links: [
-					{ href: localizeHref('/metrics', locale, provider?.id), label: about.method },
-					{
-						href: localizeHref('/metrics#about-transit', locale, provider?.id),
-						label: stopErrorLink[locale].label,
-					},
-				],
-			},
+			aboutMethodField(localizeHref('/metrics', locale, provider?.id), locale),
 			{
 				key: 'source',
 				label: about.source,

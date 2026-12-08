@@ -54,6 +54,8 @@ describe('recordOutcome', () => {
 	it('draws an answer that reports no state, such as a series', () => {
 		const series: EngineResult<{ cells: number[] }> = { kind: 'answer', answer: { cells: [1] } };
 		expect(recordOutcome(series)).toEqual({ kind: 'measured', answer: { cells: [1] } });
+		expect(measuredMark({ cells: [] })).toBe('not_measured');
+		expect(measuredMark({ state: 'measured' })).toBe('not_measured');
 	});
 
 	it('hands the screen only the part it draws, with the reading’s age', () => {

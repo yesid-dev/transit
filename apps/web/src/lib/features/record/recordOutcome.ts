@@ -103,7 +103,8 @@ export function gapMark(gap: RecordGap): RecordState {
 
 /** The mark a measured answer shows when its screen has nothing more specific to draw. */
 export function measuredMark(answer: unknown): RecordState {
-	return recordStateFor(answerState(answer));
+	const state = answerState(answer);
+	return !state || state === 'measured' ? 'not_measured' : recordStateFor(state);
 }
 
 /**

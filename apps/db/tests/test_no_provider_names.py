@@ -8,7 +8,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[3]
 PROVIDERS = ROOT / "apps/db/config/providers"
 
-# R5.6 removal: delete each entry with its public v1 compatibility path.
+# Delete each entry with its public v1 compatibility path.
 # Match complete source lines so these exceptions cannot cover a new branch.
 LEGACY = {
     "apps/web/src/routes/api/geocode/montreal/+server.ts": (
@@ -22,8 +22,6 @@ LEGACY = {
     "apps/web/src/lib/providers/providers.ts": (
         "Fallback for pre-catalogue v1 route gaps.",
         (
-            r"// Mirrors lines_without_live_data in "
-            r"apps/db/config/providers/\{stm,octranspo\}\.yaml",
             r"stm: \{ routeTypes: \[1\], gap: 'metro_realtime' \},",
             r"octranspo: \{ routeTypes: \[0\], gap: 'otrain_realtime' \},",
         ),
@@ -37,18 +35,15 @@ LEGACY = {
             r"octranspo: 'Contains information licensed under the Open Government Licence .*',",
         ),
     ),
-    "apps/web/src/lib/features/metrics/easterWords.ts": (
-        "Decorative terms used by the archived v1 metrics explainer.",
-        (r"'(?:stm|octranspo|sto)',",),
-    ),
 }
 
 LEGAL_COPY = (
     r"'To choose the initial transit network, [^']+',",
-    r"'STM data is credited to [^']+',",
     r"'Pour choisir le réseau de transport initial, [^']+',",
-    r"'Les données de la STM sont attribuées à [^']+',",
 )
+# Every line exception, by file. Both tests below read only this mapping.
+EXCEPTIONS = {name: patterns for name, (_, patterns) in LEGACY.items()}
+EXCEPTIONS["apps/web/src/lib/features/legal/legal.copy.ts"] = LEGAL_COPY
 EXCLUDED_PARTS = {"test", "tests", "__tests__", "fixtures", "__fixtures__"}
 SOURCE_TYPES = {".py", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".tsx", ".jsx", ".svelte"}
 
@@ -99,9 +94,7 @@ def test_product_uses_declarations_instead_of_provider_names():
     violations = []
     for path in sorted(_sources()):
         name = path.relative_to(ROOT).as_posix()
-        patterns = LEGACY.get(name, ("", ()))[1]
-        if name == "apps/web/src/lib/features/legal/legal.copy.ts":
-            patterns = LEGAL_COPY
+        patterns = EXCEPTIONS.get(name, ())
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if provider_name.search(line) and not any(
                 re.fullmatch(pattern, line.strip()) for pattern in patterns
@@ -110,6 +103,19 @@ def test_product_uses_declarations_instead_of_provider_names():
     assert not violations, "Use a declaration capability instead of a provider name:\n" + "\n".join(
         violations
     )
+
+
+def test_every_exception_still_covers_a_line():
+    stale = []
+    for name, patterns in EXCEPTIONS.items():
+        path = ROOT / name
+        lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+        stale.extend(
+            f"{name}: {pattern}"
+            for pattern in patterns
+            if not any(re.fullmatch(pattern, line.strip()) for line in lines)
+        )
+    assert not stale, f"Delete exceptions that no longer cover a line: {stale}"
 
 
 def test_guard_knows_names_from_new_declarations(tmp_path):

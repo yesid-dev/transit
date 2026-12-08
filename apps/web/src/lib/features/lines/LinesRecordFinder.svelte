@@ -33,6 +33,7 @@
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 	import { recordCounts } from '../home/overviewRecord.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
+	import { aboutMethodField } from '../record/aboutMethodRow.ts';
 	import RecordActionGroup from '../record/RecordActionGroup.svelte';
 	import CiteBlock from '../record/CiteBlock.svelte';
 	import RecordAnswer from '../record/RecordAnswer.svelte';
@@ -555,6 +556,7 @@
 	{:else}<RecordTableValue
 			{locale}
 			text={row.late === null ? null : recordPercent(row.late, locale)}
+			state="not_measured"
 		/>{/if}
 {/snippet}
 
@@ -564,12 +566,20 @@
 		<span class="min-[1024px]:@min-[48rem]:whitespace-nowrap">
 			{recordRatio(counts!.ran!, tally(counts!.scheduled!, locale), locale)}
 		</span>
-	{:else if tripsPending || timingPending}{@render pendingCell()}
+	{:else if tripsPending || timingPending || deliveryOutcome.kind === 'busy'}{@render pendingCell()}
 	{:else}
 		<RecordTableValue
 			{locale}
 			text={tripsFailure ? t('Unavailable', 'Indisponible') : null}
-			state={recordStateFor(row.delivery?.state)}
+			state={row.noLive
+				? 'no_live_data'
+				: row.delivery?.state && row.delivery.state !== 'measured'
+					? recordStateFor(row.delivery.state)
+					: deliveryOutcome.kind === 'not_measured' ||
+						  deliveryOutcome.kind === 'not_published' ||
+						  deliveryOutcome.kind === 'not_tracked'
+						? deliveryOutcome.kind
+						: 'not_measured'}
 		/>
 	{/if}
 {/snippet}
@@ -577,7 +587,11 @@
 {#snippet eventsCell(row: Row)}
 	{@const count = row.timing?.evidence.counts.classified}
 	{#if initialTiming}{@render pendingCell()}
-	{:else}<RecordTableValue {locale} text={count == null ? null : tally(count, locale)} />{/if}
+	{:else}<RecordTableValue
+			{locale}
+			text={count == null ? null : tally(count, locale)}
+			state="not_measured"
+		/>{/if}
 {/snippet}
 
 {#snippet stateCell(row: Row)}
@@ -922,33 +936,16 @@
 					.join(' '),
 			},
 			{ key: 'means', label: about.means, text: about.definition },
-			{
-				key: 'method',
-				label: about.methodRow,
-				text: null,
-				link: {
-					href: carryFrameState(localizeHref('/metrics', locale, record.city), pinned),
-					label: about.method,
-				},
-			},
+			aboutMethodField(
+				carryFrameState(localizeHref('/metrics', locale, record.city), pinned),
+				locale,
+			),
 			{
 				key: 'source',
 				label: about.source,
 				text: operator
 					? `${about.feeds(agencyName(operator, provider))} ${about.recordStart(dateRange({ from: recordStart(provider), to: recordStart(provider) }, locale))}`
 					: null,
-			},
-			{
-				key: 'error',
-				label: t('Seen an error?', 'Vous avez vu une erreur\u00a0?'),
-				text: null,
-				link: {
-					href: carryFrameState(
-						localizeHref('/metrics#about-transit', locale, record.city),
-						pinned,
-					),
-					label: t('About Transit', 'À propos de Transit'),
-				},
 			},
 		]}
 	/>

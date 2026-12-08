@@ -13,6 +13,7 @@
 	import { providerDisplayNames } from '#lib/site/providerDisplay.ts';
 	import { overviewCopy } from '#lib/features/home/overviewRecord.copy.ts';
 	import AboutFigures from './AboutFigures.svelte';
+	import { aboutMethodField } from './aboutMethodRow.ts';
 	import RecordCard from './RecordCard.svelte';
 	import RecordGroup from './RecordGroup.svelte';
 	import RecordScreen from './RecordScreen.svelte';
@@ -93,15 +94,7 @@
 						label: about.counted,
 						text: countedText,
 					},
-					{
-						key: 'method',
-						label: about.methodRow,
-						text: null,
-						links: [
-							{ href: methodHref, label: about.method },
-							{ href: `${methodHref}#about-transit`, label: about.errorRow },
-						],
-					},
+					aboutMethodField(methodHref, locale),
 					{
 						key: 'source',
 						label: about.source,
