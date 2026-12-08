@@ -39,10 +39,11 @@ LEGACY = {
 
 LEGAL_COPY = (
     r"'To choose the initial transit network, [^']+',",
-    r"'STM data is credited to [^']+',",
     r"'Pour choisir le réseau de transport initial, [^']+',",
-    r"'Les données de la STM sont attribuées à [^']+',",
 )
+# Every line exception, by file. Both tests below read only this mapping.
+EXCEPTIONS = {name: patterns for name, (_, patterns) in LEGACY.items()}
+EXCEPTIONS["apps/web/src/lib/features/legal/legal.copy.ts"] = LEGAL_COPY
 EXCLUDED_PARTS = {"test", "tests", "__tests__", "fixtures", "__fixtures__"}
 SOURCE_TYPES = {".py", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".tsx", ".jsx", ".svelte"}
 
@@ -93,9 +94,7 @@ def test_product_uses_declarations_instead_of_provider_names():
     violations = []
     for path in sorted(_sources()):
         name = path.relative_to(ROOT).as_posix()
-        patterns = LEGACY.get(name, ("", ()))[1]
-        if name == "apps/web/src/lib/features/legal/legal.copy.ts":
-            patterns = LEGAL_COPY
+        patterns = EXCEPTIONS.get(name, ())
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if provider_name.search(line) and not any(
                 re.fullmatch(pattern, line.strip()) for pattern in patterns
@@ -106,9 +105,9 @@ def test_product_uses_declarations_instead_of_provider_names():
     )
 
 
-def test_every_legacy_exception_still_covers_a_line():
+def test_every_exception_still_covers_a_line():
     stale = []
-    for name, (_, patterns) in LEGACY.items():
+    for name, patterns in EXCEPTIONS.items():
         path = ROOT / name
         lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
         stale.extend(

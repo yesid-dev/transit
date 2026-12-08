@@ -12,6 +12,7 @@ import {
 import { cityIdSchema } from '#lib/schemas/types.ts';
 import { query } from './engine.ts';
 import { cityQuestion, QUESTION_ORIGIN } from './engineQuestion.ts';
+import { CITY_ID_SEGMENT } from '#lib/engine/cityId.ts';
 import { addIsoDays } from '#lib/record/selection.ts';
 import type { DateWindow } from '#lib/record/window.ts';
 
@@ -19,7 +20,7 @@ const bilingual = z.object({ en: z.string(), fr: z.string() }) satisfies z.ZodTy
 const links = z.object({ en: z.url(), fr: z.url() }) satisfies z.ZodType<LocalizedText>;
 const fileUrl = z
 	.string()
-	.regex(/^\/v2\/[a-z0-9_-]+\/download\/[\d-]+\/[\w.]+\?version=\d+$/)
+	.regex(new RegExp(String.raw`^/v2/(?:${CITY_ID_SEGMENT})/download/[\d-]+/[\w.]+\?version=\d+$`))
 	.transform((path) => new URL(path, QUESTION_ORIGIN).href);
 const listedFile = z.object({
 	name: z.string(),

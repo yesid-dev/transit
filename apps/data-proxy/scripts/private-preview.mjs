@@ -39,6 +39,12 @@ export function isPublicDeclaration(declaration) {
   return declaration.stage === "public";
 }
 
+/** The --city value, refused unless it has the form the catalogue declares. */
+export function previewCity(value) {
+  if (!value || !CITY_ID.test(value)) throw new Error("Give --city <id>");
+  return value;
+}
+
 export function previewCityList(declarations, city) {
   if (!Object.hasOwn(declarations, city)) throw new Error(`No declaration for ${city}`);
   const ids = Object.entries(declarations)
@@ -149,8 +155,7 @@ async function main() {
       declarations: { type: "string", default: join(tmpdir(), "transit-preview-declarations") },
     },
   });
-  const city = values.city;
-  if (!city || !CITY_ID.test(city)) throw new Error("Give --city <id>");
+  const city = previewCity(values.city);
   const web = new URL(assertLoopback(values.web));
   const source = new URL("../../db/config/providers/", import.meta.url);
   const declarations = Object.fromEntries(

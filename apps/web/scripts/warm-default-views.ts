@@ -10,6 +10,7 @@ import {
 	type WarmCity,
 	type WarmLine,
 } from '../src/lib/server/defaultQuestions.ts';
+import { validCityId } from '../src/lib/engine/cityId.ts';
 import { frameClock, presetPeriod } from '../src/lib/site/frameState.ts';
 import {
 	citiesQuestion,
@@ -390,7 +391,7 @@ async function publicCatalog(fetcher: FetchQuestion) {
 		providers.length === 0 ||
 		providers.some(
 			(city) =>
-				!/^[a-z0-9][a-z0-9_-]*$/.test(city?.id) ||
+				!validCityId(city?.id) ||
 				typeof city.timezone !== 'string' ||
 				typeof city.inputs !== 'object' ||
 				!city.inputs,

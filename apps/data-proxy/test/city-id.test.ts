@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { previewCity } from "../scripts/private-preview.mjs";
 import { publicBasemapUrl } from "../src/basemap.ts";
 import { CITY_ID } from "../src/question-catalogue.ts";
 import type { FetchFn } from "../src/types.ts";
@@ -9,6 +10,13 @@ import { createTestContext } from "./helpers/proxy-context.ts";
 
 const ACCEPTED = ["a", "7", "fixture_city-2", "a".repeat(64)];
 const REFUSED = ["a".repeat(65), "-city", "_city", "City", "ci.ty"];
+
+test("the private preview takes --city only in the catalogue form", () => {
+  for (const id of ACCEPTED) assert.equal(previewCity(id), id);
+  for (const id of [...REFUSED, "", undefined]) {
+    assert.throws(() => previewCity(id), /Give --city <id>/, String(id));
+  }
+});
 
 /** Ask the Worker with every sample listed as public, so only the id's form can turn it away. */
 async function ask(path: string) {
