@@ -224,12 +224,13 @@
 				onValueChange={handlePanelChange}
 				class="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-2"
 			>
-				<TabsList
-					class="grid h-auto w-full grid-flow-col auto-cols-[minmax(max-content,1fr)] overflow-x-auto overscroll-x-contain"
-					aria-label={panelAriaLabel}
-				>
-					<TabsTrigger value="primary" class="min-h-11">{listTabLabel}</TabsTrigger>
-					<TabsTrigger value="secondary" class="min-h-11">{secondaryTabLabel}</TabsTrigger>
+				<TabsList class="map-mobile-tabs-list h-auto w-full" aria-label={panelAriaLabel}>
+					<TabsTrigger value="primary" class="min-h-11 min-w-0 whitespace-normal">
+						{listTabLabel}
+					</TabsTrigger>
+					<TabsTrigger value="secondary" class="min-h-11 min-w-0 whitespace-normal">
+						{secondaryTabLabel}
+					</TabsTrigger>
 				</TabsList>
 				<TabsContent value="primary" class="grid min-h-0 grid-rows-[minmax(0,1fr)]">
 					{@render primaryPanel()}
@@ -329,6 +330,21 @@
 		}
 		.peek-label-compact {
 			display: none;
+		}
+	}
+
+	:global([data-slot='map-mobile-sheet'] [data-slot='tabs']) {
+		container-type: inline-size;
+	}
+
+	:global([data-slot='map-mobile-sheet'] .map-mobile-tabs-list) {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	@container (inline-size < 14rem) {
+		:global([data-slot='map-mobile-sheet'] .map-mobile-tabs-list) {
+			grid-template-columns: minmax(0, 1fr);
 		}
 	}
 </style>
