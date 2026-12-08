@@ -555,6 +555,7 @@
 	{:else}<RecordTableValue
 			{locale}
 			text={row.late === null ? null : recordPercent(row.late, locale)}
+			state="not_measured"
 		/>{/if}
 {/snippet}
 
@@ -569,7 +570,15 @@
 		<RecordTableValue
 			{locale}
 			text={tripsFailure ? t('Unavailable', 'Indisponible') : null}
-			state={recordStateFor(row.delivery?.state)}
+			state={row.noLive
+				? 'no_live_data'
+				: row.delivery?.state && row.delivery.state !== 'measured'
+					? recordStateFor(row.delivery.state)
+					: deliveryOutcome.kind === 'not_measured' ||
+						  deliveryOutcome.kind === 'not_published' ||
+						  deliveryOutcome.kind === 'not_tracked'
+						? deliveryOutcome.kind
+						: 'not_measured'}
 		/>
 	{/if}
 {/snippet}
@@ -577,7 +586,11 @@
 {#snippet eventsCell(row: Row)}
 	{@const count = row.timing?.evidence.counts.classified}
 	{#if initialTiming}{@render pendingCell()}
-	{:else}<RecordTableValue {locale} text={count == null ? null : tally(count, locale)} />{/if}
+	{:else}<RecordTableValue
+			{locale}
+			text={count == null ? null : tally(count, locale)}
+			state="not_measured"
+		/>{/if}
 {/snippet}
 
 {#snippet stateCell(row: Row)}

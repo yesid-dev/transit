@@ -116,7 +116,7 @@
 					href: vehicleHref(`/lines/${encodeURIComponent(line)}`, url, locale, data.city),
 					detail: share ? t(`${share} of its trips`, `${share} de ses trajets`) : undefined,
 					count: count != null ? tally(count, locale) : null,
-					state: recordStateFor(cell.state),
+					state: cell.state === 'measured' ? 'not_measured' : recordStateFor(cell.state),
 				},
 			];
 		});
@@ -318,7 +318,11 @@
 					reading?.state === 'measured' &&
 					reading.evidence.days_included.length > 0 &&
 					reading.value.vehicle_days_in_service === 0}
-				{@const state = noReports ? 'not_reporting' : recordStateFor(reading?.state)}
+				{@const state = noReports
+					? 'not_reporting'
+					: outcome.kind === 'unavailable'
+						? undefined
+						: recordStateFor(reading?.state ?? 'not_measured')}
 				<!-- A short state keeps the waiting room, so the first screen does not move. -->
 				<div class="vehicle-answer" class:held={streamedService} data-slot="screen-answer">
 					<RecordAnswer
@@ -337,7 +341,9 @@
 								? recordConnection[outcome.connection][locale]
 								: state === 'not_tracked'
 									? untrackedSentence
-									: recordState(state)[locale]}
+									: state
+										? recordState(state)[locale]
+										: ''}
 						actions={arrived ? actions : undefined}
 					/>
 					{#if arrived?.lastGood}<p>{lastGoodNote[locale]}</p>{/if}

@@ -550,7 +550,10 @@
 										</p>
 									{/if}
 								{:else}
-									<StateMark state={recordStateFor(reading.state)} locale={data.lang} />
+									<StateMark
+										state={recordStateFor(reading.state ?? 'not_measured')}
+										locale={data.lang}
+									/>
 								{/if}
 							{/if}
 						</div>

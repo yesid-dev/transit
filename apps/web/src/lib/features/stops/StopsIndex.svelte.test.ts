@@ -127,3 +127,87 @@ describe('StopsIndex while the Engine is busy', () => {
 		expect(view.container.textContent).toMatch(/The record is temporarily unavailable\./);
 	});
 });
+
+describe('StopsIndex with unrecorded stops in a measured answer', () => {
+	const recordedCity = {
+		...provider,
+		record_through: '2026-12-06',
+		lines_without_live_data: [{ route_ids: ['M1'], route_types: [1] }],
+	} as unknown as PublicCity;
+	const multiListing = {
+		total: 3,
+		count: 3,
+		rows: [
+			{ id: 'S1', name: 'Measured Stop', code: '1001', routeIds: ['10'], lineCodes: ['10'] },
+			{ id: 'S2', name: 'Quiet Stop', code: '1002', routeIds: ['400'], lineCodes: ['400'] },
+			{ id: 'S3', name: 'Subway Stop', code: '1003', routeIds: ['M1'], lineCodes: ['1'] },
+		],
+		lines: [
+			{ id: '10', short: '10', long: 'Main', type: 3 },
+			{ id: '400', short: '400', long: 'Community', type: 3 },
+			{ id: 'M1', short: '1', long: 'Subway', type: 1 },
+		],
+	} as unknown as StopListing;
+	const measuredAnswer = {
+		kind: 'answer' as const,
+		answer: {
+			form: 'series' as const,
+			cells: [
+				{
+					key: { stop: 'S1' },
+					state: 'measured' as const,
+					state_text: { en: 'Measured', fr: 'Mesuré' },
+					value: { on_time: 0.8 },
+					evidence: { counts: { classified: 100, on_time: 80 } },
+				},
+			],
+			coverage_note: null,
+			evidence: {
+				start_date: '2026-12-05',
+				end_date: '2026-12-06',
+				days_included: ['2026-12-05', '2026-12-06'],
+				days_measured: ['2026-12-05', '2026-12-06'],
+				days_not_measured: [],
+				method_version: '1',
+				cleaning_versions: [13],
+				query_ms: 4,
+			},
+		},
+	};
+
+	it.each([
+		['en', 'Not measured', 'No recorded stop arrival on these dates.', 'No live data'],
+		['fr', 'Non mesuré', 'Aucun passage enregistré à ces dates.', 'Aucune donnée en direct'],
+	] as const)(
+		'explains missing stops in %s without a bare Unknown',
+		(locale, notMeasured, reason, noLive) => {
+			const view = render(StopsIndex, {
+				props: {
+					...props,
+					locale,
+					provider: recordedCity,
+					listing: multiListing,
+					record: {
+						period: { from: '2026-12-05', to: '2026-12-06', preset: null },
+						city: parseCityId('newcity'),
+						punctuality: measuredAnswer,
+					},
+				},
+			});
+			const table = view.container.querySelector('table')!;
+			const rows = [...table.querySelectorAll('tbody tr')];
+			const quietRow = rows.find((row) => row.textContent?.includes('Quiet Stop'))!;
+			const subwayRow = rows.find((row) => row.textContent?.includes('Subway Stop'))!;
+
+			expect(quietRow.querySelector('[data-record-state="not_measured"]')).not.toBeNull();
+			expect(quietRow.textContent).toContain(notMeasured);
+			expect(quietRow.textContent).toContain(reason);
+
+			expect(subwayRow.querySelector('[data-record-state="no_live_data"]')).not.toBeNull();
+			expect(subwayRow.textContent).toContain(noLive);
+
+			expect(view.container.querySelector('[data-record-state="unknown"]')).toBeNull();
+			expect(view.container.textContent).not.toMatch(/\b(?:Unknown|Inconnu)\b/);
+		},
+	);
+});

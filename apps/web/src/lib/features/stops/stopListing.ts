@@ -10,6 +10,11 @@ import { compareLineLabels } from '#lib/site/lineOrder.ts';
 import type { FinderCell, FinderSeries } from '#lib/server/engine.ts';
 import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
 import type { FinderResult } from '#lib/features/record/finderText.ts';
+import {
+	recordState,
+	recordStateFor,
+	type RecordState,
+} from '#lib/features/record/recordStates.ts';
 import { stopListingView, stopPageSize } from '#lib/features/listing/addressState.ts';
 
 export { stopListingView, stopPageSize };
@@ -87,6 +92,60 @@ export function stopReading(cell: FinderCell | undefined, answer?: Pick<FinderSe
 				? ((answer?.info?.find(({ id }) => id === 'on_time') ?? answer?.info?.[0])
 						?.minimum_sample ?? null)
 				: null,
+	};
+}
+
+const noRecordedArrival = {
+	en: 'No recorded stop arrival on these dates.',
+	fr: 'Aucun passage enregistré à ces dates.',
+} as const;
+
+/**
+ * The state and plain reason for a stop row without an on-time percentage.
+ * A stop whose lines have no live data per the city's declaration reads "No live data";
+ * a stop absent from a measured answer reads "Not measured" with its reason, never a bare Unknown.
+ */
+export function stopRowState(
+	reading: ReturnType<typeof stopReading>,
+	{
+		scheduleOnly,
+		outcomeKind,
+		locale,
+		cell,
+	}: {
+		scheduleOnly: boolean;
+		outcomeKind: string;
+		locale: Locale;
+		cell?: FinderCell;
+	},
+): { state: RecordState; reason: string | null } {
+	if (!reading.state) {
+		if (scheduleOnly) return { state: 'no_live_data', reason: null };
+		if (
+			outcomeKind === 'not_measured' ||
+			outcomeKind === 'not_published' ||
+			outcomeKind === 'not_tracked'
+		)
+			return { state: outcomeKind, reason: null };
+		return { state: 'not_measured', reason: noRecordedArrival[locale] };
+	}
+	if (reading.state === 'measured') {
+		return {
+			state: 'not_measured',
+			reason: reading.share === null ? noRecordedArrival[locale] : null,
+		};
+	}
+	const state = recordStateFor(reading.state);
+	if (cell?.evidence.coverage_reason === 'insufficient_coverage') {
+		return {
+			state,
+			reason: locale === 'fr' ? 'Trop peu observé.' : 'Too little observed.',
+		};
+	}
+	const detail = cell?.state_text?.[locale];
+	return {
+		state,
+		reason: detail && detail !== recordState(state)[locale] ? detail : null,
 	};
 }
 

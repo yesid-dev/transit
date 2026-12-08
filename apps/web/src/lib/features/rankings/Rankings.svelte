@@ -336,8 +336,9 @@
 	}
 	function resultState(data: RankingsRecord) {
 		const reasons = [...new Set(data.excluded.map(({ reason }) => reason))];
+		const [only] = reasons;
 		const missing = data.evidence.days_measured.length ? 'unknown' : 'not_measured';
-		return recordStateFor(data.state ?? (reasons.length === 1 ? reasons[0] : missing));
+		return recordStateFor(data.state ?? (reasons.length === 1 && only ? only : missing));
 	}
 	function emptySentence(data: RankingsRecord) {
 		const state = resultState(data);
@@ -589,7 +590,7 @@
 		)}{/snippet}
 	{#snippet counted(row: Ranked)}
 		{#each rankingCountLines(row.entry, measure, locale) as reading (reading)}<span
-				class="block text-small text-right @min-[48rem]:whitespace-nowrap">{reading}</span
+				class="block text-right text-small @min-[60rem]:whitespace-nowrap">{reading}</span
 			>{/each}
 	{/snippet}
 	{#snippet range(row: Ranked, showVerdict = true)}
@@ -657,7 +658,6 @@
 			key: 'counted',
 			header: t('Counted', 'Ce qui est compté'),
 			align: 'end',
-			width: '1%',
 			cell: counted,
 			font: 'body',
 		},
@@ -683,10 +683,20 @@
 	] satisfies DataTableColumn<Ranked>[]}
 	{#snippet heading(row: Ranked)}
 		<div
-			class="grid min-w-0 grid-cols-[3ch_minmax(0,1fr)] items-baseline gap-x-2 @max-[13rem]:grid-cols-1"
+			class="ranking-heading grid min-w-0 grid-cols-[3ch_minmax(0,1fr)] items-baseline gap-x-2 @max-[13rem]:grid-cols-1"
 		>
 			<span class="font-mono text-small tabular-nums">{@render rank(row)}</span>
-			<RecordTableName {row} {plates} columnCount={columns.length + 1} plateOnName />
+			<RecordTableName
+				row={{ ...row, detail: undefined }}
+				{plates}
+				columnCount={columns.length + 1}
+				plateOnName
+			/>
+			{#if row.detail}
+				<span class="ranking-detail text-small leading-snug font-normal text-muted-foreground">
+					{row.detail}
+				</span>
+			{/if}
 		</div>
 	{/snippet}
 	<div
@@ -1109,6 +1119,33 @@
 		align-items: baseline;
 		gap: 0.25rem 0.75rem;
 		margin: 0;
+	}
+	/* Keep the description on its own full-width line under the rank, plate and name when rails
+	   narrow the table, and let the Counted and Range columns wrap so the Line column stays wide. */
+	.ranking-detail {
+		grid-column: 1 / -1;
+		min-inline-size: 0;
+		overflow-wrap: normal;
+	}
+	@container phone-switch (inline-size >= 60rem) {
+		.ranking-detail {
+			grid-column: 2;
+		}
+		.ranking-list :global(thead th[data-column='counted']) {
+			width: 1%;
+		}
+	}
+	@container phone-switch (inline-size < 60rem) {
+		.ranking-list :global(thead th[data-column='range']),
+		.ranking-list :global(thead th[data-column='counted']) {
+			white-space: normal;
+		}
+		.ranking-list :global(thead th[data-column='counted']) {
+			width: 10.5rem;
+		}
+		.ranking-list :global(thead th[data-column='range']) {
+			width: 11rem;
+		}
 	}
 	.ranking-answer {
 		min-block-size: 6.75rem;

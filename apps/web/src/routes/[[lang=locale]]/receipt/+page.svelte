@@ -170,7 +170,9 @@
 			: null;
 	}
 	function readingState(answer: RecordMeasure | undefined) {
-		return answer?.state === 'not_tracked' ? 'not_measured' : recordStateFor(answer?.state);
+		if (!answer || answer.state === 'not_tracked' || answer.state === 'measured')
+			return 'not_measured';
+		return recordStateFor(answer.state);
 	}
 	function readingText(result: EngineResult<EngineAnswer> | undefined) {
 		const answer = measure(result);
