@@ -19,6 +19,7 @@ export {
 	liveFeedNotPublishedForLine,
 	liveFeedNotPublishedForLines,
 	livePredictionsNotPublished,
+	delayUnknownNote,
 	feedCodeNote,
 	feedCodesNote,
 	noAccessibilityInformation,

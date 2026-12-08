@@ -110,15 +110,12 @@ export function vehiclePositionsNotPublishedForLine(agency: AgencyName | null, l
 			);
 }
 
-/**
- * The timetable's wheelchair field says "no information" (GTFS 0): the agency's gap. With
- * `stop`, for one stop; otherwise for everything the screen reads.
- */
-export function noAccessibilityInformation(agency: AgencyName, locale: Locale, stop = false) {
+/** A stop whose wheelchair field says "no information" (GTFS 0): the agency's gap. */
+export function noAccessibilityInformation(agency: AgencyName, locale: Locale) {
 	return either(
 		locale,
-		`No accessibility information${stop ? ' for this stop' : ''} in ${possessive(agency.name)} timetable.`,
-		`Aucune information d’accessibilité${stop ? ' pour cet arrêt' : ''} dans l’horaire ${frenchAgency(agency).of}.`,
+		`No accessibility information for this stop in ${possessive(agency.name)} timetable.`,
+		`Aucune information d’accessibilité pour cet arrêt dans l’horaire ${frenchAgency(agency).of}.`,
 	);
 }
 
@@ -298,12 +295,26 @@ export function feedCodesNote(agency: AgencyName | null, locale: Locale) {
 	);
 }
 
-/** The same on one vehicle's page, with its code. */
-export function feedCodeNote(agency: AgencyName | null, id: string, locale: Locale) {
+/** The same on one vehicle's page: the words that lead into its code. */
+export function feedCodeNote(agency: AgencyName | null, locale: Locale) {
 	return either(
 		locale,
-		`ID in ${agency ? possessive(agency.name) : 'the agency’s'} live feed: ${id}`,
-		`Identifiant dans le flux en direct ${agency ? frenchAgency(agency).of : 'de la société de transport'}\u00a0: ${id}`,
+		`ID in ${agency ? possessive(agency.name) : 'the agency’s'} live feed:`,
+		`Identifiant dans le flux en direct ${agency ? frenchAgency(agency).of : 'de la société de transport'}\u00a0:`,
+	);
+}
+
+/** Said beside a live list where a delay can read "Delay unknown". It names no cause. */
+export function delayUnknownNote(subject: 'stop' | 'vehicle' | 'report', locale: Locale) {
+	const [en, fr] = {
+		stop: ['this stop', 'cet arrêt'],
+		vehicle: ['the vehicle', 'le véhicule'],
+		report: ['the last report', 'le dernier signalement'],
+	}[subject] as [string, string];
+	return either(
+		locale,
+		`“Delay unknown” means no usable delay is available for ${en}.`,
+		`«\u00a0Retard inconnu\u00a0» signifie qu’aucun retard exploitable n’est disponible pour ${fr}.`,
 	);
 }
 

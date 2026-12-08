@@ -39,6 +39,7 @@ export function recordStateFor(state: string | undefined): RecordState {
 		case 'not_tracked':
 		case 'not_measured':
 		case 'not_published':
+		case 'no_information':
 		case 'too_few_to_judge':
 		case 'low_coverage':
 		case 'no_frequent_periods':

@@ -37,12 +37,12 @@ export function vehicleHeading(
 	id: string,
 	agency: AgencyName | null,
 	locale: Locale,
-): { title: string; note: string | null } {
+): { title: string; note: { prefix: string; code: string } | null } {
 	const shown = label || (isFeedCode(id) ? null : id);
 	const vehicle = choose(locale, 'Vehicle', 'Véhicule');
 	return shown
 		? { title: `${vehicle} ${shown}`, note: null }
-		: { title: vehicle, note: feedCodeNote(agency, id, locale) };
+		: { title: vehicle, note: { prefix: feedCodeNote(agency, locale), code: id } };
 }
 
 export function vehicleBenchmarkText(share: number, locale: Locale) {

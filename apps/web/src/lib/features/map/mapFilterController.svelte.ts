@@ -59,7 +59,6 @@ export interface MapFilterControllerDependencies {
 	readonly alertsAvailable: boolean;
 	readonly locale: Locale;
 	readonly timeZone: string | null | undefined;
-	readonly staleCutoffS: number;
 	readonly provider: PublicCity | null | undefined;
 	readonly selection: () => MapFilterSelectionSource;
 	readonly routeDirections: () => ScheduleEdition['route_directions'] | undefined;
@@ -118,8 +117,7 @@ export interface MapFilterController {
 export function createMapFilterController(
 	dependencies: MapFilterControllerDependencies,
 ): MapFilterController {
-	const { urlCoordinator, alertsAvailable, locale, timeZone, staleCutoffS, provider } =
-		dependencies;
+	const { urlCoordinator, alertsAvailable, locale, timeZone, provider } = dependencies;
 
 	function readMapFilters(params: URLSearchParams): FilterState {
 		const state = fromSearchParams(params);
@@ -264,7 +262,7 @@ export function createMapFilterController(
 	});
 
 	const colourBy = $derived(colourDimension(store.state));
-	const legendDetails = $derived(mapLegend(locale, { colourBy, staleCutoffS }));
+	const legendDetails = $derived(mapLegend(locale, { colourBy }));
 
 	const chips = $derived(store.chips);
 	const activeReadingFilterCount = $derived(mapPanelReadingCount(store.state.mapReadings));

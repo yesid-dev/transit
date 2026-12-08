@@ -260,7 +260,7 @@ describe('what the agency publishes', () => {
 				[
 					'Accès en fauteuil roulant aux arrêts',
 					'Aucune information',
-					'Aucune information d’accessibilité dans l’horaire d’OC Transpo.',
+					'Aucune information d’accessibilité pour les 5\u202f778 arrêts desservis',
 				],
 				[
 					'Accès en fauteuil roulant des trajets',
@@ -275,14 +275,17 @@ describe('what the agency publishes', () => {
 	it.each([
 		[
 			'en',
-			['Not published', 'No information for any of 12 stops served'],
-			['No information', 'No accessibility information in STM’s timetable.'],
+			['Not published', 'No wheelchair value in the timetable for any of 12 stops served'],
+			['No information', 'No accessibility information for any of 12 stops served'],
 			['Published', '9 of 12 stops served'],
 		],
 		[
 			'fr',
-			['Non publié', 'Aucune information pour les 12 arrêts desservis'],
-			['Aucune information', 'Aucune information d’accessibilité dans l’horaire de la STM.'],
+			[
+				'Non publié',
+				'Aucune valeur d’accès en fauteuil roulant dans l’horaire pour les 12 arrêts desservis',
+			],
+			['Aucune information', 'Aucune information d’accessibilité pour les 12 arrêts desservis'],
 			['Publié', '9 sur 12 arrêts desservis'],
 		],
 	] as const)(

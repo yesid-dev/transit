@@ -1,7 +1,6 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import { lineIsScheduleOnly } from '#lib/site/providerCapabilities.ts';
 import { transitTerms } from '#lib/i18n/transitTerms.copy.ts';
-import { ON_TIME_LIMITS_S } from '#lib/live/statusBands.ts';
 import { OCCUPANCY_CODES, STATUS_CODES } from '#lib/schemas/types.ts';
 import type { OccupancyCode, StatusCode } from '#lib/schemas/index.ts';
 import type { RecordMapLayer } from '#lib/site/mapFrame.ts';
@@ -22,8 +21,6 @@ export interface LegendRow {
 	id: string;
 	mark: LegendMark;
 	label: string;
-	/** A second, muted line: the exact rule behind the mark, when there is one to state. */
-	definition: string | null;
 }
 
 export interface LegendGroup {
@@ -37,33 +34,13 @@ export interface MapLegendModel {
 	note: string | null;
 }
 
-const NB = ' ';
-
 type LegendCopy = MapCopy['legend'];
 
-/** "2 min 30 s"; null when the cutoff is not a positive, finite time. */
-function duration(seconds: number): string | null {
-	const total = Number.isFinite(seconds) ? Math.round(seconds) : 0;
-	if (total <= 0) return null;
-	const m = Math.floor(total / 60);
-	const s = total % 60;
-	return [m > 0 ? `${m}${NB}min` : '', s > 0 ? `${s}${NB}s` : ''].filter(Boolean).join(NB);
-}
-
-function statusRows(locale: Locale, t: LegendCopy): LegendRow[] {
-	const earlyMinutes = -ON_TIME_LIMITS_S.from / 60;
-	const lateMinutes = ON_TIME_LIMITS_S.through / 60;
-	const definitions: Record<StatusCode, string> = {
-		early: t.moreEarly(earlyMinutes),
-		on_time: t.earlyToLate(earlyMinutes, lateMinutes),
-		late: t.moreLate(lateMinutes),
-		unknown: t.unknown,
-	};
+function statusRows(locale: Locale): LegendRow[] {
 	return STATUS_CODES.map((code) => ({
 		id: `status-${code}`,
 		mark: { kind: 'status', code },
 		label: mapStatusLabel(locale, code),
-		definition: definitions[code],
 	}));
 }
 
@@ -72,26 +49,24 @@ function occupancyRows(t: LegendCopy): LegendRow[] {
 		id: `occupancy-${code}`,
 		mark: { kind: 'occupancy', code },
 		label: t.occupancy[code],
-		definition: null,
 	}));
 }
 
 /**
  * The map legend as data: the colour group follows what the map is coloured by (the same rule
- * as `colourDimension` in the vehicle layer), with each status's minutes read from the live
- * bands; then the "no recent position" mark at the map's own cutoff; then the map symbols.
+ * as `colourDimension` in the vehicle layer); then the "no recent position" mark; then the map
+ * symbols.
  */
 export function mapLegend(
 	locale: Locale,
-	{ colourBy, staleCutoffS }: { colourBy: LegendColourBy; staleCutoffS: number },
+	{ colourBy }: { colourBy: LegendColourBy },
 ): MapLegendModel {
 	const t = copy[locale].legend;
-	const staleFor = duration(staleCutoffS);
 	return {
 		groups: [
 			colourBy === 'occupancy'
 				? { id: 'occupancy', heading: t.crowdingGroup, rows: occupancyRows(t) }
-				: { id: 'status', heading: t.statusGroup, rows: statusRows(locale, t) },
+				: { id: 'status', heading: t.statusGroup, rows: statusRows(locale) },
 			{
 				id: 'position',
 				heading: t.positionGroup,
@@ -100,7 +75,6 @@ export function mapLegend(
 						id: 'not-reporting',
 						mark: { kind: 'stale' },
 						label: transitTerms[locale].vehicle.noRecentPosition,
-						definition: staleFor == null ? null : t.staleFor(staleFor),
 					},
 				],
 			},
@@ -108,8 +82,8 @@ export function mapLegend(
 				id: 'symbols',
 				heading: t.symbolsGroup,
 				rows: [
-					{ id: 'heading', mark: { kind: 'heading' }, label: t.heading, definition: null },
-					{ id: 'stop', mark: { kind: 'stop' }, label: t.stop, definition: null },
+					{ id: 'heading', mark: { kind: 'heading' }, label: t.heading },
+					{ id: 'stop', mark: { kind: 'stop' }, label: t.stop },
 				],
 			},
 		],

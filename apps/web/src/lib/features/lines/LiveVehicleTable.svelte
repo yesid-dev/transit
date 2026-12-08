@@ -4,6 +4,7 @@
 	import type { DataTableColumn } from '@yesid/ui/table';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import {
+		delayUnknownNote,
 		lastReport,
 		liveDelayLabels,
 		liveStatusWords,
@@ -103,10 +104,7 @@
 
 {#if rows.some(({ delay }) => delay === null)}
 	<p class="mb-3 text-small text-muted-foreground">
-		{t(
-			'Delay unknown means no usable delay is available for the vehicle.',
-			'Retard inconnu signifie qu’aucun retard utilisable n’est disponible pour le véhicule.',
-		)}
+		{delayUnknownNote('vehicle', locale)}
 	</p>
 {/if}
 <RecordDataTable

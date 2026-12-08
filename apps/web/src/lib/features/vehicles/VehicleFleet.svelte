@@ -28,6 +28,7 @@
 		agencyName,
 		cityAgency,
 		feedCodesNote,
+		delayUnknownNote,
 		isFeedCode,
 		dateRange,
 		daysInService,
@@ -778,10 +779,7 @@
 				/>
 			{:else if liveMode}
 				<p>
-					{t(
-						'Delay unknown means no offset from the timetable is available for the last report.',
-						'Un retard inconnu signifie qu’aucun écart à l’horaire n’est disponible pour le dernier signalement.',
-					)}
+					{delayUnknownNote('report', locale)}
 				</p>
 				<RecordDataTable
 					{locale}

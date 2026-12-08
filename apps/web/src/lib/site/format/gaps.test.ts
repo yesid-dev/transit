@@ -7,6 +7,7 @@ import { noLiveStopNotices, noPublishedNotices, noticeCountEvidence } from './al
 import {
 	alertsNotPublished,
 	blocksNotPublished,
+	delayUnknownNote,
 	feedCodeNote,
 	feedCodesNote,
 	liveDataLate,
@@ -91,8 +92,9 @@ it.each(['en', 'fr'] as const)(
 		for (const sentence of [
 			feedCodesNote(agency, locale),
 			feedCodesNote(null, locale),
-			feedCodeNote(agency, '5af54e49', locale),
-			feedCodeNote(null, '5af54e49', locale),
+			feedCodeNote(agency, locale),
+			feedCodeNote(null, locale),
+			delayUnknownNote('stop', locale),
 			noHeadingNote(locale),
 			noHeadingNote(locale, true),
 			noticeEffectNotListed(locale),
@@ -100,6 +102,17 @@ it.each(['en', 'fr'] as const)(
 			expect(sentence).not.toMatch(/publish|publie|publié/iu);
 	},
 );
+
+it.each([
+	['en', '“Delay unknown” means no usable delay is available for '],
+	[
+		'fr',
+		'«\u00a0Retard inconnu\u00a0» signifie qu’aucun retard exploitable n’est disponible pour ',
+	],
+] as const)('words every "delay unknown" note one way (%s)', (locale, lead) => {
+	for (const subject of ['stop', 'vehicle', 'report'] as const)
+		expect(delayUnknownNote(subject, locale).startsWith(lead)).toBe(true);
+});
 
 // A declared "des …" form is a plural subject: its verbs and possessives agree with it.
 describe('the French agreement with the agency', () => {

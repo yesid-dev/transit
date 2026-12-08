@@ -234,7 +234,7 @@
 				detail={boardingGap === 'not_published'
 					? wheelchairBoardingNotDeclared(agency, locale)
 					: boardingGap === 'no_information'
-						? noAccessibilityInformation(agency, locale, true)
+						? noAccessibilityInformation(agency, locale)
 						: undefined}
 				font="body"
 			>

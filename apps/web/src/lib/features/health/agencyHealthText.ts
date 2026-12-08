@@ -13,7 +13,6 @@ import {
 	compactServiceDay,
 	countedUnit,
 	frenchAgency,
-	noAccessibilityInformation,
 	vehicleHours,
 	recordPercent,
 	recordRatio,
@@ -73,7 +72,6 @@ export function stopEventCoverage(answer: MeasureAnswer, locale: Locale) {
 function accessibilityRow(
 	id: 'stops' | 'trips',
 	result: EngineResult<RecordMeasure>,
-	agency: AgencyName,
 	locale: Locale,
 ): HealthRow {
 	const t = (en: string, fr: string) => choose(locale, en, fr);
@@ -104,18 +102,26 @@ function accessibilityRow(
 	if (!total) return { id, label, state: 'unknown', note: null };
 	if (!declared)
 		// "No information" is a value the timetable carries. Only a timetable with no value at all
-		// is "Not published".
+		// is "Not published". Each note covers just the stops or trips its row reads.
 		return noColumn === total
 			? {
 					id,
 					label,
 					state: 'not_published',
 					note: t(
-						`No information for any of ${unit(total)}`,
-						`Aucune information pour les ${unit(total)}`,
+						`No wheelchair value in the timetable for any of ${unit(total)}`,
+						`Aucune valeur d’accès en fauteuil roulant dans l’horaire pour les ${unit(total)}`,
 					),
 				}
-			: { id, label, state: 'no_information', note: noAccessibilityInformation(agency, locale) };
+			: {
+					id,
+					label,
+					state: 'no_information',
+					note: t(
+						`No accessibility information for any of ${unit(total)}`,
+						`Aucune information d’accessibilité pour les ${unit(total)}`,
+					),
+				};
 	return {
 		id,
 		label,
@@ -282,8 +288,8 @@ export function publishingRows(
 ): HealthRow[] {
 	return [
 		...alertRows(alertEffects, alertCount, agency, locale, declaration),
-		accessibilityRow('stops', accessibility, agency, locale),
-		accessibilityRow('trips', accessibility, agency, locale),
+		accessibilityRow('stops', accessibility, locale),
+		accessibilityRow('trips', accessibility, locale),
 		occupancyRow(completeness, locale),
 	];
 }
@@ -595,7 +601,7 @@ export function feedCheckRows(
 	const countsByLabel = new Map(
 		Object.entries(feedLabels).map(([feed, labels]) => [choose(locale, ...labels), ages[feed]]),
 	);
-	return networkRows('poll_success', answer, locale, alertsPublished).rows.map(
+	return networkRows(answer, locale, alertsPublished).map(
 		([label = '', answered = '', ratio = '']) => {
 			const { overflow, attempts } = object(countsByLabel.get(label));
 			const checked = ratio ? choose(locale, `${ratio} checks`, `${ratio} contrôles`) : null;

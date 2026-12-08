@@ -79,11 +79,11 @@ it('labels a feed code as such without claiming the agency publishes no number',
 	const code = '5af54e49-d005-4cbf-90e4-bc42b52593ad';
 	expect(vehicleHeading(undefined, code, agency, 'en')).toEqual({
 		title: 'Vehicle',
-		note: `ID in Example Transit’s live feed: ${code}`,
+		note: { prefix: 'ID in Example Transit’s live feed:', code },
 	});
 	expect(vehicleHeading(undefined, code, agency, 'fr')).toEqual({
 		title: 'Véhicule',
-		note: `Identifiant dans le flux en direct de la Société Exemple\u00a0: ${code}`,
+		note: { prefix: 'Identifiant dans le flux en direct de la Société Exemple\u00a0:', code },
 	});
 	// A published label or a painted number is the title, with nothing to explain.
 	expect(vehicleHeading('1204', code, agency, 'en')).toEqual({ title: 'Vehicle 1204', note: null });

@@ -49,7 +49,7 @@
 	const legendText =
 		'text-sm leading-tight [--text-small:var(--text-caption)] [&_ol>li>span]:min-h-[16px]';
 	const legendClass = `gap-0 p-2 ${legendText}`;
-	const live = $derived(mapLegend(locale, { colourBy, staleCutoffS }));
+	const live = $derived(mapLegend(locale, { colourBy }));
 	const staleLabel = $derived.by(() => {
 		const total = Math.max(0, Math.round(staleCutoffS));
 		const m = Math.floor(total / 60);
