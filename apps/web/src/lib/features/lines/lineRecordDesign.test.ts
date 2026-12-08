@@ -88,6 +88,42 @@ describe('Line Record readings', () => {
 						],
 					},
 				],
+				70: [
+					{
+						dir: 0,
+						headsign: 'Harbour Ferry via Hwy 17',
+						stops: [
+							{ id: 'start', seq: 1 },
+							{ id: 'end', seq: 2 },
+						],
+					},
+					{
+						dir: 1,
+						headsign: 'Downtown via Hwy 17',
+						stops: [
+							{ id: 'end', seq: 1 },
+							{ id: 'start', seq: 2 },
+						],
+					},
+				],
+				45: [
+					{
+						dir: 0,
+						headsign: 'Est via Main',
+						stops: [
+							{ id: 'start', seq: 1 },
+							{ id: 'end', seq: 2 },
+						],
+					},
+					{
+						dir: 1,
+						headsign: 'Ouest via Main',
+						stops: [
+							{ id: 'end', seq: 1 },
+							{ id: 'start', seq: 2 },
+						],
+					},
+				],
 			},
 		});
 		expect(lineSubtitle(3, defined(facts['7']).ends, 'en')).toBe(
@@ -101,6 +137,13 @@ describe('Line Record readings', () => {
 		);
 		// Place names that start with a compass word still read as published.
 		expect(lineSubtitle(3, defined(facts['80']).ends, 'en')).toBe('South Keys to North Harbour');
+		// Named destination headsigns with "via" still read as published, while compass "Est via ..." falls back to stops.
+		expect(lineSubtitle(3, defined(facts['70']).ends, 'en')).toBe(
+			'Downtown via Hwy 17 to Harbour Ferry via Hwy 17',
+		);
+		expect(lineSubtitle(3, defined(facts['45']).ends, 'en')).toBe(
+			'Harbour Station to North Ave at Main St',
+		);
 	});
 	it.each([
 		[

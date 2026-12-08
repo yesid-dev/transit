@@ -115,6 +115,7 @@ describe('OC stop display names', () => {
 		['CHSLD SAINT-JEAN', 'CHSLD Saint-Jean'],
 		['LRT STATION', 'LRT Station'],
 		['MAIN BLVD / KING STN', 'Main Blvd / King Stn'],
+		['COLLEGE TERMINAL PLTFRM 1', 'College Terminal Pltfrm 1'],
 		['CENTRE VIA N.I.C.', 'Centre Via N.I.C.'],
 	])('%s → %s', (raw, display) => expect(stopDisplayName(raw)).toBe(display));
 });

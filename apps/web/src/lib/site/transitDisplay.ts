@@ -93,6 +93,7 @@ const titleAbbreviations = new Set([
 	'MNR',
 	'MRS',
 	'NTH',
+	'PLTFRM',
 	'PLZ',
 	'PRK',
 	'PTH',

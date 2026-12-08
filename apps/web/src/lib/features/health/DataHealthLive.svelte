@@ -22,6 +22,7 @@
 	import RecordPending from '../record/RecordPending.svelte';
 	import { localizeHref } from '#lib/i18n/index.ts';
 	import AboutLiveFigures from '../record/AboutLiveFigures.svelte';
+	import { aboutTransitHref } from '../record/aboutMethodRow.ts';
 	import ScreenTitle from '../record/ScreenTitle.svelte';
 	import StateMark from '../record/StateMark.svelte';
 	import { choose } from '../record/recordText.ts';
@@ -124,7 +125,7 @@
 			'A feed is fresh while the data Transit last received is within its freshness window.',
 			'Un flux reste à jour tant que les dernières données reçues respectent le délai de fraîcheur.',
 		)}
-		errorLink={localizeHref('/metrics', locale, city ?? undefined) + '#about-transit'}
+		errorLink={aboutTransitHref(localizeHref('/metrics', locale, city ?? undefined))}
 		captureText={text ?? labels.no_live_data}
 		additionalFields={provider
 			? [

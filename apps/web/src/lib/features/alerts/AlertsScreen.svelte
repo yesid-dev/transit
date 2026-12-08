@@ -44,7 +44,7 @@
 	import { captureFeedHealth } from '#lib/live/feedHealth.ts';
 	import type { DateWindow } from '#lib/record/window.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
-	import { aboutMethodField } from '../record/aboutMethodRow.ts';
+	import { aboutMethodField, aboutTransitHref } from '../record/aboutMethodRow.ts';
 	import AboutLiveFigures from '../record/AboutLiveFigures.svelte';
 	import RecordActionGroup from '../record/RecordActionGroup.svelte';
 	import CiteBlock from '../record/CiteBlock.svelte';
@@ -552,7 +552,7 @@
 		{locale}
 		operator={locale === 'fr' && data.operator ? frenchAgency(operator).subject : data.operator}
 		healthLink={localizeHref('/status', locale, data.city)}
-		errorLink={localizeHref('/metrics', locale, data.city) + '#about-transit'}
+		errorLink={aboutTransitHref(localizeHref('/metrics', locale, data.city))}
 		scope={t(
 			'Notices in effect at this moment, in the data Transit last received.',
 			'Les avis en vigueur en ce moment, dans les dernières données reçues.',

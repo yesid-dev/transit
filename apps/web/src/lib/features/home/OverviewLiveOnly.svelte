@@ -7,6 +7,7 @@
 	import { countedUnit } from '#lib/site/presenter.ts';
 	import type { Awaitable } from '#lib/site/ready.ts';
 	import AboutLiveFigures from '../record/AboutLiveFigures.svelte';
+	import { aboutTransitHref } from '../record/aboutMethodRow.ts';
 	import RecordCard from '../record/RecordCard.svelte';
 	import RecordGroup from '../record/RecordGroup.svelte';
 	import RecordScreen from '../record/RecordScreen.svelte';
@@ -141,7 +142,7 @@
 	<RecordGroup>
 		<OverviewContribute
 			{locale}
-			errorHref={`${link('/metrics')}#about-transit`}
+			errorHref={aboutTransitHref(link('/metrics'))}
 			downloadHref={link('/download')}
 		/>
 	</RecordGroup>

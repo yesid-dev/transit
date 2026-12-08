@@ -11,7 +11,7 @@ export const compassSign = /^(est|ouest|nord|sud|east|west|north|south)(\s+via\s
  * last stop names instead.
  */
 const nonPlaceHeadsign =
-	/^(?:est|ouest|nord|sud|east|west|north|south)(?:bound)?(?:$|\s*[-–:]\s+|\s+via\b)|\b(?:towards?|to|vers|destination|via)\b/iu;
+	/^(?:est|ouest|nord|sud|east|west|north|south)(?:bound)?(?:$|\s*[-–:]\s+|\s+via\b)|\b(?:towards?|to|vers|destination)\b/iu;
 /** One spelling for a headsign: agencies sometimes publish a double space ("Sud via  Perras"). */
 export const signKey = (sign: string) => sign.trim().replace(/\s+/gu, ' ').toLowerCase();
 

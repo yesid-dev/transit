@@ -32,7 +32,7 @@
 	import type { Manifest } from '#lib/schemas/index.ts';
 	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
-	import { aboutMethodField } from '../record/aboutMethodRow.ts';
+	import { aboutMethodField, aboutTransitHref } from '../record/aboutMethodRow.ts';
 	import RecordActionGroup from '../record/RecordActionGroup.svelte';
 	import CiteBlock from '../record/CiteBlock.svelte';
 	import RecordAnswer from '../record/RecordAnswer.svelte';
@@ -578,7 +578,7 @@
 	<RecordGroup>
 		<OverviewContribute
 			{locale}
-			errorHref={`${link('/metrics')}#about-transit`}
+			errorHref={aboutTransitHref(link('/metrics'))}
 			downloadHref={link('/download')}
 		/>
 	</RecordGroup>
