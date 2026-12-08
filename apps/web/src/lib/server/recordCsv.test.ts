@@ -68,9 +68,13 @@ describe.each(csvRoutes)('the %s CSV route', (_route, read, request) => {
 	});
 
 	it.each([401, 405, 429, 500, 504])('answers an upstream %i as temporary', async (status) => {
-		read.mockResolvedValueOnce(new Response('upstream failure', { status }));
+		read.mockResolvedValueOnce(
+			new Response('upstream failure', { status, headers: { 'retry-after': '60' } }),
+		);
 		const response = await request();
 		expect(response.status).toBe(503);
+		// Only a busy 503 passes on when to ask again.
+		expect(response.headers.get('retry-after')).toBeNull();
 		expect(await response.text()).toContain('temporarily unavailable');
 	});
 

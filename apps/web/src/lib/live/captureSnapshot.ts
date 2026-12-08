@@ -32,6 +32,7 @@ import {
 	LiveScheduleEvidenceSchema,
 	SilentTripsSchema,
 } from '#lib/schemas/network.ts';
+import { retryWindowMs } from '#lib/features/record/recordRetrySteps.ts';
 import { retryAfterMs } from './livePoll.ts';
 import { noteServerTime } from './serverTime.ts';
 
@@ -282,7 +283,7 @@ export async function fetchCaptureSnapshot(
 	const response = await fetcher(`/api/live?${new URLSearchParams({ city })}`, { signal, cache });
 	if (response.status === 503) {
 		const retryMs = retryAfterMs(response.headers.get('retry-after'));
-		if (retryMs) throw new CaptureScopeRefreshing(retryMs);
+		if (retryMs) throw new CaptureScopeRefreshing(retryWindowMs(retryMs));
 	}
 	if (!response.ok) throw new Error('Live capture unavailable');
 	noteServerTime(response);
@@ -303,7 +304,7 @@ export async function fetchCaptureTripScope(
 		const retryMs = retryAfterMs(response.headers.get('retry-after'));
 		const body = await response.json().catch(() => null);
 		if (body?.state === 'refreshing' && retryMs) {
-			throw new CaptureScopeRefreshing(retryMs);
+			throw new CaptureScopeRefreshing(retryWindowMs(retryMs));
 		}
 	}
 	if (!response.ok) throw new Error('Live trip update unavailable');
