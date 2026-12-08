@@ -2,6 +2,7 @@ import { expect, type Locator } from '@playwright/test';
 import { test } from './layout-test';
 import { closedCardHeaders } from './closed-rail-cards';
 import { closeCompactFrameControls, openFrameControls } from './frame-controls';
+import { textDefects } from './layout-helpers';
 import { openMapControls, openMapLegend } from './map-frame-controls';
 
 /** Every card part that crosses the sheet or its card, or clips its own content. */
@@ -309,6 +310,13 @@ for (const locale of ['en', 'fr'] as const)
 				).toBeLessThanOrEqual(0.5);
 				expect(item.height).toBeGreaterThanOrEqual(44);
 			}
+			expect(
+				await textDefects(
+					page,
+					'[data-slot="surface-rail-mobile"] .map-filters [data-map-direction-filter]',
+				),
+				`${locale} ${width}px 200% disabled direction keeps whole words`,
+			).toEqual([]);
 			const filterLineInputs = await measureFieldClip(
 				filters.locator('[data-map-reading-line-picker] input'),
 			);

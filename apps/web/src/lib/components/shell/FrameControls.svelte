@@ -172,7 +172,7 @@
 			disabled: hour === customFrom,
 		})),
 	);
-	const hourSelectClass = 'font-sans py-2 pl-2.5 pr-8';
+	const hourSelectClass = 'font-sans py-2';
 	// The map's desktop rail keeps Period and its cut cards compact in both views (Live has Mode only).
 	const mapDesktop = $derived(Boolean(extension) && context.presentation === 'desktop');
 	const cutCardStyle = $derived(mapDesktop ? mapRailCardStyle : railCardStyle);
@@ -594,13 +594,5 @@
 		min-width: 0;
 		grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr));
 		gap: 0.5rem;
-	}
-	/* Cap horizontal select padding and chevron inset in px so 200% text keeps room for the value. */
-	.hour-range-fields :global([data-slot='select']) {
-		padding-inline-start: min(0.625rem, 10px);
-		padding-inline-end: min(2rem, 32px);
-	}
-	.hour-range-fields :global([data-slot='select-wrapper'] > svg) {
-		right: min(0.75rem, 12px);
 	}
 </style>

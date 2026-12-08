@@ -1,6 +1,7 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { join } from 'node:path';
 import { captureFixture, captureUrl, captureVehicle } from './capture-fixture';
+import { textDefects } from './layout-helpers';
 import { closeMapInView, openMapControls, openMapInView } from './map-frame-controls';
 import { recordMapFixture, recordMapPeriod } from './map-record-fixture';
 
@@ -146,6 +147,7 @@ for (const provider of providers) {
 				const hintText = fr ? 'Choisissez d’abord une ligne.' : 'Pick one line first.';
 				const hint = panel.getByText(hintText, { exact: true });
 				await expect(hint).toBeVisible();
+				await expect(direction).toHaveAccessibleDescription(hintText);
 				await expectLabelToFit(hint);
 				if (fr && width >= 1024) {
 					const lineCount = await hint.evaluate((element) => {
@@ -219,6 +221,10 @@ for (const provider of providers) {
 				await expect(tag(second.short)).toBeVisible();
 				await expect(tag(first.short)).toContainText(first.long);
 				await expect(tag(second.short)).toContainText(second.long);
+				expect(
+					await textDefects(page, '.map-filters [data-map-selected-lines]'),
+					`${provider.id} ${locale} ${width}px chosen-line chips`,
+				).toEqual([]);
 				expect((await tags.last().boundingBox())!.y).toBeLessThan((await picker.boundingBox())!.y);
 
 				const evidence = process.env.TRANSIT_K2_PICTURES;
@@ -234,6 +240,7 @@ for (const provider of providers) {
 				await tag(rail.short).click();
 				await expect(tags).toHaveCount(1);
 				await expect(direction).toBeEnabled();
+				await expect(direction).not.toHaveAttribute('aria-describedby');
 				await expect(hint).toBeHidden();
 				await expect(
 					panel.locator('[data-map-direction-filter] [data-slot="combobox"]'),
@@ -365,3 +372,113 @@ test('one line picker focuses a single line and adds more lines without leaving 
 	await expect.poll(() => new URL(page.url()).searchParams.get('route')).toBe('24,51');
 	await expect(page).not.toHaveURL(/[?&]line=/);
 });
+
+for (const locale of ['en', 'fr'] as const) {
+	test(`${locale} chosen-line chip stacks cleanly and Direction keeps whole words at 320 and 390 px 200% text`, async ({
+		page,
+	}) => {
+		const fr = locale === 'fr';
+		const provider = providers[0];
+		const [first] = provider.lines;
+		await page.route(`**/api/schedule-edition?city=${provider.id}`, (route) =>
+			route.fulfill({
+				json: {
+					schedule: {
+						date: '2026-11-21',
+						routes: provider.lines,
+						stops: [],
+						route_directions: {
+							[first.id]: [
+								{ dir: 0, headsign: provider.destinations[0], stops: [] },
+								{ dir: 1, headsign: fr ? 'Centre-ville' : 'Downtown', stops: [] },
+							],
+						},
+					},
+				},
+			}),
+		);
+
+		for (const width of [390, 320]) {
+			await page.setViewportSize({ width, height: 844 });
+			await page.goto(`${fr ? '/fr' : ''}/map?provider=${provider.id}&route=${first.id}`);
+			await openMapControls(page);
+			await page.locator('[data-map-filter-trigger]').click();
+			const panel = page.locator('.map-filters:visible');
+			await expect(panel).toBeVisible();
+			await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+			await page.evaluate(() => document.fonts.ready);
+
+			const chip = panel.locator('[data-map-selected-lines] button[aria-label]');
+			await expect(chip).toHaveCount(1);
+			await expect(chip).toContainText(first.long);
+			expect(
+				await textDefects(page, '.map-filters [data-map-selected-lines]'),
+				`${locale} ${width}px 200% chosen-line chip`,
+			).toEqual([]);
+
+			const chipMetrics = await chip.evaluate((button) => {
+				const btn = button.getBoundingClientRect();
+				const plate = button.querySelector('[data-slot="route-plate"]')!.getBoundingClientRect();
+				const name = button.querySelector('.mf-line-chip-name')!.getBoundingClientRect();
+				const close = button.querySelector('[aria-hidden="true"]')!.getBoundingClientRect();
+				return {
+					width: btn.width,
+					height: btn.height,
+					scrollOverflow: button.scrollWidth - button.clientWidth,
+					plateInside: plate.left >= btn.left - 0.5 && plate.right <= btn.right + 0.5,
+					nameInside: name.left >= btn.left - 0.5 && name.right <= btn.right + 0.5,
+					closeInside: close.left >= btn.left - 0.5 && close.right <= btn.right + 0.5,
+					nameBelowPlate: name.top >= plate.bottom - 1,
+				};
+			});
+			expect(
+				chipMetrics.height,
+				`${locale} ${width}px 200% chip tap height`,
+			).toBeGreaterThanOrEqual(44);
+			expect(chipMetrics.scrollOverflow, `${locale} ${width}px 200% chip overflow`).toBe(0);
+			expect(chipMetrics.plateInside, `${locale} ${width}px 200% plate inside chip`).toBe(true);
+			expect(chipMetrics.nameInside, `${locale} ${width}px 200% name inside chip`).toBe(true);
+			expect(chipMetrics.closeInside, `${locale} ${width}px 200% close inside chip`).toBe(true);
+			if (width === 320) {
+				expect(
+					chipMetrics.nameBelowPlate,
+					`${locale} 320px 200% chip name drops cleanly below RoutePlate`,
+				).toBe(true);
+			}
+
+			const direction = panel.getByRole('combobox', {
+				name: fr ? 'Sens' : 'Direction',
+				exact: true,
+			});
+			await expect(direction).toBeEnabled();
+			await expect(direction).not.toHaveAttribute('aria-describedby');
+			await expect(direction).toContainText(fr ? 'Les deux sens' : 'Both directions');
+			expect(
+				await textDefects(page, '.map-filters [data-map-direction-filter]'),
+				`${locale} ${width}px 200% enabled direction`,
+			).toEqual([]);
+			const dirMetrics = await direction.evaluate((button) => {
+				const btn = button.getBoundingClientRect();
+				const label = button.querySelector('.combobox-select-label')!;
+				const chevron = button.querySelector('.combobox-select-chevron svg')!;
+				const range = document.createRange();
+				range.selectNodeContents(label);
+				const maxRight = Math.max(...[...range.getClientRects()].map((rect) => rect.right));
+				return {
+					height: btn.height,
+					scrollOverflow: button.scrollWidth - button.clientWidth,
+					clearsChevron: maxRight <= chevron.getBoundingClientRect().left + 0.5,
+				};
+			});
+			expect(
+				dirMetrics.height,
+				`${locale} ${width}px 200% direction tap height`,
+			).toBeGreaterThanOrEqual(44);
+			expect(dirMetrics.scrollOverflow, `${locale} ${width}px 200% direction overflow`).toBe(0);
+			expect(
+				dirMetrics.clearsChevron,
+				`${locale} ${width}px 200% direction label clears chevron`,
+			).toBe(true);
+		}
+	});
+}

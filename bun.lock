@@ -7,7 +7,7 @@
       "devDependencies": {
         "@axe-core/playwright": "4.12.1",
         "@playwright/test": "1.62.0",
-        "@yesid/config": "https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-config-0.73.4.tgz",
+        "@yesid/config": "https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-config-0.74.0.tgz",
         "turbo": "^2.5.0",
         "wrangler": "4.154.0",
       },
@@ -36,11 +36,11 @@
       "dependencies": {
         "@duckdb/duckdb-wasm": "^1.33.1-dev57.0",
         "@lucide/svelte": "^1.18.0",
-        "@yesid/analytics": "https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-analytics-0.73.4.tgz",
-        "@yesid/i18n-core": "https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-i18n-core-0.73.4.tgz",
-        "@yesid/motion": "https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-motion-0.73.4.tgz",
-        "@yesid/seo-kit": "https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-seo-kit-0.73.4.tgz",
-        "@yesid/ui": "https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-ui-0.73.4.tgz",
+        "@yesid/analytics": "https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-analytics-0.74.0.tgz",
+        "@yesid/i18n-core": "https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-i18n-core-0.74.0.tgz",
+        "@yesid/motion": "https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-motion-0.74.0.tgz",
+        "@yesid/seo-kit": "https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-seo-kit-0.74.0.tgz",
+        "@yesid/ui": "https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-ui-0.74.0.tgz",
         "d3-scale": "^4.0.2",
         "gsap": "^3.15.0",
         "maplibre-gl": "6.4.1",
@@ -61,8 +61,8 @@
         "@testing-library/svelte": "^5.3.1",
         "@types/d3-scale": "^4.0.9",
         "@types/node": "^22",
-        "@yesid/gates": "https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-gates-0.73.4.tgz",
-        "@yesid/tokens": "https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-tokens-0.73.4.tgz",
+        "@yesid/gates": "https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-gates-0.74.0.tgz",
+        "@yesid/tokens": "https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-tokens-0.74.0.tgz",
         "acorn": "^8.19.0",
         "bits-ui": "2.20.4",
         "eslint": "^10.5.0",
@@ -92,9 +92,9 @@
   },
   "overrides": {
     "@sveltejs/kit": "3.1.1",
-    "@yesid/motion": "https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-motion-0.73.4.tgz",
-    "@yesid/seo-kit": "https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-seo-kit-0.73.4.tgz",
-    "@yesid/tokens": "https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-tokens-0.73.4.tgz",
+    "@yesid/motion": "https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-motion-0.74.0.tgz",
+    "@yesid/seo-kit": "https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-seo-kit-0.74.0.tgz",
+    "@yesid/tokens": "https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-tokens-0.74.0.tgz",
     "bits-ui": "2.20.4",
     "brace-expansion": "5.0.9",
     "nanoid": "3.3.18",
@@ -599,21 +599,21 @@
 
     "@vitest/utils": ["@vitest/utils@4.1.9", "", { "dependencies": { "@vitest/pretty-format": "4.1.9", "convert-source-map": "^2.0.0", "tinyrainbow": "^3.1.0" } }, "sha512-A51o8ymO5PpqlWNnBP9ZHPXDIpuMtTLlGSjN7la4US+LJzoUMyhwjA5QXlm39JexgwHKW4Xjs8Z2d3dLCXOeuA=="],
 
-    "@yesid/analytics": ["@yesid/analytics@https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-analytics-0.73.4.tgz", { "dependencies": { "@plausible-analytics/tracker": "^0.4.7" } }, "sha512-VeHOenxBb3xN1wbbaMyfzWO5RYgEUFKmfjSGR/ywtfNsjMok/tX1Na47ZkixAs4LHmhLSM+BiUJFAAOibJwqhA=="],
+    "@yesid/analytics": ["@yesid/analytics@https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-analytics-0.74.0.tgz", { "dependencies": { "@plausible-analytics/tracker": "^0.4.7" } }, "sha512-m5koTfotvT8i69SkVksnWyCDGFcQZg1AcSNqqplSh63tqgib0hXVpMEsfvMHLojBVhpxjSH67lotlBf+N+cY0g=="],
 
-    "@yesid/config": ["@yesid/config@https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-config-0.73.4.tgz", { "peerDependencies": { "@axe-core/playwright": ">=4.10.0 <5", "@playwright/test": ">=1.50.0 <2" }, "optionalPeers": ["@axe-core/playwright", "@playwright/test"] }, "sha512-FZ1fuuJPDkvAg6BG8o/W8u2uJXuP4Ei9qZGdrNsO8OTJbB67Rp7QnBO6sPN6qAvt7BJnKkFZ4ZiqDxC99iRksA=="],
+    "@yesid/config": ["@yesid/config@https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-config-0.74.0.tgz", { "peerDependencies": { "@axe-core/playwright": ">=4.10.0 <5", "@playwright/test": ">=1.50.0 <2" }, "optionalPeers": ["@axe-core/playwright", "@playwright/test"] }, "sha512-oDSosr45oGCcN7li78oaN+P0kTXU1bvC/gp5udddp0Oq3l/3w9XcMD5UYsQcbyVssi/6fi2MViu86r0HqwTkiQ=="],
 
-    "@yesid/gates": ["@yesid/gates@https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-gates-0.73.4.tgz", {}, "sha512-7JQeV07oDKTojLZaUWzgsRrir3NL5SMmZto5Axcy1kn+Aoo7Uo2YOX3B/uJK22n3KUAd+OE93D0UmtqnGsotyg=="],
+    "@yesid/gates": ["@yesid/gates@https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-gates-0.74.0.tgz", {}, "sha512-SBLDNPYlKEelcJqHH4UkIjM6h22MMeBVeCHnY7U+Hz6wAhIwpuUL2g0kN+ifw0F3HVUquHxk2JGgvUeIV5uIrw=="],
 
-    "@yesid/i18n-core": ["@yesid/i18n-core@https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-i18n-core-0.73.4.tgz", {}, "sha512-7hC3qN+JKwJQu5b0nYmb02jgJFV/arrfxD5RqV+OyatLsen8i8UJ4dqO9PANCFDydePVXObZJmuv/UY9Jr8Kkg=="],
+    "@yesid/i18n-core": ["@yesid/i18n-core@https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-i18n-core-0.74.0.tgz", {}, "sha512-26OF0z7FlLHt6tk41Ukt2LdOZM21g4MrBKnymRhUKIX9l05oXG0LTGkAfVTA0IOnE7xRjeZl+oAJqLu8aZXZOQ=="],
 
-    "@yesid/motion": ["@yesid/motion@https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-motion-0.73.4.tgz", { "dependencies": { "gsap": "^3.14.2" }, "peerDependencies": { "svelte": "^5.0.0" } }, "sha512-gVjb6N/nIThr96mImHMzhD8AtgMiMyRsf4UkXQgIVxKlTXDzrHN9y4fqU1VDHBEq6wkvXb9dAUt8wsRkcvRoLQ=="],
+    "@yesid/motion": ["@yesid/motion@https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-motion-0.74.0.tgz", { "dependencies": { "gsap": "^3.14.2" }, "peerDependencies": { "svelte": "^5.0.0" } }, "sha512-pVl0ar6GxbKhdFxKjGS40N4j5nm3a/X5iF+eKEp+IE5gX1teOf7YrO62iH70qis/8xEqknrgKdFZwuo7wvOn5w=="],
 
-    "@yesid/seo-kit": ["@yesid/seo-kit@https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-seo-kit-0.73.4.tgz", { "peerDependencies": { "@yesid/tokens": "https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-tokens-0.73.4.tgz", "satori": ">=0.33.5 <1", "shiki": ">=4.0.0 <5" }, "optionalPeers": ["shiki"] }, "sha512-zYnzHjEBl0HHkshIMbkP66DS9z8UzoJj+/nOKCOHzSyK72qaiZDWe+Rco3ZTPg7qc14aRmRhhxjO4bg1SzFWjg=="],
+    "@yesid/seo-kit": ["@yesid/seo-kit@https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-seo-kit-0.74.0.tgz", { "peerDependencies": { "@yesid/tokens": "https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-tokens-0.74.0.tgz", "satori": ">=0.33.5 <1", "shiki": ">=4.0.0 <5" }, "optionalPeers": ["shiki"] }, "sha512-/j0lqxh1lO62w/qMl3FXeQ6CdmzxuB/vI1fysXtDs/riS6K0627Teb/TFoBNyZ/AeAN5dPhfe7PRNkMA9a4rdg=="],
 
-    "@yesid/tokens": ["@yesid/tokens@https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-tokens-0.73.4.tgz", {}, "sha512-PGV8+gpUznj/hI2Kqinys7fjhFUClI/zqj0oybcLLLHUK++GZvQsqyE/dcMxsUN/1sHEaZ5sSqTaKzHisJ+8Pg=="],
+    "@yesid/tokens": ["@yesid/tokens@https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-tokens-0.74.0.tgz", {}, "sha512-kDze5gBUUS6hwE9WXBkxYwOQULhQ0NjbU7hyyhmKzhq6oaji9DPZXM5ltqghtIi71P0k1GHJCr6XqsuE1ZN5Jw=="],
 
-    "@yesid/ui": ["@yesid/ui@https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-ui-0.73.4.tgz", { "dependencies": { "@lucide/svelte": "^1.18.0", "bits-ui": "^2.16.3", "clsx": "^2.1.1", "tailwind-merge": "^3.5.0", "tailwind-variants": "^3.2.2", "tw-animate-css": "^1.4.0" }, "peerDependencies": { "@yesid/motion": "https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-motion-0.73.4.tgz", "@yesid/seo-kit": "https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-seo-kit-0.73.4.tgz", "@yesid/tokens": "https://github.com/yesid-dev/yesid.design/releases/download/v0.73.4/yesid-tokens-0.73.4.tgz", "svelte": "^5.0.0" } }, "sha512-wQ50roBqpvmk5NM5txyMhvIBn93vDseyABGvYe8MVIF2CxPikaFNmgMo2eg50xbrknevXns+eP1EW9CQD08vkQ=="],
+    "@yesid/ui": ["@yesid/ui@https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-ui-0.74.0.tgz", { "dependencies": { "@lucide/svelte": "^1.18.0", "bits-ui": "^2.16.3", "clsx": "^2.1.1", "tailwind-merge": "^3.5.0", "tailwind-variants": "^3.2.2", "tw-animate-css": "^1.4.0" }, "peerDependencies": { "@yesid/motion": "https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-motion-0.74.0.tgz", "@yesid/seo-kit": "https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-seo-kit-0.74.0.tgz", "@yesid/tokens": "https://github.com/yesid-dev/yesid.design/releases/download/v0.74.0/yesid-tokens-0.74.0.tgz", "svelte": "^5.0.0" } }, "sha512-dCCq11EQq6HTS7Ux6XQrhnWFwFXp9r69KYDW0wLP2LsEwOVe47IuE7CGc3kblk8cJhNNCLpOnpqVgCXOHRQw3g=="],
 
     "acorn": ["acorn@8.19.0", "", { "bin": { "acorn": "bin/acorn" } }, "sha512-oJlA3XiRm7Cyk6qFD2Jn8ak9B7jSy0qy00ADO3+8dpT0LSjFihQYv4C02LFCSYJV3Q37xYwwRy5m+IpIiUzqWw=="],
 

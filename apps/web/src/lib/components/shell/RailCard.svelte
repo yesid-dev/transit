@@ -245,9 +245,6 @@
 		flex: 1 1 min(100%, 8rem);
 		min-width: 0;
 	}
-	:global(.rail-choice-row .combobox-input) {
-		padding-inline-start: min(0.75rem, 12px);
-	}
 
 	@media (prefers-reduced-motion: reduce) {
 		.rail-card__toggle :global(.rail-card__chevron) {
