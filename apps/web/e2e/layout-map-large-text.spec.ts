@@ -20,9 +20,7 @@ function edgeDefects(sheet: Locator) {
 				found.push(`${name(node)} outside the sheet by ${Math.round(box.right - edge.right)} px`);
 			const style = getComputedStyle(node);
 			if (node.scrollWidth > node.clientWidth + 1 && style.overflowX !== 'visible') {
-				// A summary may end in an ellipsis; anything else that clips loses content.
-				if (!node.matches('.rail-card__summary'))
-					found.push(`${name(node)} clips ${node.scrollWidth - node.clientWidth} px`);
+				found.push(`${name(node)} clips ${node.scrollWidth - node.clientWidth} px`);
 			}
 			const owner = node.matches('.rail-card__toggle > *, .rail-card__tail > *')
 				? node.closest('.rail-card__toggle')
@@ -78,12 +76,15 @@ for (const locale of ['en', 'fr'] as const)
 			nodes.map((node) => ({
 				text: node.textContent?.trim(),
 				width: node.getBoundingClientRect().width,
+				clipped: node.scrollWidth - node.clientWidth,
 				em: parseFloat(getComputedStyle(node).fontSize),
 			})),
 		);
 		expect(summaries.length).toBeGreaterThanOrEqual(5);
-		for (const summary of summaries)
+		for (const summary of summaries) {
 			expect(summary.width, `summary "${summary.text}"`).toBeGreaterThanOrEqual(3 * summary.em);
+			expect(summary.clipped, `summary "${summary.text}" clipped`).toBeLessThanOrEqual(1);
+		}
 		for (const toggle of toggles) await toggle.click();
 		await expect(sheet.locator('.rail-card__toggle[aria-expanded="false"]')).toHaveCount(0);
 	});
@@ -141,12 +142,23 @@ for (const locale of ['en', 'fr'] as const)
 				} else {
 					root = await openFrameControls(page, locale);
 				}
+				const baseHeaders = await closedCardHeaders(root);
+				const where = `${width} ${path}`;
+				expect(baseHeaders.length, where).toBeGreaterThanOrEqual(4);
+				for (const header of baseHeaders) {
+					expect(header.expanded, `${where} 100% ${header.label}`).toBe('false');
+					if (header.oneLine) expect(header.height, `${where} 100% ${header.label}`).toBe(44);
+					expect(
+						header.summaryClipped,
+						`${where} 100% ${header.label} clipped`,
+					).toBeLessThanOrEqual(1);
+				}
 				await page.addStyleTag({ content: 'html { font-size: 200%; }' });
 				const headers = await closedCardHeaders(root);
-				const where = `${width} ${path}`;
 				expect(headers.length, where).toBeGreaterThanOrEqual(4);
 				for (const header of headers) {
 					expect(header.expanded, `${where} ${header.label}`).toBe('false');
+					expect(header.summaryClipped, `${where} ${header.label} clipped`).toBeLessThanOrEqual(1);
 					if (header.summaryMiddle !== null)
 						expect(
 							Math.abs(header.summaryMiddle - header.chevronMiddle!),

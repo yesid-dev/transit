@@ -33,6 +33,7 @@
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
+	import { aboutMethodField } from '../record/aboutMethodRow.ts';
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 	import AboutFiguresWaiting from '../home/AboutFiguresWaiting.svelte';
 	import RecordActionGroup from '../record/RecordActionGroup.svelte';
@@ -902,21 +903,7 @@
 						'Aucune référence comparable n’est disponible à ces dates.',
 					),
 			},
-			{
-				key: 'method',
-				label: t('Method', 'Méthode'),
-				text: null,
-				link: { href: entityHref('/metrics'), label: t('How we measure', 'Comment on mesure') },
-			},
-			{
-				key: 'error',
-				label: t('Seen an error?', 'Vous avez vu une erreur\u00a0?'),
-				text: null,
-				link: {
-					href: entityHref('/metrics') + '#about-transit',
-					label: t('About Transit', 'À propos de Transit'),
-				},
-			},
+			aboutMethodField(entityHref('/metrics'), locale),
 			{ key: 'source', label: t('Source', 'Source'), text: sourceLine },
 		]}
 	/>
@@ -1058,24 +1045,7 @@
 										waiting: 2,
 									},
 									{ key: 'means', label: measureLabel, text: null, waiting: 3 },
-									{
-										key: 'method',
-										label: t('Method', 'Méthode'),
-										text: null,
-										link: {
-											href: entityHref('/metrics'),
-											label: t('How we measure', 'Comment on mesure'),
-										},
-									},
-									{
-										key: 'error',
-										label: t('Seen an error?', 'Vous avez vu une erreur\u00a0?'),
-										text: null,
-										link: {
-											href: entityHref('/metrics') + '#about-transit',
-											label: t('About Transit', 'À propos de Transit'),
-										},
-									},
+									aboutMethodField(entityHref('/metrics'), locale),
 									{ key: 'source', label: t('Source', 'Source'), text: sourceLine },
 								]}
 							/>
@@ -1086,17 +1056,7 @@
 							{:else}
 								<AboutFigures
 									title={aboutTitle}
-									fields={[
-										{
-											key: 'method',
-											label: t('Method', 'Méthode'),
-											text: null,
-											link: {
-												href: entityHref('/metrics'),
-												label: t('How we measure', 'Comment on mesure'),
-											},
-										},
-									]}
+									fields={[aboutMethodField(entityHref('/metrics'), locale)]}
 								/>
 							{/if}
 						{/await}

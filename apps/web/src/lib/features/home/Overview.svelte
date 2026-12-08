@@ -32,6 +32,7 @@
 	import type { Manifest } from '#lib/schemas/index.ts';
 	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
+	import { aboutMethodField, aboutTransitHref } from '../record/aboutMethodRow.ts';
 	import RecordActionGroup from '../record/RecordActionGroup.svelte';
 	import CiteBlock from '../record/CiteBlock.svelte';
 	import RecordAnswer from '../record/RecordAnswer.svelte';
@@ -491,16 +492,7 @@
 				.join(' '),
 		},
 		{ key: 'means', label: t.means, text: t.definition },
-		{
-			key: 'method',
-			label: t.methodRow,
-			text: null,
-			// "Seen an error?" opens How we measure on its About Transit card, as on every screen.
-			links: [
-				{ href: link('/metrics'), label: t.method },
-				{ href: `${link('/metrics')}#about-transit`, label: t.errorRow },
-			],
-		},
+		aboutMethodField(link('/metrics'), locale),
 		{
 			key: 'source',
 			label: t.source,
@@ -586,7 +578,7 @@
 	<RecordGroup>
 		<OverviewContribute
 			{locale}
-			errorHref={`${link('/metrics')}#about-transit`}
+			errorHref={aboutTransitHref(link('/metrics'))}
 			downloadHref={link('/download')}
 		/>
 	</RecordGroup>

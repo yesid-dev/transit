@@ -67,6 +67,7 @@
 	import CiteBlock from './CiteBlock.svelte';
 	import RecordAnswer from './RecordAnswer.svelte';
 	import AboutFigures from './AboutFigures.svelte';
+	import { aboutMethodField } from './aboutMethodRow.ts';
 	import AgencyCapabilitiesList from '../health/AgencyCapabilitiesList.svelte';
 	import FeedValidationCard from '../health/FeedValidationCard.svelte';
 	import type { FeedValidationReport } from '#lib/schemas/feed_validation.ts';
@@ -1025,7 +1026,7 @@
 									)}
 								</p>
 								{#snippet since(row: RecordTableRow & { since: string })}
-									<time datetime={row.since}>{longDate(row.since, locale)}</time>
+									<time datetime={row.since}>{recordDate(row.since, locale)}</time>
 								{/snippet}
 								<RecordDataTable
 									{locale}
@@ -1040,7 +1041,12 @@
 											since: entry.since,
 										}))}
 									columns={[
-										{ key: 'since', header: t('Last changed', 'Dernier changement'), cell: since },
+										{
+											key: 'since',
+											header: t('Last changed', 'Dernier changement'),
+											cell: since,
+											font: 'body',
+										},
 									]}
 									value="since"
 									phone={{}}
@@ -1066,18 +1072,7 @@
 								`Chaque passage prévu à l’horaire ${french.of} à ces dates, et ${french.plural ? 'leurs' : 'ses'} flux en direct.`,
 							),
 						},
-						{
-							key: 'method',
-							label: term.methodRow,
-							text: null,
-							links: [
-								{ href: methodHref, label: term.method },
-								{
-									href: methodHref + '#about-transit',
-									label: t('Seen an error?', 'Vous avez vu une erreur\u00a0?'),
-								},
-							],
-						},
+						aboutMethodField(methodHref, locale),
 						{
 							key: 'source',
 							label: term.source,

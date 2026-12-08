@@ -39,6 +39,7 @@
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 	import { recordCounts } from '../home/overviewRecord.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
+	import { aboutMethodField } from '../record/aboutMethodRow.ts';
 	import RecordActionGroup from '../record/RecordActionGroup.svelte';
 	import CiteBlock from '../record/CiteBlock.svelte';
 	import RecordAnswer from '../record/RecordAnswer.svelte';
@@ -61,7 +62,7 @@
 	import { lineIsScheduleOnly } from '#lib/site/providerCapabilities.ts';
 	import { recordState } from '../record/recordStates.ts';
 	import { countedRecordDays, recordConnection, tally, timingBasis } from '../record/recordText.ts';
-	import { indexCopy, stopErrorLink } from './stops.copy.ts';
+	import { indexCopy } from './stops.copy.ts';
 	import {
 		stopReading,
 		stopRowState,
@@ -810,18 +811,7 @@
 					: null,
 			},
 			{ key: 'means', label: about.means, text: about.definition },
-			{
-				key: 'method',
-				label: about.methodRow,
-				text: null,
-				links: [
-					{ href: localizeHref('/metrics', locale, provider?.id), label: about.method },
-					{
-						href: localizeHref('/metrics#about-transit', locale, provider?.id),
-						label: stopErrorLink[locale].label,
-					},
-				],
-			},
+			aboutMethodField(localizeHref('/metrics', locale, provider?.id), locale),
 			{
 				key: 'source',
 				label: about.source,

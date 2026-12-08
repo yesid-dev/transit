@@ -14,6 +14,7 @@
 
 	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
 	import AboutFigures from '#lib/features/record/AboutFigures.svelte';
+	import { aboutMethodField } from '#lib/features/record/aboutMethodRow.ts';
 	import RecordCard from '#lib/features/record/RecordCard.svelte';
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
 	import { heldWhileLoading, releaseWhenDrawn } from '#lib/features/record/heldReading.ts';
@@ -399,25 +400,11 @@
 					: null,
 			},
 			{ key: 'means', label: term.means, text: term.definition },
-			{
-				key: 'method',
-				label: term.methodRow,
-				text: null,
-				link: { href: link('/metrics'), label: term.method },
-			},
+			aboutMethodField(link('/metrics'), locale),
 			{
 				key: 'source',
 				label: term.source,
 				text: term.feeds(agencyName(operator, page.data.provider)),
-			},
-			{
-				key: 'error',
-				label: t('Seen an error?', 'Vous avez vu une erreur\u00a0?'),
-				text: null,
-				link: {
-					href: link('/metrics#about-transit'),
-					label: t('About Transit', 'À propos de Transit'),
-				},
 			},
 		]}
 	/>

@@ -17,6 +17,7 @@
 	import { overviewCopy } from '#lib/features/home/overviewRecord.copy.ts';
 	import { recordCounts } from '#lib/features/home/overviewRecord.ts';
 	import AboutFigures from '#lib/features/record/AboutFigures.svelte';
+	import { aboutMethodField } from '#lib/features/record/aboutMethodRow.ts';
 	import { FactList, FactRow } from '@yesid/ui/reporting';
 	import RecordActionGroup from '#lib/features/record/RecordActionGroup.svelte';
 	import CiteBlock from '#lib/features/record/CiteBlock.svelte';
@@ -520,16 +521,7 @@
 				.join(' '),
 		},
 		{ key: 'means', label: copy.means, text: copy.definition },
-		{
-			key: 'method',
-			label: copy.methodRow,
-			text: null,
-			// "Seen an error?" opens How we measure on its About Transit card, as on every screen.
-			links: [
-				{ href: link('/metrics'), label: copy.method },
-				{ href: `${link('/metrics')}#about-transit`, label: copy.errorRow },
-			],
-		},
+		aboutMethodField(link('/metrics'), lang),
 		{
 			key: 'source',
 			label: copy.source,
