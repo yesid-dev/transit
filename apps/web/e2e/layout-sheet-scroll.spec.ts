@@ -58,6 +58,11 @@ for (const locale of ['en', 'fr'])
 			await sheet.evaluate((el) =>
 				Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)),
 			);
+			// The sheet paints before the selection is complete: the destination comes with the
+			// line's schedule and the next stops with the trip report, and both grow the body.
+			// Wait for them, or the end this test scrolls to can move before it is read.
+			for (const slot of ['map-selection-destination', 'map-next-stops-panel'])
+				await expect(body.locator(`[data-slot="${slot}"]`)).toBeVisible();
 			for (const [key, detent] of [
 				['ArrowUp', 'full'],
 				['Home', 'peek'],
