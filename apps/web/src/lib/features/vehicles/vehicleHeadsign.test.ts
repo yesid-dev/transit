@@ -34,6 +34,22 @@ describe('vehicleHeadsign', () => {
 		expect(vehicleHeadsign(line, 0, 'Z')).toBeNull();
 	});
 
+	it('names nothing when a pattern without a headsign shares the pool with a named one', () => {
+		const mixed = [pattern(0, null, ['A', 'B']), pattern(0, 'Harbour', ['A', 'B', 'H'])];
+		expect(vehicleHeadsign(mixed, 0, 'B')).toBeNull();
+		expect(vehicleHeadsign(mixed, 0, 'Z')).toBeNull();
+		expect(
+			vehicleHeadsign([pattern(0, '   ', ['A']), pattern(0, 'Harbour', ['A'])], 0, 'A'),
+		).toBeNull();
+		expect(vehicleHeadsign(mixed, 0, 'H')).toBe('Harbour');
+	});
+
+	it('names agreeing patterns on the direction fallback too', () => {
+		const twins = [pattern(0, 'Harbour', ['A', 'B']), pattern(0, 'Harbour', ['C', 'B'])];
+		expect(vehicleHeadsign(twins, 0, 'Z')).toBe('Harbour');
+		expect(vehicleHeadsign(twins, 0, null)).toBe('Harbour');
+	});
+
 	it('names nothing without a direction or published headsigns', () => {
 		expect(vehicleHeadsign(line, null, 'B')).toBeNull();
 		expect(vehicleHeadsign([pattern(0, ' ', ['A'])], 0, 'A')).toBeNull();

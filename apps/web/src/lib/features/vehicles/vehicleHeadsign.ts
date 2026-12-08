@@ -16,11 +16,9 @@ export function vehicleHeadsign(
 	const through = nextStop
 		? ofDir.filter((candidate) => candidate.stops?.some(({ id }) => id === nextStop))
 		: [];
+	// A pattern without a headsign is a branch too, so it breaks agreement instead of being skipped.
 	const signs = new Set(
-		(through.length ? through : ofDir).flatMap((candidate) => {
-			const sign = candidate.headsign?.trim();
-			return sign ? [sign] : [];
-		}),
+		(through.length ? through : ofDir).map((candidate) => candidate.headsign?.trim() || null),
 	);
 	return signs.size === 1 ? ([...signs][0] ?? null) : null;
 }
