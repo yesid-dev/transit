@@ -772,3 +772,44 @@ test('the compact map keeps its tools in one sheet and credits available', async
 		}
 	}
 });
+
+test('the desktop map rail keeps one gap and one card edge from View to Legend', async ({
+	page,
+}) => {
+	for (const [width, height] of [
+		[1440, 900],
+		[1280, 720],
+	] as const) {
+		await page.setViewportSize({ width, height });
+		for (const query of [
+			'frameMode=live',
+			'frameMode=record&mapLayer=stops&period=7-days&recordFrom=2026-11-08&recordTo=2026-11-14',
+		]) {
+			await open(page, `/map?provider=stm&${query}`);
+			await expect(page.locator('.map-rail[data-map-rail-visible="true"]')).toHaveCount(1);
+			const legend = page.locator('[data-map-legend="desktop"]');
+			await expect(legend).toBeAttached();
+			const cards = await page
+				.locator(
+					'[data-frame-controls="desktop"] > [data-slot="controls-rail"], [data-map-legend="desktop"]',
+				)
+				.evaluateAll((nodes) =>
+					nodes.map((node) => {
+						const box = node.getBoundingClientRect();
+						const style = getComputedStyle(node);
+						return {
+							label: node.getAttribute('aria-label'),
+							top: box.top,
+							bottom: box.bottom,
+							padding: `${style.paddingTop} ${style.paddingLeft}`,
+						};
+					}),
+				);
+			const where = `${width}x${height} ${query}`;
+			expect(cards.at(-1)?.label, where).toBe('Legend');
+			const gaps = cards.slice(1).map((card, index) => card.top - cards[index]!.bottom);
+			for (const gap of gaps) expect(gap, `${where} gaps ${gaps.join(', ')}`).toBeCloseTo(8, 0);
+			expect(new Set(cards.map((card) => card.padding)).size, where).toBe(1);
+		}
+	}
+});

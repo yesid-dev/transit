@@ -510,3 +510,58 @@ it('the map Period card shows the same presets, dates and note as every other pa
 	expect(target.searchParams.get('period')).toBe('28-days');
 	expect(target.searchParams.get('mapLayer')).toBe('stops');
 });
+
+it('opens the map View even when View is closed on the other pages', async () => {
+	localStorage.setItem('transit:rail-view', 'false');
+	localStorage.removeItem('transit:rail-map-view');
+	try {
+		const clock = frameClock(null, new Date('2026-11-25T12:00:00Z'));
+		const url = new URL('https://transit.example/map?frameMode=live');
+		const { rerender } = render(FrameControls, {
+			props: {
+				locale: 'en',
+				url,
+				clock,
+				frame: frameControlsState(url, clock),
+				context: { presentation: 'desktop', closeSheet: vi.fn() },
+			},
+		});
+		// Before the map registers its controls, the card reads the shared View choice.
+		const view = () =>
+			within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /^View/ });
+		expect(view()).toHaveAttribute('aria-expanded', 'false');
+		await rerender({ extension: mapExtension });
+		expect(view()).toHaveAttribute('aria-expanded', 'true');
+		expect(localStorage.getItem('transit:rail-view')).toBe('false');
+	} finally {
+		localStorage.removeItem('transit:rail-view');
+	}
+});
+
+it.each(['desktop', 'mobile'] as const)(
+	'the map View card takes the same edges as the cards under it (%s)',
+	(presentation) => {
+		const clock = frameClock(null, new Date('2026-11-25T12:00:00Z'));
+		for (const query of ['frameMode=record&mapLayer=stops', 'frameMode=live']) {
+			const url = new URL(`https://transit.example/map?${query}`);
+			const { container, unmount } = render(FrameControls, {
+				props: {
+					locale: 'en',
+					url,
+					clock,
+					frame: frameControlsState(url, clock, false, [3, 1]),
+					context: { presentation, closeSheet: vi.fn() },
+					extension: mapExtension,
+				},
+			});
+			const paddings = [
+				...container.querySelectorAll<HTMLElement>(
+					'[data-frame-controls] > [data-slot="controls-rail"]',
+				),
+			].map((card) => card.style.padding);
+			expect(paddings.length).toBeGreaterThan(1);
+			expect(new Set(paddings).size, query).toBe(1);
+			unmount();
+		}
+	},
+);

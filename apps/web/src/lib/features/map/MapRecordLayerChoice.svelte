@@ -22,15 +22,16 @@
 </script>
 
 {#if layer !== 'live'}
-	<SegmentedChoice
-		class="record-layer-choice"
-		{options}
-		value={layer}
-		label={tr('Layer', 'Couche')}
-		onSelect={onSelectLayer}
-		variant="joined-grid"
-		style="grid-template-columns: minmax(max-content, 1fr) minmax(max-content, 1fr)"
-	/>
+	<div class="record-layer-choice-frame">
+		<SegmentedChoice
+			class="record-layer-choice"
+			{options}
+			value={layer}
+			label={tr('Layer', 'Couche')}
+			onSelect={onSelectLayer}
+			variant="joined-grid"
+		/>
+	</div>
 	<p class="record-layer-title text-sm text-muted-foreground" data-record-layer-title>
 		{recordLayerTitle(layer, locale)}
 	</p>
@@ -50,8 +51,43 @@
 	:global([data-frame-controls='desktop']) .record-layer-title {
 		display: none;
 	}
-	:global(.record-layer-choice .segmented-choice-segment) {
-		padding-inline: 0.625rem;
+	/*
+	 * Two equal columns while the longest layer word fits in one ("Ralentissements" is about
+	 * 15.5em across two columns at the rail's text size); below that, one choice per row. The
+	 * frame is the query container, so 200% text or a 320 px phone falls back to one column.
+	 */
+	.record-layer-choice-frame {
+		container-type: inline-size;
+		inline-size: 100%;
+		min-inline-size: 0;
+	}
+	/* The frame's scoped class outranks the shared grid's own scoped rules. */
+	.record-layer-choice-frame
+		:global(
+			.segmented-choice--joined-grid.record-layer-choice .segmented-choice-segment:nth-child(n)
+		) {
+		padding-inline: 0.25rem;
+	}
+	/* One column: the two-column edges give way to a 1 px gap that shows the grid's line colour. */
+	@container (inline-size < 15.5em) {
+		.record-layer-choice-frame :global(.segmented-choice--joined-grid.record-layer-choice) {
+			grid-template-columns: minmax(0, 1fr);
+			gap: 1px;
+			background: var(--border);
+		}
+		.record-layer-choice-frame
+			:global(
+				.segmented-choice--joined-grid.record-layer-choice .segmented-choice-segment:nth-child(n)
+			) {
+			border: 0;
+		}
+		.record-layer-choice-frame
+			:global(
+				.segmented-choice--joined-grid.record-layer-choice
+					.segmented-choice-segment:not(.segmented-choice-segment--active)
+			) {
+			background-color: color-mix(in srgb, var(--primary) 6%, var(--card));
+		}
 	}
 	:global(.record-layer-choice[data-segment-count='5'] .segmented-choice-segment:last-child) {
 		grid-column: 1 / -1;

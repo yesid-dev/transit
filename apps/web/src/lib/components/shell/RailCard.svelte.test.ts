@@ -100,3 +100,17 @@ it('keeps a header action outside the toggle and in view while closed', async ()
 	expect(toggle).toHaveAttribute('aria-expanded', 'false');
 	expect(mode).toBeVisible();
 });
+
+it('takes the new key’s saved choice, or opens, when its key changes', async () => {
+	localStorage.setItem('transit:rail-a', 'false');
+	localStorage.setItem('transit:rail-c', 'false');
+	const { rerender } = card({ persistKey: 'transit:rail-a' });
+	const toggle = screen.getByRole('button', { name: /Days/ });
+	expect(toggle).toHaveAttribute('aria-expanded', 'false');
+	// Nothing saved under the new key: the card opens instead of keeping the old key's state.
+	await rerender({ persistKey: 'transit:rail-b' });
+	expect(toggle).toHaveAttribute('aria-expanded', 'true');
+	await rerender({ persistKey: 'transit:rail-c' });
+	expect(toggle).toHaveAttribute('aria-expanded', 'false');
+	expect(localStorage.getItem('transit:rail-b')).toBeNull();
+});

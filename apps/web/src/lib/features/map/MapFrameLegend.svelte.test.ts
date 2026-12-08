@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import MapFrameLegend from './MapFrameLegend.svelte';
 
 it.each([
@@ -89,4 +89,35 @@ it('phone legend keeps its own card with its title', () => {
 	expect(container.querySelector('[data-map-legend="phone"]')).not.toBeNull();
 	expect(container.querySelector('[data-slot="controls-rail"]')).toBeNull();
 	expect(container.querySelector('.map-legend-title')).toHaveTextContent('Legend');
+});
+
+it('remembers a closed desktop legend across a remount', async () => {
+	localStorage.removeItem('transit:map-legend-open');
+	const props = {
+		locale: 'en',
+		layer: 'live',
+		colourBy: 'status',
+		staleCutoffS: 600,
+		collapsible: true,
+	} as const;
+	const first = render(MapFrameLegend, { props });
+	await fireEvent.click(
+		within(within(first.container).getByRole('group', { name: 'Legend' })).getByRole('button', {
+			name: 'Legend',
+		}),
+	);
+	expect(localStorage.getItem('transit:map-legend-open')).toBe('false');
+	first.unmount();
+
+	const second = render(MapFrameLegend, { props });
+	const toggle = within(within(second.container).getByRole('group', { name: 'Legend' })).getByRole(
+		'button',
+		{
+			name: 'Legend',
+		},
+	);
+	await vi.waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'false'));
+	await fireEvent.click(toggle);
+	expect(localStorage.getItem('transit:map-legend-open')).toBe('true');
+	localStorage.removeItem('transit:map-legend-open');
 });

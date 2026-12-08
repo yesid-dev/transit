@@ -41,14 +41,17 @@
 	}: RailCardProps = $props();
 	const contentId = $props.id();
 
+	// Runs again whenever the key changes: the card takes that key's saved choice, or opens, so one
+	// card's closed state never carries over to another key on the same instance.
 	$effect(() => {
 		if (!persistKey) return;
+		let saved: string | null = null;
 		try {
-			const saved = localStorage.getItem(persistKey);
-			if (saved === 'true' || saved === 'false') open = saved === 'true';
+			saved = localStorage.getItem(persistKey);
 		} catch {
 			// The card stays open when storage is unavailable.
 		}
+		open = saved !== 'false';
 	});
 
 	function toggle(): void {
@@ -140,8 +143,14 @@
 		outline-offset: -2px;
 	}
 
+	/*
+	 * The label keeps its width and leaves the summary to shorten first. Only when the label alone
+	 * is wider than the card (large text, a narrow phone) does it wrap, leaving the chevron its room.
+	 */
 	.controls-rail__label {
 		flex: none;
+		max-inline-size: calc(100% - 1.5rem);
+		overflow-wrap: break-word;
 		font-family: var(--font-mono);
 		font-size: var(--text-caption);
 		font-weight: 600;

@@ -174,8 +174,13 @@
 	);
 	const hourSelectClass = 'font-sans py-2 pl-2.5 pr-8';
 	// The map's desktop rail keeps Period and its cut cards compact in both views (Live has Mode only).
-	const cutCardStyle = $derived(
-		extension && context.presentation === 'desktop' ? mapRailCardStyle : railCardStyle,
+	const mapDesktop = $derived(Boolean(extension) && context.presentation === 'desktop');
+	const cutCardStyle = $derived(mapDesktop ? mapRailCardStyle : railCardStyle);
+	// View takes the same edges as the cards under it; in Live its controls keep more room between them.
+	const viewCardStyle = $derived(
+		mapDesktop
+			? `${mapRailCardStyle} gap: calc(var(--spacing) * ${compactView ? 1 : 2});`
+			: railCardStyle,
 	);
 	let open = $state(false);
 	let tooLong = $state(false);
@@ -444,9 +449,7 @@
 			label={copy.view}
 			summary={viewSummary}
 			persistKey={extension ? 'transit:rail-map-view' : 'transit:rail-view'}
-			style={extension
-				? `padding: calc(var(--spacing) * ${compactView ? 1.5 : 2}) calc(var(--spacing) * 2); gap: calc(var(--spacing) * ${compactView ? 1 : 2});`
-				: railCardStyle}
+			style={viewCardStyle}
 		>
 			{@render viewContent()}
 			{#if extension}

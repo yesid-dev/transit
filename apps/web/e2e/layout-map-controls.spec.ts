@@ -227,3 +227,60 @@ for (const locale of ['en', 'fr'])
 			expect((await card.boundingBox())!.height).toBeLessThan(geometry.bottom - geometry.top);
 		}
 	});
+
+for (const locale of ['en', 'fr'] as const)
+	test(`${locale} every map menu card fits a 320 px phone at 200% text @layout`, async ({
+		page,
+		viewport,
+	}) => {
+		test.skip(viewport!.width !== 390, 'one phone project measures the narrow sheet');
+		await page.setViewportSize({ width: 320, height: viewport!.height });
+		await page.goto(
+			`${locale === 'fr' ? '/fr' : ''}/map?provider=stm&frameMode=record&mapLayer=stops`,
+		);
+		await openMapControls(page);
+		await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+		const sheet = page.locator('[data-slot="surface-rail-mobile"] [data-frame-controls="mobile"]');
+		await expect(sheet).toBeVisible();
+		// Open every card the reader may have closed, so each body is measured.
+		for (const toggle of await sheet.locator('.rail-card__toggle[aria-expanded="false"]').all())
+			await toggle.click();
+		await expect(sheet.locator('.rail-card__toggle[aria-expanded="false"]')).toHaveCount(0);
+		await page.evaluate(() => document.getAnimations().forEach((animation) => animation.finish()));
+		const defects = await sheet.evaluate((root) => {
+			const edge = root.getBoundingClientRect();
+			const found: string[] = [];
+			const name = (node: Element) =>
+				`${node.tagName.toLowerCase()}.${[...node.classList].slice(0, 2).join('.')} "${(node.textContent ?? '').trim().slice(0, 24)}"`;
+			for (const node of root.querySelectorAll<HTMLElement>(
+				'[data-slot="controls-rail"], .rail-card__toggle, .controls-rail__label, .controls-rail__body > *, .segmented-choice, .segmented-choice-segment',
+			)) {
+				if (!node.getClientRects().length) continue;
+				const box = node.getBoundingClientRect();
+				if (box.left < edge.left - 1 || box.right > edge.right + 1)
+					found.push(`${name(node)} outside the sheet by ${Math.round(box.right - edge.right)} px`);
+				if (
+					node.scrollWidth > node.clientWidth + 1 &&
+					getComputedStyle(node).overflowX !== 'visible'
+				)
+					found.push(`${name(node)} clips ${node.scrollWidth - node.clientWidth} px`);
+				const card = node.closest('[data-slot="controls-rail"]');
+				if (card && card !== node) {
+					const cardBox = card.getBoundingClientRect();
+					if (box.right > cardBox.right + 1)
+						found.push(
+							`${name(node)} past its card by ${Math.round(box.right - cardBox.right)} px`,
+						);
+				}
+			}
+			return found;
+		});
+		expect(defects).toEqual([]);
+		const layers = sheet.locator('.record-layer-choice .segmented-choice-segment');
+		await expect(layers).toHaveCount(5);
+		// One choice per row once the longest layer word cannot share a row.
+		const lefts = await layers.evaluateAll((nodes) =>
+			nodes.map((node) => Math.round(node.getBoundingClientRect().left)),
+		);
+		expect(new Set(lefts).size).toBe(1);
+	});

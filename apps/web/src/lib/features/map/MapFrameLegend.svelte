@@ -325,17 +325,7 @@
 	{/if}
 {/snippet}
 
-<ChartDetails
-	label={stepsTitle}
-	targets={recordScale ? 'li:has([data-record-step])' : 'ol[aria-label] > li'}
-	readings={open
-		? steps.map((step) => ({
-				key: step.label,
-				heading: stepsTitle,
-				rows: [{ label: tr('Range', 'Plage'), value: step.label, colorVar: step.swatch }],
-			}))
-		: []}
->
+{#snippet legendCard()}
 	{#if collapsible}
 		<!-- The map rail's Legend card: the same collapsible card as every control above it. -->
 		<RailCard
@@ -374,7 +364,26 @@
 			{@render notes()}
 		</Card>
 	{/if}
-</ChartDetails>
+{/snippet}
+
+<!-- Step tooltips need the chart wrapper; a legend without steps stays one named group. -->
+{#if steps.length}
+	<ChartDetails
+		label={stepsTitle}
+		targets={recordScale ? 'li:has([data-record-step])' : 'ol[aria-label] > li'}
+		readings={open
+			? steps.map((step) => ({
+					key: step.label,
+					heading: stepsTitle,
+					rows: [{ label: tr('Range', 'Plage'), value: step.label, colorVar: step.swatch }],
+				}))
+			: []}
+	>
+		{@render legendCard()}
+	</ChartDetails>
+{:else}
+	{@render legendCard()}
+{/if}
 
 <style>
 	:global([data-map-legend]) {

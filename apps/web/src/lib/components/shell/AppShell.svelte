@@ -770,13 +770,10 @@
 			);
 		}
 	}
-	.map-rail.desktop:has(:global([data-record-legend])) {
+	/* The legend follows the control cards at the same 0.5rem gap they keep between themselves
+	   (FrameControls' gap-2), in both views and at every height. */
+	.map-rail.desktop {
 		--map-rail-gap: 0.5rem;
-	}
-	@media (max-height: 52rem) {
-		.map-rail.desktop:has(:global([data-record-legend])) {
-			--map-rail-gap: 0.375rem;
-		}
 	}
 	.map-rail-scroll-cue {
 		position: sticky;
