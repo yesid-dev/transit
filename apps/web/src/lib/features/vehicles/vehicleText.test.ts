@@ -74,16 +74,16 @@ it.each([
 	expect(isFeedCode(id)).toBe(code);
 });
 
-it('says whose gap a missing fleet number is and labels the feed code as such', () => {
+it('labels a feed code as such without claiming the agency publishes no number', () => {
 	const agency = { name: 'Example Transit', frenchOf: 'de la Société Exemple' };
 	const code = '5af54e49-d005-4cbf-90e4-bc42b52593ad';
 	expect(vehicleHeading(undefined, code, agency, 'en')).toEqual({
 		title: 'Vehicle',
-		note: `Example Transit does not publish the number painted on this vehicle. ID in its live feed: ${code}`,
+		note: `ID in Example Transit’s live feed: ${code}`,
 	});
 	expect(vehicleHeading(undefined, code, agency, 'fr')).toEqual({
 		title: 'Véhicule',
-		note: `La Société Exemple ne publie pas le numéro inscrit sur ce véhicule. Identifiant dans son flux en direct\u00a0: ${code}`,
+		note: `Identifiant dans le flux en direct de la Société Exemple\u00a0: ${code}`,
 	});
 	// A published label or a painted number is the title, with nothing to explain.
 	expect(vehicleHeading('1204', code, agency, 'en')).toEqual({ title: 'Vehicle 1204', note: null });

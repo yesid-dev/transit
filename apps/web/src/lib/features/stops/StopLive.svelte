@@ -242,10 +242,7 @@
 								'Trips with no prediction are not listed.',
 								'Les trajets sans prévision ne sont pas affichés.',
 							)}
-							{#if !readings.rows.some(({ toward }) => toward)}{noHeadingNote(
-									agencyName(operator, page.data.provider),
-									locale,
-								)}{/if}
+							{#if !readings.rows.some(({ toward }) => toward)}{noHeadingNote(locale)}{/if}
 						</p>{/if}
 				{/snippet}
 			</RecordCard>

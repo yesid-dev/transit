@@ -7,6 +7,8 @@ import { noLiveStopNotices, noPublishedNotices, noticeCountEvidence } from './al
 import {
 	alertsNotPublished,
 	blocksNotPublished,
+	feedCodeNote,
+	feedCodesNote,
 	liveDataLate,
 	liveDataLateShort,
 	liveFeedNotPublishedForLine,
@@ -14,7 +16,7 @@ import {
 	livePredictionsNotPublished,
 	noHeadingNote,
 	noLiveFeedToCheck,
-	noticeEffectNotPublished,
+	noticeEffectNotListed,
 	onlyTimetableForStopLines,
 	realTimeNotPublishedForType,
 	roomOnBoardUnavailable,
@@ -82,6 +84,23 @@ describe('a service date Transit cannot show', () => {
 	});
 });
 
+// Rows and notices that lack a value do not say whose gap it is.
+it.each(['en', 'fr'] as const)(
+	'never says an agency does not publish what rows alone are missing (%s)',
+	(locale) => {
+		for (const sentence of [
+			feedCodesNote(agency, locale),
+			feedCodesNote(null, locale),
+			feedCodeNote(agency, '5af54e49', locale),
+			feedCodeNote(null, '5af54e49', locale),
+			noHeadingNote(locale),
+			noHeadingNote(locale, true),
+			noticeEffectNotListed(locale),
+		])
+			expect(sentence).not.toMatch(/publish|publie|publié/iu);
+	},
+);
+
 // A declared "des …" form is a plural subject: its verbs and possessives agree with it.
 describe('the French agreement with the agency', () => {
 	const one = { name: 'Exemple', frenchOf: 'de la Société Exemple' };
@@ -92,12 +111,6 @@ describe('the French agreement with the agency', () => {
 			(agency) => alertsNotPublished(agency, 'fr', true),
 			'La Société Exemple ne publie pas ses avis de service en données ouvertes. Ils sont affichés sur son site Web.',
 			'Les Transports Exemple ne publient pas leurs avis de service en données ouvertes. Ils sont affichés sur leur site Web.',
-		],
-		[
-			'notice effect',
-			(agency) => noticeEffectNotPublished(agency, 'fr'),
-			'La Société Exemple ne publie pas l’effet de ses avis.',
-			'Les Transports Exemple ne publient pas l’effet de leurs avis.',
 		],
 		[
 			'one line',
@@ -166,10 +179,10 @@ describe('the French agreement with the agency', () => {
 			'Les Transports Exemple ne publient qu’un horaire',
 		],
 		[
-			'no heading',
-			(agency) => noHeadingNote(agency, 'fr'),
-			'la direction de ses véhicules',
-			'la direction de leurs véhicules',
+			'feed codes',
+			(agency) => feedCodesNote(agency, 'fr'),
+			'le flux en direct de la Société Exemple',
+			'le flux en direct des Transports Exemple',
 		],
 		[
 			'room on board',

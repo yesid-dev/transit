@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { PublicCity } from '#lib/schemas/providers.ts';
 import { emptyFilterState, type FilterState } from '#lib/filters/index.ts';
 import type { Locale } from '#lib/i18n/index.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
@@ -101,6 +102,7 @@ function setup(
 		nearMeOrigin?: NearMeOrigin | null;
 		detail?: MapSelectionDetail | null;
 		camera?: MapReportCamera | null;
+		unpublishedVehicleFields?: string[];
 	} = {},
 ) {
 	const locale = options.locale ?? 'en';
@@ -199,7 +201,15 @@ function setup(
 		locale,
 		providerId: 'stm',
 		providerName: 'STM',
-		provider: null,
+		provider: options.unpublishedVehicleFields
+			? ({
+					labels: {
+						en: { city: 'Montreal', operator: 'STM' },
+						fr: { city: 'Montréal', operator: 'STM' },
+					},
+					unpublished_vehicle_fields: options.unpublishedVehicleFields,
+				} as unknown as PublicCity)
+			: null,
 		attribution: 'STM Open Data',
 		timeZone: 'America/Toronto',
 		staleCutoffS: 150,
@@ -359,6 +369,13 @@ describe('mapReportState', () => {
 		expect(h.state.camera).toBeNull();
 	});
 
+	it('blames the feed for a missing next stop only when the declaration says so', () => {
+		expect(setup({ unpublishedVehicleFields: ['occupancy'] }).state.nextStopFeedGap).toBeNull();
+		expect(setup({ unpublishedVehicleFields: ['stop'] }).state.nextStopFeedGap).toBe(
+			'STM’s feed does not give the next stop.',
+		);
+	});
+
 	it('computes peek readings, liveViewHref, nextStopFeedGap, nearby stops, and trip options', () => {
 		const h = setup({
 			locale: 'en',
@@ -374,7 +391,8 @@ describe('mapReportState', () => {
 		expect(h.state.peekReading(null, true)).toBe('Live · 3 vehicles');
 		expect(h.state.liveViewHref).toContain('provider=stm');
 		expect(h.state.liveViewHref).toContain('view=');
-		expect(h.state.nextStopFeedGap).toContain('STM');
+		// No vehicle carries a next stop, but no declaration says the feed gives none.
+		expect(h.state.nextStopFeedGap).toBeNull();
 
 		// Selected route exposes deduplicated live trip options.
 		h.setDetail({

@@ -311,7 +311,6 @@
 							noHeading={rows.some(({ toward }) => toward !== null)
 								? undefined
 								: noHeadingNote(
-										agencyName(operator, page.data.provider),
 										locale,
 										rows.every(({ stop }) => stop === null),
 									)}

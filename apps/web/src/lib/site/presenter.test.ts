@@ -880,18 +880,17 @@ it.each([
 it.each([
 	[
 		'en',
-		'OC Transpo’s feed does not say where a vehicle is heading.',
-		'OC Transpo’s feed does not say where a vehicle is heading or its next stop.',
+		'No direction is available for these vehicles right now.',
+		'No direction or next stop is available for these vehicles right now.',
 	],
 	[
 		'fr',
-		'Le flux d’OC Transpo n’indique pas la direction de ses véhicules.',
-		'Le flux d’OC Transpo n’indique ni la direction ni le prochain arrêt de ses véhicules.',
+		'La direction de ces véhicules n’est pas disponible en ce moment.',
+		'La direction et le prochain arrêt de ces véhicules ne sont pas disponibles en ce moment.',
 	],
-] as const)('says once that a feed gives no direction in %s', (locale, direction, both) => {
-	const oc = agencyName('OC Transpo', { download_licence: { source: { fr: 'd’OC Transpo' } } });
-	expect(noHeadingNote(oc, locale)).toBe(direction);
-	expect(noHeadingNote(oc, locale, true)).toBe(both);
+] as const)('says once that no direction is available in %s', (locale, direction, both) => {
+	expect(noHeadingNote(locale)).toBe(direction);
+	expect(noHeadingNote(locale, true)).toBe(both);
 });
 
 it.each([

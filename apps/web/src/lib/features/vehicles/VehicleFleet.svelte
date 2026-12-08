@@ -27,7 +27,7 @@
 		singularCount,
 		agencyName,
 		cityAgency,
-		fleetNumbersNotPublished,
+		feedCodesNote,
 		isFeedCode,
 		dateRange,
 		daysInService,
@@ -216,14 +216,14 @@
 	const reportedRows = $derived(recordRows.filter(({ state }) => state !== 'not_reporting'));
 	const silentRows = $derived(recordRows.filter(({ state }) => state === 'not_reporting'));
 	const silentCount = $derived(record?.reportingCounts?.didNotReport ?? silentRows.length);
-	// An agency that publishes no fleet numbers: the finder looks for IDs and says why.
+	// A list with only feed codes: the finder looks for IDs and says what a code is.
 	const codesOnly = $derived(
 		liveMode
 			? reporting.length > 0 &&
 					reporting.every((vehicle) => !vehicle.label && isFeedCode(vehicle.id))
 			: (record?.codesOnly ?? false),
 	);
-	const codesNote = $derived(codesOnly ? fleetNumbersNotPublished(agency, locale) : null);
+	const codesNote = $derived(codesOnly ? feedCodesNote(agency, locale) : null);
 	type LiveRow = (typeof liveRows)[number];
 	type RecordRow = (typeof recordRows)[number];
 	const routes = new SvelteMap<string, RouteFile | null>();
@@ -815,8 +815,8 @@
 					}}
 				/>
 				{@render moreAction?.()}
-				{#if !headings && operator}<p class="text-small text-muted-foreground">
-						{noHeadingNote(agencyName(operator, page.data.provider), locale)}
+				{#if !headings}<p class="text-small text-muted-foreground">
+						{noHeadingNote(locale)}
 					</p>{/if}
 			{:else}
 				{#if reportedRows.length}<RecordDataTable
