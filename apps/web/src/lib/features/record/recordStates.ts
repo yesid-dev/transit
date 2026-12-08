@@ -2,6 +2,8 @@ const states = {
 	no_live_data: { glyph: '⊘', en: 'No live data', fr: 'Aucune donnée en direct' },
 	not_measured: { glyph: '□', en: 'Not measured', fr: 'Non mesuré' },
 	not_published: { glyph: '□', en: 'Not published', fr: 'Non publié' },
+	// The agency's file carries the field and its value says it has no information.
+	no_information: { glyph: '⊘', en: 'No information', fr: 'Aucune information' },
 	too_few_to_judge: { glyph: '△', en: 'Too few to judge', fr: 'Trop peu de données pour conclure' },
 	low_coverage: {
 		glyph: '◐',

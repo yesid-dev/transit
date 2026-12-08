@@ -110,7 +110,19 @@ export function vehiclePositionsNotPublishedForLine(agency: AgencyName | null, l
 			);
 }
 
-/** The timetable leaves a stop's wheelchair boarding undeclared. */
+/**
+ * The timetable's wheelchair field says "no information" (GTFS 0): the agency's gap. With
+ * `stop`, for one stop; otherwise for everything the screen reads.
+ */
+export function noAccessibilityInformation(agency: AgencyName, locale: Locale, stop = false) {
+	return either(
+		locale,
+		`No accessibility information${stop ? ' for this stop' : ''} in ${possessive(agency.name)} timetable.`,
+		`Aucune information d’accessibilité${stop ? ' pour cet arrêt' : ''} dans l’horaire ${frenchAgency(agency).of}.`,
+	);
+}
+
+/** The timetable carries no wheelchair boarding value at all for a stop. */
 export function wheelchairBoardingNotDeclared(agency: AgencyName, locale: Locale) {
 	const who = frenchSubject(agency);
 	return either(

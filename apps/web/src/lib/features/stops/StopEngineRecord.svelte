@@ -42,6 +42,7 @@
 	import {
 		agencyName,
 		wheelchairBoardingNotDeclared,
+		noAccessibilityInformation,
 		dateRange,
 		delayReading,
 		methodEvidence,
@@ -66,7 +67,7 @@
 	import { stopErrorLink } from './stops.copy.ts';
 	import {
 		stopAccessibility,
-		stopBoardingNotPublished,
+		stopBoardingGap,
 		stopCitation,
 		stopComparison,
 		presentStopLead,
@@ -226,15 +227,19 @@
 	{:then result}
 		{@const boarding = answerOf(result)}
 		{#if boarding && boarding.form === 'measure'}
-			{@const notPublished = stopBoardingNotPublished(boarding)}
+			{@const boardingGap = stopBoardingGap(boarding)}
 			<FactRow
 				id="accessibility"
 				label={titleFor('accessibility')}
-				detail={notPublished ? wheelchairBoardingNotDeclared(agency, locale) : undefined}
+				detail={boardingGap === 'not_published'
+					? wheelchairBoardingNotDeclared(agency, locale)
+					: boardingGap === 'no_information'
+						? noAccessibilityInformation(agency, locale, true)
+						: undefined}
 				font="body"
 			>
-				{#if notPublished}
-					<StateMark state="not_published" {locale} />
+				{#if boardingGap}
+					<StateMark state={boardingGap} {locale} />
 				{:else}
 					{stopAccessibility(boarding, locale)}
 				{/if}

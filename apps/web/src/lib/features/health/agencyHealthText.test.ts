@@ -259,8 +259,8 @@ describe('what the agency publishes', () => {
 				],
 				[
 					'Accès en fauteuil roulant aux arrêts',
-					'Inconnu',
-					'Aucune information pour les 5\u202f778 arrêts desservis',
+					'Aucune information',
+					'Aucune information d’accessibilité dans l’horaire d’OC Transpo.',
 				],
 				[
 					'Accès en fauteuil roulant des trajets',
@@ -272,30 +272,50 @@ describe('what the agency publishes', () => {
 		);
 	});
 
-	it('says "Not published" for wheelchair access only when the timetable carries no value', () => {
-		const stops = (noInformation: number, noColumn: number) =>
-			publishingRows(
-				{
-					accessibility: accessibility({
-						trips_accessible: 0,
-						trips_not_accessible: 0,
-						trips_no_information: 0,
-						trips_not_published: 0,
-						stops_accessible: 0,
-						stops_not_accessible: 0,
-						stops_no_information: noInformation,
-						stops_not_published: noColumn,
-					}),
-					alertEffects: null,
-					completeness: completeness(1),
-				},
-				{ name: 'STM', frenchOf: 'de la STM' },
-				'en',
-			).find(({ id }) => id === 'stops')?.state;
-		expect(stops(0, 12)).toBe('not_published');
-		expect(stops(12, 0)).toBe('unknown');
-		expect(stops(4, 8)).toBe('unknown');
-	});
+	it.each([
+		[
+			'en',
+			['Not published', 'No information for any of 12 stops served'],
+			['No information', 'No accessibility information in STM’s timetable.'],
+			['Published', '9 of 12 stops served'],
+		],
+		[
+			'fr',
+			['Non publié', 'Aucune information pour les 12 arrêts desservis'],
+			['Aucune information', 'Aucune information d’accessibilité dans l’horaire de la STM.'],
+			['Publié', '9 sur 12 arrêts desservis'],
+		],
+	] as const)(
+		'tells a missing wheelchair column, "no information" and real values apart (%s)',
+		(locale, absent, noInformation, declared) => {
+			const stops = (yes: number, none: number, noColumn: number) => {
+				const row = publishingRows(
+					{
+						accessibility: accessibility({
+							trips_accessible: 0,
+							trips_not_accessible: 0,
+							trips_no_information: 0,
+							trips_not_published: 0,
+							stops_accessible: yes,
+							stops_not_accessible: 0,
+							stops_no_information: none,
+							stops_not_published: noColumn,
+						}),
+						alertEffects: null,
+						completeness: completeness(1),
+					},
+					{ name: 'STM', frenchOf: 'de la STM' },
+					locale,
+				).find(({ id }) => id === 'stops')!;
+				return spaces([publishStateText(row.state, locale), row.note]);
+			};
+			expect(stops(0, 0, 12)).toEqual(spaces(absent));
+			expect(stops(0, 12, 0)).toEqual(spaces(noInformation));
+			// Part "no information", part no value: the timetable still gives no information.
+			expect(stops(0, 4, 8)).toEqual(spaces(noInformation));
+			expect(stops(9, 3, 0)).toEqual(spaces(declared));
+		},
+	);
 
 	it('takes "Not published" for occupancy from the Engine, never from a measured zero', () => {
 		const occupancy = (completenessAnswer: ReturnType<typeof completeness>) =>

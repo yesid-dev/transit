@@ -13,6 +13,7 @@ import {
 	compactServiceDay,
 	countedUnit,
 	frenchAgency,
+	noAccessibilityInformation,
 	vehicleHours,
 	recordPercent,
 	recordRatio,
@@ -72,6 +73,7 @@ export function stopEventCoverage(answer: MeasureAnswer, locale: Locale) {
 function accessibilityRow(
 	id: 'stops' | 'trips',
 	result: EngineResult<RecordMeasure>,
+	agency: AgencyName,
 	locale: Locale,
 ): HealthRow {
 	const t = (en: string, fr: string) => choose(locale, en, fr);
@@ -101,17 +103,19 @@ function accessibilityRow(
 		countedUnit(value, id === 'stops' ? 'stop-served' : 'trip-scheduled', locale);
 	if (!total) return { id, label, state: 'unknown', note: null };
 	if (!declared)
-		return {
-			id,
-			label,
-			// "No information" is a value the timetable carries. Only a timetable with no value at all
-			// is "Not published".
-			state: noColumn === total ? 'not_published' : 'unknown',
-			note: t(
-				`No information for any of ${unit(total)}`,
-				`Aucune information pour les ${unit(total)}`,
-			),
-		};
+		// "No information" is a value the timetable carries. Only a timetable with no value at all
+		// is "Not published".
+		return noColumn === total
+			? {
+					id,
+					label,
+					state: 'not_published',
+					note: t(
+						`No information for any of ${unit(total)}`,
+						`Aucune information pour les ${unit(total)}`,
+					),
+				}
+			: { id, label, state: 'no_information', note: noAccessibilityInformation(agency, locale) };
 	return {
 		id,
 		label,
@@ -278,8 +282,8 @@ export function publishingRows(
 ): HealthRow[] {
 	return [
 		...alertRows(alertEffects, alertCount, agency, locale, declaration),
-		accessibilityRow('stops', accessibility, locale),
-		accessibilityRow('trips', accessibility, locale),
+		accessibilityRow('stops', accessibility, agency, locale),
+		accessibilityRow('trips', accessibility, agency, locale),
 		occupancyRow(completeness, locale),
 	];
 }

@@ -640,7 +640,7 @@ for (const width of [390, 1024, 1440]) {
 			const stops = publishes.getByRole('row').filter({
 				hasText: fr ? 'Accès en fauteuil roulant aux arrêts' : 'Wheelchair boarding at stops',
 			});
-			await expect(stops).toContainText(fr ? 'Inconnu' : 'Published');
+			await expect(stops).toContainText(fr ? 'Aucune information' : 'Published');
 			await expect(stops.getByText(fr ? 'État' : 'State', { exact: true })).toBeHidden();
 			if (fr) {
 				await expect(publishes).toContainText(

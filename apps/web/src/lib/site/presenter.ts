@@ -21,6 +21,7 @@ export {
 	livePredictionsNotPublished,
 	feedCodeNote,
 	feedCodesNote,
+	noAccessibilityInformation,
 	noLiveFeedToCheck,
 	noHeadingNote,
 	noNextStopNote,

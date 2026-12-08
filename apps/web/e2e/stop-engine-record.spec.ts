@@ -158,7 +158,9 @@ for (const width of [390, 1440]) {
 			await expect(main.locator('#delay')).toContainText(fr ? '0,5 min d’avance' : '0.5 min early');
 			await expect(main.locator('#delay')).toContainText(fr ? '6 min de retard' : '6 min late');
 			await expect(main.locator('#alerts')).toContainText(fr ? 'Non publié' : '3');
-			await expect(main.locator('#accessibility')).toContainText(fr ? 'Non publié' : 'Accessible');
+			await expect(main.locator('#accessibility')).toContainText(
+				fr ? 'Aucune information' : 'Accessible',
+			);
 			const aboutScope =
 				width === 1440
 					? page.getByRole('complementary', {
