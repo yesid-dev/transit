@@ -565,3 +565,31 @@ it.each(['desktop', 'mobile'] as const)(
 		}
 	},
 );
+
+it('uses the standard 12 px card stack gap on mobile map and keeps the compact 8 px gap on desktop map', () => {
+	const clock = frameClock(null, new Date('2026-11-25T12:00:00Z'));
+	const url = new URL('https://transit.example/map?frameMode=record&mapLayer=stops');
+	const stackClasses = (presentation: 'desktop' | 'mobile', extension?: typeof mapExtension) => {
+		const { container, unmount } = render(FrameControls, {
+			props: {
+				locale: 'en',
+				url,
+				clock,
+				frame: frameControlsState(url, clock, false, [3, 1]),
+				context: { presentation, closeSheet: vi.fn() },
+				extension,
+			},
+		});
+		const stack = container.querySelector('[data-frame-controls]')!;
+		const classes = [...stack.classList];
+		unmount();
+		return classes;
+	};
+
+	expect(stackClasses('desktop', mapExtension)).toContain('gap-2');
+	expect(stackClasses('desktop', mapExtension)).not.toContain('gap-3');
+	expect(stackClasses('mobile', mapExtension)).toContain('gap-3');
+	expect(stackClasses('mobile', mapExtension)).not.toContain('gap-2');
+	expect(stackClasses('mobile')).toContain('gap-3');
+	expect(stackClasses('desktop')).toContain('gap-3');
+});

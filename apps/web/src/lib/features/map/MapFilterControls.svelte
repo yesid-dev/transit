@@ -140,3 +140,19 @@
 		</Collapsible.Content>
 	</Collapsible.Root>
 </div>
+
+<style>
+	[data-map-reading-line-picker] {
+		container-type: inline-size;
+	}
+	/* Cap leading input inset in px so 200% text keeps room for the line placeholder. */
+	[data-map-reading-line-picker] :global(.combobox-input) {
+		padding-inline-start: min(0.75rem, 12px);
+	}
+	@container (inline-size < 14rem) {
+		[data-map-reading-line-picker] :global(.combobox-input) {
+			padding-inline-start: 8px;
+			padding-inline-end: var(--size-tap-min);
+		}
+	}
+</style>
