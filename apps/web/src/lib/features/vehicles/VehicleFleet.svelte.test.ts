@@ -232,3 +232,72 @@ it.each([
 		);
 	},
 );
+
+const codes = ['5af54e49-d005-4cbf-90e4-bc42b52593ad', '0a1baa3e-411b-440e-b3a1-9dd2bab42f9c'];
+
+it.each([
+	[
+		'en',
+		'Vehicle ID',
+		'Example Transit does not publish the numbers painted on its vehicles. Each code is the vehicle’s ID in its live feed.',
+		'The number painted on the vehicle.',
+	],
+	[
+		'fr',
+		'Identifiant du véhicule',
+		'Example Transit ne publie pas les numéros inscrits sur ses véhicules. Chaque code est l’identifiant du véhicule dans son flux en direct.',
+		'Le numéro inscrit sur le véhicule.',
+	],
+] as const)(
+	'searches by ID and says why when an agency publishes no fleet numbers (%s)',
+	async (locale, label, note, painted) => {
+		observePhoneSwitch(1024);
+		localeState.value = locale;
+		const date = '2026-11-08';
+		const view = fleetView(new URLSearchParams());
+		Object.assign(page, { url: new URL('https://transit.test/vehicles') });
+		const labels = { city: 'Exampleville', operator: 'Example Transit' };
+		render(VehicleFleet, {
+			data: {
+				city: 'example-city',
+				mode: 'record',
+				period: { from: date, to: date },
+				seoTitle: 'Vehicles',
+				view,
+				provider: { labels: { en: labels, fr: labels }, inputs: {} },
+				fleet: {
+					kind: 'answer',
+					answer: projectVehicleFleet(
+						{
+							form: 'series',
+							evidence: {
+								start_date: date,
+								end_date: date,
+								days_included: [date],
+								days_measured: [date],
+								days_not_measured: [],
+								cleaning_versions: [12],
+								method_version: 'test',
+								query_ms: 1,
+							},
+							coverage_note: null,
+							cells: codes.map((vehicle) => ({
+								key: { vehicle },
+								state: 'measured' as const,
+								state_text: { en: 'Measured', fr: 'Mesuré' },
+								value: { vehicle_days_in_service: 1 },
+								evidence: { days_included: [date], counts: { hours_in_service: 3, trips_run: 4 } },
+							})),
+						},
+						view,
+						locale,
+					),
+				},
+			} as unknown as FleetData,
+		});
+		await tick();
+		expect(screen.getByRole('searchbox', { name: label })).toBeInTheDocument();
+		expect(document.body).toHaveTextContent(note);
+		expect(document.body).not.toHaveTextContent(painted);
+	},
+);

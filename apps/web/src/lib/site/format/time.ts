@@ -97,6 +97,12 @@ export function recordDate(date: string, locale: Locale): string {
 	return formatDateKey(date, locale, true, 'day-first');
 }
 
+/** A service date with its kind of day: "6 Dec 2026 (Sunday)", "6 déc. 2026 (dimanche)". */
+export function datedDayType(date: string, dayType: string, locale: Locale): string {
+	const kind = locale === 'fr' ? dayType.toLocaleLowerCase('fr') : dayType;
+	return `${recordDate(date, locale)} (${kind})`;
+}
+
 export function compactServiceDay(date: string, locale: Locale): string {
 	return formatDateKey(date, locale, false, 'day-first');
 }

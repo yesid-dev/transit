@@ -1,5 +1,7 @@
 import {
+	fleetNumberNotPublished,
 	hoursReading,
+	isFeedCode,
 	liveStatusWords,
 	longDate,
 	minuteReading,
@@ -25,6 +27,23 @@ export const assignmentCaution = {
 	en: 'A vehicle’s lateness mostly reflects the lines and hours it is assigned to.',
 	fr: 'Le retard d’un véhicule reflète surtout les lignes et les heures qu’on lui confie.',
 };
+
+/**
+ * One vehicle's page title. A published label or a painted number names the vehicle; a feed code
+ * does not, so the title stays "Vehicle" and a note says whose gap that is and what the code is.
+ */
+export function vehicleHeading(
+	label: string | null | undefined,
+	id: string,
+	agency: AgencyName | null,
+	locale: Locale,
+): { title: string; note: string | null } {
+	const shown = label || (isFeedCode(id) ? null : id);
+	const vehicle = choose(locale, 'Vehicle', 'Véhicule');
+	return shown
+		? { title: `${vehicle} ${shown}`, note: null }
+		: { title: vehicle, note: fleetNumberNotPublished(agency, id, locale) };
+}
 
 export function vehicleBenchmarkText(share: number, locale: Locale) {
 	const percent = recordPercent(share, locale);

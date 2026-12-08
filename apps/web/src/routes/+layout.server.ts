@@ -1,3 +1,4 @@
+import { withFeedLanguages } from '#lib/site/providerDisplay.ts';
 import type { LayoutServerLoad } from './$types';
 import { waitUntil } from 'cloudflare:workers';
 import { redirect } from '@sveltejs/kit';
@@ -201,7 +202,7 @@ export const load: LayoutServerLoad = async (event) => {
 		loadSnapshots && selection.provider
 			? captureContext(selection.provider, lang, schedule, questionProxyOrigin())
 			: null;
-	const provider = selection.provider;
+	const provider = withFeedLanguages(selection.provider);
 	const lines = schedule ? patternLines(route, params, event.url, schedule) : null;
 	const patterns = schedule && lines ? linePatterns(schedule, lines) : undefined;
 	const sourceFrame =
@@ -228,6 +229,7 @@ export const load: LayoutServerLoad = async (event) => {
 		...(patterns ? { patterns } : {}),
 		lang,
 		...selection,
+		provider,
 		v1,
 		...(recordSourceDate ? { recordSourceDate } : {}),
 		loadSnapshots,

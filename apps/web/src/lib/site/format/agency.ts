@@ -6,12 +6,13 @@ import { frenchOf as elidedOf } from './french.ts';
  * ("de la Société …"), since the labels declare the city's form only. Without a declared form, the subject is the bare name and only the
  * conservative elision rule of `french.ts` applies: no article is ever guessed.
  */
-export type AgencyName = { name: string; frenchOf?: string | null };
+export type AgencyName = { name: string; frenchOf?: string | null; englishOnly?: boolean };
 
 /** What agency grammar reads from a provider: its labels and its declared licence source. */
 type ProviderVoice = {
 	labels: { en: { operator: string }; fr?: { city_of?: string | null } };
 	download_licence?: { source?: { fr: string } } | null;
+	feed_languages?: readonly string[];
 };
 
 /** An English possessive of a proper name: "Example Transit’s". */
@@ -24,11 +25,22 @@ export function cityAgency(provider: ProviderVoice | null | undefined): AgencyNa
 	return provider ? agencyName(provider.labels.en.operator, provider) : null;
 }
 
+/** A language tag whose primary subtag is English ("en", "en-CA"). */
+function isEnglish(tag: string) {
+	return tag.split('-')[0]?.toLowerCase() === 'en';
+}
+
 export function agencyName(
 	name: string,
-	provider?: Pick<ProviderVoice, 'download_licence'> | null,
+	provider?: Pick<ProviderVoice, 'download_licence' | 'feed_languages'> | null,
 ): AgencyName {
-	return { name, frenchOf: provider?.download_licence?.source?.fr ?? null };
+	const languages = provider?.feed_languages;
+	return {
+		name,
+		frenchOf: provider?.download_licence?.source?.fr ?? null,
+		// What the agency writes reaches a French page in English.
+		...(languages?.length && languages.every(isEnglish) ? { englishOnly: true } : {}),
+	};
 }
 
 /**

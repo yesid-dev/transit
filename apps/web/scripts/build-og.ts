@@ -31,7 +31,11 @@ const providers = readdirSync(providerDir)
 	.sort()
 	.map((file) => readProviderFile(resolve(providerDir, file)))
 	.filter((config) => config.active && config.publicEnabled)
-	.map((config) => PublicProviderSchema.pick({ id: true, labels: true }).parse(config));
+	.map((config) => ({
+		...PublicProviderSchema.pick({ id: true, labels: true }).parse(config),
+		// The languages the agency publishes its names and notices in.
+		feed_languages: config.feed_languages,
+	}));
 if (new Set(providers.map((provider) => provider.id)).size !== providers.length)
 	throw new Error('Duplicate public provider IDs');
 const outputs: Record<string, string> = {};

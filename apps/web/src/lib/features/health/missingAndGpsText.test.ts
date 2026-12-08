@@ -215,12 +215,19 @@ describe('missingAndGpsText', () => {
 
 		const fr = missingDataFacts(missingFixture, 'fr');
 		expect(fr.facts[2]?.label).toBe('Véhicule muet');
+		const english = JSON.stringify(
+			missingDataFacts(missingFixture, 'en').facts.map(({ label, detail }) => [label, detail]),
+		);
+		expect(english).toContain('Vehicle reported nothing');
+		expect(english).not.toMatch(/\bbus(es)?\b/i);
 		expect(fr.facts[3]?.label).toBe('Flux indisponible');
 		expect(fr.notice).toContain('90\u00a0%');
 	});
 
 	it('uses weekly buckets when at least 2 weeks are present', () => {
 		const trend = missingDataTrend(missingFixture, 'en');
+		expect(JSON.stringify(trend)).toContain('Vehicle reported nothing');
+		expect(JSON.stringify(trend)).not.toMatch(/\bBus\b/);
 		expect(trend?.granularity).toBe('week');
 		expect(trend?.busSilent).toHaveLength(2);
 		expect(trend?.feedDown).toHaveLength(2);
@@ -256,5 +263,43 @@ describe('missingAndGpsText', () => {
 		expect(summary.examples[0]?.vehicle).toBe('2204');
 		expect(summary.examples[0]?.id).toBe('2026-01-08-V-402-0');
 		expect(summary.examples[1]?.vehicle).toBe('V-101');
+	});
+});
+
+describe('counts of one and of several', () => {
+	const excluded = (days_below_min_coverage: number, locale: 'en' | 'fr') =>
+		missingDataFacts(
+			{ ...missingFixture, summary: { ...missingFixture.summary, days_below_min_coverage } },
+			locale,
+		).notice;
+
+	it('agrees both verbs of the excluded days note', () => {
+		expect(excluded(1, 'en')).toContain('and is excluded');
+		expect(excluded(2, 'en')).toContain('and are excluded');
+		expect(excluded(1, 'fr')).toContain('1 jour est tombé');
+		expect(excluded(1, 'fr')).toContain('et est exclu');
+		expect(excluded(2, 'fr')).toContain('2 jours sont tombés');
+		expect(excluded(2, 'fr')).toContain('et sont exclus');
+	});
+
+	it('speaks of one flagged position and one report without coordinates in the singular', () => {
+		const one = {
+			...gpsFixture,
+			summary: {
+				...gpsFixture.summary,
+				flagged_positions: 1,
+				flagged_share: null,
+				missing_coords: 1,
+			},
+		} as unknown as typeof gpsFixture;
+		expect(JSON.stringify(gpsIntegritySummary(one, 'en'))).toContain(
+			'1 vehicle position was flagged',
+		);
+		expect(JSON.stringify(gpsIntegritySummary(one, 'en'))).toContain(
+			'1 additional report had no coordinates',
+		);
+		const french = JSON.stringify(gpsIntegritySummary(one, 'fr'));
+		expect(french).toContain('1 position de véhicule a été relevée');
+		expect(french).toContain('1 autre signalement n’avait pas de coordonnées');
 	});
 });

@@ -32,7 +32,7 @@
 			? t('Weekly missing-data trend', 'Tendance hebdomadaire des données manquantes')
 			: t('Daily missing-data trend', 'Tendance quotidienne des données manquantes'),
 	);
-	const busSilentLabel = $derived(t('Bus reported nothing', 'Véhicule muet'));
+	const busSilentLabel = $derived(t('Vehicle reported nothing', 'Véhicule muet'));
 	const feedDownLabel = $derived(t('Feed was down', 'Flux indisponible'));
 	const totalMissingLabel = $derived(t('Total missing', 'Total manquant'));
 	const hoursLabel = $derived(t('Hours covered', 'Heures couvertes'));

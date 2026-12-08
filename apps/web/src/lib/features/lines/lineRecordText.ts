@@ -19,6 +19,7 @@ import { waitingReadingParts } from '#lib/features/record/waitingText.ts';
 import {
 	countedUnit,
 	frenchAgency,
+	singularCount,
 	recordPercent,
 	citeDates,
 	type AgencyName,
@@ -79,10 +80,13 @@ export function deliveryFinding(answer: RecordSeries, locale: Locale, agency?: A
 	const failures = tally(cancelled + missing, locale);
 	const a = tally(cancelled, locale);
 	const m = tally(missing, locale);
+	// French takes the singular for 0 and 1.
+	const french = (count: number, one: string, many: string) =>
+		singularCount(count, locale) ? one : many;
 	return choose(
 		locale,
 		`${failures} of ${total} scheduled trips did not run: ${a} cancelled by ${agency?.name ?? 'the agency'} and ${m} missing, with no vehicle and no notice.`,
-		`${failures} des ${total} trajets prévus n’ont pas été effectués\u00a0: ${a} annulés ${agency ? frenchAgency(agency).by : 'par la société de transport'} et ${m} manquants, sans véhicule ni avis.`,
+		`${failures} des ${total} trajets prévus ${french(cancelled + missing, 'n’a pas été effectué', 'n’ont pas été effectués')}\u00a0: ${a} ${french(cancelled, 'annulé', 'annulés')} ${agency ? frenchAgency(agency).by : 'par la société de transport'} et ${m} ${french(missing, 'manquant', 'manquants')}, sans véhicule ni avis.`,
 	);
 }
 

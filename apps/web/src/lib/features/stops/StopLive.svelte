@@ -126,6 +126,27 @@
 		: null}
 	{@const readings =
 		report && feed === 'live' ? stopLiveReadings(report, id, now, directions) : null}
+	<!-- With no prediction to list, one sentence says why, on the answer and on the card below. A
+	     live feed with nothing predicted is not "no live data". -->
+	{@const emptyState = !tripUpdatesPublished
+		? 'not_tracked'
+		: late
+			? 'not_reporting'
+			: scheduleOnly || !readings
+				? 'no_live_data'
+				: undefined}
+	{@const emptySentence = scheduleOnly
+		? onlyTimetableForStopLines(agency, locale)
+		: !tripUpdatesPublished
+			? livePredictionsNotPublished(agency, locale)
+			: late
+				? late.message
+				: readings
+					? t('No vehicle is predicted now.', 'Aucun véhicule n’est annoncé en ce moment.')
+					: t(
+							'Live predictions for this stop are temporarily unavailable.',
+							'Les prévisions en direct pour cet arrêt sont temporairement indisponibles.',
+						)}
 	{@const stamp = !tripUpdatesPublished
 		? undefined
 		: healthAge?.timestamp != null
@@ -171,19 +192,8 @@
 					{locale}
 					value={null}
 					time={stamp}
-					state={!tripUpdatesPublished ? 'not_tracked' : late ? 'not_reporting' : 'no_live_data'}
-					sentence={scheduleOnly
-						? onlyTimetableForStopLines(agency, locale)
-						: !tripUpdatesPublished
-							? livePredictionsNotPublished(agency, locale)
-							: late
-								? late.message
-								: readings
-									? t('No vehicle is predicted now.', 'Aucun véhicule n’est annoncé en ce moment.')
-									: t(
-											'Live predictions for this stop are temporarily unavailable.',
-											'Les prévisions en direct pour cet arrêt sont temporairement indisponibles.',
-										)}
+					state={emptyState}
+					sentence={emptySentence}
 				/>
 			{/if}
 		</div>
@@ -210,11 +220,13 @@
 						{now}
 						{patterns}
 					/>
+				{:else if late && !scheduleOnly}
+					<StateMark {locale} state="not_reporting" />
 				{:else}
-					<StateMark
-						{locale}
-						state={!tripUpdatesPublished ? 'not_tracked' : late ? 'not_reporting' : 'no_live_data'}
-					/>
+					<p>
+						{#if emptyState}<StateMark {locale} state={emptyState} hiddenLabel />{/if}
+						{emptySentence}
+					</p>
 				{/if}
 				{#snippet evidence()}
 					{#if readings?.rows.length}<p class="text-small text-muted-foreground">
@@ -224,7 +236,7 @@
 							)}
 							{#if readings.rows.some(({ delay }) => delay === null)}{t(
 									'“Delay unknown” means the feed does not give a usable delay for this stop.',
-									'« Retard inconnu » signifie que le flux ne donne pas de retard exploitable pour cet arrêt.',
+									'«\u00a0Retard inconnu\u00a0» signifie que le flux ne donne pas de retard exploitable pour cet arrêt.',
 								)}{/if}
 							{t(
 								'Trips with no prediction are not listed.',

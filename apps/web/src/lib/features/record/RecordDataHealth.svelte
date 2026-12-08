@@ -25,6 +25,7 @@
 	import { carryFrameState, recordStart } from '#lib/site/frameState.ts';
 	import { awaitingFirstRecordDay } from '#lib/site/dayOneRecord.ts';
 	import {
+		agencyName,
 		countedUnit,
 		compactServiceDay,
 		dateRange,
@@ -142,7 +143,10 @@
 	const term = $derived(overviewCopy[locale]);
 	const title = $derived(t('Data health', 'Santé des données'));
 	const agencyLabel = $derived(operator || subject);
-	const agency = $derived({ name: agencyLabel, frenchOf: operatorOf });
+	const agency = $derived({
+		...agencyName(agencyLabel, page.data.provider),
+		...(operatorOf ? { frenchOf: operatorOf } : {}),
+	});
 	const french = $derived(frenchAgency(agency));
 	// A plural agency takes a plural verb in French.
 	const publie = $derived(french.plural ? 'publient' : 'publie');
@@ -153,7 +157,7 @@
 		predictions: t('Arrival predictions', 'Prévisions d’arrivée'),
 		feeds: t('Feed checks and outages', 'Vérifications des flux et interruptions'),
 		missingData: t(
-			'Missing data: bus silent vs. feed down',
+			'Missing data: vehicle silent vs. feed down',
 			'Données manquantes\u00a0: véhicule muet ou flux indisponible',
 		),
 		gpsIntegrity: t('Vehicle position checks', 'Vérification des positions GPS'),

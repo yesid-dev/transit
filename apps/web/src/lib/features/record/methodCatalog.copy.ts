@@ -18,7 +18,7 @@ export const methodCopy = {
 			title: 'How Transit measures service',
 			paragraphs: [
 				'When trips are unconfirmed or stop counts fall below the minimum sample, Transit does not guess. It shows a range for unconfirmed trips, or Too few to judge when counts are too small.',
-				'On the Record page, the threshold explorer also lets you test stricter or wider early and late limits and optionally count announced cancelled stops as late, while keeping the canonical 1 minute early to 5 minutes late headline separate.',
+				'On the Record page, the threshold explorer also lets you test stricter or wider early and late limits and optionally count announced cancelled stops as late, while the main figure, 1 minute early to 5 minutes late, stays separate.',
 				'Transit also separates whose gap you see. Feeds an agency does not release are marked Not published, while data Transit did not receive is marked Missing.',
 			],
 		},
@@ -170,7 +170,7 @@ export const methodCopy = {
 		range: {
 			title: 'L’intervalle dans un classement',
 			counts:
-				'Pour les parts, l’intervalle indique où la vraie valeur se situerait le plus souvent; pour les centiles de retard, il montre la précision des tranches de calcul.',
+				'Pour les parts, l’intervalle indique où la vraie valeur se situerait le plus souvent\u00a0; pour les centiles de retard, il montre la précision des tranches de calcul.',
 			exclusions:
 				'Chaque classement fixe son propre échantillon minimal, et les mesures sans modèle d’incertitude fiable n’affichent aucun intervalle.',
 			limits:
@@ -179,9 +179,9 @@ export const methodCopy = {
 				calculation:
 					'Les classements de parts calculent un intervalle de Wilson à 95\u00a0% à partir de l’effectif (ou d’un effectif pondéré par la durée prévue pour les heures de service et par le temps-véhicule pour l’occupation). Les centiles de retard et de corridor utilisent la demi-largeur de classe autour de l’estimation (±7\u00a0s pour les classes de 15\u00a0s et ±2\u00a0s pour les classes de 5\u00a0s).',
 				ordering:
-					'Les classements de parts trient selon la borne prudente de l’intervalle de Wilson à 95\u00a0% (borne supérieure pour les parts à l’heure et les trajets effectués; borne inférieure pour les parts en avance, en retard, annulées, manquantes, rapprochées et pleines), tout en affichant la part observée exacte sur la ligne. Les égalités sont départagées par l’effectif décroissant, puis par l’identifiant. L’attente excédentaire, les taux d’interruptions et le total des minutes-véhicules perdues n’affichent aucun intervalle.',
+					'Les classements de parts trient selon la borne prudente de l’intervalle de Wilson à 95\u00a0% (borne supérieure pour les parts à l’heure et les trajets effectués\u00a0; borne inférieure pour les parts en avance, en retard, annulées, manquantes, rapprochées et pleines), tout en affichant la part observée exacte sur la ligne. Les égalités sont départagées par l’effectif décroissant, puis par l’identifiant. L’attente excédentaire, les taux d’interruptions et le total des minutes-véhicules perdues n’affichent aucun intervalle.',
 				caveat:
-					'Les passages aux arrêts d’un même trajet, les intervalles d’un même véhicule et les trajets d’un même véhicule peuvent être dépendants; cet intervalle à 95\u00a0% sert de guide plutôt que de garantie exacte.',
+					'Les passages aux arrêts d’un même trajet, les intervalles d’un même véhicule et les trajets d’un même véhicule peuvent être dépendants\u00a0; cet intervalle à 95\u00a0% sert de guide plutôt que de garantie exacte.',
 			},
 		},
 		statesTitle: 'Signification des états',

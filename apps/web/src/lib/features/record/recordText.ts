@@ -1,5 +1,5 @@
 import { intl, type Locale } from '#lib/i18n/index.ts';
-import { countedUnit, recordPercent, recordStamp } from '#lib/site/presenter.ts';
+import { countedUnit, recordPercent, recordStamp, singularCount } from '#lib/site/presenter.ts';
 import { recordState, recordStateFor } from './recordStates.ts';
 import type { RecordOutcome } from './recordOutcome.ts';
 import type {
@@ -238,7 +238,7 @@ export function partialDayNotice(
 				choose(
 					locale,
 					`Partial day: ${tally(hours.covered, locale)} of ${tally(hours.scheduled, locale)} scheduled service hours had live data.`,
-					`Journée partielle\u00a0: ${tally(hours.covered, locale)} des ${tally(hours.scheduled, locale)} heures de service prévues avaient des données en direct.`,
+					`Journée partielle\u00a0: ${tally(hours.covered, locale)} des ${tally(hours.scheduled, locale)} heures de service prévues ${singularCount(hours.covered, locale) ? 'avait' : 'avaient'} des données en direct.`,
 				),
 			);
 		} else if (hours.partial_days > 0) {
@@ -246,7 +246,7 @@ export function partialDayNotice(
 				choose(
 					locale,
 					`${tally(hours.partial_days, locale)} of ${tally(hours.days_evaluated, locale)} measured days had partial live data (under 90% of scheduled service hours).`,
-					`${tally(hours.partial_days, locale)} des ${tally(hours.days_evaluated, locale)} jours mesurés avaient des données en direct partielles (moins de 90\u00a0% des heures de service prévues).`,
+					`${tally(hours.partial_days, locale)} des ${tally(hours.days_evaluated, locale)} jours mesurés ${singularCount(hours.partial_days, locale) ? 'avait' : 'avaient'} des données en direct partielles (moins de 90\u00a0% des heures de service prévues).`,
 				),
 			);
 		}

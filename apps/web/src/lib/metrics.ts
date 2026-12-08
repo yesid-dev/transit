@@ -52,7 +52,7 @@ export const METRIC_SUMMARIES: Readonly<
 		anchor: 'p50-p90',
 		name: { fr: 'Retard médian et 90e centile', en: 'Median and 90th-percentile delay' },
 		oneLiner: {
-			fr: 'La médiane situe le centre des prévisions de retard rapportées; le 90e centile décrit leur partie haute. Il ne représente pas le retard maximal.',
+			fr: 'La médiane situe le centre des prévisions de retard rapportées\u00a0; le 90e centile décrit leur partie haute. Il ne représente pas le retard maximal.',
 			en: 'The median describes the centre of reported predicted delays; the 90th percentile describes their upper range. It is not the maximum delay.',
 		},
 	},
@@ -76,7 +76,7 @@ export const METRIC_SUMMARIES: Readonly<
 		anchor: 'regularity',
 		name: { fr: 'Régularité des intervalles (CV)', en: 'Headway regularity (CoV)' },
 		oneLiner: {
-			fr: 'La variabilité des intervalles entre apparitions de trajets dans le flux. Le CV augmente avec l’irrégularité; la part d’apparitions rapprochées estime les écarts inférieurs à la moitié de la médiane.',
+			fr: 'La variabilité des intervalles entre apparitions de trajets dans le flux. Le CV augmente avec l’irrégularité\u00a0; la part d’apparitions rapprochées estime les écarts inférieurs à la moitié de la médiane.',
 			en: 'Variation in the gaps between trips appearing in the feed. CoV rises with irregularity; the closely spaced share estimates gaps below half the median.',
 		},
 	},
@@ -135,7 +135,7 @@ export const METRIC_SUMMARIES: Readonly<
 		anchor: 'habits',
 		name: { fr: 'Scores horaires relatifs (7×24)', en: 'Relative hourly scores (7×24)' },
 		oneLiner: {
-			fr: 'Un score relatif par jour et heure au sein d’une ligne ou d’un arrêt. 1 désigne son plus grand score fourni, 0 un score fourni nul; une case vide est indisponible. Ce score ne mesure pas une probabilité de retard et ne compare pas les entités.',
+			fr: 'Un score relatif par jour et heure au sein d’une ligne ou d’un arrêt. 1 désigne son plus grand score fourni, 0 un score fourni nul\u00a0; une case vide est indisponible. Ce score ne mesure pas une probabilité de retard et ne compare pas les entités.',
 			en: 'A relative score for each weekday and hour within one line or stop. 1 is its highest supplied score, 0 a supplied zero score; a blank cell is unavailable. The score measures neither delay probability nor differences between entities.',
 		},
 	},
@@ -196,7 +196,7 @@ const SUPPLEMENTAL_METRIC_TIPS: Readonly<Record<SupplementalMetricKey, Supplemen
 	liveDelayPercentiles: {
 		anchor: 'metrics-provenance',
 		oneLiner: {
-			fr: 'Médiane et 90e centile des retards moyens issus des prévisions par trajet actuels, chaque agrégat de trajet ayant le même poids, arrondis à la minute. Valeur indisponible sans trajet mesuré; aucune pondération par les usagers.',
+			fr: 'Médiane et 90e centile des retards moyens issus des prévisions par trajet actuels, chaque agrégat de trajet ayant le même poids, arrondis à la minute. Valeur indisponible sans trajet mesuré\u00a0; aucune pondération par les usagers.',
 			en: 'Median and 90th percentile of current trip-average predicted delays, with equal weight per trip aggregate, rounded to whole minutes. Unavailable without measured trips; no passenger weighting.',
 		},
 	},
@@ -224,7 +224,7 @@ const SUPPLEMENTAL_METRIC_TIPS: Readonly<Record<SupplementalMetricKey, Supplemen
 	silentTrip: {
 		anchor: 'metrics-provenance',
 		oneLiner: {
-			fr: 'Les trajets prévus en circulation maintenant, hors métro, sans véhicule correspondant dans les données actuelles. Un trajet peut avoir émis plus tôt; son absence actuelle ne confirme pas une annulation.',
+			fr: 'Les trajets prévus en circulation maintenant, hors métro, sans véhicule correspondant dans les données actuelles. Un trajet peut avoir émis plus tôt\u00a0; son absence actuelle ne confirme pas une annulation.',
 			en: 'Scheduled non-metro trips running now with no matching vehicle in the current live data. A trip may have reported earlier; its current absence does not confirm a cancellation.',
 		},
 	},

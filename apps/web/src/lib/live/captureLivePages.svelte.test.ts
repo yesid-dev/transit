@@ -262,7 +262,7 @@ describe('StopLive capture-state parity with c30d15cf, not-published precedence 
 			report: tripReport(feed('trip_updates')),
 			tripUpdatesPublished: true,
 			oldState: 'live',
-			mark: 'no_live_data',
+			mark: null,
 			sentence: 'No vehicle is predicted now.',
 			stamp: 'Live · updated 10\u00a0s ago',
 		},
@@ -290,13 +290,14 @@ describe('StopLive capture-state parity with c30d15cf, not-published precedence 
 		});
 		const answer = view.container.querySelector('#stop-detail-departures')!;
 		const predictions = view.container.querySelector('[data-slot="stop-live-predictions"]')!;
-		expect(answer.querySelector('[data-record-state]')?.getAttribute('data-record-state')).toBe(
-			mark,
-		);
-		expect(
-			predictions.querySelector('[data-record-state]')?.getAttribute('data-record-state'),
-		).toBe(mark);
+		const markOf = (part: Element) =>
+			part.querySelector('[data-record-state]')?.getAttribute('data-record-state') ?? null;
+		expect(markOf(answer)).toBe(mark);
+		expect(markOf(predictions)).toBe(mark);
 		expect(answer.textContent).toContain(sentence);
+		// The card below says the same thing: a late feed by its mark, anything else in words.
+		if (mark !== 'not_reporting') expect(predictions.textContent).toContain(sentence);
+		expect(predictions.textContent).not.toMatch(/No live data|not tracked in this city/);
 		expect(answer.textContent).not.toMatch(/\bShowing\b/);
 		expect(answer.querySelector('[data-slot="stamp"]')?.textContent?.trim() ?? null).toBe(stamp);
 	});

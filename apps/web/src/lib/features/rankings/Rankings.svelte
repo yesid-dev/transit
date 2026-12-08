@@ -21,6 +21,7 @@
 	import { stopNameFallback } from '#lib/site/absence.ts';
 	import { carryFrameState, frameHref } from '#lib/site/frameState.ts';
 	import {
+		agencyName,
 		citationSource,
 		countedUnit,
 		dateRange,
@@ -32,6 +33,7 @@
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
+	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 	import AboutFiguresWaiting from '../home/AboutFiguresWaiting.svelte';
 	import RecordActionGroup from '../record/RecordActionGroup.svelte';
 	import CiteBlock from '../record/CiteBlock.svelte';
@@ -111,6 +113,10 @@
 	const measureLabel = $derived(measures[measure][locale]);
 	const by = $derived(`${t('by', 'par')} ${measureLabel.toLocaleLowerCase(locale)}`);
 	const listLabel = $derived(rankingLists[kind].label[locale]);
+	// The same source sentence as the other screens, with its English-only note on French pages.
+	const sourceLine = $derived(
+		operator ? overviewCopy[locale].feeds(agencyName(operator, page.data.provider)) : record.city,
+	);
 	const rowHeader = $derived(
 		{
 			line: t('Line', 'Ligne'),
@@ -906,7 +912,7 @@
 					label: t('About Transit', 'À propos de Transit'),
 				},
 			},
-			{ key: 'source', label: t('Source', 'Source'), text: operator ?? record.city },
+			{ key: 'source', label: t('Source', 'Source'), text: sourceLine },
 		]}
 	/>
 {/snippet}
@@ -1065,7 +1071,7 @@
 											label: t('About Transit', 'À propos de Transit'),
 										},
 									},
-									{ key: 'source', label: t('Source', 'Source'), text: operator ?? record.city },
+									{ key: 'source', label: t('Source', 'Source'), text: sourceLine },
 								]}
 							/>
 						{:then result}

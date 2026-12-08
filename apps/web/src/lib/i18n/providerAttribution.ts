@@ -1,5 +1,6 @@
 import { defineCopy, type Locale } from './copy';
 import type { PublicCity } from '#lib/schemas/providers.ts';
+import { frenchSpacing } from '#lib/site/format/french.ts';
 
 export const providerAttributionCopy = defineCopy({
 	fr: {
@@ -41,9 +42,9 @@ export function providerSourceAttribution(
 ): string | null {
 	const published = provider?.attribution ?? fallback?.attribution;
 	const id = provider?.id ?? fallback?.provider;
-	return (
+	const credit =
 		datedProviderAttribution(provider, locale, sourceDate) ??
 		provider?.download_licence?.attribution[locale] ??
-		(id && published ? providerAttribution(id, published, locale) : null)
-	);
+		(id && published ? providerAttribution(id, published, locale) : null);
+	return credit && locale === 'fr' ? frenchSpacing(credit) : credit;
 }

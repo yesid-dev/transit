@@ -51,7 +51,9 @@ it('renders a dated notice from the catalogue, including an unknown date in eith
 	expect(datedProviderAttribution(city, 'en', '2026-11-20')).toBe('Update: 2026-11-20.');
 	expect(datedProviderAttribution(city, 'en')).toBe('Update: unknown.');
 	expect(datedProviderAttribution(city, 'fr')).toBe('Mise à jour : inconnue.');
-	expect(providerSourceAttribution(city, 'fr', '2026-11-20')).toBe('Mise à jour : 2026-11-20.');
+	expect(providerSourceAttribution(city, 'fr', '2026-11-20')).toBe(
+		'Mise à jour\u00a0: 2026-11-20.',
+	);
 	expect(
 		providerSourceAttribution(
 			{
@@ -70,4 +72,20 @@ it('renders a dated notice from the catalogue, including an unknown date in eith
 		),
 	).toBe('From the city');
 	expect(datedProviderAttribution({ ...city, download_licence: undefined }, 'en')).toBeNull();
+});
+
+it('keeps French punctuation on its line in a published credit', () => {
+	const city = {
+		id: 'example',
+		download_licence: {
+			attribution: {
+				en: 'Source: Example Transit.',
+				fr: 'Source : Société Exemple « CC BY 4.0 ».',
+			},
+		},
+	} as unknown as Parameters<typeof providerSourceAttribution>[0];
+	expect(providerSourceAttribution(city, 'fr')).toBe(
+		'Source\u00a0: Société Exemple «\u00a0CC BY 4.0\u00a0».',
+	);
+	expect(providerSourceAttribution(city, 'en')).toBe('Source: Example Transit.');
 });

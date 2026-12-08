@@ -314,3 +314,81 @@ it('keeps the error link in About these figures once the record arrives', async 
 	const report = within(about).getByRole('link', { name: 'Vous avez vu une erreur\u00a0?' });
 	expect(report.getAttribute('href')).toMatch(/#about-transit$/u);
 });
+
+it.each([
+	['en', 'The record starts 13 Oct 2026.', 'Too little observed · Status known for 48.0% of 111'],
+	['fr', 'Le bilan commence le 13 octobre 2026.', 'Trop peu observé · État connu pour 48,0'],
+] as const)(
+	'says why the comparison and the trips are not measured (%s)',
+	async (locale, starts, thin) => {
+		// The record's second day: the two days before it are before the record starts.
+		const first = { from: '2026-10-13', to: '2026-10-14' };
+		const trips = {
+			...delivered,
+			state: 'not_measured' as const,
+			state_text: stateText.not_measured,
+			value: { trips_run: null },
+			evidence: {
+				...delivered.evidence,
+				share_eligible: 0.48,
+				low_coverage: true,
+				coverage_reason: 'insufficient_coverage' as const,
+			},
+		};
+		render(Overview, {
+			props: {
+				city: 'Montréal',
+				locale,
+				provider,
+				href,
+				record: {
+					period: first,
+					previous: previousPeriod(first),
+					punctuality: answer(measure()),
+					baseline: answer(measure('not_measured')),
+					delivery: answer(trips),
+					lines: answer(ranking),
+					stops: answer(ranking),
+				},
+			},
+		});
+		const record = screen.getByRole('article', { name: overviewCopy[locale].record });
+		const said = () => record.textContent!.replace(/[\u00a0\u202f]/gu, ' ');
+		await waitFor(() => expect(said()).toContain(starts));
+		expect(said()).toContain(thin);
+	},
+);
+
+// The two days before 13 and 14 October are the 11th and 12th; those before the 14th and 15th are
+// the 12th, before the record, and the 13th, its first day.
+const straddling = { from: '2026-10-14', to: '2026-10-15' };
+it.each([
+	['busy', { kind: 'busy' } as const, false],
+	['unreachable', { kind: 'unreachable' } as const, false],
+	['too few to judge', answer(measure('too_few_to_judge')), false],
+	['not measured', answer(measure('not_measured')), true],
+])(
+	'a comparison window that straddles the record start keeps its own state: %s',
+	async (_, baseline, blamesTheStart) => {
+		render(Overview, {
+			props: {
+				city: 'Montr\u00e9al',
+				locale: 'en',
+				provider,
+				href,
+				record: {
+					period: straddling,
+					previous: previousPeriod(straddling),
+					punctuality: answer(measure()),
+					baseline,
+					delivery: answer(delivered),
+					lines: answer(ranking),
+					stops: answer(ranking),
+				},
+			},
+		});
+		const record = screen.getByRole('article', { name: overviewCopy.en.record });
+		await waitFor(() => expect(record.textContent).toContain('12 to 13 Oct 2026'));
+		expect(record.textContent!.includes('The record starts')).toBe(blamesTheStart);
+	},
+);

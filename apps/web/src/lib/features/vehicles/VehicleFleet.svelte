@@ -27,6 +27,8 @@
 		singularCount,
 		agencyName,
 		cityAgency,
+		fleetNumbersNotPublished,
+		isFeedCode,
 		dateRange,
 		daysInService,
 		didNotReport,
@@ -213,6 +215,14 @@
 	const reportedRows = $derived(recordRows.filter(({ state }) => state !== 'not_reporting'));
 	const silentRows = $derived(recordRows.filter(({ state }) => state === 'not_reporting'));
 	const silentCount = $derived(record?.reportingCounts?.didNotReport ?? silentRows.length);
+	// An agency that publishes no fleet numbers: the finder looks for IDs and says why.
+	const codesOnly = $derived(
+		liveMode
+			? reporting.length > 0 &&
+					reporting.every((vehicle) => !vehicle.label && isFeedCode(vehicle.id))
+			: (record?.codesOnly ?? false),
+	);
+	const codesNote = $derived(codesOnly ? fleetNumbersNotPublished(agency, locale) : null);
 	type LiveRow = (typeof liveRows)[number];
 	type RecordRow = (typeof recordRows)[number];
 	const routes = new SvelteMap<string, RouteFile | null>();
@@ -652,7 +662,9 @@
 							'vehicles reported on a trip on these dates.',
 							'véhicules ont signalé une position pendant un trajet à ces dates.',
 						)
-				: t('Find a vehicle by its number.', 'Trouvez un véhicule par son numéro.')}
+				: codesOnly
+					? t('Find a vehicle by its ID.', 'Trouvez un véhicule par son identifiant.')
+					: t('Find a vehicle by its number.', 'Trouvez un véhicule par son numéro.')}
 			evidence={record
 				? {
 						sample,
@@ -763,7 +775,9 @@
 					presentation="frameless"
 					role="status"
 					title={view.query
-						? t('No matching vehicle number.', 'Aucun numéro de véhicule correspondant.')
+						? codesOnly
+							? t('No matching vehicle ID.', 'Aucun identifiant de véhicule correspondant.')
+							: t('No matching vehicle number.', 'Aucun numéro de véhicule correspondant.')
 						: t('No vehicles in this view.', 'Aucun véhicule dans cette vue.')}
 				/>
 			{:else if liveMode}
@@ -947,9 +961,15 @@
 				appliedValue: view.query,
 				immediate: liveMode,
 				holdSync: pending,
-				label: t('Vehicle number', 'Numéro de véhicule'),
-				placeholder: t('Vehicle number', 'Numéro de véhicule'),
-				description: t('The number painted on the vehicle.', 'Le numéro inscrit sur le véhicule.'),
+				label: codesOnly
+					? t('Vehicle ID', 'Identifiant du véhicule')
+					: t('Vehicle number', 'Numéro de véhicule'),
+				placeholder: codesOnly
+					? t('Vehicle ID', 'Identifiant du véhicule')
+					: t('Vehicle number', 'Numéro de véhicule'),
+				description:
+					codesNote ??
+					t('The number painted on the vehicle.', 'Le numéro inscrit sur le véhicule.'),
 				onApply: (value, replace) => navigate(value, selectedFilter, replace),
 			}}
 	bind:searchValue={query}

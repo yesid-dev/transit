@@ -55,7 +55,7 @@ LIMIT 15;`,
 	{
 		id: 'missing-data-split',
 		title: {
-			en: 'Bus silent vs. feed down',
+			en: 'Vehicle silent vs. feed down',
 			fr: 'Véhicule muet vs flux indisponible',
 		},
 		description: {
@@ -67,7 +67,7 @@ LIMIT 15;`,
   service_date,
   COUNT(*) AS scheduled_stops,
   COUNT(*) FILTER (WHERE delay_seconds IS NOT NULL) AS observed,
-  COUNT(*) FILTER (WHERE delay_seconds IS NULL AND coalesce(trip_exclusion_reason, '') != 'capture_gap') AS bus_silent,
+  COUNT(*) FILTER (WHERE delay_seconds IS NULL AND coalesce(trip_exclusion_reason, '') != 'capture_gap') AS vehicle_silent,
   COUNT(*) FILTER (WHERE delay_seconds IS NULL AND trip_exclusion_reason = 'capture_gap') AS feed_down
 FROM stop_events
 WHERE route_has_live_data
@@ -167,7 +167,7 @@ export function recordApiSnippet(
 	origin = OPEN_DATA_ORIGIN,
 ): string {
 	const safeCity = sanitizeCity(city);
-	return `# Missing data split (bus silent vs. feed down) + hours covered
+	return `# Missing data split (vehicle silent vs. feed down) + hours covered
 curl "${origin}/v2/${safeCity}/missing-data?from=${from}&to=${to}"
 
 # GPS position integrity diagnostics

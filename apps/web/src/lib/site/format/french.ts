@@ -19,6 +19,11 @@ const particle = /^(?:d(?:e|u|es)\s|d['’])/iu;
 // "Le Carrefour" and "Les Galeries" contract to "du" and "des" when the article belongs to the name.
 const contractingArticle = /^l(?:e|es)\s/iu;
 
+/** A published French sentence with its colon, semicolon and guillemets held to their words. */
+export function frenchSpacing(text: string): string {
+	return text.replace(/ (?=[:;?!»])|(?<=«) /gu, '\u00a0');
+}
+
 export function frenchStart(name: string): FrenchStart {
 	const text = name.trim();
 	if (!/^\p{L}/u.test(text) || unsureLetter.test(text)) return 'unsure';

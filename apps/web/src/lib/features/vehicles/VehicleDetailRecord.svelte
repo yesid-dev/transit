@@ -5,6 +5,7 @@
 	import {
 		agencyName,
 		cityAgency,
+		isFeedCode,
 		recordPercent,
 		reportingGapsReading,
 	} from '#lib/site/presenter.ts';
@@ -121,6 +122,11 @@
 		});
 	}
 	const term = $derived(overviewCopy[locale]);
+	// A feed code is not a vehicle's name: a sentence then says "this vehicle".
+	function vehicleNamed(label: string | undefined, before: string, otherwise: string) {
+		const shown = label ?? displayLabel ?? (data.id && !isFeedCode(data.id) ? data.id : null);
+		return shown ? `${before} ${shown}` : otherwise;
+	}
 	const voice = $derived(cityAgency(page.data.provider));
 	const untrackedSentence = $derived(untrackedVehiclesText(page.data.provider, locale));
 	const noReport = $derived(
@@ -284,8 +290,8 @@
 					<RecordAnswer
 						value={serviceDays.ratio}
 						sentence={t(
-							`${serviceDays.partial ? 'measured ' : ''}${serviceDays.total === 1 ? 'day' : 'days'} had vehicle ${answer.label ?? displayLabel ?? data.id} in service.`,
-							`${serviceDays.total < 2 ? 'jour' : 'jours'} ${serviceDays.partial ? (serviceDays.total < 2 ? 'mesuré ' : 'mesurés ') : ''}où le véhicule ${answer.label ?? displayLabel ?? data.id} était en service.`,
+							`${serviceDays.partial ? 'measured ' : ''}${serviceDays.total === 1 ? 'day' : 'days'} had ${vehicleNamed(answer.label, 'vehicle', 'this vehicle')} in service.`,
+							`${serviceDays.total < 2 ? 'jour' : 'jours'} ${serviceDays.partial ? (serviceDays.total < 2 ? 'mesuré ' : 'mesurés ') : ''}où ${vehicleNamed(answer.label, 'le véhicule', 'ce véhicule')} était en service.`,
 						)}
 						{locale}
 						{time}

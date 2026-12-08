@@ -46,6 +46,7 @@
 		delayReading,
 		methodEvidence,
 		noPublishedNotices,
+		onlyTimetableForStopLines,
 		citationSource,
 		pageCitation,
 		recordPercent,
@@ -83,6 +84,7 @@
 		record,
 		heading,
 		lineCount,
+		scheduleOnly = false,
 	}: {
 		stop: { id: string; name: string };
 		code?: string | null;
@@ -92,6 +94,8 @@
 		record: Ready<ReturnType<typeof loadStopRecord>>;
 		heading: Snippet;
 		lineCount: number;
+		/** Every line here is one the agency publishes no live data for, such as a metro. */
+		scheduleOnly?: boolean;
 	} = $props();
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	const agency = $derived(agencyName(operator, page.data.provider));
@@ -212,6 +216,35 @@
 
 {#snippet pending(answer: Awaitable<EngineResult<EngineAnswer>>, shape?: RecordWaiting)}
 	{#key answer}<RecordPending {locale} {answer} {shape} />{/key}
+{/snippet}
+
+{#snippet boardingFact()}
+	{#await answers.accessibility}
+		<FactRow id="accessibility" label={titleFor('accessibility')}>
+			{@render pending(answers.accessibility)}
+		</FactRow>
+	{:then result}
+		{@const boarding = answerOf(result)}
+		{#if boarding && boarding.form === 'measure'}
+			{@const notPublished = stopBoardingNotPublished(boarding)}
+			<FactRow
+				id="accessibility"
+				label={titleFor('accessibility')}
+				detail={notPublished ? wheelchairBoardingNotDeclared(agency, locale) : undefined}
+				font="body"
+			>
+				{#if notPublished}
+					<StateMark state="not_published" {locale} />
+				{:else}
+					{stopAccessibility(boarding, locale)}
+				{/if}
+			</FactRow>
+		{:else}
+			<FactRow id="accessibility" label={titleFor('accessibility')}>
+				{@render gap(result)}
+			</FactRow>
+		{/if}
+	{/await}
 {/snippet}
 
 {#snippet citation()}
@@ -372,10 +405,107 @@
 >
 	<RecordGroup class="gap-[var(--space-card-gap)]">
 		<div data-screen-intro>{@render heading()}</div>
-		{#if recorded}{@render recordCards()}{/if}
+		{#if recorded}
+			{#if scheduleOnly}{@render timetableOnly()}{:else}{@render recordCards()}{/if}
+		{/if}
 	</RecordGroup>
-	{#if recorded}{@render recordGroups()}{/if}
+	{#if recorded}
+		{#if scheduleOnly}
+			<!-- No figure can be measured here: the notices and the sources are what is left. -->
+			<RecordGroup class="gap-[var(--space-card-gap)]">{@render alertsCard()}</RecordGroup>
+			<RecordGroup class="gap-[var(--space-card-gap)]">
+				<div id="stop-rel-source">{@render about(null)}</div>
+			</RecordGroup>
+		{:else}
+			{@render recordGroups()}
+		{/if}
+	{/if}
 </div>
+
+{#snippet timetableOnly()}
+	<div class="stop-record-answer" data-slot="screen-answer">
+		<RecordAnswer
+			{locale}
+			value={null}
+			state="no_live_data"
+			sentence={onlyTimetableForStopLines(agency, locale)}
+		/>
+	</div>
+	<div id="accessibility-card" class="min-w-0">
+		<RecordCard title={t('At this stop', 'À cet arrêt')}>
+			<FactList leading={false}>{@render boardingFact()}</FactList>
+		</RecordCard>
+	</div>
+{/snippet}
+
+{#snippet alertsCard()}
+	<div id="alerts">
+		<RecordCard title={titleFor('alerts')} {stamp} interactive={!!officialAlertsUrl}>
+			{#snippet evidence()}
+				{@render evidenceFooter('alerts')}
+			{/snippet}
+			{#if !hasAlertFeed}
+				<p>
+					{alertsNotPublishedLine(
+						agencyName(operator, provider),
+						locale,
+						Boolean(officialAlertsUrl),
+					)}
+				</p>
+			{:else}
+				{#await answers.alerts}
+					{@render pending(answers.alerts, noticeShape)}
+				{:then result}
+					{@const rate = rateOf(result)}
+					{#if rate}
+						{@const count = rate.value.alerts}
+						{@const notices = groupAlertCards(
+							recordAlertCards(rate.evidence.alert_messages).filter((notice) =>
+								notice.stops.includes(stop.id),
+							),
+						)}
+						{#if count === 0}
+							<p>
+								{noPublishedNotices(
+									agencyName(operator, provider),
+									'stop',
+									locale,
+									!rate.evidence.days_not_measured.length &&
+										!rate.evidence.days_not_tracked?.length,
+								)}
+							</p>
+						{:else if notices.length}
+							<NoticeRows
+								cards={notices}
+								{locale}
+								timeZone={provider?.timezone}
+								stopName={(id) => (id === stop.id ? (name ?? stopCode) : id)}
+							/>
+						{:else if count != null}
+							<FactList leading={false}>
+								<FactRow label={t('Distinct notices', 'Avis distincts')}
+									>{tally(count, locale)}</FactRow
+								>
+							</FactList>
+						{:else}
+							<StateMark state="unknown" {locale} />
+						{/if}
+					{:else if outcomeOf(result).kind === 'not_tracked'}
+						<p>{alertsNotTrackedOnDates(agencyName(operator, provider), locale)}</p>
+					{:else}{@render gap(result, noticeShape)}{/if}
+				{/await}
+			{/if}
+			{#snippet links()}
+				{#if officialAlertsUrl}
+					<a
+						class="inline-flex min-h-11 items-center text-primary underline"
+						href={officialAlertsUrl}>{officialAlertsLabel(locale)}</a
+					>
+				{/if}
+			{/snippet}
+		</RecordCard>
+	</div>
+{/snippet}
 
 {#snippet recordCards()}
 	<div id="punctuality" class="stop-record-answer" data-slot="screen-answer">
@@ -452,34 +582,7 @@
 									{delayReading(measure.value.p90_delay, locale)}
 								</FactRow>
 							{/if}
-							{#await answers.accessibility}
-								<FactRow id="accessibility" label={titleFor('accessibility')}>
-									{@render pending(answers.accessibility)}
-								</FactRow>
-							{:then result}
-								{@const boarding = answerOf(result)}
-								{#if boarding && boarding.form === 'measure'}
-									{@const notPublished = stopBoardingNotPublished(boarding)}
-									<FactRow
-										id="accessibility"
-										label={titleFor('accessibility')}
-										detail={notPublished
-											? wheelchairBoardingNotDeclared(agency, locale)
-											: undefined}
-										font="body"
-									>
-										{#if notPublished}
-											<StateMark state="not_published" {locale} />
-										{:else}
-											{stopAccessibility(boarding, locale)}
-										{/if}
-									</FactRow>
-								{:else}
-									<FactRow id="accessibility" label={titleFor('accessibility')}>
-										{@render gap(result)}
-									</FactRow>
-								{/if}
-							{/await}
+							{@render boardingFact()}
 						</FactList>
 					{/snippet}
 					{#if result === undefined}
@@ -704,72 +807,7 @@
 			<StopDelivered {locale} {stamp} answer={record.delivery} />
 		</div>
 
-		<div id="alerts">
-			<RecordCard title={titleFor('alerts')} {stamp} interactive={!!officialAlertsUrl}>
-				{#snippet evidence()}
-					{@render evidenceFooter('alerts')}
-				{/snippet}
-				{#if !hasAlertFeed}
-					<p>
-						{alertsNotPublishedLine(
-							agencyName(operator, provider),
-							locale,
-							Boolean(officialAlertsUrl),
-						)}
-					</p>
-				{:else}
-					{#await answers.alerts}
-						{@render pending(answers.alerts, noticeShape)}
-					{:then result}
-						{@const rate = rateOf(result)}
-						{#if rate}
-							{@const count = rate.value.alerts}
-							{@const notices = groupAlertCards(
-								recordAlertCards(rate.evidence.alert_messages).filter((notice) =>
-									notice.stops.includes(stop.id),
-								),
-							)}
-							{#if count === 0}
-								<p>
-									{noPublishedNotices(
-										agencyName(operator, provider),
-										'stop',
-										locale,
-										!rate.evidence.days_not_measured.length &&
-											!rate.evidence.days_not_tracked?.length,
-									)}
-								</p>
-							{:else if notices.length}
-								<NoticeRows
-									cards={notices}
-									{locale}
-									timeZone={provider?.timezone}
-									stopName={(id) => (id === stop.id ? (name ?? stopCode) : id)}
-								/>
-							{:else if count != null}
-								<FactList leading={false}>
-									<FactRow label={t('Distinct notices', 'Avis distincts')}
-										>{tally(count, locale)}</FactRow
-									>
-								</FactList>
-							{:else}
-								<StateMark state="unknown" {locale} />
-							{/if}
-						{:else if outcomeOf(result).kind === 'not_tracked'}
-							<p>{alertsNotTrackedOnDates(agencyName(operator, provider), locale)}</p>
-						{:else}{@render gap(result, noticeShape)}{/if}
-					{/await}
-				{/if}
-				{#snippet links()}
-					{#if officialAlertsUrl}
-						<a
-							class="inline-flex min-h-11 items-center text-primary underline"
-							href={officialAlertsUrl}>{officialAlertsLabel(locale)}</a
-						>
-					{/if}
-				{/snippet}
-			</RecordCard>
-		</div>
+		{@render alertsCard()}
 	</RecordGroup>
 	<RecordGroup class="gap-[var(--space-card-gap)]">
 		<div id="stop-rel-source">

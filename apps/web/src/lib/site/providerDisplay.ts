@@ -20,6 +20,15 @@ export function frenchCityForm(
 	return publishedNetwork(provider.id)?.labels.fr.city_of.trim() || null;
 }
 
+/** The city with the languages its agency publishes in, from the declarations of this build. */
+export function withFeedLanguages<T extends { id: string }>(
+	provider: T | null | undefined,
+): (T & { feed_languages?: string[] }) | null {
+	if (!provider) return null;
+	const published = publishedNetwork(provider.id)?.feed_languages;
+	return published ? { ...provider, feed_languages: published } : provider;
+}
+
 export function providerDisplayNames(
 	provider: { id: string; labels: PublicProvider['labels'] } | null | undefined,
 	locale: Locale,

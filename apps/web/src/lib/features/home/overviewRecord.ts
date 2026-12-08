@@ -14,6 +14,7 @@ import type { DateWindow } from '#lib/record/window.ts';
 import {
 	rateStateText,
 	coverageText,
+	insufficientRecordCoverage,
 	presentRecordLead,
 	tally,
 	unansweredText,
@@ -167,8 +168,20 @@ export function overviewState(result: EngineResult<MeasureAnswer>, locale: Local
 		detail:
 			state === 'too_few_to_judge' && count != null
 				? sampleDetails([count], isTrips ? 'trip' : 'event', minimum, locale)
-				: undefined,
+				: insufficientRecordCoverage(answer)
+					? thinCoverage(answer.evidence, locale)
+					: undefined,
 	};
+}
+
+/** Why a figure under the minimum coverage is not measured: how little was observed. */
+function thinCoverage(evidence: MeasureAnswer['evidence'], locale: Locale) {
+	return [
+		locale === 'fr' ? 'Trop peu observé' : 'Too little observed',
+		coverageText({ ...evidence, low_coverage: false }, locale),
+	]
+		.filter(Boolean)
+		.join(' · ');
 }
 
 function sampleDetails(

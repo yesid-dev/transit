@@ -27,6 +27,15 @@ export function liveStatusWords(
 	return { label: status === 'early' ? copy.early(magnitude) : copy.late(magnitude) };
 }
 
+/**
+ * Whether an id is a code from the agency's feed (a UUID, a vehicle identification number or a long
+ * serial) and not a number painted on a vehicle, which riders read in a handful of characters.
+ */
+export function isFeedCode(id: string): boolean {
+	const digits = id.match(/\d/gu)?.length ?? 0;
+	return (id.length >= 10 && digits >= 4) || /^\d{8,}$/u.test(id);
+}
+
 export function liveDelayLabels(locale: Locale) {
 	const { band, delayUnknown } = transitTerms[locale];
 	return { early: band.early, on_time: band.onTime, late: band.late, unknown: delayUnknown };

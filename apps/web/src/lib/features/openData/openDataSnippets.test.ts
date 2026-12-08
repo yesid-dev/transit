@@ -99,4 +99,11 @@ describe('openDataSnippets', () => {
 			'line,note\r\n80,"hello, ""world"""\r\n',
 		);
 	});
+
+	it('says vehicle, never bus, in the words and columns a visitor reads', () => {
+		const split = BROWSER_STARTER_QUERIES.find(({ id }) => id === 'missing-data-split')!;
+		expect(split.title.en).toBe('Vehicle silent vs. feed down');
+		expect(split.sql).toContain('AS vehicle_silent');
+		expect(recordApiSnippet('stm', '2026-12-01', '2026-12-02')).not.toMatch(/\bbus\b/i);
+	});
 });

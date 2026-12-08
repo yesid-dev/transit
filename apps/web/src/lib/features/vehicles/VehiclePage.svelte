@@ -23,7 +23,7 @@
 	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import VehicleLive from './VehicleLive.svelte';
 	import { vehicleHref } from './vehicleLinks.ts';
-	import { vehicleLines } from './vehicleText.ts';
+	import { vehicleHeading, vehicleLines } from './vehicleText.ts';
 
 	let {
 		data,
@@ -46,12 +46,13 @@
 			clearHash: true,
 		}),
 	);
-	const baseDisplayLabel = $derived(data.vehicleLabel ?? data.id);
-	const title = $derived(
-		baseDisplayLabel
-			? t(`Vehicle ${baseDisplayLabel}`, `Véhicule ${baseDisplayLabel}`)
-			: data.seoTitle,
-	);
+	/** The title and note for the label a reading brought, if any. */
+	function named(label?: string | null) {
+		return data.id
+			? vehicleHeading(label ?? data.vehicleLabel, data.id, cityAgency(data.provider), locale)
+			: { title: data.seoTitle, note: null };
+	}
+	const title = $derived(named().title);
 	const notTrackedLive = $derived(vehicleTrackingDisabled(data.provider));
 	const display = transitDisplay();
 	const operator = $derived(data.provider?.labels[locale].operator);
@@ -60,10 +61,6 @@
 	);
 	const lineAnswer = $derived(data.sections.find(({ section }) => section === 'lines')?.answer);
 	const recordHref = $derived(frameHref(pinned, { mode: 'record', period: data.period }));
-	function vehicleTitle(label: string | null | undefined) {
-		const shown = label ?? baseDisplayLabel;
-		return shown ? t(`Vehicle ${shown}`, `Véhicule ${shown}`) : data.seoTitle;
-	}
 	function mostlyOnLine(line: string) {
 		const { number, name } = display.lineName(line);
 		const label = [number ?? line, name && name !== number ? name : null].filter(Boolean).join(' ');
@@ -73,9 +70,10 @@
 	}
 </script>
 
-{#snippet heading(subtitle: string | undefined, resolvedTitle?: string)}
+{#snippet heading(subtitle: string | undefined, label?: string | null)}
+	{@const shown = named(label)}
 	<ScreenTitle
-		title={resolvedTitle ?? title}
+		title={shown.title}
 		{subtitle}
 		back={{
 			href: vehicleHref('/vehicles', pinned, locale, data.city),
@@ -83,6 +81,7 @@
 		}}
 		dot={false}
 	/>
+	{#if shown.note}<p class="mt-1 text-small break-words text-muted-foreground">{shown.note}</p>{/if}
 {/snippet}
 
 {#snippet recordTitle()}
@@ -99,10 +98,7 @@
 			serviceResult?.kind === 'answer' && 'label' in serviceResult.answer
 				? serviceResult.answer.label
 				: undefined}
-		{@render heading(
-			typeof line === 'string' ? mostlyOnLine(line) : operator,
-			vehicleTitle(recordLabel),
-		)}
+		{@render heading(typeof line === 'string' ? mostlyOnLine(line) : operator, recordLabel)}
 	{/await}
 {/snippet}
 
@@ -116,7 +112,7 @@
 					.filter(Boolean)
 					.join(', ')
 			: operator,
-		vehicleTitle(liveLabel),
+		liveLabel,
 	)}
 {/snippet}
 
@@ -147,7 +143,7 @@
 								{data}
 								{locale}
 								{title}
-								displayLabel={baseDisplayLabel}
+								displayLabel={data.vehicleLabel}
 								url={pinned}
 								trackingDisabled={notTrackedLive}
 								titleBlock={recordTitle}

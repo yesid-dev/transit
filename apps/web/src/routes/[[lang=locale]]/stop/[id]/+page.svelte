@@ -107,6 +107,7 @@
 			record={stopRecord}
 			{heading}
 			lineCount={data.stopLines.length}
+			scheduleOnly={data.scheduleOnly}
 		/>
 	{:else}
 		<!-- No record period yet: the stop's title, which carries the first-day card. -->

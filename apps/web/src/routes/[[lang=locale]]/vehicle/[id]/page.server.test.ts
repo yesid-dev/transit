@@ -8,15 +8,15 @@ vi.mock('#lib/server/engine.ts', () => ({
 	getCachedVehicleIndex,
 }));
 
-function loadVehicle(id: string) {
+function loadVehicle(id: string, lang: 'en' | 'fr' = 'en') {
 	const url = new URL('https://transit.yesid.dev/vehicle/' + id + '?frameMode=live');
 	return load({
-		params: { id },
+		params: { id, ...(lang === 'fr' ? { lang } : {}) },
 		url,
 		request: new Request(url),
 		parent: async () => ({
 			providerId: 'stm',
-			lang: 'en',
+			lang,
 			provider: { inputs: { vehicle_positions: false } },
 		}),
 	} as unknown as Parameters<typeof load>[0]);
@@ -55,4 +55,16 @@ it('resolves display label from vehicleIdentity without an extra search-index lo
 		seoTitle: 'Vehicle 2204',
 	});
 	expect(getCachedVehicleIndex).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+	['en', 'Vehicle ID 5af54e49-d005-4cbf-90e4-bc42b52593ad'],
+	['fr', 'Véhicule, identifiant 5af54e49-d005-4cbf-90e4-bc42b52593ad'],
+] as const)('titles a feed code as an identifier (%s)', async (lang, title) => {
+	const id = '5af54e49-d005-4cbf-90e4-bc42b52593ad';
+	getCachedVehicleIndex.mockResolvedValueOnce({
+		kind: 'answer',
+		answer: { vehicle_state: 'ready', vehicles: [{ id }] },
+	});
+	await expect(loadVehicle(id, lang)).resolves.toMatchObject({ seoTitle: title });
 });
