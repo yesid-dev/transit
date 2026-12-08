@@ -266,14 +266,14 @@
 										type="button"
 										variant="outline"
 										size="sm"
-										class="min-h-11 min-w-11 max-w-full gap-2 px-2 text-start"
+										class="min-h-11 min-w-11 max-w-full gap-[min(0.5rem,8px)] px-[min(0.5rem,8px)] text-start [overflow-wrap:break-word]"
 										wrap
 										aria-label={name ? `${remove}, ${name}` : remove}
 										onclick={() => void removeRoute(route)}
 									>
 										<RoutePlate code={route.short} />
 										{#if name}
-											<span class="min-w-0 [overflow-wrap:anywhere]">{name}</span>
+											<span class="min-w-0 [overflow-wrap:break-word]">{name}</span>
 										{/if}
 										<span class="shrink-0" aria-hidden="true">×</span>
 									</Button>
@@ -299,7 +299,7 @@
 						<div class="mf-chips mf-entity-chips">
 							<CheckboxRow
 								type="button"
-								class="mf-chip"
+								class="mf-chip h-auto"
 								data-on={!!store.state.showOutOfService}
 								checked={!!store.state.showOutOfService}
 								onCheckedChange={() => store.toggleOutOfService()}
@@ -308,7 +308,7 @@
 							{#each entityOptions as item (item.kind)}
 								<CheckboxRow
 									type="button"
-									class="mf-chip mf-shape-chip"
+									class="mf-chip mf-shape-chip h-auto"
 									data-on={visibleMarkers.includes(item.kind)}
 									aria-label={item.label}
 									checked={visibleMarkers.includes(item.kind)}
@@ -334,7 +334,7 @@
 								{#each alertOptions as item (item.kind)}
 									<CheckboxRow
 										type="button"
-										class="mf-chip mf-alert-chip"
+										class="mf-chip mf-alert-chip h-auto"
 										data-on={store.alerts.includes(item.kind)}
 										checked={store.alerts.includes(item.kind)}
 										style="--chip:var(--dataviz-severity-high)"
@@ -445,7 +445,7 @@
 							{#each STATUS_CODES as code (code)}
 								<CheckboxRow
 									type="button"
-									class="mf-chip"
+									class="mf-chip h-auto"
 									data-on={store.status.includes(code)}
 									aria-label={mapStatusLabel(locale, code)}
 									checked={store.status.includes(code)}
@@ -475,7 +475,7 @@
 								{#each OCCUPANCY_CODES as code (code)}
 									<CheckboxRow
 										type="button"
-										class="mf-chip"
+										class="mf-chip h-auto"
 										data-on={store.occupancy.includes(code)}
 										aria-label={OCCUPANCY_LABELS[locale][code]}
 										checked={store.occupancy.includes(code)}

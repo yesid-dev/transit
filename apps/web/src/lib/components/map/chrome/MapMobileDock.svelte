@@ -211,7 +211,7 @@
 			{detents}
 			bind:detent
 			{handleLabel}
-			class="max-h-dvh overflow-hidden p-4 data-[detent=peek]:py-2 data-[detent=full]:z-[calc(var(--z-nav)+1)]"
+			class="max-h-dvh overflow-hidden p-[min(1rem,16px)] data-[detent=peek]:py-[min(0.5rem,8px)] data-[detent=full]:z-[calc(var(--z-nav)+1)]"
 			data-slot="map-mobile-sheet"
 			data-map-sheet-mode={sheetMode}
 			data-ripple-exempt
@@ -222,14 +222,24 @@
 			<Tabs
 				value={effectivePanel}
 				onValueChange={handlePanelChange}
-				class="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-2"
+				class="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-[min(0.5rem,8px)]"
 			>
 				<TabsList
-					class="grid h-auto w-full grid-flow-col auto-cols-[minmax(max-content,1fr)] overflow-x-auto overscroll-x-contain"
+					class="flex h-auto w-full flex-wrap gap-[min(0.25rem,4px)] p-[min(0.25rem,4px)]"
 					aria-label={panelAriaLabel}
 				>
-					<TabsTrigger value="primary" class="min-h-11">{listTabLabel}</TabsTrigger>
-					<TabsTrigger value="secondary" class="min-h-11">{secondaryTabLabel}</TabsTrigger>
+					<TabsTrigger
+						value="primary"
+						class="min-w-fit flex-[1_1_0%] whitespace-normal px-[min(0.75rem,12px)] py-[min(0.5rem,6px)] leading-tight"
+					>
+						{listTabLabel}
+					</TabsTrigger>
+					<TabsTrigger
+						value="secondary"
+						class="min-w-fit flex-[1_1_0%] whitespace-normal px-[min(0.75rem,12px)] py-[min(0.5rem,6px)] leading-tight"
+					>
+						{secondaryTabLabel}
+					</TabsTrigger>
 				</TabsList>
 				<TabsContent value="primary" class="grid min-h-0 grid-rows-[minmax(0,1fr)]">
 					{@render primaryPanel()}

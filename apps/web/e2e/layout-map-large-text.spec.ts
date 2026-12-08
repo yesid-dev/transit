@@ -2,7 +2,7 @@ import { expect, type Locator } from '@playwright/test';
 import { test } from './layout-test';
 import { closedCardHeaders } from './closed-rail-cards';
 import { closeCompactFrameControls, openFrameControls } from './frame-controls';
-import { openMapControls } from './map-frame-controls';
+import { openMapControls, openMapLegend } from './map-frame-controls';
 
 /** Every card part that crosses the sheet or its card, or clips its own content. */
 function edgeDefects(sheet: Locator) {
@@ -363,4 +363,185 @@ for (const locale of ['en', 'fr'] as const)
 			}
 		}
 		await closeCompactFrameControls(page, locale);
+	});
+
+for (const locale of ['en', 'fr'] as const)
+	test(`${locale} bottom-sheet tabs fit without wasting sheet content at 200% text, and out-of-service row grows with its label @layout`, async ({
+		page,
+		viewport,
+	}) => {
+		const prefix = locale === 'fr' ? '/fr' : '';
+
+		// 1. Out-of-service row grows with its 2-line label at 390 px 200% text (Live).
+		await page.setViewportSize({ width: 390, height: viewport!.height });
+		await page.goto(`${prefix}/map?provider=stm`, { waitUntil: 'networkidle' });
+		await openMapControls(page);
+		const mobileControls = page.locator(
+			'[data-slot="surface-rail-mobile"] [data-frame-controls="mobile"]',
+		);
+		const mobileTrigger = mobileControls.locator('[data-map-filter-trigger]');
+		if ((await mobileTrigger.getAttribute('aria-expanded')) !== 'true') {
+			await mobileTrigger.click();
+		}
+		await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+		await page.evaluate(() => document.fonts.ready);
+
+		const oosRow = mobileControls.getByRole('checkbox', {
+			name: locale === 'fr' ? 'Véhicules hors service' : 'Out-of-service vehicles',
+			exact: true,
+		});
+		await expect(oosRow).toBeVisible();
+		const oosGeometry = await oosRow.evaluate((button) => {
+			const box = button.getBoundingClientRect();
+			const content = button.querySelector('.dashboard-checkbox-content')!;
+			const contentBox = content.getBoundingClientRect();
+			return {
+				btnH: Math.round(box.height * 10) / 10,
+				contentH: Math.round(contentBox.height * 10) / 10,
+				topOverflow: Math.round(Math.max(0, box.top - contentBox.top) * 10) / 10,
+				bottomOverflow: Math.round(Math.max(0, contentBox.bottom - box.bottom) * 10) / 10,
+				scrollOverflow: button.scrollHeight - button.clientHeight,
+			};
+		});
+		expect
+			.soft(
+				oosGeometry.topOverflow,
+				`${locale} 390px 200% out-of-service label overflows top (${oosGeometry.contentH}px vs ${oosGeometry.btnH}px)`,
+			)
+			.toBeLessThanOrEqual(0.5);
+		expect
+			.soft(
+				oosGeometry.bottomOverflow,
+				`${locale} 390px 200% out-of-service label overflows bottom (${oosGeometry.contentH}px vs ${oosGeometry.btnH}px)`,
+			)
+			.toBeLessThanOrEqual(0.5);
+		expect
+			.soft(oosGeometry.scrollOverflow, `${locale} 390px 200% out-of-service row clips`)
+			.toBeLessThanOrEqual(1);
+		expect.soft(oosGeometry.btnH).toBeGreaterThanOrEqual(oosGeometry.contentH);
+
+		// 2. Bottom-sheet tabs keep equal widths at 100% text (390 px, Live and Record), sit side by side
+		// whenever labels fit, never clip, and leave real content visible at the default half detent
+		// across 390 and 320 px at 200% text (Live and Record).
+		const measureBottomSheet = async (
+			width: number,
+			height: number,
+			mode: 'live' | 'record',
+			scale: 100 | 200,
+			minContentH: number,
+		) => {
+			const tag = `${locale} ${mode} ${width}x${height} ${scale}%`;
+			await page.setViewportSize({ width, height });
+			const query = mode === 'record' ? '&frameMode=record&mapLayer=stops' : '';
+			await page.goto(`${prefix}/map?provider=stm${query}`, { waitUntil: 'networkidle' });
+			if (scale === 200) {
+				await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+			}
+			await page.evaluate(() => document.fonts.ready);
+			await openMapLegend(page);
+			const sheet = page.locator('[data-slot="map-mobile-sheet"]');
+			await expect(sheet).toBeVisible();
+			// Wait for the sheet slide-in transition to settle at its default half detent.
+			await expect
+				.poll(async () => {
+					const a = (await sheet.boundingBox())?.y ?? -1;
+					await page.waitForTimeout(80);
+					const b = (await sheet.boundingBox())?.y ?? -2;
+					return Math.abs(a - b);
+				})
+				.toBeLessThanOrEqual(0.5);
+			const metrics = await sheet.evaluate((root) => {
+				const sheetBox = root.getBoundingClientRect();
+				const list = root.querySelector<HTMLElement>('[data-slot="tabs-list"]')!;
+				const listBox = list.getBoundingClientRect();
+				const listStyle = getComputedStyle(list);
+				const listInnerW =
+					list.clientWidth - parseFloat(listStyle.paddingLeft) - parseFloat(listStyle.paddingRight);
+				const gap = parseFloat(listStyle.columnGap || listStyle.gap) || 0;
+				const ctx = document.createElement('canvas').getContext('2d')!;
+				const tabs = [...list.querySelectorAll<HTMLElement>('[role="tab"]')].map((tab) => {
+					const box = tab.getBoundingClientRect();
+					const style = getComputedStyle(tab);
+					ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+					const labelW = ctx.measureText((tab.textContent ?? '').trim()).width;
+					const padX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+					return {
+						text: (tab.textContent ?? '').trim(),
+						top: Math.round(box.top),
+						width: Math.round(box.width * 10) / 10,
+						intrinsicW: Math.round((labelW + padX + 2) * 10) / 10,
+						clippedLeft: Math.round(Math.max(0, listBox.left - box.left) * 10) / 10,
+						clippedRight: Math.round(Math.max(0, box.right - listBox.right) * 10) / 10,
+						selfClip: tab.scrollWidth - tab.clientWidth,
+						height: Math.round(box.height * 10) / 10,
+					};
+				});
+				const rows = new Set(tabs.map((tab) => tab.top)).size;
+				const labelsFitOneRow =
+					tabs.reduce((sum, tab) => sum + tab.intrinsicW, 0) + gap * (tabs.length - 1) <=
+					listInnerW - 1;
+				const panel =
+					root.querySelector<HTMLElement>(
+						'[data-slot="map-mobile-secondary-scroll"]:not([hidden])',
+					) ?? root.querySelector<HTMLElement>('[data-slot="tabs-content"][data-state="active"]');
+				const panelBox = panel?.getBoundingClientRect();
+				const visibleContentH = panelBox
+					? Math.max(
+							0,
+							Math.round(
+								(Math.min(panelBox.bottom, sheetBox.bottom, window.innerHeight) -
+									Math.max(panelBox.top, sheetBox.top)) *
+									10,
+							) / 10,
+						)
+					: 0;
+				return {
+					listOverflowX: list.scrollWidth - list.clientWidth,
+					rows,
+					labelsFitOneRow,
+					visibleContentH,
+					tabs,
+				};
+			});
+			expect
+				.soft(metrics.listOverflowX, `${tag} tab list overflows horizontally`)
+				.toBeLessThanOrEqual(1);
+			if (metrics.labelsFitOneRow) {
+				expect.soft(metrics.rows, `${tag} tabs stack even though labels fit on one row`).toBe(1);
+			}
+			expect(metrics.tabs).toHaveLength(2);
+			if (scale === 100) {
+				expect
+					.soft(
+						Math.abs(metrics.tabs[0]!.width - metrics.tabs[1]!.width),
+						`${tag} tabs have unequal widths (${metrics.tabs[0]!.width}px vs ${metrics.tabs[1]!.width}px)`,
+					)
+					.toBeLessThanOrEqual(1);
+			}
+			expect
+				.soft(
+					metrics.visibleContentH,
+					`${tag} sheet content height (${metrics.visibleContentH}px) below floor (${minContentH}px)`,
+				)
+				.toBeGreaterThanOrEqual(minContentH);
+			for (const tab of metrics.tabs) {
+				expect
+					.soft(tab.clippedLeft, `${tag} tab "${tab.text}" clipped left`)
+					.toBeLessThanOrEqual(1);
+				expect
+					.soft(tab.clippedRight, `${tag} tab "${tab.text}" clipped right`)
+					.toBeLessThanOrEqual(1);
+				expect
+					.soft(tab.selfClip, `${tag} tab "${tab.text}" clips its label`)
+					.toBeLessThanOrEqual(1);
+				expect.soft(tab.height, `${tag} tab "${tab.text}" tap height`).toBeGreaterThanOrEqual(44);
+			}
+		};
+
+		await measureBottomSheet(390, 844, 'live', 100, 200);
+		await measureBottomSheet(390, 844, 'record', 100, 200);
+		await measureBottomSheet(390, 844, 'live', 200, 150);
+		await measureBottomSheet(390, 844, 'record', 200, 150);
+		await measureBottomSheet(320, 667, 'live', 200, 80);
+		await measureBottomSheet(320, 667, 'record', 200, 80);
 	});
