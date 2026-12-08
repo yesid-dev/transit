@@ -16,6 +16,7 @@ import {
 	scheduleDiffQuestion,
 } from '#lib/server/engineQuestion.ts';
 import { frameClock } from '#lib/site/frameState.ts';
+import { PublicProviderSchema } from '#lib/schemas/providers.ts';
 import { blockIdSchema, lineIdSchema, vehicleIdSchema } from '#lib/schemas/types.ts';
 import { CITY_ID, parseCityId, validCityId } from './cityId.ts';
 import webCopy from './question-catalogue.json' with { type: 'json' };
@@ -177,6 +178,14 @@ describe('the city id', () => {
 		expect(validCityId('a'.repeat(64))).toBe(true);
 		for (const id of ['', 'Fixture', '-north', 'a'.repeat(65), 'north city', null, undefined]) {
 			expect(validCityId(id)).toBe(false);
+		}
+	});
+
+	it('is the same form in the city catalogue', () => {
+		const listed = (id: string) => PublicProviderSchema.shape.id.safeParse(id).success;
+		for (const id of ['x', 'fixture_north-2', 'a'.repeat(64)]) expect(listed(id)).toBe(true);
+		for (const id of ['', 'Fixture', '-north', 'a'.repeat(65), 'north city']) {
+			expect(listed(id)).toBe(false);
 		}
 	});
 });

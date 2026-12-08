@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { createProxyContext } from "../src/context.ts";
+import { CITY_ID } from "../src/question-catalogue.ts";
 import worker from "../src/worker.ts";
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
@@ -149,7 +150,7 @@ async function main() {
     },
   });
   const city = values.city;
-  if (!city || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(city)) throw new Error("Give --city <id>");
+  if (!city || !CITY_ID.test(city)) throw new Error("Give --city <id>");
   const web = new URL(assertLoopback(values.web));
   const source = new URL("../../db/config/providers/", import.meta.url);
   const declarations = Object.fromEntries(

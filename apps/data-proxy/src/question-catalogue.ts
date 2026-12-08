@@ -97,8 +97,11 @@ export const QUESTIONS: ReadonlyMap<string, CatalogueQuestion> = readCatalogue(g
 
 const anchored = (pattern: string) => new RegExp(`^(?:${pattern})$`);
 
-/** The one form a city id takes in a question path, as the Engine's catalogue declares it. */
-export const CITY_ID: RegExp = anchored(generated.city_id);
+/** The city id form the Engine's catalogue declares, unanchored: one segment of a path pattern. */
+export const CITY_ID_SEGMENT: string = generated.city_id;
+
+/** The one form a city id takes in a question path. */
+export const CITY_ID: RegExp = anchored(CITY_ID_SEGMENT);
 
 /**
  * The first check a value gets on its question's route. Dates and ID lists have none: their

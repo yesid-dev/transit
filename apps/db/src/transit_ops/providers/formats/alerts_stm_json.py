@@ -1,4 +1,4 @@
-"""Decoded STM alert occurrences, without storage or caller activation."""
+"""Decoded alert occurrences from this JSON format, without storage or caller activation."""
 
 from google.transit import gtfs_realtime_pb2
 

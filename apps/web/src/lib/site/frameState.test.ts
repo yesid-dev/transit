@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+	asksForLive,
 	carryFrameState,
 	dailyReportPeriod,
 	distinctRouteTypes,
 	frameHref,
 	clockOnFocus,
 	frameClock,
+	namesFrameMode,
 	parseAnswerFrameState,
 	parseFrameRouteType,
 	parseFrameState,
@@ -13,6 +15,7 @@ import {
 	presetPeriod,
 	RECORD_START,
 	recordStart,
+	setFrameMode,
 } from './frameState.ts';
 
 const today = '2026-11-22';
@@ -20,6 +23,18 @@ const clock = (today: string, recordThrough: string | null = null) => ({ today, 
 const url = (href: string) => new URL(href, 'https://transit.test');
 
 describe('app frame URL state', () => {
+	it('names a view, and tells Live apart from any other or no named view', () => {
+		const params = new URLSearchParams('day_type=weekend');
+		expect([namesFrameMode(params), asksForLive(params)]).toEqual([false, false]);
+		setFrameMode(params, 'live');
+		expect(params.toString()).toBe('day_type=weekend&frameMode=live');
+		expect([namesFrameMode(params), asksForLive(params)]).toEqual([true, true]);
+		setFrameMode(params, 'record');
+		expect([namesFrameMode(params), asksForLive(params)]).toEqual([true, false]);
+		const unknown = new URLSearchParams('frameMode=other');
+		expect([namesFrameMode(unknown), asksForLive(unknown)]).toEqual([true, false]);
+	});
+
 	it('defaults to Record and the last seven complete days', () => {
 		expect(parseFrameState(new URLSearchParams(), clock(today))).toEqual({
 			mode: 'record',

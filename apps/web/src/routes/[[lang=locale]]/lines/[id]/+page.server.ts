@@ -2,7 +2,7 @@ import { directionHeadsigns } from '#lib/features/lines/directions.ts';
 import { loadLineRecord, lineDirection } from '#lib/server/lineRecord.ts';
 import { lineIdentity, validLineId } from '#lib/server/entityIdentity.ts';
 import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
-import { frameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
+import { frameClock, parseAnswerFrameState, setFrameMode } from '#lib/site/frameState.ts';
 import { lineFrameView } from '#lib/site/lineFrame.ts';
 import { createLineDirectory } from '#lib/site/lineDirectory.ts';
 import { lineIsScheduleOnly, providerHasAlerts } from '#lib/site/providerCapabilities.ts';
@@ -31,14 +31,14 @@ export const load: PageServerLoad = async (event) => {
 	if (tab === 'schedule') {
 		const target = new URL(url);
 		target.searchParams.delete('tab');
-		target.searchParams.set('frameMode', 'record');
+		setFrameMode(target.searchParams, 'record');
 		redirect(308, target.pathname + target.search + '#schedule');
 	}
 	const frameLive = lineFrameView(url) === 'live';
 	if (tab === 'detail') {
 		const target = new URL(url);
 		target.searchParams.delete('tab');
-		target.searchParams.set('frameMode', 'live');
+		setFrameMode(target.searchParams, 'live');
 		redirect(308, target.pathname + target.search);
 	}
 
