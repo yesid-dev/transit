@@ -119,7 +119,8 @@ function accessibilityRow(
 					state: 'no_information',
 					note: t(
 						`No accessibility information for any of ${unit(total)}`,
-						`Aucune information d’accessibilité pour les ${unit(total)}`,
+						// The row label already says wheelchair access; the page has a fixed phone height.
+						`Aucune information pour les ${unit(total)}`,
 					),
 				};
 	return {

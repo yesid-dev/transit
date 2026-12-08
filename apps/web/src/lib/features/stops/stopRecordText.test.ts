@@ -102,7 +102,7 @@ it.each(['no_live_data', 'not_measured', 'too_few_to_judge', 'not_tracked', 'unk
 it.each<[Record<string, number>, string, string]>([
 	[{ stops_accessible: 1 }, 'Accessible', 'Accessible'],
 	[{ stops_not_accessible: 1 }, 'Not accessible', 'Non accessible'],
-	[{ stops_no_information: 1 }, 'No information', 'Aucune information'],
+	[{ stops_no_information: 1 }, 'No information', 'Non précisé'],
 ])('reads the schedule declaration from %j', (counts, en, fr) => {
 	const data = {
 		...answer,

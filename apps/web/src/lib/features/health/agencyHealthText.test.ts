@@ -259,8 +259,8 @@ describe('what the agency publishes', () => {
 				],
 				[
 					'Accès en fauteuil roulant aux arrêts',
-					'Aucune information',
-					'Aucune information d’accessibilité pour les 5\u202f778 arrêts desservis',
+					'Non précisé',
+					'Aucune information pour les 5\u202f778 arrêts desservis',
 				],
 				[
 					'Accès en fauteuil roulant des trajets',
@@ -285,7 +285,7 @@ describe('what the agency publishes', () => {
 				'Non publié',
 				'Aucune valeur d’accès en fauteuil roulant dans l’horaire pour les 12 arrêts desservis',
 			],
-			['Aucune information', 'Aucune information d’accessibilité pour les 12 arrêts desservis'],
+			['Non précisé', 'Aucune information pour les 12 arrêts desservis'],
 			['Publié', '9 sur 12 arrêts desservis'],
 		],
 	] as const)(

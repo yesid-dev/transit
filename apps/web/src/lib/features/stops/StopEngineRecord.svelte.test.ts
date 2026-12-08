@@ -128,7 +128,7 @@ describe('StopEngineRecord wheelchair boarding', () => {
 		[
 			'fr',
 			'noInformation',
-			'Aucune information',
+			'Non précisé',
 			'Aucune information d’accessibilité pour cet arrêt dans l’horaire de New City Transit.',
 		],
 		['en', 'accessible', 'Accessible', null],

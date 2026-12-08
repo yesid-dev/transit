@@ -88,7 +88,7 @@ it('reads an Engine "no information" state apart from "not published" and "unkno
 	expect(recordStateFor('no_information')).toBe('no_information');
 	expect(recordState('no_information').glyph).not.toBe(recordState('not_published').glyph);
 	expect(recordState('no_information').en).toBe('No information');
-	expect(recordState('no_information').fr).toBe('Aucune information');
+	expect(recordState('no_information').fr).toBe('Non précisé');
 });
 
 it.each(['en', 'fr'] as const)('uses the shared state marks in %s', async (locale) => {
@@ -120,8 +120,8 @@ it.each(['en', 'fr'] as const)('uses the shared state marks in %s', async (local
 	// "No information" says how it differs from "Not published".
 	expect(card).toHaveTextContent(
 		locale === 'fr'
-			? /«\s*Non publié\s*» signifie que le champ est absent\./u
-			: 'Not published means the field is not there at all.',
+			? /«\s*Non publié\s*»\s*: champ absent\./u
+			: 'Not published means there is no field.',
 	);
 	const marks = card.querySelectorAll('[data-record-state]');
 	expect(marks).toHaveLength(states.length);
