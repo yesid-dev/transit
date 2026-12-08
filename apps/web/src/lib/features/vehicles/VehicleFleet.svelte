@@ -80,6 +80,7 @@
 		writeFleetUrl,
 	} from '../listing/addressState.ts';
 	import type { VehicleFleetAnswer } from './vehicleFleet.ts';
+	import { vehicleHeadsign } from './vehicleHeadsign.ts';
 	import { answered, recordOutcome } from '../record/recordOutcome.ts';
 	import FleetLiveAnswer from './FleetLiveAnswer.svelte';
 	import { vehicleHref } from './vehicleLinks.ts';
@@ -232,14 +233,9 @@
 	const headings = $derived(reporting.some((vehicle) => vehicle.direction_id != null));
 	function direction(vehicle: Vehicle) {
 		const route = vehicle.route ? routes.get(vehicle.route) : null;
-		const directions =
-			route?.directions?.filter((candidate) => candidate.dir === vehicle.direction_id) ?? [];
-		const next = directions.find((candidate) =>
-			candidate.stops?.some(({ id }) => id === vehicle.next_stop),
-		);
 		const sign = display.directory.headsign(
 			vehicle.route,
-			(next ?? (directions.length === 1 ? directions[0] : null))?.headsign,
+			vehicleHeadsign(route?.directions, vehicle.direction_id, vehicle.next_stop),
 		);
 		return sign ? display.toward(sign, locale) : null;
 	}
