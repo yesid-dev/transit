@@ -214,3 +214,97 @@ it.each([
 		expect(document.body.textContent).not.toMatch(/Last update:|Dernière mise à jour/);
 	},
 );
+
+it.each([
+	{
+		locale: 'en',
+		unpublished: [],
+		line: 'Not in Example Transit’s feed',
+		nextStop: 'No next stop in the live data',
+		room: 'No room-on-board reading',
+	},
+	{
+		locale: 'fr',
+		unpublished: [],
+		line: 'Absent du flux de la Société Exemple',
+		nextStop: 'Aucun prochain arrêt dans les données en direct',
+		room: 'Aucun relevé des places à bord',
+	},
+	{
+		locale: 'en',
+		unpublished: ['stop', 'occupancy'],
+		line: 'Not in Example Transit’s feed',
+		nextStop: 'Not in Example Transit’s feed',
+		room: 'Not in Example Transit’s feed',
+	},
+	{
+		locale: 'fr',
+		unpublished: ['stop', 'occupancy'],
+		line: 'Absent du flux de la Société Exemple',
+		nextStop: 'Absent du flux de la Société Exemple',
+		room: 'Absent du flux de la Société Exemple',
+	},
+] as const)(
+	'names the agency’s feed for a missing detail only when it is absent from it or declared ($locale, $unpublished)',
+	async ({ locale, unpublished, line, nextStop, room }) => {
+		// The vehicle reported just now, so it is running.
+		const reported = new Date().toISOString();
+		getStopsIndexSlim.mockResolvedValue({ generated_utc: generated, stops: [] });
+		getRoute.mockResolvedValue(null);
+		const vehicle = {
+			id: '40061',
+			route: null,
+			trip: null,
+			direction_id: null,
+			lat: 45.5,
+			lon: -73.6,
+			bearing: null,
+			speed_kmh: null,
+			status: 'on_time' as const,
+			delay_min: 0,
+			occupancy: null,
+			next_stop: null,
+			updated_utc: reported,
+			reported_utc: reported,
+		};
+		createLiveStore.mockReturnValue({
+			start: vi.fn(),
+			stop: vi.fn(),
+			setTripScope: vi.fn(),
+			familyStates: {
+				vehicles: { phase: 'ready', health: healthFrom({ state: 'live', ageSeconds: 10 }) },
+				trips: { phase: 'ready', health: healthFrom({ state: 'live', ageSeconds: 10 }) },
+			},
+			vehicles: { generated_utc: generated, vehicles: [vehicle] },
+			trips: null,
+			index: { byVehicleId: new Map([['40061', vehicle]]), byTripId: new Map() },
+		});
+		render(VehicleLive, {
+			props: {
+				manifest,
+				timeZone: 'America/Toronto',
+				id: VEHICLE,
+				locale,
+				url: new URL('https://transit.test/vehicle/40061?frameMode=live'),
+				city: CITY,
+				operator: locale === 'fr' ? 'Société Exemple' : 'Example Transit',
+				agency:
+					locale === 'fr'
+						? { name: 'Société Exemple', frenchOf: 'de la Société Exemple' }
+						: { name: 'Example Transit' },
+				unpublished,
+			},
+		});
+		await Promise.resolve();
+		await tick();
+		const fact = (label: string) =>
+			[...document.querySelectorAll('dt')]
+				.find((term) => term.textContent?.trim() === label)
+				?.nextElementSibling?.textContent?.trim();
+		const fr = locale === 'fr';
+		expect(fact(fr ? 'Ligne' : 'Line')).toBe(line);
+		expect(fact(fr ? 'Prochain arrêt' : 'Next stop')).toBe(nextStop);
+		expect(fact(fr ? 'Places à bord' : 'Room on board')).toBe(room);
+		expect(document.body.textContent).not.toMatch(/\b(Unknown|Inconnu)\b/u);
+	},
+);

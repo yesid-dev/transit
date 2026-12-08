@@ -105,8 +105,11 @@
 			hover: { peek: RecordHoverPeek; point: MapHoverPoint; pinned?: boolean } | null,
 		) => void;
 		onselectionchange?: (id: string | null) => void;
-		/** What the map itself says while the Record has no answer to draw: waiting or unavailable. */
-		onstatus?: (notice: string | null) => void;
+		/**
+		 * What the map itself says while the Record has no answer to draw (waiting or unavailable),
+		 * and, once asking again is welcome, the way to ask again.
+		 */
+		onstatus?: (status: { text: string; retry: (() => void) | null } | null) => void;
 		clearSelectionNonce?: number;
 		focusedStopRequest?: { readonly id: string; readonly nonce: number } | null;
 		nearOrigin?: NearMeOrigin | null;
@@ -237,6 +240,8 @@
 		chooseLine?: boolean;
 		/** The Record said busy: the map waits for a turn and asks again. */
 		waiting?: boolean;
+		/** When the Record's last busy window closes: "Try again" waits for it. */
+		retryAt?: number;
 	} | null>(null);
 	let attempt = $state(0);
 	const answer = $derived(request?.key === scope ? request.answer : null);
@@ -365,7 +370,9 @@
 				request =
 					reading.kind === 'answer'
 						? { key, answer: reading.answer }
-						: { key, answer: null, chooseLine: reading.kind === 'choose_line' };
+						: reading.kind === 'choose_line'
+							? { key, answer: null, chooseLine: true }
+							: { key, answer: null, retryAt: reading.retryAt };
 			})
 			.catch(() => {
 				if (!signal.aborted) request = { key, answer: null };
@@ -382,8 +389,32 @@
 		tr('The record is temporarily unavailable.', 'Le bilan est temporairement indisponible.'),
 	);
 	const unavailable = $derived(Boolean(scope && !chooseLine && !pending && !answer));
+	// "Try again" opens once the Record's last busy window has closed.
+	let retryClock = $state(Date.now());
+	const retryAt = $derived(request?.key === scope ? request.retryAt : undefined);
+	const retryOpen = $derived(retryAt === undefined || retryAt <= retryClock);
 	$effect(() => {
-		onstatus?.(waiting ? waitingText : unavailable ? unavailableText : null);
+		const at = retryAt;
+		if (at === undefined) return;
+		const wait = at - Date.now();
+		if (wait <= 0) {
+			retryClock = Date.now();
+			return;
+		}
+		const timer = setTimeout(() => (retryClock = Date.now()), wait);
+		return () => clearTimeout(timer);
+	});
+	function tryAgain() {
+		if (retryOpen) attempt += 1;
+	}
+	$effect(() => {
+		onstatus?.(
+			waiting
+				? { text: waitingText, retry: null }
+				: unavailable
+					? { text: unavailableText, retry: retryOpen ? tryAgain : null }
+					: null,
+		);
 	});
 	$effect(() => () => onstatus?.(null));
 
@@ -1045,7 +1076,7 @@
 			{#key scope}<RecordPending {locale} />{/key}
 		{:else if !answer}
 			<p role="status" data-slot="map-record-unavailable">{unavailableText}</p>
-			<Button variant="outline" size="sm" class="min-h-11" onclick={() => (attempt += 1)}>
+			<Button variant="outline" size="sm" class="min-h-11" disabled={!retryOpen} onclick={tryAgain}>
 				{tr('Try again', 'Réessayer')}
 			</Button>
 		{:else}

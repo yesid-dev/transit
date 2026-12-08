@@ -237,3 +237,36 @@ describe('captureProjection gating matches the earlier capture states', () => {
 		},
 	);
 });
+
+it('keeps room-on-board codes past the five levels and the share, instead of dropping them', () => {
+	const occupied = (id: string, occupancy: number | null, occupancy_percentage: number | null) => ({
+		...position(id, '24', 0, 3),
+		occupancy,
+		occupancy_percentage,
+	});
+	const vehicles = captureVehicles(
+		captureSnapshotSchema.parse({
+			...typed,
+			vehicle_positions: [
+				occupied('full', 5, null),
+				occupied('closed', 6, null),
+				occupied('nodata', 7, null),
+				occupied('unboardable', 8, null),
+				occupied('share', null, 64),
+			],
+		}),
+		now,
+	).vehicles.map(({ id, occupancy, occupancy_state, occupancy_percentage }) => [
+		id,
+		occupancy,
+		occupancy_state,
+		occupancy_percentage,
+	]);
+	expect(vehicles).toEqual([
+		['full', 'full', null, null],
+		['closed', null, 'not_accepting', null],
+		['nodata', null, 'no_data', null],
+		['unboardable', null, 'not_boardable', null],
+		['share', null, null, 64],
+	]);
+});

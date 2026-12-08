@@ -56,6 +56,8 @@ it.each([
 		const response = await request(dates);
 		expect(response.status).toBe(status);
 		expect(await response.json()).toEqual({ state });
+		// A 503 answer is never kept, so the next ask reaches the Record again.
+		if (status === 503) expect(response.headers.get('cache-control')).toBe('no-store');
 	},
 );
 

@@ -42,7 +42,7 @@ export function noticeWordingCount(count: number, locale: Locale) {
 /** Said once over the archive, so its count reads apart from the distinct notices. */
 export const noticeWordingNote = {
 	en: 'A notice changed later is listed once for each wording or period it was published with.',
-	fr: 'Un avis modifié par la suite figure une fois pour chaque formulation ou période publiée.',
+	fr: 'Un avis modifié par la suite apparaît une fois pour chaque formulation ou période publiée.',
 };
 
 function publishedAlertUnit(count: number, locale: Locale) {
@@ -59,11 +59,16 @@ export function publishedAlertCount(count: number, locale: Locale) {
 	return `${intl.number(locale).format(count)} ${publishedAlertUnit(count, locale)}`;
 }
 
+/**
+ * The distinct notices and how many times the agency published them. Over past dates that counts
+ * every copy and every later version; live, only the copies in effect now, so `live` says copies.
+ */
 export function noticeCountEvidence(
 	grouped: number,
 	published: number,
 	agency: AgencyName,
 	locale: Locale,
+	live = false,
 ) {
 	if (grouped === published) return `${distinctNoticeCount(grouped, locale)}.`;
 	const total = intl.number(locale).format(published);
@@ -72,8 +77,8 @@ export function noticeCountEvidence(
 	const has = french.plural ? 'ont' : 'a';
 	// The publication count names what it counts, so it reads apart from the notices and the archive.
 	return locale === 'fr'
-		? `${distinctNoticeCount(grouped, locale)}. ${french.start} ${one ? `l’${has} publié` : `les ${has} publiés`} ${total} fois, en comptant chaque copie et chaque version.`
-		: `${distinctNoticeCount(grouped, locale)}. ${agency.name} published ${one ? 'it' : 'them'} ${total} times, counting every copy and version.`;
+		? `${distinctNoticeCount(grouped, locale)}. ${french.start} ${one ? `l’${has} publié` : `les ${has} publiés`} ${total} fois, en comptant ${live ? 'chaque copie' : 'chaque copie et chaque version'}.`
+		: `${distinctNoticeCount(grouped, locale)}. ${agency.name} published ${one ? 'it' : 'them'} ${total} times, counting every ${live ? 'copy' : 'copy and version'}.`;
 }
 
 /** A few notices out of all of them: "5 of 1,230 notices." */

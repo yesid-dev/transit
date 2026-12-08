@@ -305,6 +305,8 @@
 						</div>
 						<LiveVehicleTable
 							{rows}
+							{agency}
+							unpublished={page.data.provider?.unpublished_vehicle_fields}
 							{locale}
 							{now}
 							{title}

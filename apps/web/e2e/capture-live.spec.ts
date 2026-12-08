@@ -206,7 +206,7 @@ test('Live alerts share effect and line filters and exclude future notices from 
 		'12 distinct notices are in effect now.',
 	);
 	await expect(page.locator('#alerts-window')).toContainText(
-		'12 distinct notices. STM published them 13 times, counting every copy and version.',
+		'12 distinct notices. STM published them 13 times, counting every copy.',
 	);
 	await expect(page.locator('#alerts-breakdown')).toContainText('Not stated');
 	await expect(page.locator('#alerts-breakdown')).toContainText(
@@ -236,7 +236,7 @@ test('Live alerts share effect and line filters and exclude future notices from 
 	await refreshAlertsCapture(page);
 	await expect(page.locator('#alerts-window')).toContainText('12 avis distincts sont en vigueur.');
 	await expect(page.locator('#alerts-window')).toContainText(
-		'12 avis distincts. La STM les a publiés 13 fois, en comptant chaque copie et chaque version.',
+		'12 avis distincts. La STM les a publiés 13 fois, en comptant chaque copie.',
 	);
 });
 

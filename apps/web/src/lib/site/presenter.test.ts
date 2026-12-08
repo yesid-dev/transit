@@ -135,6 +135,13 @@ it('names distinct notices, notice wordings and publications apart', () => {
 		'213 avis distincts. La Société Exemple les a publiés 1 707 fois, en comptant chaque copie et chaque version.',
 	);
 	expect(noticeCountEvidence(5, 5, agency, 'en')).toBe('5 distinct notices.');
+	// Live, only copies of the notices in effect now are counted, never later versions.
+	expect(noticeCountEvidence(12, 13, agency, 'en', true)).toBe(
+		'12 distinct notices. Example Transit published them 13 times, counting every copy.',
+	);
+	expect(normalize(noticeCountEvidence(12, 13, agency, 'fr', true))).toBe(
+		'12 avis distincts. La Société Exemple les a publiés 13 fois, en comptant chaque copie.',
+	);
 	expect(distinctNoticeCount(1, 'fr')).toBe('1 avis distinct');
 	expect(noticeWordingCount(152, 'en')).toBe('152 notice wordings');
 	expect(noticeWordingCount(1, 'en')).toBe('1 notice wording');

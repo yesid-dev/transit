@@ -35,6 +35,8 @@
 		feedGap: string | null;
 		/** On a phone the results sit in a closed sheet: the map itself says why it is empty. */
 		recordStatus?: string | null;
+		/** Asks the Record again from the phone map once retries are spent. */
+		onRecordRetry?: () => void;
 		onCloseDetail: () => void;
 		onDismissHover: () => void;
 		onOpenRecordDetail?: () => void;
@@ -52,12 +54,14 @@
 		hoverPeekBounds,
 		feedGap,
 		recordStatus = null,
+		onRecordRetry,
 		onCloseDetail,
 		onDismissHover,
 		onOpenRecordDetail,
 	}: Props = $props();
 
 	const tr = (en: string, fr: string) => (locale === 'fr' ? fr : en);
+	let overflowing = $state(false);
 </script>
 
 {#if mapFailure}
@@ -87,7 +91,29 @@
 		<MapFeedStallBanner {presentation} />
 	{/if}
 	{#if isRecordLayer && recordStatus}
-		<p class="map-record-status" role="status" data-slot="map-record-status">{recordStatus}</p>
+		<div
+			class="map-record-status"
+			data-slot="map-record-status"
+			data-overflowing={overflowing || undefined}
+			{@attach (element) => {
+				const measure = () => (overflowing = element.scrollHeight > element.clientHeight + 1);
+				measure();
+				if (typeof ResizeObserver === 'undefined') return;
+				const observer = new ResizeObserver(measure);
+				observer.observe(element);
+				return () => observer.disconnect();
+			}}
+		>
+			<p role="status">{recordStatus}</p>
+			{#if onRecordRetry}
+				<Button
+					variant="outline"
+					size="sm"
+					class="map-record-retry min-h-11"
+					onclick={onRecordRetry}>{tr('Try again', 'Réessayer')}</Button
+				>
+			{/if}
+		</div>
 	{/if}
 	{#if activeHover}
 		<MapHoverPeek
@@ -123,11 +149,26 @@
 		color: var(--foreground);
 	}
 	.map-record-status {
+		display: grid;
+		justify-items: center;
+		gap: 0.5rem;
 		position: absolute;
 		z-index: var(--z-map-overlay);
-		inset-block-end: var(--map-north-clearance);
-		inset-inline: 0.75rem;
-		margin: 0;
+		/* Centred in the band between the top chrome and the bottom dock, clear of the zoom
+		   column on the right, at any text size. */
+		inset-block: calc(var(--map-frame-top, 0px) + 0.5rem)
+			calc(var(--map-peek-bottom, 0.75rem) + var(--map-peek-height, 0px) + 0.5rem);
+		inset-inline: 0.75rem calc(var(--size-tap-min) + 1.5rem);
+		block-size: fit-content;
+		/* Never taller than the band: very large text scrolls inside the notice instead. */
+		max-block-size: calc(
+			100% - var(--map-frame-top, 0px) - var(--map-peek-bottom, 0.75rem) -
+				var(--map-peek-height, 0px) - 1rem
+		);
+		max-inline-size: var(--measure-lede);
+		margin: auto;
+		overflow-y: auto;
+		overscroll-behavior: contain;
 		padding: 0.5rem 0.875rem;
 		text-align: center;
 		font-size: var(--text-caption);
@@ -140,6 +181,27 @@
 		-webkit-backdrop-filter: blur(var(--glass-blur-sm));
 		backdrop-filter: blur(var(--glass-blur-sm));
 		pointer-events: none;
+	}
+	.map-record-status p {
+		margin: 0;
+		/* Long words hyphenate rather than break anywhere on a narrow phone at large text. */
+		hyphens: auto;
+	}
+	/* A short landscape phone puts the zoom buttons in a row at the top right: the notice keeps
+	   to their left, with its words and button side by side. */
+	@media (orientation: landscape) and (max-height: 32rem) {
+		.map-record-status {
+			grid-auto-flow: column;
+			align-items: center;
+			inset-inline-end: calc(3 * var(--size-tap-min) + 2.75rem);
+			text-align: start;
+		}
+	}
+	/* Only the button takes taps, so the map stays draggable around the notice; when very large
+	   text makes the notice scroll, the notice takes touches so it can be read to the end. */
+	.map-record-status :global(.map-record-retry),
+	.map-record-status[data-overflowing] {
+		pointer-events: auto;
 	}
 	:global(.map-surface .map-peek) {
 		z-index: var(--z-map-detail);

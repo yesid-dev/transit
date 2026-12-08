@@ -115,7 +115,10 @@ export const GET: RequestHandler = async ({ url, request }) => {
 		(result.answer.measure === 'mean_time_lost' &&
 			network !== (result.answer.direction === undefined))
 	) {
-		return json({ state: 'unavailable' }, { status: 503 });
+		return json(
+			{ state: 'unavailable' },
+			{ status: 503, headers: { 'cache-control': 'no-store' } },
+		);
 	}
 	return json(
 		{ ...result.answer, stale: result.lastGood ?? false },

@@ -873,7 +873,12 @@
 															header: t('Vehicle', 'Véhicule'),
 															cell: gpsVehicleCell,
 														},
-														{ key: 'line', header: t('Line', 'Ligne'), cell: gpsLineCell },
+														{
+															key: 'line',
+															header: t('Line', 'Ligne'),
+															cell: gpsLineCell,
+															font: 'body',
+														},
 														{
 															key: 'reading',
 															header: t('Reading', 'Relevé'),

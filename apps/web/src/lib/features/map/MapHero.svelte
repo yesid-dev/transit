@@ -240,7 +240,7 @@
 	let recordContent = $state.raw<Snippet<[Snippet | undefined]> | undefined>(undefined);
 	let recordHeadline = $state<string | null>(null);
 	/** What the Record says while it has nothing to draw: waiting for a turn, or unavailable. */
-	let recordStatus = $state<string | null>(null);
+	let recordStatus = $state.raw<{ text: string; retry: (() => void) | null } | null>(null);
 	$effect(() => {
 		if (!hero.isRecordLayer) {
 			recordContent = undefined;
@@ -627,7 +627,8 @@
 			activeHover={hero.activeHover}
 			{hoverPeekBounds}
 			feedGap={hero.reportState.nextStopFeedGap}
-			recordStatus={hero.isRecordLayer && !wide ? recordStatus : null}
+			recordStatus={hero.isRecordLayer && !wide ? (recordStatus?.text ?? null) : null}
+			onRecordRetry={hero.isRecordLayer && !wide ? (recordStatus?.retry ?? undefined) : undefined}
 			onCloseDetail={closeDetail}
 			onDismissHover={() => (hero.recordHover = null)}
 			onOpenRecordDetail={() => {
@@ -804,7 +805,7 @@
 			pinnedId={hero.recordHover?.pinned ? hero.recordHover.peek.id : null}
 			onhover={(hover) => (hero.recordHover = hover)}
 			onselectionchange={(id) => (hero.recordSelectedId = id)}
-			onstatus={(notice) => (recordStatus = notice)}
+			onstatus={(status) => (recordStatus = status)}
 			clearSelectionNonce={hero.recordClearNonce}
 			focusedStopRequest={hero.recordFocusedStop}
 			nearOrigin={hero.nearMeController.origin}

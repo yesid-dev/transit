@@ -669,6 +669,7 @@
 													liveCards.length,
 													operator,
 													locale,
+													true,
 												)}
 											</p>
 											<p>{scope}</p>

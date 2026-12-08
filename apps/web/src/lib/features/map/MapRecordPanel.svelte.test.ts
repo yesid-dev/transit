@@ -955,6 +955,8 @@ it.each([
 	'waits for a turn when the Record is busy, tells the map, then loads (%s)',
 	async (locale, waitingText, unavailableText, tryAgain) => {
 		vi.useFakeTimers();
+		// No jitter: the steps land exactly on their seconds.
+		const random = vi.spyOn(Math, 'random').mockReturnValue(0);
 		try {
 			const answer = {
 				measure: 'late',
@@ -996,7 +998,7 @@ it.each([
 				waitingText,
 			);
 			expect(view.container.querySelector('[data-slot="map-record-unavailable"]')).toBeNull();
-			expect(onstatus).toHaveBeenLastCalledWith(waitingText);
+			expect(onstatus).toHaveBeenLastCalledWith({ text: waitingText, retry: null });
 			// The map shows this state at once rather than holding its loading screen.
 			expect(ondata).toHaveBeenLastCalledWith(true);
 			// The Record asked for 8 s: nothing is asked again before its turn.
@@ -1007,7 +1009,8 @@ it.each([
 			expect(view.container.querySelector('[data-slot="map-record-waiting"]')).toBeNull();
 			expect(onstatus).toHaveBeenLastCalledWith(null);
 
-			// Busy on every step: the honest end state, with one way to ask again.
+			// Busy on every step (asks at 0, 8 and 23 s): the honest end state, and one way to ask
+			// again once the last 8 s window has closed, at 31 s.
 			busyReplies = 3;
 			await view.rerender({
 				...panelProps,
@@ -1021,15 +1024,24 @@ it.each([
 			expect(
 				view.container.querySelector('[data-slot="map-record-unavailable"]'),
 			).toHaveTextContent(unavailableText);
-			expect(onstatus).toHaveBeenLastCalledWith(unavailableText);
+			expect(onstatus).toHaveBeenLastCalledWith({ text: unavailableText, retry: null });
 			const button = Array.from(view.container.querySelectorAll('button')).find(
 				(element) => element.textContent?.trim() === tryAgain,
 			);
-			expect(button).toBeDefined();
+			expect(button).toBeDisabled();
+			await vi.advanceTimersByTimeAsync(1_000);
+			expect(button).toBeEnabled();
+			expect(onstatus).toHaveBeenLastCalledWith({
+				text: unavailableText,
+				retry: expect.any(Function),
+			});
+			expect(record()).toHaveLength(5);
 			await fireEvent.click(button!);
 			await vi.advanceTimersByTimeAsync(0);
 			expect(view.container.querySelector('[data-slot="map-record-unavailable"]')).toBeNull();
+			expect(record()).toHaveLength(6);
 		} finally {
+			random.mockRestore();
 			vi.useRealTimers();
 		}
 	},
