@@ -110,12 +110,13 @@ export function linkFailures(stdout) {
 /** @param {LinkEntry} error */
 function isRedirectFailure(error) {
   const code = error?.status?.code;
-  if (typeof code === "number")
-    return code >= 300 && code < 400 && code !== 304 && code !== 305;
   return (
-    code === undefined &&
-    typeof error?.status?.text === "string" &&
-    /redirect/i.test(error.status.text)
+    typeof code === "number" &&
+    Number.isInteger(code) &&
+    code >= 300 &&
+    code < 400 &&
+    code !== 304 &&
+    code !== 305
   );
 }
 
@@ -145,8 +146,9 @@ function parseExit2Report(error) {
  * @param {string} rawUrl
  * @param {string} targetHost
  * @param {typeof fetch} fetchFn
+ * @returns {Promise<{source: string, target: string} | null>}
  */
-async function isAllowedSingleHopRedirect(rawUrl, targetHost, fetchFn) {
+async function checkAllowedSingleHopRedirect(rawUrl, targetHost, fetchFn) {
   try {
     const sourceUrl = new URL(rawUrl);
     const expectedOrigin = `https://${targetHost}`;
@@ -155,7 +157,7 @@ async function isAllowedSingleHopRedirect(rawUrl, targetHost, fetchFn) {
       sourceUrl.username ||
       sourceUrl.password
     )
-      return false;
+      return null;
 
     const first = await fetchFn(sourceUrl.href, {
       redirect: "manual",
@@ -170,7 +172,7 @@ async function isAllowedSingleHopRedirect(rawUrl, targetHost, fetchFn) {
       first.status === 305 ||
       !location
     )
-      return false;
+      return null;
 
     const destination = new URL(location, sourceUrl);
     if (
@@ -180,16 +182,20 @@ async function isAllowedSingleHopRedirect(rawUrl, targetHost, fetchFn) {
       `${destination.origin}${destination.pathname}${destination.search}` ===
         `${sourceUrl.origin}${sourceUrl.pathname}${sourceUrl.search}`
     )
-      return false;
+      return null;
 
     const second = await fetchFn(destination.href, {
       redirect: "manual",
       signal: AbortSignal.timeout(15_000),
     });
     await Promise.resolve(second.body?.cancel?.()).catch(() => {});
-    return second.status === 200;
+    if (second.status !== 200) return null;
+    return {
+      source: publicLocation(sourceUrl.href),
+      target: publicLocation(destination.href),
+    };
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -197,9 +203,10 @@ async function isAllowedSingleHopRedirect(rawUrl, targetHost, fetchFn) {
  * @param {LinkReport} report
  * @param {string} targetHost
  * @param {typeof fetch} fetchFn
+ * @param {(value: unknown) => void} log
  */
-async function filterAllowedRedirects(report, targetHost, fetchFn) {
-  /** @type {Map<string, boolean>} */
+async function filterAllowedRedirects(report, targetHost, fetchFn, log) {
+  /** @type {Map<string, {source: string, target: string} | null>} */
   const checked = new Map();
   /** @type {Record<string, LinkEntry[]>} */
   const remainingErrors = {};
@@ -216,12 +223,13 @@ async function filterAllowedRedirects(report, targetHost, fetchFn) {
       if (typeof error?.url === "string" && isRedirectFailure(error)) {
         let allowed = checked.get(error.url);
         if (allowed === undefined) {
-          allowed = await isAllowedSingleHopRedirect(
+          allowed = await checkAllowedSingleHopRedirect(
             error.url,
             targetHost,
             fetchFn,
           );
           checked.set(error.url, allowed);
+          if (allowed) log({ acceptedRedirect: allowed });
         }
         if (allowed) {
           verified++;
@@ -347,7 +355,7 @@ export async function probeLinks({
           runError = error;
         }
         const redirectCheck = runError
-          ? await filterAllowedRedirects(report, target, fetchFn)
+          ? await filterAllowedRedirects(report, target, fetchFn, log)
           : {
               verified: 0,
               hasRemainingFailures: false,

@@ -295,11 +295,34 @@ test("a single same-origin 3xx redirect to a 200 target passes, including /recei
     fetched.slice(1).map((entry) => entry.redirect),
     ["manual", "manual", "manual", "manual"],
   );
-  assert.deepEqual(logs[0], {
-    linksTo: "transit.yesid.dev",
-    sources: 3,
-    successful: 3,
-  });
+  assert.deepEqual(logs, [
+    {
+      acceptedRedirect: {
+        source: "https://transit.yesid.dev/receipt",
+        target: "https://transit.yesid.dev/receipt",
+      },
+    },
+    {
+      acceptedRedirect: {
+        source: "https://transit.yesid.dev/fr/receipt",
+        target: "https://transit.yesid.dev/fr/receipt",
+      },
+    },
+    {
+      linksTo: "transit.yesid.dev",
+      sources: 3,
+      successful: 3,
+    },
+    {
+      linksTo: "yesid.dev",
+      sources: 6,
+      successful: 6,
+    },
+  ]);
+  assert.doesNotMatch(
+    JSON.stringify(logs),
+    /blog_not_a_trip_planner|frameMode/,
+  );
 });
 
 test("an off-host redirect fails without following the external target", async () => {
@@ -535,5 +558,327 @@ test("a plain 404 fails without being retried and is not hidden by a valid /rece
     /https:\/\/yesid\.dev\/blog\/post -> https:\/\/transit\.yesid\.dev\/missing/,
   );
   assert.doesNotMatch(alerts[0].at(-1), /\/receipt/);
-  assert.equal(fetched.includes("https://transit.yesid.dev/missing"), false);
+  assert.deepEqual(fetched, [
+    "https://yesid.dev/sitemap.xml",
+    "https://transit.yesid.dev/receipt",
+    "https://transit.yesid.dev/receipt?frameMode=record",
+  ]);
+});
+
+test("a code-less error whose text mentions redirect is not retried", async () => {
+  const alerts = [],
+    fetched = [];
+  let lycheeCall = 0;
+  const result = await probeLinks({
+    fetchFn: async (input) => {
+      const href = new URL(String(input)).href;
+      fetched.push(href);
+      if (href === "https://yesid.dev/sitemap.xml")
+        return new Response(
+          "<urlset><loc>https://yesid.dev/blog/post</loc></urlset>",
+        );
+      return assert.fail(`unexpected retry fetch: ${href}`);
+    },
+    run: async () => {
+      lycheeCall++;
+      if (lycheeCall === 1) {
+        throw lycheeExit2(
+          {
+            "https://yesid.dev/blog/post": [
+              {
+                url: "https://transit.yesid.dev/redirect?redirect=1",
+                status: {
+                  text: "Network error: error sending request for url (https://transit.yesid.dev/redirect?redirect=1): connection closed before message completed",
+                },
+              },
+            ],
+          },
+          5,
+        );
+      }
+      return { stdout: JSON.stringify({ successful: 6 }) };
+    },
+    alert: (...args) => alerts.push(args),
+    log: () => {},
+  });
+
+  assert.equal(result, 1);
+  assert.equal(alerts[0][0], "fire");
+  assert.match(
+    alerts[0].at(-1),
+    /https:\/\/yesid\.dev\/blog\/post -> https:\/\/transit\.yesid\.dev\/redirect/,
+  );
+  assert.deepEqual(fetched, ["https://yesid.dev/sitemap.xml"]);
+});
+
+test("a timeout_map entry fails both alone and beside a valid redirect", async () => {
+  for (const withValidRedirect of [false, true]) {
+    const alerts = [],
+      fetched = [],
+      logs = [];
+    let lycheeCall = 0;
+    const result = await probeLinks({
+      fetchFn: async (input) => {
+        const href = new URL(String(input)).href;
+        fetched.push(href);
+        if (href === "https://yesid.dev/sitemap.xml")
+          return new Response(
+            "<urlset><loc>https://yesid.dev/blog/post</loc></urlset>",
+          );
+        if (withValidRedirect && href === "https://transit.yesid.dev/receipt")
+          return new Response(null, {
+            status: 307,
+            headers: { location: "/dated-receipt?secret=1" },
+          });
+        if (
+          withValidRedirect &&
+          href === "https://transit.yesid.dev/dated-receipt?secret=1"
+        )
+          return new Response("<html>Receipt</html>", { status: 200 });
+        return assert.fail(`unexpected fetch: ${href}`);
+      },
+      run: async () => {
+        lycheeCall++;
+        if (lycheeCall === 1) {
+          throw Object.assign(new Error("lychee exit 2"), {
+            code: 2,
+            stdout: JSON.stringify({
+              successful: 5,
+              error_map: withValidRedirect
+                ? {
+                    "https://yesid.dev/blog/post": [
+                      {
+                        url: "https://transit.yesid.dev/receipt",
+                        status: {
+                          text: "Rejected status code: 307 Temporary Redirect",
+                          code: 307,
+                        },
+                      },
+                    ],
+                  }
+                : {},
+              timeout_map: {
+                "https://yesid.dev/blog/post": [
+                  { url: "https://transit.yesid.dev/slow" },
+                ],
+              },
+            }),
+          });
+        }
+        return { stdout: JSON.stringify({ successful: 6 }) };
+      },
+      alert: (...args) => alerts.push(args),
+      log: (entry) => logs.push(entry),
+    });
+
+    assert.equal(result, 1);
+    assert.equal(alerts[0][0], "fire");
+    assert.match(
+      alerts[0].at(-1),
+      /https:\/\/yesid\.dev\/blog\/post -> https:\/\/transit\.yesid\.dev\/slow/,
+    );
+    assert.doesNotMatch(alerts[0].at(-1), /\/receipt/);
+    if (withValidRedirect) {
+      assert.deepEqual(logs[0], {
+        acceptedRedirect: {
+          source: "https://transit.yesid.dev/receipt",
+          target: "https://transit.yesid.dev/dated-receipt",
+        },
+      });
+      assert.doesNotMatch(JSON.stringify(logs), /secret/);
+    }
+    assert.deepEqual(
+      fetched,
+      withValidRedirect
+        ? [
+            "https://yesid.dev/sitemap.xml",
+            "https://transit.yesid.dev/receipt",
+            "https://transit.yesid.dev/dated-receipt?secret=1",
+          ]
+        : ["https://yesid.dev/sitemap.xml"],
+    );
+  }
+});
+
+test("a non-2 lychee exit code fails even if stdout carries a redirect report", async () => {
+  const alerts = [],
+    fetched = [];
+  let lycheeCall = 0;
+  const result = await probeLinks({
+    fetchFn: async (input) => {
+      const href = new URL(String(input)).href;
+      fetched.push(href);
+      if (href === "https://yesid.dev/sitemap.xml")
+        return new Response(
+          "<urlset><loc>https://yesid.dev/blog/post</loc></urlset>",
+        );
+      return assert.fail(`unexpected redirect check on exit 1: ${href}`);
+    },
+    run: async () => {
+      lycheeCall++;
+      if (lycheeCall === 1) {
+        throw Object.assign(new Error("lychee exit 1"), {
+          code: 1,
+          stdout: JSON.stringify({
+            successful: 5,
+            error_map: {
+              "https://yesid.dev/blog/post": [
+                {
+                  url: "https://transit.yesid.dev/receipt",
+                  status: {
+                    text: "Rejected status code: 307 Temporary Redirect",
+                    code: 307,
+                  },
+                },
+              ],
+            },
+            timeout_map: {},
+          }),
+        });
+      }
+      return { stdout: JSON.stringify({ successful: 6 }) };
+    },
+    alert: (...args) => alerts.push(args),
+    log: () => {},
+  });
+
+  assert.equal(result, 1);
+  assert.equal(alerts[0][0], "fire");
+  assert.match(alerts[0].at(-1), /exit 1/);
+  assert.deepEqual(fetched, ["https://yesid.dev/sitemap.xml"]);
+});
+
+test("an empty exit-2 report without any verified redirect still fails", async () => {
+  const alerts = [];
+  let lycheeCall = 0;
+  const result = await probeLinks({
+    fetchFn: async () =>
+      new Response("<urlset><loc>https://yesid.dev/blog/post</loc></urlset>"),
+    run: async () => {
+      lycheeCall++;
+      if (lycheeCall === 1) return Promise.reject(lycheeExit2({}, 5));
+      return { stdout: JSON.stringify({ successful: 6 }) };
+    },
+    alert: (...args) => alerts.push(args),
+    log: () => {},
+  });
+
+  assert.equal(result, 1);
+  assert.equal(alerts[0][0], "fire");
+  assert.match(
+    alerts[0].at(-1),
+    /links to transit\.yesid\.dev failed \(exit 2\)/,
+  );
+});
+
+test("a same-origin redirect whose target answers 5xx fails", async () => {
+  const alerts = [],
+    fetched = [];
+  let lycheeCall = 0;
+  const result = await probeLinks({
+    fetchFn: async (input) => {
+      const href = new URL(String(input)).href;
+      fetched.push(href);
+      if (href === "https://yesid.dev/sitemap.xml")
+        return new Response(
+          "<urlset><loc>https://yesid.dev/blog/post</loc></urlset>",
+        );
+      if (href === "https://transit.yesid.dev/moved")
+        return new Response(null, {
+          status: 307,
+          headers: { location: "/unavailable" },
+        });
+      if (href === "https://transit.yesid.dev/unavailable")
+        return new Response("unavailable", { status: 503 });
+      return assert.fail(`unexpected fetch: ${href}`);
+    },
+    run: async () => {
+      lycheeCall++;
+      if (lycheeCall === 1) {
+        throw lycheeExit2(
+          {
+            "https://yesid.dev/blog/post": [
+              {
+                url: "https://transit.yesid.dev/moved",
+                status: {
+                  text: "Rejected status code: 307 Temporary Redirect",
+                  code: 307,
+                },
+              },
+            ],
+          },
+          5,
+        );
+      }
+      return { stdout: JSON.stringify({ successful: 6 }) };
+    },
+    alert: (...args) => alerts.push(args),
+    log: () => {},
+  });
+
+  assert.equal(result, 1);
+  assert.equal(alerts[0][0], "fire");
+  assert.match(
+    alerts[0].at(-1),
+    /https:\/\/yesid\.dev\/blog\/post -> https:\/\/transit\.yesid\.dev\/moved/,
+  );
+  assert.deepEqual(fetched, [
+    "https://yesid.dev/sitemap.xml",
+    "https://transit.yesid.dev/moved",
+    "https://transit.yesid.dev/unavailable",
+  ]);
+});
+
+test("self-redirects and destination userinfo fail without fetching the target", async () => {
+  for (const [sourcePath, location] of [
+    ["/loop?a=1", "/loop?a=1#section"],
+    ["/credentialed", "https://user:pass@transit.yesid.dev/dated"],
+  ]) {
+    const alerts = [],
+      fetched = [];
+    let lycheeCall = 0;
+    const sourceHref = `https://transit.yesid.dev${sourcePath}`;
+    const result = await probeLinks({
+      fetchFn: async (input) => {
+        const href = new URL(String(input)).href;
+        fetched.push(href);
+        if (href === "https://yesid.dev/sitemap.xml")
+          return new Response(
+            "<urlset><loc>https://yesid.dev/blog/post</loc></urlset>",
+          );
+        if (href === sourceHref)
+          return new Response(null, {
+            status: 307,
+            headers: { location },
+          });
+        return assert.fail(`unexpected second-hop fetch: ${href}`);
+      },
+      run: async () => {
+        lycheeCall++;
+        if (lycheeCall === 1) {
+          throw lycheeExit2(
+            {
+              "https://yesid.dev/blog/post": [
+                {
+                  url: sourceHref,
+                  status: {
+                    text: "Rejected status code: 307 Temporary Redirect",
+                    code: 307,
+                  },
+                },
+              ],
+            },
+            5,
+          );
+        }
+        return { stdout: JSON.stringify({ successful: 6 }) };
+      },
+      alert: (...args) => alerts.push(args),
+      log: () => {},
+    });
+
+    assert.equal(result, 1);
+    assert.equal(alerts[0][0], "fire");
+    assert.deepEqual(fetched, ["https://yesid.dev/sitemap.xml", sourceHref]);
+  }
 });
