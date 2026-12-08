@@ -484,3 +484,35 @@ def test_real_wait4_logs_per_city_peak_memory_when_available(
         match = re.search(rf"^Peak memory for {provider}: (\d+) MiB$", out, re.MULTILINE)
         assert match, out
         assert int(match.group(1)) > 0
+
+
+@pytest.mark.parametrize("timeout", [None, 5.0])
+def test_wait_for_child_falls_back_to_popen_wait_on_child_process_error(
+    monkeypatch: pytest.MonkeyPatch,
+    timeout: float | None,
+) -> None:
+    wait_calls: list[float | None] = []
+
+    class FakePopen:
+        pid = 6100
+        args = ["fake"]
+        returncode: int | None = None
+
+        def wait(self, *, timeout: float | None = None) -> int:
+            wait_calls.append(timeout)
+            self.returncode = 0
+            return 0
+
+    def raise_echild(_pid: int, _options: int) -> tuple[int, int, SimpleNamespace]:
+        raise ChildProcessError("No child processes")
+
+    monkeypatch.setattr(os, "wait4", raise_echild, raising=False)
+    monkeypatch.setattr(os, "WNOHANG", 1, raising=False)
+    monkeypatch.setattr(os, "waitstatus_to_exitcode", lambda status: status, raising=False)
+
+    proc: Any = FakePopen()
+    returncode, peak_mib = clean_days_plan._wait_for_child(proc, timeout=timeout)
+
+    assert returncode == 0
+    assert peak_mib is None
+    assert wait_calls == [timeout]

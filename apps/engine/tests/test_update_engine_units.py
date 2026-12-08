@@ -58,6 +58,7 @@ def _run_activation_flow(
     installed_units: tuple[str, ...],
     release_units: tuple[str, ...] = ALL_ENGINE_UNITS,
     has_previous: bool = True,
+    symlink_units: tuple[str, ...] = (),
     masked_units: tuple[str, ...] = (),
     verify_exit: int = 0,
     daemon_reload_fail_first: bool = False,
@@ -111,9 +112,11 @@ def _run_activation_flow(
         setup_lines.append(f'printf "new-{unit}\\n" >"$ops_dir/{unit}"')
     for unit in installed_units:
         setup_lines.append(f'printf "old-{unit}\\n" >"$unit_dir/{unit}"')
+    for unit in symlink_units:
+        setup_lines.append('printf "symlinked\\n" >"$work/symlink-target"')
+        setup_lines.append(f'ln -s -- "$work/symlink-target" "$unit_dir/{unit}"')
     for unit in masked_units:
-        setup_lines.append('printf "masked\\n" >"$work/masked-target"')
-        setup_lines.append(f'ln -s -- "$work/masked-target" "$unit_dir/{unit}"')
+        setup_lines.append(f'ln -s -- /dev/null "$unit_dir/{unit}"')
     setup_lines.append('mkdir -p "$unit_dir/transit-engine.service.d"')
     setup_lines.append(
         'printf "[Service]\\nEnvironment=CUSTOM=1\\n" '
@@ -177,6 +180,7 @@ def _run_activation_flow(
         'next="$root/.current.new.111111"\n'
         'commit="deadbeef"\n'
         'installed_engine_units=()\n'
+        'skipped_engine_units=()\n'
         'units_installed=false\n'
         'switch_attempted=false\n'
         f"{units_decl}\n"
@@ -245,6 +249,11 @@ def test_update_engine_updates_installed_units_in_place_and_preserves_dropins(
         "daemon-reload",
         "restart transit-engine.service",
     ]
+    assert (
+        "Engine units updated: transit-engine.service, transit-engine-sync.service, "
+        "transit-engine-sync.timer, transit-engine-warm.service; "
+        "skipped: transit-engine-tunnel.service (absent)"
+    ) in result.stdout.splitlines()
     assert not (tmp_path / "unit_backup").exists()
 
 
@@ -252,7 +261,8 @@ def test_update_engine_skips_masked_symlink_units(tmp_path: Path) -> None:
     result, verify_calls, systemctl_calls, current_target = _run_activation_flow(
         tmp_path,
         installed_units=("transit-engine.service",),
-        masked_units=("transit-engine-sync.timer",),
+        symlink_units=("transit-engine-sync.timer",),
+        masked_units=("transit-engine-tunnel.service",),
     )
 
     assert result.returncode == 0, result.stderr
@@ -260,9 +270,15 @@ def test_update_engine_skips_masked_symlink_units(tmp_path: Path) -> None:
     assert len(verify_calls) == 1
     assert "transit-engine.service" in verify_calls[0]
     assert "transit-engine-sync.timer" not in verify_calls[0]
+    assert "transit-engine-tunnel.service" not in verify_calls[0]
     timer_path = tmp_path / "units" / "transit-engine-sync.timer"
     assert timer_path.is_symlink()
-    assert timer_path.read_text(encoding="utf-8") == "masked\n"
+    assert timer_path.read_text(encoding="utf-8") == "symlinked\n"
+    assert (
+        "Engine units updated: transit-engine.service; skipped: "
+        "transit-engine-sync.service (absent), transit-engine-sync.timer (symlink), "
+        "transit-engine-warm.service (absent), transit-engine-tunnel.service (masked)"
+    ) in result.stdout.splitlines()
     assert systemctl_calls == ["daemon-reload", "restart transit-engine.service"]
 
 
@@ -348,6 +364,12 @@ def test_update_engine_handles_zero_installed_units_without_calling_verify_or_re
     assert current_target == "new.111111"
     assert verify_calls == []
     assert systemctl_calls == ["restart transit-engine.service"]
+    assert (
+        "Engine units updated: none; skipped: "
+        "transit-engine.service (absent), transit-engine-sync.service (absent), "
+        "transit-engine-sync.timer (absent), transit-engine-warm.service (absent), "
+        "transit-engine-tunnel.service (absent)"
+    ) in result.stdout.splitlines()
     for unit in ALL_ENGINE_UNITS:
         assert not (tmp_path / "units" / unit).exists()
 

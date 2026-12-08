@@ -144,6 +144,8 @@ def _signal_process_group(pid: int, signum: int) -> None:
 
 
 def _peak_memory_mib(rusage: object) -> int | None:
+    # On Linux a child's ru_maxrss starts at the parent's resident memory at fork, so small
+    # cities report at least the driver's own memory (about 70 MiB); it is not a running maximum.
     maxrss = getattr(rusage, "ru_maxrss", None)
     if not isinstance(maxrss, int) or isinstance(maxrss, bool) or maxrss <= 0:
         return None
@@ -160,7 +162,8 @@ def _wait_for_child(
 
     Uses os.wait4 when present so each provider reports its own ru_maxrss instead of the
     process-wide running maximum from resource.getrusage(RUSAGE_CHILDREN). Falls back to
-    Popen.wait without a memory figure on platforms without wait4.
+    Popen.wait without a memory figure on platforms without wait4 or if the child was
+    already reaped elsewhere.
     """
     if proc.returncode is not None:
         return proc.returncode, None
@@ -170,14 +173,20 @@ def _wait_for_child(
     if wait4 is None or wnohang is None or to_exitcode is None:
         return proc.wait(timeout=timeout), None
     if timeout is None:
-        _, status, rusage = wait4(proc.pid, 0)
+        try:
+            _, status, rusage = wait4(proc.pid, 0)
+        except ChildProcessError:
+            return proc.wait(timeout=None), None
         returncode = int(to_exitcode(status))
         proc.returncode = returncode
         return returncode, _peak_memory_mib(rusage)
     deadline = time.monotonic() + timeout
     delay = 0.0005
     while True:
-        pid, status, rusage = wait4(proc.pid, wnohang)
+        try:
+            pid, status, rusage = wait4(proc.pid, wnohang)
+        except ChildProcessError:
+            return proc.wait(timeout=timeout), None
         if pid != 0:
             returncode = int(to_exitcode(status))
             proc.returncode = returncode

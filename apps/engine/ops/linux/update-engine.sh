@@ -69,6 +69,7 @@ release=$(mktemp -d "$root/releases/$commit.XXXXXX")
 next=$root/.current.${release##*/}
 unit_backup=$(mktemp -d)
 installed_engine_units=()
+skipped_engine_units=()
 units_installed=false
 switch_attempted=false
 
@@ -80,10 +81,23 @@ activate() {
 select_installed_engine_units() {
   local unit ops=$release/apps/engine/ops/linux
   installed_engine_units=()
+  skipped_engine_units=()
   for unit in "${engine_units[@]}"; do
     # Update only regular files already installed in /etc/systemd/system; skip missing or
     # masked/symlinked units and never touch *.d/ drop-in directories.
-    if [[ -f $unit_dir/$unit && ! -L $unit_dir/$unit && -f $ops/$unit ]]; then
+    if [[ -L $unit_dir/$unit ]]; then
+      if [[ $(readlink -- "$unit_dir/$unit" 2>/dev/null || true) == /dev/null ]]; then
+        skipped_engine_units+=("$unit (masked)")
+      else
+        skipped_engine_units+=("$unit (symlink)")
+      fi
+    elif [[ ! -e $unit_dir/$unit ]]; then
+      skipped_engine_units+=("$unit (absent)")
+    elif [[ ! -f $unit_dir/$unit ]]; then
+      skipped_engine_units+=("$unit (not a regular file)")
+    elif [[ ! -f $ops/$unit ]]; then
+      skipped_engine_units+=("$unit (not in release)")
+    else
       installed_engine_units+=("$unit")
     fi
   done
@@ -97,13 +111,22 @@ verify_engine_units() {
 
 install_engine_units() {
   local unit ops=$release/apps/engine/ops/linux
-  (( ${#installed_engine_units[@]} )) || return 0
-  for unit in "${installed_engine_units[@]}"; do
-    cp -p -- "$unit_dir/$unit" "$unit_backup/$unit"
-  done
-  units_installed=true
-  install -m 0644 "${installed_engine_units[@]/#/$ops/}" "$unit_dir/"
-  systemctl daemon-reload
+  local updated_summary="none" skipped_summary="none"
+  if (( ${#skipped_engine_units[@]} )); then
+    skipped_summary=$(printf '%s, ' "${skipped_engine_units[@]}")
+    skipped_summary=${skipped_summary%, }
+  fi
+  if (( ${#installed_engine_units[@]} )); then
+    for unit in "${installed_engine_units[@]}"; do
+      cp -p -- "$unit_dir/$unit" "$unit_backup/$unit"
+    done
+    units_installed=true
+    install -m 0644 "${installed_engine_units[@]/#/$ops/}" "$unit_dir/"
+    systemctl daemon-reload
+    updated_summary=$(printf '%s, ' "${installed_engine_units[@]}")
+    updated_summary=${updated_summary%, }
+  fi
+  printf 'Engine units updated: %s; skipped: %s\n' "$updated_summary" "$skipped_summary"
 }
 
 restore_engine_units() {
