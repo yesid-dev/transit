@@ -16,9 +16,26 @@ from transit_engine.clean_manifest import (
     TRIP_DAYS,
     VEHICLE_POSITIONS,
 )
-from transit_engine.measures.model import Text
+from transit_engine.measures.model import VEHICLE_NUMBER_COLUMN, Text
 
 OPERATIONAL_DIAGNOSTICS_ID = "operational_diagnostics"
+# The block and vehicle shift download's columns: the method catalogue lists them, and the
+# blocks CSV writes them, from this one definition.
+BLOCK_SHIFT_CSV_COLUMNS = {
+    "block_id": Text("Block", "Bloc"),
+    "vehicle_id": Text("Vehicle ID", "Identifiant du véhicule"),
+    **VEHICLE_NUMBER_COLUMN,
+    "route_id": Text("Line", "Ligne"),
+    "direction_id": Text("Direction", "Direction"),
+    "trip_id": Text("Trip", "Trajet"),
+    "scheduled_start": Text("Scheduled start", "Départ prévu"),
+    "scheduled_end": Text("Scheduled end", "Fin prévue"),
+    "state": Text("State", "État"),
+    "first_delay_seconds": Text("Start delay (s)", "Retard au départ (s)"),
+    "last_delay_seconds": Text("End delay (s)", "Retard à la fin (s)"),
+    "scheduled_layover_seconds": Text("Scheduled layover (s)", "Battement prévu (s)"),
+    "vehicle_swap": Text("Vehicle swap", "Changement de véhicule"),
+}
 _FAMILY_LABEL = Text("Operational diagnostics", "Diagnostics d’exploitation")
 _DIAGNOSTIC_SINCE = "2026-12-04"
 
@@ -214,20 +231,7 @@ def diagnostic_methods() -> list[dict[str, Any]]:
                 "graph_truncated",
                 "method_version",
             ],
-            csv_columns={
-                "block_id": Text("Block", "Bloc"),
-                "vehicle_id": Text("Vehicle", "Véhicule"),
-                "route_id": Text("Line", "Ligne"),
-                "direction_id": Text("Direction", "Direction"),
-                "trip_id": Text("Trip", "Trajet"),
-                "scheduled_start": Text("Scheduled start", "Départ prévu"),
-                "scheduled_end": Text("Scheduled end", "Fin prévue"),
-                "state": Text("State", "État"),
-                "first_delay_seconds": Text("Start delay (s)", "Retard au départ (s)"),
-                "last_delay_seconds": Text("End delay (s)", "Retard à la fin (s)"),
-                "scheduled_layover_seconds": Text("Scheduled layover (s)", "Battement prévu (s)"),
-                "vehicle_swap": Text("Vehicle swap", "Changement de véhicule"),
-            },
+            csv_columns=BLOCK_SHIFT_CSV_COLUMNS,
             definition=Text(
                 "Traces the consecutive scheduled trips in one published service block or "
                 "one vehicle’s daily shift, including scheduled layovers and mid-block "

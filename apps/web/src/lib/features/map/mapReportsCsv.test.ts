@@ -234,6 +234,7 @@ describe('map report CSV', () => {
 			capturedCsv([
 				vehicle({ id: '02155a60-ef99-420b-a797-6217f8c979cf', label: '2204' }),
 				vehicle({ id: 'bus-2', lon: -73.61 }),
+				vehicle({ id: 'bus-3', lon: -73.62, label: '12,"B"' }),
 			]).csv,
 		);
 		const id = MAP_REPORT_CSV_COLUMNS.indexOf('vehicle_id');
@@ -242,6 +243,7 @@ describe('map report CSV', () => {
 		expect(rows.slice(1).map((row) => [row[id], row[number]])).toEqual([
 			['02155a60-ef99-420b-a797-6217f8c979cf', '2204'],
 			['bus-2', ''],
+			['bus-3', '12,"B"'],
 		]);
 	});
 

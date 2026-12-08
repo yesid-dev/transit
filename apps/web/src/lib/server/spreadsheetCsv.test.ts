@@ -118,11 +118,13 @@ it('keeps the vehicle ID and fleet number columns as the Engine sends them, empt
 	const engine =
 		'Identifiant du véhicule,Numéro de véhicule,Mesure,Valeur\r\n' +
 		'02155a60-ef99-420b-a797-6217f8c979cf,2204,vehicle_days_in_service,2\r\n' +
-		'3490100002,,vehicle_days_in_service,1\r\n';
+		'3490100002,,vehicle_days_in_service,1\r\n' +
+		'bus-3,"12,""B""",vehicle_days_in_service,1\r\n';
 	expect((await text([engine], 'fr')).split('\r\n')).toEqual([
 		'Identifiant du véhicule,Numéro de véhicule,Identifiant de la mesure,Mesure,Valeur,Source des données et licence,Adresse de la licence',
 		`02155a60-ef99-420b-a797-6217f8c979cf,2204,vehicle_days_in_service,Jours en service,2,"${source}",${licence}`,
 		`3490100002,,vehicle_days_in_service,Jours en service,1,"${source}",${licence}`,
+		`bus-3,"12,""B""",vehicle_days_in_service,Jours en service,1,"${source}",${licence}`,
 		'',
 	]);
 	// An Engine released before the fleet number column still downloads as it was.

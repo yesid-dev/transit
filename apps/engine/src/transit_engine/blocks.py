@@ -17,6 +17,7 @@ from transit_engine.clean_manifest import (
     STOP_EVENTS,
     TRIP_DAYS,
 )
+from transit_engine.measures.diagnostics import BLOCK_SHIFT_CSV_COLUMNS
 from transit_engine.measures.model import (
     STATES,
     VEHICLE_NUMBER_COLUMN,
@@ -67,22 +68,6 @@ _REASON_LABELS: dict[str, Text] = {
     "schedule_archive_unreadable": Text(
         "Archived GTFS timetable unreadable", "Horaire GTFS archivé illisible"
     ),
-}
-
-_SHIFT_CSV_COLUMNS = {
-    "block_id": Text("Block", "Bloc"),
-    "vehicle_id": Text("Vehicle ID", "Identifiant du véhicule"),
-    **VEHICLE_NUMBER_COLUMN,
-    "route_id": Text("Line", "Ligne"),
-    "direction_id": Text("Direction", "Direction"),
-    "trip_id": Text("Trip", "Trajet"),
-    "scheduled_start": Text("Scheduled start", "Départ prévu"),
-    "scheduled_end": Text("Scheduled end", "Fin prévue"),
-    "state": Text("State", "État"),
-    "first_delay_seconds": Text("Start delay (s)", "Retard au départ (s)"),
-    "last_delay_seconds": Text("End delay (s)", "Retard à la fin (s)"),
-    "scheduled_layover_seconds": Text("Scheduled layover (s)", "Battement prévu (s)"),
-    "vehicle_swap": Text("Vehicle swap", "Changement de véhicule"),
 }
 
 _CANDIDATE_CSV_COLUMNS = {
@@ -826,7 +811,7 @@ def block_shifts_csv(answer: dict[str, Any], language: Language) -> str:
         )
     yes_no = {True: Text("Yes", "Oui"), False: Text("No", "Non")}
     return render_csv(
-        _SHIFT_CSV_COLUMNS,
+        BLOCK_SHIFT_CSV_COLUMNS,
         [
             {
                 **row,

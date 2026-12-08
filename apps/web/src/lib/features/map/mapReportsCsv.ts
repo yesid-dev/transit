@@ -106,7 +106,7 @@ function rowCells(model: MapReportModel, row: MapReportRow): readonly string[] {
 		textCell(model.evaluatedUtc),
 		textCell(model.attribution),
 		textCell(row.vehicleId),
-		// The fleet number painted on the vehicle; empty where the feed publishes none.
+		// The fleet number painted on the vehicle; empty where Transit has none.
 		textCell(row.vehicleLabel),
 		textCell(row.routeId),
 		textCell(row.tripId),
