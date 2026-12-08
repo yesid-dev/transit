@@ -23,7 +23,7 @@ const terms = {
 			missing: 'Missing trip',
 		},
 		/** A vehicle state, never a trip state. */
-		vehicle: { noun: 'Vehicle', noRecentPosition: 'No recent position' },
+		vehicle: { noun: 'Vehicle' },
 		/** Lines left out of rates, counts and rankings. */
 		noLiveData: 'No live data',
 		refreshingTripData: 'Refreshing live trip data…',
@@ -62,7 +62,7 @@ const terms = {
 			silent: 'Trajet silencieux',
 			missing: 'Trajet manquant',
 		},
-		vehicle: { noun: 'Véhicule', noRecentPosition: 'Aucune position récente reçue' },
+		vehicle: { noun: 'Véhicule' },
 		noLiveData: 'Aucune donnée en direct',
 		refreshingTripData: 'Actualisation des données en direct des trajets…',
 		completeDay: 'Journée complète',

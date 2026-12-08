@@ -84,7 +84,7 @@ export const methodCopy = {
 			not_published:
 				'The agency’s published feed omits this field or signal altogether, such as GTFS block IDs on a city that does not release them.',
 			no_information:
-				'The timetable has the field, but it says nothing. Not published means there is no field.',
+				'The timetable has the field, but its value says nothing, such as wheelchair boarding left blank for a stop. Not published means there is no field.',
 			too_few_to_judge:
 				'There are readings, but too few of them to say anything fair. The count and the minimum are shown.',
 			delay_unknown:

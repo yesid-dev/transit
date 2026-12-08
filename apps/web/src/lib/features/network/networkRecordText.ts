@@ -1,11 +1,8 @@
 import { recordPercent } from '#lib/site/presenter.ts';
-import { intl, type Locale } from '#lib/i18n/index.ts';
-import { healthReading } from '#lib/features/record/dataHealthText.ts';
+import type { Locale } from '#lib/i18n/index.ts';
 import { choose, tally } from '#lib/features/record/recordText.ts';
-import { readerDate } from '#lib/utils/time.ts';
 import type { RecordMeasure, ScorecardAnswer } from '#lib/server/engine.ts';
 
-import type { NetworkMeasure } from './networkMeasures.ts';
 export { networkMeasures, type NetworkMeasure } from './networkMeasures.ts';
 
 const crowdingLevels = [
@@ -87,23 +84,4 @@ export function networkRows(answer: ScorecardAnswer, locale: Locale, alertsPubli
 						: missing(feed);
 		return [t(...label), reading, ratio(successful, attempts)];
 	});
-}
-
-export function networkUnmeasuredDays(
-	measure: NetworkMeasure,
-	answer: ScorecardAnswer,
-	locale: Locale,
-) {
-	const { days_not_measured, days_not_measured_reasons, capture_gap_days } = answer.evidence;
-	const gaps = new Set(capture_gap_days[measure]);
-	const date = intl.dateTime(locale, { dateStyle: 'medium', timeZone: 'UTC' });
-	return days_not_measured.map((day) => [
-		readerDate(date, new Date(day), locale),
-		gaps.has(day)
-			? choose(locale, 'Data interrupted', 'Réception interrompue')
-			: healthReading(
-					{ status: 'not_measured', reason: days_not_measured_reasons[day] ?? 'unknown' },
-					locale,
-				),
-	]);
 }

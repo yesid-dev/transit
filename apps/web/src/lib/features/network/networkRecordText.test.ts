@@ -1,12 +1,7 @@
 import { expect, it } from 'vitest';
 import { measure } from '#lib/features/home/overviewRecord.fixture.ts';
 import type { ScorecardAnswer } from '#lib/server/engine.ts';
-import {
-	networkCrowdingRows,
-	networkMeasures,
-	networkRows,
-	networkUnmeasuredDays,
-} from './networkRecordText.ts';
+import { networkCrowdingRows, networkMeasures, networkRows } from './networkRecordText.ts';
 
 const base: ScorecardAnswer = {
 	...measure(),
@@ -72,26 +67,6 @@ it('shows per-feed results, counts and too-few and untracked states', () => {
 		['Service alerts', 'Transit did not track this', ''],
 	]);
 	expect(networkRows(data, 'en', false)[2]).toEqual(['Service alerts', 'Not published', '']);
-});
-
-it('shows dates and separate reasons when live coverage could not be measured', () => {
-	const data: ScorecardAnswer = {
-		...base,
-		state: 'not_measured',
-		value: { live_trip_coverage: null },
-		evidence: {
-			...base.evidence,
-			days_measured: [],
-			days_not_measured: ['2026-11-13', '2026-11-14'],
-			days_not_measured_reasons: { '2026-11-13': 'no_raw_captures' },
-			capture_gap_days: { live_trip_coverage: ['2026-11-14'] },
-			counts: { live_trip_coverage: { scheduled: 100, never_seen: 5, never_seen_share: 0.05 } },
-		},
-	};
-	expect(networkUnmeasuredDays('live_trip_coverage', data, 'en')).toEqual([
-		['Nov 13, 2026', 'Not measured (Transit received no source data)'],
-		['Nov 14, 2026', 'Data interrupted'],
-	]);
 });
 
 it('provides a bilingual rider explanation for each reading', () => {
