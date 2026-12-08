@@ -1115,13 +1115,12 @@
 		gap: 0.25rem 0.75rem;
 		margin: 0;
 	}
-	/* Below 60rem (where rails narrow the table or at 200% text), align the line description under
-	   the plate across the RecordTableName grid and cap Counted/Range widths so the Line column
-	   keeps room without changing the >=60rem layout. */
-	@container phone-switch (inline-size >= 60rem) {
-		.ranking-list :global(thead th[data-column='counted']) {
-			width: 1%;
-		}
+	/* Keep Counted hugging its text by default. Below 60rem (when side rails narrow the table
+	   or at 200% text), align the line description under the plate and let Counted/Range headers
+	   wrap. Cap Counted/Range widths only in the 48rem..60rem band below 960px (100% text with
+	   docked rails), so 200% text keeps its natural compact column widths. */
+	.ranking-list :global(thead th[data-column='counted']) {
+		width: 1%;
 	}
 	@container phone-switch (inline-size < 60rem) {
 		.ranking-list
@@ -1134,6 +1133,8 @@
 		.ranking-list :global(thead th[data-column='counted']) {
 			white-space: normal;
 		}
+	}
+	@container phone-switch (inline-size >= 48rem) and (inline-size < 60rem) and (inline-size < 960px) {
 		.ranking-list :global(thead th[data-column='counted']) {
 			width: min(10.5rem, 20cqi);
 		}

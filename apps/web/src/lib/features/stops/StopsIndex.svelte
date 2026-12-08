@@ -383,6 +383,14 @@
 		width: '8ch',
 	};
 	const recordColumns = $derived(readAvailability() === 'recorded');
+	function rowReason(row: Row) {
+		return recordColumns && row.events === null && row.share === null && outcome.kind === 'measured'
+			? row.reason
+			: null;
+	}
+	function reasonId(row: Row) {
+		return `stop-reason-${encodeURIComponent(row.id)}`;
+	}
 	const columns = $derived<DataTableColumn<Row>[]>([
 		{ key: 'lines', header: t('Lines', 'Lignes'), cell: linesCell },
 		...(recordColumns
@@ -476,7 +484,7 @@
 {#snippet phonePlates(row: Row)}{#each row.lineCodes as code, index (code)}{index ? ' ' : ''}<span
 			class="inline-block whitespace-nowrap"><RoutePlate {code} /></span
 		>{/each}{/snippet}
-{#snippet shareValue(row: Row)}
+{#snippet shareValue(row: Row, describedBy?: string)}
 	{#if row.share !== null}<strong>{recordPercent(row.share, locale)}</strong>
 	{:else if record && (outcome.kind === 'pending' || outcome.kind === 'busy')}
 		<!-- Busy waits for its turn like a reading still on its way: never "Unavailable". -->
@@ -485,19 +493,26 @@
 			{locale}
 			text={outcome.kind === 'unavailable' ? t('Unavailable', 'Indisponible') : null}
 			state={row.state}
+			{describedBy}
 		/>{/if}
 {/snippet}
 {#snippet shareCell(row: Row)}
+	{@render shareValue(row, rowReason(row) ? reasonId(row) : undefined)}
+{/snippet}
+{#snippet phoneShare(row: Row)}
 	{@render shareValue(row)}
 {/snippet}
 {#snippet eventsCell(row: Row)}
+	{@const reason = rowReason(row)}
 	{#if row.events !== null}
 		{row.minimum === null
 			? tally(row.events, locale)
 			: sampleWithMinimum(tally(row.events, locale), row.minimum, locale)}
-	{:else if recordColumns && row.share === null && row.reason && outcome.kind === 'measured'}
-		<small class="block font-sans font-normal whitespace-normal text-muted-foreground"
-			>{row.reason}</small
+	{:else if reason}
+		<small
+			id={reasonId(row)}
+			class="block text-start font-sans font-normal whitespace-normal text-muted-foreground"
+			>{reason}</small
 		>
 	{/if}
 {/snippet}
@@ -725,7 +740,7 @@
 					reserveLine: awaitingFirstReading,
 					code: (row) => row.code,
 					after: phonePlates,
-					value: recordColumns ? shareValue : undefined,
+					value: recordColumns ? phoneShare : undefined,
 					line: (row) =>
 						rowSentence(
 							[
@@ -738,10 +753,7 @@
 												row.minimum,
 												locale,
 											)
-									: recordColumns &&
-										row.share === null &&
-										outcome.kind === 'measured' &&
-										row.reason,
+									: rowReason(row),
 							],
 							locale,
 						),

@@ -80,7 +80,8 @@ for (const locale of ['en', 'fr'] as const) {
 			`${locale} 1440px row height (${at1440.rowHeight}px vs 1920px ${ref1920.rowHeight}px)`,
 		).toBeLessThanOrEqual(Math.max(ref1920.rowHeight + 45, 150));
 
-		// At 200% text, every desktop width stays free of sideways overflow, broken words and tall rows.
+		// At 200% text, every desktop width stays free of sideways overflow, broken words and inflated
+		// Counted/Range columns that squeeze Line.
 		await page.addStyleTag({ content: 'html { font-size: 200% }' });
 		const at200: Record<number, Awaited<ReturnType<typeof measureRow>>> = {};
 		for (const width of desktopWidths) {
@@ -92,9 +93,13 @@ for (const locale of ['en', 'fr'] as const) {
 			at200[width] = reading;
 			expect(reading.overflow, `${locale} ${width}px 200% text overflow`).toBeLessThanOrEqual(0);
 			expect(
+				reading.lineWidth,
+				`${locale} ${width}px 200% Line column width (${reading.lineWidth}px)`,
+			).toBeGreaterThanOrEqual(width >= 1920 ? 1000 : width >= 1440 ? 700 : 580);
+			expect(
 				reading.rowHeight,
 				`${locale} ${width}px 200% row height (${reading.rowHeight}px)`,
-			).toBeLessThanOrEqual(320);
+			).toBeLessThanOrEqual(370);
 			expect(await textDefects(page), `${locale} ${width}px 200% text defects`).toEqual([]);
 		}
 

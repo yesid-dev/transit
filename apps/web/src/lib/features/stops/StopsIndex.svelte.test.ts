@@ -157,12 +157,13 @@ describe('StopsIndex with unrecorded stops in a measured answer', () => {
 		lines_without_live_data: [{ route_ids: ['M1'], route_types: [1] }],
 	} as unknown as PublicCity;
 	const multiListing = {
-		total: 3,
-		count: 3,
+		total: 4,
+		count: 4,
 		rows: [
 			{ id: 'S1', name: 'Measured Stop', code: '1001', routeIds: ['10'], lineCodes: ['10'] },
 			{ id: 'S2', name: 'Quiet Stop', code: '1002', routeIds: ['400'], lineCodes: ['400'] },
 			{ id: 'S3', name: 'Subway Stop', code: '1003', routeIds: ['M1'], lineCodes: ['1'] },
+			{ id: 'S4', name: 'Sparse Stop', code: '1004', routeIds: ['10'], lineCodes: ['10'] },
 		],
 		lines: [
 			{ id: '10', short: '10', long: 'Main', type: 3 },
@@ -181,6 +182,16 @@ describe('StopsIndex with unrecorded stops in a measured answer', () => {
 					state_text: { en: 'Measured', fr: 'Mesuré' },
 					value: { on_time: 0.8 },
 					evidence: { counts: { classified: 100, on_time: 80 } },
+				},
+				{
+					key: { stop: 'S4' },
+					state: 'not_measured' as const,
+					state_text: { en: 'Not measured', fr: 'Non mesuré' },
+					value: { on_time: null },
+					evidence: {
+						counts: { classified: 4, on_time: 3 },
+						coverage_reason: 'insufficient_coverage' as const,
+					},
 				},
 			],
 			coverage_note: null,
@@ -201,7 +212,7 @@ describe('StopsIndex with unrecorded stops in a measured answer', () => {
 		['en', 'Not measured', 'No recorded stop arrival on these dates.', 'No live data'],
 		['fr', 'Non mesuré', 'Aucun passage enregistré à ces dates.', 'Aucune donnée en direct'],
 	] as const)(
-		'explains missing stops in %s without a bare Unknown',
+		'explains missing stops in %s without a bare Unknown and links the state to its reason',
 		(locale, notMeasured, reason, noLive) => {
 			const view = render(StopsIndex, {
 				props: {
@@ -220,13 +231,30 @@ describe('StopsIndex with unrecorded stops in a measured answer', () => {
 			const rows = [...table.querySelectorAll('tbody tr')];
 			const quietRow = rows.find((row) => row.textContent?.includes('Quiet Stop'))!;
 			const subwayRow = rows.find((row) => row.textContent?.includes('Subway Stop'))!;
+			const sparseRow = rows.find((row) => row.textContent?.includes('Sparse Stop'))!;
 
-			expect(quietRow.querySelector('[data-record-state="not_measured"]')).not.toBeNull();
+			const quietState = quietRow.querySelector('[data-record-state="not_measured"]')!;
+			expect(quietState).not.toBeNull();
 			expect(quietRow.textContent).toContain(notMeasured);
 			expect(quietRow.textContent).toContain(reason);
 
-			expect(subwayRow.querySelector('[data-record-state="no_live_data"]')).not.toBeNull();
+			const describedBy = quietState.getAttribute('aria-describedby');
+			expect(describedBy).toBeTruthy();
+			const reasonNote = quietRow.querySelector<HTMLElement>(`#${CSS.escape(describedBy!)}`)!;
+			expect(reasonNote).not.toBeNull();
+			expect(reasonNote.textContent?.trim()).toBe(reason);
+			expect(reasonNote.classList.contains('text-start')).toBe(true);
+
+			const subwayState = subwayRow.querySelector('[data-record-state="no_live_data"]')!;
+			expect(subwayState).not.toBeNull();
+			expect(subwayState.getAttribute('aria-describedby')).toBeNull();
 			expect(subwayRow.textContent).toContain(noLive);
+
+			// A sparse stop shows its arrival count in Stop arrivals, not a reason note, so it must not
+			// carry a dangling aria-describedby even when row.reason is populated.
+			const sparseState = sparseRow.querySelector('[data-record-state="not_measured"]')!;
+			expect(sparseState).not.toBeNull();
+			expect(sparseState.getAttribute('aria-describedby')).toBeNull();
 
 			expect(view.container.querySelector('[data-record-state="unknown"]')).toBeNull();
 			expect(view.container.textContent).not.toMatch(/\b(?:Unknown|Inconnu)\b/);

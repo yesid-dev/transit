@@ -8,16 +8,18 @@
 
 		text,
 		state = 'unknown',
+		describedBy,
 	}: {
 		locale: Locale;
 
 		text: string | null;
 		state?: RecordState;
+		describedBy?: string;
 	} = $props();
 </script>
 
 {#if text === null}
-	<StateMark {locale} {state} />
+	<StateMark {locale} {state} {describedBy} />
 {:else}
 	{text}
 {/if}
