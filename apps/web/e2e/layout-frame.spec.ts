@@ -4,6 +4,7 @@ import { navPillCopy } from '../src/lib/i18n/messages';
 import { test } from './layout-test';
 import { textDefects, waitForFrameClearance } from './layout-helpers';
 import { openFrameControls } from './frame-controls';
+import { closedCardHeaders } from './closed-rail-cards';
 import { frameCopy } from '../src/lib/components/shell/frameCopy';
 
 const cities = {
@@ -520,6 +521,23 @@ test('Live map keeps pinned dates in the address and shows them again in Record'
 	await expect(rail.locator('[data-slot="frame-period-summary"]')).toContainText(
 		'8 to 14 Nov 2026',
 	);
+	// The map menu is every page's menu: View, then Period in its own card, then the cuts.
+	const cards = rail.locator('[data-frame-controls="desktop"] > [data-slot="controls-rail"]');
+	await expect
+		.poll(() => cards.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label'))))
+		.toEqual(expect.arrayContaining(['View', 'Period']));
+	const labels = await cards.evaluateAll((nodes) =>
+		nodes.map((node) => node.getAttribute('aria-label')),
+	);
+	expect(labels.slice(0, 2)).toEqual(['View', 'Period']);
+	const period = rail.getByRole('group', { name: 'Period', exact: true });
+	await expect(period.getByRole('radiogroup', { name: 'Period' })).toBeVisible();
+	await period.getByRole('button', { name: /^Period/ }).click();
+	await expect(period.getByRole('radiogroup', { name: 'Period' })).toBeHidden();
+	await expect(rail.getByRole('group', { name: 'View', exact: true })).toBeVisible();
+	await period.getByRole('button', { name: /^Period/ }).click();
+	await expect(period.getByRole('radiogroup', { name: 'Period' })).toBeVisible();
+	await expect(rail.getByRole('group', { name: 'Legend', exact: true })).toBeVisible();
 });
 
 test('the footer, presets and Ottawa city label keep whole words at 200% text', async ({
@@ -752,6 +770,124 @@ test('the compact map keeps its tools in one sheet and credits available', async
 			const frLabel = frControls.getByText(frameCopy.fr.controls, { exact: true });
 			if (scale === 100 && width === 320) await expect(frLabel).toBeHidden();
 			else if (scale === 100) await expect(frLabel).toBeVisible();
+		}
+	}
+});
+
+test('the desktop map rail keeps one gap and one card edge from View to Legend', async ({
+	page,
+}) => {
+	for (const [width, height] of [
+		[1440, 900],
+		[1280, 720],
+	] as const) {
+		await page.setViewportSize({ width, height });
+		for (const query of [
+			'frameMode=live',
+			'frameMode=record&mapLayer=stops&period=7-days&recordFrom=2026-11-08&recordTo=2026-11-14',
+		]) {
+			await open(page, `/map?provider=stm&${query}`);
+			await expect(page.locator('.map-rail[data-map-rail-visible="true"]')).toHaveCount(1);
+			const legend = page.locator('[data-map-legend="desktop"]');
+			await expect(legend).toBeAttached();
+			const cards = await page
+				.locator(
+					'[data-frame-controls="desktop"] > [data-slot="controls-rail"], [data-map-legend="desktop"]',
+				)
+				.evaluateAll((nodes) =>
+					nodes.map((node) => {
+						const box = node.getBoundingClientRect();
+						const style = getComputedStyle(node);
+						return {
+							label: node.getAttribute('aria-label'),
+							top: box.top,
+							bottom: box.bottom,
+							padding: `${style.paddingTop} ${style.paddingLeft}`,
+						};
+					}),
+				);
+			const where = `${width}x${height} ${query}`;
+			expect(cards.at(-1)?.label, where).toBe('Legend');
+			const gaps = cards.slice(1).map((card, index) => card.top - cards[index]!.bottom);
+			for (const gap of gaps) expect(gap, `${where} gaps ${gaps.join(', ')}`).toBeCloseTo(8, 0);
+			expect(new Set(cards.map((card) => card.padding)).size, where).toBe(1);
+		}
+	}
+});
+
+test('the Record layer choice keeps two columns beside a classic desktop scrollbar', async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	for (const prefix of ['', '/fr']) {
+		await open(page, `${prefix}/map?provider=stm&frameMode=record&mapLayer=stops`);
+		await expect(page.locator('.map-rail[data-map-rail-visible="true"]')).toHaveCount(1);
+		const rail = page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
+		// Headless Chromium hides scrollbars; a classic Windows scrollbar takes 10 px from the rail.
+		await rail.evaluate((node: HTMLElement) => {
+			// Add only what a real scrollbar does not already take.
+			const missing = Math.max(0, 10 - (node.offsetWidth - node.clientWidth));
+			const end = parseFloat(getComputedStyle(node).paddingInlineEnd);
+			node.style.paddingInlineEnd = `${end + missing}px`;
+		});
+		const layers = page.locator('[data-frame-controls="desktop"] .record-layer-choice');
+		// The later passes widen the text by about 4% and 10%, as other font rendering would: the
+		// longest word's column must grow instead of breaking the word.
+		for (const spacing of ['normal', '0.02em', '0.05em']) {
+			await layers.evaluate((choice, value) => {
+				for (const node of choice.querySelectorAll<HTMLElement>('.segmented-choice-segment'))
+					node.style.letterSpacing = value;
+			}, spacing);
+			const where = `${prefix || '/en'} letter-spacing ${spacing}`;
+			const shape = await layers.evaluate((choice) => {
+				const segments = [...choice.querySelectorAll('.segmented-choice-segment')];
+				return {
+					width: choice.getBoundingClientRect().width,
+					columns: new Set(segments.map((node) => Math.round(node.getBoundingClientRect().left)))
+						.size,
+					clipped: choice.scrollWidth > choice.clientWidth + 1,
+					lines: segments.map((node) => {
+						const range = document.createRange();
+						range.selectNodeContents(node);
+						return {
+							text: node.textContent?.trim() ?? '',
+							count: new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size,
+						};
+					}),
+				};
+			});
+			expect(shape.width, where).toBeLessThanOrEqual(245);
+			expect(shape.columns, where).toBe(2);
+			expect(shape.clipped, where).toBe(false);
+			// Each one-word label stays on one line ("Ralentissements" is the longest).
+			const oneWord = shape.lines.filter(({ text }) => !/\s/u.test(text));
+			expect(oneWord.length, where).toBeGreaterThan(0);
+			for (const label of oneWord) expect(label.count, `${where} ${label.text}`).toBe(1);
+		}
+	}
+});
+
+test('closed rail cards keep their text clear of the card edge and the focus ring', async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	for (const href of [
+		'/fr/map?provider=stm&frameMode=record&mapLayer=stops',
+		'/fr?provider=stm&frameMode=record',
+	]) {
+		await open(page, href);
+		const rail = page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
+		await expect(rail.locator('[data-slot="controls-rail"]').first()).toBeVisible();
+		const headers = await closedCardHeaders(rail);
+		expect(headers.length, href).toBeGreaterThanOrEqual(4);
+		expect(headers.filter((header) => header.oneLine).length, href).toBeGreaterThanOrEqual(3);
+		// "Moment de la journée" closed takes two lines on the rail.
+		for (const header of headers) {
+			expect(header.expanded, `${href} ${header.label}`).toBe('false');
+			// A closed header on one line keeps the 44 px target exactly.
+			if (header.oneLine) expect(header.height, `${href} ${header.label}`).toBe(44);
+			expect(header.textToToggle, `${href} ${header.label}`).toBeGreaterThanOrEqual(4);
+			expect(header.textToCard, `${href} ${header.label}`).toBeGreaterThanOrEqual(8);
 		}
 	}
 });

@@ -1,4 +1,7 @@
 {
+	"lib/features/map/MapRecordLayerChoice.svelte": {
+		"border-block-start:": 1
+	},
 	"lib/features/metrics/MetricsExplainer.svelte": {
 		"border-block-start:": 2
 	}

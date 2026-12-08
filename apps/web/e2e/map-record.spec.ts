@@ -225,10 +225,11 @@ for (const locale of ['en', 'fr'] as const) {
 		expect(received.every((params) => params.get('city') === 'stm')).toBe(true);
 		await closeMapInView(page);
 		await openMapControls(page);
+		// The map's Period card lists the presets as every page does.
 		await page
-			.getByRole('button', { name: fr ? 'Choisir d’autres dates' : 'Choose other dates' })
+			.getByRole('group', { name: fr ? 'Période' : 'Period', exact: true })
+			.getByRole('radio', { name: fr ? 'Hier' : 'Yesterday', exact: true })
 			.click();
-		await page.getByRole('radio', { name: fr ? 'Hier' : 'Yesterday', exact: true }).click();
 		await closeMapControls(page);
 		await expect.poll(() => received.at(-1)?.get('from')).toBe('2026-11-22');
 		expect(received.at(-1)?.get('line')).toBe('24');

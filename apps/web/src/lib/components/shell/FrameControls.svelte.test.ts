@@ -18,7 +18,7 @@ afterEach(() => {
 	navigation.goto.mockClear();
 });
 
-it('keeps the shared view and period cards when no screen controls are registered', async () => {
+it('keeps the shared view and period cards whether or not the map registers its controls', async () => {
 	const url = new URL('https://transit.example/');
 	const clock = frameClock(null, new Date('2026-11-25T12:00:00Z'));
 	const { rerender } = render(FrameControls, {
@@ -37,7 +37,8 @@ it('keeps the shared view and period cards when no screen controls are registere
 		extension: { between: createRawSnippet(() => ({ render: () => '<p>Layer</p>' })) },
 	});
 	expect(within(screen.getByRole('group', { name: 'View' })).getByText('Layer')).toBeVisible();
-	expect(screen.queryByRole('group', { name: 'Period' })).toBeNull();
+	// Period stays its own card when the map adds its View controls.
+	expect(within(screen.getByRole('group', { name: 'Period' })).queryByText('Layer')).toBeNull();
 	await rerender({ extension: undefined });
 	const after = ['View', 'Period'].map((name) => screen.getByRole('group', { name }).innerHTML);
 	expect(after.map(stripIds)).toEqual(before.map(stripIds));
@@ -386,5 +387,181 @@ it.each(['desktop', 'mobile'] as const)(
 		expect(next.searchParams.get('route_type')).toBe('1');
 		expect(next.searchParams.has('vehicleType')).toBe(false);
 		expect(navigation.goto.mock.calls[0]![1]).toMatchObject({ shallow: true });
+	},
+);
+
+function railCards(container: HTMLElement) {
+	return [...container.querySelectorAll('[data-frame-controls] > [data-slot="controls-rail"]')].map(
+		(card) => ({
+			label: card.getAttribute('aria-label'),
+			toggle: card.querySelector(':scope > .rail-card__header > button[aria-expanded]'),
+		}),
+	);
+}
+
+const mapExtension = {
+	between: createRawSnippet(() => ({ render: () => '<p>Layer</p>' })),
+	extra: createRawSnippet(() => ({ render: () => '<p>Map tools</p>' })),
+};
+
+it.each([
+	['en', 'desktop'],
+	['en', 'mobile'],
+	['fr', 'desktop'],
+	['fr', 'mobile'],
+] as const)(
+	'the %s map menu (%s) is the same menu as every page, with only View holding map controls',
+	(locale, presentation) => {
+		const clock = frameClock(null, new Date('2026-11-25T12:00:00Z'));
+		const copy = frameCopy[locale];
+		const prefix = locale === 'fr' ? '/fr' : '';
+		const menu = (path: string, extension?: typeof mapExtension) => {
+			const url = new URL(`https://transit.example${prefix}${path}`);
+			const { container, unmount } = render(FrameControls, {
+				props: {
+					locale,
+					url,
+					clock,
+					frame: frameControlsState(url, clock, false, [3, 1]),
+					context: { presentation, closeSheet: vi.fn() },
+					extension,
+				},
+			});
+			const cards = railCards(container);
+			const view = within(container).getByRole('group', { name: copy.view });
+			const mapOnly = [...container.querySelectorAll('p')]
+				.filter((node) => ['Layer', 'Map tools'].includes(node.textContent ?? ''))
+				.map((node) => node.closest('[data-slot="controls-rail"]') === view);
+			unmount();
+			return {
+				labels: cards.map((card) => card.label),
+				toggles: cards.map((card) => card.toggle),
+				mapOnly,
+			};
+		};
+
+		const record = [copy.view, copy.period, copy.mode, copy.days, copy.timeOfDay];
+		const mapRecord = menu('/map?frameMode=record&mapLayer=stops', mapExtension);
+		const pageRecord = menu('/?frameMode=record');
+		expect(mapRecord.labels).toEqual(record);
+		expect(pageRecord.labels).toEqual(record);
+		// Every section is its own collapsible card.
+		for (const toggle of mapRecord.toggles) expect(toggle).toHaveAttribute('aria-expanded', 'true');
+		// The map's own controls sit only inside View.
+		expect(mapRecord.mapOnly).toEqual([true, true]);
+
+		const live = [copy.view, copy.mode];
+		const mapLive = menu('/map?frameMode=live', mapExtension);
+		const pageLive = menu('/?frameMode=live');
+		expect(mapLive.labels).toEqual(live);
+		expect(pageLive.labels).toEqual(live);
+		expect(mapLive.mapOnly).toEqual([true, true]);
+	},
+);
+
+it('the map Period card shows the same presets, dates and note as every other page', async () => {
+	const clock = frameClock(null, new Date('2026-11-25T12:00:00Z'));
+	const card = (path: string, extension?: typeof mapExtension) => {
+		const url = new URL(`https://transit.example${path}`);
+		const { unmount } = render(FrameControls, {
+			props: {
+				locale: 'en',
+				url,
+				clock,
+				frame: frameControlsState(url, clock),
+				context: { presentation: 'desktop', closeSheet: vi.fn() },
+				extension,
+			},
+		});
+		const period = screen.getByRole('group', { name: 'Period' });
+		const shape = {
+			presets: within(period)
+				.getByRole('radiogroup', { name: 'Period' })
+				.querySelectorAll('[role="radio"]').length,
+			custom: within(period).getAllByRole('button', { name: 'Choose other dates' }).length,
+			note: /Record starts/.test(period.textContent ?? ''),
+		};
+		unmount();
+		return shape;
+	};
+	const map = card('/map?frameMode=record&mapLayer=stops&period=7-days', mapExtension);
+	expect(map).toEqual(card('/?frameMode=record&period=7-days'));
+	expect(map.presets).toBeGreaterThan(0);
+	expect(map.note).toBe(true);
+
+	const url = new URL('https://transit.example/map?frameMode=record&mapLayer=stops');
+	render(FrameControls, {
+		props: {
+			locale: 'en',
+			url,
+			clock,
+			frame: frameControlsState(url, clock),
+			context: { presentation: 'desktop', closeSheet: vi.fn() },
+			extension: mapExtension,
+		},
+	});
+	await fireEvent.click(
+		within(screen.getByRole('radiogroup', { name: 'Period' })).getByRole('radio', {
+			name: '28 days',
+		}),
+	);
+	await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalledOnce());
+	const target = new URL(String(navigation.goto.mock.calls[0]![0]), url);
+	expect(target.searchParams.get('period')).toBe('28-days');
+	expect(target.searchParams.get('mapLayer')).toBe('stops');
+});
+
+it('opens the map View even when View is closed on the other pages', async () => {
+	localStorage.setItem('transit:rail-view', 'false');
+	localStorage.removeItem('transit:rail-map-view');
+	try {
+		const clock = frameClock(null, new Date('2026-11-25T12:00:00Z'));
+		const url = new URL('https://transit.example/map?frameMode=live');
+		const { rerender } = render(FrameControls, {
+			props: {
+				locale: 'en',
+				url,
+				clock,
+				frame: frameControlsState(url, clock),
+				context: { presentation: 'desktop', closeSheet: vi.fn() },
+			},
+		});
+		// Before the map registers its controls, the card reads the shared View choice.
+		const view = () =>
+			within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /^View/ });
+		expect(view()).toHaveAttribute('aria-expanded', 'false');
+		await rerender({ extension: mapExtension });
+		expect(view()).toHaveAttribute('aria-expanded', 'true');
+		expect(localStorage.getItem('transit:rail-view')).toBe('false');
+	} finally {
+		localStorage.removeItem('transit:rail-view');
+	}
+});
+
+it.each(['desktop', 'mobile'] as const)(
+	'the map View card takes the same edges as the cards under it (%s)',
+	(presentation) => {
+		const clock = frameClock(null, new Date('2026-11-25T12:00:00Z'));
+		for (const query of ['frameMode=record&mapLayer=stops', 'frameMode=live']) {
+			const url = new URL(`https://transit.example/map?${query}`);
+			const { container, unmount } = render(FrameControls, {
+				props: {
+					locale: 'en',
+					url,
+					clock,
+					frame: frameControlsState(url, clock, false, [3, 1]),
+					context: { presentation, closeSheet: vi.fn() },
+					extension: mapExtension,
+				},
+			});
+			const paddings = [
+				...container.querySelectorAll<HTMLElement>(
+					'[data-frame-controls] > [data-slot="controls-rail"]',
+				),
+			].map((card) => card.style.padding);
+			expect(paddings.length).toBeGreaterThan(1);
+			expect(new Set(paddings).size, query).toBe(1);
+			unmount();
+		}
 	},
 );

@@ -13,7 +13,10 @@
 		summary?: string;
 		/** Bind it to own the state from outside; the card still toggles itself when unbound. */
 		open?: boolean;
-		/** localStorage key that remembers whether the reader closed the card. */
+		/**
+		 * localStorage key that remembers whether the reader closed the card. A saved choice wins over
+		 * an initial `open={false}`, and a key with nothing saved opens the card.
+		 */
 		persistKey?: string;
 		/** Plain detail, such as a count, shown before the chevron, open or closed. No controls. */
 		meta?: Snippet;
@@ -41,14 +44,17 @@
 	}: RailCardProps = $props();
 	const contentId = $props.id();
 
+	// Runs again whenever the key changes: the card takes that key's saved choice, or opens, so one
+	// card's closed state never carries over to another key on the same instance.
 	$effect(() => {
 		if (!persistKey) return;
+		let saved: string | null = null;
 		try {
-			const saved = localStorage.getItem(persistKey);
-			if (saved === 'true' || saved === 'false') open = saved === 'true';
+			saved = localStorage.getItem(persistKey);
 		} catch {
 			// The card stays open when storage is unavailable.
 		}
+		open = saved !== 'false';
 	});
 
 	function toggle(): void {
@@ -79,11 +85,14 @@
 			onclick={toggle}
 		>
 			<span class="controls-rail__label">{label}</span>
-			{#if !open && summary}
-				<span class="rail-card__summary" data-slot="rail-card-summary">{summary}</span>
-			{/if}
-			{#if meta}<span class="rail-card__meta">{@render meta()}</span>{/if}
-			<ChevronToggle {open} size="sm" direction="down" class="rail-card__chevron" />
+			<!-- The summary, detail and chevron wrap as one, so the chevron never sits alone. -->
+			<span class="rail-card__tail">
+				{#if !open && summary}
+					<span class="rail-card__summary" data-slot="rail-card-summary">{summary}</span>
+				{/if}
+				{#if meta}<span class="rail-card__meta">{@render meta()}</span>{/if}
+				<ChevronToggle {open} size="sm" direction="down" class="rail-card__chevron" />
+			</span>
 		</button>
 		{#if action}{@render action()}{/if}
 	</div>
@@ -114,19 +123,23 @@
 	/*
 	 * A full tap target. It bleeds into the card padding above and gap below (default 4 px for
 	 * ultra-compact map cards; roomier rail cards opt into larger bleed via custom properties) so
-	 * it overlaps no control while keeping desktop rail stacks compact.
+	 * it overlaps no control while keeping desktop rail stacks compact. Its padding is the bleed plus
+	 * 0.25rem, so a one-line header keeps its 44 px while a two-line header stays 0.25rem further
+	 * from the card edge than the card padding, and clear of the inset focus ring.
 	 */
 	.rail-card__toggle {
 		flex: 1 1 auto;
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.5rem;
+		gap: 0.25rem 0.5rem;
 		inline-size: 100%;
 		min-inline-size: var(--size-tap-min);
 		min-block-size: var(--size-tap-min);
 		margin-block-start: calc(var(--rail-card-bleed-start, 0.25rem) * -1);
 		margin-block-end: calc(var(--rail-card-bleed-end, 0.25rem) * -1);
-		padding: 0;
+		padding: calc(var(--rail-card-bleed-start, 0.25rem) + 0.25rem) 0
+			calc(var(--rail-card-bleed-end, 0.25rem) + 0.25rem);
 		border: 0;
 		border-radius: var(--radius-sm);
 		background: transparent;
@@ -140,8 +153,15 @@
 		outline-offset: -2px;
 	}
 
+	/*
+	 * The label keeps its width. A closed card's summary needs about 5rem beside it; with less room
+	 * (a long label, large text) the summary moves to a second line with the chevron, so the choice
+	 * stays readable. Only a label wider than the card itself wraps, leaving the chevron its room.
+	 */
 	.controls-rail__label {
 		flex: none;
+		max-inline-size: calc(100% - 1.5rem);
+		overflow-wrap: break-word;
 		font-family: var(--font-mono);
 		font-size: var(--text-caption);
 		font-weight: 600;
@@ -150,10 +170,25 @@
 		color: var(--muted-foreground);
 	}
 	/* Beside its detail a long label wraps, so the detail and the chevron stay in the card. */
+	.rail-card__toggle:has(.rail-card__meta) {
+		flex-wrap: nowrap;
+	}
 	.rail-card__toggle:has(.rail-card__meta) .controls-rail__label {
 		flex: 0 1 auto;
 		min-inline-size: 0;
 		overflow-wrap: anywhere;
+	}
+
+	.rail-card__tail {
+		flex: 1 0 auto;
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		min-inline-size: 0;
+	}
+	/* Room for about 5rem of summary, the gap and the chevron before the tail takes its own line. */
+	.rail-card__tail:has(.rail-card__summary) {
+		flex: 1 1 6.5rem;
 	}
 
 	.rail-card__summary {
@@ -163,6 +198,8 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: var(--text-small);
+		/* Keeps a one-line closed header within its 44 px with the roomier card padding. */
+		line-height: 1.4;
 		color: var(--foreground);
 	}
 
@@ -173,7 +210,8 @@
 		margin-inline-start: auto;
 	}
 
-	.rail-card__toggle :global(.rail-card__chevron) {
+	.rail-card__tail :global(.rail-card__chevron) {
+		flex: none;
 		margin-inline-start: auto;
 	}
 	.rail-card__meta + :global(.rail-card__chevron) {
