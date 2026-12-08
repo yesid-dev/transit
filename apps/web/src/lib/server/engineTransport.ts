@@ -1,5 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { z } from 'zod';
+import { RETRY_WINDOW_MAX_MS } from '#lib/features/record/recordRetrySteps.ts';
+import { retryAfterMs } from '#lib/live/livePoll.ts';
 import {
 	isHeavyQuestion,
 	periodQuestion,
@@ -19,11 +21,6 @@ export type EngineResult<T> =
 	| { kind: 'unreachable'; status?: number; reason?: CorridorReason; retry?: () => void }
 	| { kind: 'busy'; retryAfterMs?: number }
 	| { kind: 'unconfigured' | 'timeout' };
-
-export function retryDelay(header: string) {
-	const delay = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
-	return Math.min(60_000, Math.max(0, Number.isNaN(delay) ? 60_000 : delay));
-}
 
 export function questionProxyOrigin(): string {
 	const configured = env.QUESTION_PROXY_ORIGIN;
@@ -81,7 +78,8 @@ export async function query<T>(
 		const retryAfter = response.headers.get('retry-after');
 		if (!response.ok) await response.body?.cancel().catch(() => {});
 		if (response.status === 503 && retryAfter !== null)
-			return { kind: 'busy', retryAfterMs: retryDelay(retryAfter) };
+			// A wait that cannot be read still says busy: screens then wait their longest window.
+			return { kind: 'busy', retryAfterMs: retryAfterMs(retryAfter) ?? RETRY_WINDOW_MAX_MS };
 		if (
 			response.status === 400 &&
 			(question.parameters.include_overall ||

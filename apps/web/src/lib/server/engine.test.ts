@@ -351,7 +351,8 @@ describe('overview engine requests', () => {
 				headers: { 'retry-after': '600' },
 			}),
 		);
-		expect(await getMeasure('on_time', dates)).toEqual({ kind: 'busy', retryAfterMs: 60_000 });
+		// The wait is passed on whole; the screen that waits bounds it.
+		expect(await getMeasure('on_time', dates)).toEqual({ kind: 'busy', retryAfterMs: 600_000 });
 		fetcher.mockResolvedValueOnce(new Response(null, { status: 503 }));
 		expect(await getMeasure('on_time', dates)).toEqual({ kind: 'unreachable' });
 	});

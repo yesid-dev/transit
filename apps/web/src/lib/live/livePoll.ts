@@ -43,9 +43,17 @@ export function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> 
 	});
 }
 
-export function retryAfterMs(headers: Headers): number | null {
-	const raw = headers.get('retry-after');
-	if (!raw) return null;
-	const seconds = Number(raw.trim());
-	return Number.isSafeInteger(seconds) && seconds > 0 ? seconds * 1_000 : null;
+/**
+ * The wait a Retry-After header asks for, given in whole seconds or as an HTTP date. Null when there
+ * is none to read. It is not capped: each caller bounds the wait it honours.
+ */
+export function retryAfterMs(header: string | null): number | null {
+	const value = header?.trim() ?? '';
+	if (/^\d+$/.test(value)) {
+		const ms = Number(value) * 1_000;
+		return Number.isSafeInteger(ms) ? ms : null;
+	}
+	// An HTTP date starts with its weekday. Date.parse alone also reads "-1" or "1.5" as a date.
+	const at = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/.test(value) ? Date.parse(value) : Number.NaN;
+	return Number.isNaN(at) ? null : Math.max(0, at - Date.now());
 }

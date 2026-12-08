@@ -1,10 +1,16 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import catalog from '../../../e2e/providers.json';
 import { csvFilename, recordCsvResponse } from './recordCsv.ts';
 import { csvText } from '../../tests/csv.ts';
+import { GET as blocksCsv } from '../../routes/[[lang=locale]]/blocks/record.csv/+server.ts';
+import { GET as fleetSupplyCsv } from '../../routes/[[lang=locale]]/fleet-supply/record.csv/+server.ts';
+import { GET as scheduleChangesCsv } from '../../routes/[[lang=locale]]/schedule-changes/record.csv/+server.ts';
 
 const engine = vi.hoisted(() => ({
+	getBlockShiftsCsv: vi.fn(),
 	getCityCatalog: vi.fn(),
+	getFleetSupplyCsv: vi.fn(),
+	getScheduleDiffCsv: vi.fn(),
 	getRecordCsv: vi.fn(),
 	getScheduleEdition: vi.fn(),
 }));
@@ -30,20 +36,75 @@ beforeEach(() => {
 	engine.getScheduleEdition.mockReset().mockResolvedValue(null);
 });
 
-it.each([400, 404, 422])('preserves a permanent upstream CSV error (%i)', async (status) => {
-	engine.getRecordCsv.mockResolvedValueOnce(new Response('invalid question', { status }));
-	const response = await download();
-	expect(response.status).toBe(status);
-	expect(await response.text()).toContain('download');
-});
+const city = catalog.providers[0]!.id;
 
-it('preserves Retry-After on a busy CSV response', async () => {
-	engine.getRecordCsv.mockResolvedValueOnce(
-		new Response('busy', { status: 503, headers: { 'retry-after': '60' } }),
-	);
-	const response = await download();
-	expect(response.status).toBe(503);
-	expect(response.headers.get('retry-after')).toBe('60');
+function toolRoute<E>(GET: (event: E) => Response | Promise<Response>, search: string) {
+	const url = new URL(`https://transit.yesid.dev/record.csv?provider=${city}&${search}`);
+	return async () => GET({ params: {}, url, request: new Request(url) } as E);
+}
+
+/** Every route that streams an engine CSV, with the engine read it makes. */
+const csvRoutes = [
+	['Record', engine.getRecordCsv, () => download()],
+	['blocks', engine.getBlockShiftsCsv, toolRoute(blocksCsv, 'date=2026-11-15&block=1')],
+	['fleet supply', engine.getFleetSupplyCsv, toolRoute(fleetSupplyCsv, 'date=2026-11-15')],
+	[
+		'schedule changes',
+		engine.getScheduleDiffCsv,
+		toolRoute(scheduleChangesCsv, 'before=2026-11-01&after=2026-11-15'),
+	],
+] as const;
+
+describe.each(csvRoutes)('the %s CSV route', (_route, read, request) => {
+	beforeEach(() => {
+		read.mockReset();
+	});
+
+	it.each([400, 404, 409, 422])('preserves a permanent upstream error (%i)', async (status) => {
+		read.mockResolvedValueOnce(new Response('invalid question', { status }));
+		const response = await request();
+		expect(response.status).toBe(status);
+		expect(await response.text()).toContain('This selection cannot be downloaded.');
+	});
+
+	it.each([401, 405, 429, 500, 504])('answers an upstream %i as temporary', async (status) => {
+		read.mockResolvedValueOnce(
+			new Response('upstream failure', { status, headers: { 'retry-after': '60' } }),
+		);
+		const response = await request();
+		expect(response.status).toBe(503);
+		// Only a busy 503 passes on when to ask again.
+		expect(response.headers.get('retry-after')).toBeNull();
+		expect(await response.text()).toContain('temporarily unavailable');
+	});
+
+	it('answers a success that is not CSV as temporary', async () => {
+		read.mockResolvedValueOnce(Response.json({}));
+		const response = await request();
+		expect(response.status).toBe(503);
+		expect(await response.text()).toContain('temporarily unavailable');
+	});
+
+	it('preserves Retry-After on a busy answer', async () => {
+		read.mockResolvedValueOnce(
+			new Response('busy', { status: 503, headers: { 'retry-after': '60' } }),
+		);
+		const response = await request();
+		expect(response.status).toBe(503);
+		expect(response.headers.get('retry-after')).toBe('60');
+	});
+
+	it('says when the file is the last good answer', async () => {
+		read.mockResolvedValueOnce(
+			new Response('Measure,Value\r\non_time,0.8\r\n', {
+				headers: { 'content-type': 'text/csv', 'x-transit-answer': 'last-good' },
+			}),
+		);
+		const response = await request();
+		expect(response.status).toBe(200);
+		expect(response.headers.get('x-transit-answer')).toBe('last-good');
+		expect(response.headers.get('content-disposition')).toContain('attachment');
+	});
 });
 
 it('rejects invalid transformed dates before starting a CSV read', async () => {

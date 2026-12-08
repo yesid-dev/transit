@@ -103,6 +103,45 @@ export function csvFilename(city: string, name: string, period: DateWindow, lang
 	return `${slug(city)}-${base}-${dates}-${lang}.csv`;
 }
 
+/**
+ * Streams the engine's CSV answer as the visitor's spreadsheet file, every row carrying its source
+ * and licence. Anything else becomes a sentence: a selection the engine refuses keeps its status,
+ * and every other failure reads as temporary.
+ */
+export async function streamRecordCsv(
+	upstream: Response | null,
+	provider: PublicCity,
+	name: string,
+	period: DateWindow,
+	lang: 'en' | 'fr',
+) {
+	if (
+		!upstream?.ok ||
+		!upstream.body ||
+		!upstream.headers.get('content-type')?.startsWith('text/csv')
+	) {
+		const status = upstream?.status ?? 503;
+		const retryAfter = status === 503 ? upstream?.headers.get('retry-after') : null;
+		await upstream?.body?.cancel().catch(() => {});
+		return downloadError(lang, [400, 404, 409, 422].includes(status) ? status : 503, retryAfter);
+	}
+	const headers = new Headers({
+		'content-type': 'text/csv; charset=utf-8',
+		'content-disposition': `attachment; filename="${csvFilename(provider.id, name, period, lang)}"`,
+		'cache-control': 'no-store',
+		'x-content-type-options': 'nosniff',
+	});
+	if (upstream.headers.get('x-transit-answer') === 'last-good')
+		headers.set('x-transit-answer', 'last-good');
+	const operator = provider.labels[lang].operator;
+	// Every row says whose data it is, under which licence and where to read it, as the licence asks.
+	const source = citationSourceText(citationSource(operator, provider, lang), lang);
+	const licenceUrl = provider.download_licence?.url?.[lang] ?? '';
+	return new Response(upstream.body.pipeThrough(spreadsheetCsv(lang, source, licenceUrl)), {
+		headers,
+	});
+}
+
 export async function recordCsvResponse(
 	query: RecordQuery,
 	url: URL,
@@ -173,31 +212,7 @@ export async function recordCsvResponse(
 		lang,
 		request.signal,
 	).catch(() => null);
-	if (
-		!upstream?.ok ||
-		!upstream.body ||
-		!upstream.headers.get('content-type')?.startsWith('text/csv')
-	) {
-		const status = upstream?.status ?? 503;
-		const retryAfter = status === 503 ? upstream?.headers.get('retry-after') : null;
-		await upstream?.body?.cancel().catch(() => {});
-		return downloadError(lang, [400, 404, 409, 422].includes(status) ? status : 503, retryAfter);
-	}
-	const headers = new Headers({
-		'content-type': 'text/csv; charset=utf-8',
-		'content-disposition': `attachment; filename="${csvFilename(provider.id, filename, selected, lang)}"`,
-		'cache-control': 'no-store',
-		'x-content-type-options': 'nosniff',
-	});
-	if (upstream.headers.get('x-transit-answer') === 'last-good')
-		headers.set('x-transit-answer', 'last-good');
-	const operator = provider.labels[lang].operator;
-	// Every row says whose data it is, under which licence and where to read it, as the licence asks.
-	const source = citationSourceText(citationSource(operator, provider, lang), lang);
-	const licenceUrl = provider.download_licence?.url?.[lang] ?? '';
-	return new Response(upstream.body.pipeThrough(spreadsheetCsv(lang, source, licenceUrl)), {
-		headers,
-	});
+	return streamRecordCsv(upstream, provider, filename, selected, lang);
 }
 
 type CsvRouteEvent<P extends { lang?: string }> = {

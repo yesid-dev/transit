@@ -1,9 +1,7 @@
 import { strictIsoDate } from '#lib/record/selection.ts';
 import { getCityCatalog, getScheduleDiffCsv } from '#lib/server/engine.ts';
 import { validCityId, validLineId } from '#lib/server/entityIdentity.ts';
-import { csvFilename, downloadError, invalidRecordCsv } from '#lib/server/recordCsv.ts';
-import { spreadsheetCsv } from '#lib/server/spreadsheetCsv.ts';
-import { citationSource, citationSourceText } from '#lib/site/presenter.ts';
+import { downloadError, invalidRecordCsv, streamRecordCsv } from '#lib/server/recordCsv.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ params, url, request }) => {
@@ -36,31 +34,8 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 		request.signal,
 	).catch(() => null);
 
-	if (
-		!upstream?.ok ||
-		!upstream.body ||
-		!upstream.headers.get('content-type')?.startsWith('text/csv')
-	) {
-		const status = upstream?.status ?? 503;
-		const retryAfter =
-			status === 429 || status === 503 ? upstream?.headers.get('retry-after') : null;
-		await upstream?.body?.cancel().catch(() => {});
-		return downloadError(lang, status, retryAfter);
-	}
-
 	const name = line
 		? `schedule-changes-line-${line}${direction ? `-dir-${direction}` : ''}`
 		: 'schedule-changes';
-	const headers = new Headers({
-		'content-type': 'text/csv; charset=utf-8',
-		'content-disposition': `attachment; filename="${csvFilename(provider.id, name, { from: before, to: after }, lang)}"`,
-		'cache-control': 'no-store',
-		'x-content-type-options': 'nosniff',
-	});
-	const operator = provider.labels[lang].operator;
-	const source = citationSourceText(citationSource(operator, provider, lang), lang);
-	const licenceUrl = provider.download_licence?.url?.[lang] ?? '';
-	return new Response(upstream.body.pipeThrough(spreadsheetCsv(lang, source, licenceUrl)), {
-		headers,
-	});
+	return streamRecordCsv(upstream, provider, name, { from: before, to: after }, lang);
 };

@@ -400,11 +400,31 @@ describe('capture-backed Live projection', () => {
 			constructor: CaptureScopeRefreshing,
 			retryAfterMs: 1000,
 		});
+		// A zero wait is an ordinary failure, never a loop that asks again at once.
+		const at0 = async () =>
+			Response.json({ state: 'refreshing' }, { status: 503, headers: { 'retry-after': '0' } });
+		await expect(fetchCaptureTripScope(DEMO, scope, undefined, at0)).rejects.toThrow('unavailable');
 		const missing = async () => new Response(null, { status: 404 });
 		await expect(fetchCaptureTripScope(DEMO, scope, undefined, missing)).rejects.toThrow(
 			'unavailable',
 		);
 	});
+
+	it.each(['600', 'Fri, 01 Jan 2100 00:00:00 GMT', '3000000'])(
+		'waits at most a minute before reading again, not what %j asks',
+		async (retryAfter) => {
+			const refreshing = async () =>
+				Response.json(
+					{ state: 'refreshing' },
+					{ status: 503, headers: { 'retry-after': retryAfter } },
+				);
+			const capped = { constructor: CaptureScopeRefreshing, retryAfterMs: 60_000 };
+			await expect(fetchCaptureSnapshot(DEMO, undefined, refreshing)).rejects.toMatchObject(capped);
+			await expect(
+				fetchCaptureTripScope(DEMO, { kind: 'trip', id: TRIP_1 }, undefined, refreshing),
+			).rejects.toMatchObject(capped);
+		},
+	);
 
 	it('calibrates the runtime server clock from fresh Date headers and ignores cached, invalid, or missing ones', async () => {
 		const noteServerEpochMs = vi.fn();

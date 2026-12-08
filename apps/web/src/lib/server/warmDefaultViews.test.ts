@@ -410,6 +410,39 @@ describe('warm-default-views 12-city scalability', () => {
 		expect(seenLineIds).toEqual(new Set(['10', '20', 'A', 'B']));
 	});
 
+	it('waits at most a minute for a refreshing schedule, whatever Retry-After asks', async () => {
+		const cleanRoot = await makeTempDir('warm-clean-');
+		const stateDir = await makeTempDir('warm-state-');
+		await writeCityManifest(cleanRoot, 'alpha', '2026-11-20', '13');
+		await writeCityManifest(cleanRoot, 'beta', '2026-11-20', '13');
+		const waits: number[] = [];
+		const answer = makeFakeFetcher(providers);
+		let refused = false;
+
+		const result = await runWarm(['--extended'], {
+			env: {
+				ENGINE_CLEAN_ROOT: cleanRoot,
+				ENGINE_CLEANING_VERSION: '13',
+				STATE_DIRECTORY: stateDir,
+			},
+			nowDate: fixedNow,
+			wait: async (ms) => {
+				waits.push(ms);
+			},
+			log: () => {},
+			fetcher: async (address, options) => {
+				if (!refused && new URL(address).pathname.includes('/schedule')) {
+					refused = true;
+					return new Response(null, { status: 503, headers: { 'retry-after': '600' } });
+				}
+				return answer(address, options);
+			},
+		});
+
+		expect(result.ok).toBe(true);
+		expect(waits.filter((ms) => ms > 0)).toEqual([60_000]);
+	});
+
 	it('re-warms saved cities when x-transit-record-receipts changes', async () => {
 		const cleanRoot = await makeTempDir('warm-clean-');
 		const stateDir = await makeTempDir('warm-state-');

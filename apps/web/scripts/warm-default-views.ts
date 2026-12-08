@@ -11,6 +11,7 @@ import {
 	type WarmLine,
 } from '../src/lib/server/defaultQuestions.ts';
 import { validCityId } from '../src/lib/engine/cityId.ts';
+import { retryWindowMs } from '../src/lib/features/record/recordRetrySteps.ts';
 import { frameClock, presetPeriod } from '../src/lib/site/frameState.ts';
 import {
 	citiesQuestion,
@@ -433,7 +434,8 @@ async function scheduledLines(
 			throw new Error(`Current schedule for ${city.id} returned HTTP ${response.status}`);
 		}
 		// A stale read starts the proxy's background refresh. Give it time to publish.
-		await wait(Math.max(5, Number(response.headers.get('retry-after')) || 0) * 1000);
+		const asked = Number(response.headers.get('retry-after')) * 1000;
+		await wait(Math.max(5_000, retryWindowMs(asked)));
 	}
 	throw new Error(`Current schedule for ${city.id} is still refreshing`);
 }
